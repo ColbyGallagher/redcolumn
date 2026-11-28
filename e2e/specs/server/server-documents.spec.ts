@@ -135,7 +135,7 @@ test('two people work on one server document', async ({ browser }, info) => {
   // The reviewer accepts the invitation and opens the same revision.
   const ben = await newPerson(browser, errors, 'reviewer');
   const cutBen = await cuttableSockets(ben.context());
-  const token = new URL(inviteUrl).pathname.split('/').pop()!;
+  const token = inviteUrl.split('/').pop()!;
   await ben.goto(`${SERVER}/#/invite/${token}`);
   await ben.getByLabel('Email').fill(reviewerEmail);
   await ben.getByLabel('Display name').fill('Ben Reviewer');
