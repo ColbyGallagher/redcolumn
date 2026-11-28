@@ -14,7 +14,7 @@ import { ServerClientError } from '../connect/client.ts';
 import { applyFacetPolicy, facetOfCommand, facetOfTool, hiddenRibbonTabs, listedCommandIds, panelUnavailable, toolsFor } from './facetUi.ts';
 import { hasFacet, hasFileSteps, hasYjs, isSynced, requireFileSteps, type FacetName } from './facets.ts';
 import { MissingFacetError, ReviewDocument, type ReviewTransport } from './ReviewDocument.ts';
-import { mayChooseStatus, mayTick, temporaryId } from './statusUi.ts';
+import { mayChooseStatus, mayTick, raisedBy, temporaryId } from './statusUi.ts';
 import { canRetry } from './syncText.ts';
 import { uploadPdf } from './upload.ts';
 import { claimWindowSlot, MAX_WINDOW_SLOTS, sendLeftoverChanges, slotKey, type LockManagerLike } from './windowSlots.ts';
@@ -48,6 +48,7 @@ async function serverDocument(server: FakeSyncServer, userId: string, role: 'pro
   const transport = server.createTransport({ userId, partyId: null, groupId: null });
   const inner = await SyncDocument.open({
     streamId: 'doc-1',
+    projectStreamId: 'project-1',
     scopeId: 'scope-1',
     revisionId: 'revision-1',
     pages: ['page-1', 'page-2'],
@@ -58,7 +59,7 @@ async function serverDocument(server: FakeSyncServer, userId: string, role: 'pro
     statuses: STATUSES,
   });
   const info = { projectName: 'Wharf Pavilion', documentTitle: 'S-101.pdf', documentNumber: 'S-101', revisionLabel: '1', userId, userName: userId, role, statuses: STATUSES, rules };
-  const doc = new ReviewDocument(inner, quietTransport, info, new Map());
+  const doc = new ReviewDocument(inner, quietTransport, info, new Map([['ada', 'Ada Admin'], ['ben', 'Ben Reviewer']]));
   await inner.connect();
   return { doc, inner, transport };
 }
@@ -243,7 +244,7 @@ test('a markup has no issue until a status is set, and shows a temporary ID unti
   assert.equal(cells.seq!.text, label);
   assert.equal(cells.status!.text, 'Actioned');
 
-  inner.submitOps([{ opId: 'reopen', schemaVersion: 1, streamId: 'doc-1', type: 'status.transition', entityId: 'e2', payload: { issueId: issue!.id, from: 'actioned', to: 'open' } }]);
+  inner.submitOps([{ opId: 'reopen', schemaVersion: 1, streamId: 'project-1', type: 'status.transition', entityId: 'e2', payload: { issueId: issue!.id, from: 'actioned', to: 'open' } }]);
   assert.deepEqual(doc.get('m1')!.statusHistory!.map((h) => h.state), ['Actioned', 'Open']);
   await doc.destroy();
 });
@@ -365,6 +366,31 @@ test('the tick is apart from the status, is shared, and undoes like an edit', as
   await ada.doc.destroy();
 });
 
+test('an issue is raised by its markup’s author, whoever sets the first status or tick', async () => {
+  const server = statusServer();
+  const ada = await serverDocument(server, 'ada', 'project_admin');
+  const ben = await serverDocument(server, 'ben', 'reviewer', { changeStatus: true, tick: true, close: 'own' });
+  ada.doc.add(rectangle('adas', 'ada'));
+  ben.doc.add(rectangle('bens', 'ben'));
+  assert.equal(raisedBy(ben.doc, 'adas'), null, 'no issue yet');
+  // Closing "your own" follows who would be recorded as raising the issue: the markup's author.
+  assert.deepEqual(
+    ['adas', 'bens'].map((id) => mayChooseStatus(ben.doc, [id], 'closed')),
+    [false, true],
+  );
+
+  ben.doc.update('adas', { checked: true });
+  ada.doc.update('bens', { status: 'actioned' });
+  assert.deepEqual(
+    [raisedBy(ben.doc, 'adas'), raisedBy(ada.doc, 'bens')],
+    ['Ada Admin', 'Ben Reviewer'],
+  );
+  assert.equal(mayChooseStatus(ben.doc, ['bens'], 'closed'), true, 'raised by Ben, though Ada set its status');
+  assert.equal(mayChooseStatus(ben.doc, ['adas'], 'closed'), false, 'raised by Ada, though Ben ticked it');
+  await ben.doc.destroy();
+  await ada.doc.destroy();
+});
+
 test('closing is offered only to those the server lets close, and viewers set nothing', async () => {
   const server = statusServer();
   const ada = await serverDocument(server, 'ada', 'project_admin');
@@ -395,7 +421,10 @@ test('closing is offered only to those the server lets close, and viewers set no
 
   // A file on this device asks nothing.
   const local = await MarkupStore.open('review-test-statuses', { persist: false });
-  assert.deepEqual([mayChooseStatus(local, ['x'], 'accepted'), mayTick(local), temporaryId(local, 'x')], [true, true, null]);
+  assert.deepEqual(
+    [mayChooseStatus(local, ['x'], 'accepted'), mayTick(local), temporaryId(local, 'x'), raisedBy(local, 'x')],
+    [true, true, null, null],
+  );
   await local.destroy();
   for (const each of [ada, ben, own, vic]) await each.doc.destroy();
 });
@@ -467,6 +496,7 @@ async function windowOn(server: FakeSyncServer, locks: LockManagerLike, persiste
     return SyncDocument.open({
       key: WINDOW_KEY,
       streamId: 'doc-1',
+      projectStreamId: 'project-1',
       scopeId: 'scope-1',
       revisionId: 'revision-1',
       pages: ['page-1'],

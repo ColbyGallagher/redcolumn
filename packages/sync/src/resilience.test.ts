@@ -126,6 +126,7 @@ async function openClient(
   const transport = new HoldingTransport(server.createTransport(actor, 'lane-1'));
   const doc = await SyncDocument.open({
     streamId: 'doc-1',
+    projectStreamId: 'project-1',
     scopeId: 'review-1',
     revisionId: 'rev-1',
     pages: PAGES,

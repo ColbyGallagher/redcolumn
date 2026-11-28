@@ -16,10 +16,11 @@ import type { Database } from './db.ts';
 import { statusEventFromRow } from './issueRows.ts';
 
 /*
- * What a client may read of a document stream. Content is read as a database role that row-level
- * security applies to, with the user set for the transaction, so a row without an access row for
- * this user is not returned whatever the query asks for. Stream positions never leave the server
- * as such: a client holds a sealed cursor.
+ * What a client may read of an open document: the document's stream, and what the project's stream
+ * holds about the document's markups (their issues and status changes). Content is read as a
+ * database role that row-level security applies to, with the user set for the transaction, so a row
+ * without an access row for this user is not returned whatever the query asks for. Stream positions
+ * never leave the server as such: a client holds a sealed cursor.
  */
 
 /** The role content is read as. It can only SELECT the row-level security tables. */
@@ -65,10 +66,16 @@ async function headOf(trx: Transaction<Database>, streamId: string): Promise<num
   return row ? Number(row.seq) : 0;
 }
 
+/** How far an open document has been read: in its own stream, and in its project's. Server use only. */
+export interface FeedPosition {
+  document: number;
+  project: number;
+}
+
 /** Events accepted together: one operation, or one batch. */
 export interface FeedUnit {
-  /** The stream position of the unit's last event. Server use only. */
-  seq: number;
+  /** Where a reader stands once it has this unit and those before it. */
+  position: FeedPosition;
   actorId: string;
   serverTime: number;
   ops: AnyOperation[];
@@ -76,30 +83,80 @@ export interface FeedUnit {
 
 export type FeedRead =
   | { kind: 'denied' }
-  | { kind: 'events'; access: DocumentAccess; head: number; units: FeedUnit[] }
-  | { kind: 'snapshot'; access: DocumentAccess; head: number; state: OpsState; appliedOpIds: string[] };
+  | { kind: 'events'; access: DocumentAccess; head: FeedPosition; units: FeedUnit[] }
+  | { kind: 'snapshot'; access: DocumentAccess; head: FeedPosition; state: OpsState; appliedOpIds: string[] };
 
-async function visibleUnits(trx: Transaction<Database>, streamId: string, after: number, head: number): Promise<FeedUnit[]> {
-  const rows = await trx
-    .selectFrom('events')
-    .select(['seq', 'actor_id', 'payload_json', 'received_at'])
-    .where('stream_id', '=', streamId)
-    .where('seq', '>', String(after))
-    .where('seq', '<=', String(head))
-    .orderBy('seq', 'asc')
-    .execute();
+/** The issues linked to the document's markups, as a subquery. Row-level security filters it. */
+function issuesOfDocument(trx: Transaction<Database>, documentId: string) {
+  return trx
+    .selectFrom('issue_links')
+    .innerJoin('markups', 'markups.id', 'issue_links.markup_id')
+    .select('issue_links.issue_id')
+    .where('markups.stream_id', '=', documentId);
+}
+
+interface EventRow {
+  seq: string;
+  actor_id: string;
+  payload_json: unknown;
+  received_at: Date;
+}
+
+function groupUnits(rows: readonly EventRow[], positionAt: (seq: number) => FeedPosition): FeedUnit[] {
   const units: FeedUnit[] = [];
   for (const row of rows) {
     const op = row.payload_json as AnyOperation;
     const previous = units.at(-1);
+    const position = positionAt(Number(row.seq));
     if (previous && op.batchId !== undefined && previous.ops[0]!.batchId === op.batchId && previous.actorId === row.actor_id) {
       previous.ops.push(op);
-      previous.seq = Number(row.seq);
+      previous.position = position;
     } else {
-      units.push({ seq: Number(row.seq), actorId: row.actor_id, serverTime: row.received_at.getTime(), ops: [op] });
+      units.push({ position, actorId: row.actor_id, serverTime: row.received_at.getTime(), ops: [op] });
     }
   }
   return units;
+}
+
+/**
+ * The events after `after`: the document's, then the project's about the document's issues. That
+ * order never puts a change before one it was built on. An issue may name a markup made just before
+ * it, and nothing on a document names an issue. Both come from one snapshot, so a markup an issue
+ * names is never missing.
+ */
+async function visibleUnits(
+  trx: Transaction<Database>,
+  documentId: string,
+  projectId: string,
+  after: FeedPosition,
+  head: FeedPosition,
+): Promise<FeedUnit[]> {
+  const eventsOf = (streamId: string, from: number, to: number) =>
+    trx
+      .selectFrom('events')
+      .select(['seq', 'actor_id', 'payload_json', 'received_at'])
+      .where('stream_id', '=', streamId)
+      .where('seq', '>', String(from))
+      .where('seq', '<=', String(to))
+      .orderBy('seq', 'asc');
+
+  const ofDocument =
+    after.document === head.document ? [] : await eventsOf(documentId, after.document, head.document).execute();
+  const ofProject =
+    after.project === head.project
+      ? []
+      : await eventsOf(projectId, after.project, head.project)
+          // A status change names its issue; every other issue operation acts on it.
+          .where(
+            sql<string>`CASE WHEN op_type = 'status.transition' THEN payload_json->'payload'->>'issueId' ELSE entity_id END`,
+            'in',
+            issuesOfDocument(trx, documentId),
+          )
+          .execute();
+  return [
+    ...groupUnits(ofDocument, (seq) => ({ document: seq, project: after.project })),
+    ...groupUnits(ofProject, (seq) => ({ document: head.document, project: seq })),
+  ];
 }
 
 async function visibleState(trx: Transaction<Database>, streamId: string): Promise<OpsState> {
@@ -117,9 +174,9 @@ async function visibleState(trx: Transaction<Database>, streamId: string): Promi
 }
 
 /**
- * The issues raised for the stream's markups, with their status changes and the status the reader's
- * lane sees. Everything is read under row-level security, and an issue names only the markups
- * whose link the reader may see.
+ * The issues raised for the document's markups, with their status changes and the status the
+ * reader's lane sees. Everything is read under row-level security, and an issue names only the
+ * markups whose link the reader may see.
  */
 async function visibleIssues(
   trx: Transaction<Database>,
@@ -162,15 +219,16 @@ async function visibleIssues(
 }
 
 /**
- * What `userId` gets from a document stream: the events after `after`, or a snapshot when `after`
- * is null or too far behind. One consistent view; nothing when they have no access.
- * `pendingOpIds` are operations the client still holds: a snapshot says which were already applied.
+ * What `userId` gets from an open document: the events after `after`, or a snapshot when `after`
+ * is null or too far behind in either stream. One consistent view; nothing when they have no
+ * access. `pendingOpIds` are operations the client still holds: a snapshot says which were already
+ * applied.
  */
 export async function readFeed(
   db: Kysely<Database>,
   userId: string,
   streamId: string,
-  after: number | null,
+  after: FeedPosition | null,
   pendingOpIds: readonly string[] = [],
 ): Promise<FeedRead> {
   return db
@@ -179,10 +237,12 @@ export async function readFeed(
     .execute(async (trx): Promise<FeedRead> => {
       const access = await resolveDocumentAccess(trx, userId, streamId);
       if (!access) return { kind: 'denied' };
-      const head = await headOf(trx, streamId);
+      // A project's stream has the project's id.
+      const head = { document: await headOf(trx, streamId), project: await headOf(trx, access.projectId) };
       await readAs(trx, userId);
-      if (after !== null && after <= head && head - after <= MAX_CATCH_UP_EVENTS) {
-        const units = after === head ? [] : await visibleUnits(trx, streamId, after, head);
+      const near = (from: number, to: number) => from <= to && to - from <= MAX_CATCH_UP_EVENTS;
+      if (after !== null && near(after.document, head.document) && near(after.project, head.project)) {
+        const units = await visibleUnits(trx, streamId, access.projectId, after, head);
         return { kind: 'events', access, head, units };
       }
       const state = await visibleState(trx, streamId);
@@ -190,7 +250,7 @@ export async function readFeed(
         ? await trx
             .selectFrom('op_results')
             .select('op_id')
-            .where('stream_id', '=', streamId)
+            .where('stream_id', 'in', [streamId, access.projectId])
             .where('accepted', '=', true)
             .where('op_id', 'in', [...pendingOpIds])
             .execute()
@@ -200,9 +260,9 @@ export async function readFeed(
 }
 
 /**
- * Seals a stream position for one user and stream, so a client can hand it back but cannot read or
- * make one. The key lives as long as the process: after a restart an old cursor does not open and
- * the client gets a snapshot.
+ * Seals a reader's position for one user and document, so a client can hand it back but cannot read
+ * or make one. A cursor is the same length wherever it points. The key lives as long as the
+ * process: after a restart an old cursor does not open and the client gets a snapshot.
  */
 export class CursorSealer {
   private readonly key: Buffer;
@@ -211,24 +271,26 @@ export class CursorSealer {
     this.key = key;
   }
 
-  seal(streamId: string, userId: string, seq: number): string {
+  seal(streamId: string, userId: string, position: FeedPosition): string {
     const iv = randomBytes(12);
     const cipher = createCipheriv('aes-256-gcm', this.key, iv);
     cipher.setAAD(Buffer.from(JSON.stringify([streamId, userId]), 'utf8'));
-    const body = Buffer.concat([cipher.update(String(seq).padStart(16, '0'), 'utf8'), cipher.final()]);
+    const plain = [position.document, position.project].map((seq) => String(seq).padStart(16, '0')).join('.');
+    const body = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
     return Buffer.concat([iv, cipher.getAuthTag(), body]).toString('base64url');
   }
 
   /** The position a cursor holds, or null when it is not one this process sealed for this user and stream. */
-  open(cursor: string, streamId: string, userId: string): number | null {
+  open(cursor: string, streamId: string, userId: string): FeedPosition | null {
     try {
       const raw = Buffer.from(cursor, 'base64url');
       const decipher = createDecipheriv('aes-256-gcm', this.key, raw.subarray(0, 12), { authTagLength: 16 });
       decipher.setAAD(Buffer.from(JSON.stringify([streamId, userId]), 'utf8'));
       decipher.setAuthTag(raw.subarray(12, 28));
       const text = Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString('utf8');
-      const seq = Number(text);
-      return Number.isSafeInteger(seq) && seq >= 0 ? seq : null;
+      const parts = text.split('.').map(Number);
+      if (parts.length !== 2 || !parts.every((seq) => Number.isSafeInteger(seq) && seq >= 0)) return null;
+      return { document: parts[0]!, project: parts[1]! };
     } catch {
       return null;
     }

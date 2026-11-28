@@ -35,6 +35,8 @@ export interface RevisionOpenInfo {
   /** Page ids in page order. */
   pages: string[];
   streamId: string;
+  /** The stream of the document's project, which its markups' issues are written to. */
+  projectStreamId: string;
   scopeId: string;
   laneId: string;
   role: ProjectRole;

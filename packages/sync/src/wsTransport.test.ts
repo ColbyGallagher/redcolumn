@@ -63,6 +63,7 @@ async function open(options: Partial<WsSyncTransportOptions> = {}) {
   });
   const doc = await SyncDocument.open({
     streamId: 'doc-1',
+    projectStreamId: 'project-1',
     scopeId: 'scope-1',
     revisionId: 'revision-1',
     pages: ['page-1'],

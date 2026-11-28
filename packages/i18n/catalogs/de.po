@@ -14203,6 +14203,10 @@ msgid "Pitches"
 msgstr "Dachneigungen"
 
 #: apps/web/src/components/PropertiesPanel.tsx
+msgid "Raised by"
+msgstr ""
+
+#: apps/web/src/components/PropertiesPanel.tsx
 msgid "Reason"
 msgstr "Grund"
 
@@ -23138,6 +23142,10 @@ msgstr ""
 msgid "Undo needs a connection to the server."
 msgstr ""
 
+#: apps/web/src/review/ReviewDocument.ts apps/web/src/review/openRevision.ts
+msgid "Unknown user"
+msgstr ""
+
 #: apps/web/src/review/ReviewDocument.ts
 msgid "You cannot undo that change here."
 msgstr ""
@@ -23216,10 +23224,6 @@ msgstr ""
 
 #: apps/web/src/review/openRevision.ts
 msgid "This document is open in too many windows. Changes made in this one are only kept until it closes."
-msgstr ""
-
-#: apps/web/src/review/openRevision.ts
-msgid "Unknown user"
 msgstr ""
 
 #: apps/web/src/review/syncText.ts

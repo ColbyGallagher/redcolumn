@@ -166,6 +166,7 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
     });
     const doc = await SyncDocument.open({
       streamId: fixture.documentId,
+      projectStreamId: fixture.projectId,
       scopeId: fixture.scopeId,
       revisionId: fixture.revisionId,
       pages: fixture.pageIds,
@@ -210,12 +211,22 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
     return next;
   }
 
-  /** An operation as a client other than the app's might send it. */
-  const rawOp = (fixture: DocumentFixture, type: Operation['type'], entityId: string, payload: unknown, basedOn?: Record<string, number | string>) =>
-    ({ opId: randomUUID(), schemaVersion: PROTOCOL_VERSION, streamId: fixture.documentId, type, entityId, payload, ...(basedOn ? { basedOn } : {}) }) as Operation;
+  /** An operation as a client other than the app's might send it, to the stream its kind belongs to. */
+  const rawOp = (fixture: DocumentFixture, type: Operation['type'], entityId: string, payload: unknown, basedOn?: Record<string, number | string>) => {
+    const streamId = type.startsWith('issue.') || type === 'status.transition' ? fixture.projectId : fixture.documentId;
+    return { opId: randomUUID(), schemaVersion: PROTOCOL_VERSION, streamId, type, entityId, payload, ...(basedOn ? { basedOn } : {}) } as Operation;
+  };
+
+  /** The operations a stream has taken, in its order. */
+  const streamOps = async (streamId: string) =>
+    (await dbHandle.db.selectFrom('events').select('op_type').where('stream_id', '=', streamId).orderBy('seq', 'asc').execute()).map(
+      (e) => e.op_type,
+    );
+
+  const streamRow = (id: string) => dbHandle.db.selectFrom('streams').selectAll().where('id', '=', id).executeTakeFirstOrThrow();
 
   const submit = (who: Person, op: Operation) =>
-    server.pipeline.submitOperation(op, { userId: who.user.id, partyId: null, groupId: null }, undefined, { documentOnly: true });
+    server.pipeline.submitOperation(op, { userId: who.user.id, partyId: null, groupId: null }, undefined, { clientWrite: true });
 
   const refusal = async (who: Person, op: Operation) => {
     const ack = await submit(who, op);
@@ -695,7 +706,7 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
       operation(fixture, 'placement.delete', ids.gonePlacement, {}),
       operation(fixture, 'markup.delete', ids.gone, {}),
     ];
-    const made = await server.pipeline.submitBatch(asBatch(ops), actorOf(who), undefined, { documentOnly: true });
+    const made = await server.pipeline.submitBatch(asBatch(ops), actorOf(who), undefined, { clientWrite: true });
     assert.equal(made.ok, true, JSON.stringify(made));
     return ids;
   }
@@ -723,29 +734,29 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
 
     for (const [name, change] of Object.entries(changesTo(fixture, ids, other))) {
       for (const who of [ben, vic]) {
-        const alone = await server.pipeline.submitOperation(change(), actorOf(who), undefined, { documentOnly: true });
+        const alone = await server.pipeline.submitOperation(change(), actorOf(who), undefined, { clientWrite: true });
         assert.equal(!alone.ok && alone.rejection.code, 'forbidden', `${name} by ${who.user.name}: ${JSON.stringify(alone)}`);
         // In a batch behind work of the sender's own, which then is not saved either.
         const own = randomUUID();
         const lead = who === ben ? [markupCreate(fixture, own), placementCreate(fixture, randomUUID(), own, other.revisionId, other.pageId)] : [];
-        const batch = await server.pipeline.submitBatch(asBatch([...lead, change()]), actorOf(who), undefined, { documentOnly: true });
+        const batch = await server.pipeline.submitBatch(asBatch([...lead, change()]), actorOf(who), undefined, { clientWrite: true });
         assert.equal(!batch.ok && batch.rejection.code, 'forbidden', `batched ${name} by ${who.user.name}: ${JSON.stringify(batch)}`);
         assert.equal(!batch.ok && batch.index, lead.length, name);
       }
     }
     // A viewer may not make records of their own either.
-    const created = await server.pipeline.submitOperation(markupCreate(fixture, randomUUID()), actorOf(vic), undefined, { documentOnly: true });
+    const created = await server.pipeline.submitOperation(markupCreate(fixture, randomUUID()), actorOf(vic), undefined, { clientWrite: true });
     assert.equal(!created.ok && created.rejection.code, 'forbidden');
     assert.equal(await eventCount(), stored, 'nothing was stored');
 
     // The same holds for a placement where the owner has none on this revision any more.
-    const removed = await server.pipeline.submitOperation(operation(fixture, 'placement.delete', ids.livePlacement, {}), actorOf(ada), undefined, { documentOnly: true });
+    const removed = await server.pipeline.submitOperation(operation(fixture, 'placement.delete', ids.livePlacement, {}), actorOf(ada), undefined, { clientWrite: true });
     assert.equal(removed.ok, true);
     const replaced = await server.pipeline.submitOperation(
       placementCreate(fixture, randomUUID(), ids.live, fixture.revisionId, fixture.pageIds[1]!),
       actorOf(ben),
       undefined,
-      { documentOnly: true },
+      { clientWrite: true },
     );
     assert.equal(!replaced.ok && replaced.rejection.code, 'forbidden');
   });
@@ -763,9 +774,9 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
       .execute();
 
     for (const [name, change] of Object.entries(changesTo(fixture, ids, other))) {
-      const alone = await server.pipeline.submitOperation(change(), actorOf(ben), undefined, { documentOnly: true });
+      const alone = await server.pipeline.submitOperation(change(), actorOf(ben), undefined, { clientWrite: true });
       assert.equal(!alone.ok && alone.rejection.code, 'forbidden', `${name}: ${JSON.stringify(alone)}`);
-      const batch = await server.pipeline.submitBatch(asBatch([change()]), actorOf(ben), undefined, { documentOnly: true });
+      const batch = await server.pipeline.submitBatch(asBatch([change()]), actorOf(ben), undefined, { clientWrite: true });
       assert.equal(!batch.ok && batch.rejection.code, 'forbidden', `batched ${name}: ${JSON.stringify(batch)}`);
     }
     assert.equal(await eventCount(), stored, 'nothing was stored');
@@ -781,7 +792,7 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
       const who = sender === 'owner' ? ben : ada;
       // In an order each one can apply in.
       for (const name of ['markup.patch', 'placement.patch', 'placement.create on another revision', 'placement.delete', 'markup.delete', 'markup.restore', 'placement.restore'] as const) {
-        const result = await server.pipeline.submitOperation(changes[name](), actorOf(who), undefined, { documentOnly: true });
+        const result = await server.pipeline.submitOperation(changes[name](), actorOf(who), undefined, { clientWrite: true });
         assert.equal(result.ok, true, `${name} by the ${sender}: ${JSON.stringify(result)}`);
       }
     }
@@ -793,7 +804,7 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
     const secret = await work(elsewhere, ada);
     const vic = await person('Vic Viewer');
     await addMember(dbHandle.db, fixture, vic.user.id, 'viewer');
-    const submit = (op: Operation, who: Person) => server.pipeline.submitOperation(op, actorOf(who), undefined, { documentOnly: true });
+    const submit = (op: Operation, who: Person) => server.pipeline.submitOperation(op, actorOf(who), undefined, { clientWrite: true });
 
     const taken = await submit(markupCreate(fixture, secret.live), ben);
     assert.deepEqual(!taken.ok && taken.rejection, { code: 'invalid', message: 'The server could not accept this operation' });
@@ -801,7 +812,7 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
       asBatch([markupCreate(fixture, randomUUID()), markupCreate(fixture, secret.live)]),
       actorOf(ben),
       undefined,
-      { documentOnly: true },
+      { clientWrite: true },
     );
     assert.deepEqual(!batch.ok && [batch.index, batch.rejection.code], [1, 'invalid']);
     // Someone who may not create at all hears the same for a used id as for a new one.
@@ -972,9 +983,9 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
     // A client time no timestamp holds: a data error from the database, not from validation.
     const bad = () => ({ ...markupCreate(fixture, randomUUID()), clientTime: 1e300 });
     const expected = { code: 'invalid', message: 'The server could not store this operation' };
-    const alone = await server.pipeline.submitOperation(bad(), actorOf(ben), undefined, { documentOnly: true });
+    const alone = await server.pipeline.submitOperation(bad(), actorOf(ben), undefined, { clientWrite: true });
     assert.deepEqual(!alone.ok && alone.rejection, expected);
-    const batch = await server.pipeline.submitBatch(asBatch([bad(), bad()]), actorOf(ben), undefined, { documentOnly: true });
+    const batch = await server.pipeline.submitBatch(asBatch([bad(), bad()]), actorOf(ben), undefined, { clientWrite: true });
     assert.deepEqual(!batch.ok && batch.rejection, expected);
     assert.equal(await eventCount(), 0);
 
@@ -1005,11 +1016,11 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
   it('keeps each operation within the operation limit, and a batch within the batch limit', async () => {
     const { ben, fixture } = await team();
     const big = markupCreate(fixture, randomUUID(), 'x'.repeat(config.maxOpBytes));
-    const inBatch = await server.pipeline.submitBatch(asBatch([markupCreate(fixture, randomUUID()), big]), actorOf(ben), undefined, { documentOnly: true });
+    const inBatch = await server.pipeline.submitBatch(asBatch([markupCreate(fixture, randomUUID()), big]), actorOf(ben), undefined, { clientWrite: true });
     assert.deepEqual(!inBatch.ok && [inBatch.index, inBatch.rejection.code], [1, 'payload_too_large']);
     const many = Math.ceil(config.maxBatchBytes / 200_000) + 1;
     const huge = asBatch(Array.from({ length: many }, () => markupCreate(fixture, randomUUID(), 'x'.repeat(200_000))));
-    const over = await server.pipeline.submitBatch(huge, actorOf(ben), undefined, { documentOnly: true });
+    const over = await server.pipeline.submitBatch(huge, actorOf(ben), undefined, { clientWrite: true });
     assert.equal(!over.ok && over.rejection.code, 'payload_too_large');
     assert.equal(await eventCount(), 0);
   });
@@ -1175,16 +1186,23 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
     const { ada, ben, fixture } = await team();
     const sections = await secondDocument(fixture, ada.user);
     const outsider = await person('Olive Outsider');
+    const elsewhere = await createDocumentFixture(dbHandle.db, outsider.user);
     const a = await openClient(ada, fixture);
     const other = await openClient(ada, sections);
+    const theirs = await openClient(outsider, elsewhere);
     const [markup, spare, gone] = [rectangle(ada.user.name), rectangle(ada.user.name), rectangle(ada.user.name)];
     for (const m of [markup, spare, gone]) a.doc.add(m);
     a.doc.update(markup.id, { status: 'open' });
     a.doc.remove([gone.id]);
-    const foreign = rectangle(ada.user.name);
-    other.doc.add(foreign);
+    const onSections = rectangle(ada.user.name);
+    other.doc.add(onSections);
+    const foreign = rectangle(outsider.user.name);
+    theirs.doc.add(foreign);
+    theirs.doc.update(foreign.id, { status: 'open' });
     await waitFor(() => settled(a) && settled(other) && a.doc.get(markup.id)?.seq === 1, 'the set-up');
+    await waitFor(() => settled(theirs) && theirs.doc.get(foreign.id)?.seq === 1, 'the other project to be set up');
     const issueId = a.doc.issueFor(markup.id)!.id;
+    const foreignIssueId = theirs.doc.issueFor(foreign.id)!.id;
 
     const create = (markupIds: string[] | undefined, status = 'open', id: string = randomUUID()) =>
       rawOp(fixture, 'issue.create', id, { scopeId: fixture.scopeId, title: '', status, ...(markupIds ? { markupIds } : {}) });
@@ -1198,30 +1216,298 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
     assert.equal((await refusal(ben, create([])))!.code, 'invalid');
     assert.equal((await refusal(ben, create([spare.id], 'signed-off')))!.code, 'invalid');
     assert.equal((await refusal(ben, create([gone.id])))!.code, 'deleted');
-    // Another document's markup, and an unknown one, answer alike.
-    assert.equal((await refusal(ben, create([foreign.id])))!.code, 'not_found');
-    assert.equal((await refusal(ben, create([randomUUID()])))!.code, 'not_found');
+    // Another project's markup, and an unknown one, answer alike.
+    assert.deepEqual(
+      [(await refusal(ben, create([foreign.id])))!.code, (await refusal(ben, create([randomUUID()])))!.code],
+      ['not_found', 'not_found'],
+    );
+    // An issue's markups are on one document, whether named together or linked later.
+    assert.match((await refusal(ada, create([spare.id, onSections.id])))!.message ?? '', /one document/);
+    assert.match((await refusal(ada, rawOp(fixture, 'issue.link', issueId, { markupId: onSections.id })))!.message ?? '', /one document/);
     // A markup has one issue: whoever raises it second decides again.
     assert.equal((await refusal(ben, create([markup.id])))!.code, 'conflict');
-    // An issue id in use, on this document or another, cannot be taken over.
+    // An issue id in use cannot be taken over. One used by another project reads as unusable,
+    // without saying that it is taken.
     assert.equal((await refusal(ben, create([spare.id], 'open', issueId)))!.code, 'exists');
-    // From another document's stream the id reads as unusable, without saying it is taken.
-    const overOther = { ...create([foreign.id], 'open', issueId), streamId: sections.documentId } as Operation;
-    assert.equal((await refusal(ben, overOther))!.code, 'invalid');
-    // This document's issue is not found from another document's stream.
-    assert.equal((await refusal(ben, { ...transition({}), streamId: sections.documentId } as Operation))!.code, 'not_found');
+    assert.equal((await refusal(ben, create([spare.id], 'open', foreignIssueId)))!.code, 'invalid');
+    // Another project's issue is not found here.
+    assert.equal((await refusal(ben, transition({ issueId: foreignIssueId })))!.code, 'not_found');
     assert.equal((await refusal(ben, transition({ from: 'actioned', to: 'answered' })))!.code, 'conflict');
     assert.equal((await refusal(ben, transition({ to: 'signed-off' })))!.code, 'invalid');
     assert.equal((await refusal(ada, transition({ to: 'closed' })))!.code, 'invalid', 'closing names the revision checked');
-    assert.equal((await refusal(ada, transition({ to: 'closed', revisionSeenId: sections.revisionId })))!.code, 'invalid');
+    // The revision checked is one of the document the issue is about.
+    for (const revisionSeenId of [sections.revisionId, elsewhere.revisionId]) {
+      assert.match((await refusal(ada, transition({ to: 'closed', revisionSeenId })))!.message ?? '', /revision or page/);
+    }
     assert.equal((await refusal(ben, transition({ to: 'closed', revisionSeenId: fixture.revisionId })))!.code, 'forbidden');
     assert.equal((await refusal(outsider, transition({})))!.code, 'forbidden');
-    const nowhere = { ...transition({}), streamId: 'not-a-document' } as Operation;
-    const unlisted = await server.pipeline.submitOperation(nowhere, { userId: ben.user.id, partyId: null, groupId: null });
+    // Each kind of operation has its own kind of stream.
+    for (const op of [
+      { ...transition({}), streamId: fixture.documentId },
+      { ...create([spare.id]), streamId: sections.documentId },
+      { ...rawOp(fixture, 'markup.delete', spare.id, {}), streamId: fixture.projectId },
+    ] as Operation[]) {
+      assert.equal((await refusal(ada, op))!.code, 'unsupported_operation', op.type);
+    }
+    const nowhere = { ...transition({}), streamId: 'not-a-stream' } as Operation;
+    const unlisted = await server.pipeline.submitOperation(nowhere, actorOf(ben));
     assert.equal(!unlisted.ok && unlisted.rejection.code, 'unsupported_operation');
 
-    assert.deepEqual((await storedIssues()).map((i) => [i.number, i.project_id]), [[1, fixture.projectId]]);
+    const mine = (await storedIssues()).filter((i) => i.project_id === fixture.projectId);
+    assert.deepEqual(mine.map((i) => i.number), [1]);
     assert.equal((await dbHandle.db.selectFrom('status_events').select('id').execute()).length, 0);
+  });
+
+  it('takes over an open document only operations for its stream or its project’s', async () => {
+    const { ada, fixture } = await team();
+    const outsider = await person('Olive Outsider');
+    const elsewhere = await createDocumentFixture(dbHandle.db, outsider.user);
+    const ws = new WebSocket(`${baseUrl.replace(/^http/, 'ws')}/ws`, { headers: { cookie: ada.cookie, origin: baseUrl } });
+    const inbox = new FrameInbox(ws);
+    const send = (frame: unknown) => ws.send(JSON.stringify(frame));
+    try {
+      await new Promise((resolve, reject) => ws.once('open', resolve).once('error', reject));
+      send({ type: 'hello', protocol: { min: 1, max: 1 } });
+      await inbox.next((f) => f.type === 'welcome', 'the welcome');
+      send({ type: 'open', streamId: fixture.documentId, cursor: null, pendingOpIds: [] });
+      await inbox.sync('welcome');
+      const tick = (streamId: string) => ({ ...rawOp(fixture, 'issue.patch', randomUUID(), { checked: true }), streamId });
+      send({ type: 'send', streamId: fixture.documentId, ops: [tick(elsewhere.projectId)] });
+      assert.equal((await inbox.next((f) => f.type === 'error', 'an error')).code, 'invalid_frame');
+      // One unit is for one stream.
+      send({ type: 'send', streamId: fixture.documentId, ops: [tick(fixture.projectId), markupCreate(fixture, randomUUID())] });
+      assert.equal((await inbox.next((f) => f.type === 'error', 'an error')).code, 'invalid_frame');
+    } finally {
+      ws.terminate();
+    }
+  });
+
+  it('keeps an issue on the project’s stream, linked to its markup’s document, page and place', async () => {
+    const { ada, fixture } = await team();
+    const a = await openClient(ada, fixture);
+    const markup = rectangle(ada.user.name, { pageIndex: 1 });
+    a.doc.add(markup);
+    a.doc.update(markup.id, { status: 'actioned' });
+    await waitFor(() => settled(a) && a.doc.get(markup.id)?.seq === 1, 'the issue');
+
+    assert.deepEqual(await streamOps(fixture.documentId), ['markup.create', 'placement.create']);
+    assert.deepEqual(await streamOps(fixture.projectId), ['issue.create', 'status.transition', 'issue.number']);
+    assert.deepEqual(
+      [await streamRow(fixture.documentId), await streamRow(fixture.projectId)].map((r) => [r.kind, r.project_id, Number(r.seq)]),
+      [
+        ['document', fixture.projectId, 2],
+        ['project', fixture.projectId, 3],
+      ],
+    );
+    const where = await dbHandle.db
+      .selectFrom('issues')
+      .innerJoin('issue_links', 'issue_links.issue_id', 'issues.id')
+      .innerJoin('markups', 'markups.id', 'issue_links.markup_id')
+      .innerJoin('placements', 'placements.markup_id', 'markups.id')
+      .select(['issues.project_id', 'markups.stream_id', 'placements.page_id', 'placements.record_json'])
+      .executeTakeFirstOrThrow();
+    assert.deepEqual([where.project_id, where.stream_id, where.page_id], [fixture.projectId, fixture.documentId, fixture.pageIds[1]]);
+    assert.deepEqual((where.record_json as { geometry: { points: unknown } }).geometry.points, markup.points);
+  });
+
+  it('records the markup’s author as who raised its issue, whoever sets the first status or tick', async () => {
+    const { ada, ben, fixture } = await team();
+    const cara = await person('Cara Reviewer');
+    await addMember(dbHandle.db, fixture, cara.user.id, 'reviewer');
+    // The closing list names whoever raised an issue.
+    await dbHandle.db
+      .updateTable('scopes')
+      .set({ closing_json: JSON.stringify({ allowedClosers: [{ kind: 'author' }] }) })
+      .where('id', '=', fixture.scopeId)
+      .execute();
+    const a = await openClient(ada, fixture);
+    const b = await openClient(ben, fixture);
+    const c = await openClient(cara, fixture);
+    const [ticked, set] = [rectangle(ben.user.name), rectangle(ben.user.name)];
+    b.doc.add(ticked);
+    b.doc.add(set);
+    await waitFor(() => !!c.doc.get(set.id) && settled(b), 'Cara to see Ben’s markups');
+
+    // Ticking a plain markup raises a numbered, open issue. So does setting a status.
+    c.doc.update(ticked.id, { checked: true });
+    c.doc.update(set.id, { status: 'actioned' });
+    await waitFor(() => settled(c) && !!a.doc.get(set.id)?.seq && !!a.doc.get(ticked.id)?.seq, 'both numbers');
+    assert.deepEqual([a.doc.get(ticked.id)!.status, a.doc.get(ticked.id)!.checked], ['open', true]);
+
+    const issues = await storedIssues();
+    assert.deepEqual(issues.map((i) => i.owner_user_id), [ben.user.id, ben.user.id]);
+    for (const client of [a, b, c]) {
+      for (const markup of [ticked, set]) assert.equal(client.doc.issueFor(markup.id)!.owner.userId, ben.user.id);
+    }
+    // Who did each thing is still recorded: the history and the events are Cara's.
+    assert.equal(a.doc.get(ticked.id)!.statusHistory![0]!.author, cara.user.id);
+    const actors = await dbHandle.db.selectFrom('events').select('actor_id').where('stream_id', '=', fixture.projectId).execute();
+    assert.deepEqual([...new Set(actors.map((e) => e.actor_id))], [cara.user.id]);
+
+    // "Whoever raised it" is therefore the markup's author, not whoever set the first status.
+    const issueId = a.doc.issueFor(set.id)!.id;
+    const close = () =>
+      rawOp(fixture, 'status.transition', randomUUID(), { issueId, from: 'actioned', to: 'closed', revisionSeenId: fixture.revisionId });
+    assert.equal((await refusal(cara, close()))!.code, 'forbidden');
+    assert.equal((await submit(ben, close())).ok, true);
+  });
+
+  it('raises an issue and its first status in one transaction, once however often it is sent', async () => {
+    const { ben, fixture } = await team();
+    const b = await openClient(ben, fixture);
+    const markup = rectangle(ben.user.name);
+    b.doc.add(markup);
+    await waitFor(() => settled(b), 'the markup');
+    const batch = (to: string) => {
+      const issueId = randomUUID();
+      return asBatch([
+        rawOp(fixture, 'issue.create', issueId, { scopeId: fixture.scopeId, title: '', status: 'open', markupIds: [markup.id] }),
+        rawOp(fixture, 'status.transition', randomUUID(), { issueId, from: 'open', to, revisionSeenId: fixture.revisionId }),
+      ]);
+    };
+
+    // The status is refused, so no issue, link, number or event is left behind.
+    const refused = await server.pipeline.submitBatch(batch('closed'), actorOf(ben), undefined, { clientWrite: true });
+    assert.deepEqual(!refused.ok && [refused.index, refused.rejection.code], [1, 'forbidden']);
+    assert.equal((await storedIssues()).length, 0);
+    assert.equal((await dbHandle.db.selectFrom('issue_links').selectAll().execute()).length, 0);
+    assert.deepEqual(await streamOps(fixture.projectId), []);
+
+    const good = batch('actioned');
+    const first = await server.pipeline.submitBatch(good, actorOf(ben), undefined, { clientWrite: true });
+    const again = await server.pipeline.submitBatch(good, actorOf(ben), undefined, { clientWrite: true });
+    assert.ok(first.ok && again.ok);
+    assert.deepEqual(again.results.map((r) => [r.opId, r.seq, r.replayed]), first.results.map((r) => [r.opId, r.seq, true]));
+    assert.deepEqual((await storedIssues()).map((i) => i.number), [1]);
+    assert.deepEqual(await streamOps(fixture.projectId), ['issue.create', 'status.transition', 'issue.number']);
+  });
+
+  it('holds the document’s stream as well as the project’s while it raises an issue', async () => {
+    const { ada, fixture } = await team();
+    const a = await openClient(ada, fixture);
+    const markup = rectangle(ada.user.name);
+    a.doc.add(markup);
+    await waitFor(() => settled(a), 'the markup');
+    const raise = () =>
+      rawOp(fixture, 'issue.create', randomUUID(), { scopeId: fixture.scopeId, title: '', status: 'open', markupIds: [markup.id] });
+
+    // While something else holds the document's stream, as a change to the markup would, the issue waits.
+    const holder = await dbHandle.pool.connect();
+    let answered = false;
+    try {
+      await holder.query('BEGIN');
+      await holder.query('SELECT 1 FROM streams WHERE id = $1 FOR UPDATE', [fixture.documentId]);
+      const pending = submit(ada, raise()).then((ack) => {
+        answered = true;
+        return ack;
+      });
+      await pause(300);
+      assert.equal(answered, false, 'the issue waits for the document');
+      assert.equal((await storedIssues()).length, 0);
+      // Deleted while the issue was waiting: it is not raised for a markup that is gone.
+      await holder.query(`UPDATE markups SET record_json = jsonb_set(record_json, '{deleted}', 'true'), deleted = TRUE WHERE id = $1`, [markup.id]);
+      await holder.query('COMMIT');
+      const ack = await pending;
+      assert.equal(!ack.ok && ack.rejection.code, 'deleted');
+    } finally {
+      await holder.query('ROLLBACK').catch(() => undefined);
+      holder.release();
+    }
+
+    // Deleting markups while issues are raised for them: neither waits for ever on the other.
+    const many = Array.from({ length: 12 }, () => rectangle(ada.user.name));
+    for (const m of many) a.doc.add(m);
+    await waitFor(() => settled(a), 'the markups');
+    const answers = await Promise.all(
+      many.flatMap((m) => [
+        submit(ada, rawOp(fixture, 'issue.create', randomUUID(), { scopeId: fixture.scopeId, title: '', status: 'open', markupIds: [m.id] })),
+        submit(ada, rawOp(fixture, 'markup.delete', m.id, {})),
+      ]),
+    );
+    for (const ack of answers) assert.ok(ack.ok || ack.rejection.code === 'deleted', JSON.stringify(ack));
+    const numbers = (await storedIssues()).map((i) => i.number);
+    assert.deepEqual(numbers, numbers.map((_, i) => i + 1), 'numbered without gaps or repeats');
+  });
+
+  it('brings a document its own issues from the project’s stream, live and after a reconnect', async () => {
+    const { ada, ben, fixture } = await team();
+    const sections = await secondDocument(fixture, ada.user);
+    const a = await openClient(ada, fixture);
+    const other = await openClient(ada, sections);
+    const b = await openClient(ben, fixture);
+    const [here, there] = [rectangle(ada.user.name), rectangle(ada.user.name)];
+    a.doc.add(here);
+    other.doc.add(there);
+    await waitFor(() => !!b.doc.get(here.id) && settled(other), 'both documents to have their markup');
+    await b.doc.disconnect();
+
+    a.doc.update(here.id, { status: 'actioned' });
+    other.doc.update(there.id, { status: 'open' });
+    await waitFor(() => settled(a) && settled(other) && !!a.doc.get(here.id)?.seq, 'both issues');
+    a.doc.update(here.id, { checked: true });
+    await waitFor(() => settled(a), 'the tick');
+
+    // Reconnecting with its cursor, it catches up by events from both streams, not a new snapshot.
+    const reads: string[] = [];
+    feedReader = async (...args) => {
+      const feed = await readFeed(...args);
+      reads.push(feed.kind);
+      return feed;
+    };
+    await b.doc.connect();
+    await waitFor(() => b.doc.get(here.id)?.checked === true, 'Ben to catch up');
+    assert.equal(reads[0], 'events');
+    assert.deepEqual([b.doc.get(here.id)!.status, b.doc.get(here.id)!.seq], ['actioned', a.doc.get(here.id)!.seq]);
+    assert.deepEqual(Object.values(b.doc.viewState().issues).map((i) => i.markupIds), [[here.id]]);
+    assert.equal(Object.values(b.doc.viewState().statusEvents).length, 1);
+
+    // Live: the other document's change is not this one's to hear.
+    other.doc.update(there.id, { status: 'answered' });
+    a.doc.update(here.id, { status: 'answered' });
+    await waitFor(() => b.doc.get(here.id)?.status === 'answered', 'Ben to see the change here');
+    assert.equal(Object.values(b.doc.viewState().issues).length, 1);
+    assert.equal(b.doc.sync.inbox.length, 0);
+  });
+
+  it('lets row-level security hand the project’s issue events only to those who may see them', async () => {
+    const { ada, ben, fixture } = await team();
+    const outsider = await person('Olive Outsider');
+    await createDocumentFixture(dbHandle.db, outsider.user);
+    const a = await openClient(ada, fixture);
+    const markup = rectangle(ada.user.name);
+    a.doc.add(markup);
+    a.doc.update(markup.id, { status: 'actioned' });
+    await waitFor(() => settled(a) && !!a.doc.get(markup.id)?.seq, 'the issue');
+
+    /** What a query with no conditions of its own returns, read as that person. */
+    const visibleTo = async (userId: string) => {
+      const client = await dbHandle.pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query(`SELECT set_config('app.user_id', $1, true)`, [userId]);
+        await client.query(`SET LOCAL ROLE ${READER_ROLE}`);
+        const count = async (sqlText: string) => (await client.query(sqlText, [fixture.projectId])).rowCount;
+        return [
+          await count('SELECT 1 FROM events WHERE stream_id = $1'),
+          await count('SELECT 1 FROM issues WHERE project_id = $1'),
+          await count('SELECT 1 FROM status_events WHERE project_id = $1'),
+          await count('SELECT 1 FROM issue_links WHERE issue_id IN (SELECT id FROM issues WHERE project_id = $1)'),
+        ];
+      } finally {
+        await client.query('ROLLBACK').catch(() => undefined);
+        client.release();
+      }
+    };
+    assert.deepEqual(await visibleTo(ben.user.id), [3, 1, 1, 1]);
+    assert.deepEqual(await visibleTo(outsider.user.id), [0, 0, 0, 0]);
+    assert.equal((await readFeed(dbHandle.db, outsider.user.id, fixture.documentId, null)).kind, 'denied');
+    // Each issue version has the audience rows a markup's has: released within the one lane.
+    const kinds = await dbHandle.db
+      .selectFrom('item_access')
+      .select(['item_kind', 'lane_id'])
+      .where('item_kind', 'in', ['issue', 'statusEvent'])
+      .execute();
+    assert.ok(kinds.length >= 3 && kinds.every((k) => k.lane_id === fixture.laneId));
   });
 
   it('gives one markup one issue when two people set its first status at once', async () => {
@@ -1242,16 +1528,20 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
     assert.deepEqual((await storedIssues()).map((i) => i.number), [1]);
   });
 
-  it('numbers an issue raised offline when it arrives, once, even if the answer is lost', async () => {
+  it('applies offline work in order, and raises its issue once even if the answer is lost', async () => {
     const { ada, ben, fixture } = await team();
     const persistence = new MemorySyncPersistence();
     const b = await openClient(ben, fixture, { persistence });
     await b.doc.disconnect();
+    // A markup drawn offline, raised, and then worked on, with a later edit to the markup between.
     const markup = rectangle(ben.user.name);
     b.doc.add(markup);
     b.doc.update(markup.id, { status: 'actioned' });
-    assert.equal(b.doc.get(markup.id)!.status, 'actioned');
-    assert.equal(b.doc.get(markup.id)!.seq, undefined);
+    b.doc.update(markup.id, { comment: 'Bolt grade 8.8 confirmed' });
+    b.doc.update(markup.id, { status: 'answered' });
+    b.doc.update(markup.id, { checked: true });
+    b.doc.update(markup.id, { checked: undefined });
+    assert.deepEqual([b.doc.get(markup.id)!.status, b.doc.get(markup.id)!.seq], ['answered', undefined]);
     await b.doc.whenPersisted();
 
     let failures = 1;
@@ -1259,16 +1549,31 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
       // The batch that raises the issue: the markup's own goes first.
       if (ctx.events.some((e) => e.opType === 'issue.create') && failures-- > 0) throw new Error('simulated crash between commit and answer');
     };
+    // Opened again from what was saved on the device, as after a restart.
     const again = await openClient(ben, fixture, { persistence });
     await waitFor(() => settled(again) && again.doc.get(markup.id)?.seq === 1, 'Ben to see number 1');
     assert.ok(failures <= 0, 'the answer was lost once');
     assert.equal(again.doc.sync.inbox.length, 0);
-    assert.equal(again.doc.get(markup.id)!.status, 'actioned');
     const looking = await openClient(ada, fixture);
     await waitFor(() => looking.doc.get(markup.id)?.seq === 1, 'Ada to see number 1');
+    for (const client of [again, looking]) {
+      const seen = client.doc.get(markup.id)!;
+      assert.deepEqual([seen.status, seen.checked, seen.comment], ['answered', undefined, 'Bolt grade 8.8 confirmed']);
+      assert.deepEqual(seen.statusHistory!.map((h) => h.state), ['Actioned', 'Answered']);
+    }
     assert.deepEqual((await storedIssues()).map((i) => i.number), [1]);
-    const events = await dbHandle.db.selectFrom('events').select('op_type').orderBy('seq', 'asc').execute();
-    assert.deepEqual(events.map((e) => e.op_type), ['markup.create', 'placement.create', 'issue.create', 'status.transition', 'issue.number']);
+    assert.deepEqual(await streamOps(fixture.documentId), ['markup.create', 'placement.create', 'markup.patch']);
+    assert.deepEqual(await streamOps(fixture.projectId), [
+      'issue.create',
+      'status.transition',
+      'issue.number',
+      'status.transition',
+      'issue.patch',
+      'issue.patch',
+    ]);
+    // Each was received after what it was made on top of, across both streams.
+    const inOrder = await dbHandle.db.selectFrom('events').select(['op_type', 'stream_id']).orderBy('received_at', 'asc').orderBy('seq', 'asc').execute();
+    assert.equal(inOrder[0]!.stream_id, fixture.documentId);
   });
 
   it('says what each role may do when a revision opens and when the role changes', async () => {
@@ -1296,13 +1601,15 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
     assert.deepEqual(heard[0], ['viewer', { changeStatus: false, tick: false, close: 'none' }]);
   });
 
-  it('seals a cursor for one user and stream', () => {
+  it('seals a cursor for one user and document, the same length wherever it points', () => {
     const sealer = new CursorSealer();
-    const cursor = sealer.seal('doc-1', 'user-1', 42);
-    assert.equal(sealer.open(cursor, 'doc-1', 'user-1'), 42);
+    const at = { document: 42, project: 7 };
+    const cursor = sealer.seal('doc-1', 'user-1', at);
+    assert.deepEqual(sealer.open(cursor, 'doc-1', 'user-1'), at);
     assert.equal(sealer.open(cursor, 'doc-2', 'user-1'), null);
     assert.equal(sealer.open(cursor, 'doc-1', 'user-2'), null);
     assert.equal(new CursorSealer().open(cursor, 'doc-1', 'user-1'), null);
-    assert.notEqual(sealer.seal('doc-1', 'user-1', 42), cursor);
+    assert.notEqual(sealer.seal('doc-1', 'user-1', at), cursor);
+    assert.equal(sealer.seal('doc-1', 'user-1', { document: 1_000_000, project: 9_999_999 }).length, cursor.length);
   });
 });

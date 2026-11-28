@@ -93,18 +93,30 @@ export function baseForGroup(
   return confVer.op === viewVer.op ? confVer.v : viewVer.op;
 }
 
+/** The markups and issues that rejected operations would have made. */
+export interface RejectedCreates {
+  markups: Set<string>;
+  issues: Set<string>;
+}
+
+/** Notes what a rejected operation would have made, so whatever was built on it is rejected too. */
+function noteCreate(creates: RejectedCreates, op: Operation): void {
+  if (op.type === 'markup.create') creates.markups.add(op.entityId);
+  if (op.type === 'issue.create') creates.issues.add(op.entityId);
+}
+
 /**
  * Checks whether any operation in `unit` depends on an operation that was rejected earlier in this
- * queue (via `basedOn` referencing a rejected `opId`, or creating a placement/response for a
- * record whose creation was rejected).
+ * queue (via `basedOn` referencing a rejected `opId`, or naming a markup or issue whose creation
+ * was rejected).
  */
 export function findRejectedDependency(
   unit: readonly Operation[],
   rejectedOpIds: ReadonlySet<string>,
-  rejectedCreatedMarkups: ReadonlySet<string>,
+  creates: RejectedCreates,
   state: OpsState,
 ): string | null {
-  if (!rejectedOpIds.size && !rejectedCreatedMarkups.size) return null;
+  if (!rejectedOpIds.size && !creates.markups.size && !creates.issues.size) return null;
   for (const op of unit) {
     if (op.basedOn) {
       for (const base of Object.values(op.basedOn)) {
@@ -117,8 +129,15 @@ export function findRejectedDependency(
         : op.type === 'issue.create'
           ? (op.payload.markupIds ?? [])
           : [];
-    const missing = linked.find((id) => rejectedCreatedMarkups.has(id) && !own(state.markups, id));
+    const missing = linked.find((id) => creates.markups.has(id) && !own(state.markups, id));
     if (missing !== undefined) return missing;
+    const issueId =
+      op.type === 'status.transition'
+        ? op.payload.issueId
+        : op.type === 'issue.patch' || op.type === 'issue.link'
+          ? op.entityId
+          : undefined;
+    if (issueId !== undefined && creates.issues.has(issueId) && !own(state.issues, issueId)) return issueId;
   }
   return null;
 }
@@ -136,6 +155,8 @@ export interface RebaseInput {
    * the view but not rejected: it stays in the queue until the server answers it.
    */
   held?: ReadonlySet<string>;
+  /** The operations those ids were, where known, so what was built on them is rejected with them. */
+  refusedOps?: readonly Operation[];
 }
 
 export interface RebaseOutput {
@@ -161,11 +182,12 @@ export function rebasePending(input: RebaseInput): RebaseOutput {
   const kept: Operation[] = [];
   const rejected: InboxEntry[] = [];
   const rejectedOpIds = new Set<string>(input.previouslyRejected);
-  const rejectedCreatedMarkups = new Set<string>();
+  const creates: RejectedCreates = { markups: new Set(), issues: new Set() };
+  for (const op of input.refusedOps ?? []) noteCreate(creates, op);
 
   for (const unit of groupPendingUnits(pending)) {
     const held = unit.every((op) => input.held?.has(op.opId));
-    const dep = findRejectedDependency(unit, rejectedOpIds, rejectedCreatedMarkups, state);
+    const dep = findRejectedDependency(unit, rejectedOpIds, creates, state);
     if (dep !== null && held) {
       kept.push(...unit);
       continue;
@@ -173,7 +195,7 @@ export function rebasePending(input: RebaseInput): RebaseOutput {
     if (dep !== null) {
       for (const op of unit) {
         rejectedOpIds.add(op.opId);
-        if (op.type === 'markup.create') rejectedCreatedMarkups.add(op.entityId);
+        noteCreate(creates, op);
       }
       rejected.push({
         id: unit[0]!.batchId ?? unit[0]!.opId,
@@ -195,7 +217,7 @@ export function rebasePending(input: RebaseInput): RebaseOutput {
         kept.push(op);
       } else {
         rejectedOpIds.add(op.opId);
-        if (op.type === 'markup.create') rejectedCreatedMarkups.add(op.entityId);
+        noteCreate(creates, op);
         rejected.push({
           id: op.opId,
           ops: [op],
@@ -214,7 +236,7 @@ export function rebasePending(input: RebaseInput): RebaseOutput {
       } else {
         for (const op of unit) {
           rejectedOpIds.add(op.opId);
-          if (op.type === 'markup.create') rejectedCreatedMarkups.add(op.entityId);
+          noteCreate(creates, op);
         }
         rejected.push({
           id: unit[0]!.batchId ?? unit[0]!.opId,

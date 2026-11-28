@@ -34,19 +34,20 @@ import { sql, type Kysely, type Transaction } from 'kysely';
 import type { Database, ProjectRole } from './db.ts';
 
 /*
- * Who may use a document's stream, and what each accepted change makes visible.
+ * Who may use a project's streams, and what each accepted change makes visible.
  *
- * A document's stream has the document's id. Its markups, and the issues raised for them with their
- * status changes, belong to the project's first review scope, and everyone on the project works in
- * that scope's first lane. Permission is decided by
- * `@nb/policy` from the rows in force at the time, and every accepted version of an item is given
- * explicit audience rows, which the row-level security policies check when the item is read back.
+ * A document's stream has the document's id and holds its markups and their placements. A
+ * project's stream has the project's id and holds its issues and their status changes. An issue is
+ * linked to markups of one document, and through them to its pages and places on them. Everything
+ * belongs to the project's first review scope, and everyone on the project works in that scope's
+ * first lane. Permission is decided by `@nb/policy` from the rows in force at the time, and every
+ * accepted version of an item is given explicit audience rows, which the row-level security
+ * policies check when the item is read back.
  */
 
-export interface DocumentAccess {
+export interface ProjectAccess {
   userId: string;
   projectId: string;
-  documentId: string;
   role: ProjectRole;
   scopeId: string;
   scopeKind: 'review' | 'session';
@@ -62,6 +63,14 @@ export interface DocumentAccess {
   /** Who may move an issue into a closed status. */
   closing: ClosingConfig;
 }
+
+/** A project member's access, seen through one of its documents. */
+export interface DocumentAccess extends ProjectAccess {
+  documentId: string;
+}
+
+/** The document a markup is on, or null for a markup that is not known. */
+export type DocumentOf = (markupId: string) => string | null;
 
 /** Who may close an issue in a project that has not said: its admins. */
 export const DEFAULT_CLOSING: ClosingConfig = { allowedClosers: [{ kind: 'role', role: 'project_admin' }] };
@@ -93,19 +102,34 @@ export async function documentOfStream(db: Db, streamId: string): Promise<{ docu
   return row ? { documentId: row.id, projectId: row.project_id } : null;
 }
 
+/** Whether a stream is a project's. */
+export async function isProjectStream(db: Db, streamId: string): Promise<boolean> {
+  return !!(await db.selectFrom('projects').select('id').where('id', '=', streamId).executeTakeFirst());
+}
+
 /**
  * The access `userId` has to a document stream right now, or null when they have none: the stream
- * is not a document, the project is archived, or they are not an active member of it and its lane.
- * A missing document and a hidden one give the same answer.
+ * is not a document, or they have no access to its project. A missing document and a hidden one
+ * give the same answer.
  */
 export async function resolveDocumentAccess(db: Db, userId: string, streamId: string): Promise<DocumentAccess | null> {
+  const document = await documentOfStream(db, streamId);
+  if (!document) return null;
+  const access = await resolveProjectAccess(db, userId, document.projectId);
+  return access && { ...access, documentId: document.documentId };
+}
+
+/**
+ * The access `userId` has to a project right now, or null when they have none: there is no such
+ * project, it is archived, or they are not an active member of it and its lane.
+ */
+export async function resolveProjectAccess(db: Db, userId: string, projectId: string): Promise<ProjectAccess | null> {
   const member = await db
-    .selectFrom('documents')
-    .innerJoin('projects', 'projects.id', 'documents.project_id')
+    .selectFrom('projects')
     .innerJoin('project_members', 'project_members.project_id', 'projects.id')
     .innerJoin('users', 'users.id', 'project_members.user_id')
-    .select(['documents.id as document_id', 'projects.id as project_id', 'project_members.role as role'])
-    .where('documents.id', '=', streamId)
+    .select(['projects.id as project_id', 'project_members.role as role'])
+    .where('projects.id', '=', projectId)
     .where('projects.archived_at', 'is', null)
     .where('project_members.user_id', '=', userId)
     .where('project_members.state', '=', 'active')
@@ -144,7 +168,6 @@ export async function resolveDocumentAccess(db: Db, userId: string, streamId: st
   return {
     userId,
     projectId: member.project_id,
-    documentId: member.document_id,
     role: member.role,
     scopeId: lane.scope_id,
     scopeKind: lane.scope_kind,
@@ -166,7 +189,7 @@ export async function resolveDocumentAccess(db: Db, userId: string, streamId: st
  * own markups, and set statuses and ticks on anyone's; project admins also change and delete
  * anyone's; viewers change nothing. Moving an issue into a closed status is for the closing list.
  */
-function policyConfig(access: DocumentAccess, statuses: readonly StatusDef[]): { project: ProjectConfig; process: ProcessConfig } {
+function policyConfig(access: ProjectAccess, statuses: readonly StatusDef[]): { project: ProjectConfig; process: ProcessConfig } {
   const subject = { kind: 'user', id: access.userId } as const;
   const assign = (role: RoleAssignment['role']): RoleAssignment => ({
     subject,
@@ -227,14 +250,16 @@ export interface ItemRows {
 
 export const emptyItemRows = (): ItemRows => ({ markups: new Map(), issues: new Map() });
 
-/** The stored sharing state of the markups loaded for an operation, by markup id. */
-export async function loadMarkupRows(db: Db, streamId: string, markupIds: readonly string[]): Promise<Map<string, StoredItemRow>> {
+/**
+ * The stored sharing state of the markups loaded for an operation, by markup id. The caller has
+ * already loaded them from streams the operation may read.
+ */
+export async function loadMarkupRows(db: Db, markupIds: readonly string[]): Promise<Map<string, StoredItemRow>> {
   const out = new Map<string, StoredItemRow>();
   if (!markupIds.length) return out;
   const rows = await db
     .selectFrom('markups')
     .select(['id', 'origin_lane_id', 'draft_visibility', 'checking_state'])
-    .where('stream_id', '=', streamId)
     .where('id', 'in', [...markupIds])
     .execute();
   for (const row of rows) {
@@ -250,10 +275,15 @@ export async function loadMarkupRows(db: Db, streamId: string, markupIds: readon
 }
 
 /** The same for issues, which keep no sharing state of their own: they follow the scope's rules. */
-export async function loadIssueRows(db: Db, access: DocumentAccess, issueIds: readonly string[]): Promise<Map<string, StoredItemRow>> {
+export async function loadIssueRows(db: Db, access: ProjectAccess, issueIds: readonly string[]): Promise<Map<string, StoredItemRow>> {
   const out = new Map<string, StoredItemRow>();
   if (!issueIds.length) return out;
-  const rows = await db.selectFrom('issues').select(['id', 'origin_lane_id']).where('id', 'in', [...issueIds]).execute();
+  const rows = await db
+    .selectFrom('issues')
+    .select(['id', 'origin_lane_id'])
+    .where('project_id', '=', access.projectId)
+    .where('id', 'in', [...issueIds])
+    .execute();
   for (const row of rows) {
     out.set(row.id, { originLaneId: row.origin_lane_id, draftVisibility: access.draftVisibility, released: access.autoRelease });
   }
@@ -268,9 +298,11 @@ interface ItemSource {
   scopeId: string;
   owner: Actor;
   modifiedAt: number;
+  /** The document it is on or about. */
+  documentId: string | null;
 }
 
-function metaFor(access: DocumentAccess, item: ItemSource, row: StoredItemRow): ItemMeta {
+function metaFor(access: ProjectAccess, item: ItemSource, row: StoredItemRow): ItemMeta {
   return {
     kind: item.kind,
     id: item.id,
@@ -288,47 +320,62 @@ function metaFor(access: DocumentAccess, item: ItemSource, row: StoredItemRow): 
         }
       : {},
     latestRev: item.rev,
-    documentId: access.documentId,
+    documentId: item.documentId,
     history: [],
   };
 }
 
-const markupSource = (markup: MarkupRecord): ItemSource => ({ ...markup, kind: 'markup' });
+const markupSource = (markup: MarkupRecord, documentOf: DocumentOf): ItemSource => ({
+  ...markup,
+  kind: 'markup',
+  documentId: documentOf(markup.id),
+});
 /** A placement is shared as the markup it places. */
-const placementSource = (placement: Placement, markup: MarkupRecord): ItemSource => ({
+const placementSource = (placement: Placement, markup: MarkupRecord, documentOf: DocumentOf): ItemSource => ({
   kind: 'placement',
   id: placement.id,
   rev: placement.rev,
   modifiedAt: placement.modifiedAt,
   scopeId: markup.scopeId,
   owner: markup.owner,
+  documentId: documentOf(markup.id),
 });
-const issueSource = (issue: Issue): ItemSource => ({ ...issue, kind: 'issue' });
-const statusEventSource = (event: StatusEvent, issue: Issue): ItemSource => ({
+/** The document an issue is about: that of its markups, which are all on one. */
+const documentOfIssue = (issue: Issue, documentOf: DocumentOf): string | null =>
+  issue.markupIds.map(documentOf).find((id) => id !== null) ?? null;
+const issueSource = (issue: Issue, documentOf: DocumentOf): ItemSource => ({
+  ...issue,
+  kind: 'issue',
+  documentId: documentOfIssue(issue, documentOf),
+});
+const statusEventSource = (event: StatusEvent, issue: Issue, documentOf: DocumentOf): ItemSource => ({
   kind: 'statusEvent',
   id: event.id,
   rev: event.rev,
   modifiedAt: event.at,
   scopeId: issue.scopeId,
   owner: event.actor,
+  documentId: documentOfIssue(issue, documentOf),
 });
 
-function policyState(access: DocumentAccess, state: OpsState, rows: ItemRows): PolicyState {
+function policyState(access: ProjectAccess, state: OpsState, rows: ItemRows, documentOf: DocumentOf): PolicyState {
   const meta: Record<string, ItemMeta> = {};
   for (const markup of Object.values(state.markups)) {
     const row = rows.markups.get(markup.id);
-    if (row) meta[itemKey('markup', markup.id)] = metaFor(access, markupSource(markup), row);
+    if (row) meta[itemKey('markup', markup.id)] = metaFor(access, markupSource(markup, documentOf), row);
   }
   for (const placement of Object.values(state.placements)) {
     const markup = Object.hasOwn(state.markups, placement.markupId) ? state.markups[placement.markupId] : undefined;
     const row = rows.markups.get(placement.markupId);
-    if (markup && row) meta[itemKey('placement', placement.id)] = metaFor(access, placementSource(placement, markup), row);
+    if (markup && row) {
+      meta[itemKey('placement', placement.id)] = metaFor(access, placementSource(placement, markup, documentOf), row);
+    }
   }
   for (const issue of Object.values(state.issues)) {
     const row = rows.issues.get(issue.id);
     if (!row) continue;
     meta[itemKey('issue', issue.id)] = {
-      ...metaFor(access, issueSource(issue), row),
+      ...metaFor(access, issueSource(issue, documentOf), row),
       initialStatus: state.laneStatus[issue.id]?.[access.laneId]?.status ?? null,
     };
   }
@@ -336,12 +383,13 @@ function policyState(access: DocumentAccess, state: OpsState, rows: ItemRows): P
 }
 
 /** Whether `op` is allowed against `state` under the rules in force now; the reason when it is not. */
-export function authorizeDocumentOp(
-  access: DocumentAccess,
+export function authorizeStreamOp(
+  access: ProjectAccess,
   statuses: readonly StatusDef[],
   op: Operation,
   state: OpsState,
   rows: ItemRows,
+  documentOf: DocumentOf,
 ): { ok: true } | { ok: false; reason: PolicyDenyReason } {
   const { project, process } = policyConfig(access, statuses);
   const decision = authorizeOp(op, {
@@ -349,7 +397,7 @@ export function authorizeDocumentOp(
     actorLaneId: access.laneId,
     project,
     process,
-    state: policyState(access, state, rows),
+    state: policyState(access, state, rows, documentOf),
   });
   // A closing list can name someone through what they raised. A viewer still changes nothing; they
   // are told so only for what they may see, so a hidden record stays "not found".
@@ -358,7 +406,7 @@ export function authorizeDocumentOp(
 }
 
 /** What this member may do with statuses and ticks, for the interface to show. */
-export function statusRules(access: DocumentAccess): StatusRules {
+export function statusRules(access: ProjectAccess): StatusRules {
   const writes = access.role !== 'viewer' && access.sessionState !== 'locked' && access.sessionState !== 'closed';
   if (!writes) return { changeStatus: false, tick: false, close: 'none' };
   const { project, process } = policyConfig(access, DEFAULT_STATUSES);
@@ -371,7 +419,15 @@ export function statusRules(access: DocumentAccess): StatusRules {
       process,
       metaFor(
         access,
-        { kind: 'issue', id: '', rev: 1, scopeId: access.scopeId, owner: { userId, partyId: null, groupId: null }, modifiedAt: 0 },
+        {
+          kind: 'issue',
+          id: '',
+          rev: 1,
+          scopeId: access.scopeId,
+          owner: { userId, partyId: null, groupId: null },
+          modifiedAt: 0,
+          documentId: null,
+        },
         newItemRow(access),
       ),
     ).allowed;
@@ -381,13 +437,13 @@ export function statusRules(access: DocumentAccess): StatusRules {
 }
 
 /** The sharing state an item made now by this member starts with. */
-export const newItemRow = (access: DocumentAccess): StoredItemRow => ({
+export const newItemRow = (access: ProjectAccess): StoredItemRow => ({
   originLaneId: access.laneId,
   draftVisibility: access.draftVisibility,
   released: access.autoRelease,
 });
 
-/** The records a document stream keeps versions of. */
+/** The records a project's streams keep versions of. */
 export type VersionedKind = 'markup' | 'placement' | 'issue' | 'statusEvent';
 
 /** One accepted version of an item, made or changed by one operation. */
@@ -399,7 +455,13 @@ export interface ItemVersion {
 }
 
 /** The version `op` produced or left in place, read from the state right after it. */
-export function versionAfter(access: DocumentAccess, op: AnyOperation, state: OpsState, rows: ItemRows): ItemVersion | null {
+export function versionAfter(
+  access: ProjectAccess,
+  op: AnyOperation,
+  state: OpsState,
+  rows: ItemRows,
+  documentOf: DocumentOf,
+): ItemVersion | null {
   const own = <T>(map: Readonly<Record<string, T>>, id: string): T | undefined => (Object.hasOwn(map, id) ? map[id] : undefined);
   const version = (record: ItemVersion['record'], source: ItemSource, row: StoredItemRow | undefined): ItemVersion => ({
     kind: source.kind as VersionedKind,
@@ -410,21 +472,23 @@ export function versionAfter(access: DocumentAccess, op: AnyOperation, state: Op
   switch (kindOf(op)) {
     case 'markup': {
       const markup = own(state.markups, op.entityId);
-      return markup ? version(markup, markupSource(markup), rows.markups.get(markup.id)) : null;
+      return markup ? version(markup, markupSource(markup, documentOf), rows.markups.get(markup.id)) : null;
     }
     case 'placement': {
       const placement = own(state.placements, op.entityId);
       const markup = placement && own(state.markups, placement.markupId);
-      return placement && markup ? version(placement, placementSource(placement, markup), rows.markups.get(markup.id)) : null;
+      return placement && markup
+        ? version(placement, placementSource(placement, markup, documentOf), rows.markups.get(markup.id))
+        : null;
     }
     case 'issue': {
       const issue = own(state.issues, op.entityId);
-      return issue ? version(issue, issueSource(issue), rows.issues.get(issue.id)) : null;
+      return issue ? version(issue, issueSource(issue, documentOf), rows.issues.get(issue.id)) : null;
     }
     case 'statusEvent': {
       const event = own(state.statusEvents, op.entityId);
       const issue = event && own(state.issues, event.issueId);
-      return event && issue ? version(event, statusEventSource(event, issue), rows.issues.get(issue.id)) : null;
+      return event && issue ? version(event, statusEventSource(event, issue, documentOf), rows.issues.get(issue.id)) : null;
     }
     default:
       return null;
@@ -437,7 +501,7 @@ export function versionAfter(access: DocumentAccess, op: AnyOperation, state: Op
  */
 export async function writeItemVersion(
   trx: Transaction<Database>,
-  access: DocumentAccess,
+  access: ProjectAccess,
   op: AnyOperation,
   version: ItemVersion,
   receivedAt: Date,
@@ -516,36 +580,44 @@ export async function writeItemVersion(
   }
 }
 
-/**
- * The first operation naming a revision or page that is not part of this document, if any: where a
- * placement goes, or the revision a status change says was checked.
- */
+/** The first operation whose revision or page is not part of this document, if any. */
 export async function findForeignPage(
   db: Db,
   documentId: string,
   ops: readonly Operation[],
 ): Promise<number | null> {
-  const named = ops.flatMap((op, index): { index: number; revisionId: string; pageId: string | null }[] => {
-    if (op.type === 'placement.create') return [{ index, revisionId: op.payload.revisionId, pageId: op.payload.pageId }];
-    if (op.type === 'status.transition' && op.payload.revisionSeenId != null) {
-      return [{ index, revisionId: op.payload.revisionSeenId, pageId: null }];
-    }
-    return [];
-  });
-  if (!named.length) return null;
+  const creates = ops.flatMap((op, index) => (op.type === 'placement.create' ? [{ index, ...op.payload }] : []));
+  if (!creates.length) return null;
   const rows = await db
-    .selectFrom('revisions')
-    .leftJoin('pages', 'pages.revision_id', 'revisions.id')
+    .selectFrom('pages')
+    .innerJoin('revisions', 'revisions.id', 'pages.revision_id')
     .select(['pages.id as page_id', 'revisions.id as revision_id'])
     .where('revisions.document_id', '=', documentId)
-    .where('revisions.id', 'in', [...new Set(named.map((n) => n.revisionId))])
+    .where('pages.id', 'in', [...new Set(creates.map((c) => c.pageId))])
     .execute();
-  const revisions = new Set(rows.map((r) => r.revision_id));
-  const pages = new Set(rows.map((r) => `${r.revision_id}:${r.page_id}`));
-  return (
-    named.find((n) => (n.pageId === null ? !revisions.has(n.revisionId) : !pages.has(`${n.revisionId}:${n.pageId}`)))
-      ?.index ?? null
-  );
+  const known = new Set(rows.map((r) => `${r.revision_id}:${r.page_id}`));
+  return creates.find((c) => !known.has(`${c.revisionId}:${c.pageId}`))?.index ?? null;
+}
+
+/** For each revision that status changes say was checked, the document it is a revision of. */
+export async function revisionsSeen(db: Db, ops: readonly Operation[]): Promise<Map<string, string>> {
+  const ids = ops.flatMap((op) => (op.type === 'status.transition' && op.payload.revisionSeenId ? [op.payload.revisionSeenId] : []));
+  if (!ids.length) return new Map();
+  const rows = await db.selectFrom('revisions').select(['id', 'document_id']).where('id', 'in', [...new Set(ids)]).execute();
+  return new Map(rows.map((r) => [r.id, r.document_id]));
+}
+
+/** Whether a status change names a checked revision that is not of the document its issue is about. */
+export function namesForeignRevision(
+  op: Operation,
+  state: OpsState,
+  revisions: ReadonlyMap<string, string>,
+  documentOf: DocumentOf,
+): boolean {
+  if (op.type !== 'status.transition' || op.payload.revisionSeenId == null) return false;
+  const documentId = revisions.get(op.payload.revisionSeenId);
+  const issue = Object.hasOwn(state.issues, op.payload.issueId) ? state.issues[op.payload.issueId] : undefined;
+  return !documentId || !issue || documentOfIssue(issue, documentOf) !== documentId;
 }
 
 /** Whether `op` would give a markup a second live placement on one revision. */
@@ -566,15 +638,24 @@ export function addsSecondPlacement(op: Operation, state: OpsState): boolean {
   );
 }
 
+/** The markups an operation links an issue to. */
+export const markupsLinked = (op: Operation): readonly string[] =>
+  op.type === 'issue.create' ? (op.payload.markupIds ?? []) : op.type === 'issue.link' ? [op.payload.markupId] : [];
+
 /**
- * Why an operation may not link its issue to its markups, or null when it may. On a document an
- * issue is raised for at least one of its markups, and a markup has one live issue: whoever raises
- * it second is told the status moved, to look again and decide.
+ * Why an operation may not link its issue to its markups, or null when it may. An issue is raised
+ * for at least one markup, its markups are on one document, and a markup has one live issue:
+ * whoever raises it second is told the status moved, to look again and decide.
  */
-export function issueLinkProblem(op: Operation, state: OpsState): Rejection | null {
+export function issueLinkProblem(op: Operation, state: OpsState, documentOf: DocumentOf): Rejection | null {
   if (op.type !== 'issue.create' && op.type !== 'issue.link') return null;
-  const markupIds = op.type === 'issue.link' ? [op.payload.markupId] : (op.payload.markupIds ?? []);
-  if (!markupIds.length) return { code: 'invalid', message: 'An issue on a document is raised for one of its markups' };
+  const markupIds = markupsLinked(op);
+  if (!markupIds.length) return { code: 'invalid', message: 'An issue is raised for at least one markup' };
+  const linkedAlready =
+    op.type === 'issue.link' && Object.hasOwn(state.issues, op.entityId) ? state.issues[op.entityId]!.markupIds : [];
+  if (new Set([...linkedAlready, ...markupIds].map(documentOf)).size > 1) {
+    return { code: 'invalid', message: 'The markups of an issue are on one document' };
+  }
   for (const markupId of markupIds) {
     if (Object.hasOwn(state.markups, markupId) && state.markups[markupId]!.deleted) {
       return { code: 'deleted', kind: 'markup', id: markupId };

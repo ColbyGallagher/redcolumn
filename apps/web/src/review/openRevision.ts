@@ -77,6 +77,7 @@ async function startDocument(info: RevisionOpenInfo, hooks: OpenRevisionHooks): 
   const options: SyncDocumentOptions = {
     key,
     streamId: info.streamId,
+    projectStreamId: info.projectStreamId,
     scopeId: info.scopeId,
     revisionId: info.revision.id,
     pages: info.pages,

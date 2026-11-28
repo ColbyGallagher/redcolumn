@@ -49,7 +49,7 @@ import { customHatchName, HatchSwatch, LEGACY_HATCH_LABELS } from './HatchSwatch
 import { StampFieldsForm } from './StampsDialog';
 import { FontPicker } from './FontPicker';
 import { canHaveCutout } from '../markup/cutoutTarget';
-import { mayChooseStatus, mayTick } from '../review/statusUi';
+import { mayChooseStatus, mayTick, raisedBy } from '../review/statusUi';
 import { isCloudPlusSelection } from '../markup/selectionFormat';
 
 interface Props {
@@ -141,6 +141,7 @@ export function PropertiesPanel({ markups, selected, store, scales, tools, tools
   const statusReadOnly = readOnly;
   readOnly = readOnly || (!!store && chosen.some((c) => !store.mayEdit(c)));
   const m = chosen[0]!;
+  const raiser = raisedBy(store, m.id);
   const scale = cellContext.scaleOf(m);
   const value = isMeasureKind(m.type) ? measureValue(m.type, m.points, scale.metersPerPoint, measureProps(m), scale.yMetersPerPoint) : null;
   const types = [...new Set(chosen.map((c) => c.type))];
@@ -180,6 +181,12 @@ export function PropertiesPanel({ markups, selected, store, scales, tools, tools
           <dd>{m.pageIndex + 1}</dd>
           <dt>{msg('Author')}</dt>
           <dd>{m.author}</dd>
+          {raiser !== null && (
+            <>
+              <dt>{msg('Raised by')}</dt>
+              <dd data-testid="props-raised-by">{raiser}</dd>
+            </>
+          )}
           <dt>{msg('Modified')}</dt>
           <dd>{new Date(m.modifiedAt).toLocaleString()}</dd>
           {value !== null && isMeasureKind(m.type) && (

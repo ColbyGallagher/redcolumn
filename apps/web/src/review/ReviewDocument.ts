@@ -341,12 +341,17 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses {
     const def = this.info.statuses.find((s) => s.id === statusId);
     if (!def) return false;
     if (def.category !== 'closed' || this._rules.close === 'any') return true;
-    // A markup with no issue yet would get one raised by this person.
+    // A markup with no issue yet would get one raised by its author.
     return markupIds.every(
       (id) =>
         this.inner.get(id)?.status === statusId ||
-        (this._rules.close === 'own' && (this.inner.issueFor(id)?.owner.userId ?? this.info.userId) === this.info.userId),
+        (this._rules.close === 'own' && this.inner.raiserOf(id)?.userId === this.info.userId),
     );
+  }
+
+  raisedBy(markupId: string): string | null {
+    const issue = this.inner.issueFor(markupId);
+    return issue ? (this.names.get(issue.owner.userId) ?? msg('Unknown user')) : null;
   }
 
   mayTick(): boolean {

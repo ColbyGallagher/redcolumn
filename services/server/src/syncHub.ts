@@ -7,13 +7,14 @@ import type { Broadcaster } from './broadcaster.ts';
 import { resolveDocumentAccess, statusRules, type DocumentAccess } from './documentAccess.ts';
 import type { Database } from './db.ts';
 import type { OpPipeline, PipelineRejection } from './pipeline.ts';
-import { CursorSealer, ensureReaderRole, readFeed, type FeedUnit } from './syncFeed.ts';
+import { CursorSealer, ensureReaderRole, readFeed, type FeedPosition, type FeedUnit } from './syncFeed.ts';
 
 /*
- * The live side of document streams. Each open stream on each connection has its own queue, so
- * everything it is sent goes out in stream order: a committed change only wakes the queue, which
- * then reads what is new through row-level security. A client therefore sees another person's
- * change before the answer to an operation of its own that lost to it.
+ * The live side of open documents. Each open document on each connection has its own queue, so
+ * everything it is sent goes out in order: a committed change, to the document's stream or its
+ * project's, only wakes the queue, which then reads what is new through row-level security. A
+ * client therefore sees another person's change before the answer to an operation of its own that
+ * lost to it.
  */
 
 /** The most document streams one connection may have open. */
@@ -42,8 +43,8 @@ export interface SyncConnection {
 interface Subscription {
   streamId: string;
   access: DocumentAccess;
-  /** The stream position everything up to has been delivered. */
-  lastSeq: number;
+  /** The position everything up to has been delivered. */
+  last: FeedPosition;
   delivered: number;
   /** Operations sent on this connection that have not been answered. */
   awaiting: Set<string>;
@@ -212,8 +213,8 @@ export class SyncSession {
     this.connection.send({ type: 'sync', streamId: sub.streamId, message });
   }
 
-  private cursor(sub: Subscription, seq: number): string {
-    return this.hub.deps.cursors.seal(sub.streamId, this.connection.user.id, seq);
+  private cursor(sub: Subscription, position: FeedPosition): string {
+    return this.hub.deps.cursors.seal(sub.streamId, this.connection.user.id, position);
   }
 
   private drop(sub: Subscription): void {
@@ -252,7 +253,7 @@ export class SyncSession {
     const sub: Subscription = {
       streamId,
       access,
-      lastSeq: 0,
+      last: { document: 0, project: 0 },
       delivered: 0,
       awaiting: new Set(),
       queue: Promise.resolve(),
@@ -262,8 +263,10 @@ export class SyncSession {
       pageIndex: null,
     };
     this.subscriptions.set(streamId, sub);
-    // Listen before reading, so nothing committed in between is missed.
-    sub.unsubscribe = broadcaster.subscribe(streamId, () => this.wake(sub));
+    // Listen before reading, so nothing committed in between is missed. Issues are on the project's
+    // stream, which has the project's id.
+    const listening = [streamId, access.projectId].map((id) => broadcaster.subscribe(id, () => this.wake(sub)));
+    sub.unsubscribe = () => listening.forEach((stop) => stop());
 
     await this.enqueue(sub, async () => {
       const after = cursor === null ? null : cursors.open(cursor, streamId, userId);
@@ -275,7 +278,7 @@ export class SyncSession {
         return;
       }
       sub.access = feed.access;
-      sub.lastSeq = feed.head;
+      sub.last = feed.head;
       const negotiated = { ok: true, version: protocol.version } as const;
       if (feed.kind === 'snapshot') {
         this.message(sub, {
@@ -302,7 +305,7 @@ export class SyncSession {
     return {
       ops: unit.ops,
       seq: sub.delivered,
-      cursor: this.cursor(sub, unit.seq),
+      cursor: this.cursor(sub, unit.position),
       serverTime: unit.serverTime,
       actor: this.actorOf(unit),
       laneId: sub.access.laneId,
@@ -321,7 +324,7 @@ export class SyncSession {
   /** Delivers what is new on the stream: an `ack` for this connection's own operations, an `event` otherwise. */
   private async pump(sub: Subscription): Promise<void> {
     const { db } = this.hub.deps;
-    const feed = await this.hub.deps.feedReader(db, this.connection.user.id, sub.streamId, sub.lastSeq);
+    const feed = await this.hub.deps.feedReader(db, this.connection.user.id, sub.streamId, sub.last);
     if (this.gone(sub)) return;
     if (feed.kind === 'denied') {
       this.revoke(sub);
@@ -329,7 +332,7 @@ export class SyncSession {
     }
     sub.access = feed.access;
     if (feed.kind === 'snapshot') {
-      sub.lastSeq = feed.head;
+      sub.last = feed.head;
       this.message(sub, { type: 'snapshot', state: feed.state, cursor: this.cursor(sub, feed.head) });
       return;
     }
@@ -352,10 +355,14 @@ export class SyncSession {
         this.message(sub, { type: 'event', event });
       }
     }
-    sub.lastSeq = feed.head;
+    sub.last = feed.head;
   }
 
-  /** Applies one operation, or one batch, from this connection and answers it in stream order. */
+  /**
+   * Applies one operation, or one batch, from this connection and answers it in order. `streamId`
+   * names the open document the operations come from: they are all for its stream, or all for its
+   * project's.
+   */
   async submit(streamId: string, ops: unknown): Promise<void> {
     const sub = this.subscriptions.get(streamId);
     if (!sub) {
@@ -363,12 +370,19 @@ export class SyncSession {
       return;
     }
     const list = Array.isArray(ops) ? (ops as Operation[]) : [];
+    const target = list[0] && typeof list[0] === 'object' ? list[0].streamId : undefined;
     const valid =
       list.length > 0 &&
       list.length <= MAX_BATCH_SIZE &&
-      list.every((op) => op && typeof op === 'object' && op.streamId === streamId && typeof op.opId === 'string');
+      (target === streamId || target === sub.access.projectId) &&
+      list.every((op) => op && typeof op === 'object' && op.streamId === target && typeof op.opId === 'string');
     if (!valid) {
-      this.connection.send({ type: 'error', code: 'invalid_frame', streamId, message: 'A send frame holds this stream’s operations' });
+      this.connection.send({
+        type: 'error',
+        code: 'invalid_frame',
+        streamId,
+        message: 'A send frame holds operations for this document’s stream, or its project’s',
+      });
       return;
     }
 
@@ -377,7 +391,7 @@ export class SyncSession {
     const actor: Actor = { userId, partyId: null, groupId: null };
     const opIds = list.map((op) => op.opId);
     for (const id of opIds) sub.awaiting.add(id);
-    const options = { documentOnly: true };
+    const options = { clientWrite: true };
 
     const single = list.length === 1 && list[0]!.batchId === undefined;
     let accepted: { receivedAt: string } | null = null;
@@ -428,7 +442,7 @@ export class SyncSession {
           type: 'ack',
           opIds,
           seq: sub.delivered,
-          cursor: this.cursor(sub, sub.lastSeq),
+          cursor: this.cursor(sub, sub.last),
           serverTime: Date.parse(accepted.receivedAt),
           actor,
           laneId: sub.access.laneId,

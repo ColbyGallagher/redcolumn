@@ -153,6 +153,7 @@ export function registerDocumentRoutes(app: FastifyInstance, options: DocumentRo
         },
         pages: pages.map((p) => p.id),
         streamId: access.documentId,
+        projectStreamId: access.projectId,
         scopeId: access.scopeId,
         laneId: access.laneId,
         role: access.role,

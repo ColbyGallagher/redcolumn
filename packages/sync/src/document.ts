@@ -10,6 +10,7 @@ import {
   emptyState,
   own,
   PROTOCOL_VERSION,
+  raisedBy,
   SUPPORTED_PROTOCOL,
   versionOf,
   type Actor as OpsActor,
@@ -50,6 +51,15 @@ import type {
 import { opKind, planRollback, recordIn, recordKey, remainingStep, repointChecks } from './undo.ts';
 
 const DEFAULT_COLUMN_SET: ColumnSet = { columns: [], statuses: DEFAULT_STATUSES };
+
+/** Whether an operation, or an undo step, belongs to the project's stream: those on issues and their statuses. */
+const isProjectOp = (type: string): boolean => type.startsWith('issue.') || type === 'status.transition';
+
+/** The same operations or undo steps, in the same order within each stream, the document's first. */
+const documentFirst = <T extends { type: string }>(items: readonly T[]): T[] => [
+  ...items.filter((item) => !isProjectOp(item.type)),
+  ...items.filter((item) => isProjectOp(item.type)),
+];
 
 /** The status an issue is raised with when the document was given no project statuses. */
 const FALLBACK_STATUS = 'open';
@@ -144,8 +154,10 @@ interface PendingBatchDraft {
 export interface SyncDocumentOptions {
   /** Stable cache/persistence key. Defaults to `${streamId}:${revisionId}`. */
   key?: string;
-  /** Document stream identifier. */
+  /** Document stream identifier: markups and their placements are written to it. */
   streamId: string;
+  /** The stream of the document's project: issues and their status changes are written to it. */
+  projectStreamId: string;
   /** Visibility scope (review or standalone session). */
   scopeId: string;
   /** Immutable revision identifier viewed by this document. */
@@ -186,10 +198,15 @@ export interface SyncDocumentOptions {
  * Maintains confirmed server state, an optimistic pending queue applied with `@nb/ops` reducers,
  * a rejected inbox for conflicts/refusals, and a version-checked undo/redo stack. Views one
  * immutable revision and maps `pageIndex` ↔ `pageId` at the boundary.
+ *
+ * Markups are written to the document's stream and their issues to the project's. There is one
+ * pending queue for both, sent in order over the document's connection, so an edit made offline
+ * reaches the server after whatever it was made on top of.
  */
 export class SyncDocument implements MarkupDocument, SyncFacet {
   readonly key: string;
   readonly streamId: string;
+  readonly projectStreamId: string;
   readonly scopeId: string;
   readonly revisionId: string;
   readonly pages: readonly string[];
@@ -266,6 +283,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
 
   private constructor(options: SyncDocumentOptions) {
     this.streamId = options.streamId;
+    this.projectStreamId = options.projectStreamId;
     this.scopeId = options.scopeId;
     this.revisionId = options.revisionId;
     this.pages = [...options.pages];
@@ -673,6 +691,25 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     return this.linkedIssues().get(markupId);
   }
 
+  /**
+   * Who raised a markup's issue. For a markup with none yet, who would be recorded as raising the
+   * issue a status or tick would give it: its comment's issue's raiser, or else its author.
+   */
+  raiserOf(markupId: string): OpsActor | undefined {
+    const issue = this.issueFor(markupId) ?? this.groupIssue(markupId);
+    if (issue) return issue.owner;
+    return own(this.view.markups, markupId) ? raisedBy(this.view, [markupId], this.actor) : undefined;
+  }
+
+  /** The issue another markup of the same comment has. Markups grouped together are one comment. */
+  private groupIssue(markupId: string): Issue | undefined {
+    const groupId = this.projectedMap.get(markupId)?.groupId;
+    if (!groupId) return undefined;
+    const issues = this.linkedIssues();
+    const sibling = this.projectedList.find((m) => m.groupId === groupId && issues.has(m.id));
+    return sibling && issues.get(sibling.id);
+  }
+
   /** The issue of each linked markup, worked out again only when the issues change. */
   private linkedIssues(): ReadonlyMap<string, Issue> {
     if (this.issueIndex?.issues !== this.view.issues) {
@@ -690,7 +727,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     return {
       opId: this.newId(),
       schemaVersion: PROTOCOL_VERSION,
-      streamId: this.streamId,
+      streamId: this.streamOf(type),
       type,
       entityId,
       payload,
@@ -699,9 +736,14 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     } as Operation;
   }
 
+  private streamOf(type: Operation['type']): string {
+    return isProjectOp(type) ? this.projectStreamId : this.streamId;
+  }
+
   /**
    * The markup's issue, raised in the draft if it has none. Markups grouped together are one
-   * comment, so a markup without an issue uses the one another member of its group has, and is
+   * comment: a new issue is raised for all of them, with this markup first, so it counts as raised
+   * by this markup's author. A markup added to the group later uses the comment's issue, and is
    * linked to it where this person may change that issue (they raised it, or have no edit rule).
    */
   private ensureIssue(draft: PendingBatchDraft, markupId: string): { issue: Issue; changed: boolean } | null {
@@ -711,11 +753,8 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     const existing = issues.get(markupId);
     if (existing) return { issue: existing, changed: false };
 
-    const sibling = markup.groupId
-      ? this.projectedList.find((m) => m.groupId === markup.groupId && issues.has(m.id))
-      : undefined;
-    if (sibling) {
-      const shared = issues.get(sibling.id)!;
+    const shared = this.groupIssue(markupId);
+    if (shared) {
       if (this.editRule && shared.owner.userId !== this.actor.userId) return { issue: shared, changed: false };
       this.applyDraftOps(draft, [this.envelope('issue.link', shared.id, { markupId })]);
       return { issue: this.view.issues[shared.id]!, changed: true };
@@ -724,12 +763,15 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     const issueId = this.newId();
     const initial = this.statuses?.find((s) => s.category === 'open') ?? this.statuses?.[0];
     const title = (markup.comment || markup.text || markup.subject || '').trim().slice(0, MAX_ISSUE_TITLE);
+    const rest = markup.groupId
+      ? this.projectedList.filter((m) => m.groupId === markup.groupId && m.id !== markupId).map((m) => m.id)
+      : [];
     this.applyDraftOps(draft, [
       this.envelope('issue.create', issueId, {
         scopeId: this.scopeId,
         title,
         status: initial?.id ?? FALLBACK_STATUS,
-        markupIds: [markupId],
+        markupIds: [markupId, ...rest],
       }),
     ]);
     return { issue: this.view.issues[issueId]!, changed: true };
@@ -1426,8 +1468,9 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
         label: draft.label ?? describeOps(stamped),
         at: this.clock(),
         checks: draft.checks,
-        inverse: draft.inverse,
-        forward: draft.forward,
+        // In the order they will be sent, since each operation is matched to its step by position.
+        inverse: documentFirst(draft.inverse),
+        forward: documentFirst(draft.forward),
         forwardChecks: draft.forwardChecks,
         sourceOpIds,
       });
@@ -1467,14 +1510,24 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     void this.flush();
   }
 
+  /**
+   * Groups one edit's operations into the batches to send. A batch is in one stream, so the
+   * document's operations go first, then the project's: an issue may name a markup the same edit
+   * made, and nothing on a document names an issue.
+   */
   private stampBatch(ops: readonly Operation[]): Operation[] {
     if (ops.length <= 1) return [...ops];
-    const markupOf = (op: Operation): string => {
+    /** The record an operation's batch must keep it with. */
+    const recordOf = (op: Operation): string => {
       if (op.type === 'placement.create') return op.payload.markupId;
+      if (op.type === 'status.transition') return op.payload.issueId;
       return (op.type.startsWith('placement.') ? own(this.view.placements, op.entityId)?.markupId : undefined) ?? op.entityId;
     };
+    const ordered = documentFirst(ops);
+    const cut = ordered.findIndex((op) => isProjectOp(op.type));
+    const byStream = cut < 0 ? [ordered] : [ordered.slice(0, cut), ordered.slice(cut)];
     const out: Operation[] = [];
-    for (const chunk of splitIntoBatches(ops, markupOf)) {
+    for (const chunk of byStream.flatMap((part) => splitIntoBatches(part, recordOf))) {
       if (chunk.length === 1) {
         out.push(chunk[0]!);
       } else {
@@ -1660,7 +1713,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     return {
       opId,
       schemaVersion: PROTOCOL_VERSION,
-      streamId: this.streamId,
+      streamId: this.streamOf(spec.type),
       type: spec.type,
       entityId: spec.entityId,
       ...(basedOn ? { basedOn } : {}),
@@ -2072,7 +2125,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     }
 
     // Rebase remaining pending ops, cascading any dependent ops to the inbox.
-    this.rebaseAndProject(true, opIdSet);
+    this.rebaseAndProject(true, opIdSet, matchingPending);
     this.schedulePersist();
     this.notifyAll();
     void this.flush();
@@ -2162,7 +2215,11 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
 
   // ---- Rebase, projection & persistence ---------------------------------------------------
 
-  private rebaseAndProject(collectRejectedToInbox: boolean, previouslyRejected?: ReadonlySet<string>): void {
+  private rebaseAndProject(
+    collectRejectedToInbox: boolean,
+    previouslyRejected?: ReadonlySet<string>,
+    refusedOps?: readonly Operation[],
+  ): void {
     const out = rebasePending({
       confirmed: this.confirmed,
       pending: this.pending,
@@ -2170,6 +2227,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
       now: this.clock(),
       labelOf: describeOps,
       previouslyRejected,
+      refusedOps,
       held: new Set(this.pendingUndos.flatMap((d) => [...d.sentOpIds])),
     });
     this.view = out.viewState;

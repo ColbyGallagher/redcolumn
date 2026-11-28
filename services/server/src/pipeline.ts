@@ -28,21 +28,26 @@ import type { Database } from './db.ts';
 import { statusEventFromRow } from './issueRows.ts';
 import {
   addsSecondPlacement,
-  authorizeDocumentOp,
+  authorizeStreamOp,
   documentOfStream,
   emptyItemRows,
   findForeignPage,
+  isProjectStream,
   issueLinkProblem,
   loadIssueRows,
   loadMarkupRows,
   loadProjectStatuses,
+  markupsLinked,
+  namesForeignRevision,
   newItemRow,
-  resolveDocumentAccess,
+  resolveProjectAccess,
+  revisionsSeen,
   versionAfter,
   writeItemVersion,
-  type DocumentAccess,
+  type DocumentOf,
   type ItemRows,
   type ItemVersion,
+  type ProjectAccess,
 } from './documentAccess.ts';
 
 export type PipelineRejection =
@@ -54,10 +59,10 @@ export type PipelineRejection =
 
 export interface SubmitOptions {
   /**
-   * Refuse a stream that is not a document's. Everything a client sends is submitted this way; a
-   * document stream is always checked against the document's rules, with or without it.
+   * Refuse a stream that is neither a document's nor a project's. Everything a client sends is
+   * submitted this way; those two are always checked against the rules, with or without it.
    */
-  documentOnly?: boolean;
+  clientWrite?: boolean;
 }
 
 export type OpAck =
@@ -87,25 +92,34 @@ export interface OpPipelineOptions {
   hooks?: OpPipelineHooks;
 }
 
-const SUPPORTED_DOCUMENT_OPS = new Set<Operation['type']>([
-  'markup.create',
-  'markup.patch',
-  'markup.delete',
-  'markup.restore',
-  'placement.create',
-  'placement.patch',
-  'placement.delete',
-  'placement.restore',
-  'issue.create',
-  'issue.patch',
-  'issue.link',
-  'status.transition',
+type StreamKind = 'document' | 'project';
+
+/** The operations the server takes, each by the kind of stream it belongs to. */
+const STREAM_OPS: ReadonlyMap<Operation['type'], StreamKind> = new Map([
+  ['markup.create', 'document'],
+  ['markup.patch', 'document'],
+  ['markup.delete', 'document'],
+  ['markup.restore', 'document'],
+  ['placement.create', 'document'],
+  ['placement.patch', 'document'],
+  ['placement.delete', 'document'],
+  ['placement.restore', 'document'],
+  ['issue.create', 'project'],
+  ['issue.patch', 'project'],
+  ['issue.link', 'project'],
+  ['status.transition', 'project'],
 ]);
 
-/** Operations on issues, which only a document's stream takes: they need its project's rules. */
-const isIssueOp = (op: Operation): boolean => op.type.startsWith('issue.') || op.type === 'status.transition';
+const unsupported = (type: string): PipelineRejection => ({
+  code: 'unsupported_operation',
+  message: `Operation "${type}" is not supported`,
+});
 
-const NOT_A_DOCUMENT: PipelineRejection = { code: 'unsupported_operation', message: 'Issues need a document stream' };
+/** An operation sent to the other kind of stream. A stream that is neither counts as a document's. */
+const misplaced = (op: Operation): PipelineRejection => ({
+  code: 'unsupported_operation',
+  message: `Operation "${op.type}" belongs to a ${STREAM_OPS.get(op.type)} stream`,
+});
 
 /** Deterministic JSON representation with recursively sorted object keys. */
 export function canonicalizeJson(value: unknown): string {
@@ -138,10 +152,9 @@ const OP_ID_CONFLICT_MESSAGE = 'Operation id was already used for a different op
 type ForeignKind = 'markup' | 'placement' | 'issue' | 'statusEvent';
 
 /**
- * Record ids are global, but each row belongs to one stream (an issue to the stream of the markups
- * it is raised for). A write that would land on a row owned by another stream is refused; this
- * error is thrown when a concurrent transaction on another stream claimed the id after our
- * pre-check, so the write is retried.
+ * Record ids are global, but each row belongs to one stream. A write that would land on a row owned
+ * by another stream is refused; this error is thrown when a concurrent transaction on another
+ * stream claimed the id after our pre-check, so the write is retried.
  */
 class ForeignEntityError extends Error {
   readonly kind: ForeignKind;
@@ -162,15 +175,6 @@ function isRetryableTxError(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
   const { code, constraint } = err as { code?: unknown; constraint?: unknown };
   return code === '23505' && typeof constraint === 'string' && RACED_UNIQUE_CONSTRAINTS.has(constraint);
-}
-
-/** The ids of the issues raised for a stream's markups, as a subquery. */
-function issuesOfStream(trx: Transaction<Database>, streamId: string) {
-  return trx
-    .selectFrom('issue_links')
-    .innerJoin('markups', 'markups.id', 'issue_links.markup_id')
-    .select('issue_links.issue_id')
-    .where('markups.stream_id', '=', streamId);
 }
 
 /**
@@ -213,13 +217,14 @@ async function findForeignCreate(
       .execute();
     for (const row of rows) foreign.add(`placement:${row.id}`);
   }
+  // A project's stream has the project's id.
   const issueIds = ops.filter((op) => op.type === 'issue.create').map((op) => op.entityId);
   if (issueIds.length > 0) {
     const rows = await trx
       .selectFrom('issues')
       .select('id')
       .where('id', 'in', issueIds)
-      .where('id', 'not in', issuesOfStream(trx, streamId))
+      .where('project_id', '<>', streamId)
       .execute();
     for (const row of rows) foreign.add(`issue:${row.id}`);
   }
@@ -229,7 +234,7 @@ async function findForeignCreate(
       .selectFrom('status_events')
       .select('id')
       .where('id', 'in', eventIds)
-      .where('issue_id', 'not in', issuesOfStream(trx, streamId))
+      .where('project_id', '<>', streamId)
       .execute();
     for (const row of rows) foreign.add(`statusEvent:${row.id}`);
   }
@@ -268,14 +273,28 @@ function measureBytes(raw: unknown, provided?: number): number {
   }
 }
 
-/** What a document stream's rules need for one write: who is writing, the project's statuses, and the stored items' sharing state. */
-interface DocumentWrite {
-  access: DocumentAccess;
+/**
+ * What the rules need for one write to a document's or a project's stream: who is writing, the
+ * project's statuses, the stored items' sharing state, and which document each markup is on.
+ */
+interface StreamWrite {
+  kind: StreamKind;
+  access: ProjectAccess;
+  /** The document whose stream it is, or null on a project's stream. */
+  documentId: string | null;
   statuses: readonly StatusDef[];
   rows: ItemRows;
+  /** On a project's stream, the document of each markup loaded for the write. */
+  markupDocuments: ReadonlyMap<string, string>;
 }
 
-type GuardResult = { ok: true; write: DocumentWrite | null } | { ok: false; rejection: PipelineRejection };
+/** A document's stream holds only its own markups; a project's reaches markups of its documents. */
+const documentsOf =
+  (write: StreamWrite): DocumentOf =>
+  (markupId) =>
+    write.documentId ?? write.markupDocuments.get(markupId) ?? null;
+
+type GuardResult = { ok: true; write: StreamWrite | null } | { ok: false; rejection: PipelineRejection };
 
 /** Checked after the stream is locked, so the answer reflects the membership in force when applying. */
 async function guardStream(
@@ -285,13 +304,23 @@ async function guardStream(
   options: SubmitOptions,
 ): Promise<GuardResult> {
   const document = await documentOfStream(trx, streamId);
-  if (!document) {
-    return options.documentOnly ? { ok: false, rejection: { code: 'forbidden' } } : { ok: true, write: null };
+  if (!document && !(await isProjectStream(trx, streamId))) {
+    return options.clientWrite ? { ok: false, rejection: { code: 'forbidden' } } : { ok: true, write: null };
   }
-  const access = await resolveDocumentAccess(trx, actor.userId, streamId);
+  const access = await resolveProjectAccess(trx, actor.userId, document?.projectId ?? streamId);
   if (!access) return { ok: false, rejection: { code: 'forbidden' } };
   const statuses = await loadProjectStatuses(trx, access.projectId);
-  return { ok: true, write: { access, statuses, rows: emptyItemRows() } };
+  return {
+    ok: true,
+    write: {
+      kind: document ? 'document' : 'project',
+      access,
+      documentId: document?.documentId ?? null,
+      statuses,
+      rows: emptyItemRows(),
+      markupDocuments: new Map(),
+    },
+  };
 }
 
 type Evaluation =
@@ -299,23 +328,25 @@ type Evaluation =
   | { ok: false; index: number; rejection: PipelineRejection };
 
 /**
- * Walks a document write one operation at a time, as the reducers will apply it: each operation
+ * Walks a write one operation at a time, as the reducers will apply it: each operation
  * must be allowed against the state the earlier ones left. Returns the item version each one made.
  * Permission is asked before the reducer, so a hidden record is only ever "not found".
  */
-async function evaluateDocumentWrite(
+async function evaluateWrite(
   trx: Transaction<Database>,
-  write: DocumentWrite,
+  write: StreamWrite,
   state: OpsState,
   ops: readonly Operation[],
   ctx: ApplyContext,
 ): Promise<Evaluation> {
   const { access, rows } = write;
-  const foreignPage = await findForeignPage(trx, access.documentId, ops);
+  const documentOf = documentsOf(write);
+  const foreignPage = write.documentId ? await findForeignPage(trx, write.documentId, ops) : null;
+  const revisions = await revisionsSeen(trx, ops);
   const versions: (ItemVersion | null)[] = [];
   let next = state;
   for (const [index, op] of ops.entries()) {
-    const decision = authorizeDocumentOp(access, write.statuses, op, next, rows);
+    const decision = authorizeStreamOp(access, write.statuses, op, next, rows, documentOf);
     if (!decision.ok) {
       const { reason } = decision;
       let rejection: PipelineRejection = { code: 'forbidden', message: reason.code };
@@ -329,9 +360,9 @@ async function evaluateDocumentWrite(
       }
       return { ok: false, index, rejection };
     }
-    const linkProblem = issueLinkProblem(op, next);
+    const linkProblem = issueLinkProblem(op, next, documentOf);
     if (linkProblem) return { ok: false, index, rejection: linkProblem };
-    if (index === foreignPage) {
+    if (index === foreignPage || namesForeignRevision(op, next, revisions, documentOf)) {
       return { ok: false, index, rejection: { code: 'invalid', message: 'Unknown revision or page' } };
     }
     if (addsSecondPlacement(op, next)) {
@@ -342,14 +373,14 @@ async function evaluateDocumentWrite(
     next = applied.state;
     if (op.type === 'markup.create') rows.markups.set(op.entityId, newItemRow(access));
     if (op.type === 'issue.create') rows.issues.set(op.entityId, newItemRow(access));
-    versions.push(versionAfter(access, op, next, rows));
+    versions.push(versionAfter(access, op, next, rows, documentOf));
   }
   return { ok: true, versions };
 }
 
-async function loadWriteRows(trx: Transaction<Database>, streamId: string, write: DocumentWrite, state: OpsState): Promise<void> {
+async function loadWriteRows(trx: Transaction<Database>, write: StreamWrite, state: OpsState): Promise<void> {
   write.rows = {
-    markups: await loadMarkupRows(trx, streamId, Object.keys(state.markups)),
+    markups: await loadMarkupRows(trx, Object.keys(state.markups)),
     issues: await loadIssueRows(trx, write.access, Object.keys(state.issues)),
   };
 }
@@ -362,25 +393,23 @@ interface AcceptedOp {
 
 /**
  * Gives each issue the operations raised its number, where the scope numbers issues as they are
- * made. Numbers run across the whole project and are never given twice: the project's numbering is
- * locked until this transaction ends, and issues are only ever marked deleted.
+ * made. Numbers run across the whole project and are never given twice: every issue is raised on
+ * the project's stream, which this transaction has locked, and issues are only ever marked deleted.
  */
 async function numberNewIssues(
   trx: Transaction<Database>,
   streamId: string,
-  write: DocumentWrite,
+  write: StreamWrite,
   state: OpsState,
   ops: readonly Operation[],
   ctx: ApplyContext,
 ): Promise<{ state: OpsState; changes: Change[]; numbered: AcceptedOp[] }> {
   const raised = ops.filter((op) => op.type === 'issue.create').map((op) => op.entityId);
   if (!raised.length || write.access.numberingMode !== 'on_create') return { state, changes: [], numbered: [] };
-  const { projectId } = write.access;
-  await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`redcolumn.issue-number:${projectId}`}, 0))`.execute(trx);
   const row = await trx
     .selectFrom('issues')
     .select(sql<number | null>`max(number)`.as('last'))
-    .where('project_id', '=', projectId)
+    .where('project_id', '=', write.access.projectId)
     .executeTakeFirst();
   let number = Number(row?.last ?? 0);
   let next = state;
@@ -400,7 +429,7 @@ async function numberNewIssues(
     if (!applied.ok) throw new Error(`Could not number issue "${entityId}": ${applied.rejection.code}`);
     next = applied.state;
     changes.push(...applied.changes);
-    numbered.push({ op, version: versionAfter(write.access, op, next, write.rows) });
+    numbered.push({ op, version: versionAfter(write.access, op, next, write.rows, documentsOf(write)) });
   }
   return { state: next, changes, numbered };
 }
@@ -425,7 +454,7 @@ async function appendEvents(
   lastSeq: number,
   actor: Actor,
   accepted: readonly AcceptedOp[],
-  write: DocumentWrite | null,
+  write: StreamWrite | null,
   receivedAt: Date,
 ): Promise<StreamEvent[]> {
   const events: StreamEvent[] = [];
@@ -471,19 +500,55 @@ async function appendEvents(
   return events;
 }
 
-async function lockStreams(trx: Transaction<Database>, streamIds: readonly string[]): Promise<Map<string, number>> {
-  const uniqueSorted = [...new Set(streamIds)].sort();
-  for (const id of uniqueSorted) {
+/** One stream a write locks. */
+interface StreamLock {
+  id: string;
+  kind: StreamKind;
+}
+
+/**
+ * The streams a write locks: the one it writes to, and, for a project's stream, the stream of each
+ * of the project's documents holding a markup it links an issue to, so the markup cannot change
+ * while the issue is raised for it. A markup never moves to another stream, so which to lock can be
+ * read first.
+ */
+async function streamsToLock(trx: Transaction<Database>, streamId: string, ops: readonly Operation[]): Promise<StreamLock[]> {
+  if (!(await isProjectStream(trx, streamId))) return [{ id: streamId, kind: 'document' }];
+  const named = [...new Set(ops.flatMap(markupsLinked))];
+  const documents = named.length
+    ? await trx
+        .selectFrom('markups')
+        .innerJoin('documents', 'documents.id', 'markups.stream_id')
+        .select('markups.stream_id')
+        .distinct()
+        .where('markups.id', 'in', named)
+        .where('documents.project_id', '=', streamId)
+        .execute()
+    : [];
+  return [{ id: streamId, kind: 'project' }, ...documents.map((d): StreamLock => ({ id: d.stream_id, kind: 'document' }))];
+}
+
+/**
+ * Locks every stream of one write, always in id order, so two writes that share streams wait for
+ * each other instead of deadlocking.
+ */
+async function lockStreams(trx: Transaction<Database>, streams: readonly StreamLock[]): Promise<Map<string, number>> {
+  const uniqueSorted = [...new Map(streams.map((s) => [s.id, s])).values()].sort((a, b) => (a.id < b.id ? -1 : 1));
+  for (const { id, kind } of uniqueSorted) {
     await trx
       .insertInto('streams')
-      .values({ id, kind: 'document', seq: '0' })
+      .values({ id, kind, seq: '0' })
       .onConflict((oc) => oc.column('id').doNothing())
       .execute();
   }
   const locked = await trx
     .selectFrom('streams')
     .select(['id', 'seq'])
-    .where('id', 'in', uniqueSorted)
+    .where(
+      'id',
+      'in',
+      uniqueSorted.map((s) => s.id),
+    )
     .orderBy('id', 'asc')
     .forUpdate()
     .execute();
@@ -495,29 +560,20 @@ async function lockStreams(trx: Transaction<Database>, streamIds: readonly strin
   return seqByStream;
 }
 
-async function loadStateForOps(
+async function loadDocumentState(
   trx: Transaction<Database>,
   streamId: string,
   ops: readonly Operation[],
 ): Promise<OpsState> {
   const markupIds = new Set<string>();
   const placementIds = new Set<string>();
-  const issueIds = new Set<string>();
-  const eventIds = new Set<string>();
-  // Markups an operation raises an issue for: what is already raised for them has to be seen too.
-  const linkedMarkups = new Set<string>();
 
   for (const op of ops) {
     for (const dep of dependencies(op)) {
       if (dep.kind === 'markup') markupIds.add(dep.id);
       if (dep.kind === 'placement') placementIds.add(dep.id);
-      if (dep.kind === 'issue' || dep.kind === 'laneStatus') issueIds.add(dep.id);
-      if (dep.kind === 'statusEvent') eventIds.add(dep.id);
     }
-    if (op.type === 'issue.create') for (const id of op.payload.markupIds ?? []) linkedMarkups.add(id);
-    if (op.type === 'issue.link') linkedMarkups.add(op.payload.markupId);
   }
-  for (const id of linkedMarkups) markupIds.add(id);
 
   const placements: Record<string, Placement> = {};
   if (placementIds.size > 0) {
@@ -566,11 +622,47 @@ async function loadStateForOps(
     }
   }
 
-  if (linkedMarkups.size > 0) {
+  return {
+    ...emptyState(),
+    markups,
+    placements,
+  };
+}
+
+interface LoadedState {
+  state: OpsState;
+  /** The document of each markup loaded for a project's stream. */
+  markupDocuments: Map<string, string>;
+}
+
+/**
+ * What an operation on a project's stream reads: its issues and status changes, the markups it
+ * links, and the markups already linked to those issues. Only this project's records are read, and
+ * a markup being linked is read only from a document stream this write has locked.
+ */
+async function loadProjectState(
+  trx: Transaction<Database>,
+  projectId: string,
+  locked: ReadonlySet<string>,
+  ops: readonly Operation[],
+): Promise<LoadedState> {
+  const issueIds = new Set<string>();
+  const eventIds = new Set<string>();
+  const linking = new Set(ops.flatMap(markupsLinked));
+
+  for (const op of ops) {
+    for (const dep of dependencies(op)) {
+      if (dep.kind === 'issue' || dep.kind === 'laneStatus') issueIds.add(dep.id);
+      if (dep.kind === 'statusEvent') eventIds.add(dep.id);
+    }
+  }
+
+  // A markup has one live issue, so what is already raised for one being linked has to be seen.
+  if (linking.size > 0) {
     const rows = await trx
       .selectFrom('issue_links')
       .select('issue_id')
-      .where('markup_id', 'in', [...linkedMarkups])
+      .where('markup_id', 'in', [...linking])
       .execute();
     for (const row of rows) issueIds.add(row.issue_id);
   }
@@ -581,8 +673,8 @@ async function loadStateForOps(
     const rows = await trx
       .selectFrom('issues')
       .select(['id', 'record_json'])
+      .where('project_id', '=', projectId)
       .where('id', 'in', [...issueIds])
-      .where('id', 'in', issuesOfStream(trx, streamId))
       .execute();
     for (const row of rows) issues[row.id] = row.record_json as Issue;
     if (rows.length > 0) {
@@ -602,20 +694,45 @@ async function loadStateForOps(
     const rows = await trx
       .selectFrom('status_events')
       .selectAll()
+      .where('project_id', '=', projectId)
       .where('id', 'in', [...eventIds])
-      .where('issue_id', 'in', issuesOfStream(trx, streamId))
       .execute();
     for (const row of rows) statusEvents[row.id] = statusEventFromRow(row);
   }
 
-  return {
-    ...emptyState(),
-    markups,
-    placements,
-    issues,
-    laneStatus,
-    statusEvents,
-  };
+  const linked = new Set(Object.values(issues).flatMap((issue) => issue.markupIds));
+  const markups: Record<string, MarkupRecord> = {};
+  const markupDocuments = new Map<string, string>();
+  const markupIds = new Set([...linking, ...linked]);
+  if (markupIds.size > 0) {
+    const rows = await trx
+      .selectFrom('markups')
+      .innerJoin('documents', 'documents.id', 'markups.stream_id')
+      .select(['markups.id', 'markups.stream_id', 'markups.record_json'])
+      .where('documents.project_id', '=', projectId)
+      .where('markups.id', 'in', [...markupIds])
+      .execute();
+    for (const row of rows) {
+      if (!linked.has(row.id) && !locked.has(row.stream_id)) continue;
+      markups[row.id] = row.record_json as MarkupRecord;
+      markupDocuments.set(row.id, row.stream_id);
+    }
+  }
+
+  return { state: { ...emptyState(), markups, issues, laneStatus, statusEvents }, markupDocuments };
+}
+
+/** The records an operation reads, from the stream it is for. */
+async function loadStateForOps(
+  trx: Transaction<Database>,
+  streamId: string,
+  streams: readonly StreamLock[],
+  ops: readonly Operation[],
+): Promise<LoadedState> {
+  if (streams.some((s) => s.id === streamId && s.kind === 'project')) {
+    return loadProjectState(trx, streamId, new Set(streams.map((s) => s.id)), ops);
+  }
+  return { state: await loadDocumentState(trx, streamId, ops), markupDocuments: new Map() };
 }
 
 /** The order records are written in, so each one's foreign keys already exist. */
@@ -631,7 +748,7 @@ const WRITE_ORDER: Readonly<Record<Change['kind'], number>> = {
 
 async function persistIssue(
   trx: Transaction<Database>,
-  write: DocumentWrite,
+  write: StreamWrite,
   record: Issue,
   isNew: boolean,
   nowDate: Date,
@@ -661,8 +778,12 @@ async function persistIssue(
       })
       .execute();
   } else {
-    // Only an issue loaded for this stream can be here, so no other stream's row is touched.
-    await trx.updateTable('issues').set(current).where('id', '=', record.id).execute();
+    await trx
+      .updateTable('issues')
+      .set(current)
+      .where('id', '=', record.id)
+      .where('project_id', '=', write.access.projectId)
+      .execute();
   }
   for (const markupId of record.markupIds) {
     await trx
@@ -680,7 +801,7 @@ async function persistChanges(
   before: OpsState,
   state: OpsState,
   changes: readonly Change[],
-  write: DocumentWrite | null,
+  write: StreamWrite | null,
 ): Promise<void> {
   const nowDate = new Date();
   const asDate = (ms: number | null) => (ms === null ? null : new Date(ms));
@@ -865,18 +986,15 @@ export class OpPipeline {
     }
     const op = parsed.op;
 
-    if (!SUPPORTED_DOCUMENT_OPS.has(op.type)) {
-      return {
-        ok: false,
-        opId: op.opId,
-        rejection: { code: 'unsupported_operation', message: `Operation "${op.type}" is not supported on document streams` },
-      };
+    if (!STREAM_OPS.has(op.type)) {
+      return { ok: false, opId: op.opId, rejection: unsupported(op.type) };
     }
 
     const payloadHash = hashOperationPayload(op);
 
     const write = async (trx: Transaction<Database>) => {
-      const seqByStream = await lockStreams(trx, [op.streamId]);
+      const streams = await streamsToLock(trx, op.streamId, [op]);
+      const seqByStream = await lockStreams(trx, streams);
 
       const existing = await trx
         .selectFrom('op_results')
@@ -905,28 +1023,31 @@ export class OpPipeline {
         const refused: OpAck = { ok: false, opId: op.opId, rejection: guard.rejection };
         return { ack: refused, events: [] as StreamEvent[] };
       }
-      const { write: document } = guard;
+      const { write: checked } = guard;
 
-      const foreign = await findForeignCreate(trx, op.streamId, [op]);
+      const wrongStream = STREAM_OPS.get(op.type) !== (checked?.kind ?? 'document');
+      const foreign = wrongStream ? null : await findForeignCreate(trx, op.streamId, [op]);
       let applied: { ok: true; state: OpsState; changes: Change[] } | { ok: false; rejection: PipelineRejection };
       let version: ItemVersion | null = null;
       let before = emptyState();
       const ctx: ApplyContext = {
         actor,
-        laneId: document?.access.laneId ?? this.defaultLaneId,
+        laneId: checked?.access.laneId ?? this.defaultLaneId,
         now: nowMs,
-        ...(document ? { statuses: document.statuses } : {}),
+        ...(checked ? { statuses: checked.statuses } : {}),
       };
-      if (!document && isIssueOp(op)) {
-        applied = { ok: false, rejection: NOT_A_DOCUMENT };
-      } else if (foreign && !document) {
+      if (wrongStream) {
+        applied = { ok: false, rejection: misplaced(op) };
+      } else if (foreign && !checked) {
         applied = { ok: false, rejection: { code: 'exists', kind: foreign.kind, id: foreign.id } };
       } else {
-        before = await loadStateForOps(trx, op.streamId, [op]);
+        const loaded = await loadStateForOps(trx, op.streamId, streams, [op]);
+        before = loaded.state;
         let refused: PipelineRejection | null = null;
-        if (document) {
-          await loadWriteRows(trx, op.streamId, document, before);
-          const evaluation = await evaluateDocumentWrite(trx, document, before, [op], ctx);
+        if (checked) {
+          checked.markupDocuments = loaded.markupDocuments;
+          await loadWriteRows(trx, checked, before);
+          const evaluation = await evaluateWrite(trx, checked, before, [op], ctx);
           if (evaluation.ok) version = evaluation.versions[0] ?? null;
           else refused = evaluation.rejection;
           // Asked after permission, so someone who may not create hears the same for any id.
@@ -956,13 +1077,13 @@ export class OpPipeline {
 
       const receivedAtDate = new Date(nowMs);
       const receivedAt = receivedAtDate.toISOString();
-      const { state, changes, numbered } = document
-        ? await numberNewIssues(trx, op.streamId, document, applied.state, [op], ctx)
+      const { state, changes, numbered } = checked
+        ? await numberNewIssues(trx, op.streamId, checked, applied.state, [op], ctx)
         : { state: applied.state, changes: [], numbered: [] };
       const accepted: AcceptedOp[] = [{ op, version }, ...numbered];
 
-      await persistChanges(trx, op.streamId, before, state, [...applied.changes, ...changes], document);
-      const events = await appendEvents(trx, op.streamId, seqByStream.get(op.streamId) ?? 0, actor, accepted, document, receivedAtDate);
+      await persistChanges(trx, op.streamId, before, state, [...applied.changes, ...changes], checked);
+      const events = await appendEvents(trx, op.streamId, seqByStream.get(op.streamId) ?? 0, actor, accepted, checked, receivedAtDate);
       const nextSeq = events[0]!.seq;
 
       const acceptedAck: Extract<OpAck, { ok: true }> = {
@@ -1048,13 +1169,8 @@ export class OpPipeline {
       if (!parsed.ok) {
         return { ok: false, index: i, opId: extractRawOpId(rawInputs[i]), rejection: parsed.rejection };
       }
-      if (!SUPPORTED_DOCUMENT_OPS.has(parsed.op.type)) {
-        return {
-          ok: false,
-          index: i,
-          opId: parsed.op.opId,
-          rejection: { code: 'unsupported_operation', message: `Operation "${parsed.op.type}" is not supported on document streams` },
-        };
+      if (!STREAM_OPS.has(parsed.op.type)) {
+        return { ok: false, index: i, opId: parsed.op.opId, rejection: unsupported(parsed.op.type) };
       }
       if (seenOpIds.has(parsed.op.opId)) {
         return {
@@ -1082,7 +1198,8 @@ export class OpPipeline {
     }
 
     const write = async (trx: Transaction<Database>): Promise<{ ack: BatchAck; events: StreamEvent[] }> => {
-      const seqByStream = await lockStreams(trx, [streamId]);
+      const streams = await streamsToLock(trx, streamId, ops);
+      const seqByStream = await lockStreams(trx, streams);
 
       const existingRows = await trx
         .selectFrom('op_results')
@@ -1133,16 +1250,16 @@ export class OpPipeline {
         const ack: BatchAck = { ok: false, index: 0, opId: ops[0]!.opId, rejection: guard.rejection };
         return { ack, events: [] as StreamEvent[] };
       }
-      const { write: document } = guard;
+      const { write: checked } = guard;
 
-      const issueAt = document ? -1 : ops.findIndex(isIssueOp);
-      if (issueAt >= 0) {
-        const ack: BatchAck = { ok: false, index: issueAt, opId: ops[issueAt]!.opId, rejection: NOT_A_DOCUMENT };
+      const wrongAt = ops.findIndex((o) => STREAM_OPS.get(o.type) !== (checked?.kind ?? 'document'));
+      if (wrongAt >= 0) {
+        const ack: BatchAck = { ok: false, index: wrongAt, opId: ops[wrongAt]!.opId, rejection: misplaced(ops[wrongAt]!) };
         return { ack, events: [] as StreamEvent[] };
       }
 
       const foreign = await findForeignCreate(trx, streamId, ops);
-      if (foreign && !document) {
+      if (foreign && !checked) {
         const ack: BatchAck = {
           ok: false,
           index: foreign.index,
@@ -1152,18 +1269,19 @@ export class OpPipeline {
         return { ack, events: [] as StreamEvent[] };
       }
 
-      const state = await loadStateForOps(trx, streamId, ops);
+      const { state, markupDocuments } = await loadStateForOps(trx, streamId, streams, ops);
       const nowMs = this.now();
       const ctx: ApplyContext = {
         actor,
-        laneId: document?.access.laneId ?? this.defaultLaneId,
+        laneId: checked?.access.laneId ?? this.defaultLaneId,
         now: nowMs,
-        ...(document ? { statuses: document.statuses } : {}),
+        ...(checked ? { statuses: checked.statuses } : {}),
       };
       let versions: (ItemVersion | null)[] = [];
-      if (document) {
-        await loadWriteRows(trx, streamId, document, state);
-        const evaluation = await evaluateDocumentWrite(trx, document, state, ops, ctx);
+      if (checked) {
+        checked.markupDocuments = markupDocuments;
+        await loadWriteRows(trx, checked, state);
+        const evaluation = await evaluateWrite(trx, checked, state, ops, ctx);
         if (!evaluation.ok) {
           const ack: BatchAck = {
             ok: false,
@@ -1194,13 +1312,13 @@ export class OpPipeline {
 
       const receivedAtDate = new Date(nowMs);
       const receivedAt = receivedAtDate.toISOString();
-      const numbering = document
-        ? await numberNewIssues(trx, streamId, document, applied.state, ops, ctx)
+      const numbering = checked
+        ? await numberNewIssues(trx, streamId, checked, applied.state, ops, ctx)
         : { state: applied.state, changes: [], numbered: [] };
 
-      await persistChanges(trx, streamId, state, numbering.state, [...applied.changes, ...numbering.changes], document);
+      await persistChanges(trx, streamId, state, numbering.state, [...applied.changes, ...numbering.changes], checked);
       const accepted: AcceptedOp[] = [...ops.map((op, i) => ({ op, version: versions[i] ?? null })), ...numbering.numbered];
-      const events = await appendEvents(trx, streamId, seqByStream.get(streamId) ?? 0, actor, accepted, document, receivedAtDate);
+      const events = await appendEvents(trx, streamId, seqByStream.get(streamId) ?? 0, actor, accepted, checked, receivedAtDate);
 
       // Results are kept for what the client sent: a retry is answered from them.
       const results: Extract<OpAck, { ok: true }>[] = [];

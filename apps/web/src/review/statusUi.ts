@@ -11,6 +11,8 @@ export interface SharedStatuses {
   mayTick(): boolean;
   /** What to show as a markup's ID while the server has not numbered it yet, or null. */
   temporaryId(markupId: string): string | null;
+  /** The name of whoever raised a markup's issue, or null while it has none. */
+  raisedBy(markupId: string): string | null;
 }
 
 const shared = (doc: object | null | undefined): SharedStatuses | null =>
@@ -23,3 +25,6 @@ export const mayTick = (doc: object | null | undefined): boolean => shared(doc)?
 
 export const temporaryId = (doc: object | null | undefined, markupId: string): string | null =>
   shared(doc)?.temporaryId(markupId) ?? null;
+
+export const raisedBy = (doc: object | null | undefined, markupId: string): string | null =>
+  shared(doc)?.raisedBy(markupId) ?? null;

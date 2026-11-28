@@ -6,7 +6,11 @@ import type { ServerMessage } from './types.ts';
  * protocol version (`hello`, `welcome`), then opens document streams. Everything about a stream's
  * content arrives as a `sync` frame carrying the message `SyncDocument` reads.
  *
- * A message's `seq` counts the messages delivered on one open stream; it is not the stream's own
+ * An open document also brings what its project's stream holds about its markups: their issues and
+ * status changes. A `send` frame names the open document; its operations are all for that
+ * document's stream, or all for its project's.
+ *
+ * A message's `seq` counts the messages delivered on one open document; it is not a stream's own
  * position, which a client only ever holds sealed inside `cursor`.
  */
 
