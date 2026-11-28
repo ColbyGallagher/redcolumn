@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import { DEFAULT_STATUSES } from '@nb/policy';
 import type { Kysely, Transaction } from 'kysely';
 import type { UserProfile } from './auth.ts';
 import type { Database, ProjectRole } from './db.ts';
+import { DEFAULT_CLOSING } from './documentAccess.ts';
 import { createInvite, isValidEmail } from './invites.ts';
 import { lockProject } from './projectLock.ts';
 
@@ -10,14 +12,6 @@ export const PROJECT_ROLES: readonly ProjectRole[] = ['project_admin', 'reviewer
 export function isProjectRole(value: unknown): value is ProjectRole {
   return value === 'project_admin' || value === 'reviewer' || value === 'viewer';
 }
-
-const DEFAULT_PROJECT_STATUSES: readonly { id: string; name: string; category: 'open' | 'closed' | 'void'; position: number }[] = [
-  { id: 'open', name: 'Open', category: 'open', position: 0 },
-  { id: 'actioned', name: 'Actioned', category: 'open', position: 1 },
-  { id: 'answered', name: 'Answered', category: 'open', position: 2 },
-  { id: 'closed', name: 'Closed', category: 'closed', position: 3 },
-  { id: 'void', name: 'Not applicable', category: 'void', position: 4 },
-];
 
 export interface ProjectSummary {
   id: string;
@@ -106,13 +100,6 @@ export type UpdateMemberRoleResult = { ok: true; member: ProjectMemberRecord } |
 export type RemoveMemberResult = { ok: true; userId: string } | ProjectError;
 export type RevokeProjectInviteResult = { ok: true; inviteId: string } | ProjectError;
 
-/**
- * Who may close issues in a new project's scope. The schema's default names nobody, which
- * @nb/policy reads as "no one may close", so project admins are the closers until a process says
- * otherwise.
- */
-const DEFAULT_CLOSING_RULES = { allowedClosers: [{ kind: 'role', role: 'project_admin' }] };
-
 const MAX_NAME_LENGTH = 200;
 const MAX_NUMBER_LENGTH = 64;
 const MAX_DESCRIPTION_LENGTH = 2000;
@@ -192,7 +179,7 @@ export async function createProject(
         numbering_mode: 'on_create',
         tick_closes_issue: false,
         allow_amendment_while_open: true,
-        closing_json: JSON.stringify(DEFAULT_CLOSING_RULES),
+        closing_json: JSON.stringify(DEFAULT_CLOSING),
         session_state: 'open',
       })
       .returning(['id', 'project_id', 'kind', 'name', 'session_state', 'created_at'])
@@ -236,12 +223,12 @@ export async function createProject(
     await trx
       .insertInto('statuses')
       .values(
-        DEFAULT_PROJECT_STATUSES.map((s) => ({
+        DEFAULT_STATUSES.map((s, position) => ({
           project_id: projectId,
           id: s.id,
           name: s.name,
           category: s.category,
-          position: s.position,
+          position,
         })),
       )
       .execute();
