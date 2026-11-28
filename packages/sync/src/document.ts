@@ -473,10 +473,13 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
   /**
    * Adds changes the server refused to another copy of this document, such as one left by a window
    * that has closed, to the rejected list. `whenPersisted` then says when they are saved here.
+   * Throws, adding nothing, once this document is destroyed: it saves nothing more, so the caller
+   * must leave them where they are.
    */
   adoptRejected(entries: readonly InboxEntry[]): void {
     const fresh = entries.filter((entry) => !this.inbox.some((e) => e.id === entry.id));
     if (!fresh.length) return;
+    if (this.destroyed) throw new Error('This document is closed and cannot take over rejected changes');
     this.inbox = [...this.inbox, ...structuredClone(fresh)];
     this.schedulePersist();
     this.notifySync();

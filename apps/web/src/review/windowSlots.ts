@@ -96,7 +96,10 @@ export interface LeftoverOptions {
   persistence: SyncPersistence;
   /** Opens the document over a left slot and starts it syncing. */
   open: (persistence: SyncPersistence) => Promise<SyncDocument>;
-  /** Takes over the changes the server refused. Resolves once they are saved in this window's slot. */
+  /**
+   * Takes over the changes the server refused. Resolves once they are saved in this window's slot,
+   * and rejects if they cannot be, such as when this window is closing; they then stay where they are.
+   */
   adopt: (entries: readonly InboxEntry[]) => Promise<void>;
   intervalMs?: number;
 }

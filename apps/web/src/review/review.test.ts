@@ -398,6 +398,51 @@ test('changes the server refused from a left slot join the open window\'s list',
   await first.close();
 });
 
+test('a refusal that arrives while this window is closing stays saved, and is shown next time', async (t) => {
+  const warned = t.mock.method(console, 'warn', () => {});
+  const server = new FakeSyncServer();
+  const { locks, held } = fakeLocks();
+  const device = new MemorySyncPersistence();
+  const first = await windowOn(server, locks, device);
+  const second = await windowOn(server, locks, device);
+  second.doc.add(rectangle('refused', 'ben'));
+  await second.doc.whenPersisted();
+  await second.close();
+  server.setAuthorize(() => false);
+
+  let left: SyncDocument | undefined;
+  const leftovers = sendLeftoverChanges({
+    key: WINDOW_KEY,
+    ownSlot: first.slot.slot,
+    locks,
+    persistence: device,
+    // Not connected yet, so the test chooses when the server answers.
+    open: async (saved) => (left = await first.open(saved)),
+    adopt: async (entries) => {
+      first.doc.adoptRejected(entries);
+      await first.doc.whenPersisted();
+    },
+  });
+  t.after(leftovers.stop);
+  await until(() => !!left, 'the left slot to be opened');
+  await released();
+  // The order closing a document goes in: the open one first, then the leftovers are stopped.
+  await first.doc.disconnect();
+  await first.doc.destroy();
+  await left!.connect();
+  await until(() => warned.mock.callCount() === 1, 'the changes not to be taken over');
+  await leftovers.stop();
+  first.slot.release();
+  await released();
+  assert.equal((await device.load(slotKey(WINDOW_KEY, 1)))?.inbox.length, 1);
+  assert.equal(held.size, 0);
+
+  const next = await windowOn(server, locks, device);
+  assert.equal(next.slot.slot, 1);
+  assert.equal(next.doc.sync.inbox.length, 1);
+  await next.close();
+});
+
 test('an idle slot a closed window left is emptied, but the first one is kept', async () => {
   const server = new FakeSyncServer();
   const { locks, held } = fakeLocks();
