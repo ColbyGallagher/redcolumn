@@ -48,14 +48,18 @@ async function newPerson(browser: Browser, errors: string[], who: string): Promi
 const markups = (page: Page): Promise<Markup[]> =>
   page.evaluate(() => JSON.parse(JSON.stringify(window.__nb.tools.store.all())) as Markup[]);
 
+/** The documents of the project open in the Projects panel. */
+const documentsList = (page: Page) => page.getByRole('region', { name: /^Documents in / });
+
 async function openProjectDocuments(page: Page, project: string): Promise<void> {
-  const row = page.locator('.connect-projects-block li.connect-list-item', { hasText: project });
-  await row.getByRole('button', { name: 'Documents' }).click();
-  await expect(page.getByRole('region', { name: 'Project documents' })).toBeVisible();
+  const row = page.locator('.server-project-row', { hasText: project });
+  await expect(row).toBeVisible();
+  if ((await row.getAttribute('aria-expanded')) !== 'true') await row.click();
+  await expect(documentsList(page)).toBeVisible();
 }
 
 async function openFirstRevision(page: Page): Promise<void> {
-  await page.getByRole('region', { name: 'Project documents' }).getByRole('button', { name: 'Open' }).click();
+  await documentsList(page).getByRole('button', { name: 'Open' }).click();
   await expect(page.locator('.sync-status[data-sync-state="synced"]')).toBeVisible();
   await page.waitForFunction(() => !!window.__nb.tools.store);
 }
@@ -120,16 +124,18 @@ test('two people work on one server document', async ({ browser }, info) => {
   await ada.getByLabel('Project name').fill(project);
   await ada.getByRole('button', { name: 'Create project' }).click();
 
+  await openProjectDocuments(ada, project);
+  await ada.getByRole('button', { name: 'Members', exact: true }).click();
   const members = ada.locator('.review-invite-form');
   await expect(members).toBeVisible();
   await members.getByRole('button', { name: /invite/i }).click();
   const link = ada.locator('.review-invite-link-field input');
   await expect(link).toHaveValue(/\/invite\//);
   const inviteUrl = await link.inputValue();
+  await ada.getByRole('dialog', { name: 'Members' }).getByRole('button', { name: 'Close' }).click();
 
-  await openProjectDocuments(ada, project);
   await ada.getByTestId('add-pdf-input').setInputFiles({ name: 'S-101 roof.pdf', mimeType: 'application/pdf', buffer: await drawingPdf() });
-  await expect(ada.getByRole('region', { name: 'Project documents' }).getByRole('button', { name: 'Open' })).toBeVisible({ timeout: 30_000 });
+  await expect(documentsList(ada).getByRole('button', { name: 'Open' })).toBeVisible({ timeout: 30_000 });
   await openFirstRevision(ada);
 
   // The reviewer accepts the invitation and opens the same revision.

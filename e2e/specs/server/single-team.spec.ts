@@ -57,14 +57,18 @@ async function newPerson(browser: Browser, errors: string[], who: string): Promi
   return page;
 }
 
+/** The documents of the project open in the Projects panel. */
+const documentsList = (page: Page) => page.getByRole('region', { name: /^Documents in / });
+
 async function openProjectDocuments(page: Page, project: string): Promise<void> {
-  const row = page.locator('.connect-projects-block li.connect-list-item', { hasText: project });
-  await row.getByRole('button', { name: 'Documents' }).click();
-  await expect(page.getByRole('region', { name: 'Project documents' })).toBeVisible();
+  const row = page.locator('.server-project-row', { hasText: project });
+  await expect(row).toBeVisible();
+  if ((await row.getAttribute('aria-expanded')) !== 'true') await row.click();
+  await expect(documentsList(page)).toBeVisible();
 }
 
 async function openDrawing(page: Page): Promise<void> {
-  await page.getByRole('region', { name: 'Project documents' }).getByRole('button', { name: 'Open' }).click();
+  await documentsList(page).getByRole('button', { name: 'Open' }).click();
   await expect(synced(page)).toBeVisible();
   await page.waitForFunction(() => !!window.__nb.tools.store);
 }
@@ -249,12 +253,14 @@ test('a one-team internal check: statuses, ticks, closing and numbers', async ({
   await manager.getByRole('button', { name: 'New project' }).click();
   await manager.getByLabel('Project name').fill(project);
   await manager.getByRole('button', { name: 'Create project' }).click();
+  await openProjectDocuments(manager, project);
+  await manager.getByRole('button', { name: 'Members', exact: true }).click();
   await expect(manager.locator('.review-invite-form')).toBeVisible();
   const designerToken = await invite(manager, 'reviewer');
   const viewerToken = await invite(manager, 'viewer');
-  await openProjectDocuments(manager, project);
+  await manager.getByRole('dialog', { name: 'Members' }).getByRole('button', { name: 'Close' }).click();
   await manager.getByTestId('add-pdf-input').setInputFiles({ name: 'S-201 footbridge.pdf', mimeType: 'application/pdf', buffer: await drawingPdf() });
-  await expect(manager.getByRole('region', { name: 'Project documents' }).getByRole('button', { name: 'Open' })).toBeVisible({ timeout: 30_000 });
+  await expect(documentsList(manager).getByRole('button', { name: 'Open' })).toBeVisible({ timeout: 30_000 });
   await openDrawing(manager);
 
   const designer = await newPerson(browser, errors, 'designer');
