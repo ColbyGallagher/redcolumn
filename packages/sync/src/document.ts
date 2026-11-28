@@ -43,6 +43,7 @@ import type {
   UndoOpSpec,
   UndoStep,
 } from './types.ts';
+import { opKind, remainingStep } from './undo.ts';
 
 const DEFAULT_COLUMN_SET: ColumnSet = { columns: [], statuses: DEFAULT_STATUSES };
 
@@ -97,10 +98,6 @@ function applyUnits(
     next = res.state;
   }
   return { ok: true, state: next };
-}
-
-function opKind(type: string): 'markup' | 'placement' {
-  return type.startsWith('markup.') ? 'markup' : 'placement';
 }
 
 interface DeferredUndo {
@@ -576,12 +573,12 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
         );
         // Undo deletes placement then markup; redo restores markup then placement.
         draft.inverse.unshift(
-          { type: 'placement.delete', entityId: placeId, payload: {}, groups: ['deleted'] },
-          { type: 'markup.delete', entityId: primary.id, payload: {}, groups: ['deleted'] },
+          { type: 'placement.delete', entityId: placeId, payload: {}, groups: ['deleted'], sourceOpId: placeOpId },
+          { type: 'markup.delete', entityId: primary.id, payload: {}, groups: ['deleted'], sourceOpId: createOpId },
         );
         draft.forward.push(
-          { type: 'markup.restore', entityId: primary.id, payload: {}, groups: ['deleted'] },
-          { type: 'placement.restore', entityId: placeId, payload: {}, groups: ['deleted'] },
+          { type: 'markup.restore', entityId: primary.id, payload: {}, groups: ['deleted'], sourceOpId: createOpId },
+          { type: 'placement.restore', entityId: placeId, payload: {}, groups: ['deleted'], sourceOpId: placeOpId },
         );
         draft.forwardChecks.push(
           { kind: 'markup', entityId: primary.id, group: 'deleted' },
@@ -637,6 +634,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
         const ops: Operation[] = [];
         const restoreOps: UndoOpSpec[] = [];
         const deleteOps: UndoOpSpec[] = [];
+        let placeRestore: UndoOpSpec | null = null;
 
         if (placement && !placement.deleted) {
           const prevPlaceDelOp = versionOf(placement, 'deleted').op;
@@ -657,7 +655,9 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
             expectedOpId: placeDelOpId,
             preOpId: prevPlaceDelOp,
           });
-          deleteOps.push({ type: 'placement.delete', entityId: placement.id, payload: {}, groups: ['deleted'] });
+          const spec = { entityId: placement.id, payload: {}, groups: ['deleted'], sourceOpId: placeDelOpId };
+          deleteOps.push({ ...spec, type: 'placement.delete' });
+          placeRestore = { ...spec, type: 'placement.restore' };
         }
 
         const prevMarkupDelOp = versionOf(markupRec, 'deleted').op;
@@ -678,13 +678,12 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
           expectedOpId: markupDelOpId,
           preOpId: prevMarkupDelOp,
         });
-        deleteOps.push({ type: 'markup.delete', entityId: id, payload: {}, groups: ['deleted'] });
+        const markupSpec = { entityId: id, payload: {}, groups: ['deleted'], sourceOpId: markupDelOpId };
+        deleteOps.push({ ...markupSpec, type: 'markup.delete' });
 
         // Restore order: markup FIRST, then placement (`placement.restore` requires live markup).
-        restoreOps.push({ type: 'markup.restore', entityId: id, payload: {}, groups: ['deleted'] });
-        if (placement && !placement.deleted) {
-          restoreOps.push({ type: 'placement.restore', entityId: placement.id, payload: {}, groups: ['deleted'] });
-        }
+        restoreOps.push({ ...markupSpec, type: 'markup.restore' });
+        if (placeRestore) restoreOps.push(placeRestore);
 
         this.applyDraftOps(draft, ops);
         draft.inverse.unshift(...restoreOps);
@@ -740,12 +739,14 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
           entityId: id,
           payload: { fields: { [columnId]: prev ?? null } },
           groups: [group],
+          sourceOpId: opId,
         });
         draft.forward.push({
           type: 'markup.patch',
           entityId: id,
           payload: { fields: { [columnId]: next ?? null } },
           groups: [group],
+          sourceOpId: opId,
         });
         draft.forwardChecks.push({ kind: 'markup', entityId: id, group });
         changed += 1;
@@ -1132,12 +1133,14 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
           entityId: before.id,
           payload: invPayload,
           groups: diff.contentGroups,
+          sourceOpId: opId,
         });
         draft.forward.push({
           type: 'markup.patch',
           entityId: before.id,
           payload: structuredClone(payload) as Record<string, unknown>,
           groups: diff.contentGroups,
+          sourceOpId: opId,
         });
       }
     }
@@ -1197,12 +1200,12 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
         revertedOpIds: [],
       });
       draft.inverse.unshift(
-        { type: 'placement.delete', entityId: newPlacementId, payload: {}, groups: ['deleted'] },
-        { type: 'placement.restore', entityId: oldPlacement.id, payload: {}, groups: ['deleted'] },
+        { type: 'placement.delete', entityId: newPlacementId, payload: {}, groups: ['deleted'], sourceOpId: createOpId },
+        { type: 'placement.restore', entityId: oldPlacement.id, payload: {}, groups: ['deleted'], sourceOpId: delOpId },
       );
       draft.forward.push(
-        { type: 'placement.delete', entityId: oldPlacement.id, payload: {}, groups: ['deleted'] },
-        { type: 'placement.restore', entityId: newPlacementId, payload: {}, groups: ['deleted'] },
+        { type: 'placement.delete', entityId: oldPlacement.id, payload: {}, groups: ['deleted'], sourceOpId: delOpId },
+        { type: 'placement.restore', entityId: newPlacementId, payload: {}, groups: ['deleted'], sourceOpId: createOpId },
       );
       draft.forwardChecks.push(
         { kind: 'placement', entityId: oldPlacement.id, group: 'deleted' },
@@ -1236,12 +1239,14 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
         entityId: oldPlacement.id,
         payload: { geometry: diff.inverseGeometryPatch },
         groups: ['geometry'],
+        sourceOpId: opId,
       });
       draft.forward.push({
         type: 'placement.patch',
         entityId: oldPlacement.id,
         payload: structuredClone(payload) as Record<string, unknown>,
         groups: ['geometry'],
+        sourceOpId: opId,
       });
       draft.forwardChecks.push({ kind: 'placement', entityId: oldPlacement.id, group: 'geometry' });
     }
@@ -1584,10 +1589,12 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     this.rollBackPartialHistory(deferred);
     const reason: 'changed' | 'forbidden' = rejection?.code === 'forbidden' ? 'forbidden' : 'changed';
     if (reason === 'changed') {
+      // The step as it was asked for. One cut down since, because part of its edit was refused,
+      // has not been tried yet and stays.
       if (deferred.kind === 'undo') {
-        this.undoStack = this.undoStack.filter((s) => s.id !== deferred.step.id);
+        this.undoStack = this.undoStack.filter((s) => s !== deferred.step);
       } else {
-        this.redoStack = this.redoStack.filter((s) => s.id !== deferred.step.id);
+        this.redoStack = this.redoStack.filter((s) => s !== deferred.step);
       }
     }
     this.schedulePersist();
@@ -1963,7 +1970,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
 
   private dropInvalidatedUndoSteps(rejectedOpIds: ReadonlySet<string>): void {
     if (!rejectedOpIds.size) return;
-    this.undoStack = this.undoStack.filter((s) => !s.sourceOpIds.some((id) => rejectedOpIds.has(id)));
+    this.undoStack = this.undoStack.flatMap((step) => remainingStep(step, rejectedOpIds) ?? []);
   }
 
   private refreshProjection(): void {

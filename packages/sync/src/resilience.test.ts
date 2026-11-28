@@ -448,3 +448,96 @@ test('connect() after revocation keeps the document read-only until the server w
   assert.equal(doc.readOnly, false);
   await doc.destroy();
 });
+
+// ---- A split edit with one batch refused ---------------------------------------------------
+
+/** Adds `earlier`, then `m0` to `m599` as one edit, which goes in two batches: `m0` to `m499`, then the rest. */
+function addInTwoBatches(doc: SyncDocument): string[] {
+  const saved = Array.from({ length: 100 }, (_, i) => `m${i + 500}`).sort();
+  doc.batch(() => {
+    for (let i = 0; i < 600; i++) doc.add(makeMarkup(`m${i}`));
+  });
+  return saved;
+}
+
+const refuseCreate = (id: string) => (_actor: OpsActor, op: Operation) => !(op.type === 'markup.create' && op.entityId === id);
+
+test('when one batch of a split edit is refused, undo and redo cover the batch that was saved', async () => {
+  const server = new FakeSyncServer();
+  const { doc } = await openClient(server, ANN);
+  doc.add(makeMarkup('earlier'));
+  server.setAuthorize(refuseCreate('m0'));
+  const saved = addInTwoBatches(doc);
+  await tick();
+  server.setAuthorize(undefined);
+  assert.equal(doc.sync.inbox.length, 1);
+  assert.deepEqual(liveMarkups(server), ['earlier', ...saved]);
+  assert.equal(doc.undoHistory().length, 2);
+
+  assert.deepEqual(await doc.undo(), { ok: true });
+  assert.deepEqual(liveMarkups(server), ['earlier']);
+  assert.deepEqual(await doc.redo(), { ok: true });
+  assert.deepEqual(liveMarkups(server), ['earlier', ...saved]);
+  assert.deepEqual(await doc.undo(), { ok: true });
+  assert.deepEqual(await doc.undo(), { ok: true });
+  assert.deepEqual(liveMarkups(server), []);
+  assert.equal(doc.sync.inbox.length, 1);
+  await doc.destroy();
+});
+
+test('when every batch of an edit is refused, its undo step goes', async () => {
+  const server = new FakeSyncServer();
+  const { doc } = await openClient(server, ANN);
+  doc.add(makeMarkup('earlier'));
+  server.setAuthorize(() => false);
+  addInTwoBatches(doc);
+  await tick();
+  assert.equal(doc.sync.inbox.length, 2);
+  assert.deepEqual(doc.undoHistory().map((s) => s.label), ['Add markup']);
+  await doc.destroy();
+});
+
+test('a field a refused batch had changed again is undone from the value that was saved', async () => {
+  const server = new FakeSyncServer();
+  const { doc } = await openClient(server, ANN);
+  doc.add(makeMarkup('m', { comment: 'Original' }));
+  server.setAuthorize((_actor, op) => !(op.type === 'markup.patch' && op.payload.set?.comment === 'Second'));
+  doc.batch(() => {
+    doc.update('m', { comment: 'First' });
+    // 1,000 operations, so the second change to the comment is in the second batch.
+    for (let i = 0; i < 500; i++) doc.add(makeMarkup(`m${i}`));
+    doc.update('m', { comment: 'Second' });
+  });
+  await tick();
+  server.setAuthorize(undefined);
+  assert.equal(doc.sync.inbox.length, 1);
+  assert.equal(server.state.markups.m!.content.comment, 'First');
+
+  assert.deepEqual(await doc.undo(), { ok: true });
+  assert.equal(server.state.markups.m!.content.comment, 'Original');
+  assert.deepEqual(liveMarkups(server), ['m']);
+  assert.deepEqual(await doc.redo(), { ok: true });
+  assert.equal(server.state.markups.m!.content.comment, 'First');
+  await doc.destroy();
+});
+
+test('an undo asked for before a batch is refused leaves the saved batches to undo', async () => {
+  const server = new FakeSyncServer();
+  const { doc, transport } = await openClient(server, ANN);
+  doc.add(makeMarkup('earlier'));
+  server.setAuthorize(refuseCreate('m0'));
+  transport.holding = true;
+  const saved = addInTwoBatches(doc);
+  await tick();
+  const undo = track(doc.undo());
+  await tick();
+  await releaseUntil(transport, () => undo.settled() && doc.sync.pendingCount === 0);
+  assert.deepEqual(await undo.promise, { ok: false, reason: 'changed' });
+  transport.holding = false;
+  server.setAuthorize(undefined);
+  assert.deepEqual(liveMarkups(server), ['earlier', ...saved]);
+
+  assert.deepEqual(await doc.undo(), { ok: true });
+  assert.deepEqual(liveMarkups(server), ['earlier']);
+  await doc.destroy();
+});

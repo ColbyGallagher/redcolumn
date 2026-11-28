@@ -108,6 +108,12 @@ export interface UndoOpSpec {
   payload: Record<string, unknown>;
   /** Group keys whose `basedOn` values are attached when the inverse operation is emitted. */
   groups: string[];
+  /**
+   * The operation of the edit that this reverses (in `inverse`) or repeats (in `forward`). If it is
+   * refused, this goes with it. A step made by an undo or redo carries the earlier edit's ids; its
+   * own operations are all saved by then, so nothing is cut from it.
+   */
+  sourceOpId: string;
 }
 
 /** A group touched by an undo step's `forward` ops; becomes a check on the step pushed after it runs. */
@@ -135,7 +141,7 @@ export interface UndoStep {
   forward: UndoOpSpec[];
   /** Group keys touched by `forward`, used to build the matching redo step's checks. */
   forwardChecks: ForwardCheck[];
-  /** OpIds originally emitted by this step (used to drop the step if those ops are rejected). */
+  /** OpIds originally emitted by this step (used to cut the step down if some of them are rejected). */
   sourceOpIds: string[];
 }
 
