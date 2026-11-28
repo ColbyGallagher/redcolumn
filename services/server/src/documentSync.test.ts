@@ -998,6 +998,27 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
     assert.equal(b.doc.sync.connection, 'disconnected');
   });
 
+  it('keeps a socket whose bytes are still arriving though no pong gets through, and drops it once they stop', async () => {
+    const ben = await person('Ben Reviewer');
+    const other = buildServer({ config: { ...config, wsHeartbeatMs: 300 }, db: dbHandle.db, pool: dbHandle.pool });
+    const url = await other.app.listen({ host: config.host, port: 0 });
+    try {
+      // As a slow upload is: one message arriving in pieces, with no pong until it is whole.
+      const socket = new WebSocket(`${url.replace(/^http/, 'ws')}/ws`, { headers: { cookie: ben.cookie, origin: url }, autoPong: false });
+      let closed = false;
+      socket.on('close', () => (closed = true));
+      await new Promise<void>((resolve, reject) => socket.once('open', resolve).once('error', reject));
+      for (let i = 0; i < 15; i++) {
+        socket.send('x', { fin: false });
+        await pause(100);
+      }
+      assert.equal(closed, false);
+      await waitFor(() => closed, 'the silent socket to be dropped');
+    } finally {
+      await other.app.close();
+    }
+  });
+
   it('seals a cursor for one user and stream', () => {
     const sealer = new CursorSealer();
     const cursor = sealer.seal('doc-1', 'user-1', 42);

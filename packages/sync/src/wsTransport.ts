@@ -6,6 +6,8 @@ import { MAX_OPEN_PENDING_IDS, WS_SESSION_ENDED, type ClientFrame, type Presence
 export interface WebSocketLike {
   send(data: string): void;
   close(code?: number, reason?: string): void;
+  /** Bytes accepted by `send` and not yet on their way. */
+  readonly bufferedAmount?: number;
   onopen: ((event: unknown) => void) | null;
   onmessage: ((event: { data: unknown }) => void) | null;
   onclose: ((event: { code: number }) => void) | null;
@@ -369,9 +371,14 @@ export class WsSyncTransport implements SyncTransport {
   private startPing(socket: WebSocketLike): void {
     this.heard = false;
     this.silentPings = 0;
+    // What was still waiting to be sent at the last check.
+    let waiting = 0;
     this.pingTimer = setInterval(() => {
       if (this.socket !== socket) return;
-      this.silentPings = this.heard ? 0 : this.silentPings + 1;
+      // On a slow link, a large batch holds back each ping, and so its answer, until it has gone.
+      // While it is still going, the connection is alive.
+      const sending = (socket.bufferedAmount ?? 0) < waiting;
+      this.silentPings = this.heard || sending ? 0 : this.silentPings + 1;
       this.heard = false;
       if (this.silentPings >= 2) {
         // A connection that has gone quiet may never report that it closed.
@@ -380,6 +387,7 @@ export class WsSyncTransport implements SyncTransport {
         return;
       }
       if (this.greeted) this.sendFrame({ type: 'ping' });
+      waiting = socket.bufferedAmount ?? 0;
     }, this.options.pingIntervalMs ?? DEFAULT_PING_MS);
   }
 

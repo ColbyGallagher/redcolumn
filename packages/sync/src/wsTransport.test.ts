@@ -224,6 +224,24 @@ test('splits an edit too large for one batch, keeping each markup with its place
   }
 });
 
+test('keeps a quiet connection while a large send is still going, and drops it once that stalls', async () => {
+  const { doc, sockets } = await open({ pingIntervalMs: 10, backoff: { minMs: 60_000, maxMs: 60_000 } });
+  const socket = sockets[0]!;
+  let waiting = 1_000_000;
+  let draining = true;
+  // Each look finds less waiting than the one before, until the link stalls.
+  Object.defineProperty(socket, 'bufferedAmount', { get: () => (draining ? (waiting -= 100) : waiting) });
+  socket.accept();
+  await tick(120);
+  assert.equal(socket.closedWith, null);
+
+  draining = false;
+  await tick(120);
+  assert.equal(socket.closedWith, 1000);
+  await doc.disconnect();
+  await doc.destroy();
+});
+
 test('says the session ended when it ended while there was no connection', async () => {
   let ended = false;
   let asked = 0;

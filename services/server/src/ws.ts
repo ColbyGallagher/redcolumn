@@ -107,11 +107,14 @@ export function attachWebSocketServer(options: WsServerOptions): WsHandle {
   }, config.wsHeartbeatMs);
   heartbeatTimer.unref();
 
-  const handleConnection = (ws: WebSocket, session: SessionInfo, token: string) => {
+  const handleConnection = (ws: WebSocket, socket: Duplex, session: SessionInfo, token: string) => {
     alive.set(ws, true);
-    ws.on('pong', () => {
+    const heard = () => {
       alive.set(ws, true);
-    });
+    };
+    ws.on('pong', heard);
+    // A pong cannot overtake a large frame still arriving over a slow link, so bytes count too.
+    socket.on('data', heard);
 
     const conn: Connection = { session, token, ended: false };
     connections.set(ws, conn);
@@ -274,7 +277,7 @@ export function attachWebSocketServer(options: WsServerOptions): WsHandle {
           return;
         }
         wss.handleUpgrade(req, socket, head, (ws) => {
-          handleConnection(ws, session, token);
+          handleConnection(ws, socket, session, token);
         });
       })
       .catch((err) => {
