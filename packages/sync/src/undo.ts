@@ -1,17 +1,19 @@
 import { own, versionOf, type ApplyResult, type Operation, type OpsState, type VersionedRecord } from '@nb/ops';
-import type { RecordVersions, UndoGroupCheck, UndoOpSpec, UndoStep } from './types.ts';
+import type { RecordVersions, UndoGroupCheck, UndoKind, UndoOpSpec, UndoStep } from './types.ts';
 
 /** The kind of record an operation type changes. */
-export function opKind(type: string): 'markup' | 'placement' {
-  return type.startsWith('markup.') ? 'markup' : 'placement';
+export function opKind(type: string): UndoKind {
+  return type.slice(0, type.indexOf('.')) as UndoKind;
 }
 
 /** One record, whatever its kind. */
 export const recordKey = (kind: string, entityId: string): string => `${kind}:${entityId}`;
 
 /** The record an undo step's check or operation names. */
-export function recordIn(state: OpsState, kind: ReturnType<typeof opKind>, entityId: string): VersionedRecord | undefined {
-  return own<VersionedRecord>(kind === 'markup' ? state.markups : state.placements, entityId);
+export function recordIn(state: OpsState, kind: UndoKind, entityId: string): VersionedRecord | undefined {
+  const records: Readonly<Record<string, VersionedRecord>> =
+    kind === 'markup' ? state.markups : kind === 'placement' ? state.placements : state.issues;
+  return own(records, entityId);
 }
 
 /** Whether `spec` changes the field group, of the record, that `target` names. */
