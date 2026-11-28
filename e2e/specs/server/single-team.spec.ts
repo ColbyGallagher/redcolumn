@@ -19,6 +19,7 @@ interface Markup {
   status: string;
   checked?: boolean;
   comment?: string;
+  author: string;
   statusHistory?: { state: string; author: string }[];
 }
 
@@ -26,11 +27,12 @@ interface Markup {
 interface ServerDocument {
   inner: {
     streamId: string;
+    projectStreamId: string;
     scopeId: string;
     revisionId: string;
     connect(): Promise<void>;
     disconnect(): Promise<void>;
-    issueFor(markupId: string): { id: string; number: number | null } | undefined;
+    issueFor(markupId: string): { id: string; number: number | null; markupIds: string[] } | undefined;
     viewState(): { statusEvents: Record<string, { issueId: string; to: string; revisionSeenId: string | null }> };
   };
 }
@@ -75,7 +77,8 @@ async function invite(admin: Page, role: 'reviewer' | 'viewer'): Promise<string>
   await form.getByRole('button', { name: 'Create invite link' }).click();
   await expect(link).toHaveValue(/\/invite\//);
   await expect(link).not.toHaveValue(previous);
-  return new URL(await link.inputValue()).pathname.split('/').pop()!;
+  // The link is `/#/invite/<token>`.
+  return (await link.inputValue()).split('/').pop()!;
 }
 
 async function join(page: Page, token: string, name: string, project: string): Promise<void> {
@@ -129,6 +132,15 @@ async function rowMenu(page: Page, id: string): Promise<void> {
   await expect(menuItem(page, 'Check')).toBeVisible();
 }
 
+/** Selects a markup in the list and reads who Properties says raised its issue. */
+async function raisedBy(page: Page, id: string): Promise<Locator> {
+  await idCell(page, id).click();
+  const panel = page.locator('.props-panel');
+  if (!(await panel.isVisible())) await page.getByRole('button', { name: 'Properties', exact: true }).click();
+  await expect(panel).toBeVisible();
+  return page.getByTestId('props-raised-by');
+}
+
 async function closeMenu(page: Page): Promise<void> {
   await page.keyboard.press('Escape');
   await expect(page.locator('.ctx-menu')).toHaveCount(0);
@@ -150,10 +162,16 @@ interface Answer {
   code?: string;
 }
 
+/** The streams behind an open document: markups are written to its own, issues to its project's. */
+interface Streams {
+  streamId: string;
+  projectStreamId: string;
+}
+
 /** Sends operations straight over a socket with this person's own session, one at a time. */
-function sendRaw(page: Page, streamId: string, ops: Record<string, unknown>[]): Promise<Answer[]> {
+function sendRaw(page: Page, streams: Streams, ops: { type: string; [key: string]: unknown }[]): Promise<Answer[]> {
   return page.evaluate(
-    ({ stream, list }) =>
+    ({ stream, project, list }) =>
       new Promise<Answer[]>((resolve, reject) => {
         const socket = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws`);
         const answers: Answer[] = [];
@@ -161,7 +179,9 @@ function sendRaw(page: Page, streamId: string, ops: Record<string, unknown>[]): 
         const send = (frame: unknown) => socket.send(JSON.stringify(frame));
         const next = () => {
           const op = list[answers.length];
-          if (op) return send({ type: 'send', streamId: stream, ops: [{ ...op, streamId: stream, schemaVersion: 1, opId: crypto.randomUUID() }] });
+          // The frame names the open document; each operation names the stream it belongs to.
+          const target = op && /^(issue\.|status\.)/.test(op.type) ? project : stream;
+          if (op) return send({ type: 'send', streamId: stream, ops: [{ ...op, streamId: target, schemaVersion: 1, opId: crypto.randomUUID() }] });
           clearTimeout(timer);
           socket.close();
           resolve(answers);
@@ -178,14 +198,20 @@ function sendRaw(page: Page, streamId: string, ops: Record<string, unknown>[]): 
           }
         };
       }),
-    { stream: streamId, list: ops },
+    { stream: streams.streamId, project: streams.projectStreamId, list: ops },
   );
 }
 
 const documentIds = (page: Page, markupId: string) =>
   page.evaluate((id) => {
     const { inner } = window.__nb.tools.store as unknown as ServerDocument;
-    return { streamId: inner.streamId, scopeId: inner.scopeId, revisionId: inner.revisionId, issueId: inner.issueFor(id)?.id ?? '' };
+    return {
+      streamId: inner.streamId,
+      projectStreamId: inner.projectStreamId,
+      scopeId: inner.scopeId,
+      revisionId: inner.revisionId,
+      issueId: inner.issueFor(id)?.id ?? '',
+    };
   }, markupId);
 
 const statusChanges = (page: Page, markupId: string) =>
@@ -279,7 +305,7 @@ test('a one-team internal check: statuses, ticks, closing and numbers', async ({
   await closeMenu(designer);
   const asDesigner = await documentIds(designer, c1);
   expect(
-    await sendRaw(designer, asDesigner.streamId, [
+    await sendRaw(designer, asDesigner, [
       { type: 'status.transition', entityId: randomUUID(), payload: { issueId: asDesigner.issueId, from: 'open', to: 'closed', revisionSeenId: asDesigner.revisionId } },
     ]),
   ).toEqual([{ type: 'reject', code: 'forbidden' }]);
@@ -314,13 +340,31 @@ test('a one-team internal check: statuses, ticks, closing and numbers', async ({
   await expect(synced(designer)).toBeVisible();
   await expectComments([manager, designer], all);
 
+  // An issue is raised by its markup's author, whoever sets its first status or tick. The manager
+  // ticks a plain markup of the designer's: it becomes a numbered, open comment raised by the
+  // designer, and the history still says the manager opened it.
+  const c4 = await drawRectangle(designer, 0.35, 'Handrail post spacing not shown');
+  await expect(row(manager, c4)).toBeVisible();
+  await expect(await raisedBy(manager, c4)).toHaveCount(0);
+  await tickBox(manager, c4).check();
+  all[c4] = [4, 'open', true];
+  await expectComments([manager, designer], all);
+  const managerName = (await markup(manager, c1))!.author;
+  expect(managerName).not.toBe('Sam Patel');
+  for (const page of [manager, designer]) await expect(await raisedBy(page, c4)).toHaveText('Sam Patel');
+  await expect(history(designer, c4)).toContainText(`set by ${managerName}`);
+  await manager.screenshot({ path: info.outputPath('manager-raised-by.png') });
+  // The designer ticked the manager's c1, which the manager raised.
+  await expect(await raisedBy(designer, c1)).toHaveText(managerName);
+
   // The viewer sees all of it, and can change none of it.
   const viewer = await newPerson(browser, errors, 'viewer');
   await join(viewer, viewerToken, 'Vic Observer', project);
   await showTickColumn(viewer);
   await expectComments([viewer], all);
   await expect(history(viewer, c1)).toContainText('Closed set by');
-  for (const id of [c1, c2, c3]) {
+  await expect(await raisedBy(viewer, c4)).toHaveText('Sam Patel');
+  for (const id of [c1, c2, c3, c4]) {
     await expect(statusSelect(viewer, id)).toBeDisabled();
     await expect(tickBox(viewer, id)).toBeDisabled();
   }
@@ -330,7 +374,7 @@ test('a one-team internal check: statuses, ticks, closing and numbers', async ({
   await closeMenu(viewer);
   await viewer.evaluate((id) => window.__nb.tools.store.update(id, { status: 'actioned', checked: true, comment: 'Changed by a viewer' }), c2);
   const asViewer = await documentIds(viewer, c2);
-  const refused = await sendRaw(viewer, asViewer.streamId, [
+  const refused = await sendRaw(viewer, asViewer, [
     { type: 'status.transition', entityId: randomUUID(), payload: { issueId: asViewer.issueId, from: 'open', to: 'actioned' } },
     { type: 'status.transition', entityId: randomUUID(), payload: { issueId: asViewer.issueId, from: 'open', to: 'closed', revisionSeenId: asViewer.revisionId } },
     { type: 'issue.patch', entityId: asViewer.issueId, basedOn: { checked: 0 }, payload: { checked: true } },
