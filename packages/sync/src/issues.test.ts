@@ -194,3 +194,65 @@ test('undo and redo of one edit that ticks and rewords reach both streams', asyn
   assert.equal(doc.sync.inbox.length, 0);
   await doc.destroy();
 });
+
+test('when one side of an edit is refused, the side that was saved can still be undone', async () => {
+  for (const refused of ['issue.patch', 'markup.patch'] as const) {
+    const server = new FakeSyncServer({ statuses: STATUSES });
+    const { doc } = await openClient(server, ANN);
+    doc.add(rectangle('m1'));
+    doc.update('m1', { status: 'actioned' });
+    server.setAuthorize((_actor, op) => op.type !== refused);
+    doc.batch(() => doc.update('m1', { comment: 'Reworded', checked: true }));
+    server.setAuthorize(undefined);
+    const seen = () => [server.state.markups.m1!.content.comment, Object.values(server.state.issues)[0]!.checked];
+    assert.deepEqual(doc.sync.inbox.map((e) => e.ops.map((o) => o.type)), [[refused]]);
+    assert.deepEqual(seen(), refused === 'issue.patch' ? ['Reworded', false] : ['Check the splice', true]);
+    assert.equal(doc.undoHistory()[0]!.label, 'Edit markup');
+
+    assert.deepEqual(await doc.undo(), { ok: true }, refused);
+    assert.deepEqual(seen(), ['Check the splice', false], refused);
+    assert.equal(doc.sync.inbox.length, 1);
+    await doc.destroy();
+  }
+});
+
+test('the note that a status is kept stays only while some of the status change was saved', async () => {
+  for (const refused of ['status.transition', 'markup.patch'] as const) {
+    const server = new FakeSyncServer({ statuses: STATUSES });
+    const { doc } = await openClient(server, ANN);
+    doc.add(rectangle('m1'));
+    server.setAuthorize((_actor, op) => op.type !== refused);
+    doc.batch(() => doc.update('m1', { comment: 'Reworded', status: 'actioned' }));
+    server.setAuthorize(undefined);
+    assert.equal(doc.sync.inbox.length, 1);
+
+    if (refused === 'markup.patch') {
+      assert.deepEqual(await doc.undo(), { ok: false, reason: 'permanent' });
+      assert.equal(doc.get('m1')!.status, 'actioned');
+    }
+    // What is left on top is the edit's saved wording, or the markup's creation.
+    assert.deepEqual(await doc.undo(), { ok: true }, refused);
+    assert.equal(server.state.markups.m1!.deleted, refused === 'markup.patch');
+    assert.equal(server.state.markups.m1!.content.comment, 'Check the splice');
+    await doc.destroy();
+  }
+});
+
+test('a status set on many markups keeps its note when only one batch of it is refused', async () => {
+  const server = new FakeSyncServer({ statuses: STATUSES });
+  const { doc } = await openClient(server, ANN);
+  const ids = Array.from({ length: 600 }, (_, i) => `m${i}`);
+  doc.batch(() => {
+    for (const id of ids) doc.add(rectangle(id));
+  });
+  // An issue and its status for each: 1,200 operations, so two batches.
+  server.setAuthorize((_actor, op) => !(op.type === 'issue.create' && op.payload.markupIds?.[0] === 'm0'));
+  doc.batch(() => {
+    for (const id of ids) doc.update(id, { status: 'actioned' });
+  });
+  server.setAuthorize(undefined);
+  assert.equal(doc.sync.inbox.length, 1);
+  assert.deepEqual(await doc.undo(), { ok: false, reason: 'permanent' });
+  assert.equal(doc.get('m599')!.status, 'actioned');
+  await doc.destroy();
+});

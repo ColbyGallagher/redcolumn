@@ -150,7 +150,8 @@ export interface UndoStep {
   sourceOpIds: string[];
   /**
    * Stands for a change that is never undone (a status change). It has no checks or operations:
-   * undoing it only takes it off the stack and reports `permanent`.
+   * undoing it only takes it off the stack and reports `permanent`. Its `sourceOpIds` are those
+   * that made the change, and it goes only if all of them are refused.
    */
   permanent?: boolean;
 }

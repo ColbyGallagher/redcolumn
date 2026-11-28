@@ -44,7 +44,6 @@ import type {
   SyncTransport,
   TransportState,
   UndoGroupCheck,
-  UndoKind,
   UndoOpSpec,
   UndoStep,
 } from './types.ts';
@@ -147,8 +146,8 @@ interface PendingBatchDraft {
   forwardChecks: ForwardCheck[];
   addedMarkups: string[];
   label: string | null;
-  /** A status was set: Undo keeps it, and says so. */
-  statusSet: boolean;
+  /** The operations that set a status. Undo keeps what they did, and says so. */
+  statusOpIds: string[];
 }
 
 export interface SyncDocumentOptions {
@@ -780,6 +779,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
   private emitStatus(draft: PendingBatchDraft, markupId: string, to: string): void {
     // An issue cannot go back to having no status, and only the project's statuses exist.
     if (to === 'none' || (this.statuses && !this.statuses.some((s) => s.id === to))) return;
+    const emitted = draft.ops.length;
     const ensured = this.ensureIssue(draft, markupId);
     if (!ensured) return;
     const issueId = ensured.issue.id;
@@ -792,7 +792,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     } else if (!ensured.changed) {
       return;
     }
-    draft.statusSet = true;
+    draft.statusOpIds.push(...draft.ops.slice(emitted).map((op) => op.opId));
     draft.label ??= 'Set status';
   }
 
@@ -1227,7 +1227,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
   // ---- Draft / batch editing helpers ------------------------------------------------------
 
   private emptyDraft(): PendingBatchDraft {
-    return { ops: [], checks: [], inverse: [], forward: [], forwardChecks: [], addedMarkups: [], label: null, statusSet: false };
+    return { ops: [], checks: [], inverse: [], forward: [], forwardChecks: [], addedMarkups: [], label: null, statusOpIds: [] };
   }
 
   private runEdit(fn: (draft: PendingBatchDraft) => void): void {
@@ -1476,7 +1476,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
       });
     }
     // A status change goes on top, so the next undo says it is kept before undoing anything else.
-    if (draft.statusSet) {
+    if (draft.statusOpIds.length > 0) {
       steps.push({
         id: this.newId(),
         label: 'Set status (cannot be undone)',
@@ -1485,7 +1485,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
         inverse: [],
         forward: [],
         forwardChecks: [],
-        sourceOpIds,
+        sourceOpIds: draft.statusOpIds,
         permanent: true,
       });
     }

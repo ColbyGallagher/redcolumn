@@ -48,6 +48,8 @@ function remainingChecks(
 export function remainingStep(step: UndoStep, refused: ReadonlySet<string>): UndoStep | null {
   if (!step.sourceOpIds.some((id) => refused.has(id))) return step;
   const sourceOpIds = step.sourceOpIds.filter((id) => !refused.has(id));
+  // It has nothing to undo: it stays while any of the change it stands for was saved.
+  if (step.permanent) return sourceOpIds.length ? { ...step, sourceOpIds } : null;
   const inverse = step.inverse.filter((spec) => !refused.has(spec.sourceOpId));
   if (!inverse.length) return null;
   const forward = step.forward.filter((spec) => !refused.has(spec.sourceOpId));
