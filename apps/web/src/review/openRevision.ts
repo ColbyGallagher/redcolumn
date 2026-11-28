@@ -4,9 +4,10 @@ import { IndexedDbSyncPersistence, SyncDocument, WsSyncTransport, type SyncDocum
 import { ServerClientError } from '../connect/client';
 import { holdInMemory, type StoredFile } from '../storage/fileStore';
 import { openLocal, sealLocal } from '../storage/localCrypto';
-import { getOpenInfo, getRevisionFile, type RevisionOpenInfo, type RevisionTarget } from './documentsApi';
+import { getOpenInfo, getRevisionFile, serverFileId, type RevisionOpenInfo, type RevisionTarget } from './documentsApi';
 import { ReviewDocument } from './ReviewDocument';
 import { changeLabel } from './syncText';
+import { serverWorkspace } from './serverWorkspace';
 import { sha256Hex } from './upload';
 import { claimWindowSlot, sendLeftoverChanges, type WindowSlot } from './windowSlots';
 
@@ -16,10 +17,6 @@ import { claimWindowSlot, sendLeftoverChanges, type WindowSlot } from './windowS
  * the tab is open. Unsent changes are kept on this device (sealed when local encryption is on),
  * per server, user, revision and window, so they survive a reload.
  */
-
-/** A server revision's tab id: never a library file's. */
-export const serverFileId = (target: Pick<RevisionTarget, 'documentId' | 'revisionId'>) =>
-  `server:${target.documentId}:${target.revisionId}`;
 
 export const isServerFileId = (id: string): boolean => id.startsWith('server:');
 
@@ -158,6 +155,16 @@ async function startDocument(info: RevisionOpenInfo, hooks: OpenRevisionHooks): 
     });
     stopLeftovers = leftovers.stop;
   }
+  const opened = review;
+  // The Projects panel shows the sign-in prompt as soon as a document finds the session has ended.
+  opened.onDestroy(transport.onSessionEnded(() => void serverWorkspace.check()));
+  // The session cookie is now someone else's, and what this document sends would be taken as theirs.
+  opened.onDestroy(
+    serverWorkspace.onOtherUser(info.user.id, () => {
+      void stopLeftovers?.();
+      opened.endSession();
+    }),
+  );
   // Runs once the document has saved for the last time: the other slots first, then this one.
   review.onDestroy(async () => {
     await stopLeftovers?.();
@@ -168,8 +175,8 @@ async function startDocument(info: RevisionOpenInfo, hooks: OpenRevisionHooks): 
 }
 
 export async function openRevision(target: RevisionTarget, hooks: OpenRevisionHooks): Promise<OpenedRevision> {
-  const info = await getOpenInfo(target);
-  const bytes = await getRevisionFile(target);
+  const info = await getOpenInfo(target, serverWorkspace.fetch);
+  const bytes = await getRevisionFile(target, serverWorkspace.fetch);
   if ((await sha256Hex(bytes)) !== info.revision.fileSha256) throw new Error(msg('The file from the server does not match what was uploaded.'));
   // The viewer takes ownership of `bytes`; indexing and search read this copy.
   const held = bytes.slice(0);

@@ -1,14 +1,20 @@
 import { msg } from '@nb/i18n';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ServerClientError, type ServerProjectSummary } from '../connect/client';
-import { listDocuments, type DocumentSummary, type RevisionSummary, type RevisionTarget } from './documentsApi';
-import { uploadPdf, type UploadAttempt } from './upload';
+import { DocIcon } from '../components/studio/chrome';
+import { serverFileId, type DocumentSummary, type RevisionSummary, type RevisionTarget } from './documentsApi';
+import { mayAddDocuments, type ServerWorkspace } from './serverWorkspace';
+import { useServerWorkspace } from './useServerWorkspace';
 import './review.css';
 
 export interface ProjectDocumentsPanelProps {
+  workspace: ServerWorkspace;
   project: ServerProjectSummary;
+  /** The tab id of the document in front, whose revision is marked. */
+  activeFileId: string | null;
   onOpenRevision: (target: RevisionTarget) => Promise<void> | void;
-  onClose?: () => void;
+  /** More buttons, beside Add PDF…. */
+  actions?: ReactNode;
 }
 
 /** How often the list is read again while the server is still reading a PDF. */
@@ -37,18 +43,18 @@ function describeDocumentsError(err: unknown): string {
   return msg('Could not reach the server. Check your connection and try again.');
 }
 
-interface UploadState {
-  file: File;
-  attempt: UploadAttempt;
-  sent: number;
-  busy: boolean;
-  error: string | null;
+interface RevisionRowProps {
+  revision: RevisionSummary;
+  /** This revision is the document in front. */
+  current: boolean;
+  opening: boolean;
+  onOpen: () => void;
 }
 
-function RevisionRow({ revision, onOpen, opening }: { revision: RevisionSummary; onOpen: () => void; opening: boolean }) {
+function RevisionRow({ revision, current, opening, onOpen }: RevisionRowProps) {
   const label = msg('Revision {label}', { label: revision.label });
   return (
-    <li className="review-revision">
+    <li className={current ? 'review-revision is-open' : 'review-revision'} aria-current={current ? 'true' : undefined}>
       <span>
         {label}
         {revision.processingStatus === 'ready' && (
@@ -64,7 +70,7 @@ function RevisionRow({ revision, onOpen, opening }: { revision: RevisionSummary;
         )}
       </span>
       {revision.processingStatus === 'ready' && (
-        <button type="button" className="btn primary" disabled={opening} onClick={onOpen}>
+        <button type="button" className="btn small primary" disabled={opening} onClick={onOpen}>
           {opening ? msg('Opening…') : msg('Open')}
         </button>
       )}
@@ -72,34 +78,36 @@ function RevisionRow({ revision, onOpen, opening }: { revision: RevisionSummary;
   );
 }
 
-export function ProjectDocumentsPanel({ project, onOpenRevision, onClose }: ProjectDocumentsPanelProps) {
-  const [documents, setDocuments] = useState<DocumentSummary[] | null>(null);
+/** One project's documents and their revisions, with Add PDF… for those who may. */
+export function ProjectDocumentsPanel({ workspace, project, activeFileId, onOpenRevision, actions }: ProjectDocumentsPanelProps) {
+  const { refreshes, uploads, uploaded, opening } = useServerWorkspace(workspace);
+  const upload = uploads[project.id];
+  const finished = uploaded[project.id] ?? 0;
+  const [documents, setDocuments] = useState<DocumentSummary[] | null>(() => workspace.cachedDocuments(project.id));
   const [error, setError] = useState<string | null>(null);
-  const [upload, setUpload] = useState<UploadState | null>(null);
-  const [opening, setOpening] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const live = useRef(true);
-  const canAdd = project.role === 'project_admin' || project.role === 'reviewer';
+  /** The newest read asked for: an earlier one that answers late is dropped. */
+  const reading = useRef(0);
+  const canAdd = mayAddDocuments(project.role);
 
   const load = useCallback(async () => {
+    const read = ++reading.current;
     try {
-      const next = await listDocuments(project.id);
-      if (!live.current) return;
+      const next = await workspace.listDocuments(project.id);
+      if (read !== reading.current) return;
       setDocuments(next);
       setError(null);
     } catch (err) {
-      if (live.current) setError(describeDocumentsError(err));
+      if (read === reading.current) setError(describeDocumentsError(err));
     }
-  }, [project.id]);
+  }, [workspace, project.id]);
 
   useEffect(() => {
-    live.current = true;
-    setDocuments(null);
     void load();
     return () => {
-      live.current = false;
+      reading.current += 1;
     };
-  }, [load]);
+  }, [load, refreshes, finished]);
 
   const processing = !!documents?.some((d) =>
     d.revisions.some((r) => r.processingStatus === 'pending' || r.processingStatus === 'processing'),
@@ -110,73 +118,47 @@ export function ProjectDocumentsPanel({ project, onOpenRevision, onClose }: Proj
     return () => clearTimeout(timer);
   }, [processing, documents, load]);
 
-  const runUpload = async (file: File, attempt: UploadAttempt) => {
-    setUpload({ file, attempt, sent: 0, busy: true, error: null });
-    try {
-      await uploadPdf(project.id, file, {
-        attempt,
-        onProgress: (sent) => setUpload((u) => (u && u.attempt === attempt ? { ...u, sent } : u)),
-      });
-      setUpload(null);
-      await load();
-    } catch (err) {
-      setUpload((u) => (u && u.attempt === attempt ? { ...u, busy: false, error: describeDocumentsError(err) } : u));
-    }
-  };
-
-  const open = async (target: RevisionTarget) => {
-    setOpening(target.revisionId);
-    try {
-      await onOpenRevision(target);
-    } finally {
-      if (live.current) setOpening(null);
-    }
-  };
+  const open = (target: RevisionTarget) => void workspace.openOnce(serverFileId(target), () => onOpenRevision(target));
 
   return (
-    <section className="review-panel" aria-label={msg('Project documents')}>
-      <div className="review-panel-header">
-        <h3>{msg('Documents in {name}', { name: project.name })}</h3>
-        <div className="connect-actions">
-          {canAdd && (
-            <button type="button" className="btn primary" disabled={upload?.busy} onClick={() => input.current?.click()}>
-              {msg('Add PDF…')}
-            </button>
-          )}
-          {onClose && (
-            <button type="button" className="btn" onClick={onClose}>
-              {msg('Close')}
-            </button>
-          )}
-        </div>
+    <section className="server-documents" aria-label={msg('Documents in {name}', { name: project.name })}>
+      <div className="server-documents-actions">
+        {canAdd && (
+          <button type="button" className="btn small primary" disabled={upload?.busy} onClick={() => input.current?.click()}>
+            {msg('Add PDF…')}
+          </button>
+        )}
+        {actions}
       </div>
-      <input
-        ref={input}
-        type="file"
-        accept="application/pdf,.pdf"
-        hidden
-        data-testid="add-pdf-input"
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          e.target.value = '';
-          if (file) void runUpload(file, {});
-        }}
-      />
+      {canAdd && (
+        <input
+          ref={input}
+          type="file"
+          accept="application/pdf,.pdf"
+          hidden
+          data-testid="add-pdf-input"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (file) void workspace.addPdf(project.id, file);
+          }}
+        />
+      )}
 
       {upload && (
         <div className="review-upload">
           <span>{msg('Uploading {name}', { name: upload.file.name })}</span>
           <progress max={upload.file.size} value={upload.sent} />
-          {upload.error && (
+          {!!upload.error && (
             <>
               <div className="connect-error" role="alert">
-                {upload.error}
+                {describeDocumentsError(upload.error)}
               </div>
               <div className="connect-actions">
-                <button type="button" className="btn primary" onClick={() => void runUpload(upload.file, upload.attempt)}>
+                <button type="button" className="btn small primary" onClick={() => void workspace.resumeUpload(project.id)}>
                   {msg('Resume upload')}
                 </button>
-                <button type="button" className="btn" onClick={() => setUpload(null)}>
+                <button type="button" className="btn small" onClick={() => workspace.cancelUpload(project.id)}>
                   {msg('Cancel')}
                 </button>
               </div>
@@ -196,22 +178,30 @@ export function ProjectDocumentsPanel({ project, onOpenRevision, onClose }: Proj
       ) : documents.length === 0 ? (
         <p className="connect-muted">{msg('No documents yet.')}</p>
       ) : (
-        <ul className="connect-list">
+        <ul className="server-document-list">
           {documents.map((document) => (
-            <li key={document.id} className="connect-list-item review-document">
-              <div>
-                <strong>{document.title || document.number}</strong>
-                <span className="connect-item-meta">{document.number}</span>
+            <li key={document.id} className="server-document">
+              <div className="server-document-title" title={document.title || document.number}>
+                <DocIcon />
+                <span className="rc-name">{document.title || document.number}</span>
               </div>
+              {document.title && document.title !== document.number && (
+                <span className="connect-item-meta server-document-number">{document.number}</span>
+              )}
               <ul className="review-revisions">
-                {document.revisions.map((revision) => (
-                  <RevisionRow
-                    key={revision.id}
-                    revision={revision}
-                    opening={opening === revision.id}
-                    onOpen={() => void open({ projectId: project.id, documentId: document.id, revisionId: revision.id })}
-                  />
-                ))}
+                {document.revisions.map((revision) => {
+                  const target = { projectId: project.id, documentId: document.id, revisionId: revision.id };
+                  const fileId = serverFileId(target);
+                  return (
+                    <RevisionRow
+                      key={revision.id}
+                      revision={revision}
+                      current={fileId === activeFileId}
+                      opening={opening.includes(fileId)}
+                      onOpen={() => open(target)}
+                    />
+                  );
+                })}
               </ul>
             </li>
           ))}

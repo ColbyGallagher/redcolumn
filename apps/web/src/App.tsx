@@ -222,6 +222,7 @@ import { SessionsPanel } from './components/SessionsPanel';
 import { DesktopOnlyNotice } from './components/studio/DesktopOnlyNotice';
 import { PopOutWindow } from './components/PopOutWindow';
 import { ProjectsPanel, type UploadProgress } from './components/ProjectsPanel';
+import { ProjectsTab } from './review/ProjectsTab';
 import { idFromText, onProjectOpened, openProject, openProjects, projectAuthor, projectById } from './studio/projects/store';
 import { isUnreachable, noteText, projectQueue } from './studio/projects/queue';
 import { knownProjects, libraryCopyOf, linkOf, setLink } from './studio/projects/local';
@@ -261,7 +262,7 @@ import { setAssistantOn } from './desktop/assistantFlag';
 import { hasFacet, hasYjs, isSynced, requireFileSteps, type AppDocument } from './review/facets';
 import { isTicked, mayChooseStatus, mayTick } from './review/statusUi';
 import { applyFacetPolicy, facetOfCommand, facetOfTool, hiddenRibbonTabs, panelUnavailable, toolsFor } from './review/facetUi';
-import type { RevisionTarget } from './review/documentsApi';
+import { serverFileId, type RevisionTarget } from './review/documentsApi';
 import type { ReviewDocument } from './review/ReviewDocument';
 import { SyncStatusBar } from './review/SyncStatusBar';
 import { assistantCall, beginComparison, type AssistantDocument, type AssistantStitching } from './desktop/assistant';
@@ -1980,6 +1981,9 @@ export function App() {
   /** Opens a server document's revision in a tab: its markups sync with the server (review/openRevision.ts). */
   const openServerRevision = useCallback(
     async (target: RevisionTarget) => {
+      // A revision already in a tab comes to the front, without being fetched again.
+      const tabbed = [...tabsARef.current, ...tabsBRef.current].find((t) => t.file.id === serverFileId(target));
+      if (tabbed) return openStored(tabbed.file, new ArrayBuffer(0));
       const { describeOpenError, openRevision } = await import('./review/openRevision');
       try {
         const opened = await openRevision(target, { onAdded: (store: ReviewDocument, markup) => editorContext.onAdded?.(store, markup) });
@@ -10277,30 +10281,38 @@ export function App() {
           />
         ) : tab === 'flags' ? (
           <FlagsPanel markups={markups} statuses={columnSet.statuses} selected={toolsState.selected} onSelect={selectFromList} onAdd={activeOpen && !activeReadOnly ? () => activeTools?.setTool('flagLabel') : null} />
-        ) : (tab === 'projects' || tab === 'sessions') && !desktop() ? (
-          <DesktopOnlyNotice kind={tab} />
+        ) : tab === 'sessions' && !desktop() ? (
+          <DesktopOnlyNotice kind="sessions" />
         ) : tab === 'projects' ? (
-          <ProjectsPanel
-            me={author}
-            oneDriveAvailable={oneDriveSharingEnabled}
-            invite={projectInvite}
-            onDismissInvite={() => setProjectInvite(null)}
-            localDocName={activeOpen && !activeStudioDoc ? activeOpen.file.name : null}
-            onOpenFile={openProjectFile}
-            onAddFiles={async (project, folderId, files, onProgress) => {
-              onProgress({ done: 0, total: files.length, name: 'Reading files' });
-              return addToProject(project, folderId, await Promise.all(files.map(async (f) => ({ name: f.name, bytes: await unlockBytes(await f.arrayBuffer(), f.name) }))), onProgress);
-            }}
-            onCheckIn={checkInProjectFile}
-            onSendQueued={() => void sendQueuedProjectChanges().catch((err) => setError(err instanceof Error ? err.message : String(err)))}
-            onShowComments={(project) => (commentsTable?.key === `project:${project.id}` ? setCommentsTable({ ...commentsTable, hidden: false }) : void showProjectComments(project))}
-            onAddCurrent={async (project, folderId, onProgress) => {
-              const cur = activeOpen;
-              if (!cur) return;
-              onProgress({ done: 0, total: 1, name: cur.file.name });
-              const bytes = await annotatedBytes(cur);
-              await addToProject(project, folderId, [{ name: cur.file.name, bytes: bytes.slice().buffer, libraryId: cur.file.id }], onProgress);
-            }}
+          <ProjectsTab
+            config={appConfig}
+            desktop={!!desktop()}
+            activeFileId={activeOpen?.file.id ?? null}
+            onOpenRevision={openServerRevision}
+            projects={
+              <ProjectsPanel
+                me={author}
+                oneDriveAvailable={oneDriveSharingEnabled}
+                invite={projectInvite}
+                onDismissInvite={() => setProjectInvite(null)}
+                localDocName={activeOpen && !activeStudioDoc ? activeOpen.file.name : null}
+                onOpenFile={openProjectFile}
+                onAddFiles={async (project, folderId, files, onProgress) => {
+                  onProgress({ done: 0, total: files.length, name: 'Reading files' });
+                  return addToProject(project, folderId, await Promise.all(files.map(async (f) => ({ name: f.name, bytes: await unlockBytes(await f.arrayBuffer(), f.name) }))), onProgress);
+                }}
+                onCheckIn={checkInProjectFile}
+                onSendQueued={() => void sendQueuedProjectChanges().catch((err) => setError(err instanceof Error ? err.message : String(err)))}
+                onShowComments={(project) => (commentsTable?.key === `project:${project.id}` ? setCommentsTable({ ...commentsTable, hidden: false }) : void showProjectComments(project))}
+                onAddCurrent={async (project, folderId, onProgress) => {
+                  const cur = activeOpen;
+                  if (!cur) return;
+                  onProgress({ done: 0, total: 1, name: cur.file.name });
+                  const bytes = await annotatedBytes(cur);
+                  await addToProject(project, folderId, [{ name: cur.file.name, bytes: bytes.slice().buffer, libraryId: cur.file.id }], onProgress);
+                }}
+              />
+            }
           />
         ) : tab === 'sessions' ? (
           <SessionsPanel
@@ -10793,7 +10805,14 @@ export function App() {
                       initialInviteToken={initialInviteToken}
                       onOpenLocal={() => openFromDisk()}
                       onNewLocal={() => setBlankPdf('new')}
-                      onOpenRevision={openServerRevision}
+                      onSignedIn={() => {
+                        // A panel the profile hides stays hidden. On a narrow screen it would cover this one, so it is only turned to.
+                        if (!ws.hiddenPanels.includes('projects')) revealPanel('projects', () => false, !narrowScreen());
+                      }}
+                      onShowProjects={() => {
+                        updateWorkspace((w) => ({ ...w, hiddenPanels: w.hiddenPanels.filter((id) => id !== 'projects') }));
+                        showPanel('projects');
+                      }}
                     />
                   ) : (
                     <StartScreen

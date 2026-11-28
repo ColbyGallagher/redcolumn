@@ -9,9 +9,9 @@
   background: var(--bg);
 }
 
-.connect-card,
-.connect-workspace {
+.connect-card {
   width: 100%;
+  max-width: 420px;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -21,16 +21,7 @@
   gap: 16px;
 }
 
-.connect-card {
-  max-width: 420px;
-}
-
-.connect-workspace {
-  max-width: 680px;
-}
-
-.connect-header h1,
-.connect-workspace-header h1 {
+.connect-header h1 {
   margin: 6px 0 4px;
   font-size: 18px;
   font-weight: 600;
@@ -106,8 +97,7 @@
 }
 
 .connect-actions,
-.connect-local-row,
-.connect-header-actions {
+.connect-local-row {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -153,42 +143,6 @@
   font-size: 12px;
 }
 
-.connect-workspace-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.connect-section h2 {
-  margin: 0 0 10px;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.connect-projects-block h3 {
-  margin: 14px 0 8px;
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--muted);
-}
-
-.connect-empty {
-  padding: 18px;
-  border-radius: 6px;
-  border: 1px dashed var(--border);
-  background: var(--bg);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.connect-empty p {
-  margin: 0;
-}
-
 .connect-list {
   list-style: none;
   margin: 0;
@@ -226,14 +180,4 @@
   font-size: 11px;
   border: 1px solid var(--border);
   color: var(--muted);
-}
-
-.connect-workspace-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
 }

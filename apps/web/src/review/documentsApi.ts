@@ -27,6 +27,10 @@ export interface RevisionTarget {
   revisionId: string;
 }
 
+/** A server revision's tab id: never a library file's. */
+export const serverFileId = (target: Pick<RevisionTarget, 'documentId' | 'revisionId'>) =>
+  `server:${target.documentId}:${target.revisionId}`;
+
 /** What the viewer needs to open a revision. */
 export interface RevisionOpenInfo {
   project: { id: string; name: string };

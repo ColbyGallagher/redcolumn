@@ -203,7 +203,6 @@ const PANELS: Readonly<Record<string, FacetName>> = {
   signatures: 'fileSteps',
   measurements: 'takeoff',
   sessions: 'yjs',
-  projects: 'yjs',
 };
 
 /** Whether a side or bottom panel has nothing to offer the document in front. */

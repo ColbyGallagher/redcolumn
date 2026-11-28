@@ -1,30 +1,24 @@
 import { msg } from '@nb/i18n';
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { CreateProjectForm } from '../review/CreateProjectForm';
-import type { RevisionTarget } from '../review/documentsApi';
-import { ProjectDocumentsPanel } from '../review/ProjectDocumentsPanel';
-import { ProjectMembersPanel, projectRoleLabel } from '../review/ProjectMembersPanel';
-import {
-  createServerClient,
-  ServerClientError,
-  type CreateProjectResponse,
-  type InvitePreview,
-  type ServerClient,
-  type ServerSessionsResponse,
-  type ServerUser,
-} from './client';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { projectRoleLabel } from '../review/ProjectMembersPanel';
+import { serverWorkspace, type ServerWorkspace } from '../review/serverWorkspace';
+import { useServerWorkspace } from '../review/useServerWorkspace';
+import { describeAuthError } from './authErrors';
+import { ServerClientError, type InvitePreview } from './client';
 import { clearInviteFromUrl, type ServerModeConfig } from './config';
+import { SignInForm } from './SignInForm';
 import './connect.css';
 
 export interface ConnectViewProps {
   config: ServerModeConfig;
   initialInviteToken?: string | null;
-  client?: ServerClient;
+  workspace?: ServerWorkspace;
   onOpenLocal: () => void;
   onNewLocal: () => void;
-  /** Opens a server document's revision in the viewer. */
-  onOpenRevision: (target: RevisionTarget) => Promise<void> | void;
-  onUserChange?: (user: ServerUser | null) => void;
+  /** Someone is signed in on this screen, so the Projects panel has their projects to show. */
+  onSignedIn: () => void;
+  /** Brings the Projects panel to the front. */
+  onShowProjects: () => void;
 }
 
 function serverHostLabel(origin: string): string {
@@ -35,67 +29,22 @@ function serverHostLabel(origin: string): string {
   }
 }
 
-function describeAuthError(err: unknown): string {
-  if (err instanceof ServerClientError) {
-    switch (err.code) {
-      case 'invalid_credentials':
-        return msg('Invalid email or password.');
-      case 'invalid_request':
-        return msg('Enter both your email address and password.');
-      case 'rate_limited':
-        return msg('Too many attempts. Please wait a moment and try again.');
-      case 'invite_not_found':
-        return msg('This invitation link is invalid or no longer available.');
-      case 'invite_expired':
-        return msg('This invitation has expired. Ask an administrator for a new link.');
-      case 'invite_already_accepted':
-        return msg('This invitation has already been accepted.');
-      case 'invite_revoked':
-        return msg('This invitation was withdrawn. Ask an administrator for a new link.');
-      case 'already_member':
-        return msg('You are already a member of this project. Your role has not changed.');
-      case 'lane_unresolved':
-        return msg('This invitation does not say which side of the review to join. Ask an administrator.');
-      case 'email_mismatch':
-        return msg('You are signed in with a different email address than this invitation.');
-      case 'account_exists':
-        return msg('An account with this email already exists. Sign in to accept the invitation.');
-      case 'invalid_password':
-        return msg('Password must be at least 8 characters long.');
-      case 'invalid_email':
-        return msg('Please enter a valid email address.');
-      case 'invalid_name':
-        return msg('Please enter your display name.');
-      default:
-        return msg('Request failed ({code}).', { code: err.code });
-    }
-  }
-  return msg('Could not reach the server. Check your connection and try again.');
-}
-
-function stateLabel(state: 'open' | 'locked' | 'closed' | null): string {
-  if (state === 'open') return msg('Open');
-  if (state === 'locked') return msg('Locked');
-  if (state === 'closed') return msg('Closed');
-  return msg('Active');
-}
-
 export function ConnectView({
   config,
   initialInviteToken = null,
-  client: providedClient,
+  workspace = serverWorkspace,
   onOpenLocal,
   onNewLocal,
-  onOpenRevision,
-  onUserChange,
+  onSignedIn,
+  onShowProjects,
 }: ConnectViewProps) {
-  const client = useMemo(() => providedClient ?? createServerClient(), [providedClient]);
+  const { client } = workspace;
   const hostLabel = useMemo(() => serverHostLabel(config.origin), [config.origin]);
+  const { phase, user } = useServerWorkspace(workspace);
 
-  const [checkingSession, setCheckingSession] = useState(true);
-  const [user, setUser] = useState<ServerUser | null>(null);
-
-  const [inviteToken, setInviteToken] = useState<string | null>(initialInviteToken);
+  const [inviteToken, setInviteToken] = useState<string | null>(() =>
+    initialInviteToken && !workspace.inviteFinished(initialInviteToken) ? initialInviteToken : null,
+  );
   const [inviteLoading, setInviteLoading] = useState(false);
   const [invitePreview, setInvitePreview] = useState<InvitePreview | null>(null);
   const [inviteError, setInviteError] = useState<string | null>(null);
@@ -109,60 +58,20 @@ export function ConnectView({
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const [sessionsData, setSessionsData] = useState<ServerSessionsResponse>({ projects: [], sessions: [] });
-  const [sessionsLoading, setSessionsLoading] = useState(false);
-  const [sessionsError, setSessionsError] = useState<string | null>(null);
-  const [showCreateProject, setShowCreateProject] = useState(false);
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
-  const [accessError, setAccessError] = useState<string | null>(null);
-  const [documentsProjectId, setDocumentsProjectId] = useState<string | null>(null);
-
-  const updateUser = useCallback(
-    (next: ServerUser | null) => {
-      setUser(next);
-      onUserChange?.(next);
-    },
-    [onUserChange],
-  );
-
-  const loadSessions = useCallback(async () => {
-    setSessionsLoading(true);
-    setSessionsError(null);
-    try {
-      const data = await client.listSessions();
-      setSessionsData(data);
-    } catch (err) {
-      if (err instanceof ServerClientError && err.status === 401) {
-        updateUser(null);
-      } else {
-        setSessionsError(describeAuthError(err));
-      }
-    } finally {
-      setSessionsLoading(false);
-    }
-  }, [client, updateUser]);
-
-  // Check current session on mount.
+  // Check the current session each time this screen appears.
   useEffect(() => {
-    let live = true;
-    setCheckingSession(true);
-    void client
-      .me()
-      .then((me) => {
-        if (!live) return;
-        updateUser(me);
-      })
-      .catch(() => {
-        if (!live) return;
-        updateUser(null);
-      })
-      .finally(() => {
-        if (live) setCheckingSession(false);
-      });
-    return () => {
-      live = false;
-    };
-  }, [client, updateUser]);
+    void workspace.activate();
+  }, [workspace]);
+
+  // Held in a ref so a parent passing a new callback on each render does not report it again.
+  const signedInRef = useRef(onSignedIn);
+  useEffect(() => {
+    signedInRef.current = onSignedIn;
+  });
+  const showsProjects = !!user && !inviteToken;
+  useEffect(() => {
+    if (showsProjects) signedInRef.current();
+  }, [showsProjects]);
 
   // Load invite preview whenever an invite token is active.
   useEffect(() => {
@@ -195,13 +104,8 @@ export function ConnectView({
     };
   }, [client, inviteToken]);
 
-  // Load projects & sessions whenever signed in and not on the invite screen.
-  useEffect(() => {
-    if (!user || inviteToken) return;
-    void loadSessions();
-  }, [user, inviteToken, loadSessions]);
-
   const dismissInvite = () => {
+    if (inviteToken) workspace.finishInvite(inviteToken);
     setInviteToken(null);
     setInvitePreview(null);
     setInviteError(null);
@@ -219,21 +123,6 @@ export function ConnectView({
     setExistingAccount(signIn);
     setPassword('');
     setConfirmPassword('');
-  };
-
-  const handleLoginSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    setFormError(null);
-    setSubmitting(true);
-    try {
-      const signedIn = await client.login(email.trim(), password);
-      setPassword('');
-      updateUser(signedIn);
-    } catch (err) {
-      setFormError(describeAuthError(err));
-    } finally {
-      setSubmitting(false);
-    }
   };
 
   const handleAcceptInvite = async (e: FormEvent) => {
@@ -256,11 +145,11 @@ export function ConnectView({
     try {
       if (signInToAccept) {
         const signedIn = await client.login(invitePreview.email ?? email.trim(), password);
-        updateUser(signedIn);
+        workspace.signedIn(signedIn);
         setPassword('');
         const acceptedUser = await client.acceptInvite(inviteToken);
         setConfirmPassword('');
-        updateUser(acceptedUser);
+        workspace.signedIn(acceptedUser);
         dismissInvite();
         return;
       }
@@ -274,7 +163,7 @@ export function ConnectView({
           });
       setPassword('');
       setConfirmPassword('');
-      updateUser(acceptedUser);
+      workspace.signedIn(acceptedUser);
       dismissInvite();
     } catch (err) {
       if (err instanceof ServerClientError && err.code === 'account_exists') {
@@ -289,18 +178,13 @@ export function ConnectView({
   const handleLogout = async () => {
     setSubmitting(true);
     try {
-      await client.logout();
+      await workspace.signOut();
     } finally {
       setSubmitting(false);
-      setSessionsData({ projects: [], sessions: [] });
-      setSelectedProjectId(null);
-      setAccessError(null);
-      setDocumentsProjectId(null);
-      updateUser(null);
     }
   };
 
-  if (checkingSession) {
+  if (phase === 'unknown' || phase === 'checking') {
     return (
       <div className="connect-screen">
         <div className="connect-card">
@@ -501,40 +385,7 @@ export function ConnectView({
             <p className="connect-muted">{msg('Sign in to access your server projects and review sessions.')}</p>
           </div>
 
-          {config.auth.local && (
-            <form className="connect-form" onSubmit={handleLoginSubmit}>
-              <label className="connect-field">
-                <span>{msg('Email')}</span>
-                <input
-                  type="email"
-                  autoComplete="username"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </label>
-              <label className="connect-field">
-                <span>{msg('Password')}</span>
-                <input
-                  type="password"
-                  autoComplete="current-password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-              </label>
-
-              {formError && (
-                <div className="connect-error" role="alert">
-                  {formError}
-                </div>
-              )}
-
-              <button type="submit" className="btn primary connect-submit" disabled={submitting}>
-                {submitting ? msg('Signing in…') : msg('Sign in')}
-              </button>
-            </form>
-          )}
+          {config.auth.local && <SignInForm workspace={workspace} />}
 
           <div className="connect-divider">
             <span>{msg('Local files')}</span>
@@ -553,192 +404,40 @@ export function ConnectView({
     );
   }
 
-  // 3. Signed-in session & project list view
+  // 3. Signed in: the projects are in the Projects panel, which stays beside open documents.
   return (
     <div className="connect-screen">
-      <div className="connect-workspace">
-        <header className="connect-workspace-header">
-          <div>
-            <span className="connect-badge">{hostLabel}</span>
-            <h1>{msg('Server workspace')}</h1>
-            <p className="connect-muted">
-              {msg('Signed in as {name} ({email})', { name: user.name, email: user.email })}
-            </p>
-          </div>
-          <div className="connect-header-actions">
-            <button
-              type="button"
-              className="btn"
-              onClick={() => {
-                setAccessError(null);
-                void loadSessions();
-              }}
-              disabled={sessionsLoading}
-            >
-              {msg('Refresh')}
-            </button>
-            <button type="button" className="btn" onClick={() => void handleLogout()} disabled={submitting}>
-              {msg('Sign out')}
-            </button>
-          </div>
-        </header>
+      <div className="connect-card">
+        <div className="connect-header">
+          <span className="connect-badge">{hostLabel}</span>
+          <h1>{msg('Server workspace')}</h1>
+          <p className="connect-muted">{msg('Signed in as {name} ({email})', { name: user.name, email: user.email })}</p>
+        </div>
 
-        {sessionsError && (
-          <div className="connect-error" role="alert">
-            {sessionsError}
-          </div>
-        )}
+        <p className="connect-muted">
+          {msg('Your projects and their documents are in the Projects panel at the side. It stays there while a document is open.')}
+        </p>
+        <div className="connect-actions">
+          <button type="button" className="btn primary" onClick={onShowProjects}>
+            {msg('Show projects')}
+          </button>
+          <button type="button" className="btn" onClick={() => void handleLogout()} disabled={submitting}>
+            {msg('Sign out')}
+          </button>
+        </div>
 
-        {accessError && (
-          <div className="connect-error" role="alert">
-            {accessError}
-          </div>
-        )}
-
-        <section className="connect-section" aria-label={msg('Projects & sessions')}>
-          <div className="review-section-bar">
-            <h2>{msg('Projects & review sessions')}</h2>
-            <button
-              type="button"
-              className="btn primary"
-              onClick={() => setShowCreateProject((prev) => !prev)}
-            >
-              {showCreateProject ? msg('Close form') : msg('New project')}
-            </button>
-          </div>
-
-          {showCreateProject && (
-            <CreateProjectForm
-              client={client}
-              onCreated={(created: CreateProjectResponse) => {
-                setShowCreateProject(false);
-                setSelectedProjectId(created.project.id);
-                void loadSessions();
-              }}
-              onCancel={() => setShowCreateProject(false)}
-            />
-          )}
-
-          {sessionsLoading ? (
-            <p className="connect-muted">{msg('Loading…')}</p>
-          ) : sessionsData.projects.length === 0 && sessionsData.sessions.length === 0 ? (
-            <div className="connect-empty">
-              <p>{msg('No projects or review sessions yet.')}</p>
-              <p className="connect-muted">
-                {msg('Projects and sessions assigned to your account will appear here.')}
-              </p>
-            </div>
-          ) : (
-            <div className="connect-lists">
-              {sessionsData.sessions.length > 0 && (
-                <ul className="connect-list">
-                  {sessionsData.sessions.map((s) => (
-                    <li key={s.id} className="connect-list-item">
-                      <div>
-                        <strong>{s.name}</strong>
-                        <span className="connect-item-meta">{s.projectName}</span>
-                      </div>
-                      <span className="connect-pill">{stateLabel(s.state)}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {sessionsData.projects.length > 0 && (
-                <div className="connect-projects-block">
-                  <h3>{msg('Projects')}</h3>
-                  <ul className="connect-list">
-                    {sessionsData.projects.map((p) => {
-                      const isSelected = selectedProjectId === p.id;
-                      return (
-                        <li
-                          key={p.id}
-                          className={`connect-list-item${isSelected ? ' is-selected' : ''}`}
-                        >
-                          <div>
-                            <strong>{p.name}</strong>
-                            {p.number && <span className="connect-item-meta">{p.number}</span>}
-                            {p.description && <span className="connect-item-meta">{p.description}</span>}
-                          </div>
-                          <div className="connect-actions">
-                            {p.role && <span className="connect-pill">{projectRoleLabel(p.role)}</span>}
-                            {p.role && (
-                              <button
-                                type="button"
-                                className="btn primary"
-                                aria-expanded={documentsProjectId === p.id}
-                                onClick={() => setDocumentsProjectId(documentsProjectId === p.id ? null : p.id)}
-                              >
-                                {msg('Documents')}
-                              </button>
-                            )}
-                            {/* A server admin is listed projects they are not on; those have no member pages. */}
-                            {p.role && (
-                              <button
-                                type="button"
-                                className="btn"
-                                onClick={() => {
-                                  setAccessError(null);
-                                  setSelectedProjectId(isSelected ? null : p.id);
-                                }}
-                              >
-                                {isSelected ? msg('Hide members') : msg('Members')}
-                              </button>
-                            )}
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              )}
-            </div>
-          )}
-        </section>
-
-        {(() => {
-          const documentsProject = sessionsData.projects.find((p) => p.id === documentsProjectId);
-          if (!documentsProject) return null;
-          return (
-            <ProjectDocumentsPanel
-              key={documentsProject.id}
-              project={documentsProject}
-              onOpenRevision={onOpenRevision}
-              onClose={() => setDocumentsProjectId(null)}
-            />
-          );
-        })()}
-
-        {selectedProjectId && (() => {
-          const selectedProject = sessionsData.projects.find((p) => p.id === selectedProjectId);
-          if (!selectedProject) return null;
-          return (
-            <ProjectMembersPanel
-              key={selectedProject.id}
-              client={client}
-              project={selectedProject}
-              currentUserId={user.id}
-              serverOrigin={config.origin}
-              onClose={() => setSelectedProjectId(null)}
-              onProjectAccessLost={(message) => {
-                setSelectedProjectId(null);
-                setAccessError(message ?? null);
-                void loadSessions();
-              }}
-            />
-          );
-        })()}
-
-        <footer className="connect-workspace-footer">
-          <div className="connect-local-row">
-            <button type="button" className="btn" onClick={onOpenLocal}>
-              {msg('Open a local file')}
-            </button>
-            <button type="button" className="btn" onClick={onNewLocal}>
-              {msg('New PDF…')}
-            </button>
-          </div>
-          <span className="connect-muted">{msg('or drop a PDF anywhere on this window')}</span>
-        </footer>
+        <div className="connect-divider">
+          <span>{msg('Local files')}</span>
+        </div>
+        <div className="connect-local-row">
+          <button type="button" className="btn" onClick={onOpenLocal}>
+            {msg('Open a local file')}
+          </button>
+          <button type="button" className="btn" onClick={onNewLocal}>
+            {msg('New PDF…')}
+          </button>
+        </div>
+        <p className="connect-drop-hint">{msg('or drop a PDF anywhere on this window')}</p>
       </div>
     </div>
   );

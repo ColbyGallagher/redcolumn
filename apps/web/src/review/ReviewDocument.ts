@@ -221,6 +221,14 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses {
     this.transport.retryNow();
   }
 
+  /** Stops syncing for good, as when the session ends: what is unsent stays on the device. */
+  endSession(): void {
+    if (this._sessionEnded) return;
+    this._sessionEnded = true;
+    this.statusChanged();
+    void this.inner.disconnect();
+  }
+
   /** Runs `cleanup` when the document is closed. */
   onDestroy(cleanup: () => void | Promise<void>): void {
     this.cleanups.push(cleanup);

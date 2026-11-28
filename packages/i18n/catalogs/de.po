@@ -385,7 +385,7 @@ msgstr "Im Uhrzeigersinn"
 msgid "Clockwise 90°"
 msgstr "90° im Uhrzeigersinn"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/CadReportBar.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/CompareResultsPanel.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/InstallDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SpellCheckDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/UndoHistoryDialog.tsx apps/web/src/components/VisualSearchPanel.tsx apps/web/src/components/WhatsNewDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/CadReportBar.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/CompareResultsPanel.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/InstallDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SpellCheckDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/UndoHistoryDialog.tsx apps/web/src/components/VisualSearchPanel.tsx apps/web/src/components/WhatsNewDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
 msgid "Close"
 msgstr "Schließen"
 
@@ -669,7 +669,7 @@ msgstr "{panel} rechts andocken"
 msgid "Document"
 msgstr "Dokument"
 
-#: apps/web/src/App.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/connect/ConnectView.tsx
+#: apps/web/src/App.tsx apps/web/src/components/CompareDialog.tsx
 msgid "Documents"
 msgstr "Dokumente"
 
@@ -1294,7 +1294,7 @@ msgstr "Offline: Ihre Kopie von {name} (Revision {rev}) wurde geöffnet; das Pro
 msgid "OneDrive, Apps/redcolumn/{folder}"
 msgstr "OneDrive, Apps/redcolumn/{folder}"
 
-#: apps/web/src/App.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/Library.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/desktop/mainStrings.ts apps/web/src/review/ProjectDocumentsPanel.tsx
+#: apps/web/src/App.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/Library.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/desktop/mainStrings.ts apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ServerProjects.tsx
 msgid "Open"
 msgstr "Öffnen"
 
@@ -1414,7 +1414,7 @@ msgstr "Bereiche"
 msgid "Parent"
 msgstr "Übergeordnet"
 
-#: apps/web/src/App.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/connect/ConnectView.tsx
+#: apps/web/src/App.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/connect/SignInForm.tsx
 msgid "Password"
 msgstr "Kennwort"
 
@@ -1466,7 +1466,7 @@ msgstr "Vorherige Ansicht"
 msgid "Project changes are being sent"
 msgstr "Projektänderungen werden gesendet"
 
-#: apps/web/src/App.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/studio/DesktopOnlyNotice.tsx apps/web/src/connect/ConnectView.tsx
+#: apps/web/src/App.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/studio/DesktopOnlyNotice.tsx
 msgid "Projects"
 msgstr "Projekte"
 
@@ -5706,7 +5706,7 @@ msgstr "Abschluss"
 msgid "Close-out · {docName}"
 msgstr "Abschluss · {docName}"
 
-#: apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/connect/ConnectView.tsx
+#: apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/review/ServerProjects.tsx
 msgid "Closed"
 msgstr "Geschlossen"
 
@@ -6234,7 +6234,7 @@ msgstr "Dateien werden gelesen…"
 msgid "Reading files… {done} of {total}"
 msgstr "Dateien werden gelesen… {done} von {total}"
 
-#: apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/studio/chrome.tsx apps/web/src/connect/ConnectView.tsx
+#: apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/studio/chrome.tsx
 msgid "Refresh"
 msgstr "Aktualisieren"
 
@@ -6354,7 +6354,7 @@ msgstr "Ausrichten"
 msgid "Lines that moved less than this are not a change"
 msgstr "Linien, die sich um weniger als diesen Wert bewegt haben, gelten nicht als Änderung"
 
-#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/review/ProjectDocumentsPanel.tsx
+#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ServerProjects.tsx
 msgid "Loading…"
 msgstr "Wird geladen…"
 
@@ -12982,7 +12982,7 @@ msgstr "Ein neues Profil mit der Standardeinrichtung"
 msgid "A profile remembers how the workspace is set up. Changes are saved to the active profile as you make them."
 msgstr "Ein Profil merkt sich, wie der Arbeitsbereich eingerichtet ist. Änderungen werden beim Vornehmen im aktiven Profil gespeichert."
 
-#: apps/web/src/components/ProfilesDialog.tsx apps/web/src/connect/ConnectView.tsx
+#: apps/web/src/components/ProfilesDialog.tsx apps/web/src/review/ServerProjects.tsx
 msgid "Active"
 msgstr "Aktiv"
 
@@ -13386,7 +13386,7 @@ msgstr "Neues Projekt"
 msgid "New folder"
 msgstr "Neuer Ordner"
 
-#: apps/web/src/components/ProjectsPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/review/CreateProjectForm.tsx
+#: apps/web/src/components/ProjectsPanel.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ServerProjects.tsx
 msgid "New project"
 msgstr "Neues Projekt"
 
@@ -21021,31 +21021,19 @@ msgid "Accepting…"
 msgstr ""
 
 #: apps/web/src/connect/ConnectView.tsx
-msgid "An account with this email already exists. Sign in to accept the invitation."
-msgstr ""
-
-#: apps/web/src/connect/ConnectView.tsx
 msgid "Checking invitation…"
-msgstr ""
-
-#: apps/web/src/connect/ConnectView.tsx
-msgid "Close form"
 msgstr ""
 
 #: apps/web/src/connect/ConnectView.tsx
 msgid "Confirm password"
 msgstr ""
 
-#: apps/web/src/connect/ConnectView.tsx
+#: apps/web/src/connect/ConnectView.tsx apps/web/src/review/ServerProjects.tsx
 msgid "Connecting to server…"
 msgstr ""
 
 #: apps/web/src/connect/ConnectView.tsx
 msgid "Continue to sign in"
-msgstr ""
-
-#: apps/web/src/connect/ConnectView.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx
-msgid "Could not reach the server. Check your connection and try again."
 msgstr ""
 
 #: apps/web/src/connect/ConnectView.tsx
@@ -21060,24 +21048,12 @@ msgstr ""
 msgid "Display name"
 msgstr ""
 
-#: apps/web/src/connect/ConnectView.tsx
+#: apps/web/src/connect/ConnectView.tsx apps/web/src/connect/SignInForm.tsx
 msgid "Email"
 msgstr ""
 
 #: apps/web/src/connect/ConnectView.tsx
-msgid "Enter both your email address and password."
-msgstr ""
-
-#: apps/web/src/connect/ConnectView.tsx
-msgid "Hide members"
-msgstr ""
-
-#: apps/web/src/connect/ConnectView.tsx
 msgid "I already have an account"
-msgstr ""
-
-#: apps/web/src/connect/ConnectView.tsx
-msgid "Invalid email or password."
 msgstr ""
 
 #: apps/web/src/connect/ConnectView.tsx
@@ -21093,18 +21069,6 @@ msgid "Local files"
 msgstr ""
 
 #: apps/web/src/connect/ConnectView.tsx
-msgid "Locked"
-msgstr ""
-
-#: apps/web/src/connect/ConnectView.tsx
-msgid "Members"
-msgstr ""
-
-#: apps/web/src/connect/ConnectView.tsx
-msgid "No projects or review sessions yet."
-msgstr ""
-
-#: apps/web/src/connect/ConnectView.tsx
 msgid "Open a local file"
 msgstr ""
 
@@ -21112,7 +21076,7 @@ msgstr ""
 msgid "Open a local file instead"
 msgstr ""
 
-#: apps/web/src/connect/ConnectView.tsx
+#: apps/web/src/connect/ConnectView.tsx apps/web/src/connect/authErrors.ts
 msgid "Password must be at least 8 characters long."
 msgstr ""
 
@@ -21121,31 +21085,7 @@ msgid "Passwords do not match."
 msgstr ""
 
 #: apps/web/src/connect/ConnectView.tsx
-msgid "Please enter a valid email address."
-msgstr ""
-
-#: apps/web/src/connect/ConnectView.tsx
-msgid "Please enter your display name."
-msgstr ""
-
-#: apps/web/src/connect/ConnectView.tsx
 msgid "Project: {name}"
-msgstr ""
-
-#: apps/web/src/connect/ConnectView.tsx
-msgid "Projects & review sessions"
-msgstr ""
-
-#: apps/web/src/connect/ConnectView.tsx
-msgid "Projects & sessions"
-msgstr ""
-
-#: apps/web/src/connect/ConnectView.tsx
-msgid "Projects and sessions assigned to your account will appear here."
-msgstr ""
-
-#: apps/web/src/connect/ConnectView.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx
-msgid "Request failed ({code})."
 msgstr ""
 
 #: apps/web/src/connect/ConnectView.tsx
@@ -21161,7 +21101,7 @@ msgid "Session: {name}"
 msgstr ""
 
 #: apps/web/src/connect/ConnectView.tsx
-msgid "Sign in"
+msgid "Show projects"
 msgstr ""
 
 #: apps/web/src/connect/ConnectView.tsx
@@ -21176,7 +21116,7 @@ msgstr ""
 msgid "Sign in with your existing password to accept this invitation."
 msgstr ""
 
-#: apps/web/src/connect/ConnectView.tsx
+#: apps/web/src/connect/ConnectView.tsx apps/web/src/review/ServerProjects.tsx
 msgid "Signed in as {name} ({email})"
 msgstr ""
 
@@ -21185,43 +21125,79 @@ msgid "Signed in as {name} ({email})."
 msgstr ""
 
 #: apps/web/src/connect/ConnectView.tsx
-msgid "Signing in…"
-msgstr ""
-
-#: apps/web/src/connect/ConnectView.tsx
-msgid "This invitation does not say which side of the review to join. Ask an administrator."
-msgstr ""
-
-#: apps/web/src/connect/ConnectView.tsx apps/web/src/review/ProjectMembersPanel.tsx
-msgid "This invitation has already been accepted."
-msgstr ""
-
-#: apps/web/src/connect/ConnectView.tsx
-msgid "This invitation has expired. Ask an administrator for a new link."
-msgstr ""
-
-#: apps/web/src/connect/ConnectView.tsx
-msgid "This invitation link is invalid or no longer available."
-msgstr ""
-
-#: apps/web/src/connect/ConnectView.tsx
-msgid "This invitation was withdrawn. Ask an administrator for a new link."
-msgstr ""
-
-#: apps/web/src/connect/ConnectView.tsx
-msgid "Too many attempts. Please wait a moment and try again."
-msgstr ""
-
-#: apps/web/src/connect/ConnectView.tsx
-msgid "You are already a member of this project. Your role has not changed."
-msgstr ""
-
-#: apps/web/src/connect/ConnectView.tsx
-msgid "You are signed in with a different email address than this invitation."
+msgid "Your projects and their documents are in the Projects panel at the side. It stays there while a document is open."
 msgstr ""
 
 #: apps/web/src/connect/ConnectView.tsx
 msgid "or"
+msgstr ""
+
+#: apps/web/src/connect/SignInForm.tsx apps/web/src/review/ServerProjects.tsx
+msgid "Sign in"
+msgstr ""
+
+#: apps/web/src/connect/SignInForm.tsx
+msgid "Signing in…"
+msgstr ""
+
+#: apps/web/src/connect/authErrors.ts
+msgid "An account with this email already exists. Sign in to accept the invitation."
+msgstr ""
+
+#: apps/web/src/connect/authErrors.ts apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ServerProjects.tsx
+msgid "Could not reach the server. Check your connection and try again."
+msgstr ""
+
+#: apps/web/src/connect/authErrors.ts
+msgid "Enter both your email address and password."
+msgstr ""
+
+#: apps/web/src/connect/authErrors.ts
+msgid "Invalid email or password."
+msgstr ""
+
+#: apps/web/src/connect/authErrors.ts
+msgid "Please enter a valid email address."
+msgstr ""
+
+#: apps/web/src/connect/authErrors.ts
+msgid "Please enter your display name."
+msgstr ""
+
+#: apps/web/src/connect/authErrors.ts apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ServerProjects.tsx
+msgid "Request failed ({code})."
+msgstr ""
+
+#: apps/web/src/connect/authErrors.ts
+msgid "This invitation does not say which side of the review to join. Ask an administrator."
+msgstr ""
+
+#: apps/web/src/connect/authErrors.ts apps/web/src/review/ProjectMembersPanel.tsx
+msgid "This invitation has already been accepted."
+msgstr ""
+
+#: apps/web/src/connect/authErrors.ts
+msgid "This invitation has expired. Ask an administrator for a new link."
+msgstr ""
+
+#: apps/web/src/connect/authErrors.ts
+msgid "This invitation link is invalid or no longer available."
+msgstr ""
+
+#: apps/web/src/connect/authErrors.ts
+msgid "This invitation was withdrawn. Ask an administrator for a new link."
+msgstr ""
+
+#: apps/web/src/connect/authErrors.ts
+msgid "Too many attempts. Please wait a moment and try again."
+msgstr ""
+
+#: apps/web/src/connect/authErrors.ts
+msgid "You are already a member of this project. Your role has not changed."
+msgstr ""
+
+#: apps/web/src/connect/authErrors.ts
+msgid "You are signed in with a different email address than this invitation."
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
@@ -22958,10 +22934,6 @@ msgstr ""
 msgid "Opening…"
 msgstr ""
 
-#: apps/web/src/review/ProjectDocumentsPanel.tsx
-msgid "Project documents"
-msgstr ""
-
 #: apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Project not found or you no longer have access."
 msgstr ""
@@ -23158,6 +23130,46 @@ msgstr ""
 msgid "You may not set that status here."
 msgstr ""
 
+#: apps/web/src/review/ServerProjects.tsx
+msgid "Locked"
+msgstr ""
+
+#: apps/web/src/review/ServerProjects.tsx
+msgid "Members"
+msgstr ""
+
+#: apps/web/src/review/ServerProjects.tsx
+msgid "No projects or review sessions yet."
+msgstr ""
+
+#: apps/web/src/review/ServerProjects.tsx
+msgid "Projects and sessions assigned to your account will appear here."
+msgstr ""
+
+#: apps/web/src/review/ServerProjects.tsx
+msgid "Review sessions"
+msgstr ""
+
+#: apps/web/src/review/ServerProjects.tsx
+msgid "Review sessions in {name}"
+msgstr ""
+
+#: apps/web/src/review/ServerProjects.tsx
+msgid "Server projects"
+msgstr ""
+
+#: apps/web/src/review/ServerProjects.tsx
+msgid "Sign in to see your server projects."
+msgstr ""
+
+#: apps/web/src/review/ServerProjects.tsx apps/web/src/review/SyncStatusBar.tsx
+msgid "Try again"
+msgstr ""
+
+#: apps/web/src/review/ServerProjects.tsx
+msgid "You are not a member of this project."
+msgstr ""
+
 #: apps/web/src/review/SyncStatusBar.tsx
 msgid "Also viewing this document"
 msgstr ""
@@ -23172,10 +23184,6 @@ msgstr ""
 
 #: apps/web/src/review/SyncStatusBar.tsx
 msgid "That change can no longer be made."
-msgstr ""
-
-#: apps/web/src/review/SyncStatusBar.tsx
-msgid "Try again"
 msgstr ""
 
 #: apps/web/src/review/SyncStatusBar.tsx

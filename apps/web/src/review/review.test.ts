@@ -110,9 +110,29 @@ test('a server document offers no optional facet and the app hides what needs on
   }
   assert.equal(panelUnavailable('stitching', doc), true);
   assert.equal(panelUnavailable('layers', doc), false);
+  // The Projects panel stays, to move between a server's documents.
+  assert.equal(panelUnavailable('projects', doc), false);
+  assert.equal(panelUnavailable('sessions', doc), true);
   assert.deepEqual(hiddenRibbonTabs(doc), ['measure', 'takeoff']);
   assert.deepEqual(toolsFor(doc, null, ['rect', 'length', 'redaction', 'pen']), ['rect', 'pen']);
   await doc.destroy();
+});
+
+test('a document whose session is ended here sends nothing more, and says it is signed out', async () => {
+  const server = new FakeSyncServer();
+  const ada = await serverDocument(server, 'ada', 'project_admin');
+  const ben = await serverDocument(server, 'ben', 'reviewer');
+  let changes = 0;
+  ada.doc.subscribeStatus(() => (changes += 1));
+  ada.doc.endSession();
+  assert.equal(ada.doc.sessionEnded, true);
+  assert.ok(changes > 0);
+  ada.doc.add(rectangle('m1', 'ada'));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(ben.doc.get('m1'), undefined);
+  assert.equal(ada.doc.sync.pendingCount > 0, true);
+  await ada.doc.destroy();
+  await ben.doc.destroy();
 });
 
 test('every command and measuring tool in the facet tables exists', () => {
