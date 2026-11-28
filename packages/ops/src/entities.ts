@@ -77,7 +77,10 @@ export interface Issue extends VersionedRecord {
   originatingReviewId: string | null;
   /** The markups it is linked to, in the order they were linked. */
   markupIds: readonly string[];
+  /** Who raised it (see `raisedBy`). */
   owner: Actor;
+  /** Who made the record, and so chose the status it was opened with. Not always who raised it. */
+  openedBy: Actor;
 }
 
 export const RESPONSE_KINDS = ['reply', 'formal'] as const;

@@ -155,12 +155,12 @@ export function projectMarkups(state: OpsState, options: ProjectOptions): Projec
           at: e.at,
         }),
       );
-      // The status an issue is raised with has no event. It is history too, unless the issue was
-      // raised only to make a change in the same batch, which has the same time.
+      // The status an issue is opened with has no event. It is history too, set by whoever opened
+      // it, unless the issue was opened only to make a change in the same batch, at the same time.
       const first = evs[0];
       const initial = first ? first.from : laneStatus?.status;
       if (initial && first?.at !== issue.createdAt) {
-        history.unshift({ state: statusName(initial), model: 'Review', author: resolveAuthor(issue.owner), at: issue.createdAt });
+        history.unshift({ state: statusName(initial), model: 'Review', author: resolveAuthor(issue.openedBy), at: issue.createdAt });
       }
       if (history.length) projected.statusHistory = history;
     }

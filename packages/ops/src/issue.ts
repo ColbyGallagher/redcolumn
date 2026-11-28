@@ -1,10 +1,22 @@
-import type { Issue, StatusDef } from './entities.ts';
+import type { Actor, Issue, StatusDef } from './entities.ts';
 import type { OperationOf } from './operations.ts';
 import { bumped, created, invalid, own, reject, setDeleted, staleDeletion, staleGroups, withEntry, type ApplyContext, type ApplyResult, type Change, type OpsState } from './state.ts';
 
 type IssueOp = OperationOf<'issue.create' | 'issue.patch' | 'issue.link' | 'issue.unlink' | 'issue.delete' | 'issue.restore' | 'issue.number'>;
 
 export const statusDef = (statuses: readonly StatusDef[] | undefined, id: string): StatusDef | undefined => statuses?.find((s) => s.id === id);
+
+/**
+ * Who raised an issue: the author of the first markup it is made for, whoever it is that first sets
+ * a status or a tick and so makes the record. An issue made for no markup is its maker's.
+ */
+export function raisedBy(state: Pick<OpsState, 'markups'>, markupIds: readonly string[], maker: Actor): Actor {
+  for (const id of markupIds) {
+    const markup = own(state.markups, id);
+    if (markup) return markup.owner;
+  }
+  return maker;
+}
 
 /**
  * Applies an issue operation. `title` and `checked` are versioned apart. Links to markups are a
@@ -23,7 +35,17 @@ export function reduceIssue(state: OpsState, op: IssueOp, ctx: ApplyContext): Ap
     if (current) return reject({ code: 'exists', kind: 'issue', id: op.entityId });
     const { scopeId, title, status, markupIds = [], originatingReviewId = null } = op.payload;
     if (ctx.statuses && !statusDef(ctx.statuses, status)) return invalid(`"${status}" is not one of the project's statuses`);
-    const issue: Issue = { ...created(op, ctx), scopeId, number: null, title, checked: false, originatingReviewId, markupIds: [...new Set(markupIds)], owner: ctx.actor };
+    const issue: Issue = {
+      ...created(op, ctx),
+      scopeId,
+      number: null,
+      title,
+      checked: false,
+      originatingReviewId,
+      markupIds: [...new Set(markupIds)],
+      owner: raisedBy(state, markupIds, ctx.actor),
+      openedBy: ctx.actor,
+    };
     const lanes = { [ctx.laneId]: { status, eventId: null } };
     return done(issue, { laneStatus: withEntry(state.laneStatus, issue.id, lanes) }, [{ kind: 'laneStatus', id: issue.id }]);
   }

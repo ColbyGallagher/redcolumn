@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyOp } from './apply.ts';
-import { applyAll, ctx, op, rejected, withIssue } from './fixtures.ts';
+import { applyAll, ctx, op, rejected, STYLE, withIssue } from './fixtures.ts';
 import { emptyState } from './state.ts';
 
 test('a new issue has no number yet and starts with its status in the creator’s lane only', () => {
@@ -11,6 +11,19 @@ test('a new issue has no number yet and starts with its status in the creator’
   assert.equal(issue.title, 'Door width');
   assert.deepEqual(issue.markupIds, ['m1']);
   assert.deepEqual(s.laneStatus.i1, { laneA: { status: 'open', eventId: null } });
+});
+
+test('an issue is raised by the author of the first markup it is made for, whoever makes it', () => {
+  const drawn = applyAll(emptyState(), [op('markup.create', 'm1', { scopeId: 's', type: 'rect', content: { style: STYLE } })], ctx('bob'));
+  const make = (markupIds: string[]) =>
+    applyAll(drawn, [op('issue.create', 'i1', { scopeId: 's', title: 't', status: 'open', markupIds })], ctx('ann')).issues.i1!;
+  const issue = make(['m1']);
+  assert.equal(issue.owner.userId, 'bob');
+  assert.equal(issue.openedBy.userId, 'ann');
+  // A markup not known here is passed over. With no markup at all, it is whoever made the issue.
+  assert.equal(make(['unseen', 'm1']).owner.userId, 'bob');
+  assert.equal(make(['unseen']).owner.userId, 'ann');
+  assert.equal(make([]).owner.userId, 'ann');
 });
 
 test('an issue must start with one of the project’s statuses', () => {

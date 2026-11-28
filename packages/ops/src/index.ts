@@ -5,7 +5,7 @@ export * from './operations.ts';
 export * from './state.ts';
 export { reduceMarkup } from './markup.ts';
 export { reducePlacement } from './placement.ts';
-export { reduceIssue, statusDef } from './issue.ts';
+export { raisedBy, reduceIssue, statusDef } from './issue.ts';
 export { reduceResponse } from './response.ts';
 export { reduceStatus } from './status.ts';
 export { itemOf, reduceRelease } from './release.ts';

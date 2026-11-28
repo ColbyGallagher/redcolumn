@@ -346,7 +346,7 @@ export function executeAction(
         id: action.id,
         scopeId: process.id,
         originLaneId: laneId!,
-        owner: actor!,
+        owner: record.owner,
         draftVisibility: draftVis,
         checkingState: process.autoReleaseOnCreate ? 'released' : 'draft',
         assignedCheckers: action.assignedCheckers ?? gateCheckers,
