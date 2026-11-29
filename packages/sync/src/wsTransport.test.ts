@@ -278,6 +278,41 @@ test('says the session ended when it ended while there was no connection', async
   await doc.destroy();
 });
 
+test('a welcome for anyone but the person it connects for ends the session before anything is sent', async () => {
+  const { doc, transport, sockets } = await open({ userId: 'ben' });
+  let told = 0;
+  transport.onSessionEnded(() => told++);
+  sockets[0]!.accept();
+  assert.deepEqual(
+    sockets[0]!.sent.map((f) => f.type),
+    ['hello', 'open'],
+    'their own session is opened as before',
+  );
+  sockets[0]!.onclose?.({ code: 1006 });
+  doc.add(markup());
+  await tick(30);
+
+  // The cookie has changed hands while there was no connection.
+  const second = sockets[1]!;
+  second.onopen?.({});
+  second.receive({ type: 'welcome', protocolVersion: 1, user: { id: 'ada', name: 'Ada' }, connectionId: 'c2', maxOpBytes: 65_536, maxBatchBytes: 65_536 });
+  await tick(30);
+  assert.deepEqual(
+    second.sent.map((f) => f.type),
+    ['hello'],
+  );
+  assert.equal(second.closedWith, 1000);
+  assert.equal(told, 1);
+  assert.equal(transport.state, 'disconnected');
+  assert.equal(transport.connectionId, null);
+  assert.ok(doc.sync.pendingCount > 0, 'the change is kept');
+  transport.retryNow();
+  await tick(30);
+  assert.equal(sockets.length, 2, 'no more attempts on its own');
+  await doc.disconnect();
+  await doc.destroy();
+});
+
 test('carries on reconnecting when the session check gets no answer', async () => {
   const { doc, transport, sockets } = await open({
     checkSessionEnded: () => Promise.reject(new TypeError('network error')),

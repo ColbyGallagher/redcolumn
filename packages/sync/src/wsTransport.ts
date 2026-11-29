@@ -35,6 +35,12 @@ export interface WsSyncTransportOptions {
    * welcome.
    */
   checkSessionEnded?: () => Promise<boolean>;
+  /**
+   * Whose work this connection carries. The server takes everything on a socket as from whoever
+   * its cookie named when it opened, and a cookie can change hands between connections, so a
+   * welcome for anyone else ends the session before a document is opened or anything is sent.
+   */
+  userId?: string;
   /** How often to check the connection is alive. */
   pingIntervalMs?: number;
   random?: () => number;
@@ -124,7 +130,7 @@ export class WsSyncTransport implements SyncTransport {
     return () => this.accessListeners.delete(listener);
   }
 
-  /** The server ended the session: the user has to sign in again. */
+  /** The session ended, or is now someone else's: the user has to sign in again. */
   onSessionEnded(listener: () => void): () => void {
     this.sessionEndedListeners.add(listener);
     return () => this.sessionEndedListeners.delete(listener);
@@ -221,6 +227,10 @@ export class WsSyncTransport implements SyncTransport {
     }
     switch (frame.type) {
       case 'welcome':
+        if (this.options.userId !== undefined && frame.user?.id !== this.options.userId) {
+          this.sessionEnded();
+          return;
+        }
         this.greeted = true;
         this._connectionId = frame.connectionId;
         this.maxOpBytes = frame.maxOpBytes;
