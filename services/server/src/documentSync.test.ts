@@ -1759,7 +1759,7 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
     assert.deepEqual(within.units.flatMap((u) => u.ops.map((op) => op.type)), ['markup.create', 'placement.create']);
     assert.equal((await readFeed(dbHandle.db, ben.user.id, fixture.documentId, start.head, [], 1)).kind, 'snapshot');
     // A position ahead of the stream, as after a restore from a backup, starts again.
-    const ahead = { document: within.head.document + 1, project: within.head.project };
+    const ahead = { ...within.head, document: within.head.document + 1 };
     assert.equal((await readFeed(dbHandle.db, ben.user.id, fixture.documentId, ahead)).kind, 'snapshot');
   });
 
@@ -1854,6 +1854,62 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
     await b.doc.connect();
     await waitFor(() => b.doc.sync.connection === 'connected' && reads.length > read, 'the reconnect');
     assert.deepEqual(reads[read]!.from, head, 'nothing is looked through again');
+  });
+
+  it('sends a snapshot once what a reader may see changes, so nothing it was moved past is lost', async () => {
+    const { ada, ben, fixture } = await team();
+    const { db } = dbHandle;
+    // A second lane Ben is not in. The server makes one lane a project, so this one is set up by hand.
+    const walled = randomUUID();
+    await db
+      .insertInto('lanes')
+      .values({ id: walled, project_id: fixture.projectId, scope_id: fixture.scopeId, name: 'Checkers', position: 1, default_draft_visibility: 'lane', party_visibility_mode: 'open', lead_party_id: null })
+      .execute();
+    const join = () => db.insertInto('lane_members').values({ lane_id: walled, subject_kind: 'user', subject_id: ben.user.id }).execute();
+    const leave = () => db.deleteFrom('lane_members').where('lane_id', '=', walled).where('subject_id', '=', ben.user.id).execute();
+
+    const a = await openClient(ada, fixture);
+    const b = await openClient(ben, fixture);
+    await b.doc.disconnect();
+    const hidden = rectangle(ada.user.name);
+    a.doc.add(hidden);
+    await waitFor(() => settled(a), 'the hidden markup');
+    await db.updateTable('item_access').set({ lane_id: walled }).where('lane_id', '=', fixture.laneId).execute();
+
+    const reads = watchReads(ben.user.id);
+    /** What Ben's reconnect reads. */
+    const reconnect = async () => {
+      await b.doc.disconnect();
+      const read = reads.length;
+      await b.doc.connect();
+      await waitFor(() => b.doc.sync.connection === 'connected' && reads.length > read, 'the reconnect');
+      return reads[read]!;
+    };
+    assert.deepEqual([(await reconnect()).kind, b.doc.get(hidden.id)], ['events', undefined]);
+    // Ben now stands past the events that made the markup.
+    const passed = await reconnect();
+    assert.deepEqual([passed.kind, passed.from], ['events', passed.head]);
+
+    await join();
+    assert.equal((await reconnect()).kind, 'snapshot');
+    assert.ok(b.doc.get(hidden.id), 'what the new lane holds arrives');
+    assert.equal((await reconnect()).kind, 'events', 'and the new position stands');
+
+    // The same for a document that stays open, on the next change that wakes it.
+    for (const [change, kind, seen] of [[leave, 'snapshot', false], [join, 'snapshot', true]] as const) {
+      await change();
+      const read = reads.length;
+      const next = rectangle(ada.user.name);
+      a.doc.add(next);
+      await waitFor(() => !!b.doc.get(next.id), 'the next change');
+      assert.deepEqual([reads[read]!.kind, !!b.doc.get(hidden.id)], [kind, seen]);
+    }
+
+    // A release would add access to a version already written, which a position does not count
+    // (see `sightOf`). Whatever makes the server take one has to deal with that first.
+    const release = rawOp(fixture, 'release.create', randomUUID(), { gateId: null, toLaneIds: [walled], items: [{ kind: 'markup', id: hidden.id, rev: 1 }] });
+    const released = await server.pipeline.submitOperation(release, { userId: ada.user.id, partyId: null, groupId: null });
+    assert.equal(!released.ok && released.rejection.code, 'unsupported_operation');
   });
 
   it('brings a document its own issues from the project’s stream, live and after a reconnect', async () => {
@@ -2030,13 +2086,14 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
 
   it('seals a cursor for one user and document, the same length wherever it points', () => {
     const sealer = new CursorSealer();
-    const at = { document: 42, project: 7 };
+    const at = { document: 42, project: 7, sight: '0123456789abcdef'.repeat(2) };
     const cursor = sealer.seal('doc-1', 'user-1', at);
     assert.deepEqual(sealer.open(cursor, 'doc-1', 'user-1'), at);
     assert.equal(sealer.open(cursor, 'doc-2', 'user-1'), null);
     assert.equal(sealer.open(cursor, 'doc-1', 'user-2'), null);
     assert.equal(new CursorSealer().open(cursor, 'doc-1', 'user-1'), null);
     assert.notEqual(sealer.seal('doc-1', 'user-1', at), cursor);
-    assert.equal(sealer.seal('doc-1', 'user-1', { document: 1_000_000, project: 9_999_999 }).length, cursor.length);
+    const far = { document: 1_000_000, project: 9_999_999, sight: 'f'.repeat(32) };
+    assert.equal(sealer.seal('doc-1', 'user-1', far).length, cursor.length);
   });
 });

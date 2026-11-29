@@ -66,9 +66,32 @@ export async function ensureReaderRole(pool: pg.Pool): Promise<void> {
   }
 }
 
-/** Everything after this in `trx` is read as `userId`, under row-level security. */
-async function readAs(trx: Transaction<Database>, userId: string): Promise<void> {
+/**
+ * A digest of what row-level security looks at about a reader: their lanes, the party they act for
+ * in each, how each lane separates parties, and their groups. A position stands only while this is
+ * unchanged, because a change can show a reader events that an earlier read passed over, and a
+ * snapshot is what brings those. It does not cover access added to an item version after the
+ * version was written, as a release would: the server takes no operation that does that. One that
+ * did would have to be counted here.
+ *
+ * Also names the user for the rest of `trx`.
+ */
+async function sightOf(trx: Transaction<Database>, userId: string): Promise<string> {
   await sql`SELECT set_config('app.user_id', ${userId}, true)`.execute(trx);
+  const result = await sql<{ sight: string }>`
+    WITH mine AS (SELECT lane_id, party_id FROM app_user_lanes())
+    SELECT md5(jsonb_build_array(
+      (SELECT jsonb_agg(jsonb_build_array(m.lane_id, m.party_id, l.party_visibility_mode) ORDER BY m.lane_id)
+         FROM mine m JOIN lanes l ON l.id = m.lane_id),
+      (SELECT jsonb_agg(g.group_id ORDER BY g.group_id) FROM group_members g WHERE g.user_id = ${userId}),
+      (SELECT jsonb_agg(jsonb_build_array(v.lane_id, v.owner_party_id) ORDER BY v.lane_id, v.owner_party_id)
+         FROM party_visibility v JOIN mine m ON m.lane_id = v.lane_id AND m.party_id = v.viewer_party_id)
+    )::text) AS sight`.execute(trx);
+  return result.rows[0]!.sight;
+}
+
+/** Everything after this in `trx` is read as the user `sightOf` named, under row-level security. */
+async function readAsReader(trx: Transaction<Database>): Promise<void> {
   await sql`SET LOCAL ROLE ${sql.raw(READER_ROLE)}`.execute(trx);
 }
 
@@ -81,10 +104,14 @@ async function headOf(trx: Transaction<Database>, streamId: string): Promise<num
 export interface FeedPosition {
   document: number;
   project: number;
+  /** What decided which events the reader was sent up to here (see `sightOf`). */
+  sight: string;
 }
 
+const SIGHT_RE = /^[0-9a-f]{32}$/;
+
 /** How many events, of both streams, lie after `from` up to `to`: each stream numbers its own in a row. */
-export const eventsBetween = (from: FeedPosition, to: FeedPosition): number =>
+export const eventsBetween = (from: Pick<FeedPosition, 'document' | 'project'>, to: FeedPosition): number =>
   to.document - from.document + (to.project - from.project);
 
 /** Events accepted together: one operation, or one batch. */
@@ -180,8 +207,8 @@ async function visibleUnits(
           .execute();
   if (ofDocument.length + ofProject.length > limit) return null;
   return [
-    ...groupUnits(ofDocument, (seq) => ({ document: seq, project: after.project })),
-    ...groupUnits(ofProject, (seq) => ({ document: head.document, project: seq })),
+    ...groupUnits(ofDocument, (seq) => ({ ...head, document: seq, project: after.project })),
+    ...groupUnits(ofProject, (seq) => ({ ...head, project: seq })),
   ];
 }
 
@@ -252,9 +279,9 @@ export type PendingOpIds = readonly string[] | (() => Iterable<string>);
 
 /**
  * What `userId` gets from an open document: the events after `after`, or a snapshot when `after`
- * is null, is ahead of a stream, is more than `maxScan` events behind, or has more than
- * `maxCatchUp` events to come that the reader would be sent. One consistent view; nothing when
- * they have no access. `pendingOpIds` are operations the
+ * is null, was read while the reader could see something else, is ahead of a stream, is more than
+ * `maxScan` events behind, or has more than `maxCatchUp` events to come that the reader would be
+ * sent. One consistent view; nothing when they have no access. `pendingOpIds` are operations the
  * client still holds: a snapshot says which of them were already accepted.
  */
 export async function readFeed(
@@ -273,10 +300,15 @@ export async function readFeed(
       const access = await resolveDocumentAccess(trx, userId, streamId);
       if (!access) return { kind: 'denied' };
       // A project's stream has the project's id.
-      const head = { document: await headOf(trx, streamId), project: await headOf(trx, access.projectId) };
-      await readAs(trx, userId);
-      const notAhead = after !== null && after.document <= head.document && after.project <= head.project;
-      if (notAhead && eventsBetween(after, head) <= maxScan) {
+      const head: FeedPosition = {
+        document: await headOf(trx, streamId),
+        project: await headOf(trx, access.projectId),
+        sight: await sightOf(trx, userId),
+      };
+      await readAsReader(trx);
+      const usable =
+        after !== null && after.sight === head.sight && after.document <= head.document && after.project <= head.project;
+      if (usable && eventsBetween(after, head) <= maxScan) {
         const units = await visibleUnits(trx, streamId, access.projectId, after, head, maxCatchUp);
         if (units) return { kind: 'events', access, head, units };
       }
@@ -313,7 +345,7 @@ export class CursorSealer {
     const iv = randomBytes(12);
     const cipher = createCipheriv('aes-256-gcm', this.key, iv);
     cipher.setAAD(Buffer.from(JSON.stringify([streamId, userId]), 'utf8'));
-    const plain = [position.document, position.project].map((seq) => String(seq).padStart(16, '0')).join('.');
+    const plain = [...[position.document, position.project].map((seq) => String(seq).padStart(16, '0')), position.sight].join('.');
     const body = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
     return Buffer.concat([iv, cipher.getAuthTag(), body]).toString('base64url');
   }
@@ -326,9 +358,10 @@ export class CursorSealer {
       decipher.setAAD(Buffer.from(JSON.stringify([streamId, userId]), 'utf8'));
       decipher.setAuthTag(raw.subarray(12, 28));
       const text = Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString('utf8');
-      const parts = text.split('.').map(Number);
-      if (parts.length !== 2 || !parts.every((seq) => Number.isSafeInteger(seq) && seq >= 0)) return null;
-      return { document: parts[0]!, project: parts[1]! };
+      const [document, project, sight, ...rest] = text.split('.');
+      const seqs = [Number(document), Number(project)];
+      if (rest.length || !sight || !SIGHT_RE.test(sight) || !seqs.every((seq) => Number.isSafeInteger(seq) && seq >= 0)) return null;
+      return { document: seqs[0]!, project: seqs[1]!, sight };
     } catch {
       return null;
     }

@@ -259,8 +259,9 @@ export class SyncSession {
     const sub: Subscription = {
       streamId,
       access,
-      last: { document: 0, project: 0 },
-      told: { document: 0, project: 0 },
+      // Both are set by the first read, before anything is read from them or sealed.
+      last: { document: 0, project: 0, sight: '' },
+      told: { document: 0, project: 0, sight: '' },
       delivered: 0,
       awaiting: new Set(),
       queue: Promise.resolve(),
@@ -378,12 +379,10 @@ export class SyncSession {
       }
     }
     sub.last = feed.head;
-    // Moving the client past events it is not sent loses none, because none can become its to have
-    // later. A version's access rows are written with it, in the one lane every member is in. An
-    // issue stays with the document it was raised on: its markups are all on one, and it keeps at
-    // least one. Someone who is no member is denied, so is not moved. Anything that lets a reader see
-    // more of the past (release gates, more lanes, document sets) must send them a snapshot, as a
-    // live reader already moves on past what it is not sent.
+    // The client may be moved past events it was not sent. A version's access rows are written with
+    // it and an issue stays with its document, so only a change to what the reader may see could
+    // make one of those theirs. Such a position then no longer counts and the reader gets a
+    // snapshot (see `sightOf`).
     if (eventsBetween(sub.told, feed.head) >= MAX_UNREPORTED_EVENTS) {
       this.message(sub, { type: 'cursor', cursor: this.cursor(sub, feed.head) });
     }
