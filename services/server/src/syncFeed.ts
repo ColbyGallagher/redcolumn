@@ -156,11 +156,13 @@ async function visibleUnits(
     after.project === head.project
       ? []
       : await eventsOf(projectId, after.project, head.project)
-          // A status change names its issue; every other issue operation acts on it.
+          // A status change names its issue; every other issue operation acts on it. The document's
+          // issues are gathered into an array first, so they are worked out once. Row-level security
+          // leaves the planner expecting very few rows, and as an `IN` subquery they were gathered
+          // again for each event, at the cost of the policy's checks each time.
           .where(
-            sql<string>`CASE WHEN op_type = 'status.transition' THEN payload_json->'payload'->>'issueId' ELSE entity_id END`,
-            'in',
-            issuesOfDocument(trx, documentId),
+            sql<boolean>`CASE WHEN op_type = 'status.transition' THEN payload_json->'payload'->>'issueId' ELSE entity_id END
+              = ANY (ARRAY${issuesOfDocument(trx, documentId)})`,
           )
           .limit(limit - ofDocument.length + 1)
           .execute();
