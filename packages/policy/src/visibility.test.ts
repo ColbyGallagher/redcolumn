@@ -182,6 +182,36 @@ test('an issue raised on another firm’s markup is its maker’s: its audience 
   assert.deepEqual(sees('sub_b_u'), [true, false]);
 });
 
+test('an issue raised on a markup from another lane is in its maker’s lane', () => {
+  const project = multiPartyProject();
+  const process = presets.twoSided({
+    id: 'r_lanes',
+    clientMembers: [{ kind: 'party', id: 'client' }],
+    firmMembers: [{ kind: 'party', id: 'lead_firm' }],
+    clientDraftVisibility: 'private',
+    clientCheckers: [{ kind: 'group', id: 'client_checkers' }],
+    firmDraftVisibility: 'lane',
+  });
+  const run = (state: ReturnType<typeof createPolicyState>, userId: string, action: Parameters<typeof executeAction>[2], opSeq: number) => {
+    const result = executeAction(state, userId, action, { project, process, now: opSeq * 100, opSeq });
+    assert.ok(result.ok, JSON.stringify(result.error));
+    return result.state;
+  };
+  // The client's markup reaches the firm lane through the gate, where the firm raises an issue for it.
+  let state = run(createPolicyState(), 'c_rev', { type: 'createMarkup', id: 'm1', text: 'Handrail height' }, 1);
+  state = run(state, 'c_checker', { type: 'release', gateId: 'client-to-firm', toLaneIds: ['firm'], items: [{ kind: 'markup', id: 'm1', rev: 1 }] }, 10);
+  state = run(state, 'lead_u', { type: 'createIssue', id: 'i1', title: 'Handrail height', markupId: 'm1' }, 20);
+
+  const meta = metaOf(state, 'issue', 'i1')!;
+  assert.deepEqual([metaOf(state, 'markup', 'm1')!.originLaneId, meta.originLaneId], ['client', 'firm']);
+  assert.deepEqual([meta.owner.userId, meta.owner.partyId, meta.authorUserId], ['lead_u', 'lead_firm', 'c_rev']);
+  assert.deepEqual(Object.keys(state.ops.laneStatus.i1!), ['firm']);
+  const rows = computeItemAudiences(meta).access;
+  assert.ok(rows.length > 0 && rows.every((r) => r.laneId === 'firm' && r.ownerPartyId === 'lead_firm'), JSON.stringify(rows));
+  // Nothing of the issue has crossed back to the client, whose markup it is about.
+  assert.deepEqual(['lead_u', 'c_rev'].map((userId) => canActorSeeItem(userId, meta, project, process)), [true, false]);
+});
+
 test('a private draft issue on another person’s markup is private to its maker', () => {
   const project = multiPartyProject();
   const process = presets.twoSided({
