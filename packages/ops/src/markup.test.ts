@@ -156,3 +156,35 @@ test('ids are looked up as own entries only', () => {
   const r = rejected(applyOp(emptyState(), op('markup.patch', 'constructor', { set: { text: 'x' } }, { basedOn: { text: 0 } }), ctx()));
   assert.equal(r.code, 'not_found');
 });
+
+test('a delete or restore that names versions applies only to the record as named', () => {
+  const { state, createOp } = withMarkup();
+  const asMade = { deleted: createOp };
+  // Unchanged since: it applies.
+  const deleted = applyAll(state, [op('markup.delete', 'm1', {}, { opId: 'del1', basedOn: asMade })]);
+  assert.equal(deleted.markups.m1!.deleted, true);
+
+  // A group it did not name has been changed since: refused, where an ordinary delete is not.
+  const edited = applyAll(state, [op('markup.patch', 'm1', { set: { comment: 'newer' } }, { basedOn: { comment: createOp } })], ctx('bob'));
+  assert.deepEqual(rejected(applyOp(edited, op('markup.delete', 'm1', {}, { basedOn: asMade }), ctx())), {
+    code: 'conflict',
+    conflicts: [{ kind: 'markup', id: 'm1', groups: ['comment'] }],
+  });
+  assert.equal(applyAll(edited, [op('markup.delete', 'm1', {})]).markups.m1!.deleted, true);
+
+  // Restored and deleted again by someone else: a restore naming the first delete is refused.
+  const again = applyAll(deleted, [op('markup.restore', 'm1', {}), op('markup.delete', 'm1', {}, { opId: 'del2' })], ctx('bob'));
+  const conflict = rejected(applyOp(again, op('markup.restore', 'm1', {}, { basedOn: { deleted: 'del1' } }), ctx()));
+  assert.deepEqual(conflict, { code: 'conflict', conflicts: [{ kind: 'markup', id: 'm1', groups: ['deleted'] }] });
+  assert.equal(applyAll(again, [op('markup.restore', 'm1', {}, { basedOn: { deleted: 'del2' } })]).markups.m1!.deleted, false);
+});
+
+test("a placement's delete and restore can name versions too", () => {
+  const { state, placeOp } = withMarkup();
+  const moved = applyAll(state, [op('placement.patch', 'p1', { geometry: { points: [[1, 1], [2, 2]] } }, { basedOn: { geometry: placeOp } })], ctx('bob'));
+  const refused = rejected(applyOp(moved, op('placement.delete', 'p1', {}, { basedOn: { deleted: placeOp } }), ctx()));
+  assert.deepEqual(refused, { code: 'conflict', conflicts: [{ kind: 'placement', id: 'p1', groups: ['geometry'] }] });
+  const deleted = applyAll(state, [op('placement.delete', 'p1', {}, { opId: 'pdel', basedOn: { deleted: placeOp } })]);
+  assert.equal(rejected(applyOp(deleted, op('placement.restore', 'p1', {}, { basedOn: { deleted: placeOp } }), ctx())).code, 'conflict');
+  assert.equal(applyAll(deleted, [op('placement.restore', 'p1', {}, { basedOn: { deleted: 'pdel' } })]).placements.p1!.deleted, false);
+});

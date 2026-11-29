@@ -33,6 +33,7 @@ import type {
   PersistedHistoryRequest,
   PersistedSetup,
   PersistedSyncState,
+  RecordVersions,
   ServerEvent,
   ServerMessage,
   ServerRejection,
@@ -44,7 +45,7 @@ import type {
   UndoOpSpec,
   UndoStep,
 } from './types.ts';
-import { opKind, remainingStep, repointChecks } from './undo.ts';
+import { opKind, planRollback, recordIn, recordKey, remainingStep, repointChecks } from './undo.ts';
 
 const DEFAULT_COLUMN_SET: ColumnSet = { columns: [], statuses: DEFAULT_STATUSES };
 
@@ -106,6 +107,8 @@ interface DeferredUndo {
   kind: 'undo' | 'redo';
   step: UndoStep;
   emittedOps: Operation[];
+  /** The versions of the records it changes, as they were when it was asked for, by `recordKey`. */
+  before: Record<string, RecordVersions>;
   /** Its ops handed to the transport. The server may commit them, so each stays queued until answered. */
   sentOpIds: Set<string>;
   /** Operations of the edit being reversed that were refused after the request was made. */
@@ -349,6 +352,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
             kind: req.kind,
             step,
             emittedOps: req.emittedOps,
+            before: req.before ?? {},
             // A save that does not say which ops were sent: any of them may have been.
             sentOpIds: new Set(req.sentOpIds ?? opIds),
             refusedSourceOpIds: new Set(req.refusedSourceOpIds),
@@ -1390,6 +1394,11 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
 
     const opIds = new Set(emitted.map((o) => o.opId));
     for (const id of opIds) this.undoTrackedOpIds.add(id);
+    const before: Record<string, RecordVersions> = {};
+    for (const spec of step.inverse) {
+      const record = recordIn(this.view, opKind(spec.type), spec.entityId);
+      if (record) before[recordKey(opKind(spec.type), spec.entityId)] = { createdBy: record.createdBy, versions: record.versions };
+    }
 
     this.pending = [...this.pending, ...emitted];
     this.view = res.state;
@@ -1403,6 +1412,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
         kind,
         step,
         emittedOps: emitted,
+        before,
         sentOpIds: new Set(),
         refusedSourceOpIds: new Set(),
         refusal: null,
@@ -1472,17 +1482,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
         for (const g of spec.groups) basedOn[g] = baseForGroup(confRec, viewRec, g);
       }
 
-      const op = {
-        opId,
-        schemaVersion: PROTOCOL_VERSION,
-        streamId: this.streamId,
-        type: spec.type,
-        entityId: spec.entityId,
-        ...(basedOn ? { basedOn } : {}),
-        payload: structuredClone(spec.payload),
-        clientTime: now,
-      } as Operation;
-
+      const op = this.historyOp(spec, opId, basedOn, now);
       const sim = applyOp(simView, op, ctx);
       if (!sim.ok) return null;
       simView = sim.state;
@@ -1490,6 +1490,20 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     }
 
     return this.stampBatch(raw);
+  }
+
+  /** The operation an undo or redo step's spec stands for. */
+  private historyOp(spec: UndoOpSpec, opId: string, basedOn: Record<string, number | string> | undefined, now: number): Operation {
+    return {
+      opId,
+      schemaVersion: PROTOCOL_VERSION,
+      streamId: this.streamId,
+      type: spec.type,
+      entityId: spec.entityId,
+      ...(basedOn ? { basedOn } : {}),
+      payload: structuredClone(spec.payload),
+      clientTime: now,
+    } as Operation;
   }
 
   /**
@@ -1641,8 +1655,8 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     }
 
     // Rejected by the server, or stale on rebase. Take back whatever part of it already applied.
-    const reason: 'changed' | 'forbidden' = deferred.refusal.reason.code === 'forbidden' ? 'forbidden' : 'changed';
-    this.rollBackPartialHistory(deferred);
+    const takenBack = this.rollBackPartialHistory(deferred);
+    const reason: 'changed' | 'forbidden' = takenBack && deferred.refusal.reason.code === 'forbidden' ? 'forbidden' : 'changed';
     if (reason === 'changed') {
       // The step as it was asked for. One cut down since, because part of its edit was refused,
       // has not been tried yet and stays.
@@ -1661,40 +1675,57 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
   /**
    * For a refused undo/redo sent in several chunks: if some of them were committed, queues
    * compensating ops (the step's `forward` ops for the groups those chunks touched) so the request
-   * as a whole has no effect, and points the version checks at those ops.
+   * as a whole has no effect, and points the version checks at those ops. Nothing changed since is
+   * overwritten (see `planRollback`). Returns false if some of what was saved had to be left.
    */
-  private rollBackPartialHistory(deferred: DeferredUndo): void {
+  private rollBackPartialHistory(deferred: DeferredUndo): boolean {
     const committed = deferred.emittedOps.flatMap((op, i) => {
       const spec = deferred.step.inverse[i];
       return spec && this.confirmedOpIds.has(op.opId) ? [{ spec, opId: op.opId }] : [];
     });
     // What was saved of the edit being reversed: anything refused since must not be put back.
     const remaining = remainingStep(deferred.step, deferred.refusedSourceOpIds);
-    if (!committed.length || !remaining) return;
+    if (!committed.length || !remaining) return true;
 
     const touched = new Set<string>();
     for (const { spec } of committed) {
-      for (const g of spec.groups) touched.add(`${opKind(spec.type)}:${spec.entityId}:${g}`);
+      for (const g of spec.groups) touched.add(`${recordKey(opKind(spec.type), spec.entityId)}:${g}`);
     }
     const specs = remaining.forward.filter((s) =>
-      s.groups.some((g) => touched.has(`${opKind(s.type)}:${s.entityId}:${g}`)),
+      s.groups.some((g) => touched.has(`${recordKey(opKind(s.type), s.entityId)}:${g}`)),
     );
-    if (!specs.length) return;
-    const ops = this.materializeUndoOps(specs);
-    const res = ops ? applyUnits(this.view, ops, this.optimisticContext()) : null;
-    if (!ops || !res?.ok) {
-      this._lastError = 'Part of an undo was applied and could not be taken back';
-      return;
-    }
+    if (!specs.length) return true;
+
+    const now = this.clock();
+    const ctx = this.optimisticContext();
+    const ownerOf = (spec: UndoOpSpec): string =>
+      (opKind(spec.type) === 'placement' ? own(this.view.placements, spec.entityId)?.markupId : undefined) ?? spec.entityId;
+    const plan = planRollback({
+      specs,
+      state: this.view,
+      before: deferred.before,
+      saved: committed,
+      checks: remaining.checks,
+      refused: deferred.refusedSourceOpIds,
+      ownerOf,
+      build: (spec, basedOn) => this.historyOp(spec, this.newId(), basedOn, now),
+      apply: (state, op) => applyOp(state, op, ctx),
+    });
+    const ops = this.stampBatch(plan.ops.map((planned) => planned.op));
+    const res = applyUnits(this.view, ops, ctx);
+    if (!res.ok || plan.skipped.size) this._lastError = 'Part of an undo was applied and could not be taken back';
+    if (!res.ok) return false;
+
     this.pending = [...this.pending, ...ops];
     this.view = res.state;
     repointChecks(
       [...this.undoStack, ...this.redoStack],
       remaining.checks,
-      specs.map((spec, i) => ({ spec, opId: ops[i]!.opId })),
-      committed,
+      plan.ops,
+      committed.filter(({ spec }) => !plan.skipped.has(ownerOf(spec))),
     );
     this.refreshProjection();
+    return !plan.skipped.size;
   }
 
   /**
@@ -2101,6 +2132,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
         stepId: d.step.id,
         step: structuredClone(d.step),
         emittedOps: structuredClone(d.emittedOps),
+        before: structuredClone(d.before),
         sentOpIds: [...d.sentOpIds],
         refusedSourceOpIds: [...d.refusedSourceOpIds],
         ...(d.refusal ? { refusal: structuredClone(d.refusal) } : {}),

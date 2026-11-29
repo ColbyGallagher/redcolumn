@@ -129,9 +129,22 @@ export function patched<T extends object>(base: T, patch: Readonly<Record<string
 }
 
 /**
- * Delete or restore a record. Delete is not checked against versions: deleting a draft wins over
- * edits made since (released items are governed by the withdraw rules, outside these reducers).
- * Deleting a deleted record, or restoring a live one, changes nothing.
+ * Why a delete or restore that has `basedOn` cannot apply, or null when it can. Such a one is
+ * conditional: every group it names, and every group the record has versioned, must be named and
+ * current. It is for taking back one's own change without touching anything changed since. One
+ * without `basedOn` is not checked.
+ */
+export function staleDeletion(record: VersionedRecord, kind: ItemKind, op: AnyOperation): ApplyResult | null {
+  if (!op.basedOn) return null;
+  const stale = staleGroups(record, new Set([...Object.keys(record.versions), ...Object.keys(op.basedOn)]), op.basedOn);
+  return stale.length ? reject({ code: 'conflict', conflicts: [{ kind, id: record.id, groups: stale }] }) : null;
+}
+
+/**
+ * Delete or restore a record. An ordinary delete is not checked against versions: deleting a draft
+ * wins over edits made since (released items are governed by the withdraw rules, outside these
+ * reducers). For one that names versions, see `staleDeletion`. Deleting a deleted record, or
+ * restoring a live one, changes nothing.
  */
 export function setDeleted<R extends VersionedRecord>(record: R, deleted: boolean, op: AnyOperation, now: number): R {
   if (record.deleted === deleted) return record;

@@ -1,6 +1,6 @@
 import type { Issue, StatusDef } from './entities.ts';
 import type { OperationOf } from './operations.ts';
-import { bumped, created, invalid, own, reject, setDeleted, staleGroups, withEntry, type ApplyContext, type ApplyResult, type Change, type OpsState } from './state.ts';
+import { bumped, created, invalid, own, reject, setDeleted, staleDeletion, staleGroups, withEntry, type ApplyContext, type ApplyResult, type Change, type OpsState } from './state.ts';
 
 type IssueOp = OperationOf<'issue.create' | 'issue.patch' | 'issue.link' | 'issue.unlink' | 'issue.delete' | 'issue.restore' | 'issue.number'>;
 
@@ -31,9 +31,8 @@ export function reduceIssue(state: OpsState, op: IssueOp, ctx: ApplyContext): Ap
   if (!current) return reject({ code: 'not_found', kind: 'issue', id: op.entityId });
   switch (op.type) {
     case 'issue.delete':
-      return done(setDeleted(current, true, op, ctx.now));
     case 'issue.restore':
-      return done(setDeleted(current, false, op, ctx.now));
+      return staleDeletion(current, 'issue', op) ?? done(setDeleted(current, op.type === 'issue.delete', op, ctx.now));
     case 'issue.number':
       if (current.number !== null) return invalid('The issue already has a number');
       return done({ ...current, number: op.payload.number, ...bumped(current, ['number'], op, ctx.now) });

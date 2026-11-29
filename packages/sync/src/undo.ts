@@ -1,8 +1,17 @@
-import type { UndoGroupCheck, UndoOpSpec, UndoStep } from './types.ts';
+import { own, versionOf, type ApplyResult, type Operation, type OpsState, type VersionedRecord } from '@nb/ops';
+import type { RecordVersions, UndoGroupCheck, UndoOpSpec, UndoStep } from './types.ts';
 
 /** The kind of record an operation type changes. */
 export function opKind(type: string): 'markup' | 'placement' {
   return type.startsWith('markup.') ? 'markup' : 'placement';
+}
+
+/** One record, whatever its kind. */
+export const recordKey = (kind: string, entityId: string): string => `${kind}:${entityId}`;
+
+/** The record an undo step's check or operation names. */
+export function recordIn(state: OpsState, kind: ReturnType<typeof opKind>, entityId: string): VersionedRecord | undefined {
+  return own<VersionedRecord>(kind === 'markup' ? state.markups : state.placements, entityId);
 }
 
 /** Whether `spec` changes the field group, of the record, that `target` names. */
@@ -56,6 +65,100 @@ export interface AppliedSpec {
   opId: string;
 }
 
+/** What `planRollback` needs to know about a half-saved undo or redo. */
+export interface RollbackInput {
+  /** The operations that would put back what was saved, in the order to apply them. */
+  specs: readonly UndoOpSpec[];
+  /** The state they would be applied to. */
+  state: OpsState;
+  /** The versions of the records the request changes, as they were when it was asked for. */
+  before: Readonly<Record<string, RecordVersions>>;
+  /** What was saved of the request, in order. */
+  saved: readonly AppliedSpec[];
+  /** The checks for what was saved of the edit the request reverses. */
+  checks: readonly UndoGroupCheck[];
+  /** Operations of that edit refused since the request was made, so no longer part of any version. */
+  refused: ReadonlySet<string>;
+  /** The markup a record belongs to. Its operations are applied all together or not at all. */
+  ownerOf: (spec: UndoOpSpec) => string;
+  build: (spec: UndoOpSpec, basedOn: Record<string, string>) => Operation;
+  apply: (state: OpsState, op: Operation) => ApplyResult;
+}
+
+export interface RollbackPlan {
+  /** The operations to send, each with the spec it was made from. */
+  ops: (AppliedSpec & { op: Operation })[];
+  /** The owners left as they are, because something on them has been changed since. */
+  skipped: Set<string>;
+}
+
+/**
+ * Works out how to take back the saved part of an undo or redo without overwriting anything changed
+ * since. Each group an operation writes must still be at the version the saved part left: that of
+ * the saved operation that wrote it, or else the one it had when the request was made. A delete
+ * must find this of every group of its record, since it takes the whole record out of sight. Each
+ * operation names those versions in `basedOn`, so the server refuses it if one moves before it
+ * arrives. A markup with any group that fails is left alone whole.
+ */
+export function planRollback(input: RollbackInput): RollbackPlan {
+  const written = new Map<string, string>();
+  for (const { spec, opId } of input.saved) {
+    for (const group of spec.groups) written.set(`${recordKey(opKind(spec.type), spec.entityId)}:${group}`, opId);
+  }
+  const versionLeft = (kind: string, entityId: string, group: string): string | undefined => {
+    const record = recordKey(kind, entityId);
+    const saved = written.get(`${record}:${group}`);
+    if (saved !== undefined) return saved;
+    const before = own(input.before, record);
+    const op = before && versionOf(before as VersionedRecord, group).op;
+    if (op === undefined || !input.refused.has(op)) return op;
+    return input.checks.find((c) => c.kind === kind && c.entityId === entityId && c.group === group)?.expectedOpId;
+  };
+
+  const units = new Map<string, UndoOpSpec[]>();
+  for (const spec of input.specs) {
+    const owner = input.ownerOf(spec);
+    const unit = units.get(owner);
+    if (unit) unit.push(spec);
+    else units.set(owner, [spec]);
+  }
+
+  const plan: RollbackPlan = { ops: [], skipped: new Set() };
+  let state = input.state;
+  const planUnit = (specs: readonly UndoOpSpec[]): boolean => {
+    let next = state;
+    const planned: RollbackPlan['ops'] = [];
+    /** Groups written by this unit's earlier operations. */
+    const chained = new Map<string, string>();
+    for (const spec of specs) {
+      const kind = opKind(spec.type);
+      const record = recordIn(next, kind, spec.entityId);
+      if (!record) return false;
+      const key = recordKey(kind, spec.entityId);
+      const groups = spec.type.endsWith('.delete') ? new Set([...Object.keys(record.versions), ...spec.groups]) : spec.groups;
+      const basedOn: Record<string, string> = {};
+      for (const group of groups) {
+        const expected = chained.get(`${key}:${group}`) ?? versionLeft(kind, spec.entityId, group);
+        if (expected === undefined || versionOf(record, group).op !== expected) return false;
+        basedOn[group] = expected;
+      }
+      const op = input.build(spec, basedOn);
+      const result = input.apply(next, op);
+      if (!result.ok) return false;
+      next = result.state;
+      for (const group of spec.groups) chained.set(`${key}:${group}`, op.opId);
+      planned.push({ spec, opId: op.opId, op });
+    }
+    state = next;
+    plan.ops.push(...planned);
+    return true;
+  };
+  for (const [owner, specs] of units) {
+    if (!planUnit(specs)) plan.skipped.add(owner);
+  }
+  return plan;
+}
+
 /**
  * Points version checks at the operations that put things back after part of an undo or redo was
  * saved and the rest refused. `compensation` restores the state `checks` expect (the checks for what
@@ -69,7 +172,6 @@ export function repointChecks(
   compensation: readonly AppliedSpec[],
   reverted: readonly AppliedSpec[],
 ): void {
-  const recordKey = (kind: string, entityId: string) => `${kind}:${entityId}`;
   const restoredBy = new Map<string, string>();
   for (const { spec, opId } of compensation) {
     for (const group of spec.groups) restoredBy.set(`${recordKey(opKind(spec.type), spec.entityId)}:${group}`, opId);

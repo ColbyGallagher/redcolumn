@@ -1,7 +1,7 @@
 import type { MarkupRecord } from './entities.ts';
 import { columnGroupKey, CONTENT_KEYS, contentGroupKey, type ContentKey, type MarkupContent } from './fieldGroups.ts';
 import type { OperationOf } from './operations.ts';
-import { bumped, created, invalid, own, patched, reject, setDeleted, staleGroups, withEntry, type ApplyContext, type ApplyResult, type OpsState } from './state.ts';
+import { bumped, created, invalid, own, patched, reject, setDeleted, staleDeletion, staleGroups, withEntry, type ApplyContext, type ApplyResult, type OpsState } from './state.ts';
 
 type MarkupOp = OperationOf<'markup.create' | 'markup.patch' | 'markup.delete' | 'markup.restore'>;
 
@@ -26,8 +26,9 @@ export function reduceMarkup(state: OpsState, op: MarkupOp, ctx: ApplyContext): 
   }
 
   if (!current) return reject({ code: 'not_found', kind: 'markup', id: op.entityId });
-  if (op.type === 'markup.delete') return done(setDeleted(current, true, op, ctx.now));
-  if (op.type === 'markup.restore') return done(setDeleted(current, false, op, ctx.now));
+  if (op.type === 'markup.delete' || op.type === 'markup.restore') {
+    return staleDeletion(current, 'markup', op) ?? done(setDeleted(current, op.type === 'markup.delete', op, ctx.now));
+  }
 
   if (current.deleted) return reject({ code: 'deleted', kind: 'markup', id: current.id });
   const set = op.payload.set ?? {};

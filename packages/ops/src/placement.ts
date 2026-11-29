@@ -1,7 +1,7 @@
 import type { Placement } from './entities.ts';
 import { GEOMETRY_KEYS } from './fieldGroups.ts';
 import type { OperationOf } from './operations.ts';
-import { bumped, created, invalid, own, patched, reject, setDeleted, staleGroups, withEntry, type ApplyContext, type ApplyResult, type OpsState } from './state.ts';
+import { bumped, created, invalid, own, patched, reject, setDeleted, staleDeletion, staleGroups, withEntry, type ApplyContext, type ApplyResult, type OpsState } from './state.ts';
 
 type PlacementOp = OperationOf<'placement.create' | 'placement.patch' | 'placement.delete' | 'placement.restore'>;
 
@@ -23,7 +23,7 @@ export function reducePlacement(state: OpsState, op: PlacementOp, ctx: ApplyCont
 
   if (op.type !== 'placement.create' && !current) return reject({ code: 'not_found', kind: 'placement', id: op.entityId });
   if (op.type === 'placement.create' && current) return reject({ code: 'exists', kind: 'placement', id: op.entityId });
-  if (op.type === 'placement.delete') return done(setDeleted(current!, true, op, ctx.now));
+  if (op.type === 'placement.delete') return staleDeletion(current!, 'placement', op) ?? done(setDeleted(current!, true, op, ctx.now));
 
   const markupId = op.type === 'placement.create' ? op.payload.markupId : current!.markupId;
   const markup = own(state.markups, markupId);
@@ -38,7 +38,7 @@ export function reducePlacement(state: OpsState, op: PlacementOp, ctx: ApplyCont
     return done({ ...created(op, ctx), ...rest, geometry });
   }
   const record = current!;
-  if (op.type === 'placement.restore') return done(setDeleted(record, false, op, ctx.now));
+  if (op.type === 'placement.restore') return staleDeletion(record, 'placement', op) ?? done(setDeleted(record, false, op, ctx.now));
   if (record.deleted) return reject({ code: 'deleted', kind: 'placement', id: record.id });
 
   const { geometry, placed } = op.payload;

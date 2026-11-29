@@ -713,3 +713,185 @@ test('an operation dropped while the queue is being sent is not sent', async () 
   assert.equal(doc.sync.pendingCount, 0);
   await doc.destroy();
 });
+
+// ---- Taking back a half-saved undo -----------------------------------------------------------
+
+/**
+ * Starts an undo that goes in two batches and stops it halfway: the first is saved and heard of,
+ * and the second has been sent but has not reached the server. Everything the server sends is heard
+ * in the order it sent it.
+ */
+async function undoSavedByHalf(doc: SyncDocument, transport: HoldingTransport) {
+  transport.holding = true;
+  const undo = track(doc.undo());
+  await tick();
+  transport.holdingSends = true;
+  transport.releaseOne();
+  await tick();
+  return undo;
+}
+
+/** Adds the markups with large notes and changes every note, which can only be undone in two batches. */
+async function largeNoteEdit(doc: SyncDocument): Promise<void> {
+  doc.batch(() => {
+    for (const id of noteIds) doc.add(makeMarkup(id, { fields: { note: OLD_NOTE } }));
+  });
+  doc.setField(noteIds, 'note', NEW_NOTE);
+  await tick();
+}
+
+const noteOf = (server: FakeSyncServer, id: string) => server.state.markups[id]!.content.fields?.note;
+const revertedNotes = (server: FakeSyncServer) => noteIds.filter((id) => noteOf(server, id) === OLD_NOTE);
+
+test('taking back a half-saved undo leaves what someone else has changed since', async () => {
+  const server = new FakeSyncServer();
+  const { doc, transport } = await openClient(server, ANN);
+  const { doc: other } = await openClient(server, BEN);
+  await largeNoteEdit(doc);
+
+  const undo = await undoSavedByHalf(doc, transport);
+  const reverted = revertedNotes(server);
+  assert.ok(reverted.length > 1 && reverted.length < noteIds.length, 'the first undo batch alone was saved');
+  const theirs = reverted[0]!;
+  // One of Ben's changes is to a markup the first batch put back; the other makes the second stale.
+  other.setField([theirs], 'note', 'theirs');
+  other.setField(['n0'], 'note', 'theirs too');
+  await tick();
+
+  transport.releaseSends();
+  await releaseUntil(transport, () => undo.settled() && doc.sync.pendingCount === 0);
+  transport.holding = false;
+
+  assert.deepEqual(await undo.promise, { ok: false, reason: 'changed' });
+  assert.equal(noteOf(server, theirs), 'theirs', 'the newer note is not overwritten');
+  assert.equal(noteOf(server, 'n0'), 'theirs too');
+  assert.equal(withNewNote(server.state), noteIds.length - 2, 'everything else saved by the undo was taken back');
+  assert.match(doc.sync.lastError ?? '', /could not be taken back/);
+  assert.deepEqual(doc.confirmedState(), server.state);
+  assert.deepEqual(doc.viewState(), server.state);
+  assert.equal(doc.sync.inbox.length, 0);
+  assert.equal(other.sync.inbox.length, 0);
+  await Promise.all([doc.destroy(), other.destroy()]);
+});
+
+test('the server refuses to take back a half-saved undo over a change that reaches it first', async () => {
+  const server = new FakeSyncServer();
+  const { doc, transport } = await openClient(server, ANN);
+  const { doc: other } = await openClient(server, BEN);
+  await largeNoteEdit(doc);
+
+  const undo = await undoSavedByHalf(doc, transport);
+  const theirs = revertedNotes(server)[0]!;
+  server.setAuthorize((actor, op) => !(actor.userId === ANN.userId && op.type === 'markup.patch' && op.entityId === 'n0'));
+  transport.releaseSends();
+  // What the client sends once it hears of the refusal waits, so Ben's change arrives first.
+  transport.holdingSends = true;
+  transport.releaseOne();
+  await tick();
+  other.setField([theirs], 'note', 'theirs');
+  await tick();
+  server.setAuthorize(undefined);
+  transport.releaseSends();
+  await releaseUntil(transport, () => undo.settled() && doc.sync.pendingCount === 0);
+  transport.holding = false;
+
+  assert.deepEqual(await undo.promise, { ok: false, reason: 'forbidden' });
+  assert.equal(noteOf(server, theirs), 'theirs');
+  assert.equal(doc.sync.inbox.length, 1, 'what could not be taken back is listed, like any refused change');
+  assert.deepEqual(doc.confirmedState(), server.state);
+  assert.deepEqual(doc.viewState(), server.state);
+  await Promise.all([doc.destroy(), other.destroy()]);
+});
+
+const removedIds = Array.from({ length: 501 }, (_, i) => `m${i + 1}`);
+
+/** Adds 501 markups and removes them, which can only be undone in two batches: the last restores `m1`. */
+async function largeRemoval(doc: SyncDocument): Promise<void> {
+  doc.batch(() => {
+    for (const id of removedIds) doc.add(makeMarkup(id));
+  });
+  doc.remove(removedIds);
+  await tick();
+}
+
+const refuseRestoringM1 = (_actor: OpsActor, op: Operation) => !(op.type === 'markup.restore' && op.entityId === 'm1');
+
+test('taking back a half-saved undo does not delete markups someone else has changed since', async () => {
+  const server = new FakeSyncServer();
+  const { doc, transport } = await openClient(server, ANN);
+  const { doc: other } = await openClient(server, BEN);
+  await largeRemoval(doc);
+
+  const undo = await undoSavedByHalf(doc, transport);
+  other.update('m2', { comment: 'Keep this one' });
+  // Moving it changes only its placement; the markup must stay with it.
+  other.update('m3', { points: [[0, 0], [5, 5]] });
+  await tick();
+  server.setAuthorize(refuseRestoringM1);
+  transport.releaseSends();
+  await releaseUntil(transport, () => undo.settled() && doc.sync.pendingCount === 0);
+  transport.holding = false;
+
+  assert.deepEqual(await undo.promise, { ok: false, reason: 'changed' }, 'not all of it could be taken back');
+  assert.deepEqual(liveMarkups(server), ['m2', 'm3']);
+  assert.equal(server.state.markups.m2!.content.comment, 'Keep this one');
+  assert.deepEqual(doc.get('m3')?.points, [[0, 0], [5, 5]]);
+  assert.equal(doc.all().length, 2);
+  assert.deepEqual(doc.confirmedState(), server.state);
+  assert.deepEqual(doc.viewState(), server.state);
+  assert.equal(doc.sync.inbox.length, 0);
+  await Promise.all([doc.destroy(), other.destroy()]);
+});
+
+test('the server refuses to delete, when taking back an undo, a markup changed before the delete arrives', async () => {
+  const server = new FakeSyncServer();
+  const { doc, transport } = await openClient(server, ANN);
+  const { doc: other } = await openClient(server, BEN);
+  await largeRemoval(doc);
+
+  const undo = await undoSavedByHalf(doc, transport);
+  server.setAuthorize(refuseRestoringM1);
+  transport.releaseSends();
+  transport.holdingSends = true;
+  transport.releaseOne();
+  await tick();
+  // A column never set before, so a group the delete could not have named.
+  other.setField(['m2'], 'trade', 'Joinery');
+  await tick();
+  transport.releaseSends();
+  await releaseUntil(transport, () => undo.settled() && doc.sync.pendingCount === 0);
+  transport.holding = false;
+
+  assert.deepEqual(await undo.promise, { ok: false, reason: 'forbidden' });
+  assert.equal(server.state.markups.m2!.deleted, false);
+  assert.equal(server.state.markups.m2!.content.fields?.trade, 'Joinery');
+  assert.deepEqual(doc.confirmedState(), server.state);
+  assert.deepEqual(doc.viewState(), server.state);
+  assert.ok(doc.sync.inbox.length >= 1);
+  // Retried by hand, it is an ordinary delete.
+  server.setAuthorize(undefined);
+  for (const entry of [...doc.sync.inbox]) assert.equal(doc.sync.retryInboxAsNew(entry.id), true);
+  await Promise.all([doc.destroy(), other.destroy()]);
+});
+
+test('a half-saved undo can still be taken back after a restart', async () => {
+  const server = new FakeSyncServer();
+  const persistence = new MemorySyncPersistence();
+  const first = await openClient(server, ANN, { persistence, key: 'halfway' });
+  await largeRemoval(first.doc);
+
+  await undoSavedByHalf(first.doc, first.transport);
+  assert.equal(liveMarkups(server).length, 500, 'the first undo batch alone was saved');
+  await first.doc.disconnect();
+  await first.doc.destroy();
+
+  server.setAuthorize(refuseRestoringM1);
+  let reopenedId = 0;
+  const second = await openClient(server, ANN, { persistence, key: 'halfway', newId: () => `reopened-${++reopenedId}` });
+  await tick();
+  assert.equal(second.doc.sync.pendingCount, 0);
+  assert.deepEqual(liveMarkups(server), []);
+  assert.equal(second.doc.sync.lastError, null);
+  assert.deepEqual(second.doc.confirmedState(), server.state);
+  await second.doc.destroy();
+});

@@ -8,6 +8,7 @@ import type {
   OpsState,
   ProtocolRange,
   Rejection,
+  VersionedRecord,
 } from '@nb/ops';
 import type { SheetInfo } from '@nb/sheets';
 
@@ -173,6 +174,9 @@ export interface PersistedSyncState {
   history?: PersistedHistoryRequest[];
 }
 
+/** What a record's group versions are read from (see `versionOf`). */
+export type RecordVersions = Pick<VersionedRecord, 'createdBy' | 'versions'>;
+
 /** Why an undo/redo request failed, and whether the server said so or the client found it. */
 export interface HistoryRefusal {
   reason: ServerRejection;
@@ -186,6 +190,11 @@ export interface PersistedHistoryRequest {
   emittedOps: Operation[];
   /** The step as it was asked for. */
   step?: UndoStep;
+  /**
+   * The versions of the records it changes, as they were when it was asked for, by `recordKey`.
+   * Taking back a saved part needs them to tell what has been changed since.
+   */
+  before?: Record<string, RecordVersions>;
   /** The ops handed to the transport. Without this, any of them may have been. */
   sentOpIds?: string[];
   /** Operations of the edit being reversed that were refused after the request was made. */

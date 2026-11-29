@@ -1,6 +1,6 @@
 import type { Response } from './entities.ts';
 import type { OperationOf } from './operations.ts';
-import { bumped, created, invalid, own, reject, setDeleted, staleGroups, withEntry, type ApplyContext, type ApplyResult, type OpsState } from './state.ts';
+import { bumped, created, invalid, own, reject, setDeleted, staleDeletion, staleGroups, withEntry, type ApplyContext, type ApplyResult, type OpsState } from './state.ts';
 
 type ResponseOp = OperationOf<'response.create' | 'response.patch' | 'response.delete' | 'response.restore'>;
 
@@ -32,8 +32,9 @@ export function reduceResponse(state: OpsState, op: ResponseOp, ctx: ApplyContex
   }
 
   if (!current) return reject({ code: 'not_found', kind: 'response', id: op.entityId });
-  if (op.type === 'response.delete') return done(setDeleted(current, true, op, ctx.now));
-  if (op.type === 'response.restore') return done(setDeleted(current, false, op, ctx.now));
+  if (op.type === 'response.delete' || op.type === 'response.restore') {
+    return staleDeletion(current, 'response', op) ?? done(setDeleted(current, op.type === 'response.delete', op, ctx.now));
+  }
   if (current.deleted) return reject({ code: 'deleted', kind: 'response', id: current.id });
 
   const stale = staleGroups(current, ['body'], op.basedOn);

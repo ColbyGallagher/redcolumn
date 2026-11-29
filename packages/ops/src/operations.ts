@@ -19,7 +19,8 @@ export interface Envelope<T extends string, P> {
   entityId: string;
   /**
    * Per group key it changes: the group's confirmed version, or the id of an earlier operation of
-   * this client's still pending, so a run of one's own changes never conflicts with itself.
+   * this client's still pending, so a run of one's own changes never conflicts with itself. A patch
+   * needs it. A delete or restore may have it, to apply only to the record as named.
    */
   basedOn?: Record<string, number | string>;
   payload: P;

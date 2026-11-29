@@ -260,7 +260,10 @@ export function buildRetryOps(
       delete cloned.batchSize;
     }
 
-    if (cloned.type === 'markup.patch') {
+    // A retried delete or restore is an ordinary one made now, whatever versions it once named.
+    if (cloned.type.endsWith('.delete') || cloned.type.endsWith('.restore')) {
+      delete cloned.basedOn;
+    } else if (cloned.type === 'markup.patch') {
       const viewRec = own(viewState.markups, cloned.entityId);
       if (!viewRec || viewRec.deleted) return null;
       const confRec = own(confirmed.markups, cloned.entityId);
