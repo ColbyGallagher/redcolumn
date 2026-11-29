@@ -392,6 +392,8 @@ test('a one-team internal check: statuses, ticks, closing and numbers', async ({
 
   // Opened again, everything is as it was, numbers included.
   await designer.reload();
+  // A reload leaves the side panel as it was.
+  await designer.getByRole('button', { name: 'Show projects' }).click();
   await openProjectDocuments(designer, project);
   await openDrawing(designer);
   await expectComments([designer], all);
