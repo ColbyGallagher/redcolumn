@@ -26,7 +26,7 @@ import { ContextMenu, type MenuEntry } from './ContextMenu';
 import { FilterBuilderDialog } from './FilterBuilderDialog';
 import { MENU_ICONS } from './menuIcons';
 import { markupTypeIcon } from './ToolBar';
-import { mayChooseStatus, mayTick, temporaryId } from '../review/statusUi';
+import { isTicked, mayChooseStatus, mayTick, temporaryId } from '../review/statusUi';
 
 interface Props {
   markups: Markup[];
@@ -628,7 +628,7 @@ export const MarkupList = memo(function MarkupList(props: Props) {
     }
     if (col.key === 'checked') {
       // Like the status, a review mark anyone who can markup may set.
-      return <input type="checkbox" checked={!!m.checked} disabled={readOnly || !mayTick(store)} onClick={stop} title={msg('Checkmark')} onChange={(e) => patchAll(m, { checked: e.target.checked || undefined })} />;
+      return <input type="checkbox" checked={isTicked(store, m)} disabled={readOnly || !mayTick(store)} onClick={stop} title={msg('Checkmark')} onChange={(e) => patchAll(m, { checked: e.target.checked || undefined })} />;
     }
     if (col.key === 'comment') {
       return (

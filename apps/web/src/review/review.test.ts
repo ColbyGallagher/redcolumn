@@ -14,7 +14,7 @@ import { ServerClientError } from '../connect/client.ts';
 import { applyFacetPolicy, facetOfCommand, facetOfTool, hiddenRibbonTabs, listedCommandIds, panelUnavailable, toolsFor } from './facetUi.ts';
 import { hasFacet, hasFileSteps, hasYjs, isSynced, requireFileSteps, type FacetName } from './facets.ts';
 import { MissingFacetError, ReviewDocument, type ReviewTransport } from './ReviewDocument.ts';
-import { mayChooseStatus, mayTick, raisedBy, temporaryId } from './statusUi.ts';
+import { isTicked, mayChooseStatus, mayTick, raisedBy, temporaryId } from './statusUi.ts';
 import { canRetry } from './syncText.ts';
 import { uploadPdf } from './upload.ts';
 import { claimWindowSlot, MAX_WINDOW_SLOTS, sendLeftoverChanges, slotKey, type LockManagerLike } from './windowSlots.ts';
@@ -415,6 +415,42 @@ test('an issue is raised by its markup’s author, whoever sets the first status
   assert.equal(mayChooseStatus(ben.doc, ['adas'], 'closed'), false, 'raised by Ada, though Ben ticked it');
   await ben.doc.destroy();
   await ada.doc.destroy();
+});
+
+test('a comment with a markup the person cannot link can be unticked', async () => {
+  const server = statusServer();
+  const ben = await serverDocument(server, 'ben', 'reviewer');
+  const cara = await serverDocument(server, 'cara', 'reviewer');
+  ben.doc.add(rectangle('bens', 'ben', { groupId: 'g1' }));
+  cara.doc.add(rectangle('caras', 'cara', { groupId: 'g1' }));
+  const issue = () => Object.values(server.state.issues)[0]!;
+  const caras = () => ben.doc.get('caras')!;
+  /** The right-click Check item, as the app builds it: its mark, and what choosing it does. */
+  const menu = (ids: readonly string[]) => {
+    const ms = ids.map((id) => ben.doc.get(id)!);
+    const marked = ms.every((m) => isTicked(ben.doc, m));
+    const choose = () => ben.doc.batch(() => ms.forEach((m) => ben.doc.update(m.id, { checked: !marked || undefined })));
+    return { marked, choose };
+  };
+
+  menu(['bens', 'caras']).choose();
+  assert.deepEqual([issue().markupIds, issue().checked], [['bens'], true]);
+  assert.deepEqual([caras().checked, isTicked(ben.doc, caras())], [undefined, true]);
+
+  for (const ids of [['bens', 'caras'], ['caras']]) {
+    assert.equal(menu(ids).marked, true, `marked for ${ids}`);
+    menu(ids).choose();
+    assert.equal(issue().checked, false, `off for ${ids}`);
+    assert.equal(menu(ids).marked, false);
+    menu(ids).choose();
+    assert.equal(issue().checked, true, `on again for ${ids}`);
+  }
+  assert.equal(ben.inner.sync.inbox.length, 0);
+
+  // A file on this device keeps each markup's own tick.
+  assert.deepEqual([isTicked({}, { id: 'x', checked: true }), isTicked(null, { id: 'x' })], [true, false]);
+  await ben.doc.destroy();
+  await cara.doc.destroy();
 });
 
 test('closing is offered only to those the server lets close, and viewers set nothing', async () => {

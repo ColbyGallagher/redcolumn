@@ -259,7 +259,7 @@ import { AssistantConfirmDialog } from './components/AssistantConfirmDialog';
 import { UnsavedChangesDialog, askSaveChanges } from './components/UnsavedChangesDialog';
 import { setAssistantOn } from './desktop/assistantFlag';
 import { hasFacet, hasYjs, isSynced, requireFileSteps, type AppDocument } from './review/facets';
-import { mayChooseStatus, mayTick } from './review/statusUi';
+import { isTicked, mayChooseStatus, mayTick } from './review/statusUi';
 import { applyFacetPolicy, facetOfCommand, facetOfTool, hiddenRibbonTabs, panelUnavailable, toolsFor } from './review/facetUi';
 import type { RevisionTarget } from './review/documentsApi';
 import type { ReviewDocument } from './review/ReviewDocument';
@@ -7930,10 +7930,10 @@ export function App() {
       },
       {
         label: msg('Check'),
-        checked: ms.every((m) => m.checked),
+        checked: ms.every((m) => isTicked(store, m)),
         disabled: ro || !mayTick(store),
         onClick: () => {
-          const check = !ms.every((m) => m.checked);
+          const check = !ms.every((m) => isTicked(store, m));
           setAll(() => ({ checked: check || undefined }));
         },
       },

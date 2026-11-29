@@ -368,3 +368,40 @@ test('taking back a half-saved undo of a tick and a rewording keeps someone else
   await ann.doc.destroy();
   await ben.doc.destroy();
 });
+
+test('the tick of a comment with a markup that cannot be linked comes off again, from any of its markups', async () => {
+  const server = new FakeSyncServer({ statuses: STATUSES });
+  const cara = await openClient(server, { userId: 'cara', partyId: null, groupId: null });
+  // As for a reviewer, Ben may change only his own markups.
+  const ben = await openClient(server, BEN, { editRule: (m) => m.author === 'ben' });
+  ben.doc.add(rectangle('bens', { groupId: 'g1', author: 'ben' }));
+  cara.doc.add(rectangle('caras', { groupId: 'g1', author: 'cara' }));
+  const ids = ['bens', 'caras'];
+  const issue = () => Object.values(server.state.issues)[0]!;
+  /** What the menu's Check item does to a selection. */
+  const check = (selected: readonly string[]) => {
+    const on = !selected.every((id) => ben.doc.isTicked(id));
+    ben.doc.batch(() => selected.forEach((id) => ben.doc.update(id, { checked: on || undefined })));
+  };
+
+  check(ids);
+  assert.deepEqual([issue().markupIds, issue().checked], [['bens'], true]);
+  assert.equal(ben.doc.get('caras')!.checked, undefined, 'the markup that is not linked shows no tick');
+  assert.equal(ben.doc.isTicked('caras'), true, 'but a click on it would change the comment’s');
+
+  for (const selected of [ids, ['caras']]) {
+    check(selected);
+    assert.equal(issue().checked, false, `off from ${selected}`);
+    check(selected);
+    assert.equal(issue().checked, true, `on again from ${selected}`);
+  }
+  assert.deepEqual(issue().markupIds, ['bens']);
+  assert.equal(Object.keys(server.state.issues).length, 1);
+  assert.equal(ben.doc.sync.inbox.length, 0);
+
+  // Undo takes back that last tick.
+  assert.deepEqual(await ben.doc.undo(), { ok: true });
+  assert.equal(issue().checked, false);
+  await cara.doc.destroy();
+  await ben.doc.destroy();
+});

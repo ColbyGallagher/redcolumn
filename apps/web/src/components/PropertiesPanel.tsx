@@ -49,7 +49,7 @@ import { customHatchName, HatchSwatch, LEGACY_HATCH_LABELS } from './HatchSwatch
 import { StampFieldsForm } from './StampsDialog';
 import { FontPicker } from './FontPicker';
 import { canHaveCutout } from '../markup/cutoutTarget';
-import { mayChooseStatus, mayTick, raisedBy } from '../review/statusUi';
+import { isTicked, mayChooseStatus, mayTick, raisedBy } from '../review/statusUi';
 import { isCloudPlusSelection } from '../markup/selectionFormat';
 
 interface Props {
@@ -245,7 +245,7 @@ export function PropertiesPanel({ markups, selected, store, scales, tools, tools
         <Row label={msg('Checked')} title={msg('A review mark, separate from the status (Bluebeam\'s checkmark)')}>
           <input
             type="checkbox"
-            checked={!!m.checked}
+            checked={isTicked(store, m)}
             disabled={statusReadOnly || !mayTick(store)}
             onChange={(e) => {
               store?.checkpoint();

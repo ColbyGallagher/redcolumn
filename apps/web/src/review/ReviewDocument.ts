@@ -321,7 +321,7 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses {
       this.report(msg('You may not set that status here.'));
       delete rest.status;
     }
-    if ('checked' in rest && !!rest.checked !== !!current.checked && !this.mayTick()) {
+    if ('checked' in rest && (!!rest.checked !== !!current.checked || !!rest.checked !== this.isTicked(id)) && !this.mayTick()) {
       this.report(msg('You may not check markups here.'));
       delete rest.checked;
     }
@@ -356,6 +356,10 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses {
 
   mayTick(): boolean {
     return !this.readOnly && this._rules.tick;
+  }
+
+  isTicked(markupId: string): boolean {
+    return this.inner.isTicked(markupId);
   }
 
   temporaryId(markupId: string): string | null {

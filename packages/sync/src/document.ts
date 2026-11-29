@@ -670,7 +670,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
       }
       // As on a file on this device, whoever may change the document may set these on any markup.
       if (status !== undefined && status !== before.status) this.emitStatus(draft, id, status);
-      if (tick !== null && tick !== !!before.checked) this.emitTick(draft, id, tick);
+      if (tick !== null && (tick !== !!before.checked || tick !== this.isTicked(id))) this.emitTick(draft, id, tick);
     });
   }
 
@@ -679,6 +679,15 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
   /** The issue a markup shows, as this device sees it now. */
   issueFor(markupId: string): Issue | undefined {
     return this.linkedIssues().get(markupId);
+  }
+
+  /**
+   * Whether the tick that setting one on this markup would change is on: its issue's, or, for a
+   * markup of a comment whose issue it is not linked to, that issue's. Such a markup is not shown as
+   * ticked, so a control for the tick has to ask here to be able to take it off.
+   */
+  isTicked(markupId: string): boolean {
+    return (this.issueFor(markupId) ?? this.groupIssue(markupId))?.checked ?? false;
   }
 
   /**
@@ -795,7 +804,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
   }
 
   private emitTick(draft: PendingBatchDraft, markupId: string, checked: boolean): void {
-    if (!checked && !this.issueFor(markupId)) return;
+    if (!checked && !this.isTicked(markupId)) return;
     const issue = this.ensureIssue(draft, markupId)?.issue;
     if (!issue || issue.checked === checked) return;
     const preOpId = versionOf(issue, 'checked').op;
