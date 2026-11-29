@@ -233,6 +233,12 @@ async function visibleIssues(
 }
 
 /**
+ * The operations a client still waits to hear of. A function is asked once the read's snapshot
+ * exists, for a caller whose list can grow while the read is starting.
+ */
+export type PendingOpIds = readonly string[] | (() => Iterable<string>);
+
+/**
  * What `userId` gets from an open document: the events after `after`, or a snapshot when `after`
  * is null, is ahead of a stream, or has more than `maxCatchUp` events to come that the reader would
  * be sent. One consistent view; nothing when they have no access. `pendingOpIds` are operations the
@@ -243,7 +249,7 @@ export async function readFeed(
   userId: string,
   streamId: string,
   after: FeedPosition | null,
-  pendingOpIds: readonly string[] = [],
+  pendingOpIds: PendingOpIds = [],
   maxCatchUp = MAX_CATCH_UP_EVENTS,
 ): Promise<FeedRead> {
   return db
@@ -260,14 +266,16 @@ export async function readFeed(
         if (units) return { kind: 'events', access, head, units };
       }
       const state = await visibleState(trx, streamId);
-      const applied = pendingOpIds.length
+      // Asked only now: every write the snapshot holds had been submitted before it was taken.
+      const pending = [...(typeof pendingOpIds === 'function' ? pendingOpIds() : pendingOpIds)];
+      const applied = pending.length
         ? await trx
             .selectFrom('op_results')
             .select('op_id')
             .where('stream_id', 'in', [streamId, access.projectId])
             .where('accepted', '=', true)
             // One array parameter: more ids may be awaited than a query takes parameters.
-            .where(sql<boolean>`op_id = ANY(${[...pendingOpIds]}::text[])`)
+            .where(sql<boolean>`op_id = ANY(${pending}::text[])`)
             .execute()
         : [];
       return { kind: 'snapshot', access, head, state, appliedOpIds: applied.map((r) => r.op_id) };

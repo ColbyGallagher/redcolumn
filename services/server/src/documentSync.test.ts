@@ -1662,6 +1662,51 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
     assert.deepEqual(await b.doc.undo(), { ok: false, reason: 'permanent' });
   });
 
+  it('answers a status change as accepted when it commits while a live read that ends in a snapshot is starting', async () => {
+    const { ada, ben, fixture } = await team();
+    const a = await openClient(ada, fixture);
+    const b = await openClient(ben, fixture);
+    const markup = rectangle(ben.user.name);
+    b.doc.add(markup);
+    b.doc.update(markup.id, { status: 'open' });
+    await waitFor(() => settled(b) && !!b.doc.get(markup.id)?.seq && !!a.doc.get(markup.id)?.seq, 'the issue');
+
+    // Ben's next live read waits before it starts, and ends in a snapshot.
+    let release: () => void = () => undefined;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let waiting = false;
+    const reads: { kind: string; applied: number }[] = [];
+    feedReader = async (db, userId, streamId, position, pending) => {
+      if (userId !== ben.user.id) return readFeed(db, userId, streamId, position, pending);
+      const first = !waiting && !reads.length;
+      if (first) {
+        waiting = true;
+        await released;
+      }
+      const feed = await readFeed(db, userId, streamId, position, pending, first ? 0 : undefined);
+      reads.push({ kind: feed.kind, applied: feed.kind === 'snapshot' ? feed.appliedOpIds.length : 0 });
+      return feed;
+    };
+    // Ada's change wakes it. Ben's status change then commits before that read has begun.
+    a.doc.add(rectangle(ada.user.name));
+    await waitFor(() => waiting, 'the read to be asked for');
+    b.doc.update(markup.id, { status: 'actioned' });
+    const deadline = Date.now() + 8000;
+    while (!(await dbHandle.db.selectFrom('status_events').select('id').where('to_status', '=', 'actioned').execute()).length) {
+      assert.ok(Date.now() < deadline, 'the status change was not committed');
+      await pause(10);
+    }
+    release();
+    await waitFor(() => settled(b) && reads.length > 1, 'the answer');
+    await pause(100);
+
+    assert.deepEqual(reads[0], { kind: 'snapshot', applied: 1 }, JSON.stringify(reads));
+    assert.deepEqual(b.doc.sync.inbox, []);
+    assert.equal(b.doc.get(markup.id)!.status, 'actioned');
+    assert.equal(b.doc.undoHistory()[0]!.label, 'Set status (cannot be undone)');
+    assert.deepEqual(await b.doc.undo(), { ok: false, reason: 'permanent' });
+  });
+
   it('weighs a catch-up only by the events its reader would be sent', async () => {
     const { ada, ben, fixture } = await team();
     const sections = await secondDocument(fixture, ada.user);

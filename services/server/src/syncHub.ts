@@ -328,7 +328,9 @@ export class SyncSession {
    */
   private async pump(sub: Subscription): Promise<void> {
     const { db } = this.hub.deps;
-    const feed = await this.hub.deps.feedReader(db, this.connection.user.id, sub.streamId, sub.last, [...sub.awaiting]);
+    // An id is awaited from before its write can commit until this queue answers it, so those
+    // awaited once the read's snapshot exists include every one of them the snapshot holds.
+    const feed = await this.hub.deps.feedReader(db, this.connection.user.id, sub.streamId, sub.last, () => sub.awaiting);
     if (this.gone(sub)) return;
     if (feed.kind === 'denied') {
       this.revoke(sub);
