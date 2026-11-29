@@ -298,6 +298,8 @@ interface ItemSource {
   rev: number;
   scopeId: string;
   owner: Actor;
+  /** Who has the rights to it as their own, when that is not the owner (see `ItemMeta`). */
+  authorUserId?: string;
   modifiedAt: number;
   /** The document it is on or about. */
   documentId: string | null;
@@ -310,6 +312,7 @@ function metaFor(access: ProjectAccess, item: ItemSource, row: StoredItemRow): I
     scopeId: item.scopeId,
     originLaneId: row.originLaneId,
     owner: item.owner,
+    ...(item.authorUserId === undefined ? {} : { authorUserId: item.authorUserId }),
     draftVisibility: row.draftVisibility,
     checkingState: row.released ? 'released' : 'draft',
     assignedCheckers: [],
@@ -347,6 +350,7 @@ const documentOfIssue = (issue: Issue, documentOf: DocumentOf): string | null =>
 const issueSource = (issue: Issue, documentOf: DocumentOf): ItemSource => ({
   ...issue,
   kind: 'issue',
+  authorUserId: issue.raisedBy.userId,
   documentId: documentOfIssue(issue, documentOf),
 });
 const statusEventSource = (event: StatusEvent, issue: Issue, documentOf: DocumentOf): ItemSource => ({
@@ -426,6 +430,7 @@ export function statusRules(access: ProjectAccess): StatusRules {
           rev: 1,
           scopeId: access.scopeId,
           owner: { userId, partyId: null, groupId: null },
+          authorUserId: userId,
           modifiedAt: 0,
           documentId: null,
         },

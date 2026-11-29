@@ -77,10 +77,13 @@ export interface Issue extends VersionedRecord {
   originatingReviewId: string | null;
   /** The markups it is linked to, in the order they were linked. */
   markupIds: readonly string[];
-  /** Who raised it (see `raisedBy`). */
+  /**
+   * Whoever made the issue, who also chose the status it was opened with. It belongs to the firm and
+   * team they acted for, in the lane they made it in, and who may see it follows from that.
+   */
   owner: Actor;
-  /** Who made the record, and so chose the status it was opened with. Not always who raised it. */
-  openedBy: Actor;
+  /** Who raised it (see `raisedBy`). Not always its owner. */
+  raisedBy: Actor;
 }
 
 export const RESPONSE_KINDS = ['reply', 'formal'] as const;

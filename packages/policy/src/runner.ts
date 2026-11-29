@@ -67,6 +67,7 @@ export type ScenarioAction =
       status?: string;
       revisionId?: string;
       pageId?: string;
+      /** With `revisionId`, the id of the markup drawn for the issue; without it, a markup already there. */
       markupId?: string;
       placementId?: string;
       draftVisibility?: DraftVisibility;
@@ -316,6 +317,8 @@ export function executeAction(
         current = mRes.state;
         seq += 4;
         markupIds.push(markupId);
+      } else if (action.markupId) {
+        markupIds.push(action.markupId);
       }
 
       const initialStatus = action.status ?? project.statuses.find((s) => s.category === 'open')?.id ?? 'open';
@@ -347,6 +350,7 @@ export function executeAction(
         scopeId: process.id,
         originLaneId: laneId!,
         owner: record.owner,
+        authorUserId: record.raisedBy.userId,
         draftVisibility: draftVis,
         checkingState: process.autoReleaseOnCreate ? 'released' : 'draft',
         assignedCheckers: action.assignedCheckers ?? gateCheckers,

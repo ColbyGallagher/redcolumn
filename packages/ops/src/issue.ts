@@ -8,7 +8,9 @@ export const statusDef = (statuses: readonly StatusDef[] | undefined, id: string
 
 /**
  * Who raised an issue: the author of the first markup it is made for, whoever it is that first sets
- * a status or a tick and so makes the record. An issue made for no markup is its maker's.
+ * a status or a tick and so makes the record. An issue made for no markup is raised by its maker.
+ * It is who the issue is shown as raised by, and who has the rights to it as their own. The issue's
+ * owner is its maker.
  */
 export function raisedBy(state: Pick<OpsState, 'markups'>, markupIds: readonly string[], maker: Actor): Actor {
   for (const id of markupIds) {
@@ -43,8 +45,8 @@ export function reduceIssue(state: OpsState, op: IssueOp, ctx: ApplyContext): Ap
       checked: false,
       originatingReviewId,
       markupIds: [...new Set(markupIds)],
-      owner: raisedBy(state, markupIds, ctx.actor),
-      openedBy: ctx.actor,
+      owner: ctx.actor,
+      raisedBy: raisedBy(state, markupIds, ctx.actor),
     };
     const lanes = { [ctx.laneId]: { status, eventId: null } };
     return done(issue, { laneStatus: withEntry(state.laneStatus, issue.id, lanes) }, [{ kind: 'laneStatus', id: issue.id }]);

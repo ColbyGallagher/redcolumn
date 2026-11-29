@@ -160,7 +160,7 @@ export function projectMarkups(state: OpsState, options: ProjectOptions): Projec
       const first = evs[0];
       const initial = first ? first.from : laneStatus?.status;
       if (initial && first?.at !== issue.createdAt) {
-        history.unshift({ state: statusName(initial), model: 'Review', author: resolveAuthor(issue.openedBy), at: issue.createdAt });
+        history.unshift({ state: statusName(initial), model: 'Review', author: resolveAuthor(issue.owner), at: issue.createdAt });
       }
       if (history.length) projected.statusHistory = history;
     }

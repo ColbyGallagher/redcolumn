@@ -149,6 +149,61 @@ test('separated party visibility matrix isolates sibling subconsultants while le
   assert.equal(subBPersp.issues.i_sub_a, undefined);
 });
 
+test('an issue raised on another firm’s markup is its maker’s: its audience and access rows follow them', () => {
+  const project = multiPartyProject();
+  const process = presets.twoSided({
+    id: 'r_owner',
+    clientMembers: [{ kind: 'party', id: 'client' }],
+    firmMembers: [{ kind: 'party', id: 'lead_firm' }, { kind: 'party', id: 'sub_a' }, { kind: 'party', id: 'sub_b' }],
+    firmDraftVisibility: 'lane',
+    firmPartyVisibility: { mode: 'separated', leadPartyId: 'lead_firm' },
+  });
+  // The lead consultant's markup, which every firm in the lane sees.
+  const drawn = executeAction(createPolicyState(), 'lead_u', { type: 'createMarkup', id: 'm1', text: 'Check the cable tray' }, { project, process, now: 1000, opSeq: 1 });
+  assert.ok(drawn.ok);
+  const raised = executeAction(drawn.state, 'sub_a_u', { type: 'createIssue', id: 'i1', title: 'Cable tray clash', markupId: 'm1' }, { project, process, now: 2000, opSeq: 10 });
+  assert.ok(raised.ok, JSON.stringify(raised.error));
+  const state = raised.state;
+
+  const issue = state.ops.issues.i1!;
+  assert.deepEqual(issue.markupIds, ['m1']);
+  assert.deepEqual(issue.owner, { userId: 'sub_a_u', partyId: 'sub_a', groupId: null });
+  assert.deepEqual(issue.raisedBy, { userId: 'lead_u', partyId: 'lead_firm', groupId: null });
+  const markupMeta = metaOf(state, 'markup', 'm1')!;
+  const meta = metaOf(state, 'issue', 'i1')!;
+  assert.deepEqual([meta.originLaneId, meta.owner, meta.authorUserId], ['firm', issue.owner, 'lead_u']);
+
+  const rows = computeItemAudiences(meta).access;
+  assert.ok(rows.length > 0 && rows.every((r) => r.laneId === 'firm' && r.ownerPartyId === 'sub_a'), JSON.stringify(rows));
+  // The party matrix goes by the issue's firm: a sibling subconsultant sees the markup and not the issue.
+  const sees = (userId: string) => [markupMeta, meta].map((item) => canActorSeeItem(userId, item, project, process));
+  assert.deepEqual(sees('sub_a_u'), [true, true]);
+  assert.deepEqual(sees('lead_u'), [true, true]);
+  assert.deepEqual(sees('sub_b_u'), [true, false]);
+});
+
+test('a private draft issue on another person’s markup is private to its maker', () => {
+  const project = multiPartyProject();
+  const process = presets.twoSided({
+    id: 'r_private_owner',
+    clientMembers: [{ kind: 'party', id: 'client' }],
+    firmMembers: [{ kind: 'party', id: 'lead_firm' }],
+    clientDraftVisibility: 'private',
+    clientCheckers: [{ kind: 'group', id: 'client_checkers' }],
+  });
+  const drawn = executeAction(createPolicyState(), 'c_rev', { type: 'createMarkup', id: 'm1', text: 'Check the kerb level' }, { project, process, now: 1000, opSeq: 1 });
+  assert.ok(drawn.ok);
+  // An assigned checker sees the draft markup, and raises an issue for it.
+  const raised = executeAction(drawn.state, 'c_checker', { type: 'createIssue', id: 'i1', title: 'Kerb level', markupId: 'm1' }, { project, process, now: 2000, opSeq: 10 });
+  assert.ok(raised.ok, JSON.stringify(raised.error));
+  const meta = metaOf(raised.state, 'issue', 'i1')!;
+  assert.equal(meta.authorUserId, 'c_rev');
+  assert.deepEqual(
+    computeItemAudiences(meta).draftAccess.map((r) => r.subject),
+    [{ kind: 'user', id: 'c_checker' }, { kind: 'group', id: 'client_checkers' }],
+  );
+});
+
 test('document set restriction blocks non-members even if they are in a lane', () => {
   const project = multiPartyProject();
   const process = {

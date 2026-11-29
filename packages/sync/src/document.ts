@@ -696,7 +696,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
    */
   raiserOf(markupId: string): OpsActor | undefined {
     const issue = this.issueFor(markupId) ?? this.groupIssue(markupId);
-    if (issue) return issue.owner;
+    if (issue) return issue.raisedBy;
     return own(this.view.markups, markupId) ? raisedBy(this.view, [markupId], this.actor) : undefined;
   }
 
@@ -755,7 +755,8 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
 
     const shared = this.groupIssue(markupId);
     if (shared) {
-      if (!this.mayEdit(markup) || (this.editRule && shared.owner.userId !== this.actor.userId)) {
+      // An issue is its raiser's own, as the server's rules have it, whoever its owner is.
+      if (!this.mayEdit(markup) || (this.editRule && shared.raisedBy.userId !== this.actor.userId)) {
         return { issue: shared, changed: false };
       }
       this.applyDraftOps(draft, [this.envelope('issue.link', shared.id, { markupId })]);

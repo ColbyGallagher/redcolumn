@@ -173,7 +173,7 @@ test('an issue is raised by the markup’s author, and by the one acted on for a
   ben.doc.update('note', { status: 'actioned' });
   // One issue for the whole comment, the markup acted on first: its author raised it.
   assert.deepEqual(
-    Object.values(server.state.issues).map((i) => [i.markupIds, i.owner.userId, i.openedBy.userId]),
+    Object.values(server.state.issues).map((i) => [i.markupIds, i.raisedBy.userId, i.owner.userId]),
     [
       [['single'], 'ann', 'ben'],
       [['note', 'cloud'], 'ben', 'ben'],

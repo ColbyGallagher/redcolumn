@@ -389,7 +389,13 @@ export interface ItemMeta {
   id: string;
   scopeId: string;
   originLaneId: string;
+  /** Whose firm and team the item is. Who may see it follows from this and the origin lane. */
   owner: Actor;
+  /**
+   * Who has the rights to the item as their own, when that is not its owner: for an issue, whoever
+   * raised it. Who may see the item never follows from this.
+   */
+  authorUserId?: string;
   draftVisibility: DraftVisibility;
   checkingState: CheckingState;
   assignedCheckers: readonly DraftAccessRef[];

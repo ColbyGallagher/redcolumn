@@ -51,6 +51,52 @@ function sampleProject(): ProjectConfig {
   };
 }
 
+test('on an issue raised on another’s markup, own rights are the raiser’s and firm rights follow the owner', () => {
+  const base = sampleProject();
+  // A second firm that comments: its reviewer draws, and the first firm's reviewer raises the issue.
+  // Each has a colleague with no role, to be given a right over their firm's items.
+  const project: ProjectConfig = {
+    ...base,
+    members: [
+      ...base.members,
+      { userId: 'colleague1', partyId: 'firmA', groupIds: [], state: 'active' },
+      { userId: 'colleague2', partyId: 'firmB', groupIds: [], state: 'active' },
+    ],
+    roles: [...base.roles!, { subject: { kind: 'user', id: 'rev2' }, role: 'reviewer', level: 'project', transitions: '*' }],
+  };
+  const process = presets.singleTeam({
+    id: 'r1',
+    members: [{ kind: 'party', id: 'firmA' }, { kind: 'party', id: 'firmB' }],
+    allowedClosers: [{ kind: 'author' }],
+  });
+  const drawn = executeAction(createPolicyState(), 'rev2', { type: 'createMarkup', id: 'm1', text: 'Duct clash' }, { project, process, now: 1000, opSeq: 1 });
+  assert.ok(drawn.ok);
+  const raised = executeAction(drawn.state, 'rev1', { type: 'createIssue', id: 'i1', title: 'Duct clash', markupId: 'm1' }, { project, process, now: 2000, opSeq: 10 });
+  assert.ok(raised.ok, JSON.stringify(raised.error));
+  const issue = raised.state.ops.issues.i1!;
+  assert.deepEqual([issue.owner.userId, issue.owner.partyId, issue.owner.groupId], ['rev1', 'firmA', 'g_struct']);
+  assert.deepEqual([issue.raisedBy.userId, issue.raisedBy.partyId], ['rev2', 'firmB']);
+
+  const allowed = (actorUserId: string, op: Parameters<typeof authorizeOp>[0], grants: Grant[] = []) =>
+    authorizeOp(op, { actorUserId, project: { ...project, grants }, process, state: raised.state }).ok;
+  const head = { schemaVersion: PROTOCOL_VERSION, streamId: 'r1', entityId: 'i1' };
+  const retitle = { ...head, opId: 'o_title', type: 'issue.patch' as const, payload: { title: 'Duct clash at grid C' }, basedOn: { title: 0 } };
+  const remove = { ...head, opId: 'o_delete', type: 'issue.delete' as const, payload: {} };
+  const close = { ...head, opId: 'o_close', entityId: 'e1', type: 'status.transition' as const, payload: { issueId: 'i1', from: 'open', to: 'closed', revisionSeenId: 'revA' } };
+
+  // A reviewer's right to change and delete their own, and the closing list's author, go to who raised it.
+  for (const op of [retitle, remove, close]) {
+    assert.equal(allowed('rev2', op), true, `${op.type} by who raised it`);
+    assert.equal(allowed('rev1', op), false, `${op.type} by the owner`);
+  }
+  // A right over a firm's items is over the owner's firm, not the raiser's.
+  const firmGrant = (userId: string): Grant[] => [{ subject: { kind: 'user', id: userId }, level: 'project', action: 'comment.edit', scope: 'party' }];
+  assert.equal(allowed('colleague1', retitle, firmGrant('colleague1')), true, 'a colleague of the owner');
+  assert.equal(allowed('colleague2', retitle, firmGrant('colleague2')), false, 'a colleague of who raised it');
+  // The same for a team: the lead edits their group's items, and the owner is in their group.
+  assert.equal(allowed('lead', retitle), true);
+});
+
 test('inactive members (removed or invited) are denied all operations', () => {
   const project = sampleProject();
   const process = presets.singleTeam({

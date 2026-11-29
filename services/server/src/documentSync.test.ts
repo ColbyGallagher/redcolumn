@@ -1360,17 +1360,21 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
     await waitFor(() => settled(c) && !!a.doc.get(set.id)?.seq && !!a.doc.get(ticked.id)?.seq, 'both numbers');
     assert.deepEqual([a.doc.get(ticked.id)!.status, a.doc.get(ticked.id)!.checked], ['open', true]);
 
+    // The issues are Cara's, who made them. They count as raised by Ben, whose markups they are.
     const issues = await storedIssues();
-    assert.deepEqual(issues.map((i) => i.owner_user_id), [ben.user.id, ben.user.id]);
+    assert.deepEqual(issues.map((i) => i.owner_user_id), [cara.user.id, cara.user.id]);
     for (const client of [a, b, c]) {
-      for (const markup of [ticked, set]) assert.equal(client.doc.issueFor(markup.id)!.owner.userId, ben.user.id);
+      for (const markup of [ticked, set]) {
+        const issue = client.doc.issueFor(markup.id)!;
+        assert.deepEqual([issue.owner.userId, issue.raisedBy.userId], [cara.user.id, ben.user.id]);
+      }
     }
     // Who did each thing is still recorded: the history and the events are Cara's.
     assert.equal(a.doc.get(ticked.id)!.statusHistory![0]!.author, cara.user.id);
     const actors = await dbHandle.db.selectFrom('events').select('actor_id').where('stream_id', '=', fixture.projectId).execute();
     assert.deepEqual([...new Set(actors.map((e) => e.actor_id))], [cara.user.id]);
 
-    // "Whoever raised it" is therefore the markup's author, not whoever set the first status.
+    // The closing list's "whoever raised it" is therefore the markup's author, not the issue's owner.
     const issueId = a.doc.issueFor(set.id)!.id;
     const close = () =>
       rawOp(fixture, 'status.transition', randomUUID(), { issueId, from: 'actioned', to: 'closed', revisionSeenId: fixture.revisionId });
@@ -1584,9 +1588,12 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
     // An admin may link anyone's markup. Who raised the issue stays the author of its first one.
     assert.equal((await submit(ada, link(issueId, adas3!.id))).ok, true);
     assert.equal((await submit(ada, link(adasIssue, bens3.id))).ok, true);
-    const owners = new Map((await storedIssues()).map((i) => [i.id, [i.owner_user_id, (i.record_json as { owner: { userId: string } }).owner.userId]]));
-    assert.deepEqual(owners.get(issueId), [ben.user.id, ben.user.id]);
-    assert.deepEqual(owners.get(adasIssue), [ada.user.id, ada.user.id]);
+    // Ben made both issues, so both are his. Only the one for his own markup counts as raised by him.
+    const stored = new Map(
+      (await storedIssues()).map((i) => [i.id, [i.owner_user_id, (i.record_json as { raisedBy: { userId: string } }).raisedBy.userId]]),
+    );
+    assert.deepEqual(stored.get(issueId), [ben.user.id, ben.user.id]);
+    assert.deepEqual(stored.get(adasIssue), [ben.user.id, ada.user.id]);
     await waitFor(() => !!b.doc.issueFor(adas3!.id), 'Ben to see the link');
     assert.equal(b.doc.raiserOf(adas3!.id)!.userId, ben.user.id);
     assert.equal(b.doc.issueFor(adas4!.id), undefined);
@@ -1991,6 +1998,83 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
       .where('item_kind', 'in', ['issue', 'statusEvent'])
       .execute();
     assert.ok(kinds.length >= 3 && kinds.every((k) => k.lane_id === fixture.laneId));
+  });
+
+  it('gives an issue its maker’s firm and lane, and shows it by them, whoever drew the markup', async () => {
+    const { ada, ben, fixture } = await team();
+    const { db } = dbHandle;
+    const abe = await person('Abe Reviewer');
+    const bea = await person('Bea Reviewer');
+    for (const who of [abe, bea]) await addMember(db, fixture, who.user.id, 'reviewer');
+    // The server has no way to put people in firms yet, so this sets two up by hand: Southbank
+    // sees what Northgate drafts, and not the other way about.
+    const [north, south] = [randomUUID(), randomUUID()];
+    await db
+      .insertInto('parties')
+      .values([
+        { id: north, project_id: fixture.projectId, company_id: null, name: 'Northgate Civil', contract_role: 'lead_consultant' },
+        { id: south, project_id: fixture.projectId, company_id: null, name: 'Southbank Services', contract_role: 'subconsultant' },
+      ])
+      .execute();
+    for (const [firm, people] of [[north, [ada, abe]], [south, [ben, bea]]] as const) {
+      await db.updateTable('project_members').set({ party_id: firm }).where('user_id', 'in', people.map((p) => p.user.id)).execute();
+    }
+    await db.updateTable('lanes').set({ party_visibility_mode: 'custom' }).where('id', '=', fixture.laneId).execute();
+    await db.insertInto('party_visibility').values({ lane_id: fixture.laneId, viewer_party_id: south, owner_party_id: north }).execute();
+    // Drafts only, so that who sees what goes by the firms and not by a release to the lane.
+    await db.updateTable('scopes').set({ auto_release_on_create: false }).where('id', '=', fixture.scopeId).execute();
+
+    const actingFor = (who: Person, firm: string) => ({ userId: who.user.id, partyId: firm, groupId: null });
+    const submitFor = async (who: Person, firm: string, op: Operation) => {
+      const ack = await server.pipeline.submitOperation(op, actingFor(who, firm), undefined, { clientWrite: true });
+      assert.ok(ack.ok, `${op.type}: ${JSON.stringify(!ack.ok && ack.rejection)}`);
+    };
+    const [markupId, issueId] = [randomUUID(), randomUUID()];
+    const style = { stroke: '#d00000', fill: null, width: 2, opacity: 1 };
+    await submitFor(ada, north, rawOp(fixture, 'markup.create', markupId, { scopeId: fixture.scopeId, type: 'rect', content: { style } }));
+    await submitFor(ben, south, rawOp(fixture, 'issue.create', issueId, { scopeId: fixture.scopeId, title: '', status: 'open', markupIds: [markupId] }));
+    await submitFor(ben, south, rawOp(fixture, 'status.transition', randomUUID(), { issueId, from: 'open', to: 'actioned' }));
+    // A later version stays the owner's, whoever makes it.
+    await submitFor(bea, south, rawOp(fixture, 'issue.patch', issueId, { checked: true }, { checked: 0 }));
+
+    const [row] = await storedIssues();
+    assert.deepEqual(
+      [row!.owner_user_id, row!.owner_party_id, row!.owner_group_id, row!.origin_lane_id],
+      [ben.user.id, south, null, fixture.laneId],
+    );
+    const record = row!.record_json as { owner: unknown; raisedBy: unknown };
+    assert.deepEqual([record.owner, record.raisedBy], [actingFor(ben, south), actingFor(ada, north)]);
+
+    const audience = async (itemId: string) => {
+      const rows = await db
+        .selectFrom('item_access')
+        .select(['version_rev', 'lane_id', 'kind', 'owner_party_id'])
+        .where('item_id', '=', itemId)
+        .orderBy('version_rev', 'asc')
+        .execute();
+      return rows.map((r) => [r.version_rev, r.lane_id, r.kind, r.owner_party_id]);
+    };
+    assert.deepEqual(await audience(markupId), [[1, fixture.laneId, 'internal', north]]);
+    // Made, numbered and ticked: three versions.
+    assert.deepEqual(await audience(issueId), [1, 2, 3].map((rev) => [rev, fixture.laneId, 'internal', south]));
+
+    /** Whether this person sees the markup, and the issue, by row-level security alone. */
+    const sees = async (who: Person) => {
+      const client = await dbHandle.pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query(`SELECT set_config('app.user_id', $1, true)`, [who.user.id]);
+        await client.query(`SET LOCAL ROLE ${READER_ROLE}`);
+        const count = async (table: string, id: string) => (await client.query(`SELECT 1 FROM ${table} WHERE id = $1`, [id])).rowCount;
+        return [await count('markups', markupId), await count('issues', issueId)];
+      } finally {
+        await client.query('ROLLBACK').catch(() => undefined);
+        client.release();
+      }
+    };
+    // The maker's firm sees the issue. The markup's author and their firm see only the markup.
+    for (const who of [ben, bea]) assert.deepEqual(await sees(who), [1, 1], who.user.name);
+    for (const who of [ada, abe]) assert.deepEqual(await sees(who), [1, 0], who.user.name);
   });
 
   it('gives one markup one issue when two people set its first status at once', async () => {

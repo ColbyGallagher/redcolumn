@@ -213,13 +213,13 @@ export function computeItemAudiences(meta: ItemMeta): ItemAudiences {
     if (meta.draftVisibility === 'lane') {
       pushAccess(rev, meta.originLaneId, 'internal', meta.owner.partyId);
     } else {
-      // Private draft: visible only to author and assigned checkers until released (or made lane-shared).
+      // Private draft: visible only to its owner and assigned checkers until released (or made lane-shared).
       pushDraft(rev, { kind: 'user', id: meta.owner.userId });
       for (const checker of meta.assignedCheckers) {
         pushDraft(rev, checker);
       }
       // Once released from the origin lane, or auto-released to the origin lane, the released version is
-      // visible to the origin lane too (still keeping unreleased later drafts private to author+checkers).
+      // visible to the origin lane too (still keeping unreleased later drafts private to owner+checkers).
       const originReleases = own(meta.releasesByLane, meta.originLaneId) ?? [];
       if (originReleases.some((r) => r.rev === rev)) {
         pushAccess(rev, meta.originLaneId, 'released', meta.owner.partyId);

@@ -1,4 +1,3 @@
-import type { Actor } from '@nb/ops';
 import {
   own,
   type ActionKind,
@@ -194,12 +193,22 @@ export function effectiveRolesForMember(
   return roles;
 }
 
-/** Whether `grantScope` covers a target with `owner` and `originLaneId` for `member`. */
+/** What of an item says whom a grant's scope or a closing list is about. */
+export type ScopeTarget = Pick<ItemMeta, 'owner' | 'originLaneId' | 'authorUserId'>;
+
+/**
+ * Whose own an item is, for the `own` grant scope and the `author` closer. For an issue this is
+ * whoever raised it (its markup's author), not its owner. That is deliberate: these rights stay
+ * with the markup's author, and are to become configurable in the permission settings.
+ */
+const ownRightsUserId = (target: ScopeTarget): string => target.authorUserId ?? target.owner.userId;
+
+/** Whether `grantScope` covers `target` for `member`. */
 export function scopeCoversTarget(
   grantScope: GrantScope | undefined,
   member: ProjectMember,
   memberLaneIds: readonly string[],
-  target: { owner: Actor; originLaneId: string },
+  target: ScopeTarget,
 ): boolean {
   if (!grantScope) return false;
   switch (grantScope) {
@@ -212,7 +221,7 @@ export function scopeCoversTarget(
     case 'group':
       return target.owner.groupId !== null && member.groupIds.includes(target.owner.groupId);
     case 'own':
-      return member.userId === target.owner.userId;
+      return member.userId === ownRightsUserId(target);
   }
 }
 
@@ -238,7 +247,7 @@ export function matchesCloserRef(
 ): boolean {
   switch (ref.kind) {
     case 'author':
-      return member.userId === issueMeta.owner.userId;
+      return member.userId === ownRightsUserId(issueMeta);
     case 'assignee':
       return issueMeta.assigneeUserId !== undefined && issueMeta.assigneeUserId !== null && member.userId === issueMeta.assigneeUserId;
     case 'designer': {

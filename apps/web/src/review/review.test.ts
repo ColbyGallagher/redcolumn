@@ -306,7 +306,10 @@ test('a reviewer’s issue and links name only markups of a comment that the ser
 
   // Ada's markups join as her one comment, and Ben's as his to edit. Cara's is neither.
   ben.doc.update('cloud', { checked: true });
-  assert.deepEqual(issues().map((i) => [[...i.markupIds].sort(), i.owner.userId]), [[['arrow', 'bens', 'cloud'], 'ada']]);
+  assert.deepEqual(
+    issues().map((i) => [[...i.markupIds].sort(), i.raisedBy.userId, i.owner.userId]),
+    [[['arrow', 'bens', 'cloud'], 'ada', 'ben']],
+  );
 
   // Ben's own comment, to which Ada then adds a markup: the issue is his, the markup is not.
   ben.doc.add(rectangle('base', 'ben', { groupId: 'g2' }));
@@ -411,10 +414,32 @@ test('an issue is raised by its markup’s author, whoever sets the first status
     [raisedBy(ben.doc, 'adas'), raisedBy(ada.doc, 'bens')],
     ['Ada Admin', 'Ben Reviewer'],
   );
+  // Each issue belongs to whoever made it, which is not who it shows as raised by.
+  assert.deepEqual(['adas', 'bens'].map((id) => ben.inner.issueFor(id)!.owner.userId), ['ben', 'ada']);
   assert.equal(mayChooseStatus(ben.doc, ['bens'], 'closed'), true, 'raised by Ben, though Ada set its status');
   assert.equal(mayChooseStatus(ben.doc, ['adas'], 'closed'), false, 'raised by Ada, though Ben ticked it');
   await ben.doc.destroy();
   await ada.doc.destroy();
+});
+
+test('a markup joins a comment’s issue for whoever raised the issue, not for its owner', async () => {
+  const server = statusServer();
+  const ben = await serverDocument(server, 'ben', 'reviewer');
+  const cara = await serverDocument(server, 'cara', 'reviewer');
+  cara.doc.add(rectangle('caras', 'cara', { groupId: 'g1' }));
+  const issue = () => Object.values(server.state.issues)[0]!;
+
+  // Ben ticks Cara's comment, so the issue is his, raised by her.
+  ben.doc.update('caras', { checked: true });
+  assert.deepEqual([issue().owner.userId, issue().raisedBy.userId], ['ben', 'cara']);
+  // As on the server, the right to add to it is hers: his own markup in the group is not linked.
+  ben.doc.add(rectangle('bens', 'ben', { groupId: 'g1' }));
+  ben.doc.update('bens', { status: 'actioned' });
+  assert.deepEqual(issue().markupIds, ['caras']);
+  cara.doc.add(rectangle('caras2', 'cara', { groupId: 'g1' }));
+  cara.doc.update('caras2', { status: 'open' });
+  assert.deepEqual(issue().markupIds, ['caras', 'caras2']);
+  for (const client of [ben, cara]) await client.doc.destroy();
 });
 
 test('a comment with a markup the person cannot link can be unticked', async () => {

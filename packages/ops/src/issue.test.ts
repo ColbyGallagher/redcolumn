@@ -13,17 +13,19 @@ test('a new issue has no number yet and starts with its status in the creator’
   assert.deepEqual(s.laneStatus.i1, { laneA: { status: 'open', eventId: null } });
 });
 
-test('an issue is raised by the author of the first markup it is made for, whoever makes it', () => {
-  const drawn = applyAll(emptyState(), [op('markup.create', 'm1', { scopeId: 's', type: 'rect', content: { style: STYLE } })], ctx('bob'));
+test('an issue is owned by whoever makes it, and raised by the author of the first markup it is made for', () => {
+  const bob = { userId: 'bob', partyId: 'partyB', groupId: 'teamB' };
+  const drawn = applyAll(emptyState(), [op('markup.create', 'm1', { scopeId: 's', type: 'rect', content: { style: STYLE } })], { ...ctx('bob'), actor: bob });
   const make = (markupIds: string[]) =>
     applyAll(drawn, [op('issue.create', 'i1', { scopeId: 's', title: 't', status: 'open', markupIds })], ctx('ann')).issues.i1!;
   const issue = make(['m1']);
-  assert.equal(issue.owner.userId, 'bob');
-  assert.equal(issue.openedBy.userId, 'ann');
-  // A markup not known here is passed over. With no markup at all, it is whoever made the issue.
-  assert.equal(make(['unseen', 'm1']).owner.userId, 'bob');
-  assert.equal(make(['unseen']).owner.userId, 'ann');
-  assert.equal(make([]).owner.userId, 'ann');
+  // The owner is its maker, with the firm and team they acted for, not those of the markup's author.
+  assert.deepEqual(issue.owner, { userId: 'ann', partyId: 'partyA', groupId: null });
+  assert.deepEqual(issue.raisedBy, bob);
+  // A markup not known here is passed over. With no markup at all, it is raised by its maker.
+  assert.equal(make(['unseen', 'm1']).raisedBy.userId, 'bob');
+  assert.equal(make(['unseen']).raisedBy.userId, 'ann');
+  assert.equal(make([]).raisedBy.userId, 'ann');
 });
 
 test('an issue must start with one of the project’s statuses', () => {

@@ -351,7 +351,7 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses {
 
   raisedBy(markupId: string): string | null {
     const issue = this.inner.issueFor(markupId);
-    return issue ? (this.names.get(issue.owner.userId) ?? msg('Unknown user')) : null;
+    return issue ? (this.names.get(issue.raisedBy.userId) ?? msg('Unknown user')) : null;
   }
 
   mayTick(): boolean {

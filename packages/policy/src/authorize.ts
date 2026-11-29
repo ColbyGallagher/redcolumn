@@ -8,6 +8,7 @@ import {
   matchesSubject,
   scopeCoversTarget,
   transitionMatches,
+  type ScopeTarget,
 } from './grants.ts';
 import { validateProcess, type ValidationIssue } from './validator.ts';
 import { canMemberAccessDocumentSet, memberLaneIds, metaOf, visibleVersionForMember } from './visibility.ts';
@@ -177,7 +178,7 @@ function hasScopedGrant(
   action: Grant['action'],
   member: ProjectMember,
   lanes: readonly string[],
-  target: { owner: ItemMeta['owner']; originLaneId: string },
+  target: ScopeTarget,
 ): boolean {
   return grants.some((g) => g.action === action && scopeCoversTarget(g.scope, member, lanes, target));
 }
