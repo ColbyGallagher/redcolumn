@@ -17,6 +17,13 @@ export interface SessionInfo {
   user: UserProfile;
 }
 
+/**
+ * A request may name who it is made for, by user id. One whose session is someone else's is
+ * refused: the cookie is shared by every window of a browser, and can change between a window
+ * learning who is signed in and its request arriving.
+ */
+export const EXPECTED_USER_HEADER = 'x-redcolumn-user';
+
 /** How often a session's last_seen_at is refreshed while it is in use. */
 const LAST_SEEN_RESOLUTION_MS = 60_000;
 

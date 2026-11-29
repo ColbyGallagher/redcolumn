@@ -562,6 +562,77 @@ describe('document uploads & PDF inspection (Postgres 17)', { skip: !DATABASE_UR
     cookie = await login(baseUrl, 'reviewer@harbour.example', 'fictional-password-42');
   });
 
+  it('refuses a request made for one person when the cookie is another, before keeping anything of it', async () => {
+    const other = await createLocalUser(dbHandle.db, {
+      email: 'drafter@harbour.example',
+      name: 'Sam Okafor',
+      password: 'fictional-password-43',
+      role: 'user',
+    });
+    await dbHandle.db
+      .insertInto('project_members')
+      .values({ project_id: projectId, user_id: other.id, party_id: null, state: 'active' })
+      .execute();
+    const otherCookie = await login(baseUrl, 'drafter@harbour.example', 'fictional-password-43');
+    const meOf = async (sessionCookie: string) =>
+      ((await (await fetch(`${baseUrl}/auth/me`, { headers: { cookie: sessionCookie } })).json()) as { user: { id: string } }).user.id;
+    const mine = await meOf(cookie);
+    const pdf = buildPdfBytes([{ width: 612, height: 792 }]);
+    const uploads = `${baseUrl}/api/projects/${projectId}/uploads`;
+    const create = (sessionCookie: string, expected: string | null) =>
+      fetch(uploads, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          cookie: sessionCookie,
+          origin: baseUrl,
+          ...(expected === null ? {} : { 'x-redcolumn-user': expected }),
+        },
+        body: JSON.stringify({ filename: 'S-200.pdf', totalBytes: pdf.byteLength, expectedSha256: sha256Hex(pdf) }),
+      });
+    const refused = async (res: Response) => {
+      assert.equal(res.status, 409);
+      assert.deepEqual(await res.json(), { error: 'user_changed' });
+    };
+    const count = async () => Number((await dbHandle.pool.query('SELECT count(*) AS n FROM document_uploads')).rows[0].n);
+
+    await refused(await create(otherCookie, mine));
+    await refused(await create(otherCookie, 'anonymous'));
+    assert.equal(await count(), 0);
+
+    const started = await create(cookie, mine);
+    assert.equal(started.status, 201);
+    const { uploadId } = (await started.json()) as { uploadId: string };
+
+    // Neither the bytes nor the issue of it can go in under the other's session.
+    const chunk = (sessionCookie: string) =>
+      fetch(`${uploads}/${uploadId}/chunks`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/octet-stream', 'x-upload-offset': '0', 'x-redcolumn-user': mine, cookie: sessionCookie, origin: baseUrl },
+        body: toBody(pdf),
+      });
+    await refused(await chunk(otherCookie));
+    const status = async () =>
+      (await (await fetch(`${uploads}/${uploadId}`, { headers: { cookie } })).json()) as { receivedBytes: number; state: string };
+    assert.equal((await status()).receivedBytes, 0);
+    assert.equal((await chunk(cookie)).status, 200);
+    await refused(
+      await fetch(`${uploads}/${uploadId}/complete`, { method: 'POST', headers: { 'x-redcolumn-user': mine, cookie: otherCookie, origin: baseUrl } }),
+    );
+    assert.equal((await status()).state, 'uploading');
+
+    // Reads and signing out are held to it too, and the other's session is left as it was.
+    await refused(await fetch(`${baseUrl}/api/sessions`, { headers: { cookie: otherCookie, 'x-redcolumn-user': mine } }));
+    await refused(
+      await fetch(`${baseUrl}/auth/logout`, { method: 'POST', headers: { cookie: otherCookie, 'x-redcolumn-user': mine, origin: baseUrl } }),
+    );
+    assert.equal(await meOf(otherCookie), other.id);
+
+    // With no session the route answers as to anyone signed out, and naming nobody changes nothing.
+    assert.equal((await fetch(`${baseUrl}/api/sessions`, { headers: { 'x-redcolumn-user': mine } })).status, 401);
+    assert.equal((await create(otherCookie, null)).status, 201);
+  });
+
   it('uploads a multi-page PDF in chunks, resumes after a cut connection, and extracts real PDFium metadata', async () => {
     const pdf = buildPdfBytes([
       { width: 612, height: 792, rotation: 0 },

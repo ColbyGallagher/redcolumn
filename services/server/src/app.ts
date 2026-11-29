@@ -9,6 +9,7 @@ import type { Logger } from 'pino';
 import {
   authenticateLocalUser,
   createSession,
+  EXPECTED_USER_HEADER,
   extractSessionToken,
   formatClearSessionCookie,
   formatSessionCookie,
@@ -125,6 +126,16 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
         return reply.code(403).send({ error: 'origin_not_allowed' });
       }
     }
+  });
+
+  // Checked before a body is read, so nothing sent for one person is kept under another.
+  app.addHook('onRequest', async (request, reply) => {
+    const expected = request.headers[EXPECTED_USER_HEADER];
+    if (expected === undefined) return;
+    const token = extractSessionToken(request.headers, config.sessionCookieName);
+    const session = token ? await lookupSession(db, token) : null;
+    // With no session, each route answers as it does anyone signed out.
+    if (session && session.user.id !== expected) return reply.code(409).send({ error: 'user_changed' });
   });
 
   app.get('/healthz', async () => ({ ok: true }));
