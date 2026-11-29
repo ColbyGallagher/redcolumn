@@ -1,6 +1,7 @@
 // The signed-in person changing in one browser, against a real redcolumn server: an open server
-// document, one still downloading, an upload under way, and a second window, with and without word
-// from the other. Nothing of one person's may be shown to, sent as or recorded against another.
+// document, signing out from the side panel, one still downloading, an upload under way, and a
+// second window, with and without word from the other. Nothing of one person's may be shown to,
+// sent as or recorded against another.
 // Skipped unless E2E_SERVER_URL names a server; see server-documents.spec.ts for how to run it.
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type BrowserContext, type Page, type Route, type WebSocketRoute } from '@playwright/test';
@@ -46,22 +47,24 @@ async function newWindow(context: BrowserContext, errors: string[], who: string)
 
 const panel = (page: Page) => page.locator('.panel.side .server-projects');
 const projectRow = (page: Page, project: string) => panel(page).locator('.server-project-row', { hasText: project });
-const documents = (page: Page, project: string) => panel(page).getByRole('region', { name: `Documents in ${project}` });
+/** The overview or a project's view, in the main area. */
+const view = (page: Page) => page.locator('.server-view');
+const documents = (page: Page, project: string) => view(page).getByRole('region', { name: `Documents in ${project}` });
 const documentItem = (page: Page, project: string, number: string) => documents(page, project).locator('li.server-document', { hasText: number });
-const docTab = (page: Page, name: string) => page.locator('.doc-tab', { hasText: name });
+const docTab = (page: Page, name: string) => page.locator('.doc-tab:not(.view-tab)', { hasText: name });
+const viewTabs = (page: Page) => page.locator('.doc-tab.view-tab');
 const synced = (page: Page) => page.locator('.sync-status[data-sync-state="synced"]');
 /** Every open document's tab; with none, the strip shows a placeholder. */
-const openTabs = (page: Page) => page.locator('.doc-tab:not(.empty)');
+const openTabs = (page: Page) => page.locator('.doc-tab:not(.empty):not(.view-tab)');
 const signedInNote = (page: Page, email: string) => panel(page).locator('.rc-note', { hasText: email });
 
 const markups = (page: Page): Promise<Markup[]> =>
   page.evaluate(() => JSON.parse(JSON.stringify(window.__nb.tools.store?.all() ?? [])) as Markup[]);
 const authors = async (page: Page) => (await markups(page)).map((m) => m.author).sort();
 
+/** Shows a project's view, from its row in the side panel. */
 async function openProject(page: Page, project: string): Promise<void> {
-  const row = projectRow(page, project);
-  await expect(row).toBeVisible();
-  if ((await row.getAttribute('aria-expanded')) !== 'true') await row.click();
+  await projectRow(page, project).click();
   await expect(documents(page, project)).toBeVisible();
 }
 
@@ -161,7 +164,7 @@ async function setUp(browser: Browser, errors: string[]) {
     .getByTestId('add-pdf-input')
     .setInputFiles({ name: 'A-101.pdf', mimeType: 'application/pdf', buffer: await drawingPdf('GROUND FLOOR PLAN  A-101') });
   await expect(documentItem(page, project, 'A-101').getByRole('button', { name: 'Open' })).toBeVisible({ timeout: 30_000 });
-  await panel(page).getByRole('button', { name: 'Members', exact: true }).click();
+  await view(page).getByRole('button', { name: 'Members', exact: true }).click();
   const members = page.getByRole('dialog', { name: 'Members' });
   await members.locator('.review-invite-form select').selectOption('reviewer');
   await members.getByRole('button', { name: 'Create invite link' }).click();
@@ -259,6 +262,79 @@ test("an open document, and what it has not sent, stay with the person who opene
   await context.close();
 });
 
+test('signing out from the side panel locks open documents, keeps what is unsent, and only its author gets them back', async ({ browser }, info) => {
+  test.skip(!SERVER, 'E2E_SERVER_URL is not set');
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  const { project, ada, adaName, ben, context, page, sockets } = await setUp(browser, errors);
+  const signOut = async () => {
+    await panel(page).getByRole('button', { name: 'Sign out' }).click();
+    await expect(panel(page)).toContainText('Sign in to see your server projects.');
+  };
+  const locked = page.locator('.sync-status[data-sync-state="signed-out"]');
+
+  // A change drawn offline is unsent when the admin signs out with the document in front.
+  await openDrawing(page, project);
+  await sockets.cut(true);
+  await expect(synced(page)).toHaveCount(0);
+  await drawRectangle(page, [0.3, 0.3], [0.45, 0.45]);
+  await expect(page.locator('.sync-status-main')).toContainText('pending');
+  await signOut();
+
+  // The document locks, the project's view tab closes, and nothing more can be drawn.
+  await expect(locked).toBeVisible();
+  await expect(docTab(page, 'A-101')).toHaveAttribute('aria-selected', 'true');
+  await expect(viewTabs(page)).toHaveCount(0);
+  await drawRectangle(page, [0.55, 0.55], [0.7, 0.7]);
+  expect(await markups(page)).toHaveLength(1);
+  await page.screenshot({ path: info.outputPath('sidebar-signed-out.png') });
+
+  // The same person: the tab they had reconnects, and sends what it held.
+  sockets.sent.length = 0;
+  await sockets.cut(false);
+  await signInFromPanel(page, ada);
+  await expect(docTab(page, 'A-101')).toHaveCount(1);
+  await expect(synced(page)).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => authors(page)).toEqual([adaName]);
+  await expect.poll(() => sockets.sent.filter((frame) => frame.type === 'send').length).toBeGreaterThan(0);
+
+  // Signed out again from behind the project's view, with another change unsent.
+  await sockets.cut(true);
+  await expect(synced(page)).toHaveCount(0);
+  await drawRectangle(page, [0.2, 0.65], [0.3, 0.75]);
+  await expect(page.locator('.sync-status-main')).toContainText('pending');
+  await openProject(page, project);
+  await signOut();
+  await expect(view(page)).toHaveCount(0);
+  await expect(docTab(page, 'A-101')).toHaveAttribute('aria-selected', 'true');
+  await expect(locked).toBeVisible();
+
+  // Someone else: the document closes before anything is shown to them, and nothing of it is sent.
+  sockets.sent.length = 0;
+  await sockets.cut(false);
+  await signInFromPanel(page, ben);
+  await expect(openTabs(page)).toHaveCount(0);
+  await expect(viewTabs(page)).toHaveCount(0);
+  await expect(page.locator('.sync-status')).toHaveCount(0);
+  await expect(page.getByText('Someone else signed in, so the server documents open here were closed.')).toBeVisible();
+  await page.waitForTimeout(1000);
+  expect(sockets.sent.filter((frame) => frame.type === 'send')).toHaveLength(0);
+  await openDrawing(page, project);
+  await expect.poll(() => authors(page)).toEqual([adaName]);
+
+  // What was unsent was kept for its author, and goes as theirs once they open the drawing again.
+  await signOut();
+  await signInFromPanel(page, ada);
+  await expect(openTabs(page)).toHaveCount(0);
+  await openDrawing(page, project);
+  await expect.poll(() => authors(page), { timeout: 30_000 }).toEqual([adaName, adaName]);
+  await expect(synced(page)).toBeVisible();
+  await expect(page.locator('.sync-rejected-toggle')).toHaveCount(0);
+
+  expect(errors, errors.join('\n')).toEqual([]);
+  await context.close();
+});
+
 test('a revision still downloading, and a PDF still uploading, do not carry over to the next person', async ({ browser }) => {
   test.skip(!SERVER, 'E2E_SERVER_URL is not set');
   test.setTimeout(180_000);
@@ -344,7 +420,7 @@ for (const told of [true, false]) {
 
     const second = await newWindow(context, errors, 'window that switches');
     await second.goto(`${SERVER}/`);
-    await second.getByRole('button', { name: 'Sign out' }).click();
+    await second.locator('.connect-card').getByRole('button', { name: 'Sign out' }).click();
     await signInOnStart(second, ben);
     sockets.sent.length = 0;
     // Told, it closes at once, with no connection. Not told, it finds out when it reconnects.
@@ -361,7 +437,7 @@ for (const told of [true, false]) {
     await second.keyboard.press('Control+w');
 
     // The admin signs in again: the markup is sent, as theirs.
-    await second.getByRole('button', { name: 'Sign out' }).click();
+    await panel(second).getByRole('button', { name: 'Sign out' }).click();
     await signInOnStart(second, ada);
     await openDrawing(second, project);
     await expect.poll(() => authors(second), { timeout: 30_000 }).toEqual([adaName]);

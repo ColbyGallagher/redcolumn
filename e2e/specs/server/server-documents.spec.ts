@@ -48,13 +48,12 @@ async function newPerson(browser: Browser, errors: string[], who: string): Promi
 const markups = (page: Page): Promise<Markup[]> =>
   page.evaluate(() => JSON.parse(JSON.stringify(window.__nb.tools.store.all())) as Markup[]);
 
-/** The documents of the project open in the Projects panel. */
+/** The documents of the project whose view is in the main area. */
 const documentsList = (page: Page) => page.getByRole('region', { name: /^Documents in / });
 
+/** Shows a project's view, from its row in the Projects panel. */
 async function openProjectDocuments(page: Page, project: string): Promise<void> {
-  const row = page.locator('.server-project-row', { hasText: project });
-  await expect(row).toBeVisible();
-  if ((await row.getAttribute('aria-expanded')) !== 'true') await row.click();
+  await page.locator('.server-project-row', { hasText: project }).click();
   await expect(documentsList(page)).toBeVisible();
 }
 
@@ -248,6 +247,9 @@ test('two people work on one server document', async ({ browser }, info) => {
   // A local file opened in the same app keeps every command.
   await ben.keyboard.press('Control+w');
   await expect(ben.locator('.sync-status')).toHaveCount(0);
+  // The project's view took the closed drawing's place; closing it leaves the start screen.
+  await expect(documentsList(ben)).toBeVisible();
+  await ben.keyboard.press('Control+w');
   const chooser = ben.waitForEvent('filechooser');
   await ben.getByRole('button', { name: 'Open a local file', exact: true }).click();
   await (await chooser).setFiles({ name: 'site-notes.pdf', mimeType: 'application/pdf', buffer: await drawingPdf() });

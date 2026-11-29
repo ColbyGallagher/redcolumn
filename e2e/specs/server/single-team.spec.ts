@@ -57,13 +57,12 @@ async function newPerson(browser: Browser, errors: string[], who: string): Promi
   return page;
 }
 
-/** The documents of the project open in the Projects panel. */
+/** The documents of the project whose view is in the main area. */
 const documentsList = (page: Page) => page.getByRole('region', { name: /^Documents in / });
 
+/** Shows a project's view, from its row in the Projects panel. */
 async function openProjectDocuments(page: Page, project: string): Promise<void> {
-  const row = page.locator('.server-project-row', { hasText: project });
-  await expect(row).toBeVisible();
-  if ((await row.getAttribute('aria-expanded')) !== 'true') await row.click();
+  await page.locator('.server-project-row', { hasText: project }).click();
   await expect(documentsList(page)).toBeVisible();
 }
 
