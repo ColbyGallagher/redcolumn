@@ -103,6 +103,9 @@ export class ServerClientError extends Error {
   }
 }
 
+/** Names who a request is made for; the server refuses it when the cookie is someone else's. */
+export const EXPECTED_USER_HEADER = 'x-redcolumn-user';
+
 type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
 export interface ServerClient {

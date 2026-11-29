@@ -13,6 +13,7 @@ import type { Tool } from '../markup/MarkupTools.ts';
 import { ServerClientError } from '../connect/client.ts';
 import { applyFacetPolicy, facetOfCommand, facetOfTool, hiddenRibbonTabs, listedCommandIds, panelUnavailable, toolsFor } from './facetUi.ts';
 import { hasFacet, hasFileSteps, hasYjs, isSynced, requireFileSteps, type FacetName } from './facets.ts';
+import { HeldDocuments } from './heldDocuments.ts';
 import { MissingFacetError, ReviewDocument, type ReviewTransport } from './ReviewDocument.ts';
 import { isTicked, mayChooseStatus, mayTick, raisedBy, temporaryId } from './statusUi.ts';
 import { canRetry } from './syncText.ts';
@@ -118,21 +119,151 @@ test('a server document offers no optional facet and the app hides what needs on
   await doc.destroy();
 });
 
-test('a document whose session is ended here sends nothing more, and says it is signed out', async () => {
-  const server = new FakeSyncServer();
+/** Ada's document with a markup she drew while offline, so it is still unsent. */
+async function withUnsent(server: FakeSyncServer) {
   const ada = await serverDocument(server, 'ada', 'project_admin');
-  const ben = await serverDocument(server, 'ben', 'reviewer');
+  await ada.inner.disconnect();
+  ada.doc.add(rectangle('unsent', 'ada'));
+  assert.ok(ada.doc.sync.pendingCount > 0);
+  return ada;
+}
+
+const onServer = (server: FakeSyncServer) => Object.keys(server.state.markups).sort();
+
+test('once its session ends a document takes no more edits, and sends nothing until it carries on', async () => {
+  const server = new FakeSyncServer();
+  const ada = await withUnsent(server);
   let changes = 0;
   ada.doc.subscribeStatus(() => (changes += 1));
   ada.doc.endSession();
   assert.equal(ada.doc.sessionEnded, true);
   assert.ok(changes > 0);
-  ada.doc.add(rectangle('m1', 'ada'));
+  const pending = ada.doc.sync.pendingCount;
+
+  // Whoever is at the window now may not be Ada, so nothing more is added as hers.
+  assert.equal(ada.doc.readOnly, true);
+  ada.doc.add(rectangle('someone-else', 'ada'));
+  ada.doc.update('unsent', { comment: 'Not hers' });
+  ada.doc.remove(['unsent']);
+  ada.doc.setReadOnly(false);
+  assert.equal(ada.doc.readOnly, true, 'asking does not unlock it');
+  assert.deepEqual(await ada.doc.undo(), { ok: false, reason: 'forbidden' });
+  assert.equal(ada.doc.sync.pendingCount, pending);
+  assert.equal(ada.doc.get('unsent')!.comment, undefined);
   await new Promise((resolve) => setTimeout(resolve, 20));
-  assert.equal(ben.doc.get('m1'), undefined);
-  assert.equal(ada.doc.sync.pendingCount > 0, true);
+  assert.deepEqual(onServer(server), []);
+
+  await ada.doc.resumeSession();
+  assert.equal(ada.doc.sessionEnded, false);
+  assert.equal(ada.doc.readOnly, false);
+  await until(() => onServer(server).length === 1, 'the unsent markup to be sent');
+  assert.deepEqual(onServer(server), ['unsent']);
   await ada.doc.destroy();
-  await ben.doc.destroy();
+  await ada.doc.resumeSession();
+});
+
+test("a socket's ended session locks the document too, and a viewer stays read-only on carrying on", async () => {
+  const server = new FakeSyncServer();
+  let end!: () => void;
+  const transport = server.createTransport({ userId: 'vic', partyId: null, groupId: null });
+  const inner = await SyncDocument.open({
+    streamId: 'doc-1', projectStreamId: 'project-1', scopeId: 'scope-1', revisionId: 'revision-1', pages: ['page-1'],
+    actor: { userId: 'vic', partyId: null, groupId: null }, transport, persistence: false,
+  });
+  const info = { projectName: 'Wharf Pavilion', documentTitle: 'S-101.pdf', documentNumber: 'S-101', revisionLabel: '1', userId: 'vic', userName: 'Vic', role: 'viewer' as const, statuses: STATUSES, rules: RULES.viewer };
+  const doc = new ReviewDocument(inner, { ...quietTransport, onSessionEnded: (listener) => ((end = listener), () => {}) }, info, new Map());
+  await inner.connect();
+  end();
+  assert.equal(doc.sessionEnded, true);
+  await doc.resumeSession();
+  assert.equal(doc.readOnly, true);
+  await doc.destroy();
+});
+
+test('closing loses changes only when something is unsent and is not saved on this device', async () => {
+  const server = new FakeSyncServer();
+  const clean = await serverDocument(server, 'ben', 'reviewer');
+  assert.equal(await clean.doc.wouldLoseChanges(), false);
+  const ada = await withUnsent(server);
+  assert.equal(await ada.doc.wouldLoseChanges(), true);
+  assert.equal(ada.doc.holdsOnlyCopy, true, 'what closing or reloading the window asks about');
+  ada.doc.keptOnDevice = true;
+  assert.equal(await ada.doc.wouldLoseChanges(), false);
+  assert.equal(ada.doc.holdsOnlyCopy, false);
+  assert.equal(clean.doc.holdsOnlyCopy, false);
+  await clean.doc.destroy();
+  await ada.doc.destroy();
+});
+
+test('two documents held for one revision are both kept', async () => {
+  const server = new FakeSyncServer();
+  const first = await withUnsent(server);
+  const second = await withUnsent(server);
+  assert.equal(first.doc.key, second.doc.key);
+  const held = new HeldDocuments();
+  await held.retire(first.doc);
+  await held.retire(second.doc);
+  assert.equal(held.take(first.doc.key), first.doc);
+  assert.equal(held.holdsChanges, true, 'the other is still held');
+  assert.equal(held.take(first.doc.key), second.doc);
+  assert.equal(held.holdsChanges, false);
+  await first.doc.destroy();
+  await second.doc.destroy();
+});
+
+test("a put-away document whose unsent changes are on the device is closed, and they stay under its author's key", async () => {
+  const server = new FakeSyncServer();
+  const device = new MemorySyncPersistence();
+  const transport = server.createTransport({ userId: 'ada', partyId: null, groupId: null });
+  const options = {
+    key: 'https://server.example|ada|doc-1:revision-1', streamId: 'doc-1', projectStreamId: 'project-1', scopeId: 'scope-1', revisionId: 'revision-1',
+    pages: ['page-1'], actor: { userId: 'ada', partyId: null, groupId: null }, persistence: device,
+  };
+  const inner = await SyncDocument.open({ ...options, transport });
+  const info = { projectName: 'Wharf Pavilion', documentTitle: 'S-101.pdf', documentNumber: 'S-101', revisionLabel: '1', userId: 'ada', userName: 'Ada Admin', role: 'reviewer' as const, statuses: STATUSES, rules: RULES.reviewer };
+  const doc = new ReviewDocument(inner, quietTransport, info, new Map());
+  doc.keptOnDevice = true;
+  // Offline: never connected.
+  doc.add(rectangle('unsent', 'ada'));
+  const held = new HeldDocuments();
+  assert.equal(await held.retire(doc), 'closed');
+  assert.equal(doc.closing, true);
+  assert.equal(held.holdsChanges, false);
+  assert.equal(held.take(options.key), null);
+  assert.ok((await device.load(options.key))!.pending.length > 0);
+  assert.deepEqual(onServer(server), []);
+});
+
+test('a put-away document holding the only copy of unsent changes is kept, and sends them when it carries on', async () => {
+  const server = new FakeSyncServer();
+  const ada = await withUnsent(server);
+  const held = new HeldDocuments();
+  assert.equal(await held.retire(ada.doc), 'held');
+  assert.equal(ada.doc.closing, false);
+  assert.equal(ada.doc.sessionEnded, true);
+  assert.equal(held.holdsChanges, true);
+  assert.deepEqual(onServer(server), []);
+
+  // Its author is signed in again.
+  await ada.doc.resumeSession();
+  await until(() => !held.holdsChanges, 'the changes to be sent and the document closed');
+  assert.deepEqual(onServer(server), ['unsent']);
+  assert.equal(ada.doc.closing, true);
+});
+
+test('a held document taken back is the caller\'s, and is not closed behind their back', async () => {
+  const server = new FakeSyncServer();
+  const ada = await withUnsent(server);
+  const held = new HeldDocuments();
+  await held.retire(ada.doc);
+  assert.equal(held.take('another key'), null);
+  assert.equal(held.take(ada.doc.key), ada.doc);
+  assert.equal(held.holdsChanges, false);
+  await ada.doc.resumeSession();
+  await until(() => onServer(server).length === 1 && ada.doc.sync.pendingCount === 0, 'the changes to be sent');
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(ada.doc.closing, false);
+  await ada.doc.destroy();
 });
 
 test('every command and measuring tool in the facet tables exists', () => {
@@ -905,6 +1036,23 @@ test('an edit the server cannot store is set aside, and later edits carry on', a
   assert.equal(doc.get('broken'), undefined);
   assert.deepEqual(Object.keys(server.state.markups), ['fine']);
   await doc.destroy();
+});
+
+test('an upload keeps its place on the server when the session ends part-way', async () => {
+  const api = uploadServer();
+  let signedOut = false;
+  let chunks = 0;
+  const fetchImpl = async (url: string, init: RequestInit = {}) => {
+    if (url.endsWith('/chunks') && ++chunks === 2) signedOut = true;
+    if (signedOut) return new Response(JSON.stringify({ error: 'unauthenticated' }), { status: 401 });
+    return api.fetchImpl(url, init);
+  };
+  const attempt = {};
+  await assert.rejects(uploadPdf('p1', pdfFile(), { fetchImpl, wait: async () => {}, attempt }), (err: unknown) => err instanceof ServerClientError && err.status === 401);
+  signedOut = false;
+  await uploadPdf('p1', pdfFile(), { fetchImpl, wait: async () => {}, attempt });
+  assert.equal(api.created(), 1, 'the same upload session');
+  assert.deepEqual(api.received, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
 });
 
 test('an upload the server refuses is not retried', async () => {

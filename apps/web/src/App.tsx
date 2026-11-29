@@ -223,6 +223,8 @@ import { DesktopOnlyNotice } from './components/studio/DesktopOnlyNotice';
 import { PopOutWindow } from './components/PopOutWindow';
 import { ProjectsPanel, type UploadProgress } from './components/ProjectsPanel';
 import { ProjectsTab } from './review/ProjectsTab';
+import { heldDocuments } from './review/heldDocuments';
+import { serverWorkspace } from './review/serverWorkspace';
 import { idFromText, onProjectOpened, openProject, openProjects, projectAuthor, projectById } from './studio/projects/store';
 import { isUnreachable, noteText, projectQueue } from './studio/projects/queue';
 import { knownProjects, libraryCopyOf, linkOf, setLink } from './studio/projects/local';
@@ -1423,6 +1425,7 @@ export function App() {
   const openSetSheetRef = useRef<(fileId: string, page: number) => Promise<void>>(async () => {});
   /** Closes a tab, asking first about unsaved changes (set after it is defined, for the Sets panel). */
   const closeTabRef = useRef<(pane: Pane, fileId: string) => Promise<boolean>>(async () => false);
+  const closeOthersTabsRef = useRef<(userId: string) => void>(() => {});
   const sideBySideRef = useRef<(oldId: string, newId: string) => Promise<void>>(async () => {});
   const semanticGoRef = useRef<(change: SemanticChange, shown?: boolean) => Promise<void>>(async () => {});
   /** An open page tool dialog; crop keeps a rectangle drawn on the page. */
@@ -1904,12 +1907,20 @@ export function App() {
     [showInPane],
   );
 
-  const disposeOpen = (o: OpenFile) => {
+  const disposeOpen = (o: OpenFile, disposeStore: (store: AppDocument) => unknown = (store) => store.destroy()) => {
     savedViews.current.delete(o.file.id);
     void o.doc.close();
-    void o.store.destroy();
+    void disposeStore(o.store);
     releaseFor(o.store);
   };
+
+  /** Lets go of a server document that is not to be shown, because someone other than its owner is signed in. */
+  const retireServerDocument = useCallback(async (store: AppDocument) => {
+    if (!isReviewDocument(store)) return;
+    if ((await heldDocuments.retire(store)) === 'held') {
+      setNotice(msg('Changes made by the person signed in before could not be saved on this device. Keep this window open: they are sent when that person signs in here again.'));
+    }
+  }, []);
 
   /**
    * Opens bytes already in the library (or just added to it) in a new tab; `target` is the split
@@ -1931,12 +1942,17 @@ export function App() {
       const pane: Pane = target === 'b' && ctlB ? 'b' : 'a';
       setError(null);
       const opening = openStore ? openStore() : MarkupStore.open(file.id, { context: editorContext });
+      const parsing = ctl.engine.open(bytes).catch((err: unknown) => {
+        // A server document may be one that was held with unsent changes, which closing must not lose.
+        void opening.then((s) => (isReviewDocument(s) ? retireServerDocument(s) : s.destroy())).catch(() => undefined);
+        throw err;
+      });
       const [doc, store] = await Promise.all([
-        ctl.engine.open(bytes).catch((err: unknown) => {
-          void opening.then((s) => s.destroy()).catch(() => undefined);
+        parsing,
+        opening.catch((err: unknown) => {
+          void parsing.then((d) => d.close()).catch(() => undefined);
           throw err;
         }),
-        opening,
       ]);
       // Session documents sync their markups with everyone else in their session.
       const sessionDoc = studioDocOf(file.id);
@@ -1961,6 +1977,12 @@ export function App() {
       // Not shared documents: one person's profile would become everyone's.
       if (template && !sessionDoc && !linkOf(file.id) && !store.readOnly && !store.hasColumnSet() && hasFacet(store, 'setup')) store.setColumnSet(template);
       await hideImported(doc, store);
+      // The session may have changed while it opened: it is only put in front of its owner.
+      if (isReviewDocument(store) && serverWorkspace.userId !== store.info.userId) {
+        void doc.close();
+        void retireServerDocument(store);
+        return;
+      }
       const packed = { file, doc, store };
       // The new tab goes just after the one in front.
       const tabs = pane === 'b' ? tabsBRef.current : tabsARef.current;
@@ -1981,15 +2003,27 @@ export function App() {
   /** Opens a server document's revision in a tab: its markups sync with the server (review/openRevision.ts). */
   const openServerRevision = useCallback(
     async (target: RevisionTarget) => {
+      const asker = serverWorkspace.userId;
+      if (asker === null) {
+        setError(msg('Your session has expired. Please sign in again.'));
+        return;
+      }
+      // Another person's tab is never handed over: it closes, and the revision is fetched afresh.
+      closeOthersTabsRef.current(asker);
       // A revision already in a tab comes to the front, without being fetched again.
       const tabbed = [...tabsARef.current, ...tabsBRef.current].find((t) => t.file.id === serverFileId(target));
-      if (tabbed) return openStored(tabbed.file, new ArrayBuffer(0));
+      if (tabbed) {
+        // One that found the session ended carries on if the server confirms whose it is.
+        if (isReviewDocument(tabbed.store) && tabbed.store.sessionEnded) void serverWorkspace.check();
+        return openStored(tabbed.file, new ArrayBuffer(0));
+      }
       const { describeOpenError, openRevision } = await import('./review/openRevision');
       try {
-        const opened = await openRevision(target, { onAdded: (store: ReviewDocument, markup) => editorContext.onAdded?.(store, markup) });
+        const opened = await openRevision(target, asker, { onAdded: (store: ReviewDocument, markup) => editorContext.onAdded?.(store, markup) });
         await openStored(opened.file, opened.bytes, 'a', opened.createStore);
       } catch (err) {
-        setError(describeOpenError(err));
+        // How another person's request failed is not for whoever is signed in now.
+        if (!serverWorkspace.isSomeoneElse(asker)) setError(describeOpenError(err));
       }
     },
     [openStored],
@@ -4643,7 +4677,7 @@ export function App() {
    * the right pane has some, the right pane's tabs move across and the split closes.
    */
   const closeTab = useCallback(
-    (pane: Pane, fileId: string, recordClosed = true) => {
+    (pane: Pane, fileId: string, recordClosed = true, disposeStore?: (store: AppDocument) => unknown) => {
       pane = tabPaneOf(pane);
       const tabs = pane === 'b' ? tabsBRef.current : tabsARef.current;
       const idx = tabs.findIndex((t) => t.file.id === fileId);
@@ -4702,9 +4736,33 @@ export function App() {
           revealPanel('files', (tab) => tab === 'sessions' || tab === 'projects');
         }
       }
-      disposeOpen(closing);
+      // A signed-out server document may be closed by someone other than its owner, so closing it
+      // must not take the only copy of their changes with it.
+      const signedOut = isReviewDocument(closing.store) && closing.store.sessionEnded;
+      disposeOpen(closing, disposeStore ?? (signedOut ? retireServerDocument : undefined));
     },
-    [setTabs, showInPane, ctl, ctlB],
+    [setTabs, showInPane, ctl, ctlB, retireServerDocument],
+  );
+
+  /** Closes the server documents that are not `userId`'s. Their unsent changes are kept for their owners. */
+  const closeOthersTabs = useCallback(
+    (userId: string) => {
+      const others = [...tabsARef.current, ...tabsBRef.current].filter((t) => isReviewDocument(t.store) && t.store.info.userId !== userId);
+      if (!others.length) return;
+      // Said first: a document that has to be held says so over this.
+      setNotice(msg('Someone else signed in, so the server documents open here were closed. Changes not yet sent are kept for the person who made them.'));
+      for (const t of others) closeTab(tabsBRef.current.includes(t) ? 'b' : 'a', t.file.id, false, retireServerDocument);
+    },
+    [closeTab, retireServerDocument],
+  );
+  closeOthersTabsRef.current = closeOthersTabs;
+  // As soon as it is known that someone else is signed in, before anything is shown to them.
+  useEffect(
+    () =>
+      serverWorkspace.onSession((userId) => {
+        if (userId !== null) closeOthersTabs(userId);
+      }),
+    [closeOthersTabs],
   );
 
   /** Pops the most recently closed file- or library-backed tab and reopens it, restoring its last page. */
@@ -4900,7 +4958,9 @@ export function App() {
     if (desktop()) return;
     const stores = [...tabsA, ...tabsB];
     const warn = (e: BeforeUnloadEvent) => {
-      if (!stores.some((t) => !studioDocOf(t.file.id) && hasUnsavedChanges(t)) && !sessions.some((s) => ['saving', 'error'].includes(s.getSnapshot().localSave ?? ''))) return;
+      // Nor may whoever finds a signed-out server document reload away the only copy of its owner's changes.
+      const onlyHere = stores.some((t) => isReviewDocument(t.store) && t.store.sessionEnded && t.store.holdsOnlyCopy);
+      if (!onlyHere && !stores.some((t) => !studioDocOf(t.file.id) && hasUnsavedChanges(t)) && !sessions.some((s) => ['saving', 'error'].includes(s.getSnapshot().localSave ?? ''))) return;
       e.preventDefault();
       // Older browsers show the prompt only when returnValue is set.
       e.returnValue = '';

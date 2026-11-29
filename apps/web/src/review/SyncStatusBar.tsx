@@ -32,7 +32,8 @@ function RejectedList({ doc, entries }: { doc: ReviewDocument; entries: readonly
                 {msg('Try again')}
               </button>
             )}
-            <button type="button" className="btn small" onClick={() => doc.sync.discardInbox(entry.id)}>
+            {/* Signed out, whoever is here may not be the person whose changes these are. */}
+            <button type="button" className="btn small" disabled={doc.sessionEnded} onClick={() => doc.sync.discardInbox(entry.id)}>
               {msg('Discard')}
             </button>
           </span>
@@ -67,7 +68,7 @@ export function SyncStatusBar({ doc, pageIndex }: SyncStatusBarProps) {
             {msg('Reconnect')}
           </button>
         )}
-        {(doc.sessionEnded || connection === 'update_required') && (
+        {connection === 'update_required' && !doc.sessionEnded && (
           <button type="button" className="btn small" onClick={() => window.location.reload()}>
             {msg('Reload')}
           </button>

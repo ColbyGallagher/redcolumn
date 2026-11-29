@@ -1,5 +1,6 @@
 import {
   createServerClient,
+  EXPECTED_USER_HEADER,
   ServerClientError,
   type ProjectRole,
   type ServerClient,
@@ -14,6 +15,14 @@ import { uploadPdf, type UploadAttempt } from './upload.ts';
  * projects. The sign-in screen and the Projects panel both show it, and either can be gone at any
  * time (a document opens, another side panel comes to the front), so it lives here, together with
  * what must outlast them: uploads under way, documents being opened and the projects shown open.
+ *
+ * The session cookie is shared by every window, so who it names can change under any of them.
+ * Nothing done for one person may reach the server, or the screen, as another's. So whatever
+ * carries a person's work names them, and is checked by whoever reads the cookie: an HTTP request
+ * by the server (`EXPECTED_USER_HEADER`), and a document's socket by its welcome
+ * (`WsSyncTransport`'s `userId`). What is held here for a person goes out of view when someone
+ * else signs in (their unfinished uploads wait for them, the rest is dropped), and `onSession`
+ * tells whoever holds more of it.
  */
 
 export type SessionPhase =
@@ -29,6 +38,8 @@ export interface UploadState {
   file: File;
   /** Given again to carry on where the upload stopped. */
   attempt: UploadAttempt;
+  /** Which try is sending it: a try carries on only while the upload still names it. */
+  run: number;
   sent: number;
   busy: boolean;
   error: unknown;
@@ -54,6 +65,12 @@ export interface WorkspaceState {
   opening: readonly string[];
 }
 
+/** Where windows tell each other who is signed in: a `BroadcastChannel`. */
+export interface SessionChannel {
+  postMessage(message: unknown): void;
+  onmessage: ((event: { data: unknown }) => void) | null;
+}
+
 const START: WorkspaceState = {
   phase: 'unknown',
   user: null,
@@ -70,6 +87,37 @@ const START: WorkspaceState = {
 /** Whether a role may add documents. The server refuses everyone else. */
 export const mayAddDocuments = (role: ProjectRole | null | undefined): boolean => role === 'project_admin' || role === 'reviewer';
 
+/** Said for a request that changes something and is made with nobody signed in. No user has this id. */
+const NOBODY = 'anonymous';
+
+/** Who a request says it is for, or null when it need not say. */
+function requestFor(path: string, method: string, userId: string | null): string | null {
+  if (path !== '/auth/logout' && !path.startsWith('/api/')) return null;
+  const reads = method === 'GET';
+  // Anyone who has an invitation's link may read it.
+  if (reads && path.startsWith('/api/invites/')) return null;
+  return userId ?? (reads ? null : NOBODY);
+}
+
+function naming(init: RequestInit | undefined, userId: string): RequestInit {
+  const headers = new Headers(init?.headers);
+  headers.set(EXPECTED_USER_HEADER, userId);
+  return { ...init, headers };
+}
+
+/** Whether the server refused a request because the cookie is not the person it named. */
+async function refusedAsAnother(res: Response): Promise<boolean> {
+  if (res.status !== 409) return false;
+  try {
+    return ((await res.clone().json()) as { error?: unknown }).error === 'user_changed';
+  } catch {
+    return false;
+  }
+}
+
+/** What a caller is told when its request is not, or may not be, made for the person it was for. */
+const notSignedIn = () => new ServerClientError(401, 'unauthenticated');
+
 const without = <T>(record: Readonly<Record<string, T>>, key: string): Record<string, T> => {
   const next = { ...record };
   delete next[key];
@@ -77,32 +125,37 @@ const without = <T>(record: Readonly<Record<string, T>>, key: string): Record<st
 };
 
 export class ServerWorkspace {
-  /** `fetch` for the server's API: an answer of "not signed in" ends the session here. */
+  /** `fetch` for the server's API, made for whoever is signed in here as the call is made. */
   readonly fetch: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
   readonly client: ServerClient;
   private state = START;
   private readonly listeners = new Set<() => void>();
-  private readonly signInListeners = new Set<(user: ServerUser) => void>();
+  private readonly sessionListeners = new Set<(userId: string | null) => void>();
   /** Changes when who is signed in does, so an answer to an earlier question is dropped. */
   private epoch = 0;
   private listRequest = 0;
   private checking: Promise<void> | null = null;
   /** Whose uploads and open projects these are, kept through a session that ends. */
   private owner: string | null = null;
+  /** Who the other windows were last told, or told this one, is signed in. */
+  private shared: string | null | undefined;
+  /** The unfinished uploads of people signed in before, by user id, until they sign in again. */
+  private readonly waitingUploads = new Map<string, WorkspaceState['uploads']>();
+  private runs = 0;
   /** Each project's documents as last read, shown while they are read again. */
   private readonly documents = new Map<string, DocumentSummary[]>();
   private readonly openings = new Map<string, Promise<void>>();
   private readonly finishedInvites = new Set<string>();
+  private readonly fetchImpl: FetchLike;
   private readonly upload: typeof uploadPdf;
+  private readonly channel: SessionChannel | null;
 
-  constructor(fetchImpl: FetchLike = defaultFetch, upload: typeof uploadPdf = uploadPdf) {
+  constructor(fetchImpl: FetchLike = defaultFetch, upload: typeof uploadPdf = uploadPdf, channel: SessionChannel | null = null) {
+    this.fetchImpl = fetchImpl;
     this.upload = upload;
-    this.fetch = async (input, init) => {
-      const epoch = this.epoch;
-      const res = await fetchImpl(input as string, init);
-      if (res.status === 401 && typeof input === 'string' && input.startsWith('/api/') && epoch === this.epoch) this.signedOut();
-      return res;
-    };
+    this.channel = channel;
+    if (channel) channel.onmessage = (event) => this.heard(event.data);
+    this.fetch = (input, init) => this.send(input, init, this.userId);
     this.client = createServerClient(this.fetch);
   }
 
@@ -118,12 +171,106 @@ export class ServerWorkspace {
     for (const listener of [...this.listeners]) listener();
   }
 
+  // ---- Requests -------------------------------------------------------------------------------
+
+  private async send(input: string | URL | Request, init: RequestInit | undefined, userId: string | null): Promise<Response> {
+    const epoch = this.epoch;
+    const path = typeof input === 'string' ? input : '';
+    const named = requestFor(path, init?.method ?? 'GET', userId);
+    const res = await this.fetchImpl(input as string, named === null ? init : naming(init, named));
+    if (named !== null && (await refusedAsAnother(res))) {
+      // The cookie has changed hands: nothing carries on until the server has said whose it is.
+      if (epoch === this.epoch) {
+        this.suspend();
+        await this.check();
+      }
+      throw notSignedIn();
+    }
+    if (res.status === 401 && path.startsWith('/api/') && epoch === this.epoch) this.signedOut();
+    return res;
+  }
+
+  /**
+   * `fetch` for work begun by `userId`, such as an upload or a document being opened. Nothing is
+   * sent unless they are signed in here and the work is still wanted, and what is sent names them.
+   */
+  fetchAs(userId: string, wanted: () => boolean = () => true): FetchLike {
+    return async (input, init) => {
+      if (this.userId !== userId || !wanted()) throw notSignedIn();
+      return this.send(input, init, userId);
+    };
+  }
+
   // ---- The session ----------------------------------------------------------------------------
 
-  /** For a view that has just appeared: finds out who is signed in, or reads their list again. */
+  /** Who is signed in here, or null when nobody is known to be. */
+  get userId(): string | null {
+    return this.state.phase === 'signed-in' ? (this.state.user?.id ?? null) : null;
+  }
+
+  /** Whether someone other than `userId` is signed in here, so what is theirs must not be shown. */
+  isSomeoneElse(userId: string): boolean {
+    const here = this.userId;
+    return here !== null && here !== userId;
+  }
+
+  /**
+   * Calls `listener` as it is learned who holds the session: a user's id each time they are
+   * confirmed, or null while nobody is known to. It is called before this window sends or shows
+   * anything more.
+   */
+  onSession(listener: (userId: string | null) => void): () => void {
+    this.sessionListeners.add(listener);
+    return () => void this.sessionListeners.delete(listener);
+  }
+
+  private announce(userId: string | null): void {
+    for (const listener of [...this.sessionListeners]) {
+      try {
+        listener(userId);
+      } catch (err) {
+        // The others still have to hear: each is looking after someone's work.
+        console.error('Could not follow a change of session:', err);
+      }
+    }
+  }
+
+  private share(userId: string | null): void {
+    if (this.shared === userId) return;
+    this.shared = userId;
+    this.channel?.postMessage({ userId });
+  }
+
+  /** Another window has found someone else signed in, or nobody. The server is asked who. */
+  private heard(message: unknown): void {
+    const userId = (message as { userId?: unknown } | null)?.userId;
+    if (userId !== null && typeof userId !== 'string') return;
+    this.shared = userId;
+    // Nothing of the server's has been asked for or shown here.
+    if (this.state.phase === 'unknown') return;
+    if (userId === null ? this.state.phase === 'signed-out' : userId === this.userId) return;
+    if (this.userId !== null) {
+      this.suspend();
+    } else {
+      // An answer already on its way may be out of date.
+      this.epoch += 1;
+      this.checking = null;
+    }
+    void this.check();
+  }
+
+  /** For a view that has just appeared: finds out who is signed in, and reads their list again. */
   activate(): Promise<void> {
     if (this.state.phase !== 'signed-in') return this.check();
-    return this.state.listing ? Promise.resolve() : this.refresh();
+    if (this.state.listing) return Promise.resolve();
+    return this.ifStillSignedIn(() => (this.state.listing ? Promise.resolve() : this.refresh()));
+  }
+
+  /** Asks who is signed in, then runs `then` unless that has changed (which reads afresh itself). */
+  private async ifStillSignedIn(then: () => Promise<void>): Promise<void> {
+    const was = this.userId;
+    await this.check();
+    if (was !== null && this.userId === was) await then();
   }
 
   /** Asks the server who is signed in. */
@@ -136,9 +283,14 @@ export class ServerWorkspace {
       .then(
         (user) => {
           if (epoch !== this.epoch) return;
-          if (!user) this.signedOut();
-          else if (this.state.user?.id === user.id) this.set({ user });
-          else this.signedIn(user);
+          if (!user) {
+            this.signedOut();
+          } else if (this.state.user?.id === user.id) {
+            this.set({ user });
+            this.announce(user.id);
+          } else {
+            this.adopt(user);
+          }
         },
         () => {
           // No answer changes nothing that is already known.
@@ -154,51 +306,75 @@ export class ServerWorkspace {
 
   /** The server has said who this is, on signing in or accepting an invitation. */
   signedIn(user: ServerUser): void {
-    if (this.state.phase === 'signed-in' && this.state.user?.id === user.id) {
+    // The same person again: nothing changes hands.
+    if (this.userId === user.id) {
       this.set({ user });
       void this.refresh();
       return;
     }
+    this.adopt(user);
+  }
+
+  private adopt(user: ServerUser): void {
     this.epoch += 1;
     this.checking = null;
-    if (this.owner !== user.id) this.forgetOwn();
-    this.owner = user.id;
+    if (this.owner !== user.id) {
+      this.putAway();
+      this.owner = user.id;
+      this.set({ uploads: this.waitingUploads.get(user.id) ?? {} });
+      this.waitingUploads.delete(user.id);
+    }
     this.set({ phase: 'signed-in', user, list: null, listing: false, listError: null });
-    for (const listener of [...this.signInListeners]) listener(user);
+    this.announce(user.id);
+    this.share(user.id);
     void this.refresh();
   }
 
   /** The session has ended. Signing in again as the same person finds the same projects open. */
   signedOut(): void {
     if (this.state.phase === 'signed-out') return;
+    this.suspend();
+    this.share(null);
+  }
+
+  /** Stops acting for anyone, here only: the others are told once the server has said who it is. */
+  private suspend(): void {
+    if (this.state.phase === 'signed-out') return;
     this.epoch += 1;
     this.checking = null;
     this.documents.clear();
     this.set({ phase: 'signed-out', user: null, list: null, listing: false, listError: null });
+    this.announce(null);
   }
 
   async signOut(): Promise<void> {
+    const was = this.userId;
     try {
       await this.client.logout();
     } finally {
-      this.owner = null;
-      this.forgetOwn();
-      this.signedOut();
+      // Not when the server answered that the session is someone else's: theirs stays.
+      if (this.userId === null || this.userId === was) {
+        this.putAway();
+        this.owner = null;
+        this.signedOut();
+      }
     }
   }
 
-  private forgetOwn(): void {
+  /** Takes what is held for its owner out of view. Only their unfinished uploads are kept. */
+  private putAway(): void {
+    const uploads = Object.entries(this.state.uploads);
+    if (this.owner !== null && uploads.length) {
+      // No try is sending these any more: each waits for Resume or Cancel.
+      const waiting = uploads.map(([projectId, upload]) => {
+        const error = upload.busy ? notSignedIn() : upload.error;
+        return [projectId, { ...upload, run: 0, busy: false, error }] as const;
+      });
+      this.waitingUploads.set(this.owner, Object.fromEntries(waiting));
+    }
     this.documents.clear();
-    this.set({ expanded: [], uploads: {}, uploaded: {} });
-  }
-
-  /** Calls `listener` when someone other than `userId` signs in here. */
-  onOtherUser(userId: string, listener: () => void): () => void {
-    const heard = (user: ServerUser) => {
-      if (user.id !== userId) listener();
-    };
-    this.signInListeners.add(heard);
-    return () => void this.signInListeners.delete(heard);
+    this.openings.clear();
+    this.set({ expanded: [], uploads: {}, uploaded: {}, opening: [] });
   }
 
   /** An invitation accepted or dismissed is not offered again while the app is open. */
@@ -229,11 +405,13 @@ export class ServerWorkspace {
     }
   }
 
-  /** The Refresh button: the list, and the documents of every project shown. */
+  /** The Refresh button: who is signed in, the list, and the documents of every project shown. */
   refreshAll(): Promise<void> {
     if (this.state.phase !== 'signed-in') return this.check();
-    this.set({ refreshes: this.state.refreshes + 1 });
-    return this.refresh();
+    return this.ifStillSignedIn(() => {
+      this.set({ refreshes: this.state.refreshes + 1 });
+      return this.refresh();
+    });
   }
 
   setExpanded(projectId: string, open: boolean): void {
@@ -246,39 +424,55 @@ export class ServerWorkspace {
   }
 
   async listDocuments(projectId: string): Promise<DocumentSummary[]> {
+    const userId = this.userId;
+    // Unnamed, the read would be answered for whoever the cookie turns out to be.
+    if (userId === null) throw notSignedIn();
     const epoch = this.epoch;
-    const documents = await listDocuments(projectId, this.fetch);
-    if (epoch === this.epoch) this.documents.set(projectId, documents);
-    return documents;
+    try {
+      const documents = await listDocuments(projectId, this.fetchAs(userId));
+      if (epoch === this.epoch) this.documents.set(projectId, documents);
+      return documents;
+    } catch (err) {
+      if (epoch === this.epoch && err instanceof ServerClientError && (err.status === 403 || err.status === 404)) {
+        // No longer theirs to see. The list says what is.
+        this.documents.delete(projectId);
+        void this.refresh();
+      }
+      throw err;
+    }
   }
 
   /** Sends a PDF to a project as a new document. */
   addPdf(projectId: string, file: File): Promise<void> {
-    return this.runUpload(projectId, file, {});
+    const userId = this.userId;
+    return userId === null ? Promise.resolve() : this.runUpload(userId, projectId, file, {});
   }
 
   /** Carries on an upload that gave up. */
   resumeUpload(projectId: string): Promise<void> {
+    const userId = this.userId;
     const upload = this.state.uploads[projectId];
-    return upload && !upload.busy ? this.runUpload(projectId, upload.file, upload.attempt) : Promise.resolve();
+    return userId !== null && upload && !upload.busy ? this.runUpload(userId, projectId, upload.file, upload.attempt) : Promise.resolve();
   }
 
   cancelUpload(projectId: string): void {
     this.set({ uploads: without(this.state.uploads, projectId) });
   }
 
-  private async runUpload(projectId: string, file: File, attempt: UploadAttempt): Promise<void> {
+  private async runUpload(userId: string, projectId: string, file: File, attempt: UploadAttempt): Promise<void> {
     const put = (upload: UploadState) => this.set({ uploads: { ...this.state.uploads, [projectId]: upload } });
-    /** This upload, unless it has been cancelled, replaced or forgotten. */
+    const run = ++this.runs;
+    /** This try's upload, unless it has been cancelled, replaced or put away. */
     const mine = () => {
       const upload = this.state.uploads[projectId];
-      return upload?.attempt === attempt ? upload : null;
+      return upload?.run === run ? upload : null;
     };
-    put({ file, attempt, sent: 0, busy: true, error: null });
+    put({ file, attempt, run, sent: 0, busy: true, error: null });
     try {
       await this.upload(projectId, file, {
         attempt,
-        fetchImpl: this.fetch,
+        // Whoever signs in later, nothing more of this goes out under their name.
+        fetchImpl: this.fetchAs(userId, () => !!mine()),
         onProgress: (sent) => {
           const upload = mine();
           if (upload) put({ ...upload, sent });
@@ -299,16 +493,32 @@ export class ServerWorkspace {
   openOnce(fileId: string, open: () => Promise<void> | void): Promise<void> {
     const running = this.openings.get(fileId);
     if (running) return running;
-    const done = () => {
+    this.set({ opening: [...this.state.opening, fileId] });
+    const opening: Promise<void> = (async () => open())().finally(() => {
+      // Not one forgotten when someone else signed in, whose place theirs may have taken.
+      if (this.openings.get(fileId) !== opening) return;
       this.openings.delete(fileId);
       this.set({ opening: this.state.opening.filter((id) => id !== fileId) });
-    };
-    this.set({ opening: [...this.state.opening, fileId] });
-    const opening = (async () => open())().finally(done);
+    });
     this.openings.set(fileId, opening);
     return opening;
   }
 }
 
+function windowChannel(): SessionChannel | null {
+  if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return null;
+  return new BroadcastChannel('redcolumn-server-session') as unknown as SessionChannel;
+}
+
 /** The server this app is served by. Nothing is asked of it until a view for it appears. */
-export const serverWorkspace = new ServerWorkspace();
+export const serverWorkspace = new ServerWorkspace(defaultFetch, uploadPdf, windowChannel());
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  // For a change of session no window announced: it is asked about again on coming back to this one.
+  const comeBack = () => {
+    const { phase } = serverWorkspace.getSnapshot();
+    if (document.visibilityState === 'visible' && (phase === 'signed-in' || phase === 'signed-out')) void serverWorkspace.check();
+  };
+  window.addEventListener('focus', comeBack);
+  document.addEventListener('visibilitychange', comeBack);
+}

@@ -5,6 +5,7 @@ import { ServerClientError } from '../connect/client';
 import { holdInMemory, type StoredFile } from '../storage/fileStore';
 import { openLocal, sealLocal } from '../storage/localCrypto';
 import { getOpenInfo, getRevisionFile, serverFileId, type RevisionOpenInfo, type RevisionTarget } from './documentsApi';
+import { heldDocuments } from './heldDocuments';
 import { ReviewDocument } from './ReviewDocument';
 import { changeLabel } from './syncText';
 import { serverWorkspace } from './serverWorkspace';
@@ -16,7 +17,14 @@ import { claimWindowSlot, sendLeftoverChanges, type WindowSlot } from './windowS
  * markups as a `SyncDocument` over a WebSocket to the same server. The PDF stays in memory while
  * the tab is open. Unsent changes are kept on this device (sealed when local encryption is on),
  * per server, user, revision and window, so they survive a reload.
+ *
+ * A document belongs to whoever was signed in when it was asked for. Opening it is given up if
+ * that changes, its sockets refuse anyone else's session, and once open it syncs and takes edits
+ * only while they are the one signed in.
  */
+
+/** How soon after carrying on a document may ask again about a session its socket found ended. */
+const RESUME_GAP_MS = 5000;
 
 export const isServerFileId = (id: string): boolean => id.startsWith('server:');
 
@@ -53,9 +61,10 @@ function socketUrl(location: Pick<Location, 'protocol' | 'host'>): string {
   return `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws`;
 }
 
-function createTransport(): WsSyncTransport {
+function createTransport(userId: string): WsSyncTransport {
   return new WsSyncTransport({
     url: socketUrl(window.location),
+    userId,
     checkSessionEnded: async () => (await fetch('/auth/me', { credentials: 'same-origin', cache: 'no-store' })).status === 401,
   });
 }
@@ -66,12 +75,22 @@ function startSync(doc: SyncDocument, transport: WsSyncTransport): void {
   void doc.connect(transport).catch((err: unknown) => console.warn('Could not connect:', err));
 }
 
+/** Gives up unless `userId`, who asked for the document, is still the one signed in. */
+function stillSignedIn(userId: string): void {
+  if (serverWorkspace.userId !== userId) throw new ServerClientError(401, 'unauthenticated');
+}
+
+/** What a revision's unsent changes are saved under, for one person. */
+const documentKey = (info: RevisionOpenInfo): string =>
+  `${window.location.origin}|${info.user.id}|${info.streamId}:${info.revision.id}`;
+
 async function startDocument(info: RevisionOpenInfo, hooks: OpenRevisionHooks): Promise<ReviewDocument> {
+  const owner = info.user.id;
   const names = new Map(info.members.map((m) => [m.userId, m.name]));
   names.set(info.user.id, info.user.name);
-  const transport = createTransport();
+  const transport = createTransport(owner);
   let review: ReviewDocument | null = null;
-  const key = `${window.location.origin}|${info.user.id}|${info.streamId}:${info.revision.id}`;
+  const key = documentKey(info);
   const options: SyncDocumentOptions = {
     key,
     streamId: info.streamId,
@@ -114,6 +133,15 @@ async function startDocument(info: RevisionOpenInfo, hooks: OpenRevisionHooks): 
     slot = null;
     inner = await SyncDocument.open(options);
   }
+  try {
+    // From here to the end nothing waits, so a later change is heard by `onSession` below.
+    stillSignedIn(owner);
+  } catch (err) {
+    await inner.destroy();
+    slot?.release();
+    await device?.close?.();
+    throw err;
+  }
   review = new ReviewDocument(
     inner,
     transport,
@@ -136,16 +164,19 @@ async function startDocument(info: RevisionOpenInfo, hooks: OpenRevisionHooks): 
   review.onDestroy(() => window.removeEventListener('online', online));
   // The transport is attached only now, by `connect`, so an attempt that failed to open never hears it.
   startSync(inner, transport);
-  let stopLeftovers: (() => Promise<void>) | null = null;
-  if (slot && device && locks) {
-    const leftovers = sendLeftoverChanges({
+  review.keptOnDevice = !!slot;
+  const startLeftovers = () => {
+    if (!slot || !device || !locks) return null;
+    return sendLeftoverChanges({
       key,
       ownSlot: slot.slot,
       locks,
       persistence: device,
       open: async (persistence) => {
         const left = await SyncDocument.open({ ...options, context: { actor: { id: info.user.id, name: info.user.name } }, persistence });
-        startSync(left, createTransport());
+        const leftTransport = createTransport(owner);
+        leftTransport.onSessionEnded(() => void serverWorkspace.check());
+        startSync(left, leftTransport);
         return left;
       },
       adopt: async (entries) => {
@@ -153,30 +184,59 @@ async function startDocument(info: RevisionOpenInfo, hooks: OpenRevisionHooks): 
         await inner.whenPersisted();
       },
     });
-    stopLeftovers = leftovers.stop;
-  }
+  };
+  let leftovers = startLeftovers();
+  /** Settles once every leftover sender stopped so far has let its slot go. */
+  let stopped: Promise<unknown> = Promise.resolve();
+  const stopLeftovers = (): Promise<unknown> => {
+    if (leftovers) stopped = Promise.all([stopped, leftovers.stop()]);
+    leftovers = null;
+    return stopped;
+  };
+
   const opened = review;
-  // The Projects panel shows the sign-in prompt as soon as a document finds the session has ended.
-  opened.onDestroy(transport.onSessionEnded(() => void serverWorkspace.check()));
-  // The session cookie is now someone else's, and what this document sends would be taken as theirs.
+  let resumedAt = 0;
+  let askAgain: ReturnType<typeof setTimeout> | undefined;
+  // It syncs, and takes edits, only while the person who opened it is the one signed in.
   opened.onDestroy(
-    serverWorkspace.onOtherUser(info.user.id, () => {
-      void stopLeftovers?.();
-      opened.endSession();
+    serverWorkspace.onSession((userId) => {
+      if (userId !== owner) {
+        void stopLeftovers();
+        opened.endSession();
+      } else if (opened.sessionEnded && !opened.closing) {
+        resumedAt = Date.now();
+        void opened.resumeSession().catch((err: unknown) => console.warn('Could not reconnect:', err));
+        leftovers ??= startLeftovers();
+      }
+    }),
+  );
+  // The server is asked who is signed in: the Projects panel then shows the sign-in prompt, or
+  // someone else's projects, or the document carries on if the session is still its owner's.
+  opened.onDestroy(
+    transport.onSessionEnded(() => {
+      void stopLeftovers();
+      clearTimeout(askAgain);
+      // Not at once, over and over, if the socket and the server's other answer ever disagree.
+      if (Date.now() - resumedAt < RESUME_GAP_MS) askAgain = setTimeout(() => void serverWorkspace.check(), RESUME_GAP_MS);
+      else void serverWorkspace.check();
     }),
   );
   // Runs once the document has saved for the last time: the other slots first, then this one.
   review.onDestroy(async () => {
-    await stopLeftovers?.();
+    clearTimeout(askAgain);
+    await stopLeftovers();
     slot?.release();
     await device?.close?.();
   });
   return review;
 }
 
-export async function openRevision(target: RevisionTarget, hooks: OpenRevisionHooks): Promise<OpenedRevision> {
-  const info = await getOpenInfo(target, serverWorkspace.fetch);
-  const bytes = await getRevisionFile(target, serverWorkspace.fetch);
+/** Opens a revision for `userId`, who asked for it. */
+export async function openRevision(target: RevisionTarget, userId: string, hooks: OpenRevisionHooks): Promise<OpenedRevision> {
+  const fetchImpl = serverWorkspace.fetchAs(userId);
+  const info = await getOpenInfo(target, fetchImpl);
+  if (info.user.id !== userId) throw new ServerClientError(401, 'unauthenticated');
+  const bytes = await getRevisionFile(target, fetchImpl);
   if ((await sha256Hex(bytes)) !== info.revision.fileSha256) throw new Error(msg('The file from the server does not match what was uploaded.'));
   // The viewer takes ownership of `bytes`; indexing and search read this copy.
   const held = bytes.slice(0);
@@ -193,9 +253,11 @@ export async function openRevision(target: RevisionTarget, hooks: OpenRevisionHo
     },
     bytes,
     createStore: async () => {
+      stillSignedIn(userId);
       const release = holdInMemory(info.revision.fileSha256, held);
       try {
-        const doc = await startDocument(info, hooks);
+        // One put out of view with changes only it holds comes back as it was.
+        const doc = heldDocuments.take(documentKey(info)) ?? (await startDocument(info, hooks));
         doc.onDestroy(release);
         return doc;
       } catch (err) {

@@ -36,7 +36,7 @@ export function changeLabel(change: ChangeSummary): string {
 export type SyncState = 'synced' | 'pending' | 'offline' | 'connecting' | 'revoked' | 'update' | 'signed-out';
 
 export function syncSummary(connection: ConnectionState, pending: number, sessionEnded: boolean): { state: SyncState; text: string } {
-  if (sessionEnded) return { state: 'signed-out', text: msg('Signed out. Reload to sign in again.') };
+  if (sessionEnded) return { state: 'signed-out', text: msg('Signed out. Sign in again in the Projects panel to carry on.') };
   if (connection === 'revoked') return { state: 'revoked', text: msg('Your access to this document was removed.') };
   if (connection === 'update_required') return { state: 'update', text: msg('The server was updated. Reload to carry on.') };
   if (connection === 'connected') {

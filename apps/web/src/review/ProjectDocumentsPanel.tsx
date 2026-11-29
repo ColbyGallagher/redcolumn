@@ -98,7 +98,10 @@ export function ProjectDocumentsPanel({ workspace, project, activeFileId, onOpen
       setDocuments(next);
       setError(null);
     } catch (err) {
-      if (read === reading.current) setError(describeDocumentsError(err));
+      if (read !== reading.current) return;
+      // No longer theirs to see, so what was read before is not shown either.
+      if (err instanceof ServerClientError && (err.status === 403 || err.status === 404)) setDocuments(null);
+      setError(describeDocumentsError(err));
     }
   }, [workspace, project.id]);
 

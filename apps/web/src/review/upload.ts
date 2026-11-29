@@ -122,8 +122,9 @@ export async function uploadPdf(projectId: string, file: Blob & { name: string }
       const resumable =
         err instanceof ServerClientError && (err.code === 'offset_mismatch' || err.code === 'upload_incomplete');
       if (!resumable && !transient(err)) {
-        // This upload cannot be continued; another try starts a new one.
-        delete attempt.uploadId;
+        // This upload cannot be continued, so another try starts a new one. Not when the session
+        // ended: the server keeps what it has, to carry on with after signing in again.
+        if (!(err instanceof ServerClientError && err.status === 401)) delete attempt.uploadId;
         throw err;
       }
       failures += 1;

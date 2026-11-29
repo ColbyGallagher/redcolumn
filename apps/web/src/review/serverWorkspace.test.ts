@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { ServerClientError, type ServerUser } from '../connect/client.ts';
 import { serverFileId, type FetchLike } from './documentsApi.ts';
 import { projectsTabSections } from './projectsTabSections.ts';
-import { mayAddDocuments, ServerWorkspace } from './serverWorkspace.ts';
+import { mayAddDocuments, ServerWorkspace, type SessionChannel } from './serverWorkspace.ts';
 import type { uploadPdf, UploadOptions } from './upload.ts';
 
 const user = (id: string, name: string): ServerUser => ({
@@ -28,6 +28,10 @@ interface FakeServer {
   reachable: boolean;
   projects: ReturnType<typeof project>[];
   asked: string[];
+  /** Each request as `METHOD path name`, the name being who it said it was for. */
+  named: string[];
+  /** Projects whose documents are no longer this person's to read. */
+  removed: Set<string>;
   /** Paths whose answers are held back until released. */
   hold: Set<string>;
   held: Map<string, (() => void)[]>;
@@ -43,14 +47,18 @@ function fakeServer(): FakeServer {
     reachable: true,
     projects: [project('p1', 'Wharf Pavilion')],
     asked: [],
+    named: [],
+    removed: new Set(),
     held: new Map(),
     hold: new Set(),
     release(path) {
       server.hold.delete(path);
       for (const go of server.held.get(path)?.splice(0) ?? []) go();
     },
-    fetch: async (path) => {
+    fetch: async (path, init) => {
       server.asked.push(path);
+      const named = new Headers(init?.headers).get('x-redcolumn-user');
+      server.named.push(`${init?.method ?? 'GET'} ${path} ${named ?? '-'}`);
       if (!server.reachable) throw new TypeError('Failed to fetch');
       // What the server knew when the request arrived.
       const who = server.user;
@@ -58,6 +66,8 @@ function fakeServer(): FakeServer {
       if (server.hold.has(path)) {
         await new Promise<void>((resolve) => server.held.set(path, [...(server.held.get(path) ?? []), resolve]));
       }
+      // As the server does: a request naming someone else is refused, whatever it asks.
+      if (named !== null && who && who.id !== named) return json({ error: 'user_changed' }, 409);
       if (!who) return json({ error: 'unauthenticated' }, 401);
       if (path === '/auth/me') return json({ user: who });
       if (path === '/auth/logout') {
@@ -65,7 +75,9 @@ function fakeServer(): FakeServer {
         return json({ ok: true });
       }
       if (path === '/api/sessions') return json({ projects, sessions: [] });
-      if (path.endsWith('/documents')) return json({ documents });
+      if (path.endsWith('/documents')) {
+        return server.removed.has(path.split('/')[3]!) ? json({ error: 'project_not_found' }, 404) : json({ documents });
+      }
       return json({ error: 'not_found' }, 404);
     },
   };
@@ -205,7 +217,7 @@ test('Refresh reads the list and counts, so shown documents are read again', asy
   server.asked.length = 0;
   await workspace.refreshAll();
   assert.equal(workspace.getSnapshot().refreshes, 1);
-  assert.deepEqual(server.asked, ['/api/sessions']);
+  assert.deepEqual(server.asked, ['/auth/me', '/api/sessions']);
 });
 
 test('open projects outlast an ended session for the same person only', async () => {
@@ -236,22 +248,204 @@ test('signing out forgets what was open', async () => {
   assert.deepEqual(workspace.getSnapshot().expanded, []);
 });
 
-test('an open document hears when someone else signs in, not its own user again', async () => {
+/** Everything `onSession` says, with nobody as a dash. */
+function sessionHeard(workspace: ServerWorkspace) {
+  const heard: string[] = [];
+  const stop = workspace.onSession((userId) => heard.push(userId ?? '-'));
+  return { heard, stop };
+}
+
+test('whoever holds the session is announced, again each time they are confirmed', async () => {
   const { workspace } = await signedIn();
-  let heard = 0;
-  const stop = workspace.onOtherUser(ADA.id, () => (heard += 1));
-  workspace.signedOut();
-  workspace.signedIn(ADA);
-  assert.equal(heard, 0);
+  const { heard, stop } = sessionHeard(workspace);
+  await workspace.check();
+  assert.deepEqual(heard, ['ada']);
   workspace.signedOut();
   workspace.signedIn(BEN);
-  assert.equal(heard, 1);
+  assert.deepEqual(heard, ['ada', '-', 'ben']);
+  assert.equal(workspace.isSomeoneElse('ada'), true);
+  assert.equal(workspace.isSomeoneElse('ben'), false);
+  workspace.signedOut();
+  assert.equal(workspace.isSomeoneElse('ada'), false, 'nobody is not someone else');
   stop();
-  workspace.signedOut();
   workspace.signedIn(ADA);
+  assert.deepEqual(heard, ['ada', '-', 'ben', '-']);
+});
+
+test('one listener failing does not keep the others from hearing', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const { workspace } = await signedIn();
+  workspace.onSession(() => {
+    throw new Error('closing failed');
+  });
+  const { heard } = sessionHeard(workspace);
   workspace.signedOut();
+  assert.deepEqual(heard, ['-']);
+});
+
+test('requests name who they are for; reading an invitation and asking who is signed in do not', async () => {
+  const { server, workspace } = await signedIn();
+  await workspace.listDocuments('p1');
+  await workspace.client.createProject({ name: 'Harbor Footbridge' }).catch(() => {});
+  await workspace.client.previewInvite('invite-token-1').catch(() => {});
+  assert.deepEqual(server.named, [
+    'GET /auth/me -',
+    'GET /api/sessions ada',
+    'GET /api/projects/p1/documents ada',
+    'POST /api/projects ada',
+    'GET /api/invites/invite-token-1 -',
+  ]);
+  server.named.length = 0;
+  await workspace.signOut();
+  assert.deepEqual(server.named, ['POST /auth/logout ada']);
+
+  // A change asked for with nobody signed in must not land on whoever the cookie turns out to name.
+  server.user = BEN;
+  server.named.length = 0;
+  await assert.rejects(workspace.client.acceptInvite('invite-token-1'), (err: unknown) => err instanceof ServerClientError && err.status === 401);
+  assert.equal(server.named[0], 'POST /api/invites/invite-token-1/accept anonymous');
+});
+
+test("a request the server refuses as another person's drops this one and finds who it is", async () => {
+  const { server, workspace } = await signedIn();
+  workspace.setExpanded('p1', true);
+  await workspace.listDocuments('p1');
+  const { heard } = sessionHeard(workspace);
+  // Another window signs someone else in, and this one has not heard.
+  server.user = BEN;
+  await assert.rejects(workspace.listDocuments('p1'), (err: unknown) => err instanceof ServerClientError && err.status === 401);
+  await settled();
+  assert.deepEqual(heard, ['-', 'ben']);
+  assert.equal(workspace.getSnapshot().user?.id, 'ben');
+  assert.deepEqual(workspace.getSnapshot().expanded, []);
+  assert.equal(workspace.cachedDocuments('p1'), null);
+});
+
+test('Refresh and a view appearing ask who is signed in before reading anything as them', async () => {
+  for (const ask of [(w: ServerWorkspace) => w.refreshAll(), (w: ServerWorkspace) => w.activate()]) {
+    const { server, workspace } = await signedIn();
+    workspace.setExpanded('p1', true);
+    await workspace.listDocuments('p1');
+    const { heard } = sessionHeard(workspace);
+    server.user = BEN;
+    server.projects = [project('p9', 'Ferry Slipway')];
+    server.named.length = 0;
+    await ask(workspace);
+    await settled();
+    const state = workspace.getSnapshot();
+    assert.equal(state.user?.id, 'ben');
+    assert.deepEqual(names(workspace), ['Ferry Slipway']);
+    assert.deepEqual(state.expanded, []);
+    assert.equal(state.refreshes, 0);
+    assert.equal(workspace.cachedDocuments('p1'), null);
+    assert.deepEqual(heard, ['ben']);
+    assert.deepEqual(server.named, ['GET /auth/me -', 'GET /api/sessions ben']);
+  }
+});
+
+test("signing out leaves alone a session that has become someone else's", async () => {
+  const { server, workspace } = await signedIn();
+  server.user = BEN;
+  await assert.rejects(workspace.signOut());
+  await settled();
+  assert.equal(server.user, BEN, 'still signed in on the server');
+  assert.equal(workspace.getSnapshot().user?.id, 'ben');
+});
+
+test('a project no longer theirs to read is not shown from what was read before', async () => {
+  const { server, workspace } = await signedIn();
+  await workspace.listDocuments('p1');
+  server.removed.add('p1');
+  server.projects = [];
+  await assert.rejects(workspace.listDocuments('p1'), (err: unknown) => err instanceof ServerClientError && err.status === 404);
+  await settled();
+  assert.equal(workspace.cachedDocuments('p1'), null);
+  assert.deepEqual(names(workspace), []);
+});
+
+/** Two ends of a `BroadcastChannel`: what one posts, the other hears a moment later. */
+function channels(): [SessionChannel, SessionChannel] {
+  const ends: SessionChannel[] = [0, 1].map((i) => ({
+    onmessage: null,
+    postMessage: (message: unknown) => queueMicrotask(() => ends[1 - i]!.onmessage?.({ data: message })),
+  }));
+  return [ends[0]!, ends[1]!];
+}
+
+test('a window hears from another that someone else has signed in, and stops before asking who', async () => {
+  const server = fakeServer();
+  server.user = ADA;
+  const [a, b] = channels();
+  const here = new ServerWorkspace(server.fetch, undefined, a);
+  const there = new ServerWorkspace(server.fetch, undefined, b);
+  await here.activate();
+  await there.activate();
+  await settled();
+  const { heard } = sessionHeard(here);
+
+  await there.signOut();
+  await settled();
+  assert.equal(here.getSnapshot().phase, 'signed-out');
+  server.user = BEN;
+  server.hold.add('/auth/me');
+  there.signedIn(BEN);
+  await settled();
+  assert.equal(here.userId, null, 'nobody until the server says');
+  server.release('/auth/me');
+  await settled();
+  assert.equal(here.userId, 'ben');
+  assert.ok(!heard.includes('ada'));
+  assert.equal(heard.at(-1), 'ben');
+
+  // A signed-in window stops at once on hearing of another, then confirms.
+  server.user = ADA;
+  server.hold.add('/auth/me');
+  there.signedIn(ADA);
+  await settled();
+  assert.equal(here.userId, null);
+  server.release('/auth/me');
+  await settled();
+  assert.equal(here.userId, 'ada');
+  assert.equal(there.userId, 'ada');
+});
+
+test('an out-of-date message from another window changes nothing once the server has answered', async () => {
+  const server = fakeServer();
+  server.user = ADA;
+  const [a, b] = channels();
+  const workspace = new ServerWorkspace(server.fetch, undefined, a);
+  let said = 0;
+  b.onmessage = () => (said += 1);
+  await workspace.activate();
+  await settled();
+  const before = said;
+  b.postMessage({ userId: null });
+  await settled();
+  await settled();
+  assert.equal(workspace.userId, 'ada');
+  assert.ok(said - before <= 1, 'it does not answer back and forth');
+  b.postMessage({ nonsense: true });
+  b.postMessage(null);
+  await settled();
+  assert.equal(workspace.userId, 'ada');
+});
+
+test('work begun for one person sends nothing unless they are the one signed in', async () => {
+  const { server, workspace } = await signedIn();
+  const asAda = workspace.fetchAs('ada');
+  const refused = (err: unknown) => err instanceof ServerClientError && err.status === 401;
+  workspace.signedOut();
+  server.asked.length = 0;
+  await assert.rejects(asAda('/api/projects/p1/documents'), refused);
+  assert.deepEqual(server.asked, []);
+  server.user = BEN;
   workspace.signedIn(BEN);
-  assert.equal(heard, 1);
+  await settled();
+  server.asked.length = 0;
+  await assert.rejects(asAda('/api/projects/p1/documents'), refused);
+  assert.deepEqual(server.asked, []);
+  await assert.rejects(workspace.fetchAs('ben', () => false)('/api/projects/p1/documents'), refused);
+  assert.deepEqual(server.asked, []);
 });
 
 /** An upload the test finishes or fails by hand. */
@@ -319,6 +513,221 @@ test('a document asked for twice while it opens is opened once', async () => {
   assert.deepEqual(workspace.getSnapshot().opening, []);
   // A failure is cleared away too, so it can be tried again.
   await assert.rejects(workspace.openOnce('server:d1:r1', () => Promise.reject(new Error('offline'))));
+  assert.deepEqual(workspace.getSnapshot().opening, []);
+});
+
+/** The fake server with its upload routes, which can hold back any request. */
+function uploadingServer(chunkSize = 3) {
+  const server = fakeServer();
+  const received: number[] = [];
+  const sent: string[] = [];
+  /** Held requests, by `METHOD step`, until let go. */
+  const gates = new Map<string, () => void>();
+  const wanted = new Set<string>();
+  let created = 0;
+  const rest = server.fetch;
+  server.fetch = async (path, init) => {
+    if (!path.includes('/uploads')) return rest(path, init);
+    const step = `${init?.method ?? 'GET'} ${path.split('/uploads')[1]!.replace(/^\/u\d+/, '')}`.trim();
+    const named = new Headers(init?.headers).get('x-redcolumn-user');
+    sent.push(`${step} ${named}`);
+    if (wanted.delete(step)) await new Promise<void>((resolve) => gates.set(step, resolve));
+    if (server.user && named !== server.user.id) return json({ error: 'user_changed' }, 409);
+    if (!server.user) return json({ error: 'unauthenticated' }, 401);
+    if (step === 'POST') {
+      created += 1;
+      received.length = 0;
+      return json({ uploadId: `u${created}`, chunkSize }, 201);
+    }
+    if (step === 'PUT /chunks') {
+      received.push(...new Uint8Array(await (init!.body as Blob).arrayBuffer()));
+      return json({ receivedBytes: received.length });
+    }
+    if (step === 'POST /complete') return json({ documentId: 'd2', revisionId: 'r1' }, 201);
+    return json({ state: 'uploading', receivedBytes: received.length, chunkSize });
+  };
+  return {
+    server,
+    sent,
+    received,
+    created: () => created,
+    hold: (step: string) => void wanted.add(step),
+    held: (step: string) => until(() => gates.has(step)),
+    letGo: (step: string) => {
+      gates.get(step)!();
+      gates.delete(step);
+    },
+  };
+}
+
+async function until(done: () => boolean) {
+  for (let i = 0; i < 200 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 2));
+  assert.ok(done());
+}
+
+async function uploadingAs(who: ServerUser) {
+  const api = uploadingServer();
+  api.server.user = who;
+  const workspace = new ServerWorkspace((path, init) => api.server.fetch(path, init));
+  await workspace.activate();
+  await settled();
+  return { ...api, workspace };
+}
+
+test('an upload still being prepared when someone else signs in is never sent', async () => {
+  const { server, workspace, sent } = await uploadingAs(ADA);
+  const sending = workspace.addPdf('p1', drawing());
+  // The file is still being read and hashed.
+  server.user = BEN;
+  workspace.signedIn(BEN);
+  await sending;
+  assert.deepEqual(sent, []);
+  assert.deepEqual(workspace.getSnapshot().uploads, {});
+});
+
+test('an upload under way sends nothing more once someone else signs in', async () => {
+  for (const step of ['POST', 'PUT /chunks']) {
+    const { server, workspace, sent, hold, held, letGo } = await uploadingAs(ADA);
+    hold(step);
+    const sending = workspace.addPdf('p1', drawing());
+    await held(step);
+    server.user = BEN;
+    workspace.signedOut();
+    workspace.signedIn(BEN);
+    const before = sent.length;
+    // The held request arrives with the cookie that is current now, and is refused for its name.
+    letGo(step);
+    await sending;
+    assert.equal(sent.length, before, step);
+    assert.ok(sent.every((request) => request.endsWith(' ada')), sent.join());
+    assert.equal(workspace.userId, 'ben', "the old request's refusal says nothing about them");
+    assert.deepEqual(workspace.getSnapshot().uploads, {});
+    assert.deepEqual(workspace.getSnapshot().uploaded, {});
+  }
+});
+
+test('an upload in a window that has not heard of the change is refused, and stops', async () => {
+  const { server, workspace, sent, hold, held, letGo } = await uploadingAs(ADA);
+  hold('PUT /chunks');
+  const sending = workspace.addPdf('p1', drawing());
+  await held('PUT /chunks');
+  server.user = BEN;
+  letGo('PUT /chunks');
+  await sending;
+  await settled();
+  assert.deepEqual(sent, ['POST ada', 'PUT /chunks ada']);
+  assert.equal(workspace.userId, 'ben');
+  assert.deepEqual(workspace.getSnapshot().uploads, {});
+});
+
+test('a cancelled upload sends nothing more', async () => {
+  const { workspace, sent, hold, held, letGo } = await uploadingAs(ADA);
+  hold('PUT /chunks');
+  const sending = workspace.addPdf('p1', drawing());
+  await held('PUT /chunks');
+  workspace.cancelUpload('p1');
+  letGo('PUT /chunks');
+  await sending;
+  assert.deepEqual(sent, ['POST ada', 'PUT /chunks ada']);
+});
+
+test('an upload stopped by an ended session carries on where it was for the same person', async () => {
+  const { server, workspace, sent, received, created, hold, held, letGo } = await uploadingAs(ADA);
+  hold('PUT /chunks');
+  const sending = workspace.addPdf('p1', drawing());
+  await held('PUT /chunks');
+  server.user = null;
+  letGo('PUT /chunks');
+  await sending;
+  assert.equal(workspace.getSnapshot().phase, 'signed-out');
+  assert.equal(workspace.getSnapshot().uploads.p1?.busy, false);
+  // Nobody is signed in, so Resume does nothing.
+  const before = sent.length;
+  await workspace.resumeUpload('p1');
+  assert.equal(sent.length, before);
+
+  server.user = ADA;
+  workspace.signedIn(ADA);
+  await workspace.resumeUpload('p1');
+  assert.equal(created(), 1, 'the same upload on the server');
+  assert.equal(sent[before], 'GET ada');
+  assert.equal(String.fromCharCode(...received), '%PDF-1.7');
+  assert.equal(workspace.getSnapshot().uploaded.p1, 1);
+});
+
+test('an unfinished upload waits, out of view, while someone else is signed in, and its owner can resume it', async () => {
+  const { server, workspace, sent, received, created, hold, held, letGo } = await uploadingAs(ADA);
+  hold('PUT /chunks');
+  const sending = workspace.addPdf('p1', drawing());
+  await held('PUT /chunks');
+  server.user = BEN;
+  workspace.signedIn(BEN);
+  await settled();
+  assert.deepEqual(workspace.getSnapshot().uploads, {}, 'Ben is not shown it');
+  const before = sent.length;
+  await workspace.resumeUpload('p1');
+  assert.equal(sent.length, before, 'nor can Ben carry it on');
+
+  // Ada is back before the held request is answered: that try is over all the same.
+  server.user = ADA;
+  workspace.signedIn(ADA);
+  const waiting = workspace.getSnapshot().uploads.p1!;
+  assert.equal(waiting.busy, false);
+  assert.ok(waiting.error, 'it asks to be resumed');
+  letGo('PUT /chunks');
+  await sending;
+  await settled();
+  assert.equal(sent.length, before, 'the old try sends nothing more');
+
+  await workspace.resumeUpload('p1');
+  assert.equal(created(), 1, 'the same upload on the server');
+  assert.equal(sent[before], 'GET ada');
+  assert.ok(sent.every((request) => request.endsWith(' ada')), sent.join());
+  assert.equal(String.fromCharCode(...received), '%PDF-1.7');
+  assert.equal(workspace.getSnapshot().uploaded.p1, 1);
+});
+
+test('signing out keeps an unfinished upload for the same person, and for nobody else', async () => {
+  const { server, workspace, hold, held, letGo } = await uploadingAs(ADA);
+  hold('PUT /chunks');
+  const sending = workspace.addPdf('p1', drawing());
+  await held('PUT /chunks');
+  await workspace.signOut();
+  assert.deepEqual(workspace.getSnapshot().uploads, {});
+  letGo('PUT /chunks');
+  await sending;
+  server.user = BEN;
+  workspace.signedIn(BEN);
+  assert.deepEqual(workspace.getSnapshot().uploads, {});
+  server.user = ADA;
+  workspace.signedIn(ADA);
+  assert.equal(workspace.getSnapshot().uploads.p1?.file.name, 'S-102 sections.pdf');
+});
+
+test('an open still pending when someone else signs in does not stand in for theirs', async () => {
+  const { server, workspace } = await signedIn();
+  let finishFirst!: () => void;
+  const first = workspace.openOnce('server:d1:r1', () => new Promise<void>((resolve) => (finishFirst = resolve)));
+  await settled();
+  server.user = BEN;
+  workspace.signedIn(BEN);
+  assert.deepEqual(workspace.getSnapshot().opening, []);
+  let finishSecond!: () => void;
+  let runs = 0;
+  const open = () => {
+    runs += 1;
+    return new Promise<void>((resolve) => (finishSecond = resolve));
+  };
+  const second = workspace.openOnce('server:d1:r1', open);
+  assert.notEqual(second, first);
+  await settled();
+  finishFirst();
+  await first;
+  assert.deepEqual(workspace.getSnapshot().opening, ['server:d1:r1'], 'theirs is still opening');
+  assert.equal(workspace.openOnce('server:d1:r1', open), second);
+  finishSecond();
+  await second;
+  assert.equal(runs, 1);
   assert.deepEqual(workspace.getSnapshot().opening, []);
 });
 

@@ -342,6 +342,10 @@ msgid "Changes are saved on the server as you make them."
 msgstr ""
 
 #: apps/web/src/App.tsx
+msgid "Changes made by the person signed in before could not be saved on this device. Keep this window open: they are sent when that person signs in here again."
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Changing the field"
 msgstr "Feld wird geändert"
 
@@ -1994,6 +1998,10 @@ msgstr "Schnappschuss fehlgeschlagen: {value}"
 msgid "Someone checked in revision {latest} after your copy (revision {baseRev})."
 msgstr "Jemand hat Revision {latest} nach Ihrer Kopie (Revision {baseRev}) eingecheckt."
 
+#: apps/web/src/App.tsx
+msgid "Someone else signed in, so the server documents open here were closed. Changes not yet sent are kept for the person who made them."
+msgstr ""
+
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx
 msgid "Spaces"
 msgstr "Räume"
@@ -2330,6 +2338,10 @@ msgstr "Ihre Markierungen werden mit diesem Namen versehen. Sie können ihn spä
 #: apps/web/src/App.tsx apps/web/src/components/SignaturesPanel.tsx
 msgid "Your name"
 msgstr "Ihr Name"
+
+#: apps/web/src/App.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/openRevision.ts
+msgid "Your session has expired. Please sign in again."
+msgstr ""
 
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts
 msgid "Zoom In"
@@ -22910,10 +22922,6 @@ msgstr ""
 msgid "Project number (optional)"
 msgstr ""
 
-#: apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/openRevision.ts
-msgid "Your session has expired. Please sign in again."
-msgstr ""
-
 #: apps/web/src/review/CreateProjectForm.tsx
 msgid "e.g. Harbour Bridge Upgrade"
 msgstr ""
@@ -23295,7 +23303,7 @@ msgid "Set status (cannot be undone)"
 msgstr ""
 
 #: apps/web/src/review/syncText.ts
-msgid "Signed out. Reload to sign in again."
+msgid "Signed out. Sign in again in the Projects panel to carry on."
 msgstr ""
 
 #: apps/web/src/review/syncText.ts

@@ -136,7 +136,10 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses {
   private _others: PresenceUser[] = [];
   private _problem: string | null = null;
   private _sessionEnded = false;
+  private _closing = false;
   private _statusVersion = 0;
+  /** Whether unsent and refused changes are saved on this device, and so outlast this document. */
+  keptOnDevice = false;
 
   constructor(inner: SyncDocument, transport: ReviewTransport, info: ReviewDocumentInfo, names: Map<string, string>) {
     this.inner = inner;
@@ -164,10 +167,7 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses {
         this.applyRole();
         this.statusChanged();
       }),
-      transport.onSessionEnded(() => {
-        this._sessionEnded = true;
-        this.statusChanged();
-      }),
+      transport.onSessionEnded(() => this.endSession()),
     );
   }
 
@@ -189,6 +189,11 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses {
 
   get sessionEnded(): boolean {
     return this._sessionEnded;
+  }
+
+  /** Whether the document is being closed, or has been. */
+  get closing(): boolean {
+    return this._closing;
   }
 
   /** Changes whenever anything the status bar shows does. */
@@ -221,12 +226,46 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses {
     this.transport.retryNow();
   }
 
-  /** Stops syncing for good, as when the session ends: what is unsent stays on the device. */
+  /**
+   * Stops syncing and editing, as when the session ends: what is unsent stays as it is. Whoever
+   * uses the window now may not be the person it was opened by, so nothing more is added as theirs.
+   */
   endSession(): void {
     if (this._sessionEnded) return;
     this._sessionEnded = true;
+    this.applyRole();
     this.statusChanged();
     void this.inner.disconnect();
+  }
+
+  /** Carries on after {@link endSession}. Only for when the person it was opened by is signed in again. */
+  resumeSession(): Promise<void> {
+    if (!this._sessionEnded || this._closing) return Promise.resolve();
+    this._sessionEnded = false;
+    this.applyRole();
+    this.statusChanged();
+    return this.inner.connect();
+  }
+
+  /** Whether there are changes, not sent or refused, that are not saved on this device. */
+  get holdsOnlyCopy(): boolean {
+    return !this.keptOnDevice && this.hasUnsettled;
+  }
+
+  private get hasUnsettled(): boolean {
+    return this.inner.sync.pendingCount > 0 || this.inner.sync.inbox.length > 0;
+  }
+
+  /** Whether closing now would lose changes: ones not sent, or refused, that are not saved on this device. */
+  async wouldLoseChanges(): Promise<boolean> {
+    if (!this.hasUnsettled) return false;
+    if (!this.keptOnDevice) return true;
+    try {
+      await this.inner.whenPersisted();
+      return false;
+    } catch {
+      return true;
+    }
   }
 
   /** Runs `cleanup` when the document is closed. */
@@ -240,7 +279,7 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses {
   }
 
   private applyRole(): void {
-    this.inner.setReadOnly(this.forcedReadOnly || this._role === 'viewer');
+    this.inner.setReadOnly(this.forcedReadOnly || this._sessionEnded || this._role === 'viewer');
     // A hint for the tools: the server decides. Admins may change anyone's markups.
     this.inner.setEditRule(this._role === 'project_admin' ? null : this.ownRule);
   }
@@ -428,6 +467,7 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses {
   }
 
   async destroy(): Promise<void> {
+    this._closing = true;
     const cleanups = this.cleanups.splice(0);
     this.statusListeners.clear();
     await this.inner.disconnect();
