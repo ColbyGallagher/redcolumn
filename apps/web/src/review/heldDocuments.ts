@@ -34,6 +34,8 @@ export class HeldDocuments {
       });
     };
     this.held.set(doc, doc.sync.subscribe(settle));
+    // Its author may have come back, and it may have sent everything, while the save was waited for.
+    settle();
     return 'held';
   }
 
