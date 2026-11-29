@@ -1,6 +1,10 @@
 import { msg } from '@nb/i18n';
 import { ServerClientError } from './client.ts';
 
+/** For a sign-out that ended the session here without the server saying it had ended it there. */
+export const describeSignOutFailure = (): string =>
+  msg('The server did not confirm the sign-out, so this browser may still be signed in to it. When the server can be reached, choose Refresh and sign out again.');
+
 /** Why signing in or accepting an invitation did not work, for the person trying. */
 export function describeAuthError(err: unknown): string {
   if (err instanceof ServerClientError) {

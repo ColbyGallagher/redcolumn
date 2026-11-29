@@ -225,6 +225,11 @@ import { ProjectsPanel, type UploadProgress } from './components/ProjectsPanel';
 import { ProjectsTab } from './review/ProjectsTab';
 import { heldDocuments } from './review/heldDocuments';
 import { serverWorkspace } from './review/serverWorkspace';
+import { ServerViewArea } from './review/ServerViewArea';
+import { ServerViewTabs } from './review/ServerViewTabs';
+import { viewTitle } from './review/serverText';
+import { afterViewGone, frontView, NO_SERVER_VIEWS, OVERVIEW, tabAfterClosing, tabAlong, viewKey, type PaneTab } from './review/serverViews';
+import { projectsTabSections } from './review/projectsTabSections';
 import { idFromText, onProjectOpened, openProject, openProjects, projectAuthor, projectById } from './studio/projects/store';
 import { isUnreachable, noteText, projectQueue } from './studio/projects/queue';
 import { knownProjects, libraryCopyOf, linkOf, setLink } from './studio/projects/local';
@@ -1018,6 +1023,10 @@ export function App() {
   const autosaving = useRef(new Set<string>());
   const [tabsB, setTabsB] = useState<OpenFile[]>([]);
   const tabsBRef = useRef<OpenFile[]>([]);
+  /** The server's overview and project views, which have tabs in the left pane (review/serverViews.ts). */
+  const serverViews = useSyncExternalStore(serverWorkspace.subscribe, () => serverWorkspace.getSnapshot().views);
+  /** The left pane's document in front last, to go back to when a view goes. */
+  const lastFrontA = useRef<string | null>(null);
   /** Where each tab was scrolled to, restored when it comes back to the front. */
   const savedViews = useRef(new Map<string, ViewState>());
   const [library, setLibrary] = useState<StoredFile[]>([]);
@@ -1857,6 +1866,11 @@ export function App() {
       // A mirrored right pane's view is not what the left pane saved for the same document.
       const mirrored = pane === 'b' && mirrorRef.current;
       if (cur === packed) return;
+      if (pane === 'a' && packed) {
+        // A document takes the place of a server view.
+        lastFrontA.current = packed.file.id;
+        serverWorkspace.leaveView();
+      }
       if (pane === 'b' && !follow) mirrorRef.current = false;
       if (packed) recentOpenIds.current = touchRecent(recentOpenIds.current, packed.file.id);
       if (cur && c && !mirrored) savedViews.current.set(cur.file.id, c.viewer.getView());
@@ -4733,7 +4747,9 @@ export function App() {
           setActivePane('a');
         } else {
           showInPane('a', null);
-          revealPanel('files', (tab) => tab === 'sessions' || tab === 'projects');
+          // A server view with a tab takes the last document's place.
+          if (serverWorkspace.getSnapshot().views.tabs.length) serverWorkspace.showRecentView();
+          else revealPanel('files', (tab) => tab === 'sessions' || tab === 'projects');
         }
       }
       // A signed-out server document may be closed by someone other than its owner, so closing it
@@ -5012,18 +5028,70 @@ export function App() {
     const joined = [...tabsARef.current, ...moved.filter((t) => t !== back)];
     if (back) joined.splice(Math.min(origin!.index, tabsARef.current.length), 0, back);
     setTabs('a', joined);
-    if (!openRef.current && bFront) showInPane('a', bFront);
+    // A server view in front of the left pane stays there.
+    if (!openRef.current && bFront && !serverWorkspace.getSnapshot().views.front) showInPane('a', bFront);
     setSplit(false);
     setActivePane('a');
   }, [setTabs, showInPane]);
+
+  // A server view takes the place of the left pane's document, so that nothing acts on one out of sight.
+  useEffect(
+    () =>
+      serverWorkspace.onViewShown(() => {
+        // The right pane cannot go on mirroring a document the left one no longer shows.
+        if (mirrorRef.current) unsplit();
+        setActivePane('a');
+        showInPane('a', null);
+        // On a narrow screen the side panel is a drawer over the view.
+        if (narrowScreen()) setLeftOpen(false);
+      }),
+    [showInPane, unsplit],
+  );
+
+  // A view can go without a tab being chosen, as when someone signs out: the pane's documents come back.
+  const hadView = useRef(false);
+  useEffect(() => {
+    if (serverViews.front !== null) {
+      hadView.current = true;
+      return;
+    }
+    if (!hadView.current) return;
+    hadView.current = false;
+    if (openRef.current) return;
+    const next = afterViewGone(lastFrontA.current, tabsARef.current.map((t) => t.file.id), tabsBRef.current.map((t) => t.file.id));
+    if (next?.kind === 'unsplit') unsplit();
+    else if (next) showInPane('a', tabsARef.current.find((t) => t.file.id === next.id) ?? null);
+  }, [serverViews.front, showInPane, unsplit]);
+
+  /** Brings a tab in the left pane's row to the front: a server view's or a document's. */
+  const showPaneTab = useCallback(
+    (tab: PaneTab, show: (packed: OpenFile) => void = (packed) => activateTab('a', packed)) => {
+      if (tab.kind === 'view') return serverWorkspace.showView(tab.view);
+      const packed = tabsARef.current.find((t) => t.file.id === tab.id);
+      if (packed) show(packed);
+    },
+    [activateTab],
+  );
+
+  const closeViewTab = useCallback(
+    (key: string) => {
+      const views = serverWorkspace.getSnapshot().views;
+      const next = views.front === key ? tabAfterClosing(views, tabsARef.current.map((t) => t.file.id), key) : null;
+      serverWorkspace.closeView(key);
+      if (next) showPaneTab(next);
+    },
+    [showPaneTab],
+  );
 
   /** Closes the tab in front of the active pane. */
   const closeDocument = useCallback(() => {
     const pane: Pane = activePaneRef.current === 'b' && openBRef.current ? 'b' : 'a';
     const front = pane === 'b' ? openBRef.current : openRef.current;
+    const view = serverWorkspace.getSnapshot().views.front;
     if (front) void requestCloseTab(pane, front.file.id);
+    else if (pane === 'a' && view) closeViewTab(view);
     else if (pane === 'a' && split) unsplit();
-  }, [requestCloseTab, unsplit, split]);
+  }, [requestCloseTab, closeViewTab, unsplit, split]);
 
   /** Closes the tabs showing documents from one Live Session (all of them, or one document). */
   const closeStudioDocs = useCallback(
@@ -7433,18 +7501,23 @@ export function App() {
     const mirrored = pane === 'b' && mirrorRef.current && !!openB;
     const tabs = pane === 'b' ? (mirrored ? [openB] : tabsB) : tabsA;
     const front = pane === 'b' ? openB : open;
+    const views = pane === 'a' ? serverViews : NO_SERVER_VIEWS;
     return (
       <DocTabStrip
         label={pane === 'b' ? msg('Right pane documents') : msg('Documents')}
-        activeKey={front?.file.id ?? null}
-        count={tabs.length}
+        activeKey={front?.file.id ?? views.front}
+        count={views.tabs.length + tabs.length}
         onOverflowMenu={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
+          const projects = serverWorkspace.getSnapshot().list?.projects;
           setCtxMenu({
             x: r.right,
             y: r.bottom,
             scroll: true,
-            items: tabs.map((t) => ({ label: t.file.name, checked: t === front, onClick: () => activateTab(pane, t) })),
+            items: [
+              ...views.tabs.map((view) => ({ label: viewTitle(view, projects), checked: views.front === viewKey(view), onClick: () => serverWorkspace.showView(view) })),
+              ...tabs.map((t) => ({ label: t.file.name, checked: t === front, onClick: () => activateTab(pane, t) })),
+            ],
           });
         }}
         after={
@@ -7471,6 +7544,9 @@ export function App() {
           </button>
         }
       >
+        {views.tabs.length > 0 && (
+          <ServerViewTabs views={views} onClose={closeViewTab} onContextMenu={(e, key) => showMenu(e, [{ label: msg('Close'), onClick: () => closeViewTab(key) }])} />
+        )}
         {tabs.map((t) => {
           const session = studioDocOf(t.file.id);
           const sessionName = session ? snapshots.find((s) => s.meta.id === session.sessionId)?.meta.name : null;
@@ -7542,10 +7618,13 @@ export function App() {
             </div>
           );
         })}
-        {tabs.length === 0 && <div className="doc-tab empty">{msg('No document')}</div>}
+        {tabs.length === 0 && views.tabs.length === 0 && <div className="doc-tab empty">{msg('No document')}</div>}
       </DocTabStrip>
     );
   };
+
+  /** The server view the left pane is showing, in place of a document. */
+  const viewShown = open ? null : frontView(serverViews);
 
   const activeStats = paneB ? statsB : stats;
   const activeMode = activeStats?.mode;
@@ -8400,7 +8479,9 @@ export function App() {
     const ia = ws.panelOrder.indexOf(a.id);
     const ib = ws.panelOrder.indexOf(b.id);
     return (ia < 0 ? RAIL().length + RAIL().indexOf(a) : ia) - (ib < 0 ? RAIL().length + RAIL().indexOf(b) : ib);
-  });
+  })
+    // A server's projects are not experimental, as Projects in shared folders still are.
+    .map((item) => (item.id === 'projects' && projectsTabSections({ serverMode: appConfig.mode === 'server', desktop: !!desktop() }).server ? { ...item, experimental: false } : item));
 
   const visibleRail = orderedRail.filter(({ id }) => !ws.hiddenPanels.includes(id) && !panelUnavailable(id, activeOpen?.store));
   const leftRail = visibleRail.filter(({ id }) => panelSide(id) === 'left');
@@ -9013,7 +9094,10 @@ export function App() {
     combine: () => setCombineOpen(true),
     close: closeDocument,
     closeAll: () =>
-      void requestCloseTabs((['b', 'a'] as const).flatMap((pane) => (pane === 'b' ? tabsBRef.current : tabsARef.current).map((t) => ({ pane, fileId: t.file.id })))),
+      void requestCloseTabs((['b', 'a'] as const).flatMap((pane) => (pane === 'b' ? tabsBRef.current : tabsARef.current).map((t) => ({ pane, fileId: t.file.id })))).then(() => {
+        // The server views go too, unless closing the documents was cancelled.
+        if (!tabsARef.current.length && !tabsBRef.current.length) serverWorkspace.closeAllViews();
+      }),
     reopenClosedTab: () => void reopenClosedTab(),
     saveAll: () =>
       void (async () => {
@@ -9327,6 +9411,14 @@ export function App() {
       const tp = tabPaneOf(pane);
       const tabs = tp === 'b' ? tabsBRef.current : tabsARef.current;
       const front = tp === 'b' ? openBRef.current : openRef.current;
+      const views = serverWorkspace.getSnapshot().views;
+      if (tp === 'a' && views.tabs.length) {
+        const current = front?.file.id ?? views.front;
+        const along = current ? tabAlong(views, tabs.map((t) => t.file.id), current, dir) : null;
+        // From the mirrored right pane the left pane changes and focus stays where it is.
+        if (along) showPaneTab(along, (packed) => (tp === pane ? activateTab(tp, packed) : showInPane(tp, packed)));
+        return;
+      }
       if (tabs.length < 2 || !front) return;
       const i = tabs.findIndex((t) => t.file.id === front.file.id);
       const next = tabs[(i + dir + tabs.length) % tabs.length];
@@ -9784,6 +9876,7 @@ export function App() {
 
   const everyCommand = buildCommands(commandActions, {
     hasDocument: !!activeOpen,
+    viewInFront: !paneB && !!viewShown,
     editable: !!activeOpen && !activeReadOnly,
     pagesEditable: !!activeOpen && pageCount > 0 && !busyPages,
     pageCount,
@@ -9839,7 +9932,7 @@ export function App() {
     showBottom: bottomOpen,
     tool: toolsState.tool,
     settings: prefs,
-    openTabCount: (tabPaneOf(pane) === 'b' ? tabsB : tabsA).length,
+    openTabCount: tabPaneOf(pane) === 'b' ? tabsB.length : serverViews.tabs.length + tabsA.length,
     hasClosedTabs: closedTabs.length > 0,
     leftTab,
     rightTab,
@@ -10347,8 +10440,6 @@ export function App() {
           <ProjectsTab
             config={appConfig}
             desktop={!!desktop()}
-            activeFileId={activeOpen?.file.id ?? null}
-            onOpenRevision={openServerRevision}
             projects={
               <ProjectsPanel
                 me={author}
@@ -10859,7 +10950,15 @@ export function App() {
                   />
                 )}
                 {!open &&
-                  (appConfig.mode === 'server' ? (
+                  (appConfig.mode === 'server' && viewShown ? (
+                    <ServerViewArea
+                      key={viewKey(viewShown)}
+                      config={appConfig}
+                      view={viewShown}
+                      tabbedFileIds={[...tabsA, ...tabsB].map((t) => t.file.id)}
+                      onOpenRevision={openServerRevision}
+                    />
+                  ) : appConfig.mode === 'server' ? (
                     <ConnectView
                       config={appConfig}
                       initialInviteToken={initialInviteToken}
@@ -10871,7 +10970,9 @@ export function App() {
                       }}
                       onShowProjects={() => {
                         updateWorkspace((w) => ({ ...w, hiddenPanels: w.hiddenPanels.filter((id) => id !== 'projects') }));
+                        // The panel first: on a narrow screen the view then closes the drawer over it.
                         showPanel('projects');
+                        serverWorkspace.showView(OVERVIEW);
                       }}
                     />
                   ) : (

@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { ServerClientError, type ServerUser } from '../connect/client.ts';
 import { serverFileId, type FetchLike } from './documentsApi.ts';
 import { projectsTabSections } from './projectsTabSections.ts';
+import { NO_SERVER_VIEWS, OVERVIEW, projectView, viewKey } from './serverViews.ts';
 import { mayAddDocuments, ServerWorkspace, type SessionChannel } from './serverWorkspace.ts';
 import type { uploadPdf, UploadOptions } from './upload.ts';
 
@@ -220,32 +221,91 @@ test('Refresh reads the list and counts, so shown documents are read again', asy
   assert.deepEqual(server.asked, ['/auth/me', '/api/sessions']);
 });
 
-test('open projects outlast an ended session for the same person only', async () => {
+/** The view tabs, as their keys. */
+const viewTabs = (workspace: ServerWorkspace) => workspace.getSnapshot().views.tabs.map(viewKey);
+
+test('view tabs outlast an ended session for the same person only', async () => {
   const { workspace } = await signedIn();
-  workspace.setExpanded('p1', true);
-  workspace.setExpanded('p2', true);
-  workspace.setExpanded('p2', false);
+  workspace.showView(projectView('p1'));
+  workspace.showView(projectView('p2'));
+  workspace.closeView(viewKey(projectView('p2')));
+  workspace.showView(projectView('p1'));
   await workspace.listDocuments('p1');
   assert.equal(workspace.cachedDocuments('p1')?.length, 1);
 
   workspace.signedOut();
   assert.equal(workspace.cachedDocuments('p1'), null);
   workspace.signedIn(ADA);
-  assert.deepEqual(workspace.getSnapshot().expanded, ['p1']);
+  assert.deepEqual(viewTabs(workspace), ['view:project:p1']);
+  assert.equal(workspace.getSnapshot().views.front, 'view:project:p1');
 
   workspace.signedOut();
   workspace.signedIn(BEN);
-  assert.deepEqual(workspace.getSnapshot().expanded, []);
+  assert.deepEqual(workspace.getSnapshot().views, NO_SERVER_VIEWS);
 });
 
-test('signing out forgets what was open', async () => {
+test('signing out closes the view tabs', async () => {
   const { server, workspace } = await signedIn();
-  workspace.setExpanded('p1', true);
+  workspace.showView(projectView('p1'));
   await workspace.signOut();
   assert.equal(server.user, null);
   assert.equal(workspace.getSnapshot().phase, 'signed-out');
+  assert.equal(workspace.getSnapshot().signOutFailed, false);
   workspace.signedIn(ADA);
-  assert.deepEqual(workspace.getSnapshot().expanded, []);
+  assert.deepEqual(workspace.getSnapshot().views, NO_SERVER_VIEWS);
+});
+
+test('a sign-out the server did not hear of ends the session here, and says so until someone signs in', async () => {
+  const { server, workspace } = await signedIn();
+  server.reachable = false;
+  await assert.rejects(workspace.signOut());
+  assert.equal(workspace.getSnapshot().phase, 'signed-out');
+  assert.equal(workspace.getSnapshot().signOutFailed, true);
+  server.reachable = true;
+  await workspace.refreshAll();
+  await settled();
+  assert.equal(workspace.getSnapshot().phase, 'signed-in', 'the cookie was never revoked');
+  assert.equal(workspace.getSnapshot().signOutFailed, false);
+});
+
+test('a view asked for is announced each time, and a document takes its place without closing its tab', async () => {
+  const { workspace } = await signedIn();
+  let shown = 0;
+  const stop = workspace.onViewShown(() => (shown += 1));
+  workspace.showView(OVERVIEW);
+  // Again, when it is in front already: a drawer may be covering it.
+  workspace.showView(OVERVIEW);
+  assert.equal(shown, 2);
+  workspace.leaveView();
+  assert.equal(workspace.getSnapshot().views.front, null);
+  assert.deepEqual(viewTabs(workspace), ['view:projects']);
+  workspace.showRecentView();
+  assert.equal(workspace.getSnapshot().views.front, 'view:projects');
+  assert.equal(shown, 3);
+  workspace.closeAllViews();
+  assert.deepEqual(workspace.getSnapshot().views, NO_SERVER_VIEWS);
+  workspace.showRecentView();
+  assert.equal(shown, 3, 'there is no view to go back to');
+  stop();
+  workspace.showView(OVERVIEW);
+  assert.equal(shown, 3);
+});
+
+test('a project made for one person is not shown to the next', async () => {
+  const { server, workspace } = await signedIn();
+  server.named.length = 0;
+  workspace.showNewProject('ada', 'p7');
+  assert.equal(workspace.getSnapshot().views.front, 'view:project:p7');
+  // The list is being read as the view appears, so the new project is not reported as missing.
+  assert.equal(workspace.getSnapshot().listing, true);
+  await settled();
+
+  server.user = BEN;
+  workspace.signedIn(BEN);
+  await settled();
+  // The server answers after the change.
+  workspace.showNewProject('ada', 'p8');
+  assert.deepEqual(workspace.getSnapshot().views, NO_SERVER_VIEWS);
 });
 
 /** Everything `onSession` says, with nobody as a dash. */
@@ -308,7 +368,7 @@ test('requests name who they are for; reading an invitation and asking who is si
 
 test("a request the server refuses as another person's drops this one and finds who it is", async () => {
   const { server, workspace } = await signedIn();
-  workspace.setExpanded('p1', true);
+  workspace.showView(projectView('p1'));
   await workspace.listDocuments('p1');
   const { heard } = sessionHeard(workspace);
   // Another window signs someone else in, and this one has not heard.
@@ -317,14 +377,14 @@ test("a request the server refuses as another person's drops this one and finds 
   await settled();
   assert.deepEqual(heard, ['-', 'ben']);
   assert.equal(workspace.getSnapshot().user?.id, 'ben');
-  assert.deepEqual(workspace.getSnapshot().expanded, []);
+  assert.deepEqual(workspace.getSnapshot().views, NO_SERVER_VIEWS);
   assert.equal(workspace.cachedDocuments('p1'), null);
 });
 
 test('Refresh and a view appearing ask who is signed in before reading anything as them', async () => {
   for (const ask of [(w: ServerWorkspace) => w.refreshAll(), (w: ServerWorkspace) => w.activate()]) {
     const { server, workspace } = await signedIn();
-    workspace.setExpanded('p1', true);
+    workspace.showView(projectView('p1'));
     await workspace.listDocuments('p1');
     const { heard } = sessionHeard(workspace);
     server.user = BEN;
@@ -335,7 +395,7 @@ test('Refresh and a view appearing ask who is signed in before reading anything 
     const state = workspace.getSnapshot();
     assert.equal(state.user?.id, 'ben');
     assert.deepEqual(names(workspace), ['Ferry Slipway']);
-    assert.deepEqual(state.expanded, []);
+    assert.deepEqual(state.views, NO_SERVER_VIEWS);
     assert.equal(state.refreshes, 0);
     assert.equal(workspace.cachedDocuments('p1'), null);
     assert.deepEqual(heard, ['ben']);

@@ -8,13 +8,15 @@ import {
   type ServerUser,
 } from '../connect/client.ts';
 import { defaultFetch, listDocuments, type DocumentSummary, type FetchLike } from './documentsApi.ts';
+import { closeView, leaveView, NO_SERVER_VIEWS, recentView, showView, type ServerView, type ServerViewTabs } from './serverViews.ts';
 import { uploadPdf, type UploadAttempt } from './upload.ts';
 
 /*
  * What the app knows about the redcolumn server it is served by: who is signed in and their
- * projects. The sign-in screen and the Projects panel both show it, and either can be gone at any
- * time (a document opens, another side panel comes to the front), so it lives here, together with
- * what must outlast them: uploads under way, documents being opened and the projects shown open.
+ * projects. The sign-in screen, the Projects panel and the server's views in the main area show it,
+ * and any of them can be gone at any time (a document comes to the front, or another side panel),
+ * so it lives here, together with what must outlast them: uploads under way, documents being
+ * opened and the views that have a tab.
  *
  * The session cookie is shared by every window, so who it names can change under any of them.
  * Nothing done for one person may reach the server, or the screen, as another's. So whatever
@@ -55,8 +57,10 @@ export interface WorkspaceState {
   listError: unknown;
   /** Counts Refresh, on which each shown project's documents are read again. */
   refreshes: number;
-  /** Ids of the projects shown open. */
-  expanded: readonly string[];
+  /** The overview and project views that have a tab, and which is in front. */
+  views: ServerViewTabs;
+  /** The last sign-out ended the session here, but the server did not confirm it. */
+  signOutFailed: boolean;
   /** The upload in each project, by project id. */
   uploads: Readonly<Record<string, UploadState>>;
   /** Counts the uploads finished in each project, on which its documents are read again. */
@@ -78,7 +82,8 @@ const START: WorkspaceState = {
   listing: false,
   listError: null,
   refreshes: 0,
-  expanded: [],
+  views: NO_SERVER_VIEWS,
+  signOutFailed: false,
   uploads: {},
   uploaded: {},
   opening: [],
@@ -131,6 +136,7 @@ export class ServerWorkspace {
   private state = START;
   private readonly listeners = new Set<() => void>();
   private readonly sessionListeners = new Set<(userId: string | null) => void>();
+  private readonly viewListeners = new Set<() => void>();
   /** Changes when who is signed in does, so an answer to an earlier question is dropped. */
   private epoch = 0;
   private listRequest = 0;
@@ -324,13 +330,13 @@ export class ServerWorkspace {
       this.set({ uploads: this.waitingUploads.get(user.id) ?? {} });
       this.waitingUploads.delete(user.id);
     }
-    this.set({ phase: 'signed-in', user, list: null, listing: false, listError: null });
+    this.set({ phase: 'signed-in', user, list: null, listing: false, listError: null, signOutFailed: false });
     this.announce(user.id);
     this.share(user.id);
     void this.refresh();
   }
 
-  /** The session has ended. Signing in again as the same person finds the same projects open. */
+  /** The session has ended. Signing in again as the same person finds the same view tabs. */
   signedOut(): void {
     if (this.state.phase === 'signed-out') return;
     this.suspend();
@@ -347,16 +353,24 @@ export class ServerWorkspace {
     this.announce(null);
   }
 
+  /**
+   * Signs out, closing the view tabs and keeping unfinished uploads for the same person. Open
+   * documents hear of it through `onSession` and lock. It ends the session here even when the
+   * server cannot be told, which `signOutFailed` then says.
+   */
   async signOut(): Promise<void> {
     const was = this.userId;
+    let confirmed = false;
     try {
       await this.client.logout();
+      confirmed = true;
     } finally {
       // Not when the server answered that the session is someone else's: theirs stays.
       if (this.userId === null || this.userId === was) {
         this.putAway();
         this.owner = null;
         this.signedOut();
+        this.set({ signOutFailed: !confirmed });
       }
     }
   }
@@ -374,7 +388,7 @@ export class ServerWorkspace {
     }
     this.documents.clear();
     this.openings.clear();
-    this.set({ expanded: [], uploads: {}, uploaded: {}, opening: [] });
+    this.set({ views: NO_SERVER_VIEWS, uploads: {}, uploaded: {}, opening: [] });
   }
 
   /** An invitation accepted or dismissed is not offered again while the app is open. */
@@ -405,7 +419,7 @@ export class ServerWorkspace {
     }
   }
 
-  /** The Refresh button: who is signed in, the list, and the documents of every project shown. */
+  /** The Refresh button: who is signed in, the list, and the documents of whatever shows them. */
   refreshAll(): Promise<void> {
     if (this.state.phase !== 'signed-in') return this.check();
     return this.ifStillSignedIn(() => {
@@ -414,9 +428,49 @@ export class ServerWorkspace {
     });
   }
 
-  setExpanded(projectId: string, open: boolean): void {
-    const others = this.state.expanded.filter((id) => id !== projectId);
-    this.set({ expanded: open ? [...others, projectId] : others });
+  // ---- Views in the main area -----------------------------------------------------------------
+
+  /** Calls `listener` each time a view is asked to the front, so the app can clear the way for it. */
+  onViewShown(listener: () => void): () => void {
+    this.viewListeners.add(listener);
+    return () => void this.viewListeners.delete(listener);
+  }
+
+  /** Brings a view to the front, giving it a tab if it has none. */
+  showView(view: ServerView): void {
+    const views = showView(this.state.views, view);
+    if (views !== this.state.views) this.set({ views });
+    // Told even when it was in front already: a drawer may be covering it.
+    for (const listener of [...this.viewListeners]) listener();
+  }
+
+  /** Brings the view in front last back, when there is a view tab at all. */
+  showRecentView(): void {
+    const view = recentView(this.state.views);
+    if (view) this.showView(view);
+  }
+
+  /** Shows a project `userId` has just made, unless someone else is signed in by now. */
+  showNewProject(userId: string, projectId: string): void {
+    if (this.userId !== userId) return;
+    // Under way before the view appears, so it waits for the list rather than miss the project.
+    void this.refresh();
+    this.showView({ kind: 'project', projectId });
+  }
+
+  /** A document has come to the front in the left pane. */
+  leaveView(): void {
+    const views = leaveView(this.state.views);
+    if (views !== this.state.views) this.set({ views });
+  }
+
+  closeView(key: string): void {
+    const views = closeView(this.state.views, key);
+    if (views !== this.state.views) this.set({ views });
+  }
+
+  closeAllViews(): void {
+    if (this.state.views.tabs.length) this.set({ views: NO_SERVER_VIEWS });
   }
 
   cachedDocuments(projectId: string): DocumentSummary[] | null {

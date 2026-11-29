@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { projectRoleLabel } from '../review/ProjectMembersPanel';
 import { serverWorkspace, type ServerWorkspace } from '../review/serverWorkspace';
 import { useServerWorkspace } from '../review/useServerWorkspace';
-import { describeAuthError } from './authErrors';
+import { describeAuthError, describeSignOutFailure } from './authErrors';
 import { ServerClientError, type InvitePreview } from './client';
 import { clearInviteFromUrl, type ServerModeConfig } from './config';
 import { SignInForm } from './SignInForm';
@@ -17,7 +17,7 @@ export interface ConnectViewProps {
   onNewLocal: () => void;
   /** Someone has just signed in on this screen, so the Projects panel has their projects to show. */
   onSignedIn: () => void;
-  /** Brings the Projects panel to the front. */
+  /** Brings the Projects panel and the overview of projects to the front. */
   onShowProjects: () => void;
 }
 
@@ -40,7 +40,7 @@ export function ConnectView({
 }: ConnectViewProps) {
   const { client } = workspace;
   const hostLabel = useMemo(() => serverHostLabel(config.origin), [config.origin]);
-  const { phase, user } = useServerWorkspace(workspace);
+  const { phase, user, signOutFailed } = useServerWorkspace(workspace);
 
   const [inviteToken, setInviteToken] = useState<string | null>(() =>
     initialInviteToken && !workspace.inviteFinished(initialInviteToken) ? initialInviteToken : null,
@@ -189,6 +189,9 @@ export function ConnectView({
     setSubmitting(true);
     try {
       await workspace.signOut();
+    } catch (err) {
+      // A failure shows on the sign-in screen (`signOutFailed`), or leaves who is signed in as it was.
+      console.warn('Could not sign out:', err);
     } finally {
       setSubmitting(false);
     }
@@ -395,6 +398,12 @@ export function ConnectView({
             <p className="connect-muted">{msg('Sign in to access your server projects and review sessions.')}</p>
           </div>
 
+          {signOutFailed && (
+            <div className="connect-error" role="alert">
+              {describeSignOutFailure()}
+            </div>
+          )}
+
           {config.auth.local && <SignInForm workspace={workspace} onSigningIn={noteSignIn} />}
 
           <div className="connect-divider">
@@ -414,7 +423,7 @@ export function ConnectView({
     );
   }
 
-  // 3. Signed in: the projects are in the Projects panel, which stays beside open documents.
+  // 3. Signed in: the Projects panel lists the projects, and opens them in this area.
   return (
     <div className="connect-screen">
       <div className="connect-card">
@@ -425,7 +434,7 @@ export function ConnectView({
         </div>
 
         <p className="connect-muted">
-          {msg('Your projects and their documents are in the Projects panel at the side. It stays there while a document is open.')}
+          {msg('Your projects are listed in the Projects panel at the side, which stays there while a document is open. Open one to see its documents.')}
         </p>
         <div className="connect-actions">
           <button type="button" className="btn primary" onClick={onShowProjects}>

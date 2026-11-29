@@ -1,5 +1,5 @@
 import { msg } from '@nb/i18n';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ServerClientError, type ServerProjectSummary } from '../connect/client';
 import { DocIcon } from '../components/studio/chrome';
 import { serverFileId, type DocumentSummary, type RevisionSummary, type RevisionTarget } from './documentsApi';
@@ -10,11 +10,9 @@ import './review.css';
 export interface ProjectDocumentsPanelProps {
   workspace: ServerWorkspace;
   project: ServerProjectSummary;
-  /** The tab id of the document in front, whose revision is marked. */
-  activeFileId: string | null;
+  /** The tab ids of the open documents, whose revisions are marked. */
+  tabbedFileIds: readonly string[];
   onOpenRevision: (target: RevisionTarget) => Promise<void> | void;
-  /** More buttons, beside Add PDF…. */
-  actions?: ReactNode;
 }
 
 /** How often the list is read again while the server is still reading a PDF. */
@@ -45,16 +43,16 @@ function describeDocumentsError(err: unknown): string {
 
 interface RevisionRowProps {
   revision: RevisionSummary;
-  /** This revision is the document in front. */
-  current: boolean;
+  /** This revision has a document tab. */
+  tabbed: boolean;
   opening: boolean;
   onOpen: () => void;
 }
 
-function RevisionRow({ revision, current, opening, onOpen }: RevisionRowProps) {
+function RevisionRow({ revision, tabbed, opening, onOpen }: RevisionRowProps) {
   const label = msg('Revision {label}', { label: revision.label });
   return (
-    <li className={current ? 'review-revision is-open' : 'review-revision'} aria-current={current ? 'true' : undefined}>
+    <li className={tabbed ? 'review-revision is-open' : 'review-revision'}>
       <span>
         {label}
         {revision.processingStatus === 'ready' && (
@@ -68,6 +66,7 @@ function RevisionRow({ revision, current, opening, onOpen }: RevisionRowProps) {
         {revision.processingStatus === 'failed' && (
           <span className="connect-item-meta">{msg('The server could not read this PDF.')}</span>
         )}
+        {tabbed && <span className="connect-item-meta review-revision-tabbed">{msg('Open in a tab')}</span>}
       </span>
       {revision.processingStatus === 'ready' && (
         <button type="button" className="btn small primary" disabled={opening} onClick={onOpen}>
@@ -79,7 +78,7 @@ function RevisionRow({ revision, current, opening, onOpen }: RevisionRowProps) {
 }
 
 /** One project's documents and their revisions, with Add PDF… for those who may. */
-export function ProjectDocumentsPanel({ workspace, project, activeFileId, onOpenRevision, actions }: ProjectDocumentsPanelProps) {
+export function ProjectDocumentsPanel({ workspace, project, tabbedFileIds, onOpenRevision }: ProjectDocumentsPanelProps) {
   const { refreshes, uploads, uploaded, opening } = useServerWorkspace(workspace);
   const upload = uploads[project.id];
   const finished = uploaded[project.id] ?? 0;
@@ -125,14 +124,13 @@ export function ProjectDocumentsPanel({ workspace, project, activeFileId, onOpen
 
   return (
     <section className="server-documents" aria-label={msg('Documents in {name}', { name: project.name })}>
-      <div className="server-documents-actions">
-        {canAdd && (
+      {canAdd && (
+        <div className="server-documents-actions">
           <button type="button" className="btn small primary" disabled={upload?.busy} onClick={() => input.current?.click()}>
             {msg('Add PDF…')}
           </button>
-        )}
-        {actions}
-      </div>
+        </div>
+      )}
       {canAdd && (
         <input
           ref={input}
@@ -199,7 +197,7 @@ export function ProjectDocumentsPanel({ workspace, project, activeFileId, onOpen
                     <RevisionRow
                       key={revision.id}
                       revision={revision}
-                      current={fileId === activeFileId}
+                      tabbed={tabbedFileIds.includes(fileId)}
                       opening={opening.includes(fileId)}
                       onOpen={() => open(target)}
                     />

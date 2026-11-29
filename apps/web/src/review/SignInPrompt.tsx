@@ -1,0 +1,44 @@
+import { msg } from '@nb/i18n';
+import { useEffect, useRef, useState } from 'react';
+import { describeSignOutFailure } from '../connect/authErrors';
+import type { ServerModeConfig } from '../connect/config';
+import { SignInForm } from '../connect/SignInForm';
+import '../connect/connect.css';
+import type { ServerWorkspace } from './serverWorkspace';
+import { useServerWorkspace } from './useServerWorkspace';
+import './review.css';
+
+export interface SignInPromptProps {
+  config: ServerModeConfig;
+  workspace: ServerWorkspace;
+  /** Gives Sign in the focus as it appears, for when the button that had it has gone. */
+  focusButton?: boolean;
+}
+
+/** What the Projects panel and the server's views show while nobody is signed in. */
+export function SignInPrompt({ config, workspace, focusButton = false }: SignInPromptProps) {
+  const { signOutFailed } = useServerWorkspace(workspace);
+  const [signingIn, setSigningIn] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (focusButton) button.current?.focus();
+  }, [focusButton]);
+  return (
+    <div className="server-projects-prompt">
+      {signOutFailed && (
+        <div className="connect-error" role="alert">
+          {describeSignOutFailure()}
+        </div>
+      )}
+      <p>{msg('Sign in to see your server projects.')}</p>
+      {config.auth.local &&
+        (signingIn ? (
+          <SignInForm workspace={workspace} autoFocus />
+        ) : (
+          <button ref={button} type="button" className="btn primary" onClick={() => setSigningIn(true)}>
+            {msg('Sign in')}
+          </button>
+        ))}
+    </div>
+  );
+}
