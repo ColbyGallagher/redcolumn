@@ -187,7 +187,8 @@ export async function resolveProjectAccess(db: Db, userId: string, projectId: st
 /**
  * The project and review rules, as `@nb/policy` reads them, for one member. Reviewers change their
  * own markups, and set statuses and ticks on anyone's; project admins also change and delete
- * anyone's; viewers change nothing. Moving an issue into a closed status is for the closing list.
+ * anyone's; viewers change nothing. Linking a markup to an issue, or taking it off one, counts as
+ * changing the markup. Moving an issue into a closed status is for the closing list.
  */
 function policyConfig(access: ProjectAccess, statuses: readonly StatusDef[]): { project: ProjectConfig; process: ProcessConfig } {
   const subject = { kind: 'user', id: access.userId } as const;
@@ -642,12 +643,23 @@ export function addsSecondPlacement(op: Operation, state: OpsState): boolean {
 export const markupsLinked = (op: Operation): readonly string[] =>
   op.type === 'issue.create' ? (op.payload.markupIds ?? []) : op.type === 'issue.link' ? [op.payload.markupId] : [];
 
+/** The markups an operation names: those it links an issue to, or takes off one. */
+export const markupsNamed = (op: Operation): readonly string[] =>
+  op.type === 'issue.unlink' ? [op.payload.markupId] : markupsLinked(op);
+
 /**
- * Why an operation may not link its issue to its markups, or null when it may. An issue is raised
- * for at least one markup, its markups are on one document, and a markup has one live issue:
- * whoever raises it second is told the status moved, to look again and decide.
+ * Why an operation may not change which markups its issue is linked to, or null when it may. An
+ * issue is raised for at least one markup and keeps at least one, which is how a document finds it.
+ * Its markups are on one document, and a markup has one live issue: whoever raises it second is
+ * told the status moved, to look again and decide.
  */
 export function issueLinkProblem(op: Operation, state: OpsState, documentOf: DocumentOf): Rejection | null {
+  if (op.type === 'issue.unlink') {
+    const issue = Object.hasOwn(state.issues, op.entityId) ? state.issues[op.entityId] : undefined;
+    return issue && !issue.markupIds.some((id) => id !== op.payload.markupId)
+      ? { code: 'invalid', message: 'An issue keeps at least one markup' }
+      : null;
+  }
   if (op.type !== 'issue.create' && op.type !== 'issue.link') return null;
   const markupIds = markupsLinked(op);
   if (!markupIds.length) return { code: 'invalid', message: 'An issue is raised for at least one markup' };

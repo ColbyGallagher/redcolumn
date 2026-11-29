@@ -37,7 +37,7 @@ import {
   loadIssueRows,
   loadMarkupRows,
   loadProjectStatuses,
-  markupsLinked,
+  markupsNamed,
   namesForeignRevision,
   newItemRow,
   resolveProjectAccess,
@@ -107,6 +107,7 @@ const STREAM_OPS: ReadonlyMap<Operation['type'], StreamKind> = new Map([
   ['issue.create', 'project'],
   ['issue.patch', 'project'],
   ['issue.link', 'project'],
+  ['issue.unlink', 'project'],
   ['status.transition', 'project'],
 ]);
 
@@ -508,13 +509,13 @@ interface StreamLock {
 
 /**
  * The streams a write locks: the one it writes to, and, for a project's stream, the stream of each
- * of the project's documents holding a markup it links an issue to, so the markup cannot change
- * while the issue is raised for it. A markup never moves to another stream, so which to lock can be
+ * of the project's documents holding a markup it links an issue to or takes off one, so the markup
+ * cannot change meanwhile. A markup never moves to another stream, so which to lock can be
  * read first.
  */
 async function streamsToLock(trx: Transaction<Database>, streamId: string, ops: readonly Operation[]): Promise<StreamLock[]> {
   if (!(await isProjectStream(trx, streamId))) return [{ id: streamId, kind: 'document' }];
-  const named = [...new Set(ops.flatMap(markupsLinked))];
+  const named = [...new Set(ops.flatMap(markupsNamed))];
   const documents = named.length
     ? await trx
         .selectFrom('markups')
@@ -637,8 +638,8 @@ interface LoadedState {
 
 /**
  * What an operation on a project's stream reads: its issues and status changes, the markups it
- * links, and the markups already linked to those issues. Only this project's records are read, and
- * a markup being linked is read only from a document stream this write has locked.
+ * names, and the markups already linked to those issues. Only this project's records are read, and
+ * a markup not yet linked is read only from a document stream this write has locked.
  */
 async function loadProjectState(
   trx: Transaction<Database>,
@@ -648,7 +649,7 @@ async function loadProjectState(
 ): Promise<LoadedState> {
   const issueIds = new Set<string>();
   const eventIds = new Set<string>();
-  const linking = new Set(ops.flatMap(markupsLinked));
+  const linking = new Set(ops.flatMap(markupsNamed));
 
   for (const op of ops) {
     for (const dep of dependencies(op)) {
@@ -750,7 +751,7 @@ async function persistIssue(
   trx: Transaction<Database>,
   write: StreamWrite,
   record: Issue,
-  isNew: boolean,
+  before: Issue | undefined,
   nowDate: Date,
 ): Promise<void> {
   const current = {
@@ -762,7 +763,7 @@ async function persistIssue(
     record_json: sql`${JSON.stringify(record)}::jsonb`,
     updated_at: nowDate,
   };
-  if (isNew) {
+  if (!before) {
     await trx
       .insertInto('issues')
       .values({
@@ -784,6 +785,10 @@ async function persistIssue(
       .where('id', '=', record.id)
       .where('project_id', '=', write.access.projectId)
       .execute();
+  }
+  const unlinked = before?.markupIds.filter((id) => !record.markupIds.includes(id)) ?? [];
+  if (unlinked.length) {
+    await trx.deleteFrom('issue_links').where('issue_id', '=', record.id).where('markup_id', 'in', unlinked).execute();
   }
   for (const markupId of record.markupIds) {
     await trx
@@ -810,7 +815,8 @@ async function persistChanges(
   for (const change of ordered) {
     if (change.kind === 'issue') {
       const record = state.issues[change.id];
-      if (record && write) await persistIssue(trx, write, record, !Object.hasOwn(before.issues, record.id), nowDate);
+      const was = Object.hasOwn(before.issues, change.id) ? before.issues[change.id] : undefined;
+      if (record && write) await persistIssue(trx, write, record, was, nowDate);
     } else if (change.kind === 'statusEvent') {
       const event = state.statusEvents[change.id];
       const issue = event && state.issues[event.issueId];

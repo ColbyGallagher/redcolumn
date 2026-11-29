@@ -1429,6 +1429,128 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
     assert.deepEqual(numbers, numbers.map((_, i) => i + 1), 'numbered without gaps or repeats');
   });
 
+  // ---- Who may raise, link and unlink ------------------------------------------------------
+
+  it('raises every issue in the first open status, so none is born closed or past the rules', async () => {
+    const { ada, ben, fixture } = await team();
+    const a = await openClient(ada, fixture);
+    const markup = rectangle(ada.user.name);
+    a.doc.add(markup);
+    await waitFor(() => settled(a), 'the markup');
+    const create = (status: string, id: string = randomUUID()) =>
+      rawOp(fixture, 'issue.create', id, { scopeId: fixture.scopeId, title: '', status, markupIds: [markup.id] });
+
+    // A reviewer, who may not close, and an admin, who may: neither makes an issue anywhere else.
+    for (const who of [ben, ada]) {
+      for (const status of ['closed', 'void', 'actioned', 'answered']) {
+        assert.equal((await refusal(who, create(status)))!.code, 'invalid', `${who.user.name}: ${status}`);
+      }
+      const batch = await server.pipeline.submitBatch(asBatch([create('closed')]), actorOf(who), undefined, { clientWrite: true });
+      assert.equal(!batch.ok && batch.rejection.code, 'invalid');
+    }
+    assert.equal((await storedIssues()).length, 0);
+    assert.equal((await dbHandle.db.selectFrom('issue_lane_state').select('issue_id').execute()).length, 0);
+    assert.deepEqual(await streamOps(fixture.projectId), []);
+
+    // Closing is a change of its own: it is for the closing list, and records what was checked.
+    const issueId = randomUUID();
+    assert.equal((await submit(ben, create('open', issueId))).ok, true);
+    const close = () =>
+      rawOp(fixture, 'status.transition', randomUUID(), { issueId, from: 'open', to: 'closed', revisionSeenId: fixture.revisionId });
+    assert.equal((await refusal(ben, close()))!.code, 'forbidden');
+    assert.equal((await submit(ada, close())).ok, true);
+    const events = await dbHandle.db.selectFrom('status_events').select(['to_status', 'revision_seen_id']).execute();
+    assert.deepEqual(events, [{ to_status: 'closed', revision_seen_id: fixture.revisionId }]);
+  });
+
+  it('links a markup to an issue only for someone who may edit it, and keeps who raised the issue', async () => {
+    const { ada, ben, fixture } = await team();
+    const a = await openClient(ada, fixture);
+    const b = await openClient(ben, fixture);
+    const [bens, bens2, bens3] = [rectangle(ben.user.name), rectangle(ben.user.name), rectangle(ben.user.name)];
+    const [adas, adas2, adas3, adas4] = [0, 1, 2, 3].map(() => rectangle(ada.user.name));
+    for (const m of [adas, adas2, adas3, adas4]) a.doc.add(m!);
+    for (const m of [bens, bens2, bens3]) b.doc.add(m);
+    await waitFor(() => settled(a) && settled(b), 'the markups');
+    const create = (markupIds: string[], id: string = randomUUID()) =>
+      rawOp(fixture, 'issue.create', id, { scopeId: fixture.scopeId, title: '', status: 'open', markupIds });
+    const link = (issueId: string, markupId: string) => rawOp(fixture, 'issue.link', issueId, { markupId });
+    const refusedFor = async (who: Person, op: Operation) => (await refusal(who, op))!.code;
+
+    // Ben raises an issue on his own markup, then tries to put Ada's on it.
+    const issueId = randomUUID();
+    assert.equal((await submit(ben, create([bens.id], issueId))).ok, true);
+    assert.equal(await refusedFor(ben, link(issueId, adas!.id)), 'forbidden');
+    // Nor may he raise one for his markup and hers, or for two of hers that are not one comment.
+    assert.equal(await refusedFor(ben, create([bens2.id, adas!.id])), 'forbidden');
+    assert.equal(await refusedFor(ben, create([adas!.id, adas2!.id])), 'forbidden');
+
+    // Moving his own markup into her group does not get round it.
+    for (const m of [adas, adas2]) a.doc.update(m!.id, { groupId: 'g-ada' });
+    b.doc.update(bens2.id, { groupId: 'g-ada' });
+    await waitFor(() => settled(a) && settled(b), 'the group');
+    assert.equal(await refusedFor(ben, create([bens2.id, adas!.id])), 'forbidden');
+    assert.equal((await storedIssues()).length, 1);
+
+    // Her own grouped comment is hers throughout, so whoever may comment can raise it as a whole,
+    // and it counts as raised by her.
+    const adasIssue = randomUUID();
+    assert.equal((await submit(ben, create([adas!.id, adas2!.id], adasIssue))).ok, true);
+    // He did not raise it, so it is not his to add to.
+    assert.equal(await refusedFor(ben, link(adasIssue, bens3.id)), 'forbidden');
+
+    // An admin may link anyone's markup. Who raised the issue stays the author of its first one.
+    assert.equal((await submit(ada, link(issueId, adas3!.id))).ok, true);
+    assert.equal((await submit(ada, link(adasIssue, bens3.id))).ok, true);
+    const owners = new Map((await storedIssues()).map((i) => [i.id, [i.owner_user_id, (i.record_json as { owner: { userId: string } }).owner.userId]]));
+    assert.deepEqual(owners.get(issueId), [ben.user.id, ben.user.id]);
+    assert.deepEqual(owners.get(adasIssue), [ada.user.id, ada.user.id]);
+    await waitFor(() => !!b.doc.issueFor(adas3!.id), 'Ben to see the link');
+    assert.equal(b.doc.raiserOf(adas3!.id)!.userId, ben.user.id);
+    assert.equal(b.doc.issueFor(adas4!.id), undefined);
+  });
+
+  it('lets whoever may edit a markup take it off an issue, which keeps at least one', async () => {
+    const { ada, ben, fixture } = await team();
+    const cara = await person('Cara Reviewer');
+    await addMember(dbHandle.db, fixture, cara.user.id, 'reviewer');
+    const a = await openClient(ada, fixture);
+    const b = await openClient(ben, fixture);
+    const c = await openClient(cara, fixture);
+    const [bens, caras] = [rectangle(ben.user.name), rectangle(cara.user.name)];
+    b.doc.add(bens);
+    c.doc.add(caras);
+    await waitFor(() => settled(b) && settled(c) && !!a.doc.get(bens.id) && !!a.doc.get(caras.id), 'the markups');
+    const issueId = randomUUID();
+    const create = (markupIds: string[], id: string = randomUUID()) =>
+      rawOp(fixture, 'issue.create', id, { scopeId: fixture.scopeId, title: '', status: 'open', markupIds });
+    const unlink = (markupId: string) => rawOp(fixture, 'issue.unlink', issueId, { markupId });
+    assert.equal((await submit(cara, create([caras.id], issueId))).ok, true);
+    assert.equal((await submit(ada, rawOp(fixture, 'issue.link', issueId, { markupId: bens.id }))).ok, true);
+    await waitFor(() => b.doc.get(bens.id)?.status === 'open', 'Ben to see his markup on the issue');
+
+    // Cara raised the issue, but Ben's markup is not hers to change. It is his, whoever raised it.
+    assert.equal((await refusal(cara, unlink(bens.id)))!.code, 'forbidden');
+    assert.equal((await submit(ben, unlink(bens.id))).ok, true);
+    await waitFor(() => b.doc.get(bens.id)?.status === 'none' && a.doc.get(bens.id)?.status === 'none', 'both to see it gone');
+    assert.equal(a.doc.get(caras.id)!.status, 'open');
+    const links = async () => (await dbHandle.db.selectFrom('issue_links').select(['issue_id', 'markup_id']).execute()).map((l) => l.markup_id);
+    assert.deepEqual(await links(), [caras.id]);
+
+    // The last markup stays: it is how a document finds the issue.
+    for (const who of [cara, ada]) assert.match((await refusal(who, unlink(caras.id)))!.message ?? '', /at least one markup/);
+    assert.deepEqual(await links(), [caras.id]);
+
+    // The markup taken off is free to have an issue of its own, and a snapshot says the same.
+    const next = randomUUID();
+    assert.equal((await submit(ben, create([bens.id], next))).ok, true);
+    const late = await openClient(ben, fixture);
+    await waitFor(() => late.doc.issueFor(bens.id)?.id === next, 'the snapshot');
+    assert.deepEqual(late.doc.issueFor(caras.id)!.markupIds, [caras.id]);
+    assert.equal(late.doc.issueFor(caras.id)!.owner.userId, cara.user.id);
+    for (const client of [a, b, c, late]) assert.equal(client.doc.sync.inbox.length, 0);
+  });
+
   it('brings a document its own issues from the project’s stream, live and after a reconnect', async () => {
     const { ada, ben, fixture } = await team();
     const sections = await secondDocument(fixture, ada.user);

@@ -182,6 +182,33 @@ function hasScopedGrant(
   return grants.some((g) => g.action === action && scopeCoversTarget(g.scope, member, lanes, target));
 }
 
+/** Whether a member may change the wording of an unlocked item: their own grant, or a checker's power. */
+function mayEditItem(
+  member: ProjectMember,
+  lanes: readonly string[],
+  grants: readonly Grant[],
+  meta: ItemMeta,
+  process: ProcessConfig,
+): boolean {
+  return (
+    hasScopedGrant(grants, 'comment.edit', member, lanes, meta) ||
+    canCheckItem(member, lanes, grants, meta, process, 'editWording')
+  );
+}
+
+/**
+ * Whether two markups are one author's single comment: grouped together, and made by the same
+ * person. Only such a markup joins another's new issue without the right to edit it, since the
+ * issue then counts as raised by its own author. Being grouped alone is not enough: anyone can
+ * move their own markup into another person's group.
+ */
+function sameAuthorsComment(ctx: PolicyContext, firstId: string, otherId: string): boolean {
+  const first = own(ctx.state.ops.markups, firstId);
+  const other = own(ctx.state.ops.markups, otherId);
+  const groupId = first?.content.groupId;
+  return !!groupId && other?.content.groupId === groupId && other.owner.userId === first!.owner.userId;
+}
+
 /** Checks whether a member has an unreleased-check grant in the origin lane, or checker power across a gate. */
 function canCheckItem(
   member: ProjectMember,
@@ -249,10 +276,28 @@ export function authorizeOp(op: AnyOperation, ctx: PolicyContext): PolicyDecisio
       if (!grants.some((g) => g.action === 'comment.create')) {
         return forbidden('comment.create');
       }
-      if (op.type === 'issue.create' && op.payload.markupIds) {
-        for (const markupId of op.payload.markupIds) {
+      if (op.type === 'issue.create') {
+        const markupIds = op.payload.markupIds ?? [];
+        const linked: ItemMeta[] = [];
+        for (const markupId of markupIds) {
           const seen = requireVisibleMeta(member, 'markup', markupId, ctx);
           if (!seen.ok) return seen.decision;
+          linked.push(seen.meta);
+        }
+        // Anyone who may comment can raise an issue for one markup they see: it counts as raised
+        // by that markup's author. Adding further markups to it is linking them.
+        for (const meta of linked.slice(1)) {
+          if (meta.id === markupIds[0]) continue;
+          if (meta.locked) return deny({ code: 'locked', reason: 'record_locked' });
+          if (!mayEditItem(member, lanes, grants, meta, ctx.process) && !sameAuthorsComment(ctx, markupIds[0]!, meta.id)) {
+            return forbidden('comment.edit', 'Linking a markup to an issue needs the right to edit it');
+          }
+        }
+        // An issue starts in the project's first open status. Any other status is a status change,
+        // so the transition rules and the closing list always apply to it.
+        const initial = ctx.project.statuses.find((s) => s.category === 'open');
+        if (op.payload.status !== initial?.id) {
+          return deny({ code: 'invalid_state', detail: "An issue is raised in the project's first open status" });
         }
       }
       return allow();
@@ -294,9 +339,15 @@ export function authorizeOp(op: AnyOperation, ctx: PolicyContext): PolicyDecisio
         return forbidden('issue.tick');
       }
 
+      // Which issue a markup shows is part of the markup, so linking or unlinking one takes the
+      // right to edit it.
       if (op.type === 'issue.link' || op.type === 'issue.unlink') {
         const linked = requireVisibleMeta(member, 'markup', op.payload.markupId, ctx);
         if (!linked.ok) return linked.decision;
+        if (linked.meta.locked) return deny({ code: 'locked', reason: 'record_locked' });
+        if (!mayEditItem(member, lanes, grants, linked.meta, ctx.process)) {
+          return forbidden('comment.edit', 'Linking a markup to an issue needs the right to edit it');
+        }
       }
 
       // Amending an already-released item requires `allowAmendmentWhileOpen` (or cross-lane checker edit power).
@@ -312,8 +363,9 @@ export function authorizeOp(op: AnyOperation, ctx: PolicyContext): PolicyDecisio
         return forbidden('comment.edit', 'Amendments after release are not allowed in this stage');
       }
 
-      if (hasScopedGrant(grants, 'comment.edit', member, lanes, target.meta)) return allow();
-      if (canCheckItem(member, lanes, grants, target.meta, ctx.process, 'editWording')) return allow();
+      // Whoever may edit a markup may take it off an issue, whoever raised that issue.
+      if (op.type === 'issue.unlink') return allow();
+      if (mayEditItem(member, lanes, grants, target.meta, ctx.process)) return allow();
       return forbidden('comment.edit');
     }
 

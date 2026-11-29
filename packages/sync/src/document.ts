@@ -741,9 +741,10 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
 
   /**
    * The markup's issue, raised in the draft if it has none. Markups grouped together are one
-   * comment: a new issue is raised for all of them, with this markup first, so it counts as raised
-   * by this markup's author. A markup added to the group later uses the comment's issue, and is
-   * linked to it where this person may change that issue (they raised it, or have no edit rule).
+   * comment: a new issue is raised with this markup first, so it counts as raised by this markup's
+   * author, and for the others of the comment that are by the same author or that this person may
+   * edit. A markup added to the group later uses the comment's issue, and is linked to it where this
+   * person may edit the markup and change that issue (they raised it, or have no edit rule).
    */
   private ensureIssue(draft: PendingBatchDraft, markupId: string): { issue: Issue; changed: boolean } | null {
     const markup = this.projectedMap.get(markupId);
@@ -754,7 +755,9 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
 
     const shared = this.groupIssue(markupId);
     if (shared) {
-      if (this.editRule && shared.owner.userId !== this.actor.userId) return { issue: shared, changed: false };
+      if (!this.mayEdit(markup) || (this.editRule && shared.owner.userId !== this.actor.userId)) {
+        return { issue: shared, changed: false };
+      }
       this.applyDraftOps(draft, [this.envelope('issue.link', shared.id, { markupId })]);
       return { issue: this.view.issues[shared.id]!, changed: true };
     }
@@ -762,8 +765,12 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     const issueId = this.newId();
     const initial = this.statuses?.find((s) => s.category === 'open') ?? this.statuses?.[0];
     const title = (markup.comment || markup.text || markup.subject || '').trim().slice(0, MAX_ISSUE_TITLE);
+    const authorOf = (id: string) => own(this.view.markups, id)?.owner.userId;
+    const author = authorOf(markupId);
     const rest = markup.groupId
-      ? this.projectedList.filter((m) => m.groupId === markup.groupId && m.id !== markupId).map((m) => m.id)
+      ? this.projectedList
+          .filter((m) => m.groupId === markup.groupId && m.id !== markupId && (authorOf(m.id) === author || this.mayEdit(m)))
+          .map((m) => m.id)
       : [];
     this.applyDraftOps(draft, [
       this.envelope('issue.create', issueId, {

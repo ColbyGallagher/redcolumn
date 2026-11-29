@@ -293,6 +293,32 @@ test('a markup grouped later with someone else’s comment changes its issue wit
   await ada.doc.destroy();
 });
 
+test('a reviewer’s issue and links name only markups of a comment that the server lets them link', async () => {
+  const server = statusServer();
+  const ada = await serverDocument(server, 'ada', 'project_admin');
+  const ben = await serverDocument(server, 'ben', 'reviewer');
+  const cara = await serverDocument(server, 'cara', 'reviewer');
+  ada.doc.add(rectangle('cloud', 'ada', { groupId: 'g1' }));
+  ada.doc.add(rectangle('arrow', 'ada', { groupId: 'g1' }));
+  ben.doc.add(rectangle('bens', 'ben', { groupId: 'g1' }));
+  cara.doc.add(rectangle('caras', 'cara', { groupId: 'g1' }));
+  const issues = () => Object.values(server.state.issues);
+
+  // Ada's markups join as her one comment, and Ben's as his to edit. Cara's is neither.
+  ben.doc.update('cloud', { checked: true });
+  assert.deepEqual(issues().map((i) => [[...i.markupIds].sort(), i.owner.userId]), [[['arrow', 'bens', 'cloud'], 'ada']]);
+
+  // Ben's own comment, to which Ada then adds a markup: the issue is his, the markup is not.
+  ben.doc.add(rectangle('base', 'ben', { groupId: 'g2' }));
+  ben.doc.update('base', { status: 'open' });
+  ada.doc.add(rectangle('extra', 'ada', { groupId: 'g2' }));
+  ben.doc.update('extra', { status: 'actioned' });
+  assert.deepEqual(issues()[1]!.markupIds, ['base']);
+  assert.equal(ben.doc.get('base')!.status, 'actioned');
+  assert.equal(ben.inner.sync.inbox.length, 0);
+  for (const client of [ada, ben, cara]) await client.doc.destroy();
+});
+
 test('adding a markup that is already here says nothing about its status', async () => {
   const { doc } = await serverDocument(statusServer(), 'ada', 'project_admin');
   doc.add(rectangle('m1', 'ada'));
