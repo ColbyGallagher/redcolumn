@@ -173,11 +173,25 @@ export interface PersistedSyncState {
   history?: PersistedHistoryRequest[];
 }
 
+/** Why an undo/redo request failed, and whether the server said so or the client found it. */
+export interface HistoryRefusal {
+  reason: ServerRejection;
+  fromServer: boolean;
+}
+
 /** An undo/redo request that was sent but not yet confirmed, kept across disconnects and restarts. */
 export interface PersistedHistoryRequest {
   kind: 'undo' | 'redo';
   stepId: string;
   emittedOps: Operation[];
+  /** The step as it was asked for. */
+  step?: UndoStep;
+  /** The ops handed to the transport. Without this, any of them may have been. */
+  sentOpIds?: string[];
+  /** Operations of the edit being reversed that were refused after the request was made. */
+  refusedSourceOpIds?: string[];
+  /** Set once the request has failed and is waiting for answers to the rest of what it sent. */
+  refusal?: HistoryRefusal;
 }
 
 /** One committed event (single op or atomic batch) delivered by the server in stream order. */

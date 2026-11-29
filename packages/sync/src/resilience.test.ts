@@ -30,7 +30,11 @@ function makeMarkup(id: string, overrides: Partial<Markup> = {}): Markup {
 /** Wraps an in-process transport so a test can hold back (and later release or drop) acks and rejects. */
 class HoldingTransport implements SyncTransport {
   holding = false;
+  /** While set, what the client sends waits here instead of reaching the server. */
+  holdingSends = false;
+  readonly sentOps: Operation[] = [];
   private held: ServerMessage[] = [];
+  private unsent: (readonly Operation[])[] = [];
   private readonly listeners = new Set<(message: ServerMessage) => void>();
   readonly inner: InProcessTransport;
 
@@ -55,7 +59,14 @@ class HoldingTransport implements SyncTransport {
     this.inner.disconnect();
   }
   send(ops: readonly Operation[]): void {
-    this.inner.send(ops);
+    this.sentOps.push(...ops);
+    if (this.holdingSends) this.unsent.push(ops);
+    else this.inner.send(ops);
+  }
+  /** Lets everything held back reach the server. */
+  releaseSends(): void {
+    this.holdingSends = false;
+    for (const ops of this.unsent.splice(0)) this.inner.send(ops);
   }
   onMessage(l: (m: ServerMessage) => void): () => void {
     this.listeners.add(l);
@@ -221,6 +232,12 @@ test('a refused later chunk of a large undo takes back the chunks already commit
   assert.equal(doc.all().length, 0);
   assert.equal(doc.sync.pendingCount, 0);
   assert.equal(doc.sync.inbox.length, 0);
+
+  // The step is still there and works once the server allows it.
+  server.setAuthorize(undefined);
+  assert.deepEqual(await doc.undo(), { ok: true });
+  assert.equal(liveMarkups(server).length, 501);
+  assert.deepEqual(doc.confirmedState(), server.state);
   await doc.destroy();
 });
 
@@ -539,5 +556,160 @@ test('an undo asked for before a batch is refused leaves the saved batches to un
 
   assert.deepEqual(await doc.undo(), { ok: true });
   assert.deepEqual(liveMarkups(server), ['earlier']);
+  await doc.destroy();
+});
+
+// ---- Undo pressed before a refusal arrives --------------------------------------------------
+
+const OLD_NOTE = 'a'.repeat(90_000);
+const NEW_NOTE = 'b'.repeat(90_000);
+const noteIds = Array.from({ length: 92 }, (_, i) => `n${i}`);
+
+const withNewNote = (state: { markups: Record<string, { content: { fields?: Record<string, unknown> } }> }) =>
+  Object.values(state.markups).filter((m) => m.content.fields?.note === NEW_NOTE).length;
+
+/** Sets a large field on 92 markups, which goes in two batches. The server refuses the first, with every answer held. */
+async function largeEditWithFirstBatchRefused(server: FakeSyncServer, doc: SyncDocument, transport: HoldingTransport) {
+  doc.batch(() => {
+    for (const id of noteIds) doc.add(makeMarkup(id, { fields: { note: OLD_NOTE } }));
+  });
+  await tick();
+  server.setAuthorize((_actor, op) => !(op.type === 'markup.patch' && op.entityId === 'n0'));
+  transport.holding = true;
+  doc.setField(noteIds, 'note', NEW_NOTE);
+  await tick();
+}
+
+test('an undo batch already sent is not dropped when a later one fails', async () => {
+  const server = new FakeSyncServer();
+  const { doc, transport } = await openClient(server, ANN);
+  await largeEditWithFirstBatchRefused(server, doc, transport);
+  const saved = withNewNote(server.state);
+  assert.ok(saved > 0 && saved < noteIds.length, 'the second batch was saved');
+
+  const undo = track(doc.undo());
+  await tick();
+  assert.equal(withNewNote(server.state), 0, 'the server committed the first undo batch');
+  await releaseUntil(transport, () => undo.settled() && doc.sync.pendingCount === 0);
+  transport.holding = false;
+
+  assert.deepEqual(await undo.promise, { ok: false, reason: 'changed' });
+  assert.equal(withNewNote(doc.viewState()), withNewNote(server.state));
+  assert.deepEqual(doc.confirmedState(), server.state);
+  assert.equal(withNewNote(server.state), saved, 'the refused undo was taken back');
+
+  // The saved batch is still there to undo, redo and undo again.
+  assert.deepEqual(await doc.undo(), { ok: true });
+  assert.equal(withNewNote(server.state), 0);
+  assert.deepEqual(await doc.redo(), { ok: true });
+  assert.equal(withNewNote(server.state), saved);
+  assert.deepEqual(await doc.undo(), { ok: true });
+  assert.deepEqual(await doc.undo(), { ok: true }, 'the add before it can be undone too');
+  assert.deepEqual(liveMarkups(server), []);
+  assert.deepEqual(doc.confirmedState(), server.state);
+  await doc.destroy();
+});
+
+test('a later undo batch made stale by someone else leaves the sent one to be answered', async () => {
+  const server = new FakeSyncServer();
+  const { doc, transport } = await openClient(server, ANN);
+  const { doc: other } = await openClient(server, BEN);
+  doc.batch(() => {
+    for (const id of noteIds) doc.add(makeMarkup(id, { fields: { note: OLD_NOTE } }));
+  });
+  doc.setField(noteIds, 'note', NEW_NOTE);
+  await tick();
+
+  transport.holding = true;
+  const undo = track(doc.undo());
+  await tick();
+  const reverted = noteIds.length - withNewNote(server.state);
+  assert.ok(reverted > 0 && reverted < noteIds.length, 'the server committed the first undo batch only');
+  // Someone else changes a markup the second batch has still to revert.
+  other.setField(['n0'], 'note', 'theirs');
+  await tick();
+  assert.equal(undo.settled(), false, 'the sent batch has not been answered');
+  assert.ok(doc.sync.pendingCount > 0, 'so it is still queued');
+
+  await releaseUntil(transport, () => undo.settled() && doc.sync.pendingCount === 0);
+  transport.holding = false;
+  assert.deepEqual(await undo.promise, { ok: false, reason: 'changed' });
+  assert.deepEqual(doc.confirmedState(), server.state);
+  assert.deepEqual(doc.viewState(), server.state);
+  assert.equal(server.state.markups.n0!.content.fields?.note, 'theirs');
+  assert.equal(withNewNote(server.state), noteIds.length - 1, 'the sent batch was taken back');
+  assert.equal(doc.sync.inbox.length, 0);
+  await Promise.all([doc.destroy(), other.destroy()]);
+});
+
+test('a sent undo that no longer applies here stays queued until the server answers it', async () => {
+  const server = new FakeSyncServer();
+  const { doc, transport } = await openClient(server, ANN);
+  const { doc: other } = await openClient(server, BEN);
+  doc.add(makeMarkup('m1', { text: 'v0' }));
+  doc.update('m1', { text: 'v1' });
+
+  transport.holdingSends = true;
+  const undo = track(doc.undo());
+  await tick();
+  // Theirs reaches the server first.
+  other.update('m1', { text: 'theirs' });
+  await tick();
+  assert.equal(undo.settled(), false);
+  assert.equal(doc.sync.pendingCount, 1);
+  assert.equal(doc.get('m1')?.text, 'theirs', 'it is left out of the view');
+
+  transport.releaseSends();
+  await tick();
+  assert.deepEqual(await undo.promise, { ok: false, reason: 'changed' });
+  assert.equal(doc.sync.pendingCount, 0);
+  assert.equal(doc.sync.inbox.length, 0);
+  assert.deepEqual(doc.confirmedState(), server.state);
+  await Promise.all([doc.destroy(), other.destroy()]);
+});
+
+test('a failed undo still waiting for an answer finishes after a restart', async () => {
+  const server = new FakeSyncServer();
+  const persistence = new MemorySyncPersistence();
+  const first = await openClient(server, ANN, { persistence, key: 'failed' });
+  await largeEditWithFirstBatchRefused(server, first.doc, first.transport);
+  const saved = withNewNote(server.state);
+  const undo = track(first.doc.undo());
+  await tick();
+  // The refusal and the saved batch are heard, then the answer to the sent undo batch is lost.
+  first.transport.releaseOne();
+  first.transport.releaseOne();
+  await tick();
+  assert.equal(undo.settled(), false);
+  first.transport.dropHeld();
+  await first.doc.disconnect();
+  await first.doc.destroy();
+
+  let reopenedId = 0;
+  const second = await openClient(server, ANN, { persistence, key: 'failed', newId: () => `reopened-${++reopenedId}` });
+  await tick();
+  assert.equal(second.doc.sync.pendingCount, 0);
+  assert.equal(withNewNote(server.state), saved, 'the refused undo was taken back');
+  assert.deepEqual(second.doc.confirmedState(), server.state);
+  assert.deepEqual(second.doc.viewState(), server.state);
+  assert.deepEqual(await second.doc.undo(), { ok: true });
+  assert.equal(withNewNote(server.state), 0);
+  await second.doc.destroy();
+});
+
+test('an operation dropped while the queue is being sent is not sent', async () => {
+  const server = new FakeSyncServer();
+  const { doc, transport } = await openClient(server, ANN, { autoConnect: false });
+  doc.add(makeMarkup('m1', { text: 'v0' }));
+  doc.update('m1', { text: 'v1' });
+  server.setAuthorize((_actor, op) => op.type !== 'markup.create');
+  await doc.connect();
+  await tick();
+  assert.deepEqual(
+    transport.sentOps.filter((op) => op.type === 'markup.patch'),
+    [],
+    'the edit of a refused markup went to the inbox without being sent',
+  );
+  assert.equal(doc.sync.pendingCount, 0);
   await doc.destroy();
 });

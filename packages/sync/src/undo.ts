@@ -49,3 +49,59 @@ export function remainingStep(step: UndoStep, refused: ReadonlySet<string>): Und
     forwardChecks: step.forwardChecks.filter((check) => forward.some((spec) => changes(spec, check))),
   };
 }
+
+/** An operation and the spec it was made from. */
+export interface AppliedSpec {
+  spec: UndoOpSpec;
+  opId: string;
+}
+
+/**
+ * Points version checks at the operations that put things back after part of an undo or redo was
+ * saved and the rest refused. `compensation` restores the state `checks` expect (the checks for what
+ * was saved of the step) under new operation ids, so each check in `steps` that names an old id must
+ * accept the new one. A check on a new record also allows the `reverted` operations, which
+ * `compensation` takes back.
+ */
+export function repointChecks(
+  steps: readonly UndoStep[],
+  checks: readonly UndoGroupCheck[],
+  compensation: readonly AppliedSpec[],
+  reverted: readonly AppliedSpec[],
+): void {
+  const recordKey = (kind: string, entityId: string) => `${kind}:${entityId}`;
+  const restoredBy = new Map<string, string>();
+  for (const { spec, opId } of compensation) {
+    for (const group of spec.groups) restoredBy.set(`${recordKey(opKind(spec.type), spec.entityId)}:${group}`, opId);
+  }
+  // Read every old id before changing any: these checks may be the very objects held in `steps`.
+  const moves: { record: string; group: string; from: string; to: string }[] = [];
+  const created: { record: string; createdBy: string; allow: string[] }[] = [];
+  for (const check of checks) {
+    const record = recordKey(check.kind, check.entityId);
+    if (check.group !== '*') {
+      const to = restoredBy.get(`${record}:${check.group}`);
+      if (to !== undefined) moves.push({ record, group: check.group, from: check.expectedOpId, to });
+      continue;
+    }
+    const allow = [...reverted, ...compensation]
+      .filter((e) => recordKey(opKind(e.spec.type), e.spec.entityId) === record)
+      .map((e) => e.opId);
+    if (allow.length) created.push({ record, createdBy: check.expectedOpId, allow });
+  }
+
+  for (const check of steps.flatMap((step) => step.checks)) {
+    const record = recordKey(check.kind, check.entityId);
+    if (check.group !== '*') {
+      const move = moves.find((m) => m.record === record && m.group === check.group && m.from === check.expectedOpId);
+      if (move) check.expectedOpId = move.to;
+      continue;
+    }
+    const allowed = new Set([check.expectedOpId, ...(check.revertedOpIds ?? [])]);
+    const more = [
+      ...moves.filter((m) => m.record === record && allowed.has(m.from)).map((m) => m.to),
+      ...created.filter((c) => c.record === record && c.createdBy === check.expectedOpId).flatMap((c) => c.allow),
+    ];
+    if (more.length) check.revertedOpIds = [...(check.revertedOpIds ?? []), ...more];
+  }
+}

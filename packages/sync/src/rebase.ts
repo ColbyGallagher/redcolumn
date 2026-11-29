@@ -130,6 +130,11 @@ export interface RebaseInput {
   labelOf: (ops: readonly Operation[]) => string;
   /** OpIds already known to have been rejected before this rebase pass (cascades dependents). */
   previouslyRejected?: ReadonlySet<string>;
+  /**
+   * OpIds the server may still commit. A unit made of these that no longer applies is left out of
+   * the view but not rejected: it stays in the queue until the server answers it.
+   */
+  held?: ReadonlySet<string>;
 }
 
 export interface RebaseOutput {
@@ -158,7 +163,12 @@ export function rebasePending(input: RebaseInput): RebaseOutput {
   const rejectedCreatedMarkups = new Set<string>();
 
   for (const unit of groupPendingUnits(pending)) {
+    const held = unit.every((op) => input.held?.has(op.opId));
     const dep = findRejectedDependency(unit, rejectedOpIds, rejectedCreatedMarkups, state);
+    if (dep !== null && held) {
+      kept.push(...unit);
+      continue;
+    }
     if (dep !== null) {
       for (const op of unit) {
         rejectedOpIds.add(op.opId);
@@ -180,6 +190,8 @@ export function rebasePending(input: RebaseInput): RebaseOutput {
       if (res.ok) {
         state = res.state;
         kept.push(op);
+      } else if (held) {
+        kept.push(op);
       } else {
         rejectedOpIds.add(op.opId);
         if (op.type === 'markup.create') rejectedCreatedMarkups.add(op.entityId);
@@ -195,6 +207,8 @@ export function rebasePending(input: RebaseInput): RebaseOutput {
       const res = applyBatch(state, unit, ctx);
       if (res.ok) {
         state = res.state;
+        kept.push(...unit);
+      } else if (held) {
         kept.push(...unit);
       } else {
         for (const op of unit) {

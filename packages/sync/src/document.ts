@@ -28,6 +28,7 @@ import { baseForGroup, buildRetryOps, groupPendingUnits, rebasePending, splitInt
 import type {
   ConnectionState,
   ForwardCheck,
+  HistoryRefusal,
   InboxEntry,
   PersistedHistoryRequest,
   PersistedSetup,
@@ -43,7 +44,7 @@ import type {
   UndoOpSpec,
   UndoStep,
 } from './types.ts';
-import { opKind, remainingStep } from './undo.ts';
+import { opKind, remainingStep, repointChecks } from './undo.ts';
 
 const DEFAULT_COLUMN_SET: ColumnSet = { columns: [], statuses: DEFAULT_STATUSES };
 
@@ -105,8 +106,12 @@ interface DeferredUndo {
   kind: 'undo' | 'redo';
   step: UndoStep;
   emittedOps: Operation[];
-  /** True once any of its ops was handed to the transport (it may then be committed on the server). */
-  sent: boolean;
+  /** Its ops handed to the transport. The server may commit them, so each stays queued until answered. */
+  sentOpIds: Set<string>;
+  /** Operations of the edit being reversed that were refused after the request was made. */
+  refusedSourceOpIds: Set<string>;
+  /** Why the request failed, if it has. It settles once every op that was sent has been answered. */
+  refusal: HistoryRefusal | null;
   /** `historyEpoch` when the request started; a new edit since then means no redo step is pushed. */
   epoch: number;
   resolve: (result: UndoResult) => void;
@@ -237,6 +242,8 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
 
   /** Undo/redo ops currently awaiting server confirmation. */
   private pendingUndos: DeferredUndo[] = [];
+  /** Set while finished undo/redo requests are being completed, which can itself finish others. */
+  private settling = false;
   /** OpIds belonging to an active undo/redo request (excluded from the rejected inbox). */
   private undoTrackedOpIds = new Set<string>();
 
@@ -327,7 +334,11 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     const waits: Promise<UndoResult>[] = [];
     for (const req of requests) {
       const stack = req.kind === 'undo' ? this.undoStack : this.redoStack;
-      const step = stack.find((s) => s.id === req.stepId);
+      // The stack's own step while it is as asked for; otherwise the saved copy, since refusals may
+      // have cut the stack's step down or removed it.
+      const stacked = stack.find((s) => s.id === req.stepId);
+      const asAsked = stacked && (!req.step || stacked.sourceOpIds.length === req.step.sourceOpIds.length);
+      const step = asAsked ? stacked : req.step;
       if (!step || req.emittedOps.length !== step.inverse.length) continue;
       const opIds = new Set(req.emittedOps.map((o) => o.opId));
       for (const id of opIds) this.undoTrackedOpIds.add(id);
@@ -338,7 +349,10 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
             kind: req.kind,
             step,
             emittedOps: req.emittedOps,
-            sent: true,
+            // A save that does not say which ops were sent: any of them may have been.
+            sentOpIds: new Set(req.sentOpIds ?? opIds),
+            refusedSourceOpIds: new Set(req.refusedSourceOpIds),
+            refusal: req.refusal ?? null,
             epoch: this.historyEpoch,
             resolve,
           });
@@ -387,14 +401,16 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
   async flush(): Promise<void> {
     if (this.destroyed || this._connection !== 'connected' || !this.transport) return;
     for (const unit of groupPendingUnits(this.pending)) {
+      // An answer that arrived during an earlier send may have taken this unit out of the queue.
+      if (!this.pending.some((o) => o.opId === unit[0]!.opId)) continue;
       if (unit.some((o) => this.inFlightOpIds.has(o.opId))) continue;
       const history = this.pendingUndos.find((d) => d.opIds.has(unit[0]!.opId));
       if (history) {
         // A multi-chunk undo goes one chunk at a time, so a refused chunk leaves later ones unsent.
         const at = history.emittedOps.findIndex((o) => o.opId === unit[0]!.opId);
         if (history.emittedOps.slice(0, at).some((o) => !this.confirmedOpIds.has(o.opId))) break;
-        if (!history.sent) {
-          history.sent = true;
+        if (!history.sentOpIds.has(unit[0]!.opId)) {
+          for (const op of unit) history.sentOpIds.add(op.opId);
           this.schedulePersist();
         }
       }
@@ -1387,7 +1403,9 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
         kind,
         step,
         emittedOps: emitted,
-        sent: false,
+        sentOpIds: new Set(),
+        refusedSourceOpIds: new Set(),
+        refusal: null,
         epoch: this.historyEpoch,
         resolve,
       };
@@ -1474,13 +1492,47 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     return this.stampBatch(raw);
   }
 
-  private completeDeferredUndo(deferred: DeferredUndo, ok: boolean, rejection?: ServerRejection): void {
+  /**
+   * Marks an undo/redo request as failed and takes its unsent ops out of the queue. What was sent
+   * stays until the server answers it. The server's reason replaces one found locally. Returns
+   * whether any op was taken out.
+   */
+  private refuseDeferredUndo(deferred: DeferredUndo, reason: ServerRejection, fromServer: boolean): boolean {
+    if (!deferred.refusal || (fromServer && !deferred.refusal.fromServer)) deferred.refusal = { reason, fromServer };
+    const before = this.pending.length;
+    this.pending = this.pending.filter((o) => !deferred.opIds.has(o.opId) || deferred.sentOpIds.has(o.opId));
+    return this.pending.length !== before;
+  }
+
+  /**
+   * Completes each undo/redo request whose outcome is now known: a failed one once none of its ops
+   * is waiting for an answer, any other once the server has confirmed all of them.
+   */
+  private settleDeferredUndos(): void {
+    if (this.settling) return;
+    this.settling = true;
+    try {
+      for (;;) {
+        const done = this.pendingUndos.find((d) =>
+          d.refusal
+            ? !this.pending.some((o) => d.opIds.has(o.opId))
+            : [...d.opIds].every((id) => this.confirmedOpIds.has(id)),
+        );
+        if (!done) return;
+        this.completeDeferredUndo(done);
+      }
+    } finally {
+      this.settling = false;
+    }
+  }
+
+  private completeDeferredUndo(deferred: DeferredUndo): void {
     const idx = this.pendingUndos.indexOf(deferred);
     if (idx < 0) return;
     this.pendingUndos.splice(idx, 1);
     for (const id of deferred.opIds) this.undoTrackedOpIds.delete(id);
 
-    if (ok) {
+    if (!deferred.refusal) {
       // Pop from source stack.
       if (deferred.kind === 'undo') {
         this.undoStack = this.undoStack.filter((s) => s.id !== deferred.step.id);
@@ -1589,8 +1641,8 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     }
 
     // Rejected by the server, or stale on rebase. Take back whatever part of it already applied.
+    const reason: 'changed' | 'forbidden' = deferred.refusal.reason.code === 'forbidden' ? 'forbidden' : 'changed';
     this.rollBackPartialHistory(deferred);
-    const reason: 'changed' | 'forbidden' = rejection?.code === 'forbidden' ? 'forbidden' : 'changed';
     if (reason === 'changed') {
       // The step as it was asked for. One cut down since, because part of its edit was refused,
       // has not been tried yet and stays.
@@ -1603,43 +1655,46 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     this.schedulePersist();
     this.notifyAll();
     deferred.resolve({ ok: false, reason });
+    void this.flush();
   }
 
   /**
-   * For a refused undo/redo sent in several chunks: drops its chunks that were not committed, and
-   * if earlier chunks were committed, queues compensating ops (the step's `forward` ops for the
-   * groups those chunks touched) so the request as a whole has no effect.
+   * For a refused undo/redo sent in several chunks: if some of them were committed, queues
+   * compensating ops (the step's `forward` ops for the groups those chunks touched) so the request
+   * as a whole has no effect, and points the version checks at those ops.
    */
   private rollBackPartialHistory(deferred: DeferredUndo): void {
-    const before = this.pending.length;
-    this.pending = this.pending.filter((o) => !deferred.opIds.has(o.opId) || this.confirmedOpIds.has(o.opId));
-    const committed = deferred.emittedOps
-      .map((op, i) => ({ op, spec: deferred.step.inverse[i] }))
-      .filter((e) => this.confirmedOpIds.has(e.op.opId) && e.spec);
+    const committed = deferred.emittedOps.flatMap((op, i) => {
+      const spec = deferred.step.inverse[i];
+      return spec && this.confirmedOpIds.has(op.opId) ? [{ spec, opId: op.opId }] : [];
+    });
+    // What was saved of the edit being reversed: anything refused since must not be put back.
+    const remaining = remainingStep(deferred.step, deferred.refusedSourceOpIds);
+    if (!committed.length || !remaining) return;
 
-    if (committed.length) {
-      const touched = new Set<string>();
-      for (const { spec } of committed) {
-        for (const g of spec!.groups) touched.add(`${opKind(spec!.type)}:${spec!.entityId}:${g}`);
-      }
-      const specs = deferred.step.forward.filter((s) =>
-        s.groups.some((g) => touched.has(`${opKind(s.type)}:${s.entityId}:${g}`)),
-      );
-      this.rebaseAndProject(true);
-      const ops = specs.length ? this.materializeUndoOps(specs) : null;
-      if (ops) {
-        const res = applyUnits(this.view, ops, this.optimisticContext());
-        if (res.ok) {
-          this.pending = [...this.pending, ...ops];
-          this.view = res.state;
-        }
-      }
-      if (!ops) this._lastError = 'Part of an undo was applied and could not be taken back';
-      this.refreshProjection();
-      void this.flush();
-    } else if (this.pending.length !== before) {
-      this.rebaseAndProject(true);
+    const touched = new Set<string>();
+    for (const { spec } of committed) {
+      for (const g of spec.groups) touched.add(`${opKind(spec.type)}:${spec.entityId}:${g}`);
     }
+    const specs = remaining.forward.filter((s) =>
+      s.groups.some((g) => touched.has(`${opKind(s.type)}:${s.entityId}:${g}`)),
+    );
+    if (!specs.length) return;
+    const ops = this.materializeUndoOps(specs);
+    const res = ops ? applyUnits(this.view, ops, this.optimisticContext()) : null;
+    if (!ops || !res?.ok) {
+      this._lastError = 'Part of an undo was applied and could not be taken back';
+      return;
+    }
+    this.pending = [...this.pending, ...ops];
+    this.view = res.state;
+    repointChecks(
+      [...this.undoStack, ...this.redoStack],
+      remaining.checks,
+      specs.map((spec, i) => ({ spec, opId: ops[i]!.opId })),
+      committed,
+    );
+    this.refreshProjection();
   }
 
   /**
@@ -1648,7 +1703,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
    * the same opIds) and the request completes when the server confirms or refuses them.
    */
   private failInFlightUndos(reason: 'offline' | 'forbidden'): void {
-    const active = this.pendingUndos.filter((d) => reason === 'forbidden' || !d.sent);
+    const active = this.pendingUndos.filter((d) => reason === 'forbidden' || !d.sentOpIds.size);
     if (!active.length) return;
     this.pendingUndos = this.pendingUndos.filter((d) => !active.includes(d));
     for (const d of active) {
@@ -1765,11 +1820,6 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     if (newlyConfirmed.length) {
       this.pending = this.pending.filter((o) => !alreadyApplied.has(o.opId));
       for (const op of newlyConfirmed) this.inFlightOpIds.delete(op.opId);
-      for (const d of [...this.pendingUndos]) {
-        if ([...d.opIds].every((id) => alreadyApplied.has(id))) {
-          this.completeDeferredUndo(d, true);
-        }
-      }
     }
 
     this.rebaseAndProject(true);
@@ -1795,17 +1845,10 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     this.cursor = msg.cursor;
     this.pending = this.pending.filter((o) => !opIdSet.has(o.opId));
 
-    // A multi-chunk undo completes only once every one of its chunks is confirmed.
-    const deferred = this.pendingUndos.find(
-      (d) => msg.opIds.some((id) => d.opIds.has(id)) && [...d.opIds].every((id) => this.confirmedOpIds.has(id)),
-    );
+    // Also completes an undo/redo request this was the last answer for.
     this.rebaseAndProject(true);
-    if (deferred) {
-      this.completeDeferredUndo(deferred, true);
-    } else {
-      this.schedulePersist();
-      this.notifyAll();
-    }
+    this.schedulePersist();
+    this.notifyAll();
     void this.flush();
   }
 
@@ -1816,14 +1859,11 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     const matchingPending = this.pending.filter((o) => opIdSet.has(o.opId));
     this.pending = this.pending.filter((o) => !opIdSet.has(o.opId));
 
+    // A refused chunk fails its whole undo/redo request, whose ops never go to the inbox.
     const deferred = this.pendingUndos.find((d) => msg.opIds.some((id) => d.opIds.has(id)));
-    if (deferred) {
-      this.rebaseAndProject(true);
-      this.completeDeferredUndo(deferred, false, msg.reason);
-      return;
-    }
+    if (deferred) this.refuseDeferredUndo(deferred, msg.reason, true);
 
-    if (matchingPending.length) {
+    if (!deferred && matchingPending.length) {
       const id = matchingPending[0]!.batchId ?? matchingPending[0]!.opId;
       if (!this.inbox.some((e) => e.id === id)) {
         this.pushInbox({
@@ -1866,11 +1906,6 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     if (hadPending) {
       this.pending = this.pending.filter((o) => !eventOpIds.has(o.opId));
       for (const id of eventOpIds) this.inFlightOpIds.delete(id);
-      for (const d of [...this.pendingUndos]) {
-        if ([...d.opIds].every((id) => this.confirmedOpIds.has(id))) {
-          this.completeDeferredUndo(d, true);
-        }
-      }
     }
 
     if (shouldRebase) this.rebaseAndProject(true);
@@ -1941,6 +1976,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
       now: this.clock(),
       labelOf: describeOps,
       previouslyRejected,
+      held: new Set(this.pendingUndos.flatMap((d) => [...d.sentOpIds])),
     });
     this.view = out.viewState;
     this.pending = out.kept;
@@ -1957,22 +1993,29 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
       }
 
       this.dropInvalidatedUndoSteps(out.rejectedOpIds);
-      this.refreshProjection();
 
-      // Fail any tracked undo whose op became stale during rebase.
-      for (const d of [...this.pendingUndos]) {
-        if ([...d.opIds].some((id) => out.rejectedOpIds.has(id))) {
-          this.completeDeferredUndo(d, false, { code: 'conflict', conflicts: [] });
-        }
+      // An undo/redo with an unsent op that went stale has failed.
+      let dropped = false;
+      for (const d of this.pendingUndos) {
+        const stale = [...d.opIds].some((id) => out.rejectedOpIds.has(id) && !d.sentOpIds.has(id));
+        if (stale && this.refuseDeferredUndo(d, { code: 'conflict', conflicts: [] }, false)) dropped = true;
       }
-      return;
+      // Other unsent ops of it were just applied to the view, so work the view out again without them.
+      if (dropped) {
+        this.rebaseAndProject(collectRejectedToInbox);
+        return;
+      }
     }
 
     this.refreshProjection();
+    this.settleDeferredUndos();
   }
 
   private dropInvalidatedUndoSteps(rejectedOpIds: ReadonlySet<string>): void {
     if (!rejectedOpIds.size) return;
+    for (const d of this.pendingUndos) {
+      for (const id of d.step.sourceOpIds) if (rejectedOpIds.has(id)) d.refusedSourceOpIds.add(id);
+    }
     this.undoStack = this.undoStack.flatMap((step) => remainingStep(step, rejectedOpIds) ?? []);
   }
 
@@ -2033,7 +2076,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     // Undo/redo ops that never left the client are not persisted, so a crash before sending leaves
     // the step cleanly retryable. Sent ones are kept (with a marker) because the server may have
     // committed them; they resend with the same opIds and complete the step on reconnect.
-    const sentHistory = this.pendingUndos.filter((d) => d.sent);
+    const sentHistory = this.pendingUndos.filter((d) => d.sentOpIds.size);
     const keep = new Set(sentHistory.flatMap((d) => [...d.opIds]));
     const persistPending = this.pending.filter((o) => !this.undoTrackedOpIds.has(o.opId) || keep.has(o.opId));
     const state: PersistedSyncState = {
@@ -2056,7 +2099,11 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
       state.history = sentHistory.map((d) => ({
         kind: d.kind,
         stepId: d.step.id,
+        step: structuredClone(d.step),
         emittedOps: structuredClone(d.emittedOps),
+        sentOpIds: [...d.sentOpIds],
+        refusedSourceOpIds: [...d.refusedSourceOpIds],
+        ...(d.refusal ? { refusal: structuredClone(d.refusal) } : {}),
       }));
     }
     if (this.revoked) {
