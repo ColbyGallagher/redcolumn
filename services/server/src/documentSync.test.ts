@@ -1121,6 +1121,31 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
     for (const client of [a, b, other, late]) assert.equal(client.doc.sync.inbox.length, 0);
   });
 
+  it('sends the numbers one write gives as a single change', async () => {
+    const { ada, ben, fixture } = await team();
+    const a = await openClient(ada, fixture);
+    const markups = [0, 1, 2].map(() => rectangle(ada.user.name));
+    for (const m of markups) a.doc.add(m);
+    await waitFor(() => settled(a), 'the markups');
+    const delivered: string[][] = [];
+    feedReader = async (...args) => {
+      const feed = await readFeed(...args);
+      if (args[1] === ben.user.id && feed.kind === 'events') delivered.push(...feed.units.map((u) => u.ops.map((op) => op.type)));
+      return feed;
+    };
+    const b = await openClient(ben, fixture);
+
+    a.doc.batch(() => markups.forEach((m) => a.doc.update(m.id, { status: 'actioned' })));
+    await waitFor(() => markups.every((m) => !!b.doc.get(m.id)?.seq && !!a.doc.get(m.id)?.seq), 'all three numbers');
+
+    assert.deepEqual(
+      delivered.filter((types) => types.includes('issue.number')),
+      [['issue.number', 'issue.number', 'issue.number']],
+    );
+    assert.deepEqual(markups.map((m) => b.doc.get(m.id)!.seq).sort(), [1, 2, 3]);
+    assert.deepEqual(a.doc.confirmedState().issues, b.doc.confirmedState().issues);
+  });
+
   it('lets only the closing list close, records the revision checked, and numbers nothing twice', async () => {
     const { ada, ben, fixture } = await team();
     const a = await openClient(ada, fixture);

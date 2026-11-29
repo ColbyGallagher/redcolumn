@@ -396,6 +396,8 @@ interface AcceptedOp {
  * Gives each issue the operations raised its number, where the scope numbers issues as they are
  * made. Numbers run across the whole project and are never given twice: every issue is raised on
  * the project's stream, which this transaction has locked, and issues are only ever marked deleted.
+ * The numbers of one write are a batch of their own, so a client takes them in as one change: one
+ * event each would make it work out its view, and whatever it has waiting to be sent, once a number.
  */
 async function numberNewIssues(
   trx: Transaction<Database>,
@@ -413,6 +415,8 @@ async function numberNewIssues(
     .where('project_id', '=', write.access.projectId)
     .executeTakeFirst();
   let number = Number(row?.last ?? 0);
+  // A write holds at most a batch's worth of operations, so never more issues than a batch takes.
+  const batch = raised.length > 1 ? { batchId: randomUUID(), batchSize: raised.length } : {};
   let next = state;
   const changes: Change[] = [];
   const numbered: AcceptedOp[] = [];
@@ -425,6 +429,7 @@ async function numberNewIssues(
       type: 'issue.number',
       entityId,
       payload: { number },
+      ...batch,
     };
     const applied = applyOp(next, op, ctx);
     if (!applied.ok) throw new Error(`Could not number issue "${entityId}": ${applied.rejection.code}`);
@@ -447,7 +452,7 @@ function eventAudience(version: ItemVersion | null | undefined) {
 /**
  * Appends one event per accepted operation, stores each item version it made, and moves the stream
  * on. An operation the server added is not part of the client's batch, so it reaches the sender as
- * an event of its own.
+ * an event, separate from the answer to what the sender sent.
  */
 async function appendEvents(
   trx: Transaction<Database>,
