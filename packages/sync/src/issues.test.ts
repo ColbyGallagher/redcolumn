@@ -3,9 +3,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Markup } from '@nb/markup';
-import type { Actor as OpsActor, Operation, StatusDef } from '@nb/ops';
+import { applyOp, emptyState, PROTOCOL_VERSION, type Actor as OpsActor, type ApplyContext, type Operation, type OpsState, type StatusDef } from '@nb/ops';
 import { SyncDocument, type SyncDocumentOptions } from './document.ts';
 import { FakeSyncServer } from './inProcess.ts';
+import { planRollback, recordKey } from './undo.ts';
 
 const STATUSES: StatusDef[] = [
   { id: 'open', name: 'Open', category: 'open' },
@@ -404,4 +405,42 @@ test('the tick of a comment with a markup that cannot be linked comes off again,
   assert.equal(issue().checked, false);
   await cara.doc.destroy();
   await ben.doc.destroy();
+});
+
+test('taking back saved ticks of a half-saved undo leaves the one someone else has changed since', () => {
+  // As when an undo of many ticks goes as two batches, and the second is refused.
+  const ctx: ApplyContext = { actor: ANN, laneId: 'lane-1', now: 1, statuses: STATUSES };
+  const apply = (state: OpsState, op: Operation) => applyOp(state, op, ctx);
+  let state = emptyState();
+  const run = (opId: string, type: 'issue.create' | 'issue.patch', entityId: string, payload: object, basedOn?: Record<string, string>) => {
+    const op = { opId, schemaVersion: PROTOCOL_VERSION, streamId: 'project-1', type, entityId, payload, ...(basedOn ? { basedOn } : {}), clientTime: 1 } as Operation;
+    const res = apply(state, op);
+    assert.ok(res.ok, opId);
+    state = res.state;
+  };
+  const issues = ['i1', 'i2'];
+  for (const id of issues) {
+    run(`raise-${id}`, 'issue.create', id, { scopeId: 'review-1', title: id, status: 'open' });
+    run(`tick-${id}`, 'issue.patch', id, { checked: true }, { checked: `raise-${id}` });
+  }
+  const before = Object.fromEntries(issues.map((id) => [recordKey('issue', id), state.issues[id]!]));
+  for (const id of issues) run(`undo-${id}`, 'issue.patch', id, { checked: false }, { checked: `tick-${id}` });
+  run('ben-on', 'issue.patch', 'i2', { checked: true }, { checked: 'undo-i2' });
+  run('ben-off', 'issue.patch', 'i2', { checked: false }, { checked: 'ben-on' });
+
+  const spec = (id: string, checked: boolean) => ({ type: 'issue.patch' as const, entityId: id, payload: { checked }, groups: ['checked'], sourceOpId: `tick-${id}` });
+  const plan = planRollback({
+    specs: issues.map((id) => spec(id, true)),
+    state,
+    before,
+    saved: issues.map((id) => ({ spec: spec(id, false), opId: `undo-${id}` })),
+    checks: [],
+    refused: new Set(),
+    ownerOf: (s) => s.entityId,
+    build: (s, basedOn) =>
+      ({ opId: `back-${s.entityId}`, schemaVersion: PROTOCOL_VERSION, streamId: 'project-1', type: s.type, entityId: s.entityId, payload: s.payload, basedOn, clientTime: 1 }) as Operation,
+    apply,
+  });
+  assert.deepEqual(plan.ops.map((planned) => [planned.op.entityId, planned.op.basedOn]), [['i1', { checked: 'undo-i1' }]]);
+  assert.deepEqual([...plan.skipped], ['i2']);
 });
