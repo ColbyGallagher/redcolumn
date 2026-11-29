@@ -1551,6 +1551,91 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
     for (const client of [a, b, c, late]) assert.equal(client.doc.sync.inbox.length, 0);
   });
 
+  // ---- Falling behind ---------------------------------------------------------------------
+
+  it('answers an accepted status change as accepted when its sender is far enough behind for a snapshot', async () => {
+    const { ben, fixture } = await team();
+    const b = await openClient(ben, fixture);
+    const markup = rectangle(ben.user.name);
+    b.doc.add(markup);
+    b.doc.update(markup.id, { status: 'open' });
+    await waitFor(() => settled(b) && !!b.doc.get(markup.id)?.seq, 'the issue');
+
+    // From here, a catch-up with anything to bring is too long, as after others' bulk changes.
+    const reads: { kind: string; applied: number }[] = [];
+    feedReader = async (db, userId, streamId, position, pending) => {
+      const feed = await readFeed(db, userId, streamId, position, pending, 0);
+      reads.push({ kind: feed.kind, applied: feed.kind === 'snapshot' ? feed.appliedOpIds.length : 0 });
+      return feed;
+    };
+    b.doc.update(markup.id, { status: 'actioned' });
+    await waitFor(() => settled(b) && reads.some((r) => r.kind === 'snapshot'), 'the answer');
+    await pause(100);
+
+    assert.ok(reads.some((r) => r.kind === 'snapshot' && r.applied === 1), JSON.stringify(reads));
+    assert.deepEqual(b.doc.sync.inbox, []);
+    assert.equal(b.doc.get(markup.id)!.status, 'actioned');
+    assert.equal((await dbHandle.db.selectFrom('status_events').select('id').where('to_status', '=', 'actioned').execute()).length, 1);
+    // Undo still stops once at the status change.
+    assert.equal(b.doc.undoHistory()[0]!.label, 'Set status (cannot be undone)');
+    assert.deepEqual(await b.doc.undo(), { ok: false, reason: 'permanent' });
+  });
+
+  it('weighs a catch-up only by the events its reader would be sent', async () => {
+    const { ada, ben, fixture } = await team();
+    const sections = await secondDocument(fixture, ada.user);
+    const a = await openClient(ada, fixture);
+    const other = await openClient(ada, sections);
+    const start = await readFeed(dbHandle.db, ben.user.id, fixture.documentId, null);
+    assert.ok(start.kind === 'snapshot');
+
+    // Much happens on another document of the project, to its markups and to their issues.
+    const elsewhere = [0, 1, 2].map(() => rectangle(ada.user.name));
+    for (const m of elsewhere) other.doc.add(m);
+    for (const m of elsewhere) other.doc.update(m.id, { status: 'actioned' });
+    await waitFor(() => settled(other) && !!other.doc.get(elsewhere[2]!.id)?.seq, 'the other document');
+
+    // And events of this document that nobody has been given, as in a lane hidden from the reader.
+    const head = Number((await streamRow(fixture.documentId).catch(() => ({ seq: '0' }))).seq);
+    await dbHandle.db
+      .insertInto('streams')
+      .values({ id: fixture.documentId, kind: 'document', seq: '0' })
+      .onConflict((oc) => oc.doNothing())
+      .execute();
+    for (let seq = head + 1; seq <= head + 10; seq++) {
+      await dbHandle.db
+        .insertInto('events')
+        .values({
+          stream_id: fixture.documentId,
+          seq: String(seq),
+          op_id: randomUUID(),
+          actor_id: ada.user.id,
+          op_type: 'markup.delete',
+          entity_id: randomUUID(),
+          payload_json: sql`'{}'::jsonb`,
+          received_at: new Date(),
+          client_time: null,
+          item_kind: 'markup',
+          version_rev: 1,
+          lane_id: fixture.laneId,
+        })
+        .execute();
+    }
+    await dbHandle.db.updateTable('streams').set({ seq: String(head + 10) }).where('id', '=', fixture.documentId).execute();
+
+    // One markup here: two events this reader would be sent.
+    const here = rectangle(ada.user.name);
+    a.doc.add(here);
+    await waitFor(() => settled(a), 'the markup here');
+    const within = await readFeed(dbHandle.db, ben.user.id, fixture.documentId, start.head, [], 2);
+    assert.ok(within.kind === 'events', within.kind);
+    assert.deepEqual(within.units.flatMap((u) => u.ops.map((op) => op.type)), ['markup.create', 'placement.create']);
+    assert.equal((await readFeed(dbHandle.db, ben.user.id, fixture.documentId, start.head, [], 1)).kind, 'snapshot');
+    // A position ahead of the stream, as after a restore from a backup, starts again.
+    const ahead = { document: within.head.document + 1, project: within.head.project };
+    assert.equal((await readFeed(dbHandle.db, ben.user.id, fixture.documentId, ahead)).kind, 'snapshot');
+  });
+
   it('brings a document its own issues from the project’s stream, live and after a reconnect', async () => {
     const { ada, ben, fixture } = await team();
     const sections = await secondDocument(fixture, ada.user);

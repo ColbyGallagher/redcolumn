@@ -321,10 +321,14 @@ export class SyncSession {
     });
   }
 
-  /** Delivers what is new on the stream: an `ack` for this connection's own operations, an `event` otherwise. */
+  /**
+   * Delivers what is new on the stream: an `ack` for this connection's own operations, an `event`
+   * otherwise. A reader too far behind gets a snapshot, which says which of the operations it is
+   * waiting on were accepted: some, such as a status change, leave nothing else to know them by.
+   */
   private async pump(sub: Subscription): Promise<void> {
     const { db } = this.hub.deps;
-    const feed = await this.hub.deps.feedReader(db, this.connection.user.id, sub.streamId, sub.last);
+    const feed = await this.hub.deps.feedReader(db, this.connection.user.id, sub.streamId, sub.last, [...sub.awaiting]);
     if (this.gone(sub)) return;
     if (feed.kind === 'denied') {
       this.revoke(sub);
@@ -333,7 +337,14 @@ export class SyncSession {
     sub.access = feed.access;
     if (feed.kind === 'snapshot') {
       sub.last = feed.head;
-      this.message(sub, { type: 'snapshot', state: feed.state, cursor: this.cursor(sub, feed.head) });
+      // The snapshot answers these, so no `ack` for them follows.
+      for (const id of feed.appliedOpIds) sub.awaiting.delete(id);
+      this.message(sub, {
+        type: 'snapshot',
+        state: feed.state,
+        cursor: this.cursor(sub, feed.head),
+        appliedOpIds: feed.appliedOpIds,
+      });
       return;
     }
     for (const unit of feed.units) {

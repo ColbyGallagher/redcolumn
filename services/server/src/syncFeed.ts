@@ -26,7 +26,10 @@ import { statusEventFromRow } from './issueRows.ts';
 /** The role content is read as. It can only SELECT the row-level security tables. */
 export const READER_ROLE = 'redcolumn_reader';
 
-/** More missed events than this and a reconnecting client gets a new snapshot. */
+/**
+ * More missed events than this and a reader gets a new snapshot instead. Only events it would be
+ * sent count: those it may see, of this document and of this document's issues.
+ */
 export const MAX_CATCH_UP_EVENTS = 2000;
 
 const ROLE_LOCK_KEY = '724918302411892';
@@ -122,7 +125,7 @@ function groupUnits(rows: readonly EventRow[], positionAt: (seq: number) => Feed
  * The events after `after`: the document's, then the project's about the document's issues. That
  * order never puts a change before one it was built on. An issue may name a markup made just before
  * it, and nothing on a document names an issue. Both come from one snapshot, so a markup an issue
- * names is never missing.
+ * names is never missing. Null when there are more than `limit` of them.
  */
 async function visibleUnits(
   trx: Transaction<Database>,
@@ -130,7 +133,8 @@ async function visibleUnits(
   projectId: string,
   after: FeedPosition,
   head: FeedPosition,
-): Promise<FeedUnit[]> {
+  limit: number,
+): Promise<FeedUnit[] | null> {
   const eventsOf = (streamId: string, from: number, to: number) =>
     trx
       .selectFrom('events')
@@ -140,8 +144,14 @@ async function visibleUnits(
       .where('seq', '<=', String(to))
       .orderBy('seq', 'asc');
 
+  // Each read asks for one row more than there is room for, which is how too many shows.
   const ofDocument =
-    after.document === head.document ? [] : await eventsOf(documentId, after.document, head.document).execute();
+    after.document === head.document
+      ? []
+      : await eventsOf(documentId, after.document, head.document)
+          .limit(limit + 1)
+          .execute();
+  if (ofDocument.length > limit) return null;
   const ofProject =
     after.project === head.project
       ? []
@@ -152,7 +162,9 @@ async function visibleUnits(
             'in',
             issuesOfDocument(trx, documentId),
           )
+          .limit(limit - ofDocument.length + 1)
           .execute();
+  if (ofDocument.length + ofProject.length > limit) return null;
   return [
     ...groupUnits(ofDocument, (seq) => ({ document: seq, project: after.project })),
     ...groupUnits(ofProject, (seq) => ({ document: head.document, project: seq })),
@@ -220,9 +232,9 @@ async function visibleIssues(
 
 /**
  * What `userId` gets from an open document: the events after `after`, or a snapshot when `after`
- * is null or too far behind in either stream. One consistent view; nothing when they have no
- * access. `pendingOpIds` are operations the client still holds: a snapshot says which were already
- * applied.
+ * is null, is ahead of a stream, or has more than `maxCatchUp` events to come that the reader would
+ * be sent. One consistent view; nothing when they have no access. `pendingOpIds` are operations the
+ * client still holds: a snapshot says which of them were already accepted.
  */
 export async function readFeed(
   db: Kysely<Database>,
@@ -230,6 +242,7 @@ export async function readFeed(
   streamId: string,
   after: FeedPosition | null,
   pendingOpIds: readonly string[] = [],
+  maxCatchUp = MAX_CATCH_UP_EVENTS,
 ): Promise<FeedRead> {
   return db
     .transaction()
@@ -240,10 +253,9 @@ export async function readFeed(
       // A project's stream has the project's id.
       const head = { document: await headOf(trx, streamId), project: await headOf(trx, access.projectId) };
       await readAs(trx, userId);
-      const near = (from: number, to: number) => from <= to && to - from <= MAX_CATCH_UP_EVENTS;
-      if (after !== null && near(after.document, head.document) && near(after.project, head.project)) {
-        const units = await visibleUnits(trx, streamId, access.projectId, after, head);
-        return { kind: 'events', access, head, units };
+      if (after !== null && after.document <= head.document && after.project <= head.project) {
+        const units = await visibleUnits(trx, streamId, access.projectId, after, head, maxCatchUp);
+        if (units) return { kind: 'events', access, head, units };
       }
       const state = await visibleState(trx, streamId);
       const applied = pendingOpIds.length
@@ -252,7 +264,8 @@ export async function readFeed(
             .select('op_id')
             .where('stream_id', 'in', [streamId, access.projectId])
             .where('accepted', '=', true)
-            .where('op_id', 'in', [...pendingOpIds])
+            // One array parameter: more ids may be awaited than a query takes parameters.
+            .where(sql<boolean>`op_id = ANY(${[...pendingOpIds]}::text[])`)
             .execute()
         : [];
       return { kind: 'snapshot', access, head, state, appliedOpIds: applied.map((r) => r.op_id) };
