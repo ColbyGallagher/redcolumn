@@ -4,8 +4,16 @@ import type { ServerWorkspace } from '../review/serverWorkspace';
 import { describeAuthError } from './authErrors';
 import './connect.css';
 
+export interface SignInFormProps {
+  workspace: ServerWorkspace;
+  /** Puts the cursor in Email as the form appears, for a form a button was pressed to show. */
+  autoFocus?: boolean;
+  /** Called when the server accepts the sign-in, just before the app is told. */
+  onSigningIn?: () => void;
+}
+
 /** Email and password, for the sign-in screen and the Projects panel. */
-export function SignInForm({ workspace }: { workspace: ServerWorkspace }) {
+export function SignInForm({ workspace, autoFocus = false, onSigningIn }: SignInFormProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -18,6 +26,7 @@ export function SignInForm({ workspace }: { workspace: ServerWorkspace }) {
     try {
       const user = await workspace.client.login(email.trim(), password);
       setPassword('');
+      onSigningIn?.();
       workspace.signedIn(user);
     } catch (err) {
       setError(describeAuthError(err));
@@ -30,7 +39,7 @@ export function SignInForm({ workspace }: { workspace: ServerWorkspace }) {
     <form className="connect-form" onSubmit={submit}>
       <label className="connect-field">
         <span>{msg('Email')}</span>
-        <input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
+        <input type="email" autoComplete="username" required autoFocus={autoFocus} value={email} onChange={(e) => setEmail(e.target.value)} />
       </label>
       <label className="connect-field">
         <span>{msg('Password')}</span>

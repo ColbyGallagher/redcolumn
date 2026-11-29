@@ -15,7 +15,7 @@ export interface ConnectViewProps {
   workspace?: ServerWorkspace;
   onOpenLocal: () => void;
   onNewLocal: () => void;
-  /** Someone is signed in on this screen, so the Projects panel has their projects to show. */
+  /** Someone has just signed in on this screen, so the Projects panel has their projects to show. */
   onSignedIn: () => void;
   /** Brings the Projects panel to the front. */
   onShowProjects: () => void;
@@ -68,9 +68,16 @@ export function ConnectView({
   useEffect(() => {
     signedInRef.current = onSignedIn;
   });
+  /** A sign-in made on this screen, not yet reported. Coming back to the screen signed in is none. */
+  const justSignedIn = useRef(false);
+  const noteSignIn = () => {
+    justSignedIn.current = true;
+  };
   const showsProjects = !!user && !inviteToken;
   useEffect(() => {
-    if (showsProjects) signedInRef.current();
+    if (!showsProjects || !justSignedIn.current) return;
+    justSignedIn.current = false;
+    signedInRef.current();
   }, [showsProjects]);
 
   // Load invite preview whenever an invite token is active.
@@ -145,6 +152,7 @@ export function ConnectView({
     try {
       if (signInToAccept) {
         const signedIn = await client.login(invitePreview.email ?? email.trim(), password);
+        noteSignIn();
         workspace.signedIn(signedIn);
         setPassword('');
         const acceptedUser = await client.acceptInvite(inviteToken);
@@ -163,6 +171,8 @@ export function ConnectView({
           });
       setPassword('');
       setConfirmPassword('');
+      // Someone already signed in has only accepted.
+      if (!user) noteSignIn();
       workspace.signedIn(acceptedUser);
       dismissInvite();
     } catch (err) {
@@ -385,7 +395,7 @@ export function ConnectView({
             <p className="connect-muted">{msg('Sign in to access your server projects and review sessions.')}</p>
           </div>
 
-          {config.auth.local && <SignInForm workspace={workspace} />}
+          {config.auth.local && <SignInForm workspace={workspace} onSigningIn={noteSignIn} />}
 
           <div className="connect-divider">
             <span>{msg('Local files')}</span>

@@ -43,7 +43,7 @@ function SignInPrompt({ config, workspace }: { config: ServerModeConfig; workspa
       <p>{msg('Sign in to see your server projects.')}</p>
       {config.auth.local &&
         (signingIn ? (
-          <SignInForm workspace={workspace} />
+          <SignInForm workspace={workspace} autoFocus />
         ) : (
           <button type="button" className="btn primary" onClick={() => setSigningIn(true)}>
             {msg('Sign in')}
@@ -63,6 +63,7 @@ export function ServerProjects({ config, activeFileId, onOpenRevision, workspace
   const [membersOf, setMembersOf] = useState<string | null>(null);
   const [accessError, setAccessError] = useState<string | null>(null);
   const signedIn = phase === 'signed-in' && !!user;
+  const userId = signedIn ? user.id : null;
   const membersProject = signedIn ? list?.projects.find((p) => p.id === membersOf) : undefined;
 
   useEffect(() => {
@@ -71,11 +72,10 @@ export function ServerProjects({ config, activeFileId, onOpenRevision, workspace
 
   // What was open belongs to whoever was signed in then.
   useEffect(() => {
-    if (signedIn) return;
     setCreating(false);
     setMembersOf(null);
     setAccessError(null);
-  }, [signedIn]);
+  }, [userId]);
 
   const refresh = () => {
     setAccessError(null);
@@ -135,7 +135,7 @@ export function ServerProjects({ config, activeFileId, onOpenRevision, workspace
                       <span className="rc-name" title={s.name}>
                         {s.name}
                       </span>
-                      <span>{sessionStateLabel(s.state)}</span>
+                      <span className="connect-pill">{sessionStateLabel(s.state)}</span>
                     </li>
                   ))}
                 </ul>
@@ -197,6 +197,7 @@ export function ServerProjects({ config, activeFileId, onOpenRevision, workspace
             {creating && (
               <div className="server-projects-create">
                 <CreateProjectForm
+                  key={user.id}
                   client={workspace.client}
                   onCreated={(created) => {
                     setCreating(false);
@@ -215,7 +216,8 @@ export function ServerProjects({ config, activeFileId, onOpenRevision, workspace
                 <p className="rc-empty">{msg('Projects and sessions assigned to your account will appear here.')}</p>
               </>
             ) : (
-              <ul className="server-project-list" aria-label={msg('Server projects')}>
+              // Keyed by person, so nothing a row has read for one is shown to another.
+              <ul key={user.id} className="server-project-list" aria-label={msg('Server projects')}>
                 {list.projects.map(projectRow)}
               </ul>
             )}
@@ -228,7 +230,7 @@ export function ServerProjects({ config, activeFileId, onOpenRevision, workspace
         createPortal(
           <Dialog title={msg('Members')} className="wide server-members-dialog" onClose={() => setMembersOf(null)}>
             <ProjectMembersPanel
-              key={membersProject.id}
+              key={`${user.id}:${membersProject.id}`}
               client={workspace.client}
               project={membersProject}
               currentUserId={user.id}

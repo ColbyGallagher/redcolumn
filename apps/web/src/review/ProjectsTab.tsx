@@ -11,7 +11,7 @@ interface Props extends Pick<ServerProjectsProps, 'activeFileId' | 'onOpenRevisi
   projects: ReactNode;
 }
 
-/** The Projects side panel: the server's projects, the Projects in shared folders, or both. */
+/** The Projects side panel: the server's projects, or the Projects in shared folders. */
 export function ProjectsTab({ config, desktop, projects, activeFileId, onOpenRevision }: Props) {
   const sections = projectsTabSections({ serverMode: config.mode === 'server', desktop });
   const server =
@@ -19,14 +19,8 @@ export function ProjectsTab({ config, desktop, projects, activeFileId, onOpenRev
       <ServerProjects config={config} activeFileId={activeFileId} onOpenRevision={onOpenRevision} />
     ) : null;
   const local = sections.local === 'projects' ? projects : sections.local === 'desktop-only' ? <DesktopOnlyNotice kind="projects" /> : null;
-  // A section on its own is the side panel's content itself, which the panel sizes and scrolls.
-  if (server && local) {
-    return (
-      <div className="projects-tab-sections">
-        {server}
-        {local}
-      </div>
-    );
-  }
+  // `projectsTabSections` gives one section or the other, which is the side panel's content itself,
+  // sized and scrolled by the panel. For the desktop app to reach a server it would have to give
+  // both, and they would need a wrapper here that shares the panel's height between them.
   return <>{server ?? local}</>;
 }

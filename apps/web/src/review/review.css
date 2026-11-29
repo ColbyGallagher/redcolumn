@@ -103,16 +103,6 @@
 }
 
 /* The server's section of the Projects side panel. */
-.projects-tab-sections {
-  display: flex;
-  flex-direction: column;
-}
-
-.projects-tab-sections > * {
-  flex: 1 1 0;
-  min-height: 0;
-}
-
 .server-projects .rc-note {
   overflow-wrap: anywhere;
 }
