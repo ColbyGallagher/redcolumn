@@ -10708,7 +10708,7 @@ msgstr "Téléchargement de la mise à jour {percent} %"
 msgid "Draw Field"
 msgstr "Tracer un champ"
 
-#: apps/web/src/components/MenuBar.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/ToolLibraryReview.tsx
+#: apps/web/src/components/MenuBar.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/review/syncText.ts
 msgid "Edit"
 msgstr "Édition"
 
@@ -23235,6 +23235,10 @@ msgid "Change."
 msgstr ""
 
 #: apps/web/src/review/syncText.ts
+msgid "Check markup"
+msgstr ""
+
+#: apps/web/src/review/syncText.ts
 msgid "Checkmark."
 msgstr ""
 
@@ -23267,7 +23271,19 @@ msgid "Offline · {count} pending"
 msgstr ""
 
 #: apps/web/src/review/syncText.ts
+msgid "Replace markup"
+msgstr ""
+
+#: apps/web/src/review/syncText.ts
 msgid "Restore."
+msgstr ""
+
+#: apps/web/src/review/syncText.ts
+msgid "Set status"
+msgstr ""
+
+#: apps/web/src/review/syncText.ts
+msgid "Set status (cannot be undone)"
 msgstr ""
 
 #: apps/web/src/review/syncText.ts
@@ -23303,11 +23319,39 @@ msgid "The server was updated. Reload to carry on."
 msgstr ""
 
 #: apps/web/src/review/syncText.ts
+msgid "Uncheck markup"
+msgstr ""
+
+#: apps/web/src/review/syncText.ts
 msgid "You do not have permission to make this change."
 msgstr ""
 
 #: apps/web/src/review/syncText.ts
 msgid "Your access to this document was removed."
+msgstr ""
+
+#: apps/web/src/review/syncText.ts
+msgid "{count, plural, one {Add markup} other {Add # markups}}"
+msgstr ""
+
+#: apps/web/src/review/syncText.ts
+msgid "{count, plural, one {Delete markup} other {Delete # markups}}"
+msgstr ""
+
+#: apps/web/src/review/syncText.ts
+msgid "{count, plural, one {Edit field} other {Edit # markups}}"
+msgstr ""
+
+#: apps/web/src/review/syncText.ts
+msgid "{count, plural, one {Edit markup} other {Edit # markups}}"
+msgstr ""
+
+#: apps/web/src/review/syncText.ts
+msgid "{count, plural, one {Move markup} other {Move # markups}}"
+msgstr ""
+
+#: apps/web/src/review/syncText.ts
+msgid "{count, plural, one {Restore markup} other {Restore # markups}}"
 msgstr ""
 
 #: apps/web/src/review/syncText.ts

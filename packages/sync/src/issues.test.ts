@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Markup } from '@nb/markup';
 import type { Actor as OpsActor, Operation, StatusDef } from '@nb/ops';
-import { SyncDocument } from './document.ts';
+import { SyncDocument, type SyncDocumentOptions } from './document.ts';
 import { FakeSyncServer } from './inProcess.ts';
 
 const STATUSES: StatusDef[] = [
@@ -37,9 +37,28 @@ function rectangle(id: string, patch: Partial<Markup> = {}): Markup {
  * A connected document that notes each unit the first time it is sent: its stream and its
  * operations' types. The in-process server answers during `send`, so a unit can be offered again.
  */
-async function openClient(server: FakeSyncServer, actor: OpsActor) {
+async function openClient(server: FakeSyncServer, actor: OpsActor, options: Partial<SyncDocumentOptions> = {}) {
   let ids = 0;
   const transport = server.createTransport(actor);
+  // What the server sends can be held back, so that the client acts on what it last saw.
+  const held: (() => void)[] = [];
+  const view = {
+    holding: false,
+    /** Delivers what was held, in order, and whatever that brings. */
+    async release() {
+      while (held.length) {
+        held.shift()!();
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+      view.holding = false;
+    },
+  };
+  const onMessage = transport.onMessage.bind(transport);
+  transport.onMessage = (listener) =>
+    onMessage((message) => {
+      if (view.holding) held.push(() => listener(message));
+      else listener(message);
+    });
   const sent: [stream: string, types: string[]][] = [];
   const send = transport.send.bind(transport);
   const offered = new Set<string>();
@@ -62,9 +81,10 @@ async function openClient(server: FakeSyncServer, actor: OpsActor) {
     persistence: false,
     statuses: STATUSES,
     newId: () => `${actor.userId}-${++ids}`,
+    ...options,
   });
   await doc.connect();
-  return { doc, sent };
+  return { doc, sent, view };
 }
 
 test('an edit of markups and issues goes as the document’s batch and then the project’s', async () => {
@@ -192,6 +212,30 @@ test('undo and redo of one edit that ticks and rewords reach both streams', asyn
     );
   }
   assert.equal(doc.sync.inbox.length, 0);
+  await doc.destroy();
+});
+
+test('undo steps and refused changes are worded by the app', async () => {
+  const server = new FakeSyncServer({ statuses: STATUSES });
+  const { doc } = await openClient(server, ANN, {
+    changeLabel: (change) => ('count' in change ? `${change.kind} ${change.count}` : change.kind),
+  });
+  doc.batch(() => {
+    doc.add(rectangle('m1'));
+    doc.add(rectangle('m2'));
+  });
+  doc.update('m1', { status: 'actioned' });
+  doc.update('m1', { checked: true });
+  doc.setField(['m1', 'm2'], 'trade', 'Steel');
+  doc.remove(['m2']);
+  assert.deepEqual(
+    doc.undoHistory().map((step) => step.label),
+    ['delete 1', 'editField 2', 'check', 'statusKept', 'add 1'],
+  );
+  server.setAuthorize(() => false);
+  doc.remove(['m1']);
+  server.setAuthorize(undefined);
+  assert.deepEqual(doc.sync.inbox.map((entry) => entry.label), ['delete 1']);
   await doc.destroy();
 });
 

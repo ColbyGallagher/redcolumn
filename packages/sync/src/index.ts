@@ -1,4 +1,5 @@
 export * from './types.ts';
+export { englishChangeLabel, type ChangeLabeller, type ChangeSummary } from './labels.ts';
 export * from './wsProtocol.ts';
 export { WsSyncTransport, type WebSocketLike, type WsSyncTransportOptions } from './wsTransport.ts';
 export {

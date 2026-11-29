@@ -6,6 +6,7 @@ import { holdInMemory, type StoredFile } from '../storage/fileStore';
 import { openLocal, sealLocal } from '../storage/localCrypto';
 import { getOpenInfo, getRevisionFile, type RevisionOpenInfo, type RevisionTarget } from './documentsApi';
 import { ReviewDocument } from './ReviewDocument';
+import { changeLabel } from './syncText';
 import { sha256Hex } from './upload';
 import { claimWindowSlot, sendLeftoverChanges, type WindowSlot } from './windowSlots';
 
@@ -90,6 +91,7 @@ async function startDocument(info: RevisionOpenInfo, hooks: OpenRevisionHooks): 
       },
     },
     resolveAuthor: (actor) => names.get(actor.userId) ?? msg('Unknown user'),
+    changeLabel,
     statuses: info.statuses,
     persistence: false,
   };

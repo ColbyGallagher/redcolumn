@@ -24,6 +24,7 @@ import {
   type VersionedRecord,
 } from '@nb/ops';
 import { SOURCE_RANK, type SheetInfo } from '@nb/sheets';
+import { englishChangeLabel, type ChangeLabeller, type ChangeSummary } from './labels.ts';
 import { defaultSyncPersistence, type SyncPersistence } from './persistence.ts';
 import { diffMarkup, issuesByMarkup, projectMarkups, splitMarkup } from './project.ts';
 import { baseForGroup, buildRetryOps, groupPendingUnits, rebasePending, splitIntoBatches } from './rebase.ts';
@@ -72,32 +73,18 @@ function defaultNewId(): string {
   return `op_${Date.now().toString(36)}_${(++fallbackIdCounter).toString(36)}`;
 }
 
-function describeOps(ops: readonly Operation[]): string {
-  if (!ops.length) return 'Edit';
+/** What a unit of operations did, to word it. */
+function summarizeOps(ops: readonly Operation[]): ChangeSummary {
   const types = new Set(ops.map((o) => o.type));
-  if (types.has('markup.create')) {
-    const n = ops.filter((o) => o.type === 'markup.create').length;
-    return n === 1 ? 'Add markup' : `Add ${n} markups`;
-  }
-  if (types.has('markup.delete')) {
-    const n = ops.filter((o) => o.type === 'markup.delete').length;
-    return n === 1 ? 'Delete markup' : `Delete ${n} markups`;
-  }
-  if (types.has('markup.restore')) {
-    const n = ops.filter((o) => o.type === 'markup.restore').length;
-    return n === 1 ? 'Restore markup' : `Restore ${n} markups`;
-  }
-  if (types.has('placement.patch') && !types.has('markup.patch')) {
-    const n = ops.filter((o) => o.type === 'placement.patch').length;
-    return n === 1 ? 'Move markup' : `Move ${n} markups`;
-  }
-  if (types.has('markup.patch')) {
-    const n = ops.filter((o) => o.type === 'markup.patch').length;
-    return n === 1 ? 'Edit markup' : `Edit ${n} markups`;
-  }
-  if (types.has('issue.patch')) return 'Check markup';
-  if (types.has('status.transition') || types.has('issue.create') || types.has('issue.link')) return 'Set status';
-  return 'Edit';
+  const count = (type: Operation['type']) => ops.filter((o) => o.type === type).length;
+  if (types.has('markup.create')) return { kind: 'add', count: count('markup.create') };
+  if (types.has('markup.delete')) return { kind: 'delete', count: count('markup.delete') };
+  if (types.has('markup.restore')) return { kind: 'restore', count: count('markup.restore') };
+  if (types.has('placement.patch') && !types.has('markup.patch')) return { kind: 'move', count: count('placement.patch') };
+  if (types.has('markup.patch')) return { kind: 'edit', count: count('markup.patch') };
+  if (types.has('issue.patch')) return { kind: 'check' };
+  if (types.has('status.transition') || types.has('issue.create') || types.has('issue.link')) return { kind: 'setStatus' };
+  return { kind: 'other' };
 }
 
 /**
@@ -189,6 +176,8 @@ export interface SyncDocumentOptions {
   clock?: () => number;
   /** Unique id generator for opIds, placementIds, batchIds. Defaults to `crypto.randomUUID`. */
   newId?: () => string;
+  /** Words undo steps and refused changes, so the app can translate them. Defaults to English. */
+  changeLabel?: ChangeLabeller;
 }
 
 /**
@@ -218,6 +207,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
   private readonly protocol: ProtocolRange;
   private readonly clock: () => number;
   private readonly newId: () => string;
+  private readonly changeLabel: ChangeLabeller;
   private readonly persistence: SyncPersistence | null;
 
   private confirmed: OpsState = emptyState();
@@ -297,6 +287,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     this.protocol = options.protocol ?? SUPPORTED_PROTOCOL;
     this.clock = options.clock ?? Date.now;
     this.newId = options.newId ?? defaultNewId;
+    this.changeLabel = options.changeLabel ?? englishChangeLabel;
     this.persistence = options.persistence === false ? null : (options.persistence ?? defaultSyncPersistence());
     this._readOnly = options.readOnly ?? false;
     this.editRule = options.editRule ?? null;
@@ -503,7 +494,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
         ops: stamped,
         reason: res.rejection,
         rejectedAt: this.clock(),
-        label: label ?? describeOps(stamped),
+        label: label ?? this.labelOps(stamped),
       });
       this.schedulePersist();
       this.notifySync();
@@ -637,10 +628,10 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
           { kind: 'placement', entityId: placeId, group: 'deleted' },
         );
         draft.addedMarkups.push(primary.id);
-        if (!draft.label) draft.label = 'Add markup';
+        if (!draft.label) draft.label = this.changeLabel({ kind: 'add', count: 1 });
       } else {
         const before = this.projectedMap.get(primary.id);
-        if (before) this.emitDiffIntoDraft(draft, before, primary, 'Replace markup');
+        if (before) this.emitDiffIntoDraft(draft, before, primary, this.changeLabel({ kind: 'replace' }));
       }
 
       for (const followed of plan.put.slice(1)) {
@@ -674,7 +665,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
         for (let i = 0; i < plan.put.length; i++) {
           const next = plan.put[i]!;
           const prev = i === 0 ? before : this.projectedMap.get(next.id);
-          if (prev) this.emitDiffIntoDraft(draft, prev, next, i === 0 ? 'Edit markup' : null);
+          if (prev) this.emitDiffIntoDraft(draft, prev, next, i === 0 ? this.changeLabel({ kind: 'edit', count: 1 }) : null);
         }
       }
       // As on a file on this device, whoever may change the document may set these on any markup.
@@ -800,7 +791,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
       return;
     }
     draft.statusOpIds.push(...draft.ops.slice(emitted).map((op) => op.opId));
-    draft.label ??= 'Set status';
+    draft.label ??= this.changeLabel({ kind: 'setStatus' });
   }
 
   private emitTick(draft: PendingBatchDraft, markupId: string, checked: boolean): void {
@@ -820,7 +811,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     draft.inverse.unshift({ ...spec, payload: { checked: !checked } });
     draft.forward.push({ ...spec, payload: { checked } });
     draft.forwardChecks.push({ kind: 'issue', entityId: issue.id, group: 'checked' });
-    draft.label ??= checked ? 'Check markup' : 'Uncheck markup';
+    draft.label ??= this.changeLabel({ kind: checked ? 'check' : 'uncheck' });
   }
 
   remove(ids: Iterable<string>): void {
@@ -898,7 +889,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
       }
 
       if (!draft.label) {
-        draft.label = plan.remove.length === 1 ? 'Delete markup' : `Delete ${plan.remove.length} markups`;
+        draft.label = this.changeLabel({ kind: 'delete', count: plan.remove.length });
       }
     });
   }
@@ -956,7 +947,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
       }
 
       if (changed > 0 && !draft.label) {
-        draft.label = changed === 1 ? 'Edit field' : `Edit ${changed} markups`;
+        draft.label = this.changeLabel({ kind: 'editField', count: changed });
       }
     });
   }
@@ -1472,7 +1463,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     if (draft.inverse.length > 0) {
       steps.push({
         id: this.newId(),
-        label: draft.label ?? describeOps(stamped),
+        label: draft.label ?? this.labelOps(stamped),
         at: this.clock(),
         checks: draft.checks,
         // In the order they will be sent, since each operation is matched to its step by position.
@@ -1486,7 +1477,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     if (draft.statusOpIds.length > 0) {
       steps.push({
         id: this.newId(),
-        label: 'Set status (cannot be undone)',
+        label: this.changeLabel({ kind: 'statusKept' }),
         at: this.clock(),
         checks: [],
         inverse: [],
@@ -2125,7 +2116,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
           ops: matchingPending,
           reason: msg.reason,
           rejectedAt: this.clock(),
-          label: describeOps(matchingPending),
+          label: this.labelOps(matchingPending),
         });
       }
       this.dropInvalidatedUndoSteps(opIdSet);
@@ -2199,7 +2190,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
           ops: unit,
           reason: { code: 'forbidden', ...(reason ? { message: reason } : {}) },
           rejectedAt: this.clock(),
-          label: describeOps(unit),
+          label: this.labelOps(unit),
         });
       }
     }
@@ -2232,7 +2223,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
       pending: this.pending,
       ctx: this.optimisticContext(),
       now: this.clock(),
-      labelOf: describeOps,
+      labelOf: (ops) => this.labelOps(ops),
       previouslyRejected,
       refusedOps,
       held: new Set(this.pendingUndos.flatMap((d) => [...d.sentOpIds])),
@@ -2303,6 +2294,10 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
       now: this.clock(),
       ...(this.statuses ? { statuses: this.statuses } : {}),
     };
+  }
+
+  private labelOps(ops: readonly Operation[]): string {
+    return this.changeLabel(summarizeOps(ops));
   }
 
   private requirePageId(pageIndex: number): string {

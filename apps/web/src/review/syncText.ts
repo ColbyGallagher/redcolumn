@@ -1,7 +1,37 @@
 import { msg } from '@nb/i18n';
-import type { ConnectionState, InboxEntry, ServerRejection } from '@nb/sync';
+import type { ChangeSummary, ConnectionState, InboxEntry, ServerRejection } from '@nb/sync';
 
-/** The words the sync status bar uses. */
+/** The words the sync status bar uses, and those for a server document's undo steps. */
+
+/** A step as Undo History lists it. */
+export function changeLabel(change: ChangeSummary): string {
+  switch (change.kind) {
+    case 'add':
+      return msg('{count, plural, one {Add markup} other {Add # markups}}', { count: change.count });
+    case 'delete':
+      return msg('{count, plural, one {Delete markup} other {Delete # markups}}', { count: change.count });
+    case 'restore':
+      return msg('{count, plural, one {Restore markup} other {Restore # markups}}', { count: change.count });
+    case 'move':
+      return msg('{count, plural, one {Move markup} other {Move # markups}}', { count: change.count });
+    case 'edit':
+      return msg('{count, plural, one {Edit markup} other {Edit # markups}}', { count: change.count });
+    case 'editField':
+      return msg('{count, plural, one {Edit field} other {Edit # markups}}', { count: change.count });
+    case 'replace':
+      return msg('Replace markup');
+    case 'setStatus':
+      return msg('Set status');
+    case 'statusKept':
+      return msg('Set status (cannot be undone)');
+    case 'check':
+      return msg('Check markup');
+    case 'uncheck':
+      return msg('Uncheck markup');
+    case 'other':
+      return msg('Edit');
+  }
+}
 
 export type SyncState = 'synced' | 'pending' | 'offline' | 'connecting' | 'revoked' | 'update' | 'signed-out';
 
