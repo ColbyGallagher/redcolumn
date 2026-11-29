@@ -215,6 +215,42 @@ test('undo and redo of one edit that ticks and rewords reach both streams', asyn
   await doc.destroy();
 });
 
+test('an undo pressed before a tick is refused leaves both sides with the same wording', async () => {
+  const server = new FakeSyncServer({ statuses: STATUSES });
+  const ann = await openClient(server, ANN);
+  const ben = await openClient(server, BEN);
+  ann.doc.add(rectangle('m1'));
+  ann.doc.update('m1', { status: 'actioned' });
+  const comment = () => server.state.markups.m1!.content.comment;
+
+  // Ben ticks the issue before Ann hears of it, so her tick, sent with a rewording, is refused.
+  ann.view.holding = true;
+  ben.doc.update('m1', { checked: true });
+  ann.doc.batch(() => ann.doc.update('m1', { comment: 'Reworded', checked: true }));
+  assert.equal(comment(), 'Reworded');
+  // Undo before any answer: its half for the markup is sent, and the server takes it.
+  const undo = ann.doc.undo();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(comment(), 'Check the splice');
+  await ann.view.release();
+
+  assert.deepEqual(await undo, { ok: false, reason: 'changed' });
+  assert.equal(ann.doc.sync.pendingCount, 0);
+  assert.equal(comment(), 'Reworded', 'the undo that failed was taken back');
+  assert.equal(ann.doc.get('m1')!.comment, 'Reworded');
+  assert.deepEqual(ann.doc.confirmedState(), server.state);
+  assert.deepEqual(ann.doc.sync.inbox.map((e) => e.ops.map((o) => o.type)), [['issue.patch']]);
+
+  // The rewording that was saved can still be undone, and Ben's tick stays.
+  assert.deepEqual(await ann.doc.undo(), { ok: true });
+  assert.equal(comment(), 'Check the splice');
+  assert.equal(ann.doc.get('m1')!.comment, 'Check the splice');
+  assert.equal(ann.doc.get('m1')!.checked, true);
+  assert.deepEqual(ann.doc.confirmedState(), server.state);
+  await ann.doc.destroy();
+  await ben.doc.destroy();
+});
+
 test('undo steps and refused changes are worded by the app', async () => {
   const server = new FakeSyncServer({ statuses: STATUSES });
   const { doc } = await openClient(server, ANN, {

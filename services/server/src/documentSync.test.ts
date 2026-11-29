@@ -196,8 +196,8 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
   }
 
   /** Another document of the same project, with one revision of two pages. */
-  async function secondDocument(fixture: DocumentFixture, owner: UserProfile): Promise<DocumentFixture> {
-    const next: DocumentFixture = { ...fixture, documentId: randomUUID(), revisionId: randomUUID(), pageIds: [randomUUID(), randomUUID()] };
+  async function secondDocument(fixture: DocumentFixture, owner: UserProfile, documentId: string = randomUUID()): Promise<DocumentFixture> {
+    const next: DocumentFixture = { ...fixture, documentId, revisionId: randomUUID(), pageIds: [randomUUID(), randomUUID()] };
     const { db } = dbHandle;
     await db.insertInto('documents').values({ id: next.documentId, project_id: next.projectId, number: `A-${next.documentId.slice(0, 8)}`, title: 'Sections', discipline: null }).execute();
     await db
@@ -1427,6 +1427,62 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
     for (const ack of answers) assert.ok(ack.ok || ack.rejection.code === 'deleted', JSON.stringify(ack));
     const numbers = (await storedIssues()).map((i) => i.number);
     assert.deepEqual(numbers, numbers.map((_, i) => i + 1), 'numbered without gaps or repeats');
+  });
+
+  it('locks the streams of one write in id order, so writes that share them cannot deadlock', async () => {
+    const { ada, fixture } = await team();
+    /** Waits until some transaction is waiting for a lock another holds. */
+    const aWriteWaits = async () => {
+      for (let i = 0; i < 400; i++) {
+        const res = await dbHandle.pool.query(
+          "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        );
+        if (res.rowCount) return;
+        await pause(10);
+      }
+      assert.fail('Nothing waited for a lock');
+    };
+    // A document whose stream comes before the project's in id order, and one whose comes after, so
+    // that neither "the document first" nor "the project first" passes for id order.
+    for (const documentId of [`00000000${randomUUID().slice(8)}`, `ffffffff${randomUUID().slice(8)}`]) {
+      const sheet = await secondDocument(fixture, ada.user, documentId);
+      const a = await openClient(ada, sheet);
+      const [markup, raised] = [rectangle(ada.user.name), rectangle(ada.user.name)];
+      a.doc.add(markup);
+      a.doc.add(raised);
+      // The project's stream has a row to lock from its first issue on.
+      a.doc.update(raised.id, { status: 'open' });
+      await waitFor(() => settled(a) && !!a.doc.get(raised.id)?.seq, 'the set-up');
+      const [first, second] = (
+        await dbHandle.db.selectFrom('streams').select('id').where('id', 'in', [documentId, fixture.projectId]).orderBy('id', 'asc').execute()
+      ).map((row) => row.id);
+
+      // Another transaction takes the same two streams in id order, one at a time, while the server
+      // raises an issue, which takes both. Had the server taken the later one first, each would now
+      // hold what the other waits for, and Postgres would end one of them as a deadlock.
+      const other = await dbHandle.pool.connect();
+      try {
+        const lock = (id: string) => other.query('SELECT 1 FROM streams WHERE id = $1 FOR UPDATE', [id]);
+        await other.query('BEGIN');
+        await lock(first!);
+        const write = submit(
+          ada,
+          rawOp(sheet, 'issue.create', randomUUID(), { scopeId: sheet.scopeId, title: '', status: 'open', markupIds: [markup.id] }),
+        ).then(
+          (ack) => ({ ack, error: null }),
+          (error: unknown) => ({ ack: null, error }),
+        );
+        await aWriteWaits();
+        await lock(second!);
+        await other.query('COMMIT');
+        const { ack, error } = await write;
+        assert.equal(error, null);
+        assert.equal(ack!.ok, true, JSON.stringify(ack));
+      } finally {
+        await other.query('ROLLBACK').catch(() => undefined);
+        other.release();
+      }
+    }
   });
 
   // ---- Who may raise, link and unlink ------------------------------------------------------
