@@ -32,6 +32,14 @@ export const READER_ROLE = 'redcolumn_reader';
  */
 export const MAX_CATCH_UP_EVENTS = 2000;
 
+/**
+ * The most events a catch-up looks through, whether or not the reader would be sent them. Row-level
+ * security checks each one, at about a millisecond, and the query cannot stop early, so a reader
+ * further behind than this gets a snapshot with none of them read. It is above
+ * `MAX_CATCH_UP_EVENTS`, so that one full batch of work elsewhere in the project costs no snapshot.
+ */
+export const MAX_CATCH_UP_SCAN = 3000;
+
 const ROLE_LOCK_KEY = '724918302411892';
 
 /**
@@ -74,6 +82,10 @@ export interface FeedPosition {
   document: number;
   project: number;
 }
+
+/** How many events, of both streams, lie after `from` up to `to`: each stream numbers its own in a row. */
+export const eventsBetween = (from: FeedPosition, to: FeedPosition): number =>
+  to.document - from.document + (to.project - from.project);
 
 /** Events accepted together: one operation, or one batch. */
 export interface FeedUnit {
@@ -240,8 +252,9 @@ export type PendingOpIds = readonly string[] | (() => Iterable<string>);
 
 /**
  * What `userId` gets from an open document: the events after `after`, or a snapshot when `after`
- * is null, is ahead of a stream, or has more than `maxCatchUp` events to come that the reader would
- * be sent. One consistent view; nothing when they have no access. `pendingOpIds` are operations the
+ * is null, is ahead of a stream, is more than `maxScan` events behind, or has more than
+ * `maxCatchUp` events to come that the reader would be sent. One consistent view; nothing when
+ * they have no access. `pendingOpIds` are operations the
  * client still holds: a snapshot says which of them were already accepted.
  */
 export async function readFeed(
@@ -251,6 +264,7 @@ export async function readFeed(
   after: FeedPosition | null,
   pendingOpIds: PendingOpIds = [],
   maxCatchUp = MAX_CATCH_UP_EVENTS,
+  maxScan = MAX_CATCH_UP_SCAN,
 ): Promise<FeedRead> {
   return db
     .transaction()
@@ -261,7 +275,8 @@ export async function readFeed(
       // A project's stream has the project's id.
       const head = { document: await headOf(trx, streamId), project: await headOf(trx, access.projectId) };
       await readAs(trx, userId);
-      if (after !== null && after.document <= head.document && after.project <= head.project) {
+      const notAhead = after !== null && after.document <= head.document && after.project <= head.project;
+      if (notAhead && eventsBetween(after, head) <= maxScan) {
         const units = await visibleUnits(trx, streamId, access.projectId, after, head, maxCatchUp);
         if (units) return { kind: 'events', access, head, units };
       }

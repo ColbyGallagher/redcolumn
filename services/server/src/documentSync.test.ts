@@ -16,7 +16,8 @@ import { loadConfig, type ServerConfig } from './config.ts';
 import { createDb, type DbHandle, type ProjectRole } from './db.ts';
 import { runMigrations } from './migrate.ts';
 import type { OpPipelineHooks } from './pipeline.ts';
-import { CursorSealer, ensureReaderRole, READER_ROLE, readFeed } from './syncFeed.ts';
+import { CursorSealer, ensureReaderRole, MAX_CATCH_UP_EVENTS, MAX_CATCH_UP_SCAN, READER_ROLE, readFeed, type FeedPosition } from './syncFeed.ts';
+import { MAX_UNREPORTED_EVENTS } from './syncHub.ts';
 import { addMember, blankPdf, createDocumentFixture, FrameInbox, type DocumentFixture } from './testSupport.ts';
 
 const DATABASE_URL = process.env.DATABASE_URL?.trim();
@@ -1760,6 +1761,99 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
     // A position ahead of the stream, as after a restore from a backup, starts again.
     const ahead = { document: within.head.document + 1, project: within.head.project };
     assert.equal((await readFeed(dbHandle.db, ben.user.id, fixture.documentId, ahead)).kind, 'snapshot');
+  });
+
+  /**
+   * Adds events to the project's stream that no one is sent, as work hidden from a reader would,
+   * far faster than making them.
+   */
+  async function hiddenProjectEvents(fixture: DocumentFixture, actorId: string, count: number): Promise<void> {
+    const { db } = dbHandle;
+    await db.insertInto('streams').values({ id: fixture.projectId, kind: 'document', seq: '0' }).onConflict((oc) => oc.doNothing()).execute();
+    const head = Number((await streamRow(fixture.projectId)).seq);
+    await sql`INSERT INTO events (stream_id, seq, op_id, actor_id, op_type, entity_id, payload_json, received_at, client_time, item_kind, version_rev, lane_id)
+      SELECT ${fixture.projectId}, ${head}::bigint + n, gen_random_uuid()::text, ${actorId}, 'issue.patch', gen_random_uuid()::text, '{}'::jsonb, now(), NULL, 'issue', 1, ${fixture.laneId}
+      FROM generate_series(1, ${count}::int) AS n`.execute(db);
+    await db.updateTable('streams').set({ seq: String(head + count) }).where('id', '=', fixture.projectId).execute();
+  }
+
+  /** Notes where each read for one person starts, how far it reaches and what it brings. */
+  function watchReads(userId: string) {
+    const reads: { from: FeedPosition | null; head: FeedPosition; kind: string; units: number }[] = [];
+    feedReader = async (...args) => {
+      const feed = await readFeed(...args);
+      if (args[1] === userId && feed.kind !== 'denied') {
+        reads.push({ from: args[3], head: feed.head, kind: feed.kind, units: feed.kind === 'events' ? feed.units.length : 0 });
+      }
+      return feed;
+    };
+    return reads;
+  }
+
+  it('does not look through more than a set number of events to catch a reader up', async () => {
+    const { ada, ben, fixture } = await team();
+    const start = await readFeed(dbHandle.db, ben.user.id, fixture.documentId, null);
+    assert.ok(start.kind === 'snapshot');
+    await hiddenProjectEvents(fixture, ada.user.id, 12);
+    const read = (maxScan?: number) => readFeed(dbHandle.db, ben.user.id, fixture.documentId, start.head, [], undefined, maxScan);
+    const within = await read(12);
+    assert.ok(within.kind === 'events' && within.units.length === 0, within.kind);
+    assert.equal((await read(11)).kind, 'snapshot');
+
+    // As the server reads: it allows for more than it would send, and no more than its limit.
+    assert.ok(MAX_CATCH_UP_SCAN > MAX_CATCH_UP_EVENTS);
+    await hiddenProjectEvents(fixture, ada.user.id, MAX_CATCH_UP_SCAN - 11);
+    assert.equal((await read()).kind, 'snapshot');
+  });
+
+  it('does not look again, on the next reconnect, at events that brought a reader nothing', async () => {
+    const { ada, ben, fixture } = await team();
+    const b = await openClient(ben, fixture);
+    await b.doc.disconnect();
+    await hiddenProjectEvents(fixture, ada.user.id, 25);
+
+    const reads = watchReads(ben.user.id);
+    for (const count of [1, 2]) {
+      await b.doc.connect();
+      await waitFor(() => b.doc.sync.connection === 'connected' && reads.length === count, `reconnect ${count}`);
+      await b.doc.disconnect();
+    }
+    assert.deepEqual(reads.map((r) => [r.kind, r.units]), [['events', 0], ['events', 0]]);
+    assert.notDeepEqual(reads[0]!.from, reads[0]!.head, 'the first looked through them');
+    assert.deepEqual(reads[1]!.from, reads[0]!.head, 'the second began where the first ended');
+  });
+
+  it('sends an open document a newer cursor once enough has happened that it is not sent', async () => {
+    const { ada, ben, fixture } = await team();
+    const sections = await secondDocument(fixture, ada.user);
+    const other = await openClient(ada, sections);
+    const b = await openClient(ben, fixture);
+    const reads = watchReads(ben.user.id);
+
+    /** Raises an issue on the other document, which wakes Ben's with nothing for it. */
+    const elsewhere = async () => {
+      const read = reads.length;
+      const markup = rectangle(ada.user.name);
+      other.doc.add(markup);
+      other.doc.update(markup.id, { status: 'actioned' });
+      await waitFor(() => settled(other) && !!other.doc.get(markup.id)?.seq && reads.length > read, 'the other document');
+      await pause(100);
+    };
+    const before = b.doc.sync.cursor;
+    await elsewhere();
+    assert.equal(b.doc.sync.cursor, before, 'a little is not worth a message');
+
+    await hiddenProjectEvents(fixture, ada.user.id, MAX_UNREPORTED_EVENTS);
+    await elsewhere();
+    await waitFor(() => b.doc.sync.cursor !== before, 'a newer cursor');
+    assert.ok(reads.every((r) => r.kind === 'events' && r.units === 0), JSON.stringify(reads));
+    const head = reads.at(-1)!.head;
+
+    await b.doc.disconnect();
+    const read = reads.length;
+    await b.doc.connect();
+    await waitFor(() => b.doc.sync.connection === 'connected' && reads.length > read, 'the reconnect');
+    assert.deepEqual(reads[read]!.from, head, 'nothing is looked through again');
   });
 
   it('brings a document its own issues from the project’s stream, live and after a reconnect', async () => {

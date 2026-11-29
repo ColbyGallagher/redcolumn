@@ -7,7 +7,7 @@ import type { Broadcaster } from './broadcaster.ts';
 import { resolveDocumentAccess, statusRules, type DocumentAccess } from './documentAccess.ts';
 import type { Database } from './db.ts';
 import type { OpPipeline, PipelineRejection } from './pipeline.ts';
-import { CursorSealer, ensureReaderRole, readFeed, type FeedPosition, type FeedUnit } from './syncFeed.ts';
+import { CursorSealer, ensureReaderRole, eventsBetween, readFeed, type FeedPosition, type FeedUnit } from './syncFeed.ts';
 
 /*
  * The live side of open documents. Each open document on each connection has its own queue, so
@@ -20,6 +20,8 @@ import { CursorSealer, ensureReaderRole, readFeed, type FeedPosition, type FeedU
 /** The most document streams one connection may have open. */
 const MAX_OPEN_STREAMS = 32;
 const MAX_PAGE_INDEX = 1_000_000;
+/** How far a client's cursor may trail what was read for it before it is sent a newer one. */
+export const MAX_UNREPORTED_EVENTS = 100;
 
 export interface SyncHubOptions {
   db: Kysely<Database>;
@@ -45,6 +47,8 @@ interface Subscription {
   access: DocumentAccess;
   /** The position everything up to has been delivered. */
   last: FeedPosition;
+  /** The position of the newest cursor the client was sent: where it would carry on from. */
+  told: FeedPosition;
   delivered: number;
   /** Operations sent on this connection that have not been answered. */
   awaiting: Set<string>;
@@ -213,7 +217,9 @@ export class SyncSession {
     this.connection.send({ type: 'sync', streamId: sub.streamId, message });
   }
 
+  /** A cursor to send to the client. */
   private cursor(sub: Subscription, position: FeedPosition): string {
+    sub.told = position;
     return this.hub.deps.cursors.seal(sub.streamId, this.connection.user.id, position);
   }
 
@@ -254,6 +260,7 @@ export class SyncSession {
       streamId,
       access,
       last: { document: 0, project: 0 },
+      told: { document: 0, project: 0 },
       delivered: 0,
       awaiting: new Set(),
       queue: Promise.resolve(),
@@ -288,7 +295,9 @@ export class SyncSession {
         });
       } else {
         const events = feed.units.map((unit) => this.event(sub, unit));
-        this.message(sub, { type: 'welcome', protocol: negotiated, events });
+        // The cursor is for all that was read, which can be more than the events hold, so that the
+        // next reconnect does not look through the rest again (see `pump`).
+        this.message(sub, { type: 'welcome', protocol: negotiated, events, cursor: this.cursor(sub, feed.head) });
       }
       this.connection.send({ type: 'access', streamId, role: sub.access.role, rules: statusRules(sub.access) });
       this.hub.watch(sub, this.connection);
@@ -369,6 +378,15 @@ export class SyncSession {
       }
     }
     sub.last = feed.head;
+    // Moving the client past events it is not sent loses none, because none can become its to have
+    // later. A version's access rows are written with it, in the one lane every member is in. An
+    // issue stays with the document it was raised on: its markups are all on one, and it keeps at
+    // least one. Someone who is no member is denied, so is not moved. Anything that lets a reader see
+    // more of the past (release gates, more lanes, document sets) must send them a snapshot, as a
+    // live reader already moves on past what it is not sent.
+    if (eventsBetween(sub.told, feed.head) >= MAX_UNREPORTED_EVENTS) {
+      this.message(sub, { type: 'cursor', cursor: this.cursor(sub, feed.head) });
+    }
   }
 
   /**

@@ -2008,6 +2008,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
           for (const ev of msg.events) this.applyServerEvent(ev, false);
           this.rebaseAndProject(true);
         }
+        if (msg.cursor) this.cursor = msg.cursor;
         // Only a successful welcome lifts a revocation.
         this.revoked = false;
         this.setConnection('connected');
@@ -2039,6 +2040,12 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
         this.applyServerEvent(msg.event, true);
         this.schedulePersist();
         this.notifyAll();
+        return;
+      }
+
+      case 'cursor': {
+        this.cursor = msg.cursor;
+        this.schedulePersist();
         return;
       }
 

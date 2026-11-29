@@ -239,7 +239,11 @@ export type ServerMessage =
       protocol: Negotiation;
       snapshot?: { state: OpsState; cursor: string; appliedOpIds?: readonly string[] };
       events?: readonly ServerEvent[];
+      /** Where the client stands once it has `events`: it can be past the last of them. */
+      cursor?: string;
     }
+  /** A newer cursor on its own: there is nothing before it that the client has not been sent. */
+  | { type: 'cursor'; cursor: string }
   | {
       type: 'ack';
       opIds: readonly string[];
