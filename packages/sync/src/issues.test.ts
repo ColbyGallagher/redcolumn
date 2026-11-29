@@ -336,3 +336,35 @@ test('a status set on many markups keeps its note when only one batch of it is r
   assert.equal(doc.get('m599')!.status, 'actioned');
   await doc.destroy();
 });
+
+test('taking back a half-saved undo of a tick and a rewording keeps someone else’s newer wording', async () => {
+  const server = new FakeSyncServer({ statuses: STATUSES });
+  const ann = await openClient(server, ANN);
+  const ben = await openClient(server, BEN);
+  ann.doc.add(rectangle('m1'));
+  ann.doc.update('m1', { status: 'actioned' });
+  ann.doc.update('m1', { comment: 'Reworded', checked: true });
+  const seen = () => [server.state.markups.m1!.content.comment, Object.values(server.state.issues)[0]!.checked];
+  assert.deepEqual(seen(), ['Reworded', true]);
+
+  // The markup half of the undo is saved. Its tick half waits until Ann hears that.
+  ann.view.holding = true;
+  const undo = ann.doc.undo();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.deepEqual(seen(), ['Check the splice', true]);
+  // Ben rewords the comment and takes off the tick before the tick half arrives, so it is refused.
+  ben.doc.update('m1', { comment: 'Ben’s wording' });
+  ben.doc.update('m1', { checked: false });
+  await ann.view.release();
+
+  assert.deepEqual(await undo, { ok: false, reason: 'changed' });
+  assert.deepEqual(seen(), ['Ben’s wording', false]);
+  assert.equal(ann.doc.get('m1')!.comment, 'Ben’s wording');
+  assert.equal(ann.doc.sync.pendingCount, 0);
+  assert.equal(ann.doc.sync.inbox.length, 0);
+  assert.equal(ben.doc.sync.inbox.length, 0);
+  assert.deepEqual(ann.doc.confirmedState(), server.state);
+  assert.deepEqual(ann.doc.viewState(), server.state);
+  await ann.doc.destroy();
+  await ben.doc.destroy();
+});
