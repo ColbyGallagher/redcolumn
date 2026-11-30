@@ -89,7 +89,11 @@ function element(m: Markup, user: (p: Point) => Point): { tag: string; attrs: Re
     }
     case 'cloud': {
       const b = boundsOf(m.points);
-      return { tag: 'polygon', attrs: { style: 'cloudy', intensity: '1', IT: 'PolygonCloud' }, children: [`<vertices>${pts([[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]])}</vertices>`] };
+      return {
+        tag: 'polygon',
+        attrs: m.style.noCloud ? { IT: 'PolygonCloud' } : { style: 'cloudy', intensity: '1', IT: 'PolygonCloud' },
+        children: [`<vertices>${pts([[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]])}</vertices>`],
+      };
     }
     case 'rect':
     case 'redaction':

@@ -57,6 +57,8 @@ export {
   calloutStackedKnees,
   isCalloutKnee,
   isCalloutTip,
+  nearestPointOnCloud,
+  reattachCloudLeader,
   snapCalloutKnee,
 } from './callout';
 export { canOffset, eraseStroke, offsetCopies, offsetDistance, offsetPath, offsetPoints } from './offset';

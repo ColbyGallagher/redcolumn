@@ -145,7 +145,7 @@ export function PropertiesPanel({ markups, selected, store, scales, tools, tools
   const value = isMeasureKind(m.type) ? measureValue(m.type, m.points, scale.metersPerPoint, measureProps(m), scale.yMetersPerPoint) : null;
   const types = [...new Set(chosen.map((c) => c.type))];
   const cloudPlusSel = isCloudPlusSelection(chosen);
-  const clouds = cloudPlusSel ? chosen.filter((c) => c.type === 'cloud') : [];
+  const clouds = cloudPlusSel ? chosen.filter((c) => c.type === 'cloud' || c.type === 'polygonCloud') : [];
   const callouts = cloudPlusSel ? chosen.filter((c) => c.type === 'callout') : [];
   const cloudIds = clouds.map((c) => c.id);
   const calloutIds = callouts.map((c) => c.id);
@@ -358,7 +358,7 @@ export function PropertiesPanel({ markups, selected, store, scales, tools, tools
                 calloutStyle: callouts[0]!.style,
                 onCloudChange: (patch) => tools?.applyStyle(cloudIds, patch),
                 onCalloutChange: (patch) => tools?.applyStyle(calloutIds, patch),
-                onCloudPreview: disabled ? undefined : (patch) => tools?.previewStyle(patch, 'cloud'),
+                onCloudPreview: disabled ? undefined : (patch) => tools?.previewStyle(patch, clouds[0]!.type),
                 onCalloutPreview: disabled ? undefined : (patch) => tools?.previewStyle(patch, 'callout'),
               }
             : undefined
@@ -743,19 +743,32 @@ function StyleEditor({ style, type, caps, disabled, markups, segments, onChange,
           </>
         )}
         {(caps.arcRadius === 'Arc size' || cloudPlus) && (
-          <Row label={msg('Arcs')}>
-            <select
-              value={(cloudPlus ? cloudPlus.cloudStyle : style).cloudInside ? 'inside' : 'outside'}
-              onChange={(e) => {
-                const v = e.target.value === 'inside' || undefined;
-                if (cloudPlus) cloudPlus.onCloudChange({ cloudInside: v });
-                else set('cloudInside', v);
-              }}
-            >
-              <option value="outside">{msg('Bulge outward')}</option>
-              <option value="inside">{msg('Bulge inward')}</option>
-            </select>
-          </Row>
+          <>
+            <Row label={msg('Cloud style')} title={msg('Cloud outline: cloud bubbles or a line style')}>
+              <LineStyleSelect
+                cloudOption
+                style={cloudPlus ? cloudPlus.cloudStyle : style}
+                markups={markups}
+                disabled={disabled}
+                onChange={(patch) => (cloudPlus ? cloudPlus.onCloudChange(patch) : onChange(patch))}
+                onPreview={cloudPlus ? cloudPlus.onCloudPreview : onPreview}
+              />
+            </Row>
+            <Row label={msg('Arcs')}>
+              <select
+                value={(cloudPlus ? cloudPlus.cloudStyle : style).cloudInside ? 'inside' : 'outside'}
+                disabled={disabled || !!(cloudPlus ? cloudPlus.cloudStyle : style).noCloud}
+                onChange={(e) => {
+                  const v = e.target.value === 'inside' || undefined;
+                  if (cloudPlus) cloudPlus.onCloudChange({ cloudInside: v });
+                  else set('cloudInside', v);
+                }}
+              >
+                <option value="outside">{msg('Bulge outward')}</option>
+                <option value="inside">{msg('Bulge inward')}</option>
+              </select>
+            </Row>
+          </>
         )}
         {caps.arcRadius === 'Marker size' && (
           <Row label={msg('Marker shape')} title={msg('The shape or custom symbol placed at each counted item')}>
@@ -771,6 +784,7 @@ function StyleEditor({ style, type, caps, disabled, markups, segments, onChange,
               max={200}
               step={0.5}
               unit="pt"
+              disabled={disabled || (caps.arcRadius !== 'Marker size' && !!(cloudPlus ? cloudPlus.cloudStyle : style).noCloud)}
               onChange={(v) => (cloudPlus ? cloudPlus.onCloudChange({ arcRadius: v }) : set('arcRadius', v))}
             />
           </Row>

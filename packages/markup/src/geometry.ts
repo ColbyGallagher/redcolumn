@@ -175,9 +175,15 @@ function baseShape(m: Markup): ShapePart[] {
     case 'ellipse':
       return [{ path: ellipsePath(boundsOf(points)), stroke: true, fill: style.fill }];
     case 'cloud':
-      return [{ path: cloudPath(boundsOf(points), cloudRadius(m), !!style.cloudInside), stroke: true, fill: style.fill }];
+      return [{ path: style.noCloud ? rectPath(boundsOf(points)) : cloudPath(boundsOf(points), cloudRadius(m), !!style.cloudInside), stroke: true, fill: style.fill }];
     case 'polygonCloud':
-      return [{ path: points.length > 2 ? cloudPolygonPath(points, cloudRadius(m), !!style.cloudInside) : polyline(points), stroke: true, fill: points.length > 2 ? style.fill : null }];
+      return [
+        {
+          path: points.length > 2 ? (style.noCloud ? [...polyline(points), ['Z']] : cloudPolygonPath(points, cloudRadius(m), !!style.cloudInside)) : polyline(points),
+          stroke: true,
+          fill: points.length > 2 ? style.fill : null,
+        },
+      ];
     case 'pen':
     case 'highlighter':
       return [{ path: polyline(points), stroke: true, fill: null }];

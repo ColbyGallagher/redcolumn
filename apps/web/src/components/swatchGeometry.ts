@@ -1,7 +1,8 @@
 import { DEFAULT_STYLES, type CustomLine, type LineDash, type Markup, type MarkupStyle } from '@nb/markup';
 
-/** What a swatch shows: a plain dash, a custom dash array, or a line style (with its symbols and text). */
+/** What a swatch shows: cloud bubbles, a plain dash, a custom dash array, or a line style (with its symbols and text). */
 export interface SwatchSpec {
+  cloud?: boolean;
   dash?: LineDash;
   dashArray?: number[];
   line?: CustomLine;
@@ -54,5 +55,5 @@ export function swatchScale(reach: number, height = SWATCH_HEIGHT): number {
 
 /** The key a swatch is cached under: one string per style, made once where the options are built. */
 export function swatchKey(spec: SwatchSpec): string {
-  return JSON.stringify([spec.dash ?? null, spec.dashArray ?? null, spec.line ? [spec.line.name, spec.line.spec] : null]);
+  return JSON.stringify([spec.cloud ? 'cloud' : null, spec.dash ?? null, spec.dashArray ?? null, spec.line ? [spec.line.name, spec.line.spec] : null]);
 }
