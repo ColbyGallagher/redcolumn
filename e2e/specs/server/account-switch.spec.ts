@@ -481,6 +481,16 @@ test("view tabs come back after a reload for the person who had them, and are no
   await expect(viewTabs(page).nth(1)).toContainText('All projects');
   await expect(documents(page, project)).toBeVisible();
 
+  // Signing out and in again as the same person, on this page, brings them back too.
+  await showPanel();
+  await panel(page).getByRole('button', { name: 'Sign out' }).click();
+  await expect(panel(page)).toContainText('Sign in to see your server projects.');
+  await expect(viewTabs(page)).toHaveCount(0);
+  await signInFromPanel(page, ada);
+  await expect(viewTabs(page)).toHaveCount(2);
+  await expect(viewTabs(page).nth(0)).toContainText(project);
+  await expect(viewTabs(page).nth(1)).toContainText('All projects');
+
   // Someone else signing in finds none of them, here or after a reload.
   await showPanel();
   await panel(page).getByRole('button', { name: 'Sign out' }).click();

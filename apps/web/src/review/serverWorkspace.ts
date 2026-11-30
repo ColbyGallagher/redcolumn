@@ -130,6 +130,13 @@ const without = <T>(record: Readonly<Record<string, T>>, key: string): Record<st
   return next;
 };
 
+/** What is told to those watching for a view coming to the front. */
+export interface ViewShownOptions {
+  /** The side panel was not what asked for it, so a drawer showing it is left open. */
+  keepPanel: boolean;
+}
+type ViewListener = (options: ViewShownOptions) => void;
+
 export class ServerWorkspace {
   /** `fetch` for the server's API, made for whoever is signed in here as the call is made. */
   readonly fetch: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -137,7 +144,7 @@ export class ServerWorkspace {
   private state = START;
   private readonly listeners = new Set<() => void>();
   private readonly sessionListeners = new Set<(userId: string | null) => void>();
-  private readonly viewListeners = new Set<() => void>();
+  private readonly viewListeners = new Set<ViewListener>();
   /** Changes when who is signed in does, so an answer to an earlier question is dropped. */
   private epoch = 0;
   private listRequest = 0;
@@ -161,6 +168,10 @@ export class ServerWorkspace {
   private restoring: string | null = null;
   /** Whether view tabs have come back since the app opened: only the first person to sign in has them. */
   private restored = false;
+  /** Who has been signed in here since the app opened and has left: their kept view tabs come back if they sign in again. */
+  private readonly leftHere = new Set<string>();
+  /** Whether a document is in front in the left pane, as the app says. */
+  private documentInFront: () => boolean = () => false;
 
   constructor(
     fetchImpl: FetchLike = defaultFetch,
@@ -337,13 +348,16 @@ export class ServerWorkspace {
     this.epoch += 1;
     this.checking = null;
     if (this.owner !== user.id) {
+      if (this.owner !== null) this.leftHere.add(this.owner);
       this.putAway();
       this.owner = user.id;
       this.set({ uploads: this.waitingUploads.get(user.id) ?? {} });
       this.waitingUploads.delete(user.id);
     }
     // Their view tabs from before the app was reloaded come back once their projects are known.
-    this.restoring = this.viewStore && !this.restored ? user.id : null;
+    // A person signing in again after leaving here finds theirs too, as after a reload.
+    this.restoring = this.viewStore && (!this.restored || this.leftHere.has(user.id)) ? user.id : null;
+    this.leftHere.delete(user.id);
     this.set({ phase: 'signed-in', user, list: null, listing: false, listError: null, signOutFailed: false });
     this.announce(user.id);
     this.share(user.id);
@@ -382,6 +396,8 @@ export class ServerWorkspace {
       // Not when the server answered that the session is someone else's: theirs stays.
       if (this.userId === null || this.userId === was) {
         this.putAway();
+        // What was kept stays kept, for the same person signing in again.
+        if (was !== null) this.leftHere.add(was);
         this.owner = null;
         this.signedOut();
         this.set({ signOutFailed: !confirmed });
@@ -447,24 +463,33 @@ export class ServerWorkspace {
 
   // ---- Views in the main area -----------------------------------------------------------------
 
+  /** Says whether a document is in front in the left pane, so view tabs coming back do not cover it. */
+  setDocumentInFront(inFront: () => boolean): () => void {
+    this.documentInFront = inFront;
+    return () => {
+      if (this.documentInFront === inFront) this.documentInFront = () => false;
+    };
+  }
+
   /** Calls `listener` each time a view is asked to the front, so the app can clear the way for it. */
-  onViewShown(listener: () => void): () => void {
+  onViewShown(listener: ViewListener): () => void {
     this.viewListeners.add(listener);
     return () => void this.viewListeners.delete(listener);
   }
 
   /** Brings a view to the front, giving it a tab if it has none. */
-  showView(view: ServerView): void {
+  showView(view: ServerView, options: ViewShownOptions = { keepPanel: false }): void {
     const views = showView(this.state.views, view);
     if (views !== this.state.views) this.setViews(views);
     // Told even when it was in front already: a drawer may be covering it.
-    for (const listener of [...this.viewListeners]) listener();
+    for (const listener of [...this.viewListeners]) listener(options);
   }
 
   /** Brings the view in front last back, when there is a view tab at all. */
   showRecentView(): void {
     const view = recentView(this.state.views);
-    if (view) this.showView(view);
+    // Not a choice made in the side panel, so it is left as it is.
+    if (view) this.showView(view, { keepPanel: true });
   }
 
   /** Shows a project `userId` has just made, unless someone else is signed in by now. */
@@ -497,7 +522,9 @@ export class ServerWorkspace {
   }
 
   private keepViews(): void {
-    const userId = this.userId;
+    // After the session ends, tabs closed at the sign-in prompt are still the last person's: they
+    // are the ones in memory (another person signing in empties them), and are kept for them.
+    const userId = this.userId ?? this.owner;
     // Until theirs have come back, what is kept is what is to come back.
     if (!this.viewStore || userId === null || this.restoring === userId) return;
     try {
@@ -520,11 +547,12 @@ export class ServerWorkspace {
       // Unreadable storage is the same as none kept.
     }
     const current = this.state.views;
-    const views = kept ? mergeViews(viewsOfProjects(kept, list.projects), current) : current;
+    // A document in front now was opened since the page loaded: the tabs come back behind it.
+    const views = kept ? mergeViews(viewsOfProjects(kept, list.projects), current, this.documentInFront()) : current;
     if (views !== current) this.set({ views });
     this.keepViews();
     // One in front takes the left pane's place, as when it is asked for.
-    if (views.front !== null && views.front !== current.front) for (const listener of [...this.viewListeners]) listener();
+    if (views.front !== null && views.front !== current.front) for (const listener of [...this.viewListeners]) listener({ keepPanel: true });
   }
 
   cachedDocuments(projectId: string): DocumentSummary[] | null {

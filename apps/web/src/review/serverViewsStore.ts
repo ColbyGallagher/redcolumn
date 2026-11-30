@@ -59,13 +59,16 @@ export function viewsOfProjects(views: ServerViewTabs, projects: readonly { id: 
   return tabs.length ? { tabs, front, recent: front } : NO_SERVER_VIEWS;
 }
 
-/** `kept` first, then what has been opened since that it does not already hold. */
-export function mergeViews(kept: ServerViewTabs, current: ServerViewTabs): ServerViewTabs {
+/**
+ * `kept` first, then what has been opened since that it does not already hold. With a document in
+ * front (`documentInFront`), a kept front view stays behind it rather than covering what was opened since.
+ */
+export function mergeViews(kept: ServerViewTabs, current: ServerViewTabs, documentInFront = false): ServerViewTabs {
   const keys = new Set(kept.tabs.map(viewKey));
   const tabs = [...kept.tabs, ...current.tabs.filter((v) => !keys.has(viewKey(v)))];
   // A view brought to the front since is the one in front.
-  const front = current.front ?? kept.front;
-  return { tabs, front, recent: current.recent ?? front };
+  const front = documentInFront ? current.front : (current.front ?? kept.front);
+  return { tabs, front, recent: current.recent ?? kept.front ?? front };
 }
 
 /** Browser `localStorage`, under keys naming the server's `origin`. Failures are not thrown. */

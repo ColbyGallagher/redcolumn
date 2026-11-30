@@ -5,7 +5,7 @@ import type { ServerModeConfig } from '../connect/config';
 import '../connect/connect.css';
 import { CreateProjectForm } from './CreateProjectForm';
 import { projectRoleLabel } from './ProjectMembersPanel';
-import { describeListError, signOutAllowed } from './serverText';
+import { describeListError, NO_UNSENT_WORK, signOutAllowed, type UnsentWork } from './serverText';
 import { OVERVIEW, projectView, viewKey } from './serverViews';
 import { serverWorkspace, type ServerWorkspace } from './serverWorkspace';
 import { SignInPrompt } from './SignInPrompt';
@@ -15,8 +15,8 @@ import './review.css';
 export interface ServerProjectsProps {
   config: ServerModeConfig;
   workspace?: ServerWorkspace;
-  /** Whether a document open here has changes the server has not confirmed, which signing out would leave behind. */
-  hasUnsentChanges?: () => boolean;
+  /** What the documents open here have that the server has not confirmed, which signing out would leave behind. */
+  unsentChanges?: () => Pick<UnsentWork, 'changes' | 'onlyInWindow'>;
 }
 
 function GridIcon() {
@@ -32,7 +32,7 @@ function GridIcon() {
  * which opens the overview of them, or one of them, in the main area. It stays beside an open
  * document.
  */
-export function ServerProjects({ config, workspace = serverWorkspace, hasUnsentChanges }: ServerProjectsProps) {
+export function ServerProjects({ config, workspace = serverWorkspace, unsentChanges }: ServerProjectsProps) {
   const { phase, user, list, listing, listError, views } = useServerWorkspace(workspace);
   const [creating, setCreating] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -52,7 +52,9 @@ export function ServerProjects({ config, workspace = serverWorkspace, hasUnsentC
   }, [userId]);
 
   const signOut = () => {
-    if (!user || !signOutAllowed(hasUnsentChanges?.() ?? false, user.name, (question) => confirm(question))) return;
+    if (!user) return;
+    const upload = Object.values(workspace.getSnapshot().uploads).some((u) => u.busy);
+    if (!signOutAllowed({ ...NO_UNSENT_WORK, ...unsentChanges?.(), upload }, user.name, (question) => confirm(question))) return;
     setSigningOut(true);
     setSignedOutHere(true);
     // A failure shows with the sign-in prompt (`signOutFailed`), or leaves who is signed in as it was.

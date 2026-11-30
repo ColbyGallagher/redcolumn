@@ -4760,10 +4760,13 @@ export function App() {
     [setTabs, showInPane, ctl, ctlB, retireServerDocument],
   );
 
-  /** Whether a server document open here, made by the person signed in, has changes the server has not confirmed. */
-  const hasUnsentServerChanges = useCallback(() => {
+  /** The server documents open here, made by the person signed in, that have changes not sent or refused, and whether any is kept in this window only. */
+  const unsentServerChanges = useCallback(() => {
     const me = serverWorkspace.userId;
-    return [...tabsARef.current, ...tabsBRef.current].some((t) => isReviewDocument(t.store) && t.store.info.userId === me && t.store.sync.pendingCount > 0);
+    const unsent = [...tabsARef.current, ...tabsBRef.current].flatMap((t) =>
+      isReviewDocument(t.store) && t.store.info.userId === me && (t.store.sync.pendingCount > 0 || t.store.sync.inbox.length > 0) ? [t.store] : [],
+    );
+    return { changes: unsent.length > 0, onlyInWindow: unsent.some((doc) => doc.holdsOnlyCopy) };
   }, []);
 
   /** Closes the server documents that are not `userId`'s. Their unsent changes are kept for their owners. */
@@ -5043,16 +5046,19 @@ export function App() {
   // A server view takes the place of the left pane's document, so that nothing acts on one out of sight.
   useEffect(
     () =>
-      serverWorkspace.onViewShown(() => {
+      serverWorkspace.onViewShown(({ keepPanel }) => {
         // The right pane cannot go on mirroring a document the left one no longer shows.
         if (mirrorRef.current) unsplit();
         setActivePane('a');
         showInPane('a', null);
-        // On a narrow screen the side panel is a drawer over the view.
-        if (narrowScreen()) setLeftOpen(false);
+        // On a narrow screen the side panel is a drawer over the view. It closes when the view was
+        // chosen from it, not when closing a document or a reload brought the view back.
+        if (narrowScreen() && !keepPanel) setLeftOpen(false);
       }),
     [showInPane, unsplit],
   );
+  // A view that comes back after a reload does not cover a document opened since the page loaded.
+  useEffect(() => serverWorkspace.setDocumentInFront(() => openRef.current !== null), []);
 
   // A view can go without a tab being chosen, as when someone signs out: the pane's documents come back.
   const hadView = useRef(false);
@@ -10446,7 +10452,7 @@ export function App() {
           <ProjectsTab
             config={appConfig}
             desktop={!!desktop()}
-            hasUnsentChanges={hasUnsentServerChanges}
+            unsentChanges={unsentServerChanges}
             projects={
               <ProjectsPanel
                 me={author}

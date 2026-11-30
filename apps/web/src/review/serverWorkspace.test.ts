@@ -916,6 +916,95 @@ test('only the first sign-in after the app opens has its view tabs brought back'
   assert.deepEqual(workspace.getSnapshot().views, NO_SERVER_VIEWS);
 });
 
+test('a view tab that comes back after a reload stays behind a document opened since the page loaded', async () => {
+  const { store } = memoryViews({ ada: savedViews(OVERVIEW, projectView('p1')) });
+  const server = fakeServer();
+  server.user = ADA;
+  server.projects = [project('p1', 'Wharf Pavilion')];
+  server.hold.add('/api/sessions');
+  const workspace = new ServerWorkspace(server.fetch, undefined, null, store);
+  let shown = 0;
+  workspace.onViewShown(() => (shown += 1));
+  workspace.setDocumentInFront(() => true);
+  await workspace.activate();
+  await settled();
+  server.release('/api/sessions');
+  await settled();
+  assert.deepEqual(viewTabs(workspace), ['view:projects', 'view:project:p1']);
+  assert.equal(workspace.getSnapshot().views.front, null, 'the document is not covered');
+  assert.equal(shown, 0, 'and the app is not asked to clear the way');
+  workspace.showRecentView();
+  assert.equal(workspace.getSnapshot().views.front, 'view:project:p1', 'closing the document goes back to the view that was in front');
+});
+
+test('a view brought back, or back for a closed document, leaves the side panel as it is', async () => {
+  const { store } = memoryViews({ ada: savedViews(OVERVIEW) });
+  const server = fakeServer();
+  server.user = ADA;
+  const workspace = new ServerWorkspace(server.fetch, undefined, null, store);
+  const kept: boolean[] = [];
+  workspace.onViewShown(({ keepPanel }) => kept.push(keepPanel));
+  await workspace.activate();
+  await settled();
+  workspace.leaveView();
+  workspace.showRecentView();
+  workspace.showView(OVERVIEW);
+  assert.deepEqual(kept, [true, true, false], 'restored, closing a document, then asked for from the panel');
+});
+
+test('signing out and in again as the same person on the same page brings their view tabs back', async () => {
+  const { store, kept } = memoryViews({ ada: savedViews(OVERVIEW, projectView('p1')) });
+  const { server, workspace } = await reloaded(ADA, store);
+  await workspace.signOut();
+  assert.deepEqual(workspace.getSnapshot().views, NO_SERVER_VIEWS);
+  assert.deepEqual(parseViews(kept.get('ada') ?? null)?.tabs, [OVERVIEW, projectView('p1')], 'what was kept stays kept');
+  server.user = ADA;
+  workspace.signedIn(ADA);
+  workspace.showView(projectView('p2'));
+  assert.deepEqual(parseViews(kept.get('ada') ?? null)?.tabs, [OVERVIEW, projectView('p1')], 'not overwritten before they are back');
+  await settled();
+  assert.deepEqual(viewTabs(workspace), ['view:projects', 'view:project:p1', 'view:project:p2']);
+});
+
+test('the first person signing back in after someone else was here finds their view tabs too', async () => {
+  const { store } = memoryViews({ ada: savedViews(OVERVIEW), ben: savedViews(projectView('p1')) });
+  const { server, workspace } = await reloaded(ADA, store);
+  await workspace.signOut();
+  server.user = BEN;
+  workspace.signedIn(BEN);
+  await settled();
+  assert.deepEqual(workspace.getSnapshot().views, NO_SERVER_VIEWS, 'a person who has not been here does not get theirs');
+  await workspace.signOut();
+  server.user = ADA;
+  workspace.signedIn(ADA);
+  await settled();
+  assert.deepEqual(viewTabs(workspace), ['view:projects']);
+});
+
+test('after signing out, another person does not get them, and what is kept stays with its person', async () => {
+  const { store, kept } = memoryViews({ ada: savedViews(OVERVIEW) });
+  const { server, workspace } = await reloaded(ADA, store);
+  await workspace.signOut();
+  server.user = BEN;
+  workspace.signedIn(BEN);
+  await settled();
+  assert.deepEqual(workspace.getSnapshot().views, NO_SERVER_VIEWS);
+  workspace.showView(projectView('p2'));
+  assert.deepEqual(parseViews(kept.get('ada') ?? null)?.tabs, [OVERVIEW], 'hers are left alone');
+  assert.deepEqual(parseViews(kept.get('ben') ?? null)?.tabs, [projectView('p2')]);
+});
+
+test('view tabs closed while the session has ended are kept for the person who had them', async () => {
+  const { store, kept } = memoryViews({ ada: savedViews(OVERVIEW, projectView('p1')) });
+  const { workspace } = await reloaded(ADA, store);
+  workspace.signedOut();
+  workspace.closeView('view:project:p1');
+  assert.deepEqual(parseViews(kept.get('ada') ?? null)?.tabs, [OVERVIEW]);
+  workspace.closeAllViews();
+  assert.equal(kept.has('ada'), false);
+  assert.equal(kept.has('ben'), false);
+});
+
 test('storage that fails does not stop the workspace', async () => {
   const fail = () => {
     throw new Error('blocked');

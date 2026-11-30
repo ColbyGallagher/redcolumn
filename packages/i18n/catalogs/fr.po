@@ -23271,11 +23271,23 @@ msgid "This document is open in too many windows. Changes made in this one are o
 msgstr ""
 
 #: apps/web/src/review/serverText.ts
+msgid "A PDF is still being sent. It stops, and can be resumed if {name} signs in here again before this page is reloaded."
+msgstr ""
+
+#: apps/web/src/review/serverText.ts
 msgid "Locked"
 msgstr ""
 
 #: apps/web/src/review/serverText.ts
-msgid "Some changes have not been sent to the server yet. They are kept on this device and will be sent if {name} signs in here again. Sign out now?"
+msgid "Sign out now?"
+msgstr ""
+
+#: apps/web/src/review/serverText.ts
+msgid "Some changes have not been sent to the server yet. They are kept in this window until it closes, and will be sent if {name} signs in here again before then."
+msgstr ""
+
+#: apps/web/src/review/serverText.ts
+msgid "Some changes have not been sent to the server yet. They are kept on this device and will be sent if {name} signs in here again."
 msgstr ""
 
 #: apps/web/src/review/syncText.ts

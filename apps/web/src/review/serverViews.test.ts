@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { DocumentSummary, RevisionSummary } from './documentsApi.ts';
 import { movedFocus, readEach, summarizeDocuments } from './projectSummaries.ts';
-import { signOutAllowed, viewTitle } from './serverText.ts';
+import { NO_UNSENT_WORK, signOutAllowed, viewTitle } from './serverText.ts';
 import { localViewStore, mergeViews, parseViews, serializeViews, viewsOfProjects } from './serverViewsStore.ts';
 import {
   afterViewGone,
@@ -205,6 +205,16 @@ test('what was opened while view tabs waited to come back is added after them', 
   assert.equal(mergeViews(leaveView(withTabs(WHARF)), NO_SERVER_VIEWS).front, null);
 });
 
+test('with a document in front, the kept front view comes back behind it and is the one to return to', () => {
+  const kept = withTabs(OVERVIEW, WHARF);
+  const merged = mergeViews(kept, NO_SERVER_VIEWS, true);
+  assert.deepEqual(keys(merged), ['view:projects', 'view:project:wharf']);
+  assert.equal(merged.front, null, 'nothing covers the document');
+  assert.equal(merged.recent, 'view:project:wharf', 'closing the document goes back to it');
+  assert.equal(mergeViews(kept, withTabs(FERRY), true).front, 'view:project:ferry', 'a view opened since still wins');
+  assert.equal(mergeViews(kept, NO_SERVER_VIEWS).front, 'view:project:wharf', 'with none in front, it comes back in front');
+});
+
 test("storage is keyed by server and person, and its failures are the caller's to catch", () => {
   const data = new Map<string, string>();
   const storage = {
@@ -226,17 +236,33 @@ test("storage is keyed by server and person, and its failures are the caller's t
   assert.throws(() => broken.load('ada'));
 });
 
+const unsent = (more: Partial<typeof NO_UNSENT_WORK>) => ({ ...NO_UNSENT_WORK, ...more });
+
 test('signing out with changes not yet sent asks first, and says they are kept for the same person', () => {
   const asked: string[] = [];
   const answer = (yes: boolean) => (question: string) => {
     asked.push(question);
     return yes;
   };
-  assert.equal(signOutAllowed(false, 'Ada Admin', answer(false)), true, 'nothing unsent: no question');
+  assert.equal(signOutAllowed(NO_UNSENT_WORK, 'Ada Admin', answer(false)), true, 'nothing unsent: no question');
   assert.deepEqual(asked, []);
-  assert.equal(signOutAllowed(true, 'Ada Admin', answer(false)), false, 'Cancel does nothing');
-  assert.equal(signOutAllowed(true, 'Ada Admin', answer(true)), true);
+  assert.equal(signOutAllowed(unsent({ changes: true }), 'Ada Admin', answer(false)), false, 'Cancel does nothing');
+  assert.equal(signOutAllowed(unsent({ changes: true }), 'Ada Admin', answer(true)), true);
   assert.equal(asked.length, 2);
-  assert.match(asked[0]!, /kept/);
+  assert.match(asked[0]!, /kept on this device/);
   assert.match(asked[0]!, /sent if Ada Admin signs in here again/);
+});
+
+test('changes kept in this window only are said to be, and a running upload is named', () => {
+  const asked: string[] = [];
+  const ask = (question: string) => (asked.push(question), true);
+  signOutAllowed(unsent({ changes: true, onlyInWindow: true }), 'Ada Admin', ask);
+  assert.match(asked[0]!, /kept in this window until it closes/);
+  assert.doesNotMatch(asked[0]!, /on this device/);
+  signOutAllowed(unsent({ upload: true }), 'Ada Admin', ask);
+  assert.match(asked[1]!, /PDF is still being sent/);
+  assert.doesNotMatch(asked[1]!, /changes have not been sent/);
+  signOutAllowed(unsent({ changes: true, upload: true }), 'Ada Admin', ask);
+  assert.match(asked[2]!, /changes have not been sent/);
+  assert.match(asked[2]!, /PDF is still being sent/);
 });
