@@ -30,7 +30,7 @@ export interface ProjectHomeProps {
 
 /** One project's home in the main area: its documents and revisions, review sessions and members. */
 export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds, onOpenRevision, headingId }: ProjectHomeProps) {
-  const { list, listing, listError } = useServerWorkspace(workspace);
+  const { list, listing, listError, offline } = useServerWorkspace(workspace);
   const [membersOpen, setMembersOpen] = useState(false);
   const [accessError, setAccessError] = useState<string | null>(null);
   const found = list?.projects.find((p) => p.id === projectId);
@@ -62,6 +62,7 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
               type="button"
               className="btn"
               aria-haspopup="dialog"
+              disabled={!!offline}
               onClick={() => {
                 setAccessError(null);
                 setMembersOpen(true);

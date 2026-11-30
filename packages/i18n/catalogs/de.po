@@ -461,7 +461,7 @@ msgstr "In Linie umwandeln"
 msgid "Copied {count, plural, one {# character} other {# characters}}."
 msgstr "{count, plural, one {# Zeichen} other {# Zeichen}} kopiert."
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/McpPrefs.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/TextSelectionBar.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/McpPrefs.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/TextSelectionBar.tsx apps/web/src/review/InboxPanel.tsx
 msgid "Copy"
 msgstr "Kopieren"
 
@@ -2138,7 +2138,7 @@ msgstr "Der PDF-Renderer wurde erneut beendet. Verwenden Sie auf der Seite „Wi
 msgid "The browser blocked the new window. Allow pop-ups for this site and try again."
 msgstr "Der Browser hat das neue Fenster blockiert. Erlauben Sie Pop-ups für diese Website und versuchen Sie es erneut."
 
-#: apps/web/src/App.tsx
+#: apps/web/src/App.tsx apps/web/src/review/InboxPanel.tsx
 msgid "The browser did not allow copying to the clipboard."
 msgstr "Der Browser hat das Kopieren in die Zwischenablage nicht erlaubt."
 
@@ -10382,7 +10382,7 @@ msgstr "⚠ {missingCount} Pflichtangaben fehlen"
 msgid "Compact tool list (fewer tokens)"
 msgstr ""
 
-#: apps/web/src/components/McpPrefs.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/review/ProjectMembersPanel.tsx
+#: apps/web/src/components/McpPrefs.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/review/InboxPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Copied"
 msgstr "Kopiert"
 
@@ -13314,7 +13314,7 @@ msgstr "Ordner {name} löschen? Er enthält {files, plural, one {# Datei} other 
 msgid "Delete {name}? {count, plural, one {Its # revision stays} other {Its # revisions stay}} in the OneDrive folder."
 msgstr "{name} löschen? {count, plural, one {Seine # Revision bleibt} other {Seine # Revisionen bleiben}} im OneDrive-Ordner."
 
-#: apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/RecoveredMarkupsBar.tsx apps/web/src/review/SyncStatusBar.tsx
+#: apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/RecoveredMarkupsBar.tsx apps/web/src/review/InboxPanel.tsx
 msgid "Discard"
 msgstr "Verwerfen"
 
@@ -16430,7 +16430,7 @@ msgstr "Das Teilen über OneDrive ist in dieser Kopie der App deaktiviert, daher
 msgid "Online ({count})"
 msgstr "Online ({count})"
 
-#: apps/web/src/components/SessionsPanel.tsx apps/web/src/review/SyncStatusBar.tsx
+#: apps/web/src/components/SessionsPanel.tsx apps/web/src/review/OfflineNotice.tsx apps/web/src/review/SyncStatusBar.tsx
 msgid "Reconnect"
 msgstr "Erneut verbinden"
 
@@ -22966,6 +22966,34 @@ msgstr ""
 msgid "{at}, made offline at {madeAt}"
 msgstr ""
 
+#: apps/web/src/review/InboxPanel.tsx
+msgid "Changes that were not saved"
+msgstr ""
+
+#: apps/web/src/review/InboxPanel.tsx
+msgid "Discard this change? What it said cannot be brought back."
+msgstr ""
+
+#: apps/web/src/review/InboxPanel.tsx
+msgid "Make this change again, on what is there now"
+msgstr ""
+
+#: apps/web/src/review/InboxPanel.tsx
+msgid "That change can no longer be made."
+msgstr ""
+
+#: apps/web/src/review/InboxPanel.tsx
+msgid "To make it again, set it again on the markup."
+msgstr ""
+
+#: apps/web/src/review/InboxPanel.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/ServerViewArea.tsx
+msgid "Try again"
+msgstr ""
+
+#: apps/web/src/review/OfflineNotice.tsx
+msgid "Offline. Showing the copy saved on this device on {when}. It may be out of date, and changes to projects wait until the server can be reached."
+msgstr ""
+
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
 msgid "Add PDF…"
 msgstr ""
@@ -23234,10 +23262,6 @@ msgstr ""
 msgid "Server projects"
 msgstr ""
 
-#: apps/web/src/review/ServerProjects.tsx apps/web/src/review/ServerViewArea.tsx apps/web/src/review/SyncStatusBar.tsx
-msgid "Try again"
-msgstr ""
-
 #: apps/web/src/review/ServerViewTabs.tsx
 msgid "Close {name}"
 msgstr ""
@@ -23251,15 +23275,11 @@ msgid "Also viewing this document"
 msgstr ""
 
 #: apps/web/src/review/SyncStatusBar.tsx
-msgid "Changes that were not saved"
+msgid "Opened from the copy saved on this device. Changes are kept here and sent when the server can be reached."
 msgstr ""
 
 #: apps/web/src/review/SyncStatusBar.tsx
 msgid "Reload"
-msgstr ""
-
-#: apps/web/src/review/SyncStatusBar.tsx
-msgid "That change can no longer be made."
 msgstr ""
 
 #: apps/web/src/review/SyncStatusBar.tsx
@@ -23370,6 +23390,38 @@ msgstr ""
 msgid "{name} unchecked the issue"
 msgstr ""
 
+#: apps/web/src/review/inboxText.ts
+msgid "A change that was not saved: {what}"
+msgstr ""
+
+#: apps/web/src/review/inboxText.ts
+msgid "Column: {text}"
+msgstr ""
+
+#: apps/web/src/review/inboxText.ts
+msgid "Comment: {text}"
+msgstr ""
+
+#: apps/web/src/review/inboxText.ts
+msgid "Issue: {text}"
+msgstr ""
+
+#: apps/web/src/review/inboxText.ts
+msgid "Refused {when}"
+msgstr ""
+
+#: apps/web/src/review/inboxText.ts
+msgid "Reply: {text}"
+msgstr ""
+
+#: apps/web/src/review/inboxText.ts
+msgid "Status note: {text}"
+msgstr ""
+
+#: apps/web/src/review/inboxText.ts
+msgid "Text: {text}"
+msgstr ""
+
 #: apps/web/src/review/openRevision.ts
 msgid "Changes kept on this device could not be read. New changes are only kept until the tab closes."
 msgstr ""
@@ -23388,6 +23440,14 @@ msgstr ""
 
 #: apps/web/src/review/openRevision.ts
 msgid "The file from the server does not match what was uploaded."
+msgstr ""
+
+#: apps/web/src/review/openRevision.ts
+msgid "The server cannot be reached, and this document was not saved on this device. Open it once while online to use it offline."
+msgstr ""
+
+#: apps/web/src/review/openRevision.ts
+msgid "The server cannot be reached. Check your connection and try again."
 msgstr ""
 
 #: apps/web/src/review/openRevision.ts

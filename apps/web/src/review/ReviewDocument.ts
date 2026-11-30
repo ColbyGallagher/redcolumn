@@ -144,6 +144,8 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses, R
   private _statusVersion = 0;
   /** Whether unsent and refused changes are saved on this device, and so outlast this document. */
   keptOnDevice = false;
+  /** When this device saved the copy of the revision it was opened from, when the server could not be reached to read it. */
+  openedFromCopySavedAt: number | null = null;
 
   constructor(inner: SyncDocument, transport: ReviewTransport, info: ReviewDocumentInfo, names: Map<string, string>) {
     this.inner = inner;

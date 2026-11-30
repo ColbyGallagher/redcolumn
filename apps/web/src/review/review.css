@@ -601,3 +601,38 @@
   color: var(--muted);
   font-size: 11px;
 }
+
+/* Shown while the server cannot be reached and the projects are the copy this device kept. */
+.server-offline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  border: 1px solid var(--border, #c9c9c9);
+  border-radius: 6px;
+  background: color-mix(in srgb, #f5b301 18%, transparent);
+}
+
+.sync-rejected-what {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sync-rejected-quote {
+  display: flex;
+  flex-direction: column;
+  padding-inline-start: 8px;
+  border-inline-start: 2px solid var(--border, #c9c9c9);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sync-rejected-hint,
+.sync-copy-note {
+  opacity: 0.8;
+  margin: 0;
+}

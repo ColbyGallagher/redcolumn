@@ -79,7 +79,7 @@ function RevisionRow({ revision, tabbed, opening, onOpen }: RevisionRowProps) {
 
 /** One project's documents and their revisions, with Add PDF… for those who may. */
 export function ProjectDocumentsPanel({ workspace, project, tabbedFileIds, onOpenRevision }: ProjectDocumentsPanelProps) {
-  const { refreshes, uploads, uploaded, opening } = useServerWorkspace(workspace);
+  const { refreshes, uploads, uploaded, opening, offline } = useServerWorkspace(workspace);
   const upload = uploads[project.id];
   const finished = uploaded[project.id] ?? 0;
   const [documents, setDocuments] = useState<DocumentSummary[] | null>(() => workspace.cachedDocuments(project.id));
@@ -126,7 +126,7 @@ export function ProjectDocumentsPanel({ workspace, project, tabbedFileIds, onOpe
     <section className="server-documents" aria-label={msg('Documents in {name}', { name: project.name })}>
       {canAdd && (
         <div className="server-documents-actions">
-          <button type="button" className="btn small primary" disabled={upload?.busy} onClick={() => input.current?.click()}>
+          <button type="button" className="btn small primary" disabled={upload?.busy || !!offline} onClick={() => input.current?.click()}>
             {msg('Add PDF…')}
           </button>
         </div>

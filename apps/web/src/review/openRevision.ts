@@ -5,10 +5,11 @@ import { ServerClientError } from '../connect/client';
 import { holdInMemory, type StoredFile } from '../storage/fileStore';
 import { openLocal, sealLocal } from '../storage/localCrypto';
 import { getOpenInfo, getRevisionFile, serverFileId, type RevisionOpenInfo, type RevisionTarget } from './documentsApi';
+import type { KeptRevision, OfflineCache } from './offlineCache';
 import { heldDocuments } from './heldDocuments';
 import { ReviewDocument } from './ReviewDocument';
 import { changeLabel } from './syncText';
-import { serverWorkspace } from './serverWorkspace';
+import { isUnreachable, serverWorkspace } from './serverWorkspace';
 import { sha256Hex } from './upload';
 import { claimWindowSlot, sendLeftoverChanges, type WindowSlot } from './windowSlots';
 
@@ -27,6 +28,14 @@ import { claimWindowSlot, sendLeftoverChanges, type WindowSlot } from './windowS
 const RESUME_GAP_MS = 5000;
 
 export const isServerFileId = (id: string): boolean => id.startsWith('server:');
+
+/** The server cannot be reached, and this device has no copy of the revision to open instead. */
+export class NotKeptOffline extends Error {
+  constructor() {
+    super('not_kept_offline');
+    this.name = 'NotKeptOffline';
+  }
+}
 
 export interface OpenedRevision {
   file: StoredFile;
@@ -48,6 +57,8 @@ function devicePersistence(): SyncPersistence | null {
 
 /** Why a revision did not open, for the person trying. */
 export function describeOpenError(err: unknown): string {
+  if (err instanceof NotKeptOffline) return msg('The server cannot be reached, and this document was not saved on this device. Open it once while online to use it offline.');
+  if (isUnreachable(err)) return msg('The server cannot be reached. Check your connection and try again.');
   if (err instanceof ServerClientError) {
     if (err.status === 401) return msg('Your session has expired. Please sign in again.');
     if (err.code === 'revision_not_ready') return msg('The server is still reading this PDF. Try again in a moment.');
@@ -84,7 +95,7 @@ function stillSignedIn(userId: string): void {
 const documentKey = (info: RevisionOpenInfo): string =>
   `${window.location.origin}|${info.user.id}|${info.streamId}:${info.revision.id}`;
 
-async function startDocument(info: RevisionOpenInfo, hooks: OpenRevisionHooks): Promise<ReviewDocument> {
+async function startDocument(info: RevisionOpenInfo, hooks: OpenRevisionHooks, copySavedAt: number | null): Promise<ReviewDocument> {
   const owner = info.user.id;
   const names = new Map(info.members.map((m) => [m.userId, m.name]));
   names.set(info.user.id, info.user.name);
@@ -160,6 +171,7 @@ async function startDocument(info: RevisionOpenInfo, hooks: OpenRevisionHooks): 
     },
     names,
   );
+  review.openedFromCopySavedAt = copySavedAt;
   if (notKept) review.report(notKept);
   const online = () => transport.retryNow();
   window.addEventListener('online', online);
@@ -233,15 +245,46 @@ async function startDocument(info: RevisionOpenInfo, hooks: OpenRevisionHooks): 
   return review;
 }
 
+/** Keeps what opening a revision needed, for opening it again with no server. */
+async function keepRevision(cache: OfflineCache | null, userId: string, target: RevisionTarget, info: RevisionOpenInfo, bytes: ArrayBuffer): Promise<void> {
+  if (!cache) return;
+  try {
+    await cache.saveOpenInfo(userId, target, info);
+    if (!(await cache.hasFile(userId, target, info.revision.fileSha256))) await cache.saveFile(userId, target, info.revision.fileSha256, bytes);
+  } catch (err) {
+    console.warn('Could not keep this revision on this device:', err);
+  }
+}
+
 /** Opens a revision for `userId`, who asked for it. */
 export async function openRevision(target: RevisionTarget, userId: string, hooks: OpenRevisionHooks): Promise<OpenedRevision> {
   const fetchImpl = serverWorkspace.fetchAs(userId);
-  const info = await getOpenInfo(target, fetchImpl);
-  if (info.user.id !== userId) throw new ServerClientError(401, 'unauthenticated');
-  const bytes = await getRevisionFile(target, fetchImpl);
-  if ((await sha256Hex(bytes)) !== info.revision.fileSha256) throw new Error(msg('The file from the server does not match what was uploaded.'));
+  const cache = serverWorkspace.offlineCache;
+  let info: RevisionOpenInfo;
+  let bytes: ArrayBuffer;
+  /** Set when the revision is the copy this device kept, because the server could not be reached. */
+  let copy: KeptRevision | null = null;
+  try {
+    info = await getOpenInfo(target, fetchImpl);
+    if (info.user.id !== userId) throw new ServerClientError(401, 'unauthenticated');
+    bytes = await getRevisionFile(target, fetchImpl);
+    if ((await sha256Hex(bytes)) !== info.revision.fileSha256) throw new Error(msg('The file from the server does not match what was uploaded.'));
+  } catch (err) {
+    if (!isUnreachable(err)) throw err;
+    serverWorkspace.markOffline();
+    copy = (await cache?.loadRevision(userId, target).catch(() => null)) ?? null;
+    if (!copy || copy.info.user.id !== userId) throw new NotKeptOffline();
+    // The copy is checked as a download is: what is read back from storage is not taken on trust.
+    if ((await sha256Hex(copy.bytes)) !== copy.info.revision.fileSha256) throw new NotKeptOffline();
+    stillSignedIn(userId);
+    info = copy.info;
+    bytes = copy.bytes;
+  }
+  const savedAt = copy?.at ?? null;
   // The viewer takes ownership of `bytes`; indexing and search read this copy.
   const held = bytes.slice(0);
+  // Kept for this person, so it opens with no server to ask. Failing to keep it loses only that.
+  if (!copy) void keepRevision(cache, userId, target, info, held);
   const title = info.document.title.trim();
   const now = Date.now();
   return {
@@ -259,7 +302,7 @@ export async function openRevision(target: RevisionTarget, userId: string, hooks
       const release = holdInMemory(info.revision.fileSha256, held);
       try {
         // One put out of view with changes only it holds comes back as it was.
-        const doc = heldDocuments.take(documentKey(info)) ?? (await startDocument(info, hooks));
+        const doc = heldDocuments.take(documentKey(info)) ?? (await startDocument(info, hooks, savedAt));
         doc.onDestroy(release);
         return doc;
       } catch (err) {

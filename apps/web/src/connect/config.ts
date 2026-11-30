@@ -15,6 +15,17 @@ export type AppConfig = LocalModeConfig | ServerModeConfig;
 
 export const LOCAL_MODE_CONFIG: LocalModeConfig = Object.freeze({ mode: 'local' });
 
+/** What was last served for this origin, kept so the app still knows it is a server's when offline. */
+const REMEMBERED_CONFIG = 'redcolumn.serverConfig';
+
+function browserStorage(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
 type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
 function isServerModeConfig(value: unknown): value is ServerModeConfig {
@@ -34,7 +45,24 @@ function isServerModeConfig(value: unknown): value is ServerModeConfig {
  * by a redcolumn server. Any 404, network error, non-JSON payload, or unexpected shape
  * falls back silently to `{ mode: 'local' }` so static hosts and local dev stay unchanged.
  */
-export async function loadAppConfig(fetchImpl: FetchLike = fetch): Promise<AppConfig> {
+export async function loadAppConfig(fetchImpl: FetchLike = fetch, storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null = browserStorage()): Promise<AppConfig> {
+  const remembered = (): AppConfig => {
+    try {
+      const text = storage?.getItem(REMEMBERED_CONFIG);
+      const data: unknown = text ? JSON.parse(text) : null;
+      return isServerModeConfig(data) ? { mode: 'server', origin: data.origin, version: data.version, auth: { local: data.auth.local } } : LOCAL_MODE_CONFIG;
+    } catch {
+      return LOCAL_MODE_CONFIG;
+    }
+  };
+  const remember = (config: AppConfig | null) => {
+    try {
+      if (config?.mode === 'server') storage?.setItem(REMEMBERED_CONFIG, JSON.stringify(config));
+      else storage?.removeItem(REMEMBERED_CONFIG);
+    } catch {
+      // Storage may be blocked or full: the app then opens as local when the server cannot be reached.
+    }
+  };
   try {
     const res = await fetchImpl('/config.json', {
       method: 'GET',
@@ -42,21 +70,34 @@ export async function loadAppConfig(fetchImpl: FetchLike = fetch): Promise<AppCo
       cache: 'no-store',
       headers: { accept: 'application/json' },
     });
-    if (!res.ok) return LOCAL_MODE_CONFIG;
+    // A gateway with nothing behind it is a server that cannot be reached, as no answer is.
+    if (res.status === 502 || res.status === 503 || res.status === 504) return remembered();
+    if (!res.ok) {
+      remember(null);
+      return LOCAL_MODE_CONFIG;
+    }
     const contentType = res.headers.get('content-type') ?? '';
     if (contentType && !contentType.toLowerCase().includes('json')) {
+      remember(null);
       return LOCAL_MODE_CONFIG;
     }
     const data: unknown = await res.json();
-    if (!isServerModeConfig(data)) return LOCAL_MODE_CONFIG;
-    return {
+    if (!isServerModeConfig(data)) {
+      remember(null);
+      return LOCAL_MODE_CONFIG;
+    }
+    const config: ServerModeConfig = {
       mode: 'server',
       origin: data.origin,
       version: data.version,
       auth: { local: data.auth.local },
     };
+    remember(config);
+    return config;
   } catch {
-    return LOCAL_MODE_CONFIG;
+    // No answer at all: an app that was served by a server, opened with none to ask (a reload
+    // offline, from the installed app), is still that server's. One that never was stays local.
+    return remembered();
   }
 }
 

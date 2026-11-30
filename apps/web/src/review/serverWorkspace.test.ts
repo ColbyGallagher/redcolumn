@@ -156,7 +156,7 @@ test('a server that does not answer is not taken as signed out, and can be asked
   assert.equal(workspace.getSnapshot().phase, 'signed-in');
 });
 
-test('losing the connection while signed in keeps the list and says why it was not read', async () => {
+test('losing the connection while signed in keeps the list and says it is offline', async () => {
   const { server, workspace } = await signedIn();
   server.reachable = false;
   await workspace.refresh();
@@ -164,7 +164,9 @@ test('losing the connection while signed in keeps the list and says why it was n
   const state = workspace.getSnapshot();
   assert.equal(state.phase, 'signed-in');
   assert.deepEqual(names(workspace), ['Wharf Pavilion']);
-  assert.ok(state.listError);
+  // It is said to be offline, not as an error: what is shown is what was read last.
+  assert.ok(state.offline);
+  assert.equal(state.listError, null);
 });
 
 test('any API request answered "not signed in" ends the session', async () => {
@@ -1020,4 +1022,84 @@ test('without storage, as in local mode, nothing is kept or brought back', async
   const { workspace } = await reloaded(ADA, null);
   workspace.showView(OVERVIEW);
   assert.deepEqual(viewTabs(workspace), ['view:projects']);
+});
+
+// ---- Offline ----------------------------------------------------------------------------------
+
+async function offlineWorkspace() {
+  const { MemoryCacheBackend, OfflineCache } = await import('./offlineCache.ts');
+  const server = fakeServer();
+  server.user = ADA;
+  const cache = new OfflineCache('https://rc.example', new MemoryCacheBackend());
+  const make = () => new ServerWorkspace(server.fetch, undefined, null, null, cache);
+  return { server, cache, make };
+}
+
+test('after a restart with no server, the person last signed in sees their projects as saved, marked offline', async () => {
+  const { server, make } = await offlineWorkspace();
+  const first = make();
+  await first.activate();
+  await settled();
+  await first.listDocuments('p1');
+  await settled();
+  assert.equal(first.getSnapshot().offline, null);
+
+  server.reachable = false;
+  const restarted = make();
+  await restarted.activate();
+  await settled();
+  const state = restarted.getSnapshot();
+  assert.equal(state.phase, 'signed-in');
+  assert.equal(state.user?.id, 'ada');
+  assert.deepEqual(names(restarted), ['Wharf Pavilion']);
+  assert.ok(state.offline);
+  assert.equal((await restarted.listDocuments('p1'))[0]!.number, 'S-101');
+
+  // The server is back: it is asked again, and what is shown is read afresh.
+  server.reachable = true;
+  server.projects = [project('p2', 'Quay Offices')];
+  await restarted.reconnect();
+  await settled();
+  assert.equal(restarted.getSnapshot().offline, null);
+  assert.deepEqual(names(restarted), ['Quay Offices']);
+});
+
+test('a person who signed out is not shown their projects offline', async () => {
+  const { server, make } = await offlineWorkspace();
+  const first = make();
+  await first.activate();
+  await settled();
+  await first.signOut();
+  await settled();
+  server.reachable = false;
+  const restarted = make();
+  await restarted.activate();
+  await settled();
+  assert.equal(restarted.getSnapshot().phase, 'unreachable');
+  assert.equal(restarted.getSnapshot().list, null);
+});
+
+test('someone else signing in drops what was kept for the last person', async () => {
+  const { server, cache, make } = await offlineWorkspace();
+  const first = make();
+  await first.activate();
+  await settled();
+  server.user = BEN;
+  const second = make();
+  await second.activate();
+  await settled();
+  assert.equal(await cache.loadList('ada'), null);
+  assert.notEqual(await cache.loadList('ben'), null);
+});
+
+test('a server that stops answering while the app is open marks what is shown as offline', async () => {
+  const { server, make } = await offlineWorkspace();
+  const workspace = make();
+  await workspace.activate();
+  await settled();
+  server.reachable = false;
+  await workspace.refresh();
+  assert.ok(workspace.getSnapshot().offline);
+  assert.equal(workspace.getSnapshot().listError, null);
+  assert.deepEqual(names(workspace), ['Wharf Pavilion']);
 });

@@ -67,6 +67,32 @@ describe('loadAppConfig', () => {
   });
 });
 
+describe('loadAppConfig offline', () => {
+  const memory = () => {
+    const map = new Map<string, string>();
+    return { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v), removeItem: (k: string) => void map.delete(k) };
+  };
+  const served = { mode: 'server', origin: 'https://review.northbridge.example', version: '0.1.0', auth: { local: true } };
+  const down = async () => {
+    throw new TypeError('Failed to fetch');
+  };
+
+  it('is still the server’s when the server cannot be reached after it was served', async () => {
+    const storage = memory();
+    await loadAppConfig(async () => jsonResponse(served), storage);
+    assert.deepEqual(await loadAppConfig(down, storage), served);
+    assert.deepEqual(await loadAppConfig(async () => new Response('', { status: 503 }), storage), served);
+  });
+
+  it('stays local when it was never served by a server, or is now served by none', async () => {
+    const storage = memory();
+    assert.deepEqual(await loadAppConfig(down, storage), LOCAL_MODE_CONFIG);
+    await loadAppConfig(async () => jsonResponse(served), storage);
+    await loadAppConfig(async () => new Response('Not Found', { status: 404 }), storage);
+    assert.deepEqual(await loadAppConfig(down, storage), LOCAL_MODE_CONFIG);
+  });
+});
+
 describe('parseInviteToken', () => {
   it('extracts tokens from hash routes, pathnames, and query strings', () => {
     assert.equal(parseInviteToken({ hash: '#/invite/tok_abc12345', search: '' }), 'tok_abc12345');

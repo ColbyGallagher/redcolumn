@@ -1,9 +1,9 @@
 import { msg } from '@nb/i18n';
-import type { InboxEntry } from '@nb/sync';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { HistoryPanel } from './HistoryPanel';
+import { InboxPanel } from './InboxPanel';
 import type { ReviewDocument } from './ReviewDocument';
-import { canRetry, describeChange, describeRejection, syncSummary } from './syncText';
+import { syncSummary } from './syncText';
 import './review.css';
 
 export interface SyncStatusBarProps {
@@ -12,38 +12,6 @@ export interface SyncStatusBarProps {
   pageIndex: number;
   /** The one markup selected, whose history can be shown alone. */
   selectedMarkupId?: string | null;
-}
-
-function RejectedList({ doc, entries }: { doc: ReviewDocument; entries: readonly InboxEntry[] }) {
-  return (
-    <ul className="sync-rejected" aria-label={msg('Changes that were not saved')}>
-      {entries.map((entry) => (
-        <li key={entry.id}>
-          <span>
-            <strong>{describeChange(entry)}</strong> {describeRejection(entry.reason, entry)}
-          </span>
-          <span className="sync-rejected-actions">
-            {canRetry(entry) && (
-              <button
-                type="button"
-                className="btn small"
-                disabled={doc.readOnly}
-                onClick={() => {
-                  if (!doc.sync.retryInboxAsNew(entry.id)) doc.report(msg('That change can no longer be made.'));
-                }}
-              >
-                {msg('Try again')}
-              </button>
-            )}
-            {/* Signed out, whoever is here may not be the person whose changes these are. */}
-            <button type="button" className="btn small" disabled={doc.sessionEnded} onClick={() => doc.sync.discardInbox(entry.id)}>
-              {msg('Discard')}
-            </button>
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
 }
 
 /** Whether changes are saved on the server, who else is here, and anything that was not saved. */
@@ -57,6 +25,12 @@ export function SyncStatusBar({ doc, pageIndex, selectedMarkupId = null }: SyncS
   useEffect(() => doc.setViewedPage(pageIndex), [doc, pageIndex]);
 
   const { connection, pendingCount, inbox } = doc.sync;
+  // A change refused is shown as it arrives, so it is not missed.
+  const [seenInbox, setSeenInbox] = useState(inbox.length);
+  if (inbox.length !== seenInbox) {
+    setSeenInbox(inbox.length);
+    if (inbox.length > seenInbox) setShowRejected(true);
+  }
   const summary = syncSummary(connection, pendingCount, doc.sessionEnded);
   const offline = connection === 'disconnected' && !doc.sessionEnded;
 
@@ -95,7 +69,12 @@ export function SyncStatusBar({ doc, pageIndex, selectedMarkupId = null }: SyncS
           ))}
         </ul>
       )}
-      {showRejected && inbox.length > 0 && <RejectedList doc={doc} entries={inbox} />}
+      {offline && doc.openedFromCopySavedAt !== null && (
+        <p className="sync-copy-note">
+          {msg('Opened from the copy saved on this device. Changes are kept here and sent when the server can be reached.')}
+        </p>
+      )}
+      {showRejected && inbox.length > 0 && <InboxPanel doc={doc} entries={inbox} />}
       {showHistory && <HistoryPanel doc={doc} markupId={selectedMarkupId} />}
       {doc.problem && (
         <div className="sync-problem" role="alert">

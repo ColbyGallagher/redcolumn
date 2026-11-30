@@ -9,6 +9,7 @@ import {
 } from '../connect/client.ts';
 import { defaultFetch, listDocuments, type DocumentSummary, type FetchLike } from './documentsApi.ts';
 import { closeView, leaveView, NO_SERVER_VIEWS, recentView, showView, type ServerView, type ServerViewTabs } from './serverViews.ts';
+import { IndexedDbCacheBackend, OfflineCache } from './offlineCache.ts';
 import { localViewStore, mergeViews, parseViews, serializeViews, viewsOfProjects, type ViewStore } from './serverViewsStore.ts';
 import { uploadPdf, type UploadAttempt } from './upload.ts';
 
@@ -68,6 +69,21 @@ export interface WorkspaceState {
   uploaded: Readonly<Record<string, number>>;
   /** Tab ids of the documents being opened. */
   opening: readonly string[];
+  /**
+   * Set while the server cannot be reached and what is shown was saved on this device: when it was
+   * last read from the server. Nothing that needs the server works until it is reached again.
+   */
+  offline: { since: number } | null;
+}
+
+/** How soon the server is tried again while it cannot be reached. */
+const RETRY_MS = 15_000;
+
+/** Whether a request failed for want of a server to answer it (no network, or a gateway with nothing behind it). */
+export function isUnreachable(err: unknown): boolean {
+  if (err instanceof ServerClientError) return err.status === 502 || err.status === 503 || err.status === 504;
+  if (err instanceof TypeError) return true;
+  return typeof DOMException !== 'undefined' && err instanceof DOMException && ['AbortError', 'TimeoutError', 'NetworkError'].includes(err.name);
 }
 
 /** Where windows tell each other who is signed in: a `BroadcastChannel`. */
@@ -88,6 +104,7 @@ const START: WorkspaceState = {
   uploads: {},
   uploaded: {},
   opening: [],
+  offline: null,
 };
 
 /** Whether a role may add documents. The server refuses everyone else. */
@@ -164,6 +181,10 @@ export class ServerWorkspace {
   private readonly upload: typeof uploadPdf;
   private readonly channel: SessionChannel | null;
   private readonly viewStore: ViewStore | null;
+  /** What is kept of the server's projects for when it cannot be reached. */
+  readonly offlineCache: OfflineCache | null;
+  private lastContact: number | null = null;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
   /** Whose kept view tabs wait for their project list, to come back as it is read. */
   private restoring: string | null = null;
   /** Whether view tabs have come back since the app opened: only the first person to sign in has them. */
@@ -178,7 +199,9 @@ export class ServerWorkspace {
     upload: typeof uploadPdf = uploadPdf,
     channel: SessionChannel | null = null,
     viewStore: ViewStore | null = null,
+    offlineCache: OfflineCache | null = null,
   ) {
+    this.offlineCache = offlineCache;
     this.fetchImpl = fetchImpl;
     this.upload = upload;
     this.channel = channel;
@@ -315,15 +338,29 @@ export class ServerWorkspace {
           if (!user) {
             this.signedOut();
           } else if (this.state.user?.id === user.id) {
-            this.set({ user });
+            const wasOffline = this.state.offline !== null;
+            this.lastContact = Date.now();
+            this.stopRetrying();
+            this.set({ user, offline: null });
+            this.remember(user);
             this.announce(user.id);
+            // Back on the server: what was read from this device is read again.
+            if (wasOffline) {
+              this.set({ refreshes: this.state.refreshes + 1 });
+              void this.refresh();
+            }
           } else {
             this.adopt(user);
           }
         },
-        () => {
+        (err: unknown) => {
+          if (epoch !== this.epoch) return;
+          const { phase } = this.state;
+          // With no server to ask, the person last signed in here still has their projects, as saved.
+          if (isUnreachable(err) && (phase === 'checking' || phase === 'unreachable')) return this.openOffline(epoch);
           // No answer changes nothing that is already known.
-          if (epoch === this.epoch && this.state.phase === 'checking') this.set({ phase: 'unreachable' });
+          if (phase === 'checking') this.set({ phase: 'unreachable' });
+          else if (phase === 'signed-in' && isUnreachable(err)) this.markOffline();
         },
       )
       .finally(() => {
@@ -344,7 +381,8 @@ export class ServerWorkspace {
     this.adopt(user);
   }
 
-  private adopt(user: ServerUser): void {
+  /** Takes over what is held here for `user`, putting away whoever's it was. */
+  private claim(user: ServerUser): void {
     this.epoch += 1;
     this.checking = null;
     if (this.owner !== user.id) {
@@ -358,7 +396,15 @@ export class ServerWorkspace {
     // A person signing in again after leaving here finds theirs too, as after a reload.
     this.restoring = this.viewStore && (!this.restored || this.leftHere.has(user.id)) ? user.id : null;
     this.leftHere.delete(user.id);
-    this.set({ phase: 'signed-in', user, list: null, listing: false, listError: null, signOutFailed: false });
+  }
+
+  private adopt(user: ServerUser): void {
+    this.claim(user);
+    this.lastContact = Date.now();
+    this.stopRetrying();
+    // Whatever was kept on this device for anyone else is not for this person to see.
+    this.keepOffline((cache) => cache.forgetOthers(user.id).then(() => cache.remember(user)));
+    this.set({ phase: 'signed-in', user, list: null, listing: false, listError: null, signOutFailed: false, offline: null });
     this.announce(user.id);
     this.share(user.id);
     void this.refresh();
@@ -367,6 +413,9 @@ export class ServerWorkspace {
   /** The session has ended. Signing in again as the same person finds the same view tabs. */
   signedOut(): void {
     if (this.state.phase === 'signed-out') return;
+    // Their projects are not kept on a device they are no longer signed in on.
+    const was = this.state.user?.id ?? this.owner;
+    if (was) this.keepOffline((cache) => cache.forget(was));
     this.suspend();
     this.share(null);
   }
@@ -377,7 +426,8 @@ export class ServerWorkspace {
     this.epoch += 1;
     this.checking = null;
     this.documents.clear();
-    this.set({ phase: 'signed-out', user: null, list: null, listing: false, listError: null });
+    this.stopRetrying();
+    this.set({ phase: 'signed-out', user: null, list: null, listing: false, listError: null, offline: null });
     this.announce(null);
   }
 
@@ -442,14 +492,112 @@ export class ServerWorkspace {
     try {
       const list = await this.client.listSessions();
       if (!stale()) {
-        this.set({ list, listing: false, listError: null });
+        const userId = this.userId;
+        this.lastContact = Date.now();
+        this.stopRetrying();
+        // Read from the server again, after a time on what this device kept: so are the documents.
+        const refreshes = this.state.offline ? this.state.refreshes + 1 : this.state.refreshes;
+        this.set({ list, listing: false, listError: null, offline: null, refreshes });
+        if (userId) this.keepOffline((cache) => cache.saveList(userId, list));
         this.restoreViews(list);
       }
     } catch (err) {
       if (stale()) return;
       if (err instanceof ServerClientError && err.status === 401) this.signedOut();
-      else this.set({ listing: false, listError: err });
+      else if (isUnreachable(err)) {
+        this.set({ listing: false, listError: null });
+        this.markOffline();
+        await this.showKeptList(epoch);
+      } else this.set({ listing: false, listError: err });
     }
+  }
+
+  /** With no list yet and no server to read it from, the one kept on this device. */
+  private async showKeptList(epoch: number): Promise<void> {
+    const userId = this.userId;
+    if (!this.offlineCache || userId === null || this.state.list) return;
+    const kept = await this.offlineCache.loadList(userId).catch(() => null);
+    if (!kept || epoch !== this.epoch || this.state.list) return;
+    this.set({ list: kept.data, offline: { since: kept.at } });
+    this.restoreViews(kept.data);
+  }
+
+  // ---- Offline --------------------------------------------------------------------------------
+
+  /** Runs a write to the offline cache, whose failure (a full disk, blocked storage) only loses the copy. */
+  private keepOffline(write: (cache: OfflineCache) => Promise<unknown>): void {
+    const cache = this.offlineCache;
+    if (!cache) return;
+    void write(cache).catch((err: unknown) => console.warn('Could not keep a copy of the projects on this device:', err));
+  }
+
+  private remember(user: ServerUser): void {
+    this.keepOffline((cache) => cache.remember(user));
+  }
+
+  /** The server cannot be reached: what is shown is as of the last time it was. */
+  markOffline(): void {
+    if (this.state.phase !== 'signed-in' || this.state.offline) return;
+    this.set({ offline: { since: this.lastContact ?? Date.now() } });
+    this.scheduleRetry();
+  }
+
+  /** Tries the server again now, as when the network comes back. */
+  reconnect(): Promise<void> {
+    return this.check();
+  }
+
+  private scheduleRetry(): void {
+    if (this.retryTimer !== null) return;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      if (!this.state.offline) return;
+      void this.check().finally(() => {
+        if (this.state.offline) this.scheduleRetry();
+      });
+    }, RETRY_MS);
+    (this.retryTimer as { unref?: () => void }).unref?.();
+  }
+
+  private stopRetrying(): void {
+    if (this.retryTimer !== null) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+  }
+
+  /**
+   * The server cannot be reached and nobody is known to be signed in: the person who last was,
+   * and has not signed out, sees their projects as this device saved them.
+   */
+  private async openOffline(epoch: number): Promise<void> {
+    const cache = this.offlineCache;
+    let who: Awaited<ReturnType<OfflineCache['whoWasSignedIn']>> = null;
+    let list: Awaited<ReturnType<OfflineCache['loadList']>> = null;
+    try {
+      who = cache ? await cache.whoWasSignedIn() : null;
+      list = cache && who ? await cache.loadList(who.data.id) : null;
+    } catch {
+      who = null;
+    }
+    if (epoch !== this.epoch) return;
+    if (!who) {
+      if (this.state.phase === 'checking') this.set({ phase: 'unreachable' });
+      return;
+    }
+    const user = who.data;
+    this.claim(user);
+    this.set({
+      phase: 'signed-in',
+      user,
+      list: list?.data ?? null,
+      listing: false,
+      listError: null,
+      signOutFailed: false,
+      offline: { since: list?.at ?? who.at },
+    });
+    // Documents it left open lock or unlock as the session does, but nothing is said to other windows.
+    this.announce(user.id);
+    if (list) this.restoreViews(list.data);
+    this.scheduleRetry();
   }
 
   /** The Refresh button: who is signed in, the list, and the documents of whatever shows them. */
@@ -566,9 +714,22 @@ export class ServerWorkspace {
     const epoch = this.epoch;
     try {
       const documents = await listDocuments(projectId, this.fetchAs(userId));
-      if (epoch === this.epoch) this.documents.set(projectId, documents);
+      if (epoch === this.epoch) {
+        this.documents.set(projectId, documents);
+        this.keepOffline((cache) => cache.saveDocuments(userId, projectId, documents));
+        // The server answers though it was thought out of reach: who is signed in is asked again.
+        if (this.state.offline) void this.check();
+      }
       return documents;
     } catch (err) {
+      if (epoch === this.epoch && isUnreachable(err)) {
+        this.markOffline();
+        const kept = await this.offlineCache?.loadDocuments(userId, projectId).catch(() => null);
+        if (kept && epoch === this.epoch) {
+          this.documents.set(projectId, kept.data);
+          return kept.data;
+        }
+      }
       if (epoch === this.epoch && err instanceof ServerClientError && (err.status === 403 || err.status === 404)) {
         // No longer theirs to see. The list says what is.
         this.documents.delete(projectId);
@@ -641,6 +802,17 @@ export class ServerWorkspace {
   }
 }
 
+/** What is kept for when the server cannot be reached: this device's storage, sealed as a document's unsent changes are. */
+function windowOfflineCache(): OfflineCache | null {
+  if (typeof window === 'undefined' || typeof indexedDB === 'undefined') return null;
+  // Loaded when first used, so a visit that never meets a server never loads or opens it.
+  const sealer = {
+    seal: async (bytes: Uint8Array) => (await import('../storage/localCrypto')).sealLocal(bytes),
+    open: async (bytes: Uint8Array) => (await import('../storage/localCrypto')).openLocal(bytes),
+  };
+  return new OfflineCache(window.location.origin, new IndexedDbCacheBackend(), sealer);
+}
+
 function windowChannel(): SessionChannel | null {
   if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return null;
   return new BroadcastChannel('redcolumn-server-session') as unknown as SessionChannel;
@@ -650,7 +822,7 @@ function windowChannel(): SessionChannel | null {
 const windowViewStore = (): ViewStore | null => (typeof window === 'undefined' ? null : localViewStore(window.location.origin));
 
 /** The server this app is served by. Nothing is asked of it until a view for it appears. */
-export const serverWorkspace = new ServerWorkspace(defaultFetch, uploadPdf, windowChannel(), windowViewStore());
+export const serverWorkspace = new ServerWorkspace(defaultFetch, uploadPdf, windowChannel(), windowViewStore(), windowOfflineCache());
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   // For a change of session no window announced: it is asked about again on coming back to this one.
@@ -658,6 +830,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const { phase } = serverWorkspace.getSnapshot();
     if (document.visibilityState === 'visible' && (phase === 'signed-in' || phase === 'signed-out')) void serverWorkspace.check();
   };
+  // The network is back: the server is tried at once, not at the next retry.
+  window.addEventListener('online', () => {
+    if (serverWorkspace.getSnapshot().offline) void serverWorkspace.reconnect();
+  });
   window.addEventListener('focus', comeBack);
   document.addEventListener('visibilitychange', comeBack);
 }

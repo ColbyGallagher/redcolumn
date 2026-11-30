@@ -4,6 +4,7 @@ import { FolderIcon, PlusIcon, StudioHeader } from '../components/studio/chrome'
 import type { ServerModeConfig } from '../connect/config';
 import '../connect/connect.css';
 import { CreateProjectForm } from './CreateProjectForm';
+import { OfflineNotice } from './OfflineNotice';
 import { projectRoleLabel } from './ProjectMembersPanel';
 import { describeListError, NO_UNSENT_WORK, signOutAllowed, type UnsentWork } from './serverText';
 import { OVERVIEW, projectView, viewKey } from './serverViews';
@@ -33,7 +34,7 @@ function GridIcon() {
  * document.
  */
 export function ServerProjects({ config, workspace = serverWorkspace, unsentChanges }: ServerProjectsProps) {
-  const { phase, user, list, listing, listError, views } = useServerWorkspace(workspace);
+  const { phase, user, list, listing, listError, views, offline } = useServerWorkspace(workspace);
   const [creating, setCreating] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   /** Signed out with the button here, which goes with the session. */
@@ -77,6 +78,7 @@ export function ServerProjects({ config, workspace = serverWorkspace, unsentChan
               aria-label={msg('New project')}
               title={msg('New project')}
               aria-expanded={creating}
+              disabled={!!offline}
               onClick={() => setCreating((v) => !v)}
             >
               <PlusIcon />
@@ -106,6 +108,7 @@ export function ServerProjects({ config, workspace = serverWorkspace, unsentChan
                 {msg('Sign out')}
               </button>
             </div>
+            <OfflineNotice workspace={workspace} />
             {!!listError && (
               <div className="connect-error server-projects-error" role="alert">
                 {describeListError(listError)}

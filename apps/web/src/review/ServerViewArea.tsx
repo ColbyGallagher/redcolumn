@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, type KeyboardEvent } from 'react';
 import type { ServerModeConfig } from '../connect/config';
 import '../connect/connect.css';
 import type { RevisionTarget } from './documentsApi';
+import { OfflineNotice } from './OfflineNotice';
 import { ProjectHome } from './ProjectHome';
 import { ProjectsOverview } from './ProjectsOverview';
 import { viewTitle } from './serverText';
@@ -45,6 +46,7 @@ export function ServerViewArea({ config, view, tabbedFileIds, onOpenRevision, wo
   return (
     <section ref={area} className="server-view" tabIndex={-1} aria-labelledby={headingId} onKeyDown={keepPageKeys}>
       <div className="server-view-body">
+        <OfflineNotice workspace={workspace} />
         {phase === 'signed-in' && user ? (
           // Keyed by person, so nothing read for one is shown to another.
           view.kind === 'projects' ? (
