@@ -214,7 +214,7 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
 
   /** An operation as a client other than the app's might send it, to the stream its kind belongs to. */
   const rawOp = (fixture: DocumentFixture, type: Operation['type'], entityId: string, payload: unknown, basedOn?: Record<string, number | string>) => {
-    const streamId = type.startsWith('issue.') || type === 'status.transition' ? fixture.projectId : fixture.documentId;
+    const streamId = type.startsWith('issue.') || type.startsWith('response.') || type === 'status.transition' ? fixture.projectId : fixture.documentId;
     return { opId: randomUUID(), schemaVersion: PROTOCOL_VERSION, streamId, type, entityId, payload, ...(basedOn ? { basedOn } : {}) } as Operation;
   };
 
@@ -2166,6 +2166,313 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
     assert.equal(res.status, 200);
     await waitFor(() => heard.length === 1, 'the new role');
     assert.deepEqual(heard[0], ['viewer', { changeStatus: false, tick: false, close: 'none' }]);
+  });
+
+  describe('responses and history', () => {
+    /** A markup raised as an issue by Ada, with its issue's id. */
+    async function raised(a: Client, who: Person) {
+      const markup = rectangle(who.user.name);
+      a.doc.add(markup);
+      a.doc.update(markup.id, { status: 'open' });
+      await waitFor(() => settled(a) && a.doc.get(markup.id)?.seq !== undefined, 'the issue');
+      return { markup, issueId: a.doc.issueFor(markup.id)!.id };
+    }
+    const reply = (author: string, text: string, parentId?: string) => ({
+      id: randomUUID(),
+      author,
+      text,
+      createdAt: Date.now(),
+      ...(parentId ? { parentId } : {}),
+    });
+    const respond = (fixture: DocumentFixture, issueId: string, body: string, extra: Record<string, unknown> = {}) =>
+      rawOp(fixture, 'response.create', randomUUID(), { parent: { kind: 'issue', id: issueId }, kind: 'reply', body, ...extra });
+    const storedResponses = () => dbHandle.db.selectFrom('responses').selectAll().orderBy('created_at', 'asc').execute();
+    /** What a query with no conditions of its own returns, read as that person. */
+    const countsFor = async (userId: string, projectId: string) => {
+      const client = await dbHandle.pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query(`SELECT set_config('app.user_id', $1, true)`, [userId]);
+        await client.query(`SET LOCAL ROLE ${READER_ROLE}`);
+        const count = async (sqlText: string) => (await client.query(sqlText, [projectId])).rowCount;
+        return [
+          await count(`SELECT 1 FROM responses WHERE project_id = $1`),
+          await count(`SELECT 1 FROM events WHERE stream_id = $1 AND op_type LIKE 'response.%'`),
+        ];
+      } finally {
+        await client.query('ROLLBACK').catch(() => undefined);
+        client.release();
+      }
+    };
+    interface HistoryBody {
+      entries?: { type: string; actor: { name: string | null }; markupId: string | null; issueId: string | null; detail: Record<string, unknown> }[];
+      truncated?: boolean;
+    }
+    const history = async (who: Person, fixture: DocumentFixture, query = '') => {
+      const res = await api(who, `/api/projects/${fixture.projectId}/documents/${fixture.documentId}/history${query}`);
+      return { status: res.status, body: (await res.json()) as HistoryBody };
+    };
+
+    it('saves a reply as a response to the markup issue, and shows it to everyone who may see the issue', async () => {
+      const { ada, ben, fixture } = await team();
+      const a = await openClient(ada, fixture);
+      const b = await openClient(ben, fixture);
+      const markup = rectangle(ada.user.name);
+      a.doc.add(markup);
+      const first = reply(ada.user.name, 'Which bolt?');
+      a.doc.addReply(markup.id, first);
+      await waitFor(() => settled(a) && a.doc.get(markup.id)?.seq === 1, 'the reply to be saved');
+      await waitFor(() => b.doc.get(markup.id)?.replies?.length === 1, 'Ben to see the reply');
+
+      const [issue] = await storedIssues();
+      const [row] = await storedResponses();
+      assert.deepEqual(
+        [row!.id, row!.issue_id, row!.markup_id, row!.parent_response_id, row!.kind, row!.owner_user_id, row!.origin_lane_id, row!.project_id],
+        [first.id, issue!.id, null, null, 'reply', ada.user.id, fixture.laneId, fixture.projectId],
+      );
+      assert.equal((row!.record_json as { body: string }).body, 'Which bolt?');
+      // The first reply raised the issue, in one write with it, on the project's stream.
+      assert.deepEqual(
+        (await streamOps(fixture.projectId)).filter((op) => op !== 'issue.number'),
+        ['issue.create', 'response.create'],
+      );
+      assert.deepEqual(await streamOps(fixture.documentId), ['markup.create', 'placement.create']);
+
+      // Ben answers it, then edits his answer.
+      const second = reply(ben.user.name, 'M20 grade 8.8', first.id);
+      b.doc.addReply(markup.id, second);
+      await waitFor(() => settled(b) && a.doc.get(markup.id)?.replies?.length === 2, 'Ada to see the answer');
+      b.doc.editReply(markup.id, second.id, 'M20 grade 10.9');
+      await waitFor(() => settled(b) && a.doc.get(markup.id)?.replies?.[1]?.text === 'M20 grade 10.9', 'Ada to see the edit');
+      assert.deepEqual(
+        a.doc.get(markup.id)!.replies!.map((r) => [r.id, r.author, r.parentId ?? null]),
+        [
+          [first.id, ada.user.id, null],
+          [second.id, ben.user.id, first.id],
+        ],
+      );
+      assert.equal(a.doc.sync.inbox.length + b.doc.sync.inbox.length, 0);
+
+      // Each version has audience rows, as an issue's does.
+      const versions = await dbHandle.db
+        .selectFrom('item_versions')
+        .select(['item_id', 'version_rev'])
+        .where('item_kind', '=', 'response')
+        .execute();
+      assert.equal(versions.length, 3);
+      const access = await dbHandle.db.selectFrom('item_access').select('lane_id').where('item_kind', '=', 'response').execute();
+      assert.ok(access.length >= 3 && access.every((r) => r.lane_id === fixture.laneId));
+
+      // A reply deleted by someone allowed to takes the replies under it, for everyone.
+      a.doc.deleteReply(markup.id, first.id);
+      await waitFor(() => settled(a) && b.doc.get(markup.id)?.replies === undefined, 'both replies to be gone');
+      assert.deepEqual((await storedResponses()).map((r) => r.deleted), [true, true]);
+    });
+
+    it('adds a reply again to the issue someone else raised first', async () => {
+      const { ada, ben, fixture } = await team();
+      const a = await openClient(ada, fixture);
+      const b = await openClient(ben, fixture);
+      const markup = rectangle(ada.user.name);
+      a.doc.add(markup);
+      await waitFor(() => settled(a) && !!b.doc.get(markup.id), 'Ben to see the markup');
+      // Ben replies without an issue to answer, and Ada raises it before his reply arrives.
+      await b.doc.disconnect();
+      const note = reply(ben.user.name, 'Seen, will fix');
+      b.doc.addReply(markup.id, note);
+      a.doc.update(markup.id, { status: 'open' });
+      await waitFor(() => settled(a) && !!a.doc.issueFor(markup.id), 'Ada’s issue');
+      await b.doc.connect();
+      await waitFor(() => settled(b) && b.doc.sync.inbox.length === 1, 'the reply to be refused');
+      assert.equal(b.doc.sync.inbox[0]!.reason.code, 'conflict');
+      assert.equal((await storedResponses()).length, 0);
+
+      assert.equal(b.doc.sync.retryInboxAsNew(b.doc.sync.inbox[0]!.id), true);
+      await waitFor(() => settled(b) && b.doc.sync.inbox.length === 0 && a.doc.get(markup.id)?.replies?.length === 1, 'the reply to be saved');
+      const [issue, ...rest] = await storedIssues();
+      assert.equal(rest.length, 0);
+      assert.deepEqual((await storedResponses()).map((r) => [r.id, r.issue_id, r.owner_user_id]), [[note.id, issue!.id, ben.user.id]]);
+    });
+
+    it('lets a reviewer change only their own replies, and an admin anyone', async () => {
+      const { ada, ben, fixture } = await team();
+      const a = await openClient(ada, fixture);
+      const { issueId } = await raised(a, ada);
+      const byAda = respond(fixture, issueId, 'Ada answer');
+      assert.ok((await submit(ada, byAda)).ok);
+      const byBen = respond(fixture, issueId, 'Ben answer');
+      assert.ok((await submit(ben, byBen)).ok);
+
+      const edit = (id: string, body: string) => rawOp(fixture, 'response.patch', id, { body }, { body: 0 });
+      assert.equal((await refusal(ben, edit(byAda.entityId, 'Rewritten')))!.code, 'forbidden');
+      assert.equal((await refusal(ben, rawOp(fixture, 'response.delete', byAda.entityId, {})))!.code, 'forbidden');
+      assert.ok((await submit(ada, edit(byBen.entityId, 'Corrected by Ada'))).ok);
+      assert.equal((await refusal(ben, edit(byBen.entityId, 'Stale wording')))!.code, 'conflict');
+      assert.ok((await submit(ben, rawOp(fixture, 'response.delete', byBen.entityId, {}))).ok);
+      assert.equal((await refusal(ben, edit(byBen.entityId, 'After deleting')))!.code, 'deleted');
+      assert.ok((await submit(ben, rawOp(fixture, 'response.restore', byBen.entityId, {}))).ok);
+    });
+
+    it('keeps a responder from closing the issue when the closing list says so, even after deleting the response', async () => {
+      const { ada, fixture } = await team();
+      const { db } = dbHandle;
+      const abe = await person('Abe Admin');
+      await addMember(db, fixture, abe.user.id, 'project_admin');
+      await db
+        .updateTable('scopes')
+        .set({ closing_json: JSON.stringify({ allowedClosers: [{ kind: 'role', role: 'project_admin' }], closerNotResponder: true }) })
+        .where('id', '=', fixture.scopeId)
+        .execute();
+      const a = await openClient(ada, fixture);
+      const { issueId } = await raised(a, ada);
+      const close = () => rawOp(fixture, 'status.transition', randomUUID(), { issueId, from: 'open', to: 'closed', revisionSeenId: fixture.revisionId });
+
+      // Before anyone responds, either admin may close.
+      const answer = respond(fixture, issueId, 'Checked on site');
+      assert.ok((await submit(ada, answer)).ok);
+      assert.equal((await refusal(ada, close()))!.code, 'forbidden');
+      // Taking the response back does not make the responder a closer.
+      assert.ok((await submit(ada, rawOp(fixture, 'response.delete', answer.entityId, {}))).ok);
+      assert.equal((await refusal(ada, close()))!.code, 'forbidden');
+      assert.ok((await submit(abe, close())).ok);
+    });
+
+    it('checks what a modified client could send about responses', async () => {
+      const { ada, fixture } = await team();
+      const vic = await person('Vic Viewer');
+      await addMember(dbHandle.db, fixture, vic.user.id, 'viewer');
+      const outsider = await person('Olive Outsider');
+      const elsewhere = await createDocumentFixture(dbHandle.db, outsider.user);
+      const a = await openClient(ada, fixture);
+      const o = await openClient(outsider, elsewhere);
+      const { markup, issueId } = await raised(a, ada);
+      const other = await raised(o, outsider);
+
+      // Not for a viewer, a stranger, or an issue that is not in the project the stream belongs to.
+      assert.equal((await refusal(vic, respond(fixture, issueId, 'Hello')))!.code, 'forbidden');
+      assert.equal((await refusal(outsider, respond(fixture, issueId, 'Hello')))!.code, 'forbidden');
+      assert.equal((await refusal(ada, respond(fixture, other.issueId, 'Hello')))!.code, 'not_found');
+      assert.equal((await refusal(ada, respond(fixture, randomUUID(), 'Hello')))!.code, 'not_found');
+      // A response answers an issue, not a markup, and belongs to the project's stream.
+      const toMarkup = rawOp(fixture, 'response.create', randomUUID(), { parent: { kind: 'markup', id: markup.id }, kind: 'reply', body: 'Hello' });
+      assert.equal((await refusal(ada, toMarkup))!.code, 'invalid');
+      const misplaced = { ...respond(fixture, issueId, 'Hello'), streamId: fixture.documentId } as Operation;
+      assert.equal((await refusal(ada, misplaced))!.code, 'unsupported_operation');
+      // Only to a reply on the same issue, and to one that exists.
+      const second = await raised(a, ada);
+      const onSecond = respond(fixture, second.issueId, 'Elsewhere');
+      assert.ok((await submit(ada, onSecond)).ok);
+      assert.equal((await refusal(ada, respond(fixture, issueId, 'Wrong thread', { inReplyTo: onSecond.entityId })))!.code, 'invalid');
+      assert.equal((await refusal(ada, respond(fixture, issueId, 'Nothing there', { inReplyTo: randomUUID() })))!.code, 'not_found');
+      // A response id another project uses is not usable, and does not say why.
+      const theirs = reply(outsider.user.name, 'Their reply');
+      o.doc.addReply(other.markup.id, theirs);
+      await waitFor(() => settled(o), 'the stranger reply');
+      const reused = rawOp(fixture, 'response.create', theirs.id, { parent: { kind: 'issue', id: issueId }, kind: 'reply', body: 'Mine' });
+      assert.deepEqual(await refusal(ada, reused), { code: 'invalid', message: 'The server could not accept this operation' });
+      // Nor can someone read or change it from this project.
+      assert.equal((await refusal(ada, rawOp(fixture, 'response.patch', theirs.id, { body: 'Mine now' }, { body: 0 })))!.code, 'not_found');
+      assert.equal((await refusal(ada, rawOp(fixture, 'response.delete', theirs.id, {})))!.code, 'not_found');
+      assert.equal((await storedResponses()).length, 2);
+    });
+
+    it('shows a response only to those whose lane can see it', async () => {
+      const { ada, ben, fixture } = await team();
+      const { db } = dbHandle;
+      const outsider = await person('Olive Outsider');
+      await createDocumentFixture(db, outsider.user);
+      const cy = await person('Cy Checker');
+      await addMember(db, fixture, cy.user.id, 'reviewer');
+      // A second lane, with only Cy in it, takes the response away from the first.
+      const walled = randomUUID();
+      await db
+        .insertInto('lanes')
+        .values({ id: walled, project_id: fixture.projectId, scope_id: fixture.scopeId, name: 'Checkers', position: 1, default_draft_visibility: 'lane', party_visibility_mode: 'open', lead_party_id: null })
+        .execute();
+      await db.insertInto('lane_members').values({ lane_id: walled, subject_kind: 'user', subject_id: cy.user.id }).execute();
+      await db.deleteFrom('lane_members').where('lane_id', '=', fixture.laneId).where('subject_id', '=', cy.user.id).execute();
+
+      const a = await openClient(ada, fixture);
+      const { markup, issueId } = await raised(a, ada);
+      a.doc.addReply(markup.id, reply(ada.user.name, 'Internal note'));
+      await waitFor(() => settled(a) && a.doc.get(markup.id)?.replies?.length === 1, 'the reply');
+      await db.updateTable('item_access').set({ lane_id: walled }).where('item_kind', '=', 'response').execute();
+      await db
+        .insertInto('item_access')
+        .values([
+          { item_kind: 'issue', item_id: issueId, version_rev: 1, lane_id: walled, kind: 'released', owner_party_id: null },
+          { item_kind: 'markup', item_id: markup.id, version_rev: 1, lane_id: walled, kind: 'released', owner_party_id: null },
+        ])
+        .onConflict((oc) => oc.doNothing())
+        .execute();
+
+      // Nobody in the first lane has it, the stranger has nothing at all, and Cy's lane has it.
+      assert.deepEqual(await countsFor(ada.user.id, fixture.projectId), [0, 0]);
+      assert.deepEqual(await countsFor(ben.user.id, fixture.projectId), [0, 0]);
+      assert.deepEqual(await countsFor(outsider.user.id, fixture.projectId), [0, 0]);
+      assert.deepEqual(await countsFor(cy.user.id, fixture.projectId), [1, 1]);
+
+      const snapshotOf = async (who: Person) => {
+        const read = await readFeed(db, who.user.id, fixture.documentId, null);
+        return read.kind === 'snapshot' ? Object.keys(read.state.responses).length : read.kind;
+      };
+      assert.equal(await snapshotOf(ada), 0);
+      assert.equal(await snapshotOf(outsider), 'denied');
+      assert.equal((await history(ada, fixture)).body.entries!.some((e) => e.type.startsWith('response.')), false);
+      assert.equal((await history(outsider, fixture)).status, 404);
+    });
+
+    it('lists the history of a document for those who may see it', async () => {
+      const { ada, ben, fixture } = await team();
+      const vic = await person('Vic Viewer');
+      await addMember(dbHandle.db, fixture, vic.user.id, 'viewer');
+      const outsider = await person('Olive Outsider');
+      await createDocumentFixture(dbHandle.db, outsider.user);
+      const a = await openClient(ada, fixture);
+      const b = await openClient(ben, fixture);
+      const { markup, issueId } = await raised(a, ada);
+      await waitFor(() => !!b.doc.issueFor(markup.id), 'Ben to see the issue');
+      const note = reply(ben.user.name, 'See the bracket detail');
+      b.doc.addReply(markup.id, note);
+      await waitFor(() => settled(b), 'the reply of Ben');
+      const quiet = rectangle(ada.user.name);
+      a.doc.add(quiet);
+      await waitFor(() => settled(a), 'the second markup');
+      a.doc.update(markup.id, { status: 'actioned' });
+      await waitFor(() => settled(a), 'the status');
+      b.doc.editReply(markup.id, note.id, 'See the bracket detail on S-201');
+      await waitFor(() => settled(b), 'the edit');
+
+      const all = await history(vic, fixture);
+      assert.equal(all.status, 200);
+      const types = all.body.entries!.map((e) => e.type);
+      // Newest first.
+      assert.equal(types[0], 'response.patch');
+      for (const type of ['markup.create', 'placement.create', 'issue.create', 'issue.number', 'status.transition', 'response.create', 'response.patch']) {
+        assert.ok(types.includes(type), type);
+      }
+      const made = all.body.entries!.find((e) => e.type === 'response.create')!;
+      assert.deepEqual([made.actor.name, made.issueId, made.detail.body], [ben.user.name, issueId, 'See the bracket detail']);
+      assert.equal(all.body.entries!.find((e) => e.type === 'response.patch')!.issueId, issueId);
+      assert.equal(all.body.truncated, false);
+      // No stream positions leave the server.
+      assert.ok(all.body.entries!.every((e) => !('seq' in e)));
+
+      // One markup's history leaves out the other's, and what is about its issue is kept.
+      const one = await history(ada, fixture, `?markupId=${encodeURIComponent(markup.id)}`);
+      assert.ok(one.body.entries!.every((e) => e.markupId === null || e.markupId === markup.id));
+      assert.ok(one.body.entries!.some((e) => e.type === 'response.create'));
+      const other = await history(ada, fixture, `?markupId=${encodeURIComponent(quiet.id)}`);
+      assert.deepEqual(other.body.entries!.map((e) => e.type).sort(), ['markup.create', 'placement.create']);
+
+      // Not for a stranger, someone signed out, another project's document, or a markup id that is too long.
+      assert.equal((await history(outsider, fixture)).status, 404);
+      const anonymous = await fetch(`${baseUrl}/api/projects/${fixture.projectId}/documents/${fixture.documentId}/history`);
+      assert.equal(anonymous.status, 401);
+      const mismatched = await api(ada, `/api/projects/${randomUUID()}/documents/${fixture.documentId}/history`);
+      assert.equal(mismatched.status, 404);
+      assert.equal((await history(ada, fixture, `?markupId=${'x'.repeat(201)}`)).status, 400);
+    });
   });
 
   it('seals a cursor for one user and document, the same length wherever it points', () => {

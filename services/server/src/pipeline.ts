@@ -19,6 +19,7 @@ import {
   type Placement,
   type RecordKind,
   type Rejection,
+  type Response,
   type StatusDef,
   type StatusEvent,
 } from '@nb/ops';
@@ -37,10 +38,13 @@ import {
   loadIssueRows,
   loadMarkupRows,
   loadProjectStatuses,
+  loadResponders,
+  loadResponseRows,
   markupsNamed,
   namesForeignRevision,
   newItemRow,
   resolveProjectAccess,
+  responseProblem,
   revisionsSeen,
   versionAfter,
   writeItemVersion,
@@ -109,6 +113,10 @@ const STREAM_OPS: ReadonlyMap<Operation['type'], StreamKind> = new Map([
   ['issue.link', 'project'],
   ['issue.unlink', 'project'],
   ['status.transition', 'project'],
+  ['response.create', 'project'],
+  ['response.patch', 'project'],
+  ['response.delete', 'project'],
+  ['response.restore', 'project'],
 ]);
 
 const unsupported = (type: string): PipelineRejection => ({
@@ -150,7 +158,7 @@ function extractRawOpId(raw: unknown): string | null {
 
 const OP_ID_CONFLICT_MESSAGE = 'Operation id was already used for a different operation';
 
-type ForeignKind = 'markup' | 'placement' | 'issue' | 'statusEvent';
+type ForeignKind = 'markup' | 'placement' | 'issue' | 'statusEvent' | 'response';
 
 /**
  * Record ids are global, but each row belongs to one stream. A write that would land on a row owned
@@ -169,7 +177,13 @@ class ForeignEntityError extends Error {
 }
 
 /** Unique indexes on ids. Two streams racing on one op, issue or status event id fail on one of these. */
-const RACED_UNIQUE_CONSTRAINTS = new Set(['op_results_pkey', 'events_op_id_key', 'issues_pkey', 'status_events_pkey']);
+const RACED_UNIQUE_CONSTRAINTS = new Set([
+  'op_results_pkey',
+  'events_op_id_key',
+  'issues_pkey',
+  'status_events_pkey',
+  'responses_pkey',
+]);
 
 function isRetryableTxError(err: unknown): boolean {
   if (err instanceof ForeignEntityError) return true;
@@ -196,7 +210,9 @@ async function findForeignCreate(
           ? 'issue'
           : op.type === 'status.transition'
             ? 'statusEvent'
-            : null;
+            : op.type === 'response.create'
+              ? 'response'
+              : null;
   const markupIds = ops.filter((op) => op.type === 'markup.create').map((op) => op.entityId);
   const placementIds = ops.filter((op) => op.type === 'placement.create').map((op) => op.entityId);
   const foreign = new Set<string>();
@@ -238,6 +254,16 @@ async function findForeignCreate(
       .where('project_id', '<>', streamId)
       .execute();
     for (const row of rows) foreign.add(`statusEvent:${row.id}`);
+  }
+  const responseIds = ops.filter((op) => op.type === 'response.create').map((op) => op.entityId);
+  if (responseIds.length > 0) {
+    const rows = await trx
+      .selectFrom('responses')
+      .select('id')
+      .where('id', 'in', responseIds)
+      .where('project_id', '<>', streamId)
+      .execute();
+    for (const row of rows) foreign.add(`response:${row.id}`);
   }
   if (foreign.size === 0) return null;
   for (let index = 0; index < ops.length; index++) {
@@ -347,6 +373,8 @@ async function evaluateWrite(
   const versions: (ItemVersion | null)[] = [];
   let next = state;
   for (const [index, op] of ops.entries()) {
+    const unanswerable = responseProblem(op);
+    if (unanswerable) return { ok: false, index, rejection: unanswerable };
     const decision = authorizeStreamOp(access, write.statuses, op, next, rows, documentOf);
     if (!decision.ok) {
       const { reason } = decision;
@@ -374,6 +402,7 @@ async function evaluateWrite(
     next = applied.state;
     if (op.type === 'markup.create') rows.markups.set(op.entityId, newItemRow(access));
     if (op.type === 'issue.create') rows.issues.set(op.entityId, newItemRow(access));
+    if (op.type === 'response.create') rows.responses.set(op.entityId, newItemRow(access));
     versions.push(versionAfter(access, op, next, rows, documentOf));
   }
   return { ok: true, versions };
@@ -383,6 +412,8 @@ async function loadWriteRows(trx: Transaction<Database>, write: StreamWrite, sta
   write.rows = {
     markups: await loadMarkupRows(trx, Object.keys(state.markups)),
     issues: await loadIssueRows(trx, write.access, Object.keys(state.issues)),
+    responses: await loadResponseRows(trx, write.access, Object.keys(state.responses)),
+    responders: await loadResponders(trx, write.access.projectId, Object.keys(state.issues)),
   };
 }
 
@@ -654,12 +685,30 @@ async function loadProjectState(
 ): Promise<LoadedState> {
   const issueIds = new Set<string>();
   const eventIds = new Set<string>();
+  const responseIds = new Set<string>();
   const linking = new Set(ops.flatMap(markupsNamed));
 
   for (const op of ops) {
     for (const dep of dependencies(op)) {
       if (dep.kind === 'issue' || dep.kind === 'laneStatus') issueIds.add(dep.id);
       if (dep.kind === 'statusEvent') eventIds.add(dep.id);
+      if (dep.kind === 'response') responseIds.add(dep.id);
+    }
+  }
+
+  // The responses an operation reads, and the issues they answer: whether it may be done depends on them.
+  const responses: Record<string, Response> = {};
+  if (responseIds.size > 0) {
+    const rows = await trx
+      .selectFrom('responses')
+      .select(['id', 'record_json'])
+      .where('project_id', '=', projectId)
+      .where('id', 'in', [...responseIds])
+      .execute();
+    for (const row of rows) {
+      const record = row.record_json as Response;
+      responses[row.id] = record;
+      if (record.parent.kind === 'issue') issueIds.add(record.parent.id);
     }
   }
 
@@ -725,7 +774,7 @@ async function loadProjectState(
     }
   }
 
-  return { state: { ...emptyState(), markups, issues, laneStatus, statusEvents }, markupDocuments };
+  return { state: { ...emptyState(), markups, issues, responses, laneStatus, statusEvents }, markupDocuments };
 }
 
 /** The records an operation reads, from the stream it is for. */
@@ -804,6 +853,54 @@ async function persistIssue(
   }
 }
 
+/** Writes a response. A new one is stored with the scope of the issue it answers; a changed one keeps its row's. */
+async function persistResponse(
+  trx: Transaction<Database>,
+  write: StreamWrite,
+  state: OpsState,
+  record: Response,
+  existed: boolean,
+  nowDate: Date,
+): Promise<void> {
+  const current = {
+    rev: record.rev,
+    deleted: record.deleted,
+    record_json: sql`${JSON.stringify(record)}::jsonb`,
+    updated_at: nowDate,
+  };
+  if (existed) {
+    await trx
+      .updateTable('responses')
+      .set(current)
+      .where('id', '=', record.id)
+      .where('project_id', '=', write.access.projectId)
+      .execute();
+    return;
+  }
+  const issue = Object.hasOwn(state.issues, record.parent.id) ? state.issues[record.parent.id] : undefined;
+  if (!issue) throw new Error(`Response "${record.id}" answers an issue that was not loaded`);
+  const result = await trx
+    .insertInto('responses')
+    .values({
+      ...current,
+      id: record.id,
+      project_id: write.access.projectId,
+      scope_id: issue.scopeId,
+      origin_lane_id: write.rows.responses.get(record.id)?.originLaneId ?? write.access.laneId,
+      issue_id: issue.id,
+      markup_id: null,
+      parent_response_id: record.inReplyTo,
+      kind: record.kind,
+      owner_user_id: record.owner.userId,
+      owner_party_id: record.owner.partyId,
+      owner_group_id: record.owner.groupId,
+      client_time: record.clientTime === null ? null : new Date(record.clientTime),
+    })
+    .onConflict((oc) => oc.column('id').doNothing())
+    .executeTakeFirst();
+  if (!result.numInsertedOrUpdatedRows) throw new ForeignEntityError('response', record.id);
+}
+
 /** Writes what a change left in `state`. `before` is what was loaded, to tell new records from changed ones. */
 async function persistChanges(
   trx: Transaction<Database>,
@@ -845,6 +942,9 @@ async function persistChanges(
           received_at: new Date(event.at),
         })
         .execute();
+    } else if (change.kind === 'response') {
+      const record = Object.hasOwn(state.responses, change.id) ? state.responses[change.id] : undefined;
+      if (record && write) await persistResponse(trx, write, state, record, Object.hasOwn(before.responses, change.id), nowDate);
     } else if (change.kind === 'laneStatus') {
       if (!write) continue;
       for (const [laneId, lane] of Object.entries(state.laneStatus[change.id] ?? {})) {

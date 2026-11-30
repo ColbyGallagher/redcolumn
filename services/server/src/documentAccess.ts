@@ -10,6 +10,7 @@ import {
   type OpsState,
   type Placement,
   type Rejection,
+  type Response,
   type StatusDef,
   type StatusEvent,
 } from '@nb/ops';
@@ -247,9 +248,12 @@ export interface StoredItemRow {
 export interface ItemRows {
   markups: Map<string, StoredItemRow>;
   issues: Map<string, StoredItemRow>;
+  responses: Map<string, StoredItemRow>;
+  /** Per issue, everyone who has made a response to it, deleted ones included. */
+  responders: Map<string, string[]>;
 }
 
-export const emptyItemRows = (): ItemRows => ({ markups: new Map(), issues: new Map() });
+export const emptyItemRows = (): ItemRows => ({ markups: new Map(), issues: new Map(), responses: new Map(), responders: new Map() });
 
 /**
  * The stored sharing state of the markups loaded for an operation, by markup id. The caller has
@@ -284,6 +288,40 @@ export async function loadIssueRows(db: Db, access: ProjectAccess, issueIds: rea
     .select(['id', 'origin_lane_id'])
     .where('project_id', '=', access.projectId)
     .where('id', 'in', [...issueIds])
+    .execute();
+  for (const row of rows) {
+    out.set(row.id, { originLaneId: row.origin_lane_id, draftVisibility: access.draftVisibility, released: access.autoRelease });
+  }
+  return out;
+}
+
+/**
+ * Who has responded to each issue. A closing list that excludes responders needs it whole, so it is
+ * read from every response, whether or not the one being written is among those loaded.
+ */
+export async function loadResponders(db: Db, projectId: string, issueIds: readonly string[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (!issueIds.length) return out;
+  const rows = await db
+    .selectFrom('responses')
+    .select(['issue_id', 'owner_user_id'])
+    .distinct()
+    .where('project_id', '=', projectId)
+    .where('issue_id', 'in', [...issueIds])
+    .execute();
+  for (const row of rows) if (row.issue_id) out.set(row.issue_id, [...(out.get(row.issue_id) ?? []), row.owner_user_id]);
+  return out;
+}
+
+/** The same for responses, which follow the scope's rules as issues do. */
+export async function loadResponseRows(db: Db, access: ProjectAccess, responseIds: readonly string[]): Promise<Map<string, StoredItemRow>> {
+  const out = new Map<string, StoredItemRow>();
+  if (!responseIds.length) return out;
+  const rows = await db
+    .selectFrom('responses')
+    .select(['id', 'origin_lane_id'])
+    .where('project_id', '=', access.projectId)
+    .where('id', 'in', [...responseIds])
     .execute();
   for (const row of rows) {
     out.set(row.id, { originLaneId: row.origin_lane_id, draftVisibility: access.draftVisibility, released: access.autoRelease });
@@ -353,6 +391,13 @@ const issueSource = (issue: Issue, documentOf: DocumentOf): ItemSource => ({
   authorUserId: issue.raisedBy.userId,
   documentId: documentOfIssue(issue, documentOf),
 });
+/** A response belongs to the scope of the issue it answers, and is about that issue's document. */
+const responseSource = (response: Response, issue: Issue, documentOf: DocumentOf): ItemSource => ({
+  ...response,
+  kind: 'response',
+  scopeId: issue.scopeId,
+  documentId: documentOfIssue(issue, documentOf),
+});
 const statusEventSource = (event: StatusEvent, issue: Issue, documentOf: DocumentOf): ItemSource => ({
   kind: 'statusEvent',
   id: event.id,
@@ -379,10 +424,19 @@ function policyState(access: ProjectAccess, state: OpsState, rows: ItemRows, doc
   for (const issue of Object.values(state.issues)) {
     const row = rows.issues.get(issue.id);
     if (!row) continue;
+    // Those stored, and those of this write, which may have made the first response.
+    const responders = new Set(rows.responders.get(issue.id));
+    for (const response of Object.values(state.responses)) if (response.parent.id === issue.id) responders.add(response.owner.userId);
     meta[itemKey('issue', issue.id)] = {
       ...metaFor(access, issueSource(issue, documentOf), row),
       initialStatus: state.laneStatus[issue.id]?.[access.laneId]?.status ?? null,
+      responderUserIds: [...responders],
     };
+  }
+  for (const response of Object.values(state.responses)) {
+    const row = rows.responses.get(response.id);
+    const issue = response.parent.kind === 'issue' && Object.hasOwn(state.issues, response.parent.id) ? state.issues[response.parent.id] : undefined;
+    if (row && issue) meta[itemKey('response', response.id)] = metaFor(access, responseSource(response, issue, documentOf), row);
   }
   return { ops: state, meta, versions: {}, nextIssueNumber: 1 };
 }
@@ -450,12 +504,12 @@ export const newItemRow = (access: ProjectAccess): StoredItemRow => ({
 });
 
 /** The records a project's streams keep versions of. */
-export type VersionedKind = 'markup' | 'placement' | 'issue' | 'statusEvent';
+export type VersionedKind = 'markup' | 'placement' | 'issue' | 'statusEvent' | 'response';
 
 /** One accepted version of an item, made or changed by one operation. */
 export interface ItemVersion {
   kind: VersionedKind;
-  record: MarkupRecord | Placement | Issue | StatusEvent;
+  record: MarkupRecord | Placement | Issue | StatusEvent | Response;
   source: ItemSource;
   row: StoredItemRow;
 }
@@ -495,6 +549,13 @@ export function versionAfter(
       const event = own(state.statusEvents, op.entityId);
       const issue = event && own(state.issues, event.issueId);
       return event && issue ? version(event, statusEventSource(event, issue, documentOf), rows.issues.get(issue.id)) : null;
+    }
+    case 'response': {
+      const response = own(state.responses, op.entityId);
+      const issue = response && response.parent.kind === 'issue' ? own(state.issues, response.parent.id) : undefined;
+      return response && issue
+        ? version(response, responseSource(response, issue, documentOf), rows.responses.get(response.id))
+        : null;
     }
     default:
       return null;
@@ -642,6 +703,18 @@ export function addsSecondPlacement(op: Operation, state: OpsState): boolean {
   return Object.values(state.placements).some(
     (p) => !p.deleted && p.id !== op.entityId && p.markupId === markupId && p.revisionId === revisionId,
   );
+}
+
+/**
+ * Why a response may not be made, or null when it may. On a server a response answers an issue, and
+ * the issue is raised for a markup when the first one is made, so every response is found through
+ * the markup's issue however it is shown.
+ */
+export function responseProblem(op: Operation): Rejection | null {
+  if (op.type === 'response.create' && op.payload.parent.kind !== 'issue') {
+    return { code: 'invalid', message: 'A response answers an issue' };
+  }
+  return null;
 }
 
 /** The markups an operation links an issue to. */

@@ -7,6 +7,7 @@ import {
   type MarkupRecord,
   type OpsState,
   type Placement,
+  type Response,
   type StatusEvent,
 } from '@nb/ops';
 import { sql, type Kysely, type Transaction } from 'kysely';
@@ -95,6 +96,12 @@ async function readAsReader(trx: Transaction<Database>): Promise<void> {
   await sql`SET LOCAL ROLE ${sql.raw(READER_ROLE)}`.execute(trx);
 }
 
+/** Names `userId` for the rest of `trx` and reads as the reader role, so row-level security decides what is returned. */
+export async function readAsUser(trx: Transaction<Database>, userId: string): Promise<void> {
+  await sql`SELECT set_config('app.user_id', ${userId}, true)`.execute(trx);
+  await readAsReader(trx);
+}
+
 async function headOf(trx: Transaction<Database>, streamId: string): Promise<number> {
   const row = await trx.selectFrom('streams').select('seq').where('id', '=', streamId).executeTakeFirst();
   return row ? Number(row.seq) : 0;
@@ -129,13 +136,20 @@ export type FeedRead =
   | { kind: 'snapshot'; access: DocumentAccess; head: FeedPosition; state: OpsState; appliedOpIds: string[] };
 
 /** The issues linked to the document's markups, as a subquery. Row-level security filters it. */
-function issuesOfDocument(trx: Transaction<Database>, documentId: string) {
+export function issuesOfDocument(trx: Transaction<Database>, documentId: string) {
   return trx
     .selectFrom('issue_links')
     .innerJoin('markups', 'markups.id', 'issue_links.markup_id')
     .select('issue_links.issue_id')
     .where('markups.stream_id', '=', documentId);
 }
+
+/** The issue an event of a project's stream is about, as an expression over the `events` table. */
+export const ISSUE_OF_EVENT = sql<string | null>`CASE
+    WHEN op_type = 'status.transition' THEN payload_json->'payload'->>'issueId'
+    WHEN op_type = 'response.create' THEN payload_json->'payload'->'parent'->>'id'
+    WHEN op_type LIKE 'response.%' THEN (SELECT r.issue_id FROM responses r WHERE r.id = events.entity_id)
+    ELSE entity_id END`;
 
 interface EventRow {
   seq: string;
@@ -195,14 +209,13 @@ async function visibleUnits(
     after.project === head.project
       ? []
       : await eventsOf(projectId, after.project, head.project)
-          // A status change names its issue; every other issue operation acts on it. The document's
-          // issues are gathered into an array first, so they are worked out once. Row-level security
-          // leaves the planner expecting very few rows, and as an `IN` subquery they were gathered
-          // again for each event, at the cost of the policy's checks each time.
-          .where(
-            sql<boolean>`CASE WHEN op_type = 'status.transition' THEN payload_json->'payload'->>'issueId' ELSE entity_id END
-              = ANY (ARRAY${issuesOfDocument(trx, documentId)})`,
-          )
+          // A status change names its issue, and so does a new response; another change to a
+          // response names it, and its row says which issue it answers. Every other issue operation
+          // acts on the issue. The document's issues are gathered into an array first, so they are
+          // worked out once. Row-level security leaves the planner expecting very few rows, and as an
+          // `IN` subquery they were gathered again for each event, at the cost of the policy's checks
+          // each time.
+          .where(sql<boolean>`${ISSUE_OF_EVENT} = ANY (ARRAY${issuesOfDocument(trx, documentId)})`)
           .limit(limit - ofDocument.length + 1)
           .execute();
   if (ofDocument.length + ofProject.length > limit) return null;
@@ -234,7 +247,7 @@ async function visibleState(trx: Transaction<Database>, streamId: string): Promi
 async function visibleIssues(
   trx: Transaction<Database>,
   streamId: string,
-): Promise<Pick<OpsState, 'issues' | 'statusEvents' | 'laneStatus'>> {
+): Promise<Pick<OpsState, 'issues' | 'statusEvents' | 'laneStatus' | 'responses'>> {
   const links = await trx
     .selectFrom('issue_links')
     .innerJoin('markups', 'markups.id', 'issue_links.markup_id')
@@ -250,8 +263,9 @@ async function visibleIssues(
   const issues: Record<string, Issue> = {};
   const statusEvents: Record<string, StatusEvent> = {};
   const laneStatus: Record<string, Record<string, LaneStatus>> = {};
+  const responses: Record<string, Response> = {};
   const ids = [...linked.keys()];
-  if (!ids.length) return { issues, statusEvents, laneStatus };
+  if (!ids.length) return { issues, statusEvents, laneStatus, responses };
 
   const issueRows = await trx.selectFrom('issues').select(['id', 'record_json']).where('id', 'in', ids).execute();
   for (const row of issueRows) {
@@ -268,7 +282,9 @@ async function visibleIssues(
   for (const row of laneRows) {
     (laneStatus[row.issue_id] ??= {})[row.lane_id] = { status: row.status, eventId: row.status_event_id };
   }
-  return { issues, statusEvents, laneStatus };
+  const responseRows = await trx.selectFrom('responses').select(['id', 'record_json']).where('issue_id', 'in', ids).execute();
+  for (const row of responseRows) responses[row.id] = row.record_json as Response;
+  return { issues, statusEvents, laneStatus, responses };
 }
 
 /**

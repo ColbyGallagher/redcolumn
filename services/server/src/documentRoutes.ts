@@ -5,6 +5,7 @@ import type { BlobStore } from './blobStore.ts';
 import type { ServerConfig } from './config.ts';
 import type { Database } from './db.ts';
 import { loadProjectStatuses, resolveDocumentAccess, statusRules } from './documentAccess.ts';
+import { readHistory } from './history.ts';
 import { getProjectForMember } from './projects.ts';
 
 export interface DocumentRoutesOptions {
@@ -162,6 +163,24 @@ export function registerDocumentRoutes(app: FastifyInstance, options: DocumentRo
         user: { id: user.id, name: user.name },
         members,
       });
+    },
+  );
+
+  // What happened to the document and its issues. Only changes the person may see are returned, and
+  // a document they cannot open is the same 404 as one that does not exist.
+  app.get<{ Params: { projectId: string; documentId: string }; Querystring: { markupId?: string } }>(
+    '/api/projects/:projectId/documents/:documentId/history',
+    async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const user = await authenticate(request, reply, options);
+      if (!user) return;
+      const { markupId } = request.query;
+      if (markupId !== undefined && (typeof markupId !== 'string' || !markupId || markupId.length > 200)) {
+        return reply.code(400).send({ error: 'invalid_markup_id' });
+      }
+      const history = await readHistory(db, user.id, request.params.projectId, request.params.documentId, markupId ?? null);
+      if (history.kind === 'denied') return reply.code(404).send({ error: 'document_not_found' });
+      return reply.code(200).send({ entries: history.entries, truncated: history.truncated });
     },
   );
 
