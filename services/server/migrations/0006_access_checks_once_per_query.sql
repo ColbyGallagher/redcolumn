@@ -13,7 +13,8 @@
 -- the reader role ask app_can_see_of(), which reads the access tables as their owner, whether
 -- access rows exist for lanes the reader is not in. The set therefore carries a signature that only
 -- app_my_lanes() can produce: a hash of the lanes and a secret kept in a table no role but the
--- owner can read. app_can_see_of() checks the signature (one single-row read and one hash) and
+-- owner can read. app_can_see_of() checks the signature (one single-row read and one hash per call; it cannot be done once per statement, because
+-- a value computed once would have to be passed in by the caller, who could then forge it) and
 -- treats a set that does not carry it as empty, so a forged set sees nothing.
 CREATE TABLE app_secret (
   id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
@@ -22,16 +23,18 @@ CREATE TABLE app_secret (
 INSERT INTO app_secret (value) VALUES (gen_random_uuid()::text || gen_random_uuid()::text);
 REVOKE ALL ON app_secret FROM PUBLIC;
 
-CREATE FUNCTION app_lanes_sig(p_lanes JSONB) RETURNS TEXT
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
-  SELECT encode(sha256(convert_to(p_lanes::text || s.value, 'UTF8')), 'hex') FROM app_secret s
-$$;
-
 -- The current user's lanes with the party they act for, as
--- {"lanes": [[lane_id, party_id], ...], "sig": <signature of the lanes>}.
+-- {"lanes": [[lane_id, party_id], ...], "sig": <signature of the lanes>}. The hash is written out
+-- here and in app_can_see_of() rather than in a function of its own: a function's EXECUTE
+-- privilege is not carried by the dump the backup tool takes (pg_dump --no-acl), so a signing
+-- function revoked from the reader would be callable by it again after a restore. Nothing the
+-- reader can call makes a signature except app_my_lanes(), which signs only the lanes of the user
+-- in app.user_id.
 CREATE FUNCTION app_my_lanes() RETURNS JSONB
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
-  SELECT jsonb_build_object('lanes', l.lanes, 'sig', app_lanes_sig(l.lanes))
+  SELECT jsonb_build_object(
+    'lanes', l.lanes,
+    'sig', encode(sha256(convert_to(l.lanes::text || (SELECT s.value FROM app_secret s), 'UTF8')), 'hex'))
   FROM (SELECT COALESCE(jsonb_agg(jsonb_build_array(m.lane_id, m.party_id)), '[]'::jsonb) AS lanes FROM app_user_lanes() m) l
 $$;
 
@@ -170,6 +173,3 @@ CREATE POLICY product_lists_read ON product_lists FOR SELECT
 DROP POLICY takeoff_templates_read ON takeoff_templates;
 CREATE POLICY takeoff_templates_read ON takeoff_templates FOR SELECT
   USING (app_in_lane_of((SELECT app_my_lanes()), lane_id) OR app_can_see_of((SELECT app_my_lanes()), 'takeoffTemplate', id, rev, lane_id));
-
--- The signature is only worth anything while nobody but the definer functions can make one.
-REVOKE EXECUTE ON FUNCTION app_lanes_sig(JSONB) FROM PUBLIC;

@@ -250,8 +250,8 @@ describe('access cost on a document with many issues (Postgres 17)', { skip: !DA
     assert.deepEqual(await call(JSON.stringify({ lanes: [[probe.lane_id, null]] })), [{ seen: false }]);
     assert.deepEqual(await call(JSON.stringify({ lanes: [[probe.lane_id, null]], sig: 'forged' })), [{ seen: false }]);
     assert.deepEqual(await call(JSON.stringify([[probe.lane_id, null]])), [{ seen: false }]);
-    // The signature cannot be made, or the secret behind it read, by the reader.
-    await assert.rejects(asReader(nobody, `SELECT app_lanes_sig('[]'::jsonb)`), /permission denied/);
+    // There is no function to make a signature with, and the secret behind it cannot be read by the reader.
+    await assert.rejects(asReader(nobody, `SELECT app_lanes_sig('[]'::jsonb)`), /does not exist/);
     await assert.rejects(asReader(nobody, 'SELECT value FROM app_secret'), /permission denied/);
     // The set the function gives for the current user still works: Ben sees the item and Cat's own
     // set, signed for her lanes, does not carry Ben's lane into the answer.
