@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import { ServerClientError, type ServerUser } from '../connect/client.ts';
 import { serverFileId, type FetchLike } from './documentsApi.ts';
 import { projectsTabSections } from './projectsTabSections.ts';
-import { NO_SERVER_VIEWS, OVERVIEW, projectView, viewKey } from './serverViews.ts';
+import { leaveView, NO_SERVER_VIEWS, OVERVIEW, projectView, showView, viewKey } from './serverViews.ts';
+import { parseViews, serializeViews, type ViewStore } from './serverViewsStore.ts';
 import { mayAddDocuments, ServerWorkspace, type SessionChannel } from './serverWorkspace.ts';
 import type { uploadPdf, UploadOptions } from './upload.ts';
 
@@ -796,4 +797,138 @@ test('a finished invitation is not offered again', () => {
   assert.equal(workspace.inviteFinished('invite-token-1'), false);
   workspace.finishInvite('invite-token-1');
   assert.equal(workspace.inviteFinished('invite-token-1'), true);
+});
+
+// ---- View tabs outlasting a reload ---------------------------------------------------------
+
+function memoryViews(initial: Record<string, string> = {}) {
+  const kept = new Map(Object.entries(initial));
+  const store: ViewStore = {
+    load: (id) => kept.get(id) ?? null,
+    save: (id, text) => void (text === null ? kept.delete(id) : kept.set(id, text)),
+  };
+  return { kept, store };
+}
+
+const savedViews = (...views: Parameters<typeof showView>[1][]) => serializeViews(views.reduce(showView, NO_SERVER_VIEWS));
+
+async function reloaded(who: ServerUser, store: ViewStore | null, projects: ReturnType<typeof project>[] = [project('p1', 'Wharf Pavilion'), project('p2', 'Harbor Footbridge')]) {
+  const server = fakeServer();
+  server.user = who;
+  server.projects = projects;
+  const workspace = new ServerWorkspace(server.fetch, undefined, null, store);
+  await workspace.activate();
+  await settled();
+  return { server, workspace };
+}
+
+test('after a reload the same person finds their view tabs, in order, with the one that was in front', async () => {
+  const { store } = memoryViews({ ada: savedViews(OVERVIEW, projectView('p2'), projectView('p1')) });
+  const { workspace } = await reloaded(ADA, store);
+  assert.deepEqual(viewTabs(workspace), ['view:projects', 'view:project:p2', 'view:project:p1']);
+  assert.equal(workspace.getSnapshot().views.front, 'view:project:p1');
+});
+
+test('a view tab that was behind a document comes back behind it', async () => {
+  const { store } = memoryViews({ ada: serializeViews(leaveView(showView(showView(NO_SERVER_VIEWS, OVERVIEW), projectView('p1')))) });
+  const { workspace } = await reloaded(ADA, store);
+  assert.deepEqual(viewTabs(workspace), ['view:projects', 'view:project:p1']);
+  assert.equal(workspace.getSnapshot().views.front, null);
+});
+
+test("another person signing in does not find the first person's view tabs", async () => {
+  const { store, kept } = memoryViews({ ada: savedViews(OVERVIEW, projectView('p1')) });
+  const { workspace } = await reloaded(BEN, store);
+  assert.deepEqual(workspace.getSnapshot().views, NO_SERVER_VIEWS);
+  workspace.showView(projectView('p2'));
+  assert.deepEqual(parseViews(kept.get('ben') ?? null)?.tabs, [projectView('p2')], 'theirs are kept as theirs');
+  assert.deepEqual(parseViews(kept.get('ada') ?? null)?.tabs, [OVERVIEW, projectView('p1')], 'and hers are left alone');
+});
+
+test('projects no longer in the list, or not theirs to open, are dropped quietly', async () => {
+  const { store, kept } = memoryViews({ ada: savedViews(OVERVIEW, projectView('gone'), projectView('p1'), projectView('p2')) });
+  const projects = [project('p1', 'Wharf Pavilion'), { ...project('p2', 'Harbor Footbridge'), role: null as never }];
+  const { workspace } = await reloaded(ADA, store, projects);
+  assert.deepEqual(viewTabs(workspace), ['view:projects', 'view:project:p1']);
+  assert.equal(workspace.getSnapshot().views.front, null);
+  assert.equal(workspace.getSnapshot().listError, null);
+  assert.deepEqual(parseViews(kept.get('ada') ?? null)?.tabs, [OVERVIEW, projectView('p1')], 'and are not kept either');
+});
+
+test('changes to the view tabs are kept for the person, and a reload brings them back', async () => {
+  const { store, kept } = memoryViews();
+  const first = await reloaded(ADA, store);
+  first.workspace.showView(OVERVIEW);
+  first.workspace.showView(projectView('p1'));
+  first.workspace.showView(projectView('p2'));
+  first.workspace.closeView('view:project:p1');
+  first.workspace.leaveView();
+  assert.equal(parseViews(kept.get('ada') ?? null)?.front, null);
+  first.workspace.showView(OVERVIEW);
+  first.workspace.closeView('view:projects');
+  first.workspace.closeView('view:project:p2');
+  assert.equal(kept.has('ada'), false, 'with no tab left, nothing is kept');
+
+  first.workspace.showView(projectView('p2'));
+  first.workspace.showView(OVERVIEW);
+  const second = await reloaded(ADA, store);
+  assert.deepEqual(viewTabs(second.workspace), ['view:project:p2', 'view:projects']);
+  assert.equal(second.workspace.getSnapshot().views.front, 'view:projects');
+});
+
+test('what was kept is not overwritten before the project list arrives, and what was opened meanwhile is added', async () => {
+  const { store, kept } = memoryViews({ ada: savedViews(OVERVIEW, projectView('p1')) });
+  const server = fakeServer();
+  server.user = ADA;
+  server.projects = [project('p1', 'Wharf Pavilion'), project('p2', 'Harbor Footbridge')];
+  server.hold.add('/api/sessions');
+  const workspace = new ServerWorkspace(server.fetch, undefined, null, store);
+  await workspace.activate();
+  await settled();
+  workspace.showView(projectView('p2'));
+  assert.deepEqual(parseViews(kept.get('ada') ?? null)?.tabs, [OVERVIEW, projectView('p1')]);
+  server.release('/api/sessions');
+  await settled();
+  assert.deepEqual(viewTabs(workspace), ['view:projects', 'view:project:p1', 'view:project:p2']);
+  assert.equal(workspace.getSnapshot().views.front, 'view:project:p2');
+  assert.equal(parseViews(kept.get('ada') ?? null)?.tabs.length, 3);
+});
+
+test('a view that comes back in front is announced, so the app clears the way for it', async () => {
+  const { store } = memoryViews({ ada: savedViews(OVERVIEW, projectView('p1')) });
+  const server = fakeServer();
+  server.user = ADA;
+  const workspace = new ServerWorkspace(server.fetch, undefined, null, store);
+  let shown = 0;
+  workspace.onViewShown(() => (shown += 1));
+  await workspace.activate();
+  await settled();
+  assert.equal(shown, 1);
+});
+
+test('only the first sign-in after the app opens has its view tabs brought back', async () => {
+  const { store } = memoryViews({ ada: savedViews(OVERVIEW), ben: savedViews(projectView('p1')) });
+  const { workspace } = await reloaded(ADA, store);
+  assert.deepEqual(viewTabs(workspace), ['view:projects']);
+  await workspace.signOut();
+  workspace.signedIn(BEN);
+  await settled();
+  assert.deepEqual(workspace.getSnapshot().views, NO_SERVER_VIEWS);
+});
+
+test('storage that fails does not stop the workspace', async () => {
+  const fail = () => {
+    throw new Error('blocked');
+  };
+  const { workspace } = await reloaded(ADA, { load: fail, save: fail });
+  assert.equal(workspace.getSnapshot().phase, 'signed-in');
+  assert.deepEqual(names(workspace), ['Wharf Pavilion', 'Harbor Footbridge']);
+  workspace.showView(OVERVIEW);
+  assert.deepEqual(viewTabs(workspace), ['view:projects']);
+});
+
+test('without storage, as in local mode, nothing is kept or brought back', async () => {
+  const { workspace } = await reloaded(ADA, null);
+  workspace.showView(OVERVIEW);
+  assert.deepEqual(viewTabs(workspace), ['view:projects']);
 });

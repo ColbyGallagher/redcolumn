@@ -23274,6 +23274,10 @@ msgstr ""
 msgid "Locked"
 msgstr ""
 
+#: apps/web/src/review/serverText.ts
+msgid "Some changes have not been sent to the server yet. They are kept on this device and will be sent if {name} signs in here again. Sign out now?"
+msgstr ""
+
 #: apps/web/src/review/syncText.ts
 msgid "Change to a markup."
 msgstr ""

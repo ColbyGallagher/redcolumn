@@ -21,3 +21,12 @@ export function viewTitle(view: ServerView, projects: readonly ServerProjectSumm
   if (view.kind === 'projects') return msg('All projects');
   return projects?.find((p) => p.id === view.projectId)?.name ?? msg('Project');
 }
+
+/**
+ * Whether signing out may go ahead. With changes the server has not confirmed, the person is asked
+ * first, since they are not sent until the same person signs in here again. `ask` shows the question.
+ */
+export function signOutAllowed(hasUnsentChanges: boolean, name: string, ask: (question: string) => boolean): boolean {
+  if (!hasUnsentChanges) return true;
+  return ask(msg('Some changes have not been sent to the server yet. They are kept on this device and will be sent if {name} signs in here again. Sign out now?', { name }));
+}

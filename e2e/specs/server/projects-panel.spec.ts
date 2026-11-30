@@ -321,10 +321,68 @@ test('sidebar, projects overview, project view and documents', async ({ browser 
   // On a narrow screen the side panel is a drawer: choosing a project closes it to show the view.
   await vic.setViewportSize({ width: 600, height: 900 });
   await vic.reload();
-  await vic.getByRole('button', { name: 'Show projects' }).click();
+  // The project's view comes back with the drawer closed; the drawer's overview row opens the overview over it.
+  await expect(viewHeading(vic)).toHaveText(project);
+  await expect(panel(vic)).toHaveCount(0);
+  await railButton(vic, 'projects').click();
+  await allProjects(vic).click();
   await expect(card(vic, project)).toBeVisible();
   await expect(panel(vic)).toHaveCount(0);
 
   expect(errors, errors.join('\n')).toEqual([]);
   for (const page of [ada, vic]) await page.context().close();
+});
+
+test('the overview and project tabs come back after a reload, in order, with the one that was in front', async ({ browser }) => {
+  test.skip(!SERVER, 'E2E_SERVER_URL is not set');
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  const project = `Quay Store ${randomUUID().slice(0, 6)}`;
+  const ada = await newPerson(browser, errors, 'admin');
+  await ada.goto(`${SERVER}/`);
+  await ada.getByLabel('Email').fill(EMAIL);
+  await ada.getByLabel('Password').fill(PASSWORD);
+  await ada.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(panel(ada)).toBeVisible();
+
+  // The overview, then a project made from the side panel, which is in front.
+  await allProjects(ada).click();
+  await panel(ada).getByRole('button', { name: 'New project' }).click();
+  await panel(ada).getByLabel('Project name').fill(project);
+  await panel(ada).getByRole('button', { name: 'Create project' }).click();
+  await expect(viewHeading(ada)).toHaveText(project);
+  await expect(viewTabs(ada)).toHaveCount(2);
+
+  // After a reload both tabs are there, in the same order, with the project in front.
+  await ada.reload();
+  await expect(viewTabs(ada)).toHaveCount(2);
+  await expect(viewTabs(ada).nth(0)).toContainText('All projects');
+  await expect(viewTabs(ada).nth(1)).toContainText(project);
+  await expect(viewTab(ada, project)).toHaveAttribute('aria-selected', 'true');
+  await expect(viewHeading(ada)).toHaveText(project);
+
+  // The overview in front stays in front, and a project the person can no longer see is dropped
+  // without a word.
+  await viewTab(ada, 'All projects').click();
+  await expect(viewHeading(ada)).toHaveText('Projects');
+  await ada.evaluate(() => {
+    const key = Object.keys(localStorage).find((k) => k.startsWith('redcolumn.serverViews:'))!;
+    const kept = JSON.parse(localStorage.getItem(key)!) as { tabs: unknown[] };
+    kept.tabs.push({ kind: 'project', projectId: '00000000-0000-4000-8000-000000000000' });
+    localStorage.setItem(key, JSON.stringify(kept));
+  });
+  await ada.reload();
+  await expect(viewTabs(ada)).toHaveCount(2);
+  await expect(viewTab(ada, 'All projects')).toHaveAttribute('aria-selected', 'true');
+  await expect(viewHeading(ada)).toHaveText('Projects');
+  await expect(view(ada).getByRole('alert')).toHaveCount(0);
+
+  // A tab that was closed stays closed.
+  await viewTab(ada, 'All projects').getByRole('button', { name: 'Close All projects' }).click();
+  await ada.reload();
+  await expect(viewTabs(ada)).toHaveCount(1);
+  await expect(viewTab(ada, project)).toHaveCount(1);
+
+  expect(errors, errors.join('\n')).toEqual([]);
+  await ada.context().close();
 });

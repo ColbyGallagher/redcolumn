@@ -9,6 +9,7 @@ import {
 } from '../connect/client.ts';
 import { defaultFetch, listDocuments, type DocumentSummary, type FetchLike } from './documentsApi.ts';
 import { closeView, leaveView, NO_SERVER_VIEWS, recentView, showView, type ServerView, type ServerViewTabs } from './serverViews.ts';
+import { localViewStore, mergeViews, parseViews, serializeViews, viewsOfProjects, type ViewStore } from './serverViewsStore.ts';
 import { uploadPdf, type UploadAttempt } from './upload.ts';
 
 /*
@@ -155,11 +156,22 @@ export class ServerWorkspace {
   private readonly fetchImpl: FetchLike;
   private readonly upload: typeof uploadPdf;
   private readonly channel: SessionChannel | null;
+  private readonly viewStore: ViewStore | null;
+  /** Whose kept view tabs wait for their project list, to come back as it is read. */
+  private restoring: string | null = null;
+  /** Whether view tabs have come back since the app opened: only the first person to sign in has them. */
+  private restored = false;
 
-  constructor(fetchImpl: FetchLike = defaultFetch, upload: typeof uploadPdf = uploadPdf, channel: SessionChannel | null = null) {
+  constructor(
+    fetchImpl: FetchLike = defaultFetch,
+    upload: typeof uploadPdf = uploadPdf,
+    channel: SessionChannel | null = null,
+    viewStore: ViewStore | null = null,
+  ) {
     this.fetchImpl = fetchImpl;
     this.upload = upload;
     this.channel = channel;
+    this.viewStore = viewStore;
     if (channel) channel.onmessage = (event) => this.heard(event.data);
     this.fetch = (input, init) => this.send(input, init, this.userId);
     this.client = createServerClient(this.fetch);
@@ -330,6 +342,8 @@ export class ServerWorkspace {
       this.set({ uploads: this.waitingUploads.get(user.id) ?? {} });
       this.waitingUploads.delete(user.id);
     }
+    // Their view tabs from before the app was reloaded come back once their projects are known.
+    this.restoring = this.viewStore && !this.restored ? user.id : null;
     this.set({ phase: 'signed-in', user, list: null, listing: false, listError: null, signOutFailed: false });
     this.announce(user.id);
     this.share(user.id);
@@ -411,7 +425,10 @@ export class ServerWorkspace {
     this.set({ listing: true });
     try {
       const list = await this.client.listSessions();
-      if (!stale()) this.set({ list, listing: false, listError: null });
+      if (!stale()) {
+        this.set({ list, listing: false, listError: null });
+        this.restoreViews(list);
+      }
     } catch (err) {
       if (stale()) return;
       if (err instanceof ServerClientError && err.status === 401) this.signedOut();
@@ -439,7 +456,7 @@ export class ServerWorkspace {
   /** Brings a view to the front, giving it a tab if it has none. */
   showView(view: ServerView): void {
     const views = showView(this.state.views, view);
-    if (views !== this.state.views) this.set({ views });
+    if (views !== this.state.views) this.setViews(views);
     // Told even when it was in front already: a drawer may be covering it.
     for (const listener of [...this.viewListeners]) listener();
   }
@@ -461,16 +478,53 @@ export class ServerWorkspace {
   /** A document has come to the front in the left pane. */
   leaveView(): void {
     const views = leaveView(this.state.views);
-    if (views !== this.state.views) this.set({ views });
+    if (views !== this.state.views) this.setViews(views);
   }
 
   closeView(key: string): void {
     const views = closeView(this.state.views, key);
-    if (views !== this.state.views) this.set({ views });
+    if (views !== this.state.views) this.setViews(views);
   }
 
   closeAllViews(): void {
-    if (this.state.views.tabs.length) this.set({ views: NO_SERVER_VIEWS });
+    if (this.state.views.tabs.length) this.setViews(NO_SERVER_VIEWS);
+  }
+
+  /** A change to the view tabs the person made: kept, for them, to come back after a reload. */
+  private setViews(views: ServerViewTabs): void {
+    this.set({ views });
+    this.keepViews();
+  }
+
+  private keepViews(): void {
+    const userId = this.userId;
+    // Until theirs have come back, what is kept is what is to come back.
+    if (!this.viewStore || userId === null || this.restoring === userId) return;
+    try {
+      this.viewStore.save(userId, this.state.views.tabs.length ? serializeViews(this.state.views) : null);
+    } catch {
+      // Storage may be full or blocked. The tabs just do not outlast a reload.
+    }
+  }
+
+  /** Brings back the view tabs kept for the person whose projects `list` is, without those no longer theirs. */
+  private restoreViews(list: ServerSessionsResponse): void {
+    const userId = this.userId;
+    if (!this.viewStore || userId === null || this.restoring !== userId) return;
+    this.restoring = null;
+    this.restored = true;
+    let kept: ServerViewTabs | null = null;
+    try {
+      kept = parseViews(this.viewStore.load(userId));
+    } catch {
+      // Unreadable storage is the same as none kept.
+    }
+    const current = this.state.views;
+    const views = kept ? mergeViews(viewsOfProjects(kept, list.projects), current) : current;
+    if (views !== current) this.set({ views });
+    this.keepViews();
+    // One in front takes the left pane's place, as when it is asked for.
+    if (views.front !== null && views.front !== current.front) for (const listener of [...this.viewListeners]) listener();
   }
 
   cachedDocuments(projectId: string): DocumentSummary[] | null {
@@ -564,8 +618,11 @@ function windowChannel(): SessionChannel | null {
   return new BroadcastChannel('redcolumn-server-session') as unknown as SessionChannel;
 }
 
+/** Where the view tabs are kept for a reload: this device's storage, under this server's origin. */
+const windowViewStore = (): ViewStore | null => (typeof window === 'undefined' ? null : localViewStore(window.location.origin));
+
 /** The server this app is served by. Nothing is asked of it until a view for it appears. */
-export const serverWorkspace = new ServerWorkspace(defaultFetch, uploadPdf, windowChannel());
+export const serverWorkspace = new ServerWorkspace(defaultFetch, uploadPdf, windowChannel(), windowViewStore());
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   // For a change of session no window announced: it is asked about again on coming back to this one.

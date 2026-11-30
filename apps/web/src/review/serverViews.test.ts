@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { DocumentSummary, RevisionSummary } from './documentsApi.ts';
 import { movedFocus, readEach, summarizeDocuments } from './projectSummaries.ts';
-import { viewTitle } from './serverText.ts';
+import { signOutAllowed, viewTitle } from './serverText.ts';
+import { localViewStore, mergeViews, parseViews, serializeViews, viewsOfProjects } from './serverViewsStore.ts';
 import {
   afterViewGone,
   closeView,
@@ -165,4 +166,77 @@ test('arrow keys, Home and End move between projects without wrapping', () => {
   assert.equal(movedFocus('Home', 2, 3), 0);
   assert.equal(movedFocus('End', 0, 3), 2);
   assert.equal(movedFocus('Enter', 0, 3), null);
+});
+
+test('view tabs are kept as text and read back in order, with the one in front', () => {
+  const views = withTabs(OVERVIEW, WHARF, FERRY, OVERVIEW);
+  const back = parseViews(serializeViews(views));
+  assert.deepEqual(keys(back!), ['view:projects', 'view:project:wharf', 'view:project:ferry']);
+  assert.equal(back!.front, 'view:projects');
+  assert.equal(parseViews(serializeViews(leaveView(views)))!.front, null);
+});
+
+test('kept text that cannot be read, or holds no tab, brings back nothing', () => {
+  for (const text of [null, '', 'nope', '[]', '{"v":2,"tabs":[{"kind":"projects"}]}', '{"v":1,"tabs":[]}', '{"v":1,"tabs":[{"kind":"project"},{"kind":"x"},null,{"kind":"project","projectId":5}]}']) {
+    assert.equal(parseViews(text), null, String(text));
+  }
+  const odd = parseViews('{"v":1,"tabs":[{"kind":"projects"},{"kind":"projects"},{"kind":"project","projectId":"a"}],"front":"view:project:gone"}')!;
+  assert.deepEqual(keys(odd), ['view:projects', 'view:project:a'], 'duplicates and bad entries are skipped');
+  assert.equal(odd.front, null, 'a front that is not a tab is dropped');
+});
+
+test('projects the person cannot see or open are dropped from kept view tabs', () => {
+  const views = showView(withTabs(OVERVIEW, WHARF, FERRY), WHARF);
+  const kept = viewsOfProjects(views, [
+    { id: 'ferry', role: 'viewer' },
+    { id: 'other', role: 'admin' },
+  ]);
+  assert.deepEqual(keys(kept), ['view:projects', 'view:project:ferry']);
+  assert.equal(kept.front, null, 'its project is gone, so nothing is in front');
+  assert.equal(viewsOfProjects(views, [{ id: 'wharf', role: 'viewer' }, { id: 'ferry', role: null }]).tabs.length, 2, 'listed but not a member');
+  assert.deepEqual(viewsOfProjects(withTabs(WHARF), []), NO_SERVER_VIEWS);
+  assert.equal(viewsOfProjects(views, [{ id: 'wharf', role: 'a' }, { id: 'ferry', role: 'a' }]), views);
+});
+
+test('what was opened while view tabs waited to come back is added after them', () => {
+  const merged = mergeViews(withTabs(OVERVIEW, WHARF), withTabs(FERRY, OVERVIEW));
+  assert.deepEqual(keys(merged), ['view:projects', 'view:project:wharf', 'view:project:ferry']);
+  assert.equal(merged.front, 'view:projects');
+  assert.equal(mergeViews(leaveView(withTabs(WHARF)), NO_SERVER_VIEWS).front, null);
+});
+
+test("storage is keyed by server and person, and its failures are the caller's to catch", () => {
+  const data = new Map<string, string>();
+  const storage = {
+    getItem: (k: string) => data.get(k) ?? null,
+    setItem: (k: string, v: string) => void data.set(k, v),
+    removeItem: (k: string) => void data.delete(k),
+  };
+  const here = localViewStore('https://a.example', storage);
+  here.save('ada', 'x');
+  assert.equal(here.load('ada'), 'x');
+  assert.equal(here.load('ben'), null);
+  assert.equal(localViewStore('https://b.example', storage).load('ada'), null);
+  here.save('ada', null);
+  assert.equal(here.load('ada'), null);
+  const blocked = () => {
+    throw new Error('blocked');
+  };
+  const broken = localViewStore('https://a.example', { getItem: blocked, setItem: blocked, removeItem: blocked });
+  assert.throws(() => broken.load('ada'));
+});
+
+test('signing out with changes not yet sent asks first, and says they are kept for the same person', () => {
+  const asked: string[] = [];
+  const answer = (yes: boolean) => (question: string) => {
+    asked.push(question);
+    return yes;
+  };
+  assert.equal(signOutAllowed(false, 'Ada Admin', answer(false)), true, 'nothing unsent: no question');
+  assert.deepEqual(asked, []);
+  assert.equal(signOutAllowed(true, 'Ada Admin', answer(false)), false, 'Cancel does nothing');
+  assert.equal(signOutAllowed(true, 'Ada Admin', answer(true)), true);
+  assert.equal(asked.length, 2);
+  assert.match(asked[0]!, /kept/);
+  assert.match(asked[0]!, /sent if Ada Admin signs in here again/);
 });

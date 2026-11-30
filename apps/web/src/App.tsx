@@ -4760,6 +4760,12 @@ export function App() {
     [setTabs, showInPane, ctl, ctlB, retireServerDocument],
   );
 
+  /** Whether a server document open here, made by the person signed in, has changes the server has not confirmed. */
+  const hasUnsentServerChanges = useCallback(() => {
+    const me = serverWorkspace.userId;
+    return [...tabsARef.current, ...tabsBRef.current].some((t) => isReviewDocument(t.store) && t.store.info.userId === me && t.store.sync.pendingCount > 0);
+  }, []);
+
   /** Closes the server documents that are not `userId`'s. Their unsent changes are kept for their owners. */
   const closeOthersTabs = useCallback(
     (userId: string) => {
@@ -10440,6 +10446,7 @@ export function App() {
           <ProjectsTab
             config={appConfig}
             desktop={!!desktop()}
+            hasUnsentChanges={hasUnsentServerChanges}
             projects={
               <ProjectsPanel
                 me={author}

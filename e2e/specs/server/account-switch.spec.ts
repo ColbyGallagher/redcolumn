@@ -62,6 +62,13 @@ const markups = (page: Page): Promise<Markup[]> =>
   page.evaluate(() => JSON.parse(JSON.stringify(window.__nb.tools.store?.all() ?? [])) as Markup[]);
 const authors = async (page: Page) => (await markups(page)).map((m) => m.author).sort();
 
+/** Forgets the view tabs kept for a reload, so a window opened next starts at the start screen. */
+async function forgetViews(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage)) if (key.startsWith('redcolumn.serverViews:')) localStorage.removeItem(key);
+  });
+}
+
 /** Shows a project's view, from its row in the side panel. */
 async function openProject(page: Page, project: string): Promise<void> {
   await projectRow(page, project).click();
@@ -267,6 +274,8 @@ test('signing out from the side panel locks open documents, keeps what is unsent
   test.setTimeout(180_000);
   const errors: string[] = [];
   const { project, ada, adaName, ben, context, page, sockets } = await setUp(browser, errors);
+  // Signing out with changes not yet sent asks first; these mean to sign out.
+  page.on('dialog', (dialog) => void dialog.accept());
   const signOut = async () => {
     await panel(page).getByRole('button', { name: 'Sign out' }).click();
     await expect(panel(page)).toContainText('Sign in to see your server projects.');
@@ -404,6 +413,8 @@ for (const told of [true, false]) {
     test.setTimeout(180_000);
     const errors: string[] = [];
     const { project, ada, adaName, ben, context, page: setUpPage, sockets } = await setUp(browser, errors);
+    // What was open in the window it was set up in would come back in these.
+    await forgetViews(setUpPage);
     await setUpPage.close();
 
     const first = await newWindow(context, errors, 'window that stays');
@@ -446,3 +457,104 @@ for (const told of [true, false]) {
     await context.close();
   });
 }
+
+test("view tabs come back after a reload for the person who had them, and are not shown to someone else", async ({ browser }) => {
+  test.skip(!SERVER, 'E2E_SERVER_URL is not set');
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  const { project, ada, ben, context, page } = await setUp(browser, errors);
+  const showPanel = async () => {
+    if (await panel(page).count()) return;
+    await page.locator('nav button[data-panel="projects"]').click();
+    await expect(panel(page)).toBeVisible();
+  };
+
+  // The admin has the project open since setting up, and the overview after it, the project in front.
+  await showPanel();
+  await panel(page).getByRole('button', { name: 'All projects' }).click();
+  await openProject(page, project);
+  await expect(viewTabs(page)).toHaveCount(2);
+
+  await page.reload();
+  await expect(viewTabs(page)).toHaveCount(2);
+  await expect(viewTabs(page).nth(0)).toContainText(project);
+  await expect(viewTabs(page).nth(1)).toContainText('All projects');
+  await expect(documents(page, project)).toBeVisible();
+
+  // Someone else signing in finds none of them, here or after a reload.
+  await showPanel();
+  await panel(page).getByRole('button', { name: 'Sign out' }).click();
+  await expect(panel(page)).toContainText('Sign in to see your server projects.');
+  await expect(viewTabs(page)).toHaveCount(0);
+  await signInFromPanel(page, ben);
+  await expect(viewTabs(page)).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Server workspace' })).toBeVisible();
+  await expect(viewTabs(page)).toHaveCount(0);
+  await expect(page.locator('.server-view')).toHaveCount(0);
+
+  // Theirs were kept meanwhile: the admin signing back in and reloading has them again.
+  await showPanel();
+  await panel(page).getByRole('button', { name: 'Sign out' }).click();
+  await expect(panel(page)).toContainText('Sign in to see your server projects.');
+  await signInFromPanel(page, ada);
+  await page.reload();
+  await expect(viewTabs(page)).toHaveCount(2);
+  await expect(viewTabs(page).nth(0)).toContainText(project);
+  await expect(viewTabs(page).nth(1)).toContainText('All projects');
+
+  expect(errors, errors.join('\n')).toEqual([]);
+  await context.close();
+});
+
+test('signing out with changes not yet sent asks first; Cancel keeps the person signed in', async ({ browser }) => {
+  test.skip(!SERVER, 'E2E_SERVER_URL is not set');
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  const { project, ada, context, page, sockets } = await setUp(browser, errors);
+  const asked: string[] = [];
+  let answer: 'accept' | 'dismiss' = 'dismiss';
+  page.on('dialog', (dialog) => {
+    asked.push(dialog.message());
+    void (answer === 'accept' ? dialog.accept() : dialog.dismiss());
+  });
+  const signOutButton = panel(page).getByRole('button', { name: 'Sign out' });
+
+  // With everything sent, signing out goes straight through.
+  await openDrawing(page, project);
+  await drawRectangle(page, [0.3, 0.3], [0.45, 0.45]);
+  await expect(synced(page)).toBeVisible();
+  await expect.poll(() => markups(page).then((m) => m.length)).toBe(1);
+  await signOutButton.click();
+  await expect(panel(page)).toContainText('Sign in to see your server projects.');
+  expect(asked).toEqual([]);
+  await signInFromPanel(page, ada);
+  await expect(docTab(page, 'A-101')).toHaveCount(1);
+
+  // With a change not sent, it asks, and Cancel leaves everything as it was.
+  await sockets.cut(true);
+  await expect(synced(page)).toHaveCount(0);
+  await drawRectangle(page, [0.55, 0.55], [0.7, 0.7]);
+  await expect(page.locator('.sync-status-main')).toContainText('pending');
+  await signOutButton.click();
+  await expect.poll(() => asked.length).toBe(1);
+  expect(asked[0]).toMatch(/not been sent/);
+  expect(asked[0]).toMatch(/kept/);
+  expect(asked[0]).toMatch(/signs in here again/);
+  await expect(signedInNote(page, ada.email)).toBeVisible();
+  await expect(page.locator('.sync-status[data-sync-state="signed-out"]')).toHaveCount(0);
+  expect(await markups(page)).toHaveLength(2);
+
+  // Agreeing signs out, and the change is sent when the same person signs in again.
+  answer = 'accept';
+  await signOutButton.click();
+  await expect(panel(page)).toContainText('Sign in to see your server projects.');
+  expect(asked).toHaveLength(2);
+  await sockets.cut(false);
+  await signInFromPanel(page, ada);
+  await expect(synced(page)).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => markups(page).then((m) => m.length)).toBe(2);
+
+  expect(errors, errors.join('\n')).toEqual([]);
+  await context.close();
+});
