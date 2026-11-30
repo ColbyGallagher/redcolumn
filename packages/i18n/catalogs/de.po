@@ -9666,6 +9666,14 @@ msgstr "Erneut versuchen"
 msgid "· by {author}"
 msgstr "· von {author}"
 
+#: apps/web/src/components/LineStyleSelect.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
+msgid "Cloud"
+msgstr "Wolke"
+
+#: apps/web/src/components/LineStyleSelect.tsx apps/web/src/components/PropertiesPanel.tsx
+msgid "Cloud style"
+msgstr ""
+
 #: apps/web/src/components/LineStyleSelect.tsx
 msgid "Custom ({dashes})"
 msgstr "Benutzerdefiniert ({dashes})"
@@ -14180,10 +14188,6 @@ msgstr "Abgehakt"
 msgid "Clear cell formatting"
 msgstr "Zellformatierung löschen"
 
-#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
-msgid "Cloud"
-msgstr "Wolke"
-
 #: apps/web/src/components/PropertiesPanel.tsx
 msgid "Cloud fill"
 msgstr ""
@@ -14194,6 +14198,10 @@ msgstr ""
 
 #: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "Cloud line width"
+msgstr ""
+
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
+msgid "Cloud outline: cloud bubbles or a line style"
 msgstr ""
 
 #: apps/web/src/components/PropertiesPanel.tsx
@@ -18333,12 +18341,20 @@ msgid "Assistant"
 msgstr "Assistent"
 
 #: apps/web/src/components/StatusBar.tsx
+msgid "Click to place the text box"
+msgstr ""
+
+#: apps/web/src/components/StatusBar.tsx
 msgid "Draw to Scale: type exact lengths, angles and sizes while drawing, and edit a selected line's, rectangle's or polyline's sizes in the toolbar"
 msgstr "Maßstabsgetreu zeichnen: Beim Zeichnen exakte Längen, Winkel und Größen eingeben und die Größen einer ausgewählten Linie, eines Rechtecks oder einer Polylinie in der Symbolleiste bearbeiten"
 
 #: apps/web/src/components/StatusBar.tsx
 msgid "Esc or Backspace cancels the arc"
 msgstr "Esc oder Rücktaste bricht den Bogen ab"
+
+#: apps/web/src/components/StatusBar.tsx
+msgid "Esc or right-click cancels"
+msgstr ""
 
 #: apps/web/src/components/StatusBar.tsx
 msgid "Grid"
@@ -19457,6 +19473,10 @@ msgid "click inside a room: its outline becomes the chosen markup"
 msgstr "Klicken Sie in einen Raum: Seine Umrisslinie wird zur gewählten Markierung"
 
 #: apps/web/src/components/ToolBar.tsx
+msgid "click points or drag a rectangle for the cloud, then click to place the text box"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
 msgid "click points; double-click or Enter to finish"
 msgstr "Klicken Sie Punkte; Doppelklick oder Enter zum Beenden"
 
@@ -19528,10 +19548,6 @@ msgstr "Ziehen Sie einen Rahmen oder klicken Sie auf die Ecken einer Form (auf d
 #: apps/web/src/components/ToolBar.tsx
 msgid "drag a box; it lists the markups on the page with quantities and totals"
 msgstr "Ziehen Sie einen Rahmen; er listet die Markierungen auf der Seite mit Mengen und Summen auf"
-
-#: apps/web/src/components/ToolBar.tsx
-msgid "drag a cloud; a callout for your note is added to it"
-msgstr "Ziehen Sie eine Wolke; ein Hinweis für Ihre Notiz wird hinzugefügt"
 
 #: apps/web/src/components/ToolBar.tsx
 msgid "drag a line; type the dimension text"

@@ -35,6 +35,8 @@ import {
   contentBox,
   isCalloutKnee,
   isCalloutTip,
+  nearestPointOnCloud,
+  reattachCloudLeader,
   snapCalloutKnee,
   CLICK_SHAPES,
   DEFAULT_STYLES,
@@ -305,8 +307,8 @@ type Gesture =
   | { kind: 'groupXform'; ids: string[]; groupId: string; handle: GroupHandle; f: GroupFrame; t: MarkupAffine; angle: number }
   /** Dragging a grouped callout's text box (Cloud+): the box and knee move, the arrow tip stays put. */
   | { kind: 'calloutBox'; id: string; start: Point; dx: number; dy: number }
-  /** Placing a callout: first click sets the arrow tip, second click places the text box. */
-  | { kind: 'calloutPlace'; markup: Markup; tip: Point; down: Point; placing?: boolean }
+  /** Placing a callout: first click sets the arrow tip, second click places the text box. With `cloud` (Cloud+), the tip follows the cloud's outline. */
+  | { kind: 'calloutPlace'; markup: Markup; tip: Point; down: Point; placing?: boolean; cloud?: Markup }
   /** Adding a leader to an existing callout: the new arrow tip follows the pointer until clicked. */
   | { kind: 'calloutLeader'; id: string; tip: Point | null }
   | { kind: 'handle'; id: string; index: number; point: Point; linkedIndices?: number[]; calloutSnap?: Point | null }
@@ -412,6 +414,8 @@ export interface ToolsState {
   snap: boolean;
   /** A click-by-click measurement is in progress. */
   measuring: boolean;
+  /** Cloud+ cloud is drawn; waiting for the click that places its text box. */
+  placingCallout?: boolean;
   /** 3-point arc: armed and waiting for the point on the curve ('awaitMid') or the arc's end ('awaitEnd'). */
   arc: ArcMode;
   /** Draw hyperlink areas (they stay clickable either way). */
@@ -607,7 +611,7 @@ function needsScale(tool: Tool): boolean {
 function clickSpec(tool: Tool): { min: number; fixed?: number; closes?: boolean } | null {
   if (tool === 'calibrate') return { min: 2, fixed: 2 };
   if (tool === 'matchLine') return { min: 2, fixed: 2 };
-  if (tool === 'cutout' || tool === 'stitchPolygon' || tool === 'portalPolygon' || POLYGON_REGION_TOOLS.has(tool)) return { min: 3, closes: true };
+  if (tool === 'cutout' || tool === 'stitchPolygon' || tool === 'portalPolygon' || tool === 'cloudPlus' || POLYGON_REGION_TOOLS.has(tool)) return { min: 3, closes: true };
   // Draw to Size: lines go point to point (a drag still works), so the second point can be typed.
   if (SKETCH_LINE_TYPES.includes(tool as MarkupType) && settings.get().sketchToScale) return { min: 2, fixed: 2 };
   return (isMarkupTool(tool) && CLICK_SHAPES[tool]) || null;
@@ -763,8 +767,9 @@ export class MarkupTools implements ViewerOverlay {
     }
     if (g) this.sketchAnchor = null;
     const measuring = g?.kind === 'multi';
+    const placingCallout = g?.kind === 'calloutPlace' && !!g.cloud;
     const sketch = this.sketchState();
-    if (measuring !== this.state.measuring || !sameSketch(sketch, this.state.sketch)) this.setState({ measuring, sketch });
+    if (measuring !== this.state.measuring || placingCallout !== !!this.state.placingCallout || !sameSketch(sketch, this.state.sketch)) this.setState({ measuring, placingCallout, sketch });
     else this.viewer.invalidate();
   }
 
@@ -2296,6 +2301,12 @@ export class MarkupTools implements ViewerOverlay {
       this.addCutout(points);
       return;
     }
+    if (this.state.tool === 'cloudPlus') {
+      const minPts = g.markup.type === 'cloud' ? 2 : 3;
+      if (points.length < minPts) return;
+      this.startCloudPlusCallout({ ...g.markup, points, createdAt: Date.now(), modifiedAt: Date.now() });
+      return;
+    }
     const spec = clickSpec(g.markup.type);
     if (!spec || points.length < spec.min) return;
     if (g.markup.type === 'manual') {
@@ -2571,6 +2582,7 @@ export class MarkupTools implements ViewerOverlay {
       for (const r of markupLines(g.markup.points)) ctx.fillRect(r.x, r.y, r.w, r.h);
       ctx.restore();
     }
+    if (g?.kind === 'calloutPlace' && g.cloud && g.cloud.pageIndex === pageIndex) drawMarkup(ctx, g.cloud, zoom, store.scaleOf(g.cloud), legends);
     if ((g?.kind === 'draw' || g?.kind === 'calloutPlace' || g?.kind === 'textMark' || g?.kind === 'pendingHighlight') && g.markup.pageIndex === pageIndex && g.markup.points.length) drawMarkup(ctx, g.markup, zoom, store.scaleOf(g.markup), legends);
     if (g?.kind === 'multi' && g.markup.pageIndex === pageIndex) {
       const { markup, hover } = g;
@@ -3174,10 +3186,7 @@ export class MarkupTools implements ViewerOverlay {
         this.setGesture(null);
         return true;
       }
-      if (pageIndex === g.markup.pageIndex) {
-        const zoom = this.viewer.zoomFor(pageIndex);
-        g.markup.points = calloutPoints(g.tip, toPoint(pt), CALLOUT_BOX.w, CALLOUT_BOX.h, CALLOUT_LANDING_PX / zoom);
-      }
+      if (pageIndex === g.markup.pageIndex) this.positionCalloutPlace(g, pt, pageIndex);
       g.placing = true;
       return true;
     }
@@ -3373,7 +3382,10 @@ export class MarkupTools implements ViewerOverlay {
       }
       // A cutout is drawn inside its area, on the area's page.
       if (tool === 'cutout' && this.store.get(this.cutoutTarget ?? '')?.pageIndex !== pageIndex) return false;
-      const markup = this.newMarkup(tool === 'calibrate' || tool === 'matchLine' ? 'line' : tool === 'cutout' || tool === 'stitchPolygon' || tool === 'portalPolygon' ? 'polygon' : (tool as MarkupType), pageIndex, [p]);
+      const markup =
+        tool === 'cloudPlus'
+          ? { ...this.newMarkup('cloud', pageIndex, [p]), type: 'polygonCloud' as const }
+          : this.newMarkup(tool === 'calibrate' || tool === 'matchLine' ? 'line' : tool === 'cutout' || tool === 'stitchPolygon' || tool === 'portalPolygon' ? 'polygon' : (tool as MarkupType), pageIndex, [p]);
       if (tool === 'calibrate') markup.style = { ...CALIBRATE_STYLE };
       if (tool === 'matchLine') markup.style = { ...MATCH_LINE_STYLE };
       if (tool === 'cutout' || tool === 'stitchPolygon' || tool === 'portalPolygon') markup.style = { ...CALIBRATE_STYLE, dash: 'dashed' };
@@ -3465,8 +3477,16 @@ export class MarkupTools implements ViewerOverlay {
         const removes = e.altKey || (e.shiftKey && !(e.ctrlKey || e.metaKey) && arcs);
         if (removes && canEditVertices(m) && !this.store.readOnly) {
           if (m.points.length > (CLICK_SHAPES[m.type]?.min ?? 2)) {
+            const patch = removeVertex(m, index);
+            const partner = m.type === 'polygonCloud' ? this.cloudPlusPartner(m) : null;
             this.store.checkpoint();
-            this.store.update(m.id, removeVertex(m, index));
+            if (partner && !this.frozen(partner)) {
+              const landing = CALLOUT_LANDING_PX / this.viewer.zoomFor(m.pageIndex);
+              this.store.batch(() => {
+                this.store!.update(m.id, patch);
+                this.store!.update(partner.id, { points: reattachCloudLeader(partner, { ...m, ...patch }, landing) });
+              });
+            } else this.store.update(m.id, patch);
             this.store.checkpoint();
           }
           return true;
@@ -3624,7 +3644,7 @@ export class MarkupTools implements ViewerOverlay {
     }
     if (g.kind === 'calloutPlace') {
       if (pageIndex === g.markup.pageIndex) {
-        g.markup.points = calloutPoints(g.tip, toPoint(pt), CALLOUT_BOX.w, CALLOUT_BOX.h, CALLOUT_LANDING_PX / this.viewer.zoomFor(pageIndex));
+        this.positionCalloutPlace(g, pt, pageIndex);
         this.viewer.invalidate();
       }
       return;
@@ -3884,10 +3904,15 @@ export class MarkupTools implements ViewerOverlay {
         g.arcPress = false;
         return;
       }
-      // Area, Volume, Perimeter and Cutout: press, drag and release makes a rectangle in one motion.
+      // Area, Volume, Perimeter, Cutout and Cloud+: press, drag and release makes a rectangle in one motion.
       const rect = this.dragRectCorners(g, pt, e);
       if (rect) {
-        g.markup.points = rect;
+        if (this.state.tool === 'cloudPlus') {
+          g.markup.type = 'cloud';
+          g.markup.points = [rect[0]!, rect[2]!];
+        } else {
+          g.markup.points = rect;
+        }
         g.dragRect = undefined;
         this.clearTracking();
         this.finish();
@@ -3905,15 +3930,27 @@ export class MarkupTools implements ViewerOverlay {
     // Scale to Length and Add Leader go click by click.
     if (g.kind === 'scaleRef' || g.kind === 'calloutLeader') return;
     if (g.kind === 'calloutPlace') {
-      // Second click finishes on pointerUp; first click stays in placement mode unless dragged.
+      // Second click finishes on pointerUp; first click stays in placement mode unless dragged (Cloud+ always waits for the placement click).
       const zoom = this.viewer.zoomFor(g.markup.pageIndex);
-      if (g.placing || Math.hypot(pt[0] - g.down[0], pt[1] - g.down[1]) * zoom > this.dragPx * 2) {
-        if (this.page === g.markup.pageIndex) {
-          g.markup.points = calloutPoints(g.tip, toPoint(pt), CALLOUT_BOX.w, CALLOUT_BOX.h, CALLOUT_LANDING_PX / zoom);
-        }
+      if (g.placing || (!g.cloud && Math.hypot(pt[0] - g.down[0], pt[1] - g.down[1]) * zoom > this.dragPx * 2)) {
+        if (this.page === g.markup.pageIndex) this.positionCalloutPlace(g, pt, g.markup.pageIndex);
         this.setGesture(null);
         this.store.checkpoint();
-        this.commitDraft(g.markup);
+        if (g.cloud) {
+          const groupId = crypto.randomUUID();
+          const now = Date.now();
+          const cloud = { ...g.cloud, groupId, createdAt: now, modifiedAt: now };
+          const callout = { ...g.markup, groupId, createdAt: now + 1, modifiedAt: now + 1 };
+          this.store.batch(() => {
+            this.store!.add(cloud);
+            this.store!.add(callout);
+          });
+          this.options.onCreated?.(cloud);
+          this.setState({ tool: 'select', selected: new Set([cloud.id, callout.id]) });
+          this.options.onEditText(callout.id);
+        } else {
+          this.commitDraft(g.markup);
+        }
       }
       return;
     }
@@ -4015,13 +4052,26 @@ export class MarkupTools implements ViewerOverlay {
       } else if (g.drill) this.selectOnly([g.drill]);
     } else if (g.kind === 'calloutBox') {
       const m = this.store.get(g.id);
-      if (m && (g.dx || g.dy)) this.store.update(g.id, { points: calloutBoxMoved(m, g.dx, g.dy, CALLOUT_LANDING_PX / this.viewer.zoomFor(m.pageIndex)) });
+      if (m && (g.dx || g.dy)) {
+        const landing = CALLOUT_LANDING_PX / this.viewer.zoomFor(m.pageIndex);
+        this.store.update(g.id, { points: calloutBoxMoved(m, g.dx, g.dy, landing, this.cloudPlusPartner(m)) });
+      }
     } else if (g.kind === 'handle') {
       const m = this.store.get(g.id);
       if (m?.type === 'connector') {
         const next = this.connectorEndMoved(m, g.index, g.point);
         this.store.update(g.id, { points: next.points, connect: next.connect });
-      } else if (m) this.store.update(g.id, { points: handleEdit(m, g.index, g.point, CALLOUT_LANDING_PX / this.viewer.zoomFor(m.pageIndex), g.linkedIndices) });
+      } else if (m) {
+        const landing = CALLOUT_LANDING_PX / this.viewer.zoomFor(m.pageIndex);
+        const points = handleEdit(m, g.index, g.point, landing, g.linkedIndices);
+        const partner = m.type === 'cloud' || m.type === 'polygonCloud' ? this.cloudPlusPartner(m) : null;
+        if (partner && !this.frozen(partner)) {
+          this.store.batch(() => {
+            this.store!.update(g.id, { points });
+            this.store!.update(partner.id, { points: reattachCloudLeader(partner, { ...m, points }, landing) });
+          });
+        } else this.store.update(g.id, { points });
+      }
     } else if (g.kind === 'bend') {
       const m = this.store.get(g.id);
       if (m) this.store.update(g.id, { bulges: withBulge(m, g.segment, g.bulge) });
@@ -4030,7 +4080,17 @@ export class MarkupTools implements ViewerOverlay {
       if (m) this.setBends(m, moveSegment(g.route, g.mid, g.to, g.start));
     } else if (g.kind === 'rotate') {
       const m = this.store.get(g.id);
-      if (m) this.store.update(g.id, turnedTo(m, g.angle));
+      if (m) {
+        const patch = turnedTo(m, g.angle);
+        const partner = m.type === 'cloud' || m.type === 'polygonCloud' ? this.cloudPlusPartner(m) : null;
+        if (partner && !this.frozen(partner)) {
+          const landing = CALLOUT_LANDING_PX / this.viewer.zoomFor(m.pageIndex);
+          this.store.batch(() => {
+            this.store!.update(g.id, patch);
+            this.store!.update(partner.id, { points: reattachCloudLeader(partner, { ...m, ...patch }, landing) });
+          });
+        } else this.store.update(g.id, patch);
+      }
     } else if (g.kind === 'label' || g.kind === 'labelRotate') {
       const m = this.store.get(g.id);
       if (m) this.store.update(g.id, { style: labelStyled(m, g) });
@@ -4141,8 +4201,7 @@ export class MarkupTools implements ViewerOverlay {
     }
     if (this.gesture?.kind === 'calloutPlace') {
       if (pageIndex === this.gesture.markup.pageIndex) {
-        const zoom = this.viewer.zoomFor(pageIndex);
-        this.gesture.markup.points = calloutPoints(this.gesture.tip, toPoint(pt), CALLOUT_BOX.w, CALLOUT_BOX.h, CALLOUT_LANDING_PX / zoom);
+        this.positionCalloutPlace(this.gesture, pt, pageIndex);
         this.viewer.invalidate();
       }
       return 'crosshair';
@@ -4380,7 +4439,7 @@ export class MarkupTools implements ViewerOverlay {
    */
   private dragRectCorners(g: Extract<Gesture, { kind: 'multi' }>, pt: PagePoint, e: Modifiers): Point[] | null {
     const tool = this.state.tool;
-    if (g.calibrate || g.markup.points.length !== 1 || !(tool === 'area' || tool === 'volume' || tool === 'perimeter' || tool === 'cutout')) return null;
+    if (g.calibrate || g.markup.points.length !== 1 || !(tool === 'area' || tool === 'volume' || tool === 'perimeter' || tool === 'cutout' || tool === 'cloudPlus')) return null;
     const a = g.markup.points[0]!;
     // Shift squares the rectangle here rather than constraining the angle.
     let b = this.resolve(pt, { shiftKey: false, altKey: e.altKey, ctrlKey: e.ctrlKey }, a);
@@ -4796,7 +4855,7 @@ export class MarkupTools implements ViewerOverlay {
       return;
     }
     if (this.state.tool === 'cloudPlus') {
-      this.addCloudCallout(m);
+      this.startCloudPlusCallout(m);
       return;
     }
     this.store!.add(m);
@@ -4848,12 +4907,35 @@ export class MarkupTools implements ViewerOverlay {
     this.viewer.invalidate();
   }
 
-  /** Cloud+: the cloud just drawn, plus a callout from its top-right corner, as one group. */
-  private addCloudCallout(cloud: Markup) {
-    const callout = this.cloudCalloutPair(cloud);
-    this.options.onCreated?.(cloud);
-    this.setState({ tool: 'select', selected: new Set([cloud.id, callout.id]) });
-    this.options.onEditText(callout.id);
+  /** Cloud+: starts interactive placement of the callout's text box after the cloud is finished. */
+  private startCloudPlusCallout(cloud: Markup) {
+    const zoom = this.viewer.zoomFor(cloud.pageIndex);
+    const landing = CALLOUT_LANDING_PX / zoom;
+    const b = boundsOf(cloud.points);
+    const at: Point = this.lastPointer?.pageIndex === cloud.pageIndex ? this.lastPointer.at : [b.x + b.w + 40 / zoom, b.y - 40 / zoom];
+    const right = at[0] >= b.x + b.w / 2;
+    const knee: Point = [at[0] + (right ? -landing : landing), at[1]];
+    const tip = nearestPointOnCloud(cloud, knee);
+    const callout = this.newMarkup('callout', cloud.pageIndex, calloutPoints(tip, at, CALLOUT_BOX.w, CALLOUT_BOX.h, landing, right));
+    // The callout takes the cloud's colour and uses a plain connecting line (no arrowhead).
+    callout.style = { ...callout.style, stroke: cloud.style.stroke, startCap: 'none', endCap: 'none' };
+    if (cloud.subject) callout.subject = cloud.subject;
+    this.setGesture({ kind: 'calloutPlace', markup: callout, tip, down: at, cloud });
+  }
+
+  /** Positions a callout being placed; for Cloud+, keeps the leader tip attached to the cloud's outline without flipping. */
+  private positionCalloutPlace(g: Extract<Gesture, { kind: 'calloutPlace' }>, pt: PagePoint, pageIndex: number) {
+    const at = toPoint(pt);
+    const landing = CALLOUT_LANDING_PX / this.viewer.zoomFor(pageIndex);
+    if (g.cloud) {
+      const b = boundsOf(g.cloud.points);
+      const right = at[0] >= b.x + b.w / 2;
+      const knee: Point = [at[0] + (right ? -landing : landing), at[1]];
+      g.tip = nearestPointOnCloud(g.cloud, knee);
+      g.markup.points = calloutPoints(g.tip, at, CALLOUT_BOX.w, CALLOUT_BOX.h, landing, right);
+    } else {
+      g.markup.points = calloutPoints(g.tip, at, CALLOUT_BOX.w, CALLOUT_BOX.h, landing);
+    }
   }
 
   /** Adds `cloud` and its callout to the drawing as one group, and returns the callout. */
@@ -4861,10 +4943,11 @@ export class MarkupTools implements ViewerOverlay {
     const zoom = this.viewer.zoomFor(this.page);
     const b = boundsOf(cloud.points);
     const groupId = crypto.randomUUID();
-    const tip: Point = [b.x + b.w, b.y];
-    const callout = this.newMarkup('callout', cloud.pageIndex, calloutPoints(tip, [tip[0] + 40 / zoom, tip[1] - 40 / zoom], CALLOUT_BOX.w, CALLOUT_BOX.h, CALLOUT_LANDING_PX / zoom));
-    // The callout takes the cloud's colour, so the pair reads as one markup.
-    callout.style = { ...callout.style, stroke: cloud.style.stroke };
+    const at: Point = [b.x + b.w + 40 / zoom, b.y - 40 / zoom];
+    const tip = nearestPointOnCloud(cloud, at);
+    const callout = this.newMarkup('callout', cloud.pageIndex, calloutPoints(tip, at, CALLOUT_BOX.w, CALLOUT_BOX.h, CALLOUT_LANDING_PX / zoom));
+    // The callout takes the cloud's colour and uses a plain connecting line (no arrowhead).
+    callout.style = { ...callout.style, stroke: cloud.style.stroke, startCap: 'none', endCap: 'none' };
     if (cloud.subject) callout.subject = cloud.subject;
     this.store!.add({ ...cloud, groupId });
     this.store!.add({ ...callout, groupId, createdAt: cloud.createdAt + 1, modifiedAt: cloud.createdAt + 1 });
@@ -5285,10 +5368,25 @@ export class MarkupTools implements ViewerOverlay {
       .find((m) => hitTest(m, p, tol));
   }
 
-  /** The markup as it should appear mid-gesture or mid-style-preview; connectors follow their shapes as those move. */
+  /** The partner markup of a Cloud+ pair (a cloud's callout, or a callout's cloud), or null. */
+  private cloudPlusPartner(m: Markup): Markup | null {
+    if (!m.groupId || !this.store) return null;
+    const mates = this.store.all().filter((x) => x.groupId === m.groupId && x.pageIndex === m.pageIndex);
+    if (!isCloudPlus(mates)) return null;
+    return mates.find((x) => x.id !== m.id) ?? null;
+  }
+
+  /** The markup as it should appear mid-gesture or mid-style-preview; connectors and Cloud+ leaders follow their shapes as those move. */
   private previewOf(m: Markup): Markup {
     const own = this.applyStylePreview(this.ownPreview(m));
     const g = this.gesture;
+    if (m.type === 'callout' && m.groupId && g && (g.kind === 'handle' || g.kind === 'rotate')) {
+      const cloud = this.cloudPlusPartner(m);
+      if (cloud && g.id === cloud.id) {
+        const liveCloud = this.ownPreview(cloud);
+        return { ...own, points: reattachCloudLeader(own, liveCloud, CALLOUT_LANDING_PX / this.viewer.zoomFor(m.pageIndex)) };
+      }
+    }
     if (m.type !== 'connector' || !m.connect || !g || !['move', 'handle', 'rotate', 'groupXform', 'scaleRef', 'calloutBox'].includes(g.kind)) return own;
     const get = (id: string) => {
       const s = this.store?.get(id);
@@ -5312,7 +5410,9 @@ export class MarkupTools implements ViewerOverlay {
   private ownPreview(m: Markup): Markup {
     const g = this.gesture;
     if (g?.kind === 'move' && !g.copy && this.state.selected.has(m.id) && !this.frozen(m)) return { ...m, ...moved(m, g.dx, g.dy) };
-    if (g?.kind === 'calloutBox' && g.id === m.id) return { ...m, points: calloutBoxMoved(m, g.dx, g.dy, CALLOUT_LANDING_PX / this.viewer.zoomFor(m.pageIndex)) };
+    if (g?.kind === 'calloutBox' && g.id === m.id) {
+      return { ...m, points: calloutBoxMoved(m, g.dx, g.dy, CALLOUT_LANDING_PX / this.viewer.zoomFor(m.pageIndex), this.cloudPlusPartner(m)) };
+    }
     if (g?.kind === 'calloutLeader' && g.id === m.id && g.tip) {
       const patch = withCalloutLeader(m, g.tip, CALLOUT_LANDING_PX / this.viewer.zoomFor(m.pageIndex));
       if (patch) return { ...m, ...patch };
@@ -5707,8 +5807,14 @@ function cornerKeepingAspect(m: Markup, index: number, point: Point): Point {
   return m.rotation ? rotatePoint(locked, c0, m.rotation) : locked;
 }
 
-/** A callout's points with everything but the arrow tips (the knee and the box) moved by (dx, dy). */
-function calloutBoxMoved(m: Pick<Markup, 'type' | 'points' | 'rotation'>, dx: number, dy: number, defaultLanding = CALLOUT_LANDING_PX): Point[] {
+/** A callout's points with everything but the arrow tips (the knee and the box) moved by (dx, dy). For Cloud+, the primary leader slides around `cloud` to the nearest point. */
+function calloutBoxMoved(
+  m: Pick<Markup, 'type' | 'points' | 'rotation'>,
+  dx: number,
+  dy: number,
+  defaultLanding = CALLOUT_LANDING_PX,
+  cloud?: Pick<Markup, 'type' | 'points' | 'rotation'> | null,
+): Point[] {
   const moved = m.points.map((q, i): Point => (isCalloutTip(i) ? q : [q[0] + dx, q[1] + dy]));
   // A turned callout's points are in its box's frame, which moved with the box: its tips are put back
   // where they were on the page (the knees and box move by (dx, dy) on the page either way).
@@ -5716,7 +5822,15 @@ function calloutBoxMoved(m: Pick<Markup, 'type' | 'points' | 'rotation'>, dx: nu
   const next = moved.map((q, i) => (isCalloutTip(i) ? kept[i]! : q));
   if (next.length < 4) return next;
   const box = boundsOf(next.slice(2, 4));
-  next[1] = calloutRelocateKneeForTip(next[0]!, next[1]!, box, defaultLanding);
+  if (cloud) {
+    const boxCenter: Point = [box.x + box.w / 2, box.y + box.h / 2];
+    const approxTip = nearestPointOnCloud(cloud, boxCenter);
+    const knee = calloutRelocateKneeForTip(approxTip, next[1]!, box, defaultLanding);
+    next[1] = knee;
+    next[0] = nearestPointOnCloud(cloud, knee);
+  } else {
+    next[1] = calloutRelocateKneeForTip(next[0]!, next[1]!, box, defaultLanding);
+  }
   for (let i = 4; i + 1 < next.length; i += 2) {
     next[i + 1] = calloutRelocateKneeForTip(next[i]!, next[i + 1]!, box, defaultLanding);
   }

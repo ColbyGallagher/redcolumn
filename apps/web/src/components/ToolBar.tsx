@@ -220,7 +220,7 @@ const TOOL_HINTS = lazy((): Partial<Record<Tool, string>> => ({
   strikeout: msg('drag across text in the PDF'),
   squiggly: msg('drag across text in the PDF'),
   callout: msg('press where the arrow points, drag to where the text goes'),
-  cloudPlus: msg('drag a cloud; a callout for your note is added to it'),
+  cloudPlus: msg('click points or drag a rectangle for the cloud, then click to place the text box'),
   lasso: msg('drag around markups to select them; Shift adds to the selection'),
   note: msg('click to place a note, then type its comment'),
   image: msg('choose a picture, then click or drag to place it'),
@@ -301,7 +301,7 @@ export interface ToolBarProps {
   markups: readonly Markup[];
   /** Style of the selected markup (select mode), which the style controls show instead of the tool's defaults. */
   selectedStyle?: MarkupStyle;
-  cloudBubble: { value: number | undefined } | null;
+  cloudBubble: { type: 'cloud' | 'polygonCloud'; value: number | undefined; style: MarkupStyle; isLine: boolean; mixedStyle: boolean; mixedBubble: boolean } | null;
   /** Draw to Scale: the selected shape whose sizes the toolbar edits. */
   geometry: { markup: Markup; scale: Scale; store: MarkupStore; readOnly: boolean } | null;
   /** The selected markups (select mode, two or more), whose shared style the Format tab edits together. */
@@ -416,7 +416,8 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
   const mixedTypes = !!sel && selTypes!.size > 1;
   // Cloud+ pairs a cloud with a callout: both when drawing and when selected, cloud and text box widths (and the text box's border & font) stay independent.
   const cloudPlus = sel ? isCloudPlusSelection(sel.markups) : state.tool === 'cloudPlus';
-  const clouds = cloudPlus && sel ? sel.markups.filter((m) => m.type === 'cloud') : null;
+  const clouds = cloudPlus && sel ? sel.markups.filter((m) => m.type === 'cloud' || m.type === 'polygonCloud') : null;
+  const cloudType: 'cloud' | 'polygonCloud' = clouds?.[0]?.type === 'polygonCloud' ? 'polygonCloud' : 'cloud';
   const callouts = cloudPlus && sel ? sel.markups.filter((m) => m.type === 'callout') : null;
   const styleType = toolStyleType ?? (mixedTypes ? sel!.markups[0]!.type : null);
   const caps = mixedTypes ? commonCapabilities(selTypes!) : styleType ? styleCapabilities(styleType) : null;
@@ -513,8 +514,8 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
                   max={200}
                   unit="pt"
                   disabled={!enabled}
-                  onChange={(w) => applyType('cloud', { width: w })}
-                  onPreview={(w) => previewType('cloud', w === null ? null : { width: w })}
+                  onChange={(w) => applyType(cloudType, { width: w })}
+                  onPreview={(w) => previewType(cloudType, w === null ? null : { width: w })}
                 />
               </label>
               <label className="field" title={msg('Text box line width')}>
@@ -626,8 +627,8 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
                   mixed={cloudFillMixed}
                   noneLabel={msg('No fill')}
                   disabled={!enabled}
-                  onChange={(c) => applyType('cloud', { fill: c })}
-                  onPreview={(c) => previewType('cloud', c === undefined ? null : { fill: c })}
+                  onChange={(c) => applyType(cloudType, { fill: c })}
+                  onPreview={(c) => previewType(cloudType, c === undefined ? null : { fill: c })}
                 />
                 {(cloudStyle.fill || (clouds && clouds.some((m) => m.style.fill))) && (
                   <label className="field" title={msg('Opacity of the cloud fill alone')}>
@@ -642,8 +643,8 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
                       max={100}
                       unit="%"
                       disabled={!enabled}
-                      onChange={(o) => applyType('cloud', { fillOpacity: o / 100 })}
-                      onPreview={(o) => previewType('cloud', o === null ? null : { fillOpacity: o / 100 })}
+                      onChange={(o) => applyType(cloudType, { fillOpacity: o / 100 })}
+                      onPreview={(o) => previewType(cloudType, o === null ? null : { fillOpacity: o / 100 })}
                     />
                   </label>
                 )}
@@ -787,21 +788,37 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
       )}
       {cloudBubble && (
         <Cluster label={msg('Cloud')}>
-          <label className="field" title={msg('Size of the cloud\'s bubbles (pt)')}>
-            {msg('Bubbles')}
-            <ComboField
-              title={msg('Bubble size')}
-              value={cloudBubble.value}
-              options={BUBBLE_SIZES}
-              min={1}
-              max={200}
-              unit="pt"
-              placeholder={msg('Auto')}
-              disabled={!enabled}
-              onChange={(v) => tools.setStyle('cloud', { arcRadius: v })}
-              onPreview={(v) => tools.previewStyle(v === null ? null : { arcRadius: v }, 'cloud')}
-            />
-          </label>
+          <PropLine>
+            <label className="field" title={msg('Cloud outline: cloud bubbles or a line style')}>
+              <FieldTag icon={STYLE_ICONS.lineStyle} label={msg('Line')} />
+              <LineStyleSelect
+                cloudOption
+                style={cloudBubble.style}
+                mixed={cloudBubble.mixedStyle}
+                disabled={!enabled}
+                markups={markups}
+                onChange={(patch) => tools.setStyle(cloudBubble.type, patch)}
+                onPreview={(patch) => tools.previewStyle(patch, cloudBubble.type)}
+              />
+            </label>
+          </PropLine>
+          <PropLine>
+            <label className="field" title={msg('Size of the cloud\'s bubbles (pt)')}>
+              {msg('Bubbles')}
+              <ComboField
+                title={msg('Bubble size')}
+                value={cloudBubble.mixedBubble ? undefined : cloudBubble.value}
+                options={BUBBLE_SIZES}
+                min={1}
+                max={200}
+                unit="pt"
+                placeholder={cloudBubble.mixedBubble ? msg('Mixed') : msg('Auto')}
+                disabled={!enabled || cloudBubble.isLine}
+                onChange={(v) => tools.setStyle(cloudBubble.type, { arcRadius: v })}
+                onPreview={(v) => tools.previewStyle(v === null ? null : { arcRadius: v }, cloudBubble.type)}
+              />
+            </label>
+          </PropLine>
         </Cluster>
       )}
       {style && styleType === 'count' && !mixedTypes && (

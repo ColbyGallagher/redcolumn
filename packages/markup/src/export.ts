@@ -967,6 +967,7 @@ function lineStyleValue(v: unknown): unknown {
 
 /** Bluebeam's cloud intensity (0–2) for a cloud's arc size: about 3 pt per step. */
 function cloudEffect(m: Markup): LiteralObject {
+  if (m.style.noCloud) return { S: 'S', I: 0 };
   return { S: 'C', I: Math.max(0, Math.min(2, Math.round((m.style.arcRadius ?? 6) / 3))) };
 }
 
@@ -1999,7 +2000,7 @@ function writeGroups(doc: PDFDocument, made: ReadonlyMap<Markup, { dict: PDFDict
   }
   for (const members of groups.values()) {
     if (members.length < 2) continue;
-    const cloud = members.find((m) => m.type === 'cloud');
+    const cloud = members.find((m) => m.type === 'cloud' || m.type === 'polygonCloud');
     const callout = members.find((m) => m.type === 'callout');
     const cloudPlus = members.length === 2 && !!cloud && !!callout;
     const leader = (cloudPlus ? callout : members[0])!;

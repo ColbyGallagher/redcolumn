@@ -6035,17 +6035,28 @@ export function App() {
             ? [...selectedTypes][0]!
             : null;
   // A Cloud+ is a cloud with a callout, so selecting or drawing one also offers the callout's text options.
-  const textType = styleType === 'cloud' || styleType === null ? (toolsState.tool === 'cloudPlus' || (toolsState.tool === 'select' && selectedTypes.has('callout')) ? 'callout' : null) : styleType;
+  const textType = styleType === 'cloud' || styleType === 'polygonCloud' || styleType === null ? (toolsState.tool === 'cloudPlus' || (toolsState.tool === 'select' && selectedTypes.has('callout')) ? 'callout' : null) : styleType;
   // In select mode the style controls show the selected markup's style, not the tool's defaults. A table's controls are its cells'.
   const selectedStyle = toolsState.tool === 'select' && styleType && styleType !== 'table' ? markups.find((m) => m.type === styleType && toolsState.selected.has(m.id))?.style : undefined;
   const selectedText = textType && toolsState.tool === 'select' ? markups.find((m) => m.type === textType && toolsState.selected.has(m.id)) : undefined;
-  // Cloud bubble size: shown while drawing a cloud, or when the selection includes one (a Cloud+ is a cloud and its callout).
-  // `value` is the selected cloud's size, else the default for new ones (undefined: sized to the zoom).
-  const selectedCloud = markups.find((m) => m.type === 'cloud' && toolsState.selected.has(m.id));
-  const cloudBubble =
-    toolsState.tool === 'cloud' || toolsState.tool === 'cloudPlus' || (toolsState.tool === 'select' && selectedCloud)
-      ? { value: selectedCloud && toolsState.tool === 'select' ? cloudRadius(selectedCloud) : toolsState.styles.cloud.arcRadius }
-      : null;
+  // Cloud outline & bubble size: shown while drawing a cloud, polygon cloud or Cloud+, or when the selection includes one.
+  const selectedClouds = markups.filter((m) => (m.type === 'cloud' || m.type === 'polygonCloud') && toolsState.selected.has(m.id));
+  const selectedCloud = selectedClouds[0];
+  const cloudBubble = (() => {
+    const drawingCloud = toolsState.tool === 'cloud' || toolsState.tool === 'cloudPlus' || toolsState.tool === 'polygonCloud';
+    if (!drawingCloud && !(toolsState.tool === 'select' && selectedCloud)) return null;
+    if (toolsState.tool === 'select' && selectedCloud) {
+      const type = selectedCloud.type as 'cloud' | 'polygonCloud';
+      const styleKey = (s: Markup['style']) => (s.noCloud ? JSON.stringify([true, s.dash ?? 'solid', s.dashArray ?? null, s.lineStyle ?? null]) : 'cloud');
+      const mixedStyle = selectedClouds.length > 1 && new Set(selectedClouds.map((c) => styleKey(c.style))).size > 1;
+      const mixedBubble = selectedClouds.length > 1 && new Set(selectedClouds.map((c) => cloudRadius(c))).size > 1;
+      return { type, value: cloudRadius(selectedCloud), style: selectedCloud.style, isLine: selectedClouds.every((c) => !!c.style.noCloud), mixedStyle, mixedBubble };
+    }
+    const type: 'cloud' | 'polygonCloud' = toolsState.tool === 'polygonCloud' ? 'polygonCloud' : 'cloud';
+    const presetMatch = toolsState.preset?.type === type && (toolsState.tool === type || (toolsState.tool === 'cloudPlus' && type === 'cloud')) && toolsState.preset.style;
+    const style = presetMatch || toolsState.styles[type];
+    return { type, value: style.arcRadius, style, isLine: !!style.noCloud, mixedStyle: false, mixedBubble: false };
+  })();
   // Draw to Scale: a single selected shape's sizes are edited in the toolbar.
   const selectedShape =
     prefs.sketchToScale && toolsState.tool === 'select' && toolsState.selected.size === 1
@@ -11425,6 +11436,7 @@ export function App() {
         onSnapContent={(on) => activeTools?.setSnap(on)}
         tool={toolsState.tool}
         arc={toolsState.arc}
+        placingCallout={toolsState.placingCallout}
         onSelectTool={() => activeTools?.setTool('select')}
         onOpenSettings={(category, tab) => {
           setPrefsCategory({ category, tab });

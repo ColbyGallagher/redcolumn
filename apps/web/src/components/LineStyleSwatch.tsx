@@ -15,10 +15,25 @@ function render(spec: SwatchSpec, key: string, color: string, dpr: number): HTML
   const ctx = canvas.getContext('2d');
   if (ctx) {
     try {
-      // A style taller than the swatch is drawn smaller as a whole, so the preview shows all of it.
-      const s = spec.line ? swatchScale(lineStyleReach(spec.line, SWATCH_LINE_WIDTH)) : 1;
-      ctx.setTransform(dpr * s, 0, 0, dpr * s, 0, 0);
-      drawMarkup(ctx, swatchMarkup(spec, SWATCH_WIDTH / s, SWATCH_HEIGHT / s, color, SWATCH_LINE_WIDTH), 1);
+      if (spec.cloud) {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = SWATCH_LINE_WIDTH;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        const pad = 3;
+        const n = 6;
+        const r = (SWATCH_WIDTH - pad * 2) / (n * 2);
+        const y = SWATCH_HEIGHT / 2 + r * 0.45;
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) ctx.arc(pad + r * (2 * i + 1), y, r, Math.PI, 0, false);
+        ctx.stroke();
+      } else {
+        // A style taller than the swatch is drawn smaller as a whole, so the preview shows all of it.
+        const s = spec.line ? swatchScale(lineStyleReach(spec.line, SWATCH_LINE_WIDTH)) : 1;
+        ctx.setTransform(dpr * s, 0, 0, dpr * s, 0, 0);
+        drawMarkup(ctx, swatchMarkup(spec, SWATCH_WIDTH / s, SWATCH_HEIGHT / s, color, SWATCH_LINE_WIDTH), 1);
+      }
     } catch {
       // A style that cannot be laid out leaves its swatch blank.
     }
