@@ -454,6 +454,30 @@ test('a patch of replies on a server document changes only what the person may, 
   await ada.doc.destroy();
 });
 
+test('a patch of replies from a list that is out of date does not make a deleted reply again', async () => {
+  const server = statusServer();
+  const ada = await serverDocument(server, 'ada', 'project_admin');
+  const ben = await serverDocument(server, 'ben', 'reviewer');
+  ada.doc.add(rectangle('m1', 'ada', { comment: 'Bolt grade missing' }));
+  ada.doc.addReply('m1', { id: 'r1', author: 'ada', text: 'Which bolt?', createdAt: 1 });
+  ben.doc.addReply('m1', { id: 'r2', author: 'ben', text: 'M20', createdAt: 2 });
+
+  // Ben takes the list, then Ada deletes hers.
+  const stale = ben.doc.get('m1')!.replies!;
+  assert.equal(stale.length, 2);
+  ada.doc.deleteReply('m1', 'r1');
+  assert.equal(server.state.responses.r1!.deleted, true);
+
+  ben.doc.update('m1', { replies: stale.map((r) => ({ ...r, text: `${r.text}!` })) });
+  assert.equal(server.state.responses.r2!.body, 'M20!');
+  assert.equal(server.state.responses.r1!.deleted, true);
+  assert.equal(server.state.responses.r1!.body, 'Which bolt?');
+  assert.deepEqual(ben.doc.get('m1')!.replies!.map((r) => r.id), ['r2']);
+  assert.equal(ben.doc.problem, null);
+  await ben.doc.destroy();
+  await ada.doc.destroy();
+});
+
 test('a reply stays after undo, as a status does, and a patch of replies is made one by one', async () => {
   const server = statusServer();
   const { doc, inner } = await serverDocument(server, 'ada', 'project_admin');

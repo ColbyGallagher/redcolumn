@@ -689,6 +689,11 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     return !!response && (!this.editRule || response.owner.userId === this.actor.userId);
   }
 
+  /** Whether a reply of this id is a record of the document, deleted or not. A deleted one is never made again. */
+  hasReply(replyId: string): boolean {
+    return !!own(this.view.responses, replyId);
+  }
+
   /** Adds a reply to a markup, or to one of its replies. It is read as it is now, not as the caller last saw it. */
   addReply(markupId: string, reply: Reply): void {
     if (this.readOnly || !this.projectedMap.has(markupId)) return;

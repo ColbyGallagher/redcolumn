@@ -2327,6 +2327,50 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
       assert.deepEqual((await storedResponses()).map((r) => [r.id, r.issue_id, r.owner_user_id]), [[note.id, issue!.id, ben.user.id]]);
     });
 
+    it('keeps a refused reply in the inbox when its markup is gone', async () => {
+      const { ada, ben, fixture } = await team();
+      const a = await openClient(ada, fixture);
+      const b = await openClient(ben, fixture);
+      const markup = rectangle(ada.user.name);
+      a.doc.add(markup);
+      await waitFor(() => settled(a) && !!b.doc.get(markup.id), 'Ben to see the markup');
+      await b.doc.disconnect();
+      b.doc.addReply(markup.id, reply(ben.user.name, 'Seen, will fix'));
+      a.doc.update(markup.id, { status: 'open' });
+      await waitFor(() => settled(a) && !!a.doc.issueFor(markup.id), 'Ada’s issue');
+      a.doc.remove([markup.id]);
+      await waitFor(() => settled(a), 'the markup to be deleted');
+      await b.doc.connect();
+      await waitFor(() => settled(b) && b.doc.sync.inbox.length === 1, 'the reply to be refused');
+
+      assert.equal(b.doc.sync.retryInboxAsNew(b.doc.sync.inbox[0]!.id), false);
+      assert.equal(b.doc.sync.inbox.length, 1);
+      assert.equal((await storedResponses()).length, 0);
+    });
+
+    it('keeps an entry that raised an issue and changed its status when it is refused', async () => {
+      const { ada, ben, fixture } = await team();
+      const a = await openClient(ada, fixture);
+      const b = await openClient(ben, fixture);
+      const markup = rectangle(ada.user.name);
+      a.doc.add(markup);
+      await waitFor(() => settled(a) && !!b.doc.get(markup.id), 'Ben to see the markup');
+      await b.doc.disconnect();
+      // One change by Ben: his reply raises the issue and the status is set on it.
+      b.doc.update(markup.id, { status: 'actioned', replies: [reply(ben.user.name, 'Done on site')] });
+      a.doc.update(markup.id, { status: 'open' });
+      await waitFor(() => settled(a) && !!a.doc.issueFor(markup.id), 'Ada’s issue');
+      await b.doc.connect();
+      await waitFor(() => settled(b) && b.doc.sync.inbox.length > 0, 'the change to be refused');
+      const entry = b.doc.sync.inbox[0]!;
+      const types = entry.ops.map((op) => op.type);
+      assert.ok(types.includes('issue.create') && types.includes('status.transition') && types.includes('response.create'), types.join());
+
+      assert.equal(b.doc.sync.retryInboxAsNew(entry.id), false);
+      assert.ok(b.doc.sync.inbox.some((e) => e.id === entry.id));
+      assert.equal((await storedResponses()).length, 0);
+    });
+
     it('lets a reviewer change only their own replies, and an admin anyone', async () => {
       const { ada, ben, fixture } = await team();
       const a = await openClient(ada, fixture);
@@ -2515,6 +2559,18 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
       await waitFor(() => settled(o) && !!o.doc.issueFor(foreign.id), 'the other document’s issue');
       assert.equal((await history(ada, fixture, `?markupId=${encodeURIComponent(foreign.id)}`)).status, 404);
       assert.equal((await history(ada, fixture, `?markupId=${randomUUID()}`)).status, 404);
+
+      // A markup in a lane the reader is not in is not found either, as one that does not exist is not.
+      assert.equal((await history(ben, fixture, `?markupId=${encodeURIComponent(quiet.id)}`)).status, 200);
+      const walled = randomUUID();
+      await dbHandle.db
+        .insertInto('lanes')
+        .values({ id: walled, project_id: fixture.projectId, scope_id: fixture.scopeId, name: 'Checkers', position: 1, default_draft_visibility: 'lane', party_visibility_mode: 'open', lead_party_id: null })
+        .execute();
+      const hiddenIds = [quiet.id, ...(await dbHandle.db.selectFrom('placements').select('id').where('markup_id', '=', quiet.id).execute()).map((r) => r.id)];
+      await dbHandle.db.updateTable('item_access').set({ lane_id: walled }).where('item_id', 'in', hiddenIds).execute();
+      assert.equal((await history(ben, fixture, `?markupId=${encodeURIComponent(quiet.id)}`)).status, 404);
+      assert.equal((await history(ben, fixture, `?markupId=${randomUUID()}`)).status, 404);
     });
   });
 

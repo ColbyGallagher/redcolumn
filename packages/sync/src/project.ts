@@ -75,7 +75,8 @@ export function projectMarkups(state: OpsState, options: ProjectOptions): Projec
 
   const issueByMarkup = issuesByMarkup(state);
 
-  // A reply under one that was deleted is shown under the nearest one that is still there.
+  // A reply under one that was deleted is shown under the nearest one that is still there. A reader
+  // who cannot see an ancestor (another lane, or a draft) sees its children attached higher up.
   const liveParent = (r: OpsResponse): string | null => {
     let id = r.inReplyTo;
     for (let hops = 0; id && hops < 1000; hops++) {

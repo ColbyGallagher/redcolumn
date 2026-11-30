@@ -94,7 +94,8 @@ export async function readHistory(
     .execute(async (trx) => {
       const access = await resolveDocumentAccess(trx, userId, documentId);
       if (!access || access.projectId !== projectId) return null;
-      // A markup of another document is not found here, as one that does not exist is not.
+      await readAsUser(trx, userId);
+      // A markup of another document, or one this reader's lane hides, is not found here, as one that does not exist is not.
       if (markupId !== null) {
         const placed = await trx
           .selectFrom('placements')
@@ -105,7 +106,6 @@ export async function readHistory(
           .executeTakeFirst();
         if (!placed) return null;
       }
-      await readAsUser(trx, userId);
 
       const columns = ['seq', 'actor_id', 'payload_json', 'received_at', 'client_time'] as const;
       let ofDocument = trx.selectFrom('events').select(columns).where('stream_id', '=', documentId);

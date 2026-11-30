@@ -386,15 +386,17 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses, R
    * A whole list of replies, as a caller that rewrites them (the spelling check, an import) gives
    * it, made one reply at a time: a reply that is not there is added, and one whose text differs is
    * changed where this person may change it. A reply missing from the list is kept, as the list may
-   * be out of date.
+   * be out of date, and one in the list that was deleted meanwhile stays deleted.
    */
   private applyReplies(markupId: string, replies: readonly Reply[]): void {
     const now = new Map((this.inner.get(markupId)?.replies ?? []).map((r) => [r.id, r]));
     let refused = false;
     for (const reply of replies) {
       const was = now.get(reply.id);
-      if (!was) this.inner.addReply(markupId, reply);
-      else if (was.text !== reply.text) {
+      // A reply that is gone from the markup but still a record (someone deleted it meanwhile) is not made again.
+      if (!was) {
+        if (!this.inner.hasReply(reply.id)) this.inner.addReply(markupId, reply);
+      } else if (was.text !== reply.text) {
         if (this.inner.mayChangeReply(markupId, reply.id)) this.inner.editReply(markupId, reply.id, reply.text);
         else refused = true;
       }
