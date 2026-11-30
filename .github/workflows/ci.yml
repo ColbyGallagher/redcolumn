@@ -124,9 +124,9 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
 
       # The restore test dumps and restores with pg_dump and pg_restore, which must be as new as the
-      # database. The runner image carries an older client.
-      - name: Install the PostgreSQL 17 client
-        run: sudo apt-get update && sudo apt-get install -y postgresql-client-17
+      # database (a client older than the server refuses to dump it), so take the distribution's current one.
+      - name: Install the PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
 
       - name: Typecheck @nb/server
         run: pnpm --filter @nb/server typecheck
