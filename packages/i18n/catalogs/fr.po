@@ -23267,6 +23267,10 @@ msgid "Close {name}"
 msgstr ""
 
 #: apps/web/src/review/SignInPrompt.tsx
+msgid "Offline. You can't sign in until the server can be reached. Changes not yet sent stay on this device until the same person signs in again."
+msgstr ""
+
+#: apps/web/src/review/SignInPrompt.tsx
 msgid "Sign in to see your server projects."
 msgstr ""
 

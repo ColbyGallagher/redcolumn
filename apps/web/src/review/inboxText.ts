@@ -9,9 +9,19 @@ import { describeChange, describeRejection } from './syncText.ts';
  */
 
 /** The fields of a markup that hold words a person wrote. */
-const WORDS = ['comment', 'text', 'subject'] as const;
+const WORDS = ['comment', 'text'] as const;
 
 const words = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value : null);
+
+/** The words in a markup's custom columns, one per line. */
+function columnWords(fields: unknown): string[] {
+  const lines: string[] = [];
+  for (const value of Object.values((fields ?? {}) as Record<string, unknown>)) {
+    const said = words(value);
+    if (said) lines.push(msg('Column: {text}', { text: said }));
+  }
+  return lines;
+}
 
 /** The words in a refused change, one per line, each said by what they were. */
 export function inboxWords(entry: Pick<InboxEntry, 'ops'>): string[] {
@@ -25,6 +35,7 @@ export function inboxWords(entry: Pick<InboxEntry, 'ops'>): string[] {
           const said = words(content[key]);
           if (said) lines.push(key === 'comment' ? msg('Comment: {text}', { text: said }) : msg('Text: {text}', { text: said }));
         }
+        lines.push(...columnWords(content.fields));
         break;
       }
       case 'markup.patch': {
@@ -33,10 +44,7 @@ export function inboxWords(entry: Pick<InboxEntry, 'ops'>): string[] {
           const said = words(set[key]);
           if (said) lines.push(key === 'comment' ? msg('Comment: {text}', { text: said }) : msg('Text: {text}', { text: said }));
         }
-        for (const value of Object.values((payload.fields ?? {}) as Record<string, unknown>)) {
-          const said = words(value);
-          if (said) lines.push(msg('Column: {text}', { text: said }));
-        }
+        lines.push(...columnWords(payload.fields));
         break;
       }
       case 'response.create':

@@ -20,3 +20,10 @@ test('a change with no words is copied as its data, so nothing is lost', () => {
   assert.deepEqual(inboxWords(e), []);
   assert.match(inboxCopyText(e), /"points"/);
 });
+
+test('a new markup copies its comment and its custom column text, like a changed one', () => {
+  const created = entry([op('markup.create', { content: { comment: 'Check lap', subject: 'ignored', fields: { c1: 'Grade 8.8' } } })], { code: 'forbidden' });
+  assert.deepEqual(inboxWords(created), ['Comment: Check lap', 'Column: Grade 8.8']);
+  const changed = entry([op('markup.patch', { set: { comment: 'Check lap' }, fields: { c1: 'Grade 8.8' } })], { code: 'forbidden' });
+  assert.deepEqual(inboxWords(changed), ['Comment: Check lap', 'Column: Grade 8.8']);
+});

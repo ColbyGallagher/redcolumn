@@ -9,7 +9,7 @@ import {
 } from '../connect/client.ts';
 import { defaultFetch, listDocuments, type DocumentSummary, type FetchLike } from './documentsApi.ts';
 import { closeView, leaveView, NO_SERVER_VIEWS, recentView, showView, type ServerView, type ServerViewTabs } from './serverViews.ts';
-import { IndexedDbCacheBackend, OfflineCache } from './offlineCache.ts';
+import { IndexedDbCacheBackend, MAX_OFFLINE_AGE_MS, OfflineCache } from './offlineCache.ts';
 import { localViewStore, mergeViews, parseViews, serializeViews, viewsOfProjects, type ViewStore } from './serverViewsStore.ts';
 import { uploadPdf, type UploadAttempt } from './upload.ts';
 
@@ -74,16 +74,42 @@ export interface WorkspaceState {
    * last read from the server. Nothing that needs the server works until it is reached again.
    */
   offline: { since: number } | null;
+  /**
+   * Set at the sign-in prompt when the server cannot be reached and the copy this device kept is
+   * too old to open as its person (see `MAX_OFFLINE_AGE_MS`): signing in needs the server.
+   */
+  needsServer: boolean;
+}
+
+/** What work done for one person needs to write to the offline cache later without outliving their session. */
+export interface OfflineScope {
+  cache: OfflineCache;
+  userId: string;
+  /** Whether the person is still signed in as they were when this was made. Checked before and after each write. */
+  current: () => boolean;
+  /** Drops what was written for the person if they are no longer signed in here. */
+  abandon: () => Promise<void>;
 }
 
 /** How soon the server is tried again while it cannot be reached. */
 const RETRY_MS = 15_000;
 
-/** Whether a request failed for want of a server to answer it (no network, or a gateway with nothing behind it). */
+/** A request that got no answer: `fetch` itself failed, with no network or no server. Not an error thrown while handling an answer. */
+export class ServerUnreachable extends Error {
+  constructor(options?: { cause?: unknown }) {
+    super('The server cannot be reached', options);
+    this.name = 'ServerUnreachable';
+  }
+}
+
+/**
+ * Whether a request failed for want of a server to answer it: the network failed before any
+ * answer (see `ServerWorkspace.send`, which says so), or a gateway had nothing behind it. A
+ * mistake in code that handles an answer is not that, and is not hidden as that.
+ */
 export function isUnreachable(err: unknown): boolean {
   if (err instanceof ServerClientError) return err.status === 502 || err.status === 503 || err.status === 504;
-  if (err instanceof TypeError) return true;
-  return typeof DOMException !== 'undefined' && err instanceof DOMException && ['AbortError', 'TimeoutError', 'NetworkError'].includes(err.name);
+  return err instanceof ServerUnreachable;
 }
 
 /** Where windows tell each other who is signed in: a `BroadcastChannel`. */
@@ -105,6 +131,7 @@ const START: WorkspaceState = {
   uploaded: {},
   opening: [],
   offline: null,
+  needsServer: false,
 };
 
 /** Whether a role may add documents. The server refuses everyone else. */
@@ -184,6 +211,10 @@ export class ServerWorkspace {
   /** What is kept of the server's projects for when it cannot be reached. */
   readonly offlineCache: OfflineCache | null;
   private lastContact: number | null = null;
+  /** Changes when what the offline cache holds for anyone is dropped, so work begun before is not written after. */
+  private cacheGeneration = 0;
+  /** Whose copy is too old to open, while `needsServer`. */
+  private expired: string | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   /** Whose kept view tabs wait for their project list, to come back as it is read. */
   private restoring: string | null = null;
@@ -229,7 +260,16 @@ export class ServerWorkspace {
     const epoch = this.epoch;
     const path = typeof input === 'string' ? input : '';
     const named = requestFor(path, init?.method ?? 'GET', userId);
-    const res = await this.fetchImpl(input as string, named === null ? init : naming(init, named));
+    let res: Response;
+    try {
+      res = await this.fetchImpl(input as string, named === null ? init : naming(init, named));
+    } catch (err) {
+      // `fetch` rejects with a TypeError when there was no answer at all. The browser saying it is offline counts too;
+      // a request its caller gave up on (an abort) is neither.
+      const gaveUp = typeof DOMException !== 'undefined' && err instanceof DOMException && (err.name === 'AbortError' || err.name === 'TimeoutError');
+      const browserOffline = typeof navigator !== 'undefined' && navigator.onLine === false && !gaveUp;
+      throw err instanceof TypeError || browserOffline ? new ServerUnreachable({ cause: err }) : err;
+    }
     if (named !== null && (await refusedAsAnother(res))) {
       // The cookie has changed hands: nothing carries on until the server has said whose it is.
       if (epoch === this.epoch) {
@@ -335,6 +375,7 @@ export class ServerWorkspace {
       .then(
         (user) => {
           if (epoch !== this.epoch) return;
+          if (this.state.needsServer) this.answered(user);
           if (!user) {
             this.signedOut();
           } else if (this.state.user?.id === user.id) {
@@ -370,6 +411,15 @@ export class ServerWorkspace {
     return asked;
   }
 
+  /** The server answered while the copy of a person's projects was too old to open: it has now said whether their session stands. */
+  private answered(user: ServerUser | null): void {
+    const was = this.expired;
+    this.expired = null;
+    this.set({ needsServer: false });
+    // Their session is gone, as for a sign-out: the copy goes with it. Unsent changes are kept by their documents, for them.
+    if (was && user?.id !== was) this.keepOffline((cache) => cache.forget(was));
+  }
+
   /** The server has said who this is, on signing in or accepting an invitation. */
   signedIn(user: ServerUser): void {
     // The same person again: nothing changes hands.
@@ -402,8 +452,15 @@ export class ServerWorkspace {
     this.claim(user);
     this.lastContact = Date.now();
     this.stopRetrying();
-    // Whatever was kept on this device for anyone else is not for this person to see.
-    this.keepOffline((cache) => cache.forgetOthers(user.id).then(() => cache.remember(user)));
+    // Whatever was kept on this device for anyone else is not for this person to see. It is dropped
+    // with nobody marked as signed in first, and a delete that fails does not stop this person being marked.
+    this.cacheGeneration += 1;
+    this.keepOffline(async (cache) => {
+      await cache.forgetOthers(user.id).catch((err: unknown) => console.warn('Could not drop what was kept for someone else:', err));
+      await cache.remember(user);
+      await cache.sweep(user.id);
+    });
+    if (this.state.needsServer) this.answered(user);
     this.set({ phase: 'signed-in', user, list: null, listing: false, listError: null, signOutFailed: false, offline: null });
     this.announce(user.id);
     this.share(user.id);
@@ -415,6 +472,8 @@ export class ServerWorkspace {
     if (this.state.phase === 'signed-out') return;
     // Their projects are not kept on a device they are no longer signed in on.
     const was = this.state.user?.id ?? this.owner;
+    // Work for them begun before this does not write to the copy afterwards.
+    this.cacheGeneration += 1;
     if (was) this.keepOffline((cache) => cache.forget(was));
     this.suspend();
     this.share(null);
@@ -499,6 +558,8 @@ export class ServerWorkspace {
         const refreshes = this.state.offline ? this.state.refreshes + 1 : this.state.refreshes;
         this.set({ list, listing: false, listError: null, offline: null, refreshes });
         if (userId) this.keepOffline((cache) => cache.saveList(userId, list));
+        // The server just answered for them: the copy's age is counted from now.
+        if (this.state.user) this.remember(this.state.user);
         this.restoreViews(list);
       }
     } catch (err) {
@@ -535,6 +596,21 @@ export class ServerWorkspace {
     this.keepOffline((cache) => cache.remember(user));
   }
 
+  /** For work done for `userId` that keeps something on this device later: it must not be written once they are gone. */
+  offlineScope(userId: string): OfflineScope | null {
+    const cache = this.offlineCache;
+    if (!cache) return null;
+    const generation = this.cacheGeneration;
+    return {
+      cache,
+      userId,
+      current: () => this.userId === userId && this.cacheGeneration === generation,
+      abandon: async () => {
+        if (this.userId !== userId) await cache.forget(userId);
+      },
+    };
+  }
+
   /** The server cannot be reached: what is shown is as of the last time it was. */
   markOffline(): void {
     if (this.state.phase !== 'signed-in' || this.state.offline) return;
@@ -551,9 +627,9 @@ export class ServerWorkspace {
     if (this.retryTimer !== null) return;
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;
-      if (!this.state.offline) return;
+      if (!this.state.offline && !this.state.needsServer) return;
       void this.check().finally(() => {
-        if (this.state.offline) this.scheduleRetry();
+        if (this.state.offline || this.state.needsServer) this.scheduleRetry();
       });
     }, RETRY_MS);
     (this.retryTimer as { unref?: () => void }).unref?.();
@@ -581,6 +657,14 @@ export class ServerWorkspace {
     if (epoch !== this.epoch) return;
     if (!who) {
       if (this.state.phase === 'checking') this.set({ phase: 'unreachable' });
+      return;
+    }
+    // Too long since the server last confirmed this person: nobody is shown their projects until it can be asked.
+    // What the cache and their documents hold for them stays, for when they sign in again.
+    if (Date.now() - who.at > MAX_OFFLINE_AGE_MS) {
+      this.expired = who.data.id;
+      this.set({ phase: 'signed-out', user: null, list: null, listing: false, listError: null, offline: null, needsServer: true });
+      this.scheduleRetry();
       return;
     }
     const user = who.data;

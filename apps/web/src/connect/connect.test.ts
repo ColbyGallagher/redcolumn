@@ -363,3 +363,55 @@ describe('createServerClient', () => {
     }
   });
 });
+
+describe('loadAppConfig remembered flag', () => {
+  const memory = () => {
+    const map = new Map<string, string>();
+    return { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v), removeItem: (k: string) => void map.delete(k) };
+  };
+  const served = { mode: 'server', origin: 'https://review.northbridge.example', version: '0.1.0', auth: { local: true } };
+  const down = async () => {
+    throw new TypeError('Failed to fetch');
+  };
+  const remembering = async () => {
+    const storage = memory();
+    await loadAppConfig(async () => jsonResponse(served), storage);
+    return storage;
+  };
+
+  it('is kept through answers that say nothing about what serves the app', async () => {
+    const storage = await remembering();
+    for (const response of [
+      new Response('Server Error', { status: 500 }),
+      new Response('Too Many Requests', { status: 429 }),
+      new Response('Bad Gateway', { status: 502 }),
+      jsonResponse({ error: 'not_found' }, 404),
+      new Response('Forbidden', { status: 403 }),
+    ]) {
+      // Local for now, but the next open with no server is still the server's.
+      assert.deepEqual(await loadAppConfig(async () => response, storage), served);
+      assert.deepEqual(await loadAppConfig(down, storage), served);
+    }
+  });
+
+  it('is cleared by an answer that says this is not a server', async () => {
+    const answers = [
+      () => jsonResponse({ mode: 'local' }),
+      () => new Response('<html>app</html>', { status: 200, headers: { 'content-type': 'text/html' } }),
+      () => jsonResponse({ mode: 'server' }),
+      () => new Response('Not Found', { status: 404, headers: { 'content-type': 'text/html' } }),
+    ];
+    for (const answer of answers) {
+      const storage = await remembering();
+      assert.deepEqual(await loadAppConfig(async () => answer(), storage), LOCAL_MODE_CONFIG);
+      assert.deepEqual(await loadAppConfig(down, storage), LOCAL_MODE_CONFIG);
+    }
+  });
+
+  it('is only ever set by a valid server config, so a local-only app never has one', async () => {
+    const storage = memory();
+    await loadAppConfig(async () => new Response('Server Error', { status: 500 }), storage);
+    await loadAppConfig(async () => jsonResponse({ mode: 'local' }), storage);
+    assert.deepEqual(await loadAppConfig(down, storage), LOCAL_MODE_CONFIG);
+  });
+});

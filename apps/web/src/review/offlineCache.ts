@@ -128,9 +128,33 @@ export interface KeptRevision {
   at: number;
 }
 
-/** How many PDFs, and how many bytes of them, are kept for one person. The oldest go first. */
+/**
+ * How many PDFs, and how many bytes of them, are kept for one person. The one used longest ago goes
+ * first. A PDF over `MAX_KEPT_FILE_BYTES` is not kept at all: sealing and storing it takes a few
+ * times its size in memory, so the ceiling for one is well below the total.
+ */
 export const MAX_KEPT_FILES = 20;
-export const MAX_KEPT_FILE_BYTES = 600 * 1024 * 1024;
+export const MAX_KEPT_TOTAL_BYTES = 600 * 1024 * 1024;
+export const MAX_KEPT_FILE_BYTES = 200 * 1024 * 1024;
+
+/** How the limits can be set, for a test. */
+export interface KeptLimits {
+  files: number;
+  totalBytes: number;
+  fileBytes: number;
+}
+const DEFAULT_LIMITS: KeptLimits = { files: MAX_KEPT_FILES, totalBytes: MAX_KEPT_TOTAL_BYTES, fileBytes: MAX_KEPT_FILE_BYTES };
+
+/**
+ * How long after the server last confirmed who was signed in that this device still opens as them
+ * with no server to ask. The app cannot test the session cookie (it is HttpOnly), so this bounds how
+ * long a copy of someone's projects is offered after their session may have ended without this
+ * device hearing of it. Past it, signing in again (which needs the server) is the way back.
+ */
+export const MAX_OFFLINE_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Whether storage refused a write for want of room. */
+const isQuotaError = (err: unknown): boolean => (err as { name?: unknown } | null)?.name === 'QuotaExceededError';
 
 interface Header {
   v: 1;
@@ -169,14 +193,16 @@ export class OfflineCache {
   private readonly backend: CacheBackend;
   private readonly sealer: ByteSealer | null;
   private readonly now: () => number;
+  private readonly limits: KeptLimits;
   /** Writes one at a time, so the file index never loses an update. */
   private writes: Promise<unknown> = Promise.resolve();
 
-  constructor(origin: string, backend: CacheBackend, sealer: ByteSealer | null = null, now: () => number = Date.now) {
+  constructor(origin: string, backend: CacheBackend, sealer: ByteSealer | null = null, now: () => number = Date.now, limits: KeptLimits = DEFAULT_LIMITS) {
     this.origin = origin;
     this.backend = backend;
     this.sealer = sealer;
     this.now = now;
+    this.limits = limits;
   }
 
   // Keys: `<origin>|<userId>|<what>`, and `<origin>|who` for the person last signed in.
@@ -217,8 +243,11 @@ export class OfflineCache {
     }
   }
 
+  /** Runs `work` after the writes before it here, and (where the browser has locks) after other windows' writes. */
   private queue<T>(work: () => Promise<T>): Promise<T> {
-    const next = this.writes.then(work, work);
+    const locks = (globalThis as { navigator?: { locks?: LockManager } }).navigator?.locks;
+    const run = async (): Promise<T> => (locks ? await locks.request(`nb-offline-cache|${this.origin}`, work) : await work());
+    const next = this.writes.then(run, run);
     this.writes = next.catch(() => undefined);
     return next;
   }
@@ -262,28 +291,100 @@ export class OfflineCache {
     return this.queue(() => this.writeJson(this.keyOf(userId, `open:${this.revisionName(target)}`), userId, info));
   }
 
-  /** Whether the PDF whose hash is `sha256` is kept for `target`. */
-  async hasFile(userId: string, target: RevisionTarget, sha256: string): Promise<boolean> {
-    const index = await this.readIndex(userId);
-    return index.some((e) => e.key === this.keyOf(userId, `file:${this.revisionName(target)}:${sha256}`));
-  }
-
-  /** Keeps a revision's PDF, dropping the oldest ones past the limits. A PDF over the limit is not kept. */
-  saveFile(userId: string, target: RevisionTarget, sha256: string, bytes: ArrayBuffer): Promise<void> {
-    if (bytes.byteLength > MAX_KEPT_FILE_BYTES) return Promise.resolve();
+  /**
+   * Notes that the PDF whose hash is `sha256` was used just now, so it is the last to go when room
+   * is made. Returns whether it is kept for `target`.
+   */
+  touchFile(userId: string, target: RevisionTarget, sha256: string): Promise<boolean> {
     return this.queue(async () => {
       const key = this.keyOf(userId, `file:${this.revisionName(target)}:${sha256}`);
-      await this.write(key, userId, new Uint8Array(bytes));
-      // Newest first: the one just kept leads, and the rest stay in the order they were kept.
-      const index = [{ key, at: this.now(), size: bytes.byteLength }, ...(await this.readIndex(userId)).filter((e) => e.key !== key)];
-      let total = 0;
+      const index = await this.readIndex(userId);
+      const found = index.find((e) => e.key === key);
+      if (!found) return false;
+      if (index[0]?.key !== key) await this.writeIndex(userId, [{ ...found, at: this.now() }, ...index.filter((e) => e !== found)]);
+      return true;
+    });
+  }
+
+  /**
+   * Keeps a revision's PDF. Room is made before it is written, by dropping the PDFs used longest
+   * ago (and what the viewer needs to open each). If storage is still full, one more is dropped and
+   * the write is tried once more; after that the PDF is quietly not kept.
+   */
+  saveFile(userId: string, target: RevisionTarget, sha256: string, bytes: ArrayBuffer): Promise<void> {
+    if (bytes.byteLength > this.limits.fileBytes) return Promise.resolve();
+    return this.queue(async () => {
+      const key = this.keyOf(userId, `file:${this.revisionName(target)}:${sha256}`);
+      const entry: FileIndexEntry = { key, at: this.now(), size: bytes.byteLength };
+      // Most recently used first. The one being kept counts first, and the rest stay in order.
+      let total = entry.size;
       const kept: FileIndexEntry[] = [];
-      for (const entry of index) {
-        total += entry.size;
-        if (kept.length < MAX_KEPT_FILES && total <= MAX_KEPT_FILE_BYTES) kept.push(entry);
-        else await this.backend.delete(entry.key);
+      const evicted: FileIndexEntry[] = [];
+      for (const other of (await this.readIndex(userId)).filter((e) => e.key !== key)) {
+        if (kept.length + 1 < this.limits.files && total + other.size <= this.limits.totalBytes) {
+          kept.push(other);
+          total += other.size;
+        } else evicted.push(other);
       }
-      await this.writeJson(this.keyOf(userId, 'files'), userId, kept);
+      // The index never names a PDF that is not stored yet, so a crash leaves at most one stray file (see `sweep`).
+      await this.drop(userId, evicted, [entry, ...kept]);
+      await this.writeIndex(userId, kept);
+      const store = () => this.write(key, userId, new Uint8Array(bytes));
+      try {
+        await store();
+      } catch (err) {
+        if (!isQuotaError(err)) throw err;
+        const oldest = kept.pop();
+        if (oldest) {
+          await this.drop(userId, [oldest], [entry, ...kept]);
+          await this.writeIndex(userId, kept);
+        }
+        try {
+          await store();
+        } catch (again) {
+          if (isQuotaError(again)) return;
+          throw again;
+        }
+      }
+      await this.writeIndex(userId, [entry, ...kept]);
+    });
+  }
+
+  private nameOfFile(userId: string, key: string): string {
+    return key.slice(this.prefix(userId).length + 'file:'.length, key.lastIndexOf(':'));
+  }
+
+  /** Deletes kept PDFs, and the details of their revision unless another PDF kept still belongs to it. */
+  private async drop(userId: string, entries: FileIndexEntry[], keeping: FileIndexEntry[]): Promise<void> {
+    const stillOpen = new Set(keeping.map((e) => this.nameOfFile(userId, e.key)));
+    for (const entry of entries) {
+      await this.backend.delete(entry.key);
+      const name = this.nameOfFile(userId, entry.key);
+      if (!stillOpen.has(name)) await this.backend.delete(this.keyOf(userId, `open:${name}`));
+    }
+  }
+
+  private writeIndex(userId: string, index: FileIndexEntry[]): Promise<void> {
+    return this.writeJson(this.keyOf(userId, 'files'), userId, index);
+  }
+
+  /**
+   * Removes what a crash can leave behind: a PDF the index does not name, or the details of a
+   * revision with no PDF kept. Run when the app starts for a person, before they open anything.
+   */
+  sweep(userId: string): Promise<void> {
+    return this.queue(async () => {
+      const prefix = this.prefix(userId);
+      const names = new Set<string>();
+      const files = new Set<string>();
+      for (const entry of await this.readIndex(userId)) {
+        files.add(entry.key);
+        names.add(this.nameOfFile(userId, entry.key));
+      }
+      for (const key of await this.backend.keys()) {
+        if (key.startsWith(`${prefix}file:`) && !files.has(key)) await this.backend.delete(key);
+        else if (key.startsWith(`${prefix}open:`) && !names.has(key.slice(`${prefix}open:`.length))) await this.backend.delete(key);
+      }
     });
   }
 
@@ -304,19 +405,25 @@ export class OfflineCache {
 
   // ---- Forgetting -----------------------------------------------------------------------------
 
-  /** Drops everything kept for `userId`, and who was signed in if it was them. */
+  /** Drops everything kept for `userId`. Who was signed in goes first if it was them, so a crash partway leaves nothing an offline start would show. */
   forget(userId: string): Promise<void> {
     return this.queue(async () => {
+      const who = await this.read(this.whoKey(), null).catch(() => null);
+      if (who?.userId === userId) await this.backend.delete(this.whoKey());
       const prefix = this.prefix(userId);
       for (const key of await this.backend.keys()) if (key.startsWith(prefix)) await this.backend.delete(key);
-      const who = await this.read(this.whoKey(), null);
-      if (who?.userId === userId) await this.backend.delete(this.whoKey());
     });
   }
 
-  /** Drops everything on this server kept for anyone but `userId`. */
+  /**
+   * Drops everything on this server kept for anyone but `userId`. Whoever is marked as signed in
+   * goes first, unless it is `userId` (`remember` marks them), and what is kept is read back only
+   * for the person it names, so a delete that fails still shows nobody's copy to someone else.
+   */
   forgetOthers(userId: string): Promise<void> {
     return this.queue(async () => {
+      const who = await this.read(this.whoKey(), null).catch(() => null);
+      if (who?.userId !== userId) await this.backend.delete(this.whoKey());
       const own = this.prefix(userId);
       const mine = `${this.origin}|`;
       for (const key of await this.backend.keys()) {

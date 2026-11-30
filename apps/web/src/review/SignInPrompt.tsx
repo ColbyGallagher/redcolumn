@@ -17,7 +17,7 @@ export interface SignInPromptProps {
 
 /** What the Projects panel and the server's views show while nobody is signed in. */
 export function SignInPrompt({ config, workspace, focusButton = false }: SignInPromptProps) {
-  const { signOutFailed } = useServerWorkspace(workspace);
+  const { signOutFailed, needsServer } = useServerWorkspace(workspace);
   const [signingIn, setSigningIn] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -28,6 +28,11 @@ export function SignInPrompt({ config, workspace, focusButton = false }: SignInP
       {signOutFailed && (
         <div className="connect-error" role="alert">
           {describeSignOutFailure()}
+        </div>
+      )}
+      {needsServer && (
+        <div className="server-offline" role="status" data-testid="offline-sign-in">
+          {msg("Offline. You can't sign in until the server can be reached. Changes not yet sent stay on this device until the same person signs in again.")}
         </div>
       )}
       <p>{msg('Sign in to see your server projects.')}</p>

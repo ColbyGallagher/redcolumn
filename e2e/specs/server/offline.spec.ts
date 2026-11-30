@@ -140,7 +140,7 @@ test('a day offline, an app restart with no server, and the reconnect lose and d
 
   // The app starts again with no server to ask: the project, the document and the work are all there.
   await ada.reload();
-  await expect(ada.getByTestId('offline-notice').first()).toBeVisible();
+  await expect(ada.getByTestId('offline-notice')).toBeVisible();
   await expect(ada.locator('.server-project-row', { hasText: project })).toBeVisible();
   await openProjectDocuments(ada, project);
   // Anything that needs the server waits for it.

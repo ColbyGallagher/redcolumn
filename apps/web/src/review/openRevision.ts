@@ -5,11 +5,11 @@ import { ServerClientError } from '../connect/client';
 import { holdInMemory, type StoredFile } from '../storage/fileStore';
 import { openLocal, sealLocal } from '../storage/localCrypto';
 import { getOpenInfo, getRevisionFile, serverFileId, type RevisionOpenInfo, type RevisionTarget } from './documentsApi';
-import type { KeptRevision, OfflineCache } from './offlineCache';
+import type { KeptRevision } from './offlineCache';
 import { heldDocuments } from './heldDocuments';
 import { ReviewDocument } from './ReviewDocument';
 import { changeLabel } from './syncText';
-import { isUnreachable, serverWorkspace } from './serverWorkspace';
+import { isUnreachable, serverWorkspace, type OfflineScope } from './serverWorkspace';
 import { sha256Hex } from './upload';
 import { claimWindowSlot, sendLeftoverChanges, type WindowSlot } from './windowSlots';
 
@@ -245,12 +245,22 @@ async function startDocument(info: RevisionOpenInfo, hooks: OpenRevisionHooks, c
   return review;
 }
 
-/** Keeps what opening a revision needed, for opening it again with no server. */
-async function keepRevision(cache: OfflineCache | null, userId: string, target: RevisionTarget, info: RevisionOpenInfo, bytes: ArrayBuffer): Promise<void> {
-  if (!cache) return;
+/**
+ * Keeps what opening a revision needed, for opening it again with no server. It is for the person
+ * in `scope` only while they stay signed in: checked before each write and after the last, and what
+ * was written is dropped if they have gone (a sign-out drops the copy, so nothing may land after it).
+ */
+export async function keepRevision(scope: OfflineScope | null, target: RevisionTarget, info: RevisionOpenInfo, bytes: ArrayBuffer): Promise<void> {
+  if (!scope) return;
+  const { cache, userId } = scope;
   try {
+    if (!scope.current()) return;
     await cache.saveOpenInfo(userId, target, info);
-    if (!(await cache.hasFile(userId, target, info.revision.fileSha256))) await cache.saveFile(userId, target, info.revision.fileSha256, bytes);
+    // A copy already kept is used again: it moves to the back of the line to be dropped.
+    if (scope.current() && !(await cache.touchFile(userId, target, info.revision.fileSha256))) {
+      if (scope.current()) await cache.saveFile(userId, target, info.revision.fileSha256, bytes);
+    }
+    if (!scope.current()) await scope.abandon();
   } catch (err) {
     console.warn('Could not keep this revision on this device:', err);
   }
@@ -259,7 +269,7 @@ async function keepRevision(cache: OfflineCache | null, userId: string, target: 
 /** Opens a revision for `userId`, who asked for it. */
 export async function openRevision(target: RevisionTarget, userId: string, hooks: OpenRevisionHooks): Promise<OpenedRevision> {
   const fetchImpl = serverWorkspace.fetchAs(userId);
-  const cache = serverWorkspace.offlineCache;
+  const scope = serverWorkspace.offlineScope(userId);
   let info: RevisionOpenInfo;
   let bytes: ArrayBuffer;
   /** Set when the revision is the copy this device kept, because the server could not be reached. */
@@ -272,11 +282,13 @@ export async function openRevision(target: RevisionTarget, userId: string, hooks
   } catch (err) {
     if (!isUnreachable(err)) throw err;
     serverWorkspace.markOffline();
-    copy = (await cache?.loadRevision(userId, target).catch(() => null)) ?? null;
+    copy = (await scope?.cache.loadRevision(userId, target).catch(() => null)) ?? null;
     if (!copy || copy.info.user.id !== userId) throw new NotKeptOffline();
     // The copy is checked as a download is: what is read back from storage is not taken on trust.
     if ((await sha256Hex(copy.bytes)) !== copy.info.revision.fileSha256) throw new NotKeptOffline();
     stillSignedIn(userId);
+    // Used again, so it is not the first to be dropped.
+    if (scope?.current()) void scope.cache.touchFile(userId, target, copy.info.revision.fileSha256).catch(() => undefined);
     info = copy.info;
     bytes = copy.bytes;
   }
@@ -284,7 +296,7 @@ export async function openRevision(target: RevisionTarget, userId: string, hooks
   // The viewer takes ownership of `bytes`; indexing and search read this copy.
   const held = bytes.slice(0);
   // Kept for this person, so it opens with no server to ask. Failing to keep it loses only that.
-  if (!copy) void keepRevision(cache, userId, target, info, held);
+  if (!copy) void keepRevision(scope, target, info, held);
   const title = info.document.title.trim();
   const now = Date.now();
   return {

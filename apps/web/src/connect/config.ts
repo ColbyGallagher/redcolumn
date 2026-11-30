@@ -44,6 +44,12 @@ function isServerModeConfig(value: unknown): value is ServerModeConfig {
  * Loads `/config.json` from the same origin to detect whether the web app is served
  * by a redcolumn server. Any 404, network error, non-JSON payload, or unexpected shape
  * falls back silently to `{ mode: 'local' }` so static hosts and local dev stay unchanged.
+ *
+ * What is remembered, for opening with no server to ask, is cleared only by an answer that shows
+ * this is not a server: a 200 that is not a server's config (local mode, another page, another
+ * shape), or a 404 that is not JSON (a static host's). Not by a gateway error, a 429 or other 4xx/5xx
+ * (a server mid-deploy, or rate limiting it), a JSON 404 (the server's own), or no answer. Those are
+ * local for now, and the app is still the server's the next time it is opened.
  */
 export async function loadAppConfig(fetchImpl: FetchLike = fetch, storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null = browserStorage()): Promise<AppConfig> {
   const remembered = (): AppConfig => {
@@ -70,11 +76,15 @@ export async function loadAppConfig(fetchImpl: FetchLike = fetch, storage: Pick<
       cache: 'no-store',
       headers: { accept: 'application/json' },
     });
-    // A gateway with nothing behind it is a server that cannot be reached, as no answer is.
-    if (res.status === 502 || res.status === 503 || res.status === 504) return remembered();
     if (!res.ok) {
-      remember(null);
-      return LOCAL_MODE_CONFIG;
+      // Only a static host's 404 page says this is not a server. A server's own 404 is JSON, and
+      // other failures (gateway, rate limit, error) say nothing about what serves this origin.
+      const isJson = (res.headers.get('content-type') ?? '').toLowerCase().includes('json');
+      if (res.status === 404 && !isJson) {
+        remember(null);
+        return LOCAL_MODE_CONFIG;
+      }
+      return remembered();
     }
     const contentType = res.headers.get('content-type') ?? '';
     if (contentType && !contentType.toLowerCase().includes('json')) {

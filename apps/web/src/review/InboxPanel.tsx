@@ -23,8 +23,9 @@ export function InboxPanel({ doc, entries }: { doc: ReviewDocument; entries: rea
   };
 
   const discard = (entry: InboxEntry) => {
-    // What was written is gone with it: a person who has not copied it is asked first.
-    if (inboxWords(entry).length && !copied.has(entry.id) && !confirm(msg('Discard this change? What it said cannot be brought back.'))) return;
+    // What was written is gone with it: a person who has not copied it is asked first. A change with no words is
+    // copied as its data, so it is asked about the same way.
+    if (!copied.has(entry.id) && !confirm(msg('Discard this change? What it said cannot be brought back.'))) return;
     doc.sync.discardInbox(entry.id);
   };
 

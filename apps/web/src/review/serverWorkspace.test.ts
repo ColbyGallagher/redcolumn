@@ -1103,3 +1103,181 @@ test('a server that stops answering while the app is open marks what is shown as
   assert.equal(workspace.getSnapshot().listError, null);
   assert.deepEqual(names(workspace), ['Wharf Pavilion']);
 });
+
+// ---- Offline: how long, whose, and what counts as no server ------------------------------------
+
+const DAY = 24 * 60 * 60 * 1000;
+
+/** A workspace over a cache whose clock is the test's, so time can move between starting and restarting. */
+async function agingWorkspace(backend?: import('./offlineCache.ts').CacheBackend) {
+  const { MemoryCacheBackend, OfflineCache } = await import('./offlineCache.ts');
+  const server = fakeServer();
+  server.user = ADA;
+  let clock = Date.parse('2026-03-01T09:00:00Z');
+  const realNow = Date.now;
+  Date.now = () => clock;
+  const cache = new OfflineCache('https://rc.example', backend ?? new MemoryCacheBackend(), null, () => clock);
+  const make = () => new ServerWorkspace(server.fetch, undefined, null, null, cache);
+  return { server, cache, make, advance: (ms: number) => void (clock += ms), restore: () => void (Date.now = realNow) };
+}
+
+test('a copy kept a day ago still opens offline, and one kept eight days ago asks for sign-in instead', async () => {
+  const { server, cache, make, advance, restore } = await agingWorkspace();
+  try {
+    const first = make();
+    await first.activate();
+    await settled();
+
+    server.reachable = false;
+    advance(DAY);
+    const day = make();
+    await day.activate();
+    await settled();
+    assert.equal(day.getSnapshot().phase, 'signed-in');
+    assert.deepEqual(names(day), ['Wharf Pavilion']);
+
+    advance(7 * DAY);
+    const week = make();
+    await week.activate();
+    await settled();
+    const state = week.getSnapshot();
+    assert.equal(state.phase, 'signed-out');
+    assert.equal(state.needsServer, true);
+    assert.equal(state.list, null);
+    assert.equal(state.user, null);
+    // Held, not deleted: it is theirs when they sign in again.
+    assert.notEqual(await cache.loadList('ada'), null);
+
+    // The server is back and the session stands: the same person is signed in again, with the copy refreshed.
+    server.reachable = true;
+    await week.reconnect();
+    await settled();
+    assert.equal(week.getSnapshot().needsServer, false);
+    assert.equal(week.getSnapshot().phase, 'signed-in');
+    assert.deepEqual(names(week), ['Wharf Pavilion']);
+  } finally {
+    restore();
+  }
+});
+
+test('a copy too old to open is dropped once the server says the session is over', async () => {
+  const { server, cache, make, advance, restore } = await agingWorkspace();
+  try {
+    await make().activate();
+    await settled();
+    server.reachable = false;
+    advance(8 * DAY);
+    const stale = make();
+    await stale.activate();
+    await settled();
+    assert.equal(stale.getSnapshot().needsServer, true);
+    server.reachable = true;
+    server.user = null;
+    await stale.reconnect();
+    await settled();
+    assert.equal(stale.getSnapshot().needsServer, false);
+    assert.equal(stale.getSnapshot().phase, 'signed-out');
+    assert.equal(await cache.loadList('ada'), null);
+  } finally {
+    restore();
+  }
+});
+
+test('what the server confirms again restarts the count of days', async () => {
+  const { server, make, advance, restore } = await agingWorkspace();
+  try {
+    const first = make();
+    await first.activate();
+    await settled();
+    advance(6 * DAY);
+    await first.refresh();
+    await settled();
+    advance(6 * DAY);
+    server.reachable = false;
+    const restarted = make();
+    await restarted.activate();
+    await settled();
+    assert.equal(restarted.getSnapshot().phase, 'signed-in');
+  } finally {
+    restore();
+  }
+});
+
+test('when dropping the last person’s copy fails, the next person is still marked, and never shown theirs', async () => {
+  const { MemoryCacheBackend } = await import('./offlineCache.ts');
+  class Stubborn extends MemoryCacheBackend {
+    refuse = false;
+    override async delete(key: string) {
+      if (this.refuse && key.includes('|ada|')) throw new Error('blocked');
+      return super.delete(key);
+    }
+  }
+  const backend = new Stubborn();
+  const { OfflineCache } = await import('./offlineCache.ts');
+  const server = fakeServer();
+  server.user = ADA;
+  const own = new OfflineCache('https://rc.example', backend);
+  const makeOwn = () => new ServerWorkspace(server.fetch, undefined, null, null, own);
+  await makeOwn().activate();
+  await settled();
+  backend.refuse = true;
+  server.projects = [project('p2', 'Quay Offices')];
+  server.user = BEN;
+  const second = makeOwn();
+  const warn = console.warn;
+  console.warn = () => undefined;
+  try {
+    await second.activate();
+    await settled();
+  } finally {
+    console.warn = warn;
+  }
+  // Ada's copy could not be deleted, but is not Ben's to see.
+  assert.equal(second.getSnapshot().user?.id, 'ben');
+  server.reachable = false;
+  const restarted = makeOwn();
+  await restarted.activate();
+  await settled();
+  assert.equal(restarted.getSnapshot().user?.id, 'ben');
+  assert.deepEqual(names(restarted), ['Quay Offices']);
+});
+
+test('only a network failure counts as no server, not a mistake while handling an answer', async () => {
+  const { isUnreachable } = await import('./serverWorkspace.ts');
+  const server = fakeServer();
+  server.user = ADA;
+  const workspace = new ServerWorkspace(server.fetch);
+  server.reachable = false;
+  const down = await workspace.fetch('/api/sessions').catch((err: unknown) => err);
+  assert.equal(isUnreachable(down), true);
+  // Gateways with nothing behind them are no server either.
+  assert.equal(isUnreachable(new ServerClientError(503, 'unavailable')), true);
+  assert.equal(isUnreachable(new ServerClientError(500, 'boom')), false);
+  // A TypeError that is not fetch's (a missing property in a handler) is a bug to show, and a timeout is not an outage.
+  assert.equal(isUnreachable(new TypeError("Cannot read properties of undefined (reading 'projects')")), false);
+  assert.equal(isUnreachable(new DOMException('timed out', 'TimeoutError')), false);
+  assert.equal(isUnreachable(new DOMException('aborted', 'AbortError')), false);
+});
+
+test('a handler that throws a TypeError on an answer shows the error, not an offline copy', async () => {
+  const { server, make } = await offlineWorkspace();
+  const first = make();
+  await first.activate();
+  await settled();
+  const broken = new ServerWorkspace(
+    async (path, init) => {
+      const res = await server.fetch(path, init);
+      if (path === '/api/sessions') return { ...res, json: () => Promise.reject(new TypeError('handler bug')), ok: true, status: 200, headers: res.headers, clone: () => res } as unknown as Response;
+      return res;
+    },
+    undefined,
+    null,
+    null,
+    first.offlineCache,
+  );
+  await broken.activate();
+  await settled();
+  const state = broken.getSnapshot();
+  assert.equal(state.offline, null);
+  assert.ok(state.listError instanceof TypeError);
+});

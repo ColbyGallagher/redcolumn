@@ -231,3 +231,88 @@ test('nothing is asked for in the name of someone who is no longer signed in', a
   await assert.rejects(open(), signedOut);
   assert.deepEqual(requests, []);
 });
+
+// ---- Keeping a PDF for offline use, for the session that asked ----------------------------------
+
+test('a PDF read while someone signs out is not kept, and what was written for them is dropped', async () => {
+  const { MemoryCacheBackend, OfflineCache } = await import('./offlineCache.ts');
+  const { keepRevision } = await import('./openRevision.ts');
+  class Slow extends MemoryCacheBackend {
+    onPut: ((key: string) => void) | null = null;
+    override async put(key: string, bytes: Uint8Array) {
+      await super.put(key, bytes);
+      this.onPut?.(key);
+    }
+  }
+  const info = { revision: { id: 'r1', fileSha256: 'sha1' }, user: { id: 'ada', name: 'ada' } } as never;
+  const bytes = new Uint8Array([1, 2, 3]).buffer;
+  const make = () => {
+    const backend = new Slow();
+    const cache = new OfflineCache('https://rc.example', backend);
+    let signedIn = true;
+    const scope = {
+      cache,
+      userId: 'ada',
+      current: () => signedIn,
+      abandon: async () => {
+        if (!signedIn) await cache.forget('ada');
+      },
+    };
+    return { backend, cache, scope, signOut: () => void (signedIn = false) };
+  };
+
+  // Still signed in: it is kept.
+  const kept = make();
+  await keepRevision(kept.scope, TARGET, info, bytes);
+  assert.notEqual(await kept.cache.loadRevision('ada', TARGET), null);
+
+  // Signed out before anything is written: nothing is.
+  const before = make();
+  before.signOut();
+  await keepRevision(before.scope, TARGET, info, bytes);
+  assert.deepEqual([...before.backend.entries.keys()], []);
+
+  // Signed out while the details are being written: the PDF is not written, and the details go.
+  const during = make();
+  during.backend.onPut = () => during.signOut();
+  await keepRevision(during.scope, TARGET, info, bytes);
+  assert.deepEqual([...during.backend.entries.keys()], []);
+
+  // Signed out while the PDF is being written: what was written is dropped.
+  const after = make();
+  after.backend.onPut = (key) => key.includes('|file:') && after.signOut();
+  await keepRevision(after.scope, TARGET, info, bytes);
+  assert.deepEqual([...after.backend.entries.keys()], []);
+  assert.equal(await after.cache.loadRevision('ada', TARGET), null);
+});
+
+test('the workspace scope stops being current at sign-out, and for anyone else signing in', async () => {
+  const { MemoryCacheBackend, OfflineCache } = await import('./offlineCache.ts');
+  const { ServerWorkspace } = await import('./serverWorkspace.ts');
+  const cache = new OfflineCache('https://rc.example', new MemoryCacheBackend());
+  let who: ServerUser | null = ADA;
+  const workspace = new ServerWorkspace(
+    (async (path: string) => {
+      if (path === '/auth/me') return who ? json({ user: who }) : json({ error: 'unauthenticated' }, 401);
+      if (path === '/auth/logout') {
+        who = null;
+        return json({ ok: true });
+      }
+      return json({ projects: [], sessions: [] });
+    }) as never,
+    undefined,
+    null,
+    null,
+    cache,
+  );
+  await workspace.check();
+  const scope = workspace.offlineScope('ada')!;
+  assert.equal(scope.current(), true);
+  await workspace.signOut();
+  assert.equal(scope.current(), false);
+  // The same person signing in again is a new session: work begun before is not theirs to write.
+  who = ADA;
+  await workspace.check();
+  assert.equal(scope.current(), false);
+  assert.equal(workspace.offlineScope('ada')!.current(), true);
+});

@@ -108,7 +108,8 @@ export function ServerProjects({ config, workspace = serverWorkspace, unsentChan
                 {msg('Sign out')}
               </button>
             </div>
-            <OfflineNotice workspace={workspace} />
+            {/* The main area shows it while one of its views is in front. */}
+            {views.front === null && <OfflineNotice workspace={workspace} />}
             {!!listError && (
               <div className="connect-error server-projects-error" role="alert">
                 {describeListError(listError)}
