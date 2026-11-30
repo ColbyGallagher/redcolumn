@@ -10380,6 +10380,10 @@ export function App() {
             presetId={toolsState.preset?.id ?? null}
             enabled={!!activeOpen && !activeReadOnly}
             onUse={useToolItem}
+            onRenameItem={(id, name) => {
+              ctl?.tools.renamePreset(id, name);
+              ctlB?.tools.renamePreset(id, name);
+            }}
             onSetTool={(t) => activeTools?.setTool(t)}
             onAddSelected={
               toolsState.selected.size

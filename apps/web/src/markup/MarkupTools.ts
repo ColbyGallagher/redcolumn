@@ -1434,6 +1434,19 @@ export class MarkupTools implements ViewerOverlay {
     this.setTool(preset.type, preset);
   }
 
+  /** Updates the armed Tool Library preset's subject when that tool is renamed while active. */
+  renamePreset(id: string, subject: string) {
+    const { preset } = this.state;
+    if (!preset || preset.id !== id) return;
+    this.setState({
+      preset: {
+        ...preset,
+        subject,
+        ...(preset.template ? { template: preset.template.map((m) => ({ ...m, subject })) } : {}),
+      },
+    });
+  }
+
   /**
    * Ctrl-click on a vertex: smooth (curves through it as arcs of the circle through it and its
    * neighbours) or corner (both segments straight). It counts as smooth when both segments meeting
