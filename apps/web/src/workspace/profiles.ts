@@ -334,6 +334,16 @@ export function addToToolSet(setId: string, item: Omit<ToolChestItem, 'id'>) {
   }));
 }
 
+/** Renames a Tool Library item, keeping its subject and any saved template markups' subjects in sync. */
+export function renameToolItem(item: ToolChestItem, name: string): ToolChestItem {
+  return {
+    ...item,
+    label: name,
+    subject: name,
+    ...(item.markups ? { markups: item.markups.map((m) => ({ ...m, subject: name })) } : {}),
+  };
+}
+
 export function createToolSet(name: string): string {
   const id = crypto.randomUUID();
   updateWorkspace((s) => ({ ...s, toolChests: [...s.toolChests, { id, name, collapsed: false, view: 'icon', items: [] }] }));

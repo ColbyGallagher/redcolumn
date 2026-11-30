@@ -7,7 +7,7 @@ import { toolLabel, type Tool } from '../markup/MarkupTools';
 import { importRevuFiles, isRevuLibraryFile, REVU_LIBRARY_ACCEPT } from '../toolchest/revuLibraries';
 import { revuToolSetFile, toolSetFile } from '../toolchest/toolSets';
 import { toolComment, toolMarkupLabel } from '../toolchest/toolColumns';
-import { RECENT_TOOLS_ID, updateWorkspace, useWorkspace, type ToolChestItem, type ToolSet } from '../workspace/profiles';
+import { RECENT_TOOLS_ID, renameToolItem, updateWorkspace, useWorkspace, type ToolChestItem, type ToolSet } from '../workspace/profiles';
 import { ContextMenu, type ContextMenuState, type MenuEntry } from './ContextMenu';
 import { useSettings } from '../settings/settings';
 import { InlineName } from './InlineName';
@@ -184,6 +184,8 @@ interface Props {
   enabled: boolean;
   /** Arms a tool: `copy` places the exact saved markup, `style` draws new markups in its look. */
   onUse: (item: ToolChestItem, mode?: 'copy' | 'style') => void;
+  /** Called when a saved tool is renamed, so an already-armed preset updates its subject immediately. */
+  onRenameItem?: (itemId: string, name: string) => void;
   onSetTool: (tool: Tool) => void;
   /** Saves the selected markup's look into a tool set (null when nothing is selected). */
   onAddSelected: ((setId: string) => void) | null;
@@ -195,7 +197,7 @@ interface Props {
  * preview of its look. Click a tool to draw with it. Right-click a markup on the page or in the
  * list → Add to Tool Library to save its look here.
  */
-export function ToolChestPanel({ tool, presetId, enabled, onUse, onSetTool, onAddSelected }: Props) {
+export function ToolChestPanel({ tool, presetId, enabled, onUse, onRenameItem, onSetTool, onAddSelected }: Props) {
   const ws = useWorkspace();
   const prefs = useSettings();
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
@@ -330,7 +332,8 @@ export function ToolChestPanel({ tool, presetId, enabled, onUse, onSetTool, onAd
     if (n.setId === 'new') {
       updateWorkspace((w) => ({ ...w, toolChests: [...w.toolChests, { id: crypto.randomUUID(), name, collapsed: false, view: 'icon', items: [] }] }));
     } else if (n.itemId) {
-      editSet(n.setId, (s) => ({ ...s, items: s.items.map((i) => (i.id === n.itemId ? { ...i, label: name } : i)) }));
+      editSet(n.setId, (s) => ({ ...s, items: s.items.map((i) => (i.id === n.itemId ? renameToolItem(i, name) : i)) }));
+      onRenameItem?.(n.itemId, name);
     } else {
       editSet(n.setId, (s) => ({ ...s, name }));
     }
@@ -462,7 +465,7 @@ export function ToolChestPanel({ tool, presetId, enabled, onUse, onSetTool, onAd
                   const active = presetId === item.id;
                   return naming?.itemId === item.id ? (
                     <div key={item.id} className="tool-item editing">
-                      <InlineName initial={item.label} placeholder={msg('Tool name')} onDone={finishNaming} />
+                      <InlineName initial={set.view === 'detail' ? item.subject || item.label : item.label} placeholder={msg('Tool name')} onDone={finishNaming} />
                     </div>
                   ) : (
                     <button
