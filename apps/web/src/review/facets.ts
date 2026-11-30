@@ -8,6 +8,7 @@ import type {
   LinkFacet,
   MarkupDocument,
   PortalFacet,
+  ReplyFacet,
   StitchFacet,
   TakeoffFacet,
   YjsFacet,
@@ -98,6 +99,10 @@ export const hasStitching = (doc: MarkupDocument): doc is MarkupDocument & Stitc
 export const hasGeo = (doc: MarkupDocument): doc is MarkupDocument & GeoFacet => hasFacet(doc, 'geo');
 export const hasImport = (doc: MarkupDocument): doc is MarkupDocument & ImportFacet => hasFacet(doc, 'import');
 export const hasYjs = (doc: MarkupDocument): doc is MarkupDocument & YjsFacet => hasFacet(doc, 'yjs');
+
+/** Whether the document keeps replies as records of their own (a server document does), and is changed through them. */
+export const hasReplyFacet = (doc: MarkupDocument | null | undefined): doc is MarkupDocument & ReplyFacet =>
+  !!doc && typeof (doc as Partial<ReplyFacet>).addReply === 'function';
 
 /** Whether the document is synced with a server, which keeps it saved. */
 export const isSynced = (doc: MarkupDocument | null | undefined): boolean =>

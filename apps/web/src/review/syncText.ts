@@ -24,6 +24,10 @@ export function changeLabel(change: ChangeSummary): string {
       return msg('Set status');
     case 'statusKept':
       return msg('Set status (cannot be undone)');
+    case 'reply':
+      return msg('Reply');
+    case 'replyKept':
+      return msg('Reply (cannot be undone)');
     case 'check':
       return msg('Check markup');
     case 'uncheck':
@@ -60,6 +64,9 @@ export function describeChange(entry: Pick<InboxEntry, 'ops'>): string {
   if (types.has('markup.restore') || types.has('placement.restore')) return msg('Restore.');
   if (types.has('markup.patch')) return msg('Change to a markup.');
   if (types.has('placement.patch') || types.has('placement.create')) return msg('Move or reshape.');
+  if (types.has('response.create')) return msg('Reply.');
+  if (types.has('response.patch')) return msg('Change to a reply.');
+  if (types.has('response.delete') || types.has('response.restore')) return msg('Delete a reply.');
   if (types.has('status.transition')) return msg('Status change.');
   if (types.has('issue.patch')) return msg('Checkmark.');
   if (types.has('issue.create') || types.has('issue.link')) return msg('Status change.');
@@ -71,11 +78,14 @@ export function describeChange(entry: Pick<InboxEntry, 'ops'>): string {
  * decided again by the person who set it, looking at what is there now.
  */
 export const canRetry = (entry: Pick<InboxEntry, 'ops'>): boolean =>
+  // A reply is made again on the markup's issue as it is, so it can follow someone else raising it.
+  entry.ops.some((op) => op.type === 'response.create') ||
   !entry.ops.some((op) => op.type === 'status.transition' || op.type === 'issue.create' || op.type === 'issue.link');
 
-export function describeRejection(reason: ServerRejection): string {
+export function describeRejection(reason: ServerRejection, entry?: Pick<InboxEntry, 'ops'>): string {
   switch (reason.code) {
     case 'conflict':
+      if (entry?.ops.some((op) => op.type === 'response.create')) return msg('Someone else raised this issue first. Try again to add your reply to it.');
       return reason.conflicts.some((c) => c.kind === 'issue' && c.groups.includes('status'))
         ? msg('Someone else set the status first. Set it again if you still want to.')
         : msg('Someone else changed the same thing first.');

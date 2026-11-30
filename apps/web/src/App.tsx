@@ -266,7 +266,7 @@ import { installAssistant } from './desktop/installAssistant';
 import { AssistantConfirmDialog } from './components/AssistantConfirmDialog';
 import { UnsavedChangesDialog, askSaveChanges } from './components/UnsavedChangesDialog';
 import { setAssistantOn } from './desktop/assistantFlag';
-import { hasFacet, hasYjs, isSynced, requireFileSteps, type AppDocument } from './review/facets';
+import { hasFacet, hasReplyFacet, hasYjs, isSynced, requireFileSteps, type AppDocument } from './review/facets';
 import { isTicked, mayChooseStatus, mayTick } from './review/statusUi';
 import { applyFacetPolicy, facetOfCommand, facetOfTool, hiddenRibbonTabs, panelUnavailable, toolsFor } from './review/facetUi';
 import { serverFileId, type RevisionTarget } from './review/documentsApi';
@@ -10999,7 +10999,7 @@ export function App() {
                     />
                   ))}
                 {open?.store.readOnly && <div className="readonly-banner">{readOnlyReason(open, snapshots)}</div>}
-                {activeOpen && isReviewDocument(activeOpen.store) && <SyncStatusBar key={activeOpen.file.id} doc={activeOpen.store} pageIndex={pageIndex} />}
+                {activeOpen && isReviewDocument(activeOpen.store) && <SyncStatusBar key={activeOpen.file.id} doc={activeOpen.store} pageIndex={pageIndex} selectedMarkupId={toolsState.selected.size === 1 ? ([...toolsState.selected][0] ?? null) : null} />}
                 {open && recoveredOnOpen.has(open.file.id) && !recoveredKept.has(open.file.id) && hasUnsavedChanges(open) && (
                   <RecoveredMarkupsBar onKeep={() => { recoveredKept.add(open.file.id); setSavedTick((n) => n + 1); }} onDiscard={() => void discardUnsavedChanges(open)} />
                 )}
@@ -11617,7 +11617,12 @@ export function App() {
               initial=""
               onClose={() => setReplyTo(null)}
               onSave={(text) => {
-                if (text.trim()) store.update(m.id, { replies: [...(m.replies ?? []), { id: crypto.randomUUID(), author: authorRef.current, text: text.trim(), createdAt: Date.now(), ...(replyTo.parentId ? { parentId: replyTo.parentId } : {}) }] });
+                if (text.trim()) {
+                  const reply = { id: crypto.randomUUID(), author: authorRef.current, text: text.trim(), createdAt: Date.now(), ...(replyTo.parentId ? { parentId: replyTo.parentId } : {}) };
+                  // A server keeps replies as records of their own: adding one must not rewrite the others.
+                  if (hasReplyFacet(store)) store.addReply(m.id, reply);
+                  else store.update(m.id, { replies: [...(m.replies ?? []), reply] });
+                }
                 setReplyTo(null);
               }}
             />

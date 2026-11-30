@@ -26,6 +26,7 @@ import { ContextMenu, type MenuEntry } from './ContextMenu';
 import { FilterBuilderDialog } from './FilterBuilderDialog';
 import { MENU_ICONS } from './menuIcons';
 import { markupTypeIcon } from './ToolBar';
+import { hasReplyFacet } from '../review/facets';
 import { isTicked, mayChooseStatus, mayTick, temporaryId } from '../review/statusUi';
 
 interface Props {
@@ -576,7 +577,10 @@ export const MarkupList = memo(function MarkupList(props: Props) {
       e.preventDefault();
       e.stopPropagation();
       if (prefs.confirmDelete && !confirm(hasKids ? msg('Delete this reply and the replies under it?') : msg('Delete this reply?'))) return;
-      store?.update(m.id, { replies: withoutReply(replies, activeReply.replyId) });
+      if (hasReplyFacet(store)) {
+        // A server keeps replies as records of their own, and changes only what this person may.
+        if (store.mayChangeReply(m.id, activeReply.replyId)) store.deleteReply(m.id, activeReply.replyId);
+      } else store?.update(m.id, { replies: withoutReply(replies, activeReply.replyId) });
       setActiveReply(null);
     };
     // Listens in whichever window shows the list (the main one, or a pop-out).
@@ -1030,7 +1034,12 @@ export const MarkupList = memo(function MarkupList(props: Props) {
                   const cells = replyCells(m, r, ctx);
                   const current = activeReply?.markupId === m.id && activeReply.replyId === r.id;
                   const threadKey = `r:${r.id}`;
-                  const saveText = (text: string) => store?.update(m.id, { replies: (m.replies ?? []).map((x) => (x.id === r.id ? { ...x, text } : x)) });
+                  // On a server a reply is changed on its own, and only by whoever may change it.
+                  const mayChange = !readOnly && (!hasReplyFacet(store) || store.mayChangeReply(m.id, r.id));
+                  const saveText = (text: string) =>
+                    hasReplyFacet(store)
+                      ? store.editReply(m.id, r.id, text)
+                      : store?.update(m.id, { replies: (m.replies ?? []).map((x) => (x.id === r.id ? { ...x, text } : x)) });
                   return (
                     <tr
                       key={`${m.id}:${r.id}`}
@@ -1056,9 +1065,10 @@ export const MarkupList = memo(function MarkupList(props: Props) {
                             {
                               label: msg('Delete'),
                               icon: MENU_ICONS.delete,
-                              disabled: readOnly,
+                              disabled: !mayChange,
                               onClick: () => {
-                                store?.update(m.id, { replies: withoutReply(m.replies ?? [], r.id) });
+                                if (hasReplyFacet(store)) store.deleteReply(m.id, r.id);
+                                else store?.update(m.id, { replies: withoutReply(m.replies ?? [], r.id) });
                                 setActiveReply(null);
                               },
                             },
@@ -1082,7 +1092,7 @@ export const MarkupList = memo(function MarkupList(props: Props) {
                           return (
                             <td key={c.key} className="edit">
                               {lead}
-                              <CommentCell key={`${r.id}:${r.text}`} value={r.text} disabled={readOnly} wrap={wrap} onSave={saveText} />
+                              <CommentCell key={`${r.id}:${r.text}`} value={r.text} disabled={!mayChange} wrap={wrap} onSave={saveText} />
                             </td>
                           );
                         }

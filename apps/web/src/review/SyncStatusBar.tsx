@@ -1,6 +1,7 @@
 import { msg } from '@nb/i18n';
 import type { InboxEntry } from '@nb/sync';
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { HistoryPanel } from './HistoryPanel';
 import type { ReviewDocument } from './ReviewDocument';
 import { canRetry, describeChange, describeRejection, syncSummary } from './syncText';
 import './review.css';
@@ -9,6 +10,8 @@ export interface SyncStatusBarProps {
   doc: ReviewDocument;
   /** The page in front, shared with others who have the document open. */
   pageIndex: number;
+  /** The one markup selected, whose history can be shown alone. */
+  selectedMarkupId?: string | null;
 }
 
 function RejectedList({ doc, entries }: { doc: ReviewDocument; entries: readonly InboxEntry[] }) {
@@ -17,7 +20,7 @@ function RejectedList({ doc, entries }: { doc: ReviewDocument; entries: readonly
       {entries.map((entry) => (
         <li key={entry.id}>
           <span>
-            <strong>{describeChange(entry)}</strong> {describeRejection(entry.reason)}
+            <strong>{describeChange(entry)}</strong> {describeRejection(entry.reason, entry)}
           </span>
           <span className="sync-rejected-actions">
             {canRetry(entry) && (
@@ -44,12 +47,13 @@ function RejectedList({ doc, entries }: { doc: ReviewDocument; entries: readonly
 }
 
 /** Whether changes are saved on the server, who else is here, and anything that was not saved. */
-export function SyncStatusBar({ doc, pageIndex }: SyncStatusBarProps) {
+export function SyncStatusBar({ doc, pageIndex, selectedMarkupId = null }: SyncStatusBarProps) {
   useSyncExternalStore(
     (listener) => doc.subscribeStatus(listener),
     () => doc.statusVersion,
   );
   const [showRejected, setShowRejected] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   useEffect(() => doc.setViewedPage(pageIndex), [doc, pageIndex]);
 
   const { connection, pendingCount, inbox } = doc.sync;
@@ -73,6 +77,9 @@ export function SyncStatusBar({ doc, pageIndex }: SyncStatusBarProps) {
             {msg('Reload')}
           </button>
         )}
+        <button type="button" className="btn small sync-history-toggle" aria-expanded={showHistory} onClick={() => setShowHistory((v) => !v)}>
+          {msg('History')}
+        </button>
         {inbox.length > 0 && (
           <button type="button" className="btn small sync-rejected-toggle" aria-expanded={showRejected} onClick={() => setShowRejected((v) => !v)}>
             {msg('{count, plural, one {# change not saved} other {# changes not saved}}', { count: inbox.length })}
@@ -89,6 +96,7 @@ export function SyncStatusBar({ doc, pageIndex }: SyncStatusBarProps) {
         </ul>
       )}
       {showRejected && inbox.length > 0 && <RejectedList doc={doc} entries={inbox} />}
+      {showHistory && <HistoryPanel doc={doc} markupId={selectedMarkupId} />}
       {doc.problem && (
         <div className="sync-problem" role="alert">
           <span>{doc.problem}</span>

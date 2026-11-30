@@ -12,7 +12,7 @@ import type { Command } from '../commands/appCommands.ts';
 import type { Tool } from '../markup/MarkupTools.ts';
 import { ServerClientError } from '../connect/client.ts';
 import { applyFacetPolicy, facetOfCommand, facetOfTool, hiddenRibbonTabs, listedCommandIds, panelUnavailable, toolsFor } from './facetUi.ts';
-import { hasFacet, hasFileSteps, hasYjs, isSynced, requireFileSteps, type FacetName } from './facets.ts';
+import { hasFacet, hasFileSteps, hasReplyFacet, hasYjs, isSynced, requireFileSteps, type FacetName } from './facets.ts';
 import { HeldDocuments } from './heldDocuments.ts';
 import { MissingFacetError, ReviewDocument, type ReviewTransport } from './ReviewDocument.ts';
 import { isTicked, mayChooseStatus, mayTick, raisedBy, temporaryId } from './statusUi.ts';
@@ -59,7 +59,7 @@ async function serverDocument(server: FakeSyncServer, userId: string, role: 'pro
     persistence: false,
     statuses: STATUSES,
   });
-  const info = { projectName: 'Wharf Pavilion', documentTitle: 'S-101.pdf', documentNumber: 'S-101', revisionLabel: '1', userId, userName: userId, role, statuses: STATUSES, rules };
+  const info = { projectId: 'project-1', documentId: 'doc-1', projectName: 'Wharf Pavilion', documentTitle: 'S-101.pdf', documentNumber: 'S-101', revisionLabel: '1', userId, userName: userId, role, statuses: STATUSES, rules };
   const doc = new ReviewDocument(inner, quietTransport, info, new Map([['ada', 'Ada Admin'], ['ben', 'Ben Reviewer']]));
   await inner.connect();
   return { doc, inner, transport };
@@ -170,7 +170,7 @@ test("a socket's ended session locks the document too, and a viewer stays read-o
     streamId: 'doc-1', projectStreamId: 'project-1', scopeId: 'scope-1', revisionId: 'revision-1', pages: ['page-1'],
     actor: { userId: 'vic', partyId: null, groupId: null }, transport, persistence: false,
   });
-  const info = { projectName: 'Wharf Pavilion', documentTitle: 'S-101.pdf', documentNumber: 'S-101', revisionLabel: '1', userId: 'vic', userName: 'Vic', role: 'viewer' as const, statuses: STATUSES, rules: RULES.viewer };
+  const info = { projectId: 'project-1', documentId: 'doc-1', projectName: 'Wharf Pavilion', documentTitle: 'S-101.pdf', documentNumber: 'S-101', revisionLabel: '1', userId: 'vic', userName: 'Vic', role: 'viewer' as const, statuses: STATUSES, rules: RULES.viewer };
   const doc = new ReviewDocument(inner, { ...quietTransport, onSessionEnded: (listener) => ((end = listener), () => {}) }, info, new Map());
   await inner.connect();
   end();
@@ -220,7 +220,7 @@ test("a put-away document whose unsent changes are on the device is closed, and 
     pages: ['page-1'], actor: { userId: 'ada', partyId: null, groupId: null }, persistence: device,
   };
   const inner = await SyncDocument.open({ ...options, transport });
-  const info = { projectName: 'Wharf Pavilion', documentTitle: 'S-101.pdf', documentNumber: 'S-101', revisionLabel: '1', userId: 'ada', userName: 'Ada Admin', role: 'reviewer' as const, statuses: STATUSES, rules: RULES.reviewer };
+  const info = { projectId: 'project-1', documentId: 'doc-1', projectName: 'Wharf Pavilion', documentTitle: 'S-101.pdf', documentNumber: 'S-101', revisionLabel: '1', userId: 'ada', userName: 'Ada Admin', role: 'reviewer' as const, statuses: STATUSES, rules: RULES.reviewer };
   const doc = new ReviewDocument(inner, quietTransport, info, new Map());
   doc.keptOnDevice = true;
   // Offline: never connected.
@@ -347,14 +347,14 @@ test('a server document refuses file changes instead of making them only here', 
   await doc.destroy();
 });
 
-test('replies are refused aloud, and the rest of the same change is kept', async () => {
+test('a record revision is refused aloud, and the rest of the same change is kept', async () => {
   const { doc } = await serverDocument(statusServer(), 'ada', 'project_admin');
   doc.add(rectangle('m1', 'ada'));
   assert.equal(doc.problem, null);
 
-  doc.update('m1', { replies: [{ id: 'r1', author: 'ada', text: 'Which bolt?', createdAt: 1 }], comment: 'Check the splice' });
+  doc.update('m1', { raisedRev: 'B', comment: 'Check the splice' });
   assert.equal(doc.get('m1')!.comment, 'Check the splice');
-  assert.equal(doc.get('m1')!.replies, undefined);
+  assert.equal(doc.get('m1')!.raisedRev, undefined);
   assert.match(doc.problem ?? '', /not saved/);
 
   doc.dismissProblem();
@@ -363,6 +363,78 @@ test('replies are refused aloud, and the rest of the same change is kept', async
   assert.equal(doc.problem, null);
   assert.equal(doc.get('m1')!.label, 'B2');
   await doc.destroy();
+});
+
+test('a reply is a response to the markup’s issue, which the first reply raises', async () => {
+  const server = statusServer();
+  const ada = await serverDocument(server, 'ada', 'project_admin');
+  const ben = await serverDocument(server, 'ben', 'reviewer');
+  assert.equal(hasReplyFacet(ada.doc), true);
+  ada.doc.add(rectangle('m1', 'ada', { comment: 'Bolt grade missing' }));
+  assert.equal(Object.keys(server.state.issues).length, 0);
+
+  ada.doc.addReply('m1', { id: 'r1', author: 'ada', text: 'Which bolt?', createdAt: 1 });
+  const [issue] = Object.values(server.state.issues);
+  assert.deepEqual(issue!.markupIds, ['m1']);
+  const [response] = Object.values(server.state.responses);
+  assert.deepEqual([response!.id, response!.body, response!.parent, response!.owner.userId], ['r1', 'Which bolt?', { kind: 'issue', id: issue!.id }, 'ada']);
+  assert.deepEqual(ben.doc.get('m1')!.replies!.map((r) => [r.id, r.author, r.text]), [['r1', 'ada', 'Which bolt?']]);
+
+  // Ben answers Ada's reply, and the second reply uses the issue the first one raised.
+  ben.doc.addReply('m1', { id: 'r2', author: 'ben', text: 'M20, grade 8.8', createdAt: 2, parentId: 'r1' });
+  assert.equal(Object.keys(server.state.issues).length, 1);
+  assert.equal(server.state.responses.r2!.inReplyTo, 'r1');
+  assert.deepEqual(ada.doc.get('m1')!.replies!.map((r) => r.parentId ?? null), [null, 'r1']);
+
+  // A reviewer changes only their own replies, an admin anyone's.
+  assert.equal(ben.doc.mayChangeReply('m1', 'r2'), true);
+  assert.equal(ben.doc.mayChangeReply('m1', 'r1'), false);
+  assert.equal(ada.doc.mayChangeReply('m1', 'r2'), true);
+  ben.doc.editReply('m1', 'r2', 'M20, grade 10.9');
+  assert.equal(server.state.responses.r2!.body, 'M20, grade 10.9');
+
+  // Deleting a reply takes the replies under it too, and what others added meanwhile stays.
+  ada.doc.addReply('m1', { id: 'r3', author: 'ada', text: 'Thanks', createdAt: 3 });
+  ada.doc.deleteReply('m1', 'r1');
+  assert.deepEqual(ben.doc.get('m1')!.replies!.map((r) => r.id), ['r3']);
+  assert.equal(server.state.responses.r1!.deleted && server.state.responses.r2!.deleted, true);
+  await ben.doc.destroy();
+  await ada.doc.destroy();
+});
+
+test('a reply stays after undo, as a status does, and a patch of replies is made one by one', async () => {
+  const server = statusServer();
+  const { doc, inner } = await serverDocument(server, 'ada', 'project_admin');
+  doc.add(rectangle('m1', 'ada'));
+  doc.update('m1', { comment: 'Check the splice', replies: [{ id: 'r1', author: 'ada', text: 'Which bolt?', createdAt: 1 }] });
+  assert.equal(doc.get('m1')!.comment, 'Check the splice');
+  assert.equal(doc.get('m1')!.replies!.length, 1);
+  assert.equal(doc.problem, null);
+
+  // The reply is kept, and Undo says so rather than quietly doing nothing.
+  const first = await inner.undo();
+  assert.equal(first.ok, false);
+  assert.equal(doc.get('m1')!.replies!.length, 1);
+  await doc.destroy();
+});
+
+test('a copied markup does not bring its replies, and says so', async () => {
+  const { doc } = await serverDocument(statusServer(), 'ada', 'project_admin');
+  doc.add(rectangle('m1', 'ada', { replies: [{ id: 'r1', author: 'ada', text: 'Which bolt?', createdAt: 1 }] }));
+  assert.equal(doc.get('m1')!.replies, undefined);
+  assert.match(doc.problem ?? '', /not copied/);
+  await doc.destroy();
+});
+
+test('a viewer cannot reply', async () => {
+  const server = statusServer();
+  const ada = await serverDocument(server, 'ada', 'project_admin');
+  const vic = await serverDocument(server, 'vic', 'viewer');
+  ada.doc.add(rectangle('m1', 'ada'));
+  vic.doc.addReply('m1', { id: 'r1', author: 'vic', text: 'Hello', createdAt: 1 });
+  assert.equal(Object.keys(server.state.responses).length, 0);
+  await vic.doc.destroy();
+  await ada.doc.destroy();
 });
 
 test('the status controls list the project statuses, in the same object each time', async () => {

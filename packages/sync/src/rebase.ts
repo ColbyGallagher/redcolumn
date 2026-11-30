@@ -136,7 +136,9 @@ export function findRejectedDependency(
         ? op.payload.issueId
         : op.type === 'issue.patch' || op.type === 'issue.link'
           ? op.entityId
-          : undefined;
+          : op.type === 'response.create' && op.payload.parent.kind === 'issue'
+            ? op.payload.parent.id
+            : undefined;
     if (issueId !== undefined && creates.issues.has(issueId) && !own(state.issues, issueId)) return issueId;
   }
   return null;

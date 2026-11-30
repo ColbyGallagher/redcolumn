@@ -6,7 +6,7 @@ import type { Assembly } from './assemblies';
 import type { Bookmark, Place } from './bookmarks';
 import type { ColumnSet } from './columns';
 import type { Estimating } from './estimating';
-import type { Markup, Point } from './model';
+import type { Markup, Point, Reply } from './model';
 import type { PagePlan } from './pages';
 import type { Portal } from './portals';
 import type { ImportedExtras, LinkStatus, PageClip, StoredLink, StoredManualStitch, StoredStitchGroup } from './store';
@@ -144,6 +144,21 @@ export interface AiReviewFacet {
   changeAiReview(change: AiReviewChange, byAi?: boolean): void;
   reviewPass(): ReviewPassSettings;
   setReviewPass(next: ReviewPassSettings, byAi?: boolean): void;
+}
+
+/**
+ * Replies kept as records of their own, as a document on a server keeps them, so that adding,
+ * changing or deleting one never rewrites the replies someone else made meanwhile. A document
+ * without it keeps its replies on the markup, and they are changed with `update`.
+ */
+export interface ReplyFacet {
+  /** Adds a reply to a markup, or under one of its replies (`parentId`). */
+  addReply(markupId: string, reply: Reply): void;
+  editReply(markupId: string, replyId: string, text: string): void;
+  /** Deletes a reply and the replies under it. */
+  deleteReply(markupId: string, replyId: string): void;
+  /** Whether this person may change or delete the reply. A hint for the interface. */
+  mayChangeReply(markupId: string, replyId: string): boolean;
 }
 
 /** Portals: regions of pages kept in step with each other. */

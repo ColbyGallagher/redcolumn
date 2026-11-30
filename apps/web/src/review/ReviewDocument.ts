@@ -16,6 +16,8 @@ import {
   type Place,
   type Point,
   type Portal,
+  type Reply,
+  type ReplyFacet,
   type ReviewPassSettings,
   type StoredLink,
   type StoredManualStitch,
@@ -63,7 +65,7 @@ export class MissingFacetError extends Error {
 }
 
 /** Markup fields that are separate records on a server, which this version does not write yet. */
-const UNSYNCED_FIELDS = ['replies', 'raisedRev'] as const;
+const UNSYNCED_FIELDS = ['raisedRev'] as const;
 
 /** The colours the project's statuses are shown in: by what they mean, with the usual open ones told apart. */
 const CATEGORY_COLOURS: Readonly<Record<StatusCategory, string>> = { open: '#d97706', closed: '#16a34a', void: '#6b7280' };
@@ -104,7 +106,9 @@ export interface ReviewTransport {
 }
 
 export interface ReviewDocumentInfo {
+  projectId: string;
   projectName: string;
+  documentId: string;
   documentTitle: string;
   documentNumber: string;
   revisionLabel: string;
@@ -118,7 +122,7 @@ export interface ReviewDocumentInfo {
 
 const isRole = (role: string): role is ProjectRole => role === 'project_admin' || role === 'reviewer' || role === 'viewer';
 
-export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses {
+export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses, ReplyFacet {
   readonly missingFacets = MISSING_FACETS;
   readonly info: ReviewDocumentInfo;
   readonly sync: SyncStatus;
@@ -344,7 +348,7 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses {
   add(markup: Markup): void {
     // Adding a markup that is already here replaces it, and its issue stays as it is.
     if (!this.inner.get(markup.id)) {
-      if (markup.replies?.length) this.repliesRefused();
+      if (markup.replies?.length) this.report(msg('Replies are not copied with a markup on a server, so the copy has none.'));
       // A status or tick is the issue's: a new or copied markup has no issue yet.
       else if (markup.checked || (markup.status && markup.status !== 'none')) {
         this.report(msg('A new markup starts without a status or a tick.'));
@@ -359,7 +363,7 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses {
     const rest: Record<string, unknown> = { ...patch };
     for (const key of UNSYNCED_FIELDS) {
       if (!(key in rest)) continue;
-      if (JSON.stringify(rest[key]) !== JSON.stringify(current[key])) this.repliesRefused();
+      if (JSON.stringify(rest[key]) !== JSON.stringify(current[key])) this.report(msg('That is not saved for documents on a server yet.'));
       delete rest[key];
     }
     // The history comes from the server's status events.
@@ -375,8 +379,22 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses {
     if (Object.keys(rest).length) this.inner.update(id, rest as Partial<Omit<Markup, 'id'>>);
   }
 
-  private repliesRefused(): void {
-    this.report(msg('Replies are not available for documents on a server yet, so they were not saved.'));
+  // ---- Replies: separate records on a server, so changing one never rewrites the others. -----
+
+  addReply(markupId: string, reply: Reply): void {
+    this.inner.addReply(markupId, reply);
+  }
+
+  editReply(markupId: string, replyId: string, text: string): void {
+    this.inner.editReply(markupId, replyId, text);
+  }
+
+  deleteReply(markupId: string, replyId: string): void {
+    this.inner.deleteReply(markupId, replyId);
+  }
+
+  mayChangeReply(markupId: string, replyId: string): boolean {
+    return this.inner.mayChangeReply(markupId, replyId);
   }
 
   // ---- Statuses and ticks: hints for the interface. The server decides. --------------------

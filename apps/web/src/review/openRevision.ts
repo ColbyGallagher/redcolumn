@@ -146,7 +146,9 @@ async function startDocument(info: RevisionOpenInfo, hooks: OpenRevisionHooks): 
     inner,
     transport,
     {
+      projectId: info.project.id,
       projectName: info.project.name,
+      documentId: info.document.id,
       documentTitle: info.document.title,
       documentNumber: info.document.number,
       revisionLabel: info.revision.label,

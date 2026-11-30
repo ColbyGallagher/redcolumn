@@ -1,4 +1,4 @@
-import type { ColumnSet, EditorContext, EditRule, Markup, MarkupDocument, Point, UndoResult, Viewport } from '@nb/markup';
+import type { ColumnSet, EditorContext, EditRule, Markup, MarkupDocument, Point, Reply, UndoResult, Viewport } from '@nb/markup';
 import { DEFAULT_STATUSES } from '@nb/markup/columns';
 import { planAdd, planRemove, planUpdate, type AddPlan } from '@nb/markup/editing';
 import { scaleOfMarkup, viewportAt } from '@nb/markup/viewports';
@@ -52,8 +52,8 @@ import { opKind, planRollback, recordIn, recordKey, remainingStep, repointChecks
 
 const DEFAULT_COLUMN_SET: ColumnSet = { columns: [], statuses: DEFAULT_STATUSES };
 
-/** Whether an operation, or an undo step, belongs to the project's stream: those on issues and their statuses. */
-const isProjectOp = (type: string): boolean => type.startsWith('issue.') || type === 'status.transition';
+/** Whether an operation, or an undo step, belongs to the project's stream: those on issues, their statuses and responses. */
+const isProjectOp = (type: string): boolean => type.startsWith('issue.') || type.startsWith('response.') || type === 'status.transition';
 
 /** The same operations or undo steps, in the same order within each stream, the document's first. */
 const documentFirst = <T extends { type: string }>(items: readonly T[]): T[] => [
@@ -77,6 +77,7 @@ function defaultNewId(): string {
 function summarizeOps(ops: readonly Operation[]): ChangeSummary {
   const types = new Set(ops.map((o) => o.type));
   const count = (type: Operation['type']) => ops.filter((o) => o.type === type).length;
+  if (types.has('response.create') || types.has('response.patch') || types.has('response.delete')) return { kind: 'reply' };
   if (types.has('markup.create')) return { kind: 'add', count: count('markup.create') };
   if (types.has('markup.delete')) return { kind: 'delete', count: count('markup.delete') };
   if (types.has('markup.restore')) return { kind: 'restore', count: count('markup.restore') };
@@ -135,6 +136,8 @@ interface PendingBatchDraft {
   label: string | null;
   /** The operations that set a status. Undo keeps what they did, and says so. */
   statusOpIds: string[];
+  /** The operations that changed replies. Undo keeps what they did, and says so. */
+  replyOpIds: string[];
 }
 
 export interface SyncDocumentOptions {
@@ -649,7 +652,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     if (this.readOnly) return;
     const before = this.projectedMap.get(id);
     if (!before) return;
-    const { status, statusHistory: _history, ...rest } = patch;
+    const { status, statusHistory: _history, replies, ...rest } = patch;
     const tick = 'checked' in rest ? !!rest.checked : null;
     delete rest.checked;
 
@@ -671,7 +674,54 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
       // As on a file on this device, whoever may change the document may set these on any markup.
       if (status !== undefined && status !== before.status) this.emitStatus(draft, id, status);
       if (tick !== null && (tick !== !!before.checked || tick !== this.isTicked(id))) this.emitTick(draft, id, tick);
+      if (replies !== undefined || 'replies' in patch) this.emitReplies(draft, id, replies ?? []);
     });
+  }
+
+  /**
+   * Whether this person may change or delete a reply (add one under it is anyone's to make). On a
+   * server the replies are separate records, and a reviewer changes only their own. This is a hint
+   * for the interface: the server decides.
+   */
+  mayChangeReply(_markupId: string, replyId: string): boolean {
+    if (this.readOnly) return false;
+    const response = own(this.view.responses, replyId);
+    return !!response && (!this.editRule || response.owner.userId === this.actor.userId);
+  }
+
+  /** Adds a reply to a markup, or to one of its replies. It is read as it is now, not as the caller last saw it. */
+  addReply(markupId: string, reply: Reply): void {
+    if (this.readOnly || !this.projectedMap.has(markupId)) return;
+    this.runEdit((draft) => this.emitReplies(draft, markupId, [...this.repliesOf(markupId), reply]));
+  }
+
+  /** Changes the text of a reply. */
+  editReply(markupId: string, replyId: string, text: string): void {
+    if (this.readOnly) return;
+    this.runEdit((draft) =>
+      this.emitReplies(draft, markupId, this.repliesOf(markupId).map((r) => (r.id === replyId ? { ...r, text } : r))),
+    );
+  }
+
+  /** Deletes a reply and the replies under it. */
+  deleteReply(markupId: string, replyId: string): void {
+    if (this.readOnly) return;
+    const replies = this.repliesOf(markupId);
+    const gone = new Set([replyId]);
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const r of replies) {
+        if (r.parentId && gone.has(r.parentId) && !gone.has(r.id)) {
+          gone.add(r.id);
+          grew = true;
+        }
+      }
+    }
+    this.runEdit((draft) => this.emitReplies(draft, markupId, replies.filter((r) => !gone.has(r.id))));
+  }
+
+  private repliesOf(markupId: string): readonly Reply[] {
+    return this.projectedMap.get(markupId)?.replies ?? [];
   }
 
   // ---- Issues -----------------------------------------------------------------------------
@@ -802,6 +852,46 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     }
     draft.statusOpIds.push(...draft.ops.slice(emitted).map((op) => op.opId));
     draft.label ??= this.changeLabel({ kind: 'setStatus' });
+  }
+
+  /**
+   * Makes the replies of a markup `next`: each new one is a response to the markup's issue, raised
+   * in the draft if it has none; one whose text changed has its text changed; one that is gone is
+   * deleted. A response is a record of its own, so none of this conflicts with an edit of the markup.
+   * Undo keeps what they did, as it does for a status.
+   */
+  private emitReplies(draft: PendingBatchDraft, markupId: string, next: readonly Reply[]): void {
+    const current = new Map((this.projectedMap.get(markupId)?.replies ?? []).map((r) => [r.id, r]));
+    const wanted = new Map(next.map((r) => [r.id, r]));
+    const emitted = draft.ops.length;
+    for (const reply of current.values()) {
+      if (wanted.has(reply.id)) continue;
+      this.applyDraftOps(draft, [this.envelope('response.delete', reply.id, {})]);
+    }
+    for (const reply of next) {
+      const was = current.get(reply.id);
+      if (was) {
+        if (was.text === reply.text) continue;
+        const viewRec = own(this.view.responses, reply.id);
+        if (!viewRec) continue;
+        const base = baseForGroup(own(this.confirmed.responses, reply.id), viewRec, 'body');
+        this.applyDraftOps(draft, [this.envelope('response.patch', reply.id, { body: reply.text }, { body: base })]);
+        continue;
+      }
+      const issue = this.ensureIssue(draft, markupId)?.issue;
+      if (!issue) return;
+      this.applyDraftOps(draft, [
+        this.envelope('response.create', reply.id, {
+          parent: { kind: 'issue', id: issue.id },
+          inReplyTo: reply.parentId && (current.has(reply.parentId) || wanted.has(reply.parentId)) ? reply.parentId : null,
+          kind: 'reply',
+          body: reply.text,
+        }),
+      ]);
+    }
+    if (draft.ops.length === emitted) return;
+    draft.replyOpIds.push(...draft.ops.slice(emitted).map((op) => op.opId));
+    draft.label ??= this.changeLabel({ kind: 'reply' });
   }
 
   private emitTick(draft: PendingBatchDraft, markupId: string, checked: boolean): void {
@@ -1212,6 +1302,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     if (this.readOnly) return false;
     const entry = this.inbox.find((e) => e.id === id);
     if (!entry) return false;
+    if (entry.ops.some((op) => op.type === 'response.create')) return this.retryReplies(entry);
     const rebuilt = buildRetryOps(entry.ops, this.confirmed, this.view, this.newId, this.clock());
     if (!rebuilt) return false;
     // Re-chunk so an entry gathered from several batches still fits the batch size limit.
@@ -1232,10 +1323,35 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     return true;
   }
 
+  /**
+   * Sends refused replies again as replies to the markup's issue as it is now. A first reply raises
+   * the issue with it, and that is refused when someone else has raised it meanwhile; the reply is
+   * not, so it is made again on the issue that is there. A reply to an issue that was already
+   * there is sent again as it was.
+   */
+  private retryReplies(entry: InboxEntry): boolean {
+    const raised = entry.ops.find((op) => op.type === 'issue.create');
+    const replies = entry.ops.flatMap((op) => (op.type === 'response.create' ? [op] : []));
+    const issueId = replies[0]?.payload.parent.id;
+    const markupId = raised?.type === 'issue.create' ? raised.payload.markupIds?.[0] : own(this.view.issues, issueId ?? '')?.markupIds[0];
+    if (!markupId || !this.projectedMap.has(markupId)) return false;
+    this.inbox = this.inbox.filter((e) => e.id !== entry.id);
+    this.runEdit((draft) => {
+      for (const op of replies) {
+        const { body, inReplyTo } = op.payload;
+        this.emitReplies(draft, markupId, [
+          ...this.repliesOf(markupId),
+          { id: op.entityId, author: '', text: body, createdAt: this.clock(), ...(inReplyTo ? { parentId: inReplyTo } : {}) },
+        ]);
+      }
+    });
+    return true;
+  }
+
   // ---- Draft / batch editing helpers ------------------------------------------------------
 
   private emptyDraft(): PendingBatchDraft {
-    return { ops: [], checks: [], inverse: [], forward: [], forwardChecks: [], addedMarkups: [], label: null, statusOpIds: [] };
+    return { ops: [], checks: [], inverse: [], forward: [], forwardChecks: [], addedMarkups: [], label: null, statusOpIds: [], replyOpIds: [] };
   }
 
   private runEdit(fn: (draft: PendingBatchDraft) => void): void {
@@ -1494,6 +1610,20 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
         forward: [],
         forwardChecks: [],
         sourceOpIds: draft.statusOpIds,
+        permanent: true,
+      });
+    }
+    // So does a reply: another person may already have answered it, so it is not taken back by Undo.
+    if (draft.replyOpIds.length > 0) {
+      steps.push({
+        id: this.newId(),
+        label: this.changeLabel({ kind: 'replyKept' }),
+        at: this.clock(),
+        checks: [],
+        inverse: [],
+        forward: [],
+        forwardChecks: [],
+        sourceOpIds: draft.replyOpIds,
         permanent: true,
       });
     }

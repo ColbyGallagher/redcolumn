@@ -1590,7 +1590,7 @@ msgstr "Text ersetzen"
 msgid "Replacing \"{value}\" with:"
 msgstr "„{value}“ wird ersetzt durch:"
 
-#: apps/web/src/App.tsx apps/web/src/components/MarkupList.tsx
+#: apps/web/src/App.tsx apps/web/src/components/MarkupList.tsx apps/web/src/review/syncText.ts
 msgid "Reply"
 msgstr "Antworten"
 
@@ -6366,7 +6366,7 @@ msgstr "Ausrichten"
 msgid "Lines that moved less than this are not a change"
 msgstr "Linien, die sich um weniger als diesen Wert bewegt haben, gelten nicht als Änderung"
 
-#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx
+#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx
 msgid "Loading…"
 msgstr "Wird geladen…"
 
@@ -15370,7 +15370,7 @@ msgstr "Kopfzeilen und Stempel"
 msgid "Hide Toolbar"
 msgstr "Symbolleiste ausblenden"
 
-#: apps/web/src/components/Ribbon.tsx
+#: apps/web/src/components/Ribbon.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/SyncStatusBar.tsx
 msgid "History"
 msgstr "Verlauf"
 
@@ -18662,7 +18662,7 @@ msgstr "bearbeitet"
 msgid "items the AI review says the takeoff does not have"
 msgstr "Positionen, die der Mengenermittlung laut KI-Prüfung fehlen"
 
-#: apps/web/src/components/TakeoffReview.tsx
+#: apps/web/src/components/TakeoffReview.tsx apps/web/src/review/historyText.ts
 msgid "none"
 msgstr "keine"
 
@@ -22934,6 +22934,26 @@ msgstr ""
 msgid "e.g. NB-104"
 msgstr ""
 
+#: apps/web/src/review/HistoryPanel.tsx
+msgid "Nothing has happened yet."
+msgstr ""
+
+#: apps/web/src/review/HistoryPanel.tsx
+msgid "Older changes are not shown."
+msgstr ""
+
+#: apps/web/src/review/HistoryPanel.tsx
+msgid "Only the selected markup"
+msgstr ""
+
+#: apps/web/src/review/HistoryPanel.tsx
+msgid "The history could not be loaded."
+msgstr ""
+
+#: apps/web/src/review/HistoryPanel.tsx
+msgid "{at}, made offline at {madeAt}"
+msgstr ""
+
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
 msgid "Add PDF…"
 msgstr ""
@@ -23151,7 +23171,7 @@ msgid "Nothing was undone: it has been changed since."
 msgstr ""
 
 #: apps/web/src/review/ReviewDocument.ts
-msgid "Replies are not available for documents on a server yet, so they were not saved."
+msgid "Replies are not copied with a markup on a server, so the copy has none."
 msgstr ""
 
 #: apps/web/src/review/ReviewDocument.ts
@@ -23164,6 +23184,10 @@ msgstr ""
 
 #: apps/web/src/review/ReviewDocument.ts apps/web/src/review/facets.ts
 msgid "That is not available for documents on a server yet."
+msgstr ""
+
+#: apps/web/src/review/ReviewDocument.ts
+msgid "That is not saved for documents on a server yet."
 msgstr ""
 
 #: apps/web/src/review/ReviewDocument.ts
@@ -23234,6 +23258,90 @@ msgstr ""
 msgid "Not available for documents on a server yet"
 msgstr ""
 
+#: apps/web/src/review/historyText.ts
+msgid "Someone who has left the project"
+msgstr ""
+
+#: apps/web/src/review/historyText.ts
+msgid "The issue was numbered {number}"
+msgstr ""
+
+#: apps/web/src/review/historyText.ts
+msgid "{name} added a markup"
+msgstr ""
+
+#: apps/web/src/review/historyText.ts
+msgid "{name} changed a markup"
+msgstr ""
+
+#: apps/web/src/review/historyText.ts
+msgid "{name} changed the status from {from} to {to}"
+msgstr ""
+
+#: apps/web/src/review/historyText.ts
+msgid "{name} checked the issue"
+msgstr ""
+
+#: apps/web/src/review/historyText.ts
+msgid "{name} deleted a markup"
+msgstr ""
+
+#: apps/web/src/review/historyText.ts
+msgid "{name} deleted a reply"
+msgstr ""
+
+#: apps/web/src/review/historyText.ts
+msgid "{name} edited a reply"
+msgstr ""
+
+#: apps/web/src/review/historyText.ts
+msgid "{name} linked a markup to the issue"
+msgstr ""
+
+#: apps/web/src/review/historyText.ts
+msgid "{name} moved or reshaped a markup"
+msgstr ""
+
+#: apps/web/src/review/historyText.ts
+msgid "{name} placed a markup on this revision"
+msgstr ""
+
+#: apps/web/src/review/historyText.ts
+msgid "{name} raised an issue, set to {status}"
+msgstr ""
+
+#: apps/web/src/review/historyText.ts
+msgid "{name} replied"
+msgstr ""
+
+#: apps/web/src/review/historyText.ts
+msgid "{name} replied to a reply"
+msgstr ""
+
+#: apps/web/src/review/historyText.ts
+msgid "{name} restored a markup"
+msgstr ""
+
+#: apps/web/src/review/historyText.ts
+msgid "{name} restored a reply"
+msgstr ""
+
+#: apps/web/src/review/historyText.ts
+msgid "{name} retitled the issue"
+msgstr ""
+
+#: apps/web/src/review/historyText.ts
+msgid "{name} set the status to {to}"
+msgstr ""
+
+#: apps/web/src/review/historyText.ts
+msgid "{name} took a markup off the issue"
+msgstr ""
+
+#: apps/web/src/review/historyText.ts
+msgid "{name} unchecked the issue"
+msgstr ""
+
 #: apps/web/src/review/openRevision.ts
 msgid "Changes kept on this device could not be read. New changes are only kept until the tab closes."
 msgstr ""
@@ -23295,6 +23403,10 @@ msgid "Change to a markup."
 msgstr ""
 
 #: apps/web/src/review/syncText.ts
+msgid "Change to a reply."
+msgstr ""
+
+#: apps/web/src/review/syncText.ts
 msgid "Change."
 msgstr ""
 
@@ -23308,6 +23420,10 @@ msgstr ""
 
 #: apps/web/src/review/syncText.ts
 msgid "Connecting… {count} pending"
+msgstr ""
+
+#: apps/web/src/review/syncText.ts
+msgid "Delete a reply."
 msgstr ""
 
 #: apps/web/src/review/syncText.ts
@@ -23339,6 +23455,14 @@ msgid "Replace markup"
 msgstr ""
 
 #: apps/web/src/review/syncText.ts
+msgid "Reply (cannot be undone)"
+msgstr ""
+
+#: apps/web/src/review/syncText.ts
+msgid "Reply."
+msgstr ""
+
+#: apps/web/src/review/syncText.ts
 msgid "Restore."
 msgstr ""
 
@@ -23356,6 +23480,10 @@ msgstr ""
 
 #: apps/web/src/review/syncText.ts
 msgid "Someone else changed the same thing first."
+msgstr ""
+
+#: apps/web/src/review/syncText.ts
+msgid "Someone else raised this issue first. Try again to add your reply to it."
 msgstr ""
 
 #: apps/web/src/review/syncText.ts

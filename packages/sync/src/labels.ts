@@ -6,7 +6,7 @@
 /** What a change did. `count` is how many markups it did it to. */
 export type ChangeSummary =
   | { kind: 'add' | 'delete' | 'restore' | 'move' | 'edit' | 'editField'; count: number }
-  | { kind: 'replace' | 'setStatus' | 'statusKept' | 'check' | 'uncheck' | 'other' };
+  | { kind: 'replace' | 'setStatus' | 'statusKept' | 'reply' | 'replyKept' | 'check' | 'uncheck' | 'other' };
 
 export type ChangeLabeller = (change: ChangeSummary) => string;
 
@@ -31,6 +31,10 @@ export const englishChangeLabel: ChangeLabeller = (change) => {
       return 'Set status';
     case 'statusKept':
       return 'Set status (cannot be undone)';
+    case 'reply':
+      return 'Reply';
+    case 'replyKept':
+      return 'Reply (cannot be undone)';
     case 'check':
       return 'Check markup';
     case 'uncheck':
