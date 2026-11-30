@@ -205,19 +205,29 @@ async function visibleUnits(
           .limit(limit + 1)
           .execute();
   if (ofDocument.length > limit) return null;
-  const ofProject =
+  // A status change names its issue, and so does a new response; another change to a response names
+  // it, and its row says which issue it answers. Every other issue operation acts on the issue.
+  // Only the events this reader may see are read, and the issues they name are then checked once
+  // each against the document's links. Gathering the document's whole set of issues first, as a
+  // subquery, made every catch-up pay row-level security for every link of the document.
+  const candidates =
     after.project === head.project
       ? []
       : await eventsOf(projectId, after.project, head.project)
-          // A status change names its issue, and so does a new response; another change to a
-          // response names it, and its row says which issue it answers. Every other issue operation
-          // acts on the issue. The document's issues are gathered into an array first, so they are
-          // worked out once. Row-level security leaves the planner expecting very few rows, and as an
-          // `IN` subquery they were gathered again for each event, at the cost of the policy's checks
-          // each time.
-          .where(sql<boolean>`${ISSUE_OF_EVENT} = ANY (ARRAY${issuesOfDocument(trx, documentId)})`)
-          .limit(limit - ofDocument.length + 1)
+          .select(sql<string | null>`${ISSUE_OF_EVENT}`.as('issue_id'))
           .execute();
+  const named = [...new Set(candidates.flatMap((row) => (row.issue_id === null ? [] : [row.issue_id])))];
+  const linkedHere = new Set<string>();
+  if (named.length) {
+    const links = await issuesOfDocument(trx, documentId)
+      // One array parameter: more ids may be named than a query takes parameters.
+      .where(sql<boolean>`issue_links.issue_id = ANY(${named}::text[])`)
+      .execute();
+    for (const link of links) linkedHere.add(link.issue_id);
+  }
+  const ofProject = candidates
+    .filter((row) => row.issue_id !== null && linkedHere.has(row.issue_id))
+    .slice(0, limit - ofDocument.length + 1);
   if (ofDocument.length + ofProject.length > limit) return null;
   return [
     ...groupUnits(ofDocument, (seq) => ({ ...head, document: seq, project: after.project })),
