@@ -75,6 +75,17 @@ export function projectMarkups(state: OpsState, options: ProjectOptions): Projec
 
   const issueByMarkup = issuesByMarkup(state);
 
+  // A reply under one that was deleted is shown under the nearest one that is still there.
+  const liveParent = (r: OpsResponse): string | null => {
+    let id = r.inReplyTo;
+    for (let hops = 0; id && hops < 1000; hops++) {
+      const up = Object.hasOwn(state.responses, id) ? state.responses[id] : undefined;
+      if (!up || !up.deleted) return id;
+      id = up.inReplyTo;
+    }
+    return null;
+  };
+
   // Index non-deleted responses by markupId (direct or via linked issue).
   const responsesByMarkup = new Map<string, OpsResponse[]>();
   const responsesByIssue = new Map<string, OpsResponse[]>();
@@ -139,7 +150,7 @@ export function projectMarkups(state: OpsState, options: ProjectOptions): Projec
           author: resolveAuthor(r.owner),
           text: r.body,
           createdAt: r.createdAt,
-          ...(r.inReplyTo ? { parentId: r.inReplyTo } : {}),
+          ...(liveParent(r) ? { parentId: liveParent(r)! } : {}),
         }),
       );
     }

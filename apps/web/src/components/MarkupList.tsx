@@ -573,7 +573,8 @@ export const MarkupList = memo(function MarkupList(props: Props) {
       const m = markups.find((x) => x.id === activeReply.markupId);
       if (!m) return;
       const replies = m.replies ?? [];
-      const hasKids = replies.some((r) => r.parentId === activeReply.replyId);
+      // On a server only this reply is deleted, and the ones under it stay.
+      const hasKids = !hasReplyFacet(store) && replies.some((r) => r.parentId === activeReply.replyId);
       e.preventDefault();
       e.stopPropagation();
       if (prefs.confirmDelete && !confirm(hasKids ? msg('Delete this reply and the replies under it?') : msg('Delete this reply?'))) return;

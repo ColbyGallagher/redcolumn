@@ -170,10 +170,13 @@ test('two people reply to a markup on a server document and read its history', a
   expect((await stranger.request.get(historyUrl)).status()).toBe(401);
   await stranger.close();
 
-  // Deleting a reply takes the ones under it, for both.
+  // Deleting a reply leaves the ones under it, which then answer the markup.
   await reply(ada, 'delete', drawn!.id, first);
-  await expect.poll(async () => (await markups(ben))[0]?.replies).toBeUndefined();
+  await expect.poll(async () => (await markups(ben))[0]?.replies?.map((r) => [r.id, r.parentId ?? null])).toEqual([[second, null]]);
   await expect(ben.locator('.history-list')).toContainText(`${adaName} deleted a reply`);
+  // The reviewer deletes their own reply, which is allowed whoever has answered it.
+  await reply(ben, 'delete', drawn!.id, second);
+  await expect.poll(async () => (await markups(ada))[0]?.replies).toBeUndefined();
 
   // A local file in the same app keeps its replies in the markup, as before.
   const chooser = ada.waitForEvent('filechooser');

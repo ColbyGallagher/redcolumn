@@ -393,11 +393,63 @@ test('a reply is a response to the markup’s issue, which the first reply raise
   ben.doc.editReply('m1', 'r2', 'M20, grade 10.9');
   assert.equal(server.state.responses.r2!.body, 'M20, grade 10.9');
 
-  // Deleting a reply takes the replies under it too, and what others added meanwhile stays.
+  // Deleting a reply deletes only that one: the replies under it stay, and what others added meanwhile.
   ada.doc.addReply('m1', { id: 'r3', author: 'ada', text: 'Thanks', createdAt: 3 });
   ada.doc.deleteReply('m1', 'r1');
-  assert.deepEqual(ben.doc.get('m1')!.replies!.map((r) => r.id), ['r3']);
-  assert.equal(server.state.responses.r1!.deleted && server.state.responses.r2!.deleted, true);
+  assert.deepEqual(ben.doc.get('m1')!.replies!.map((r) => [r.id, r.parentId ?? null]), [['r2', null], ['r3', null]]);
+  assert.equal(server.state.responses.r1!.deleted, true);
+  assert.equal(server.state.responses.r2!.deleted, false);
+  await ben.doc.destroy();
+  await ada.doc.destroy();
+});
+
+test('a reviewer deletes their own reply even when someone else has answered it', async () => {
+  const server = statusServer();
+  const ada = await serverDocument(server, 'ada', 'project_admin');
+  const ben = await serverDocument(server, 'ben', 'reviewer');
+  ada.doc.add(rectangle('m1', 'ada', { comment: 'Bolt grade missing' }));
+  ben.doc.addReply('m1', { id: 'r1', author: 'ben', text: 'Which bolt?', createdAt: 1 });
+  ada.doc.addReply('m1', { id: 'r2', author: 'ada', text: 'M20', createdAt: 2, parentId: 'r1' });
+  ben.doc.addReply('m1', { id: 'r3', author: 'ben', text: 'Under Ada', createdAt: 3, parentId: 'r2' });
+
+  assert.equal(ben.doc.mayChangeReply('m1', 'r1'), true);
+  assert.equal(ben.doc.mayChangeReply('m1', 'r2'), false);
+  ben.doc.deleteReply('m1', 'r1');
+  assert.equal(server.state.responses.r1!.deleted, true);
+  assert.equal(server.state.responses.r2!.deleted, false);
+  assert.equal(ben.doc.sync.inbox.length, 0);
+  assert.deepEqual(ben.doc.get('m1')!.replies!.map((r) => [r.id, r.parentId ?? null]), [['r2', null], ['r3', 'r2']]);
+
+  // Deleting a reply that has others' under it keeps those, under the nearest reply that is left.
+  ada.doc.deleteReply('m1', 'r2');
+  assert.deepEqual(ada.doc.get('m1')!.replies!.map((r) => [r.id, r.parentId ?? null]), [['r3', null]]);
+  await ben.doc.destroy();
+  await ada.doc.destroy();
+});
+
+test('a patch of replies on a server document changes only what the person may, and keeps the rest', async () => {
+  const server = statusServer();
+  const ada = await serverDocument(server, 'ada', 'project_admin');
+  const ben = await serverDocument(server, 'ben', 'reviewer');
+  ada.doc.add(rectangle('m1', 'ada', { comment: 'Bolt grade missing' }));
+  ada.doc.addReply('m1', { id: 'r1', author: 'ada', text: 'Which bolt?', createdAt: 1 });
+  ben.doc.addReply('m1', { id: 'r2', author: 'ben', text: 'M20', createdAt: 2 });
+
+  // A list that is out of date (it lacks r2) deletes nothing; a reply of someone else's is not changed.
+  ben.doc.update('m1', { replies: [{ id: 'r1', author: 'ada', text: 'Rewritten', createdAt: 1 }, { id: 'r9', author: 'ben', text: 'New', createdAt: 3 }] });
+  assert.equal(server.state.responses.r1!.body, 'Which bolt?');
+  assert.match(ben.doc.problem ?? '', /only your own replies/);
+  assert.equal(server.state.responses.r2!.deleted, false);
+  assert.equal(server.state.responses.r9!.body, 'New');
+
+  ben.doc.dismissProblem();
+  ben.doc.update('m1', { replies: [{ id: 'r2', author: 'ben', text: 'M20 grade 8.8', createdAt: 2 }] });
+  assert.equal(server.state.responses.r2!.body, 'M20 grade 8.8');
+  assert.equal(ben.doc.problem, null);
+
+  // Replies set to undefined are no change.
+  ada.doc.update('m1', { replies: undefined, label: 'B2' });
+  assert.deepEqual(Object.values(server.state.responses).map((r) => r.deleted), [false, false, false]);
   await ben.doc.destroy();
   await ada.doc.destroy();
 });

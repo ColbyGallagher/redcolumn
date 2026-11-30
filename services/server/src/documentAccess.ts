@@ -297,7 +297,9 @@ export async function loadIssueRows(db: Db, access: ProjectAccess, issueIds: rea
 
 /**
  * Who has responded to each issue. A closing list that excludes responders needs it whole, so it is
- * read from every response, whether or not the one being written is among those loaded.
+ * read from every response, whether or not the one being written is among those loaded. Deleted
+ * responses count, and so do those in lanes the closer cannot see, so a closer cannot tell from the
+ * refusal which of them it was.
  */
 export async function loadResponders(db: Db, projectId: string, issueIds: readonly string[]): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>();

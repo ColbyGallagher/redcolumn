@@ -23203,6 +23203,10 @@ msgid "You cannot undo that change here."
 msgstr ""
 
 #: apps/web/src/review/ReviewDocument.ts
+msgid "You may change only your own replies here."
+msgstr ""
+
+#: apps/web/src/review/ReviewDocument.ts
 msgid "You may not check markups here."
 msgstr ""
 

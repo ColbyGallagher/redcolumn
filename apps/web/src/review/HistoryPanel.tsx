@@ -25,15 +25,18 @@ export function HistoryPanel({ doc, markupId }: HistoryPanelProps) {
   useEffect(() => {
     let current = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let latest = 0;
     const load = () => {
+      const asked = ++latest;
       getHistory({ projectId, documentId }, scope).then(
         (page) => {
-          if (!current) return;
+          // An answer to an earlier request can arrive after a later one's.
+          if (!current || asked !== latest) return;
           setEntries(page.entries);
           setTruncated(page.truncated);
           setFailed(false);
         },
-        () => current && setFailed(true),
+        () => current && asked === latest && setFailed(true),
       );
     };
     load();

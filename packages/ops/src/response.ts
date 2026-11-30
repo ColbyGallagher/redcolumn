@@ -26,6 +26,7 @@ export function reduceResponse(state: OpsState, op: ResponseOp, ctx: ApplyContex
     if (inReplyTo !== null) {
       const answered = own(state.responses, inReplyTo);
       if (!answered) return reject({ code: 'not_found', kind: 'response', id: inReplyTo });
+      if (answered.deleted) return reject({ code: 'deleted', kind: 'response', id: inReplyTo });
       if (answered.parent.kind !== parent.kind || answered.parent.id !== parent.id) return invalid('It answers a response on something else');
     }
     return done({ ...created(op, ctx), parent: { ...parent }, inReplyTo, answersRev, kind, body, owner: ctx.actor });

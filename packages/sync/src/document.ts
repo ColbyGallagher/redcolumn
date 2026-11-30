@@ -674,7 +674,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
       // As on a file on this device, whoever may change the document may set these on any markup.
       if (status !== undefined && status !== before.status) this.emitStatus(draft, id, status);
       if (tick !== null && (tick !== !!before.checked || tick !== this.isTicked(id))) this.emitTick(draft, id, tick);
-      if (replies !== undefined || 'replies' in patch) this.emitReplies(draft, id, replies ?? []);
+      if (replies !== undefined) this.emitReplies(draft, id, replies);
     });
   }
 
@@ -703,21 +703,22 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     );
   }
 
-  /** Deletes a reply and the replies under it. */
+  /**
+   * Deletes one reply. The replies under it stay, shown under the nearest reply that is still
+   * there, or as replies to the markup. Each reply is a record with its own owner, so deleting it
+   * never needs a right over someone else's reply, and what the server accepts is what
+   * `mayChangeReply` says.
+   */
   deleteReply(markupId: string, replyId: string): void {
     if (this.readOnly) return;
     const replies = this.repliesOf(markupId);
-    const gone = new Set([replyId]);
-    for (let grew = true; grew; ) {
-      grew = false;
-      for (const r of replies) {
-        if (r.parentId && gone.has(r.parentId) && !gone.has(r.id)) {
-          gone.add(r.id);
-          grew = true;
-        }
-      }
-    }
-    this.runEdit((draft) => this.emitReplies(draft, markupId, replies.filter((r) => !gone.has(r.id))));
+    this.runEdit((draft) =>
+      this.emitReplies(
+        draft,
+        markupId,
+        replies.filter((r) => r.id !== replyId),
+      ),
+    );
   }
 
   private repliesOf(markupId: string): readonly Reply[] {
@@ -1327,7 +1328,9 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
    * Sends refused replies again as replies to the markup's issue as it is now. A first reply raises
    * the issue with it, and that is refused when someone else has raised it meanwhile; the reply is
    * not, so it is made again on the issue that is there. A reply to an issue that was already
-   * there is sent again as it was.
+   * there is sent again as it was. The other changes of the entry (to the markup, or to replies) are
+   * sent again too. The entry leaves the inbox only once the new batch is queued; when it cannot be
+   * made (the markup is gone, or a change in it was to the issue the refused batch raised) it stays.
    */
   private retryReplies(entry: InboxEntry): boolean {
     const raised = entry.ops.find((op) => op.type === 'issue.create');
@@ -1335,17 +1338,35 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     const issueId = replies[0]?.payload.parent.id;
     const markupId = raised?.type === 'issue.create' ? raised.payload.markupIds?.[0] : own(this.view.issues, issueId ?? '')?.markupIds[0];
     if (!markupId || !this.projectedMap.has(markupId)) return false;
+    const others = entry.ops.filter((op) => op.type !== 'response.create' && op.type !== 'issue.create');
+    if (raised && others.some((op) => op.entityId === raised.entityId)) return false;
+    const rebuilt = others.length ? buildRetryOps(others, this.confirmed, this.view, this.newId, this.clock()) : [];
+    if (!rebuilt) return false;
+    const queued = this.pending.length;
+    try {
+      this.runEdit((draft) => {
+        if (rebuilt.length) this.applyDraftOps(draft, rebuilt.map(({ batchId: _batchId, batchSize: _batchSize, ...op }) => op as Operation));
+        this.retryReplyOps(draft, markupId, replies);
+      });
+    } catch {
+      return false;
+    }
+    if (this.pending.length === queued) return false;
     this.inbox = this.inbox.filter((e) => e.id !== entry.id);
-    this.runEdit((draft) => {
-      for (const op of replies) {
-        const { body, inReplyTo } = op.payload;
-        this.emitReplies(draft, markupId, [
-          ...this.repliesOf(markupId),
-          { id: op.entityId, author: '', text: body, createdAt: this.clock(), ...(inReplyTo ? { parentId: inReplyTo } : {}) },
-        ]);
-      }
-    });
+    this.notifyAll();
     return true;
+  }
+
+  private retryReplyOps(draft: PendingBatchDraft, markupId: string, replies: readonly Extract<Operation, { type: 'response.create' }>[]): void {
+    for (const op of replies) {
+      const { body, inReplyTo } = op.payload;
+      this.emitReplies(draft, markupId, [
+        ...this.repliesOf(markupId),
+        { id: op.entityId, author: '', text: body, createdAt: this.clock(), ...(inReplyTo ? { parentId: inReplyTo } : {}) },
+      ]);
+    }
+    // Nothing was made (the markup has no issue to answer and none could be raised): make nothing at all.
+    if (replies.length && !draft.replyOpIds.length) throw new Error('The replies could not be made again');
   }
 
   // ---- Draft / batch editing helpers ------------------------------------------------------

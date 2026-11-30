@@ -94,6 +94,17 @@ export async function readHistory(
     .execute(async (trx) => {
       const access = await resolveDocumentAccess(trx, userId, documentId);
       if (!access || access.projectId !== projectId) return null;
+      // A markup of another document is not found here, as one that does not exist is not.
+      if (markupId !== null) {
+        const placed = await trx
+          .selectFrom('placements')
+          .select('id')
+          .where('markup_id', '=', markupId)
+          .where('stream_id', '=', documentId)
+          .limit(1)
+          .executeTakeFirst();
+        if (!placed) return null;
+      }
       await readAsUser(trx, userId);
 
       const columns = ['seq', 'actor_id', 'payload_json', 'received_at', 'client_time'] as const;

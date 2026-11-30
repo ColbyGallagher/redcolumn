@@ -51,4 +51,6 @@ test('editing a response body is versioned; delete and restore', () => {
   const d = applyAll(e, [op('response.delete', 'r1', {})]);
   assert.equal(rejected(applyOp(d, op('response.patch', 'r1', { body: 'x' }, { basedOn: { body: 1 } }), ctx())).code, 'deleted');
   assert.equal(applyAll(d, [op('response.restore', 'r1', {})]).responses.r1!.deleted, false);
+  // A response cannot answer one that was deleted.
+  assert.equal(rejected(applyOp(d, op('response.create', 'r2', { parent: { kind: 'issue', id: 'i1' }, inReplyTo: 'r1', kind: 'reply', body: 'x' }), ctx())).code, 'deleted');
 });

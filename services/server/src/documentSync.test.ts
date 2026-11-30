@@ -2263,10 +2263,43 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
       const access = await dbHandle.db.selectFrom('item_access').select('lane_id').where('item_kind', '=', 'response').execute();
       assert.ok(access.length >= 3 && access.every((r) => r.lane_id === fixture.laneId));
 
-      // A reply deleted by someone allowed to takes the replies under it, for everyone.
+      // A reply deleted by someone allowed to goes for everyone; the replies under it stay, at the top.
       a.doc.deleteReply(markup.id, first.id);
-      await waitFor(() => settled(a) && b.doc.get(markup.id)?.replies === undefined, 'both replies to be gone');
-      assert.deepEqual((await storedResponses()).map((r) => r.deleted), [true, true]);
+      await waitFor(() => settled(a) && b.doc.get(markup.id)?.replies?.length === 1, 'the reply to be gone');
+      assert.deepEqual((await storedResponses()).map((r) => r.deleted), [true, false]);
+      assert.equal(b.doc.get(markup.id)!.replies![0]!.parentId, undefined);
+    });
+
+    it('lets a reviewer delete their own reply that someone else has answered', async () => {
+      const { ada, ben, fixture } = await team();
+      const a = await openClient(ada, fixture);
+      const b = await openClient(ben, fixture);
+      const { markup } = await raised(a, ada);
+      await waitFor(() => !!b.doc.issueFor(markup.id), 'Ben to see the issue');
+      const mine = reply(ben.user.name, 'Which bolt?');
+      b.doc.addReply(markup.id, mine);
+      await waitFor(() => settled(b) && a.doc.get(markup.id)?.replies?.length === 1, 'Ada to see the reply');
+      const answer = reply(ada.user.name, 'M20', mine.id);
+      a.doc.addReply(markup.id, answer);
+      await waitFor(() => settled(a) && b.doc.get(markup.id)?.replies?.length === 2, 'Ben to see the answer');
+
+      // This client has no edit rule of its own, so the server is what keeps the answer.
+      b.doc.deleteReply(markup.id, mine.id);
+      await waitFor(() => settled(b) && a.doc.get(markup.id)?.replies?.length === 1, 'Ada to see it gone');
+      assert.equal(b.doc.sync.inbox.length, 0);
+      assert.deepEqual((await storedResponses()).map((r) => [r.id, r.deleted]), [[mine.id, true], [answer.id, false]]);
+      // Ada's answer is now a reply to the markup, for both of them.
+      assert.deepEqual(b.doc.get(markup.id)!.replies!.map((r) => [r.id, r.parentId ?? null]), [[answer.id, null]]);
+    });
+
+    it('refuses an answer to a reply that was deleted meanwhile', async () => {
+      const { ada, ben, fixture } = await team();
+      const a = await openClient(ada, fixture);
+      const { issueId } = await raised(a, ada);
+      const first = respond(fixture, issueId, 'Which bolt?');
+      assert.ok((await submit(ada, first)).ok);
+      assert.ok((await submit(ada, rawOp(fixture, 'response.delete', first.entityId, {}))).ok);
+      assert.equal((await refusal(ben, respond(fixture, issueId, 'M20', { inReplyTo: first.entityId })))!.code, 'deleted');
     });
 
     it('adds a reply again to the issue someone else raised first', async () => {
@@ -2472,6 +2505,16 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
       const mismatched = await api(ada, `/api/projects/${randomUUID()}/documents/${fixture.documentId}/history`);
       assert.equal(mismatched.status, 404);
       assert.equal((await history(ada, fixture, `?markupId=${'x'.repeat(201)}`)).status, 400);
+
+      // A markup of another document is not found in this one, as one that does not exist is not.
+      const elsewhere = await createDocumentFixture(dbHandle.db, outsider.user);
+      const o = await openClient(outsider, elsewhere);
+      const foreign = rectangle(outsider.user.name);
+      o.doc.add(foreign);
+      o.doc.update(foreign.id, { status: 'open' });
+      await waitFor(() => settled(o) && !!o.doc.issueFor(foreign.id), 'the other document’s issue');
+      assert.equal((await history(ada, fixture, `?markupId=${encodeURIComponent(foreign.id)}`)).status, 404);
+      assert.equal((await history(ada, fixture, `?markupId=${randomUUID()}`)).status, 404);
     });
   });
 

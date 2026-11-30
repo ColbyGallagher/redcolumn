@@ -155,7 +155,7 @@ export interface ReplyFacet {
   /** Adds a reply to a markup, or under one of its replies (`parentId`). */
   addReply(markupId: string, reply: Reply): void;
   editReply(markupId: string, replyId: string, text: string): void;
-  /** Deletes a reply and the replies under it. */
+  /** Deletes a reply. The replies under it stay, shown under the nearest reply still there. */
   deleteReply(markupId: string, replyId: string): void;
   /** Whether this person may change or delete the reply. A hint for the interface. */
   mayChangeReply(markupId: string, replyId: string): boolean;
