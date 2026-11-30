@@ -12,7 +12,7 @@ export const recordKey = (kind: string, entityId: string): string => `${kind}:${
 /** The record an undo step's check or operation names. */
 export function recordIn(state: OpsState, kind: UndoKind, entityId: string): VersionedRecord | undefined {
   const records: Readonly<Record<string, VersionedRecord>> =
-    kind === 'markup' ? state.markups : kind === 'placement' ? state.placements : state.issues;
+    kind === 'markup' ? state.markups : kind === 'placement' ? state.placements : kind === 'response' ? state.responses : state.issues;
   return own(records, entityId);
 }
 

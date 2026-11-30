@@ -694,10 +694,15 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     return !!own(this.view.responses, replyId);
   }
 
-  /** Adds a reply to a markup, or to one of its replies. It is read as it is now, not as the caller last saw it. */
+  /**
+   * Adds a reply to a markup, or to one of its replies. It is read as it is now, not as the caller last saw it.
+   * Made in the same `batch` as the markup's own add (a paste that brings its replies), the reply is
+   * part of that one step: undoing it takes the reply back with the markup, and redoing it brings both back.
+   * Anywhere else a reply is never taken back by undo.
+   */
   addReply(markupId: string, reply: Reply): void {
     if (this.readOnly || !this.projectedMap.has(markupId)) return;
-    this.runEdit((draft) => this.emitReplies(draft, markupId, [...this.repliesOf(markupId), reply]));
+    this.runEdit((draft) => this.emitReplies(draft, markupId, [...this.repliesOf(markupId), reply], draft.addedMarkups.includes(markupId)));
   }
 
   /** Changes the text of a reply. */
@@ -866,7 +871,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
    * deleted. A response is a record of its own, so none of this conflicts with an edit of the markup.
    * Undo keeps what they did, as it does for a status.
    */
-  private emitReplies(draft: PendingBatchDraft, markupId: string, next: readonly Reply[]): void {
+  private emitReplies(draft: PendingBatchDraft, markupId: string, next: readonly Reply[], withAdd = false): void {
     const current = new Map((this.projectedMap.get(markupId)?.replies ?? []).map((r) => [r.id, r]));
     const wanted = new Map(next.map((r) => [r.id, r]));
     const emitted = draft.ops.length;
@@ -886,16 +891,24 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
       }
       const issue = this.ensureIssue(draft, markupId)?.issue;
       if (!issue) return;
-      this.applyDraftOps(draft, [
-        this.envelope('response.create', reply.id, {
-          parent: { kind: 'issue', id: issue.id },
-          inReplyTo: reply.parentId && (current.has(reply.parentId) || wanted.has(reply.parentId)) ? reply.parentId : null,
-          kind: 'reply',
-          body: reply.text,
-        }),
-      ]);
+      const create = this.envelope('response.create', reply.id, {
+        parent: { kind: 'issue', id: issue.id },
+        inReplyTo: reply.parentId && (current.has(reply.parentId) || wanted.has(reply.parentId)) ? reply.parentId : null,
+        kind: 'reply',
+        body: reply.text,
+      });
+      this.applyDraftOps(draft, [create]);
+      if (withAdd) {
+        // Undo deletes the reply a pasted markup brought; nobody else may have answered it, or edited it, since.
+        draft.checks.push({ kind: 'response', entityId: reply.id, group: '*', expectedOpId: create.opId, preOpId: null, revertedOpIds: [] });
+        const spec = { entityId: reply.id, payload: {}, groups: ['deleted'], sourceOpId: create.opId };
+        draft.inverse.unshift({ ...spec, type: 'response.delete' });
+        draft.forward.push({ ...spec, type: 'response.restore' });
+        draft.forwardChecks.push({ kind: 'response', entityId: reply.id, group: 'deleted' });
+      }
     }
-    if (draft.ops.length === emitted) return;
+    // Replies made with their markup are undone with it. The issue they raised is left, as for a status.
+    if (draft.ops.length === emitted || withAdd) return;
     draft.replyOpIds.push(...draft.ops.slice(emitted).map((op) => op.opId));
     draft.label ??= this.changeLabel({ kind: 'reply' });
   }
@@ -1798,9 +1811,22 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
   private allChecksMatch(checks: readonly UndoGroupCheck[]): boolean {
     const recordOf = (check: UndoGroupCheck): VersionedRecord | undefined => {
       const records: Readonly<Record<string, VersionedRecord>> =
-        check.kind === 'markup' ? this.view.markups : check.kind === 'placement' ? this.view.placements : this.view.issues;
+        check.kind === 'markup'
+          ? this.view.markups
+          : check.kind === 'placement'
+            ? this.view.placements
+            : check.kind === 'response'
+              ? this.view.responses
+              : this.view.issues;
       return own(records, check.entityId);
     };
+    // Someone who answered one of the step's replies has changed what it made: it is not undone over them.
+    const stepReplies = new Set(checks.filter((c) => c.kind === 'response').map((c) => c.entityId));
+    if (stepReplies.size) {
+      for (const response of Object.values(this.view.responses)) {
+        if (!response.deleted && response.inReplyTo !== null && stepReplies.has(response.inReplyTo) && !stepReplies.has(response.id)) return false;
+      }
+    }
     // Records this same step deleted: their other group checks still apply (undo restores first).
     const deletedByStep = new Set<string>();
     for (const check of checks) {

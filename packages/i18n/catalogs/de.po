@@ -12179,7 +12179,7 @@ msgid "Offline storage OCR languages device"
 msgstr "Offline Speicher OCR Sprachen Gerät"
 
 #: apps/web/src/components/PreferencesDialog.tsx
-msgid "On a document on a server, a pasted markup brings its replies as new replies by you. Off pastes the markup alone. Documents on this device always keep their replies."
+msgid "On a document on a server, a pasted markup brings its replies as new replies by you. Undo takes the pasted replies back with the markup. Off pastes the markup alone. Documents on this device always keep their replies."
 msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx

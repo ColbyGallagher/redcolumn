@@ -2220,7 +2220,7 @@ test('two-click callout placement commits on pointerUp so TextEditor is not blur
 });
 
 // Pasting a markup with replies onto a document on a server (the preference Bring replies when pasting markups).
-async function serverPaste(bring: boolean) {
+async function serverPaste(bring: boolean, sources?: (source: Markup) => Markup[]) {
   const { FakeSyncServer, SyncDocument } = await import('@nb/sync');
   const { ReviewDocument } = await import('../review/ReviewDocument');
   const statuses = [{ id: 'open', name: 'Open', category: 'open' as const }];
@@ -2262,9 +2262,9 @@ async function serverPaste(bring: boolean) {
       { id: 'b', author: 'Cy', text: 'M20', createdAt: 2, parentId: 'a' },
     ],
   };
-  tools.paste([source], 0, [100, 100]);
+  tools.paste(sources ? sources(source) : [source], 0, [100, 100]);
   settings.set({ pasteReplies: before });
-  return { doc };
+  return { doc, server };
 }
 
 test('a markup pasted on a server brings its replies as new replies by the person pasting', async () => {
@@ -2286,4 +2286,44 @@ test('with the preference off a pasted markup on a server comes without its repl
 test('with the preference off a pasted markup on a server says its replies are not copied', async () => {
   const { doc } = await serverPaste(false);
   assert.match(doc.problem ?? '', /Replies are not copied/);
+});
+
+// Two markups of a group each carry the group issue's thread; it is copied once, in order.
+test('pasting a group on a server brings its thread once, in order, onto the group’s new issue', async () => {
+  const { doc } = await serverPaste(true, (source) => {
+    // A projected group: both markups carry the one thread.
+    const sibling = { ...source, id: 'src2', points: [[120, 10], [190, 60]] as Point[] };
+    return [{ ...source, groupId: 'g' }, { ...sibling, groupId: 'g' }];
+  });
+  const pasted = doc.all();
+  assert.equal(pasted.length, 2);
+  for (const m of pasted) {
+    assert.deepEqual(threadReplies(m.replies!).map((t) => t.reply.text), ['Which bolt?', 'M20']);
+  }
+  // The same two replies for both, not a copy of the thread for each.
+  assert.deepEqual(pasted[0]!.replies!.map((r) => r.id), pasted[1]!.replies!.map((r) => r.id));
+  assert.equal(pasted[0]!.replies!.length, 2);
+  assert.equal(pasted[0]!.groupId, pasted[1]!.groupId);
+});
+
+test('pasting two markups with threads of their own gives each its own thread', async () => {
+  const { doc } = await serverPaste(true, (source) => [
+    source,
+    { ...source, id: 'src2', points: [[120, 10], [190, 60]] as Point[], replies: [{ id: 'c', author: 'Cy', text: 'Check the grout', createdAt: 3 }] },
+  ]);
+  const texts = doc.all().map((m) => threadReplies(m.replies ?? []).map((t) => t.reply.text));
+  assert.deepEqual(texts.slice().sort((a, b) => b.length - a.length), [['Which bolt?', 'M20'], ['Check the grout']]);
+});
+
+test('a paste that brought replies is undone with them, and redone with them', async () => {
+  const { doc, server } = await serverPaste(true);
+  const live = () => Object.values(server.state.responses).filter((r) => !r.deleted).map((r) => r.body);
+  assert.deepEqual(live(), ['Which bolt?', 'M20']);
+  assert.deepEqual(doc.undoHistory().map((h) => h.label), ['Add markup']);
+  assert.deepEqual(await doc.undo(), { ok: true });
+  assert.equal(doc.all().length, 0);
+  assert.deepEqual(live(), []);
+  assert.deepEqual(await doc.redo(), { ok: true });
+  assert.equal(doc.all().length, 1);
+  assert.deepEqual(live(), ['Which bolt?', 'M20']);
 });

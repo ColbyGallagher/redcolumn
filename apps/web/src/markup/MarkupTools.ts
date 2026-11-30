@@ -1954,39 +1954,50 @@ export class MarkupTools implements ViewerOverlay {
     const replyStore = hasReplyFacet(store) && settings.get().pasteReplies ? store : null;
     const replying = replyStore !== null && markups.some((m) => m.replies?.length);
     this.store.checkpoint();
-    const pasteAll = () => markups.forEach((m, i) => {
-      const id = ids[i]!;
-      // Pasted groups stay grouped, as new groups of their own.
-      const groupId = m.groupId ? (groups.get(m.groupId) ?? groups.set(m.groupId, crypto.randomUUID()).get(m.groupId)!) : undefined;
-      this.store!.add({
-        ...structuredClone(m),
-        id,
-        ...(replyStore ? { replies: undefined } : {}),
-        pageIndex,
-        groupId,
-        locked: undefined,
-        // Preferences › Markup › Retain Layer Information when copying Markups.
-        layer: settings.get().retainLayerOnCopy ? m.layer : undefined,
-        ...moved(m, dx, dy),
-        status: 'none',
-        author: this.options.author(),
-        createdAt: now + i,
-        modifiedAt: now + i,
+    const pasteAll = () => {
+      markups.forEach((m, i) => {
+        const id = ids[i]!;
+        // Pasted groups stay grouped, as new groups of their own.
+        const groupId = m.groupId ? (groups.get(m.groupId) ?? groups.set(m.groupId, crypto.randomUUID()).get(m.groupId)!) : undefined;
+        this.store!.add({
+          ...structuredClone(m),
+          id,
+          ...(replyStore ? { replies: undefined } : {}),
+          pageIndex,
+          groupId,
+          locked: undefined,
+          // Preferences › Markup › Retain Layer Information when copying Markups.
+          layer: settings.get().retainLayerOnCopy ? m.layer : undefined,
+          ...moved(m, dx, dy),
+          status: 'none',
+          author: this.options.author(),
+          createdAt: now + i,
+          modifiedAt: now + i,
+        });
       });
-      if (replyStore && m.replies?.length) {
+      // Markups of one group (or sharing an issue) each carry that issue's whole thread: it is copied once,
+      // in thread order, onto the first of them that carries it. Every pasted markup is in before any reply,
+      // so a group's new issue is raised for all of them.
+      const copyId = new Map<string, string>();
+      let order = markups.length;
+      markups.forEach((m, i) => {
+        if (!replyStore || !m.replies?.length) return;
+        const fresh = m.replies.filter((r) => !copyId.has(r.id));
+        for (const r of fresh) copyId.set(r.id, crypto.randomUUID());
+        const isFresh = new Set(fresh.map((r) => r.id));
         // The thread's order puts a reply after the one it answers; each gets a new id, and what it said.
-        const copyId = new Map(m.replies.map((r) => [r.id, crypto.randomUUID()]));
-        threadReplies(m.replies).forEach(({ reply }, j) =>
-          replyStore.addReply(id, {
+        threadReplies(m.replies).forEach(({ reply }) => {
+          if (!isFresh.has(reply.id)) return;
+          replyStore.addReply(ids[i]!, {
             id: copyId.get(reply.id)!,
             author: this.options.author(),
             text: reply.text,
-            createdAt: now + i + j,
+            createdAt: now + order++,
             ...(reply.parentId && copyId.has(reply.parentId) ? { parentId: copyId.get(reply.parentId) } : {}),
-          }),
-        );
-      }
-    });
+          });
+        });
+      });
+    };
     if (replying) store.batch(pasteAll);
     else pasteAll();
     this.setTool('select');

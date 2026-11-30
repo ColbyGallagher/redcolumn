@@ -612,7 +612,7 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
         <C>{check('toolPreviews', msg('Show a short animation when hovering over a tool'))}</C>
         <C>{check('autoSizeText', msg('Auto-size Text Box and Call-out Markups'))}</C>
         <C>{check('retainLayerOnCopy', msg('Retain Layer Information when copying Markups'))}</C>
-        <C>{check('pasteReplies', msg('Bring replies when pasting markups'), { title: msg('On a document on a server, a pasted markup brings its replies as new replies by you. Off pastes the markup alone. Documents on this device always keep their replies.') })}</C>
+        <C>{check('pasteReplies', msg('Bring replies when pasting markups'), { title: msg('On a document on a server, a pasted markup brings its replies as new replies by you. Undo takes the pasted replies back with the markup. Off pastes the markup alone. Documents on this device always keep their replies.') })}</C>
         <C>{check('replyIndicators', msg('Always Show Reply Indicators'))}</C>
         <C>{check('embedFonts', msg('Embed Fonts'))}</C>
         <C>{check('popupAuthorDate', msg('Show Author and Date in Pop-Ups'))}</C>

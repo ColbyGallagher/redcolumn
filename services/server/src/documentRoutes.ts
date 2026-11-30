@@ -66,7 +66,9 @@ async function openableRevision(db: Kysely<Database>, user: UserProfile, params:
 /** Listing a project's documents, and what the viewer needs to open one of their revisions. */
 export function registerDocumentRoutes(app: FastifyInstance, options: DocumentRoutesOptions): void {
   const { db, blobStore } = options;
-  // Cursors for the history's older pages; they stop opening when the server restarts.
+  // Cursors for the history's older pages; they stop opening when the server restarts. This sealer is
+  // deliberately its own, with its own random key, and is not the sync feed's: a history cursor can then
+  // never open as a feed cursor, or the reverse, whatever either is bound to. Do not share the two.
   const cursors = new CursorSealer();
 
   app.get<{ Params: { projectId: string } }>('/api/projects/:projectId/documents', async (request, reply) => {

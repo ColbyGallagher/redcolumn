@@ -444,3 +444,58 @@ test('taking back saved ticks of a half-saved undo leaves the one someone else h
   assert.deepEqual(plan.ops.map((planned) => [planned.op.entityId, planned.op.basedOn]), [['i1', { checked: 'undo-i1' }]]);
   assert.deepEqual([...plan.skipped], ['i2']);
 });
+
+// Replies made with a markup, in the same batch (a paste that brings its replies), are one step with it.
+const live = (server: FakeSyncServer) => Object.values(server.state.responses).filter((r) => !r.deleted).map((r) => r.body);
+
+test('a markup added with its replies is undone and redone with them, in one step', async () => {
+  const server = new FakeSyncServer({ statuses: STATUSES });
+  const { doc } = await openClient(server, ANN);
+  doc.batch(() => {
+    doc.add(rectangle('m1'));
+    doc.addReply('m1', { id: 'r1', author: 'ann', text: 'Which bolt?', createdAt: 1 });
+    doc.addReply('m1', { id: 'r2', author: 'ann', text: 'M20', createdAt: 2, parentId: 'r1' });
+  });
+  assert.deepEqual(live(server), ['Which bolt?', 'M20']);
+  assert.deepEqual(doc.undoHistory().map((h) => h.label), ['Add markup']);
+
+  assert.deepEqual(await doc.undo(), { ok: true });
+  assert.equal(server.state.markups.m1!.deleted, true);
+  assert.deepEqual(live(server), []);
+  assert.equal(doc.get('m1'), undefined);
+
+  assert.deepEqual(await doc.redo(), { ok: true });
+  assert.equal(server.state.markups.m1!.deleted, false);
+  assert.deepEqual(live(server), ['Which bolt?', 'M20']);
+  assert.deepEqual(doc.get('m1')!.replies!.map((r) => [r.id, r.parentId]), [['r1', undefined], ['r2', 'r1']]);
+  // Undone again, as the first time.
+  assert.deepEqual(await doc.undo(), { ok: true });
+  assert.deepEqual(live(server), []);
+  await doc.destroy();
+});
+
+test('a markup added with its replies is not undone over someone who answered them', async () => {
+  const server = new FakeSyncServer({ statuses: STATUSES });
+  const ann = await openClient(server, ANN);
+  const ben = await openClient(server, BEN);
+  ann.doc.batch(() => {
+    ann.doc.add(rectangle('m1'));
+    ann.doc.addReply('m1', { id: 'r1', author: 'ann', text: 'Which bolt?', createdAt: 1 });
+  });
+  ben.doc.addReply('m1', { id: 'r2', author: 'ben', text: 'M20', createdAt: 2, parentId: 'r1' });
+  assert.deepEqual(await ann.doc.undo(), { ok: false, reason: 'changed' });
+  assert.equal(server.state.markups.m1!.deleted, false);
+  assert.deepEqual(live(server), ['Which bolt?', 'M20']);
+  await ann.doc.destroy();
+  await ben.doc.destroy();
+});
+
+test('a reply made on its own, after the markup was added, is still never undone', async () => {
+  const server = new FakeSyncServer({ statuses: STATUSES });
+  const { doc } = await openClient(server, ANN);
+  doc.add(rectangle('m1'));
+  doc.addReply('m1', { id: 'r1', author: 'ann', text: 'Which bolt?', createdAt: 1 });
+  assert.deepEqual(await doc.undo(), { ok: false, reason: 'permanent' });
+  assert.deepEqual(live(server), ['Which bolt?']);
+  await doc.destroy();
+});

@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { StatusDef } from '@nb/ops';
-import { getHistory, type HistoryEntry } from './historyApi.ts';
+import { getHistory, type HistoryEntry, type HistoryPage } from './historyApi.ts';
+import { appendOlder, mergeNewest, resumeOlder, type HistoryView } from './historyPages.ts';
 import { historyLines } from './historyText.ts';
 
 const STATUSES: StatusDef[] = [
@@ -111,4 +112,90 @@ test('a deleted reply shows that it was made or edited, and nothing of what it s
       ['Ada replied (since deleted)', null],
     ],
   );
+});
+
+// The panel's list: new entries join the top, and older pages already loaded stay.
+const at = (n: number): HistoryEntry => ({ id: `op${n}`, at: n, clientTime: null, actor: { userId: 'ada', name: 'Ada' }, type: 'markup.create', markupId: null, issueId: null, detail: {} });
+/** The history as a server holds it, ops 1..total, paged newest first by cursors it made (and can forget). */
+function pagedServer(total: number, size: number) {
+  const state = { total, valid: new Set<string>(), epoch: 1, asked: [] as (string | null)[] };
+  const page = (before: string | null): HistoryPage => {
+    state.asked.push(before);
+    let top = state.total;
+    if (before !== null) {
+      if (!state.valid.has(before)) throw new Error('404');
+      top = Number(before.split(':')[2]);
+    }
+    const entries = Array.from({ length: Math.min(size, top) }, (_, i) => at(top - i));
+    const last = top - entries.length;
+    if (last <= 0) return { entries, next: null };
+    const next = `c${state.epoch}:x:${last}`;
+    state.valid.add(next);
+    return { entries, next };
+  };
+  return { state, page, restart: () => { state.valid.clear(); state.epoch++; } };
+}
+const ids = (v: { entries: HistoryEntry[] }) => v.entries.map((e) => e.id);
+
+test('a reload puts new entries on top and keeps the older pages that were loaded', () => {
+  const server = pagedServer(10, 3);
+  let view: HistoryView = mergeNewest(null, server.page(null)).view;
+  view = appendOlder(view, server.page(view.next));
+  view = appendOlder(view, server.page(view.next));
+  assert.deepEqual(ids(view), ['op10', 'op9', 'op8', 'op7', 'op6', 'op5', 'op4', 'op3', 'op2']);
+  const cursor = view.next;
+  server.state.total = 11;
+  const merged = mergeNewest(view, server.page(null));
+  assert.equal(merged.restarted, false);
+  assert.deepEqual(ids(merged.view), ['op11', 'op10', 'op9', 'op8', 'op7', 'op6', 'op5', 'op4', 'op3', 'op2']);
+  assert.equal(merged.view.next, cursor, 'Show older still goes on from the oldest shown');
+});
+
+test('a reload with nothing new changes nothing, and an entry that changed is shown as it now is', () => {
+  const server = pagedServer(6, 3);
+  let view: HistoryView = mergeNewest(null, server.page(null)).view;
+  view = appendOlder(view, server.page(view.next));
+  const again = server.page(null);
+  again.entries[1] = { ...again.entries[1]!, detail: { deleted: true } };
+  const merged = mergeNewest(view, again).view;
+  assert.deepEqual(ids(merged), ids(view));
+  assert.deepEqual(merged.entries[1]!.detail, { deleted: true });
+});
+
+test('a reload that finds more than a page of new changes starts again from the newest page', () => {
+  const server = pagedServer(10, 3);
+  let view: HistoryView = mergeNewest(null, server.page(null)).view;
+  server.state.total = 20;
+  const merged = mergeNewest(view, server.page(null));
+  assert.equal(merged.restarted, true);
+  assert.deepEqual(ids(merged.view), ['op20', 'op19', 'op18']);
+});
+
+test('a page that holds the whole history is the list', () => {
+  const server = pagedServer(2, 3);
+  const merged = mergeNewest({ entries: [at(1)], next: 'old' }, server.page(null));
+  assert.deepEqual([ids(merged.view), merged.view.next, merged.restarted], [['op2', 'op1'], null, false]);
+});
+
+test('older pages that overlap what is shown add nothing twice', () => {
+  const view = appendOlder({ entries: [at(5), at(4)], next: 'c' }, { entries: [at(4), at(3)], next: null });
+  assert.deepEqual([ids(view), view.next], [['op5', 'op4', 'op3'], null]);
+});
+
+test('after a server restart the way on is found again, keeping everything shown', async () => {
+  const server = pagedServer(10, 3);
+  let view: HistoryView = mergeNewest(null, server.page(null)).view;
+  view = appendOlder(view, server.page(view.next));
+  assert.deepEqual(ids(view), ['op10', 'op9', 'op8', 'op7', 'op6', 'op5']);
+  server.restart();
+  assert.throws(() => server.page(view.next), /404/);
+  // New changes came in too: they are on top, and the page that holds the oldest shown one is read to its end.
+  server.state.total = 11;
+  const resumed = await resumeOlder(async (before) => server.page(before), view);
+  assert.deepEqual(ids(resumed), ['op11', 'op10', 'op9', 'op8', 'op7', 'op6', 'op5', 'op4', 'op3']);
+  const next = appendOlder(resumed, server.page(resumed.next));
+  assert.deepEqual(ids(next), ['op11', 'op10', 'op9', 'op8', 'op7', 'op6', 'op5', 'op4', 'op3', 'op2', 'op1']);
+  // A history that cannot be read again is an error, which the panel says.
+  await assert.rejects(resumeOlder(async () => { throw new Error('offline'); }, view), /offline/);
+  await assert.rejects(resumeOlder(async () => server.page(null), { entries: [at(1)], next: 'c' }, 3), /too long/);
 });

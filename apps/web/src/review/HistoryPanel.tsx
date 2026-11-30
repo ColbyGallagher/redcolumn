@@ -1,6 +1,7 @@
 import { msg } from '@nb/i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { getHistory, type HistoryEntry } from './historyApi';
+import { getHistory } from './historyApi';
+import { appendOlder, mergeNewest, resumeOlder, type HistoryView } from './historyPages';
 import { historyLines } from './historyText';
 import type { ReviewDocument } from './ReviewDocument';
 import './review.css';
@@ -16,28 +17,43 @@ const time = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle:
 /** What happened to the document and its issues, newest first, as the server lists it for this person. */
 export function HistoryPanel({ doc, markupId }: HistoryPanelProps) {
   const [onlyThis, setOnlyThis] = useState(false);
-  const [entries, setEntries] = useState<HistoryEntry[] | null>(null);
-  const [next, setNext] = useState<string | null>(null);
+  const [view, setShown] = useState<HistoryView | null>(null);
   const [older, setOlder] = useState(false);
   const [olderFailed, setOlderFailed] = useState(false);
   const [failed, setFailed] = useState(false);
+  /** What is shown, for the answers that arrive later to join to. */
+  const shown = useRef<HistoryView | null>(null);
+  /** The newest request for the first page: an answer to an earlier one can arrive after a later one's. */
   const latest = useRef(0);
+  /** Changes when what is shown starts again, so an older page asked for before is not joined to the new list. */
+  const epoch = useRef(0);
+  const show = (next: HistoryView | null) => {
+    shown.current = next;
+    setShown(next);
+  };
   const scope = onlyThis && markupId !== null ? markupId : null;
   const { projectId, documentId, statuses } = doc.info;
 
   useEffect(() => {
     let current = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // Another document or markup is a new list.
+    epoch.current++;
+    show(null);
+    setOlder(false);
+    setOlderFailed(false);
     const load = () => {
       const asked = ++latest.current;
-      setOlder(false);
       getHistory({ projectId, documentId }, scope).then(
         (page) => {
-          // An answer to an earlier request can arrive after a later one's.
           if (!current || asked !== latest.current) return;
-          setEntries(page.entries);
-          setNext(page.next);
-          setOlderFailed(false);
+          // The newest page goes on top of the older pages already loaded, which stay.
+          const merged = mergeNewest(shown.current, page);
+          if (merged.restarted) {
+            epoch.current++;
+            setOlder(false);
+          }
+          show(merged.view);
           setFailed(false);
         },
         () => current && asked === latest.current && setFailed(true),
@@ -59,28 +75,32 @@ export function HistoryPanel({ doc, markupId }: HistoryPanelProps) {
     };
   }, [doc, projectId, documentId, scope]);
 
-  // The older page is joined to what is shown. A reload starts from the newest again.
+  // The older page is joined to what is shown. If its cursor no longer opens (the server was restarted),
+  // the way on is found again from the newest page, keeping everything shown; only if that fails too is it said.
   const showOlder = () => {
-    if (next === null || older) return;
-    const asked = ++latest.current;
+    const now = shown.current;
+    if (now === null || now.next === null || older) return;
+    const asked = epoch.current;
+    const done = (joined: HistoryView) => {
+      if (asked !== epoch.current) return;
+      show(joined);
+      setOlder(false);
+      setOlderFailed(false);
+    };
+    const failedOlder = () => {
+      if (asked !== epoch.current) return;
+      setOlder(false);
+      setOlderFailed(true);
+    };
     setOlder(true);
-    getHistory({ projectId, documentId }, scope, undefined, next).then(
-      (page) => {
-        if (asked !== latest.current) return;
-        setEntries((now) => [...(now ?? []), ...page.entries]);
-        setNext(page.next);
-        setOlder(false);
-        setOlderFailed(false);
-      },
-      () => {
-        if (asked !== latest.current) return;
-        setOlder(false);
-        setOlderFailed(true);
-      },
+    getHistory({ projectId, documentId }, scope, undefined, now.next).then(
+      (page) => asked === epoch.current && shown.current && done(appendOlder(shown.current, page)),
+      () => resumeOlder((before) => getHistory({ projectId, documentId }, scope, undefined, before), shown.current ?? now).then(done, failedOlder),
     );
   };
 
-  const lines = useMemo(() => (entries ? historyLines(entries, statuses) : null), [entries, statuses]);
+  const next = view?.next ?? null;
+  const lines = useMemo(() => (view ? historyLines(view.entries, statuses) : null), [view, statuses]);
 
   return (
     <section className="history-panel" aria-label={msg('History')}>

@@ -78,8 +78,8 @@ export interface SyncFacet {
   readonly sync: SyncStatus;
 }
 
-/** The records an undo step can change. An issue only ever has its tick undone. */
-export type UndoKind = 'markup' | 'placement' | 'issue';
+/** The records an undo step can change. An issue only ever has its tick undone; a response is taken back, and brought back, only with the markup it was pasted with. */
+export type UndoKind = 'markup' | 'placement' | 'issue' | 'response';
 
 /** Version expectation recorded with an undo/redo step so concurrent edits to the same group block undo. */
 export interface UndoGroupCheck {
@@ -108,7 +108,9 @@ export interface UndoOpSpec {
     | 'placement.delete'
     | 'placement.restore'
     | 'placement.create'
-    | 'issue.patch';
+    | 'issue.patch'
+    | 'response.delete'
+    | 'response.restore';
   entityId: string;
   payload: Record<string, unknown>;
   /** Group keys whose `basedOn` values are attached when the inverse operation is emitted. */
