@@ -135,7 +135,7 @@ export function planRollback(input: RollbackInput): RollbackPlan {
       const record = recordIn(next, kind, spec.entityId);
       if (!record) return false;
       const key = recordKey(kind, spec.entityId);
-      const groups = spec.type.endsWith('.delete') ? new Set([...Object.keys(record.versions), ...spec.groups]) : spec.groups;
+      const groups = spec.type.endsWith('.patch') ? spec.groups : new Set([...Object.keys(record.versions), ...spec.groups]);
       const basedOn: Record<string, string> = {};
       for (const group of groups) {
         const expected = chained.get(`${key}:${group}`) ?? versionLeft(kind, spec.entityId, group);

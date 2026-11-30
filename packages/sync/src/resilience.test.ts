@@ -843,6 +843,70 @@ test('taking back a half-saved undo does not delete markups someone else has cha
   await Promise.all([doc.destroy(), other.destroy()]);
 });
 
+/**
+ * Removes 501 markups and puts them back, so a redo can only run in two batches, with `edit`
+ * applied by someone else before it. The first batch is saved and heard of; the second is refused.
+ */
+async function redoSavedByHalf(edit: (other: SyncDocument) => void) {
+  const server = new FakeSyncServer();
+  const { doc, transport } = await openClient(server, ANN);
+  const { doc: other } = await openClient(server, BEN);
+  await largeRemoval(doc);
+  assert.deepEqual(await doc.undo(), { ok: true });
+  await tick();
+  edit(other);
+  await tick();
+
+  transport.holding = true;
+  const sentBefore = transport.sentOps.length;
+  const redo = track(doc.redo());
+  await tick();
+  transport.holdingSends = true;
+  transport.releaseOne();
+  await tick();
+  server.setAuthorize((_actor, op) => !(op.type === 'markup.delete' && op.entityId === 'm501'));
+  transport.releaseSends();
+  // Hear of the refusal, then stop with the operations that take the redo back unanswered.
+  await releaseUntil(transport, () => transport.sentOps.slice(sentBefore).some((o) => o.type === 'markup.restore' && o.entityId === 'm2'));
+  return { server, doc, other, transport, redo };
+}
+
+async function checkRolledBackRedo(edit: (other: SyncDocument) => void, check: (server: FakeSyncServer, doc: SyncDocument) => void) {
+  const { server, doc, other, transport, redo } = await redoSavedByHalf(edit);
+  assert.ok(doc.sync.pendingCount > 0, 'what takes the redo back is listed as unsaved until the server answers');
+  assert.equal(doc.all().length, 501, 'the markups are back in the document');
+  await releaseUntil(transport, () => redo.settled() && doc.sync.pendingCount === 0);
+  transport.holding = false;
+
+  assert.deepEqual(await redo.promise, { ok: false, reason: 'forbidden' });
+  assert.equal(liveMarkups(server).length, 501, 'every markup is back, edited or moved or not');
+  check(server, doc);
+  assert.equal(doc.all().length, 501);
+  assert.equal(doc.sync.pendingCount, 0);
+  assert.equal(doc.sync.inbox.length, 0);
+  assert.deepEqual(doc.confirmedState(), server.state);
+  assert.deepEqual(doc.viewState(), server.state);
+  // The redo was not dropped: it works once the server allows it.
+  server.setAuthorize(undefined);
+  assert.deepEqual(await doc.redo(), { ok: true });
+  assert.equal(liveMarkups(server).length, 0);
+  await Promise.all([doc.destroy(), other.destroy()]);
+}
+
+test('taking back a half-saved redo brings back a markup that was edited', async () => {
+  await checkRolledBackRedo(
+    (other) => other.update('m2', { comment: 'Keep this one' }),
+    (server) => assert.equal(server.state.markups.m2!.content.comment, 'Keep this one'),
+  );
+});
+
+test('taking back a half-saved redo brings back a markup that was moved', async () => {
+  await checkRolledBackRedo(
+    (other) => other.update('m3', { points: [[0, 0], [5, 5]] }),
+    (_server, doc) => assert.deepEqual(doc.get('m3')?.points, [[0, 0], [5, 5]]),
+  );
+});
+
 test('the server refuses to delete, when taking back an undo, a markup changed before the delete arrives', async () => {
   const server = new FakeSyncServer();
   const { doc, transport } = await openClient(server, ANN);
