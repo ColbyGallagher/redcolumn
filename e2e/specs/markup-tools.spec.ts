@@ -185,6 +185,7 @@ test.describe('markup tools', () => {
   test('cloudPlus: a cloud and its callout', async ({ app }) => {
     await app.tool('cloudPlus');
     await app.drag(A, B);
+    await app.click([540, 430]);
     await typeAndCommit(app, 'CONFIRM LENGTH');
     const ms = await app.markups();
     expect(ms.map((m) => m.type).sort()).toEqual(['callout', 'cloud']);
