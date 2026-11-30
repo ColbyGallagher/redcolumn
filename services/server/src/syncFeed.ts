@@ -210,6 +210,9 @@ async function visibleUnits(
   // Only the events this reader may see are read, and the issues they name are then checked once
   // each against the document's links. Gathering the document's whole set of issues first, as a
   // subquery, made every catch-up pay row-level security for every link of the document.
+  // This read has no LIMIT of its own: it is bounded by MAX_CATCH_UP_SCAN, because readFeed only gets
+  // here when the stream has moved by no more than that many events. Keep that true before calling
+  // visibleUnits from anywhere else.
   const candidates =
     after.project === head.project
       ? []

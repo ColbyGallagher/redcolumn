@@ -9,22 +9,47 @@
 -- grows with the lane lookup. The rules are those of app_can_see() and app_in_lane() exactly;
 -- those two functions stay as they were.
 
--- The current user's lanes with the party they act for, as [[lane_id, party_id], ...].
+-- The lane set is passed in by the caller, so a caller could pass any set it likes. That would let
+-- the reader role ask app_can_see_of(), which reads the access tables as their owner, whether
+-- access rows exist for lanes the reader is not in. The set therefore carries a signature that only
+-- app_my_lanes() can produce: a hash of the lanes and a secret kept in a table no role but the
+-- owner can read. app_can_see_of() checks the signature (one single-row read and one hash) and
+-- treats a set that does not carry it as empty, so a forged set sees nothing.
+CREATE TABLE app_secret (
+  id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
+  value TEXT NOT NULL
+);
+INSERT INTO app_secret (value) VALUES (gen_random_uuid()::text || gen_random_uuid()::text);
+REVOKE ALL ON app_secret FROM PUBLIC;
+
+CREATE FUNCTION app_lanes_sig(p_lanes JSONB) RETURNS TEXT
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT encode(sha256(convert_to(p_lanes::text || s.value, 'UTF8')), 'hex') FROM app_secret s
+$$;
+
+-- The current user's lanes with the party they act for, as
+-- {"lanes": [[lane_id, party_id], ...], "sig": <signature of the lanes>}.
 CREATE FUNCTION app_my_lanes() RETURNS JSONB
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
-  SELECT COALESCE(jsonb_agg(jsonb_build_array(m.lane_id, m.party_id)), '[]'::jsonb) FROM app_user_lanes() m
+  SELECT jsonb_build_object('lanes', l.lanes, 'sig', app_lanes_sig(l.lanes))
+  FROM (SELECT COALESCE(jsonb_agg(jsonb_build_array(m.lane_id, m.party_id)), '[]'::jsonb) AS lanes FROM app_user_lanes() m) l
 $$;
 
+-- Only app_in_lane_of() needs no signature: it reads no table, so a forged set tells nothing.
 CREATE FUNCTION app_in_lane_of(p_my JSONB, p_lane_id TEXT) RETURNS BOOLEAN
 LANGUAGE sql STABLE AS $$
-  SELECT p_lane_id IS NOT NULL AND EXISTS (SELECT 1 FROM jsonb_array_elements(p_my) e WHERE e->>0 = p_lane_id)
+  SELECT p_lane_id IS NOT NULL AND EXISTS (SELECT 1 FROM jsonb_array_elements(p_my->'lanes') e WHERE e->>0 = p_lane_id)
 $$;
 
--- app_can_see() with the lanes given as p_my (from app_my_lanes()).
+-- app_can_see() with the lanes given as p_my (from app_my_lanes()). A set that was not made by
+-- app_my_lanes() is read as empty.
 CREATE FUNCTION app_can_see_of(p_my JSONB, p_kind TEXT, p_id TEXT, p_rev INTEGER, p_origin_lane_id TEXT)
 RETURNS BOOLEAN
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
-  WITH my AS (SELECT e->>0 AS lane_id, e->>1 AS party_id FROM jsonb_array_elements(p_my) e)
+  WITH my AS (
+    SELECT e->>0 AS lane_id, e->>1 AS party_id
+    FROM jsonb_array_elements(p_my->'lanes') e
+    WHERE p_my->>'sig' = (SELECT encode(sha256(convert_to((p_my->'lanes')::text || s.value, 'UTF8')), 'hex') FROM app_secret s))
   SELECT EXISTS (
     SELECT 1
     FROM item_access a
@@ -145,3 +170,6 @@ CREATE POLICY product_lists_read ON product_lists FOR SELECT
 DROP POLICY takeoff_templates_read ON takeoff_templates;
 CREATE POLICY takeoff_templates_read ON takeoff_templates FOR SELECT
   USING (app_in_lane_of((SELECT app_my_lanes()), lane_id) OR app_can_see_of((SELECT app_my_lanes()), 'takeoffTemplate', id, rev, lane_id));
+
+-- The signature is only worth anything while nobody but the definer functions can make one.
+REVOKE EXECUTE ON FUNCTION app_lanes_sig(JSONB) FROM PUBLIC;

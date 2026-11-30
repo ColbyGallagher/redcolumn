@@ -38,6 +38,7 @@ describe('access cost on a document with many issues (Postgres 17)', { skip: !DA
   let server: ServerInstance;
   let ada: UserProfile;
   let ben: UserProfile;
+  let cat: UserProfile;
   let fixture: DocumentFixture;
   let head: FeedPosition;
   let afterSeed: FeedPosition;
@@ -85,7 +86,7 @@ describe('access cost on a document with many issues (Postgres 17)', { skip: !DA
     ben = await createLocalUser(dbHandle.db, { email: 'ben.perf@example.test', name: 'Ben Reviewer', password: 'fictional-pass-246810' });
     fixture = await createDocumentFixture(dbHandle.db, ada, [{ userId: ben.id, role: 'reviewer' }]);
     // A second lane with its own member, as a project with two lanes has.
-    const cat = await createLocalUser(dbHandle.db, { email: 'cat.perf@example.test', name: 'Cat Checker', password: 'fictional-pass-246810' });
+    cat = await createLocalUser(dbHandle.db, { email: 'cat.perf@example.test', name: 'Cat Checker', password: 'fictional-pass-246810' });
     const walled = randomUUID();
     await dbHandle.db
       .insertInto('lanes')
@@ -174,6 +175,94 @@ describe('access cost on a document with many issues (Postgres 17)', { skip: !DA
     } finally {
       client.release();
     }
+  });
+
+  /** Runs one statement as the reader role for a user, in one transaction, returning its rows. */
+  async function asReader<T extends Record<string, unknown>>(userId: string, text: string): Promise<T[]> {
+    const client = await dbHandle.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`SELECT set_config('app.user_id', $1, true)`, [userId]);
+      await client.query('SET LOCAL ROLE redcolumn_reader');
+      return (await client.query<T>(text)).rows;
+    } finally {
+      await client.query('ROLLBACK').catch(() => undefined);
+      client.release();
+    }
+  }
+
+  it('shows each user the same issues and events as the per-row access functions', async () => {
+    // The reference is app_can_see(), which looks the lanes up itself for every row (and is kept as
+    // it was). It is applied to the rows Ada sees, which is every row, so the reference does not
+    // depend on the policies being tested.
+    const issueRows = await asReader<{ id: string; rev: number; origin_lane_id: string | null }>(ada.id, 'SELECT id, rev, origin_lane_id FROM issues');
+    const eventRows = await asReader<{ seq: string; item_kind: string; entity_id: string; version_rev: number; lane_id: string | null }>(
+      ada.id,
+      'SELECT seq, item_kind, entity_id, version_rev, lane_id FROM events WHERE item_kind IS NOT NULL AND version_rev IS NOT NULL',
+    );
+    assert.equal(issueRows.length, ISSUES + NEW_ISSUES);
+    assert.ok(eventRows.length > 0);
+    const issueTuples = JSON.stringify(issueRows);
+    const eventTuples = JSON.stringify(eventRows);
+    const expectedIssues = (userId: string) =>
+      asReader<{ id: string }>(
+        userId,
+        `SELECT t.id FROM jsonb_to_recordset('${issueTuples}'::jsonb) AS t(id text, rev int, origin_lane_id text)
+         WHERE app_can_see('issue', t.id, t.rev, t.origin_lane_id) ORDER BY t.id`,
+      );
+    const expectedEvents = (userId: string) =>
+      asReader<{ seq: string }>(
+        userId,
+        `SELECT t.seq FROM jsonb_to_recordset('${eventTuples}'::jsonb) AS t(seq text, item_kind text, entity_id text, version_rev int, lane_id text)
+         WHERE app_can_see(t.item_kind, t.entity_id, t.version_rev, t.lane_id) ORDER BY t.seq::bigint`,
+      );
+    const actualIssues = (userId: string) => asReader<{ id: string }>(userId, 'SELECT id FROM issues ORDER BY id');
+    const actualEvents = (userId: string) =>
+      asReader<{ seq: string }>(userId, 'SELECT seq FROM events WHERE item_kind IS NOT NULL AND version_rev IS NOT NULL ORDER BY seq');
+    const nobody = randomUUID();
+    const sizes: number[] = [];
+    for (const [who, userId] of [['ada', ada.id], ['ben', ben.id], ['cat', cat.id], ['a user in no project', nobody]] as const) {
+      const issues = await actualIssues(userId);
+      const events = await actualEvents(userId);
+      assert.deepEqual(issues.map((r) => r.id), (await expectedIssues(userId)).map((r) => r.id), `issues of ${who}`);
+      assert.deepEqual(events.map((r) => Number(r.seq)), (await expectedEvents(userId)).map((r) => Number(r.seq)), `events of ${who}`);
+      sizes.push(issues.length, events.length);
+    }
+    // The comparison is not between two empty sets: Ben, in the document's lane, sees all of it,
+    // and a user in no project sees none.
+    assert.equal(sizes[2], ISSUES + NEW_ISSUES);
+    assert.equal(sizes[6], 0);
+    assert.equal(sizes[7], 0);
+  });
+
+  it('does not let the reader role probe access rows with a lane set of its own', async () => {
+    const [probe] = (
+      await dbHandle.pool.query<{ item_id: string; lane_id: string }>(
+        `SELECT item_id, lane_id FROM item_access WHERE item_kind = 'issue' LIMIT 1`,
+      )
+    ).rows;
+    assert.ok(probe);
+    const nobody = randomUUID();
+    const call = (my: string) =>
+      asReader<{ seen: boolean }>(nobody, `SELECT app_can_see_of('${my}'::jsonb, 'issue', '${probe.item_id}', NULL, NULL) AS seen`);
+    // A set naming the lane that holds the access row, with no signature, a made-up one, and in the
+    // shape the function took before it was signed.
+    assert.deepEqual(await call(JSON.stringify({ lanes: [[probe.lane_id, null]] })), [{ seen: false }]);
+    assert.deepEqual(await call(JSON.stringify({ lanes: [[probe.lane_id, null]], sig: 'forged' })), [{ seen: false }]);
+    assert.deepEqual(await call(JSON.stringify([[probe.lane_id, null]])), [{ seen: false }]);
+    // The signature cannot be made, or the secret behind it read, by the reader.
+    await assert.rejects(asReader(nobody, `SELECT app_lanes_sig('[]'::jsonb)`), /permission denied/);
+    await assert.rejects(asReader(nobody, 'SELECT value FROM app_secret'), /permission denied/);
+    // The set the function gives for the current user still works: Ben sees the item and Cat's own
+    // set, signed for her lanes, does not carry Ben's lane into the answer.
+    const own = (userId: string) =>
+      asReader<{ seen: boolean }>(userId, `SELECT app_can_see_of(app_my_lanes(), 'issue', '${probe.item_id}', NULL, NULL) AS seen`);
+    assert.deepEqual(await own(ben.id), [{ seen: true }]);
+    assert.deepEqual(await own(nobody), [{ seen: false }]);
+    // A signed set of one user cannot be edited to name another lane.
+    const [mine] = await asReader<{ my: { lanes: unknown; sig: string } }>(nobody, 'SELECT app_my_lanes() AS my');
+    const edited = JSON.stringify({ lanes: [[probe.lane_id, null]], sig: mine!.my.sig });
+    assert.deepEqual(await call(edited), [{ seen: false }]);
   });
 
   it('finds the access rows of an event or a link by index', async () => {
