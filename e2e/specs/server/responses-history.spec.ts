@@ -174,6 +174,27 @@ test('two people reply to a markup on a server document and read its history', a
   await reply(ada, 'delete', drawn!.id, first);
   await expect.poll(async () => (await markups(ben))[0]?.replies?.map((r) => [r.id, r.parentId ?? null])).toEqual([[second, null]]);
   await expect(ben.locator('.history-list')).toContainText(`${adaName} deleted a reply`);
+  // What a deleted reply said is no longer listed, for anyone: not hidden by the page, not sent.
+  await expect(ben.locator('.history-list')).toContainText(`${adaName} replied (since deleted)`);
+  await expect(ben.locator('.history-list')).not.toContainText('Which bolt grade?');
+  await expect(ben.locator('.history-list')).toContainText('M20, grade 10.9');
+  const sentUrl = await ben.evaluate(
+    () => performance.getEntriesByType('resource').map((e) => e.name).filter((url) => /\/history/.test(url)).at(-1) ?? '',
+  );
+  expect(await (await ben.request.get(sentUrl)).text()).not.toContain('Which bolt grade?');
+
+  // A pasted markup brings its replies as new replies by the person pasting; the preference turns that off.
+  const pasteCopy = () =>
+    ada.evaluate((id) => {
+      const tools = window.__nb.tools;
+      tools.select([id]);
+      tools.paste(tools.copySelected(), 0, [60, 60]);
+    }, drawn!.id);
+  await pasteCopy();
+  await expect.poll(async () => (await markups(ada)).length).toBe(2);
+  const pasted = (await markups(ada)).find((m) => m.id !== drawn!.id)!;
+  expect(pasted.replies?.map((r) => [r.author, r.text])).toEqual([[adaName, 'M20, grade 10.9']]);
+  await expect.poll(async () => (await markups(ben)).find((m) => m.id === pasted.id)?.replies?.length).toBe(1);
   // The reviewer deletes their own reply, which is allowed whoever has answered it.
   await reply(ben, 'delete', drawn!.id, second);
   await expect.poll(async () => (await markups(ada))[0]?.replies).toBeUndefined();

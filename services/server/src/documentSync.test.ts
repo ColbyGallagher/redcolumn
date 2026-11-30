@@ -16,6 +16,7 @@ import { loadConfig, type ServerConfig } from './config.ts';
 import { createDb, type DbHandle, type ProjectRole } from './db.ts';
 import { runMigrations } from './migrate.ts';
 import type { OpPipelineHooks } from './pipeline.ts';
+import { HISTORY_PAGE } from './history.ts';
 import { CursorSealer, ensureReaderRole, MAX_CATCH_UP_EVENTS, MAX_CATCH_UP_SCAN, READER_ROLE, readFeed, type FeedPosition } from './syncFeed.ts';
 import { MAX_UNREPORTED_EVENTS } from './syncHub.ts';
 import { addMember, blankPdf, createDocumentFixture, FrameInbox, type DocumentFixture } from './testSupport.ts';
@@ -2205,8 +2206,8 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
       }
     };
     interface HistoryBody {
-      entries?: { type: string; actor: { name: string | null }; markupId: string | null; issueId: string | null; detail: Record<string, unknown> }[];
-      truncated?: boolean;
+      entries?: { id: string; at: number; type: string; actor: { name: string | null }; markupId: string | null; issueId: string | null; detail: Record<string, unknown> }[];
+      next?: string | null;
     }
     const history = async (who: Person, fixture: DocumentFixture, query = '') => {
       const res = await api(who, `/api/projects/${fixture.projectId}/documents/${fixture.documentId}/history${query}`);
@@ -2531,7 +2532,7 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
       const made = all.body.entries!.find((e) => e.type === 'response.create')!;
       assert.deepEqual([made.actor.name, made.issueId, made.detail.body], [ben.user.name, issueId, 'See the bracket detail']);
       assert.equal(all.body.entries!.find((e) => e.type === 'response.patch')!.issueId, issueId);
-      assert.equal(all.body.truncated, false);
+      assert.equal(all.body.next, null);
       // No stream positions leave the server.
       assert.ok(all.body.entries!.every((e) => !('seq' in e)));
 
@@ -2572,6 +2573,129 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
       assert.equal((await history(ben, fixture, `?markupId=${encodeURIComponent(quiet.id)}`)).status, 404);
       assert.equal((await history(ben, fixture, `?markupId=${randomUUID()}`)).status, 404);
     });
+
+    it('leaves out what a deleted reply said, for everyone, and brings it back with the reply', async () => {
+      const { ada, ben, fixture } = await team();
+      const vic = await person('Vic Viewer');
+      await addMember(dbHandle.db, fixture, vic.user.id, 'viewer');
+      const a = await openClient(ada, fixture);
+      const { issueId } = await raised(a, ada);
+      const edit = (id: string, body: string, seen: number) => rawOp(fixture, 'response.patch', id, { body }, { body: seen });
+      const byBen = respond(fixture, issueId, 'Ben first wording');
+      assert.ok((await submit(ben, byBen)).ok);
+      assert.ok((await submit(ben, edit(byBen.entityId, 'Ben second wording', 0))).ok);
+      const byAda = respond(fixture, issueId, 'Ada first wording', { inReplyTo: byBen.entityId });
+      assert.ok((await submit(ada, byAda)).ok);
+      assert.ok((await submit(ada, edit(byAda.entityId, 'Ada second wording', 0))).ok);
+
+      for (const who of [ada, ben, vic]) {
+        const text = JSON.stringify((await history(who, fixture)).body);
+        for (const said of ['Ben first wording', 'Ben second wording', 'Ada first wording', 'Ada second wording']) assert.ok(text.includes(said), said);
+      }
+
+      assert.ok((await submit(ben, rawOp(fixture, 'response.delete', byBen.entityId, {}))).ok);
+      for (const who of [ada, ben, vic]) {
+        const read = await history(who, fixture);
+        const text = JSON.stringify(read.body);
+        // The words are not in what the server sent, whoever asks, and not only hidden by the page.
+        assert.ok(!text.includes('Ben first wording') && !text.includes('Ben second wording'), who.user.name);
+        const bens = read.body.entries!.filter((e) => e.actor.name === ben.user.name && e.type.startsWith('response.'));
+        assert.deepEqual(bens.map((e) => e.type).sort(), ['response.create', 'response.delete', 'response.patch']);
+        for (const entry of bens.filter((e) => e.type !== 'response.delete')) assert.equal(entry.detail.deleted, true);
+        assert.ok(bens.every((e) => !('body' in e.detail)));
+        // What is not deleted keeps every wording it had.
+        assert.ok(text.includes('Ada first wording') && text.includes('Ada second wording'));
+      }
+      // The same through one markup's own history.
+      const markupId = (await history(ada, fixture)).body.entries!.find((e) => e.type === 'markup.create')!.markupId!;
+      assert.ok(!JSON.stringify((await history(ada, fixture, `?markupId=${encodeURIComponent(markupId)}`)).body).includes('Ben second wording'));
+
+      // Restored, the reply is visible again, and so is what it said.
+      assert.ok((await submit(ben, rawOp(fixture, 'response.restore', byBen.entityId, {}))).ok);
+      const restored = await history(vic, fixture);
+      const text = JSON.stringify(restored.body);
+      assert.ok(text.includes('Ben first wording') && text.includes('Ben second wording'));
+      assert.ok(restored.body.entries!.every((e) => e.detail.deleted !== true));
+    });
+
+    it('pages the history with a cursor that is the person\u2019s for this document and markup only', async () => {
+      const { ada, ben, fixture } = await team();
+      const a = await openClient(ada, fixture);
+      const { markup, issueId } = await raised(a, ada);
+      const style = { stroke: '#d00000', fill: null, width: 2, opacity: 1 };
+      const addResponses = async (count: number) => {
+        for (let i = 0; i < count; i++) assert.ok((await submit(ada, respond(fixture, issueId, `Note ${i}`))).ok);
+      };
+      const addMarkups = async (count: number) => {
+        for (let i = 0; i < count; i++) {
+          const op = rawOp(fixture, 'markup.create', randomUUID(), { scopeId: fixture.scopeId, type: 'rect', content: { style } });
+          assert.ok((await submit(ada, op)).ok);
+        }
+      };
+      const more = (cursor: string | null | undefined) => (cursor ? `?before=${encodeURIComponent(cursor)}` : '');
+
+      // Exactly one page: nothing older.
+      const start = (await history(ada, fixture)).body.entries!.length;
+      await addResponses(HISTORY_PAGE - start);
+      const exact = await history(ada, fixture);
+      assert.deepEqual([exact.status, exact.body.entries!.length, exact.body.next], [200, HISTORY_PAGE, null]);
+
+      // One more, and the oldest is on a second page.
+      await addResponses(1);
+      const first = await history(ada, fixture);
+      assert.equal(first.body.entries!.length, HISTORY_PAGE);
+      assert.equal(typeof first.body.next, 'string');
+      const second = await history(ada, fixture, more(first.body.next));
+      assert.deepEqual([second.status, second.body.entries!.length, second.body.next], [200, 1, null]);
+      assert.equal(second.body.entries![0]!.type, 'markup.create');
+
+      // Both streams, several pages: every change once, newest first, and cursors that look alike.
+      await addMarkups(150);
+      await addResponses(60);
+      const seen: string[] = [];
+      const lengths = new Set<number>();
+      let at = Number.POSITIVE_INFINITY;
+      let cursor: string | null = null;
+      do {
+        const page = await history(ada, fixture, more(cursor));
+        assert.equal(page.status, 200);
+        for (const entry of page.body.entries!) {
+          assert.ok(!('seq' in entry));
+          assert.ok(entry.at <= at);
+          at = entry.at;
+          seen.push(entry.id);
+        }
+        cursor = page.body.next ?? null;
+        if (cursor !== null) lengths.add(cursor.length);
+      } while (cursor !== null);
+      assert.equal(seen.length, HISTORY_PAGE + 1 + 150 + 60);
+      assert.equal(new Set(seen).size, seen.length);
+      assert.equal(lengths.size, 1);
+
+      // A cursor opens only for the person, document and markup it was made for; anything else is not found.
+      const token = first.body.next!;
+      const query = more(token);
+      assert.equal((await history(ada, fixture, query)).status, 200);
+      const flipped = `${token.slice(0, -3)}${token.endsWith('AAA') ? 'BBB' : 'AAA'}`;
+      for (const bad of [flipped, 'x', token.slice(1), `${token}00`]) {
+        assert.equal((await history(ada, fixture, more(bad))).status, 404, bad);
+      }
+      assert.equal((await history(ben, fixture, query)).status, 404);
+      assert.equal((await history(ada, fixture, `${query}&markupId=${encodeURIComponent(markup.id)}`)).status, 404);
+      const elsewhere = await createDocumentFixture(dbHandle.db, ada.user);
+      assert.equal((await history(ada, elsewhere, query)).status, 404);
+      const outsider = await person('Olive Outsider');
+      await createDocumentFixture(dbHandle.db, outsider.user);
+      assert.equal((await history(outsider, fixture, query)).status, 404);
+    });
+  });
+
+  it('seals other text for a scope too, which opens for that scope only', () => {
+    const sealer = new CursorSealer();
+    const sealed = sealer.sealText(['a', 'b'], 'hello');
+    assert.equal(sealer.openText(sealed, ['a', 'b']), 'hello');
+    assert.equal(sealer.openText(sealed, ['a', 'c']), null);
+    assert.equal(sealer.openText(`${sealed.slice(0, -2)}AA`, ['a', 'b']), null);
   });
 
   it('seals a cursor for one user and document, the same length wherever it points', () => {

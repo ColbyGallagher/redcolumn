@@ -6,6 +6,7 @@ import type { ServerConfig } from './config.ts';
 import type { Database } from './db.ts';
 import { loadProjectStatuses, resolveDocumentAccess, statusRules } from './documentAccess.ts';
 import { readHistory } from './history.ts';
+import { CursorSealer } from './syncFeed.ts';
 import { getProjectForMember } from './projects.ts';
 
 export interface DocumentRoutesOptions {
@@ -65,6 +66,8 @@ async function openableRevision(db: Kysely<Database>, user: UserProfile, params:
 /** Listing a project's documents, and what the viewer needs to open one of their revisions. */
 export function registerDocumentRoutes(app: FastifyInstance, options: DocumentRoutesOptions): void {
   const { db, blobStore } = options;
+  // Cursors for the history's older pages; they stop opening when the server restarts.
+  const cursors = new CursorSealer();
 
   app.get<{ Params: { projectId: string } }>('/api/projects/:projectId/documents', async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
@@ -168,19 +171,23 @@ export function registerDocumentRoutes(app: FastifyInstance, options: DocumentRo
 
   // What happened to the document and its issues. Only changes the person may see are returned, and
   // a document they cannot open is the same 404 as one that does not exist.
-  app.get<{ Params: { projectId: string; documentId: string }; Querystring: { markupId?: string } }>(
+  app.get<{ Params: { projectId: string; documentId: string }; Querystring: { markupId?: string; before?: string } }>(
     '/api/projects/:projectId/documents/:documentId/history',
     async (request, reply) => {
       reply.header('Cache-Control', 'no-store');
       const user = await authenticate(request, reply, options);
       if (!user) return;
-      const { markupId } = request.query;
+      const { markupId, before } = request.query;
       if (markupId !== undefined && (typeof markupId !== 'string' || !markupId || markupId.length > 200)) {
         return reply.code(400).send({ error: 'invalid_markup_id' });
       }
-      const history = await readHistory(db, user.id, request.params.projectId, request.params.documentId, markupId ?? null);
+      // A cursor that is not the person's for this document and markup is the same 404 as a document that is not there.
+      if (before !== undefined && (typeof before !== 'string' || !before || before.length > 400)) {
+        return reply.code(404).send({ error: 'document_not_found' });
+      }
+      const history = await readHistory(db, cursors, user.id, request.params.projectId, request.params.documentId, markupId ?? null, before ?? null);
       if (history.kind === 'denied') return reply.code(404).send({ error: 'document_not_found' });
-      return reply.code(200).send({ entries: history.entries, truncated: history.truncated });
+      return reply.code(200).send({ entries: history.entries, next: history.next });
     },
   );
 

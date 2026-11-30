@@ -80,11 +80,13 @@ export function historyLines(entries: readonly HistoryEntry[], statuses: readonl
         quote = str(detail.note);
         break;
       case 'response.create':
-        text = detail.inReplyTo ? msg('{name} replied to a reply', { name }) : msg('{name} replied', { name });
+        // What a deleted reply said is not sent, so there is nothing to show of it.
+        if (detail.deleted === true) text = detail.inReplyTo ? msg('{name} replied to a reply (since deleted)', { name }) : msg('{name} replied (since deleted)', { name });
+        else text = detail.inReplyTo ? msg('{name} replied to a reply', { name }) : msg('{name} replied', { name });
         quote = str(detail.body);
         break;
       case 'response.patch':
-        text = msg('{name} edited a reply', { name });
+        text = detail.deleted === true ? msg('{name} edited a reply (since deleted)', { name }) : msg('{name} edited a reply', { name });
         quote = str(detail.body);
         break;
       case 'response.delete':

@@ -2,7 +2,7 @@ import type { AnyOperation } from '@nb/ops';
 import { sql, type Kysely } from 'kysely';
 import type { Database } from './db.ts';
 import { resolveDocumentAccess } from './documentAccess.ts';
-import { ISSUE_OF_EVENT, issuesOfDocument, readAsUser } from './syncFeed.ts';
+import { ISSUE_OF_EVENT, issuesOfDocument, readAsUser, type CursorSealer } from './syncFeed.ts';
 
 /*
  * What happened to a document and its issues, as the people who did it, for the history panel. It
@@ -11,8 +11,11 @@ import { ISSUE_OF_EVENT, issuesOfDocument, readAsUser } from './syncFeed.ts';
  * does not. Stream positions are not returned, because gaps in them would show hidden activity.
  */
 
-/** The most entries one read returns, newest first. */
-export const HISTORY_LIMIT = 500;
+/** The most entries one read returns, newest first. Older ones are read with the cursor a read hands back. */
+export const HISTORY_PAGE = 200;
+
+/** Where a stream has no lower bound yet. */
+const UNBOUNDED = Number.MAX_SAFE_INTEGER;
 
 /** One change, in words a client can show. `detail` holds only what the change itself said. */
 export interface HistoryEntry {
@@ -33,7 +36,7 @@ export interface HistoryEntry {
 
 export type HistoryRead =
   | { kind: 'denied' }
-  | { kind: 'history'; entries: HistoryEntry[]; /** There are older changes than these. */ truncated: boolean };
+  | { kind: 'history'; entries: HistoryEntry[]; /** Asks for the page of older changes, or null when these are the oldest. */ next: string | null };
 
 interface Row {
   stream: 'document' | 'project';
@@ -44,8 +47,12 @@ interface Row {
   op: AnyOperation;
 }
 
-/** The part of an operation worth showing: what it set, said or moved, never the whole record. */
-function detailOf(op: AnyOperation): Record<string, unknown> {
+/**
+ * The part of an operation worth showing: what it set, said or moved, never the whole record. What
+ * a reply said is left out, not just hidden, when the reply is now deleted: a person deletes a
+ * reply to take it back, and its wording (and every earlier wording) must not stay readable.
+ */
+function detailOf(op: AnyOperation, replyDeleted: boolean): Record<string, unknown> {
   switch (op.type) {
     case 'markup.create':
       return { markupType: op.payload.type };
@@ -68,9 +75,11 @@ function detailOf(op: AnyOperation): Record<string, unknown> {
     case 'status.transition':
       return { from: op.payload.from, to: op.payload.to, note: op.payload.note ?? null };
     case 'response.create':
-      return { body: op.payload.body, inReplyTo: op.payload.inReplyTo ?? null, kind: op.payload.kind };
+      return replyDeleted
+        ? { inReplyTo: op.payload.inReplyTo ?? null, kind: op.payload.kind, deleted: true }
+        : { body: op.payload.body, inReplyTo: op.payload.inReplyTo ?? null, kind: op.payload.kind };
     case 'response.patch':
-      return { body: op.payload.body };
+      return replyDeleted ? { deleted: true } : { body: op.payload.body };
     default:
       return {};
   }
@@ -83,17 +92,31 @@ function detailOf(op: AnyOperation): Record<string, unknown> {
  */
 export async function readHistory(
   db: Kysely<Database>,
+  cursors: CursorSealer,
   userId: string,
   projectId: string,
   documentId: string,
   markupId: string | null,
+  /** The cursor of the page before, or null for the newest. */
+  before: string | null = null,
 ): Promise<HistoryRead> {
+  // A cursor opens only for the person, project, document and markup it was made for.
+  const scope = ['history', userId, projectId, documentId, markupId ?? ''];
   const read = await db
     .transaction()
     .setIsolationLevel('repeatable read')
     .execute(async (trx) => {
       const access = await resolveDocumentAccess(trx, userId, documentId);
       if (!access || access.projectId !== projectId) return null;
+      let bounds = { document: UNBOUNDED, project: UNBOUNDED };
+      if (before !== null) {
+        const text = cursors.openText(before, scope);
+        const found = text?.match(/^(\d{16})\.(\d{16})$/);
+        // A cursor that does not open is told no more than a document that is not there.
+        if (!found) return null;
+        bounds = { document: Number(found[1]), project: Number(found[2]) };
+        if (!Number.isSafeInteger(bounds.document) || !Number.isSafeInteger(bounds.project)) return null;
+      }
       await readAsUser(trx, userId);
       // A markup of another document, or one this reader's lane hides, is not found here, as one that does not exist is not.
       if (markupId !== null) {
@@ -108,7 +131,7 @@ export async function readHistory(
       }
 
       const columns = ['seq', 'actor_id', 'payload_json', 'received_at', 'client_time'] as const;
-      let ofDocument = trx.selectFrom('events').select(columns).where('stream_id', '=', documentId);
+      let ofDocument = trx.selectFrom('events').select(columns).where('stream_id', '=', documentId).where('seq', '<', String(bounds.document));
       if (markupId !== null) {
         const placements = trx.selectFrom('placements').select('id').where('markup_id', '=', markupId);
         ofDocument = ofDocument.where((eb) => eb.or([eb('entity_id', '=', markupId), eb('entity_id', 'in', placements)]));
@@ -117,27 +140,46 @@ export async function readHistory(
         markupId === null
           ? issuesOfDocument(trx, documentId)
           : trx.selectFrom('issue_links').select('issue_id').where('markup_id', '=', markupId);
-      const documentRows = await ofDocument.orderBy('seq', 'desc').limit(HISTORY_LIMIT + 1).execute();
+      const documentRows = (await ofDocument.orderBy('seq', 'desc').limit(HISTORY_PAGE + 1).execute()).map(toRow);
       const projectRows = await trx
         .selectFrom('events')
         .select(columns)
         .where('stream_id', '=', projectId)
+        .where('seq', '<', String(bounds.project))
         .where(sql<boolean>`${ISSUE_OF_EVENT} = ANY (ARRAY${issues})`)
         .orderBy('seq', 'desc')
-        .limit(HISTORY_LIMIT + 1)
+        .limit(HISTORY_PAGE + 1)
         .execute();
-      const rows: Row[] = [
-        ...documentRows.map((r): Row => ({ ...toRow(r), stream: 'document' })),
-        ...projectRows.map((r): Row => ({ ...toRow(r), stream: 'project' })),
-      ];
-      // Each stream is in its own order, and nothing relates their numbers, so the clock merges them.
-      rows.sort((a, b) => b.receivedAt.getTime() - a.receivedAt.getTime() || (a.stream === b.stream ? b.seq - a.seq : a.stream === 'project' ? -1 : 1));
-      const truncated = rows.length > HISTORY_LIMIT;
-      const kept = rows.slice(0, HISTORY_LIMIT);
+      // Each stream is in its own order, and nothing relates their numbers, so the clock merges them:
+      // a merge of the two lists, so that what a page takes from each stream is always its newest run.
+      const fromDocument = documentRows;
+      const fromProject = projectRows.map(toRow);
+      const kept: Row[] = [];
+      let d = 0;
+      let q = 0;
+      while (kept.length < HISTORY_PAGE && (d < fromDocument.length || q < fromProject.length)) {
+        const doc = fromDocument[d];
+        const proj = fromProject[q];
+        if (proj !== undefined && (doc === undefined || proj.receivedAt.getTime() >= doc.receivedAt.getTime())) {
+          kept.push({ ...proj, stream: 'project' });
+          q++;
+        } else {
+          kept.push({ ...doc!, stream: 'document' });
+          d++;
+        }
+      }
+      const more = d < fromDocument.length || q < fromProject.length;
+      // The next page starts below the oldest of each stream taken so far, so it cannot repeat or skip one.
+      const lowest = (stream: Row['stream'], was: number) => kept.filter((r) => r.stream === stream).reduce((low, r) => Math.min(low, r.seq), was);
+      const next = more
+        ? cursors.sealText(scope, [lowest('document', bounds.document), lowest('project', bounds.project)].map((seq) => String(seq).padStart(16, '0')).join('.'))
+        : null;
 
       // What an operation names only by its own record id: the markup a placement is for, and the issue a response answers.
       const placementIds = kept.flatMap((r) => (r.op.type.startsWith('placement.') && r.op.type !== 'placement.create' ? [r.op.entityId] : []));
-      const responseIds = kept.flatMap((r) => (r.op.type.startsWith('response.') && r.op.type !== 'response.create' ? [r.op.entityId] : []));
+      const responseIds = kept.flatMap((r) => (r.op.type.startsWith('response.') ? [r.op.entityId] : []));
+      // A response counts as live only when it is read as live: one that cannot be read is treated as deleted.
+      const liveResponses = new Set<string>();
       const markupOfPlacement = new Map<string, string>();
       if (placementIds.length) {
         const found = await trx.selectFrom('placements').select(['id', 'markup_id']).where('id', 'in', [...new Set(placementIds)]).execute();
@@ -145,10 +187,13 @@ export async function readHistory(
       }
       const issueOfResponse = new Map<string, string>();
       if (responseIds.length) {
-        const found = await trx.selectFrom('responses').select(['id', 'issue_id']).where('id', 'in', [...new Set(responseIds)]).execute();
-        for (const r of found) if (r.issue_id) issueOfResponse.set(r.id, r.issue_id);
+        const found = await trx.selectFrom('responses').select(['id', 'issue_id', 'deleted']).where('id', 'in', [...new Set(responseIds)]).execute();
+        for (const r of found) {
+          if (r.issue_id) issueOfResponse.set(r.id, r.issue_id);
+          if (!r.deleted) liveResponses.add(r.id);
+        }
       }
-      return { kept, truncated, markupOfPlacement, issueOfResponse };
+      return { kept, next, markupOfPlacement, issueOfResponse, liveResponses };
     });
   if (!read) return { kind: 'denied' };
 
@@ -195,10 +240,10 @@ export async function readHistory(
       type: op.type,
       markupId: markup,
       issueId: issue,
-      detail: detailOf(op),
+      detail: detailOf(op, op.type.startsWith('response.') && !read.liveResponses.has(op.entityId)),
     };
   });
-  return { kind: 'history', entries, truncated: read.truncated };
+  return { kind: 'history', entries, next: read.next };
 }
 
 function toRow(r: { seq: string; actor_id: string; payload_json: unknown; received_at: Date; client_time: Date | null }): Omit<Row, 'stream'> {

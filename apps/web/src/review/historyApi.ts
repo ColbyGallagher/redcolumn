@@ -19,8 +19,8 @@ export interface HistoryEntry {
 export interface HistoryPage {
   /** Newest first. */
   entries: HistoryEntry[];
-  /** There are older changes than these. */
-  truncated: boolean;
+  /** Asks for the page of older changes, or null when these are the oldest. Opaque: it is handed back as it is. */
+  next: string | null;
 }
 
 export interface HistoryTarget {
@@ -29,7 +29,8 @@ export interface HistoryTarget {
 }
 
 /** The history of a document, or of one markup of it (and its issue). Only what the person may see is returned. */
-export function getHistory(target: HistoryTarget, markupId: string | null, fetchImpl?: FetchLike): Promise<HistoryPage> {
+export function getHistory(target: HistoryTarget, markupId: string | null, fetchImpl?: FetchLike, before: string | null = null): Promise<HistoryPage> {
   const base = `/api/projects/${encodeURIComponent(target.projectId)}/documents/${encodeURIComponent(target.documentId)}/history`;
-  return getJson<HistoryPage>(markupId === null ? base : `${base}?markupId=${encodeURIComponent(markupId)}`, fetchImpl);
+  const query = [markupId === null ? null : `markupId=${encodeURIComponent(markupId)}`, before === null ? null : `before=${encodeURIComponent(before)}`].filter(Boolean);
+  return getJson<HistoryPage>(query.length ? `${base}?${query.join('&')}` : base, fetchImpl);
 }

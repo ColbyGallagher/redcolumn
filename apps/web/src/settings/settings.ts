@@ -369,6 +369,8 @@ export interface Settings {
   autoSizeText: boolean;
   /** Pasted markups stay on the layer they were copied from (else they go on no layer). */
   retainLayerOnCopy: boolean;
+  /** A markup pasted onto a document on a server brings its replies, as new replies by the person pasting. */
+  pasteReplies: boolean;
   /** Saved documents embed the font files markup text uses, instead of only naming standard fonts. */
   embedFonts: boolean;
   /** Comment pop-ups (shown when the pointer rests on a markup) start with its author and date. */
@@ -561,6 +563,7 @@ export const DEFAULT_SETTINGS: Settings = {
   layerDial: 'isolate',
   autoSizeText: false,
   retainLayerOnCopy: true,
+  pasteReplies: true,
   embedFonts: true,
   popupAuthorDate: false,
   popupOpacity: 70,

@@ -76,9 +76,39 @@ test('the call asks for one markup by its id, and says nothing of a stream posit
   const asked: string[] = [];
   const fetchImpl = async (input: string) => {
     asked.push(input);
-    return new Response(JSON.stringify({ entries: [], truncated: false }), { status: 200 });
+    return new Response(JSON.stringify({ entries: [], next: null }), { status: 200 });
   };
   await getHistory({ projectId: 'p 1', documentId: 'd1' }, null, fetchImpl);
   await getHistory({ projectId: 'p 1', documentId: 'd1' }, 'm/1', fetchImpl);
   assert.deepEqual(asked, ['/api/projects/p%201/documents/d1/history', '/api/projects/p%201/documents/d1/history?markupId=m%2F1']);
+});
+
+test('an older page is asked for with the cursor the server gave, kept with the markup', async () => {
+  const asked: string[] = [];
+  const fetchImpl = async (input: string) => {
+    asked.push(input);
+    return new Response(JSON.stringify({ entries: [], next: null }), { status: 200 });
+  };
+  await getHistory({ projectId: 'p1', documentId: 'd1' }, null, fetchImpl, 'a+b/c');
+  await getHistory({ projectId: 'p1', documentId: 'd1' }, 'm1', fetchImpl, 'xyz');
+  assert.deepEqual(asked, ['/api/projects/p1/documents/d1/history?before=a%2Bb%2Fc', '/api/projects/p1/documents/d1/history?markupId=m1&before=xyz']);
+});
+
+test('a deleted reply shows that it was made or edited, and nothing of what it said', () => {
+  const lines = historyLines(
+    [
+      entry('response.patch', { deleted: true }),
+      entry('response.create', { inReplyTo: 'r1', kind: 'reply', deleted: true }),
+      entry('response.create', { inReplyTo: null, kind: 'reply', deleted: true }),
+    ],
+    STATUSES,
+  );
+  assert.deepEqual(
+    lines.map((l) => [l.text, l.quote]),
+    [
+      ['Ada edited a reply (since deleted)', null],
+      ['Ada replied to a reply (since deleted)', null],
+      ['Ada replied (since deleted)', null],
+    ],
+  );
 });

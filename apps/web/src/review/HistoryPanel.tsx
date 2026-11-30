@@ -1,5 +1,5 @@
 import { msg } from '@nb/i18n';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { getHistory, type HistoryEntry } from './historyApi';
 import { historyLines } from './historyText';
 import type { ReviewDocument } from './ReviewDocument';
@@ -17,26 +17,30 @@ const time = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle:
 export function HistoryPanel({ doc, markupId }: HistoryPanelProps) {
   const [onlyThis, setOnlyThis] = useState(false);
   const [entries, setEntries] = useState<HistoryEntry[] | null>(null);
-  const [truncated, setTruncated] = useState(false);
+  const [next, setNext] = useState<string | null>(null);
+  const [older, setOlder] = useState(false);
+  const [olderFailed, setOlderFailed] = useState(false);
   const [failed, setFailed] = useState(false);
+  const latest = useRef(0);
   const scope = onlyThis && markupId !== null ? markupId : null;
   const { projectId, documentId, statuses } = doc.info;
 
   useEffect(() => {
     let current = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let latest = 0;
     const load = () => {
-      const asked = ++latest;
+      const asked = ++latest.current;
+      setOlder(false);
       getHistory({ projectId, documentId }, scope).then(
         (page) => {
           // An answer to an earlier request can arrive after a later one's.
-          if (!current || asked !== latest) return;
+          if (!current || asked !== latest.current) return;
           setEntries(page.entries);
-          setTruncated(page.truncated);
+          setNext(page.next);
+          setOlderFailed(false);
           setFailed(false);
         },
-        () => current && asked === latest && setFailed(true),
+        () => current && asked === latest.current && setFailed(true),
       );
     };
     load();
@@ -54,6 +58,27 @@ export function HistoryPanel({ doc, markupId }: HistoryPanelProps) {
       stopStatus();
     };
   }, [doc, projectId, documentId, scope]);
+
+  // The older page is joined to what is shown. A reload starts from the newest again.
+  const showOlder = () => {
+    if (next === null || older) return;
+    const asked = ++latest.current;
+    setOlder(true);
+    getHistory({ projectId, documentId }, scope, undefined, next).then(
+      (page) => {
+        if (asked !== latest.current) return;
+        setEntries((now) => [...(now ?? []), ...page.entries]);
+        setNext(page.next);
+        setOlder(false);
+        setOlderFailed(false);
+      },
+      () => {
+        if (asked !== latest.current) return;
+        setOlder(false);
+        setOlderFailed(true);
+      },
+    );
+  };
 
   const lines = useMemo(() => (entries ? historyLines(entries, statuses) : null), [entries, statuses]);
 
@@ -80,7 +105,14 @@ export function HistoryPanel({ doc, markupId }: HistoryPanelProps) {
           ))}
         </ol>
       )}
-      {truncated && <p className="history-more">{msg('Older changes are not shown.')}</p>}
+      {next !== null && (
+        <p className="history-more">
+          <button type="button" className="btn" disabled={older} onClick={showOlder}>
+            {older ? msg('Loading…') : msg('Show older')}
+          </button>
+        </p>
+      )}
+      {olderFailed && <p role="alert">{msg('Older changes could not be loaded.')}</p>}
     </section>
   );
 }

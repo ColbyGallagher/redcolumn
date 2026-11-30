@@ -358,22 +358,40 @@ export class CursorSealer {
   }
 
   seal(streamId: string, userId: string, position: FeedPosition): string {
+    const plain = [...[position.document, position.project].map((seq) => String(seq).padStart(16, '0')), position.sight].join('.');
+    return this.sealText([streamId, userId], plain);
+  }
+
+  /**
+   * Seals any short text so it opens only under the same scope: the strings it is bound to, such as
+   * who it was made for and what it is about. The result is the text's length plus a fixed overhead.
+   */
+  sealText(scope: readonly string[], plain: string): string {
     const iv = randomBytes(12);
     const cipher = createCipheriv('aes-256-gcm', this.key, iv);
-    cipher.setAAD(Buffer.from(JSON.stringify([streamId, userId]), 'utf8'));
-    const plain = [...[position.document, position.project].map((seq) => String(seq).padStart(16, '0')), position.sight].join('.');
+    cipher.setAAD(Buffer.from(JSON.stringify(scope), 'utf8'));
     const body = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
     return Buffer.concat([iv, cipher.getAuthTag(), body]).toString('base64url');
+  }
+
+  /** The text a sealed value holds, or null when this process did not seal it for this scope. */
+  openText(sealed: string, scope: readonly string[]): string | null {
+    try {
+      const raw = Buffer.from(sealed, 'base64url');
+      const decipher = createDecipheriv('aes-256-gcm', this.key, raw.subarray(0, 12), { authTagLength: 16 });
+      decipher.setAAD(Buffer.from(JSON.stringify(scope), 'utf8'));
+      decipher.setAuthTag(raw.subarray(12, 28));
+      return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString('utf8');
+    } catch {
+      return null;
+    }
   }
 
   /** The position a cursor holds, or null when it is not one this process sealed for this user and stream. */
   open(cursor: string, streamId: string, userId: string): FeedPosition | null {
     try {
-      const raw = Buffer.from(cursor, 'base64url');
-      const decipher = createDecipheriv('aes-256-gcm', this.key, raw.subarray(0, 12), { authTagLength: 16 });
-      decipher.setAAD(Buffer.from(JSON.stringify([streamId, userId]), 'utf8'));
-      decipher.setAuthTag(raw.subarray(12, 28));
-      const text = Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString('utf8');
+      const text = this.openText(cursor, [streamId, userId]);
+      if (text === null) return null;
       const [document, project, sight, ...rest] = text.split('.');
       const seqs = [Number(document), Number(project)];
       if (rest.length || !sight || !SIGHT_RE.test(sight) || !seqs.every((seq) => Number.isSafeInteger(seq) && seq >= 0)) return null;

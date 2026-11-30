@@ -76,6 +76,7 @@ import {
   type Geometry,
   type Alignment,
   type Axis,
+  threadReplies,
   type LinkFacet,
   type Markup,
   type MarkupDocument,
@@ -136,6 +137,7 @@ import {
 } from '@nb/markup';
 import { arcPoints, arcSplit, bulgeThrough, bulgeThroughPoint, smoothBulgesAt, dynamicFill, expandArcs, formatLength, METERS_PER_UNIT, parseLength, pageLengthFor, pathLength, realLengthAlong, SnapIndex, betterSnap, track, type ManualQuantity, type Slope, type Snap, type SnapKind, type Tracked, type TrackPathKind, type TrackPoint } from '@nb/measure';
 import { vectorPictures } from './vectorPictures';
+import { hasReplyFacet } from '../review/facets';
 import { gridSpacingPoints, settings } from '../settings/settings';
 import type { PagePoint, TileViewer, ViewerOverlay } from '../viewer/TileViewer';
 import { applyAffine, type Affine } from '../viewer/affine';
@@ -1945,14 +1947,21 @@ export class MarkupTools implements ViewerOverlay {
     // Pasted connectors join the pasted copies of their shapes.
     const copyOf = new Map(markups.map((m, i) => [m.id, ids[i]!]));
     markups = relinkCopies(markups, copyOf);
+    // On a server a reply is a response of its own, so a pasted markup's replies are made as new ones
+    // after it, in the same step (the preference Bring replies when pasting markups). Off, the markup
+    // is added as it was copied, and the document says its replies are not copied.
+    const store = this.store;
+    const replyStore = hasReplyFacet(store) && settings.get().pasteReplies ? store : null;
+    const replying = replyStore !== null && markups.some((m) => m.replies?.length);
     this.store.checkpoint();
-    markups.forEach((m, i) => {
+    const pasteAll = () => markups.forEach((m, i) => {
       const id = ids[i]!;
       // Pasted groups stay grouped, as new groups of their own.
       const groupId = m.groupId ? (groups.get(m.groupId) ?? groups.set(m.groupId, crypto.randomUUID()).get(m.groupId)!) : undefined;
       this.store!.add({
         ...structuredClone(m),
         id,
+        ...(replyStore ? { replies: undefined } : {}),
         pageIndex,
         groupId,
         locked: undefined,
@@ -1964,7 +1973,22 @@ export class MarkupTools implements ViewerOverlay {
         createdAt: now + i,
         modifiedAt: now + i,
       });
+      if (replyStore && m.replies?.length) {
+        // The thread's order puts a reply after the one it answers; each gets a new id, and what it said.
+        const copyId = new Map(m.replies.map((r) => [r.id, crypto.randomUUID()]));
+        threadReplies(m.replies).forEach(({ reply }, j) =>
+          replyStore.addReply(id, {
+            id: copyId.get(reply.id)!,
+            author: this.options.author(),
+            text: reply.text,
+            createdAt: now + i + j,
+            ...(reply.parentId && copyId.has(reply.parentId) ? { parentId: copyId.get(reply.parentId) } : {}),
+          }),
+        );
+      }
     });
+    if (replying) store.batch(pasteAll);
+    else pasteAll();
     this.setTool('select');
     this.select(ids);
   }

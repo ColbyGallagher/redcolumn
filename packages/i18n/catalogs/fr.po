@@ -11743,6 +11743,10 @@ msgid "Back Up…"
 msgstr "Sauvegarder…"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Bring replies when pasting markups"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "CCITT G4"
 msgstr "CCITT G4"
 
@@ -12173,6 +12177,10 @@ msgstr "Hors ligne"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Offline storage OCR languages device"
 msgstr "Stockage hors ligne langues OCR appareil"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "On a document on a server, a pasted markup brings its replies as new replies by you. Off pastes the markup alone. Documents on this device always keep their replies."
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Only sheet numbers and names are read off the pages; type this tag on each sheet (Sets panel › #)"
@@ -22939,11 +22947,15 @@ msgid "Nothing has happened yet."
 msgstr ""
 
 #: apps/web/src/review/HistoryPanel.tsx
-msgid "Older changes are not shown."
+msgid "Older changes could not be loaded."
 msgstr ""
 
 #: apps/web/src/review/HistoryPanel.tsx
 msgid "Only the selected markup"
+msgstr ""
+
+#: apps/web/src/review/HistoryPanel.tsx
+msgid "Show older"
 msgstr ""
 
 #: apps/web/src/review/HistoryPanel.tsx
@@ -23299,6 +23311,10 @@ msgid "{name} edited a reply"
 msgstr ""
 
 #: apps/web/src/review/historyText.ts
+msgid "{name} edited a reply (since deleted)"
+msgstr ""
+
+#: apps/web/src/review/historyText.ts
 msgid "{name} linked a markup to the issue"
 msgstr ""
 
@@ -23319,7 +23335,15 @@ msgid "{name} replied"
 msgstr ""
 
 #: apps/web/src/review/historyText.ts
+msgid "{name} replied (since deleted)"
+msgstr ""
+
+#: apps/web/src/review/historyText.ts
 msgid "{name} replied to a reply"
+msgstr ""
+
+#: apps/web/src/review/historyText.ts
+msgid "{name} replied to a reply (since deleted)"
 msgstr ""
 
 #: apps/web/src/review/historyText.ts
