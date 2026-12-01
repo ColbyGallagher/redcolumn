@@ -123,6 +123,7 @@ test.describe('estimating', () => {
 
     // Takeoff › Templates arms the area tool with it; the next area gets the assembly and inputs.
     await openTab(app);
+    await openRibbonGroup(app, 'Estimating');
     await button(app, 'takeoff.templates').click();
     await page.getByRole('menuitem', { name: 'Lined wall, 3 layers' }).click();
     expect((await app.toolState()).tool).toBe('area');
