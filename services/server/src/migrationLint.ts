@@ -74,6 +74,54 @@ function maskSqlCommentsAndLiterals(sql: string): string {
       continue;
     }
 
+    // PostgreSQL escape string literal (E'...' / e'...') when not preceded by an identifier character
+    if (
+      (ch === 'E' || ch === 'e') &&
+      next === "'" &&
+      (i === 0 || !/[A-Za-z0-9_$]/.test(sql[i - 1]!))
+    ) {
+      out.push(' ', ' ');
+      i += 2;
+      while (i < len) {
+        if (sql[i] === '\\' && i + 1 < len) {
+          out.push(' ', sql[i + 1] === '\n' || sql[i + 1] === '\r' ? sql[i + 1]! : ' ');
+          i += 2;
+        } else if (sql[i] === "'" && sql[i + 1] === "'") {
+          out.push(' ', ' ');
+          i += 2;
+        } else if (sql[i] === "'") {
+          out.push(' ');
+          i += 1;
+          break;
+        } else {
+          out.push(sql[i] === '\n' || sql[i] === '\r' ? sql[i]! : ' ');
+          i += 1;
+        }
+      }
+      continue;
+    }
+
+    // Double-quoted identifier ("..."): preserve quotes so identifier regexes still match,
+    // while masking inner characters so ', --, /*, $, or ; inside an identifier cannot confuse lexing.
+    if (ch === '"') {
+      out.push('"');
+      i += 1;
+      while (i < len) {
+        if (sql[i] === '"' && sql[i + 1] === '"') {
+          out.push('_', '_');
+          i += 2;
+        } else if (sql[i] === '"') {
+          out.push('"');
+          i += 1;
+          break;
+        } else {
+          out.push(sql[i] === '\n' || sql[i] === '\r' ? sql[i]! : '_');
+          i += 1;
+        }
+      }
+      continue;
+    }
+
     // Single-quoted string literal
     if (ch === "'") {
       out.push(' ');
@@ -174,17 +222,19 @@ function hasAllowDirective(
   if (allowedLines.has(matchLine)) return true;
 
   // Walk upward from matchLine - 1 through blank/comment-only lines (masked line is whitespace-only).
+  // Stop BEFORE checking allowedLines if a line contains SQL tokens so an inline comment on an
+  // earlier SQL line never leaks to a subsequent clause or statement.
   for (let ln = matchLine - 1; ln >= 1; ln--) {
-    if (allowedLines.has(ln)) return true;
     const maskedLine = maskedLines[ln - 1] ?? '';
     if (maskedLine.trim().length > 0) break;
+    if (allowedLines.has(ln)) return true;
   }
 
   // Also walk upward from stmtStartLine - 1 for statement-level annotations.
   for (let ln = stmtStartLine - 1; ln >= 1; ln--) {
-    if (allowedLines.has(ln)) return true;
     const maskedLine = maskedLines[ln - 1] ?? '';
     if (maskedLine.trim().length > 0) break;
+    if (allowedLines.has(ln)) return true;
   }
 
   return false;
@@ -212,7 +262,7 @@ const DESTRUCTIVE_CHECKS: readonly {
   },
   {
     rule: 'destructive-alter-column-type',
-    pattern: /\bALTER\s+(?:COLUMN\s+)?(?:[a-z_][a-z0-9_$]*|"[^"]+")\s+(?:SET\s+DATA\s+)?TYPE\b/gi,
+    pattern: /\bALTER\s+(?:COLUMN\s+)?(?!TABLE\b)(?:[a-z_][a-z0-9_$]*|"[^"]+")\s+(?:SET\s+DATA\s+)?TYPE\b/gi,
     onlyInAlterTable: true,
     describe: () =>
       'ALTER COLUMN ... TYPE rewrites/narrows column data; use expand-then-contract or annotate with "-- migration-lint:allow-destructive <reason>"',

@@ -105,6 +105,36 @@ describe('migration lint', () => {
     );
   });
 
+  it('does not leak an inline allow-destructive comment to the next line or statement', () => {
+    const sql = `
+      ALTER TABLE projects
+        DROP COLUMN old_a, -- migration-lint:allow-destructive contract phase
+        DROP COLUMN old_b;
+    `;
+    const issues = lintMigrationSql('0008_inline_leak.sql', sql);
+    assert.equal(issues.length, 1);
+    assert.equal(issues[0]!.rule, 'destructive-drop-column');
+    assert.equal(issues[0]!.line, 4);
+  });
+
+  it('handles PostgreSQL escape strings (E\'...\'), double-quoted identifiers, and tables named "type"', () => {
+    const safeSql = `
+      INSERT INTO notes (body) VALUES (E'don\\'t DROP TABLE users;');
+      ALTER TABLE type ADD COLUMN label TEXT;
+    `;
+    assert.deepEqual(lintMigrationSql('0008_safe_lex.sql', safeSql), []);
+
+    const quotedIdentDrop = `ALTER TABLE "foo'bar" DROP COLUMN secret;`;
+    const issues = lintMigrationSql('0008_quoted_ident.sql', quotedIdentDrop);
+    assert.equal(issues.length, 1);
+    assert.equal(issues[0]!.rule, 'destructive-drop-column');
+
+    const alterColNamedType = `ALTER TABLE type ALTER COLUMN type TYPE TEXT;`;
+    const typeIssues = lintMigrationSql('0008_col_type.sql', alterColNamedType);
+    assert.equal(typeIssues.length, 1);
+    assert.equal(typeIssues[0]!.rule, 'destructive-alter-column-type');
+  });
+
   it('catches invalid filenames, duplicate versions, and sequence gaps', async () => {
     const badDir = await mkdtemp(join(tempRoot, 'seq-'));
     await writeFile(join(badDir, '0001_init.sql'), 'CREATE TABLE a (id TEXT PRIMARY KEY);\n');

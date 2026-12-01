@@ -58,7 +58,11 @@ export interface VerifyReport {
   errors: string[];
 }
 
-export type PgDumpExecutor = (databaseUrl: string, outFile: string) => Promise<void>;
+export type PgDumpExecutor = (
+  databaseUrl: string,
+  outFile: string,
+  options?: { snapshotId?: string },
+) => Promise<void>;
 export type PgRestoreExecutor = (databaseUrl: string, dumpFile: string) => Promise<void>;
 
 export function isSafeRelativePath(relPath: string): boolean {
@@ -320,9 +324,18 @@ export function buildPgToolEnv(databaseUrl: string, baseEnv: NodeJS.ProcessEnv =
   return env;
 }
 
-export async function defaultExecPgDump(databaseUrl: string, outFile: string): Promise<void> {
+export async function defaultExecPgDump(
+  databaseUrl: string,
+  outFile: string,
+  options?: { snapshotId?: string },
+): Promise<void> {
   const env = buildPgToolEnv(databaseUrl);
-  await execFileAsync('pg_dump', ['-Fc', '--no-owner', '--no-acl', '-f', outFile], {
+  const args = ['-Fc', '--no-owner', '--no-acl'];
+  if (options?.snapshotId) {
+    args.push(`--snapshot=${options.snapshotId}`);
+  }
+  args.push('-f', outFile);
+  await execFileAsync('pg_dump', args, {
     env,
     maxBuffer: 10 * 1024 * 1024,
   });
@@ -366,15 +379,17 @@ const ROW_COUNT_TABLES = [
   'assets',
 ] as const;
 
-async function collectRowCounts(pool: pg.Pool): Promise<Record<string, number>> {
+type Queryable = Pick<pg.Pool, 'query'>;
+
+async function collectRowCounts(db: Queryable): Promise<Record<string, number>> {
   const rowCounts: Record<string, number> = {};
   for (const table of ROW_COUNT_TABLES) {
-    const exists = await pool.query<{ exists: boolean }>(
+    const exists = await db.query<{ exists: boolean }>(
       'SELECT to_regclass($1) IS NOT NULL AS exists',
       [`public.${table}`],
     );
     if (exists.rows[0]?.exists) {
-      const countRes = await pool.query<{ count: string }>(`SELECT COUNT(*)::text AS count FROM ${table}`);
+      const countRes = await db.query<{ count: string }>(`SELECT COUNT(*)::text AS count FROM ${table}`);
       rowCounts[table] = Number(countRes.rows[0]?.count ?? '0');
     }
   }
@@ -397,22 +412,37 @@ export async function runBackup(options: {
     throw new Error(`Backup output directory is not empty: ${outDir}`);
   }
 
-  // Record applied migrations and row counts before dumping.
+  // Export a single REPEATABLE READ snapshot so appliedMigrations, rowCounts, and pg_dump -Fc
+  // all observe the exact same point-in-time database state even under concurrent writes.
   const appliedMigrations: string[] = [];
-  const existsRes = await pool.query<{ exists: boolean }>(
-    `SELECT to_regclass('public.schema_migrations') IS NOT NULL AS exists`,
-  );
-  if (existsRes.rows[0]?.exists) {
-    const rows = await pool.query<{ version: string }>(
-      'SELECT version FROM schema_migrations ORDER BY version ASC',
-    );
-    for (const row of rows.rows) appliedMigrations.push(row.version);
-  }
-  const rowCounts = await collectRowCounts(pool);
-
-  // Write pg_dump -Fc first, then copy immutable blobs so every blob referenced by the dump exists.
+  let rowCounts: Record<string, number> = {};
   const dumpPath = join(outDir, DATABASE_DUMP_FILENAME);
-  await execPgDump(databaseUrl, dumpPath);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const snapRes = await client.query<{ snapshot_id: string }>('SELECT pg_export_snapshot() AS snapshot_id');
+    const snapshotId = snapRes.rows[0]!.snapshot_id;
+
+    const existsRes = await client.query<{ exists: boolean }>(
+      `SELECT to_regclass('public.schema_migrations') IS NOT NULL AS exists`,
+    );
+    if (existsRes.rows[0]?.exists) {
+      const rows = await client.query<{ version: string }>(
+        'SELECT version FROM schema_migrations ORDER BY version ASC',
+      );
+      for (const row of rows.rows) appliedMigrations.push(row.version);
+    }
+    rowCounts = await collectRowCounts(client);
+
+    // Keep the snapshot transaction open until pg_dump completes.
+    await execPgDump(databaseUrl, dumpPath, { snapshotId });
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw err;
+  } finally {
+    client.release();
+  }
   const dumpHash = await hashFileSha256(dumpPath);
 
   const blobRelPaths = await collectBlobFiles(blobDir);
@@ -640,12 +670,33 @@ export async function runVerify(options: {
         }
         prev = current;
       }
-      if (ok && s.stream_seq !== null && prev !== BigInt(s.stream_seq)) {
+      if (ok && (s.stream_seq === null || prev !== BigInt(s.stream_seq))) {
         ok = false;
       }
       if (!ok) {
         nonMonotonicStreams.push(s.stream_id);
-        errors.push(`Event stream ${s.stream_id} failed sequence continuity check`);
+        errors.push(
+          s.stream_seq === null
+            ? `Event stream ${s.stream_id} has events but no matching row in streams`
+            : `Event stream ${s.stream_id} failed sequence continuity check`,
+        );
+      }
+    }
+
+    if (rowCounts.streams !== undefined) {
+      const emptyStreams = await pool.query<{ id: string; seq: string }>(
+        `SELECT s.id, s.seq::text
+         FROM streams s
+         WHERE s.seq > 0
+           AND NOT EXISTS (SELECT 1 FROM events e WHERE e.stream_id = s.id)
+         ORDER BY s.id ASC
+         LIMIT $1`,
+        [sampleLimit],
+      );
+      for (const s of emptyStreams.rows) {
+        streamsChecked += 1;
+        nonMonotonicStreams.push(s.id);
+        errors.push(`Event stream ${s.id} has streams.seq=${s.seq} but zero events`);
       }
     }
   }

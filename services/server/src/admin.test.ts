@@ -473,6 +473,20 @@ describe('admin lifecycle integration (Postgres)', { skip: !DATABASE_URL }, () =
     const gapReport = await runVerify({ pool: handle.pool, blobDir });
     assert.equal(gapReport.ok, false);
     assert.deepEqual(gapReport.nonMonotonicStreams, [streamId]);
+
+    // 6. Stream with seq > 0 but zero events fails verify
+    const ghostStreamId = `doc-ghost-${randomUUID()}`;
+    await handle.pool.query('DELETE FROM events WHERE stream_id = $1 AND seq = 4', [streamId]);
+    await handle.pool.query('UPDATE streams SET seq = 2 WHERE id = $1', [streamId]);
+    await handle.pool.query('INSERT INTO streams (id, kind, seq, project_id) VALUES ($1, $2, $3, $4)', [
+      ghostStreamId,
+      'document',
+      3,
+      projId,
+    ]);
+    const ghostReport = await runVerify({ pool: handle.pool, blobDir });
+    assert.equal(ghostReport.ok, false);
+    assert.deepEqual(ghostReport.nonMonotonicStreams, [ghostStreamId]);
   });
 
   it('backup and restore round-trip validates manifest, restores blobs, and passes verify', async () => {

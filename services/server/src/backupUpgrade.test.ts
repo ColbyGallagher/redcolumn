@@ -48,54 +48,61 @@ function sha256Hex(content: Buffer | string): string {
 type PgTools = { dump: PgDumpExecutor; restore: PgRestoreExecutor };
 
 async function resolvePgTools(serverMajor: number): Promise<PgTools | string> {
+  let localReason = 'pg_dump and pg_restore are not installed';
   try {
     const out = (await execFileAsync('pg_dump', ['--version'])).stdout;
     await execFileAsync('pg_restore', ['--version']);
     const major = Number(/(\d+)(?:\.\d+)?/.exec(out)?.[1]);
     if (major >= serverMajor) return { dump: defaultExecPgDump, restore: defaultExecPgRestore };
-    return `pg_dump ${major} is older than the server ${serverMajor}`;
+    localReason = `pg_dump ${major} is older than the server ${serverMajor}`;
   } catch {
-    const container = process.env.PG_TOOLS_DOCKER?.trim();
-    if (!container) return 'pg_dump and pg_restore are not installed';
-    const user = new URL(DATABASE_URL!).username;
-    const database = (url: string) => decodeURIComponent(new URL(url).pathname.slice(1));
-    return {
-      dump: async (url, outFile) => {
-        const { stdout } = await execFileAsync(
-          'docker',
-          ['exec', container, 'pg_dump', '-Fc', '--no-owner', '--no-acl', '-U', user, '-d', database(url)],
-          { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024 },
-        );
-        await writeFile(outFile, stdout);
-      },
-      restore: (url, dumpFile) =>
-        new Promise<void>((resolve, reject) => {
-          const child = spawn(
-            'docker',
-            [
-              'exec',
-              '-i',
-              container,
-              'pg_restore',
-              '--clean',
-              '--if-exists',
-              '--no-owner',
-              '--no-acl',
-              '--single-transaction',
-              '--exit-on-error',
-              '-U',
-              user,
-              '-d',
-              database(url),
-            ],
-            { stdio: ['pipe', 'inherit', 'inherit'] },
-          );
-          child.on('error', reject);
-          child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`pg_restore exited ${code}`))));
-          createReadStream(dumpFile).pipe(child.stdin);
-        }),
-    };
+    // Fall through to PG_TOOLS_DOCKER.
   }
+
+  const container = process.env.PG_TOOLS_DOCKER?.trim();
+  if (!container) return localReason;
+  const user = new URL(DATABASE_URL!).username;
+  const database = (url: string) => decodeURIComponent(new URL(url).pathname.slice(1));
+  return {
+    dump: async (url, outFile, opts) => {
+      const args = ['exec', container, 'pg_dump', '-Fc', '--no-owner', '--no-acl'];
+      if (opts?.snapshotId) args.push(`--snapshot=${opts.snapshotId}`);
+      args.push('-U', user, '-d', database(url));
+      const { stdout } = await execFileAsync('docker', args, {
+        encoding: 'buffer',
+        maxBuffer: 64 * 1024 * 1024,
+      });
+      await writeFile(outFile, stdout);
+    },
+    restore: (url, dumpFile) =>
+      new Promise<void>((resolve, reject) => {
+        const child = spawn(
+          'docker',
+          [
+            'exec',
+            '-i',
+            container,
+            'pg_restore',
+            '--clean',
+            '--if-exists',
+            '--no-owner',
+            '--no-acl',
+            '--single-transaction',
+            '--exit-on-error',
+            '-U',
+            user,
+            '-d',
+            database(url),
+          ],
+          { stdio: ['pipe', 'inherit', 'inherit'] },
+        );
+        child.on('error', reject);
+        child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`pg_restore exited ${code}`))));
+        const stream = createReadStream(dumpFile);
+        stream.on('error', reject);
+        stream.pipe(child.stdin);
+      }),
+  };
 }
 
 interface SessionUser {
