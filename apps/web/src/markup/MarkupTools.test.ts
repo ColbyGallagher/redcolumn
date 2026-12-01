@@ -2286,3 +2286,62 @@ test('the box of a selected group travels with it while dragging', async () => {
   release(h.tools, [150, 130]);
   await h.store.destroy();
 });
+
+test('undoLastPoint removes points while drawing a polyline or polygon by default', async () => {
+  const h = await setup();
+  const prev = settings.get().undoRemovesLastPoint;
+  assert.equal(prev, true, 'enabled by default');
+  try {
+    // Earlier markup stays untouched while Undo steps back through the polyline's points.
+    const existing = put(h, 'line', [[10, 10], [40, 10]]);
+    h.tools.setTool('polyline');
+    click(h.tools, [100, 100]);
+    click(h.tools, [150, 100]);
+    click(h.tools, [150, 150]);
+    assert.equal(h.tools.undoLastPoint(), true);
+    h.tools.finish();
+    const poly = h.store.all().find((m) => m.type === 'polyline')!;
+    assert.deepEqual(poly.points, [[100, 100], [150, 100]]);
+    assert.ok(h.store.get(existing.id), 'previous markup was not undone');
+
+    // Polygon: undoing all points ends the gesture; the next undo falls through to the store.
+    h.tools.setTool('polygon');
+    click(h.tools, [200, 200]);
+    click(h.tools, [250, 200]);
+    click(h.tools, [250, 250]);
+    click(h.tools, [300, 300]);
+    assert.equal(h.tools.undoLastPoint(), true);
+    h.tools.finish();
+    const gon = h.store.all().find((m) => m.type === 'polygon')!;
+    assert.deepEqual(gon.points, [[200, 200], [250, 200], [250, 250]]);
+
+    click(h.tools, [10, 50]);
+    assert.equal(h.tools.getState().measuring, true);
+    assert.equal(h.tools.undoLastPoint(), true);
+    assert.equal(h.tools.getState().measuring, false);
+    assert.equal(h.tools.undoLastPoint(), false, 'idle undo falls through to document undo');
+  } finally {
+    settings.set({ undoRemovesLastPoint: prev });
+    await h.store.destroy();
+  }
+});
+
+test('undoLastPoint respects the preference when turned off, while Backspace still removes points', async () => {
+  const h = await setup();
+  const prev = settings.get().undoRemovesLastPoint;
+  try {
+    settings.set({ undoRemovesLastPoint: false });
+    h.tools.setTool('polyline');
+    click(h.tools, [100, 100]);
+    click(h.tools, [150, 100]);
+    click(h.tools, [200, 100]);
+    assert.equal(h.tools.undoLastPoint(), false);
+    // Backspace still removes the last point regardless of the preference.
+    h.tools.removeLastPoint();
+    h.tools.finish();
+    assert.deepEqual(h.store.all()[0]!.points, [[100, 100], [150, 100]]);
+  } finally {
+    settings.set({ undoRemovesLastPoint: prev });
+    await h.store.destroy();
+  }
+});

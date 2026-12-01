@@ -2486,6 +2486,16 @@ export class MarkupTools implements ViewerOverlay {
     else this.refreshSketch();
   }
 
+  /**
+   * Ctrl+Z / Undo while clicking out a polyline, polygon or measurement removes the last placed
+   * point when "Undo Removes Last Point while Drawing" is on; returns true if handled.
+   */
+  undoLastPoint(): boolean {
+    if (!settings.get().undoRemovesLastPoint || this.gesture?.kind !== 'multi') return false;
+    this.removeLastPoint();
+    return true;
+  }
+
   // --- ViewerOverlay ---------------------------------------------------------------------
 
   draw(ctx: CanvasRenderingContext2D, pageIndex: number, zoom: number) {

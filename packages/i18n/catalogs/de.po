@@ -12433,6 +12433,10 @@ msgid "Preferences imported. Press OK to keep them."
 msgstr "Einstellungen importiert. Klicken Sie auf OK, um sie zu behalten."
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Pressing Ctrl+Z while clicking out a polyline, polygon or measurement removes the last placed point instead of undoing the previous markup (Backspace always removes it)"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Preview: machine translated"
 msgstr "Vorschau: maschinell übersetzt"
 
@@ -12879,6 +12883,10 @@ msgstr "Auf diesem Computer deaktiviert: {list}."
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Type exact lengths, angles and sizes while drawing"
 msgstr "Beim Zeichnen exakte Längen, Winkel und Größen eingeben"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Undo Removes Last Point while Drawing"
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Unflatten Markups prior to Copy"
