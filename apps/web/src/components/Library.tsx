@@ -1,6 +1,7 @@
 import { msg } from '@nb/i18n';
 import { useCallback, useEffect, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { isModelFile } from '../model3d/files';
+import { splitMiddleLabel } from '../documents/tabLabel';
 import { drawingSets } from '../storage/sets';
 import { fileGroups, useFileGroups, type FileGroup } from '../storage/fileGroups';
 import type { StoredFile } from '../storage/fileStore';
@@ -8,9 +9,26 @@ import { InlineName } from './InlineName';
 import { ContextMenu, type ContextMenuState, type MenuEntry } from './ContextMenu';
 import { usePersistedState } from '../workspace/layoutPrefs';
 
+export interface OpenFileEntry {
+  id: string;
+  file: StoredFile;
+  active: boolean;
+  dirty: boolean;
+}
+
 interface Props {
   /** Every document on the device: groups and a filter look through all of them. */
   files: StoredFile[];
+  /** Currently open tabs in tab order, shown in the Open Files section above groups and Recents. */
+  openFiles?: OpenFileEntry[];
+  /** Activates an already-open tab when clicked in Open Files. */
+  onSelectOpen?: (id: string) => void;
+  /** Closes an open tab from the Open Files section. */
+  onCloseOpen?: (id: string) => void;
+  /** Reorders an open tab when dragged onto another item in Open Files. */
+  onReorderOpen?: (fromId: string, toId: string) => void;
+  /** Right-click menu for an open file row. */
+  openFileMenu?: (id: string) => MenuEntry[];
   /** The recent files list (Preferences › Recent Files); all of `files` when not given. */
   recents?: StoredFile[];
   /** Clear Recents: empties the list (the files stay on the device). */
@@ -28,16 +46,42 @@ interface Props {
 }
 
 const DRAG_TYPE = 'application/x-nb-file';
+const OPEN_TAB_DRAG = 'application/x-nb-open-tab';
 
 function formatSize(bytes: number) {
   return bytes > 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`;
+}
+
+function MiddleName({ name }: { name: string }) {
+  const parts = splitMiddleLabel(name, 12);
+  if (!parts) return <span className="name">{name}</span>;
+  return (
+    <span className="name cut-middle">
+      <span>{parts[0]}</span>
+      <span>{parts[1]}</span>
+    </span>
+  );
 }
 
 /**
  * File Access: documents stored on this device (available offline), as Recents plus the user's
  * own groups for quick access. Drag a file onto a group, or right-click it.
  */
-export function Library({ files, recents: recentList = files, onClearRecents, activeHash, onOpen, onRemove, fileMenu: appMenu, reveal }: Props) {
+export function Library({
+  files,
+  openFiles,
+  onSelectOpen,
+  onCloseOpen,
+  onReorderOpen,
+  openFileMenu,
+  recents: recentList = files,
+  onClearRecents,
+  activeHash,
+  onOpen,
+  onRemove,
+  fileMenu: appMenu,
+  reveal,
+}: Props) {
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!reveal) return;
@@ -52,6 +96,9 @@ export function Library({ files, recents: recentList = files, onClearRecents, ac
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [naming, setNaming] = useState<{ id: string | 'new'; fileId?: string } | null>(null);
   const [dropOn, setDropOn] = useState<string | null>(null);
+  const [dragOpenId, setDragOpenId] = useState<string | null>(null);
+  const [dropOpenId, setDropOpenId] = useState<string | null>(null);
+  const [openFilesOpen, setOpenFilesOpen] = usePersistedState('nb.library.openFilesOpen', true, (v): v is boolean => typeof v === 'boolean');
   const [recentsOpen, setRecentsOpen] = usePersistedState('nb.library.recentsOpen', true, (v): v is boolean => typeof v === 'boolean');
   const [query, setQuery] = useState('');
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -147,7 +194,7 @@ export function Library({ files, recents: recentList = files, onClearRecents, ac
           {isModelFile(f) ? msg('IFC') : msg('PDF')}
         </span>
         <span className="file-text">
-          <span className="name">{f.name}</span>
+          <MiddleName name={f.name} />
           <span className="meta">
             {formatSize(f.size)} · {new Date(f.lastOpenedAt).toLocaleDateString()}
           </span>
@@ -175,6 +222,7 @@ export function Library({ files, recents: recentList = files, onClearRecents, ac
 
   // A filter finds any document on the device, not just the recent ones.
   const recents = q ? files.filter(matches) : recentList;
+  const shownOpen = openFiles ? openFiles.filter((o) => matches(o.file)) : null;
 
   return (
     <div className="library" ref={root}>
@@ -184,6 +232,113 @@ export function Library({ files, recents: recentList = files, onClearRecents, ac
           {msg('+ Group')}
         </button>
       </div>
+
+      {shownOpen && openFiles && (
+        <section className="file-group open-files">
+          <div className="group-head">
+            <button className="group-toggle" aria-expanded={openFilesOpen} onClick={() => setOpenFilesOpen((o) => !o)}>
+              <span className="caret">{openFilesOpen ? '▾' : '▸'}</span>
+              <span className="group-icon" aria-hidden="true">
+                ▤
+              </span>
+              <span className="group-name">{msg('Open Files')}</span>
+              <span className="count">{openFiles.length}</span>
+            </button>
+          </div>
+          {openFilesOpen && (
+            <ul>
+              {shownOpen.map((entry) => {
+                const isDragging = dragOpenId === entry.id;
+                const isDropTarget = dropOpenId === entry.id && dragOpenId !== entry.id;
+                const dragIdx = dragOpenId ? openFiles.findIndex((x) => x.id === dragOpenId) : -1;
+                const thisIdx = openFiles.findIndex((x) => x.id === entry.id);
+                const dropClass = isDropTarget ? (dragIdx >= 0 && dragIdx < thisIdx ? ' drop-after' : ' drop-before') : '';
+                return (
+                  <li
+                    key={entry.id}
+                    data-open-id={entry.id}
+                    className={`${entry.active ? 'active' : ''}${isDragging ? ' dragging' : ''}${dropClass}`.trim()}
+                    draggable={!!onReorderOpen}
+                    onDragStart={(e) => {
+                      if (!onReorderOpen) return;
+                      e.dataTransfer.setData(OPEN_TAB_DRAG, entry.id);
+                      e.dataTransfer.setData(DRAG_TYPE, entry.file.id);
+                      e.dataTransfer.effectAllowed = 'copyMove';
+                      setDragOpenId(entry.id);
+                    }}
+                    onDragEnd={() => {
+                      setDragOpenId(null);
+                      setDropOpenId(null);
+                    }}
+                    onDragOver={(e) => {
+                      if (!onReorderOpen || !e.dataTransfer.types.includes(OPEN_TAB_DRAG)) return;
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      if (dropOpenId !== entry.id) setDropOpenId(entry.id);
+                    }}
+                    onDragLeave={() => setDropOpenId((d) => (d === entry.id ? null : d))}
+                    onDrop={(e) => {
+                      const fromId = e.dataTransfer.getData(OPEN_TAB_DRAG);
+                      setDragOpenId(null);
+                      setDropOpenId(null);
+                      if (!fromId || fromId === entry.id || !onReorderOpen) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onReorderOpen(fromId, entry.id);
+                    }}
+                    onMouseDown={(e) => {
+                      if (e.button === 1) e.preventDefault();
+                    }}
+                    onAuxClick={(e) => {
+                      if (e.button === 1) onCloseOpen?.(entry.id);
+                    }}
+                    onContextMenu={
+                      openFileMenu
+                        ? (e) => {
+                            e.preventDefault();
+                            setMenu({ x: e.clientX, y: e.clientY, items: openFileMenu(entry.id) });
+                          }
+                        : undefined
+                    }
+                  >
+                    <button className="file" onClick={() => onSelectOpen?.(entry.id)} title={entry.file.name}>
+                      <span className={`file-icon${isModelFile(entry.file) ? ' model' : ''}`} aria-hidden="true">
+                        {isModelFile(entry.file) ? msg('IFC') : msg('PDF')}
+                      </span>
+                      <span className="file-text">
+                        <span className="open-title">
+                          <MiddleName name={entry.file.name} />
+                          {entry.dirty && (
+                            <span className="dirty" title={msg('Unsaved changes')}>
+                              *
+                            </span>
+                          )}
+                        </span>
+                      </span>
+                    </button>
+                    {onCloseOpen && (
+                      <button
+                        type="button"
+                        className="icon open-close"
+                        title={msg('Close')}
+                        aria-label={msg('Close')}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onCloseOpen(entry.id);
+                        }}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+              {openFiles.length === 0 && <li className="group-empty">{msg('No open files.')}</li>}
+              {openFiles.length > 0 && !shownOpen.length && <li className="group-empty">{msg('No files match.')}</li>}
+            </ul>
+          )}
+        </section>
+      )}
 
       {groups.map((g, i) => {
         const members = g.fileIds.map((id) => byId.get(id)).filter((f): f is StoredFile => !!f);
@@ -227,10 +382,21 @@ export function Library({ files, recents: recentList = files, onClearRecents, ac
         </section>
       )}
 
-      {!groups.length && naming?.id !== 'new' && files.length > 0 && (
-        <div className={`group-drop-new${dropOn === 'new' ? ' drop' : ''}`} {...dropProps('new', (id) => setNaming({ id: 'new', fileId: id }))}>
-          {msg('Drop a file here to start a group')}
-        </div>
+      {!groups.length && naming?.id !== 'new' && (
+        <section className={`file-group groups-empty${dropOn === 'new' ? ' drop' : ''}`} {...dropProps('new', (id) => setNaming({ id: 'new', fileId: id }))}>
+          <div className="group-head">
+            <span className="group-toggle group-heading">
+              <span className="group-icon" aria-hidden="true">
+                ★
+              </span>
+              <span className="group-name">{msg('Groups')}</span>
+              <span className="count">0</span>
+            </span>
+          </div>
+          <div className={`group-drop-new${dropOn === 'new' ? ' drop' : ''}`}>
+            {msg('Drop a file here to start a group')}
+          </div>
+        </section>
       )}
 
       <section className="file-group recents">

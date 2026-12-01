@@ -285,6 +285,7 @@ import { addBusyCheck } from './offline/updates';
 import { runningJobs } from './jobs/jobs';
 import { pickSplitPartner, touchRecent } from './splitPartner';
 import { pdfOf, pdfTabs, type OpenFile, type OpenModel, type OpenTab } from './documents/openTabs';
+import { commonTabPrefix, formatTabLabel, reorderById, splitMiddleLabel, stripPdfExtension } from './documents/tabLabel';
 import { fontExport, markupsUseNamedFonts, missingFontsNotice, setFontNoticeSink, afterFontNotice } from './fonts/fontNotices';
 
 interface Controllers {
@@ -416,7 +417,7 @@ function rememberUnsaved(changes: Map<string, boolean>) {
 }
 
 /** A tab's file name, followed by * when the document has changes that are not saved to its file. */
-function TabName({ t, saved }: { t: OpenTab; saved: number }) {
+function TabName({ t, saved, commonPrefix = '' }: { t: OpenTab; saved: number; commonPrefix?: string }) {
   void saved;
   const store = pdfOf(t)?.store;
   useSyncExternalStore(
@@ -424,18 +425,21 @@ function TabName({ t, saved }: { t: OpenTab; saved: number }) {
     () => store?.editCount ?? 0,
   );
   const cut = useSettings().tabTruncation;
-  const name = t.file.name;
+  const name = formatTabLabel(t.file.name, commonPrefix);
   const dirty = !studioDocOf(t.file.id) && hasUnsavedChanges(t);
   // Long names are cut short at the end, the start or the middle (Preferences › General › Options).
   let shown = <span className="name">{name}</span>;
   if (cut === 'start') shown = <span className="name cut-start"><bdi>{name}</bdi></span>;
-  else if (cut === 'middle' && name.length > 16) {
-    shown = (
-      <span className="name cut-middle">
-        <span>{name.slice(0, -10)}</span>
-        <span>{name.slice(-10)}</span>
-      </span>
-    );
+  else if (cut === 'middle') {
+    const parts = splitMiddleLabel(name);
+    if (parts) {
+      shown = (
+        <span className="name cut-middle">
+          <span>{parts[0]}</span>
+          <span>{parts[1]}</span>
+        </span>
+      );
+    }
   }
   // The * sits outside the name, so cutting a long name never hides it.
   return (
@@ -7444,6 +7448,7 @@ export function App() {
     const mirrored = pane === 'b' && mirrorRef.current && !!openB;
     const tabs = pane === 'b' ? (mirrored ? [openB] : tabsB) : tabsA;
     const front: OpenTab | null = pane === 'b' ? openB ?? modelB : open ?? modelA;
+    const commonPrefix = prefs.tabElideCommonPrefix ? commonTabPrefix(tabs.map((t) => stripPdfExtension(t.file.name))) : '';
     return (
       <DocTabStrip
         label={pane === 'b' ? msg('Right pane documents') : msg('Documents')}
@@ -7538,7 +7543,7 @@ export function App() {
                   {msg('Live')}
                 </span>
               )}
-              <TabName t={t} saved={savedTick} />
+              <TabName t={t} saved={savedTick} commonPrefix={commonPrefix} />
               <button
                 type="button"
                 className="close"
@@ -10743,23 +10748,47 @@ export function App() {
             onSelect={(m) => selectFromList(m)}
           />
           </div>
-        ) : (
-          <Library
-            files={library}
-            recents={recentList()}
-            onClearRecents={() => removeFromRecents(library.map((f) => f.id))}
-            activeHash={activeOpen?.file.hash ?? null}
-            onOpen={(f) => void openFromLibrary(f)}
-            fileMenu={(f, groupEntries) => {
-              const base = libraryMenu(f);
-              // File Access groups go after the open and session actions.
-              const at = base.findIndex((x) => 'sep' in x);
-              return at < 0 ? [...base, SEP, ...groupEntries] : [...base.slice(0, at), SEP, ...groupEntries, ...base.slice(at)];
-            }}
-            reveal={revealFile}
-            onRemove={(f) => void removeFile(f).then(() => forgetHandle(f.id)).then(refreshLibrary)}
-          />
-        )}
+        ) : (() => {
+          const openPane: Pane = activePane === 'b' && !mirrorRef.current && tabsB.length > 0 ? 'b' : 'a';
+          const paneTabs = openPane === 'b' ? tabsB : tabsA;
+          const paneFront: OpenTab | null = openPane === 'b' ? openB ?? modelB : open ?? modelA;
+          return (
+            <Library
+              files={library}
+              openFiles={paneTabs.map((t) => ({
+                id: t.file.id,
+                file: t.file,
+                active: t === paneFront,
+                dirty: !studioDocOf(t.file.id) && hasUnsavedChanges(t),
+              }))}
+              onSelectOpen={(id) => {
+                const t = paneTabs.find((x) => x.file.id === id);
+                if (t) activateTab(openPane, t);
+              }}
+              onCloseOpen={(id) => void requestCloseTab(openPane, id)}
+              onReorderOpen={(fromId, toId) => {
+                const list = openPane === 'b' ? tabsBRef.current : tabsARef.current;
+                setTabs(openPane, reorderById(list, (x) => x.file.id, fromId, toId));
+              }}
+              openFileMenu={(id) => {
+                const t = paneTabs.find((x) => x.file.id === id);
+                return t ? tabMenu(openPane, t) : [];
+              }}
+              recents={recentList()}
+              onClearRecents={() => removeFromRecents(library.map((f) => f.id))}
+              activeHash={activeOpen?.file.hash ?? null}
+              onOpen={(f) => void openFromLibrary(f)}
+              fileMenu={(f, groupEntries) => {
+                const base = libraryMenu(f);
+                // File Access groups go after the open and session actions.
+                const at = base.findIndex((x) => 'sep' in x);
+                return at < 0 ? [...base, SEP, ...groupEntries] : [...base.slice(0, at), SEP, ...groupEntries, ...base.slice(at)];
+              }}
+              reveal={revealFile}
+              onRemove={(f) => void removeFile(f).then(() => forgetHandle(f.id)).then(refreshLibrary)}
+            />
+          );
+        })()}
         <div className="panel-split" role="separator" aria-orientation="vertical" aria-label={msg('Resize side panel')} title={msg('Drag to resize, click to collapse')} onPointerDown={(e) => onSideResize(side, e)} />
       </aside>
     );
