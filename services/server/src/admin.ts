@@ -6,7 +6,8 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import type pg from 'pg';
 import { checkDbConnection } from './db.ts';
-import { checkMigrations, type MigrationCheckResult } from './migrate.ts';
+import { checkMigrations, DEFAULT_MIGRATIONS_DIR, listMigrationFiles, type MigrationCheckResult } from './migrate.ts';
+import { ensureReaderRole } from './syncFeed.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -29,6 +30,7 @@ export interface BackupManifest {
   createdAt: string;
   schemaVersion: string | null;
   appliedMigrations: string[];
+  rowCounts?: Record<string, number>;
   database: {
     file: string;
     sha256: string;
@@ -143,6 +145,20 @@ export function validateBackupManifest(raw: unknown): BackupManifest {
     throw new Error('Manifest appliedMigrations must be an array of strings');
   }
 
+  let rowCounts: Record<string, number> | undefined;
+  if (obj.rowCounts !== undefined) {
+    if (typeof obj.rowCounts !== 'object' || obj.rowCounts === null || Array.isArray(obj.rowCounts)) {
+      throw new Error('Manifest rowCounts must be an object');
+    }
+    rowCounts = {};
+    for (const [table, count] of Object.entries(obj.rowCounts as Record<string, unknown>)) {
+      if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) {
+        throw new Error(`Manifest rowCounts.${table} must be a non-negative integer`);
+      }
+      rowCounts[table] = count;
+    }
+  }
+
   if (typeof obj.database !== 'object' || obj.database === null || Array.isArray(obj.database)) {
     throw new Error('Manifest database entry must be an object');
   }
@@ -188,6 +204,7 @@ export function validateBackupManifest(raw: unknown): BackupManifest {
     createdAt: obj.createdAt,
     schemaVersion: obj.schemaVersion,
     appliedMigrations: obj.appliedMigrations as string[],
+    ...(rowCounts !== undefined ? { rowCounts } : {}),
     database: {
       file: db.file,
       sha256: db.sha256,
@@ -333,6 +350,37 @@ export async function defaultExecPgRestore(databaseUrl: string, dumpFile: string
   );
 }
 
+const ROW_COUNT_TABLES = [
+  'users',
+  'sessions',
+  'workspaces',
+  'projects',
+  'documents',
+  'revisions',
+  'streams',
+  'markups',
+  'placements',
+  'issues',
+  'responses',
+  'events',
+  'assets',
+] as const;
+
+async function collectRowCounts(pool: pg.Pool): Promise<Record<string, number>> {
+  const rowCounts: Record<string, number> = {};
+  for (const table of ROW_COUNT_TABLES) {
+    const exists = await pool.query<{ exists: boolean }>(
+      'SELECT to_regclass($1) IS NOT NULL AS exists',
+      [`public.${table}`],
+    );
+    if (exists.rows[0]?.exists) {
+      const countRes = await pool.query<{ count: string }>(`SELECT COUNT(*)::text AS count FROM ${table}`);
+      rowCounts[table] = Number(countRes.rows[0]?.count ?? '0');
+    }
+  }
+  return rowCounts;
+}
+
 export async function runBackup(options: {
   databaseUrl: string;
   pool: pg.Pool;
@@ -349,7 +397,7 @@ export async function runBackup(options: {
     throw new Error(`Backup output directory is not empty: ${outDir}`);
   }
 
-  // Record applied migrations before dumping.
+  // Record applied migrations and row counts before dumping.
   const appliedMigrations: string[] = [];
   const existsRes = await pool.query<{ exists: boolean }>(
     `SELECT to_regclass('public.schema_migrations') IS NOT NULL AS exists`,
@@ -360,6 +408,7 @@ export async function runBackup(options: {
     );
     for (const row of rows.rows) appliedMigrations.push(row.version);
   }
+  const rowCounts = await collectRowCounts(pool);
 
   // Write pg_dump -Fc first, then copy immutable blobs so every blob referenced by the dump exists.
   const dumpPath = join(outDir, DATABASE_DUMP_FILENAME);
@@ -383,6 +432,7 @@ export async function runBackup(options: {
     createdAt: new Date().toISOString(),
     schemaVersion: appliedMigrations.length > 0 ? appliedMigrations[appliedMigrations.length - 1]! : null,
     appliedMigrations,
+    rowCounts,
     database: {
       file: DATABASE_DUMP_FILENAME,
       sha256: dumpHash.sha256,
@@ -403,9 +453,11 @@ export async function runRestore(options: {
   pool: pg.Pool;
   blobDir: string;
   fromDir: string;
+  migrationsDir?: string;
   execPgRestore?: PgRestoreExecutor;
 }): Promise<{ manifest: BackupManifest; verification: VerifyReport }> {
   const { databaseUrl, pool, blobDir, fromDir } = options;
+  const migrationsDir = options.migrationsDir ?? DEFAULT_MIGRATIONS_DIR;
   const execPgRestore = options.execPgRestore ?? defaultExecPgRestore;
 
   const check = await verifyBackupDirectory(fromDir);
@@ -414,8 +466,31 @@ export async function runRestore(options: {
   }
   const { manifest } = check;
 
+  // Refuse downgrades before touching the database or blob directory.
+  const knownMigrations = listMigrationFiles(migrationsDir);
+  const knownVersions = new Set(knownMigrations.map((m) => m.version));
+  const latestKnown = knownMigrations.length > 0 ? knownMigrations[knownMigrations.length - 1]!.version : null;
+  const unknownApplied = manifest.appliedMigrations.filter((v) => !knownVersions.has(v));
+  const schemaTooNew =
+    manifest.schemaVersion !== null &&
+    (!knownVersions.has(manifest.schemaVersion) || (latestKnown !== null && manifest.schemaVersion > latestKnown));
+  if (unknownApplied.length > 0 || schemaTooNew) {
+    const unknownList = unknownApplied.length > 0 ? unknownApplied : [manifest.schemaVersion!];
+    throw new Error(
+      `Refusing to restore backup: backup schema version "${manifest.schemaVersion ?? unknownList[unknownList.length - 1]}" is newer than this server build (latest supported: "${latestKnown ?? 'none'}"). Unknown migration(s): ${unknownList.join(', ')}. Downgrading is not supported; upgrade the server before restoring.`,
+    );
+  }
+
   const dumpPath = safeResolveUnder(fromDir, manifest.database.file);
   await execPgRestore(databaseUrl, dumpPath);
+
+  // Restore reader-role privileges stripped by `pg_dump --no-acl` / `pg_restore --no-acl`.
+  const hasGrantFn = await pool.query<{ exists: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'app_grant_reader') AS exists`,
+  );
+  if (hasGrantFn.rows[0]?.exists) {
+    await ensureReaderRole(pool);
+  }
 
   await mkdir(blobDir, { recursive: true });
   const blobsRoot = join(fromDir, BLOBS_SUBDIR);
@@ -426,7 +501,25 @@ export async function runRestore(options: {
     await copyFile(src, dst);
   }
 
-  const verification = await runVerify({ pool, blobDir });
+  const verification = await runVerify({
+    pool,
+    blobDir,
+    migrationsDir,
+    allowPendingMigrations: true,
+  });
+
+  if (manifest.rowCounts) {
+    for (const [table, expectedCount] of Object.entries(manifest.rowCounts)) {
+      const actualCount = verification.rowCounts[table];
+      if (actualCount !== expectedCount) {
+        verification.errors.push(
+          `Row count mismatch after restore for ${table}: expected ${expectedCount}, got ${actualCount ?? 'missing'}`,
+        );
+        verification.ok = false;
+      }
+    }
+  }
+
   if (!verification.ok) {
     throw new Error(`Post-restore verification failed:\n${verification.errors.map((e) => `  - ${e}`).join('\n')}`);
   }
@@ -434,34 +527,22 @@ export async function runRestore(options: {
   return { manifest, verification };
 }
 
-const ROW_COUNT_TABLES = [
-  'users',
-  'sessions',
-  'workspaces',
-  'projects',
-  'documents',
-  'revisions',
-  'streams',
-  'markups',
-  'placements',
-  'issues',
-  'responses',
-  'events',
-  'assets',
-] as const;
-
 export async function runVerify(options: {
   pool: pg.Pool;
   blobDir: string;
+  migrationsDir?: string;
+  allowPendingMigrations?: boolean;
   eventStreamSampleLimit?: number;
 }): Promise<VerifyReport> {
   const { pool, blobDir } = options;
+  const migrationsDir = options.migrationsDir ?? DEFAULT_MIGRATIONS_DIR;
+  const allowPendingMigrations = options.allowPendingMigrations ?? false;
   const sampleLimit = options.eventStreamSampleLimit ?? 50;
   const errors: string[] = [];
   const missingBlobs: string[] = [];
   const mismatchedBlobs: string[] = [];
   const nonMonotonicStreams: string[] = [];
-  const rowCounts: Record<string, number> = {};
+  let rowCounts: Record<string, number> = {};
 
   const databaseConnected = await checkDbConnection(pool);
   if (!databaseConnected) {
@@ -479,27 +560,18 @@ export async function runVerify(options: {
     };
   }
 
-  const migrations = await checkMigrations(pool);
+  const migrations = await checkMigrations(pool, migrationsDir);
   if (migrations.unknown.length > 0) {
     errors.push(`Unknown migrations in database: ${migrations.unknown.join(', ')}`);
   }
   if (migrations.mismatched.length > 0) {
     errors.push(`Migration checksum mismatch: ${migrations.mismatched.join(', ')}`);
   }
-  if (migrations.pending.length > 0) {
+  if (!allowPendingMigrations && migrations.pending.length > 0) {
     errors.push(`Pending migrations (${migrations.pending.length}): ${migrations.pending.join(', ')}`);
   }
 
-  for (const table of ROW_COUNT_TABLES) {
-    const exists = await pool.query<{ exists: boolean }>(
-      'SELECT to_regclass($1) IS NOT NULL AS exists',
-      [`public.${table}`],
-    );
-    if (exists.rows[0]?.exists) {
-      const countRes = await pool.query<{ count: string }>(`SELECT COUNT(*)::text AS count FROM ${table}`);
-      rowCounts[table] = Number(countRes.rows[0]?.count ?? '0');
-    }
-  }
+  rowCounts = await collectRowCounts(pool);
 
   let assetsChecked = 0;
   if (rowCounts.assets !== undefined) {
@@ -562,18 +634,18 @@ export async function runVerify(options: {
       let ok = true;
       for (const r of seqRows.rows) {
         const current = BigInt(r.seq);
-        if (current <= prev) {
+        if (current !== prev + 1n) {
           ok = false;
           break;
         }
         prev = current;
       }
-      if (ok && s.stream_seq !== null && prev > BigInt(s.stream_seq)) {
+      if (ok && s.stream_seq !== null && prev !== BigInt(s.stream_seq)) {
         ok = false;
       }
       if (!ok) {
         nonMonotonicStreams.push(s.stream_id);
-        errors.push(`Event stream ${s.stream_id} failed sequence monotonicity check`);
+        errors.push(`Event stream ${s.stream_id} failed sequence continuity check`);
       }
     }
   }

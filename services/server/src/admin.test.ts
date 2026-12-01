@@ -179,6 +179,29 @@ describe('backup manifest and checksum verification', () => {
         }),
       /Invalid manifest blob path/,
     );
+    assert.throws(
+      () =>
+        validateBackupManifest({
+          version: 1,
+          createdAt: new Date().toISOString(),
+          schemaVersion: '0002',
+          appliedMigrations: ['0001', '0002'],
+          rowCounts: { projects: -1 },
+          database: { file: DATABASE_DUMP_FILENAME, sha256: 'a'.repeat(64), sizeBytes: 10 },
+          blobs: [],
+        }),
+      /rowCounts\.projects/,
+    );
+    const withCounts = validateBackupManifest({
+      version: 1,
+      createdAt: new Date().toISOString(),
+      schemaVersion: '0007',
+      appliedMigrations: ['0001', '0007'],
+      rowCounts: { projects: 2, assets: 3 },
+      database: { file: DATABASE_DUMP_FILENAME, sha256: 'a'.repeat(64), sizeBytes: 10 },
+      blobs: [],
+    });
+    assert.deepEqual(withCounts.rowCounts, { projects: 2, assets: 3 });
   });
   it('parses DATABASE_URL into PG* env vars without leaking credentials to argv', () => {
     const env = buildPgToolEnv('postgres://redcolumn:p%40ss%2Fword@db.internal:5433/reviewdb?sslmode=require', {
@@ -439,6 +462,17 @@ describe('admin lifecycle integration (Postgres)', { skip: !DATABASE_URL }, () =
     const badStreamReport = await runVerify({ pool: handle.pool, blobDir });
     assert.equal(badStreamReport.ok, false);
     assert.deepEqual(badStreamReport.nonMonotonicStreams, [streamId]);
+
+    // 5. Introduce a gap in event seq (1, 2, 4 with streams.seq = 4) -> fails continuity check
+    await handle.pool.query('UPDATE streams SET seq = 4 WHERE id = $1', [streamId]);
+    await handle.pool.query(
+      `INSERT INTO events (stream_id, seq, op_id, actor_id, op_type, entity_id, payload_json)
+       VALUES ($1, 4, $2, 'user-1', 'markup.patch', 'm-1', '{}'::jsonb)`,
+      [streamId, randomUUID()],
+    );
+    const gapReport = await runVerify({ pool: handle.pool, blobDir });
+    assert.equal(gapReport.ok, false);
+    assert.deepEqual(gapReport.nonMonotonicStreams, [streamId]);
   });
 
   it('backup and restore round-trip validates manifest, restores blobs, and passes verify', async () => {

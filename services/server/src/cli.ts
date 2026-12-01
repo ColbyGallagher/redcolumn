@@ -251,6 +251,11 @@ export async function runCli(argv: readonly string[], io: CliIo = DEFAULT_IO): P
       io.stdout(
         `Restored backup from ${fromDir} (schema=${manifest.schemaVersion ?? 'none'}, blobs=${manifest.blobs.length}, verified assets=${verification.assetsChecked})`,
       );
+      if (verification.migrations.pending.length > 0) {
+        io.stdout(
+          `Pending migrations (${verification.migrations.pending.length}): run 'redcolumn-admin migrate' before starting the server.`,
+        );
+      }
       return 0;
     }
 
