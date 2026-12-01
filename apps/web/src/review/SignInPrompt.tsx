@@ -4,6 +4,7 @@ import { describeSignOutFailure } from '../connect/authErrors';
 import type { ServerModeConfig } from '../connect/config';
 import { SignInForm } from '../connect/SignInForm';
 import '../connect/connect.css';
+import { desktop } from '../desktop/host';
 import type { ServerWorkspace } from './serverWorkspace';
 import { useServerWorkspace } from './useServerWorkspace';
 import './review.css';
@@ -19,15 +20,38 @@ export interface SignInPromptProps {
 export function SignInPrompt({ config, workspace, focusButton = false }: SignInPromptProps) {
   const { signOutFailed, needsServer } = useServerWorkspace(workspace);
   const [signingIn, setSigningIn] = useState(false);
+  const [desktopError, setDesktopError] = useState<string | null>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const desktopServers = desktop()?.servers;
+
   useEffect(() => {
     if (focusButton) button.current?.focus();
   }, [focusButton]);
+
+  const signInDesktop = async () => {
+    if (!desktopServers || signingIn) return;
+    setDesktopError(null);
+    setSigningIn(true);
+    try {
+      const result = await desktopServers.signIn(config.origin);
+      workspace.signedIn(result.user);
+    } catch (err) {
+      setDesktopError(err instanceof Error ? err.message : msg('Sign-in failed.'));
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
   return (
     <div className="server-projects-prompt">
       {signOutFailed && (
         <div className="connect-error" role="alert">
           {describeSignOutFailure()}
+        </div>
+      )}
+      {desktopError && (
+        <div className="connect-error" role="alert">
+          {desktopError}
         </div>
       )}
       {needsServer && (
@@ -36,14 +60,20 @@ export function SignInPrompt({ config, workspace, focusButton = false }: SignInP
         </div>
       )}
       <p>{msg('Sign in to see your server projects.')}</p>
-      {config.auth.local &&
+      {desktopServers ? (
+        <button ref={button} type="button" className="btn primary" disabled={signingIn} onClick={() => void signInDesktop()}>
+          {signingIn ? msg('Waiting for browser sign-in…') : msg('Sign in in browser')}
+        </button>
+      ) : (
+        config.auth.local &&
         (signingIn ? (
           <SignInForm workspace={workspace} autoFocus />
         ) : (
           <button ref={button} type="button" className="btn primary" onClick={() => setSigningIn(true)}>
             {msg('Sign in')}
           </button>
-        ))}
+        ))
+      )}
     </div>
   );
 }

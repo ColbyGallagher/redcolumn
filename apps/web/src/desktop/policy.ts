@@ -15,6 +15,10 @@ export interface ManagedPolicy {
   disableExcelSync: boolean;
   /** Command ids, or `prefix.*` for a group, to remove from menus, the ribbon, shortcuts, the palette and the MCP server. */
   disabledFeatures: string[];
+  /** Admin-configured review server origins, pre-populated and non-removable. */
+  presetServers: string[];
+  /** When non-null, users may only connect to review servers in this list. */
+  allowedServers: string[] | null;
   problems: string[];
 }
 
@@ -26,6 +30,8 @@ const NONE: ManagedPolicy = {
   disableMicrosoftSignIn: false,
   disableExcelSync: false,
   disabledFeatures: [],
+  presetServers: [],
+  allowedServers: null,
   problems: [],
 };
 
@@ -48,6 +54,8 @@ function sanitize(raw: unknown): ManagedPolicy {
     disableMicrosoftSignIn: flag('disableMicrosoftSignIn'),
     disableExcelSync: flag('disableExcelSync'),
     disabledFeatures: list('disabledFeatures'),
+    presetServers: list('presetServers'),
+    allowedServers: Array.isArray(p.allowedServers) ? list('allowedServers') : null,
     problems: list('problems'),
   };
 }
@@ -87,6 +95,8 @@ export function managedSummary(policy: ManagedPolicy = managedPolicy()): string[
   if (policy.disableMicrosoftSignIn) out.push('Microsoft sign-in and OneDrive');
   if (policy.disableExcelSync) out.push('Sync to Excel');
   if (policy.disabledFeatures.length) out.push(`${policy.disabledFeatures.length} command${policy.disabledFeatures.length === 1 ? '' : 's'} or command group${policy.disabledFeatures.length === 1 ? '' : 's'}`);
+  if (policy.allowedServers !== null)
+    out.push(policy.allowedServers.length ? `Review servers restricted to ${policy.allowedServers.length} allowed origin${policy.allowedServers.length === 1 ? '' : 's'}` : 'Review server connections');
   return out;
 }
 

@@ -1,5 +1,6 @@
 import { msg } from '@nb/i18n';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { desktop } from '../desktop/host';
 import { projectRoleLabel } from '../review/ProjectMembersPanel';
 import { serverWorkspace, type ServerWorkspace } from '../review/serverWorkspace';
 import { useServerWorkspace } from '../review/useServerWorkspace';
@@ -387,6 +388,23 @@ export function ConnectView({
     );
   }
 
+  const desktopServers = desktop()?.servers;
+
+  const handleDesktopSignIn = async () => {
+    if (!desktopServers) return;
+    setFormError(null);
+    setSubmitting(true);
+    try {
+      const result = await desktopServers.signIn(config.origin);
+      noteSignIn();
+      workspace.signedIn(result.user);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : msg('Sign-in failed.'));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   // 2. Sign-in view (when unauthenticated)
   if (!user) {
     return (
@@ -404,7 +422,25 @@ export function ConnectView({
             </div>
           )}
 
-          {config.auth.local && <SignInForm workspace={workspace} onSigningIn={noteSignIn} />}
+          {desktopServers ? (
+            <div className="connect-stack">
+              {formError && (
+                <div className="connect-error" role="alert">
+                  {formError}
+                </div>
+              )}
+              <button
+                type="button"
+                className="btn primary connect-submit"
+                disabled={submitting}
+                onClick={() => void handleDesktopSignIn()}
+              >
+                {submitting ? msg('Waiting for browser sign-in…') : msg('Sign in in browser')}
+              </button>
+            </div>
+          ) : (
+            config.auth.local && <SignInForm workspace={workspace} onSigningIn={noteSignIn} />
+          )}
 
           <div className="connect-divider">
             <span>{msg('Local files')}</span>

@@ -207,12 +207,14 @@ export class ServerWorkspace {
   private readonly documents = new Map<string, DocumentSummary[]>();
   private readonly openings = new Map<string, Promise<void>>();
   private readonly finishedInvites = new Set<string>();
-  private readonly fetchImpl: FetchLike;
+  private fetchImpl: FetchLike;
+  private customSignOut: (() => Promise<void>) | null = null;
+  private _origin: string | null = null;
   private readonly upload: typeof uploadPdf;
   private readonly channel: SessionChannel | null;
-  private readonly viewStore: ViewStore | null;
+  private viewStore: ViewStore | null;
   /** What is kept of the server's projects for when it cannot be reached. */
-  readonly offlineCache: OfflineCache | null;
+  offlineCache: OfflineCache | null;
   private lastContact: number | null = null;
   /** Changes when what the offline cache holds for anyone is dropped, so work begun before is not written after. */
   private cacheGeneration = 0;
@@ -246,6 +248,51 @@ export class ServerWorkspace {
   }
 
   readonly getSnapshot = (): WorkspaceState => this.state;
+
+  /** Active server origin (window.location.origin in browser mode, or the selected server in desktop mode). */
+  get origin(): string {
+    return this._origin ?? (typeof window !== 'undefined' ? window.location.origin : '');
+  }
+
+  /** True when connected to a remote review server from the desktop app via Bearer tokens. */
+  get isDesktopRemote(): boolean {
+    return this._origin !== null;
+  }
+
+  /**
+   * Switches this workspace to a desktop-configured remote server origin (or clears it back to local).
+   * Browser server mode never calls this.
+   */
+  configureDesktopServer(
+    options: { origin: string | null; fetchImpl?: FetchLike; signOut?: () => Promise<void> } | null,
+  ): void {
+    const nextOrigin = options?.origin ?? null;
+    const sameOrigin = this._origin === nextOrigin;
+    this.fetchImpl = options?.fetchImpl ?? defaultFetch;
+    this.customSignOut = options?.signOut ?? null;
+    if (sameOrigin && nextOrigin !== null) return;
+
+    this.epoch += 1;
+    this.checking = null;
+    this.stopRetrying();
+    this.putAway();
+    this.owner = null;
+    this.restored = false;
+    this.restoring = null;
+    this.leftHere.clear();
+    this.waitingUploads.clear();
+    this.expired = null;
+    this.lastContact = null;
+    this.cacheGeneration += 1;
+    this._origin = nextOrigin;
+    if (typeof window !== 'undefined') {
+      const storageOrigin = nextOrigin ?? window.location.origin;
+      this.viewStore = localViewStore(storageOrigin);
+      this.offlineCache = windowOfflineCacheFor(storageOrigin);
+    }
+    this.set({ ...START });
+    this.announce(null);
+  }
 
   readonly subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -502,7 +549,8 @@ export class ServerWorkspace {
     const was = this.userId;
     let confirmed = false;
     try {
-      await this.client.logout();
+      if (this.customSignOut) await this.customSignOut();
+      else await this.client.logout();
       confirmed = true;
     } finally {
       // Not when the server answered that the session is someone else's: theirs stays.
@@ -918,14 +966,19 @@ export class ServerWorkspace {
 }
 
 /** What is kept for when the server cannot be reached: this device's storage, sealed as a document's unsent changes are. */
-function windowOfflineCache(): OfflineCache | null {
+function windowOfflineCacheFor(origin: string): OfflineCache | null {
   if (typeof window === 'undefined' || typeof indexedDB === 'undefined') return null;
   // Loaded when first used, so a visit that never meets a server never loads or opens it.
   const sealer = {
     seal: async (bytes: Uint8Array) => (await import('../storage/localCrypto')).sealLocal(bytes),
     open: async (bytes: Uint8Array) => (await import('../storage/localCrypto')).openLocal(bytes),
   };
-  return new OfflineCache(window.location.origin, new IndexedDbCacheBackend(), sealer);
+  return new OfflineCache(origin, new IndexedDbCacheBackend(), sealer);
+}
+
+function windowOfflineCache(): OfflineCache | null {
+  if (typeof window === 'undefined') return null;
+  return windowOfflineCacheFor(window.location.origin);
 }
 
 function windowChannel(): SessionChannel | null {

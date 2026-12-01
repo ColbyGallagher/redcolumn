@@ -126,21 +126,40 @@ export function formatClearSessionCookie(name: string, options: { secure: boolea
   return parts.join('; ');
 }
 
-export function extractSessionToken(
-  headers: { cookie?: string | string[]; authorization?: string | string[] },
+export function extractCookieToken(
+  headers: { cookie?: string | string[] },
   cookieName: string,
 ): string | null {
   const cookieHeader = Array.isArray(headers.cookie) ? headers.cookie.join('; ') : headers.cookie;
   const cookies = parseCookies(cookieHeader);
   const fromCookie = cookies[cookieName];
   if (fromCookie && fromCookie.length > 0) return fromCookie;
+  return null;
+}
 
+export function extractBearerToken(
+  headers: { authorization?: string | string[] },
+): string | null {
   const authHeader = Array.isArray(headers.authorization) ? headers.authorization[0] : headers.authorization;
   if (authHeader) {
     const match = /^Bearer\s+([A-Za-z0-9_.-]+)$/i.exec(authHeader.trim());
     if (match?.[1]) return match[1];
   }
   return null;
+}
+
+export function extractSessionToken(
+  headers: { cookie?: string | string[]; authorization?: string | string[]; origin?: string | string[] },
+  cookieName: string,
+): string | null {
+  const origin = Array.isArray(headers.origin) ? headers.origin[0] : headers.origin;
+  // Cross-origin desktop requests authenticate strictly with Bearer tokens, never cookies.
+  if (origin === 'app://redcolumn') {
+    return extractBearerToken(headers);
+  }
+  const fromCookie = extractCookieToken(headers, cookieName);
+  if (fromCookie) return fromCookie;
+  return extractBearerToken(headers);
 }
 
 export async function createLocalUser(
@@ -217,6 +236,7 @@ export async function createSession(
   db: Kysely<Database>,
   userId: string,
   ttlMs: number,
+  options: { refreshFamilyId?: string | null } = {},
 ): Promise<{ sessionId: string; token: string; expiresAt: Date }> {
   const sessionId = randomUUID();
   const token = generateSessionToken();
@@ -229,6 +249,7 @@ export async function createSession(
       id: sessionId,
       user_id: userId,
       token_hash: tokenHash,
+      refresh_family_id: options.refreshFamilyId ?? null,
       expires_at: expiresAt,
       revoked_at: null,
     })
@@ -336,6 +357,13 @@ export async function resetLocalUserPassword(
       .where('user_id', '=', updated.id)
       .where('revoked_at', 'is', null)
       .returning('id')
+      .execute();
+
+    await trx
+      .updateTable('desktop_refresh_tokens')
+      .set({ revoked_at: now })
+      .where('user_id', '=', updated.id)
+      .where('revoked_at', 'is', null)
       .execute();
 
     return {

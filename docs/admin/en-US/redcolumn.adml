@@ -17,10 +17,20 @@
       <string id="DisableExcelSync_Help">Sync to Excel, which drives Excel on this computer, is removed.</string>
       <string id="DisabledFeatures">Turn off commands</string>
       <string id="DisabledFeatures_Help">Command IDs to remove from menus, the ribbon, the command palette, shortcuts and the MCP server, one per row. End an ID with .* to remove a group, for example takeoff.*. The list is in the help page Deploy to an organisation (for IT).</string>
+      <string id="PresetServers">Preset review servers</string>
+      <string id="PresetServers_Help">Review server origins (for example https://review.example.com) to pre-configure in the desktop app, one per row. Users cannot remove preset servers.</string>
+      <string id="AllowedServers">Allowed review servers</string>
+      <string id="AllowedServers_Help">Restricts desktop review server connections to the listed server origins (for example https://review.example.com), one per row. When enabled with no entries, all review server connections are blocked.</string>
     </stringTable>
     <presentationTable>
       <presentation id="DisabledFeatures">
         <listBox refId="DisabledFeaturesList">Command IDs</listBox>
+      </presentation>
+      <presentation id="PresetServers">
+        <listBox refId="PresetServersList">Server origins</listBox>
+      </presentation>
+      <presentation id="AllowedServers">
+        <listBox refId="AllowedServersList">Allowed server origins</listBox>
       </presentation>
     </presentationTable>
   </resources>

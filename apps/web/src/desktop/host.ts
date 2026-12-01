@@ -176,6 +176,50 @@ export interface RedcolumnDesktop {
   closeWindow?(): void;
   /** Sync to Excel on this computer. Windows only: absent on a Mac (apps/desktop/src/excel.ts). */
   excel?: DesktopExcel;
+  /** Review servers configured in the desktop app (apps/desktop/src/servers.ts). */
+  servers?: DesktopServersBridge;
+}
+
+export interface DesktopServerUser {
+  id: string;
+  email: string;
+  name: string;
+  role: 'user' | 'admin';
+  isAdmin: boolean;
+}
+
+export interface DesktopServerInfo {
+  origin: string;
+  preset: boolean;
+  signedIn: boolean;
+  user: DesktopServerUser | null;
+}
+
+export interface DesktopServersState {
+  servers: DesktopServerInfo[];
+  selectedOrigin: string | null;
+  managed: {
+    allowedServers: string[] | null;
+    presetServers: string[];
+    canAdd: boolean;
+  };
+}
+
+export interface DesktopAccessTokenResult {
+  accessToken: string;
+  expiresAt: number;
+  user: DesktopServerUser;
+}
+
+export interface DesktopServersBridge {
+  list(): Promise<DesktopServersState>;
+  add(origin: string): Promise<DesktopServersState>;
+  remove(origin: string): Promise<DesktopServersState>;
+  select(origin: string | null): Promise<DesktopServersState>;
+  signIn(origin: string): Promise<{ origin: string; user: DesktopServerUser }>;
+  signOut(origin: string): Promise<void>;
+  accessToken(origin: string, forceRefresh?: boolean): Promise<DesktopAccessTokenResult | null>;
+  reload(): Promise<void>;
 }
 
 /** A card driver: one of the common install paths found here, or a file picked in a native dialog. */

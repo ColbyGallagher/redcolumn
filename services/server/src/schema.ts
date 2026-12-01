@@ -41,10 +41,36 @@ export interface SessionsTable {
   id: string;
   user_id: string;
   token_hash: string;
+  refresh_family_id: string | null;
   created_at: Generated<Date>;
   expires_at: Date;
   revoked_at: Date | null;
   last_seen_at: Generated<Date>;
+}
+
+export interface DesktopAuthCodesTable {
+  id: string;
+  code_hash: string;
+  user_id: string;
+  redirect_uri: string;
+  code_challenge: string;
+  code_challenge_method: 'S256';
+  created_at: Generated<Date>;
+  expires_at: Date;
+  consumed_at: Date | null;
+}
+
+export interface DesktopRefreshTokensTable {
+  id: string;
+  family_id: string;
+  user_id: string;
+  token_hash: string;
+  device_name: string | null;
+  created_at: Generated<Date>;
+  expires_at: Date;
+  rotated_at: Date | null;
+  revoked_at: Date | null;
+  last_used_at: Date | null;
 }
 
 export interface StreamsTable {
@@ -596,6 +622,8 @@ export interface Database {
   schema_migrations: SchemaMigrationsTable;
   users: UsersTable;
   sessions: SessionsTable;
+  desktop_auth_codes: DesktopAuthCodesTable;
+  desktop_refresh_tokens: DesktopRefreshTokensTable;
   invites: InvitesTable;
   streams: StreamsTable;
   op_results: OpResultsTable;

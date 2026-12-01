@@ -98,11 +98,11 @@ async function signedIn(who: ServerUser = ADA, upload?: typeof uploadPdf) {
   return { server, workspace };
 }
 
-test('the Projects panel shows the server only on the web in server mode', () => {
+test('the Projects panel shows the server in server mode on both web and desktop', () => {
   assert.deepEqual(projectsTabSections({ serverMode: true, desktop: false }), { server: true, local: null });
   assert.deepEqual(projectsTabSections({ serverMode: false, desktop: false }), { server: false, local: 'desktop-only' });
   assert.deepEqual(projectsTabSections({ serverMode: false, desktop: true }), { server: false, local: 'projects' });
-  assert.deepEqual(projectsTabSections({ serverMode: true, desktop: true }), { server: false, local: 'projects' });
+  assert.deepEqual(projectsTabSections({ serverMode: true, desktop: true }), { server: true, local: 'projects' });
 });
 
 test('admins and reviewers may add documents; viewers and non-members may not', () => {

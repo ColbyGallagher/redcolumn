@@ -7,7 +7,6 @@ export interface ProjectsTabSections {
 }
 
 export function projectsTabSections({ serverMode, desktop }: { serverMode: boolean; desktop: boolean }): ProjectsTabSections {
-  // The desktop app has no way to reach a server, so it has no server section.
-  if (desktop) return { server: false, local: 'projects' };
+  if (desktop) return { server: serverMode, local: 'projects' };
   return serverMode ? { server: true, local: null } : { server: false, local: 'desktop-only' };
 }

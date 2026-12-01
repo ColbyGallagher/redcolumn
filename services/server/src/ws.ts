@@ -5,9 +5,10 @@ import { negotiateProtocol, SUPPORTED_PROTOCOL, type ProtocolRange } from '@nb/o
 import type { Kysely } from 'kysely';
 import type { Logger } from 'pino';
 import { WebSocket, WebSocketServer, type RawData } from 'ws';
-import { extractSessionToken, lookupSession, type SessionInfo } from './auth.ts';
+import { extractBearerToken, extractSessionToken, lookupSession, type SessionInfo } from './auth.ts';
 import { isOriginAllowed, type ServerConfig } from './config.ts';
 import type { Database } from './db.ts';
+import { DESKTOP_APP_ORIGIN } from './desktopAuth.ts';
 import type { SyncHub } from './syncHub.ts';
 
 export interface WsServerOptions {
@@ -59,6 +60,23 @@ function rawDataToBuffer(data: RawData): Buffer {
   return Buffer.from(data);
 }
 
+/** Subprotocol selected when desktop clients authenticate via Sec-WebSocket-Protocol. */
+export const WS_DESKTOP_SUBPROTOCOL = 'redcolumn.v1';
+const WS_BEARER_SUBPROTOCOL_RE = /^redcolumn-bearer\.([A-Za-z0-9_.-]+)$/;
+
+export function extractWsBearerToken(headers: IncomingMessage['headers']): string | null {
+  const fromHeader = extractBearerToken(headers);
+  if (fromHeader) return fromHeader;
+  const rawProto = headers['sec-websocket-protocol'];
+  const protoHeader = Array.isArray(rawProto) ? rawProto.join(',') : rawProto;
+  if (!protoHeader) return null;
+  for (const part of protoHeader.split(',')) {
+    const match = WS_BEARER_SUBPROTOCOL_RE.exec(part.trim());
+    if (match?.[1]) return match[1];
+  }
+  return null;
+}
+
 export function attachWebSocketServer(options: WsServerOptions): WsHandle {
   const { httpServer, config, db, hub, logger } = options;
 
@@ -66,6 +84,7 @@ export function attachWebSocketServer(options: WsServerOptions): WsHandle {
     noServer: true,
     // Room for the largest operation or batch with its frame, and always for a full open frame.
     maxPayload: Math.max(config.maxOpBytes + 16_384, config.maxBatchBytes + 16_384, MAX_OPEN_PENDING_IDS * 64),
+    handleProtocols: (protocols) => (protocols.has(WS_DESKTOP_SUBPROTOCOL) ? WS_DESKTOP_SUBPROTOCOL : false),
   });
 
   const alive = new WeakMap<WebSocket, boolean>();
@@ -258,16 +277,26 @@ export function attachWebSocketServer(options: WsServerOptions): WsHandle {
     }
 
     const origin = req.headers.origin;
-    if (!isOriginAllowed(origin, config.allowedOrigins, req.headers.host, { allowMissingOrigin: true })) {
-      logger.warn({ origin, host: req.headers.host }, 'Rejected WebSocket upgrade with disallowed origin');
-      writeHttpError(socket, 403, 'Forbidden');
-      return;
-    }
+    let token: string | null;
+    if (origin === DESKTOP_APP_ORIGIN) {
+      // Desktop renderer connects cross-origin using a Bearer access token (never cookies).
+      token = extractWsBearerToken(req.headers);
+      if (!token) {
+        writeHttpError(socket, 401, 'Unauthorized');
+        return;
+      }
+    } else {
+      if (!isOriginAllowed(origin, config.allowedOrigins, req.headers.host, { allowMissingOrigin: true })) {
+        logger.warn({ origin, host: req.headers.host }, 'Rejected WebSocket upgrade with disallowed origin');
+        writeHttpError(socket, 403, 'Forbidden');
+        return;
+      }
 
-    const token = extractSessionToken(req.headers, config.sessionCookieName);
-    if (!token) {
-      writeHttpError(socket, 401, 'Unauthorized');
-      return;
+      token = extractSessionToken(req.headers, config.sessionCookieName) ?? extractWsBearerToken(req.headers);
+      if (!token) {
+        writeHttpError(socket, 401, 'Unauthorized');
+        return;
+      }
     }
 
     lookupSession(db, token)

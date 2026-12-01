@@ -10,12 +10,18 @@ import {
   authenticateLocalUser,
   createSession,
   EXPECTED_USER_HEADER,
+  extractBearerToken,
   extractSessionToken,
   formatClearSessionCookie,
   formatSessionCookie,
   lookupSession,
   revokeSession,
 } from './auth.ts';
+import {
+  DESKTOP_APP_ORIGIN,
+  DESKTOP_PUBLIC_AUTH_PATHS,
+  registerDesktopAuthRoutes,
+} from './desktopAuth.ts';
 import { LocalDiskBlobStore, type BlobStore } from './blobStore.ts';
 import { InProcessBroadcaster, type Broadcaster } from './broadcaster.ts';
 import { isOriginAllowed, type ServerConfig } from './config.ts';
@@ -104,11 +110,45 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
     genReqId: () => randomUUID(),
   });
 
+  // Support HTML form submissions (e.g. POST /auth/desktop/authorize) without extra dependencies.
+  app.addContentTypeParser(
+    'application/x-www-form-urlencoded',
+    { parseAs: 'string' },
+    (_request, body, done) => {
+      try {
+        done(null, Object.fromEntries(new URLSearchParams(body as string)));
+      } catch (err) {
+        done(err instanceof Error ? err : new Error('Invalid form body'));
+      }
+    },
+  );
+
+  // CORS for the Electron desktop app origin (app://redcolumn). Desktop uses Bearer tokens
+  // with credentials omitted; Access-Control-Allow-Credentials is never set.
+  app.addHook('onRequest', async (request, reply) => {
+    if (request.headers.origin !== DESKTOP_APP_ORIGIN) return;
+    reply.header('Vary', 'Origin');
+    reply.header('Access-Control-Allow-Origin', DESKTOP_APP_ORIGIN);
+    if (request.method === 'OPTIONS') {
+      reply.header('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+      reply.header('Access-Control-Allow-Headers', `Authorization, Content-Type, ${EXPECTED_USER_HEADER}`);
+      reply.header('Access-Control-Max-Age', '600');
+      return reply.code(204).send();
+    }
+  });
+
   // Origin check for CSRF protection on state-changing HTTP requests.
   app.addHook('onRequest', async (request, reply) => {
     if (!STATE_CHANGING_METHODS.has(request.method)) return;
     const originHeader = request.headers.origin;
     if (originHeader !== undefined) {
+      if (originHeader === DESKTOP_APP_ORIGIN) {
+        const pathname = (request.raw.url ?? request.url).split('?')[0] ?? '/';
+        if (extractBearerToken(request.headers) !== null || DESKTOP_PUBLIC_AUTH_PATHS.has(pathname)) {
+          return;
+        }
+        return reply.code(403).send({ error: 'origin_not_allowed' });
+      }
       if (!isOriginAllowed(originHeader, config.allowedOrigins, request.headers.host)) {
         return reply.code(403).send({ error: 'origin_not_allowed' });
       }
@@ -328,6 +368,12 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
       }
       const data = await listAccessibleSessions(db, session.user);
       return reply.code(200).send(data);
+    });
+
+    registerDesktopAuthRoutes(auth, {
+      config,
+      db,
+      closeSession: (sessionId) => ws.closeSession(sessionId),
     });
 
     // A removed member stops receiving a project's documents at once.
