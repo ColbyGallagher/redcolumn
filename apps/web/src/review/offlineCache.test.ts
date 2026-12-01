@@ -116,6 +116,22 @@ test('signing out marks nobody as signed in before it deletes anything else', as
   assert.equal(await cache.whoWasSignedIn(), null);
 });
 
+test('signing out deletes the marker even when it cannot be read', async () => {
+  const backend = new Scripted();
+  const cache = new OfflineCache('https://rc.example', backend);
+  await cache.remember(user('ada'));
+  await cache.saveList('ada', list);
+  const get = backend.get.bind(backend);
+  backend.get = async (key) => {
+    if (key.endsWith('|who')) throw new Error('read refused');
+    return get(key);
+  };
+  await cache.forget('ada');
+  backend.get = get;
+  assert.equal(await cache.whoWasSignedIn(), null);
+  assert.equal(await cache.loadList('ada'), null);
+});
+
 test('when dropping another person copy fails, nobody is marked as signed in and theirs is not shown to the next', async () => {
   const backend = new Scripted();
   const cache = new OfflineCache('https://rc.example', backend);

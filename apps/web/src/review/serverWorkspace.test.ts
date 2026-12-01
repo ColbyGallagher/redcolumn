@@ -1183,6 +1183,23 @@ test('a copy too old to open is dropped once the server says the session is over
   }
 });
 
+test('a copy dated ahead of now, from a clock set back, is treated as expired', async () => {
+  const { server, make, advance, restore } = await agingWorkspace();
+  try {
+    await make().activate();
+    await settled();
+    server.reachable = false;
+    advance(-2 * DAY);
+    const back = make();
+    await back.activate();
+    await settled();
+    assert.equal(back.getSnapshot().phase, 'signed-out');
+    assert.equal(back.getSnapshot().needsServer, true);
+  } finally {
+    restore();
+  }
+});
+
 test('what the server confirms again restarts the count of days', async () => {
   const { server, make, advance, restore } = await agingWorkspace();
   try {

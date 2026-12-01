@@ -327,8 +327,8 @@ export class OfflineCache {
         } else evicted.push(other);
       }
       // The index never names a PDF that is not stored yet, so a crash leaves at most one stray file (see `sweep`).
-      await this.drop(userId, evicted, [entry, ...kept]);
       await this.writeIndex(userId, kept);
+      await this.drop(userId, evicted, [entry, ...kept]);
       const store = () => this.write(key, userId, new Uint8Array(bytes));
       try {
         await store();
@@ -336,8 +336,8 @@ export class OfflineCache {
         if (!isQuotaError(err)) throw err;
         const oldest = kept.pop();
         if (oldest) {
-          await this.drop(userId, [oldest], [entry, ...kept]);
           await this.writeIndex(userId, kept);
+          await this.drop(userId, [oldest], [entry, ...kept]);
         }
         try {
           await store();
@@ -408,8 +408,10 @@ export class OfflineCache {
   /** Drops everything kept for `userId`. Who was signed in goes first if it was them, so a crash partway leaves nothing an offline start would show. */
   forget(userId: string): Promise<void> {
     return this.queue(async () => {
-      const who = await this.read(this.whoKey(), null).catch(() => null);
-      if (who?.userId === userId) await this.backend.delete(this.whoKey());
+      // A marker that cannot be read cannot be shown to be someone else's, so it goes too.
+      let unreadable = false;
+      const who = await this.read(this.whoKey(), null).catch(() => ((unreadable = true), null));
+      if (unreadable || who?.userId === userId) await this.backend.delete(this.whoKey());
       const prefix = this.prefix(userId);
       for (const key of await this.backend.keys()) if (key.startsWith(prefix)) await this.backend.delete(key);
     });

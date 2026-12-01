@@ -93,6 +93,8 @@ export interface OfflineScope {
 
 /** How soon the server is tried again while it cannot be reached. */
 const RETRY_MS = 15_000;
+/** How far ahead of now a saved time may be before it is taken as a clock set back rather than drift. */
+const CLOCK_SKEW_MS = 5 * 60 * 1000;
 
 /** A request that got no answer: `fetch` itself failed, with no network or no server. Not an error thrown while handling an answer. */
 export class ServerUnreachable extends Error {
@@ -661,7 +663,10 @@ export class ServerWorkspace {
     }
     // Too long since the server last confirmed this person: nobody is shown their projects until it can be asked.
     // What the cache and their documents hold for them stays, for when they sign in again.
-    if (Date.now() - who.at > MAX_OFFLINE_AGE_MS) {
+    // A copy dated well ahead of now was saved under a clock that has since been set back, so its age
+    // cannot be trusted and it counts as expired too.
+    const age = Date.now() - who.at;
+    if (age > MAX_OFFLINE_AGE_MS || age < -CLOCK_SKEW_MS) {
       this.expired = who.data.id;
       this.set({ phase: 'signed-out', user: null, list: null, listing: false, listError: null, offline: null, needsServer: true });
       this.scheduleRetry();
