@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 export const LAYOUT_RESET_EVENT = 'nb:layout-reset';
 
 /** Per-section open/closed keys cleared by Reset Layout (the Library group keys live in storage/fileGroups.ts). */
-export const SECTION_KEYS = ['nb.library.recentsOpen', 'nb.measure.sections'] as const;
+export const SECTION_KEYS = ['nb.library.openFilesOpen', 'nb.library.recentsOpen', 'nb.measure.sections'] as const;
 
 /**
  * State kept in localStorage under `key` as JSON. `valid` decides whether a stored value is usable;

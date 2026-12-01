@@ -296,6 +296,8 @@ export interface Settings {
   numberFormat: string;
   /** Which part of a long document name the tabs cut short. */
   tabTruncation: 'start' | 'middle' | 'end';
+  /** Collapse a shared prefix across open tabs (at a delimiter boundary) so the differentiating part shows first. */
+  tabElideCommonPrefix: boolean;
   /** Library id of a document opened (in front) every time the app starts; '' for none. */
   startupFile: string;
   // General › Document
@@ -574,7 +576,8 @@ export const DEFAULT_SETTINGS: Settings = {
 
   uiLanguage: 'auto',
   numberFormat: 'auto',
-  tabTruncation: 'end',
+  tabTruncation: 'middle',
+  tabElideCommonPrefix: true,
   startupFile: '',
   documentRecovery: true,
   autosave: false,

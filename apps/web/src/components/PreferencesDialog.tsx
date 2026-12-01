@@ -421,6 +421,7 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
           ['middle', msg('Middle')],
           ['end', msg('End')],
         ])}
+        <C>{check('tabElideCommonPrefix', msg('Elide Common Prefix in Tabs'))}</C>
         <C>{check('crosshair', msg('Show Full-Screen Crosshair'))}</C>
         {select('geoFormat', msg('Map Coordinates'), [
           ['decimal', msg('Decimal Degrees')],

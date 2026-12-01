@@ -381,7 +381,7 @@ msgstr "Sens horaire"
 msgid "Clockwise 90°"
 msgstr "Sens horaire 90°"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/CadReportBar.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/CompareResultsPanel.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/InstallDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SpellCheckDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/UndoHistoryDialog.tsx apps/web/src/components/VisualSearchPanel.tsx apps/web/src/components/WhatsNewDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/CadReportBar.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/CompareResultsPanel.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/InstallDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/Library.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SpellCheckDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/UndoHistoryDialog.tsx apps/web/src/components/VisualSearchPanel.tsx apps/web/src/components/WhatsNewDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/takeoff/PortalDialog.tsx
 msgid "Close"
 msgstr "Fermer"
 
@@ -2287,7 +2287,7 @@ msgstr "Dissocier"
 msgid "Unlock"
 msgstr "Déverrouiller"
 
-#: apps/web/src/App.tsx apps/web/src/components/PreferencesDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/components/Library.tsx apps/web/src/components/PreferencesDialog.tsx
 msgid "Unsaved changes"
 msgstr "Modifications non enregistrées"
 
@@ -9542,6 +9542,10 @@ msgstr "Nom du groupe"
 msgid "Group options"
 msgstr "Options du groupe"
 
+#: apps/web/src/components/Library.tsx apps/web/src/components/sessions/AccessEditor.tsx
+msgid "Groups"
+msgstr "Groupes"
+
 #: apps/web/src/components/Library.tsx
 msgid "IFC"
 msgstr ""
@@ -9567,12 +9571,20 @@ msgid "No files match."
 msgstr "Aucun fichier ne correspond."
 
 #: apps/web/src/components/Library.tsx
+msgid "No open files."
+msgstr ""
+
+#: apps/web/src/components/Library.tsx
 msgid "No recent files. Type in Filter files to find any file on this device."
 msgstr "Aucun fichier récent. Saisissez dans Filtrer les fichiers pour trouver n’importe quel fichier de cet appareil."
 
 #: apps/web/src/components/Library.tsx
 msgid "Open All ({count})"
 msgstr "Tout ouvrir ({count})"
+
+#: apps/web/src/components/Library.tsx
+msgid "Open Files"
+msgstr ""
 
 #: apps/web/src/components/Library.tsx
 msgid "Opened PDFs are kept here for offline use."
@@ -11999,6 +12011,10 @@ msgstr "Numéro de plan"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Draws with its style"
 msgstr "Dessine avec son style"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Elide Common Prefix in Tabs"
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Ellipse Mode"
@@ -20021,10 +20037,6 @@ msgstr "Par défaut ({access})"
 #: apps/web/src/components/sessions/AccessEditor.tsx
 msgid "From groups ({access})"
 msgstr "Selon les groupes ({access})"
-
-#: apps/web/src/components/sessions/AccessEditor.tsx
-msgid "Groups"
-msgstr "Groupes"
 
 #: apps/web/src/components/sessions/AccessEditor.tsx
 msgid "Groups give several people the same access, e.g. “Reviewers” who can only view."
