@@ -136,7 +136,7 @@ test.describe('view', () => {
     await expect.poll(async () => (await app.view()).rotation).toBe(1);
     const tabs = app.page.getByRole('tablist', { name: 'Documents', exact: true }).getByRole('tab');
     // The other open document is not turned with it.
-    await tabs.filter({ hasText: /^plan\.pdf/ }).click();
+    await tabs.filter({ has: app.page.locator('.name', { hasText: /^plan$/ }) }).click();
     await expect.poll(async () => (await app.documents()).find((d) => d.active)?.name).toMatch(/^plan\.pdf/);
     expect((await app.view()).rotation).toBe(0);
     // And the turned one is still turned when it comes back to the front.
