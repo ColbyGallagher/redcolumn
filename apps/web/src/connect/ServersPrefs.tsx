@@ -2,6 +2,7 @@ import { msg } from '@nb/i18n';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { desktop, type DesktopServersState } from '../desktop/host';
 import { MANAGED_NOTE } from '../desktop/policy';
+import { serverWorkspace } from '../review/serverWorkspace';
 import { notifyDesktopServerChanged } from './desktopServer';
 import './connect.css';
 
@@ -16,7 +17,7 @@ export function ServersPrefs() {
   const [urlInput, setUrlInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [needsReload, setNeedsReload] = useState(false);
+  const [pendingReloadOrigins, setPendingReloadOrigins] = useState<ReadonlySet<string>>(() => new Set());
 
   const refresh = useCallback(async () => {
     if (!bridge) return;
@@ -40,6 +41,7 @@ export function ServersPrefs() {
   }
 
   const allBlocked = state.managed.allowedServers !== null && state.managed.allowedServers.length === 0;
+  const needsReload = pendingReloadOrigins.size > 0;
 
   const handleAdd = async (e: FormEvent) => {
     e.preventDefault();
@@ -48,10 +50,14 @@ export function ServersPrefs() {
     setBusy(true);
     setError(null);
     try {
+      const existing = new Set(state.servers.map((s) => s.origin));
       const next = await bridge.add(raw);
       setState(next);
       setUrlInput('');
-      setNeedsReload(true);
+      const added = next.servers.map((s) => s.origin).filter((origin) => !existing.has(origin));
+      if (added.length > 0) {
+        setPendingReloadOrigins((prev) => new Set([...prev, ...added]));
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : msg('Could not add server.'));
     } finally {
@@ -95,12 +101,12 @@ export function ServersPrefs() {
     setBusy(true);
     setError(null);
     try {
-      await bridge.signOut(origin);
-      const next = await bridge.list();
-      setState(next);
-      if (next.selectedOrigin === origin) {
-        notifyDesktopServerChanged(next.selectedOrigin);
+      if (state.selectedOrigin === origin) {
+        await serverWorkspace.signOut();
+      } else {
+        await bridge.signOut(origin);
       }
+      setState(await bridge.list());
     } catch (err) {
       setError(err instanceof Error ? err.message : msg('Could not sign out.'));
     } finally {
@@ -116,6 +122,12 @@ export function ServersPrefs() {
       const wasSelected = state.selectedOrigin === origin;
       const next = await bridge.remove(origin);
       setState(next);
+      setPendingReloadOrigins((prev) => {
+        if (!prev.has(origin)) return prev;
+        const copy = new Set(prev);
+        copy.delete(origin);
+        return copy;
+      });
       if (wasSelected) {
         notifyDesktopServerChanged(next.selectedOrigin);
       }
@@ -161,6 +173,7 @@ export function ServersPrefs() {
         <ul className="servers-prefs-list">
           {state.servers.map((server) => {
             const active = state.selectedOrigin === server.origin;
+            const awaitingReload = pendingReloadOrigins.has(server.origin);
             return (
               <li key={server.origin} className={`servers-prefs-item${active ? ' active' : ''}`}>
                 <div className="servers-prefs-meta">
@@ -170,9 +183,11 @@ export function ServersPrefs() {
                     {server.preset && <span className="connect-badge">{msg('Managed')}</span>}
                   </div>
                   <div className="pref-note">
-                    {server.signedIn && server.user
-                      ? msg('Signed in as {name} ({email})', { name: server.user.name, email: server.user.email })
-                      : msg('Signed out')}
+                    {awaitingReload
+                      ? msg('Reload required before connecting. Choose Reload now above.')
+                      : server.signedIn && server.user
+                        ? msg('Signed in as {name} ({email})', { name: server.user.name, email: server.user.email })
+                        : msg('Signed out')}
                   </div>
                 </div>
                 <div className="servers-prefs-actions">
@@ -181,7 +196,12 @@ export function ServersPrefs() {
                       {msg('Disconnect')}
                     </button>
                   ) : (
-                    <button type="button" className="btn small" disabled={busy} onClick={() => void handleSelect(server.origin)}>
+                    <button
+                      type="button"
+                      className="btn small"
+                      disabled={busy || awaitingReload}
+                      onClick={() => void handleSelect(server.origin)}
+                    >
                       {msg('Connect')}
                     </button>
                   )}
@@ -190,7 +210,12 @@ export function ServersPrefs() {
                       {msg('Sign out')}
                     </button>
                   ) : (
-                    <button type="button" className="btn small primary" disabled={busy} onClick={() => void handleSignIn(server.origin)}>
+                    <button
+                      type="button"
+                      className="btn small primary"
+                      disabled={busy || awaitingReload}
+                      onClick={() => void handleSignIn(server.origin)}
+                    >
                       {msg('Sign in')}
                     </button>
                   )}

@@ -141,20 +141,23 @@ describe('desktopAuth Postgres integration', { skip: !DATABASE_URL }, () => {
     const state = 'state-xyz-123';
     const { verifier, challenge } = makePkce();
 
-    // 1. Unauthenticated GET /auth/desktop/authorize renders sign-in page (no redirect).
+    // 1. Unauthenticated GET /auth/desktop/authorize renders sign-in page (no redirect)
+    // and allows form-action redirect to the validated loopback origin.
     const getRes = await server.app.inject({
       method: 'GET',
       url: `/auth/desktop/authorize?redirect_uri=${encodeURIComponent(redirectUri)}&code_challenge=${challenge}&code_challenge_method=S256&state=${state}`,
     });
     assert.equal(getRes.statusCode, 200);
     assert.match(getRes.body, /Sign in to redcolumn Desktop/);
+    assert.match(String(getRes.headers['content-security-policy']), /form-action 'self' http:\/\/127\.0\.0\.1:54321/);
 
-    // Invalid redirect_uri is rejected with 400 (never redirects).
+    // Invalid redirect_uri is rejected with 400 (never redirects) and form-action 'none'.
     const badRedirectRes = await server.app.inject({
       method: 'GET',
       url: `/auth/desktop/authorize?redirect_uri=${encodeURIComponent('https://evil.example/cb')}&code_challenge=${challenge}&code_challenge_method=S256&state=${state}`,
     });
     assert.equal(badRedirectRes.statusCode, 400);
+    assert.match(String(badRedirectRes.headers['content-security-policy']), /form-action 'none'/);
 
     // 2. POST /auth/desktop/authorize with credentials issues a single-use code & redirects to loopback.
     const postRes = await server.app.inject({
@@ -217,6 +220,7 @@ describe('desktopAuth Postgres integration', { skip: !DATABASE_URL }, () => {
     assert.equal(preflightRes.statusCode, 204);
     assert.equal(preflightRes.headers['access-control-allow-origin'], DESKTOP_APP_ORIGIN);
     assert.equal(preflightRes.headers['access-control-allow-credentials'], undefined);
+    assert.match(String(preflightRes.headers['access-control-allow-headers']), /X-Upload-Offset/);
 
     const meRes = await server.app.inject({
       method: 'GET',

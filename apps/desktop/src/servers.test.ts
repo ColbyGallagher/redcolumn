@@ -154,3 +154,81 @@ test('DesktopServers persists servers, enforces managed policy, and encrypts ref
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+test('signOut during an in-flight refresh does not restore rotated tokens', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'rc-servers-race-'));
+  try {
+    let releaseRefresh!: () => void;
+    let resolveRefreshStarted!: () => void;
+    const refreshStarted = new Promise<void>((resolve) => {
+      resolveRefreshStarted = resolve;
+    });
+    const refreshGate = new Promise<void>((resolve) => {
+      releaseRefresh = resolve;
+    });
+
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.endsWith('/api/auth/desktop/token')) {
+        return new Response(
+          JSON.stringify({
+            access_token: 'access-1',
+            token_type: 'Bearer',
+            expires_in: 900,
+            refresh_token: 'refresh-1',
+            user: { id: 'u1', email: 'alex@example.test', name: 'Alex', role: 'user', isAdmin: false },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url.endsWith('/api/auth/desktop/refresh')) {
+        resolveRefreshStarted();
+        await refreshGate;
+        return new Response(
+          JSON.stringify({
+            access_token: 'access-stale',
+            token_type: 'Bearer',
+            expires_in: 900,
+            refresh_token: 'refresh-stale',
+            user: { id: 'u1', email: 'alex@example.test', name: 'Alex', role: 'user', isAdmin: false },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url.endsWith('/api/auth/desktop/logout')) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response('Not found', { status: 404 });
+    };
+
+    const servers = new DesktopServers({
+      dir,
+      policy: { presetServers: [], allowedServers: null },
+      cipher: fakeCipher(true),
+      openExternal: async () => undefined,
+      fetchImpl: mockFetch,
+      listen: async () => ({
+        redirectUri: 'http://127.0.0.1:54321',
+        code: Promise.resolve('code-1'),
+        close: () => undefined,
+      }),
+    });
+
+    await servers.load();
+    await servers.add('https://review.example.com');
+    await servers.signIn('https://review.example.com');
+
+    // Start a forced refresh, wait until it is in flight, then sign out before it resolves.
+    const refreshPromise = servers.getAccessToken('https://review.example.com', { forceRefresh: true });
+    await refreshStarted;
+    await servers.signOut('https://review.example.com');
+    releaseRefresh();
+
+    const refreshed = await refreshPromise;
+    assert.equal(refreshed, null);
+    assert.equal(await servers.getAccessToken('https://review.example.com'), null);
+    assert.equal(servers.list().servers[0]?.signedIn, false);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});

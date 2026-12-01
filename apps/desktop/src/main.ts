@@ -382,7 +382,9 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   handle('servers:access-token', (origin, forceRefresh) => servers.getAccessToken(str(origin), { forceRefresh: forceRefresh === true }));
   ipcMain.handle('servers:reload', (event) => {
     if (!windows.has(event.sender) || !fromApp(event)) throw new Error('Denied');
-    event.sender.reload();
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.reload();
+    }
   });
 
   // The endpoint file is shared with the person's running app, so a smoke run keeps its own.

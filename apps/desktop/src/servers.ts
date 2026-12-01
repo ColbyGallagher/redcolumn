@@ -451,9 +451,11 @@ export class DesktopServers {
     }
 
     if (res.status === 401 || res.status === 400 || res.status === 403) {
-      this.refreshTokens.delete(origin);
-      this.accessTokens.delete(origin);
-      await this.saveTokens().catch(() => undefined);
+      if (this.refreshTokens.get(origin)?.refreshToken === stored.refreshToken) {
+        this.refreshTokens.delete(origin);
+        this.accessTokens.delete(origin);
+        await this.saveTokens().catch(() => undefined);
+      }
       return null;
     }
 
@@ -468,6 +470,11 @@ export class DesktopServers {
     const expiresIn = typeof body.expires_in === 'number' && body.expires_in > 0 ? body.expires_in : 900;
     const user = isServerUser(body.user) ? body.user : stored.user;
     if (!accessToken || !nextRefresh) return null;
+
+    // Guard against a concurrent signOut() or fresh signIn() while the refresh was in flight.
+    if (this.refreshTokens.get(origin)?.refreshToken !== stored.refreshToken) {
+      return null;
+    }
 
     const expiresAt = this.now() + expiresIn * 1000;
     this.refreshTokens.set(origin, { refreshToken: nextRefresh, user });

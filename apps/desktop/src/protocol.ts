@@ -59,9 +59,18 @@ export function registerAppProtocol(getServerOrigins: () => readonly string[] = 
     if (url.hostname !== 'redcolumn') return new Response('Not found', { status: 404 });
     const pathname = url.pathname === '/' ? '/index.html' : url.pathname;
     const file = pathname.startsWith(SEMANTIC) ? fileFor(semanticRoot(), pathname.slice(SEMANTIC.length)) : fileFor(webRoot(), pathname);
-    if (!file || !fs.existsSync(file) || !fs.statSync(file).isFile()) return new Response('Not found', { status: 404 });
+    if (!file) return new Response('Not found', { status: 404 });
     if (pathname === '/index.html') {
-      const html = fs.readFileSync(file, 'utf8');
+      let html: string;
+      try {
+        html = await fs.promises.readFile(file, 'utf8');
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        if (code === 'ENOENT' || code === 'EISDIR' || code === 'ENOTDIR') {
+          return new Response('Not found', { status: 404 });
+        }
+        throw err;
+      }
       const rewritten = rewriteIndexCsp(html, getServerOrigins());
       return withSecurityHeaders(
         new Response(rewritten, {
@@ -70,6 +79,7 @@ export function registerAppProtocol(getServerOrigins: () => readonly string[] = 
         }),
       );
     }
+    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return new Response('Not found', { status: 404 });
     return withSecurityHeaders(await net.fetch(pathToFileURL(file).href));
   });
 }

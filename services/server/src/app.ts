@@ -131,7 +131,7 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
     reply.header('Access-Control-Allow-Origin', DESKTOP_APP_ORIGIN);
     if (request.method === 'OPTIONS') {
       reply.header('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-      reply.header('Access-Control-Allow-Headers', `Authorization, Content-Type, ${EXPECTED_USER_HEADER}`);
+      reply.header('Access-Control-Allow-Headers', `Authorization, Content-Type, ${EXPECTED_USER_HEADER}, X-Upload-Offset`);
       reply.header('Access-Control-Max-Age', '600');
       return reply.code(204).send();
     }

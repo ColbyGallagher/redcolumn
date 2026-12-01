@@ -433,13 +433,14 @@ function escapeHtml(text: string): string {
   });
 }
 
-function setAuthPageHeaders(reply: FastifyReply): void {
+function setAuthPageHeaders(reply: FastifyReply, redirectOrigin?: string): void {
+  const formAction = redirectOrigin ? `'self' ${redirectOrigin}` : "'none'";
   reply.header('Cache-Control', 'no-store');
   reply.header('X-Frame-Options', 'DENY');
   reply.header('Referrer-Policy', 'no-referrer');
   reply.header(
     'Content-Security-Policy',
-    "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+    `default-src 'none'; style-src 'unsafe-inline'; form-action ${formAction}; frame-ancestors 'none'; base-uri 'none'`,
   );
   reply.header('Content-Type', 'text/html; charset=utf-8');
 }
@@ -577,7 +578,7 @@ export function registerDesktopAuthRoutes(
         return reply.redirect(buildLoopbackRedirect(params.redirectUri, { code, state: params.state }));
       }
 
-      setAuthPageHeaders(reply);
+      setAuthPageHeaders(reply, new URL(params.redirectUri).origin);
       return reply.code(200).send(renderDesktopSignInPage(params));
     },
   );
@@ -606,10 +607,11 @@ export function registerDesktopAuthRoutes(
       let user: UserProfile | null = existing?.user ?? null;
 
       if (!user) {
+        const redirectOrigin = new URL(params.redirectUri).origin;
         const email = typeof body.email === 'string' ? body.email : '';
         const password = typeof body.password === 'string' ? body.password : '';
         if (!email || !password) {
-          setAuthPageHeaders(reply);
+          setAuthPageHeaders(reply, redirectOrigin);
           return reply.code(400).send(
             renderDesktopSignInPage({
               ...params,
@@ -621,7 +623,7 @@ export function registerDesktopAuthRoutes(
 
         user = await authenticateLocalUser(db, email, password);
         if (!user) {
-          setAuthPageHeaders(reply);
+          setAuthPageHeaders(reply, redirectOrigin);
           return reply.code(401).send(
             renderDesktopSignInPage({
               ...params,
@@ -738,6 +740,15 @@ export function registerDesktopAuthRoutes(
 
   app.post<{ Body: { refresh_token?: unknown } }>(
     '/api/auth/desktop/logout',
+    {
+      config: {
+        rateLimit: {
+          max: config.loginRateLimitMax * 4,
+          timeWindow: config.loginRateLimitWindowMs,
+          keyGenerator: (request) => request.ip,
+        },
+      },
+    },
     async (request, reply) => {
       reply.header('Cache-Control', 'no-store');
       const refreshToken = typeof request.body?.refresh_token === 'string' ? request.body.refresh_token : null;
