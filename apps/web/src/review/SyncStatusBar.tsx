@@ -12,16 +12,19 @@ export interface SyncStatusBarProps {
   pageIndex: number;
   /** The one markup selected, whose history can be shown alone. */
   selectedMarkupId?: string | null;
+  /** Exports the open server document as a Bluebeam-compatible PDF with projected markups. */
+  onExportBluebeamPdf?: () => Promise<void> | void;
 }
 
 /** Whether changes are saved on the server, who else is here, and anything that was not saved. */
-export function SyncStatusBar({ doc, pageIndex, selectedMarkupId = null }: SyncStatusBarProps) {
+export function SyncStatusBar({ doc, pageIndex, selectedMarkupId = null, onExportBluebeamPdf }: SyncStatusBarProps) {
   useSyncExternalStore(
     (listener) => doc.subscribeStatus(listener),
     () => doc.statusVersion,
   );
   const [showRejected, setShowRejected] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
   useEffect(() => doc.setViewedPage(pageIndex), [doc, pageIndex]);
 
   const { connection, pendingCount, inbox } = doc.sync;
@@ -54,6 +57,20 @@ export function SyncStatusBar({ doc, pageIndex, selectedMarkupId = null }: SyncS
         <button type="button" className="btn small sync-history-toggle" aria-expanded={showHistory} onClick={() => setShowHistory((v) => !v)}>
           {msg('History')}
         </button>
+        {onExportBluebeamPdf && (
+          <button
+            type="button"
+            className="btn small"
+            disabled={exportingPdf}
+            title={msg('Export Bluebeam-compatible PDF with markups')}
+            onClick={() => {
+              setExportingPdf(true);
+              void Promise.resolve(onExportBluebeamPdf()).finally(() => setExportingPdf(false));
+            }}
+          >
+            {exportingPdf ? msg('Exporting…') : msg('Export PDF')}
+          </button>
+        )}
         {inbox.length > 0 && (
           <button type="button" className="btn small sync-rejected-toggle" aria-expanded={showRejected} onClick={() => setShowRejected((v) => !v)}>
             {msg('{count, plural, one {# change not saved} other {# changes not saved}}', { count: inbox.length })}

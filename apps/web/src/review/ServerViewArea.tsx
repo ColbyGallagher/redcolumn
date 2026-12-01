@@ -2,6 +2,7 @@ import { msg } from '@nb/i18n';
 import { useEffect, useId, useRef, type KeyboardEvent } from 'react';
 import type { ServerModeConfig } from '../connect/config';
 import '../connect/connect.css';
+import type { RegisterTemplate } from '../sheetsync/register';
 import type { RevisionTarget } from './documentsApi';
 import { OfflineNotice } from './OfflineNotice';
 import { ProjectHome } from './ProjectHome';
@@ -19,6 +20,7 @@ export interface ServerViewAreaProps {
   view: ServerView;
   tabbedFileIds: readonly string[];
   onOpenRevision: (target: RevisionTarget) => Promise<void> | void;
+  registerTemplates?: readonly RegisterTemplate[];
   workspace?: ServerWorkspace;
 }
 
@@ -33,7 +35,7 @@ const keepPageKeys = (e: KeyboardEvent) => {
  * The overview or a project's view, where documents are otherwise shown. It takes the focus as it
  * appears, so the keyboard carries on from here.
  */
-export function ServerViewArea({ config, view, tabbedFileIds, onOpenRevision, workspace = serverWorkspace }: ServerViewAreaProps) {
+export function ServerViewArea({ config, view, tabbedFileIds, onOpenRevision, registerTemplates = [], workspace = serverWorkspace }: ServerViewAreaProps) {
   const { phase, user, list } = useServerWorkspace(workspace);
   const headingId = useId();
   const area = useRef<HTMLElement>(null);
@@ -60,6 +62,7 @@ export function ServerViewArea({ config, view, tabbedFileIds, onOpenRevision, wo
               projectId={view.projectId}
               tabbedFileIds={tabbedFileIds}
               onOpenRevision={onOpenRevision}
+              registerTemplates={registerTemplates}
               headingId={headingId}
             />
           )

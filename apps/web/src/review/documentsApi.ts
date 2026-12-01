@@ -25,6 +25,10 @@ export interface RevisionTarget {
   projectId: string;
   documentId: string;
   revisionId: string;
+  /** Optional 0-based page index to jump to after opening. */
+  pageIndex?: number;
+  /** Optional markup id to select after opening. */
+  markupId?: string;
 }
 
 /** A server revision's tab id: never a library file's. */

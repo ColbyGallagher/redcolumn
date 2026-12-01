@@ -669,7 +669,7 @@ msgstr "Ancrer {panel} à gauche"
 msgid "Dock {panel} on the Right"
 msgstr "Ancrer {panel} à droite"
 
-#: apps/web/src/App.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/Ribbon.tsx
+#: apps/web/src/App.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/review/ProjectRegisterPanel.tsx
 msgid "Document"
 msgstr "Document"
 
@@ -764,6 +764,10 @@ msgstr "Exporter les pages"
 #: apps/web/src/App.tsx
 msgid "Export failed: {error}"
 msgstr "L’exportation a échoué : {error}"
+
+#: apps/web/src/App.tsx
+msgid "Exporting PDF failed: {value}"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Exporting markups failed: {value}"
@@ -1298,7 +1302,7 @@ msgstr "Hors ligne : votre copie de {name} (révision {rev}) a été ouverte ;
 msgid "OneDrive, Apps/redcolumn/{folder}"
 msgstr "OneDrive, Apps/redcolumn/{folder}"
 
-#: apps/web/src/App.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/Library.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/desktop/mainStrings.ts apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/serverText.ts
+#: apps/web/src/App.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/Library.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/desktop/mainStrings.ts apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/projectRegister.ts apps/web/src/review/serverText.ts
 msgid "Open"
 msgstr "Ouvrir"
 
@@ -2339,7 +2343,7 @@ msgstr "Vos marquages sont signés avec ce nom. Vous pourrez le modifier plus ta
 msgid "Your name"
 msgstr "Votre nom"
 
-#: apps/web/src/App.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/openRevision.ts
+#: apps/web/src/App.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/openRevision.ts
 msgid "Your session has expired. Please sign in again."
 msgstr ""
 
@@ -4056,7 +4060,7 @@ msgstr "Remplace {lines, plural, one {# ligne de raccord} other {# lignes de rac
 msgid "Replaces {lines, plural, one {# match line} other {# match lines}} on {sheets, plural, one {# sheet} other {# sheets}} of {name}"
 msgstr "Remplace {lines, plural, one {# ligne de raccord} other {# lignes de raccord}} sur {sheets, plural, one {# feuille} other {# feuilles}} de {name}"
 
-#: apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SheetScaleReview.tsx
+#: apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/review/ProjectRegisterPanel.tsx
 msgid "Sheet"
 msgstr "Feuille"
 
@@ -5718,7 +5722,7 @@ msgstr "Clôture"
 msgid "Close-out · {docName}"
 msgstr "Clôture · {docName}"
 
-#: apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/review/serverText.ts
+#: apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/serverText.ts
 msgid "Closed"
 msgstr "Clos"
 
@@ -5986,7 +5990,7 @@ msgstr "Aucune colonne nommée [{missing}]"
 msgid "No custom columns yet. Add one below."
 msgstr "Aucune colonne personnalisée pour l’instant. Ajoutez-en une ci-dessous."
 
-#: apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/RegisterDialogs.tsx
+#: apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/review/ProjectRegisterPanel.tsx
 msgid "No status"
 msgstr "Aucun statut"
 
@@ -6186,7 +6190,7 @@ msgstr "Aucune commande correspondante"
 msgid "Search commands"
 msgstr "Rechercher des commandes"
 
-#: apps/web/src/components/CommentDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolChest.tsx apps/web/src/components/sessions/AccessEditor.tsx
+#: apps/web/src/components/CommentDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolChest.tsx apps/web/src/components/sessions/AccessEditor.tsx apps/web/src/review/ProjectRegisterPanel.tsx
 msgid "Comment"
 msgstr "Commentaire"
 
@@ -6246,7 +6250,7 @@ msgstr "Lecture des fichiers…"
 msgid "Reading files… {done} of {total}"
 msgstr "Lecture des fichiers… {done} sur {total}"
 
-#: apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/studio/chrome.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx
+#: apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/studio/chrome.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ProjectsOverview.tsx
 msgid "Refresh"
 msgstr "Actualiser"
 
@@ -6254,7 +6258,7 @@ msgstr "Actualiser"
 msgid "Resolved (any status)"
 msgstr "Résolu (tout statut)"
 
-#: apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/sheets/standardsWizard.ts
+#: apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/sheets/standardsWizard.ts
 msgid "Status"
 msgstr "Statut"
 
@@ -7418,7 +7422,7 @@ msgstr "Application"
 msgid "Assembling pages"
 msgstr "Assemblage de pages"
 
-#: apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/PropertiesPanel.tsx
+#: apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx
 msgid "Author"
 msgstr "Auteur"
 
@@ -7486,7 +7490,7 @@ msgstr "Sécurité"
 msgid "Size"
 msgstr "Taille"
 
-#: apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/ToolBar.tsx apps/web/src/components/ToolChest.tsx apps/web/src/takeoff/reports.ts
+#: apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/ToolBar.tsx apps/web/src/components/ToolChest.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/takeoff/reports.ts
 msgid "Subject"
 msgstr "Objet"
 
@@ -10578,7 +10582,7 @@ msgstr "Fenêtres de vue"
 msgid "Y scale preset"
 msgstr "Préréglage d’échelle Y"
 
-#: apps/web/src/components/MeasurementsPanel.tsx
+#: apps/web/src/components/MeasurementsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx
 msgid "p. {page}"
 msgstr "p. {page}"
 
@@ -14742,7 +14746,7 @@ msgstr "Exporter le registre des commentaires"
 msgid "Export comment register"
 msgstr "Exporter le registre des commentaires"
 
-#: apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx
+#: apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/SyncStatusBar.tsx
 msgid "Exporting…"
 msgstr "Exportation…"
 
@@ -19110,7 +19114,7 @@ msgstr "Couleur de remplissage de la zone de texte : l’arrière-plan de la zo
 msgid "Text style"
 msgstr "Style du texte"
 
-#: apps/web/src/components/ToolBar.tsx
+#: apps/web/src/components/ToolBar.tsx apps/web/src/review/ProjectRegisterPanel.tsx
 msgid "Tick"
 msgstr "Coche"
 
@@ -20768,7 +20772,7 @@ msgstr "Supprimer le cadre ignoré"
 msgid "Resize the instructions"
 msgstr "Redimensionner les instructions"
 
-#: apps/web/src/components/standardsWizard/StandardsWizard.tsx
+#: apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/review/ProjectRegisterPanel.tsx
 msgid "Rev"
 msgstr "Rév"
 
@@ -21164,7 +21168,7 @@ msgstr ""
 msgid "An account with this email already exists. Sign in to accept the invitation."
 msgstr ""
 
-#: apps/web/src/connect/authErrors.ts apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/ServerViewArea.tsx apps/web/src/review/serverText.ts
+#: apps/web/src/connect/authErrors.ts apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/ServerViewArea.tsx apps/web/src/review/serverText.ts
 msgid "Could not reach the server. Check your connection and try again."
 msgstr ""
 
@@ -21184,7 +21188,7 @@ msgstr ""
 msgid "Please enter your display name."
 msgstr ""
 
-#: apps/web/src/connect/authErrors.ts apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/serverText.ts
+#: apps/web/src/connect/authErrors.ts apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/serverText.ts
 msgid "Request failed ({code})."
 msgstr ""
 
@@ -23002,6 +23006,14 @@ msgstr ""
 msgid "Documents in {name}"
 msgstr ""
 
+#: apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/SyncStatusBar.tsx
+msgid "Export Bluebeam-compatible PDF with markups"
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/SyncStatusBar.tsx
+msgid "Export PDF"
+msgstr ""
+
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
 msgid "Open in a tab"
 msgstr ""
@@ -23010,7 +23022,7 @@ msgstr ""
 msgid "Opening…"
 msgstr ""
 
-#: apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectMembersPanel.tsx
+#: apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx
 msgid "Project not found or you no longer have access."
 msgstr ""
 
@@ -23059,11 +23071,23 @@ msgid "All projects"
 msgstr ""
 
 #: apps/web/src/review/ProjectHome.tsx
+msgid "Comment register"
+msgstr ""
+
+#: apps/web/src/review/ProjectHome.tsx
 msgid "Members"
 msgstr ""
 
 #: apps/web/src/review/ProjectHome.tsx
 msgid "No review sessions yet."
+msgstr ""
+
+#: apps/web/src/review/ProjectHome.tsx
+msgid "Project sections"
+msgstr ""
+
+#: apps/web/src/review/ProjectHome.tsx
+msgid "Register"
 msgstr ""
 
 #: apps/web/src/review/ProjectHome.tsx
@@ -23182,6 +23206,150 @@ msgstr ""
 msgid "you"
 msgstr "vous"
 
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "#"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "All disciplines"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "All documents"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "All statuses"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Any tick state"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Clear filters"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Closed (all)"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Closed by"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Could not export the Excel register."
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Could not export the PDF register."
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Excel template"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Export Bluebeam PDF"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Export Excel (.xlsx)"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Filter by discipline"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Filter by document"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Filter by status"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Filter by ticked"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Issues only"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Loading register…"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "No comments or markups in this project yet."
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "No register items match the current filters."
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Not ticked"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Open (all)"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Open in viewer"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Project register (default)"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Raised"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Register for {name}"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Responses"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Search comments, sheets, authors…"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Search register"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Ticked"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "{count, plural, one {# item} other {# items}}"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "{count} closed"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "{count} open"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "{count} ticked"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "{count} · {author}: {text}"
+msgstr ""
+
 #: apps/web/src/review/ProjectsOverview.tsx
 msgid "Its documents could not be read."
 msgstr ""
@@ -23234,7 +23402,7 @@ msgstr ""
 msgid "Undo needs a connection to the server."
 msgstr ""
 
-#: apps/web/src/review/ReviewDocument.ts apps/web/src/review/openRevision.ts
+#: apps/web/src/review/ReviewDocument.ts apps/web/src/review/bluebeamExport.ts apps/web/src/review/openRevision.ts
 msgid "Unknown user"
 msgstr ""
 

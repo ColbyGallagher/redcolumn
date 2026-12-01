@@ -6,7 +6,8 @@ import type { ServerConfig } from './config.ts';
 import type { Database } from './db.ts';
 import { loadProjectStatuses, resolveDocumentAccess, statusRules } from './documentAccess.ts';
 import { readHistory } from './history.ts';
-import { CursorSealer } from './syncFeed.ts';
+import { readProjectRegister } from './register.ts';
+import { CursorSealer, readFeed } from './syncFeed.ts';
 import { getProjectForMember } from './projects.ts';
 
 export interface DocumentRoutesOptions {
@@ -119,6 +120,60 @@ export function registerDocumentRoutes(app: FastifyInstance, options: DocumentRo
     }
     return reply.code(200).send({ role: membership.role, documents: [...documents.values()] });
   });
+
+  // Live register across all documents of the project, filtered by row-level security.
+  app.get<{ Params: { projectId: string } }>('/api/projects/:projectId/register', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const user = await authenticate(request, reply, options);
+    if (!user) return;
+    const result = await readProjectRegister(db, user.id, request.params.projectId);
+    if (result.kind === 'denied') return reply.code(404).send({ error: 'project_not_found' });
+    return reply.code(200).send(result.register);
+  });
+
+  // RLS-filtered snapshot of a revision's markups, issues, and responses, for Bluebeam PDF export.
+  app.get<{ Params: RevisionParams }>(
+    '/api/projects/:projectId/documents/:documentId/revisions/:revisionId/snapshot',
+    async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const user = await authenticate(request, reply, options);
+      if (!user) return;
+      const found = await openableRevision(db, user, request.params);
+      if (!found) return reply.code(404).send({ error: 'revision_not_found' });
+      const { access, revision } = found;
+      if (revision.processing_status !== 'ready') {
+        return reply.code(409).send({ error: 'revision_not_ready', processingStatus: revision.processing_status });
+      }
+      const feed = await readFeed(db, user.id, access.documentId, null);
+      if (feed.kind !== 'snapshot') return reply.code(404).send({ error: 'revision_not_found' });
+
+      const pages = await db
+        .selectFrom('pages')
+        .leftJoin('sheets', 'sheets.id', 'pages.sheet_id')
+        .select(['pages.id as id', 'pages.position as position', 'sheets.sheet_number as sheet_number'])
+        .where('pages.revision_id', '=', revision.id)
+        .orderBy('pages.position', 'asc')
+        .execute();
+      const members = await db
+        .selectFrom('project_members')
+        .innerJoin('users', 'users.id', 'project_members.user_id')
+        .select(['users.id as userId', 'users.name as name'])
+        .where('project_members.project_id', '=', access.projectId)
+        .execute();
+
+      return reply.code(200).send({
+        project: { id: access.projectId, name: revision.project_name },
+        document: { id: access.documentId, number: revision.document_number, title: revision.document_title },
+        revision: { id: revision.id, label: revision.label, pageCount: revision.page_count },
+        pages: pages.map((p) => p.id),
+        pageLabels: pages.map((p) => p.sheet_number ?? null),
+        laneId: access.laneId,
+        statuses: await loadProjectStatuses(db, access.projectId),
+        members,
+        state: feed.state,
+      });
+    },
+  );
 
   app.get<{ Params: RevisionParams }>(
     '/api/projects/:projectId/documents/:documentId/revisions/:revisionId/open',

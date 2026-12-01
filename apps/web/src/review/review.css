@@ -636,3 +636,162 @@
   opacity: 0.8;
   margin: 0;
 }
+
+/* Project section tabs (Documents / Register) and revision actions */
+.server-project-tabs {
+  display: flex;
+  gap: 6px;
+  border-block-end: 1px solid var(--border);
+  padding-block-end: 6px;
+}
+
+.server-project-tab {
+  padding-block: 6px;
+  padding-inline: 12px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.server-project-tab:hover {
+  background: var(--surface-hover);
+}
+
+.server-project-tab.is-active {
+  border-color: var(--border);
+  background: var(--panel);
+  font-weight: 600;
+}
+
+.review-revision-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Live project register */
+.server-register {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.server-register-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.server-register-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.server-register-exports {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.server-register-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.server-register-search {
+  flex: 1 1 200px;
+  min-width: 160px;
+}
+
+.server-register-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.server-register-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.server-register-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.server-register-table th,
+.server-register-table td {
+  padding-block: 6px;
+  padding-inline: 8px;
+  border-block-end: 1px solid var(--border);
+  text-align: start;
+  vertical-align: top;
+}
+
+.server-register-table th {
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--surface-hover);
+}
+
+.server-register-row {
+  cursor: pointer;
+}
+
+.server-register-row:hover {
+  background: var(--surface-hover);
+}
+
+.server-register-row.is-closed {
+  opacity: 0.78;
+}
+
+.server-register-num,
+.server-register-tick,
+.server-register-date {
+  white-space: nowrap;
+}
+
+.server-register-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.server-register-open:hover {
+  text-decoration: underline;
+}
+
+.server-register-doc {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.server-register-comment,
+.server-register-replies {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

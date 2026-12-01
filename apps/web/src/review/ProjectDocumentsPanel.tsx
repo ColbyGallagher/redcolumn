@@ -2,6 +2,7 @@ import { msg } from '@nb/i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ServerClientError, type ServerProjectSummary } from '../connect/client';
 import { DocIcon } from '../components/studio/chrome';
+import { exportServerRevisionBluebeamPdf } from './bluebeamExport';
 import { serverFileId, type DocumentSummary, type RevisionSummary, type RevisionTarget } from './documentsApi';
 import { mayAddDocuments, type ServerWorkspace } from './serverWorkspace';
 import { useServerWorkspace } from './useServerWorkspace';
@@ -46,10 +47,13 @@ interface RevisionRowProps {
   /** This revision has a document tab. */
   tabbed: boolean;
   opening: boolean;
+  exporting: boolean;
+  offline: boolean;
   onOpen: () => void;
+  onExportBluebeam: () => void;
 }
 
-function RevisionRow({ revision, tabbed, opening, onOpen }: RevisionRowProps) {
+function RevisionRow({ revision, tabbed, opening, exporting, offline, onOpen, onExportBluebeam }: RevisionRowProps) {
   const label = msg('Revision {label}', { label: revision.label });
   return (
     <li className={tabbed ? 'review-revision is-open' : 'review-revision'}>
@@ -69,9 +73,20 @@ function RevisionRow({ revision, tabbed, opening, onOpen }: RevisionRowProps) {
         {tabbed && <span className="connect-item-meta review-revision-tabbed">{msg('Open in a tab')}</span>}
       </span>
       {revision.processingStatus === 'ready' && (
-        <button type="button" className="btn small primary" disabled={opening} onClick={onOpen}>
-          {opening ? msg('Opening…') : msg('Open')}
-        </button>
+        <span className="review-revision-actions">
+          <button
+            type="button"
+            className="btn small"
+            disabled={offline || exporting}
+            title={msg('Export Bluebeam-compatible PDF with markups')}
+            onClick={onExportBluebeam}
+          >
+            {exporting ? msg('Exporting…') : msg('Export PDF')}
+          </button>
+          <button type="button" className="btn small primary" disabled={opening} onClick={onOpen}>
+            {opening ? msg('Opening…') : msg('Open')}
+          </button>
+        </span>
       )}
     </li>
   );
@@ -84,6 +99,7 @@ export function ProjectDocumentsPanel({ workspace, project, tabbedFileIds, onOpe
   const finished = uploaded[project.id] ?? 0;
   const [documents, setDocuments] = useState<DocumentSummary[] | null>(() => workspace.cachedDocuments(project.id));
   const [error, setError] = useState<string | null>(null);
+  const [exportingId, setExportingId] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   /** The newest read asked for: an earlier one that answers late is dropped. */
   const reading = useRef(0);
@@ -121,6 +137,26 @@ export function ProjectDocumentsPanel({ workspace, project, tabbedFileIds, onOpe
   }, [processing, documents, load]);
 
   const open = (target: RevisionTarget) => void workspace.openOnce(serverFileId(target), () => onOpenRevision(target));
+
+  const exportBluebeam = async (target: RevisionTarget) => {
+    const id = serverFileId(target);
+    setExportingId(id);
+    setError(null);
+    try {
+      const result = await exportServerRevisionBluebeamPdf(target, workspace.authenticatedFetch());
+      const blob = new Blob([result.bytes as BlobPart], { type: 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = result.filename;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      setError(describeDocumentsError(err));
+    } finally {
+      setExportingId((cur) => (cur === id ? null : cur));
+    }
+  };
 
   return (
     <section className="server-documents" aria-label={msg('Documents in {name}', { name: project.name })}>
@@ -199,7 +235,10 @@ export function ProjectDocumentsPanel({ workspace, project, tabbedFileIds, onOpe
                       revision={revision}
                       tabbed={tabbedFileIds.includes(fileId)}
                       opening={opening.includes(fileId)}
+                      exporting={exportingId === fileId}
+                      offline={!!offline}
                       onOpen={() => open(target)}
+                      onExportBluebeam={() => void exportBluebeam(target)}
                     />
                   );
                 })}

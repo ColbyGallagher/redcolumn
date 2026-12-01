@@ -5,9 +5,11 @@ import { Dialog } from '../components/sessions/SessionDialogs';
 import type { ServerUser } from '../connect/client';
 import type { ServerModeConfig } from '../connect/config';
 import '../connect/connect.css';
+import type { RegisterTemplate } from '../sheetsync/register';
 import type { RevisionTarget } from './documentsApi';
 import { ProjectDocumentsPanel } from './ProjectDocumentsPanel';
 import { ProjectMembersPanel, projectRoleLabel } from './ProjectMembersPanel';
+import { ProjectRegisterPanel } from './ProjectRegisterPanel';
 import { describeListError, sessionStateLabel, viewTitle } from './serverText';
 import { OVERVIEW, projectView } from './serverViews';
 import type { ServerWorkspace } from './serverWorkspace';
@@ -24,15 +26,18 @@ export interface ProjectHomeProps {
   tabbedFileIds: readonly string[];
   /** Opens a server document's revision in the viewer. */
   onOpenRevision: (target: RevisionTarget) => Promise<void> | void;
+  /** User-saved register templates for Excel register export. */
+  registerTemplates?: readonly RegisterTemplate[];
   /** The id for the view's heading, which names it. */
   headingId: string;
 }
 
-/** One project's home in the main area: its documents and revisions, review sessions and members. */
-export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds, onOpenRevision, headingId }: ProjectHomeProps) {
+/** One project's home in the main area: its documents and revisions, live register, review sessions and members. */
+export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds, onOpenRevision, registerTemplates = [], headingId }: ProjectHomeProps) {
   const { list, listing, listError, offline } = useServerWorkspace(workspace);
   const [membersOpen, setMembersOpen] = useState(false);
   const [accessError, setAccessError] = useState<string | null>(null);
+  const [section, setSection] = useState<'documents' | 'register'>('documents');
   const found = list?.projects.find((p) => p.id === projectId);
   // A server admin is listed projects they are not on; those have no documents or member pages.
   const project = found?.role ? found : null;
@@ -99,32 +104,66 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
         )
       ) : (
         <>
-          <section className="server-view-section">
-            <h2>{msg('Documents')}</h2>
-            <ProjectDocumentsPanel
-              workspace={workspace}
-              project={project}
-              tabbedFileIds={tabbedFileIds}
-              onOpenRevision={onOpenRevision}
-            />
-          </section>
-          <section className="server-view-section server-sessions">
-            <h2>{msg('Review sessions')}</h2>
-            {sessions.length === 0 ? (
-              <p className="connect-muted">{msg('No review sessions yet.')}</p>
-            ) : (
-              <ul aria-label={msg('Review sessions in {name}', { name: project.name })}>
-                {sessions.map((s) => (
-                  <li key={s.id}>
-                    <span className="rc-name" title={s.name}>
-                      {s.name}
-                    </span>
-                    <span className="connect-pill">{sessionStateLabel(s.state)}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+          <div className="server-project-tabs" role="tablist" aria-label={msg('Project sections')}>
+            <button
+              type="button"
+              role="tab"
+              className={section === 'documents' ? 'server-project-tab is-active' : 'server-project-tab'}
+              aria-selected={section === 'documents'}
+              onClick={() => setSection('documents')}
+            >
+              {msg('Documents')}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              className={section === 'register' ? 'server-project-tab is-active' : 'server-project-tab'}
+              aria-selected={section === 'register'}
+              onClick={() => setSection('register')}
+            >
+              {msg('Register')}
+            </button>
+          </div>
+          {section === 'register' ? (
+            <section className="server-view-section">
+              <h2>{msg('Comment register')}</h2>
+              <ProjectRegisterPanel
+                workspace={workspace}
+                project={project}
+                registerTemplates={registerTemplates}
+                onOpenRevision={onOpenRevision}
+              />
+            </section>
+          ) : (
+            <>
+              <section className="server-view-section">
+                <h2>{msg('Documents')}</h2>
+                <ProjectDocumentsPanel
+                  workspace={workspace}
+                  project={project}
+                  tabbedFileIds={tabbedFileIds}
+                  onOpenRevision={onOpenRevision}
+                />
+              </section>
+              <section className="server-view-section server-sessions">
+                <h2>{msg('Review sessions')}</h2>
+                {sessions.length === 0 ? (
+                  <p className="connect-muted">{msg('No review sessions yet.')}</p>
+                ) : (
+                  <ul aria-label={msg('Review sessions in {name}', { name: project.name })}>
+                    {sessions.map((s) => (
+                      <li key={s.id}>
+                        <span className="rc-name" title={s.name}>
+                          {s.name}
+                        </span>
+                        <span className="connect-pill">{sessionStateLabel(s.state)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            </>
+          )}
         </>
       )}
       {membersOpen &&

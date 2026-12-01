@@ -8,6 +8,7 @@ import {
   type ServerUser,
 } from '../connect/client.ts';
 import { defaultFetch, listDocuments, type DocumentSummary, type FetchLike } from './documentsApi.ts';
+import { getProjectRegister, type ProjectRegisterData } from './registerApi.ts';
 import { closeView, leaveView, NO_SERVER_VIEWS, recentView, showView, type ServerView, type ServerViewTabs } from './serverViews.ts';
 import { IndexedDbCacheBackend, MAX_OFFLINE_AGE_MS, OfflineCache } from './offlineCache.ts';
 import { localViewStore, mergeViews, parseViews, serializeViews, viewsOfProjects, type ViewStore } from './serverViewsStore.ts';
@@ -822,6 +823,31 @@ export class ServerWorkspace {
       if (epoch === this.epoch && err instanceof ServerClientError && (err.status === 403 || err.status === 404)) {
         // No longer theirs to see. The list says what is.
         this.documents.delete(projectId);
+        void this.refresh();
+      }
+      throw err;
+    }
+  }
+
+  /** Returns a `FetchLike` bound to the currently signed-in user (carries `EXPECTED_USER_HEADER`). */
+  authenticatedFetch(): FetchLike {
+    const userId = this.userId;
+    if (userId === null) throw notSignedIn();
+    return this.fetchAs(userId);
+  }
+
+  /** Reads the live register across all documents of `projectId` for the signed-in user. */
+  async getProjectRegister(projectId: string): Promise<ProjectRegisterData> {
+    const userId = this.userId;
+    if (userId === null) throw notSignedIn();
+    const epoch = this.epoch;
+    try {
+      const register = await getProjectRegister(projectId, this.fetchAs(userId));
+      if (epoch === this.epoch && this.state.offline) void this.check();
+      return register;
+    } catch (err) {
+      if (epoch === this.epoch && isUnreachable(err)) this.markOffline();
+      if (epoch === this.epoch && err instanceof ServerClientError && (err.status === 403 || err.status === 404)) {
         void this.refresh();
       }
       throw err;

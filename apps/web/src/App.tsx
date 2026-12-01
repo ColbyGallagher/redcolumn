@@ -853,8 +853,22 @@ async function annotatedBytes(
   const embedFont = options.embedFont ?? (settings.get().embedFonts ? (await import('./documents/archiveFonts')).embedFontOrStandard : undefined);
   const stored = await readFile(cur.file.hash);
   const appending = options.keepSigned && hasSignature(new Uint8Array(stored));
-  const fonts = await fontExport(options.markups ?? cur.store.all());
-  const out = await exportWithAnnotations(stored, options.markups ?? cur.store.all(), {
+  const rawMarkups = options.markups ?? cur.store.all();
+  let exportMarkups: readonly Markup[] = rawMarkups;
+  let exportColumns = cur.store.columnSet().columns;
+  let exportStatuses = cur.store.columnSet().statuses;
+  if (isReviewDocument(cur.store)) {
+    const { projectMarkupsForBluebeamExport } = await import('./review/bluebeamExport');
+    const projected = projectMarkupsForBluebeamExport(rawMarkups, {
+      statuses: exportStatuses,
+      extraColumns: exportColumns,
+    });
+    exportMarkups = projected.markups;
+    exportColumns = projected.columns;
+    exportStatuses = projected.statuses;
+  }
+  const fonts = await fontExport(exportMarkups);
+  const out = await exportWithAnnotations(stored, exportMarkups, {
     ...(embedFont ? { embedFont } : {}),
     // Installed fonts named by markups are embedded; any that cannot be are reported in one notice.
     ...(fonts.systemFonts ? { systemFonts: fonts.systemFonts } : {}),
@@ -869,8 +883,8 @@ async function annotatedBytes(
     importedSpaces: cur.store.importedSpaces(),
     pageScales: cur.store.allScales(),
     geo: cur.store.editedGeo(),
-    columns: cur.store.columnSet().columns,
-    statuses: cur.store.columnSet().statuses,
+    columns: exportColumns,
+    statuses: exportStatuses,
     assemblies: cur.store.assemblies(),
     estimating: cur.store.estimating(),
     portals: cur.store.portals(),
@@ -2025,22 +2039,34 @@ export function App() {
       // Another person's tab is never handed over: it closes, and the revision is fetched afresh.
       closeOthersTabsRef.current(asker);
       // A revision already in a tab comes to the front, without being fetched again.
-      const tabbed = [...tabsARef.current, ...tabsBRef.current].find((t) => t.file.id === serverFileId(target));
+      const fileId = serverFileId(target);
+      if (target.markupId) setPendingLink({ fileId, markupId: target.markupId, since: Date.now() });
+      const jumpToPage = () => {
+        if (typeof target.pageIndex !== 'number' || target.pageIndex < 0) return;
+        const tab = [...tabsARef.current, ...tabsBRef.current].find((t) => t.file.id === fileId);
+        if (!tab || target.pageIndex >= tab.doc.pages.length) return;
+        const isB = tabsBRef.current.some((t) => t.file.id === fileId);
+        (isB ? ctlB?.viewer : ctl?.viewer)?.goToPage(target.pageIndex);
+      };
+      const tabbed = [...tabsARef.current, ...tabsBRef.current].find((t) => t.file.id === fileId);
       if (tabbed) {
         // One that found the session ended carries on if the server confirms whose it is.
         if (isReviewDocument(tabbed.store) && tabbed.store.sessionEnded) void serverWorkspace.check();
-        return openStored(tabbed.file, new ArrayBuffer(0));
+        await openStored(tabbed.file, new ArrayBuffer(0));
+        jumpToPage();
+        return;
       }
       const { describeOpenError, openRevision } = await import('./review/openRevision');
       try {
         const opened = await openRevision(target, asker, { onAdded: (store: ReviewDocument, markup) => editorContext.onAdded?.(store, markup) });
         await openStored(opened.file, opened.bytes, 'a', opened.createStore);
+        jumpToPage();
       } catch (err) {
         // How another person's request failed is not for whoever is signed in now.
         if (!serverWorkspace.isSomeoneElse(asker)) setError(describeOpenError(err));
       }
     },
-    [openStored],
+    [openStored, ctl, ctlB],
   );
 
   /**
@@ -7173,7 +7199,7 @@ export function App() {
     const { fill } = options;
     // A comment's first export records the revision of its sheet: what it was raised on.
     const listed = registerMarkups(scope);
-    const raised = raisedRevisions(listed, sheets);
+    const raised = isSynced(activeOpen.store) ? new Map<string, string>() : raisedRevisions(listed, sheets);
     if (raised.size) {
       const store = activeOpen.store;
       store.checkpoint();
@@ -10970,6 +10996,7 @@ export function App() {
                       view={viewShown}
                       tabbedFileIds={[...tabsA, ...tabsB].map((t) => t.file.id)}
                       onOpenRevision={openServerRevision}
+                      registerTemplates={ws.registerTemplates ?? []}
                     />
                   ) : appConfig.mode === 'server' ? (
                     <ConnectView
@@ -10999,7 +11026,29 @@ export function App() {
                     />
                   ))}
                 {open?.store.readOnly && <div className="readonly-banner">{readOnlyReason(open, snapshots)}</div>}
-                {activeOpen && isReviewDocument(activeOpen.store) && <SyncStatusBar key={activeOpen.file.id} doc={activeOpen.store} pageIndex={pageIndex} selectedMarkupId={toolsState.selected.size === 1 ? ([...toolsState.selected][0] ?? null) : null} />}
+                {activeOpen && isReviewDocument(activeOpen.store) && (
+                  <SyncStatusBar
+                    key={activeOpen.file.id}
+                    doc={activeOpen.store}
+                    pageIndex={pageIndex}
+                    selectedMarkupId={toolsState.selected.size === 1 ? ([...toolsState.selected][0] ?? null) : null}
+                    onExportBluebeamPdf={async () => {
+                      try {
+                        const { bluebeamExportFileName } = await import('./review/bluebeamExport');
+                        const reviewDoc = activeOpen.store as ReviewDocument;
+                        const bytes = await annotatedBytes(activeOpen);
+                        const filename = bluebeamExportFileName(
+                          reviewDoc.info.documentNumber,
+                          reviewDoc.info.documentTitle,
+                          reviewDoc.info.revisionLabel,
+                        );
+                        download(filename, new Blob([bytes as BlobPart], { type: 'application/pdf' }));
+                      } catch (err) {
+                        setError(msg('Exporting PDF failed: {value}', { value: err instanceof Error ? err.message : String(err) }));
+                      }
+                    }}
+                  />
+                )}
                 {open && recoveredOnOpen.has(open.file.id) && !recoveredKept.has(open.file.id) && hasUnsavedChanges(open) && (
                   <RecoveredMarkupsBar onKeep={() => { recoveredKept.add(open.file.id); setSavedTick((n) => n + 1); }} onDiscard={() => void discardUnsavedChanges(open)} />
                 )}
