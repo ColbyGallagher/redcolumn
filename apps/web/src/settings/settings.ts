@@ -185,6 +185,8 @@ export interface Settings {
   toolChestSticky: boolean;
   /** Ask before deleting markups with the Delete key. */
   confirmDelete: boolean;
+  /** Pressing Ctrl+Z / Undo while drawing a polyline, polygon or measurement removes the last placed point instead of undoing the previous markup. */
+  undoRemovesLastPoint: boolean;
   /** Import the invisible comments AutoCAD writes for SHX-font text (PDFSHX) as markups; off keeps them out of the list. Applies to files opened afterwards. */
   importShxText: boolean;
   /** A dotted, non-printing grid over the page (View → Show Grid). */
@@ -517,6 +519,7 @@ export const DEFAULT_SETTINGS: Settings = {
   toolChestMode: 'copy',
   toolChestSticky: false,
   confirmDelete: false,
+  undoRemovesLastPoint: true,
   importShxText: false,
   showGrid: false,
   snapToGrid: false,

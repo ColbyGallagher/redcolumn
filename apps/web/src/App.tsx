@@ -9245,7 +9245,9 @@ export function App() {
           'redcolumn is not affiliated with or endorsed by Bluebeam, Inc. or Nemetschek. Bluebeam and Revu are their trademarks.',
         ].join('\n\n'),
       ),
-    undo: () => activeOpen?.store.undo(),
+    undo: () => {
+      if (!activeTools?.undoLastPoint()) activeOpen?.store.undo();
+    },
     redo: () => activeOpen?.store.redo(),
     cut: () => cutMarkups(pane),
     copy: () => void copyMarkups(pane),
@@ -11018,7 +11020,9 @@ export function App() {
             setStampsCreating(false);
             setStampsOpen(true);
           },
-          onUndo: () => activeOpen?.store.undo(),
+          onUndo: () => {
+            if (!activeTools?.undoLastPoint()) activeOpen?.store.undo();
+          },
           onRedo: () => activeOpen?.store.redo(),
           takeoffTemplates: activeOpen ? { document: estimating.templates, onUse: armTemplate } : null,
           takeoffAssembly: activeOpen ? { assemblies, defaults: measureDefaults, onDefaults: setMeasureDefaults, onManage: () => setAssembliesOpen(true) } : null,
