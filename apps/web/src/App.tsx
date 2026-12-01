@@ -2040,8 +2040,8 @@ export function App() {
       closeOthersTabsRef.current(asker);
       // A revision already in a tab comes to the front, without being fetched again.
       const fileId = serverFileId(target);
-      if (target.markupId) setPendingLink({ fileId, markupId: target.markupId, since: Date.now() });
-      const jumpToPage = () => {
+      const focusTarget = () => {
+        if (target.markupId) setPendingLink({ fileId, markupId: target.markupId, since: Date.now() });
         if (typeof target.pageIndex !== 'number' || target.pageIndex < 0) return;
         const tab = [...tabsARef.current, ...tabsBRef.current].find((t) => t.file.id === fileId);
         if (!tab || target.pageIndex >= tab.doc.pages.length) return;
@@ -2053,14 +2053,14 @@ export function App() {
         // One that found the session ended carries on if the server confirms whose it is.
         if (isReviewDocument(tabbed.store) && tabbed.store.sessionEnded) void serverWorkspace.check();
         await openStored(tabbed.file, new ArrayBuffer(0));
-        jumpToPage();
+        focusTarget();
         return;
       }
       const { describeOpenError, openRevision } = await import('./review/openRevision');
       try {
         const opened = await openRevision(target, asker, { onAdded: (store: ReviewDocument, markup) => editorContext.onAdded?.(store, markup) });
         await openStored(opened.file, opened.bytes, 'a', opened.createStore);
-        jumpToPage();
+        focusTarget();
       } catch (err) {
         // How another person's request failed is not for whoever is signed in now.
         if (!serverWorkspace.isSomeoneElse(asker)) setError(describeOpenError(err));
@@ -10996,7 +10996,7 @@ export function App() {
                       view={viewShown}
                       tabbedFileIds={[...tabsA, ...tabsB].map((t) => t.file.id)}
                       onOpenRevision={openServerRevision}
-                      registerTemplates={ws.registerTemplates ?? []}
+                      registerTemplates={registerTemplates}
                     />
                   ) : appConfig.mode === 'server' ? (
                     <ConnectView

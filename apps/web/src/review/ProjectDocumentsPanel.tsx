@@ -4,7 +4,7 @@ import { ServerClientError, type ServerProjectSummary } from '../connect/client'
 import { DocIcon } from '../components/studio/chrome';
 import { exportServerRevisionBluebeamPdf } from './bluebeamExport';
 import { serverFileId, type DocumentSummary, type RevisionSummary, type RevisionTarget } from './documentsApi';
-import { mayAddDocuments, type ServerWorkspace } from './serverWorkspace';
+import { isUnreachable, mayAddDocuments, type ServerWorkspace } from './serverWorkspace';
 import { useServerWorkspace } from './useServerWorkspace';
 import './review.css';
 
@@ -152,7 +152,15 @@ export function ProjectDocumentsPanel({ workspace, project, tabbedFileIds, onOpe
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
-      setError(describeDocumentsError(err));
+      if (err instanceof ServerClientError || isUnreachable(err)) {
+        setError(describeDocumentsError(err));
+      } else {
+        setError(
+          err instanceof Error && err.message
+            ? msg('Could not export the Bluebeam PDF: {value}', { value: err.message })
+            : msg('Could not export the Bluebeam PDF.'),
+        );
+      }
     } finally {
       setExportingId((cur) => (cur === id ? null : cur));
     }

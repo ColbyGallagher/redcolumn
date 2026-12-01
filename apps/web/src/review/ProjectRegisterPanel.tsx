@@ -18,7 +18,7 @@ import {
   type RegisterFilter,
 } from './projectRegister';
 import type { ProjectRegisterData, ProjectRegisterEntry } from './registerApi';
-import type { ServerWorkspace } from './serverWorkspace';
+import { isUnreachable, type ServerWorkspace } from './serverWorkspace';
 import { useServerWorkspace } from './useServerWorkspace';
 import './review.css';
 
@@ -48,6 +48,13 @@ function describeRegisterError(err: unknown): string {
     return msg('Request failed ({code}).', { code: err.code });
   }
   return msg('Could not reach the server. Check your connection and try again.');
+}
+
+function describeBluebeamExportError(err: unknown): string {
+  if (err instanceof ServerClientError || isUnreachable(err)) return describeRegisterError(err);
+  return err instanceof Error && err.message
+    ? msg('Could not export the Bluebeam PDF: {value}', { value: err.message })
+    : msg('Could not export the Bluebeam PDF.');
 }
 
 function shortDate(ms: number | null): string {
@@ -194,7 +201,7 @@ export function ProjectRegisterPanel({
       );
       downloadBytes(result.filename, result.bytes, 'application/pdf');
     } catch (err) {
-      setExportError(describeRegisterError(err));
+      setExportError(describeBluebeamExportError(err));
     } finally {
       setExporting(null);
     }

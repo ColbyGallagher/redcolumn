@@ -23002,6 +23002,14 @@ msgstr ""
 msgid "Add PDF…"
 msgstr ""
 
+#: apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Could not export the Bluebeam PDF."
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Could not export the Bluebeam PDF: {value}"
+msgstr ""
+
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
 msgid "Documents in {name}"
 msgstr ""

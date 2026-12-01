@@ -128,6 +128,7 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
             <section className="server-view-section">
               <h2>{msg('Comment register')}</h2>
               <ProjectRegisterPanel
+                key={project.id}
                 workspace={workspace}
                 project={project}
                 registerTemplates={registerTemplates}

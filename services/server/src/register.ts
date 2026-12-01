@@ -201,7 +201,8 @@ export function buildProjectRegister(input: RegisterBuildInput): ProjectRegister
     let id = r.inReplyTo;
     for (let hops = 0; id && hops < 1000; hops++) {
       const up = responseById.get(id);
-      if (!up || !up.deleted) return id;
+      if (!up) return null;
+      if (!up.deleted) return id;
       id = up.inReplyTo;
     }
     return null;
@@ -257,21 +258,21 @@ export function buildProjectRegister(input: RegisterBuildInput): ProjectRegister
     let closedAt: number | null = null;
     if (issue && statusDef?.category === 'closed') {
       const evs = [...(eventsByIssue.get(issue.id) ?? [])].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
-      let closeEvent: StatusEvent | undefined;
-      for (let i = evs.length - 1; i >= 0; i--) {
-        if (evs[i]!.to === statusId || statusById.get(evs[i]!.to)?.category === 'closed') {
-          closeEvent = evs[i];
-          break;
+      let closeEvent: StatusEvent | undefined = laneStatus?.eventId
+        ? evs.find((e) => e.id === laneStatus.eventId)
+        : undefined;
+      if (!closeEvent) {
+        for (let i = evs.length - 1; i >= 0; i--) {
+          if (evs[i]!.to === statusId || statusById.get(evs[i]!.to)?.category === 'closed') {
+            closeEvent = evs[i];
+            break;
+          }
         }
       }
       if (closeEvent) {
         closedById = closeEvent.actor.userId;
         closedByName = resolveName(input.names, closeEvent.actor.userId);
         closedAt = closeEvent.at;
-      } else {
-        closedById = issue.owner.userId;
-        closedByName = resolveName(input.names, issue.owner.userId);
-        closedAt = issue.createdAt;
       }
     }
 
@@ -420,6 +421,8 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
             .selectFrom('issue_links')
             .select(['issue_id', 'markup_id'])
             .where(sql<boolean>`markup_id = ANY(${visibleMarkupIds}::text[])`)
+            .orderBy('created_at', 'asc')
+            .orderBy('issue_id', 'asc')
             .execute()
         : [];
 
