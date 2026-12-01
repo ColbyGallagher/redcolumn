@@ -1,4 +1,4 @@
-import { expect, test, type App } from '../support/app.ts';
+import { expect, openRibbonGroup, test, type App } from '../support/app.ts';
 
 // The 3D viewer (issue #191): an IFC file opens in a document tab and draws in 3D. The model is the
 // synthetic Kestrel Road IFC (scripts/roadset/ifc.mjs), kept with the demo sets.
@@ -80,7 +80,9 @@ test.describe('3D models', () => {
 
       // Commands that need a selection wait for one.
       await expect(button('model3d.isolate')).toBeDisabled();
+      await openRibbonGroup(app, 'Show');
       await button('model3d.grid').click();
+      await openRibbonGroup(app, 'Show');
       await expect(button('model3d.grid')).toHaveAttribute('aria-pressed', 'true');
 
       // Back on the PDF the 3D tab goes away, and returns with the model.
@@ -431,7 +433,9 @@ test.describe('3D models', () => {
       const canvas = view(app).locator('canvas').first();
 
       // Mini-map on: a click in its top-left quarter moves the camera over that part of the road.
+      await openRibbonGroup(app, 'Show');
       await button('model3d.miniMap').click();
+      await openRibbonGroup(app, 'Show');
       await expect(button('model3d.miniMap')).toHaveAttribute('aria-pressed', 'true');
       await expect.poll(() => session((s) => !!s.miniMapArea())).toBe(true);
       const area = (await session((s) => s.miniMapArea()))!;

@@ -1,4 +1,4 @@
-import { expect, test, type App } from '../support/app.ts';
+import { expect, openRibbonGroup, test, type App } from '../support/app.ts';
 import { unzip } from '../support/files.ts';
 import { PLAN, type Pt } from '../support/driver.ts';
 
@@ -54,6 +54,7 @@ test.describe('takeoff reports', () => {
 
   test('takeoff.reports: the Output group has Reports, and CSV holds the item quantities', async ({ app }) => {
     await ribbon(app).getByRole('tab', { name: 'Takeoff' }).click();
+    await openRibbonGroup(app, 'Output');
     await expect(ribbon(app).locator('[data-ribbon-command="takeoff.reports"]')).toBeVisible();
 
     const d = await choose(app, [/^Quantity Summary by Item/], /^CSV/);

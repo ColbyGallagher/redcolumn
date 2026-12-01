@@ -833,7 +833,7 @@ function Group({ id, label, children, wide, hideLabel, icon, collapsible = true 
   if (isCollapsed) {
     const resolvedIcon = icon ?? GROUP_ICONS[id] ?? DEFAULT_GROUP_ICON;
     return (
-      <div className="rb-group rb-group-collapsed" data-ribbon-group={id} data-ribbon-collapsed="true" role="group" aria-label={label}>
+      <div className="rb-group rb-group-collapsed" data-ribbon-group={id} data-ribbon-collapsed="true" role={isOpen ? undefined : 'group'} aria-label={isOpen ? undefined : label}>
         <div className="rb-items">
           <button
             ref={btnRef}

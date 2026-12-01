@@ -1,4 +1,4 @@
-import { expect, test, type App } from '../support/app.ts';
+import { expect, openRibbonGroup, test, type App } from '../support/app.ts';
 
 // The top toolbar as a ribbon, which is how the app starts (Window › Toolbar Display): its tabs,
 // the Modify tab's buttons following the selection, collapsing to the tabs, and over to the
@@ -14,13 +14,7 @@ async function selectOnModify(app: App, ids: string[]) {
 }
 const button = (app: App, id: string) => ribbon(app).locator(`[data-ribbon-command="${id}"]`);
 
-/** Opens a ribbon group's flyout if responsive collapse folded it into a dropdown button. */
-async function ensureGroupOpen(app: App, groupId: string) {
-  const toggle = app.page.locator(`.rb-group[data-ribbon-group="${groupId}"][data-ribbon-collapsed="true"] .rb-group-toggle`);
-  if ((await toggle.count()) > 0 && (await toggle.getAttribute('aria-expanded')) !== 'true') {
-    await toggle.click();
-  }
-}
+const ensureGroupOpen = openRibbonGroup;
 
 async function display(app: App, option: RegExp) {
   await app.page.getByRole('button', { name: /^Toolbar display options/ }).first().click();
@@ -65,7 +59,13 @@ test.describe('ribbon', () => {
     await ribbon(app).getByRole('tab', { name: 'Bulk' }).click();
     const jobs = (await app.page.evaluate(() => [...window.__nb.commands().keys()])).filter((id) => id.startsWith('batch.'));
     expect(jobs.length).toBeGreaterThan(10);
-    for (const id of jobs) await expect(button(app, id)).toBeEnabled();
+    const bulkGroupFor = (id: string) =>
+      id === 'batch.summary' || id === 'batch.print' ? 'Output' : id === 'batch.sign' ? 'Sign' : id.startsWith('batch.crop') || id.startsWith('batch.page') || id === 'batch.split' ? 'Pages' : null;
+    for (const id of jobs) {
+      const g = bulkGroupFor(id);
+      if (g) await ensureGroupOpen(app, g);
+      await expect(button(app, id)).toBeEnabled();
+    }
     await ribbon(app).getByRole('tab', { name: 'Modify', exact: true }).click();
     await ensureGroupOpen(app, 'PDF Content');
     for (const id of ['edit.selectText', 'edit.eraseContent', 'edit.cutContent', 'edit.editText']) await expect(button(app, id)).toBeVisible();
