@@ -9,6 +9,7 @@ import {
   type Issue,
   type LaneStatus,
   type MarkupRecord,
+  type Operation,
   type Placement,
   type Response as OpsResponse,
   type StatusDef,
@@ -699,159 +700,131 @@ describe('project register & snapshot routes (Postgres 17)', { skip: !DATABASE_U
     const visibleReplyId = randomUUID();
     const closeEventId = randomUUID();
 
-    const docBatch = await server.pipeline.submitBatch(
-      [
-        {
-          v: PROTOCOL_VERSION,
-          opId: randomUUID(),
-          batchId: 'b-vis-doc',
-          batchIndex: 0,
-          batchSize: 2,
-          streamId: fixture.documentId,
-          type: 'markup.create',
-          entityId: visibleMarkupId,
-          base: {},
-          payload: {
-            scopeId: fixture.scopeId,
-            type: 'cloud',
-            content: { subject: 'Drainage', comment: 'Check pit cover level', style: { stroke: '#dc2626', fill: null, width: 2, opacity: 1 } },
-          },
-          clientTime: null,
-        },
-        {
-          v: PROTOCOL_VERSION,
-          opId: randomUUID(),
-          batchId: 'b-vis-doc',
-          batchIndex: 1,
-          batchSize: 2,
-          streamId: fixture.documentId,
-          type: 'placement.create',
-          entityId: visiblePlacementId,
-          base: {},
-          payload: {
-            markupId: visibleMarkupId,
-            revisionId: fixture.revisionId,
-            pageId: fixture.pageIds[0]!,
-            geometry: { points: [[10, 10], [80, 60]] },
-            method: 'original',
-            state: 'confirmed',
-            confidence: 1,
-          },
-          clientTime: null,
-        },
-      ],
-      adaActor,
-    );
-    assert.equal(docBatch.ok, true);
-
-    const issueCreate = await server.pipeline.submitOperation(
+    const docBatchOps: Operation[] = [
       {
-        v: PROTOCOL_VERSION,
+        schemaVersion: PROTOCOL_VERSION,
         opId: randomUUID(),
-        streamId: fixture.projectId,
-        type: 'issue.create',
-        entityId: visibleIssueId,
-        base: {},
+        batchId: 'b-vis-doc',
+        batchSize: 2,
+        streamId: fixture.documentId,
+        type: 'markup.create',
+        entityId: visibleMarkupId,
         payload: {
           scopeId: fixture.scopeId,
-          markupIds: [visibleMarkupId],
-          status: 'open',
-          title: '',
+          type: 'cloud',
+          content: { subject: 'Drainage', comment: 'Check pit cover level', style: { stroke: '#dc2626', fill: null, width: 2, opacity: 1 } },
         },
-        clientTime: null,
       },
-      adaActor,
-    );
+      {
+        schemaVersion: PROTOCOL_VERSION,
+        opId: randomUUID(),
+        batchId: 'b-vis-doc',
+        batchSize: 2,
+        streamId: fixture.documentId,
+        type: 'placement.create',
+        entityId: visiblePlacementId,
+        payload: {
+          markupId: visibleMarkupId,
+          revisionId: fixture.revisionId,
+          pageId: fixture.pageIds[0]!,
+          geometry: { points: [[10, 10], [80, 60]] },
+          method: 'original',
+          state: 'confirmed',
+          confidence: 1,
+        },
+      },
+    ];
+    const docBatch = await server.pipeline.submitBatch(docBatchOps, adaActor);
+    assert.equal(docBatch.ok, true);
+
+    const issueCreateOp: Operation = {
+      schemaVersion: PROTOCOL_VERSION,
+      opId: randomUUID(),
+      streamId: fixture.projectId,
+      type: 'issue.create',
+      entityId: visibleIssueId,
+      payload: {
+        scopeId: fixture.scopeId,
+        markupIds: [visibleMarkupId],
+        status: 'open',
+        title: '',
+      },
+    };
+    const issueCreate = await server.pipeline.submitOperation(issueCreateOp, adaActor);
     assert.equal(issueCreate.ok, true);
 
-    const replyCreate = await server.pipeline.submitOperation(
-      {
-        v: PROTOCOL_VERSION,
-        opId: randomUUID(),
-        streamId: fixture.projectId,
-        type: 'response.create',
-        entityId: visibleReplyId,
-        base: {},
-        payload: {
-          parent: { kind: 'issue', id: visibleIssueId },
-          inReplyTo: null,
-          kind: 'reply',
-          body: 'Updated on Rev 1',
-          answersRev: 1,
-        },
-        clientTime: null,
+    const replyCreateOp: Operation = {
+      schemaVersion: PROTOCOL_VERSION,
+      opId: randomUUID(),
+      streamId: fixture.projectId,
+      type: 'response.create',
+      entityId: visibleReplyId,
+      payload: {
+        parent: { kind: 'issue', id: visibleIssueId },
+        inReplyTo: null,
+        kind: 'reply',
+        body: 'Updated on Rev 1',
+        answersRev: 1,
       },
-      benActor,
-    );
+    };
+    const replyCreate = await server.pipeline.submitOperation(replyCreateOp, benActor);
     assert.equal(replyCreate.ok, true);
 
-    const closeOp = await server.pipeline.submitOperation(
-      {
-        v: PROTOCOL_VERSION,
-        opId: randomUUID(),
-        streamId: fixture.projectId,
-        type: 'status.transition',
-        entityId: closeEventId,
-        base: {},
-        payload: {
-          issueId: visibleIssueId,
-          from: 'open',
-          to: 'closed',
-          note: 'Verified',
-          revisionSeenId: fixture.revisionId,
-        },
-        clientTime: null,
+    const closeOpReq: Operation = {
+      schemaVersion: PROTOCOL_VERSION,
+      opId: randomUUID(),
+      streamId: fixture.projectId,
+      type: 'status.transition',
+      entityId: closeEventId,
+      payload: {
+        issueId: visibleIssueId,
+        from: 'open',
+        to: 'closed',
+        note: 'Verified',
+        revisionSeenId: fixture.revisionId,
       },
-      adaActor,
-    );
+    };
+    const closeOp = await server.pipeline.submitOperation(closeOpReq, adaActor);
     assert.equal(closeOp.ok, true);
 
     // Create a second markup and restrict its item_access to a separate lane that Ben is NOT in.
     const hiddenMarkupId = randomUUID();
     const hiddenPlacementId = randomUUID();
-    const hiddenBatch = await server.pipeline.submitBatch(
-      [
-        {
-          v: PROTOCOL_VERSION,
-          opId: randomUUID(),
-          batchId: 'b-hid-doc',
-          batchIndex: 0,
-          batchSize: 2,
-          streamId: fixture.documentId,
-          type: 'markup.create',
-          entityId: hiddenMarkupId,
-          base: {},
-          payload: {
-            scopeId: fixture.scopeId,
-            type: 'cloud',
-            content: { subject: 'Private', comment: 'Hidden other-lane note', style: { stroke: '#dc2626', fill: null, width: 2, opacity: 1 } },
-          },
-          clientTime: null,
+    const hiddenBatchOps: Operation[] = [
+      {
+        schemaVersion: PROTOCOL_VERSION,
+        opId: randomUUID(),
+        batchId: 'b-hid-doc',
+        batchSize: 2,
+        streamId: fixture.documentId,
+        type: 'markup.create',
+        entityId: hiddenMarkupId,
+        payload: {
+          scopeId: fixture.scopeId,
+          type: 'cloud',
+          content: { subject: 'Private', comment: 'Hidden other-lane note', style: { stroke: '#dc2626', fill: null, width: 2, opacity: 1 } },
         },
-        {
-          v: PROTOCOL_VERSION,
-          opId: randomUUID(),
-          batchId: 'b-hid-doc',
-          batchIndex: 1,
-          batchSize: 2,
-          streamId: fixture.documentId,
-          type: 'placement.create',
-          entityId: hiddenPlacementId,
-          base: {},
-          payload: {
-            markupId: hiddenMarkupId,
-            revisionId: fixture.revisionId,
-            pageId: fixture.pageIds[0]!,
-            geometry: { points: [[100, 100], [160, 140]] },
-            method: 'original',
-            state: 'confirmed',
-            confidence: 1,
-          },
-          clientTime: null,
+      },
+      {
+        schemaVersion: PROTOCOL_VERSION,
+        opId: randomUUID(),
+        batchId: 'b-hid-doc',
+        batchSize: 2,
+        streamId: fixture.documentId,
+        type: 'placement.create',
+        entityId: hiddenPlacementId,
+        payload: {
+          markupId: hiddenMarkupId,
+          revisionId: fixture.revisionId,
+          pageId: fixture.pageIds[0]!,
+          geometry: { points: [[100, 100], [160, 140]] },
+          method: 'original',
+          state: 'confirmed',
+          confidence: 1,
         },
-      ],
-      adaActor,
-    );
+      },
+    ];
+    const hiddenBatch = await server.pipeline.submitBatch(hiddenBatchOps, adaActor);
     assert.equal(hiddenBatch.ok, true);
 
     const walledLaneId = randomUUID();
