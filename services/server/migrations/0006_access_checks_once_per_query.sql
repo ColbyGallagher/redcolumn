@@ -13,9 +13,10 @@
 -- the reader role ask app_can_see_of(), which reads the access tables as their owner, whether
 -- access rows exist for lanes the reader is not in. The set therefore carries a signature that only
 -- app_my_lanes() can produce: a hash of the lanes and a secret kept in a table no role but the
--- owner can read. app_can_see_of() checks the signature (one single-row read and one hash per call; it cannot be done once per statement, because
--- a value computed once would have to be passed in by the caller, who could then forge it) and
--- treats a set that does not carry it as empty, so a forged set sees nothing.
+-- owner can read. app_can_see_of() checks the signature and treats a set that does not carry it
+-- as empty, so a forged set sees nothing. The check costs one single-row read and one hash per
+-- call. It cannot be done once per statement, because a value computed once would have to be
+-- passed in by the caller, who could then forge it.
 CREATE TABLE app_secret (
   id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
   value TEXT NOT NULL
@@ -30,6 +31,10 @@ REVOKE ALL ON app_secret FROM PUBLIC;
 -- function revoked from the reader would be callable by it again after a restore. Nothing the
 -- reader can call makes a signature except app_my_lanes(), which signs only the lanes of the user
 -- in app.user_id.
+-- The signature covers the lanes, not the user: a signed set is valid for whoever presents it, and
+-- app.user_id is a session setting the reader could itself change. So this stops a caller from
+-- inventing a lane set, not from acting as another user. That rests on the server, which never
+-- runs caller-supplied SQL as the reader and sets app.user_id with a bound parameter.
 CREATE FUNCTION app_my_lanes() RETURNS JSONB
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   SELECT jsonb_build_object(
