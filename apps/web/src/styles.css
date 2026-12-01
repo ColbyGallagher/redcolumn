@@ -308,11 +308,15 @@ body,
   box-shadow: inset 0 2px 0 var(--accent);
 }
 
-/* The contextual tab (Markup Format) is set apart in the accent colour, as Excel's Table Design is. */
+/* The contextual tabs (Markup Format, Markup Modify, 3D) are set apart in the accent colour, as Excel's Table Design is. */
 .rb-tab.contextual {
   margin-left: 10px;
   color: var(--accent);
   box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.rb-tab.contextual + .rb-tab.contextual {
+  margin-inline-start: 2px;
 }
 
 .rb-tab.contextual:hover {
@@ -698,23 +702,143 @@ body,
   opacity: 0.4;
 }
 
-/* Collapsible Modify tools section on the Markup Format tab. */
-.rb-format-modify {
+/* Responsive ribbon group collapse: compact dropdown toggle and floating group flyout. */
+.rb-group-collapsed .rb-items {
+  justify-content: center;
+}
+
+.rb-group-collapsed .rb-group-toggle {
+  justify-content: center;
+  min-width: 48px;
+  gap: 2px;
+}
+
+.rb-group-caret {
+  font-size: 10px;
+  line-height: 1;
+  color: var(--muted);
+}
+
+.rb-group-toggle:hover .rb-group-caret,
+.rb-group-toggle.active .rb-group-caret {
+  color: inherit;
+}
+
+.rb-group-flyout {
+  position: fixed;
+  z-index: 1000;
   display: flex;
   align-items: stretch;
-  flex-shrink: 0;
+  height: 96px;
+  padding: 4px 6px 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
 }
 
-.rb-format-modify.open {
+.rb-group-flyout > .rb-group {
+  border-inline-end: none;
+}
+
+/* Modify side panel: all Modify ribbon commands in a scrollable sidebar; disabled actions are greyed out. */
+.modify-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 8px 10px 14px;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+.modify-panel-status {
+  font-size: 11px;
+  color: var(--muted);
+  padding-block-end: 6px;
+  border-block-end: 1px solid var(--tint);
+}
+
+.modify-panel-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.modify-panel-heading {
+  margin: 0;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.modify-panel-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(125px, 1fr));
+  gap: 3px;
+}
+
+.modify-panel-align-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.modify-panel .modify-panel-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 7px;
+  width: 100%;
+  height: 26px;
+  padding-block: 0;
+  padding-inline: 7px;
+  border: 1px solid transparent;
+  border-radius: 4px;
   background: var(--tint-faint);
+  color: var(--text);
+  font-size: 12px;
+  min-width: 0;
+  cursor: pointer;
 }
 
-.rb-modify-toggle-group {
-  border-left: 1px solid var(--border);
+.modify-panel .modify-panel-btn.icon-only {
+  justify-content: center;
+  padding-inline: 0;
 }
 
-.rb-modify-toggle {
-  min-width: 58px;
+.modify-panel-btn:hover:not(:disabled) {
+  border-color: rgba(20, 163, 154, 0.45);
+  background: rgba(20, 163, 154, 0.14);
+}
+
+.modify-panel-btn.active {
+  border-color: var(--accent);
+  background: rgba(20, 163, 154, 0.35);
+  color: #fff;
+}
+
+.modify-panel-btn:disabled {
+  opacity: 0.32;
+  background: transparent;
+  cursor: default;
+}
+
+.modify-panel-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+}
+
+.modify-panel-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .rb-collapse {

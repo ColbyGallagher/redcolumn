@@ -128,7 +128,7 @@ test.describe('adjust image', () => {
     await app.page.setViewportSize({ width: 800, height: 700 });
     const ribbon = app.page.locator('.ribbon');
     // The tabs sit in the top bar's row, above the ribbon proper.
-    await app.page.locator('.ribbon, .rb-tabs').getByRole('tab', { name: 'Modify' }).click();
+    await app.page.locator('.ribbon, .rb-tabs').getByRole('tab', { name: 'Modify', exact: true }).click();
     await expect(ribbon.getByRole('group', { name: 'Picture', exact: true })).toBeVisible();
     const clipped = await ribbon.locator('.rb-group').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1).length);
     expect(clipped).toBe(0);
