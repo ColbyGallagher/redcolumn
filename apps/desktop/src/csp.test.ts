@@ -50,14 +50,14 @@ test('rewriteIndexCsp rewrites the meta CSP while preserving Microsoft enablemen
   const htmlWithoutMs = `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${appCsp({ microsoft: false })}"></head></html>`;
   const rewrittenWithoutMs = rewriteIndexCsp(htmlWithoutMs, ['https://review.example.com']);
   const connectWithoutMs = parseCspConnectSources(extractMetaCsp(rewrittenWithoutMs));
-  assert.ok(connectWithoutMs.includes('https://review.example.com'));
-  assert.ok(connectWithoutMs.includes('wss://review.example.com'));
-  assert.ok(!connectWithoutMs.includes('https://graph.microsoft.com'));
+  assert.ok(connectWithoutMs.has('https://review.example.com'));
+  assert.ok(connectWithoutMs.has('wss://review.example.com'));
+  assert.ok(!connectWithoutMs.has('https://graph.microsoft.com'));
 
   const htmlWithMs = `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${appCsp({ microsoft: true })}"></head></html>`;
   const rewrittenWithMs = rewriteIndexCsp(htmlWithMs, ['https://review.example.com']);
   const connectWithMs = parseCspConnectSources(extractMetaCsp(rewrittenWithMs));
-  assert.ok(connectWithMs.includes('https://graph.microsoft.com'));
-  assert.ok(connectWithMs.includes('https://review.example.com'));
-  assert.ok(connectWithMs.includes('wss://review.example.com'));
+  assert.ok(connectWithMs.has('https://graph.microsoft.com'));
+  assert.ok(connectWithMs.has('https://review.example.com'));
+  assert.ok(connectWithMs.has('wss://review.example.com'));
 });

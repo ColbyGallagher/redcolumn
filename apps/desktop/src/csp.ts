@@ -81,15 +81,15 @@ export function appCsp({ microsoft, servers }: CspOptions): string {
 
 const META_CSP_RE = /(<meta\b[^>]*\bhttp-equiv=["']Content-Security-Policy["'][^>]*\bcontent=")([^"]*)("[^>]*>)/i;
 
-/** Parses the `connect-src` token list from a CSP header/meta string. */
-export function parseCspConnectSources(csp: string): string[] {
+/** Parses the `connect-src` token set from a CSP header/meta string. */
+export function parseCspConnectSources(csp: string): Set<string> {
   for (const rawDirective of csp.split(';')) {
     const tokens = rawDirective.trim().split(/\s+/).filter(Boolean);
     if (tokens[0]?.toLowerCase() === 'connect-src') {
-      return tokens.slice(1);
+      return new Set(tokens.slice(1));
     }
   }
-  return [];
+  return new Set();
 }
 
 /**
@@ -99,7 +99,7 @@ export function parseCspConnectSources(csp: string): string[] {
  */
 export function rewriteIndexCsp(html: string, servers: readonly string[]): string {
   return html.replace(META_CSP_RE, (_match, prefix: string, existing: string, suffix: string) => {
-    const microsoft = parseCspConnectSources(existing).includes('https://graph.microsoft.com');
+    const microsoft = parseCspConnectSources(existing).has('https://graph.microsoft.com');
     const next = appCsp({ microsoft, servers });
     return `${prefix}${next}${suffix}`;
   });
