@@ -858,7 +858,9 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
       this.meta.set('importedAnnotations', imported);
       if (extras.spaces) this.meta.set('importedSpaces', extras.spaces);
       if (extras.geo) {
-        this.meta.set('geo', extras.geo);
+        // Pages registered by hand while the file was being read keep their registration.
+        const edited = new Set(this.geoEditedPages());
+        this.meta.set('geo', [...extras.geo.filter((r) => !edited.has(r.pageIndex)), ...this.geoSnapshot.filter((r) => edited.has(r.pageIndex))]);
         this.meta.set('geoChecked', true);
       }
       this.meta.set('annotationsImported', true);
@@ -1450,6 +1452,15 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
   batch(fn: () => void) {
     if (this.locked) return;
     this.doc.transact(fn, LOCAL);
+  }
+
+  /**
+   * Runs edits that follow another source (a 3D model's issues kept in step with their markups):
+   * saved and shared like any edit, but not undoable, so Undo takes back only what the user did.
+   */
+  follow(fn: () => void) {
+    if (this.locked) return;
+    this.doc.transact(fn, DETECTION);
   }
 
   /**

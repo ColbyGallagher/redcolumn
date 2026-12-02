@@ -135,6 +135,8 @@ export interface CommandActions {
   magnifier: () => void;
   fullScreen: () => void;
   stitch: () => void;
+  /** Turns open 3D models' linework on geospatial sheets on or off. */
+  modelOnDrawings: () => void;
   /** Opens the Stitching panel (match lines and regions placed by hand). */
   stitching: () => void;
   geospatial: () => void;
@@ -387,6 +389,12 @@ export interface CommandState {
   modelOpen?: boolean;
   /** The 3D view of the model in front, once it has loaded. */
   model3d?: ModelState | null;
+  /** Open models' linework is drawn on geospatial sheets. */
+  modelOnDrawings?: boolean;
+  /** A 3D model is open in some tab (in front or not). */
+  anyModelOpen?: boolean;
+  /** Split, with a model in front in one pane and a PDF in the other: what Sync View with Sheet needs. */
+  modelSheetPair?: boolean;
 }
 
 /** Panels opened by Bluebeam's Alt+ shortcuts. `markups` and `links` sit on the bottom. */
@@ -405,7 +413,15 @@ export type PanelId =
   | 'sets'
   | 'sessions'
   | 'markups'
-  | 'links';
+  | 'links'
+  | 'model3d'
+  | 'model3dViews'
+  | 'model3dSets'
+  | 'model3dIssues'
+  | 'model3dSheets'
+  | 'model3dReview'
+  | 'model3dProps'
+  | 'model3dDisplay';
 
 /** Every command, in menu order within each category. */
 export function buildCommands(a: CommandActions, s: CommandState): Command[] {
@@ -545,6 +561,14 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('view.balance', 'View', msg('Balance Split'), a.balance, s.split),
     cmd('view.unsplit', 'View', msg('Unsplit'), a.unsplit, s.split),
     cmd('view.stitched', 'View', msg('Stitched View'), a.stitch, s.canStitch || s.stitched, s.stitched),
+    {
+      ...cmd('view.modelOnDrawings', 'View', msg('3D Models on Sheets'), a.modelOnDrawings, !!s.anyModelOpen, !!s.modelOnDrawings),
+      hint: msg('Open an IFC model to draw it on sheets registered to the same map'),
+    },
+    {
+      ...cmd('view.syncModel', 'View', msg('Sync View with Sheet'), () => a.sync(s.sync ? null : 'document'), !!s.modelSheetPair, !!s.modelSheetPair && !!s.sync),
+      hint: msg('Split the view with a 3D model on one side and a sheet registered to the map on the other'),
+    },
     cmd('view.rulers', 'View', msg('Rulers'), toggle('showRulers'), true, s.settings.showRulers),
     cmd('view.crosshair', 'View', msg('Full-Screen Crosshair'), toggle('crosshair'), true, s.settings.crosshair),
     cmd('view.grid', 'View', msg('Show Grid'), toggle('showGrid'), true, s.settings.showGrid),
@@ -698,6 +722,14 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('window.forms', 'Window', msg('Forms'), () => a.focusPanel('forms'), true, sidePanelOpen('forms')),
     cmd('window.sets', 'Window', msg('Sets'), () => a.focusPanel('sets'), true, sidePanelOpen('sets')),
     cmd('window.sessions', 'Window', msg('Sessions'), () => a.focusPanel('sessions'), true, sidePanelOpen('sessions')),
+    cmd('window.model3d', 'Window', msg('3D Model Tree'), () => a.focusPanel('model3d'), !!s.modelOpen, sidePanelOpen('model3d')),
+    cmd('window.model3dViews', 'Window', msg('3D Views'), () => a.focusPanel('model3dViews'), !!s.modelOpen, sidePanelOpen('model3dViews')),
+    cmd('window.model3dSets', 'Window', msg('3D Sets & Appearance'), () => a.focusPanel('model3dSets'), !!s.modelOpen, sidePanelOpen('model3dSets')),
+    cmd('window.model3dIssues', 'Window', msg('3D Issues'), () => a.focusPanel('model3dIssues'), !!s.modelOpen, sidePanelOpen('model3dIssues')),
+    cmd('window.model3dSheets', 'Window', msg('3D Sheets'), () => a.focusPanel('model3dSheets'), !!s.modelOpen, sidePanelOpen('model3dSheets')),
+    cmd('window.model3dReview', 'Window', msg('3D Takeoff & Compare'), () => a.focusPanel('model3dReview'), !!s.modelOpen, sidePanelOpen('model3dReview')),
+    cmd('window.model3dProps', 'Window', msg('3D Properties'), () => a.focusPanel('model3dProps'), !!s.modelOpen, sidePanelOpen('model3dProps')),
+    cmd('window.model3dDisplay', 'Window', msg('3D Display & Scene'), () => a.focusPanel('model3dDisplay'), !!s.modelOpen, sidePanelOpen('model3dDisplay')),
     cmd('window.markups', 'Window', msg('Markups List'), () => a.focusPanel('markups'), true, s.showBottom && s.bottomTab === 'markups'),
     cmd('window.links', 'Window', msg('Hyperlinks'), () => a.focusPanel('links'), true, s.showBottom && s.bottomTab === 'links'),
 

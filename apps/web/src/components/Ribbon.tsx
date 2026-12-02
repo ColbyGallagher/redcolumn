@@ -1,6 +1,8 @@
 import { msg } from '@nb/i18n';
+import { lazy } from '../i18n/lazy';
 import { Children, createContext, Fragment, isValidElement, useContext, useEffect, useReducer, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
-import type { ModelAction, ModelViewEntry } from '@nb/model3d';
+import type { ModelAction, ModelViewEntry, ViewDirection } from '@nb/model3d';
+import { DIRECTIONS as MODEL_DIRECTIONS } from '../commands/model3dCommands';
 import { createPortal } from 'react-dom';
 import type { Command } from '../commands/appCommands';
 import type { LengthUnit } from '@nb/measure';
@@ -69,6 +71,8 @@ const ICONS: Record<string, ReactNode> = {
   'model3d.orbit': ic('M8 2.5a5.5 5.5 0 1 1-5.4 4.4M2.6 6.9 1.5 4.5M2.6 6.9l2.5-.6', <circle cx="8" cy="8" r="1.6" />),
   'model3d.firstPerson': ic('M8 2a1.6 1.6 0 1 0 0 3.2A1.6 1.6 0 1 0 8 2zM5 14.5l1-6h4l1 6M5.5 9.5 3.5 7.5M10.5 9.5l2-2'),
   'model3d.plan': ic('M2 2.5h12v11H2zM2 8h6V2.5M8 8v5.5'),
+  'model3d.walk': ic('M8.5 1.5a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 1 0 0-2.8zM7 14.5l1.5-5 2 2v3M8.5 9.5 9 6l2.5 2.5M9 6 6 7.5 5 10'),
+  'model3d.miniMap': ic('M2 2.5h12v11H2z', <><rect x="8.5" y="8" width="4" height="4" /><path d="M10.5 9l.8 2h-1.6z" /></>),
   'model3d.perspective': ic('M2 4l5-2 7 2v8l-7 2-5-2zM7 2v12'),
   'model3d.orthographic': ic('M2 3h12v10H2zM8 3v10'),
   'model3d.fitAll': ic('M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4', <rect x="5" y="5" width="6" height="6" />),
@@ -87,6 +91,7 @@ const ICONS: Record<string, ReactNode> = {
   'model3d.measureArea': ic('M2.5 3.5h11v9h-11z', <path d="M2.5 12.5 13.5 3.5" strokeDasharray="1.5 1.3" />),
   'model3d.measureAngle': ic('M2 13.5h12M2 13.5 11 3M6.5 13.5a4.5 4.5 0 0 0-1.3-3.2'),
   'model3d.measureVolume': ic(BOX_ICON),
+  'model3d.view.iso': ic(BOX_ICON, <path d="M8 7.5 13 5" strokeDasharray="1.2 1.2" />),
   'model3d.clearMeasurements': ic('M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.7 9h5.6l.7-9'),
   'model3d.closeView': ic(BOX_ICON),
   'edit.paste': MENU_ICONS.paste,
@@ -237,6 +242,8 @@ const ICONS: Record<string, ReactNode> = {
   'view.syncDocument': ic('M3 6a5 5 0 0 1 9-1.5M13 10a5 5 0 0 1-9 1.5M12 1.5v3h-3M4 14.5v-3h3'),
   'view.syncPage': ic('M5 3h6v10H5zM2 8h1.5M12.5 8H14'),
   'view.unsplit': ic('M1.5 2.5h13v11h-13z'),
+  'view.modelOnDrawings': ic('M1.5 4.5h9v9h-9z', <path d="M8 2.5 11.5 1l3 1.5v4L11.5 8 8 6.5z" />),
+  'view.syncModel': ic('M1.5 2.5h5v11h-5zM9.5 2.5h5v11h-5z', <path d="M5 8h6M9.5 6.5 11 8 9.5 9.5M6.5 6.5 5 8l1.5 1.5" />),
   'view.stitched': ic('M1.5 3.5h6v9h-6zM8.5 3.5h6v9h-6zM7 6h2M7 8h2M7 10h2'),
   'view.rulers': ic('M1.5 1.5h13v3h-10v10h-3zM6 1.5v1.5M9 1.5v1.5M12 1.5v1.5M1.5 7.5H3M1.5 10.5H3'),
   'view.grid': ic('M1.5 1.5h13v13h-13zM6 1.5v13M10.5 1.5v13M1.5 6h13M1.5 10.5h13'),
@@ -827,6 +834,79 @@ function TemplatesMenu() {
   );
 }
 
+/** The Views drop-down's entries: the sides and the isometric view by their full names, the corners by the corner. */
+const modelDirectionNames = lazy((): Record<ViewDirection, string> => ({
+  top: msg('Top View'),
+  bottom: msg('Bottom View'),
+  front: msg('Front View'),
+  back: msg('Back View'),
+  left: msg('Left View'),
+  right: msg('Right View'),
+  iso: msg('Isometric View'),
+  'top-ne': msg('Top North-East'),
+  'top-nw': msg('Top North-West'),
+  'top-se': msg('Top South-East'),
+  'top-sw': msg('Top South-West'),
+  'bottom-ne': msg('Bottom North-East'),
+  'bottom-nw': msg('Bottom North-West'),
+  'bottom-se': msg('Bottom South-East'),
+  'bottom-sw': msg('Bottom South-West'),
+}));
+
+/**
+ * 3D › Views: one drop-down with every direction to look from (the six sides, isometric and the
+ * view cube's eight corners), so the group stays narrow. Each entry runs its `model3d.view.*` command.
+ */
+function ModelDirectionsMenu() {
+  const { commands, done } = useContext(Ctx);
+  const [menu, setMenu] = useState<ContextMenuState | null>(null);
+  const iso = commands.get('model3d.view.iso');
+  const entry = (direction: ViewDirection, label: string): MenuEntry => {
+    const c = commands.get(`model3d.view.${direction}`);
+    return {
+      label,
+      disabled: !c?.enabled,
+      onClick: () => {
+        c?.run();
+        done();
+      },
+    };
+  };
+  const sides = MODEL_DIRECTIONS.slice(0, 6);
+  const corners = MODEL_DIRECTIONS.slice(7);
+  const open = (el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    const names = modelDirectionNames();
+    setMenu({
+      x: r.left,
+      y: r.bottom,
+      items: [
+        ...sides.map(([d]) => entry(d, names[d])),
+        SEP,
+        entry('iso', names.iso),
+        { label: msg('Isometric Corners'), items: corners.map(([d]) => entry(d, names[d])) },
+      ],
+    });
+  };
+  return (
+    <>
+      <button
+        type="button"
+        className="btn tool rb-btn large"
+        data-ribbon-menu="model3d.views"
+        disabled={!iso?.enabled}
+        aria-haspopup="menu"
+        title={!iso?.enabled && iso?.hint ? iso.hint : msg('Look from a side, from above or below, or from a corner')}
+        onClick={(e) => open(e.currentTarget)}
+      >
+        <span className="rb-icon">{ICONS['model3d.view.iso']}</span>
+        <span className="rb-label">{msg('Views ▾')}</span>
+      </button>
+      {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
+    </>
+  );
+}
+
 /** Takeoff › Assembly: the assembly picker and its Variables drop-down (see RibbonAssembly). */
 function TakeoffAssembly() {
   const { toolbar } = useContext(Ctx);
@@ -1170,6 +1250,7 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
               <Cmd id="model3d.orbit" size="large" />
               <Stack>
                 <Cmd id="model3d.firstPerson" />
+                <Cmd id="model3d.walk" />
                 <Cmd id="model3d.plan" />
               </Stack>
               <Stack>
@@ -1182,18 +1263,7 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
               </Stack>
             </Group>
             <Group id="Views" label={msg('Views')}>
-              <Stack>
-                <Cmd id="model3d.view.top" label={msg('Top')} />
-                <Cmd id="model3d.view.front" label={msg('Front')} />
-              </Stack>
-              <Stack>
-                <Cmd id="model3d.view.left" label={msg('Left')} />
-                <Cmd id="model3d.view.right" label={msg('Right')} />
-              </Stack>
-              <Stack>
-                <Cmd id="model3d.view.back" label={msg('Back')} />
-                <Cmd id="model3d.view.iso" label={msg('Isometric')} />
-              </Stack>
+              <ModelDirectionsMenu />
               <Stack>
                 <ModelViewPicker model={model3d ?? null} />
                 <Cmd id="model3d.closeView" />
@@ -1221,6 +1291,11 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
               <Stack>
                 <Cmd id="model3d.ghost" />
                 <Cmd id="model3d.grid" />
+                <Cmd id="model3d.miniMap" />
+              </Stack>
+              <Stack>
+                <Cmd id="view.modelOnDrawings" label={msg('On Sheets')} />
+                <Cmd id="view.syncModel" label={msg('Sync with Sheet')} />
               </Stack>
             </Group>
             <Group id="Measure" label={msg('Measure')}>
@@ -1768,6 +1843,9 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
                 <Cmd id="view.showLinks" />
                 <Cmd id="view.fullScreen" />
                 <Cmd id="view.keepView" />
+              </Stack>
+              <Stack>
+                <Cmd id="view.modelOnDrawings" label={msg('3D on Sheets')} />
               </Stack>
             </Group>
             <Group id="Panels" label={msg('Panels')}>

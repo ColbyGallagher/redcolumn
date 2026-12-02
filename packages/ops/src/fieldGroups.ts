@@ -103,6 +103,7 @@ export const MARKUP_FIELD_GROUPS = {
   pdfAnnot: 'local',
   portalLink: 'local',
   signature: 'local',
+  bcf: 'local',
 } as const satisfies Record<keyof Markup, FieldGroup>;
 
 /** The `Markup` fields in one or more groups. */

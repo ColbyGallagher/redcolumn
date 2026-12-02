@@ -58,6 +58,10 @@ msgid "; {offPage} on pages this document does not have were left out"
 msgstr " ; {offPage} situés sur des pages que ce document n’a pas ont été ignorés"
 
 #: apps/web/src/App.tsx
+msgid "A 3D model stays in the window it was opened in."
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "A Live Session document is shared with others, so it cannot be changed here."
 msgstr "Un document en session en direct est partagé avec d’autres personnes ; il ne peut donc pas être modifié ici."
 
@@ -105,7 +109,7 @@ msgstr "Une nouvelle version de redcolumn est prête. Elle {when} quand vous aur
 msgid "A protected copy"
 msgstr "Une copie protégée"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
 msgid "Actual Size"
 msgstr "Taille réelle"
 
@@ -141,7 +145,7 @@ msgstr "Ajouter à la session (application de bureau uniquement)"
 msgid "Add to Tool Library"
 msgstr "Ajouter à la bibliothèque d’outils"
 
-#: apps/web/src/App.tsx apps/web/src/components/CompareResultsPanel.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/SemanticComparePanel.tsx
+#: apps/web/src/App.tsx apps/web/src/components/CompareResultsPanel.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/SemanticComparePanel.tsx apps/web/src/model3d/Review.tsx
 msgid "Added"
 msgstr "Ajouté"
 
@@ -413,7 +417,7 @@ msgstr "Fermer la liste des marquages"
 msgid "Close the panel"
 msgstr "Fermer le panneau"
 
-#: apps/web/src/App.tsx apps/web/src/components/BookmarksPanel.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/SetsPanel.tsx
+#: apps/web/src/App.tsx apps/web/src/components/BookmarksPanel.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/model3d/Model3dPanel.tsx
 msgid "Collapse"
 msgstr "Réduire"
 
@@ -425,7 +429,7 @@ msgstr "Réduire les noms des panneaux"
 msgid "Combine failed: {value}"
 msgstr "La combinaison a échoué : {value}"
 
-#: apps/web/src/App.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SemanticComparePanel.tsx
+#: apps/web/src/App.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SemanticComparePanel.tsx apps/web/src/model3d/Review.tsx
 msgid "Compare"
 msgstr "Comparer"
 
@@ -585,7 +589,7 @@ msgstr "Couper"
 msgid "Cut Pages"
 msgstr "Couper les pages"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/GroupingReview.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/PagesPanel.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/standardsWizard/StandardSettings.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/GroupingReview.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/PagesPanel.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/standardsWizard/StandardSettings.tsx apps/web/src/model3d/Issues.tsx apps/web/src/model3d/Model3dPanel.tsx
 msgid "Delete"
 msgstr "Supprimer"
 
@@ -633,9 +637,13 @@ msgstr "Suppression du champ"
 msgid "Dimension Text"
 msgstr "Texte de cote"
 
-#: apps/web/src/App.tsx apps/web/src/components/ReviewFindings.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/review/SyncStatusBar.tsx
+#: apps/web/src/App.tsx apps/web/src/components/ReviewFindings.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/SyncStatusBar.tsx
 msgid "Dismiss"
 msgstr "Ignorer"
+
+#: apps/web/src/App.tsx apps/web/src/components/MenuBar.tsx
+msgid "Display & Scene"
+msgstr "Affichage et scène"
 
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts
 msgid "Distribute Horizontally"
@@ -810,6 +818,10 @@ msgid "Filling in the form"
 msgstr "Remplissage du formulaire"
 
 #: apps/web/src/App.tsx
+msgid "Find in 3D"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Finding fields failed: {value}"
 msgstr "La recherche de champs a échoué : {value}"
 
@@ -821,11 +833,11 @@ msgstr "Recherche de liens"
 msgid "Finding taught marks"
 msgstr "Recherche des marques apprises"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
 msgid "Fit Page"
 msgstr "Ajuster à la page"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
 msgid "Fit Width"
 msgstr "Ajuster à la largeur"
 
@@ -973,6 +985,10 @@ msgstr "Insérer une ligne au-dessus"
 msgid "Insert Row Below"
 msgstr "Insérer une ligne en dessous"
 
+#: apps/web/src/App.tsx apps/web/src/components/MenuBar.tsx apps/web/src/model3d/Issues.tsx
+msgid "Issues"
+msgstr "Problèmes"
+
 #: apps/web/src/App.tsx
 msgid "It becomes"
 msgstr "Il devient"
@@ -1110,6 +1126,10 @@ msgstr "Les mesures et les quantités dépendent de l’échelle que vous avez d
 msgid "Merge Cells"
 msgstr "Fusionner les cellules"
 
+#: apps/web/src/App.tsx apps/web/src/components/MenuBar.tsx
+msgid "Model Tree"
+msgstr "Arborescence du modèle"
+
 #: apps/web/src/App.tsx
 msgid "Move to Left Pane"
 msgstr "Déplacer vers le volet gauche"
@@ -1126,7 +1146,7 @@ msgstr "Déplacer vers le volet droit"
 msgid "Multiply…"
 msgstr "Multiplier…"
 
-#: apps/web/src/App.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/InlineName.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/InlineName.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/model3d/Model3dPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
 msgid "Name"
 msgstr "Nom"
 
@@ -1261,6 +1281,10 @@ msgstr "Non envoyé : {list}. Réessayez ou abandonnez-les dans le panneau Proj
 #: apps/web/src/App.tsx
 msgid "Not this set"
 msgstr "Pas ce jeu"
+
+#: apps/web/src/App.tsx
+msgid "Nothing in the model at that place on the map."
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Nothing is marked for redaction: use Tools › Redaction › Mark for Redaction, or Search › Mark for redaction."
@@ -1818,7 +1842,7 @@ msgstr "Mettre à l’échelle d’après une longueur…"
 msgid "Script applied: {count, plural, one {# markup} other {# markups}} changed. Undo takes it back."
 msgstr "Script appliqué : {count, plural, one {# marquage modifié} other {# marquages modifiés}}. Annuler le rétablit."
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/LibraryDialog.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/SearchPanel.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/LibraryDialog.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/SearchPanel.tsx apps/web/src/model3d/Issues.tsx
 msgid "Search"
 msgstr "Rechercher"
 
@@ -1894,6 +1918,10 @@ msgstr "Configurer la norme de dessin"
 msgid "Sets"
 msgstr "Jeux"
 
+#: apps/web/src/App.tsx apps/web/src/components/MenuBar.tsx
+msgid "Sets & Appearance"
+msgstr "Jeux et apparence"
+
 #: apps/web/src/App.tsx
 msgid "Sets: {parts}."
 msgstr "Jeux : {parts}."
@@ -1906,7 +1934,11 @@ msgstr "Session partagée avec {emails}."
 msgid "Sharing failed: {value}"
 msgstr "Le partage a échoué : {value}"
 
-#: apps/web/src/App.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/SemanticComparePanel.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/TakeoffReview.tsx
+#: apps/web/src/App.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/standardsWizard/ThumbStrip.tsx
+msgid "Sheets"
+msgstr "Feuilles"
+
+#: apps/web/src/App.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SemanticComparePanel.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/model3d/Model3dPanel.tsx
 msgid "Show"
 msgstr "Afficher"
 
@@ -1962,7 +1994,7 @@ msgstr "Signé par {name}{value}. La version précédant la signature est conser
 msgid "Signing failed: {value}"
 msgstr "La signature a échoué : {value}"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/PreferencesDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
 msgid "Single Page"
 msgstr "Page unique"
 
@@ -2075,6 +2107,14 @@ msgid "Switch to {value} to see its stitched sheets."
 msgstr "Passez à {value} pour voir ses feuilles assemblées."
 
 #: apps/web/src/App.tsx
+msgid "Sync View follows the sheet where it is registered to the map: move the sheet to a registered area and the model follows."
+msgstr ""
+
+#: apps/web/src/App.tsx apps/web/src/components/MenuBar.tsx
+msgid "Takeoff & Compare"
+msgstr "Métré et comparaison"
+
+#: apps/web/src/App.tsx
 msgid "Template “{name}” armed: each {value} you draw gets its {value2}settings."
 msgstr "Modèle « {name} » activé : chaque {value} que vous tracez reçoit ses paramètres {value2}."
 
@@ -2101,6 +2141,10 @@ msgstr "Ce fichier n’est plus dans la bibliothèque."
 #: apps/web/src/App.tsx
 msgid "That file is not in a folder on this computer. It may have been moved, renamed or deleted."
 msgstr "Ce fichier ne se trouve pas dans un dossier de cet ordinateur. Il a peut-être été déplacé, renommé ou supprimé."
+
+#: apps/web/src/App.tsx
+msgid "That model file is no longer in local storage."
+msgstr "Ce fichier de modèle n’est plus dans le stockage local."
 
 #: apps/web/src/App.tsx
 msgid "That revision is the same as the current version."
@@ -2306,6 +2350,10 @@ msgstr "Utiliser {name}"
 #: apps/web/src/App.tsx
 msgid "View Capture"
 msgstr "Afficher la capture"
+
+#: apps/web/src/App.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SheetScaleReview.tsx
+msgid "Views"
+msgstr "Vues"
 
 #: apps/web/src/App.tsx
 msgid "Wrong password"
@@ -2948,6 +2996,42 @@ msgid "Without its sign"
 msgstr "Sans son signe"
 
 #: apps/web/src/commands/appCommands.ts
+msgid "3D Display & Scene"
+msgstr "Affichage et scène 3D"
+
+#: apps/web/src/commands/appCommands.ts
+msgid "3D Issues"
+msgstr "Problèmes 3D"
+
+#: apps/web/src/commands/appCommands.ts
+msgid "3D Model Tree"
+msgstr "Arborescence du modèle 3D"
+
+#: apps/web/src/commands/appCommands.ts
+msgid "3D Models on Sheets"
+msgstr ""
+
+#: apps/web/src/commands/appCommands.ts
+msgid "3D Properties"
+msgstr "Propriétés 3D"
+
+#: apps/web/src/commands/appCommands.ts
+msgid "3D Sets & Appearance"
+msgstr "Jeux et apparence 3D"
+
+#: apps/web/src/commands/appCommands.ts
+msgid "3D Sheets"
+msgstr "Feuilles 3D"
+
+#: apps/web/src/commands/appCommands.ts
+msgid "3D Takeoff & Compare"
+msgstr "Métré et comparaison 3D"
+
+#: apps/web/src/commands/appCommands.ts
+msgid "3D Views"
+msgstr "Vues 3D"
+
+#: apps/web/src/commands/appCommands.ts
 msgid "AI Compare Documents…"
 msgstr "Comparer les documents par IA…"
 
@@ -3055,11 +3139,11 @@ msgstr "Comparer les documents…"
 msgid "Connect Shapes"
 msgstr "Connecter les formes"
 
-#: apps/web/src/commands/appCommands.ts
+#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx
 msgid "Continuous Pages"
 msgstr "Pages en continu"
 
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/Ribbon.tsx
+#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/Ribbon.tsx
 msgid "Continuous Side-by-Side"
 msgstr "Côte à côte en continu"
 
@@ -3388,6 +3472,10 @@ msgid "Object Snap Tracking"
 msgstr "Suivi d’accrochage aux objets"
 
 #: apps/web/src/commands/appCommands.ts
+msgid "Open an IFC model to draw it on sheets registered to the same map"
+msgstr ""
+
+#: apps/web/src/commands/appCommands.ts
 msgid "Overlay Pages…"
 msgstr "Superposer les pages…"
 
@@ -3548,7 +3636,7 @@ msgstr "Configurer la norme de dessin…"
 msgid "Share / Email…"
 msgstr "Partager / envoyer par e-mail…"
 
-#: apps/web/src/commands/appCommands.ts
+#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
 msgid "Show Cover Page in Side-by-Side"
 msgstr "Afficher la page de couverture en côte à côte"
 
@@ -3564,7 +3652,7 @@ msgstr "Afficher les marquages masqués"
 msgid "Show Links"
 msgstr "Afficher les liens"
 
-#: apps/web/src/commands/appCommands.ts
+#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx
 msgid "Side-by-Side"
 msgstr "Côte à côte"
 
@@ -3613,6 +3701,10 @@ msgid "Split Vertical"
 msgstr "Diviser verticalement"
 
 #: apps/web/src/commands/appCommands.ts
+msgid "Split the view with a 3D model on one side and a sheet registered to the map on the other"
+msgstr ""
+
+#: apps/web/src/commands/appCommands.ts
 msgid "Sponsor"
 msgstr "Soutenir le projet"
 
@@ -3635,6 +3727,10 @@ msgstr "Connecteurs droits"
 #: apps/web/src/commands/appCommands.ts
 msgid "Switch Split Panes"
 msgstr "Permuter les volets divisés"
+
+#: apps/web/src/commands/appCommands.ts
+msgid "Sync View with Sheet"
+msgstr ""
 
 #: apps/web/src/commands/appCommands.ts apps/web/src/components/MarkupList.tsx
 msgid "Sync to Excel…"
@@ -3828,7 +3924,7 @@ msgstr "Dossiers de session et de projet et leurs fichiers, sauvegarde des param
 msgid "Shared by link"
 msgstr "Partagé par lien"
 
-#: apps/web/src/components/AccessPrefs.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/review/ServerProjects.tsx
+#: apps/web/src/components/AccessPrefs.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/ServerProjects.tsx
 msgid "Sign out"
 msgstr "Se déconnecter"
 
@@ -4320,7 +4416,7 @@ msgstr "Comment écrire une formule"
 msgid "Imported {count, plural, one {# assembly} other {# assemblies}}{also} from {name} (ones with the same name were replaced). Save to apply the assemblies."
 msgstr "{count, plural, one {# ouvrage importé} other {# ouvrages importés}}{also} depuis {name} (ceux du même nom ont été remplacés). Enregistrez pour appliquer les ouvrages."
 
-#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/FormsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolChest.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx
+#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/FormsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolChest.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/model3d/Model3dPanel.tsx
 msgid "Import…"
 msgstr "Importer…"
 
@@ -4388,7 +4484,7 @@ msgstr "Formule de quantité"
 msgid "Read {code} as: length × height (the measurement’s depth if it has one, else the Wall Height variable) × 2 sides ÷ the area of one board."
 msgstr "Lisez {code} ainsi : longueur × hauteur (la profondeur de la mesure si elle en a une, sinon la variable Hauteur de mur) × 2 faces ÷ la surface d’une plaque."
 
-#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/OfflinePrefs.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/review/ProjectMembersPanel.tsx
+#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/OfflinePrefs.tsx apps/web/src/components/ReorderList.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Remove"
 msgstr "Retirer"
 
@@ -4396,7 +4492,7 @@ msgstr "Retirer"
 msgid "Remove variable {name}"
 msgstr "Retirer la variable {name}"
 
-#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/sessions/AccessEditor.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx
+#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/sessions/AccessEditor.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/model3d/Model3dPanel.tsx
 msgid "Remove {name}"
 msgstr "Retirer {name}"
 
@@ -5064,7 +5160,7 @@ msgstr "Modèle de signets"
 msgid "Bookmark title"
 msgstr "Titre du signet"
 
-#: apps/web/src/components/BookmarksPanel.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SearchPanel.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/StitchPanel.tsx
+#: apps/web/src/components/BookmarksPanel.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SearchPanel.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/StitchPanel.tsx
 msgid "Clear"
 msgstr "Effacer"
 
@@ -5084,7 +5180,7 @@ msgstr "Supprimer le lieu (les liens qui y mènent cessent de fonctionner)"
 msgid "Delete the bookmark and those under it"
 msgstr "Supprimer le signet et ceux qui en dépendent"
 
-#: apps/web/src/components/BookmarksPanel.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/SetsPanel.tsx
+#: apps/web/src/components/BookmarksPanel.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/model3d/Model3dPanel.tsx
 msgid "Expand"
 msgstr "Développer"
 
@@ -5112,7 +5208,7 @@ msgstr "À partir de zones…"
 msgid "Import template…"
 msgstr "Importer un modèle…"
 
-#: apps/web/src/components/BookmarksPanel.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/StampsDialog.tsx
+#: apps/web/src/components/BookmarksPanel.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ReorderList.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/StampsDialog.tsx
 msgid "Move down"
 msgstr "Descendre"
 
@@ -5124,7 +5220,7 @@ msgstr "Sortir de son parent"
 msgid "Move the Place to the current view (links to it follow)"
 msgstr "Déplacer le lieu vers l’affichage actuel (les liens qui y mènent suivent)"
 
-#: apps/web/src/components/BookmarksPanel.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/StampsDialog.tsx
+#: apps/web/src/components/BookmarksPanel.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ReorderList.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/StampsDialog.tsx
 msgid "Move up"
 msgstr "Monter"
 
@@ -5264,7 +5360,7 @@ msgstr "Aligner sur le tracé"
 msgid "Also grow or shrink so the second source point lands on its target"
 msgstr "Agrandir ou réduire aussi pour que le second point source atterrisse sur sa cible"
 
-#: apps/web/src/components/CadBar.tsx apps/web/src/components/ShapeGeometry.tsx apps/web/src/components/SketchBar.tsx
+#: apps/web/src/components/CadBar.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/ShapeGeometry.tsx apps/web/src/components/SketchBar.tsx
 msgid "Angle"
 msgstr "Angle"
 
@@ -5348,7 +5444,7 @@ msgstr "De combien plus long (négatif : plus court)"
 msgid "Keep original"
 msgstr "Conserver l’original"
 
-#: apps/web/src/components/CadBar.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/ShapeGeometry.tsx
+#: apps/web/src/components/CadBar.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/ShapeGeometry.tsx apps/web/src/model3d/Review.tsx
 msgid "Length"
 msgstr "Longueur"
 
@@ -5494,7 +5590,7 @@ msgstr "Comme tracé"
 msgid "Black"
 msgstr "Noir"
 
-#: apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/StampsDialog.tsx
+#: apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/model3d/DisplayPanel.tsx apps/web/src/model3d/Model3dPanel.tsx
 msgid "Colour"
 msgstr "Couleur"
 
@@ -5778,7 +5874,7 @@ msgstr "Afficher les commentaires"
 msgid "This document has no comments yet."
 msgstr "Ce document ne comporte encore aucun commentaire."
 
-#: apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/sheets/standardsWizard.ts
+#: apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/model3d/Issues.tsx apps/web/src/sheets/standardsWizard.ts
 msgid "Title"
 msgstr "Titre"
 
@@ -5826,7 +5922,7 @@ msgstr "{name} (mixte)"
 msgid "(empty)"
 msgstr "(vide)"
 
-#: apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FormsPanel.tsx apps/web/src/components/GroupingReview.tsx
+#: apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FormsPanel.tsx apps/web/src/components/GroupingReview.tsx apps/web/src/model3d/Review.tsx
 msgid "(none)"
 msgstr "(aucun)"
 
@@ -6190,11 +6286,11 @@ msgstr "Aucune commande correspondante"
 msgid "Search commands"
 msgstr "Rechercher des commandes"
 
-#: apps/web/src/components/CommentDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolChest.tsx apps/web/src/components/sessions/AccessEditor.tsx apps/web/src/review/ProjectRegisterPanel.tsx
+#: apps/web/src/components/CommentDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolChest.tsx apps/web/src/components/sessions/AccessEditor.tsx apps/web/src/model3d/Issues.tsx apps/web/src/review/ProjectRegisterPanel.tsx
 msgid "Comment"
 msgstr "Commentaire"
 
-#: apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/MarkupList.tsx
+#: apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/model3d/Review.tsx
 msgid "All"
 msgstr "Tous"
 
@@ -6258,7 +6354,7 @@ msgstr "Actualiser"
 msgid "Resolved (any status)"
 msgstr "Résolu (tout statut)"
 
-#: apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/sheets/standardsWizard.ts
+#: apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/model3d/Issues.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/sheets/standardsWizard.ts
 msgid "Status"
 msgstr "Statut"
 
@@ -6370,7 +6466,7 @@ msgstr "Aligner"
 msgid "Lines that moved less than this are not a change"
 msgstr "Les lignes déplacées de moins que cette valeur ne sont pas une modification"
 
-#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx
+#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx
 msgid "Loading…"
 msgstr "Chargement…"
 
@@ -6726,7 +6822,7 @@ msgstr "(regroupés à partir de {found})"
 msgid "(old {oldLabel})"
 msgstr "(ancien {oldLabel})"
 
-#: apps/web/src/components/CompareResultsPanel.tsx
+#: apps/web/src/components/CompareResultsPanel.tsx apps/web/src/model3d/Review.tsx
 msgid "Changed"
 msgstr "Modifié"
 
@@ -6742,7 +6838,7 @@ msgstr "Suivant ›"
 msgid "No differences on {count, plural, one {# page} other {# pages}}"
 msgstr "Aucune différence sur {count, plural, one {# page} other {# pages}}"
 
-#: apps/web/src/components/CompareResultsPanel.tsx apps/web/src/components/SemanticComparePanel.tsx apps/web/src/components/SessionsPanel.tsx
+#: apps/web/src/components/CompareResultsPanel.tsx apps/web/src/components/SemanticComparePanel.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/model3d/Review.tsx
 msgid "Removed"
 msgstr "Supprimé"
 
@@ -8750,7 +8846,7 @@ msgstr "Début{input}"
 msgid "Suffix{input}"
 msgstr "Suffixe{input}"
 
-#: apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/StampsDialog.tsx
+#: apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/model3d/Model3dPanel.tsx
 msgid "Action"
 msgstr "Action"
 
@@ -8778,7 +8874,7 @@ msgstr "Aucun lieu pour l’instant (ajoutez-en dans le panneau Signets)"
 msgid "No other documents in the library"
 msgstr "Aucun autre document dans la bibliothèque"
 
-#: apps/web/src/components/HyperlinkDialog.tsx
+#: apps/web/src/components/HyperlinkDialog.tsx apps/web/src/review/ProjectDocumentsPanel.tsx
 msgid "Open document"
 msgstr "Ouvrir le document"
 
@@ -9026,7 +9122,7 @@ msgstr "Catégorie"
 msgid "Category filter"
 msgstr "Filtre de catégorie"
 
-#: apps/web/src/components/ItemsDialog.tsx apps/web/src/takeoff/reports.ts
+#: apps/web/src/components/ItemsDialog.tsx apps/web/src/model3d/Issues.tsx apps/web/src/takeoff/reports.ts
 msgid "Description"
 msgstr "Description"
 
@@ -9479,6 +9575,10 @@ msgid "Group options"
 msgstr "Options du groupe"
 
 #: apps/web/src/components/Library.tsx
+msgid "IFC"
+msgstr ""
+
+#: apps/web/src/components/Library.tsx
 msgid "More…"
 msgstr "Plus…"
 
@@ -9674,7 +9774,7 @@ msgstr "Modifier…"
 msgid "Exported {title}.blx.{value}"
 msgstr "{title}.blx exporté.{value}"
 
-#: apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/components/standardsWizard/StandardSettings.tsx
+#: apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/components/standardsWizard/StandardSettings.tsx apps/web/src/model3d/Model3dPanel.tsx
 msgid "Export…"
 msgstr "Exporter…"
 
@@ -9854,7 +9954,7 @@ msgstr "Échelle {num}"
 msgid "Serif"
 msgstr "Avec empattement"
 
-#: apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/SetsPanel.tsx
+#: apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/model3d/Model3dPanel.tsx
 msgid "Set name"
 msgstr "Nom du jeu"
 
@@ -10278,7 +10378,7 @@ msgstr "Afficher l’historique des statuts"
 msgid "Show Who Changed It and When"
 msgstr "Afficher qui l’a modifié et quand"
 
-#: apps/web/src/components/MarkupList.tsx
+#: apps/web/src/components/MarkupList.tsx apps/web/src/model3d/Model3dPanel.tsx
 msgid "Show all"
 msgstr "Tout afficher"
 
@@ -10330,7 +10430,7 @@ msgstr "Synchroniser avec Excel ⚠"
 msgid "Sync to Excel ✓"
 msgstr "Synchroniser avec Excel ✓"
 
-#: apps/web/src/components/MarkupList.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/takeoff/reports.ts
+#: apps/web/src/components/MarkupList.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/model3d/Review.tsx apps/web/src/takeoff/reports.ts
 msgid "Total"
 msgstr "Total"
 
@@ -10506,7 +10606,7 @@ msgstr "Précision"
 msgid "Precision:"
 msgstr "Précision :"
 
-#: apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/SetScaleDialog.tsx
+#: apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/model3d/DisplayPanel.tsx
 msgid "Preset"
 msgstr "Préréglage"
 
@@ -11287,8 +11387,12 @@ msgid "redcolumn could not mark its storage as kept."
 msgstr "redcolumn n’a pas pu marquer son stockage comme conservé."
 
 #: apps/web/src/components/PageNav.tsx
-msgid "Continuous: scroll moves through pages (Ctrl+4 for single page)"
-msgstr "Continu : le défilement parcourt les pages (Ctrl+4 pour une seule page)"
+msgid "Continuous Pages (Ctrl+5)"
+msgstr "Pages en continu (Ctrl+5)"
+
+#: apps/web/src/components/PageNav.tsx
+msgid "Continuous Side-by-Side (Ctrl+7)"
+msgstr "Côte à côte en continu (Ctrl+7)"
 
 #: apps/web/src/components/PageNav.tsx
 msgid "First page"
@@ -11321,6 +11425,10 @@ msgstr "Page suivante (Page Down)"
 #: apps/web/src/components/PageNav.tsx
 msgid "Next view (Alt+→)"
 msgstr "Affichage suivant (Alt+→)"
+
+#: apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/Ribbon.tsx
+msgid "Page Layout"
+msgstr "Mise en page"
 
 #: apps/web/src/components/PageNav.tsx
 msgid "Page size {long}"
@@ -11355,8 +11463,12 @@ msgid "Select text (Shift+T)"
 msgstr "Sélectionner du texte (Maj+T)"
 
 #: apps/web/src/components/PageNav.tsx
-msgid "Single page: scroll zooms (Ctrl+5 for continuous)"
-msgstr "Page unique : le défilement zoome (Ctrl+5 pour le mode continu)"
+msgid "Side-by-Side (Ctrl+6)"
+msgstr "Côte à côte (Ctrl+6)"
+
+#: apps/web/src/components/PageNav.tsx
+msgid "Single Page (Ctrl+4)"
+msgstr "Page unique (Ctrl+4)"
 
 #: apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/Ribbon.tsx
 msgid "Zoom"
@@ -11369,6 +11481,10 @@ msgstr "Zoom avant (+)"
 #: apps/web/src/components/PageNav.tsx
 msgid "Zoom out (−)"
 msgstr "Zoom arrière (−)"
+
+#: apps/web/src/components/PageNav.tsx
+msgid "Zoom presets"
+msgstr "Préréglages de zoom"
 
 #: apps/web/src/components/PageNav.tsx
 msgid "Zoom: type a percentage and press Enter"
@@ -11397,22 +11513,6 @@ msgstr "↶  Affichage précédent"
 #: apps/web/src/components/PageNav.tsx
 msgid "↷  Next view"
 msgstr "↷  Affichage suivant"
-
-#: apps/web/src/components/PageNav.tsx
-msgid "▢  Single page"
-msgstr "▢  Page unique"
-
-#: apps/web/src/components/PageNav.tsx
-msgid "▢ Single"
-msgstr "▢ Unique"
-
-#: apps/web/src/components/PageNav.tsx
-msgid "▤  Continuous"
-msgstr "▤  Continu"
-
-#: apps/web/src/components/PageNav.tsx
-msgid "▤ Continuous"
-msgstr "▤ Continu"
 
 #: apps/web/src/components/PageNav.tsx
 msgid "⤢  Fit page"
@@ -11595,6 +11695,10 @@ msgid "{input}See-through"
 msgstr "{input}Transparent"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "(0: instant)"
+msgstr "(0 : instantané)"
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "(Not in the Library)"
 msgstr "(Absent de la bibliothèque)"
 
@@ -11605,6 +11709,20 @@ msgstr "(pas encore utilisé)"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "*_Rev#  (* the sheet, # its revision)"
 msgstr "*_Rev#  (* la feuille, # sa révision)"
+
+#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/Ribbon.tsx
+msgid "3D"
+msgstr "3D"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgctxt "3D mouse control"
+msgid "Orbit"
+msgstr "Orbite"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgctxt "3D mouse control"
+msgid "Pan"
+msgstr "Panoramique"
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "A rectangular Snapshot keeps the drawing as lines, so it stays sharp when zoomed in and can be snapped to"
@@ -11671,6 +11789,18 @@ msgid "Alphanumeric Descending"
 msgstr "Alphanumérique décroissant"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Alt + Left Mouse"
+msgstr "Alt + clic gauche"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Alt + Middle Mouse"
+msgstr "Alt + clic central"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Alt + Right Mouse"
+msgstr "Alt + clic droit"
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Always Prompt for Template Selection"
 msgstr "Toujours demander le choix du modèle"
 
@@ -11678,7 +11808,7 @@ msgstr "Toujours demander le choix du modèle"
 msgid "Always, without asking"
 msgstr "Toujours, sans demander"
 
-#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx
+#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/model3d/Review.tsx
 msgid "Area"
 msgstr "Surface"
 
@@ -11697,6 +11827,10 @@ msgstr "Affecter aux catégories selon"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Attach Photo"
 msgstr "Joindre une photo"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Auto (Fit Page / Fit Width)"
+msgstr "Automatique (Page entière / Largeur de page)"
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Auto-Detect"
@@ -11811,6 +11945,18 @@ msgid "Cross Out"
 msgstr "Barrer"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Ctrl + Left Mouse"
+msgstr "Ctrl + clic gauche"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Ctrl + Middle Mouse"
+msgstr "Ctrl + clic central"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Ctrl + Right Mouse"
+msgstr "Ctrl + clic droit"
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Ctrl + Wheel"
 msgstr "Ctrl + molette"
 
@@ -11839,6 +11985,10 @@ msgid "Default Template"
 msgstr "Modèle par défaut"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Default Zoom"
+msgstr "Zoom par défaut"
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Degrees, Minutes, Seconds"
 msgstr "Degrés, minutes, secondes"
 
@@ -11861,6 +12011,10 @@ msgstr "Atténuer"
 #: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/Ribbon.tsx
 msgid "Display"
 msgstr "Affichage"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Displays a subtle marker at the orbit centre while orbiting"
+msgstr "Affiche un repère discret au centre d’orbite pendant la rotation"
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Dragging a tool onto the page always places a copy. Right-click a tool to choose Place Copy or Draw with Style for that tool; it keeps the choice."
@@ -12035,6 +12189,10 @@ msgid "Interface"
 msgstr "Interface"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Invert Vertical Orbit"
+msgstr "Inverser l’orbite verticale"
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Isolate"
 msgstr "Isoler"
 
@@ -12065,6 +12223,10 @@ msgstr "LZW"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Language"
 msgstr "Langue"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Left Mouse"
+msgstr "Clic gauche"
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Let an Embedding Application Set Document IDs and Turn Off Commands"
@@ -12111,12 +12273,20 @@ msgid "Middle"
 msgstr "Milieu"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Middle Mouse"
+msgstr "Clic central"
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Minutes"
 msgstr "Minutes"
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Monochrome"
 msgstr "Monochrome"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Mouse Controls"
+msgstr "Commandes de la souris"
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Navigation"
@@ -12219,6 +12389,14 @@ msgid "Options"
 msgstr "Options"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Orbit Around Cursor"
+msgstr "Orbite autour du curseur"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Orbit Sensitivity"
+msgstr "Sensibilité de l’orbite"
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Original"
 msgstr "Original"
 
@@ -12234,13 +12412,17 @@ msgstr "PKCS #7 (adbe.pkcs7.detached, lecteurs plus anciens)"
 msgid "Page Colours"
 msgstr "Couleurs de page"
 
-#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/Ribbon.tsx
-msgid "Page Layout"
-msgstr "Mise en page"
-
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Page Number"
 msgstr "Numéro de page"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Pan Sensitivity"
+msgstr "Sensibilité du panoramique"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Pan and Orbit are set to the same button; Orbit will take priority until one is changed."
+msgstr "Le panoramique et l’orbite sont affectés au même bouton ; l’orbite a la priorité tant que l’un des deux n’est pas modifié."
 
 #: apps/web/src/components/PreferencesDialog.tsx apps/web/src/markup/MarkupTools.ts
 msgid "Parallel"
@@ -12371,8 +12553,16 @@ msgid "Reverse Mouse Wheel when Zooming"
 msgstr "Inverser la molette de la souris lors du zoom"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Reverse Zoom Direction"
+msgstr "Inverser le sens du zoom"
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Revision Filter"
 msgstr "Filtre de révision"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Right Mouse"
+msgstr "Clic droit"
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Right-click Finishes Markup"
@@ -12431,6 +12621,10 @@ msgid "Search preferences"
 msgstr "Rechercher dans les préférences"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Servers"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Set Options"
 msgstr "Définir les options"
 
@@ -12447,6 +12641,18 @@ msgid "Sheet Number, Revision Number"
 msgstr "Numéro de feuille, numéro de révision"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Shift + Left Mouse"
+msgstr "Maj + clic gauche"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Shift + Middle Mouse"
+msgstr "Maj + clic central"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Shift + Right Mouse"
+msgstr "Maj + clic droit"
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Show Author and Date in Pop-Ups"
 msgstr "Afficher l’auteur et la date dans les info-bulles"
 
@@ -12461,6 +12667,10 @@ msgstr "Afficher les zones d’hyperlien"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Show Menu Bar"
 msgstr "Afficher la barre de menus"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Show Orbit Pivot Marker"
+msgstr "Afficher le repère de pivot d’orbite"
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Show Rulers"
@@ -12497,6 +12707,10 @@ msgstr "Mode page unique"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Sketch"
 msgstr "Croquis"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Smooth Damping"
+msgstr "Amortissement fluide"
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Snap Colour"
@@ -12561,6 +12775,10 @@ msgstr "Trier les pages étiquetées par numéro de feuille"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Sorting"
 msgstr "Tri"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Speed & Feel"
+msgstr "Vitesse et sensations"
 
 #: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/Ribbon.tsx
 msgid "Spelling"
@@ -12711,10 +12929,14 @@ msgid "User"
 msgstr "Utilisateur"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Uses the surface point under the pointer as the centre of rotation when starting an orbit"
+msgstr "Utilise le point de surface sous le pointeur comme centre de rotation au début d’une orbite"
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Video Resolution"
 msgstr "Résolution des vidéos"
 
-#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx
+#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/model3d/Review.tsx
 msgid "Volume"
 msgstr "Volume"
 
@@ -12771,8 +12993,28 @@ msgid "Zoom In / Out"
 msgstr "Zoom avant / arrière"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Zoom Speed"
+msgstr "Vitesse de zoom"
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Zoom Steps"
 msgstr "Paliers de zoom"
+
+#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/SearchPanel.tsx
+msgid "Zoom in on a search result when clicking it (off keeps your current zoom)"
+msgstr "Zoomer sur un résultat de recherche en cliquant dessus (désactivé conserve votre zoom actuel)"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Zoom to Cursor"
+msgstr "Zoom vers le curseur"
+
+#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/SearchPanel.tsx
+msgid "Zoom to Search Results"
+msgstr "Zoomer sur les résultats de recherche"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Zooms toward the surface under the pointer, scaling speed by distance so you slow down as you get closer and never pass through objects"
+msgstr "Zoome vers la surface sous le pointeur en adaptant la vitesse à la distance afin de ralentir à l’approche et de ne jamais traverser les objets"
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "days (0: any time)"
@@ -12894,7 +13136,7 @@ msgstr "Ajouter une liste de la bibliothèque"
 msgid "Cost column"
 msgstr "Colonne de coût"
 
-#: apps/web/src/components/ProductListsDialog.tsx
+#: apps/web/src/components/ProductListsDialog.tsx apps/web/src/model3d/Model3dPanel.tsx
 msgid "From library…"
 msgstr "Depuis la bibliothèque…"
 
@@ -13006,7 +13248,7 @@ msgstr "Un nouveau profil avec la configuration standard"
 msgid "A profile remembers how the workspace is set up. Changes are saved to the active profile as you make them."
 msgstr "Un profil mémorise la configuration de l’espace de travail. Les modifications sont enregistrées dans le profil actif au fur et à mesure."
 
-#: apps/web/src/components/ProfilesDialog.tsx apps/web/src/review/serverText.ts
+#: apps/web/src/components/ProfilesDialog.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/serverText.ts
 msgid "Active"
 msgstr "Actif"
 
@@ -13086,7 +13328,7 @@ msgstr "Pas encore d’équivalent pour {skipped}."
 msgid "None yet — filter the Markups list and choose Save filter."
 msgstr "Aucun pour l’instant — filtrez la liste des marquages et choisissez Enregistrer le filtre."
 
-#: apps/web/src/components/ProfilesDialog.tsx
+#: apps/web/src/components/ProfilesDialog.tsx apps/web/src/model3d/Model3dPanel.tsx
 msgid "Profile name"
 msgstr "Nom du profil"
 
@@ -13286,7 +13528,7 @@ msgstr "Extraction"
 msgid "Choose folder…"
 msgstr "Choisir un dossier…"
 
-#: apps/web/src/components/ProjectsPanel.tsx
+#: apps/web/src/components/ProjectsPanel.tsx apps/web/src/model3d/Issues.tsx
 msgid "Comments"
 msgstr "Commentaires"
 
@@ -13942,7 +14184,7 @@ msgstr "Arcs"
 msgid "Arrange"
 msgstr "Organiser"
 
-#: apps/web/src/components/PropertiesPanel.tsx
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/model3d/DisplayPanel.tsx
 msgid "Background"
 msgstr "Arrière-plan"
 
@@ -14046,7 +14288,7 @@ msgstr "Tracez un polygone à l’intérieur de la surface pour le soustraire"
 msgid "Draw an outline around the text box (its fill draws either way)"
 msgstr "Tracer un contour autour de la zone de texte (son remplissage est tracé dans les deux cas)"
 
-#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/standardsWizard/CalloutStep.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/sheets/standardsWizard.ts apps/web/src/sheets/teachLinks.ts
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/standardsWizard/CalloutStep.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/sheets/standardsWizard.ts apps/web/src/sheets/teachLinks.ts
 msgid "Elevations"
 msgstr "Élévations"
 
@@ -14322,7 +14564,7 @@ msgstr "Angle de début"
 msgid "Strikethrough"
 msgstr "Barré"
 
-#: apps/web/src/components/PropertiesPanel.tsx
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/model3d/DisplayPanel.tsx
 msgid "Style"
 msgstr "Style"
 
@@ -15219,6 +15461,14 @@ msgid "{value} ({count} items)"
 msgstr "{value} ({count} éléments)"
 
 #: apps/web/src/components/Ribbon.tsx
+msgid "3D on Sheets"
+msgstr ""
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "3D view"
+msgstr ""
+
+#: apps/web/src/components/Ribbon.tsx
 msgid "AI Compare"
 msgstr "Comparaison IA"
 
@@ -15247,8 +15497,32 @@ msgid "Auto-size Text"
 msgstr "Ajustement automatique du texte"
 
 #: apps/web/src/components/Ribbon.tsx
+msgid "Back View"
+msgstr "Vue arrière"
+
+#: apps/web/src/components/Ribbon.tsx
 msgid "Below"
 msgstr "En dessous"
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "Bottom North-East"
+msgstr "Inférieure nord-est"
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "Bottom North-West"
+msgstr "Inférieure nord-ouest"
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "Bottom South-East"
+msgstr "Inférieure sud-est"
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "Bottom South-West"
+msgstr "Inférieure sud-ouest"
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "Bottom View"
+msgstr "Vue de dessous"
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "Bulk Insert"
@@ -15306,7 +15580,7 @@ msgstr "Combiner et comparer"
 msgid "Combine PDFs"
 msgstr "Combiner des PDF"
 
-#: apps/web/src/components/Ribbon.tsx
+#: apps/web/src/components/Ribbon.tsx apps/web/src/connect/ServersPrefs.tsx
 msgid "Connect"
 msgstr "Connecter"
 
@@ -15375,6 +15649,10 @@ msgid "Extract"
 msgstr "Extraire"
 
 #: apps/web/src/components/Ribbon.tsx
+msgid "Front View"
+msgstr "Vue de face"
+
+#: apps/web/src/components/Ribbon.tsx
 msgid "Headers & Stamps"
 msgstr "En-têtes et tampons"
 
@@ -15403,6 +15681,14 @@ msgid "Insert Pages"
 msgstr "Insérer des pages"
 
 #: apps/web/src/components/Ribbon.tsx
+msgid "Isometric Corners"
+msgstr "Angles isométriques"
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "Isometric View"
+msgstr "Vue isométrique"
+
+#: apps/web/src/components/Ribbon.tsx
 msgid "Keep the Ribbon Open"
 msgstr "Garder le ruban ouvert"
 
@@ -15410,9 +15696,13 @@ msgstr "Garder le ruban ouvert"
 msgid "Keep the ribbon open"
 msgstr "Garder le ruban ouvert"
 
-#: apps/web/src/components/Ribbon.tsx
+#: apps/web/src/components/Ribbon.tsx apps/web/src/model3d/Issues.tsx
 msgid "Labels"
 msgstr "Étiquettes"
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "Left View"
+msgstr "Vue de gauche"
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "Length unit"
@@ -15421,6 +15711,10 @@ msgstr "Unité de longueur"
 #: apps/web/src/components/Ribbon.tsx
 msgid "Library"
 msgstr "Bibliothèque"
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "Look from a side, from above or below, or from a corner"
+msgstr "Observer d’un côté, de dessus, de dessous ou d’un angle"
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "Manage Templates…"
@@ -15439,8 +15733,16 @@ msgid "Modify ▸"
 msgstr "Modifier ▸"
 
 #: apps/web/src/components/Ribbon.tsx
+msgid "Navigate"
+msgstr ""
+
+#: apps/web/src/components/Ribbon.tsx
 msgid "New Blank PDF"
 msgstr "Nouveau PDF vierge"
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "No plans"
+msgstr ""
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "No slope"
@@ -15449,6 +15751,14 @@ msgstr "Aucune pente"
 #: apps/web/src/components/Ribbon.tsx
 msgid "No templates yet: right-click a measurement › Save as Template"
 msgstr "Aucun modèle pour l’instant : clic droit sur une mesure › Enregistrer comme modèle"
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "On Sheets"
+msgstr ""
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "Open a storey plan or elevation"
+msgstr ""
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "PDF/A"
@@ -15503,8 +15813,16 @@ msgid "Revisions"
 msgstr "Révisions"
 
 #: apps/web/src/components/Ribbon.tsx
+msgid "Right View"
+msgstr "Vue de droite"
+
+#: apps/web/src/components/Ribbon.tsx
 msgid "Rotate Clockwise"
 msgstr "Pivoter dans le sens horaire"
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "Section"
+msgstr ""
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "Select a shape"
@@ -15518,7 +15836,7 @@ msgstr "Configurer la norme"
 msgid "Setup"
 msgstr "Configuration"
 
-#: apps/web/src/components/Ribbon.tsx apps/web/src/components/ToolBar.tsx
+#: apps/web/src/components/Ribbon.tsx apps/web/src/components/ToolBar.tsx apps/web/src/model3d/Review.tsx
 msgid "Shapes"
 msgstr "Formes"
 
@@ -15547,12 +15865,24 @@ msgid "Standards"
 msgstr "Normes"
 
 #: apps/web/src/components/Ribbon.tsx
+msgid "Storey plans"
+msgstr ""
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "Storey plans and elevations"
+msgstr ""
+
+#: apps/web/src/components/Ribbon.tsx
 msgid "Sync Document"
 msgstr "Synchroniser le document"
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "Sync Page"
 msgstr "Synchroniser la page"
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "Sync with Sheet"
+msgstr ""
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "Takeoff slope kind"
@@ -15575,6 +15905,10 @@ msgid "Thin Lines"
 msgstr "Lignes fines"
 
 #: apps/web/src/components/Ribbon.tsx
+msgid "This model has no storeys or elevations to open"
+msgstr ""
+
+#: apps/web/src/components/Ribbon.tsx
 msgid "Tick the groups to show on each tab."
 msgstr "Cochez les groupes à afficher sur chaque onglet."
 
@@ -15587,12 +15921,36 @@ msgid "Tools and style in one row"
 msgstr "Outils et style sur une seule ligne"
 
 #: apps/web/src/components/Ribbon.tsx
+msgid "Top North-East"
+msgstr "Supérieure nord-est"
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "Top North-West"
+msgstr "Supérieure nord-ouest"
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "Top South-East"
+msgstr "Supérieure sud-est"
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "Top South-West"
+msgstr "Supérieure sud-ouest"
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "Top View"
+msgstr "Vue de dessus"
+
+#: apps/web/src/components/Ribbon.tsx
 msgid "Transform"
 msgstr "Transformer"
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "Units & Scale"
 msgstr "Unités et échelle"
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "Views ▾"
+msgstr "Vues ▾"
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "{name} (library)"
@@ -15910,7 +16268,7 @@ msgstr "Aucune correspondance."
 msgid "Pages about the search in other words (search by meaning)"
 msgstr "Pages traitant de la recherche en d’autres termes (recherche par sens)"
 
-#: apps/web/src/components/SearchPanel.tsx
+#: apps/web/src/components/SearchPanel.tsx apps/web/src/model3d/Model3dPanel.tsx
 msgid "Property"
 msgstr "Propriété"
 
@@ -16985,10 +17343,6 @@ msgstr "Le cartouche indique que la feuille n’est pas à l’échelle. Ne la m
 #: apps/web/src/components/SheetScaleReview.tsx apps/web/src/sheets/standardsWizard.ts
 msgid "Title block"
 msgstr "Cartouche"
-
-#: apps/web/src/components/SheetScaleReview.tsx
-msgid "Views"
-msgstr "Vues"
 
 #: apps/web/src/components/SheetScaleReview.tsx
 msgid "What the page's own scale bars and dimensions say about the proposed scale"
@@ -18514,7 +18868,7 @@ msgstr "Copier les instructions du réviseur, à coller dans une nouvelle conver
 msgid "Could not copy to the clipboard."
 msgstr "Impossible de copier dans le presse-papiers."
 
-#: apps/web/src/components/TakeoffReview.tsx apps/web/src/components/ToolBar.tsx apps/web/src/components/VisualSearchPanel.tsx
+#: apps/web/src/components/TakeoffReview.tsx apps/web/src/components/ToolBar.tsx apps/web/src/components/VisualSearchPanel.tsx apps/web/src/model3d/Review.tsx
 msgid "Count"
 msgstr "Comptage"
 
@@ -18710,7 +19064,7 @@ msgstr "Le copier, avec son ouvrage, dans ce document et armer son outil"
 msgid "Delete from this document"
 msgstr "Supprimer de ce document"
 
-#: apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/sessions/AccessEditor.tsx
+#: apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/sessions/AccessEditor.tsx apps/web/src/model3d/Issues.tsx apps/web/src/model3d/Model3dPanel.tsx
 msgid "Delete {name}"
 msgstr "Supprimer {name}"
 
@@ -19719,6 +20073,10 @@ msgstr "Aucun accès"
 #: apps/web/src/components/sessions/AccessEditor.tsx
 msgid "People"
 msgstr "Personnes"
+
+#: apps/web/src/components/sessions/AccessEditor.tsx
+msgid "Per-person access rights in unencrypted sessions, and own-markups-only restrictions, are enforced only by well-behaved client apps, not cryptographically or by a server."
+msgstr ""
 
 #: apps/web/src/components/sessions/AccessEditor.tsx
 msgid "View documents"
@@ -20904,10 +21262,6 @@ msgstr "— trop peu ; essayez un cadre qui englobe tout le champ."
 msgid "Sheet {number}{value2}"
 msgstr "Feuille {number}{value2}"
 
-#: apps/web/src/components/standardsWizard/ThumbStrip.tsx
-msgid "Sheets"
-msgstr "Feuilles"
-
 #: apps/web/src/components/standardsWizard/stepParts.tsx
 msgid ", at least {pct} going by your {checked} checks"
 msgstr ", au moins {pct} d’après vos {checked} vérifications"
@@ -21128,6 +21482,10 @@ msgstr ""
 msgid "Show projects"
 msgstr ""
 
+#: apps/web/src/connect/ConnectView.tsx apps/web/src/review/SignInPrompt.tsx
+msgid "Sign in in browser"
+msgstr ""
+
 #: apps/web/src/connect/ConnectView.tsx
 msgid "Sign in to access your server projects and review sessions."
 msgstr ""
@@ -21140,12 +21498,20 @@ msgstr ""
 msgid "Sign in with your existing password to accept this invitation."
 msgstr ""
 
-#: apps/web/src/connect/ConnectView.tsx apps/web/src/review/ServerProjects.tsx
+#: apps/web/src/connect/ConnectView.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/SignInPrompt.tsx
+msgid "Sign-in failed."
+msgstr ""
+
+#: apps/web/src/connect/ConnectView.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/ServerProjects.tsx
 msgid "Signed in as {name} ({email})"
 msgstr ""
 
 #: apps/web/src/connect/ConnectView.tsx
 msgid "Signed in as {name} ({email})."
+msgstr ""
+
+#: apps/web/src/connect/ConnectView.tsx apps/web/src/review/SignInPrompt.tsx
+msgid "Waiting for browser sign-in…"
 msgstr ""
 
 #: apps/web/src/connect/ConnectView.tsx
@@ -21156,8 +21522,80 @@ msgstr ""
 msgid "or"
 msgstr ""
 
-#: apps/web/src/connect/SignInForm.tsx apps/web/src/review/SignInPrompt.tsx
+#: apps/web/src/connect/ServersPrefs.tsx
+msgid "Add server"
+msgstr ""
+
+#: apps/web/src/connect/ServersPrefs.tsx
+msgid "Connect to a redcolumn review server to access shared projects and live markups. Local PDFs continue to work with no account."
+msgstr ""
+
+#: apps/web/src/connect/ServersPrefs.tsx
+msgid "Could not add server."
+msgstr ""
+
+#: apps/web/src/connect/ServersPrefs.tsx
+msgid "Could not load servers."
+msgstr ""
+
+#: apps/web/src/connect/ServersPrefs.tsx
+msgid "Could not remove server."
+msgstr ""
+
+#: apps/web/src/connect/ServersPrefs.tsx
+msgid "Could not sign out."
+msgstr ""
+
+#: apps/web/src/connect/ServersPrefs.tsx
+msgid "Could not switch server."
+msgstr ""
+
+#: apps/web/src/connect/ServersPrefs.tsx
+msgid "Disconnect"
+msgstr ""
+
+#: apps/web/src/connect/ServersPrefs.tsx
+msgid "Managed"
+msgstr ""
+
+#: apps/web/src/connect/ServersPrefs.tsx
+msgid "No review servers configured."
+msgstr ""
+
+#: apps/web/src/connect/ServersPrefs.tsx
+msgid "Only review servers approved by your organisation can be added."
+msgstr ""
+
+#: apps/web/src/connect/ServersPrefs.tsx
+msgid "Reload now"
+msgstr ""
+
+#: apps/web/src/connect/ServersPrefs.tsx
+msgid "Reload redcolumn to allow connections to the newly added server."
+msgstr ""
+
+#: apps/web/src/connect/ServersPrefs.tsx
+msgid "Reload required before connecting. Choose Reload now above."
+msgstr ""
+
+#: apps/web/src/connect/ServersPrefs.tsx
+msgid "Review server connections are managed in the desktop app."
+msgstr ""
+
+#: apps/web/src/connect/ServersPrefs.tsx
+msgid "Review server connections are turned off on this computer."
+msgstr ""
+
+#: apps/web/src/connect/ServersPrefs.tsx
+msgid "Server address"
+msgstr ""
+
+#: apps/web/src/connect/ServersPrefs.tsx apps/web/src/connect/SignInForm.tsx apps/web/src/review/SignInPrompt.tsx
 msgid "Sign in"
+msgstr ""
+
+#: apps/web/src/connect/ServersPrefs.tsx
+msgid "Signed out"
 msgstr ""
 
 #: apps/web/src/connect/SignInForm.tsx
@@ -21256,6 +21694,10 @@ msgstr "Dessins DWG et DXF"
 msgid "Excel Workbook"
 msgstr "Classeur Excel"
 
+#: apps/web/src/desktop/mainStrings.ts apps/web/src/storage/diskHandles.ts
+msgid "IFC models"
+msgstr ""
+
 #: apps/web/src/desktop/mainStrings.ts
 msgid "Open a Live Session folder"
 msgstr "Ouvrir un dossier de session en direct"
@@ -21269,8 +21711,8 @@ msgid "PDF and pictures"
 msgstr "PDF et images"
 
 #: apps/web/src/desktop/mainStrings.ts
-msgid "PDF, pictures and drawings"
-msgstr "PDF, images et dessins"
+msgid "PDF, pictures, drawings and models"
+msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
 msgid "PKCS#11 driver"
@@ -21611,6 +22053,26 @@ msgstr "Saisissez le code PIN de la carte"
 #: apps/web/src/documents/signers.ts
 msgid "This Digital ID is on a smart card or USB token, which only the desktop app can use"
 msgstr "Cet identifiant numérique est sur une carte à puce ou un jeton USB, que seule l’application de bureau peut utiliser"
+
+#: apps/web/src/documents/zip.ts
+msgid "That archive is damaged."
+msgstr ""
+
+#: apps/web/src/documents/zip.ts
+msgid "That archive is password-protected."
+msgstr ""
+
+#: apps/web/src/documents/zip.ts
+msgid "That archive is too large."
+msgstr ""
+
+#: apps/web/src/documents/zip.ts
+msgid "That archive uses a compression this app cannot read."
+msgstr ""
+
+#: apps/web/src/documents/zip.ts
+msgid "That file is not a zip archive."
+msgstr ""
 
 #: apps/web/src/help/toolPreviews.ts
 msgid "Adds the next step right of the selected shape, joined to it."
@@ -22910,6 +23372,897 @@ msgstr "Impossible de lire {name} comme une image."
 msgid "{name} is {value} MB; attachments can be up to 25 MB."
 msgstr "{name} fait {value} Mo ; les pièces jointes peuvent atteindre 25 Mo."
 
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "Ambient light"
+msgstr "Lumière ambiante"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "Ambient {value}"
+msgstr "Lumière ambiante {value}"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "Appearance & Overlays"
+msgstr "Apparence et superpositions"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "Background colour"
+msgstr "Couleur d’arrière-plan"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "Background style"
+msgstr "Style d’arrière-plan"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "Camera"
+msgstr "Caméra"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "Custom Colour"
+msgstr "Couleur personnalisée"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "Dark Studio"
+msgstr "Studio sombre"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "Daylight"
+msgstr "Lumière du jour"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "Field of view"
+msgstr "Champ de vision"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "Field of view {value}"
+msgstr "Champ de vision {value}"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "Follow App Theme"
+msgstr "Suivre le thème de l’application"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "Ghost hidden elements"
+msgstr "Afficher les éléments masqués en transparence"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "Ghost opacity"
+msgstr "Opacité des éléments fantômes"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "Ghost opacity {value}"
+msgstr "Opacité des éléments fantômes {value}"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "High Contrast"
+msgstr "Contraste élevé"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "How far the camera sees: raise it to find a model a long way off"
+msgstr "Distance de visibilité de la caméra : augmentez-la pour repérer un modèle éloigné"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "Light Paper"
+msgstr "Papier clair"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "Lighting"
+msgstr "Éclairage"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "Lighting preset"
+msgstr "Préréglage d’éclairage"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "Mini-map"
+msgstr "Mini-carte"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "Navigation settings…"
+msgstr "Paramètres de navigation…"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "Orthographic"
+msgstr "Orthographique"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "Overcast"
+msgstr "Ciel couvert"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "Perspective"
+msgstr "Perspective"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "Reference grid"
+msgstr "Grille de référence"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "Reset display"
+msgstr "Réinitialiser l’affichage"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "Sky Gradient"
+msgstr "Dégradé de ciel"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "Sun brightness"
+msgstr "Luminosité du soleil"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "Sun brightness {value}"
+msgstr "Luminosité du soleil {value}"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "Sun direction"
+msgstr "Direction du soleil"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "Sun direction {value}"
+msgstr "Direction du soleil {value}"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "Sun height"
+msgstr "Hauteur du soleil"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "Sun height {value}"
+msgstr "Hauteur du soleil {value}"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "View distance"
+msgstr "Distance d’affichage"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "View distance (m)"
+msgstr "Distance d’affichage (m)"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "View distance in metres"
+msgstr "Distance d’affichage en mètres"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "View distance {value}"
+msgstr "Distance d’affichage {value}"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "Wireframe"
+msgstr "Filaire"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgctxt "lighting preset"
+msgid "Custom"
+msgstr "Personnalisé"
+
+#: apps/web/src/model3d/Issues.tsx
+msgid "Add a comment"
+msgstr ""
+
+#: apps/web/src/model3d/Issues.tsx
+msgid "Any status"
+msgstr ""
+
+#: apps/web/src/model3d/Issues.tsx
+msgid "Anyone"
+msgstr ""
+
+#: apps/web/src/model3d/Issues.tsx
+msgid "Assigned to"
+msgstr ""
+
+#: apps/web/src/model3d/Issues.tsx
+msgid "Delete “{title}” and its markups on {count, plural, one {# sheet} other {# sheets}}?"
+msgstr ""
+
+#: apps/web/src/model3d/Issues.tsx
+msgid "Delete “{title}”?"
+msgstr ""
+
+#: apps/web/src/model3d/Issues.tsx
+msgid "Due"
+msgstr ""
+
+#: apps/web/src/model3d/Issues.tsx
+msgid "Export BCF…"
+msgstr ""
+
+#: apps/web/src/model3d/Issues.tsx
+msgid "Filter issues by assignee"
+msgstr ""
+
+#: apps/web/src/model3d/Issues.tsx
+msgid "Filter issues by status"
+msgstr ""
+
+#: apps/web/src/model3d/Issues.tsx
+msgid "Import BCF…"
+msgstr ""
+
+#: apps/web/src/model3d/Issues.tsx
+msgid "Issue title"
+msgstr ""
+
+#: apps/web/src/model3d/Issues.tsx
+msgid "Issues need the model’s position on the map (an IFC map conversion), so they can be shown on sheets."
+msgstr ""
+
+#: apps/web/src/model3d/Issues.tsx
+msgid "New issue"
+msgstr ""
+
+#: apps/web/src/model3d/Issues.tsx
+msgid "Priority"
+msgstr ""
+
+#: apps/web/src/model3d/Issues.tsx
+msgid "Raise an issue at the selected element (or what the camera looks at), with this view"
+msgstr ""
+
+#: apps/web/src/model3d/Issues.tsx
+msgid "Search issues"
+msgstr ""
+
+#: apps/web/src/model3d/Issues.tsx
+msgid "Separated by commas"
+msgstr ""
+
+#: apps/web/src/model3d/Issues.tsx
+msgid "Sheets it shows on"
+msgstr ""
+
+#: apps/web/src/model3d/Issues.tsx
+msgid "Show this issue"
+msgstr ""
+
+#: apps/web/src/model3d/Issues.tsx
+msgid "Snapshot of {title}"
+msgstr ""
+
+#: apps/web/src/model3d/Issues.tsx
+msgid "Someone"
+msgstr ""
+
+#: apps/web/src/model3d/Issues.tsx
+msgid "That file could not be read as BCF: {error}"
+msgstr ""
+
+#: apps/web/src/model3d/Issues.tsx
+msgid "That file has no issues in it."
+msgstr ""
+
+#: apps/web/src/model3d/Issues.tsx
+msgctxt "button: add the typed comment"
+msgid "Comment"
+msgstr ""
+
+#: apps/web/src/model3d/Issues.tsx
+msgid "{count, plural, one {# issue} other {# issues}} imported."
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "+ Add model…"
+msgstr "+ Ajouter un modèle…"
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "1 of {count} selected"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Add a search set first"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Add an IFC model already in your Library"
+msgstr "Ajouter un modèle IFC déjà présent dans votre bibliothèque"
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Add rule"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Add set"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Add {name} to this 3D view"
+msgstr "Ajouter {name} à cette vue 3D"
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Added {count, plural, one {# search set} other {# search sets}}."
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Adding {name}…"
+msgstr "Ajout de {name}…"
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Back to 3D"
+msgstr "Retour à la 3D"
+
+#: apps/web/src/model3d/Model3dPanel.tsx apps/web/src/model3d/Review.tsx
+msgid "Class"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Class (e.g. IFCWALL)"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Classes"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Classes ({count})"
+msgstr "Classes ({count})"
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Click an element in the model to see its properties."
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Clipping plane"
+msgstr "Plan de coupe"
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Colour by class"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Colour profiles"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Colour, ghost or hide elements set by set"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Could not add model: {error}"
+msgstr "Impossible d’ajouter le modèle : {error}"
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Could not add {name}: {error}"
+msgstr "Impossible d’ajouter {name} : {error}"
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Double-click a surface in the model to place a clipping plane. Press Delete to remove the hovered plane."
+msgstr "Double-cliquez sur une surface du modèle pour placer un plan de coupe. Appuyez sur Suppr pour retirer le plan survolé."
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Draped on the model"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Federate one or more IFC files into this 3D view"
+msgstr "Fédérer un ou plusieurs fichiers IFC dans cette vue 3D"
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Filter classes"
+msgstr "Filtrer les classes"
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Filter classes…"
+msgstr "Filtrer les classes…"
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Filter properties"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Filter spatial tree"
+msgstr "Filtrer l’arborescence spatiale"
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Filter tree…"
+msgstr "Filtrer l’arborescence…"
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Find elements by class, property or both"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Fit all"
+msgstr "Tout ajuster"
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Frame all models"
+msgstr "Cadrer tous les modèles"
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Ghost"
+msgstr "Fantôme"
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Go to this view"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Go to {name}"
+msgstr "Aller à {name}"
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Hide {label}"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Hierarchy view"
+msgstr "Vue hiérarchique"
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "How {label} shows"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "IFC GlobalId"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Isolate {label}"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Keep the camera, section box, hidden elements and colour profile"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Laying markups over the model…"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Library models to federate"
+msgstr "Modèles de la bibliothèque à fédérer"
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Models"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "New profile"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "No class matches “{filter}”."
+msgstr "Aucune classe ne correspond à « {filter} »."
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "No element matches “{filter}”."
+msgstr "Aucun élément ne correspond à « {filter} »."
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "No new search sets in that file."
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "No open sheet registered to the map shows this element."
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "No property matches “{filter}”."
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "No storey plans or elevations were found in this model."
+msgstr "Aucun plan d’étage ni aucune élévation n’a été trouvé dans ce modèle."
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Nothing in the model matches “{name}”."
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "On a plane"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "On drawings"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Open a sheet registered to the map (a geospatial PDF, or one registered in the Geospatial panel) to show it here."
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Open an IFC model to build search sets and appearance profiles."
+msgstr "Ouvrez un modèle IFC pour créer des jeux de recherche et des profils d’apparence."
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Open an IFC model to explore its structure and classes."
+msgstr "Ouvrez un modèle IFC pour explorer sa structure et ses classes."
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Open an IFC model to inspect quantities or compare revisions."
+msgstr "Ouvrez un modèle IFC pour inspecter les quantités ou comparer des révisions."
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Open an IFC model to overlay registered PDF sheets."
+msgstr "Ouvrez un modèle IFC pour superposer des feuilles PDF calées."
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Open an IFC model to save viewpoints, switch storeys, or section the model."
+msgstr "Ouvrez un modèle IFC pour enregistrer des points de vue, changer d’étage ou couper le modèle."
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Open an IFC model to track BCF issues."
+msgstr "Ouvrez un modèle IFC pour suivre les problèmes BCF."
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Open {label} where this element is"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Property (e.g. Status)"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "RL"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Reading the element…"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Reading the model…"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Remove all"
+msgstr "Tout retirer"
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Remove rule"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Remove {name} from view"
+msgstr "Retirer {name} de la vue"
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Save view"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Saved views"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Search set"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Search sets"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Section box"
+msgstr "Zone de coupe"
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Sectioning"
+msgstr "Coupe"
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Select an element in a 3D model to see its properties."
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Select every {category}"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Sheets in the model"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Show hidden elements faintly"
+msgstr "Afficher légèrement les éléments masqués"
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Show {label}"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Showing"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Spatial tree"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Storeys & elevations"
+msgstr "Étages et élévations"
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Storeys and elevations"
+msgstr "Étages et élévations"
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "That file is not a search set export."
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "The model is loading…"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "The plane's height (metres, the map's height datum)"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "This model has no position on the map (an IFC map conversion), so sheets cannot be placed in it."
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Value contains"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "View name"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "Zoom to {name}"
+msgstr "Zoomer sur {name}"
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgctxt "colour rule action"
+msgid "Colour"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgctxt "colour rule action"
+msgid "Ghost"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgctxt "colour rule action"
+msgid "Hide"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "has {property}"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgctxt "model view kind"
+msgid "elevation"
+msgstr "élévation"
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgctxt "model view kind"
+msgid "storey"
+msgstr "étage"
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgctxt "saved view with a section box"
+msgid "section"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "{label} ({category}): select"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "{label} height"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "{label} opacity"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "{property} contains “{value}”"
+msgstr ""
+
+#: apps/web/src/model3d/Model3dPanel.tsx
+msgid "{set}: select"
+msgstr ""
+
+#: apps/web/src/model3d/Review.tsx
+msgid "Against {other}: {count} unchanged."
+msgstr ""
+
+#: apps/web/src/model3d/Review.tsx
+msgid "Area (m²)"
+msgstr ""
+
+#: apps/web/src/model3d/Review.tsx
+msgid "Class, or any property name"
+msgstr ""
+
+#: apps/web/src/model3d/Review.tsx
+msgid "Compare with revision"
+msgstr ""
+
+#: apps/web/src/model3d/Review.tsx
+msgid "Compare with revision…"
+msgstr ""
+
+#: apps/web/src/model3d/Review.tsx
+msgid "Comparing…"
+msgstr ""
+
+#: apps/web/src/model3d/Review.tsx
+msgid "Cubic metres"
+msgstr ""
+
+#: apps/web/src/model3d/Review.tsx
+msgid "End comparison"
+msgstr ""
+
+#: apps/web/src/model3d/Review.tsx
+msgid "Export to Excel…"
+msgstr ""
+
+#: apps/web/src/model3d/Review.tsx
+msgid "Group quantities by"
+msgstr ""
+
+#: apps/web/src/model3d/Review.tsx
+msgid "In both, with a different shape or properties"
+msgstr ""
+
+#: apps/web/src/model3d/Review.tsx
+msgid "Length (m)"
+msgstr ""
+
+#: apps/web/src/model3d/Review.tsx
+msgid "Load another revision of this model (an IFC file) and show what changed"
+msgstr ""
+
+#: apps/web/src/model3d/Review.tsx
+msgid "Measured from the shapes (no quantity set gave a volume)"
+msgstr ""
+
+#: apps/web/src/model3d/Review.tsx
+msgid "Metres"
+msgstr ""
+
+#: apps/web/src/model3d/Review.tsx
+msgid "Only in the other revision"
+msgstr ""
+
+#: apps/web/src/model3d/Review.tsx
+msgid "Only in this model"
+msgstr ""
+
+#: apps/web/src/model3d/Review.tsx
+msgid "Quantities"
+msgstr ""
+
+#: apps/web/src/model3d/Review.tsx
+msgid "Quantities of"
+msgstr ""
+
+#: apps/web/src/model3d/Review.tsx
+msgid "Quantity sets"
+msgstr ""
+
+#: apps/web/src/model3d/Review.tsx
+msgid "Select these elements"
+msgstr ""
+
+#: apps/web/src/model3d/Review.tsx
+msgid "Selection"
+msgstr ""
+
+#: apps/web/src/model3d/Review.tsx
+msgid "Shape or position changed"
+msgstr ""
+
+#: apps/web/src/model3d/Review.tsx
+msgid "Shows what was added, changed and removed since another revision of this model."
+msgstr ""
+
+#: apps/web/src/model3d/Review.tsx
+msgid "Square metres"
+msgstr ""
+
+#: apps/web/src/model3d/Review.tsx
+msgid "That file could not be compared: {error}"
+msgstr ""
+
+#: apps/web/src/model3d/Review.tsx
+msgid "Totalling…"
+msgstr ""
+
+#: apps/web/src/model3d/Review.tsx
+msgid "Volume (m³)"
+msgstr ""
+
+#: apps/web/src/model3d/Review.tsx
+msgid "Volume from"
+msgstr ""
+
+#: apps/web/src/model3d/Review.tsx
+msgctxt "button: work out the quantities"
+msgid "Total"
+msgstr ""
+
+#: apps/web/src/model3d/Review.tsx
+msgctxt "what changed in an element"
+msgid "properties"
+msgstr ""
+
+#: apps/web/src/model3d/Review.tsx
+msgctxt "what changed in an element"
+msgid "shape"
+msgstr ""
+
+#: apps/web/src/model3d/ViewCube.tsx
+msgid "Back view"
+msgstr ""
+
+#: apps/web/src/model3d/ViewCube.tsx
+msgid "Bottom"
+msgstr ""
+
+#: apps/web/src/model3d/ViewCube.tsx
+msgid "Bottom north-east isometric view"
+msgstr "Vue isométrique inférieure nord-est"
+
+#: apps/web/src/model3d/ViewCube.tsx
+msgid "Bottom north-west isometric view"
+msgstr "Vue isométrique inférieure nord-ouest"
+
+#: apps/web/src/model3d/ViewCube.tsx
+msgid "Bottom south-east isometric view"
+msgstr "Vue isométrique inférieure sud-est"
+
+#: apps/web/src/model3d/ViewCube.tsx
+msgid "Bottom south-west isometric view"
+msgstr "Vue isométrique inférieure sud-ouest"
+
+#: apps/web/src/model3d/ViewCube.tsx
+msgid "Bottom view"
+msgstr ""
+
+#: apps/web/src/model3d/ViewCube.tsx
+msgid "Front view"
+msgstr ""
+
+#: apps/web/src/model3d/ViewCube.tsx
+msgid "Isometric view"
+msgstr ""
+
+#: apps/web/src/model3d/ViewCube.tsx
+msgid "Left view"
+msgstr ""
+
+#: apps/web/src/model3d/ViewCube.tsx
+msgid "Right view"
+msgstr ""
+
+#: apps/web/src/model3d/ViewCube.tsx
+msgid "Top"
+msgstr "Dessus"
+
+#: apps/web/src/model3d/ViewCube.tsx
+msgid "Top north-east isometric view"
+msgstr "Vue isométrique supérieure nord-est"
+
+#: apps/web/src/model3d/ViewCube.tsx
+msgid "Top north-west isometric view"
+msgstr "Vue isométrique supérieure nord-ouest"
+
+#: apps/web/src/model3d/ViewCube.tsx
+msgid "Top south-east isometric view"
+msgstr "Vue isométrique supérieure sud-est"
+
+#: apps/web/src/model3d/ViewCube.tsx
+msgid "Top south-west isometric view"
+msgstr "Vue isométrique supérieure sud-ouest"
+
+#: apps/web/src/model3d/ViewCube.tsx
+msgid "Top view"
+msgstr ""
+
+#: apps/web/src/model3d/ViewCube.tsx
+msgid "View cube"
+msgstr ""
+
+#: apps/web/src/model3d/host.ts
+msgid "The 3D view is not ready yet."
+msgstr "La vue 3D n’est pas encore prête."
+
 #: apps/web/src/review/CreateProjectForm.tsx
 msgid "Brief scope or notes for reviewers"
 msgstr ""
@@ -23011,6 +24364,22 @@ msgid "Could not export the Bluebeam PDF: {value}"
 msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "Could not import the PDF."
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "Could not import the PDF: {value}"
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "Could not read the open PDF."
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "Could not read the open PDF: {value}"
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
 msgid "Documents in {name}"
 msgstr ""
 
@@ -23023,7 +24392,39 @@ msgid "Export PDF"
 msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "Import PDF with markups…"
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "Import finished."
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "Import open file"
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "Import open file \"{name}\""
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "Imported {name}"
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "Importing markups ({done} of {total} batches)…"
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "Importing markups…"
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
 msgid "Open in a tab"
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "Open local PDF to import"
 msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
@@ -23032,6 +24433,10 @@ msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx
 msgid "Project not found or you no longer have access."
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "Reading markups from {name}…"
 msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
@@ -23059,6 +24464,10 @@ msgid "The server is reading the PDF…"
 msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "The server took too long to finish reading this PDF."
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
 msgid "This project already has a document with that file name."
 msgstr ""
 
@@ -23067,11 +24476,31 @@ msgid "Uploading {name}"
 msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "Uploading {name}…"
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "Waiting for the server to read {name}…"
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
 msgid "Your role on this project does not let you add documents."
 msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "{count, plural, one {# batch could not be imported; the rest were saved.} other {# batches could not be imported; the rest were saved.}}"
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "{count, plural, one {# markup was skipped (page out of range or invalid geometry).} other {# markups were skipped (page out of range or invalid geometry).}}"
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
 msgid "{count, plural, one {# page} other {# pages}}"
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "{markups, plural, one {# markup} other {# markups}}, {issues, plural, one {# issue} other {# issues}}, {replies, plural, one {# reply} other {# replies}}, {statuses, plural, one {# status change} other {# status changes}}."
 msgstr ""
 
 #: apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/serverText.ts

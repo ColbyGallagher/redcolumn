@@ -2,17 +2,19 @@
  * The 3D view's commands (issue #191), for the 3D ribbon tab, the command palette and shortcuts.
  * They are enabled only while a model is in front and has loaded.
  */
-import type { ModelAction, ModelState, ModelTool, ViewDirection } from '@nb/model3d';
+import { CORNER_DIRECTIONS, type ModelAction, type ModelState, type ModelTool, type ViewDirection } from '@nb/model3d/controls';
 import type { Command } from './appCommands';
 
-const DIRECTIONS: [ViewDirection, string][] = [
+/** The views the ribbon's Views drop-down lists: the six sides, the default isometric, then the cube's eight corners. */
+export const DIRECTIONS: readonly (readonly [ViewDirection, string])[] = [
   ['top', 'Top'],
+  ['bottom', 'Bottom'],
   ['front', 'Front'],
   ['back', 'Back'],
   ['left', 'Left'],
   ['right', 'Right'],
-  ['bottom', 'Bottom'],
   ['iso', 'Isometric'],
+  ...CORNER_DIRECTIONS.map(([d, label]) => [d, `Isometric ${label}`] as const),
 ];
 
 const TOOLS: [ModelTool, string, string][] = [
@@ -41,6 +43,7 @@ export function model3dCommands(run: (a: ModelAction) => void, state: ModelState
     cmd('orbit', 'Orbit', { type: 'nav', mode: 'Orbit' }, on, s?.nav === 'Orbit'),
     cmd('firstPerson', 'First Person', { type: 'nav', mode: 'FirstPerson' }, on, s?.nav === 'FirstPerson'),
     cmd('plan', 'Plan View', { type: 'nav', mode: 'Plan' }, on, s?.nav === 'Plan'),
+    cmd('walk', 'Walk', { type: 'nav', mode: 'Walk' }, on, s?.nav === 'Walk'),
     cmd('perspective', 'Perspective', { type: 'projection', projection: 'Perspective' }, on, s?.projection === 'Perspective'),
     cmd('orthographic', 'Orthographic', { type: 'projection', projection: 'Orthographic' }, on, s?.projection === 'Orthographic'),
     cmd('fitAll', 'Fit All', { type: 'fitAll' }),
@@ -55,6 +58,7 @@ export function model3dCommands(run: (a: ModelAction) => void, state: ModelState
     cmd('showAll', 'Show All', { type: 'showAll' }, on && s!.hidden),
     cmd('ghost', 'Ghost Hidden', { type: 'ghost' }, on, !!s?.ghost),
     cmd('grid', 'Grid', { type: 'grid' }, on, !!s?.grid),
+    cmd('miniMap', 'Mini-Map', { type: 'miniMap' }, on, !!s?.miniMap),
     cmd('clearSelection', 'Clear Selection', { type: 'clearSelection' }, on && s!.selected > 0),
     cmd('closeView', 'Back to 3D', { type: 'openView', id: null }, on && !!s!.openView),
   ];

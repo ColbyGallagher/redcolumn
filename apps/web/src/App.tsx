@@ -10,7 +10,7 @@ import { NEEDS_PASSWORD, PdfEngine, type OutlineItem, type PageOp, type PageRegi
 import { IMPORT_VERSION, bytesToBase64, markupBounds, type VectorPicture, autoSizedPoints, pointInPolygon, canBeCountSymbol, canConnect, canOffset, bluebeamColumnId, markupDigest, canAutoSize, cropOf, canRoundCorners, cssFont, defaultCornerRadius, markupColours, recolouredStyle, shapeBounds, symbolFromMarkups } from '@nb/markup';
 import { deleteTableColumn, deleteTableRow, insertTableColumn, insertTableRow, MAX_TABLE_LINES, tableCellAt, tableOf, type PageClip, type Point, type TableEdit, viewportRectFromCorners } from '@nb/markup';
 import { actionTarget, turnedTo, boundsOf, isAiDraft, measureKindOf, cloudRadius, DEFAULT_STYLES, drawMarkup, ROTATABLE, canCloud, canExplode, canJoin, canReverse, flattenBookmarks, insertBookmark, nameBookmarksByPage, formStamp, refillStamp, resolveStamp, stampAspect, stampColor, withFieldValues, type Bookmark, type LinkAction, type StampDef, isImageType, isMeasureKind, isTextType, MARKUP_LABELS, MarkupStore, DEFAULT_STATUSES, measureProps, moved, planPageOps, scaleOfMarkup, translated, viewportAt, type ColumnSet, type Markup, type StoredLink, type StoredMatchLine, type StoredStitchGroup } from '@nb/markup';
-import { DEFAULT_SCALE, formatLatLon, formatMeasure, geoAt, measureValue, METERS_PER_UNIT, parseScaleText, SnapIndex, type MeasureKind, type Scale } from '@nb/measure';
+import { DEFAULT_SCALE, formatLatLon, formatMeasure, geoAt, measureValue, METERS_PER_UNIT, parseScaleText, regionCrs, SnapIndex, type MeasureKind, type Scale } from '@nb/measure';
 import { EngineSupervisor } from './viewer/engineSupervisor';
 import { TileViewer, type PagePoint, type ViewerStats, type ViewState } from './viewer/TileViewer';
 import { TileDiagnostics } from './components/TileDiagnostics';
@@ -22,7 +22,7 @@ import { parseRotationInput } from './markup/rotationInput';
 import { isMarkupTool, MarkupTools, toolLabel, type FormWidgetHit, type TableDraft, type Tool } from './markup/MarkupTools';
 import { ApplyStitchingDialog } from './components/ApplyStitchingDialog';
 import { applyStitching, stitchSourceSheets } from './documents/bulkStitch';
-import { useAssemblies, useEstimating, useResolvedAssemblies, useBookmarks, useColumnSet, useLinks, usePlaces, useViewports, useManualStitch, useMarkups, useScales, useSheets, useStitch, useToolsState } from './markup/hooks';
+import { useAssemblies, useEstimating, useResolvedAssemblies, useBookmarks, useColumnSet, useLinks, usePlaces, useViewports, useManualStitch, useMarkups, useScales, useSheets, useStitch, useToolsState, useGeoRegions } from './markup/hooks';
 import { adoptDetected, dragToShift, mergeStitch, moverLine, newMatchLine, lineProblem, nudgeToShift, pairOf, shiftLine, withViewportRegions } from './documents/stitching';
 import { StitchPanel } from './components/StitchPanel';
 import { GeospatialPanel, type GeoHandlers } from './components/GeospatialPanel';
@@ -194,6 +194,24 @@ import { CAD_ACCEPT, isCadFile } from './cad/files';
 import { MODEL_ACCEPT, isModelFile } from './model3d/files';
 import { openModelView } from './model3d/host';
 import { ModelStage } from './model3d/ModelStage';
+import type { PlanView } from '@nb/model3d';
+import { planForSheet, samePlan, sheetForPlan } from './model3d/viewSync';
+import { modelLinework } from './model3d/onDrawing';
+import { modelLayers, type ModelLayer } from './geospatial/modelOnSheet';
+import type { GeoModel } from './geospatial/model';
+import {
+  Model3dIssuesPanel,
+  Model3dPropertiesPanel,
+  Model3dReviewPanel,
+  Model3dSetsPanel,
+  Model3dSheetsPanel,
+  Model3dTreePanel,
+  Model3dViewsPanel,
+} from './model3d/Model3dPanel';
+import { Model3dDisplayPanel } from './model3d/DisplayPanel';
+import { gridAtPage, ringAround, type SheetHit } from './model3d/links';
+import { useIssueSync } from './model3d/useIssueSync';
+import type { SheetSource } from './model3d/sheetOverlays';
 import { convertAsJob, convertFile } from './cad/open';
 import { cadSession, useCadConversion } from './cad/session';
 import { CadConvertDialog } from './components/CadConvertDialog';
@@ -219,7 +237,7 @@ import { PagesPanel, resetThumbnails } from './components/PagesPanel';
 import { SearchPanel, type DocHit, type SearchMemory } from './components/SearchPanel';
 import { librarySource, openSource } from './search/sources';
 import { countsFromHits, type CountTool } from './search/countFromHits';
-import { MenuBar, LEFT_TABS, leftTitles, type BottomTab, type LeftTab } from './components/MenuBar';
+import { MenuBar, leftTitles, type BottomTab, type LeftTab } from './components/MenuBar';
 import { PageNav } from './components/PageNav';
 import { PropertiesPanel } from './components/PropertiesPanel';
 import { SessionsPanel } from './components/SessionsPanel';
@@ -365,13 +383,18 @@ const DRAWING_PAGE_PT = 17 * 72;
 /** The window.__nb handle for the console and the end-to-end tests (e2e/): development and VITE_E2E builds only. */
 const TEST_HOOK = import.meta.env.DEV || import.meta.env.VITE_E2E === '1';
 
-/** Preferences › Document › Page Layout, for a document shown for the first time this session. */
-function applyPageLayout(viewer: TileViewer, doc: PdfDocument) {
-  const layout = settings.get().pageLayout;
+/** Preferences › Document › Page Layout & Default Zoom, for a document shown for the first time this session. */
+function applyPageLayout(viewer: TileViewer, doc: PdfDocument): { columns: 1 | 2; cover: boolean } {
+  const { pageLayout: layout, pageZoom, coverPage } = settings.get();
   const drawings = doc.pages.some((p) => Math.max(p.width, p.height) > DRAWING_PAGE_PT);
   const continuous = layout === 'continuous' || layout === 'continuousSideBySide' || (layout === 'auto' && !drawings);
-  viewer.setSpread(layout === 'sideBySide' || layout === 'continuousSideBySide' ? 2 : 1, viewer.spread.cover);
+  const columns: 1 | 2 = layout === 'sideBySide' || layout === 'continuousSideBySide' ? 2 : 1;
+  viewer.setSpread(columns, coverPage);
   viewer.setPageMode(continuous ? 'continuous' : 'single');
+  if (pageZoom === 'fitPage') viewer.fit();
+  else if (pageZoom === 'fitWidth') viewer.fitToWidth();
+  else if (pageZoom === 'actualSize') viewer.actualSize();
+  return { columns, cover: coverPage };
 }
 
 /**
@@ -777,10 +800,13 @@ const PANEL_DRAG_TYPE = 'application/x-rc-panel';
 /** The side of the window a panel is docked on (the profile's choice). Narrow screens keep every panel in the left drawer. */
 const panelSide = (id: LeftTab): DockSide => (!narrowScreen() && profiles.active().state.rightPanels.includes(id) ? 'right' : 'left');
 
+/** Whether a rail panel belongs to a mode: PDF panels show with a drawing in front, 3D panels with a model, shared ones with both. */
+const inMode = (scope: 'pdf' | '3d' | 'shared' | undefined, forModel: boolean) => scope === 'shared' || (scope === '3d') === forModel;
+
 /** The first panel the profile docks on a side, which that side panel starts on. */
-const firstPanelOn = (side: DockSide): LeftTab | undefined => {
+const firstPanelOn = (side: DockSide, forModel = false): LeftTab | undefined => {
   const ws = profiles.active().state;
-  return RAIL().find(({ id }) => panelSide(id) === side && !ws.hiddenPanels.includes(id) && (id !== 'markups' || ws.markupsDocked))?.id;
+  return RAIL().find(({ id, scope }) => inMode(scope, forModel) && panelSide(id) === side && !ws.hiddenPanels.includes(id) && (id !== 'markups' || ws.markupsDocked))?.id;
 };
 
 /** Progress within one of `count` steps of a job, as part of the whole. */
@@ -1145,11 +1171,13 @@ export function App() {
   const [measureDefaults, setMeasureDefaults] = useState<MeasureDefaults>({ subject: '', label: '' });
   const measureDefaultsRef = useRef(measureDefaults);
   measureDefaultsRef.current = measureDefaults;
-  // The side panels' open state and tab are remembered between sessions.
-  const readSavedPanel = (side: DockSide) => {
+  // The side panels' open state and tab are remembered between sessions, separately for PDF and 3D modes.
+  const readSavedPanel = (side: DockSide, keyPrefix = 'nb.panel') => {
     try {
-      const saved = JSON.parse(localStorage.getItem(`nb.panel.${side}`) ?? 'null') as { tab?: string; open?: boolean } | null;
-      const tab = saved?.tab && (LEFT_TABS as readonly string[]).includes(saved.tab) && panelSide(saved.tab as LeftTab) === side ? (saved.tab as LeftTab) : null;
+      const saved = JSON.parse(localStorage.getItem(`${keyPrefix}.${side}`) ?? 'null') as { tab?: string; open?: boolean } | null;
+      // A tab of the other mode is not taken: a layout saved before the modes were split can hold a 3D panel.
+      const entry = RAIL().find((r) => r.id === saved?.tab && inMode(r.scope, keyPrefix === 'nb.panel3d'));
+      const tab = entry && panelSide(entry.id) === side ? entry.id : null;
       return { tab, open: typeof saved?.open === 'boolean' ? saved.open : null };
     } catch {
       return { tab: null, open: null };
@@ -1165,14 +1193,23 @@ export function App() {
   // Panels docked on the right (the profile's rightPanels) open in a second side panel there.
   const [rightTab, setRightTab] = useState<LeftTab>(() => saved.right.tab ?? firstPanelOn('right') ?? 'properties');
   const [rightOpen, setRightOpen] = useState(() => saved.right.open ?? !!firstPanelOn('right'));
-  useEffect(() => {
-    try {
-      localStorage.setItem('nb.panel.left', JSON.stringify({ tab: leftTab, open: leftOpen }));
-      localStorage.setItem('nb.panel.right', JSON.stringify({ tab: rightTab, open: rightOpen }));
-    } catch {
-      /* storage off limits: the layout lasts for this session */
-    }
-  }, [leftTab, leftOpen, rightTab, rightOpen]);
+  const modePanelsRef = useRef<{
+    pdf: { leftTab: LeftTab; leftOpen: boolean; rightTab: LeftTab; rightOpen: boolean };
+    model3d: { leftTab: LeftTab; leftOpen: boolean; rightTab: LeftTab; rightOpen: boolean };
+  } | null>(null);
+  if (!modePanelsRef.current) {
+    const saved3dL = readSavedPanel('left', 'nb.panel3d');
+    const saved3dR = readSavedPanel('right', 'nb.panel3d');
+    modePanelsRef.current = {
+      pdf: { leftTab, leftOpen, rightTab, rightOpen },
+      model3d: {
+        leftTab: saved3dL.tab ?? firstPanelOn('left', true) ?? 'model3d',
+        leftOpen: narrowScreen() ? false : (saved3dL.open ?? true),
+        rightTab: saved3dR.tab ?? firstPanelOn('right', true) ?? 'model3dProps',
+        rightOpen: narrowScreen() ? false : (saved3dR.open ?? !!firstPanelOn('right', true)),
+      },
+    };
+  }
   const [rightWidth, setRightWidth] = useState(() => savedLayout?.rightWidth ?? DEFAULT_LAYOUT.rightWidth);
   // Each side's rail names its panels (Thumbnails, File Access...) until the user collapses it to icons.
   const railLabelsKey = (side: DockSide) => (side === 'left' ? 'nb.railLabels' : 'nb.rightRailLabels');
@@ -1328,7 +1365,7 @@ export function App() {
   const resetLayout = () => {
     clearLayout();
     layoutRef.current = DEFAULT_LAYOUT;
-    for (const k of ['nb.panel.left', 'nb.panel.right', 'nb.railLabels', 'nb.rightRailLabels', ...SECTION_KEYS]) {
+    for (const k of ['nb.panel.left', 'nb.panel.right', 'nb.panel3d.left', 'nb.panel3d.right', 'nb.railLabels', 'nb.rightRailLabels', ...SECTION_KEYS]) {
       try {
         localStorage.removeItem(k);
       } catch {
@@ -1345,11 +1382,28 @@ export function App() {
     setBottomTab(DEFAULT_LAYOUT.bottomTab);
     setShowBottom(!narrow && !docked);
     setDockOpen(true);
-    setLeftTab(panelSide('files') === 'left' ? 'files' : (firstPanelOn('left') ?? 'files'));
-    setRightTab(firstPanelOn('right') ?? 'properties');
-    // On a phone the panels are drawers over the drawing, so they stay shut.
-    setLeftOpen(!narrow);
-    setRightOpen(!narrow && !!firstPanelOn('right'));
+    // Both modes start again, and the one in front shows its own. On a phone the panels are drawers
+    // over the drawing, so they stay shut.
+    const defaults = {
+      pdf: {
+        leftTab: panelSide('files') === 'left' ? ('files' as const) : (firstPanelOn('left') ?? 'files'),
+        leftOpen: !narrow,
+        rightTab: firstPanelOn('right') ?? 'properties',
+        rightOpen: !narrow && !!firstPanelOn('right'),
+      },
+      model3d: {
+        leftTab: firstPanelOn('left', true) ?? 'model3d',
+        leftOpen: !narrow,
+        rightTab: firstPanelOn('right', true) ?? 'model3dProps',
+        rightOpen: !narrow && !!firstPanelOn('right', true),
+      },
+    };
+    modePanelsRef.current = defaults;
+    const front = defaults[prevModelActive.current ? 'model3d' : 'pdf'];
+    setLeftTab(front.leftTab);
+    setRightTab(front.rightTab);
+    setLeftOpen(front.leftOpen);
+    setRightOpen(front.rightOpen);
     setRailLabels({ left: true, right: true });
     setSplitRatio(0.5);
     setSplitHorizontal(false);
@@ -1963,7 +2017,7 @@ export function App() {
       // A stitched view's camera only makes sense with its stitch layout, so just return to its page.
       if (view?.mode === 'stitch') c.viewer.goToPage(view.pageIndex);
       else if (view) c.viewer.setView(view);
-      else applyPageLayout(c.viewer, packed.doc);
+      else setSpread(applyPageLayout(c.viewer, packed.doc));
     },
     [ctl, ctlB],
   );
@@ -2281,19 +2335,28 @@ export function App() {
   /** Bookmarks and Places: a zoomed view, a point (scrolled to), or the whole page. */
   const goToTarget = (t: ViewTarget) => navigate(t.pageIndex, t.rect && t.rect.w > 0 ? t.rect : null);
 
-  /** Shows one search match: its page, zoomed in, highlighted as the current match. */
+  /** Shows one search match: its page, zoomed in (when enabled), highlighted as the current match. */
   const openSearchHit = useCallback(
     (hit: SearchHit) => {
       const useB = activePaneRef.current === 'b' && ctlB;
       const viewer = useB ? ctlB.viewer : ctl?.viewer;
       const tools = useB ? ctlB.tools : ctl?.tools;
       if (!viewer || !tools) return;
-      const xs = hit.rects.flatMap((r) => [r.x, r.x + r.w]);
-      const ys = hit.rects.flatMap((r) => [r.y, r.y + r.h]);
-      const rect = { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
-      viewer.goToPage(hit.pageIndex);
-      // Enough context to read the match in its surroundings.
-      viewer.zoomToRect({ x: rect.x - 150, y: rect.y - 100, w: rect.w + 300, h: rect.h + 200 }, 1, hit.pageIndex);
+      const zoomToHit = settings.get().zoomToSearchResults;
+      if (!hit.rects.length) {
+        viewer.goToPage(hit.pageIndex, !zoomToHit);
+      } else {
+        const xs = hit.rects.flatMap((r) => [r.x, r.x + r.w]);
+        const ys = hit.rects.flatMap((r) => [r.y, r.y + r.h]);
+        const rect = { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+        if (zoomToHit) {
+          viewer.goToPage(hit.pageIndex);
+          // Enough context to read the match in its surroundings.
+          viewer.zoomToRect({ x: rect.x - 150, y: rect.y - 100, w: rect.w + 300, h: rect.h + 200 }, 1, hit.pageIndex);
+        } else {
+          viewer.panToRect(rect, hit.pageIndex);
+        }
+      }
       tools.setHighlights(searchHits.current, searchHits.current.indexOf(hit));
     },
     [ctl, ctlB],
@@ -4105,7 +4168,7 @@ export function App() {
                 case 'print': {
                   const { printablePdf } = await import('./documents/printPdf');
                   const source = command.content === 'document' ? await readFile(cur.file.hash) : await annotatedBytes(cur);
-                  printed.push(await printablePdf(source, command.content, cur.doc.pages.map((_, i) => i)));
+                  printed.push(await printablePdf(source, command.content, cur.doc.pages.map((_, i) => i), { thinLines: settings.get().thinLines }));
                   message = `${cur.doc.pages.length} page${cur.doc.pages.length === 1 ? '' : 's'}`;
                   break;
                 }
@@ -6839,7 +6902,7 @@ export function App() {
   // Synchronised views: moving either pane moves the other, by page number or keeping the offset
   // between their pages when sync was turned on.
   useEffect(() => {
-    if (!split || !sync || !ctl || !ctlB) return;
+    if (!split || !sync || !ctl || !ctlB || modelA || modelB) return;
     const a = ctl.viewer;
     const b = ctlB.viewer;
     const offset = sync === 'page' ? b.currentPageIndex - a.currentPageIndex : 0;
@@ -6854,10 +6917,58 @@ export function App() {
       offA();
       offB();
     };
-  }, [split, sync, ctl, ctlB]);
+  }, [split, sync, ctl, ctlB, modelA, modelB]);
   useEffect(() => {
     if (!split) setSync(null);
   }, [split]);
+
+  // Sync view between a model in one pane and a sheet in the other: the model looks straight down
+  // on what the sheet shows (where its registered region puts it on the map), and moving either
+  // moves the other. Turned on, the model follows the sheet first.
+  const modelSheetPair = split && ((!!modelA && !!openB) || (!!modelB && !!open));
+  useEffect(() => {
+    if (!split || !sync) return;
+    const model = modelA && openB ? modelA : modelB && open ? modelB : null;
+    const sheet = model === modelA ? openB : open;
+    const viewer = (model === modelA ? ctlB : ctl)?.viewer;
+    if (!model || !sheet || !viewer) return;
+    let started = false;
+    let last: PlanView | null = null;
+    const regions = () => sheet.store.allGeoRegions();
+    let told = false;
+    const toModel = () => {
+      const controls = model.view.controls();
+      const plan = controls?.state().georeferenced ? planForSheet(regions(), viewer.pageView()) : null;
+      if (controls && !plan && !told) {
+        told = true;
+        setNotice(msg('Sync View follows the sheet where it is registered to the map: move the sheet to a registered area and the model follows.'));
+      }
+      if (!controls || !plan) return;
+      last = plan;
+      controls.run({ type: 'planView', view: plan });
+    };
+    const toSheet = () => {
+      const controls = model.view.controls();
+      if (!controls?.state().georeferenced) return;
+      if (!started) {
+        started = true;
+        return toModel();
+      }
+      const plan = controls.planView();
+      // The model settling where the sheet put it is not a move to follow.
+      if (!plan || samePlan(plan, last)) return;
+      last = plan;
+      const view = sheetForPlan(regions(), plan, viewer.pageView());
+      if (view) viewer.setPageView(view);
+    };
+    const offSheet = viewer.onViewChange(toModel);
+    const offModel = model.view.subscribe(toSheet);
+    toSheet();
+    return () => {
+      offSheet();
+      offModel();
+    };
+  }, [split, sync, modelA, modelB, open, openB, ctl, ctlB]);
 
   // Rulers (in each page's drawing scale) and the crosshair, in both panes.
   useEffect(() => {
@@ -8269,6 +8380,9 @@ export function App() {
       return !facet || hasFacet(o.store, facet);
     };
     const geo = geoAt(o.store.allGeoRegions(), page, pt);
+    // Where the point lies on the map, for finding what is there in an open 3D model.
+    const models = [...tabsA, ...tabsB];
+    const grid = models.some((t) => t.kind === 'model') ? gridAtPage(o.store.allGeoRegions(), page, pt) : null;
     // While a polylength or area is being drawn, its next segment can be made a 3-point arc.
     const arcOn = c.tools.getState().arc !== 'off';
     const arcEntry: MenuEntry[] = !ro && c.tools.getState().measuring && (arcOn || c.tools.canArc()) ? [{ label: msg('Arc (3-point)'), shortcut: shortcutLabel('draw.arc'), checked: arcOn, onClick: () => c.tools.toggleArc() }, SEP] : [];
@@ -8281,6 +8395,7 @@ export function App() {
       { label: msg('Paste'), shortcut: 'Ctrl+V', disabled: ro || !clipboard.current.length, onClick: () => c.tools.paste(clipboard.current, page, pt) },
       { label: msg('Select All Markups'), shortcut: 'Ctrl+A', onClick: () => c.tools.select(o.store.all().map((m) => m.id)) },
       ...(geo ? [{ label: msg('Copy Coordinates'), onClick: () => void navigator.clipboard.writeText(formatLatLon(geo.lat, geo.lon, settings.get().geoFormat)).catch(() => {}) }] : []),
+      ...(grid && models.some((t) => t.kind === 'model') ? [{ label: msg('Find in 3D'), disabled: !mapModel(), onClick: () => findIn3d(grid) }] : []),
       SEP,
       { label: msg('Previous View'), shortcut: 'Alt+←', disabled: !canGoBack, onClick: goBack },
       { label: msg('Previous Page'), shortcut: 'PgUp', disabled: page <= 0, onClick: () => v.prevPage() },
@@ -8378,7 +8493,7 @@ export function App() {
     // A mirrored document is already shown in both panes: nothing to move.
     if (mirrorRef.current && (from === 'b' || t === openBRef.current)) return;
     const rest = (from === 'b' ? tabsBRef.current : tabsARef.current).filter((x) => x !== t);
-    const front = from === 'b' ? openBRef.current : openRef.current;
+    const front = frontTabOf(from);
     setTabs(from, rest);
     if (front === t) showInPane(from, rest[0] ?? null);
     const dest = to === 'b' ? tabsBRef.current : tabsARef.current;
@@ -8511,10 +8626,13 @@ export function App() {
       { label: msg('Close Tabs to the Right'), disabled: idx === tabs.length - 1, onClick: () => closeMany(tabs.slice(idx + 1)) },
       { label: msg('Reopen Closed Tab'), shortcut: 'Ctrl+Shift+T', disabled: closedTabs.length === 0, onClick: () => void reopenClosedTab() },
     ];
-    // A 3D model has no markups to save or share, so its menu only closes it or shows where it lives.
+    // A 3D model has no markups to save or share, so its menu only closes it, moves it to the other
+    // pane (beside a sheet, to sync their views) or shows where it lives.
     if (t.kind === 'model')
       return [
         ...closing,
+        SEP,
+        { label: pane === 'a' ? (split ? msg('Move to Right Pane') : msg('Open in Split View')) : msg('Move to Left Pane'), onClick: () => moveTab(pane, t) },
         ...(desktop()
           ? [SEP, {
               label: msg('Open File Location'),
@@ -8586,7 +8704,83 @@ export function App() {
 
   /** The panel rail's panels in the profile's order (unlisted ones keep their default place at the end). */
   // The Markups list is a rail panel only while docked in a side panel (it starts in the bottom dock).
-  const orderedRail = RAIL().filter(({ id }) => id !== 'markups' || ws.markupsDocked).sort((a, b) => {
+  const anyModelOpen = tabsA.some((t) => t.kind === 'model') || tabsB.some((t) => t.kind === 'model');
+  const isModelActive = !!(paneB && (openB || modelB) ? modelB : modelA);
+
+  // Open models drawn on sheets registered to a map (issue #191): their plan linework, read from the
+  // IFC without the 3D viewer, placed through each sheet's own registration.
+  const [modelOnDrawings, setModelOnDrawings] = useState(true);
+  const openModelFiles = [...tabsA, ...tabsB].filter((t) => t.kind === 'model').map((t) => t.file);
+  const openModelKey = [...new Set(openModelFiles.map((f) => f.hash))].sort().join(',');
+  const [sheetModels, setSheetModels] = useState<GeoModel[]>([]);
+  useEffect(() => {
+    if (!modelOnDrawings || !openModelKey) return setSheetModels([]);
+    let live = true;
+    const files = [...new Map(openModelFiles.map((f) => [f.hash, f])).values()];
+    void Promise.all(files.map((f) => modelLinework(f).catch(() => null))).then((models) => {
+      if (live) setSheetModels(models.filter((m): m is GeoModel => !!m && (m.paths.length > 0)));
+    });
+    return () => {
+      live = false;
+    };
+    // openModelKey stands for the files.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modelOnDrawings, openModelKey]);
+  const geoRegionsA = useGeoRegions(open?.store ?? null);
+  const geoRegionsB = useGeoRegions(openB?.store ?? null);
+  useEffect(() => {
+    const panes = [
+      [ctl?.tools, geoRegionsA],
+      [ctlB?.tools, geoRegionsB],
+    ] as const;
+    for (const [tools, regions] of panes) {
+      if (!tools) continue;
+      if (!sheetModels.length || !regions.length) {
+        tools.setModelOverlay(null);
+        continue;
+      }
+      // Pages are placed when first drawn, and kept.
+      const byPage = new Map<number, ModelLayer[]>();
+      tools.setModelOverlay((pageIndex) => {
+        let layers = byPage.get(pageIndex);
+        if (!layers) byPage.set(pageIndex, (layers = modelLayers(sheetModels, regions, pageIndex)));
+        return layers;
+      });
+    }
+  }, [ctl, ctlB, sheetModels, geoRegionsA, geoRegionsB]);
+  // Swap side panels cleanly between PDF mode and 3D mode, remembering each mode's open tabs.
+  const prevModelActive = useRef(isModelActive);
+  useEffect(() => {
+    const store = modePanelsRef.current!;
+    if (prevModelActive.current !== isModelActive) {
+      const fromKey = prevModelActive.current ? 'model3d' : 'pdf';
+      const toKey = isModelActive ? 'model3d' : 'pdf';
+      store[fromKey] = { leftTab, leftOpen, rightTab, rightOpen };
+      const target = store[toKey];
+      const pick = (side: DockSide, tab: LeftTab) => {
+        const entry = RAIL().find((r) => r.id === tab);
+        if (entry && inMode(entry.scope, isModelActive) && panelSide(tab) === side && !ws.hiddenPanels.includes(tab)) return tab;
+        return firstPanelOn(side, isModelActive) ?? tab;
+      };
+      setLeftTab(pick('left', target.leftTab));
+      setLeftOpen(narrowScreen() ? false : target.leftOpen);
+      setRightTab(pick('right', target.rightTab));
+      setRightOpen(narrowScreen() ? false : target.rightOpen);
+      prevModelActive.current = isModelActive;
+      return;
+    }
+    const modeKey = isModelActive ? 'model3d' : 'pdf';
+    store[modeKey] = { leftTab, leftOpen, rightTab, rightOpen };
+    const prefix = isModelActive ? 'nb.panel3d' : 'nb.panel';
+    try {
+      localStorage.setItem(`${prefix}.left`, JSON.stringify({ tab: leftTab, open: leftOpen }));
+      localStorage.setItem(`${prefix}.right`, JSON.stringify({ tab: rightTab, open: rightOpen }));
+    } catch {
+      /* storage off limits: the layout lasts for this session */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isModelActive, leftTab, leftOpen, rightTab, rightOpen]);
+  const orderedRail = RAIL().filter(({ id, scope }) => (id !== 'markups' || ws.markupsDocked) && inMode(scope, isModelActive)).sort((a, b) => {
     const ia = ws.panelOrder.indexOf(a.id);
     const ib = ws.panelOrder.indexOf(b.id);
     return (ia < 0 ? RAIL().length + RAIL().indexOf(a) : ia) - (ib < 0 ? RAIL().length + RAIL().indexOf(b) : ib);
@@ -9145,12 +9339,21 @@ export function App() {
         pageCount={count}
         disabled={!o || !count}
         zoom={s?.zoom ?? 1}
+        fitMode={s?.fitMode ?? null}
+        maxZoom={prefs.maxZoom}
         continuous={s?.mode === 'continuous'}
+        columns={s?.columns ?? spread.columns}
+        cover={s?.cover ?? spread.cover}
         onZoomIn={() => viewer?.zoomSteps(settings.get().buttonZoomStep, 1)}
         onZoomOut={() => viewer?.zoomSteps(settings.get().buttonZoomStep, -1)}
         onFit={() => viewer?.fit()}
         onFitWidth={() => viewer?.fitToWidth()}
-        onToggleContinuous={() => viewer?.setPageMode(s?.mode === 'continuous' ? 'single' : 'continuous')}
+        onActualSize={() => viewer?.actualSize()}
+        onLayout={(columns, cover, continuous) => {
+          setSpread({ columns, cover });
+          viewer?.setSpread(columns, cover);
+          viewer?.setPageMode(continuous ? 'continuous' : 'single');
+        }}
         tool={toolsState.tool}
         onTool={(t) => (which === 'b' ? ctlB : ctl)?.tools.setTool(t)}
         sheetLabel={sh[idx]?.number ?? undefined}
@@ -9205,6 +9408,64 @@ export function App() {
     useCallback((l: () => void) => activeModel?.view.subscribe(l) ?? (() => {}), [activeModel]),
     () => activeModel?.view.controls()?.state() ?? null,
   );
+
+  /** Open sheets registered to the map, which models on the same map can be shown on and linked to. */
+  const mapSheets = (): SheetSource[] =>
+    pdfTabs([...tabsA, ...tabsB])
+      .filter((t, i, all) => all.findIndex((x) => x.file.id === t.file.id) === i)
+      .flatMap((t) => {
+        const store = t.store;
+        if (!(store instanceof MarkupStore)) return [];
+        return store
+          .allGeoRegions()
+          .filter((region) => regionCrs(region))
+          .map((region) => ({
+            key: `${t.file.id}:${region.pageIndex}:${region.id}`,
+            label: `${t.file.name.replace(/\.pdf$/i, '')} — ${pageLabelFor(t, region.pageIndex)}${region.name ? ` (${region.name})` : ''}`,
+            region,
+            doc: t.doc,
+            store,
+          }));
+      });
+
+  // Issues raised in open models and their markups on open sheets kept in step.
+  useIssueSync(
+    [...tabsA, ...tabsB].flatMap((t) => (t.kind === 'model' ? [t.file.hash] : [])),
+    mapSheets(),
+  );
+
+  /** Brings a sheet to the front where a model element lies on it, with a ring around the place. */
+  const openSheetAt = (hit: SheetHit) => {
+    const fileId = hit.source.key.split(':')[0];
+    const inA = tabsARef.current.find((t) => t.file.id === fileId);
+    const pane: Pane = inA ? 'a' : 'b';
+    const tab = inA ?? tabsBRef.current.find((t) => t.file.id === fileId);
+    if (!tab) return;
+    activateTab(pane, tab);
+    activePaneRef.current = pane;
+    // The sheet's viewer is shown and sized on the next frame, then moves to the place.
+    requestAnimationFrame(() => requestAnimationFrame(() => navigate(hit.source.region.pageIndex, ringAround(hit.point))));
+  };
+
+  /** A georeferenced model open in a tab, and its pane: where Find in 3D looks. */
+  const mapModel = (): { pane: Pane; tab: OpenModel } | null => {
+    for (const [pane, tabs] of [['a', tabsA], ['b', tabsB]] as const) {
+      const tab = tabs.find((t): t is OpenModel => t.kind === 'model' && !!t.view.controls()?.state().georeferenced);
+      if (tab) return { pane, tab };
+    }
+    return null;
+  };
+
+  /** Shows the model element at a sheet's map position: brings the model to the front and selects what is there. */
+  const findIn3d = (grid: [number, number]) => {
+    const found = mapModel();
+    const controls = found?.tab.view.controls();
+    if (!found || !controls) return;
+    activateTab(found.pane, found.tab);
+    void controls.findAt(grid[0], grid[1]).then((hit) => {
+      if (!hit) setNotice(msg('Nothing in the model at that place on the map.'));
+    });
+  };
 
   const commandActions: CommandActions = {
     open: () => openFromDisk(),
@@ -9429,6 +9690,7 @@ export function App() {
     continuous: () => v?.setPageMode('continuous'),
     spread: (columns, cover, continuous) => {
       setSpread({ columns, cover });
+      v?.setSpread(columns, cover);
       v?.setPageMode(continuous ? 'continuous' : 'single');
     },
     splitHorizontal: () => {
@@ -9439,6 +9701,7 @@ export function App() {
     magnifier: () => setMagnifier((m) => !m),
     fullScreen: toggleFullScreen,
     stitch: () => openStitch(activeMode === 'stitch' ? null : currentStitch, pageIndex),
+    modelOnDrawings: () => setModelOnDrawings((on) => !on),
     stitching: () => showPanel('stitching'),
     geospatial: () => showPanel('geospatial'),
     stitchToPage: () => {
@@ -10040,6 +10303,9 @@ export function App() {
     fullScreen,
     continuous: activeMode === 'continuous',
     stitched: activeMode === 'stitch',
+    modelOnDrawings,
+    anyModelOpen,
+    modelSheetPair,
     canStitch: !!currentStitch,
     canStitchToPage: !!currentStitch && !!activeOpen && !activeReadOnly,
     canApplyStitching: !!activeOpen && stitchSourceSheets(paneB ? manualStitchB : manualStitchA).length >= 2,
@@ -10153,6 +10419,8 @@ export function App() {
   const sidePanel = (side: DockSide) => {
     const tab = side === 'left' ? leftTab : rightTab;
     if (!(side === 'left' ? leftOpen : rightOpen) || panelSide(tab) !== side || panelUnavailable(tab, activeOpen?.store)) return null;
+    // Only panels belonging to the active mode (PDF vs 3D) render in the sidebar.
+    if (!(side === 'left' ? leftRail : rightRail).some((r) => r.id === tab)) return null;
     const width = side === 'left' ? shownWidths.left : shownWidths.right;
     const close = () => (side === 'left' ? setLeftOpen(false) : setRightOpen(false));
     return (
@@ -10555,6 +10823,61 @@ export function App() {
                   }
                 : null
             }
+          />
+        ) : tab === 'model3d' ? (
+          <Model3dTreePanel
+            view={activeModel?.view ?? null}
+            libraryModels={library.filter(isModelFile)}
+            onAddModelFiles={async (files, onProgress) => {
+              if (!activeModel) return;
+              for (const f of files) {
+                const bytes = await f.arrayBuffer();
+                const stored = await saveFile(f.name, bytes);
+                await activeModel.view.addModel(stored, bytes, onProgress);
+              }
+              void refreshLibrary();
+            }}
+            onAddLibraryModel={async (file, onProgress) => {
+              if (!activeModel) return;
+              const bytes = await readFile(file.hash);
+              if (!bytes) throw new Error(msg('That model file is no longer in local storage.'));
+              await activeModel.view.addModel(file, bytes, onProgress);
+            }}
+            onNotice={setNotice}
+          />
+        ) : tab === 'model3dViews' ? (
+          <Model3dViewsPanel view={activeModel?.view ?? null} fileHash={activeModel?.file.hash ?? null} />
+        ) : tab === 'model3dSets' ? (
+          <Model3dSetsPanel
+            view={activeModel?.view ?? null}
+            onDownload={(name, text) => download(name, new Blob([text], { type: 'application/json' }))}
+            onNotice={setNotice}
+          />
+        ) : tab === 'model3dIssues' ? (
+          <Model3dIssuesPanel
+            view={activeModel?.view ?? null}
+            fileHash={activeModel?.file.hash ?? null}
+            sheets={mapSheets()}
+            onSaveFile={(name, data) => download(name, data)}
+            onNotice={setNotice}
+          />
+        ) : tab === 'model3dSheets' ? (
+          <Model3dSheetsPanel view={activeModel?.view ?? null} fileHash={activeModel?.file.hash ?? null} sheets={mapSheets()} />
+        ) : tab === 'model3dReview' ? (
+          <Model3dReviewPanel
+            view={activeModel?.view ?? null}
+            onSaveFile={(name, data) => download(name, data)}
+            onNotice={setNotice}
+          />
+        ) : tab === 'model3dProps' ? (
+          <Model3dPropertiesPanel view={activeModel?.view ?? null} sheets={mapSheets()} onOpenSheet={openSheetAt} />
+        ) : tab === 'model3dDisplay' ? (
+          <Model3dDisplayPanel
+            view={activeModel?.view ?? null}
+            onOpenNavPrefs={() => {
+              setPrefsCategory({ category: 'model3d', tab: 'model3dNavigation' });
+              setPrefsOpen(true);
+            }}
           />
         ) : tab === 'flags' ? (
           <FlagsPanel markups={markups} statuses={columnSet.statuses} selected={toolsState.selected} onSelect={selectFromList} onAdd={activeOpen && !activeReadOnly ? () => activeTools?.setTool('flagLabel') : null} />
@@ -11469,7 +11792,7 @@ export function App() {
               }}
             />
           )}
-          {showBottom && !dockFull && bottomDock}
+          {showBottom && !isModelActive && !dockFull && bottomDock}
         </div>
         {rightRail.length > 0 && !rightShown && (
           <button type="button" className="panel-edge right" aria-label={msg('Open the right side panel')} title={msg('Open the right side panel')} onClick={() => commandActions.toggleRight()} />
@@ -11477,7 +11800,7 @@ export function App() {
         {sidePanel('right')}
         {(rightRail.length > 0 || (railDrag && !narrowScreen())) && panelRail('right', rightRail)}
       </div>
-      {showBottom && dockFull && bottomDock}
+      {showBottom && !isModelActive && dockFull && bottomDock}
       <StatusBar
         viewer={v ?? null}
         rotation={(paneB ? statsB : stats)?.rotation ?? 0}
@@ -12146,7 +12469,7 @@ export function App() {
             // Markups the list's filter leaves out print faint, if asked.
             const markups = options.dimFiltered && listKept ? activeOpen.store.all().map((m) => (listKept.has(m.id) ? m : { ...m, style: { ...m.style, opacity: m.style.opacity * 0.25 } })) : undefined;
             const source = content === 'document' ? await readFile(activeOpen.file.hash) : await annotatedBytes(activeOpen, markups ? { markups } : {});
-            printPdfBytes(await printablePdf(source, content, pages, options));
+            printPdfBytes(await printablePdf(source, content, pages, { ...options, thinLines: settings.get().thinLines }));
             setPrintOpen(false);
           }}
         />
@@ -12209,9 +12532,13 @@ export function App() {
               }}
               onGo={(hit, i, all) => {
                 highlight(all, i);
-                c.viewer.goToPage(hit.pageIndex);
                 const r = hit.match.rect;
-                c.viewer.zoomToRect({ x: r.x - r.w * 3, y: r.y - r.h * 3, w: r.w * 7, h: r.h * 7 }, 1, hit.pageIndex);
+                if (settings.get().zoomToSearchResults) {
+                  c.viewer.goToPage(hit.pageIndex);
+                  c.viewer.zoomToRect({ x: r.x - r.w * 3, y: r.y - r.h * 3, w: r.w * 7, h: r.h * 7 }, 1, hit.pageIndex);
+                } else {
+                  c.viewer.panToRect(r, hit.pageIndex);
+                }
               }}
               onApply={(action: VisualSearchAction, hits) => {
                 const now = Date.now();
@@ -12994,7 +13321,90 @@ export function App() {
   );
 }
 
-const RAIL = lazy((): { id: LeftTab; title: string; icon: ReactNode; experimental?: boolean }[] => [
+const RAIL = lazy((): { id: LeftTab; title: string; icon: ReactNode; experimental?: boolean; scope?: 'pdf' | '3d' | 'shared' }[] => [
+  {
+    id: 'model3d',
+    title: msg('Model Tree'),
+    scope: '3d',
+    icon: (
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+        <path fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" d="M2.5 4.5 8 1.8l5.5 2.7v7L8 14.2l-5.5-2.7zM2.5 4.5 8 7.2l5.5-2.7M8 7.2v7" />
+      </svg>
+    ),
+  },
+  {
+    id: 'model3dViews',
+    title: msg('Views'),
+    scope: '3d',
+    icon: (
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+        <path fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" d="M2 5h2.5l1-1.5h5L11.5 5H14v8H2z" />
+        <circle cx="8" cy="9" r="2.2" fill="none" stroke="currentColor" strokeWidth="1.3" />
+      </svg>
+    ),
+  },
+  {
+    id: 'model3dSets',
+    title: msg('Sets & Appearance'),
+    scope: '3d',
+    icon: (
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+        <path fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" d="M2.5 3h11l-4.2 5v4.5l-2.6 1V8z" />
+      </svg>
+    ),
+  },
+  {
+    id: 'model3dIssues',
+    title: msg('Issues'),
+    scope: '3d',
+    icon: (
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+        <path fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" d="M2.5 3h11v8H6.5l-3 2.5V11h-1z" />
+        <path fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" d="M8 5.2v2.3M8 9.2h.01" />
+      </svg>
+    ),
+  },
+  {
+    id: 'model3dSheets',
+    title: msg('Sheets'),
+    scope: '3d',
+    icon: (
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+        <path fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" d="M2 10.5 8 13.5l6-3M2 7.5 8 10.5l6-3M2 4.5 8 1.8l6 2.7-6 3z" />
+      </svg>
+    ),
+  },
+  {
+    id: 'model3dReview',
+    title: msg('Takeoff & Compare'),
+    scope: '3d',
+    icon: (
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+        <path fill="none" stroke="currentColor" strokeWidth="1.3" d="M2.5 2.5h11v11h-11zM2.5 6h11M6.5 6v7.5M10.5 6v7.5" />
+      </svg>
+    ),
+  },
+  {
+    id: 'model3dProps',
+    title: msg('Properties'),
+    scope: '3d',
+    icon: (
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+        <path fill="none" stroke="currentColor" strokeWidth="1.3" d="M2 2.5h12v11H2zM2 6h12M2 9.5h12M6.5 2.5v11" />
+      </svg>
+    ),
+  },
+  {
+    id: 'model3dDisplay',
+    title: msg('Display & Scene'),
+    scope: '3d',
+    icon: (
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+        <circle cx="8" cy="8" r="2.6" fill="none" stroke="currentColor" strokeWidth="1.3" />
+        <path fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" d="M8 1.8v1.8M8 12.4v1.8M1.8 8h1.8M12.4 8h1.8M3.6 3.6l1.3 1.3M11.1 11.1l1.3 1.3M3.6 12.4l1.3-1.3M11.1 4.9l1.3-1.3" />
+      </svg>
+    ),
+  },
   {
     id: 'markups',
     title: msg('Markups'),
@@ -13007,6 +13417,7 @@ const RAIL = lazy((): { id: LeftTab; title: string; icon: ReactNode; experimenta
   {
     id: 'files',
     title: msg('File Access'),
+    scope: 'shared',
     icon: (
       <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
         <path fill="currentColor" d="M3 2h6l2 2v10H3V2zm6 0v2h2" />

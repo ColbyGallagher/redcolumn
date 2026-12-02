@@ -43,11 +43,19 @@ export type LeftTab =
   | 'sets'
   | 'sessions'
   | 'projects'
-  | 'markups';
+  | 'markups'
+  | 'model3d'
+  | 'model3dViews'
+  | 'model3dSets'
+  | 'model3dIssues'
+  | 'model3dSheets'
+  | 'model3dReview'
+  | 'model3dProps'
+  | 'model3dDisplay';
 export type BottomTab = 'markups' | 'links';
 
 /** Every panel, in the order Profiles lists them. */
-export const LEFT_TABS: readonly LeftTab[] = ['files', 'pages', 'bookmarks', 'toolchest', 'properties', 'layers', 'measurements', 'spaces', 'signatures', 'flags', 'stitching', 'geospatial', 'ai', 'search', 'forms', 'sets', 'sessions', 'projects', 'markups'];
+export const LEFT_TABS: readonly LeftTab[] = ['files', 'pages', 'bookmarks', 'toolchest', 'properties', 'layers', 'measurements', 'spaces', 'signatures', 'flags', 'stitching', 'geospatial', 'ai', 'search', 'forms', 'sets', 'sessions', 'projects', 'markups', 'model3d', 'model3dViews', 'model3dSets', 'model3dIssues', 'model3dSheets', 'model3dReview', 'model3dProps', 'model3dDisplay'];
 
 /** Each panel's name as shown. */
 export const leftTitles = (): Record<LeftTab, string> => ({
@@ -70,6 +78,14 @@ export const leftTitles = (): Record<LeftTab, string> => ({
   sessions: msg('Sessions'),
   projects: msg('Projects'),
   markups: msg('Markups'),
+  model3d: msg('Model Tree'),
+  model3dViews: msg('Views'),
+  model3dSets: msg('Sets & Appearance'),
+  model3dIssues: msg('Issues'),
+  model3dSheets: msg('Sheets'),
+  model3dReview: msg('Takeoff & Compare'),
+  model3dProps: msg('Properties'),
+  model3dDisplay: msg('Display & Scene'),
 });
 
 export interface RecentFile {
@@ -709,20 +725,37 @@ export function MenuBar({ commands, author, onAuthorChange, recents, profiles, a
             <Sep />
             <Submenu label={msg('Panels')}>
               <Cmd id="window.files" />
-              <Cmd id="window.pages" />
-              <Cmd id="window.bookmarks" />
-              <Cmd id="window.toolchest" />
-              <Cmd id="window.properties" />
-              <Cmd id="window.layers" />
-              <Cmd id="window.measurements" />
-              <Cmd id="window.spaces" />
-              <Cmd id="window.signatures" />
-              <Cmd id="window.search" />
-              <Cmd id="window.forms" />
-              <Cmd id="window.sets" />
-              <Cmd id="window.sessions" />
-              <Cmd id="window.markups" />
-              <Cmd id="window.links" />
+              {commands.get('window.model3d')?.enabled ? (
+                <>
+                  <Sep />
+                  <Cmd id="window.model3d" />
+                  <Cmd id="window.model3dViews" />
+                  <Cmd id="window.model3dSets" />
+                  <Cmd id="window.model3dIssues" />
+                  <Cmd id="window.model3dSheets" />
+                  <Cmd id="window.model3dReview" />
+                  <Sep />
+                  <Cmd id="window.model3dProps" />
+                  <Cmd id="window.model3dDisplay" />
+                </>
+              ) : (
+                <>
+                  <Cmd id="window.pages" />
+                  <Cmd id="window.bookmarks" />
+                  <Cmd id="window.toolchest" />
+                  <Cmd id="window.properties" />
+                  <Cmd id="window.layers" />
+                  <Cmd id="window.measurements" />
+                  <Cmd id="window.spaces" />
+                  <Cmd id="window.signatures" />
+                  <Cmd id="window.search" />
+                  <Cmd id="window.forms" />
+                  <Cmd id="window.sets" />
+                  <Cmd id="window.sessions" />
+                  <Cmd id="window.markups" />
+                  <Cmd id="window.links" />
+                </>
+              )}
             </Submenu>
           </>
         );
