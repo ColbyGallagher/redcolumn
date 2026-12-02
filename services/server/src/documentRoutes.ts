@@ -1,3 +1,4 @@
+import { MAX_BATCH_SIZE, type Actor } from '@nb/ops';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Kysely } from 'kysely';
 import { extractSessionToken, lookupSession, type UserProfile } from './auth.ts';
@@ -6,6 +7,7 @@ import type { ServerConfig } from './config.ts';
 import type { Database } from './db.ts';
 import { loadProjectStatuses, resolveDocumentAccess, statusRules } from './documentAccess.ts';
 import { readHistory } from './history.ts';
+import type { OpPipeline, PipelineRejection } from './pipeline.ts';
 import { readProjectRegister } from './register.ts';
 import { CursorSealer, readFeed } from './syncFeed.ts';
 import { getProjectForMember } from './projects.ts';
@@ -14,6 +16,22 @@ export interface DocumentRoutesOptions {
   config: ServerConfig;
   db: Kysely<Database>;
   blobStore: BlobStore;
+  pipeline: OpPipeline;
+}
+
+function rejectionHttpStatus(code: PipelineRejection['code']): number {
+  switch (code) {
+    case 'forbidden':
+      return 403;
+    case 'payload_too_large':
+      return 413;
+    case 'conflict':
+    case 'exists':
+    case 'op_id_conflict':
+      return 409;
+    default:
+      return 400;
+  }
 }
 
 async function authenticate(
@@ -66,7 +84,7 @@ async function openableRevision(db: Kysely<Database>, user: UserProfile, params:
 
 /** Listing a project's documents, and what the viewer needs to open one of their revisions. */
 export function registerDocumentRoutes(app: FastifyInstance, options: DocumentRoutesOptions): void {
-  const { db, blobStore } = options;
+  const { config, db, blobStore, pipeline } = options;
   // Cursors for the history's older pages; they stop opening when the server restarts. This sealer is
   // deliberately its own, with its own random key, and is not the sync feed's: a history cursor can then
   // never open as a feed cursor, or the reverse, whatever either is bound to. Do not share the two.
@@ -264,6 +282,66 @@ export function registerDocumentRoutes(app: FastifyInstance, options: DocumentRo
       reply.header('Cache-Control', 'no-store');
       reply.header('X-Content-Type-Options', 'nosniff');
       return reply.code(200).send(stream);
+    },
+  );
+
+  // One-shot atomic batch submission (e.g. local PDF import), using the exact same pipeline,
+  // authorization, and broadcast path as WebSocket frames.
+  app.post<{ Params: { projectId: string; streamId: string }; Body: { ops?: unknown } }>(
+    '/api/projects/:projectId/streams/:streamId/ops',
+    { bodyLimit: config.maxBatchBytes + 64 * 1024 },
+    async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const user = await authenticate(request, reply, options);
+      if (!user) return;
+
+      const { projectId, streamId } = request.params;
+      if (streamId === projectId) {
+        const membership = await getProjectForMember(db, projectId, user.id);
+        if (!membership.ok) return reply.code(404).send({ error: 'stream_not_found' });
+      } else {
+        const access = await resolveDocumentAccess(db, user.id, streamId);
+        if (!access || access.projectId !== projectId) return reply.code(404).send({ error: 'stream_not_found' });
+      }
+
+      const rawOps = request.body && typeof request.body === 'object' ? request.body.ops : undefined;
+      if (!Array.isArray(rawOps) || rawOps.length === 0 || rawOps.length > MAX_BATCH_SIZE) {
+        return reply.code(400).send({ error: 'invalid_request' });
+      }
+      for (const raw of rawOps) {
+        if (!raw || typeof raw !== 'object' || (raw as { streamId?: unknown }).streamId !== streamId) {
+          return reply.code(400).send({ error: 'stream_mismatch' });
+        }
+      }
+
+      const actor: Actor = { userId: user.id, partyId: null, groupId: null };
+      const submitOptions = { clientWrite: true };
+      const single = rawOps.length === 1 && (rawOps[0] as { batchId?: unknown }).batchId === undefined;
+      if (single) {
+        const ack = await pipeline.submitOperation(rawOps[0], actor, undefined, submitOptions);
+        if (ack.ok) {
+          return reply.code(200).send({ ok: true, streamId, results: [ack] });
+        }
+        return reply.code(rejectionHttpStatus(ack.rejection.code)).send({
+          ok: false,
+          error: ack.rejection.code,
+          index: 0,
+          opId: ack.opId,
+          rejection: ack.rejection,
+        });
+      }
+
+      const ack = await pipeline.submitBatch(rawOps, actor, undefined, submitOptions);
+      if (ack.ok) {
+        return reply.code(200).send({ ok: true, streamId: ack.streamId, results: ack.results });
+      }
+      return reply.code(rejectionHttpStatus(ack.rejection.code)).send({
+        ok: false,
+        error: ack.rejection.code,
+        index: ack.index,
+        opId: ack.opId,
+        rejection: ack.rejection,
+      });
     },
   );
 }

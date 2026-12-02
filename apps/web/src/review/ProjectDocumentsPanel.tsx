@@ -4,6 +4,12 @@ import { ServerClientError, type ServerProjectSummary } from '../connect/client'
 import { DocIcon } from '../components/studio/chrome';
 import { exportServerRevisionBluebeamPdf } from './bluebeamExport';
 import { serverFileId, type DocumentSummary, type RevisionSummary, type RevisionTarget } from './documentsApi';
+import {
+  importLocalPdfToProject,
+  type LocalImportProgress,
+  type LocalImportResult,
+  type OpenLocalDocument,
+} from './localImport';
 import { isUnreachable, mayAddDocuments, type ServerWorkspace } from './serverWorkspace';
 import { useServerWorkspace } from './useServerWorkspace';
 import './review.css';
@@ -13,6 +19,8 @@ export interface ProjectDocumentsPanelProps {
   project: ServerProjectSummary;
   /** The tab ids of the open documents, whose revisions are marked. */
   tabbedFileIds: readonly string[];
+  /** Currently open local documents that can be imported with their live markups. */
+  openLocalDocuments?: readonly OpenLocalDocument[];
   onOpenRevision: (target: RevisionTarget) => Promise<void> | void;
 }
 
@@ -35,6 +43,10 @@ function describeDocumentsError(err: unknown): string {
       case 'not_found':
       case 'project_not_found':
         return msg('Project not found or you no longer have access.');
+      case 'revision_processing_failed':
+        return msg('The server could not read this PDF.');
+      case 'revision_processing_timeout':
+        return msg('The server took too long to finish reading this PDF.');
       default:
         return msg('Request failed ({code}).', { code: err.code });
     }
@@ -92,18 +104,54 @@ function RevisionRow({ revision, tabbed, opening, exporting, offline, onOpen, on
   );
 }
 
-/** One project's documents and their revisions, with Add PDF… for those who may. */
-export function ProjectDocumentsPanel({ workspace, project, tabbedFileIds, onOpenRevision }: ProjectDocumentsPanelProps) {
+interface ActiveImport {
+  name: string;
+  progress: LocalImportProgress;
+}
+
+function describeImportProgress(name: string, progress: LocalImportProgress): string {
+  switch (progress.phase) {
+    case 'extracting':
+      return msg('Reading markups from {name}…', { name });
+    case 'uploading':
+      return msg('Uploading {name}…', { name });
+    case 'processing':
+      return msg('Waiting for the server to read {name}…', { name });
+    case 'importing':
+      return progress.batchesTotal
+        ? msg('Importing markups ({done} of {total} batches)…', {
+            done: progress.batchesDone ?? 0,
+            total: progress.batchesTotal,
+          })
+        : msg('Importing markups…');
+    case 'done':
+      return msg('Import finished.');
+  }
+}
+
+/** One project's documents and their revisions, with Add PDF… and Import local PDF for those who may. */
+export function ProjectDocumentsPanel({
+  workspace,
+  project,
+  tabbedFileIds,
+  openLocalDocuments = [],
+  onOpenRevision,
+}: ProjectDocumentsPanelProps) {
   const { refreshes, uploads, uploaded, opening, offline } = useServerWorkspace(workspace);
   const upload = uploads[project.id];
   const finished = uploaded[project.id] ?? 0;
   const [documents, setDocuments] = useState<DocumentSummary[] | null>(() => workspace.cachedDocuments(project.id));
   const [error, setError] = useState<string | null>(null);
   const [exportingId, setExportingId] = useState<string | null>(null);
+  const [importing, setImporting] = useState<ActiveImport | null>(null);
+  const [importSummary, setImportSummary] = useState<{ name: string; result: LocalImportResult } | null>(null);
+  const [selectedLocalId, setSelectedLocalId] = useState<string>('');
   const input = useRef<HTMLInputElement>(null);
+  const importInput = useRef<HTMLInputElement>(null);
   /** The newest read asked for: an earlier one that answers late is dropped. */
   const reading = useRef(0);
   const canAdd = mayAddDocuments(project.role);
+  const busy = !!upload?.busy || !!importing;
 
   const load = useCallback(async () => {
     const read = ++reading.current;
@@ -138,6 +186,49 @@ export function ProjectDocumentsPanel({ workspace, project, tabbedFileIds, onOpe
 
   const open = (target: RevisionTarget) => void workspace.openOnce(serverFileId(target), () => onOpenRevision(target));
 
+  const runImport = async (file: Blob & { name: string }, preloaded?: readonly import('@nb/markup').Markup[]) => {
+    setError(null);
+    setImportSummary(null);
+    setImporting({ name: file.name, progress: { phase: preloaded ? 'uploading' : 'extracting' } });
+    try {
+      const result = await importLocalPdfToProject(project.id, file, {
+        ...(preloaded ? { markups: preloaded } : {}),
+        fetchImpl: workspace.authenticatedFetch(),
+        onProgress: (progress) => setImporting({ name: file.name, progress }),
+      });
+      setImportSummary({ name: file.name, result });
+      void load();
+    } catch (err) {
+      if (err instanceof ServerClientError || isUnreachable(err)) {
+        setError(describeDocumentsError(err));
+      } else {
+        setError(
+          err instanceof Error && err.message
+            ? msg('Could not import the PDF: {value}', { value: err.message })
+            : msg('Could not import the PDF.'),
+        );
+      }
+    } finally {
+      setImporting(null);
+    }
+  };
+
+  const importOpenLocal = async (doc: OpenLocalDocument) => {
+    try {
+      const file = await doc.readPdf();
+      await runImport(file, doc.readMarkups());
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message
+          ? msg('Could not read the open PDF: {value}', { value: err.message })
+          : msg('Could not read the open PDF.'),
+      );
+    }
+  };
+
+  const activeLocalDoc =
+    openLocalDocuments.find((d) => d.id === selectedLocalId) ?? openLocalDocuments[0] ?? null;
+
   const exportBluebeam = async (target: RevisionTarget) => {
     const id = serverFileId(target);
     setExportingId(id);
@@ -170,24 +261,139 @@ export function ProjectDocumentsPanel({ workspace, project, tabbedFileIds, onOpe
     <section className="server-documents" aria-label={msg('Documents in {name}', { name: project.name })}>
       {canAdd && (
         <div className="server-documents-actions">
-          <button type="button" className="btn small primary" disabled={upload?.busy || !!offline} onClick={() => input.current?.click()}>
+          <button type="button" className="btn small primary" disabled={busy || !!offline} onClick={() => input.current?.click()}>
             {msg('Add PDF…')}
           </button>
+          <button
+            type="button"
+            className="btn small"
+            disabled={busy || !!offline}
+            onClick={() => importInput.current?.click()}
+          >
+            {msg('Import PDF with markups…')}
+          </button>
+          {openLocalDocuments.length === 1 && activeLocalDoc && (
+            <button
+              type="button"
+              className="btn small"
+              disabled={busy || !!offline}
+              onClick={() => void importOpenLocal(activeLocalDoc)}
+            >
+              {msg('Import open file "{name}"', { name: activeLocalDoc.name })}
+            </button>
+          )}
+          {openLocalDocuments.length > 1 && activeLocalDoc && (
+            <span className="review-import-open-picker">
+              <select
+                className="review-select"
+                aria-label={msg('Open local PDF to import')}
+                value={activeLocalDoc.id}
+                disabled={busy || !!offline}
+                onChange={(e) => setSelectedLocalId(e.target.value)}
+              >
+                {openLocalDocuments.map((doc) => (
+                  <option key={doc.id} value={doc.id}>
+                    {doc.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="btn small"
+                disabled={busy || !!offline}
+                onClick={() => void importOpenLocal(activeLocalDoc)}
+              >
+                {msg('Import open file')}
+              </button>
+            </span>
+          )}
         </div>
       )}
       {canAdd && (
-        <input
-          ref={input}
-          type="file"
-          accept="application/pdf,.pdf"
-          hidden
-          data-testid="add-pdf-input"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = '';
-            if (file) void workspace.addPdf(project.id, file);
-          }}
-        />
+        <>
+          <input
+            ref={input}
+            type="file"
+            accept="application/pdf,.pdf"
+            hidden
+            data-testid="add-pdf-input"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (file) void workspace.addPdf(project.id, file);
+            }}
+          />
+          <input
+            ref={importInput}
+            type="file"
+            accept="application/pdf,.pdf"
+            hidden
+            data-testid="import-pdf-input"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (file) void runImport(file);
+            }}
+          />
+        </>
+      )}
+
+      {importing && (
+        <div className="review-upload" role="status" aria-live="polite">
+          <span>{describeImportProgress(importing.name, importing.progress)}</span>
+          {importing.progress.phase === 'uploading' && importing.progress.uploadTotalBytes ? (
+            <progress max={importing.progress.uploadTotalBytes} value={importing.progress.uploadSentBytes ?? 0} />
+          ) : importing.progress.phase === 'importing' && importing.progress.batchesTotal ? (
+            <progress max={importing.progress.batchesTotal} value={importing.progress.batchesDone ?? 0} />
+          ) : (
+            <progress />
+          )}
+        </div>
+      )}
+
+      {importSummary && (
+        <div className="review-import-summary" role="status">
+          <div className="review-import-summary-header">
+            <strong>{msg('Imported {name}', { name: importSummary.name })}</strong>
+            <div className="connect-actions">
+              <button
+                type="button"
+                className="btn small primary"
+                onClick={() => open(importSummary.result.target)}
+              >
+                {msg('Open document')}
+              </button>
+              <button type="button" className="btn small" onClick={() => setImportSummary(null)}>
+                {msg('Dismiss')}
+              </button>
+            </div>
+          </div>
+          <p className="connect-item-meta">
+            {msg(
+              '{markups, plural, one {# markup} other {# markups}}, {issues, plural, one {# issue} other {# issues}}, {replies, plural, one {# reply} other {# replies}}, {statuses, plural, one {# status change} other {# status changes}}.',
+              {
+                markups: importSummary.result.importedMarkups,
+                issues: importSummary.result.importedIssues,
+                replies: importSummary.result.importedReplies,
+                statuses: importSummary.result.importedStatusEvents,
+              },
+            )}
+          </p>
+          {importSummary.result.skipped.length > 0 && (
+            <p className="connect-item-meta">
+              {msg('{count, plural, one {# markup was skipped (page out of range or invalid geometry).} other {# markups were skipped (page out of range or invalid geometry).}}', {
+                count: importSummary.result.skipped.length,
+              })}
+            </p>
+          )}
+          {importSummary.result.failedBatches.length > 0 && (
+            <div className="connect-error" role="alert">
+              {msg('{count, plural, one {# batch could not be imported; the rest were saved.} other {# batches could not be imported; the rest were saved.}}', {
+                count: importSummary.result.failedBatches.length,
+              })}
+            </div>
+          )}
+        </div>
       )}
 
       {upload && (

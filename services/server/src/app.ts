@@ -382,7 +382,7 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
         ws.revalidateAccess().catch((err: unknown) => logger.warn({ err }, 'Failed to re-check document access'));
       },
     });
-    registerDocumentRoutes(auth, { config, db, blobStore });
+    registerDocumentRoutes(auth, { config, db, blobStore, pipeline });
   });
 
   if (config.webDistDir) {

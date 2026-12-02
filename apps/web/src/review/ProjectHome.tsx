@@ -7,6 +7,7 @@ import type { ServerModeConfig } from '../connect/config';
 import '../connect/connect.css';
 import type { RegisterTemplate } from '../sheetsync/register';
 import type { RevisionTarget } from './documentsApi';
+import type { OpenLocalDocument } from './localImport';
 import { ProjectDocumentsPanel } from './ProjectDocumentsPanel';
 import { ProjectMembersPanel, projectRoleLabel } from './ProjectMembersPanel';
 import { ProjectRegisterPanel } from './ProjectRegisterPanel';
@@ -24,6 +25,8 @@ export interface ProjectHomeProps {
   projectId: string;
   /** The tab ids of the open documents, whose revisions are marked. */
   tabbedFileIds: readonly string[];
+  /** Open local documents available to import with their live markups. */
+  openLocalDocuments?: readonly OpenLocalDocument[];
   /** Opens a server document's revision in the viewer. */
   onOpenRevision: (target: RevisionTarget) => Promise<void> | void;
   /** User-saved register templates for Excel register export. */
@@ -33,7 +36,7 @@ export interface ProjectHomeProps {
 }
 
 /** One project's home in the main area: its documents and revisions, live register, review sessions and members. */
-export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds, onOpenRevision, registerTemplates = [], headingId }: ProjectHomeProps) {
+export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds, openLocalDocuments = [], onOpenRevision, registerTemplates = [], headingId }: ProjectHomeProps) {
   const { list, listing, listError, offline } = useServerWorkspace(workspace);
   const [membersOpen, setMembersOpen] = useState(false);
   const [accessError, setAccessError] = useState<string | null>(null);
@@ -143,6 +146,7 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
                   workspace={workspace}
                   project={project}
                   tabbedFileIds={tabbedFileIds}
+                  openLocalDocuments={openLocalDocuments}
                   onOpenRevision={onOpenRevision}
                 />
               </section>
