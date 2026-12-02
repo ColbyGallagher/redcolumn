@@ -24,10 +24,12 @@ function serializeRequest(req: LoggedRequest) {
   let url = req.url;
   if (typeof url === 'string') {
     const qIndex = url.indexOf('?');
+    const query = qIndex >= 0 ? url.slice(qIndex) : '';
     const pathname = (qIndex >= 0 ? url.slice(0, qIndex) : url)
       .replace(/\/items\/[^/]+\/[^/]+$/, '/items/:kind/:id')
       .replace(/\/assets\/[^/]+$/, '/assets/:sha256');
-    url = redactInviteTokens(pathname);
+    const redactedQuery = /[?&]invite=/i.test(query) ? '?invite=[REDACTED]' : '';
+    url = redactInviteTokens(pathname) + redactedQuery;
   }
   return {
     method: req.method,
