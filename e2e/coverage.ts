@@ -391,6 +391,7 @@ export const COVERAGE: Record<string, Coverage> = {
   'window.links': 'todo',
   'window.markups': 'todo',
   'window.measurements': 'todo',
+  'window.modify': { spec: 'ribbon' },
   'window.pages': 'todo',
   'window.panels': 'todo',
   'window.properties': 'todo',

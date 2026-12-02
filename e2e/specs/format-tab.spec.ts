@@ -1,4 +1,4 @@
-import { expect, test, type App } from '../support/app.ts';
+import { expect, openRibbonGroup, test, type App } from '../support/app.ts';
 import { PLAN, type Pt } from '../support/driver.ts';
 
 // The Markup Format tab follows the selection: selecting markups switches the ribbon to it, clearing
@@ -75,6 +75,7 @@ test.describe('markup format tab follows the selection', () => {
     const tab = ribbon(app).getByRole('tab', { name: 'Markup Format' });
     await expect(tab).toHaveAttribute('aria-selected', 'true');
 
+    await openRibbonGroup(app, 'Fill');
     const field = ribbon(app).getByRole('textbox', { name: 'Fill opacity', exact: true });
     await field.fill('40');
     await field.press('Enter');

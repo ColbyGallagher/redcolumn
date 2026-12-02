@@ -1,4 +1,4 @@
-import { expect, test, type App } from '../support/app.ts';
+import { expect, openRibbonGroup, test, type App } from '../support/app.ts';
 
 // The top toolbar as a ribbon, which is how the app starts (Window › Toolbar Display): its tabs,
 // the Modify tab's buttons following the selection, collapsing to the tabs, and over to the
@@ -10,9 +10,11 @@ const ribbon = (app: App) => app.page.locator('.ribbon, .rb-tabs');
 // Selecting markups switches the ribbon to the Markup Format tab; these specs want Modify, so pick it back.
 async function selectOnModify(app: App, ids: string[]) {
   await select(app, ids);
-  await ribbon(app).getByRole('tab', { name: 'Modify' }).click();
+  await ribbon(app).getByRole('tab', { name: 'Modify', exact: true }).click();
 }
 const button = (app: App, id: string) => ribbon(app).locator(`[data-ribbon-command="${id}"]`);
+
+const ensureGroupOpen = openRibbonGroup;
 
 async function display(app: App, option: RegExp) {
   await app.page.getByRole('button', { name: /^Toolbar display options/ }).first().click();
@@ -57,8 +59,15 @@ test.describe('ribbon', () => {
     await ribbon(app).getByRole('tab', { name: 'Bulk' }).click();
     const jobs = (await app.page.evaluate(() => [...window.__nb.commands().keys()])).filter((id) => id.startsWith('batch.'));
     expect(jobs.length).toBeGreaterThan(10);
-    for (const id of jobs) await expect(button(app, id)).toBeEnabled();
-    await ribbon(app).getByRole('tab', { name: 'Modify' }).click();
+    const bulkGroupFor = (id: string) =>
+      id === 'batch.summary' || id === 'batch.print' ? 'Output' : id === 'batch.sign' ? 'Sign' : id.startsWith('batch.crop') || id.startsWith('batch.page') || id === 'batch.split' ? 'Pages' : null;
+    for (const id of jobs) {
+      const g = bulkGroupFor(id);
+      if (g) await ensureGroupOpen(app, g);
+      await expect(button(app, id)).toBeEnabled();
+    }
+    await ribbon(app).getByRole('tab', { name: 'Modify', exact: true }).click();
+    await ensureGroupOpen(app, 'PDF Content');
     for (const id of ['edit.selectText', 'edit.eraseContent', 'edit.cutContent', 'edit.editText']) await expect(button(app, id)).toBeVisible();
     await button(app, 'edit.eraseContent').click();
     expect((await app.command('edit.eraseContent')).checked).toBe(true);
@@ -88,7 +97,7 @@ test.describe('ribbon', () => {
   });
 
   test('the Modify tab disables what the selection cannot take', async ({ app }) => {
-    await ribbon(app).getByRole('tab', { name: 'Modify' }).click();
+    await ribbon(app).getByRole('tab', { name: 'Modify', exact: true }).click();
 
     await app.tool('line');
     await app.drag([300, 450], [500, 450]);
@@ -100,27 +109,125 @@ test.describe('ribbon', () => {
     // Nothing selected: the tools that pick by clicking are on; those that need a selection are off.
     await select(app, []);
     await expect(button(app, 'edit.trim')).toBeEnabled();
+    await ensureGroupOpen(app, 'Convert');
     await expect(button(app, 'edit.explode')).toBeDisabled();
 
     // A rectangle explodes into lines, but is not a line to trim, join or fillet.
     await selectOnModify(app, [rect!.id]);
-    await expect(button(app, 'edit.explode')).toBeEnabled();
     await expect(button(app, 'edit.trim')).toBeDisabled();
     await expect(button(app, 'edit.fillet')).toBeDisabled();
-    await expect(button(app, 'edit.join')).toBeDisabled();
     await expect(button(app, 'edit.move')).toBeEnabled();
+    await ensureGroupOpen(app, 'Convert');
+    await expect(button(app, 'edit.explode')).toBeEnabled();
+    await expect(button(app, 'edit.join')).toBeDisabled();
     await expect(button(app, 'edit.autoSize')).toBeDisabled();
     await app.page.screenshot({ path: test.info().outputPath('ribbon-modify-rect.png') });
 
     // A line trims and fillets but has nothing to explode.
     await selectOnModify(app, [line!.id]);
-    await expect(button(app, 'edit.explode')).toBeDisabled();
     await expect(button(app, 'edit.trim')).toBeEnabled();
     await expect(button(app, 'edit.fillet')).toBeEnabled();
+    await ensureGroupOpen(app, 'Convert');
+    await expect(button(app, 'edit.explode')).toBeDisabled();
 
     // Explode from the ribbon splits the rectangle into four lines.
     await selectOnModify(app, [rect!.id]);
+    await ensureGroupOpen(app, 'Convert');
     await button(app, 'edit.explode').click();
+    await expect.poll(async () => (await app.markups()).filter((m) => m.type === 'line').length).toBe(5);
+  });
+
+  test('contextual Markup Modify tab appears for selected markups and never overflows', async ({ app }) => {
+    const tabs = ribbon(app).getByRole('tab');
+    // Not shown with nothing selected or with only a drawing tool active.
+    await expect(tabs.filter({ hasText: 'Markup Modify' })).toHaveCount(0);
+    await app.cmd('tool.rect');
+    await expect(tabs.filter({ hasText: 'Markup Format' })).toHaveCount(1);
+    await expect(tabs.filter({ hasText: 'Markup Modify' })).toHaveCount(0);
+
+    // Draw and select a rectangle: both Markup Format and Markup Modify appear.
+    await app.drag([300, 420], [420, 500]);
+    await app.tool('select');
+    const [rect] = await app.markups();
+    await select(app, [rect!.id]);
+
+    const modifyTab = tabs.filter({ hasText: 'Markup Modify' });
+    await expect(modifyTab).toBeVisible();
+    await modifyTab.click();
+    await expect(modifyTab).toHaveAttribute('aria-selected', 'true');
+    await expect(button(app, 'edit.move')).toBeVisible();
+
+    // Narrow viewport: groups collapse so the ribbon body never needs horizontal scrolling.
+    await app.page.setViewportSize({ width: 900, height: 700 });
+    await expect.poll(async () => app.page.locator('.rb-body').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+
+    // Opening a collapsed group's flyout lets you run a command inside it and closes the flyout.
+    const collapsedGroup = app.page.locator('.rb-group[data-ribbon-collapsed="true"]').first();
+    if ((await collapsedGroup.count()) > 0) {
+      await collapsedGroup.locator('.rb-group-toggle').click();
+      await expect(app.page.locator('.rb-group-flyout')).toBeVisible();
+      await app.page.keyboard.press('Escape');
+      await expect(app.page.locator('.rb-group-flyout')).toHaveCount(0);
+    }
+
+    // Clearing selection hides Markup Modify again.
+    await select(app, []);
+    await expect(modifyTab).toHaveCount(0);
+  });
+
+  test('responsive group collapse prevents horizontal scrolling across all ribbon tabs', async ({ app }) => {
+    await app.page.setViewportSize({ width: 960, height: 700 });
+    const tabs = await ribbon(app).getByRole('tab').allTextContents();
+    for (const name of tabs) {
+      await ribbon(app).getByRole('tab', { name, exact: true }).click();
+      await expect(ribbon(app).getByRole('tab', { name, exact: true })).toHaveAttribute('aria-selected', 'true');
+      await expect.poll(
+        async () => app.page.locator('.rb-body').evaluate((el) => el.scrollWidth - el.clientWidth),
+        { message: `tab ${name} should not horizontally scroll at 960px` },
+      ).toBeLessThanOrEqual(1);
+    }
+  });
+
+  test('Modify sidebar panel lists all Modify commands and greys out non-applicable actions', async ({ app }) => {
+    await app.cmd('window.modify');
+    const panel = app.page.locator('.modify-panel');
+    await expect(panel).toBeVisible();
+
+    const panelBtn = (id: string) => panel.locator(`[data-modify-command="${id}"]`);
+    await expect(panelBtn('edit.move')).toBeVisible();
+    // Labels must not be clipped to the 32px icon-only .btn.tool width.
+    const moveBox = await panelBtn('edit.move').boundingBox();
+    expect(moveBox?.width ?? 0).toBeGreaterThan(80);
+    await expect(panelBtn('edit.offset')).toBeVisible();
+    await expect(panelBtn('edit.alignLeft')).toBeVisible();
+    await expect(panelBtn('edit.editText')).toBeVisible();
+
+    // Draw a line and a rectangle.
+    await app.tool('line');
+    await app.drag([300, 450], [500, 450]);
+    await app.tool('rect');
+    await app.drag([300, 500], [400, 560]);
+    await app.tool('select');
+    const [line, rect] = await app.markups();
+
+    // Rectangle selected: Move and Explode are enabled; Trim, Fillet, Adjust Image and Auto-size are disabled.
+    await select(app, [rect!.id]);
+    await expect(panelBtn('edit.move')).toBeEnabled();
+    await expect(panelBtn('edit.explode')).toBeEnabled();
+    await expect(panelBtn('edit.trim')).toBeDisabled();
+    await expect(panelBtn('edit.fillet')).toBeDisabled();
+    await expect(panelBtn('edit.adjustImage')).toBeDisabled();
+    await expect(panelBtn('edit.autoSize')).toBeDisabled();
+
+    // Line selected: Trim and Fillet are enabled; Explode is disabled.
+    await select(app, [line!.id]);
+    await expect(panelBtn('edit.trim')).toBeEnabled();
+    await expect(panelBtn('edit.fillet')).toBeEnabled();
+    await expect(panelBtn('edit.explode')).toBeDisabled();
+
+    // Running Explode from the Modify panel splits the rectangle into four lines.
+    await select(app, [rect!.id]);
+    await panelBtn('edit.explode').click();
     await expect.poll(async () => (await app.markups()).filter((m) => m.type === 'line').length).toBe(5);
   });
 });

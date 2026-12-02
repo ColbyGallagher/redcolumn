@@ -465,7 +465,7 @@ msgstr "Convertir en ligne"
 msgid "Copied {count, plural, one {# character} other {# characters}}."
 msgstr "{count, plural, one {# caractère copié} other {# caractères copiés}}."
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/McpPrefs.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/TextSelectionBar.tsx apps/web/src/review/InboxPanel.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/McpPrefs.tsx apps/web/src/components/ModifyPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/TextSelectionBar.tsx apps/web/src/review/InboxPanel.tsx
 msgid "Copy"
 msgstr "Copier"
 
@@ -913,7 +913,7 @@ msgstr "Géospatial"
 msgid "Go back to the version of {date}? Markups stay on their page numbers; the current version is kept as a revision."
 msgstr "Revenir à la version du {date} ? Les marquages restent sur leurs numéros de page ; la version actuelle est conservée comme révision."
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/GroupingReview.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/Ribbon.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/GroupingReview.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/ModifyPanel.tsx apps/web/src/components/Ribbon.tsx
 msgid "Group"
 msgstr "Grouper"
 
@@ -1129,6 +1129,10 @@ msgstr "Fusionner les cellules"
 #: apps/web/src/App.tsx apps/web/src/components/MenuBar.tsx
 msgid "Model Tree"
 msgstr "Arborescence du modèle"
+
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx apps/web/src/components/Ribbon.tsx
+msgid "Modify"
+msgstr "Modifier"
 
 #: apps/web/src/App.tsx
 msgid "Move to Left Pane"
@@ -1502,7 +1506,7 @@ msgstr "Les modifications du projet sont en cours d’envoi"
 msgid "Projects"
 msgstr "Projets"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/FormulaBuilder.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/Ribbon.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/FormulaBuilder.tsx apps/web/src/components/MenuBar.tsx
 msgid "Properties"
 msgstr "Propriétés"
 
@@ -4016,7 +4020,7 @@ msgstr "{b} {allows} Utilisé pour : {usedFor}"
 msgid "{b} {name}. {allows} redcolumn uses it for: {usedFor}"
 msgstr "{b} {name}. {allows} redcolumn l’utilise pour : {usedFor}"
 
-#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/Ribbon.tsx
+#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ModifyPanel.tsx apps/web/src/components/Ribbon.tsx
 msgid "Adjust Image"
 msgstr "Ajuster l’image"
 
@@ -4484,7 +4488,7 @@ msgstr "Formule de quantité"
 msgid "Read {code} as: length × height (the measurement’s depth if it has one, else the Wall Height variable) × 2 sides ÷ the area of one board."
 msgstr "Lisez {code} ainsi : longueur × hauteur (la profondeur de la mesure si elle en a une, sinon la variable Hauteur de mur) × 2 faces ÷ la surface d’une plaque."
 
-#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/OfflinePrefs.tsx apps/web/src/components/ReorderList.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/ProjectMembersPanel.tsx
+#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/ModifyPanel.tsx apps/web/src/components/OfflinePrefs.tsx apps/web/src/components/ReorderList.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Remove"
 msgstr "Retirer"
 
@@ -5594,7 +5598,7 @@ msgstr "Noir"
 msgid "Colour"
 msgstr "Couleur"
 
-#: apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/Ribbon.tsx
+#: apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/ModifyPanel.tsx apps/web/src/components/Ribbon.tsx
 msgid "Convert"
 msgstr "Convertir"
 
@@ -6638,7 +6642,7 @@ msgstr "⇄ Permuter ancien et nouveau"
 msgid "Adjust old page visibility"
 msgstr "Ajuster la visibilité de l’ancienne page"
 
-#: apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx
+#: apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/ModifyPanel.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx
 msgid "Align"
 msgstr "Aligner"
 
@@ -10924,10 +10928,6 @@ msgstr "Marquages d’un XFDF…"
 msgid "Medium"
 msgstr "Moyen"
 
-#: apps/web/src/components/MenuBar.tsx apps/web/src/components/Ribbon.tsx
-msgid "Modify"
-msgstr "Modifier"
-
 #: apps/web/src/components/MenuBar.tsx
 msgid "Name recorded on your markups"
 msgstr "Nom enregistré sur vos marquages"
@@ -10948,7 +10948,7 @@ msgstr "Ouvrir un fichier récent"
 msgid "Other"
 msgstr "Autre"
 
-#: apps/web/src/components/MenuBar.tsx apps/web/src/components/Ribbon.tsx
+#: apps/web/src/components/MenuBar.tsx apps/web/src/components/ModifyPanel.tsx apps/web/src/components/Ribbon.tsx
 msgid "PDF Content"
 msgstr "Contenu PDF"
 
@@ -11117,6 +11117,42 @@ msgstr "Recherche…"
 #: apps/web/src/components/MenuSearch.tsx
 msgid "preferences settings"
 msgstr "préférences paramètres"
+
+#: apps/web/src/components/ModifyPanel.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx
+msgid "Arrange"
+msgstr "Organiser"
+
+#: apps/web/src/components/ModifyPanel.tsx apps/web/src/components/Ribbon.tsx
+msgid "Auto-size Text"
+msgstr "Ajustement automatique du texte"
+
+#: apps/web/src/components/ModifyPanel.tsx apps/web/src/components/Ribbon.tsx
+msgid "Colours"
+msgstr "Couleurs"
+
+#: apps/web/src/components/ModifyPanel.tsx apps/web/src/components/Ribbon.tsx
+msgid "Edit Geometry"
+msgstr "Modifier la géométrie"
+
+#: apps/web/src/components/ModifyPanel.tsx
+msgid "No markup selected"
+msgstr ""
+
+#: apps/web/src/components/ModifyPanel.tsx apps/web/src/components/Ribbon.tsx
+msgid "Pattern"
+msgstr "Motif"
+
+#: apps/web/src/components/ModifyPanel.tsx apps/web/src/components/Ribbon.tsx
+msgid "Picture"
+msgstr "Image"
+
+#: apps/web/src/components/ModifyPanel.tsx apps/web/src/components/Ribbon.tsx
+msgid "Transform"
+msgstr "Transformer"
+
+#: apps/web/src/components/ModifyPanel.tsx
+msgid "{count, plural, one {# markup selected} other {# markups selected}}"
+msgstr ""
 
 #: apps/web/src/components/MultiplyDialog.tsx
 msgid "At most {count} copies at a time."
@@ -14212,10 +14248,6 @@ msgstr "Taille de l’arc"
 msgid "Arcs"
 msgstr "Arcs"
 
-#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx
-msgid "Arrange"
-msgstr "Organiser"
-
 #: apps/web/src/components/PropertiesPanel.tsx apps/web/src/model3d/DisplayPanel.tsx
 msgid "Background"
 msgstr "Arrière-plan"
@@ -15525,10 +15557,6 @@ msgid "Auto-Create Fields"
 msgstr "Création automatique de champs"
 
 #: apps/web/src/components/Ribbon.tsx
-msgid "Auto-size Text"
-msgstr "Ajustement automatique du texte"
-
-#: apps/web/src/components/Ribbon.tsx
 msgid "Back View"
 msgstr "Vue arrière"
 
@@ -15589,20 +15617,12 @@ msgid "Clipboard"
 msgstr "Presse-papiers"
 
 #: apps/web/src/components/Ribbon.tsx
-msgid "Collapse Modify tools"
-msgstr "Réduire les outils Modifier"
-
-#: apps/web/src/components/Ribbon.tsx
 msgid "Collapse the ribbon"
 msgstr "Réduire le ruban"
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "Collapse the ribbon to its tabs"
 msgstr "Réduire le ruban à ses onglets"
-
-#: apps/web/src/components/Ribbon.tsx
-msgid "Colours"
-msgstr "Couleurs"
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "Combine & Compare"
@@ -15661,20 +15681,12 @@ msgid "Drawing Standards"
 msgstr "Normes de dessin"
 
 #: apps/web/src/components/Ribbon.tsx
-msgid "Edit Geometry"
-msgstr "Modifier la géométrie"
-
-#: apps/web/src/components/Ribbon.tsx
 msgid "Elbow"
 msgstr "Coude"
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "Estimating"
 msgstr "Chiffrage"
-
-#: apps/web/src/components/Ribbon.tsx
-msgid "Expand Modify tools for the selected markup"
-msgstr "Développer les outils Modifier pour le marquage sélectionné"
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "Extract"
@@ -15757,12 +15769,8 @@ msgid "Markup Format"
 msgstr "Format de marquage"
 
 #: apps/web/src/components/Ribbon.tsx
-msgid "Modify tools"
-msgstr "Outils de modification"
-
-#: apps/web/src/components/Ribbon.tsx
-msgid "Modify ▸"
-msgstr "Modifier ▸"
+msgid "Markup Modify"
+msgstr ""
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "Navigate"
@@ -15795,14 +15803,6 @@ msgstr ""
 #: apps/web/src/components/Ribbon.tsx
 msgid "PDF/A"
 msgstr "PDF/A"
-
-#: apps/web/src/components/Ribbon.tsx
-msgid "Pattern"
-msgstr "Motif"
-
-#: apps/web/src/components/Ribbon.tsx
-msgid "Picture"
-msgstr "Image"
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "Pin the ribbon open"
@@ -15973,10 +15973,6 @@ msgid "Top View"
 msgstr "Vue de dessus"
 
 #: apps/web/src/components/Ribbon.tsx
-msgid "Transform"
-msgstr "Transformer"
-
-#: apps/web/src/components/Ribbon.tsx
 msgid "Units & Scale"
 msgstr "Unités et échelle"
 
@@ -15987,10 +15983,6 @@ msgstr "Vues ▾"
 #: apps/web/src/components/Ribbon.tsx
 msgid "{name} (library)"
 msgstr "{name} (bibliothèque)"
-
-#: apps/web/src/components/Ribbon.tsx
-msgid "◂ Modify"
-msgstr "◂ Modifier"
 
 #: apps/web/src/components/RibbonAssembly.tsx
 msgid "Applies to: {target}"
@@ -19397,6 +19389,10 @@ msgid "Gap between the box edge and the text lines (measured to the line box, no
 msgstr "Écart entre le bord de la zone et les lignes de texte (mesuré jusqu’à la boîte de ligne, pas jusqu’à l’encre)"
 
 #: apps/web/src/components/ToolBar.tsx
+msgid "Geometry"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
 msgid "Hatch pattern"
 msgstr "Motif de hachure"
 
@@ -19479,6 +19475,10 @@ msgstr "Taille des bulles du nuage (pt)"
 #: apps/web/src/components/ToolBar.tsx
 msgid "Size of the count marker (pt)"
 msgstr "Taille du marqueur de comptage (pt)"
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Smart Fill"
+msgstr ""
 
 #: apps/web/src/components/ToolBar.tsx
 msgid "Subject of the selected markups"

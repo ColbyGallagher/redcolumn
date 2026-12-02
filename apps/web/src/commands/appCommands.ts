@@ -405,6 +405,7 @@ export type PanelId =
   | 'bookmarks'
   | 'toolchest'
   | 'properties'
+  | 'modify'
   | 'layers'
   | 'measurements'
   | 'spaces'
@@ -715,6 +716,7 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('window.bookmarks', 'Window', msg('Bookmarks'), () => a.focusPanel('bookmarks'), true, sidePanelOpen('bookmarks')),
     cmd('window.toolchest', 'Window', msg('Tool Library'), () => a.focusPanel('toolchest'), true, sidePanelOpen('toolchest')),
     cmd('window.properties', 'Window', msg('Properties'), () => a.focusPanel('properties'), true, sidePanelOpen('properties')),
+    cmd('window.modify', 'Window', msg('Modify'), () => a.focusPanel('modify'), true, sidePanelOpen('modify')),
     cmd('window.layers', 'Window', msg('Layers'), () => a.focusPanel('layers'), true, sidePanelOpen('layers')),
     cmd('window.measurements', 'Window', msg('Measurements'), () => a.focusPanel('measurements'), true, sidePanelOpen('measurements')),
     cmd('window.spaces', 'Window', msg('Spaces'), () => a.focusPanel('spaces'), true, sidePanelOpen('spaces')),

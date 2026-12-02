@@ -1,6 +1,6 @@
 import { msg, msgc } from '@nb/i18n';
 import { lazy } from '../i18n/lazy';
-import { Children, Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Children, createContext, Fragment, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { HATCH_PATTERNS, isMeasureKind, TEXT_PADDING, lineEnds, MARKUP_LABELS, resolveHatch, styleCapabilities, type FontFamily, type HatchPattern, type HatchSpec, type LineEnding, type Markup, type MarkupDocument, type MarkupStyle, type MarkupType, type StampDef, type StoredHatch, type TakeoffTemplate, type TextAlign, type VerticalAlign } from '@nb/markup';
 import { ALIGN_ICONS, LineSpacing, NumberField, VALIGN_ICONS } from './PropertiesPanel';
@@ -401,14 +401,21 @@ export function ToolBar({ tools, state, styleType, textType, textMarkupStyle, ma
   return slot ? createPortal(row, slot) : row;
 }
 
-export type StyleControlsProps = Pick<ToolBarProps, 'tools' | 'state' | 'styleType' | 'textType' | 'textMarkupStyle' | 'markups' | 'selectedStyle' | 'cloudBubble' | 'geometry' | 'selection' | 'enabled'>;
+export type ClusterRenderer = (props: { id: string; label: string; kind?: string; children: ReactNode }) => ReactNode;
+
+const ClusterRendererCtx = createContext<ClusterRenderer | null>(null);
+
+export type StyleControlsProps = Pick<ToolBarProps, 'tools' | 'state' | 'styleType' | 'textType' | 'textMarkupStyle' | 'markups' | 'selectedStyle' | 'cloudBubble' | 'geometry' | 'selection' | 'enabled'> & {
+  /** When set (by the Ribbon), each style cluster renders as its own ribbon group so it participates in responsive group collapse. */
+  renderCluster?: ClusterRenderer;
+};
 
 /**
  * The style of what is being drawn or what is selected (colour, fill, width, line, opacity, hatch,
  * arrows, bubbles, font): shown after the tools on the simplified toolbar, and in the ribbon's
  * contextual Markup Format tab.
  */
-export function StyleControls({ tools, state, styleType: toolStyleType, textType: toolTextType, textMarkupStyle, markups, selectedStyle, cloudBubble, geometry, selection, enabled }: StyleControlsProps) {
+export function StyleControls({ tools, state, styleType: toolStyleType, textType: toolTextType, textMarkupStyle, markups, selectedStyle, cloudBubble, geometry, selection, enabled, renderCluster }: StyleControlsProps) {
   // Two or more markups selected: the controls show what they share and edit them together. Of mixed
   // types, only the fields every type has; where their values differ a field reads "Mixed".
   const sel = selection && selection.markups.length > 1 ? selection : null;
@@ -466,28 +473,40 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
   const previewText = (type: MarkupType, patch: Partial<MarkupStyle> | null) => (cloudPlus ? previewType(type, patch) : preview(type, patch));
   const hatchActive = !!style && !!resolveHatch(style.hatch, style.hatchSpec);
   return (
-    <>
+    <ClusterRendererCtx.Provider value={renderCluster ?? null}>
       {state.tool === 'dynamicFill' && (
-        <label className="field" title={msg('What Smart Fill makes from the region it finds')}>
-          {msg('Fill as')}
-          <select value={state.fillAs} disabled={!enabled} onChange={(e) => tools.setFillAs(e.target.value as FillType)}>
-            {FILL_TYPES.map((t) => (
-              <option key={t} value={t}>
-                {MARKUP_LABELS[t]}
-              </option>
-            ))}
-          </select>
-        </label>
+        <Cluster id="Smart Fill" label={msg('Smart Fill')}>
+          <PropLine>
+            <label className="field" title={msg('What Smart Fill makes from the region it finds')}>
+              {msg('Fill as')}
+              <select value={state.fillAs} disabled={!enabled} onChange={(e) => tools.setFillAs(e.target.value as FillType)}>
+                {FILL_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {MARKUP_LABELS[t]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </PropLine>
+        </Cluster>
       )}
-      <span className="sep" />
+      {!renderCluster && <span className="sep" />}
       {geometry && (
         <>
-          <ShapeGeometry key={geometry.markup.id} {...geometry} />
-          <span className="sep" />
+          {renderCluster ? (
+            <Cluster id="Geometry" label={msg('Geometry')}>
+              <ShapeGeometry key={geometry.markup.id} {...geometry} />
+            </Cluster>
+          ) : (
+            <>
+              <ShapeGeometry key={geometry.markup.id} {...geometry} />
+              <span className="sep" />
+            </>
+          )}
         </>
       )}
       {style && styleType && (
-        <Cluster label={msg('Line')}>
+        <Cluster id="Line" label={msg('Line')}>
           <PropLine>
           <ColorMenu
             label={msg('Line color')}
@@ -614,7 +633,7 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
         </Cluster>
       )}
       {style && styleType && (
-        <Cluster label={msg('Fill')}>
+        <Cluster id="Fill" label={msg('Fill')}>
           {cloudPlus && cloudStyle && textStyle ? (
             <>
               <PropLine>
@@ -719,7 +738,7 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
         </Cluster>
       )}
       {style && styleType && (
-        <Cluster label={msg('Hatch')} show={!!caps!.hatch}>
+        <Cluster id="Hatch" label={msg('Hatch')} show={!!caps!.hatch}>
           <PropLine>
             <div className="field" title={msg('Hatch pattern')}>
               <FieldTag icon={STYLE_ICONS.hatch} />
@@ -748,7 +767,7 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
         </Cluster>
       )}
       {style && styleType && !mixedTypes && (styleType === 'length' || styleType === 'polylength') && (
-        <Cluster label={msg('Arrows')}>
+        <Cluster id="Arrows" label={msg('Arrows')}>
           <PropLine>
           <div className="field" title={msg('Arrowheads on the ends of the line')}>
             {msg('Arrows')}
@@ -787,7 +806,7 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
         </Cluster>
       )}
       {cloudBubble && (
-        <Cluster label={msg('Cloud')}>
+        <Cluster id="Cloud" label={msg('Cloud')}>
           <PropLine>
             <label className="field" title={msg('Cloud outline: cloud bubbles or a line style')}>
               <FieldTag icon={STYLE_ICONS.lineStyle} label={msg('Line')} />
@@ -822,7 +841,7 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
         </Cluster>
       )}
       {style && styleType === 'count' && !mixedTypes && (
-        <Cluster label={msg('Count')}>
+        <Cluster id="Count" label={msg('Count')}>
           <PropLine>
             <div className="field" title={msg('Marker shape or custom symbol')}>
               {msg('Shape')}
@@ -855,7 +874,7 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
           </PropLine>
         </Cluster>
       )}
-      <Cluster label={msg('Text')} kind="text" show={!!textStyle && !!textType && textCaps!.font}>
+      <Cluster id="Text" label={msg('Text')} kind="text" show={!!textStyle && !!textType && textCaps!.font}>
       <PropLine>
       {textStyle && textType && textCaps!.font && (
         <div className="field" title={msg('Font')}>
@@ -922,7 +941,7 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
       )}
       </PropLine>
       </Cluster>
-    </>
+    </ClusterRendererCtx.Provider>
   );
 }
 
@@ -936,8 +955,10 @@ function PropLine({ children }: { children: ReactNode }) {
  * A labelled cluster of related style controls (Line, Fill, Text). In the ribbon it draws as a block with
  * its name underneath; on the simplified toolbar it adds no box of its own.
  */
-function Cluster({ label, kind, show = true, children }: { label: string; /** A name for styles: never translated. */ kind?: string; show?: boolean; children: ReactNode }) {
+function Cluster({ id, label, kind, show = true, children }: { id?: string; label: string; /** A name for styles: never translated. */ kind?: string; show?: boolean; children: ReactNode }) {
+  const renderCluster = useContext(ClusterRendererCtx);
   if (!show) return null;
+  if (renderCluster) return renderCluster({ id: id ?? label, label, kind, children });
   return (
     <div className="prop-cluster" role="group" aria-label={label} data-cluster={kind}>
       <div className="prop-cluster-items">{children}</div>

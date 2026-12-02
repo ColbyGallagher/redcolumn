@@ -231,4 +231,12 @@ export const test = base.extend<{ app: App; settings: Record<string, unknown>; t
   },
 });
 
+/** Opens a collapsed ribbon group's flyout if responsive collapse folded it into a dropdown button. */
+export async function openRibbonGroup(app: App, groupId: string): Promise<void> {
+  const toggle = app.page.locator(`.rb-group[data-ribbon-group="${groupId}"][data-ribbon-collapsed="true"] .rb-group-toggle`);
+  if ((await toggle.count()) > 0 && (await toggle.getAttribute('aria-expanded')) !== 'true') {
+    await toggle.click();
+  }
+}
+
 export { expect };

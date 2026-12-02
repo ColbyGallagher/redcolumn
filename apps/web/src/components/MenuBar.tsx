@@ -30,6 +30,7 @@ export type LeftTab =
   | 'bookmarks'
   | 'toolchest'
   | 'properties'
+  | 'modify'
   | 'layers'
   | 'measurements'
   | 'spaces'
@@ -55,7 +56,7 @@ export type LeftTab =
 export type BottomTab = 'markups' | 'links';
 
 /** Every panel, in the order Profiles lists them. */
-export const LEFT_TABS: readonly LeftTab[] = ['files', 'pages', 'bookmarks', 'toolchest', 'properties', 'layers', 'measurements', 'spaces', 'signatures', 'flags', 'stitching', 'geospatial', 'ai', 'search', 'forms', 'sets', 'sessions', 'projects', 'markups', 'model3d', 'model3dViews', 'model3dSets', 'model3dIssues', 'model3dSheets', 'model3dReview', 'model3dProps', 'model3dDisplay'];
+export const LEFT_TABS: readonly LeftTab[] = ['files', 'pages', 'bookmarks', 'toolchest', 'properties', 'modify', 'layers', 'measurements', 'spaces', 'signatures', 'flags', 'stitching', 'geospatial', 'ai', 'search', 'forms', 'sets', 'sessions', 'projects', 'markups', 'model3d', 'model3dViews', 'model3dSets', 'model3dIssues', 'model3dSheets', 'model3dReview', 'model3dProps', 'model3dDisplay'];
 
 /** Each panel's name as shown. */
 export const leftTitles = (): Record<LeftTab, string> => ({
@@ -64,6 +65,7 @@ export const leftTitles = (): Record<LeftTab, string> => ({
   bookmarks: msg('Bookmarks'),
   toolchest: msg('Tool Library'),
   properties: msg('Properties'),
+  modify: msg('Modify'),
   layers: msg('Layers'),
   measurements: msg('Measurements'),
   spaces: msg('Spaces'),
@@ -744,6 +746,7 @@ export function MenuBar({ commands, author, onAuthorChange, recents, profiles, a
                   <Cmd id="window.bookmarks" />
                   <Cmd id="window.toolchest" />
                   <Cmd id="window.properties" />
+                  <Cmd id="window.modify" />
                   <Cmd id="window.layers" />
                   <Cmd id="window.measurements" />
                   <Cmd id="window.spaces" />

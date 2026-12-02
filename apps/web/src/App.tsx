@@ -238,6 +238,7 @@ import { SearchPanel, type DocHit, type SearchMemory } from './components/Search
 import { librarySource, openSource } from './search/sources';
 import { countsFromHits, type CountTool } from './search/countFromHits';
 import { MenuBar, leftTitles, type BottomTab, type LeftTab } from './components/MenuBar';
+import { ModifyPanel } from './components/ModifyPanel';
 import { PageNav } from './components/PageNav';
 import { PropertiesPanel } from './components/PropertiesPanel';
 import { SessionsPanel } from './components/SessionsPanel';
@@ -10649,6 +10650,8 @@ export function App() {
             readOnly={!activeOpen || activeReadOnly}
             cellContext={cellContext}
           />
+        ) : tab === 'modify' ? (
+          <ModifyPanel commands={commandMap} selectionCount={toolsState.selected.size} />
         ) : tab === 'bookmarks' ? (
           <BookmarksPanel
             bookmarks={bookmarks}
@@ -13508,6 +13511,15 @@ const RAIL = lazy((): { id: LeftTab; title: string; icon: ReactNode; experimenta
     icon: (
       <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
         <path fill="currentColor" d="M3 3h10v2H3V3zm0 4h10v2H3V7zm0 4h7v2H3v-2z" />
+      </svg>
+    ),
+  },
+  {
+    id: 'modify',
+    title: msg('Modify'),
+    icon: (
+      <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M10.5 2a3 3 0 0 0-3.7 3.7L2 10.5 4.5 13l4.8-4.8A3 3 0 0 0 13 4.5l-2 2-1.5-1.5 2-2z" />
       </svg>
     ),
   },
