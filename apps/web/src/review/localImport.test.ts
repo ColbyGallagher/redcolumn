@@ -14,7 +14,7 @@ import {
   type StatusDef,
 } from '@nb/ops';
 import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRef, PDFString } from 'pdf-lib';
-import { exportProjectedBluebeamPdf } from './bluebeamExport.ts';
+import { exportProjectedPdf } from './annotatedPdfExport.ts';
 import type { RevisionOpenInfo } from './documentsApi.ts';
 import {
   formatImportedReplyBody,
@@ -243,7 +243,7 @@ test('Bluebeam-marked synthetic PDF fixture: importAnnotations -> planLocalImpor
   ];
 
   // Generate a synthetic Bluebeam-marked PDF using the real exporter.
-  const exportedPdf = await exportProjectedBluebeamPdf(basePdf, sourceMarkups, {
+  const exportedPdf = await exportProjectedPdf(basePdf, sourceMarkups, {
     statuses: BLUEBEAM_STATUS_DEFS,
     pageLabels: ['C101'],
   });

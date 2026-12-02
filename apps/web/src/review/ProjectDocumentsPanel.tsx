@@ -2,7 +2,7 @@ import { msg } from '@nb/i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ServerClientError, type ServerProjectSummary } from '../connect/client';
 import { DocIcon } from '../components/studio/chrome';
-import { exportServerRevisionBluebeamPdf } from './bluebeamExport';
+import { exportServerRevisionAnnotatedPdf } from './annotatedPdfExport';
 import { serverFileId, type DocumentSummary, type RevisionSummary, type RevisionTarget } from './documentsApi';
 import {
   importLocalPdfToProject,
@@ -62,10 +62,10 @@ interface RevisionRowProps {
   exporting: boolean;
   offline: boolean;
   onOpen: () => void;
-  onExportBluebeam: () => void;
+  onExportAnnotatedPdf: () => void;
 }
 
-function RevisionRow({ revision, tabbed, opening, exporting, offline, onOpen, onExportBluebeam }: RevisionRowProps) {
+function RevisionRow({ revision, tabbed, opening, exporting, offline, onOpen, onExportAnnotatedPdf }: RevisionRowProps) {
   const label = msg('Revision {label}', { label: revision.label });
   return (
     <li className={tabbed ? 'review-revision is-open' : 'review-revision'}>
@@ -90,8 +90,8 @@ function RevisionRow({ revision, tabbed, opening, exporting, offline, onOpen, on
             type="button"
             className="btn small"
             disabled={offline || exporting}
-            title={msg('Export Bluebeam-compatible PDF with markups')}
-            onClick={onExportBluebeam}
+            title={msg('Export PDF with markups')}
+            onClick={onExportAnnotatedPdf}
           >
             {exporting ? msg('Exporting…') : msg('Export PDF')}
           </button>
@@ -258,12 +258,12 @@ export function ProjectDocumentsPanel({
   const activeLocalDoc =
     openLocalDocuments.find((d) => d.id === selectedLocalId) ?? openLocalDocuments[0] ?? null;
 
-  const exportBluebeam = async (target: RevisionTarget) => {
+  const exportAnnotatedPdf = async (target: RevisionTarget) => {
     const id = serverFileId(target);
     setExportingId(id);
     setError(null);
     try {
-      const result = await exportServerRevisionBluebeamPdf(target, workspace.authenticatedFetch());
+      const result = await exportServerRevisionAnnotatedPdf(target, workspace.authenticatedFetch());
       const blob = new Blob([result.bytes as BlobPart], { type: 'application/pdf' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -277,8 +277,8 @@ export function ProjectDocumentsPanel({
       } else {
         setError(
           err instanceof Error && err.message
-            ? msg('Could not export the Bluebeam PDF: {value}', { value: err.message })
-            : msg('Could not export the Bluebeam PDF.'),
+            ? msg('Could not export the PDF: {value}', { value: err.message })
+            : msg('Could not export the PDF.'),
         );
       }
     } finally {
@@ -482,7 +482,7 @@ export function ProjectDocumentsPanel({
                       exporting={exportingId === fileId}
                       offline={!!offline}
                       onOpen={() => open(target)}
-                      onExportBluebeam={() => void exportBluebeam(target)}
+                      onExportAnnotatedPdf={() => void exportAnnotatedPdf(target)}
                     />
                   );
                 })}

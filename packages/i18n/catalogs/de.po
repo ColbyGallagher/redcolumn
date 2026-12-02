@@ -24400,11 +24400,11 @@ msgid "Add PDF…"
 msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx
-msgid "Could not export the Bluebeam PDF."
+msgid "Could not export the PDF."
 msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx
-msgid "Could not export the Bluebeam PDF: {value}"
+msgid "Could not export the PDF: {value}"
 msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
@@ -24427,12 +24427,12 @@ msgstr ""
 msgid "Documents in {name}"
 msgstr ""
 
-#: apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/SyncStatusBar.tsx
-msgid "Export Bluebeam-compatible PDF with markups"
-msgstr ""
-
 #: apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/SyncStatusBar.tsx
 msgid "Export PDF"
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/SyncStatusBar.tsx
+msgid "Export PDF with markups"
 msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
@@ -24732,7 +24732,7 @@ msgid "Excel template"
 msgstr ""
 
 #: apps/web/src/review/ProjectRegisterPanel.tsx
-msgid "Export Bluebeam PDF"
+msgid "Export Annotated PDF"
 msgstr ""
 
 #: apps/web/src/review/ProjectRegisterPanel.tsx
@@ -24883,7 +24883,7 @@ msgstr ""
 msgid "Undo needs a connection to the server."
 msgstr ""
 
-#: apps/web/src/review/ReviewDocument.ts apps/web/src/review/bluebeamExport.ts apps/web/src/review/openRevision.ts
+#: apps/web/src/review/ReviewDocument.ts apps/web/src/review/annotatedPdfExport.ts apps/web/src/review/openRevision.ts
 msgid "Unknown user"
 msgstr ""
 

@@ -890,8 +890,8 @@ async function annotatedBytes(
   let exportColumns = cur.store.columnSet().columns;
   let exportStatuses = cur.store.columnSet().statuses;
   if (isReviewDocument(cur.store)) {
-    const { projectMarkupsForBluebeamExport } = await import('./review/bluebeamExport');
-    const projected = projectMarkupsForBluebeamExport(rawMarkups, {
+    const { projectMarkupsForPdfExport } = await import('./review/annotatedPdfExport');
+    const projected = projectMarkupsForPdfExport(rawMarkups, {
       statuses: exportStatuses,
       extraColumns: exportColumns,
     });
@@ -11522,12 +11522,13 @@ export function App() {
                     doc={activeOpen.store}
                     pageIndex={pageIndex}
                     selectedMarkupId={toolsState.selected.size === 1 ? ([...toolsState.selected][0] ?? null) : null}
-                    onExportBluebeamPdf={async () => {
+                    fetchImpl={serverWorkspace.fetch}
+                    onExportAnnotatedPdf={async () => {
                       try {
-                        const { bluebeamExportFileName } = await import('./review/bluebeamExport');
+                        const { annotatedPdfExportFileName } = await import('./review/annotatedPdfExport');
                         const reviewDoc = activeOpen.store as ReviewDocument;
                         const bytes = await annotatedBytes(activeOpen);
-                        const filename = bluebeamExportFileName(
+                        const filename = annotatedPdfExportFileName(
                           reviewDoc.info.documentNumber,
                           reviewDoc.info.documentTitle,
                           reviewDoc.info.revisionLabel,

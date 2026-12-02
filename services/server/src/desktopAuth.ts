@@ -437,7 +437,10 @@ function setAuthPageHeaders(reply: FastifyReply, redirectOrigin?: string): void 
   const formAction = redirectOrigin ? `'self' ${redirectOrigin}` : "'none'";
   reply.header('Cache-Control', 'no-store');
   reply.header('X-Frame-Options', 'DENY');
-  reply.header('Referrer-Policy', 'no-referrer');
+  // Use same-origin (not no-referrer): Chromium sends `Origin: null` on POST forms under
+  // `no-referrer`, which fails the server's CSRF origin check, while `same-origin` still omits
+  // the Referer on cross-origin redirects (such as back to the loopback callback port).
+  reply.header('Referrer-Policy', 'same-origin');
   reply.header(
     'Content-Security-Policy',
     `default-src 'none'; style-src 'unsafe-inline'; form-action ${formAction}; frame-ancestors 'none'; base-uri 'none'`,

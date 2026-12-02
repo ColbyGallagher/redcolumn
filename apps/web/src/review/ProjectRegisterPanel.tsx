@@ -2,7 +2,7 @@ import { msg } from '@nb/i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ServerClientError, type ServerProjectSummary } from '../connect/client';
 import type { RegisterTemplate } from '../sheetsync/register';
-import { exportServerRevisionBluebeamPdf } from './bluebeamExport';
+import { exportServerRevisionAnnotatedPdf } from './annotatedPdfExport';
 import { serverFileId, type RevisionTarget } from './documentsApi';
 import {
   EMPTY_REGISTER_FILTER,
@@ -50,11 +50,11 @@ function describeRegisterError(err: unknown): string {
   return msg('Could not reach the server. Check your connection and try again.');
 }
 
-function describeBluebeamExportError(err: unknown): string {
+function describeAnnotatedPdfExportError(err: unknown): string {
   if (err instanceof ServerClientError || isUnreachable(err)) return describeRegisterError(err);
   return err instanceof Error && err.message
-    ? msg('Could not export the Bluebeam PDF: {value}', { value: err.message })
-    : msg('Could not export the Bluebeam PDF.');
+    ? msg('Could not export the PDF: {value}', { value: err.message })
+    : msg('Could not export the PDF.');
 }
 
 function shortDate(ms: number | null): string {
@@ -71,7 +71,7 @@ function formatDocumentName(entry: ProjectRegisterEntry): string {
 
 const DEFAULT_TEMPLATE_OPTION = '__default__';
 
-/** Live comment and issue register across all documents of a server project, with Excel, PDF, and Bluebeam exports. */
+/** Live comment and issue register across all documents of a server project, with Excel, PDF, and annotated PDF exports. */
 export function ProjectRegisterPanel({
   workspace,
   project,
@@ -85,7 +85,7 @@ export function ProjectRegisterPanel({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
-  const [exporting, setExporting] = useState<'xlsx' | 'pdf' | 'bluebeam' | null>(null);
+  const [exporting, setExporting] = useState<'xlsx' | 'pdf' | 'annotatedPdf' | null>(null);
   const [filter, setFilter] = useState<RegisterFilter>(EMPTY_REGISTER_FILTER);
   const [templateId, setTemplateId] = useState<string>(DEFAULT_TEMPLATE_OPTION);
   const reading = useRef(0);
@@ -186,12 +186,12 @@ export function ProjectRegisterPanel({
     }
   };
 
-  const handleExportBluebeam = async () => {
+  const handleExportAnnotatedPdf = async () => {
     if (!selectedDocument?.latestRevisionId) return;
     setExportError(null);
-    setExporting('bluebeam');
+    setExporting('annotatedPdf');
     try {
-      const result = await exportServerRevisionBluebeamPdf(
+      const result = await exportServerRevisionAnnotatedPdf(
         {
           projectId: project.id,
           documentId: selectedDocument.id,
@@ -201,7 +201,7 @@ export function ProjectRegisterPanel({
       );
       downloadBytes(result.filename, result.bytes, 'application/pdf');
     } catch (err) {
-      setExportError(describeBluebeamExportError(err));
+      setExportError(describeAnnotatedPdfExportError(err));
     } finally {
       setExporting(null);
     }
@@ -264,9 +264,9 @@ export function ProjectRegisterPanel({
               type="button"
               className="btn small"
               disabled={!!offline || exporting !== null}
-              onClick={() => void handleExportBluebeam()}
+              onClick={() => void handleExportAnnotatedPdf()}
             >
-              {exporting === 'bluebeam' ? msg('Exporting…') : msg('Export Bluebeam PDF')}
+              {exporting === 'annotatedPdf' ? msg('Exporting…') : msg('Export Annotated PDF')}
             </button>
           )}
           <button type="button" className="btn small" disabled={loading || !!offline} onClick={() => void load()}>
