@@ -9,14 +9,16 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p .",
-    "test": "node --experimental-transform-types --import ./test/resolve-ts.mjs --test \"src/**/*.test.ts\"",
+    "test": "node --experimental-transform-types --import ./test/resolve-ts.mjs --test \"src/**/*.test.ts\" \"../../scripts/*.test.mjs\"",
     "library:seed": "node --experimental-transform-types --import ./test/resolve-ts.mjs src/library/writeSeedPacks.ts"
   },
   "dependencies": {
     "@azure/msal-browser": "^5.23.0",
+    "@nb/align": "workspace:*",
     "@nb/i18n": "workspace:*",
     "@nb/markup": "workspace:*",
     "@nb/measure": "workspace:*",
+    "@nb/model3d": "workspace:*",
     "@nb/ops": "workspace:*",
     "@nb/pdf-core": "workspace:*",
     "@nb/sheets": "workspace:*",
