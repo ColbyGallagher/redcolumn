@@ -19,11 +19,19 @@ interface LoggedRequest {
   socket?: { remotePort?: number };
 }
 
-/** Fastify's default `req` serializer, with invite tokens masked in the URL. */
+/** Fastify's default `req` serializer, stripping query strings, dynamic resource ids, and invite tokens. */
 function serializeRequest(req: LoggedRequest) {
+  let url = req.url;
+  if (typeof url === 'string') {
+    const qIndex = url.indexOf('?');
+    const pathname = (qIndex >= 0 ? url.slice(0, qIndex) : url)
+      .replace(/\/items\/[^/]+\/[^/]+$/, '/items/:kind/:id')
+      .replace(/\/assets\/[^/]+$/, '/assets/:sha256');
+    url = redactInviteTokens(pathname);
+  }
   return {
     method: req.method,
-    url: typeof req.url === 'string' ? redactInviteTokens(req.url) : req.url,
+    url,
     version: req.headers?.['accept-version'],
     host: req.host,
     remoteAddress: req.ip,

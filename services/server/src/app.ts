@@ -25,13 +25,17 @@ import {
 import { LocalDiskBlobStore, type BlobStore } from './blobStore.ts';
 import { InProcessBroadcaster, type Broadcaster } from './broadcaster.ts';
 import { isOriginAllowed, type ServerConfig } from './config.ts';
+import { deriveCursorKey } from './cursor.ts';
 import { checkDbConnection, type Database } from './db.ts';
 import { registerDocumentRoutes } from './documentRoutes.ts';
 import { acceptInvite, listAccessibleSessions, previewInvite } from './invites.ts';
 import { createLogger } from './logger.ts';
+import type { NotificationSink } from './notifications.ts';
 import { InProcessJobRunner, registerPdfJobs, type JobRunner } from './pdfJob.ts';
 import { OpPipeline, type OpPipelineHooks } from './pipeline.ts';
 import { registerProjectRoutes } from './projectRoutes.ts';
+import { registerReviewRoutes } from './reviewRoutes.ts';
+import { ReviewStore } from './reviewStore.ts';
 import { registerStaticWebApp } from './static.ts';
 import { SyncHub, type SyncHubOptions } from './syncHub.ts';
 import { registerUploadRoutes } from './uploadRoutes.ts';
@@ -67,6 +71,12 @@ export interface BuildServerOptions {
   feedReader?: SyncHubOptions['feedReader'];
   blobStore?: BlobStore;
   jobRunner?: JobRunner;
+  /** Non-BYPASSRLS Postgres role used for RLS-enforced review reads. */
+  readerRole?: string;
+  /** Secret used to derive the AEAD key for opaque stream cursors. */
+  cursorSecret?: string;
+  /** Sink for capturing outbound notifications/emails. */
+  notifications?: NotificationSink;
 }
 
 export interface ServerInstance {
@@ -76,6 +86,7 @@ export interface ServerInstance {
   ws: WsHandle;
   blobStore: BlobStore;
   jobRunner: JobRunner;
+  reviewStore?: ReviewStore;
 }
 
 const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -199,13 +210,35 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
   });
 
   const hub = new SyncHub({ db, pool, pipeline, broadcaster, logger, feedReader: options.feedReader });
+
+  const reviewStore = options.readerRole
+    ? new ReviewStore({
+        pool,
+        readerRole: options.readerRole,
+        cursorKey: deriveCursorKey(options.cursorSecret),
+        notifications: options.notifications,
+      })
+    : undefined;
   const ws = attachWebSocketServer({
     httpServer: app.server,
     config,
     db,
     hub,
     logger,
+    reviewStore,
   });
+
+  if (reviewStore) {
+    registerReviewRoutes({
+      app,
+      db,
+      config,
+      reviewStore,
+      onReviewEvents: (events) => {
+        void ws.publishReviewEvents(events);
+      },
+    });
+  }
 
   // Routes opt in to rate limiting with `config.rateLimit`. The limit keys on `request.ip`,
   // which is the socket address unless Fastify's trustProxy is configured.
@@ -400,5 +433,5 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
     await ws.close();
   });
 
-  return { app, broadcaster, pipeline, ws, blobStore, jobRunner };
+  return { app, broadcaster, pipeline, ws, blobStore, jobRunner, reviewStore };
 }
