@@ -506,6 +506,7 @@ on Windows, run this in PowerShell from the folder you downloaded to, then check
 - **Bluebeam compatibility report:** [docs/compatibility.md](docs/compatibility.md)
 - **Planned work:** [docs/ROADMAP.md](docs/ROADMAP.md)
 - **Setting up OneDrive for Live Sessions and Projects:** [docs/CLOUD-SETUP.md](docs/CLOUD-SETUP.md)
+- **Self-hosting the server:** [docs/self-host/install.md](docs/self-host/install.md) ([TLS](docs/self-host/tls.md), [backup and restore](docs/self-host/backup-restore.md))
 
 ## Building from source
 
@@ -536,14 +537,21 @@ contents in `toc.js`. Its screenshots are taken by `scripts/help` from sample dr
 |---|---|
 | `apps/web` | The React app |
 | `apps/desktop` | The Electron desktop app, installer and update check |
+| `packages/align` | Revision alignment and comment placement suggestions |
 | `packages/pdf-core` | PDFium (WebAssembly) in a Web Worker: rendering, text, page operations |
 | `packages/markup` | Markup model, PDF annotation import and export, XFDF and FDF, summaries |
 | `packages/measure` | Scales, measurements, snapping, symbol search |
+| `packages/ops` | Sync operations: their format and validation, field groups, and the reducers that apply them |
+| `packages/policy` | Review permissions, audience-based visibility, settings validator, presets and scenario runner |
 | `packages/sheets` | Sheet number detection and sheet links |
 | `packages/stitch` | Stitching sheets along match lines |
+| `packages/sync` | Client sync engine: confirmed state, pending queue, rejected inbox, version-checked undo, persistence and transport adapters |
 | `packages/model3d` | The 3D model viewer |
 | `packages/i18n` | Interface translation: `msg()`, catalogs, locale-aware numbers |
+| `services/server` | Self-hosted review server: HTTP/WebSocket API, Postgres migrations, local auth, operation pipeline, admin CLI, and Docker Compose deployment bundle |
 | `e2e` | End-to-end tests in the browser and the desktop app |
+
+To measure revision alignment and placement suggestions against the deterministic generated revision pairs, run `pnpm bench:placement` (pass `--details`, `--baseline-global`, `--oracle-sheet-pairing`, `--tolerance <pt>`, or `--seed <n>` to inspect individual cases and modes).
 
 ### Releasing the desktop app
 

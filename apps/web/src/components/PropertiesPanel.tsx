@@ -22,7 +22,7 @@ import {
   type FontFamily,
   type LineEnding,
   type Markup,
-  type MarkupStore,
+  type MarkupDocument,
   type MarkupStyle,
   type Alignment,
   type BlendMode,
@@ -50,12 +50,13 @@ import { customHatchName, HatchSwatch, LEGACY_HATCH_LABELS } from './HatchSwatch
 import { StampFieldsForm } from './StampsDialog';
 import { FontPicker } from './FontPicker';
 import { canHaveCutout } from '../markup/cutoutTarget';
+import { isTicked, mayChooseStatus, mayTick, raisedBy } from '../review/statusUi';
 import { isCloudPlusSelection } from '../markup/selectionFormat';
 
 interface Props {
   markups: Markup[];
   selected: ReadonlySet<string>;
-  store: MarkupStore | null;
+  store: MarkupDocument | null;
   scales: Readonly<Record<number, Scale>>;
   tools: MarkupTools | null;
   toolsState: ToolsState;
@@ -141,6 +142,7 @@ export function PropertiesPanel({ markups, selected, store, scales, tools, tools
   const statusReadOnly = readOnly;
   readOnly = readOnly || (!!store && chosen.some((c) => !store.mayEdit(c)));
   const m = chosen[0]!;
+  const raiser = raisedBy(store, m.id);
   const scale = cellContext.scaleOf(m);
   const value = isMeasureKind(m.type) ? measureValue(m.type, m.points, scale.metersPerPoint, measureProps(m), scale.yMetersPerPoint) : null;
   const types = [...new Set(chosen.map((c) => c.type))];
@@ -180,6 +182,12 @@ export function PropertiesPanel({ markups, selected, store, scales, tools, tools
           <dd>{m.pageIndex + 1}</dd>
           <dt>{msg('Author')}</dt>
           <dd>{m.author}</dd>
+          {raiser !== null && (
+            <>
+              <dt>{msg('Raised by')}</dt>
+              <dd data-testid="props-raised-by">{raiser}</dd>
+            </>
+          )}
           <dt>{msg('Modified')}</dt>
           <dd>{new Date(m.modifiedAt).toLocaleString()}</dd>
           {value !== null && isMeasureKind(m.type) && (
@@ -229,7 +237,7 @@ export function PropertiesPanel({ markups, selected, store, scales, tools, tools
             }}
           >
             {cellContext.statuses.map((s) => (
-              <option key={s.id} value={s.id}>
+              <option key={s.id} value={s.id} disabled={!mayChooseStatus(store, ids, s.id)}>
                 {s.id === 'none' ? '—' : s.name}
               </option>
             ))}
@@ -238,8 +246,8 @@ export function PropertiesPanel({ markups, selected, store, scales, tools, tools
         <Row label={msg('Checked')} title={msg('A review mark, separate from the status (Bluebeam\'s checkmark)')}>
           <input
             type="checkbox"
-            checked={!!m.checked}
-            disabled={statusReadOnly}
+            checked={isTicked(store, m)}
+            disabled={statusReadOnly || !mayTick(store)}
             onChange={(e) => {
               store?.checkpoint();
               store?.batch(() => ids.forEach((id) => store.update(id, { checked: e.target.checked || undefined })));
@@ -451,7 +459,7 @@ function ArrangeSection({ chosen, tools }: { chosen: Markup[]; tools: MarkupTool
 }
 
 /** The document's custom column values for the selected markups (edits apply to all of them). */
-function CustomFields({ markup: m, ids, store, readOnly, cellContext }: { markup: Markup; ids: string[]; store: MarkupStore | null; readOnly: boolean; cellContext: CellContext }) {
+function CustomFields({ markup: m, ids, store, readOnly, cellContext }: { markup: Markup; ids: string[]; store: MarkupDocument | null; readOnly: boolean; cellContext: CellContext }) {
   const cells = cellsFor(m, cellContext);
   return (
     <Section title={msg('Custom Columns')}>
@@ -1036,7 +1044,7 @@ function SlopeRows({ m, readOnly, update }: { m: Markup; readOnly: boolean; upda
 }
 
 /** A manual quantity's typed value, with its kind, unit and note. */
-function ManualSection({ m, scale, store, readOnly }: { m: Markup; scale: Scale; store: MarkupStore | null; readOnly: boolean }) {
+function ManualSection({ m, scale, store, readOnly }: { m: Markup; scale: Scale; store: MarkupDocument | null; readOnly: boolean }) {
   const q = m.manual;
   if (!q) return null;
   const set = (manual: NonNullable<Markup['manual']>) => {
@@ -1118,7 +1126,7 @@ function ManualSection({ m, scale, store, readOnly }: { m: Markup; scale: Scale;
  * A measurement's own properties: its other quantities (perimeter of an area, wall area of a run),
  * depth (turning areas into volumes and lengths into walls), slope, and cutouts.
  */
-function MeasurementSection({ m, scale, store, tools, readOnly }: { m: Markup; scale: Scale; store: MarkupStore | null; tools: MarkupTools | null; readOnly: boolean }) {
+function MeasurementSection({ m, scale, store, tools, readOnly }: { m: Markup; scale: Scale; store: MarkupDocument | null; tools: MarkupTools | null; readOnly: boolean }) {
   if (!isMeasureKind(m.type)) return null;
   const q = QUANTITY[m.type];
   const d = measureDetails(m.type, m.points, scale.metersPerPoint, measureProps(m), scale.yMetersPerPoint);

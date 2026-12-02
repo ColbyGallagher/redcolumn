@@ -185,6 +185,8 @@ export interface Settings {
   toolChestSticky: boolean;
   /** Ask before deleting markups with the Delete key. */
   confirmDelete: boolean;
+  /** Pressing Ctrl+Z / Undo while drawing a polyline, polygon or measurement removes the last placed point instead of undoing the previous markup. */
+  undoRemovesLastPoint: boolean;
   /** Import the invisible comments AutoCAD writes for SHX-font text (PDFSHX) as markups; off keeps them out of the list. Applies to files opened afterwards. */
   importShxText: boolean;
   /** A dotted, non-printing grid over the page (View → Show Grid). */
@@ -294,6 +296,8 @@ export interface Settings {
   numberFormat: string;
   /** Which part of a long document name the tabs cut short. */
   tabTruncation: 'start' | 'middle' | 'end';
+  /** Collapse a shared prefix across open tabs (at a delimiter boundary) so the differentiating part shows first. */
+  tabElideCommonPrefix: boolean;
   /** Library id of a document opened (in front) every time the app starts; '' for none. */
   startupFile: string;
   // General › Document
@@ -385,6 +389,8 @@ export interface Settings {
   autoSizeText: boolean;
   /** Pasted markups stay on the layer they were copied from (else they go on no layer). */
   retainLayerOnCopy: boolean;
+  /** A markup pasted onto a document on a server brings its replies, as new replies by the person pasting. */
+  pasteReplies: boolean;
   /** Saved documents embed the font files markup text uses, instead of only naming standard fonts. */
   embedFonts: boolean;
   /** Comment pop-ups (shown when the pointer rests on a markup) start with its author and date. */
@@ -517,6 +523,7 @@ export const DEFAULT_SETTINGS: Settings = {
   toolChestMode: 'copy',
   toolChestSticky: false,
   confirmDelete: false,
+  undoRemovesLastPoint: true,
   importShxText: false,
   showGrid: false,
   snapToGrid: false,
@@ -571,7 +578,8 @@ export const DEFAULT_SETTINGS: Settings = {
 
   uiLanguage: 'auto',
   numberFormat: 'auto',
-  tabTruncation: 'end',
+  tabTruncation: 'middle',
+  tabElideCommonPrefix: true,
   startupFile: '',
   documentRecovery: true,
   autosave: false,
@@ -616,6 +624,7 @@ export const DEFAULT_SETTINGS: Settings = {
   layerDial: 'isolate',
   autoSizeText: false,
   retainLayerOnCopy: true,
+  pasteReplies: true,
   embedFonts: true,
   popupAuthorDate: false,
   popupOpacity: 70,

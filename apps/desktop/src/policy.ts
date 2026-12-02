@@ -41,6 +41,10 @@ export interface ManagedPolicy {
   disableExcelSync: boolean;
   /** Command ids (as menus, the ribbon, shortcuts and the command palette use them) to remove. `prefix.*` removes a group. */
   disabledFeatures: string[];
+  /** Admin-configured review server origins, pre-populated for users and non-removable. */
+  presetServers: string[];
+  /** When non-null, users may only connect to review servers whose origin is in this list. An empty list disables all servers. */
+  allowedServers: string[] | null;
   /** What was wrong with the policy, for the log. */
   problems: string[];
 }
@@ -57,6 +61,8 @@ export const NO_POLICY: ManagedPolicy = Object.freeze({
   disableMicrosoftSignIn: false,
   disableExcelSync: false,
   disabledFeatures: [],
+  presetServers: [],
+  allowedServers: null,
   problems: [],
 }) as ManagedPolicy;
 
@@ -65,6 +71,8 @@ export interface PolicyPart {
   source: string;
   switches: Partial<Record<PolicySwitch, boolean>>;
   disabledFeatures: string[];
+  presetServers?: string[];
+  allowedServers?: string[] | null;
   problems: string[];
 }
 
@@ -76,6 +84,46 @@ const MAX_FILE = 64 * 1024;
 
 const lowerSwitch = new Map(SWITCHES.map((s) => [s.toLowerCase(), s]));
 const FEATURES_KEY = 'disabledfeatures';
+const PRESET_SERVERS_KEY = 'presetservers';
+const ALLOWED_SERVERS_KEY = 'allowedservers';
+const MAX_SERVERS = 100;
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** Normalizes a review server origin from policy (`https://...` or loopback `http://...`). */
+export function normalizePolicyServerOrigin(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 512) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (parsed.username !== '' || parsed.password !== '') return null;
+  if (parsed.pathname !== '/' || parsed.search !== '' || parsed.hash !== '') return null;
+  if (parsed.protocol === 'https:') return parsed.origin;
+  if (parsed.protocol === 'http:' && LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase())) return parsed.origin;
+  return null;
+}
+
+function serverOrigins(source: string, keyName: string, list: unknown[], problems: string[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of list.slice(0, MAX_SERVERS)) {
+    const origin = normalizePolicyServerOrigin(item);
+    if (origin) {
+      if (!seen.has(origin)) {
+        seen.add(origin);
+        out.push(origin);
+      }
+    } else {
+      problems.push(`${source}: ${JSON.stringify(item)} in ${keyName} is not a valid review server origin; it is ignored.`);
+    }
+  }
+  if (list.length > MAX_SERVERS) problems.push(`${source}: ${keyName} has more than ${MAX_SERVERS} entries; the rest are ignored.`);
+  return out;
+}
 
 function features(source: string, list: unknown[], problems: string[]): string[] {
   const out: string[] = [];
@@ -89,7 +137,14 @@ function features(source: string, list: unknown[], problems: string[]): string[]
 
 /** Every switch on: what a policy file that exists but cannot be used stands for. */
 function lockedDown(source: string, problem: string): PolicyPart {
-  return { source, switches: Object.fromEntries(SWITCHES.map((s) => [s, true])), disabledFeatures: [], problems: [`${source}: ${problem} Every policy switch is treated as on until it is fixed.`] };
+  return {
+    source,
+    switches: Object.fromEntries(SWITCHES.map((s) => [s, true])),
+    disabledFeatures: [],
+    presetServers: [],
+    allowedServers: [],
+    problems: [`${source}: ${problem} Every policy switch is treated as on until it is fixed.`],
+  };
 }
 
 /** The JSON policy file's text. Keys match without regard to case, as the registry's do. */
@@ -114,6 +169,16 @@ export function parsePolicyJson(source: string, text: string): PolicyPart {
     } else if (lower === FEATURES_KEY) {
       if (Array.isArray(v)) part.disabledFeatures = features(source, v, part.problems);
       else part.problems.push(`${source}: ${key} must be a list of command ids; it is ignored.`);
+    } else if (lower === PRESET_SERVERS_KEY) {
+      if (Array.isArray(v)) part.presetServers = serverOrigins(source, 'PresetServers', v, part.problems);
+      else part.problems.push(`${source}: ${key} must be a list of server origins; it is ignored.`);
+    } else if (lower === ALLOWED_SERVERS_KEY) {
+      if (Array.isArray(v)) part.allowedServers = serverOrigins(source, 'AllowedServers', v, part.problems);
+      else {
+        // Fail closed when AllowedServers is present but malformed.
+        part.allowedServers = [];
+        part.problems.push(`${source}: ${key} must be a list of server origins; all servers are disallowed until it is fixed.`);
+      }
     } else if (lower !== 'version' && lower !== '$schema' && lower !== 'comment') {
       part.problems.push(`${source}: ${key} is not a policy this version knows; it is ignored.`);
     }
@@ -124,14 +189,31 @@ export function parsePolicyJson(source: string, text: string): PolicyPart {
 /** A registry value as reg.exe (or PowerShell) reports it. */
 export type RegValue = { type: 'dword'; value: number } | { type: 'multi'; value: string[] } | { type: 'string'; value: string } | { type: 'other'; kind: string };
 
-/** The policy key's values (by name, lower case) and, for the Group Policy list form, the DisabledFeatures subkey's values. */
+/** The policy key's values (by name, lower case) and, for the Group Policy list form, the list subkeys' values. */
 export interface RegistryPolicy {
   values: Map<string, RegValue>;
   list: RegValue[] | null;
+  presetServers?: RegValue[] | null;
+  allowedServers?: RegValue[] | null;
+}
+
+function collectRegStrings(source: string, keyName: string, values: readonly RegValue[], problems: string[]): unknown[] {
+  const out: unknown[] = [];
+  for (const v of values) {
+    if (v.type === 'string') out.push(v.value);
+    else if (v.type === 'multi') out.push(...v.value);
+    else problems.push(`${source}: values under the ${keyName} key must be strings; one is ignored.`);
+  }
+  return out;
 }
 
 export function parsePolicyRegistry(source: string, reg: RegistryPolicy): PolicyPart {
   const part: PolicyPart = { source, switches: {}, disabledFeatures: [], problems: [] };
+  const presetRaw: unknown[] = [];
+  let hasPreset = false;
+  const allowedRaw: unknown[] = [];
+  let hasAllowed = false;
+
   for (const [lower, v] of reg.values) {
     if (!lower) continue; // The key's (Default) value.
     const name = lowerSwitch.get(lower);
@@ -145,32 +227,76 @@ export function parsePolicyRegistry(source: string, reg: RegistryPolicy): Policy
       if (v.type === 'multi') part.disabledFeatures.push(...features(source, v.value, part.problems));
       else if (v.type === 'string') part.disabledFeatures.push(...features(source, v.value.split(/[;,\s]+/).filter(Boolean), part.problems));
       else part.problems.push(`${source}: DisabledFeatures must be REG_MULTI_SZ or REG_SZ; it is ignored.`);
+    } else if (lower === PRESET_SERVERS_KEY) {
+      hasPreset = true;
+      if (v.type === 'multi') presetRaw.push(...v.value);
+      else if (v.type === 'string') presetRaw.push(...v.value.split(/[;,\s]+/).filter(Boolean));
+      else part.problems.push(`${source}: PresetServers must be REG_MULTI_SZ or REG_SZ; it is ignored.`);
+    } else if (lower === ALLOWED_SERVERS_KEY) {
+      hasAllowed = true;
+      if (v.type === 'multi') allowedRaw.push(...v.value);
+      else if (v.type === 'string') allowedRaw.push(...v.value.split(/[;,\s]+/).filter(Boolean));
+      else part.problems.push(`${source}: AllowedServers must be REG_MULTI_SZ or REG_SZ; all servers are disallowed until it is fixed.`);
     } else part.problems.push(`${source}: ${lower} is not a policy this version knows; it is ignored.`);
   }
   if (reg.list) {
-    const names: unknown[] = [];
-    for (const v of reg.list) {
-      if (v.type === 'string') names.push(v.value);
-      else if (v.type === 'multi') names.push(...v.value);
-      else part.problems.push(`${source}: values under the DisabledFeatures key must be strings; one is ignored.`);
-    }
-    part.disabledFeatures.push(...features(source, names, part.problems));
+    part.disabledFeatures.push(...features(source, collectRegStrings(source, 'DisabledFeatures', reg.list, part.problems), part.problems));
   }
+  if (reg.presetServers) {
+    hasPreset = true;
+    presetRaw.push(...collectRegStrings(source, 'PresetServers', reg.presetServers, part.problems));
+  }
+  if (reg.allowedServers) {
+    hasAllowed = true;
+    allowedRaw.push(...collectRegStrings(source, 'AllowedServers', reg.allowedServers, part.problems));
+  }
+  if (hasPreset) part.presetServers = serverOrigins(source, 'PresetServers', presetRaw, part.problems);
+  if (hasAllowed) part.allowedServers = serverOrigins(source, 'AllowedServers', allowedRaw, part.problems);
   return part;
 }
 
 /** Most restrictive wins. `managed` is set when any source exists, even one that sets nothing. */
 export function mergePolicy(parts: readonly PolicyPart[], extraProblems: readonly string[] = []): ManagedPolicy {
-  const out: ManagedPolicy = { ...NO_POLICY, managed: parts.length > 0, disabledFeatures: [], problems: [...extraProblems] };
-  const seen = new Set<string>();
+  const out: ManagedPolicy = {
+    ...NO_POLICY,
+    managed: parts.length > 0,
+    disabledFeatures: [],
+    presetServers: [],
+    allowedServers: null,
+    problems: [...extraProblems],
+  };
+  const seenFeatures = new Set<string>();
+  const seenPresets = new Set<string>();
+  let allowed: Set<string> | null = null;
   for (const part of parts) {
     for (const s of SWITCHES) if (part.switches[s] === true) out[s] = true;
     for (const f of part.disabledFeatures)
-      if (!seen.has(f)) {
-        seen.add(f);
+      if (!seenFeatures.has(f)) {
+        seenFeatures.add(f);
         out.disabledFeatures.push(f);
       }
+    for (const server of part.presetServers ?? [])
+      if (!seenPresets.has(server)) {
+        seenPresets.add(server);
+        out.presetServers.push(server);
+      }
+    if (part.allowedServers !== undefined && part.allowedServers !== null) {
+      const next = new Set(part.allowedServers);
+      if (allowed === null) {
+        allowed = next;
+      } else {
+        const filtered = new Set<string>();
+        for (const origin of allowed) {
+          if (next.has(origin)) filtered.add(origin);
+        }
+        allowed = filtered;
+      }
+    }
     out.problems.push(...part.problems);
+  }
+  if (allowed !== null) {
+    out.allowedServers = [...allowed];
+    out.presetServers = out.presetServers.filter((origin) => allowed!.has(origin));
   }
   return out;
 }
@@ -205,7 +331,12 @@ const REG_PARENT = 'HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies';
 
 /** What PowerShell's fallback reports, turned into the shape reg.exe's output gives. */
 export function parsePowerShellRegistry(stdout: string): RegistryPolicy | null {
-  const value = JSON.parse(stdout.trim() || 'null') as { main?: Record<string, { kind?: unknown; value?: unknown }> | null; list?: Record<string, { kind?: unknown; value?: unknown }> | null } | null;
+  const value = JSON.parse(stdout.trim() || 'null') as {
+    main?: Record<string, { kind?: unknown; value?: unknown }> | null;
+    list?: Record<string, { kind?: unknown; value?: unknown }> | null;
+    presetServers?: Record<string, { kind?: unknown; value?: unknown }> | null;
+    allowedServers?: Record<string, { kind?: unknown; value?: unknown }> | null;
+  } | null;
   if (!value || !value.main) return null;
   const convert = (v: { kind?: unknown; value?: unknown }): RegValue => {
     const kind = String(v.kind);
@@ -214,9 +345,15 @@ export function parsePowerShellRegistry(stdout: string): RegistryPolicy | null {
     if ((kind === 'String' || kind === 'ExpandString') && typeof v.value === 'string') return { type: 'string', value: v.value };
     return { type: 'other', kind };
   };
+  const toList = (sub: Record<string, { kind?: unknown; value?: unknown }> | null | undefined) =>
+    sub ? Object.entries(sub).filter(([k]) => k !== '').map(([, v]) => convert(v)) : null;
   const values = new Map(Object.entries(value.main).map(([k, v]) => [k.toLowerCase(), convert(v)] as const));
-  const list = value.list ? Object.entries(value.list).filter(([k]) => k !== '').map(([, v]) => convert(v)) : null;
-  return { values, list };
+  return {
+    values,
+    list: toList(value.list),
+    presetServers: toList(value.presetServers),
+    allowedServers: toList(value.allowedServers),
+  };
 }
 
 export type Run = (file: string, args: string[]) => Promise<{ code: number; stdout: string }>;
@@ -238,7 +375,7 @@ function systemTool(relative: string): string {
 const PS_SCRIPT = `$ErrorActionPreference='Stop'
 function Read-PolicyKey($p){ if(-not (Test-Path -LiteralPath $p)){ return $null }; $k=Get-Item -LiteralPath $p; $o=@{}; foreach($n in $k.GetValueNames()){ $o[$n]=@{kind=[string]$k.GetValueKind($n); value=$k.GetValue($n)} }; return $o }
 $root='Registry::${REGISTRY_KEY}'
-@{ main=(Read-PolicyKey $root); list=(Read-PolicyKey "$root\\DisabledFeatures") } | ConvertTo-Json -Depth 4 -Compress`;
+@{ main=(Read-PolicyKey $root); list=(Read-PolicyKey "$root\\DisabledFeatures"); presetServers=(Read-PolicyKey "$root\\PresetServers"); allowedServers=(Read-PolicyKey "$root\\AllowedServers") } | ConvertTo-Json -Depth 4 -Compress`;
 
 /**
  * The registry policy, or null when there is none. reg.exe first: listing HKLM\SOFTWARE\Policies
@@ -256,7 +393,16 @@ export async function readRegistryPolicy(exec: Run = run): Promise<{ reg: Regist
       const keys = parseRegQuery(key.stdout);
       const values = keys.get(REGISTRY_KEY.toLowerCase()) ?? new Map<string, RegValue>();
       const sub = keys.get(`${REGISTRY_KEY}\\DisabledFeatures`.toLowerCase());
-      return { reg: { values, list: sub ? [...sub.values()] : null } };
+      const presetSub = keys.get(`${REGISTRY_KEY}\\PresetServers`.toLowerCase());
+      const allowedSub = keys.get(`${REGISTRY_KEY}\\AllowedServers`.toLowerCase());
+      return {
+        reg: {
+          values,
+          list: sub ? [...sub.values()] : null,
+          presetServers: presetSub ? [...presetSub.values()] : null,
+          allowedServers: allowedSub ? [...allowedSub.values()] : null,
+        },
+      };
     }
   }
   const ps = await exec(systemTool('WindowsPowerShell\\v1.0\\powershell.exe'), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(PS_SCRIPT, 'utf16le').toString('base64')]);
@@ -362,5 +508,9 @@ export function blockedRequests(policy: ManagedPolicy): string[] {
 export function describePolicy(policy: ManagedPolicy): string {
   if (!policy.managed) return 'No managed policy.';
   const on = SWITCHES.filter((s) => policy[s]);
-  return `Managed policy: ${on.length ? on.join(', ') : 'no switches on'}${policy.disabledFeatures.length ? `; disabled features: ${policy.disabledFeatures.join(', ')}` : ''}.`;
+  const extras: string[] = [];
+  if (policy.disabledFeatures.length) extras.push(`disabled features: ${policy.disabledFeatures.join(', ')}`);
+  if (policy.presetServers.length) extras.push(`preset servers: ${policy.presetServers.join(', ')}`);
+  if (policy.allowedServers !== null) extras.push(`allowed servers: ${policy.allowedServers.length ? policy.allowedServers.join(', ') : 'none'}`);
+  return `Managed policy: ${on.length ? on.join(', ') : 'no switches on'}${extras.length ? `; ${extras.join('; ')}` : ''}.`;
 }

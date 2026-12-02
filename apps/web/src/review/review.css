@@ -1,0 +1,826 @@
+.review-panel {
+  padding: 16px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.review-panel-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.review-panel-header h3 {
+  margin: 0 0 2px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.review-form {
+  gap: 12px;
+}
+
+.review-textarea {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+
+.review-textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.review-subsection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.review-subsection h4 {
+  margin: 0;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.review-member-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.review-select {
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+}
+
+.review-select:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.review-invite-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.review-invite-email {
+  flex: 1;
+  min-width: 180px;
+}
+
+.review-invite-link-box {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.review-invite-link-field {
+  flex: 1;
+  min-width: 220px;
+}
+
+/* The server's section of the Projects side panel. */
+.server-projects .rc-note {
+  overflow-wrap: anywhere;
+}
+
+.server-projects-prompt {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 6px 10px;
+}
+
+.server-projects-prompt > .btn {
+  align-self: flex-start;
+}
+
+.server-projects-prompt p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.server-projects-error,
+.server-projects-create {
+  margin: 6px 8px;
+}
+
+.server-projects-create .review-panel {
+  padding: 10px;
+}
+
+.server-projects-create input {
+  min-width: 0;
+}
+
+.server-projects-who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-inline-end: 8px;
+}
+
+.server-projects-who .rc-note {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.server-projects-who .btn {
+  flex: none;
+  margin-inline-start: 8px;
+}
+
+.server-project-list,
+.server-document-list,
+.server-sessions ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.server-nav-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-inline-start: 3px solid transparent;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.server-nav-row:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+/* The view in front. */
+.server-nav-row[aria-current='page'] {
+  border-inline-start-color: var(--accent);
+  background: var(--surface-active);
+}
+
+.server-nav-row:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.server-nav-row > svg,
+.server-nav-row .connect-pill {
+  flex: none;
+}
+
+/* The overview and a project's view, in the main area in place of a document. */
+.server-view {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* It takes the focus as it appears, to carry the keyboard there; it is not a control. */
+.server-view:focus {
+  outline: none;
+}
+
+.server-view-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 24px;
+}
+
+.server-view-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.server-view-header h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.server-view-about {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+
+.server-view-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.server-view-back .link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.server-view-back .link:hover {
+  text-decoration: underline;
+}
+
+.server-view-create {
+  max-width: 480px;
+}
+
+.server-view .server-projects-prompt {
+  margin: 0;
+}
+
+.server-view-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.server-view-section h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.project-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+  gap: 12px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* The whole card opens its project: the name's button is stretched over it. */
+.project-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.project-card:not(.disabled):hover {
+  background: var(--surface-hover);
+}
+
+.project-card:focus-within {
+  border-color: var(--accent);
+}
+
+.project-card.disabled {
+  opacity: 0.55;
+}
+
+.project-card-title {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.project-card-title h2 {
+  min-width: 0;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.project-card-title .connect-pill {
+  flex: none;
+}
+
+.project-card-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.project-card-open:disabled {
+  cursor: default;
+}
+
+.project-card-open:not(:disabled)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.project-card-about,
+.project-card-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+/* Project documents: revisions and uploads. */
+.server-documents {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.server-documents-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.server-document {
+  padding-block: 6px 4px;
+  border-top: 1px solid var(--border);
+}
+
+.server-document-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.server-document-title > svg {
+  flex: none;
+}
+
+.server-document-number {
+  padding-inline-start: 22px;
+  overflow-wrap: anywhere;
+}
+
+.server-sessions {
+  color: var(--text-soft);
+  font-size: 12px;
+}
+
+.server-sessions li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.review-revisions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.review-revision {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 2px;
+  padding-inline: 19px 4px;
+  border-inline-start: 3px solid transparent;
+}
+
+/* A revision with a document tab. */
+.review-revision.is-open {
+  border-inline-start-color: var(--accent);
+  background: var(--surface-active);
+}
+
+/* The members dialog: the panel is the dialog's body, and scrolls with it. */
+.modal.server-members-dialog .review-panel {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 0 0;
+  border: 0;
+  background: none;
+}
+
+.modal.server-members-dialog .review-panel .connect-field input {
+  flex: none;
+}
+
+.review-upload {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.review-upload progress {
+  width: 100%;
+}
+
+/* The sync status of a server document, over the bottom left of the drawing. */
+.sync-status {
+  position: absolute;
+  inset-inline-start: 12px;
+  bottom: 12px;
+  z-index: 5;
+  max-width: min(420px, calc(100% - 24px));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.18);
+}
+
+.sync-status-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sync-status-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sync-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.sync-status[data-sync-state='synced'] .sync-dot {
+  background: #2e9e4f;
+}
+
+.sync-status[data-sync-state='pending'] .sync-dot,
+.sync-status[data-sync-state='connecting'] .sync-dot {
+  background: #d99a00;
+}
+
+.sync-status[data-sync-state='offline'] .sync-dot,
+.sync-status[data-sync-state='revoked'] .sync-dot,
+.sync-status[data-sync-state='signed-out'] .sync-dot,
+.sync-status[data-sync-state='update'] .sync-dot {
+  background: #d0453a;
+}
+
+.sync-presence {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.sync-presence li {
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.sync-rejected {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 180px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sync-rejected li,
+.sync-problem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sync-rejected-actions {
+  display: inline-flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+/* The history of a server document, in the sync status over the drawing. */
+.history-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 260px;
+  overflow: auto;
+}
+
+.history-panel p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.history-scope {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.history-list blockquote {
+  margin: 2px 0;
+  padding-inline-start: 8px;
+  border-inline-start: 2px solid var(--border);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.history-list time {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+/* Shown while the server cannot be reached and the projects are the copy this device kept. */
+.server-offline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  border: 1px solid var(--border, #c9c9c9);
+  border-radius: 6px;
+  background: color-mix(in srgb, #f5b301 18%, transparent);
+}
+
+.sync-rejected-what {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sync-rejected-quote {
+  display: flex;
+  flex-direction: column;
+  padding-inline-start: 8px;
+  border-inline-start: 2px solid var(--border, #c9c9c9);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sync-rejected-hint,
+.sync-copy-note {
+  opacity: 0.8;
+  margin: 0;
+}
+
+/* Project section tabs (Documents / Register) and revision actions */
+.server-project-tabs {
+  display: flex;
+  gap: 6px;
+  border-block-end: 1px solid var(--border);
+  padding-block-end: 6px;
+}
+
+.server-project-tab {
+  padding-block: 6px;
+  padding-inline: 12px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.server-project-tab:hover {
+  background: var(--surface-hover);
+}
+
+.server-project-tab.is-active {
+  border-color: var(--border);
+  background: var(--panel);
+  font-weight: 600;
+}
+
+.review-revision-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Live project register */
+.server-register {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.server-register-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.server-register-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.server-register-exports {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.server-register-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.server-register-search {
+  flex: 1 1 200px;
+  min-width: 160px;
+}
+
+.server-register-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.server-register-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.server-register-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.server-register-table th,
+.server-register-table td {
+  padding-block: 6px;
+  padding-inline: 8px;
+  border-block-end: 1px solid var(--border);
+  text-align: start;
+  vertical-align: top;
+}
+
+.server-register-table th {
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--surface-hover);
+}
+
+.server-register-row {
+  cursor: pointer;
+}
+
+.server-register-row:hover {
+  background: var(--surface-hover);
+}
+
+.server-register-row.is-closed {
+  opacity: 0.78;
+}
+
+.server-register-num,
+.server-register-tick,
+.server-register-date {
+  white-space: nowrap;
+}
+
+.server-register-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.server-register-open:hover {
+  text-decoration: underline;
+}
+
+.server-register-doc {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.server-register-comment,
+.server-register-replies {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review-import-open-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.review-import-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+}
+
+.review-import-summary-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.review-import-summary p {
+  margin: 0;
+}

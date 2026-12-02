@@ -28,6 +28,7 @@ import { TokenClient } from './token-ipc';
 import { addImagePage, beginImagePrint, cancelImagePrint, finishImagePrint, printBytes } from './print';
 import { registerAppProtocol } from './protocol';
 import { harden, installMenu, installPermissions } from './security';
+import { DesktopServers } from './servers';
 import { isSmokeRun, lockHeldMessage, smokeUserData } from './smoke';
 import { createUpdater } from './updater';
 import { blockedRequests, describePolicy, failedPolicy, loadPolicy, type ManagedPolicy } from './policy';
@@ -98,7 +99,14 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   for (const problem of policy.problems) console.warn(`Managed policy: ${problem}`);
   /** The message a refused call gives; the page hides what policy turns off, so it should never be seen. */
   const managed = (what: string) => new Error(`${what} is turned off by your organisation.`);
-  registerAppProtocol();
+  const servers = new DesktopServers({
+    dir: app.getPath('userData'),
+    policy,
+    cipher: safeStorage,
+    openExternal: (url) => shell.openExternal(url),
+  });
+  await servers.load();
+  registerAppProtocol(() => servers.allowedOrigins());
   const blocked = blockedRequests(policy);
   if (blocked.length) session.defaultSession.webRequest.onBeforeRequest({ urls: blocked }, (_details, callback) => callback({ cancel: true }));
   // Links to a comment (redcolumn://markup?…, see links.ts) open this app. Only the installed app
@@ -362,6 +370,21 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   handle('auth:sign-out', (provider) => {
     if (provider === 'microsoft') for (const broker of brokers.values()) broker.reset();
     if (provider === 'microsoft') return auth.signOut(provider);
+  });
+
+  // Review servers (servers.ts): refresh tokens stay encrypted in main process via safeStorage.
+  handle('servers:list', () => servers.list());
+  handle('servers:add', (origin) => servers.add(str(origin)));
+  handle('servers:remove', (origin) => servers.remove(str(origin)));
+  handle('servers:select', (origin) => servers.select(origin === null || origin === undefined ? null : str(origin)));
+  handle('servers:sign-in', (origin) => servers.signIn(str(origin)));
+  handle('servers:sign-out', (origin) => servers.signOut(str(origin)));
+  handle('servers:access-token', (origin, forceRefresh) => servers.getAccessToken(str(origin), { forceRefresh: forceRefresh === true }));
+  ipcMain.handle('servers:reload', (event) => {
+    if (!windows.has(event.sender) || !fromApp(event)) throw new Error('Denied');
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.reload();
+    }
   });
 
   // The endpoint file is shared with the person's running app, so a smoke run keeps its own.

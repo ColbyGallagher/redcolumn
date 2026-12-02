@@ -1,0 +1,55 @@
+import { msg } from '@nb/i18n';
+import { ServerClientError, type ServerProjectSummary, type ServerSessionSummary } from '../connect/client.ts';
+import type { ServerView } from './serverViews.ts';
+
+/** What the Projects panel and the server's views call things. */
+
+export function describeListError(err: unknown): string {
+  if (err instanceof ServerClientError) return msg('Request failed ({code}).', { code: err.code });
+  return msg('Could not reach the server. Check your connection and try again.');
+}
+
+export function sessionStateLabel(state: ServerSessionSummary['state']): string {
+  if (state === 'open') return msg('Open');
+  if (state === 'locked') return msg('Locked');
+  if (state === 'closed') return msg('Closed');
+  return msg('Active');
+}
+
+/** A view's tab title. A project is named only while `projects`, the signed-in person's, lists it. */
+export function viewTitle(view: ServerView, projects: readonly ServerProjectSummary[] | undefined): string {
+  if (view.kind === 'projects') return msg('All projects');
+  return projects?.find((p) => p.id === view.projectId)?.name ?? msg('Project');
+}
+
+/** What signing out would leave unfinished here. */
+export interface UnsentWork {
+  /** Changes to a server document that the server has not confirmed, or refused. */
+  changes: boolean;
+  /** Whether some of them are not saved on this device, so closing this window loses them. */
+  onlyInWindow: boolean;
+  /** A PDF still being sent to a project. */
+  upload: boolean;
+}
+
+export const NO_UNSENT_WORK: UnsentWork = { changes: false, onlyInWindow: false, upload: false };
+
+/**
+ * Whether signing out may go ahead. With changes the server has not confirmed, or a PDF still
+ * being sent, the person is asked first, since they wait for the same person to sign in here
+ * again. `ask` shows the question.
+ */
+export function signOutAllowed(work: UnsentWork, name: string, ask: (question: string) => boolean): boolean {
+  if (!work.changes && !work.upload) return true;
+  const parts: string[] = [];
+  if (work.changes && work.onlyInWindow) {
+    parts.push(msg('Some changes have not been sent to the server yet. They are kept in this window until it closes, and will be sent if {name} signs in here again before then.', { name }));
+  } else if (work.changes) {
+    parts.push(msg('Some changes have not been sent to the server yet. They are kept on this device and will be sent if {name} signs in here again.', { name }));
+  }
+  if (work.upload) {
+    parts.push(msg('A PDF is still being sent. It stops, and can be resumed if {name} signs in here again before this page is reloaded.', { name }));
+  }
+  parts.push(msg('Sign out now?'));
+  return ask(parts.join(' '));
+}

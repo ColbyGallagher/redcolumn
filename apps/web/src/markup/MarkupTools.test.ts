@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { METERS_PER_UNIT, measureValue, pathLengthArcs, polygonAreaArcs } from '@nb/measure';
-import { DEFAULT_STAMPS, DEFAULT_STYLES, MARKUP_TYPES, MarkupStore, TYPE_INFO, boundsOf, rotatePoint, rotationCentre, type Markup, type MarkupType, type Point, type WordBox } from '@nb/markup';
+import { DEFAULT_STAMPS, DEFAULT_STYLES, MARKUP_TYPES, MarkupStore, TYPE_INFO, threadReplies, boundsOf, rotatePoint, rotationCentre, type Markup, type MarkupType, type Point, type WordBox } from '@nb/markup';
 import type { TileViewer } from '../viewer/TileViewer';
 import { gridSpacingPoints, settings } from '../settings/settings';
 import { frameRect, groupFrame, groupHandles } from './groupBox';
@@ -2240,6 +2240,115 @@ test('two-click callout placement commits on pointerUp so TextEditor is not blur
   await h.store.destroy();
 });
 
+// Pasting a markup with replies onto a document on a server (the preference Bring replies when pasting markups).
+async function serverPaste(bring: boolean, sources?: (source: Markup) => Markup[]) {
+  const { FakeSyncServer, SyncDocument } = await import('@nb/sync');
+  const { ReviewDocument } = await import('../review/ReviewDocument');
+  const statuses = [{ id: 'open', name: 'Open', category: 'open' as const }];
+  const server = new FakeSyncServer({ statuses });
+  const actor = { userId: 'ben', partyId: null, groupId: null };
+  const inner = await SyncDocument.open({
+    streamId: 'doc-1',
+    projectStreamId: 'project-1',
+    scopeId: 'scope-1',
+    revisionId: 'revision-1',
+    pages: ['page-1'],
+    actor,
+    context: { actor: { id: 'ben', name: 'ben' } },
+    transport: server.createTransport(actor),
+    persistence: false,
+    statuses,
+  });
+  const quiet = { connectionId: null, setPage() {}, retryNow() {}, onPresence: () => () => {}, onAccess: () => () => {}, onSessionEnded: () => () => {} };
+  const info = { projectId: 'project-1', documentId: 'doc-1', projectName: 'Pavilion', documentTitle: 'S-101.pdf', documentNumber: 'S-101', revisionLabel: '1', userId: 'ben', userName: 'ben', role: 'reviewer' as const, statuses, rules: { changeStatus: true, tick: true, close: 'none' as const } };
+  const doc = new ReviewDocument(inner, quiet, info, new Map());
+  await inner.connect();
+  const tools = new MarkupTools(viewer, { author: () => 'Ben', onEditText() {}, onCalibrate() {}, onFollowLink() {}, onCreated() {}, defaultStamp: () => DEFAULT_STAMPS[0]!, manualQuantity: () => ({ manual: { kind: 'area', value: 24 } }), stampValues: () => ({ file: 'A-101.pdf', page: '1' }) });
+  tools.setStore(doc as never);
+  tools.setSnap(false);
+  const before = settings.get().pasteReplies;
+  settings.set({ pasteReplies: bring });
+  const source: Markup = {
+    id: 'src',
+    type: 'rect',
+    pageIndex: 0,
+    points: [[10, 10], [90, 60]],
+    style: { stroke: '#d00000', fill: null, width: 2, opacity: 1 },
+    status: 'none',
+    author: 'Ada',
+    createdAt: 1,
+    modifiedAt: 1,
+    replies: [
+      { id: 'a', author: 'Ada', text: 'Which bolt?', createdAt: 1 },
+      { id: 'b', author: 'Cy', text: 'M20', createdAt: 2, parentId: 'a' },
+    ],
+  };
+  tools.paste(sources ? sources(source) : [source], 0, [100, 100]);
+  settings.set({ pasteReplies: before });
+  return { doc, server };
+}
+
+test('a markup pasted on a server brings its replies as new replies by the person pasting', async () => {
+  const { doc } = await serverPaste(true);
+  const [pasted] = doc.all();
+  assert.equal(doc.all().length, 1);
+  const replies = threadReplies(pasted!.replies!).map((t) => t.reply);
+  assert.deepEqual(replies.map((r) => r.text), ['Which bolt?', 'M20']);
+  assert.ok(replies.every((r) => r.id !== 'a' && r.id !== 'b'));
+  assert.equal(replies[1]!.parentId, replies[0]!.id);
+});
+
+test('with the preference off a pasted markup on a server comes without its replies', async () => {
+  const { doc } = await serverPaste(false);
+  assert.equal(doc.all().length, 1);
+  assert.equal(doc.all()[0]!.replies?.length ?? 0, 0);
+});
+
+test('with the preference off a pasted markup on a server says its replies are not copied', async () => {
+  const { doc } = await serverPaste(false);
+  assert.match(doc.problem ?? '', /Replies are not copied/);
+});
+
+// Two markups of a group each carry the group issue's thread; it is copied once, in order.
+test('pasting a group on a server brings its thread once, in order, onto the group’s new issue', async () => {
+  const { doc } = await serverPaste(true, (source) => {
+    // A projected group: both markups carry the one thread.
+    const sibling = { ...source, id: 'src2', points: [[120, 10], [190, 60]] as Point[] };
+    return [{ ...source, groupId: 'g' }, { ...sibling, groupId: 'g' }];
+  });
+  const pasted = doc.all();
+  assert.equal(pasted.length, 2);
+  for (const m of pasted) {
+    assert.deepEqual(threadReplies(m.replies!).map((t) => t.reply.text), ['Which bolt?', 'M20']);
+  }
+  // The same two replies for both, not a copy of the thread for each.
+  assert.deepEqual(pasted[0]!.replies!.map((r) => r.id), pasted[1]!.replies!.map((r) => r.id));
+  assert.equal(pasted[0]!.replies!.length, 2);
+  assert.equal(pasted[0]!.groupId, pasted[1]!.groupId);
+});
+
+test('pasting two markups with threads of their own gives each its own thread', async () => {
+  const { doc } = await serverPaste(true, (source) => [
+    source,
+    { ...source, id: 'src2', points: [[120, 10], [190, 60]] as Point[], replies: [{ id: 'c', author: 'Cy', text: 'Check the grout', createdAt: 3 }] },
+  ]);
+  const texts = doc.all().map((m) => threadReplies(m.replies ?? []).map((t) => t.reply.text));
+  assert.deepEqual(texts.slice().sort((a, b) => b.length - a.length), [['Which bolt?', 'M20'], ['Check the grout']]);
+});
+
+test('a paste that brought replies is undone with them, and redone with them', async () => {
+  const { doc, server } = await serverPaste(true);
+  const live = () => Object.values(server.state.responses).filter((r) => !r.deleted).map((r) => r.body);
+  assert.deepEqual(live(), ['Which bolt?', 'M20']);
+  assert.deepEqual(doc.undoHistory().map((h) => h.label), ['Add markup']);
+  assert.deepEqual(await doc.undo(), { ok: true });
+  assert.equal(doc.all().length, 0);
+  assert.deepEqual(live(), []);
+  assert.deepEqual(await doc.redo(), { ok: true });
+  assert.equal(doc.all().length, 1);
+  assert.deepEqual(live(), ['Which bolt?', 'M20']);
+});
+
 /** Draws the page's overlay and returns every rectangle outlined, as [x, y, w, h]. */
 function outlined(t: Tools): number[][] {
   const rects: number[][] = [];
@@ -2285,4 +2394,63 @@ test('the box of a selected group travels with it while dragging', async () => {
   assert.equal(rects.filter((r) => r[2] === 60).length, 1);
   release(h.tools, [150, 130]);
   await h.store.destroy();
+});
+
+test('undoLastPoint removes points while drawing a polyline or polygon by default', async () => {
+  const h = await setup();
+  const prev = settings.get().undoRemovesLastPoint;
+  assert.equal(prev, true, 'enabled by default');
+  try {
+    // Earlier markup stays untouched while Undo steps back through the polyline's points.
+    const existing = put(h, 'line', [[10, 10], [40, 10]]);
+    h.tools.setTool('polyline');
+    click(h.tools, [100, 100]);
+    click(h.tools, [150, 100]);
+    click(h.tools, [150, 150]);
+    assert.equal(h.tools.undoLastPoint(), true);
+    h.tools.finish();
+    const poly = h.store.all().find((m) => m.type === 'polyline')!;
+    assert.deepEqual(poly.points, [[100, 100], [150, 100]]);
+    assert.ok(h.store.get(existing.id), 'previous markup was not undone');
+
+    // Polygon: undoing all points ends the gesture; the next undo falls through to the store.
+    h.tools.setTool('polygon');
+    click(h.tools, [200, 200]);
+    click(h.tools, [250, 200]);
+    click(h.tools, [250, 250]);
+    click(h.tools, [300, 300]);
+    assert.equal(h.tools.undoLastPoint(), true);
+    h.tools.finish();
+    const gon = h.store.all().find((m) => m.type === 'polygon')!;
+    assert.deepEqual(gon.points, [[200, 200], [250, 200], [250, 250]]);
+
+    click(h.tools, [10, 50]);
+    assert.equal(h.tools.getState().measuring, true);
+    assert.equal(h.tools.undoLastPoint(), true);
+    assert.equal(h.tools.getState().measuring, false);
+    assert.equal(h.tools.undoLastPoint(), false, 'idle undo falls through to document undo');
+  } finally {
+    settings.set({ undoRemovesLastPoint: prev });
+    await h.store.destroy();
+  }
+});
+
+test('undoLastPoint respects the preference when turned off, while Backspace still removes points', async () => {
+  const h = await setup();
+  const prev = settings.get().undoRemovesLastPoint;
+  try {
+    settings.set({ undoRemovesLastPoint: false });
+    h.tools.setTool('polyline');
+    click(h.tools, [100, 100]);
+    click(h.tools, [150, 100]);
+    click(h.tools, [200, 100]);
+    assert.equal(h.tools.undoLastPoint(), false);
+    // Backspace still removes the last point regardless of the preference.
+    h.tools.removeLastPoint();
+    h.tools.finish();
+    assert.deepEqual(h.store.all()[0]!.points, [[100, 100], [150, 100]]);
+  } finally {
+    settings.set({ undoRemovesLastPoint: prev });
+    await h.store.destroy();
+  }
 });

@@ -1,0 +1,253 @@
+import { msg } from '@nb/i18n';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { desktop, type DesktopServersState } from '../desktop/host';
+import { MANAGED_NOTE } from '../desktop/policy';
+import { serverWorkspace } from '../review/serverWorkspace';
+import { notifyDesktopServerChanged } from './desktopServer';
+import './connect.css';
+
+/**
+ * File › Preferences › Servers (desktop app only).
+ * Lets users view, add, remove, sign in to, switch, and sign out of configured redcolumn review
+ * servers while respecting managed-policy restrictions (`PresetServers` / `AllowedServers`).
+ */
+export function ServersPrefs() {
+  const bridge = desktop()?.servers;
+  const [state, setState] = useState<DesktopServersState | null>(null);
+  const [urlInput, setUrlInput] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [pendingReloadOrigins, setPendingReloadOrigins] = useState<ReadonlySet<string>>(() => new Set());
+
+  const refresh = useCallback(async () => {
+    if (!bridge) return;
+    try {
+      setState(await bridge.list());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : msg('Could not load servers.'));
+    }
+  }, [bridge]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  if (!bridge) {
+    return <p className="pref-note">{msg('Review server connections are managed in the desktop app.')}</p>;
+  }
+
+  if (!state) {
+    return <p className="pref-note">{msg('Loading…')}</p>;
+  }
+
+  const allBlocked = state.managed.allowedServers !== null && state.managed.allowedServers.length === 0;
+  const needsReload = pendingReloadOrigins.size > 0;
+
+  const handleAdd = async (e: FormEvent) => {
+    e.preventDefault();
+    const raw = urlInput.trim();
+    if (!raw || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const existing = new Set(state.servers.map((s) => s.origin));
+      const next = await bridge.add(raw);
+      setState(next);
+      setUrlInput('');
+      const added = next.servers.map((s) => s.origin).filter((origin) => !existing.has(origin));
+      if (added.length > 0) {
+        setPendingReloadOrigins((prev) => new Set([...prev, ...added]));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : msg('Could not add server.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSelect = async (origin: string | null) => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await bridge.select(origin);
+      setState(next);
+      notifyDesktopServerChanged(next.selectedOrigin);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : msg('Could not switch server.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSignIn = async (origin: string) => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await bridge.signIn(origin);
+      const next = await bridge.select(origin);
+      setState(next);
+      notifyDesktopServerChanged(next.selectedOrigin);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : msg('Sign-in failed.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSignOut = async (origin: string) => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      if (state.selectedOrigin === origin) {
+        await serverWorkspace.signOut();
+      } else {
+        await bridge.signOut(origin);
+      }
+      setState(await bridge.list());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : msg('Could not sign out.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRemove = async (origin: string) => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const wasSelected = state.selectedOrigin === origin;
+      const next = await bridge.remove(origin);
+      setState(next);
+      setPendingReloadOrigins((prev) => {
+        if (!prev.has(origin)) return prev;
+        const copy = new Set(prev);
+        copy.delete(origin);
+        return copy;
+      });
+      if (wasSelected) {
+        notifyDesktopServerChanged(next.selectedOrigin);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : msg('Could not remove server.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="servers-prefs">
+      <p className="pref-note">
+        {msg('Connect to a redcolumn review server to access shared projects and live markups. Local PDFs continue to work with no account.')}
+      </p>
+
+      {state.managed.allowedServers !== null && (
+        <p className="pref-note managed-note" role="status">
+          {allBlocked
+            ? `${MANAGED_NOTE} ${msg('Review server connections are turned off on this computer.')}`
+            : `${MANAGED_NOTE} ${msg('Only review servers approved by your organisation can be added.')}`}
+        </p>
+      )}
+
+      {error && (
+        <div className="connect-error" role="alert">
+          {error}
+        </div>
+      )}
+
+      {needsReload && (
+        <div className="servers-prefs-reload" role="status">
+          <span>{msg('Reload redcolumn to allow connections to the newly added server.')}</span>
+          <button type="button" className="btn small primary" onClick={() => void bridge.reload()}>
+            {msg('Reload now')}
+          </button>
+        </div>
+      )}
+
+      {state.servers.length === 0 ? (
+        <p className="pref-note">{msg('No review servers configured.')}</p>
+      ) : (
+        <ul className="servers-prefs-list">
+          {state.servers.map((server) => {
+            const active = state.selectedOrigin === server.origin;
+            const awaitingReload = pendingReloadOrigins.has(server.origin);
+            return (
+              <li key={server.origin} className={`servers-prefs-item${active ? ' active' : ''}`}>
+                <div className="servers-prefs-meta">
+                  <div className="servers-prefs-origin">
+                    <strong>{server.origin}</strong>
+                    {active && <span className="connect-badge">{msg('Active')}</span>}
+                    {server.preset && <span className="connect-badge">{msg('Managed')}</span>}
+                  </div>
+                  <div className="pref-note">
+                    {awaitingReload
+                      ? msg('Reload required before connecting. Choose Reload now above.')
+                      : server.signedIn && server.user
+                        ? msg('Signed in as {name} ({email})', { name: server.user.name, email: server.user.email })
+                        : msg('Signed out')}
+                  </div>
+                </div>
+                <div className="servers-prefs-actions">
+                  {active ? (
+                    <button type="button" className="btn small" disabled={busy} onClick={() => void handleSelect(null)}>
+                      {msg('Disconnect')}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn small"
+                      disabled={busy || awaitingReload}
+                      onClick={() => void handleSelect(server.origin)}
+                    >
+                      {msg('Connect')}
+                    </button>
+                  )}
+                  {server.signedIn ? (
+                    <button type="button" className="btn small" disabled={busy} onClick={() => void handleSignOut(server.origin)}>
+                      {msg('Sign out')}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn small primary"
+                      disabled={busy || awaitingReload}
+                      onClick={() => void handleSignIn(server.origin)}
+                    >
+                      {msg('Sign in')}
+                    </button>
+                  )}
+                  {!server.preset && (
+                    <button type="button" className="btn small" disabled={busy} onClick={() => void handleRemove(server.origin)}>
+                      {msg('Remove')}
+                    </button>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {state.managed.canAdd && !allBlocked && (
+        <form className="servers-prefs-add" onSubmit={(e) => void handleAdd(e)}>
+          <label className="connect-field">
+            <span>{msg('Server address')}</span>
+            <input
+              type="url"
+              placeholder="https://review.example.com"
+              value={urlInput}
+              disabled={busy}
+              onChange={(e) => setUrlInput(e.target.value)}
+            />
+          </label>
+          <button type="submit" className="btn primary" disabled={busy || !urlInput.trim()}>
+            {msg('Add server')}
+          </button>
+        </form>
+      )}
+    </div>
+  );
+}

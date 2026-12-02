@@ -1,5 +1,5 @@
 import type { PdfDocument } from '@nb/pdf-core';
-import type { MarkupStore } from '@nb/markup';
+import type { AppDocument } from '../review/facets';
 import type { StoredFile } from '../storage/fileStore';
 // Types only: the 3D viewer itself loads when a model opens (model3d/host.ts).
 import type { ModelControls } from '@nb/model3d';
@@ -9,7 +9,8 @@ export interface OpenFile {
   kind?: 'pdf';
   file: StoredFile;
   doc: PdfDocument;
-  store: MarkupStore;
+  /** A `MarkupStore` for a file on this device; a server document offers fewer facets (review/facets.ts). */
+  store: AppDocument;
 }
 
 /** A 3D view of a model, drawn into its own element (see model3d/host.ts). */

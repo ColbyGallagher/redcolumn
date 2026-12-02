@@ -1,0 +1,563 @@
+import type { Issue, LaneStatus, MarkupRecord, Placement, Response as OpsResponse, StatusDef, StatusEvent } from '@nb/ops';
+import { sql, type Kysely } from 'kysely';
+import type { Database } from './db.ts';
+import { loadProjectStatuses, resolveProjectAccess } from './documentAccess.ts';
+import { statusEventFromRow } from './issueRows.ts';
+import { readAsUser } from './syncFeed.ts';
+
+/*
+ * A project's live comment and issue register across all of its documents. Content tables are read
+ * under row-level security as the requesting user (`readAsUser`), so drafts or lanes hidden from
+ * them never appear in the register. Non-members receive the same 404 as a missing project.
+ */
+
+export interface ProjectRegisterReply {
+  id: string;
+  authorId: string;
+  authorName: string;
+  text: string;
+  createdAt: number;
+  parentId: string | null;
+  kind: 'reply' | 'formal' | 'note';
+}
+
+export interface ProjectRegisterEntry {
+  markupId: string;
+  issueId: string | null;
+  issueNumber: number | null;
+  statusId: string;
+  checked: boolean;
+  documentId: string;
+  documentNumber: string;
+  documentTitle: string;
+  discipline: string | null;
+  revisionId: string;
+  revisionLabel: string;
+  pageIndex: number;
+  sheetNumber: string;
+  markupType: string;
+  subject: string;
+  label: string;
+  comment: string;
+  text: string;
+  color: string;
+  authorId: string;
+  authorName: string;
+  createdAt: number;
+  modifiedAt: number;
+  replies: ProjectRegisterReply[];
+  closedById: string | null;
+  closedByName: string | null;
+  closedAt: number | null;
+}
+
+export interface ProjectRegisterDocument {
+  id: string;
+  number: string;
+  title: string;
+  discipline: string | null;
+  latestRevisionId: string | null;
+  latestRevisionLabel: string | null;
+}
+
+export interface ProjectRegisterData {
+  project: {
+    id: string;
+    name: string;
+    number: string | null;
+    description: string | null;
+  };
+  statuses: StatusDef[];
+  documents: ProjectRegisterDocument[];
+  entries: ProjectRegisterEntry[];
+  generatedAt: string;
+}
+
+export type ProjectRegisterRead = { kind: 'denied' } | { kind: 'register'; register: ProjectRegisterData };
+
+export interface RegisterBuildDocument {
+  id: string;
+  number: string;
+  title: string;
+  discipline: string | null;
+}
+
+export interface RegisterBuildRevision {
+  id: string;
+  documentId: string;
+  label: string;
+  /** Monotonic order within the document (higher is newer). */
+  order: number;
+}
+
+export interface RegisterBuildPage {
+  id: string;
+  revisionId: string;
+  position: number;
+  sheetNumber: string | null;
+}
+
+export interface RegisterBuildInput {
+  project: { id: string; name: string; number: string | null; description: string | null };
+  laneId: string;
+  statuses: readonly StatusDef[];
+  documents: readonly RegisterBuildDocument[];
+  revisions: readonly RegisterBuildRevision[];
+  pages: readonly RegisterBuildPage[];
+  names: ReadonlyMap<string, string>;
+  markups: readonly { documentId: string; record: MarkupRecord }[];
+  placements: readonly Placement[];
+  issues: readonly Issue[];
+  issueLinks: readonly { issueId: string; markupId: string }[];
+  laneStatuses: ReadonlyMap<string, LaneStatus>;
+  statusEvents: readonly StatusEvent[];
+  responses: readonly OpsResponse[];
+  generatedAt: string;
+}
+
+const UNKNOWN_USER = 'Unknown user';
+
+function resolveName(names: ReadonlyMap<string, string>, userId: string): string {
+  return names.get(userId) ?? UNKNOWN_USER;
+}
+
+function asString(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
+function strokeColor(content: Record<string, unknown>): string {
+  const style = content.style;
+  if (style && typeof style === 'object' && typeof (style as { stroke?: unknown }).stroke === 'string') {
+    return (style as { stroke: string }).stroke;
+  }
+  return '';
+}
+
+/**
+ * Pure projection of a project's documents, markups, placements, issues, status events and
+ * responses into a sorted project register. Separated from the database read for direct unit
+ * testing.
+ */
+export function buildProjectRegister(input: RegisterBuildInput): ProjectRegisterData {
+  const statusById = new Map<string, StatusDef>(input.statuses.map((s) => [s.id, s]));
+  const docById = new Map<string, RegisterBuildDocument>(input.documents.map((d) => [d.id, d]));
+
+  const revById = new Map<string, RegisterBuildRevision>();
+  const latestRevByDoc = new Map<string, RegisterBuildRevision>();
+  for (const rev of input.revisions) {
+    revById.set(rev.id, rev);
+    const cur = latestRevByDoc.get(rev.documentId);
+    if (!cur || rev.order > cur.order) latestRevByDoc.set(rev.documentId, rev);
+  }
+
+  // Pages indexed by pageId, with 0-based pageIndex in their revision.
+  const pagesByRev = new Map<string, RegisterBuildPage[]>();
+  for (const page of input.pages) {
+    const list = pagesByRev.get(page.revisionId) ?? [];
+    list.push(page);
+    pagesByRev.set(page.revisionId, list);
+  }
+  const pageInfoById = new Map<string, { revisionId: string; pageIndex: number; sheetNumber: string }>();
+  for (const [revisionId, list] of pagesByRev) {
+    list.sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+    list.forEach((p, idx) => {
+      pageInfoById.set(p.id, { revisionId, pageIndex: idx, sheetNumber: p.sheetNumber ?? '' });
+    });
+  }
+
+  // Pick the newest revision's live placement per markup.
+  const bestPlacementByMarkup = new Map<string, { placement: Placement; revision: RegisterBuildRevision; pageIndex: number; sheetNumber: string }>();
+  for (const placement of input.placements) {
+    if (placement.deleted || placement.state === 'not_found') continue;
+    const rev = revById.get(placement.revisionId);
+    const pageInfo = pageInfoById.get(placement.pageId);
+    if (!rev || !pageInfo || pageInfo.revisionId !== rev.id) continue;
+    const prev = bestPlacementByMarkup.get(placement.markupId);
+    if (!prev || rev.order > prev.revision.order) {
+      bestPlacementByMarkup.set(placement.markupId, {
+        placement,
+        revision: rev,
+        pageIndex: pageInfo.pageIndex,
+        sheetNumber: pageInfo.sheetNumber,
+      });
+    }
+  }
+
+  // First live issue linked to each markup, matching `issuesByMarkup` in `@nb/sync`.
+  const liveIssueById = new Map<string, Issue>();
+  for (const issue of input.issues) {
+    if (!issue.deleted) liveIssueById.set(issue.id, issue);
+  }
+  const issueByMarkup = new Map<string, Issue>();
+  for (const link of input.issueLinks) {
+    if (issueByMarkup.has(link.markupId)) continue;
+    const issue = liveIssueById.get(link.issueId);
+    if (issue) issueByMarkup.set(link.markupId, issue);
+  }
+
+  // Responses indexed by markup and by issue, with deleted ancestors collapsed.
+  const responseById = new Map<string, OpsResponse>(input.responses.map((r) => [r.id, r]));
+  const liveParent = (r: OpsResponse): string | null => {
+    let id = r.inReplyTo;
+    for (let hops = 0; id && hops < 1000; hops++) {
+      const up = responseById.get(id);
+      if (!up) return null;
+      if (!up.deleted) return id;
+      id = up.inReplyTo;
+    }
+    return null;
+  };
+  const responsesByMarkup = new Map<string, OpsResponse[]>();
+  const responsesByIssue = new Map<string, OpsResponse[]>();
+  for (const resp of input.responses) {
+    if (resp.deleted) continue;
+    const bucket = resp.parent.kind === 'markup' ? responsesByMarkup : responsesByIssue;
+    const list = bucket.get(resp.parent.id) ?? [];
+    list.push(resp);
+    bucket.set(resp.parent.id, list);
+  }
+
+  // Status events in the active lane, indexed by issueId.
+  const eventsByIssue = new Map<string, StatusEvent[]>();
+  for (const ev of input.statusEvents) {
+    if (ev.laneId !== input.laneId) continue;
+    const list = eventsByIssue.get(ev.issueId) ?? [];
+    list.push(ev);
+    eventsByIssue.set(ev.issueId, list);
+  }
+
+  const entries: ProjectRegisterEntry[] = [];
+  for (const { documentId, record } of input.markups) {
+    if (record.deleted) continue;
+    const doc = docById.get(documentId);
+    const placed = bestPlacementByMarkup.get(record.id);
+    if (!doc || !placed) continue;
+
+    const issue = issueByMarkup.get(record.id) ?? null;
+    const laneStatus = issue ? input.laneStatuses.get(issue.id) : undefined;
+    const statusId = laneStatus?.status ?? 'none';
+    const statusDef = statusById.get(statusId);
+
+    const rawReplies = [
+      ...(responsesByMarkup.get(record.id) ?? []),
+      ...(issue ? (responsesByIssue.get(issue.id) ?? []) : []),
+    ];
+    rawReplies.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+    const replies: ProjectRegisterReply[] = rawReplies.map((r) => ({
+      id: r.id,
+      authorId: r.owner.userId,
+      authorName: resolveName(input.names, r.owner.userId),
+      text: r.body,
+      createdAt: r.createdAt,
+      parentId: liveParent(r),
+      kind: r.kind,
+    }));
+
+    let closedById: string | null = null;
+    let closedByName: string | null = null;
+    let closedAt: number | null = null;
+    if (issue && statusDef?.category === 'closed') {
+      const evs = [...(eventsByIssue.get(issue.id) ?? [])].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+      let closeEvent: StatusEvent | undefined = laneStatus?.eventId
+        ? evs.find((e) => e.id === laneStatus.eventId)
+        : undefined;
+      if (!closeEvent) {
+        for (let i = evs.length - 1; i >= 0; i--) {
+          if (evs[i]!.to === statusId || statusById.get(evs[i]!.to)?.category === 'closed') {
+            closeEvent = evs[i];
+            break;
+          }
+        }
+      }
+      if (closeEvent) {
+        closedById = closeEvent.actor.userId;
+        closedByName = resolveName(input.names, closeEvent.actor.userId);
+        closedAt = closeEvent.at;
+      }
+    }
+
+    const content = (record.content ?? {}) as Record<string, unknown>;
+    entries.push({
+      markupId: record.id,
+      issueId: issue?.id ?? null,
+      issueNumber: issue?.number ?? null,
+      statusId,
+      checked: !!issue?.checked,
+      documentId: doc.id,
+      documentNumber: doc.number,
+      documentTitle: doc.title,
+      discipline: doc.discipline,
+      revisionId: placed.revision.id,
+      revisionLabel: placed.revision.label,
+      pageIndex: placed.pageIndex,
+      sheetNumber: placed.sheetNumber,
+      markupType: record.type,
+      subject: asString(content.subject),
+      label: asString(content.label),
+      comment: asString(content.comment),
+      text: asString(content.text),
+      color: strokeColor(content),
+      authorId: record.owner.userId,
+      authorName: resolveName(input.names, record.owner.userId),
+      createdAt: record.createdAt,
+      modifiedAt: Math.max(record.modifiedAt, placed.placement.modifiedAt),
+      replies,
+      closedById,
+      closedByName,
+      closedAt,
+    });
+  }
+
+  entries.sort((a, b) => {
+    const aHas = a.issueNumber !== null;
+    const bHas = b.issueNumber !== null;
+    if (aHas && bHas && a.issueNumber !== b.issueNumber) return a.issueNumber! - b.issueNumber!;
+    if (aHas !== bHas) return aHas ? -1 : 1;
+    const docCmp = a.documentNumber.localeCompare(b.documentNumber, undefined, { numeric: true });
+    if (docCmp !== 0) return docCmp;
+    if (a.pageIndex !== b.pageIndex) return a.pageIndex - b.pageIndex;
+    if (a.createdAt !== b.createdAt) return a.createdAt - b.createdAt;
+    return a.markupId.localeCompare(b.markupId);
+  });
+
+  const documents: ProjectRegisterDocument[] = [...input.documents]
+    .sort((a, b) => a.number.localeCompare(b.number, undefined, { numeric: true }) || a.id.localeCompare(b.id))
+    .map((doc) => {
+      const latest = latestRevByDoc.get(doc.id);
+      return {
+        id: doc.id,
+        number: doc.number,
+        title: doc.title,
+        discipline: doc.discipline,
+        latestRevisionId: latest?.id ?? null,
+        latestRevisionLabel: latest?.label ?? null,
+      };
+    });
+
+  return {
+    project: input.project,
+    statuses: [...input.statuses],
+    documents,
+    entries,
+    generatedAt: input.generatedAt,
+  };
+}
+
+/**
+ * Reads the live project register for `userId` on `projectId`. All review content is queried as
+ * `redcolumn_reader` under PostgreSQL row-level security inside a repeatable-read transaction.
+ */
+export async function readProjectRegister(db: Kysely<Database>, userId: string, projectId: string): Promise<ProjectRegisterRead> {
+  const raw = await db
+    .transaction()
+    .setIsolationLevel('repeatable read')
+    .execute(async (trx) => {
+      const access = await resolveProjectAccess(trx, userId, projectId);
+      if (!access) return null;
+
+      const project = await trx
+        .selectFrom('projects')
+        .select(['id', 'name', 'number', 'description'])
+        .where('id', '=', projectId)
+        .executeTakeFirst();
+      if (!project) return null;
+
+      const statuses = await loadProjectStatuses(trx, projectId);
+
+      const docRows = await trx
+        .selectFrom('documents')
+        .select(['id', 'number', 'title', 'discipline'])
+        .where('project_id', '=', projectId)
+        .orderBy('number', 'asc')
+        .execute();
+      const docIds = docRows.map((d) => d.id);
+
+      const revRows = docIds.length
+        ? await trx
+            .selectFrom('revisions')
+            .select(['id', 'document_id', 'label', 'created_at'])
+            .where('document_id', 'in', docIds)
+            .where('processing_status', '=', 'ready')
+            .orderBy('created_at', 'asc')
+            .orderBy('id', 'asc')
+            .execute()
+        : [];
+      const revIds = revRows.map((r) => r.id);
+
+      const pageRows = revIds.length
+        ? await trx
+            .selectFrom('pages')
+            .leftJoin('sheets', 'sheets.id', 'pages.sheet_id')
+            .select(['pages.id as id', 'pages.revision_id as revision_id', 'pages.position as position', 'sheets.sheet_number as sheet_number'])
+            .where('pages.revision_id', 'in', revIds)
+            .orderBy('pages.position', 'asc')
+            .execute()
+        : [];
+
+      // Switch to the RLS reader role for all review content tables.
+      await readAsUser(trx, userId);
+
+      const markupRows = docIds.length
+        ? await trx
+            .selectFrom('markups')
+            .select(['id', 'stream_id', 'record_json'])
+            .where(sql<boolean>`stream_id = ANY(${docIds}::text[])`)
+            .where('deleted', '=', false)
+            .execute()
+        : [];
+      const visibleMarkupIds = markupRows.map((m) => m.id);
+
+      const placementRows = visibleMarkupIds.length
+        ? await trx
+            .selectFrom('placements')
+            .select(['id', 'record_json'])
+            .where(sql<boolean>`markup_id = ANY(${visibleMarkupIds}::text[])`)
+            .where('deleted', '=', false)
+            .execute()
+        : [];
+
+      const linkRows = visibleMarkupIds.length
+        ? await trx
+            .selectFrom('issue_links')
+            .select(['issue_id', 'markup_id'])
+            .where(sql<boolean>`markup_id = ANY(${visibleMarkupIds}::text[])`)
+            .orderBy('created_at', 'asc')
+            .orderBy('issue_id', 'asc')
+            .execute()
+        : [];
+
+      const linkedIssueIds = [...new Set(linkRows.map((l) => l.issue_id))];
+      const issueRows = linkedIssueIds.length
+        ? await trx
+            .selectFrom('issues')
+            .select(['id', 'record_json'])
+            .where(sql<boolean>`id = ANY(${linkedIssueIds}::text[])`)
+            .where('deleted', '=', false)
+            .execute()
+        : [];
+      const visibleIssueIds = issueRows.map((i) => i.id);
+
+      const laneRows = visibleIssueIds.length
+        ? await trx
+            .selectFrom('issue_lane_state')
+            .select(['issue_id', 'lane_id', 'status', 'status_event_id'])
+            .where(sql<boolean>`issue_id = ANY(${visibleIssueIds}::text[])`)
+            .where('lane_id', '=', access.laneId)
+            .execute()
+        : [];
+
+      const statusEventRows = visibleIssueIds.length
+        ? await trx
+            .selectFrom('status_events')
+            .selectAll()
+            .where(sql<boolean>`issue_id = ANY(${visibleIssueIds}::text[])`)
+            .where('origin_lane_id', '=', access.laneId)
+            .execute()
+        : [];
+
+      const responseRows =
+        visibleMarkupIds.length || visibleIssueIds.length
+          ? await trx
+              .selectFrom('responses')
+              .select(['id', 'record_json'])
+              .where('project_id', '=', projectId)
+              .where((eb) => {
+                const conds = [];
+                if (visibleIssueIds.length) conds.push(sql<boolean>`issue_id = ANY(${visibleIssueIds}::text[])`);
+                if (visibleMarkupIds.length) conds.push(sql<boolean>`markup_id = ANY(${visibleMarkupIds}::text[])`);
+                return eb.or(conds);
+              })
+              .execute()
+          : [];
+
+      return {
+        access,
+        project,
+        statuses,
+        docRows,
+        revRows,
+        pageRows,
+        markupRows,
+        placementRows,
+        linkRows,
+        issueRows,
+        laneRows,
+        statusEventRows,
+        responseRows,
+      };
+    });
+
+  if (!raw) return { kind: 'denied' };
+
+  // Resolve user display names as server role (not under RLS, includes former members).
+  const userIds = new Set<string>();
+  const markups = raw.markupRows.map((r) => {
+    const record = r.record_json as MarkupRecord;
+    userIds.add(record.owner.userId);
+    return { documentId: r.stream_id, record };
+  });
+  const issues = raw.issueRows.map((r) => {
+    const record = r.record_json as Issue;
+    userIds.add(record.owner.userId);
+    return record;
+  });
+  const statusEvents = raw.statusEventRows.map((r) => {
+    const ev = statusEventFromRow(r);
+    userIds.add(ev.actor.userId);
+    return ev;
+  });
+  const responses = raw.responseRows.map((r) => {
+    const record = r.record_json as OpsResponse;
+    userIds.add(record.owner.userId);
+    return record;
+  });
+
+  const names = new Map<string, string>();
+  if (userIds.size) {
+    const users = await db
+      .selectFrom('users')
+      .select(['id', 'name'])
+      .where('id', 'in', [...userIds])
+      .execute();
+    for (const u of users) names.set(u.id, u.name);
+  }
+
+  const laneStatuses = new Map<string, LaneStatus>();
+  for (const row of raw.laneRows) {
+    laneStatuses.set(row.issue_id, { status: row.status, eventId: row.status_event_id });
+  }
+
+  const revisions: RegisterBuildRevision[] = raw.revRows.map((r, index) => ({
+    id: r.id,
+    documentId: r.document_id,
+    label: r.label,
+    order: index,
+  }));
+
+  const pages: RegisterBuildPage[] = raw.pageRows.map((p) => ({
+    id: p.id,
+    revisionId: p.revision_id,
+    position: p.position,
+    sheetNumber: p.sheet_number,
+  }));
+
+  const register = buildProjectRegister({
+    project: raw.project,
+    laneId: raw.access.laneId,
+    statuses: raw.statuses,
+    documents: raw.docRows,
+    revisions,
+    pages,
+    names,
+    markups,
+    placements: raw.placementRows.map((r) => r.record_json as Placement),
+    issues,
+    issueLinks: raw.linkRows.map((l) => ({ issueId: l.issue_id, markupId: l.markup_id })),
+    laneStatuses,
+    statusEvents,
+    responses,
+    generatedAt: new Date().toISOString(),
+  });
+
+  return { kind: 'register', register };
+}

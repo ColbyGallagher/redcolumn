@@ -37,6 +37,8 @@ interface Window {
       getState(): { tool: string; selected: Set<string>; measuring: unknown; textSelection: { text: string; pageIndex: number } | null };
       select(ids: string[]): void;
       setRouteOf(id: string, route: 'elbow' | 'straight' | 'reset'): void;
+      copySelected(): unknown[];
+      paste(markups: unknown[], pageIndex: number, at: [number, number] | 'inPlace' | null): void;
       store: {
         all(): NbMarkup[];
         remove(ids: string[]): void;

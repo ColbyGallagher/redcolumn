@@ -1,0 +1,150 @@
+import { formattingLocale, msg } from '@nb/i18n';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import type { ServerProjectSummary } from '../connect/client';
+import '../connect/connect.css';
+import { CreateProjectForm } from './CreateProjectForm';
+import { movedFocus, readEach, SUMMARY_READS_AT_ONCE, summarizeDocuments, type ProjectSummary } from './projectSummaries';
+import { projectRoleLabel } from './ProjectMembersPanel';
+import { describeListError } from './serverText';
+import { projectView } from './serverViews';
+import type { ServerWorkspace } from './serverWorkspace';
+import { useServerWorkspace } from './useServerWorkspace';
+import './review.css';
+
+export interface ProjectsOverviewProps {
+  workspace: ServerWorkspace;
+  /** Who is signed in. Mount with `key={userId}`: what is read here is theirs. */
+  userId: string;
+  /** The id for the view's heading, which names it. */
+  headingId: string;
+}
+
+/** Each project's summary: absent while it is being read, null when it could not be. */
+function useProjectSummaries(workspace: ServerWorkspace, userId: string, projectIds: readonly string[]) {
+  const { refreshes, uploaded } = useServerWorkspace(workspace);
+  const [summaries, setSummaries] = useState<Readonly<Record<string, ProjectSummary | null>>>(() => {
+    const cached = projectIds.flatMap((id) => {
+      const documents = workspace.cachedDocuments(id);
+      return documents ? [[id, summarizeDocuments(documents)] as const] : [];
+    });
+    return Object.fromEntries(cached);
+  });
+  // By value: the list is a new array each time it is read, and is read again after a refusal.
+  const wantedIds = projectIds.join('\n');
+  const finished = Object.values(uploaded).reduce((sum, count) => sum + count, 0);
+  useEffect(() => {
+    let live = true;
+    void readEach(
+      wantedIds ? wantedIds.split('\n') : [],
+      SUMMARY_READS_AT_ONCE,
+      async (id) => summarizeDocuments(await workspace.listDocuments(id)),
+      (id, summary) => setSummaries((read) => ({ ...read, [id]: summary })),
+      () => live && workspace.userId === userId,
+    );
+    return () => {
+      live = false;
+    };
+  }, [workspace, userId, wantedIds, refreshes, finished]);
+  return summaries;
+}
+
+const formatDate = (iso: string) => new Intl.DateTimeFormat(formattingLocale(), { dateStyle: 'medium' }).format(new Date(iso));
+
+function ProjectFacts({ summary }: { summary: ProjectSummary | null | undefined }) {
+  if (summary === undefined) return <p className="project-card-facts">{msg('Loading…')}</p>;
+  if (summary === null) return <p className="project-card-facts">{msg('Its documents could not be read.')}</p>;
+  return (
+    <p className="project-card-facts">
+      <span>{msg('{count, plural, one {# document} other {# documents}}', { count: summary.documents })}</span>
+      {summary.latestRevisionAt && <span>{msg('Latest revision added {date}', { date: formatDate(summary.latestRevisionAt) })}</span>}
+    </p>
+  );
+}
+
+/** All the signed-in person's projects, in the main area. */
+export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverviewProps) {
+  const { list, listing, listError, offline } = useServerWorkspace(workspace);
+  const [creating, setCreating] = useState(false);
+  const cards = useRef<HTMLUListElement>(null);
+  const projects = list?.projects ?? [];
+  const summaries = useProjectSummaries(workspace, userId, projects.filter((p) => p.role).map((p) => p.id));
+
+  const onCardKey = (e: KeyboardEvent<HTMLUListElement>) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    const buttons = [...(cards.current?.querySelectorAll<HTMLButtonElement>('.project-card-open:not(:disabled)') ?? [])];
+    const at = buttons.indexOf(e.target as HTMLButtonElement);
+    const to = at < 0 ? null : movedFocus(e.key, at, buttons.length);
+    if (to === null) return;
+    e.preventDefault();
+    buttons[to]?.focus();
+  };
+
+  const card = (project: ServerProjectSummary) => {
+    const about = [project.number, project.description].filter(Boolean).join(' · ');
+    return (
+      <li key={project.id} className={project.role ? 'project-card' : 'project-card disabled'}>
+        <div className="project-card-title">
+          <h2>
+            <button
+              type="button"
+              className="project-card-open"
+              disabled={!project.role}
+              onClick={() => workspace.showView(projectView(project.id))}
+            >
+              {project.name}
+            </button>
+          </h2>
+          {project.role && <span className="connect-pill">{projectRoleLabel(project.role)}</span>}
+        </div>
+        {about && <p className="project-card-about">{about}</p>}
+        {project.role ? (
+          <ProjectFacts summary={summaries[project.id]} />
+        ) : (
+          <p className="project-card-facts">{msg('You are not a member of this project.')}</p>
+        )}
+      </li>
+    );
+  };
+
+  return (
+    <>
+      <header className="server-view-header">
+        <h1 id={headingId}>{msg('Projects')}</h1>
+        <div className="server-view-actions">
+          <button type="button" className="btn primary" aria-expanded={creating} disabled={!!offline} onClick={() => setCreating((v) => !v)}>
+            {msg('New project')}
+          </button>
+          <button type="button" className="btn" onClick={() => void workspace.refreshAll()}>
+            {msg('Refresh')}
+          </button>
+        </div>
+      </header>
+      {!!listError && (
+        <div className="connect-error" role="alert">
+          {describeListError(listError)}
+        </div>
+      )}
+      {creating && (
+        <div className="server-view-create">
+          <CreateProjectForm
+            client={workspace.client}
+            onCreated={(created) => {
+              setCreating(false);
+              workspace.showNewProject(userId, created.project.id);
+            }}
+            onCancel={() => setCreating(false)}
+          />
+        </div>
+      )}
+      {!list ? (
+        listing && <p className="connect-muted">{msg('Loading…')}</p>
+      ) : projects.length === 0 ? (
+        <p className="connect-muted">{msg('Projects and sessions assigned to your account will appear here.')}</p>
+      ) : (
+        <ul ref={cards} className="project-cards" aria-label={msg('All projects')} onKeyDown={onCardKey}>
+          {projects.map(card)}
+        </ul>
+      )}
+    </>
+  );
+}

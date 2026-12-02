@@ -108,6 +108,16 @@ contextBridge.exposeInMainWorld('redcolumn', {
   },
   microsoftAccount: (clientId: string) => call('auth:microsoft-account', clientId),
   signOut: (provider: 'microsoft') => call('auth:sign-out', provider),
+  servers: {
+    list: () => call('servers:list'),
+    add: (origin: string) => call('servers:add', origin),
+    remove: (origin: string) => call('servers:remove', origin),
+    select: (origin: string | null) => call('servers:select', origin),
+    signIn: (origin: string) => call('servers:sign-in', origin),
+    signOut: (origin: string) => call('servers:sign-out', origin),
+    accessToken: (origin: string, forceRefresh?: boolean) => call('servers:access-token', origin, forceRefresh === true),
+    reload: () => call('servers:reload'),
+  },
   assistantInfo: () => call('assistant:get'),
   setAssistantEnabled: (on: boolean) => call('assistant:set', on),
   onAssistantCall(cb: (call: { id: string; method: string; params: unknown }) => void) {
