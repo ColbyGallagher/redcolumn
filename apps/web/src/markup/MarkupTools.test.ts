@@ -2345,3 +2345,50 @@ test('undoLastPoint respects the preference when turned off, while Backspace sti
     await h.store.destroy();
   }
 });
+
+test('active layer is adopted by newly created markups across tool switches until cleared', async () => {
+  const h = await setup();
+  try {
+    // None active by default: new markups have no layer.
+    assert.equal(h.tools.getState().activeLayer, null);
+    h.tools.setTool('rect');
+    press(h.tools, [10, 10]);
+    move(h.tools, [60, 60]);
+    release(h.tools, [60, 60]);
+    assert.equal(h.store.all()[0]!.layer, undefined);
+
+    // Setting an active layer causes subsequent markups (across different tools) to adopt it.
+    h.tools.setActiveLayer('Electrical');
+    assert.equal(h.tools.getState().activeLayer, 'Electrical');
+    h.tools.setTool('rect');
+    press(h.tools, [80, 10]);
+    move(h.tools, [130, 60]);
+    release(h.tools, [130, 60]);
+    assert.equal(h.store.all().at(-1)!.layer, 'Electrical');
+
+    h.tools.setTool('line');
+    press(h.tools, [10, 100]);
+    move(h.tools, [100, 100]);
+    release(h.tools, [100, 100]);
+    assert.equal(h.store.all().at(-1)!.layer, 'Electrical');
+
+    // A tool-level override still wins for that tool; switching tools returns to the active layer.
+    h.tools.setTool('rect');
+    h.tools.setToolFields({ layer: 'Override' });
+    press(h.tools, [150, 10]);
+    move(h.tools, [200, 60]);
+    release(h.tools, [200, 60]);
+    assert.equal(h.store.all().at(-1)!.layer, 'Override');
+
+    // Clearing the active layer stops new markups from adopting it.
+    h.tools.setActiveLayer(null);
+    assert.equal(h.tools.getState().activeLayer, null);
+    h.tools.setTool('rect');
+    press(h.tools, [220, 10]);
+    move(h.tools, [270, 60]);
+    release(h.tools, [270, 60]);
+    assert.equal(h.store.all().at(-1)!.layer, undefined);
+  } finally {
+    await h.store.destroy();
+  }
+});
