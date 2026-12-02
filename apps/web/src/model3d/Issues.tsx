@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react';
 import { msg, msgc } from '@nb/i18n';
-import { MarkupStore } from '@nb/markup';
 import type { ModelControls, ModelState } from '@nb/model3d';
 import { unzipFiles, zipFiles } from '../documents/zip';
+import { editorContext } from '../markup/editorContext';
 import { affine, BCF_PRIORITIES, BCF_STATUSES, bcfFiles, dataUrlBytes, filterTopics, invertAffine, newTopic, readBcf, type BcfTopic, type IssueFilter } from './bcf';
 import { removeTopicMarkups } from './bcfSync';
 import { updateIssues } from './library';
@@ -43,7 +43,7 @@ export function Issues({ controls, state, fileHash, topics, sheets, onSaveFile, 
     const camera = controls.cameraPlace();
     if (!camera) return;
     const point = (await controls.selectionPlace()) ?? camera.target;
-    const topic = newTopic({ title: title.trim() || defaultIssueTitle(topics.length + 1), author: MarkupStore.author, point, camera, snapshot: controls.snapshot(SNAPSHOT_WIDTH) });
+    const topic = newTopic({ title: title.trim() || defaultIssueTitle(topics.length + 1), author: editorContext.actor.name, point, camera, snapshot: controls.snapshot(SNAPSHOT_WIDTH) });
     set((all) => [...all, topic]);
     setTitle('');
     setOpenId(topic.guid);
@@ -225,7 +225,7 @@ function IssueDetail({ topic: t, onEdit }: { topic: BcfTopic; onEdit: (patch: Pa
         onSubmit={(e) => {
           e.preventDefault();
           if (!comment.trim()) return;
-          onEdit({ comments: [...t.comments, { guid: crypto.randomUUID(), author: MarkupStore.author, date: new Date().toISOString(), text: comment.trim() }] });
+          onEdit({ comments: [...t.comments, { guid: crypto.randomUUID(), author: editorContext.actor.name, date: new Date().toISOString(), text: comment.trim() }] });
           setComment('');
         }}
       >

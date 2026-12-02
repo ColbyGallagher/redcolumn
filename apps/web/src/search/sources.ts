@@ -1,10 +1,12 @@
 import type { PdfDocument, DocumentInfo } from '@nb/pdf-core';
-import { boundsOf, MARKUP_LABELS, MarkupStore, type Markup } from '@nb/markup';
+import { boundsOf, MARKUP_LABELS, MarkupStore, type MarkupDocument, type Markup } from '@nb/markup';
 import type { PageText } from '@nb/sheets';
 import type { FormModel } from '../documents/forms';
 import { loadPageTexts, readForSearch } from '../sheets/indexer';
 import { readFile, type StoredFile } from '../storage/fileStore';
 import { searchIndex } from './index/client';
+import { editorContext } from '../markup/editorContext';
+import { isSynced } from '../review/facets';
 
 /** A piece of text on a page that is not the page's own text: a form field value or a markup's text. */
 export interface Labelled {
@@ -75,17 +77,19 @@ async function formOf(bytes: () => Promise<ArrayBuffer>): Promise<FormModel | nu
 }
 
 /** A document open in a tab: its live markups, its form as last read, and its cached text. */
-export function openSource(o: { file: StoredFile; doc: PdfDocument; store: MarkupStore }, form: FormModel | undefined, page?: number): SearchSource {
+export function openSource(o: { file: StoredFile; doc: PdfDocument; store: MarkupDocument }, form: FormModel | undefined, page?: number): SearchSource {
   const bytes = () => readFile(o.file.hash);
+  // A server document's text is not written to the search index on this device.
+  const indexed = !isSynced(o.store);
   return {
     id: o.file.id,
     name: o.file.name,
     ...(page !== undefined ? { page } : {}),
     // Kept by the hash of the contents read, as for a library document: an edit makes a new hash.
-    indexKey: o.file.hash,
+    ...(indexed ? { indexKey: o.file.hash } : {}),
     text: async (report) => {
       const pages = await loadPageTexts(bytes, o.store, (p) => report(p.done, p.total));
-      void searchIndex.put(o.file.hash, pages);
+      if (indexed) void searchIndex.put(o.file.hash, pages);
       return pages;
     },
     properties: async () => propertiesOf(await o.doc.info()),
@@ -106,7 +110,7 @@ export function librarySource(file: StoredFile): SearchSource {
     properties: async () => propertiesOf((await read()).info),
     fields: () => cachedFields(file.hash, bytes),
     markups: async () => {
-      const store = await MarkupStore.open(file.id);
+      const store = await MarkupStore.open(file.id, { context: editorContext });
       try {
         // The PDF's own markups were imported into the store when it was first opened.
         return markupsOf(store.all());

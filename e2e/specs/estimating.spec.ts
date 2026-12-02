@@ -1,4 +1,4 @@
-import { expect, test, type App } from '../support/app.ts';
+import { expect, openRibbonGroup, test, type App } from '../support/app.ts';
 import { PLAN, type Pt } from '../support/driver.ts';
 
 // Estimating: a catalog item, an assembly that prices from it with a variable and a Yes/No switch,
@@ -41,6 +41,7 @@ test.describe('estimating', () => {
 
     // takeoff.items: one catalog item, with its cost, waste and rounding.
     await openTab(app);
+    await openRibbonGroup(app, 'Estimating');
     for (const id of ['takeoff.items', 'takeoff.productLists', 'takeoff.templates', 'takeoff.saveTemplate']) await expect(button(app, id)).toBeVisible();
     await app.cmd('takeoff.items');
     const items = page.getByRole('dialog', { name: 'Items' });
@@ -122,6 +123,7 @@ test.describe('estimating', () => {
 
     // Takeoff › Templates arms the area tool with it; the next area gets the assembly and inputs.
     await openTab(app);
+    await openRibbonGroup(app, 'Estimating');
     await button(app, 'takeoff.templates').click();
     await page.getByRole('menuitem', { name: 'Lined wall, 3 layers' }).click();
     expect((await app.toolState()).tool).toBe('area');

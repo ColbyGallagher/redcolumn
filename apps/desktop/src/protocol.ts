@@ -2,6 +2,7 @@ import { app, net, protocol } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { rewriteIndexCsp } from './csp';
 
 /**
  * Registered before the app is ready. standard + secure makes app://redcolumn a real origin,
@@ -52,13 +53,33 @@ function fileFor(root: string, pathname: string): string | null {
 }
 
 /** Serves the built web app at app://redcolumn/. Missing files 404; there is no silent fallback. */
-export function registerAppProtocol() {
+export function registerAppProtocol(getServerOrigins: () => readonly string[] = () => []) {
   protocol.handle('app', async (request) => {
     const url = new URL(request.url);
     if (url.hostname !== 'redcolumn') return new Response('Not found', { status: 404 });
     const pathname = url.pathname === '/' ? '/index.html' : url.pathname;
     const file = pathname.startsWith(SEMANTIC) ? fileFor(semanticRoot(), pathname.slice(SEMANTIC.length)) : fileFor(webRoot(), pathname);
-    if (!file || !fs.existsSync(file) || !fs.statSync(file).isFile()) return new Response('Not found', { status: 404 });
+    if (!file) return new Response('Not found', { status: 404 });
+    if (pathname === '/index.html') {
+      let html: string;
+      try {
+        html = await fs.promises.readFile(file, 'utf8');
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        if (code === 'ENOENT' || code === 'EISDIR' || code === 'ENOTDIR') {
+          return new Response('Not found', { status: 404 });
+        }
+        throw err;
+      }
+      const rewritten = rewriteIndexCsp(html, getServerOrigins());
+      return withSecurityHeaders(
+        new Response(rewritten, {
+          status: 200,
+          headers: { 'content-type': 'text/html; charset=utf-8' },
+        }),
+      );
+    }
+    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return new Response('Not found', { status: 404 });
     return withSecurityHeaders(await net.fetch(pathToFileURL(file).href));
   });
 }

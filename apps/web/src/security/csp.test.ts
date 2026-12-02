@@ -39,3 +39,19 @@ test('no policy allows inline script or eval', () => {
     assert.deepEqual(directives(csp).get('base-uri'), ["'none'"]);
   }
 });
+
+test('appCsp adds validated server http(s) and ws(s) origins to connect-src', () => {
+  const csp = appCsp({
+    microsoft: false,
+    servers: ['https://review.example.com/', 'http://127.0.0.1:3000', 'http://insecure.example.com'],
+  });
+  const connect = directives(csp).get('connect-src')!;
+  assert.deepEqual(connect, [
+    "'self'",
+    'https://raw.githubusercontent.com',
+    'https://review.example.com',
+    'wss://review.example.com',
+    'http://127.0.0.1:3000',
+    'ws://127.0.0.1:3000',
+  ]);
+});

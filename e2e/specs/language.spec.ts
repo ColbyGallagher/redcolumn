@@ -78,6 +78,16 @@ test.describe('ribbon in the accented pseudo-locale', () => {
       const items = await app.page.locator('.ribbon .rb-items .rb-label').allInnerTexts();
       buttons += items.length;
       untranslated.push(...items.filter((i) => /[A-Za-z]{2}/.test(i) && !/^\[\[/.test(i.trim())).map((i) => `${name} › ${i}`));
+      // Also inspect buttons inside groups folded by responsive ribbon collapse.
+      const toggles = app.page.locator('.ribbon .rb-group[data-ribbon-collapsed="true"] .rb-group-toggle');
+      const count = await toggles.count();
+      for (let i = 0; i < count; i++) {
+        await toggles.nth(i).click();
+        const flyoutItems = await app.page.locator('.rb-group-flyout .rb-items .rb-label').allInnerTexts();
+        buttons += flyoutItems.length;
+        untranslated.push(...flyoutItems.filter((l) => /[A-Za-z]{2}/.test(l) && !/^\[\[/.test(l.trim())).map((l) => `${name} › ${l}`));
+        await app.page.keyboard.press('Escape');
+      }
     }
     expect(groups).toBeGreaterThan(40);
     expect(buttons).toBeGreaterThan(150);

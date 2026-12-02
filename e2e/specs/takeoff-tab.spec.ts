@@ -1,4 +1,4 @@
-import { expect, test, type App } from '../support/app.ts';
+import { expect, openRibbonGroup, test, type App } from '../support/app.ts';
 import { PLAN, type Pt } from '../support/driver.ts';
 
 // The Takeoff ribbon tab: an estimator's workspace made of commands that exist elsewhere, plus
@@ -40,9 +40,22 @@ test.describe('takeoff tab', () => {
     expect(tabs.indexOf('Takeoff')).toBe(tabs.indexOf('Measure') + 1);
     await openTab(app);
     for (const group of ['Setup', 'Measure', 'Assembly', 'Manual', 'Slope', 'Estimating', 'Auto Count', 'Output']) await expect(ribbon(app).getByRole('group', { name: group, exact: true })).toBeVisible();
-    for (const id of ['calibrate', 'length', 'polylength', 'area', 'count', 'visualSearch']) await expect(tool(app, id)).toBeVisible();
-    for (const id of ['document.scaleRegions', 'document.scaleReview', 'document.labelRegions', 'batch.pageLabels', 'tool.cutout', 'tools.nextMeasure', 'takeoff.manual', 'takeoff.hip', 'takeoff.valley', 'tools.assemblies', 'tools.quantities', 'tools.takeoffReview', 'takeoff.items', 'takeoff.productLists', 'takeoff.templates', 'takeoff.saveTemplate', 'takeoff.syncExcel', 'tools.columns'])
+    for (const id of ['calibrate', 'length', 'polylength', 'area', 'count']) await expect(tool(app, id)).toBeVisible();
+    await openRibbonGroup(app, 'Auto Count');
+    await expect(tool(app, 'visualSearch')).toBeVisible();
+    const takeoffGroupFor = (id: string) =>
+      id === 'takeoff.hip' || id === 'takeoff.valley'
+        ? 'Slope'
+        : id === 'takeoff.syncExcel' || id === 'tools.columns'
+          ? 'Output'
+          : id.startsWith('tools.') || id.startsWith('takeoff.')
+            ? id === 'takeoff.manual' ? 'Manual' : id === 'tools.nextMeasure' ? null : 'Estimating'
+            : null;
+    for (const id of ['document.scaleRegions', 'document.scaleReview', 'document.labelRegions', 'batch.pageLabels', 'tool.cutout', 'tools.nextMeasure', 'takeoff.manual', 'takeoff.hip', 'takeoff.valley', 'tools.assemblies', 'tools.quantities', 'tools.takeoffReview', 'takeoff.items', 'takeoff.productLists', 'takeoff.templates', 'takeoff.saveTemplate', 'takeoff.syncExcel', 'tools.columns']) {
+      const g = takeoffGroupFor(id);
+      if (g) await openRibbonGroup(app, g);
       await expect(button(app, id)).toBeVisible();
+    }
 
     // Nothing in the group scrolls: it spreads out instead.
     const clipped = await ribbon(app).locator('.rb-group').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1).length);
@@ -88,6 +101,7 @@ test.describe('takeoff tab', () => {
 
   test('takeoff.hip and takeoff.valley arm Polylength at the Slope group pitch', async ({ app }) => {
     await openTab(app);
+    await openRibbonGroup(app, 'Slope');
     const slope = ribbon(app).getByRole('group', { name: 'Slope', exact: true });
     await slope.getByLabel('Takeoff slope kind').selectOption('pitch');
     await slope.getByLabel('Takeoff slope', { exact: true }).fill('6');
@@ -102,6 +116,7 @@ test.describe('takeoff tab', () => {
     expect((await app.markups())[0]!.measurement).toBe(`21'-2 9/16"`);
 
     await openTab(app);
+    await openRibbonGroup(app, 'Slope');
     await button(app, 'takeoff.valley').click();
     expect((await app.command('takeoff.valley')).checked).toBe(true);
     await app.clicks([[300, 500], [500, 500]], 'enter');
@@ -115,6 +130,7 @@ test.describe('takeoff tab', () => {
     await app.tool('select');
     await app.page.evaluate((id) => window.__nb.tools.select([id]), area!.id);
     await openTab(app);
+    await openRibbonGroup(app, 'Slope');
     const slope = ribbon(app).getByRole('group', { name: 'Slope', exact: true });
     await slope.getByLabel('Takeoff slope kind').selectOption('degrees');
     await slope.getByLabel('Takeoff slope', { exact: true }).fill('45');
@@ -126,6 +142,7 @@ test.describe('takeoff tab', () => {
     await app.page.evaluate(() => window.__nb.tools.select([]));
     await app.tool('length');
     await openTab(app);
+    await openRibbonGroup(app, 'Slope');
     await slope.getByLabel('Takeoff slope kind').selectOption('ratio');
     await slope.getByLabel('Rise').fill('1');
     await slope.getByLabel('Rise').press('Enter');
@@ -248,6 +265,7 @@ test.describe('takeoff tab', () => {
 
   test('takeoff.syncExcel opens the Excel sync dialog', async ({ app }) => {
     await openTab(app);
+    await openRibbonGroup(app, 'Output');
     await button(app, 'takeoff.syncExcel').click();
     await expect(app.page.getByRole('dialog', { name: 'Sync markups to Excel' })).toBeVisible();
   });

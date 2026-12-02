@@ -191,3 +191,28 @@ test('policy file locations', () => {
   assert.equal(policyFilePath('darwin'), '/Library/Application Support/redcolumn/policy.json');
   assert.equal(policyFilePath('linux'), '/etc/redcolumn/policy.json');
 });
+
+test('PresetServers and AllowedServers parse from JSON and registry and intersect on merge', () => {
+  const fromJson = parsePolicyJson(
+    'policy.json',
+    JSON.stringify({
+      PresetServers: ['https://review-a.example.com/', 'http://insecure.example.com', 'http://127.0.0.1:3000'],
+      AllowedServers: ['https://review-a.example.com', 'https://review-b.example.com'],
+    }),
+  );
+  assert.deepEqual(fromJson.presetServers, ['https://review-a.example.com', 'http://127.0.0.1:3000']);
+  assert.deepEqual(fromJson.allowedServers, ['https://review-a.example.com', 'https://review-b.example.com']);
+  assert.equal(fromJson.problems.length, 1);
+
+  const fromReg = parsePolicyRegistry('HKLM', {
+    values: new Map(),
+    list: null,
+    presetServers: [{ type: 'string', value: 'https://review-b.example.com' }],
+    allowedServers: [{ type: 'string', value: 'https://review-b.example.com' }],
+  });
+
+  // Most restrictive wins: AllowedServers intersects across sources, and PresetServers is filtered to allowed.
+  const merged = mergePolicy([fromJson, fromReg]);
+  assert.deepEqual(merged.allowedServers, ['https://review-b.example.com']);
+  assert.deepEqual(merged.presetServers, ['https://review-b.example.com']);
+});

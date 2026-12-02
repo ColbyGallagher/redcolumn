@@ -1,0 +1,194 @@
+import { msg } from '@nb/i18n';
+import { useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Dialog } from '../components/sessions/SessionDialogs';
+import type { ServerUser } from '../connect/client';
+import type { ServerModeConfig } from '../connect/config';
+import '../connect/connect.css';
+import type { RegisterTemplate } from '../sheetsync/register';
+import type { RevisionTarget } from './documentsApi';
+import type { OpenLocalDocument } from './localImport';
+import { ProjectDocumentsPanel } from './ProjectDocumentsPanel';
+import { ProjectMembersPanel, projectRoleLabel } from './ProjectMembersPanel';
+import { ProjectRegisterPanel } from './ProjectRegisterPanel';
+import { describeListError, sessionStateLabel, viewTitle } from './serverText';
+import { OVERVIEW, projectView } from './serverViews';
+import type { ServerWorkspace } from './serverWorkspace';
+import { useServerWorkspace } from './useServerWorkspace';
+import './review.css';
+
+export interface ProjectHomeProps {
+  config: ServerModeConfig;
+  workspace: ServerWorkspace;
+  /** Who is signed in. Mount with a key naming them and the project: what is read here is theirs. */
+  user: ServerUser;
+  projectId: string;
+  /** The tab ids of the open documents, whose revisions are marked. */
+  tabbedFileIds: readonly string[];
+  /** Open local documents available to import with their live markups. */
+  openLocalDocuments?: readonly OpenLocalDocument[];
+  /** Opens a server document's revision in the viewer. */
+  onOpenRevision: (target: RevisionTarget) => Promise<void> | void;
+  /** User-saved register templates for Excel register export. */
+  registerTemplates?: readonly RegisterTemplate[];
+  /** The id for the view's heading, which names it. */
+  headingId: string;
+}
+
+/** One project's home in the main area: its documents and revisions, live register, review sessions and members. */
+export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds, openLocalDocuments = [], onOpenRevision, registerTemplates = [], headingId }: ProjectHomeProps) {
+  const { list, listing, listError, offline } = useServerWorkspace(workspace);
+  const [membersOpen, setMembersOpen] = useState(false);
+  const [accessError, setAccessError] = useState<string | null>(null);
+  const [section, setSection] = useState<'documents' | 'register'>('documents');
+  const found = list?.projects.find((p) => p.id === projectId);
+  // A server admin is listed projects they are not on; those have no documents or member pages.
+  const project = found?.role ? found : null;
+  const sessions = list?.sessions.filter((s) => s.projectId === projectId) ?? [];
+  const about = project ? [project.number, project.description].filter(Boolean).join(' · ') : '';
+  const refresh = () => {
+    setAccessError(null);
+    void workspace.refreshAll();
+  };
+
+  return (
+    <>
+      <nav className="server-view-back" aria-label={msg('Back')}>
+        <button type="button" className="link" onClick={() => workspace.showView(OVERVIEW)}>
+          {msg('All projects')}
+        </button>
+      </nav>
+      <header className="server-view-header">
+        <div>
+          <h1 id={headingId}>{viewTitle(projectView(projectId), list?.projects)}</h1>
+          {about && <p className="connect-muted server-view-about">{about}</p>}
+        </div>
+        <div className="server-view-actions">
+          {project?.role && <span className="connect-pill">{projectRoleLabel(project.role)}</span>}
+          {project?.role === 'project_admin' && (
+            <button
+              type="button"
+              className="btn"
+              aria-haspopup="dialog"
+              disabled={!!offline}
+              onClick={() => {
+                setAccessError(null);
+                setMembersOpen(true);
+              }}
+            >
+              {msg('Members')}
+            </button>
+          )}
+          <button type="button" className="btn" onClick={refresh}>
+            {msg('Refresh')}
+          </button>
+        </div>
+      </header>
+      {!!listError && (
+        <div className="connect-error" role="alert">
+          {describeListError(listError)}
+        </div>
+      )}
+      {accessError && (
+        <div className="connect-error" role="alert">
+          {accessError}
+        </div>
+      )}
+      {!project ? (
+        // Until the list has arrived, or while it is read again, the project may yet be in it.
+        listing ? (
+          <p className="connect-muted">{msg('Loading…')}</p>
+        ) : (
+          list && (
+            <p className="connect-muted">
+              {found ? msg('You are not a member of this project.') : msg('Project not found or you no longer have access.')}
+            </p>
+          )
+        )
+      ) : (
+        <>
+          <div className="server-project-tabs" role="tablist" aria-label={msg('Project sections')}>
+            <button
+              type="button"
+              role="tab"
+              className={section === 'documents' ? 'server-project-tab is-active' : 'server-project-tab'}
+              aria-selected={section === 'documents'}
+              onClick={() => setSection('documents')}
+            >
+              {msg('Documents')}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              className={section === 'register' ? 'server-project-tab is-active' : 'server-project-tab'}
+              aria-selected={section === 'register'}
+              onClick={() => setSection('register')}
+            >
+              {msg('Register')}
+            </button>
+          </div>
+          {section === 'register' ? (
+            <section className="server-view-section">
+              <h2>{msg('Comment register')}</h2>
+              <ProjectRegisterPanel
+                key={project.id}
+                workspace={workspace}
+                project={project}
+                registerTemplates={registerTemplates}
+                onOpenRevision={onOpenRevision}
+              />
+            </section>
+          ) : (
+            <>
+              <section className="server-view-section">
+                <h2>{msg('Documents')}</h2>
+                <ProjectDocumentsPanel
+                  workspace={workspace}
+                  project={project}
+                  tabbedFileIds={tabbedFileIds}
+                  openLocalDocuments={openLocalDocuments}
+                  onOpenRevision={onOpenRevision}
+                />
+              </section>
+              <section className="server-view-section server-sessions">
+                <h2>{msg('Review sessions')}</h2>
+                {sessions.length === 0 ? (
+                  <p className="connect-muted">{msg('No review sessions yet.')}</p>
+                ) : (
+                  <ul aria-label={msg('Review sessions in {name}', { name: project.name })}>
+                    {sessions.map((s) => (
+                      <li key={s.id}>
+                        <span className="rc-name" title={s.name}>
+                          {s.name}
+                        </span>
+                        <span className="connect-pill">{sessionStateLabel(s.state)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            </>
+          )}
+        </>
+      )}
+      {membersOpen &&
+        project &&
+        createPortal(
+          <Dialog title={msg('Members')} className="wide server-members-dialog" onClose={() => setMembersOpen(false)}>
+            <ProjectMembersPanel
+              client={workspace.client}
+              project={project}
+              currentUserId={user.id}
+              serverOrigin={config.origin}
+              onProjectAccessLost={(message) => {
+                setMembersOpen(false);
+                setAccessError(message ?? null);
+                void workspace.refresh();
+              }}
+            />
+          </Dialog>,
+          document.body,
+        )}
+    </>
+  );
+}

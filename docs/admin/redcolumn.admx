@@ -45,5 +45,19 @@
         <list id="DisabledFeaturesList" key="SOFTWARE\Policies\redcolumn\DisabledFeatures" valuePrefix="" />
       </elements>
     </policy>
+    <policy name="PresetServers" class="Machine" displayName="$(string.PresetServers)" explainText="$(string.PresetServers_Help)" presentation="$(presentation.PresetServers)" key="SOFTWARE\Policies\redcolumn\PresetServers">
+      <parentCategory ref="redcolumn" />
+      <supportedOn ref="windows:SUPPORTED_Windows7" />
+      <elements>
+        <list id="PresetServersList" key="SOFTWARE\Policies\redcolumn\PresetServers" valuePrefix="" />
+      </elements>
+    </policy>
+    <policy name="AllowedServers" class="Machine" displayName="$(string.AllowedServers)" explainText="$(string.AllowedServers_Help)" presentation="$(presentation.AllowedServers)" key="SOFTWARE\Policies\redcolumn\AllowedServers">
+      <parentCategory ref="redcolumn" />
+      <supportedOn ref="windows:SUPPORTED_Windows7" />
+      <elements>
+        <list id="AllowedServersList" key="SOFTWARE\Policies\redcolumn\AllowedServers" valuePrefix="" />
+      </elements>
+    </policy>
   </policies>
 </policyDefinitions>

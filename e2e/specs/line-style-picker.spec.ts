@@ -1,4 +1,4 @@
-import { expect, test, type App } from '../support/app.ts';
+import { expect, openRibbonGroup, test, type App } from '../support/app.ts';
 import type { Pt } from '../support/driver.ts';
 
 // The Line style picker: a listbox whose options are drawn beside their names. Its keys belong to it,
@@ -93,6 +93,7 @@ test.describe('line style picker', () => {
       store.update(id, { style: { ...store.get(id).style, dashArray: [1.11, 2.22, 3.33, 4.44, 5.55, 6.66, 7.77] } });
       window.__nb.tools.select([id]);
     }, m!.id);
+    await openRibbonGroup(app, 'Line');
     await expect(picker(app)).toContainText('Custom (1.11');
     const fit = await app.page.evaluate(() => {
       const button = document.querySelector<HTMLElement>('.ribbon .ls-select')!;

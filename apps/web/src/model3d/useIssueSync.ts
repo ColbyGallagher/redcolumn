@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { MarkupStore } from '@nb/markup';
+import { editorContext } from '../markup/editorContext';
 import { syncTopic, type SyncSheet } from './bcfSync';
 import { subscribeModelLibrary, updateModelLibrary } from './library';
 
@@ -24,7 +24,7 @@ export function useIssueSync(modelHashes: readonly string[], sheets: readonly Sy
         for (const hash of hashes.split('|')) {
           const list = issues[hash];
           if (!list?.length) continue;
-          const next = list.map((t) => syncTopic(t, now, MarkupStore.author));
+          const next = list.map((t) => syncTopic(t, now, editorContext.actor.name));
           if (next.some((t, i) => t !== list[i])) issues = { ...issues, [hash]: next };
         }
         return issues === lib.issues ? lib : { ...lib, issues };

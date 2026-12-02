@@ -1,6 +1,7 @@
 import { msg } from '@nb/i18n';
 import { lazy } from '../i18n/lazy';
-import { Children, createContext, Fragment, isValidElement, useContext, useEffect, useReducer, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { Children, createContext, Fragment, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { clampFlyoutPosition, computeCollapsedGroups, DEFAULT_COLLAPSED_GROUP_WIDTH, type GroupMetric } from './ribbonCollapse';
 import type { ModelAction, ModelViewEntry, ViewDirection } from '@nb/model3d';
 import { DIRECTIONS as MODEL_DIRECTIONS } from '../commands/model3dCommands';
 import { createPortal } from 'react-dom';
@@ -67,7 +68,7 @@ function ModelViewPicker({ model }: { model: RibbonProps['model3d'] }) {
 const BOX_ICON = 'M3 5l5-2.5L13 5v6l-5 2.5L3 11zM3 5l5 2.5L13 5M8 7.5v6';
 
 /** Icons for the commands the ribbon shows (tools use their toolbar icons). */
-const ICONS: Record<string, ReactNode> = {
+export const RIBBON_ICONS: Record<string, ReactNode> = {
   'model3d.orbit': ic('M8 2.5a5.5 5.5 0 1 1-5.4 4.4M2.6 6.9 1.5 4.5M2.6 6.9l2.5-.6', <circle cx="8" cy="8" r="1.6" />),
   'model3d.firstPerson': ic('M8 2a1.6 1.6 0 1 0 0 3.2A1.6 1.6 0 1 0 8 2zM5 14.5l1-6h4l1 6M5.5 9.5 3.5 7.5M10.5 9.5l2-2'),
   'model3d.plan': ic('M2 2.5h12v11H2zM2 8h6V2.5M8 8v5.5'),
@@ -284,6 +285,8 @@ const ICONS: Record<string, ReactNode> = {
   'diagram.addLeft': ic('M10 5h4.5v6H10zM10 8H6M7.5 6.3 5.8 8l1.7 1.7', <rect x="1.5" y="5" width="3.5" height="6" rx="0.6" strokeDasharray="1.5 1.2" />),
 };
 
+const ICONS = RIBBON_ICONS;
+
 // Bulk jobs share their single-document command's icon.
 Object.assign(ICONS, {
   'document.bulkInsertPages': MENU_ICONS.pageInsert,
@@ -310,13 +313,15 @@ Object.assign(ICONS, {
 /** Each tool's toolbar icon. */
 const TOOL_ICON = new Map<Tool, ReactNode>([...MARKUP_TOOLS, ...MEASURE_TOOLS].map((t) => [t.tool, t.icon]));
 
-type TabId = 'home' | 'markup' | 'measure' | 'takeoff' | 'diagram' | 'modify' | 'document' | 'bulk' | 'view' | 'format' | '3d';
+type TabId = 'home' | 'markup' | 'measure' | 'takeoff' | 'diagram' | 'modify' | 'document' | 'bulk' | 'view' | 'format' | 'markupModify' | '3d';
 
 /**
- * The contextual tab, as Excel's Table Design: it appears at the end of the tabs while the tool or
- * the selection has style controls to show, and is where a markup's properties are edited.
+ * The contextual tabs, as Excel's Table Design: Markup Format appears while a styled tool or
+ * selection has style controls to show; Markup Modify appears alongside it while markups are
+ * selected and have applicable Modify commands.
  */
 const FORMAT_TAB: { id: TabId; label: string } = { id: 'format', get label() { return msg('Markup Format'); } };
+const MARKUP_MODIFY_TAB: { id: TabId; label: string } = { id: 'markupModify', get label() { return msg('Markup Modify'); } };
 
 /** The 3D view's tab (issue #191): there while a 3D model is the tab in front, and brought forward when one comes to the front. */
 const MODEL_TAB: { id: TabId; label: string } = { id: '3d', get label() { return msg('3D'); } };
@@ -334,7 +339,6 @@ const TABS: { id: TabId; label: string }[] = [
 ];
 
 const TAB_KEY = 'rc.ribbonTab';
-const FORMAT_MODIFY_KEY = 'rc.formatModifyOpen';
 
 function savedTab(): TabId {
   try {
@@ -344,15 +348,6 @@ function savedTab(): TabId {
     /* storage off limits: start on Home */
   }
   return 'home';
-}
-
-function savedFormatModify(): boolean {
-  try {
-    return localStorage.getItem(FORMAT_MODIFY_KEY) === '1';
-  } catch {
-    /* storage off limits: start collapsed */
-    return false;
-  }
 }
 
 interface FormatModifyItem {
@@ -485,7 +480,73 @@ const FORMAT_MODIFY_GROUPS: readonly FormatModifyGroup[] = [
 /** Commands that still make sense when every selected markup is locked. */
 const LOCKED_MODIFY_COMMANDS = new Set(['edit.lock', 'edit.copyBase', 'edit.hide', 'edit.editAction']);
 
-const MODIFY_TOGGLE_ICON = ic('M10.5 2a3 3 0 0 0-3.7 3.7L2 10.5 4.5 13l4.8-4.8A3 3 0 0 0 13 4.5l-2 2-1.5-1.5 2-2z');
+/** Fallback icon for a collapsed ribbon group that does not specify one. */
+const DEFAULT_GROUP_ICON = ic('M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM9 9h5v5H9z');
+
+/** Representative icon for each ribbon group when collapsed into a dropdown button. */
+const GROUP_ICONS: Record<string, ReactNode> = {
+  Navigate: ICONS['model3d.orbit'],
+  Views: ICONS['model3d.view.iso'],
+  Section: ICONS['model3d.sectionBox'],
+  Select: ICONS['edit.selectAll'],
+  Show: ICONS['model3d.ghost'],
+  Measure: ICONS['model3d.measureLength'],
+  Clipboard: ICONS['edit.paste'],
+  History: ICONS['edit.undo'],
+  'Quick Tools': TOOL_ICON.get('pen'),
+  Edit: ICONS['edit.delete'],
+  Markup: ICONS['edit.editText'],
+  'Units & Scale': ICONS['document.scaleRegions'],
+  Properties: MENU_ICONS.properties,
+  'Smart Fill': TOOL_ICON.get('dynamicFill'),
+  Geometry: ICONS['edit.scale'],
+  Line: TOOL_ICON.get('line'),
+  Fill: TOOL_ICON.get('rect'),
+  Hatch: ICONS['view.grid'],
+  Arrows: TOOL_ICON.get('arrow'),
+  Cloud: TOOL_ICON.get('cloud'),
+  Count: TOOL_ICON.get('count'),
+  Text: TOOL_ICON.get('text'),
+  Scale: TOOL_ICON.get('calibrate'),
+  Setup: TOOL_ICON.get('calibrate'),
+  Assembly: ICONS['tools.assemblies'],
+  Manual: ICONS['takeoff.manual'],
+  Slope: ICONS['takeoff.hip'],
+  Estimating: ICONS['tools.quantities'],
+  'Auto Count': TOOL_ICON.get('visualSearch'),
+  Output: ICONS['takeoff.syncExcel'],
+  Shapes: ICONS['diagram.process'],
+  Connect: ICONS['tool.connector'],
+  'Add Step': ICONS['diagram.addBelow'],
+  Page: ICONS['document.insertBlank'],
+  Transform: ICONS['edit.move'],
+  'Edit Geometry': ICONS['edit.offset'],
+  Picture: ICONS['edit.adjustImage'],
+  Convert: ICONS['edit.join'],
+  Pattern: ICONS['edit.arrayPolar'],
+  Arrange: ICONS['edit.bringToFront'],
+  Align: ICONS['edit.alignLeft'],
+  Group: ICONS['edit.group'],
+  'PDF Content': ICONS['edit.editText'],
+  Remove: ICONS['edit.delete'],
+  Pages: ICONS['document.insertPages'],
+  Labels: ICONS['document.numberPages'],
+  Standards: ICONS['document.drawingStandards'],
+  Process: ICONS['document.ocr'],
+  Compare: ICONS['document.compare'],
+  Protect: ICONS['document.security'],
+  Forms: ICONS['tools.formField'],
+  'Combine & Compare': ICONS['file.combine'],
+  'Headers & Stamps': ICONS['batch.headerFooter'],
+  Redact: ICONS['tools.bulkRedact'],
+  Sign: ICONS['batch.sign'],
+  Zoom: ICONS['view.fitPage'],
+  'Page Layout': ICONS['view.singlePage'],
+  Split: ICONS['view.split'],
+  'Snap & Grid': ICONS['view.grid'],
+  Display: ICONS['view.darkPages'],
+  Panels: ICONS['window.panels'],
+};
 
 export interface RibbonProps {
   /** Every command by id: the ribbon's buttons run them and show their enabled and checked state. */
@@ -497,6 +558,8 @@ export interface RibbonProps {
   onCollapsedChange: (collapsed: boolean) => void;
   /** The display options menu (ribbon, tabs only, simplified). */
   displayMenu: ReactNode;
+  /** Tabs left out for the document in front. */
+  hiddenTabs?: readonly string[];
   /** A 3D model is in front: its storey plans and elevations, and how to open one (null: no model in front). */
   model3d?: { views: readonly ModelViewEntry[]; openView: string | null; run: (a: ModelAction) => void } | null;
 }
@@ -662,19 +725,153 @@ function ToolBtn({ tool, size = 'small' }: { tool: Tool; size?: Size }) {
 /** The tab whose groups are being drawn: with a group's name it is the key Customize Ribbon stores. */
 const TabCtx = createContext<TabId>('home');
 
+/** Which groups on the active tab are currently collapsed into dropdown buttons, and which flyout is open. */
+interface CollapseContextValue {
+  collapsedGroups: ReadonlySet<string>;
+  openGroupId: string | null;
+  setOpenGroupId: (id: string | null) => void;
+}
+const CollapseCtx = createContext<CollapseContextValue>({
+  collapsedGroups: new Set(),
+  openGroupId: null,
+  setOpenGroupId: () => {},
+});
+
+/** Selector for popovers that escape the ribbon/flyout via portal; clicks in them keep the flyout open. */
+const POPOVER_SELECTOR = '.menu-drop, .stamp-menu, .hatch-pop, .color-pop, .combo-list, .ls-list, .font-picker-pop, .rb-asm-pop, .rb-group-flyout';
+
+/** Floating panel showing a collapsed ribbon group's controls, clamped to the viewport. */
+function GroupFlyout({
+  anchorRef,
+  label,
+  wide,
+  hideLabel,
+  onClose,
+  children,
+}: {
+  anchorRef: React.RefObject<HTMLButtonElement | null>;
+  label: string;
+  wide?: boolean;
+  hideLabel?: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const parentCtx = useContext(Ctx);
+  const flyoutRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const place = () => {
+      const btn = anchorRef.current;
+      const box = flyoutRef.current;
+      if (!btn || !box) return;
+      const r = btn.getBoundingClientRect();
+      setPos(clampFlyoutPosition({ left: r.left, bottom: r.bottom }, box.offsetWidth, window.innerWidth));
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [anchorRef]);
+
+  useEffect(() => {
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Element;
+      if (flyoutRef.current?.contains(t) || anchorRef.current?.contains(t) || t.closest?.(POPOVER_SELECTOR)) return;
+      onClose();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [anchorRef, onClose]);
+
+  const nestedCtx: RibbonContext = {
+    ...parentCtx,
+    done: () => {
+      onClose();
+      parentCtx.done();
+    },
+  };
+
+  return createPortal(
+    <Ctx.Provider value={nestedCtx}>
+      <div
+        ref={flyoutRef}
+        className="ribbon rb-group-flyout"
+        role="dialog"
+        aria-label={label}
+        style={pos ? { left: pos.left, top: pos.top } : { left: -9999, top: -9999 }}
+      >
+        <div className={`rb-group${wide ? ' wide' : ''}${hideLabel ? ' no-label' : ''}`} role="group" aria-label={label}>
+          <div className="rb-items">{children}</div>
+          {!hideLabel && <div className="rb-group-label">{label}</div>}
+        </div>
+      </div>
+    </Ctx.Provider>,
+    document.body,
+  );
+}
+
 /** `id` is the group's English name, so the stored choice survives a change of interface language. */
 const groupKey = (tab: TabId, id: string) => `${tab}/${id}`;
 
 /** `id` is the English name (the key Customize Ribbon stores); `label` is shown. */
-function Group({ id, label, children, wide, hideLabel }: { id: string; label: string; children: ReactNode; wide?: boolean; hideLabel?: boolean }) {
+function Group({ id, label, children, wide, hideLabel, icon, collapsible = true }: { id: string; label: string; children: ReactNode; wide?: boolean; hideLabel?: boolean; icon?: ReactNode; collapsible?: boolean }) {
   const tab = useContext(TabCtx);
   const { hiddenRibbonGroups } = useSettings();
+  const { collapsedGroups, openGroupId, setOpenGroupId } = useContext(CollapseCtx);
+  const btnRef = useRef<HTMLButtonElement>(null);
+
   if (hiddenRibbonGroups.includes(groupKey(tab, id))) return null;
+
+  const isCollapsed = collapsible && collapsedGroups.has(id);
+  const isOpen = isCollapsed && openGroupId === id;
+
+  if (isCollapsed) {
+    const resolvedIcon = icon ?? GROUP_ICONS[id] ?? DEFAULT_GROUP_ICON;
+    return (
+      <div className="rb-group rb-group-collapsed" data-ribbon-group={id} data-ribbon-collapsed="true" role={isOpen ? undefined : 'group'} aria-label={isOpen ? undefined : label}>
+        <div className="rb-items">
+          <button
+            ref={btnRef}
+            type="button"
+            className={`btn tool rb-btn large rb-group-toggle${isOpen ? ' active' : ''}`}
+            aria-haspopup="true"
+            aria-expanded={isOpen}
+            aria-label={label}
+            title={label}
+            onClick={() => setOpenGroupId(isOpen ? null : id)}
+          >
+            <span className="rb-icon">{resolvedIcon}</span>
+            <span className="rb-group-caret" aria-hidden="true">▾</span>
+          </button>
+        </div>
+        <div className="rb-group-label">{label}</div>
+        {isOpen && (
+          <GroupFlyout anchorRef={btnRef} label={label} wide={wide} hideLabel={hideLabel} onClose={() => setOpenGroupId(null)}>
+            {children}
+          </GroupFlyout>
+        )}
+      </div>
+    );
+  }
+
   return (
-  <div className={`rb-group${wide ? ' wide' : ''}${hideLabel ? ' no-label' : ''}`} role="group" aria-label={label}>
-    <div className="rb-items">{children}</div>
-    {!hideLabel && <div className="rb-group-label">{label}</div>}
-  </div>
+    <div
+      className={`rb-group${wide ? ' wide' : ''}${hideLabel ? ' no-label' : ''}`}
+      data-ribbon-group={id}
+      data-ribbon-collapsible={collapsible ? undefined : 'false'}
+      role="group"
+      aria-label={label}
+    >
+      <div className="rb-items">{children}</div>
+      {!hideLabel && <div className="rb-group-label">{label}</div>}
+    </div>
   );
 }
 
@@ -1036,7 +1233,7 @@ function UnitsScale({ scale, disabled, onPreset, onCustom, onUnitsChanged }: Uni
  * Buttons come from the command table, so they disable themselves when what is selected cannot
  * take them (Explode with a text box selected, Fillet with a cloud).
  */
-export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displayMenu, model3d }: RibbonProps) {
+export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displayMenu, hiddenTabs, model3d }: RibbonProps) {
   const [baseTab, setBaseTab] = useState<TabId>(savedTab);
   // Whether the contextual tab is the one showing (picked, or switched to by a selection); it is never remembered, and gives way when it goes.
   const [follow, dispatch] = useReducer(followFormat, FOLLOW_START);
@@ -1045,28 +1242,57 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
   const [pressed, setPressed] = useState(false);
   // With the ribbon collapsed, the tab whose commands are dropped down (none: just the tabs).
   const [dropped, setDropped] = useState(false);
-  const [formatModifyOpen, setFormatModifyOpen] = useState<boolean>(savedFormatModify);
   const [customizing, setCustomizing] = useState(false);
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   // The tabs sit in the menu bar's row, beside the redcolumn menu; without one they head the ribbon.
   const slot = useMenubarSlot();
+  const { hiddenRibbonGroups } = useSettings();
 
-  // The contextual tab is there while there is anything to format: a styled tool, or a selection of one markup type.
+  /** Applicable Modify groups for the currently selected markup(s), shown on the contextual Markup Modify tab. */
+  const markupModifyGroups = (() => {
+    const sel = toolbar.selection?.markups;
+    if (!sel?.length) return [];
+    const allLocked = sel.every((m) => m.locked);
+    return FORMAT_MODIFY_GROUPS.map((g) => ({
+      ...g,
+      items: g.items.filter((item) => {
+        if (allLocked && !LOCKED_MODIFY_COMMANDS.has(item.id)) return false;
+        const c = commands.get(item.id);
+        return !!c && !c.managed && c.enabled;
+      }),
+    })).filter((g) => g.items.length > 0);
+  })();
+
+  // The contextual tabs: Markup Format while there is anything to format; Markup Modify while markups are selected.
   const contextual = !!(toolbar.styleType || toolbar.textType || toolbar.cloudBubble || toolbar.geometry || toolbar.selection);
+  const hasMarkupModify = markupModifyGroups.length > 0;
   const modelInFront = !!model3d;
   // Whether the 3D tab is the one showing: it comes forward with a model and gives way when the model goes.
   const [on3d, setOn3d] = useState(modelInFront);
   useEffect(() => setOn3d(modelInFront), [modelInFront]);
-  const tabs = [...TABS, ...(contextual ? [FORMAT_TAB] : []), ...(modelInFront ? [MODEL_TAB] : [])];
-  const tab: TabId = modelInFront && on3d ? '3d' : onFormat && contextual ? 'format' : baseTab;
+  // Whether the Markup Modify contextual tab is showing: stays active while markups remain selected, gives way when selection clears.
+  const [onMarkupModify, setOnMarkupModify] = useState(false);
+  useEffect(() => {
+    if (!hasMarkupModify) setOnMarkupModify(false);
+  }, [hasMarkupModify]);
+
+  const tabs = [
+    ...TABS,
+    ...(contextual ? [FORMAT_TAB] : []),
+    ...(hasMarkupModify ? [MARKUP_MODIFY_TAB] : []),
+    ...(modelInFront ? [MODEL_TAB] : []),
+  ].filter((t) => !hiddenTabs?.includes(t.id));
+  const tab: TabId = modelInFront && on3d ? '3d' : onMarkupModify && hasMarkupModify ? 'markupModify' : onFormat && contextual ? 'format' : hiddenTabs?.includes(baseTab) ? 'home' : baseTab;
 
   const pick = (id: TabId) => {
     setOn3d(id === '3d');
+    setOnMarkupModify(id === 'markupModify');
     if (id === '3d') return;
     dispatch({ type: 'pick', format: id === 'format' });
-    if (id === 'format') return;
+    if (id === 'format' || id === 'markupModify') return;
     setBaseTab(id);
     try {
       localStorage.setItem(TAB_KEY, id);
@@ -1117,8 +1343,8 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
     if (!dropped) return;
     const close = (e: MouseEvent) => {
       const t = e.target as Element;
-      // Stamp, hatch, style and combo menus pop out of the ribbon; clicks in them keep it open.
-      if (root.current?.contains(t) || tabsRef.current?.contains(t) || t.closest?.('.stamp-menu, .hatch-pop, .color-pop, .combo-list, .ls-list, .font-picker-pop, .rb-asm-pop')) return;
+      // Stamp, hatch, style, combo menus and collapsed group flyouts pop out of the ribbon; clicks in them keep it open.
+      if (root.current?.contains(t) || tabsRef.current?.contains(t) || t.closest?.(POPOVER_SELECTOR)) return;
       setDropped(false);
     };
     const onKey = (e: KeyboardEvent) => {
@@ -1137,96 +1363,93 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
     if (collapsed) setDropped(false);
   };
 
-  const toggleFormatModify = () => {
-    setFormatModifyOpen((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem(FORMAT_MODIFY_KEY, next ? '1' : '0');
-      } catch {
-        /* storage off limits: lasts for this session */
-      }
+  // Responsive group collapse (Microsoft Office style): measure groups and collapse from right to left so no horizontal scroll is needed.
+  const showBody = !collapsed || dropped;
+  const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(() => new Set());
+  const [openGroupId, setOpenGroupId] = useState<string | null>(null);
+  const expandedWidthsRef = useRef<Map<string, number>>(new Map());
+  const collapsedWidthsRef = useRef<Map<string, number>>(new Map());
+  const lastLayoutKeyRef = useRef<string>('');
+  const layoutKey = `${tab}|${selectionKey}|${toolbar.styleType ?? ''}|${toolbar.textType ?? ''}|${toolbar.unitsScale ? 'u' : ''}|${hiddenRibbonGroups.join(',')}`;
+
+  const recomputeCollapse = useCallback(() => {
+    const bodyEl = bodyRef.current;
+    if (!bodyEl) return;
+    const cs = getComputedStyle(bodyEl);
+    const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+    const collapseBtn = bodyEl.querySelector<HTMLElement>('.rb-collapse');
+    const reserve = collapseBtn ? collapseBtn.offsetWidth + 8 : 0;
+    const available = bodyEl.clientWidth - padX - reserve;
+    if (available <= 0) return;
+
+    const groupEls = Array.from(bodyEl.querySelectorAll<HTMLElement>(':scope > .rb-group[data-ribbon-group]'));
+    if (!groupEls.length) {
+      setCollapsedGroups((prev) => (prev.size ? new Set() : prev));
+      return;
+    }
+
+    const metrics: GroupMetric[] = [];
+    for (const el of groupEls) {
+      const gid = el.dataset.ribbonGroup!;
+      const isCol = el.dataset.ribbonCollapsed === 'true';
+      const w = el.offsetWidth;
+      if (!isCol && w > 0) expandedWidthsRef.current.set(gid, w);
+      else if (isCol && w > 0) collapsedWidthsRef.current.set(gid, w);
+      metrics.push({
+        id: gid,
+        expandedWidth: expandedWidthsRef.current.get(gid) ?? w,
+        collapsedWidth: collapsedWidthsRef.current.get(gid) ?? DEFAULT_COLLAPSED_GROUP_WIDTH,
+        collapsible: el.dataset.ribbonCollapsible !== 'false',
+      });
+    }
+
+    const next = computeCollapsedGroups(metrics, available);
+    setCollapsedGroups((prev) => {
+      if (prev.size === next.size && [...prev].every((k) => next.has(k))) return prev;
       return next;
     });
-  };
+  }, []);
 
-  /**
-   * Applicable Modify tools for the currently selected markup(s) on the Markup Format tab.
-   * Collapsed by default (remembered in localStorage), and only commands enabled for the selection appear.
-   */
-  const formatModify = (() => {
-    const sel = toolbar.selection?.markups;
-    if (!sel?.length) return null;
-    const allLocked = sel.every((m) => m.locked);
-    const groups = FORMAT_MODIFY_GROUPS.map((g) => ({
-      ...g,
-      items: g.items.filter((item) => {
-        if (allLocked && !LOCKED_MODIFY_COMMANDS.has(item.id)) return false;
-        const c = commands.get(item.id);
-        return !!c && !c.managed && c.enabled;
-      }),
-    })).filter((g) => g.items.length > 0);
-    if (!groups.length) return null;
-    return (
-      <div className={`rb-format-modify${formatModifyOpen ? ' open' : ''}`}>
-        <div className="rb-group rb-modify-toggle-group" role="group" aria-label={msg('Modify tools')}>
-          <div className="rb-items">
-            <button
-              type="button"
-              className={`btn tool rb-btn large rb-modify-toggle${formatModifyOpen ? ' active' : ''}`}
-              aria-expanded={formatModifyOpen}
-              title={formatModifyOpen ? msg('Collapse Modify tools') : msg('Expand Modify tools for the selected markup')}
-              onClick={toggleFormatModify}
-            >
-              <span className="rb-icon">{MODIFY_TOGGLE_ICON}</span>
-              <span className="rb-label">{formatModifyOpen ? msg('◂ Modify') : msg('Modify ▸')}</span>
-            </button>
-          </div>
-          <div className="rb-group-label">{msg('Modify')}</div>
-        </div>
-        {formatModifyOpen &&
-          groups.map((g) => {
-            if (g.iconGrid && g.items.length > 3) {
-              return (
-                <Group key={g.id} id={g.id} label={g.label}>
-                  <div className="rb-icon-grid">
-                    {g.items.map((item) => (
-                      <Cmd key={item.id} id={item.id} label={item.label} />
-                    ))}
-                  </div>
-                </Group>
-              );
-            }
-            const first = g.items[0];
-            const hasLarge = first?.size === 'large';
-            const rest = hasLarge ? g.items.slice(1) : g.items;
-            return (
-              <Group key={g.id} id={g.id} label={g.label}>
-                {hasLarge && <Cmd id={first.id} size="large" label={first.label} />}
-                {Array.from({ length: Math.ceil(rest.length / 3) }, (_, i) => (
-                  <Stack key={i}>
-                    {rest.slice(i * 3, i * 3 + 3).map((item) => (
-                      <Cmd key={item.id} id={item.id} label={item.label} />
-                    ))}
-                  </Stack>
-                ))}
-              </Group>
-            );
-          })}
-      </div>
-    );
-  })();
+  useLayoutEffect(() => {
+    if (!showBody) return;
+    if (lastLayoutKeyRef.current !== layoutKey) {
+      lastLayoutKeyRef.current = layoutKey;
+      expandedWidthsRef.current.clear();
+      collapsedWidthsRef.current.clear();
+      setOpenGroupId(null);
+      if (collapsedGroups.size > 0) {
+        setCollapsedGroups(new Set());
+        return;
+      }
+    }
+    recomputeCollapse();
+  }, [layoutKey, showBody, collapsedGroups, recomputeCollapse]);
+
+  useEffect(() => {
+    if (!showBody || !bodyRef.current || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => recomputeCollapse());
+    ro.observe(bodyRef.current);
+    return () => ro.disconnect();
+  }, [showBody, recomputeCollapse]);
 
   const properties = (
-    <Group id="Properties" label={msg('Properties')} wide hideLabel>
-      <div className="rb-props">
-        <StyleControls {...toolbar} />
-      </div>
-    </Group>
+    <StyleControls
+      {...toolbar}
+      renderCluster={({ id, label, kind, children }) => (
+        <Group key={id} id={id} label={label} wide>
+          <div className="rb-props">
+            <div className="prop-cluster" data-cluster={kind}>
+              <div className="prop-cluster-items">{children}</div>
+            </div>
+          </div>
+        </Group>
+      )}
+    />
   );
 
   const toolGroups = (groups: typeof MARKUP_GROUPS) =>
     groups.map((g) => (
-      <Group key={g.id} id={g.id} label={g.label}>
+      <Group key={g.id} id={g.id} label={g.label} icon={g.tools[0] ? TOOL_ICON.get(g.tools[0].tool) : undefined}>
         {Array.from({ length: Math.ceil(g.tools.length / 3) }, (_, i) => (
           <Stack key={i}>
             {g.tools.slice(i * 3, i * 3 + 3).map(({ tool }) => (
@@ -1379,7 +1602,39 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
               </Group>
             )}
             {properties}
-            {formatModify}
+          </>
+        );
+      case 'markupModify':
+        return (
+          <>
+            {markupModifyGroups.map((g) => {
+              if (g.iconGrid && g.items.length > 3) {
+                return (
+                  <Group key={g.id} id={g.id} label={g.label}>
+                    <div className="rb-icon-grid">
+                      {g.items.map((item) => (
+                        <Cmd key={item.id} id={item.id} label={item.label} />
+                      ))}
+                    </div>
+                  </Group>
+                );
+              }
+              const first = g.items[0];
+              const hasLarge = first?.size === 'large';
+              const rest = hasLarge ? g.items.slice(1) : g.items;
+              return (
+                <Group key={g.id} id={g.id} label={g.label}>
+                  {hasLarge && <Cmd id={first.id} size="large" label={first.label} />}
+                  {Array.from({ length: Math.ceil(rest.length / 3) }, (_, i) => (
+                    <Stack key={i}>
+                      {rest.slice(i * 3, i * 3 + 3).map((item) => (
+                        <Cmd key={item.id} id={item.id} label={item.label} />
+                      ))}
+                    </Stack>
+                  ))}
+                </Group>
+              );
+            })}
           </>
         );
       case 'measure':
@@ -1868,7 +2123,6 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
     tabsRef.current?.querySelector<HTMLButtonElement>(`[data-ribbon-tab="${next.id}"]`)?.focus();
   };
 
-  const showBody = !collapsed || dropped;
   const tabStrip = (
     <div className="rb-tabs" ref={tabsRef} role="tablist" aria-label={msg('Ribbon')} onKeyDown={onTabKey}>
       {tabs.map((t) => (
@@ -1876,7 +2130,7 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
           key={t.id}
           type="button"
           role="tab"
-          className={`rb-tab${t.id === 'modify' ? ' modify' : ''}${t.id === 'format' || t.id === '3d' ? ' contextual' : ''}`}
+          className={`rb-tab${t.id === 'modify' ? ' modify' : ''}${t.id === 'format' || t.id === 'markupModify' || t.id === '3d' ? ' contextual' : ''}`}
           data-ribbon-tab={t.id}
           aria-selected={tab === t.id && showBody}
           tabIndex={tab === t.id ? 0 : -1}
@@ -1904,6 +2158,7 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
   return (
     <Ctx.Provider value={{ commands, toolbar, done }}>
     <TabCtx.Provider value={tab}>
+    <CollapseCtx.Provider value={{ collapsedGroups, openGroupId, setOpenGroupId }}>
     <div
       className={`ribbon${collapsed ? ' collapsed' : ''}${slot ? ' tabs-up' : ''}`}
       ref={root}
@@ -1922,7 +2177,7 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
     >
       {slot ? createPortal(tabStrip, slot) : tabStrip}
       {showBody && (
-        <div className="rb-body" role="tabpanel" aria-label={tabs.find((t) => t.id === tab)!.label}>
+        <div ref={bodyRef} className="rb-body" role="tabpanel" aria-label={tabs.find((t) => t.id === tab)!.label}>
           {body(tab)}
           <span className="grow" />
           {!collapsed && (
@@ -1940,6 +2195,7 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
       {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
       {customizing && <RibbonCustomizer tabs={TABS.map((t) => ({ id: t.id, label: t.label, groups: groupNames(body(t.id)) }))} onClose={() => setCustomizing(false)} />}
     </div>
+    </CollapseCtx.Provider>
     </TabCtx.Provider>
     </Ctx.Provider>
   );

@@ -287,6 +287,8 @@ export interface CommandActions {
 /** The state commands depend on. */
 export interface CommandState {
   hasDocument: boolean;
+  /** A view that is not a document is in front, which Close closes. */
+  viewInFront?: boolean;
   /** The document can take markup edits (it is open and not read-only). */
   editable: boolean;
   /** Pages can be changed now (open, not busy, not a shared collaboration document). */
@@ -403,6 +405,7 @@ export type PanelId =
   | 'bookmarks'
   | 'toolchest'
   | 'properties'
+  | 'modify'
   | 'layers'
   | 'measurements'
   | 'spaces'
@@ -425,6 +428,8 @@ export type PanelId =
 /** Every command, in menu order within each category. */
 export function buildCommands(a: CommandActions, s: CommandState): Command[] {
   const doc = s.hasDocument;
+  /** A split can be closed with a view in front, though one cannot be started from it. */
+  const unsplitsView = s.split && !!s.viewInFront;
   const sel = s.selectionCount > 0;
   // Locked markups in the selection are skipped, not a reason to refuse.
   const nudgeable = sel && s.editable;
@@ -446,8 +451,8 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('file.newFromTemplate', 'File', msg('New PDF from Template…'), a.newFromTemplate, s.templateCount > 0),
     cmd('file.open', 'File', msg('Open…'), a.open),
     cmd('file.combine', 'File', msg('Combine…'), a.combine),
-    cmd('file.close', 'File', msg('Close'), a.close, doc || !!s.modelOpen),
-    cmd('file.closeAll', 'File', msg('Close All'), a.closeAll, doc || !!s.modelOpen),
+    cmd('file.close', 'File', msg('Close'), a.close, doc || !!s.viewInFront || !!s.modelOpen),
+    cmd('file.closeAll', 'File', msg('Close All'), a.closeAll, doc || !!s.viewInFront || !!s.modelOpen),
     cmd('tab.reopenClosed', 'File', msg('Reopen Closed Tab'), a.reopenClosedTab, !!s.hasClosedTabs),
     cmd('file.save', 'File', msg('Save'), a.save, doc && s.canSaveCopy),
     cmd('file.saveAs', 'File', msg('Save As…'), a.saveAs, doc && s.canSaveCopy),
@@ -550,8 +555,8 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('view.coverPage', 'View', msg('Show Cover Page in Side-by-Side'), () => a.spread(s.columns, !s.cover, s.continuous), doc, s.cover),
     cmd('view.rotateClockwise', 'View', msg('Rotate View Clockwise'), () => a.rotateView(1), doc),
     cmd('view.rotateCounterclockwise', 'View', msg('Rotate View Counterclockwise'), () => a.rotateView(-1), doc),
-    cmd('view.split', 'View', msg('Split Vertical'), s.split && !s.splitHorizontal ? a.unsplit : a.split, doc, s.split && !s.splitHorizontal),
-    cmd('view.splitHorizontal', 'View', msg('Split Horizontal'), s.split && s.splitHorizontal ? a.unsplit : a.splitHorizontal, doc, s.split && s.splitHorizontal),
+    cmd('view.split', 'View', msg('Split Vertical'), s.split && !s.splitHorizontal ? a.unsplit : a.split, doc || unsplitsView, s.split && !s.splitHorizontal),
+    cmd('view.splitHorizontal', 'View', msg('Split Horizontal'), s.split && s.splitHorizontal ? a.unsplit : a.splitHorizontal, doc || unsplitsView, s.split && s.splitHorizontal),
     cmd('view.syncDocument', 'View', msg('Synchronise Document'), () => a.sync(s.sync === 'document' ? null : 'document'), s.split, s.sync === 'document'),
     cmd('view.syncPage', 'View', msg('Synchronise Page'), () => a.sync(s.sync === 'page' ? null : 'page'), s.split, s.sync === 'page'),
     cmd('view.switchPanes', 'View', msg('Switch Split Panes'), a.switchPanes, s.split && !s.mirrored),
@@ -711,6 +716,7 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('window.bookmarks', 'Window', msg('Bookmarks'), () => a.focusPanel('bookmarks'), true, sidePanelOpen('bookmarks')),
     cmd('window.toolchest', 'Window', msg('Tool Library'), () => a.focusPanel('toolchest'), true, sidePanelOpen('toolchest')),
     cmd('window.properties', 'Window', msg('Properties'), () => a.focusPanel('properties'), true, sidePanelOpen('properties')),
+    cmd('window.modify', 'Window', msg('Modify'), () => a.focusPanel('modify'), true, sidePanelOpen('modify')),
     cmd('window.layers', 'Window', msg('Layers'), () => a.focusPanel('layers'), true, sidePanelOpen('layers')),
     cmd('window.measurements', 'Window', msg('Measurements'), () => a.focusPanel('measurements'), true, sidePanelOpen('measurements')),
     cmd('window.spaces', 'Window', msg('Spaces'), () => a.focusPanel('spaces'), true, sidePanelOpen('spaces')),
