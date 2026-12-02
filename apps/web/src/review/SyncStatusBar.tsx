@@ -1,5 +1,6 @@
 import { msg } from '@nb/i18n';
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import type { FetchLike } from './documentsApi';
 import { HistoryPanel } from './HistoryPanel';
 import { InboxPanel } from './InboxPanel';
 import type { ReviewDocument } from './ReviewDocument';
@@ -12,12 +13,14 @@ export interface SyncStatusBarProps {
   pageIndex: number;
   /** The one markup selected, whose history can be shown alone. */
   selectedMarkupId?: string | null;
-  /** Exports the open server document as a Bluebeam-compatible PDF with projected markups. */
-  onExportBluebeamPdf?: () => Promise<void> | void;
+  /** Authenticated server fetch for History requests in desktop mode. */
+  fetchImpl?: FetchLike;
+  /** Exports the open server document as an annotated PDF with projected markups. */
+  onExportAnnotatedPdf?: () => Promise<void> | void;
 }
 
 /** Whether changes are saved on the server, who else is here, and anything that was not saved. */
-export function SyncStatusBar({ doc, pageIndex, selectedMarkupId = null, onExportBluebeamPdf }: SyncStatusBarProps) {
+export function SyncStatusBar({ doc, pageIndex, selectedMarkupId = null, fetchImpl, onExportAnnotatedPdf }: SyncStatusBarProps) {
   useSyncExternalStore(
     (listener) => doc.subscribeStatus(listener),
     () => doc.statusVersion,
@@ -57,15 +60,15 @@ export function SyncStatusBar({ doc, pageIndex, selectedMarkupId = null, onExpor
         <button type="button" className="btn small sync-history-toggle" aria-expanded={showHistory} onClick={() => setShowHistory((v) => !v)}>
           {msg('History')}
         </button>
-        {onExportBluebeamPdf && (
+        {onExportAnnotatedPdf && (
           <button
             type="button"
             className="btn small"
             disabled={exportingPdf}
-            title={msg('Export Bluebeam-compatible PDF with markups')}
+            title={msg('Export PDF with markups')}
             onClick={() => {
               setExportingPdf(true);
-              void Promise.resolve(onExportBluebeamPdf()).finally(() => setExportingPdf(false));
+              void Promise.resolve(onExportAnnotatedPdf()).finally(() => setExportingPdf(false));
             }}
           >
             {exportingPdf ? msg('Exporting…') : msg('Export PDF')}
@@ -92,7 +95,7 @@ export function SyncStatusBar({ doc, pageIndex, selectedMarkupId = null, onExpor
         </p>
       )}
       {showRejected && inbox.length > 0 && <InboxPanel doc={doc} entries={inbox} />}
-      {showHistory && <HistoryPanel doc={doc} markupId={selectedMarkupId} />}
+      {showHistory && <HistoryPanel doc={doc} markupId={selectedMarkupId} fetchImpl={fetchImpl} />}
       {doc.problem && (
         <div className="sync-problem" role="alert">
           <span>{doc.problem}</span>

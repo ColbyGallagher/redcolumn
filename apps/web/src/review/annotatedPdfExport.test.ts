@@ -3,12 +3,12 @@ import test from 'node:test';
 import type { Markup, MarkupStatusDef } from '@nb/markup';
 import { PDFArray, PDFDict, PDFDocument, PDFName } from 'pdf-lib';
 import {
-  bluebeamExportFileName,
-  exportProjectedBluebeamPdf,
-  exportServerRevisionBluebeamPdf,
+  annotatedPdfExportFileName,
+  exportProjectedPdf,
+  exportServerRevisionAnnotatedPdf,
   ISSUE_NUMBER_COLUMN_ID,
-  projectMarkupsForBluebeamExport,
-} from './bluebeamExport.ts';
+  projectMarkupsForPdfExport,
+} from './annotatedPdfExport.ts';
 import type { RevisionSnapshotInfo } from './registerApi.ts';
 
 const STATUS_DEFS: MarkupStatusDef[] = [
@@ -53,11 +53,11 @@ function sampleMarkups(): Markup[] {
   ];
 }
 
-test('projectMarkupsForBluebeamExport enriches clones without mutating inputs', () => {
+test('projectMarkupsForPdfExport enriches clones without mutating inputs', () => {
   const original = sampleMarkups();
   const snapshotBefore = JSON.stringify(original);
 
-  const projected = projectMarkupsForBluebeamExport(original, { statuses: STATUS_DEFS });
+  const projected = projectMarkupsForPdfExport(original, { statuses: STATUS_DEFS });
 
   // Original array and objects are completely untouched.
   assert.equal(JSON.stringify(original), snapshotBefore);
@@ -84,18 +84,18 @@ test('projectMarkupsForBluebeamExport enriches clones without mutating inputs', 
   );
 });
 
-test('projectMarkupsForBluebeamExport omits Issue No column when no markup is numbered', () => {
+test('projectMarkupsForPdfExport omits Issue No column when no markup is numbered', () => {
   const unnumbered = sampleMarkups().map(({ seq: _seq, ...rest }) => rest);
-  const projected = projectMarkupsForBluebeamExport(unnumbered, { statuses: STATUS_DEFS });
+  const projected = projectMarkupsForPdfExport(unnumbered, { statuses: STATUS_DEFS });
   assert.equal(projected.columns.length, 0);
   assert.equal(projected.markups[0]!.fields, undefined);
 });
 
-test('exportProjectedBluebeamPdf writes Bluebeam annotations, replies, states, checkmark, and custom columns', async () => {
+test('exportProjectedPdf writes PDF annotations, replies, states, checkmark, and custom columns', async () => {
   const basePdf = await blankPdfBytes();
   const markups = sampleMarkups();
 
-  const out = await exportProjectedBluebeamPdf(basePdf, markups, {
+  const out = await exportProjectedPdf(basePdf, markups, {
     statuses: STATUS_DEFS,
     pageLabels: ['C101'],
   });
@@ -107,12 +107,12 @@ test('exportProjectedBluebeamPdf writes Bluebeam annotations, replies, states, c
   // 1 cloud markup + 2 replies + 1 status state + 1 checkmark state = 5 annotations.
   assert.ok(annots.size() >= 5, `expected at least 5 annotations, got ${annots.size()}`);
 
-  // Bluebeam custom columns written in catalog (/BSIAnnotColumns).
+  // Custom columns written in catalog (/BSIAnnotColumns).
   const cols = loaded.catalog.lookup(PDFName.of('BSIAnnotColumns'));
   assert.ok(cols instanceof PDFArray || cols instanceof PDFDict, 'expected /BSIAnnotColumns in catalog');
 });
 
-test('exportServerRevisionBluebeamPdf fetches snapshot + PDF and exports projected markups', async () => {
+test('exportServerRevisionAnnotatedPdf fetches snapshot + PDF and exports projected markups', async () => {
   const basePdf = await blankPdfBytes();
   const snapshot: RevisionSnapshotInfo = {
     project: { id: 'proj-1', name: 'Kestrel Road' },
@@ -232,17 +232,17 @@ test('exportServerRevisionBluebeamPdf fetches snapshot + PDF and exports project
     return new Response('not found', { status: 404 });
   };
 
-  const result = await exportServerRevisionBluebeamPdf(
+  const result = await exportServerRevisionAnnotatedPdf(
     { projectId: 'proj-1', documentId: 'doc-1', revisionId: 'rev-1' },
     fetchMock,
   );
-  assert.equal(result.filename, 'KR-C-101 Rev A (Bluebeam).pdf');
+  assert.equal(result.filename, 'KR-C-101 Rev A.pdf');
   const loaded = await PDFDocument.load(result.bytes);
   const annots = loaded.getPage(0).node.lookupMaybe(PDFName.of('Annots'), PDFArray);
   assert.ok(annots && annots.size() >= 4, 'expected projected markup, reply, status, and checkmark annotations');
 });
 
-test('bluebeamExportFileName formats and sanitizes document names', () => {
-  assert.equal(bluebeamExportFileName('KR-C-101.pdf', 'General Arrangement', 'B'), 'KR-C-101 Rev B (Bluebeam).pdf');
-  assert.equal(bluebeamExportFileName('', 'Drainage / Plan', 'A'), 'Drainage _ Plan Rev A (Bluebeam).pdf');
+test('annotatedPdfExportFileName formats and sanitizes document names', () => {
+  assert.equal(annotatedPdfExportFileName('KR-C-101.pdf', 'General Arrangement', 'B'), 'KR-C-101 Rev B.pdf');
+  assert.equal(annotatedPdfExportFileName('', 'Drainage / Plan', 'A'), 'Drainage _ Plan Rev A.pdf');
 });

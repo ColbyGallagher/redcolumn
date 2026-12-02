@@ -1,5 +1,6 @@
 import { msg } from '@nb/i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { FetchLike } from './documentsApi';
 import { getHistory } from './historyApi';
 import { appendOlder, mergeNewest, resumeOlder, type HistoryView } from './historyPages';
 import { historyLines } from './historyText';
@@ -10,12 +11,14 @@ export interface HistoryPanelProps {
   doc: ReviewDocument;
   /** The markup in front of the person, when there is one: its history can be shown alone. */
   markupId: string | null;
+  /** Authenticated server fetch (required in desktop mode where the page origin is `app://redcolumn`). */
+  fetchImpl?: FetchLike;
 }
 
 const time = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
 
 /** What happened to the document and its issues, newest first, as the server lists it for this person. */
-export function HistoryPanel({ doc, markupId }: HistoryPanelProps) {
+export function HistoryPanel({ doc, markupId, fetchImpl }: HistoryPanelProps) {
   const [onlyThis, setOnlyThis] = useState(false);
   const [view, setShown] = useState<HistoryView | null>(null);
   const [older, setOlder] = useState(false);
@@ -44,7 +47,7 @@ export function HistoryPanel({ doc, markupId }: HistoryPanelProps) {
     setOlderFailed(false);
     const load = () => {
       const asked = ++latest.current;
-      getHistory({ projectId, documentId }, scope).then(
+      getHistory({ projectId, documentId }, scope, fetchImpl).then(
         (page) => {
           if (!current || asked !== latest.current) return;
           // The newest page goes on top of the older pages already loaded, which stay.
@@ -73,7 +76,7 @@ export function HistoryPanel({ doc, markupId }: HistoryPanelProps) {
       stop();
       stopStatus();
     };
-  }, [doc, projectId, documentId, scope]);
+  }, [doc, projectId, documentId, scope, fetchImpl]);
 
   // The older page is joined to what is shown. If its cursor no longer opens (the server was restarted),
   // the way on is found again from the newest page, keeping everything shown; only if that fails too is it said.
@@ -93,9 +96,9 @@ export function HistoryPanel({ doc, markupId }: HistoryPanelProps) {
       setOlderFailed(true);
     };
     setOlder(true);
-    getHistory({ projectId, documentId }, scope, undefined, now.next).then(
+    getHistory({ projectId, documentId }, scope, fetchImpl, now.next).then(
       (page) => asked === epoch.current && shown.current && done(appendOlder(shown.current, page)),
-      () => resumeOlder((before) => getHistory({ projectId, documentId }, scope, undefined, before), shown.current ?? now).then(done, failedOlder),
+      () => resumeOlder((before) => getHistory({ projectId, documentId }, scope, fetchImpl, before), shown.current ?? now).then(done, failedOlder),
     );
   };
 
