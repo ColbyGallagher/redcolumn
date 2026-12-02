@@ -11,6 +11,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
+    version: '0.1.25',
+    date: '2026-12-03',
+    items: [
+      'Review platform: self-hosted review server with live sync, project registers, desktop sign-in, local import, and annotated PDF export',
+      'Markup Modify contextual tab, responsive ribbon collapse, and Modify side panel',
+      'Cloud & Cloud+: line style selector and polygon/leader improvements',
+      'Drawing: press Ctrl+Z while drawing to remove the last point',
+      'Layers: double-click a layer to set it active for new markups',
+      'Tabs and File Access: cleaner tab filenames and an Open Files list in File Access',
+      'Tool Library: renaming a tool now updates its subject',
+      'Groups: Align, Distribute, and Match Size keep grouped markups intact',
+    ],
+  },
+  {
     version: '0.1.24',
     date: '2026-11-28',
     items: [
