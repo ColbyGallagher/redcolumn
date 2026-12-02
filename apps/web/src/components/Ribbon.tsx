@@ -497,6 +497,8 @@ export interface RibbonProps {
   onCollapsedChange: (collapsed: boolean) => void;
   /** The display options menu (ribbon, tabs only, simplified). */
   displayMenu: ReactNode;
+  /** Tabs left out for the document in front. */
+  hiddenTabs?: readonly string[];
   /** A 3D model is in front: its storey plans and elevations, and how to open one (null: no model in front). */
   model3d?: { views: readonly ModelViewEntry[]; openView: string | null; run: (a: ModelAction) => void } | null;
 }
@@ -1036,7 +1038,7 @@ function UnitsScale({ scale, disabled, onPreset, onCustom, onUnitsChanged }: Uni
  * Buttons come from the command table, so they disable themselves when what is selected cannot
  * take them (Explode with a text box selected, Fillet with a cloud).
  */
-export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displayMenu, model3d }: RibbonProps) {
+export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displayMenu, hiddenTabs, model3d }: RibbonProps) {
   const [baseTab, setBaseTab] = useState<TabId>(savedTab);
   // Whether the contextual tab is the one showing (picked, or switched to by a selection); it is never remembered, and gives way when it goes.
   const [follow, dispatch] = useReducer(followFormat, FOLLOW_START);
@@ -1059,8 +1061,10 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
   // Whether the 3D tab is the one showing: it comes forward with a model and gives way when the model goes.
   const [on3d, setOn3d] = useState(modelInFront);
   useEffect(() => setOn3d(modelInFront), [modelInFront]);
-  const tabs = [...TABS, ...(contextual ? [FORMAT_TAB] : []), ...(modelInFront ? [MODEL_TAB] : [])];
-  const tab: TabId = modelInFront && on3d ? '3d' : onFormat && contextual ? 'format' : baseTab;
+  const tabs = [...TABS, ...(contextual ? [FORMAT_TAB] : []), ...(modelInFront ? [MODEL_TAB] : [])].filter(
+    (t) => !hiddenTabs?.includes(t.id),
+  );
+  const tab: TabId = modelInFront && on3d ? '3d' : onFormat && contextual ? 'format' : hiddenTabs?.includes(baseTab) ? 'home' : baseTab;
 
   const pick = (id: TabId) => {
     setOn3d(id === '3d');

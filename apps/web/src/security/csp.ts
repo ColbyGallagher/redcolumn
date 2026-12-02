@@ -8,6 +8,48 @@
 export interface CspOptions {
   /** Microsoft sign-in and OneDrive are configured (VITE_MICROSOFT_CLIENT_ID). */
   microsoft: boolean;
+  /** Configured redcolumn review server origins (desktop app). */
+  servers?: readonly string[];
+}
+
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/**
+ * Validates and expands review server origins into `connect-src` entries (both `http(s):` and
+ * matching `ws(s):` origins). Only `https:` origins and loopback `http:` origins are accepted.
+ */
+export function serverConnectSources(servers?: readonly string[]): string[] {
+  if (!servers || servers.length === 0) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of servers) {
+    if (typeof raw !== 'string') continue;
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    let parsed: URL;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      continue;
+    }
+    if (parsed.username !== '' || parsed.password !== '') continue;
+    if (parsed.protocol === 'https:') {
+      // Allowed for any host.
+    } else if (parsed.protocol === 'http:' && LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase())) {
+      // Plain HTTP is allowed only for local loopback development.
+    } else {
+      continue;
+    }
+    const httpOrigin = parsed.origin;
+    const wsOrigin = `${parsed.protocol === 'https:' ? 'wss:' : 'ws:'}//${parsed.host}`;
+    for (const source of [httpOrigin, wsOrigin]) {
+      if (!seen.has(source)) {
+        seen.add(source);
+        out.push(source);
+      }
+    }
+  }
+  return out;
 }
 
 /** The community library's list and packs (Tools › Takeoff › Browse Library), fetched only when asked for. */
@@ -29,14 +71,15 @@ function join(directives: [string, string[]][]): string {
 }
 
 /** The policy for the app itself (index.html). */
-export function appCsp({ microsoft }: CspOptions): string {
+export function appCsp({ microsoft, servers }: CspOptions): string {
+  const serverSources = serverConnectSources(servers);
   return join([
     ['default-src', ["'self'"]],
     // PDFium and Tesseract compile WebAssembly; nothing uses eval or new Function.
     ['script-src', ["'self'", "'wasm-unsafe-eval'"]],
     // Tesseract starts its worker from a blob: URL it makes itself.
     ['worker-src', ["'self'", 'blob:']],
-    ['connect-src', ["'self'", ...LIBRARY_CONNECT, ...(microsoft ? MICROSOFT_CONNECT : [])]],
+    ['connect-src', ["'self'", ...LIBRARY_CONNECT, ...(microsoft ? MICROSOFT_CONNECT : []), ...serverSources]],
     ['frame-src', ["'none'"]],
     ['img-src', ["'self'", 'blob:', 'data:']],
     ['style-src', ["'self'"]],

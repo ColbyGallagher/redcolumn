@@ -2,7 +2,7 @@ import { msg, msgParts } from '@nb/i18n';
 import { markupName } from '../i18n/names';
 import { keyed } from '../i18n/keyed';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { isAiDraft, isMeasureKind, measureKindOf, isTextType, labelPatch, markupLabel, MARKUP_LABELS, measureProps, threadReplies, withoutReply, type Assembly, type ColumnSet, type CustomColumn, type Markup, type MarkupStore, type Reply } from '@nb/markup';
+import { isAiDraft, isMeasureKind, measureKindOf, isTextType, labelPatch, markupLabel, MARKUP_LABELS, measureProps, threadReplies, withoutReply, type Assembly, type ColumnSet, type CustomColumn, type Markup, type MarkupDocument, type Reply } from '@nb/markup';
 import { DEFAULT_SCALE, formatMeasure, measureValue, type MeasureKind, type Scale } from '@nb/measure';
 import type { SheetInfo } from '@nb/sheets';
 import {
@@ -26,10 +26,12 @@ import { ContextMenu, type MenuEntry } from './ContextMenu';
 import { FilterBuilderDialog } from './FilterBuilderDialog';
 import { MENU_ICONS } from './menuIcons';
 import { markupTypeIcon } from './ToolBar';
+import { hasReplyFacet } from '../review/facets';
+import { isTicked, mayChooseStatus, mayTick, temporaryId } from '../review/statusUi';
 
 interface Props {
   markups: Markup[];
-  store: MarkupStore | null;
+  store: MarkupDocument | null;
   /** The scale each markup is measured at. */
   scaleOf: (m: Markup) => Scale;
   sheets: Readonly<Record<number, SheetInfo>>;
@@ -45,7 +47,8 @@ interface Props {
   onReply: (m: Markup, parentReplyId?: string) => void;
   /** Right-click on a markup row (the App adds tool library and other actions). */
   onRowMenu: (m: Markup, x: number, y: number) => void;
-  onManageColumns: () => void;
+  /** Unset when the document's columns cannot be changed. */
+  onManageColumns?: () => void;
   onExport: (rows: ListRowData[], columns: ListColumn[]) => void;
   /** Opens the dialog that keeps this list in an Excel workbook. */
   onSync?: () => void;
@@ -207,8 +210,8 @@ export const MarkupList = memo(function MarkupList(props: Props) {
   const layout = useMemo(() => resolveLayout(settings.columns, all), [settings.columns, all]);
   const visible = layout.filter((c) => !c.hidden);
   const ctx: CellContext = useMemo(
-    () => ({ scaleOf, sheets, statuses: columnSet.statuses, columns: columnSet.columns, spaces, assemblies }),
-    [scaleOf, sheets, columnSet, spaces, assemblies],
+    () => ({ scaleOf, sheets, statuses: columnSet.statuses, columns: columnSet.columns, spaces, assemblies, idLabel: (m) => temporaryId(store, m.id) }),
+    [scaleOf, sheets, columnSet, spaces, assemblies, store],
   );
   // Filters on columns this document does not have (another document's custom columns) are ignored.
   const filters = useMemo(() => {
@@ -445,8 +448,7 @@ export const MarkupList = memo(function MarkupList(props: Props) {
     { label: msg('Reset Column Layout'), onClick: () => editList((l) => ({ ...l, columns: [] })) },
     { label: msg('Wrap Comments'), checked: settings.wrapComments !== false, onClick: () => editList((l) => ({ ...l, wrapComments: l.wrapComments === false })) },
     ...(col.key === 'status' ? [{ sep: true } as MenuEntry, ...statusMenu()] : []),
-    { sep: true },
-    { label: msg('Manage Custom Columns…'), onClick: onManageColumns },
+    ...(onManageColumns ? [{ sep: true } as MenuEntry, { label: msg('Manage Custom Columns…'), onClick: onManageColumns }] : []),
   ];
   // An open menu is rebuilt from this render's state, so its ticks follow clicks while it stays open.
   const menus = useRef({ headerItems, columnsMenu, statusMenu });
@@ -571,11 +573,15 @@ export const MarkupList = memo(function MarkupList(props: Props) {
       const m = markups.find((x) => x.id === activeReply.markupId);
       if (!m) return;
       const replies = m.replies ?? [];
-      const hasKids = replies.some((r) => r.parentId === activeReply.replyId);
+      // On a server only this reply is deleted, and the ones under it stay.
+      const hasKids = !hasReplyFacet(store) && replies.some((r) => r.parentId === activeReply.replyId);
       e.preventDefault();
       e.stopPropagation();
       if (prefs.confirmDelete && !confirm(hasKids ? msg('Delete this reply and the replies under it?') : msg('Delete this reply?'))) return;
-      store?.update(m.id, { replies: withoutReply(replies, activeReply.replyId) });
+      if (hasReplyFacet(store)) {
+        // A server keeps replies as records of their own, and changes only what this person may.
+        if (store.mayChangeReply(m.id, activeReply.replyId)) store.deleteReply(m.id, activeReply.replyId);
+      } else store?.update(m.id, { replies: withoutReply(replies, activeReply.replyId) });
       setActiveReply(null);
     };
     // Listens in whichever window shows the list (the main one, or a pop-out).
@@ -596,7 +602,7 @@ export const MarkupList = memo(function MarkupList(props: Props) {
           <span className="status-dot" style={{ background: m.status === 'none' ? 'transparent' : (def?.color ?? '#9aa1a9') }} />
           <select value={m.status} disabled={readOnly} onClick={stop} onChange={(e) => patchAll(m, { status: e.target.value })}>
             {columnSet.statuses.map((s) => (
-              <option key={s.id} value={s.id}>
+              <option key={s.id} value={s.id} disabled={!mayChooseStatus(store, [m.id], s.id)}>
                 {s.id === 'none' ? '—' : s.name}
               </option>
             ))}
@@ -627,7 +633,7 @@ export const MarkupList = memo(function MarkupList(props: Props) {
     }
     if (col.key === 'checked') {
       // Like the status, a review mark anyone who can markup may set.
-      return <input type="checkbox" checked={!!m.checked} disabled={readOnly} onClick={stop} title={msg('Checkmark')} onChange={(e) => patchAll(m, { checked: e.target.checked || undefined })} />;
+      return <input type="checkbox" checked={isTicked(store, m)} disabled={readOnly || !mayTick(store)} onClick={stop} title={msg('Checkmark')} onChange={(e) => patchAll(m, { checked: e.target.checked || undefined })} />;
     }
     if (col.key === 'comment') {
       return (
@@ -862,9 +868,11 @@ export const MarkupList = memo(function MarkupList(props: Props) {
         <button className="btn small flat" onClick={(e) => setMenu({ x: e.clientX, y: e.clientY, items: () => menus.current.statusMenu() })} title={msg('Show every status change or only the latest, and who made it when')}>
           {msg('Status ▾')}
         </button>
-        <button className="btn small flat" onClick={onManageColumns} title={msg('Add custom columns and statuses')}>
-          {msg('Manage Columns…')}
-        </button>
+        {onManageColumns && (
+          <button className="btn small flat" onClick={onManageColumns} title={msg('Add custom columns and statuses')}>
+            {msg('Manage Columns…')}
+          </button>
+        )}
         <button className="btn small" onClick={() => onExport(rows, visible)} title={msg('Markup Summary…')}>
           {msg('Export…')}
         </button>
@@ -1027,7 +1035,12 @@ export const MarkupList = memo(function MarkupList(props: Props) {
                   const cells = replyCells(m, r, ctx);
                   const current = activeReply?.markupId === m.id && activeReply.replyId === r.id;
                   const threadKey = `r:${r.id}`;
-                  const saveText = (text: string) => store?.update(m.id, { replies: (m.replies ?? []).map((x) => (x.id === r.id ? { ...x, text } : x)) });
+                  // On a server a reply is changed on its own, and only by whoever may change it.
+                  const mayChange = !readOnly && (!hasReplyFacet(store) || store.mayChangeReply(m.id, r.id));
+                  const saveText = (text: string) =>
+                    hasReplyFacet(store)
+                      ? store.editReply(m.id, r.id, text)
+                      : store?.update(m.id, { replies: (m.replies ?? []).map((x) => (x.id === r.id ? { ...x, text } : x)) });
                   return (
                     <tr
                       key={`${m.id}:${r.id}`}
@@ -1053,9 +1066,10 @@ export const MarkupList = memo(function MarkupList(props: Props) {
                             {
                               label: msg('Delete'),
                               icon: MENU_ICONS.delete,
-                              disabled: readOnly,
+                              disabled: !mayChange,
                               onClick: () => {
-                                store?.update(m.id, { replies: withoutReply(m.replies ?? [], r.id) });
+                                if (hasReplyFacet(store)) store.deleteReply(m.id, r.id);
+                                else store?.update(m.id, { replies: withoutReply(m.replies ?? [], r.id) });
                                 setActiveReply(null);
                               },
                             },
@@ -1079,7 +1093,7 @@ export const MarkupList = memo(function MarkupList(props: Props) {
                           return (
                             <td key={c.key} className="edit">
                               {lead}
-                              <CommentCell key={`${r.id}:${r.text}`} value={r.text} disabled={readOnly} wrap={wrap} onSave={saveText} />
+                              <CommentCell key={`${r.id}:${r.text}`} value={r.text} disabled={!mayChange} wrap={wrap} onSave={saveText} />
                             </td>
                           );
                         }

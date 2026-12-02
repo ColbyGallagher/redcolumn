@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { WS_SESSION_ENDED, type WebSocketLike } from '@nb/sync';
+import {
+  createDesktopServerFetch,
+  createDesktopSocket,
+  desktopSocketUrl,
+  loadDesktopServerConfig,
+  WS_DESKTOP_SUBPROTOCOL,
+} from './desktopServer.ts';
+
+test('desktopSocketUrl maps http/https origins to ws/wss /ws', () => {
+  assert.equal(desktopSocketUrl('https://review.example.com'), 'wss://review.example.com/ws');
+  assert.equal(desktopSocketUrl('http://127.0.0.1:3000'), 'ws://127.0.0.1:3000/ws');
+});
+
+test('createDesktopServerFetch rewrites relative paths, omits cookies, attaches Bearer token, and refreshes once on 401', async () => {
+  const calls: { url: string; auth: string | null; credentials: RequestCredentials | undefined }[] = [];
+  let tokenVersion = 0;
+
+  const mockFetch = async (input: string | URL | Request, init?: RequestInit) => {
+    const headers = new Headers(init?.headers);
+    calls.push({
+      url: String(input),
+      auth: headers.get('authorization'),
+      credentials: init?.credentials,
+    });
+    if (headers.get('authorization') === 'Bearer tok-1') {
+      return new Response(JSON.stringify({ error: 'unauthenticated' }), { status: 401 });
+    }
+    return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  };
+
+  const getAccessToken = async (forceRefresh?: boolean) => {
+    if (forceRefresh) tokenVersion += 1;
+    return {
+      accessToken: tokenVersion === 0 ? 'tok-1' : 'tok-2',
+      expiresAt: Date.now() + 900_000,
+      user: { id: 'u1', email: 'alex@example.test', name: 'Alex', role: 'user' as const, isAdmin: false },
+    };
+  };
+
+  const desktopFetch = createDesktopServerFetch('https://review.example.com', getAccessToken, mockFetch);
+  const res = await desktopFetch('/api/sessions', { method: 'GET' });
+  assert.equal(res.status, 200);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[0], {
+    url: 'https://review.example.com/api/sessions',
+    auth: 'Bearer tok-1',
+    credentials: 'omit',
+  });
+  assert.deepEqual(calls[1], {
+    url: 'https://review.example.com/api/sessions',
+    auth: 'Bearer tok-2',
+    credentials: 'omit',
+  });
+});
+
+test('createDesktopSocket authenticates via Sec-WebSocket-Protocol and closes with 4401 when signed out', async () => {
+  const opened: { url: string; protocols: string | string[] | undefined }[] = [];
+  class FakeSocket implements WebSocketLike {
+    onopen: ((event: unknown) => void) | null = null;
+    onmessage: ((event: { data: unknown }) => void) | null = null;
+    onclose: ((event: { code: number }) => void) | null = null;
+    onerror: ((event: unknown) => void) | null = null;
+    constructor(url: string, protocols?: string | string[]) {
+      opened.push({ url, protocols });
+    }
+    send() {}
+    close() {}
+  }
+
+  createDesktopSocket(
+    'wss://review.example.com/ws',
+    async () => ({
+      accessToken: 'tok-ws',
+      expiresAt: Date.now() + 900_000,
+      user: { id: 'u1', email: 'alex@example.test', name: 'Alex', role: 'user', isAdmin: false },
+    }),
+    FakeSocket,
+  );
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(opened, [
+    { url: 'wss://review.example.com/ws', protocols: [WS_DESKTOP_SUBPROTOCOL, 'redcolumn-bearer.tok-ws'] },
+  ]);
+
+  let closedCode: number | null = null;
+  const signedOutSock = createDesktopSocket('wss://review.example.com/ws', async () => null, FakeSocket);
+  signedOutSock.onclose = (ev) => {
+    closedCode = ev.code;
+  };
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(closedCode, WS_SESSION_ENDED);
+});
+
+test('loadDesktopServerConfig reads remote /config.json and falls back gracefully when offline', async () => {
+  const online = await loadDesktopServerConfig('https://review.example.com', async () =>
+    new Response(
+      JSON.stringify({ mode: 'server', origin: 'https://review.example.com', version: '1.2.3', auth: { local: true } }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    ),
+  );
+  assert.deepEqual(online, {
+    mode: 'server',
+    origin: 'https://review.example.com',
+    version: '1.2.3',
+    auth: { local: true },
+  });
+
+  const offline = await loadDesktopServerConfig('https://review.example.com', async () => {
+    throw new TypeError('offline');
+  });
+  assert.deepEqual(offline, {
+    mode: 'server',
+    origin: 'https://review.example.com',
+    version: '',
+    auth: { local: true },
+  });
+});

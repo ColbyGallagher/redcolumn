@@ -14,6 +14,7 @@ import { askText } from './AskText';
 import { AccessPrefs, ActivityPrefs } from './AccessPrefs';
 import { McpPrefs } from './McpPrefs';
 import { OfflinePrefs } from './OfflinePrefs';
+import { ServersPrefs } from '../connect/ServersPrefs';
 import { desktop } from '../desktop/host';
 import { MANAGED_NOTE, managedPolicy, managedSummary } from '../desktop/policy';
 import { profiles, updateWorkspace } from '../workspace/profiles';
@@ -28,7 +29,7 @@ import { digitalIds, restoreIdBackup, type IdBackup } from '../documents/digital
  * discards them.
  */
 
-export type Category = 'general' | 'account' | 'interface' | 'tools' | 'sets' | 'model3d' | 'importExport' | 'advanced' | 'mcp';
+export type Category = 'general' | 'account' | 'interface' | 'tools' | 'sets' | 'model3d' | 'importExport' | 'advanced' | 'servers' | 'mcp';
 
 const CATEGORIES: { id: Category; label: string; tabs: { id: string; label: string }[] }[] = [
   {
@@ -101,6 +102,7 @@ const CATEGORIES: { id: Category; label: string; tabs: { id: string; label: stri
       { id: 'activity', get label() { return msg('Activity'); } },
     ],
   },
+  { id: 'servers', get label() { return msg('Servers'); }, tabs: [{ id: 'servers', get label() { return msg('Servers'); } }] },
   { id: 'mcp', get label() { return msg('MCP'); }, tabs: [{ id: 'mcp', get label() { return msg('Enable MCP server'); } }] },
 ];
 
@@ -139,6 +141,7 @@ const CATEGORY_ICONS: Record<Category, ReactNode> = {
   importExport: catIcon('M5 2.5v8M2.5 8 5 10.5 7.5 8M11 13.5v-8M8.5 8 11 5.5 13.5 8'),
   advanced: catIcon('M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6 5 5M11 11l1.4 1.4M3.6 12.4 5 11M11 5l1.4-1.4M8 5.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z'),
   account: catIcon('M8 2.5a2.75 2.75 0 1 1 0 5.5 2.75 2.75 0 0 1 0-5.5zM2.5 14c.6-2.8 2.8-4.5 5.5-4.5s4.9 1.7 5.5 4.5'),
+  servers: catIcon('M2.5 3h11v4h-11zM2.5 9h11v4h-11zM5 5h.01M5 11h.01'),
   mcp: catIcon('M5.5 2.5v3M10.5 2.5v3M3.5 5.5h9v2.5a4.5 4.5 0 0 1-9 0zM8 12.5v1.5'),
 };
 
@@ -645,6 +648,7 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
         <C>{check('toolPreviews', msg('Show a short animation when hovering over a tool'))}</C>
         <C>{check('autoSizeText', msg('Auto-size Text Box and Call-out Markups'))}</C>
         <C>{check('retainLayerOnCopy', msg('Retain Layer Information when copying Markups'))}</C>
+        <C>{check('pasteReplies', msg('Bring replies when pasting markups'), { title: msg('On a document on a server, a pasted markup brings its replies as new replies by you. Undo takes the pasted replies back with the markup. Off pastes the markup alone. Documents on this device always keep their replies.') })}</C>
         <C>{check('replyIndicators', msg('Always Show Reply Indicators'))}</C>
         <C>{check('embedFonts', msg('Embed Fonts'))}</C>
         <C>{check('popupAuthorDate', msg('Show Author and Date in Pop-Ups'))}</C>
@@ -1016,6 +1020,7 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
         <ActivityPrefs />
       </div>
     ),
+    servers: () => <ServersPrefs />,
     mcp: () => <McpPrefs />,
   };
 
@@ -1106,7 +1111,7 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
   }
 
   // Which tabs match the search: render every tab's labels once.
-  const listed = desktop() ? CATEGORIES : CATEGORIES.filter((c) => c.id !== 'mcp');
+  const listed = desktop() ? CATEGORIES : CATEGORIES.filter((c) => c.id !== 'mcp' && c.id !== 'servers');
   if (onIndex) {
     const entries: PrefEntry[] = [];
     for (const c of listed) {
@@ -1225,7 +1230,7 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
             </div>
             <section className="prefs-section" role="tabpanel">
               {tab ? body[tab.id]?.() : <p className="pref-note">{msg('RedColumn has no {label} preferences yet.', { label: cat.label })}</p>}
-              {cat.id !== 'mcp' && (
+              {cat.id !== 'mcp' && cat.id !== 'servers' && (
                 <p className="prefs-legend">
                   {keyed(msgParts('{span} Saved with your preferences; not used by RedColumn yet.', { span: <span className="pref-stored" /> }))}
                 </p>

@@ -1,0 +1,766 @@
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { Kysely } from 'kysely';
+import {
+  authenticateLocalUser,
+  createSession,
+  extractBearerToken,
+  extractCookieToken,
+  formatSessionCookie,
+  generateSessionToken,
+  hashSessionToken,
+  lookupSession,
+  type UserProfile,
+} from './auth.ts';
+import type { ServerConfig } from './config.ts';
+import type { Database } from './db.ts';
+
+export const DESKTOP_APP_ORIGIN = 'app://redcolumn';
+
+/** Authorization codes live for 60 seconds and are single-use. */
+export const DESKTOP_AUTH_CODE_TTL_MS = 60_000;
+/** Short-lived opaque Bearer access tokens for desktop clients (15 minutes). */
+export const DESKTOP_ACCESS_TTL_MS = 15 * 60 * 1000;
+/** Rotating refresh tokens for desktop device sessions (30 days). */
+export const DESKTOP_REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+export const DESKTOP_PUBLIC_AUTH_PATHS = new Set([
+  '/api/auth/desktop/token',
+  '/api/auth/desktop/refresh',
+  '/api/auth/desktop/logout',
+]);
+
+const PKCE_CHALLENGE_RE = /^[A-Za-z0-9_-]{43,128}$/;
+const PKCE_VERIFIER_RE = /^[A-Za-z0-9._~-]{43,128}$/;
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', '[::1]']);
+
+/**
+ * Validates that a desktop OAuth redirect URI targets a loopback IP (`127.0.0.1` or `[::1]`)
+ * over plain `http:` with an explicit port and no credentials or fragment (RFC 8252).
+ * Returns the normalized URL string, or `null` if invalid.
+ */
+export function validateLoopbackRedirectUri(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 512) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'http:') return null;
+  if (!LOOPBACK_HOSTS.has(parsed.hostname)) return null;
+  if (!/^\d+$/.test(parsed.port)) return null;
+  const port = Number(parsed.port);
+  if (!Number.isSafeInteger(port) || port < 1 || port > 65535) return null;
+  if (parsed.username !== '' || parsed.password !== '') return null;
+  if (parsed.hash !== '') return null;
+  return parsed.href;
+}
+
+export function validatePkceChallenge(challenge: unknown, method: unknown): boolean {
+  return method === 'S256' && typeof challenge === 'string' && PKCE_CHALLENGE_RE.test(challenge);
+}
+
+export function validateState(state: unknown): state is string {
+  return typeof state === 'string' && state.length >= 1 && state.length <= 256 && !/[\r\n\0]/.test(state);
+}
+
+export function computePkceChallenge(verifier: string): string {
+  return createHash('sha256').update(verifier, 'ascii').digest('base64url');
+}
+
+export function verifyPkceVerifier(verifier: unknown, expectedChallenge: string): boolean {
+  if (typeof verifier !== 'string' || !PKCE_VERIFIER_RE.test(verifier)) return false;
+  if (!PKCE_CHALLENGE_RE.test(expectedChallenge)) return false;
+  const computed = Buffer.from(computePkceChallenge(verifier), 'ascii');
+  const expected = Buffer.from(expectedChallenge, 'ascii');
+  if (computed.length !== expected.length) return false;
+  return timingSafeEqual(computed, expected);
+}
+
+export function buildLoopbackRedirect(
+  redirectUri: string,
+  params: { code?: string; error?: string; state: string },
+): string {
+  const url = new URL(redirectUri);
+  url.searchParams.set('state', params.state);
+  if (params.code !== undefined) url.searchParams.set('code', params.code);
+  if (params.error !== undefined) url.searchParams.set('error', params.error);
+  return url.href;
+}
+
+export interface DesktopTokenPair {
+  accessToken: string;
+  expiresAt: Date;
+  expiresInSeconds: number;
+  refreshToken: string;
+  user: UserProfile;
+  sessionId: string;
+  familyId: string;
+}
+
+export type DesktopGrantResult =
+  | { ok: true; tokens: DesktopTokenPair }
+  | { ok: false; error: 'invalid_grant' | 'token_reused' };
+
+export async function issueDesktopAuthCode(
+  db: Kysely<Database>,
+  input: {
+    userId: string;
+    redirectUri: string;
+    codeChallenge: string;
+    ttlMs?: number;
+  },
+): Promise<{ code: string; expiresAt: Date }> {
+  const code = generateSessionToken();
+  const codeHash = hashSessionToken(code);
+  const expiresAt = new Date(Date.now() + (input.ttlMs ?? DESKTOP_AUTH_CODE_TTL_MS));
+  await db
+    .insertInto('desktop_auth_codes')
+    .values({
+      id: randomUUID(),
+      code_hash: codeHash,
+      user_id: input.userId,
+      redirect_uri: input.redirectUri,
+      code_challenge: input.codeChallenge,
+      code_challenge_method: 'S256',
+      expires_at: expiresAt,
+      consumed_at: null,
+    })
+    .execute();
+  return { code, expiresAt };
+}
+
+async function revokeRefreshFamily(
+  db: Kysely<Database>,
+  familyId: string,
+  now: Date,
+): Promise<string[]> {
+  await db
+    .updateTable('desktop_refresh_tokens')
+    .set({ revoked_at: now })
+    .where('family_id', '=', familyId)
+    .where('revoked_at', 'is', null)
+    .execute();
+
+  const revokedSessions = await db
+    .updateTable('sessions')
+    .set({ revoked_at: now })
+    .where('refresh_family_id', '=', familyId)
+    .where('revoked_at', 'is', null)
+    .returning('id')
+    .execute();
+
+  return revokedSessions.map((row) => row.id);
+}
+
+export async function exchangeDesktopAuthCode(
+  db: Kysely<Database>,
+  input: {
+    code: string;
+    codeVerifier: string;
+    redirectUri: string;
+    deviceName?: string | null;
+    accessTtlMs?: number;
+    refreshTtlMs?: number;
+  },
+): Promise<DesktopGrantResult> {
+  const normalizedRedirect = validateLoopbackRedirectUri(input.redirectUri);
+  if (!normalizedRedirect || !input.code || !input.codeVerifier) {
+    return { ok: false, error: 'invalid_grant' };
+  }
+
+  const now = new Date();
+  const codeHash = hashSessionToken(input.code);
+  const consumed = await db
+    .updateTable('desktop_auth_codes')
+    .set({ consumed_at: now })
+    .where('code_hash', '=', codeHash)
+    .where('consumed_at', 'is', null)
+    .where('expires_at', '>', now)
+    .returning(['id', 'user_id', 'redirect_uri', 'code_challenge'])
+    .executeTakeFirst();
+
+  if (!consumed) {
+    return { ok: false, error: 'invalid_grant' };
+  }
+
+  if (
+    consumed.redirect_uri !== normalizedRedirect ||
+    !verifyPkceVerifier(input.codeVerifier, consumed.code_challenge)
+  ) {
+    return { ok: false, error: 'invalid_grant' };
+  }
+
+  const userRow = await db
+    .selectFrom('users')
+    .select(['id', 'email', 'name', 'role', 'is_admin', 'disabled_at'])
+    .where('id', '=', consumed.user_id)
+    .executeTakeFirst();
+
+  if (!userRow || userRow.disabled_at !== null) {
+    return { ok: false, error: 'invalid_grant' };
+  }
+
+  const accessTtlMs = input.accessTtlMs ?? DESKTOP_ACCESS_TTL_MS;
+  const refreshTtlMs = input.refreshTtlMs ?? DESKTOP_REFRESH_TTL_MS;
+  const familyId = randomUUID();
+  const refreshToken = generateSessionToken();
+  const refreshHash = hashSessionToken(refreshToken);
+  const refreshExpiresAt = new Date(now.getTime() + refreshTtlMs);
+  const deviceName =
+    typeof input.deviceName === 'string' && input.deviceName.trim().length > 0
+      ? input.deviceName.trim().slice(0, 128)
+      : null;
+
+  const accessSession = await db.transaction().execute(async (trx) => {
+    await trx
+      .insertInto('desktop_refresh_tokens')
+      .values({
+        id: randomUUID(),
+        family_id: familyId,
+        user_id: userRow.id,
+        token_hash: refreshHash,
+        device_name: deviceName,
+        expires_at: refreshExpiresAt,
+        rotated_at: null,
+        revoked_at: null,
+        last_used_at: now,
+      })
+      .execute();
+
+    return createSession(trx, userRow.id, accessTtlMs, { refreshFamilyId: familyId });
+  });
+
+  return {
+    ok: true,
+    tokens: {
+      accessToken: accessSession.token,
+      expiresAt: accessSession.expiresAt,
+      expiresInSeconds: Math.max(1, Math.floor(accessTtlMs / 1000)),
+      refreshToken,
+      sessionId: accessSession.sessionId,
+      familyId,
+      user: {
+        id: userRow.id,
+        email: userRow.email,
+        name: userRow.name,
+        role: userRow.role,
+        isAdmin: userRow.is_admin,
+      },
+    },
+  };
+}
+
+export async function rotateDesktopRefreshToken(
+  db: Kysely<Database>,
+  input: {
+    refreshToken: string;
+    accessTtlMs?: number;
+    refreshTtlMs?: number;
+    onSessionsRevoked?: (sessionIds: string[]) => void;
+  },
+): Promise<DesktopGrantResult> {
+  if (!input.refreshToken) {
+    return { ok: false, error: 'invalid_grant' };
+  }
+
+  const now = new Date();
+  const tokenHash = hashSessionToken(input.refreshToken);
+  const row = await db
+    .selectFrom('desktop_refresh_tokens')
+    .innerJoin('users', 'users.id', 'desktop_refresh_tokens.user_id')
+    .select([
+      'desktop_refresh_tokens.id as id',
+      'desktop_refresh_tokens.family_id as family_id',
+      'desktop_refresh_tokens.device_name as device_name',
+      'desktop_refresh_tokens.expires_at as expires_at',
+      'desktop_refresh_tokens.rotated_at as rotated_at',
+      'desktop_refresh_tokens.revoked_at as revoked_at',
+      'users.id as user_id',
+      'users.email as email',
+      'users.name as name',
+      'users.role as role',
+      'users.is_admin as is_admin',
+      'users.disabled_at as disabled_at',
+    ])
+    .where('desktop_refresh_tokens.token_hash', '=', tokenHash)
+    .executeTakeFirst();
+
+  if (!row) {
+    return { ok: false, error: 'invalid_grant' };
+  }
+
+  // Reuse or replay of an already-rotated or revoked refresh token revokes the entire family.
+  if (row.rotated_at !== null || row.revoked_at !== null) {
+    const revokedIds = await revokeRefreshFamily(db, row.family_id, now);
+    if (revokedIds.length > 0) input.onSessionsRevoked?.(revokedIds);
+    return { ok: false, error: 'token_reused' };
+  }
+
+  if (row.expires_at.getTime() <= now.getTime() || row.disabled_at !== null) {
+    const revokedIds = await revokeRefreshFamily(db, row.family_id, now);
+    if (revokedIds.length > 0) input.onSessionsRevoked?.(revokedIds);
+    return { ok: false, error: 'invalid_grant' };
+  }
+
+  const accessTtlMs = input.accessTtlMs ?? DESKTOP_ACCESS_TTL_MS;
+  const refreshTtlMs = input.refreshTtlMs ?? DESKTOP_REFRESH_TTL_MS;
+  const newRefreshToken = generateSessionToken();
+  const newRefreshHash = hashSessionToken(newRefreshToken);
+  const newRefreshExpiresAt = new Date(now.getTime() + refreshTtlMs);
+
+  const rotated = await db.transaction().execute(async (trx) => {
+    const claimed = await trx
+      .updateTable('desktop_refresh_tokens')
+      .set({ rotated_at: now, last_used_at: now })
+      .where('id', '=', row.id)
+      .where('rotated_at', 'is', null)
+      .where('revoked_at', 'is', null)
+      .returning('id')
+      .executeTakeFirst();
+
+    if (!claimed) {
+      return null;
+    }
+
+    await trx
+      .insertInto('desktop_refresh_tokens')
+      .values({
+        id: randomUUID(),
+        family_id: row.family_id,
+        user_id: row.user_id,
+        token_hash: newRefreshHash,
+        device_name: row.device_name,
+        expires_at: newRefreshExpiresAt,
+        rotated_at: null,
+        revoked_at: null,
+        last_used_at: now,
+      })
+      .execute();
+
+    return createSession(trx, row.user_id, accessTtlMs, { refreshFamilyId: row.family_id });
+  });
+
+  if (!rotated) {
+    const revokedIds = await revokeRefreshFamily(db, row.family_id, now);
+    if (revokedIds.length > 0) input.onSessionsRevoked?.(revokedIds);
+    return { ok: false, error: 'token_reused' };
+  }
+
+  return {
+    ok: true,
+    tokens: {
+      accessToken: rotated.token,
+      expiresAt: rotated.expiresAt,
+      expiresInSeconds: Math.max(1, Math.floor(accessTtlMs / 1000)),
+      refreshToken: newRefreshToken,
+      sessionId: rotated.sessionId,
+      familyId: row.family_id,
+      user: {
+        id: row.user_id,
+        email: row.email,
+        name: row.name,
+        role: row.role,
+        isAdmin: row.is_admin,
+      },
+    },
+  };
+}
+
+export async function revokeDesktopSession(
+  db: Kysely<Database>,
+  input: {
+    refreshToken?: string | null;
+    accessToken?: string | null;
+    onSessionsRevoked?: (sessionIds: string[]) => void;
+  },
+): Promise<string[]> {
+  const now = new Date();
+  const familyIds = new Set<string>();
+  const revokedIds = new Set<string>();
+
+  if (input.refreshToken) {
+    const refreshRow = await db
+      .selectFrom('desktop_refresh_tokens')
+      .select(['family_id'])
+      .where('token_hash', '=', hashSessionToken(input.refreshToken))
+      .executeTakeFirst();
+    if (refreshRow) familyIds.add(refreshRow.family_id);
+  }
+
+  if (input.accessToken) {
+    const sessionRow = await db
+      .updateTable('sessions')
+      .set({ revoked_at: now })
+      .where('token_hash', '=', hashSessionToken(input.accessToken))
+      .where('revoked_at', 'is', null)
+      .returning(['id', 'refresh_family_id'])
+      .executeTakeFirst();
+    if (sessionRow) {
+      revokedIds.add(sessionRow.id);
+      if (sessionRow.refresh_family_id) familyIds.add(sessionRow.refresh_family_id);
+    }
+  }
+
+  for (const familyId of familyIds) {
+    for (const id of await revokeRefreshFamily(db, familyId, now)) {
+      revokedIds.add(id);
+    }
+  }
+
+  const list = [...revokedIds];
+  if (list.length > 0) input.onSessionsRevoked?.(list);
+  return list;
+}
+
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (ch) => {
+    switch (ch) {
+      case '&':
+        return '&amp;';
+      case '<':
+        return '&lt;';
+      case '>':
+        return '&gt;';
+      case '"':
+        return '&quot;';
+      default:
+        return '&#39;';
+    }
+  });
+}
+
+function setAuthPageHeaders(reply: FastifyReply, redirectOrigin?: string): void {
+  const formAction = redirectOrigin ? `'self' ${redirectOrigin}` : "'none'";
+  reply.header('Cache-Control', 'no-store');
+  reply.header('X-Frame-Options', 'DENY');
+  reply.header('Referrer-Policy', 'no-referrer');
+  reply.header(
+    'Content-Security-Policy',
+    `default-src 'none'; style-src 'unsafe-inline'; form-action ${formAction}; frame-ancestors 'none'; base-uri 'none'`,
+  );
+  reply.header('Content-Type', 'text/html; charset=utf-8');
+}
+
+function renderDesktopSignInPage(params: {
+  redirectUri: string;
+  codeChallenge: string;
+  codeChallengeMethod: string;
+  state: string;
+  email?: string;
+  error?: string;
+}): string {
+  const errBlock = params.error
+    ? `<p class="err" role="alert">${escapeHtml(params.error)}</p>`
+    : '';
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign in to redcolumn Desktop</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0f1115; color: #e7ecf5; }
+  main { width: min(380px, 92vw); padding: 28px; border-radius: 12px; background: #171b22; border: 1px solid #2b3240; box-sizing: border-box; }
+  h1 { margin: 0 0 8px; font-size: 20px; }
+  p.sub { margin: 0 0 20px; color: #9aa4b6; font-size: 14px; line-height: 1.4; }
+  label { display: block; margin-bottom: 14px; font-size: 13px; color: #c7d0e0; }
+  input[type=email], input[type=password] { display: block; width: 100%; margin-top: 6px; padding: 10px 12px; border-radius: 8px; border: 1px solid #323b4c; background: #0f1319; color: #e7ecf5; font-size: 14px; box-sizing: border-box; }
+  button { width: 100%; padding: 10px 14px; border: 0; border-radius: 8px; background: #c93b2b; color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; }
+  button:hover { background: #b13224; }
+  .err { margin: 0 0 14px; padding: 10px 12px; border-radius: 8px; background: #3b1719; border: 1px solid #8a2c32; color: #ffd4d6; font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Sign in to redcolumn Desktop</h1>
+  <p class="sub">Sign in with your server account to connect the redcolumn desktop app.</p>
+  ${errBlock}
+  <form method="POST" action="/auth/desktop/authorize">
+    <input type="hidden" name="redirect_uri" value="${escapeHtml(params.redirectUri)}">
+    <input type="hidden" name="code_challenge" value="${escapeHtml(params.codeChallenge)}">
+    <input type="hidden" name="code_challenge_method" value="${escapeHtml(params.codeChallengeMethod)}">
+    <input type="hidden" name="state" value="${escapeHtml(params.state)}">
+    <label>Email
+      <input type="email" name="email" autocomplete="username" required value="${escapeHtml(params.email ?? '')}">
+    </label>
+    <label>Password
+      <input type="password" name="password" autocomplete="current-password" required>
+    </label>
+    <button type="submit">Sign in</button>
+  </form>
+</main>
+</body>
+</html>`;
+}
+
+function renderDesktopErrorPage(message: string): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>redcolumn Desktop sign-in</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0f1115; color: #e7ecf5; }
+  main { width: min(380px, 92vw); padding: 28px; border-radius: 12px; background: #171b22; border: 1px solid #2b3240; }
+  h1 { margin: 0 0 8px; font-size: 18px; }
+  p { margin: 0; color: #9aa4b6; font-size: 14px; line-height: 1.4; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Invalid sign-in request</h1>
+  <p>${escapeHtml(message)}</p>
+</main>
+</body>
+</html>`;
+}
+
+interface AuthorizeParams {
+  redirectUri: string;
+  codeChallenge: string;
+  codeChallengeMethod: 'S256';
+  state: string;
+}
+
+function parseAuthorizeParams(raw: Record<string, unknown>): AuthorizeParams | null {
+  const redirectUri = validateLoopbackRedirectUri(raw.redirect_uri);
+  if (!redirectUri) return null;
+  if (!validatePkceChallenge(raw.code_challenge, raw.code_challenge_method)) return null;
+  if (!validateState(raw.state)) return null;
+  return {
+    redirectUri,
+    codeChallenge: raw.code_challenge as string,
+    codeChallengeMethod: 'S256',
+    state: raw.state,
+  };
+}
+
+export interface RegisterDesktopAuthOptions {
+  config: ServerConfig;
+  db: Kysely<Database>;
+  closeSession: (sessionId: string) => void;
+}
+
+export function registerDesktopAuthRoutes(
+  app: FastifyInstance,
+  options: RegisterDesktopAuthOptions,
+): void {
+  const { config, db, closeSession } = options;
+
+  const onSessionsRevoked = (sessionIds: string[]) => {
+    for (const id of sessionIds) closeSession(id);
+  };
+
+  app.get<{ Querystring: Record<string, unknown> }>(
+    '/auth/desktop/authorize',
+    async (request, reply) => {
+      const params = parseAuthorizeParams(request.query ?? {});
+      if (!params) {
+        setAuthPageHeaders(reply);
+        return reply.code(400).send(renderDesktopErrorPage('Missing or invalid redirect_uri, PKCE challenge, or state.'));
+      }
+
+      const cookieToken = extractCookieToken(request.headers, config.sessionCookieName);
+      const session = cookieToken ? await lookupSession(db, cookieToken) : null;
+      if (session) {
+        const { code } = await issueDesktopAuthCode(db, {
+          userId: session.user.id,
+          redirectUri: params.redirectUri,
+          codeChallenge: params.codeChallenge,
+        });
+        reply.header('Cache-Control', 'no-store');
+        return reply.redirect(buildLoopbackRedirect(params.redirectUri, { code, state: params.state }));
+      }
+
+      setAuthPageHeaders(reply, new URL(params.redirectUri).origin);
+      return reply.code(200).send(renderDesktopSignInPage(params));
+    },
+  );
+
+  app.post<{ Body: Record<string, unknown> }>(
+    '/auth/desktop/authorize',
+    {
+      config: {
+        rateLimit: {
+          max: config.loginRateLimitMax,
+          timeWindow: config.loginRateLimitWindowMs,
+          keyGenerator: (request) => request.ip,
+        },
+      },
+    },
+    async (request, reply) => {
+      const body = request.body && typeof request.body === 'object' ? request.body : {};
+      const params = parseAuthorizeParams(body);
+      if (!params) {
+        setAuthPageHeaders(reply);
+        return reply.code(400).send(renderDesktopErrorPage('Missing or invalid redirect_uri, PKCE challenge, or state.'));
+      }
+
+      const cookieToken = extractCookieToken(request.headers, config.sessionCookieName);
+      const existing = cookieToken ? await lookupSession(db, cookieToken) : null;
+      let user: UserProfile | null = existing?.user ?? null;
+
+      if (!user) {
+        const redirectOrigin = new URL(params.redirectUri).origin;
+        const email = typeof body.email === 'string' ? body.email : '';
+        const password = typeof body.password === 'string' ? body.password : '';
+        if (!email || !password) {
+          setAuthPageHeaders(reply, redirectOrigin);
+          return reply.code(400).send(
+            renderDesktopSignInPage({
+              ...params,
+              email,
+              error: 'Enter both your email address and password.',
+            }),
+          );
+        }
+
+        user = await authenticateLocalUser(db, email, password);
+        if (!user) {
+          setAuthPageHeaders(reply, redirectOrigin);
+          return reply.code(401).send(
+            renderDesktopSignInPage({
+              ...params,
+              email,
+              error: 'Invalid email or password.',
+            }),
+          );
+        }
+
+        const webSession = await createSession(db, user.id, config.sessionTtlMs);
+        reply.header(
+          'Set-Cookie',
+          formatSessionCookie(config.sessionCookieName, webSession.token, {
+            secure: config.cookieSecure,
+            maxAgeSeconds: Math.floor(config.sessionTtlMs / 1000),
+          }),
+        );
+      }
+
+      const { code } = await issueDesktopAuthCode(db, {
+        userId: user.id,
+        redirectUri: params.redirectUri,
+        codeChallenge: params.codeChallenge,
+      });
+      reply.header('Cache-Control', 'no-store');
+      return reply.redirect(buildLoopbackRedirect(params.redirectUri, { code, state: params.state }));
+    },
+  );
+
+  app.post<{
+    Body: {
+      code?: unknown;
+      code_verifier?: unknown;
+      redirect_uri?: unknown;
+      device_name?: unknown;
+    };
+  }>(
+    '/api/auth/desktop/token',
+    {
+      config: {
+        rateLimit: {
+          max: config.loginRateLimitMax * 2,
+          timeWindow: config.loginRateLimitWindowMs,
+          keyGenerator: (request) => request.ip,
+        },
+      },
+    },
+    async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const code = typeof request.body?.code === 'string' ? request.body.code : '';
+      const codeVerifier = typeof request.body?.code_verifier === 'string' ? request.body.code_verifier : '';
+      const redirectUri = typeof request.body?.redirect_uri === 'string' ? request.body.redirect_uri : '';
+      const deviceName = typeof request.body?.device_name === 'string' ? request.body.device_name : null;
+
+      const result = await exchangeDesktopAuthCode(db, {
+        code,
+        codeVerifier,
+        redirectUri,
+        deviceName,
+      });
+
+      if (!result.ok) {
+        return reply.code(400).send({ error: result.error });
+      }
+
+      return reply.code(200).send({
+        access_token: result.tokens.accessToken,
+        token_type: 'Bearer',
+        expires_in: result.tokens.expiresInSeconds,
+        expires_at: result.tokens.expiresAt.toISOString(),
+        refresh_token: result.tokens.refreshToken,
+        user: result.tokens.user,
+      });
+    },
+  );
+
+  app.post<{ Body: { refresh_token?: unknown } }>(
+    '/api/auth/desktop/refresh',
+    {
+      config: {
+        rateLimit: {
+          max: config.loginRateLimitMax * 4,
+          timeWindow: config.loginRateLimitWindowMs,
+          keyGenerator: (request) => request.ip,
+        },
+      },
+    },
+    async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const refreshToken = typeof request.body?.refresh_token === 'string' ? request.body.refresh_token : '';
+      if (!refreshToken) {
+        return reply.code(400).send({ error: 'invalid_request' });
+      }
+
+      const result = await rotateDesktopRefreshToken(db, {
+        refreshToken,
+        onSessionsRevoked,
+      });
+
+      if (!result.ok) {
+        return reply.code(401).send({ error: result.error });
+      }
+
+      return reply.code(200).send({
+        access_token: result.tokens.accessToken,
+        token_type: 'Bearer',
+        expires_in: result.tokens.expiresInSeconds,
+        expires_at: result.tokens.expiresAt.toISOString(),
+        refresh_token: result.tokens.refreshToken,
+        user: result.tokens.user,
+      });
+    },
+  );
+
+  app.post<{ Body: { refresh_token?: unknown } }>(
+    '/api/auth/desktop/logout',
+    {
+      config: {
+        rateLimit: {
+          max: config.loginRateLimitMax * 4,
+          timeWindow: config.loginRateLimitWindowMs,
+          keyGenerator: (request) => request.ip,
+        },
+      },
+    },
+    async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const refreshToken = typeof request.body?.refresh_token === 'string' ? request.body.refresh_token : null;
+      const accessToken = extractBearerToken(request.headers);
+
+      await revokeDesktopSession(db, {
+        refreshToken,
+        accessToken,
+        onSessionsRevoked,
+      });
+
+      return reply.code(200).send({ ok: true });
+    },
+  );
+}

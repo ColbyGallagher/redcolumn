@@ -1,13 +1,14 @@
 import { msg } from '@nb/i18n';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { PageOp, PdfDocument } from '@nb/pdf-core';
-import { drawMarkup, onImageLoad, type Markup, type MarkupStore } from '@nb/markup';
+import { drawMarkup, onImageLoad, type Markup, type MarkupDocument } from '@nb/markup';
 import type { SheetInfo } from '@nb/sheets';
 import { yScaleLabel, type Scale } from '@nb/measure';
 import { ScaleControl } from './ScaleControl';
 import { OverflowMenu } from './OverflowMenu';
 import { DeletePagesDialog } from './DeletePagesDialog';
 import { SetScaleDialog } from './SetScaleDialog';
+import { hasFacet } from '../review/facets';
 
 /** Thumbnail width in CSS px. The slider moves between these; 150 is the default. */
 const THUMB_MIN = 64;
@@ -142,7 +143,7 @@ const NO_MARKUPS: readonly Markup[] = [];
  * Each page's shown markups in drawing order. One subscription for the whole panel; a page keeps
  * the same array while none of its markups changed, so only that page's thumbnail redraws.
  */
-function usePagedMarkups(store: MarkupStore | null, view: MarkupView | null): ReadonlyMap<number, readonly Markup[]> {
+function usePagedMarkups(store: MarkupDocument | null, view: MarkupView | null): ReadonlyMap<number, readonly Markup[]> {
   const [byPage, setByPage] = useState<ReadonlyMap<number, readonly Markup[]>>(() => new Map());
   useEffect(() => {
     if (!store) {
@@ -182,7 +183,7 @@ function usePagedMarkups(store: MarkupStore | null, view: MarkupView | null): Re
 interface ThumbProps {
   doc: PdfDocument;
   /** The document's markups, for their scales and legends. */
-  store: MarkupStore | null;
+  store: MarkupDocument | null;
   /** This page's shown markups, drawn over the page. */
   markups: readonly Markup[];
   page: number;
@@ -355,7 +356,7 @@ function Thumbnail({ doc, store, markups, page, thumbW, renderW, label, sheet, s
 interface Props {
   doc: PdfDocument | null;
   /** The open document's markups, shown on the thumbnails. */
-  store: MarkupStore | null;
+  store: MarkupDocument | null;
   /** Which of them the drawing shows; thumbnails show the same. */
   view: MarkupView | null;
   currentPage: number;
@@ -488,60 +489,65 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
   return (
     <div className="pages-panel">
       <div className={`pages-head${narrow ? ' narrow' : ''}`} ref={head}>
-        <div className="sheet-actions">
-          {narrow ? (
-            <OverflowMenu
-              label={msg('Pages')}
-              items={[
-                { label: msg('Rotate anticlockwise'), title: msg('{count, plural, one {Rotate the page anticlockwise} other {Rotate # pages anticlockwise}}', { count: chosen.length }), disabled: busy, onClick: () => onPageOps([{ type: 'rotate', pages: chosen, quarterTurns: -1 }]) },
-                { label: msg('Rotate clockwise'), title: msg('{count, plural, one {Rotate the page clockwise} other {Rotate # pages clockwise}}', { count: chosen.length }), disabled: busy, onClick: () => onPageOps([{ type: 'rotate', pages: chosen, quarterTurns: 1 }]) },
-                { label: msg('Delete'), title: msg('{count, plural, one {Delete the page} other {Delete # pages}}', { count: chosen.length }), disabled: busy || chosen.length >= count, onClick: deletePages },
-                { label: msg('Page Label'), title: msg('{count, plural, one {Set the page label} other {Set the labels of # pages}}', { count: chosen.length }), disabled: busy, onClick: () => onPageLabels(selected.length > 1 ? chosen : [currentPage]), separated: true },
-                { label: msg('Insert PDF…'), title: msg('Insert the pages of another PDF after the selection'), disabled: busy, onClick: () => fileRef.current?.click() },
-                { label: msg('Bulk Scales'), title: msg('Review and set the scale of many pages at once'), disabled: busy, onClick: () => onBulkScales(selected.length > 1 ? chosen : []), separated: true },
-              ]}
+        {/* A document whose pages or scales cannot be changed has no buttons for it. */}
+        {(!store || hasFacet(store, 'fileSteps')) && (
+          <div className="sheet-actions">
+            {narrow ? (
+              <OverflowMenu
+                label={msg('Pages')}
+                items={[
+                  { label: msg('Rotate anticlockwise'), title: msg('{count, plural, one {Rotate the page anticlockwise} other {Rotate # pages anticlockwise}}', { count: chosen.length }), disabled: busy, onClick: () => onPageOps([{ type: 'rotate', pages: chosen, quarterTurns: -1 }]) },
+                  { label: msg('Rotate clockwise'), title: msg('{count, plural, one {Rotate the page clockwise} other {Rotate # pages clockwise}}', { count: chosen.length }), disabled: busy, onClick: () => onPageOps([{ type: 'rotate', pages: chosen, quarterTurns: 1 }]) },
+                  { label: msg('Delete'), title: msg('{count, plural, one {Delete the page} other {Delete # pages}}', { count: chosen.length }), disabled: busy || chosen.length >= count, onClick: deletePages },
+                  { label: msg('Page Label'), title: msg('{count, plural, one {Set the page label} other {Set the labels of # pages}}', { count: chosen.length }), disabled: busy, onClick: () => onPageLabels(selected.length > 1 ? chosen : [currentPage]), separated: true },
+                  { label: msg('Insert PDF…'), title: msg('Insert the pages of another PDF after the selection'), disabled: busy, onClick: () => fileRef.current?.click() },
+                  { label: msg('Bulk Scales'), title: msg('Review and set the scale of many pages at once'), disabled: busy, onClick: () => onBulkScales(selected.length > 1 ? chosen : []), separated: true },
+                ]}
+              />
+            ) : (
+              <>
+                <button className="btn small" disabled={busy} title={msg('{count, plural, one {Rotate the page anticlockwise} other {Rotate # pages anticlockwise}}', { count: chosen.length })} onClick={() => onPageOps([{ type: 'rotate', pages: chosen, quarterTurns: -1 }])}>
+                  ⟲
+                </button>
+                <button className="btn small" disabled={busy} title={msg('{count, plural, one {Rotate the page clockwise} other {Rotate # pages clockwise}}', { count: chosen.length })} onClick={() => onPageOps([{ type: 'rotate', pages: chosen, quarterTurns: 1 }])}>
+                  ⟳
+                </button>
+                <button className="btn small" disabled={busy || chosen.length >= count} title={msg('{count, plural, one {Delete the page} other {Delete # pages}}', { count: chosen.length })} onClick={deletePages}>
+                  {msg('Delete')}
+                </button>
+                <button className="btn small" disabled={busy} title={msg('{count, plural, one {Set the page label} other {Set the labels of # pages}}', { count: chosen.length })} onClick={() => onPageLabels(selected.length > 1 ? chosen : [currentPage])}>
+                  {msg('Page Label')}
+                </button>
+                <button className="btn small" disabled={busy} title={msg('Insert the pages of another PDF after the selection')} onClick={() => fileRef.current?.click()}>
+                  {msg('Insert PDF…')}
+                </button>
+              </>
+            )}
+            <input
+              ref={fileRef}
+              type="file"
+              accept="application/pdf"
+              hidden
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) onPageOps([{ type: 'insert', source: 0, at: chosen.at(-1)! + 1 }], [await file.arrayBuffer()]);
+              }}
             />
-          ) : (
-            <>
-              <button className="btn small" disabled={busy} title={msg('{count, plural, one {Rotate the page anticlockwise} other {Rotate # pages anticlockwise}}', { count: chosen.length })} onClick={() => onPageOps([{ type: 'rotate', pages: chosen, quarterTurns: -1 }])}>
-                ⟲
-              </button>
-              <button className="btn small" disabled={busy} title={msg('{count, plural, one {Rotate the page clockwise} other {Rotate # pages clockwise}}', { count: chosen.length })} onClick={() => onPageOps([{ type: 'rotate', pages: chosen, quarterTurns: 1 }])}>
-                ⟳
-              </button>
-              <button className="btn small" disabled={busy || chosen.length >= count} title={msg('{count, plural, one {Delete the page} other {Delete # pages}}', { count: chosen.length })} onClick={deletePages}>
-                {msg('Delete')}
-              </button>
-              <button className="btn small" disabled={busy} title={msg('{count, plural, one {Set the page label} other {Set the labels of # pages}}', { count: chosen.length })} onClick={() => onPageLabels(selected.length > 1 ? chosen : [currentPage])}>
-                {msg('Page Label')}
-              </button>
-              <button className="btn small" disabled={busy} title={msg('Insert the pages of another PDF after the selection')} onClick={() => fileRef.current?.click()}>
-                {msg('Insert PDF…')}
-              </button>
-            </>
-          )}
-          <input
-            ref={fileRef}
-            type="file"
-            accept="application/pdf"
-            hidden
-            onChange={async (e) => {
-              const file = e.target.files?.[0];
-              e.target.value = '';
-              if (file) onPageOps([{ type: 'insert', source: 0, at: chosen.at(-1)! + 1 }], [await file.arrayBuffer()]);
-            }}
-          />
-        </div>
-        <div className="sheet-actions">
-          <ScaleControl
-            scale={chosen.length === 1 ? (scales[chosen[0]!] ?? null) : null}
-            disabled={busy}
-            onPreset={(s) => onSetScale(chosen, s)}
-            onCustom={() => setScaleOpen(true)}
-            onBulk={narrow ? undefined : () => onBulkScales(selected.length > 1 ? chosen : [])}
-            compact={narrow}
-          />
-        </div>
+          </div>
+        )}
+        {(!store || hasFacet(store, 'setup')) && (
+          <div className="sheet-actions">
+            <ScaleControl
+              scale={chosen.length === 1 ? (scales[chosen[0]!] ?? null) : null}
+              disabled={busy}
+              onPreset={(s) => onSetScale(chosen, s)}
+              onCustom={() => setScaleOpen(true)}
+              onBulk={narrow ? undefined : () => onBulkScales(selected.length > 1 ? chosen : [])}
+              compact={narrow}
+            />
+          </div>
+        )}
       </div>
       <div
         className="thumbs"
