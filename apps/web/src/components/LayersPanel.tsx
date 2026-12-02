@@ -149,6 +149,10 @@ export interface LayersPanelProps {
   onFaded: (markup: string[]) => void;
   /** The PDF layers and markup layers the current page uses; null while unknown. */
   onPage: { pdf: ReadonlySet<string>; markup: ReadonlySet<string> } | null;
+  /** The currently active layer that new markups adopt automatically, or null for none. */
+  activeLayer: string | null;
+  /** Sets or clears the active layer for new markups. */
+  onActiveLayer: (layer: string | null) => void;
   showLinks: boolean;
   onShowLinks: (show: boolean) => void;
 }
@@ -169,6 +173,8 @@ export function LayersPanel({
   onHidden,
   onFaded,
   onPage,
+  activeLayer,
+  onActiveLayer,
   showLinks,
   onShowLinks,
 }: LayersPanelProps) {
@@ -476,12 +482,35 @@ export function LayersPanel({
     },
   ];
 
+  const layerName = (r: Row) => (r.key.startsWith("mk:") ? r.key.slice(3) : r.name);
+  const toggleActive = (r: Row) => {
+    const name = layerName(r);
+    if (!name) {
+      onActiveLayer(null);
+      return;
+    }
+    onActiveLayer(activeLayer === name ? null : name);
+  };
+
   const rowMenu = (r: Row): MenuEntry[] => {
+    const name = layerName(r);
+    const isActive = activeLayer !== null && name === activeLayer;
     const empty =
       r.key.startsWith("mk:") &&
       prefs.added.includes(r.key.slice(3)) &&
       !r.count;
     return [
+      ...(name
+        ? [
+            {
+              label: isActive
+                ? msg('Clear Active Layer')
+                : msg('Set as Active Layer'),
+              onClick: () => onActiveLayer(isActive ? null : name),
+            },
+            SEP,
+          ]
+        : []),
       {
         label: hiddenKeys.has(r.key) ? msg('Show Layer') : msg('Hide Layer'),
         disabled: flagsOf(r).lock,
@@ -498,11 +527,12 @@ export function LayersPanel({
               label: msg('Delete Layer'),
               danger: true,
               onClick: () => {
-                const name = r.key.slice(3);
+                const del = r.key.slice(3);
+                if (activeLayer === del) onActiveLayer(null);
                 setPrefs({
                   ...prefs,
-                  added: prefs.added.filter((n) => n !== name),
-                  order: prefs.order.filter((n) => n !== name),
+                  added: prefs.added.filter((n) => n !== del),
+                  order: prefs.order.filter((n) => n !== del),
                 });
               },
             },
@@ -570,19 +600,6 @@ export function LayersPanel({
         >
           {ICONS.page} <Caret />
         </button>
-        <select
-          className="layers-config"
-          aria-label={msg('Layer configuration')}
-          value={prefs.config}
-          disabled={!docKey}
-          onChange={(e) => applyConfig(e.target.value)}
-        >
-          {configs.map((n) => (
-            <option key={n} value={n}>
-              {n}
-            </option>
-          ))}
-        </select>
         <button
           className="layers-menu-btn"
           aria-haspopup="menu"
@@ -590,6 +607,16 @@ export function LayersPanel({
           disabled={!docKey}
           onClick={(e) =>
             open(e, [
+              ...(configs.length > 1
+                ? [
+                    ...configs.map((n) => ({
+                      label: n,
+                      checked: prefs.config === n,
+                      onClick: () => applyConfig(n),
+                    })),
+                    SEP,
+                  ]
+                : []),
               {
                 label: msg('Save Configuration'),
                 icon: ICONS.save,
@@ -682,11 +709,24 @@ export function LayersPanel({
             {shown.map(({ row: r, depth }) => {
               const hidden = hiddenKeys.has(r.key);
               const locked = flagsOf(r).lock;
+              const isActive = activeLayer !== null && layerName(r) === activeLayer;
               return (
                 <tr
                   key={r.key}
-                  className={`${selected === r.key ? "selected" : ""}${hidden ? " off" : ""}`}
+                  className={
+                    [
+                      selected === r.key ? "selected" : "",
+                      isActive ? "active" : "",
+                      hidden ? "off" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ") || undefined
+                  }
                   onClick={() => setSelected(r.key)}
+                  onDoubleClick={(e) => {
+                    if ((e.target as HTMLElement).closest("button, input")) return;
+                    toggleActive(r);
+                  }}
                   onContextMenu={(e) => {
                     e.preventDefault();
                     setSelected(r.key);
@@ -742,6 +782,16 @@ export function LayersPanel({
                       >
                         {hidden ? ICONS.eyeOff : ICONS.eye}
                       </button>
+                      {isActive && (
+                        <span
+                          className="layer-active-tick"
+                          role="img"
+                          aria-label={msg('Active layer')}
+                          title={msg('Active layer')}
+                        >
+                          {ICONS.activeTick}
+                        </span>
+                      )}
                       <span className="layer-label">{r.name}</span>
                     </div>
                   </td>
@@ -860,5 +910,20 @@ const ICONS = {
       <path d="M7 2 1.5 5.5 7 9l5.5-3.5z" />
       <path d="M1.5 8.5 7 12l2.5-1.6M11 10.5l3 3M14 10.5l-3 3" />
     </>,
+  ),
+  activeTick: (
+    <svg
+      viewBox="0 0 16 16"
+      width={14}
+      height={14}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M3 8.5 6.5 12 13 4.5" />
+    </svg>
   ),
 };

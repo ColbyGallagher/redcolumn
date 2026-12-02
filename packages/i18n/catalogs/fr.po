@@ -9383,6 +9383,10 @@ msgid "A markup layer. Move markups to it from their right-click menu › Layer.
 msgstr "Un calque de marquage. Déplacez-y des marquages depuis leur menu contextuel › Calque."
 
 #: apps/web/src/components/LayersPanel.tsx
+msgid "Active layer"
+msgstr ""
+
+#: apps/web/src/components/LayersPanel.tsx
 msgid "Add After…"
 msgstr "Ajouter après…"
 
@@ -9397,6 +9401,10 @@ msgstr "Ajouter un enfant…"
 #: apps/web/src/components/LayersPanel.tsx
 msgid "Add Layer"
 msgstr "Ajouter un calque"
+
+#: apps/web/src/components/LayersPanel.tsx
+msgid "Clear Active Layer"
+msgstr ""
 
 #: apps/web/src/components/LayersPanel.tsx
 msgid "Collapse all"
@@ -9437,10 +9445,6 @@ msgstr "Masquer le calque"
 #: apps/web/src/components/LayersPanel.tsx
 msgid "Hide {name}"
 msgstr "Masquer {name}"
-
-#: apps/web/src/components/LayersPanel.tsx
-msgid "Layer configuration"
-msgstr "Configuration des calques"
 
 #: apps/web/src/components/LayersPanel.tsx
 msgid "Layers {caret}"
@@ -9493,6 +9497,10 @@ msgstr "Enregistrer la configuration"
 #: apps/web/src/components/LayersPanel.tsx
 msgid "Saves which layers show, and their Lock, Print and Export settings."
 msgstr "Enregistre les calques affichés et leurs paramètres de verrouillage, d’impression et d’exportation."
+
+#: apps/web/src/components/LayersPanel.tsx
+msgid "Set as Active Layer"
+msgstr ""
 
 #: apps/web/src/components/LayersPanel.tsx
 msgid "Show All Layers"

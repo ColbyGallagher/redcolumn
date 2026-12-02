@@ -1439,6 +1439,8 @@ export function App() {
   const [hiddenMarkupLayers, setHiddenMarkupLayers] = useState<Record<string, string[]>>({});
   /** Markup layers drawn faintly by the Layers Dial in Fade mode, by document. */
   const [fadedMarkupLayers, setFadedMarkupLayers] = useState<Record<string, string[]>>({});
+  /** Active layer per document: every newly created markup adopts it automatically. */
+  const [activeLayers, setActiveLayers] = useState<Record<string, string | null>>({});
   const [publishFor, setPublishFor] = useState<'pdf' | 'images' | null>(null);
   const publishing = useJobRunning('publish');
   const [locationTick, setLocationTick] = useState(0);
@@ -6892,7 +6894,9 @@ export function App() {
     ctlB?.tools.setHiddenLayers(hiddenFor(openB));
     ctl?.tools.setFadedLayers(new Set(open ? (fadedMarkupLayers[open.file.id] ?? []) : []));
     ctlB?.tools.setFadedLayers(new Set(openB ? (fadedMarkupLayers[openB.file.id] ?? []) : []));
-  }, [hiddenMarkupLayers, hiddenPdfLayers, pdfLayers, fadedMarkupLayers, open, openB, ctl, ctlB]);
+    ctl?.tools.setActiveLayer(open ? (activeLayers[open.file.id] ?? null) : null);
+    ctlB?.tools.setActiveLayer(openB ? (activeLayers[openB.file.id] ?? null) : null);
+  }, [hiddenMarkupLayers, hiddenPdfLayers, pdfLayers, fadedMarkupLayers, activeLayers, open, openB, ctl, ctlB]);
 
   // The magnifier follows the active pane.
   useEffect(() => {
@@ -10703,6 +10707,12 @@ export function App() {
                   }
                 : null
             }
+            activeLayer={activeOpen ? (activeLayers[activeOpen.file.id] ?? null) : null}
+            onActiveLayer={(layer) => {
+              const id = activeOpen?.file.id;
+              if (!id) return;
+              setActiveLayers((all) => ({ ...all, [id]: layer }));
+            }}
             showLinks={toolsState.showLinks}
             onShowLinks={(show) => activeTools?.setShowLinks(show)}
           />

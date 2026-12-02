@@ -9383,6 +9383,10 @@ msgid "A markup layer. Move markups to it from their right-click menu › Layer.
 msgstr "Eine Markierungsebene. Verschieben Sie Markierungen über ihr Kontextmenü › Ebene dorthin."
 
 #: apps/web/src/components/LayersPanel.tsx
+msgid "Active layer"
+msgstr ""
+
+#: apps/web/src/components/LayersPanel.tsx
 msgid "Add After…"
 msgstr "Danach hinzufügen…"
 
@@ -9397,6 +9401,10 @@ msgstr "Untergeordnete hinzufügen…"
 #: apps/web/src/components/LayersPanel.tsx
 msgid "Add Layer"
 msgstr "Ebene hinzufügen"
+
+#: apps/web/src/components/LayersPanel.tsx
+msgid "Clear Active Layer"
+msgstr ""
 
 #: apps/web/src/components/LayersPanel.tsx
 msgid "Collapse all"
@@ -9437,10 +9445,6 @@ msgstr "Ebene ausblenden"
 #: apps/web/src/components/LayersPanel.tsx
 msgid "Hide {name}"
 msgstr "{name} ausblenden"
-
-#: apps/web/src/components/LayersPanel.tsx
-msgid "Layer configuration"
-msgstr "Ebenenkonfiguration"
 
 #: apps/web/src/components/LayersPanel.tsx
 msgid "Layers {caret}"
@@ -9493,6 +9497,10 @@ msgstr "Konfiguration speichern"
 #: apps/web/src/components/LayersPanel.tsx
 msgid "Saves which layers show, and their Lock, Print and Export settings."
 msgstr "Speichert, welche Ebenen angezeigt werden, und ihre Einstellungen für Sperren, Drucken und Exportieren."
+
+#: apps/web/src/components/LayersPanel.tsx
+msgid "Set as Active Layer"
+msgstr ""
 
 #: apps/web/src/components/LayersPanel.tsx
 msgid "Show All Layers"

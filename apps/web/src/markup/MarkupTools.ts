@@ -443,6 +443,8 @@ export interface ToolsState {
   connectorRoute: 'elbow' | 'straight';
   /** PDF text the user selected by dragging over it: it stays highlighted until they copy it, mark it or click away. */
   textSelection: { text: string; pageIndex: number } | null;
+  /** The active layer in the Layers panel: every new markup adopts it unless overridden on the tool. */
+  activeLayer: string | null;
 }
 
 /** Where a 3-point arc is: off, or armed and waiting for its middle or end click (see `MarkupTools.toggleArc`). */
@@ -641,7 +643,7 @@ export class MarkupTools implements ViewerOverlay {
   private viewListeners = new Set<() => void>();
   /** Markup layers drawn faintly (the Layers Dial in Fade mode). */
   private fadedLayers: ReadonlySet<string> = new Set();
-  private state: ToolsState = { tool: 'select', selected: new Set(), styles: loadToolStyles(), snap: settings.get().snapToGeometry, measuring: false, arc: 'off', showLinks: settings.get().showHyperlinks, preset: null, toolFields: {}, painterSource: null, fillAs: 'area', sketch: null, tableCells: null, cad: null, flowShape: 'process', connectorRoute: 'elbow', textSelection: null };
+  private state: ToolsState = { tool: 'select', selected: new Set(), styles: loadToolStyles(), snap: settings.get().snapToGeometry, measuring: false, arc: 'off', showLinks: settings.get().showHyperlinks, preset: null, toolFields: {}, painterSource: null, fillAs: 'area', sketch: null, tableCells: null, cad: null, flowShape: 'process', connectorRoute: 'elbow', textSelection: null, activeLayer: null };
   /** The lines of the selected PDF text (see `ToolsState.textSelection`). */
   private pickedText: Markup | null = null;
   /** Where a Tool Library copy would land, previewed under the pointer. */
@@ -1098,6 +1100,13 @@ export class MarkupTools implements ViewerOverlay {
   setHiddenLayers(layers: ReadonlySet<string>) {
     this.hiddenLayers = layers;
     this.viewChanged();
+  }
+
+  /** Sets the active layer that new markups adopt automatically (null for none). */
+  setActiveLayer(layer: string | null) {
+    const next = layer || null;
+    if (this.state.activeLayer === next) return;
+    this.setState({ activeLayer: next });
   }
 
   /**
@@ -2003,7 +2012,7 @@ export class MarkupTools implements ViewerOverlay {
           // A copy is a plain markup: the 3D issue stays shown by the original.
           bcf: undefined,
           // Preferences › Markup › Retain Layer Information when copying Markups.
-          layer: settings.get().retainLayerOnCopy ? m.layer : undefined,
+          layer: settings.get().retainLayerOnCopy ? m.layer : (this.state.activeLayer ?? undefined),
           ...moved(m, dx, dy),
           status: 'none',
           author: this.options.author(),
@@ -4473,9 +4482,10 @@ export class MarkupTools implements ViewerOverlay {
     return Object.assign(markup, this.toolFieldsFor(markup, preset));
   }
 
-  /** The Subject, Label, Layer and slope the active tool gives a markup it places: the armed preset's, then the ribbon's edits. */
+  /** The Subject, Label, Layer and slope the active tool gives a markup it places: the active layer, the armed preset's, then the ribbon's edits. */
   private toolFieldsFor(m: Pick<Markup, 'type'>, preset: Pick<ToolPreset, 'label' | 'layer' | 'slope'> | null | undefined): Partial<Markup> {
-    return toolFieldsPatch(m, { ...(preset?.label ? { label: preset.label } : {}), ...(preset?.layer ? { layer: preset.layer } : {}), ...(preset?.slope ? { slope: preset.slope } : {}), ...(this.state.toolFields ?? {}) });
+    const layer = this.state.activeLayer ?? preset?.layer;
+    return toolFieldsPatch(m, { ...(preset?.label ? { label: preset.label } : {}), ...(layer ? { layer } : {}), ...(preset?.slope ? { slope: preset.slope } : {}), ...(this.state.toolFields ?? {}) });
   }
 
   /**
