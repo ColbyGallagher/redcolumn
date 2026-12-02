@@ -2348,3 +2348,109 @@ test('a paste that brought replies is undone with them, and redone with them', a
   assert.equal(doc.all().length, 1);
   assert.deepEqual(live(), ['Which bolt?', 'M20']);
 });
+
+/** Draws the page's overlay and returns every rectangle outlined, as [x, y, w, h]. */
+function outlined(t: Tools): number[][] {
+  const rects: number[][] = [];
+  const ctx: unknown = new Proxy({} as Record<string | symbol, unknown>, {
+    get: (o, k) => (k === 'strokeRect' ? (...r: number[]) => rects.push(r.map(Math.round)) : k in o ? o[k] : k === 'measureText' ? () => ({ width: 10 }) : () => ctx),
+  });
+  t.draw(ctx as CanvasRenderingContext2D, 0, 1);
+  return rects;
+}
+
+/** Two groups of two boxes each, with no stroke so their bounds are their points. */
+async function twoGroups() {
+  const h = await setup();
+  const add = (id: string, x: number, y: number, groupId: string) =>
+    h.store.add({ id, type: 'rect', pageIndex: 0, points: [[x, y], [x + 20, y + 20]], style: { ...DEFAULT_STYLES.rect, width: 0 }, status: 'none', author: 'Tester', createdAt: 1, modifiedAt: 1, groupId });
+  add('a1', 100, 100, 'a');
+  add('a2', 140, 140, 'a');
+  add('b1', 300, 300, 'b');
+  add('b2', 340, 340, 'b');
+  h.tools.setTool('select');
+  return h;
+}
+
+const has = (rects: number[][], want: number[]) => rects.some((r) => r.join() === want.join());
+
+test('several selected groups each show one box and no member handles', async () => {
+  const h = await twoGroups();
+  h.tools.select(['a1', 'a2', 'b1', 'b2']);
+  const rects = outlined(h.tools);
+  assert.ok(has(rects, [100, 100, 60, 60]), 'box around the first group');
+  assert.ok(has(rects, [300, 300, 60, 60]), 'box around the second group');
+  assert.ok(rects.every((r) => r[2]! > 6), 'no handle squares');
+  await h.store.destroy();
+});
+
+test('the box of a selected group travels with it while dragging', async () => {
+  const h = await twoGroups();
+  h.tools.select(['a1', 'a2']);
+  press(h.tools, [100, 110]);
+  move(h.tools, [150, 130]);
+  const rects = outlined(h.tools);
+  assert.ok(has(rects, [150, 120, 60, 60]), 'box drawn where the members now are');
+  assert.equal(rects.filter((r) => r[2] === 60).length, 1);
+  release(h.tools, [150, 130]);
+  await h.store.destroy();
+});
+
+test('undoLastPoint removes points while drawing a polyline or polygon by default', async () => {
+  const h = await setup();
+  const prev = settings.get().undoRemovesLastPoint;
+  assert.equal(prev, true, 'enabled by default');
+  try {
+    // Earlier markup stays untouched while Undo steps back through the polyline's points.
+    const existing = put(h, 'line', [[10, 10], [40, 10]]);
+    h.tools.setTool('polyline');
+    click(h.tools, [100, 100]);
+    click(h.tools, [150, 100]);
+    click(h.tools, [150, 150]);
+    assert.equal(h.tools.undoLastPoint(), true);
+    h.tools.finish();
+    const poly = h.store.all().find((m) => m.type === 'polyline')!;
+    assert.deepEqual(poly.points, [[100, 100], [150, 100]]);
+    assert.ok(h.store.get(existing.id), 'previous markup was not undone');
+
+    // Polygon: undoing all points ends the gesture; the next undo falls through to the store.
+    h.tools.setTool('polygon');
+    click(h.tools, [200, 200]);
+    click(h.tools, [250, 200]);
+    click(h.tools, [250, 250]);
+    click(h.tools, [300, 300]);
+    assert.equal(h.tools.undoLastPoint(), true);
+    h.tools.finish();
+    const gon = h.store.all().find((m) => m.type === 'polygon')!;
+    assert.deepEqual(gon.points, [[200, 200], [250, 200], [250, 250]]);
+
+    click(h.tools, [10, 50]);
+    assert.equal(h.tools.getState().measuring, true);
+    assert.equal(h.tools.undoLastPoint(), true);
+    assert.equal(h.tools.getState().measuring, false);
+    assert.equal(h.tools.undoLastPoint(), false, 'idle undo falls through to document undo');
+  } finally {
+    settings.set({ undoRemovesLastPoint: prev });
+    await h.store.destroy();
+  }
+});
+
+test('undoLastPoint respects the preference when turned off, while Backspace still removes points', async () => {
+  const h = await setup();
+  const prev = settings.get().undoRemovesLastPoint;
+  try {
+    settings.set({ undoRemovesLastPoint: false });
+    h.tools.setTool('polyline');
+    click(h.tools, [100, 100]);
+    click(h.tools, [150, 100]);
+    click(h.tools, [200, 100]);
+    assert.equal(h.tools.undoLastPoint(), false);
+    // Backspace still removes the last point regardless of the preference.
+    h.tools.removeLastPoint();
+    h.tools.finish();
+    assert.deepEqual(h.store.all()[0]!.points, [[100, 100], [150, 100]]);
+  } finally {
+    settings.set({ undoRemovesLastPoint: prev });
+    await h.store.destroy();
+  }
+});

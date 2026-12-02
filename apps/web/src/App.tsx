@@ -7,7 +7,7 @@ import { createDesktopServerFetch, loadDesktopServerConfig, onDesktopServerChang
 import { useMemo, useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { NEEDS_PASSWORD, PdfEngine, type OutlineItem, type PageOp, type PageRegion, type PdfDocument } from '@nb/pdf-core';
-import { IMPORT_VERSION, bytesToBase64, markupBounds, type VectorPicture, autoSizedPoints, pointInPolygon, canBeCountSymbol, canConnect, canOffset, bluebeamColumnId, markupDigest, canAutoSize, cropOf, canRoundCorners, cssFont, defaultCornerRadius, markupColours, recolouredStyle, shapeBounds, symbolFromMarkups } from '@nb/markup';
+import { IMPORT_VERSION, arrangeUnits, bytesToBase64, markupBounds, type VectorPicture, autoSizedPoints, pointInPolygon, canBeCountSymbol, canConnect, canOffset, bluebeamColumnId, markupDigest, canAutoSize, cropOf, canRoundCorners, cssFont, defaultCornerRadius, markupColours, recolouredStyle, shapeBounds, symbolFromMarkups } from '@nb/markup';
 import { deleteTableColumn, deleteTableRow, insertTableColumn, insertTableRow, MAX_TABLE_LINES, tableCellAt, tableOf, type PageClip, type Point, type TableEdit, viewportRectFromCorners } from '@nb/markup';
 import { actionTarget, turnedTo, boundsOf, isAiDraft, measureKindOf, cloudRadius, DEFAULT_STYLES, drawMarkup, ROTATABLE, canCloud, canExplode, canJoin, canReverse, flattenBookmarks, insertBookmark, nameBookmarksByPage, formStamp, refillStamp, resolveStamp, stampAspect, stampColor, withFieldValues, type Bookmark, type LinkAction, type StampDef, isImageType, isMeasureKind, isTextType, MARKUP_LABELS, MarkupStore, DEFAULT_STATUSES, measureProps, moved, planPageOps, scaleOfMarkup, translated, viewportAt, type ColumnSet, type Markup, type StoredLink, type StoredMatchLine, type StoredStitchGroup } from '@nb/markup';
 import { DEFAULT_SCALE, formatLatLon, formatMeasure, geoAt, measureValue, METERS_PER_UNIT, parseScaleText, regionCrs, SnapIndex, type MeasureKind, type Scale } from '@nb/measure';
@@ -302,6 +302,7 @@ import { addBusyCheck } from './offline/updates';
 import { runningJobs } from './jobs/jobs';
 import { pickSplitPartner, touchRecent } from './splitPartner';
 import { pdfOf, pdfTabs, type OpenFile, type OpenModel, type OpenTab } from './documents/openTabs';
+import { commonTabPrefix, formatTabLabel, reorderById, splitMiddleLabel, stripPdfExtension } from './documents/tabLabel';
 import { fontExport, markupsUseNamedFonts, missingFontsNotice, setFontNoticeSink, afterFontNotice } from './fonts/fontNotices';
 
 interface Controllers {
@@ -434,7 +435,7 @@ function rememberUnsaved(changes: Map<string, boolean>) {
 }
 
 /** A tab's file name, followed by * when the document has changes that are not saved to its file. */
-function TabName({ t, saved }: { t: OpenTab; saved: number }) {
+function TabName({ t, saved, commonPrefix = '' }: { t: OpenTab; saved: number; commonPrefix?: string }) {
   void saved;
   const store = pdfOf(t)?.store;
   useSyncExternalStore(
@@ -442,18 +443,21 @@ function TabName({ t, saved }: { t: OpenTab; saved: number }) {
     () => store?.editCount ?? 0,
   );
   const cut = useSettings().tabTruncation;
-  const name = t.file.name;
+  const name = formatTabLabel(t.file.name, commonPrefix);
   const dirty = !studioDocOf(t.file.id) && hasUnsavedChanges(t);
   // Long names are cut short at the end, the start or the middle (Preferences › General › Options).
   let shown = <span className="name">{name}</span>;
   if (cut === 'start') shown = <span className="name cut-start"><bdi>{name}</bdi></span>;
-  else if (cut === 'middle' && name.length > 16) {
-    shown = (
-      <span className="name cut-middle">
-        <span>{name.slice(0, -10)}</span>
-        <span>{name.slice(-10)}</span>
-      </span>
-    );
+  else if (cut === 'middle') {
+    const parts = splitMiddleLabel(name);
+    if (parts) {
+      shown = (
+        <span className="name cut-middle">
+          <span>{parts[0]}</span>
+          <span>{parts[1]}</span>
+        </span>
+      );
+    }
   }
   // The * sits outside the name, so cutting a long name never hides it.
   return (
@@ -6298,17 +6302,28 @@ export function App() {
             ? [...selectedTypes][0]!
             : null;
   // A Cloud+ is a cloud with a callout, so selecting or drawing one also offers the callout's text options.
-  const textType = styleType === 'cloud' || styleType === null ? (toolsState.tool === 'cloudPlus' || (toolsState.tool === 'select' && selectedTypes.has('callout')) ? 'callout' : null) : styleType;
+  const textType = styleType === 'cloud' || styleType === 'polygonCloud' || styleType === null ? (toolsState.tool === 'cloudPlus' || (toolsState.tool === 'select' && selectedTypes.has('callout')) ? 'callout' : null) : styleType;
   // In select mode the style controls show the selected markup's style, not the tool's defaults. A table's controls are its cells'.
   const selectedStyle = toolsState.tool === 'select' && styleType && styleType !== 'table' ? markups.find((m) => m.type === styleType && toolsState.selected.has(m.id))?.style : undefined;
   const selectedText = textType && toolsState.tool === 'select' ? markups.find((m) => m.type === textType && toolsState.selected.has(m.id)) : undefined;
-  // Cloud bubble size: shown while drawing a cloud, or when the selection includes one (a Cloud+ is a cloud and its callout).
-  // `value` is the selected cloud's size, else the default for new ones (undefined: sized to the zoom).
-  const selectedCloud = markups.find((m) => m.type === 'cloud' && toolsState.selected.has(m.id));
-  const cloudBubble =
-    toolsState.tool === 'cloud' || toolsState.tool === 'cloudPlus' || (toolsState.tool === 'select' && selectedCloud)
-      ? { value: selectedCloud && toolsState.tool === 'select' ? cloudRadius(selectedCloud) : toolsState.styles.cloud.arcRadius }
-      : null;
+  // Cloud outline & bubble size: shown while drawing a cloud, polygon cloud or Cloud+, or when the selection includes one.
+  const selectedClouds = markups.filter((m) => (m.type === 'cloud' || m.type === 'polygonCloud') && toolsState.selected.has(m.id));
+  const selectedCloud = selectedClouds[0];
+  const cloudBubble = (() => {
+    const drawingCloud = toolsState.tool === 'cloud' || toolsState.tool === 'cloudPlus' || toolsState.tool === 'polygonCloud';
+    if (!drawingCloud && !(toolsState.tool === 'select' && selectedCloud)) return null;
+    if (toolsState.tool === 'select' && selectedCloud) {
+      const type = selectedCloud.type as 'cloud' | 'polygonCloud';
+      const styleKey = (s: Markup['style']) => (s.noCloud ? JSON.stringify([true, s.dash ?? 'solid', s.dashArray ?? null, s.lineStyle ?? null]) : 'cloud');
+      const mixedStyle = selectedClouds.length > 1 && new Set(selectedClouds.map((c) => styleKey(c.style))).size > 1;
+      const mixedBubble = selectedClouds.length > 1 && new Set(selectedClouds.map((c) => cloudRadius(c))).size > 1;
+      return { type, value: cloudRadius(selectedCloud), style: selectedCloud.style, isLine: selectedClouds.every((c) => !!c.style.noCloud), mixedStyle, mixedBubble };
+    }
+    const type: 'cloud' | 'polygonCloud' = toolsState.tool === 'polygonCloud' ? 'polygonCloud' : 'cloud';
+    const presetMatch = toolsState.preset?.type === type && (toolsState.tool === type || (toolsState.tool === 'cloudPlus' && type === 'cloud')) && toolsState.preset.style;
+    const style = presetMatch || toolsState.styles[type];
+    return { type, value: style.arcRadius, style, isLine: !!style.noCloud, mixedStyle: false, mixedBubble: false };
+  })();
   // Draw to Scale: a single selected shape's sizes are edited in the toolbar.
   const selectedShape =
     prefs.sketchToScale && toolsState.tool === 'select' && toolsState.selected.size === 1
@@ -7706,6 +7721,7 @@ export function App() {
     const tabs = pane === 'b' ? (mirrored ? [openB] : tabsB) : tabsA;
     const front: OpenTab | null = pane === 'b' ? openB ?? modelB : open ?? modelA;
     const views = pane === 'a' ? serverViews : NO_SERVER_VIEWS;
+    const commonPrefix = prefs.tabElideCommonPrefix ? commonTabPrefix(tabs.map((t) => stripPdfExtension(t.file.name))) : '';
     return (
       <DocTabStrip
         label={pane === 'b' ? msg('Right pane documents') : msg('Documents')}
@@ -7807,7 +7823,7 @@ export function App() {
                   {msg('Live')}
                 </span>
               )}
-              <TabName t={t} saved={savedTick} />
+              <TabName t={t} saved={savedTick} commonPrefix={commonPrefix} />
               <button
                 type="button"
                 className="close"
@@ -7997,6 +8013,7 @@ export function App() {
     // Replies are not written to a server yet.
     const noReplies = ro || isSynced(store);
     const one = ms.length === 1;
+    const unitCount = arrangeUnits(ms).length;
     // Selecting one list row selects its whole group (a Cloud+ is a cloud and a callout). That is still one comment.
     const oneGroup = !!first.groupId && ms.every((m) => m.groupId === first.groupId);
     const replyMarkup = oneGroup ? (ms.find((m) => isTextType(m.type)) ?? first) : first;
@@ -8185,20 +8202,20 @@ export function App() {
         label: msg('Alignment'),
         disabled: ro || allLocked,
         items: [
-          { label: msg('Align Left'), shortcut: shortcutLabel('edit.alignLeft'), disabled: one || anyLocked, onClick: () => commandsRef.current.get('edit.alignLeft')?.run() },
-          { label: msg('Align Center'), shortcut: shortcutLabel('edit.alignCenter'), disabled: one || anyLocked, onClick: () => commandsRef.current.get('edit.alignCenter')?.run() },
-          { label: msg('Align Right'), shortcut: shortcutLabel('edit.alignRight'), disabled: one || anyLocked, onClick: () => commandsRef.current.get('edit.alignRight')?.run() },
-          { label: msg('Align Top'), shortcut: shortcutLabel('edit.alignTop'), disabled: one || anyLocked, onClick: () => commandsRef.current.get('edit.alignTop')?.run() },
-          { label: msg('Align Middle'), shortcut: shortcutLabel('edit.alignMiddle'), disabled: one || anyLocked, onClick: () => commandsRef.current.get('edit.alignMiddle')?.run() },
-          { label: msg('Align Bottom'), shortcut: shortcutLabel('edit.alignBottom'), disabled: one || anyLocked, onClick: () => commandsRef.current.get('edit.alignBottom')?.run() },
+          { label: msg('Align Left'), shortcut: shortcutLabel('edit.alignLeft'), disabled: unitCount < 2 || anyLocked, onClick: () => commandsRef.current.get('edit.alignLeft')?.run() },
+          { label: msg('Align Center'), shortcut: shortcutLabel('edit.alignCenter'), disabled: unitCount < 2 || anyLocked, onClick: () => commandsRef.current.get('edit.alignCenter')?.run() },
+          { label: msg('Align Right'), shortcut: shortcutLabel('edit.alignRight'), disabled: unitCount < 2 || anyLocked, onClick: () => commandsRef.current.get('edit.alignRight')?.run() },
+          { label: msg('Align Top'), shortcut: shortcutLabel('edit.alignTop'), disabled: unitCount < 2 || anyLocked, onClick: () => commandsRef.current.get('edit.alignTop')?.run() },
+          { label: msg('Align Middle'), shortcut: shortcutLabel('edit.alignMiddle'), disabled: unitCount < 2 || anyLocked, onClick: () => commandsRef.current.get('edit.alignMiddle')?.run() },
+          { label: msg('Align Bottom'), shortcut: shortcutLabel('edit.alignBottom'), disabled: unitCount < 2 || anyLocked, onClick: () => commandsRef.current.get('edit.alignBottom')?.run() },
           { label: msg('Center in Document'), disabled: anyLocked, onClick: () => commandsRef.current.get('edit.centerInDocument')?.run() },
           SEP,
-          { label: msg('Distribute Horizontally'), disabled: ms.length < 3 || anyLocked, onClick: () => commandsRef.current.get('edit.distributeHorizontal')?.run() },
-          { label: msg('Distribute Vertically'), disabled: ms.length < 3 || anyLocked, onClick: () => commandsRef.current.get('edit.distributeVertical')?.run() },
+          { label: msg('Distribute Horizontally'), disabled: unitCount < 3 || anyLocked, onClick: () => commandsRef.current.get('edit.distributeHorizontal')?.run() },
+          { label: msg('Distribute Vertically'), disabled: unitCount < 3 || anyLocked, onClick: () => commandsRef.current.get('edit.distributeVertical')?.run() },
           SEP,
-          { label: msg('Same Width'), disabled: one, onClick: () => commandsRef.current.get('edit.sameWidth')?.run() },
-          { label: msg('Same Height'), disabled: one, onClick: () => commandsRef.current.get('edit.sameHeight')?.run() },
-          { label: msg('Same Size'), disabled: one, onClick: () => commandsRef.current.get('edit.sameSize')?.run() },
+          { label: msg('Same Width'), disabled: unitCount < 2, onClick: () => commandsRef.current.get('edit.sameWidth')?.run() },
+          { label: msg('Same Height'), disabled: unitCount < 2, onClick: () => commandsRef.current.get('edit.sameHeight')?.run() },
+          { label: msg('Same Size'), disabled: unitCount < 2, onClick: () => commandsRef.current.get('edit.sameSize')?.run() },
           SEP,
           { label: msg('Flip Horizontal'), shortcut: shortcutLabel('edit.flipHorizontal'), disabled: anyLocked, onClick: () => commandsRef.current.get('edit.flipHorizontal')?.run() },
           { label: msg('Flip Vertical'), shortcut: shortcutLabel('edit.flipVertical'), disabled: anyLocked, onClick: () => commandsRef.current.get('edit.flipVertical')?.run() },
@@ -9533,7 +9550,9 @@ export function App() {
           'redcolumn is not affiliated with or endorsed by Bluebeam, Inc. or Nemetschek. Bluebeam and Revu are their trademarks.',
         ].join('\n\n'),
       ),
-    undo: () => activeOpen?.store.undo(),
+    undo: () => {
+      if (!activeTools?.undoLastPoint()) activeOpen?.store.undo();
+    },
     redo: () => activeOpen?.store.redo(),
     cut: () => cutMarkups(pane),
     copy: () => void copyMarkups(pane),
@@ -10275,6 +10294,7 @@ export function App() {
       return !snap || snap.isHost || allows(snap.meta, 'saveCopy');
     })(),
     selectionCount: toolsState.selected.size,
+    selectionUnitCount: arrangeUnits(selectedMarkups).length,
     textSelected: !!toolsState.textSelection,
     hiddenCount: markups.filter((m) => m.hidden).length,
     selectionLocked: selectedMarkups.some((m) => m.locked),
@@ -10689,6 +10709,10 @@ export function App() {
             presetId={toolsState.preset?.id ?? null}
             enabled={!!activeOpen && !activeReadOnly}
             onUse={useToolItem}
+            onRenameItem={(id, name) => {
+              ctl?.tools.renamePreset(id, name);
+              ctlB?.tools.renamePreset(id, name);
+            }}
             onSetTool={(t) => activeTools?.setTool(t)}
             onAddSelected={
               toolsState.selected.size
@@ -11044,23 +11068,47 @@ export function App() {
             onSelect={(m) => selectFromList(m)}
           />
           </div>
-        ) : (
-          <Library
-            files={library}
-            recents={recentList()}
-            onClearRecents={() => removeFromRecents(library.map((f) => f.id))}
-            activeHash={activeOpen?.file.hash ?? null}
-            onOpen={(f) => void openFromLibrary(f)}
-            fileMenu={(f, groupEntries) => {
-              const base = libraryMenu(f);
-              // File Access groups go after the open and session actions.
-              const at = base.findIndex((x) => 'sep' in x);
-              return at < 0 ? [...base, SEP, ...groupEntries] : [...base.slice(0, at), SEP, ...groupEntries, ...base.slice(at)];
-            }}
-            reveal={revealFile}
-            onRemove={(f) => void removeFile(f).then(() => forgetHandle(f.id)).then(refreshLibrary)}
-          />
-        )}
+        ) : (() => {
+          const openPane: Pane = activePane === 'b' && !mirrorRef.current && tabsB.length > 0 ? 'b' : 'a';
+          const paneTabs = openPane === 'b' ? tabsB : tabsA;
+          const paneFront: OpenTab | null = openPane === 'b' ? openB ?? modelB : open ?? modelA;
+          return (
+            <Library
+              files={library}
+              openFiles={paneTabs.map((t) => ({
+                id: t.file.id,
+                file: t.file,
+                active: t === paneFront,
+                dirty: !studioDocOf(t.file.id) && hasUnsavedChanges(t),
+              }))}
+              onSelectOpen={(id) => {
+                const t = paneTabs.find((x) => x.file.id === id);
+                if (t) activateTab(openPane, t);
+              }}
+              onCloseOpen={(id) => void requestCloseTab(openPane, id)}
+              onReorderOpen={(fromId, toId) => {
+                const list = openPane === 'b' ? tabsBRef.current : tabsARef.current;
+                setTabs(openPane, reorderById(list, (x) => x.file.id, fromId, toId));
+              }}
+              openFileMenu={(id) => {
+                const t = paneTabs.find((x) => x.file.id === id);
+                return t ? tabMenu(openPane, t) : [];
+              }}
+              recents={recentList()}
+              onClearRecents={() => removeFromRecents(library.map((f) => f.id))}
+              activeHash={activeOpen?.file.hash ?? null}
+              onOpen={(f) => void openFromLibrary(f)}
+              fileMenu={(f, groupEntries) => {
+                const base = libraryMenu(f);
+                // File Access groups go after the open and session actions.
+                const at = base.findIndex((x) => 'sep' in x);
+                return at < 0 ? [...base, SEP, ...groupEntries] : [...base.slice(0, at), SEP, ...groupEntries, ...base.slice(at)];
+              }}
+              reveal={revealFile}
+              onRemove={(f) => void removeFile(f).then(() => forgetHandle(f.id)).then(refreshLibrary)}
+            />
+          );
+        })()}
         <div className="panel-split" role="separator" aria-orientation="vertical" aria-label={msg('Resize side panel')} title={msg('Drag to resize, click to collapse')} onPointerDown={(e) => onSideResize(side, e)} />
       </aside>
     );
@@ -11325,7 +11373,9 @@ export function App() {
             setStampsCreating(false);
             setStampsOpen(true);
           },
-          onUndo: () => activeOpen?.store.undo(),
+          onUndo: () => {
+            if (!activeTools?.undoLastPoint()) activeOpen?.store.undo();
+          },
           onRedo: () => activeOpen?.store.redo(),
           takeoffTemplates: activeOpen && hasFacet(activeOpen.store, 'takeoff') ? { document: estimating.templates, onUse: armTemplate } : null,
           takeoffAssembly: activeOpen && hasFacet(activeOpen.store, 'takeoff') ? { assemblies, defaults: measureDefaults, onDefaults: setMeasureDefaults, onManage: () => setAssembliesOpen(true) } : null,
@@ -11810,6 +11860,7 @@ export function App() {
         onSnapContent={(on) => activeTools?.setSnap(on)}
         tool={toolsState.tool}
         arc={toolsState.arc}
+        placingCallout={toolsState.placingCallout}
         onSelectTool={() => activeTools?.setTool('select')}
         onOpenSettings={(category, tab) => {
           setPrefsCategory({ category, tab });

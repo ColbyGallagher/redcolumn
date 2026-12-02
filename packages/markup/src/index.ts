@@ -59,6 +59,8 @@ export {
   calloutStackedKnees,
   isCalloutKnee,
   isCalloutTip,
+  nearestPointOnCloud,
+  reattachCloudLeader,
   snapCalloutKnee,
 } from './callout';
 export { canOffset, eraseStroke, offsetCopies, offsetDistance, offsetPath, offsetPoints } from './offset';
@@ -131,7 +133,7 @@ export {
   type TableRegion,
 } from './table';
 export { lineRects, markupLines, selectRange, selectWords, wordAt, type WordBox } from './textSelect';
-export { align, centerOnPage, distribute, flip, matchSize, insidePolygon, insideRect, multiplyOffsets, paintedStyle, restack, scaledAbout, shapeBounds, touchesPolygon, touchesRect, type Alignment, type Axis } from './arrange';
+export { align, arrangeUnits, centerOnPage, distribute, flip, matchSize, insidePolygon, insideRect, multiplyOffsets, paintedStyle, restack, scaledAbout, shapeBounds, touchesPolygon, touchesRect, type Alignment, type Axis } from './arrange';
 export { BOX_OPPOSITE, dimensionText, drawMarkup, drawSelection, type LegendSource, handlePositions, labelHandles, measurementLabel, segmentLabels, onImageLoad, notifyImagesChanged, setVectorPainter, type VectorPainter, rotateHandle, textBaselineOffset, textBlockShift, textBoxLines, type LineRun, type TextLine } from './render';
 export { importAnnotations, type ImportableAnnotation, type ImportResult } from './import';
 export { markupDigest, unchangedSinceImport } from './digest';

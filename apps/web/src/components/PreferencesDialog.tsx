@@ -424,6 +424,7 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
           ['middle', msg('Middle')],
           ['end', msg('End')],
         ])}
+        <C>{check('tabElideCommonPrefix', msg('Elide Common Prefix in Tabs'))}</C>
         <C>{check('crosshair', msg('Show Full-Screen Crosshair'))}</C>
         {select('geoFormat', msg('Map Coordinates'), [
           ['decimal', msg('Decimal Degrees')],
@@ -670,6 +671,7 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
         </Row>
         <C>{check('snapshotVector', msg('Keep Snapshots Vector'), { title: msg('A rectangular Snapshot keeps the drawing as lines, so it stays sharp when zoomed in and can be snapped to') })}</C>
         <C>{check('confirmDelete', msg('Confirm before Deleting Markups'))}</C>
+        <C>{check('undoRemovesLastPoint', msg('Undo Removes Last Point while Drawing'), { title: msg('Pressing Ctrl+Z while clicking out a polyline, polygon or measurement removes the last placed point instead of undoing the previous markup (Backspace always removes it)') })}</C>
       </Grid>
     ),
     sketch: () => (

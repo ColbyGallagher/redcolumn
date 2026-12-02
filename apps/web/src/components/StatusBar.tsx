@@ -40,6 +40,8 @@ interface Props {
   onSelectTool: () => void;
   /** A 3-point arc is armed: what the next click is for. */
   arc?: ArcMode;
+  /** Cloud+ cloud is drawn; waiting for the click that places its text box. */
+  placingCallout?: boolean;
 }
 
 /** What to click next while a 3-point arc is armed. */
@@ -79,7 +81,7 @@ function Toggle({
  * the page's scale) on the right. It follows the pointer itself so moving the mouse does not
  * re-render the rest of the app.
  */
-export function StatusBar({ viewer, rotation: turns, scaleFor, geoRegions, snapContent, onSnapContent, disabled, sync, onSync, onOpenSettings, tool, onSelectTool, arc }: Props) {
+export function StatusBar({ viewer, rotation: turns, scaleFor, geoRegions, snapContent, onSnapContent, disabled, sync, onSync, onOpenSettings, tool, onSelectTool, arc, placingCallout }: Props) {
   const prefs = useSettings();
   const online = useOnline();
   const assistantOn = useSyncExternalStore(subscribeAssistant, assistantIsOn, () => false);
@@ -121,6 +123,11 @@ export function StatusBar({ viewer, rotation: turns, scaleFor, geoRegions, snapC
             {arc && arc !== 'off' && (
               <span className="status-hint" data-testid="arc-hint" title={msg('Esc or Backspace cancels the arc')}>
                 {arcHint(arc)}
+              </span>
+            )}
+            {placingCallout && (
+              <span className="status-hint" data-testid="cloudplus-hint" title={msg('Esc or right-click cancels')}>
+                {msg('Click to place the text box')}
               </span>
             )}
             <span className="status-sep" />

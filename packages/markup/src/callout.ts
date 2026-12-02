@@ -1,4 +1,4 @@
-import type { Point, Rect } from './model';
+import { boundsOf, cloudCorners, rotatePoint, rotationCentre, type Markup, type Point, type Rect } from './model';
 
 export type CalloutSide = 'left' | 'right' | 'top' | 'bottom';
 
@@ -55,8 +55,7 @@ export function calloutAttach(knee: Point, box: Rect): Point {
  * [tip, knee, box corner, opposite box corner]. The knee makes a short horizontal landing of
  * `landing` points before the box, on the side facing the tip.
  */
-export function calloutPoints(tip: Point, at: Point, w: number, h: number, landing: number): Point[] {
-  const right = at[0] >= tip[0];
+export function calloutPoints(tip: Point, at: Point, w: number, h: number, landing: number, right = at[0] >= tip[0]): Point[] {
   const knee: Point = [at[0] + (right ? -landing : landing), at[1]];
   const x0 = right ? at[0] : at[0] - w;
   return [tip, knee, [x0, at[1] - h / 2], [x0 + w, at[1] + h / 2]];
@@ -202,4 +201,50 @@ export function snapCalloutKnee(
     }
   }
   return { point, snappedTo: null, stacked: false };
+}
+
+function closestOnSegment(p: Point, a: Point, b: Point): Point {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const len2 = dx * dx + dy * dy;
+  if (len2 === 0) return a;
+  const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2));
+  return [a[0] + dx * t, a[1] + dy * t];
+}
+
+/** Closest point on a cloud's (or polygon cloud's) outline to `target`, accounting for rotation. */
+export function nearestPointOnCloud(cloud: Pick<Markup, 'type' | 'points' | 'rotation'>, target: Point): Point {
+  const base = cloud.type === 'cloud' ? cloudCorners(cloud.points) : cloud.points;
+  if (base.length === 0) return target;
+  const verts = cloud.rotation ? base.map((p) => rotatePoint(p, rotationCentre(cloud), cloud.rotation!)) : base;
+  if (verts.length === 1) return verts[0]!;
+  let best = verts[0]!;
+  let bestD2 = Infinity;
+  for (let i = 0; i < verts.length; i++) {
+    const q = closestOnSegment(target, verts[i]!, verts[(i + 1) % verts.length]!);
+    const d2 = (q[0] - target[0]) ** 2 + (q[1] - target[1]) ** 2;
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      best = q;
+    }
+  }
+  return best;
+}
+
+/**
+ * Keeps a Cloud+'s callout leader attached to `cloud` when `cloud` is resized, reshaped, or turned.
+ * Projects the leader tip onto the cloud's outline and relocates the knee if the tip moved to
+ * another side of the text box.
+ */
+export function reattachCloudLeader(callout: Pick<Markup, 'points'>, cloud: Pick<Markup, 'type' | 'points' | 'rotation'>, defaultLanding: number): Point[] {
+  if (callout.points.length < 4) return [...callout.points];
+  const box = boundsOf([callout.points[2]!, callout.points[3]!]);
+  let knee = callout.points[1]!;
+  let tip = nearestPointOnCloud(cloud, knee);
+  const nextKnee = calloutRelocateKneeForTip(tip, knee, box, defaultLanding);
+  if (nextKnee !== knee) {
+    knee = nextKnee;
+    tip = nearestPointOnCloud(cloud, knee);
+  }
+  return [tip, knee, ...callout.points.slice(2)];
 }

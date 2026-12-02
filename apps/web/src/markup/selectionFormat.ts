@@ -59,7 +59,7 @@ export function isCloudPlusSelection(markups: readonly Pick<Markup, 'type'>[]): 
   let hasCloud = false;
   let hasCallout = false;
   for (const m of markups) {
-    if (m.type === 'cloud') hasCloud = true;
+    if (m.type === 'cloud' || m.type === 'polygonCloud') hasCloud = true;
     else if (m.type === 'callout') hasCallout = true;
     else return false;
   }

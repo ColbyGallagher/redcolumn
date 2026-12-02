@@ -994,8 +994,11 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
       const boxed = verts.length === 4 && verts.every(([x, y]) => (Math.abs(x - b[0]![0]) < 0.5 || Math.abs(x - b[1]![0]) < 0.5) && (Math.abs(y - b[0]![1]) < 0.5 || Math.abs(y - b[1]![1]) < 0.5));
       // A rectangular cloud is our box cloud; any other outline is a polygon cloud.
       if (a.cloudy || dict(r.BE) || intent === 'PolygonCloud') {
-        const intensity = num(dict(r.BE)?.I) ?? 1;
-        const style = { ...base, ...fill, arcRadius: Math.max(3, intensity * 3) };
+        const be = dict(r.BE);
+        const beStyle = nameOf(be?.S);
+        const intensity = num(be?.I);
+        const noCloud = beStyle === 'S' || (be !== null && intensity === 0);
+        const style = noCloud ? { ...base, ...fill, noCloud: true } : { ...base, ...fill, arcRadius: Math.max(3, (intensity ?? 1) * 3) };
         return [boxed ? { type: 'cloud', points: b, filled: true, style } : { type: 'polygonCloud', points: verts, filled: true, style }];
       }
       const curves = nums(r.Curves);

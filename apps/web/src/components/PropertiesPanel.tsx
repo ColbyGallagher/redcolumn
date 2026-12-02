@@ -3,6 +3,7 @@ import { markupName } from '../i18n/names';
 import { keyed } from '../i18n/keyed';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
+  arrangeUnits,
   BLEND_MODES,
   CELL_STYLE_KEYS,
   DEFAULT_STYLES,
@@ -146,7 +147,7 @@ export function PropertiesPanel({ markups, selected, store, scales, tools, tools
   const value = isMeasureKind(m.type) ? measureValue(m.type, m.points, scale.metersPerPoint, measureProps(m), scale.yMetersPerPoint) : null;
   const types = [...new Set(chosen.map((c) => c.type))];
   const cloudPlusSel = isCloudPlusSelection(chosen);
-  const clouds = cloudPlusSel ? chosen.filter((c) => c.type === 'cloud') : [];
+  const clouds = cloudPlusSel ? chosen.filter((c) => c.type === 'cloud' || c.type === 'polygonCloud') : [];
   const callouts = cloudPlusSel ? chosen.filter((c) => c.type === 'callout') : [];
   const cloudIds = clouds.map((c) => c.id);
   const calloutIds = callouts.map((c) => c.id);
@@ -365,7 +366,7 @@ export function PropertiesPanel({ markups, selected, store, scales, tools, tools
                 calloutStyle: callouts[0]!.style,
                 onCloudChange: (patch) => tools?.applyStyle(cloudIds, patch),
                 onCalloutChange: (patch) => tools?.applyStyle(calloutIds, patch),
-                onCloudPreview: disabled ? undefined : (patch) => tools?.previewStyle(patch, 'cloud'),
+                onCloudPreview: disabled ? undefined : (patch) => tools?.previewStyle(patch, clouds[0]!.type),
                 onCalloutPreview: disabled ? undefined : (patch) => tools?.previewStyle(patch, 'callout'),
               }
             : undefined
@@ -397,6 +398,7 @@ export function PropertiesPanel({ markups, selected, store, scales, tools, tools
 
 /** Rotation, flip and alignment of the selected markups, as buttons and a value. */
 function ArrangeSection({ chosen, tools }: { chosen: Markup[]; tools: MarkupTools }) {
+  const unitCount = arrangeUnits(chosen).length;
   const rotatable = chosen.every((c) => ROTATABLE.has(c.type));
   const angle = chosen[0]!.rotation ?? 0;
   const sameAngle = chosen.every((c) => (c.rotation ?? 0) === angle);
@@ -429,7 +431,7 @@ function ArrangeSection({ chosen, tools }: { chosen: Markup[]; tools: MarkupTool
           {msg('⥮ Vertical')}
         </button>
       </Row>
-      {chosen.length > 1 && (
+      {unitCount > 1 && (
         <>
           <Row label={msg('Align')} title={msg('Line the selection up along its combined bounds')}>
             <span className="seg">
@@ -440,7 +442,7 @@ function ArrangeSection({ chosen, tools }: { chosen: Markup[]; tools: MarkupTool
               ))}
             </span>
           </Row>
-          {chosen.length > 2 && (
+          {unitCount > 2 && (
             <Row label={msg('Distribute')} title={msg('Space the selection evenly between its outermost markups')}>
               <button className="btn" title={msg('Even gaps left to right')} onClick={() => tools.distributeSelected('horizontal')}>
                 {msg('⇹ Horizontal')}
@@ -749,19 +751,32 @@ function StyleEditor({ style, type, caps, disabled, markups, segments, onChange,
           </>
         )}
         {(caps.arcRadius === 'Arc size' || cloudPlus) && (
-          <Row label={msg('Arcs')}>
-            <select
-              value={(cloudPlus ? cloudPlus.cloudStyle : style).cloudInside ? 'inside' : 'outside'}
-              onChange={(e) => {
-                const v = e.target.value === 'inside' || undefined;
-                if (cloudPlus) cloudPlus.onCloudChange({ cloudInside: v });
-                else set('cloudInside', v);
-              }}
-            >
-              <option value="outside">{msg('Bulge outward')}</option>
-              <option value="inside">{msg('Bulge inward')}</option>
-            </select>
-          </Row>
+          <>
+            <Row label={msg('Cloud style')} title={msg('Cloud outline: cloud bubbles or a line style')}>
+              <LineStyleSelect
+                cloudOption
+                style={cloudPlus ? cloudPlus.cloudStyle : style}
+                markups={markups}
+                disabled={disabled}
+                onChange={(patch) => (cloudPlus ? cloudPlus.onCloudChange(patch) : onChange(patch))}
+                onPreview={cloudPlus ? cloudPlus.onCloudPreview : onPreview}
+              />
+            </Row>
+            <Row label={msg('Arcs')}>
+              <select
+                value={(cloudPlus ? cloudPlus.cloudStyle : style).cloudInside ? 'inside' : 'outside'}
+                disabled={disabled || !!(cloudPlus ? cloudPlus.cloudStyle : style).noCloud}
+                onChange={(e) => {
+                  const v = e.target.value === 'inside' || undefined;
+                  if (cloudPlus) cloudPlus.onCloudChange({ cloudInside: v });
+                  else set('cloudInside', v);
+                }}
+              >
+                <option value="outside">{msg('Bulge outward')}</option>
+                <option value="inside">{msg('Bulge inward')}</option>
+              </select>
+            </Row>
+          </>
         )}
         {caps.arcRadius === 'Marker size' && (
           <Row label={msg('Marker shape')} title={msg('The shape or custom symbol placed at each counted item')}>
@@ -777,6 +792,7 @@ function StyleEditor({ style, type, caps, disabled, markups, segments, onChange,
               max={200}
               step={0.5}
               unit="pt"
+              disabled={disabled || (caps.arcRadius !== 'Marker size' && !!(cloudPlus ? cloudPlus.cloudStyle : style).noCloud)}
               onChange={(v) => (cloudPlus ? cloudPlus.onCloudChange({ arcRadius: v }) : set('arcRadius', v))}
             />
           </Row>

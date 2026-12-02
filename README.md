@@ -510,7 +510,9 @@ on Windows, run this in PowerShell from the folder you downloaded to, then check
 
 ## Building from source
 
-redcolumn is a pnpm monorepo. Needs Node.js 22 and pnpm.
+redcolumn is a pnpm monorepo. Needs Node.js 24 (`.nvmrc`; Node 26 cannot run the web unit tests) and
+the pnpm version in `package.json` (`corepack enable`). `pnpm health` checks your setup.
+To contribute, read [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
 
 ```sh
 pnpm install
@@ -544,7 +546,10 @@ contents in `toc.js`. Its screenshots are taken by `scripts/help` from sample dr
 | `packages/sheets` | Sheet number detection and sheet links |
 | `packages/stitch` | Stitching sheets along match lines |
 | `packages/sync` | Client sync engine: confirmed state, pending queue, rejected inbox, version-checked undo, persistence and transport adapters |
+| `packages/model3d` | The 3D model viewer |
+| `packages/i18n` | Interface translation: `msg()`, catalogs, locale-aware numbers |
 | `services/server` | Self-hosted review server: HTTP/WebSocket API, Postgres migrations, local auth, operation pipeline, admin CLI, and Docker Compose deployment bundle |
+| `e2e` | End-to-end tests in the browser and the desktop app |
 
 To measure revision alignment and placement suggestions against the deterministic generated revision pairs, run `pnpm bench:placement` (pass `--details`, `--baseline-global`, `--oracle-sheet-pairing`, `--tolerance <pt>`, or `--seed <n>` to inspect individual cases and modes).
 

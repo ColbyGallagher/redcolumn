@@ -211,6 +211,8 @@ export interface MarkupStyle {
   arcRadius?: number;
   /** Clouds: arcs bulge inward rather than outward. */
   cloudInside?: boolean;
+  /** Clouds: draw the outline with a straight line style instead of cloud bubbles. */
+  noCloud?: boolean;
   /** Rectangles, polygons and polylines: corners rounded to this radius in points (Round All Corners). */
   cornerRadius?: number;
   /** Counts: the marker drawn at each item (circle when unset). */
@@ -852,6 +854,7 @@ export function cloudBumps(len: number, radius: number): { n: number; r: number 
  * alone clips them (Bluebeam cuts a cloud off at its Rect).
  */
 export function cloudReach(m: Markup): number {
+  if (m.style.noCloud) return 0;
   const radius = cloudRadius(m);
   const pts = m.type === 'cloud' ? cloudCorners(m.points) : m.points;
   let reach = radius;

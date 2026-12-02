@@ -20,6 +20,8 @@ interface Props {
   /** The selected markups have different line styles: nothing is shown as picked. */
   mixed?: boolean;
   disabled?: boolean;
+  /** Cloud outline picker: offers Cloud ahead of every line type, toggling `noCloud`. */
+  cloudOption?: boolean;
 }
 
 interface Item {
@@ -40,14 +42,14 @@ const sameLine = (a: CustomLine, b: CustomLine) => a.name === b.name && JSON.str
  * styles a Revu document brings with it, each drawn beside its name. A style's own pick shows as
  * selected wherever it is listed.
  */
-export function LineStyleSelect({ style, markups, onChange, onPreview, mixed, disabled }: Props) {
+export function LineStyleSelect({ style, markups, onChange, onPreview, mixed, disabled, cloudOption }: Props) {
   const ws = useWorkspace();
   const sets = useMemo(() => lineSetLibrary(ws), [ws]);
   const inDocument = useMemo(() => documentLineStyles(markups, sets.flatMap((s) => s.styles)), [markups, sets]);
 
   const current = style.lineStyle;
-  let value = current || style.dashArray ? 'custom' : (style.dash ?? 'solid');
-  if (current) {
+  let value = cloudOption && !style.noCloud ? 'cloud' : current || style.dashArray ? 'custom' : (style.dash ?? 'solid');
+  if (current && value !== 'cloud') {
     sets.forEach((set, si) =>
       set.styles.forEach((l, li) => {
         if (sameLine(l, current)) value = `line:${si}:${li}`;
@@ -61,6 +63,7 @@ export function LineStyleSelect({ style, markups, onChange, onPreview, mixed, di
 
   const items = useMemo<Item[]>(() => {
     const out: Item[] = [];
+    if (cloudOption) out.push({ value: 'cloud', label: msg('Cloud'), swatch: { cloud: true } });
     if (value === 'custom' && !mixed) {
       out.push({
         value: 'custom',
@@ -76,7 +79,7 @@ export function LineStyleSelect({ style, markups, onChange, onPreview, mixed, di
       if (it.swatch) it.swatchId = swatchKey(it.swatch);
     });
     return out;
-  }, [value, mixed, style.lineStyle, style.dashArray, inDocument, sets]);
+  }, [cloudOption, value, mixed, style.lineStyle, style.dashArray, inDocument, sets]);
 
   const uid = useId();
   const listId = `${uid}-list`;
@@ -97,12 +100,13 @@ export function LineStyleSelect({ style, markups, onChange, onPreview, mixed, di
     if (!item) return null;
     const v = item.value;
     if (v === 'custom' || v === 'manage') return null;
+    if (cloudOption && v === 'cloud') return { noCloud: undefined, dash: undefined, dashArray: undefined, lineStyle: undefined };
     // A style from a line set ('line:<set>:<style>') or from the document ('doc:<style>').
     const [kind, a, b] = v.split(':');
     const picked = kind === 'line' ? sets[Number(a)]?.styles[Number(b)] : kind === 'doc' ? inDocument[Number(a)] : undefined;
-    if (picked) return { lineStyle: structuredClone(picked), dash: undefined, dashArray: undefined };
+    if (picked) return { lineStyle: structuredClone(picked), dash: undefined, dashArray: undefined, ...(cloudOption ? { noCloud: true } : {}) };
     // A plain style replaces a custom (Bluebeam) one.
-    return { dash: v === 'solid' ? undefined : (v as LineDash), dashArray: undefined, lineStyle: undefined };
+    return { dash: v === 'solid' ? undefined : (v as LineDash), dashArray: undefined, lineStyle: undefined, ...(cloudOption ? { noCloud: true } : {}) };
   };
 
   const pick = (item: Item) => {
@@ -275,7 +279,7 @@ export function LineStyleSelect({ style, markups, onChange, onPreview, mixed, di
         onBlur={() => setOpen(false)}
       >
         <span id={`${uid}-label`} className="ls-sr">
-          {msg('Line style')}
+          {cloudOption ? msg('Cloud style') : msg('Line style')}
         </span>
         {shown?.swatch && !mixed && <LineStyleSwatch spec={shown.swatch} id={shown.swatchId!} />}
         <span id={`${uid}-value`} className="ls-name">
