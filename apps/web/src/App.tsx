@@ -11020,15 +11020,22 @@ export function App() {
                       config={appConfig}
                       view={viewShown}
                       tabbedFileIds={[...tabsA, ...tabsB].map((t) => t.file.id)}
-                      openLocalDocuments={[...tabsA, ...tabsB]
-                        .filter((t) => !t.file.id.startsWith('server:'))
-                        .map((t) => ({
-                          id: t.file.id,
-                          name: t.file.name,
-                          markupCount: t.store.all().length,
-                          readPdf: async () => new File([await readFile(t.file.hash)], t.file.name, { type: 'application/pdf' }),
-                          readMarkups: () => t.store.all(),
-                        }))}
+                      openLocalDocuments={Array.from(
+                        new Map(
+                          [...tabsA, ...tabsB]
+                            .filter((t) => !t.file.id.startsWith('server:'))
+                            .map((t) => [
+                              t.file.id,
+                              {
+                                id: t.file.id,
+                                name: t.file.name,
+                                markupCount: t.store.all().length,
+                                readPdf: async () => new File([await readFile(t.file.hash)], t.file.name, { type: 'application/pdf' }),
+                                readMarkups: () => t.store.all(),
+                              },
+                            ]),
+                        ).values(),
+                      )}
                       onOpenRevision={openServerRevision}
                       registerTemplates={registerTemplates}
                     />

@@ -2,6 +2,7 @@ import { threadReplies, type Markup, type MarkupType, type Reply, type StatusCha
 import {
   MAX_BATCH_BYTES,
   MAX_BATCH_SIZE,
+  parseOperation,
   PROTOCOL_VERSION,
   type MarkupContent,
   type MarkupGeometry,
@@ -115,6 +116,7 @@ export interface ImportLocalPdfOptions {
   pollIntervalMs?: number;
   readyTimeoutMs?: number;
   wait?: (ms: number) => Promise<void>;
+  signal?: AbortSignal;
   planOptions?: PlanLocalImportOptions;
 }
 
@@ -155,8 +157,10 @@ function sanitizeJsonValue(value: unknown): unknown {
   if (typeof value === 'object') {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      if (v === undefined || !isValidKey(k)) continue;
-      out[k] = sanitizeJsonValue(v);
+      if (v === undefined) continue;
+      const cleanKey = sanitizeText(k);
+      if (!isValidKey(cleanKey)) continue;
+      out[cleanKey] = sanitizeJsonValue(v);
     }
     return out;
   }
@@ -167,8 +171,10 @@ function sanitizeFields(fields: Readonly<Record<string, string>> | undefined): R
   const out: Record<string, string> = {};
   if (!fields) return out;
   for (const [k, v] of Object.entries(fields)) {
-    if (!isValidKey(k) || typeof v !== 'string') continue;
-    out[k] = sanitizeText(v);
+    if (typeof v !== 'string') continue;
+    const cleanKey = sanitizeText(k);
+    if (!isValidKey(cleanKey)) continue;
+    out[cleanKey] = sanitizeText(v);
   }
   return out;
 }
@@ -271,8 +277,11 @@ function issueTitleForMarkup(markup: Markup): string {
   return sanitizeText(raw).slice(0, MAX_ISSUE_TITLE);
 }
 
+/** Reserve bytes per op for `batchId` + `batchSize` added during batch finalization. */
+const BATCH_ENVELOPE_OVERHEAD_BYTES = 80;
+
 function measureOpBytes(op: Operation): number {
-  return new TextEncoder().encode(JSON.stringify(op)).byteLength;
+  return new TextEncoder().encode(JSON.stringify(op)).byteLength + BATCH_ENVELOPE_OVERHEAD_BYTES;
 }
 
 interface OpUnit {
@@ -368,7 +377,7 @@ export function planLocalImport(
   openInfo: Pick<
     RevisionOpenInfo,
     'pages' | 'revision' | 'streamId' | 'projectStreamId' | 'scopeId' | 'statuses'
-  >,
+  > & { rules?: RevisionOpenInfo['rules'] },
   options: PlanLocalImportOptions = {},
 ): LocalImportPlan {
   const newId = options.newId ?? defaultNewId;
@@ -381,6 +390,9 @@ export function planLocalImport(
   const markupIdMap = new Map<string, string>();
 
   const defaultStatus = defaultOpenStatus(openInfo.statuses);
+  const canChangeStatus = openInfo.rules?.changeStatus !== false;
+  const canClose = openInfo.rules?.close !== 'none';
+  const canTick = openInfo.rules?.tick !== false;
 
   let importedMarkups = 0;
   let importedIssues = 0;
@@ -401,11 +413,16 @@ export function planLocalImport(
     const pageId = openInfo.pages[markup.pageIndex]!;
     const serverMarkupId = newId();
     const placementId = newId();
-    markupIdMap.set(markup.id, serverMarkupId);
 
     const { content: rawContent, geometry: rawGeometry } = splitMarkup(markup);
     const content = sanitizeJsonValue(rawContent) as Record<string, unknown>;
     const geometry = sanitizeJsonValue(rawGeometry) as Record<string, unknown>;
+    // Drop `null` optional geometry keys (`placement.create` schema rejects null for optional fields).
+    for (const [k, v] of Object.entries(geometry)) {
+      if (k !== 'points' && (v === null || v === undefined)) {
+        delete geometry[k];
+      }
+    }
 
     // Ensure required style fields are present and valid for `@nb/ops` schema.
     const rawStyle = (content.style && typeof content.style === 'object' ? content.style : {}) as Record<string, unknown>;
@@ -442,9 +459,20 @@ export function planLocalImport(
       resolvedFinalStatus !== null ||
       markup.checked === true;
 
-    // Record unmapped final status label on the markup so nothing is lost even if it maps to the default status.
-    if (resolvedFinalStatus && !resolvedFinalStatus.exact && !fields[IMPORTED_STATUS_FIELD]) {
+    const statusBlocked = (resolved: ResolvedStatus | null): boolean =>
+      !!resolved && (!canChangeStatus || (resolved.def.category === 'closed' && !canClose));
+
+    // Record unmapped or permission-blocked status label on the markup so nothing is lost.
+    if (resolvedFinalStatus && (!resolvedFinalStatus.exact || statusBlocked(resolvedFinalStatus)) && !fields[IMPORTED_STATUS_FIELD]) {
       fields[IMPORTED_STATUS_FIELD] = resolvedFinalStatus.originalLabel;
+    } else if (!fields[IMPORTED_STATUS_FIELD]) {
+      for (const entry of statusHistory) {
+        const resolved = resolveProjectStatus(entry.state, openInfo.statuses);
+        if (statusBlocked(resolved)) {
+          fields[IMPORTED_STATUS_FIELD] = resolved!.originalLabel;
+          break;
+        }
+      }
     }
     if (Object.keys(fields).length > 0) {
       content.fields = fields;
@@ -483,6 +511,14 @@ export function planLocalImport(
         state: 'confirmed',
       },
     };
+
+    // Validate both ops before adding them so a single malformed markup can never poison a batch.
+    if (!parseOperation(markupOp).ok || !parseOperation(placementOp).ok) {
+      skipped.push({ markupId: markup.id, pageIndex: markup.pageIndex, reason: 'invalid_geometry' });
+      continue;
+    }
+
+    markupIdMap.set(markup.id, serverMarkupId);
     documentUnits.push({ ops: [markupOp, placementOp], markupId: serverMarkupId });
     importedMarkups += 1;
 
@@ -515,8 +551,9 @@ export function planLocalImport(
       const replyIdMap = new Map<string, string>();
       for (const { reply } of orderedReplies) {
         const responseId = newId();
+        const mappedParent =
+          reply.parentId && reply.parentId !== reply.id ? (replyIdMap.get(reply.parentId) ?? null) : null;
         replyIdMap.set(reply.id, responseId);
-        const mappedParent = reply.parentId ? (replyIdMap.get(reply.parentId) ?? null) : null;
         const replyTime = Number.isFinite(reply.createdAt) ? reply.createdAt : undefined;
         issueOps.push({
           opId: newId(),
@@ -539,7 +576,7 @@ export function planLocalImport(
     // Status history entries as `status.transition` ops with clear "Imported ..." notes.
     for (const entry of statusHistory) {
       const resolved = resolveProjectStatus(entry.state, openInfo.statuses);
-      if (!resolved || resolved.def.id === currentStatus) continue;
+      if (!resolved || resolved.def.id === currentStatus || statusBlocked(resolved)) continue;
       const entryTime = Number.isFinite(entry.at) ? entry.at : undefined;
       issueOps.push({
         opId: newId(),
@@ -566,7 +603,7 @@ export function planLocalImport(
     }
 
     // If final markup status differs from current status after replaying history, emit final transition.
-    if (resolvedFinalStatus && resolvedFinalStatus.def.id !== currentStatus) {
+    if (resolvedFinalStatus && resolvedFinalStatus.def.id !== currentStatus && !statusBlocked(resolvedFinalStatus)) {
       const finalTime = Number.isFinite(markup.modifiedAt) ? markup.modifiedAt : clientTime;
       issueOps.push({
         opId: newId(),
@@ -592,8 +629,8 @@ export function planLocalImport(
       importedStatusEvents += 1;
     }
 
-    // Tick / checkmark -> `issue.patch` based on the `issue.create` op.
-    if (markup.checked === true) {
+    // Tick / checkmark -> `issue.patch` based on the `issue.create` op (only when importer may tick).
+    if (markup.checked === true && canTick) {
       issueOps.push({
         opId: newId(),
         schemaVersion: PROTOCOL_VERSION,
@@ -657,6 +694,22 @@ export async function submitStreamOpsBatch(
   return { ok: false, code, message };
 }
 
+/** Abort-aware sleep helper. */
+function waitWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason ?? new DOMException('Aborted', 'AbortError'));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 /** Polls `/open` until revision 1 has finished server-side PDF processing. */
 async function waitForRevisionReady(
   target: RevisionTarget,
@@ -664,12 +717,14 @@ async function waitForRevisionReady(
   pollIntervalMs: number,
   readyTimeoutMs: number,
   wait: (ms: number) => Promise<void>,
+  signal?: AbortSignal,
 ): Promise<RevisionOpenInfo> {
   const deadline = Date.now() + readyTimeoutMs;
   for (;;) {
+    signal?.throwIfAborted();
     const res = await fetchImpl(
       `/api/projects/${encodeURIComponent(target.projectId)}/documents/${encodeURIComponent(target.documentId)}/revisions/${encodeURIComponent(target.revisionId)}/open`,
-      { credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } },
+      { credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' }, signal },
     );
     if (res.ok) {
       return (await res.json()) as RevisionOpenInfo;
@@ -715,9 +770,12 @@ export async function importLocalPdfToProject(
   options: ImportLocalPdfOptions = {},
 ): Promise<LocalImportResult> {
   const fetchImpl = options.fetchImpl ?? defaultFetch;
-  const wait = options.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const signal = options.signal;
+  const wait = options.wait ?? ((ms: number) => waitWithSignal(ms, signal));
   const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_MS;
   const readyTimeoutMs = options.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS;
+
+  signal?.throwIfAborted();
 
   // 1. Extract markups before upload if not already provided from an open local store.
   let sourceMarkups: readonly Markup[];
@@ -729,6 +787,7 @@ export async function importLocalPdfToProject(
     const bytes = await file.arrayBuffer();
     sourceMarkups = await extractor(bytes);
   }
+  signal?.throwIfAborted();
 
   // 2. Upload the PDF as revision 1.
   options.onProgress?.({ phase: 'uploading', uploadSentBytes: 0, uploadTotalBytes: file.size });
@@ -739,6 +798,7 @@ export async function importLocalPdfToProject(
       options.onProgress?.({ phase: 'uploading', uploadSentBytes: sent, uploadTotalBytes: total });
     },
   });
+  signal?.throwIfAborted();
   const target: RevisionTarget = {
     projectId,
     documentId: uploaded.documentId,
@@ -747,7 +807,8 @@ export async function importLocalPdfToProject(
 
   // 3. Wait for server-side PDF page extraction to finish so we have authoritative pageIds.
   options.onProgress?.({ phase: 'processing' });
-  const openInfo = await waitForRevisionReady(target, fetchImpl, pollIntervalMs, readyTimeoutMs, wait);
+  const openInfo = await waitForRevisionReady(target, fetchImpl, pollIntervalMs, readyTimeoutMs, wait, signal);
+  signal?.throwIfAborted();
 
   // 4. Plan batches.
   const plan = planLocalImport(sourceMarkups, openInfo, options.planOptions);
@@ -764,6 +825,7 @@ export async function importLocalPdfToProject(
 
   // 5a. Submit document-stream batches first (markups + placements).
   for (let i = 0; i < plan.documentBatches.length; i++) {
+    signal?.throwIfAborted();
     const batch = plan.documentBatches[i]!;
     const res = await submitStreamOpsBatch(projectId, batch.streamId, batch.ops, fetchImpl);
     batchesDone += 1;
@@ -786,6 +848,7 @@ export async function importLocalPdfToProject(
   // 5b. Submit project-stream batches (issues + replies + status transitions + ticks),
   // skipping any batch whose referenced markups failed to create on the document stream.
   for (let i = 0; i < plan.projectBatches.length; i++) {
+    signal?.throwIfAborted();
     const batch = plan.projectBatches[i]!;
     const missingMarkup = batch.markupIds.some((id) => !acceptedMarkupIds.has(id));
     if (missingMarkup) {

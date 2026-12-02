@@ -301,4 +301,117 @@ describe('POST /api/projects/:projectId/streams/:streamId/ops (Postgres)', { ski
     assert.equal(row.replies.length, 1);
     assert.equal(row.replies[0]!.text, '[Imported — External Designer] Pit shifted east');
   });
+
+  it('allows a reviewer to import closed/accepted markups without 403 when honoring /open rules, and returns 404 for archived projects', async () => {
+    const ada = await person('Ada Admin');
+    const rev = await person('Riley Reviewer');
+
+    const fixture = await createDocumentFixture(dbHandle.db, ada.user, [{ userId: rev.user.id, role: 'reviewer' }]);
+    const pageId = fixture.pageIds[0]!;
+
+    // Read /open as reviewer to inspect server-computed rules.
+    const openRes = await fetch(
+      `${baseUrl}/api/projects/${fixture.projectId}/documents/${fixture.documentId}/revisions/${fixture.revisionId}/open`,
+      { headers: { cookie: rev.cookie, origin: baseUrl } },
+    );
+    assert.equal(openRes.status, 200);
+    const openInfo = (await openRes.json()) as {
+      rules: { changeStatus: boolean; tick: boolean; close: 'any' | 'own' | 'none' };
+    };
+
+    const markupId = randomUUID();
+    const placementId = randomUUID();
+    const docBatchId = randomUUID();
+    const docOps: Operation[] = [
+      {
+        opId: randomUUID(),
+        schemaVersion: PROTOCOL_VERSION,
+        streamId: fixture.documentId,
+        type: 'markup.create',
+        entityId: markupId,
+        batchId: docBatchId,
+        batchSize: 2,
+        payload: {
+          scopeId: fixture.scopeId,
+          type: 'cloud',
+          content: {
+            subject: 'Grading',
+            comment: 'Imported closed comment',
+            style: { stroke: '#dc2626', fill: null, width: 2, opacity: 1 },
+            fields: {
+              'Imported Author': 'External Consultant',
+              ...(openInfo.rules.close === 'none' ? { 'Imported Status': 'Closed' } : {}),
+            },
+          },
+        },
+      },
+      {
+        opId: randomUUID(),
+        schemaVersion: PROTOCOL_VERSION,
+        streamId: fixture.documentId,
+        type: 'placement.create',
+        entityId: placementId,
+        batchId: docBatchId,
+        batchSize: 2,
+        payload: {
+          markupId,
+          revisionId: fixture.revisionId,
+          pageId,
+          geometry: { points: [[10, 10], [90, 90]] },
+          method: 'original',
+          confidence: null,
+          state: 'confirmed',
+        },
+      },
+    ];
+    assert.equal((await postOps(rev, fixture.projectId, fixture.documentId, { ops: docOps })).status, 200);
+
+    const issueId = randomUUID();
+    const projOps: Operation[] = [
+      {
+        opId: randomUUID(),
+        schemaVersion: PROTOCOL_VERSION,
+        streamId: fixture.projectId,
+        type: 'issue.create',
+        entityId: issueId,
+        payload: {
+          scopeId: fixture.scopeId,
+          title: 'Grading',
+          status: 'open',
+          markupIds: [markupId],
+        },
+      },
+    ];
+    if (openInfo.rules.close !== 'none') {
+      const projBatchId = randomUUID();
+      projOps[0] = { ...projOps[0]!, batchId: projBatchId, batchSize: 2 };
+      projOps.push({
+        opId: randomUUID(),
+        schemaVersion: PROTOCOL_VERSION,
+        streamId: fixture.projectId,
+        type: 'status.transition',
+        entityId: randomUUID(),
+        batchId: projBatchId,
+        batchSize: 2,
+        payload: {
+          issueId,
+          from: 'open',
+          to: 'closed',
+          note: 'Imported status "Closed" by External Consultant',
+          revisionSeenId: fixture.revisionId,
+        },
+      });
+    }
+    const projRes = await postOps(rev, fixture.projectId, fixture.projectId, { ops: projOps });
+    assert.equal(projRes.status, 200);
+
+    // Archiving the project causes the project-stream ops pre-check to return 404 consistently.
+    await dbHandle.db
+      .updateTable('projects')
+      .set({ archived_at: new Date() })
+      .where('id', '=', fixture.projectId)
+      .execute();
+    const archivedRes = await postOps(ada, fixture.projectId, fixture.projectId, { ops: projOps });
+    assert.equal(archivedRes.status, 404);
+  });
 });

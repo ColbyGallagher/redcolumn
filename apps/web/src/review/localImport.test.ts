@@ -569,3 +569,175 @@ test('status resolution and unverified attribution helpers', () => {
     ),
   );
 });
+
+test('planLocalImport respects rules.close === none and rules.tick === false without poisoning project batch', () => {
+  const openInfo = makeOpenInfo(['pg-1']);
+  openInfo.role = 'reviewer';
+  openInfo.rules = { changeStatus: true, tick: false, close: 'none' };
+
+  const markups: Markup[] = [
+    {
+      id: 'm-closed',
+      type: 'cloud',
+      pageIndex: 0,
+      points: [[10, 10], [80, 80]],
+      style: { stroke: '#dc2626', fill: null, width: 2, opacity: 1 },
+      author: 'Alex Reviewer',
+      createdAt: 1_700_000_000_000,
+      modifiedAt: 1_700_000_020_000,
+      status: 'closed',
+      statusHistory: [
+        { state: 'Answered', model: 'Review', author: 'Priya', at: 1_700_000_010_000 },
+        { state: 'Accepted', model: 'Review', author: 'Sam', at: 1_700_000_020_000 },
+      ],
+      checked: true,
+      comment: 'Should stay answered, not closed, and not ticked',
+    },
+  ];
+
+  const plan = planLocalImport(markups, openInfo, { newId: deterministicIds('rev') });
+  assert.equal(plan.counts.markups, 1);
+  assert.equal(plan.counts.issues, 1);
+  assert.equal(plan.counts.statusEvents, 1, 'only Open -> Answered should be emitted; Closed is skipped');
+  assert.equal(plan.counts.checked, 0, 'tick should be skipped when rules.tick is false');
+
+  const state = applyAllPlanned(plan, openInfo);
+  const savedMarkup = Object.values(state.markups)[0]!;
+  assert.equal(savedMarkup.content.fields?.[IMPORTED_STATUS_FIELD], 'closed');
+  const savedIssue = Object.values(state.issues)[0]!;
+  assert.equal(savedIssue.checked, false);
+  assert.equal(state.laneStatus[savedIssue.id]?.['lane-1']?.status, 'answered');
+});
+
+test('planLocalImport sanitizes NUL/surrogate keys, strips null optional geometry fields, and skips malformed markups without poisoning valid ones', () => {
+  const openInfo = makeOpenInfo(['pg-1']);
+  const validWithDirtyKeys = {
+    id: 'm-dirty',
+    type: 'rect',
+    pageIndex: 0,
+    points: [[10, 10], [50, 50]],
+    rotation: null,
+    depth: null,
+    style: { stroke: '#000', fill: null, width: 1, opacity: 1 },
+    author: 'Pat\u0000',
+    createdAt: 1000,
+    modifiedAt: 1000,
+    status: 'none',
+    fields: {
+      'Bad\u0000Key': 'Clean\u0000Val',
+      'Surrogate\uD800Key': 'ok',
+    },
+  } as unknown as Markup;
+
+  const badPoints = {
+    id: 'm-bad-points',
+    type: 'rect',
+    pageIndex: 0,
+    points: [[10]],
+    style: { stroke: '#000', fill: null, width: 1, opacity: 1 },
+    author: 'Pat',
+    createdAt: 1000,
+    modifiedAt: 1000,
+    status: 'none',
+  } as unknown as Markup;
+
+  const badType = {
+    id: 'm-bad-type',
+    type: 'unknownWidget',
+    pageIndex: 0,
+    points: [[0, 0], [10, 10]],
+    style: { stroke: '#000', fill: null, width: 1, opacity: 1 },
+    author: 'Pat',
+    createdAt: 1000,
+    modifiedAt: 1000,
+    status: 'none',
+  } as unknown as Markup;
+
+  const plan = planLocalImport([validWithDirtyKeys, badPoints, badType], openInfo, {
+    newId: deterministicIds('san'),
+  });
+  assert.equal(plan.counts.markups, 1);
+  assert.deepEqual(plan.skipped, [
+    { markupId: 'm-bad-points', pageIndex: 0, reason: 'invalid_geometry' },
+    { markupId: 'm-bad-type', pageIndex: 0, reason: 'invalid_geometry' },
+  ]);
+
+  const state = applyAllPlanned(plan, openInfo);
+  const saved = Object.values(state.markups)[0]!;
+  assert.equal(saved.content.fields?.['BadKey'], 'CleanVal');
+  assert.equal(saved.content.fields?.['Surrogate\ufffdKey'], 'ok');
+  assert.equal(saved.content.fields?.[IMPORTED_AUTHOR_FIELD], 'Pat');
+});
+
+test('planLocalImport handles self-referencing reply parentId without invalid inReplyTo', () => {
+  const openInfo = makeOpenInfo(['pg-1']);
+  const markups: Markup[] = [
+    {
+      id: 'm-self-reply',
+      type: 'note',
+      pageIndex: 0,
+      points: [[10, 10], [30, 30]],
+      style: { stroke: '#000', fill: '#ff0', width: 1, opacity: 1 },
+      author: 'Alex',
+      createdAt: 1000,
+      modifiedAt: 1000,
+      status: 'open',
+      replies: [
+        { id: 'r-self', author: 'Priya', text: 'Self parent', createdAt: 1500, parentId: 'r-self' },
+      ],
+    },
+  ];
+
+  const plan = planLocalImport(markups, openInfo, { newId: deterministicIds('self') });
+  const state = applyAllPlanned(plan, openInfo);
+  const responses = Object.values(state.responses);
+  assert.equal(responses.length, 1);
+  assert.equal(responses[0]!.inReplyTo, null);
+});
+
+test('importLocalPdfToProject aborts polling cleanly when AbortSignal fires', async () => {
+  const pdfBuffer = await blankPdfBytes(1);
+  const file = Object.assign(new Blob([pdfBuffer], { type: 'application/pdf' }), { name: 'AbortTest.pdf' });
+  const controller = new AbortController();
+
+  const mockFetch = async (input: string, init?: RequestInit): Promise<Response> => {
+    const method = init?.method ?? 'GET';
+    if (input.endsWith('/uploads') && method === 'POST') {
+      return new Response(JSON.stringify({ uploadId: 'up-1', chunkSize: 1024 * 1024 }), {
+        status: 201,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    if (input.endsWith('/uploads/up-1/chunks') && method === 'PUT') {
+      return new Response(JSON.stringify({ receivedBytes: file.size }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    if (input.endsWith('/uploads/up-1/complete') && method === 'POST') {
+      return new Response(JSON.stringify({ documentId: 'doc-1', revisionId: 'rev-1' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    if (input.endsWith('/open') && method === 'GET') {
+      // Abort while waiting for next poll tick.
+      setTimeout(() => controller.abort(), 5);
+      return new Response(JSON.stringify({ error: 'revision_not_ready', processingStatus: 'processing' }), {
+        status: 409,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    return new Response('not found', { status: 404 });
+  };
+
+  await assert.rejects(
+    importLocalPdfToProject('proj-1', file, {
+      markups: [],
+      fetchImpl: mockFetch,
+      pollIntervalMs: 5000,
+      signal: controller.signal,
+    }),
+    (err: unknown) => err instanceof Error && err.name === 'AbortError',
+  );
+});

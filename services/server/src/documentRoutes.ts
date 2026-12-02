@@ -5,7 +5,7 @@ import { extractSessionToken, lookupSession, type UserProfile } from './auth.ts'
 import type { BlobStore } from './blobStore.ts';
 import type { ServerConfig } from './config.ts';
 import type { Database } from './db.ts';
-import { loadProjectStatuses, resolveDocumentAccess, statusRules } from './documentAccess.ts';
+import { loadProjectStatuses, resolveDocumentAccess, resolveProjectAccess, statusRules } from './documentAccess.ts';
 import { readHistory } from './history.ts';
 import type { OpPipeline, PipelineRejection } from './pipeline.ts';
 import { readProjectRegister } from './register.ts';
@@ -297,8 +297,8 @@ export function registerDocumentRoutes(app: FastifyInstance, options: DocumentRo
 
       const { projectId, streamId } = request.params;
       if (streamId === projectId) {
-        const membership = await getProjectForMember(db, projectId, user.id);
-        if (!membership.ok) return reply.code(404).send({ error: 'stream_not_found' });
+        const access = await resolveProjectAccess(db, user.id, projectId);
+        if (!access) return reply.code(404).send({ error: 'stream_not_found' });
       } else {
         const access = await resolveDocumentAccess(db, user.id, streamId);
         if (!access || access.projectId !== projectId) return reply.code(404).send({ error: 'stream_not_found' });

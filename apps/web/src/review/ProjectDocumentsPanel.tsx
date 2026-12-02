@@ -148,10 +148,20 @@ export function ProjectDocumentsPanel({
   const [selectedLocalId, setSelectedLocalId] = useState<string>('');
   const input = useRef<HTMLInputElement>(null);
   const importInput = useRef<HTMLInputElement>(null);
+  const importAbort = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
   /** The newest read asked for: an earlier one that answers late is dropped. */
   const reading = useRef(0);
   const canAdd = mayAddDocuments(project.role);
   const busy = !!upload?.busy || !!importing;
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      importAbort.current?.abort();
+    };
+  }, []);
 
   const load = useCallback(async () => {
     const read = ++reading.current;
@@ -187,6 +197,9 @@ export function ProjectDocumentsPanel({
   const open = (target: RevisionTarget) => void workspace.openOnce(serverFileId(target), () => onOpenRevision(target));
 
   const runImport = async (file: Blob & { name: string }, preloaded?: readonly import('@nb/markup').Markup[]) => {
+    importAbort.current?.abort();
+    const controller = new AbortController();
+    importAbort.current = controller;
     setError(null);
     setImportSummary(null);
     setImporting({ name: file.name, progress: { phase: preloaded ? 'uploading' : 'extracting' } });
@@ -194,11 +207,18 @@ export function ProjectDocumentsPanel({
       const result = await importLocalPdfToProject(project.id, file, {
         ...(preloaded ? { markups: preloaded } : {}),
         fetchImpl: workspace.authenticatedFetch(),
-        onProgress: (progress) => setImporting({ name: file.name, progress }),
+        signal: controller.signal,
+        onProgress: (progress) => {
+          if (mounted.current && !controller.signal.aborted) {
+            setImporting({ name: file.name, progress });
+          }
+        },
       });
+      if (!mounted.current || controller.signal.aborted) return;
       setImportSummary({ name: file.name, result });
       void load();
     } catch (err) {
+      if (!mounted.current || controller.signal.aborted) return;
       if (err instanceof ServerClientError || isUnreachable(err)) {
         setError(describeDocumentsError(err));
       } else {
@@ -209,15 +229,24 @@ export function ProjectDocumentsPanel({
         );
       }
     } finally {
-      setImporting(null);
+      if (mounted.current && importAbort.current === controller) {
+        setImporting(null);
+      }
     }
   };
 
   const importOpenLocal = async (doc: OpenLocalDocument) => {
+    if (busy) return;
+    setError(null);
+    setImportSummary(null);
+    setImporting({ name: doc.name, progress: { phase: 'extracting' } });
     try {
       const file = await doc.readPdf();
+      if (!mounted.current) return;
       await runImport(file, doc.readMarkups());
     } catch (err) {
+      if (!mounted.current) return;
+      setImporting(null);
       setError(
         err instanceof Error && err.message
           ? msg('Could not read the open PDF: {value}', { value: err.message })
@@ -359,9 +388,10 @@ export function ProjectDocumentsPanel({
               <button
                 type="button"
                 className="btn small primary"
+                disabled={opening.includes(serverFileId(importSummary.result.target))}
                 onClick={() => open(importSummary.result.target)}
               >
-                {msg('Open document')}
+                {opening.includes(serverFileId(importSummary.result.target)) ? msg('Opening…') : msg('Open document')}
               </button>
               <button type="button" className="btn small" onClick={() => setImportSummary(null)}>
                 {msg('Dismiss')}
