@@ -10,6 +10,13 @@ import {
   type ReactNode,
 } from "react";
 import type { PdfLayer } from "../documents/layers";
+import {
+  asListed,
+  buildLayerRows,
+  mkKey,
+  pdfKey,
+  type Row,
+} from "../documents/layerRows";
 import { settings, useSettings } from "../settings/settings";
 import { askText } from "./AskText";
 import {
@@ -123,17 +130,6 @@ export function addedMarkupLayers(docKey: string): string[] {
   return load<LayerPrefs>(PREFS_KEY + docKey, EMPTY_PREFS).added;
 }
 
-interface Row {
-  key: string;
-  name: string;
-  depth: number;
-  /** Locked by the file itself (PDF layers). */
-  fileLocked: boolean;
-  /** Markups on the layer (markup layers). */
-  count?: number;
-  children: Row[];
-}
-
 export interface LayersPanelProps {
   /** Keys the panel's saved settings (the file's content hash); null with no document. */
   docKey: string | null;
@@ -156,9 +152,6 @@ export interface LayersPanelProps {
   showLinks: boolean;
   onShowLinks: (show: boolean) => void;
 }
-
-const pdfKey = (id: string) => `pdf:${id}`;
-const mkKey = (name: string) => `mk:${name}`;
 
 /**
  * Layers, laid out as Bluebeam's panel: one list of the PDF's own layers and the markup layers,
@@ -241,50 +234,24 @@ export function LayersPanel({
     />
   );
 
-  const flagsOf = (r: Row, flags = prefs.flags): Required<LayerFlags> => ({
-    lock: flags[r.key]?.lock ?? r.fileLocked,
-    print: flags[r.key]?.print ?? true,
-    export: flags[r.key]?.export ?? true,
-  });
-
-  // The PDF's tree (by depth), then the markup layers in the order arranged here.
-  const tree = useMemo(() => {
-    const roots: Row[] = [];
-    const stack: Row[] = [];
-    for (const l of pdfLayers) {
-      const row: Row = {
-        key: pdfKey(l.id),
-        name: l.name,
-        depth: l.depth,
-        fileLocked: l.locked,
-        children: [],
-      };
-      while (stack.length && stack[stack.length - 1]!.depth >= l.depth)
-        stack.pop();
-      (stack.length ? stack[stack.length - 1]!.children : roots).push(row);
-      stack.push(row);
-    }
-    const counts = new Map(markupLayers.map((l) => [l.name, l.count]));
-    const names = [
-      ...markupLayers.map((l) => l.name),
-      ...prefs.added.filter((n) => !counts.has(n)),
-    ];
-    const rank = (n: string) => {
-      const i = prefs.order.indexOf(n);
-      return i < 0 ? prefs.order.length + names.indexOf(n) : i;
+  // A PDF layer that markups are on also takes the settings made when those markups had a row of
+  // their own (`mk:<name>`), unless it has its own.
+  const flagsOf = (r: Row, flags = prefs.flags): Required<LayerFlags> => {
+    const own = flags[r.key];
+    const markup = r.markup ? flags[mkKey(r.markup.name)] : undefined;
+    return {
+      lock: own?.lock ?? markup?.lock ?? r.fileLocked,
+      print: own?.print ?? markup?.print ?? true,
+      export: own?.export ?? markup?.export ?? true,
     };
-    for (const name of names.sort((a, b) => rank(a) - rank(b))) {
-      roots.push({
-        key: mkKey(name),
-        name: name || "(No Layer)",
-        depth: 0,
-        fileLocked: false,
-        count: counts.get(name) ?? 0,
-        children: [],
-      });
-    }
-    return roots;
-  }, [pdfLayers, markupLayers, prefs.added, prefs.order]);
+  };
+
+  // The PDF's tree (by depth), then the markup layers in the order arranged here. Markups on a PDF
+  // layer (by name) are listed with it, not in a row of their own.
+  const tree = useMemo(
+    () => buildLayerRows(pdfLayers, markupLayers, prefs.added, prefs.order),
+    [pdfLayers, markupLayers, prefs.added, prefs.order],
+  );
 
   const all = useMemo(() => {
     const out: Row[] = [];
@@ -299,7 +266,8 @@ export function LayersPanel({
       !pageOnly ||
       !onPage ||
       (r.key.startsWith("pdf:")
-        ? onPage.pdf.has(r.key.slice(4))
+        ? onPage.pdf.has(r.key.slice(4)) ||
+          (!!r.markup && onPage.markup.has(r.markup.name))
         : onPage.markup.has(r.key.slice(3))) ||
       r.children.some(onThisPage);
     const order = (rows: Row[]) =>
@@ -319,12 +287,14 @@ export function LayersPanel({
     return out;
   }, [tree, view, onPage, collapsed]);
 
-  const hiddenKeys = new Set([
-    ...[...hiddenPdf].map(pdfKey),
-    ...[...hiddenMarkup].map(mkKey),
-  ]);
+  // A hidden markup layer that is listed as a PDF layer counts as that layer hidden, and showing the
+  // PDF layer shows its markups too.
+  const hiddenKeys = asListed(
+    [...[...hiddenPdf].map(pdfKey), ...[...hiddenMarkup].map(mkKey)],
+    pdfLayers,
+  );
   const setHidden = (keys: Iterable<string>, faded: string[] = []) => {
-    const list = [...keys];
+    const list = [...asListed(keys, pdfLayers)];
     onFaded(faded);
     onHidden(
       list.filter((k) => k.startsWith("pdf:")).map((k) => k.slice(4)),
@@ -415,7 +385,12 @@ export function LayersPanel({
       confirm: msg('Add'),
     }).then((name) => {
       name = name?.trim() ?? "";
-      if (!name || all.some((r) => r.key === mkKey(name!))) return;
+      if (
+        !name ||
+        all.some((r) => r.key === mkKey(name!)) ||
+        pdfLayers.some((l) => l.name === name)
+      )
+        return;
       const order = all
         .filter((r) => r.key.startsWith("mk:"))
         .map((r) => r.key.slice(3));
@@ -537,7 +512,16 @@ export function LayersPanel({
               },
             },
           ]
-        : []),
+        : name && r.count
+          ? [
+              SEP,
+              {
+                label: msg('Delete Layer'),
+                disabled: true,
+                title: msg('Layers with existing markups cannot be deleted.'),
+              },
+            ]
+          : []),
     ];
   };
 

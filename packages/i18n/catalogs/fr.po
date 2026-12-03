@@ -9447,6 +9447,10 @@ msgid "Hide {name}"
 msgstr "Masquer {name}"
 
 #: apps/web/src/components/LayersPanel.tsx
+msgid "Layers with existing markups cannot be deleted."
+msgstr ""
+
+#: apps/web/src/components/LayersPanel.tsx
 msgid "Layers {caret}"
 msgstr "Calques {caret}"
 
@@ -10650,7 +10654,7 @@ msgstr "Échelle de la page"
 msgid "Page:"
 msgstr "Page :"
 
-#: apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/SetScaleDialog.tsx
+#: apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SetScaleDialog.tsx
 msgid "Precision"
 msgstr "Précision"
 

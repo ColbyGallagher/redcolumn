@@ -14,6 +14,8 @@ export type MenuEntry =
       /** Drawn at the start of the label, kept while checked (a tool's own icon in a checklist). */
       lead?: ReactNode;
       danger?: boolean;
+      /** Shown on hover, also while disabled (to say why an entry cannot be used). */
+      title?: string;
       onClick?: () => void;
       items?: MenuEntry[];
       /** Keep the menu open after clicking (checkbox lists). */
@@ -109,6 +111,7 @@ function MenuList({ items, onDone, sub, scroll, dir = 'r' }: { items: MenuEntry[
             role="menuitem"
             className={`menu-item${it.danger ? ' danger' : ''}`}
             disabled={it.disabled}
+            title={it.title}
             onClick={() => {
               if (!it.keepOpen) onDone();
               it.onClick?.();
