@@ -7,6 +7,7 @@ import { fitWidthView } from './fitWidthView';
 import { keepView, type KeepPlan } from './keepView';
 import { spreadRows } from './layout';
 import { axisAligned, backingSize, snapOffset, type DeviceSize } from './pixelGrid';
+import { settleWait, sharpCovers, sharpMatches, sharpRect, sharpWanted, type SharpImage } from './settleRender';
 import { LONG_PRESS_MS, LONG_PRESS_SLOP_PX, PenGuard, pinchStep, type Pt } from './gestures';
 import { EdgePanTracker, edgePanStep, type PanBounds } from './edgePan';
 
@@ -90,6 +91,11 @@ export interface ViewerDiagnostics {
   tilesRendered: number;
   /** Renders stopped because their tile or page left the view first. */
   cancelled: number;
+  /** Sharp renders (the visible part of a page at the screen's exact scale, once the view settles). */
+  sharpRendered: number;
+  avgSharpMs: number;
+  /** Sharp renders asked for or being drawn. */
+  sharpQueued: number;
 }
 
 /** What drawing a page has cost so far, learned from its renders. */
@@ -166,8 +172,11 @@ export interface ViewerOverlay {
 
 interface TileJob {
   key: string;
-  /** A tile; a whole page at the view's level; or a quick low-res page to show meanwhile. */
-  kind: 'tile' | 'page' | 'quick';
+  /**
+   * A tile; a whole page at the view's level; a quick low-res page to show meanwhile; or the visible
+   * part of a page at the screen's exact scale, once the view has settled.
+   */
+  kind: 'tile' | 'page' | 'quick' | 'sharp';
   pageIndex: number;
   scale: number;
   x: number;
@@ -288,6 +297,15 @@ export class TileViewer {
   /** Whole-page images by page; Map order doubles as LRU order. */
   private previews = new Map<number, PageImage>();
   private previewPixels = 0;
+  /** The latest sharp render of each page in view (settleRender.ts); counted in the page image budget. */
+  private sharp = new Map<number, SharpImage & { bitmap: ImageBitmap }>();
+  private sharpPixels = 0;
+  private sharpTimes: number[] = [];
+  private sharpRendered = 0;
+  /** What the view showed last frame, and when that last changed, to tell when it has settled. */
+  private settleKey = '';
+  private viewChangedAt = 0;
+  private settleTimer = 0;
   /** What each page has cost to draw, for scheduling and the slow-drawing prompt. */
   private costs = new Map<number, PageCost>();
   private costListeners = new Set<(cost: PageCost) => void>();
@@ -403,6 +421,7 @@ export class TileViewer {
   }
 
   destroy() {
+    clearTimeout(this.settleTimer);
     this.resizeObserver.disconnect();
     this.dprMedia?.removeEventListener('change', this.onDprChange);
     window.removeEventListener('nb-theme', this.onTheme);
@@ -1103,6 +1122,7 @@ export class TileViewer {
     for (const p of this.previews.values()) p.bitmap.close();
     this.previews.clear();
     this.previewPixels = 0;
+    for (const i of [...this.sharp.keys()]) this.dropSharp(i);
   }
 
   /**
@@ -1121,6 +1141,7 @@ export class TileViewer {
     for (const i of set) {
       const p = this.previews.get(i);
       if (p) p.stale = true;
+      this.dropSharp(i);
       this.costs.delete(i);
     }
     this.invalidate();
@@ -1148,7 +1169,7 @@ export class TileViewer {
       pageMpx: prev?.pageMpx ?? 0,
       fromCopy: r.fromCopy,
     };
-    if (job.kind !== 'tile') {
+    if (job.kind === 'page' || job.kind === 'quick') {
       cost.pageMs = r.ms - r.parseMs;
       cost.pageMpx = (job.w * job.h) / 1e6;
     }
@@ -1166,13 +1187,34 @@ export class TileViewer {
     }
     this.previews.set(pageIndex, image);
     this.previewPixels += image.bitmap.width * image.bitmap.height;
+    this.evictPages(pageIndex);
+  }
+
+  /** Drops the least recently drawn page images (not `keep`'s, nor the focused page's) beyond the budget. */
+  private evictPages(keep: number) {
     for (const [i, p] of this.previews) {
-      if (this.previewPixels <= PAGE_BUDGET_PX) break;
-      if (i === pageIndex || i === this.pageIndex) continue;
+      if (this.previewPixels + this.sharpPixels <= PAGE_BUDGET_PX) break;
+      if (i === keep || i === this.pageIndex) continue;
       this.previewPixels -= p.bitmap.width * p.bitmap.height;
       p.bitmap.close();
       this.previews.delete(i);
     }
+  }
+
+  /** Keeps a finished sharp render, in place of the page's last one. */
+  private keepSharp(job: TileJob, bitmap: ImageBitmap) {
+    this.dropSharp(job.pageIndex);
+    this.sharp.set(job.pageIndex, { bitmap, scale: job.scale, thinLines: this.thinLines, x: job.x, y: job.y, w: job.w, h: job.h });
+    this.sharpPixels += bitmap.width * bitmap.height;
+    this.evictPages(job.pageIndex);
+  }
+
+  private dropSharp(pageIndex: number) {
+    const img = this.sharp.get(pageIndex);
+    if (!img) return;
+    this.sharpPixels -= img.bitmap.width * img.bitmap.height;
+    img.bitmap.close();
+    this.sharp.delete(pageIndex);
   }
 
   /** Watches for the display scaling changing (the window moved to another screen), once per scaling. */
@@ -1256,6 +1298,16 @@ export class TileViewer {
       const centre = this.pageAtWorld([(cw / 2 - this.panX) / this.zoom, (ch / 2 - this.panY) / this.zoom]);
       if (centre !== null) this.pageIndex = centre;
     }
+
+    const settleKey = `${this.zoom}:${this.panX}:${this.panY}:${this.turns}:${cw}:${ch}:${dpr}:${this.mode}`;
+    if (settleKey !== this.settleKey) {
+      this.settleKey = settleKey;
+      this.viewChangedAt = performance.now();
+    }
+    /** Sharp renders the pages in view would take, once the view settles and their levels are drawn. */
+    const sharpJobs: TileJob[] = [];
+    /** Pages in view, whose sharp images are kept. */
+    const shown = new Set<number>();
 
     const wanted: TileJob[] = [];
     this.sawFailed = false;
@@ -1376,10 +1428,27 @@ export class TileViewer {
           }
         }
       }
+
+      // Over the level's images: the visible part at the screen's exact scale, drawn pixel for pixel.
+      const exact = pxPerPoint * dpr;
+      shown.add(p.pageIndex);
+      let sharp = this.sharp.get(p.pageIndex);
+      if (sharp && !sharpMatches(sharp, exact, this.thinLines)) {
+        this.dropSharp(p.pageIndex);
+        sharp = undefined;
+      }
+      if (sharp) ctx.drawImage(sharp.bitmap, sharp.x / exact, sharp.y / exact, sharp.w / exact, sharp.h / exact);
+      if (sharpWanted({ ladder: s, exact, heavy: objectHeavy(this.costs.get(p.pageIndex)), axisAligned: axisAligned(m), stitched: this.mode === 'stitch' })) {
+        const r = sharpRect(x0, y0, x1, y1, size, exact);
+        if (r && !(sharp && sharpCovers(sharp, r))) {
+          sharpJobs.push({ key: `${p.pageIndex}:sharp:${exact}:${r.x}:${r.y}:${r.w}:${r.h}${thin}`, kind: 'sharp', pageIndex: p.pageIndex, scale: exact, ...r, dist: pageDist });
+        }
+      }
       ctx.filter = 'none';
       ctx.restore();
       drawn.push(p);
     }
+    for (const i of [...this.sharp.keys()]) if (!shown.has(i)) this.dropSharp(i);
 
     // Markups draw after every sheet's content, unclipped: a comment can hang past the page edge
     // (as Revu draws it), and in a stitched view a measurement or cloud spanning a match line shows
@@ -1425,10 +1494,24 @@ export class TileViewer {
     }
     if (this.rulerUnits) this.drawRulers(dpr, cw, ch);
 
-    // Tiles still to come: say so, as a blank page reads as broken.
+    // Tiles still to come: say so, as a blank page reads as broken. A sharp render is not awaited.
     this.retryBox = null;
-    if (wanted.length + this.inFlight.size > 0) this.drawLoading(dpr, cw, ch);
+    const levelBusy = wanted.length > 0 || [...this.inFlight.keys()].some((k) => !k.includes(':sharp:'));
+    if (levelBusy) this.drawLoading(dpr, cw, ch);
     else if (this.sawFailed) this.drawProblem(dpr, cw, ch);
+
+    // Last of all, one sharp render at a time, once the view has been still and every level image
+    // it needs has arrived. Anything that changes it stops it, as it is no longer needed.
+    clearTimeout(this.settleTimer);
+    const wait = settleWait(performance.now(), this.viewChangedAt);
+    if (sharpJobs.length && wait > 0) this.settleTimer = window.setTimeout(() => this.invalidate(), wait + 1);
+    else if (sharpJobs.length && !levelBusy) {
+      const job = sharpJobs.sort((a, b) => a.dist - b.dist).find((j) => !this.failed.has(j.key));
+      if (job) {
+        needed.add(job.key);
+        if (!this.inFlight.has(job.key)) wanted.push(job);
+      }
+    }
 
     wanted.sort((a, b) => a.dist - b.dist);
     this.queue = wanted;
@@ -1760,12 +1843,14 @@ export class TileViewer {
       doc
         .renderTile(job.pageIndex, job.scale, job.x, job.y, job.w, job.h, { thinLines: this.thinLines, copy: true, signal: control.signal })
         .then((r) => {
-          this.recordTime(r.ms);
+          if (job.kind === 'sharp') this.recordSharp(r.ms);
+          else this.recordTime(r.ms);
           if (gen !== this.generation) return r.bitmap.close();
           // Stopped too late to save the work: what it cost still counts.
           this.learn(job, r);
           if (control.signal.aborted) return r.bitmap.close();
-          if (job.kind === 'tile') {
+          if (job.kind === 'sharp') this.keepSharp(job, r.bitmap);
+          else if (job.kind === 'tile') {
             this.tiles.set(job.key, r.bitmap);
             this.tilePixels += r.bitmap.width * r.bitmap.height;
             this.evict();
@@ -1810,6 +1895,12 @@ export class TileViewer {
     if (this.tileTimes.length > 50) this.tileTimes.shift();
   }
 
+  private recordSharp(ms: number) {
+    this.sharpRendered++;
+    this.sharpTimes.push(ms);
+    if (this.sharpTimes.length > 50) this.sharpTimes.shift();
+  }
+
   /**
    * Reports the view to the app only when something it shows changed: this runs every frame, and
    * each report re-renders the app.
@@ -1833,13 +1924,19 @@ export class TileViewer {
 
   diagnostics(): ViewerDiagnostics {
     const times = this.tileTimes;
+    const avg = (t: number[]) => (t.length ? t.reduce((a, b) => a + b, 0) / t.length : 0);
+    const sharpQueued = this.queue.filter((j) => j.kind === 'sharp').length + [...this.inFlight.keys()].filter((k) => k.includes(':sharp:')).length;
     return {
       cachedTiles: this.tiles.size,
-      queuedTiles: this.queue.length + this.inFlight.size,
+      // Level renders only: a sharp render is extra, counted on its own.
+      queuedTiles: this.queue.length + this.inFlight.size - sharpQueued,
       lastTileMs: times.at(-1) ?? 0,
-      avgTileMs: times.length ? times.reduce((a, b) => a + b, 0) / times.length : 0,
+      avgTileMs: avg(times),
       tilesRendered: this.tilesRendered,
       cancelled: this.cancelled,
+      sharpRendered: this.sharpRendered,
+      avgSharpMs: avg(this.sharpTimes),
+      sharpQueued,
     };
   }
 
