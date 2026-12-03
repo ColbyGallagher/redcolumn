@@ -285,6 +285,8 @@ export interface UnitsScaleProps {
   onCustom: () => void;
   /** The default units (Preferences › Units) changed: the page scale is reworded to match. */
   onUnitsChanged: () => void;
+  /** The page scale's display precision changed. */
+  onPrecision: (feetInches: boolean, precision: number) => void;
 }
 
 export interface ToolBarProps {

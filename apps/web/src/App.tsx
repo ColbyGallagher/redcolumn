@@ -11373,6 +11373,12 @@ export function App() {
                     const current = scales[pageIndex];
                     if (current) activeOpen.store.setScale([pageIndex], scaleInDefaultUnits(current));
                   },
+                  onPrecision: (feetInches, precision) => {
+                    const current = scales[pageIndex];
+                    if (!current) return;
+                    const fi = feetInches && (current.unit === 'ft' || current.unit === 'in');
+                    activeOpen.store.setScale([pageIndex], { ...current, feetInches: fi, precision });
+                  },
                 }
               : null,
           visibleTools: toolsFor(activeOpen?.store, ws.toolbarTools, [...MARKUP_TOOLS, ...MEASURE_TOOLS].map((t) => t.tool)),
