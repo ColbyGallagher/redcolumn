@@ -28,6 +28,7 @@ import { MENU_ICONS } from './menuIcons';
 import { markupTypeIcon } from './ToolBar';
 import { hasReplyFacet } from '../review/facets';
 import { isTicked, mayChooseStatus, mayTick, temporaryId } from '../review/statusUi';
+import { selectedRowScroll } from './markupListScroll';
 
 interface Props {
   markups: Markup[];
@@ -338,6 +339,9 @@ export const MarkupList = memo(function MarkupList(props: Props) {
     return lo;
   };
   const headHeight = () => body.current?.parentElement?.querySelector('thead')?.offsetHeight ?? 0;
+  const footHeight = () => body.current?.parentElement?.querySelector('tfoot')?.offsetHeight ?? 0;
+  /** Single-selection key picked by clicking inside this list, so clicking a visible row does not jump it. */
+  const pickedInListKey = useRef<string | null>(null);
   const [view, setView] = useState({ first: 0, count: 40 });
   const track = useRef(() => {});
   track.current = () => {
@@ -363,20 +367,29 @@ export const MarkupList = memo(function MarkupList(props: Props) {
   const start = windowed ? Math.min(lines.length, Math.max(0, view.first - OVERSCAN)) : 0;
   const end = windowed ? Math.min(lines.length, view.first + view.count + WINDOW_STEP + OVERSCAN) : lines.length;
 
-  // A single markup selected on the page is scrolled into view (unless a cell of it is being edited).
+  // A single markup selected on the page is scrolled to the top of the list (unless a cell of it is being edited).
   const selectedKey = [...selected].join(',');
   useEffect(() => {
+    const fromList = pickedInListKey.current === selectedKey;
+    pickedInListKey.current = null;
     const el = scroller.current;
     if (selected.size !== 1 || !el) return;
     if ([...(body.current?.querySelectorAll('tr.selected') ?? [])].some((r) => r.contains(el.ownerDocument.activeElement))) return;
     const index = lines.findIndex((l) => l.kind === 'markup' && selected.has(l.row.markup.id));
     if (index < 0) return;
-    // Rows sit below the sticky header, which covers the top of the scrolled area.
-    const top = offsets[index]!;
-    const bottom = offsets[index + 1]!;
-    const room = el.clientHeight - headHeight();
-    if (top < el.scrollTop) el.scrollTop = top;
-    else if (bottom > el.scrollTop + room) el.scrollTop = Math.min(top, bottom - room);
+    const head = headHeight();
+    const foot = footHeight();
+    const id = (lines[index] as Extract<Line, { kind: 'markup' }>).row.markup.id;
+    const tr = body.current?.querySelector<HTMLTableRowElement>(`tr[data-id="${CSS.escape(id)}"]`);
+    let top = offsets[index]!;
+    let bottom = offsets[index + 1]!;
+    if (tr) {
+      const origin = el.getBoundingClientRect().top + el.clientTop - el.scrollTop + head;
+      const rect = tr.getBoundingClientRect();
+      top = rect.top - origin;
+      bottom = rect.bottom - origin;
+    }
+    el.scrollTop = selectedRowScroll(el.scrollTop, el.clientHeight, head, foot, top, bottom, fromList);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedKey]);
 
@@ -546,6 +559,7 @@ export const MarkupList = memo(function MarkupList(props: Props) {
       ids = [id];
       anchorId.current = id;
     }
+    pickedInListKey.current = ids.length === 1 && (selected.size !== 1 || !selected.has(ids[0]!)) ? ids[0]! : null;
     // A member nested under its group is picked alone: the group row picks the group.
     onSelect(ids, focus, !shift && !toggle, nested && !shift && !toggle);
   };
