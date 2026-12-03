@@ -6,6 +6,7 @@ import { applyAffine, composeAffine, IDENTITY, invertAffine, rotationAffine, typ
 import { fitWidthView } from './fitWidthView';
 import { keepView, type KeepPlan } from './keepView';
 import { spreadRows } from './layout';
+import { axisAligned, backingSize, snapOffset, type DeviceSize } from './pixelGrid';
 import { LONG_PRESS_MS, LONG_PRESS_SLOP_PX, PenGuard, pinchStep, type Pt } from './gestures';
 import { EdgePanTracker, edgePanStep, type PanBounds } from './edgePan';
 
@@ -296,6 +297,10 @@ export class TileViewer {
   private tilesRendered = 0;
   private cancelled = 0;
   private resizeObserver: ResizeObserver;
+  /** Device pixels the canvas covers, as the browser last reported them; null where it does not. */
+  private deviceSize: DeviceSize | null = null;
+  /** Matches the current display scaling, to notice the window moving to a screen with another. */
+  private dprMedia: MediaQueryList | null = null;
   private drag: { x: number; y: number; panX: number; panY: number } | null = null;
   private overlay: ViewerOverlay | null = null;
   /** Page the overlay's current gesture is on. */
@@ -356,8 +361,19 @@ export class TileViewer {
     private onStats: (s: ViewerStats) => void,
   ) {
     this.ctx = canvas.getContext('2d')!;
-    this.resizeObserver = new ResizeObserver(() => this.resize());
-    this.resizeObserver.observe(canvas);
+    this.resizeObserver = new ResizeObserver(([entry]) => {
+      const box = entry?.devicePixelContentBoxSize?.[0];
+      this.deviceSize = box ? { width: box.inlineSize, height: box.blockSize } : null;
+      this.resize();
+    });
+    // The device pixels the canvas covers, where the browser reports them (not Safari); this also
+    // reports a move to a screen with other scaling.
+    try {
+      this.resizeObserver.observe(canvas, { box: 'device-pixel-content-box' });
+    } catch {
+      this.resizeObserver.observe(canvas);
+    }
+    this.dprQuery();
     canvas.addEventListener('wheel', this.onWheel, { passive: false });
     canvas.addEventListener('pointerdown', this.onPointerDown);
     canvas.addEventListener('pointermove', this.onPointerMove);
@@ -388,6 +404,7 @@ export class TileViewer {
 
   destroy() {
     this.resizeObserver.disconnect();
+    this.dprMedia?.removeEventListener('change', this.onDprChange);
     window.removeEventListener('nb-theme', this.onTheme);
     this.canvas.removeEventListener('wheel', this.onWheel);
     this.canvas.removeEventListener('pointerdown', this.onPointerDown);
@@ -1158,10 +1175,23 @@ export class TileViewer {
     }
   }
 
+  /** Watches for the display scaling changing (the window moved to another screen), once per scaling. */
+  private dprQuery() {
+    this.dprMedia?.removeEventListener('change', this.onDprChange);
+    this.dprMedia = window.matchMedia?.(`(resolution: ${window.devicePixelRatio || 1}dppx)`) ?? null;
+    this.dprMedia?.addEventListener('change', this.onDprChange);
+  }
+
+  private onDprChange = () => {
+    this.dprQuery();
+    this.resize();
+  };
+
   private resize() {
     const dpr = window.devicePixelRatio || 1;
-    const w = Math.round(this.canvas.clientWidth * dpr);
-    const h = Math.round(this.canvas.clientHeight * dpr);
+    // The CSS size unrounded (clientWidth rounds), so the backing store matches the pixels covered.
+    const rect = this.canvas.getBoundingClientRect();
+    const { width: w, height: h } = backingSize(rect, dpr, this.deviceSize);
     if (w === this.canvas.width && h === this.canvas.height) return;
     // Resizing a canvas clears it. ResizeObserver runs after the frame's animation callbacks and
     // before paint, so redrawing in the next frame would paint the cleared canvas: a flash while a
@@ -1235,6 +1265,17 @@ export class TileViewer {
     const drawn: Placed[] = [];
     const screenToWorld = (sx: number, sy: number): PagePoint => [(sx - this.panX) / this.zoom, (sy - this.panY) / this.zoom];
     const viewCorners = [screenToWorld(0, 0), screenToWorld(cw, 0), screenToWorld(cw, ch), screenToWorld(0, ch)];
+    /**
+     * The pan for a page placed by `m`, nudged (by under half a device pixel) so the page's corner
+     * falls on a whole device pixel: its images are then copied pixel for pixel, not blended across
+     * neighbours. Its markups use the same pan, so they stay on the drawing. Stitched sheets meet
+     * along match lines, and nudging each on its own could open a pixel between them: they keep
+     * the view's pan.
+     */
+    const pagePan = (m: Affine): [number, number] => this.mode === 'stitch' ? [this.panX, this.panY] : [
+      this.panX + snapOffset(this.panX + m[4] * this.zoom, dpr),
+      this.panY + snapOffset(this.panY + m[5] * this.zoom, dpr),
+    ];
 
     for (const p of this.placements) {
       const size = this.doc.pages[p.pageIndex];
@@ -1259,7 +1300,7 @@ export class TileViewer {
       const poly = clipPolygon(size.width, size.height, p.clips, p.region);
       ctx.save();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.translate(this.panX, this.panY);
+      ctx.translate(...pagePan(m));
       ctx.scale(this.zoom, this.zoom);
       ctx.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
       ctx.beginPath();
@@ -1310,8 +1351,9 @@ export class TileViewer {
           want({ key: `${p.pageIndex}:quick${thin}`, kind: 'quick', pageIndex: p.pageIndex, scale: q, x: 0, y: 0, w: Math.ceil(size.width * q), h: Math.ceil(size.height * q), dist: -1 });
         }
         const tilePts = TILE / s;
-        // Rotated tiles leave hairline seams at their edges; overdraw each by one device pixel.
-        const bleed = 1 / (pxPerPoint * dpr);
+        // Tiles turned at an angle leave hairline seams at their edges; overdraw each by one device
+        // pixel. Only those: stretching a tile by a pixel blurs all of it.
+        const bleed = axisAligned(m) ? 0 : 1 / (pxPerPoint * dpr);
         for (let ty = Math.floor(y0 / tilePts); ty * tilePts < y1; ty++) {
           for (let tx = Math.floor(x0 / tilePts); tx * tilePts < x1; tx++) {
             const dx = tx * TILE;
@@ -1346,7 +1388,7 @@ export class TileViewer {
       const m = p.toWorld;
       ctx.save();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.translate(this.panX, this.panY);
+      ctx.translate(...pagePan(m));
       ctx.scale(this.zoom, this.zoom);
       ctx.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
       this.overlay?.draw(ctx, p.pageIndex, this.zoom * p.scale);
