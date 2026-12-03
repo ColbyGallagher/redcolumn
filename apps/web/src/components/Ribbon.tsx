@@ -6,7 +6,8 @@ import type { ModelAction, ModelViewEntry, ViewDirection } from '@nb/model3d';
 import { DIRECTIONS as MODEL_DIRECTIONS } from '../commands/model3dCommands';
 import { createPortal } from 'react-dom';
 import type { Command } from '../commands/appCommands';
-import type { LengthUnit } from '@nb/measure';
+import { DECIMAL_PRECISIONS, FRACTION_PRECISIONS, UNIT_PRECISION, type LengthUnit } from '@nb/measure';
+import { precisionText, precisionValue } from '../measure/scalePresets';
 import { DEFAULT_UNIT_CHOICES, settings, switchUnitSystem, useSettings, type Settings, type UnitSystem } from '../settings/settings';
 import { ScaleControl } from './ScaleControl';
 import { shortcutLabel } from '../commands/shortcuts';
@@ -1184,12 +1185,14 @@ function SlopePicker() {
  * source of truth) and the current page's scale, close at hand while measuring. Changing the units
  * rewords the page's scale, and with it every measurement on the page.
  */
-function UnitsScale({ scale, disabled, onPreset, onCustom, onUnitsChanged }: UnitsScaleProps) {
+function UnitsScale({ scale, disabled, onPreset, onCustom, onUnitsChanged, onPrecision }: UnitsScaleProps) {
   const prefs = useSettings();
   const change = (patch: Partial<Settings>) => {
     settings.set(patch);
     onUnitsChanged();
   };
+  const prec = precisionValue(scale, `d${UNIT_PRECISION[prefs.lengthUnit]}`);
+  const fracOk = scale ? scale.unit === 'ft' || scale.unit === 'in' : prefs.lengthUnit === 'ft' || prefs.lengthUnit === 'in';
   return (
     <div className="rb-props">
       <div className="prop-cluster">
@@ -1221,6 +1224,32 @@ function UnitsScale({ scale, disabled, onPreset, onCustom, onUnitsChanged }: Uni
         <div className="prop-cluster-items">
           <div className="prop-line">
             <ScaleControl scale={scale} disabled={disabled} onPreset={onPreset} onCustom={onCustom} />
+          </div>
+          <div className="prop-line">
+            <label className="field">
+              {msg('Precision')}
+              <select
+                aria-label={msg('Precision')}
+                value={prec}
+                disabled={disabled || !scale}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  onPrecision(value[0] === 'f', Number(value.slice(1)));
+                }}
+              >
+                {DECIMAL_PRECISIONS.map((p) => (
+                  <option key={`d${p}`} value={`d${p}`}>
+                    {precisionText(`d${p}`)}
+                  </option>
+                ))}
+                {fracOk &&
+                  FRACTION_PRECISIONS.map((p) => (
+                    <option key={`f${p}`} value={`f${p}`}>
+                      {precisionText(`f${p}`)}
+                    </option>
+                  ))}
+              </select>
+            </label>
           </div>
         </div>
       </div>

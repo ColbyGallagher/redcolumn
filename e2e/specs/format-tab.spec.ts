@@ -158,9 +158,9 @@ test.describe('markup format tab: units and scale', () => {
 
   const pageScale = (app: App) =>
     app.page.evaluate(() => {
-      const store = window.__nb.tools.store as unknown as { scaleFor(page: number): { unit: string; label: string; metersPerPoint: number } };
+      const store = window.__nb.tools.store as unknown as { scaleFor(page: number): { unit: string; label: string; metersPerPoint: number; precision: number; feetInches: boolean } };
       const s = store.scaleFor(0);
-      return { unit: s.unit, label: s.label, metersPerPoint: s.metersPerPoint };
+      return { unit: s.unit, label: s.label, metersPerPoint: s.metersPerPoint, precision: s.precision, feetInches: s.feetInches };
     });
 
   test.beforeEach(async ({ app }) => {
@@ -198,5 +198,41 @@ test.describe('markup format tab: units and scale', () => {
 
     await group.getByLabel('Units', { exact: true }).selectOption('imperial');
     await expect.poll(async () => (await pageScale(app)).unit).toBe('ft');
+  });
+
+  test('changing precision below the scale dropdown updates the page scale precision', async ({ app }) => {
+    const line = await draw(app, 'length', [[r.x, r.y], [r.x + 100, r.y]]);
+    await select(app, [line.id]);
+    const group = ribbon(app).getByRole('group', { name: 'Units & Scale' });
+    const scaleSelect = group.getByLabel('Scale', { exact: true });
+    const precisionSelect = group.getByLabel('Precision', { exact: true });
+    await expect(precisionSelect).toBeVisible();
+
+    const scaleBox = await scaleSelect.boundingBox();
+    const precisionBox = await precisionSelect.boundingBox();
+    expect(scaleBox && precisionBox && precisionBox.y > scaleBox.y).toBe(true);
+
+    // Calibrated imperial scale starts at 1/2" (feetInches: true, precision: 2).
+    await expect(precisionSelect).toHaveValue('f2');
+    await precisionSelect.selectOption('d3');
+    await expect.poll(async () => {
+      const s = await pageScale(app);
+      return { precision: s.precision, feetInches: s.feetInches };
+    }).toEqual({ precision: 3, feetInches: false });
+
+    await precisionSelect.selectOption('f16');
+    await expect.poll(async () => {
+      const s = await pageScale(app);
+      return { precision: s.precision, feetInches: s.feetInches };
+    }).toEqual({ precision: 16, feetInches: true });
+
+    // Switching to metric hides inch fractions and lets decimal precision be set.
+    await group.getByLabel('Units', { exact: true }).selectOption('metric');
+    await expect(precisionSelect.locator('option[value="f16"]')).toHaveCount(0);
+    await precisionSelect.selectOption('d2');
+    await expect.poll(async () => {
+      const s = await pageScale(app);
+      return { unit: s.unit, precision: s.precision, feetInches: s.feetInches };
+    }).toEqual({ unit: 'm', precision: 2, feetInches: false });
   });
 });
