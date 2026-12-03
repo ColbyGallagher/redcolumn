@@ -136,7 +136,17 @@ export async function unflatten(bytes: ArrayBuffer | Uint8Array): Promise<{ byte
     for (const key of xo.keys()) if (key.decodeText().startsWith('NBF')) xo.delete(key);
   }
   doc.catalog.delete(PDFName.of(RECOVERY_KEY));
-  return { bytes: await save(), recovery: kept ? kept.decodeText() : null };
+  return { bytes: await save(), recovery: kept ? recoveryText(kept) : null };
+}
+
+/**
+ * The kept markups' text. `PDFHexString.fromText` writes UTF-16BE with a byte order mark; that is
+ * decoded here because pdf-lib's `decodeText` passes every character as a separate argument and
+ * overflows the stack on long text, such as picture markups' image data (#551).
+ */
+function recoveryText(kept: PDFString | PDFHexString): string {
+  const raw = kept.asBytes();
+  return raw[0] === 0xfe && raw[1] === 0xff ? new TextDecoder('utf-16be').decode(raw.subarray(2)) : kept.decodeText();
 }
 
 // --- Reduce File Size --------------------------------------------------------------------------

@@ -45,6 +45,15 @@ test('flatten burns markups into the page, keeping them for unflatten', async ()
   assert.equal(await canUnflatten(back.bytes), false);
 });
 
+test('unflatten brings back kept markup data too large to pass as call arguments (#551)', async () => {
+  const { bytes, m } = await withMarkup();
+  // Picture markups keep their PNG as a data URL; a few of them reach hundreds of thousands of characters.
+  const big = [{ ...m, id: 'pic', text: `data:image/png;base64,${'A'.repeat(1_000_000)}` }, { ...m, text: 'Größe ✓ 漢字 😀' }];
+  const flat = await flattenAnnotations(bytes, JSON.stringify(big));
+  const back = await unflatten(flat.bytes);
+  assert.deepEqual(JSON.parse(back.recovery!), big);
+});
+
 test('reduce file size drops objects nothing uses', async () => {
   const doc = await PDFDocument.create();
   doc.addPage([100, 100]).drawText('hello', { x: 10, y: 50 });
