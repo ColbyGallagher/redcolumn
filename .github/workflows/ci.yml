@@ -10,6 +10,8 @@ name: CI
 # else) in a way that checks out or runs a fork's code: those run with secrets and a write token.
 on:
   push:
+    branches: [master]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 

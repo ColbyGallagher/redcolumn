@@ -299,12 +299,17 @@ export function driver(page: Page) {
       const summary = page.locator('.search p.empty').first();
       let pages: number[] = [];
       // The words of an edited document are read again in the background: search until the
-      // summary and the list agree.
+      // summary and the list agree. Clear first so re-searching the same query runs a fresh
+      // search instead of stepping through stale results, and bound every read so a document
+      // swap unmounting `.search p.empty` mid-poll lets toPass retry instead of hanging.
       await expect(async () => {
-        await input.fill(query);
-        await input.press('Enter');
+        if ((await input.inputValue({ timeout: 2000 })) === query) await input.fill('', { timeout: 2000 });
+        await input.fill(query, { timeout: 2000 });
+        await input.press('Enter', { timeout: 2000 });
         await expect(summary).toHaveText(/^(No matches\.|\d+ match)/, { timeout: 2000 });
-        const n = /^(\d+) match/.exec((await summary.textContent()) ?? '')?.[1];
+        const text = (await summary.textContent({ timeout: 2000 })) ?? '';
+        expect(text).toMatch(/^(No matches\.|\d+ match)/);
+        const n = /^(\d+) match/.exec(text)?.[1];
         // Matches only: the desktop app also lists pages found by meaning under "Related pages".
         const nums = await page.locator('.search-hit:not(.related) .num').allTextContents();
         expect(nums.length).toBe(Number(n ?? 0));

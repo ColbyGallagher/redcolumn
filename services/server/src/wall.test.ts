@@ -11,7 +11,7 @@ import { buildServer, type ServerInstance } from './app.ts';
 import { createLocalUser } from './auth.ts';
 import { loadConfig, type ServerConfig } from './config.ts';
 import { deriveCursorKey, openCursor, sealCursor } from './cursor.ts';
-import { createDb, type DbHandle } from './db.ts';
+import { createDb, createPool, type DbHandle } from './db.ts';
 import { createLogger } from './logger.ts';
 import { runMigrations } from './migrate.ts';
 import { InMemoryNotificationSink } from './notifications.ts';
@@ -224,7 +224,7 @@ describe('three-lane wall proof with hostile client and canary scan (Postgres 17
   const subBCapturedBytes: string[] = [];
 
   before(async () => {
-    adminPool = new pg.Pool({ connectionString: DATABASE_URL });
+    adminPool = createPool(DATABASE_URL!);
     await adminPool.query(`CREATE DATABASE ${DB_NAME}`);
     await adminPool.query(`CREATE ROLE ${READER_ROLE} NOLOGIN NOSUPERUSER NOBYPASSRLS`);
 

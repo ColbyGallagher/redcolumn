@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import pg from 'pg';
 import { runCli } from './cli.ts';
+import { createPool } from './db.ts';
 import { checkMigrations, DEFAULT_MIGRATIONS_DIR, listMigrationFiles, runMigrations } from './migrate.ts';
 import { RLS_TABLES } from './schema.ts';
 
@@ -106,13 +107,13 @@ describe('schema v1 (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_URL is not
   }
 
   before(async () => {
-    admin = new pg.Pool({ connectionString: DATABASE_URL });
+    admin = createPool(DATABASE_URL!);
     await admin.query(`CREATE DATABASE ${DB_NAME}`);
     await admin.query(`CREATE ROLE ${READER_ROLE} NOLOGIN NOSUPERUSER NOBYPASSRLS`);
     const url = new URL(DATABASE_URL!);
     url.pathname = `/${DB_NAME}`;
     dbUrl = url.toString();
-    pool = new pg.Pool({ connectionString: dbUrl });
+    pool = createPool(dbUrl);
   });
 
   after(async () => {
@@ -166,7 +167,7 @@ describe('schema v1 (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_URL is not
     await admin.query(`CREATE DATABASE ${name}`);
     const url = new URL(DATABASE_URL!);
     url.pathname = `/${name}`;
-    const old = new pg.Pool({ connectionString: url.toString() });
+    const old = createPool(url.toString());
     const earlier = await mkdtemp(join(tmpdir(), 'rc-migrations-'));
     try {
       for (const file of listMigrationFiles().filter((f) => f.version < '0004')) {

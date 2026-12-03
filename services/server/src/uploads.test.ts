@@ -20,7 +20,7 @@ import {
   type BlobStore,
 } from './blobStore.ts';
 import { loadConfig, type ServerConfig } from './config.ts';
-import { createDb, type DbHandle } from './db.ts';
+import { createDb, createPool, type DbHandle } from './db.ts';
 import { runMigrations } from './migrate.ts';
 import { parseSheetSuggestions, readPdfMetadataFromBlob } from './pdfJob.ts';
 
@@ -516,7 +516,7 @@ describe('document uploads & PDF inspection (Postgres 17)', { skip: !DATABASE_UR
   }
 
   before(async () => {
-    adminPool = new pg.Pool({ connectionString: DATABASE_URL });
+    adminPool = createPool(DATABASE_URL!);
     await adminPool.query(`CREATE DATABASE ${dbName}`);
     const url = new URL(DATABASE_URL!);
     url.pathname = `/${dbName}`;
