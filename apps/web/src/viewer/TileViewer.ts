@@ -7,6 +7,7 @@ import { fitWidthView } from './fitWidthView';
 import { keepView, type KeepPlan } from './keepView';
 import { spreadRows } from './layout';
 import { LONG_PRESS_MS, LONG_PRESS_SLOP_PX, PenGuard, pinchStep, type Pt } from './gestures';
+import { EdgePanTracker, edgePanStep, type PanBounds } from './edgePan';
 
 export { spreadRows };
 
@@ -156,6 +157,8 @@ export interface ViewerOverlay {
   hitsMarkup?(pt: PagePoint, pageIndex: number): boolean;
   /** Page whose coordinates the overlay needs even when the pointer is over another sheet. */
   activePage(): number | null;
+  /** Whether the current drag gesture should pan the view when the pointer reaches its edge. */
+  canAutoPan?(): boolean;
   /** A press the overlay claimed was taken back (it became a pinch or a long press). */
   pointerCancel?(): void;
 }
@@ -297,6 +300,11 @@ export class TileViewer {
   private overlay: ViewerOverlay | null = null;
   /** Page the overlay's current gesture is on. */
   private gesturePage: number | null = null;
+  /** Edge auto-pan state while an overlay drag gesture is active. */
+  private autoPan = new EdgePanTracker();
+  private autoPanFrame = 0;
+  private autoPanAt = 0;
+  private autoPanEvent: PointerEvent | null = null;
   /** Vertical scrollbar over the right edge of the canvas. */
   private scrollTrack: HTMLDivElement;
   private scrollThumb: HTMLDivElement;
@@ -390,6 +398,7 @@ export class TileViewer {
     this.canvas.removeEventListener('contextmenu', this.onContextMenu);
     this.canvas.removeEventListener('touchend', this.onTouchEnd);
     this.endLongPress();
+    this.stopAutoPan();
     cancelAnimationFrame(this.frame);
     this.scrollTrack.remove();
     this.clearTiles();
@@ -1968,6 +1977,7 @@ export class TileViewer {
     // Middle button always pans, as in CAD tools.
     if (e.button === 0 && this.doc && this.overlay?.pointerDown(e, this.clientToPage(e.clientX, e.clientY, page), page)) {
       this.gesturePage = page;
+      this.startAutoPan(e);
       return;
     }
     this.drag = { x: e.clientX, y: e.clientY, panX: this.panX, panY: this.panY };
@@ -2002,6 +2012,7 @@ export class TileViewer {
     }
     if (this.gesturePage !== null) {
       this.overlay?.pointerMove(e, this.clientToPage(e.clientX, e.clientY, this.gesturePage), this.gesturePage);
+      this.updateAutoPan(e);
       return;
     }
     if (!this.drag) {
@@ -2060,11 +2071,81 @@ export class TileViewer {
     if (this.gesturePage !== null) {
       const page = this.gesturePage;
       this.gesturePage = null;
+      this.stopAutoPan();
       this.overlay?.pointerUp(e, this.clientToPage(e.clientX, e.clientY, page), page);
       return;
     }
     this.drag = null;
     this.canvas.style.cursor = this.navTool === 'pan' ? 'grab' : '';
+  };
+
+  // --- Edge auto-pan -------------------------------------------------------------------------
+
+  private panBounds(): PanBounds {
+    const inset = this.rulerUnits ? RULER : 0;
+    return { minX: inset, maxX: this.canvas.clientWidth, minY: inset, maxY: this.canvas.clientHeight };
+  }
+
+  private startAutoPan(e: PointerEvent) {
+    this.stopAutoPan();
+    const r = this.canvas.getBoundingClientRect();
+    this.autoPan.reset(e.clientX - r.left, e.clientY - r.top, this.panBounds());
+    this.autoPanEvent = e;
+  }
+
+  private updateAutoPan(e: PointerEvent) {
+    this.autoPanEvent = e;
+    const r = this.canvas.getBoundingClientRect();
+    const bounds = this.panBounds();
+    const x = e.clientX - r.left;
+    const y = e.clientY - r.top;
+    this.autoPan.update(x, y, bounds);
+    if (!this.overlay?.canAutoPan?.()) {
+      this.stopAutoPanLoop();
+      return;
+    }
+    const { vx, vy } = this.autoPan.velocity(x, y, bounds);
+    if (vx === 0 && vy === 0) {
+      this.stopAutoPanLoop();
+      return;
+    }
+    if (!this.autoPanFrame) {
+      this.autoPanAt = 0;
+      this.autoPanFrame = requestAnimationFrame(this.onAutoPanFrame);
+    }
+  }
+
+  private stopAutoPanLoop() {
+    if (this.autoPanFrame) {
+      cancelAnimationFrame(this.autoPanFrame);
+      this.autoPanFrame = 0;
+    }
+  }
+
+  private stopAutoPan() {
+    this.stopAutoPanLoop();
+    this.autoPanEvent = null;
+  }
+
+  private onAutoPanFrame = (now: number) => {
+    this.autoPanFrame = 0;
+    const e = this.autoPanEvent;
+    if (!e || this.gesturePage === null || !this.doc || !this.overlay?.canAutoPan?.()) return;
+    const dt = this.autoPanAt > 0 ? Math.max(0, (now - this.autoPanAt) / 1000) : 0;
+    this.autoPanAt = now;
+    const r = this.canvas.getBoundingClientRect();
+    const vel = this.autoPan.velocity(e.clientX - r.left, e.clientY - r.top, this.panBounds());
+    if (vel.vx === 0 && vel.vy === 0) return;
+    if (dt > 0) {
+      const step = edgePanStep({ x: this.panX, y: this.panY }, vel, dt, this.scrollRange('x'), this.scrollRange('y'));
+      if (!step.changed) return;
+      this.panX = step.panX;
+      this.panY = step.panY;
+      this.trackPointer(e);
+      this.overlay.pointerMove(e, this.clientToPage(e.clientX, e.clientY, this.gesturePage), this.gesturePage);
+      this.invalidate();
+    }
+    this.autoPanFrame = requestAnimationFrame(this.onAutoPanFrame);
   };
 
   // --- Touch ---------------------------------------------------------------------------------
@@ -2081,6 +2162,7 @@ export class TileViewer {
       this.endLongPress();
       if (this.gesturePage !== null) {
         this.gesturePage = null;
+        this.stopAutoPan();
         this.overlay?.pointerCancel?.();
       }
       this.drag = null;
@@ -2147,6 +2229,7 @@ export class TileViewer {
       // The press becomes the menu, not a drag or a markup.
       if (this.gesturePage !== null) {
         this.gesturePage = null;
+        this.stopAutoPan();
         this.overlay?.pointerCancel?.();
       }
       this.drag = null;
@@ -2186,6 +2269,7 @@ export class TileViewer {
     lp.fired = true;
     if (this.gesturePage !== null) {
       this.gesturePage = null;
+      this.stopAutoPan();
       this.overlay?.pointerCancel?.();
     }
     this.drag = null;
