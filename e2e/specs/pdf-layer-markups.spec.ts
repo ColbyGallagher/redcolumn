@@ -89,5 +89,12 @@ test('a markup layer saved and opened again is listed once, as the PDF layer it 
   await expect(page.getByRole('button', { name: 'Show Electrical', exact: true })).toHaveCount(1);
   await page.getByRole('button', { name: 'Show Electrical', exact: true }).click();
   await expect.poll(hidden).toEqual([]);
+
+  // A layer with markups offers Delete Layer greyed out, saying why on hover.
+  await row('Electrical').click({ button: 'right' });
+  const del = page.getByRole('menuitem', { name: 'Delete Layer' });
+  await expect(del).toBeDisabled();
+  await expect(del).toHaveAttribute('title', 'Layers with existing markups cannot be deleted.');
+  await page.keyboard.press('Escape');
   expect(app.errors).toEqual([]);
 });

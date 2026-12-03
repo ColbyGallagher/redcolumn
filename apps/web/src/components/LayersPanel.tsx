@@ -512,7 +512,16 @@ export function LayersPanel({
               },
             },
           ]
-        : []),
+        : name && r.count
+          ? [
+              SEP,
+              {
+                label: msg('Delete Layer'),
+                disabled: true,
+                title: msg('Layers with existing markups cannot be deleted.'),
+              },
+            ]
+          : []),
     ];
   };
 
