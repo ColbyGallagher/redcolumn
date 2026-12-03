@@ -4,7 +4,7 @@ import { keyed } from '../i18n/keyed';
 import { useState } from 'react';
 import type { StoredFile } from '../storage/fileStore';
 import type { DrawingSet } from '../storage/sets';
-import type { FileGroup } from '../storage/fileGroups';
+import { collectGroupFileIds, flattenGroupsInOrder, groupPath, type FileGroup } from '../storage/fileGroups';
 import type { ColourMode } from '../documents/process';
 import type { HeaderFooterSpec } from '../documents/headerFooter';
 import type { DigitalIdRecord } from '../documents/digitalIds';
@@ -512,7 +512,7 @@ export function BatchDialog({ initial, files, sets, groups, selected, onRun, onC
                   aria-label={msg('Choose the files of a set or group')}
                   onChange={(e) => {
                     const [type, id] = e.target.value.split(':');
-                    const ids = type === 'set' ? sets.find((s) => s.id === id)?.entries.map((x) => x.fileId) : type === 'group' ? groups.find((g) => g.id === id)?.fileIds : type === 'all' ? files.map((f) => f.id) : type === 'none' ? [] : null;
+                    const ids = type === 'set' ? sets.find((s) => s.id === id)?.entries.map((x) => x.fileId) : type === 'group' && id ? collectGroupFileIds(groups, id) : type === 'all' ? files.map((f) => f.id) : type === 'none' ? [] : null;
                     if (ids) setChosen(ids.filter((x) => files.some((f) => f.id === x)));
                   }}
                 >
@@ -524,9 +524,9 @@ export function BatchDialog({ initial, files, sets, groups, selected, onRun, onC
                       {msg('Set: {name}', { name: s.name })}
                     </option>
                   ))}
-                  {groups.map((g) => (
+                  {flattenGroupsInOrder(groups).map(({ group: g }) => (
                     <option key={g.id} value={`group:${g.id}`}>
-                      {msg('Group: {name}', { name: g.name })}
+                      {msg('Group: {name}', { name: groupPath(groups, g.id) })}
                     </option>
                   ))}
                 </select>

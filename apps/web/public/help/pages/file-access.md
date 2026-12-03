@@ -18,7 +18,9 @@ Click **File Access** on the panel rail.
 2. Type a name (for example *Level 2 drawings*) and press [[Enter]].
 3. Drag files from **Recents** onto the group. Or right-click a file and choose **Add to Group**.
 
-To open every file in a group at once, right-click the group and choose **Open All**.
+To organize a group further, right-click it and choose **New Sub-Group…** (or drag an existing group onto another group to nest it like a sub-folder).
+
+To open every file in a group and its sub-groups at once, right-click the group and choose **Open All**.
 
 ## Remove a file from this device
 

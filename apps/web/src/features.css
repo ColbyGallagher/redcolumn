@@ -251,6 +251,37 @@
   background: rgba(20, 163, 154, 0.1);
 }
 
+.file-group.dragging {
+  opacity: 0.5;
+}
+
+.file-subgroup {
+  margin-block: 2px;
+  margin-inline: 12px 0;
+  padding-inline-start: 4px;
+  border-inline-start: 1px solid var(--border);
+  border-radius: 0 4px 4px 0;
+}
+
+.file-subgroup > .group-head {
+  min-height: 24px;
+  background: transparent;
+}
+
+.file-subgroup > .group-head:hover {
+  background: var(--surface-hover);
+}
+
+.file-subgroup > .group-head > .group-toggle {
+  height: 24px;
+  font-weight: 500;
+}
+
+.subgroup-icon {
+  flex: none;
+  color: var(--warn-text);
+}
+
 .group-head {
   display: flex;
   align-items: center;
