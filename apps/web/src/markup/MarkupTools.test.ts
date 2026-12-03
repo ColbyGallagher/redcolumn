@@ -356,6 +356,32 @@ test('a turned box resizes from a grip with the grip across from it staying put'
 
 const ratio = (pts: readonly Point[]) => (pts[1]![0] - pts[0]![0]) / (pts[1]![1] - pts[0]![1]);
 
+test('Shift on a line end grip keeps the line to 45° steps from its other end, as when drawing it', async () => {
+  for (const type of ['line', 'arrow', 'dimension'] as const) {
+    const h = await setup();
+    await drawWith(h, type); // [100, 200] to [260, 300]
+    const [m] = h.store.all();
+    h.tools.setTool('select');
+    h.tools.select([m!.id]);
+    // From the fixed end the pointer is 200 across and 10 down: nearest 45° step is level.
+    drag(h.tools, [260, 300], [300, 210], { shiftKey: true });
+    const [a, b] = h.store.get(m!.id)!.points as [Point, Point];
+    assert.deepEqual(a, [100, 200], `${type}: the other end stays`);
+    assert.equal(b[1], 200, `${type}: level with the other end`);
+    assert.ok(Math.abs(b[0] - (100 + Math.hypot(200, 10))) < 1e-9, `${type}: as long as the pointer is far`);
+    // The first end, dragged with Shift, goes straight up from the second: 10 across and 150 up.
+    drag(h.tools, [100, 200], [b[0] - 10, 50], { shiftKey: true });
+    const [a2] = h.store.get(m!.id)!.points as [Point, Point];
+    assert.ok(Math.abs(a2[0] - b[0]) < 1e-9, `${type}: plumb with the other end`);
+    assert.ok(Math.abs(a2[1] - (200 - Math.hypot(10, 150))) < 1e-9, `${type}: as long as the pointer is far`);
+    h.store.undo();
+    h.store.undo();
+    drag(h.tools, [260, 300], [300, 210]);
+    assert.deepEqual(h.store.get(m!.id)?.points, [[100, 200], [300, 210]], `${type}: free without Shift`);
+    await h.store.destroy();
+  }
+});
+
 test('Shift on a box corner grip keeps its ratio, without it the corner is free', async () => {
   const h = await setup();
   await drawWith(h, 'rect'); // 160 x 100
