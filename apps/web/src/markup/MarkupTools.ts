@@ -3204,6 +3204,15 @@ export class MarkupTools implements ViewerOverlay {
     return this.gesture?.kind === 'multi' ? this.gesture.markup.pageIndex : null;
   }
 
+  /** Whether the current drag gesture should pan the view when the pointer reaches its edge. */
+  canAutoPan(): boolean {
+    const g = this.gesture;
+    if (!g) return false;
+    if (g.kind === 'link' || g.kind === 'formField' || g.kind === 'scaleRef') return false;
+    if (g.kind === 'draw' && TYPE_INFO[g.markup.type].draw === 'place') return false;
+    return true;
+  }
+
   pointerDown(e: PointerEvent, pt: PagePoint, pageIndex: number): boolean {
     this.page = pageIndex;
     this.pointerKind = e.pointerType || 'mouse';
