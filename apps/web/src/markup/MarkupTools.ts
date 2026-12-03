@@ -3878,7 +3878,9 @@ export class MarkupTools implements ViewerOverlay {
       if (g.stage !== 'ask' && g.pageIndex === pageIndex) g.hover = this.resolve(pt, e, (g.stage === 'ref' ? g.ref[0] : g.target[0]) ?? null);
     } else {
       const m = this.store?.get(g.id);
-      const anchor = m && CLICK_SHAPES[m.type] ? (m.points[g.index - 1] ?? m.points[g.index + 1] ?? null) : null;
+      // Shift keeps the grip to 45° steps from its neighbour; a line's end, from its other end.
+      const twoEnds = m && TYPE_INFO[m.type].handles === 'ends' && m.points.length === 2 && g.index < 2;
+      const anchor = m && (CLICK_SHAPES[m.type] || twoEnds) ? (m.points[g.index - 1] ?? m.points[g.index + 1] ?? null) : null;
       if (m && m.type === 'callout' && isCalloutKnee(g.index)) {
         const raw = toPoint(pt);
         this.snapHit = null;

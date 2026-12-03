@@ -19333,6 +19333,10 @@ msgid "{count, plural, one {# character} other {# characters}}"
 msgstr "{count, plural, one {# caractère} other {# caractères}}"
 
 #: apps/web/src/components/TileDiagnostics.tsx
+msgid "sharp {sharpRendered} · avg {avgSharpMs} ms"
+msgstr ""
+
+#: apps/web/src/components/TileDiagnostics.tsx
 msgid "tile last/avg {lastTileMs}/{avgTileMs} ms · cached {cachedTiles} · queued {queuedTiles} · cancelled {cancelled}"
 msgstr "tuile dernière/moy {lastTileMs}/{avgTileMs} ms · en cache {cachedTiles} · en file {queuedTiles} · annulées {cancelled}"
 

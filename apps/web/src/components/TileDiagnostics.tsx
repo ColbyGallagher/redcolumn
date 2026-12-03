@@ -12,6 +12,8 @@ export function TileDiagnostics({ viewer }: { viewer: TileViewer }) {
   return (
     <div className="stats">
       {msg('tile last/avg {lastTileMs}/{avgTileMs} ms · cached {cachedTiles} · queued {queuedTiles} · cancelled {cancelled}', { lastTileMs: d.lastTileMs.toFixed(0), avgTileMs: d.avgTileMs.toFixed(0), cachedTiles: d.cachedTiles, queuedTiles: d.queuedTiles, cancelled: d.cancelled })}
+      {' · '}
+      {msg('sharp {sharpRendered} · avg {avgSharpMs} ms', { sharpRendered: d.sharpRendered, avgSharpMs: d.avgSharpMs.toFixed(0) })}
     </div>
   );
 }
