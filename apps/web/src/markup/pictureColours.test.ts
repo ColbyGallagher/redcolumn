@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { adjustPixels, adjustsPicture, dominantColours, NO_ADJUST, polygonBox, polygonInPixels, recolourPixels } from './pictureColours.ts';
+import { adjustPixels, adjustsPicture, dominantColours, NO_ADJUST, pictureColoursMode, polygonBox, polygonInPixels, recolourPixels } from './pictureColours.ts';
 
 const px = (...rgba: number[]) => new Uint8ClampedArray(rgba);
 
@@ -30,6 +30,22 @@ test('a colour left as it is keeps the pixels nearest to it, and one made see-th
   const same = px(1, 2, 3, 255);
   recolourPixels(same, { swaps: [{ from: '#010203', to: '#010203' }] });
   assert.deepEqual([...same], [1, 2, 3, 255]);
+});
+
+test('pictureColoursMode keeps null swaps for see-through colours and returns null when unchanged', () => {
+  const colours = ['#ffffff', '#000000'];
+  assert.equal(pictureColoursMode(colours, { '#ffffff': '#ffffff', '#000000': '#000000' }), null);
+  assert.equal(pictureColoursMode(colours, {}), null);
+  const mode = pictureColoursMode(colours, { '#ffffff': null, '#000000': '#000000' });
+  assert.deepEqual(mode, {
+    swaps: [
+      { from: '#ffffff', to: null },
+      { from: '#000000', to: '#000000' },
+    ],
+  });
+  const d = px(255, 255, 255, 255, 0, 0, 0, 255);
+  recolourPixels(d, mode!);
+  assert.deepEqual([...d], [255, 255, 255, 0, 0, 0, 0, 255]);
 });
 
 test('the box round a polygon and its corners in the rendered pixels', () => {

@@ -1,7 +1,7 @@
 import { msg, msgParts } from '@nb/i18n';
 import { keyed } from '../i18n/keyed';
 import { useEffect, useRef, useState } from 'react';
-import { dominantColours, recolourPixels, type PictureColours } from '../markup/pictureColours';
+import { dominantColours, pictureColoursMode, recolourPixels, type PictureColours } from '../markup/pictureColours';
 
 interface Props {
   /** The picture, as a data URL. */
@@ -62,8 +62,7 @@ export function PictureColoursDialog({ source, onApply, onCancel }: Props) {
     };
   }, [source]);
 
-  const changed = (colours ?? []).filter((c) => next[c] !== c);
-  const mode: PictureColours | null = changed.length ? { swaps: (colours ?? []).map((from) => ({ from, to: next[from] ?? from })) } : null;
+  const mode = pictureColoursMode(colours ?? [], next);
 
   useEffect(() => {
     if (!base) return;

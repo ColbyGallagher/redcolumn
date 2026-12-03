@@ -134,6 +134,39 @@ test.describe('adjust image', () => {
     expect(clipped).toBe(0);
   });
 
+  test('Change Colours See-through clears that colour in the preview and picture', async ({ app }) => {
+    const placed = await placePicture(app);
+    expect((await colourStats(app, placed.image)).clear).toBe(0);
+    await app.page.evaluate((id) => window.__nb.tools.select([id]), placed.id);
+    await app.cmd('edit.pictureColours');
+
+    const dialog = app.page.locator('form.picture-colours');
+    await expect(dialog).toBeVisible();
+    const seeThrough = dialog.getByLabel('See-through').first();
+    await expect(seeThrough).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Change', exact: true })).toBeDisabled();
+
+    await seeThrough.check();
+    await expect(dialog.getByRole('button', { name: 'Change', exact: true })).toBeEnabled();
+
+    const previewClear = await dialog.getByLabel('The picture with the new colours').evaluate((el) => {
+      const c = el as HTMLCanvasElement;
+      const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+      let clear = 0;
+      for (let i = 3; i < d.length; i += 4) if (d[i] === 0) clear++;
+      return clear;
+    });
+    expect(previewClear, 'preview shows the colour as see-through').toBe(400);
+
+    await dialog.getByRole('button', { name: 'Change', exact: true }).click();
+    await expect(dialog).toBeHidden();
+
+    const after = await colourStats(app, (await picture(app)).image);
+    expect(after.clear, 'the ticked colour half (20 x 20 pixels) is see-through').toBe(400);
+    expect(after.coloured).toBe(400);
+    expect(app.errors).toEqual([]);
+  });
+
   test('Adjust Image needs a picture selected', async ({ app }) => {
     expect((await app.command('edit.adjustImage')).enabled).toBe(false);
     await app.tool('rect');

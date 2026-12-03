@@ -18,6 +18,15 @@ export interface PictureColours {
   swaps: ColourSwap[];
 }
 
+/**
+ * Builds the colour-swap mode from the picture's main colours and the user's chosen replacements
+ * (a hex colour, or `null` for see-through). Returns `null` when nothing has changed.
+ */
+export function pictureColoursMode(colours: readonly string[], next: Readonly<Record<string, string | null>>): PictureColours | null {
+  const swaps: ColourSwap[] = colours.map((from) => ({ from, to: next[from] === undefined ? from : next[from] }));
+  return swaps.some((s) => s.to !== s.from) ? { swaps } : null;
+}
+
 const rgbOfHex = (hex: string): [number, number, number] => {
   const n = parseInt(hex.replace('#', ''), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
