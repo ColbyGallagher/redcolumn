@@ -9563,6 +9563,10 @@ msgid "Delete Group"
 msgstr "Gruppe löschen"
 
 #: apps/web/src/components/Library.tsx
+msgid "Delete the group \"{name}\" and its sub-groups? The documents stay on this device."
+msgstr ""
+
+#: apps/web/src/components/Library.tsx
 msgid "Delete the group \"{name}\"? The documents stay on this device."
 msgstr "Gruppe „{name}“ löschen? Die Dokumente bleiben auf diesem Gerät."
 
@@ -9607,8 +9611,16 @@ msgid "Move Up"
 msgstr "Nach oben"
 
 #: apps/web/src/components/Library.tsx
+msgid "Move to Group"
+msgstr ""
+
+#: apps/web/src/components/Library.tsx
 msgid "New Group…"
 msgstr "Neue Gruppe…"
+
+#: apps/web/src/components/Library.tsx
+msgid "New Sub-Group…"
+msgstr ""
 
 #: apps/web/src/components/Library.tsx apps/web/src/components/ProjectsPanel.tsx
 msgid "No files match."
@@ -9649,6 +9661,14 @@ msgstr "Optionen für zuletzt verwendete"
 #: apps/web/src/components/Library.tsx
 msgid "Remove from \"{name}\""
 msgstr "Aus „{name}“ entfernen"
+
+#: apps/web/src/components/Library.tsx
+msgid "Sub-group name"
+msgstr ""
+
+#: apps/web/src/components/Library.tsx
+msgid "Top Level"
+msgstr ""
 
 #: apps/web/src/components/LibraryDialog.tsx
 msgid "Add Again"

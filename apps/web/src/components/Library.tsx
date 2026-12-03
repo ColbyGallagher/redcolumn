@@ -3,7 +3,16 @@ import { useCallback, useEffect, useRef, useState, type DragEvent, type MouseEve
 import { isModelFile } from '../model3d/files';
 import { splitMiddleLabel } from '../documents/tabLabel';
 import { drawingSets } from '../storage/sets';
-import { fileGroups, useFileGroups, type FileGroup } from '../storage/fileGroups';
+import {
+  canReparentGroup,
+  childGroupsOf,
+  collectGroupFileIds,
+  fileGroups,
+  flattenGroupsInOrder,
+  groupPath,
+  useFileGroups,
+  type FileGroup,
+} from '../storage/fileGroups';
 import type { StoredFile } from '../storage/fileStore';
 import { InlineName } from './InlineName';
 import { ContextMenu, type ContextMenuState, type MenuEntry } from './ContextMenu';
@@ -46,7 +55,16 @@ interface Props {
 }
 
 const DRAG_TYPE = 'application/x-nb-file';
+const GROUP_DRAG_TYPE = 'application/x-nb-group';
 const OPEN_TAB_DRAG = 'application/x-nb-open-tab';
+
+function SubgroupIcon() {
+  return (
+    <svg className="group-icon subgroup-icon" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M1.5 4.5a1 1 0 0 1 1-1h3.2l1.4 1.5h6.4a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z" />
+    </svg>
+  );
+}
 
 function formatSize(bytes: number) {
   return bytes > 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`;
@@ -94,8 +112,9 @@ export function Library({
   }, [reveal]);
   const groups = useFileGroups();
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
-  const [naming, setNaming] = useState<{ id: string | 'new'; fileId?: string } | null>(null);
+  const [naming, setNaming] = useState<{ id: string | 'new'; fileId?: string; parentId?: string } | null>(null);
   const [dropOn, setDropOn] = useState<string | null>(null);
+  const [dragGroupId, setDragGroupId] = useState<string | null>(null);
   const [dragOpenId, setDragOpenId] = useState<string | null>(null);
   const [dropOpenId, setDropOpenId] = useState<string | null>(null);
   const [openFilesOpen, setOpenFilesOpen] = usePersistedState('nb.library.openFilesOpen', true, (v): v is boolean => typeof v === 'boolean');
@@ -106,6 +125,7 @@ export function Library({
   const byId = new Map(files.map((f) => [f.id, f]));
   const q = query.trim().toLowerCase();
   const matches = (f: StoredFile) => !q || f.name.toLowerCase().includes(q);
+  const orderedGroups = flattenGroupsInOrder(groups);
 
   const confirmRemove = (f: StoredFile) => {
     if (!confirm(msg('Remove "{name}" from this device? Its markups are kept and return if you open it again.', { name: f.name }))) return;
@@ -117,8 +137,13 @@ export function Library({
   const fileMenu = (e: ReactMouseEvent, f: StoredFile, group?: FileGroup) => {
     e.preventDefault();
     const addTo: MenuEntry[] = [
-      ...groups.map((g) => ({ label: g.name, checked: g.fileIds.includes(f.id), disabled: g.fileIds.includes(f.id), onClick: () => fileGroups.add(g.id, f.id) })),
-      ...(groups.length ? [{ sep: true } as const] : []),
+      ...orderedGroups.map(({ group: g }) => ({
+        label: groupPath(groups, g.id),
+        checked: g.fileIds.includes(f.id),
+        disabled: g.fileIds.includes(f.id),
+        onClick: () => fileGroups.add(g.id, f.id),
+      })),
+      ...(orderedGroups.length ? [{ sep: true } as const] : []),
       { label: msg('New Group…'), onClick: () => setNaming({ id: 'new', fileId: f.id }) },
     ];
     const groupEntries: MenuEntry[] = [
@@ -134,25 +159,49 @@ export function Library({
     });
   };
 
-  const groupMenu = (e: ReactMouseEvent, g: FileGroup, i: number) => {
+  const groupMenu = (e: ReactMouseEvent, g: FileGroup, siblingIndex: number, siblingCount: number) => {
     e.preventDefault();
     e.stopPropagation();
-    const members = g.fileIds.map((id) => byId.get(id)).filter((f): f is StoredFile => !!f);
+    const members = collectGroupFileIds(groups, g.id)
+      .map((id) => byId.get(id))
+      .filter((f): f is StoredFile => !!f);
+    const children = childGroupsOf(groups, g.id);
+    const reparentTargets: MenuEntry[] = [
+      ...(g.parentId ? [{ label: msg('Top Level'), onClick: () => fileGroups.reparent(g.id, undefined) }] : []),
+      ...(g.parentId && orderedGroups.some(({ group: target }) => canReparentGroup(groups, g.id, target.id)) ? [{ sep: true } as const] : []),
+      ...orderedGroups
+        .filter(({ group: target }) => canReparentGroup(groups, g.id, target.id))
+        .map(({ group: target }) => ({
+          label: groupPath(groups, target.id),
+          onClick: () => fileGroups.reparent(g.id, target.id),
+        })),
+    ];
     setMenu({
       x: e.clientX,
       y: e.clientY,
       items: [
         { label: msg('Open All ({count})', { count: members.length }), disabled: !members.length, onClick: () => members.forEach(onOpen) },
         { sep: true },
+        {
+          label: msg('New Sub-Group…'),
+          onClick: () => {
+            fileGroups.expand(g.id);
+            setNaming({ id: 'new', parentId: g.id });
+          },
+        },
         { label: msg('Rename'), onClick: () => setNaming({ id: g.id }) },
-        { label: msg('Move Up'), disabled: i === 0, onClick: () => fileGroups.move(g.id, -1) },
-        { label: msg('Move Down'), disabled: i === groups.length - 1, onClick: () => fileGroups.move(g.id, 1) },
+        { label: msg('Move Up'), disabled: siblingIndex === 0, onClick: () => fileGroups.move(g.id, -1) },
+        { label: msg('Move Down'), disabled: siblingIndex === siblingCount - 1, onClick: () => fileGroups.move(g.id, 1) },
+        ...(reparentTargets.length ? [{ label: msg('Move to Group'), items: reparentTargets }] : []),
         { sep: true },
         {
           label: msg('Delete Group'),
           danger: true,
           onClick: () => {
-            if (confirm(msg('Delete the group "{name}"? The documents stay on this device.', { name: g.name }))) fileGroups.remove(g.id);
+            const prompt = children.length
+              ? msg('Delete the group "{name}" and its sub-groups? The documents stay on this device.', { name: g.name })
+              : msg('Delete the group "{name}"? The documents stay on this device.', { name: g.name });
+            if (confirm(prompt)) fileGroups.remove(g.id);
           },
         },
       ],
@@ -163,16 +212,56 @@ export function Library({
     onDragOver: (e: DragEvent) => {
       if (!e.dataTransfer.types.includes(DRAG_TYPE)) return;
       e.preventDefault();
+      e.stopPropagation();
       e.dataTransfer.dropEffect = 'copy';
       setDropOn(target);
     },
-    onDragLeave: () => setDropOn((d) => (d === target ? null : d)),
+    onDragLeave: (e: DragEvent) => {
+      e.stopPropagation();
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropOn((d) => (d === target ? null : d));
+    },
     onDrop: (e: DragEvent) => {
       const id = e.dataTransfer.getData(DRAG_TYPE);
       setDropOn(null);
       if (id) {
         e.preventDefault();
+        e.stopPropagation();
         onDrop(id);
+      }
+    },
+  });
+
+  const groupDropProps = (targetId: string) => ({
+    onDragOver: (e: DragEvent) => {
+      if (e.dataTransfer.types.includes(DRAG_TYPE)) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = 'copy';
+        setDropOn(targetId);
+      } else if (e.dataTransfer.types.includes(GROUP_DRAG_TYPE) && dragGroupId && canReparentGroup(groups, dragGroupId, targetId)) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = 'move';
+        setDropOn(targetId);
+      }
+    },
+    onDragLeave: (e: DragEvent) => {
+      e.stopPropagation();
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropOn((d) => (d === targetId ? null : d));
+    },
+    onDrop: (e: DragEvent) => {
+      const fileId = e.dataTransfer.getData(DRAG_TYPE);
+      const movedGroupId = e.dataTransfer.getData(GROUP_DRAG_TYPE);
+      setDropOn(null);
+      setDragGroupId(null);
+      if (fileId) {
+        e.preventDefault();
+        e.stopPropagation();
+        fileGroups.add(targetId, fileId);
+      } else if (movedGroupId && canReparentGroup(groups, movedGroupId, targetId)) {
+        e.preventDefault();
+        e.stopPropagation();
+        fileGroups.reparent(movedGroupId, targetId);
       }
     },
   });
@@ -210,9 +299,86 @@ export function Library({
     const n = naming;
     setNaming(null);
     if (!n || !name) return;
-    if (n.id === 'new') fileGroups.create(name, n.fileId ? [n.fileId] : []);
+    if (n.id === 'new') fileGroups.create(name, n.fileId ? [n.fileId] : [], n.parentId);
     else fileGroups.rename(n.id, name);
   };
+
+  const renderGroup = (g: FileGroup, siblingIndex: number, siblingCount: number, depth: number) => {
+    const directMembers = g.fileIds.map((id) => byId.get(id)).filter((f): f is StoredFile => !!f);
+    const totalCount = collectGroupFileIds(groups, g.id).filter((id) => byId.has(id)).length;
+    const shown = directMembers.filter(matches);
+    const children = childGroupsOf(groups, g.id);
+    const creatingChild = naming?.id === 'new' && naming.parentId === g.id;
+    const isSub = depth > 0;
+    return (
+      <section
+        key={g.id}
+        data-group-id={g.id}
+        className={`file-group${isSub ? ' file-subgroup' : ''}${dropOn === g.id ? ' drop' : ''}${dragGroupId === g.id ? ' dragging' : ''}`}
+        {...groupDropProps(g.id)}
+      >
+        {naming?.id === g.id ? (
+          <div className="group-head">
+            <InlineName initial={g.name} placeholder={isSub ? msg('Sub-group name') : msg('Group name')} onDone={finishNaming} />
+          </div>
+        ) : (
+          <div
+            className="group-head"
+            draggable
+            onDragStart={(e) => {
+              e.stopPropagation();
+              e.dataTransfer.setData(GROUP_DRAG_TYPE, g.id);
+              e.dataTransfer.effectAllowed = 'move';
+              setDragGroupId(g.id);
+            }}
+            onDragEnd={() => {
+              setDragGroupId(null);
+              setDropOn(null);
+            }}
+            onContextMenu={(e) => groupMenu(e, g, siblingIndex, siblingCount)}
+          >
+            <button className="group-toggle" aria-expanded={!g.collapsed} onClick={() => fileGroups.toggle(g.id)}>
+              <span className="caret">{g.collapsed ? '▸' : '▾'}</span>
+              {isSub ? (
+                <SubgroupIcon />
+              ) : (
+                <span className="group-icon" aria-hidden="true">
+                  ★
+                </span>
+              )}
+              <span className="group-name">{g.name}</span>
+              <span className="count">{totalCount}</span>
+            </button>
+            <button className="icon" title={msg('Group options')} onClick={(e) => groupMenu(e, g, siblingIndex, siblingCount)}>
+              ⋯
+            </button>
+          </div>
+        )}
+        {!g.collapsed && (
+          <div className={isSub ? 'group-body subgroup-body' : 'group-body'}>
+            {children.map((child, ci) => renderGroup(child, ci, children.length, depth + 1))}
+            {creatingChild && (
+              <section className="file-group file-subgroup">
+                <div className="group-head">
+                  <InlineName initial="" placeholder={msg('Sub-group name')} onDone={finishNaming} />
+                </div>
+              </section>
+            )}
+            {(shown.length > 0 || (!directMembers.length && !children.length && !creatingChild)) && (
+              <ul>
+                {shown.map((f) => row(f, g))}
+                {!directMembers.length && !children.length && !creatingChild && (
+                  <li className="group-empty">{msg('Drag files here, or right-click a file → Add to Group.')}</li>
+                )}
+              </ul>
+            )}
+          </div>
+        )}
+      </section>
+    );
+  };
+
+  const topGroups = childGroupsOf(groups, undefined);
 
   const recentsMenu = (e: ReactMouseEvent) => {
     e.preventDefault();
@@ -340,41 +506,9 @@ export function Library({
         </section>
       )}
 
-      {groups.map((g, i) => {
-        const members = g.fileIds.map((id) => byId.get(id)).filter((f): f is StoredFile => !!f);
-        const shown = members.filter(matches);
-        return (
-          <section key={g.id} className={`file-group${dropOn === g.id ? ' drop' : ''}`} {...dropProps(g.id, (id) => fileGroups.add(g.id, id))}>
-            {naming?.id === g.id ? (
-              <div className="group-head">
-                <InlineName initial={g.name} placeholder={msg('Group name')} onDone={finishNaming} />
-              </div>
-            ) : (
-              <div className="group-head" onContextMenu={(e) => groupMenu(e, g, i)}>
-                <button className="group-toggle" aria-expanded={!g.collapsed} onClick={() => fileGroups.toggle(g.id)}>
-                  <span className="caret">{g.collapsed ? '▸' : '▾'}</span>
-                  <span className="group-icon" aria-hidden="true">
-                    ★
-                  </span>
-                  <span className="group-name">{g.name}</span>
-                  <span className="count">{members.length}</span>
-                </button>
-                <button className="icon" title={msg('Group options')} onClick={(e) => groupMenu(e, g, i)}>
-                  ⋯
-                </button>
-              </div>
-            )}
-            {!g.collapsed && (
-              <ul>
-                {shown.map((f) => row(f, g))}
-                {!members.length && <li className="group-empty">{msg('Drag files here, or right-click a file → Add to Group.')}</li>}
-              </ul>
-            )}
-          </section>
-        );
-      })}
+      {topGroups.map((g, i) => renderGroup(g, i, topGroups.length, 0))}
 
-      {naming?.id === 'new' && (
+      {naming?.id === 'new' && !naming.parentId && (
         <section className="file-group">
           <div className="group-head">
             <InlineName initial="" placeholder={msg('Group name')} onDone={finishNaming} />
