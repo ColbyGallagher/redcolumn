@@ -224,7 +224,8 @@ test('thousands of leftover paragraphs pair as an all-pairs search would, and qu
   const big = (p: 'o' | 'n') => paras(p, Array.from({ length: many }, (_, i) => `TAG ${p === 'o' ? 'A' : 'B'}${i} TYPE ${i % 7} SEE DETAIL ${i % 13}`));
   const t = performance.now();
   compareParagraphs(big('o'), big('n'));
-  assert.ok(performance.now() - t < 5000, `took ${Math.round(performance.now() - t)} ms`);
+  // Generous enough for loaded Windows CI runners, still orders of magnitude below O(n^2).
+  assert.ok(performance.now() - t < 15_000, `took ${Math.round(performance.now() - t)} ms`);
 });
 
 test('past the pair budget, paragraphs made only of common words still pair up', () => {

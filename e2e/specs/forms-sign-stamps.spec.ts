@@ -268,10 +268,11 @@ test.describe('redaction', () => {
     const dialog = modal(app, 'Apply Redactions');
     await dialog.locator('#rd-text').fill('REDACTED');
     await dialog.locator('button[type=submit]').click();
+    // Wait for redaction to finish and consume the marks before re-searching the rewritten document.
+    await expect.poll(async () => (await app.markups()).filter((m) => m.type === 'redaction'), { timeout: 30_000 }).toEqual([]);
     await expect.poll(() => app.search('DOOR 2'), { timeout: 30_000 }).toEqual([2]);
-    // The rest of the page is still there; the marks are used up.
+    // The rest of the page is still there.
     expect(await app.search('DOOR 1')).toEqual([1, 2]);
-    await expect.poll(async () => (await app.markups()).filter((m) => m.type === 'redaction')).toEqual([]);
   });
 
   test('tools.applyRedactions with nothing marked says so', async ({ app }) => {
@@ -290,6 +291,7 @@ test.describe('redaction', () => {
     ]);
     await app.cmd('tools.applyRedactions');
     await modal(app, 'Apply Redactions').locator('button[type=submit]').click();
+    await expect.poll(async () => (await app.markups()).filter((m) => m.type === 'redaction'), { timeout: 30_000 }).toEqual([]);
     await expect.poll(() => app.search('GENERAL NOTES'), { timeout: 30_000 }).toEqual([]);
     expect(await app.search('ALL DIMENSIONS')).toEqual([3]);
   });

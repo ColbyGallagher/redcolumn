@@ -10,8 +10,24 @@ export interface DbHandle {
   close: () => Promise<void>;
 }
 
-export function createDb(databaseUrl: string): DbHandle {
+export function createPool(databaseUrl: string): pg.Pool {
   const pool = new pg.Pool({ connectionString: databaseUrl });
+  // Idle pooled clients emit 'error' when Postgres terminates a backend (e.g. server restart
+  // or DROP DATABASE ... WITH (FORCE) in tests); pg.Pool discards and replaces them.
+  pool.on('error', () => {});
+  // During pool.end(), pg-pool removes its idle error listener before the TCP socket finishes
+  // closing. Guard the removed client so a late 57P01 on a half-closed socket cannot become an
+  // uncaughtException.
+  pool.on('remove', (client) => {
+    if (client.listenerCount('error') === 0) {
+      client.on('error', () => {});
+    }
+  });
+  return pool;
+}
+
+export function createDb(databaseUrl: string): DbHandle {
+  const pool = createPool(databaseUrl);
   const db = new Kysely<Database>({
     dialect: new PostgresDialect({ pool }),
   });
