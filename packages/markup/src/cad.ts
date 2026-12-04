@@ -588,8 +588,8 @@ export function alignment(s1: Pt, d1: Pt, s2: Pt, d2: Pt, scale: boolean): Affin
   return { a: cos, b: sin, c: -sin, d: cos, e: d1[0] - (cos * s1[0] - sin * s1[1]), f: d1[1] - (sin * s1[0] + cos * s1[1]) };
 }
 
-/** Types whose two points are opposite corners of a box. */
-const isBox = (m: Pick<Markup, 'type'>) => TYPE_INFO[m.type].handles === 'box' && m.type !== 'callout';
+/** Markups defined by a box: its two corners, turned by `rotation` (an elliptical arc by its ellipse's box). */
+const isBox = (m: Pick<Markup, 'type'>) => (TYPE_INFO[m.type].handles === 'box' || m.type === 'ellipticalArc') && m.type !== 'callout';
 
 /** The turn, in degrees, that `t` gives a box: where it sends the box's own x-axis. */
 function boxTurn(m: Pick<Markup, 'rotation'>, t: Affine): number {
@@ -695,6 +695,11 @@ export function transformMarkup(m: Markup, t: Affine): Partial<Markup> {
       style.fontSize = Math.round(style.fontSize * k * 100) / 100;
       restyled = true;
     }
+  }
+  // A mirrored arc runs the other way round (its angles above swapped), so its line endings swap too.
+  if (flip && isBox(m) && m.arcAngles && (style.startCap || style.endCap)) {
+    [style.startCap, style.endCap] = [style.endCap, style.startCap];
+    restyled = true;
   }
   // A mirrored dimension keeps its offset on the mirrored side.
   if (flip && style.labelOffset) {

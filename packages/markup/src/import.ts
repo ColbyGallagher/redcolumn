@@ -946,10 +946,47 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
       return [{ type: 'rect', points: innerBox(), filled: true, style: { ...base, ...fill } }];
     }
     case 'Circle': {
+      /**
+       * Bluebeam's turned arc (/Rotation, clockwise degrees): the ellipse is the box before turning
+       * (the appearance's /BBox) less /RD, about the middle of /Rect, turned; the arc runs from
+       * /Angle1 to /Angle2 on it. Ours keeps the box before turning and the turn, with the angles
+       * measured on that box.
+       */
+      const arcTurned = (): Found | null => {
+        const turned = turnedBox(rd);
+        const ab = nums(r.APBBox);
+        if (!turned || ab.length !== 4 || rect.length !== 4) return null;
+        const [l, t, rr, bt] = rd.length === 4 ? rd : [0, 0, 0, 0];
+        const urx = (Math.abs(ab[2]! - ab[0]!) - l! - rr!) / 2;
+        const ury = (Math.abs(ab[3]! - ab[1]!) - t! - bt!) / 2;
+        const ucx = (rect[0]! + rect[2]!) / 2;
+        const ucy = (rect[1]! + rect[3]!) / 2;
+        const th = (-(num(r.Rotation) ?? 0) * Math.PI) / 180;
+        // A point on the turned ellipse, on the page.
+        const on = (deg: number): Point => {
+          const a = (deg * Math.PI) / 180;
+          const x = urx * Math.cos(a);
+          const y = ury * Math.sin(a);
+          return toPage(ucx + x * Math.cos(th) - y * Math.sin(th), ucy + x * Math.sin(th) + y * Math.cos(th));
+        };
+        // Its angle on our box before the turn, counter-clockwise from east as on paper.
+        const [p0, p1] = turned.points as [Point, Point];
+        const c: Point = [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2];
+        const hx = Math.abs(p1[0] - p0[0]) / 2 || 1;
+        const hy = Math.abs(p1[1] - p0[1]) / 2 || 1;
+        const angle = (deg: number) => {
+          const u = rotatePoint(on(deg), c, -turned.rotation);
+          return ((((Math.atan2(-(u[1] - c[1]) / hy, (u[0] - c[0]) / hx) * 180) / Math.PI) % 360) + 360) % 360;
+        };
+        const arcAngles: [number, number] = [angle(num(r.Angle1) ?? 0), angle(num(r.Angle2) ?? 360)];
+        return { type: 'ellipticalArc', points: turned.points, filled: false, style: { ...base, ...caps }, extra: { arcAngles, ...(turned.rotation ? { rotation: turned.rotation } : {}) } };
+      };
       const [p, q] = innerBox() as [Point, Point];
       const cx = (p[0] + q[0]) / 2;
       const cy = (p[1] + q[1]) / 2;
       if (intent === 'CircleArc') {
+        const turnedArc = arcTurned();
+        if (turnedArc) return [turnedArc];
         // Bluebeam's arc: part of the ellipse in Rect less /RD, from /Angle1 to /Angle2 (in user
         // space). Each angle's point on the ellipse gives the same angle on the page's ellipse.
         const box = rect.length === 4 ? rect : null;
