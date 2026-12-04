@@ -101,6 +101,8 @@ import {
   rotationCentre,
   calloutLeadersKept,
   turnedTo,
+  turnedPoints,
+  TURNED_BY_POINTS,
   transformMarkup,
   type Affine as MarkupAffine,
   type Rect,
@@ -4147,7 +4149,8 @@ export class MarkupTools implements ViewerOverlay {
     } else if (g.kind === 'rotate') {
       const m = this.store.get(g.id);
       if (m) {
-        const patch = turnedTo(m, g.angle);
+        // A three-point arc is left unturned, its points turned instead.
+        const patch = TURNED_BY_POINTS.has(m.type) ? turnedPoints(m, g.angle) : turnedTo(m, g.angle);
         const partner = m.type === 'cloud' || m.type === 'polygonCloud' ? this.cloudPlusPartner(m) : null;
         if (partner && !this.frozen(partner)) {
           const landing = CALLOUT_LANDING_PX / this.viewer.zoomFor(m.pageIndex);

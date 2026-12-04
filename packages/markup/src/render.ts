@@ -5,7 +5,7 @@ import { layoutParagraphs } from './textLists';
 import { baseTextStyle, layoutRuns, runsWithin, spansOf, styleRuns, type StyledMeasure } from './textSpans';
 import { markupShape, TEXT_LINE_HEIGHT, textLineHeight, textPadding, type PathCmd } from './geometry';
 import { bulgeMidpoint } from './cad';
-import { boundsOf, contentBox, dimensionLine, isImageType, isMeasureKind, isTextType, markerSize, markupBounds, markupLabel, measureProps, rotatePoint, rotationCentre, ROTATABLE, type Markup, type Point } from './model';
+import { boundsOf, contentBox, dimensionLine, isImageType, isMeasureKind, isTextType, markerSize, markupBounds, markupLabel, measureProps, rotatePoint, rotationCentre, ROTATABLE, TURNED_BY_POINTS, type Markup, type Point } from './model';
 import { COUNT_SYMBOL_REF, countSymbolImageBox } from './countSymbol';
 import { TYPE_INFO } from './types';
 import { legendLayout, legendRows, legendSymbol } from './legend';
@@ -858,12 +858,16 @@ export function drawSelection(ctx: CanvasRenderingContext2D, m: Markup, zoom: nu
 
 /** The rotate handle of a selected, rotatable markup: above the top of its box, turned with it. */
 export function rotateHandle(m: Markup, zoom: number): { at: [number, number]; stem: [number, number] } | null {
-  if (m.locked || !ROTATABLE.has(m.type)) return null;
+  const byPoints = TURNED_BY_POINTS.has(m.type);
+  if (m.locked || !(ROTATABLE.has(m.type) || byPoints)) return null;
   // A callout's knob sits above its text box, which is what turns (its leaders reach elsewhere).
   const b = m.type === 'callout' && m.points.length >= 4 ? contentBox(m) : markupBounds({ ...m, rotation: 0 });
   const c = rotationCentre(m);
-  const top: [number, number] = [b.x + b.w / 2, b.y];
-  const at: [number, number] = [b.x + b.w / 2, b.y - 18 / zoom];
+  // A three-point arc's middle need not be its drawn box's: its knob sits straight above the middle it
+  // turns about, so grabbing it does not turn it.
+  const x = byPoints ? c[0] : b.x + b.w / 2;
+  const top: [number, number] = [x, b.y];
+  const at: [number, number] = [x, b.y - 18 / zoom];
   return { stem: rotatePoint(top, c, m.rotation ?? 0), at: rotatePoint(at, c, m.rotation ?? 0) };
 }
 
