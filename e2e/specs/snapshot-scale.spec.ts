@@ -61,9 +61,13 @@ test.describe('Snapshot scale', () => {
   test.describe('in the ribbon', () => {
     test.use({ toolbar: 'ribbon' });
 
-    test('the Markup Format tab has the Scale field, and 200 doubles the Snapshot', async ({ app }) => {
+    test('the Markup Format tab has the Scale field in a Snapshot group after Fill, and 200 doubles the Snapshot', async ({ app }) => {
       const pasted = await pasteSnapshot(app);
-      const field = app.page.locator('.ribbon, .rb-tabs').getByRole('textbox', { name: 'Snapshot scale' });
+      const group = app.page.locator('[data-ribbon-group="Snapshot"]');
+      const field = group.getByRole('textbox', { name: 'Snapshot scale' });
+      await expect(field).toBeVisible();
+      // The group just to its left is Fill.
+      await expect.poll(() => group.evaluate((g) => g.previousElementSibling?.getAttribute('data-ribbon-group'))).toBe('Fill');
       await expect(field).toHaveValue('100');
       await field.fill('200');
       await field.press('Enter');

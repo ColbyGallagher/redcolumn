@@ -14636,7 +14636,7 @@ msgstr "Beschriftung anzeigen"
 msgid "Signed by"
 msgstr "Signiert von"
 
-#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx
 msgid "Size as a percentage of the size it was taken at"
 msgstr ""
 
@@ -14648,7 +14648,7 @@ msgstr "Neigung"
 msgid "Slope kind"
 msgstr "Neigungsart"
 
-#: apps/web/src/components/PropertiesPanel.tsx
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx
 msgid "Snapshot"
 msgstr ""
 

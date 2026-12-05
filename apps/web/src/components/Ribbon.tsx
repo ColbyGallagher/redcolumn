@@ -22,6 +22,7 @@ import { loadEstimatingLibrary } from '../assemblies/estimatingLibrary';
 import { StampMenu } from './StampsDialog';
 import { RibbonAssembly } from './RibbonAssembly';
 import { MARKUP_GROUPS, MARKUP_TOOLS, MarkupFields, MEASURE_GROUPS, MEASURE_TOOLS, StyleControls, toolTitle, type ToolBarProps, type UnitsScaleProps } from './ToolBar';
+import { SnapshotScaleInput, snapshotsOf } from './SnapshotScaleField';
 import { flowShapeName, lengthUnitName } from '../i18n/names';
 
 /** A 16 × 16 line icon for a ribbon button, drawn in the text colour. */
@@ -503,6 +504,7 @@ const GROUP_ICONS: Record<string, ReactNode> = {
   Geometry: ICONS['edit.scale'],
   Line: TOOL_ICON.get('line'),
   Fill: TOOL_ICON.get('rect'),
+  Snapshot: TOOL_ICON.get('snapshot'),
   Hatch: ICONS['view.grid'],
   Arrows: TOOL_ICON.get('arrow'),
   Cloud: TOOL_ICON.get('cloud'),
@@ -1631,6 +1633,17 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
               </Group>
             )}
             {properties}
+            {toolbar.selection?.markups.length && snapshotsOf(toolbar.selection.markups).length === toolbar.selection.markups.length ? (
+              // After the style groups: for a Snapshot, to the right of Fill.
+              <Group id="Snapshot" label={msg('Snapshot')} wide>
+                <div className="rb-props">
+                  <label className="field" title={msg('Size as a percentage of the size it was taken at')}>
+                    {msg('Scale')}
+                    <SnapshotScaleInput markups={toolbar.selection.markups} store={toolbar.selection.store} disabled={!toolbar.enabled} className="ident num" />
+                  </label>
+                </div>
+              </Group>
+            ) : null}
           </>
         );
       case 'markupModify':
