@@ -890,6 +890,22 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
           </PropLine>
         </Cluster>
       )}
+      {style && styleType === 'polylength' && !mixedTypes && (
+        <Cluster id="Polylength" label={msg('Polylength')}>
+          <PropLine>
+            <label className="field" title={msg('Show each segment\'s length as well as the total (turn off where short segments crowd their labels)')}>
+              <input
+                type="checkbox"
+                disabled={!enabled || style.showLabel === false}
+                checked={!mixedOf('showSegmentLabels', (v) => v ?? true) && style.showSegmentLabels !== false}
+                ref={(el) => { if (el) el.indeterminate = mixedOf('showSegmentLabels', (v) => v ?? true); }}
+                onChange={(e) => apply('polylength', { showSegmentLabels: e.target.checked ? undefined : false })}
+              />
+              {msg('Segment lengths')}
+            </label>
+          </PropLine>
+        </Cluster>
+      )}
       <Cluster id="Text" label={msg('Text')} kind="text" show={!!textStyle && !!textType && textCaps!.font}>
       <PropLine>
       {textStyle && textType && textCaps!.font && (
