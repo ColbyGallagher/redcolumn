@@ -2434,6 +2434,27 @@ select[size] {
   app-region: no-drag;
 }
 
+/* Electron on macOS: the window has no title bar either; the traffic-light buttons sit over the
+   start of the menu bar (trafficLightPosition in the desktop main process), so it keeps clear of
+   them. In full screen they are hidden and the space goes. */
+.titlebar-mac .menubar {
+  box-sizing: border-box;
+  min-height: 36px;
+  padding-inline-start: 76px;
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+.titlebar-mac.titlebar-fullscreen .menubar {
+  padding-inline-start: 0;
+}
+.titlebar-mac .menubar .menu,
+.titlebar-mac .menubar button,
+.titlebar-mac .menubar input,
+.titlebar-mac .menubar select {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
 .menu {
   position: relative;
   display: flex;

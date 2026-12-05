@@ -22,6 +22,12 @@ async function call<T>(channel: string, ...args: unknown[]): Promise<T> {
 // Windows: the window has no native title bar (see createWindow in main.ts), so the page lays its
 // menu bar out in that strip. Runs before the page's scripts, and again on every reload.
 if (process.platform === 'win32') window.addEventListener('DOMContentLoaded', () => document.documentElement.classList.add('titlebar-overlay'));
+// macOS: the same strip, with the traffic lights at its left end. Full screen hides them, and the
+// main process says when it does.
+if (process.platform === 'darwin') {
+  window.addEventListener('DOMContentLoaded', () => document.documentElement.classList.add('titlebar-mac'));
+  ipcRenderer.on('window:fullscreen', (_event, on: unknown) => document.documentElement.classList.toggle('titlebar-fullscreen', on === true));
+}
 
 contextBridge.exposeInMainWorld('redcolumn', {
   isDesktop: true,
