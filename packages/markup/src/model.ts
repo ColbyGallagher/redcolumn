@@ -463,6 +463,11 @@ export interface Markup {
    * same area as a picture, for anything that cannot use the PDF.
    */
   vector?: VectorPicture;
+  /**
+   * Snapshots: the whole picture's size in page points when it was taken, its 100% size. The
+   * Scale field reads the markup's size against it and resizes it to a percentage of it.
+   */
+  snapshotSize?: { width: number; height: number };
   signature?: SignatureInfo;
   /** Locked markups cannot be moved, reshaped, restyled or deleted; their status and comments stay editable. */
   locked?: boolean;

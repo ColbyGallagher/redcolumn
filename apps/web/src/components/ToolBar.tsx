@@ -24,6 +24,7 @@ import { useMenubarSlot } from './menubarSlot';
 import type { TakeoffAssemblyProps } from './RibbonAssembly';
 import { takesAssembly } from '../assemblies/assemblyChoice';
 import { useAssemblyChoice } from './AssemblyInputs';
+import { SnapshotScaleInput, snapshotsOf } from './SnapshotScaleField';
 
 /** How a tool's shortcut is shown in menus and tooltips, e.g. `L` or `Shift+N` (from the active profile). */
 export function toolShortcut(tool: Tool): string | undefined {
@@ -1160,6 +1161,12 @@ export function MarkupFields({ tools, state, markups, selection, enabled, layerN
               if (e.key === 'Enter') e.currentTarget.blur();
             }}
           />
+        </label>
+      )}
+      {sel && snapshotsOf(sel.markups).length === sel.markups.length && (
+        <label className="field" title={msg('Size as a percentage of the size it was taken at')}>
+          {msg('Scale')}
+          <SnapshotScaleInput markups={sel.markups} store={sel.store} disabled={!enabled} className="ident num" />
         </label>
       )}
       {drawing && item && (

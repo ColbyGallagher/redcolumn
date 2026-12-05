@@ -6526,6 +6526,8 @@ export function App() {
         style: { ...DEFAULT_STYLES.image },
         image: canvas.toDataURL('image/png'),
         ...(vector ? { vector } : {}),
+        // Its 100% size, for the Scale field.
+        snapshotSize: { width: w, height: h },
         subject: 'Snapshot',
         status: 'none',
         author: authorRef.current,
