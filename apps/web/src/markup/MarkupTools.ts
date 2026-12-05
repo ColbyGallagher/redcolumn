@@ -316,7 +316,7 @@ type Gesture =
   | { kind: 'calloutLeader'; id: string; tip: Point | null }
   | { kind: 'handle'; id: string; index: number; point: Point; linkedIndices?: number[]; calloutSnap?: Point | null }
   /** Alt-dragging a segment's midpoint knob of a measurement: the segment curves through the pointer. */
-  | { kind: 'bend'; id: string; segment: number; bulge: number }
+  | { kind: 'bend'; id: string; segment: number; bulge: number; hole?: number }
   /** Dragging a middle segment of an elbow connector across (to `to`, a y or an x), as Visio's segment handles do. */
   | { kind: 'segment'; id: string; route: ManualRoute; mid: number; runs: 'h' | 'v'; to: number; start: Point }
   /** Turning a selected markup by its rotate handle; `angle` in degrees. */
@@ -1473,45 +1473,53 @@ export class MarkupTools implements ViewerOverlay {
   private toggleSmooth(m: Markup, index: number) {
     const store = this.store;
     if (!store) return;
-    const n = m.points.length;
-    const closed = TYPE_INFO[m.type].closed && n > 2;
-    if (!closed && (index <= 0 || index >= n - 1)) return;
-    const before = (index - 1 + n) % n;
-    const smooth = !!m.bulges?.[before] && !!m.bulges?.[index];
-    const next = smooth ? { before: 0, after: 0 } : smoothBulgesAt(m.points, index, closed);
+    const hv = holeVertexAt(m, index);
+    const ring = hv ? m.holes![hv.hole]! : m.points;
+    const vi = hv ? hv.vertex : index;
+    const n = ring.length;
+    const closed = hv ? n > 2 : TYPE_INFO[m.type].closed && n > 2;
+    if (!closed && (vi <= 0 || vi >= n - 1)) return;
+    const before = (vi - 1 + n) % n;
+    const curBulges = hv ? m.holeBulges?.[hv.hole] ?? undefined : m.bulges;
+    const smooth = !!curBulges?.[before] && !!curBulges?.[vi];
+    const next = smooth ? { before: 0, after: 0 } : smoothBulgesAt(ring, vi, closed);
     if (!next) return;
     const edges = closed ? n : n - 1;
-    const out = Array.from({ length: edges }, (_, i) => (i === before ? next.before : i === index ? next.after : (m.bulges?.[i] ?? 0)));
+    const out = Array.from({ length: edges }, (_, i) => (i === before ? next.before : i === vi ? next.after : (curBulges?.[i] ?? 0)));
     store.checkpoint();
-    store.update(m.id, { bulges: out.some(Boolean) ? out : undefined });
+    store.update(m.id, hv ? withHoleBulgeList(m, hv.hole, out) : { bulges: out.some(Boolean) ? out : undefined });
     store.checkpoint();
   }
 
   /** Which segment of a measurement is under a page point (within the usual reach), for the right-click menu. */
-  segmentAt(id: string, pt: Point): { segment: number; curved: boolean } | null {
+  segmentAt(id: string, pt: Point): { segment: number; curved: boolean; hole?: number } | null {
     const m = this.store?.get(id);
     if (!m || !ARC_TYPES.has(m.type) || !canEditVertices(m)) return null;
     const hit = segmentHit(m, pt, (this.hitPx * 1.5) / this.viewer.zoomFor(m.pageIndex));
-    return hit ? { segment: hit.segment, curved: !!m.bulges?.[hit.segment] } : null;
+    if (!hit) return null;
+    const curved = hit.hole !== undefined ? !!m.holeBulges?.[hit.hole]?.[hit.segment] : !!m.bulges?.[hit.segment];
+    return hit.hole !== undefined ? { hole: hit.hole, segment: hit.segment, curved } : { segment: hit.segment, curved };
   }
 
   /** Right-click › Convert to Arc / Line: curves a measurement's segment (outward on a closed shape), or straightens it. */
-  setSegmentCurve(id: string, segment: number, curved: boolean) {
+  setSegmentCurve(id: string, segment: number, curved: boolean, hole?: number) {
     const store = this.store;
     const m = store?.get(id);
     if (!store || store.readOnly || !m || this.frozen(m) || !ARC_TYPES.has(m.type) || !canEditVertices(m)) return;
+    const ring = hole !== undefined ? m.holes?.[hole] : m.points;
+    if (!ring?.length) return;
     let sign = 1;
-    if (TYPE_INFO[m.type].closed && m.points.length > 2) {
+    if ((hole !== undefined || TYPE_INFO[m.type].closed) && ring.length > 2) {
       let twice = 0;
-      m.points.forEach((a, i) => {
-        const b = m.points[(i + 1) % m.points.length]!;
+      ring.forEach((a, i) => {
+        const b = ring[(i + 1) % ring.length]!;
         twice += a[0] * b[1] - b[0] * a[1];
       });
       // A positive bulge adds area on a positive outline, so that is outward.
       sign = twice < 0 ? -1 : 1;
     }
     store.checkpoint();
-    store.update(id, { bulges: withBulge(m, segment, curved ? sign * DEFAULT_BULGE : 0) });
+    store.update(id, withRingBulge(m, segment, curved ? sign * DEFAULT_BULGE : 0, hole));
     store.checkpoint();
   }
 
@@ -3540,7 +3548,9 @@ export class MarkupTools implements ViewerOverlay {
         const arcs = ARC_TYPES.has(m.type) && canEditVertices(m);
         const removes = e.altKey || (e.shiftKey && !(e.ctrlKey || e.metaKey) && arcs);
         if (removes && canEditVertices(m) && !this.store.readOnly) {
-          if (m.points.length > (CLICK_SHAPES[m.type]?.min ?? 2)) {
+          const hv = holeVertexAt(m, index);
+          const canDrop = hv ? m.holes![hv.hole]!.length > 3 : m.points.length > (CLICK_SHAPES[m.type]?.min ?? 2);
+          if (canDrop) {
             const patch = removeVertex(m, index);
             const partner = m.type === 'polygonCloud' ? this.cloudPlusPartner(m) : null;
             this.store.checkpoint();
@@ -3590,11 +3600,21 @@ export class MarkupTools implements ViewerOverlay {
       const mid = m && !this.frozen(m) ? midpoints(m).find(({ at }) => Math.hypot(at[0] - p[0], at[1] - p[1]) <= tol) : undefined;
       if (m && mid && e.altKey && ARC_TYPES.has(m.type)) {
         // Alt-dragging a midpoint knob curves that segment (arc segments in measurements).
-        this.setGesture({ kind: 'bend', id: m.id, segment: mid.index - 1, bulge: m.bulges?.[mid.index - 1] ?? 0 });
+        const bulge = (mid.hole !== undefined ? m.holeBulges?.[mid.hole]?.[mid.index - 1] : m.bulges?.[mid.index - 1]) ?? 0;
+        this.setGesture({ kind: 'bend', id: m.id, ...(mid.hole !== undefined ? { hole: mid.hole } : {}), segment: mid.index - 1, bulge });
         return true;
       }
       if (m && mid) {
         // Dragging a midpoint knob adds a vertex there (splitting a curved segment into two straight ones).
+        if (mid.hole !== undefined && m.holes?.[mid.hole]) {
+          const holes = m.holes.map((h, i) => (i === mid.hole ? [...h.slice(0, mid.index), mid.at, ...h.slice(mid.index)] : h));
+          const cur = m.holeBulges?.[mid.hole];
+          const nextBulges = cur ? [...cur.slice(0, mid.index - 1), 0, 0, ...cur.slice(mid.index)] : null;
+          const patch = nextBulges ? { holes, ...withHoleBulgeList(m, mid.hole, nextBulges) } : { holes };
+          this.store.update(m.id, patch);
+          this.setGesture({ kind: 'handle', id: m.id, index: holeHandleIndex({ ...m, holes }, mid.hole, mid.index), point: p });
+          return true;
+        }
         const points = [...m.points];
         points.splice(mid.index, 0, mid.at);
         const bulges = m.bulges ? [...m.bulges] : undefined;
@@ -3813,9 +3833,10 @@ export class MarkupTools implements ViewerOverlay {
       g.to = g.runs === 'h' ? p[1] : p[0];
     } else if (g.kind === 'bend') {
       const m = this.store?.get(g.id);
-      if (m) {
-        const a = m.points[g.segment]!;
-        const b = m.points[(g.segment + 1) % m.points.length]!;
+      const ring = g.hole !== undefined ? m?.holes?.[g.hole] : m?.points;
+      if (m && ring?.length) {
+        const a = ring[g.segment]!;
+        const b = ring[(g.segment + 1) % ring.length]!;
         // Nearly straight snaps straight; at most three-quarters of a circle.
         const bulge = bulgeThrough(a, b, toPoint(pt));
         g.bulge = Math.abs(bulge) < 0.02 ? 0 : Math.max(-2.4, Math.min(2.4, bulge));
@@ -3880,7 +3901,10 @@ export class MarkupTools implements ViewerOverlay {
       const m = this.store?.get(g.id);
       // Shift keeps the grip to 45° steps from its neighbour; a line's end, from its other end.
       const twoEnds = m && TYPE_INFO[m.type].handles === 'ends' && m.points.length === 2 && g.index < 2;
-      const anchor = m && (CLICK_SHAPES[m.type] || twoEnds) ? (m.points[g.index - 1] ?? m.points[g.index + 1] ?? null) : null;
+      const hv = m ? holeVertexAt(m, g.index) : null;
+      const ring = hv ? m!.holes![hv.hole]! : m?.points;
+      const vi = hv ? hv.vertex : g.index;
+      const anchor = m && ring && (CLICK_SHAPES[m.type] || twoEnds) ? (ring[vi - 1] ?? ring[vi + 1] ?? null) : null;
       if (m && m.type === 'callout' && isCalloutKnee(g.index)) {
         const raw = toPoint(pt);
         this.snapHit = null;
@@ -4129,18 +4153,18 @@ export class MarkupTools implements ViewerOverlay {
         this.store.update(g.id, { points: next.points, connect: next.connect });
       } else if (m) {
         const landing = CALLOUT_LANDING_PX / this.viewer.zoomFor(m.pageIndex);
-        const points = handleEdit(m, g.index, g.point, landing, g.linkedIndices);
+        const patch = handlePatch(m, g.index, g.point, landing, g.linkedIndices);
         const partner = m.type === 'cloud' || m.type === 'polygonCloud' ? this.cloudPlusPartner(m) : null;
         if (partner && !this.frozen(partner)) {
           this.store.batch(() => {
-            this.store!.update(g.id, { points });
-            this.store!.update(partner.id, { points: reattachCloudLeader(partner, { ...m, points }, landing) });
+            this.store!.update(g.id, patch);
+            this.store!.update(partner.id, { points: reattachCloudLeader(partner, { ...m, ...patch }, landing) });
           });
-        } else this.store.update(g.id, { points });
+        } else this.store.update(g.id, patch);
       }
     } else if (g.kind === 'bend') {
       const m = this.store.get(g.id);
-      if (m) this.store.update(g.id, { bulges: withBulge(m, g.segment, g.bulge) });
+      if (m) this.store.update(g.id, withRingBulge(m, g.segment, g.bulge, g.hole));
     } else if (g.kind === 'segment') {
       const m = this.store.get(g.id);
       if (m) this.setBends(m, moveSegment(g.route, g.mid, g.to, g.start));
@@ -4359,7 +4383,7 @@ export class MarkupTools implements ViewerOverlay {
       }
       this.resolve(pt, mods, null);
     } else if (anchor && anchor.pageIndex === pageIndex) anchor.hover = this.resolve(pt, mods, anchor.at);
-    else if (tool === 'calibrate' || tool === 'matchLine' || tool === 'stitchPolygon' || tool === 'portalPolygon' || tool === 'snapshot' || tool === 'callout' || (isMarkupTool(tool) && snapsWhileDrawing(tool))) this.resolve(pt, mods, null);
+    else if (tool === 'calibrate' || tool === 'matchLine' || tool === 'cutout' || tool === 'stitchPolygon' || tool === 'portalPolygon' || tool === 'snapshot' || tool === 'callout' || (isMarkupTool(tool) && snapsWhileDrawing(tool))) this.resolve(pt, mods, null);
     this.viewer.invalidate();
     return 'crosshair';
   }
@@ -5487,9 +5511,9 @@ export class MarkupTools implements ViewerOverlay {
     if (g?.kind === 'handle' && g.id === m.id) {
       return m.type === 'connector'
         ? this.connectorEndMoved(m, g.index, g.point)
-        : { ...m, points: handleEdit(m, g.index, g.point, CALLOUT_LANDING_PX / this.viewer.zoomFor(m.pageIndex), g.linkedIndices) };
+        : { ...m, ...handlePatch(m, g.index, g.point, CALLOUT_LANDING_PX / this.viewer.zoomFor(m.pageIndex), g.linkedIndices) };
     }
-    if (g?.kind === 'bend' && g.id === m.id) return { ...m, bulges: withBulge(m, g.segment, g.bulge) };
+    if (g?.kind === 'bend' && g.id === m.id) return { ...m, ...withRingBulge(m, g.segment, g.bulge, g.hole) };
     if (g?.kind === 'segment' && g.id === m.id) return this.withBends(m, moveSegment(g.route, g.mid, g.to, g.start));
     if (g?.kind === 'rotate' && g.id === m.id) return { ...m, ...turnedTo(m, g.angle) };
     if (g?.kind === 'groupXform' && g.ids.includes(m.id)) return { ...m, ...transformMarkup(m, g.t) };
@@ -5672,32 +5696,90 @@ function edgeCount(m: Markup): number {
   return TYPE_INFO[m.type].closed && m.points.length > 2 ? m.points.length : m.points.length - 1;
 }
 
-/** The segment nearest a point within `tol`, where along it (0 to 1, by angle on an arc), and the point of the curve there. */
-function segmentHit(m: Markup, p: Point, tol: number): { segment: number; t: number; at: Point } | null {
-  let best: { segment: number; t: number; d: number } | null = null;
-  const n = m.points.length;
-  for (let i = 0; i < edgeCount(m); i++) {
-    const a = m.points[i]!;
-    const b = m.points[(i + 1) % n]!;
-    const path: Point[] = [a, ...arcPoints(a, b, m.bulges?.[i] ?? 0, 48)];
-    for (let k = 0; k + 1 < path.length; k++) {
-      const [x0, y0] = path[k]!;
-      const [x1, y1] = path[k + 1]!;
-      const len2 = (x1 - x0) ** 2 + (y1 - y0) ** 2;
-      const s = len2 ? Math.max(0, Math.min(1, ((p[0] - x0) * (x1 - x0) + (p[1] - y0) * (y1 - y0)) / len2)) : 0;
-      const d = Math.hypot(p[0] - (x0 + (x1 - x0) * s), p[1] - (y0 + (y1 - y0) * s));
-      if (d <= tol && (!best || d < best.d)) best = { segment: i, t: (k + s) / (path.length - 1), d };
-    }
+/** Maps a flat handle index past `m.points` to the cutout ring and vertex it belongs to, or null for outer handles. */
+function holeVertexAt(m: Markup, index: number): { hole: number; vertex: number } | null {
+  if (index < m.points.length || !m.holes?.length) return null;
+  let offset = m.points.length;
+  for (let h = 0; h < m.holes.length; h++) {
+    const len = m.holes[h]!.length;
+    if (index < offset + len) return { hole: h, vertex: index - offset };
+    offset += len;
   }
+  return null;
+}
+
+/** Flat handle index (matching `handlePositions`) of vertex `vertex` in cutout `hole`. */
+function holeHandleIndex(m: Markup, hole: number, vertex: number): number {
+  let offset = m.points.length;
+  for (let h = 0; h < hole; h++) offset += m.holes?.[h]?.length ?? 0;
+  return offset + vertex;
+}
+
+/** A markup's `holeBulges` with one cutout's bulges replaced (undefined when no cutout has any curved edge). */
+function withHoleBulgeList(m: Markup, hole: number, bulges: number[]): Partial<Markup> {
+  const count = m.holes?.length ?? 0;
+  const out = Array.from({ length: count }, (_, i) => (i === hole ? (bulges.some(Boolean) ? bulges : null) : (m.holeBulges?.[i] ?? null)));
+  return { holeBulges: out.some(Boolean) ? out : undefined };
+}
+
+/** A markup's `bulges` or `holeBulges` patch with one segment's bulge changed. */
+function withRingBulge(m: Markup, segment: number, bulge: number, hole?: number): Partial<Markup> {
+  if (hole === undefined) return { bulges: withBulge(m, segment, bulge) };
+  const ring = m.holes?.[hole];
+  if (!ring?.length) return {};
+  const cur = m.holeBulges?.[hole];
+  const out = Array.from({ length: ring.length }, (_, i) => (i === segment ? bulge : (cur?.[i] ?? 0)));
+  return withHoleBulgeList(m, hole, out);
+}
+
+/** The segment nearest a point within `tol`, where along it (0 to 1, by angle on an arc), and the point of the curve there. */
+function segmentHit(m: Markup, p: Point, tol: number): { segment: number; t: number; at: Point; hole?: number } | null {
+  let best: { hole?: number; segment: number; t: number; d: number } | null = null;
+  const scan = (ring: readonly Point[], edges: number, bulges: readonly number[] | null | undefined, hole?: number) => {
+    const n = ring.length;
+    for (let i = 0; i < edges; i++) {
+      const a = ring[i]!;
+      const b = ring[(i + 1) % n]!;
+      const path: Point[] = [a, ...arcPoints(a, b, bulges?.[i] ?? 0, 48)];
+      for (let k = 0; k + 1 < path.length; k++) {
+        const [x0, y0] = path[k]!;
+        const [x1, y1] = path[k + 1]!;
+        const len2 = (x1 - x0) ** 2 + (y1 - y0) ** 2;
+        const s = len2 ? Math.max(0, Math.min(1, ((p[0] - x0) * (x1 - x0) + (p[1] - y0) * (y1 - y0)) / len2)) : 0;
+        const d = Math.hypot(p[0] - (x0 + (x1 - x0) * s), p[1] - (y0 + (y1 - y0) * s));
+        if (d <= tol && (!best || d < best.d)) best = { ...(hole !== undefined ? { hole } : {}), segment: i, t: (k + s) / (path.length - 1), d };
+      }
+    }
+  };
+  scan(m.points, edgeCount(m), m.bulges);
+  (m.holes ?? []).forEach((h, hi) => {
+    if (h.length >= 2) scan(h, h.length > 2 ? h.length : h.length - 1, m.holeBulges?.[hi], hi);
+  });
   if (!best) return null;
-  const t = Math.max(0.05, Math.min(0.95, best.t));
-  const a = m.points[best.segment]!;
-  const b = m.points[(best.segment + 1) % n]!;
-  return { segment: best.segment, t, at: arcSplit(a, b, m.bulges?.[best.segment] ?? 0, t).at };
+  const hit = best as { hole?: number; segment: number; t: number; d: number };
+  const t = Math.max(0.05, Math.min(0.95, hit.t));
+  const ring = hit.hole !== undefined ? m.holes![hit.hole]! : m.points;
+  const bulges = hit.hole !== undefined ? m.holeBulges?.[hit.hole] : m.bulges;
+  const a = ring[hit.segment]!;
+  const b = ring[(hit.segment + 1) % ring.length]!;
+  return { ...(hit.hole !== undefined ? { hole: hit.hole } : {}), segment: hit.segment, t, at: arcSplit(a, b, bulges?.[hit.segment] ?? 0, t).at };
 }
 
 /** A markup's edits when a vertex is added at a segment hit: the segment becomes two (halves of the same arc if curved). */
-function insertVertex(m: Markup, hit: { segment: number; t: number; at: Point }): Partial<Markup> {
+function insertVertex(m: Markup, hit: { segment: number; t: number; at: Point; hole?: number }): Partial<Markup> {
+  if (hit.hole !== undefined && m.holes?.[hit.hole]) {
+    const ring = m.holes[hit.hole]!;
+    const n = ring.length;
+    const e = hit.segment;
+    const cur = m.holeBulges?.[hit.hole];
+    const { first, second } = arcSplit(ring[e]!, ring[(e + 1) % n]!, cur?.[e] ?? 0, hit.t);
+    const nextRing = [...ring];
+    nextRing.splice(e + 1, 0, hit.at);
+    const holes = m.holes.map((h, i) => (i === hit.hole ? nextRing : h));
+    const bulges = Array.from({ length: n }, (_, i) => cur?.[i] ?? 0);
+    bulges.splice(e, 1, first, second);
+    return { holes, ...withHoleBulgeList(m, hit.hole, bulges) };
+  }
   const n = m.points.length;
   const e = hit.segment;
   const { first, second } = arcSplit(m.points[e]!, m.points[(e + 1) % n]!, m.bulges?.[e] ?? 0, hit.t);
@@ -5710,6 +5792,17 @@ function insertVertex(m: Markup, hit: { segment: number; t: number; at: Point })
 
 /** A markup's edits when a vertex is removed: the two segments meeting there become one straight one. */
 function removeVertex(m: Markup, index: number): Partial<Markup> {
+  const hv = holeVertexAt(m, index);
+  if (hv && m.holes?.[hv.hole]) {
+    const ring = m.holes[hv.hole]!;
+    const n = ring.length;
+    const cur = m.holeBulges?.[hv.hole];
+    const bulges = Array.from({ length: n }, (_, i) => cur?.[i] ?? 0);
+    bulges[(hv.vertex - 1 + n) % n] = 0;
+    bulges.splice(hv.vertex, 1);
+    const holes = m.holes.map((h, i) => (i === hv.hole ? h.filter((_, j) => j !== hv.vertex) : h));
+    return { holes, ...withHoleBulgeList(m, hv.hole, bulges) };
+  }
   const n = m.points.length;
   const closed = TYPE_INFO[m.type].closed && n > 2;
   const bulges = Array.from({ length: edgeCount(m) }, (_, i) => m.bulges?.[i] ?? 0);
@@ -5729,22 +5822,38 @@ function withBulge(m: Markup, segment: number, bulge: number): number[] | undefi
   return out.some(Boolean) ? out : undefined;
 }
 
-/** Where a vertex can be added: the middle of each edge (closing edge included for outlines). */
-function midpoints(m: Markup): { index: number; at: Point }[] {
+/** Where a vertex can be added: the middle of each edge (closing edge and cutout edges included for outlines). */
+function midpoints(m: Markup): { index: number; at: Point; hole?: number }[] {
   if (!canEditVertices(m) || m.points.length < 2) return [];
-  const out: { index: number; at: Point }[] = [];
+  const out: { index: number; at: Point; hole?: number }[] = [];
+  const pushRing = (ring: readonly Point[], edges: number, bulges: readonly number[] | null | undefined, hole?: number) => {
+    const n = ring.length;
+    for (let i = 0; i < edges; i++) {
+      const a = ring[i]!;
+      const b = ring[(i + 1) % n]!;
+      // On a curved segment the knob sits on the arc: the chord's middle moved out by the sagitta.
+      const bulge = bulges?.[i] ?? 0;
+      const c = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const h = (bulge * c) / 2;
+      out.push({ ...(hole !== undefined ? { hole } : {}), index: i + 1, at: [(a[0] + b[0]) / 2 + ((b[1] - a[1]) / c) * h, (a[1] + b[1]) / 2 - ((b[0] - a[0]) / c) * h] });
+    }
+  };
   const n = m.points.length;
-  const edges = TYPE_INFO[m.type].closed && n > 2 ? n : n - 1;
-  for (let i = 0; i < edges; i++) {
-    const a = m.points[i]!;
-    const b = m.points[(i + 1) % n]!;
-    // On a curved segment the knob sits on the arc: the chord's middle moved out by the sagitta.
-    const bulge = m.bulges?.[i] ?? 0;
-    const c = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-    const h = (bulge * c) / 2;
-    out.push({ index: i + 1, at: [(a[0] + b[0]) / 2 + ((b[1] - a[1]) / c) * h, (a[1] + b[1]) / 2 - ((b[0] - a[0]) / c) * h] });
-  }
+  pushRing(m.points, TYPE_INFO[m.type].closed && n > 2 ? n : n - 1, m.bulges);
+  (m.holes ?? []).forEach((h, hi) => {
+    if (h.length >= 2) pushRing(h, h.length > 2 ? h.length : h.length - 1, m.holeBulges?.[hi], hi);
+  });
   return out;
+}
+
+/** Patch for dragging handle `index` to `point`: updates `holes` for cutout grips, `points` otherwise. */
+function handlePatch(m: Markup, index: number, point: Point, defaultLanding = CALLOUT_LANDING_PX, linkedIndices?: readonly number[]): Partial<Markup> {
+  const hv = holeVertexAt(m, index);
+  if (hv && m.holes?.[hv.hole]) {
+    const holes = m.holes.map((h, i) => (i === hv.hole ? h.map((q, j) => (j === hv.vertex ? point : q)) : h));
+    return { holes };
+  }
+  return { points: handleEdit(m, index, point, defaultLanding, linkedIndices) };
 }
 
 /**

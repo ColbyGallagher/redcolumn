@@ -2527,3 +2527,74 @@ test('active layer is adopted by newly created markups across tool switches unti
     await h.store.destroy();
   }
 });
+
+test('cutout grips reshape, insert, remove, and curve cutout vertices and edges', async () => {
+  const h = await setup();
+  try {
+    const area = put(h, 'area', [[0, 0], [200, 0], [200, 200], [0, 200]], {
+      holes: [[[40, 40], [100, 40], [100, 100], [40, 100]]],
+    });
+    h.tools.setTool('select');
+    h.tools.select([area.id]);
+
+    // Dragging a cutout corner handle moves only that cutout vertex.
+    drag(h.tools, [100, 40], [120, 50]);
+    assert.deepEqual(h.store.get(area.id)!.points, [[0, 0], [200, 0], [200, 200], [0, 200]]);
+    assert.deepEqual(h.store.get(area.id)!.holes, [[[40, 40], [120, 50], [100, 100], [40, 100]]]);
+
+    // Undo restores the cutout corner.
+    h.store.undo();
+    assert.deepEqual(h.store.get(area.id)!.holes, [[[40, 40], [100, 40], [100, 100], [40, 100]]]);
+
+    // Dragging a cutout edge midpoint adds a vertex to the cutout and moves it.
+    drag(h.tools, [70, 40], [70, 30]);
+    assert.deepEqual(h.store.get(area.id)!.holes, [[[40, 40], [70, 30], [100, 40], [100, 100], [40, 100]]]);
+
+    // Alt-click removes a cutout vertex, but never below 3 vertices.
+    press(h.tools, [70, 30], { altKey: true });
+    release(h.tools, [70, 30]);
+    assert.deepEqual(h.store.get(area.id)!.holes, [[[40, 40], [100, 40], [100, 100], [40, 100]]]);
+    press(h.tools, [40, 100], { altKey: true });
+    release(h.tools, [40, 100]);
+    assert.equal(h.store.get(area.id)!.holes![0]!.length, 3);
+    press(h.tools, [40, 40], { altKey: true });
+    release(h.tools, [40, 40]);
+    assert.equal(h.store.get(area.id)!.holes![0]!.length, 3);
+
+    // Shift-click on a cutout edge inserts a vertex on that cutout.
+    press(h.tools, [70, 40], { shiftKey: true });
+    release(h.tools, [70, 40]);
+    assert.equal(h.store.get(area.id)!.holes![0]!.length, 4);
+
+    // segmentAt + setSegmentCurve work on cutout edges too.
+    const seg = h.tools.segmentAt(area.id, [100, 70]);
+    assert.deepEqual(seg, { hole: 0, segment: 2, curved: false });
+    h.tools.setSegmentCurve(area.id, seg!.segment, true, seg!.hole);
+    assert.ok(Math.abs(Math.abs(h.store.get(area.id)!.holeBulges![0]![2]!) - 0.4) < 1e-12);
+    h.tools.setSegmentCurve(area.id, seg!.segment, false, seg!.hole);
+    assert.equal(h.store.get(area.id)!.holeBulges, undefined);
+  } finally {
+    await h.store.destroy();
+  }
+});
+
+test('cutout tool previews and snaps its very first point before clicking', async () => {
+  const h = await setup();
+  try {
+    const area = put(h, 'area', [[0, 0], [300, 0], [300, 300], [0, 300]]);
+    put(h, 'line', [[50, 50], [150, 50]]);
+    put(h, 'line', [[150, 50], [150, 150]]);
+    h.tools.setSnap(true);
+    const internals = h.tools as unknown as { snapHit: { point: Point } | null };
+    h.tools.startCutout(area.id);
+    h.tools.hover([51, 51] as never, 0);
+    assert.deepEqual(internals.snapHit?.point, [50, 50], 'snap marker shows on the very first cutout point');
+    click(h.tools, [51, 51]);
+    click(h.tools, [149, 51]);
+    click(h.tools, [149, 149]);
+    h.tools.finish();
+    assert.deepEqual(h.store.get(area.id)!.holes, [[[50, 50], [150, 50], [150, 150]]]);
+  } finally {
+    await h.store.destroy();
+  }
+});
