@@ -3171,7 +3171,7 @@ msgstr "Seiten zuschneiden…"
 msgid "Cut Content"
 msgstr "Inhalt ausschneiden"
 
-#: apps/web/src/commands/appCommands.ts
+#: apps/web/src/commands/appCommands.ts apps/web/src/components/Ribbon.tsx
 msgid "Cutout"
 msgstr "Aussparung"
 
@@ -12761,6 +12761,10 @@ msgid "Show Hyperlink Areas"
 msgstr "Hyperlink-Bereiche anzeigen"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Show Measurement Labels while Drawing"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Show Menu Bar"
 msgstr ""
 
@@ -12783,6 +12787,10 @@ msgstr "Miniaturansichten beim Öffnen einer Datei anzeigen"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Show a Tip on the Start Screen"
 msgstr "Tipp auf dem Startbildschirm anzeigen"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Show a measurement's total and segment lengths while it is being clicked out (off: they appear once it is finished, so they do not cover the next point)"
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Show a short animation when hovering over a tool"
