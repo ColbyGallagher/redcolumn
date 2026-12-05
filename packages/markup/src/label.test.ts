@@ -5,7 +5,9 @@ import { exportWithAnnotations } from './export.ts';
 import { importAnnotations, type ImportableAnnotation } from './import.ts';
 import { DEFAULT_STYLES, type Markup } from './model.ts';
 import { readPdfExtras } from './pdfExtras.ts';
-import { measurementLabel, segmentLabels } from './render.ts';
+import { labelMoveKnob, measurementLabel, segmentLabels } from './render.ts';
+import { flip, scaledAbout } from './arrange.ts';
+import { reversedMarkup, rotationAbout, transformMarkup } from './cad.ts';
 
 const base = (m: Partial<Markup> & Pick<Markup, 'id' | 'type' | 'points'>): Markup => ({ pageIndex: 0, style: { ...DEFAULT_STYLES[m.type] }, status: 'none', author: 'T', createdAt: 1, modifiedAt: 1, ...m });
 
@@ -76,4 +78,44 @@ test('a curved polylength segment is labelled with its arc length, on the middle
   assert.match(curved!.text, /^125.66/);
   assert.equal(curved!.at[0], 140);
   assert.equal(Math.abs(curved!.at[1]), 40);
+});
+
+test('a dragged measurement label sits where it was moved to, with its knob under it', () => {
+  const area = base({ id: 'a1', type: 'area', points: [[0, 0], [100, 0], [100, 100], [0, 100]] });
+  const home = measurementLabel(area)!.at;
+  const moved = { ...area, style: { ...area.style, labelShift: [30, -20] as [number, number] } };
+  assert.deepEqual(measurementLabel(moved)!.at, [home[0] + 30, home[1] - 20]);
+  const knob = labelMoveKnob(moved)!;
+  assert.equal(knob[0], home[0] + 30);
+  assert.ok(knob[1] > home[1] - 20, 'the knob sits under the text');
+  // Lengths and dimensions have their own text knobs; locked markups and hidden labels have none.
+  const length = base({ id: 'l4', type: 'length', points: [[0, 0], [100, 0]] });
+  assert.equal(labelMoveKnob(length), null);
+  assert.equal(labelMoveKnob({ ...area, locked: true }), null);
+  assert.equal(labelMoveKnob({ ...area, style: { ...area.style, showLabel: false } }), null);
+  assert.deepEqual(measurementLabel({ ...length, style: { ...length.style, labelShift: [10, 10] } })!.at, measurementLabel(length)!.at);
+});
+
+test('a polylength’s segment lengths are dragged one by one, and stay put when the path changes shape', () => {
+  const poly = base({ id: 'p6', type: 'polylength', points: [[0, 0], [100, 0], [100, 50]] });
+  const dragged = { ...poly, style: { ...poly.style, segmentLabelShifts: [null, [20, 0]] as ([number, number] | null)[] } };
+  assert.deepEqual(segmentLabels(dragged).map((s) => s.at), [[50, 0], [120, 25]]);
+  // The total's own shift does not move the segment lengths.
+  assert.deepEqual(segmentLabels({ ...poly, style: { ...poly.style, labelShift: [10, 10] } }).map((s) => s.at), segmentLabels(poly).map((s) => s.at));
+  // Offsets that no longer match the segments are ignored.
+  assert.deepEqual(segmentLabels({ ...dragged, points: [...poly.points, [0, 50]] }).map((s) => s.at), [[50, 0], [100, 25], [50, 50]]);
+  // Reversed, each offset stays with its segment.
+  assert.deepEqual(reversedMarkup(dragged).style?.segmentLabelShifts, [[20, 0], null]);
+});
+
+test('dragged labels turn, mirror and scale with their measurement', () => {
+  const area = base({ id: 'a2', type: 'area', points: [[0, 0], [100, 0], [100, 100], [0, 100]], style: { ...DEFAULT_STYLES.area, labelShift: [30, 0] } });
+  // A quarter turn clockwise (y down) sends +x to +y.
+  assert.deepEqual(transformMarkup(area, rotationAbout([50, 50], 90)).style?.labelShift, [0, 30]);
+  assert.deepEqual(scaledAbout(area, [0, 0], 2).style?.labelShift, [60, 0]);
+  assert.deepEqual((flip([area], 'horizontal').get('a2') as Partial<Markup>).style?.labelShift, [-30, 0]);
+  assert.deepEqual((flip([area], 'vertical').get('a2') as Partial<Markup>).style?.labelShift, [30, 0]);
+  const poly = base({ id: 'p7', type: 'polylength', points: [[0, 0], [100, 0], [100, 50]], style: { ...DEFAULT_STYLES.polylength, segmentLabelShifts: [[0, 10], null] } });
+  assert.deepEqual(transformMarkup(poly, rotationAbout([0, 0], 90)).style?.segmentLabelShifts, [[-10, 0], null]);
+  assert.deepEqual(scaledAbout(poly, [0, 0], 0.5).style?.segmentLabelShifts, [[0, 5], null]);
 });

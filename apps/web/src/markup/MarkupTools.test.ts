@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { METERS_PER_UNIT, measureValue, pathLengthArcs, polygonAreaArcs } from '@nb/measure';
-import { DEFAULT_STAMPS, DEFAULT_STYLES, MARKUP_TYPES, MarkupStore, TYPE_INFO, threadReplies, boundsOf, rotatePoint, rotationCentre, type Markup, type MarkupType, type Point, type WordBox } from '@nb/markup';
+import { DEFAULT_STAMPS, DEFAULT_STYLES, MARKUP_TYPES, MarkupStore, TYPE_INFO, threadReplies, boundsOf, labelMoveKnob, rotatePoint, rotationCentre, type Markup, type MarkupType, type Point, type WordBox } from '@nb/markup';
 import type { TileViewer } from '../viewer/TileViewer';
 import { gridSpacingPoints, settings } from '../settings/settings';
 import { frameRect, groupFrame, groupHandles } from './groupBox';
@@ -2597,4 +2597,37 @@ test('cutout tool previews and snaps its very first point before clicking', asyn
   } finally {
     await h.store.destroy();
   }
+});
+
+test('the knob on a polylength segment length drags that label aside instead of adding a vertex', async () => {
+  const h = await setup();
+  const line = put(h, 'polylength', [[0, 0], [200, 0], [200, 100]]);
+  h.tools.select([line.id]);
+  drag(h.tools, [100, 0], [100, -40]);
+  const moved = h.store.get(line.id)!;
+  assert.equal(moved.points.length, 3, 'no vertex is added');
+  assert.deepEqual(moved.style.segmentLabelShifts, [[0, -40], null]);
+  // The knob follows the label: dragging it back home clears the offset.
+  drag(h.tools, [100, -40], [100, 0]);
+  assert.equal(h.store.get(line.id)!.style.segmentLabelShifts, undefined);
+  // With segment lengths turned off the middle knob adds a vertex, as on other paths.
+  h.store.update(line.id, { style: { ...h.store.get(line.id)!.style, showSegmentLabels: false } });
+  drag(h.tools, [100, 0], [100, -40]);
+  assert.equal(h.store.get(line.id)!.points.length, 4);
+});
+
+test('the knob under an area’s label drags the label, and Shift-click on a segment still adds a vertex', async () => {
+  const h = await setup();
+  const area = put(h, 'area', [[0, 0], [200, 0], [200, 200], [0, 200]]);
+  h.tools.select([area.id]);
+  const knob = labelMoveKnob(area)!;
+  drag(h.tools, knob, [knob[0] + 50, knob[1] + 30]);
+  const moved = h.store.get(area.id)!;
+  assert.deepEqual(moved.style.labelShift, [50, 30]);
+  assert.deepEqual(moved.points, area.points);
+  const line = put(h, 'polylength', [[0, 300], [200, 300], [200, 400]]);
+  h.tools.select([line.id]);
+  press(h.tools, [100, 300], { shiftKey: true });
+  release(h.tools, [100, 300], { shiftKey: true });
+  assert.equal(h.store.get(line.id)!.points.length, 4);
 });
