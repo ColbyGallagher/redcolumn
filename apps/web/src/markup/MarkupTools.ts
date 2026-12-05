@@ -94,6 +94,8 @@ import {
   markupBounds,
   dimensionLine,
   labelHandles,
+  labelMoveKnob,
+  segmentLabels,
   markupSnapPoints,
   rotateHandle,
   scaledAbout,
@@ -329,6 +331,7 @@ type Gesture =
   | { kind: 'scaleRef'; ids: string[]; pageIndex: number; ref: Point[]; target: Point[]; stage: 'ref' | 'ask' | 'target'; hover: Point | null }
   /** Dragging a Length or Dimension's text: off the line moves the line (`leader`), along it slides the text (`along`). */
   | { kind: 'label'; id: string; start: Point; from: { leader: number; along: number }; leader: number; along: number }
+  | { kind: 'labelShift'; id: string; segment?: number; start: Point; from: [number, number]; shift: [number, number] }
   /** Turning a Length or Dimension's text by its knob; `angle` in degrees from where it would sit. */
   | { kind: 'labelRotate'; id: string; centre: Point; base: number; angle: number }
   /** Press on a hyperlink; followed on release unless the pointer moved. */
@@ -1220,15 +1223,19 @@ export class MarkupTools implements ViewerOverlay {
     return { ids: mates.map((x) => x.id), frame: groupFrame(mates.map((x) => this.previewOf(x)), this.groupAngle(m.groupId, mates)) };
   }
 
-  /** Midpoint knobs between the vertices of a selected outline or path: drag one to add a vertex. */
+  /**
+   * Midpoint knobs between the vertices of a selected outline or path: drag one to add a vertex. A
+   * polylength showing its segment lengths has a knob on each length instead, to drag it aside.
+   */
   private drawVertexKnobs(ctx: CanvasRenderingContext2D, m: Markup, zoom: number) {
     if (this.frozen(m)) return;
     const px = 1 / zoom;
     ctx.save();
     ctx.lineWidth = px;
     ctx.strokeStyle = '#3b82f6';
-    ctx.fillStyle = 'rgba(59, 130, 246, 0.35)';
-    for (const { at } of midpoints(m)) {
+    const labels = segmentLabels(m);
+    ctx.fillStyle = labels.length ? '#facc15' : 'rgba(59, 130, 246, 0.35)';
+    for (const { at } of labels.length ? labels : midpoints(m)) {
       ctx.beginPath();
       ctx.arc(at[0], at[1], 3 * px, 0, Math.PI * 2);
       ctx.fill();
@@ -2646,7 +2653,7 @@ export class MarkupTools implements ViewerOverlay {
       ctx.restore();
     }
     if (g?.kind === 'calloutPlace' && g.cloud && g.cloud.pageIndex === pageIndex) drawMarkup(ctx, g.cloud, zoom, store.scaleOf(g.cloud), legends);
-    if ((g?.kind === 'draw' || g?.kind === 'calloutPlace' || g?.kind === 'textMark' || g?.kind === 'pendingHighlight') && g.markup.pageIndex === pageIndex && g.markup.points.length) drawMarkup(ctx, g.markup, zoom, store.scaleOf(g.markup), legends);
+    if ((g?.kind === 'draw' || g?.kind === 'calloutPlace' || g?.kind === 'textMark' || g?.kind === 'pendingHighlight') && g.markup.pageIndex === pageIndex && g.markup.points.length) drawMarkup(ctx, unfinishedLook(g.markup), zoom, store.scaleOf(g.markup), legends);
     if (g?.kind === 'multi' && g.markup.pageIndex === pageIndex) {
       const { markup, hover } = g;
       let live = g.dragRect ? { ...markup, points: g.dragRect } : hover && markup.type !== 'count' ? { ...markup, points: [...markup.points, hover] } : markup;
@@ -2657,7 +2664,7 @@ export class MarkupTools implements ViewerOverlay {
         const bulge = this.arcBulge(markup.points[n - 1]!, mid, hover);
         if (bulge) live = { ...live, bulges: Array.from({ length: n }, (_, i) => (i === n - 1 ? bulge : (markup.bulges?.[i] ?? 0))) };
       }
-      drawMarkup(ctx, live, zoom, store.scaleOf(live));
+      drawMarkup(ctx, unfinishedLook(live), zoom, store.scaleOf(live));
       if (this.state.arc !== 'off' && hover) drawArcMarker(ctx, mid ?? hover, zoom, !!mid);
       // Draw to Size: the length and angle of the segment under the pointer (measurements label themselves).
       const from = markup.points.at(-1);
@@ -3537,6 +3544,22 @@ export class MarkupTools implements ViewerOverlay {
         this.setGesture({ kind: 'label', id: m.id, start: p, from, ...from });
         return true;
       }
+      // A measurement's label is dragged by the knob under it; a polylength's segment lengths by the knobs
+      // on them (Alt still bends the segment, and Shift-click on it adds a vertex).
+      const movable = !!m && !this.frozen(m) && !this.store.readOnly;
+      const totalKnob = movable ? labelMoveKnob(m) : null;
+      if (m && totalKnob && Math.hypot(totalKnob[0] - p[0], totalKnob[1] - p[1]) <= tol * 1.5) {
+        const from: [number, number] = m.style.labelShift ? [m.style.labelShift[0], m.style.labelShift[1]] : [0, 0];
+        this.setGesture({ kind: 'labelShift', id: m.id, start: p, from, shift: from });
+        return true;
+      }
+      const segment = movable && !e.altKey && !e.shiftKey ? segmentLabels(m).findIndex(({ at }) => Math.hypot(at[0] - p[0], at[1] - p[1]) <= tol) : -1;
+      if (m && segment >= 0) {
+        const own = m.style.segmentLabelShifts?.length === m.points.length - 1 ? m.style.segmentLabelShifts[segment] : null;
+        const from: [number, number] = own ? [own[0], own[1]] : [0, 0];
+        this.setGesture({ kind: 'labelShift', id: m.id, segment, start: p, from, shift: from });
+        return true;
+      }
       const knob = m ? rotateHandle(m, zoom) : null;
       if (m && knob && Math.hypot(knob.at[0] - p[0], knob.at[1] - p[1]) <= tol * 1.5 && !this.store.readOnly) {
         this.setGesture({ kind: 'rotate', id: m.id, angle: m.rotation ?? 0 });
@@ -3604,7 +3627,8 @@ export class MarkupTools implements ViewerOverlay {
         this.setGesture({ kind: 'bend', id: m.id, ...(mid.hole !== undefined ? { hole: mid.hole } : {}), segment: mid.index - 1, bulge });
         return true;
       }
-      if (m && mid) {
+      // A polylength's middle knobs drag its segment lengths (above) while those show: Shift-click adds a vertex.
+      if (m && mid && !segmentLabels(m).length) {
         // Dragging a midpoint knob adds a vertex there (splitting a curved segment into two straight ones).
         if (mid.hole !== undefined && m.holes?.[mid.hole]) {
           const holes = m.holes.map((h, i) => (i === mid.hole ? [...h.slice(0, mid.index), mid.at, ...h.slice(mid.index)] : h));
@@ -3875,6 +3899,10 @@ export class MarkupTools implements ViewerOverlay {
         g.along = Math.abs(along) * this.viewer.zoomFor(this.page) < this.hitPx ? 0 : along;
         g.leader = e.shiftKey ? g.from.leader : g.from.leader + dx * line.normal[0] + dy * line.normal[1];
       }
+    } else if (g.kind === 'labelShift') {
+      // Back near where it would sit, the label settles there.
+      const shift: [number, number] = [g.from[0] + pt[0] - g.start[0], g.from[1] + pt[1] - g.start[1]];
+      g.shift = Math.hypot(shift[0], shift[1]) * this.viewer.zoomFor(this.page) < this.hitPx ? [0, 0] : shift;
     } else if (g.kind === 'labelRotate') {
       // The knob sits above the text, so pointing straight up is no turn; Shift snaps to 15°.
       let angle = (Math.atan2(pt[1] - g.centre[1], pt[0] - g.centre[0]) * 180) / Math.PI + 90 - g.base;
@@ -4184,6 +4212,9 @@ export class MarkupTools implements ViewerOverlay {
     } else if (g.kind === 'label' || g.kind === 'labelRotate') {
       const m = this.store.get(g.id);
       if (m) this.store.update(g.id, { style: labelStyled(m, g) });
+    } else if (g.kind === 'labelShift') {
+      const m = this.store.get(g.id);
+      if (m && (g.shift[0] !== g.from[0] || g.shift[1] !== g.from[1])) this.store.update(g.id, { style: labelShifted(m, g.segment, g.shift) });
     } else if (g.kind === 'tableLine') {
       const m = this.store.get(g.id);
       const table = m && moveTableLine(m, g.line, g.to);
@@ -5522,6 +5553,7 @@ export class MarkupTools implements ViewerOverlay {
       if (factor) return { ...m, ...scaledAbout(m, g.ref[0]!, factor) };
     }
     if ((g?.kind === 'label' || g?.kind === 'labelRotate') && g.id === m.id) return { ...m, style: labelStyled(m, g) };
+    if (g?.kind === 'labelShift' && g.id === m.id) return { ...m, style: labelShifted(m, g.segment, g.shift) };
     if (g?.kind === 'tableLine' && g.id === m.id) return { ...m, table: moveTableLine(m, g.line, g.to) ?? m.table };
     return m;
   }
@@ -5787,7 +5819,7 @@ function insertVertex(m: Markup, hit: { segment: number; t: number; at: Point; h
   points.splice(e + 1, 0, hit.at);
   const bulges = Array.from({ length: edgeCount(m) }, (_, i) => m.bulges?.[i] ?? 0);
   bulges.splice(e, 1, first, second);
-  return { points, bulges: bulges.some(Boolean) ? bulges : undefined };
+  return { points, bulges: bulges.some(Boolean) ? bulges : undefined, ...segmentShiftsEdit(m, e, 1, 2) };
 }
 
 /** A markup's edits when a vertex is removed: the two segments meeting there become one straight one. */
@@ -5812,7 +5844,9 @@ function removeVertex(m: Markup, index: number): Partial<Markup> {
     bulges[(index - 1 + n) % n] = 0;
     bulges.splice(index, 1);
   }
-  return { points: m.points.filter((_, i) => i !== index), bulges: bulges.some(Boolean) ? bulges : undefined };
+  // A polylength (open): an end vertex takes its one segment with it; one between merges its two.
+  const shifts = index === 0 ? segmentShiftsEdit(m, 0, 1, 0) : index === n - 1 ? segmentShiftsEdit(m, n - 2, 1, 0) : segmentShiftsEdit(m, index - 1, 2, 1);
+  return { points: m.points.filter((_, i) => i !== index), bulges: bulges.some(Boolean) ? bulges : undefined, ...shifts };
 }
 
 /** A markup's bulges with one segment's changed (all straight is none at all). */
@@ -6017,6 +6051,33 @@ function calloutBoxMoved(
 function yStretchOf(scale: { metersPerPoint: number; yMetersPerPoint?: number } | undefined): number {
   const y = scale?.yMetersPerPoint;
   return scale && y !== undefined && y > 0 && scale.metersPerPoint > 0 ? y / scale.metersPerPoint : 1;
+}
+
+/** A measurement's style with its total's label (`segment` undefined) or one segment's label dragged by `shift` (none left unset). */
+function labelShifted(m: Markup, segment: number | undefined, shift: [number, number]): MarkupStyle {
+  const { labelShift: _s, segmentLabelShifts: _ss, ...rest } = m.style;
+  const moved = !!(shift[0] || shift[1]);
+  if (segment === undefined) return { ...rest, ...(moved ? { labelShift: shift } : {}), ...(m.style.segmentLabelShifts ? { segmentLabelShifts: m.style.segmentLabelShifts } : {}) };
+  const segments = Array.from({ length: m.points.length - 1 }, (_, i) => (i === segment ? (moved ? shift : null) : (m.style.segmentLabelShifts?.[i] ?? null)));
+  return { ...rest, ...(m.style.labelShift ? { labelShift: m.style.labelShift } : {}), ...(segments.some(Boolean) ? { segmentLabelShifts: segments } : {}) };
+}
+
+/**
+ * A polylength's edit to its per-segment dragged labels when `remove` segments from `at` become `parts`
+ * new ones (whose labels sit back on them): none when it has no dragged segment labels.
+ */
+function segmentShiftsEdit(m: Markup, at: number, remove: number, parts: number): Partial<Markup> {
+  const shifts = m.style.segmentLabelShifts;
+  if (m.type !== 'polylength' || shifts?.length !== m.points.length - 1) return {};
+  const next = [...shifts];
+  next.splice(at, remove, ...Array.from({ length: parts }, () => null));
+  const { segmentLabelShifts: _s, ...rest } = m.style;
+  return { style: next.some(Boolean) ? { ...rest, segmentLabelShifts: next } : rest };
+}
+
+/** A markup still being drawn: a measurement without its labels until it is finished, when Preferences say so. */
+function unfinishedLook(m: Markup): Markup {
+  return isMeasureKind(m.type) && m.type !== 'manual' && !settings.get().measureLabelsWhileDrawing ? { ...m, style: { ...m.style, showLabel: false } } : m;
 }
 
 /** A Length or Dimension's style with its text dragged or turned (zero offsets and turns left unset). */
