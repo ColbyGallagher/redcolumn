@@ -1175,8 +1175,14 @@ select[size] {
   background: var(--tint-faint);
 }
 
-.markups tr.selected {
+/* As specific as the hover rule above and after it, so a selected row keeps its teal under the
+   pointer instead of fading to the unselected hover tint (#574). Hover only deepens it a little. */
+.markups tbody tr.selected {
   background: rgba(20, 163, 154, 0.22);
+}
+
+.markups tbody tr.selected:hover {
+  background: rgba(20, 163, 154, 0.28);
 }
 
 .markups input {
