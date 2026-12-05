@@ -2,6 +2,7 @@ import { msg } from '@nb/i18n';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { DEFAULT_STYLES, DYNAMIC_FIELD_NAMES, drawMarkup, fillStampFieldsNow, isDynamicFieldName, onImageLoad, removeFieldToken, renameFieldToken, resolveStamp, setStampField, STAMP_FIELDS, stampAspect, stampFieldValues, stampFormColor, type Markup, type StampArtText, type StampDef, type StampField, type StampOption } from '@nb/markup';
+import { exportStampLibrary, exportStampPdf } from '../stamps/exportStamps';
 import { importStampFiles, STAMP_FILE_ACCEPT } from '../stamps/imageStamps';
 import { stampLibrary, updateWorkspace, useWorkspace } from '../workspace/profiles';
 
@@ -9,6 +10,8 @@ interface Props {
   author: string;
   onPlace: (stamp: StampDef) => void;
   onClose: () => void;
+  /** Saves an exported stamp file (a Save As dialog, or a download). */
+  onDownload: (name: string, blob: Blob) => void;
   /** Open straight into the editor for a new stamp. */
   creating?: boolean;
 }
@@ -507,7 +510,7 @@ function trimEnding(m: string): string {
   return m.slice(0, end);
 }
 
-export function StampsDialog({ author, onPlace, onClose, creating = false }: Props) {
+export function StampsDialog({ author, onPlace, onClose, onDownload, creating = false }: Props) {
   const ws = useWorkspace();
   const library = stampLibrary(ws);
   const [pickedId, setPickedId] = useState<string>(ws.lastStampId ?? library[0]!.id);
@@ -516,6 +519,7 @@ export function StampsDialog({ author, onPlace, onClose, creating = false }: Pro
   const linesRef = useRef<HTMLTextAreaElement>(null);
   const importRef = useRef<HTMLInputElement>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
   /** Which of a picture stamp's texts was typed in last, for inserting fields into it. */
   const [artFocus, setArtFocus] = useState<number | null>(null);
 
@@ -606,7 +610,7 @@ export function StampsDialog({ author, onPlace, onClose, creating = false }: Pro
               <button className="btn" onClick={() => setDraft(blankStamp())}>
                 {msg('New…')}
               </button>
-              <button className="btn" title={msg('Import stamps from Bluebeam® Revu® (the PDFs in its Stamps folder), or pictures (PNG, JPEG, GIF, BMP, WebP)')} onClick={() => importRef.current?.click()}>
+              <button className="btn" title={msg('Import stamps from Bluebeam® Revu® (the PDFs in its Stamps folder), stamp PDFs and library files exported from RedColumn, or pictures (PNG, JPEG, GIF, BMP, WebP)')} onClick={() => importRef.current?.click()}>
                 {msg('Import…')}
               </button>
               <input
@@ -627,6 +631,42 @@ export function StampsDialog({ author, onPlace, onClose, creating = false }: Pro
                   });
                 }}
               />
+              <div className="stamp-export-pop">
+                <button className="btn" aria-haspopup="menu" aria-expanded={exportOpen} onClick={() => setExportOpen((v) => !v)}>
+                  {msg('Export ▾')}
+                </button>
+                {exportOpen && (
+                  <div className="ms-menu up" role="menu" aria-label={msg('Export')}>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      title={msg('A PDF that Bluebeam® Revu® (Import Stamp) and Adobe® Acrobat® (Custom Stamps) can use. Tick boxes become a list to pick from there, and what ticking a box changes is kept only when RedColumn imports it.')}
+                      onClick={() => {
+                        setExportOpen(false);
+                        void exportStampPdf(picked).then(
+                          ({ name, blob }) => onDownload(name, blob),
+                          (err) => setMessage(msg('The stamp could not be exported: {reason}', { reason: err instanceof Error ? err.message : String(err) })),
+                        );
+                      }}
+                    >
+                      {msg('This Stamp as PDF (Bluebeam Revu, Adobe Acrobat)…')}
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={!ws.stamps.length}
+                      title={ws.stamps.length ? msg('Every stamp you made or imported, in one file to import into RedColumn on another computer') : msg('You have no stamps of your own to export')}
+                      onClick={() => {
+                        setExportOpen(false);
+                        const { name, blob } = exportStampLibrary(ws.stamps);
+                        onDownload(name, blob);
+                      }}
+                    >
+                      {msg('All My Stamps as a Library File…')}
+                    </button>
+                  </div>
+                )}
+              </div>
               <button className="btn" onClick={() => setDraft(withUsableFieldNames(picked.builtIn ? { ...picked, id: crypto.randomUUID(), name: `${picked.name} (copy)`, builtIn: undefined } : { ...picked }))}>
                 {picked.builtIn ? msg('Copy and Edit…') : msg('Edit…')}
               </button>

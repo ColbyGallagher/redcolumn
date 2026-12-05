@@ -1,8 +1,11 @@
 import { msg } from '@nb/i18n';
 import { imageDimensions, imageStamp, imageStampName, MAX_STAMP_IMAGE_BYTES, MAX_STAMP_IMAGE_PIXELS, STAMP_IMAGE_BUDGET, STAMP_IMAGE_SIDES, type StampDef } from '@nb/markup';
 
-/** What the Stamps dialog's file picker offers: stamp PDFs and pictures (SVG is listed so it can be refused with a reason). */
-export const STAMP_FILE_ACCEPT = '.pdf,application/pdf,.png,.jpg,.jpeg,.gif,.bmp,.webp,.svg,image/png,image/jpeg,image/gif,image/bmp,image/webp,image/svg+xml';
+/** What the Stamps dialog's file picker offers: stamp PDFs, pictures and stamp library files (SVG is listed so it can be refused with a reason). */
+export const STAMP_FILE_ACCEPT = '.pdf,application/pdf,.json,application/json,.png,.jpg,.jpeg,.gif,.bmp,.webp,.svg,image/png,image/jpeg,image/gif,image/bmp,image/webp,image/svg+xml';
+
+/** A stamp library file (JSON). */
+export const isLibraryFile = (f: { name: string; type: string }) => /^application\/json$/i.test(f.type) || /\.json$/i.test(f.name);
 
 export const isImageFile = (f: { name: string; type: string }) => /^image\//i.test(f.type) || /\.(png|jpe?g|gif|bmp|webp|svg)$/i.test(f.name);
 

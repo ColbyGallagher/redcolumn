@@ -3138,6 +3138,16 @@ html.list-dragging * {
   gap: 4px;
 }
 
+/* The Stamps dialog's Export menu, opening upwards from its button. */
+.stamp-export-pop {
+  position: relative;
+}
+
+.stamp-export-pop .ms-menu.up {
+  inset-inline: 0 auto;
+  white-space: nowrap;
+}
+
 /* Stamps with fields: the editor's field builder and the fill-in form. */
 .modal.stamps-dialog:has(.stamp-fields-builder) {
   width: min(760px, calc(100vw - 32px));
