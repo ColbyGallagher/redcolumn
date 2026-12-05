@@ -400,6 +400,7 @@ const FORMAT_MODIFY_GROUPS: readonly FormatModifyGroup[] = [
     get label() { return msg('Edit Geometry'); },
     items: [
       { id: 'edit.offset', size: 'large' },
+      { id: 'tool.cutout' },
       { id: 'edit.trim' },
       { id: 'edit.extend' },
       { id: 'edit.break' },
@@ -498,6 +499,7 @@ const GROUP_ICONS: Record<string, ReactNode> = {
   Edit: ICONS['edit.delete'],
   Markup: ICONS['edit.editText'],
   'Units & Scale': ICONS['document.scaleRegions'],
+  Cutout: ICONS['tool.cutout'],
   Properties: MENU_ICONS.properties,
   'Smart Fill': TOOL_ICON.get('dynamicFill'),
   Geometry: ICONS['edit.scale'],
@@ -1399,7 +1401,9 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
   const expandedWidthsRef = useRef<Map<string, number>>(new Map());
   const collapsedWidthsRef = useRef<Map<string, number>>(new Map());
   const lastLayoutKeyRef = useRef<string>('');
-  const layoutKey = `${tab}|${selectionKey}|${toolbar.styleType ?? ''}|${toolbar.textType ?? ''}|${toolbar.unitsScale ? 'u' : ''}|${hiddenRibbonGroups.join(',')}`;
+  const cutoutCmd = commands.get('tool.cutout');
+  const canCutout = !!cutoutCmd && !cutoutCmd.managed && cutoutCmd.enabled;
+  const layoutKey = `${tab}|${selectionKey}|${toolbar.styleType ?? ''}|${toolbar.textType ?? ''}|${toolbar.unitsScale ? 'u' : ''}|${canCutout ? 'c' : ''}|${hiddenRibbonGroups.join(',')}`;
 
   const recomputeCollapse = useCallback(() => {
     const bodyEl = bodyRef.current;
@@ -1628,6 +1632,11 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
             {toolbar.unitsScale && (
               <Group id="Units & Scale" label={msg('Units & Scale')} wide>
                 <UnitsScale {...toolbar.unitsScale} />
+              </Group>
+            )}
+            {canCutout && (
+              <Group id="Cutout" label={msg('Cutout')}>
+                <Cmd id="tool.cutout" size="large" />
               </Group>
             )}
             {properties}
