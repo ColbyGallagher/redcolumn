@@ -653,6 +653,18 @@ function StyleEditor({ style, type, caps, disabled, markups, segments, onChange,
             </select>
           </Row>
         )}
+        {caps.blend && (
+          // The Multiply blend mode by another name, as Revu calls it: a shape's fill and hatch (a line's
+          // whole stroke) multiply with the page, so the drawing underneath shows through.
+          <Row label={msg('Highlight')} title={caps.fill ? msg('Make the fill and hatch see-through, so the drawing underneath shows through') : msg('Make the line see-through, so the drawing underneath shows through')}>
+            <input
+              type="checkbox"
+              aria-label={msg('Highlight')}
+              checked={effectiveBlendMode({ type, style }) === 'multiply'}
+              onChange={(e) => set('blendMode', e.target.checked ? 'multiply' : undefined)}
+            />
+          </Row>
+        )}
         {caps.fill && (
           cloudPlus ? (
             <>

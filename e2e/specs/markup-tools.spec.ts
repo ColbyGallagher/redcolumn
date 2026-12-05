@@ -525,6 +525,26 @@ test.describe('markup tools', () => {
     expect(m!.style).not.toHaveProperty('hatchColor');
   });
 
+  test('highlight: the checkbox multiplies a shape with the page, and unchecking returns it to normal', async ({ app }) => {
+    await app.tool('rect');
+    await app.drag(A, B);
+    await app.tool('select');
+    const edge = await app.at([400, A[1]]);
+    await app.page.mouse.click(edge.x, edge.y);
+    await app.page.getByRole('button', { name: 'Properties', exact: true }).click();
+    const panel = app.page.locator('.props-panel');
+    const highlight = panel.getByRole('checkbox', { name: 'Highlight', exact: true });
+    await expect(highlight).not.toBeChecked();
+    await highlight.check();
+    let [m] = await app.raw();
+    expect(m).toMatchObject({ type: 'rect', style: { blendMode: 'multiply' } });
+    // It is the Multiply blend mode, so the Blend mode list follows it.
+    await expect(panel.locator('.prop-row', { hasText: 'Blend mode' }).locator('select')).toHaveValue('multiply');
+    await highlight.uncheck();
+    [m] = await app.raw();
+    expect(m!.style).not.toHaveProperty('blendMode');
+  });
+
   test('custom colors: dragging the native picker saves one color, and it survives a reload', async ({ app }) => {
     await app.tool('rect');
     const fill = app.page.getByRole('button', { name: 'Fill color' });

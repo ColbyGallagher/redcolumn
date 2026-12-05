@@ -14448,6 +14448,10 @@ msgstr "Hachure"
 msgid "Hatch color"
 msgstr "Couleur de hachure"
 
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/TextSelectionBar.tsx
+msgid "Highlight"
+msgstr "Surligner"
+
 #: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx
 msgid "Hip"
 msgstr "Arêtier"
@@ -14511,6 +14515,14 @@ msgstr "Aligner la sélection le long de ses limites combinées"
 #: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "Line width"
 msgstr "Épaisseur de ligne"
+
+#: apps/web/src/components/PropertiesPanel.tsx
+msgid "Make the fill and hatch see-through, so the drawing underneath shows through"
+msgstr ""
+
+#: apps/web/src/components/PropertiesPanel.tsx
+msgid "Make the line see-through, so the drawing underneath shows through"
+msgstr ""
 
 #: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "Marker size"
@@ -19299,10 +19311,6 @@ msgstr "Désélectionner"
 #: apps/web/src/components/TextSelectionBar.tsx
 msgid "Deselect (Esc)"
 msgstr "Désélectionner (Échap)"
-
-#: apps/web/src/components/TextSelectionBar.tsx
-msgid "Highlight"
-msgstr "Surligner"
 
 #: apps/web/src/components/TextSelectionBar.tsx
 msgid "Highlight the selected text"
