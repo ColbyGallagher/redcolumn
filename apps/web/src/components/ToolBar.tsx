@@ -4,8 +4,8 @@ import { Children, createContext, Fragment, useContext, useEffect, useId, useLay
 import { createPortal } from 'react-dom';
 import { HATCH_PATTERNS, isMeasureKind, TEXT_PADDING, lineEnds, MARKUP_LABELS, resolveHatch, styleCapabilities, type FontFamily, type HatchPattern, type HatchSpec, type LineEnding, type Markup, type MarkupDocument, type MarkupStyle, type MarkupType, type StampDef, type StoredHatch, type TakeoffTemplate, type TextAlign, type VerticalAlign } from '@nb/markup';
 import { ALIGN_ICONS, LineSpacing, NumberField, VALIGN_ICONS } from './PropertiesPanel';
-import { formatLength, METERS_PER_UNIT, parseLength, type Scale } from '@nb/measure';
-import { FILL_TYPES, isMarkupTool, toolLabel, type FillType, type MarkupTools, type Tool, type ToolsState } from '../markup/MarkupTools';
+import { formatLength, METERS_PER_UNIT, parseLength, type Scale, type VectorPickKind } from '@nb/measure';
+import { FILL_TYPES, isMarkupTool, PICK_LINE_TYPES, toolLabel, type FillType, type MarkupTools, type PickLineType, type Tool, type ToolsState } from '../markup/MarkupTools';
 import { ComboField, FONT_SIZES } from './ComboField';
 import { LineStyleSelect } from './LineStyleSelect';
 import { CountSymbolSelect } from './CountSymbolSelect';
@@ -66,6 +66,7 @@ export const MARKUP_GROUPS: ToolGroup[] = [
       { tool: 'arrow', icon: '↗' },
       { tool: 'dimension', icon: '⟷' },
       { tool: 'polyline', icon: TOOL_ICONS.polyline },
+      { tool: 'pickLine', icon: TOOL_ICONS.pickLine },
       { tool: 'arc', icon: '⌒' },
       { tool: 'ellipticalArc', icon: '◜' },
     ],
@@ -182,6 +183,7 @@ export const MEASURE_GROUPS: ToolGroup[] = [
       { tool: 'area', icon: '▰' },
       { tool: 'volume', icon: '⬙' },
       { tool: 'dynamicFill', icon: '🪣' },
+      { tool: 'pickLine', icon: TOOL_ICONS.pickLine },
     ],
   },
   {
@@ -237,6 +239,7 @@ const TOOL_HINTS = lazy((): Partial<Record<Tool, string>> => ({
   space: msg('click the outline of a room or zone; click the first point to finish'),
   visualSearch: msg('drag a box around one symbol to find every other copy'),
   dynamicFill: msg('click inside a room: its outline becomes the chosen markup'),
+  pickLine: msg('hover a PDF vector line and click to trace it; press Tab to switch between line, chain, and closed loop'),
   redaction: msg('drag over what to remove; Tools › Redaction › Apply Redactions removes it for good'),
   eraseContent: msg('drag over PDF content to remove it from the page, or click corners for an outline (click the first corner to finish)'),
   cutContent: msg('drag over PDF content to copy and remove it, or click corners for an outline (click the first corner to finish)'),
@@ -343,7 +346,12 @@ export function toolTitle(tool: Tool) {
 }
 
 export function ToolBar({ tools, state, styleType, textType, textMarkupStyle, markups, selectedStyle, cloudBubble, geometry, selection, enabled, visibleTools, author, onPlaceStamp, onNewStamp, onManageStamps, onUndo, onRedo, toolbarMenu }: ToolBarProps) {
-  const shown = ({ tool }: { tool: Tool }) => !visibleTools || visibleTools.includes(tool);
+  const seen = new Set<Tool>();
+  const shown = ({ tool }: { tool: Tool }) => {
+    if (seen.has(tool) || (visibleTools && !visibleTools.includes(tool))) return false;
+    seen.add(tool);
+    return true;
+  };
   const toolsPick = (tool: Tool) => tools.setTool(tool);
   const slot = useMenubarSlot();
   const row = (
@@ -487,6 +495,44 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
                     {MARKUP_LABELS[t]}
                   </option>
                 ))}
+              </select>
+            </label>
+          </PropLine>
+        </Cluster>
+      )}
+      {state.tool === 'pickLine' && (
+        <Cluster id="Pick Line" label={msg('Pick Line')}>
+          <PropLine>
+            <label className="field" title={msg('What Pick Line creates when you click a vector line')}>
+              {msg('Create as')}
+              <select
+                value={state.pickAs}
+                disabled={!enabled}
+                onChange={(e) => {
+                  tools.setPickAs(e.target.value as PickLineType);
+                  e.currentTarget.blur();
+                }}
+              >
+                {PICK_LINE_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {MARKUP_LABELS[t]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field" title={msg('Press Tab while hovering a line to cycle between single line, connected chain, and closed loop')}>
+              {msg('Select')}
+              <select
+                value={state.pickMode}
+                disabled={!enabled}
+                onChange={(e) => {
+                  tools.setPickMode(e.target.value as VectorPickKind);
+                  e.currentTarget.blur();
+                }}
+              >
+                <option value="single">{msg('Line')}</option>
+                <option value="chain">{msg('Chain')}</option>
+                <option value="loop">{msg('Loop')}</option>
               </select>
             </label>
           </PropLine>

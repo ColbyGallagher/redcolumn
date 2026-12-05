@@ -137,7 +137,7 @@ import {
   type FlowShapeKind,
   type Side,
 } from '@nb/markup';
-import { arcPoints, arcSplit, bulgeThrough, bulgeThroughPoint, smoothBulgesAt, dynamicFill, expandArcs, formatLength, METERS_PER_UNIT, parseLength, pageLengthFor, pathLength, realLengthAlong, SnapIndex, betterSnap, track, type ManualQuantity, type Slope, type Snap, type SnapKind, type Tracked, type TrackPathKind, type TrackPoint } from '@nb/measure';
+import { arcPoints, arcSplit, bulgeThrough, bulgeThroughPoint, smoothBulgesAt, dynamicFill, expandArcs, formatLength, measureLabel, METERS_PER_UNIT, parseLength, pageLengthFor, pathLength, pickVectorCandidates, realLengthAlong, SnapIndex, betterSnap, track, type ManualQuantity, type MeasureKind, type Slope, type Snap, type SnapKind, type Tracked, type TrackPathKind, type TrackPoint, type VectorPickCandidate, type VectorPickKind, type VectorPickResult } from '@nb/measure';
 import { vectorPictures } from './vectorPictures';
 import { hasReplyFacet } from '../review/facets';
 import { gridSpacingPoints, settings } from '../settings/settings';
@@ -157,14 +157,14 @@ type CadSession = { tool: CadTool; pageIndex: number; picks: CadPick[]; hover: P
  * markups inside a free-form outline; `painter` (Format Painter) copies one markup's look onto
  * the markups clicked next.
  */
-export type Tool = 'select' | MarkupType | 'calibrate' | 'labelRegion' | 'lasso' | 'painter' | 'cloudPlus' | 'eraser' | 'offset' | 'cutout' | 'viewport' | 'dynamicFill' | 'visualSearch' | 'cropArea' | 'cropImage' | 'eraseContent' | 'selectText' | 'editText' | 'formField' | 'pan' | 'zoomBox' | 'dynamicZoom' | 'snapshot' | 'cutContent' | 'scaleLength' | 'matchLine' | 'stitchRegion' | 'stitchPolygon' | 'stitchMove' | 'portalPolygon' | CadTool;
+export type Tool = 'select' | MarkupType | 'calibrate' | 'labelRegion' | 'lasso' | 'painter' | 'cloudPlus' | 'eraser' | 'offset' | 'cutout' | 'viewport' | 'dynamicFill' | 'pickLine' | 'visualSearch' | 'cropArea' | 'cropImage' | 'eraseContent' | 'selectText' | 'editText' | 'formField' | 'pan' | 'zoomBox' | 'dynamicZoom' | 'snapshot' | 'cutContent' | 'scaleLength' | 'matchLine' | 'stitchRegion' | 'stitchPolygon' | 'stitchMove' | 'portalPolygon' | CadTool;
 
 /** Tools that draw a markup (not select, calibrate, a label region, lasso or format painter). */
 export const isMarkupTool = (t: Tool): t is MarkupType => !OTHER_TOOLS.has(t) && !isCadTool(t);
 
 /** Tools that do not draw a markup, apart from the CAD tools (their names: `otherToolName`). */
 export type OtherTool = Exclude<Tool, MarkupType | CadTool>;
-const OTHER_TOOLS: ReadonlySet<string> = new Set(Object.keys({ select: true, calibrate: true, labelRegion: true, lasso: true, painter: true, cloudPlus: true, eraser: true, offset: true, cutout: true, viewport: true, dynamicFill: true, visualSearch: true, cropArea: true, cropImage: true, eraseContent: true, selectText: true, editText: true, formField: true, snapshot: true, cutContent: true, scaleLength: true, matchLine: true, stitchRegion: true, stitchPolygon: true, portalPolygon: true, stitchMove: true, pan: true, zoomBox: true, dynamicZoom: true } satisfies Record<OtherTool, true>));
+const OTHER_TOOLS: ReadonlySet<string> = new Set(Object.keys({ select: true, calibrate: true, labelRegion: true, lasso: true, painter: true, cloudPlus: true, eraser: true, offset: true, cutout: true, viewport: true, dynamicFill: true, pickLine: true, visualSearch: true, cropArea: true, cropImage: true, eraseContent: true, selectText: true, editText: true, formField: true, snapshot: true, cutContent: true, scaleLength: true, matchLine: true, stitchRegion: true, stitchPolygon: true, portalPolygon: true, stitchMove: true, pan: true, zoomBox: true, dynamicZoom: true } satisfies Record<OtherTool, true>));
 
 /** Region tools that also take a polygon: press-and-drag is a box, clicking corners outlines a polygon. Only Snapshot's box snaps; the corners of an outline snap for all. */
 const POLYGON_REGION_TOOLS: ReadonlySet<Tool> = new Set<Tool>(['snapshot', 'eraseContent', 'cutContent']);
@@ -431,6 +431,10 @@ export interface ToolsState {
   painterSource: Markup | null;
   /** What Smart Fill makes from the region it finds. */
   fillAs: FillType;
+  /** What Pick Line makes from the vector line or chain clicked. */
+  pickAs: PickLineType;
+  /** Preferred selection step for Pick Line (Tab cycles through available steps). */
+  pickMode: VectorPickKind;
   /** Draw to Size: the next segment (click-drawn tools) or box (after a click) can be typed. */
   sketch: SketchState | null;
   /** The cells selected in the one selected table, if any. */
@@ -479,6 +483,10 @@ interface SketchAnchor {
 /** Markups Smart Fill can make from a region. */
 export const FILL_TYPES = ['area', 'perimeter', 'volume', 'polygon', 'space', 'polylength'] as const;
 export type FillType = (typeof FILL_TYPES)[number];
+
+/** Markups Pick Line can make from a vector PDF line, chain, or closed loop. */
+export const PICK_LINE_TYPES = ['line', 'polyline', 'arrow', 'length', 'polylength', 'perimeter', 'area'] as const;
+export type PickLineType = (typeof PICK_LINE_TYPES)[number];
 
 interface Modifiers {
   shiftKey: boolean;
@@ -643,7 +651,11 @@ export class MarkupTools implements ViewerOverlay {
   private viewListeners = new Set<() => void>();
   /** Markup layers drawn faintly (the Layers Dial in Fade mode). */
   private fadedLayers: ReadonlySet<string> = new Set();
-  private state: ToolsState = { tool: 'select', selected: new Set(), styles: loadToolStyles(), snap: settings.get().snapToGeometry, measuring: false, arc: 'off', showLinks: settings.get().showHyperlinks, preset: null, toolFields: {}, painterSource: null, fillAs: 'area', sketch: null, tableCells: null, cad: null, flowShape: 'process', connectorRoute: 'elbow', textSelection: null, activeLayer: null };
+  private state: ToolsState = { tool: 'select', selected: new Set(), styles: loadToolStyles(), snap: settings.get().snapToGeometry, measuring: false, arc: 'off', showLinks: settings.get().showHyperlinks, preset: null, toolFields: {}, painterSource: null, fillAs: 'area', pickAs: 'line', pickMode: 'single', sketch: null, tableCells: null, cad: null, flowShape: 'process', connectorRoute: 'elbow', textSelection: null, activeLayer: null };
+  /** Pick Line hover candidate and active Tab-cycle index. */
+  private vectorPick: { pageIndex: number; at: Point; result: VectorPickResult; index: number } | null = null;
+  /** Last pointer position while Pick Line is waiting for a page's snap index to load. */
+  private pickHoverPos: { pageIndex: number; at: Point } | null = null;
   /** The lines of the selected PDF text (see `ToolsState.textSelection`). */
   private pickedText: Markup | null = null;
   /** Where a Tool Library copy would land, previewed under the pointer. */
@@ -1063,6 +1075,8 @@ export class MarkupTools implements ViewerOverlay {
     this.setGesture(null);
     this.snapHit = null;
     this.ghost = null;
+    this.vectorPick = null;
+    this.pickHoverPos = null;
     this.cad = isCadTool(tool) ? { tool, pageIndex: this.page, picks: [], hover: null, shift: false } : null;
     if (tool === 'offset') {
       // Offset copies the one selected line or shape; with nothing suitable selected, the first click picks it.
@@ -2384,6 +2398,124 @@ export class MarkupTools implements ViewerOverlay {
     this.setState({ fillAs });
   }
 
+  /** Sets the markup/measurement type Pick Line creates on click. */
+  setPickAs(pickAs: PickLineType) {
+    this.setState({ pickAs });
+    this.viewer.invalidate();
+  }
+
+  /** Sets the preferred Pick Line selection step (Single, Chain, or Loop). */
+  setPickMode(pickMode: VectorPickKind) {
+    if (this.vectorPick) {
+      const idx = this.vectorPick.result.candidates.findIndex((c) => c.kind === pickMode);
+      if (idx >= 0) this.vectorPick.index = idx;
+    }
+    this.setState({ pickMode });
+    this.viewer.invalidate();
+  }
+
+  /**
+   * Revit-style Tab cycling for Pick Line: steps through the hovered segment's available
+   * candidates (single -> chain -> loop). Returns true when handled.
+   */
+  cycleVectorPick(delta = 1): boolean {
+    if (this.state.tool !== 'pickLine' || !this.vectorPick) return false;
+    const { candidates } = this.vectorPick.result;
+    if (candidates.length <= 1) return true;
+    const n = candidates.length;
+    const nextIndex = ((this.vectorPick.index + delta) % n + n) % n;
+    this.vectorPick.index = nextIndex;
+    const nextKind = candidates[nextIndex]!.kind;
+    if (this.state.pickMode !== nextKind) this.setState({ pickMode: nextKind });
+    this.viewer.invalidate();
+    return true;
+  }
+
+  /** Resolves the concrete markup type for a Pick Line candidate, promoting single-line types on chains. */
+  private resolvePickType(cand: VectorPickCandidate): PickLineType {
+    const base = this.state.pickAs;
+    const isMulti = cand.points.length > 2 || cand.closed;
+    if (base === 'line' && isMulti) return 'polyline';
+    if (base === 'length' && isMulti) return 'polylength';
+    return base;
+  }
+
+  /** Updates the Pick Line hover preview at `(pageIndex, at)` using the cached snap index. */
+  private updateVectorPickHover(pageIndex: number, at: Point): boolean {
+    this.pickHoverPos = { pageIndex, at };
+    const index = this.snapIndexFor(pageIndex);
+    if (!index) {
+      if (this.vectorPick) {
+        this.vectorPick = null;
+        this.viewer.invalidate();
+      }
+      return false;
+    }
+    const radius = 8 / this.viewer.zoomFor(pageIndex);
+    const result = pickVectorCandidates(index, at, radius);
+    if (!result) {
+      if (this.vectorPick) {
+        this.vectorPick = null;
+        this.viewer.invalidate();
+      }
+      return false;
+    }
+    let idx = 0;
+    if (this.vectorPick && this.vectorPick.pageIndex === pageIndex && this.vectorPick.result.seed === result.seed) {
+      idx = Math.min(this.vectorPick.index, result.candidates.length - 1);
+    } else {
+      const preferred = result.candidates.findIndex((c) => c.kind === this.state.pickMode);
+      idx = preferred >= 0 ? preferred : 0;
+    }
+    this.vectorPick = { pageIndex, at, result, index: idx };
+    this.viewer.invalidate();
+    return true;
+  }
+
+  /** Places a markup over the hovered (or clicked) vector PDF line, chain, or loop. */
+  private async pickLineAt(pageIndex: number, at: Point): Promise<{ markup?: Markup; error?: string }> {
+    const store = this.store;
+    if (!store || !this.snapSource) return { error: msg('Pick Line is not ready on this page.') };
+    let cand: VectorPickCandidate | null = null;
+    if (this.vectorPick && this.vectorPick.pageIndex === pageIndex) {
+      cand = this.vectorPick.result.candidates[this.vectorPick.index] ?? null;
+    }
+    if (!cand) {
+      let index: SnapIndex;
+      try {
+        const cached = this.snapIndexes.get(pageIndex);
+        index = cached && cached !== 'loading' ? cached : await this.snapSource(pageIndex);
+      } catch {
+        return { error: msg('Could not read the drawing on this page.') };
+      }
+      const res = pickVectorCandidates(index, at, 8 / this.viewer.zoomFor(pageIndex));
+      if (!res) return { error: msg('No vector line found there.') };
+      const preferred = res.candidates.findIndex((c) => c.kind === this.state.pickMode);
+      cand = res.candidates[preferred >= 0 ? preferred : 0] ?? null;
+    }
+    if (!cand || cand.points.length < 2) return { error: msg('No vector line found there.') };
+    const type = this.resolvePickType(cand);
+    if (type === 'area' && !cand.closed) {
+      return { error: msg('Press Tab to select a closed loop for an area measurement.') };
+    }
+    if (needsScale(type) && this.options.onScaleRequired && !store.isScaledAt(pageIndex, at)) {
+      this.options.onScaleRequired(pageIndex, 'pickLine');
+      return {};
+    }
+    const pts = cand.points.map(([x, y]): Point => [x, y]);
+    const points = cand.closed && (type === 'polyline' || type === 'polylength') ? [...pts, pts[0]!] : pts;
+    const m = this.newMarkup(type, pageIndex, points);
+    store.checkpoint();
+    store.add(m);
+    this.options.onCreated?.(m);
+    if (!settings.get().reuseTool) {
+      this.vectorPick = null;
+      this.pickHoverPos = null;
+      this.setState({ tool: 'select', selected: new Set([m.id]) });
+    }
+    return { markup: store.get(m.id) ?? m };
+  }
+
   /**
    * Smart Fill: finds the region enclosed by the drawing's lines (and markups, so a drawn line
    * can close a gap) around a point and makes it the chosen kind of markup.
@@ -2750,6 +2882,7 @@ export class MarkupTools implements ViewerOverlay {
     this.drawPickTargets(ctx, pageIndex, zoom);
     this.drawConnectionPoints(ctx, pageIndex, zoom);
     this.drawCad(ctx, pageIndex, zoom);
+    this.drawVectorPick(ctx, pageIndex, zoom);
     if (g?.kind === 'box' && pageIndex === this.page) drawSelectionOutline(ctx, [g.start, [g.end[0], g.start[1]], g.end, [g.start[0], g.end[1]]], zoom, isCrossing(g));
     if (g?.kind === 'lasso' && g.pageIndex === pageIndex) drawSelectionOutline(ctx, g.path, zoom, true);
     const template = this.state.preset?.template;
@@ -2761,6 +2894,75 @@ export class MarkupTools implements ViewerOverlay {
       for (const m of template) drawMarkup(ctx, { ...m, points: translated(m, x - (b.x + b.w / 2), y - (b.y + b.h / 2)) }, zoom, scale);
       ctx.restore();
     }
+  }
+
+  /** Highlights the hovered PDF vector line, chain, or loop for Pick Line, with a Tab-cycle tip. */
+  private drawVectorPick(ctx: CanvasRenderingContext2D, pageIndex: number, zoom: number) {
+    if (this.state.tool !== 'pickLine') return;
+    const vp = this.vectorPick;
+    if (!vp || vp.pageIndex !== pageIndex) return;
+    const cand = vp.result.candidates[vp.index];
+    if (!cand || cand.points.length < 2) return;
+
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    const trace = () => {
+      ctx.beginPath();
+      ctx.moveTo(cand.points[0]![0], cand.points[0]![1]);
+      for (let i = 1; i < cand.points.length; i++) ctx.lineTo(cand.points[i]![0], cand.points[i]![1]);
+      if (cand.closed) ctx.closePath();
+    };
+    if (cand.closed) {
+      trace();
+      ctx.fillStyle = 'rgba(37, 99, 235, 0.12)';
+      ctx.fill();
+    }
+    // Outer glow halo so the highlight stands out over dark CAD walls.
+    trace();
+    ctx.strokeStyle = 'rgba(37, 99, 235, 0.32)';
+    ctx.lineWidth = 7 / zoom;
+    ctx.stroke();
+    // Crisp centre highlight.
+    trace();
+    ctx.strokeStyle = '#2563eb';
+    ctx.lineWidth = 2.5 / zoom;
+    ctx.stroke();
+    // Endpoint markers.
+    const r = 3.5 / zoom;
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#2563eb';
+    ctx.lineWidth = 1.5 / zoom;
+    const ends = cand.closed ? [cand.points[0]!] : [cand.points[0]!, cand.points[cand.points.length - 1]!];
+    for (const [x, y] of ends) {
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Compact tooltip showing the active step, next Tab step (if any), and live measurement when scaled.
+    const kindLabel = (k: VectorPickKind) => (k === 'single' ? msg('Line') : k === 'chain' ? msg('Chain') : msg('Loop'));
+    const cur = kindLabel(cand.kind);
+    const hasMore = vp.result.candidates.length > 1;
+    const next = hasMore ? kindLabel(vp.result.candidates[(vp.index + 1) % vp.result.candidates.length]!.kind) : null;
+    const resolved = this.resolvePickType(cand);
+    const scale = this.store && isMeasureKind(resolved) && this.store.isScaledAt(pageIndex, vp.at) ? this.store.scaleAt(pageIndex, vp.at) : null;
+    let readout = '';
+    if (scale && (resolved !== 'area' || cand.closed)) {
+      const pts = cand.closed && resolved === 'polylength' ? [...cand.points, cand.points[0]!] : cand.points;
+      readout = measureLabel(resolved as MeasureKind, pts, scale);
+    }
+    const tip =
+      readout && next
+        ? msg('{kind} ({value}) · Tab: {next}', { kind: cur, value: readout, next })
+        : readout
+          ? msg('{kind} ({value})', { kind: cur, value: readout })
+          : next
+            ? msg('{kind} · Tab: {next}', { kind: cur, next })
+            : cur;
+    drawSnapTip(ctx, tip, vp.at, zoom);
   }
 
   /** With the Connector tool, or dragging a connector's end: the connection points of the shape under the pointer. */
@@ -3343,6 +3545,14 @@ export class MarkupTools implements ViewerOverlay {
     if (tool === 'dynamicFill') {
       if (e.button !== 0) return false;
       void this.fillAt(pageIndex, toPoint(pt)).then(({ error }) => {
+        if (error) this.options.onNotice?.(error);
+      });
+      return true;
+    }
+
+    if (tool === 'pickLine') {
+      if (e.button !== 0) return false;
+      void this.pickLineAt(pageIndex, toPoint(pt)).then(({ error }) => {
         if (error) this.options.onNotice?.(error);
       });
       return true;
@@ -4302,6 +4512,10 @@ export class MarkupTools implements ViewerOverlay {
       this.viewer.invalidate();
       return tool === 'eraser' ? 'none' : 'crosshair';
     }
+    if (tool === 'pickLine') {
+      const hit = this.updateVectorPickHover(pageIndex, toPoint(pt));
+      return hit ? 'pointer' : 'crosshair';
+    }
     if (tool === 'editText') return 'text';
     if (tool === 'highlighter') return !lastModifiers.ctrlKey && this.overText(pageIndex, toPoint(pt)) ? 'text' : 'crosshair';
     if (tool === 'selectText') return 'text';
@@ -4811,7 +5025,12 @@ export class MarkupTools implements ViewerOverlay {
       const source = this.snapSource;
       source(pageIndex)
         .then((index) => {
-          if (this.snapSource === source) this.snapIndexes.set(pageIndex, index);
+          if (this.snapSource === source) {
+            this.snapIndexes.set(pageIndex, index);
+            if (this.state.tool === 'pickLine' && this.pickHoverPos?.pageIndex === pageIndex) {
+              this.updateVectorPickHover(pageIndex, this.pickHoverPos.at);
+            }
+          }
         })
         .catch((err) => {
           console.error('Loading snap geometry failed', err);

@@ -278,6 +278,7 @@ export const COVERAGE: Record<string, Coverage> = {
   'tool.note': { spec: 'markup-tools' },
   'tool.pan': 'todo',
   'tool.pen': { spec: 'markup-tools' },
+  'tool.pickLine': { spec: 'measure' },
   'tool.perimeter': { spec: 'measure' },
   'tool.polygon': { spec: 'markup-tools' },
   'tool.polygonCloud': { spec: 'markup-tools' },

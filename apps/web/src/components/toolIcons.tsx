@@ -59,6 +59,16 @@ export const TOOL_ICONS = {
       <path d="M1.8 11.5 6 8l2.7 2.3 2.2-1.8 3.3 2.9" />
     </>,
   ),
+  // A highlighted vector polyline being picked by a pointer.
+  pickLine: icon(
+    <>
+      <path d="M2 12.5 6.5 4 13.5 5.5" stroke="#2563eb" strokeWidth="2" />
+      <circle cx="2" cy="12.5" r="1.1" fill="#2563eb" stroke="none" />
+      <circle cx="6.5" cy="4" r="1.1" fill="#2563eb" stroke="none" />
+      <circle cx="13.5" cy="5.5" r="1.1" fill="#2563eb" stroke="none" />
+      <path d="M9.5 9.2 14 11l-2 .7-.7 2z" fill="currentColor" strokeWidth="1" />
+    </>,
+  ),
 };
 
 /** Icons that name the style controls on the markup toolbar (fill, width, line style, …). */

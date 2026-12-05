@@ -2015,7 +2015,7 @@ export function App() {
       c.tools.setStore(packed.store);
       c.tools.setSnapSource(async (pageIndex) => {
         const g = await packed.doc.geometry(pageIndex);
-        return new SnapIndex(g.segments, undefined, g.curves);
+        return new SnapIndex(g.segments, undefined, g.curves, g.paper);
       });
       c.tools.setTextSource((pageIndex) => packed.doc.text(pageIndex));
       const view = savedViews.current.get(packed.file.id);
@@ -2803,7 +2803,7 @@ export function App() {
         setFront(p, next);
         tools.setSnapSource(async (pageIndex) => {
           const g = await next.doc.geometry(pageIndex);
-          return new SnapIndex(g.segments, undefined, g.curves);
+          return new SnapIndex(g.segments, undefined, g.curves, g.paper);
         });
         tools.setTextSource((pageIndex) => next.doc.text(pageIndex));
         const view = viewer.getView();
@@ -6051,6 +6051,9 @@ export function App() {
         e.preventDefault();
       }
       else if ((e.key === 'Backspace' || e.key === 'Delete') && measuring) tools.removeLastPoint();
+      else if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey && tools.cycleVectorPick(e.shiftKey ? -1 : 1)) {
+        // Pick Line cycled single -> chain -> loop.
+      }
       else if (e.key === 'Escape') tools.cancel();
       // Typing on a selected table cell, or Enter or F2, edits it; the typed character starts its new text.
       else if (tools.getState().tableCells && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && (e.key.length === 1 || e.key === 'Enter' || e.key === 'F2') && startCellEdit(tools, e.key.length === 1 ? e.key : undefined)) {
@@ -6297,13 +6300,15 @@ export function App() {
   const styleType =
     toolsState.tool === 'cloudPlus'
       ? 'cloud'
-      : isMarkupTool(toolsState.tool)
-        ? toolsState.tool
-        : toolsState.tool !== 'select'
-          ? null
-          : selectedTypes.size === 1
-            ? [...selectedTypes][0]!
-            : null;
+      : toolsState.tool === 'pickLine'
+        ? toolsState.pickAs
+        : isMarkupTool(toolsState.tool)
+          ? toolsState.tool
+          : toolsState.tool !== 'select'
+            ? null
+            : selectedTypes.size === 1
+              ? [...selectedTypes][0]!
+              : null;
   // A Cloud+ is a cloud with a callout, so selecting or drawing one also offers the callout's text options.
   const textType = styleType === 'cloud' || styleType === 'polygonCloud' || styleType === null ? (toolsState.tool === 'cloudPlus' || (toolsState.tool === 'select' && selectedTypes.has('callout')) ? 'callout' : null) : styleType;
   // In select mode the style controls show the selected markup's style, not the tool's defaults. A table's controls are its cells'.
@@ -8899,7 +8904,7 @@ export function App() {
   /** Right-click on the markup toolbar: add any tool to it as a button, or take one off. */
   const toolbarMenu = (e: { target: EventTarget | null }): MenuEntry[] => {
     const clicked = (e.target as HTMLElement).closest<HTMLElement>('[data-toolbar-tool]')?.dataset.toolbarTool as Tool | undefined;
-    const all = [...MARKUP_TOOLS, ...MEASURE_TOOLS].map((t) => t.tool);
+    const all = [...new Set([...MARKUP_TOOLS, ...MEASURE_TOOLS].map((t) => t.tool))];
     const onToolbar = (tool: Tool) => !ws.toolbarTools || ws.toolbarTools.includes(tool);
     const toggle = (tool: Tool) =>
       updateWorkspace((w) => {
