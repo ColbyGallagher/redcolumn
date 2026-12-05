@@ -909,7 +909,9 @@ export function handlePositions(m: Markup): [number, number][] {
       : handles === 'none'
         ? []
         : handles === 'vertices'
-          ? m.points
+          ? m.holes?.length
+            ? [...m.points, ...m.holes.flat()]
+            : m.points
           : handles === 'box'
             ? boxHandles(m.points)
             : ends;
