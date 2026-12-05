@@ -99,6 +99,33 @@ test.describe('takeoff tab', () => {
     expect((await app.markups())[0]!.measurement).toBe('175.00 sf');
   });
 
+  test('selecting an area exposes Cutout on the Markup Format ribbon and cutout grips resize the hole', async ({ app }) => {
+    await app.tool('area');
+    await app.clicks(room);
+    const [area] = await app.markups();
+
+    // Selecting the area opens Markup Format with the Cutout button right in the top ribbon.
+    await app.page.evaluate((id) => window.__nb.tools.select([id]), area!.id);
+    await expect(ribbon(app).getByRole('tab', { name: 'Markup Format' })).toHaveAttribute('aria-selected', 'true');
+    await expect(button(app, 'tool.cutout')).toBeEnabled();
+    await button(app, 'tool.cutout').click();
+    await app.clicks(hole);
+    expect((await app.markups())[0]!.measurement).toBe('175.00 sf');
+
+    // Drag one cutout corner outward by 20 pt (2 ft): the 5×5 ft hole becomes a 5/7×5 ft trapezoid (30 sf), dropping net area to 170 sf.
+    const from = hole[1]!;
+    const to: [number, number] = [from[0] + 20, from[1]];
+    await app.drag(from, to);
+    expect((await app.markups())[0]!.measurement).toBe('170.00 sf');
+
+    // A length measurement cannot take a cutout, so Markup Format hides the Cutout button.
+    await app.tool('length');
+    await app.clicks([[300, 450], [400, 450]], 'enter');
+    const len = (await app.markups()).find((m) => m.type === 'length')!;
+    await app.page.evaluate((id) => window.__nb.tools.select([id]), len.id);
+    await expect(button(app, 'tool.cutout')).toHaveCount(0);
+  });
+
   test('takeoff.hip and takeoff.valley arm Polylength at the Slope group pitch', async ({ app }) => {
     await openTab(app);
     await openRibbonGroup(app, 'Slope');

@@ -512,6 +512,9 @@ function createWindow(child?: { x: number; y: number; open: LaunchItem }) {
     // buttons are drawn over its right end (see the .titlebar-overlay rules in styles.css). The overlay
     // is transparent so the menu bar's gradient shows behind the buttons.
     ...(process.platform === 'win32' ? { titleBarStyle: 'hidden' as const, titleBarOverlay: { color: '#00000000', symbolColor: '#e7ecf5', height: 36 } } : {}),
+    // macOS: the same, with the traffic-light buttons drawn over the left end of the menu bar
+    // (see the .titlebar-mac rules in styles.css), so there is one bar instead of two (#557).
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 12, y: 12 } } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -553,6 +556,15 @@ function createWindow(child?: { x: number; y: number; open: LaunchItem }) {
   win.on('maximize', noteBounds);
   win.on('unmaximize', noteBounds);
   win.on('focus', () => (mainWindow = win));
+  if (process.platform === 'darwin') {
+    // Full screen hides the traffic lights, so the page drops the space it keeps for them.
+    const sendFullScreen = () => {
+      if (!contents.isDestroyed()) contents.send('window:fullscreen', win.isFullScreen());
+    };
+    win.on('enter-full-screen', sendFullScreen);
+    win.on('leave-full-screen', sendFullScreen);
+    contents.on('did-finish-load', sendFullScreen);
+  }
   win.once('ready-to-show', () => {
     if (background) {
       win.showInactive();

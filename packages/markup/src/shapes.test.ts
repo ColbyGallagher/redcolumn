@@ -158,6 +158,19 @@ test('cutouts: an area with a hole fills even-odd and is not grabbed inside the 
   assert.equal(hitTest(m, [50, 50], 1), false);
 });
 
+test('cutouts: handlePositions exposes both outer and cutout vertices', async () => {
+  const { handlePositions } = await import('./render.ts');
+  const outer: [number, number][] = [[0, 0], [100, 0], [100, 100], [0, 100]];
+  const hole: [number, number][] = [[40, 40], [60, 40], [60, 60], [40, 60]];
+  const m: Markup = {
+    id: 'a', type: 'area', pageIndex: 0,
+    points: outer,
+    holes: [hole],
+    style: { ...DEFAULT_STYLES.area }, status: 'none', author: '', createdAt: 0, modifiedAt: 0,
+  };
+  assert.deepEqual(handlePositions(m), [...outer, ...hole]);
+});
+
 test('diameter and radius draw their circle; bounds cover it', () => {
   const d: Markup = { id: 'd', type: 'diameter', pageIndex: 0, points: [[0, 50], [100, 50]], style: { ...DEFAULT_STYLES.diameter }, status: 'none', author: '', createdAt: 0, modifiedAt: 0 };
   const b = markupBounds(d);

@@ -654,6 +654,7 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
         <C>{check('popupAuthorDate', msg('Show Author and Date in Pop-Ups'))}</C>
         {num('popupOpacity', msg('Pop-Up Opacity'), { min: 10, max: 100, unit: '%' })}
         <C>{check('copyHighlightedText', msg('Copy Highlighted Text into Markup Comment'))}</C>
+        <C>{check('measureLabelsWhileDrawing', msg('Show Measurement Labels while Drawing'), { title: msg('Show a measurement\'s total and segment lengths while it is being clicked out (off: they appear once it is finished, so they do not cover the next point)') })}</C>
         {select('imageEncoding', msg('Default Image Encoding'), [
           ['auto', msg('Auto-Select')],
           ['jpeg', msg('JPEG')],

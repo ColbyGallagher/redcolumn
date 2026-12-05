@@ -3171,7 +3171,7 @@ msgstr "Seiten zuschneiden…"
 msgid "Cut Content"
 msgstr "Inhalt ausschneiden"
 
-#: apps/web/src/commands/appCommands.ts
+#: apps/web/src/commands/appCommands.ts apps/web/src/components/Ribbon.tsx
 msgid "Cutout"
 msgstr "Aussparung"
 
@@ -5898,7 +5898,7 @@ msgstr "Benutzerdefiniert"
 msgid "Custom {colour}"
 msgstr "Benutzerdefiniert {colour}"
 
-#: apps/web/src/components/ColorMenu.tsx apps/web/src/components/CountSymbolSelect.tsx apps/web/src/components/LineStyleSelect.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/ToolBar.tsx
+#: apps/web/src/components/ColorMenu.tsx apps/web/src/components/CountSymbolSelect.tsx apps/web/src/components/LineStyleSelect.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SnapshotScaleField.tsx apps/web/src/components/ToolBar.tsx
 msgid "Mixed"
 msgstr "Gemischt"
 
@@ -12761,6 +12761,10 @@ msgid "Show Hyperlink Areas"
 msgstr "Hyperlink-Bereiche anzeigen"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Show Measurement Labels while Drawing"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Show Menu Bar"
 msgstr ""
 
@@ -12783,6 +12787,10 @@ msgstr "Miniaturansichten beim Öffnen einer Datei anzeigen"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Show a Tip on the Start Screen"
 msgstr "Tipp auf dem Startbildschirm anzeigen"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Show a measurement's total and segment lengths while it is being clicked out (off: they appear once it is finished, so they do not cover the next point)"
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Show a short animation when hovering over a tool"
@@ -14448,6 +14456,10 @@ msgstr "Schraffur"
 msgid "Hatch color"
 msgstr "Schraffurfarbe"
 
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/TextSelectionBar.tsx apps/web/src/components/ToolBar.tsx
+msgid "Highlight"
+msgstr "Hervorheben"
+
 #: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx
 msgid "Hip"
 msgstr "Grat"
@@ -14511,6 +14523,14 @@ msgstr "Auswahl an ihren gemeinsamen Grenzen ausrichten"
 #: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "Line width"
 msgstr "Linienstärke"
+
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
+msgid "Make the fill and hatch see-through, so the drawing underneath shows through"
+msgstr ""
+
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
+msgid "Make the line see-through, so the drawing underneath shows through"
+msgstr ""
 
 #: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "Marker size"
@@ -14616,7 +14636,7 @@ msgstr "Maßstab"
 msgid "Second pitch"
 msgstr "Zweite Dachneigung"
 
-#: apps/web/src/components/PropertiesPanel.tsx
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "Segment lengths"
 msgstr "Segmentlängen"
 
@@ -14636,6 +14656,10 @@ msgstr "Beschriftung anzeigen"
 msgid "Signed by"
 msgstr "Signiert von"
 
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx
+msgid "Size as a percentage of the size it was taken at"
+msgstr ""
+
 #: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/takeoff/reports.ts
 msgid "Slope"
 msgstr "Neigung"
@@ -14643,6 +14667,10 @@ msgstr "Neigung"
 #: apps/web/src/components/PropertiesPanel.tsx
 msgid "Slope kind"
 msgstr "Neigungsart"
+
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx
+msgid "Snapshot"
+msgstr ""
 
 #: apps/web/src/components/PropertiesPanel.tsx
 msgid "Space the selection evenly between its outermost markups"
@@ -17956,6 +17984,10 @@ msgstr "{done} von {total}"
 msgid "{n} {failed, plural, one {sheet} other {sheets}} came out different and {value} drawn as before."
 msgstr "{n} {failed, plural, one {Blatt} other {Blätter}} kamen anders heraus und {value} wie bisher gezeichnet."
 
+#: apps/web/src/components/SnapshotScaleField.tsx
+msgid "Snapshot scale"
+msgstr ""
+
 #: apps/web/src/components/SoundDialog.tsx
 msgid "Record a spoken note. It is placed on the page as a file attachment; double-click it to play it back."
 msgstr "Nehmen Sie eine gesprochene Notiz auf. Sie wird als Dateianhang auf der Seite platziert; doppelklicken Sie darauf, um sie abzuspielen."
@@ -19301,10 +19333,6 @@ msgid "Deselect (Esc)"
 msgstr "Auswahl aufheben (Esc)"
 
 #: apps/web/src/components/TextSelectionBar.tsx
-msgid "Highlight"
-msgstr "Hervorheben"
-
-#: apps/web/src/components/TextSelectionBar.tsx
 msgid "Highlight the selected text"
 msgstr "Ausgewählten Text hervorheben"
 
@@ -19493,6 +19521,10 @@ msgid "Open arrow"
 msgstr "Offener Pfeil"
 
 #: apps/web/src/components/ToolBar.tsx
+msgid "Polylength"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
 msgid "Redo (Ctrl+Y)"
 msgstr "Wiederholen (Ctrl+Y)"
 
@@ -19503,6 +19535,10 @@ msgstr "Diesen Betreff, diese Beschriftung, Ebene und diesen Stil zurück in das
 #: apps/web/src/components/ToolBar.tsx
 msgid "Save to Tool Chest"
 msgstr "Im Werkzeugkasten speichern"
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Show each segment's length as well as the total (turn off where short segments crowd their labels)"
+msgstr ""
 
 #: apps/web/src/components/ToolBar.tsx
 msgid "Size of the cloud's bubbles (pt)"

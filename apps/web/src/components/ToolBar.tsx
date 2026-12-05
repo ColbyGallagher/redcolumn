@@ -2,7 +2,7 @@ import { msg, msgc } from '@nb/i18n';
 import { lazy } from '../i18n/lazy';
 import { Children, createContext, Fragment, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { HATCH_PATTERNS, isMeasureKind, TEXT_PADDING, lineEnds, MARKUP_LABELS, resolveHatch, styleCapabilities, type FontFamily, type HatchPattern, type HatchSpec, type LineEnding, type Markup, type MarkupDocument, type MarkupStyle, type MarkupType, type StampDef, type StoredHatch, type TakeoffTemplate, type TextAlign, type VerticalAlign } from '@nb/markup';
+import { effectiveBlendMode, HATCH_PATTERNS, isMeasureKind, TEXT_PADDING, lineEnds, MARKUP_LABELS, resolveHatch, styleCapabilities, type FontFamily, type HatchPattern, type HatchSpec, type LineEnding, type Markup, type MarkupDocument, type MarkupStyle, type MarkupType, type StampDef, type StoredHatch, type TakeoffTemplate, type TextAlign, type VerticalAlign } from '@nb/markup';
 import { ALIGN_ICONS, LineSpacing, NumberField, VALIGN_ICONS } from './PropertiesPanel';
 import { formatLength, METERS_PER_UNIT, parseLength, type Scale } from '@nb/measure';
 import { FILL_TYPES, isMarkupTool, toolLabel, type FillType, type MarkupTools, type Tool, type ToolsState } from '../markup/MarkupTools';
@@ -444,6 +444,8 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
   const calloutFillMixed = !!callouts && styleMixed(callouts, 'fill', (v) => v ?? null);
   const cloudFillOpacityMixed = !!clouds && styleMixed(clouds, 'fillOpacity', (v) => v ?? 1);
   const calloutFillOpacityMixed = !!callouts && styleMixed(callouts, 'fillOpacity', (v) => v ?? 1);
+  // Highlight is the Multiply blend mode (Revu's name for it): mixed when some of the selection multiplies and some does not.
+  const highlightMixed = !!sel && isMixed(sel.markups.map((m) => effectiveBlendMode(m) === 'multiply'));
   const borderMixed = !!textMarkups && isMixed(textMarkups.map((m) => !m.style.noBox && !m.style.borderless));
   const mixedDash = mixedOf('dash', (v) => v ?? 'solid') || mixedOf('dashArray') || mixedOf('lineStyle');
   const wholeOpacity = styleType ? (mixedTypes ? [...selTypes!].every((t) => WHOLE_OPACITY_TYPES.has(t)) : WHOLE_OPACITY_TYPES.has(styleType)) : false;
@@ -735,6 +737,18 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
                   />
                 </label>
               )}
+              {caps!.blend && (
+                <label className="field" title={caps!.fill ? msg('Make the fill and hatch see-through, so the drawing underneath shows through') : msg('Make the line see-through, so the drawing underneath shows through')}>
+                  <input
+                    type="checkbox"
+                    disabled={!enabled}
+                    checked={!highlightMixed && effectiveBlendMode({ type: styleType, style }) === 'multiply'}
+                    ref={(el) => { if (el) el.indeterminate = highlightMixed; }}
+                    onChange={(e) => apply(styleType, { blendMode: e.target.checked ? 'multiply' : undefined })}
+                  />
+                  {msg('Highlight')}
+                </label>
+              )}
             </PropLine>
           )}
         </Cluster>
@@ -872,6 +886,22 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
                 onChange={(v) => apply('count', { arcRadius: v })}
                 onPreview={(v) => preview('count', v === null ? null : { arcRadius: v })}
               />
+            </label>
+          </PropLine>
+        </Cluster>
+      )}
+      {style && styleType === 'polylength' && !mixedTypes && (
+        <Cluster id="Polylength" label={msg('Polylength')}>
+          <PropLine>
+            <label className="field" title={msg('Show each segment\'s length as well as the total (turn off where short segments crowd their labels)')}>
+              <input
+                type="checkbox"
+                disabled={!enabled || style.showLabel === false}
+                checked={!mixedOf('showSegmentLabels', (v) => v ?? true) && style.showSegmentLabels !== false}
+                ref={(el) => { if (el) el.indeterminate = mixedOf('showSegmentLabels', (v) => v ?? true); }}
+                onChange={(e) => apply('polylength', { showSegmentLabels: e.target.checked ? undefined : false })}
+              />
+              {msg('Segment lengths')}
             </label>
           </PropLine>
         </Cluster>
