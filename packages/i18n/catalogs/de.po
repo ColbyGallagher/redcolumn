@@ -14448,7 +14448,7 @@ msgstr "Schraffur"
 msgid "Hatch color"
 msgstr "Schraffurfarbe"
 
-#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/TextSelectionBar.tsx
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/TextSelectionBar.tsx apps/web/src/components/ToolBar.tsx
 msgid "Highlight"
 msgstr "Hervorheben"
 
@@ -14516,11 +14516,11 @@ msgstr "Auswahl an ihren gemeinsamen Grenzen ausrichten"
 msgid "Line width"
 msgstr "Linienstärke"
 
-#: apps/web/src/components/PropertiesPanel.tsx
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "Make the fill and hatch see-through, so the drawing underneath shows through"
 msgstr ""
 
-#: apps/web/src/components/PropertiesPanel.tsx
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "Make the line see-through, so the drawing underneath shows through"
 msgstr ""
 
