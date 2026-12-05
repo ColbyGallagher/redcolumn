@@ -52,6 +52,7 @@ import { FontPicker } from './FontPicker';
 import { canHaveCutout } from '../markup/cutoutTarget';
 import { isTicked, mayChooseStatus, mayTick, raisedBy } from '../review/statusUi';
 import { isCloudPlusSelection } from '../markup/selectionFormat';
+import { SnapshotScaleInput, snapshotsOf } from './SnapshotScaleField';
 
 interface Props {
   markups: Markup[];
@@ -304,6 +305,13 @@ export function PropertiesPanel({ markups, selected, store, scales, tools, tools
               </Row>
             );
           })}
+        </Section>
+      )}
+      {snapshotsOf(chosen).length === chosen.length && (
+        <Section title={msg('Snapshot')}>
+          <Row label={msg('Scale')} title={msg('Size as a percentage of the size it was taken at')}>
+            <SnapshotScaleInput markups={chosen} store={store} disabled={readOnly} className="num" />
+          </Row>
         </Section>
       )}
       {chosen.length === 1 && m.type === 'manual' && <ManualSection m={m} scale={scale} store={store} readOnly={readOnly} />}

@@ -67,6 +67,7 @@ export const MARKUP_FIELD_GROUPS = {
   image: 'picture',
   crop: 'picture',
   vector: 'picture',
+  snapshotSize: 'picture',
 
   assemblyId: 'assembly',
   assemblyOverrides: 'assembly',

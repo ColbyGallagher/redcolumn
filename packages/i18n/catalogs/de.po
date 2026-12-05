@@ -5898,7 +5898,7 @@ msgstr "Benutzerdefiniert"
 msgid "Custom {colour}"
 msgstr "Benutzerdefiniert {colour}"
 
-#: apps/web/src/components/ColorMenu.tsx apps/web/src/components/CountSymbolSelect.tsx apps/web/src/components/LineStyleSelect.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/ToolBar.tsx
+#: apps/web/src/components/ColorMenu.tsx apps/web/src/components/CountSymbolSelect.tsx apps/web/src/components/LineStyleSelect.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SnapshotScaleField.tsx apps/web/src/components/ToolBar.tsx
 msgid "Mixed"
 msgstr "Gemischt"
 
@@ -14656,6 +14656,10 @@ msgstr "Beschriftung anzeigen"
 msgid "Signed by"
 msgstr "Signiert von"
 
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx
+msgid "Size as a percentage of the size it was taken at"
+msgstr ""
+
 #: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/takeoff/reports.ts
 msgid "Slope"
 msgstr "Neigung"
@@ -14663,6 +14667,10 @@ msgstr "Neigung"
 #: apps/web/src/components/PropertiesPanel.tsx
 msgid "Slope kind"
 msgstr "Neigungsart"
+
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx
+msgid "Snapshot"
+msgstr ""
 
 #: apps/web/src/components/PropertiesPanel.tsx
 msgid "Space the selection evenly between its outermost markups"
@@ -17975,6 +17983,10 @@ msgstr "{done} von {total}"
 #: apps/web/src/components/SlowDrawingPrompt.tsx
 msgid "{n} {failed, plural, one {sheet} other {sheets}} came out different and {value} drawn as before."
 msgstr "{n} {failed, plural, one {Blatt} other {Blätter}} kamen anders heraus und {value} wie bisher gezeichnet."
+
+#: apps/web/src/components/SnapshotScaleField.tsx
+msgid "Snapshot scale"
+msgstr ""
 
 #: apps/web/src/components/SoundDialog.tsx
 msgid "Record a spoken note. It is placed on the page as a file attachment; double-click it to play it back."
