@@ -507,6 +507,7 @@ const GROUP_ICONS: Record<string, ReactNode> = {
   Arrows: TOOL_ICON.get('arrow'),
   Cloud: TOOL_ICON.get('cloud'),
   Count: TOOL_ICON.get('count'),
+  Polylength: TOOL_ICON.get('polylength'),
   Text: TOOL_ICON.get('text'),
   Scale: TOOL_ICON.get('calibrate'),
   Setup: TOOL_ICON.get('calibrate'),
