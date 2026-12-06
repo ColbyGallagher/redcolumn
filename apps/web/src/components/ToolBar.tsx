@@ -2,7 +2,7 @@ import { msg, msgc } from '@nb/i18n';
 import { lazy } from '../i18n/lazy';
 import { Children, createContext, Fragment, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { effectiveBlendMode, HATCH_PATTERNS, isMeasureKind, TEXT_PADDING, lineEnds, MARKUP_LABELS, resolveHatch, styleCapabilities, type FontFamily, type HatchPattern, type HatchSpec, type LineEnding, type Markup, type MarkupDocument, type MarkupStyle, type MarkupType, type StampDef, type StoredHatch, type TakeoffTemplate, type TextAlign, type VerticalAlign } from '@nb/markup';
+import { BLEND_MODES, effectiveBlendMode, HATCH_PATTERNS, isMeasureKind, TEXT_PADDING, lineEnds, MARKUP_LABELS, resolveHatch, styleCapabilities, type BlendMode, type FontFamily, type HatchPattern, type HatchSpec, type LineEnding, type Markup, type MarkupDocument, type MarkupStyle, type MarkupType, type StampDef, type StoredHatch, type TakeoffTemplate, type TextAlign, type VerticalAlign } from '@nb/markup';
 import { ALIGN_ICONS, LineSpacing, NumberField, VALIGN_ICONS } from './PropertiesPanel';
 import { formatLength, METERS_PER_UNIT, parseLength, type Scale } from '@nb/measure';
 import { FILL_TYPES, isMarkupTool, toolLabel, type FillType, type MarkupTools, type Tool, type ToolsState } from '../markup/MarkupTools';
@@ -445,7 +445,10 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
   const cloudFillOpacityMixed = !!clouds && styleMixed(clouds, 'fillOpacity', (v) => v ?? 1);
   const calloutFillOpacityMixed = !!callouts && styleMixed(callouts, 'fillOpacity', (v) => v ?? 1);
   // Highlight is the Multiply blend mode (Revu's name for it): mixed when some of the selection multiplies and some does not.
+  const blendMixed = !!sel && isMixed(sel.markups.map((m) => effectiveBlendMode(m)));
+  const cloudBlendMixed = !!clouds && isMixed(clouds.map((m) => effectiveBlendMode(m)));
   const highlightMixed = !!sel && isMixed(sel.markups.map((m) => effectiveBlendMode(m) === 'multiply'));
+  const cloudHighlightMixed = !!clouds && isMixed(clouds.map((m) => effectiveBlendMode(m) === 'multiply'));
   const borderMixed = !!textMarkups && isMixed(textMarkups.map((m) => !m.style.noBox && !m.style.borderless));
   const mixedDash = mixedOf('dash', (v) => v ?? 'solid') || mixedOf('dashArray') || mixedOf('lineStyle');
   const wholeOpacity = styleType ? (mixedTypes ? [...selTypes!].every((t) => WHOLE_OPACITY_TYPES.has(t)) : WHOLE_OPACITY_TYPES.has(styleType)) : false;
@@ -671,6 +674,16 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
                     />
                   </label>
                 )}
+                <label className="field" title={msg('Make the fill and hatch see-through, so the drawing underneath shows through')}>
+                  <input
+                    type="checkbox"
+                    disabled={!enabled}
+                    checked={!cloudHighlightMixed && effectiveBlendMode({ type: cloudType, style: cloudStyle }) === 'multiply'}
+                    ref={(el) => { if (el) el.indeterminate = cloudHighlightMixed; }}
+                    onChange={(e) => applyType(cloudType, { blendMode: e.target.checked ? 'multiply' : undefined })}
+                  />
+                  {msg('Highlight')}
+                </label>
               </PropLine>
               <PropLine>
                 <ColorMenu
@@ -703,53 +716,99 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
                     />
                   </label>
                 )}
+                <label className="field" title={msg('How the markup mixes with what is underneath it')}>
+                  {msg('Blend mode')}
+                  <select
+                    aria-label={msg('Blend mode')}
+                    value={cloudBlendMixed ? MIXED : effectiveBlendMode({ type: cloudType, style: cloudStyle })}
+                    disabled={!enabled}
+                    onChange={(e) => applyType(cloudType, { blendMode: e.target.value as BlendMode })}
+                  >
+                    {cloudBlendMixed && (
+                      <option value={MIXED} disabled hidden>
+                        {msg('Mixed')}
+                      </option>
+                    )}
+                    {BLEND_MODES.map((b) => (
+                      <option key={b.value} value={b.value}>
+                        {b.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </PropLine>
             </>
           ) : (
-            <PropLine>
-              <ColorMenu
-                label={msg('Fill color')}
-                short={msg('Fill')}
-                title={msg('Fill color: the inside of the shape')}
-                icon={STYLE_ICONS.fill}
-                value={style.fill ?? null}
-                mixed={mixedOf('fill', (v) => v ?? null)}
-                noneLabel={msg('No fill')}
-                disabled={!enabled || !caps!.fill}
-                onChange={(c) => apply(styleType, { fill: c })}
-                onPreview={(c) => preview(styleType, c === undefined ? null : { fill: c })}
-              />
-              {caps!.fill && (style.fill || (sel && sel.markups.some((m) => m.style.fill))) && (
-                <label className="field" title={msg('Opacity of the fill alone')}>
-                  <FieldTag icon={STYLE_ICONS.fill} label={msg('Opacity')} />
-                  <ComboField
-                    title={msg('Fill opacity')}
-                    integer
-                    value={mixedOf('fillOpacity', (v) => v ?? 1) ? undefined : Math.round((style.fillOpacity ?? 1) * 100)}
-                    placeholder={mixedOf('fillOpacity', (v) => v ?? 1) ? msg('Mixed') : undefined}
-                    options={[100, 80, 60, 40, 20]}
-                    min={1}
-                    max={100}
-                    unit="%"
-                    disabled={!enabled}
-                    onChange={(o) => apply(styleType, { fillOpacity: o / 100 })}
-                    onPreview={(o) => preview(styleType, o === null ? null : { fillOpacity: o / 100 })}
-                  />
-                </label>
-              )}
+            <>
+              <PropLine>
+                <ColorMenu
+                  label={msg('Fill color')}
+                  short={msg('Fill')}
+                  title={msg('Fill color: the inside of the shape')}
+                  icon={STYLE_ICONS.fill}
+                  value={style.fill ?? null}
+                  mixed={mixedOf('fill', (v) => v ?? null)}
+                  noneLabel={msg('No fill')}
+                  disabled={!enabled || !caps!.fill}
+                  onChange={(c) => apply(styleType, { fill: c })}
+                  onPreview={(c) => preview(styleType, c === undefined ? null : { fill: c })}
+                />
+                {caps!.fill && (style.fill || (sel && sel.markups.some((m) => m.style.fill))) && (
+                  <label className="field" title={msg('Opacity of the fill alone')}>
+                    <FieldTag icon={STYLE_ICONS.fill} label={msg('Opacity')} />
+                    <ComboField
+                      title={msg('Fill opacity')}
+                      integer
+                      value={mixedOf('fillOpacity', (v) => v ?? 1) ? undefined : Math.round((style.fillOpacity ?? 1) * 100)}
+                      placeholder={mixedOf('fillOpacity', (v) => v ?? 1) ? msg('Mixed') : undefined}
+                      options={[100, 80, 60, 40, 20]}
+                      min={1}
+                      max={100}
+                      unit="%"
+                      disabled={!enabled}
+                      onChange={(o) => apply(styleType, { fillOpacity: o / 100 })}
+                      onPreview={(o) => preview(styleType, o === null ? null : { fillOpacity: o / 100 })}
+                    />
+                  </label>
+                )}
+                {caps!.blend && (
+                  <label className="field" title={caps!.fill ? msg('Make the fill and hatch see-through, so the drawing underneath shows through') : msg('Make the line see-through, so the drawing underneath shows through')}>
+                    <input
+                      type="checkbox"
+                      disabled={!enabled}
+                      checked={!highlightMixed && effectiveBlendMode({ type: styleType, style }) === 'multiply'}
+                      ref={(el) => { if (el) el.indeterminate = highlightMixed; }}
+                      onChange={(e) => apply(styleType, { blendMode: e.target.checked ? 'multiply' : undefined })}
+                    />
+                    {msg('Highlight')}
+                  </label>
+                )}
+              </PropLine>
               {caps!.blend && (
-                <label className="field" title={caps!.fill ? msg('Make the fill and hatch see-through, so the drawing underneath shows through') : msg('Make the line see-through, so the drawing underneath shows through')}>
-                  <input
-                    type="checkbox"
-                    disabled={!enabled}
-                    checked={!highlightMixed && effectiveBlendMode({ type: styleType, style }) === 'multiply'}
-                    ref={(el) => { if (el) el.indeterminate = highlightMixed; }}
-                    onChange={(e) => apply(styleType, { blendMode: e.target.checked ? 'multiply' : undefined })}
-                  />
-                  {msg('Highlight')}
-                </label>
+                <PropLine>
+                  <label className="field" title={msg('How the markup mixes with what is underneath it')}>
+                    {msg('Blend mode')}
+                    <select
+                      aria-label={msg('Blend mode')}
+                      value={blendMixed ? MIXED : effectiveBlendMode({ type: styleType, style })}
+                      disabled={!enabled}
+                      onChange={(e) => apply(styleType, { blendMode: e.target.value as BlendMode })}
+                    >
+                      {blendMixed && (
+                        <option value={MIXED} disabled hidden>
+                          {msg('Mixed')}
+                        </option>
+                      )}
+                      {BLEND_MODES.map((b) => (
+                        <option key={b.value} value={b.value}>
+                          {b.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </PropLine>
               )}
-            </PropLine>
+            </>
           )}
         </Cluster>
       )}

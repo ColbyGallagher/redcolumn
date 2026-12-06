@@ -577,6 +577,57 @@ test.describe('markup tools', () => {
     for (const m of ms) expect(m.style).not.toHaveProperty('blendMode');
   });
 
+  test('cloudPlus: Blend mode and Highlight in Properties and the ribbon apply to the cloud', async ({ app }) => {
+    await app.tool('cloudPlus');
+    await app.drag(A, B);
+    await app.clicks([[540, 430]]);
+    await typeAndCommit(app, 'NOTE 1');
+    const first = (await app.raw()) as { id: string; type: string; style: { blendMode?: string } }[];
+    const cloud1 = first.find((m) => m.type === 'cloud')!;
+    const callout1 = first.find((m) => m.type === 'callout')!;
+    const select = (ids: string[]) => app.page.evaluate((all) => window.__nb.tools.select(all), ids);
+
+    // Ribbon Blend mode and Highlight with Properties closed.
+    await app.tool('select');
+    await select([cloud1.id, callout1.id]);
+    const ribbonBlend = app.page.getByRole('combobox', { name: 'Blend mode', exact: true });
+    const ribbonHighlight = app.page.getByRole('checkbox', { name: 'Highlight', exact: true });
+    await expect(ribbonBlend).toHaveValue('normal');
+    await expect(ribbonHighlight).not.toBeChecked();
+    await ribbonHighlight.check();
+    await expect(ribbonBlend).toHaveValue('multiply');
+    let ms = (await app.raw()) as { id: string; type: string; style: { blendMode?: string } }[];
+    expect(ms.find((m) => m.id === cloud1.id)).toMatchObject({ style: { blendMode: 'multiply' } });
+    expect(ms.find((m) => m.id === callout1.id)!.style).not.toHaveProperty('blendMode');
+    await ribbonBlend.selectOption('overlay');
+    await expect(ribbonHighlight).not.toBeChecked();
+    ms = (await app.raw()) as { id: string; type: string; style: { blendMode?: string } }[];
+    expect(ms.find((m) => m.id === cloud1.id)).toMatchObject({ style: { blendMode: 'overlay' } });
+    expect(ms.find((m) => m.id === callout1.id)!.style).not.toHaveProperty('blendMode');
+    await ribbonHighlight.check();
+
+    // Properties panel: Blend mode select and Highlight checkbox stay in sync on the cloud.
+    await app.page.getByRole('button', { name: 'Properties', exact: true }).click();
+    const panel = app.page.locator('.props-panel');
+    const blendSelect = panel.locator('.prop-row', { hasText: 'Blend mode' }).locator('select');
+    const panelHighlight = panel.getByRole('checkbox', { name: 'Highlight', exact: true });
+    await expect(blendSelect).toHaveValue('multiply');
+    await expect(panelHighlight).toBeChecked();
+
+    await blendSelect.selectOption('screen');
+    ms = (await app.raw()) as { id: string; type: string; style: { blendMode?: string } }[];
+    expect(ms.find((m) => m.id === cloud1.id)).toMatchObject({ style: { blendMode: 'screen' } });
+    expect(ms.find((m) => m.id === callout1.id)!.style).not.toHaveProperty('blendMode');
+    await expect(panelHighlight).not.toBeChecked();
+
+    await panelHighlight.check();
+    await expect(blendSelect).toHaveValue('multiply');
+    await panelHighlight.uncheck();
+    await expect(blendSelect).toHaveValue('normal');
+    ms = (await app.raw()) as { id: string; type: string; style: { blendMode?: string } }[];
+    expect(ms.find((m) => m.id === cloud1.id)!.style).not.toHaveProperty('blendMode');
+  });
+
   test('custom colors: dragging the native picker saves one color, and it survives a reload', async ({ app }) => {
     await app.tool('rect');
     const fill = app.page.getByRole('button', { name: 'Fill color' });
