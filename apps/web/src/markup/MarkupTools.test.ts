@@ -25,7 +25,7 @@ const windowListeners = new Map<string, Set<WinListener>>();
     windowListeners.get(type)?.delete(fn);
   },
 };
-const { MarkupTools } = await import('./MarkupTools');
+const { MarkupTools, PICKBOX_CURSOR } = await import('./MarkupTools');
 
 /** Presses or releases Ctrl the way the page tracks modifier keys (hover has no event of its own). */
 function holdCtrl(down: boolean) {
@@ -2710,4 +2710,42 @@ test('the knob under an area’s label drags the label, and Shift-click on a seg
   press(h.tools, [100, 300], { shiftKey: true });
   release(h.tools, [100, 300], { shiftKey: true });
   assert.equal(h.store.get(line.id)!.points.length, 4);
+});
+
+test('pickboxCursor replaces the cursor in select mode and snapping tools only when enabled', async () => {
+  const h = await setup();
+  const rect = put(h, 'rect', [[100, 100], [200, 200]]);
+  h.tools.setTool('select');
+
+  const prev = settings.get().pickboxCursor;
+  try {
+    settings.set({ pickboxCursor: false });
+    assert.equal(h.tools.hover([20, 20], 0), 'default', 'off by default: keeps standard cursor on empty page');
+    assert.equal(h.tools.hover([100, 150], 0), 'pointer', 'pointer over an unselected markup');
+    h.tools.setTool('rect');
+    assert.equal(h.tools.hover([20, 20], 0), 'crosshair', 'off by default: snapping tools keep crosshair');
+
+    settings.set({ pickboxCursor: true });
+    h.tools.setTool('select');
+    assert.equal(h.tools.hover([20, 20], 0), PICKBOX_CURSOR, 'enabled: shows pickbox cursor on empty page in select mode');
+    assert.equal(h.tools.hover([100, 150], 0), 'pointer', 'still shows pointer over an unselected markup');
+    h.tools.select([rect.id]);
+    assert.equal(h.tools.hover([100, 150], 0), 'move', 'still shows move over a selected markup');
+
+    h.tools.setTool('rect');
+    assert.equal(h.tools.hover([20, 20], 0), PICKBOX_CURSOR, 'snapping drawing tools show pickbox cursor');
+    h.tools.setTool('calibrate');
+    assert.equal(h.tools.hover([20, 20], 0), PICKBOX_CURSOR, 'calibrate tool shows pickbox cursor');
+    h.tools.setTool('connector');
+    assert.equal(h.tools.hover([20, 20], 0), PICKBOX_CURSOR, 'connector tool shows pickbox cursor');
+
+    h.tools.setTool('pen');
+    assert.equal(h.tools.hover([20, 20], 0), 'crosshair', 'non-snapping drawing tools keep crosshair cursor');
+    h.tools.setTool('lasso');
+    assert.equal(h.tools.hover([20, 20], 0), 'crosshair', 'lasso keeps crosshair cursor');
+    h.tools.setTool('selectText');
+    assert.equal(h.tools.hover([20, 20], 0), 'text', 'select text mode keeps text cursor');
+  } finally {
+    settings.set({ pickboxCursor: prev });
+  }
 });

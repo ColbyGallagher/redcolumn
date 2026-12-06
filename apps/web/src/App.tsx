@@ -7007,6 +7007,7 @@ export function App() {
     for (const [viewer, o] of panes) {
       if (!viewer) continue;
       viewer.setCrosshair(prefs.crosshair);
+      viewer.refreshPointerCursor();
       viewer.setRulers(
         prefs.showRulers
           ? (pageIndex) => {
@@ -7016,7 +7017,7 @@ export function App() {
           : null,
       );
     }
-  }, [prefs.showRulers, prefs.crosshair, ctl, ctlB, open, openB]);
+  }, [prefs.showRulers, prefs.crosshair, prefs.pickboxCursor, ctl, ctlB, open, openB]);
   const pageSize = activeOpen?.doc.pages[pageIndex] ?? null;
   const activeStudioDoc = studioDocOf(activeOpen?.file.id);
   const activeReadOnly = useSyncExternalStore(activeOpen ? (l) => activeOpen.store.subscribe(l) : noSubscribe, () => activeOpen?.store.readOnly ?? false);

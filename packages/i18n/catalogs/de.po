@@ -12773,6 +12773,10 @@ msgid "Show Orbit Pivot Marker"
 msgstr "Orbit-Drehpunktmarkierung anzeigen"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Show Pickbox Cursor"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Show Rulers"
 msgstr "Lineale anzeigen"
 
