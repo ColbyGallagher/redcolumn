@@ -472,7 +472,14 @@ export function ConnectView({
               </button>
             </div>
           ) : (
-            config.auth.local && <SignInForm workspace={workspace} onSigningIn={noteSignIn} />
+            (config.auth.local || (config.authProviders?.length ?? 0) > 0) && (
+              <SignInForm
+                workspace={workspace}
+                authProviders={config.authProviders}
+                localAuth={config.auth.local}
+                onSigningIn={noteSignIn}
+              />
+            )
           )}
 
           <div className="connect-divider">

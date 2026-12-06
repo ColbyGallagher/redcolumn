@@ -4,6 +4,16 @@ import { MAX_BATCH_BYTES } from '@nb/ops';
 export const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
+export interface OidcConfig {
+  providerId: string;
+  issuer: string;
+  clientId: string;
+  clientSecret: string | null;
+  displayName: string;
+  scopes: string;
+  autoProvision: boolean;
+}
+
 export interface ServerConfig {
   databaseUrl: string;
   host: string;
@@ -33,6 +43,8 @@ export interface ServerConfig {
    * people out.
    */
   totpEncryptionKey: string | null;
+  /** Optional server-wide OpenID Connect provider configuration. Null leaves OIDC off. */
+  oidc: OidcConfig | null;
   autoMigrate: boolean;
   /** Root directory for local disk blob storage. */
   blobDir: string;
@@ -94,6 +106,58 @@ export function normalizeOrigin(raw: string): string {
     throw new ConfigError(`Invalid origin "${raw}": must not contain path, query, or hash`);
   }
   return parsed.origin;
+}
+
+const OIDC_LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+export const DEFAULT_OIDC_PROVIDER_ID = 'oidc-default';
+
+export function isLoopbackHostname(hostname: string): boolean {
+  return OIDC_LOOPBACK_HOSTS.has(hostname.toLowerCase());
+}
+
+function parseOidcConfig(env: NodeJS.ProcessEnv): OidcConfig | null {
+  const issuer = env.OIDC_ISSUER?.trim() || '';
+  const clientId = env.OIDC_CLIENT_ID?.trim() || '';
+  if (!issuer && !clientId) return null;
+  if (!issuer || !clientId) {
+    throw new ConfigError('Both OIDC_ISSUER and OIDC_CLIENT_ID must be set to enable OIDC sign-in');
+  }
+
+  let parsedIssuer: URL;
+  try {
+    parsedIssuer = new URL(issuer);
+  } catch {
+    throw new ConfigError(`Invalid OIDC_ISSUER "${issuer}": must be a valid URL`);
+  }
+  const isHttps = parsedIssuer.protocol === 'https:';
+  const isLocalHttp = parsedIssuer.protocol === 'http:' && isLoopbackHostname(parsedIssuer.hostname);
+  if (!isHttps && !isLocalHttp) {
+    throw new ConfigError(`Invalid OIDC_ISSUER "${issuer}": must use https:// (http:// is only allowed on localhost)`);
+  }
+  if (parsedIssuer.search !== '' || parsedIssuer.hash !== '' || parsedIssuer.username !== '' || parsedIssuer.password !== '') {
+    throw new ConfigError(`Invalid OIDC_ISSUER "${issuer}": must not contain credentials, query, or hash`);
+  }
+
+  const clientSecret = env.OIDC_CLIENT_SECRET?.trim() || null;
+  const displayName = env.OIDC_DISPLAY_NAME?.trim() || 'Single sign-on';
+  const rawScopes = env.OIDC_SCOPES?.trim() || 'openid profile email';
+  const scopeTokens = rawScopes.split(/\s+/).filter((s) => s.length > 0);
+  if (!scopeTokens.includes('openid')) {
+    throw new ConfigError('OIDC_SCOPES must include the "openid" scope');
+  }
+  const scopes = scopeTokens.join(' ');
+  const autoProvision = parseBoolean('OIDC_AUTO_PROVISION', env.OIDC_AUTO_PROVISION, false);
+
+  return {
+    providerId: DEFAULT_OIDC_PROVIDER_ID,
+    issuer,
+    clientId,
+    clientSecret,
+    displayName,
+    scopes,
+    autoProvision,
+  };
 }
 
 function parseAllowedOrigins(raw: string | undefined): string[] {
@@ -168,6 +232,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   if (totpEncryptionKey !== null && totpEncryptionKey.length < 16) {
     throw new ConfigError('TOTP_ENCRYPTION_KEY must be at least 16 characters (for example the output of `openssl rand -hex 32`)');
   }
+  const oidc = parseOidcConfig(env);
   const autoMigrate = parseBoolean('AUTO_MIGRATE', env.AUTO_MIGRATE, true);
   const blobDir = resolve(env.BLOB_DIR?.trim() || './data/blobs');
   const webDistDir = env.WEB_DIST_DIR?.trim() || null;
@@ -200,6 +265,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     authLockoutMaxAttempts,
     authLockoutDurationMs,
     totpEncryptionKey,
+    oidc,
     autoMigrate,
     blobDir,
     webDistDir,

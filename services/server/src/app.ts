@@ -32,6 +32,8 @@ import { acceptInvite, listAccessibleSessions, previewInvite } from './invites.t
 import { beginPasswordSignIn } from './loginFlow.ts';
 import { createLogger } from './logger.ts';
 import type { NotificationSink } from './notifications.ts';
+import { deriveOidcStateKey } from './oidc.ts';
+import { registerOidcRoutes } from './oidcRoutes.ts';
 import { InProcessJobRunner, registerPdfJobs, type JobRunner } from './pdfJob.ts';
 import { OpPipeline, type OpPipelineHooks } from './pipeline.ts';
 import { registerProcessRoutes } from './processRoutes.ts';
@@ -78,6 +80,10 @@ export interface BuildServerOptions {
   readerRole?: string;
   /** Secret used to derive the AEAD key for opaque stream cursors. */
   cursorSecret?: string;
+  /** Secret used to derive the AEAD key for OIDC transient state cookies. */
+  oidcStateSecret?: string;
+  /** Optional custom fetch implementation for OIDC discovery/token/JWKS calls (used in tests). */
+  oidcFetch?: typeof fetch;
   /** Sink for capturing outbound notifications/emails. */
   notifications?: NotificationSink;
 }
@@ -240,6 +246,9 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
       origin: resolveRequestOrigin(request, config),
       version: SERVER_VERSION,
       auth: { local: true },
+      authProviders: config.oidc
+        ? [{ id: config.oidc.providerId, kind: 'oidc' as const, name: config.oidc.displayName }]
+        : [],
     };
   });
 
@@ -275,6 +284,9 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
   }
 
   const totpKeys = config.totpEncryptionKey ? deriveTotpKeys(config.totpEncryptionKey) : null;
+  const oidcStateKey = deriveOidcStateKey(
+    options.oidcStateSecret ?? config.totpEncryptionKey ?? config.oidc?.clientSecret,
+  );
 
   // Routes opt in to rate limiting with `config.rateLimit`. The limit keys on `request.ip`,
   // which is the socket address unless Fastify's trustProxy is configured.
@@ -469,6 +481,14 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
       db,
       totpKeys,
       closeSession: (sessionId) => ws.closeSession(sessionId),
+    });
+
+    registerOidcRoutes(auth, {
+      config,
+      db,
+      stateKey: oidcStateKey,
+      resolveOrigin: (request) => resolveRequestOrigin(request, config),
+      fetchImpl: options.oidcFetch,
     });
 
     // A removed member stops receiving a project's documents at once.

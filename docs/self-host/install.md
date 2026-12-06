@@ -144,6 +144,7 @@ The server reads document content through a database role, `redcolumn_reader`, t
       --password-stdin
   ```
 - **Turn on two-factor sign-in:** set `TOTP_ENCRYPTION_KEY` in `.env` (for example `openssl rand -hex 32`), keep it with your backups, and restart the server. People then turn two-factor on themselves under Account security. Do not change the key afterwards.
+- **Turn on single sign-on (OIDC):** see [OpenID Connect setup](oidc.md).
 - **Help someone who lost their authenticator and recovery codes** (turns two-factor off for them and lifts any lockout):
   ```bash
   docker compose exec server redcolumn-admin reset-mfa --email ada@northbridge.example

@@ -21998,7 +21998,7 @@ msgstr ""
 msgid "Your projects are listed in the Projects panel at the side, which stays there while a document is open. Open one to see its documents."
 msgstr ""
 
-#: apps/web/src/connect/ConnectView.tsx
+#: apps/web/src/connect/ConnectView.tsx apps/web/src/connect/SignInForm.tsx
 msgid "or"
 msgstr ""
 
@@ -22103,6 +22103,10 @@ msgid "Signed out"
 msgstr ""
 
 #: apps/web/src/connect/SignInForm.tsx
+msgid "Sign in with {name}"
+msgstr ""
+
+#: apps/web/src/connect/SignInForm.tsx
 msgid "Signing in…"
 msgstr ""
 
@@ -22151,6 +22155,10 @@ msgid "Invalid email or password."
 msgstr ""
 
 #: apps/web/src/connect/authErrors.ts
+msgid "No account was found for your single sign-on email. Ask an administrator to invite you."
+msgstr ""
+
+#: apps/web/src/connect/authErrors.ts
 msgid "Please enter a valid email address."
 msgstr ""
 
@@ -22163,6 +22171,22 @@ msgid "Request failed ({code})."
 msgstr ""
 
 #: apps/web/src/connect/authErrors.ts
+msgid "Single sign-on could not be verified. Try again or ask an administrator."
+msgstr ""
+
+#: apps/web/src/connect/authErrors.ts
+msgid "Single sign-on failed. Try again or sign in with your password."
+msgstr ""
+
+#: apps/web/src/connect/authErrors.ts
+msgid "Single sign-on is temporarily unavailable. Try again or sign in with your password."
+msgstr ""
+
+#: apps/web/src/connect/authErrors.ts
+msgid "Single sign-on was cancelled."
+msgstr ""
+
+#: apps/web/src/connect/authErrors.ts
 msgid "Start setting up two-factor authentication again to get a new key."
 msgstr ""
 
@@ -22172,6 +22196,10 @@ msgstr ""
 
 #: apps/web/src/connect/authErrors.ts
 msgid "The server did not confirm the sign-out, so this browser may still be signed in to it. When the server can be reached, choose Refresh and sign out again."
+msgstr ""
+
+#: apps/web/src/connect/authErrors.ts
+msgid "This account has been disabled. Ask an administrator for help."
 msgstr ""
 
 #: apps/web/src/connect/authErrors.ts
@@ -22219,7 +22247,15 @@ msgid "You are signed in with a different email address than this invitation."
 msgstr ""
 
 #: apps/web/src/connect/authErrors.ts
+msgid "Your identity provider did not verify your email address, so single sign-on could not link your account."
+msgstr ""
+
+#: apps/web/src/connect/authErrors.ts
 msgid "Your sign-in expired. Enter your email address and password again."
+msgstr ""
+
+#: apps/web/src/connect/authErrors.ts
+msgid "Your single sign-on session expired. Try signing in again."
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
