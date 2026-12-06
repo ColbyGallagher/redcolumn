@@ -173,6 +173,8 @@ describe('OIDC unit helpers', () => {
     assert.equal(sanitizeReturnTo('https://evil.example/phish'), '/');
     assert.equal(sanitizeReturnTo('//evil.example/phish'), '/');
     assert.equal(sanitizeReturnTo('/\\evil.example'), '/');
+    assert.equal(sanitizeReturnTo('/a/..//evil.example'), '/');
+    assert.equal(sanitizeReturnTo('/.//evil.example'), '/');
     assert.equal(sanitizeReturnTo('javascript:alert(1)'), '/');
     assert.equal(sanitizeReturnTo('/ok\r\nSet-Cookie: bad=1'), '/');
     assert.equal(sanitizeReturnTo(undefined), '/');
@@ -337,6 +339,64 @@ describe('OidcClient JWT verification & JWKS refresh', () => {
     ];
 
     for (const token of badTokens) {
+      await assert.rejects(
+        () => client.verifyIdToken(token, { expectedNonce: 'expected-nonce' }),
+        (err: unknown) => err instanceof OidcError && err.code === 'invalid_token',
+      );
+    }
+
+    // Tampered payload on a validly signed token must fail signature verification
+    const goodToken = signJwt({ alg: 'RS256', kid: 'rsa-1' }, validClaims, rsa1.privateKey);
+    const [hdr, , sig] = goodToken.split('.');
+    const tamperedPayload = Buffer.from(JSON.stringify({ ...validClaims, sub: 'admin-override' }), 'utf8').toString('base64url');
+    await assert.rejects(
+      () => client.verifyIdToken(`${hdr}.${tamperedPayload}.${sig}`, { expectedNonce: 'expected-nonce' }),
+      (err: unknown) => err instanceof OidcError && err.code === 'invalid_token',
+    );
+
+    // Unsupported crit header must be rejected
+    const critToken = signJwt({ alg: 'RS256', kid: 'rsa-1', crit: ['exp'] }, validClaims, rsa1.privateKey);
+    await assert.rejects(
+      () => client.verifyIdToken(critToken, { expectedNonce: 'expected-nonce' }),
+      (err: unknown) => err instanceof OidcError && err.code === 'invalid_token',
+    );
+
+    // Single-element array aud without azp is allowed per OIDC Core §3.1.3.7
+    const singleAudToken = signJwt(
+      { alg: 'RS256', kid: 'rsa-1' },
+      { ...validClaims, aud: ['redcolumn-web'], email: 'ada@northbridge.example', email_verified: 'true' },
+      rsa1.privateKey,
+    );
+    const verifiedSingle = await client.verifyIdToken(singleAudToken, { expectedNonce: 'expected-nonce' });
+    assert.equal(verifiedSingle.sub, 'user-1');
+    // String "true" is NOT treated as verified boolean true
+    assert.equal(verifiedSingle.emailVerified, false);
+  });
+
+  it('rejects non-signature JWKs (use=enc, key_ops=encrypt) and EC curve mismatches', async () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const validClaims = {
+      iss: issuer,
+      sub: 'user-1',
+      aud: 'redcolumn-web',
+      exp: nowSec + 300,
+      iat: nowSec,
+      nonce: 'expected-nonce',
+    };
+
+    const encUseKey = { ...rsa1Jwk, kid: 'enc-use', use: 'enc' };
+    const encOpsKey = { ...rsa1Jwk, kid: 'enc-ops', use: undefined, key_ops: ['encrypt'] };
+    const p384 = generateKeyPairSync('ec', { namedCurve: 'P-384' });
+    const p384Jwk = { ...p384.publicKey.export({ format: 'jwk' }), kid: 'ec-384', use: 'sig' };
+
+    const client = makeClient({ keys: () => [encUseKey, encOpsKey, p384Jwk, rsa1Jwk] });
+
+    const encUseToken = signJwt({ alg: 'RS256', kid: 'enc-use' }, validClaims, rsa1.privateKey);
+    const encOpsToken = signJwt({ alg: 'RS256', kid: 'enc-ops' }, validClaims, rsa1.privateKey);
+    const curveMismatchToken = signJwt({ alg: 'ES256', kid: 'ec-384' }, validClaims, p384.privateKey);
+    const ktyMismatchToken = signJwt({ alg: 'ES256', kid: 'rsa-1' }, validClaims, ec1.privateKey);
+
+    for (const token of [encUseToken, encOpsToken, curveMismatchToken, ktyMismatchToken]) {
       await assert.rejects(
         () => client.verifyIdToken(token, { expectedNonce: 'expected-nonce' }),
         (err: unknown) => err instanceof OidcError && err.code === 'invalid_token',

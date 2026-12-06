@@ -93,6 +93,7 @@ export function sanitizeReturnTo(raw: unknown): string {
   try {
     const resolved = new URL(trimmed, 'https://redcolumn.invalid');
     if (resolved.origin !== 'https://redcolumn.invalid') return '/';
+    if (!resolved.pathname.startsWith('/') || resolved.pathname.startsWith('//')) return '/';
     return `${resolved.pathname}${resolved.search}${resolved.hash}`;
   } catch {
     return '/';
@@ -261,6 +262,58 @@ export interface VerifiedIdToken {
 
 type FetchLike = typeof fetch;
 
+const MAX_OIDC_JSON_BYTES = 256 * 1024;
+
+async function readBoundedJson(res: Response, errorCode: OidcError['code'], label: string): Promise<unknown> {
+  const contentLength = res.headers?.get?.('content-length');
+  if (contentLength !== null && contentLength !== undefined) {
+    const parsedLength = Number(contentLength);
+    if (Number.isFinite(parsedLength) && parsedLength > MAX_OIDC_JSON_BYTES) {
+      throw new OidcError(errorCode, `${label} response exceeded ${MAX_OIDC_JSON_BYTES} bytes`);
+    }
+  }
+
+  let text: string;
+  if (res.body && typeof res.body.getReader === 'function') {
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          total += value.byteLength;
+          if (total > MAX_OIDC_JSON_BYTES) {
+            await reader.cancel().catch(() => {});
+            throw new OidcError(errorCode, `${label} response exceeded ${MAX_OIDC_JSON_BYTES} bytes`);
+          }
+          chunks.push(value);
+        }
+      }
+    } catch (err) {
+      if (err instanceof OidcError) throw err;
+      throw new OidcError(errorCode, `Failed to read ${label} response`);
+    }
+    text = Buffer.concat(chunks, total).toString('utf8');
+  } else {
+    try {
+      text = await res.text();
+    } catch {
+      throw new OidcError(errorCode, `Failed to read ${label} response`);
+    }
+    if (Buffer.byteLength(text, 'utf8') > MAX_OIDC_JSON_BYTES) {
+      throw new OidcError(errorCode, `${label} response exceeded ${MAX_OIDC_JSON_BYTES} bytes`);
+    }
+  }
+
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new OidcError(errorCode, `${label} response is not valid JSON`);
+  }
+}
+
 function validateEndpointUrl(raw: unknown, allowLocalHttp: boolean, fieldName: string): string {
   if (typeof raw !== 'string' || raw.trim() === '') {
     throw new OidcError('discovery_failed', `OIDC discovery metadata missing ${fieldName}`);
@@ -270,6 +323,9 @@ function validateEndpointUrl(raw: unknown, allowLocalHttp: boolean, fieldName: s
     parsed = new URL(raw);
   } catch {
     throw new OidcError('discovery_failed', `OIDC discovery ${fieldName} is not a valid URL`);
+  }
+  if (parsed.username || parsed.password || parsed.hash) {
+    throw new OidcError('discovery_failed', `OIDC discovery ${fieldName} must not include credentials or fragment`);
   }
   const isHttps = parsed.protocol === 'https:';
   const isLocalHttp = allowLocalHttp && parsed.protocol === 'http:' && isLoopbackHostname(parsed.hostname);
@@ -347,8 +403,17 @@ interface JwkEntry {
   kid?: string;
   kty?: string;
   use?: string;
+  key_ops?: unknown;
+  crv?: string;
   alg?: string;
   [key: string]: unknown;
+}
+
+function jwkMatchesCurveForAlg(key: JwkEntry, alg: AllowedJwsAlg): boolean {
+  if (alg === 'ES256') return key.crv === 'P-256';
+  if (alg === 'ES384') return key.crv === 'P-384';
+  if (alg === 'EdDSA') return key.crv === 'Ed25519' || key.crv === 'Ed448';
+  return true;
 }
 
 export interface VerifyIdTokenOptions {
@@ -405,6 +470,7 @@ export class OidcClient {
       res = await this.fetchImpl(discoveryUrl, {
         method: 'GET',
         headers: { accept: 'application/json' },
+        redirect: 'error',
         signal: AbortSignal.timeout(this.fetchTimeoutMs),
       });
     } catch (err) {
@@ -418,12 +484,7 @@ export class OidcClient {
       throw new OidcError('discovery_failed', `OIDC discovery endpoint returned HTTP ${res.status}`);
     }
 
-    let raw: unknown;
-    try {
-      raw = await res.json();
-    } catch {
-      throw new OidcError('discovery_failed', 'OIDC discovery response is not valid JSON');
-    }
+    const raw = await readBoundedJson(res, 'discovery_failed', 'OIDC discovery');
 
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
       throw new OidcError('discovery_failed', 'OIDC discovery response must be a JSON object');
@@ -515,6 +576,7 @@ export class OidcClient {
         method: 'POST',
         headers,
         body: params.toString(),
+        redirect: 'error',
         signal: AbortSignal.timeout(this.fetchTimeoutMs),
       });
     } catch (err) {
@@ -528,12 +590,7 @@ export class OidcClient {
       throw new OidcError('token_exchange_failed', `Token endpoint returned HTTP ${res.status}`);
     }
 
-    let raw: unknown;
-    try {
-      raw = await res.json();
-    } catch {
-      throw new OidcError('token_exchange_failed', 'Token endpoint returned invalid JSON');
-    }
+    const raw = await readBoundedJson(res, 'token_exchange_failed', 'Token endpoint');
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
       throw new OidcError('token_exchange_failed', 'Token endpoint response must be a JSON object');
     }
@@ -551,6 +608,7 @@ export class OidcClient {
       res = await this.fetchImpl(jwksUri, {
         method: 'GET',
         headers: { accept: 'application/json' },
+        redirect: 'error',
         signal: AbortSignal.timeout(this.fetchTimeoutMs),
       });
     } catch (err) {
@@ -562,12 +620,7 @@ export class OidcClient {
     if (!res.ok) {
       throw new OidcError('jwks_failed', `JWKS endpoint returned HTTP ${res.status}`);
     }
-    let raw: unknown;
-    try {
-      raw = await res.json();
-    } catch {
-      throw new OidcError('jwks_failed', 'JWKS response is not valid JSON');
-    }
+    const raw = await readBoundedJson(res, 'jwks_failed', 'JWKS');
     if (!raw || typeof raw !== 'object' || !Array.isArray((raw as { keys?: unknown }).keys)) {
       throw new OidcError('jwks_failed', 'JWKS response missing keys array');
     }
@@ -585,6 +638,8 @@ export class OidcClient {
       (key) =>
         key.kty === expectedKty &&
         (key.use === undefined || key.use === 'sig') &&
+        (key.key_ops === undefined || (Array.isArray(key.key_ops) && key.key_ops.includes('verify'))) &&
+        jwkMatchesCurveForAlg(key, alg) &&
         (key.alg === undefined || key.alg === alg),
     );
     if (kid !== undefined) {
@@ -637,6 +692,9 @@ export class OidcClient {
     const claims = decodeJwtJson(payloadB64, 'payload');
     const signature = decodeBase64UrlSegment(sigB64);
 
+    if (header.crit !== undefined) {
+      throw new OidcError('invalid_token', 'Unsupported critical JWS header extensions');
+    }
     const alg = header.alg;
     if (typeof alg !== 'string' || !ALLOWED_JWS_ALG_SET.has(alg)) {
       throw new OidcError('invalid_token', `Disallowed or unsupported ID token alg "${String(alg)}"`);
@@ -681,8 +739,12 @@ export class OidcClient {
       if (!aud.includes(this.config.clientId)) {
         throw new OidcError('invalid_token', 'ID token audience does not include client_id');
       }
-      if (claims.azp !== this.config.clientId) {
-        throw new OidcError('invalid_token', 'ID token with array aud must set azp to client_id');
+      if (aud.length > 1) {
+        if (claims.azp !== this.config.clientId) {
+          throw new OidcError('invalid_token', 'ID token with multi-value aud must set azp to client_id');
+        }
+      } else if (claims.azp !== undefined && claims.azp !== this.config.clientId) {
+        throw new OidcError('invalid_token', 'ID token authorized party mismatch');
       }
     } else {
       throw new OidcError('invalid_token', 'ID token missing aud claim');
