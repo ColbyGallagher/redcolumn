@@ -2555,7 +2555,7 @@ test('Pick Line: hover, 3-step Tab cycling, type promotion, scale check, and are
     h.tools.setPickAs('line');
 
     // First hover loads the snap index asynchronously.
-    move(h.tools, [40, 1]);
+    h.tools.hover([40, 1], 0);
     await settle();
     assert.equal(h.tools.getState().pickMode, 'single');
 
