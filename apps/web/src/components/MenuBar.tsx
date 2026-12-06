@@ -376,6 +376,7 @@ export function MenuBar({ commands, author, onAuthorChange, recents, profiles, a
               <Cmd id="file.fromCamera" />
             </Submenu>
             <Cmd id="file.combine" />
+            <Cmd id="file.stapler" />
             <Sep />
             <Cmd id="file.close" />
             <Cmd id="file.closeAll" />

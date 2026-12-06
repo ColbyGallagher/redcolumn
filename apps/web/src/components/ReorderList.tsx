@@ -36,7 +36,19 @@ export function useReorderList<T>(initial: () => T[]) {
   const click = (id: number, mods: { range: boolean; toggle: boolean }) => {
     if (!drag.wasDrag()) setSelection(clickSelect(rows.map((r) => r.id), selection, id, mods));
   };
-  const add = (items: T[]) => setRows([...rows, ...items.map((item) => ({ id: nextId.current++, item }))]);
+  const add = (items: T[]) => setRows((prev) => [...prev, ...items.map((item) => ({ id: nextId.current++, item }))]);
+  const sort = (order: (items: T[]) => T[]) => {
+    drag.slide();
+    setRows((prev) => {
+      const byItem = new Map<T, Row<T>[]>();
+      for (const row of prev) {
+        const bucket = byItem.get(row.item) ?? [];
+        bucket.push(row);
+        byItem.set(row.item, bucket);
+      }
+      return order(prev.map((r) => r.item)).map((item) => byItem.get(item)?.shift() ?? { id: nextId.current++, item });
+    });
+  };
   const move = (by: -1 | 1) => {
     moved.current = by;
     drag.slide();
@@ -70,7 +82,7 @@ export function useReorderList<T>(initial: () => T[]) {
     drag.finishSlide();
   }, [rows]);
 
-  return { items: rows.map((row) => row.item), rows, list, drag, picked, hasSelection: selection.ids.size > 0, click, add, move, remove };
+  return { items: rows.map((row) => row.item), rows, list, drag, picked, hasSelection: selection.ids.size > 0, click, add, sort, move, remove };
 }
 
 type ReorderState<T> = ReturnType<typeof useReorderList<T>>;

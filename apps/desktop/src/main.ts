@@ -13,7 +13,8 @@ import { DesktopAuth } from './auth';
 import { GraphBroker, type GraphRequest } from './graph';
 import { FolderStore } from './folderDrive';
 import { checkFill, checkLive, checkSheets, checkTable, fillWorkbook, loadExcelLinks, readSource, readWorkbookNow, writeWorkbook } from './excel';
-import { PathAllowlist } from './allowlist';
+import { COMBINABLE_EXTENSIONS, PathAllowlist } from './allowlist';
+import { OutputDirAllowlist, scanStaplerFolder, statStaplerFiles, writeStaplerOutput, type StaplerOutputTarget } from './stapler';
 import { NATIVE_OPEN_SAVE, PRINT_MODE } from './capabilities';
 import { DEV_ORIGIN, isDev } from './dev';
 import { openIntoWindow } from './open-file';
@@ -296,6 +297,59 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   handle('folder:remove-session', async (id) => {
     await shell.trashItem(await folders.sessionFolderToRemove(str(id)));
     await saveFolders();
+  });
+
+  // Stapler / Combine: pick files or folders, pick an output folder, and write output PDFs without exposing paths.
+  const staplerOutputDirs = new OutputDirAllowlist();
+  handle('stapler:pick-files', async () => {
+    const win = mainWindow;
+    const options: Electron.OpenDialogOptions = {
+      title: t('Add Files'),
+      defaultPath: startDir(),
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: t('PDF, pictures and drawings'), extensions: COMBINABLE_EXTENSIONS }],
+    };
+    const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+    if (result.canceled || !result.filePaths.length) return null;
+    rememberDir(result.filePaths[0]!);
+    return statStaplerFiles(allowlist, result.filePaths);
+  });
+  handle('stapler:pick-folder', async (includeSubfolders) => {
+    const win = mainWindow;
+    const options: Electron.OpenDialogOptions = {
+      title: t('Add Files from Folder'),
+      defaultPath: startDir(),
+      properties: ['openDirectory'],
+    };
+    const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+    if (result.canceled || !result.filePaths[0]) return null;
+    rememberDir(result.filePaths[0], true);
+    return scanStaplerFolder(allowlist, result.filePaths[0], includeSubfolders === true);
+  });
+  handle('stapler:pick-output-dir', async () => {
+    const win = mainWindow;
+    const options: Electron.OpenDialogOptions = {
+      title: t('Choose output folder'),
+      defaultPath: startDir(),
+      properties: ['openDirectory', 'createDirectory'],
+    };
+    const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+    if (result.canceled || !result.filePaths[0]) return null;
+    rememberDir(result.filePaths[0], true);
+    return { token: staplerOutputDirs.add(result.filePaths[0]), name: path.basename(result.filePaths[0]) };
+  });
+  handle('stapler:write-output', async (rawTarget, fileName, data) => {
+    if (!rawTarget || typeof rawTarget !== 'object') throw new Error('That request is not allowed.');
+    const tObj = rawTarget as { kind?: unknown; sourceToken?: unknown; dirToken?: unknown };
+    let target: StaplerOutputTarget;
+    if (tObj.kind === 'source' && typeof tObj.sourceToken === 'string') {
+      target = { kind: 'source', sourceToken: tObj.sourceToken };
+    } else if (tObj.kind === 'dir' && typeof tObj.dirToken === 'string') {
+      target = { kind: 'dir', dirToken: tObj.dirToken };
+    } else {
+      throw new Error('That request is not allowed.');
+    }
+    return writeStaplerOutput(allowlist, staplerOutputDirs, target, str(fileName), bytes(data));
   });
 
   // Sync to Excel on this computer: Windows only, since it drives Excel through COM. The page gets IDs, never paths.

@@ -58,6 +58,7 @@ export interface CommandActions {
   newFromTemplate: () => void;
   fromCamera: () => void;
   combine: () => void;
+  stapler: () => void;
   close: () => void;
   closeAll: () => void;
   reopenClosedTab: () => void;
@@ -451,6 +452,7 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('file.newFromTemplate', 'File', msg('New PDF from Template…'), a.newFromTemplate, s.templateCount > 0),
     cmd('file.open', 'File', msg('Open…'), a.open),
     cmd('file.combine', 'File', msg('Combine…'), a.combine),
+    cmd('file.stapler', 'File', msg('Stapler…'), a.stapler),
     cmd('file.close', 'File', msg('Close'), a.close, doc || !!s.viewInFront || !!s.modelOpen),
     cmd('file.closeAll', 'File', msg('Close All'), a.closeAll, doc || !!s.viewInFront || !!s.modelOpen),
     cmd('tab.reopenClosed', 'File', msg('Reopen Closed Tab'), a.reopenClosedTab, !!s.hasClosedTabs),

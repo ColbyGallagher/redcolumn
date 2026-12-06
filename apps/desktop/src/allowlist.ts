@@ -62,13 +62,20 @@ export const DRAWING_EXTENSIONS = ['dwg', 'dxf'];
 /** 3D models the app views (IFC). It reads them and never writes them. */
 export const MODEL_EXTENSIONS = ['ifc'];
 
+/** The kinds of file Stapler / Combine accepts (PDF, pictures and CAD drawings — not 3D models). */
+export const COMBINABLE_EXTENSIONS = ['pdf', 'png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp', ...DRAWING_EXTENSIONS];
+
 /** The kinds of file the app opens. A path from a drop must be one of these. */
-export const OPENABLE_EXTENSIONS = ['pdf', 'png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp', ...DRAWING_EXTENSIONS, ...MODEL_EXTENSIONS];
+export const OPENABLE_EXTENSIONS = [...COMBINABLE_EXTENSIONS, ...MODEL_EXTENSIONS];
 
 const extOf = (filePath: string) => path.extname(filePath).slice(1).toLowerCase();
 
 export function isOpenable(filePath: string): boolean {
   return OPENABLE_EXTENSIONS.includes(extOf(filePath));
+}
+
+export function isCombinable(filePath: string): boolean {
+  return COMBINABLE_EXTENSIONS.includes(extOf(filePath));
 }
 
 /** False for source drawings and models: a DWG, DXF or IFC is never overwritten, whatever the renderer asks. */

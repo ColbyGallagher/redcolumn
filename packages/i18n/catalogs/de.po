@@ -634,6 +634,10 @@ msgid "Deleting the field"
 msgstr "Feld wird gelöscht"
 
 #: apps/web/src/App.tsx
+msgid "Desktop file access is not available."
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Dimension Text"
 msgstr "Bemaßungstext"
 
@@ -3713,6 +3717,10 @@ msgid "Sponsor"
 msgstr "Unterstützen"
 
 #: apps/web/src/commands/appCommands.ts
+msgid "Stapler…"
+msgstr ""
+
+#: apps/web/src/commands/appCommands.ts
 msgid "Start a polylength or area first"
 msgstr "Beginnen Sie zuerst eine Polylänge oder Fläche"
 
@@ -4032,7 +4040,7 @@ msgstr "Passt das ausgewählte Bild an. Rückgängig stellt es wieder her."
 msgid "Applies to the {count} selected pictures; the first is shown."
 msgstr "Gilt für die {count} ausgewählten Bilder; das erste wird angezeigt."
 
-#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
 msgid "Cancel"
 msgstr "Abbrechen"
 
@@ -4708,7 +4716,7 @@ msgstr "Eingabe {name}"
 msgid "Inputs: {name}"
 msgstr "Eingaben: {name}"
 
-#: apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/sessions/SessionDialogs.tsx
+#: apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/sessions/SessionDialogs.tsx
 msgid "OK"
 msgstr "OK"
 
@@ -6243,12 +6251,32 @@ msgid "✓ Formula is valid. Draw a markup to preview its result."
 msgstr "✓ Die Formel ist gültig. Zeichnen Sie eine Markierung, um ihr Ergebnis zu sehen."
 
 #: apps/web/src/components/CombineDialog.tsx
-msgid "Add PDFs or pictures to combine."
-msgstr "Fügen Sie PDFs oder Bilder zum Kombinieren hinzu."
+msgid "Add Folder…"
+msgstr ""
+
+#: apps/web/src/components/CombineDialog.tsx
+msgid "Add PDFs, pictures, or drawings to combine."
+msgstr ""
+
+#: apps/web/src/components/CombineDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx
+msgid "Browse…"
+msgstr "Durchsuchen…"
 
 #: apps/web/src/components/CombineDialog.tsx
 msgid "Combine"
 msgstr "Kombinieren"
+
+#: apps/web/src/components/CombineDialog.tsx
+msgid "Create File"
+msgstr ""
+
+#: apps/web/src/components/CombineDialog.tsx
+msgid "Date modified (newest)"
+msgstr ""
+
+#: apps/web/src/components/CombineDialog.tsx
+msgid "Date modified (oldest)"
+msgstr ""
 
 #: apps/web/src/components/CombineDialog.tsx
 msgid "Documents to combine"
@@ -6259,8 +6287,64 @@ msgid "File name"
 msgstr "Dateiname"
 
 #: apps/web/src/components/CombineDialog.tsx
+msgid "File type"
+msgstr ""
+
+#: apps/web/src/components/CombineDialog.tsx
+msgid "Include subfolders when adding a folder"
+msgstr ""
+
+#: apps/web/src/components/CombineDialog.tsx
+msgid "Name (A–Z)"
+msgstr ""
+
+#: apps/web/src/components/CombineDialog.tsx
+msgid "Name (Z–A)"
+msgstr ""
+
+#: apps/web/src/components/CombineDialog.tsx
+msgid "One Output File"
+msgstr ""
+
+#: apps/web/src/components/CombineDialog.tsx
+msgid "One Output File Per Document"
+msgstr ""
+
+#: apps/web/src/components/CombineDialog.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/Ribbon.tsx
+msgid "Output"
+msgstr "Ausgabe"
+
+#: apps/web/src/components/CombineDialog.tsx
+msgid "Output folder"
+msgstr ""
+
+#: apps/web/src/components/CombineDialog.tsx
 msgid "Pages are joined in this order into a new PDF. The originals are not changed."
 msgstr "Die Seiten werden in dieser Reihenfolge zu einer neuen PDF verbunden. Die Originale werden nicht geändert."
+
+#: apps/web/src/components/CombineDialog.tsx
+msgid "Pick Custom Folder"
+msgstr ""
+
+#: apps/web/src/components/CombineDialog.tsx
+msgid "Sort files"
+msgstr ""
+
+#: apps/web/src/components/CombineDialog.tsx
+msgid "Sort…"
+msgstr ""
+
+#: apps/web/src/components/CombineDialog.tsx
+msgid "Stapler Queue…"
+msgstr ""
+
+#: apps/web/src/components/CombineDialog.tsx
+msgid "Stapler Wizard"
+msgstr ""
+
+#: apps/web/src/components/CombineDialog.tsx
+msgid "Use source file folder"
+msgstr ""
 
 #: apps/web/src/components/CombineDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx
 msgid "from disk"
@@ -6405,10 +6489,6 @@ msgstr ""
 #: apps/web/src/components/CompareDialog.tsx
 msgid "Browse for old revision"
 msgstr ""
-
-#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx
-msgid "Browse…"
-msgstr "Durchsuchen…"
 
 #: apps/web/src/components/CompareDialog.tsx
 msgid "Bulk: every sheet of one set against the same sheet in another"
@@ -7813,10 +7893,6 @@ msgstr "Keine Dokumente in der Bibliothek."
 #: apps/web/src/components/ExportDialog.tsx
 msgid "No files. Use Add to choose documents."
 msgstr "Keine Dateien. Wählen Sie mit Hinzufügen Dokumente aus."
-
-#: apps/web/src/components/ExportDialog.tsx apps/web/src/components/Ribbon.tsx
-msgid "Output"
-msgstr "Ausgabe"
 
 #: apps/web/src/components/ExportDialog.tsx
 msgid "Page range for {name}"
@@ -18412,6 +18488,50 @@ msgstr "Auswahl für {label}"
 msgid "{text} (drag to move)"
 msgstr "{text} (zum Verschieben ziehen)"
 
+#: apps/web/src/components/StaplerDialog.tsx
+msgid "Add File…"
+msgstr ""
+
+#: apps/web/src/components/StaplerDialog.tsx
+msgid "Add files to create PDF conversion or combine jobs."
+msgstr ""
+
+#: apps/web/src/components/StaplerDialog.tsx
+msgid "Combine Wizard…"
+msgstr ""
+
+#: apps/web/src/components/StaplerDialog.tsx
+msgid "Convert or combine queued source files into PDFs and open them in redcolumn."
+msgstr ""
+
+#: apps/web/src/components/StaplerDialog.tsx
+msgid "Delete File"
+msgstr ""
+
+#: apps/web/src/components/StaplerDialog.tsx
+msgid "Open in tab"
+msgstr ""
+
+#: apps/web/src/components/StaplerDialog.tsx
+msgid "Output Folder…"
+msgstr ""
+
+#: apps/web/src/components/StaplerDialog.tsx
+msgid "Source folder"
+msgstr ""
+
+#: apps/web/src/components/StaplerDialog.tsx
+msgid "Staple"
+msgstr ""
+
+#: apps/web/src/components/StaplerDialog.tsx
+msgid "Stapler"
+msgstr ""
+
+#: apps/web/src/components/StaplerDialog.tsx
+msgid "Stapler jobs"
+msgstr ""
+
 #: apps/web/src/components/StartScreen.tsx
 msgid "Blank, title block or template · Ctrl+N"
 msgstr "Leer, Schriftfeld oder Vorlage · Ctrl+N"
@@ -21775,8 +21895,20 @@ msgid "You are signed in with a different email address than this invitation."
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
+msgid "Add Files"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Add Files from Folder"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
 msgid "Choose a shared folder for the Live Session"
 msgstr "Geteilten Ordner für die Live-Sitzung wählen"
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Choose output folder"
+msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
 msgid "Choose the card’s PKCS#11 driver"
@@ -21817,6 +21949,10 @@ msgstr "Einen Projektordner öffnen"
 #: apps/web/src/desktop/mainStrings.ts apps/web/src/storage/diskHandles.ts
 msgid "PDF and pictures"
 msgstr "PDF und Bilder"
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "PDF, pictures and drawings"
+msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
 msgid "PDF, pictures, drawings and models"

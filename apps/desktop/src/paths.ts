@@ -163,6 +163,10 @@ export function registerPathIpc(allowlist: PathAllowlist, launchesFor: (contents
     if (!fromApp(event)) return [];
     return launchesFor(event.sender)?.takeLinks() ?? [];
   });
+  ipcMain.handle('launch:take-stapler', (event) => {
+    if (!fromApp(event)) return [];
+    return launchesFor(event.sender)?.takeStapler() ?? [];
+  });
 }
 
 /** True when nothing is at the path any more (or something other than a file is). */
