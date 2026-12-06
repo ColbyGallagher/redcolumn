@@ -287,6 +287,7 @@ import { droppedPdfs, forgetHandle, handleOf, hasFileLocation, pickFilesToOpen, 
 import { desktop, type UpdateState } from './desktop/host';
 import { managedPolicy } from './desktop/policy';
 import { hostDocumentId } from './desktop/embedHost';
+import { createLeaveGuard, settleBeforeLeaving as settleLeaving } from './leaveApp';
 import { fileLocationToken, movedFiles, tokenOf } from './desktop/tokens';
 import { SessionFolderDrive } from './studio/drive/folder';
 import { confirmAssistant } from './desktop/assistantConfirm';
@@ -5159,43 +5160,32 @@ export function App() {
    * changes, showing it first, then saves Live Sessions on this device. False when the person
    * cancels or a session could not be saved, and the app keeps running.
    */
-  const settleBeforeLeaving = useCallback(async () => {
-    for (const pane of ['a', 'b'] as const) {
-      for (const t of [...(pane === 'b' ? tabsBRef.current : tabsARef.current)]) {
-        if (studioDocOf(t.file.id) || !hasUnsavedChanges(t)) continue;
-        activateTab(pane, t);
-        if (!(await settleUnsaved(pane, t.file.id))) return false;
-      }
-    }
-    try {
-      await Promise.all(sessionsRef.current.map((s) => s.saveLocally?.()));
-    } catch {
-      setError(msg('Session changes could not be saved on this device. Keep redcolumn open and retry sync before closing or restarting.'));
-      return false;
-    }
-    return true;
-  }, [activateTab, settleUnsaved]);
+  const settleBeforeLeaving = useCallback(
+    () =>
+      settleLeaving({
+        unsaved: () =>
+          (['a', 'b'] as const).flatMap((pane) =>
+            (pane === 'b' ? tabsBRef.current : tabsARef.current)
+              .filter((t) => !studioDocOf(t.file.id) && hasUnsavedChanges(t))
+              .map((t) => ({ pane, t })),
+          ),
+        show: ({ pane, t }) => activateTab(pane, t),
+        settle: ({ pane, t }) => settleUnsaved(pane, t.file.id),
+        saveSessions: () => Promise.all(sessionsRef.current.map((s) => s.saveLocally?.())),
+        sessionsNotSaved: () => setError(msg('Session changes could not be saved on this device. Keep redcolumn open and retry sync before closing or restarting.')),
+      }),
+    [activateTab, settleUnsaved],
+  );
 
   /**
    * Leaves the app (the desktop window closing, or Restart Now) once `settleBeforeLeaving` allows it.
    * One guard covers both, so a close request while Restart Now is asking (or the reverse) does not
    * ask about the same documents twice.
    */
-  const leaving = useRef(false);
-  const leaveApp = useCallback(
-    async (go: () => void, failed: (error: string) => string) => {
-      if (leaving.current) return;
-      leaving.current = true;
-      try {
-        if (await settleBeforeLeaving()) go();
-      } catch (e) {
-        setError(failed(e instanceof Error ? e.message : String(e)));
-      } finally {
-        leaving.current = false;
-      }
-    },
-    [settleBeforeLeaving],
-  );
+  const settleBeforeLeavingRef = useRef(settleBeforeLeaving);
+  settleBeforeLeavingRef.current = settleBeforeLeaving;
+  const leaveGuard = useRef(createLeaveGuard(() => settleBeforeLeavingRef.current(), (m) => setError(m)));
+  const leaveApp = useCallback((go: () => void, failed: (error: string) => string) => leaveGuard.current(go, failed), []);
 
   /**
    * Restarts the app (Preferences › Language), after the same questions closing the window asks
