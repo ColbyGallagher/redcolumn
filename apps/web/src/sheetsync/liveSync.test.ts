@@ -183,3 +183,67 @@ test('a sheet without an ID column links its first column, and an address that i
   ]);
   assert.deepEqual(liveOptions(plan.sheets[0]!, undefined).links, { col: 2, urls: [linkOf('m1'), '', linkOf('m3')] });
 });
+
+// Columns of the person's own, to the right of the table. The table is 6 columns wide: the hidden key and the 5 of COLUMNS.
+const WIDTH = COLUMNS.length + 1;
+/** The sheet as written, with a Cost column the person added beside it (Excel reads a formula's result). */
+const withCost = (sheets: readonly SheetSpec[], costs: number[]) =>
+  live(sheets, (rows) => {
+    rows[0]![WIDTH] = 'Cost';
+    costs.forEach((c, i) => (rows[i + 1]![WIDTH] = c));
+  });
+
+test('a sheet without columns of the person\u2019s own is written as before', async () => {
+  const first = await cycle({ kind: 'none' }, doc());
+  assert.equal(first.layout, null);
+  assert.equal((await cycle(live(first.sheets), doc())).layout, null);
+  assert.equal(liveOptions(first.sheets[0]!, 'ABC').own, undefined);
+});
+
+test('the person\u2019s own column is left alone: the sheet stays up to date, and the write keeps it', async () => {
+  const first = await cycle({ kind: 'none' }, doc());
+  const plan = await cycle(withCost(first.sheets, [10, 20, 30]), doc());
+  assert.deepEqual(plan.layout, { oldCols: WIDTH, deleteRows: [], keptRows: 3 });
+  assert.equal(plan.upToDate, true);
+  // A change in the document is written, and the write is told to keep the person's column.
+  const changed = doc();
+  changed.rows[0]!.cells[AT.comment - 1] = 'Kerb line moved';
+  const next = await cycle(withCost(first.sheets, [10, 20, 30]), changed);
+  assert.equal(next.upToDate, false);
+  assert.deepEqual(liveOptions(next.sheets[0]!, 'ABC', next.layout).own, { oldCols: WIDTH, deleteRows: [], keptRows: 3 });
+  // Only the table's columns are written.
+  assert.ok(next.sheets[0]!.table.every((r) => r.length <= WIDTH));
+});
+
+test('a markup removed from the document takes its whole row with it, so the person\u2019s cells stay beside the right markups', async () => {
+  const first = await cycle({ kind: 'none' }, doc());
+  const gone = doc();
+  gone.rows.splice(1, 1);
+  const plan = await cycle(withCost(first.sheets, [10, 20, 30]), gone);
+  // m2 is on sheet row 3 (row 1 is the header).
+  assert.deepEqual(plan.layout, { oldCols: WIDTH, deleteRows: [3], keptRows: 2 });
+  assert.deepEqual(plan.sheets[0]!.table.slice(1).map((r) => r[AT.key]), ['m1', 'm3']);
+  assert.equal(plan.upToDate, false);
+});
+
+test('a row added in Excel that is no markup is deleted, highest rows first; a new markup goes after the kept rows', async () => {
+  const first = await cycle({ kind: 'none' }, doc());
+  const read = live(first.sheets, (rows) => {
+    rows[0]![WIDTH] = 'Cost';
+    rows.push(['', '', 'Total', '', '', '', 60]);
+  });
+  const more = doc();
+  more.rows.push(row(4, 'Headwall'));
+  const plan = await cycle(read, more);
+  assert.deepEqual(plan.layout, { oldCols: WIDTH, deleteRows: [5], keptRows: 3 });
+  assert.deepEqual(plan.sheets[0]!.table.slice(1).map((r) => r[AT.key]), ['m1', 'm2', 'm3', 'm4']);
+});
+
+test('a column added to the table moves the person\u2019s columns along: the old width goes with the write', async () => {
+  const first = await cycle({ kind: 'none' }, doc());
+  const wider: SyncTable = { columns: [...COLUMNS, { key: 'layer', label: 'Layer', edit: 'editable', kind: 'text' }], rows: doc().rows.map((r) => ({ ...r, cells: [...r.cells, ''] })) };
+  const plan = await cycle(withCost(first.sheets, [10, 20, 30]), wider);
+  assert.deepEqual(plan.layout, { oldCols: WIDTH, deleteRows: [], keptRows: 3 });
+  assert.equal(plan.upToDate, false);
+  assert.equal(plan.sheets[0]!.table[0]!.length, WIDTH + 1);
+});

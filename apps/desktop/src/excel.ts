@@ -199,7 +199,7 @@ try {
     # further ones (such as the quantities), each replaced as a whole.
     $targets = @()
     if ($in.ContainsKey('extra')) { foreach ($e in @($in['extra'])) { if ($e['hidden']) { $targets += ,@{ sheet = $e['sheet']; cols = $e['cols']; rows = $e['rows']; hidden = $true } } } }
-    $targets += ,@{ sheet = $in['sheet']; cols = $in['cols']; rows = $in['rows']; hideKey = $in['hideKey']; validations = $in['validations']; links = $in['links'] }
+    $targets += ,@{ sheet = $in['sheet']; cols = $in['cols']; rows = $in['rows']; hideKey = $in['hideKey']; validations = $in['validations']; links = $in['links']; own = $in['own'] }
     if ($in.ContainsKey('extra')) { foreach ($e in @($in['extra'])) { if (-not $e['hidden']) { $targets += ,@{ sheet = $e['sheet']; cols = $e['cols']; rows = $e['rows'] } } } }
     if ($stale) { $targets = @(); $result = 'changed' }
     foreach ($t in $targets) {
@@ -207,9 +207,21 @@ try {
       foreach ($s in $book.Worksheets) { if ($s.Name -eq $t['sheet']) { $ws = $s; break } }
       if (-not $ws) { $ws = $book.Worksheets.Add([Type]::Missing, $book.Worksheets.Item($book.Worksheets.Count)); $ws.Name = $t['sheet'] }
       $rows = @($t['rows'])
+      $own = $t['own']
+      if ($own) {
+        # The person's own columns sit to the right of the table and are never written. Rows of gone
+        # markups are deleted whole, so their cells go with them, and the table is widened or narrowed
+        # at its right edge, so the person's columns move along rather than being written over.
+        foreach ($d in @($own['deleteRows'])) { [void]$ws.Rows.Item([int]$d).Delete() }
+        $was = [int]$own['oldCols']
+        $now = [int]$t['cols']
+        if ($now -gt $was) { [void]$ws.Range($ws.Cells(1, $was + 1), $ws.Cells(1, $now)).EntireColumn.Insert() }
+        elseif ($now -lt $was) { [void]$ws.Range($ws.Cells(1, $now + 1), $ws.Cells(1, $was)).EntireColumn.Delete() }
+      }
       $used = $ws.UsedRange
       $r = [Math]::Max([Math]::Max($rows.Count, $used.Row + $used.Rows.Count - 1), 1)
       $c = [Math]::Max([Math]::Max([int]$t['cols'], $used.Column + $used.Columns.Count - 1), 1)
+      if ($own) { $c = [Math]::Max([int]$t['cols'], 1) }
       $grid = New-Object 'object[,]' $r, $c
       for ($i = 0; $i -lt $rows.Count; $i++) {
         $row = @($rows[$i])
@@ -229,9 +241,29 @@ try {
         elseif ($v['type'] -eq 'date') { $rng.NumberFormat = 'yyyy-mm-dd'; [void]$rng.Validation.Add(4, 1, 7, '1') }
         elseif ($v['type'] -eq 'number') { [void]$rng.Validation.Add(2, 1, 1, '-1E+300', '1E+300') }
       }
-      # Each item number links to its markup. Rows move between writes, so the sheet's old links go first.
+      if ($own) {
+        $used = $ws.UsedRange
+        $lastCol = $used.Column + $used.Columns.Count - 1
+        # New markups' rows take the formulas of the person's columns from the row above them.
+        $kept = [int]$own['keptRows'] + 1
+        if ($kept -ge 2 -and $rows.Count -gt $kept) {
+          for ($j = $now + 1; $j -le $lastCol; $j++) {
+            if ($ws.Cells($kept, $j).HasFormula) { [void]$ws.Range($ws.Cells($kept, $j), $ws.Cells($rows.Count, $j)).FillDown() }
+          }
+        }
+        # The filter takes in the person's columns and the new rows, so sorting in Excel moves whole rows.
+        # Left alone while a filter is on: turning it off would show rows the person hid.
+        if ($ws.AutoFilterMode -and -not $ws.FilterMode) {
+          $f = $ws.AutoFilter.Range
+          if ($f.Columns.Count -lt $lastCol -or $f.Rows.Count -lt $rows.Count) {
+            $ws.AutoFilterMode = $false
+            [void]$ws.Range($ws.Cells(1, 1), $ws.Cells([Math]::Max($rows.Count, 2), $lastCol)).AutoFilter()
+          }
+        }
+      }
+      # Each item number links to its markup. Rows move between writes, so the table's old links go first.
       if ($t['links']) {
-        $ws.UsedRange.Hyperlinks.Delete()
+        $ws.Range($ws.Cells(1, 1), $ws.Cells($r, $c)).Hyperlinks.Delete()
         $col = [int]$t['links']['col']
         $urls = @($t['links']['urls'])
         for ($i = 0; $i -lt $urls.Count; $i++) {
@@ -370,6 +402,8 @@ export interface LiveOptions {
   hidden?: string[];
   /** A column whose cells link to their markups (1-based), and each data row's address ('' for none). */
   links?: { col: number; urls: string[] };
+  /** The sheet has columns of the person's own: see `own` in apps/web/src/desktop/host.ts. Written through Excel, never by replacing the file. */
+  own?: { oldCols: number; deleteRows: number[]; keptRows: number };
 }
 
 /** The options as the page sent them, or an error. A list's formula is a plain range on one of the workbook's own sheets, nothing else. */
@@ -377,7 +411,7 @@ export function checkLive(value: unknown): LiveOptions {
   if (value === undefined || value === null) return {};
   const bad = () => new Error('That table cannot be written to Excel.');
   if (typeof value !== 'object') throw bad();
-  const v = value as { stamp?: unknown; hideKey?: unknown; text?: unknown; validations?: unknown; hidden?: unknown; links?: unknown };
+  const v = value as { stamp?: unknown; hideKey?: unknown; text?: unknown; validations?: unknown; hidden?: unknown; links?: unknown; own?: unknown };
   const out: LiveOptions = {};
   if (v.stamp !== undefined) {
     if (typeof v.stamp !== 'string' || !/^[0-9A-F]{0,40}$/.test(v.stamp)) throw bad();
@@ -405,6 +439,14 @@ export function checkLive(value: unknown): LiveOptions {
     if (typeof col !== 'number' || !Number.isInteger(col) || col < 1 || col > MAX_COLS) throw bad();
     if (!Array.isArray(urls) || urls.length > MAX_ROWS || urls.some((u) => typeof u !== 'string' || (u !== '' && !LINK_URL.test(u)))) throw bad();
     out.links = { col, urls: urls as string[] };
+  }
+  if (v.own !== undefined) {
+    const { oldCols, deleteRows, keptRows } = (v.own ?? {}) as { oldCols?: unknown; deleteRows?: unknown; keptRows?: unknown };
+    const whole = (n: unknown, max: number): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= max;
+    if (!whole(oldCols, MAX_COLS) || oldCols < 1 || !whole(keptRows, MAX_ROWS)) throw bad();
+    // Rows of the sheet, below the header, highest first, so deleting one does not move the next.
+    if (!Array.isArray(deleteRows) || deleteRows.length > MAX_ROWS || deleteRows.some((r, i) => !whole(r, 1_048_576) || r < 2 || (i > 0 && r >= deleteRows[i - 1]))) throw bad();
+    out.own = { oldCols, deleteRows: deleteRows as number[], keptRows };
   }
   return out;
 }
@@ -462,7 +504,8 @@ export async function writeWorkbook(filePath: string, xlsx: Uint8Array, table: T
   const names = existing ? sheetNames(existing) : null;
   // Ours: new, or holding only the sheets this app writes (the main one and any extras).
   const mine = new Set([sheet, ...extra.map((e) => e.name)]);
-  const ours = existing === null || (names !== null && names.length > 0 && names.every((n) => mine.has(n)) && names.includes(sheet));
+  // A sheet with the person's own columns is always written through Excel, so their formulas stay.
+  const ours = !live.own && (existing === null || (names !== null && names.length > 0 && names.every((n) => mine.has(n)) && names.includes(sheet)));
   if (ours) {
     try {
       await deps.write(filePath, xlsx);
@@ -485,6 +528,7 @@ export async function writeWorkbook(filePath: string, xlsx: Uint8Array, table: T
     ...(live.hideKey ? { hideKey: true } : {}),
     ...(live.validations?.length ? { validations: live.validations } : {}),
     ...(live.links ? { links: live.links } : {}),
+    ...(live.own ? { own: live.own } : {}),
   });
   const answer = await deps.run(LIVE_SCRIPT, input);
   if (answer === 'ok') return 'live';

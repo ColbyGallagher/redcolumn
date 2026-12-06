@@ -48,6 +48,23 @@ export interface CyclePlan {
   sheets: SheetSpec[];
   /** Excel already holds exactly these sheets: nothing to write. */
   upToDate: boolean;
+  /** How the open workbook is rearranged before the table is written, when the sheet has columns of the person's own. Null when it has none. */
+  layout: Layout | null;
+}
+
+/**
+ * Columns the person added to the right of the table are theirs: the sync never writes them, so
+ * what they hold (formulas included) stays. Their cells stay beside the right markups because the
+ * sheet's rows are deleted rather than rewritten, and the table is widened or narrowed by inserting
+ * or deleting whole columns at its right edge.
+ */
+export interface Layout {
+  /** The table's width (hidden key column included) as it was written last. */
+  oldCols: number;
+  /** Sheet rows (1-based) to delete, highest first: rows of markups that are gone, and rows that are not the table's. */
+  deleteRows: number[];
+  /** How many of the table's rows are already in the sheet: they come first, and new markups follow them. */
+  keptRows: number;
 }
 
 export interface CycleOptions {
@@ -85,6 +102,16 @@ const norm = (rows: readonly (readonly (CellValue | TableCell)[])[]) => {
 
 /** The cells a sheet spec writes, dates as the serial numbers Excel holds. */
 const written = (spec: SheetSpec) => spec.table;
+
+const filled = (v: CellValue | undefined) => v !== null && v !== undefined && v !== '';
+
+/** Where the table was written last, when it was written by this document at the top-left of its sheet: only then are the person's own columns known. */
+function tableAt(book: ReadWorkbook, sheet: string, docId: string): { rows: readonly (readonly CellValue[])[]; cols: number } | null {
+  const snap = readSnapshot(book);
+  if (!snap || snap.docId !== docId || snap.headerRow !== 0 || snap.firstCol !== 0 || !snap.columns.length) return null;
+  const found = book.sheets.find((s) => s.name === sheet && s.state === 'visible');
+  return found ? { rows: found.rows, cols: snap.columns.length + 1 } : null;
+}
 
 /** Works out one cycle. `book` is what Excel has now (null when the workbook does not exist yet); `table` is the document. */
 export function planCycle(book: ReadWorkbook | null, table: SyncTable, opts: CycleOptions): CyclePlan {
@@ -129,12 +156,27 @@ export function planCycle(book: ReadWorkbook | null, table: SyncTable, opts: Cyc
   const sheets = buildSyncSheets({ columns: table.columns, rows }, { sheet: opts.sheet, docId: opts.docId, exportedAt: snap?.docId === opts.docId ? snap.exportedAt : opts.exportedAt, keep });
   const links = opts.linkOf ? rowLinks(table.columns, rows, opts.linkOf) : [];
   if (links.length) sheets[0] = { ...sheets[0]!, links };
+  // The person's own columns: any cell to the right of the table as it was written.
+  const at = book && result && result.sheet === opts.sheet ? tableAt(book, opts.sheet, opts.docId) : null;
+  const own = !!at && at.rows.some((row) => row.slice(at.cols).some(filled));
+  let layout: Layout | null = null;
+  if (at && own && result) {
+    const kept = new Set(result.matched.map((m) => m.sheetRow));
+    const deleteRows: number[] = [];
+    for (let r = at.rows.length - 1; r >= 1; r--) if (!kept.has(r) && at.rows[r]!.some(filled)) deleteRows.push(r + 1);
+    layout = { oldCols: at.cols, deleteRows, keptRows: kept.size };
+  }
+  // The table's own columns are compared; the person's columns beside it are theirs to change.
+  const width = table.columns.length + 1;
   const has = (name: string) => book?.sheets.find((s) => s.name === name)?.rows;
-  const upToDate = !!book && sheets.every((s) => {
-    const rows = has(s.name);
-    return !!rows && norm(rows) === norm(written(s));
-  });
-  return { apply, issues, sheets, upToDate };
+  const upToDate =
+    !!book &&
+    (!layout || (layout.oldCols === width && !layout.deleteRows.length)) &&
+    sheets.every((s, i) => {
+      const rows = has(s.name);
+      return !!rows && norm(i === 0 && layout ? rows.map((r) => r.slice(0, width)) : rows) === norm(written(s));
+    });
+  return { apply, issues, sheets, upToDate, layout };
 }
 
 /**
@@ -150,13 +192,14 @@ function rowLinks(columns: readonly SyncColumn[], rows: SyncTable['rows'], linkO
   });
 }
 
-/** The dropdowns, checks and links of the visible sheet, in the form the desktop app sets them on an open workbook. */
-export function liveOptions(visible: SheetSpec, stamp: string | undefined): ExcelLiveOptions {
+/** The dropdowns, checks and links of the visible sheet, and how to keep the person's own columns, in the form the desktop app sets them on an open workbook. */
+export function liveOptions(visible: SheetSpec, stamp: string | undefined, layout: Layout | null = null): ExcelLiveOptions {
   const links = visible.links ?? [];
   const urls = links.length ? Array.from({ length: Math.max(0, visible.table.length - 1) }, () => '') : [];
   for (const l of links) if (l.row >= 1 && l.row <= urls.length) urls[l.row - 1] = l.url;
   return {
     ...(links.length ? { links: { col: links[0]!.col + 1, urls } } : {}),
+    ...(layout ? { own: { oldCols: layout.oldCols, deleteRows: layout.deleteRows, keptRows: layout.keptRows } } : {}),
     ...(stamp ? { stamp } : {}),
     hideKey: true,
     text: true,

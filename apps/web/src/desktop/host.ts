@@ -265,6 +265,13 @@ export interface ExcelLiveOptions {
   hidden?: string[];
   /** A column of the main sheet whose cells link to their markups (1-based), and each data row's address ('' for none). */
   links?: { col: number; urls: string[] };
+  /**
+   * The sheet has columns of the person's own to the right of the table. Only the table's columns are
+   * written; rows in `deleteRows` (1-based, highest first) are deleted first, and columns are inserted
+   * or deleted at the table's right edge to go from `oldCols` to the new width. Always written through
+   * Excel, so the person's formulas stay. Absent in desktop apps from before own columns were kept.
+   */
+  own?: { oldCols: number; deleteRows: number[]; keptRows: number };
 }
 
 export type ExcelRead = { kind: 'none' } | { kind: 'file'; bytes: Uint8Array } | { kind: 'live'; stamp: string; sheets: { name: string; rows: (string | number | boolean | null)[][] }[] };

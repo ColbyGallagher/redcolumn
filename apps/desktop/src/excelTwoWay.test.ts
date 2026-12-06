@@ -112,8 +112,9 @@ test('a two-way write sends the stamp, the checks and text cells, and reports a 
 });
 
 test('the write script replaces the main sheet’s links, one per data row under the header', () => {
-  assert.ok(LIVE_SCRIPT.includes("validations = $in['validations']; links = $in['links'] }"));
-  assert.match(LIVE_SCRIPT, /if \(\$t\['links'\]\) \{\s+\$ws\.UsedRange\.Hyperlinks\.Delete\(\)/);
+  assert.ok(LIVE_SCRIPT.includes("validations = $in['validations']; links = $in['links'];"));
+  // Only the table's own links: a link in one of the person's columns stays.
+  assert.ok(LIVE_SCRIPT.includes("if ($t['links']) {\n        $ws.Range($ws.Cells(1, 1), $ws.Cells($r, $c)).Hyperlinks.Delete()"));
   assert.ok(LIVE_SCRIPT.includes('[void]$ws.Hyperlinks.Add($ws.Cells($i + 2, $col), [string]$urls[$i])'));
 });
 
@@ -123,4 +124,42 @@ test('the write script checks the stamp before it writes, and saves nothing when
   assert.match(LIVE_SCRIPT, /if \(-not \$stale\) \{ \$book\.Save\(\) \}/);
   // Both scripts read the grid the same way, so their stamps agree.
   assert.ok(READ_SCRIPT.includes('function Read-Grid($ser, $ws)') && LIVE_SCRIPT.includes('function Read-Grid($ser, $ws)'));
+});
+
+test('checkLive keeps how to keep the person\u2019s own columns, and refuses rows out of order', () => {
+  const own = { oldCols: 6, deleteRows: [9, 4, 2], keptRows: 3 };
+  assert.deepEqual(checkLive({ own }), { own });
+  for (const bad of [{ ...own, oldCols: 0 }, { ...own, deleteRows: [2, 4] }, { ...own, deleteRows: [4, 4] }, { ...own, deleteRows: [1] }, { ...own, deleteRows: [2.5] }, { ...own, keptRows: -1 }, { ...own, deleteRows: 'x' }]) {
+    assert.throws(() => checkLive({ own: bad }), /cannot be written/, JSON.stringify(bad));
+  }
+});
+
+test('a sheet with the person\u2019s own columns is written through Excel even when the file could be replaced', async () => {
+  const inputs: Record<string, unknown>[] = [];
+  const workbook = new Uint8Array([1]);
+  const deps: WorkbookDeps = {
+    read: async () => workbook,
+    write: never,
+    locked: async () => false,
+    run: async (script, input) => {
+      assert.equal(script, LIVE_SCRIPT);
+      inputs.push(JSON.parse(input));
+      return 'ok';
+    },
+  };
+  const own = { oldCols: 3, deleteRows: [4], keptRows: 2 };
+  assert.equal(await writeWorkbook('C:/x/Plan.xlsx', workbook, [['redcolumn key', 'ID']], 'Markups', deps, [], { own }), 'live');
+  assert.deepEqual(inputs[0]!.own, own);
+  // Closed in Excel: it is opened, out of sight, to be written.
+  assert.equal(inputs[0]!.openIfClosed, true);
+});
+
+test('the write script deletes rows, moves the person\u2019s columns along, and writes only the table\u2019s columns', () => {
+  assert.ok(LIVE_SCRIPT.includes("foreach ($d in @($own['deleteRows'])) { [void]$ws.Rows.Item([int]$d).Delete() }"));
+  assert.ok(LIVE_SCRIPT.includes('if ($now -gt $was) { [void]$ws.Range($ws.Cells(1, $was + 1), $ws.Cells(1, $now)).EntireColumn.Insert() }'));
+  assert.ok(LIVE_SCRIPT.includes('elseif ($now -lt $was) { [void]$ws.Range($ws.Cells(1, $now + 1), $ws.Cells(1, $was)).EntireColumn.Delete() }'));
+  assert.ok(LIVE_SCRIPT.includes("if ($own) { $c = [Math]::Max([int]$t['cols'], 1) }"));
+  // New rows take the formulas of the row above, and the filter covers the person's columns.
+  assert.ok(LIVE_SCRIPT.includes('.FillDown()'));
+  assert.ok(LIVE_SCRIPT.includes('if ($ws.AutoFilterMode -and -not $ws.FilterMode)'));
 });
