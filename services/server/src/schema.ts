@@ -33,6 +33,9 @@ export interface UsersTable {
   role: 'user' | 'admin';
   is_admin: boolean;
   disabled_at: Date | null;
+  failed_login_attempts: Generated<number>;
+  last_failed_login_at: Date | null;
+  locked_until: Date | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }
@@ -42,10 +45,39 @@ export interface SessionsTable {
   user_id: string;
   token_hash: string;
   refresh_family_id: string | null;
+  user_agent: string | null;
+  ip_address: string | null;
   created_at: Generated<Date>;
   expires_at: Date;
   revoked_at: Date | null;
   last_seen_at: Generated<Date>;
+}
+
+export interface UserTotpTable {
+  user_id: string;
+  secret_ciphertext: string;
+  /** Null while an enrollment has been started but not confirmed. */
+  enabled_at: Date | null;
+  last_used_step: Generated<number>;
+  created_at: Generated<Date>;
+}
+
+export interface UserRecoveryCodesTable {
+  id: string;
+  user_id: string;
+  code_hash: string;
+  used_at: Date | null;
+  created_at: Generated<Date>;
+}
+
+export interface TotpChallengesTable {
+  id: string;
+  token_hash: string;
+  user_id: string;
+  attempts: Generated<number>;
+  created_at: Generated<Date>;
+  expires_at: Date;
+  consumed_at: Date | null;
 }
 
 export interface DesktopAuthCodesTable {
@@ -622,6 +654,9 @@ export interface Database {
   schema_migrations: SchemaMigrationsTable;
   users: UsersTable;
   sessions: SessionsTable;
+  user_totp: UserTotpTable;
+  user_recovery_codes: UserRecoveryCodesTable;
+  totp_challenges: TotpChallengesTable;
   desktop_auth_codes: DesktopAuthCodesTable;
   desktop_refresh_tokens: DesktopRefreshTokensTable;
   invites: InvitesTable;

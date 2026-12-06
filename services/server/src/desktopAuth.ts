@@ -2,7 +2,6 @@ import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { Kysely } from 'kysely';
 import {
-  authenticateLocalUser,
   createSession,
   extractBearerToken,
   extractCookieToken,
@@ -14,6 +13,9 @@ import {
 } from './auth.ts';
 import type { ServerConfig } from './config.ts';
 import type { Database } from './db.ts';
+import { authRateLimit, beginPasswordSignIn, lockoutPolicyOf } from './loginFlow.ts';
+import type { TotpKeys } from './totp.ts';
+import { verifyMfaChallenge } from './totpStore.ts';
 
 export const DESKTOP_APP_ORIGIN = 'app://redcolumn';
 
@@ -133,7 +135,7 @@ export async function issueDesktopAuthCode(
   return { code, expiresAt };
 }
 
-async function revokeRefreshFamily(
+export async function revokeRefreshFamily(
   db: Kysely<Database>,
   familyId: string,
   now: Date,
@@ -455,10 +457,24 @@ function renderDesktopSignInPage(params: {
   state: string;
   email?: string;
   error?: string;
+  /** Set once the password was right and the account's second factor is the next step. */
+  challengeToken?: string;
 }): string {
   const errBlock = params.error
     ? `<p class="err" role="alert">${escapeHtml(params.error)}</p>`
     : '';
+  const fields = params.challengeToken
+    ? `<input type="hidden" name="challenge_token" value="${escapeHtml(params.challengeToken)}">
+    <label>Authentication code
+      <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required autofocus>
+    </label>
+    <p class="sub">Enter the 6-digit code from your authenticator app, or one of your recovery codes.</p>`
+    : `<label>Email
+      <input type="email" name="email" autocomplete="username" required value="${escapeHtml(params.email ?? '')}">
+    </label>
+    <label>Password
+      <input type="password" name="password" autocomplete="current-password" required>
+    </label>`;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -472,7 +488,7 @@ function renderDesktopSignInPage(params: {
   h1 { margin: 0 0 8px; font-size: 20px; }
   p.sub { margin: 0 0 20px; color: #9aa4b6; font-size: 14px; line-height: 1.4; }
   label { display: block; margin-bottom: 14px; font-size: 13px; color: #c7d0e0; }
-  input[type=email], input[type=password] { display: block; width: 100%; margin-top: 6px; padding: 10px 12px; border-radius: 8px; border: 1px solid #323b4c; background: #0f1319; color: #e7ecf5; font-size: 14px; box-sizing: border-box; }
+  input[type=email], input[type=password], input[type=text] { display: block; width: 100%; margin-top: 6px; padding: 10px 12px; border-radius: 8px; border: 1px solid #323b4c; background: #0f1319; color: #e7ecf5; font-size: 14px; box-sizing: border-box; }
   button { width: 100%; padding: 10px 14px; border: 0; border-radius: 8px; background: #c93b2b; color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; }
   button:hover { background: #b13224; }
   .err { margin: 0 0 14px; padding: 10px 12px; border-radius: 8px; background: #3b1719; border: 1px solid #8a2c32; color: #ffd4d6; font-size: 13px; }
@@ -488,12 +504,7 @@ function renderDesktopSignInPage(params: {
     <input type="hidden" name="code_challenge" value="${escapeHtml(params.codeChallenge)}">
     <input type="hidden" name="code_challenge_method" value="${escapeHtml(params.codeChallengeMethod)}">
     <input type="hidden" name="state" value="${escapeHtml(params.state)}">
-    <label>Email
-      <input type="email" name="email" autocomplete="username" required value="${escapeHtml(params.email ?? '')}">
-    </label>
-    <label>Password
-      <input type="password" name="password" autocomplete="current-password" required>
-    </label>
+    ${fields}
     <button type="submit">Sign in</button>
   </form>
 </main>
@@ -547,6 +558,8 @@ function parseAuthorizeParams(raw: Record<string, unknown>): AuthorizeParams | n
 export interface RegisterDesktopAuthOptions {
   config: ServerConfig;
   db: Kysely<Database>;
+  /** Null when two-factor is not configured on this server. */
+  totpKeys: TotpKeys | null;
   closeSession: (sessionId: string) => void;
 }
 
@@ -554,7 +567,7 @@ export function registerDesktopAuthRoutes(
   app: FastifyInstance,
   options: RegisterDesktopAuthOptions,
 ): void {
-  const { config, db, closeSession } = options;
+  const { config, db, totpKeys, closeSession } = options;
 
   const onSessionsRevoked = (sessionIds: string[]) => {
     for (const id of sessionIds) closeSession(id);
@@ -588,15 +601,7 @@ export function registerDesktopAuthRoutes(
 
   app.post<{ Body: Record<string, unknown> }>(
     '/auth/desktop/authorize',
-    {
-      config: {
-        rateLimit: {
-          max: config.loginRateLimitMax,
-          timeWindow: config.loginRateLimitWindowMs,
-          keyGenerator: (request) => request.ip,
-        },
-      },
-    },
+    { config: authRateLimit(config) },
     async (request, reply) => {
       const body = request.body && typeof request.body === 'object' ? request.body : {};
       const params = parseAuthorizeParams(body);
@@ -611,32 +616,78 @@ export function registerDesktopAuthRoutes(
 
       if (!user) {
         const redirectOrigin = new URL(params.redirectUri).origin;
-        const email = typeof body.email === 'string' ? body.email : '';
-        const password = typeof body.password === 'string' ? body.password : '';
-        if (!email || !password) {
-          setAuthPageHeaders(reply, redirectOrigin);
-          return reply.code(400).send(
-            renderDesktopSignInPage({
-              ...params,
-              email,
-              error: 'Enter both your email address and password.',
-            }),
-          );
+        const challengeToken = typeof body.challenge_token === 'string' ? body.challenge_token : '';
+        if (challengeToken) {
+          // The second step: the page rendered after a correct password.
+          const code = typeof body.code === 'string' ? body.code : '';
+          const checked = totpKeys
+            ? await verifyMfaChallenge(db, totpKeys, lockoutPolicyOf(config), challengeToken, code)
+            : null;
+          if (!checked?.ok) {
+            setAuthPageHeaders(reply, redirectOrigin);
+            const stillOpen = checked?.ok === false && checked.reason === 'invalid_code';
+            return reply.code(401).send(
+              renderDesktopSignInPage({
+                ...params,
+                ...(stillOpen ? { challengeToken } : {}),
+                error: stillOpen
+                  ? 'That code was not accepted. Try again.'
+                  : 'Your sign-in expired. Enter your email address and password again.',
+              }),
+            );
+          }
+          const row = await db
+            .selectFrom('users')
+            .select(['id', 'email', 'name', 'role', 'is_admin'])
+            .where('id', '=', checked.userId)
+            .executeTakeFirst();
+          if (!row) {
+            setAuthPageHeaders(reply, redirectOrigin);
+            return reply.code(401).send(renderDesktopSignInPage({ ...params, error: 'Invalid email or password.' }));
+          }
+          user = { id: row.id, email: row.email, name: row.name, role: row.role, isAdmin: row.is_admin };
+        } else {
+          const email = typeof body.email === 'string' ? body.email : '';
+          const password = typeof body.password === 'string' ? body.password : '';
+          if (!email || !password) {
+            setAuthPageHeaders(reply, redirectOrigin);
+            return reply.code(400).send(
+              renderDesktopSignInPage({
+                ...params,
+                email,
+                error: 'Enter both your email address and password.',
+              }),
+            );
+          }
+
+          const step = await beginPasswordSignIn(db, config, totpKeys, email, password);
+          if (step.kind === 'mfa_required') {
+            setAuthPageHeaders(reply, redirectOrigin);
+            return reply.code(200).send(renderDesktopSignInPage({ ...params, challengeToken: step.challengeToken }));
+          }
+          if (step.kind !== 'signed_in') {
+            setAuthPageHeaders(reply, redirectOrigin);
+            if (step.kind === 'invalid' && step.locked) {
+              request.log.warn({ event: 'login_locked' }, 'Desktop sign-in refused: account is locked');
+            }
+            return reply.code(step.kind === 'mfa_unavailable' ? 503 : 401).send(
+              renderDesktopSignInPage({
+                ...params,
+                email,
+                error:
+                  step.kind === 'mfa_unavailable'
+                    ? 'Two-factor sign-in is not available on this server. Ask your administrator.'
+                    : 'Invalid email or password.',
+              }),
+            );
+          }
+          user = step.user;
         }
 
-        user = await authenticateLocalUser(db, email, password);
-        if (!user) {
-          setAuthPageHeaders(reply, redirectOrigin);
-          return reply.code(401).send(
-            renderDesktopSignInPage({
-              ...params,
-              email,
-              error: 'Invalid email or password.',
-            }),
-          );
-        }
-
-        const webSession = await createSession(db, user.id, config.sessionTtlMs);
+        const webSession = await createSession(db, user.id, config.sessionTtlMs, {
+          userAgent: request.headers['user-agent'],
+          ipAddress: request.ip,
+        });
         reply.header(
           'Set-Cookie',
           formatSessionCookie(config.sessionCookieName, webSession.token, {

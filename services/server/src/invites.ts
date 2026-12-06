@@ -5,6 +5,7 @@ import {
   generateSessionToken,
   hashPassword,
   hashSessionToken,
+  type SessionClientInfo,
   type UserProfile,
 } from './auth.ts';
 import type { Database, ProjectRole } from './db.ts';
@@ -264,6 +265,8 @@ export async function acceptInvite(
     name?: string;
     password?: string;
     sessionTtlMs: number;
+    /** Browser details kept with the session this creates for a new account. */
+    sessionClient?: SessionClientInfo;
   },
 ): Promise<AcceptInviteResult> {
   const token = rawToken.trim();
@@ -498,7 +501,7 @@ export async function acceptInvite(
   }
 
   if (txResult.needsSession) {
-    const session = await createSession(db, txResult.user.id, options.sessionTtlMs);
+    const session = await createSession(db, txResult.user.id, options.sessionTtlMs, options.sessionClient);
     return { ok: true, user: txResult.user, session };
   }
 

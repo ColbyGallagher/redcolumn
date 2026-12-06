@@ -138,13 +138,14 @@ describe('schema v1 (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_URL is not
       '0005_document_uploads.sql',
       '0006_access_checks_once_per_query.sql',
       '0007_desktop_auth.sql',
+      '0008_auth_hardening.sql',
     ]);
     const second = await runMigrations(pool);
     assert.deepEqual(second.appliedNow, []);
 
     const status = await checkMigrations(pool);
     assert.deepEqual(status, {
-      applied: ['0001_skeleton.sql', '0002_schema_v1.sql', '0003_invites.sql', '0004_project_roles.sql', '0005_document_uploads.sql', '0006_access_checks_once_per_query.sql', '0007_desktop_auth.sql'],
+      applied: ['0001_skeleton.sql', '0002_schema_v1.sql', '0003_invites.sql', '0004_project_roles.sql', '0005_document_uploads.sql', '0006_access_checks_once_per_query.sql', '0007_desktop_auth.sql', '0008_auth_hardening.sql'],
       pending: [],
       mismatched: [],
       unknown: [],
@@ -202,7 +203,7 @@ describe('schema v1 (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_URL is not
         INSERT INTO invites (id, token_hash, email, email_lower, project_id, expires_at)
         VALUES ('pending', 'h', 'new@northbridge.example', 'new@northbridge.example', 'with-admins', NOW())`);
 
-      assert.deepEqual((await runMigrations(old)).appliedNow, ['0004_project_roles.sql', '0005_document_uploads.sql', '0006_access_checks_once_per_query.sql', '0007_desktop_auth.sql']);
+      assert.deepEqual((await runMigrations(old)).appliedNow, ['0004_project_roles.sql', '0005_document_uploads.sql', '0006_access_checks_once_per_query.sql', '0007_desktop_auth.sql', '0008_auth_hardening.sql']);
 
       const admins = await old.query<{ k: string }>(
         `SELECT project_id || '/' || user_id AS k FROM project_members WHERE role = 'project_admin' ORDER BY 1`,

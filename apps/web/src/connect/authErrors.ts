@@ -15,6 +15,18 @@ export function describeAuthError(err: unknown): string {
         return msg('Enter both your email address and password.');
       case 'rate_limited':
         return msg('Too many attempts. Please wait a moment and try again.');
+      case 'invalid_code':
+        return msg('That code was not accepted. Check the code and try again.');
+      case 'invalid_challenge':
+        return msg('Your sign-in expired. Enter your email address and password again.');
+      case 'totp_unavailable':
+        return msg('Two-factor sign-in is not available on this server. Ask an administrator.');
+      case 'totp_already_enabled':
+        return msg('Two-factor authentication is already turned on.');
+      case 'totp_not_started':
+        return msg('Start setting up two-factor authentication again to get a new key.');
+      case 'unauthenticated':
+        return msg('You are no longer signed in. Sign in again to continue.');
       case 'invite_not_found':
         return msg('This invitation link is invalid or no longer available.');
       case 'invite_expired':

@@ -7,7 +7,6 @@ import type { Kysely } from 'kysely';
 import type pg from 'pg';
 import type { Logger } from 'pino';
 import {
-  authenticateLocalUser,
   createSession,
   EXPECTED_USER_HEADER,
   extractBearerToken,
@@ -22,6 +21,7 @@ import {
   DESKTOP_PUBLIC_AUTH_PATHS,
   registerDesktopAuthRoutes,
 } from './desktopAuth.ts';
+import { registerAccountRoutes } from './accountRoutes.ts';
 import { LocalDiskBlobStore, type BlobStore } from './blobStore.ts';
 import { InProcessBroadcaster, type Broadcaster } from './broadcaster.ts';
 import { isOriginAllowed, type ServerConfig } from './config.ts';
@@ -29,6 +29,7 @@ import { deriveCursorKey } from './cursor.ts';
 import { checkDbConnection, type Database } from './db.ts';
 import { registerDocumentRoutes } from './documentRoutes.ts';
 import { acceptInvite, listAccessibleSessions, previewInvite } from './invites.ts';
+import { beginPasswordSignIn } from './loginFlow.ts';
 import { createLogger } from './logger.ts';
 import type { NotificationSink } from './notifications.ts';
 import { InProcessJobRunner, registerPdfJobs, type JobRunner } from './pdfJob.ts';
@@ -38,6 +39,7 @@ import { registerReviewRoutes } from './reviewRoutes.ts';
 import { ReviewStore } from './reviewStore.ts';
 import { registerStaticWebApp } from './static.ts';
 import { SyncHub, type SyncHubOptions } from './syncHub.ts';
+import { deriveTotpKeys } from './totp.ts';
 import { registerUploadRoutes } from './uploadRoutes.ts';
 import { attachWebSocketServer, type WsHandle } from './ws.ts';
 
@@ -91,6 +93,29 @@ export interface ServerInstance {
 
 const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
+/**
+ * Headers every response carries. A route that sets one itself keeps its own value (the desktop
+ * sign-in page needs a different Referrer-Policy). Strict-Transport-Security is only for requests
+ * that arrived over HTTPS, as far as this server can tell: set by configuration (cookies are
+ * Secure-only) or by a proxy's X-Forwarded-Proto. A plain-HTTP development server never sends it.
+ */
+export function securityHeadersFor(
+  config: Pick<ServerConfig, 'cookieSecure'>,
+  forwardedProto: string | string[] | undefined,
+): Record<string, string> {
+  const proto = (Array.isArray(forwardedProto) ? forwardedProto[0] : forwardedProto)?.split(',')[0]?.trim().toLowerCase();
+  const headers: Record<string, string> = {
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'X-Frame-Options': 'DENY',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  };
+  if (config.cookieSecure || proto === 'https') {
+    headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
+  }
+  return headers;
+}
+
 export function buildServer(options: BuildServerOptions): ServerInstance {
   const { config, db, pool } = options;
   const logger = options.logger ?? createLogger(config.logLevel);
@@ -133,6 +158,13 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
       }
     },
   );
+
+  app.addHook('onSend', async (request, reply, payload) => {
+    for (const [name, value] of Object.entries(securityHeadersFor(config, request.headers['x-forwarded-proto']))) {
+      if (!reply.hasHeader(name)) reply.header(name, value);
+    }
+    return payload;
+  });
 
   // CORS for the Electron desktop app origin (app://redcolumn). Desktop uses Bearer tokens
   // with credentials omitted; Access-Control-Allow-Credentials is never set.
@@ -240,6 +272,12 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
     });
   }
 
+  const totpKeys = config.totpEncryptionKey
+    ? deriveTotpKeys(config.totpEncryptionKey)
+    : options.cursorSecret
+      ? deriveTotpKeys(options.cursorSecret)
+      : null;
+
   // Routes opt in to rate limiting with `config.rateLimit`. The limit keys on `request.ip`,
   // which is the socket address unless Fastify's trustProxy is configured.
   app.register(rateLimit, { global: false });
@@ -264,12 +302,29 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
           return reply.code(400).send({ error: 'invalid_request' });
         }
 
-        const user = await authenticateLocalUser(db, email, password);
-        if (!user) {
+        const step = await beginPasswordSignIn(db, config, totpKeys, email, password);
+        if (step.kind === 'invalid') {
+          // A locked account is answered exactly as a wrong password (see lockout.ts).
+          if (step.locked) request.log.warn({ event: 'login_locked' }, 'Sign-in refused: account is locked');
           return reply.code(401).send({ error: 'invalid_credentials' });
         }
+        if (step.kind === 'mfa_unavailable') {
+          return reply.code(503).send({ error: 'totp_unavailable' });
+        }
+        if (step.kind === 'mfa_required') {
+          reply.header('Cache-Control', 'no-store');
+          return reply.code(200).send({
+            mfaRequired: true,
+            challengeToken: step.challengeToken,
+            expiresAt: step.challengeExpiresAt.toISOString(),
+          });
+        }
+        const user = step.user;
 
-        const session = await createSession(db, user.id, config.sessionTtlMs);
+        const session = await createSession(db, user.id, config.sessionTtlMs, {
+          userAgent: request.headers['user-agent'],
+          ipAddress: request.ip,
+        });
         reply.header(
           'Set-Cookie',
           formatSessionCookie(config.sessionCookieName, session.token, {
@@ -363,6 +418,7 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
           name,
           password,
           sessionTtlMs: config.sessionTtlMs,
+          sessionClient: { userAgent: request.headers['user-agent'], ipAddress: request.ip },
         });
 
         if (!result.ok) {
@@ -403,9 +459,17 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
       return reply.code(200).send(data);
     });
 
+    registerAccountRoutes(auth, {
+      config,
+      db,
+      totpKeys,
+      closeSession: (sessionId) => ws.closeSession(sessionId),
+    });
+
     registerDesktopAuthRoutes(auth, {
       config,
       db,
+      totpKeys,
       closeSession: (sessionId) => ws.closeSession(sessionId),
     });
 

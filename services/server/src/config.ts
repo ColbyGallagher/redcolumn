@@ -21,6 +21,16 @@ export interface ServerConfig {
   /** Login attempts allowed per client IP within `loginRateLimitWindowMs`. */
   loginRateLimitMax: number;
   loginRateLimitWindowMs: number;
+  /** Consecutive failed sign-ins that lock one account. */
+  authLockoutMaxAttempts: number;
+  /** How long a locked account stays locked. */
+  authLockoutDurationMs: number;
+  /**
+   * Secret the TOTP secrets and recovery codes are protected with (keys are derived from it with
+   * HKDF). Null leaves two-factor enrollment off, since a secret nobody can decrypt later would lock
+   * people out.
+   */
+  totpEncryptionKey: string | null;
   autoMigrate: boolean;
   /** Root directory for local disk blob storage. */
   blobDir: string;
@@ -143,6 +153,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     min: 1000,
     max: 24 * 60 * 60 * 1000,
   });
+  const authLockoutMaxAttempts = parseInteger('AUTH_LOCKOUT_MAX_ATTEMPTS', env.AUTH_LOCKOUT_MAX_ATTEMPTS, 5, {
+    min: 1,
+    max: 1000,
+  });
+  const authLockoutDurationMs = parseInteger('AUTH_LOCKOUT_DURATION_MS', env.AUTH_LOCKOUT_DURATION_MS, 15 * 60 * 1000, {
+    min: 1000,
+    max: 7 * 24 * 60 * 60 * 1000,
+  });
+  const totpEncryptionKey = env.TOTP_ENCRYPTION_KEY?.trim() || null;
+  if (totpEncryptionKey !== null && totpEncryptionKey.length < 16) {
+    throw new ConfigError('TOTP_ENCRYPTION_KEY must be at least 16 characters (for example the output of `openssl rand -hex 32`)');
+  }
   const autoMigrate = parseBoolean('AUTO_MIGRATE', env.AUTO_MIGRATE, true);
   const blobDir = resolve(env.BLOB_DIR?.trim() || './data/blobs');
   const webDistDir = env.WEB_DIST_DIR?.trim() || null;
@@ -171,6 +193,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     wsHeartbeatMs,
     loginRateLimitMax,
     loginRateLimitWindowMs,
+    authLockoutMaxAttempts,
+    authLockoutDurationMs,
+    totpEncryptionKey,
     autoMigrate,
     blobDir,
     webDistDir,

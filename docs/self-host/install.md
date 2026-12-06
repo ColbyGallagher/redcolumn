@@ -142,6 +142,12 @@ The server reads document content through a database role, `redcolumn_reader`, t
       --email ada@northbridge.example \
       --password-stdin
   ```
+- **Turn on two-factor sign-in:** set `TOTP_ENCRYPTION_KEY` in `.env` (for example `openssl rand -hex 32`), keep it with your backups, and restart the server. People then turn two-factor on themselves under Account security. Do not change the key afterwards.
+- **Help someone who lost their authenticator and recovery codes** (turns two-factor off for them and lifts any lockout):
+  ```bash
+  docker compose exec server redcolumn-admin reset-mfa --email ada@northbridge.example
+  ```
+- **Sign-in lockout:** after `AUTH_LOCKOUT_MAX_ATTEMPTS` failed sign-ins (default 5) an account is locked for `AUTH_LOCKOUT_DURATION_MS` (default 15 minutes). A locked account is answered exactly like a wrong password, so the sign-in screen never reveals which emails have accounts; the server log records `login_locked`. `reset-password` and `reset-mfa` lift a lock at once.
 - **View server logs:**
   ```bash
   docker compose logs -f server caddy
