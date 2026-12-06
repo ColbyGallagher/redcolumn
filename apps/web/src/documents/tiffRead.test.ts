@@ -261,6 +261,8 @@ test('unsupported files throw TiffUnsupportedError with a reason', async () => {
   assert.throws(() => readTiff(big), (e: unknown) => e instanceof TiffUnsupportedError && e.reason === 'bigTiff');
 });
 
+// ---- Files from libtiff (scripts/make_tiff_fixtures.py) ---------------------------------------------
+
 test('Group 4 in a BlackIsZero file has its runs the other way round: black runs are white pixels', async () => {
   // The runs below are the picture as a WhiteIsZero file would code it (# is a black run). With
   // BlackIsZero the same runs give the opposite picture.
@@ -269,4 +271,16 @@ test('Group 4 in a BlackIsZero file has its runs the other way round: black runs
   const page = (photometric: number) => readTiff(buildTiff([{ width: 8, height: 3, segments: [strip], tags: { 258: [1], 259: [4], 262: [photometric] } }])).pages[0]!;
   assert.deepEqual([...(await decodeTiffPage(page(0))).data], [0b10000000, 0b01100000, 0]);
   assert.deepEqual([...(await decodeTiffPage(page(1))).data], [0b01111111, 0b10011111, 0xff]);
+});
+
+test('a BlackIsZero Group 4 scan written by libtiff reads with a white sheet and a black border', async () => {
+  const bytes = new Uint8Array((await import('node:fs')).readFileSync(new URL('../../test/fixtures/tiff/scan-g4-1strip-300dpi.tif', import.meta.url)));
+  const page = readTiff(bytes).pages[0]!;
+  assert.deepEqual([page.width, page.height, page.photometric, page.dpi, page.ccitt!.blackIs1, isCcittPassthrough(page)], [800, 600, 1, [300, 300], true, true]);
+  const d = await decodeTiffPage(page);
+  const row = 100; // 800 pixels is 100 bytes a row
+  // Pixel (0, 0) is the white margin; the border is 4 pixels wide from 20, so (40, 21) is black.
+  assert.equal(d.data[0], 0);
+  assert.equal(d.data[21 * row + 5], 0xff);
+  assert.equal(d.data[300 * row + 50], 0);
 });

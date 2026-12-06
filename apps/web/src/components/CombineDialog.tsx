@@ -1,5 +1,6 @@
 import { msg } from '@nb/i18n';
 import { CAD_ACCEPT } from '../cad/files';
+import { IMAGE_ACCEPT } from '../documents/imagePdf';
 import { useRef, useState } from 'react';
 import { ReorderButtons, ReorderList, useReorderList } from './ReorderList';
 
@@ -54,7 +55,7 @@ export function CombineDialog({ open, onCombine, onCancel }: Props) {
           type="file"
           multiple
           hidden
-          accept={`application/pdf,.pdf,image/png,image/jpeg,image/gif,image/bmp,image/webp,${CAD_ACCEPT}`}
+          accept={`${IMAGE_ACCEPT},${CAD_ACCEPT}`}
           onChange={(e) => {
             const chosen = [...(e.target.files ?? [])];
             e.target.value = '';
