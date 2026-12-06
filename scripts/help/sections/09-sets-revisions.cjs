@@ -45,7 +45,7 @@ module.exports = async function (h) {
   const n = await selects.count();
   for (let i = 0; i < Math.min(n, 2); i++) {
     const opts = await selects.nth(i).locator('option').allInnerTexts();
-    const want = i === 1 ? opts.find((o) => /rev1/.test(o)) : opts.find((o) => /plans×$/.test(o));
+    const want = i === 1 ? opts.find((o) => /rev1/.test(o)) : opts.find((o) => /sample-plans.pdf/.test(o));
     if (want) await selects.nth(i).selectOption({ label: want }).catch(() => {});
   }
   await h.shot('compare-dialog', { around: ['.modal'], pad: 20 });

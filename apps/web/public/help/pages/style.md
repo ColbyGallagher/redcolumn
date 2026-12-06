@@ -5,11 +5,11 @@ The style controls are on the toolbar, to the right of the tools.
 - With a **tool** picked, they set the look of the **next** markups you draw with it.
 - With **markups selected**, they change those markups.
 
-![The style controls on the toolbar](img/toolbar-style.png)
+![The style controls on the Markup Format tab](img/toolbar-style.png)
 
-1. **Colour** — click the swatch and pick a colour. More about the picker is under *Pick and save colours* below.
-2. **Fill** — tick to fill the shape with colour.
-3. **Line width** — pick a thickness, or type one in points (pt).
+1. **Line** — click the **Line** button and pick the line colour. More about the picker is under *Pick and save colours* below.
+2. **Fill** — click the **Fill** button and pick a fill colour.
+3. **Width** — pick a thickness, or type one in points (pt).
 4. **Line style** — Solid, dashed, dotted and more.
 5. **Opacity** — how see-through the markup is. 100% is solid.
 6. **Bubbles** (clouds only) — the size of the cloud's bumps.
