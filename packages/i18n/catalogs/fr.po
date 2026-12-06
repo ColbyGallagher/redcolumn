@@ -17545,6 +17545,14 @@ msgid "{value}{count, plural, one {# viewport} other {# viewports}}"
 msgstr "{value}{count, plural, one {# fenêtre de vue} other {# fenêtres de vue}}"
 
 #: apps/web/src/components/SheetSyncDialog.tsx
+msgid "Add to this document"
+msgstr ""
+
+#: apps/web/src/components/SheetSyncDialog.tsx
+msgid "Add {label} to this document"
+msgstr ""
+
+#: apps/web/src/components/SheetSyncDialog.tsx
 msgid "An earlier reply was rewritten in Excel"
 msgstr "Une réponse antérieure a été réécrite dans Excel"
 
@@ -17561,8 +17569,16 @@ msgid "Choose Workbook…"
 msgstr "Choisir le classeur…"
 
 #: apps/web/src/components/SheetSyncDialog.tsx
+msgid "Columns of your own."
+msgstr ""
+
+#: apps/web/src/components/SheetSyncDialog.tsx
 msgid "Edits you make on the Markups sheet are replaced by the next update, so put your own formulas in another sheet: other sheets are kept."
 msgstr "Les modifications que vous faites dans la feuille Marquages sont remplacées à la prochaine mise à jour ; placez donc vos propres formules dans une autre feuille : les autres feuilles sont conservées."
+
+#: apps/web/src/components/SheetSyncDialog.tsx
+msgid "Excel has a column {label} that this document does not."
+msgstr ""
 
 #: apps/web/src/components/SheetSyncDialog.tsx
 msgid "Excel has a value this column does not take"
@@ -17579,6 +17595,14 @@ msgstr "Inclure la feuille Quantités"
 #: apps/web/src/components/SheetSyncDialog.tsx
 msgid "It keeps the Markups list in an Excel workbook on your computer, updated as markups are added, edited or removed, even while the workbook is open in Excel."
 msgstr "Elle conserve la liste des marquages dans un classeur Excel sur votre ordinateur, mis à jour quand des marquages sont ajoutés, modifiés ou supprimés, même si le classeur est ouvert dans Excel."
+
+#: apps/web/src/components/SheetSyncDialog.tsx
+msgid "Keep in Excel only"
+msgstr ""
+
+#: apps/web/src/components/SheetSyncDialog.tsx
+msgid "Keep {label} in Excel only"
+msgstr ""
 
 #: apps/web/src/components/SheetSyncDialog.tsx
 msgid "Make it two-way"
@@ -17601,6 +17625,14 @@ msgid "Stop syncing"
 msgstr "Arrêter la synchronisation"
 
 #: apps/web/src/components/SheetSyncDialog.tsx
+msgid "Stop taking it"
+msgstr ""
+
+#: apps/web/src/components/SheetSyncDialog.tsx
+msgid "Stop taking {label} from Excel"
+msgstr ""
+
+#: apps/web/src/components/SheetSyncDialog.tsx
 msgid "Sync Markups to Excel"
 msgstr "Synchroniser les marquages avec Excel"
 
@@ -17621,8 +17653,8 @@ msgid "Sync to Excel works in the redcolumn desktop app on Windows, with Excel i
 msgstr "La synchronisation avec Excel fonctionne dans l’application de bureau redcolumn sous Windows, avec Excel installé sur le même ordinateur."
 
 #: apps/web/src/components/SheetSyncDialog.tsx
-msgid "The Markups list for {document} ({rows, plural, one {# row} other {# rows}}, every markup, with the columns chosen for this workbook) is kept in {workbook} on this computer. It updates a moment after each change while this document is open."
-msgstr "La liste des marquages de {document} ({rows, plural, one {# ligne} other {# lignes}}, tous les marquages, avec les colonnes choisies pour ce classeur) est conservée dans {workbook} sur cet ordinateur. Elle se met à jour un instant après chaque modification tant que ce document est ouvert."
+msgid "The Markups list for {document} ({rows, plural, one {# row} other {# rows}}, every markup, with the columns the list shows) is kept in {workbook} on this computer. It updates a moment after each change while this document is open."
+msgstr ""
 
 #: apps/web/src/components/SheetSyncDialog.tsx
 msgid "The Markups list for {document} ({rows, plural, one {# row} other {# rows}}, with the columns and filters it shows now) is kept in {workbook} on this computer. It updates a moment after each change while this document is open."
@@ -17637,8 +17669,8 @@ msgid "The Quantities sheet is the Quantity Summary by Item: net, waste, order q
 msgstr "La feuille Quantités est le récapitulatif des quantités par article : net, pertes, quantité à commander et coût de chaque mesure ayant un ouvrage. Elle se met à jour avec les marquages, même si le classeur est ouvert."
 
 #: apps/web/src/components/SheetSyncDialog.tsx
-msgid "The sheet keeps the columns it was made with, whatever the list shows."
-msgstr "La feuille conserve les colonnes avec lesquelles elle a été créée, quoi qu’affiche la liste."
+msgid "The sheet has the columns the Markups list shows. Show, hide or add a column there, or change a column’s choices, and the sheet follows at the next update."
+msgstr ""
 
 #: apps/web/src/components/SheetSyncDialog.tsx
 msgid "The workbook can stay open in Excel."
@@ -17669,10 +17701,6 @@ msgid "Use Excel's value for ID {itemNo} {label}"
 msgstr "Utiliser la valeur d’Excel pour l’ID {itemNo} {label}"
 
 #: apps/web/src/components/SheetSyncDialog.tsx
-msgid "Use the list's columns as they are now"
-msgstr "Utiliser les colonnes de la liste telles qu’elles sont maintenant"
-
-#: apps/web/src/components/SheetSyncDialog.tsx
 msgid "Use this document's"
 msgstr "Utiliser celui de ce document"
 
@@ -17697,8 +17725,12 @@ msgid "You choose the folder and file name next. The workbook updates even while
 msgstr "Vous choisissez ensuite le dossier et le nom du fichier. Le classeur se met à jour même s’il est ouvert dans Excel."
 
 #: apps/web/src/components/SheetSyncDialog.tsx
-msgid "{b} Type in Excel to change Status, Checkmark, Comments, Subject, Label, Layer and your own columns, or to answer in the New reply column: the change is applied here within about 15 seconds. Other columns are written from here and typing in them is replaced. Rows keep the order they have in Excel. Deleting a row in Excel does not delete its markup: the row comes back."
-msgstr "{b} Saisissez dans Excel pour modifier Statut, Coche, Commentaires, Objet, Libellé, Calque et vos propres colonnes, ou pour répondre dans la colonne Nouvelle réponse : la modification est appliquée ici en 15 secondes environ. Les autres colonnes sont écrites depuis ici et ce que vous y saisissez est remplacé. Les lignes gardent l’ordre qu’elles ont dans Excel. Supprimer une ligne dans Excel ne supprime pas son marquage : la ligne revient."
+msgid "{b} Add them to the right of the table. What you type there, formulas included, is kept and stays beside its markup, and a new markup’s row takes the formulas of the row above."
+msgstr ""
+
+#: apps/web/src/components/SheetSyncDialog.tsx
+msgid "{b} Type in Excel under a green heading (Status, Checkmark, Comments, Subject, Label, Layer, your custom columns) or answer in the New reply column: the change is applied here within about 15 seconds. Grey cells come from here: Excel refuses typing in them and says why. Rows keep the order they have in Excel. Deleting a row in Excel does not delete its markup: the row comes back."
+msgstr ""
 
 #: apps/web/src/components/SheetSyncDialog.tsx
 msgid "{b} Updates go straight into it and Excel saves it. While you are typing in a cell, Excel holds the update until you finish."
@@ -17715,6 +17747,10 @@ msgstr "{count, plural, one {Elle est laissée telle quelle} other {Elles sont l
 #: apps/web/src/components/SheetSyncDialog.tsx
 msgid "{input} Include a Quantities sheet"
 msgstr "{input} Inclure une feuille Quantités"
+
+#: apps/web/src/components/SheetSyncDialog.tsx
+msgid "{label} comes from Excel: its values replace this document’s at each sync, so change them there."
+msgstr ""
 
 #: apps/web/src/components/ShortcutsDialog.tsx
 msgid "A shortcuts file exported here, or Revu's KeyboardShortcuts.xml"
