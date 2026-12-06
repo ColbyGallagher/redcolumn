@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-export type NotificationKind = 'release' | 'return';
+export type NotificationKind = 'release' | 'return' | 'lane_join';
 
 export interface NotificationMessage {
   id: string;

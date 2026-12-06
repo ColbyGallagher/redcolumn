@@ -641,7 +641,7 @@ msgstr ""
 msgid "Dimension Text"
 msgstr "Texte de cote"
 
-#: apps/web/src/App.tsx apps/web/src/components/ReviewFindings.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/SyncStatusBar.tsx
+#: apps/web/src/App.tsx apps/web/src/components/ReviewFindings.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/SyncStatusBar.tsx
 msgid "Dismiss"
 msgstr "Ignorer"
 
@@ -4056,7 +4056,7 @@ msgstr "Ajuste l’image sélectionnée. Annuler la rétablit."
 msgid "Applies to the {count} selected pictures; the first is shown."
 msgstr "S’applique aux {count} images sélectionnées ; la première est affichée."
 
-#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/review/AccessChangeConfirmDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/takeoff/PortalDialog.tsx
 msgid "Cancel"
 msgstr "Annuler"
 
@@ -25020,6 +25020,30 @@ msgstr ""
 msgid "The 3D view is not ready yet."
 msgstr "La vue 3D n’est pas encore prête."
 
+#: apps/web/src/review/AccessChangeConfirmDialog.tsx
+msgid "Applying…"
+msgstr ""
+
+#: apps/web/src/review/AccessChangeConfirmDialog.tsx
+msgid "Confirm access changes"
+msgstr ""
+
+#: apps/web/src/review/AccessChangeConfirmDialog.tsx
+msgid "Confirm changes"
+msgstr ""
+
+#: apps/web/src/review/AccessChangeConfirmDialog.tsx
+msgid "Review who gains and loses access before applying this change."
+msgstr ""
+
+#: apps/web/src/review/AccessChangeConfirmDialog.tsx
+msgid "Who gains access"
+msgstr ""
+
+#: apps/web/src/review/AccessChangeConfirmDialog.tsx
+msgid "Who loses access"
+msgstr ""
+
 #: apps/web/src/review/CreateProjectForm.tsx
 msgid "Brief scope or notes for reviewers"
 msgstr ""
@@ -25545,6 +25569,10 @@ msgid "Comment register"
 msgstr ""
 
 #: apps/web/src/review/ProjectHome.tsx
+msgid "Dismiss notice"
+msgstr ""
+
+#: apps/web/src/review/ProjectHome.tsx
 msgid "Members"
 msgstr ""
 
@@ -25570,6 +25598,10 @@ msgstr ""
 
 #: apps/web/src/review/ProjectHome.tsx
 msgid "Review sessions in {name}"
+msgstr ""
+
+#: apps/web/src/review/ProjectHome.tsx
+msgid "Side membership notices"
 msgstr ""
 
 #: apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx
@@ -26114,6 +26146,46 @@ msgstr ""
 
 #: apps/web/src/review/SyncStatusBar.tsx
 msgid "{name} · page {page}"
+msgstr ""
+
+#: apps/web/src/review/accessPreview.ts
+msgid "New drafts on {side} will be shared with the whole side by default"
+msgstr ""
+
+#: apps/web/src/review/accessPreview.ts
+msgid "{name} gains {capability}"
+msgstr ""
+
+#: apps/web/src/review/accessPreview.ts
+msgid "{name} joined your side ({side})"
+msgstr ""
+
+#: apps/web/src/review/accessPreview.ts
+msgid "{name} joins {side}"
+msgstr ""
+
+#: apps/web/src/review/accessPreview.ts
+msgid "{name} joins {side} ({count, plural, one {# existing shared item becomes visible} other {# existing shared items become visible}})"
+msgstr ""
+
+#: apps/web/src/review/accessPreview.ts
+msgid "{name} loses access to {side}"
+msgstr ""
+
+#: apps/web/src/review/accessPreview.ts
+msgid "{name} loses {capability}"
+msgstr ""
+
+#: apps/web/src/review/accessPreview.ts
+msgid "{name} sees fewer firms on {side}"
+msgstr ""
+
+#: apps/web/src/review/accessPreview.ts
+msgid "{name} sees more firms on {side}"
+msgstr ""
+
+#: apps/web/src/review/accessPreview.ts
+msgid "{name} sees more firms on {side} ({count, plural, one {# existing shared item becomes visible} other {# existing shared items become visible}})"
 msgstr ""
 
 #: apps/web/src/review/facetUi.ts

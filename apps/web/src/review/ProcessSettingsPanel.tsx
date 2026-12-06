@@ -1,6 +1,8 @@
 import { msg } from '@nb/i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ServerClientError } from '../connect/client';
+import { AccessChangeConfirmDialog } from './AccessChangeConfirmDialog';
+import { needsAccessConfirmation, previewProcessAccess, type AccessChangePreview } from './accessPreview';
 import {
   ProcessSaveError,
   getProcess,
@@ -91,6 +93,11 @@ export function ProcessSettingsPanel({ projectId, scopeId }: ProcessSettingsPane
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    preview: AccessChangePreview;
+    settings: ProcessSettings;
+    version: string;
+  } | null>(null);
   const newIds = useRef(0);
   const checkSeq = useRef(0);
 
@@ -116,6 +123,7 @@ export function ProcessSettingsPanel({ projectId, scopeId }: ProcessSettingsPane
     setView(null);
     setDraft(null);
     setSaved(false);
+    setPendingConfirm(null);
     void load();
   }, [load]);
 
@@ -183,24 +191,44 @@ export function ProcessSettingsPanel({ projectId, scopeId }: ProcessSettingsPane
     }
   };
 
-  const save = async () => {
+  const executeSave = async (settingsToSave: ProcessSettings, versionToSave: string) => {
     setSaving(true);
     setSaveError(null);
     try {
-      const next = await saveProcess(projectId, draft, view.version, scopeId);
+      const next = await saveProcess(projectId, settingsToSave, versionToSave, scopeId);
       setView(next);
       setDraft(next.settings);
       setReport(next.validation);
       setSaved(true);
+      setPendingConfirm(null);
     } catch (err) {
       if (err instanceof ProcessSaveError && err.code === 'invalid_process') {
         setReport({ ok: false, issues: err.issues });
       }
       const code = err instanceof ProcessSaveError || err instanceof ServerClientError ? err.code : '';
       setSaveError({ text: failureText(err, view.settings), stale: code === 'stale_settings' });
+      setPendingConfirm(null);
     } finally {
       setSaving(false);
     }
+  };
+
+  const save = async () => {
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const preview = await previewProcessAccess(projectId, { settings: draft }, scopeId);
+      if (needsAccessConfirmation(preview)) {
+        setPendingConfirm({ preview, settings: draft, version: view.version });
+        setSaving(false);
+        return;
+      }
+    } catch (err) {
+      setSaveError({ text: failureText(err, view.settings), stale: false });
+      setSaving(false);
+      return;
+    }
+    await executeSave(draft, view.version);
   };
 
   const problems = report?.issues ?? [];
@@ -525,6 +553,14 @@ export function ProcessSettingsPanel({ projectId, scopeId }: ProcessSettingsPane
       )}
 
       {canEdit && <ViewAs projectId={projectId} scopeId={scopeId} settings={draft} savedSettings={view.settings} people={people} />}
+      {pendingConfirm && (
+        <AccessChangeConfirmDialog
+          preview={pendingConfirm.preview}
+          busy={saving}
+          onCancel={() => setPendingConfirm(null)}
+          onConfirm={() => void executeSave(pendingConfirm.settings, pendingConfirm.version)}
+        />
+      )}
     </div>
   );
 }

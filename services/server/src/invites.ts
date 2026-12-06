@@ -9,6 +9,13 @@ import {
   type UserProfile,
 } from './auth.ts';
 import type { Database, ProjectRole } from './db.ts';
+import {
+  appendProjectAuditEvent,
+  dispatchLaneJoinNotifications,
+  loadActiveLaneRecipients,
+  type PendingLaneJoinNotification,
+} from './accessPreview.ts';
+import type { NotificationSink } from './notifications.ts';
 import { lockProject } from './projectLock.ts';
 
 export interface CreateInviteInput {
@@ -234,7 +241,7 @@ async function targetScopeLanes(
   trx: Transaction<Database>,
   projectId: string,
   inviteScopeId: string | null,
-): Promise<string[]> {
+): Promise<{ id: string; name: string; scopeId: string }[]> {
   let scopeId = inviteScopeId;
   if (scopeId === null) {
     const defaultScope = await trx
@@ -249,11 +256,11 @@ async function targetScopeLanes(
   }
   const lanes = await trx
     .selectFrom('lanes')
-    .select('id')
+    .select(['id', 'name', 'scope_id'])
     .where('project_id', '=', projectId)
     .where('scope_id', '=', scopeId)
     .execute();
-  return lanes.map((lane) => lane.id);
+  return lanes.map((lane) => ({ id: lane.id, name: lane.name, scopeId: lane.scope_id }));
 }
 
 export async function acceptInvite(
@@ -267,6 +274,8 @@ export async function acceptInvite(
     sessionTtlMs: number;
     /** Browser details kept with the session this creates for a new account. */
     sessionClient?: SessionClientInfo;
+    /** Optional notification sink for lane-join notices. */
+    notifications?: NotificationSink;
   },
 ): Promise<AcceptInviteResult> {
   const token = rawToken.trim();
@@ -322,6 +331,7 @@ export async function acceptInvite(
   }
 
   const now = new Date();
+  let pendingNotifications: PendingLaneJoinNotification[] = [];
   const txResult = await db.transaction().execute(async (trx): Promise<
     | { ok: true; user: UserProfile; needsSession: boolean }
     | { ok: false; status: number; code: Extract<AcceptInviteResult, { ok: false }>['code'] }
@@ -368,7 +378,7 @@ export async function acceptInvite(
       return { ok: false, status: 403, code: 'email_mismatch' };
     }
 
-    let laneIds: string[] = [];
+    let targetLanes: { id: string; name: string; scopeId: string }[] = [];
     if (invite.project_id) {
       if (!(await creatorMayStillInvite(trx, invite.project_id, invite.created_by))) {
         return { ok: false, status: 410, code: 'invite_revoked' };
@@ -388,8 +398,8 @@ export async function acceptInvite(
           return { ok: false, status: 409, code: 'already_member' };
         }
       }
-      laneIds = await targetScopeLanes(trx, invite.project_id, invite.scope_id);
-      if (laneIds.length > 1) {
+      targetLanes = await targetScopeLanes(trx, invite.project_id, invite.scope_id);
+      if (targetLanes.length > 1) {
         return { ok: false, status: 409, code: 'lane_unresolved' };
       }
     }
@@ -471,16 +481,47 @@ export async function acceptInvite(
         )
         .execute();
 
-      for (const laneId of laneIds) {
-        await trx
+      for (const lane of targetLanes) {
+        const inserted = await trx
           .insertInto('lane_members')
           .values({
-            lane_id: laneId,
+            lane_id: lane.id,
             subject_kind: 'user',
             subject_id: user.id,
           })
           .onConflict((oc) => oc.doNothing())
-          .execute();
+          .returning('lane_id')
+          .executeTakeFirst();
+        if (inserted) {
+          await appendProjectAuditEvent(trx, {
+            projectId: invite.project_id,
+            actorId: invite.created_by ?? user.id,
+            opType: 'lane.member_joined',
+            entityId: user.id,
+            laneId: lane.id,
+            payload: {
+              type: 'lane.member_joined',
+              scopeId: lane.scopeId,
+              laneId: lane.id,
+              laneName: lane.name,
+              userId: user.id,
+              displayName: user.name,
+            },
+            now,
+          });
+          const recipients = await loadActiveLaneRecipients(trx, invite.project_id, lane.id, user.id);
+          if (recipients.length > 0) {
+            pendingNotifications.push({
+              projectId: invite.project_id,
+              scopeId: lane.scopeId,
+              laneId: lane.id,
+              laneName: lane.name,
+              joinedUserId: user.id,
+              joinedDisplayName: user.name,
+              recipientUsers: recipients,
+            });
+          }
+        }
       }
     }
 
@@ -499,6 +540,8 @@ export async function acceptInvite(
   if (!txResult.ok) {
     return txResult;
   }
+
+  await dispatchLaneJoinNotifications(options.notifications, pendingNotifications);
 
   if (txResult.needsSession) {
     const session = await createSession(db, txResult.user.id, options.sessionTtlMs, options.sessionClient);

@@ -1139,3 +1139,68 @@
 .release-state-returned {
   border-color: var(--warn-text, var(--border));
 }
+
+/* Access change confirmation dialog */
+.access-confirm-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-block-start: 8px;
+}
+
+.access-confirm-body p {
+  margin: 0;
+}
+
+.access-confirm-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.access-confirm-section h4 {
+  margin: 0;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.access-confirm-list {
+  margin: 0;
+  padding-inline-start: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.access-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-block-start: 4px;
+}
+
+/* Lane-scoped join notices ("X joined your side") */
+.lane-notices {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lane-notice-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 6px;
+  padding-inline: 10px;
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid var(--accent);
+  border-radius: 6px;
+  background: var(--panel);
+  font-size: 12px;
+}

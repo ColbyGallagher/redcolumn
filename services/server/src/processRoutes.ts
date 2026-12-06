@@ -3,6 +3,8 @@ import type { Kysely } from 'kysely';
 import { extractSessionToken, lookupSession, type UserProfile } from './auth.ts';
 import type { ServerConfig } from './config.ts';
 import type { Database } from './db.ts';
+import type { NotificationSink } from './notifications.ts';
+import { listLaneNoticesForMember, previewProcessAccess } from './accessPreview.ts';
 import {
   PROCESS_PRESET_IDS,
   detectPreset,
@@ -96,7 +98,16 @@ function readPerspective(raw: unknown): BodyRead<Perspective> {
   return { ok: false, reason: 'perspective needs a laneId, partyId or userId' };
 }
 
-export function registerProcessRoutes(app: FastifyInstance, db: Kysely<Database>, config: ServerConfig): void {
+export interface ProcessRoutesOptions {
+  notifications?: NotificationSink;
+}
+
+export function registerProcessRoutes(
+  app: FastifyInstance,
+  db: Kysely<Database>,
+  config: ServerConfig,
+  options: ProcessRoutesOptions = {},
+): void {
   /** Signs the caller in and finds their place on the project; a non-member gets "not found". */
   async function member(request: FastifyRequest<{ Params: Params }>, reply: FastifyReply): Promise<Caller | null> {
     const user = await authenticate(request, reply, db, config);
@@ -173,9 +184,37 @@ export function registerProcessRoutes(app: FastifyInstance, db: Kysely<Database>
       actorId: caller.userId,
       input: candidate.value,
       ...(typeof base === 'string' && base.length > 0 ? { baseVersion: base } : {}),
+      ...(options.notifications ? { notifications: options.notifications } : {}),
     });
     if (!saved.ok) return sendError(reply, saved);
     return reply.code(200).send(saved.view);
+  });
+
+  app.post<{ Params: Params; Body: unknown }>('/api/projects/:projectId/process/access-preview', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const caller = await admin(request, reply);
+    if (!caller) return;
+    const body = isRecord(request.body) ? request.body : {};
+    const scope = readScopeId(body);
+    const candidate = readCandidate(body, true);
+    if (!scope.ok || !candidate.ok || !candidate.value) {
+      return reply.code(400).send({
+        error: 'invalid_request',
+        reason: !scope.ok ? scope.reason : !candidate.ok ? candidate.reason : 'Send settings or a preset',
+      });
+    }
+    const result = await previewProcessAccess(db, request.params.projectId, caller, scope.value, candidate.value);
+    if (!result.ok) return sendError(reply, result);
+    return reply.code(200).send(result.preview);
+  });
+
+  app.get<{ Params: Params }>('/api/projects/:projectId/lane-notices', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const caller = await member(request, reply);
+    if (!caller) return;
+    const result = await listLaneNoticesForMember(db, request.params.projectId, caller.userId);
+    if (!result.ok) return reply.code(result.status).send({ error: result.code });
+    return reply.code(200).send({ notices: result.notices });
   });
 
   app.post<{ Params: Params; Body: unknown }>('/api/projects/:projectId/process/view-as', async (request, reply) => {
