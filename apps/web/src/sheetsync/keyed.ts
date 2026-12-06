@@ -29,6 +29,11 @@ export interface SyncRow {
   cells: TableCell[];
   /** A row whose cells are never taken on import (a reply row). */
   locked?: boolean;
+  /**
+   * Why some of the row's editable cells are not taken: `author`, someone else's markup, of which only
+   * its status, checkmark and replies change here; `document`, a document that cannot be changed.
+   */
+  readOnly?: 'author' | 'document';
   /** What a row is found by when its key is gone: the markup's ID, its sheet number and its comment. */
   match?: { itemNo: number | null; sheet: string; comment: string };
   /** The texts of the markup's replies, so a response that is already there is not added again. */

@@ -2,6 +2,7 @@ import { msg } from '@nb/i18n';
 import { useEffect, useRef, useState } from 'react';
 import { CAD_ACCEPT } from '../cad/files';
 import { desktop } from '../desktop/host';
+import { IMAGE_ACCEPT } from '../documents/imagePdf';
 import {
   buildStaplerJobs,
   ensurePdfName,
@@ -34,7 +35,7 @@ interface Props {
   onCancel: () => void;
 }
 
-const ACCEPT = `application/pdf,.pdf,image/png,image/jpeg,image/gif,image/bmp,image/webp,${CAD_ACCEPT}`;
+const ACCEPT = `${IMAGE_ACCEPT},${CAD_ACCEPT}`;
 
 /** File → Combine (and Explorer "Combine Files in redcolumn"): joins or converts files into PDF(s). */
 export function CombineDialog({ open, initialSources, appendedSources, forQueue, onCreate, onQueue, onCancel }: Props) {

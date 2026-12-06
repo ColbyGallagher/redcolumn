@@ -80,4 +80,44 @@ test.describe('two-way Sync to Excel', () => {
 
     await dialog.getByRole('button', { name: 'Stop syncing' }).click();
   });
+
+  test('a column added in Excel is offered, and once added its values come into the document', async ({ app }) => {
+    test.skip(app.kind !== 'desktop' || process.platform !== 'win32', 'Sync to Excel is in the Windows desktop app');
+    await app.open('plan.pdf');
+    await addComments(app, ['Kerb line clashes with pit lid', 'Show the batter extent']);
+    await app.cmd('takeoff.syncExcel');
+    const dialog = app.page.getByRole('dialog', { name: 'Sync markups to Excel' });
+    await dialog.getByRole('button', { name: 'Choose Workbook…' }).click();
+    await expect.poll(async () => ((await workbook(app)) ? (await sheet(app)).body.length : 0), { timeout: 20_000 }).toBe(2);
+
+    // The designer adds a Cost column to the right of the table and saves.
+    const { book } = await sheet(app);
+    const specs = book.sheets.map((s): SheetSpec => {
+      const rows = s.rows.map((row) => row.map((v) => (v === null ? '' : typeof v === 'boolean' ? String(v) : v)));
+      if (s.name === 'Markups') {
+        const width = Math.max(...rows.map((r) => r.length));
+        const costs = ['Cost', 1200, 85.5];
+        rows.forEach((r, i) => {
+          while (r.length < width) r.push('');
+          r.push(costs[i] ?? '');
+        });
+      }
+      return { name: s.name, state: s.state, filter: false, table: rows };
+    });
+    writeFileSync((await workbook(app))!.path!, buildWorkbook(specs));
+    await dialog.getByRole('button', { name: 'Sync now' }).click();
+    await expect(dialog.getByText('Excel has a column Cost that this document does not.')).toBeVisible({ timeout: 20_000 });
+
+    await dialog.getByRole('button', { name: 'Add Cost to this document' }).click();
+    await expect(dialog.getByText('Cost comes from Excel', { exact: false })).toBeVisible();
+    // A number column named after the heading, holding Excel's values.
+    const cost = () =>
+      app.page.evaluate(() => {
+        const store = window.__nb.tools.store as unknown as { all(): { fields?: Record<string, string> }[]; columnSet(): { columns: { id: string; name: string; type: string }[] } };
+        const col = store.columnSet().columns.find((c) => c.name === 'Cost');
+        return col ? { type: col.type, values: store.all().map((m) => m.fields?.[col.id] ?? '') } : null;
+      });
+    await expect.poll(cost, { timeout: 20_000 }).toEqual({ type: 'number', values: ['1200', '85.5'] });
+    await dialog.getByRole('button', { name: 'Stop syncing' }).click();
+  });
 });

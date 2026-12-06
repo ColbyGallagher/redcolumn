@@ -55,6 +55,7 @@ import { THUMB_PX, type RegisterThumb } from './sheetsync/register';
 import { exportRegisterWorkbook, exportTemplate, parseTemplateFile, starterTemplate, templateFileName, templateFor, wording, type RegisterTemplate, type RegisterValue } from './sheetsync/register';
 import type { SheetSpec } from './sheetsync/xlsx';
 import { isTwoWay, useSheetSync, type TwoWay } from './sheetsync/useSheetSync';
+import type { ExcelCell } from './sheetsync/liveSync';
 import { NEW_REPLY, replyColumn, toSyncTable } from './sheetsync/keyed';
 import { NEW_REPLY_LABEL } from './sheetsync/importExcel';
 import { localExcel } from './sheetsync/targets';
@@ -192,7 +193,7 @@ import { buildStaplerJobs, sourceTokenForOutput, type StaplerJob, type StaplerSo
 import { tokenHandle } from './desktop/tokens';
 import { BulkInsertDialog, type BulkInsertWhere } from './components/BulkInsertDialog';
 import { DocumentPropertiesDialog } from './components/DocumentPropertiesDialog';
-import { imageToPdf, isImageFile } from './documents/imagePdf';
+import { IMAGE_ACCEPT, imageToPdf, isImageFile, isTiffFile } from './documents/imagePdf';
 import { pdfNameFor, type CadOptions } from './cad/client';
 import type { CadFile } from './cad/convert';
 import { CAD_ACCEPT, isCadFile } from './cad/files';
@@ -287,6 +288,7 @@ import { droppedPdfs, forgetHandle, handleOf, hasFileLocation, pickFilesToOpen, 
 import { desktop, type UpdateState } from './desktop/host';
 import { managedPolicy } from './desktop/policy';
 import { hostDocumentId } from './desktop/embedHost';
+import { createLeaveGuard, settleBeforeLeaving as settleLeaving } from './leaveApp';
 import { fileLocationToken, movedFiles, tokenOf } from './desktop/tokens';
 import { SessionFolderDrive } from './studio/drive/folder';
 import { confirmAssistant } from './desktop/assistantConfirm';
@@ -5159,43 +5161,32 @@ export function App() {
    * changes, showing it first, then saves Live Sessions on this device. False when the person
    * cancels or a session could not be saved, and the app keeps running.
    */
-  const settleBeforeLeaving = useCallback(async () => {
-    for (const pane of ['a', 'b'] as const) {
-      for (const t of [...(pane === 'b' ? tabsBRef.current : tabsARef.current)]) {
-        if (studioDocOf(t.file.id) || !hasUnsavedChanges(t)) continue;
-        activateTab(pane, t);
-        if (!(await settleUnsaved(pane, t.file.id))) return false;
-      }
-    }
-    try {
-      await Promise.all(sessionsRef.current.map((s) => s.saveLocally?.()));
-    } catch {
-      setError(msg('Session changes could not be saved on this device. Keep redcolumn open and retry sync before closing or restarting.'));
-      return false;
-    }
-    return true;
-  }, [activateTab, settleUnsaved]);
+  const settleBeforeLeaving = useCallback(
+    () =>
+      settleLeaving({
+        unsaved: () =>
+          (['a', 'b'] as const).flatMap((pane) =>
+            (pane === 'b' ? tabsBRef.current : tabsARef.current)
+              .filter((t) => !studioDocOf(t.file.id) && hasUnsavedChanges(t))
+              .map((t) => ({ pane, t })),
+          ),
+        show: ({ pane, t }) => activateTab(pane, t),
+        settle: ({ pane, t }) => settleUnsaved(pane, t.file.id),
+        saveSessions: () => Promise.all(sessionsRef.current.map((s) => s.saveLocally?.())),
+        sessionsNotSaved: () => setError(msg('Session changes could not be saved on this device. Keep redcolumn open and retry sync before closing or restarting.')),
+      }),
+    [activateTab, settleUnsaved],
+  );
 
   /**
    * Leaves the app (the desktop window closing, or Restart Now) once `settleBeforeLeaving` allows it.
    * One guard covers both, so a close request while Restart Now is asking (or the reverse) does not
    * ask about the same documents twice.
    */
-  const leaving = useRef(false);
-  const leaveApp = useCallback(
-    async (go: () => void, failed: (error: string) => string) => {
-      if (leaving.current) return;
-      leaving.current = true;
-      try {
-        if (await settleBeforeLeaving()) go();
-      } catch (e) {
-        setError(failed(e instanceof Error ? e.message : String(e)));
-      } finally {
-        leaving.current = false;
-      }
-    },
-    [settleBeforeLeaving],
-  );
+  const settleBeforeLeavingRef = useRef(settleBeforeLeaving);
+  settleBeforeLeavingRef.current = settleBeforeLeaving;
+  const leaveGuard = useRef(createLeaveGuard(() => settleBeforeLeavingRef.current(), (m) => setError(m)));
+  const leaveApp = useCallback((go: () => void, failed: (error: string) => string) => leaveGuard.current(go, failed), []);
 
   /**
    * Restarts the app (Preferences › Language), after the same questions closing the window asks
@@ -7551,15 +7542,34 @@ export function App() {
       setError(msg('Importing {name} failed: {value}', { name: file.name, value: err instanceof Error ? err.message : String(err) }));
     }
   };
-  // A two-way link has its own columns and every markup: a filter or a hidden column in the list must not look like deleted rows or columns.
+  // A two-way link has every markup, whatever the list's filter, and the list's visible columns: the
+  // sheet follows when a column is shown, hidden or added. A hidden column is not a deleted one: Excel
+  // edits are merged by the headings the sheet was written with.
   const syncColumns = sheetSync.link?.columns;
+  const syncColumnKeys = JSON.stringify(visibleListColumns.map((c) => c.key));
   const syncKeyed = useMemo(() => {
     if (!syncColumns || !isTwoWay(sheetSync.link)) return null;
     const all = new Map(listColumns(columnSet.columns).map((c) => [c.key, c]));
-    const columns = syncColumns.flatMap((k) => all.get(k) ?? []);
-    return toSyncTable(withThreads(buildRows(markups.filter((m) => m.type !== 'space'), cellContext, {}, null), cellContext), columns, { statuses: columnSet.statuses, replyColumns: [replyColumn(NEW_REPLY, NEW_REPLY_LABEL)] });
+    // A column taken from Excel stays the person's own there: it is not written as one of the table's.
+    const fromExcel = new Set((sheetSync.link?.excelColumns ?? []).map((c) => c.key));
+    const columns = (JSON.parse(syncColumnKeys) as string[]).flatMap((k) => (fromExcel.has(k) ? [] : (all.get(k) ?? [])));
+    const table = toSyncTable(withThreads(buildRows(markups.filter((m) => m.type !== 'space'), cellContext, {}, null), cellContext), columns, { statuses: columnSet.statuses, replyColumns: [replyColumn(NEW_REPLY, NEW_REPLY_LABEL)] });
+    // The sheet shows which cells are taken back: none in a document that cannot be changed, and only
+    // the status, checkmark and replies of someone else's markup.
+    const store = activeOpen?.store;
+    if (!store) return table;
+    const byId = new Map(markups.map((m) => [m.id, m]));
+    return {
+      ...table,
+      rows: table.rows.map((r) => {
+        if (r.locked) return r;
+        const m = byId.get(r.key);
+        if (store.readOnly) return { ...r, readOnly: 'document' as const };
+        return m && !store.mayEdit(m) ? { ...r, readOnly: 'author' as const } : r;
+      }),
+    };
     // The context is rebuilt every render; these are what it depends on.
-  }, [sheetSync.link, syncColumns, markups, scaleOf, sheets, columnSet]);
+  }, [sheetSync.link, syncColumns, syncColumnKeys, markups, scaleOf, sheets, columnSet, activeOpen?.store]);
   /** The Quantities sheet: the Quantity Summary by Item over every measurement, as a second sheet of the synced workbook. */
   const quantitiesSheet = async () => {
     const { buildReport, reportPageLabel } = await import('./takeoff/reports');
@@ -7594,11 +7604,46 @@ export function App() {
     });
     store.checkpoint();
   };
+  // Values of the columns taken from Excel, put into the document as one undo step when any differ.
+  const syncTakeRef = useRef<(cells: ExcelCell[]) => void>(() => undefined);
+  syncTakeRef.current = (cells) => {
+    const store = activeOpen?.store;
+    if (!store || store.readOnly) return;
+    const patches = new Map<string, Record<string, string>>();
+    for (const c of cells) {
+      const m = store.get(c.rowKey);
+      if (!m || !store.mayEdit(m) || !c.key.startsWith('custom:')) continue;
+      const id = c.key.slice(7);
+      const fields = patches.get(m.id) ?? { ...(m.fields ?? {}) };
+      if ((fields[id] ?? '') === c.value) continue;
+      if (c.value === '') delete fields[id];
+      else fields[id] = c.value;
+      patches.set(m.id, fields);
+    }
+    if (!patches.size) return;
+    store.checkpoint();
+    store.batch(() => {
+      for (const [id, fields] of patches) store.update(id, { fields });
+    });
+    store.checkpoint();
+  };
+  /** Takes a column added in Excel into the document: the custom column of that name, made when there is none. */
+  const takeExcelColumn = (label: string, numeric: boolean) => {
+    const store = activeOpen?.store;
+    if (!store || store.readOnly) return;
+    const set = store.columnSet();
+    let column = set.columns.find((c) => c.name.trim().toLowerCase() === label.trim().toLowerCase());
+    if (!column) {
+      column = { id: crypto.randomUUID(), name: label.trim(), type: numeric ? 'number' : 'text' };
+      store.setColumnSet({ ...set, columns: [...set.columns, column] });
+    }
+    sheetSync.takeColumn(label, `custom:${column.id}`);
+  };
   const syncDocId = activeOpen?.file.id;
   const syncDocName = activeOpen?.file.name ?? '';
   // Each row's item number opens its markup in this desktop app (redcolumn://markup/?…), as a comment register's does.
   const syncTwoWay = useMemo<TwoWay | null>(
-    () => (syncKeyed && syncDocId ? { table: syncKeyed, docId: syncDocId, apply: (changes) => syncApplyRef.current(changes), linkOf: (markupId) => markupLinkUrl({ kind: 'desktop' }, { doc: syncDocId, markup: markupId, name: syncDocName }) } : null),
+    () => (syncKeyed && syncDocId ? { table: syncKeyed, docId: syncDocId, apply: (changes) => syncApplyRef.current(changes), takeExcel: (cells) => syncTakeRef.current(cells), linkOf: (markupId) => markupLinkUrl({ kind: 'desktop' }, { doc: syncDocId, markup: markupId, name: syncDocName }) } : null),
     [syncKeyed, syncDocId, syncDocName],
   );
   const pushSyncTable = sheetSync.update;
@@ -11400,7 +11445,7 @@ export function App() {
       <input
         ref={openFileRef}
         type="file"
-        accept={`application/pdf,.pdf,image/png,image/jpeg,image/gif,image/bmp,image/webp,${CAD_ACCEPT},${MODEL_ACCEPT}`}
+        accept={`${IMAGE_ACCEPT},${CAD_ACCEPT},${MODEL_ACCEPT}`}
         multiple
         hidden
         onChange={(e) => {
@@ -11412,7 +11457,7 @@ export function App() {
       <input
         ref={insertFileRef}
         type="file"
-        accept={`application/pdf,.pdf,image/png,image/jpeg,image/gif,image/bmp,image/webp,${CAD_ACCEPT},${MODEL_ACCEPT}`}
+        accept={`${IMAGE_ACCEPT},${CAD_ACCEPT},${MODEL_ACCEPT}`}
         hidden
         onChange={async (e) => {
           const file = e.target.files?.[0];
@@ -11425,7 +11470,7 @@ export function App() {
       <input
         ref={bulkInsertFileRef}
         type="file"
-        accept={`application/pdf,.pdf,image/png,image/jpeg,image/gif,image/bmp,image/webp,${CAD_ACCEPT},${MODEL_ACCEPT}`}
+        accept={`${IMAGE_ACCEPT},${CAD_ACCEPT},${MODEL_ACCEPT}`}
         multiple
         hidden
         onChange={(e) => {
@@ -11562,7 +11607,7 @@ export function App() {
                   if (dropTool(e, 'a')) return;
                   e.preventDefault();
                   setDragOver(false);
-                  const images = open ? [...e.dataTransfer.files].filter(isImageFile) : [];
+                  const images = open ? [...e.dataTransfer.files].filter((f) => isImageFile(f) && !isTiffFile(f)) : [];
                   if (images.length) dropImagesRef.current('a', images, e.clientX, e.clientY);
                   void droppedPdfs(e.dataTransfer).then((files) => {
                     if (files.length) void openNewFile(files, 'a');
@@ -11755,7 +11800,7 @@ export function App() {
                       if (dropTool(e, 'b')) return;
                       e.preventDefault();
                       setDragOver(false);
-                      const images = openB ? [...e.dataTransfer.files].filter(isImageFile) : [];
+                      const images = openB ? [...e.dataTransfer.files].filter((f) => isImageFile(f) && !isTiffFile(f)) : [];
                       if (images.length) dropImagesRef.current('b', images, e.clientX, e.clientY);
                       void droppedPdfs(e.dataTransfer).then((files) => {
                         if (files.length) void openNewFile(files, 'b');
@@ -13460,6 +13505,11 @@ export function App() {
           issues={sheetSync.issues.map((i) => ({ ...i, itemNo: String(activeOpen.store.get(i.rowKey)?.seq ?? '') }))}
           onResolve={sheetSync.resolve}
           onUseListColumns={() => sheetSync.setColumns(visibleListColumns.map((c) => c.key))}
+          offers={sheetSync.offers}
+          taken={(sheetSync.link?.excelColumns ?? []).map((c) => c.label)}
+          canTakeColumns={!activeOpen.store.readOnly}
+          onTakeColumn={takeExcelColumn}
+          onLeaveColumn={sheetSync.leaveColumn}
           localExcelAvailable={!!localExcel()}
           inDesktopApp={!!desktop()}
           onConnectLocal={(title, quantities) => void (async () => sheetSync.connectLocal(title, syncTable, quantities ? [await quantitiesSheet()] : [], quantities, localExcel()?.read ? visibleListColumns.map((c) => c.key) : undefined))()}

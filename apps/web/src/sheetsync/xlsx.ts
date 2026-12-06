@@ -132,9 +132,32 @@ export interface SheetProtection {
 export type SheetValidation = {
   /** Table column (0-based). */
   column: number;
-  /** Shown when another value is typed. */
+  /** Shown when another value is typed; for `prompt`, shown when the cell is selected. */
   message?: string;
-} & ({ kind: 'list'; /** A range holding the allowed values, see `listRange`. */ source: string } | { kind: 'date' } | { kind: 'number' });
+  /** Runs of table rows (0-based, inclusive; row 0 is the header) the check covers. Every row under the header when left out. */
+  rows?: readonly (readonly [number, number])[];
+} & (
+  | { kind: 'list'; /** A range holding the allowed values, see `listRange`. */ source: string }
+  | { kind: 'date' }
+  | { kind: 'number' }
+  /** Nothing typed is accepted: the cell is not one people change here. */
+  | { kind: 'refuse' }
+  /** Anything is accepted; selecting the cell shows the message, under `title`. */
+  | { kind: 'prompt'; title: string }
+);
+
+/** How a block of cells is shaded: a cell people cannot change, and the header of a column they can or cannot. */
+export type ShadeKind = 'locked' | 'lockedHead' | 'openHead';
+
+/** Shaded cells: table rows and columns (0-based, inclusive; row 0 is the header). */
+export interface SheetShade {
+  kind: ShadeKind;
+  rows: readonly [number, number];
+  cols: readonly [number, number];
+}
+
+/** The colours of the shades, as RGB hex. */
+export const SHADE_RGB: Record<ShadeKind, string> = { locked: 'F2F2F2', lockedHead: 'D9D9D9', openHead: 'E2EFDA' };
 
 /** A cell outside the table, such as a project name in the block above a register. */
 export interface LooseCell {
@@ -189,6 +212,8 @@ export interface SheetSpec {
   widths?: readonly (number | undefined)[];
   protection?: SheetProtection;
   validations?: readonly SheetValidation[];
+  /** Shaded cells; a later block wins where two overlap. */
+  shading?: readonly SheetShade[];
   images?: readonly SheetImage[];
   links?: readonly SheetLink[];
   /** Row heights in points, by row of the sheet (0-based). */
@@ -237,7 +262,9 @@ interface CellStyle {
   quote?: boolean;
   wrap?: boolean;
   unlocked?: boolean;
+  fill?: ShadeKind;
 }
+const SHADES: ShadeKind[] = ['locked', 'lockedHead', 'openHead'];
 const NUM_FMT_ID: Record<NumFmt, number> = { general: 0, num: 4, pct: 164, date: 165, datetime: 166 };
 
 /** The workbook's cell styles (cellXfs). The first seven keep fixed numbers; others are added as sheets use them. */
@@ -253,12 +280,13 @@ class Styles {
 
   id(s: CellStyle): number {
     const fmt = s.fmt ?? 'general';
-    const key = `${fmt}|${s.bold ? 1 : 0}|${s.quote ? 1 : 0}|${s.wrap ? 1 : 0}|${s.unlocked ? 1 : 0}`;
+    const key = `${fmt}|${s.bold ? 1 : 0}|${s.quote ? 1 : 0}|${s.wrap ? 1 : 0}|${s.unlocked ? 1 : 0}|${s.fill ?? ''}`;
     const known = this.ids.get(key);
     if (known !== undefined) return known;
     const inner = (s.wrap ? '<alignment vertical="top" wrapText="1"/>' : '') + (s.unlocked ? '<protection locked="0"/>' : '');
     const attrs =
-      `numFmtId="${NUM_FMT_ID[fmt]}" fontId="${s.bold ? 1 : 0}" fillId="0" borderId="0" xfId="0"` +
+      `numFmtId="${NUM_FMT_ID[fmt]}" fontId="${s.bold ? 1 : 0}" fillId="${s.fill ? 2 + SHADES.indexOf(s.fill) : 0}" borderId="0" xfId="0"` +
+      (s.fill ? ' applyFill="1"' : '') +
       (fmt !== 'general' ? ' applyNumberFormat="1"' : '') +
       (s.bold ? ' applyFont="1"' : '') +
       (s.quote ? ' quotePrefix="1"' : '') +
@@ -274,7 +302,7 @@ class Styles {
       `${HEAD}<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
       '<numFmts count="3"><numFmt numFmtId="164" formatCode="0.0&quot;%&quot;"/><numFmt numFmtId="165" formatCode="yyyy\\-mm\\-dd"/><numFmt numFmtId="166" formatCode="yyyy\\-mm\\-dd\\ hh:mm"/></numFmts>' +
       '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>' +
-      '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>' +
+      `<fills count="${2 + SHADES.length}"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${SHADES.map((s) => `<fill><patternFill patternType="solid"><fgColor rgb="FF${SHADE_RGB[s]}"/><bgColor indexed="64"/></patternFill></fill>`).join('')}</fills>` +
       '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
       '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
       `<cellXfs count="${this.xfs.length}">${this.xfs.join('')}</cellXfs>` +
@@ -311,6 +339,12 @@ function sheetXml(spec: SheetSpec, styles: Styles): SheetParts {
     return Math.min(60, longest + 2);
   });
   const unlocked = spec.protection?.unlocked;
+  // The shade of a table cell: the last block that covers it.
+  const shadeAt = (r: number, c: number): ShadeKind | undefined => {
+    let found: ShadeKind | undefined;
+    for (const s of spec.shading ?? []) if (r >= s.rows[0] && r <= s.rows[1] && c >= s.cols[0] && c <= s.cols[1]) found = s.kind;
+    return found;
+  };
   // Row number → that row's cells as [column, xml].
   const grid = new Map<number, [number, string][]>();
   const put = (r: number, c: number, cell: string) => {
@@ -319,8 +353,9 @@ function sheetXml(spec: SheetSpec, styles: Styles): SheetParts {
     if (row) row.push([c, cell]);
     else grid.set(r, [[c, cell]]);
   };
-  /** `open`: a cell people may type in. It is written even when blank, since its style is what unlocks it and formats what is typed. */
+  /** `open`: a cell people may type in. It is written even when blank, since its style is what unlocks it and formats what is typed. A shaded cell is written blank too. */
   const cellXml = (r: number, c: number, v: TableCell | undefined, style: CellStyle, open: boolean): string => {
+    if (style.fill) open = true;
     const ref = `${columnName(c)}${r + 1}`;
     if (typeof v === 'number' && Number.isFinite(v)) {
       const s = styles.id(style);
@@ -333,10 +368,11 @@ function sheetXml(spec: SheetSpec, styles: Styles): SheetParts {
   };
   table.forEach((row, r) => {
     const bold = r === 0 || !!spec.boldRows?.has(r);
-    const count = r > 0 && unlocked ? cols : row.length;
+    const count = (r > 0 && unlocked) || spec.shading?.length ? cols : row.length;
     for (let c = 0; c < count; c++) {
       const open = r > 0 && !!unlocked?.has(c);
-      const style: CellStyle = { fmt: numFmt(spec.formats?.[c]), bold, wrap: !!spec.wrap?.has(c), unlocked: open };
+      const fill = shadeAt(r, c);
+      const style: CellStyle = { fmt: numFmt(spec.formats?.[c]), bold, wrap: !!spec.wrap?.has(c), unlocked: open, ...(fill ? { fill } : {}) };
       put(row0 + r, col0 + c, cellXml(row0 + r, col0 + c, row[c], style, open));
     }
   });
@@ -366,12 +402,22 @@ function sheetXml(spec: SheetSpec, styles: Styles): SheetParts {
           .filter((v) => v.column >= 0 && v.column < cols)
           .map((v) => {
             const c = columnName(col0 + v.column);
-            const error = v.message ? ` errorTitle="Not an allowed value" error="${xml(v.message.slice(0, 255))}"` : '';
-            const head = `allowBlank="1" showErrorMessage="1"${error} sqref="${c}${headerRow + 1}:${c}${lastRow}"`;
+            const runs = v.rows ?? [[1, table.length - 1]];
+            const sqref = runs
+              .filter(([a, b]) => a >= 0 && b >= a && b < table.length)
+              .map(([a, b]) => `${c}${row0 + a + 1}:${c}${row0 + b + 1}`)
+              .join(' ');
+            if (!sqref) return '';
+            if (v.kind === 'prompt') return `<dataValidation type="none" allowBlank="1" showInputMessage="1" promptTitle="${xml(v.title.slice(0, 32))}" prompt="${xml((v.message ?? '').slice(0, 255))}" sqref="${sqref}"/>`;
+            const title = v.kind === 'refuse' ? 'Not changed here' : 'Not an allowed value';
+            const error = v.message ? ` errorTitle="${title}" error="${xml(v.message.slice(0, 255))}"` : '';
+            const head = `allowBlank="1" showErrorMessage="1"${error} sqref="${sqref}"`;
+            if (v.kind === 'refuse') return `<dataValidation type="custom" ${head}><formula1>FALSE</formula1></dataValidation>`;
             if (v.kind === 'list') return `<dataValidation type="list" ${head}><formula1>${xml(v.source)}</formula1></dataValidation>`;
             if (v.kind === 'date') return `<dataValidation type="date" operator="greaterThanOrEqual" ${head}><formula1>1</formula1></dataValidation>`;
             return `<dataValidation type="decimal" operator="between" ${head}><formula1>-1E+300</formula1><formula2>1E+300</formula2></dataValidation>`;
           })
+          .filter(Boolean)
       : [];
   const p = spec.protection;
   // The attributes name what stays locked: 0 lets people filter and resize while the sheet is protected.

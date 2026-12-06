@@ -1063,6 +1063,10 @@ msgid "Lock"
 msgstr "Sperren"
 
 #: apps/web/src/App.tsx
+msgid "Lock Toolbar"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Long-term validation not added: {value}"
 msgstr "Langzeitvalidierung nicht hinzugefügt: {value}"
 
@@ -2318,6 +2322,10 @@ msgstr "Gruppierung aufheben"
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts
 msgid "Unlock"
 msgstr "Entsperren"
+
+#: apps/web/src/App.tsx
+msgid "Unlock Toolbar"
+msgstr ""
 
 #: apps/web/src/App.tsx apps/web/src/components/Library.tsx apps/web/src/components/PreferencesDialog.tsx
 msgid "Unsaved changes"
@@ -14380,7 +14388,7 @@ msgstr "Bögen"
 msgid "Background"
 msgstr "Hintergrund"
 
-#: apps/web/src/components/PropertiesPanel.tsx
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "Blend mode"
 msgstr "Füllmethode"
 
@@ -14556,7 +14564,7 @@ msgstr "Grat"
 msgid "How far the text sits along the dimension line from its middle (drag the text's yellow knob); past an end the line runs out to it"
 msgstr "Wie weit der Text entlang der Maßlinie von ihrer Mitte entfernt sitzt (ziehen Sie den gelben Griff des Texts); jenseits eines Endes wird die Linie bis zu ihm verlängert"
 
-#: apps/web/src/components/PropertiesPanel.tsx
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "How the markup mixes with what is underneath it"
 msgstr "Wie sich die Markierung mit dem Darunterliegenden mischt"
 
@@ -17537,6 +17545,14 @@ msgid "{value}{count, plural, one {# viewport} other {# viewports}}"
 msgstr "{value}{count, plural, one {# Ansichtsfenster} other {# Ansichtsfenster}}"
 
 #: apps/web/src/components/SheetSyncDialog.tsx
+msgid "Add to this document"
+msgstr ""
+
+#: apps/web/src/components/SheetSyncDialog.tsx
+msgid "Add {label} to this document"
+msgstr ""
+
+#: apps/web/src/components/SheetSyncDialog.tsx
 msgid "An earlier reply was rewritten in Excel"
 msgstr "Eine frühere Antwort wurde in Excel umgeschrieben"
 
@@ -17553,8 +17569,16 @@ msgid "Choose Workbook…"
 msgstr "Arbeitsmappe auswählen…"
 
 #: apps/web/src/components/SheetSyncDialog.tsx
+msgid "Columns of your own."
+msgstr ""
+
+#: apps/web/src/components/SheetSyncDialog.tsx
 msgid "Edits you make on the Markups sheet are replaced by the next update, so put your own formulas in another sheet: other sheets are kept."
 msgstr "Ihre Änderungen im Blatt Markups werden bei der nächsten Aktualisierung ersetzt, legen Sie eigene Formeln daher in einem anderen Blatt an: Andere Blätter bleiben erhalten."
+
+#: apps/web/src/components/SheetSyncDialog.tsx
+msgid "Excel has a column {label} that this document does not."
+msgstr ""
 
 #: apps/web/src/components/SheetSyncDialog.tsx
 msgid "Excel has a value this column does not take"
@@ -17571,6 +17595,14 @@ msgstr "Blatt Mengen einbeziehen"
 #: apps/web/src/components/SheetSyncDialog.tsx
 msgid "It keeps the Markups list in an Excel workbook on your computer, updated as markups are added, edited or removed, even while the workbook is open in Excel."
 msgstr "Es führt die Markierungsliste in einer Excel-Arbeitsmappe auf Ihrem Computer und aktualisiert sie, wenn Markierungen hinzugefügt, bearbeitet oder entfernt werden, auch während die Arbeitsmappe in Excel geöffnet ist."
+
+#: apps/web/src/components/SheetSyncDialog.tsx
+msgid "Keep in Excel only"
+msgstr ""
+
+#: apps/web/src/components/SheetSyncDialog.tsx
+msgid "Keep {label} in Excel only"
+msgstr ""
 
 #: apps/web/src/components/SheetSyncDialog.tsx
 msgid "Make it two-way"
@@ -17593,6 +17625,14 @@ msgid "Stop syncing"
 msgstr "Synchronisierung beenden"
 
 #: apps/web/src/components/SheetSyncDialog.tsx
+msgid "Stop taking it"
+msgstr ""
+
+#: apps/web/src/components/SheetSyncDialog.tsx
+msgid "Stop taking {label} from Excel"
+msgstr ""
+
+#: apps/web/src/components/SheetSyncDialog.tsx
 msgid "Sync Markups to Excel"
 msgstr "Markierungen mit Excel synchronisieren"
 
@@ -17613,8 +17653,8 @@ msgid "Sync to Excel works in the redcolumn desktop app on Windows, with Excel i
 msgstr "Die Synchronisierung mit Excel funktioniert in der redcolumn-Desktop-App unter Windows, wenn Excel auf demselben Computer installiert ist."
 
 #: apps/web/src/components/SheetSyncDialog.tsx
-msgid "The Markups list for {document} ({rows, plural, one {# row} other {# rows}}, every markup, with the columns chosen for this workbook) is kept in {workbook} on this computer. It updates a moment after each change while this document is open."
-msgstr "Die Markierungsliste für {document} ({rows, plural, one {# Zeile} other {# Zeilen}}, jede Markierung, mit den für diese Arbeitsmappe gewählten Spalten) wird in {workbook} auf diesem Computer geführt. Sie wird kurz nach jeder Änderung aktualisiert, solange dieses Dokument geöffnet ist."
+msgid "The Markups list for {document} ({rows, plural, one {# row} other {# rows}}, every markup, with the columns the list shows) is kept in {workbook} on this computer. It updates a moment after each change while this document is open."
+msgstr ""
 
 #: apps/web/src/components/SheetSyncDialog.tsx
 msgid "The Markups list for {document} ({rows, plural, one {# row} other {# rows}}, with the columns and filters it shows now) is kept in {workbook} on this computer. It updates a moment after each change while this document is open."
@@ -17629,8 +17669,8 @@ msgid "The Quantities sheet is the Quantity Summary by Item: net, waste, order q
 msgstr "Das Blatt Mengen ist die Mengenübersicht nach Position: netto, Verschnitt, Bestellmenge und Kosten für jede Messung mit Baugruppe. Es wird mit den Markierungen aktualisiert, auch während die Arbeitsmappe geöffnet ist."
 
 #: apps/web/src/components/SheetSyncDialog.tsx
-msgid "The sheet keeps the columns it was made with, whatever the list shows."
-msgstr "Das Blatt behält die Spalten, mit denen es erstellt wurde, egal was die Liste zeigt."
+msgid "The sheet has the columns the Markups list shows. Show, hide or add a column there, or change a column’s choices, and the sheet follows at the next update."
+msgstr ""
 
 #: apps/web/src/components/SheetSyncDialog.tsx
 msgid "The workbook can stay open in Excel."
@@ -17661,10 +17701,6 @@ msgid "Use Excel's value for ID {itemNo} {label}"
 msgstr "Excel-Wert für ID {itemNo} {label} verwenden"
 
 #: apps/web/src/components/SheetSyncDialog.tsx
-msgid "Use the list's columns as they are now"
-msgstr "Spalten der Liste in ihrem jetzigen Zustand verwenden"
-
-#: apps/web/src/components/SheetSyncDialog.tsx
 msgid "Use this document's"
 msgstr "Wert dieses Dokuments verwenden"
 
@@ -17689,8 +17725,12 @@ msgid "You choose the folder and file name next. The workbook updates even while
 msgstr "Als Nächstes wählen Sie Ordner und Dateinamen. Die Arbeitsmappe wird aktualisiert, auch während sie in Excel geöffnet ist."
 
 #: apps/web/src/components/SheetSyncDialog.tsx
-msgid "{b} Type in Excel to change Status, Checkmark, Comments, Subject, Label, Layer and your own columns, or to answer in the New reply column: the change is applied here within about 15 seconds. Other columns are written from here and typing in them is replaced. Rows keep the order they have in Excel. Deleting a row in Excel does not delete its markup: the row comes back."
-msgstr "{b} Geben Sie in Excel etwas ein, um Status, Häkchen, Kommentare, Betreff, Beschriftung, Ebene und Ihre eigenen Spalten zu ändern oder in der Spalte Neue Antwort zu antworten: Die Änderung wird hier innerhalb von etwa 15 Sekunden übernommen. Andere Spalten werden von hier geschrieben, und Eingaben darin werden ersetzt. Zeilen behalten ihre Reihenfolge aus Excel. Das Löschen einer Zeile in Excel löscht ihre Markierung nicht: Die Zeile kommt zurück."
+msgid "{b} Add them to the right of the table. What you type there, formulas included, is kept and stays beside its markup, and a new markup’s row takes the formulas of the row above."
+msgstr ""
+
+#: apps/web/src/components/SheetSyncDialog.tsx
+msgid "{b} Type in Excel under a green heading (Status, Checkmark, Comments, Subject, Label, Layer, your custom columns) or answer in the New reply column: the change is applied here within about 15 seconds. Grey cells come from here: Excel refuses typing in them and says why. Rows keep the order they have in Excel. Deleting a row in Excel does not delete its markup: the row comes back."
+msgstr ""
 
 #: apps/web/src/components/SheetSyncDialog.tsx
 msgid "{b} Updates go straight into it and Excel saves it. While you are typing in a cell, Excel holds the update until you finish."
@@ -17707,6 +17747,10 @@ msgstr "{count, plural, one {Sie bleibt} other {Sie bleiben}} in Excel unveränd
 #: apps/web/src/components/SheetSyncDialog.tsx
 msgid "{input} Include a Quantities sheet"
 msgstr "{input} Blatt Mengen einbeziehen"
+
+#: apps/web/src/components/SheetSyncDialog.tsx
+msgid "{label} comes from Excel: its values replace this document’s at each sync, so change them there."
+msgstr ""
 
 #: apps/web/src/components/ShortcutsDialog.tsx
 msgid "A shortcuts file exported here, or Revu's KeyboardShortcuts.xml"
@@ -19599,6 +19643,10 @@ msgstr ""
 #: apps/web/src/components/ToolBar.tsx
 msgid "Delete (Del)"
 msgstr "Löschen (Entf)"
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Drag to move this toolbar: drop it in the top toolbar or on the left or right edge"
+msgstr ""
 
 #: apps/web/src/components/ToolBar.tsx
 msgid "Fill as"
@@ -22366,6 +22414,66 @@ msgstr "Geben Sie die PIN der Karte ein"
 msgid "This Digital ID is on a smart card or USB token, which only the desktop app can use"
 msgstr "Diese digitale ID liegt auf einer Chipkarte oder einem USB-Token, die nur die Desktop-App verwenden kann"
 
+#: apps/web/src/documents/tiffOpen.ts
+msgid "Convert · {name}"
+msgstr ""
+
+#: apps/web/src/documents/tiffOpen.ts
+msgid "Converting the scan…"
+msgstr ""
+
+#: apps/web/src/documents/tiffOpen.ts
+msgid "TIFF scan"
+msgstr ""
+
+#: apps/web/src/documents/tiffOpen.ts
+msgid "The converter stopped."
+msgstr ""
+
+#: apps/web/src/documents/tiffOpen.ts
+msgid "{name} could not be opened as a TIFF: {value}"
+msgstr ""
+
+#: apps/web/src/documents/tiffOpen.ts
+msgid "{name} has a mix of colour channels redcolumn cannot open."
+msgstr ""
+
+#: apps/web/src/documents/tiffOpen.ts
+msgid "{name} is a BigTIFF file, which redcolumn cannot open."
+msgstr ""
+
+#: apps/web/src/documents/tiffOpen.ts
+msgid "{name} is damaged, or is not a TIFF file."
+msgstr ""
+
+#: apps/web/src/documents/tiffOpen.ts
+msgid "{name} is too large to open."
+msgstr ""
+
+#: apps/web/src/documents/tiffOpen.ts
+msgid "{name} stores its colours in separate planes, which redcolumn cannot open."
+msgstr ""
+
+#: apps/web/src/documents/tiffOpen.ts
+msgid "{name} uses a TIFF bit depth redcolumn cannot open. Black and white, greyscale and 8-bit colour scans open."
+msgstr ""
+
+#: apps/web/src/documents/tiffOpen.ts
+msgid "{name} uses a TIFF colour mode redcolumn cannot open (such as CMYK)."
+msgstr ""
+
+#: apps/web/src/documents/tiffOpen.ts
+msgid "{name} uses a TIFF compression redcolumn cannot open (such as JPEG)."
+msgstr ""
+
+#: apps/web/src/documents/tiffOpen.ts
+msgid "{name} uses a TIFF predictor redcolumn cannot open."
+msgstr ""
+
+#: apps/web/src/documents/tiffOpen.ts
+msgid "{name} uses an uncompressed mode of fax compression, which redcolumn cannot open."
+msgstr ""
+
 #: apps/web/src/documents/zip.ts
 msgid "That archive is damaged."
 msgstr ""
@@ -23712,6 +23820,66 @@ msgstr "{name} konnte nicht als Bild gelesen werden."
 #: apps/web/src/markup/pickImage.ts
 msgid "{name} is {value} MB; attachments can be up to 25 MB."
 msgstr "{name} ist {value} MB groß; Anhänge dürfen bis zu 25 MB groß sein."
+
+#: apps/web/src/markup/toolHints.ts
+msgid "Click markups to give them the copied look · Esc to stop"
+msgstr ""
+
+#: apps/web/src/markup/toolHints.ts
+msgid "Click the two ends of a known length, then type its real size · Esc cancels"
+msgstr ""
+
+#: apps/web/src/markup/toolHints.ts
+msgid "Click to place each of the {count} points · Hold Shift to constrain the angle · Backspace removes the last point · Esc cancels"
+msgstr ""
+
+#: apps/web/src/markup/toolHints.ts
+msgid "Click to place each point · Enter, Space or double-click to finish · Backspace removes the last point · Hold Shift to constrain the angle · Hold Alt to ignore snapping · Esc cancels"
+msgstr ""
+
+#: apps/web/src/markup/toolHints.ts
+msgid "Click to place it"
+msgstr ""
+
+#: apps/web/src/markup/toolHints.ts
+msgid "Drag a box around the title-block text to read page labels from · Esc cancels"
+msgstr ""
+
+#: apps/web/src/markup/toolHints.ts
+msgid "Drag a box over the area · Esc cancels"
+msgstr ""
+
+#: apps/web/src/markup/toolHints.ts
+msgid "Drag a box to zoom to it"
+msgstr ""
+
+#: apps/web/src/markup/toolHints.ts
+msgid "Drag a box, or click corners to outline a polygon (Enter or double-click to finish) · Esc cancels"
+msgstr ""
+
+#: apps/web/src/markup/toolHints.ts
+msgid "Drag a loop around markups to select them · Hold Shift to add to the selection"
+msgstr ""
+
+#: apps/web/src/markup/toolHints.ts
+msgid "Drag across text to mark it"
+msgstr ""
+
+#: apps/web/src/markup/toolHints.ts
+msgid "Drag over markups to erase them"
+msgstr ""
+
+#: apps/web/src/markup/toolHints.ts
+msgid "Drag to draw freehand · Esc cancels"
+msgstr ""
+
+#: apps/web/src/markup/toolHints.ts
+msgid "Drag to draw · Hold Shift to constrain the angle · Hold Alt to ignore snapping · Esc cancels"
+msgstr ""
+
+#: apps/web/src/markup/toolHints.ts
+msgid "Drag to pan the view"
+msgstr ""
 
 #: apps/web/src/model3d/DisplayPanel.tsx
 msgid "Ambient light"
