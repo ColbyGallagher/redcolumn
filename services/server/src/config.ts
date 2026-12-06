@@ -11,6 +11,8 @@ export interface ServerConfig {
   logLevel: LogLevel;
   allowedOrigins: readonly string[];
   cookieSecure: boolean;
+  /** Whether to trust `X-Forwarded-For` from a reverse proxy (default `false`). */
+  trustProxy: boolean;
   sessionCookieName: string;
   sessionTtlMs: number;
   /** The most bytes of JSON one operation holds. */
@@ -138,6 +140,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 
   const allowedOrigins = parseAllowedOrigins(env.ALLOWED_ORIGINS);
   const cookieSecure = parseBoolean('COOKIE_SECURE', env.COOKIE_SECURE, true);
+  const trustProxy = parseBoolean('TRUST_PROXY', env.TRUST_PROXY, false);
   const sessionCookieName = env.SESSION_COOKIE_NAME?.trim() || 'rc_session';
   if (!/^[A-Za-z0-9_.-]{1,64}$/.test(sessionCookieName)) {
     throw new ConfigError(`SESSION_COOKIE_NAME contains invalid characters: "${sessionCookieName}"`);
@@ -186,6 +189,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     logLevel,
     allowedOrigins,
     cookieSecure,
+    trustProxy,
     sessionCookieName,
     sessionTtlMs: sessionTtlHours * 60 * 60 * 1000,
     maxOpBytes,

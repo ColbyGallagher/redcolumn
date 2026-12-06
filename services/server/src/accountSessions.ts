@@ -114,6 +114,8 @@ export async function revokeAccountSession(
 export async function revokeAllAccountSessions(db: Kysely<Database>, userId: string): Promise<string[]> {
   const now = new Date();
   return db.transaction().execute(async (trx) => {
+    // Serialize against concurrent desktop token rotation / auth-code exchange (which lock FOR SHARE).
+    await trx.selectFrom('users').select('id').where('id', '=', userId).forUpdate().executeTakeFirst();
     const revoked = await trx
       .updateTable('sessions')
       .set({ revoked_at: now })
@@ -126,6 +128,57 @@ export async function revokeAllAccountSessions(db: Kysely<Database>, userId: str
       .set({ revoked_at: now })
       .where('user_id', '=', userId)
       .where('revoked_at', 'is', null)
+      .execute();
+    await trx
+      .updateTable('desktop_auth_codes')
+      .set({ consumed_at: now })
+      .where('user_id', '=', userId)
+      .where('consumed_at', 'is', null)
+      .execute();
+    return revoked.map((row) => row.id);
+  });
+}
+
+/**
+ * Ends every other session and desktop device of the user while keeping `currentSessionId` active.
+ * Used when two-factor authentication is turned on or off.
+ */
+export async function revokeOtherAccountSessions(
+  db: Kysely<Database>,
+  userId: string,
+  currentSessionId: string,
+): Promise<string[]> {
+  const now = new Date();
+  return db.transaction().execute(async (trx) => {
+    await trx.selectFrom('users').select('id').where('id', '=', userId).forUpdate().executeTakeFirst();
+    const current = await trx
+      .selectFrom('sessions')
+      .select('refresh_family_id')
+      .where('id', '=', currentSessionId)
+      .where('user_id', '=', userId)
+      .executeTakeFirst();
+    const revoked = await trx
+      .updateTable('sessions')
+      .set({ revoked_at: now })
+      .where('user_id', '=', userId)
+      .where('id', '<>', currentSessionId)
+      .where('revoked_at', 'is', null)
+      .returning('id')
+      .execute();
+    let refreshQuery = trx
+      .updateTable('desktop_refresh_tokens')
+      .set({ revoked_at: now })
+      .where('user_id', '=', userId)
+      .where('revoked_at', 'is', null);
+    if (current?.refresh_family_id) {
+      refreshQuery = refreshQuery.where('family_id', '<>', current.refresh_family_id);
+    }
+    await refreshQuery.execute();
+    await trx
+      .updateTable('desktop_auth_codes')
+      .set({ consumed_at: now })
+      .where('user_id', '=', userId)
+      .where('consumed_at', 'is', null)
       .execute();
     return revoked.map((row) => row.id);
   });

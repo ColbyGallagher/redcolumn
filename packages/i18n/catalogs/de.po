@@ -21747,6 +21747,10 @@ msgid "Confirm and turn on"
 msgstr ""
 
 #: apps/web/src/connect/AccountSecurityPanel.tsx
+msgid "Continue"
+msgstr ""
+
+#: apps/web/src/connect/AccountSecurityPanel.tsx
 msgid "Copy codes"
 msgstr ""
 
@@ -21760,6 +21764,10 @@ msgstr ""
 
 #: apps/web/src/connect/AccountSecurityPanel.tsx
 msgid "Current session"
+msgstr ""
+
+#: apps/web/src/connect/AccountSecurityPanel.tsx
+msgid "Enter your password to start setting up two-factor authentication."
 msgstr ""
 
 #: apps/web/src/connect/AccountSecurityPanel.tsx

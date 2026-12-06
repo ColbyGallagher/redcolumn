@@ -77,3 +77,146 @@ export async function clearFailedLogins(db: Kysely<Database>, userId: string): P
     )
     .execute();
 }
+
+export interface AttemptReservation {
+  userId: string;
+  lockedByThisAttempt: boolean;
+  lockUntil: Date | null;
+  prevAttempts: number;
+  prevLastFailedAt: Date | null;
+}
+
+export type ReserveAttemptResult =
+  | { status: 'not_found' }
+  | { status: 'locked' }
+  | {
+      status: 'allowed';
+      user: {
+        id: string;
+        email: string;
+        name: string;
+        password_hash: string;
+        role: 'user' | 'admin';
+        is_admin: boolean;
+      };
+      reservation: AttemptReservation;
+    };
+
+/**
+ * Atomically checks lockout and reserves one failure slot on `users` BEFORE running Argon2, so
+ * parallel requests with wrong passwords cannot exceed `policy.maxAttempts` before the account
+ * locks. If the password turns out to be right, the caller calls `refundLoginAttempt`.
+ */
+export async function reserveLoginAttempt(
+  db: Kysely<Database>,
+  lookup: { emailLower: string } | { userId: string },
+  policy: LockoutPolicy,
+  now: Date = new Date(),
+): Promise<ReserveAttemptResult> {
+  return db.transaction().execute(async (trx): Promise<ReserveAttemptResult> => {
+    const query = trx
+      .selectFrom('users')
+      .select([
+        'id',
+        'email',
+        'name',
+        'password_hash',
+        'role',
+        'is_admin',
+        'disabled_at',
+        'failed_login_attempts',
+        'last_failed_login_at',
+        'locked_until',
+      ]);
+    const row = await (
+      'emailLower' in lookup
+        ? query.where('email_lower', '=', lookup.emailLower)
+        : query.where('id', '=', lookup.userId)
+    )
+      .forUpdate()
+      .executeTakeFirst();
+
+    if (!row || row.disabled_at !== null) return { status: 'not_found' };
+    if (isLockedNow(row.locked_until, now)) return { status: 'locked' };
+
+    const fresh =
+      row.last_failed_login_at === null || now.getTime() - row.last_failed_login_at.getTime() >= policy.durationMs;
+    const prevAttempts = fresh ? 0 : row.failed_login_attempts;
+    const attempts = prevAttempts + 1;
+    const locks = attempts >= policy.maxAttempts;
+    const lockUntil = locks ? new Date(now.getTime() + policy.durationMs) : null;
+
+    await trx
+      .updateTable('users')
+      .set({
+        failed_login_attempts: locks ? 0 : attempts,
+        last_failed_login_at: now,
+        locked_until: lockUntil,
+      })
+      .where('id', '=', row.id)
+      .execute();
+
+    return {
+      status: 'allowed',
+      user: {
+        id: row.id,
+        email: row.email,
+        name: row.name,
+        password_hash: row.password_hash,
+        role: row.role,
+        is_admin: row.is_admin,
+      },
+      reservation: {
+        userId: row.id,
+        lockedByThisAttempt: locks,
+        lockUntil,
+        prevAttempts,
+        prevLastFailedAt: fresh ? null : row.last_failed_login_at,
+      },
+    };
+  });
+}
+
+/**
+ * Gives back the slot reserved by `reserveLoginAttempt` once the password proved right. Leaving
+ * earlier failures intact matters for two-factor accounts, where a right password followed by a
+ * wrong code must still count towards lockout.
+ */
+export async function refundLoginAttempt(db: Kysely<Database>, reservation: AttemptReservation): Promise<void> {
+  await db.transaction().execute(async (trx) => {
+    const row = await trx
+      .selectFrom('users')
+      .select(['failed_login_attempts', 'locked_until'])
+      .where('id', '=', reservation.userId)
+      .forUpdate()
+      .executeTakeFirst();
+    if (!row) return;
+
+    if (reservation.lockedByThisAttempt && reservation.lockUntil) {
+      if (row.locked_until && row.locked_until.getTime() === reservation.lockUntil.getTime()) {
+        await trx
+          .updateTable('users')
+          .set({
+            failed_login_attempts: reservation.prevAttempts,
+            last_failed_login_at: reservation.prevLastFailedAt,
+            locked_until: null,
+          })
+          .where('id', '=', reservation.userId)
+          .execute();
+      }
+      return;
+    }
+
+    if (row.locked_until === null && row.failed_login_attempts > 0) {
+      const next = row.failed_login_attempts - 1;
+      await trx
+        .updateTable('users')
+        .set({
+          failed_login_attempts: next,
+          last_failed_login_at: next === 0 ? null : reservation.prevLastFailedAt,
+        })
+        .where('id', '=', reservation.userId)
+        .execute();
+    }
+  });
+}

@@ -159,7 +159,7 @@ export interface ServerClient {
   verifyMfa(challengeToken: string, code: string): Promise<ServerUser>;
   logout(): Promise<void>;
   totpStatus(): Promise<TotpStatus>;
-  totpSetup(): Promise<TotpEnrollment>;
+  totpSetup(password: string): Promise<TotpEnrollment>;
   /** Turns two-factor on; returns the recovery codes, which are shown once. */
   totpConfirm(code: string): Promise<string[]>;
   totpDisable(password: string, code: string): Promise<void>;
@@ -261,8 +261,11 @@ export function createServerClient(fetchImpl: FetchLike = fetch): ServerClient {
       return requestJson<TotpStatus>('/api/auth/totp/status', { method: 'GET', cache: 'no-store' });
     },
 
-    async totpSetup(): Promise<TotpEnrollment> {
-      return requestJson<TotpEnrollment>('/api/auth/totp/setup', { method: 'POST', body: JSON.stringify({}) });
+    async totpSetup(password: string): Promise<TotpEnrollment> {
+      return requestJson<TotpEnrollment>('/api/auth/totp/setup', {
+        method: 'POST',
+        body: JSON.stringify({ password }),
+      });
     },
 
     async totpConfirm(code: string): Promise<string[]> {

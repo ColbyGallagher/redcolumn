@@ -9,7 +9,8 @@ import { createLocalUser, type UserProfile } from './auth.ts';
 import { runCli } from './cli.ts';
 import { loadConfig } from './config.ts';
 import { createDb, type DbHandle } from './db.ts';
-import { exchangeDesktopAuthCode, issueDesktopAuthCode } from './desktopAuth.ts';
+import { exchangeDesktopAuthCode, issueDesktopAuthCode, rotateDesktopRefreshToken } from './desktopAuth.ts';
+import { revokeAllAccountSessions } from './accountSessions.ts';
 import { runMigrations } from './migrate.ts';
 import { base32Decode, decryptTotpSecret, deriveTotpKeys, hotp, totpStep } from './totp.ts';
 
@@ -27,13 +28,22 @@ const codeFor = (secretBase32: string, offset = 0): string =>
 
 const cookieOf = (res: { headers: Record<string, unknown> }): string => String(res.headers['set-cookie']).split(';')[0]!;
 
+const parsePermissionsPolicy = (header: string | undefined): string[] =>
+  (header ?? '')
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+
 describe('security headers', () => {
   it('are decided from configuration and the forwarded protocol', () => {
     const plain = securityHeadersFor({ cookieSecure: false }, undefined);
     assert.equal(plain['X-Content-Type-Options'], 'nosniff');
     assert.equal(plain['Referrer-Policy'], 'no-referrer');
     assert.equal(plain['X-Frame-Options'], 'DENY');
-    assert.equal(plain['Permissions-Policy'], 'camera=(), microphone=(), geolocation=()');
+    const policy = parsePermissionsPolicy(plain['Permissions-Policy']);
+    assert.ok(policy.includes('camera=(self)'));
+    assert.ok(policy.includes('microphone=(self)'));
+    assert.ok(policy.includes('geolocation=()'));
     assert.equal(plain['Strict-Transport-Security'], undefined);
 
     assert.equal(securityHeadersFor({ cookieSecure: false }, 'http')['Strict-Transport-Security'], undefined);
@@ -66,7 +76,10 @@ describe('security headers', () => {
         assert.equal(res.headers['x-content-type-options'], 'nosniff', url);
         assert.equal(res.headers['referrer-policy'], 'no-referrer', url);
         assert.equal(res.headers['x-frame-options'], 'DENY', url);
-        assert.equal(res.headers['permissions-policy'], 'camera=(), microphone=(), geolocation=()', url);
+        const policy = parsePermissionsPolicy(res.headers['permissions-policy'] as string | undefined);
+        assert.ok(policy.includes('camera=(self)'), url);
+        assert.ok(policy.includes('microphone=(self)'), url);
+        assert.ok(policy.includes('geolocation=()'), url);
         assert.equal(res.headers['strict-transport-security'], undefined, url);
       }
     });
@@ -154,7 +167,7 @@ describe('auth hardening on Postgres', { skip: !DATABASE_URL }, () => {
     const signedIn = await env.login(email, PASSWORD);
     assert.equal(signedIn.statusCode, 200);
     const cookie = cookieOf(signedIn);
-    const setup = await env.post('/api/auth/totp/setup', {}, { cookie });
+    const setup = await env.post('/api/auth/totp/setup', { password: PASSWORD }, { cookie });
     assert.equal(setup.statusCode, 200);
     const { secret } = setup.json() as { secret: string };
     const confirm = await env.post('/api/auth/totp/confirm', { code: codeFor(secret, -1) }, { cookie });
@@ -192,6 +205,38 @@ describe('auth hardening on Postgres', { skip: !DATABASE_URL }, () => {
         const res = await env.post('/api/auth/totp/verify', {});
         assert.equal(res.statusCode, 400);
       }
+    });
+
+    it('ignores X-Forwarded-For when TRUST_PROXY is false and honours it when TRUST_PROXY is true', async () => {
+      const user = await makeUser();
+
+      const direct = boot({ LOGIN_RATE_LIMIT_MAX: '2', TRUST_PROXY: 'false' });
+      assert.equal(direct.config.trustProxy, false);
+      const d1 = await direct.login(user.email, PASSWORD, { 'x-forwarded-for': '203.0.113.10' });
+      const d2 = await direct.login(user.email, PASSWORD, { 'x-forwarded-for': '203.0.113.11' });
+      const d3 = await direct.login(user.email, PASSWORD, { 'x-forwarded-for': '203.0.113.12' });
+      assert.equal(d1.statusCode, 200);
+      assert.equal(d2.statusCode, 200);
+      assert.equal(d3.statusCode, 429, 'spoofed X-Forwarded-For does not bypass rate limit when trustProxy is false');
+      const directIp = (
+        await dbHandle.pool.query('SELECT ip_address FROM sessions WHERE id = $1', [(d1.json() as { sessionId: string }).sessionId])
+      ).rows[0].ip_address as string;
+      assert.notEqual(directIp, '203.0.113.10');
+
+      const proxied = boot({ LOGIN_RATE_LIMIT_MAX: '2', TRUST_PROXY: 'true' });
+      assert.equal(proxied.config.trustProxy, true);
+      const p1 = await proxied.login(user.email, PASSWORD, { 'x-forwarded-for': '203.0.113.20' });
+      const p2 = await proxied.login(user.email, PASSWORD, { 'x-forwarded-for': '203.0.113.20' });
+      const p3 = await proxied.login(user.email, PASSWORD, { 'x-forwarded-for': '203.0.113.20' });
+      const pOther = await proxied.login(user.email, PASSWORD, { 'x-forwarded-for': '203.0.113.21' });
+      assert.equal(p1.statusCode, 200);
+      assert.equal(p2.statusCode, 200);
+      assert.equal(p3.statusCode, 429, 'same forwarded client IP hits rate limit');
+      assert.equal(pOther.statusCode, 200, 'different forwarded client IP gets its own bucket');
+      const proxiedIp = (
+        await dbHandle.pool.query('SELECT ip_address FROM sessions WHERE id = $1', [(p1.json() as { sessionId: string }).sessionId])
+      ).rows[0].ip_address as string;
+      assert.equal(proxiedIp, '203.0.113.20');
     });
   });
 
@@ -295,6 +340,33 @@ describe('auth hardening on Postgres', { skip: !DATABASE_URL }, () => {
       assert.equal(res.statusCode, 401);
       assert.match(res.body, /Invalid email or password/);
     });
+
+    it('enforces maxAttempts under concurrent login bursts and resets failures on valid sign-in', async () => {
+      const env = boot({ AUTH_LOCKOUT_MAX_ATTEMPTS: '3' });
+      const user = await makeUser();
+
+      // Fire 10 parallel wrong passwords: the account must lock after 3 reserved attempts.
+      const burst = await Promise.all(Array.from({ length: 10 }, () => wrong(env, user.email)));
+      assert.ok(burst.every((r) => r.statusCode === 401));
+      const lockedRow = (
+        await dbHandle.pool.query('SELECT locked_until, failed_login_attempts FROM users WHERE id = $1', [user.id])
+      ).rows[0];
+      assert.ok(lockedRow.locked_until, 'account is locked after parallel wrong passwords');
+      assert.equal((await env.login(user.email, PASSWORD)).statusCode, 401, 'valid password is refused once locked');
+
+      // Unlock and verify a valid password on an unlocked account (even with 2 prior failures) succeeds and clears failures.
+      await dbHandle.pool.query(
+        'UPDATE users SET locked_until = NULL, failed_login_attempts = 2, last_failed_login_at = NOW() WHERE id = $1',
+        [user.id],
+      );
+      const ok = await env.login(user.email, PASSWORD);
+      assert.equal(ok.statusCode, 200);
+      const cleared = (
+        await dbHandle.pool.query('SELECT locked_until, failed_login_attempts FROM users WHERE id = $1', [user.id])
+      ).rows[0];
+      assert.equal(cleared.locked_until, null);
+      assert.equal(cleared.failed_login_attempts, 0);
+    });
   });
 
   describe('two-factor sign-in (TOTP)', () => {
@@ -324,7 +396,7 @@ describe('auth hardening on Postgres', { skip: !DATABASE_URL }, () => {
         available: true,
       });
 
-      const setup = (await env.post('/api/auth/totp/setup', {}, { cookie })).json() as {
+      const setup = (await env.post('/api/auth/totp/setup', { password: PASSWORD }, { cookie })).json() as {
         secret: string;
         otpauthUri: string;
         issuer: string;
@@ -357,7 +429,52 @@ describe('auth hardening on Postgres', { skip: !DATABASE_URL }, () => {
       });
 
       // Enrolling again while it is on is refused, so a stolen session cannot swap the secret.
-      assert.equal((await env.post('/api/auth/totp/setup', {}, { cookie })).statusCode, 409);
+      assert.equal((await env.post('/api/auth/totp/setup', { password: PASSWORD }, { cookie })).statusCode, 409);
+    });
+
+    it('requires current password on setup, respects lockout, and revokes other sessions on enable and disable', async () => {
+      const env = boot({ AUTH_LOCKOUT_MAX_ATTEMPTS: '2' });
+      const user = await makeUser();
+      const current = await env.login(user.email, PASSWORD);
+      const other = await env.login(user.email, PASSWORD);
+      const currentCookie = cookieOf(current);
+      const otherCookie = cookieOf(other);
+
+      // Missing password is 400.
+      assert.equal((await env.post('/api/auth/totp/setup', {}, { cookie: currentCookie })).statusCode, 400);
+      // Wrong passwords count toward lockout.
+      assert.equal((await env.post('/api/auth/totp/setup', { password: 'wrong-password-1' }, { cookie: currentCookie })).statusCode, 401);
+      assert.equal((await env.post('/api/auth/totp/setup', { password: 'wrong-password-2' }, { cookie: currentCookie })).statusCode, 401);
+      // Now locked: even the right password is refused.
+      assert.equal((await env.post('/api/auth/totp/setup', { password: PASSWORD }, { cookie: currentCookie })).statusCode, 401);
+
+      // Lift lock, complete enrollment, and verify other session is revoked while current stays active.
+      await dbHandle.pool.query('UPDATE users SET locked_until = NULL, failed_login_attempts = 0 WHERE id = $1', [user.id]);
+      const setup = await env.post('/api/auth/totp/setup', { password: PASSWORD }, { cookie: currentCookie });
+      assert.equal(setup.statusCode, 200);
+      const { secret } = setup.json() as { secret: string };
+      const confirm = await env.post('/api/auth/totp/confirm', { code: codeFor(secret, -1) }, { cookie: currentCookie });
+      assert.equal(confirm.statusCode, 200);
+
+      assert.equal((await env.get('/auth/me', { cookie: currentCookie })).statusCode, 200, 'current session stays active');
+      assert.equal((await env.get('/auth/me', { cookie: otherCookie })).statusCode, 401, 'other session revoked on enable');
+
+      // Sign in a second session after TOTP is on, then disable TOTP and verify the second session is revoked.
+      const login2 = await env.login(user.email, PASSWORD);
+      const ch2 = (login2.json() as { challengeToken: string }).challengeToken;
+      const verified2 = await env.post('/api/auth/totp/verify', { challengeToken: ch2, code: codeFor(secret, 0) });
+      assert.equal(verified2.statusCode, 200);
+      const otherCookie2 = cookieOf(verified2);
+      assert.equal((await env.get('/auth/me', { cookie: otherCookie2 })).statusCode, 200);
+
+      const disabled = await env.post(
+        '/api/auth/totp/disable',
+        { password: PASSWORD, code: codeFor(secret, 1) },
+        { cookie: currentCookie },
+      );
+      assert.equal(disabled.statusCode, 200);
+      assert.equal((await env.get('/auth/me', { cookie: currentCookie })).statusCode, 200, 'current session stays active on disable');
+      assert.equal((await env.get('/auth/me', { cookie: otherCookie2 })).statusCode, 401, 'other session revoked on disable');
     });
 
     it('keeps the secret encrypted and the recovery codes hashed in the database', async () => {
@@ -425,6 +542,87 @@ describe('auth hardening on Postgres', { skip: !DATABASE_URL }, () => {
       const right = await env.post('/api/auth/totp/verify', { challengeToken: challenge, code: codeFor(secret) });
       assert.equal(right.statusCode, 401);
       assert.deepEqual(right.json(), { error: 'invalid_challenge' });
+    });
+
+    it('caps MFA challenge attempts at 5 even under concurrent requests', async () => {
+      const env = boot({ AUTH_LOCKOUT_MAX_ATTEMPTS: '1000' });
+      const user = await makeUser();
+      const { secret } = await enableTotp(env, user.email);
+      const challenge = ((await env.login(user.email, PASSWORD)).json() as { challengeToken: string }).challengeToken;
+      const bad = codeFor(secret) === '123456' ? '654321' : '123456';
+
+      const responses = await Promise.all(
+        Array.from({ length: 12 }, () => env.post('/api/auth/totp/verify', { challengeToken: challenge, code: bad })),
+      );
+      assert.ok(responses.every((r) => r.statusCode === 401));
+      const invalidCodes = responses.filter((r) => (r.json() as { error: string }).error === 'invalid_code');
+      const invalidChallenges = responses.filter((r) => (r.json() as { error: string }).error === 'invalid_challenge');
+      assert.equal(invalidCodes.length, 5, 'at most 5 concurrent attempts reach verification');
+      assert.equal(invalidChallenges.length, 7, 'remaining concurrent requests are immediately rejected');
+
+      const row = (await dbHandle.pool.query('SELECT attempts, consumed_at FROM totp_challenges WHERE user_id = $1', [user.id])).rows[0];
+      assert.equal(row.attempts, 5);
+      assert.ok(row.consumed_at, 'challenge is burned at 5 attempts');
+
+      // Even a valid code cannot succeed once burned.
+      const right = await env.post('/api/auth/totp/verify', { challengeToken: challenge, code: codeFor(secret) });
+      assert.equal(right.statusCode, 401);
+      assert.deepEqual(right.json(), { error: 'invalid_challenge' });
+    });
+
+    it('refuses a valid TOTP code on a locked account, a disabled user, and fails closed without TOTP_ENCRYPTION_KEY', async () => {
+      const env = boot({ AUTH_LOCKOUT_MAX_ATTEMPTS: '2' });
+      const user = await makeUser();
+      const { cookie, secret } = await enableTotp(env, user.email);
+
+      // Open a challenge, then lock the account: a valid TOTP code must be refused.
+      const challenge1 = ((await env.login(user.email, PASSWORD)).json() as { challengeToken: string }).challengeToken;
+      await dbHandle.pool.query("UPDATE users SET locked_until = NOW() + INTERVAL '15 minutes' WHERE id = $1", [user.id]);
+      const whileLocked = await env.post('/api/auth/totp/verify', { challengeToken: challenge1, code: codeFor(secret) });
+      assert.equal(whileLocked.statusCode, 401);
+      assert.deepEqual(whileLocked.json(), { error: 'invalid_code' });
+
+      // /api/auth/totp/disable must also be refused while locked.
+      const disableLocked = await env.post('/api/auth/totp/disable', { password: PASSWORD, code: codeFor(secret) }, { cookie });
+      assert.equal(disableLocked.statusCode, 401);
+      assert.deepEqual(disableLocked.json(), { error: 'invalid_credentials' });
+      assert.equal((await env.get('/api/auth/totp/status', { cookie })).json().enabled, true);
+
+      // Lift lock, open a challenge, then disable the user: the open challenge must be refused.
+      await dbHandle.pool.query('UPDATE users SET locked_until = NULL, failed_login_attempts = 0 WHERE id = $1', [user.id]);
+      const challenge2 = ((await env.login(user.email, PASSWORD)).json() as { challengeToken: string }).challengeToken;
+      await dbHandle.pool.query('UPDATE users SET disabled_at = NOW() WHERE id = $1', [user.id]);
+      const whileDisabled = await env.post('/api/auth/totp/verify', { challengeToken: challenge2, code: codeFor(secret) });
+      assert.equal(whileDisabled.statusCode, 401);
+      assert.deepEqual(whileDisabled.json(), { error: 'invalid_challenge' });
+
+      // Re-enable user and boot a server without TOTP_ENCRYPTION_KEY (even with cursorSecret set):
+      // login must fail closed with 503 totp_unavailable.
+      await dbHandle.pool.query('UPDATE users SET disabled_at = NULL WHERE id = $1', [user.id]);
+      const noKeyConfig = loadConfig({
+        DATABASE_URL: DATABASE_URL!,
+        HOST: '127.0.0.1',
+        PORT: '0',
+        LOG_LEVEL: 'silent',
+        COOKIE_SECURE: 'false',
+        BLOB_DIR: blobDir,
+        LOGIN_RATE_LIMIT_MAX: '1000',
+        TOTP_ENCRYPTION_KEY: '',
+      });
+      const noKeyServer = buildServer({
+        config: noKeyConfig,
+        db: dbHandle.db,
+        pool: dbHandle.pool,
+        cursorSecret: 'cursor-secret-must-not-be-used-for-totp',
+      });
+      servers.push(noKeyServer);
+      const failClosed = await noKeyServer.app.inject({
+        method: 'POST',
+        url: '/auth/login',
+        payload: { email: user.email, password: PASSWORD },
+      });
+      assert.equal(failClosed.statusCode, 503);
+      assert.deepEqual(failClosed.json(), { error: 'totp_unavailable' });
     });
 
     it('refuses an unknown, an expired and a missing challenge', async () => {
@@ -759,6 +957,73 @@ describe('auth hardening on Postgres', { skip: !DATABASE_URL }, () => {
 
       // And she can sign in again.
       assert.equal((await env.login(ada.email, PASSWORD)).statusCode, 200);
+    });
+
+    it('burns unconsumed desktop auth codes on revoke-all and closes the race with concurrent refresh/exchange', async () => {
+      const env = boot();
+      const ada = await makeUser();
+      const web = await env.login(ada.email, PASSWORD);
+
+      // Issue an unconsumed desktop auth code, then revoke-all: exchanging the code must fail.
+      const verifier = randomBytes(32).toString('base64url');
+      const { code } = await issueDesktopAuthCode(dbHandle.db, {
+        userId: ada.id,
+        redirectUri: 'http://127.0.0.1:54321/',
+        codeChallenge: createHash('sha256').update(verifier, 'ascii').digest('base64url'),
+      });
+      const revokedRes = await env.post('/api/auth/sessions/revoke-all', {}, { cookie: cookieOf(web) });
+      assert.equal(revokedRes.statusCode, 200);
+
+      const exchanged = await env.post('/api/auth/desktop/token', {
+        code,
+        code_verifier: verifier,
+        redirect_uri: 'http://127.0.0.1:54321/',
+      });
+      assert.equal(exchanged.statusCode, 400);
+      assert.deepEqual(exchanged.json(), { error: 'invalid_grant' });
+
+      // Concurrency check: run revokeAllAccountSessions in parallel with rotateDesktopRefreshToken
+      // and exchangeDesktopAuthCode across several rounds. Regardless of transaction ordering,
+      // once both settle no active session or refresh token may survive.
+      for (let round = 0; round < 5; round += 1) {
+        const device = await desktopSignIn(ada.id, `Laptop-${round}`);
+        const v2 = randomBytes(32).toString('base64url');
+        const { code: c2 } = await issueDesktopAuthCode(dbHandle.db, {
+          userId: ada.id,
+          redirectUri: 'http://127.0.0.1:54321/',
+          codeChallenge: createHash('sha256').update(v2, 'ascii').digest('base64url'),
+        });
+
+        await Promise.all([
+          revokeAllAccountSessions(dbHandle.db, ada.id),
+          rotateDesktopRefreshToken(dbHandle.db, { refreshToken: device.refreshToken }),
+          exchangeDesktopAuthCode(dbHandle.db, {
+            code: c2,
+            codeVerifier: v2,
+            redirectUri: 'http://127.0.0.1:54321/',
+            deviceName: `Laptop-ex-${round}`,
+          }),
+        ]);
+
+        // Wait: if rotate or exchange started AFTER revoke-all committed, they saw revoked/consumed rows
+        // and failed. If they started BEFORE revoke-all acquired FOR UPDATE, revoke-all waited and
+        // revoked their newly created rows. Either way, zero live sessions or refresh tokens remain.
+        const liveSessions = await dbHandle.pool.query(
+          'SELECT id FROM sessions WHERE user_id = $1 AND revoked_at IS NULL',
+          [ada.id],
+        );
+        const liveTokens = await dbHandle.pool.query(
+          'SELECT id FROM desktop_refresh_tokens WHERE user_id = $1 AND revoked_at IS NULL',
+          [ada.id],
+        );
+        const liveCodes = await dbHandle.pool.query(
+          'SELECT id FROM desktop_auth_codes WHERE user_id = $1 AND consumed_at IS NULL',
+          [ada.id],
+        );
+        assert.equal(liveSessions.rowCount, 0, `round ${round}: no live sessions`);
+        assert.equal(liveTokens.rowCount, 0, `round ${round}: no live refresh tokens`);
+        assert.equal(liveCodes.rowCount, 0, `round ${round}: no unconsumed auth codes`);
+      }
     });
   });
 });

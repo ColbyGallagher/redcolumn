@@ -108,7 +108,7 @@ export function securityHeadersFor(
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
     'X-Frame-Options': 'DENY',
-    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+    'Permissions-Policy': 'camera=(self), microphone=(self), geolocation=()',
   };
   if (config.cookieSecure || proto === 'https') {
     headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
@@ -144,6 +144,7 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
   const app = Fastify({
     loggerInstance: logger,
     genReqId: () => randomUUID(),
+    trustProxy: config.trustProxy,
   });
 
   // Support HTML form submissions (e.g. POST /auth/desktop/authorize) without extra dependencies.
@@ -272,11 +273,7 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
     });
   }
 
-  const totpKeys = config.totpEncryptionKey
-    ? deriveTotpKeys(config.totpEncryptionKey)
-    : options.cursorSecret
-      ? deriveTotpKeys(options.cursorSecret)
-      : null;
+  const totpKeys = config.totpEncryptionKey ? deriveTotpKeys(config.totpEncryptionKey) : null;
 
   // Routes opt in to rate limiting with `config.rateLimit`. The limit keys on `request.ip`,
   // which is the socket address unless Fastify's trustProxy is configured.

@@ -8,12 +8,17 @@ import {
   formatClearSessionCookie,
   formatSessionCookie,
   lookupSession,
-  verifyPassword,
+  verifyAccountPassword,
   type SessionInfo,
 } from './auth.ts';
 import type { ServerConfig } from './config.ts';
 import type { Database } from './db.ts';
-import { listAccountSessions, revokeAccountSession, revokeAllAccountSessions } from './accountSessions.ts';
+import {
+  listAccountSessions,
+  revokeAccountSession,
+  revokeAllAccountSessions,
+  revokeOtherAccountSessions,
+} from './accountSessions.ts';
 import { authRateLimit, lockoutPolicyOf } from './loginFlow.ts';
 import { recordFailedLogin } from './lockout.ts';
 import type { TotpKeys } from './totp.ts';
@@ -72,6 +77,11 @@ export function registerAccountRoutes(app: FastifyInstance, options: RegisterAcc
     const session = await requireSession(request, reply);
     if (!session) return reply;
     if (!totpKeys) return unavailable(reply);
+    const password = bodyText(request.body, 'password');
+    if (!password) return reply.code(400).send({ error: 'invalid_request' });
+    if (!(await verifyAccountPassword(db, session.user.id, password, policy))) {
+      return reply.code(401).send({ error: 'invalid_credentials' });
+    }
     const result = await beginTotpEnrollment(db, totpKeys, session.user);
     if (!result.ok) return reply.code(409).send({ error: result.error });
     const { ok: _ok, ...enrollment } = result;
@@ -86,6 +96,8 @@ export function registerAccountRoutes(app: FastifyInstance, options: RegisterAcc
     if (!result.ok) {
       return reply.code(result.error === 'invalid_code' ? 400 : 409).send({ error: result.error });
     }
+    const revoked = await revokeOtherAccountSessions(db, session.user.id, session.sessionId);
+    for (const id of revoked) closeSession(id);
     return reply.code(200).send({ enabled: true, recoveryCodes: result.recoveryCodes });
   });
 
@@ -97,13 +109,7 @@ export function registerAccountRoutes(app: FastifyInstance, options: RegisterAcc
     const code = bodyText(request.body, 'code');
     if (!password || !code) return reply.code(400).send({ error: 'invalid_request' });
 
-    const row = await db
-      .selectFrom('users')
-      .select('password_hash')
-      .where('id', '=', session.user.id)
-      .executeTakeFirst();
-    if (!row || !(await verifyPassword(row.password_hash, password))) {
-      await recordFailedLogin(db, session.user.id, policy);
+    if (!(await verifyAccountPassword(db, session.user.id, password, policy))) {
       return reply.code(401).send({ error: 'invalid_credentials' });
     }
     if (!(await redeemSecondFactor(db, totpKeys, session.user.id, code))) {
@@ -111,6 +117,8 @@ export function registerAccountRoutes(app: FastifyInstance, options: RegisterAcc
       return reply.code(401).send({ error: 'invalid_code' });
     }
     await disableTotp(db, session.user.id);
+    const revoked = await revokeOtherAccountSessions(db, session.user.id, session.sessionId);
+    for (const id of revoked) closeSession(id);
     return reply.code(200).send({ enabled: false });
   });
 

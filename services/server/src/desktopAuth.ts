@@ -176,36 +176,6 @@ export async function exchangeDesktopAuthCode(
 
   const now = new Date();
   const codeHash = hashSessionToken(input.code);
-  const consumed = await db
-    .updateTable('desktop_auth_codes')
-    .set({ consumed_at: now })
-    .where('code_hash', '=', codeHash)
-    .where('consumed_at', 'is', null)
-    .where('expires_at', '>', now)
-    .returning(['id', 'user_id', 'redirect_uri', 'code_challenge'])
-    .executeTakeFirst();
-
-  if (!consumed) {
-    return { ok: false, error: 'invalid_grant' };
-  }
-
-  if (
-    consumed.redirect_uri !== normalizedRedirect ||
-    !verifyPkceVerifier(input.codeVerifier, consumed.code_challenge)
-  ) {
-    return { ok: false, error: 'invalid_grant' };
-  }
-
-  const userRow = await db
-    .selectFrom('users')
-    .select(['id', 'email', 'name', 'role', 'is_admin', 'disabled_at'])
-    .where('id', '=', consumed.user_id)
-    .executeTakeFirst();
-
-  if (!userRow || userRow.disabled_at !== null) {
-    return { ok: false, error: 'invalid_grant' };
-  }
-
   const accessTtlMs = input.accessTtlMs ?? DESKTOP_ACCESS_TTL_MS;
   const refreshTtlMs = input.refreshTtlMs ?? DESKTOP_REFRESH_TTL_MS;
   const familyId = randomUUID();
@@ -217,7 +187,50 @@ export async function exchangeDesktopAuthCode(
       ? input.deviceName.trim().slice(0, 128)
       : null;
 
-  const accessSession = await db.transaction().execute(async (trx) => {
+  return db.transaction().execute(async (trx): Promise<DesktopGrantResult> => {
+    const lookup = await trx
+      .selectFrom('desktop_auth_codes')
+      .select(['id', 'user_id'])
+      .where('code_hash', '=', codeHash)
+      .where('consumed_at', 'is', null)
+      .where('expires_at', '>', now)
+      .executeTakeFirst();
+
+    if (!lookup) {
+      return { ok: false, error: 'invalid_grant' };
+    }
+
+    // Lock the user row FOR SHARE so a concurrent revoke-all (FOR UPDATE) cannot race with
+    // exchanging this code for a fresh refresh token + session.
+    const userRow = await trx
+      .selectFrom('users')
+      .select(['id', 'email', 'name', 'role', 'is_admin', 'disabled_at'])
+      .where('id', '=', lookup.user_id)
+      .forShare()
+      .executeTakeFirst();
+
+    const consumed = await trx
+      .updateTable('desktop_auth_codes')
+      .set({ consumed_at: now })
+      .where('id', '=', lookup.id)
+      .where('consumed_at', 'is', null)
+      .where('expires_at', '>', now)
+      .returning(['id', 'user_id', 'redirect_uri', 'code_challenge'])
+      .executeTakeFirst();
+
+    if (!consumed) {
+      return { ok: false, error: 'invalid_grant' };
+    }
+
+    if (
+      !userRow ||
+      userRow.disabled_at !== null ||
+      consumed.redirect_uri !== normalizedRedirect ||
+      !verifyPkceVerifier(input.codeVerifier, consumed.code_challenge)
+    ) {
+      return { ok: false, error: 'invalid_grant' };
+    }
+
     await trx
       .insertInto('desktop_refresh_tokens')
       .values({
@@ -233,27 +246,26 @@ export async function exchangeDesktopAuthCode(
       })
       .execute();
 
-    return createSession(trx, userRow.id, accessTtlMs, { refreshFamilyId: familyId });
-  });
-
-  return {
-    ok: true,
-    tokens: {
-      accessToken: accessSession.token,
-      expiresAt: accessSession.expiresAt,
-      expiresInSeconds: Math.max(1, Math.floor(accessTtlMs / 1000)),
-      refreshToken,
-      sessionId: accessSession.sessionId,
-      familyId,
-      user: {
-        id: userRow.id,
-        email: userRow.email,
-        name: userRow.name,
-        role: userRow.role,
-        isAdmin: userRow.is_admin,
+    const accessSession = await createSession(trx, userRow.id, accessTtlMs, { refreshFamilyId: familyId });
+    return {
+      ok: true,
+      tokens: {
+        accessToken: accessSession.token,
+        expiresAt: accessSession.expiresAt,
+        expiresInSeconds: Math.max(1, Math.floor(accessTtlMs / 1000)),
+        refreshToken,
+        sessionId: accessSession.sessionId,
+        familyId,
+        user: {
+          id: userRow.id,
+          email: userRow.email,
+          name: userRow.name,
+          role: userRow.role,
+          isAdmin: userRow.is_admin,
+        },
       },
-    },
-  };
+    };
+  });
 }
 
 export async function rotateDesktopRefreshToken(
@@ -315,6 +327,17 @@ export async function rotateDesktopRefreshToken(
   const newRefreshExpiresAt = new Date(now.getTime() + refreshTtlMs);
 
   const rotated = await db.transaction().execute(async (trx) => {
+    // Serialize with concurrent revoke-all (which acquires FOR UPDATE on users).
+    const userCheck = await trx
+      .selectFrom('users')
+      .select('disabled_at')
+      .where('id', '=', row.user_id)
+      .forShare()
+      .executeTakeFirst();
+    if (!userCheck || userCheck.disabled_at !== null) {
+      return null;
+    }
+
     const claimed = await trx
       .updateTable('desktop_refresh_tokens')
       .set({ rotated_at: now, last_used_at: now })

@@ -44,10 +44,11 @@ DATABASE_URL=postgres://redcolumn:<generated-password>@postgres:5432/redcolumn
 
 ALLOWED_ORIGINS=https://review.northbridge.example
 COOKIE_SECURE=true
+TRUST_PROXY=true
 BLOB_DIR=/var/lib/redcolumn/blobs
 ```
 
-Keep `COOKIE_SECURE=true` on any HTTPS deployment.
+Keep `COOKIE_SECURE=true` on any HTTPS deployment. Keep `TRUST_PROXY=true` when the server sits behind Caddy (as in `compose.yaml`) so per-IP rate limiting and session IP records use the client address from `X-Forwarded-For`; if you run the server directly without a reverse proxy, leave `TRUST_PROXY=false` (the default) so clients cannot spoof `X-Forwarded-For`.
 
 ## 2. Configure TLS
 

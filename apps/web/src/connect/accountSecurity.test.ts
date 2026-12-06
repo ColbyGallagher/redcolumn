@@ -89,7 +89,7 @@ describe('two-factor setup client', () => {
     });
 
     assert.deepEqual(await client.totpStatus(), { enabled: false, remainingRecoveryCodes: 0, available: true });
-    const setup = await client.totpSetup();
+    const setup = await client.totpSetup('fictional-pass-123');
     assert.equal(setup.secret, 'JBSWY3DPEHPK3PXP');
     assert.match(setup.otpauthUri, /^otpauth:\/\/totp\//);
     assert.deepEqual(await client.totpConfirm('123456'), ['K7MQ-4XH9', 'B3NP-R8WT']);
@@ -99,6 +99,7 @@ describe('two-factor setup client', () => {
       calls.map((c) => `${c.method} ${c.url}`),
       ['GET /api/auth/totp/status', 'POST /api/auth/totp/setup', 'POST /api/auth/totp/confirm', 'POST /api/auth/totp/disable'],
     );
+    assert.deepEqual(calls[1]!.body, { password: 'fictional-pass-123' });
     assert.deepEqual(calls[2]!.body, { code: '123456' });
     assert.deepEqual(calls[3]!.body, { password: 'fictional-pass-123', code: '654321' });
   });
@@ -112,7 +113,7 @@ describe('two-factor setup client', () => {
       (err: unknown) => err instanceof ServerClientError && err.code === 'invalid_code',
     );
     await assert.rejects(
-      () => client.totpSetup(),
+      () => client.totpSetup('fictional-pass-123'),
       (err: unknown) => err instanceof ServerClientError && err.status === 409 && err.code === 'totp_already_enabled',
     );
   });

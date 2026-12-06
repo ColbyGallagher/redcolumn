@@ -253,16 +253,28 @@ export async function verifyMfaChallenge(
   // A locked account answers as a wrong code does, without looking at the code.
   if (isLockedNow(challenge.locked_until, now)) return { ok: false, reason: 'invalid_code' };
 
+  // Reserve one attempt atomically before checking the code so concurrent guesses cannot exceed
+  // MFA_CHALLENGE_MAX_ATTEMPTS.
+  const reserved = await db
+    .updateTable('totp_challenges')
+    .set((eb) => ({ attempts: eb('attempts', '+', 1) }))
+    .where('id', '=', challenge.id)
+    .where('consumed_at', 'is', null)
+    .where('expires_at', '>', now)
+    .where('attempts', '<', MFA_CHALLENGE_MAX_ATTEMPTS)
+    .returning('attempts')
+    .executeTakeFirst();
+  if (!reserved) return { ok: false, reason: 'invalid_challenge' };
+
   const accepted = await redeemSecondFactor(db, keys, challenge.user_id, code, now);
   if (!accepted) {
-    const bumped = await db
-      .updateTable('totp_challenges')
-      .set((eb) => ({ attempts: eb('attempts', '+', 1) }))
-      .where('id', '=', challenge.id)
-      .returning('attempts')
-      .executeTakeFirst();
-    if (bumped && bumped.attempts >= MFA_CHALLENGE_MAX_ATTEMPTS) {
-      await db.updateTable('totp_challenges').set({ consumed_at: now }).where('id', '=', challenge.id).execute();
+    if (reserved.attempts >= MFA_CHALLENGE_MAX_ATTEMPTS) {
+      await db
+        .updateTable('totp_challenges')
+        .set({ consumed_at: now })
+        .where('id', '=', challenge.id)
+        .where('consumed_at', 'is', null)
+        .execute();
     }
     await recordFailedLogin(db, challenge.user_id, policy, now);
     return { ok: false, reason: 'invalid_code' };

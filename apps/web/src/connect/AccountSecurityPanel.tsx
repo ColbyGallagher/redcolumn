@@ -47,11 +47,11 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 
 type Enrollment =
   | { step: 'idle' }
-  | { step: 'starting' }
+  | { step: 'password' }
   | { step: 'confirm'; enrollment: TotpEnrollment }
   | { step: 'codes'; recoveryCodes: string[] };
 
-function TwoFactorSection({ client }: { client: ServerClient }) {
+function TwoFactorSection({ client, onSessionsChanged }: { client: ServerClient; onSessionsChanged: () => void }) {
   const [status, setStatus] = useState<TotpStatus | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [enrollment, setEnrollment] = useState<Enrollment>({ step: 'idle' });
@@ -87,17 +87,15 @@ function TwoFactorSection({ client }: { client: ServerClient }) {
     }
   };
 
-  const startEnrollment = () =>
-    run(async () => {
-      setEnrollment({ step: 'starting' });
-      try {
-        setEnrollment({ step: 'confirm', enrollment: await client.totpSetup() });
-        setCode('');
-      } catch (err) {
-        setEnrollment({ step: 'idle' });
-        throw err;
-      }
+  const startEnrollment = (e: FormEvent) => {
+    e.preventDefault();
+    return run(async () => {
+      const setup = await client.totpSetup(password);
+      setPassword('');
+      setCode('');
+      setEnrollment({ step: 'confirm', enrollment: setup });
     });
+  };
 
   const confirmEnrollment = (e: FormEvent) => {
     e.preventDefault();
@@ -105,6 +103,7 @@ function TwoFactorSection({ client }: { client: ServerClient }) {
       const recoveryCodes = await client.totpConfirm(normalizeMfaCode(code, 'authenticator'));
       setCode('');
       setEnrollment({ step: 'codes', recoveryCodes });
+      onSessionsChanged();
       await load();
     });
   };
@@ -117,20 +116,13 @@ function TwoFactorSection({ client }: { client: ServerClient }) {
       setPassword('');
       setCode('');
       setCodeMode('authenticator');
+      onSessionsChanged();
       await load();
     });
   };
 
   let body;
-  if (loadError) {
-    body = (
-      <div className="connect-error" role="alert">
-        {loadError}
-      </div>
-    );
-  } else if (!status) {
-    body = <p className="connect-muted">{msg('Loading…')}</p>;
-  } else if (enrollment.step === 'codes') {
+  if (enrollment.step === 'codes') {
     body = (
       <div className="connect-stack">
         <p>
@@ -153,6 +145,55 @@ function TwoFactorSection({ client }: { client: ServerClient }) {
           </button>
         </div>
       </div>
+    );
+  } else if (loadError) {
+    body = (
+      <div className="connect-error" role="alert">
+        {loadError}
+      </div>
+    );
+  } else if (!status) {
+    body = <p className="connect-muted">{msg('Loading…')}</p>;
+  } else if (enrollment.step === 'password') {
+    body = (
+      <form className="connect-form" onSubmit={startEnrollment}>
+        <p className="connect-muted">
+          {msg('Enter your password to start setting up two-factor authentication.')}
+        </p>
+        <label className="connect-field">
+          <span>{msg('Password')}</span>
+          <input
+            type="password"
+            autoComplete="current-password"
+            autoFocus
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </label>
+        {error && (
+          <div className="connect-error" role="alert">
+            {error}
+          </div>
+        )}
+        <div className="connect-actions">
+          <button type="submit" className="btn primary" disabled={busy || password === ''}>
+            {busy ? msg('Checking…') : msg('Continue')}
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={busy}
+            onClick={() => {
+              setEnrollment({ step: 'idle' });
+              setPassword('');
+              setError(null);
+            }}
+          >
+            {msg('Cancel')}
+          </button>
+        </div>
+      </form>
     );
   } else if (enrollment.step === 'confirm') {
     const { enrollment: setup } = enrollment;
@@ -267,7 +308,16 @@ function TwoFactorSection({ client }: { client: ServerClient }) {
           </div>
         )}
         <div className="connect-actions">
-          <button type="button" className="btn primary" disabled={busy || enrollment.step === 'starting'} onClick={() => void startEnrollment()}>
+          <button
+            type="button"
+            className="btn primary"
+            disabled={busy}
+            onClick={() => {
+              setError(null);
+              setPassword('');
+              setEnrollment({ step: 'password' });
+            }}
+          >
             {msg('Turn on two-factor authentication')}
           </button>
         </div>
@@ -283,7 +333,15 @@ function TwoFactorSection({ client }: { client: ServerClient }) {
   );
 }
 
-function SessionsSection({ client, onSignedOut }: { client: ServerClient; onSignedOut: () => void }) {
+function SessionsSection({
+  client,
+  onSignedOut,
+  refreshKey,
+}: {
+  client: ServerClient;
+  onSignedOut: () => void;
+  refreshKey: number;
+}) {
   const [sessions, setSessions] = useState<AccountSession[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -300,7 +358,7 @@ function SessionsSection({ client, onSignedOut }: { client: ServerClient; onSign
 
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, refreshKey]);
 
   const signOutOne = async (session: AccountSession) => {
     setBusyId(session.id);
@@ -384,14 +442,16 @@ function SessionsSection({ client, onSignedOut }: { client: ServerClient; onSign
 
 /** Two-factor authentication and the places the account is signed in, for the signed-in person. */
 export function AccountSecurityPanel({ client, onSignedOut, onClose }: AccountSecurityPanelProps) {
+  const [sessionsVersion, setSessionsVersion] = useState(0);
+  const refreshSessions = useCallback(() => setSessionsVersion((v) => v + 1), []);
   return (
     <div className="connect-screen">
       <div className="connect-card connect-card-wide">
         <div className="connect-header">
           <h1>{msg('Account security')}</h1>
         </div>
-        <TwoFactorSection client={client} />
-        <SessionsSection client={client} onSignedOut={onSignedOut} />
+        <TwoFactorSection client={client} onSessionsChanged={refreshSessions} />
+        <SessionsSection client={client} onSignedOut={onSignedOut} refreshKey={sessionsVersion} />
         <div className="connect-actions">
           <button type="button" className="btn" onClick={onClose}>
             {msg('Back')}
