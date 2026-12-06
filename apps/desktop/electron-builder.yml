@@ -92,6 +92,7 @@ nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
+  include: build/installer.nsh
   artifactName: redcolumn-Setup.${ext}
   # The installer and uninstaller speak the system's language when it is one of these (no picker).
   # A language added to the app (packages/i18n/src/locales.ts) is added here too.

@@ -166,6 +166,7 @@ export const COVERAGE: Record<string, Coverage> = {
   'file.close': { spec: 'tabs' },
   'file.closeAll': 'todo',
   'file.combine': { spec: 'combine' },
+  'file.stapler': { spec: 'combine' },
   'file.exportBax': 'todo',
   'file.exportCsv': 'todo',
   'file.exportFdf': 'todo',

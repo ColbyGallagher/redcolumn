@@ -108,6 +108,8 @@ export interface RedcolumnDesktop {
   /** Links to a comment the app was started with or handed while running (redcolumn://markup?…). Absent in desktop apps from before such links. */
   takeMarkupLinks?(): Promise<{ doc: string; markup: string; name: string }[]>;
   onMarkupLinks?(cb: (links: { doc: string; markup: string; name: string }[]) => void): () => void;
+  /** Stapler / Combine: pick files or folders, pick an output directory, write output PDFs, and receive Explorer right-click batches. */
+  stapler?: DesktopStapler;
   printPdf(bytes: Uint8Array): Promise<void>;
   /** Pages drawn to images are sent one at a time; the main process builds and prints the document. */
   beginPrint(): Promise<string>;
@@ -316,6 +318,31 @@ export interface DesktopExcel {
   /** Opens the workbook in Excel. */
   open(id: string): Promise<void>;
   show(id: string): Promise<void>;
+}
+
+export interface DesktopStaplerFile {
+  token: string;
+  name: string;
+  mtimeMs: number;
+  size: number;
+}
+
+export interface DesktopStaplerBatch {
+  mode: 'combine' | 'convert';
+  files: DesktopStaplerFile[];
+}
+
+export interface DesktopStapler {
+  pickFiles(): Promise<DesktopStaplerFile[] | null>;
+  pickFolder(includeSubfolders: boolean): Promise<DesktopStaplerFile[] | null>;
+  pickOutputDir(): Promise<{ token: string; name: string } | null>;
+  writeOutput(
+    target: { kind: 'source'; sourceToken: string } | { kind: 'dir'; dirToken: string },
+    fileName: string,
+    data: Uint8Array,
+  ): Promise<{ token: string; name: string }>;
+  takeLaunch(): Promise<DesktopStaplerBatch[]>;
+  onLaunch(cb: (batches: DesktopStaplerBatch[]) => void): () => void;
 }
 
 export interface AssistantInfo {

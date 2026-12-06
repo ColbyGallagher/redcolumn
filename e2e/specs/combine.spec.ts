@@ -149,3 +149,60 @@ test('file.combine reorders files by dragging them', async ({ app }) => {
   expect([...(await names())].sort()).toEqual([...all].sort());
   expect(app.errors).toEqual([]);
 });
+
+test('file.combine sorts files and file.stapler queues individual and combined jobs', async ({ app }) => {
+  await app.open('plan.pdf');
+  const buffer = readFileSync(join(import.meta.dirname, '../fixtures/plan.pdf'));
+
+  // Combine wizard: sort files and queue as One Output File Per Document.
+  await app.cmd('file.combine');
+  const combine = app.page.locator('.combine-dialog');
+  const list = combine.getByRole('listbox');
+  const names = () => list.locator('.name').allTextContents();
+  await combine.locator('input[type=file]').setInputFiles([
+    { name: 'Sheet 10.pdf', mimeType: 'application/pdf', buffer },
+    { name: 'Sheet 2.pdf', mimeType: 'application/pdf', buffer },
+  ]);
+  await combine.getByLabel('Sort files').selectOption('name-asc');
+  expect(await names()).toEqual(['plan.pdf', 'Sheet 2.pdf', 'Sheet 10.pdf']);
+  await combine.getByLabel('Sort files').selectOption('name-desc');
+  expect(await names()).toEqual(['Sheet 10.pdf', 'Sheet 2.pdf', 'plan.pdf']);
+
+  await combine.getByLabel('One Output File Per Document').check();
+  await combine.getByRole('button', { name: 'Stapler Queue…' }).click();
+
+  // Stapler Configuration window opens with 3 individual jobs.
+  const stapler = app.page.locator('.stapler-dialog');
+  await expect(stapler).toBeVisible();
+  await expect(stapler.locator('.stapler-job')).toHaveCount(3);
+
+  // Delete one job.
+  await stapler.locator('.stapler-job-head').first().click();
+  await stapler.getByRole('button', { name: 'Delete File' }).click();
+  await expect(stapler.locator('.stapler-job')).toHaveCount(2);
+
+  // Add File with 1 file adds an individual job directly.
+  await stapler.locator('input[type=file]').setInputFiles([{ name: 'Single.pdf', mimeType: 'application/pdf', buffer }]);
+  await expect(stapler.locator('.stapler-job')).toHaveCount(3);
+
+  // Add File with 2 files opens the Stapler Wizard to combine them; OK adds the combined job.
+  await stapler.locator('input[type=file]').setInputFiles([
+    { name: 'PartA.pdf', mimeType: 'application/pdf', buffer },
+    { name: 'PartB.pdf', mimeType: 'application/pdf', buffer },
+  ]);
+  await expect(combine).toBeVisible();
+  await combine.locator('#combine-name').fill('MergedParts.pdf');
+  await combine.getByRole('button', { name: 'OK' }).click();
+  await expect(stapler).toBeVisible();
+  await expect(stapler.locator('.stapler-job')).toHaveCount(4);
+
+  // Cancel and verify file.stapler opens the Stapler window directly too.
+  await stapler.getByRole('button', { name: 'Cancel' }).click();
+  await expect(stapler).toHaveCount(0);
+  await app.cmd('file.stapler');
+  await expect(stapler).toBeVisible();
+  await stapler.locator('input[type=file]').setInputFiles([{ name: 'Converted.pdf', mimeType: 'application/pdf', buffer }]);
+  await stapler.getByRole('button', { name: 'Staple' }).click();
+  await expect(stapler).toHaveCount(0);
+  expect(app.errors).toEqual([]);
+});

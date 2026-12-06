@@ -186,7 +186,10 @@ import { CountSymbolsDialog, MANAGE_COUNT_SYMBOLS_EVENT } from './components/Cou
 import { NewPdfDialog, type TemplateRequest } from './components/NewPdfDialog';
 import { StartScreen } from './components/StartScreen';
 import { BUILTIN_TEMPLATES } from './documents/builtinTemplates';
-import { CombineDialog, type CombineSource } from './components/CombineDialog';
+import { CombineDialog } from './components/CombineDialog';
+import { StaplerDialog } from './components/StaplerDialog';
+import { buildStaplerJobs, sourceTokenForOutput, type StaplerJob, type StaplerSource } from './documents/stapler';
+import { tokenHandle } from './desktop/tokens';
 import { BulkInsertDialog, type BulkInsertWhere } from './components/BulkInsertDialog';
 import { DocumentPropertiesDialog } from './components/DocumentPropertiesDialog';
 import { imageToPdf, isImageFile } from './documents/imagePdf';
@@ -1656,6 +1659,14 @@ export function App() {
   /** File → New PDF, or Document → Insert → Blank Pages. */
   const [blankPdf, setBlankPdf] = useState<'new' | 'blank' | null>(null);
   const [combineOpen, setCombineOpen] = useState(false);
+  const [combineInitial, setCombineInitial] = useState<StaplerSource[] | undefined>(undefined);
+  const [combineForQueue, setCombineForQueue] = useState(false);
+  const [combineAppended, setCombineAppended] = useState<{ seq: number; sources: StaplerSource[] } | null>(null);
+  const [staplerOpen, setStaplerOpen] = useState(false);
+  const [staplerJobs, setStaplerJobs] = useState<StaplerJob[]>([]);
+  const combineOpenRef = useRef(false);
+  combineOpenRef.current = combineOpen;
+  const staplerSeqRef = useRef(0);
   const [docPropsOpen, setDocPropsOpen] = useState(false);
   /** Recently closed file- or library-backed tabs (LIFO, max 20) for Reopen Closed Tab (Ctrl+Shift+T). */
   const [closedTabs, setClosedTabs] = useState<{ name: string; libraryId: string; desktopToken: string | null; pageIndex: number }[]>([]);
@@ -2538,10 +2549,11 @@ export function App() {
     });
   }, [openNewFile, split]);
 
-  /** Opens a PDF made here (new or combined) as a new document in the active pane. */
+  /** Opens a PDF made here (new, combined, or stapled) as a new document in the active pane. */
   const openCreated = useCallback(
-    async (name: string, bytes: ArrayBuffer) => {
+    async (name: string, bytes: ArrayBuffer, handle?: FileSystemFileHandle) => {
       const stored = await saveFile(name, bytes.slice(0));
+      if (handle) await rememberHandle(stored.id, handle);
       await openStored(stored, bytes, split && activePaneRef.current === 'b' ? 'b' : 'a');
       void refreshLibrary();
     },
@@ -2561,30 +2573,67 @@ export function App() {
       // Not remembered.
     }
   }, [tabsA, tabsB]);
-  /** File → Combine: the listed documents (open ones with their markups) joined into a new PDF. */
-  const combineDocuments = useCallback(
-    async (sources: CombineSource[], name: string) => {
-      if (!ctl) return;
+  /** Runs one or more Stapler / Combine jobs, writing outputs to disk on desktop when configured, and opening each PDF. */
+  const runStaplerJobs = useCallback(
+    async (jobs: StaplerJob[]) => {
+      if (!ctl || !jobs.length) return;
       setCombineOpen(false);
-      const job = startJob(`Combine · ${name}`, PAGES_JOB);
+      setStaplerOpen(false);
+      setStaplerJobs([]);
+      const host = desktop();
+      const label = jobs.length === 1 ? `Combine · ${jobs[0]!.outputName}` : `Stapler · ${jobs.length}`;
+      const job = startJob(label, PAGES_JOB);
+      const mimeFor = (name: string): string => {
+        const lower = name.toLowerCase();
+        if (lower.endsWith('.png')) return 'image/png';
+        if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+        if (lower.endsWith('.gif')) return 'image/gif';
+        if (lower.endsWith('.bmp')) return 'image/bmp';
+        if (lower.endsWith('.webp')) return 'image/webp';
+        if (lower.endsWith('.pdf')) return 'application/pdf';
+        return '';
+      };
       try {
         const tabs = pdfTabs([...tabsARef.current, ...tabsBRef.current]);
-        const parts: ArrayBuffer[] = [];
-        for (const src of sources) {
-          if (src.kind === 'open') {
-            const tab = tabs.find((t) => t.file.id === src.id);
-            if (!tab) throw new Error(msg('{name} is no longer open.', { name: src.name }));
-            const bytes = await annotatedBytes(tab);
-            parts.push(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
-          } else {
-            parts.push(isCadFile(src.file) ? (await convertFile(src.file)).pdf : isImageFile(src.file) ? await imageToPdf(src.file) : await unlockBytes(await src.file.arrayBuffer(), src.file.name));
+        for (const item of jobs) {
+          const parts: ArrayBuffer[] = [];
+          for (const src of item.sources) {
+            if (src.kind === 'open') {
+              const tab = tabs.find((t) => t.file.id === src.id);
+              if (!tab) throw new Error(msg('{name} is no longer open.', { name: src.name }));
+              const bytes = await annotatedBytes(tab);
+              parts.push(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+            } else if (src.kind === 'disk') {
+              parts.push(isCadFile(src.file) ? (await convertFile(src.file)).pdf : isImageFile(src.file) ? await imageToPdf(src.file) : await unlockBytes(await src.file.arrayBuffer(), src.file.name));
+            } else {
+              if (!host) throw new Error(msg('Desktop file access is not available.'));
+              const raw = await host.readToken(src.token);
+              const rawBuf = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer;
+              const file = new File([rawBuf], src.name, { type: mimeFor(src.name) });
+              parts.push(isCadFile(file) ? (await convertFile(file)).pdf : isImageFile(file) ? await imageToPdf(file) : await unlockBytes(rawBuf, src.name));
+            }
           }
+          const [first, ...rest] = parts;
+          if (!first) continue;
+          const combined = rest.length ? await ctl.engine.editPdf(first, rest.map((_, i) => ({ type: 'insert' as const, source: i, at: Number.MAX_SAFE_INTEGER })), rest) : first;
+          let handle: FileSystemFileHandle | undefined;
+          let outputName = item.outputName;
+          if (host?.stapler && item.outputFolder.kind !== 'tabs') {
+            const target =
+              item.outputFolder.kind === 'dir'
+                ? ({ kind: 'dir', dirToken: item.outputFolder.token } as const)
+                : (() => {
+                    const srcTok = sourceTokenForOutput(item.sources);
+                    return srcTok ? ({ kind: 'source', sourceToken: srcTok } as const) : null;
+                  })();
+            if (target) {
+              const written = await host.stapler.writeOutput(target, item.outputName, new Uint8Array(combined));
+              outputName = written.name;
+              handle = tokenHandle(written.token, written.name);
+            }
+          }
+          await openCreated(outputName, combined, handle);
         }
-        const [first, ...rest] = parts;
-        if (!first) return;
-        // Each insert lands past the end, so the documents follow each other in order.
-        const combined = rest.length ? await ctl.engine.editPdf(first, rest.map((_, i) => ({ type: 'insert' as const, source: i, at: Number.MAX_SAFE_INTEGER })), rest) : first;
-        await openCreated(name, combined);
       } catch (err) {
         setError(msg('Combine failed: {value}', { value: err instanceof Error ? err.message : String(err) }));
       } finally {
@@ -2658,7 +2707,50 @@ export function App() {
     }
     const host = desktop();
     void host?.takeMarkupLinks?.().then(follow, () => undefined);
-    return host?.onMarkupLinks?.(follow);
+    const unsubLinks = host?.onMarkupLinks?.(follow);
+    const handleStapler = (batches: { mode: 'combine' | 'convert'; files: { token: string; name: string; mtimeMs: number; size: number }[] }[]) => {
+      for (const batch of batches) {
+        const sources: StaplerSource[] = batch.files.map((f) => ({
+          kind: 'token',
+          token: f.token,
+          name: f.name,
+          mtimeMs: f.mtimeMs,
+          size: f.size,
+          hasSourceDir: true,
+        }));
+        if (!sources.length) continue;
+        if (batch.mode === 'combine') {
+          if (combineOpenRef.current) {
+            setCombineAppended({ seq: ++staplerSeqRef.current, sources });
+          } else {
+            setStaplerOpen(false);
+            setCombineForQueue(false);
+            setCombineInitial(sources);
+            setCombineOpen(true);
+          }
+        } else {
+          setCombineOpen(false);
+          setStaplerJobs((prev) => [
+            ...prev,
+            ...buildStaplerJobs({
+              sources,
+              mode: 'per-document',
+              singleName: 'Combined.pdf',
+              outputFolder: { kind: 'source' },
+              nextId: () => `stapler-${Date.now()}-${++staplerSeqRef.current}`,
+              existingNames: prev.map((j) => j.outputName),
+            }),
+          ]);
+          setStaplerOpen(true);
+        }
+      }
+    };
+    void host?.stapler?.takeLaunch().then(handleStapler, () => undefined);
+    const unsubStapler = host?.stapler?.onLaunch(handleStapler);
+    return () => {
+      unsubLinks?.();
+      unsubStapler?.();
+    };
     // Once, when the viewer and the library are ready.
   }, [ctl, libraryReady]);
 
@@ -9507,7 +9599,15 @@ export function App() {
     newFromTemplate: () => void newFromTemplate(),
     fromCamera: () => setCameraOpen(true),
     newPdf: () => setBlankPdf('new'),
-    combine: () => setCombineOpen(true),
+    combine: () => {
+      setCombineInitial(undefined);
+      setCombineForQueue(false);
+      setCombineOpen(true);
+    },
+    stapler: () => {
+      setCombineOpen(false);
+      setStaplerOpen(true);
+    },
     close: closeDocument,
     closeAll: () =>
       void requestCloseTabs((['b', 'a'] as const).flatMap((pane) => (pane === 'b' ? tabsBRef.current : tabsARef.current).map((t) => ({ pane, fileId: t.file.id })))).then(() => {
@@ -12045,8 +12145,46 @@ export function App() {
       {combineOpen && (
         <CombineDialog
           open={pdfTabs([...tabsA, ...tabsB]).filter((t, i, all) => all.findIndex((x) => x.file.id === t.file.id) === i).map((t) => ({ id: t.file.id, name: t.file.name }))}
-          onCancel={() => setCombineOpen(false)}
-          onCombine={(sources, name) => void combineDocuments(sources, name)}
+          initialSources={combineInitial}
+          appendedSources={combineAppended}
+          forQueue={combineForQueue}
+          onCancel={() => {
+            setCombineOpen(false);
+            if (combineForQueue) {
+              setCombineForQueue(false);
+              setStaplerOpen(true);
+            }
+          }}
+          onCreate={(jobs) => void runStaplerJobs(jobs)}
+          onQueue={(jobs) => {
+            setCombineOpen(false);
+            setCombineForQueue(false);
+            setStaplerJobs((prev) => [...prev, ...jobs]);
+            setStaplerOpen(true);
+          }}
+        />
+      )}
+      {staplerOpen && (
+        <StaplerDialog
+          jobs={staplerJobs}
+          onJobsChange={setStaplerJobs}
+          onOpenWizardForFiles={(sources) => {
+            setStaplerOpen(false);
+            setCombineInitial(sources);
+            setCombineForQueue(true);
+            setCombineOpen(true);
+          }}
+          onOpenWizard={() => {
+            setStaplerOpen(false);
+            setCombineInitial(undefined);
+            setCombineForQueue(true);
+            setCombineOpen(true);
+          }}
+          onStaple={(jobs) => void runStaplerJobs(jobs)}
+          onCancel={() => {
+            setStaplerOpen(false);
+            setStaplerJobs([]);
+          }}
         />
       )}
       {docPropsOpen && activeOpen && (
