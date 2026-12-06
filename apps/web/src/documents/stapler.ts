@@ -27,7 +27,7 @@ export interface StaplerJob {
   outputFolder: StaplerOutputFolder;
 }
 
-const COMBINABLE_RE = /\.(pdf|png|jpe?g|gif|bmp|webp|dwg|dxf)$/i;
+const COMBINABLE_RE = /\.(pdf|png|jpe?g|gif|bmp|webp|tiff?|dwg|dxf)$/i;
 
 /** True when a file name has an extension redcolumn can combine or convert to PDF. */
 export function isCombinableFileName(name: string): boolean {

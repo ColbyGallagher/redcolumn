@@ -1063,6 +1063,10 @@ msgid "Lock"
 msgstr "Verrouiller"
 
 #: apps/web/src/App.tsx
+msgid "Lock Toolbar"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Long-term validation not added: {value}"
 msgstr "Validation à long terme non ajoutée : {value}"
 
@@ -2318,6 +2322,10 @@ msgstr "Dissocier"
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts
 msgid "Unlock"
 msgstr "Déverrouiller"
+
+#: apps/web/src/App.tsx
+msgid "Unlock Toolbar"
+msgstr ""
 
 #: apps/web/src/App.tsx apps/web/src/components/Library.tsx apps/web/src/components/PreferencesDialog.tsx
 msgid "Unsaved changes"
@@ -14380,7 +14388,7 @@ msgstr "Arcs"
 msgid "Background"
 msgstr "Arrière-plan"
 
-#: apps/web/src/components/PropertiesPanel.tsx
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "Blend mode"
 msgstr "Mode de fusion"
 
@@ -14556,7 +14564,7 @@ msgstr "Arêtier"
 msgid "How far the text sits along the dimension line from its middle (drag the text's yellow knob); past an end the line runs out to it"
 msgstr "La distance du texte le long de la ligne de cote à partir de son milieu (faites glisser la poignée jaune du texte) ; au-delà d’une extrémité, la ligne se prolonge jusqu’à lui"
 
-#: apps/web/src/components/PropertiesPanel.tsx
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "How the markup mixes with what is underneath it"
 msgstr "Comment le marquage se mélange à ce qui se trouve dessous"
 
@@ -19601,6 +19609,10 @@ msgid "Delete (Del)"
 msgstr "Supprimer (Suppr)"
 
 #: apps/web/src/components/ToolBar.tsx
+msgid "Drag to move this toolbar: drop it in the top toolbar or on the left or right edge"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
 msgid "Fill as"
 msgstr "Remplir comme"
 
@@ -22365,6 +22377,66 @@ msgstr "Saisissez le code PIN de la carte"
 #: apps/web/src/documents/signers.ts
 msgid "This Digital ID is on a smart card or USB token, which only the desktop app can use"
 msgstr "Cet identifiant numérique est sur une carte à puce ou un jeton USB, que seule l’application de bureau peut utiliser"
+
+#: apps/web/src/documents/tiffOpen.ts
+msgid "Convert · {name}"
+msgstr ""
+
+#: apps/web/src/documents/tiffOpen.ts
+msgid "Converting the scan…"
+msgstr ""
+
+#: apps/web/src/documents/tiffOpen.ts
+msgid "TIFF scan"
+msgstr ""
+
+#: apps/web/src/documents/tiffOpen.ts
+msgid "The converter stopped."
+msgstr ""
+
+#: apps/web/src/documents/tiffOpen.ts
+msgid "{name} could not be opened as a TIFF: {value}"
+msgstr ""
+
+#: apps/web/src/documents/tiffOpen.ts
+msgid "{name} has a mix of colour channels redcolumn cannot open."
+msgstr ""
+
+#: apps/web/src/documents/tiffOpen.ts
+msgid "{name} is a BigTIFF file, which redcolumn cannot open."
+msgstr ""
+
+#: apps/web/src/documents/tiffOpen.ts
+msgid "{name} is damaged, or is not a TIFF file."
+msgstr ""
+
+#: apps/web/src/documents/tiffOpen.ts
+msgid "{name} is too large to open."
+msgstr ""
+
+#: apps/web/src/documents/tiffOpen.ts
+msgid "{name} stores its colours in separate planes, which redcolumn cannot open."
+msgstr ""
+
+#: apps/web/src/documents/tiffOpen.ts
+msgid "{name} uses a TIFF bit depth redcolumn cannot open. Black and white, greyscale and 8-bit colour scans open."
+msgstr ""
+
+#: apps/web/src/documents/tiffOpen.ts
+msgid "{name} uses a TIFF colour mode redcolumn cannot open (such as CMYK)."
+msgstr ""
+
+#: apps/web/src/documents/tiffOpen.ts
+msgid "{name} uses a TIFF compression redcolumn cannot open (such as JPEG)."
+msgstr ""
+
+#: apps/web/src/documents/tiffOpen.ts
+msgid "{name} uses a TIFF predictor redcolumn cannot open."
+msgstr ""
+
+#: apps/web/src/documents/tiffOpen.ts
+msgid "{name} uses an uncompressed mode of fax compression, which redcolumn cannot open."
+msgstr ""
 
 #: apps/web/src/documents/zip.ts
 msgid "That archive is damaged."

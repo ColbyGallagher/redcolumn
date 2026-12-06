@@ -193,7 +193,7 @@ import { buildStaplerJobs, sourceTokenForOutput, type StaplerJob, type StaplerSo
 import { tokenHandle } from './desktop/tokens';
 import { BulkInsertDialog, type BulkInsertWhere } from './components/BulkInsertDialog';
 import { DocumentPropertiesDialog } from './components/DocumentPropertiesDialog';
-import { imageToPdf, isImageFile } from './documents/imagePdf';
+import { IMAGE_ACCEPT, imageToPdf, isImageFile, isTiffFile } from './documents/imagePdf';
 import { pdfNameFor, type CadOptions } from './cad/client';
 import type { CadFile } from './cad/convert';
 import { CAD_ACCEPT, isCadFile } from './cad/files';
@@ -11452,7 +11452,7 @@ export function App() {
       <input
         ref={openFileRef}
         type="file"
-        accept={`application/pdf,.pdf,image/png,image/jpeg,image/gif,image/bmp,image/webp,${CAD_ACCEPT},${MODEL_ACCEPT}`}
+        accept={`${IMAGE_ACCEPT},${CAD_ACCEPT},${MODEL_ACCEPT}`}
         multiple
         hidden
         onChange={(e) => {
@@ -11464,7 +11464,7 @@ export function App() {
       <input
         ref={insertFileRef}
         type="file"
-        accept={`application/pdf,.pdf,image/png,image/jpeg,image/gif,image/bmp,image/webp,${CAD_ACCEPT},${MODEL_ACCEPT}`}
+        accept={`${IMAGE_ACCEPT},${CAD_ACCEPT},${MODEL_ACCEPT}`}
         hidden
         onChange={async (e) => {
           const file = e.target.files?.[0];
@@ -11477,7 +11477,7 @@ export function App() {
       <input
         ref={bulkInsertFileRef}
         type="file"
-        accept={`application/pdf,.pdf,image/png,image/jpeg,image/gif,image/bmp,image/webp,${CAD_ACCEPT},${MODEL_ACCEPT}`}
+        accept={`${IMAGE_ACCEPT},${CAD_ACCEPT},${MODEL_ACCEPT}`}
         multiple
         hidden
         onChange={(e) => {
@@ -11614,7 +11614,7 @@ export function App() {
                   if (dropTool(e, 'a')) return;
                   e.preventDefault();
                   setDragOver(false);
-                  const images = open ? [...e.dataTransfer.files].filter(isImageFile) : [];
+                  const images = open ? [...e.dataTransfer.files].filter((f) => isImageFile(f) && !isTiffFile(f)) : [];
                   if (images.length) dropImagesRef.current('a', images, e.clientX, e.clientY);
                   void droppedPdfs(e.dataTransfer).then((files) => {
                     if (files.length) void openNewFile(files, 'a');
@@ -11807,7 +11807,7 @@ export function App() {
                       if (dropTool(e, 'b')) return;
                       e.preventDefault();
                       setDragOver(false);
-                      const images = openB ? [...e.dataTransfer.files].filter(isImageFile) : [];
+                      const images = openB ? [...e.dataTransfer.files].filter((f) => isImageFile(f) && !isTiffFile(f)) : [];
                       if (images.length) dropImagesRef.current('b', images, e.clientX, e.clientY);
                       void droppedPdfs(e.dataTransfer).then((files) => {
                         if (files.length) void openNewFile(files, 'b');
