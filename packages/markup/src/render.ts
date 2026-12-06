@@ -232,7 +232,9 @@ export interface MeasureLabel {
 export function measurementLabel(m: Markup, scale: Scale = DEFAULT_SCALE): MeasureLabel | null {
   if (!isMeasureKind(m.type) || m.points.length === 0 || m.style.showLabel === false) return null;
   const line = dimensionLine(m);
-  const at: [number, number] = line ? [line.text[0], line.text[1]] : labelAnchor(m.type, m.points);
+  const shift = line ? undefined : m.style.labelShift;
+  const home = line ? line.text : labelAnchor(m.type, m.points);
+  const at: [number, number] = shift ? [home[0] + shift[0], home[1] + shift[1]] : [home[0], home[1]];
   const value = measureLabel(m.type, m.points, scale, measureProps(m));
   if (m.type === 'manual') {
     const label = markupLabel(m);
@@ -246,6 +248,8 @@ export function measurementLabel(m: Markup, scale: Scale = DEFAULT_SCALE): Measu
 /** A Polylength's labels: each segment's length on the segment, turned along it, unless turned off. (The whole's is `measurementLabel`.) */
 export function segmentLabels(m: Markup, scale: Scale = DEFAULT_SCALE): MeasureLabel[] {
   if (m.type !== 'polylength' || m.points.length < 3 || m.style.showLabel === false || m.style.showSegmentLabels === false) return [];
+  // Dragged labels, one entry per segment (left over from another shape of the path, they are ignored).
+  const shifts = m.style.segmentLabelShifts?.length === m.points.length - 1 ? m.style.segmentLabelShifts : undefined;
   return m.points.slice(1).map((b, i) => {
     const a = m.points[i]!;
     let angle = Math.atan2(b[1] - a[1], b[0] - a[0]);
@@ -254,9 +258,24 @@ export function segmentLabels(m: Markup, scale: Scale = DEFAULT_SCALE): MeasureL
     // A curved segment shows its arc length, on the middle of the arc (whose tangent there runs parallel to the chord).
     const bulge = m.bulges?.[i] ?? 0;
     const text = measureLabel('polylength', [a, b], scale, { ...measureProps(m), bulges: [bulge] });
-    const at: [number, number] = bulge ? bulgeMidpoint(a, b, bulge) : [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const mid: [number, number] = bulge ? bulgeMidpoint(a, b, bulge) : [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const shift = shifts?.[i];
+    const at: [number, number] = shift ? [mid[0] + shift[0], mid[1] + shift[1]] : mid;
     return { text, lines: [text], at, angle };
   });
+}
+
+/**
+ * Where the knob that drags a measurement's label (its total) sits: just under the text. None for a
+ * Length or Dimension (their text has its own knobs, see `labelHandles`), a manual quantity (its tag is
+ * the markup), a locked markup, or a hidden label.
+ */
+export function labelMoveKnob(m: Markup): Point | null {
+  if (m.locked || m.type === 'manual' || dimensionLine(m)) return null;
+  const label = measurementLabel(m);
+  if (!label) return null;
+  const size = m.style.fontSize ?? 10;
+  return [label.at[0], label.at[1] + (label.lines.length * size * 1.2) / 2 + size * 0.6];
 }
 
 /** The box a label's lines fill, and each line's centre height from the label's centre; `widthOf` measures a line. */
@@ -838,6 +857,19 @@ export function drawSelection(ctx: CanvasRenderingContext2D, m: Markup, zoom: nu
     ctx.stroke();
     ctx.restore();
   }
+  // Another measurement's label: a round knob under it to drag it.
+  const labelKnob = labelMoveKnob(m);
+  if (labelKnob) {
+    ctx.save();
+    ctx.lineWidth = px;
+    ctx.strokeStyle = '#3b82f6';
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath();
+    ctx.arc(labelKnob[0], labelKnob[1], h / 2 + px, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
   const knob = rotateHandle(m, zoom);
   if (knob) {
     ctx.save();
@@ -909,7 +941,9 @@ export function handlePositions(m: Markup): [number, number][] {
       : handles === 'none'
         ? []
         : handles === 'vertices'
-          ? m.points
+          ? m.holes?.length
+            ? [...m.points, ...m.holes.flat()]
+            : m.points
           : handles === 'box'
             ? boxHandles(m.points)
             : ends;

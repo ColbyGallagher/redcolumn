@@ -274,6 +274,16 @@ export interface MarkupStyle {
   labelOffset?: number;
   /** Length and Dimension: the text's turn in degrees, clockwise, from where it would sit. */
   labelRotation?: number;
+  /**
+   * Other measurements: how far their label (the total) has been dragged from where it would sit, in
+   * page points (by the knob under it).
+   */
+  labelShift?: [dx: number, dy: number];
+  /**
+   * Polylengths: per segment, how far its length's label has been dragged off the segment's middle, in
+   * page points (null where it has not). Ignored unless there is one entry per segment.
+   */
+  segmentLabelShifts?: ([dx: number, dy: number] | null)[];
 }
 
 /** A file embedded in the PDF (File Attachment markups, sound notes). */
@@ -463,6 +473,11 @@ export interface Markup {
    * same area as a picture, for anything that cannot use the PDF.
    */
   vector?: VectorPicture;
+  /**
+   * Snapshots: the whole picture's size in page points when it was taken, its 100% size. The
+   * Scale field reads the markup's size against it and resizes it to a percentage of it.
+   */
+  snapshotSize?: { width: number; height: number };
   signature?: SignatureInfo;
   /** Locked markups cannot be moved, reshaped, restyled or deleted; their status and comments stay editable. */
   locked?: boolean;
@@ -688,6 +703,23 @@ export function circleOf(m: Pick<Markup, 'type' | 'points'>): { cx: number; cy: 
 
 /** A markup's geometry: its points and any cutouts. */
 export type Geometry = Pick<Markup, 'points' | 'holes' | 'bulges'>;
+
+/**
+ * A measurement's dragged labels (`labelShift`, `segmentLabelShifts`) passed through `f`, the turn,
+ * mirror or scale of the markup they belong to; null when none has been dragged.
+ */
+export function labelShiftsMapped(style: MarkupStyle, f: (v: [number, number]) => [number, number]): Pick<MarkupStyle, 'labelShift' | 'segmentLabelShifts'> | null {
+  if (!style.labelShift && !style.segmentLabelShifts) return null;
+  // (+ 0 turns a negative zero into zero.)
+  const g = (v: [number, number]): [number, number] => {
+    const [x, y] = f(v);
+    return [x + 0, y + 0];
+  };
+  return {
+    ...(style.labelShift ? { labelShift: g(style.labelShift) } : {}),
+    ...(style.segmentLabelShifts ? { segmentLabelShifts: style.segmentLabelShifts.map((v) => (v ? g(v) : null)) } : {}),
+  };
+}
 
 /** The markup's points and cutouts passed through `f` (a move, flip or rotation). */
 export function mapGeometry(m: Geometry, f: (p: Point) => Point): Geometry {

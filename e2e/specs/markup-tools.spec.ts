@@ -525,6 +525,58 @@ test.describe('markup tools', () => {
     expect(m!.style).not.toHaveProperty('hatchColor');
   });
 
+  test('highlight: the checkbox multiplies a shape with the page, and unchecking returns it to normal', async ({ app }) => {
+    await app.tool('rect');
+    await app.drag(A, B);
+    await app.tool('select');
+    const edge = await app.at([400, A[1]]);
+    await app.page.mouse.click(edge.x, edge.y);
+    await app.page.getByRole('button', { name: 'Properties', exact: true }).click();
+    const panel = app.page.locator('.props-panel');
+    const highlight = panel.getByRole('checkbox', { name: 'Highlight', exact: true });
+    await expect(highlight).not.toBeChecked();
+    await highlight.check();
+    let [m] = await app.raw();
+    expect(m).toMatchObject({ type: 'rect', style: { blendMode: 'multiply' } });
+    // It is the Multiply blend mode, so the Blend mode list follows it.
+    await expect(panel.locator('.prop-row', { hasText: 'Blend mode' }).locator('select')).toHaveValue('multiply');
+    await highlight.uncheck();
+    [m] = await app.raw();
+    expect(m!.style).not.toHaveProperty('blendMode');
+  });
+
+  test('highlight: the ribbon Fill group has it too, for lines as well as shapes, and shows a mixed selection', async ({ app }) => {
+    await app.tool('rect');
+    await app.drag(A, B);
+    await app.tool('line');
+    await app.drag(A, C);
+    const [rect, line] = (await app.raw()) as { id: string; type: string }[];
+    expect([rect!.type, line!.type]).toEqual(['rect', 'line']);
+    await app.tool('select');
+    const select = (ids: string[]) => app.page.evaluate((all) => window.__nb.tools.select(all), ids);
+    // The Properties panel is closed, so the only Highlight checkbox is the ribbon's.
+    const highlight = app.page.getByRole('checkbox', { name: 'Highlight', exact: true });
+
+    await select([line!.id]);
+    await expect(highlight).not.toBeChecked();
+    await highlight.check();
+    let ms = await app.raw();
+    expect(ms.find((m) => m.id === line!.id)).toMatchObject({ style: { blendMode: 'multiply' } });
+    expect(ms.find((m) => m.id === rect!.id)!.style).not.toHaveProperty('blendMode');
+
+    // One highlighted and one not: neither ticked nor clear; ticking it highlights both.
+    await select([rect!.id, line!.id]);
+    await expect(highlight).not.toBeChecked();
+    expect(await highlight.evaluate((el: HTMLInputElement) => el.indeterminate)).toBe(true);
+    await highlight.check();
+    ms = await app.raw();
+    expect(ms.map((m) => (m.style as { blendMode?: string }).blendMode)).toEqual(['multiply', 'multiply']);
+    expect(await highlight.evaluate((el: HTMLInputElement) => el.indeterminate)).toBe(false);
+    await highlight.uncheck();
+    ms = await app.raw();
+    for (const m of ms) expect(m.style).not.toHaveProperty('blendMode');
+  });
+
   test('custom colors: dragging the native picker saves one color, and it survives a reload', async ({ app }) => {
     await app.tool('rect');
     const fill = app.page.getByRole('button', { name: 'Fill color' });

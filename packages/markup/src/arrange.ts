@@ -2,7 +2,7 @@ import { arcPoints } from './arc';
 import { transformMarkup } from './cad';
 import { flatten, markupShape } from './geometry';
 import { TYPE_INFO } from './types';
-import { boundsOf, contentBox, isTextType, mapGeometry, markerSize, rotatePoint, rotationCentre, type Geometry, type Markup, type Point, type Rect } from './model';
+import { boundsOf, contentBox, isTextType, labelShiftsMapped, mapGeometry, markerSize, rotatePoint, rotationCentre, type Geometry, type Markup, type Point, type Rect } from './model';
 
 export type Alignment = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom';
 export type Axis = 'horizontal' | 'vertical';
@@ -171,10 +171,16 @@ export function flip(markups: readonly Markup[], axis: Axis): Map<string, Geomet
     out.set(
       m.id,
       // A mirror image turns curved segments the other way.
-      { ...mapGeometry(m, ([x, y]) => (axis === 'horizontal' ? [2 * cx - x, y] : [x, 2 * cy - y])), ...(m.bulges ? { bulges: m.bulges.map((b) => -b) } : {}), ...(m.holeBulges ? { holeBulges: m.holeBulges.map((h) => h?.map((b) => -b) ?? null) } : {}), ...(m.rotation ? { rotation: -m.rotation } : {}) },
+      { ...mapGeometry(m, ([x, y]) => (axis === 'horizontal' ? [2 * cx - x, y] : [x, 2 * cy - y])), ...(m.bulges ? { bulges: m.bulges.map((b) => -b) } : {}), ...(m.holeBulges ? { holeBulges: m.holeBulges.map((h) => h?.map((b) => -b) ?? null) } : {}), ...(m.rotation ? { rotation: -m.rotation } : {}), ...flippedLabels(m, axis) },
     );
   }
   return out;
+}
+
+/** A mirrored measurement's dragged labels, mirrored with it (as a style change, or nothing). */
+function flippedLabels(m: Markup, axis: Axis): Partial<Markup> {
+  const shifts = labelShiftsMapped(m.style, ([x, y]) => (axis === 'horizontal' ? [-x, y] : [x, -y]));
+  return shifts ? { style: { ...m.style, ...shifts } } : {};
 }
 
 /**
@@ -346,6 +352,11 @@ export function scaledAbout(m: Markup, base: Point, factor: number): Partial<Mar
       style[key] = style[key]! * factor;
       restyled = true;
     }
+  }
+  const shifts = labelShiftsMapped(style, ([x, y]) => [x * factor, y * factor]);
+  if (shifts) {
+    Object.assign(style, shifts);
+    restyled = true;
   }
   if (isTextType(m.type) && style.fontSize) {
     style.fontSize = Math.max(1, Math.round(style.fontSize * factor));
