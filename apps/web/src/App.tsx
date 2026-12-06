@@ -7595,7 +7595,12 @@ export function App() {
     store.checkpoint();
   };
   const syncDocId = activeOpen?.file.id;
-  const syncTwoWay = useMemo<TwoWay | null>(() => (syncKeyed && syncDocId ? { table: syncKeyed, docId: syncDocId, apply: (changes) => syncApplyRef.current(changes) } : null), [syncKeyed, syncDocId]);
+  const syncDocName = activeOpen?.file.name ?? '';
+  // Each row's item number opens its markup in this desktop app (redcolumn://markup/?…), as a comment register's does.
+  const syncTwoWay = useMemo<TwoWay | null>(
+    () => (syncKeyed && syncDocId ? { table: syncKeyed, docId: syncDocId, apply: (changes) => syncApplyRef.current(changes), linkOf: (markupId) => markupLinkUrl({ kind: 'desktop' }, { doc: syncDocId, markup: markupId, name: syncDocName }) } : null),
+    [syncKeyed, syncDocId, syncDocName],
+  );
   const pushSyncTable = sheetSync.update;
   useEffect(() => {
     if (syncTable && sheetSync.link) pushSyncTable(syncTable, wantQuantities ? syncExtras : [], syncTwoWay);

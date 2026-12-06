@@ -49,6 +49,8 @@ export interface TwoWay {
   table: SyncTable;
   docId: string;
   apply: (changes: CellChange[]) => void;
+  /** The address that opens a markup in redcolumn, by markup id: each row's item number links to it. */
+  linkOf?: (markupId: string) => string | undefined;
 }
 
 /** Whether a link is two-way: it has its own column set, and this desktop app can read the workbook. */
@@ -132,7 +134,7 @@ export function useSheetSync(docKey: string | null) {
           const read = await excel.read(current.id);
           if (gen !== generation.current) return;
           const book = await bookFromRead(read);
-          const plan = planCycle(book, two.table, { sheet: 'Markups', docId: two.docId, exportedAt: new Date().toISOString(), attempted: attempted.current, forced: forced.current });
+          const plan = planCycle(book, two.table, { sheet: 'Markups', docId: two.docId, exportedAt: new Date().toISOString(), attempted: attempted.current, forced: forced.current, ...(two.linkOf ? { linkOf: two.linkOf } : {}) });
           setIssues(plan.issues);
           if (plan.apply.length) {
             // The document changes first; the table that comes back from it is written by the next cycle.

@@ -263,6 +263,8 @@ export interface ExcelLiveOptions {
   validations?: { col: number; type: 'list' | 'date' | 'number'; formula?: string }[];
   /** Extra sheets to make very hidden. */
   hidden?: string[];
+  /** A column of the main sheet whose cells link to their markups (1-based), and each data row's address ('' for none). */
+  links?: { col: number; urls: string[] };
 }
 
 export type ExcelRead = { kind: 'none' } | { kind: 'file'; bytes: Uint8Array } | { kind: 'live'; stamp: string; sheets: { name: string; rows: (string | number | boolean | null)[][] }[] };
