@@ -1,5 +1,16 @@
-# Keeps the pinned GitHub Actions (full commit SHAs in .github/workflows) up to date: Dependabot
-# opens a pull request with the new SHA and tag. npm dependencies are updated by hand.
+# Keeps the pinned GitHub Actions (full commit SHAs in .github/workflows) and the npm dependencies
+# up to date. Dependabot opens pull requests; it never merges anything.
+#
+# npm covers the root and every workspace package (pnpm-workspace.yaml lists apps/*, packages/*,
+# services/* and e2e), and updates pnpm-lock.yaml. Two kinds of pull request come from it:
+#   - security updates, for packages with a known vulnerability, in one grouped pull request;
+#   - version updates, weekly, minor and patch releases grouped into one pull request. Major
+#     releases come as separate pull requests so each can be reviewed on its own.
+# Dependency changes still need the maintainer's approval (AGENTS.md), and `pnpm check:bundle` and
+# the desktop smoke test (`pnpm desktop:smoke`) are worth running on a Vite or Electron bump.
+#
+# pnpm.overrides in pnpm-workspace.yaml are not updated by Dependabot. Each carries a comment saying
+# why it exists; remove one when the package that needed it ships a fixed version.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -8,4 +19,23 @@ updates:
       interval: weekly
     groups:
       actions:
+        patterns: ['*']
+
+  - package-ecosystem: npm
+    directories:
+      - /
+      - /apps/*
+      - /packages/*
+      - /services/*
+      - /e2e
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      npm-security:
+        applies-to: security-updates
+        patterns: ['*']
+      npm-minor-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
         patterns: ['*']

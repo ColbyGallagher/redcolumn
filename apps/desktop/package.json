@@ -18,8 +18,8 @@
   },
   "devDependencies": {
     "@types/node": "^22.15.0",
-    "electron": "^44.7.0",
-    "electron-builder": "^26.15.3",
+    "electron": "^44.12.1",
+    "electron-builder": "^26.18.0",
     "onnxruntime-web": "1.31.1",
     "typescript": "5.9.3"
   },
