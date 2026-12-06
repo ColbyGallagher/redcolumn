@@ -4140,6 +4140,17 @@ select[size] {
   margin-bottom: 6px;
 }
 
+.sheet-sync-columns {
+  margin: 4px 0 8px;
+  padding-inline-start: 18px;
+  max-height: 160px;
+  overflow: auto;
+}
+
+.sheet-sync-columns li {
+  margin-bottom: 6px;
+}
+
 .sheet-sync-note {
   padding: 8px 10px;
   border-left: 3px solid var(--accent);
