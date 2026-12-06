@@ -58,6 +58,7 @@ export interface CommandActions {
   newFromTemplate: () => void;
   fromCamera: () => void;
   combine: () => void;
+  stapler: () => void;
   close: () => void;
   closeAll: () => void;
   reopenClosedTab: () => void;
@@ -271,6 +272,8 @@ export interface CommandActions {
   install: () => void;
   help: (what: 'docs' | 'whatsNew' | 'logs' | 'suggest' | 'sponsor' | 'support' | 'community' | 'updates') => void;
   manageStamps: () => void;
+  /** Saves the profile's own stamps as a stamp library file. */
+  exportStamps: () => void;
   manageLineStyles: () => void;
   /** Diagram: arms the Flowchart Shape tool with a shape. */
   flowShape: (kind: FlowShapeKind) => void;
@@ -443,7 +446,7 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     ...(checked === undefined ? {} : { checked }),
   });
   const toggle = (key: 'showGrid' | 'snapToGrid' | 'snapToMarkup' | 'showRulers' | 'crosshair' | 'polarTracking' | 'objectSnapTracking') => () => a.setSettings({ [key]: !s.settings[key] });
-  const tools = [...MARKUP_TOOLS, ...MEASURE_TOOLS].map(({ tool }) => cmd(`tool.${tool}`, 'Tools', toolLabel(tool), () => a.setTool(tool), doc && (tool === 'select' || tool === 'lasso' || tool === 'snapshot' || s.editable), s.tool === tool));
+  const tools = [...new Set([...MARKUP_TOOLS, ...MEASURE_TOOLS].map((t) => t.tool))].map((tool) => cmd(`tool.${tool}`, 'Tools', toolLabel(tool), () => a.setTool(tool), doc && (tool === 'select' || tool === 'lasso' || tool === 'snapshot' || s.editable), s.tool === tool));
 
   return [
     cmd('file.newPdf', 'File', msg('New PDF…'), a.newPdf),
@@ -451,6 +454,7 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('file.newFromTemplate', 'File', msg('New PDF from Template…'), a.newFromTemplate, s.templateCount > 0),
     cmd('file.open', 'File', msg('Open…'), a.open),
     cmd('file.combine', 'File', msg('Combine…'), a.combine),
+    cmd('file.stapler', 'File', msg('Stapler…'), a.stapler),
     cmd('file.close', 'File', msg('Close'), a.close, doc || !!s.viewInFront || !!s.modelOpen),
     cmd('file.closeAll', 'File', msg('Close All'), a.closeAll, doc || !!s.viewInFront || !!s.modelOpen),
     cmd('tab.reopenClosed', 'File', msg('Reopen Closed Tab'), a.reopenClosedTab, !!s.hasClosedTabs),
@@ -653,6 +657,7 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('tools.eraserWhole', 'Tools', msg('Annotation Eraser (Whole Markups)'), () => a.setSettings({ eraserWhole: !s.settings.eraserWhole }), true, s.settings.eraserWhole),
     cmd('tools.sketchToScale', 'Tools', msg('Draw to Scale'), () => a.setSettings({ sketchToScale: !s.settings.sketchToScale }), doc, s.settings.sketchToScale),
     cmd('tools.stamps', 'Tools', msg('Manage Stamps…'), a.manageStamps, doc),
+    cmd('tools.exportStamps', 'Tools', msg('Export Stamps…'), a.exportStamps, true),
     cmd('tools.lineStyles', 'Tools', msg('Line Styles…'), a.manageLineStyles, true),
     cmd('tools.nextMeasure', 'Tools', msg('Next Measure Tool'), () => {
       const order = MEASURE_TOOLS.map((t) => t.tool);

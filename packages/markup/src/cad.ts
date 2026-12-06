@@ -4,7 +4,7 @@
 import { arcPoints as arcSegmentPoints, bulgeThrough } from '@nb/measure';
 import { flatten, markupShape } from './geometry';
 import type { Axis } from './arrange';
-import { boundsOf, outlinePoints, rotatePoint, rotationCentre, ROTATABLE, isImageType, isTextType, type Markup, type MarkupType, type Point, type Rect } from './model';
+import { boundsOf, labelShiftsMapped, outlinePoints, rotatePoint, rotationCentre, ROTATABLE, isImageType, isTextType, type Markup, type MarkupType, type Point, type Rect } from './model';
 import { TYPE_INFO } from './types';
 
 type Pt = readonly [number, number];
@@ -701,6 +701,12 @@ export function transformMarkup(m: Markup, t: Affine): Partial<Markup> {
     [style.startCap, style.endCap] = [style.endCap, style.startCap];
     restyled = true;
   }
+  // Dragged measurement labels turn, mirror and scale with the markup.
+  const shifts = labelShiftsMapped(style, ([x, y]) => [tidy(t.a * x + t.c * y), tidy(t.b * x + t.d * y)]);
+  if (shifts) {
+    Object.assign(style, shifts);
+    restyled = true;
+  }
   // A mirrored dimension keeps its offset on the mirrored side.
   if (flip && style.labelOffset) {
     style.labelOffset = -style.labelOffset;
@@ -817,6 +823,8 @@ export function reversedMarkup(m: Markup): Partial<Markup> {
     style.endCap = start;
   }
   if (style.labelOffset) style.labelOffset = -style.labelOffset;
+  // Each segment's dragged label stays with its segment.
+  if (style.segmentLabelShifts) style.segmentLabelShifts = [...style.segmentLabelShifts].reverse();
   out.style = style;
   return out;
 }

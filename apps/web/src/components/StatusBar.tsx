@@ -8,6 +8,7 @@ import { desktop } from '../desktop/host';
 import { assistantIsOn, subscribeAssistant } from '../desktop/assistantFlag';
 import { ContextMenu, type ContextMenuState } from './ContextMenu';
 import { toolLabel, type ArcMode, type Tool } from '../markup/MarkupTools';
+import { toolHint } from '../markup/toolHints';
 import { shortcutLabel } from '../commands/shortcuts';
 import type { Category } from './PreferencesDialog';
 
@@ -106,6 +107,7 @@ export function StatusBar({ viewer, rotation: turns, scaleFor, geoRegions, snapC
   }, [viewer]);
 
   const shortcut = shortcutLabel(`tool.${tool}`);
+  const hint = toolHint(tool);
   const scale = cursor ? scaleFor(cursor.pageIndex) : null;
   const size = cursor && viewer ? viewer.pageSize(cursor.pageIndex) : null;
   const onPage = cursor && size && cursor.point[0] >= 0 && cursor.point[1] >= 0 && cursor.point[0] <= size.width && cursor.point[1] <= size.height;
@@ -147,6 +149,14 @@ export function StatusBar({ viewer, rotation: turns, scaleFor, geoRegions, snapC
         <Toggle label={msg('Draw to Scale')} title={msg('Draw to Scale: type exact lengths, angles and sizes while drawing, and edit a selected line\'s, rectangle\'s or polyline\'s sizes in the toolbar')} on={prefs.sketchToScale} onChange={(v) => settings.set({ sketchToScale: v })} {...at('tools', 'sketch')} />
         {sync !== undefined && onSync && (
           <Toggle label={msg('Sync')} title={msg('Synchronise the split panes: they pan, zoom and turn pages together (View → Synchronise)')} on={!!sync} onChange={(v) => onSync(v ? 'document' : null)} />
+        )}
+        {tool !== 'select' && !(arc && arc !== 'off') && !placingCallout && hint && (
+          <>
+            <span className="status-sep" />
+            <span className="status-hint" data-testid="tool-hint" title={hint}>
+              {hint}
+            </span>
+          </>
         )}
       </div>
       <div className="status-group right">

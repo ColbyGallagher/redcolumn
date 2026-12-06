@@ -9,6 +9,7 @@ import { msg } from '@nb/i18n';
 import { desktop } from '../desktop/host';
 import { isTokenRecord } from '../desktop/record';
 import { isCadFile } from '../cad/files';
+import { isTiffFile } from '../documents/tiffFile';
 import { isModelFile } from '../model3d/files';
 import { hasFileLocation, mimeFor, noteLocation, ownedBytes, revealFileLocation, subscribeFileLocations, toBytes, tokenHandle, tokenOf } from '../desktop/tokens';
 
@@ -147,7 +148,7 @@ export async function primeFileLocations(): Promise<void> {
 }
 
 const PDF_TYPES: PickerOptions['types'] = [
-  { get description() { return msg('PDF and pictures'); }, accept: { 'application/pdf': ['.pdf'], 'image/*': ['.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp'] } },
+  { get description() { return msg('PDF and pictures'); }, accept: { 'application/pdf': ['.pdf'], 'image/*': ['.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp', '.tif', '.tiff'] } },
   // Opened as vector PDFs (Experimental).
   { get description() { return msg('DWG and DXF drawings'); }, accept: { 'image/vnd.dwg': ['.dwg'], 'image/vnd.dxf': ['.dxf'] } },
   // Opened in the 3D viewer (Experimental).
@@ -235,8 +236,8 @@ export async function saveAsWithPicker(name: string, mime: string, data: Blob | 
  * back to it). The handles must be requested before the drop event ends, hence no awaiting first.
  */
 export async function droppedPdfs(dt: DataTransfer): Promise<File[]> {
-  // DWG/DXF drawings open too: they are converted to PDF.
-  const isPdf = (f: { name: string; type: string }) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name) || isCadFile(f) || isModelFile(f);
+  // DWG/DXF drawings and TIFF scans open too: they are converted to PDF. Other pictures are placed on a page, not opened.
+  const isPdf = (f: { name: string; type: string }) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name) || isCadFile(f) || isModelFile(f) || isTiffFile(f);
   // Electron's drop files carry a path. A File System Access handle from the same drop does not.
   if (desktop()) return bindDesktopPaths([...dt.files].filter(isPdf));
   const asked = [...dt.items]

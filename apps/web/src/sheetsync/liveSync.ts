@@ -1,9 +1,9 @@
 import type { ExcelLiveOptions, ExcelRead } from '../desktop/host';
-import { NO, YES, replyIndex, type SyncColumn, type SyncTable } from './keyed';
+import { NO, YES, plainText, replyIndex, type SyncColumn, type SyncTable } from './keyed';
 import { mergeWorkbook, onByDefault, type CellChange } from './merge';
-import { buildSyncSheets, readSnapshot } from './syncWorkbook';
+import { KEY_LABEL, buildSyncSheets, readSnapshot } from './syncWorkbook';
 import type { TableCell } from './table';
-import { HIDDEN_SHEET, excelSerial, type SheetSpec } from './xlsx';
+import { HIDDEN_SHEET, excelSerial, isLinkUrl, type SheetLink, type SheetSpec } from './xlsx';
 import { readWorkbook, type CellValue, type ReadWorkbook } from './xlsxRead';
 
 /**
@@ -48,6 +48,34 @@ export interface CyclePlan {
   sheets: SheetSpec[];
   /** Excel already holds exactly these sheets: nothing to write. */
   upToDate: boolean;
+  /** How the open workbook is rearranged before the table is written, when the sheet has columns of the person's own. Null when it has none. */
+  layout: Layout | null;
+  /** The headings of the person's own columns, left to right, and whether every value under one is a number. */
+  excelColumns: { label: string; numeric: boolean }[];
+  /** The values of the columns redcolumn takes from Excel (`fromExcel`), for each markup's row. */
+  excelCells: ExcelCell[];
+}
+
+/** A value of a column taken from Excel: the markup, the custom column (`custom:<id>`), and the value as text. */
+export interface ExcelCell {
+  rowKey: string;
+  key: string;
+  value: string;
+}
+
+/**
+ * Columns the person added to the right of the table are theirs: the sync never writes them, so
+ * what they hold (formulas included) stays. Their cells stay beside the right markups because the
+ * sheet's rows are deleted rather than rewritten, and the table is widened or narrowed by inserting
+ * or deleting whole columns at its right edge.
+ */
+export interface Layout {
+  /** The table's width (hidden key column included) as it was written last. */
+  oldCols: number;
+  /** Sheet rows (1-based) to delete, highest first: rows of markups that are gone, and rows that are not the table's. */
+  deleteRows: number[];
+  /** How many of the table's rows are already in the sheet: they come first, and new markups follow them. */
+  keptRows: number;
 }
 
 export interface CycleOptions {
@@ -58,6 +86,10 @@ export interface CycleOptions {
   attempted: ReadonlySet<string>;
   /** Issues answered "use redcolumn's value" (issue ids): written over Excel's value this cycle. */
   forced: ReadonlySet<string>;
+  /** The address that opens a markup in redcolumn, by row key (the markup's id): put on each row's item number. */
+  linkOf?: (rowKey: string) => string | undefined;
+  /** Columns of the person's own that redcolumn takes, by Excel heading. */
+  fromExcel?: readonly { label: string; key: string }[];
 }
 
 export const issueId = (rowKey: string, columnKey: string) => `${rowKey}\n${columnKey}`;
@@ -83,6 +115,16 @@ const norm = (rows: readonly (readonly (CellValue | TableCell)[])[]) => {
 
 /** The cells a sheet spec writes, dates as the serial numbers Excel holds. */
 const written = (spec: SheetSpec) => spec.table;
+
+const filled = (v: CellValue | undefined) => v !== null && v !== undefined && v !== '';
+
+/** Where the table was written last, when it was written by this document at the top-left of its sheet: only then are the person's own columns known. */
+function tableAt(book: ReadWorkbook, sheet: string, docId: string): { rows: readonly (readonly CellValue[])[]; cols: number } | null {
+  const snap = readSnapshot(book);
+  if (!snap || snap.docId !== docId || snap.headerRow !== 0 || snap.firstCol !== 0 || !snap.columns.length) return null;
+  const found = book.sheets.find((s) => s.name === sheet && s.state === 'visible');
+  return found ? { rows: found.rows, cols: snap.columns.length + 1 } : null;
+}
 
 /** Works out one cycle. `book` is what Excel has now (null when the workbook does not exist yet); `table` is the document. */
 export function planCycle(book: ReadWorkbook | null, table: SyncTable, opts: CycleOptions): CyclePlan {
@@ -124,23 +166,105 @@ export function planCycle(book: ReadWorkbook | null, table: SyncTable, opts: Cyc
   // Rows in the order Excel has them; markups it does not have yet go at the end.
   const order = new Map((result?.matched ?? []).map((m, i) => [m.key, i]));
   const rows = [...table.rows].sort((a, b) => (order.get(a.key) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.key) ?? Number.MAX_SAFE_INTEGER));
-  const sheets = buildSyncSheets({ columns: table.columns, rows }, { sheet: opts.sheet, docId: opts.docId, exportedAt: snap?.docId === opts.docId ? snap.exportedAt : opts.exportedAt, keep });
+  const sheets = buildSyncSheets({ columns: table.columns, rows }, { sheet: opts.sheet, docId: opts.docId, exportedAt: snap?.docId === opts.docId ? snap.exportedAt : opts.exportedAt, keep, hints: true });
+  const links = opts.linkOf ? rowLinks(table.columns, rows, opts.linkOf) : [];
+  if (links.length) sheets[0] = { ...sheets[0]!, links };
+  // The person's own columns: any cell to the right of the table as it was written.
+  const at = book && result && result.sheet === opts.sheet ? tableAt(book, opts.sheet, opts.docId) : null;
+  const own = !!at && at.rows.some((row) => row.slice(at.cols).some(filled));
+  let layout: Layout | null = null;
+  if (at && own && result) {
+    const kept = new Set(result.matched.map((m) => m.sheetRow));
+    const deleteRows: number[] = [];
+    for (let r = at.rows.length - 1; r >= 1; r--) if (!kept.has(r) && at.rows[r]!.some(filled)) deleteRows.push(r + 1);
+    layout = { oldCols: at.cols, deleteRows, keptRows: kept.size };
+  }
+  const { excelColumns, excelCells } = at && own && result ? ownColumns(at, table, result.matched, opts.fromExcel ?? []) : { excelColumns: [], excelCells: [] };
+  // The table's own columns are compared; the person's columns beside it are theirs to change.
+  const width = table.columns.length + 1;
   const has = (name: string) => book?.sheets.find((s) => s.name === name)?.rows;
-  const upToDate = !!book && sheets.every((s) => {
-    const rows = has(s.name);
-    return !!rows && norm(rows) === norm(written(s));
-  });
-  return { apply, issues, sheets, upToDate };
+  const upToDate =
+    !!book &&
+    (!layout || (layout.oldCols === width && !layout.deleteRows.length)) &&
+    sheets.every((s, i) => {
+      const rows = has(s.name);
+      return !!rows && norm(i === 0 && layout ? rows.map((r) => r.slice(0, width)) : rows) === norm(written(s));
+    });
+  return { apply, issues, sheets, upToDate, layout, excelColumns, excelCells };
 }
 
-/** The dropdowns and checks of the visible sheet, in the form the desktop app sets them on an open workbook. */
-export function liveOptions(visible: SheetSpec, stamp: string | undefined): ExcelLiveOptions {
+/** A cell of the person's column as the text a custom column stores; null for an error. */
+function excelText(v: CellValue | undefined): string | null {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'number') return Number.isFinite(v) ? String(v) : null;
+  if (typeof v === 'boolean') return v ? 'true' : 'false';
+  // An error cell reads as #ERROR from the open workbook, and as its code (#DIV/0!, #N/A) from the file.
+  if (/^#[A-Z0-9/]+[!?]?$/.test(v.trim())) return null;
+  return plainText(v).trim();
+}
+
+/** The headings of the person's own columns, and the values of those redcolumn takes, by markup. */
+function ownColumns(at: { rows: readonly (readonly CellValue[])[]; cols: number }, table: SyncTable, matched: readonly { key: string; sheetRow: number }[], fromExcel: readonly { label: string; key: string }[]): Pick<CyclePlan, 'excelColumns' | 'excelCells'> {
+  const header = at.rows[0] ?? [];
+  // A heading that is one of the table's own is not a new column: it was typed or copied beside it.
+  const taken = new Set([KEY_LABEL, ...table.columns.map((c) => c.label.trim().toLowerCase())]);
+  const markups = matched.filter((m) => !m.key.includes('/'));
+  const excelColumns: CyclePlan['excelColumns'] = [];
+  const excelCells: ExcelCell[] = [];
+  const seen = new Set<string>();
+  for (let c = at.cols; c < header.length; c++) {
+    const label = typeof header[c] === 'string' || typeof header[c] === 'number' ? String(header[c]).trim() : '';
+    const lower = label.toLowerCase();
+    if (!label || taken.has(lower) || seen.has(lower)) continue;
+    seen.add(lower);
+    const values = markups.map((m) => at.rows[m.sheetRow]?.[c] ?? null);
+    const filledValues = values.filter((v) => v !== null && v !== '');
+    excelColumns.push({ label, numeric: filledValues.length > 0 && filledValues.every((v) => typeof v === 'number') });
+    const into = fromExcel.find((f) => f.label.trim().toLowerCase() === lower);
+    if (!into) continue;
+    markups.forEach((m, i) => {
+      const value = excelText(values[i]);
+      if (value !== null) excelCells.push({ rowKey: m.key, key: into.key, value });
+    });
+  }
+  return { excelColumns, excelCells };
+}
+
+/**
+ * A link on each row's item number (the first column when the sheet has none), opening the markup in
+ * redcolumn. The visible sheet has the hidden key in its first column and the header in its first row.
+ */
+function rowLinks(columns: readonly SyncColumn[], rows: SyncTable['rows'], linkOf: (rowKey: string) => string | undefined): SheetLink[] {
+  if (!columns.length) return [];
+  const col = Math.max(0, columns.findIndex((c) => c.key === 'seq')) + 1;
+  return rows.flatMap((r, i) => {
+    const url = linkOf(r.key);
+    return url && isLinkUrl(url) ? [{ row: i + 1, col, url }] : [];
+  });
+}
+
+/** The dropdowns, checks and links of the visible sheet, and how to keep the person's own columns, in the form the desktop app sets them on an open workbook. */
+export function liveOptions(visible: SheetSpec, stamp: string | undefined, layout: Layout | null = null): ExcelLiveOptions {
+  const links = visible.links ?? [];
+  const urls = links.length ? Array.from({ length: Math.max(0, visible.table.length - 1) }, () => '') : [];
+  for (const l of links) if (l.row >= 1 && l.row <= urls.length) urls[l.row - 1] = l.url;
   return {
+    ...(links.length ? { links: { col: links[0]!.col + 1, urls } } : {}),
+    ...(layout ? { own: { oldCols: layout.oldCols, deleteRows: layout.deleteRows, keptRows: layout.keptRows } } : {}),
     ...(stamp ? { stamp } : {}),
     hideKey: true,
     text: true,
     hidden: [HIDDEN_SHEET],
-    validations: (visible.validations ?? []).map((v) => (v.kind === 'list' ? { col: v.column + 1, type: 'list' as const, formula: `=${v.source}` } : { col: v.column + 1, type: v.kind })),
+    // Table rows are sheet rows one down: the table starts at the top-left cell.
+    validations: (visible.validations ?? []).map((v) => ({
+      col: v.column + 1,
+      type: v.kind,
+      ...(v.kind === 'list' ? { formula: `=${v.source}` } : {}),
+      ...(v.rows ? { rows: v.rows.map(([a, b]): [number, number] => [a + 1, b + 1]) } : {}),
+      ...((v.kind === 'refuse' || v.kind === 'prompt') && v.message ? { message: v.message } : {}),
+      ...(v.kind === 'prompt' ? { title: v.title } : {}),
+    })),
+    ...(visible.shading ? { shading: visible.shading.map((s) => ({ kind: s.kind, rows: [s.rows[0] + 1, s.rows[1] + 1] as [number, number], cols: [s.cols[0] + 1, s.cols[1] + 1] as [number, number] })) } : {}),
   };
 }
 

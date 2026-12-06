@@ -108,6 +108,8 @@ export interface RedcolumnDesktop {
   /** Links to a comment the app was started with or handed while running (redcolumn://markup?…). Absent in desktop apps from before such links. */
   takeMarkupLinks?(): Promise<{ doc: string; markup: string; name: string }[]>;
   onMarkupLinks?(cb: (links: { doc: string; markup: string; name: string }[]) => void): () => void;
+  /** Stapler / Combine: pick files or folders, pick an output directory, write output PDFs, and receive Explorer right-click batches. */
+  stapler?: DesktopStapler;
   printPdf(bytes: Uint8Array): Promise<void>;
   /** Pages drawn to images are sent one at a time; the main process builds and prints the document. */
   beginPrint(): Promise<string>;
@@ -258,9 +260,25 @@ export interface ExcelLiveOptions {
   hideKey?: boolean;
   /** Write every text cell as text, never as the number or date Excel would read it as. */
   text?: boolean;
-  validations?: { col: number; type: 'list' | 'date' | 'number'; formula?: string }[];
+  /**
+   * `refuse` takes nothing typed and `prompt` shows its message when a cell is selected; both are absent
+   * in desktop apps from before edit hints. `rows`: runs of sheet rows (1-based, inclusive), every row
+   * under the header when left out.
+   */
+  validations?: { col: number; type: 'list' | 'date' | 'number' | 'refuse' | 'prompt'; formula?: string; rows?: [number, number][]; message?: string; title?: string }[];
+  /** Shaded blocks of the main sheet, by sheet row and column (1-based, inclusive). With them, the table's old shading and checks are cleared first. */
+  shading?: { kind: 'locked' | 'lockedHead' | 'openHead'; rows: [number, number]; cols: [number, number] }[];
   /** Extra sheets to make very hidden. */
   hidden?: string[];
+  /** A column of the main sheet whose cells link to their markups (1-based), and each data row's address ('' for none). */
+  links?: { col: number; urls: string[] };
+  /**
+   * The sheet has columns of the person's own to the right of the table. Only the table's columns are
+   * written; rows in `deleteRows` (1-based, highest first) are deleted first, and columns are inserted
+   * or deleted at the table's right edge to go from `oldCols` to the new width. Always written through
+   * Excel, so the person's formulas stay. Absent in desktop apps from before own columns were kept.
+   */
+  own?: { oldCols: number; deleteRows: number[]; keptRows: number };
 }
 
 export type ExcelRead = { kind: 'none' } | { kind: 'file'; bytes: Uint8Array } | { kind: 'live'; stamp: string; sheets: { name: string; rows: (string | number | boolean | null)[][] }[] };
@@ -316,6 +334,31 @@ export interface DesktopExcel {
   /** Opens the workbook in Excel. */
   open(id: string): Promise<void>;
   show(id: string): Promise<void>;
+}
+
+export interface DesktopStaplerFile {
+  token: string;
+  name: string;
+  mtimeMs: number;
+  size: number;
+}
+
+export interface DesktopStaplerBatch {
+  mode: 'combine' | 'convert';
+  files: DesktopStaplerFile[];
+}
+
+export interface DesktopStapler {
+  pickFiles(): Promise<DesktopStaplerFile[] | null>;
+  pickFolder(includeSubfolders: boolean): Promise<DesktopStaplerFile[] | null>;
+  pickOutputDir(): Promise<{ token: string; name: string } | null>;
+  writeOutput(
+    target: { kind: 'source'; sourceToken: string } | { kind: 'dir'; dirToken: string },
+    fileName: string,
+    data: Uint8Array,
+  ): Promise<{ token: string; name: string }>;
+  takeLaunch(): Promise<DesktopStaplerBatch[]>;
+  onLaunch(cb: (batches: DesktopStaplerBatch[]) => void): () => void;
 }
 
 export interface AssistantInfo {

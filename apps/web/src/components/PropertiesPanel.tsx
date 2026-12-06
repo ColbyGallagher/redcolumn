@@ -52,6 +52,7 @@ import { FontPicker } from './FontPicker';
 import { canHaveCutout } from '../markup/cutoutTarget';
 import { isTicked, mayChooseStatus, mayTick, raisedBy } from '../review/statusUi';
 import { isCloudPlusSelection } from '../markup/selectionFormat';
+import { SnapshotScaleInput, snapshotsOf } from './SnapshotScaleField';
 
 interface Props {
   markups: Markup[];
@@ -304,6 +305,13 @@ export function PropertiesPanel({ markups, selected, store, scales, tools, tools
               </Row>
             );
           })}
+        </Section>
+      )}
+      {snapshotsOf(chosen).length === chosen.length && (
+        <Section title={msg('Snapshot')}>
+          <Row label={msg('Scale')} title={msg('Size as a percentage of the size it was taken at')}>
+            <SnapshotScaleInput markups={chosen} store={store} disabled={readOnly} className="num" />
+          </Row>
         </Section>
       )}
       {chosen.length === 1 && m.type === 'manual' && <ManualSection m={m} scale={scale} store={store} readOnly={readOnly} />}
@@ -642,15 +650,38 @@ function StyleEditor({ style, type, caps, disabled, markups, segments, onChange,
         <Row label={msg('Opacity')}>
           <Percent value={style.opacity} onChange={(v) => set('opacity', v)} />
         </Row>
-        {caps.blend && (
+        {(caps.blend || cloudPlus) && (
           <Row label={msg('Blend mode')} title={msg('How the markup mixes with what is underneath it')}>
-            <select value={effectiveBlendMode({ type, style })} onChange={(e) => set('blendMode', e.target.value as BlendMode)}>
+            <select
+              value={effectiveBlendMode({ type: cloudPlus ? 'cloud' : type, style: cloudPlus ? cloudPlus.cloudStyle : style })}
+              onChange={(e) => {
+                const v = e.target.value as BlendMode;
+                if (cloudPlus) cloudPlus.onCloudChange({ blendMode: v });
+                else set('blendMode', v);
+              }}
+            >
               {BLEND_MODES.map((b) => (
                 <option key={b.value} value={b.value}>
                   {b.label}
                 </option>
               ))}
             </select>
+          </Row>
+        )}
+        {(caps.blend || cloudPlus) && (
+          // The Multiply blend mode by another name, as Revu calls it: a shape's fill and hatch (a line's
+          // whole stroke) multiply with the page, so the drawing underneath shows through.
+          <Row label={msg('Highlight')} title={caps.fill ? msg('Make the fill and hatch see-through, so the drawing underneath shows through') : msg('Make the line see-through, so the drawing underneath shows through')}>
+            <input
+              type="checkbox"
+              aria-label={msg('Highlight')}
+              checked={effectiveBlendMode({ type: cloudPlus ? 'cloud' : type, style: cloudPlus ? cloudPlus.cloudStyle : style }) === 'multiply'}
+              onChange={(e) => {
+                const v = e.target.checked ? 'multiply' : undefined;
+                if (cloudPlus) cloudPlus.onCloudChange({ blendMode: v });
+                else set('blendMode', v);
+              }}
+            />
           </Row>
         )}
         {caps.fill && (

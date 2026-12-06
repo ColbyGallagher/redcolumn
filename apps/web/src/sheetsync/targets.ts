@@ -16,11 +16,17 @@ export interface SyncLink {
   /** Also keep the quantities in a second sheet of the workbook. */
   quantities?: boolean;
   /**
-   * The columns the sheet has, by key, chosen when the link was made. A two-way link keeps this set
-   * until it is changed on purpose: hiding a column in the list must not look like a deleted column.
-   * Links from before two-way sync have none and follow the list.
+   * Set on a two-way link (links from before two-way sync have none). The columns it lists are no
+   * longer used: a two-way sheet has the list's visible columns, and follows them.
    */
   columns?: string[];
+  /**
+   * Columns the person added in Excel that redcolumn takes: each Excel heading and the custom column
+   * (`custom:<id>`) its values go into. Excel's values replace the document's at each sync.
+   */
+  excelColumns?: { label: string; key: string }[];
+  /** Excel headings (lower case) the person chose not to take into redcolumn. */
+  ignoredColumns?: string[];
 }
 
 /** A failure that trying again will not fix: sync shows it and stops retrying until the next change or click. */

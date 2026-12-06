@@ -205,6 +205,8 @@ export interface Settings {
   showMenuBar: boolean;
   /** Full-screen crosshair cursor (View → Full-Screen Crosshair). */
   crosshair: boolean;
+  /** CAD-style pickbox crosshair cursor in Select mode and when using tools that snap. */
+  pickboxCursor: boolean;
   /** How latitudes and longitudes on maps (geospatial PDFs) are shown: decimal degrees or degrees, minutes and seconds. */
   geoFormat: 'decimal' | 'dms';
   /** Draw Spaces on the page (Spaces panel). Hidden Spaces still group markups. */
@@ -399,6 +401,11 @@ export interface Settings {
   popupOpacity: number;
   /** Highlight, underline and strikeout markups get the text they mark as their comment. */
   copyHighlightedText: boolean;
+  /**
+   * A measurement being clicked out shows its labels (its total and each segment's length) as it goes.
+   * Off, they appear only once it is finished, so they do not cover the next point to click.
+   */
+  measureLabelsWhileDrawing: boolean;
   /** How placed pictures are stored: Auto (photos JPEG, others lossless), JPEG, or Flate (lossless PNG). */
   imageEncoding: 'auto' | 'jpeg' | 'flate';
   // Tools › Sketch
@@ -533,6 +540,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showRulers: false,
   showMenuBar: false,
   crosshair: false,
+  pickboxCursor: false,
   geoFormat: 'decimal',
   showSpaces: true,
   sketchToScale: false,
@@ -629,6 +637,7 @@ export const DEFAULT_SETTINGS: Settings = {
   popupAuthorDate: false,
   popupOpacity: 70,
   copyHighlightedText: true,
+  measureLabelsWhileDrawing: true,
   imageEncoding: 'auto',
   rotationInput: 'absolute',
   formHighlightColour: '#c0c0ff',

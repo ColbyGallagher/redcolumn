@@ -1,6 +1,6 @@
-import { NO, YES, canonOwn, replyIndex, type SyncColumn, type SyncTable } from './keyed';
+import { NEW_REPLY, NO, YES, canonOwn, replyIndex, responderIndex, type SyncColumn, type SyncRow, type SyncTable } from './keyed';
 import type { TableCell } from './table';
-import { HIDDEN_SHEET, excelSerial, listRange, type LooseCell, type SheetSpec, type SheetValidation, type XlsxNumberFormat } from './xlsx';
+import { HIDDEN_SHEET, excelSerial, listRange, type LooseCell, type SheetShade, type SheetSpec, type SheetValidation, type XlsxNumberFormat } from './xlsx';
 import { findSheet, type CellValue, type ReadWorkbook } from './xlsxRead';
 
 /**
@@ -55,6 +55,12 @@ export interface SyncSheetOptions {
    * client's own file, each as its first cell's text. An import passes over them without a word.
    */
   ignore?: readonly string[];
+  /**
+   * Shows which cells are taken back: the headers of the columns people can type in are green and
+   * the rest grey, and a grey cell refuses typing with a message that says why. For live sync, which
+   * leaves the sheet unprotected so people can add columns and formulas of their own.
+   */
+  hints?: boolean;
 }
 
 /** What a register export records about its template. */
@@ -99,6 +105,74 @@ function shown(col: SyncColumn, cell: TableCell): TableCell {
     return Number.isNaN(ms) ? cell : excelSerial(ms);
   }
   return cell;
+}
+
+/** A column anybody may change on someone else's markup: its status, its checkmark, its thread. */
+const openToAll = (c: SyncColumn) => c.key === 'status' || c.key === 'checked' || replyIndex(c.key) !== null || responderIndex(c.key) !== null;
+
+/** Why a row's cell in an editable column is not taken, or null when it is. */
+function lockedBy(row: SyncRow, col: SyncColumn): 'reply' | 'author' | 'document' | null {
+  if (row.locked) return 'reply';
+  if (row.readOnly === 'document') return 'document';
+  if (row.readOnly === 'author' && !openToAll(col)) return 'author';
+  return null;
+}
+
+/** Runs of consecutive numbers, as [first, last]. */
+function runs(rows: readonly number[]): [number, number][] {
+  const out: [number, number][] = [];
+  for (const r of rows) {
+    const last = out[out.length - 1];
+    if (last && r === last[1] + 1) last[1] = r;
+    else out.push([r, r]);
+  }
+  return out;
+}
+
+/**
+ * The visible sheet's shading and checks for `hints`: what each column's header says when selected,
+ * grey cells that refuse typing, and the column's own check (a dropdown, a date) on the rest.
+ */
+function hintsFor(table: SyncTable, off: number, checks: readonly SheetValidation[]): { shading: SheetShade[]; validations: SheetValidation[] } {
+  const shading: SheetShade[] = [];
+  const validations: SheetValidation[] = [];
+  const last = table.rows.length;
+  table.columns.forEach((c, i) => {
+    const column = i + off;
+    const own = checks.filter((v) => v.column === column);
+    if (c.edit !== 'editable') {
+      shading.push({ kind: 'lockedHead', rows: [0, 0], cols: [column, column] });
+      validations.push({ column, kind: 'prompt', title: 'From redcolumn', rows: [[0, 0]], message: `${c.label} comes from redcolumn. Change it there: what is typed here is not taken.`.slice(0, 255) });
+      if (last) {
+        shading.push({ kind: 'locked', rows: [1, last], cols: [column, column] });
+        validations.push({ column, kind: 'refuse', rows: [[1, last]], message: `${c.label} comes from redcolumn. Change it there.`.slice(0, 255) });
+      }
+      return;
+    }
+    shading.push({ kind: 'openHead', rows: [0, 0], cols: [column, column] });
+    const prompt = c.key === NEW_REPLY ? 'Type an answer here: it is added to the comment as a reply.' : `You can change ${c.label} here: the change goes to redcolumn.`;
+    validations.push({ column, kind: 'prompt', title: 'Goes to redcolumn', rows: [[0, 0]], message: prompt.slice(0, 255) });
+    const why = new Map<string, number[]>();
+    const open: number[] = [];
+    table.rows.forEach((r, n) => {
+      const reason = lockedBy(r, c);
+      if (reason) why.set(reason, [...(why.get(reason) ?? []), n + 1]);
+      else open.push(n + 1);
+    });
+    for (const [reason, rows] of why) {
+      for (const run of runs(rows)) shading.push({ kind: 'locked', rows: run, cols: [column, column] });
+      const message =
+        reason === 'reply'
+          ? 'This row is a reply. Answer in the New reply column of its comment’s row.'
+          : reason === 'document'
+            ? 'This document cannot be changed in redcolumn, so what is typed here is not taken.'
+            : `This markup is someone else’s: here you can change its Status, Checkmark and replies, not its ${c.label}.`;
+      validations.push({ column, kind: 'refuse', rows: runs(rows), message: message.slice(0, 255) });
+    }
+    // The column's own check covers the cells that are taken.
+    if (open.length) for (const v of own) validations.push(why.size ? { ...v, rows: runs(open) } : v);
+  });
+  return { shading, validations };
 }
 
 /** The visible sheet and the hidden one, in that order. */
@@ -146,7 +220,7 @@ export function buildSyncSheets(table: SyncTable, opts: SyncSheetOptions): Sheet
     hiddenColumns: new Set([last ? cols.length : 0]),
     wrap: long,
     widths: keyed<number | undefined>(undefined, cols.map((c, i) => opts.widths?.[i] ?? (isLong(c) ? 50 : undefined))),
-    validations,
+    ...(opts.hints ? hintsFor(table, off, validations) : { validations }),
     ...(opts.origin ? { origin: opts.origin } : {}),
     ...(opts.cells ? { cells: opts.cells } : {}),
     ...(opts.protect ? { protection: { ...(opts.protect.password ? { password: opts.protect.password } : {}), unlocked: new Set(editable.flatMap((e, i) => (e ? [i + off] : []))) } } : {}),

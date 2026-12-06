@@ -13,7 +13,8 @@ import { DesktopAuth } from './auth';
 import { GraphBroker, type GraphRequest } from './graph';
 import { FolderStore } from './folderDrive';
 import { checkFill, checkLive, checkSheets, checkTable, fillWorkbook, loadExcelLinks, readSource, readWorkbookNow, writeWorkbook } from './excel';
-import { PathAllowlist } from './allowlist';
+import { COMBINABLE_EXTENSIONS, PathAllowlist } from './allowlist';
+import { OutputDirAllowlist, scanStaplerFolder, statStaplerFiles, writeStaplerOutput, type StaplerOutputTarget } from './stapler';
 import { NATIVE_OPEN_SAVE, PRINT_MODE } from './capabilities';
 import { DEV_ORIGIN, isDev } from './dev';
 import { openIntoWindow } from './open-file';
@@ -298,6 +299,59 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     await saveFolders();
   });
 
+  // Stapler / Combine: pick files or folders, pick an output folder, and write output PDFs without exposing paths.
+  const staplerOutputDirs = new OutputDirAllowlist();
+  handle('stapler:pick-files', async () => {
+    const win = mainWindow;
+    const options: Electron.OpenDialogOptions = {
+      title: t('Add Files'),
+      defaultPath: startDir(),
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: t('PDF, pictures and drawings'), extensions: COMBINABLE_EXTENSIONS }],
+    };
+    const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+    if (result.canceled || !result.filePaths.length) return null;
+    rememberDir(result.filePaths[0]!);
+    return statStaplerFiles(allowlist, result.filePaths);
+  });
+  handle('stapler:pick-folder', async (includeSubfolders) => {
+    const win = mainWindow;
+    const options: Electron.OpenDialogOptions = {
+      title: t('Add Files from Folder'),
+      defaultPath: startDir(),
+      properties: ['openDirectory'],
+    };
+    const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+    if (result.canceled || !result.filePaths[0]) return null;
+    rememberDir(result.filePaths[0], true);
+    return scanStaplerFolder(allowlist, result.filePaths[0], includeSubfolders === true);
+  });
+  handle('stapler:pick-output-dir', async () => {
+    const win = mainWindow;
+    const options: Electron.OpenDialogOptions = {
+      title: t('Choose output folder'),
+      defaultPath: startDir(),
+      properties: ['openDirectory', 'createDirectory'],
+    };
+    const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+    if (result.canceled || !result.filePaths[0]) return null;
+    rememberDir(result.filePaths[0], true);
+    return { token: staplerOutputDirs.add(result.filePaths[0]), name: path.basename(result.filePaths[0]) };
+  });
+  handle('stapler:write-output', async (rawTarget, fileName, data) => {
+    if (!rawTarget || typeof rawTarget !== 'object') throw new Error('That request is not allowed.');
+    const tObj = rawTarget as { kind?: unknown; sourceToken?: unknown; dirToken?: unknown };
+    let target: StaplerOutputTarget;
+    if (tObj.kind === 'source' && typeof tObj.sourceToken === 'string') {
+      target = { kind: 'source', sourceToken: tObj.sourceToken };
+    } else if (tObj.kind === 'dir' && typeof tObj.dirToken === 'string') {
+      target = { kind: 'dir', dirToken: tObj.dirToken };
+    } else {
+      throw new Error('That request is not allowed.');
+    }
+    return writeStaplerOutput(allowlist, staplerOutputDirs, target, str(fileName), bytes(data));
+  });
+
   // Sync to Excel on this computer: Windows only, since it drives Excel through COM. The page gets IDs, never paths.
   // Policy can turn it off: the channels are then never registered, and the preload leaves `excel` out.
   if (process.platform === 'win32' && !policy.disableExcelSync) {
@@ -512,6 +566,9 @@ function createWindow(child?: { x: number; y: number; open: LaunchItem }) {
     // buttons are drawn over its right end (see the .titlebar-overlay rules in styles.css). The overlay
     // is transparent so the menu bar's gradient shows behind the buttons.
     ...(process.platform === 'win32' ? { titleBarStyle: 'hidden' as const, titleBarOverlay: { color: '#00000000', symbolColor: '#e7ecf5', height: 36 } } : {}),
+    // macOS: the same, with the traffic-light buttons drawn over the left end of the menu bar
+    // (see the .titlebar-mac rules in styles.css), so there is one bar instead of two (#557).
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 12, y: 12 } } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -553,6 +610,15 @@ function createWindow(child?: { x: number; y: number; open: LaunchItem }) {
   win.on('maximize', noteBounds);
   win.on('unmaximize', noteBounds);
   win.on('focus', () => (mainWindow = win));
+  if (process.platform === 'darwin') {
+    // Full screen hides the traffic lights, so the page drops the space it keeps for them.
+    const sendFullScreen = () => {
+      if (!contents.isDestroyed()) contents.send('window:fullscreen', win.isFullScreen());
+    };
+    win.on('enter-full-screen', sendFullScreen);
+    win.on('leave-full-screen', sendFullScreen);
+    contents.on('did-finish-load', sendFullScreen);
+  }
   win.once('ready-to-show', () => {
     if (background) {
       win.showInactive();

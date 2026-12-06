@@ -4,7 +4,7 @@ import { keyed } from '../i18n/keyed';
 import { useState } from 'react';
 import { INSTALLER_URL } from '../offline/install';
 import type { SyncLink } from '../sheetsync/targets';
-import type { SyncStatus } from '../sheetsync/useSheetSync';
+import type { ExcelColumnOffer, SyncStatus } from '../sheetsync/useSheetSync';
 import type { SyncIssue } from '../sheetsync/liveSync';
 
 interface Props {
@@ -31,6 +31,15 @@ interface Props {
   onResolve?: (issue: SyncIssue, side: 'excel' | 'mine') => void;
   /** Sets the sheet's columns to the list's visible columns as they are now (and turns two-way on for an older link). */
   onUseListColumns?: () => void;
+  /** Columns added in Excel that redcolumn does not take yet. */
+  offers?: readonly ExcelColumnOffer[];
+  /** Excel headings of the columns redcolumn takes. */
+  taken?: readonly string[];
+  /** The document can get a new column (it is not read-only). */
+  canTakeColumns?: boolean;
+  onTakeColumn?: (label: string, numeric: boolean) => void;
+  /** Stops offering a column, or stops taking one: it stays in Excel. */
+  onLeaveColumn?: (label: string) => void;
   onSyncNow: () => void;
   onStop: () => void;
   onClose: () => void;
@@ -51,7 +60,7 @@ const ISSUE = lazy((): Record<SyncIssue['kind'], string> => ({
   blocked: msg('Changed in Excel, but this markup cannot be changed here'),
 }));
 
-export function SheetSyncDialog({ docName, link, status, rowCount, localExcelAvailable, inDesktopApp, onConnectLocal, onSetQuantities, onOpenLocal, onShowLocal, twoWay = false, canTwoWay = false, issues = [], onResolve, onUseListColumns, onSyncNow, onStop, onClose }: Props) {
+export function SheetSyncDialog({ docName, link, status, rowCount, localExcelAvailable, inDesktopApp, onConnectLocal, onSetQuantities, onOpenLocal, onShowLocal, twoWay = false, canTwoWay = false, issues = [], onResolve, onUseListColumns, offers = [], taken = [], canTakeColumns = true, onTakeColumn, onLeaveColumn, onSyncNow, onStop, onClose }: Props) {
   const [title, setTitle] = useState(`${docName.replace(/\.pdf$/i, '')} markups`);
   const [quantities, setQuantities] = useState(false);
   const busy = status.kind === 'syncing';
@@ -74,7 +83,7 @@ export function SheetSyncDialog({ docName, link, status, rowCount, localExcelAva
                 };
                 return keyed(
                   twoWay
-                    ? msgParts('The Markups list for {document} ({rows, plural, one {# row} other {# rows}}, every markup, with the columns chosen for this workbook) is kept in {workbook} on this computer. It updates a moment after each change while this document is open.', values)
+                    ? msgParts('The Markups list for {document} ({rows, plural, one {# row} other {# rows}}, every markup, with the columns the list shows) is kept in {workbook} on this computer. It updates a moment after each change while this document is open.', values)
                     : msgParts('The Markups list for {document} ({rows, plural, one {# row} other {# rows}}, with the columns and filters it shows now) is kept in {workbook} on this computer. It updates a moment after each change while this document is open.', values),
                 );
               })()}
@@ -119,14 +128,35 @@ export function SheetSyncDialog({ docName, link, status, rowCount, localExcelAva
             {twoWay ? (
               <>
                 <p className="hint-text">
-                  {keyed(msgParts('{b} Type in Excel to change Status, Checkmark, Comments, Subject, Label, Layer and your own columns, or to answer in the New reply column: the change is applied here within about 15 seconds. Other columns are written from here and typing in them is replaced. Rows keep the order they have in Excel. Deleting a row in Excel does not delete its markup: the row comes back.', { b: <b>{msg('Two-way.')}</b> }))}
+                  {keyed(msgParts('{b} Type in Excel under a green heading (Status, Checkmark, Comments, Subject, Label, Layer, your custom columns) or answer in the New reply column: the change is applied here within about 15 seconds. Grey cells come from here: Excel refuses typing in them and says why. Rows keep the order they have in Excel. Deleting a row in Excel does not delete its markup: the row comes back.', { b: <b>{msg('Two-way.')}</b> }))}
                 </p>
                 <p className="hint-text">
-                  {msg('The sheet keeps the columns it was made with, whatever the list shows.')}{' '}
-                  <button className="link-button" onClick={onUseListColumns}>
-                    {msg('Use the list\'s columns as they are now')}
-                  </button>
+                  {keyed(msgParts('{b} Add them to the right of the table. What you type there, formulas included, is kept and stays beside its markup, and a new markup’s row takes the formulas of the row above.', { b: <b>{msg('Columns of your own.')}</b> }))}
                 </p>
+                {(offers.length > 0 || taken.length > 0) && (
+                  <ul className="sheet-sync-columns">
+                    {offers.map((o) => (
+                      <li key={`offer:${o.label}`}>
+                        <span>{keyed(msgParts('Excel has a column {label} that this document does not.', { label: <b>{o.label}</b> }))}</span>{' '}
+                        <button className="btn small" disabled={!canTakeColumns} aria-label={msg('Add {label} to this document', { label: o.label })} onClick={() => onTakeColumn?.(o.label, o.numeric)}>
+                          {msg('Add to this document')}
+                        </button>{' '}
+                        <button className="btn small" aria-label={msg('Keep {label} in Excel only', { label: o.label })} onClick={() => onLeaveColumn?.(o.label)}>
+                          {msg('Keep in Excel only')}
+                        </button>
+                      </li>
+                    ))}
+                    {taken.map((label) => (
+                      <li key={`taken:${label}`}>
+                        <span>{keyed(msgParts('{label} comes from Excel: its values replace this document’s at each sync, so change them there.', { label: <b>{label}</b> }))}</span>{' '}
+                        <button className="btn small" aria-label={msg('Stop taking {label} from Excel', { label })} onClick={() => onLeaveColumn?.(label)}>
+                          {msg('Stop taking it')}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <p className="hint-text">{msg('The sheet has the columns the Markups list shows. Show, hide or add a column there, or change a column’s choices, and the sheet follows at the next update.')}</p>
               </>
             ) : (
               <>

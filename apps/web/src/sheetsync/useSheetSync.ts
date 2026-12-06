@@ -5,7 +5,7 @@ import { tableKey, type TableCell } from './table';
 import { buildWorkbook, uniqueNames, type SheetSpec } from './xlsx';
 import type { SyncTable } from './keyed';
 import type { CellChange } from './merge';
-import { bookFromRead, changeId, liveOptions, planCycle, type SyncIssue } from './liveSync';
+import { bookFromRead, changeId, liveOptions, planCycle, type ExcelCell, type SyncIssue } from './liveSync';
 
 /** An error with `retryAt` is tried again by itself then; without one, only a click tries again. */
 export type SyncStatus = { kind: 'idle' } | { kind: 'syncing' } | { kind: 'synced'; at: number } | { kind: 'error'; message: string; retryAt?: number };
@@ -49,6 +49,16 @@ export interface TwoWay {
   table: SyncTable;
   docId: string;
   apply: (changes: CellChange[]) => void;
+  /** The address that opens a markup in redcolumn, by markup id: each row's item number links to it. */
+  linkOf?: (markupId: string) => string | undefined;
+  /** Puts the values of the columns taken from Excel into the document; only values that differ change anything. */
+  takeExcel?: (cells: ExcelCell[]) => void;
+}
+
+/** A column the person added in Excel that redcolumn does not take yet: its heading, and whether it holds only numbers. */
+export interface ExcelColumnOffer {
+  label: string;
+  numeric: boolean;
 }
 
 /** Whether a link is two-way: it has its own column set, and this desktop app can read the workbook. */
@@ -81,6 +91,8 @@ export function useSheetSync(docKey: string | null) {
   const attempted = useRef(new Set<string>());
   const forced = useRef(new Set<string>());
   const writtenExtras = useRef<string | null>(null);
+  // Columns added in Excel that redcolumn could take: offered in the sync window.
+  const [offers, setOffers] = useState<ExcelColumnOffer[]>([]);
 
   const stopRetry = () => {
     if (retryTimer.current) clearTimeout(retryTimer.current);
@@ -102,6 +114,7 @@ export function useSheetSync(docKey: string | null) {
     forced.current = new Set();
     writtenExtras.current = null;
     setIssues([]);
+    setOffers([]);
     setLink(docKey ? savedLink(docKey) : null);
     setStatus({ kind: 'idle' });
   }, [docKey]);
@@ -132,8 +145,13 @@ export function useSheetSync(docKey: string | null) {
           const read = await excel.read(current.id);
           if (gen !== generation.current) return;
           const book = await bookFromRead(read);
-          const plan = planCycle(book, two.table, { sheet: 'Markups', docId: two.docId, exportedAt: new Date().toISOString(), attempted: attempted.current, forced: forced.current });
+          const plan = planCycle(book, two.table, { sheet: 'Markups', docId: two.docId, exportedAt: new Date().toISOString(), attempted: attempted.current, forced: forced.current, ...(two.linkOf ? { linkOf: two.linkOf } : {}), fromExcel: current.excelColumns ?? [] });
           setIssues(plan.issues);
+          // Columns of the person's own: the values of those redcolumn takes, and an offer for the rest.
+          const taking = new Set([...(current.excelColumns ?? []).map((c) => c.label.trim().toLowerCase()), ...(current.ignoredColumns ?? [])]);
+          const offered = plan.excelColumns.filter((c) => !taking.has(c.label.toLowerCase()));
+          setOffers((was) => (JSON.stringify(was) === JSON.stringify(offered) ? was : offered));
+          if (plan.excelCells.length) two.takeExcel?.(plan.excelCells);
           if (plan.apply.length) {
             // The document changes first; the table that comes back from it is written by the next cycle.
             for (const c of plan.apply) attempted.current.add(changeId(c));
@@ -159,7 +177,7 @@ export function useSheetSync(docKey: string | null) {
             buildWorkbook(all),
             copy(visible.table),
             all.slice(1).map((s, i) => ({ name: names[i + 1]!, table: copy(s.table) })),
-            liveOptions(visible, read.kind === 'live' ? read.stamp : undefined),
+            liveOptions(visible, read.kind === 'live' ? read.stamp : undefined, plan.layout),
           );
           if (gen !== generation.current) return;
           if (answer === 'changed') {
@@ -326,6 +344,43 @@ export function useSheetSync(docKey: string | null) {
     [docKey],
   );
 
+  /** Takes a column added in Excel into redcolumn: its values go into the custom column `key` from the next sync on. */
+  const takeColumn = useCallback(
+    (label: string, key: string) => {
+      const current = docKey ? savedLink(docKey) : null;
+      if (!docKey || !current) return;
+      const lower = label.trim().toLowerCase();
+      const next: SyncLink = {
+        ...current,
+        excelColumns: [...(current.excelColumns ?? []).filter((c) => c.label.trim().toLowerCase() !== lower), { label, key }],
+        ignoredColumns: (current.ignoredColumns ?? []).filter((l) => l !== lower),
+      };
+      save(docKey, next);
+      setLink(next);
+      setOffers((list) => list.filter((o) => o.label.toLowerCase() !== lower));
+      void flushRef.current();
+    },
+    [docKey],
+  );
+
+  /** Stops offering a column added in Excel, or stops taking one: it stays in Excel as the person's own. */
+  const leaveColumn = useCallback(
+    (label: string) => {
+      const current = docKey ? savedLink(docKey) : null;
+      if (!docKey || !current) return;
+      const lower = label.trim().toLowerCase();
+      const next: SyncLink = {
+        ...current,
+        excelColumns: (current.excelColumns ?? []).filter((c) => c.label.trim().toLowerCase() !== lower),
+        ignoredColumns: [...new Set([...(current.ignoredColumns ?? []), lower])],
+      };
+      save(docKey, next);
+      setLink(next);
+      setOffers((list) => list.filter((o) => o.label.toLowerCase() !== lower));
+    },
+    [docKey],
+  );
+
   /** Answers a cell waiting on a choice: take Excel's value into the document, or write the document's over it. */
   const resolve = useCallback((issue: SyncIssue, side: 'excel' | 'mine') => {
     if (side === 'excel' && issue.change) {
@@ -358,8 +413,9 @@ export function useSheetSync(docKey: string | null) {
     save(docKey, null);
     setLink(null);
     setIssues([]);
+    setOffers([]);
     setStatus({ kind: 'idle' });
   }, [docKey]);
 
-  return { link, status, issues, twoWay, update, connectLocal, setQuantities, setColumns, resolve, syncNow, disconnect };
+  return { link, status, issues, offers, twoWay, update, connectLocal, setQuantities, setColumns, takeColumn, leaveColumn, resolve, syncNow, disconnect };
 }

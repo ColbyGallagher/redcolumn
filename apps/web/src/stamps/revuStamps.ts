@@ -1,5 +1,5 @@
 import { PdfEngine } from '@nb/pdf-core';
-import { artStamp, parseStampPdf, textStamp, type ParsedStamp, type StampDef } from '@nb/markup';
+import { artStamp, embeddedStampDef, parseStampPdf, textStamp, type ParsedStamp, type StampDef } from '@nb/markup';
 import { updateWorkspace } from '../workspace/profiles';
 
 /** `EuropeanDateTime.pdf` → `European Date Time`. */
@@ -47,8 +47,13 @@ async function renderArtwork(bytes: ArrayBuffer, p: ParsedStamp): Promise<string
   }
 }
 
-/** One Revu stamp PDF as a stamp of ours: editable text where it is only text, else a picture with live text. */
+/**
+ * One Revu stamp PDF as a stamp of ours: editable text where it is only text, else a picture with
+ * live text. A stamp RedColumn exported is read back from the definition kept in it, exactly.
+ */
 export async function stampFromPdf(bytes: ArrayBuffer, fileName: string): Promise<StampDef> {
+  const own = await embeddedStampDef(bytes.slice(0));
+  if (own) return { ...own, id: crypto.randomUUID() };
   const parsed = await parseStampPdf(bytes, humanName(fileName));
   parsed.name = humanName(fileName) || parsed.name;
   if (!parsed.texts.length && !parsed.hasArtwork) throw new Error('nothing on its page to use as a stamp');

@@ -3,7 +3,8 @@ import path from 'node:path';
 import type { PathAllowlist } from './allowlist';
 import { linkArguments, type MarkupLink } from './links';
 import { OpenFileRouter } from './open-file';
-import { pdfArguments } from './pdf-args';
+import { pdfArguments, staplerArguments } from './pdf-args';
+import { StaplerBatcher, statStaplerFiles, type StaplerLaunchBatch } from './stapler';
 
 export interface LaunchItem {
   /** The file's token; empty for a document moved from another window that has no file on disk. */
@@ -23,19 +24,35 @@ export class LaunchQueue {
   private pending: LaunchItem[] = [];
   /** Links to a comment (clicked in a register), waiting like files do. */
   private pendingLinks: MarkupLink[] = [];
+  /** Explorer right-click Combine/Convert batches, waiting until the page registers its Stapler consumer. */
+  private pendingStapler: StaplerLaunchBatch[] = [];
   private listening = false;
+  private staplerListening = false;
   private window: BrowserWindow | null = null;
   private last: { path: string; at: number } | null = null;
+  private allowlist: PathAllowlist;
+  private staplerBatcher: StaplerBatcher;
 
-  constructor(private allowlist: PathAllowlist) {}
+  constructor(allowlist: PathAllowlist) {
+    this.allowlist = allowlist;
+    this.staplerBatcher = new StaplerBatcher((mode, files) => {
+      void statStaplerFiles(this.allowlist, files).then((items) => {
+        if (items.length) this.noteStapler({ mode, files: items });
+      });
+    });
+  }
 
   attach(window: BrowserWindow) {
     this.window = window;
     this.listening = false;
+    this.staplerListening = false;
     // A reload (or a new page after a renderer crash) has not registered its consumer yet.
     // Queue until it calls take() again, so files sent while it loads are not lost.
     window.webContents.on('did-start-navigation', (details) => {
-      if (this.window === window && details.isMainFrame && !details.isSameDocument) this.listening = false;
+      if (this.window === window && details.isMainFrame && !details.isSameDocument) {
+        this.listening = false;
+        this.staplerListening = false;
+      }
     });
   }
 
@@ -50,9 +67,27 @@ export class LaunchQueue {
     return this.pendingLinks.splice(0);
   }
 
+  /** Takes the queued Explorer Combine/Convert batches once. Later batches arrive as launch-stapler events. */
+  takeStapler(): StaplerLaunchBatch[] {
+    this.staplerListening = true;
+    return this.pendingStapler.splice(0);
+  }
+
   noteArgv(argv: readonly string[]) {
+    const stapler = staplerArguments(argv);
+    if (stapler) {
+      if (stapler.files.length) this.staplerBatcher.note(stapler.mode, stapler.files);
+      return;
+    }
     for (const filePath of pdfArguments(argv)) this.note(filePath);
     for (const link of linkArguments(argv)) this.noteLink(link);
+  }
+
+  noteStapler(batch: StaplerLaunchBatch) {
+    const contents: WebContents | undefined = this.window?.webContents;
+    if (!this.staplerListening || !contents || contents.isDestroyed()) this.pendingStapler.push(batch);
+    else contents.send('launch-stapler', [batch]);
+    this.focus();
   }
 
   noteLink(link: MarkupLink) {
