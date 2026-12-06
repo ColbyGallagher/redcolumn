@@ -51,18 +51,30 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
   const sessions = list?.sessions.filter((s) => s.projectId === projectId) ?? [];
   const about = project ? [project.number, project.description].filter(Boolean).join(' · ') : '';
 
-  const loadLaneNotices = useCallback(async () => {
-    if (!project || offline) return;
+  const activeProjectId = project?.id ?? null;
+
+  const loadLaneNotices = useCallback(async (isCancelled?: () => boolean) => {
+    if (!activeProjectId || offline) {
+      setLaneNotices([]);
+      return;
+    }
     try {
-      const notices = await listLaneNotices(project.id);
-      setLaneNotices(notices);
+      const notices = await listLaneNotices(activeProjectId);
+      if (!isCancelled?.()) {
+        setLaneNotices(notices);
+      }
     } catch {
       // Non-blocking: ignore transient errors fetching optional lane join notices.
     }
-  }, [project, offline]);
+  }, [activeProjectId, offline]);
 
   useEffect(() => {
-    void loadLaneNotices();
+    let cancelled = false;
+    setLaneNotices([]);
+    void loadLaneNotices(() => cancelled);
+    return () => {
+      cancelled = true;
+    };
   }, [loadLaneNotices]);
 
   const visibleLaneNotices = laneNotices.filter((n) => !dismissedNoticeIds.has(n.id));

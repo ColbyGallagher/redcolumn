@@ -125,6 +125,7 @@ export function ProjectMembersPanel({
   useEffect(() => {
     setLoading(true);
     setError(null);
+    setPendingChange(null);
     void refreshMembers().finally(() => setLoading(false));
   }, [refreshMembers]);
 

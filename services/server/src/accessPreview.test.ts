@@ -8,6 +8,7 @@ import { DEFAULT_STATUSES } from '@nb/policy';
 import {
   computeMemberAccessPreview,
   computeProcessAccessPreview,
+  dispatchLaneJoinNotifications,
   type AccessChangePreview,
   type LaneJoinNotice,
 } from './accessPreview.ts';
@@ -15,8 +16,9 @@ import { buildServer, type ServerInstance } from './app.ts';
 import { createLocalUser, type UserProfile } from './auth.ts';
 import { loadConfig, type ServerConfig } from './config.ts';
 import { createDb, type DbHandle } from './db.ts';
+import { createInvite } from './invites.ts';
 import { runMigrations } from './migrate.ts';
-import { InMemoryNotificationSink } from './notifications.ts';
+import { InMemoryNotificationSink, type NotificationMessage, type NotificationSink } from './notifications.ts';
 import type { ProcessDirectory, ProcessSettings, ScopeIdentity } from './processSettings.ts';
 import { ensureReaderRole } from './syncFeed.ts';
 import { createDocumentFixture } from './testSupport.ts';
@@ -230,6 +232,95 @@ describe('access preview pure logic', () => {
     assert.equal(removal.losses.length, 1);
     assert.equal(removal.losses[0]!.reason, 'removed_from_lane');
     assert.equal(removal.losses[0]!.laneId, 'lane-a');
+  });
+
+  it('does not emit spurious party_visibility_widened or narrowed when adding/removing a user on an open lane', () => {
+    const openOneFirm: ProcessSettings = {
+      ...baseSettings,
+      lanes: [
+        {
+          id: 'lane-a',
+          name: 'Design Team',
+          members: [{ kind: 'user', id: 'u-ada' }],
+          partyVisibility: { mode: 'open' },
+        },
+      ],
+      gates: [],
+    };
+    const openTwoFirms: ProcessSettings = {
+      ...openOneFirm,
+      lanes: [
+        {
+          ...openOneFirm.lanes[0]!,
+          members: [{ kind: 'user', id: 'u-ada' }, { kind: 'user', id: 'u-rey' }],
+        },
+      ],
+    };
+
+    const added = computeProcessAccessPreview({
+      projectId: 'proj-1',
+      directory,
+      identity,
+      before: openOneFirm,
+      after: openTwoFirms,
+      internalItemCounts: [
+        { laneId: 'lane-a', ownerPartyId: 'p-lead', count: 3 },
+        { laneId: 'lane-a', ownerPartyId: 'p-sub', count: 1 },
+      ],
+    });
+    assert.equal(added.hasAccessChanges, true);
+    assert.ok(added.gains.some((g) => g.userId === 'u-rey' && g.reason === 'added_to_lane'));
+    assert.equal(
+      added.gains.some((g) => g.reason === 'party_visibility_widened'),
+      false,
+      'adding a user to an already-open lane must not emit spurious party_visibility_widened',
+    );
+
+    const removed = computeProcessAccessPreview({
+      projectId: 'proj-1',
+      directory,
+      identity,
+      before: openTwoFirms,
+      after: openOneFirm,
+      internalItemCounts: [],
+    });
+    assert.equal(removed.hasAccessChanges, true);
+    assert.ok(removed.losses.some((l) => l.userId === 'u-rey' && l.reason === 'removed_from_lane'));
+    assert.equal(
+      removed.losses.some((l) => l.reason === 'party_visibility_narrowed'),
+      false,
+      'removing a user from an open lane must not emit spurious party_visibility_narrowed',
+    );
+  });
+
+  it('dispatchLaneJoinNotifications catches sink failures without skipping subsequent recipients', async () => {
+    const delivered: NotificationMessage[] = [];
+    const flakySink: NotificationSink = {
+      async send(message) {
+        if (message.recipientUserId === 'u-fail') {
+          throw new Error('simulated transport outage');
+        }
+        delivered.push(message);
+      },
+    };
+
+    await dispatchLaneJoinNotifications(flakySink, [
+      {
+        projectId: 'proj-1',
+        scopeId: 'scope-1',
+        laneId: 'lane-a',
+        laneName: 'Design Team',
+        joinedUserId: 'u-new',
+        joinedDisplayName: 'New Member',
+        recipientUsers: [
+          { userId: 'u-fail', email: 'fail@northbridge.example' },
+          { userId: 'u-ok', email: 'ok@northbridge.example' },
+        ],
+      },
+    ]);
+
+    assert.equal(delivered.length, 1);
+    assert.equal(delivered[0]!.recipientUserId, 'u-ok');
   });
 });
 
@@ -563,5 +654,310 @@ describe('access preview & lane notices routes (Postgres 17)', { skip: !DATABASE
       .where('entity_id', '=', vic.user.id)
       .execute();
     assert.equal(events.length, 2);
+  });
+
+  it('enforces uniform 404/403 before body validation, foreign IDs, archived projects, and disabled users', async () => {
+    const { ada, sam, rey, outsider, fixture, settings } = await setupTwoSides();
+
+    // Non-member with invalid body on member access-preview MUST get 404 (not 400).
+    const nonMemberBadBody = await call(
+      outsider,
+      'POST',
+      `/api/projects/${fixture.projectId}/members/${rey.user.id}/access-preview`,
+      { action: 'not_a_real_action' },
+    );
+    assert.equal(nonMemberBadBody.status, 404);
+
+    // Non-admin member with invalid body on member access-preview MUST get 403 (not 400).
+    const nonAdminBadBody = await call(
+      rey,
+      'POST',
+      `/api/projects/${fixture.projectId}/members/${rey.user.id}/access-preview`,
+      { action: 'update_role', role: 'super_admin' },
+    );
+    assert.equal(nonAdminBadBody.status, 403);
+
+    // Foreign scopeId on /process/access-preview returns 404.
+    const foreignProject = await createDocumentFixture(dbHandle.db, outsider.user, []);
+    const foreignScopeRes = await call(
+      ada,
+      'POST',
+      `/api/projects/${fixture.projectId}/process/access-preview`,
+      { scopeId: foreignProject.scopeId, settings },
+    );
+    assert.equal(foreignScopeRes.status, 404);
+
+    // Foreign userId on /members/:userId/access-preview returns 404.
+    const foreignUserRes = await call(
+      ada,
+      'POST',
+      `/api/projects/${fixture.projectId}/members/${outsider.user.id}/access-preview`,
+      { action: 'remove' },
+    );
+    assert.equal(foreignUserRes.status, 404);
+
+    // Disabled user gets 401 on preview and lane-notices routes.
+    await dbHandle.db
+      .updateTable('users')
+      .set({ disabled_at: new Date() })
+      .where('id', '=', sam.user.id)
+      .execute();
+    const disabledProcessPreview = await call(
+      sam,
+      'POST',
+      `/api/projects/${fixture.projectId}/process/access-preview`,
+      { settings },
+    );
+    assert.ok(disabledProcessPreview.status === 401 || disabledProcessPreview.status === 404);
+    const disabledMemberPreview = await call(
+      sam,
+      'POST',
+      `/api/projects/${fixture.projectId}/members/${rey.user.id}/access-preview`,
+      { action: 'remove' },
+    );
+    assert.ok(disabledMemberPreview.status === 401 || disabledMemberPreview.status === 404);
+    const disabledNotices = await call(sam, 'GET', `/api/projects/${fixture.projectId}/lane-notices`);
+    assert.ok(disabledNotices.status === 401 || disabledNotices.status === 404);
+
+    // Archived project returns 404 on preview and lane-notices routes even for an active admin.
+    await dbHandle.db
+      .updateTable('projects')
+      .set({ archived_at: new Date() })
+      .where('id', '=', fixture.projectId)
+      .execute();
+    const archivedProcessPreview = await call(
+      ada,
+      'POST',
+      `/api/projects/${fixture.projectId}/process/access-preview`,
+      { settings },
+    );
+    assert.equal(archivedProcessPreview.status, 404);
+    const archivedMemberPreview = await call(
+      ada,
+      'POST',
+      `/api/projects/${fixture.projectId}/members/${rey.user.id}/access-preview`,
+      { action: 'remove' },
+    );
+    assert.equal(archivedMemberPreview.status, 404);
+    const archivedNotices = await call(ada, 'GET', `/api/projects/${fixture.projectId}/lane-notices`);
+    assert.equal(archivedNotices.status, 404);
+  });
+
+  it('excludes self-join notices and skips lane.member_joined for invited (non-active) users', async () => {
+    const { ada, sam, rey, fixture, version, settings, laneA } = await setupTwoSides();
+
+    // Add an invited (not yet active) user to project_members.
+    const invitedUser = await person('Ivy Invited');
+    await dbHandle.db
+      .insertInto('project_members')
+      .values({
+        project_id: fixture.projectId,
+        user_id: invitedUser.user.id,
+        party_id: null,
+        role: 'reviewer',
+        state: 'invited',
+      })
+      .execute();
+
+    // Add both Rey (active) and Ivy (invited) to Side A.
+    const candidate: ProcessSettings = {
+      ...settings,
+      lanes: settings.lanes.map((l) =>
+        l.id === laneA.id
+          ? { ...l, members: [...l.members, { kind: 'user', id: rey.user.id }, { kind: 'user', id: invitedUser.user.id }] }
+          : l,
+      ),
+    };
+    const saveRes = await call(ada, 'PUT', `/api/projects/${fixture.projectId}/process`, {
+      settings: candidate,
+      baseVersion: version,
+    });
+    assert.equal(saveRes.status, 200);
+
+    // Rey MUST NOT see their own self-join notice on GET /lane-notices.
+    const reyNoticesRes = await call(rey, 'GET', `/api/projects/${fixture.projectId}/lane-notices`);
+    assert.equal(reyNoticesRes.status, 200);
+    const reyBody = (await reyNoticesRes.json()) as { notices: LaneJoinNotice[] };
+    assert.equal(
+      reyBody.notices.some((n) => n.userId === rey.user.id),
+      false,
+      'joined user must not see their own self-join notice',
+    );
+
+    // Sam DOES see Rey joining, and does NOT see Ivy (invited, non-active).
+    const samNoticesRes = await call(sam, 'GET', `/api/projects/${fixture.projectId}/lane-notices`);
+    assert.equal(samNoticesRes.status, 200);
+    const samBody = (await samNoticesRes.json()) as { notices: LaneJoinNotice[] };
+    assert.equal(samBody.notices.some((n) => n.userId === rey.user.id), true);
+    assert.equal(samBody.notices.some((n) => n.userId === invitedUser.user.id), false);
+
+    // No lane.member_joined event or notification for the invited user.
+    const ivyEvents = await dbHandle.db
+      .selectFrom('events')
+      .select('op_id')
+      .where('stream_id', '=', fixture.projectId)
+      .where('op_type', '=', 'lane.member_joined')
+      .where('entity_id', '=', invitedUser.user.id)
+      .execute();
+    assert.equal(ivyEvents.length, 0);
+  });
+
+  it('acceptInvite emits lane.member_joined and notifies direct, party, and group lane members only', async () => {
+    const ada = await person('Ada Admin');
+    const partyMember = await person('Pat Party');
+    const groupMember = await person('Gail Group');
+    const dualMember = await person('Dan Dual');
+    const disabledMember = await person('Del Disabled');
+    const otherLaneMember = await person('Ollie Other');
+
+    const fixture = await createDocumentFixture(dbHandle.db, ada.user, [
+      { userId: partyMember.user.id, role: 'reviewer' },
+      { userId: groupMember.user.id, role: 'reviewer' },
+      { userId: dualMember.user.id, role: 'reviewer' },
+      { userId: disabledMember.user.id, role: 'reviewer' },
+      { userId: otherLaneMember.user.id, role: 'reviewer' },
+    ]);
+
+    // Default scope has 1 lane; get its ID.
+    const defaultLane = await dbHandle.db
+      .selectFrom('lanes')
+      .select(['id', 'name'])
+      .where('scope_id', '=', fixture.scopeId)
+      .executeTakeFirstOrThrow();
+
+    // Create a party and a group in this project.
+    const partyId = randomUUID();
+    const groupId = randomUUID();
+    await dbHandle.db
+      .insertInto('parties')
+      .values({ id: partyId, project_id: fixture.projectId, name: 'Northbridge Firm', contract_role: 'lead' })
+      .execute();
+    await dbHandle.db
+      .insertInto('groups')
+      .values({ id: groupId, project_id: fixture.projectId, name: 'Structures Team', party_id: null })
+      .execute();
+
+    // Assign party_id to partyMember, dualMember, and disabledMember.
+    await dbHandle.db
+      .updateTable('project_members')
+      .set({ party_id: partyId })
+      .where('project_id', '=', fixture.projectId)
+      .where('user_id', 'in', [partyMember.user.id, dualMember.user.id, disabledMember.user.id])
+      .execute();
+
+    // Disable disabledMember.
+    await dbHandle.db
+      .updateTable('users')
+      .set({ disabled_at: new Date() })
+      .where('id', '=', disabledMember.user.id)
+      .execute();
+
+    // Add groupMember to groupId.
+    await dbHandle.db
+      .insertInto('group_members')
+      .values({ group_id: groupId, user_id: groupMember.user.id })
+      .execute();
+
+    // Clear fixture-seeded direct memberships on defaultLane except Ada so partyMember,
+    // groupMember, and otherLaneMember truly test party, group, and cross-lane isolation.
+    await dbHandle.db
+      .deleteFrom('lane_members')
+      .where('lane_id', '=', defaultLane.id)
+      .where('subject_id', '!=', ada.user.id)
+      .execute();
+
+    // Configure defaultLane with direct (ada, dualMember), party (partyId), and group (groupId).
+    await dbHandle.db
+      .insertInto('lane_members')
+      .values([
+        { lane_id: defaultLane.id, subject_kind: 'user', subject_id: dualMember.user.id },
+        { lane_id: defaultLane.id, subject_kind: 'party', subject_id: partyId },
+        { lane_id: defaultLane.id, subject_kind: 'group', subject_id: groupId },
+      ])
+      .onConflict((oc) => oc.doNothing())
+      .execute();
+
+    // Create a second scope + lane for otherLaneMember so they are in the project but on a different lane.
+    const otherScopeId = randomUUID();
+    const otherLaneId = randomUUID();
+    await dbHandle.db
+      .insertInto('scopes')
+      .values({
+        id: otherScopeId,
+        project_id: fixture.projectId,
+        kind: 'session',
+        name: 'Other Session',
+        parent_review_id: null,
+        document_set_id: null,
+        session_state: 'open',
+      })
+      .execute();
+    await dbHandle.db
+      .insertInto('lanes')
+      .values({
+        id: otherLaneId,
+        project_id: fixture.projectId,
+        scope_id: otherScopeId,
+        name: 'Other Side',
+        position: 0,
+      })
+      .execute();
+    await dbHandle.db
+      .insertInto('lane_members')
+      .values({ lane_id: otherLaneId, subject_kind: 'user', subject_id: otherLaneMember.user.id })
+      .execute();
+
+    // Create an invite targeting fixture.scopeId and accept it as a brand-new user.
+    const created = await createInvite(dbHandle.db, {
+      email: 'nora.invitee@example.test',
+      name: 'Nora Invitee',
+      projectId: fixture.projectId,
+      scopeId: fixture.scopeId,
+      projectRole: 'reviewer',
+      createdBy: ada.user.id,
+    });
+    notifications.clear();
+
+    const acceptRes = await call(null, 'POST', `/api/invites/${created.token}/accept`, {
+      email: 'nora.invitee@example.test',
+      name: 'Nora Invitee',
+      password: PASSWORD,
+    });
+    assert.equal(acceptRes.status, 200);
+    const acceptBody = (await acceptRes.json()) as { ok: true; user: UserProfile };
+    const noraCookie = (acceptRes.headers.get('set-cookie') ?? '').split(';')[0]!;
+    const nora: Person = { user: acceptBody.user, cookie: noraCookie };
+
+    // Direct (ada), party (partyMember), group (groupMember), and deduplicated dualMember each get 1 notification.
+    assert.equal(notifications.forUser(ada.user.id).filter((n) => n.kind === 'lane_join').length, 1);
+    assert.equal(notifications.forUser(partyMember.user.id).filter((n) => n.kind === 'lane_join').length, 1);
+    assert.equal(notifications.forUser(groupMember.user.id).filter((n) => n.kind === 'lane_join').length, 1);
+    assert.equal(notifications.forUser(dualMember.user.id).filter((n) => n.kind === 'lane_join').length, 1);
+
+    // Disabled user, other-lane member, and the joining user themselves get 0 notifications.
+    assert.equal(notifications.forUser(disabledMember.user.id).filter((n) => n.kind === 'lane_join').length, 0);
+    assert.equal(notifications.forUser(otherLaneMember.user.id).filter((n) => n.kind === 'lane_join').length, 0);
+    assert.equal(notifications.forUser(nora.user.id).filter((n) => n.kind === 'lane_join').length, 0);
+
+    // Lane notices: partyMember and groupMember see Nora; otherLaneMember and Nora do NOT.
+    const partyNotices = (await (await call(partyMember, 'GET', `/api/projects/${fixture.projectId}/lane-notices`)).json()) as {
+      notices: LaneJoinNotice[];
+    };
+    assert.ok(partyNotices.notices.some((n) => n.userId === nora.user.id && n.laneId === defaultLane.id));
+
+    const groupNotices = (await (await call(groupMember, 'GET', `/api/projects/${fixture.projectId}/lane-notices`)).json()) as {
+      notices: LaneJoinNotice[];
+    };
+    assert.ok(groupNotices.notices.some((n) => n.userId === nora.user.id && n.laneId === defaultLane.id));
+
+    const otherNotices = (await (await call(otherLaneMember, 'GET', `/api/projects/${fixture.projectId}/lane-notices`)).json()) as {
+      notices: LaneJoinNotice[];
+    };
+    assert.equal(otherNotices.notices.some((n) => n.userId === nora.user.id), false);
+
+    const noraNotices = (await (await call(nora, 'GET', `/api/projects/${fixture.projectId}/lane-notices`)).json()) as {
+      notices: LaneJoinNotice[];
+    };
+    assert.equal(noraNotices.notices.some((n) => n.userId === nora.user.id), false);
   });
 });

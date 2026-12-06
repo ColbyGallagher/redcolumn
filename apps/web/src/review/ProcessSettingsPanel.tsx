@@ -123,6 +123,7 @@ export function ProcessSettingsPanel({ projectId, scopeId }: ProcessSettingsPane
     setView(null);
     setDraft(null);
     setSaved(false);
+    setPendingConfirm(null);
     void load();
   }, [load]);
 

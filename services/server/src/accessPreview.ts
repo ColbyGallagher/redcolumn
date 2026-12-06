@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   compilePartyVisibility,
   memberLaneIds,
+  partiesInLane,
   partyCanSeeInLane,
   type LaneConfig,
   type ProcessConfig,
@@ -305,14 +306,21 @@ export function computeProcessAccessPreview(input: {
     const beforeLane = beforeLanesById.get(afterLane.id);
     if (!beforeLane) continue;
 
+    const beforeLaneParties = new Set(partiesInLane(beforeLane, beforeProject));
+    const afterLaneParties = new Set(partiesInLane(afterLane, afterProject));
+
     const prevSet = beforePairs.get(afterLane.id) ?? new Set<string>();
     const nextSet = afterPairs.get(afterLane.id) ?? new Set<string>();
 
     // Group newly visible owner parties per viewer party so each viewer firm appears once per lane.
+    // Only consider pairs where both parties were already present in beforeLane and remain in afterLane,
+    // so newly added/removed parties covered by steps 1 & 2 never emit spurious widening/narrowing.
     const gainedByViewer = new Map<string, number>();
     for (const pair of nextSet) {
       if (prevSet.has(pair)) continue;
       const [viewerPartyId, ownerPartyId] = pair.split('\0') as [string, string];
+      if (!beforeLaneParties.has(viewerPartyId) || !beforeLaneParties.has(ownerPartyId)) continue;
+      if (!afterLaneParties.has(viewerPartyId) || !afterLaneParties.has(ownerPartyId)) continue;
       gainedByViewer.set(
         viewerPartyId,
         (gainedByViewer.get(viewerPartyId) ?? 0) + countForOwnerParty(afterLane.id, ownerPartyId),
@@ -333,11 +341,10 @@ export function computeProcessAccessPreview(input: {
     const lostViewers = new Set<string>();
     for (const pair of prevSet) {
       if (nextSet.has(pair)) continue;
-      const [viewerPartyId] = pair.split('\0') as [string, string];
-      // Only count as party_visibility_narrowed if the party itself is still in the lane.
-      if (!userCoveredPartyLosses.has(`${afterLane.id}\0${viewerPartyId}`)) {
-        lostViewers.add(viewerPartyId);
-      }
+      const [viewerPartyId, ownerPartyId] = pair.split('\0') as [string, string];
+      if (!beforeLaneParties.has(viewerPartyId) || !beforeLaneParties.has(ownerPartyId)) continue;
+      if (!afterLaneParties.has(viewerPartyId) || !afterLaneParties.has(ownerPartyId)) continue;
+      lostViewers.add(viewerPartyId);
     }
     for (const viewerPartyId of lostViewers) {
       const viewerParty = partiesById.get(viewerPartyId);
@@ -545,6 +552,76 @@ export async function loadUserLanesInProject(
   return rows.map((r) => ({ laneId: r.lane_id, laneName: r.lane_name, scopeId: r.scope_id }));
 }
 
+/**
+ * Resolves all active, non-disabled project members who belong to `laneId` via direct `user`,
+ * `party`, or `group` lane membership, excluding `excludeUserId` and deduplicated by user.
+ */
+export async function loadActiveLaneRecipients(
+  db: Db,
+  projectId: string,
+  laneId: string,
+  excludeUserId?: string,
+): Promise<{ userId: string; email: string }[]> {
+  const refs = await db
+    .selectFrom('lane_members')
+    .select(['subject_kind', 'subject_id'])
+    .where('lane_id', '=', laneId)
+    .execute();
+  if (refs.length === 0) return [];
+
+  const userIds: string[] = [];
+  const partyIds: string[] = [];
+  const groupIds: string[] = [];
+  for (const r of refs) {
+    if (r.subject_kind === 'user') userIds.push(r.subject_id);
+    else if (r.subject_kind === 'party') partyIds.push(r.subject_id);
+    else if (r.subject_kind === 'group') groupIds.push(r.subject_id);
+  }
+
+  if (groupIds.length > 0) {
+    const groupUserRows = await db
+      .selectFrom('group_members')
+      .innerJoin('groups', 'groups.id', 'group_members.group_id')
+      .select('group_members.user_id as user_id')
+      .where('groups.project_id', '=', projectId)
+      .where('group_members.group_id', 'in', groupIds)
+      .execute();
+    for (const row of groupUserRows) {
+      userIds.push(row.user_id);
+    }
+  }
+
+  const uniqueUserIds = [...new Set(userIds)];
+  const uniquePartyIds = [...new Set(partyIds)];
+  if (uniqueUserIds.length === 0 && uniquePartyIds.length === 0) return [];
+
+  let q = db
+    .selectFrom('project_members')
+    .innerJoin('users', 'users.id', 'project_members.user_id')
+    .select(['users.id as user_id', 'users.email as email'])
+    .distinct()
+    .where('project_members.project_id', '=', projectId)
+    .where('project_members.state', '=', 'active')
+    .where('users.disabled_at', 'is', null)
+    .where((eb) => {
+      const conds = [];
+      if (uniqueUserIds.length > 0) {
+        conds.push(eb('project_members.user_id', 'in', uniqueUserIds));
+      }
+      if (uniquePartyIds.length > 0) {
+        conds.push(eb('project_members.party_id', 'in', uniquePartyIds));
+      }
+      return eb.or(conds);
+    });
+
+  if (excludeUserId) {
+    q = q.where('users.id', '!=', excludeUserId);
+  }
+
+  const rows = await q.execute();
+  return rows.map((r) => ({ userId: r.user_id, email: r.email }));
+}
+
 export type MemberPreviewError = {
   ok: false;
   status: 400 | 403 | 404;
@@ -684,10 +761,13 @@ export async function recordProcessAccessEvents(
   // Record lane.member_joined for every active user newly added to a lane.
   const afterProject = projectConfigFor(loaded.projectId, loaded.directory, next);
   const afterProcess = processConfigFor(loaded.scope, next);
+  const activeUserIds = new Set(
+    loaded.directory.people.filter((p) => p.state === 'active').map((p) => p.userId),
+  );
   const pendingNotifications: PendingLaneJoinNotification[] = [];
 
   for (const gain of preview.gains) {
-    if (gain.reason !== 'added_to_lane' || !gain.userId) continue;
+    if (gain.reason !== 'added_to_lane' || !gain.userId || !activeUserIds.has(gain.userId)) continue;
     await appendProjectAuditEvent(trx, {
       projectId: loaded.projectId,
       actorId,
@@ -739,17 +819,21 @@ export async function dispatchLaneJoinNotifications(
   if (!sink || notifications.length === 0) return;
   for (const item of notifications) {
     for (const recipient of item.recipientUsers) {
-      await sink.send(
-        createNotification({
-          kind: 'lane_join',
-          projectId: item.projectId,
-          scopeId: item.scopeId,
-          recipientUserId: recipient.userId,
-          recipientEmail: recipient.email,
-          subject: `${item.joinedDisplayName} joined your side`,
-          body: `${item.joinedDisplayName} joined your side (${item.laneName}).`,
-        }),
-      );
+      try {
+        await sink.send(
+          createNotification({
+            kind: 'lane_join',
+            projectId: item.projectId,
+            scopeId: item.scopeId,
+            recipientUserId: recipient.userId,
+            recipientEmail: recipient.email,
+            subject: `${item.joinedDisplayName} joined your side`,
+            body: `${item.joinedDisplayName} joined your side (${item.laneName}).`,
+          }),
+        );
+      } catch {
+        // Post-commit notification dispatch is best-effort; never break saveProcess/acceptInvite.
+      }
     }
   }
 }
@@ -777,6 +861,7 @@ export async function listLaneNoticesForMember(
     .where('stream_id', '=', projectId)
     .where('op_type', '=', 'lane.member_joined')
     .where('lane_id', 'in', callerLaneIds)
+    .where('entity_id', '!=', userId)
     .orderBy('received_at', 'desc')
     .orderBy('seq', 'desc')
     .limit(50)

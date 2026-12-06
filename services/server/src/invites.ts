@@ -12,6 +12,7 @@ import type { Database, ProjectRole } from './db.ts';
 import {
   appendProjectAuditEvent,
   dispatchLaneJoinNotifications,
+  loadActiveLaneRecipients,
   type PendingLaneJoinNotification,
 } from './accessPreview.ts';
 import type { NotificationSink } from './notifications.ts';
@@ -508,21 +509,7 @@ export async function acceptInvite(
             },
             now,
           });
-          const recipients = await trx
-            .selectFrom('lane_members')
-            .innerJoin('project_members', (join) =>
-              join
-                .onRef('project_members.user_id', '=', 'lane_members.subject_id')
-                .on('project_members.project_id', '=', invite.project_id!),
-            )
-            .innerJoin('users', 'users.id', 'project_members.user_id')
-            .select(['users.id as user_id', 'users.email as email'])
-            .where('lane_members.lane_id', '=', lane.id)
-            .where('lane_members.subject_kind', '=', 'user')
-            .where('project_members.state', '=', 'active')
-            .where('users.disabled_at', 'is', null)
-            .where('users.id', '!=', user.id)
-            .execute();
+          const recipients = await loadActiveLaneRecipients(trx, invite.project_id, lane.id, user.id);
           if (recipients.length > 0) {
             pendingNotifications.push({
               projectId: invite.project_id,
@@ -531,7 +518,7 @@ export async function acceptInvite(
               laneName: lane.name,
               joinedUserId: user.id,
               joinedDisplayName: user.name,
-              recipientUsers: recipients.map((r) => ({ userId: r.user_id, email: r.email })),
+              recipientUsers: recipients,
             });
           }
         }

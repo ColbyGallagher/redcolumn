@@ -4,6 +4,7 @@ import { extractSessionToken, lookupSession, type UserProfile } from './auth.ts'
 import type { ServerConfig } from './config.ts';
 import type { Database } from './db.ts';
 import { previewMemberAccess, type MemberChangeAction } from './accessPreview.ts';
+import { callerOf, canManageProcess } from './processStore.ts';
 import {
   createProject,
   createProjectInvite,
@@ -166,6 +167,14 @@ export function registerProjectRoutes(
       reply.header('Cache-Control', 'no-store');
       const user = await authenticateRequest(request, reply, db, config);
       if (!user) return;
+
+      const caller = await callerOf(db, request.params.projectId, user.id);
+      if (!caller) {
+        return reply.code(404).send({ error: 'not_found' });
+      }
+      if (!canManageProcess(caller.role)) {
+        return reply.code(403).send({ error: 'forbidden' });
+      }
 
       const rawAction = request.body?.action;
       let action: MemberChangeAction;
