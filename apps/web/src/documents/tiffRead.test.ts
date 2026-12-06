@@ -179,7 +179,7 @@ test('modified Huffman (compression 2): rows start on byte boundaries', async ()
   const data = bitsToBytes('10011 000' + '1000 11 1000 000000' + '00110101 000101 00');
   assert.deepEqual([...data], [0x98, 0x8e, 0x00, 0x35, 0x14]);
   const page = readTiff(buildTiff([ccittSpec(2, data)])).pages[0]!;
-  assert.deepEqual(page.ccitt, { k: 0, columns: 8, rows: 3, encodedByteAlign: true, endOfLine: false, blackIs1: true });
+  assert.deepEqual(page.ccitt, { k: 0, columns: 8, rows: 3, encodedByteAlign: true, endOfLine: false, blackIs1: false });
   assert.deepEqual([...(await decodeTiffPage(page)).data], MH_ROWS);
 });
 
@@ -210,7 +210,7 @@ test('Group 3 two-dimensional rows: horizontal, vertical, vertical-left and pass
 test('a CCITT page in one strip can be passed through, with the parameters a PDF needs', () => {
   const g4 = readTiff(buildTiff([{ width: 8, height: 2, segments: [encodeG4(new Uint8Array(16), 8, 2)], tags: { 258: [1], 259: [4], 262: [1], 278: [2] } }])).pages[0]!;
   assert.equal(isCcittPassthrough(g4), true);
-  assert.deepEqual(g4.ccitt, { k: -1, columns: 8, rows: 2, encodedByteAlign: false, endOfLine: false, blackIs1: false });
+  assert.deepEqual(g4.ccitt, { k: -1, columns: 8, rows: 2, encodedByteAlign: false, endOfLine: false, blackIs1: true });
   const flipped = readTiff(buildTiff([{ width: 8, height: 2, segments: [encodeG4(new Uint8Array(16), 8, 2)], tags: { 258: [1], 259: [4], 262: [1], 266: [2] } }])).pages[0]!;
   assert.equal(isCcittPassthrough(flipped), false);
 });
@@ -259,4 +259,14 @@ test('unsupported files throw TiffUnsupportedError with a reason', async () => {
   const big = good();
   big.set(bytes(43, 0), 2);
   assert.throws(() => readTiff(big), (e: unknown) => e instanceof TiffUnsupportedError && e.reason === 'bigTiff');
+});
+
+test('Group 4 in a BlackIsZero file has its runs the other way round: black runs are white pixels', async () => {
+  // The runs below are the picture as a WhiteIsZero file would code it (# is a black run). With
+  // BlackIsZero the same runs give the opposite picture.
+  const rows = ['#.......', '.##.....', '........'];
+  const strip = encodeG4(Uint8Array.from(rows.join('').split('').map((c) => (c === '#' ? 1 : 0))), 8, 3);
+  const page = (photometric: number) => readTiff(buildTiff([{ width: 8, height: 3, segments: [strip], tags: { 258: [1], 259: [4], 262: [photometric] } }])).pages[0]!;
+  assert.deepEqual([...(await decodeTiffPage(page(0))).data], [0b10000000, 0b01100000, 0]);
+  assert.deepEqual([...(await decodeTiffPage(page(1))).data], [0b01111111, 0b10011111, 0xff]);
 });

@@ -36,7 +36,7 @@ export interface CcittParams {
   rows: number;
   encodedByteAlign: boolean;
   endOfLine: boolean;
-  /** PDF's BlackIs1: set when 1 bits are black (TIFF WhiteIsZero). */
+  /** PDF's BlackIs1, which makes a PDF show the page right way round: set for BlackIsZero files, whose black runs are white pixels. */
   blackIs1: boolean;
 }
 
@@ -180,7 +180,9 @@ function buildPage(r: Reader, tags: Map<number, number[]>, index: number): TiffP
           rows: height,
           encodedByteAlign: compression === 2,
           endOfLine: compression === 3,
-          blackIs1: photometric === 0,
+          // Runs are coded as black and white. A BlackIsZero file (libtiff writes these) has its runs the other
+          // way round: its black runs are white pixels. Only for those does a PDF need BlackIs1.
+          blackIs1: photometric === 1,
         }
       : null;
   return {
@@ -343,7 +345,8 @@ export async function decodeTiffPage(page: TiffPage): Promise<DecodedPage> {
 
   const pixels = width * height;
   if (kind === 'bilevel') {
-    const invert = !page.ccitt && page.photometric === 1;
+    // 1 is black. BlackIsZero stores black as 0, and for CCITT its black runs are white pixels (see CcittParams).
+    const invert = page.photometric === 1;
     const mask = width & 7 ? 0xff << (8 - (width & 7)) : 0xff;
     for (let i = 0; i < raw.length; i++) {
       const last = (i + 1) % rowBytes === 0;
