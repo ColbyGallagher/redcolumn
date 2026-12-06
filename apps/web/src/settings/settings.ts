@@ -205,6 +205,8 @@ export interface Settings {
   showMenuBar: boolean;
   /** Full-screen crosshair cursor (View → Full-Screen Crosshair). */
   crosshair: boolean;
+  /** CAD-style pickbox crosshair cursor in Select mode and when using tools that snap. */
+  pickboxCursor: boolean;
   /** How latitudes and longitudes on maps (geospatial PDFs) are shown: decimal degrees or degrees, minutes and seconds. */
   geoFormat: 'decimal' | 'dms';
   /** Draw Spaces on the page (Spaces panel). Hidden Spaces still group markups. */
@@ -538,6 +540,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showRulers: false,
   showMenuBar: false,
   crosshair: false,
+  pickboxCursor: false,
   geoFormat: 'decimal',
   showSpaces: true,
   sketchToScale: false,

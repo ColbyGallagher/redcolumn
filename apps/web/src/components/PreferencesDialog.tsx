@@ -426,6 +426,7 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
         ])}
         <C>{check('tabElideCommonPrefix', msg('Elide Common Prefix in Tabs'))}</C>
         <C>{check('crosshair', msg('Show Full-Screen Crosshair'))}</C>
+        <C>{check('pickboxCursor', msg('Show Pickbox Cursor'))}</C>
         {select('geoFormat', msg('Map Coordinates'), [
           ['decimal', msg('Decimal Degrees')],
           ['dms', msg('Degrees, Minutes, Seconds')],

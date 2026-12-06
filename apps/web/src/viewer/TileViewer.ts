@@ -2216,6 +2216,7 @@ export class TileViewer {
     }
     this.drag = null;
     this.canvas.style.cursor = this.navTool === 'pan' ? 'grab' : '';
+    if (!this.navTool) this.refreshPointerCursor();
   };
 
   // --- Edge auto-pan -------------------------------------------------------------------------

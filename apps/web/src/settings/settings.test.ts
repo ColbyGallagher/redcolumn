@@ -100,3 +100,8 @@ test('zoomToSearchResults defaults to true and parses from exported preferences'
   assert.equal(DEFAULT_SETTINGS.zoomToSearchResults, true);
   assert.deepEqual(settings.parse(JSON.stringify({ settings: { zoomToSearchResults: false } })), { zoomToSearchResults: false });
 });
+
+test('pickboxCursor defaults to false and parses from exported preferences', () => {
+  assert.equal(DEFAULT_SETTINGS.pickboxCursor, false);
+  assert.deepEqual(settings.parse(JSON.stringify({ settings: { pickboxCursor: true } })), { pickboxCursor: true });
+});
