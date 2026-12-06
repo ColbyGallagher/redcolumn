@@ -258,6 +258,20 @@ const TABLE_CELL_PX = { w: 90, h: 26 };
 const FLAG_LABEL_PX = { w: 150, h: 30 };
 /** On-screen radius of the eraser, by size. */
 const ERASER_PX = { small: 5, medium: 10, large: 20 } as const;
+/** CAD-style crosshair with a centred pickbox square (32×32, hotspot at 15, 15). */
+const PICKBOX_SVG =
+  "<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'>" +
+  "<g fill='none' stroke='#fff' stroke-opacity='0.85' stroke-width='2.5'>" +
+  "<path d='M1 15.5h29M15.5 1v29'/>" +
+  "<rect x='11.5' y='11.5' width='8' height='8'/>" +
+  '</g>' +
+  "<g fill='none' stroke='#111' stroke-width='1'>" +
+  "<path d='M1 15.5h29M15.5 1v29'/>" +
+  "<rect x='11.5' y='11.5' width='8' height='8'/>" +
+  '</g>' +
+  '</svg>';
+/** Default cursor in Select mode when the pickbox cursor preference is enabled. */
+export const PICKBOX_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(PICKBOX_SVG)}") 15 15, crosshair`;
 /** Screen distance within which a text markup drag picks up a word. */
 const TEXT_REACH_PX = 6;
 /** A new callout's box (points) and the on-screen length of its leader's landing. */
@@ -4314,11 +4328,13 @@ export class MarkupTools implements ViewerOverlay {
       this.viewer.invalidate();
       return null;
     }
+    const pickbox = settings.get().pickboxCursor;
+    const snapCursor = pickbox ? PICKBOX_CURSOR : 'crosshair';
     if (this.gesture?.kind === 'calloutLeader') {
       const m = this.store?.get(this.gesture.id);
       if (m && pageIndex === m.pageIndex) this.gesture.tip = this.resolve(pt, lastModifiers, null, this.gesture.id);
       this.viewer.invalidate();
-      return 'crosshair';
+      return snapCursor;
     }
     if (this.gesture?.kind === 'calloutPlace') {
       if (pageIndex === this.gesture.markup.pageIndex) {
@@ -4333,6 +4349,7 @@ export class MarkupTools implements ViewerOverlay {
       if (geo.mode === 'pickPage') {
         this.resolve(pt, lastModifiers, null);
         this.viewer.invalidate();
+        return snapCursor;
       }
       return 'crosshair';
     }
@@ -4346,7 +4363,7 @@ export class MarkupTools implements ViewerOverlay {
       this.cad.shift = lastModifiers.shiftKey;
       this.cad.hover = this.cadPoint(tool, pt, lastModifiers);
       this.viewer.invalidate();
-      return this.pickIds.length ? 'pointer' : 'crosshair';
+      return this.pickIds.length ? 'pointer' : this.cadSnaps(tool) ? snapCursor : 'crosshair';
     }
     if (tool === 'offset' && !this.state.painterSource) {
       const hit = this.hitAt(toPoint(pt));
@@ -4385,7 +4402,8 @@ export class MarkupTools implements ViewerOverlay {
         return 'cell';
       }
       // A markup shows the pick cursor; an already selected one shows move, as a drag will move it.
-      return link || hyper ? 'pointer' : hit ? (this.state.selected.has(hit.id) ? 'move' : 'pointer') : 'default';
+      const idle = this.state.tool === 'select' && pickbox ? PICKBOX_CURSOR : 'default';
+      return link || hyper ? 'pointer' : hit ? (this.state.selected.has(hit.id) ? 'move' : 'pointer') : idle;
     }
     if (this.state.preset?.template) {
       this.ghost = { pageIndex, at: toPoint(pt) };
@@ -4396,15 +4414,16 @@ export class MarkupTools implements ViewerOverlay {
       // The shape under the pointer shows where a connector can glue to it.
       this.connectHover = { pageIndex, at: toPoint(pt) };
       this.viewer.invalidate();
-      return 'crosshair';
+      return snapCursor;
     }
     // Preview the snap target before the first click, and rubber-band between clicks.
     const g = this.gesture;
     const mods = lastModifiers;
     const anchor = this.sketchAnchor;
-    if (g?.kind === 'multi') { if (!g.curve?.active) g.hover = this.resolve(pt, mods, g.markup.points.at(-1)!); }
+    let snaps = false;
+    if (g?.kind === 'multi') { if (!g.curve?.active) { g.hover = this.resolve(pt, mods, g.markup.points.at(-1)!); snaps = true; } }
     else if (g?.kind === 'scaleRef') {
-      if (g.stage !== 'ask' && g.pageIndex === pageIndex) g.hover = this.resolve(pt, mods, (g.stage === 'ref' ? g.ref[0] : g.target[0]) ?? null);
+      if (g.stage !== 'ask' && g.pageIndex === pageIndex) { g.hover = this.resolve(pt, mods, (g.stage === 'ref' ? g.ref[0] : g.target[0]) ?? null); snaps = true; }
     } else if (tool === 'scaleLength') {
       // Before the first point: pointing at a markup picks it when nothing is selected.
       if (!this.scaleTargets(pageIndex).length) {
@@ -4413,10 +4432,14 @@ export class MarkupTools implements ViewerOverlay {
         return this.hitAt(toPoint(pt)) ? 'pointer' : 'crosshair';
       }
       this.resolve(pt, mods, null);
-    } else if (anchor && anchor.pageIndex === pageIndex) anchor.hover = this.resolve(pt, mods, anchor.at);
-    else if (tool === 'calibrate' || tool === 'matchLine' || tool === 'cutout' || tool === 'stitchPolygon' || tool === 'portalPolygon' || tool === 'snapshot' || tool === 'callout' || (isMarkupTool(tool) && snapsWhileDrawing(tool))) this.resolve(pt, mods, null);
+      snaps = true;
+    } else if (anchor && anchor.pageIndex === pageIndex) { anchor.hover = this.resolve(pt, mods, anchor.at); snaps = true; }
+    else if (tool === 'calibrate' || tool === 'matchLine' || tool === 'cutout' || tool === 'stitchPolygon' || tool === 'portalPolygon' || tool === 'snapshot' || tool === 'callout' || (isMarkupTool(tool) && snapsWhileDrawing(tool))) {
+      this.resolve(pt, mods, null);
+      snaps = true;
+    }
     this.viewer.invalidate();
-    return 'crosshair';
+    return snaps ? snapCursor : 'crosshair';
   }
 
   // --- helpers ---------------------------------------------------------------------------
@@ -5188,12 +5211,16 @@ export class MarkupTools implements ViewerOverlay {
     };
   }
 
+  /** Whether a CAD tool is currently picking points that snap rather than picking a markup. */
+  private cadSnaps(tool: CadTool): boolean {
+    const picks = this.cad?.picks ?? [];
+    return tool === 'stretch' || (tool === 'break' && picks.length > 0) || (CAD_POINT_TOOLS.has(tool) && this.editable().some((m) => m.pageIndex === this.page));
+  }
+
   /** Where a CAD tool's click lands: snapped for tools that pick points, as is for those that pick a markup. */
   private cadPoint(tool: CadTool, pt: PagePoint, mods: Modifiers): Point {
-    const c = this.cad;
-    const picks = c?.picks ?? [];
-    const onPoints = tool === 'stretch' || (tool === 'break' && picks.length > 0) || (CAD_POINT_TOOLS.has(tool) && this.editable().some((m) => m.pageIndex === this.page));
-    if (!onPoints) {
+    const picks = this.cad?.picks ?? [];
+    if (!this.cadSnaps(tool)) {
       this.snapHit = null;
       return toPoint(pt);
     }

@@ -12773,6 +12773,10 @@ msgid "Show Orbit Pivot Marker"
 msgstr "Afficher le repère de pivot d’orbite"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Show Pickbox Cursor"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Show Rulers"
 msgstr "Afficher les règles"
 
