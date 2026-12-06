@@ -186,7 +186,7 @@ export async function refundLoginAttempt(db: Kysely<Database>, reservation: Atte
   await db.transaction().execute(async (trx) => {
     const row = await trx
       .selectFrom('users')
-      .select(['failed_login_attempts', 'locked_until'])
+      .select(['failed_login_attempts', 'last_failed_login_at', 'locked_until'])
       .where('id', '=', reservation.userId)
       .forUpdate()
       .executeTakeFirst();
@@ -213,7 +213,7 @@ export async function refundLoginAttempt(db: Kysely<Database>, reservation: Atte
         .updateTable('users')
         .set({
           failed_login_attempts: next,
-          last_failed_login_at: next === 0 ? null : reservation.prevLastFailedAt,
+          last_failed_login_at: next === 0 ? null : row.last_failed_login_at,
         })
         .where('id', '=', reservation.userId)
         .execute();
