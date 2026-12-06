@@ -2,6 +2,7 @@ import { msg } from '@nb/i18n';
 import { useRef, useState } from 'react';
 import { CAD_ACCEPT } from '../cad/files';
 import { desktop } from '../desktop/host';
+import { IMAGE_ACCEPT } from '../documents/imagePdf';
 import { buildStaplerJobs, type StaplerJob, type StaplerSource } from '../documents/stapler';
 
 interface Props {
@@ -15,7 +16,7 @@ interface Props {
   onCancel: () => void;
 }
 
-const ACCEPT = `application/pdf,.pdf,image/png,image/jpeg,image/gif,image/bmp,image/webp,${CAD_ACCEPT}`;
+const ACCEPT = `${IMAGE_ACCEPT},${CAD_ACCEPT}`;
 
 type Selection = { jobId: string; sourceIndex: number | null } | null;
 

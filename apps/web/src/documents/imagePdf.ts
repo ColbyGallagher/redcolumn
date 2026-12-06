@@ -1,14 +1,18 @@
 import { PDFDocument } from 'pdf-lib';
 import { settings } from '../settings/settings';
+import { imagePageSize, usableDpi } from './imageSize';
+import { isTiffFile } from './tiffFile';
+
+export { imagePageSize, isTiffFile };
 
 /** Picture types Open accepts and turns into PDFs. */
-export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/bmp', 'image/webp'];
+export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/bmp', 'image/webp', 'image/tiff'];
 
-/** Resolution assumed for pictures that do not record one (a screen's CSS pixel). */
-const DEFAULT_DPI = 96;
+/** The `accept` list of the Open, Combine and Insert file inputs: PDFs and pictures (TIFF scans included). */
+export const IMAGE_ACCEPT = 'application/pdf,.pdf,image/png,image/jpeg,image/gif,image/bmp,image/webp,image/tiff,.tif,.tiff';
 
 export function isImageFile(file: { name: string; type: string }): boolean {
-  return IMAGE_TYPES.includes(file.type) || /\.(png|jpe?g|gif|bmp|webp)$/i.test(file.name);
+  return IMAGE_TYPES.includes(file.type) || /\.(png|jpe?g|gif|bmp|webp|tiff?)$/i.test(file.name);
 }
 
 /**
@@ -55,12 +59,6 @@ export function imageDpi(bytes: Uint8Array): [number, number] | null {
   return null;
 }
 
-/** Page size in points for a picture of `w` × `h` pixels at its recorded (or assumed) resolution. */
-export function imagePageSize(w: number, h: number, dpi: [number, number] | null): { width: number; height: number } {
-  const [dx, dy] = dpi && dpi[0] >= 10 && dpi[1] >= 10 ? dpi : [DEFAULT_DPI, DEFAULT_DPI];
-  return { width: (w / dx) * 72, height: (h / dy) * 72 };
-}
-
 export type Colourspace = 'auto' | 'colour' | 'grey' | 'mono';
 
 /** Pixels turned grey, or black and white (at half brightness), in place. */
@@ -76,7 +74,7 @@ export function convertColourspace(data: Uint8ClampedArray, to: Colourspace) {
 /** The scale (at most 1) that brings a picture of `dpi` down to `target` dots per inch; 'auto' keeps it. */
 export function resolutionScale(dpi: [number, number] | null, target: 'auto' | 'original' | '72' | '150' | '300' | '600'): number {
   if (target === 'auto' || target === 'original') return 1;
-  const [dx, dy] = dpi && dpi[0] >= 10 && dpi[1] >= 10 ? dpi : [DEFAULT_DPI, DEFAULT_DPI];
+  const [dx, dy] = usableDpi(dpi);
   return Math.min(1, Number(target) / Math.max(dx, dy));
 }
 
@@ -85,7 +83,9 @@ export function resolutionScale(dpi: [number, number] | null, target: 'auto' | '
  * PDF Colourspace and Resolution. PNG and JPEG are embedded as they are when neither changes them;
  * otherwise (and for other formats) the picture is redrawn and stored as PNG (JPEG for photos).
  */
-export async function imageToPdf(file: Blob & { type: string }): Promise<ArrayBuffer> {
+export async function imageToPdf(file: Blob & { type: string; name?: string }): Promise<ArrayBuffer> {
+  // TIFF scans are converted in a worker, without a canvas (a large one would need hundreds of megabytes).
+  if (isTiffFile({ name: file.name ?? '', type: file.type })) return (await import('./tiffOpen')).tiffFileToPdf(file);
   let bytes = new Uint8Array(await file.arrayBuffer());
   let kind = file.type === 'image/jpeg' ? 'jpeg' : file.type === 'image/png' ? 'png' : null;
   const dpi = kind ? imageDpi(bytes) : null;

@@ -13,10 +13,10 @@ import {
 } from './stapler.ts';
 
 test('isCombinableFileName accepts PDF, images and CAD drawings only', () => {
-  for (const name of ['A101.pdf', 'photo.PNG', 'scan.jpeg', 'site.DWG', 'plan.dxf', 'img.webp', 'scan.bmp', 'anim.gif']) {
+  for (const name of ['A101.pdf', 'photo.PNG', 'scan.jpeg', 'site.DWG', 'plan.dxf', 'img.webp', 'scan.bmp', 'anim.gif', 'sheet.tif', 'scan.TIFF']) {
     assert.equal(isCombinableFileName(name), true, name);
   }
-  for (const name of ['model.ifc', 'notes.txt', 'spec.docx', 'archive.zip', 'noext']) {
+  for (const name of ['model.ifc', 'notes.txt', 'spec.docx', 'archive.zip', 'scan.tif.txt', 'noext']) {
     assert.equal(isCombinableFileName(name), false, name);
   }
 });
