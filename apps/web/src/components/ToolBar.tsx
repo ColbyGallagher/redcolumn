@@ -1,11 +1,11 @@
 import { msg, msgc } from '@nb/i18n';
 import { lazy } from '../i18n/lazy';
-import { Children, createContext, Fragment, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Children, createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type DragEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { effectiveBlendMode, HATCH_PATTERNS, isMeasureKind, TEXT_PADDING, lineEnds, MARKUP_LABELS, resolveHatch, styleCapabilities, type FontFamily, type HatchPattern, type HatchSpec, type LineEnding, type Markup, type MarkupDocument, type MarkupStyle, type MarkupType, type StampDef, type StoredHatch, type TakeoffTemplate, type TextAlign, type VerticalAlign } from '@nb/markup';
+import { BLEND_MODES, effectiveBlendMode, HATCH_PATTERNS, isMeasureKind, TEXT_PADDING, lineEnds, MARKUP_LABELS, resolveHatch, styleCapabilities, type BlendMode, type FontFamily, type HatchPattern, type HatchSpec, type LineEnding, type Markup, type MarkupDocument, type MarkupStyle, type MarkupType, type StampDef, type StoredHatch, type TakeoffTemplate, type TextAlign, type VerticalAlign } from '@nb/markup';
 import { ALIGN_ICONS, LineSpacing, NumberField, VALIGN_ICONS } from './PropertiesPanel';
-import { formatLength, METERS_PER_UNIT, parseLength, type Scale } from '@nb/measure';
-import { FILL_TYPES, isMarkupTool, toolLabel, type FillType, type MarkupTools, type Tool, type ToolsState } from '../markup/MarkupTools';
+import { formatLength, METERS_PER_UNIT, parseLength, type Scale, type VectorPickKind } from '@nb/measure';
+import { FILL_TYPES, isMarkupTool, PICK_LINE_TYPES, toolLabel, type FillType, type MarkupTools, type PickLineType, type Tool, type ToolsState } from '../markup/MarkupTools';
 import { ComboField, FONT_SIZES } from './ComboField';
 import { LineStyleSelect } from './LineStyleSelect';
 import { CountSymbolSelect } from './CountSymbolSelect';
@@ -24,6 +24,8 @@ import { useMenubarSlot } from './menubarSlot';
 import type { TakeoffAssemblyProps } from './RibbonAssembly';
 import { takesAssembly } from '../assemblies/assemblyChoice';
 import { useAssemblyChoice } from './AssemblyInputs';
+import { groupsInDock, moveToolGroup, type ToolDock, type ToolDockLayout } from './toolbarDock';
+import { configureDockGroups, getDockLayout, setDockLayout, subscribeDockLayout } from './toolbarDockStore';
 
 /** How a tool's shortcut is shown in menus and tooltips, e.g. `L` or `Shift+N` (from the active profile). */
 export function toolShortcut(tool: Tool): string | undefined {
@@ -66,6 +68,7 @@ export const MARKUP_GROUPS: ToolGroup[] = [
       { tool: 'arrow', icon: '↗' },
       { tool: 'dimension', icon: '⟷' },
       { tool: 'polyline', icon: TOOL_ICONS.polyline },
+      { tool: 'pickLine', icon: TOOL_ICONS.pickLine },
       { tool: 'arc', icon: '⌒' },
       { tool: 'ellipticalArc', icon: '◜' },
     ],
@@ -182,6 +185,7 @@ export const MEASURE_GROUPS: ToolGroup[] = [
       { tool: 'area', icon: '▰' },
       { tool: 'volume', icon: '⬙' },
       { tool: 'dynamicFill', icon: '🪣' },
+      { tool: 'pickLine', icon: TOOL_ICONS.pickLine },
     ],
   },
   {
@@ -237,6 +241,7 @@ const TOOL_HINTS = lazy((): Partial<Record<Tool, string>> => ({
   space: msg('click the outline of a room or zone; click the first point to finish'),
   visualSearch: msg('drag a box around one symbol to find every other copy'),
   dynamicFill: msg('click inside a room: its outline becomes the chosen markup'),
+  pickLine: msg('hover a PDF vector line and click to trace it; press Tab to switch between line, chain, and closed loop'),
   redaction: msg('drag over what to remove; Tools › Redaction › Apply Redactions removes it for good'),
   eraseContent: msg('drag over PDF content to remove it from the page, or click corners for an outline (click the first corner to finish)'),
   cutContent: msg('drag over PDF content to copy and remove it, or click corners for an outline (click the first corner to finish)'),
@@ -342,44 +347,141 @@ export function toolTitle(tool: Tool) {
   return `${name}${key ? ` (${key})` : ''}${hint ? ` — ${hint}` : ''}`;
 }
 
+const GROUP_DRAG_TYPE = 'application/x-nb-toolgroup';
+const ALL_GROUP_IDS = [...MARKUP_GROUPS, ...MEASURE_GROUPS].map((g) => g.id);
+configureDockGroups(ALL_GROUP_IDS);
+
+/** The empty container in the app body that a rail's tool groups are drawn into. */
+function useDockHost(side: 'left' | 'right') {
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const el = document.getElementById(`rc-tool-dock-${side}`);
+    if (el !== host) setHost(el);
+  });
+  return host;
+}
+
 export function ToolBar({ tools, state, styleType, textType, textMarkupStyle, markups, selectedStyle, cloudBubble, geometry, selection, enabled, visibleTools, author, onPlaceStamp, onNewStamp, onManageStamps, onUndo, onRedo, toolbarMenu }: ToolBarProps) {
-  const shown = ({ tool }: { tool: Tool }) => !visibleTools || visibleTools.includes(tool);
+  const seen = new Set<Tool>();
+  const shown = ({ tool }: { tool: Tool }) => {
+    if (seen.has(tool) || (visibleTools && !visibleTools.includes(tool))) return false;
+    seen.add(tool);
+    return true;
+  };
   const toolsPick = (tool: Tool) => tools.setTool(tool);
   const slot = useMenubarSlot();
+  const leftHost = useDockHost('left');
+  const rightHost = useDockHost('right');
+  const layout = useSyncExternalStore(subscribeDockLayout, getDockLayout);
+  // The group being dragged, and where a drop would land (a group and the side of it, or just the dock).
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [over, setOver] = useState<{ dock: ToolDock; id?: string; after?: boolean } | null>(null);
+  const commit = setDockLayout;
+  const endDrag = () => {
+    setDragging(null);
+    setOver(null);
+  };
+  const isGroupDrag = (e: DragEvent<HTMLElement>) => e.dataTransfer.types.includes(GROUP_DRAG_TYPE);
+  const dropOn = (e: DragEvent<HTMLElement>, dock: ToolDock, id?: string, after?: boolean) => {
+    const dragged = e.dataTransfer.getData(GROUP_DRAG_TYPE) || dragging;
+    if (!dragged) return;
+    e.preventDefault();
+    e.stopPropagation();
+    commit(moveToolGroup(layout, dragged, dock, id ?? null, after));
+    endDrag();
+  };
+
+  // Groups with at least one tool the profile shows, in default order first so a tool in two groups lands in the first.
+  const visible = new Map<string, ToolGroup>();
+  for (const g of [...MARKUP_GROUPS, ...MEASURE_GROUPS]) {
+    const kept = g.tools.filter(shown);
+    if (kept.length) visible.set(g.id, { id: g.id, label: g.label, tools: kept });
+  }
+  const renderGroup = (g: ToolGroup, dock: ToolDock) => {
+    const vertical = dock !== 'top';
+    const locked = layout.locked.includes(g.id);
+    const mark = over?.dock === dock && over.id === g.id ? (over.after ? ' drop-after' : ' drop-before') : '';
+    return (
+      <span
+        key={g.id}
+        className={`tool-group${dragging === g.id ? ' dragging' : ''}${mark}`}
+        role="group"
+        aria-label={g.label}
+        data-tool-group={g.id}
+        onDragOver={(e) => {
+          if (!isGroupDrag(e)) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const r = e.currentTarget.getBoundingClientRect();
+          const after = vertical ? e.clientY > r.top + r.height / 2 : e.clientX > r.left + r.width / 2;
+          if (over?.dock !== dock || over.id !== g.id || over.after !== after) setOver({ dock, id: g.id, after });
+        }}
+        onDrop={(e) => dropOn(e, dock, g.id, over?.id === g.id ? over.after : false)}
+      >
+        {!locked && (
+        <span
+          className="tool-grip"
+          draggable
+          title={msg('Drag to move this toolbar: drop it in the top toolbar or on the left or right edge')}
+          onDragStart={(e) => {
+            e.dataTransfer.setData(GROUP_DRAG_TYPE, g.id);
+            e.dataTransfer.effectAllowed = 'move';
+            const box = e.currentTarget.parentElement;
+            if (box) e.dataTransfer.setDragImage(box, 0, 0);
+            setDragging(g.id);
+          }}
+          onDragEnd={endDrag}
+        />
+        )}
+        {g.tools.map(({ tool, icon }) =>
+          tool === 'stamp' ? (
+            <StampMenu
+              key={tool}
+              icon={icon}
+              disabled={!enabled}
+              active={state.tool === 'stamp'}
+              title={toolTitle(tool)}
+              author={author}
+              currentId={state.tool === 'stamp' ? (state.preset?.stamp?.id ?? null) : null}
+              onPlace={onPlaceStamp}
+              onNew={onNewStamp}
+              onManage={onManageStamps}
+            />
+          ) : (
+            <button key={tool} className={`btn tool${state.tool === tool && !state.preset ? ' active' : ''}`} data-toolbar-tool={tool} disabled={!enabled} title={toolTitle(tool)} onClick={() => toolsPick(tool)}>
+              {icon}
+            </button>
+          ),
+        )}
+      </span>
+    );
+  };
+  const groupsAt = (dock: ToolDock) =>
+    groupsInDock(layout, dock)
+      .map((id) => visible.get(id))
+      .filter((g): g is ToolGroup => !!g)
+      .map((g) => renderGroup(g, dock));
+  const dockProps = (dock: ToolDock) => ({
+    onDragOver: (e: DragEvent<HTMLElement>) => {
+      if (!isGroupDrag(e)) return;
+      e.preventDefault();
+      if (over?.dock !== dock || over.id) setOver({ dock });
+    },
+    onDrop: (e: DragEvent<HTMLElement>) => dropOn(e, dock),
+  });
+  const sideDock = (dock: 'left' | 'right', host: HTMLElement | null) => {
+    if (!host) return null;
+    const groups = groupsAt(dock);
+    return createPortal(
+      <div className={`tool-dock-inner ${dock}${dragging ? ' dragging' : ''}${over?.dock === dock && !over.id ? ' drop-here' : ''}${groups.length ? '' : ' empty'}`} role="toolbar" aria-orientation="vertical" {...dockProps(dock)}>
+        {groups}
+      </div>,
+      host,
+    );
+  };
   const row = (
-    <div className="toolbar tools">
-      {[MARKUP_GROUPS, MEASURE_GROUPS].map((groups, i) => (
-        <Fragment key={i}>
-          {i > 0 && <span className="sep" />}
-          {groups
-            .map((g) => ({ ...g, tools: g.tools.filter(shown) }))
-            .filter((g) => g.tools.length)
-            .map((g) => (
-              <span key={g.label} className="tool-group" role="group" aria-label={g.label}>
-          {g.tools.map(({ tool, icon }) =>
-            tool === 'stamp' ? (
-              <StampMenu
-                key={tool}
-                icon={icon}
-                disabled={!enabled}
-                active={state.tool === 'stamp'}
-                title={toolTitle(tool)}
-                author={author}
-                currentId={state.tool === 'stamp' ? (state.preset?.stamp?.id ?? null) : null}
-                onPlace={onPlaceStamp}
-                onNew={onNewStamp}
-                onManage={onManageStamps}
-              />
-            ) : (
-              <button key={tool} className={`btn tool${state.tool === tool && !state.preset ? ' active' : ''}`} data-toolbar-tool={tool} disabled={!enabled} title={toolTitle(tool)} onClick={() => toolsPick(tool)}>
-                {icon}
-              </button>
-            ),
-          )}
-              </span>
-            ))}
-        </Fragment>
-      ))}
+    <div className={`toolbar tools${dragging && over?.dock === 'top' && !over.id ? ' drop-here' : ''}`} {...dockProps('top')}>
+      {groupsAt('top')}
       <StyleControls tools={tools} state={state} styleType={styleType} textType={textType} textMarkupStyle={textMarkupStyle} markups={markups} selectedStyle={selectedStyle} cloudBubble={cloudBubble} geometry={geometry} selection={selection} enabled={enabled} />
       <span className="sep" />
       <button className="btn" disabled={!enabled} onClick={onUndo} title={msg('Undo (Ctrl+Z)')}>
@@ -400,7 +502,13 @@ export function ToolBar({ tools, state, styleType, textType, textMarkupStyle, ma
     </div>
   );
   // In the menu bar's row, beside the redcolumn menu; without one, under it.
-  return slot ? createPortal(row, slot) : row;
+  return (
+    <>
+      {slot ? createPortal(row, slot) : row}
+      {sideDock('left', leftHost)}
+      {sideDock('right', rightHost)}
+    </>
+  );
 }
 
 export type ClusterRenderer = (props: { id: string; label: string; kind?: string; children: ReactNode }) => ReactNode;
@@ -445,7 +553,10 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
   const cloudFillOpacityMixed = !!clouds && styleMixed(clouds, 'fillOpacity', (v) => v ?? 1);
   const calloutFillOpacityMixed = !!callouts && styleMixed(callouts, 'fillOpacity', (v) => v ?? 1);
   // Highlight is the Multiply blend mode (Revu's name for it): mixed when some of the selection multiplies and some does not.
+  const blendMixed = !!sel && isMixed(sel.markups.map((m) => effectiveBlendMode(m)));
+  const cloudBlendMixed = !!clouds && isMixed(clouds.map((m) => effectiveBlendMode(m)));
   const highlightMixed = !!sel && isMixed(sel.markups.map((m) => effectiveBlendMode(m) === 'multiply'));
+  const cloudHighlightMixed = !!clouds && isMixed(clouds.map((m) => effectiveBlendMode(m) === 'multiply'));
   const borderMixed = !!textMarkups && isMixed(textMarkups.map((m) => !m.style.noBox && !m.style.borderless));
   const mixedDash = mixedOf('dash', (v) => v ?? 'solid') || mixedOf('dashArray') || mixedOf('lineStyle');
   const wholeOpacity = styleType ? (mixedTypes ? [...selTypes!].every((t) => WHOLE_OPACITY_TYPES.has(t)) : WHOLE_OPACITY_TYPES.has(styleType)) : false;
@@ -489,6 +600,44 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
                     {MARKUP_LABELS[t]}
                   </option>
                 ))}
+              </select>
+            </label>
+          </PropLine>
+        </Cluster>
+      )}
+      {state.tool === 'pickLine' && (
+        <Cluster id="Pick Line" label={msg('Pick Line')}>
+          <PropLine>
+            <label className="field" title={msg('What Pick Line creates when you click a vector line')}>
+              {msg('Create as')}
+              <select
+                value={state.pickAs}
+                disabled={!enabled}
+                onChange={(e) => {
+                  tools.setPickAs(e.target.value as PickLineType);
+                  e.currentTarget.blur();
+                }}
+              >
+                {PICK_LINE_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {MARKUP_LABELS[t]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field" title={msg('Press Tab while hovering a line to cycle between single line, connected chain, and closed loop')}>
+              {msg('Select')}
+              <select
+                value={state.pickMode}
+                disabled={!enabled}
+                onChange={(e) => {
+                  tools.setPickMode(e.target.value as VectorPickKind);
+                  e.currentTarget.blur();
+                }}
+              >
+                <option value="single">{msg('Line')}</option>
+                <option value="chain">{msg('Chain')}</option>
+                <option value="loop">{msg('Loop')}</option>
               </select>
             </label>
           </PropLine>
@@ -671,6 +820,16 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
                     />
                   </label>
                 )}
+                <label className="field" title={msg('Make the fill and hatch see-through, so the drawing underneath shows through')}>
+                  <input
+                    type="checkbox"
+                    disabled={!enabled}
+                    checked={!cloudHighlightMixed && effectiveBlendMode({ type: cloudType, style: cloudStyle }) === 'multiply'}
+                    ref={(el) => { if (el) el.indeterminate = cloudHighlightMixed; }}
+                    onChange={(e) => applyType(cloudType, { blendMode: e.target.checked ? 'multiply' : undefined })}
+                  />
+                  {msg('Highlight')}
+                </label>
               </PropLine>
               <PropLine>
                 <ColorMenu
@@ -703,53 +862,99 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
                     />
                   </label>
                 )}
+                <label className="field" title={msg('How the markup mixes with what is underneath it')}>
+                  {msg('Blend mode')}
+                  <select
+                    aria-label={msg('Blend mode')}
+                    value={cloudBlendMixed ? MIXED : effectiveBlendMode({ type: cloudType, style: cloudStyle })}
+                    disabled={!enabled}
+                    onChange={(e) => applyType(cloudType, { blendMode: e.target.value as BlendMode })}
+                  >
+                    {cloudBlendMixed && (
+                      <option value={MIXED} disabled hidden>
+                        {msg('Mixed')}
+                      </option>
+                    )}
+                    {BLEND_MODES.map((b) => (
+                      <option key={b.value} value={b.value}>
+                        {b.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </PropLine>
             </>
           ) : (
-            <PropLine>
-              <ColorMenu
-                label={msg('Fill color')}
-                short={msg('Fill')}
-                title={msg('Fill color: the inside of the shape')}
-                icon={STYLE_ICONS.fill}
-                value={style.fill ?? null}
-                mixed={mixedOf('fill', (v) => v ?? null)}
-                noneLabel={msg('No fill')}
-                disabled={!enabled || !caps!.fill}
-                onChange={(c) => apply(styleType, { fill: c })}
-                onPreview={(c) => preview(styleType, c === undefined ? null : { fill: c })}
-              />
-              {caps!.fill && (style.fill || (sel && sel.markups.some((m) => m.style.fill))) && (
-                <label className="field" title={msg('Opacity of the fill alone')}>
-                  <FieldTag icon={STYLE_ICONS.fill} label={msg('Opacity')} />
-                  <ComboField
-                    title={msg('Fill opacity')}
-                    integer
-                    value={mixedOf('fillOpacity', (v) => v ?? 1) ? undefined : Math.round((style.fillOpacity ?? 1) * 100)}
-                    placeholder={mixedOf('fillOpacity', (v) => v ?? 1) ? msg('Mixed') : undefined}
-                    options={[100, 80, 60, 40, 20]}
-                    min={1}
-                    max={100}
-                    unit="%"
-                    disabled={!enabled}
-                    onChange={(o) => apply(styleType, { fillOpacity: o / 100 })}
-                    onPreview={(o) => preview(styleType, o === null ? null : { fillOpacity: o / 100 })}
-                  />
-                </label>
-              )}
+            <>
+              <PropLine>
+                <ColorMenu
+                  label={msg('Fill color')}
+                  short={msg('Fill')}
+                  title={msg('Fill color: the inside of the shape')}
+                  icon={STYLE_ICONS.fill}
+                  value={style.fill ?? null}
+                  mixed={mixedOf('fill', (v) => v ?? null)}
+                  noneLabel={msg('No fill')}
+                  disabled={!enabled || !caps!.fill}
+                  onChange={(c) => apply(styleType, { fill: c })}
+                  onPreview={(c) => preview(styleType, c === undefined ? null : { fill: c })}
+                />
+                {caps!.fill && (style.fill || (sel && sel.markups.some((m) => m.style.fill))) && (
+                  <label className="field" title={msg('Opacity of the fill alone')}>
+                    <FieldTag icon={STYLE_ICONS.fill} label={msg('Opacity')} />
+                    <ComboField
+                      title={msg('Fill opacity')}
+                      integer
+                      value={mixedOf('fillOpacity', (v) => v ?? 1) ? undefined : Math.round((style.fillOpacity ?? 1) * 100)}
+                      placeholder={mixedOf('fillOpacity', (v) => v ?? 1) ? msg('Mixed') : undefined}
+                      options={[100, 80, 60, 40, 20]}
+                      min={1}
+                      max={100}
+                      unit="%"
+                      disabled={!enabled}
+                      onChange={(o) => apply(styleType, { fillOpacity: o / 100 })}
+                      onPreview={(o) => preview(styleType, o === null ? null : { fillOpacity: o / 100 })}
+                    />
+                  </label>
+                )}
+                {caps!.blend && (
+                  <label className="field" title={caps!.fill ? msg('Make the fill and hatch see-through, so the drawing underneath shows through') : msg('Make the line see-through, so the drawing underneath shows through')}>
+                    <input
+                      type="checkbox"
+                      disabled={!enabled}
+                      checked={!highlightMixed && effectiveBlendMode({ type: styleType, style }) === 'multiply'}
+                      ref={(el) => { if (el) el.indeterminate = highlightMixed; }}
+                      onChange={(e) => apply(styleType, { blendMode: e.target.checked ? 'multiply' : undefined })}
+                    />
+                    {msg('Highlight')}
+                  </label>
+                )}
+              </PropLine>
               {caps!.blend && (
-                <label className="field" title={caps!.fill ? msg('Make the fill and hatch see-through, so the drawing underneath shows through') : msg('Make the line see-through, so the drawing underneath shows through')}>
-                  <input
-                    type="checkbox"
-                    disabled={!enabled}
-                    checked={!highlightMixed && effectiveBlendMode({ type: styleType, style }) === 'multiply'}
-                    ref={(el) => { if (el) el.indeterminate = highlightMixed; }}
-                    onChange={(e) => apply(styleType, { blendMode: e.target.checked ? 'multiply' : undefined })}
-                  />
-                  {msg('Highlight')}
-                </label>
+                <PropLine>
+                  <label className="field" title={msg('How the markup mixes with what is underneath it')}>
+                    {msg('Blend mode')}
+                    <select
+                      aria-label={msg('Blend mode')}
+                      value={blendMixed ? MIXED : effectiveBlendMode({ type: styleType, style })}
+                      disabled={!enabled}
+                      onChange={(e) => apply(styleType, { blendMode: e.target.value as BlendMode })}
+                    >
+                      {blendMixed && (
+                        <option value={MIXED} disabled hidden>
+                          {msg('Mixed')}
+                        </option>
+                      )}
+                      {BLEND_MODES.map((b) => (
+                        <option key={b.value} value={b.value}>
+                          {b.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </PropLine>
               )}
-            </PropLine>
+            </>
           )}
         </Cluster>
       )}

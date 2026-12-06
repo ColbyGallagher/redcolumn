@@ -145,4 +145,41 @@ test('liveOptions carries the stamp and the dropdowns for the open workbook', as
   assert.deepEqual(o.hidden, [HIDDEN_SHEET]);
   assert.deepEqual(o.validations, [{ col: AT.status + 1, type: 'list', formula: "='_redcolumn'!$I$4:$I$5" }, { col: AT.due + 1, type: 'date' }]);
   assert.equal(liveOptions(plan.sheets[0]!, undefined).stamp, undefined);
+  assert.equal(o.links, undefined);
+});
+
+const linkOf = (key: string) => `redcolumn://markup/?doc=doc-1&markup=${key}`;
+
+test('with linkOf, each row’s item number links to its markup', async () => {
+  const plan = await cycle({ kind: 'none' }, doc(), { linkOf });
+  const visible = plan.sheets[0]!;
+  // Row 0 is the header and column 0 the hidden key, so m1..m3 sit on rows 1..3 of the ID column.
+  assert.deepEqual(visible.links, [
+    { row: 1, col: AT.seq, url: linkOf('m1') },
+    { row: 2, col: AT.seq, url: linkOf('m2') },
+    { row: 3, col: AT.seq, url: linkOf('m3') },
+  ]);
+  assert.equal(plan.sheets[1]!.links, undefined);
+  // The same links for the open workbook: 1-based column, one address per data row.
+  assert.deepEqual(liveOptions(visible, 'ABC').links, { col: AT.seq + 1, urls: [linkOf('m1'), linkOf('m2'), linkOf('m3')] });
+});
+
+test('links follow the rows when Excel has them in another order', async () => {
+  const first = await cycle({ kind: 'none' }, doc(), { linkOf });
+  // Sorted in Excel: the data rows upside down.
+  const sorted = live(first.sheets, (rows) => rows.splice(1, 3, ...rows.slice(1, 4).reverse()));
+  const plan = await cycle(sorted, doc(), { linkOf });
+  const visible = plan.sheets[0]!;
+  assert.deepEqual(visible.table.slice(1).map((r) => r[AT.key]), ['m3', 'm2', 'm1']);
+  assert.deepEqual(liveOptions(visible, 'ABC').links, { col: AT.seq + 1, urls: [linkOf('m3'), linkOf('m2'), linkOf('m1')] });
+});
+
+test('a sheet without an ID column links its first column, and an address that is not a link is left out', async () => {
+  const noSeq: SyncTable = { columns: COLUMNS.slice(1), rows: doc().rows.map((r) => ({ ...r, cells: r.cells.slice(1) })) };
+  const plan = await cycle({ kind: 'none' }, noSeq, { linkOf: (key) => (key === 'm2' ? 'file:///C:/x.xlsx' : linkOf(key)) });
+  assert.deepEqual(plan.sheets[0]!.links, [
+    { row: 1, col: 1, url: linkOf('m1') },
+    { row: 3, col: 1, url: linkOf('m3') },
+  ]);
+  assert.deepEqual(liveOptions(plan.sheets[0]!, undefined).links, { col: 2, urls: [linkOf('m1'), '', linkOf('m3')] });
 });

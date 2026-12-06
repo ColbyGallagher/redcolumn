@@ -140,6 +140,34 @@ test.describe('measure tools', () => {
     expect(sf).toBeGreaterThan(((r.w - 2 * inside) * (r.h - 2 * inside)) / 100);
   });
 
+  test('Pick Line highlights a vector wall and Tab cycles to the connected room chain', async ({ app }) => {
+    await app.tool('pickLine');
+    expect((await app.command('tool.pickLine')).checked).toBe(true);
+    // Hover and click the top wall of the 200 x 100 pt room: creates a single line markup.
+    const wall = await app.at([r.x + r.w / 2, r.y]);
+    await app.page.mouse.move(wall.x, wall.y);
+    await app.page.mouse.click(wall.x, wall.y);
+    await expect.poll(async () => (await app.markups()).length).toBe(1);
+    const [first] = await app.markups();
+    expect(first).toMatchObject({ type: 'line', page: 1 });
+    expect(first!.points).toHaveLength(2);
+    expect(Math.hypot(first!.points[1]![0] - first!.points[0]![0], first!.points[1]![1] - first!.points[0]![1])).toBeCloseTo(r.w, 0);
+
+    // Switch Pick Line to Length, hover the top wall, press Tab to select the connected room chain,
+    // and click: promotes Length -> Polylength measuring the full 60'-0" room perimeter.
+    await app.tool('pickLine');
+    await app.page.getByRole('combobox', { name: 'Create as' }).selectOption('length');
+    // Re-read client coordinates after selecting Length (its Arrows/Text controls can wrap the toolbar).
+    const wall2 = await app.at([r.x + r.w / 2, r.y]);
+    await app.page.mouse.move(wall2.x, wall2.y);
+    await app.page.keyboard.press('Tab');
+    await expect(app.page.getByRole('combobox', { name: 'Select' })).toHaveValue('chain');
+    await app.page.mouse.click(wall2.x, wall2.y);
+    await expect.poll(async () => (await app.markups()).length).toBe(2);
+    const second = (await app.markups())[1]!;
+    expect(second).toMatchObject({ type: 'polylength', page: 1, measurement: `60'-0"` });
+  });
+
   test('Symbol Search finds every copy of a boxed symbol', async ({ app }) => {
     await app.tool('visualSearch');
     expect((await app.command('tool.visualSearch')).checked).toBe(true);
@@ -157,7 +185,7 @@ test.describe('measure tools', () => {
 
   test('tools.nextMeasure steps through the measure tools in toolbar order', async ({ app }) => {
     // The Measure toolbar (MEASURE_GROUPS in apps/web/src/components/ToolBar.tsx), then round again.
-    const order = ['calibrate', 'length', 'polylength', 'perimeter', 'arcLength', 'diameter', 'radius', 'angle', 'area', 'volume', 'dynamicFill', 'count', 'visualSearch', 'calibrate'];
+    const order = ['calibrate', 'length', 'polylength', 'perimeter', 'arcLength', 'diameter', 'radius', 'angle', 'area', 'volume', 'dynamicFill', 'pickLine', 'count', 'visualSearch', 'calibrate'];
     const seen: string[] = [];
     for (let i = 0; i < order.length; i++) {
       await app.cmd('tools.nextMeasure');

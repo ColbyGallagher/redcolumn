@@ -503,6 +503,7 @@ const GROUP_ICONS: Record<string, ReactNode> = {
   Cutout: ICONS['tool.cutout'],
   Properties: MENU_ICONS.properties,
   'Smart Fill': TOOL_ICON.get('dynamicFill'),
+  'Pick Line': TOOL_ICON.get('pickLine'),
   Geometry: ICONS['edit.scale'],
   Line: TOOL_ICON.get('line'),
   Fill: TOOL_ICON.get('rect'),

@@ -4,7 +4,7 @@
 // so page points and screen pixels are the same.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { METERS_PER_UNIT, measureValue, pathLengthArcs, polygonAreaArcs } from '@nb/measure';
+import { METERS_PER_UNIT, SnapIndex, measureValue, pathLengthArcs, polygonAreaArcs } from '@nb/measure';
 import { DEFAULT_STAMPS, DEFAULT_STYLES, MARKUP_TYPES, MarkupStore, TYPE_INFO, threadReplies, boundsOf, labelMoveKnob, rotatePoint, rotationCentre, type Markup, type MarkupType, type Point, type WordBox } from '@nb/markup';
 import type { TileViewer } from '../viewer/TileViewer';
 import { gridSpacingPoints, settings } from '../settings/settings';
@@ -25,7 +25,7 @@ const windowListeners = new Map<string, Set<WinListener>>();
     windowListeners.get(type)?.delete(fn);
   },
 };
-const { MarkupTools } = await import('./MarkupTools');
+const { MarkupTools, PICKBOX_CURSOR } = await import('./MarkupTools');
 
 /** Presses or releases Ctrl the way the page tracks modifier keys (hover has no event of its own). */
 function holdCtrl(down: boolean) {
@@ -2528,6 +2528,86 @@ test('active layer is adopted by newly created markups across tool switches unti
   }
 });
 
+test('Pick Line: hover, 3-step Tab cycling, type promotion, scale check, and area guard', async () => {
+  const notices: string[] = [];
+  const scalePrompts: { page: number; tool: string }[] = [];
+  const h = await setup({
+    onNotice: (m) => notices.push(m),
+    onScaleRequired: (page, tool) => scalePrompts.push({ page, tool }),
+  });
+  const prevReuse = settings.get().reuseTool;
+  settings.set({ reuseTool: true });
+  try {
+    // Two-room floor plan: outer 200x100 divided at x=80 by an interior partition wall.
+    const index = new SnapIndex(
+      new Float32Array([
+        0, 0, 80, 0,       // top-left wall
+        80, 0, 200, 0,     // top-right wall
+        200, 0, 200, 100,  // right wall
+        200, 100, 80, 100, // bottom-right wall
+        80, 100, 0, 100,   // bottom-left wall
+        0, 100, 0, 0,      // left wall
+        80, 0, 80, 100,    // interior partition
+      ]),
+    );
+    h.tools.setSnapSource(async () => index);
+    h.tools.setTool('pickLine');
+    h.tools.setPickAs('line');
+
+    // First hover loads the snap index asynchronously.
+    h.tools.hover([40, 1], 0);
+    await settle();
+    assert.equal(h.tools.getState().pickMode, 'single');
+
+    // Click in single mode creates a 2-point line markup.
+    click(h.tools, [40, 1]);
+    await settle();
+    assert.equal(h.store.all().length, 1);
+    assert.equal(h.store.all()[0]!.type, 'line');
+    assert.deepEqual(h.store.all()[0]!.points, [[0, 0], [80, 0]]);
+
+    // 1st Tab cycles to 'chain' (outer 200x100 perimeter); 'line' promotes to closed 'polyline'.
+    assert.equal(h.tools.cycleVectorPick(1), true);
+    assert.equal(h.tools.getState().pickMode, 'chain');
+    click(h.tools, [40, 1]);
+    await settle();
+    assert.equal(h.store.all().length, 2);
+    assert.equal(h.store.all()[1]!.type, 'polyline');
+    assert.equal(h.store.all()[1]!.points.length, 5); // 4 corners + closing point
+
+    // 2nd Tab cycles to 'loop' (80x100 left room).
+    assert.equal(h.tools.cycleVectorPick(1), true);
+    assert.equal(h.tools.getState().pickMode, 'loop');
+
+    // Switching to 'length' on an unscaled page triggers onScaleRequired instead of placing.
+    h.tools.setPickAs('length');
+    click(h.tools, [40, 1]);
+    await settle();
+    assert.equal(scalePrompts.length, 1);
+    assert.equal(h.store.all().length, 2);
+
+    // Once scaled, 'length' on a multi-segment loop promotes to 'polylength'.
+    h.store.setScale([0], { metersPerPoint: METERS_PER_UNIT.ft / 10, unit: 'ft', label: '10 pt = 1 ft', feetInches: true, precision: 2 });
+    click(h.tools, [40, 1]);
+    await settle();
+    assert.equal(h.store.all().length, 3);
+    assert.equal(h.store.all()[2]!.type, 'polylength');
+    assert.equal(Math.max(...h.store.all()[2]!.points.map((p) => p[0])), 80);
+
+    // 3rd Tab wraps back to 'single'; attempting 'area' on an open single line shows a notice.
+    assert.equal(h.tools.cycleVectorPick(1), true);
+    assert.equal(h.tools.getState().pickMode, 'single');
+    h.tools.setPickAs('area');
+    click(h.tools, [40, 1]);
+    await settle();
+    assert.equal(h.store.all().length, 3);
+    assert.ok(notices.some((n) => /closed loop/i.test(n)));
+  } finally {
+    settings.set({ reuseTool: prevReuse });
+    await h.store.destroy();
+  }
+});
+
 test('cutout grips reshape, insert, remove, and curve cutout vertices and edges', async () => {
   const h = await setup();
   try {
@@ -2630,4 +2710,42 @@ test('the knob under an area’s label drags the label, and Shift-click on a seg
   press(h.tools, [100, 300], { shiftKey: true });
   release(h.tools, [100, 300], { shiftKey: true });
   assert.equal(h.store.get(line.id)!.points.length, 4);
+});
+
+test('pickboxCursor replaces the cursor in select mode and snapping tools only when enabled', async () => {
+  const h = await setup();
+  const rect = put(h, 'rect', [[100, 100], [200, 200]]);
+  h.tools.setTool('select');
+
+  const prev = settings.get().pickboxCursor;
+  try {
+    settings.set({ pickboxCursor: false });
+    assert.equal(h.tools.hover([20, 20], 0), 'default', 'off by default: keeps standard cursor on empty page');
+    assert.equal(h.tools.hover([100, 150], 0), 'pointer', 'pointer over an unselected markup');
+    h.tools.setTool('rect');
+    assert.equal(h.tools.hover([20, 20], 0), 'crosshair', 'off by default: snapping tools keep crosshair');
+
+    settings.set({ pickboxCursor: true });
+    h.tools.setTool('select');
+    assert.equal(h.tools.hover([20, 20], 0), PICKBOX_CURSOR, 'enabled: shows pickbox cursor on empty page in select mode');
+    assert.equal(h.tools.hover([100, 150], 0), 'pointer', 'still shows pointer over an unselected markup');
+    h.tools.select([rect.id]);
+    assert.equal(h.tools.hover([100, 150], 0), 'move', 'still shows move over a selected markup');
+
+    h.tools.setTool('rect');
+    assert.equal(h.tools.hover([20, 20], 0), PICKBOX_CURSOR, 'snapping drawing tools show pickbox cursor');
+    h.tools.setTool('calibrate');
+    assert.equal(h.tools.hover([20, 20], 0), PICKBOX_CURSOR, 'calibrate tool shows pickbox cursor');
+    h.tools.setTool('connector');
+    assert.equal(h.tools.hover([20, 20], 0), PICKBOX_CURSOR, 'connector tool shows pickbox cursor');
+
+    h.tools.setTool('pen');
+    assert.equal(h.tools.hover([20, 20], 0), 'crosshair', 'non-snapping drawing tools keep crosshair cursor');
+    h.tools.setTool('lasso');
+    assert.equal(h.tools.hover([20, 20], 0), 'crosshair', 'lasso keeps crosshair cursor');
+    h.tools.setTool('selectText');
+    assert.equal(h.tools.hover([20, 20], 0), 'text', 'select text mode keeps text cursor');
+  } finally {
+    settings.set({ pickboxCursor: prev });
+  }
 });

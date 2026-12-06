@@ -157,6 +157,7 @@ import { JobsBar } from './components/JobsBar';
 import { ToolPreviewCard } from './components/ToolPreviewCard';
 import { isAbort, runJob, startJob, useJobRunning, type JobContext } from './jobs/jobs';
 import { VisualSearchPanel, type VisualSearchAction, type VisualSearchHit } from './components/VisualSearchPanel';
+import { isToolGroupLocked, lockToolGroup } from './components/toolbarDockStore';
 import { MARKUP_GROUPS, MARKUP_TOOLS, MEASURE_GROUPS, MEASURE_TOOLS, ToolBar, toolShortcut, type ToolBarProps, type ToolEntry, type ToolGroup } from './components/ToolBar';
 import { Ribbon, ToolbarDisplayMenu } from './components/Ribbon';
 import { buildCommands, type Command, type CommandActions } from './commands/appCommands';
@@ -179,12 +180,16 @@ import { CommandPalette } from './components/CommandPalette';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { RevuMigrationDialog } from './components/RevuMigrationDialog';
 import { FillStampDialog, StampsDialog } from './components/StampsDialog';
+import { exportStampLibrary } from './stamps/exportStamps';
 import { LineStylesDialog, MANAGE_LINE_STYLES_EVENT } from './components/LineStylesDialog';
 import { CountSymbolsDialog, MANAGE_COUNT_SYMBOLS_EVENT } from './components/CountSymbolsDialog';
 import { NewPdfDialog, type TemplateRequest } from './components/NewPdfDialog';
 import { StartScreen } from './components/StartScreen';
 import { BUILTIN_TEMPLATES } from './documents/builtinTemplates';
-import { CombineDialog, type CombineSource } from './components/CombineDialog';
+import { CombineDialog } from './components/CombineDialog';
+import { StaplerDialog } from './components/StaplerDialog';
+import { buildStaplerJobs, sourceTokenForOutput, type StaplerJob, type StaplerSource } from './documents/stapler';
+import { tokenHandle } from './desktop/tokens';
 import { BulkInsertDialog, type BulkInsertWhere } from './components/BulkInsertDialog';
 import { DocumentPropertiesDialog } from './components/DocumentPropertiesDialog';
 import { imageToPdf, isImageFile } from './documents/imagePdf';
@@ -1654,6 +1659,14 @@ export function App() {
   /** File → New PDF, or Document → Insert → Blank Pages. */
   const [blankPdf, setBlankPdf] = useState<'new' | 'blank' | null>(null);
   const [combineOpen, setCombineOpen] = useState(false);
+  const [combineInitial, setCombineInitial] = useState<StaplerSource[] | undefined>(undefined);
+  const [combineForQueue, setCombineForQueue] = useState(false);
+  const [combineAppended, setCombineAppended] = useState<{ seq: number; sources: StaplerSource[] } | null>(null);
+  const [staplerOpen, setStaplerOpen] = useState(false);
+  const [staplerJobs, setStaplerJobs] = useState<StaplerJob[]>([]);
+  const combineOpenRef = useRef(false);
+  combineOpenRef.current = combineOpen;
+  const staplerSeqRef = useRef(0);
   const [docPropsOpen, setDocPropsOpen] = useState(false);
   /** Recently closed file- or library-backed tabs (LIFO, max 20) for Reopen Closed Tab (Ctrl+Shift+T). */
   const [closedTabs, setClosedTabs] = useState<{ name: string; libraryId: string; desktopToken: string | null; pageIndex: number }[]>([]);
@@ -2015,7 +2028,7 @@ export function App() {
       c.tools.setStore(packed.store);
       c.tools.setSnapSource(async (pageIndex) => {
         const g = await packed.doc.geometry(pageIndex);
-        return new SnapIndex(g.segments, undefined, g.curves);
+        return new SnapIndex(g.segments, undefined, g.curves, g.paper);
       });
       c.tools.setTextSource((pageIndex) => packed.doc.text(pageIndex));
       const view = savedViews.current.get(packed.file.id);
@@ -2536,10 +2549,11 @@ export function App() {
     });
   }, [openNewFile, split]);
 
-  /** Opens a PDF made here (new or combined) as a new document in the active pane. */
+  /** Opens a PDF made here (new, combined, or stapled) as a new document in the active pane. */
   const openCreated = useCallback(
-    async (name: string, bytes: ArrayBuffer) => {
+    async (name: string, bytes: ArrayBuffer, handle?: FileSystemFileHandle) => {
       const stored = await saveFile(name, bytes.slice(0));
+      if (handle) await rememberHandle(stored.id, handle);
       await openStored(stored, bytes, split && activePaneRef.current === 'b' ? 'b' : 'a');
       void refreshLibrary();
     },
@@ -2559,30 +2573,67 @@ export function App() {
       // Not remembered.
     }
   }, [tabsA, tabsB]);
-  /** File → Combine: the listed documents (open ones with their markups) joined into a new PDF. */
-  const combineDocuments = useCallback(
-    async (sources: CombineSource[], name: string) => {
-      if (!ctl) return;
+  /** Runs one or more Stapler / Combine jobs, writing outputs to disk on desktop when configured, and opening each PDF. */
+  const runStaplerJobs = useCallback(
+    async (jobs: StaplerJob[]) => {
+      if (!ctl || !jobs.length) return;
       setCombineOpen(false);
-      const job = startJob(`Combine · ${name}`, PAGES_JOB);
+      setStaplerOpen(false);
+      setStaplerJobs([]);
+      const host = desktop();
+      const label = jobs.length === 1 ? `Combine · ${jobs[0]!.outputName}` : `Stapler · ${jobs.length}`;
+      const job = startJob(label, PAGES_JOB);
+      const mimeFor = (name: string): string => {
+        const lower = name.toLowerCase();
+        if (lower.endsWith('.png')) return 'image/png';
+        if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+        if (lower.endsWith('.gif')) return 'image/gif';
+        if (lower.endsWith('.bmp')) return 'image/bmp';
+        if (lower.endsWith('.webp')) return 'image/webp';
+        if (lower.endsWith('.pdf')) return 'application/pdf';
+        return '';
+      };
       try {
         const tabs = pdfTabs([...tabsARef.current, ...tabsBRef.current]);
-        const parts: ArrayBuffer[] = [];
-        for (const src of sources) {
-          if (src.kind === 'open') {
-            const tab = tabs.find((t) => t.file.id === src.id);
-            if (!tab) throw new Error(msg('{name} is no longer open.', { name: src.name }));
-            const bytes = await annotatedBytes(tab);
-            parts.push(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
-          } else {
-            parts.push(isCadFile(src.file) ? (await convertFile(src.file)).pdf : isImageFile(src.file) ? await imageToPdf(src.file) : await unlockBytes(await src.file.arrayBuffer(), src.file.name));
+        for (const item of jobs) {
+          const parts: ArrayBuffer[] = [];
+          for (const src of item.sources) {
+            if (src.kind === 'open') {
+              const tab = tabs.find((t) => t.file.id === src.id);
+              if (!tab) throw new Error(msg('{name} is no longer open.', { name: src.name }));
+              const bytes = await annotatedBytes(tab);
+              parts.push(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+            } else if (src.kind === 'disk') {
+              parts.push(isCadFile(src.file) ? (await convertFile(src.file)).pdf : isImageFile(src.file) ? await imageToPdf(src.file) : await unlockBytes(await src.file.arrayBuffer(), src.file.name));
+            } else {
+              if (!host) throw new Error(msg('Desktop file access is not available.'));
+              const raw = await host.readToken(src.token);
+              const rawBuf = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer;
+              const file = new File([rawBuf], src.name, { type: mimeFor(src.name) });
+              parts.push(isCadFile(file) ? (await convertFile(file)).pdf : isImageFile(file) ? await imageToPdf(file) : await unlockBytes(rawBuf, src.name));
+            }
           }
+          const [first, ...rest] = parts;
+          if (!first) continue;
+          const combined = rest.length ? await ctl.engine.editPdf(first, rest.map((_, i) => ({ type: 'insert' as const, source: i, at: Number.MAX_SAFE_INTEGER })), rest) : first;
+          let handle: FileSystemFileHandle | undefined;
+          let outputName = item.outputName;
+          if (host?.stapler && item.outputFolder.kind !== 'tabs') {
+            const target =
+              item.outputFolder.kind === 'dir'
+                ? ({ kind: 'dir', dirToken: item.outputFolder.token } as const)
+                : (() => {
+                    const srcTok = sourceTokenForOutput(item.sources);
+                    return srcTok ? ({ kind: 'source', sourceToken: srcTok } as const) : null;
+                  })();
+            if (target) {
+              const written = await host.stapler.writeOutput(target, item.outputName, new Uint8Array(combined));
+              outputName = written.name;
+              handle = tokenHandle(written.token, written.name);
+            }
+          }
+          await openCreated(outputName, combined, handle);
         }
-        const [first, ...rest] = parts;
-        if (!first) return;
-        // Each insert lands past the end, so the documents follow each other in order.
-        const combined = rest.length ? await ctl.engine.editPdf(first, rest.map((_, i) => ({ type: 'insert' as const, source: i, at: Number.MAX_SAFE_INTEGER })), rest) : first;
-        await openCreated(name, combined);
       } catch (err) {
         setError(msg('Combine failed: {value}', { value: err instanceof Error ? err.message : String(err) }));
       } finally {
@@ -2656,7 +2707,50 @@ export function App() {
     }
     const host = desktop();
     void host?.takeMarkupLinks?.().then(follow, () => undefined);
-    return host?.onMarkupLinks?.(follow);
+    const unsubLinks = host?.onMarkupLinks?.(follow);
+    const handleStapler = (batches: { mode: 'combine' | 'convert'; files: { token: string; name: string; mtimeMs: number; size: number }[] }[]) => {
+      for (const batch of batches) {
+        const sources: StaplerSource[] = batch.files.map((f) => ({
+          kind: 'token',
+          token: f.token,
+          name: f.name,
+          mtimeMs: f.mtimeMs,
+          size: f.size,
+          hasSourceDir: true,
+        }));
+        if (!sources.length) continue;
+        if (batch.mode === 'combine') {
+          if (combineOpenRef.current) {
+            setCombineAppended({ seq: ++staplerSeqRef.current, sources });
+          } else {
+            setStaplerOpen(false);
+            setCombineForQueue(false);
+            setCombineInitial(sources);
+            setCombineOpen(true);
+          }
+        } else {
+          setCombineOpen(false);
+          setStaplerJobs((prev) => [
+            ...prev,
+            ...buildStaplerJobs({
+              sources,
+              mode: 'per-document',
+              singleName: 'Combined.pdf',
+              outputFolder: { kind: 'source' },
+              nextId: () => `stapler-${Date.now()}-${++staplerSeqRef.current}`,
+              existingNames: prev.map((j) => j.outputName),
+            }),
+          ]);
+          setStaplerOpen(true);
+        }
+      }
+    };
+    void host?.stapler?.takeLaunch().then(handleStapler, () => undefined);
+    const unsubStapler = host?.stapler?.onLaunch(handleStapler);
+    return () => {
+      unsubLinks?.();
+      unsubStapler?.();
+    };
     // Once, when the viewer and the library are ready.
   }, [ctl, libraryReady]);
 
@@ -2803,7 +2897,7 @@ export function App() {
         setFront(p, next);
         tools.setSnapSource(async (pageIndex) => {
           const g = await next.doc.geometry(pageIndex);
-          return new SnapIndex(g.segments, undefined, g.curves);
+          return new SnapIndex(g.segments, undefined, g.curves, g.paper);
         });
         tools.setTextSource((pageIndex) => next.doc.text(pageIndex));
         const view = viewer.getView();
@@ -6051,6 +6145,9 @@ export function App() {
         e.preventDefault();
       }
       else if ((e.key === 'Backspace' || e.key === 'Delete') && measuring) tools.removeLastPoint();
+      else if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey && tools.cycleVectorPick(e.shiftKey ? -1 : 1)) {
+        // Pick Line cycled single -> chain -> loop.
+      }
       else if (e.key === 'Escape') tools.cancel();
       // Typing on a selected table cell, or Enter or F2, edits it; the typed character starts its new text.
       else if (tools.getState().tableCells && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && (e.key.length === 1 || e.key === 'Enter' || e.key === 'F2') && startCellEdit(tools, e.key.length === 1 ? e.key : undefined)) {
@@ -6297,13 +6394,15 @@ export function App() {
   const styleType =
     toolsState.tool === 'cloudPlus'
       ? 'cloud'
-      : isMarkupTool(toolsState.tool)
-        ? toolsState.tool
-        : toolsState.tool !== 'select'
-          ? null
-          : selectedTypes.size === 1
-            ? [...selectedTypes][0]!
-            : null;
+      : toolsState.tool === 'pickLine'
+        ? toolsState.pickAs
+        : isMarkupTool(toolsState.tool)
+          ? toolsState.tool
+          : toolsState.tool !== 'select'
+            ? null
+            : selectedTypes.size === 1
+              ? [...selectedTypes][0]!
+              : null;
   // A Cloud+ is a cloud with a callout, so selecting or drawing one also offers the callout's text options.
   const textType = styleType === 'cloud' || styleType === 'polygonCloud' || styleType === null ? (toolsState.tool === 'cloudPlus' || (toolsState.tool === 'select' && selectedTypes.has('callout')) ? 'callout' : null) : styleType;
   // In select mode the style controls show the selected markup's style, not the tool's defaults. A table's controls are its cells'.
@@ -7001,6 +7100,7 @@ export function App() {
     for (const [viewer, o] of panes) {
       if (!viewer) continue;
       viewer.setCrosshair(prefs.crosshair);
+      viewer.refreshPointerCursor();
       viewer.setRulers(
         prefs.showRulers
           ? (pageIndex) => {
@@ -7010,7 +7110,7 @@ export function App() {
           : null,
       );
     }
-  }, [prefs.showRulers, prefs.crosshair, ctl, ctlB, open, openB]);
+  }, [prefs.showRulers, prefs.crosshair, prefs.pickboxCursor, ctl, ctlB, open, openB]);
   const pageSize = activeOpen?.doc.pages[pageIndex] ?? null;
   const activeStudioDoc = studioDocOf(activeOpen?.file.id);
   const activeReadOnly = useSyncExternalStore(activeOpen ? (l) => activeOpen.store.subscribe(l) : noSubscribe, () => activeOpen?.store.readOnly ?? false);
@@ -7495,7 +7595,12 @@ export function App() {
     store.checkpoint();
   };
   const syncDocId = activeOpen?.file.id;
-  const syncTwoWay = useMemo<TwoWay | null>(() => (syncKeyed && syncDocId ? { table: syncKeyed, docId: syncDocId, apply: (changes) => syncApplyRef.current(changes) } : null), [syncKeyed, syncDocId]);
+  const syncDocName = activeOpen?.file.name ?? '';
+  // Each row's item number opens its markup in this desktop app (redcolumn://markup/?…), as a comment register's does.
+  const syncTwoWay = useMemo<TwoWay | null>(
+    () => (syncKeyed && syncDocId ? { table: syncKeyed, docId: syncDocId, apply: (changes) => syncApplyRef.current(changes), linkOf: (markupId) => markupLinkUrl({ kind: 'desktop' }, { doc: syncDocId, markup: markupId, name: syncDocName }) } : null),
+    [syncKeyed, syncDocId, syncDocName],
+  );
   const pushSyncTable = sheetSync.update;
   useEffect(() => {
     if (syncTable && sheetSync.link) pushSyncTable(syncTable, wantQuantities ? syncExtras : [], syncTwoWay);
@@ -8901,7 +9006,8 @@ export function App() {
   /** Right-click on the markup toolbar: add any tool to it as a button, or take one off. */
   const toolbarMenu = (e: { target: EventTarget | null }): MenuEntry[] => {
     const clicked = (e.target as HTMLElement).closest<HTMLElement>('[data-toolbar-tool]')?.dataset.toolbarTool as Tool | undefined;
-    const all = [...MARKUP_TOOLS, ...MEASURE_TOOLS].map((t) => t.tool);
+    const groupId = (e.target as HTMLElement).closest<HTMLElement>('[data-tool-group]')?.dataset.toolGroup;
+    const all = [...new Set([...MARKUP_TOOLS, ...MEASURE_TOOLS].map((t) => t.tool))];
     const onToolbar = (tool: Tool) => !ws.toolbarTools || ws.toolbarTools.includes(tool);
     const toggle = (tool: Tool) =>
       updateWorkspace((w) => {
@@ -8932,7 +9038,9 @@ export function App() {
           ],
         };
       });
+    const locked = groupId ? isToolGroupLocked(groupId) : false;
     return [
+      ...(groupId ? [{ label: locked ? msg('Unlock Toolbar') : msg('Lock Toolbar'), onClick: () => lockToolGroup(groupId, !locked) } as MenuEntry, SEP] : []),
       ...(clicked ? [{ label: msg('Remove {toolLabel} from Toolbar', { toolLabel: toolLabel(clicked) }), onClick: () => toggle(clicked) } as MenuEntry, SEP] : []),
       { label: msg('Markup Tools'), items: groups(MARKUP_GROUPS) },
       { label: msg('Measure Tools'), items: groups(MEASURE_GROUPS) },
@@ -9496,7 +9604,15 @@ export function App() {
     newFromTemplate: () => void newFromTemplate(),
     fromCamera: () => setCameraOpen(true),
     newPdf: () => setBlankPdf('new'),
-    combine: () => setCombineOpen(true),
+    combine: () => {
+      setCombineInitial(undefined);
+      setCombineForQueue(false);
+      setCombineOpen(true);
+    },
+    stapler: () => {
+      setCombineOpen(false);
+      setStaplerOpen(true);
+    },
     close: closeDocument,
     closeAll: () =>
       void requestCloseTabs((['b', 'a'] as const).flatMap((pane) => (pane === 'b' ? tabsBRef.current : tabsARef.current).map((t) => ({ pane, fileId: t.file.id })))).then(() => {
@@ -9930,6 +10046,12 @@ export function App() {
     manageStamps: () => {
       setStampsCreating(false);
       setStampsOpen(true);
+    },
+    exportStamps: () => {
+      const own = profiles.active().state.stamps;
+      if (!own.length) return setNotice(msg('You have no stamps of your own to export. Make or import one in Tools › Stamp › Manage Stamps.'));
+      const { name, blob } = exportStampLibrary(own);
+      download(name, blob);
     },
     manageLineStyles: () => setLineStylesOpen(true),
     flowShape: (kind) => activeTools?.setFlowShape(kind),
@@ -11270,7 +11392,7 @@ export function App() {
         // The ribbon's tabs sit in the menu bar's row; the ribbon shows its own menu for them.
         if (target.closest('.rb-tabs')) return;
         if (target.closest('.rail')) showMenu(e, panelsMenu(target.closest<HTMLElement>('[data-panel]')?.dataset.panel as LeftTab | undefined));
-        else if (target.closest('.toolbar.tools')) showMenu(e, toolbarMenu(e));
+        else if (target.closest('.toolbar.tools, .tool-dock-inner')) showMenu(e, toolbarMenu(e));
         else if (target.closest('.menubar, .toolbar,.statusbar, .doc-tabs, .tabs, .panel.side > h2')) showMenu(e, layoutMenu());
         else if (!target.closest('.modal, .ctx-root, a')) e.preventDefault();
       }}
@@ -11413,6 +11535,7 @@ export function App() {
         {panelRail('left', leftRail)}
         {sidePanel('left')}
         {!leftOpen && <button type="button" className="panel-edge" aria-label={msg('Open the side panel')} title={msg('Open the side panel')} onClick={() => setLeftOpen(true)} />}
+        <div id="rc-tool-dock-left" className="tool-dock" />
         <div className="workspace">
           <div id="rc-project-slot" className="rc-project-slot" />
           <div className={`panes${split ? ' split' : ''}${split && splitHorizontal ? ' horizontal' : ''}`}>
@@ -11869,6 +11992,7 @@ export function App() {
         {rightRail.length > 0 && !rightShown && (
           <button type="button" className="panel-edge right" aria-label={msg('Open the right side panel')} title={msg('Open the right side panel')} onClick={() => commandActions.toggleRight()} />
         )}
+        <div id="rc-tool-dock-right" className="tool-dock" />
         {sidePanel('right')}
         {(rightRail.length > 0 || (railDrag && !narrowScreen())) && panelRail('right', rightRail)}
       </div>
@@ -12026,8 +12150,46 @@ export function App() {
       {combineOpen && (
         <CombineDialog
           open={pdfTabs([...tabsA, ...tabsB]).filter((t, i, all) => all.findIndex((x) => x.file.id === t.file.id) === i).map((t) => ({ id: t.file.id, name: t.file.name }))}
-          onCancel={() => setCombineOpen(false)}
-          onCombine={(sources, name) => void combineDocuments(sources, name)}
+          initialSources={combineInitial}
+          appendedSources={combineAppended}
+          forQueue={combineForQueue}
+          onCancel={() => {
+            setCombineOpen(false);
+            if (combineForQueue) {
+              setCombineForQueue(false);
+              setStaplerOpen(true);
+            }
+          }}
+          onCreate={(jobs) => void runStaplerJobs(jobs)}
+          onQueue={(jobs) => {
+            setCombineOpen(false);
+            setCombineForQueue(false);
+            setStaplerJobs((prev) => [...prev, ...jobs]);
+            setStaplerOpen(true);
+          }}
+        />
+      )}
+      {staplerOpen && (
+        <StaplerDialog
+          jobs={staplerJobs}
+          onJobsChange={setStaplerJobs}
+          onOpenWizardForFiles={(sources) => {
+            setStaplerOpen(false);
+            setCombineInitial(sources);
+            setCombineForQueue(true);
+            setCombineOpen(true);
+          }}
+          onOpenWizard={() => {
+            setStaplerOpen(false);
+            setCombineInitial(undefined);
+            setCombineForQueue(true);
+            setCombineOpen(true);
+          }}
+          onStaple={(jobs) => void runStaplerJobs(jobs)}
+          onCancel={() => {
+            setStaplerOpen(false);
+            setStaplerJobs([]);
+          }}
         />
       )}
       {docPropsOpen && activeOpen && (
@@ -12843,6 +13005,7 @@ export function App() {
             setStampsOpen(false);
             setStampsCreating(false);
           }}
+          onDownload={download}
           onPlace={(s) => {
             setStampsOpen(false);
             setStampsCreating(false);

@@ -66,6 +66,19 @@ contextBridge.exposeInMainWorld('redcolumn', {
     ipcRenderer.on('launch-links', listener);
     return () => unsubscribe('launch-links', listener as (...args: unknown[]) => void);
   },
+  stapler: {
+    pickFiles: () => call('stapler:pick-files'),
+    pickFolder: (includeSubfolders: boolean) => call('stapler:pick-folder', includeSubfolders === true),
+    pickOutputDir: () => call('stapler:pick-output-dir'),
+    writeOutput: (target: { kind: 'source'; sourceToken: string } | { kind: 'dir'; dirToken: string }, fileName: string, data: Uint8Array) =>
+      call('stapler:write-output', target, fileName, data),
+    takeLaunch: () => call('launch:take-stapler'),
+    onLaunch(cb: (batches: { mode: 'combine' | 'convert'; files: { token: string; name: string; mtimeMs: number; size: number }[] }[]) => void) {
+      const listener = (_event: unknown, batches: { mode: 'combine' | 'convert'; files: { token: string; name: string; mtimeMs: number; size: number }[] }[]) => cb(batches);
+      ipcRenderer.on('launch-stapler', listener);
+      return () => unsubscribe('launch-stapler', listener as (...args: unknown[]) => void);
+    },
+  },
   printPdf: (bytes: Uint8Array) => call('print:pdf', bytes),
   beginPrint: () => call('print:begin'),
   addPrintPage: (job: string, bytes: Uint8Array, type: string, width: number, height: number) => call('print:page', job, bytes, type, width, height),

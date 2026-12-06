@@ -126,6 +126,7 @@ const OTHER_TOOL_FACETS = {
   labelRegion: 'setup',
   cutout: 'takeoff',
   dynamicFill: 'takeoff',
+  pickLine: 'takeoff',
   visualSearch: 'takeoff',
   cropArea: 'fileSteps',
   eraseContent: 'fileSteps',

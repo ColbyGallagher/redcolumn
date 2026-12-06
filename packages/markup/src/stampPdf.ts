@@ -1,5 +1,6 @@
 import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFString, type PDFObject } from 'pdf-lib';
 import { DYNAMIC_FIELD_NAMES, type StampArt, type StampArtText, type StampDef, type StampField } from './stamp';
+import { sanitizeStampDef } from './stampLibrary';
 import { unescapeXml } from './xml';
 
 /**
@@ -472,6 +473,29 @@ export async function parseStampPdf(bytes: Uint8Array | ArrayBuffer, fallbackNam
 
   const title = doc.getTitle()?.trim();
   return { name: title || fallbackName, width: box.w, height: box.h, box, texts, hasArtwork, fields, hidden };
+}
+
+/** Longest stamp definition read from a stamp PDF, in bytes (a picture stamp's picture is in it). */
+const MAX_EMBEDDED = 24 * 1024 * 1024;
+
+/**
+ * The stamp RedColumn wrote into a stamp PDF (`stampToPdf`), from its first page's
+ * /PieceInfo /RedColumn /Private: checked as any stamp from a file is. Null when it has none, or
+ * it does not pass. Only an uncompressed stream is read, so a small file cannot unpack to a huge one.
+ */
+export async function embeddedStampDef(bytes: Uint8Array | ArrayBuffer): Promise<StampDef | null> {
+  try {
+    const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
+    if (!doc.getPageCount()) return null;
+    const piece = doc.getPage(0).node.lookupMaybe(PDFName.of('PieceInfo'), PDFDict)?.lookupMaybe(PDFName.of('RedColumn'), PDFDict);
+    const data = piece?.lookup(PDFName.of('Private'));
+    if (!(data instanceof PDFRawStream) || data.dict.has(PDFName.of('Filter'))) return null;
+    const raw = data.getContents();
+    if (raw.length > MAX_EMBEDDED) return null;
+    return sanitizeStampDef(JSON.parse(new TextDecoder('utf-8').decode(raw)));
+  } catch {
+    return null;
+  }
 }
 
 /** A stamp of text alone as one of ours: its lines top to bottom, in the colour of the largest. */

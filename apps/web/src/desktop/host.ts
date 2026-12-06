@@ -108,6 +108,8 @@ export interface RedcolumnDesktop {
   /** Links to a comment the app was started with or handed while running (redcolumn://markup?…). Absent in desktop apps from before such links. */
   takeMarkupLinks?(): Promise<{ doc: string; markup: string; name: string }[]>;
   onMarkupLinks?(cb: (links: { doc: string; markup: string; name: string }[]) => void): () => void;
+  /** Stapler / Combine: pick files or folders, pick an output directory, write output PDFs, and receive Explorer right-click batches. */
+  stapler?: DesktopStapler;
   printPdf(bytes: Uint8Array): Promise<void>;
   /** Pages drawn to images are sent one at a time; the main process builds and prints the document. */
   beginPrint(): Promise<string>;
@@ -261,6 +263,8 @@ export interface ExcelLiveOptions {
   validations?: { col: number; type: 'list' | 'date' | 'number'; formula?: string }[];
   /** Extra sheets to make very hidden. */
   hidden?: string[];
+  /** A column of the main sheet whose cells link to their markups (1-based), and each data row's address ('' for none). */
+  links?: { col: number; urls: string[] };
 }
 
 export type ExcelRead = { kind: 'none' } | { kind: 'file'; bytes: Uint8Array } | { kind: 'live'; stamp: string; sheets: { name: string; rows: (string | number | boolean | null)[][] }[] };
@@ -316,6 +320,31 @@ export interface DesktopExcel {
   /** Opens the workbook in Excel. */
   open(id: string): Promise<void>;
   show(id: string): Promise<void>;
+}
+
+export interface DesktopStaplerFile {
+  token: string;
+  name: string;
+  mtimeMs: number;
+  size: number;
+}
+
+export interface DesktopStaplerBatch {
+  mode: 'combine' | 'convert';
+  files: DesktopStaplerFile[];
+}
+
+export interface DesktopStapler {
+  pickFiles(): Promise<DesktopStaplerFile[] | null>;
+  pickFolder(includeSubfolders: boolean): Promise<DesktopStaplerFile[] | null>;
+  pickOutputDir(): Promise<{ token: string; name: string } | null>;
+  writeOutput(
+    target: { kind: 'source'; sourceToken: string } | { kind: 'dir'; dirToken: string },
+    fileName: string,
+    data: Uint8Array,
+  ): Promise<{ token: string; name: string }>;
+  takeLaunch(): Promise<DesktopStaplerBatch[]>;
+  onLaunch(cb: (batches: DesktopStaplerBatch[]) => void): () => void;
 }
 
 export interface AssistantInfo {

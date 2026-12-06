@@ -2654,6 +2654,146 @@
   min-height: 64px;
 }
 
+.combine-toolbar {
+  flex-wrap: wrap;
+  align-items: center;
+  margin-block-end: 6px;
+}
+
+.combine-sort {
+  height: 28px;
+  padding-inline: 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface-sunken);
+  color: var(--text);
+  font: inherit;
+}
+
+.combine-subfolders {
+  margin-block: 4px 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.combine-group {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.combine-group legend {
+  padding-inline: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.combine-radio {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.combine-folder-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.combine-folder-name {
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 180px;
+}
+
+/* Stapler Configuration / Job Queue dialog. */
+.modal.stapler-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(520px, calc(100vw - 32px));
+  min-width: min(380px, calc(100vw - 32px));
+  min-height: min(320px, calc(100vh - 32px));
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  resize: both;
+}
+
+.stapler-dialog > * {
+  flex: none;
+}
+
+.stapler-jobs {
+  flex: 1 1 220px;
+  min-height: 96px;
+  margin-block-end: 8px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  user-select: none;
+}
+
+.stapler-jobs .empty {
+  padding: 16px 12px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.stapler-job {
+  border-block-end: 1px solid var(--border);
+}
+
+.stapler-job:last-child {
+  border-block-end: none;
+}
+
+.stapler-job-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.stapler-job-head .where {
+  margin-inline-start: auto;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.stapler-job.picked > .stapler-job-head,
+.stapler-sources li.picked {
+  background: var(--accent-soft, rgba(20, 163, 154, 0.2));
+}
+
+.stapler-sources {
+  margin: 0;
+  padding: 0 0 4px;
+  list-style: none;
+}
+
+.stapler-sources li {
+  padding-block: 3px;
+  padding-inline: 24px 10px;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .reorder-list {
   margin: 0 0 8px;
   padding: 0;
@@ -3088,7 +3228,12 @@ html.list-dragging * {
 
 /* Tools › Stamp › Manage Stamps. */
 .modal.stamps-dialog {
-  width: min(560px, calc(100vw - 32px));
+  width: min(640px, calc(100vw - 32px));
+}
+
+/* Eight buttons: wrap on a narrow window instead of running off the dialog's left edge. */
+.stamps-dialog .actions {
+  flex-wrap: wrap;
 }
 
 .stamp-list {
@@ -3136,6 +3281,16 @@ html.list-dragging * {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+}
+
+/* The Stamps dialog's Export menu, opening upwards from its button. */
+.stamp-export-pop {
+  position: relative;
+}
+
+.stamp-export-pop .ms-menu.up {
+  inset-inline: 0 auto;
+  white-space: nowrap;
 }
 
 /* Stamps with fields: the editor's field builder and the fill-in form. */
