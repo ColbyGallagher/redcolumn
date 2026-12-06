@@ -118,8 +118,8 @@ export async function scanStaplerFolder(
 
 /** Sanitizes a PDF file name and resolves it strictly inside `dirPath` (no traversal). */
 export function safePdfOutputPath(dirPath: string, rawFileName: string): string {
-  const cleaned = path
-    .basename(rawFileName.trim())
+  const leaf = path.posix.basename(rawFileName.trim().replace(/\\/g, '/'));
+  const cleaned = leaf
     .replace(/[\\/:*?"<>|]+/g, ' ')
     .replace(/\s+/g, ' ')
     .replace(/\s+(\.pdf)$/i, '$1')

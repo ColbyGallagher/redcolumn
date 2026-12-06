@@ -20,6 +20,7 @@ test('safePdfOutputPath strips traversal and enforces .pdf', () => {
   const dir = path.resolve(os.tmpdir(), 'stapler-test-dir');
   assert.equal(safePdfOutputPath(dir, 'Combined'), path.join(dir, 'Combined.pdf'));
   assert.equal(safePdfOutputPath(dir, '..\\..\\evil.pdf'), path.join(dir, 'evil.pdf'));
+  assert.equal(safePdfOutputPath(dir, '../../evil.pdf'), path.join(dir, 'evil.pdf'));
   assert.equal(safePdfOutputPath(dir, '   '), path.join(dir, 'Combined.pdf'));
 });
 
