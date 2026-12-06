@@ -570,7 +570,7 @@ describe('backup, restore, and schema upgrade lifecycle (Postgres 17)', { skip: 
         outDir: backupDir,
         execPgDump: tools.dump,
       });
-      assert.equal(manifest.schemaVersion, '0008');
+      assert.equal(manifest.schemaVersion, '0009');
       const backedUpAssets = manifest.rowCounts?.assets ?? 0;
       assert.ok(backedUpAssets >= 1);
       assert.ok(manifest.blobs.length >= 1);
@@ -843,14 +843,16 @@ describe('backup, restore, and schema upgrade lifecycle (Postgres 17)', { skip: 
         '0006_access_checks_once_per_query.sql',
         '0007_desktop_auth.sql',
         '0008_auth_hardening.sql',
+        '0009_release_batches.sql',
       ]);
 
-      // Upgrade restored DB to latest schema (0008) and refresh reader role grants
+      // Upgrade restored DB to latest schema (0009) and refresh reader role grants
       const migrated = await runMigrations(handle.pool);
       assert.deepEqual(migrated.appliedNow, [
         '0006_access_checks_once_per_query.sql',
         '0007_desktop_auth.sql',
         '0008_auth_hardening.sql',
+        '0009_release_batches.sql',
       ]);
       await ensureReaderRole(handle.pool);
 
@@ -1063,12 +1065,13 @@ describe('backup, restore, and schema upgrade lifecycle (Postgres 17)', { skip: 
         [pageId, revisionId],
       );
 
-      // Upgrade in-place from 0005 to 0008
+      // Upgrade in-place from 0005 to 0009
       const res = await runMigrations(handle.pool);
       assert.deepEqual(res.appliedNow, [
         '0006_access_checks_once_per_query.sql',
         '0007_desktop_auth.sql',
         '0008_auth_hardening.sql',
+        '0009_release_batches.sql',
       ]);
       await ensureReaderRole(handle.pool);
 

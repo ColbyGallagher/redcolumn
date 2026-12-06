@@ -1,0 +1,588 @@
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { after, before, describe, it } from 'node:test';
+import { buildServer, type ServerInstance } from './app.ts';
+import { createLocalUser, createSession } from './auth.ts';
+import { loadConfig } from './config.ts';
+import { createDb, createPool, type DbHandle } from './db.ts';
+import { createLogger } from './logger.ts';
+import { runMigrations } from './migrate.ts';
+import {
+  isValidBatchId,
+  normalizeReleaseRequestHash,
+  type CheckingItemResult,
+  type ReleaseBatchView,
+  type ReleasePreviewResult,
+  type WorkflowOverview,
+} from './releaseStore.ts';
+import { ensureReaderRole, readAsUser } from './syncFeed.ts';
+
+const DATABASE_URL = process.env.DATABASE_URL?.trim();
+const REQUIRE_POSTGRES = process.env.REQUIRE_POSTGRES_TESTS === '1';
+
+if (!DATABASE_URL && REQUIRE_POSTGRES) {
+  throw new Error('REQUIRE_POSTGRES_TESTS=1 is set but DATABASE_URL is not configured');
+}
+
+describe('releaseStore pure helpers', () => {
+  it('validates batch ids and normalizes release request hashes deterministically', () => {
+    assert.equal(isValidBatchId('batch_123-abc'), true);
+    assert.equal(isValidBatchId(''), false);
+    assert.equal(isValidBatchId('bad/id'), false);
+    assert.equal(isValidBatchId('a'.repeat(129)), false);
+
+    const h1 = normalizeReleaseRequestHash({
+      scopeId: 'scope-1',
+      gateId: 'gate-1',
+      targetLaneIds: ['lane-b', 'lane-a'],
+      items: [{ kind: 'issue', id: 'iss-1', expectedRev: 1 }],
+    });
+    const h2 = normalizeReleaseRequestHash({
+      scopeId: 'scope-1',
+      gateId: 'gate-1',
+      targetLaneIds: ['lane-a', 'lane-b', 'lane-a'],
+      items: [{ kind: 'issue', id: 'iss-1', expectedRev: 1 }],
+    });
+    const h3 = normalizeReleaseRequestHash({
+      scopeId: 'scope-1',
+      gateId: 'gate-1',
+      targetLaneIds: ['lane-a', 'lane-b'],
+      items: [{ kind: 'issue', id: 'iss-2', expectedRev: 1 }],
+    });
+    assert.equal(h1, h2);
+    assert.notEqual(h1, h3);
+  });
+});
+
+describe('checking & release workflow (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_URL is not set' : false }, () => {
+  const suffix = randomBytes(4).toString('hex');
+  const dbName = `rc_w22_${suffix}`;
+  let adminPool: ReturnType<typeof createPool>;
+  let handle: DbHandle;
+  let server: ServerInstance;
+  let baseUrl: string;
+
+  let projectId: string;
+  let scopeId: string;
+  let laneA: string;
+  let laneB: string;
+  let gateAB: string;
+
+  let authorId: string;
+  let checkerId: string;
+  let recipientId: string;
+  let outsiderId: string;
+
+  let authorCookie: string;
+  let checkerCookie: string;
+  let recipientCookie: string;
+  let outsiderCookie: string;
+
+  async function api(cookie: string, method: string, path: string, body?: unknown) {
+    const res = await fetch(`${baseUrl}${path}`, {
+      method,
+      headers: {
+        cookie,
+        accept: 'application/json',
+        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+      },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+    const json = (await res.json()) as Record<string, unknown>;
+    return { status: res.status, json };
+  }
+
+  async function seedIssue(opts: {
+    id: string;
+    title: string;
+    originLaneId: string;
+    ownerUserId: string;
+    draftVisibility?: 'private' | 'lane';
+    rev?: number;
+  }) {
+    const rev = opts.rev ?? 1;
+    const vis = opts.draftVisibility ?? 'private';
+    const record = {
+      id: opts.id,
+      scopeId,
+      number: null,
+      title: opts.title,
+      markupIds: [],
+      checked: false,
+      owner: { userId: opts.ownerUserId, partyId: null, groupId: null },
+      raisedBy: { userId: opts.ownerUserId, partyId: null, groupId: null },
+      createdAt: Date.now(),
+      modifiedAt: Date.now(),
+      rev,
+      deleted: false,
+      versions: {},
+    };
+    await handle.pool.query(
+      `INSERT INTO issues (
+         id, project_id, scope_id, origin_lane_id, title, owner_user_id, rev,
+         draft_visibility, checking_state, record_json
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'draft', $9::jsonb)`,
+      [opts.id, projectId, scopeId, opts.originLaneId, opts.title, opts.ownerUserId, rev, vis, JSON.stringify(record)],
+    );
+    await handle.pool.query(
+      `INSERT INTO item_versions (
+         item_kind, item_id, version_rev, project_id, scope_id, origin_lane_id,
+         author_user_id, record_json
+       ) VALUES ('issue', $1, $2, $3, $4, $5, $6, $7::jsonb)`,
+      [opts.id, rev, projectId, scopeId, opts.originLaneId, opts.ownerUserId, JSON.stringify(record)],
+    );
+    if (vis === 'lane') {
+      await handle.pool.query(
+        `INSERT INTO item_access (item_kind, item_id, version_rev, lane_id, kind, owner_party_id)
+         VALUES ('issue', $1, $2, $3, 'internal', NULL)`,
+        [opts.id, rev, opts.originLaneId],
+      );
+    } else {
+      await handle.pool.query(
+        `INSERT INTO item_draft_access (item_kind, item_id, version_rev, subject_kind, subject_id)
+         VALUES ('issue', $1, $2, 'user', $3)`,
+        [opts.id, rev, opts.ownerUserId],
+      );
+    }
+  }
+
+  before(async () => {
+    adminPool = createPool(DATABASE_URL!);
+    await adminPool.query(`CREATE DATABASE ${dbName}`);
+    const url = new URL(DATABASE_URL!);
+    url.pathname = `/${dbName}`;
+    const dbUrl = url.toString();
+
+    handle = createDb(dbUrl);
+    await runMigrations(handle.pool);
+    await ensureReaderRole(handle.pool);
+
+    const config = loadConfig({
+      DATABASE_URL: dbUrl,
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+    });
+    server = buildServer({
+      config,
+      db: handle.db,
+      pool: handle.pool,
+      logger: createLogger('silent'),
+    });
+    baseUrl = await server.app.listen({ host: '127.0.0.1', port: 0 });
+
+    const author = await createLocalUser(handle.db, {
+      email: 'author@northbridge.example',
+      name: 'Alice Author',
+      password: 'Password123456!',
+      role: 'user',
+    });
+    const checker = await createLocalUser(handle.db, {
+      email: 'checker@northbridge.example',
+      name: 'Bob Checker',
+      password: 'Password123456!',
+      role: 'user',
+    });
+    const recipient = await createLocalUser(handle.db, {
+      email: 'recipient@northbridge.example',
+      name: 'Cara Contractor',
+      password: 'Password123456!',
+      role: 'user',
+    });
+    const outsider = await createLocalUser(handle.db, {
+      email: 'outsider@northbridge.example',
+      name: 'Dan Outsider',
+      password: 'Password123456!',
+      role: 'user',
+    });
+
+    authorId = author.id;
+    checkerId = checker.id;
+    recipientId = recipient.id;
+    outsiderId = outsider.id;
+
+    const sAuthor = await createSession(handle.db, authorId, config.sessionTtlMs);
+    const sChecker = await createSession(handle.db, checkerId, config.sessionTtlMs);
+    const sRecipient = await createSession(handle.db, recipientId, config.sessionTtlMs);
+    const sOutsider = await createSession(handle.db, outsiderId, config.sessionTtlMs);
+    authorCookie = `${config.sessionCookieName}=${sAuthor.token}`;
+    checkerCookie = `${config.sessionCookieName}=${sChecker.token}`;
+    recipientCookie = `${config.sessionCookieName}=${sRecipient.token}`;
+    outsiderCookie = `${config.sessionCookieName}=${sOutsider.token}`;
+
+    const wsId = randomUUID();
+    projectId = randomUUID();
+    scopeId = randomUUID();
+    laneA = randomUUID();
+    laneB = randomUUID();
+    gateAB = randomUUID();
+
+    await handle.pool.query(`INSERT INTO workspaces (id, name) VALUES ($1, 'Northbridge')`, [wsId]);
+    await handle.pool.query(`INSERT INTO projects (id, workspace_id, name) VALUES ($1, $2, 'Bridge Review')`, [projectId, wsId]);
+    await handle.pool.query(
+      `INSERT INTO project_members (project_id, user_id, role, state) VALUES
+         ($1, $2, 'reviewer', 'active'),
+         ($1, $3, 'project_admin', 'active'),
+         ($1, $4, 'reviewer', 'active')`,
+      [projectId, authorId, checkerId, recipientId],
+    );
+    await handle.pool.query(
+      `INSERT INTO scopes (id, project_id, kind, name, default_draft_visibility, auto_release_on_create, numbering_mode)
+       VALUES ($1, $2, 'review', 'Main Review', 'private', FALSE, 'on_first_crossing')`,
+      [scopeId, projectId],
+    );
+    await handle.pool.query(
+      `INSERT INTO lanes (id, project_id, scope_id, name, position) VALUES
+         ($1, $3, $4, 'Review Team', 0),
+         ($2, $3, $4, 'Contractor', 1)`,
+      [laneA, laneB, projectId, scopeId],
+    );
+    await handle.pool.query(
+      `INSERT INTO lane_members (lane_id, subject_kind, subject_id) VALUES
+         ($1, 'user', $3),
+         ($1, 'user', $4),
+         ($2, 'user', $5)`,
+      [laneA, laneB, authorId, checkerId, recipientId],
+    );
+    await handle.pool.query(
+      `INSERT INTO gates (id, scope_id, from_lane_id, name, item_kinds, requires_check)
+       VALUES ($1, $2, $3, 'Issue to Contractor', ARRAY['comment', 'response', 'status']::text[], TRUE)`,
+      [gateAB, scopeId, laneA],
+    );
+    await handle.pool.query(`INSERT INTO gate_targets (gate_id, to_lane_id) VALUES ($1, $2)`, [gateAB, laneB]);
+    await handle.pool.query(
+      `INSERT INTO gate_checkers (gate_id, subject_kind, subject_id) VALUES ($1, 'user', $2)`,
+      [gateAB, checkerId],
+    );
+  });
+
+  after(async () => {
+    await server?.app.close().catch(() => undefined);
+    await handle?.close().catch(() => undefined);
+    if (adminPool) {
+      await adminPool.query(
+        `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()`,
+        [dbName],
+      );
+      await adminPool.query(`DROP DATABASE IF EXISTS ${dbName}`);
+      await adminPool.end();
+    }
+  });
+
+  it('runs submit -> approve -> release across a 2-lane project and enforces exact version semantics', async () => {
+    const issueId = randomUUID();
+    await seedIssue({
+      id: issueId,
+      title: 'Check rebar cover at pier 2',
+      originLaneId: laneA,
+      ownerUserId: authorId,
+      draftVisibility: 'private',
+    });
+
+    // Recipient cannot see private draft before release.
+    const beforeRecipient = await api(recipientCookie, 'GET', `/api/projects/${projectId}/workflow/items`);
+    assert.equal(beforeRecipient.status, 200);
+    assert.equal((beforeRecipient.json as unknown as WorkflowOverview).items.length, 0);
+
+    // Author previews before approval -> blocked because gate requires check.
+    const previewBlocked = await api(authorCookie, 'POST', `/api/projects/${projectId}/releases/preview`, {
+      gateId: gateAB,
+      items: [{ kind: 'issue', id: issueId }],
+    });
+    assert.equal(previewBlocked.status, 200);
+    const pBlocked = previewBlocked.json as unknown as ReleasePreviewResult;
+    assert.equal(pBlocked.summary.releasableCount, 0);
+    assert.equal(pBlocked.summary.blockedCount, 1);
+    assert.equal(pBlocked.items[0]?.reason, 'invalid_state');
+
+    // Author submits for check.
+    const submitRes = await api(authorCookie, 'POST', `/api/projects/${projectId}/checking/submit`, {
+      items: [{ kind: 'issue', id: issueId }],
+    });
+    assert.equal(submitRes.status, 200);
+    const submitResults = submitRes.json.results as CheckingItemResult[];
+    assert.equal(submitResults[0]?.ok, true);
+    assert.equal(submitResults[0]?.checkingState, 'submitted');
+
+    // Checker approves.
+    const approveRes = await api(checkerCookie, 'POST', `/api/projects/${projectId}/checking/approve`, {
+      items: [{ kind: 'issue', id: issueId }],
+    });
+    assert.equal(approveRes.status, 200);
+    const approveResults = approveRes.json.results as CheckingItemResult[];
+    assert.equal(approveResults[0]?.ok, true);
+    assert.equal(approveResults[0]?.checkingState, 'approved');
+    assert.equal(approveResults[0]?.approvedRev, 1);
+
+    // Preview now reports releasable.
+    const previewReady = await api(authorCookie, 'POST', `/api/projects/${projectId}/releases/preview`, {
+      gateId: gateAB,
+      items: [{ kind: 'issue', id: issueId }],
+    });
+    assert.equal(previewReady.status, 200);
+    assert.equal((previewReady.json as unknown as ReleasePreviewResult).summary.releasableCount, 1);
+
+    // Author starts release batch.
+    const batchId = `batch_${randomUUID().replace(/-/g, '')}`;
+    const startRes = await api(authorCookie, 'POST', `/api/projects/${projectId}/releases`, {
+      batchId,
+      gateId: gateAB,
+      targetLaneIds: [laneB],
+      items: [{ kind: 'issue', id: issueId, expectedRev: 1 }],
+    });
+    assert.equal(startRes.status, 202);
+    await server.jobRunner.drain();
+
+    const batchRes = await api(authorCookie, 'GET', `/api/projects/${projectId}/releases/batches/${batchId}`);
+    assert.equal(batchRes.status, 200);
+    const batch = batchRes.json as unknown as ReleaseBatchView;
+    assert.equal(batch.status, 'completed');
+    assert.equal(batch.results.length, 1);
+    assert.equal(batch.results[0]?.ok, true);
+    assert.equal(batch.results[0]?.rev, 1);
+
+    // Recipient now sees exact v1.
+    const afterRecipient = await api(recipientCookie, 'GET', `/api/projects/${projectId}/workflow/items`);
+    assert.equal(afterRecipient.status, 200);
+    const recItems = (afterRecipient.json as unknown as WorkflowOverview).items;
+    assert.equal(recItems.length, 1);
+    assert.equal(recItems[0]?.id, issueId);
+    assert.equal(recItems[0]?.rev, 1);
+    assert.equal(recItems[0]?.title, 'Check rebar cover at pier 2');
+
+    // Exact version semantics: editing issue to v2 in laneA MUST NOT expose v2 to laneB!
+    const v2Record = {
+      id: issueId,
+      scopeId,
+      number: null,
+      title: 'DRAFT-CANARY-V2-UNRELEASED',
+      markupIds: [],
+      checked: false,
+      owner: { userId: authorId, partyId: null, groupId: null },
+      raisedBy: { userId: authorId, partyId: null, groupId: null },
+      createdAt: Date.now(),
+      modifiedAt: Date.now(),
+      rev: 2,
+      deleted: false,
+      versions: {},
+    };
+    await handle.pool.query(
+      `UPDATE issues SET rev = 2, title = $2, record_json = $3::jsonb, checking_state = 'draft' WHERE id = $1`,
+      [issueId, 'DRAFT-CANARY-V2-UNRELEASED', JSON.stringify(v2Record)],
+    );
+    await handle.pool.query(
+      `INSERT INTO item_versions (
+         item_kind, item_id, version_rev, project_id, scope_id, origin_lane_id,
+         author_user_id, record_json
+       ) VALUES ('issue', $1, 2, $2, $3, $4, $5, $6::jsonb)`,
+      [issueId, projectId, scopeId, laneA, authorId, JSON.stringify(v2Record)],
+    );
+    await handle.pool.query(
+      `INSERT INTO item_draft_access (item_kind, item_id, version_rev, subject_kind, subject_id)
+       VALUES ('issue', $1, 2, 'user', $2)`,
+      [issueId, authorId],
+    );
+
+    const recipientAfterEdit = await api(recipientCookie, 'GET', `/api/projects/${projectId}/workflow/items`);
+    assert.equal(recipientAfterEdit.status, 200);
+    const recAfterEditText = JSON.stringify(recipientAfterEdit.json);
+    assert.equal(recAfterEditText.includes('DRAFT-CANARY-V2-UNRELEASED'), false);
+    const recItem = (recipientAfterEdit.json as unknown as WorkflowOverview).items.find((i) => i.id === issueId);
+    assert.equal(recItem?.rev, 1);
+    assert.equal(recItem?.title, 'Check rebar cover at pier 2');
+
+    // Also verify via RLS reader role directly on item_versions.
+    const rlsRevs = await handle.db.transaction().execute(async (trx) => {
+      await readAsUser(trx, recipientId);
+      return trx
+        .selectFrom('item_versions')
+        .select('version_rev')
+        .where('item_kind', '=', 'issue')
+        .where('item_id', '=', issueId)
+        .execute();
+    });
+    assert.deepEqual(
+      rlsRevs.map((r) => r.version_rev),
+      [1],
+    );
+  });
+
+  it('keeps return notes strictly inside the originating lane with zero leak to other lanes', async () => {
+    const issueId = randomUUID();
+    const canaryNote = 'CANARY-RETURN-NOTE-INTERNAL-ONLY-8842';
+    await seedIssue({
+      id: issueId,
+      title: 'Clarify footing depth',
+      originLaneId: laneA,
+      ownerUserId: authorId,
+      draftVisibility: 'private',
+    });
+
+    await api(authorCookie, 'POST', `/api/projects/${projectId}/checking/submit`, {
+      items: [{ kind: 'issue', id: issueId }],
+    });
+
+    const retRes = await api(checkerCookie, 'POST', `/api/projects/${projectId}/checking/return`, {
+      items: [{ kind: 'issue', id: issueId }],
+      note: canaryNote,
+    });
+    assert.equal(retRes.status, 200);
+    assert.equal((retRes.json.results as CheckingItemResult[])[0]?.checkingState, 'returned');
+
+    // Author sees the return note.
+    const authorView = await api(authorCookie, 'GET', `/api/projects/${projectId}/workflow/items`);
+    const authorItem = (authorView.json as unknown as WorkflowOverview).items.find((i) => i.id === issueId);
+    assert.equal(authorItem?.checkingState, 'returned');
+    assert.equal(authorItem?.returnNote, canaryNote);
+
+    // Recipient in laneB sees NOTHING of this issue or its return note.
+    const recipientView = await api(recipientCookie, 'GET', `/api/projects/${projectId}/workflow/items`);
+    assert.equal(JSON.stringify(recipientView.json).includes(canaryNote), false);
+    assert.equal(JSON.stringify(recipientView.json).includes(issueId), false);
+  });
+
+  it('handles partial bulk release, idempotent retry without duplicate releases, and 409 batch_conflict', async () => {
+    const ok1 = randomUUID();
+    const ok2 = randomUUID();
+    const returnedOne = randomUUID();
+    await seedIssue({ id: ok1, title: 'Approved item 1', originLaneId: laneA, ownerUserId: authorId });
+    await seedIssue({ id: ok2, title: 'Approved item 2', originLaneId: laneA, ownerUserId: authorId });
+    await seedIssue({ id: returnedOne, title: 'Returned item 3', originLaneId: laneA, ownerUserId: authorId });
+
+    await api(authorCookie, 'POST', `/api/projects/${projectId}/checking/submit`, {
+      items: [
+        { kind: 'issue', id: ok1 },
+        { kind: 'issue', id: ok2 },
+        { kind: 'issue', id: returnedOne },
+      ],
+    });
+    await api(checkerCookie, 'POST', `/api/projects/${projectId}/checking/approve`, {
+      items: [
+        { kind: 'issue', id: ok1 },
+        { kind: 'issue', id: ok2 },
+      ],
+    });
+    await api(checkerCookie, 'POST', `/api/projects/${projectId}/checking/return`, {
+      items: [{ kind: 'issue', id: returnedOne }],
+      note: 'Needs dimension callout',
+    });
+
+    const batchId = `batch_partial_${randomUUID().replace(/-/g, '')}`;
+    const payload = {
+      batchId,
+      gateId: gateAB,
+      targetLaneIds: [laneB],
+      items: [
+        { kind: 'issue', id: ok1, expectedRev: 1 },
+        { kind: 'issue', id: returnedOne, expectedRev: 1 },
+        { kind: 'issue', id: ok2, expectedRev: 1 },
+      ],
+    };
+
+    const startRes = await api(authorCookie, 'POST', `/api/projects/${projectId}/releases`, payload);
+    assert.equal(startRes.status, 202);
+    await server.jobRunner.drain();
+
+    const batchRes = await api(authorCookie, 'GET', `/api/projects/${projectId}/releases/batches/${batchId}`);
+    assert.equal(batchRes.status, 200);
+    const batch = batchRes.json as unknown as ReleaseBatchView;
+    assert.equal(batch.status, 'completed');
+    assert.equal(batch.results.length, 3);
+    assert.equal(batch.results[0]?.ok, true);
+    assert.equal(batch.results[1]?.ok, false);
+    assert.equal(batch.results[1]?.error, 'invalid_state');
+    assert.equal(batch.results[2]?.ok, true);
+
+    // Idempotent retry: same batchId + same payload returns 200 with original results and no duplicate releases.
+    const replayRes = await api(authorCookie, 'POST', `/api/projects/${projectId}/releases`, payload);
+    assert.equal(replayRes.status, 200);
+    assert.deepEqual((replayRes.json as unknown as ReleaseBatchView).results, batch.results);
+
+    // Same batchId + different payload -> 409 batch_conflict.
+    const conflictRes = await api(authorCookie, 'POST', `/api/projects/${projectId}/releases`, {
+      ...payload,
+      items: [{ kind: 'issue', id: ok1, expectedRev: 1 }],
+    });
+    assert.equal(conflictRes.status, 409);
+    assert.equal(conflictRes.json.error, 'batch_conflict');
+
+    // Now re-submit + approve returnedOne and retryFailed with the same batchId -> only returnedOne is released!
+    await api(authorCookie, 'POST', `/api/projects/${projectId}/checking/submit`, {
+      items: [{ kind: 'issue', id: returnedOne }],
+    });
+    await api(checkerCookie, 'POST', `/api/projects/${projectId}/checking/approve`, {
+      items: [{ kind: 'issue', id: returnedOne }],
+    });
+
+    const retryRes = await api(authorCookie, 'POST', `/api/projects/${projectId}/releases`, {
+      ...payload,
+      retryFailed: true,
+    });
+    assert.equal(retryRes.status, 202);
+    await server.jobRunner.drain();
+
+    const afterRetry = await api(authorCookie, 'GET', `/api/projects/${projectId}/releases/batches/${batchId}`);
+    const retriedBatch = afterRetry.json as unknown as ReleaseBatchView;
+    assert.equal(retriedBatch.status, 'completed');
+    assert.equal(retriedBatch.results.every((r) => r.ok), true);
+
+    // Verify zero duplicate release rows for ok1, ok2, returnedOne.
+    const relCounts = await handle.pool.query<{ item_id: string; cnt: string }>(
+      `SELECT item_id, COUNT(*)::text AS cnt
+       FROM releases
+       WHERE batch_id = $1
+       GROUP BY item_id`,
+      [batchId],
+    );
+    const byId = new Map(relCounts.rows.map((r) => [r.item_id, Number(r.cnt)]));
+    assert.equal(byId.get(ok1), 1);
+    assert.equal(byId.get(ok2), 1);
+    assert.equal(byId.get(returnedOne), 1);
+  });
+
+  it('enforces anti-leak and authorization for non-members and cross-lane hidden drafts', async () => {
+    const secretDraftId = randomUUID();
+    const secretTitle = 'SECRET-LANE-A-CANARY-7731';
+    await seedIssue({
+      id: secretDraftId,
+      title: secretTitle,
+      originLaneId: laneA,
+      ownerUserId: authorId,
+      draftVisibility: 'private',
+    });
+
+    // Non-member receives uniform 404 across all endpoints.
+    assert.equal((await api(outsiderCookie, 'GET', `/api/projects/${projectId}/workflow/items`)).status, 404);
+    assert.equal(
+      (
+        await api(outsiderCookie, 'POST', `/api/projects/${projectId}/checking/submit`, {
+          items: [{ kind: 'issue', id: secretDraftId }],
+        })
+      ).status,
+      404,
+    );
+    assert.equal(
+      (
+        await api(outsiderCookie, 'POST', `/api/projects/${projectId}/releases/preview`, {
+          gateId: gateAB,
+          items: [{ kind: 'issue', id: secretDraftId }],
+        })
+      ).status,
+      404,
+    );
+
+    // Recipient in laneB attempting to preview or submit laneA's hidden draft gets uniform not_found with zero canary leak.
+    const previewRes = await api(recipientCookie, 'POST', `/api/projects/${projectId}/releases/preview`, {
+      gateId: gateAB,
+      items: [{ kind: 'issue', id: secretDraftId }],
+    });
+    assert.equal(previewRes.status, 200);
+    assert.equal(JSON.stringify(previewRes.json).includes(secretTitle), false);
+    assert.equal((previewRes.json as unknown as ReleasePreviewResult).items[0]?.reason, 'not_found');
+
+    const submitRes = await api(recipientCookie, 'POST', `/api/projects/${projectId}/checking/submit`, {
+      items: [{ kind: 'issue', id: secretDraftId }],
+    });
+    assert.equal(submitRes.status, 200);
+    assert.equal((submitRes.json.results as CheckingItemResult[])[0]?.error, 'not_found');
+  });
+});

@@ -18,6 +18,22 @@ import {
   type RegisterFilter,
 } from './projectRegister';
 import type { ProjectRegisterData, ProjectRegisterEntry } from './registerApi';
+import {
+  approveCheckingItems,
+  getWorkflowItems,
+  returnCheckingItems,
+  submitCheckingItems,
+  type WorkflowItemRef,
+  type WorkflowItemSummary,
+  type WorkflowOverview,
+} from './releaseApi';
+import { ReleasePreviewDialog } from './ReleasePreviewDialog';
+import {
+  canRunWorkflowAction,
+  checkingStateLabel,
+  offlineGuardMessage,
+  summarizeSelectionActions,
+} from './releaseWorkflow';
 import { isUnreachable, type ServerWorkspace } from './serverWorkspace';
 import { useServerWorkspace } from './useServerWorkspace';
 import './review.css';
@@ -82,25 +98,40 @@ export function ProjectRegisterPanel({
   const finishedUploads = uploaded[project.id] ?? 0;
 
   const [register, setRegister] = useState<ProjectRegisterData | null>(null);
+  const [workflow, setWorkflow] = useState<WorkflowOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [workflowError, setWorkflowError] = useState<string | null>(null);
+  const [workflowNotice, setWorkflowNotice] = useState<string | null>(null);
+  const [workflowBusy, setWorkflowBusy] = useState(false);
   const [exporting, setExporting] = useState<'xlsx' | 'pdf' | 'annotatedPdf' | null>(null);
   const [filter, setFilter] = useState<RegisterFilter>(EMPTY_REGISTER_FILTER);
   const [templateId, setTemplateId] = useState<string>(DEFAULT_TEMPLATE_OPTION);
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set());
+  const [returnTarget, setReturnTarget] = useState<WorkflowItemRef[] | null>(null);
+  const [returnNote, setReturnNote] = useState('');
+  const [releaseTargets, setReleaseTargets] = useState<WorkflowItemRef[] | null>(null);
   const reading = useRef(0);
 
   const load = useCallback(async () => {
     const read = ++reading.current;
     setLoading(true);
     try {
-      const next = await workspace.getProjectRegister(project.id);
+      const [next, nextWorkflow] = await Promise.all([
+        workspace.getProjectRegister(project.id),
+        getWorkflowItems(project.id, undefined, workspace.authenticatedFetch()).catch(() => null),
+      ]);
       if (read !== reading.current) return;
       setRegister(next);
+      setWorkflow(nextWorkflow);
       setError(null);
     } catch (err) {
       if (read !== reading.current) return;
-      if (err instanceof ServerClientError && (err.status === 403 || err.status === 404)) setRegister(null);
+      if (err instanceof ServerClientError && (err.status === 403 || err.status === 404)) {
+        setRegister(null);
+        setWorkflow(null);
+      }
       setError(describeRegisterError(err));
     } finally {
       if (read === reading.current) setLoading(false);
@@ -143,6 +174,113 @@ export function ProjectRegisterPanel({
     () => (templateId === DEFAULT_TEMPLATE_OPTION ? undefined : registerTemplates.find((t) => t.id === templateId)),
     [templateId, registerTemplates],
   );
+
+  const workflowByKey = useMemo(() => {
+    const map = new Map<string, WorkflowItemSummary>();
+    for (const item of workflow?.items ?? []) {
+      map.set(`${item.kind}:${item.id}`, item);
+    }
+    return map;
+  }, [workflow]);
+
+  const workflowForEntry = useCallback(
+    (entry: ProjectRegisterEntry): WorkflowItemSummary | null => {
+      if (entry.issueId) {
+        const issueItem = workflowByKey.get(`issue:${entry.issueId}`);
+        if (issueItem) return issueItem;
+      }
+      return workflowByKey.get(`markup:${entry.markupId}`) ?? null;
+    },
+    [workflowByKey],
+  );
+
+  const entryWorkflowKey = useCallback(
+    (entry: ProjectRegisterEntry): string => (entry.issueId ? `issue:${entry.issueId}` : `markup:${entry.markupId}`),
+    [],
+  );
+
+  const selectedWorkflowItems = useMemo(() => {
+    const out: WorkflowItemSummary[] = [];
+    for (const key of selectedKeys) {
+      const item = workflowByKey.get(key);
+      if (item) out.push(item);
+    }
+    return out;
+  }, [selectedKeys, workflowByKey]);
+
+  const selectionSummary = useMemo(() => summarizeSelectionActions(selectedWorkflowItems), [selectedWorkflowItems]);
+  const offlineNotice = offlineGuardMessage(!!offline);
+  const allFilteredSelected =
+    filtered.length > 0 && filtered.every((entry) => selectedKeys.has(entryWorkflowKey(entry)));
+
+  const toggleSelectEntry = (key: string) => {
+    setSelectedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const toggleSelectAllFiltered = () => {
+    setSelectedKeys((prev) => {
+      const next = new Set(prev);
+      if (allFilteredSelected) {
+        for (const entry of filtered) next.delete(entryWorkflowKey(entry));
+      } else {
+        for (const entry of filtered) next.add(entryWorkflowKey(entry));
+      }
+      return next;
+    });
+  };
+
+  const runCheckingAction = async (
+    action: 'submit' | 'approve' | 'return',
+    items: readonly WorkflowItemRef[],
+    note?: string,
+  ) => {
+    if (!canRunWorkflowAction(!!offline, items.length)) return;
+    setWorkflowBusy(true);
+    setWorkflowError(null);
+    setWorkflowNotice(null);
+    try {
+      const fetchImpl = workspace.authenticatedFetch();
+      const scopeId = workflow?.scopeId;
+      const res =
+        action === 'submit'
+          ? await submitCheckingItems(project.id, { ...(scopeId ? { scopeId } : {}), items }, fetchImpl)
+          : action === 'approve'
+            ? await approveCheckingItems(project.id, { ...(scopeId ? { scopeId } : {}), items }, fetchImpl)
+            : await returnCheckingItems(
+                project.id,
+                { ...(scopeId ? { scopeId } : {}), ...(note ? { note } : {}), items },
+                fetchImpl,
+              );
+      const okCount = res.results.filter((r) => r.ok).length;
+      const failCount = res.results.length - okCount;
+      if (failCount > 0 && okCount === 0) {
+        setWorkflowError(msg('Could not update {count, plural, one {# item} other {# items}}.', { count: failCount }));
+      } else if (failCount > 0) {
+        setWorkflowNotice(msg('{ok} updated, {failed} could not be updated.', { ok: okCount, failed: failCount }));
+      } else {
+        setWorkflowNotice(
+          action === 'submit'
+            ? msg('{count, plural, one {# item submitted for check} other {# items submitted for check}}.', { count: okCount })
+            : action === 'approve'
+              ? msg('{count, plural, one {# item approved} other {# items approved}}.', { count: okCount })
+              : msg('{count, plural, one {# item returned to author} other {# items returned to author}}.', { count: okCount }),
+        );
+      }
+      setReturnTarget(null);
+      setReturnNote('');
+      setSelectedKeys(new Set());
+      await load();
+    } catch (err) {
+      setWorkflowError(describeRegisterError(err));
+    } finally {
+      setWorkflowBusy(false);
+    }
+  };
 
   const handleExportXlsx = () => {
     if (!register) return;
@@ -349,6 +487,115 @@ export function ProjectRegisterPanel({
         )}
       </div>
 
+      {offlineNotice && (
+        <div className="release-offline-notice" role="status">
+          {offlineNotice}
+        </div>
+      )}
+
+      {workflow && (
+        <div className="release-workflow-bar" role="region" aria-label={msg('Checking and release actions')}>
+          <span className="connect-muted">
+            {selectedWorkflowItems.length > 0
+              ? msg('{count, plural, one {# selected} other {# selected}}', { count: selectedWorkflowItems.length })
+              : msg('Select items to submit, check, or release.')}
+          </span>
+          <div className="release-workflow-actions">
+            <button
+              type="button"
+              className="btn small"
+              disabled={workflowBusy || !canRunWorkflowAction(!!offline, selectionSummary.submittable.length)}
+              onClick={() =>
+                void runCheckingAction(
+                  'submit',
+                  selectionSummary.submittable.map((i) => ({ kind: i.kind, id: i.id })),
+                )
+              }
+            >
+              {msg('Submit for check')}
+            </button>
+            <button
+              type="button"
+              className="btn small"
+              disabled={workflowBusy || !canRunWorkflowAction(!!offline, selectionSummary.approvable.length)}
+              onClick={() =>
+                void runCheckingAction(
+                  'approve',
+                  selectionSummary.approvable.map((i) => ({ kind: i.kind, id: i.id })),
+                )
+              }
+            >
+              {msg('Approve')}
+            </button>
+            <button
+              type="button"
+              className="btn small"
+              disabled={workflowBusy || !canRunWorkflowAction(!!offline, selectionSummary.returnable.length)}
+              onClick={() => {
+                setReturnNote('');
+                setReturnTarget(selectionSummary.returnable.map((i) => ({ kind: i.kind, id: i.id })));
+              }}
+            >
+              {msg('Return to author')}
+            </button>
+            <button
+              type="button"
+              className="btn small primary"
+              disabled={
+                workflowBusy ||
+                !!offline ||
+                workflow.gates.length === 0 ||
+                selectedWorkflowItems.length === 0
+              }
+              onClick={() => setReleaseTargets(selectedWorkflowItems.map((i) => ({ kind: i.kind, id: i.id })))}
+            >
+              {msg('Release…')}
+            </button>
+            {selectedKeys.size > 0 && (
+              <button type="button" className="btn small" onClick={() => setSelectedKeys(new Set())}>
+                {msg('Clear selection')}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {returnTarget && (
+        <div className="release-return-box" role="region" aria-label={msg('Return note')}>
+          <label className="release-dialog-field">
+            <span>{msg('Return note (optional)')}</span>
+            <textarea
+              className="review-textarea"
+              rows={2}
+              value={returnNote}
+              placeholder={msg('Explain what needs to be revised before release…')}
+              onChange={(e) => setReturnNote(e.target.value)}
+            />
+          </label>
+          <div className="release-workflow-actions">
+            <button
+              type="button"
+              className="btn small primary"
+              disabled={workflowBusy || !!offline}
+              onClick={() => void runCheckingAction('return', returnTarget, returnNote)}
+            >
+              {msg('Confirm return')}
+            </button>
+            <button
+              type="button"
+              className="btn small"
+              disabled={workflowBusy}
+              onClick={() => {
+                setReturnTarget(null);
+                setReturnNote('');
+              }}
+            >
+              {msg('Cancel')}
+            </button>
+          </div>
+        </div>
+      )}
+
       {error && (
         <div className="connect-error" role="alert">
           {error}
@@ -357,6 +604,16 @@ export function ProjectRegisterPanel({
       {exportError && (
         <div className="connect-error" role="alert">
           {exportError}
+        </div>
+      )}
+      {workflowError && (
+        <div className="connect-error" role="alert">
+          {workflowError}
+        </div>
+      )}
+      {workflowNotice && (
+        <div className="release-workflow-notice" role="status">
+          {workflowNotice}
         </div>
       )}
 
@@ -373,8 +630,19 @@ export function ProjectRegisterPanel({
           <table className="server-register-table">
             <thead>
               <tr>
+                {workflow && (
+                  <th scope="col" className="release-select-col">
+                    <input
+                      type="checkbox"
+                      aria-label={msg('Select all visible items')}
+                      checked={allFilteredSelected}
+                      onChange={toggleSelectAllFiltered}
+                    />
+                  </th>
+                )}
                 <th scope="col">{msg('#')}</th>
                 <th scope="col">{msg('Status')}</th>
+                {workflow && <th scope="col">{msg('Checking')}</th>}
                 <th scope="col">{msg('Tick')}</th>
                 <th scope="col">{msg('Document')}</th>
                 <th scope="col">{msg('Rev')}</th>
@@ -394,12 +662,31 @@ export function ProjectRegisterPanel({
                 const statusLabel = registerStatusName(entry.statusId, register.statuses);
                 const closed = isClosedStatus(entry.statusId, register.statuses);
                 const latestReply = entry.replies.at(-1);
+                const wfKey = entryWorkflowKey(entry);
+                const wfItem = workflowForEntry(entry);
                 return (
                   <tr
                     key={entry.markupId}
                     className={closed ? 'server-register-row is-closed' : 'server-register-row'}
                     onClick={() => openEntry(entry)}
                   >
+                    {workflow && (
+                      <td
+                        className="release-select-col"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          aria-label={msg('Select item {label}', {
+                            label: entry.issueNumber !== null ? `#${entry.issueNumber}` : entry.markupId,
+                          })}
+                          checked={selectedKeys.has(wfKey)}
+                          onChange={() => toggleSelectEntry(wfKey)}
+                        />
+                      </td>
+                    )}
                     <td className="server-register-num">
                       <button
                         type="button"
@@ -416,6 +703,77 @@ export function ProjectRegisterPanel({
                     <td>
                       <span className="connect-pill">{statusLabel}</span>
                     </td>
+                    {workflow && (
+                      <td
+                        className="release-checking-cell"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                        }}
+                      >
+                        {wfItem ? (
+                          <div className="release-checking-wrap">
+                            <span
+                              className={`connect-pill release-state-${wfItem.checkingState}`}
+                              title={wfItem.returnNote ?? undefined}
+                            >
+                              {checkingStateLabel(wfItem.checkingState)}
+                            </span>
+                            {wfItem.checkingState === 'returned' && wfItem.returnNote && (
+                              <span className="release-return-note" title={wfItem.returnNote}>
+                                {wfItem.returnNote}
+                              </span>
+                            )}
+                            <span className="release-row-actions">
+                              {wfItem.actions.canSubmit && (
+                                <button
+                                  type="button"
+                                  className="link"
+                                  disabled={workflowBusy || !!offline}
+                                  onClick={() => void runCheckingAction('submit', [{ kind: wfItem.kind, id: wfItem.id }])}
+                                >
+                                  {msg('Submit')}
+                                </button>
+                              )}
+                              {wfItem.actions.canApprove && (
+                                <button
+                                  type="button"
+                                  className="link"
+                                  disabled={workflowBusy || !!offline}
+                                  onClick={() => void runCheckingAction('approve', [{ kind: wfItem.kind, id: wfItem.id }])}
+                                >
+                                  {msg('Approve')}
+                                </button>
+                              )}
+                              {wfItem.actions.canReturn && (
+                                <button
+                                  type="button"
+                                  className="link"
+                                  disabled={workflowBusy || !!offline}
+                                  onClick={() => {
+                                    setReturnNote('');
+                                    setReturnTarget([{ kind: wfItem.kind, id: wfItem.id }]);
+                                  }}
+                                >
+                                  {msg('Return')}
+                                </button>
+                              )}
+                              {wfItem.actions.canRelease && workflow.gates.length > 0 && (
+                                <button
+                                  type="button"
+                                  className="link"
+                                  disabled={workflowBusy || !!offline}
+                                  onClick={() => setReleaseTargets([{ kind: wfItem.kind, id: wfItem.id }])}
+                                >
+                                  {msg('Release')}
+                                </button>
+                              )}
+                            </span>
+                          </div>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                    )}
                     <td className="server-register-tick">{entry.checked ? '✓' : ''}</td>
                     <td className="server-register-doc" title={formatDocumentName(entry)}>
                       {formatDocumentName(entry)}
@@ -448,6 +806,22 @@ export function ProjectRegisterPanel({
             </tbody>
           </table>
         </div>
+      )}
+      {releaseTargets && workflow && (
+        <ReleasePreviewDialog
+          projectId={project.id}
+          scopeId={workflow.scopeId}
+          gates={workflow.gates}
+          lanes={workflow.lanes}
+          items={releaseTargets}
+          offline={!!offline}
+          fetchImpl={workspace.authenticatedFetch()}
+          onClose={() => setReleaseTargets(null)}
+          onReleased={() => {
+            setSelectedKeys(new Set());
+            void load();
+          }}
+        />
       )}
     </section>
   );

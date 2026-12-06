@@ -1007,3 +1007,135 @@
 .process-sample.is-seen {
   color: var(--text);
 }
+
+/* Checking and release workflow controls in the project register and preview dialog. */
+.release-workflow-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+.release-workflow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.release-offline-notice,
+.release-workflow-notice {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.release-return-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+.release-select-col {
+  inline-size: 28px;
+  text-align: center;
+}
+
+.release-checking-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+}
+
+.release-return-note {
+  max-inline-size: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--warn-text, var(--muted));
+}
+
+.release-row-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.release-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.release-dialog-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.release-dialog-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.release-dialog-targets {
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.release-dialog-targets legend {
+  font-size: 12px;
+  padding-inline: 4px;
+}
+
+.release-dialog-target-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.release-dialog-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block-end: 8px;
+}
+
+.release-dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--border);
+}
+
+.release-pill-ready,
+.release-state-approved,
+.release-state-released {
+  border-color: var(--accent);
+}
+
+.release-pill-blocked,
+.release-state-returned {
+  border-color: var(--warn-text, var(--border));
+}

@@ -36,6 +36,8 @@ import { InProcessJobRunner, registerPdfJobs, type JobRunner } from './pdfJob.ts
 import { OpPipeline, type OpPipelineHooks } from './pipeline.ts';
 import { registerProcessRoutes } from './processRoutes.ts';
 import { registerProjectRoutes } from './projectRoutes.ts';
+import { registerReleaseRoutes } from './releaseRoutes.ts';
+import { registerReleaseJobs } from './releaseStore.ts';
 import { registerReviewRoutes } from './reviewRoutes.ts';
 import { ReviewStore } from './reviewStore.ts';
 import { registerStaticWebApp } from './static.ts';
@@ -141,6 +143,7 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
       onError: (err, job) => logger.error({ err, jobId: job.id, jobName: job.name }, 'Background job failed'),
     });
   registerPdfJobs(jobRunner, { db, blobStore, logger });
+  registerReleaseJobs(jobRunner, { db, logger });
 
   const app = Fastify({
     loggerInstance: logger,
@@ -478,6 +481,7 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
       },
     });
     registerProcessRoutes(auth, db, config);
+    registerReleaseRoutes(auth, { db, config, jobRunner });
     registerDocumentRoutes(auth, { config, db, blobStore, pipeline });
   });
 
