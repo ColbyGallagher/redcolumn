@@ -58,6 +58,7 @@ function sendError(reply: FastifyReply, err: ProcessError): FastifyReply {
     error: err.code,
     ...(err.issues ? { issues: err.issues } : {}),
     ...(err.laneIds ? { laneIds: err.laneIds } : {}),
+    ...(err.gateIds ? { gateIds: err.gateIds } : {}),
   });
 }
 
@@ -118,11 +119,15 @@ export function registerProcessRoutes(app: FastifyInstance, db: Kysely<Database>
     return caller;
   }
 
-  app.get<{ Params: Params; Querystring: { scopeId?: string } }>('/api/projects/:projectId/process', async (request, reply) => {
+  app.get<{ Params: Params; Querystring: { scopeId?: string | string[] } }>('/api/projects/:projectId/process', async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
     const caller = await member(request, reply);
     if (!caller) return;
-    const scopeId = typeof request.query?.scopeId === 'string' && request.query.scopeId ? request.query.scopeId : undefined;
+    const rawScopeId = request.query?.scopeId;
+    if (Array.isArray(rawScopeId)) {
+      return reply.code(400).send({ error: 'invalid_request', reason: 'scopeId may only be given once' });
+    }
+    const scopeId = typeof rawScopeId === 'string' && rawScopeId ? rawScopeId : undefined;
     const loaded = await loadProcess(db, request.params.projectId, scopeId);
     if (!loaded) return reply.code(404).send({ error: 'not_found' });
     return reply.code(200).send(presentProcess(loaded, caller));
@@ -149,6 +154,7 @@ export function registerProcessRoutes(app: FastifyInstance, db: Kysely<Database>
   });
 
   app.put<{ Params: Params; Body: unknown }>('/api/projects/:projectId/process', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
     const caller = await admin(request, reply);
     if (!caller) return;
     const body = isRecord(request.body) ? request.body : {};
@@ -158,12 +164,15 @@ export function registerProcessRoutes(app: FastifyInstance, db: Kysely<Database>
     if (!scope.ok || !candidate.ok || !candidate.value || (base !== undefined && base !== null && typeof base !== 'string')) {
       return reply.code(400).send({ error: 'invalid_request', reason: !scope.ok ? scope.reason : !candidate.ok ? candidate.reason : 'Send settings or a preset' });
     }
+    if (candidate.value.kind === 'settings' && (typeof base !== 'string' || base.length === 0)) {
+      return reply.code(400).send({ error: 'invalid_request', reason: 'baseVersion is required when saving settings' });
+    }
     const saved = await saveProcess(db, {
       projectId: request.params.projectId,
       ...(scope.value === undefined ? {} : { scopeId: scope.value }),
       actorId: caller.userId,
       input: candidate.value,
-      ...(typeof base === 'string' ? { baseVersion: base } : {}),
+      ...(typeof base === 'string' && base.length > 0 ? { baseVersion: base } : {}),
     });
     if (!saved.ok) return sendError(reply, saved);
     return reply.code(200).send(saved.view);

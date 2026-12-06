@@ -106,7 +106,8 @@ export type ProcessIssueCode =
   | 'unknown_group'
   | 'unknown_party'
   | 'unknown_lane'
-  | 'member_without_side';
+  | 'member_without_side'
+  | 'widens_existing_shared_items';
 
 export interface ProcessIssue {
   severity: 'error' | 'warning';
@@ -738,6 +739,164 @@ export function partyVisibilityRows(
   process: ProcessConfig,
 ): { laneId: string; viewerPartyId: string; ownerPartyId: string }[] {
   return compilePartyVisibility(process, project);
+}
+
+export interface WidenedLane {
+  laneId: string;
+  laneName: string;
+  reason: 'members' | 'party_visibility' | 'both';
+}
+
+const memberRefKey = (m: LaneMemberRef): string => `${m.kind}\0${m.id}`;
+
+/**
+ * Existing sides whose change would expose items already shared within the side (`internal`
+ * access rows): adding people/firms/groups to the side, or widening its firm visibility matrix.
+ */
+export function widenedLanes(
+  projectId: string,
+  directory: ProcessDirectory,
+  identity: ScopeIdentity,
+  before: ProcessSettings,
+  after: ProcessSettings,
+): WidenedLane[] {
+  const beforeById = new Map(before.lanes.map((l) => [l.id, l]));
+  const beforeProject = projectConfigFor(projectId, directory, before);
+  const afterProject = projectConfigFor(projectId, directory, after);
+  const beforeProcess = processConfigFor(identity, before);
+  const afterProcess = processConfigFor(identity, after);
+  const beforeMatrix = compilePartyVisibility(beforeProcess, beforeProject);
+  const afterMatrix = compilePartyVisibility(afterProcess, afterProject);
+
+  const pairsByLane = (rows: readonly { laneId: string; viewerPartyId: string; ownerPartyId: string }[]): Map<string, Set<string>> => {
+    const map = new Map<string, Set<string>>();
+    for (const r of rows) {
+      let set = map.get(r.laneId);
+      if (!set) {
+        set = new Set();
+        map.set(r.laneId, set);
+      }
+      set.add(`${r.viewerPartyId}\0${r.ownerPartyId}`);
+    }
+    return map;
+  };
+  const beforePairs = pairsByLane(beforeMatrix);
+  const afterPairs = pairsByLane(afterMatrix);
+
+  const activeUsersInLane = (project: ProjectConfig, process: ProcessConfig, laneId: string): Set<string> => {
+    const out = new Set<string>();
+    for (const m of project.members) {
+      if (m.state === 'active' && memberLaneIds(m, process).includes(laneId)) out.add(m.userId);
+    }
+    return out;
+  };
+
+  const out: WidenedLane[] = [];
+  for (const afterLane of after.lanes) {
+    const beforeLane = beforeById.get(afterLane.id);
+    if (!beforeLane) continue;
+
+    const beforeKeys = new Set(beforeLane.members.map(memberRefKey));
+    const addedRef = afterLane.members.some((m) => !beforeKeys.has(memberRefKey(m)));
+    const beforeUsers = activeUsersInLane(beforeProject, beforeProcess, afterLane.id);
+    const afterUsers = activeUsersInLane(afterProject, afterProcess, afterLane.id);
+    const addedUser = [...afterUsers].some((u) => !beforeUsers.has(u));
+    const membersWidened = addedRef || addedUser;
+
+    const beforeMode = beforeLane.partyVisibility?.mode ?? 'open';
+    const afterMode = afterLane.partyVisibility?.mode ?? 'open';
+    const prevSet = beforePairs.get(afterLane.id) ?? new Set<string>();
+    const nextSet = afterPairs.get(afterLane.id) ?? new Set<string>();
+    const addedPair = [...nextSet].some((p) => !prevSet.has(p));
+    const partyWidened = addedPair || (beforeMode !== 'open' && afterMode === 'open');
+
+    if (membersWidened || partyWidened) {
+      out.push({
+        laneId: afterLane.id,
+        laneName: afterLane.name,
+        reason: membersWidened && partyWidened ? 'both' : membersWidened ? 'members' : 'party_visibility',
+      });
+    }
+  }
+  return out;
+}
+
+export interface ProcessAuditDiff {
+  membersChanged: { laneId: string; added: LaneMemberRef[]; removed: LaneMemberRef[] }[];
+  draftVisibilityChanged: string[];
+  partyVisibilityChanged: string[];
+  gatesAdded: string[];
+  gatesRemoved: string[];
+  actorAddedSelfToLane: boolean;
+}
+
+/** Structured summary of what changed between two process settings, for the audit stream. */
+export function processAuditDiff(
+  projectId: string,
+  directory: ProcessDirectory,
+  identity: ScopeIdentity,
+  before: ProcessSettings,
+  after: ProcessSettings,
+  actorId: string,
+): ProcessAuditDiff {
+  const beforeLanes = new Map(before.lanes.map((l) => [l.id, l]));
+  const afterLanes = new Map(after.lanes.map((l) => [l.id, l]));
+  const membersChanged: ProcessAuditDiff['membersChanged'] = [];
+  const draftVisibilityChanged: string[] = [];
+  const partyVisibilityChanged: string[] = [];
+
+  for (const afterLane of after.lanes) {
+    const beforeLane = beforeLanes.get(afterLane.id);
+    const prevMembers = beforeLane?.members ?? [];
+    const prevKeys = new Set(prevMembers.map(memberRefKey));
+    const nextKeys = new Set(afterLane.members.map(memberRefKey));
+    const added = afterLane.members.filter((m) => !prevKeys.has(memberRefKey(m)));
+    const removed = prevMembers.filter((m) => !nextKeys.has(memberRefKey(m)));
+    if (added.length > 0 || removed.length > 0) {
+      membersChanged.push({ laneId: afterLane.id, added, removed });
+    }
+    if (beforeLane) {
+      const prevDraft = beforeLane.defaultDraftVisibility ?? before.defaultDraftVisibility;
+      const nextDraft = afterLane.defaultDraftVisibility ?? after.defaultDraftVisibility;
+      if (beforeLane.defaultDraftVisibility !== afterLane.defaultDraftVisibility || prevDraft !== nextDraft) {
+        draftVisibilityChanged.push(afterLane.id);
+      }
+      const prevPv = JSON.stringify(canonical(beforeLane.partyVisibility ?? { mode: 'open' }));
+      const nextPv = JSON.stringify(canonical(afterLane.partyVisibility ?? { mode: 'open' }));
+      if (prevPv !== nextPv) {
+        partyVisibilityChanged.push(afterLane.id);
+      }
+    }
+  }
+  for (const beforeLane of before.lanes) {
+    if (!afterLanes.has(beforeLane.id) && beforeLane.members.length > 0) {
+      membersChanged.push({ laneId: beforeLane.id, added: [], removed: [...beforeLane.members] });
+    }
+  }
+
+  const beforeGateIds = new Set(before.gates.map((g) => g.id));
+  const afterGateIds = new Set(after.gates.map((g) => g.id));
+  const gatesAdded = after.gates.filter((g) => !beforeGateIds.has(g.id)).map((g) => g.id);
+  const gatesRemoved = before.gates.filter((g) => !afterGateIds.has(g.id)).map((g) => g.id);
+
+  const beforeProject = projectConfigFor(projectId, directory, before);
+  const afterProject = projectConfigFor(projectId, directory, after);
+  const beforeProcess = processConfigFor(identity, before);
+  const afterProcess = processConfigFor(identity, after);
+  const actorBefore = beforeProject.members.find((m) => m.userId === actorId);
+  const actorAfter = afterProject.members.find((m) => m.userId === actorId);
+  const beforeActorLanes = new Set(actorBefore ? memberLaneIds(actorBefore, beforeProcess) : []);
+  const afterActorLanes = actorAfter ? memberLaneIds(actorAfter, afterProcess) : [];
+  const actorAddedSelfToLane = afterActorLanes.some((id) => !beforeActorLanes.has(id));
+
+  return {
+    membersChanged,
+    draftVisibilityChanged,
+    partyVisibilityChanged,
+    gatesAdded,
+    gatesRemoved,
+    actorAddedSelfToLane,
+  };
 }
 
 // ---------------------------------------------------------------------------------------------

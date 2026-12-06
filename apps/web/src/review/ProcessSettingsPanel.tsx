@@ -33,6 +33,7 @@ import {
   itemKindLabel,
   movePerson,
   partyVisibilityLabel,
+  personSideMembership,
   powerLabel,
   powerOn,
   presetLabel,
@@ -56,6 +57,7 @@ import {
   sideName,
   sideNames,
   sideOfPerson,
+  sidePartyVisibilityMode,
 } from './processSettings';
 import './review.css';
 
@@ -272,26 +274,37 @@ export function ProcessSettingsPanel({ projectId, scopeId }: ProcessSettingsPane
             <>
               <h4>{msg('People')}</h4>
               <ul className="process-list">
-                {people.map((person) => (
-                  <li key={person.userId} className="process-person">
-                    <span>
-                      <strong>{person.name}</strong> <span className="connect-muted">{person.email}</span>
-                    </span>
-                    <select
-                      className="review-select"
-                      aria-label={msg('Side for {name}', { name: person.name })}
-                      value={sideOfPerson(draft, person)?.id ?? ''}
-                      onChange={(e) => edit((s) => movePerson(s, person.userId, e.target.value || null))}
-                    >
-                      <option value="">{msg('Not on a side')}</option>
-                      {draft.lanes.map((side) => (
-                        <option key={side.id} value={side.id}>
-                          {side.name}
-                        </option>
-                      ))}
-                    </select>
-                  </li>
-                ))}
+                {people.map((person) => {
+                  const membership = personSideMembership(draft, person);
+                  const inherited = membership.source === 'party' || membership.source === 'group';
+                  return (
+                    <li key={person.userId} className="process-person">
+                      <span>
+                        <strong>{person.name}</strong> <span className="connect-muted">{person.email}</span>
+                        {membership.source === 'party' && (
+                          <span className="connect-muted"> {msg('On this side through their firm')}</span>
+                        )}
+                        {membership.source === 'group' && (
+                          <span className="connect-muted"> {msg('On this side through a group')}</span>
+                        )}
+                      </span>
+                      <select
+                        className="review-select"
+                        aria-label={msg('Side for {name}', { name: person.name })}
+                        disabled={inherited}
+                        value={membership.side?.id ?? ''}
+                        onChange={(e) => edit((s) => movePerson(s, person.userId, e.target.value || null))}
+                      >
+                        <option value="">{msg('Not on a side')}</option>
+                        {draft.lanes.map((side) => (
+                          <option key={side.id} value={side.id}>
+                            {side.name}
+                          </option>
+                        ))}
+                      </select>
+                    </li>
+                  );
+                })}
               </ul>
             </>
           )}
@@ -380,7 +393,7 @@ export function ProcessSettingsPanel({ projectId, scopeId }: ProcessSettingsPane
 
             {view.directory.parties.length > 0 &&
               draft.lanes.map((side) => {
-                const mode = side.partyVisibility?.mode === 'separated' ? 'separated' : 'open';
+                const mode = sidePartyVisibilityMode(side);
                 const lead = side.partyVisibility?.leadPartyId ?? view.directory.parties[0]!.id;
                 return (
                   <div key={side.id} className="process-card">
@@ -390,12 +403,21 @@ export function ProcessSettingsPanel({ projectId, scopeId }: ProcessSettingsPane
                       <select
                         className="review-select"
                         value={mode}
-                        onChange={(e) => edit((s) => setSidePartyVisibility(s, side.id, e.target.value === 'separated' ? 'separated' : 'open', lead))}
+                        onChange={(e) => {
+                          const next = e.target.value;
+                          if (next === 'open' || next === 'separated') {
+                            edit((s) => setSidePartyVisibility(s, side.id, next, lead));
+                          }
+                        }}
                       >
                         <option value="open">{partyVisibilityLabel('open')}</option>
                         <option value="separated">{partyVisibilityLabel('separated')}</option>
+                        {mode === 'custom' && <option value="custom">{partyVisibilityLabel('custom')}</option>}
                       </select>
                     </label>
+                    {mode === 'custom' && (
+                      <p className="connect-muted">{msg('This side uses custom firm visibility rules. Choosing Open or Separated will replace them.')}</p>
+                    )}
                     {mode === 'separated' && (
                       <label className="connect-field">
                         <span>{msg('Lead firm')}</span>
@@ -477,7 +499,11 @@ export function ProcessSettingsPanel({ projectId, scopeId }: ProcessSettingsPane
               )}
             </div>
           )}
-          {saved && !changed && <p className="process-ok">{msg('Saved. The new rules apply from now on; work already made keeps the visibility it was made with.')}</p>}
+          {saved && !changed && (
+            <p className="process-ok">
+              {msg('Saved. Default draft visibility applies to new work; side membership and firm visibility also apply to items shared within a side.')}
+            </p>
+          )}
           <div className="process-actions">
             <button type="button" className="btn primary" disabled={!changed || blocked || saving || checking} onClick={() => void save()}>
               {saving ? msg('Saving…') : msg('Save changes')}

@@ -206,6 +206,8 @@ export function issueText(issue: ProcessIssue, nameOf: (id: string | undefined) 
       return msg('The closing rules name a side that is not there.');
     case 'member_without_side':
       return msg('{name} is on the project but not on any side, so they see nothing.', { name });
+    case 'widens_existing_shared_items':
+      return msg('Existing items shared within “{name}” will become visible to the added people or firms.', { name });
     default:
       return issue.message;
   }
@@ -220,6 +222,10 @@ export function saveFailureText(code: string, sideNames: readonly string[] = [])
       return sideNames.length > 0
         ? msg('You cannot remove {sides}: there is already work on it.', { sides: sideNames.join(', ') })
         : msg('You cannot remove a side that already has work on it.');
+    case 'gate_in_use':
+      return msg('You cannot remove a route that has already been used to send items.');
+    case 'session_not_open':
+      return msg('This session is no longer open, so its process cannot be changed.');
     case 'forbidden':
       return msg('Only project admins can change the review process.');
     case 'not_found':
@@ -239,6 +245,29 @@ export function sideName(settings: ProcessSettings, laneId: string): string {
   return settings.lanes.find((l) => l.id === laneId)?.name ?? msg('Unknown side');
 }
 
+export type SideMembershipSource = 'none' | 'user' | 'party' | 'group';
+
+/**
+ * The side a person is on and how they are on it. Firm or group membership is inherited and
+ * cannot be changed by moving the individual user reference alone.
+ */
+export function personSideMembership(
+  settings: ProcessSettings,
+  person: ProcessPerson,
+): { side: Side | undefined; source: SideMembershipSource } {
+  if (person.partyId !== null) {
+    const byParty = settings.lanes.find((lane) => lane.members.some((m) => m.kind === 'party' && m.id === person.partyId));
+    if (byParty) return { side: byParty, source: 'party' };
+  }
+  if (person.groupIds.length > 0) {
+    const byGroup = settings.lanes.find((lane) => lane.members.some((m) => m.kind === 'group' && person.groupIds.includes(m.id)));
+    if (byGroup) return { side: byGroup, source: 'group' };
+  }
+  const byUser = settings.lanes.find((lane) => lane.members.some((m) => m.kind === 'user' && m.id === person.userId));
+  if (byUser) return { side: byUser, source: 'user' };
+  return { side: undefined, source: 'none' };
+}
+
 /** The first side a person is on, whether named themselves or through their firm or a group. */
 export function sideOfPerson(settings: ProcessSettings, person: ProcessPerson): Side | undefined {
   return settings.lanes.find((lane) =>
@@ -249,6 +278,10 @@ export function sideOfPerson(settings: ProcessSettings, person: ProcessPerson): 
         (m.kind === 'group' && person.groupIds.includes(m.id)),
     ),
   );
+}
+
+export function sidePartyVisibilityMode(side: Side): 'open' | 'separated' | 'custom' {
+  return side.partyVisibility?.mode ?? 'open';
 }
 
 export function draftVisibilityOf(settings: ProcessSettings, side: Side): DraftVisibility {
@@ -345,8 +378,14 @@ export function setSideDraftVisibility(settings: ProcessSettings, laneId: string
   return withLane(settings, laneId, (l) => ({ ...l, defaultDraftVisibility: visibility }));
 }
 
-/** Open or separated; separated needs the firm that sees everything on the side. */
-export function setSidePartyVisibility(settings: ProcessSettings, laneId: string, mode: 'open' | 'separated', leadPartyId: string | null): ProcessSettings {
+/** Open or separated; separated needs the firm that sees everything on the side. Custom is preserved as-is. */
+export function setSidePartyVisibility(
+  settings: ProcessSettings,
+  laneId: string,
+  mode: 'open' | 'separated' | 'custom',
+  leadPartyId: string | null,
+): ProcessSettings {
+  if (mode === 'custom') return settings;
   return withLane(settings, laneId, (l) => {
     const { partyVisibility: _old, ...rest } = l;
     return mode === 'open' ? rest : { ...rest, partyVisibility: { mode: 'separated', leadPartyId } };

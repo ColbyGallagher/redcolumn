@@ -9,6 +9,7 @@ import {
   hasCloser,
   issueText,
   movePerson,
+  personSideMembership,
   powerOn,
   presetLabel,
   removeRoute,
@@ -26,6 +27,7 @@ import {
   setSideDraftVisibility,
   setSidePartyVisibility,
   sideOfPerson,
+  sidePartyVisibilityMode,
 } from './processSettings.ts';
 
 const person = (userId: string, extra: Partial<ProcessPerson> = {}): ProcessPerson => ({
@@ -93,8 +95,14 @@ describe('problems', () => {
   it('explains a save the server refused, naming the sides that have work on them', () => {
     assert.equal(saveFailureText('lane_in_use', ['Firm', 'Certifier']), 'You cannot remove Firm, Certifier: there is already work on it.');
     assert.equal(saveFailureText('lane_in_use'), 'You cannot remove a side that already has work on it.');
+    assert.match(saveFailureText('gate_in_use'), /route/);
+    assert.match(saveFailureText('session_not_open'), /no longer open/);
     assert.match(saveFailureText('stale_settings'), /Someone else changed the process/);
     assert.equal(saveFailureText('http_500'), 'Request failed (http_500).');
+    assert.match(
+      issueText({ severity: 'warning', code: 'widens_existing_shared_items', message: 'x', targetId: 'firm' }, nameOf),
+      /Existing items shared within “Firm”/,
+    );
   });
 });
 
@@ -146,7 +154,45 @@ describe('sides and people', () => {
   it('separates the firms on a side, and opens them again', () => {
     const sep = setSidePartyVisibility(twoSides(), 'firm', 'separated', 'p-lead');
     assert.deepEqual(sep.lanes[1]!.partyVisibility, { mode: 'separated', leadPartyId: 'p-lead' });
+    assert.equal(sidePartyVisibilityMode(sep.lanes[1]!), 'separated');
     assert.equal('partyVisibility' in setSidePartyVisibility(sep, 'firm', 'open', null).lanes[1]!, false);
+    assert.equal(sidePartyVisibilityMode(twoSides().lanes[1]!), 'open');
+  });
+
+  it('detects when a person inherits their side from a firm or group', () => {
+    const base = twoSides();
+    const withGroup: ProcessSettings = {
+      ...base,
+      lanes: base.lanes.map((l) => (l.id === 'client' ? { ...l, members: [...l.members, { kind: 'group', id: 'g-reviewers' }] } : l)),
+    };
+    const direct = personSideMembership(withGroup, person('rey'));
+    assert.equal(direct.side?.id, 'client');
+    assert.equal(direct.source, 'user');
+
+    const viaParty = personSideMembership(withGroup, person('lee', { partyId: 'p-lead' }));
+    assert.equal(viaParty.side?.id, 'firm');
+    assert.equal(viaParty.source, 'party');
+
+    const viaGroup = personSideMembership(withGroup, person('sam', { groupIds: ['g-reviewers'] }));
+    assert.equal(viaGroup.side?.id, 'client');
+    assert.equal(viaGroup.source, 'group');
+
+    const none = personSideMembership(withGroup, person('nobody'));
+    assert.equal(none.side, undefined);
+    assert.equal(none.source, 'none');
+  });
+
+  it('preserves custom firm visibility unless explicitly replaced with open or separated', () => {
+    const customPv = { mode: 'custom' as const, pairs: [{ viewerPartyId: 'p-lead', ownerPartyId: 'p-sub' }] };
+    const s: ProcessSettings = {
+      ...twoSides(),
+      lanes: twoSides().lanes.map((l) => (l.id === 'firm' ? { ...l, partyVisibility: customPv } : l)),
+    };
+    assert.equal(sidePartyVisibilityMode(s.lanes[1]!), 'custom');
+    const kept = setSidePartyVisibility(s, 'firm', 'custom', null);
+    assert.deepEqual(kept.lanes[1]!.partyVisibility, customPv);
+    const opened = setSidePartyVisibility(s, 'firm', 'open', null);
+    assert.equal(sidePartyVisibilityMode(opened.lanes[1]!), 'open');
   });
 });
 

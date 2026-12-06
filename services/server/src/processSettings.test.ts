@@ -8,10 +8,12 @@ import {
   derivedSettings,
   detectPreset,
   parseProcessSettings,
+  processAuditDiff,
   processConfigFor,
   redactSettingsFor,
   settingsVersion,
   validateProcessSettings,
+  widenedLanes,
   type ProcessDirectory,
   type ProcessIssue,
   type ProcessPerson,
@@ -463,5 +465,79 @@ describe('"view as"', () => {
     assert.deepEqual(buildViewAsPreview('proj-1', dir, identity, s, { laneId: 'nope' }), { error: 'unknown_lane' });
     assert.deepEqual(buildViewAsPreview('proj-1', dir, identity, s, { partyId: 'nope' }), { error: 'unknown_party' });
     assert.deepEqual(buildViewAsPreview('proj-1', dir, identity, s, { userId: 'nope' }), { error: 'unknown_member' });
+  });
+});
+
+describe('widening detection and audit diff', () => {
+  it('flags lanes whose membership or party visibility widens, and ignores narrowing', () => {
+    const dir = directory([
+      ADA,
+      person('u-lead', 'Lee Lead', 'reviewer', { partyId: 'p-lead' }),
+      person('u-sub', 'Sam Sub', 'reviewer', { partyId: 'p-sub' }),
+      REY,
+    ]);
+    const base = buildPreset('two_sides', oneSide(dir), dir, counter());
+    const before: ProcessSettings = {
+      ...base,
+      lanes: base.lanes.map((l) =>
+        l.name === 'Firm'
+          ? { ...l, members: [user('u-lead'), user('u-sub')], partyVisibility: { mode: 'separated', leadPartyId: 'p-lead' } }
+          : { ...l, members: [user(REY.userId)] },
+      ),
+    };
+    const firmId = laneNamed(before, 'Firm').id;
+    const clientId = laneNamed(before, 'Client').id;
+
+    // Loosening separated -> open on Firm and adding Ada to Client.
+    const after: ProcessSettings = {
+      ...before,
+      lanes: before.lanes.map((l) =>
+        l.id === firmId
+          ? { id: l.id, name: l.name, members: l.members }
+          : { ...l, members: [...l.members, user(ADA.userId)] },
+      ),
+    };
+    const widened = widenedLanes('proj-1', dir, identity, before, after);
+    assert.deepEqual(
+      widened.map((w) => [w.laneId, w.reason]).sort(),
+      [
+        [clientId, 'members'],
+        [firmId, 'party_visibility'],
+      ].sort(),
+    );
+
+    // Narrowing (removing a member or going open -> separated) is not flagged.
+    assert.deepEqual(widenedLanes('proj-1', dir, identity, after, before), []);
+  });
+
+  it('produces structured audit diffs including actorAddedSelfToLane', () => {
+    const dir = directory();
+    const before = twoSides(dir);
+    const clientId = laneNamed(before, 'Client').id;
+    const firmId = laneNamed(before, 'Firm').id;
+    const removedGate = before.gates[0]!;
+    const after: ProcessSettings = {
+      ...before,
+      lanes: before.lanes.map((l) =>
+        l.id === clientId
+          ? { ...l, members: [...l.members, user(ADA.userId)], defaultDraftVisibility: 'lane' as const }
+          : { ...l, partyVisibility: { mode: 'separated' as const, leadPartyId: 'p-lead' } },
+      ),
+      gates: [
+        ...before.gates.slice(1),
+        { id: 'g-new', name: 'New route', fromLaneId: clientId, toLaneIds: [firmId], itemKinds: ['comment'], requiresCheck: false },
+      ],
+    };
+
+    const diffAsAda = processAuditDiff('proj-1', dir, identity, before, after, ADA.userId);
+    assert.deepEqual(diffAsAda.membersChanged, [{ laneId: clientId, added: [user(ADA.userId)], removed: [] }]);
+    assert.deepEqual(diffAsAda.draftVisibilityChanged, [clientId]);
+    assert.deepEqual(diffAsAda.partyVisibilityChanged, [firmId]);
+    assert.deepEqual(diffAsAda.gatesAdded, ['g-new']);
+    assert.deepEqual(diffAsAda.gatesRemoved, [removedGate.id]);
+    assert.equal(diffAsAda.actorAddedSelfToLane, true);
+
+    const diffAsRey = processAuditDiff('proj-1', dir, identity, before, after, REY.userId);
+    assert.equal(diffAsRey.actorAddedSelfToLane, false);
   });
 });

@@ -24985,6 +24985,14 @@ msgid "Nothing leaves this side."
 msgstr ""
 
 #: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "On this side through a group"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "On this side through their firm"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
 msgid "Only project admins can change the review process. You can see how it is set up."
 msgstr ""
 
@@ -25009,7 +25017,7 @@ msgid "Save changes"
 msgstr ""
 
 #: apps/web/src/review/ProcessSettingsPanel.tsx
-msgid "Saved. The new rules apply from now on; work already made keeps the visibility it was made with."
+msgid "Saved. Default draft visibility applies to new work; side membership and firm visibility also apply to items shared within a side."
 msgstr ""
 
 #: apps/web/src/review/ProcessSettingsPanel.tsx
@@ -25054,6 +25062,10 @@ msgstr ""
 
 #: apps/web/src/review/ProcessSettingsPanel.tsx
 msgid "This session sits inside a review. It can narrow the review’s process but never widen it."
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "This side uses custom firm visibility rules. Choosing Open or Separated will replace them."
 msgstr ""
 
 #: apps/web/src/review/ProcessSettingsPanel.tsx
@@ -25945,6 +25957,10 @@ msgid "Everyone works together. Comments are shared with the whole team as they 
 msgstr ""
 
 #: apps/web/src/review/processSettings.ts
+msgid "Existing items shared within “{name}” will become visible to the added people or firms."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
 msgid "Firm and client (2 sides)"
 msgstr ""
 
@@ -26073,6 +26089,10 @@ msgid "There must be at least one side."
 msgstr ""
 
 #: apps/web/src/review/processSettings.ts
+msgid "This session is no longer open, so its process cannot be changed."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
 msgid "This session’s review could not be found."
 msgstr ""
 
@@ -26090,6 +26110,10 @@ msgstr ""
 
 #: apps/web/src/review/processSettings.ts
 msgid "Whoever the comment is assigned to"
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "You cannot remove a route that has already been used to send items."
 msgstr ""
 
 #: apps/web/src/review/processSettings.ts

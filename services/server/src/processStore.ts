@@ -11,11 +11,13 @@ import {
   derivedSettings,
   detectPreset,
   partyVisibilityRows,
+  processAuditDiff,
   processConfigFor,
   projectConfigFor,
   redactSettingsFor,
   settingsVersion,
   validateProcessSettings,
+  widenedLanes,
   type Perspective,
   type ProcessDirectory,
   type ProcessIssue,
@@ -30,8 +32,9 @@ import {
 /*
  * Reads and writes one scope's process in the lane, route and scope rows. A save is one
  * transaction under the project lock: it is validated against what is stored, then applied.
- * Nothing it writes touches an item, an item's audience rows, or a release, so a setting applies
- * to what is made after it and never opens a draft that was private when it was written.
+ * Nothing it writes touches an item, an item's audience rows, or a release, so default draft
+ * visibility applies only to new work, while side membership and firm visibility also govern
+ * existing items already shared within a side (`internal` access rows) at read time.
  */
 
 type Db = Kysely<Database> | Transaction<Database>;
@@ -39,10 +42,20 @@ type Db = Kysely<Database> | Transaction<Database>;
 export type ProcessError = {
   ok: false;
   status: 400 | 403 | 404 | 409;
-  code: 'not_found' | 'forbidden' | 'invalid_process' | 'stale_settings' | 'lane_in_use' | 'invalid_request';
+  code:
+    | 'not_found'
+    | 'forbidden'
+    | 'invalid_process'
+    | 'stale_settings'
+    | 'lane_in_use'
+    | 'gate_in_use'
+    | 'session_not_open'
+    | 'invalid_request';
   issues?: ProcessIssue[];
   /** For `lane_in_use`: the sides that have work on them and so cannot be removed. */
   laneIds?: string[];
+  /** For `gate_in_use`: the routes that have releases recorded on them and so cannot be removed. */
+  gateIds?: string[];
 };
 
 /** Who may change a project's process. The project role is the only grant the server stores. */
@@ -267,7 +280,7 @@ export async function loadProcess(db: Db, projectId: string, scopeId?: string): 
   let parentReview: ProcessConfig | undefined;
   if (scope.parent_review_id) {
     const parent = await findScope(db, projectId, scope.parent_review_id);
-    if (parent) parentReview = processConfigFor(identityOf(parent), await loadSettings(db, parent));
+    if (parent && parent.kind === 'review') parentReview = processConfigFor(identityOf(parent), await loadSettings(db, parent));
   }
   return {
     projectId,
@@ -300,13 +313,103 @@ export async function callerOf(db: Db, projectId: string, userId: string): Promi
 }
 
 export function validateLoaded(loaded: LoadedProcess, settings: ProcessSettings): ProcessReport {
-  return validateProcessSettings({
+  const report = validateProcessSettings({
     projectId: loaded.projectId,
     directory: loaded.directory,
     identity: loaded.scope,
     settings,
     ...(loaded.parentReview ? { parentReview: loaded.parentReview } : {}),
   });
+  if (
+    loaded.scope.kind === 'session' &&
+    loaded.scope.parentReviewId !== null &&
+    !loaded.parentReview &&
+    !report.issues.some((i) => i.code === 'missing_parent_review')
+  ) {
+    const missing: ProcessIssue = {
+      severity: 'error',
+      code: 'missing_parent_review',
+      message: `Parent review "${loaded.scope.parentReviewId}" is needed to check this session`,
+      targetId: loaded.scope.parentReviewId,
+    };
+    return { ok: false, issues: [missing, ...report.issues] };
+  }
+  return report;
+}
+
+function mergeReport(base: ProcessReport, extra: readonly ProcessIssue[]): ProcessReport {
+  if (extra.length === 0) return base;
+  const all = [...base.issues, ...extra];
+  const ordered = [...all.filter((i) => i.severity === 'error'), ...all.filter((i) => i.severity === 'warning')];
+  return { ok: ordered.every((i) => i.severity !== 'error'), issues: ordered };
+}
+
+/** Checks that narrowing a review scope does not leave any child session wider than its parent. */
+async function childSessionIssues(db: Db, loaded: LoadedProcess, candidate: ProcessSettings): Promise<ProcessIssue[]> {
+  if (loaded.scope.kind !== 'review') return [];
+  const children = await db
+    .selectFrom('scopes')
+    .select(SCOPE_COLUMNS)
+    .where('project_id', '=', loaded.projectId)
+    .where('kind', '=', 'session')
+    .where('parent_review_id', '=', loaded.scope.id)
+    .orderBy('created_at', 'asc')
+    .orderBy('id', 'asc')
+    .execute();
+  if (children.length === 0) return [];
+  const candidateParent = processConfigFor(loaded.scope, candidate);
+  const issues: ProcessIssue[] = [];
+  for (const child of children) {
+    const childSettings = await loadSettings(db, child);
+    const report = validateProcessSettings({
+      projectId: loaded.projectId,
+      directory: loaded.directory,
+      identity: identityOf(child),
+      settings: childSettings,
+      parentReview: candidateParent,
+    });
+    for (const issue of report.issues) {
+      if (issue.severity === 'error' && issue.code.startsWith('session_')) {
+        issues.push({
+          severity: 'error',
+          code: issue.code,
+          message: `Session "${child.name}": ${issue.message}`,
+          targetId: issue.targetId ?? child.id,
+        });
+      }
+    }
+  }
+  return issues;
+}
+
+/** Warns when adding members or loosening firm visibility on a side that already has `internal` items. */
+async function wideningWarnings(db: Db, loaded: LoadedProcess, candidate: ProcessSettings): Promise<ProcessIssue[]> {
+  const widened = widenedLanes(loaded.projectId, loaded.directory, loaded.scope, loaded.settings, candidate);
+  if (widened.length === 0) return [];
+  const rows = await db
+    .selectFrom('item_access')
+    .select('lane_id')
+    .distinct()
+    .where('lane_id', 'in', widened.map((w) => w.laneId))
+    .where('kind', '=', 'internal')
+    .execute();
+  const hasInternal = new Set(rows.map((r) => r.lane_id));
+  const warnings: ProcessIssue[] = [];
+  for (const w of widened) {
+    if (!hasInternal.has(w.laneId)) continue;
+    warnings.push({
+      severity: 'warning',
+      code: 'widens_existing_shared_items',
+      targetId: w.laneId,
+      message:
+        w.reason === 'party_visibility'
+          ? `Widening firm visibility on "${w.laneName}" will expose existing items shared within this side`
+          : w.reason === 'members'
+            ? `Adding members to "${w.laneName}" will expose existing items shared within this side`
+            : `Widening membership and firm visibility on "${w.laneName}" will expose existing items shared within this side`,
+    });
+  }
+  return warnings;
 }
 
 export interface ProcessView {
@@ -346,8 +449,8 @@ export function presentProcess(loaded: LoadedProcess, caller: Caller): ProcessVi
           )
           .map((l) => l.id),
   );
-  const version = settingsVersion(loaded.settings);
   const settings = canEdit ? loaded.settings : redactSettingsFor(loaded.settings, callerLanes);
+  const version = settingsVersion(settings);
   return {
     projectId: loaded.projectId,
     scopeId: loaded.scope.id,
@@ -393,7 +496,12 @@ export async function checkCandidate(
   if (!loaded) return { ok: false, status: 404, code: 'not_found' };
   if (!canManageProcess(caller.role)) return { ok: false, status: 403, code: 'forbidden' };
   const settings = candidateSettings(loaded, input);
-  return { ok: true, settings, report: validateLoaded(loaded, settings) };
+  const base = validateLoaded(loaded, settings);
+  const [childIssues, widening] = await Promise.all([
+    childSessionIssues(db, loaded, settings),
+    wideningWarnings(db, loaded, settings),
+  ]);
+  return { ok: true, settings, report: mergeReport(base, [...childIssues, ...widening]) };
 }
 
 /** The "view as" preview of a candidate (or the stored settings), for people who may edit the process. */
@@ -409,6 +517,10 @@ export async function previewViewAs(
   if (!loaded) return { ok: false, status: 404, code: 'not_found' };
   if (!canManageProcess(caller.role)) return { ok: false, status: 403, code: 'forbidden' };
   const settings = input ? candidateSettings(loaded, input) : loaded.settings;
+  if (input) {
+    const report = validateLoaded(loaded, settings);
+    if (!report.ok) return { ok: false, status: 400, code: 'invalid_request' };
+  }
   const preview = buildViewAsPreview(loaded.projectId, loaded.directory, loaded.scope, settings, perspective);
   if ('error' in preview) return { ok: false, status: 400, code: 'invalid_request' };
   return { ok: true, preview };
@@ -417,7 +529,9 @@ export async function previewViewAs(
 /** The sides among `laneIds` that have work on them: items, releases, access rows or takeoff records. */
 async function lanesInUse(trx: Transaction<Database>, laneIds: readonly string[]): Promise<string[]> {
   if (laneIds.length === 0) return [];
-  const ids = [...laneIds];
+  const ids = [...laneIds].sort();
+  // Lock the lane rows FOR UPDATE so concurrent inserts holding FOR KEY SHARE commit first.
+  await trx.selectFrom('lanes').select('id').where('id', 'in', ids).orderBy('id', 'asc').forUpdate().execute();
   const result = await sql<{ lane_id: string }>`
     SELECT DISTINCT lane_id FROM (
       SELECT origin_lane_id AS lane_id FROM issues WHERE origin_lane_id = ANY(${ids}::text[])
@@ -442,25 +556,42 @@ async function lanesInUse(trx: Transaction<Database>, laneIds: readonly string[]
   return result.rows.map((r) => r.lane_id);
 }
 
+/** The routes among `gateIds` that have release history recorded against them. */
+async function gatesInUse(trx: Transaction<Database>, gateIds: readonly string[]): Promise<string[]> {
+  if (gateIds.length === 0) return [];
+  const ids = [...gateIds].sort();
+  await trx.selectFrom('gates').select('id').where('id', 'in', ids).orderBy('id', 'asc').forUpdate().execute();
+  const rows = await trx
+    .selectFrom('releases')
+    .select('gate_id')
+    .distinct()
+    .where('gate_id', 'in', ids)
+    .execute();
+  return rows.map((r) => r.gate_id).filter((id): id is string => id !== null);
+}
+
 export interface SaveRequest {
   projectId: string;
   scopeId?: string;
   actorId: string;
   input: CandidateInput;
-  /** The version the editor was showing. A save made from an older one is refused. */
+  /** The version the editor was showing. Required for settings saves; a save made from an older one is refused. */
   baseVersion?: string;
 }
 
 /**
  * Validates and stores a scope's process. Refused, with nothing written, when the caller is not
  * an admin, the settings were changed since the caller read them, the validator finds an error,
- * or a side that has work on it would be removed.
+ * a session is not open, or a side or route that has work on it would be removed.
  */
 export async function saveProcess(
   db: Kysely<Database>,
   request: SaveRequest,
   newId: () => string = randomUUID,
 ): Promise<{ ok: true; view: ProcessView } | ProcessError> {
+  if (request.input.kind === 'settings' && (!request.baseVersion || request.baseVersion.length === 0)) {
+    return { ok: false, status: 400, code: 'invalid_request' };
+  }
   const now = new Date();
   return db.transaction().execute(async (trx): Promise<{ ok: true; view: ProcessView } | ProcessError> => {
     const project = await lockProject(trx, request.projectId);
@@ -471,18 +602,28 @@ export async function saveProcess(
 
     const loaded = await loadProcess(trx, request.projectId, request.scopeId);
     if (!loaded) return { ok: false, status: 404, code: 'not_found' };
+    if (loaded.scope.kind === 'session' && loaded.scope.sessionState !== 'open') {
+      return { ok: false, status: 409, code: 'session_not_open' };
+    }
     if (request.baseVersion !== undefined && request.baseVersion !== settingsVersion(loaded.settings)) {
       return { ok: false, status: 409, code: 'stale_settings' };
     }
 
     const candidate = candidateSettings(loaded, request.input);
-    const report = validateLoaded(loaded, candidate);
+    const baseReport = validateLoaded(loaded, candidate);
+    const childIssues = await childSessionIssues(trx, loaded, candidate);
+    const report = mergeReport(baseReport, childIssues);
     if (!report.ok) return { ok: false, status: 400, code: 'invalid_process', issues: report.issues };
 
     const keptLaneIds = new Set(candidate.lanes.map((l) => l.id));
     const removedLaneIds = loaded.settings.lanes.map((l) => l.id).filter((id) => !keptLaneIds.has(id));
     const inUse = await lanesInUse(trx, removedLaneIds);
     if (inUse.length > 0) return { ok: false, status: 409, code: 'lane_in_use', laneIds: inUse };
+
+    const keptGateIds = new Set(candidate.gates.map((g) => g.id));
+    const removedGateIds = loaded.settings.gates.map((g) => g.id).filter((id) => !keptGateIds.has(id));
+    const usedGates = await gatesInUse(trx, removedGateIds);
+    if (usedGates.length > 0) return { ok: false, status: 409, code: 'gate_in_use', gateIds: usedGates };
 
     const knownLanes = new Set(loaded.settings.lanes.map((l) => l.id));
     const knownGates = new Set(loaded.settings.gates.map((g) => g.id));
@@ -654,6 +795,7 @@ async function recordProcessUpdated(
     .where('id', '=', loaded.projectId)
     .returning('seq')
     .executeTakeFirstOrThrow();
+  const diff = processAuditDiff(loaded.projectId, loaded.directory, loaded.scope, loaded.settings, next, actorId);
   const payload = {
     type: 'process.updated',
     scopeId: loaded.scope.id,
@@ -662,6 +804,7 @@ async function recordProcessUpdated(
     routes: next.gates.length,
     before: settingsVersion(loaded.settings),
     after: settingsVersion(next),
+    ...diff,
   };
   await trx
     .insertInto('events')
