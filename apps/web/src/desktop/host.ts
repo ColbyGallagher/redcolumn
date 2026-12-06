@@ -260,7 +260,14 @@ export interface ExcelLiveOptions {
   hideKey?: boolean;
   /** Write every text cell as text, never as the number or date Excel would read it as. */
   text?: boolean;
-  validations?: { col: number; type: 'list' | 'date' | 'number'; formula?: string }[];
+  /**
+   * `refuse` takes nothing typed and `prompt` shows its message when a cell is selected; both are absent
+   * in desktop apps from before edit hints. `rows`: runs of sheet rows (1-based, inclusive), every row
+   * under the header when left out.
+   */
+  validations?: { col: number; type: 'list' | 'date' | 'number' | 'refuse' | 'prompt'; formula?: string; rows?: [number, number][]; message?: string; title?: string }[];
+  /** Shaded blocks of the main sheet, by sheet row and column (1-based, inclusive). With them, the table's old shading and checks are cleared first. */
+  shading?: { kind: 'locked' | 'lockedHead' | 'openHead'; rows: [number, number]; cols: [number, number] }[];
   /** Extra sheets to make very hidden. */
   hidden?: string[];
   /** A column of the main sheet whose cells link to their markups (1-based), and each data row's address ('' for none). */

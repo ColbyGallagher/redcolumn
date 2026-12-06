@@ -127,7 +127,8 @@ export function planFill(book: ReadWorkbook, e: RegisterExport): FillPlan {
         return value && c.row >= 0 && c.col >= 0 && c.row < head ? [{ row: c.row + 1, col: c.col + 1, value }] : [];
       }),
       hidden: { name: hidden!.name, table: hidden!.table.map((row) => [...row]) },
-      validations: (visible!.validations ?? []).map((v) => (v.kind === 'list' ? { col: c0 + v.column + 1, type: 'list' as const, formula: `=${v.source}` } : { col: c0 + v.column + 1, type: v.kind })),
+      // A register has no edit hints: only the column's own check.
+      validations: (visible!.validations ?? []).flatMap((v): ExcelFill['validations'] => (v.kind === 'list' ? [{ col: c0 + v.column + 1, type: 'list' as const, formula: `=${v.source}` }] : v.kind === 'date' || v.kind === 'number' ? [{ col: c0 + v.column + 1, type: v.kind }] : [])),
       dates: table.columns.flatMap((c, i) => (c.edit === 'editable' && c.kind === 'date' ? [c0 + i + 1] : [])),
       ...(extras.linkCol >= 0 && extras.links.some(Boolean) ? { links: { col: c0 + extras.linkCol + 1, urls: extras.links.map((u) => u ?? '') } } : {}),
     },

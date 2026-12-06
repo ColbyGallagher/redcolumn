@@ -143,7 +143,20 @@ test('liveOptions carries the stamp and the dropdowns for the open workbook', as
   assert.equal(o.hideKey, true);
   assert.equal(o.text, true);
   assert.deepEqual(o.hidden, [HIDDEN_SHEET]);
-  assert.deepEqual(o.validations, [{ col: AT.status + 1, type: 'list', formula: "='_redcolumn'!$I$4:$I$5" }, { col: AT.due + 1, type: 'date' }]);
+  // The columns' own checks, and ID refusing what is typed (it comes from redcolumn).
+  assert.deepEqual(
+    o.validations?.filter((v) => v.type !== 'prompt'),
+    [
+      { col: AT.seq + 1, type: 'refuse', rows: [[2, 4]], message: 'ID comes from redcolumn. Change it there.' },
+      { col: AT.status + 1, type: 'list', formula: "='_redcolumn'!$I$4:$I$5" },
+      { col: AT.due + 1, type: 'date' },
+    ],
+  );
+  // Every header says, when selected, whether what is typed under it goes to redcolumn.
+  assert.deepEqual(
+    o.validations?.filter((v) => v.type === 'prompt').map((v) => [v.col, v.rows, v.title]),
+    [AT.seq, AT.comment, AT.status, AT.due, AT.reply].map((c) => [c + 1, [[1, 1]], c === AT.seq ? 'From redcolumn' : 'Goes to redcolumn']),
+  );
   assert.equal(liveOptions(plan.sheets[0]!, undefined).stamp, undefined);
   assert.equal(o.links, undefined);
 });
@@ -246,4 +259,45 @@ test('a column added to the table moves the person\u2019s columns along: the old
   assert.deepEqual(plan.layout, { oldCols: WIDTH, deleteRows: [], keptRows: 3 });
   assert.equal(plan.upToDate, false);
   assert.equal(plan.sheets[0]!.table[0]!.length, WIDTH + 1);
+});
+
+test('edit hints: grey cells that refuse typing, green headers for what goes to redcolumn', async () => {
+  const plan = await cycle({ kind: 'none' }, doc());
+  const visible = plan.sheets[0]!;
+  const shade = (kind: string) => visible.shading!.filter((s) => s.kind === kind).map((s) => [s.rows, s.cols]);
+  assert.deepEqual(shade('lockedHead'), [[[0, 0], [AT.seq, AT.seq]]]);
+  assert.deepEqual(shade('openHead'), [AT.comment, AT.status, AT.due, AT.reply].map((c) => [[0, 0], [c, c]]));
+  assert.deepEqual(shade('locked'), [[[1, 3], [AT.seq, AT.seq]]]);
+});
+
+test('someone else\u2019s markup: only its status, checkmark and replies are open; a reply row is closed; a document that cannot change closes them all', async () => {
+  const table = doc();
+  table.rows[0] = { ...table.rows[0]!, readOnly: 'author' };
+  table.rows[1] = { ...table.rows[1]!, locked: true };
+  const visible = (await cycle({ kind: 'none' }, table)).sheets[0]!;
+  const refused = (col: number) => visible.validations!.filter((v) => v.column === col && v.kind === 'refuse').map((v) => [v.rows, v.message]);
+  assert.deepEqual(refused(AT.comment), [
+    [[[1, 1]], 'This markup is someone else\u2019s: here you can change its Status, Checkmark and replies, not its Comments.'],
+    [[[2, 2]], 'This row is a reply. Answer in the New reply column of its comment\u2019s row.'],
+  ]);
+  // Status is open on someone else's markup, so only the reply row refuses; its dropdown covers the rest.
+  assert.deepEqual(refused(AT.status).map(([rows]) => rows), [[[2, 2]]]);
+  assert.deepEqual(visible.validations!.filter((v) => v.column === AT.status && v.kind === 'list').map((v) => v.rows), [[[1, 1], [3, 3]]]);
+  // The open reply column takes an answer on someone else's markup.
+  assert.deepEqual(refused(AT.reply).map(([rows]) => rows), [[[2, 2]]]);
+  const shut = doc();
+  shut.rows.forEach((r, i) => (shut.rows[i] = { ...r, readOnly: 'document' }));
+  const closed = (await cycle({ kind: 'none' }, shut)).sheets[0]!;
+  assert.deepEqual(closed.validations!.filter((v) => v.column === AT.status && v.kind === 'refuse').map((v) => v.rows), [[[1, 3]]]);
+  assert.equal(closed.validations!.some((v) => v.kind === 'list'), false);
+});
+
+test('liveOptions carries the shading and the checks\u2019 rows as sheet rows', async () => {
+  const table = doc();
+  table.rows[1] = { ...table.rows[1]!, readOnly: 'author' };
+  const plan = await cycle({ kind: 'none' }, table);
+  const o = liveOptions(plan.sheets[0]!, undefined);
+  assert.deepEqual(o.shading?.find((s) => s.kind === 'locked' && s.cols[0] === AT.comment + 1), { kind: 'locked', rows: [3, 3], cols: [AT.comment + 1, AT.comment + 1] });
+  // Due is not open on someone else's markup: its date check skips that row.
+  assert.deepEqual(o.validations?.find((v) => v.type === 'date')?.rows, [[2, 2], [4, 4]]);
 });

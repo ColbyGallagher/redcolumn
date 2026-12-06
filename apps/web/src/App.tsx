@@ -7557,9 +7557,23 @@ export function App() {
     if (!syncColumns || !isTwoWay(sheetSync.link)) return null;
     const all = new Map(listColumns(columnSet.columns).map((c) => [c.key, c]));
     const columns = syncColumns.flatMap((k) => all.get(k) ?? []);
-    return toSyncTable(withThreads(buildRows(markups.filter((m) => m.type !== 'space'), cellContext, {}, null), cellContext), columns, { statuses: columnSet.statuses, replyColumns: [replyColumn(NEW_REPLY, NEW_REPLY_LABEL)] });
+    const table = toSyncTable(withThreads(buildRows(markups.filter((m) => m.type !== 'space'), cellContext, {}, null), cellContext), columns, { statuses: columnSet.statuses, replyColumns: [replyColumn(NEW_REPLY, NEW_REPLY_LABEL)] });
+    // The sheet shows which cells are taken back: none in a document that cannot be changed, and only
+    // the status, checkmark and replies of someone else's markup.
+    const store = activeOpen?.store;
+    if (!store) return table;
+    const byId = new Map(markups.map((m) => [m.id, m]));
+    return {
+      ...table,
+      rows: table.rows.map((r) => {
+        if (r.locked) return r;
+        const m = byId.get(r.key);
+        if (store.readOnly) return { ...r, readOnly: 'document' as const };
+        return m && !store.mayEdit(m) ? { ...r, readOnly: 'author' as const } : r;
+      }),
+    };
     // The context is rebuilt every render; these are what it depends on.
-  }, [sheetSync.link, syncColumns, markups, scaleOf, sheets, columnSet]);
+  }, [sheetSync.link, syncColumns, markups, scaleOf, sheets, columnSet, activeOpen?.store]);
   /** The Quantities sheet: the Quantity Summary by Item over every measurement, as a second sheet of the synced workbook. */
   const quantitiesSheet = async () => {
     const { buildReport, reportPageLabel } = await import('./takeoff/reports');
