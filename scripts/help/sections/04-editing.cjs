@@ -78,7 +78,7 @@ module.exports = async function (h) {
   await h.shot('properties-panel', { around: ['.panel.left'], pad: 0 });
 
   // Right-click menu.
-  const cc = await h.at(...P(51, 40));
+  const cc = await h.at(...P(9.6, 40));
   await page.mouse.click(cc.x, cc.y, { button: 'right' });
   await h.wait(300);
   await h.shot('markup-menu', { around: ['[role=menu]'], pad: 12 });
