@@ -824,3 +824,186 @@
 .review-import-summary p {
   margin: 0;
 }
+
+/* Review process settings (Project > Process) */
+.process-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.process-fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.process-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.process-section h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.process-section h4 {
+  margin: 8px 0 0;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.process-section p {
+  margin: 0;
+}
+
+.process-presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 8px;
+}
+
+.process-preset {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  cursor: pointer;
+}
+
+.process-preset.is-active {
+  border-color: var(--accent);
+}
+
+.process-preset input {
+  align-self: flex-start;
+}
+
+.process-preset-title {
+  font-weight: 600;
+}
+
+.process-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.process-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.process-person {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.process-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.process-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.process-new-route {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.process-advanced > summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.process-advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-block-start: 8px;
+}
+
+.process-status {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  position: sticky;
+  inset-block-end: 0;
+  padding-block: 8px;
+  background: var(--panel);
+}
+
+.process-banner {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-inline-start-width: 4px;
+  border-radius: 6px;
+}
+
+.process-banner ul {
+  margin: 4px 0 0;
+  padding-inline-start: 20px;
+}
+
+.process-banner.is-error {
+  border-color: var(--danger-text);
+}
+
+.process-banner.is-warning {
+  border-color: var(--warn-text);
+}
+
+.process-ok {
+  margin: 0;
+  color: var(--muted);
+}
+
+.process-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.process-viewas ul {
+  margin: 4px 0;
+  padding-inline-start: 20px;
+}
+
+.process-sample {
+  color: var(--muted);
+}
+
+.process-sample.is-seen {
+  color: var(--text);
+}

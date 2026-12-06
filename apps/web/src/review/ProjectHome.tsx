@@ -8,6 +8,7 @@ import '../connect/connect.css';
 import type { RegisterTemplate } from '../sheetsync/register';
 import type { RevisionTarget } from './documentsApi';
 import type { OpenLocalDocument } from './localImport';
+import { ProcessSettingsPanel } from './ProcessSettingsPanel';
 import { ProjectDocumentsPanel } from './ProjectDocumentsPanel';
 import { ProjectMembersPanel, projectRoleLabel } from './ProjectMembersPanel';
 import { ProjectRegisterPanel } from './ProjectRegisterPanel';
@@ -40,7 +41,7 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
   const { list, listing, listError, offline } = useServerWorkspace(workspace);
   const [membersOpen, setMembersOpen] = useState(false);
   const [accessError, setAccessError] = useState<string | null>(null);
-  const [section, setSection] = useState<'documents' | 'register'>('documents');
+  const [section, setSection] = useState<'documents' | 'register' | 'process'>('documents');
   const found = list?.projects.find((p) => p.id === projectId);
   // A server admin is listed projects they are not on; those have no documents or member pages.
   const project = found?.role ? found : null;
@@ -126,8 +127,22 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
             >
               {msg('Register')}
             </button>
+            <button
+              type="button"
+              role="tab"
+              className={section === 'process' ? 'server-project-tab is-active' : 'server-project-tab'}
+              aria-selected={section === 'process'}
+              onClick={() => setSection('process')}
+            >
+              {msg('Process')}
+            </button>
           </div>
-          {section === 'register' ? (
+          {section === 'process' ? (
+            <section className="server-view-section">
+              <h2>{msg('Review process')}</h2>
+              <ProcessSettingsPanel key={project.id} projectId={project.id} />
+            </section>
+          ) : section === 'register' ? (
             <section className="server-view-section">
               <h2>{msg('Comment register')}</h2>
               <ProjectRegisterPanel

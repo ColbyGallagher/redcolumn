@@ -34,6 +34,7 @@ import { createLogger } from './logger.ts';
 import type { NotificationSink } from './notifications.ts';
 import { InProcessJobRunner, registerPdfJobs, type JobRunner } from './pdfJob.ts';
 import { OpPipeline, type OpPipelineHooks } from './pipeline.ts';
+import { registerProcessRoutes } from './processRoutes.ts';
 import { registerProjectRoutes } from './projectRoutes.ts';
 import { registerReviewRoutes } from './reviewRoutes.ts';
 import { ReviewStore } from './reviewStore.ts';
@@ -476,6 +477,7 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
         ws.revalidateAccess().catch((err: unknown) => logger.warn({ err }, 'Failed to re-check document access'));
       },
     });
+    registerProcessRoutes(auth, db, config);
     registerDocumentRoutes(auth, { config, db, blobStore, pipeline });
   });
 

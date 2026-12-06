@@ -1158,7 +1158,7 @@ msgstr "In rechten Bereich verschieben"
 msgid "Multiply…"
 msgstr "Vervielfachen…"
 
-#: apps/web/src/App.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/InlineName.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/model3d/Model3dPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/InlineName.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/model3d/Model3dPanel.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
 msgid "Name"
 msgstr "Name"
 
@@ -1950,7 +1950,7 @@ msgstr "Teilen fehlgeschlagen: {value}"
 msgid "Sheets"
 msgstr "Blätter"
 
-#: apps/web/src/App.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SemanticComparePanel.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/model3d/Model3dPanel.tsx
+#: apps/web/src/App.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SemanticComparePanel.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/model3d/Model3dPanel.tsx apps/web/src/review/ProcessSettingsPanel.tsx
 msgid "Show"
 msgstr "Einblenden"
 
@@ -2491,7 +2491,7 @@ msgstr "redcolumn {latest} wird im Hintergrund heruntergeladen ({value} %). Das 
 msgid "redcolumn {latest} is ready to install. You have {current}.\n\nRestart now to update? Your documents and markups are kept."
 msgstr "redcolumn {latest} ist zur Installation bereit. Sie haben {current}.\n\nJetzt neu starten, um zu aktualisieren? Ihre Dokumente und Markierungen bleiben erhalten."
 
-#: apps/web/src/App.tsx
+#: apps/web/src/App.tsx apps/web/src/review/ProcessSettingsPanel.tsx
 msgid "reply"
 msgstr "Antwort"
 
@@ -4084,7 +4084,7 @@ msgstr "Das angepasste Bild"
 msgid "The picture now"
 msgstr "Das Bild jetzt"
 
-#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/PublishDialog.tsx
+#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/review/ProcessSettingsPanel.tsx
 msgid "Working…"
 msgstr "Wird bearbeitet…"
 
@@ -4520,7 +4520,7 @@ msgstr "Entfernen"
 msgid "Remove variable {name}"
 msgstr "Variable {name} entfernen"
 
-#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/sessions/AccessEditor.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/model3d/Model3dPanel.tsx
+#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/sessions/AccessEditor.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/model3d/Model3dPanel.tsx apps/web/src/review/ProcessSettingsPanel.tsx
 msgid "Remove {name}"
 msgstr "{name} entfernen"
 
@@ -5914,7 +5914,7 @@ msgstr "{count, plural, one {# Antwort} other {# Antworten}}"
 msgid "{open} open, {closed} closed on {count, plural, one {# sheet} other {# sheets}}"
 msgstr "{open} offen, {closed} geschlossen auf {count, plural, one {# Blatt} other {# Blättern}}"
 
-#: apps/web/src/components/ColorMenu.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CountSymbolSelect.tsx apps/web/src/components/LineStyleSelect.tsx apps/web/src/components/PropertiesPanel.tsx
+#: apps/web/src/components/ColorMenu.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CountSymbolSelect.tsx apps/web/src/components/LineStyleSelect.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/review/processSettings.ts
 msgid "Custom"
 msgstr "Benutzerdefiniert"
 
@@ -7274,7 +7274,7 @@ msgstr "Kette: {names}{value}"
 msgid "Check revocation"
 msgstr "Widerruf prüfen"
 
-#: apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/connect/AccountSecurityPanel.tsx
+#: apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/review/ProcessSettingsPanel.tsx
 msgid "Checking…"
 msgstr "Wird geprüft…"
 
@@ -11952,7 +11952,7 @@ msgstr "Wort hinzufügen"
 msgid "Add the ones in a backup file to this device"
 msgstr "Die Einträge einer Sicherungsdatei zu diesem Gerät hinzufügen"
 
-#: apps/web/src/components/PreferencesDialog.tsx
+#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/review/ProcessSettingsPanel.tsx
 msgid "Advanced"
 msgstr "Erweitert"
 
@@ -13732,7 +13732,7 @@ msgstr "Wird ausgecheckt"
 msgid "Choose folder…"
 msgstr "Ordner auswählen…"
 
-#: apps/web/src/components/ProjectsPanel.tsx apps/web/src/model3d/Issues.tsx
+#: apps/web/src/components/ProjectsPanel.tsx apps/web/src/model3d/Issues.tsx apps/web/src/review/processSettings.ts
 msgid "Comments"
 msgstr "Kommentare"
 
@@ -14532,7 +14532,7 @@ msgstr "Horizontal spiegeln (links nach rechts)"
 msgid "Flip vertical (top to bottom)"
 msgstr "Vertikal spiegeln (oben nach unten)"
 
-#: apps/web/src/components/PropertiesPanel.tsx
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/review/ProcessSettingsPanel.tsx
 msgid "From"
 msgstr "Von"
 
@@ -14848,7 +14848,7 @@ msgstr "Die Form oder das eigene Symbol, das an jedem gezählten Element platzie
 msgid "The two roof planes meeting at the line, as rise per 12 (square eaves corner)"
 msgstr "Die beiden Dachflächen, die an der Linie zusammentreffen, als Steigung pro 12 (rechtwinklige Traufecke)"
 
-#: apps/web/src/components/PropertiesPanel.tsx
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/review/ProcessSettingsPanel.tsx
 msgid "To"
 msgstr "Bis"
 
@@ -15964,7 +15964,7 @@ msgstr "PDF/A"
 msgid "Pin the ribbon open"
 msgstr "Menüband geöffnet anheften"
 
-#: apps/web/src/components/Ribbon.tsx
+#: apps/web/src/components/Ribbon.tsx apps/web/src/review/ProjectHome.tsx
 msgid "Process"
 msgstr "Verarbeiten"
 
@@ -16596,7 +16596,7 @@ msgstr "Geschützte Kopie speichern…"
 msgid "Saves a protected copy of {name} (AES-256). The copy on this device is not changed."
 msgstr "Speichert eine geschützte Kopie von {name} (AES-256). Die Kopie auf diesem Gerät wird nicht geändert."
 
-#: apps/web/src/components/SecurityDialog.tsx
+#: apps/web/src/components/SecurityDialog.tsx apps/web/src/review/ProcessSettingsPanel.tsx
 msgid "Saving…"
 msgstr "Wird gespeichert…"
 
@@ -19096,7 +19096,7 @@ msgstr "Alle, mit Entscheidungen"
 msgid "An AI client made these through the local assistant. Nothing counts towards the takeoff until you approve it: drawn ones are dashed and left out of quantities until then. Check each against its source."
 msgstr "Ein KI-Client hat diese über den lokalen Assistenten erstellt. Nichts zählt zur Mengenermittlung, bis Sie es genehmigen: Gezeichnete sind bis dahin gestrichelt und nicht in den Mengen. Prüfen Sie jede anhand ihrer Quelle."
 
-#: apps/web/src/components/TakeoffReview.tsx
+#: apps/web/src/components/TakeoffReview.tsx apps/web/src/review/processSettings.ts
 msgid "Approve"
 msgstr "Genehmigen"
 
@@ -20414,7 +20414,7 @@ msgstr "Name der neuen Gruppe"
 msgid "No access"
 msgstr "Kein Zugriff"
 
-#: apps/web/src/components/sessions/AccessEditor.tsx
+#: apps/web/src/components/sessions/AccessEditor.tsx apps/web/src/review/ProcessSettingsPanel.tsx
 msgid "People"
 msgstr "Personen"
 
@@ -22138,7 +22138,7 @@ msgstr ""
 msgid "An account with this email already exists. Sign in to accept the invitation."
 msgstr ""
 
-#: apps/web/src/connect/authErrors.ts apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/ServerViewArea.tsx apps/web/src/review/serverText.ts
+#: apps/web/src/connect/authErrors.ts apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/ServerViewArea.tsx apps/web/src/review/serverText.ts
 msgid "Could not reach the server. Check your connection and try again."
 msgstr ""
 
@@ -22158,7 +22158,7 @@ msgstr ""
 msgid "Please enter your display name."
 msgstr ""
 
-#: apps/web/src/connect/authErrors.ts apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/serverText.ts
+#: apps/web/src/connect/authErrors.ts apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/processSettings.ts apps/web/src/review/serverText.ts
 msgid "Request failed ({code})."
 msgstr ""
 
@@ -25064,12 +25064,288 @@ msgstr ""
 msgid "To make it again, set it again on the markup."
 msgstr ""
 
-#: apps/web/src/review/InboxPanel.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/ServerViewArea.tsx
+#: apps/web/src/review/InboxPanel.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/ServerViewArea.tsx
 msgid "Try again"
 msgstr ""
 
 #: apps/web/src/review/OfflineNotice.tsx
 msgid "Offline. Showing the copy saved on this device on {when}. It may be out of date, and changes to projects wait until the server can be reached."
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "A comment can be reworded and sent again while it is open"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "A draft {what} on {side}: hidden"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "A draft {what} on {side}: seen"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "A made-up example"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "A side is a group of people who see each other’s drafts. Nobody sees another side’s drafts."
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "A {what} sent from {side}: hidden"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "A {what} sent from {side}: seen"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Add a route"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Add a side"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Can be closed by {names}"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Can send"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Checked by {names}"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Checking required before anything leaves"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Closing"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Discard changes"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Drafts"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Drafts are, unless a side says otherwise"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Drafts on this side are"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Firms on {name}"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Firms see"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "How is this project reviewed?"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Lead firm"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Load their version"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Loading the review process…"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Named checkers (anyone with checking rights on the sending side may also check)"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "New side"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "No problems found."
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Nobody on the project could close a comment."
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Not on a side"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Nothing arrives from another side."
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Nothing leaves this side."
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "On this side through a group"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "On this side through their firm"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Only project admins can change the review process. You can see how it is set up."
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Person: {name}"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Receives"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Remove this route"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Routes between sides"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Save changes"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Saved. Default draft visibility applies to new work; side membership and firm visibility also apply to items shared within a side."
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "See what a side or a person would see and be able to do. This uses made-up comments, never the project’s own."
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Sent by {names}"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Side for {name}"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Side: {name}"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Sides"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Someone who replied cannot close it."
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Someone who replied to a comment cannot close it"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "That cannot be shown until the problems above are fixed."
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "There are no routes. With one side, nothing needs to cross."
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Things only leave a side along a route. Choose what may pass along each one, and whether it is checked first."
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "This session sits inside a review. It can narrow the review’s process but never widen it."
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "This side uses custom firm visibility rules. Choosing Open or Separated will replace them."
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Ticking a comment off closes it"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "View as"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "View the process as"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "What a checker may do on {route}"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "What a checker on the receiving side may do"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "What passes along {route}"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Who can close a comment?"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Who checks {route}"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Your changes no longer match one of the three starting points."
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "comment"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "{count, plural, one {# problem to fix before saving} other {# problems to fix before saving}}"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "{count, plural, one {# thing to look at} other {# things to look at}}"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "{name}: sees every draft made on this side"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "{name}: sees no drafts"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "{name}: sees only their own drafts, and those they check"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "{route}: {kinds}"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "{route}: {kinds}, checked first"
 msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
@@ -25152,7 +25428,7 @@ msgstr ""
 msgid "Opening…"
 msgstr ""
 
-#: apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx
+#: apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/processSettings.ts
 msgid "Project not found or you no longer have access."
 msgstr ""
 
@@ -25246,6 +25522,10 @@ msgstr ""
 
 #: apps/web/src/review/ProjectHome.tsx
 msgid "Register"
+msgstr ""
+
+#: apps/web/src/review/ProjectHome.tsx
+msgid "Review process"
 msgstr ""
 
 #: apps/web/src/review/ProjectHome.tsx
@@ -25472,7 +25752,7 @@ msgstr ""
 msgid "Register for {name}"
 msgstr ""
 
-#: apps/web/src/review/ProjectRegisterPanel.tsx
+#: apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/processSettings.ts
 msgid "Responses"
 msgstr ""
 
@@ -25794,6 +26074,278 @@ msgstr ""
 
 #: apps/web/src/review/openRevision.ts
 msgid "This document is open in too many windows. Changes made in this one are only kept until it closes."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "A client, a firm and an independent certifier, with a check before comments leave a side."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "A firm on a side is not on this project."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "A group on a side is not on this project."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "A named firm"
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "A named group"
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "A named person"
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "A project admin"
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "A route cannot go from a side back to itself."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "A route points at a side that is not there."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "A session cannot add people who are not in its review."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "A session cannot add routes that its review does not have."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "A session cannot give checkers more than its review does."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "A session cannot let firms see more than its review lets them."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "A session cannot open documents that its review keeps closed."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "A session cannot share drafts that its review keeps private."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "A session cannot skip a check that its review requires."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Anyone on {side}"
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Certified review (3 sides)"
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Comments made on “{name}” have no route out, so they could never reach anyone."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Delete before release"
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Drafts on “{name}” are private and nobody is set to check them, so they could stay stuck."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Edit the wording"
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Everyone works together. Comments are shared with the whole team as they are made."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Existing items shared within “{name}” will become visible to the added people or firms."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Firm and client (2 sides)"
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Internal check (1 side)"
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Items returned to the author on “{name}” could not be sent again."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Items sent for checking on “{name}” would have nobody to check them."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Nobody is on “{name}”. Put at least one person on every side."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Nobody is set to close comments. Choose who may close them."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Nobody on the sending side can use the route “{name}”."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Only project admins can change the review process."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Open: firms on this side see each other’s items"
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Private to author and checkers"
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Return to the author"
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Separated: each firm sees only its own and the lead firm’s"
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Shared within side"
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Some statuses cannot be closed from where they are."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Someone else changed the process while you were editing. Your changes are kept below; load theirs to compare."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Someone on a side is not on this project."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Someone with the role {role}"
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Status changes"
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "The author of the comment"
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "The client comments and the firm answers. Neither sees the other’s drafts."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "The closing rules name a side that is not there."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "The closing rules rule each other out, so nobody could close a comment."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "The designer"
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "The firms on “{name}” are not set up consistently."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "The process has problems that must be fixed before it can be saved."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "The project needs at least one admin."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "The route “{name}” carries nothing. Choose what may pass along it."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "The route “{name}” has nowhere to go."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "The route “{name}” needs a check, but nobody can do it. Add a checker, or turn checking off."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "The sender can override a checker"
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "There is no status that closes a comment."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "There must be at least one side."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "This session is no longer open, so its process cannot be changed."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "This session’s review could not be found."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Two routes go the same way."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Two sides are the same."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Unknown side"
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Whoever the comment is assigned to"
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "You cannot remove a route that has already been used to send items."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "You cannot remove a side that already has work on it."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "You cannot remove {sides}: there is already work on it."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "this"
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "{from} to {to}"
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "{name} is on the project but not on any side, so they see nothing."
 msgstr ""
 
 #: apps/web/src/review/serverText.ts
