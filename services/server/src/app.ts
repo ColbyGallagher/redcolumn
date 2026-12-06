@@ -429,6 +429,7 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
           password,
           sessionTtlMs: config.sessionTtlMs,
           sessionClient: { userAgent: request.headers['user-agent'], ipAddress: request.ip },
+          notifications: options.notifications,
         });
 
         if (!result.ok) {
@@ -497,7 +498,7 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
         ws.revalidateAccess().catch((err: unknown) => logger.warn({ err }, 'Failed to re-check document access'));
       },
     });
-    registerProcessRoutes(auth, db, config);
+    registerProcessRoutes(auth, db, config, { notifications: options.notifications });
     registerDocumentRoutes(auth, { config, db, blobStore, pipeline });
   });
 

@@ -1,11 +1,12 @@
 import { msg } from '@nb/i18n';
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Dialog } from '../components/sessions/SessionDialogs';
 import type { ServerUser } from '../connect/client';
 import type { ServerModeConfig } from '../connect/config';
 import '../connect/connect.css';
 import type { RegisterTemplate } from '../sheetsync/register';
+import { formatLaneJoinNotice, listLaneNotices, type LaneJoinNotice } from './accessPreview';
 import type { RevisionTarget } from './documentsApi';
 import type { OpenLocalDocument } from './localImport';
 import { ProcessSettingsPanel } from './ProcessSettingsPanel';
@@ -42,14 +43,34 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
   const [membersOpen, setMembersOpen] = useState(false);
   const [accessError, setAccessError] = useState<string | null>(null);
   const [section, setSection] = useState<'documents' | 'register' | 'process'>('documents');
+  const [laneNotices, setLaneNotices] = useState<LaneJoinNotice[]>([]);
+  const [dismissedNoticeIds, setDismissedNoticeIds] = useState<Set<string>>(() => new Set());
   const found = list?.projects.find((p) => p.id === projectId);
   // A server admin is listed projects they are not on; those have no documents or member pages.
   const project = found?.role ? found : null;
   const sessions = list?.sessions.filter((s) => s.projectId === projectId) ?? [];
   const about = project ? [project.number, project.description].filter(Boolean).join(' · ') : '';
+
+  const loadLaneNotices = useCallback(async () => {
+    if (!project || offline) return;
+    try {
+      const notices = await listLaneNotices(project.id);
+      setLaneNotices(notices);
+    } catch {
+      // Non-blocking: ignore transient errors fetching optional lane join notices.
+    }
+  }, [project, offline]);
+
+  useEffect(() => {
+    void loadLaneNotices();
+  }, [loadLaneNotices]);
+
+  const visibleLaneNotices = laneNotices.filter((n) => !dismissedNoticeIds.has(n.id));
+
   const refresh = () => {
     setAccessError(null);
     void workspace.refreshAll();
+    void loadLaneNotices();
   };
 
   return (
@@ -108,6 +129,29 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
         )
       ) : (
         <>
+          {visibleLaneNotices.length > 0 && (
+            <ul className="lane-notices" aria-label={msg('Side membership notices')}>
+              {visibleLaneNotices.map((notice) => (
+                <li key={notice.id} className="lane-notice-item">
+                  <span>{formatLaneJoinNotice(notice)}</span>
+                  <button
+                    type="button"
+                    className="btn small flat"
+                    aria-label={msg('Dismiss notice')}
+                    onClick={() =>
+                      setDismissedNoticeIds((prev) => {
+                        const next = new Set(prev);
+                        next.add(notice.id);
+                        return next;
+                      })
+                    }
+                  >
+                    {msg('Dismiss')}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
           <div className="server-project-tabs" role="tablist" aria-label={msg('Project sections')}>
             <button
               type="button"

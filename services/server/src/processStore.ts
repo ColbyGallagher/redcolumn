@@ -3,6 +3,12 @@ import type { Group, LaneConfig, LaneMemberRef, Party, ProcessConfig } from '@nb
 import { sql, type Kysely, type Transaction } from 'kysely';
 import type { Database, ProjectRole } from './db.ts';
 import { DEFAULT_CLOSING, loadProjectStatuses } from './documentAccess.ts';
+import type { NotificationSink } from './notifications.ts';
+import {
+  dispatchLaneJoinNotifications,
+  recordProcessAccessEvents,
+  type PendingLaneJoinNotification,
+} from './accessPreview.ts';
 import { lockProject } from './projectLock.ts';
 import {
   assignIds,
@@ -577,6 +583,8 @@ export interface SaveRequest {
   input: CandidateInput;
   /** The version the editor was showing. Required for settings saves; a save made from an older one is refused. */
   baseVersion?: string;
+  /** Optional notification sink for lane-join notices. */
+  notifications?: NotificationSink;
 }
 
 /**
@@ -593,7 +601,8 @@ export async function saveProcess(
     return { ok: false, status: 400, code: 'invalid_request' };
   }
   const now = new Date();
-  return db.transaction().execute(async (trx): Promise<{ ok: true; view: ProcessView } | ProcessError> => {
+  let pendingNotifications: PendingLaneJoinNotification[] = [];
+  const result = await db.transaction().execute(async (trx): Promise<{ ok: true; view: ProcessView } | ProcessError> => {
     const project = await lockProject(trx, request.projectId);
     if (!project || project.archived_at !== null) return { ok: false, status: 404, code: 'not_found' };
     const caller = await callerOf(trx, request.projectId, request.actorId);
@@ -628,12 +637,16 @@ export async function saveProcess(
     const knownLanes = new Set(loaded.settings.lanes.map((l) => l.id));
     const knownGates = new Set(loaded.settings.gates.map((g) => g.id));
     const next = assignIds(candidate, knownLanes, knownGates, newId);
-    await writeProcess(trx, loaded, next, request.actorId, now, newId);
+    pendingNotifications = await writeProcess(trx, loaded, next, request.actorId, now, newId);
 
     const after = await loadProcess(trx, request.projectId, loaded.scope.id);
     if (!after) return { ok: false, status: 404, code: 'not_found' };
     return { ok: true, view: presentProcess(after, caller) };
   });
+  if (result.ok) {
+    await dispatchLaneJoinNotifications(request.notifications, pendingNotifications);
+  }
+  return result;
 }
 
 async function writeProcess(
@@ -643,7 +656,7 @@ async function writeProcess(
   actorId: string,
   now: Date,
   newId: () => string,
-): Promise<void> {
+): Promise<PendingLaneJoinNotification[]> {
   const scopeId = loaded.scope.id;
   const derived = derivedSettings(next);
   await trx
@@ -737,6 +750,7 @@ async function writeProcess(
 
   await syncStoredProcessConfig(trx, loaded, next);
   await recordProcessUpdated(trx, loaded, next, actorId, now, newId);
+  return recordProcessAccessEvents(trx, loaded, next, actorId, now, newId);
 }
 
 /**
