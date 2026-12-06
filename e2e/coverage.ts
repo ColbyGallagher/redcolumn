@@ -336,6 +336,7 @@ export const COVERAGE: Record<string, Coverage> = {
   'tools.sketchToScale': { spec: 'measure' },
   'tools.sound': 'todo',
   'tools.stamps': { spec: 'forms-sign-stamps' },
+  'tools.exportStamps': { spec: 'stamp-export' },
   'tools.video': 'todo',
   'view.actualSize': { spec: 'view' },
   'view.back': { spec: 'view' },

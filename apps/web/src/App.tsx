@@ -179,6 +179,7 @@ import { CommandPalette } from './components/CommandPalette';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { RevuMigrationDialog } from './components/RevuMigrationDialog';
 import { FillStampDialog, StampsDialog } from './components/StampsDialog';
+import { exportStampLibrary } from './stamps/exportStamps';
 import { LineStylesDialog, MANAGE_LINE_STYLES_EVENT } from './components/LineStylesDialog';
 import { CountSymbolsDialog, MANAGE_COUNT_SYMBOLS_EVENT } from './components/CountSymbolsDialog';
 import { NewPdfDialog, type TemplateRequest } from './components/NewPdfDialog';
@@ -9937,6 +9938,12 @@ export function App() {
       setStampsCreating(false);
       setStampsOpen(true);
     },
+    exportStamps: () => {
+      const own = profiles.active().state.stamps;
+      if (!own.length) return setNotice(msg('You have no stamps of your own to export. Make or import one in Tools › Stamp › Manage Stamps.'));
+      const { name, blob } = exportStampLibrary(own);
+      download(name, blob);
+    },
     manageLineStyles: () => setLineStylesOpen(true),
     flowShape: (kind) => activeTools?.setFlowShape(kind),
     addNextShape: (side) => activeTools?.addNextShape(side),
@@ -12849,6 +12856,7 @@ export function App() {
             setStampsOpen(false);
             setStampsCreating(false);
           }}
+          onDownload={download}
           onPlace={(s) => {
             setStampsOpen(false);
             setStampsCreating(false);

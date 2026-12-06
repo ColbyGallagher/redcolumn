@@ -2372,6 +2372,10 @@ msgid "You can view this document but not change it."
 msgstr ""
 
 #: apps/web/src/App.tsx
+msgid "You have no stamps of your own to export. Make or import one in Tools › Stamp › Manage Stamps."
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "You have the latest version ({current})."
 msgstr "Sie haben die neueste Version ({current})."
 
@@ -3250,6 +3254,10 @@ msgstr "Kommentarregister exportieren…"
 #: apps/web/src/commands/appCommands.ts
 msgid "Export Markups for Excel"
 msgstr "Markierungen für Excel exportieren"
+
+#: apps/web/src/commands/appCommands.ts
+msgid "Export Stamps…"
+msgstr ""
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Find Text"
@@ -4384,7 +4392,7 @@ msgstr "Alle Beispiele"
 msgid "Examples ▾"
 msgstr "Beispiele ▾"
 
-#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/TemplatesDialog.tsx
+#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx
 msgid "Export"
 msgstr "Exportieren"
 
@@ -18181,6 +18189,10 @@ msgid "'{'{label}'}' is filled in by itself when the stamp is placed. Give this 
 msgstr "'{'{label}'}' wird beim Platzieren des Stempels automatisch ausgefüllt. Geben Sie diesem Feld einen anderen Namen."
 
 #: apps/web/src/components/StampsDialog.tsx
+msgid "A PDF that Bluebeam® Revu® (Import Stamp) and Adobe® Acrobat® (Custom Stamps) can use. Tick boxes become a list to pick from there, and what ticking a box changes is kept only when RedColumn imports it."
+msgstr ""
+
+#: apps/web/src/components/StampsDialog.tsx
 msgid "Add Box"
 msgstr "Rahmen hinzufügen"
 
@@ -18191,6 +18203,10 @@ msgstr "Textfeld hinzufügen"
 #: apps/web/src/components/StampsDialog.tsx
 msgid "Add Tick Boxes"
 msgstr "Kontrollkästchen hinzufügen"
+
+#: apps/web/src/components/StampsDialog.tsx
+msgid "All My Stamps as a Library File…"
+msgstr ""
 
 #: apps/web/src/components/StampsDialog.tsx
 msgid "Another field is called {label}. Give this field another name."
@@ -18228,6 +18244,14 @@ msgstr "Integrierte Stempel können nicht gelöscht werden"
 msgid "Delete the stamp \"{name}\"?"
 msgstr "Stempel „{name}“ löschen?"
 
+#: apps/web/src/components/StampsDialog.tsx
+msgid "Every stamp you made or imported, in one file to import into RedColumn on another computer"
+msgstr ""
+
+#: apps/web/src/components/StampsDialog.tsx
+msgid "Export ▾"
+msgstr ""
+
 #: apps/web/src/components/StampsDialog.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx
 msgid "Field name"
 msgstr "Feldname"
@@ -18241,8 +18265,8 @@ msgid "Fields"
 msgstr "Felder"
 
 #: apps/web/src/components/StampsDialog.tsx
-msgid "Import stamps from Bluebeam® Revu® (the PDFs in its Stamps folder), or pictures (PNG, JPEG, GIF, BMP, WebP)"
-msgstr "Stempel aus Bluebeam® Revu® (die PDFs in seinem Ordner Stamps) oder Bilder (PNG, JPEG, GIF, BMP, WebP) importieren"
+msgid "Import stamps from Bluebeam® Revu® (the PDFs in its Stamps folder), stamp PDFs and library files exported from RedColumn, or pictures (PNG, JPEG, GIF, BMP, WebP)"
+msgstr ""
 
 #: apps/web/src/components/StampsDialog.tsx
 msgid "Imported {count, plural, one {# stamp} other {# stamps}}"
@@ -18365,6 +18389,14 @@ msgid "The first line is the headline. Fields such as '{'Date'}' are filled in w
 msgstr "Die erste Zeile ist die Überschrift. Felder wie '{'Date'}' werden beim Platzieren des Stempels ausgefüllt. Kontrollkästchen und Textfelder werden beim Platzieren ausgefüllt und können später per Doppelklick geändert werden."
 
 #: apps/web/src/components/StampsDialog.tsx
+msgid "The stamp could not be exported: {reason}"
+msgstr ""
+
+#: apps/web/src/components/StampsDialog.tsx
+msgid "This Stamp as PDF (Bluebeam Revu, Adobe Acrobat)…"
+msgstr ""
+
+#: apps/web/src/components/StampsDialog.tsx
 msgid "This stamp is a picture with text on it. Drag each text in the preview to place it. Fields such as '{'Date'}' are filled in when it is placed; a field shows where a text names it, such as '{'Checked by'}'. Fields are filled in when you place the stamp, and can be changed later by double-clicking it."
 msgstr "Dieser Stempel ist ein Bild mit Text darauf. Ziehen Sie jeden Text in der Vorschau, um ihn zu platzieren. Felder wie '{'Date'}' werden beim Platzieren ausgefüllt; ein Feld erscheint dort, wo ein Text es nennt, etwa '{'Checked by'}'. Felder werden beim Platzieren des Stempels ausgefüllt und können später per Doppelklick geändert werden."
 
@@ -18399,6 +18431,10 @@ msgstr "Was das Abhaken in {label} einsetzt (bei leer unverändert)"
 #: apps/web/src/components/StampsDialog.tsx
 msgid "Wording"
 msgstr "Wortlaut"
+
+#: apps/web/src/components/StampsDialog.tsx
+msgid "You have no stamps of your own to export"
+msgstr ""
 
 #: apps/web/src/components/StampsDialog.tsx
 msgid "clears {field}"
@@ -25571,6 +25607,14 @@ msgstr "{what}-Blätter tragen den Titel {words}."
 #: apps/web/src/sheetsync/useSheetSync.ts
 msgid "Could not create the workbook."
 msgstr "Die Arbeitsmappe konnte nicht erstellt werden."
+
+#: apps/web/src/stamps/imageStamps.ts
+msgid "The stamps were not saved: the browser has no room left for stamps. Delete some stamps and try again."
+msgstr ""
+
+#: apps/web/src/stamps/imageStamps.ts
+msgid "{file}: the stamp “{name}” could not be read"
+msgstr ""
 
 #: apps/web/src/storage/diskHandles.ts
 msgid "{name} could not be written."

@@ -271,6 +271,8 @@ export interface CommandActions {
   install: () => void;
   help: (what: 'docs' | 'whatsNew' | 'logs' | 'suggest' | 'sponsor' | 'support' | 'community' | 'updates') => void;
   manageStamps: () => void;
+  /** Saves the profile's own stamps as a stamp library file. */
+  exportStamps: () => void;
   manageLineStyles: () => void;
   /** Diagram: arms the Flowchart Shape tool with a shape. */
   flowShape: (kind: FlowShapeKind) => void;
@@ -653,6 +655,7 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('tools.eraserWhole', 'Tools', msg('Annotation Eraser (Whole Markups)'), () => a.setSettings({ eraserWhole: !s.settings.eraserWhole }), true, s.settings.eraserWhole),
     cmd('tools.sketchToScale', 'Tools', msg('Draw to Scale'), () => a.setSettings({ sketchToScale: !s.settings.sketchToScale }), doc, s.settings.sketchToScale),
     cmd('tools.stamps', 'Tools', msg('Manage Stamps…'), a.manageStamps, doc),
+    cmd('tools.exportStamps', 'Tools', msg('Export Stamps…'), a.exportStamps, true),
     cmd('tools.lineStyles', 'Tools', msg('Line Styles…'), a.manageLineStyles, true),
     cmd('tools.nextMeasure', 'Tools', msg('Next Measure Tool'), () => {
       const order = MEASURE_TOOLS.map((t) => t.tool);
