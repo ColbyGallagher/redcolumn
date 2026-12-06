@@ -157,6 +157,7 @@ import { JobsBar } from './components/JobsBar';
 import { ToolPreviewCard } from './components/ToolPreviewCard';
 import { isAbort, runJob, startJob, useJobRunning, type JobContext } from './jobs/jobs';
 import { VisualSearchPanel, type VisualSearchAction, type VisualSearchHit } from './components/VisualSearchPanel';
+import { isToolGroupLocked, lockToolGroup } from './components/toolbarDockStore';
 import { MARKUP_GROUPS, MARKUP_TOOLS, MEASURE_GROUPS, MEASURE_TOOLS, ToolBar, toolShortcut, type ToolBarProps, type ToolEntry, type ToolGroup } from './components/ToolBar';
 import { Ribbon, ToolbarDisplayMenu } from './components/Ribbon';
 import { buildCommands, type Command, type CommandActions } from './commands/appCommands';
@@ -8906,6 +8907,7 @@ export function App() {
   /** Right-click on the markup toolbar: add any tool to it as a button, or take one off. */
   const toolbarMenu = (e: { target: EventTarget | null }): MenuEntry[] => {
     const clicked = (e.target as HTMLElement).closest<HTMLElement>('[data-toolbar-tool]')?.dataset.toolbarTool as Tool | undefined;
+    const groupId = (e.target as HTMLElement).closest<HTMLElement>('[data-tool-group]')?.dataset.toolGroup;
     const all = [...new Set([...MARKUP_TOOLS, ...MEASURE_TOOLS].map((t) => t.tool))];
     const onToolbar = (tool: Tool) => !ws.toolbarTools || ws.toolbarTools.includes(tool);
     const toggle = (tool: Tool) =>
@@ -8937,7 +8939,9 @@ export function App() {
           ],
         };
       });
+    const locked = groupId ? isToolGroupLocked(groupId) : false;
     return [
+      ...(groupId ? [{ label: locked ? msg('Unlock Toolbar') : msg('Lock Toolbar'), onClick: () => lockToolGroup(groupId, !locked) } as MenuEntry, SEP] : []),
       ...(clicked ? [{ label: msg('Remove {toolLabel} from Toolbar', { toolLabel: toolLabel(clicked) }), onClick: () => toggle(clicked) } as MenuEntry, SEP] : []),
       { label: msg('Markup Tools'), items: groups(MARKUP_GROUPS) },
       { label: msg('Measure Tools'), items: groups(MEASURE_GROUPS) },
@@ -11275,7 +11279,7 @@ export function App() {
         // The ribbon's tabs sit in the menu bar's row; the ribbon shows its own menu for them.
         if (target.closest('.rb-tabs')) return;
         if (target.closest('.rail')) showMenu(e, panelsMenu(target.closest<HTMLElement>('[data-panel]')?.dataset.panel as LeftTab | undefined));
-        else if (target.closest('.toolbar.tools')) showMenu(e, toolbarMenu(e));
+        else if (target.closest('.toolbar.tools, .tool-dock-inner')) showMenu(e, toolbarMenu(e));
         else if (target.closest('.menubar, .toolbar,.statusbar, .doc-tabs, .tabs, .panel.side > h2')) showMenu(e, layoutMenu());
         else if (!target.closest('.modal, .ctx-root, a')) e.preventDefault();
       }}
@@ -11418,6 +11422,7 @@ export function App() {
         {panelRail('left', leftRail)}
         {sidePanel('left')}
         {!leftOpen && <button type="button" className="panel-edge" aria-label={msg('Open the side panel')} title={msg('Open the side panel')} onClick={() => setLeftOpen(true)} />}
+        <div id="rc-tool-dock-left" className="tool-dock" />
         <div className="workspace">
           <div id="rc-project-slot" className="rc-project-slot" />
           <div className={`panes${split ? ' split' : ''}${split && splitHorizontal ? ' horizontal' : ''}`}>
@@ -11874,6 +11879,7 @@ export function App() {
         {rightRail.length > 0 && !rightShown && (
           <button type="button" className="panel-edge right" aria-label={msg('Open the right side panel')} title={msg('Open the right side panel')} onClick={() => commandActions.toggleRight()} />
         )}
+        <div id="rc-tool-dock-right" className="tool-dock" />
         {sidePanel('right')}
         {(rightRail.length > 0 || (railDrag && !narrowScreen())) && panelRail('right', rightRail)}
       </div>
