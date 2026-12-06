@@ -22,3 +22,27 @@ auditConfig:
     # signature with WebCrypto (apps/web/src/documents/pki.ts); node-forge only makes keys, reads
     # .p12 files and builds signatures. Remove once node-forge ships a fix.
     - GHSA-86w9-cpqp-85rv
+
+# Security fixes for transitive dependencies that their parents do not pick up on their own.
+overrides:
+  # @thatopen/components pins 5.7.2 exactly; 5.12.1 fixes two slow-parse (quadratic time) alerts.
+  fast-xml-parser: 5.12.1
+  # ajv's range allows 3.1.9, which fixes four URI-handling alerts in 3.0.0 to 3.1.8.
+  "fast-uri@<3.1.9": 3.1.9
+  # Build and packaging tools (electron-builder, node-gyp, vite). Patch releases within the same major version.
+  "undici@<6.29.1": 6.29.1
+  "undici@>=7 <7.30.1": 7.30.1
+  "cross-spawn@<7.1.1": 7.1.1
+  "terser@<5.51.3": 5.51.4
+  "serialize-javascript@<7.1.3": 7.1.5
+  # tar stays on 7: node-gyp 13.1.0 and electron-builder 26.18.0 (app-builder-lib) both require ^7.5.7, and
+  # node-gyp pipes a download into tar.extract(), which tar 8 no longer allows (the packaging jobs fail
+  # with "extract needs input or file"). 7.5.24 fixes one alert; the rest are patched only in tar 8. They
+  # only matter when unpacking an archive an attacker controls, and here tar only unpacks the Node and
+  # Electron headers at package time. Move to tar 8 when node-gyp and electron-builder support it.
+  "tar@<7.5.24": 7.5.24
+  # Major-version jumps, only in build and packaging tools: glob 11 to 14 (workbox-build) and
+  # minimatch 9 and 10 to 11 (electron-builder). The old copies of glob (7) and minimatch (3, 5) are
+  # not in the affected ranges for the minimatch alerts and are left alone.
+  "glob@>=9 <14.0.6": 14.0.7
+  "minimatch@>=7 <11.0.8": 11.0.10

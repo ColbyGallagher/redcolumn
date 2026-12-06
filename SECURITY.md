@@ -61,7 +61,8 @@ as you find something. Research done in good faith within these rules will not b
 - The published pages carry a Content-Security-Policy that limits the scripts, frames and
   connections they can use (`apps/web/src/security/csp.ts`).
 - Every pull request runs the tests, a production build, a dependency audit and CodeQL code
-  scanning. GitHub Actions are pinned to commits, and Dependabot proposes updates to them.
+  scanning. GitHub Actions are pinned to commits, and Dependabot proposes updates to them and to the npm
+  dependencies every week, with security fixes in their own pull request.
 - The hardening plan for Live Sessions, Projects and the desktop app is in
   [docs/SECURITY-HARDENING.md](docs/SECURITY-HARDENING.md).
 - OpenSSF Scorecard checks the repository's security practices weekly.
