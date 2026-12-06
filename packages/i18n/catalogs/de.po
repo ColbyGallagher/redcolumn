@@ -25901,6 +25901,10 @@ msgid "Blocked"
 msgstr ""
 
 #: apps/web/src/review/ReleasePreviewDialog.tsx
+msgid "Check status"
+msgstr ""
+
+#: apps/web/src/review/ReleasePreviewDialog.tsx
 msgid "Checking release eligibility…"
 msgstr ""
 
@@ -25913,11 +25917,19 @@ msgid "No outgoing release routes are configured for your side."
 msgstr ""
 
 #: apps/web/src/review/ReleasePreviewDialog.tsx
+msgid "Release is still running on the server. Check status to refresh."
+msgstr ""
+
+#: apps/web/src/review/ReleasePreviewDialog.tsx
 msgid "Release items"
 msgstr ""
 
 #: apps/web/src/review/ReleasePreviewDialog.tsx
 msgid "Release route"
+msgstr ""
+
+#: apps/web/src/review/ReleasePreviewDialog.tsx
+msgid "Release still in progress"
 msgstr ""
 
 #: apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/releaseWorkflow.ts
@@ -25958,6 +25970,10 @@ msgstr ""
 
 #: apps/web/src/review/ReleasePreviewDialog.tsx
 msgid "Will release"
+msgstr ""
+
+#: apps/web/src/review/ReleasePreviewDialog.tsx
+msgid "v{rev}"
 msgstr ""
 
 #: apps/web/src/review/ReleasePreviewDialog.tsx

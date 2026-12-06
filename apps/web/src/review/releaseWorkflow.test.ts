@@ -211,4 +211,35 @@ describe('releaseApi client calls', () => {
       (err: unknown) => err instanceof ServerClientError && err.status === 409 && err.code === 'batch_conflict',
     );
   });
+
+  it('aborts pollReleaseBatch immediately when signal is aborted', async () => {
+    const controller = new AbortController();
+    let calls = 0;
+    const fakeFetch: FetchLike = async () => {
+      calls += 1;
+      return mockResponse(200, {
+        batchId: 'b-abort',
+        projectId: 'proj-1',
+        scopeId: 'scope-1',
+        gateId: 'g1',
+        targetLaneIds: ['l2'],
+        status: 'running',
+        results: [],
+        createdAt: '2026-12-06T00:00:00.000Z',
+        completedAt: null,
+      });
+    };
+
+    const promise = pollReleaseBatch('proj-1', 'b-abort', {
+      fetchImpl: fakeFetch,
+      intervalMs: 60_000,
+      signal: controller.signal,
+      onUpdate: () => {
+        controller.abort();
+      },
+    });
+
+    await assert.rejects(promise, (err: unknown) => err instanceof Error && err.name === 'AbortError');
+    assert.equal(calls, 1);
+  });
 });

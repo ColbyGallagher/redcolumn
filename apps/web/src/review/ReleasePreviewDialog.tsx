@@ -72,26 +72,43 @@ export function ReleasePreviewDialog({
   const [releasing, setReleasing] = useState(false);
   const [releaseError, setReleaseError] = useState<string | null>(null);
   const previewReq = useRef(0);
+  const pollControllerRef = useRef<AbortController | null>(null);
+
+  const abortActiveRelease = useCallback(() => {
+    pollControllerRef.current?.abort();
+    pollControllerRef.current = null;
+  }, []);
+
+  useEffect(() => () => abortActiveRelease(), [abortActiveRelease]);
+
+  const handleClose = useCallback(() => {
+    abortActiveRelease();
+    onClose();
+  }, [abortActiveRelease, onClose]);
 
   const laneNameById = useMemo(() => new Map(lanes.map((l) => [l.id, l.name])), [lanes]);
   const offlineNotice = offlineGuardMessage(offline);
 
   const handleGateChange = (nextGateId: string) => {
+    abortActiveRelease();
     setGateId(nextGateId);
     const nextGate = gates.find((g) => g.id === nextGateId);
     setTargetLaneIds(nextGate ? [...nextGate.toLaneIds] : []);
     setBatch(null);
     setBatchId(generateBatchId());
+    setReleasing(false);
     setReleaseError(null);
   };
 
   const toggleTargetLane = (laneId: string) => {
+    abortActiveRelease();
     setTargetLaneIds((prev) => {
       const next = prev.includes(laneId) ? prev.filter((id) => id !== laneId) : [...prev, laneId];
       return next;
     });
     setBatch(null);
     setBatchId(generateBatchId());
+    setReleasing(false);
     setReleaseError(null);
   };
 
@@ -127,8 +144,28 @@ export function ReleasePreviewDialog({
     };
   }, [loadPreview]);
 
+  const pollBatchToCompletion = async (activeBatchId: string, controller: AbortController) => {
+    const finalBatch = await pollReleaseBatch(projectId, activeBatchId, {
+      fetchImpl,
+      signal: controller.signal,
+      onUpdate: (update) => {
+        if (!controller.signal.aborted) setBatch(update);
+      },
+    });
+    if (controller.signal.aborted) return;
+    setBatch(finalBatch);
+    if (finalBatch.status === 'queued' || finalBatch.status === 'running') {
+      setReleaseError(msg('Release is still running on the server. Check status to refresh.'));
+    } else if (finalBatch.results.some((r) => r.ok)) {
+      onReleased();
+    }
+  };
+
   const runRelease = async (retryFailed: boolean) => {
     if (!selectedGate || !preview || offline) return;
+    abortActiveRelease();
+    const controller = new AbortController();
+    pollControllerRef.current = controller;
     setReleasing(true);
     setReleaseError(null);
     try {
@@ -149,23 +186,42 @@ export function ReleasePreviewDialog({
         },
         fetchImpl,
       );
+      if (controller.signal.aborted) return;
       setBatch(started);
 
-      const finalBatch =
-        started.status === 'queued' || started.status === 'running'
-          ? await pollReleaseBatch(projectId, batchId, {
-              fetchImpl,
-              onUpdate: (update) => setBatch(update),
-            })
-          : started;
-      setBatch(finalBatch);
-      if (finalBatch.results.some((r) => r.ok)) {
+      if (started.status === 'queued' || started.status === 'running') {
+        await pollBatchToCompletion(batchId, controller);
+      } else if (started.results.some((r) => r.ok)) {
         onReleased();
       }
     } catch (err) {
+      if (controller.signal.aborted) return;
       setReleaseError(describeError(err));
     } finally {
-      setReleasing(false);
+      if (pollControllerRef.current === controller) {
+        pollControllerRef.current = null;
+        setReleasing(false);
+      }
+    }
+  };
+
+  const resumePolling = async () => {
+    if (!batch || offline) return;
+    abortActiveRelease();
+    const controller = new AbortController();
+    pollControllerRef.current = controller;
+    setReleasing(true);
+    setReleaseError(null);
+    try {
+      await pollBatchToCompletion(batch.batchId, controller);
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setReleaseError(describeError(err));
+    } finally {
+      if (pollControllerRef.current === controller) {
+        pollControllerRef.current = null;
+        setReleasing(false);
+      }
     }
   };
 
@@ -186,8 +242,14 @@ export function ReleasePreviewDialog({
     batch !== null &&
     (batch.status === 'failed' || (batch.status === 'completed' && (outcomes?.failed ?? 0) > 0));
 
+  const canResumePolling =
+    !offline &&
+    !releasing &&
+    batch !== null &&
+    (batch.status === 'queued' || batch.status === 'running');
+
   return createPortal(
-    <Dialog title={msg('Release items')} className="wide release-preview-dialog" onClose={onClose}>
+    <Dialog title={msg('Release items')} className="wide release-preview-dialog" onClose={handleClose}>
       <div className="release-dialog-body">
         {offlineNotice && (
           <div className="connect-error" role="alert">
@@ -272,7 +334,7 @@ export function ReleasePreviewDialog({
                       {preview.items.map((item) => (
                         <tr key={`${item.kind}:${item.id}`}>
                           <td>{item.title || item.id}</td>
-                          <td>{item.currentRev !== null ? `v${item.currentRev}` : '—'}</td>
+                          <td>{item.currentRev !== null ? msg('v{rev}', { rev: item.currentRev }) : '—'}</td>
                           <td>
                             <span
                               className={
@@ -307,7 +369,9 @@ export function ReleasePreviewDialog({
               <div className="release-dialog-results">
                 <div className="release-dialog-summary" role="status">
                   {batch.status === 'queued' || batch.status === 'running' ? (
-                    <span className="connect-pill">{msg('Releasing…')}</span>
+                    <span className="connect-pill">
+                      {releasing ? msg('Releasing…') : msg('Release still in progress')}
+                    </span>
                   ) : (
                     <>
                       <span className="connect-pill release-pill-ready">
@@ -366,6 +430,16 @@ export function ReleasePreviewDialog({
         )}
 
         <div className="release-dialog-footer">
+          {canResumePolling && (
+            <button
+              type="button"
+              className="btn primary"
+              disabled={releasing || offline}
+              onClick={() => void resumePolling()}
+            >
+              {msg('Check status')}
+            </button>
+          )}
           {canRetryFailed && (
             <button
               type="button"
@@ -386,7 +460,7 @@ export function ReleasePreviewDialog({
               {releasing ? msg('Releasing…') : msg('Release')}
             </button>
           )}
-          <button type="button" className="btn" onClick={onClose}>
+          <button type="button" className="btn" onClick={handleClose}>
             {batch ? msg('Done') : msg('Cancel')}
           </button>
         </div>

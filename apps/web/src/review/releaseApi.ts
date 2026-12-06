@@ -200,13 +200,35 @@ export interface PollBatchOptions {
   intervalMs?: number;
   maxAttempts?: number;
   fetchImpl?: FetchLike;
-  sleep?: (ms: number) => Promise<void>;
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  signal?: AbortSignal;
   onUpdate?: (batch: ReleaseBatchView) => void;
 }
 
-const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+function createAbortError(): Error {
+  const err = new Error('Polling aborted');
+  err.name = 'AbortError';
+  return err;
+}
 
-/** Polls a release batch until it reaches `completed` or `failed`, or `maxAttempts` is exhausted. */
+const defaultSleep = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(createAbortError());
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(createAbortError());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+
+/** Polls a release batch until it reaches `completed` or `failed`, `maxAttempts` is exhausted, or `signal` aborts. */
 export async function pollReleaseBatch(
   projectId: string,
   batchId: string,
@@ -216,14 +238,20 @@ export async function pollReleaseBatch(
   const maxAttempts = options.maxAttempts ?? 120;
   const fetchImpl = options.fetchImpl ?? defaultFetch;
   const sleep = options.sleep ?? defaultSleep;
+  const { signal } = options;
+
+  if (signal?.aborted) throw createAbortError();
 
   let latest = await getReleaseBatchStatus(projectId, batchId, fetchImpl);
+  if (signal?.aborted) throw createAbortError();
   options.onUpdate?.(latest);
   let attempts = 1;
 
   while ((latest.status === 'queued' || latest.status === 'running') && attempts < maxAttempts) {
-    await sleep(intervalMs);
+    await sleep(intervalMs, signal);
+    if (signal?.aborted) throw createAbortError();
     latest = await getReleaseBatchStatus(projectId, batchId, fetchImpl);
+    if (signal?.aborted) throw createAbortError();
     options.onUpdate?.(latest);
     attempts += 1;
   }

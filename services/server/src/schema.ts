@@ -527,9 +527,6 @@ export interface StatusEventsTable {
   note: string | null;
   revision_seen_id: string | null;
   rev: Generated<number>;
-  checking_state: Generated<CheckingState>;
-  approved_rev: number | null;
-  return_note: string | null;
   client_time: Date | null;
   received_at: Generated<Date>;
 }

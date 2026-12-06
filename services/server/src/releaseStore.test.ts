@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
+import { parseOperation } from '@nb/ops';
 import { buildServer, type ServerInstance } from './app.ts';
 import { createLocalUser, createSession } from './auth.ts';
 import { loadConfig } from './config.ts';
@@ -10,6 +11,7 @@ import { runMigrations } from './migrate.ts';
 import {
   isValidBatchId,
   normalizeReleaseRequestHash,
+  resolveCheckingLaneId,
   type CheckingItemResult,
   type ReleaseBatchView,
   type ReleasePreviewResult,
@@ -52,6 +54,68 @@ describe('releaseStore pure helpers', () => {
     assert.equal(h1, h2);
     assert.notEqual(h1, h3);
   });
+
+  it('derives cross-lane checking_lane_id from crossGate rather than actorLaneIds[0]', () => {
+    const meta = {
+      releasesByLane: {
+        'lane-b': [
+          {
+            releaseId: 'rel-1',
+            rev: 1,
+            fromLaneId: 'lane-a',
+            gateId: 'gate-ab',
+            at: 1000,
+            by: { userId: 'u1', partyId: null, groupId: null },
+          },
+        ],
+      },
+    };
+    const derived = resolveCheckingLaneId({
+      isInternal: false,
+      originLaneId: 'lane-a',
+      crossGate: { id: 'gate-ab', toLaneIds: ['lane-b'] },
+      actorLaneIds: ['lane-unrelated', 'lane-b'],
+      meta,
+    });
+    assert.equal(derived, 'lane-b');
+
+    const withdrawnMeta = {
+      releasesByLane: {
+        'lane-b': [
+          {
+            releaseId: 'rel-1',
+            rev: 1,
+            fromLaneId: 'lane-a',
+            gateId: 'gate-ab',
+            at: 1000,
+            by: { userId: 'u1', partyId: null, groupId: null },
+            withdrawn: true,
+          },
+        ],
+      },
+    };
+    assert.equal(
+      resolveCheckingLaneId({
+        isInternal: false,
+        originLaneId: 'lane-a',
+        crossGate: { id: 'gate-ab', toLaneIds: ['lane-b'] },
+        actorLaneIds: ['lane-unrelated', 'lane-b'],
+        meta: withdrawnMeta,
+      }),
+      null,
+    );
+
+    assert.equal(
+      resolveCheckingLaneId({
+        isInternal: true,
+        originLaneId: 'lane-a',
+        crossGate: undefined,
+        actorLaneIds: ['lane-unrelated', 'lane-a'],
+        meta,
+      }),
+      'lane-a',
+    );
+  });
 });
 
 describe('checking & release workflow (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_URL is not set' : false }, () => {
@@ -77,6 +141,7 @@ describe('checking & release workflow (Postgres 17)', { skip: !DATABASE_URL ? 'D
   let checkerCookie: string;
   let recipientCookie: string;
   let outsiderCookie: string;
+  let sessionCookieName: string;
 
   async function api(cookie: string, method: string, path: string, body?: unknown) {
     const res = await fetch(`${baseUrl}${path}`, {
@@ -204,10 +269,11 @@ describe('checking & release workflow (Postgres 17)', { skip: !DATABASE_URL ? 'D
     const sChecker = await createSession(handle.db, checkerId, config.sessionTtlMs);
     const sRecipient = await createSession(handle.db, recipientId, config.sessionTtlMs);
     const sOutsider = await createSession(handle.db, outsiderId, config.sessionTtlMs);
-    authorCookie = `${config.sessionCookieName}=${sAuthor.token}`;
-    checkerCookie = `${config.sessionCookieName}=${sChecker.token}`;
-    recipientCookie = `${config.sessionCookieName}=${sRecipient.token}`;
-    outsiderCookie = `${config.sessionCookieName}=${sOutsider.token}`;
+    sessionCookieName = config.sessionCookieName;
+    authorCookie = `${sessionCookieName}=${sAuthor.token}`;
+    checkerCookie = `${sessionCookieName}=${sChecker.token}`;
+    recipientCookie = `${sessionCookieName}=${sRecipient.token}`;
+    outsiderCookie = `${sessionCookieName}=${sOutsider.token}`;
 
     const wsId = randomUUID();
     projectId = randomUUID();
@@ -584,5 +650,307 @@ describe('checking & release workflow (Postgres 17)', { skip: !DATABASE_URL ? 'D
     });
     assert.equal(submitRes.status, 200);
     assert.equal((submitRes.json.results as CheckingItemResult[])[0]?.error, 'not_found');
+  });
+
+  it('never leaks newer draft title in /releases/preview and writes valid AnyOperation events', async () => {
+    const issueId = randomUUID();
+    const v1Title = 'Pier 4 bearing seat';
+    const canaryV2Title = 'CANARY-PREVIEW-V2-SECRET-9102';
+    await seedIssue({
+      id: issueId,
+      title: v1Title,
+      originLaneId: laneA,
+      ownerUserId: authorId,
+      draftVisibility: 'private',
+    });
+
+    await api(authorCookie, 'POST', `/api/projects/${projectId}/checking/submit`, {
+      items: [{ kind: 'issue', id: issueId }],
+    });
+    await api(checkerCookie, 'POST', `/api/projects/${projectId}/checking/approve`, {
+      items: [{ kind: 'issue', id: issueId }],
+    });
+
+    const batchId = `batch_canary_${randomUUID().replace(/-/g, '')}`;
+    const startRes = await api(authorCookie, 'POST', `/api/projects/${projectId}/releases`, {
+      batchId,
+      gateId: gateAB,
+      targetLaneIds: [laneB],
+      items: [{ kind: 'issue', id: issueId, expectedRev: 1 }],
+    });
+    assert.equal(startRes.status, 202);
+    await server.jobRunner.drain();
+
+    // Verify the emitted release.create event is a valid AnyOperation envelope.
+    const evRows = await handle.pool.query<{ payload_json: unknown }>(
+      `SELECT payload_json FROM events WHERE stream_id = $1 AND op_type = 'release.create' AND item_kind = 'issue' AND version_rev = 1 ORDER BY seq DESC LIMIT 1`,
+      [projectId],
+    );
+    assert.equal(evRows.rows.length, 1);
+    const parsed = parseOperation(evRows.rows[0]!.payload_json);
+    assert.equal(parsed.ok, true);
+    if (parsed.ok) {
+      assert.equal(parsed.op.type, 'release.create');
+      assert.equal(parsed.op.payload.gateId, gateAB);
+      assert.deepEqual(parsed.op.payload.toLaneIds, [laneB]);
+      assert.deepEqual(parsed.op.payload.items, [{ kind: 'issue', id: issueId, rev: 1 }]);
+    }
+
+    // Lane A edits issue to rev 2 with a canary title.
+    const v2Record = {
+      id: issueId,
+      scopeId,
+      number: null,
+      title: canaryV2Title,
+      markupIds: [],
+      checked: false,
+      owner: { userId: authorId, partyId: null, groupId: null },
+      raisedBy: { userId: authorId, partyId: null, groupId: null },
+      createdAt: Date.now(),
+      modifiedAt: Date.now(),
+      rev: 2,
+      deleted: false,
+      versions: {},
+    };
+    await handle.pool.query(
+      `UPDATE issues SET rev = 2, title = $2, record_json = $3::jsonb, checking_state = 'draft' WHERE id = $1`,
+      [issueId, canaryV2Title, JSON.stringify(v2Record)],
+    );
+
+    // Lane B previews the item -> must see v1 title and ZERO trace of rev 2 canary title.
+    const previewRes = await api(recipientCookie, 'POST', `/api/projects/${projectId}/releases/preview`, {
+      gateId: gateAB,
+      items: [{ kind: 'issue', id: issueId }],
+    });
+    assert.equal(previewRes.status, 200);
+    assert.equal(JSON.stringify(previewRes.json).includes(canaryV2Title), false);
+    const preview = previewRes.json as unknown as ReleasePreviewResult;
+    assert.equal(preview.items[0]?.currentRev, 1);
+    assert.equal(preview.items[0]?.title, v1Title);
+  });
+
+  it('hides other receiving lanes in 3-lane workflow/preview and protects origin state on older-rev forward', async () => {
+    const laneC = randomUUID();
+    const gateABC = randomUUID();
+    const gateBC = randomUUID();
+    await handle.pool.query(
+      `INSERT INTO lanes (id, project_id, scope_id, name, position) VALUES ($1, $2, $3, 'Certifier', 2)`,
+      [laneC, projectId, scopeId],
+    );
+    await handle.pool.query(
+      `INSERT INTO gates (id, scope_id, from_lane_id, name, item_kinds, requires_check)
+       VALUES
+         ($1, $3, $4, 'Issue to B and C', ARRAY['comment', 'response', 'status']::text[], FALSE),
+         ($2, $3, $5, 'Forward B to C', ARRAY['comment', 'response', 'status']::text[], FALSE)`,
+      [gateABC, gateBC, scopeId, laneA, laneB],
+    );
+    await handle.pool.query(
+      `INSERT INTO gate_targets (gate_id, to_lane_id) VALUES ($1, $2), ($1, $3), ($4, $3)`,
+      [gateABC, laneB, laneC, gateBC],
+    );
+
+    const issueId = randomUUID();
+    const v1Title = 'Bridge abutment joint';
+    const v2Title = 'V2-INTERNAL-REWORK';
+    await seedIssue({ id: issueId, title: v1Title, originLaneId: laneA, ownerUserId: authorId });
+
+    // Release v1 from Lane A to BOTH Lane B and Lane C.
+    const b1 = `batch_3lane_${randomUUID().replace(/-/g, '')}`;
+    const r1 = await api(authorCookie, 'POST', `/api/projects/${projectId}/releases`, {
+      batchId: b1,
+      gateId: gateABC,
+      targetLaneIds: [laneB, laneC],
+      items: [{ kind: 'issue', id: issueId, expectedRev: 1 }],
+    });
+    assert.equal(r1.status, 202);
+    await server.jobRunner.drain();
+
+    // Lane B must NEVER see that Lane A also released to Lane C.
+    const bItems = await api(recipientCookie, 'GET', `/api/projects/${projectId}/workflow/items`);
+    assert.equal(bItems.status, 200);
+    const bItem = (bItems.json as unknown as WorkflowOverview).items.find((i) => i.id === issueId);
+    assert.ok(bItem);
+    assert.deepEqual(bItem.releasedToLaneIds, [laneB]);
+
+    const bPreviewA = await api(recipientCookie, 'POST', `/api/projects/${projectId}/releases/preview`, {
+      gateId: gateABC,
+      targetLaneIds: [laneB, laneC],
+      items: [{ kind: 'issue', id: issueId }],
+    });
+    assert.equal(bPreviewA.status, 200);
+    assert.deepEqual((bPreviewA.json as unknown as ReleasePreviewResult).items[0]?.alreadyReleasedTo, [laneB]);
+
+    const bPreviewBC = await api(recipientCookie, 'POST', `/api/projects/${projectId}/releases/preview`, {
+      gateId: gateBC,
+      targetLaneIds: [laneC],
+      items: [{ kind: 'issue', id: issueId }],
+    });
+    assert.equal(bPreviewBC.status, 200);
+    assert.deepEqual((bPreviewBC.json as unknown as ReleasePreviewResult).items[0]?.alreadyReleasedTo, []);
+
+    // Edit issue to rev 2 (draft) in Lane A, then have Lane B forward v1 to Lane C.
+    const v2Record = {
+      id: issueId,
+      scopeId,
+      number: null,
+      title: v2Title,
+      markupIds: [],
+      checked: false,
+      owner: { userId: authorId, partyId: null, groupId: null },
+      raisedBy: { userId: authorId, partyId: null, groupId: null },
+      createdAt: Date.now(),
+      modifiedAt: Date.now(),
+      rev: 2,
+      deleted: false,
+      versions: {},
+    };
+    await handle.pool.query(
+      `UPDATE issues SET rev = 2, title = $2, record_json = $3::jsonb, checking_state = 'draft' WHERE id = $1`,
+      [issueId, v2Title, JSON.stringify(v2Record)],
+    );
+
+    const bForward = `batch_fwd_${randomUUID().replace(/-/g, '')}`;
+    const fwdRes = await api(recipientCookie, 'POST', `/api/projects/${projectId}/releases`, {
+      batchId: bForward,
+      gateId: gateBC,
+      targetLaneIds: [laneC],
+      items: [{ kind: 'issue', id: issueId, expectedRev: 1 }],
+    });
+    assert.equal(fwdRes.status, 202);
+    await server.jobRunner.drain();
+
+    // Origin checking_state must remain 'draft' and item_versions rev 1 must retain v1 title.
+    const issueRow = await handle.pool.query<{ checking_state: string }>(
+      `SELECT checking_state FROM issues WHERE id = $1`,
+      [issueId],
+    );
+    assert.equal(issueRow.rows[0]?.checking_state, 'draft');
+
+    const verRow = await handle.pool.query<{ record_json: { title: string } }>(
+      `SELECT record_json FROM item_versions WHERE item_kind = 'issue' AND item_id = $1 AND version_rev = 1`,
+      [issueId],
+    );
+    assert.equal(verRow.rows[0]?.record_json.title, v1Title);
+  });
+
+  it('isolates batchId per user, handles concurrent POST /releases, rejects statusEvent checks, and validates gateId checker authority', async () => {
+    const issue1 = randomUUID();
+    const issue2 = randomUUID();
+    await seedIssue({ id: issue1, title: 'Concurrent release item', originLaneId: laneA, ownerUserId: authorId });
+    await seedIssue({ id: issue2, title: 'Checker batch item', originLaneId: laneA, ownerUserId: checkerId });
+
+    // Submit & approve both.
+    await api(authorCookie, 'POST', `/api/projects/${projectId}/checking/submit`, {
+      items: [{ kind: 'issue', id: issue1 }],
+    });
+    await api(checkerCookie, 'POST', `/api/projects/${projectId}/checking/submit`, {
+      items: [{ kind: 'issue', id: issue2 }],
+    });
+    await api(checkerCookie, 'POST', `/api/projects/${projectId}/checking/approve`, {
+      items: [
+        { kind: 'issue', id: issue1 },
+        { kind: 'issue', id: issue2 },
+      ],
+    });
+
+    // Reject statusEvent checking transitions explicitly with invalid_state.
+    const seId = randomUUID();
+    for (const ep of ['/checking/submit', '/checking/approve', '/checking/return']) {
+      const res = await api(authorCookie, 'POST', `/api/projects/${projectId}${ep}`, {
+        items: [{ kind: 'statusEvent', id: seId }],
+      });
+      assert.equal(res.status, 200);
+      assert.equal((res.json.results as CheckingItemResult[])[0]?.ok, false);
+      assert.equal((res.json.results as CheckingItemResult[])[0]?.error, 'invalid_state');
+    }
+
+    // Cross-user batchId isolation: author and checker use the EXACT same batchId.
+    const sharedBatchId = `batch_shared_${randomUUID().replace(/-/g, '')}`;
+    const [c1, c2] = await Promise.all([
+      api(authorCookie, 'POST', `/api/projects/${projectId}/releases`, {
+        batchId: sharedBatchId,
+        gateId: gateAB,
+        targetLaneIds: [laneB],
+        items: [{ kind: 'issue', id: issue1, expectedRev: 1 }],
+      }),
+      api(authorCookie, 'POST', `/api/projects/${projectId}/releases`, {
+        batchId: sharedBatchId,
+        gateId: gateAB,
+        targetLaneIds: [laneB],
+        items: [{ kind: 'issue', id: issue1, expectedRev: 1 }],
+      }),
+    ]);
+    assert.ok(c1.status === 200 || c1.status === 202);
+    assert.ok(c2.status === 200 || c2.status === 202);
+
+    const checkerSameBatch = await api(checkerCookie, 'POST', `/api/projects/${projectId}/releases`, {
+      batchId: sharedBatchId,
+      gateId: gateAB,
+      targetLaneIds: [laneB],
+      items: [{ kind: 'issue', id: issue2, expectedRev: 1 }],
+    });
+    assert.equal(checkerSameBatch.status, 202);
+    await server.jobRunner.drain();
+
+    // Non-admin recipient gets 404 for sharedBatchId; author gets own batch; checker gets own batch.
+    const recGet = await api(recipientCookie, 'GET', `/api/projects/${projectId}/releases/batches/${sharedBatchId}`);
+    assert.equal(recGet.status, 404);
+    const authorGet = await api(authorCookie, 'GET', `/api/projects/${projectId}/releases/batches/${sharedBatchId}`);
+    assert.equal(authorGet.status, 200);
+    assert.equal((authorGet.json as unknown as ReleaseBatchView).results[0]?.id, issue1);
+    const checkerGet = await api(checkerCookie, 'GET', `/api/projects/${projectId}/releases/batches/${sharedBatchId}`);
+    assert.equal(checkerGet.status, 200);
+    assert.equal((checkerGet.json as unknown as ReleaseBatchView).results[0]?.id, issue2);
+
+    // Gate-specific checker authority on approveCheckedItems.
+    const checkerOnly1 = await createLocalUser(handle.db, {
+      email: 'checker1@northbridge.example',
+      name: 'Eve Checker1',
+      password: 'Password123456!',
+      role: 'user',
+    });
+    const sChecker1 = await createSession(handle.db, checkerOnly1.id, 3_600_000);
+    const checker1Cookie = `${sessionCookieName}=${sChecker1.token}`;
+    await handle.pool.query(
+      `INSERT INTO project_members (project_id, user_id, role, state) VALUES ($1, $2, 'reviewer', 'active')`,
+      [projectId, checkerOnly1.id],
+    );
+    await handle.pool.query(
+      `INSERT INTO lane_members (lane_id, subject_kind, subject_id) VALUES ($1, 'user', $2)`,
+      [laneA, checkerOnly1.id],
+    );
+    const gateOther = randomUUID();
+    await handle.pool.query(
+      `INSERT INTO gates (id, scope_id, from_lane_id, name, item_kinds, requires_check)
+       VALUES ($1, $2, $3, 'Other Gate', ARRAY['comment']::text[], TRUE)`,
+      [gateOther, scopeId, laneA],
+    );
+    await handle.pool.query(`INSERT INTO gate_targets (gate_id, to_lane_id) VALUES ($1, $2)`, [gateOther, laneB]);
+    await handle.pool.query(
+      `INSERT INTO gate_checkers (gate_id, subject_kind, subject_id) VALUES ($1, 'user', $2)`,
+      [gateOther, checkerOnly1.id],
+    );
+
+    const gatedIssue = randomUUID();
+    await seedIssue({ id: gatedIssue, title: 'Gate-specific check', originLaneId: laneA, ownerUserId: authorId });
+    await api(authorCookie, 'POST', `/api/projects/${projectId}/checking/submit`, {
+      items: [{ kind: 'issue', id: gatedIssue }],
+    });
+
+    // checkerOnly1 is checker on gateOther, NOT on gateAB.
+    const wrongGateApprove = await api(checker1Cookie, 'POST', `/api/projects/${projectId}/checking/approve`, {
+      gateId: gateAB,
+      items: [{ kind: 'issue', id: gatedIssue }],
+    });
+    assert.equal(wrongGateApprove.status, 200);
+    assert.equal((wrongGateApprove.json.results as CheckingItemResult[])[0]?.ok, false);
+    assert.equal((wrongGateApprove.json.results as CheckingItemResult[])[0]?.error, 'forbidden');
+
+    const rightGateApprove = await api(checker1Cookie, 'POST', `/api/projects/${projectId}/checking/approve`, {
+      gateId: gateOther,
+      items: [{ kind: 'issue', id: gatedIssue }],
+    });
+    assert.equal(rightGateApprove.status, 200);
+    assert.equal((rightGateApprove.json.results as CheckingItemResult[])[0]?.ok, true);
   });
 });

@@ -1,5 +1,15 @@
 import { createHash, randomUUID } from 'node:crypto';
-import type { Issue, ItemKind, ItemRef, MarkupRecord, OpsState, Placement, Response as OpsResponse, StatusEvent } from '@nb/ops';
+import type {
+  Issue,
+  ItemKind,
+  ItemRef,
+  MarkupRecord,
+  OperationOf,
+  OpsState,
+  Placement,
+  Response as OpsResponse,
+  StatusEvent,
+} from '@nb/ops';
 import { emptyState, PROTOCOL_VERSION } from '@nb/ops';
 import {
   activeReleases,
@@ -541,9 +551,9 @@ async function buildPolicyStateForItems(
         ownerPartyId: row.actor_party_id,
         ownerGroupId: null,
         draftVisibility: loaded.settings.defaultDraftVisibility,
-        checkingState: row.checking_state,
-        approvedRev: row.approved_rev,
-        returnNote: row.return_note,
+        checkingState: 'draft',
+        approvedRev: null,
+        returnNote: null,
         checkedByGateId: null,
         checkingLaneId: null,
         streamId: projectId,
@@ -753,6 +763,20 @@ async function grantDraftAccess(
 // Checking transitions: submit, approve, return
 // ---------------------------------------------------------------------------------------------
 
+function dedupeWorkflowItems(items: readonly WorkflowItemRef[]): WorkflowItemRef[] {
+  const seen = new Set<string>();
+  const out: WorkflowItemRef[] = [];
+  for (const item of items) {
+    const k = itemKey(item.kind, item.id);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(item);
+  }
+  return out;
+}
+
+const STATUS_EVENT_IMMUTABLE_DETAIL = 'Status events are immutable and cannot undergo checking transitions';
+
 export async function submitForCheck(
   db: Kysely<Database>,
   input: {
@@ -766,34 +790,46 @@ export async function submitForCheck(
   if (!resolved.ok) return resolved;
   const { ctx } = resolved;
 
-  const { state, loadedItems } = await buildPolicyStateForItems(db, ctx, input.items);
-  const policyCtx: PolicyContext = {
-    actorUserId: input.actorUserId,
-    project: ctx.project,
-    process: ctx.process,
-    state,
-  };
-
+  const uniqueItems = dedupeWorkflowItems(input.items);
   const results: CheckingItemResult[] = [];
-  const now = new Date();
 
-  for (const item of input.items) {
-    const decision = authorizeAction({ type: 'check.submit', itemKind: item.kind, itemId: item.id }, policyCtx);
-    if (!decision.ok) {
-      results.push({ kind: item.kind, id: item.id, ok: false, ...formatDeny(decision.reason) });
+  for (const item of uniqueItems) {
+    if (item.kind === 'statusEvent') {
+      results.push({
+        kind: item.kind,
+        id: item.id,
+        ok: false,
+        error: 'invalid_state',
+        detail: STATUS_EVENT_IMMUTABLE_DETAIL,
+      });
       continue;
     }
 
-    const loaded = loadedItems.get(itemKey(item.kind, item.id));
-    if (!loaded) {
-      results.push({ kind: item.kind, id: item.id, ok: false, error: 'not_found' });
-      continue;
-    }
+    const itemResult = await db.transaction().execute(async (trx): Promise<CheckingItemResult> => {
+      const now = new Date();
+      await lockItemRow(trx, item.kind, item.id);
 
-    const checkers = internalCheckersFor(ctx, loaded.originLaneId, item.kind);
-    const linked = releaseBundle([{ kind: item.kind, id: item.id, rev: loaded.rev }], policyCtx);
+      const { state, loadedItems } = await buildPolicyStateForItems(trx, ctx, [item]);
+      const policyCtx: PolicyContext = {
+        actorUserId: input.actorUserId,
+        project: ctx.project,
+        process: ctx.process,
+        state,
+      };
 
-    await db.transaction().execute(async (trx) => {
+      const decision = authorizeAction({ type: 'check.submit', itemKind: item.kind, itemId: item.id }, policyCtx);
+      if (!decision.ok) {
+        return { kind: item.kind, id: item.id, ok: false, ...formatDeny(decision.reason) };
+      }
+
+      const loaded = loadedItems.get(itemKey(item.kind, item.id));
+      if (!loaded) {
+        return { kind: item.kind, id: item.id, ok: false, error: 'not_found' };
+      }
+
+      const checkers = internalCheckersFor(ctx, loaded.originLaneId, item.kind);
+      const linked = releaseBundle([{ kind: item.kind, id: item.id, rev: loaded.rev }], policyCtx);
+
       await updateItemCheckingColumns(
         trx,
         item.kind,
@@ -804,6 +840,7 @@ export async function submitForCheck(
       await grantDraftAccess(trx, item.kind, item.id, loaded.rev, checkers);
 
       for (const l of linked) {
+        await lockItemRow(trx, l.kind, l.id);
         await updateItemCheckingColumns(
           trx,
           l.kind,
@@ -813,9 +850,11 @@ export async function submitForCheck(
         );
         await grantDraftAccess(trx, l.kind, l.id, l.rev, checkers);
       }
+
+      return { kind: item.kind, id: item.id, ok: true, checkingState: 'submitted', approvedRev: null };
     });
 
-    results.push({ kind: item.kind, id: item.id, ok: true, checkingState: 'submitted', approvedRev: null });
+    results.push(itemResult);
   }
 
   return { ok: true, results };
@@ -835,46 +874,93 @@ export async function approveCheckedItems(
   if (!resolved.ok) return resolved;
   const { ctx } = resolved;
 
-  if (input.gateId !== undefined) {
-    const gate = ctx.process.gates.find((g) => g.id === input.gateId);
-    if (!gate) return { ok: false, status: 404, code: 'not_found' };
+  const requestedGate = input.gateId !== undefined ? ctx.process.gates.find((g) => g.id === input.gateId) : undefined;
+  if (input.gateId !== undefined && !requestedGate) {
+    return { ok: false, status: 404, code: 'not_found' };
   }
 
-  const { state, loadedItems } = await buildPolicyStateForItems(db, ctx, input.items);
-  const policyCtx: PolicyContext = {
-    actorUserId: input.actorUserId,
-    project: ctx.project,
-    process: ctx.process,
-    state,
-  };
-
+  const uniqueItems = dedupeWorkflowItems(input.items);
   const results: CheckingItemResult[] = [];
-  const now = new Date();
 
-  for (const item of input.items) {
-    const decision = authorizeAction({ type: 'check.approve', itemKind: item.kind, itemId: item.id }, policyCtx);
-    if (!decision.ok) {
-      results.push({ kind: item.kind, id: item.id, ok: false, ...formatDeny(decision.reason) });
+  for (const item of uniqueItems) {
+    if (item.kind === 'statusEvent') {
+      results.push({
+        kind: item.kind,
+        id: item.id,
+        ok: false,
+        error: 'invalid_state',
+        detail: STATUS_EVENT_IMMUTABLE_DETAIL,
+      });
       continue;
     }
 
-    const loaded = loadedItems.get(itemKey(item.kind, item.id));
-    if (!loaded) {
-      results.push({ kind: item.kind, id: item.id, ok: false, error: 'not_found' });
-      continue;
-    }
+    const itemResult = await db.transaction().execute(async (trx): Promise<CheckingItemResult> => {
+      const now = new Date();
+      await lockItemRow(trx, item.kind, item.id);
 
-    if (input.gateId !== undefined) {
-      const gate = ctx.process.gates.find((g) => g.id === input.gateId);
-      if (!gate || gate.fromLaneId !== loaded.originLaneId || !gate.itemKinds.includes(gateCategoryOf(item.kind))) {
-        results.push({ kind: item.kind, id: item.id, ok: false, error: 'forbidden', detail: 'Gate does not match item origin lane or kind' });
-        continue;
+      const { state, loadedItems } = await buildPolicyStateForItems(trx, ctx, [item]);
+      const policyCtx: PolicyContext = {
+        actorUserId: input.actorUserId,
+        project: ctx.project,
+        process: ctx.process,
+        state,
+      };
+
+      const decision = authorizeAction({ type: 'check.approve', itemKind: item.kind, itemId: item.id }, policyCtx);
+      if (!decision.ok) {
+        return { kind: item.kind, id: item.id, ok: false, ...formatDeny(decision.reason) };
       }
-    }
 
-    const linked = releaseBundle([{ kind: item.kind, id: item.id, rev: loaded.rev }], policyCtx);
+      const loaded = loadedItems.get(itemKey(item.kind, item.id));
+      if (!loaded) {
+        return { kind: item.kind, id: item.id, ok: false, error: 'not_found' };
+      }
 
-    await db.transaction().execute(async (trx) => {
+      if (requestedGate) {
+        if (
+          requestedGate.fromLaneId !== loaded.originLaneId ||
+          !requestedGate.itemKinds.includes(gateCategoryOf(item.kind))
+        ) {
+          return {
+            kind: item.kind,
+            id: item.id,
+            ok: false,
+            error: 'forbidden',
+            detail: 'Gate does not match item origin lane or kind',
+          };
+        }
+        // Verify checker authority specifically against the requested gate, not any other gate on the lane.
+        // Real visibility was already verified by `decision.ok` above; set `draftVisibility: 'lane'`
+        // here so `authorizeAction` evaluates checker authority rather than turning it into `not_found`.
+        const k = itemKey(item.kind, item.id);
+        const itemMeta = state.meta[k]!;
+        const gateScopedState: PolicyState = {
+          ...state,
+          meta: {
+            ...state.meta,
+            [k]: {
+              ...itemMeta,
+              draftVisibility: 'lane',
+              assignedCheckers: [...(requestedGate.checkers ?? [])],
+            },
+          },
+        };
+        const gateDecision = authorizeAction(
+          { type: 'check.approve', itemKind: item.kind, itemId: item.id },
+          {
+            actorUserId: input.actorUserId,
+            project: ctx.project,
+            process: { ...ctx.process, gates: [requestedGate] },
+            state: gateScopedState,
+          },
+        );
+        if (!gateDecision.ok) {
+          return { kind: item.kind, id: item.id, ok: false, ...formatDeny(gateDecision.reason) };
+        }
+      }
+
+      const linked = releaseBundle([{ kind: item.kind, id: item.id, rev: loaded.rev }], policyCtx);
+
       await updateItemCheckingColumns(
         trx,
         item.kind,
@@ -883,6 +969,7 @@ export async function approveCheckedItems(
         now,
       );
       for (const l of linked) {
+        await lockItemRow(trx, l.kind, l.id);
         await updateItemCheckingColumns(
           trx,
           l.kind,
@@ -891,12 +978,37 @@ export async function approveCheckedItems(
           now,
         );
       }
+
+      return { kind: item.kind, id: item.id, ok: true, checkingState: 'approved', approvedRev: loaded.rev };
     });
 
-    results.push({ kind: item.kind, id: item.id, ok: true, checkingState: 'approved', approvedRev: loaded.rev });
+    results.push(itemResult);
   }
 
   return { ok: true, results };
+}
+
+/**
+ * Resolves `checking_lane_id` for a return transition: origin lane for internal returns, or the
+ * receiving lane in `actorLaneIds` that received the item via `crossGate` (never `actorLaneIds[0]`).
+ */
+export function resolveCheckingLaneId(input: {
+  isInternal: boolean;
+  originLaneId: string;
+  crossGate: Pick<GateConfig, 'id' | 'toLaneIds'> | undefined;
+  actorLaneIds: readonly string[];
+  meta: Pick<ItemMeta, 'releasesByLane'>;
+}): string | null {
+  if (input.isInternal) return input.originLaneId;
+  const { crossGate, actorLaneIds, meta } = input;
+  if (!crossGate) return null;
+  return (
+    actorLaneIds.find(
+      (laneId) =>
+        crossGate.toLaneIds.includes(laneId) &&
+        activeReleases(meta as ItemMeta, laneId).some((r) => r.gateId === crossGate.id),
+    ) ?? null
+  );
 }
 
 export async function returnCheckedItems(
@@ -920,45 +1032,63 @@ export async function returnCheckedItems(
   }
   const normalizedNote = trimmedNote.length > 0 ? trimmedNote : null;
 
-  const { state, loadedItems } = await buildPolicyStateForItems(db, ctx, input.items);
-  const policyCtx: PolicyContext = {
-    actorUserId: input.actorUserId,
-    project: ctx.project,
-    process: ctx.process,
-    state,
-  };
-
+  const uniqueItems = dedupeWorkflowItems(input.items);
   const results: CheckingItemResult[] = [];
-  const now = new Date();
 
-  for (const item of input.items) {
-    const meta = metaOf(state, item.kind, item.id);
-    const isInternal = meta !== undefined && ctx.actorLaneIds.includes(meta.originLaneId);
-    const decision = authorizeAction(
-      {
-        type: 'check.return',
-        itemKind: item.kind,
-        itemId: item.id,
-        ...(!isInternal && input.gateId !== undefined ? { gateId: input.gateId } : {}),
-      },
-      policyCtx,
-    );
-    if (!decision.ok) {
-      results.push({ kind: item.kind, id: item.id, ok: false, ...formatDeny(decision.reason) });
+  for (const item of uniqueItems) {
+    if (item.kind === 'statusEvent') {
+      results.push({
+        kind: item.kind,
+        id: item.id,
+        ok: false,
+        error: 'invalid_state',
+        detail: STATUS_EVENT_IMMUTABLE_DETAIL,
+      });
       continue;
     }
 
-    const loaded = loadedItems.get(itemKey(item.kind, item.id));
-    if (!loaded) {
-      results.push({ kind: item.kind, id: item.id, ok: false, error: 'not_found' });
-      continue;
-    }
+    const itemResult = await db.transaction().execute(async (trx): Promise<CheckingItemResult> => {
+      const now = new Date();
+      await lockItemRow(trx, item.kind, item.id);
 
-    const crossGate = checkerGateFor(policyCtx, item.kind, item.id, 'return');
-    const checkingLaneId = isInternal ? loaded.originLaneId : (ctx.actorLaneIds[0] ?? null);
-    const linked = releaseBundle([{ kind: item.kind, id: item.id, rev: loaded.rev }], policyCtx);
+      const { state, loadedItems } = await buildPolicyStateForItems(trx, ctx, [item]);
+      const policyCtx: PolicyContext = {
+        actorUserId: input.actorUserId,
+        project: ctx.project,
+        process: ctx.process,
+        state,
+      };
 
-    await db.transaction().execute(async (trx) => {
+      const meta = metaOf(state, item.kind, item.id);
+      const isInternal = meta !== undefined && ctx.actorLaneIds.includes(meta.originLaneId);
+      const decision = authorizeAction(
+        {
+          type: 'check.return',
+          itemKind: item.kind,
+          itemId: item.id,
+          ...(!isInternal && input.gateId !== undefined ? { gateId: input.gateId } : {}),
+        },
+        policyCtx,
+      );
+      if (!decision.ok) {
+        return { kind: item.kind, id: item.id, ok: false, ...formatDeny(decision.reason) };
+      }
+
+      const loaded = loadedItems.get(itemKey(item.kind, item.id));
+      if (!loaded || !meta) {
+        return { kind: item.kind, id: item.id, ok: false, error: 'not_found' };
+      }
+
+      const crossGate = checkerGateFor(policyCtx, item.kind, item.id, 'return');
+      const checkingLaneId = resolveCheckingLaneId({
+        isInternal,
+        originLaneId: loaded.originLaneId,
+        crossGate,
+        actorLaneIds: ctx.actorLaneIds,
+        meta,
+      });
+      const linked = releaseBundle([{ kind: item.kind, id: item.id, rev: loaded.rev }], policyCtx);
+
       await updateItemCheckingColumns(
         trx,
         item.kind,
@@ -973,6 +1103,7 @@ export async function returnCheckedItems(
         now,
       );
       for (const l of linked) {
+        await lockItemRow(trx, l.kind, l.id);
         await updateItemCheckingColumns(
           trx,
           l.kind,
@@ -987,9 +1118,11 @@ export async function returnCheckedItems(
           now,
         );
       }
+
+      return { kind: item.kind, id: item.id, ok: true, checkingState: 'returned', approvedRev: null };
     });
 
-    results.push({ kind: item.kind, id: item.id, ok: true, checkingState: 'returned', approvedRev: null });
+    results.push(itemResult);
   }
 
   return { ok: true, results };
@@ -1035,6 +1168,40 @@ export async function previewRelease(
   const { state, loadedItems } = await buildPolicyStateForItems(db, ctx, input.items);
   const member = findActiveMember(ctx.project, input.actorUserId);
   const actorLaneId = ctx.actorLaneIds.includes(gate.fromLaneId) ? gate.fromLaneId : ctx.actorLaneIds[0];
+  const inGateFromLane = ctx.actorLaneIds.includes(gate.fromLaneId);
+  const scopeId = ctx.loaded.scope.id;
+
+  // Load immutable snapshots from item_versions for any item where the caller only sees an older rev.
+  const olderVersionIds = new Set<string>();
+  const visibleByKey = new Map<string, { rev: number; viaLaneId: string; visibility: 'draft' | 'internal' | 'released' }>();
+  for (const item of input.items) {
+    const key = itemKey(item.kind, item.id);
+    const meta = metaOf(state, item.kind, item.id);
+    const loaded = loadedItems.get(key);
+    const visible = member && meta ? visibleVersionForMember(member, meta, ctx.project, ctx.process) : null;
+    if (meta && loaded && visible) {
+      visibleByKey.set(key, visible);
+      if (visible.rev !== loaded.rev) {
+        olderVersionIds.add(item.id);
+      }
+    }
+  }
+
+  const snapshotByKeyRev = new Map<string, Record<string, unknown>>();
+  if (olderVersionIds.size > 0) {
+    const rows = await db
+      .selectFrom('item_versions')
+      .select(['item_kind', 'item_id', 'version_rev', 'record_json'])
+      .where('project_id', '=', input.projectId)
+      .where('scope_id', '=', scopeId)
+      .where('item_id', 'in', [...olderVersionIds])
+      .execute();
+    for (const row of rows) {
+      if (isRecord(row.record_json)) {
+        snapshotByKeyRev.set(`${row.item_kind}:${row.item_id}:${row.version_rev}`, row.record_json);
+      }
+    }
+  }
 
   const laneNameById = new Map(ctx.process.lanes.map((l) => [l.id, l.name]));
   const items: ReleasePreviewItem[] = [];
@@ -1045,7 +1212,7 @@ export async function previewRelease(
     const key = itemKey(item.kind, item.id);
     const meta = metaOf(state, item.kind, item.id);
     const loaded = loadedItems.get(key);
-    const visible = member && meta ? visibleVersionForMember(member, meta, ctx.project, ctx.process) : null;
+    const visible = visibleByKey.get(key) ?? null;
 
     if (!meta || !loaded || !visible) {
       blockedCount += 1;
@@ -1061,9 +1228,18 @@ export async function previewRelease(
       continue;
     }
 
-    const alreadyReleasedTo = targetLaneIds.filter((laneId) =>
-      activeReleases(meta, laneId).some((r) => r.rev === visible.rev),
-    );
+    const snapshotRec = visible.rev !== loaded.rev ? snapshotByKeyRev.get(`${item.kind}:${item.id}:${visible.rev}`) : undefined;
+    const title = visible.rev !== loaded.rev ? (snapshotRec ? extractTitle(item.kind, snapshotRec, '') : '') : loaded.title;
+
+    const inOriginLane = ctx.actorLaneIds.includes(meta.originLaneId);
+    const alreadyReleasedTo = targetLaneIds.filter((laneId) => {
+      if (!inGateFromLane && !ctx.actorLaneIds.includes(laneId)) return false;
+      return activeReleases(meta, laneId).some(
+        (r) =>
+          r.rev === visible.rev &&
+          (inOriginLane || r.fromLaneId === gate.fromLaneId || ctx.actorLaneIds.includes(laneId)),
+      );
+    });
 
     const policyCtx: PolicyContext = {
       actorUserId: input.actorUserId,
@@ -1076,7 +1252,7 @@ export async function previewRelease(
       {
         opId: 'preview',
         schemaVersion: PROTOCOL_VERSION,
-        streamId: ctx.loaded.scope.id,
+        streamId: scopeId,
         type: 'release.create',
         entityId: 'preview',
         payload: {
@@ -1093,7 +1269,7 @@ export async function previewRelease(
       items.push({
         kind: item.kind,
         id: item.id,
-        title: loaded.title,
+        title,
         currentRev: visible.rev,
         canRelease: true,
         alreadyReleasedTo,
@@ -1104,7 +1280,7 @@ export async function previewRelease(
       items.push({
         kind: item.kind,
         id: item.id,
-        title: loaded.title,
+        title,
         currentRev: visible.rev,
         canRelease: false,
         reason: formatted.error,
@@ -1212,50 +1388,6 @@ export async function startReleaseBatch(
     items: input.items,
   });
 
-  const existing = await db
-    .selectFrom('release_batches')
-    .selectAll()
-    .where('id', '=', input.batchId)
-    .executeTakeFirst();
-
-  if (existing) {
-    if (existing.project_id !== input.projectId || existing.actor_user_id !== input.actorUserId) {
-      return { ok: false, status: 409, code: 'batch_conflict' };
-    }
-    if (existing.request_hash !== requestHash) {
-      return { ok: false, status: 409, code: 'batch_conflict' };
-    }
-    const existingResults = parseStoredResults(existing.results_json);
-    const hasFailures = existingResults.some((r) => !r.ok);
-
-    if (existing.status === 'completed' && !(input.retryFailed === true && hasFailures)) {
-      return { ok: true, status: 200, batch: toBatchView(existing) };
-    }
-    if (existing.status === 'queued' || existing.status === 'running') {
-      return { ok: true, status: 202, batch: toBatchView(existing) };
-    }
-
-    // Safe retry of a failed or partially-failed batch: keep already-succeeded item results.
-    const updated = await db
-      .updateTable('release_batches')
-      .set({ status: 'queued', completed_at: null })
-      .where('id', '=', input.batchId)
-      .returningAll()
-      .executeTakeFirstOrThrow();
-
-    await jobRunner.enqueue<ReleaseBatchJobPayload>(RELEASE_BATCH_JOB, {
-      batchId: input.batchId,
-      projectId: input.projectId,
-      scopeId,
-      gateId: gate.id,
-      actorUserId: input.actorUserId,
-      targetLaneIds,
-      items: [...input.items],
-    });
-
-    return { ok: true, status: 202, batch: toBatchView(updated) };
-  }
-
   const inserted = await db
     .insertInto('release_batches')
     .values({
@@ -1270,8 +1402,70 @@ export async function startReleaseBatch(
       results_json: sql`'[]'::jsonb`,
       completed_at: null,
     })
+    .onConflict((oc) => oc.columns(['project_id', 'actor_user_id', 'id']).doNothing())
     .returningAll()
-    .executeTakeFirstOrThrow();
+    .executeTakeFirst();
+
+  if (inserted) {
+    await jobRunner.enqueue<ReleaseBatchJobPayload>(RELEASE_BATCH_JOB, {
+      batchId: input.batchId,
+      projectId: input.projectId,
+      scopeId,
+      gateId: gate.id,
+      actorUserId: input.actorUserId,
+      targetLaneIds,
+      items: [...input.items],
+    });
+
+    return { ok: true, status: 202, batch: toBatchView(inserted) };
+  }
+
+  const existing = await db
+    .selectFrom('release_batches')
+    .selectAll()
+    .where('project_id', '=', input.projectId)
+    .where('actor_user_id', '=', input.actorUserId)
+    .where('id', '=', input.batchId)
+    .executeTakeFirst();
+
+  if (!existing) {
+    return { ok: false, status: 409, code: 'batch_conflict' };
+  }
+  if (existing.request_hash !== requestHash) {
+    return { ok: false, status: 409, code: 'batch_conflict' };
+  }
+  const existingResults = parseStoredResults(existing.results_json);
+  const hasFailures = existingResults.some((r) => !r.ok);
+
+  if (existing.status === 'completed' && !(input.retryFailed === true && hasFailures)) {
+    return { ok: true, status: 200, batch: toBatchView(existing) };
+  }
+  if (existing.status === 'queued' || existing.status === 'running') {
+    return { ok: true, status: 202, batch: toBatchView(existing) };
+  }
+
+  // Safe retry of a failed or partially-failed batch: guard against concurrent retries.
+  const updated = await db
+    .updateTable('release_batches')
+    .set({ status: 'queued', completed_at: null })
+    .where('project_id', '=', input.projectId)
+    .where('actor_user_id', '=', input.actorUserId)
+    .where('id', '=', input.batchId)
+    .where('status', 'in', ['failed', 'completed'])
+    .returningAll()
+    .executeTakeFirst();
+
+  if (!updated) {
+    const current = await db
+      .selectFrom('release_batches')
+      .selectAll()
+      .where('project_id', '=', input.projectId)
+      .where('actor_user_id', '=', input.actorUserId)
+      .where('id', '=', input.batchId)
+      .executeTakeFirst();
+    if (!current) return { ok: false, status: 404, code: 'not_found' };
+    return { ok: true, status: current.status === 'completed' ? 200 : 202, batch: toBatchView(current) };
+  }
 
   await jobRunner.enqueue<ReleaseBatchJobPayload>(RELEASE_BATCH_JOB, {
     batchId: input.batchId,
@@ -1283,7 +1477,7 @@ export async function startReleaseBatch(
     items: [...input.items],
   });
 
-  return { ok: true, status: 202, batch: toBatchView(inserted) };
+  return { ok: true, status: 202, batch: toBatchView(updated) };
 }
 
 export async function getReleaseBatch(
@@ -1293,17 +1487,28 @@ export async function getReleaseBatch(
   const caller = await callerOf(db, input.projectId, input.actorUserId);
   if (!caller) return { ok: false, status: 404, code: 'not_found' };
 
-  const row = await db
+  const ownRow = await db
     .selectFrom('release_batches')
     .selectAll()
-    .where('id', '=', input.batchId)
     .where('project_id', '=', input.projectId)
+    .where('actor_user_id', '=', caller.userId)
+    .where('id', '=', input.batchId)
     .executeTakeFirst();
-  if (!row) return { ok: false, status: 404, code: 'not_found' };
-  if (row.actor_user_id !== caller.userId && caller.role !== 'project_admin') {
+  if (ownRow) return { ok: true, batch: toBatchView(ownRow) };
+
+  if (caller.role !== 'project_admin') {
     return { ok: false, status: 404, code: 'not_found' };
   }
-  return { ok: true, batch: toBatchView(row) };
+
+  const adminRow = await db
+    .selectFrom('release_batches')
+    .selectAll()
+    .where('project_id', '=', input.projectId)
+    .where('id', '=', input.batchId)
+    .orderBy('created_at', 'desc')
+    .executeTakeFirst();
+  if (!adminRow) return { ok: false, status: 404, code: 'not_found' };
+  return { ok: true, batch: toBatchView(adminRow) };
 }
 
 async function lockItemRow(trx: Transaction<Database>, kind: ItemKind, id: string): Promise<void> {
@@ -1318,6 +1523,19 @@ async function lockItemRow(trx: Transaction<Database>, kind: ItemKind, id: strin
   }
 }
 
+class MissingVersionSnapshotError extends Error {
+  readonly itemKind: ItemKind;
+  readonly itemId: string;
+  readonly versionRev: number;
+
+  constructor(itemKind: ItemKind, itemId: string, versionRev: number) {
+    super(`Snapshot for ${itemKind} ${itemId} revision ${versionRev} is missing`);
+    this.itemKind = itemKind;
+    this.itemId = itemId;
+    this.versionRev = versionRev;
+  }
+}
+
 async function ensureStreamAndAppendReleaseEvent(
   trx: Transaction<Database>,
   input: {
@@ -1325,13 +1543,13 @@ async function ensureStreamAndAppendReleaseEvent(
     streamKind: 'document' | 'project';
     projectId: string;
     actorUserId: string;
+    releaseId: string;
     itemKind: ItemKind;
     itemId: string;
     versionRev: number;
     originLaneId: string;
     gateId: string;
     targetLaneIds: readonly string[];
-    batchId: string;
     now: Date;
   },
 ): Promise<void> {
@@ -1353,23 +1571,30 @@ async function ensureStreamAndAppendReleaseEvent(
     .returning('seq')
     .executeTakeFirstOrThrow();
 
+  const opId = randomUUID();
+  const releaseOp: OperationOf<'release.create'> = {
+    opId,
+    schemaVersion: PROTOCOL_VERSION,
+    streamId: input.streamId,
+    type: 'release.create',
+    entityId: input.releaseId,
+    payload: {
+      gateId: input.gateId,
+      toLaneIds: [...input.targetLaneIds],
+      items: [{ kind: input.itemKind, id: input.itemId, rev: input.versionRev }],
+    },
+  };
+
   await trx
     .insertInto('events')
     .values({
       stream_id: input.streamId,
       seq: updated.seq,
-      op_id: randomUUID(),
+      op_id: opId,
       actor_id: input.actorUserId,
       op_type: 'release.create',
-      entity_id: input.itemId,
-      payload_json: sql`${JSON.stringify({
-        batchId: input.batchId,
-        gateId: input.gateId,
-        toLaneIds: input.targetLaneIds,
-        itemKind: input.itemKind,
-        itemId: input.itemId,
-        versionRev: input.versionRev,
-      })}::jsonb`,
+      entity_id: releaseOp.entityId,
+      payload_json: sql`${JSON.stringify(releaseOp)}::jsonb`,
       received_at: input.now,
       client_time: null,
       item_kind: input.itemKind,
@@ -1389,6 +1614,8 @@ export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseB
   const batchRow = await db
     .updateTable('release_batches')
     .set({ status: 'running' })
+    .where('project_id', '=', payload.projectId)
+    .where('actor_user_id', '=', payload.actorUserId)
     .where('id', '=', payload.batchId)
     .where('status', '=', 'queued')
     .returningAll()
@@ -1396,14 +1623,12 @@ export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseB
 
   if (!batchRow) return;
 
+  const resultByKey = new Map<string, ReleaseBatchItemResult>();
+  for (const r of parseStoredResults(batchRow.results_json)) {
+    if (r.ok) resultByKey.set(itemKey(r.kind, r.id), r);
+  }
+
   try {
-    const priorResults = new Map<string, ReleaseBatchItemResult>();
-    for (const r of parseStoredResults(batchRow.results_json)) {
-      if (r.ok) priorResults.set(itemKey(r.kind, r.id), r);
-    }
-
-    const resultByKey = new Map<string, ReleaseBatchItemResult>(priorResults);
-
     // Process in deterministic ID order to avoid lock-order deadlocks.
     const orderedItems = [...payload.items].sort((a, b) =>
       `${a.kind}:${a.id}`.localeCompare(`${b.kind}:${b.id}`),
@@ -1413,192 +1638,233 @@ export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseB
       const k = itemKey(entry.kind, entry.id);
       if (resultByKey.has(k)) continue;
 
-      const itemResult = await db.transaction().execute(async (trx): Promise<ReleaseBatchItemResult> => {
-        const now = new Date();
-        await lockItemRow(trx, entry.kind, entry.id);
+      let itemResult: ReleaseBatchItemResult;
+      try {
+        itemResult = await db.transaction().execute(async (trx): Promise<ReleaseBatchItemResult> => {
+          const now = new Date();
+          await lockItemRow(trx, entry.kind, entry.id);
 
-        const resolved = await resolveScopeContext(trx, payload.projectId, payload.actorUserId, payload.scopeId);
-        if (!resolved.ok) {
-          return { kind: entry.kind, id: entry.id, ok: false, error: resolved.code };
-        }
-        const { ctx } = resolved;
-        const gate = ctx.process.gates.find((g) => g.id === payload.gateId);
-        if (!gate) {
-          return { kind: entry.kind, id: entry.id, ok: false, error: 'not_found' };
-        }
+          const resolved = await resolveScopeContext(trx, payload.projectId, payload.actorUserId, payload.scopeId);
+          if (!resolved.ok) {
+            return { kind: entry.kind, id: entry.id, ok: false, error: resolved.code };
+          }
+          const { ctx } = resolved;
+          const gate = ctx.process.gates.find((g) => g.id === payload.gateId);
+          if (!gate) {
+            return { kind: entry.kind, id: entry.id, ok: false, error: 'not_found' };
+          }
 
-        const { state, loadedItems } = await buildPolicyStateForItems(trx, ctx, [entry]);
-        const meta = metaOf(state, entry.kind, entry.id);
-        const loaded = loadedItems.get(k);
-        const member = findActiveMember(ctx.project, payload.actorUserId);
-        const visible = member && meta ? visibleVersionForMember(member, meta, ctx.project, ctx.process) : null;
+          const { state, loadedItems } = await buildPolicyStateForItems(trx, ctx, [entry]);
+          const meta = metaOf(state, entry.kind, entry.id);
+          const loaded = loadedItems.get(k);
+          const member = findActiveMember(ctx.project, payload.actorUserId);
+          const visible = member && meta ? visibleVersionForMember(member, meta, ctx.project, ctx.process) : null;
 
-        if (!meta || !loaded || !visible) {
-          return { kind: entry.kind, id: entry.id, ok: false, error: 'not_found' };
-        }
+          if (!meta || !loaded || !visible) {
+            return { kind: entry.kind, id: entry.id, ok: false, error: 'not_found' };
+          }
 
-        if (entry.expectedRev !== undefined && visible.rev !== entry.expectedRev) {
-          return {
-            kind: entry.kind,
-            id: entry.id,
-            ok: false,
-            error: 'rev_mismatch',
-            rev: visible.rev,
-            detail: `Expected revision ${entry.expectedRev} but current revision is ${visible.rev}`,
+          if (entry.expectedRev !== undefined && visible.rev !== entry.expectedRev) {
+            return {
+              kind: entry.kind,
+              id: entry.id,
+              ok: false,
+              error: 'rev_mismatch',
+              rev: visible.rev,
+              detail: `Expected revision ${entry.expectedRev} but current revision is ${visible.rev}`,
+            };
+          }
+
+          const actorLaneId = ctx.actorLaneIds.includes(gate.fromLaneId) ? gate.fromLaneId : ctx.actorLaneIds[0]!;
+          const policyCtx: PolicyContext = {
+            actorUserId: payload.actorUserId,
+            actorLaneId,
+            project: ctx.project,
+            process: ctx.process,
+            state,
           };
-        }
 
-        const actorLaneId = ctx.actorLaneIds.includes(gate.fromLaneId) ? gate.fromLaneId : ctx.actorLaneIds[0]!;
-        const policyCtx: PolicyContext = {
-          actorUserId: payload.actorUserId,
-          actorLaneId,
-          project: ctx.project,
-          process: ctx.process,
-          state,
-        };
-
-        const primaryRef: ItemRef = { kind: entry.kind, id: entry.id, rev: visible.rev };
-        const decision = authorizeOp(
-          {
-            opId: randomUUID(),
-            schemaVersion: PROTOCOL_VERSION,
-            streamId: payload.scopeId,
-            type: 'release.create',
-            entityId: payload.batchId,
-            payload: {
-              gateId: gate.id,
-              toLaneIds: payload.targetLaneIds,
-              items: [primaryRef],
+          const primaryRef: ItemRef = { kind: entry.kind, id: entry.id, rev: visible.rev };
+          const decision = authorizeOp(
+            {
+              opId: randomUUID(),
+              schemaVersion: PROTOCOL_VERSION,
+              streamId: payload.scopeId,
+              type: 'release.create',
+              entityId: payload.batchId,
+              payload: {
+                gateId: gate.id,
+                toLaneIds: payload.targetLaneIds,
+                items: [primaryRef],
+              },
             },
-          },
-          policyCtx,
-        );
+            policyCtx,
+          );
 
-        if (!decision.ok) {
-          return { kind: entry.kind, id: entry.id, ok: false, ...formatDeny(decision.reason) };
-        }
+          if (!decision.ok) {
+            return { kind: entry.kind, id: entry.id, ok: false, ...formatDeny(decision.reason) };
+          }
 
-        const bundle = releaseBundle([primaryRef], policyCtx);
-        const allRefs: ItemRef[] = [primaryRef, ...bundle];
-        const releaseIds: string[] = [];
+          const bundle = releaseBundle([primaryRef], policyCtx);
+          const allRefs: ItemRef[] = [primaryRef, ...bundle];
+          const releaseIds: string[] = [];
 
-        for (const ref of allRefs) {
-          const refLoaded = loadedItems.get(itemKey(ref.kind, ref.id));
-          if (!refLoaded) continue;
+          for (const ref of allRefs) {
+            const refLoaded = loadedItems.get(itemKey(ref.kind, ref.id));
+            if (!refLoaded) continue;
 
-          // Ensure immutable version snapshot exists for the exact released revision.
-          await trx
-            .insertInto('item_versions')
-            .values({
-              item_kind: ref.kind,
-              item_id: ref.id,
-              version_rev: ref.rev,
-              project_id: payload.projectId,
-              scope_id: payload.scopeId,
-              origin_lane_id: refLoaded.originLaneId,
-              edited_in_lane_id: null,
-              author_user_id: refLoaded.ownerUserId,
-              author_party_id: refLoaded.ownerPartyId,
-              record_json: sql`${JSON.stringify(refLoaded.record)}::jsonb`,
-              op_id: payload.batchId,
-              client_time: null,
-              received_at: now,
-            })
-            .onConflict((oc) => oc.doNothing())
-            .execute();
-
-          // Ensure origin lane sees its own released version too (matching computeItemAudiences).
-          await trx
-            .insertInto('item_access')
-            .values({
-              item_kind: ref.kind,
-              item_id: ref.id,
-              version_rev: ref.rev,
-              lane_id: refLoaded.originLaneId,
-              kind: 'released',
-              owner_party_id: refLoaded.ownerPartyId,
-            })
-            .onConflict((oc) => oc.doNothing())
-            .execute();
-
-          for (const toLaneId of payload.targetLaneIds) {
-            // Avoid duplicating a release row if this exact batch already released this rev to this lane.
-            const dup = await trx
-              .selectFrom('releases')
-              .select('id')
-              .where('batch_id', '=', payload.batchId)
-              .where('item_kind', '=', ref.kind)
-              .where('item_id', '=', ref.id)
-              .where('version_rev', '=', ref.rev)
-              .where('to_lane_id', '=', toLaneId)
-              .executeTakeFirst();
-
-            if (dup) {
-              if (ref.kind === entry.kind && ref.id === entry.id) releaseIds.push(dup.id);
-            } else {
-              const relId = randomUUID();
+            // Only create an item_versions snapshot from the live record when releasing the live rev.
+            // When forwarding an older rev, verify the immutable snapshot already exists so newer drafts
+            // can never overwrite an older revision snapshot.
+            if (ref.rev === refLoaded.rev) {
               await trx
-                .insertInto('releases')
+                .insertInto('item_versions')
                 .values({
-                  id: relId,
-                  project_id: payload.projectId,
-                  scope_id: payload.scopeId,
-                  batch_id: payload.batchId,
-                  gate_id: gate.id,
-                  from_lane_id: actorLaneId,
-                  to_lane_id: toLaneId,
                   item_kind: ref.kind,
                   item_id: ref.id,
                   version_rev: ref.rev,
-                  released_by: payload.actorUserId,
-                  released_at: now,
+                  project_id: payload.projectId,
+                  scope_id: payload.scopeId,
+                  origin_lane_id: refLoaded.originLaneId,
+                  edited_in_lane_id: null,
+                  author_user_id: refLoaded.ownerUserId,
+                  author_party_id: refLoaded.ownerPartyId,
+                  record_json: sql`${JSON.stringify(refLoaded.record)}::jsonb`,
+                  op_id: payload.batchId,
+                  client_time: null,
+                  received_at: now,
                 })
+                .onConflict((oc) => oc.doNothing())
                 .execute();
-              if (ref.kind === entry.kind && ref.id === entry.id) releaseIds.push(relId);
+            } else {
+              const existingSnapshot = await trx
+                .selectFrom('item_versions')
+                .select('version_rev')
+                .where('item_kind', '=', ref.kind)
+                .where('item_id', '=', ref.id)
+                .where('version_rev', '=', ref.rev)
+                .executeTakeFirst();
+              if (!existingSnapshot) {
+                throw new MissingVersionSnapshotError(ref.kind, ref.id, ref.rev);
+              }
             }
 
+            // Ensure origin lane sees its own released version too (matching computeItemAudiences).
             await trx
               .insertInto('item_access')
               .values({
                 item_kind: ref.kind,
                 item_id: ref.id,
                 version_rev: ref.rev,
-                lane_id: toLaneId,
+                lane_id: refLoaded.originLaneId,
                 kind: 'released',
                 owner_party_id: refLoaded.ownerPartyId,
               })
               .onConflict((oc) => oc.doNothing())
               .execute();
+
+            const newTargetLaneIds: string[] = [];
+            let firstNewReleaseId: string | undefined;
+
+            for (const toLaneId of payload.targetLaneIds) {
+              // Avoid duplicating a release row if this exact batch already released this rev to this lane.
+              const dup = await trx
+                .selectFrom('releases')
+                .select('id')
+                .where('project_id', '=', payload.projectId)
+                .where('batch_id', '=', payload.batchId)
+                .where('released_by', '=', payload.actorUserId)
+                .where('item_kind', '=', ref.kind)
+                .where('item_id', '=', ref.id)
+                .where('version_rev', '=', ref.rev)
+                .where('to_lane_id', '=', toLaneId)
+                .executeTakeFirst();
+
+              if (dup) {
+                if (ref.kind === entry.kind && ref.id === entry.id) releaseIds.push(dup.id);
+              } else {
+                const relId = randomUUID();
+                await trx
+                  .insertInto('releases')
+                  .values({
+                    id: relId,
+                    project_id: payload.projectId,
+                    scope_id: payload.scopeId,
+                    batch_id: payload.batchId,
+                    gate_id: gate.id,
+                    from_lane_id: actorLaneId,
+                    to_lane_id: toLaneId,
+                    item_kind: ref.kind,
+                    item_id: ref.id,
+                    version_rev: ref.rev,
+                    released_by: payload.actorUserId,
+                    released_at: now,
+                  })
+                  .execute();
+                newTargetLaneIds.push(toLaneId);
+                firstNewReleaseId ??= relId;
+                if (ref.kind === entry.kind && ref.id === entry.id) releaseIds.push(relId);
+              }
+
+              await trx
+                .insertInto('item_access')
+                .values({
+                  item_kind: ref.kind,
+                  item_id: ref.id,
+                  version_rev: ref.rev,
+                  lane_id: toLaneId,
+                  kind: 'released',
+                  owner_party_id: refLoaded.ownerPartyId,
+                })
+                .onConflict((oc) => oc.doNothing())
+                .execute();
+            }
+
+            if (refLoaded.originLaneId === actorLaneId && ref.rev === refLoaded.rev) {
+              await updateItemCheckingColumns(trx, ref.kind, ref.id, { checking_state: 'released' }, now);
+            }
+
+            if (newTargetLaneIds.length > 0 && firstNewReleaseId) {
+              const streamKind: 'document' | 'project' =
+                ref.kind === 'markup' || ref.kind === 'placement' ? 'document' : 'project';
+              await ensureStreamAndAppendReleaseEvent(trx, {
+                streamId: refLoaded.streamId,
+                streamKind,
+                projectId: payload.projectId,
+                actorUserId: payload.actorUserId,
+                releaseId: firstNewReleaseId,
+                itemKind: ref.kind,
+                itemId: ref.id,
+                versionRev: ref.rev,
+                originLaneId: refLoaded.originLaneId,
+                gateId: gate.id,
+                targetLaneIds: newTargetLaneIds,
+                now,
+              });
+            }
           }
 
-          await updateItemCheckingColumns(trx, ref.kind, ref.id, { checking_state: 'released' }, now);
-
-          const streamKind: 'document' | 'project' =
-            ref.kind === 'markup' || ref.kind === 'placement' ? 'document' : 'project';
-          await ensureStreamAndAppendReleaseEvent(trx, {
-            streamId: refLoaded.streamId,
-            streamKind,
-            projectId: payload.projectId,
-            actorUserId: payload.actorUserId,
-            itemKind: ref.kind,
-            itemId: ref.id,
-            versionRev: ref.rev,
-            originLaneId: refLoaded.originLaneId,
-            gateId: gate.id,
-            targetLaneIds: payload.targetLaneIds,
-            batchId: payload.batchId,
-            now,
-          });
+          return {
+            kind: entry.kind,
+            id: entry.id,
+            ok: true,
+            rev: visible.rev,
+            releaseIds,
+          };
+        });
+      } catch (itemErr) {
+        if (itemErr instanceof MissingVersionSnapshotError) {
+          itemResult = {
+            kind: entry.kind,
+            id: entry.id,
+            ok: false,
+            error: 'invalid_state',
+            detail: itemErr.message,
+          };
+        } else {
+          throw itemErr;
         }
-
-        return {
-          kind: entry.kind,
-          id: entry.id,
-          ok: true,
-          rev: visible.rev,
-          releaseIds,
-        };
-      });
+      }
 
       resultByKey.set(k, itemResult);
     }
@@ -1615,13 +1881,25 @@ export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseB
         results_json: sql`${JSON.stringify(finalResults)}::jsonb`,
         completed_at: new Date(),
       })
+      .where('project_id', '=', payload.projectId)
+      .where('actor_user_id', '=', payload.actorUserId)
       .where('id', '=', payload.batchId)
       .execute();
   } catch (err) {
     logger?.error({ err, batchId: payload.batchId, projectId: payload.projectId }, 'Release batch job failed');
+    const partialResults: ReleaseBatchItemResult[] = payload.items.flatMap((item) => {
+      const res = resultByKey.get(itemKey(item.kind, item.id));
+      return res ? [res] : [];
+    });
     await db
       .updateTable('release_batches')
-      .set({ status: 'failed', completed_at: new Date() })
+      .set({
+        status: 'failed',
+        results_json: sql`${JSON.stringify(partialResults)}::jsonb`,
+        completed_at: new Date(),
+      })
+      .where('project_id', '=', payload.projectId)
+      .where('actor_user_id', '=', payload.actorUserId)
       .where('id', '=', payload.batchId)
       .execute();
   }
@@ -1731,14 +2009,17 @@ export async function listWorkflowItems(
     const inCheckingLane = meta.checkingLaneId !== null && meta.checkingLaneId !== undefined && ctx.actorLaneIds.includes(meta.checkingLaneId);
 
     const snapshotRec = vis.rev !== loaded.rev ? snapshotByKeyRev.get(`${ref.kind}:${ref.id}:${vis.rev}`) : undefined;
-    const title = snapshotRec ? extractTitle(ref.kind, snapshotRec, loaded.title) : loaded.title;
+    const title = vis.rev !== loaded.rev ? (snapshotRec ? extractTitle(ref.kind, snapshotRec, '') : '') : loaded.title;
     const checkingState: CheckingState = inOriginLane ? meta.checkingState : 'released';
     const approvedRev = inOriginLane ? (meta.approvedRev ?? null) : null;
     // Return notes are strictly visible only to the originating lane (and the checking lane that wrote them).
     const returnNote = inOriginLane || inCheckingLane ? (meta.returnNote ?? null) : null;
 
     const releasedToLaneIds = Object.keys(meta.releasesByLane).filter(
-      (laneId) => laneId !== meta.originLaneId && activeReleases(meta, laneId).length > 0,
+      (laneId) =>
+        laneId !== meta.originLaneId &&
+        (inOriginLane || ctx.actorLaneIds.includes(laneId)) &&
+        activeReleases(meta, laneId).length > 0,
     );
 
     const policyCtx: PolicyContext = {
