@@ -55,3 +55,26 @@ export function describeAuthError(err: unknown): string {
   }
   return msg('Could not reach the server. Check your connection and try again.');
 }
+
+/** Human-readable message for an `?oidcError=...` query parameter returned by `/auth/oidc/callback`. */
+export function describeOidcError(code: string): string {
+  switch (code) {
+    case 'no_account':
+      return msg('No account was found for your single sign-on email. Ask an administrator to invite you.');
+    case 'account_disabled':
+      return msg('This account has been disabled. Ask an administrator for help.');
+    case 'email_unverified':
+      return msg('Your identity provider did not verify your email address, so single sign-on could not link your account.');
+    case 'access_denied':
+      return msg('Single sign-on was cancelled.');
+    case 'invalid_state':
+      return msg('Your single sign-on session expired. Try signing in again.');
+    case 'provider_unavailable':
+      return msg('Single sign-on is temporarily unavailable. Try again or sign in with your password.');
+    case 'token_exchange_failed':
+    case 'invalid_token':
+      return msg('Single sign-on could not be verified. Try again or ask an administrator.');
+    default:
+      return msg('Single sign-on failed. Try again or sign in with your password.');
+  }
+}

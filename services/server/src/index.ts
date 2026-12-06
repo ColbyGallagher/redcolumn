@@ -16,6 +16,8 @@ export * from './config.ts';
 export * from './db.ts';
 export * from './logger.ts';
 export * from './migrate.ts';
+export * from './oidc.ts';
+export * from './oidcRoutes.ts';
 export * from './pdfJob.ts';
 export * from './pipeline.ts';
 export * from './uploadRoutes.ts';

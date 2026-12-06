@@ -1,14 +1,24 @@
 import { msg } from '@nb/i18n';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import type { ServerWorkspace } from '../review/serverWorkspace';
 import { normalizeMfaCode } from './accountSecurity';
-import { describeAuthError } from './authErrors';
+import { describeAuthError, describeOidcError } from './authErrors';
 import { MfaRequiredError, ServerClientError } from './client';
+import {
+  buildOidcStartUrl,
+  clearOidcErrorFromUrl,
+  parseOidcError,
+  type AuthProviderInfo,
+} from './config';
 import { MfaCodeField, type MfaCodeMode } from './MfaCodeField';
 import './connect.css';
 
 export interface SignInFormProps {
   workspace: ServerWorkspace;
+  /** Optional external identity providers advertised by `/config.json`. */
+  authProviders?: readonly AuthProviderInfo[];
+  /** Whether local email/password sign-in is enabled (default `true`). */
+  localAuth?: boolean;
   /** Puts the cursor in Email as the form appears, for a form a button was pressed to show. */
   autoFocus?: boolean;
   /** Called when the server accepts the sign-in, just before the app is told. */
@@ -16,7 +26,13 @@ export interface SignInFormProps {
 }
 
 /** Email and password, then a code from the authenticator app when the account has one. */
-export function SignInForm({ workspace, autoFocus = false, onSigningIn }: SignInFormProps) {
+export function SignInForm({
+  workspace,
+  authProviders = [],
+  localAuth = true,
+  autoFocus = false,
+  onSigningIn,
+}: SignInFormProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   /** Set once the password was right and the account wants a second step. */
@@ -24,7 +40,23 @@ export function SignInForm({ workspace, autoFocus = false, onSigningIn }: SignIn
   const [codeMode, setCodeMode] = useState<MfaCodeMode>('authenticator');
   const [code, setCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const oidcErr = parseOidcError(window.location);
+    return oidcErr ? describeOidcError(oidcErr) : null;
+  });
+
+  useEffect(() => {
+    clearOidcErrorFromUrl();
+  }, []);
+
+  const oidcProviders = authProviders.filter((p) => p.kind === 'oidc');
+
+  const startOidcSignIn = () => {
+    if (typeof window === 'undefined') return;
+    const returnTo = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    window.location.assign(buildOidcStartUrl(returnTo));
+  };
 
   const backToPassword = () => {
     setChallengeToken(null);
@@ -92,25 +124,57 @@ export function SignInForm({ workspace, autoFocus = false, onSigningIn }: SignIn
   }
 
   return (
-    <form className="connect-form" onSubmit={submit}>
-      <label className="connect-field">
-        <span>{msg('Email')}</span>
-        <input type="email" autoComplete="username" required autoFocus={autoFocus} value={email} onChange={(e) => setEmail(e.target.value)} />
-      </label>
-      <label className="connect-field">
-        <span>{msg('Password')}</span>
-        <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-      </label>
-
-      {error && (
-        <div className="connect-error" role="alert">
-          {error}
+    <div className="connect-stack">
+      {oidcProviders.length > 0 && (
+        <div className="connect-stack">
+          {oidcProviders.map((provider) => (
+            <button
+              key={provider.id}
+              type="button"
+              className={localAuth ? 'btn connect-submit' : 'btn primary connect-submit'}
+              disabled={submitting}
+              onClick={startOidcSignIn}
+            >
+              {msg('Sign in with {name}', { name: provider.name })}
+            </button>
+          ))}
         </div>
       )}
 
-      <button type="submit" className="btn primary connect-submit" disabled={submitting}>
-        {submitting ? msg('Signing in…') : msg('Sign in')}
-      </button>
-    </form>
+      {oidcProviders.length > 0 && localAuth && (
+        <div className="connect-divider">
+          <span>{msg('or')}</span>
+        </div>
+      )}
+
+      {localAuth ? (
+        <form className="connect-form" onSubmit={submit}>
+          <label className="connect-field">
+            <span>{msg('Email')}</span>
+            <input type="email" autoComplete="username" required autoFocus={autoFocus} value={email} onChange={(e) => setEmail(e.target.value)} />
+          </label>
+          <label className="connect-field">
+            <span>{msg('Password')}</span>
+            <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+          </label>
+
+          {error && (
+            <div className="connect-error" role="alert">
+              {error}
+            </div>
+          )}
+
+          <button type="submit" className="btn primary connect-submit" disabled={submitting}>
+            {submitting ? msg('Signing in…') : msg('Sign in')}
+          </button>
+        </form>
+      ) : (
+        error && (
+          <div className="connect-error" role="alert">
+            {error}
+          </div>
+        )
+      )}
+    </div>
   );
 }
