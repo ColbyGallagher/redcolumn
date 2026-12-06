@@ -21,6 +21,13 @@ export interface SyncLink {
    * Links from before two-way sync have none and follow the list.
    */
   columns?: string[];
+  /**
+   * Columns the person added in Excel that redcolumn takes: each Excel heading and the custom column
+   * (`custom:<id>`) its values go into. Excel's values replace the document's at each sync.
+   */
+  excelColumns?: { label: string; key: string }[];
+  /** Excel headings (lower case) the person chose not to take into redcolumn. */
+  ignoredColumns?: string[];
 }
 
 /** A failure that trying again will not fix: sync shows it and stops retrying until the next change or click. */

@@ -55,6 +55,7 @@ import { THUMB_PX, type RegisterThumb } from './sheetsync/register';
 import { exportRegisterWorkbook, exportTemplate, parseTemplateFile, starterTemplate, templateFileName, templateFor, wording, type RegisterTemplate, type RegisterValue } from './sheetsync/register';
 import type { SheetSpec } from './sheetsync/xlsx';
 import { isTwoWay, useSheetSync, type TwoWay } from './sheetsync/useSheetSync';
+import type { ExcelCell } from './sheetsync/liveSync';
 import { NEW_REPLY, replyColumn, toSyncTable } from './sheetsync/keyed';
 import { NEW_REPLY_LABEL } from './sheetsync/importExcel';
 import { localExcel } from './sheetsync/targets';
@@ -7556,7 +7557,9 @@ export function App() {
   const syncKeyed = useMemo(() => {
     if (!syncColumns || !isTwoWay(sheetSync.link)) return null;
     const all = new Map(listColumns(columnSet.columns).map((c) => [c.key, c]));
-    const columns = syncColumns.flatMap((k) => all.get(k) ?? []);
+    // A column taken from Excel stays the person's own there: it is not written as one of the table's.
+    const fromExcel = new Set((sheetSync.link?.excelColumns ?? []).map((c) => c.key));
+    const columns = syncColumns.flatMap((k) => (fromExcel.has(k) ? [] : (all.get(k) ?? [])));
     const table = toSyncTable(withThreads(buildRows(markups.filter((m) => m.type !== 'space'), cellContext, {}, null), cellContext), columns, { statuses: columnSet.statuses, replyColumns: [replyColumn(NEW_REPLY, NEW_REPLY_LABEL)] });
     // The sheet shows which cells are taken back: none in a document that cannot be changed, and only
     // the status, checkmark and replies of someone else's markup.
@@ -7608,11 +7611,46 @@ export function App() {
     });
     store.checkpoint();
   };
+  // Values of the columns taken from Excel, put into the document as one undo step when any differ.
+  const syncTakeRef = useRef<(cells: ExcelCell[]) => void>(() => undefined);
+  syncTakeRef.current = (cells) => {
+    const store = activeOpen?.store;
+    if (!store || store.readOnly) return;
+    const patches = new Map<string, Record<string, string>>();
+    for (const c of cells) {
+      const m = store.get(c.rowKey);
+      if (!m || !store.mayEdit(m) || !c.key.startsWith('custom:')) continue;
+      const id = c.key.slice(7);
+      const fields = patches.get(m.id) ?? { ...(m.fields ?? {}) };
+      if ((fields[id] ?? '') === c.value) continue;
+      if (c.value === '') delete fields[id];
+      else fields[id] = c.value;
+      patches.set(m.id, fields);
+    }
+    if (!patches.size) return;
+    store.checkpoint();
+    store.batch(() => {
+      for (const [id, fields] of patches) store.update(id, { fields });
+    });
+    store.checkpoint();
+  };
+  /** Takes a column added in Excel into the document: the custom column of that name, made when there is none. */
+  const takeExcelColumn = (label: string, numeric: boolean) => {
+    const store = activeOpen?.store;
+    if (!store || store.readOnly) return;
+    const set = store.columnSet();
+    let column = set.columns.find((c) => c.name.trim().toLowerCase() === label.trim().toLowerCase());
+    if (!column) {
+      column = { id: crypto.randomUUID(), name: label.trim(), type: numeric ? 'number' : 'text' };
+      store.setColumnSet({ ...set, columns: [...set.columns, column] });
+    }
+    sheetSync.takeColumn(label, `custom:${column.id}`);
+  };
   const syncDocId = activeOpen?.file.id;
   const syncDocName = activeOpen?.file.name ?? '';
   // Each row's item number opens its markup in this desktop app (redcolumn://markup/?…), as a comment register's does.
   const syncTwoWay = useMemo<TwoWay | null>(
-    () => (syncKeyed && syncDocId ? { table: syncKeyed, docId: syncDocId, apply: (changes) => syncApplyRef.current(changes), linkOf: (markupId) => markupLinkUrl({ kind: 'desktop' }, { doc: syncDocId, markup: markupId, name: syncDocName }) } : null),
+    () => (syncKeyed && syncDocId ? { table: syncKeyed, docId: syncDocId, apply: (changes) => syncApplyRef.current(changes), takeExcel: (cells) => syncTakeRef.current(cells), linkOf: (markupId) => markupLinkUrl({ kind: 'desktop' }, { doc: syncDocId, markup: markupId, name: syncDocName }) } : null),
     [syncKeyed, syncDocId, syncDocName],
   );
   const pushSyncTable = sheetSync.update;
@@ -13474,6 +13512,11 @@ export function App() {
           issues={sheetSync.issues.map((i) => ({ ...i, itemNo: String(activeOpen.store.get(i.rowKey)?.seq ?? '') }))}
           onResolve={sheetSync.resolve}
           onUseListColumns={() => sheetSync.setColumns(visibleListColumns.map((c) => c.key))}
+          offers={sheetSync.offers}
+          taken={(sheetSync.link?.excelColumns ?? []).map((c) => c.label)}
+          canTakeColumns={!activeOpen.store.readOnly}
+          onTakeColumn={takeExcelColumn}
+          onLeaveColumn={sheetSync.leaveColumn}
           localExcelAvailable={!!localExcel()}
           inDesktopApp={!!desktop()}
           onConnectLocal={(title, quantities) => void (async () => sheetSync.connectLocal(title, syncTable, quantities ? [await quantitiesSheet()] : [], quantities, localExcel()?.read ? visibleListColumns.map((c) => c.key) : undefined))()}

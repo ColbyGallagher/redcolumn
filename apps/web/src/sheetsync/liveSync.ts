@@ -1,7 +1,7 @@
 import type { ExcelLiveOptions, ExcelRead } from '../desktop/host';
-import { NO, YES, replyIndex, type SyncColumn, type SyncTable } from './keyed';
+import { NO, YES, plainText, replyIndex, type SyncColumn, type SyncTable } from './keyed';
 import { mergeWorkbook, onByDefault, type CellChange } from './merge';
-import { buildSyncSheets, readSnapshot } from './syncWorkbook';
+import { KEY_LABEL, buildSyncSheets, readSnapshot } from './syncWorkbook';
 import type { TableCell } from './table';
 import { HIDDEN_SHEET, excelSerial, isLinkUrl, type SheetLink, type SheetSpec } from './xlsx';
 import { readWorkbook, type CellValue, type ReadWorkbook } from './xlsxRead';
@@ -50,6 +50,17 @@ export interface CyclePlan {
   upToDate: boolean;
   /** How the open workbook is rearranged before the table is written, when the sheet has columns of the person's own. Null when it has none. */
   layout: Layout | null;
+  /** The headings of the person's own columns, left to right, and whether every value under one is a number. */
+  excelColumns: { label: string; numeric: boolean }[];
+  /** The values of the columns redcolumn takes from Excel (`fromExcel`), for each markup's row. */
+  excelCells: ExcelCell[];
+}
+
+/** A value of a column taken from Excel: the markup, the custom column (`custom:<id>`), and the value as text. */
+export interface ExcelCell {
+  rowKey: string;
+  key: string;
+  value: string;
 }
 
 /**
@@ -77,6 +88,8 @@ export interface CycleOptions {
   forced: ReadonlySet<string>;
   /** The address that opens a markup in redcolumn, by row key (the markup's id): put on each row's item number. */
   linkOf?: (rowKey: string) => string | undefined;
+  /** Columns of the person's own that redcolumn takes, by Excel heading. */
+  fromExcel?: readonly { label: string; key: string }[];
 }
 
 export const issueId = (rowKey: string, columnKey: string) => `${rowKey}\n${columnKey}`;
@@ -166,6 +179,7 @@ export function planCycle(book: ReadWorkbook | null, table: SyncTable, opts: Cyc
     for (let r = at.rows.length - 1; r >= 1; r--) if (!kept.has(r) && at.rows[r]!.some(filled)) deleteRows.push(r + 1);
     layout = { oldCols: at.cols, deleteRows, keptRows: kept.size };
   }
+  const { excelColumns, excelCells } = at && own && result ? ownColumns(at, table, result.matched, opts.fromExcel ?? []) : { excelColumns: [], excelCells: [] };
   // The table's own columns are compared; the person's columns beside it are theirs to change.
   const width = table.columns.length + 1;
   const has = (name: string) => book?.sheets.find((s) => s.name === name)?.rows;
@@ -176,7 +190,44 @@ export function planCycle(book: ReadWorkbook | null, table: SyncTable, opts: Cyc
       const rows = has(s.name);
       return !!rows && norm(i === 0 && layout ? rows.map((r) => r.slice(0, width)) : rows) === norm(written(s));
     });
-  return { apply, issues, sheets, upToDate, layout };
+  return { apply, issues, sheets, upToDate, layout, excelColumns, excelCells };
+}
+
+/** A cell of the person's column as the text a custom column stores; null for an error. */
+function excelText(v: CellValue | undefined): string | null {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'number') return Number.isFinite(v) ? String(v) : null;
+  if (typeof v === 'boolean') return v ? 'true' : 'false';
+  // An error cell reads as #ERROR from the open workbook, and as its code (#DIV/0!, #N/A) from the file.
+  if (/^#[A-Z0-9/]+[!?]?$/.test(v.trim())) return null;
+  return plainText(v).trim();
+}
+
+/** The headings of the person's own columns, and the values of those redcolumn takes, by markup. */
+function ownColumns(at: { rows: readonly (readonly CellValue[])[]; cols: number }, table: SyncTable, matched: readonly { key: string; sheetRow: number }[], fromExcel: readonly { label: string; key: string }[]): Pick<CyclePlan, 'excelColumns' | 'excelCells'> {
+  const header = at.rows[0] ?? [];
+  // A heading that is one of the table's own is not a new column: it was typed or copied beside it.
+  const taken = new Set([KEY_LABEL, ...table.columns.map((c) => c.label.trim().toLowerCase())]);
+  const markups = matched.filter((m) => !m.key.includes('/'));
+  const excelColumns: CyclePlan['excelColumns'] = [];
+  const excelCells: ExcelCell[] = [];
+  const seen = new Set<string>();
+  for (let c = at.cols; c < header.length; c++) {
+    const label = typeof header[c] === 'string' || typeof header[c] === 'number' ? String(header[c]).trim() : '';
+    const lower = label.toLowerCase();
+    if (!label || taken.has(lower) || seen.has(lower)) continue;
+    seen.add(lower);
+    const values = markups.map((m) => at.rows[m.sheetRow]?.[c] ?? null);
+    const filledValues = values.filter((v) => v !== null && v !== '');
+    excelColumns.push({ label, numeric: filledValues.length > 0 && filledValues.every((v) => typeof v === 'number') });
+    const into = fromExcel.find((f) => f.label.trim().toLowerCase() === lower);
+    if (!into) continue;
+    markups.forEach((m, i) => {
+      const value = excelText(values[i]);
+      if (value !== null) excelCells.push({ rowKey: m.key, key: into.key, value });
+    });
+  }
+  return { excelColumns, excelCells };
 }
 
 /**

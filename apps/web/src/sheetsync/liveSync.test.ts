@@ -301,3 +301,36 @@ test('liveOptions carries the shading and the checks\u2019 rows as sheet rows', 
   // Due is not open on someone else's markup: its date check skips that row.
   assert.deepEqual(o.validations?.find((v) => v.type === 'date')?.rows, [[2, 2], [4, 4]]);
 });
+
+test('columns of the person\u2019s own are listed by heading, with whether they hold only numbers; a heading of the table\u2019s own is not one', async () => {
+  const first = await cycle({ kind: 'none' }, doc());
+  const read = live(first.sheets, (rows) => {
+    rows[0]!.push('Cost', 'Note', 'Status', '');
+    rows[1]!.push(10, 'see RFI', 'x', 'stray');
+    rows[2]!.push(20.5, '');
+    rows[3]!.push('', 'ok');
+  });
+  const plan = await cycle(read, doc());
+  assert.deepEqual(plan.excelColumns, [
+    { label: 'Cost', numeric: true },
+    { label: 'Note', numeric: false },
+  ]);
+  // Nothing is taken until the person says so.
+  assert.deepEqual(plan.excelCells, []);
+});
+
+test('a column taken from Excel gives each markup its value, as text; an error cell is left out', async () => {
+  const first = await cycle({ kind: 'none' }, doc());
+  const read = live(first.sheets, (rows) => {
+    rows[0]![WIDTH] = 'cost ';
+    rows[1]![WIDTH] = 10;
+    rows[2]![WIDTH] = '#DIV/0!';
+  });
+  const plan = await cycle(read, doc(), { fromExcel: [{ label: 'Cost', key: 'custom:cost' }] });
+  assert.deepEqual(plan.excelCells, [
+    { rowKey: 'm1', key: 'custom:cost', value: '10' },
+    { rowKey: 'm3', key: 'custom:cost', value: '' },
+  ]);
+  // The taken column is still the person's: the table is not widened over it.
+  assert.deepEqual(plan.layout, { oldCols: WIDTH, deleteRows: [], keptRows: 3 });
+});
