@@ -83,7 +83,7 @@ export function SheetSyncDialog({ docName, link, status, rowCount, localExcelAva
                 };
                 return keyed(
                   twoWay
-                    ? msgParts('The Markups list for {document} ({rows, plural, one {# row} other {# rows}}, every markup, with the columns chosen for this workbook) is kept in {workbook} on this computer. It updates a moment after each change while this document is open.', values)
+                    ? msgParts('The Markups list for {document} ({rows, plural, one {# row} other {# rows}}, every markup, with the columns the list shows) is kept in {workbook} on this computer. It updates a moment after each change while this document is open.', values)
                     : msgParts('The Markups list for {document} ({rows, plural, one {# row} other {# rows}}, with the columns and filters it shows now) is kept in {workbook} on this computer. It updates a moment after each change while this document is open.', values),
                 );
               })()}
@@ -156,12 +156,7 @@ export function SheetSyncDialog({ docName, link, status, rowCount, localExcelAva
                     ))}
                   </ul>
                 )}
-                <p className="hint-text">
-                  {msg('The sheet keeps the columns it was made with, whatever the list shows.')}{' '}
-                  <button className="link-button" onClick={onUseListColumns}>
-                    {msg('Use the list\'s columns as they are now')}
-                  </button>
-                </p>
+                <p className="hint-text">{msg('The sheet has the columns the Markups list shows. Show, hide or add a column there, or change a column’s choices, and the sheet follows at the next update.')}</p>
               </>
             ) : (
               <>

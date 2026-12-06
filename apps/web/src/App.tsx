@@ -7552,14 +7552,17 @@ export function App() {
       setError(msg('Importing {name} failed: {value}', { name: file.name, value: err instanceof Error ? err.message : String(err) }));
     }
   };
-  // A two-way link has its own columns and every markup: a filter or a hidden column in the list must not look like deleted rows or columns.
+  // A two-way link has every markup, whatever the list's filter, and the list's visible columns: the
+  // sheet follows when a column is shown, hidden or added. A hidden column is not a deleted one: Excel
+  // edits are merged by the headings the sheet was written with.
   const syncColumns = sheetSync.link?.columns;
+  const syncColumnKeys = JSON.stringify(visibleListColumns.map((c) => c.key));
   const syncKeyed = useMemo(() => {
     if (!syncColumns || !isTwoWay(sheetSync.link)) return null;
     const all = new Map(listColumns(columnSet.columns).map((c) => [c.key, c]));
     // A column taken from Excel stays the person's own there: it is not written as one of the table's.
     const fromExcel = new Set((sheetSync.link?.excelColumns ?? []).map((c) => c.key));
-    const columns = syncColumns.flatMap((k) => (fromExcel.has(k) ? [] : (all.get(k) ?? [])));
+    const columns = (JSON.parse(syncColumnKeys) as string[]).flatMap((k) => (fromExcel.has(k) ? [] : (all.get(k) ?? [])));
     const table = toSyncTable(withThreads(buildRows(markups.filter((m) => m.type !== 'space'), cellContext, {}, null), cellContext), columns, { statuses: columnSet.statuses, replyColumns: [replyColumn(NEW_REPLY, NEW_REPLY_LABEL)] });
     // The sheet shows which cells are taken back: none in a document that cannot be changed, and only
     // the status, checkmark and replies of someone else's markup.
@@ -7576,7 +7579,7 @@ export function App() {
       }),
     };
     // The context is rebuilt every render; these are what it depends on.
-  }, [sheetSync.link, syncColumns, markups, scaleOf, sheets, columnSet, activeOpen?.store]);
+  }, [sheetSync.link, syncColumns, syncColumnKeys, markups, scaleOf, sheets, columnSet, activeOpen?.store]);
   /** The Quantities sheet: the Quantity Summary by Item over every measurement, as a second sheet of the synced workbook. */
   const quantitiesSheet = async () => {
     const { buildReport, reportPageLabel } = await import('./takeoff/reports');
