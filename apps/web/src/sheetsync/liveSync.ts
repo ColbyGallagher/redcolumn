@@ -3,7 +3,7 @@ import { NO, YES, replyIndex, type SyncColumn, type SyncTable } from './keyed';
 import { mergeWorkbook, onByDefault, type CellChange } from './merge';
 import { buildSyncSheets, readSnapshot } from './syncWorkbook';
 import type { TableCell } from './table';
-import { HIDDEN_SHEET, excelSerial, type SheetSpec } from './xlsx';
+import { HIDDEN_SHEET, excelSerial, isLinkUrl, type SheetLink, type SheetSpec } from './xlsx';
 import { readWorkbook, type CellValue, type ReadWorkbook } from './xlsxRead';
 
 /**
@@ -58,6 +58,8 @@ export interface CycleOptions {
   attempted: ReadonlySet<string>;
   /** Issues answered "use redcolumn's value" (issue ids): written over Excel's value this cycle. */
   forced: ReadonlySet<string>;
+  /** The address that opens a markup in redcolumn, by row key (the markup's id): put on each row's item number. */
+  linkOf?: (rowKey: string) => string | undefined;
 }
 
 export const issueId = (rowKey: string, columnKey: string) => `${rowKey}\n${columnKey}`;
@@ -125,6 +127,8 @@ export function planCycle(book: ReadWorkbook | null, table: SyncTable, opts: Cyc
   const order = new Map((result?.matched ?? []).map((m, i) => [m.key, i]));
   const rows = [...table.rows].sort((a, b) => (order.get(a.key) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.key) ?? Number.MAX_SAFE_INTEGER));
   const sheets = buildSyncSheets({ columns: table.columns, rows }, { sheet: opts.sheet, docId: opts.docId, exportedAt: snap?.docId === opts.docId ? snap.exportedAt : opts.exportedAt, keep });
+  const links = opts.linkOf ? rowLinks(table.columns, rows, opts.linkOf) : [];
+  if (links.length) sheets[0] = { ...sheets[0]!, links };
   const has = (name: string) => book?.sheets.find((s) => s.name === name)?.rows;
   const upToDate = !!book && sheets.every((s) => {
     const rows = has(s.name);
@@ -133,9 +137,26 @@ export function planCycle(book: ReadWorkbook | null, table: SyncTable, opts: Cyc
   return { apply, issues, sheets, upToDate };
 }
 
-/** The dropdowns and checks of the visible sheet, in the form the desktop app sets them on an open workbook. */
+/**
+ * A link on each row's item number (the first column when the sheet has none), opening the markup in
+ * redcolumn. The visible sheet has the hidden key in its first column and the header in its first row.
+ */
+function rowLinks(columns: readonly SyncColumn[], rows: SyncTable['rows'], linkOf: (rowKey: string) => string | undefined): SheetLink[] {
+  if (!columns.length) return [];
+  const col = Math.max(0, columns.findIndex((c) => c.key === 'seq')) + 1;
+  return rows.flatMap((r, i) => {
+    const url = linkOf(r.key);
+    return url && isLinkUrl(url) ? [{ row: i + 1, col, url }] : [];
+  });
+}
+
+/** The dropdowns, checks and links of the visible sheet, in the form the desktop app sets them on an open workbook. */
 export function liveOptions(visible: SheetSpec, stamp: string | undefined): ExcelLiveOptions {
+  const links = visible.links ?? [];
+  const urls = links.length ? Array.from({ length: Math.max(0, visible.table.length - 1) }, () => '') : [];
+  for (const l of links) if (l.row >= 1 && l.row <= urls.length) urls[l.row - 1] = l.url;
   return {
+    ...(links.length ? { links: { col: links[0]!.col + 1, urls } } : {}),
     ...(stamp ? { stamp } : {}),
     hideKey: true,
     text: true,

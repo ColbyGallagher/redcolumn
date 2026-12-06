@@ -34,6 +34,17 @@ test('checkLive keeps what a two-way write may set and refuses the rest', () => 
   assert.throws(() => checkLive('x'), /cannot be written/);
 });
 
+test('checkLive keeps links to a web page or this app, and refuses any other address', () => {
+  const links = { col: 2, urls: ['redcolumn://markup/?doc=d1&markup=m1', '', 'https://example.com/a?b=c'] };
+  assert.deepEqual(checkLive({ links }), { links });
+  for (const url of ['file:///C:/x.xlsx', '\\\\server\\share\\x.xlsx', 'javascript:alert(1)', 'redcolumn://markup/?a b', 3]) {
+    assert.throws(() => checkLive({ links: { col: 2, urls: [url] } }), /cannot be written/, String(url));
+  }
+  assert.throws(() => checkLive({ links: { col: 0, urls: [] } }), /cannot be written/);
+  assert.throws(() => checkLive({ links: { col: 2, urls: 'redcolumn://markup/' } }), /cannot be written/);
+  assert.throws(() => checkLive({ links: null }), /cannot be written/);
+});
+
 test('readWorkbookNow gives nothing for a workbook that is not there yet', async () => {
   const missing = async (): Promise<never> => {
     throw Object.assign(new Error('gone'), { code: 'ENOENT' });
@@ -83,7 +94,7 @@ test('a two-way write sends the stamp, the checks and text cells, and reports a 
       return inputs.length === 1 ? 'changed' : 'ok';
     },
   };
-  const live = { stamp: 'AB', hideKey: true, text: true, hidden: ['_redcolumn'], validations: [{ col: 2, type: 'date' as const }] };
+  const live = { stamp: 'AB', hideKey: true, text: true, hidden: ['_redcolumn'], validations: [{ col: 2, type: 'date' as const }], links: { col: 2, urls: ['redcolumn://markup/?doc=d1&markup=m1'] } };
   const table = [['redcolumn key', 'Comments'], ['m1', '1/2 way']];
   const extra = [{ name: '_redcolumn', table: [['redcolumn-sync', 1, '12']] }, { name: 'Quantities', table: [['Item'], ['=A1']] }];
   assert.equal(await writeWorkbook('C:/x/Plan.xlsx', new Uint8Array([1]), table, 'Markups', deps, extra, live), 'changed');
@@ -92,11 +103,18 @@ test('a two-way write sends the stamp, the checks and text cells, and reports a 
   assert.equal(sent.stamp, 'AB');
   assert.equal(sent.hideKey, true);
   assert.deepEqual(sent.validations, [{ col: 2, type: 'date' }]);
+  assert.deepEqual(sent.links, { col: 2, urls: ['redcolumn://markup/?doc=d1&markup=m1'] });
   assert.deepEqual(sent.rows, [["'redcolumn key", "'Comments"], ["'m1", "'1/2 way"]]);
   assert.deepEqual(sent.extra, [
     { sheet: '_redcolumn', cols: 3, rows: [["'redcolumn-sync", 1, "'12"]], hidden: true },
     { sheet: 'Quantities', cols: 1, rows: [['Item'], ["'=A1"]] },
   ]);
+});
+
+test('the write script replaces the main sheet’s links, one per data row under the header', () => {
+  assert.ok(LIVE_SCRIPT.includes("validations = $in['validations']; links = $in['links'] }"));
+  assert.match(LIVE_SCRIPT, /if \(\$t\['links'\]\) \{\s+\$ws\.UsedRange\.Hyperlinks\.Delete\(\)/);
+  assert.ok(LIVE_SCRIPT.includes('[void]$ws.Hyperlinks.Add($ws.Cells($i + 2, $col), [string]$urls[$i])'));
 });
 
 test('the write script checks the stamp before it writes, and saves nothing when it is stale', () => {

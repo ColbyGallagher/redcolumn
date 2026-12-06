@@ -199,7 +199,7 @@ try {
     # further ones (such as the quantities), each replaced as a whole.
     $targets = @()
     if ($in.ContainsKey('extra')) { foreach ($e in @($in['extra'])) { if ($e['hidden']) { $targets += ,@{ sheet = $e['sheet']; cols = $e['cols']; rows = $e['rows']; hidden = $true } } } }
-    $targets += ,@{ sheet = $in['sheet']; cols = $in['cols']; rows = $in['rows']; hideKey = $in['hideKey']; validations = $in['validations'] }
+    $targets += ,@{ sheet = $in['sheet']; cols = $in['cols']; rows = $in['rows']; hideKey = $in['hideKey']; validations = $in['validations']; links = $in['links'] }
     if ($in.ContainsKey('extra')) { foreach ($e in @($in['extra'])) { if (-not $e['hidden']) { $targets += ,@{ sheet = $e['sheet']; cols = $e['cols']; rows = $e['rows'] } } } }
     if ($stale) { $targets = @(); $result = 'changed' }
     foreach ($t in $targets) {
@@ -228,6 +228,15 @@ try {
         if ($v['type'] -eq 'list') { [void]$rng.Validation.Add(3, 1, 1, $v['formula']) }
         elseif ($v['type'] -eq 'date') { $rng.NumberFormat = 'yyyy-mm-dd'; [void]$rng.Validation.Add(4, 1, 7, '1') }
         elseif ($v['type'] -eq 'number') { [void]$rng.Validation.Add(2, 1, 1, '-1E+300', '1E+300') }
+      }
+      # Each item number links to its markup. Rows move between writes, so the sheet's old links go first.
+      if ($t['links']) {
+        $ws.UsedRange.Hyperlinks.Delete()
+        $col = [int]$t['links']['col']
+        $urls = @($t['links']['urls'])
+        for ($i = 0; $i -lt $urls.Count; $i++) {
+          if ($urls[$i]) { [void]$ws.Hyperlinks.Add($ws.Cells($i + 2, $col), [string]$urls[$i]) }
+        }
       }
     }
     if (-not $stale) { $book.Save() }
@@ -359,6 +368,8 @@ export interface LiveOptions {
   validations?: LiveValidation[];
   /** Extra sheets to make very hidden. */
   hidden?: string[];
+  /** A column whose cells link to their markups (1-based), and each data row's address ('' for none). */
+  links?: { col: number; urls: string[] };
 }
 
 /** The options as the page sent them, or an error. A list's formula is a plain range on one of the workbook's own sheets, nothing else. */
@@ -366,7 +377,7 @@ export function checkLive(value: unknown): LiveOptions {
   if (value === undefined || value === null) return {};
   const bad = () => new Error('That table cannot be written to Excel.');
   if (typeof value !== 'object') throw bad();
-  const v = value as { stamp?: unknown; hideKey?: unknown; text?: unknown; validations?: unknown; hidden?: unknown };
+  const v = value as { stamp?: unknown; hideKey?: unknown; text?: unknown; validations?: unknown; hidden?: unknown; links?: unknown };
   const out: LiveOptions = {};
   if (v.stamp !== undefined) {
     if (typeof v.stamp !== 'string' || !/^[0-9A-F]{0,40}$/.test(v.stamp)) throw bad();
@@ -387,6 +398,13 @@ export function checkLive(value: unknown): LiveOptions {
   if (v.hidden !== undefined) {
     if (!Array.isArray(v.hidden) || v.hidden.length > MAX_SHEETS || v.hidden.some((n) => typeof n !== 'string')) throw bad();
     out.hidden = v.hidden as string[];
+  }
+  if (v.links !== undefined) {
+    // Only a web page or this app's own link scheme: never a file, a share or a script.
+    const { col, urls } = (v.links ?? {}) as { col?: unknown; urls?: unknown };
+    if (typeof col !== 'number' || !Number.isInteger(col) || col < 1 || col > MAX_COLS) throw bad();
+    if (!Array.isArray(urls) || urls.length > MAX_ROWS || urls.some((u) => typeof u !== 'string' || (u !== '' && !LINK_URL.test(u)))) throw bad();
+    out.links = { col, urls: urls as string[] };
   }
   return out;
 }
@@ -466,6 +484,7 @@ export async function writeWorkbook(filePath: string, xlsx: Uint8Array, table: T
     ...(live.stamp ? { stamp: live.stamp } : {}),
     ...(live.hideKey ? { hideKey: true } : {}),
     ...(live.validations?.length ? { validations: live.validations } : {}),
+    ...(live.links ? { links: live.links } : {}),
   });
   const answer = await deps.run(LIVE_SCRIPT, input);
   if (answer === 'ok') return 'live';
