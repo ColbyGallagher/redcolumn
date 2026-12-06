@@ -3,6 +3,8 @@
 The Stapler turns files into PDFs, or joins them, and opens the results. It takes PDFs, pictures (PNG, JPEG, GIF, BMP, WebP), TIFF scans and DWG or DXF drawings.
 
 1. Choose {{File > Stapler…}}.
+
+   ![The Stapler window](img/stapler.png)
 2. Click **Add File…** and pick the files. Each file you add becomes a job in the list, named after the file.
 3. To change what a job makes, select it. Click **Output Folder…** (desktop app) to pick where its PDF is saved, or leave it on the **Source folder** (next to the original). Without a choice the PDF opens in a tab (**Open in tab**).
 4. Click **Delete File** to take a job or a file out of the queue.

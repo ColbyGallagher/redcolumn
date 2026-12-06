@@ -36,6 +36,8 @@ The ribbon's tabs are **Home**, **Markup**, **Measure**, **Takeoff**, **Diagram*
 
 On the simplified toolbar each group of tools has a grip. Drag a group by its grip to put it in the top toolbar, or on a vertical rail at the left or right edge of the window. The place it will land is marked as you drag.
 
+![Tool groups on the simplified toolbar, each with a grip](img/toolbar-groups.png)
+
 To stop a group being moved by accident, right-click it and choose **Lock Toolbar**. Its grip goes away. Right-click it and choose **Unlock Toolbar** to move it again. The layout is kept on this computer.
 
 ## Hide the whole toolbar

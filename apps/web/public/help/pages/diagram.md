@@ -5,6 +5,8 @@ The **Diagram** tab draws flowcharts on the page: steps, decisions and the conne
 ## Draw shapes
 
 1. Click the **Diagram** tab on the ribbon.
+
+   ![The Diagram tab](img/diagram-tab.png)
 2. Click a shape: **Process**, **Decision**, **Start / End**, **Data**, **Document**, **Subprocess**, **Preparation**, **Manual Input**, **Database** or **On-page Reference**. Rest the pointer on one to see what it is for.
 3. Click on the page to place it at its usual size, or drag to choose the size.
 4. Type its text.
@@ -18,6 +20,8 @@ The **Diagram** tab draws flowcharts on the page: steps, decisions and the conne
 ## Add the next step quickly
 
 Select a shape and click **Add Step Below**, **Add Step Right**, **Add Step Above** or **Add Step Left**. A new shape appears on that side, joined to the first and ready to type in.
+
+![Two steps joined by a connector](img/diagram-steps.png)
 
 > **Tip:** A **Decision** has one connector out for each answer. Add a short **Text Box** beside each line to say which.
 

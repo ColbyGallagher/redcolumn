@@ -8,7 +8,10 @@ Pick Line only finds lines in a PDF that has vector drawing (exported from CAD o
 
 1. Click **Pick Line** on the toolbar (in the **Lines** group), or find it with {{Help > Find Tools + Commands…}}.
 2. Choose what it makes in **Create as**: **Line**, **Polyline**, **Arrow**, **Length**, **Polylength**, **Perimeter** or **Area**. The measuring types need a [scale](#scale).
+   ![Pick Line options: Create as and Select](img/pick-line-options.png)
 3. Rest the pointer on a printed line. It lights up.
+
+   ![A printed line lit up under the pointer](img/pick-line-hover.png)
 4. Click to make the markup.
 
 ## Line, chain or loop
