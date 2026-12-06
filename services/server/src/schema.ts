@@ -8,7 +8,8 @@ export type DocumentSetSubjectKind = SubjectKind | 'lane';
 export type DraftSubjectKind = 'user' | 'group';
 export type DraftVisibility = 'private' | 'lane';
 export type AccessKind = 'internal' | 'released';
-export type CheckingState = 'draft' | 'submitted' | 'returned' | 'released' | 'withdrawn' | 'stopped';
+export type CheckingState = 'draft' | 'submitted' | 'approved' | 'returned' | 'released' | 'withdrawn' | 'stopped';
+export type ReleaseBatchStatus = 'queued' | 'running' | 'completed' | 'failed';
 export type ProjectRole = 'project_admin' | 'reviewer' | 'viewer';
 export type ReviewItemKind = 'markup' | 'placement' | 'issue' | 'response' | 'statusEvent';
 export type TakeoffItemKind = 'scale' | 'viewport' | 'assembly' | 'catalogItem' | 'productList' | 'takeoffTemplate';
@@ -140,6 +141,10 @@ export interface MarkupsTable {
   origin_lane_id: string | null;
   draft_visibility: Generated<DraftVisibility>;
   checking_state: Generated<CheckingState>;
+  approved_rev: number | null;
+  return_note: string | null;
+  checked_by_gate_id: string | null;
+  checking_lane_id: string | null;
   client_time: Date | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
@@ -466,6 +471,12 @@ export interface IssuesTable {
   deleted: Generated<boolean>;
   ticked: Generated<boolean>;
   record_json: unknown;
+  draft_visibility: Generated<DraftVisibility>;
+  checking_state: Generated<CheckingState>;
+  approved_rev: number | null;
+  return_note: string | null;
+  checked_by_gate_id: string | null;
+  checking_lane_id: string | null;
   client_time: Date | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
@@ -492,6 +503,12 @@ export interface ResponsesTable {
   rev: number;
   deleted: Generated<boolean>;
   record_json: unknown;
+  draft_visibility: Generated<DraftVisibility>;
+  checking_state: Generated<CheckingState>;
+  approved_rev: number | null;
+  return_note: string | null;
+  checked_by_gate_id: string | null;
+  checking_lane_id: string | null;
   client_time: Date | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
@@ -556,6 +573,20 @@ export interface ReleasesTable {
   released_at: Generated<Date>;
   withdrawn_at: Date | null;
   withdrawn_by: string | null;
+}
+
+export interface ReleaseBatchesTable {
+  id: string;
+  project_id: string;
+  scope_id: string;
+  gate_id: string | null;
+  actor_user_id: string;
+  target_lane_ids: string[];
+  status: Generated<ReleaseBatchStatus>;
+  request_hash: string;
+  results_json: Generated<unknown>;
+  created_at: Generated<Date>;
+  completed_at: Date | null;
 }
 
 export interface ItemAccessTable {
@@ -700,6 +731,7 @@ export interface Database {
   issue_lane_state: IssueLaneStateTable;
   item_versions: ItemVersionsTable;
   releases: ReleasesTable;
+  release_batches: ReleaseBatchesTable;
   item_access: ItemAccessTable;
   item_draft_access: ItemDraftAccessTable;
   assets: AssetsTable;

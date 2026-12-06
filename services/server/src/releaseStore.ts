@@ -1,0 +1,2086 @@
+import { createHash, randomUUID } from 'node:crypto';
+import type {
+  Issue,
+  ItemKind,
+  ItemRef,
+  MarkupRecord,
+  OperationOf,
+  OpsState,
+  Placement,
+  Response as OpsResponse,
+  StatusEvent,
+} from '@nb/ops';
+import { emptyState, PROTOCOL_VERSION } from '@nb/ops';
+import {
+  activeReleases,
+  authorizeAction,
+  authorizeOp,
+  checkerGateFor,
+  findActiveMember,
+  gateCategoryOf,
+  itemKey,
+  memberLaneIds,
+  metaOf,
+  releaseBundle,
+  visibleVersionForMember,
+  type CheckingState,
+  type DraftAccessRef,
+  type DraftVisibility,
+  type GateConfig,
+  type ItemMeta,
+  type PolicyContext,
+  type PolicyDenyReason,
+  type PolicyState,
+  type ProcessConfig,
+  type ProjectConfig,
+  type ReleasedVersionRecord,
+} from '@nb/policy';
+import { sql, type Kysely, type Transaction } from 'kysely';
+import type { Logger } from 'pino';
+import type { Database } from './db.ts';
+import type { JobRunner } from './pdfJob.ts';
+import { processConfigFor, projectConfigFor } from './processSettings.ts';
+import { callerOf, loadProcess, type Caller, type LoadedProcess } from './processStore.ts';
+import type { ReleaseBatchStatus } from './schema.ts';
+
+export const RELEASE_BATCH_JOB = 'release.batch';
+
+export const MAX_WORKFLOW_ITEMS_PER_REQUEST = 500;
+export const MAX_RETURN_NOTE_LENGTH = 2000;
+const BATCH_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+
+export type WorkflowItemKind = 'issue' | 'markup' | 'response' | 'statusEvent';
+
+export interface WorkflowItemRef {
+  kind: WorkflowItemKind;
+  id: string;
+}
+
+export interface ReleaseItemInput extends WorkflowItemRef {
+  expectedRev?: number;
+}
+
+export interface CheckingItemResult {
+  kind: WorkflowItemKind;
+  id: string;
+  ok: boolean;
+  checkingState?: CheckingState;
+  approvedRev?: number | null;
+  error?: string;
+  detail?: string;
+}
+
+export interface ReleasePreviewItem {
+  kind: WorkflowItemKind;
+  id: string;
+  title: string | null;
+  currentRev: number | null;
+  canRelease: boolean;
+  reason?: string;
+  detail?: string;
+  alreadyReleasedTo: string[];
+}
+
+export interface ReleasePreviewResult {
+  gate: {
+    id: string;
+    name: string;
+    fromLaneId: string;
+    toLaneIds: string[];
+    requiresCheck: boolean;
+  };
+  targetLanes: { id: string; name: string }[];
+  items: ReleasePreviewItem[];
+  summary: {
+    releasableCount: number;
+    blockedCount: number;
+  };
+}
+
+export interface ReleaseBatchItemResult {
+  kind: WorkflowItemKind;
+  id: string;
+  ok: boolean;
+  rev?: number;
+  releaseIds?: string[];
+  alreadyReleased?: boolean;
+  error?: string;
+  detail?: string;
+}
+
+export interface ReleaseBatchView {
+  batchId: string;
+  projectId: string;
+  scopeId: string;
+  gateId: string | null;
+  targetLaneIds: string[];
+  status: ReleaseBatchStatus;
+  results: ReleaseBatchItemResult[];
+  createdAt: string;
+  completedAt: string | null;
+}
+
+export interface WorkflowItemSummary {
+  kind: WorkflowItemKind;
+  id: string;
+  title: string;
+  issueNumber: number | null;
+  rev: number;
+  originLaneId: string;
+  checkingState: CheckingState;
+  approvedRev: number | null;
+  returnNote: string | null;
+  releasedToLaneIds: string[];
+  actions: {
+    canSubmit: boolean;
+    canApprove: boolean;
+    canReturn: boolean;
+    canRelease: boolean;
+  };
+}
+
+export interface WorkflowOverview {
+  projectId: string;
+  scopeId: string;
+  actorLaneIds: string[];
+  lanes: { id: string; name: string }[];
+  gates: {
+    id: string;
+    name: string;
+    fromLaneId: string;
+    toLaneIds: string[];
+    itemKinds: ('comment' | 'response' | 'status')[];
+    requiresCheck: boolean;
+  }[];
+  items: WorkflowItemSummary[];
+}
+
+export type WorkflowError = {
+  ok: false;
+  status: 400 | 403 | 404 | 409;
+  code: string;
+  detail?: string;
+};
+
+type Db = Kysely<Database> | Transaction<Database>;
+
+interface LoadedItemData {
+  kind: ItemKind;
+  id: string;
+  title: string;
+  issueNumber: number | null;
+  rev: number;
+  originLaneId: string;
+  ownerUserId: string;
+  ownerPartyId: string | null;
+  ownerGroupId: string | null;
+  draftVisibility: DraftVisibility;
+  checkingState: CheckingState;
+  approvedRev: number | null;
+  returnNote: string | null;
+  checkedByGateId: string | null;
+  checkingLaneId: string | null;
+  streamId: string;
+  record: Record<string, unknown>;
+}
+
+interface ScopeContext {
+  loaded: LoadedProcess;
+  project: ProjectConfig;
+  process: ProcessConfig;
+  actorLaneIds: string[];
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+export function isValidBatchId(value: unknown): value is string {
+  return typeof value === 'string' && BATCH_ID_RE.test(value);
+}
+
+export function normalizeReleaseRequestHash(input: {
+  scopeId: string;
+  gateId: string;
+  targetLaneIds: readonly string[];
+  items: readonly ReleaseItemInput[];
+}): string {
+  const normalized = {
+    scopeId: input.scopeId,
+    gateId: input.gateId,
+    targetLaneIds: [...new Set(input.targetLaneIds)].sort(),
+    items: input.items.map((item) => ({
+      kind: item.kind,
+      id: item.id,
+      ...(item.expectedRev !== undefined ? { expectedRev: item.expectedRev } : {}),
+    })),
+  };
+  return createHash('sha256').update(JSON.stringify(normalized)).digest('hex');
+}
+
+function formatDeny(reason: PolicyDenyReason): { error: string; detail?: string } {
+  switch (reason.code) {
+    case 'not_found':
+      return { error: 'not_found' };
+    case 'not_member':
+      return { error: 'not_member' };
+    case 'forbidden':
+      return { error: 'forbidden', ...(reason.detail ? { detail: reason.detail } : {}) };
+    case 'locked':
+      return { error: 'locked', detail: reason.reason };
+    case 'invalid_state':
+      return { error: 'invalid_state', detail: reason.detail };
+    case 'invalid_config':
+      return { error: 'invalid_config' };
+  }
+}
+
+async function resolveScopeContext(
+  db: Db,
+  projectId: string,
+  userId: string,
+  scopeId?: string,
+): Promise<{ ok: true; ctx: ScopeContext; caller: Caller } | WorkflowError> {
+  const caller = await callerOf(db, projectId, userId);
+  if (!caller) return { ok: false, status: 404, code: 'not_found' };
+  const loaded = await loadProcess(db, projectId, scopeId);
+  if (!loaded) return { ok: false, status: 404, code: 'not_found' };
+  const project = projectConfigFor(projectId, loaded.directory, loaded.settings);
+  const process = processConfigFor(loaded.scope, loaded.settings);
+  const member = findActiveMember(project, userId);
+  const actorLanes = member ? memberLaneIds(member, process) : [];
+  return {
+    ok: true,
+    caller,
+    ctx: { loaded, project, process, actorLaneIds: actorLanes },
+  };
+}
+
+function extractTitle(kind: ItemKind, record: Record<string, unknown>, fallback = ''): string {
+  if (kind === 'issue') {
+    return typeof record.title === 'string' ? record.title : fallback;
+  }
+  if (kind === 'markup') {
+    const content = isRecord(record.content) ? record.content : {};
+    for (const field of ['comment', 'text', 'subject', 'label']) {
+      if (typeof content[field] === 'string' && content[field].trim()) return content[field];
+    }
+    return fallback;
+  }
+  if (kind === 'response') {
+    return typeof record.body === 'string' ? record.body : fallback;
+  }
+  if (kind === 'statusEvent') {
+    return typeof record.to === 'string' ? record.to : fallback;
+  }
+  return fallback;
+}
+
+/**
+ * Loads the requested items (plus linked markups & placements for issues), their active releases,
+ * and draft access rows into a `@nb/policy` `PolicyState` for authoritative evaluation.
+ */
+async function buildPolicyStateForItems(
+  db: Db,
+  scopeCtx: ScopeContext,
+  refs: readonly { kind: ItemKind; id: string }[],
+): Promise<{ state: PolicyState; loadedItems: Map<string, LoadedItemData> }> {
+  const { loaded, project, process } = scopeCtx;
+  const projectId = loaded.projectId;
+  const scopeId = loaded.scope.id;
+  const baseOps = emptyState();
+  const issues: Record<string, Issue> = {};
+  const markups: Record<string, MarkupRecord> = {};
+  const placements: Record<string, Placement> = {};
+  const responses: Record<string, OpsResponse> = {};
+  const statusEvents: Record<string, StatusEvent> = {};
+  const loadedItems = new Map<string, LoadedItemData>();
+
+  const issueIds = new Set<string>();
+  const markupIds = new Set<string>();
+  const responseIds = new Set<string>();
+  const statusEventIds = new Set<string>();
+
+  for (const ref of refs) {
+    if (ref.kind === 'issue') issueIds.add(ref.id);
+    else if (ref.kind === 'markup') markupIds.add(ref.id);
+    else if (ref.kind === 'response') responseIds.add(ref.id);
+    else if (ref.kind === 'statusEvent') statusEventIds.add(ref.id);
+  }
+
+  // Load issues and their linked markup ids first so linked markups & placements travel in releaseBundle.
+  const issueLinksByIssue = new Map<string, string[]>();
+  if (issueIds.size > 0) {
+    const issueRows = await db
+      .selectFrom('issues')
+      .selectAll()
+      .where('project_id', '=', projectId)
+      .where('scope_id', '=', scopeId)
+      .where('id', 'in', [...issueIds])
+      .where('deleted', '=', false)
+      .execute();
+
+    const foundIssueIds = issueRows.map((r) => r.id);
+    if (foundIssueIds.length > 0) {
+      const linkRows = await db
+        .selectFrom('issue_links')
+        .select(['issue_id', 'markup_id'])
+        .where('issue_id', 'in', foundIssueIds)
+        .execute();
+      for (const link of linkRows) {
+        const list = issueLinksByIssue.get(link.issue_id) ?? [];
+        list.push(link.markup_id);
+        issueLinksByIssue.set(link.issue_id, list);
+        markupIds.add(link.markup_id);
+      }
+    }
+
+    for (const row of issueRows) {
+      const rec = (isRecord(row.record_json) ? structuredClone(row.record_json) : {}) as Record<string, unknown>;
+      const linkedMarkups = issueLinksByIssue.get(row.id) ?? (Array.isArray(rec.markupIds) ? (rec.markupIds as string[]) : []);
+      const issueRec: Issue = {
+        ...(rec as unknown as Issue),
+        id: row.id,
+        scopeId: row.scope_id,
+        number: row.number,
+        title: row.title || (typeof rec.title === 'string' ? rec.title : ''),
+        markupIds: linkedMarkups,
+        checked: row.ticked,
+        owner: isRecord(rec.owner)
+          ? (rec.owner as unknown as Issue['owner'])
+          : { userId: row.owner_user_id, partyId: row.owner_party_id, groupId: row.owner_group_id },
+        raisedBy: isRecord(rec.raisedBy)
+          ? (rec.raisedBy as unknown as Issue['raisedBy'])
+          : { userId: row.owner_user_id, partyId: row.owner_party_id, groupId: row.owner_group_id },
+        rev: row.rev,
+        deleted: row.deleted,
+      };
+      issues[row.id] = issueRec;
+      loadedItems.set(itemKey('issue', row.id), {
+        kind: 'issue',
+        id: row.id,
+        title: issueRec.title,
+        issueNumber: row.number,
+        rev: row.rev,
+        originLaneId: row.origin_lane_id,
+        ownerUserId: row.owner_user_id,
+        ownerPartyId: row.owner_party_id,
+        ownerGroupId: row.owner_group_id,
+        draftVisibility: row.draft_visibility,
+        checkingState: row.checking_state,
+        approvedRev: row.approved_rev,
+        returnNote: row.return_note,
+        checkedByGateId: row.checked_by_gate_id,
+        checkingLaneId: row.checking_lane_id,
+        streamId: projectId,
+        record: issueRec as unknown as Record<string, unknown>,
+      });
+    }
+  }
+
+  // Load markups and their placements.
+  if (markupIds.size > 0) {
+    const markupRows = await db
+      .selectFrom('markups')
+      .selectAll()
+      .where('scope_id', '=', scopeId)
+      .where('id', 'in', [...markupIds])
+      .where('deleted', '=', false)
+      .execute();
+
+    const foundMarkupIds: string[] = [];
+    for (const row of markupRows) {
+      if (!row.origin_lane_id) continue;
+      foundMarkupIds.push(row.id);
+      const rec = (isRecord(row.record_json) ? structuredClone(row.record_json) : {}) as Record<string, unknown>;
+      const markupRec: MarkupRecord = {
+        ...(rec as unknown as MarkupRecord),
+        id: row.id,
+        scopeId: row.scope_id,
+        type: row.type as MarkupRecord['type'],
+        owner: isRecord(rec.owner)
+          ? (rec.owner as unknown as MarkupRecord['owner'])
+          : { userId: row.owner_user_id, partyId: row.owner_party_id, groupId: row.owner_group_id },
+        rev: row.rev,
+        deleted: row.deleted,
+      };
+      markups[row.id] = markupRec;
+      loadedItems.set(itemKey('markup', row.id), {
+        kind: 'markup',
+        id: row.id,
+        title: extractTitle('markup', markupRec as unknown as Record<string, unknown>, row.type),
+        issueNumber: null,
+        rev: row.rev,
+        originLaneId: row.origin_lane_id,
+        ownerUserId: row.owner_user_id,
+        ownerPartyId: row.owner_party_id,
+        ownerGroupId: row.owner_group_id,
+        draftVisibility: row.draft_visibility,
+        checkingState: row.checking_state,
+        approvedRev: row.approved_rev,
+        returnNote: row.return_note,
+        checkedByGateId: row.checked_by_gate_id,
+        checkingLaneId: row.checking_lane_id,
+        streamId: row.stream_id,
+        record: markupRec as unknown as Record<string, unknown>,
+      });
+    }
+
+    if (foundMarkupIds.length > 0) {
+      const placementRows = await db
+        .selectFrom('placements')
+        .selectAll()
+        .where('markup_id', 'in', foundMarkupIds)
+        .where('deleted', '=', false)
+        .execute();
+      for (const row of placementRows) {
+        const parent = loadedItems.get(itemKey('markup', row.markup_id));
+        const originLaneId = row.origin_lane_id ?? parent?.originLaneId;
+        if (!originLaneId || !parent) continue;
+        const rec = (isRecord(row.record_json) ? structuredClone(row.record_json) : {}) as Record<string, unknown>;
+        const placementRec: Placement = {
+          ...(rec as unknown as Placement),
+          id: row.id,
+          markupId: row.markup_id,
+          revisionId: row.revision_id,
+          pageId: row.page_id,
+          rev: row.rev,
+          deleted: row.deleted,
+        };
+        placements[row.id] = placementRec;
+        loadedItems.set(itemKey('placement', row.id), {
+          kind: 'placement',
+          id: row.id,
+          title: parent.title,
+          issueNumber: null,
+          rev: row.rev,
+          originLaneId,
+          ownerUserId: parent.ownerUserId,
+          ownerPartyId: row.owner_party_id ?? parent.ownerPartyId,
+          ownerGroupId: parent.ownerGroupId,
+          draftVisibility: parent.draftVisibility,
+          checkingState: parent.checkingState,
+          approvedRev: parent.approvedRev !== null ? row.rev : null,
+          returnNote: null,
+          checkedByGateId: parent.checkedByGateId,
+          checkingLaneId: parent.checkingLaneId,
+          streamId: row.stream_id,
+          record: placementRec as unknown as Record<string, unknown>,
+        });
+      }
+    }
+  }
+
+  // Load responses.
+  if (responseIds.size > 0) {
+    const responseRows = await db
+      .selectFrom('responses')
+      .selectAll()
+      .where('project_id', '=', projectId)
+      .where('scope_id', '=', scopeId)
+      .where('id', 'in', [...responseIds])
+      .where('deleted', '=', false)
+      .execute();
+    for (const row of responseRows) {
+      const rec = (isRecord(row.record_json) ? structuredClone(row.record_json) : {}) as Record<string, unknown>;
+      const respRec: OpsResponse = {
+        ...(rec as unknown as OpsResponse),
+        id: row.id,
+        kind: row.kind === 'formal' ? 'formal' : 'reply',
+        owner: isRecord(rec.owner)
+          ? (rec.owner as unknown as OpsResponse['owner'])
+          : { userId: row.owner_user_id, partyId: row.owner_party_id, groupId: row.owner_group_id },
+        rev: row.rev,
+        deleted: row.deleted,
+      };
+      responses[row.id] = respRec;
+      loadedItems.set(itemKey('response', row.id), {
+        kind: 'response',
+        id: row.id,
+        title: extractTitle('response', respRec as unknown as Record<string, unknown>),
+        issueNumber: null,
+        rev: row.rev,
+        originLaneId: row.origin_lane_id,
+        ownerUserId: row.owner_user_id,
+        ownerPartyId: row.owner_party_id,
+        ownerGroupId: row.owner_group_id,
+        draftVisibility: row.draft_visibility,
+        checkingState: row.checking_state,
+        approvedRev: row.approved_rev,
+        returnNote: row.return_note,
+        checkedByGateId: row.checked_by_gate_id,
+        checkingLaneId: row.checking_lane_id,
+        streamId: projectId,
+        record: respRec as unknown as Record<string, unknown>,
+      });
+    }
+  }
+
+  // Load status events.
+  if (statusEventIds.size > 0) {
+    const evRows = await db
+      .selectFrom('status_events')
+      .selectAll()
+      .where('project_id', '=', projectId)
+      .where('scope_id', '=', scopeId)
+      .where('id', 'in', [...statusEventIds])
+      .execute();
+    for (const row of evRows) {
+      const evRec: StatusEvent = {
+        id: row.id,
+        issueId: row.issue_id,
+        laneId: row.origin_lane_id,
+        from: row.from_status,
+        to: row.to_status,
+        actor: { userId: row.actor_user_id, partyId: row.actor_party_id, groupId: null },
+        at: row.received_at.getTime(),
+        clientTime: row.client_time ? row.client_time.getTime() : null,
+        note: row.note,
+        revisionSeenId: row.revision_seen_id,
+        rev: 1,
+      };
+      statusEvents[row.id] = evRec;
+      loadedItems.set(itemKey('statusEvent', row.id), {
+        kind: 'statusEvent',
+        id: row.id,
+        title: row.to_status,
+        issueNumber: null,
+        rev: row.rev,
+        originLaneId: row.origin_lane_id,
+        ownerUserId: row.actor_user_id,
+        ownerPartyId: row.actor_party_id,
+        ownerGroupId: null,
+        draftVisibility: loaded.settings.defaultDraftVisibility,
+        checkingState: 'draft',
+        approvedRev: null,
+        returnNote: null,
+        checkedByGateId: null,
+        checkingLaneId: null,
+        streamId: projectId,
+        record: evRec as unknown as Record<string, unknown>,
+      });
+    }
+  }
+
+  // Load releases and draft access rows for all loaded items.
+  const allIds = [...new Set([...loadedItems.values()].map((i) => i.id))];
+  const releasesByKey = new Map<string, Record<string, ReleasedVersionRecord[]>>();
+  const draftAccessByKey = new Map<string, DraftAccessRef[]>();
+
+  if (allIds.length > 0) {
+    const [releaseRows, draftRows] = await Promise.all([
+      db
+        .selectFrom('releases')
+        .selectAll()
+        .where('project_id', '=', projectId)
+        .where('scope_id', '=', scopeId)
+        .where('item_id', 'in', allIds)
+        .orderBy('released_at', 'asc')
+        .orderBy('id', 'asc')
+        .execute(),
+      db
+        .selectFrom('item_draft_access')
+        .select(['item_kind', 'item_id', 'subject_kind', 'subject_id'])
+        .where('item_id', 'in', allIds)
+        .execute(),
+    ]);
+
+    for (const rel of releaseRows) {
+      const k = itemKey(rel.item_kind as ItemKind, rel.item_id);
+      if (!loadedItems.has(k)) continue;
+      let byLane = releasesByKey.get(k);
+      if (!byLane) {
+        byLane = {};
+        releasesByKey.set(k, byLane);
+      }
+      const list = byLane[rel.to_lane_id] ?? [];
+      list.push({
+        releaseId: rel.id,
+        rev: rel.version_rev,
+        fromLaneId: rel.from_lane_id,
+        gateId: rel.gate_id,
+        at: rel.released_at.getTime(),
+        by: { userId: rel.released_by, partyId: null, groupId: null },
+        ...(rel.withdrawn_at ? { withdrawn: true } : {}),
+      });
+      byLane[rel.to_lane_id] = list;
+    }
+
+    for (const draft of draftRows) {
+      const k = itemKey(draft.item_kind as ItemKind, draft.item_id);
+      if (!loadedItems.has(k)) continue;
+      const list = draftAccessByKey.get(k) ?? [];
+      if (!list.some((r) => r.kind === draft.subject_kind && r.id === draft.subject_id)) {
+        list.push({ kind: draft.subject_kind, id: draft.subject_id });
+      }
+      draftAccessByKey.set(k, list);
+    }
+  }
+
+  const meta: Record<string, ItemMeta> = {};
+  for (const [key, item] of loadedItems.entries()) {
+    const ownerMember = findActiveMember(project, item.ownerUserId);
+    const category = gateCategoryOf(item.kind);
+    const gateCheckers = process.gates
+      .filter((g) => g.fromLaneId === item.originLaneId && g.itemKinds.includes(category))
+      .flatMap((g) => g.checkers ?? []);
+    const storedDraftRefs = (draftAccessByKey.get(key) ?? []).filter(
+      (r) => !(r.kind === 'user' && r.id === item.ownerUserId),
+    );
+    const assignedCheckers: DraftAccessRef[] = [];
+    const seen = new Set<string>();
+    for (const ref of [...storedDraftRefs, ...gateCheckers]) {
+      const rk = `${ref.kind}:${ref.id}`;
+      if (seen.has(rk)) continue;
+      seen.add(rk);
+      assignedCheckers.push(ref);
+    }
+
+    const releasesByLane = releasesByKey.get(key) ?? {};
+    const itemMeta: ItemMeta = {
+      kind: item.kind,
+      id: item.id,
+      scopeId,
+      originLaneId: item.originLaneId,
+      owner: { userId: item.ownerUserId, partyId: item.ownerPartyId, groupId: item.ownerGroupId },
+      ownerGroupIds: ownerMember ? [...ownerMember.groupIds] : [],
+      draftVisibility: item.draftVisibility,
+      checkingState: item.checkingState,
+      approvedRev: item.approvedRev,
+      returnNote: item.returnNote,
+      checkedByGateId: item.checkedByGateId,
+      checkingLaneId: item.checkingLaneId,
+      assignedCheckers,
+      releasesByLane,
+      latestRev: item.rev,
+      history: [],
+    };
+    meta[key] = itemMeta;
+  }
+
+  const ops: OpsState = {
+    ...baseOps,
+    issues,
+    markups,
+    placements,
+    responses,
+    statusEvents,
+  };
+
+  return {
+    state: { ops, meta, versions: {}, nextIssueNumber: 1 },
+    loadedItems,
+  };
+}
+
+/** Checkers who should gain `item_draft_access` when an item is submitted for internal check. */
+function internalCheckersFor(scopeCtx: ScopeContext, originLaneId: string, kind: ItemKind): DraftAccessRef[] {
+  const { loaded, project, process } = scopeCtx;
+  const category = gateCategoryOf(kind);
+  const refs: DraftAccessRef[] = [];
+  const seen = new Set<string>();
+  const add = (ref: DraftAccessRef) => {
+    const key = `${ref.kind}:${ref.id}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    refs.push(ref);
+  };
+
+  for (const gate of process.gates) {
+    if (gate.fromLaneId === originLaneId && gate.itemKinds.includes(category)) {
+      for (const checker of gate.checkers ?? []) add(checker);
+    }
+  }
+  // Project admins in the originating lane hold `check.review` via `lead_reviewer` / `review_coordinator`.
+  for (const person of loaded.directory.people) {
+    if (person.role !== 'project_admin' || person.state !== 'active') continue;
+    const member = findActiveMember(project, person.userId);
+    if (member && memberLaneIds(member, process).includes(originLaneId)) {
+      add({ kind: 'user', id: person.userId });
+    }
+  }
+  return refs;
+}
+
+async function updateItemCheckingColumns(
+  trx: Transaction<Database>,
+  kind: ItemKind,
+  id: string,
+  values: {
+    checking_state: CheckingState;
+    approved_rev?: number | null;
+    return_note?: string | null;
+    checked_by_gate_id?: string | null;
+    checking_lane_id?: string | null;
+  },
+  now: Date,
+): Promise<void> {
+  if (kind === 'issue') {
+    await trx
+      .updateTable('issues')
+      .set({ ...values, updated_at: now })
+      .where('id', '=', id)
+      .execute();
+  } else if (kind === 'markup') {
+    await trx
+      .updateTable('markups')
+      .set({ ...values, updated_at: now })
+      .where('id', '=', id)
+      .execute();
+  } else if (kind === 'response') {
+    await trx
+      .updateTable('responses')
+      .set({ ...values, updated_at: now })
+      .where('id', '=', id)
+      .execute();
+  }
+  // `status_events` rows are immutable (enforced by trigger); releases/access rows govern them.
+}
+
+async function grantDraftAccess(
+  trx: Transaction<Database>,
+  kind: ItemKind,
+  id: string,
+  rev: number,
+  refs: readonly DraftAccessRef[],
+): Promise<void> {
+  for (const ref of refs) {
+    await trx
+      .insertInto('item_draft_access')
+      .values({
+        item_kind: kind,
+        item_id: id,
+        version_rev: rev,
+        subject_kind: ref.kind,
+        subject_id: ref.id,
+      })
+      .onConflict((oc) => oc.doNothing())
+      .execute();
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Checking transitions: submit, approve, return
+// ---------------------------------------------------------------------------------------------
+
+function dedupeWorkflowItems(items: readonly WorkflowItemRef[]): WorkflowItemRef[] {
+  const seen = new Set<string>();
+  const out: WorkflowItemRef[] = [];
+  for (const item of items) {
+    const k = itemKey(item.kind, item.id);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(item);
+  }
+  return out;
+}
+
+const STATUS_EVENT_IMMUTABLE_DETAIL = 'Status events are immutable and cannot undergo checking transitions';
+
+export async function submitForCheck(
+  db: Kysely<Database>,
+  input: {
+    projectId: string;
+    scopeId?: string;
+    actorUserId: string;
+    items: readonly WorkflowItemRef[];
+  },
+): Promise<{ ok: true; results: CheckingItemResult[] } | WorkflowError> {
+  const resolved = await resolveScopeContext(db, input.projectId, input.actorUserId, input.scopeId);
+  if (!resolved.ok) return resolved;
+  const { ctx } = resolved;
+
+  const uniqueItems = dedupeWorkflowItems(input.items);
+  const results: CheckingItemResult[] = [];
+
+  for (const item of uniqueItems) {
+    if (item.kind === 'statusEvent') {
+      results.push({
+        kind: item.kind,
+        id: item.id,
+        ok: false,
+        error: 'invalid_state',
+        detail: STATUS_EVENT_IMMUTABLE_DETAIL,
+      });
+      continue;
+    }
+
+    const itemResult = await db.transaction().execute(async (trx): Promise<CheckingItemResult> => {
+      const now = new Date();
+      await lockItemRow(trx, item.kind, item.id);
+
+      const { state, loadedItems } = await buildPolicyStateForItems(trx, ctx, [item]);
+      const policyCtx: PolicyContext = {
+        actorUserId: input.actorUserId,
+        project: ctx.project,
+        process: ctx.process,
+        state,
+      };
+
+      const decision = authorizeAction({ type: 'check.submit', itemKind: item.kind, itemId: item.id }, policyCtx);
+      if (!decision.ok) {
+        return { kind: item.kind, id: item.id, ok: false, ...formatDeny(decision.reason) };
+      }
+
+      const loaded = loadedItems.get(itemKey(item.kind, item.id));
+      if (!loaded) {
+        return { kind: item.kind, id: item.id, ok: false, error: 'not_found' };
+      }
+
+      const checkers = internalCheckersFor(ctx, loaded.originLaneId, item.kind);
+      const linked = releaseBundle([{ kind: item.kind, id: item.id, rev: loaded.rev }], policyCtx);
+
+      await updateItemCheckingColumns(
+        trx,
+        item.kind,
+        item.id,
+        { checking_state: 'submitted', approved_rev: null, return_note: null },
+        now,
+      );
+      await grantDraftAccess(trx, item.kind, item.id, loaded.rev, checkers);
+
+      for (const l of linked) {
+        await lockItemRow(trx, l.kind, l.id);
+        await updateItemCheckingColumns(
+          trx,
+          l.kind,
+          l.id,
+          { checking_state: 'submitted', approved_rev: null, return_note: null },
+          now,
+        );
+        await grantDraftAccess(trx, l.kind, l.id, l.rev, checkers);
+      }
+
+      return { kind: item.kind, id: item.id, ok: true, checkingState: 'submitted', approvedRev: null };
+    });
+
+    results.push(itemResult);
+  }
+
+  return { ok: true, results };
+}
+
+export async function approveCheckedItems(
+  db: Kysely<Database>,
+  input: {
+    projectId: string;
+    scopeId?: string;
+    actorUserId: string;
+    gateId?: string;
+    items: readonly WorkflowItemRef[];
+  },
+): Promise<{ ok: true; results: CheckingItemResult[] } | WorkflowError> {
+  const resolved = await resolveScopeContext(db, input.projectId, input.actorUserId, input.scopeId);
+  if (!resolved.ok) return resolved;
+  const { ctx } = resolved;
+
+  const requestedGate = input.gateId !== undefined ? ctx.process.gates.find((g) => g.id === input.gateId) : undefined;
+  if (input.gateId !== undefined && !requestedGate) {
+    return { ok: false, status: 404, code: 'not_found' };
+  }
+
+  const uniqueItems = dedupeWorkflowItems(input.items);
+  const results: CheckingItemResult[] = [];
+
+  for (const item of uniqueItems) {
+    if (item.kind === 'statusEvent') {
+      results.push({
+        kind: item.kind,
+        id: item.id,
+        ok: false,
+        error: 'invalid_state',
+        detail: STATUS_EVENT_IMMUTABLE_DETAIL,
+      });
+      continue;
+    }
+
+    const itemResult = await db.transaction().execute(async (trx): Promise<CheckingItemResult> => {
+      const now = new Date();
+      await lockItemRow(trx, item.kind, item.id);
+
+      const { state, loadedItems } = await buildPolicyStateForItems(trx, ctx, [item]);
+      const policyCtx: PolicyContext = {
+        actorUserId: input.actorUserId,
+        project: ctx.project,
+        process: ctx.process,
+        state,
+      };
+
+      const decision = authorizeAction({ type: 'check.approve', itemKind: item.kind, itemId: item.id }, policyCtx);
+      if (!decision.ok) {
+        return { kind: item.kind, id: item.id, ok: false, ...formatDeny(decision.reason) };
+      }
+
+      const loaded = loadedItems.get(itemKey(item.kind, item.id));
+      if (!loaded) {
+        return { kind: item.kind, id: item.id, ok: false, error: 'not_found' };
+      }
+
+      if (requestedGate) {
+        if (
+          requestedGate.fromLaneId !== loaded.originLaneId ||
+          !requestedGate.itemKinds.includes(gateCategoryOf(item.kind))
+        ) {
+          return {
+            kind: item.kind,
+            id: item.id,
+            ok: false,
+            error: 'forbidden',
+            detail: 'Gate does not match item origin lane or kind',
+          };
+        }
+        // Verify checker authority specifically against the requested gate, not any other gate on the lane.
+        // Real visibility was already verified by `decision.ok` above; set `draftVisibility: 'lane'`
+        // here so `authorizeAction` evaluates checker authority rather than turning it into `not_found`.
+        const k = itemKey(item.kind, item.id);
+        const itemMeta = state.meta[k]!;
+        const gateScopedState: PolicyState = {
+          ...state,
+          meta: {
+            ...state.meta,
+            [k]: {
+              ...itemMeta,
+              draftVisibility: 'lane',
+              assignedCheckers: [...(requestedGate.checkers ?? [])],
+            },
+          },
+        };
+        const gateDecision = authorizeAction(
+          { type: 'check.approve', itemKind: item.kind, itemId: item.id },
+          {
+            actorUserId: input.actorUserId,
+            project: ctx.project,
+            process: { ...ctx.process, gates: [requestedGate] },
+            state: gateScopedState,
+          },
+        );
+        if (!gateDecision.ok) {
+          return { kind: item.kind, id: item.id, ok: false, ...formatDeny(gateDecision.reason) };
+        }
+      }
+
+      const linked = releaseBundle([{ kind: item.kind, id: item.id, rev: loaded.rev }], policyCtx);
+
+      await updateItemCheckingColumns(
+        trx,
+        item.kind,
+        item.id,
+        { checking_state: 'approved', approved_rev: loaded.rev, return_note: null },
+        now,
+      );
+      for (const l of linked) {
+        await lockItemRow(trx, l.kind, l.id);
+        await updateItemCheckingColumns(
+          trx,
+          l.kind,
+          l.id,
+          { checking_state: 'approved', approved_rev: l.rev, return_note: null },
+          now,
+        );
+      }
+
+      return { kind: item.kind, id: item.id, ok: true, checkingState: 'approved', approvedRev: loaded.rev };
+    });
+
+    results.push(itemResult);
+  }
+
+  return { ok: true, results };
+}
+
+/**
+ * Resolves `checking_lane_id` for a return transition: origin lane for internal returns, or the
+ * receiving lane in `actorLaneIds` that received the item via `crossGate` (never `actorLaneIds[0]`).
+ */
+export function resolveCheckingLaneId(input: {
+  isInternal: boolean;
+  originLaneId: string;
+  crossGate: Pick<GateConfig, 'id' | 'toLaneIds'> | undefined;
+  actorLaneIds: readonly string[];
+  meta: Pick<ItemMeta, 'releasesByLane'>;
+}): string | null {
+  if (input.isInternal) return input.originLaneId;
+  const { crossGate, actorLaneIds, meta } = input;
+  if (!crossGate) return null;
+  return (
+    actorLaneIds.find(
+      (laneId) =>
+        crossGate.toLaneIds.includes(laneId) &&
+        activeReleases(meta as ItemMeta, laneId).some((r) => r.gateId === crossGate.id),
+    ) ?? null
+  );
+}
+
+export async function returnCheckedItems(
+  db: Kysely<Database>,
+  input: {
+    projectId: string;
+    scopeId?: string;
+    actorUserId: string;
+    gateId?: string;
+    note?: string | null;
+    items: readonly WorkflowItemRef[];
+  },
+): Promise<{ ok: true; results: CheckingItemResult[] } | WorkflowError> {
+  const resolved = await resolveScopeContext(db, input.projectId, input.actorUserId, input.scopeId);
+  if (!resolved.ok) return resolved;
+  const { ctx } = resolved;
+
+  const trimmedNote = typeof input.note === 'string' ? input.note.trim() : '';
+  if (trimmedNote.length > MAX_RETURN_NOTE_LENGTH) {
+    return { ok: false, status: 400, code: 'invalid_request', detail: 'Return note is too long' };
+  }
+  const normalizedNote = trimmedNote.length > 0 ? trimmedNote : null;
+
+  const uniqueItems = dedupeWorkflowItems(input.items);
+  const results: CheckingItemResult[] = [];
+
+  for (const item of uniqueItems) {
+    if (item.kind === 'statusEvent') {
+      results.push({
+        kind: item.kind,
+        id: item.id,
+        ok: false,
+        error: 'invalid_state',
+        detail: STATUS_EVENT_IMMUTABLE_DETAIL,
+      });
+      continue;
+    }
+
+    const itemResult = await db.transaction().execute(async (trx): Promise<CheckingItemResult> => {
+      const now = new Date();
+      await lockItemRow(trx, item.kind, item.id);
+
+      const { state, loadedItems } = await buildPolicyStateForItems(trx, ctx, [item]);
+      const policyCtx: PolicyContext = {
+        actorUserId: input.actorUserId,
+        project: ctx.project,
+        process: ctx.process,
+        state,
+      };
+
+      const meta = metaOf(state, item.kind, item.id);
+      const isInternal = meta !== undefined && ctx.actorLaneIds.includes(meta.originLaneId);
+      const decision = authorizeAction(
+        {
+          type: 'check.return',
+          itemKind: item.kind,
+          itemId: item.id,
+          ...(!isInternal && input.gateId !== undefined ? { gateId: input.gateId } : {}),
+        },
+        policyCtx,
+      );
+      if (!decision.ok) {
+        return { kind: item.kind, id: item.id, ok: false, ...formatDeny(decision.reason) };
+      }
+
+      const loaded = loadedItems.get(itemKey(item.kind, item.id));
+      if (!loaded || !meta) {
+        return { kind: item.kind, id: item.id, ok: false, error: 'not_found' };
+      }
+
+      const crossGate = checkerGateFor(policyCtx, item.kind, item.id, 'return');
+      const checkingLaneId = resolveCheckingLaneId({
+        isInternal,
+        originLaneId: loaded.originLaneId,
+        crossGate,
+        actorLaneIds: ctx.actorLaneIds,
+        meta,
+      });
+      const linked = releaseBundle([{ kind: item.kind, id: item.id, rev: loaded.rev }], policyCtx);
+
+      await updateItemCheckingColumns(
+        trx,
+        item.kind,
+        item.id,
+        {
+          checking_state: 'returned',
+          approved_rev: null,
+          return_note: normalizedNote,
+          checked_by_gate_id: crossGate?.id ?? null,
+          checking_lane_id: checkingLaneId,
+        },
+        now,
+      );
+      for (const l of linked) {
+        await lockItemRow(trx, l.kind, l.id);
+        await updateItemCheckingColumns(
+          trx,
+          l.kind,
+          l.id,
+          {
+            checking_state: 'returned',
+            approved_rev: null,
+            return_note: normalizedNote,
+            checked_by_gate_id: crossGate?.id ?? null,
+            checking_lane_id: checkingLaneId,
+          },
+          now,
+        );
+      }
+
+      return { kind: item.kind, id: item.id, ok: true, checkingState: 'returned', approvedRev: null };
+    });
+
+    results.push(itemResult);
+  }
+
+  return { ok: true, results };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Release preview & bulk release job
+// ---------------------------------------------------------------------------------------------
+
+function resolveGateAndTargets(
+  process: ProcessConfig,
+  gateId: string,
+  targetLaneIds?: readonly string[],
+): { ok: true; gate: GateConfig; targetLaneIds: string[] } | WorkflowError {
+  const gate = process.gates.find((g) => g.id === gateId);
+  if (!gate) return { ok: false, status: 404, code: 'not_found' };
+  const resolvedTargets = targetLaneIds && targetLaneIds.length > 0 ? [...new Set(targetLaneIds)] : [...gate.toLaneIds];
+  if (resolvedTargets.length === 0 || !resolvedTargets.every((id) => gate.toLaneIds.includes(id))) {
+    return { ok: false, status: 400, code: 'invalid_target_lanes' };
+  }
+  return { ok: true, gate, targetLaneIds: resolvedTargets };
+}
+
+export async function previewRelease(
+  db: Kysely<Database>,
+  input: {
+    projectId: string;
+    scopeId?: string;
+    actorUserId: string;
+    gateId: string;
+    targetLaneIds?: readonly string[];
+    items: readonly WorkflowItemRef[];
+  },
+): Promise<{ ok: true; preview: ReleasePreviewResult } | WorkflowError> {
+  const resolved = await resolveScopeContext(db, input.projectId, input.actorUserId, input.scopeId);
+  if (!resolved.ok) return resolved;
+  const { ctx } = resolved;
+
+  const gateRes = resolveGateAndTargets(ctx.process, input.gateId, input.targetLaneIds);
+  if (!gateRes.ok) return gateRes;
+  const { gate, targetLaneIds } = gateRes;
+
+  const { state, loadedItems } = await buildPolicyStateForItems(db, ctx, input.items);
+  const member = findActiveMember(ctx.project, input.actorUserId);
+  const actorLaneId = ctx.actorLaneIds.includes(gate.fromLaneId) ? gate.fromLaneId : ctx.actorLaneIds[0];
+  const inGateFromLane = ctx.actorLaneIds.includes(gate.fromLaneId);
+  const scopeId = ctx.loaded.scope.id;
+
+  // Load immutable snapshots from item_versions for any item where the caller only sees an older rev.
+  const olderVersionIds = new Set<string>();
+  const visibleByKey = new Map<string, { rev: number; viaLaneId: string; visibility: 'draft' | 'internal' | 'released' }>();
+  for (const item of input.items) {
+    const key = itemKey(item.kind, item.id);
+    const meta = metaOf(state, item.kind, item.id);
+    const loaded = loadedItems.get(key);
+    const visible = member && meta ? visibleVersionForMember(member, meta, ctx.project, ctx.process) : null;
+    if (meta && loaded && visible) {
+      visibleByKey.set(key, visible);
+      if (visible.rev !== loaded.rev) {
+        olderVersionIds.add(item.id);
+      }
+    }
+  }
+
+  const snapshotByKeyRev = new Map<string, Record<string, unknown>>();
+  if (olderVersionIds.size > 0) {
+    const rows = await db
+      .selectFrom('item_versions')
+      .select(['item_kind', 'item_id', 'version_rev', 'record_json'])
+      .where('project_id', '=', input.projectId)
+      .where('scope_id', '=', scopeId)
+      .where('item_id', 'in', [...olderVersionIds])
+      .execute();
+    for (const row of rows) {
+      if (isRecord(row.record_json)) {
+        snapshotByKeyRev.set(`${row.item_kind}:${row.item_id}:${row.version_rev}`, row.record_json);
+      }
+    }
+  }
+
+  const laneNameById = new Map(ctx.process.lanes.map((l) => [l.id, l.name]));
+  const items: ReleasePreviewItem[] = [];
+  let releasableCount = 0;
+  let blockedCount = 0;
+
+  for (const item of input.items) {
+    const key = itemKey(item.kind, item.id);
+    const meta = metaOf(state, item.kind, item.id);
+    const loaded = loadedItems.get(key);
+    const visible = visibleByKey.get(key) ?? null;
+
+    if (!meta || !loaded || !visible) {
+      blockedCount += 1;
+      items.push({
+        kind: item.kind,
+        id: item.id,
+        title: null,
+        currentRev: null,
+        canRelease: false,
+        reason: 'not_found',
+        alreadyReleasedTo: [],
+      });
+      continue;
+    }
+
+    const snapshotRec = visible.rev !== loaded.rev ? snapshotByKeyRev.get(`${item.kind}:${item.id}:${visible.rev}`) : undefined;
+    const title = visible.rev !== loaded.rev ? (snapshotRec ? extractTitle(item.kind, snapshotRec, '') : '') : loaded.title;
+
+    const inOriginLane = ctx.actorLaneIds.includes(meta.originLaneId);
+    const alreadyReleasedTo = targetLaneIds.filter((laneId) => {
+      if (!inGateFromLane && !ctx.actorLaneIds.includes(laneId)) return false;
+      return activeReleases(meta, laneId).some(
+        (r) =>
+          r.rev === visible.rev &&
+          (inOriginLane || r.fromLaneId === gate.fromLaneId || ctx.actorLaneIds.includes(laneId)),
+      );
+    });
+
+    const policyCtx: PolicyContext = {
+      actorUserId: input.actorUserId,
+      ...(actorLaneId ? { actorLaneId } : {}),
+      project: ctx.project,
+      process: ctx.process,
+      state,
+    };
+    const decision = authorizeOp(
+      {
+        opId: 'preview',
+        schemaVersion: PROTOCOL_VERSION,
+        streamId: scopeId,
+        type: 'release.create',
+        entityId: 'preview',
+        payload: {
+          gateId: gate.id,
+          toLaneIds: targetLaneIds,
+          items: [{ kind: item.kind, id: item.id, rev: visible.rev }],
+        },
+      },
+      policyCtx,
+    );
+
+    if (decision.ok) {
+      releasableCount += 1;
+      items.push({
+        kind: item.kind,
+        id: item.id,
+        title,
+        currentRev: visible.rev,
+        canRelease: true,
+        alreadyReleasedTo,
+      });
+    } else {
+      blockedCount += 1;
+      const formatted = formatDeny(decision.reason);
+      items.push({
+        kind: item.kind,
+        id: item.id,
+        title,
+        currentRev: visible.rev,
+        canRelease: false,
+        reason: formatted.error,
+        ...(formatted.detail ? { detail: formatted.detail } : {}),
+        alreadyReleasedTo,
+      });
+    }
+  }
+
+  return {
+    ok: true,
+    preview: {
+      gate: {
+        id: gate.id,
+        name: gate.name,
+        fromLaneId: gate.fromLaneId,
+        toLaneIds: [...gate.toLaneIds],
+        requiresCheck: gate.requiresCheck,
+      },
+      targetLanes: targetLaneIds.map((id) => ({ id, name: laneNameById.get(id) ?? id })),
+      items,
+      summary: { releasableCount, blockedCount },
+    },
+  };
+}
+
+export interface ReleaseBatchJobPayload {
+  batchId: string;
+  projectId: string;
+  scopeId: string;
+  gateId: string;
+  actorUserId: string;
+  targetLaneIds: string[];
+  items: ReleaseItemInput[];
+}
+
+export interface ReleaseJobDeps {
+  db: Kysely<Database>;
+  logger?: Logger;
+}
+
+function parseStoredResults(raw: unknown): ReleaseBatchItemResult[] {
+  if (!Array.isArray(raw)) return [];
+  return raw as ReleaseBatchItemResult[];
+}
+
+function toBatchView(row: {
+  id: string;
+  project_id: string;
+  scope_id: string;
+  gate_id: string | null;
+  target_lane_ids: string[];
+  status: ReleaseBatchStatus;
+  results_json: unknown;
+  created_at: Date;
+  completed_at: Date | null;
+}): ReleaseBatchView {
+  return {
+    batchId: row.id,
+    projectId: row.project_id,
+    scopeId: row.scope_id,
+    gateId: row.gate_id,
+    targetLaneIds: [...row.target_lane_ids],
+    status: row.status,
+    results: parseStoredResults(row.results_json),
+    createdAt: row.created_at.toISOString(),
+    completedAt: row.completed_at ? row.completed_at.toISOString() : null,
+  };
+}
+
+export async function startReleaseBatch(
+  db: Kysely<Database>,
+  jobRunner: JobRunner,
+  input: {
+    batchId: string;
+    projectId: string;
+    scopeId?: string;
+    actorUserId: string;
+    gateId: string;
+    targetLaneIds?: readonly string[];
+    items: readonly ReleaseItemInput[];
+    retryFailed?: boolean;
+  },
+): Promise<{ ok: true; status: 200 | 202; batch: ReleaseBatchView } | WorkflowError> {
+  if (!isValidBatchId(input.batchId)) {
+    return { ok: false, status: 400, code: 'invalid_batch_id' };
+  }
+  if (input.items.length === 0 || input.items.length > MAX_WORKFLOW_ITEMS_PER_REQUEST) {
+    return { ok: false, status: 400, code: 'invalid_request', detail: 'Provide between 1 and 500 items' };
+  }
+
+  const resolved = await resolveScopeContext(db, input.projectId, input.actorUserId, input.scopeId);
+  if (!resolved.ok) return resolved;
+  const { ctx } = resolved;
+
+  const gateRes = resolveGateAndTargets(ctx.process, input.gateId, input.targetLaneIds);
+  if (!gateRes.ok) return gateRes;
+  const { gate, targetLaneIds } = gateRes;
+
+  const scopeId = ctx.loaded.scope.id;
+  const requestHash = normalizeReleaseRequestHash({
+    scopeId,
+    gateId: gate.id,
+    targetLaneIds,
+    items: input.items,
+  });
+
+  const inserted = await db
+    .insertInto('release_batches')
+    .values({
+      id: input.batchId,
+      project_id: input.projectId,
+      scope_id: scopeId,
+      gate_id: gate.id,
+      actor_user_id: input.actorUserId,
+      target_lane_ids: targetLaneIds,
+      status: 'queued',
+      request_hash: requestHash,
+      results_json: sql`'[]'::jsonb`,
+      completed_at: null,
+    })
+    .onConflict((oc) => oc.columns(['project_id', 'actor_user_id', 'id']).doNothing())
+    .returningAll()
+    .executeTakeFirst();
+
+  if (inserted) {
+    await jobRunner.enqueue<ReleaseBatchJobPayload>(RELEASE_BATCH_JOB, {
+      batchId: input.batchId,
+      projectId: input.projectId,
+      scopeId,
+      gateId: gate.id,
+      actorUserId: input.actorUserId,
+      targetLaneIds,
+      items: [...input.items],
+    });
+
+    return { ok: true, status: 202, batch: toBatchView(inserted) };
+  }
+
+  const existing = await db
+    .selectFrom('release_batches')
+    .selectAll()
+    .where('project_id', '=', input.projectId)
+    .where('actor_user_id', '=', input.actorUserId)
+    .where('id', '=', input.batchId)
+    .executeTakeFirst();
+
+  if (!existing) {
+    return { ok: false, status: 409, code: 'batch_conflict' };
+  }
+  if (existing.request_hash !== requestHash) {
+    return { ok: false, status: 409, code: 'batch_conflict' };
+  }
+  const existingResults = parseStoredResults(existing.results_json);
+  const hasFailures = existingResults.some((r) => !r.ok);
+
+  if (existing.status === 'completed' && !(input.retryFailed === true && hasFailures)) {
+    return { ok: true, status: 200, batch: toBatchView(existing) };
+  }
+  if (existing.status === 'queued' || existing.status === 'running') {
+    return { ok: true, status: 202, batch: toBatchView(existing) };
+  }
+
+  // Safe retry of a failed or partially-failed batch: guard against concurrent retries.
+  const updated = await db
+    .updateTable('release_batches')
+    .set({ status: 'queued', completed_at: null })
+    .where('project_id', '=', input.projectId)
+    .where('actor_user_id', '=', input.actorUserId)
+    .where('id', '=', input.batchId)
+    .where('status', 'in', ['failed', 'completed'])
+    .returningAll()
+    .executeTakeFirst();
+
+  if (!updated) {
+    const current = await db
+      .selectFrom('release_batches')
+      .selectAll()
+      .where('project_id', '=', input.projectId)
+      .where('actor_user_id', '=', input.actorUserId)
+      .where('id', '=', input.batchId)
+      .executeTakeFirst();
+    if (!current) return { ok: false, status: 404, code: 'not_found' };
+    return { ok: true, status: current.status === 'completed' ? 200 : 202, batch: toBatchView(current) };
+  }
+
+  await jobRunner.enqueue<ReleaseBatchJobPayload>(RELEASE_BATCH_JOB, {
+    batchId: input.batchId,
+    projectId: input.projectId,
+    scopeId,
+    gateId: gate.id,
+    actorUserId: input.actorUserId,
+    targetLaneIds,
+    items: [...input.items],
+  });
+
+  return { ok: true, status: 202, batch: toBatchView(updated) };
+}
+
+export async function getReleaseBatch(
+  db: Kysely<Database>,
+  input: { projectId: string; batchId: string; actorUserId: string },
+): Promise<{ ok: true; batch: ReleaseBatchView } | WorkflowError> {
+  const caller = await callerOf(db, input.projectId, input.actorUserId);
+  if (!caller) return { ok: false, status: 404, code: 'not_found' };
+
+  const ownRow = await db
+    .selectFrom('release_batches')
+    .selectAll()
+    .where('project_id', '=', input.projectId)
+    .where('actor_user_id', '=', caller.userId)
+    .where('id', '=', input.batchId)
+    .executeTakeFirst();
+  if (ownRow) return { ok: true, batch: toBatchView(ownRow) };
+
+  if (caller.role !== 'project_admin') {
+    return { ok: false, status: 404, code: 'not_found' };
+  }
+
+  const adminRow = await db
+    .selectFrom('release_batches')
+    .selectAll()
+    .where('project_id', '=', input.projectId)
+    .where('id', '=', input.batchId)
+    .orderBy('created_at', 'desc')
+    .executeTakeFirst();
+  if (!adminRow) return { ok: false, status: 404, code: 'not_found' };
+  return { ok: true, batch: toBatchView(adminRow) };
+}
+
+async function lockItemRow(trx: Transaction<Database>, kind: ItemKind, id: string): Promise<void> {
+  if (kind === 'issue') {
+    await trx.selectFrom('issues').select('id').where('id', '=', id).forUpdate().executeTakeFirst();
+  } else if (kind === 'markup') {
+    await trx.selectFrom('markups').select('id').where('id', '=', id).forUpdate().executeTakeFirst();
+  } else if (kind === 'response') {
+    await trx.selectFrom('responses').select('id').where('id', '=', id).forUpdate().executeTakeFirst();
+  } else if (kind === 'placement') {
+    await trx.selectFrom('placements').select('id').where('id', '=', id).forUpdate().executeTakeFirst();
+  }
+}
+
+class MissingVersionSnapshotError extends Error {
+  readonly itemKind: ItemKind;
+  readonly itemId: string;
+  readonly versionRev: number;
+
+  constructor(itemKind: ItemKind, itemId: string, versionRev: number) {
+    super(`Snapshot for ${itemKind} ${itemId} revision ${versionRev} is missing`);
+    this.itemKind = itemKind;
+    this.itemId = itemId;
+    this.versionRev = versionRev;
+  }
+}
+
+async function ensureStreamAndAppendReleaseEvent(
+  trx: Transaction<Database>,
+  input: {
+    streamId: string;
+    streamKind: 'document' | 'project';
+    projectId: string;
+    actorUserId: string;
+    releaseId: string;
+    itemKind: ItemKind;
+    itemId: string;
+    versionRev: number;
+    originLaneId: string;
+    gateId: string;
+    targetLaneIds: readonly string[];
+    now: Date;
+  },
+): Promise<void> {
+  await trx
+    .insertInto('streams')
+    .values({
+      id: input.streamId,
+      kind: input.streamKind,
+      seq: '0',
+      project_id: input.projectId,
+    })
+    .onConflict((oc) => oc.column('id').doNothing())
+    .execute();
+
+  const updated = await trx
+    .updateTable('streams')
+    .set({ seq: sql`seq + 1`, updated_at: input.now })
+    .where('id', '=', input.streamId)
+    .returning('seq')
+    .executeTakeFirstOrThrow();
+
+  const opId = randomUUID();
+  const releaseOp: OperationOf<'release.create'> = {
+    opId,
+    schemaVersion: PROTOCOL_VERSION,
+    streamId: input.streamId,
+    type: 'release.create',
+    entityId: input.releaseId,
+    payload: {
+      gateId: input.gateId,
+      toLaneIds: [...input.targetLaneIds],
+      items: [{ kind: input.itemKind, id: input.itemId, rev: input.versionRev }],
+    },
+  };
+
+  await trx
+    .insertInto('events')
+    .values({
+      stream_id: input.streamId,
+      seq: updated.seq,
+      op_id: opId,
+      actor_id: input.actorUserId,
+      op_type: 'release.create',
+      entity_id: releaseOp.entityId,
+      payload_json: sql`${JSON.stringify(releaseOp)}::jsonb`,
+      received_at: input.now,
+      client_time: null,
+      item_kind: input.itemKind,
+      version_rev: input.versionRev,
+      lane_id: input.originLaneId,
+    })
+    .execute();
+}
+
+/**
+ * Background job that executes a release batch item-by-item in deterministic ID order.
+ * Each item runs in its own atomic transaction so one blocked/conflicted item never blocks others.
+ */
+export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseBatchJobPayload): Promise<void> {
+  const { db, logger } = deps;
+
+  const batchRow = await db
+    .updateTable('release_batches')
+    .set({ status: 'running' })
+    .where('project_id', '=', payload.projectId)
+    .where('actor_user_id', '=', payload.actorUserId)
+    .where('id', '=', payload.batchId)
+    .where('status', '=', 'queued')
+    .returningAll()
+    .executeTakeFirst();
+
+  if (!batchRow) return;
+
+  const resultByKey = new Map<string, ReleaseBatchItemResult>();
+  for (const r of parseStoredResults(batchRow.results_json)) {
+    if (r.ok) resultByKey.set(itemKey(r.kind, r.id), r);
+  }
+
+  try {
+    // Process in deterministic ID order to avoid lock-order deadlocks.
+    const orderedItems = [...payload.items].sort((a, b) =>
+      `${a.kind}:${a.id}`.localeCompare(`${b.kind}:${b.id}`),
+    );
+
+    for (const entry of orderedItems) {
+      const k = itemKey(entry.kind, entry.id);
+      if (resultByKey.has(k)) continue;
+
+      let itemResult: ReleaseBatchItemResult;
+      try {
+        itemResult = await db.transaction().execute(async (trx): Promise<ReleaseBatchItemResult> => {
+          const now = new Date();
+          await lockItemRow(trx, entry.kind, entry.id);
+
+          const resolved = await resolveScopeContext(trx, payload.projectId, payload.actorUserId, payload.scopeId);
+          if (!resolved.ok) {
+            return { kind: entry.kind, id: entry.id, ok: false, error: resolved.code };
+          }
+          const { ctx } = resolved;
+          const gate = ctx.process.gates.find((g) => g.id === payload.gateId);
+          if (!gate) {
+            return { kind: entry.kind, id: entry.id, ok: false, error: 'not_found' };
+          }
+
+          const { state, loadedItems } = await buildPolicyStateForItems(trx, ctx, [entry]);
+          const meta = metaOf(state, entry.kind, entry.id);
+          const loaded = loadedItems.get(k);
+          const member = findActiveMember(ctx.project, payload.actorUserId);
+          const visible = member && meta ? visibleVersionForMember(member, meta, ctx.project, ctx.process) : null;
+
+          if (!meta || !loaded || !visible) {
+            return { kind: entry.kind, id: entry.id, ok: false, error: 'not_found' };
+          }
+
+          if (entry.expectedRev !== undefined && visible.rev !== entry.expectedRev) {
+            return {
+              kind: entry.kind,
+              id: entry.id,
+              ok: false,
+              error: 'rev_mismatch',
+              rev: visible.rev,
+              detail: `Expected revision ${entry.expectedRev} but current revision is ${visible.rev}`,
+            };
+          }
+
+          const actorLaneId = ctx.actorLaneIds.includes(gate.fromLaneId) ? gate.fromLaneId : ctx.actorLaneIds[0]!;
+          const policyCtx: PolicyContext = {
+            actorUserId: payload.actorUserId,
+            actorLaneId,
+            project: ctx.project,
+            process: ctx.process,
+            state,
+          };
+
+          const primaryRef: ItemRef = { kind: entry.kind, id: entry.id, rev: visible.rev };
+          const decision = authorizeOp(
+            {
+              opId: randomUUID(),
+              schemaVersion: PROTOCOL_VERSION,
+              streamId: payload.scopeId,
+              type: 'release.create',
+              entityId: payload.batchId,
+              payload: {
+                gateId: gate.id,
+                toLaneIds: payload.targetLaneIds,
+                items: [primaryRef],
+              },
+            },
+            policyCtx,
+          );
+
+          if (!decision.ok) {
+            return { kind: entry.kind, id: entry.id, ok: false, ...formatDeny(decision.reason) };
+          }
+
+          const bundle = releaseBundle([primaryRef], policyCtx);
+          const allRefs: ItemRef[] = [primaryRef, ...bundle];
+          const releaseIds: string[] = [];
+
+          for (const ref of allRefs) {
+            const refLoaded = loadedItems.get(itemKey(ref.kind, ref.id));
+            if (!refLoaded) continue;
+
+            // Only create an item_versions snapshot from the live record when releasing the live rev.
+            // When forwarding an older rev, verify the immutable snapshot already exists so newer drafts
+            // can never overwrite an older revision snapshot.
+            if (ref.rev === refLoaded.rev) {
+              await trx
+                .insertInto('item_versions')
+                .values({
+                  item_kind: ref.kind,
+                  item_id: ref.id,
+                  version_rev: ref.rev,
+                  project_id: payload.projectId,
+                  scope_id: payload.scopeId,
+                  origin_lane_id: refLoaded.originLaneId,
+                  edited_in_lane_id: null,
+                  author_user_id: refLoaded.ownerUserId,
+                  author_party_id: refLoaded.ownerPartyId,
+                  record_json: sql`${JSON.stringify(refLoaded.record)}::jsonb`,
+                  op_id: payload.batchId,
+                  client_time: null,
+                  received_at: now,
+                })
+                .onConflict((oc) => oc.doNothing())
+                .execute();
+            } else {
+              const existingSnapshot = await trx
+                .selectFrom('item_versions')
+                .select('version_rev')
+                .where('item_kind', '=', ref.kind)
+                .where('item_id', '=', ref.id)
+                .where('version_rev', '=', ref.rev)
+                .executeTakeFirst();
+              if (!existingSnapshot) {
+                throw new MissingVersionSnapshotError(ref.kind, ref.id, ref.rev);
+              }
+            }
+
+            // Ensure origin lane sees its own released version too (matching computeItemAudiences).
+            await trx
+              .insertInto('item_access')
+              .values({
+                item_kind: ref.kind,
+                item_id: ref.id,
+                version_rev: ref.rev,
+                lane_id: refLoaded.originLaneId,
+                kind: 'released',
+                owner_party_id: refLoaded.ownerPartyId,
+              })
+              .onConflict((oc) => oc.doNothing())
+              .execute();
+
+            const newTargetLaneIds: string[] = [];
+            let firstNewReleaseId: string | undefined;
+
+            for (const toLaneId of payload.targetLaneIds) {
+              // Avoid duplicating a release row if this exact batch already released this rev to this lane.
+              const dup = await trx
+                .selectFrom('releases')
+                .select('id')
+                .where('project_id', '=', payload.projectId)
+                .where('batch_id', '=', payload.batchId)
+                .where('released_by', '=', payload.actorUserId)
+                .where('item_kind', '=', ref.kind)
+                .where('item_id', '=', ref.id)
+                .where('version_rev', '=', ref.rev)
+                .where('to_lane_id', '=', toLaneId)
+                .executeTakeFirst();
+
+              if (dup) {
+                if (ref.kind === entry.kind && ref.id === entry.id) releaseIds.push(dup.id);
+              } else {
+                const relId = randomUUID();
+                await trx
+                  .insertInto('releases')
+                  .values({
+                    id: relId,
+                    project_id: payload.projectId,
+                    scope_id: payload.scopeId,
+                    batch_id: payload.batchId,
+                    gate_id: gate.id,
+                    from_lane_id: actorLaneId,
+                    to_lane_id: toLaneId,
+                    item_kind: ref.kind,
+                    item_id: ref.id,
+                    version_rev: ref.rev,
+                    released_by: payload.actorUserId,
+                    released_at: now,
+                  })
+                  .execute();
+                newTargetLaneIds.push(toLaneId);
+                firstNewReleaseId ??= relId;
+                if (ref.kind === entry.kind && ref.id === entry.id) releaseIds.push(relId);
+              }
+
+              await trx
+                .insertInto('item_access')
+                .values({
+                  item_kind: ref.kind,
+                  item_id: ref.id,
+                  version_rev: ref.rev,
+                  lane_id: toLaneId,
+                  kind: 'released',
+                  owner_party_id: refLoaded.ownerPartyId,
+                })
+                .onConflict((oc) => oc.doNothing())
+                .execute();
+            }
+
+            if (refLoaded.originLaneId === actorLaneId && ref.rev === refLoaded.rev) {
+              await updateItemCheckingColumns(trx, ref.kind, ref.id, { checking_state: 'released' }, now);
+            }
+
+            if (newTargetLaneIds.length > 0 && firstNewReleaseId) {
+              const streamKind: 'document' | 'project' =
+                ref.kind === 'markup' || ref.kind === 'placement' ? 'document' : 'project';
+              await ensureStreamAndAppendReleaseEvent(trx, {
+                streamId: refLoaded.streamId,
+                streamKind,
+                projectId: payload.projectId,
+                actorUserId: payload.actorUserId,
+                releaseId: firstNewReleaseId,
+                itemKind: ref.kind,
+                itemId: ref.id,
+                versionRev: ref.rev,
+                originLaneId: refLoaded.originLaneId,
+                gateId: gate.id,
+                targetLaneIds: newTargetLaneIds,
+                now,
+              });
+            }
+          }
+
+          return {
+            kind: entry.kind,
+            id: entry.id,
+            ok: true,
+            rev: visible.rev,
+            releaseIds,
+          };
+        });
+      } catch (itemErr) {
+        if (itemErr instanceof MissingVersionSnapshotError) {
+          itemResult = {
+            kind: entry.kind,
+            id: entry.id,
+            ok: false,
+            error: 'invalid_state',
+            detail: itemErr.message,
+          };
+        } else {
+          throw itemErr;
+        }
+      }
+
+      resultByKey.set(k, itemResult);
+    }
+
+    // Preserve request item order in stored results.
+    const finalResults: ReleaseBatchItemResult[] = payload.items.map(
+      (item) => resultByKey.get(itemKey(item.kind, item.id)) ?? { kind: item.kind, id: item.id, ok: false, error: 'not_found' },
+    );
+
+    await db
+      .updateTable('release_batches')
+      .set({
+        status: 'completed',
+        results_json: sql`${JSON.stringify(finalResults)}::jsonb`,
+        completed_at: new Date(),
+      })
+      .where('project_id', '=', payload.projectId)
+      .where('actor_user_id', '=', payload.actorUserId)
+      .where('id', '=', payload.batchId)
+      .execute();
+  } catch (err) {
+    logger?.error({ err, batchId: payload.batchId, projectId: payload.projectId }, 'Release batch job failed');
+    const partialResults: ReleaseBatchItemResult[] = payload.items.flatMap((item) => {
+      const res = resultByKey.get(itemKey(item.kind, item.id));
+      return res ? [res] : [];
+    });
+    await db
+      .updateTable('release_batches')
+      .set({
+        status: 'failed',
+        results_json: sql`${JSON.stringify(partialResults)}::jsonb`,
+        completed_at: new Date(),
+      })
+      .where('project_id', '=', payload.projectId)
+      .where('actor_user_id', '=', payload.actorUserId)
+      .where('id', '=', payload.batchId)
+      .execute();
+  }
+}
+
+export function registerReleaseJobs(runner: JobRunner, deps: ReleaseJobDeps): void {
+  runner.register<ReleaseBatchJobPayload>(RELEASE_BATCH_JOB, (payload) => runReleaseBatchJob(deps, payload));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Workflow overview: visible items + checking state + available actions
+// ---------------------------------------------------------------------------------------------
+
+export async function listWorkflowItems(
+  db: Kysely<Database>,
+  input: { projectId: string; scopeId?: string; actorUserId: string },
+): Promise<{ ok: true; overview: WorkflowOverview } | WorkflowError> {
+  const resolved = await resolveScopeContext(db, input.projectId, input.actorUserId, input.scopeId);
+  if (!resolved.ok) return resolved;
+  const { ctx } = resolved;
+  const scopeId = ctx.loaded.scope.id;
+  const member = findActiveMember(ctx.project, input.actorUserId);
+  if (!member) return { ok: false, status: 404, code: 'not_found' };
+
+  const [issueIds, markupIds, responseIds] = await Promise.all([
+    db
+      .selectFrom('issues')
+      .select('id')
+      .where('project_id', '=', input.projectId)
+      .where('scope_id', '=', scopeId)
+      .where('deleted', '=', false)
+      .orderBy('created_at', 'asc')
+      .orderBy('id', 'asc')
+      .execute(),
+    db
+      .selectFrom('markups')
+      .select('id')
+      .where('scope_id', '=', scopeId)
+      .where('deleted', '=', false)
+      .orderBy('created_at', 'asc')
+      .orderBy('id', 'asc')
+      .execute(),
+    db
+      .selectFrom('responses')
+      .select('id')
+      .where('project_id', '=', input.projectId)
+      .where('scope_id', '=', scopeId)
+      .where('deleted', '=', false)
+      .orderBy('created_at', 'asc')
+      .orderBy('id', 'asc')
+      .execute(),
+  ]);
+
+  const refs: WorkflowItemRef[] = [
+    ...issueIds.map((r) => ({ kind: 'issue' as const, id: r.id })),
+    ...markupIds.map((r) => ({ kind: 'markup' as const, id: r.id })),
+    ...responseIds.map((r) => ({ kind: 'response' as const, id: r.id })),
+  ];
+
+  const { state, loadedItems } = await buildPolicyStateForItems(db, ctx, refs);
+
+  // Load any older released snapshots from item_versions so receiving lanes see exact released wording.
+  const olderVersionQueries: { kind: WorkflowItemKind; id: string; rev: number }[] = [];
+  const visibleMap = new Map<string, { rev: number; viaLaneId: string; visibility: 'draft' | 'internal' | 'released' }>();
+
+  for (const ref of refs) {
+    const key = itemKey(ref.kind, ref.id);
+    const meta = metaOf(state, ref.kind, ref.id);
+    const loaded = loadedItems.get(key);
+    if (!meta || !loaded) continue;
+    const vis = visibleVersionForMember(member, meta, ctx.project, ctx.process);
+    if (!vis) continue;
+    visibleMap.set(key, vis);
+    if (vis.rev !== loaded.rev) {
+      olderVersionQueries.push({ kind: ref.kind, id: ref.id, rev: vis.rev });
+    }
+  }
+
+  const snapshotByKeyRev = new Map<string, Record<string, unknown>>();
+  if (olderVersionQueries.length > 0) {
+    const ids = [...new Set(olderVersionQueries.map((q) => q.id))];
+    const rows = await db
+      .selectFrom('item_versions')
+      .select(['item_kind', 'item_id', 'version_rev', 'record_json'])
+      .where('project_id', '=', input.projectId)
+      .where('scope_id', '=', scopeId)
+      .where('item_id', 'in', ids)
+      .execute();
+    for (const row of rows) {
+      if (isRecord(row.record_json)) {
+        snapshotByKeyRev.set(`${row.item_kind}:${row.item_id}:${row.version_rev}`, row.record_json);
+      }
+    }
+  }
+
+  const outgoingGates = ctx.process.gates.filter((g) => ctx.actorLaneIds.includes(g.fromLaneId));
+  const items: WorkflowItemSummary[] = [];
+
+  for (const ref of refs) {
+    const key = itemKey(ref.kind, ref.id);
+    const vis = visibleMap.get(key);
+    if (!vis) continue;
+    const meta = metaOf(state, ref.kind, ref.id)!;
+    const loaded = loadedItems.get(key)!;
+
+    const inOriginLane = ctx.actorLaneIds.includes(meta.originLaneId);
+    const inCheckingLane = meta.checkingLaneId !== null && meta.checkingLaneId !== undefined && ctx.actorLaneIds.includes(meta.checkingLaneId);
+
+    const snapshotRec = vis.rev !== loaded.rev ? snapshotByKeyRev.get(`${ref.kind}:${ref.id}:${vis.rev}`) : undefined;
+    const title = vis.rev !== loaded.rev ? (snapshotRec ? extractTitle(ref.kind, snapshotRec, '') : '') : loaded.title;
+    const checkingState: CheckingState = inOriginLane ? meta.checkingState : 'released';
+    const approvedRev = inOriginLane ? (meta.approvedRev ?? null) : null;
+    // Return notes are strictly visible only to the originating lane (and the checking lane that wrote them).
+    const returnNote = inOriginLane || inCheckingLane ? (meta.returnNote ?? null) : null;
+
+    const releasedToLaneIds = Object.keys(meta.releasesByLane).filter(
+      (laneId) =>
+        laneId !== meta.originLaneId &&
+        (inOriginLane || ctx.actorLaneIds.includes(laneId)) &&
+        activeReleases(meta, laneId).length > 0,
+    );
+
+    const policyCtx: PolicyContext = {
+      actorUserId: input.actorUserId,
+      project: ctx.project,
+      process: ctx.process,
+      state,
+    };
+
+    const canSubmit = authorizeAction({ type: 'check.submit', itemKind: ref.kind, itemId: ref.id }, policyCtx).ok;
+    const canApprove = authorizeAction({ type: 'check.approve', itemKind: ref.kind, itemId: ref.id }, policyCtx).ok;
+    const canReturn = authorizeAction({ type: 'check.return', itemKind: ref.kind, itemId: ref.id }, policyCtx).ok;
+    const canRelease = outgoingGates.some((gate) =>
+      authorizeOp(
+        {
+          opId: 'check',
+          schemaVersion: PROTOCOL_VERSION,
+          streamId: scopeId,
+          type: 'release.create',
+          entityId: 'check',
+          payload: {
+            gateId: gate.id,
+            toLaneIds: [...gate.toLaneIds],
+            items: [{ kind: ref.kind, id: ref.id, rev: vis.rev }],
+          },
+        },
+        { ...policyCtx, actorLaneId: gate.fromLaneId },
+      ).ok,
+    );
+
+    items.push({
+      kind: ref.kind,
+      id: ref.id,
+      title,
+      issueNumber: loaded.issueNumber,
+      rev: vis.rev,
+      originLaneId: meta.originLaneId,
+      checkingState,
+      approvedRev,
+      returnNote,
+      releasedToLaneIds,
+      actions: { canSubmit, canApprove, canReturn, canRelease },
+    });
+  }
+
+  return {
+    ok: true,
+    overview: {
+      projectId: input.projectId,
+      scopeId,
+      actorLaneIds: ctx.actorLaneIds,
+      lanes: ctx.process.lanes.map((l) => ({ id: l.id, name: l.name })),
+      gates: outgoingGates.map((g) => ({
+        id: g.id,
+        name: g.name,
+        fromLaneId: g.fromLaneId,
+        toLaneIds: [...g.toLaneIds],
+        itemKinds: [...g.itemKinds],
+        requiresCheck: g.requiresCheck,
+      })),
+      items,
+    },
+  };
+}
