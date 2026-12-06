@@ -11,3 +11,8 @@ test('drawings on the command line open too', () => {
   const found = pdfArguments(['electron', 'C:\\Drawings\\site.DWG', 'C:\\Drawings\\survey.dxf', 'C:\\Drawings\\notes.dwt'], () => true);
   assert.deepEqual(found, ['C:\\Drawings\\site.DWG', 'C:\\Drawings\\survey.dxf']);
 });
+
+test('TIFF scans on the command line open too, in any case', () => {
+  const found = pdfArguments(['electron', 'C:\Scans\a.tif', 'C:\Scans\b.TIFF', 'C:\Scans\c.tiff', 'C:\Scans\d.tif.txt'], () => true);
+  assert.deepEqual(found, ['C:\Scans\a.tif', 'C:\Scans\b.TIFF', 'C:\Scans\c.tiff']);
+});

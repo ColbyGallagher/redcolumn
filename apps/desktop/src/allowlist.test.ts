@@ -52,3 +52,12 @@ test('drawings open but are never written', () => {
   assert.equal(isWritable('/tmp/survey.dxf'), false);
   assert.equal(isWritable('C:\\drawings\\site.pdf'), true);
 });
+
+test('TIFF scans open, in any case, and stay writable so Page Images can export a .tif', () => {
+  assert.equal(isOpenable('C:\scans\A-101.tif'), true);
+  assert.equal(isOpenable('/tmp/old-plan.TIFF'), true);
+  assert.equal(isOpenable('/tmp/old-plan.tiff'), true);
+  assert.equal(isOpenable('/tmp/old-plan.tif.exe'), false);
+  assert.equal(isWritable('C:\exports\page-1.tif'), true);
+  assert.equal(isWritable('/tmp/pages.TIFF'), true);
+});

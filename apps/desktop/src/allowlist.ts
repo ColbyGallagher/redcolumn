@@ -62,8 +62,16 @@ export const DRAWING_EXTENSIONS = ['dwg', 'dxf'];
 /** 3D models the app views (IFC). It reads them and never writes them. */
 export const MODEL_EXTENSIONS = ['ifc'];
 
+/**
+ * Scanned drawings (TIFF). The page converts one to a PDF when it opens. They are openable but,
+ * unlike drawings and models, not blocked from writing: File > Export > Page Images saves TIFFs
+ * through Save As (pick-save, then write), so the write check cannot refuse a .tif path. The page
+ * never saves a converted scan back over its source.
+ */
+export const SCAN_EXTENSIONS = ['tif', 'tiff'];
+
 /** The kinds of file the app opens. A path from a drop must be one of these. */
-export const OPENABLE_EXTENSIONS = ['pdf', 'png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp', ...DRAWING_EXTENSIONS, ...MODEL_EXTENSIONS];
+export const OPENABLE_EXTENSIONS = ['pdf', 'png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp', ...SCAN_EXTENSIONS, ...DRAWING_EXTENSIONS, ...MODEL_EXTENSIONS];
 
 const extOf = (filePath: string) => path.extname(filePath).slice(1).toLowerCase();
 
