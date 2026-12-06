@@ -3088,7 +3088,12 @@ html.list-dragging * {
 
 /* Tools › Stamp › Manage Stamps. */
 .modal.stamps-dialog {
-  width: min(560px, calc(100vw - 32px));
+  width: min(640px, calc(100vw - 32px));
+}
+
+/* Eight buttons: wrap on a narrow window instead of running off the dialog's left edge. */
+.stamps-dialog .actions {
+  flex-wrap: wrap;
 }
 
 .stamp-list {
