@@ -21,7 +21,7 @@
     "electron": "^44.12.1",
     "electron-builder": "^26.15.3",
     "onnxruntime-web": "1.31.1",
-    "typescript": "5.9.3"
+    "typescript": "7.0.2"
   },
   "dependencies": {
     "electron-updater": "^6.8.9",
