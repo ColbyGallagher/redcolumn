@@ -163,3 +163,34 @@ test('the write script deletes rows, moves the person\u2019s columns along, and 
   assert.ok(LIVE_SCRIPT.includes('.FillDown()'));
   assert.ok(LIVE_SCRIPT.includes('if ($ws.AutoFilterMode -and -not $ws.FilterMode)'));
 });
+
+test('checkLive keeps edit hints within what Excel takes, and refuses anything else', () => {
+  const hints = {
+    validations: [
+      { col: 2, type: 'refuse', rows: [[2, 4]], message: 'ID comes from redcolumn.' },
+      { col: 3, type: 'prompt', rows: [[1, 1]], message: 'You can change Label here.', title: 'Goes to redcolumn' },
+      { col: 4, type: 'date', rows: [[2, 2], [4, 9]] },
+    ],
+    shading: [{ kind: 'locked', rows: [2, 4], cols: [2, 2] }],
+  };
+  assert.deepEqual(checkLive(hints), hints);
+  for (const bad of [
+    { validations: [{ col: 2, type: 'refuse', message: 'x'.repeat(256) }] },
+    { validations: [{ col: 2, type: 'prompt', message: 'x', title: 'x'.repeat(33) }] },
+    { validations: [{ col: 2, type: 'refuse' }] },
+    { validations: [{ col: 2, type: 'date', rows: [[4, 2]] }] },
+    { validations: [{ col: 2, type: 'date', rows: [[0, 2]] }] },
+    { shading: [{ kind: 'red', rows: [1, 1], cols: [1, 1] }] },
+    { shading: [{ kind: 'locked', rows: [1, 1], cols: [1, 99999] }] },
+  ]) {
+    assert.throws(() => checkLive(bad), /cannot be written/, JSON.stringify(bad));
+  }
+});
+
+test('the write script clears the table\u2019s old hints before it shades and checks again', () => {
+  assert.ok(LIVE_SCRIPT.includes('$blk.Validation.Delete()'));
+  assert.ok(LIVE_SCRIPT.includes('$blk.Interior.ColorIndex = -4142'));
+  assert.ok(LIVE_SCRIPT.includes("[void]$x.Add(7, 1, 1, '=FALSE')"));
+  // Excel's colour numbers are blue, green, red: the open header's E2EFDA is DAEFE2.
+  assert.ok(LIVE_SCRIPT.includes('$shades = @{ locked = 0xF2F2F2; lockedHead = 0xD9D9D9; openHead = 0xDAEFE2 }'));
+});

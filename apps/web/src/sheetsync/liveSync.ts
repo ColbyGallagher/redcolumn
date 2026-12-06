@@ -153,7 +153,7 @@ export function planCycle(book: ReadWorkbook | null, table: SyncTable, opts: Cyc
   // Rows in the order Excel has them; markups it does not have yet go at the end.
   const order = new Map((result?.matched ?? []).map((m, i) => [m.key, i]));
   const rows = [...table.rows].sort((a, b) => (order.get(a.key) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.key) ?? Number.MAX_SAFE_INTEGER));
-  const sheets = buildSyncSheets({ columns: table.columns, rows }, { sheet: opts.sheet, docId: opts.docId, exportedAt: snap?.docId === opts.docId ? snap.exportedAt : opts.exportedAt, keep });
+  const sheets = buildSyncSheets({ columns: table.columns, rows }, { sheet: opts.sheet, docId: opts.docId, exportedAt: snap?.docId === opts.docId ? snap.exportedAt : opts.exportedAt, keep, hints: true });
   const links = opts.linkOf ? rowLinks(table.columns, rows, opts.linkOf) : [];
   if (links.length) sheets[0] = { ...sheets[0]!, links };
   // The person's own columns: any cell to the right of the table as it was written.
@@ -204,7 +204,16 @@ export function liveOptions(visible: SheetSpec, stamp: string | undefined, layou
     hideKey: true,
     text: true,
     hidden: [HIDDEN_SHEET],
-    validations: (visible.validations ?? []).map((v) => (v.kind === 'list' ? { col: v.column + 1, type: 'list' as const, formula: `=${v.source}` } : { col: v.column + 1, type: v.kind })),
+    // Table rows are sheet rows one down: the table starts at the top-left cell.
+    validations: (visible.validations ?? []).map((v) => ({
+      col: v.column + 1,
+      type: v.kind,
+      ...(v.kind === 'list' ? { formula: `=${v.source}` } : {}),
+      ...(v.rows ? { rows: v.rows.map(([a, b]): [number, number] => [a + 1, b + 1]) } : {}),
+      ...((v.kind === 'refuse' || v.kind === 'prompt') && v.message ? { message: v.message } : {}),
+      ...(v.kind === 'prompt' ? { title: v.title } : {}),
+    })),
+    ...(visible.shading ? { shading: visible.shading.map((s) => ({ kind: s.kind, rows: [s.rows[0] + 1, s.rows[1] + 1] as [number, number], cols: [s.cols[0] + 1, s.cols[1] + 1] as [number, number] })) } : {}),
   };
 }
 

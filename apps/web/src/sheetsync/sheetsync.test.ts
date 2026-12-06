@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildXlsx, columnName, sheetName, zipStore } from './xlsx.ts';
+import { buildWorkbook, buildXlsx, columnName, sheetName, zipStore } from './xlsx.ts';
 import { toTable } from './table.ts';
 
 test('columnName counts like a spreadsheet', () => {
@@ -127,4 +127,42 @@ test('LocalExcelTarget sends further sheets in the workbook and beside the table
   assert.equal(sent[0]!.extra, undefined);
   assert.deepEqual(sent[1]!.extra, [{ name: 'Quantities', table: [['Item'], ['Stud']] }]);
   assert.ok(sent[1]!.size > sent[0]!.size);
+});
+
+test('shaded cells and checks that refuse or explain: their fills, and checks on runs of rows', () => {
+  const spec = {
+    name: 'Markups',
+    table: [['key', 'ID', 'Label'], ['m1', 1, 'A'], ['m2', 2, ''], ['m3', 3, 'C']],
+    shading: [
+      { kind: 'lockedHead' as const, rows: [0, 0] as const, cols: [1, 1] as const },
+      { kind: 'openHead' as const, rows: [0, 0] as const, cols: [2, 2] as const },
+      { kind: 'locked' as const, rows: [1, 3] as const, cols: [1, 1] as const },
+      { kind: 'locked' as const, rows: [2, 2] as const, cols: [2, 2] as const },
+    ],
+    validations: [
+      { column: 1, kind: 'refuse' as const, message: 'ID comes from redcolumn.' },
+      { column: 2, kind: 'refuse' as const, rows: [[2, 2]] as const, message: 'Someone else\u2019s.' },
+      { column: 2, kind: 'prompt' as const, rows: [[0, 0]] as const, title: 'Goes to redcolumn', message: 'You can change Label here.' },
+    ],
+  };
+  const parts = unzip(buildWorkbook([spec]));
+  const styles = parts.get('xl/styles.xml')!;
+  // Fills 2, 3 and 4 are the locked cell, the locked header and the open header.
+  assert.match(styles, /<fills count="5">.*<fill><patternFill patternType="solid"><fgColor rgb="FFF2F2F2"\/>.*<fgColor rgb="FFD9D9D9"\/>.*<fgColor rgb="FFE2EFDA"\/>/);
+  // A cell's s="" counts the cell styles (cellXfs), not the base style before them.
+  const cellXfs = /<cellXfs[^>]*>(.*)<\/cellXfs>/.exec(styles)![1]!;
+  const xfs = [...cellXfs.matchAll(/<xf numFmtId="\d+" fontId="\d+" fillId="(\d+)"/g)].map((m) => Number(m[1]));
+  const sheet = parts.get('xl/worksheets/sheet1.xml')!;
+  const fillOf = (ref: string) => {
+    const s = new RegExp('<c r="' + ref + '"(?: s="(\\d+)")?').exec(sheet);
+    assert.ok(s, ref);
+    return xfs[Number(s[1] ?? 0)];
+  };
+  assert.deepEqual(['B1', 'C1', 'B2', 'B4', 'C2', 'C3', 'C4'].map(fillOf), [3, 4, 2, 2, 0, 2, 0]);
+  // A blank shaded cell is written, so its shade shows.
+  assert.match(sheet, /<c r="C3" s="\d+"\/>/);
+  assert.match(sheet, /<dataValidation type="custom" allowBlank="1" showErrorMessage="1" errorTitle="Not changed here" error="ID comes from redcolumn." sqref="B2:B4"><formula1>FALSE<\/formula1><\/dataValidation>/);
+  assert.match(sheet, /error="Someone else’s." sqref="C3:C3">/);
+  assert.match(sheet, /<dataValidation type="none" allowBlank="1" showInputMessage="1" promptTitle="Goes to redcolumn" prompt="You can change Label here." sqref="C1:C1"\/>/);
+  assert.match(sheet, /<dataValidations count="3">/);
 });

@@ -165,6 +165,8 @@ ${GRID_FUNCTIONS}
 $hidden = $null
 $book = $null
 $result = 'ok'
+# The shades as Excel's colour numbers (blue, green, red bytes): apps/web/src/sheetsync/xlsx.ts SHADE_RGB.
+$shades = @{ locked = 0xF2F2F2; lockedHead = 0xD9D9D9; openHead = 0xDAEFE2 }
 try {
   # ConvertFrom-Json in Windows PowerShell 5.1 stops at about 2 MB; this serializer can be told otherwise.
   Add-Type -AssemblyName System.Web.Extensions
@@ -199,7 +201,7 @@ try {
     # further ones (such as the quantities), each replaced as a whole.
     $targets = @()
     if ($in.ContainsKey('extra')) { foreach ($e in @($in['extra'])) { if ($e['hidden']) { $targets += ,@{ sheet = $e['sheet']; cols = $e['cols']; rows = $e['rows']; hidden = $true } } } }
-    $targets += ,@{ sheet = $in['sheet']; cols = $in['cols']; rows = $in['rows']; hideKey = $in['hideKey']; validations = $in['validations']; links = $in['links']; own = $in['own'] }
+    $targets += ,@{ sheet = $in['sheet']; cols = $in['cols']; rows = $in['rows']; hideKey = $in['hideKey']; validations = $in['validations']; links = $in['links']; own = $in['own']; shading = $in['shading'] }
     if ($in.ContainsKey('extra')) { foreach ($e in @($in['extra'])) { if (-not $e['hidden']) { $targets += ,@{ sheet = $e['sheet']; cols = $e['cols']; rows = $e['rows'] } } } }
     if ($stale) { $targets = @(); $result = 'changed' }
     foreach ($t in $targets) {
@@ -231,15 +233,44 @@ try {
       if ($t['hidden']) { $ws.Visible = 2 }
       if ($t['hideKey']) { $ws.Columns.Item(1).Hidden = $true }
       # Dropdowns and date and number checks on the data rows, as a file written while closed has them.
+      # Which cells are taken back: green headers for the columns people can type in, grey for the rest.
+      # Rows and columns move between writes, so the table's old shading and checks go first.
+      $shading = $t['shading']
+      if ($shading) {
+        $blk = $ws.Range($ws.Cells(1, 1), $ws.Cells($r, $c))
+        $blk.Validation.Delete()
+        $blk.Interior.ColorIndex = -4142
+        foreach ($sh in @($shading)) {
+          $ws.Range($ws.Cells([int]$sh['rows'][0], [int]$sh['cols'][0]), $ws.Cells([int]$sh['rows'][1], [int]$sh['cols'][1])).Interior.Color = [int]$shades[[string]$sh['kind']]
+        }
+      }
       foreach ($v in @($t['validations'])) {
         if (-not $v) { continue }
         $col = [int]$v['col']
-        $ws.Columns.Item($col).Validation.Delete()
-        if ($rows.Count -lt 2) { continue }
-        $rng = $ws.Range($ws.Cells(2, $col), $ws.Cells($rows.Count, $col))
-        if ($v['type'] -eq 'list') { [void]$rng.Validation.Add(3, 1, 1, $v['formula']) }
-        elseif ($v['type'] -eq 'date') { $rng.NumberFormat = 'yyyy-mm-dd'; [void]$rng.Validation.Add(4, 1, 7, '1') }
-        elseif ($v['type'] -eq 'number') { [void]$rng.Validation.Add(2, 1, 1, '-1E+300', '1E+300') }
+        if (-not $shading) { $ws.Columns.Item($col).Validation.Delete() }
+        $spans = @()
+        if ($v.ContainsKey('rows')) { foreach ($sp in @($v['rows'])) { $spans += ,@([int]$sp[0], [int]$sp[1]) } }
+        elseif ($rows.Count -ge 2) { $spans += ,@(2, $rows.Count) }
+        foreach ($sp in $spans) {
+          $rng = $ws.Range($ws.Cells($sp[0], $col), $ws.Cells($sp[1], $col))
+          if ($v['type'] -eq 'list') { [void]$rng.Validation.Add(3, 1, 1, $v['formula']) }
+          elseif ($v['type'] -eq 'date') { $rng.NumberFormat = 'yyyy-mm-dd'; [void]$rng.Validation.Add(4, 1, 7, '1') }
+          elseif ($v['type'] -eq 'number') { [void]$rng.Validation.Add(2, 1, 1, '-1E+300', '1E+300') }
+          elseif ($v['type'] -eq 'refuse') {
+            # A custom check that is never met: Excel refuses what is typed and says why.
+            $x = $rng.Validation
+            [void]$x.Add(7, 1, 1, '=FALSE')
+            $x.ErrorTitle = 'Not changed here'
+            $x.ErrorMessage = [string]$v['message']
+          }
+          elseif ($v['type'] -eq 'prompt') {
+            $x = $rng.Validation
+            [void]$x.Add(0)
+            $x.InputTitle = [string]$v['title']
+            $x.InputMessage = [string]$v['message']
+            $x.ShowInput = $true
+          }
+        }
       }
       if ($own) {
         $used = $ws.UsedRange
@@ -384,9 +415,23 @@ const defaultDeps: WorkbookDeps = { read: (p) => fs.readFile(p), write: (p, d) =
 export interface LiveValidation {
   /** 1-based column. */
   col: number;
-  type: 'list' | 'date' | 'number';
+  /** `refuse` takes nothing typed; `prompt` shows its message when a cell is selected. */
+  type: 'list' | 'date' | 'number' | 'refuse' | 'prompt';
   /** For a list: the range holding its values, `='_redcolumn'!$N$4:$N$7`. */
   formula?: string;
+  /** Runs of sheet rows (1-based, inclusive). Every row under the header when left out. */
+  rows?: [number, number][];
+  /** What `refuse` says, or what `prompt` shows. */
+  message?: string;
+  /** `prompt`'s title. */
+  title?: string;
+}
+
+/** A shaded block of the main sheet (1-based, inclusive). */
+export interface LiveShade {
+  kind: 'locked' | 'lockedHead' | 'openHead';
+  rows: [number, number];
+  cols: [number, number];
 }
 
 /** Two-way sync's extras for a write into the open workbook. */
@@ -398,6 +443,8 @@ export interface LiveOptions {
   /** Write every text cell as text, never as the number or date Excel would read it as. */
   text?: boolean;
   validations?: LiveValidation[];
+  /** Shaded blocks; with them, the table's old shading and checks are cleared first. */
+  shading?: LiveShade[];
   /** Extra sheets to make very hidden. */
   hidden?: string[];
   /** A column whose cells link to their markups (1-based), and each data row's address ('' for none). */
@@ -411,7 +458,16 @@ export function checkLive(value: unknown): LiveOptions {
   if (value === undefined || value === null) return {};
   const bad = () => new Error('That table cannot be written to Excel.');
   if (typeof value !== 'object') throw bad();
-  const v = value as { stamp?: unknown; hideKey?: unknown; text?: unknown; validations?: unknown; hidden?: unknown; links?: unknown; own?: unknown };
+  const v = value as { stamp?: unknown; hideKey?: unknown; text?: unknown; validations?: unknown; hidden?: unknown; links?: unknown; own?: unknown; shading?: unknown };
+  const EXCEL_ROWS = 1_048_576;
+  const span = (x: unknown, max: number): [number, number] => {
+    if (!Array.isArray(x) || x.length !== 2 || !x.every((n) => typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= max) || x[1] < x[0]) throw bad();
+    return [x[0], x[1]];
+  };
+  const words = (x: unknown, max: number): string => {
+    if (typeof x !== 'string' || x.length > max) throw bad();
+    return x;
+  };
   const out: LiveOptions = {};
   if (v.stamp !== undefined) {
     if (typeof v.stamp !== 'string' || !/^[0-9A-F]{0,40}$/.test(v.stamp)) throw bad();
@@ -421,12 +477,17 @@ export function checkLive(value: unknown): LiveOptions {
   if (v.text === true) out.text = true;
   if (v.validations !== undefined) {
     if (!Array.isArray(v.validations) || v.validations.length > MAX_COLS) throw bad();
-    out.validations = v.validations.map((x) => {
-      const { col, type, formula } = (x ?? {}) as { col?: unknown; type?: unknown; formula?: unknown };
+    out.validations = v.validations.map((x): LiveValidation => {
+      const { col, type, formula, rows, message, title } = (x ?? {}) as { col?: unknown; type?: unknown; formula?: unknown; rows?: unknown; message?: unknown; title?: unknown };
       if (typeof col !== 'number' || !Number.isInteger(col) || col < 1 || col > MAX_COLS) throw bad();
-      if (type === 'date' || type === 'number') return { col, type };
+      // Excel takes 255 characters of a message and 32 of a title.
+      if (rows !== undefined && (!Array.isArray(rows) || rows.length > MAX_ROWS)) throw bad();
+      const where = Array.isArray(rows) ? { rows: rows.map((r: unknown) => span(r, EXCEL_ROWS)) } : {};
+      if (type === 'date' || type === 'number') return { col, type, ...where };
+      if (type === 'refuse') return { col, type, ...where, message: words(message, 255) };
+      if (type === 'prompt') return { col, type, ...where, message: words(message, 255), title: words(title, 32) };
       if (type !== 'list' || typeof formula !== 'string' || !/^='[^'!\[\]:\\/?*]{1,31}'!\$[A-Z]{1,3}\$\d{1,7}:\$[A-Z]{1,3}\$\d{1,7}$/.test(formula)) throw bad();
-      return { col, type, formula };
+      return { col, type, formula, ...where };
     });
   }
   if (v.hidden !== undefined) {
@@ -439,6 +500,14 @@ export function checkLive(value: unknown): LiveOptions {
     if (typeof col !== 'number' || !Number.isInteger(col) || col < 1 || col > MAX_COLS) throw bad();
     if (!Array.isArray(urls) || urls.length > MAX_ROWS || urls.some((u) => typeof u !== 'string' || (u !== '' && !LINK_URL.test(u)))) throw bad();
     out.links = { col, urls: urls as string[] };
+  }
+  if (v.shading !== undefined) {
+    if (!Array.isArray(v.shading) || v.shading.length > MAX_ROWS) throw bad();
+    out.shading = v.shading.map((x): LiveShade => {
+      const { kind, rows, cols } = (x ?? {}) as { kind?: unknown; rows?: unknown; cols?: unknown };
+      if (kind !== 'locked' && kind !== 'lockedHead' && kind !== 'openHead') throw bad();
+      return { kind, rows: span(rows, EXCEL_ROWS), cols: span(cols, MAX_COLS) };
+    });
   }
   if (v.own !== undefined) {
     const { oldCols, deleteRows, keptRows } = (v.own ?? {}) as { oldCols?: unknown; deleteRows?: unknown; keptRows?: unknown };
@@ -527,6 +596,7 @@ export async function writeWorkbook(filePath: string, xlsx: Uint8Array, table: T
     ...(live.stamp ? { stamp: live.stamp } : {}),
     ...(live.hideKey ? { hideKey: true } : {}),
     ...(live.validations?.length ? { validations: live.validations } : {}),
+    ...(live.shading ? { shading: live.shading } : {}),
     ...(live.links ? { links: live.links } : {}),
     ...(live.own ? { own: live.own } : {}),
   });
