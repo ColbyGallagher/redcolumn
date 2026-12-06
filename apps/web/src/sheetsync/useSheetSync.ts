@@ -161,7 +161,7 @@ export function useSheetSync(docKey: string | null) {
             buildWorkbook(all),
             copy(visible.table),
             all.slice(1).map((s, i) => ({ name: names[i + 1]!, table: copy(s.table) })),
-            liveOptions(visible, read.kind === 'live' ? read.stamp : undefined),
+            liveOptions(visible, read.kind === 'live' ? read.stamp : undefined, plan.layout),
           );
           if (gen !== generation.current) return;
           if (answer === 'changed') {
