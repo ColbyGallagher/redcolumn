@@ -31,6 +31,12 @@ Hatch colour is in the **Hatch** menu on the toolbar and in the Properties panel
 
 The [Properties panel](#properties) has everything: fill colour and fill opacity, hatch patterns, arrowheads and more.
 
+## Highlight and blend mode
+
+To make a shape or line see-through, so the drawing shows through it as with a highlighter, tick **Highlight** in the Properties panel, or in the **Fill** group of the Markup Format ribbon. If some of the selected markups are highlighted and some are not, the box shows a dash.
+
+**Highlight** is the same as setting **Blend mode** to **Multiply**. The **Blend mode** list in the Properties panel has other ways for a markup to mix with what is under it. Both work on shapes, lines, pictures and Cloud+.
+
 ## Make your own line styles
 
 A line style can be dashes and gaps, text (such as *G* for gas), small symbols, or several lines side by side.

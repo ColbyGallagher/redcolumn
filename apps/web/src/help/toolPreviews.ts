@@ -17,6 +17,7 @@ const TOOLS = lazy((): Record<string, ToolPreview> => ({
   arrow: { gif: 'tool-arrow', hint: msg('Drag from the tail to the thing you are pointing at.') },
   dimension: { gif: 'tool-dimension', hint: msg('Drag across what you are dimensioning, then type its text.') },
   polyline: { gif: 'tool-polyline', hint: msg('Click each corner, then press Enter or Space, or double-click, to finish.') },
+  pickLine: { hint: msg('Rest on a printed line and click; press Tab for the whole chain or loop.') },
   arc: { gif: 'tool-arc', hint: msg('Click the start, a point on the curve, then the end.') },
   ellipticalArc: { gif: 'tool-elliptical-arc', hint: msg('Drag the box the oval fits in; set its angles in Properties.') },
   rect: { gif: 'tool-rect', hint: msg('Drag from one corner to the opposite corner.') },
