@@ -41,7 +41,7 @@ module.exports = async function (h) {
 
   // Document menu.
   await h.menu('Document');
-  await h.shot('menu-document', { around: ['.menu-drop'], pad: 12 });
+  await h.shot('menu-document', { around: ['.menu-drop', '.menu-flyout'], pad: 12 });
   await h.menu('Document', 'Insert');
   await h.shot('menu-document-insert', { around: ['.menu-drop', '.menu-flyout'], pad: 12 });
   await h.menu('Document', 'Page Labels');

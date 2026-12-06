@@ -83,19 +83,21 @@ module.exports = async function (h) {
   await h.wait(300);
   await h.shot('markup-menu', { around: ['[role=menu]'], pad: 12 });
   const sub = async (label) => {
-    await page.locator('[role=menu] [role=menuitem]').filter({ hasText: new RegExp(`^\\W*${label}`) }).first().hover();
+    // A submenu this menu no longer has is skipped, and its shot with it (the old picture stays).
+    const ok = await page.locator('[role=menu] [role=menuitem]').filter({ hasText: new RegExp(`^\\W*${label}`) }).first().hover({ timeout: 4000 }).then(() => true, () => false);
     await h.wait(300);
+    return ok;
   };
-  await sub('Order');
-  await h.shot('markup-menu-order', { around: ['[role=menu]'], pad: 12 });
-  await sub('Alignment');
-  await h.shot('markup-menu-align', { around: ['[role=menu]'], pad: 12 });
-  await sub('Set Status');
-  await h.shot('markup-menu-status', { around: ['[role=menu]'], pad: 12 });
-  await sub('Layer');
-  await h.shot('markup-menu-layer', { around: ['[role=menu]'], pad: 12 });
-  await sub('Rotate');
-  await h.shot('markup-menu-rotate', { around: ['[role=menu]'], pad: 12 });
+  if (await sub('Order'))
+    await h.shot('markup-menu-order', { around: ['[role=menu]'], pad: 12 });
+  if (await sub('Alignment'))
+    await h.shot('markup-menu-align', { around: ['[role=menu]'], pad: 12 });
+  if (await sub('Set Status'))
+    await h.shot('markup-menu-status', { around: ['[role=menu]'], pad: 12 });
+  if (await sub('Layer'))
+    await h.shot('markup-menu-layer', { around: ['[role=menu]'], pad: 12 });
+  if (await sub('Rotate'))
+    await h.shot('markup-menu-rotate', { around: ['[role=menu]'], pad: 12 });
   await page.keyboard.press('Escape');
   await h.wait(200);
 
@@ -167,7 +169,7 @@ module.exports = async function (h) {
   await selectAt(51, 40);
   await h.menu('Edit');
   await h.mark(h.item('Format Painter'), { numbers: false });
-  await h.shot('edit-menu-painter', { around: ['.menu-drop'], pad: 12 });
+  await h.shot('edit-menu-painter', { around: ['.menu-drop', '.menu-flyout'], pad: 12 });
   await h.closeMenus();
 
   // Change colours.

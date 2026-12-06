@@ -5,7 +5,7 @@ module.exports = async function (h) {
   await h.open('sample-plans-rev1.pdf');
   await h.open('sample-plans.pdf');
   await h.menu('Bulk');
-  await h.shot('menu-batch', { around: ['.menu-drop'], pad: 12 });
+  await h.shot('menu-batch', { around: ['.menu-drop', '.menu-flyout'], pad: 12 });
   await h.closeMenus();
   const kinds = [
     ['Auto-Link Sheets…', 'batch-link'],

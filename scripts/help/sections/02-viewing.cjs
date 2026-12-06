@@ -63,7 +63,7 @@ module.exports = async function (h) {
   await h.wait(400);
 
   // Split.
-  await h.choose(() => page.keyboard.press('Control+2'), 'sample-plans-rev1.pdf');
+  await h.maybeChoose(() => page.keyboard.press('Control+2'), 'sample-plans-rev1.pdf');
   await h.wait(1500);
   await h.shot('split-view');
   await h.mark(page.locator('.statusbar button', { hasText: /^Sync$/ }));
