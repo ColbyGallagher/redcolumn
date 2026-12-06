@@ -23821,6 +23821,66 @@ msgstr "{name} konnte nicht als Bild gelesen werden."
 msgid "{name} is {value} MB; attachments can be up to 25 MB."
 msgstr "{name} ist {value} MB groß; Anhänge dürfen bis zu 25 MB groß sein."
 
+#: apps/web/src/markup/toolHints.ts
+msgid "Click markups to give them the copied look · Esc to stop"
+msgstr ""
+
+#: apps/web/src/markup/toolHints.ts
+msgid "Click the two ends of a known length, then type its real size · Esc cancels"
+msgstr ""
+
+#: apps/web/src/markup/toolHints.ts
+msgid "Click to place each of the {count} points · Hold Shift to constrain the angle · Backspace removes the last point · Esc cancels"
+msgstr ""
+
+#: apps/web/src/markup/toolHints.ts
+msgid "Click to place each point · Enter, Space or double-click to finish · Backspace removes the last point · Hold Shift to constrain the angle · Hold Alt to ignore snapping · Esc cancels"
+msgstr ""
+
+#: apps/web/src/markup/toolHints.ts
+msgid "Click to place it"
+msgstr ""
+
+#: apps/web/src/markup/toolHints.ts
+msgid "Drag a box around the title-block text to read page labels from · Esc cancels"
+msgstr ""
+
+#: apps/web/src/markup/toolHints.ts
+msgid "Drag a box over the area · Esc cancels"
+msgstr ""
+
+#: apps/web/src/markup/toolHints.ts
+msgid "Drag a box to zoom to it"
+msgstr ""
+
+#: apps/web/src/markup/toolHints.ts
+msgid "Drag a box, or click corners to outline a polygon (Enter or double-click to finish) · Esc cancels"
+msgstr ""
+
+#: apps/web/src/markup/toolHints.ts
+msgid "Drag a loop around markups to select them · Hold Shift to add to the selection"
+msgstr ""
+
+#: apps/web/src/markup/toolHints.ts
+msgid "Drag across text to mark it"
+msgstr ""
+
+#: apps/web/src/markup/toolHints.ts
+msgid "Drag over markups to erase them"
+msgstr ""
+
+#: apps/web/src/markup/toolHints.ts
+msgid "Drag to draw freehand · Esc cancels"
+msgstr ""
+
+#: apps/web/src/markup/toolHints.ts
+msgid "Drag to draw · Hold Shift to constrain the angle · Hold Alt to ignore snapping · Esc cancels"
+msgstr ""
+
+#: apps/web/src/markup/toolHints.ts
+msgid "Drag to pan the view"
+msgstr ""
+
 #: apps/web/src/model3d/DisplayPanel.tsx
 msgid "Ambient light"
 msgstr "Umgebungslicht"
