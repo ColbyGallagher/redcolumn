@@ -14496,7 +14496,7 @@ msgstr "Höhe am Ende, in Metern"
 msgid "Level at the start, in meters"
 msgstr "Höhe am Anfang, in Metern"
 
-#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx apps/web/src/markup/MarkupTools.ts
 msgid "Line"
 msgstr "Linie"
 
@@ -19408,6 +19408,10 @@ msgstr "Bogengröße"
 msgid "Bubbles"
 msgstr "Bögen"
 
+#: apps/web/src/components/ToolBar.tsx apps/web/src/markup/MarkupTools.ts
+msgid "Chain"
+msgstr ""
+
 #: apps/web/src/components/ToolBar.tsx
 msgid "Circles & Angles"
 msgstr "Kreise und Winkel"
@@ -19427,6 +19431,10 @@ msgstr ""
 #: apps/web/src/components/ToolBar.tsx
 msgid "Counts"
 msgstr "Zählungen"
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Create as"
+msgstr ""
 
 #: apps/web/src/components/ToolBar.tsx
 msgid "Delete (Del)"
@@ -19488,6 +19496,10 @@ msgstr "Längen"
 msgid "Line color: the outline of the shape, or the line itself"
 msgstr "Linienfarbe: die Kontur der Form oder die Linie selbst"
 
+#: apps/web/src/components/ToolBar.tsx apps/web/src/markup/MarkupTools.ts
+msgid "Loop"
+msgstr ""
+
 #: apps/web/src/components/ToolBar.tsx
 msgid "Marker shape or custom symbol"
 msgstr "Markerform oder eigenes Symbol"
@@ -19521,7 +19533,15 @@ msgid "Open arrow"
 msgstr "Offener Pfeil"
 
 #: apps/web/src/components/ToolBar.tsx
+msgid "Pick Line"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
 msgid "Polylength"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Press Tab while hovering a line to cycle between single line, connected chain, and closed loop"
 msgstr ""
 
 #: apps/web/src/components/ToolBar.tsx
@@ -19591,6 +19611,10 @@ msgstr "Rückgängig (Ctrl+Z)"
 #: apps/web/src/components/ToolBar.tsx
 msgid "Vertical alignment"
 msgstr "Vertikale Ausrichtung"
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "What Pick Line creates when you click a vector line"
+msgstr ""
 
 #: apps/web/src/components/ToolBar.tsx
 msgid "What Smart Fill makes from the region it finds"
@@ -19729,6 +19753,10 @@ msgstr "Ziehen Sie über das zu Entfernende; Werkzeuge › Schwärzung › Schw�
 msgctxt "hatch pattern size"
 msgid "Scale"
 msgstr "Maßstab"
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "hover a PDF vector line and click to trace it; press Tab to switch between line, chain, and closed loop"
+msgstr ""
 
 #: apps/web/src/components/ToolBar.tsx
 msgid "opens the stamps; pick one, then click or drag to place it"
@@ -22946,6 +22974,11 @@ msgstr "Stift"
 
 #: apps/web/src/i18n/names.ts
 msgctxt "tool"
+msgid "Pick Line"
+msgstr ""
+
+#: apps/web/src/i18n/names.ts
+msgctxt "tool"
 msgid "Polar Array"
 msgstr "Polare Reihe"
 
@@ -23189,8 +23222,20 @@ msgid "No enclosed area there: click inside a closed outline, or draw a line to 
 msgstr "Dort ist keine geschlossene Fläche: Klicken Sie in eine geschlossene Umrisslinie oder zeichnen Sie eine Linie, um die Lücke zu schließen."
 
 #: apps/web/src/markup/MarkupTools.ts
+msgid "No vector line found there."
+msgstr ""
+
+#: apps/web/src/markup/MarkupTools.ts
 msgid "Perpendicular"
 msgstr "Lotrecht"
+
+#: apps/web/src/markup/MarkupTools.ts
+msgid "Pick Line is not ready on this page."
+msgstr ""
+
+#: apps/web/src/markup/MarkupTools.ts
+msgid "Press Tab to select a closed loop for an area measurement."
+msgstr ""
 
 #: apps/web/src/markup/MarkupTools.ts
 msgid "Quadrant"
@@ -23215,6 +23260,18 @@ msgstr "Die Markierungen haben sich beim Spiegeln geändert; spiegeln Sie erneut
 #: apps/web/src/markup/MarkupTools.ts
 msgid "This drawing is read-only."
 msgstr "Diese Zeichnung ist schreibgeschützt."
+
+#: apps/web/src/markup/MarkupTools.ts
+msgid "{kind} ({value})"
+msgstr ""
+
+#: apps/web/src/markup/MarkupTools.ts
+msgid "{kind} ({value}) · Tab: {next}"
+msgstr ""
+
+#: apps/web/src/markup/MarkupTools.ts
+msgid "{kind} · Tab: {next}"
+msgstr ""
 
 #: apps/web/src/markup/cadTools.ts
 msgid "Click a corner of the crossing window"

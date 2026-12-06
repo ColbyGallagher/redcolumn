@@ -111,6 +111,7 @@ export const otherToolName = cached<OtherTool>(() => ({
   cutout: msgc('tool', 'Cutout'),
   viewport: msgc('tool', 'Viewport'),
   dynamicFill: msgc('tool', 'Smart Fill'),
+  pickLine: msgc('tool', 'Pick Line'),
   visualSearch: msgc('tool', 'Symbol Search'),
   cropArea: msgc('tool', 'Crop Area'),
   cropImage: msgc('tool', 'Crop Image'),

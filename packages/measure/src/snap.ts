@@ -76,7 +76,9 @@ interface Near extends Seg {
 export class SnapIndex {
   readonly segments: Float32Array;
   /** 1 for each segment flattened from a curve, when known. */
-  private curves: Uint8Array | undefined;
+  readonly curves: Uint8Array | undefined;
+  /** 1 for each segment belonging to a path that paints nothing on white paper, when known. */
+  readonly paper: Uint8Array | undefined;
   private cellSize: number;
   private grid = new Map<number, number[]>();
   private stamp: Uint32Array;
@@ -92,10 +94,12 @@ export class SnapIndex {
    * @param segments flat [x1, y1, x2, y2, ...] in page space
    * @param cellSize grid cell edge in points; a few times the typical snap radius works well
    * @param curves 1 for each segment flattened from a curve
+   * @param paper 1 for each segment that paints nothing on white paper
    */
-  constructor(segments: Float32Array, cellSize = 24, curves?: Uint8Array) {
+  constructor(segments: Float32Array, cellSize = 24, curves?: Uint8Array, paper?: Uint8Array) {
     this.segments = segments;
     this.curves = curves;
+    this.paper = paper;
     this.cellSize = cellSize;
     this.stamp = new Uint32Array(segments.length / 4);
     for (let i = 0; i < segments.length / 4; i++) this.insert(i);
@@ -213,6 +217,16 @@ export class SnapIndex {
       }
     }
     return out;
+  }
+
+  /**
+   * Indices of segments passing near the box [x0, x1] × [y0, y1]. When `skipPaper` is true,
+   * segments flagged in `paper` (invisible/white masks) are omitted.
+   */
+  segmentsInBox(x0: number, y0: number, x1: number, y1: number, skipPaper = false): number[] {
+    const raw = this.candidates(x0, y0, x1, y1);
+    if (!skipPaper || !this.paper) return raw;
+    return raw.filter((i) => this.paper![i] !== 1);
   }
 
   /** Segments within `radius` of `p`, as flat [x1, y1, x2, y2, ...] (for tracking paths to cross). */
