@@ -48,6 +48,14 @@ interface DirectedSeg {
 
 const MIN_SEG_LEN = 0.25;
 const TWO_PI = Math.PI * 2;
+/** Maximum length (pt) of an individual segment to be treated as part of a baked dashed line. */
+const MAX_DASH_LEN = 40;
+/** Maximum gap (pt) bridged between consecutive collinear dashes. */
+const MAX_DASH_GAP = 24;
+/** Maximum perpendicular offset (pt) for a dash to be considered collinear with the line axis. */
+const DASH_LATERAL_TOL = 0.6;
+/** Cosine of 5°: strict angular alignment for bridging collinear dashes. */
+const COS_DASH_COLLINEAR = Math.cos((5 * Math.PI) / 180);
 
 function segCoords(s: Float32Array, i: number): [number, number, number, number] {
   const o = i * 4;
@@ -211,20 +219,158 @@ function collapseCollinear(pts: readonly Pt[], keepCurve: readonly boolean[], cl
   return out.length >= 2 ? out : [...pts];
 }
 
-/** Step 1: single segment (or contiguous curve run, or unbranched collinear straight run). */
+/** Line-line intersection of two infinite lines defined by directed segments, or null if parallel. */
+function intersectLines(a: DirectedSeg, b: DirectedSeg): Pt | null {
+  const den = a.dx * b.dy - a.dy * b.dx;
+  if (Math.abs(den) < 1e-6) return null;
+  const rx = b.ax - a.ax;
+  const ry = b.ay - a.ay;
+  const t = (rx * b.dy - ry * b.dx) / den;
+  return [a.ax + t * a.dx, a.ay + t * a.dy];
+}
+
+/**
+ * Finds the immediately next collinear dash ahead of `(px, py)` along unit direction `(dx, dy)`
+ * with forward gap in `[minGap, maxGap]` and lateral offset within `DASH_LATERAL_TOL`.
+ */
+function nextCollinearDash(
+  index: SnapIndex,
+  px: number,
+  py: number,
+  dx: number,
+  dy: number,
+  minGap: number,
+  maxGap: number,
+  visited: ReadonlySet<number>,
+): { seg: DirectedSeg; gap: number } | null {
+  const s = index.segments;
+  const curves = index.curves;
+  const ex = px + dx * maxGap;
+  const ey = py + dy * maxGap;
+  const pad = DASH_LATERAL_TOL + 1;
+  const near = index.segmentsInBox(
+    Math.min(px, ex) - pad,
+    Math.min(py, ey) - pad,
+    Math.max(px, ex) + pad,
+    Math.max(py, ey) + pad,
+    true,
+  );
+  let best: { seg: DirectedSeg; gap: number } | null = null;
+  for (const j of near) {
+    if (visited.has(j) || curves?.[j] === 1) continue;
+    const raw = makeDirected(s, curves, j, false);
+    if (!raw || raw.len > MAX_DASH_LEN) continue;
+    const dot = raw.dx * dx + raw.dy * dy;
+    if (Math.abs(dot) < COS_DASH_COLLINEAR) continue;
+    const oriented = dot >= 0 ? raw : reverseDirected(raw);
+    const tA = (oriented.ax - px) * dx + (oriented.ay - py) * dy;
+    const tB = (oriented.bx - px) * dx + (oriented.by - py) * dy;
+    if (tA < minGap || tA > maxGap || tB <= tA) continue;
+    const perpA = Math.abs((oriented.ax - px) * -dy + (oriented.ay - py) * dx);
+    const perpB = Math.abs((oriented.bx - px) * -dy + (oriented.by - py) * dx);
+    if (perpA > DASH_LATERAL_TOL || perpB > DASH_LATERAL_TOL) continue;
+    if (!best || tA < best.gap) best = { seg: oriented, gap: tA };
+  }
+  return best;
+}
+
+/**
+ * Bridges a baked straight dashed line (e.g. CAD-exported dashes or dash-dot centerlines)
+ * extending outward from `start` in one or both directions. Returns null if the evidence does
+ * not look like a repeating dashed line (so solid walls across a doorway are never bridged).
+ */
+function bridgeDashedRun(
+  index: SnapIndex,
+  start: DirectedSeg,
+  eps: number,
+  maxSegments: number,
+  baseVisited?: ReadonlySet<number>,
+  bothDirections = true,
+): { segs: DirectedSeg[]; dashGap: number } | null {
+  if (start.curve || start.len > MAX_DASH_LEN) return null;
+  const visited = new Set<number>(baseVisited);
+  markWithDuplicates(index, start, eps, visited);
+  const segs: DirectedSeg[] = [start];
+  const gaps: number[] = [];
+
+  const avgGap = () => gaps.reduce((sum, g) => sum + g, 0) / gaps.length;
+
+  const extend = (forward: boolean) => {
+    while (segs.length < maxSegments) {
+      const tip = forward ? segs[segs.length - 1]! : segs[0]!;
+      const px = forward ? tip.bx : tip.ax;
+      const py = forward ? tip.by : tip.ay;
+      const dx = forward ? tip.dx : -tip.dx;
+      const dy = forward ? tip.dy : -tip.dy;
+
+      // If a touching collinear segment exists, absorb it directly without counting a gap.
+      const touching = outgoingFrom(index, px, py, eps, visited, [tip]);
+      if (touching.length === 1 && !touching[0]!.curve && touching[0]!.len <= MAX_DASH_LEN && dx * touching[0]!.dx + dy * touching[0]!.dy >= COS_DASH_COLLINEAR) {
+        markWithDuplicates(index, touching[0]!, eps, visited);
+        if (forward) segs.push(touching[0]!);
+        else segs.unshift(reverseDirected(touching[0]!));
+        continue;
+      }
+
+      const ref = gaps.length > 0 ? avgGap() : null;
+      const minGap = ref !== null ? Math.max(eps, ref * 0.3) : eps;
+      const maxGap = ref !== null
+        ? Math.min(MAX_DASH_GAP, ref * 2.5 + 1.5)
+        : Math.min(MAX_DASH_GAP, Math.max(8, start.len * 2.5));
+      const hit = nextCollinearDash(index, px, py, dx, dy, minGap, maxGap, visited);
+      if (!hit) break;
+      gaps.push(hit.gap);
+      markWithDuplicates(index, hit.seg, eps, visited);
+      if (forward) segs.push(hit.seg);
+      else segs.unshift(reverseDirected(hit.seg));
+    }
+  };
+
+  extend(true);
+  if (bothDirections) extend(false);
+
+  if (gaps.length === 0) return null;
+  // Require at least 3 dashes, or 2 short dashes with a tight gap (guards against bridging doorways).
+  if (segs.length === 2) {
+    const [a, b] = segs as [DirectedSeg, DirectedSeg];
+    const g = gaps[0]!;
+    if (a.len > 24 || b.len > 24 || g > Math.max(6, Math.min(a.len, b.len) * 1.5)) return null;
+  }
+  return { segs, dashGap: avgGap() };
+}
+
+/** Collapses a straight collinear run of dashes into one clean directed segment from start to end. */
+function collapseStraightRun(segs: readonly DirectedSeg[]): DirectedSeg {
+  const first = segs[0]!;
+  const last = segs[segs.length - 1]!;
+  const len = Math.hypot(last.bx - first.ax, last.by - first.ay) || 1;
+  return {
+    seg: first.seg,
+    ax: first.ax,
+    ay: first.ay,
+    bx: last.bx,
+    by: last.by,
+    dx: (last.bx - first.ax) / len,
+    dy: (last.by - first.ay) / len,
+    len,
+    curve: false,
+  };
+}
+
+/** Step 1: single segment (or contiguous curve run, unbranched collinear split, or baked dashed line). */
 function pickSingleSegments(
   index: SnapIndex,
   seed: number,
   eps: number,
   cosCollinear: number,
   maxSegments: number,
-): DirectedSeg[] {
+): { segs: DirectedSeg[]; rawSegIds: number[]; dashGap: number } {
   if (index.curves?.[seed] === 1) {
     const run = expandCurveRun(index, seed);
-    if (run.length > 0) return run;
+    if (run.length > 0) return { segs: run, rawSegIds: run.map((r) => r.seg), dashGap: 0 };
   }
   const start = makeDirected(index.segments, index.curves, seed, false);
-  if (!start) return [];
+  if (!start) return { segs: [], rawSegIds: [], dashGap: 0 };
   const visited = new Set<number>();
   markWithDuplicates(index, start, eps, visited);
   const segs: DirectedSeg[] = [start];
@@ -250,20 +396,90 @@ function pickSingleSegments(
 
   extend(true);
   extend(false);
-  return segs;
+
+  // If the hovered segment is a short straight segment, check whether it belongs to a baked dashed line.
+  if (segs.length === 1 && start.len <= MAX_DASH_LEN) {
+    const dashed = bridgeDashedRun(index, start, eps, maxSegments);
+    if (dashed) {
+      return {
+        segs: [collapseStraightRun(dashed.segs)],
+        rawSegIds: dashed.segs.map((d) => d.seg),
+        dashGap: dashed.dashGap,
+      };
+    }
+  }
+
+  return { segs, rawSegIds: segs.map((d) => d.seg), dashGap: 0 };
+}
+
+/** Finds a non-collinear dashed corner continuation near `(px, py)` within `cornerRadius`. */
+function findDashedCorner(
+  index: SnapIndex,
+  tip: DirectedSeg,
+  forward: boolean,
+  cornerRadius: number,
+  cosCollinear: number,
+  eps: number,
+  visited: ReadonlySet<number>,
+): { corner: Pt; nextSeed: DirectedSeg } | null {
+  const px = forward ? tip.bx : tip.ax;
+  const py = forward ? tip.by : tip.ay;
+  const inDx = forward ? tip.dx : -tip.dx;
+  const inDy = forward ? tip.dy : -tip.dy;
+  const s = index.segments;
+  const curves = index.curves;
+  const near = index.segmentsInBox(px - cornerRadius, py - cornerRadius, px + cornerRadius, py + cornerRadius, true);
+  let best: { corner: Pt; nextSeed: DirectedSeg; score: number } | null = null;
+  for (const j of near) {
+    if (visited.has(j) || curves?.[j] === 1) continue;
+    const cand = makeDirected(s, curves, j, false);
+    if (!cand || cand.len > MAX_DASH_LEN) continue;
+    if (Math.abs(inDx * cand.dx + inDy * cand.dy) >= cosCollinear) continue;
+    const corner = intersectLines(tip, cand);
+    if (!corner) continue;
+    // Corner must lie near the tip (slightly behind or ahead along the tip's line).
+    const tipDist = Math.hypot(corner[0] - px, corner[1] - py);
+    if (tipDist > cornerRadius) continue;
+    const tipAhead = (corner[0] - px) * inDx + (corner[1] - py) * inDy;
+    if (tipAhead < -eps) continue;
+    // Orient `cand` so it points AWAY from `corner`, and its start is within `cornerRadius` of `corner`.
+    const d1 = Math.hypot(cand.ax - corner[0], cand.ay - corner[1]);
+    const d2 = Math.hypot(cand.bx - corner[0], cand.by - corner[1]);
+    const oriented = d2 < d1 ? reverseDirected(cand) : cand;
+    const startDist = Math.min(d1, d2);
+    if (startDist > cornerRadius) continue;
+    const awayDot = (oriented.bx - corner[0]) * oriented.dx + (oriented.by - corner[1]) * oriented.dy;
+    if (awayDot <= 0) continue;
+    const score = tipDist + startDist;
+    if (!best || score < best.score) best = { corner, nextSeed: oriented, score };
+  }
+  return best ? { corner: best.corner, nextSeed: best.nextSeed } : null;
+}
+
+/** Replaces the start or end point of a directed segment (used to miter dashed corners). */
+function withEndpoint(d: DirectedSeg, end: 'a' | 'b', p: Pt): DirectedSeg {
+  const ax = end === 'a' ? p[0] : d.ax;
+  const ay = end === 'a' ? p[1] : d.ay;
+  const bx = end === 'b' ? p[0] : d.bx;
+  const by = end === 'b' ? p[1] : d.by;
+  const len = Math.hypot(bx - ax, by - ay) || 1;
+  return { ...d, ax, ay, bx, by, dx: (bx - ax) / len, dy: (by - ay) / len, len };
 }
 
 /** Step 2: connected chain walking both ends; continues straight through T/X-junctions when unambiguous. */
 function pickChainSegments(
   index: SnapIndex,
   base: readonly DirectedSeg[],
+  baseRawIds: readonly number[],
+  dashGap: number,
   eps: number,
   cosCollinear: number,
   maxSegments: number,
 ): DirectedSeg[] {
   const segs: DirectedSeg[] = [...base];
-  const visited = new Set<number>();
+  const visited = new Set<number>(baseRawIds);
   for (const d of segs) markWithDuplicates(index, d, eps, visited);
+  const cornerRadius = dashGap > 0 ? Math.min(MAX_DASH_GAP, dashGap * 2 + 2) : 0;
 
   const isClosedNow = () => segs.length >= 2 && samePoint(segs[0]!.ax, segs[0]!.ay, segs[segs.length - 1]!.bx, segs[segs.length - 1]!.by, eps);
 
@@ -275,7 +491,44 @@ function pickChainSegments(
       const inDx = forward ? tip.dx : -tip.dx;
       const inDy = forward ? tip.dy : -tip.dy;
       const nexts = outgoingFrom(index, px, py, eps, visited, [tip]);
-      if (nexts.length === 0) break;
+
+      if (nexts.length === 0) {
+        if (cornerRadius <= 0) break;
+        // Check if this dashed leg closes back onto the opposite end of the chain.
+        if (segs.length >= 3) {
+          const other = forward ? segs[0]! : segs[segs.length - 1]!;
+          const c = intersectLines(tip, other);
+          if (c) {
+            const ox = forward ? other.ax : other.bx;
+            const oy = forward ? other.ay : other.by;
+            if (Math.hypot(c[0] - px, c[1] - py) <= cornerRadius && Math.hypot(c[0] - ox, c[1] - oy) <= cornerRadius) {
+              if (forward) {
+                segs[segs.length - 1] = withEndpoint(tip, 'b', c);
+                segs[0] = withEndpoint(other, 'a', c);
+              } else {
+                segs[0] = withEndpoint(tip, 'a', c);
+                segs[segs.length - 1] = withEndpoint(other, 'b', c);
+              }
+              break;
+            }
+          }
+        }
+        // Otherwise look for a dashed corner turning onto a new dashed leg.
+        const turn = findDashedCorner(index, tip, forward, cornerRadius, cosCollinear, eps, visited);
+        if (!turn) break;
+        const bridged = bridgeDashedRun(index, turn.nextSeed, eps, maxSegments - segs.length, visited, false);
+        const legSegs = bridged ? bridged.segs : [turn.nextSeed];
+        for (const d of legSegs) markWithDuplicates(index, d, eps, visited);
+        const collapsed = withEndpoint(collapseStraightRun(legSegs), 'a', turn.corner);
+        if (forward) {
+          segs[segs.length - 1] = withEndpoint(tip, 'b', turn.corner);
+          segs.push(collapsed);
+        } else {
+          segs[0] = withEndpoint(tip, 'a', turn.corner);
+          segs.unshift(reverseDirected(collapsed));
+        }
+        continue;
+      }
 
       let chosen: DirectedSeg | null = null;
       if (nexts.length === 1) {
@@ -435,12 +688,12 @@ export function pickVectorCandidates(
   }
   if (seed < 0) return null;
 
-  const singleSegs = pickSingleSegments(index, seed, eps, cosCollinear, maxSegments);
+  const { segs: singleSegs, rawSegIds, dashGap } = pickSingleSegments(index, seed, eps, cosCollinear, maxSegments);
   if (singleSegs.length === 0) return null;
   const single = buildCandidate('single', singleSegs, eps, simplifyTol);
   const candidates: VectorPickCandidate[] = [single];
 
-  const chainSegs = pickChainSegments(index, singleSegs, eps, cosCollinear, maxSegments);
+  const chainSegs = pickChainSegments(index, singleSegs, rawSegIds, dashGap, eps, cosCollinear, maxSegments);
   const chain = buildCandidate('chain', chainSegs, eps, simplifyTol);
   if (!sameCandidate(chain, single, eps)) {
     candidates.push(chain);

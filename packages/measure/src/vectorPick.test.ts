@@ -155,3 +155,84 @@ test('respects maxSegments safety cap on long zig-zag runs', () => {
   assert.equal(res.candidates[1]!.kind, 'chain');
   assert.ok(res.candidates[1]!.segmentCount <= 10);
 });
+
+test('bridges baked straight dashed lines into one single line', () => {
+  // 10 dashes of length 8 pt with 4 pt gaps from x=0 to x=116, plus a perpendicular crossing wall at x=50.
+  const list: [number, number, number, number][] = [];
+  for (let i = 0; i < 10; i++) {
+    const x0 = i * 12;
+    list.push([x0, 20, x0 + 8, 20]);
+  }
+  list.push([50, 0, 50, 60]); // crossing solid wall
+  const idx = new SnapIndex(segs(...list));
+
+  // Hovering a middle dash selects the entire dashed line from 0 to 116.
+  const res = pickVectorCandidates(idx, [40, 20], 8);
+  assert.ok(res);
+  assert.equal(res.candidates.length, 1);
+  assert.equal(res.candidates[0]!.kind, 'single');
+  assert.deepEqual(res.candidates[0]!.points, [[0, 20], [116, 20]]);
+});
+
+test('bridges dash-dot centerlines whether hovering a long dash or a short dot', () => {
+  // Pattern: 16 pt dash, 3 pt gap, 3 pt dot, 3 pt gap (period 25 pt), 4 repeats ending at x=91.
+  const list: [number, number, number, number][] = [];
+  let x = 0;
+  for (let i = 0; i < 4; i++) {
+    list.push([x, 0, x + 16, 0]);
+    x += 19;
+    if (i < 3) {
+      list.push([x, 0, x + 3, 0]);
+      x += 6;
+    }
+  }
+  const idx = new SnapIndex(segs(...list));
+
+  // Hovering the short dot around x=20.5 still bridges the full centerline [0, 0] -> [91, 0].
+  const res = pickVectorCandidates(idx, [20.5, 0], 8);
+  assert.ok(res);
+  assert.equal(res.candidates[0]!.kind, 'single');
+  assert.deepEqual(res.candidates[0]!.points, [[0, 0], [91, 0]]);
+});
+
+test('does not bridge across a doorway gap between two solid walls', () => {
+  // Two 100 pt solid walls with a 16 pt doorway opening between them.
+  const idx = new SnapIndex(segs([0, 0, 100, 0], [116, 0, 216, 0]));
+  const res = pickVectorCandidates(idx, [50, 0], 8);
+  assert.ok(res);
+  assert.equal(res.candidates.length, 1);
+  assert.deepEqual(res.candidates[0]!.points, [[0, 0], [100, 0]]);
+});
+
+test('chains a closed dashed rectangle with mitered corners on Tab', () => {
+  // Dashed 120 x 80 rectangle with 8 pt dashes and 4 pt gaps, leaving small corner gaps.
+  const list: [number, number, number, number][] = [];
+  const addDashed = (x1: number, y1: number, x2: number, y2: number) => {
+    const len = Math.hypot(x2 - x1, y2 - y1);
+    const dx = (x2 - x1) / len;
+    const dy = (y2 - y1) / len;
+    for (let t = 2; t + 8 <= len - 2; t += 12) {
+      list.push([x1 + dx * t, y1 + dy * t, x1 + dx * (t + 8), y1 + dy * (t + 8)]);
+    }
+  };
+  addDashed(0, 0, 120, 0);
+  addDashed(120, 0, 120, 80);
+  addDashed(120, 80, 0, 80);
+  addDashed(0, 80, 0, 0);
+
+  const idx = new SnapIndex(segs(...list));
+  const res = pickVectorCandidates(idx, [60, 0], 8);
+  assert.ok(res);
+  assert.deepEqual(res.candidates.map((c) => c.kind), ['single', 'chain']);
+  // Single: top dashed edge (2 points).
+  assert.equal(res.candidates[0]!.points.length, 2);
+  // Chain: closed 4-corner dashed rectangle with exact mitered corners at (0,0), (120,0), (120,80), (0,80).
+  assert.equal(res.candidates[1]!.closed, true);
+  assert.equal(res.candidates[1]!.points.length, 4);
+  const xs = res.candidates[1]!.points.map((p) => Math.round(p[0]));
+  const ys = res.candidates[1]!.points.map((p) => Math.round(p[1]));
+  assert.equal(Math.min(...xs), 0);
+  assert.equal(Math.max(...xs), 120);
+  assert.equal(Math.min(...ys), 0);
+  assert.equal(Math.max(...ys), 80);
+});
