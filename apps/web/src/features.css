@@ -2609,6 +2609,9 @@
   margin-left: 6px;
   color: var(--text);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 
 .status-sep {
