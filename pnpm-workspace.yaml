@@ -22,3 +22,10 @@ auditConfig:
     # signature with WebCrypto (apps/web/src/documents/pki.ts); node-forge only makes keys, reads
     # .p12 files and builds signatures. Remove once node-forge ships a fix.
     - GHSA-86w9-cpqp-85rv
+
+# Security fixes for transitive dependencies that their parents do not pick up on their own.
+overrides:
+  # @thatopen/components pins 5.7.2 exactly; 5.12.1 fixes two slow-parse (quadratic time) alerts.
+  fast-xml-parser: 5.12.1
+  # ajv's range allows 3.1.9, which fixes four URI-handling alerts in 3.0.0 to 3.1.8.
+  "fast-uri@<3.1.9": 3.1.9
