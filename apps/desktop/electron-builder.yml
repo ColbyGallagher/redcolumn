@@ -49,7 +49,7 @@ protocols:
   - name: redcolumn link
     schemes:
       - redcolumn
-# Registers redcolumn as a PDF (and DWG/DXF and IFC) handler. It does not become the default handler.
+# Registers redcolumn as a PDF (and TIFF, DWG/DXF and IFC) handler. It does not become the default handler.
 # perMachine and any default-handler setting are left unset on purpose.
 fileAssociations:
   - ext: pdf
@@ -57,6 +57,17 @@ fileAssociations:
     description: PDF document
     role: Viewer
     mimeType: application/pdf
+  # Scanned drawings open as PDFs converted from them. Viewer only, never the default.
+  - ext: tif
+    name: TIFF
+    description: TIFF image
+    role: Viewer
+    mimeType: image/tiff
+  - ext: tiff
+    name: TIFF
+    description: TIFF image
+    role: Viewer
+    mimeType: image/tiff
   # Drawings open as PDFs converted from them (Experimental). Viewer only, never the default.
   - ext: dwg
     name: DWG

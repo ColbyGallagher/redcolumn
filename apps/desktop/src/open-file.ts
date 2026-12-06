@@ -10,14 +10,14 @@ export class OpenFileRouter {
   private deliver: ((filePath: string) => void) | null = null;
   private accepts: (filePath: string) => boolean;
 
-  /** accepts: only PDF/DWG/DXF paths that exist (the same rule as the command line). */
+  /** accepts: only PDF/TIFF/DWG/DXF/IFC paths that exist (the same rule as the command line). */
   constructor(accepts: (filePath: string) => boolean = (p) => pdfArguments([p]).length > 0) {
     this.accepts = accepts;
   }
 
   handle(filePath: string) {
     if (!this.accepts(filePath)) {
-      console.warn(`open-file ignored (not a PDF/DWG/DXF, or not found): ${filePath}`);
+      console.warn(`open-file ignored (not a PDF/TIFF/DWG/DXF/IFC, or not found): ${filePath}`);
       return;
     }
     if (this.deliver) this.deliver(filePath);

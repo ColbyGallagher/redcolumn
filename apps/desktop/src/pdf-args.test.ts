@@ -23,3 +23,8 @@ test('staplerArguments detects --combine and --convert with combinable files', (
     { mode: 'convert', files: ['C:\\Drawings\\site.dwg'] },
   );
 });
+
+test('TIFF scans on the command line open too, in any case', () => {
+  const found = pdfArguments(['electron', 'C:\\Scans\\a.tif', 'C:\\Scans\\b.TIFF', 'C:\\Scans\\c.tiff', 'C:\\Scans\\d.tif.txt'], () => true);
+  assert.deepEqual(found, ['C:\\Scans\\a.tif', 'C:\\Scans\\b.TIFF', 'C:\\Scans\\c.tiff']);
+});
