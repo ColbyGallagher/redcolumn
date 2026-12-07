@@ -17,7 +17,7 @@
     "package:linux": "pnpm --filter @nb/web build && tsc -p . && node scripts/fetch-assistant-node.mjs --arch=x64 && node scripts/fetch-search-models.mjs && electron-builder --linux --x64 --publish never"
   },
   "devDependencies": {
-    "@types/node": "^22.15.0",
+    "@types/node": "^26.6.11",
     "electron": "^44.12.1",
     "electron-builder": "^26.18.0",
     "onnxruntime-web": "1.31.1",
