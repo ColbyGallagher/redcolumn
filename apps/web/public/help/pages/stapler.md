@@ -1,0 +1,23 @@
+# Stapler (convert or combine many files)
+
+The Stapler turns files into PDFs, or joins them, and opens the results. It takes PDFs, pictures (PNG, JPEG, GIF, BMP, WebP), TIFF scans and DWG or DXF drawings.
+
+1. Choose {{File > Stapler…}}.
+
+   ![The Stapler window](img/stapler.png)
+2. Click **Add File…** and pick the files. Each file you add becomes a job in the list, named after the file.
+3. To change what a job makes, select it. Click **Output Folder…** (desktop app) to pick where its PDF is saved, or leave it on the **Source folder** (next to the original). Without a choice the PDF opens in a tab (**Open in tab**).
+4. Click **Delete File** to take a job or a file out of the queue.
+5. Click **Staple**.
+
+Each PDF opens in its own tab. The original files are not changed.
+
+Click **Combine Wizard…** to add several files at once (the window is titled Stapler Wizard). It works like [Combine PDFs](#combine): add files or a folder, sort them, and choose **One Output File** or **One Output File Per Document**. Click **OK** and its jobs join the queue.
+
+To send jobs to the queue from the Combine window, click **Stapler Queue…** instead of **Create File**.
+
+## From Windows Explorer
+
+In the Windows desktop app, right-click files in File Explorer for two commands, **Combine Files in redcolumn** and **Convert Files in redcolumn**. They work on PDFs, pictures and DWG or DXF drawings. You can select any number of files. redcolumn collects them and opens one Combine window (for Combine) or the Stapler queue (for Convert).
+
+> **Tip:** Convert, with one output file per document, makes a PDF from every file in a folder without opening each one.

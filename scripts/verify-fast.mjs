@@ -11,6 +11,7 @@ const steps = [
   ['Client data guard', 'pnpm', ['check:client-data']],
   ['Test files are run', 'pnpm', ['check:tests']],
   ['No new untested commands', 'pnpm', ['check:e2e-coverage']],
+  ['Every command is in the help', 'pnpm', ['check:help-coverage']],
   ['Typecheck', 'pnpm', ['typecheck']],
   ['Unit tests', 'pnpm', ['test']],
 ];

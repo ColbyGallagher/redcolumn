@@ -36,7 +36,7 @@ module.exports = async function (h) {
   await page.locator('.sets-panel button[title="Files and categories"]').first().click().catch(() => {});
 
   // Compare.
-  await page.locator('.doc-tab', { hasText: 'sample-plans.pdf' }).first().click();
+  await page.locator('.doc-tab', { hasText: /plans×$/ }).first().click();
   await h.wait(500);
   await h.run('Document', 'Compare Documents…');
   await h.wait(600);
@@ -45,7 +45,7 @@ module.exports = async function (h) {
   const n = await selects.count();
   for (let i = 0; i < Math.min(n, 2); i++) {
     const opts = await selects.nth(i).locator('option').allInnerTexts();
-    const want = i === 1 ? opts.find((o) => /rev1/.test(o)) : opts.find((o) => /^sample-plans\.pdf/.test(o));
+    const want = i === 1 ? opts.find((o) => /rev1/.test(o)) : opts.find((o) => /sample-plans.pdf/.test(o));
     if (want) await selects.nth(i).selectOption({ label: want }).catch(() => {});
   }
   await h.shot('compare-dialog', { around: ['.modal'], pad: 20 });
@@ -70,7 +70,7 @@ module.exports = async function (h) {
   await h.shot('overlay-result', { around: ['main.stage'], pad: 0 });
 
   // Slip sheet and revisions.
-  await page.locator('.doc-tab', { hasText: /^sample-plans\.pdf/ }).first().click().catch(() => {});
+  await page.locator('.doc-tab', { hasText: /plans×$/ }).first().click().catch(() => {});
   await h.run('Document', 'Slip Sheet…');
   await h.wait(600);
   await h.shot('slip-sheet', { around: ['.modal'], pad: 20 });
@@ -87,7 +87,7 @@ module.exports = async function (h) {
     if (c?.enabled) c.run();
   });
   await h.wait(500);
-  await page.locator('.doc-tab', { hasText: /^sample-plans\.pdf/ }).first().click().catch(() => {});
+  await page.locator('.doc-tab', { hasText: /plans×$/ }).first().click().catch(() => {});
   await h.wait(800);
   // A standard for the sample client, made in the setup (over the app, so no second window):
   // the sheet number box, and the template worked out from it. The setup's own screenshots come
@@ -125,7 +125,7 @@ module.exports = async function (h) {
   await h.wait(800);
 
   // Offered for the next set from the same client.
-  await page.locator('.doc-tab', { hasText: /^sample-plans-rev1\.pdf/ }).first().click().catch(() => {});
+  await page.locator('.doc-tab', { hasText: /rev1×$/ }).first().click().catch(() => {});
   await h.wait(4000);
   if (await page.locator('.standard-suggestion').count()) await h.shot('drawing-standard-offer', { around: ['.standard-suggestion'], pad: 16 });
 };
