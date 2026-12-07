@@ -7,7 +7,7 @@ module.exports = demo('tool-text', {
   async play({ rec, page, drag, tool }) {
     await tool('text');
     await drag([12, 18], [30, 24]);
-    await page.waitForSelector('textarea.text-editor');
+    await page.waitForSelector('.text-editor[contenteditable]');
     await rec.type('NEW SPLASHBACK TO MATCH', { perFrame: 3, delay: 70 });
     await rec.key('Control+Enter', 'Ctrl+Enter');
   },
