@@ -114,7 +114,7 @@ module.exports = async function (h) {
     s.run({ type: 'selectItems', items: { [modelId]: [ids[3]] }, fit: true });
   });
   await h.wait(1500);
-  await cmd('window.model3d');
+  await cmd('window.model3dIssues');
   await h.wait(500);
   const issues = page.locator('.m3d-section', { has: page.locator('summary', { hasText: /^\s*Issues/ }) });
   await issues.getByRole('textbox', { name: 'Issue title' }).fill('Kerb height to match the bus bay');
@@ -125,6 +125,8 @@ module.exports = async function (h) {
   await session((s) => s.run({ type: 'clearSelection' }));
 
   // Quantities by class.
+  await cmd('window.model3dReview');
+  await h.wait(500);
   const qty = page.locator('.m3d-section', { has: page.locator('summary', { hasText: /^\s*Quantities/ }) });
   await qty.getByRole('button', { name: 'Total', exact: true }).click();
   await h.wait(1500);

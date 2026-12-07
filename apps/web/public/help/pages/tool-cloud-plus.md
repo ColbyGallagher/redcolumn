@@ -2,7 +2,7 @@
 
 Draws a cloud **and** a callout with your note in one go. This is the quickest way to mark a change and say what it is.
 
-![Cloud+: drag a cloud, then type the note that comes with it](gif/tool-cloud-plus.gif)
+![Cloud+: drag a cloud, click where the note goes, then type it](gif/tool-cloud-plus.gif)
 
 ## Draw a Cloud+
 
@@ -10,7 +10,7 @@ Draws a cloud **and** a callout with your note in one go. This is the quickest w
 
    ![The Cloud+ button on the toolbar](img/pick-cloudPlus.png)
 2. Drag a cloud around the area, as for a [Cloud](#tool-cloud).
-3. A callout appears next to the cloud with a box ready to type in. Type your note.
+3. Click where the note should go. A callout appears there with a box ready to type in. Type your note.
 
    ![Typing the note for a Cloud+](img/draw-cloud-plus-editing.png)
 4. Press [[Ctrl+Enter]] or click somewhere else to finish.

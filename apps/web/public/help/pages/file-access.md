@@ -12,6 +12,10 @@ The **File Access** panel lists every PDF you have opened on this device. They o
 
 Click **File Access** on the panel rail.
 
+## Open files
+
+The **Open Files** list at the top shows the documents that are open in tabs now, in tab order. Click one to go to its tab. Groups and **Recents** are below it.
+
 ## Make a group of files
 
 1. Click **+ Group**.

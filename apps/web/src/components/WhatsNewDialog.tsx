@@ -21,8 +21,8 @@ export function WhatsNewDialog({ onClose }: { onClose: () => void }) {
               {keyed(msgParts('Version {version} {span}', { version: release.version, span: <span className="muted">{msg('· Released {releaseDate}', { releaseDate: formatReleaseDate(release.date) })}</span> }))}
             </h4>
             {release.sections.map((section) => (
-              <section key={section.title}>
-                <h5>{section.title}</h5>
+              <section key={section.title || release.version}>
+                {section.title && <h5>{section.title}</h5>}
                 <ul>
                   {section.items.map((item) => (
                     <li key={item}>{item}</li>

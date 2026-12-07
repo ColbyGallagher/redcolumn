@@ -15,6 +15,7 @@ Everything is in the {{Help}} menu:
 | **Install App…** | See [Install the app](#install). |
 | **Technical Support** | Report a problem (opens a GitHub issue). |
 | **Make a Suggestion** | Ask for a new feature or a change. |
+| **Sponsor** | Opens the page where you can support redcolumn's development. |
 | **Send Log Files** | Saves a log file of recent activity, to attach to a problem report. |
 | **Learn What's New** | What changed in this version. |
 | **Keyboard Shortcuts Guide** | See [Keyboard shortcuts](#shortcuts). |

@@ -67,6 +67,11 @@ quotes (unquoted, the Linux shell does not recurse).
   fails on any `'todo'` not already in `e2e/coverage-todo.json`, and that list only shrinks. That every
   command is listed at all is checked by the e2e suite (the `e2e-web` job, not yet a required check).
 
+- **Commands need help.** A new command in `appCommands.ts` is named in a page under
+  `apps/web/public/help/pages`, in bold (`**Stapler…**`) or as a menu path (`{{File > Stapler…}}`), and
+  every page is listed in `toc.js`. `pnpm check:help-coverage` fails on a new command with no help text.
+  `scripts/help-coverage-baseline.json` lists the commands documented before this check and only shrinks.
+
 ## When a test is required
 
 - **Bug fix:** a test that fails before the fix and passes after it. Say in the PR that you saw it fail.
