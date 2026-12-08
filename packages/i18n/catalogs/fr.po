@@ -11867,12 +11867,24 @@ msgid "Finding the picture's colours…"
 msgstr "Recherche des couleurs de l’image…"
 
 #: apps/web/src/components/PictureColoursDialog.tsx
+msgid "New colour for the see-through parts"
+msgstr ""
+
+#: apps/web/src/components/PictureColoursDialog.tsx
+msgid "See-through"
+msgstr ""
+
+#: apps/web/src/components/PictureColoursDialog.tsx
 msgid "The picture has no colours to change."
 msgstr "L’image n’a aucune couleur à modifier."
 
 #: apps/web/src/components/PictureColoursDialog.tsx
 msgid "The picture with the new colours"
 msgstr "L’image avec les nouvelles couleurs"
+
+#: apps/web/src/components/PictureColoursDialog.tsx
+msgid "{input}Fill see-through parts"
+msgstr ""
 
 #: apps/web/src/components/PictureColoursDialog.tsx
 msgid "{input}See-through"

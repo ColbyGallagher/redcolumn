@@ -35,4 +35,6 @@ Corners, and the corners of a dragged box, snap to the drawing the way other dra
 
 Right-click a snapshot (or any [Image](#tool-image) markup) and choose **Change Colours…**. The window lists the colours the picture mostly uses, with the picture as it is (**Current**) beside how it will look (**Preview**). Pick a new colour for each one you want to change, or tick **See-through** to remove it (handy for a white background), then click **Change**. Soft edges follow the colour they sit next to.
 
+A snapshot of a drawing has a see-through background. To make it solid, tick **Fill see-through parts**, pick a colour (white to begin with), then click **Change**.
+
 > **Tip:** For a sharper picture (a shape snapshot, or one pasted into another program), raise the **Snapshot Resolution** in [Preferences](#preferences) › **Tools** › **Markup**.
