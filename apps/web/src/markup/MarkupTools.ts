@@ -690,6 +690,8 @@ export class MarkupTools implements ViewerOverlay {
   /** The markups the pointer is over that the tool's next click would pick (highlighted so it is clear what a click takes). */
   private pickIds: string[] = [];
   private hoveredLink: string | null = null;
+  /** The markup Shift+Space picked: while it stays selected, the pointer takes it over those above it. */
+  private cycled: string | null = null;
   /** The markup whose comment pop-up shows (after the pointer rests on it for a moment). */
   private popup: { id: string; timer: ReturnType<typeof setTimeout> | null; shown: boolean } | null = null;
   private regions: readonly PageRect[] = [];
@@ -786,6 +788,7 @@ export class MarkupTools implements ViewerOverlay {
       this.pickIds = [];
     }
     this.state = { ...this.state, ...patch };
+    if (this.cycled && !this.state.selected.has(this.cycled)) this.cycled = null;
     // Cells stay selected only while their table is the one thing selected.
     const cells = this.state.tableCells;
     if (cells && (this.state.selected.size !== 1 || !this.state.selected.has(cells.id) || this.state.tool !== 'select')) this.state = { ...this.state, tableCells: null };
@@ -1580,6 +1583,30 @@ export class MarkupTools implements ViewerOverlay {
     this.setState({ selected: new Set(ids) });
   }
 
+  /**
+   * Shift+Space: selects the next markup down among those stacked under the pointer, starting with
+   * the top one and wrapping round. A group counts as one markup.
+   */
+  selectNextUnderPointer(): boolean {
+    const at = this.lastPointer;
+    const { tool } = this.state;
+    if (!at || this.gesture || (tool !== 'select' && tool !== 'pan' && tool !== 'selectText')) return false;
+    this.page = at.pageIndex;
+    const seen = new Set<string>();
+    const stack = this.hitsAt(at.at).filter((m) => {
+      const key = m.groupId ?? m.id;
+      return !seen.has(key) && !!seen.add(key);
+    });
+    if (!stack.length) return false;
+    // Where the selection is in the stack now (-1: nothing here is selected, so start at the top).
+    const current = stack.findIndex((m) => this.state.selected.has(m.id));
+    const next = stack[(current + 1) % stack.length]!;
+    this.select([next.id]);
+    this.cycled = next.id;
+    this.viewer.refreshPointerCursor();
+    return true;
+  }
+
   /** Whether these tools are editing this drawing (the one on screen in their pane). */
   owns(store: MarkupDocument): boolean {
     return this.store === store;
@@ -2005,12 +2032,9 @@ export class MarkupTools implements ViewerOverlay {
     return s ? tableCellStyle(s.markup, s.range.row, s.range.col) : null;
   }
 
-  /** Topmost markup at a point on a page (for right-click menus). */
+  /** The markup a click at a point on a page would take (for right-click menus). */
   markupAt(pt: PagePoint, pageIndex: number): Markup | undefined {
-    const tol = this.hitPx / this.viewer.zoomFor(pageIndex);
-    return this.pageMarkups(pageIndex)
-      .reverse()
-      .find((m) => hitTest(m, pt as Point, tol));
+    return this.hitAt(pt as Point, pageIndex);
   }
 
   /** Copies of the selected markups, for the clipboard. */
@@ -3890,6 +3914,8 @@ export class MarkupTools implements ViewerOverlay {
       return true;
     }
 
+    // Shift-click adds or removes by stacking order, not what Shift+Space picked.
+    if (e.shiftKey) this.cycled = null;
     const hit = this.hitAt(p);
     if (!hit) {
       const widget = e.shiftKey ? undefined : this.formAt(p);
@@ -5734,11 +5760,19 @@ export class MarkupTools implements ViewerOverlay {
     return stretched ? copies.map((c) => c.map(back)) : copies;
   }
 
-  private hitAt(p: Point): Markup | undefined {
-    const tol = this.hitPx / this.viewer.zoomFor(this.page);
-    return this.pageMarkups(this.page)
+  private hitAt(p: Point, pageIndex = this.page): Markup | undefined {
+    const hits = this.hitsAt(p, pageIndex);
+    const { tool } = this.state;
+    const selects = tool === 'select' || tool === 'pan' || tool === 'selectText';
+    return (selects ? hits.find((m) => m.id === this.cycled) : undefined) ?? hits[0];
+  }
+
+  /** Every markup under `p` on the current page, topmost first. */
+  private hitsAt(p: Point, pageIndex = this.page): Markup[] {
+    const tol = this.hitPx / this.viewer.zoomFor(pageIndex);
+    return this.pageMarkups(pageIndex)
       .reverse()
-      .find((m) => hitTest(m, p, tol));
+      .filter((m) => hitTest(m, p, tol));
   }
 
   /** The partner markup of a Cloud+ pair (a cloud's callout, or a callout's cloud), or null. */

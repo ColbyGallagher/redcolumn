@@ -39,6 +39,10 @@ Click a row in the [Markups list](#markups-list). The page jumps to that markup 
 - Markups that are [locked](#group-lock) can be selected but not moved.
 - A markup with a [link](#actions) follows its link when clicked. Hold [[Shift]] and click it to select it instead.
 
+## Select a markup under another
+
+When markups overlap, point at them and press [[Shift+Space]] (**Select Next Markup Under Pointer**). The first press selects the top one, and each further press selects the next one down, then starts again at the top. Keep the pointer on the selected markup to drag it or right-click it: it stays picked, even though others are above it.
+
 ## Select Similar
 
 Select one or more markups and choose {{Edit > Select Similar}}. Every markup on the same page with the same type, subject, line colour and layer is added to the selection.
