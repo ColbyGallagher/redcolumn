@@ -1394,7 +1394,7 @@ msgstr "Seitenbereich öffnen"
 msgid "Open…"
 msgstr "Öffnen…"
 
-#: apps/web/src/App.tsx
+#: apps/web/src/App.tsx apps/web/src/components/PrintDialog.tsx
 msgid "Order"
 msgstr "Anordnen"
 
@@ -4984,7 +4984,7 @@ msgstr "Beschriftungen (AutoMark)"
 msgid "Page Setup"
 msgstr "Seite einrichten"
 
-#: apps/web/src/components/BatchDialog.tsx apps/web/src/components/ReportsDialog.tsx
+#: apps/web/src/components/BatchDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ReportsDialog.tsx
 msgid "Paper"
 msgstr "Papier"
 
@@ -11362,7 +11362,7 @@ msgstr "Meine Vorlagen"
 msgid "New PDF"
 msgstr "Neue PDF"
 
-#: apps/web/src/components/NewPdfDialog.tsx
+#: apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/PrintDialog.tsx
 msgid "Orientation"
 msgstr "Ausrichtung"
 
@@ -11458,11 +11458,11 @@ msgstr "OCR ausführen"
 msgid "Spanish"
 msgstr "Spanisch"
 
-#: apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PrintDialog.tsx
+#: apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx
 msgid "{input}All {pageCount} pages"
 msgstr "{input}Alle {pageCount} Seiten"
 
-#: apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PrintDialog.tsx
+#: apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx
 msgid "{input}Current page ({page})"
 msgstr "{input}Aktuelle Seite ({page})"
 
@@ -11470,7 +11470,7 @@ msgstr "{input}Aktuelle Seite ({page})"
 msgid "{input}Pages without text ({count})"
 msgstr "{input}Seiten ohne Text ({count})"
 
-#: apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PrintDialog.tsx
+#: apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx
 msgid "{input}Pages{input2}"
 msgstr "{input}Seiten{input2}"
 
@@ -11758,7 +11758,7 @@ msgstr "PDF{input}"
 msgid "Pages of the new PDF"
 msgstr "Seiten der neuen PDF"
 
-#: apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/ReportsDialog.tsx
+#: apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ReportsDialog.tsx
 msgid "Paper size"
 msgstr "Papierformat"
 
@@ -12580,7 +12580,7 @@ msgstr "Geöffnet in den letzten"
 msgid "Optimise Slow Drawings"
 msgstr "Langsame Zeichnungen optimieren"
 
-#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx
+#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx
 msgid "Options"
 msgstr "Optionen"
 
@@ -13261,32 +13261,132 @@ msgid "{span} Saved with your preferences; not used by RedColumn yet."
 msgstr "{span} Wird mit Ihren Einstellungen gespeichert; wird von RedColumn noch nicht verwendet."
 
 #: apps/web/src/components/PrintDialog.tsx
+msgid "Across, then down"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "All {pageCount} pages"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "Arrangement"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "Automatic"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "Choose the printer and number of copies in the print dialog that opens next."
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "Content"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "Current page ({page})"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "Custom scale"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "Dim markups the Markups list's filter leaves out"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "Dim page content"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "Down, then across"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
 msgid "Enter pages between 1 and {pageCount}, e.g. 1-3, 5."
 msgstr "Geben Sie Seiten zwischen 1 und {pageCount} ein, z. B. 1-3, 5."
 
 #: apps/web/src/components/PrintDialog.tsx
-msgid "Paper size, copies, scaling and orientation are set in the print dialog that opens next."
-msgstr "Papierformat, Kopien, Skalierung und Ausrichtung legen Sie im anschließend geöffneten Druckdialog fest."
+msgid "Fit to paper"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "Landscape"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "Multiple pages per sheet"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "Next sheet"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "Page scaling"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "Pages per sheet"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "Portrait"
+msgstr ""
 
 #: apps/web/src/components/PrintDialog.tsx
 msgid "Preparing…"
 msgstr "Wird vorbereitet…"
 
 #: apps/web/src/components/PrintDialog.tsx
-msgid "Tile large pages onto"
-msgstr "Große Seiten aufteilen auf"
+msgid "Previous sheet"
+msgstr ""
 
 #: apps/web/src/components/PrintDialog.tsx
-msgid "paper"
-msgstr "Papier"
+msgid "Print in greyscale"
+msgstr ""
 
 #: apps/web/src/components/PrintDialog.tsx
-msgid "{input}Dim markups the Markups list's filter leaves out"
-msgstr "{input}Markierungen abdunkeln, die der Filter der Markierungsliste auslässt"
+msgid "Reverse order"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx apps/web/src/components/PropertiesPanel.tsx
+msgid "Rotation"
+msgstr "Drehung"
 
 #: apps/web/src/components/PrintDialog.tsx
-msgid "{input}Reverse order"
-msgstr "{input}Umgekehrte Reihenfolge"
+msgid "Scale (%)"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "Scaling"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "Sheet {sheet} of {count}"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "Tile large pages"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "{columns} across × {rows} down"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "{degrees}°"
+msgstr ""
+
+#: apps/web/src/components/PrintPreview.tsx
+msgid "Nothing to preview."
+msgstr ""
+
+#: apps/web/src/components/PrintPreview.tsx
+msgid "Print preview"
+msgstr ""
 
 #: apps/web/src/components/ProcessDialog.tsx
 msgid "Burns {markupCount, plural, one {# markup} other {# markups}} into the page content, so every reader shows them and they can no longer be edited. Links and form fields stay interactive."
@@ -14719,10 +14819,6 @@ msgstr "Steigung"
 #: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx
 msgid "Rise:Run"
 msgstr "Steigung:Lauf"
-
-#: apps/web/src/components/PropertiesPanel.tsx
-msgid "Rotation"
-msgstr "Drehung"
 
 #: apps/web/src/components/PropertiesPanel.tsx
 msgid "Row {row}, column {column}: font settings below apply to just these cells."
