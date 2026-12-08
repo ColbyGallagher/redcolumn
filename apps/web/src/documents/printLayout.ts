@@ -154,6 +154,9 @@ export interface PrintSetup extends LayoutSetup {
   /** Fades the drawing so the markups stand out. */
   dim: boolean;
   greyscale: boolean;
+  /** Desktop: the printer, empty for the system's default. */
+  printer: string;
+  copies: number;
 }
 
 export const DEFAULT_SETUP: PrintSetup = {
@@ -169,4 +172,6 @@ export const DEFAULT_SETUP: PrintSetup = {
   reverse: false,
   dim: false,
   greyscale: false,
+  printer: '',
+  copies: 1,
 };

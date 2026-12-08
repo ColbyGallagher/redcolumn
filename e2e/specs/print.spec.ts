@@ -21,7 +21,7 @@ test('file.print previews each sheet on A4 and prints them', async ({ app }) => 
   expect(await shape()).toBe(true);
   await d.getByRole('button', { name: 'Landscape' }).click();
   await expect.poll(shape).toBe(false);
-  await d.getByRole('button', { name: 'Print…' }).click();
+  await d.getByRole('button', { name: /^Print…?$/ }).click();
   await expect.poll(() => app.printed(), { timeout: 30_000 }).toEqual([{ pages: 3 }]);
 });
 
@@ -35,7 +35,7 @@ test('pages per sheet, ranges and content choices change what prints', async ({ 
   await d.getByLabel('Print in greyscale').check();
   await d.getByLabel('Dim page content').check();
   await expect(d.locator('.print-preview-paper')).toHaveAttribute('aria-busy', 'false', { timeout: 30_000 });
-  await d.getByRole('button', { name: 'Print…' }).click();
+  await d.getByRole('button', { name: /^Print…?$/ }).click();
   await expect.poll(() => app.printed(), { timeout: 30_000 }).toEqual([{ pages: 1 }]);
 });
 
@@ -47,7 +47,7 @@ test('Select window hides the dialog and prints the box dragged out', async ({ a
   await expect(d).toBeVisible();
   await expect(d.getByRole('radio', { name: 'Selected window' })).toBeChecked();
   await expect(sheetCount(app)).toHaveText('Sheet 1 of 1');
-  await d.getByRole('button', { name: 'Print…' }).click();
+  await d.getByRole('button', { name: /^Print…?$/ }).click();
   await expect.poll(() => app.printed(), { timeout: 30_000 }).toEqual([{ pages: 1 }]);
 });
 
@@ -72,4 +72,15 @@ test('a saved preset brings its settings back', async ({ app }) => {
   await expect(d.getByLabel('Paper size')).toHaveValue('A4');
   await d.getByRole('combobox', { name: 'Preset' }).selectOption('Site set');
   await expect(d.getByLabel('Paper size')).toHaveValue('A3');
+});
+
+test('the desktop app prints straight to the chosen printer', async ({ app }) => {
+  test.skip(app.kind !== 'desktop', 'A browser cannot list printers.');
+  const d = dialog(app);
+  const printer = d.getByRole('combobox', { name: 'Printer' });
+  await expect(printer).toHaveValue('e2e-b');
+  await printer.selectOption('e2e-a');
+  await d.getByRole('spinbutton', { name: 'Copies' }).fill('3');
+  await d.getByRole('button', { name: 'Print', exact: true }).click();
+  await expect.poll(() => app.printSettings(), { timeout: 30_000 }).toEqual({ deviceName: 'e2e-a', copies: 3, width: 595, height: 842, greyscale: false });
 });
