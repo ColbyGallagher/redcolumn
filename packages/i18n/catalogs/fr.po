@@ -5408,7 +5408,7 @@ msgstr "Cliquez du côté des copies"
 msgid "Click where the copy goes through"
 msgstr "Cliquez à l’endroit où passe la copie"
 
-#: apps/web/src/components/CadBar.tsx
+#: apps/web/src/components/CadBar.tsx apps/web/src/components/PrintDialog.tsx
 msgid "Copies"
 msgstr "Copies"
 
@@ -13362,6 +13362,14 @@ msgstr ""
 
 #: apps/web/src/components/PrintDialog.tsx
 msgid "Print in greyscale"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "Printer"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "Properties…"
 msgstr ""
 
 #: apps/web/src/components/PrintDialog.tsx

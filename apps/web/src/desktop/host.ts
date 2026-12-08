@@ -81,6 +81,22 @@ export interface UpdateState {
   percent?: number;
 }
 
+export interface PrinterList {
+  printers: { name: string; displayName: string }[];
+  defaultName: string | null;
+  /** Whether a printer's own settings window can be opened. */
+  properties: boolean;
+}
+
+/** Matches JobSettings in apps/desktop/src/printOptions.ts, which checks it. */
+export interface PrintJobSettings {
+  deviceName: string;
+  copies: number;
+  width: number;
+  height: number;
+  greyscale: boolean;
+}
+
 export interface RedcolumnDesktop {
   isDesktop: true;
   /** OS platform reported by Electron (`win32`, `darwin`, `linux`, …). */
@@ -114,7 +130,11 @@ export interface RedcolumnDesktop {
   /** Pages drawn to images are sent one at a time; the main process builds and prints the document. */
   beginPrint(): Promise<string>;
   addPrintPage(job: string, bytes: Uint8Array, type: string, width: number, height: number): Promise<void>;
-  finishPrint(job: string): Promise<void>;
+  /** With settings, prints straight to the named printer; without, the system's print dialog opens. */
+  finishPrint(job: string, settings?: PrintJobSettings): Promise<void>;
+  listPrinters(): Promise<PrinterList>;
+  /** Opens the printer's own settings window (Windows). */
+  printerProperties(name: string): Promise<void>;
   cancelPrint(job: string): Promise<void>;
   /** Checks now (Help › Check for Updates) and answers once the check is done. */
   checkForUpdates(): Promise<UpdateState>;

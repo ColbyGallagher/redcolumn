@@ -1,5 +1,5 @@
 import { PdfEngine } from '@nb/pdf-core';
-import type { RedcolumnDesktop } from './host';
+import type { PrintJobSettings, RedcolumnDesktop } from './host';
 import { ownedBytes } from './tokens';
 
 /** Fine linework needs more than screen resolution. */
@@ -21,7 +21,7 @@ export function printScale(widthPt: number, heightPt: number): number {
  * blank. Pages go across one at a time as PNG (lossless, which keeps thin lines and small text),
  * so a long set never sits in memory all at once.
  */
-export async function printPdfAsImages(bytes: Uint8Array, host: RedcolumnDesktop): Promise<void> {
+export async function printPdfAsImages(bytes: Uint8Array, host: RedcolumnDesktop, printer?: Pick<PrintJobSettings, 'deviceName' | 'copies' | 'greyscale'>): Promise<void> {
   const engine = new PdfEngine();
   let job: string | null = null;
   try {
@@ -39,6 +39,8 @@ export async function printPdfAsImages(bytes: Uint8Array, host: RedcolumnDesktop
         const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
         const ctx = canvas.getContext('2d');
         if (!ctx) throw new Error('Could not draw the page.');
+        // Pictures the PDF pass left in colour turn grey here.
+        if (printer?.greyscale) ctx.filter = 'grayscale(1)';
         ctx.drawImage(bitmap, 0, 0);
         bitmap.close();
         const blob = await canvas.convertToBlob({ type: 'image/png' });
@@ -48,8 +50,10 @@ export async function printPdfAsImages(bytes: Uint8Array, host: RedcolumnDesktop
       await doc.close();
     }
     const finished = job;
+    // The sheets of one print are all on the same paper.
+    const first = doc.pages[0];
+    await host.finishPrint(finished, printer && first ? { ...printer, width: first.width, height: first.height } : undefined);
     job = null;
-    await host.finishPrint(finished);
   } finally {
     if (job) await host.cancelPrint(job).catch(() => undefined);
     engine.terminate();

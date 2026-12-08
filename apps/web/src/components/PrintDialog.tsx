@@ -2,6 +2,8 @@ import { msg } from '@nb/i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { arrangements, DEFAULT_SETUP, defaultColumns, layoutSheets, PAPER_SIZES, PER_SHEET, type PrintSetup, type PrintSource, type Rect, type Scaling, type Sheet } from '../documents/printLayout';
 import { parsePageRange, printPdfBytes, sheetsPdf } from '../documents/printPdf';
+import { desktop, type PrinterList } from '../desktop/host';
+import { printPdfAsImages } from '../desktop/printImages';
 import { settings, useSettings } from '../settings/settings';
 import { PrintPreview } from './PrintPreview';
 
@@ -29,8 +31,8 @@ type Which = 'all' | 'current' | 'view' | 'window' | 'range';
 const ROTATIONS = ['auto', 0, 90, 180, 270] as const;
 
 /**
- * File › Print: what goes on which paper, with a preview of each sheet. The browser's print dialog
- * opens next, for the printer and the number of copies.
+ * File › Print: what goes on which paper, with a preview of each sheet. On the desktop the printer
+ * is chosen here; in a browser its print dialog opens next, for the printer and copies.
  */
 export function PrintDialog({ pages, currentPage, view, selection, onSelectWindow, hidden = false, source, thinLines, filtering = false, onClose }: Props) {
   const [setup, setSetup] = useState<PrintSetup>(DEFAULT_SETUP);
@@ -63,6 +65,22 @@ export function PrintDialog({ pages, currentPage, view, selection, onSelectWindo
   useEffect(() => {
     if (selection) setWhich('window');
   }, [selection]);
+
+  // A browser cannot list printers; the desktop app can.
+  const host = desktop();
+  const direct = host?.printMode === 'images';
+  const [printers, setPrinters] = useState<PrinterList | null>(null);
+  useEffect(() => {
+    if (!direct) return;
+    desktop()
+      ?.listPrinters()
+      .then(setPrinters)
+      // Without a list the system's print dialog does the choosing, as in a browser.
+      .catch(() => setPrinters(null));
+  }, [direct]);
+  const names = printers?.printers.map((p) => p.name) ?? [];
+  // A preset's printer may be gone.
+  const printer = [setup.printer, printers?.defaultName ?? ''].find((n) => names.includes(n)) ?? names[0];
 
   const pageCount = pages.length;
   const chosen = useMemo(
@@ -132,8 +150,10 @@ export function PrintDialog({ pages, currentPage, view, selection, onSelectWindo
           setBusy(true);
           setError(null);
           render(sheets)
-            .then((bytes) => {
-              printPdfBytes(bytes);
+            .then(async (bytes) => {
+              // No fallback to another way of printing: it would not use these settings.
+              if (host && printer) await printPdfAsImages(bytes, host, { deviceName: printer, copies: setup.copies, greyscale: setup.greyscale });
+              else printPdfBytes(bytes);
               onClose();
             })
             .catch((err) => {
@@ -210,6 +230,30 @@ export function PrintDialog({ pages, currentPage, view, selection, onSelectWindo
                 </div>
               )}
             </fieldset>
+
+            {printer && (
+              <fieldset>
+                <legend>{msg('Printer')}</legend>
+                <div className="row">
+                  <select value={printer} aria-label={msg('Printer')} onChange={(e) => set({ printer: e.target.value })}>
+                    {printers!.printers.map((p) => (
+                      <option key={p.name} value={p.name}>
+                        {p.displayName}
+                      </option>
+                    ))}
+                  </select>
+                  {printers!.properties && (
+                    <button type="button" className="btn small" onClick={() => void host!.printerProperties(printer).catch((err) => setError(err instanceof Error ? err.message : String(err)))}>
+                      {msg('Properties…')}
+                    </button>
+                  )}
+                </div>
+                <label className="row">
+                  {msg('Copies')}
+                  <input type="number" min={1} max={999} step={1} required value={setup.copies || ''} onChange={(e) => set({ copies: Number(e.target.value) })} />
+                </label>
+              </fieldset>
+            )}
 
             <fieldset>
               <legend>{msg('Pages')}</legend>
@@ -324,7 +368,7 @@ export function PrintDialog({ pages, currentPage, view, selection, onSelectWindo
             </fieldset>
           </div>
         </div>
-        <p className="print-hint">{msg('Choose the printer and number of copies in the print dialog that opens next.')}</p>
+        {!printer && <p className="print-hint">{msg('Choose the printer and number of copies in the print dialog that opens next.')}</p>}
         {error && <p className="print-error">{error}</p>}
         <div className="actions">
           <span className="spacer" />
@@ -332,7 +376,7 @@ export function PrintDialog({ pages, currentPage, view, selection, onSelectWindo
             {msg('Cancel')}
           </button>
           <button type="submit" className="btn primary" disabled={!sheets.length || !chosen || busy}>
-            {busy ? msg('Preparing…') : msg('Print…')}
+            {busy ? msg('Preparing…') : printer ? msg('Print') : msg('Print…')}
           </button>
         </div>
       </form>
