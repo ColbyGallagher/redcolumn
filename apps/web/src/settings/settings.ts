@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { ThemeChoice } from '../theme/themes';
+import type { PrintSetup } from '../documents/printLayout';
 import { DEFAULT_SCALE, SCALE_PRESETS, UNIT_PRECISION, type LengthUnit, type Scale } from '@nb/measure';
 import {
   clampViewDistance,
@@ -222,6 +223,8 @@ export interface Settings {
   pageFilter: 'none' | 'dark' | 'dim';
   /** Disable Line Weights: PDF lines drawn as hairlines. */
   thinLines: boolean;
+  /** The Print window's saved presets (Save as preset). */
+  printPresets: { name: string; setup: PrintSetup }[];
   /** Keep View Between Pages: a plain page change keeps the zoom and the part of the sheet in view. */
   keepViewBetweenPages: boolean;
   /** Keep the tool active after placing a markup (status bar Reuse). */
@@ -547,6 +550,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sketchEllipse: 'ellipse',
   pageFilter: 'none',
   thinLines: false,
+  printPresets: [],
   keepViewBetweenPages: true,
   reuseTool: true,
   toolPreviews: true,
