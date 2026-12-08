@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFString } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRef, PDFString } from 'pdf-lib';
 import { arcPoints, circleThrough } from './arc.ts';
 import { exportWithAnnotations } from './export.ts';
 import { circleBox, hitTest, markupShape, polarPoint, resizedBox, segmentPolar, withSegment } from './geometry.ts';
 import { importAnnotations, type ImportableAnnotation } from './import.ts';
 import { dimensionText, measurementLabel } from './render.ts';
+import { readPdfExtras } from './pdfExtras.ts';
 import { assertValidPdf } from '../test/qpdf.ts';
 import { DEFAULT_STYLES, markupBounds, rotatePoint, rotationCentre, type Markup, type MarkupType, type Point } from './model.ts';
 
@@ -308,6 +309,54 @@ test('a Cloud+ is grouped for Bluebeam: the callout leads, the cloud points at i
   assert.equal(out.context.lookup(cloud.get(PDFName.of('IRT')), PDFDict), callout);
   assert.equal(cloud.get(PDFName.of('RT'))?.toString(), '/Group');
   assert.equal(callout.has(PDFName.of('IRT')), false);
+});
+
+test('a Cloud+ saved by an earlier version, listed as text strings, is listed as names when saved again', async () => {
+  const doc = await PDFDocument.create();
+  doc.addPage([400, 400]);
+  const markups = [
+    markup('cloud', [[50, 50], [150, 120]], { groupId: 'g' }),
+    markup('callout', [[150, 50], [190, 20], [200, 10], [280, 40]], { groupId: 'g', text: 'Revise' }),
+  ].map((m, i) => ({ ...m, id: `m${i}`, createdAt: i }));
+  // The file as earlier versions saved it: the same Cloud+ with its group listed as UTF-16 strings,
+  // beside another program's group listed the same way (not ours: no app data), which stays as it is.
+  const old = await PDFDocument.load(await exportWithAnnotations((await doc.save()).buffer as ArrayBuffer, markups));
+  const annots = old.getPage(0).node.lookup(PDFName.of('Annots'), PDFArray);
+  const [, callout] = annots.asArray().map((ref) => old.context.lookup(ref, PDFDict)) as [PDFDict, PDFDict];
+  const strings = (...texts: string[]) => old.context.obj(texts.map((t) => PDFHexString.fromText(t)));
+  callout.set(PDFName.of('GroupNesting'), strings('Cloud+', '/m1', '/m0'));
+  const foreign = old.context.obj({ Type: 'Annot', Subtype: 'Square', NM: PDFHexString.fromText('X1'), Rect: [300, 300, 350, 350], GroupNesting: strings('Group', '/X1', '/X2') });
+  annots.push(old.context.register(foreign));
+  const foreignBefore = foreign.toString();
+  const bytes = await old.save();
+
+  // Opened again: our two annotations come back as the same markups, linked and unchanged.
+  const extras = await readPdfExtras(bytes);
+  assert.ok(extras);
+  const data = (d: PDFDict) => d.lookup(PDFName.of('NBData'), PDFString, PDFHexString).decodeText();
+  const saved = await PDFDocument.load(bytes);
+  const refs = saved.getPage(0).node.lookup(PDFName.of('Annots'), PDFArray).asArray() as PDFRef[];
+  const dicts = refs.map((ref) => saved.context.lookup(ref, PDFDict));
+  const base = { rect: { x: 0, y: 0, w: 0, h: 0 }, color: '#ff0000', interior: null, opacity: 1, borderWidth: 1, contents: '', author: 'Test', intent: '', cloudy: false, da: '', flags: 4, vertices: [], ink: [], line: null, link: null };
+  const found: ImportableAnnotation[] = [
+    { ...base, index: 0, objectNumber: refs[0]!.objectNumber, subtype: 'Polygon', appData: data(dicts[0]!) },
+    { ...base, index: 1, objectNumber: refs[1]!.objectNumber, subtype: 'FreeText', appData: data(dicts[1]!) },
+  ];
+  const reopened = importAnnotations(0, found, () => null, extras).markups;
+  assert.deepEqual(reopened.map((m) => [m.id, m.pdfAnnot?.index]), [['m0', 0], ['m1', 1]]);
+
+  const out = await exportWithAnnotations(bytes.slice().buffer as ArrayBuffer, reopened, { imported: { 0: [0, 1] } });
+  assertValidPdf(out, 'earlier Cloud+ saved again');
+  const after = await PDFDocument.load(out);
+  const [cloudAfter, calloutAfter, foreignAfter] = after.getPage(0).node.lookup(PDFName.of('Annots'), PDFArray).asArray().map((ref) => after.context.lookup(ref, PDFDict)) as [PDFDict, PDFDict, PDFDict];
+  // "Cloud+" as a plain string; "/m1" and "/m0" as the names /m1 and /m0.
+  assert.equal(calloutAfter.get(PDFName.of('GroupNesting'))?.toString(), '[ (Cloud+) /m1 /m0 ]');
+  // Only the list changed: the cloud is as it was, and so is everything else on the callout.
+  assert.equal(cloudAfter.toString(), dicts[0]!.toString());
+  calloutAfter.delete(PDFName.of('GroupNesting'));
+  dicts[1]!.delete(PDFName.of('GroupNesting'));
+  assert.equal(calloutAfter.toString(), dicts[1]!.toString());
+  assert.equal(foreignAfter.toString(), foreignBefore);
 });
 
 test('a group of three lists its members as names, the first leading, in a valid file', async () => {

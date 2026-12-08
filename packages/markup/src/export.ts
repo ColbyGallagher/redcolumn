@@ -1991,10 +1991,36 @@ function writeSpaces(doc: PDFDocument, page: PDFPage, matrix: Matrix, spaces: re
  * /GroupNesting) and the rest point at it with /IRT and /RT /Group. A Cloud+ (a cloud with its
  * callout) leads with the callout and carries the Cloud+ name and PolyText intent, as Bluebeam's does.
  */
+/**
+ * A group's /GroupNesting as Bluebeam writes it: the title as a plain string, then each member's
+ * /NM as a name, the leader first. Bluebeam Revu 20 crashes opening a group listed as text strings.
+ */
+function groupNesting(doc: PDFDocument, title: string | PDFObject, nms: readonly string[]): PDFArray {
+  return doc.context.obj([typeof title === 'string' ? PDFString.of(title) : title, ...nms.map((nm) => PDFName.of(nm))]);
+}
+
+/**
+ * Files saved by earlier versions list groups as text strings ("Cloud+", "/<NM>", ...), which crash
+ * Revu 20. Our own annotations (those with our app data) listed that way are rewritten in Revu's
+ * form; any other program's lists are left as they are.
+ */
+function repairGroupNesting(doc: PDFDocument) {
+  for (const page of doc.getPages()) {
+    for (const entry of page.node.lookupMaybe(PDFName.of('Annots'), PDFArray)?.asArray() ?? []) {
+      const dict = doc.context.lookup(entry);
+      if (!(dict instanceof PDFDict) || !dict.has(PDFName.of(APP_DATA_KEY))) continue;
+      const nesting = dict.lookupMaybe(PDFName.of('GroupNesting'), PDFArray)?.asArray();
+      const members = nesting?.slice(1);
+      if (!nesting?.length || !members!.every((e) => (e instanceof PDFString || e instanceof PDFHexString) && e.decodeText().startsWith('/'))) continue;
+      const title = nesting[0]!;
+      const text = title instanceof PDFHexString || title instanceof PDFString ? title.decodeText() : null;
+      const nms = members!.map((e) => (e as PDFString | PDFHexString).decodeText().slice(1));
+      dict.set(PDFName.of('GroupNesting'), groupNesting(doc, text !== null && /^[ -~]*$/.test(text) ? text : title, nms));
+    }
+  }
+}
+
 function writeGroups(doc: PDFDocument, made: ReadonlyMap<Markup, { dict: PDFDict; ref: PDFRef }>) {
-  // Bluebeam Revu 20 crashes opening a group listed as text strings; it writes the title as a
-  // plain string and each member as a name holding that member's /NM, and so do we.
-  const groupNesting = (title: string, ids: string[]) => doc.context.obj([PDFString.of(title), ...ids.map((id) => PDFName.of(id))]);
   const groups = new Map<string, Markup[]>();
   for (const m of made.keys()) {
     if (!m.groupId) continue;
@@ -2009,7 +2035,7 @@ function writeGroups(doc: PDFDocument, made: ReadonlyMap<Markup, { dict: PDFDict
     const leader = (cloudPlus ? callout : members[0])!;
     const name = cloudPlus ? 'Cloud+' : 'Group';
     const lead = made.get(leader)!;
-    lead.dict.set(PDFName.of('GroupNesting'), groupNesting(name, [leader, ...members.filter((m) => m !== leader)].map((m) => m.id)));
+    lead.dict.set(PDFName.of('GroupNesting'), groupNesting(doc, name, [leader, ...members.filter((m) => m !== leader)].map((m) => m.id)));
     for (const m of members) {
       const { dict } = made.get(m)!;
       if (m !== leader) {
@@ -2522,7 +2548,7 @@ export async function exportWithAnnotations(original: ArrayBuffer, markups: read
         if (!!main.checked !== !!main.pdfAnnot!.checked) added.push(doc.context.register(stateDict(doc, parentRef, main, main.checked ? 'Marked' : 'Unmarked', 'Marked')));
         if (items) {
           const members = main.pdfAnnot!.members!;
-          const names: PDFObject[] = [];
+          const names: string[] = [];
           items.forEach((item, k) => {
             const at = members[k];
             const entryK = k === 0 ? entry : at !== undefined && at < annots.size() ? annots.get(at) : null;
@@ -2541,12 +2567,12 @@ export async function exportWithAnnotations(original: ArrayBuffer, markups: read
               dict.delete(PDFName.of('GroupNesting'));
               added.push(doc.context.register(dict));
             } else if (k > 0 && entryK instanceof PDFRef) doc.context.assign(entryK, dict);
-            names.push(PDFHexString.fromText(`/${dict.lookupMaybe(PDFName.of('NM'), PDFString, PDFHexString)?.decodeText() ?? ''}`));
+            names.push(dict.lookupMaybe(PDFName.of('NM'), PDFString, PDFHexString)?.decodeText() ?? '');
           });
           // Items deleted here go; the group lists those left.
           for (const at of members.slice(items.length)) remove.add(at);
           const nesting = merged.lookupMaybe(PDFName.of('GroupNesting'), PDFArray);
-          if (nesting) merged.set(PDFName.of('GroupNesting'), doc.context.obj([nesting.get(0), ...names]));
+          if (nesting) merged.set(PDFName.of('GroupNesting'), groupNesting(doc, nesting.get(0), names));
         }
         // Further strokes than the annotation had are new annotations.
         if (!(main.type === 'pen' || main.type === 'highlighter')) for (const extra of ms.slice(1)) added.push(doc.context.register(build(extra)));
@@ -2600,7 +2626,7 @@ export async function exportWithAnnotations(original: ArrayBuffer, markups: read
           page.node.addAnnot(doc.context.register(d));
           return item.id;
         });
-        dict.set(PDFName.of('GroupNesting'), doc.context.obj([PDFString.of('Count Measurement'), PDFHexString.fromText(`/${m.id}`), ...others.map((id) => PDFHexString.fromText(`/${id}`))]));
+        dict.set(PDFName.of('GroupNesting'), groupNesting(doc, 'Count Measurement', [m.id, ...others]));
       }
       if (m.type === 'flagLabel') addFlag(doc, dict, ref);
       for (const replyRef of placeReplies(doc, ref, m, new Map())) page.node.addAnnot(replyRef);
@@ -2609,6 +2635,7 @@ export async function exportWithAnnotations(original: ArrayBuffer, markups: read
     }
     writeGroups(doc, made);
   }
+  repairGroupNesting(doc);
   if (options.links) addLinks(doc, pages, options.links);
   return opened ? opened.save() : doc.save();
 }

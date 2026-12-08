@@ -161,7 +161,7 @@ async function bluebeamShapes() {
   const cloud = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Polygon', IT: 'PolygonCloud', BE: { S: 'C', I: 2 }, C: [1, 0, 0], NM: text('CLOUD'), Vertices: [10, 10, 60, 10, 80, 50, 10, 40], Rect: [0, 0, 90, 60] }));
   const arc = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Circle', IT: 'CircleArc', C: [1, 0, 0], NM: text('ARC'), Angle1: 90, Angle2: 180, RD: [0, 0, 0, 0], Rect: [100, 100, 200, 140] }));
   const item = (nm: string, x: number) => ({ Type: 'Annot', Subtype: 'Polygon', IT: 'PolygonCount', CountStyle: 'Checkmark', IC: [1, 0, 0], C: [1, 0, 0], NM: text(nm), NumCounts: 2, Contents: text('2'), Vertices: [x - 9, 200, x - 7, 202, x - 3, 197, x + 7, 207, x + 9, 205, x - 3, 193], Rect: [x - 10, 190, x + 10, 210] });
-  const count1 = ctx.register(ctx.obj({ ...item('C1', 250), GroupNesting: [text('Count'), text('/C1'), text('/C2')] }));
+  const count1 = ctx.register(ctx.obj({ ...item('C1', 250), GroupNesting: [PDFString.of('Count Measurement'), PDFName.of('C1'), PDFName.of('C2')] }));
   const count2 = ctx.register(ctx.obj({ ...item('C2', 280), IRT: count1, RT: 'Group' }));
   const marked = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Text', IRT: count1, StateModel: text('Marked'), State: text('Marked'), NM: text('M1'), F: 30, Rect: [0, 0, 0, 0] }));
   const flag = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'FreeText', Subj: text('Flag'), Flag: ctx.obj({ Type: 'Flag' }), C: [0.5, 0.1, 0.15], FillOpacity: 0.6, DS: text('font: Helvetica 8pt; color:#FFFFFF'), Contents: text('FLAG'), NM: text('FLAG'), RD: [14.5, 5.5, 5.5, 5.5], Rect: [10, 300, 170, 330] }));
@@ -231,7 +231,8 @@ test('edited Bluebeam counts keep one annotation per item, and checkmark changes
   assert.ok(items.every((d) => d.lookup(PDFName.of('NumCounts'), PDFNumber).asNumber() === 3 && str(d, 'Contents') === '3'));
   assert.deepEqual(items.slice(0, 2).map((d) => str(d, 'NM')), ['C1', 'C2']);
   assert.ok(items[2]!.has(PDFName.of('IRT')));
-  assert.deepEqual(items[0]!.lookup(PDFName.of('GroupNesting'), PDFArray).asArray().map((v) => (v as PDFHexString | PDFString).decodeText()), ['Count', '/C1', '/C2', `/${str(items[2]!, 'NM')}`]);
+  // Revu's title kept; the two items and the new third (its /NM) listed as names, as Revu lists them.
+  assert.equal(items[0]!.get(PDFName.of('GroupNesting'))?.toString(), `[ (Count Measurement) /C1 /C2 ${PDFName.of(str(items[2]!, 'NM')!)} ]`);
   assert.ok(after.some((d) => str(d, 'StateModel') === 'Marked' && str(d, 'State') === 'Unmarked'));
   const arc = after.find((d) => str(d, 'NM') === 'ARC')!;
   assert.equal(arc.lookup(PDFName.of('Subtype'), PDFName).decodeText(), 'Circle');
