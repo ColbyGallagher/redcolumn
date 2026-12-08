@@ -13,7 +13,7 @@
     "e2e:desktop": "node support/build-desktop.mjs && playwright test --project=desktop"
   },
   "devDependencies": {
-    "@playwright/test": "1.63.0",
+    "@playwright/test": "1.65.2",
     "@types/node": "^26.6.11",
     "pdf-lib": "^1.17.1",
     "typescript": "5.9.3"

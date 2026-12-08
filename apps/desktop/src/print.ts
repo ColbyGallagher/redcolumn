@@ -1,10 +1,11 @@
-import { BrowserWindow } from 'electron';
-import { spawn } from 'node:child_process';
+import { BrowserWindow, type WebContentsPrintOptions } from 'electron';
+import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PRINT_MODE, type PrintMode } from './capabilities';
+import { defaultPrinterCommand, jobSettings, parseDefaultPrinter, printOptions } from './printOptions';
 
 /** Hidden print windows show only images this process wrote, so scripts are off. */
 
@@ -82,7 +83,38 @@ export async function addImagePage(id: string, bytes: Uint8Array, type: string, 
   job.pages.push({ file, width, height });
 }
 
-export async function finishImagePrint(id: string): Promise<void> {
+async function printerNames(): Promise<{ name: string; displayName: string }[]> {
+  const win = BrowserWindow.getAllWindows().find((w) => !w.isDestroyed());
+  const list = (await win?.webContents.getPrintersAsync()) ?? [];
+  return list.map((p) => ({ name: p.name, displayName: p.displayName || p.name }));
+}
+
+function defaultPrinter(): Promise<string | null> {
+  const [command, args] = defaultPrinterCommand(process.platform);
+  return new Promise((resolve) => execFile(command, args, { windowsHide: true, timeout: 5000 }, (err, stdout) => resolve(err ? null : parseDefaultPrinter(process.platform, stdout))));
+}
+
+/** The computer's printers, the default one, and whether their own settings window can be opened. */
+export async function listPrinters() {
+  const [printers, fallback] = await Promise.all([printerNames(), defaultPrinter()]);
+  return { printers, defaultName: fallback, properties: process.platform === 'win32' };
+}
+
+/** Windows' Printing Preferences for one of the listed printers. */
+export async function printerProperties(name: string): Promise<void> {
+  if (process.platform !== 'win32' || !(await printerNames()).some((p) => p.name === name)) throw new Error('That printer is not available.');
+  // An argument list, no shell: the printer's name is never read as a command.
+  const child = spawn('rundll32.exe', ['printui.dll,PrintUIEntry', '/e', '/n', name], { detached: true, stdio: 'ignore' });
+  await new Promise<void>((resolve, reject) => {
+    child.once('error', reject);
+    child.once('spawn', resolve);
+  });
+  child.unref();
+}
+
+/** Prints the drawn pages: through the system's dialog, or straight to the printer `settings` names. */
+export async function finishImagePrint(id: string, settings?: unknown): Promise<void> {
+  const options = settings === undefined ? { silent: false } : printOptions(jobSettings(settings, (await printerNames()).map((p) => p.name)));
   const job = jobs.get(id);
   if (!job) throw new Error('That print job has ended.');
   try {
@@ -93,7 +125,7 @@ export async function finishImagePrint(id: string): Promise<void> {
     const win = new BrowserWindow({ show: false, webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, javascript: false } });
     try {
       await win.loadFile(file);
-      await printContents(win);
+      await printContents(win, options);
     } finally {
       if (!win.isDestroyed()) win.destroy();
     }
@@ -114,9 +146,9 @@ async function endJob(id: string) {
   await fs.rm(job.dir, { recursive: true, force: true }).catch(() => undefined);
 }
 
-function printContents(win: BrowserWindow): Promise<void> {
+function printContents(win: BrowserWindow, options: WebContentsPrintOptions = { silent: false }): Promise<void> {
   return new Promise((resolve, reject) => {
-    win.webContents.print({ silent: false }, (success, reason) => {
+    win.webContents.print(options, (success, reason) => {
       if (success || /cancel/i.test(reason ?? '')) resolve();
       else reject(new Error(reason || 'Print failed'));
     });

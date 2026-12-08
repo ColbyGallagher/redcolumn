@@ -26,7 +26,7 @@ import { RevuSettings, revuSettingsRoot } from './revuSettings';
 import { revealFileByToken } from './reveal';
 import { pkiRequest } from './pki';
 import { TokenClient } from './token-ipc';
-import { addImagePage, beginImagePrint, cancelImagePrint, finishImagePrint, printBytes } from './print';
+import { addImagePage, beginImagePrint, cancelImagePrint, finishImagePrint, listPrinters, printBytes, printerProperties } from './print';
 import { registerAppProtocol } from './protocol';
 import { harden, installMenu, installPermissions } from './security';
 import { DesktopServers } from './servers';
@@ -161,9 +161,14 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     if (typeof job !== 'string' || !(bytes instanceof Uint8Array) || typeof type !== 'string' || typeof width !== 'number' || typeof height !== 'number') throw new Error('That page cannot be printed.');
     return addImagePage(job, bytes, type, width, height);
   });
-  handle('print:finish', (job) => {
+  handle('print:finish', (job, settings) => {
     if (typeof job !== 'string') throw new Error('That print job has ended.');
-    return finishImagePrint(job);
+    return finishImagePrint(job, settings);
+  });
+  handle('print:printers', () => listPrinters());
+  handle('print:properties', (name) => {
+    if (typeof name !== 'string') throw new Error('That printer is not available.');
+    return printerProperties(name);
   });
   handle('print:cancel', (job) => {
     if (typeof job === 'string') return cancelImagePrint(job);

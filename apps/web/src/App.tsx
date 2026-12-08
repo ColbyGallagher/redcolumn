@@ -841,29 +841,6 @@ function pairsFor(
   return pairPages(labels(o), labels(n), pairing.kind === 'sheet');
 }
 
-/** A JPEG picture made grey, or black and white, through a canvas. */
-async function recolourJpeg(jpeg: Uint8Array, mode: 'grayscale' | 'black'): Promise<Uint8Array | null> {
-  try {
-    const bitmap = await createImageBitmap(new Blob([jpeg as BlobPart], { type: 'image/jpeg' }));
-    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-    const ctx = canvas.getContext('2d')!;
-    ctx.drawImage(bitmap, 0, 0);
-    bitmap.close();
-    const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const d = img.data;
-    for (let i = 0; i < d.length; i += 4) {
-      let v = 0.299 * d[i]! + 0.587 * d[i + 1]! + 0.114 * d[i + 2]!;
-      if (mode === 'black') v = v > 242 ? 255 : 0;
-      d[i] = d[i + 1] = d[i + 2] = v;
-    }
-    ctx.putImageData(img, 0, 0);
-    const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.9 });
-    return new Uint8Array(await blob.arrayBuffer());
-  } catch {
-    return null;
-  }
-}
-
 async function recompressJpeg(jpeg: Uint8Array, quality: number): Promise<Uint8Array | null> {
   try {
     const bitmap = await createImageBitmap(new Blob([jpeg as BlobPart], { type: 'image/jpeg' }));
@@ -1501,6 +1478,16 @@ export function App() {
   const [activePane, setActivePane] = useState<'a' | 'b'>('a');
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [printOpen, setPrintOpen] = useState(false);
+  /** The tools Print's Select window is being dragged with; the Print window hides until it is done. */
+  const [printPicking, setPrintPicking] = useState<MarkupTools | null>(null);
+  const [printWindow, setPrintWindow] = useState<{ pane: Pane; pageIndex: number; rect: { x: number; y: number; w: number; h: number } } | null>(null);
+  // Dragging the box, Esc or another tool all end the pick.
+  useEffect(() => {
+    const stop = printPicking?.subscribe(() => {
+      if (printPicking.getState().tool !== 'printWindow') setPrintPicking(null);
+    });
+    return () => void stop?.();
+  }, [printPicking]);
   const [headerFooter, setHeaderFooter] = useState<{ mode: 'headerFooter' | 'number'; hasExisting: boolean } | null>(null);
   const [processKind, setProcessKind] = useState<ProcessKind | null>(null);
   /** OCR dialog, with the pages that have no text. */
@@ -1865,6 +1852,7 @@ export function App() {
       onOpenAttachment: openAttachment,
       onEditLabel: (id) => editLabelRef.current(pane, id),
       onSnapshot: (pageIndex, rect) => snapshotRef.current(pane, pageIndex, rect),
+      onPrintWindow: (pageIndex, rect) => setPrintWindow({ pane, pageIndex, rect }),
       onSnapshotPolygon: (pageIndex, points) => snapshotRef.current(pane, pageIndex, polygonBox(points), true, points),
       onCutContent: (pageIndex, rect, points) => {
         // The copy is made before the content is erased.
@@ -3679,7 +3667,7 @@ export function App() {
           return msg('Reduced from {mb} to {mb2}{value}.', { mb: mb(before), mb2: mb(bytes.length), value: images ? ' ' + msg('({images, plural, one {# picture} other {# pictures}} recompressed)', { images }) : '' });
         }
         case 'colour': {
-          const bytes = await p.recolourPages(await readFile(cur.file.hash), spec.pages, spec.mode, recolourJpeg, (done, total, phase) => {
+          const bytes = await p.recolourPages(await readFile(cur.file.hash), spec.pages, spec.mode, p.recolourJpeg, (done, total, phase) => {
             stopped();
             progress(done, total, phase === 'pages' ? `Page ${spec.pages[done]! + 1} (${done + 1} of ${total})` : msg('Picture {number} of {total}', { number: done + 1, total }));
           });
@@ -12740,17 +12728,30 @@ export function App() {
       )}
       {printOpen && activeOpen && (
         <PrintDialog
-          pageCount={activeOpen.doc.pages.length}
+          pages={activeOpen.doc.pages}
           currentPage={pageIndex}
-          onCancel={() => setPrintOpen(false)}
-          filtering={!!listKept}
-          onPrint={async (content, pages, options) => {
-            const { printablePdf, printPdfBytes } = await import('./documents/printPdf');
-            // Markups the list's filter leaves out print faint, if asked.
-            const markups = options.dimFiltered && listKept ? activeOpen.store.all().map((m) => (listKept.has(m.id) ? m : { ...m, style: { ...m.style, opacity: m.style.opacity * 0.25 } })) : undefined;
-            const source = content === 'document' ? await readFile(activeOpen.file.hash) : await annotatedBytes(activeOpen, markups ? { markups } : {});
-            printPdfBytes(await printablePdf(source, content, pages, { ...options, thinLines: settings.get().thinLines }));
+          onClose={() => {
+            printPicking?.setTool('select');
             setPrintOpen(false);
+            setPrintWindow(null);
+          }}
+          key={activeOpen.file.hash}
+          hidden={!!printPicking}
+          view={(paneB ? ctlB : ctl)?.viewer.visibleRect(pageIndex) ?? null}
+          selection={printWindow && printWindow.pane === (paneB && (openB || modelB) ? 'b' : 'a') ? printWindow : null}
+          onSelectWindow={() => {
+            if (!activeTools) return;
+            setPrintWindow(null);
+            activeTools.setTool('printWindow');
+            setPrintPicking(activeTools);
+          }}
+          filtering={!!listKept}
+          thinLines={settings.get().thinLines}
+          source={async (content, dimFiltered) => {
+            if (content === 'document') return readFile(activeOpen.file.hash);
+            // Markups the list's filter leaves out print faint, if asked.
+            const markups = dimFiltered && listKept ? activeOpen.store.all().map((m) => (listKept.has(m.id) ? m : { ...m, style: { ...m.style, opacity: m.style.opacity * 0.25 } })) : undefined;
+            return annotatedBytes(activeOpen, markups ? { markups } : {});
           }}
         />
       )}

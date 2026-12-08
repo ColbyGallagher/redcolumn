@@ -3,17 +3,29 @@
 1. Choose {{File > Print…}} (or press [[Ctrl+P]]).
 
    ![The Print window](img/print-dialog.png)
-2. Choose what to **Print**:
-   - **Document and markups** — the drawing with your markups.
-   - **Document only** — the drawing without markups.
-   - **Markups only** — just the markups, on blank paper.
-3. Choose the **Pages**: all, the current page, or a list like `1-3, 7`.
-4. Options:
-   - **Reverse order** — prints the last page first.
-   - **Tile large pages onto** *Letter/A4…* **paper** — prints a big sheet in pieces you can tape together, at full size.
-5. Click **Print…**.
-6. Your computer's print window opens. Choose the printer, paper size, copies, scaling and orientation there, and print.
 
-> **Tip:** To print to scale, choose **Actual size** (or 100%) in the computer's print window, on paper the same size as the drawing.
+   The preview on the left shows each sheet of paper as it will print. Use the arrows under it to look through the sheets.
+2. In the desktop app, choose the printer and the number of **Copies**. **Properties…** (Windows) opens the printer's own settings, such as tray and two-sided printing.
+3. Choose the **Pages**. **Reverse order** prints the last page first.
+   - All pages, the current page, or a list like `1-3, 7`.
+   - **Current view** — the part of the page on screen.
+   - **Selected window** — click **Select window**, then drag a box on the page. [[Esc]] goes back without one.
+4. Choose the **Paper size** (A4 unless you change it), **Portrait** or **Landscape**, and the **Rotation**. **Automatic** turns each page to suit the paper.
+5. Choose the **Page scaling**:
+   - **Fit to paper** — each page as large as the paper allows.
+   - **Custom scale** — a percentage of full size.
+   - **Multiple pages per sheet** — 2 to 16 pages on each sheet, with their arrangement and order.
+   - **Tile large pages** — a big sheet printed at full size in pieces you can tape together.
+6. Choose the content:
+   - **Print** — the document and markups, the document only, or the markups only.
+   - **Dim page content** — fades the drawing so the markups stand out.
+   - **Print in greyscale**.
+7. Click **Print** in the desktop app, which sends the sheets to the printer. In a browser, click **Print…**: your browser's print window opens, where you choose the printer and number of copies.
+
+> **Tip:** To print to scale, choose **Custom scale** at 100% on paper the same size as the drawing, and, in a browser, **Actual size** (or 100%) in its print window.
+
+## Presets
+
+Set the window up, click **Save as preset…** and give it a name. Choose it from **Preset** next time. A preset keeps everything except which pages to print.
 
 To print many files, use [Bulk Print](#batch-summary-print).
