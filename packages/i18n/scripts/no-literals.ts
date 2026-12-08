@@ -16,7 +16,8 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
+import * as ts from 'typescript/unstable/ast';
+import { parseSource } from './parse-source.ts';
 
 export interface AllowlistFileEntry {
   glob: string;
@@ -190,7 +191,7 @@ function isSetterName(name: string): boolean {
   return SETTER_EXACT.has(name) || SETTER_PATTERN.test(name);
 }
 
-function callName(expr: ts.LeftHandSideExpression): string | undefined {
+function callName(expr: ts.Expression): string | undefined {
   if (ts.isIdentifier(expr)) return expr.text;
   if (ts.isPropertyAccessExpression(expr)) return expr.name.text;
   return undefined;
@@ -275,7 +276,7 @@ function resolveLocalObjectInitializer(ident: ts.Identifier): ts.ObjectLiteralEx
 }
 
 export function checkSource(ref: string, text: string, allowStrings: ReadonlySet<string> = new Set()): Violation[] {
-  const source = ts.createSourceFile(ref, text, ts.ScriptTarget.Latest, true, ref.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const source = parseSource(ref, text);
   const lines = text.split(/\r?\n/);
   const violations: Violation[] = [];
   const checkedDialogOpts = new WeakSet<ts.ObjectLiteralExpression>();
@@ -368,7 +369,7 @@ export function checkSource(ref: string, text: string, allowStrings: ReadonlySet
       }
     }
 
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
 
   visit(source);
