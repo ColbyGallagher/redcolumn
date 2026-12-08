@@ -35,6 +35,7 @@ export function toolHint(tool: Tool): string | null {
     case 'cropImage':
     case 'formField':
     case 'stitchRegion':
+    case 'printWindow':
       return msg('Drag a box over the area · Esc cancels');
   }
   if (!(tool in TYPE_INFO)) return null;
