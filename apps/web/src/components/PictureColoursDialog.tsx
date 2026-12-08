@@ -40,6 +40,9 @@ export function PictureColoursDialog({ source, onApply, onCancel }: Props) {
   const [colours, setColours] = useState<string[] | null>(null);
   /** What each colour becomes: a colour, or null for see-through. */
   const [next, setNext] = useState<Record<string, string | null>>({});
+  const [seeThrough, setSeeThrough] = useState(false);
+  /** The colour for the see-through parts, or null to leave them see-through. */
+  const [background, setBackground] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const before = useRef<HTMLCanvasElement>(null);
@@ -53,6 +56,7 @@ export function PictureColoursDialog({ source, onApply, onCancel }: Props) {
         const found = dominantColours(pixels.data).map((c) => c.hex);
         setBase(pixels);
         setColours(found);
+        setSeeThrough(pixels.data.some((v, i) => i % 4 === 3 && v < 255));
         setNext(Object.fromEntries(found.map((c) => [c, c])));
       },
       (err) => live && setError(err instanceof Error ? err.message : String(err)),
@@ -62,7 +66,7 @@ export function PictureColoursDialog({ source, onApply, onCancel }: Props) {
     };
   }, [source]);
 
-  const mode = pictureColoursMode(colours ?? [], next);
+  const mode = pictureColoursMode(colours ?? [], next, background);
 
   useEffect(() => {
     if (!base) return;
@@ -106,7 +110,25 @@ export function PictureColoursDialog({ source, onApply, onCancel }: Props) {
         </div>
         <div className="form-grid change-colours">
           {!colours && !error && <p>{msg('Finding the picture\'s colours…')}</p>}
-          {colours && !colours.length && <p>{msg('The picture has no colours to change.')}</p>}
+          {colours && !colours.length && !seeThrough && <p>{msg('The picture has no colours to change.')}</p>}
+          {seeThrough && (
+            <div className="change-colour-row">
+              <span className="swatch see-through" title={msg('See-through')} />
+              <span className="change-colour-arrow" aria-hidden="true">
+                →
+              </span>
+              <input
+                type="color"
+                aria-label={msg('New colour for the see-through parts')}
+                value={background ?? '#ffffff'}
+                disabled={background === null}
+                onChange={(e) => setBackground(e.target.value)}
+              />
+              <label className="check">
+                {keyed(msgParts('{input}Fill see-through parts', { input: <input type="checkbox" checked={background !== null} onChange={(e) => setBackground(e.target.checked ? '#ffffff' : null)} /> }))}
+              </label>
+            </div>
+          )}
           {colours?.map((c, i) => {
             const to = next[c];
             return (
