@@ -159,19 +159,19 @@ type CadSession = { tool: CadTool; pageIndex: number; picks: CadPick[]; hover: P
  * markups inside a free-form outline; `painter` (Format Painter) copies one markup's look onto
  * the markups clicked next.
  */
-export type Tool = 'select' | MarkupType | 'calibrate' | 'labelRegion' | 'lasso' | 'painter' | 'cloudPlus' | 'eraser' | 'offset' | 'cutout' | 'viewport' | 'dynamicFill' | 'pickLine' | 'visualSearch' | 'cropArea' | 'cropImage' | 'eraseContent' | 'selectText' | 'editText' | 'formField' | 'pan' | 'zoomBox' | 'dynamicZoom' | 'snapshot' | 'cutContent' | 'scaleLength' | 'matchLine' | 'stitchRegion' | 'stitchPolygon' | 'stitchMove' | 'portalPolygon' | CadTool;
+export type Tool = 'select' | MarkupType | 'calibrate' | 'labelRegion' | 'lasso' | 'painter' | 'cloudPlus' | 'eraser' | 'offset' | 'cutout' | 'viewport' | 'dynamicFill' | 'pickLine' | 'visualSearch' | 'cropArea' | 'cropImage' | 'eraseContent' | 'selectText' | 'editText' | 'formField' | 'pan' | 'zoomBox' | 'dynamicZoom' | 'snapshot' | 'cutContent' | 'scaleLength' | 'matchLine' | 'stitchRegion' | 'stitchPolygon' | 'stitchMove' | 'portalPolygon' | 'printWindow' | CadTool;
 
 /** Tools that draw a markup (not select, calibrate, a label region, lasso or format painter). */
 export const isMarkupTool = (t: Tool): t is MarkupType => !OTHER_TOOLS.has(t) && !isCadTool(t);
 
 /** Tools that do not draw a markup, apart from the CAD tools (their names: `otherToolName`). */
 export type OtherTool = Exclude<Tool, MarkupType | CadTool>;
-const OTHER_TOOLS: ReadonlySet<string> = new Set(Object.keys({ select: true, calibrate: true, labelRegion: true, lasso: true, painter: true, cloudPlus: true, eraser: true, offset: true, cutout: true, viewport: true, dynamicFill: true, pickLine: true, visualSearch: true, cropArea: true, cropImage: true, eraseContent: true, selectText: true, editText: true, formField: true, snapshot: true, cutContent: true, scaleLength: true, matchLine: true, stitchRegion: true, stitchPolygon: true, portalPolygon: true, stitchMove: true, pan: true, zoomBox: true, dynamicZoom: true } satisfies Record<OtherTool, true>));
+const OTHER_TOOLS: ReadonlySet<string> = new Set(Object.keys({ select: true, calibrate: true, labelRegion: true, lasso: true, painter: true, cloudPlus: true, eraser: true, offset: true, cutout: true, viewport: true, dynamicFill: true, pickLine: true, visualSearch: true, cropArea: true, cropImage: true, eraseContent: true, selectText: true, editText: true, formField: true, snapshot: true, cutContent: true, scaleLength: true, matchLine: true, stitchRegion: true, stitchPolygon: true, portalPolygon: true, stitchMove: true, pan: true, zoomBox: true, dynamicZoom: true, printWindow: true } satisfies Record<OtherTool, true>));
 
 /** Region tools that also take a polygon: press-and-drag is a box, clicking corners outlines a polygon. Only Snapshot's box snaps; the corners of an outline snap for all. */
 const POLYGON_REGION_TOOLS: ReadonlySet<Tool> = new Set<Tool>(['snapshot', 'eraseContent', 'cutContent']);
 /** Tools that pick out an area of the page (drawn as a plain box, snapped only for Snapshot). */
-const REGION_TOOLS: ReadonlySet<Tool> = new Set<Tool>(['labelRegion', 'viewport', 'visualSearch', 'cropArea', 'cropImage', 'eraseContent', 'formField', 'snapshot', 'cutContent', 'stitchRegion']);
+const REGION_TOOLS: ReadonlySet<Tool> = new Set<Tool>(['labelRegion', 'viewport', 'visualSearch', 'cropArea', 'cropImage', 'eraseContent', 'formField', 'snapshot', 'cutContent', 'stitchRegion', 'printWindow']);
 
 /** A portal (Experimental) as outlined on its linked pages. */
 export interface PortalGuide {
@@ -601,6 +601,8 @@ export interface MarkupToolsOptions {
   onCutContent?: (pageIndex: number, rect: PageRect, points?: Point[]) => void;
   /** The user drew the area to copy as a picture (the `snapshot` tool). */
   onSnapshot?: (pageIndex: number, rect: PageRect) => void;
+  /** The user dragged out the area to print (File › Print, Select window). */
+  onPrintWindow?: (pageIndex: number, rect: PageRect) => void;
   /** The user outlined the area to copy as a picture, corner by corner (the `snapshot` tool, clicking point by point). */
   onSnapshotPolygon?: (pageIndex: number, points: Point[]) => void;
   /** The Stamp tool was chosen without a stamp: the one to use (e.g. the last used). */
@@ -5142,6 +5144,9 @@ export class MarkupTools implements ViewerOverlay {
         this.setState({ tool: 'select' });
       } else if (this.state.tool === 'snapshot') {
         this.options.onSnapshot?.(m.pageIndex, b);
+        this.setState({ tool: 'select' });
+      } else if (this.state.tool === 'printWindow') {
+        this.options.onPrintWindow?.(m.pageIndex, b);
         this.setState({ tool: 'select' });
       } else if (this.state.tool === 'stitchRegion') {
         // The tool stays on, for the next sheet.

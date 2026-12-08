@@ -1,13 +1,21 @@
 import { msg } from '@nb/i18n';
-import { useCallback, useMemo, useRef, useState } from 'react';
-import { arrangements, DEFAULT_SETUP, defaultColumns, layoutSheets, PAPER_SIZES, PER_SHEET, type PrintSetup, type PrintSource, type Scaling, type Sheet } from '../documents/printLayout';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { arrangements, DEFAULT_SETUP, defaultColumns, layoutSheets, PAPER_SIZES, PER_SHEET, type PrintSetup, type PrintSource, type Rect, type Scaling, type Sheet } from '../documents/printLayout';
 import { parsePageRange, printPdfBytes, sheetsPdf } from '../documents/printPdf';
+import { settings, useSettings } from '../settings/settings';
 import { PrintPreview } from './PrintPreview';
 
 interface Props {
   /** Page sizes in points, as shown. */
   pages: readonly { width: number; height: number }[];
   currentPage: number;
+  /** The part of the current page on screen. */
+  view: Rect | null;
+  /** The box dragged out with Select window. */
+  selection: { pageIndex: number; rect: Rect } | null;
+  onSelectWindow: () => void;
+  /** Out of the way while the box is dragged. */
+  hidden?: boolean;
   /** The file to print from: with the markups written in, or as it is for the document alone. */
   source: (content: PrintSetup['content'], dimFiltered: boolean) => Promise<Uint8Array | ArrayBuffer>;
   thinLines: boolean;
@@ -16,7 +24,7 @@ interface Props {
   onClose: () => void;
 }
 
-type Which = 'all' | 'current' | 'range';
+type Which = 'all' | 'current' | 'view' | 'window' | 'range';
 
 const ROTATIONS = ['auto', 0, 90, 180, 270] as const;
 
@@ -24,7 +32,7 @@ const ROTATIONS = ['auto', 0, 90, 180, 270] as const;
  * File › Print: what goes on which paper, with a preview of each sheet. The browser's print dialog
  * opens next, for the printer and the number of copies.
  */
-export function PrintDialog({ pages, currentPage, source, thinLines, filtering = false, onClose }: Props) {
+export function PrintDialog({ pages, currentPage, view, selection, onSelectWindow, hidden = false, source, thinLines, filtering = false, onClose }: Props) {
   const [setup, setSetup] = useState<PrintSetup>(DEFAULT_SETUP);
   const [which, setWhich] = useState<Which>('all');
   const [range, setRange] = useState(`${currentPage + 1}`);
@@ -32,17 +40,44 @@ export function PrintDialog({ pages, currentPage, source, thinLines, filtering =
   const [shown, setShown] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const set = (patch: Partial<PrintSetup>) => setSetup((s) => ({ ...s, ...patch }));
+  const [preset, setPreset] = useState('');
+  /** The name being typed for a new preset, or null. */
+  const [naming, setNaming] = useState<string | null>(null);
+  const { printPresets: presets } = useSettings();
+  const set = (patch: Partial<PrintSetup>) => {
+    setPreset('');
+    setSetup((s) => ({ ...s, ...patch }));
+  };
+  const applyPreset = (name: string) => {
+    const found = presets.find((p) => p.name === name);
+    setPreset(found ? name : '');
+    if (found) setSetup({ ...DEFAULT_SETUP, ...found.setup });
+  };
+  const savePreset = () => {
+    const name = naming?.trim();
+    if (!name) return;
+    settings.set({ printPresets: [...presets.filter((p) => p.name !== name), { name, setup }] });
+    setPreset(name);
+    setNaming(null);
+  };
+  useEffect(() => {
+    if (selection) setWhich('window');
+  }, [selection]);
 
   const pageCount = pages.length;
   const chosen = useMemo(
-    () => (which === 'all' ? parsePageRange('', pageCount) : which === 'current' ? [currentPage] : parsePageRange(range, pageCount)),
+    () => (which === 'all' ? parsePageRange('', pageCount) : which === 'range' ? parsePageRange(range, pageCount) : [currentPage]),
     [which, range, currentPage, pageCount],
   );
+  // The part of a page to print, for the choices that take one.
+  const part = which === 'view' ? view && { page: currentPage, rect: view } : which === 'window' ? selection && { page: selection.pageIndex, rect: selection.rect } : undefined;
+  const partKey = JSON.stringify(part ?? null);
   const sheets = useMemo(() => {
-    const sources: PrintSource[] = (chosen ?? []).map((page) => ({ page, rect: { x: 0, y: 0, w: pages[page]!.width, h: pages[page]!.height } }));
+    const cut = JSON.parse(partKey) as PrintSource | null;
+    const whole = (page: number): PrintSource => ({ page, rect: { x: 0, y: 0, w: pages[page]!.width, h: pages[page]!.height } });
+    const sources = which === 'view' || which === 'window' ? (cut ? [cut] : []) : (chosen ?? []).map(whole);
     return layoutSheets(sources, setup);
-  }, [chosen, pages, setup]);
+  }, [which, partKey, chosen, pages, setup]);
   const index = Math.min(shown, Math.max(0, sheets.length - 1));
 
   // Writing the markups into the file is the slow part, so it happens once for each choice.
@@ -81,7 +116,7 @@ export function PrintDialog({ pages, currentPage, source, thinLines, filtering =
   );
 
   return (
-    <div className="modal-backdrop" onMouseDown={onClose}>
+    <div className="modal-backdrop" style={hidden ? { display: 'none' } : undefined} onMouseDown={onClose}>
       <form
         className="modal print-dialog"
         role="dialog"
@@ -124,9 +159,70 @@ export function PrintDialog({ pages, currentPage, source, thinLines, filtering =
 
           <div className="print-settings">
             <fieldset>
+              <legend>{msg('Preset')}</legend>
+              <div className="row">
+                <select value={preset} aria-label={msg('Preset')} onChange={(e) => applyPreset(e.target.value)}>
+                  <option value="">{msg('Custom')}</option>
+                  {presets.map((p) => (
+                    <option key={p.name} value={p.name}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+                {preset && (
+                  <button
+                    type="button"
+                    className="btn small"
+                    onClick={() => {
+                      settings.set({ printPresets: presets.filter((p) => p.name !== preset) });
+                      setPreset('');
+                    }}
+                  >
+                    {msg('Delete preset')}
+                  </button>
+                )}
+              </div>
+              {naming === null ? (
+                <div className="row">
+                  <button type="button" className="btn small" onClick={() => setNaming(preset)}>
+                    {msg('Save as preset…')}
+                  </button>
+                </div>
+              ) : (
+                <div className="row">
+                  <input
+                    type="text"
+                    autoFocus
+                    value={naming}
+                    aria-label={msg('Preset name')}
+                    placeholder={msg('Preset name')}
+                    onChange={(e) => setNaming(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Enter') return;
+                      // Enter names the preset; it must not print.
+                      e.preventDefault();
+                      savePreset();
+                    }}
+                  />
+                  <button type="button" className="btn small" disabled={!naming.trim()} onClick={savePreset}>
+                    {msg('Save')}
+                  </button>
+                </div>
+              )}
+            </fieldset>
+
+            <fieldset>
               <legend>{msg('Pages')}</legend>
               {radio('all', msg('All {pageCount} pages', { pageCount }))}
               {radio('current', msg('Current page ({page})', { page: currentPage + 1 }))}
+              {radio('view', msg('Current view'))}
+              <div className="row">
+                {radio('window', msg('Selected window'))}
+                <button type="button" className="btn small" onClick={onSelectWindow}>
+                  {msg('Select window')}
+                </button>
+              </div>
+              {which === 'window' && !selection && <p className="print-hint">{msg('Choose Select window, then drag a box on the page.')}</p>}
               <div className="row">
                 {radio('range', msg('Pages'))}
                 <input type="text" value={range} aria-label={msg('Page range')} placeholder="e.g. 1-3, 5" onFocus={() => setWhich('range')} onChange={(e) => setRange(e.target.value)} />

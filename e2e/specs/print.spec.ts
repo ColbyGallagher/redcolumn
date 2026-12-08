@@ -38,3 +38,38 @@ test('pages per sheet, ranges and content choices change what prints', async ({ 
   await d.getByRole('button', { name: 'Print…' }).click();
   await expect.poll(() => app.printed(), { timeout: 30_000 }).toEqual([{ pages: 1 }]);
 });
+
+test('Select window hides the dialog and prints the box dragged out', async ({ app }) => {
+  const d = dialog(app);
+  await d.getByRole('button', { name: 'Select window' }).click();
+  await expect(d).toBeHidden();
+  await app.drag([300, 200], [600, 400]);
+  await expect(d).toBeVisible();
+  await expect(d.getByRole('radio', { name: 'Selected window' })).toBeChecked();
+  await expect(sheetCount(app)).toHaveText('Sheet 1 of 1');
+  await d.getByRole('button', { name: 'Print…' }).click();
+  await expect.poll(() => app.printed(), { timeout: 30_000 }).toEqual([{ pages: 1 }]);
+});
+
+test('Esc leaves Select window, and Current view prints one sheet', async ({ app }) => {
+  const d = dialog(app);
+  await d.getByRole('button', { name: 'Select window' }).click();
+  await expect(d).toBeHidden();
+  await app.page.keyboard.press('Escape');
+  await expect(d).toBeVisible();
+  await d.getByRole('radio', { name: 'Current view' }).check();
+  await expect(sheetCount(app)).toHaveText('Sheet 1 of 1');
+});
+
+test('a saved preset brings its settings back', async ({ app }) => {
+  const d = dialog(app);
+  await d.getByLabel('Paper size').selectOption('A3');
+  await d.getByRole('button', { name: 'Save as preset…' }).click();
+  await d.getByLabel('Preset name').fill('Site set');
+  await d.getByLabel('Preset name').press('Enter');
+  await d.getByRole('button', { name: 'Cancel' }).click();
+  await app.cmd('file.print');
+  await expect(d.getByLabel('Paper size')).toHaveValue('A4');
+  await d.getByRole('combobox', { name: 'Preset' }).selectOption('Site set');
+  await expect(d.getByLabel('Paper size')).toHaveValue('A3');
+});

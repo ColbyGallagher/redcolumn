@@ -1478,6 +1478,16 @@ export function App() {
   const [activePane, setActivePane] = useState<'a' | 'b'>('a');
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [printOpen, setPrintOpen] = useState(false);
+  /** The tools Print's Select window is being dragged with; the Print window hides until it is done. */
+  const [printPicking, setPrintPicking] = useState<MarkupTools | null>(null);
+  const [printWindow, setPrintWindow] = useState<{ pane: Pane; pageIndex: number; rect: { x: number; y: number; w: number; h: number } } | null>(null);
+  // Dragging the box, Esc or another tool all end the pick.
+  useEffect(() => {
+    const stop = printPicking?.subscribe(() => {
+      if (printPicking.getState().tool !== 'printWindow') setPrintPicking(null);
+    });
+    return () => void stop?.();
+  }, [printPicking]);
   const [headerFooter, setHeaderFooter] = useState<{ mode: 'headerFooter' | 'number'; hasExisting: boolean } | null>(null);
   const [processKind, setProcessKind] = useState<ProcessKind | null>(null);
   /** OCR dialog, with the pages that have no text. */
@@ -1842,6 +1852,7 @@ export function App() {
       onOpenAttachment: openAttachment,
       onEditLabel: (id) => editLabelRef.current(pane, id),
       onSnapshot: (pageIndex, rect) => snapshotRef.current(pane, pageIndex, rect),
+      onPrintWindow: (pageIndex, rect) => setPrintWindow({ pane, pageIndex, rect }),
       onSnapshotPolygon: (pageIndex, points) => snapshotRef.current(pane, pageIndex, polygonBox(points), true, points),
       onCutContent: (pageIndex, rect, points) => {
         // The copy is made before the content is erased.
@@ -12719,7 +12730,21 @@ export function App() {
         <PrintDialog
           pages={activeOpen.doc.pages}
           currentPage={pageIndex}
-          onClose={() => setPrintOpen(false)}
+          onClose={() => {
+            printPicking?.setTool('select');
+            setPrintOpen(false);
+            setPrintWindow(null);
+          }}
+          key={activeOpen.file.hash}
+          hidden={!!printPicking}
+          view={(paneB ? ctlB : ctl)?.viewer.visibleRect(pageIndex) ?? null}
+          selection={printWindow && printWindow.pane === (paneB && (openB || modelB) ? 'b' : 'a') ? printWindow : null}
+          onSelectWindow={() => {
+            if (!activeTools) return;
+            setPrintWindow(null);
+            activeTools.setTool('printWindow');
+            setPrintPicking(activeTools);
+          }}
           filtering={!!listKept}
           thinLines={settings.get().thinLines}
           source={async (content, dimFiltered) => {
