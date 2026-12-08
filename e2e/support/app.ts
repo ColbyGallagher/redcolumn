@@ -18,6 +18,8 @@ export interface App extends Driver {
   saved(): Promise<Saved[]>;
   /** Print jobs the app has sent, oldest first, with their page counts. Nothing reaches a printer. */
   printed(): Promise<{ pages: number }[]>;
+  /** Desktop only: what the last print asked of the printer. */
+  printSettings(): Promise<unknown>;
   /** Desktop only: the next native Open dialog picks this file (the web build uses a file chooser instead). */
   answerOpenDialog(file: string): Promise<void>;
   /** Desktop only: how many app windows are open (0 in the web build). */
@@ -170,10 +172,13 @@ export const test = base.extend<{ app: App; settings: Record<string, unknown>; t
         // Printing answers itself too: the print channels (apps/desktop/src/main.ts) would send the
         // PDF to the system's printer or open a print dialog. Each job is kept with its page count.
         await electronApp.evaluate(({ ipcMain }) => {
-          const jobs: { pdf?: Uint8Array; pages: number; done: boolean }[] = [];
-          const pending = new Map<string, { pages: number; done: boolean }>();
+          const jobs: { pdf?: Uint8Array; pages: number; done: boolean; settings?: unknown }[] = [];
+          const pending = new Map<string, { pages: number; done: boolean; settings?: unknown }>();
           Object.assign(globalThis, { __e2ePrinted: jobs });
-          for (const c of ['print:pdf', 'print:begin', 'print:page', 'print:finish', 'print:cancel']) ipcMain.removeHandler(c);
+          for (const c of ['print:pdf', 'print:begin', 'print:page', 'print:finish', 'print:cancel', 'print:printers', 'print:properties']) ipcMain.removeHandler(c);
+          // Two printers that do not exist, so no test depends on the machine's own.
+          ipcMain.handle('print:printers', () => ({ printers: [{ name: 'e2e-a', displayName: 'E2E Printer A' }, { name: 'e2e-b', displayName: 'E2E Printer B' }], defaultName: 'e2e-b', properties: false }));
+          ipcMain.handle('print:properties', () => undefined);
           ipcMain.handle('print:pdf', (_e, bytes: Uint8Array) => void jobs.push({ pdf: bytes, pages: 0, done: true }));
           ipcMain.handle('print:begin', () => {
             const id = `e2e-${pending.size + 1}`;
@@ -183,7 +188,7 @@ export const test = base.extend<{ app: App; settings: Record<string, unknown>; t
             return id;
           });
           ipcMain.handle('print:page', (_e, id: string) => void (pending.get(id)!.pages += 1));
-          ipcMain.handle('print:finish', (_e, id: string) => void (pending.get(id)!.done = true));
+          ipcMain.handle('print:finish', (_e, id: string, settings?: unknown) => void Object.assign(pending.get(id)!, { done: true, settings }));
           ipcMain.handle('print:cancel', (_e, id: string) => void jobs.splice(jobs.indexOf(pending.get(id)!), 1));
         });
         const printed = async () => {
@@ -196,7 +201,8 @@ export const test = base.extend<{ app: App; settings: Record<string, unknown>; t
         await win.reload();
         await win.waitForSelector('.menubar', { timeout: 30_000 });
         await win.waitForFunction(() => !!window.__nb?.commands);
-        await use({ kind: 'desktop', errors, saved, printed, answerOpenDialog, windowCount, secondWindow, ...driver(win) });
+        const printSettings = () => electronApp.evaluate(() => (globalThis as unknown as { __e2ePrinted: { settings?: unknown }[] }).__e2ePrinted.at(-1)?.settings);
+        await use({ kind: 'desktop', errors, saved, printed, printSettings, answerOpenDialog, windowCount, secondWindow, ...driver(win) });
       } finally {
         // app.exit skips the close handlers, so an unsaved document's "Save changes?" prompt
         // never opens and holds the window (close() would wait on it forever).
@@ -227,7 +233,7 @@ export const test = base.extend<{ app: App; settings: Record<string, unknown>; t
     const saved = async () =>
       (await page.evaluate(() => (window as unknown as { __e2eSaved: { name: string; b64: string }[] }).__e2eSaved)).map((f) => ({ name: f.name, bytes: Buffer.from(f.b64, 'base64') }));
     const printed = async () => Promise.all((await page.evaluate(() => (window as unknown as { __e2ePrinted: string[] }).__e2ePrinted)).map(async (b64) => ({ pages: await pdfPageCount(b64) })));
-    await use({ kind: 'web', errors, saved, printed, answerOpenDialog: async () => {}, windowCount: async () => 0, secondWindow: async () => { throw new Error('The web build has one window.'); }, ...driver(page) });
+    await use({ kind: 'web', errors, saved, printed, printSettings: async () => undefined, answerOpenDialog: async () => {}, windowCount: async () => 0, secondWindow: async () => { throw new Error('The web build has one window.'); }, ...driver(page) });
   },
 });
 

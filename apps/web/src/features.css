@@ -3715,6 +3715,79 @@ html.list-dragging * {
 }
 
 /* Print dialog */
+.modal.print-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(940px, calc(100vw - 32px));
+  height: min(720px, calc(100vh - 48px));
+  max-height: none;
+}
+
+.print-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 14px;
+  flex: 1;
+  min-height: 0;
+}
+
+.print-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.print-preview-paper {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: var(--border);
+  border-radius: 6px;
+}
+
+.print-preview-paper canvas {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - 24px);
+  background: #fff;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 35%);
+}
+
+.print-preview-paper[aria-busy='true'] canvas {
+  opacity: 0.5;
+}
+
+.print-preview-paper p {
+  padding: 12px;
+}
+
+.print-pager {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+}
+
+.print-settings {
+  overflow-y: auto;
+}
+
+.print-dialog .row select,
+.print-dialog .row input[type='number'] {
+  margin-inline-start: auto;
+}
+
+@media (max-width: 700px) {
+  .print-columns {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 220px minmax(0, 1fr);
+  }
+}
+
 .print-dialog fieldset {
   display: grid;
   gap: 6px;
@@ -3737,6 +3810,11 @@ html.list-dragging * {
 }
 
 .print-dialog .row input[type='text'] {
+  flex: 1;
+  min-width: 0;
+}
+
+.print-dialog .row select[aria-label] {
   flex: 1;
   min-width: 0;
 }
