@@ -187,7 +187,7 @@ export const COVERAGE: Record<string, Coverage> = {
   'file.newPdf': 'todo',
   'file.open': 'todo',
   'file.preferences': 'todo',
-  'file.print': 'todo',
+  'file.print': { spec: 'print' },
   'file.publish': 'todo',
   'file.registerTemplates': { spec: 'register' },
   'file.revert': 'todo',
