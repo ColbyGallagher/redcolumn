@@ -3641,6 +3641,10 @@ msgid "Select All"
 msgstr "Alles auswählen"
 
 #: apps/web/src/commands/appCommands.ts
+msgid "Select Next Markup Under Pointer"
+msgstr ""
+
+#: apps/web/src/commands/appCommands.ts
 msgid "Select Similar"
 msgstr "Ähnliche auswählen"
 
@@ -22591,8 +22595,8 @@ msgid "Drag a box; it lists the markups on the page."
 msgstr "Ziehen Sie einen Rahmen; er listet die Markierungen auf der Seite auf."
 
 #: apps/web/src/help/toolPreviews.ts
-msgid "Drag a cloud, then type the note that comes with it."
-msgstr "Ziehen Sie eine Wolke und geben Sie dann die zugehörige Notiz ein."
+msgid "Drag a cloud, click where its note goes, then type."
+msgstr ""
 
 #: apps/web/src/help/toolPreviews.ts
 msgid "Drag across the words, then type what replaces them."
@@ -22713,6 +22717,10 @@ msgstr "Legt die Auswahl über alles andere."
 #: apps/web/src/help/toolPreviews.ts
 msgid "Puts the selection under everything else."
 msgstr "Legt die Auswahl unter alles andere."
+
+#: apps/web/src/help/toolPreviews.ts
+msgid "Rest on a printed line and click; press Tab for the whole chain or loop."
+msgstr ""
 
 #: apps/web/src/help/toolPreviews.ts
 msgid "Runs a line, arrow or polyline the other way."

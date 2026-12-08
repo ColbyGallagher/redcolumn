@@ -134,6 +134,7 @@ export const COVERAGE: Record<string, Coverage> = {
   'edit.reverse': { spec: 'modify' },
   'edit.toCloud': { spec: 'modify' },
   'edit.selectSimilar': { spec: 'modify' },
+  'edit.selectNextUnderPointer': { spec: 'selection' },
   'edit.trim': { spec: 'modify' },
   'edit.extend': { spec: 'modify' },
   'edit.break': { spec: 'modify' },
