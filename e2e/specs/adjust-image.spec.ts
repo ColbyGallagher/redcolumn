@@ -164,6 +164,17 @@ test.describe('adjust image', () => {
     const after = await colourStats(app, (await picture(app)).image);
     expect(after.clear, 'the ticked colour half (20 x 20 pixels) is see-through').toBe(400);
     expect(after.coloured).toBe(400);
+
+    // The see-through half can be given a colour again: nothing is see-through afterwards.
+    await app.page.evaluate((id) => window.__nb.tools.select([id]), placed.id);
+    await app.cmd('edit.pictureColours');
+    await dialog.getByLabel('Fill see-through parts').check();
+    await dialog.getByLabel('New colour for the see-through parts').fill('#00ff00');
+    await dialog.getByRole('button', { name: 'Change', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    const filled = await colourStats(app, (await picture(app)).image);
+    expect(filled.clear).toBe(0);
+    expect(filled.coloured, 'the green fill and the half that kept its colour').toBe(800);
     expect(app.errors).toEqual([]);
   });
 

@@ -48,6 +48,22 @@ test('pictureColoursMode keeps null swaps for see-through colours and returns nu
   assert.deepEqual([...d], [255, 255, 255, 0, 0, 0, 0, 255]);
 });
 
+test('a background colour fills the see-through parts and soft edges, not a colour made see-through', () => {
+  // Wholly see-through, black at 20% (a soft edge), solid black, solid red.
+  const d = px(0, 0, 0, 0, 0, 0, 0, 51, 0, 0, 0, 255, 255, 0, 0, 255);
+  const mode = pictureColoursMode(['#000000', '#ff0000'], { '#ff0000': null }, '#ffffff');
+  recolourPixels(d, mode!);
+  // 20% black over white is 255 x 0.8 = 204.
+  assert.deepEqual([...d], [255, 255, 255, 255, 204, 204, 204, 255, 0, 0, 0, 255, 255, 0, 0, 0]);
+});
+
+test('a background colour alone is a change', () => {
+  const mode = pictureColoursMode(['#000000'], {}, '#00ff00');
+  const d = px(9, 9, 9, 0, 0, 0, 0, 255);
+  recolourPixels(d, mode!);
+  assert.deepEqual([...d], [0, 255, 0, 255, 0, 0, 0, 255]);
+});
+
 test('the box round a polygon and its corners in the rendered pixels', () => {
   const poly: [number, number][] = [[100, 100], [300, 120], [250, 300]];
   assert.deepEqual(polygonBox(poly), { x: 100, y: 100, w: 200, h: 200 });
