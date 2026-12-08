@@ -89,7 +89,18 @@ function helpers(page) {
     /** Opens a top menu and, optionally, hovers through submenus. Returns the drop-down locator. */
     async menu(title, ...subs) {
       await page.keyboard.press('Escape');
-      await page.locator('.menubar .menu-title', { hasText: new RegExp(`^${title}$`) }).click();
+      const top = page.locator('.menubar .menu-title', { hasText: new RegExp(`^${title}$`) });
+      if (await top.count()) await top.click();
+      else {
+        // The top bar is one row: File, Edit, View... are submenus of the redcolumn mark's menu.
+        await page.locator('.menubar .brand-mark').click();
+        await page
+          .locator('.brand-drop .menu-sub > .menu-item')
+          .filter({ has: page.locator('.label', { hasText: new RegExp(`^${title}$`) }) })
+          .first()
+          .hover();
+        await page.waitForTimeout(250);
+      }
       for (const s of subs) {
         await page
           .locator('.menu-sub > .menu-item')
@@ -253,7 +264,7 @@ function helpers(page) {
     },
     /** Types into the open text editor and commits it (Ctrl+Enter). */
     async typeText(text) {
-      await page.waitForSelector('textarea.text-editor');
+      await page.waitForSelector('.text-editor[contenteditable]');
       await page.keyboard.type(text);
       await page.keyboard.press('Control+Enter');
       await page.waitForTimeout(250);

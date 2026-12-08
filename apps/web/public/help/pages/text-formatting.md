@@ -4,16 +4,16 @@ These controls work for [Text Box](#tool-text), [Callout](#tool-callout), [Typew
 
 ## On the toolbar
 
-Pick the text tool (or select a text markup). The toolbar shows:
+Pick the text tool (or select a text markup). The **Markup Format** tab shows:
 
-![Text controls on the toolbar](img/toolbar-text.png)
+![Text controls on the Markup Format tab](img/toolbar-text.png)
 
-1. **Box** — untick to show the text with no box at all.
-2. **Border** — untick to keep the box's fill but hide its outline.
-3. **Font** — the typeface: the standard fonts, or any font installed on your computer (see below).
-4. **Size** — the text size in points. Leave it empty (**Auto**) to fit the zoom you are working at.
+1. **Border** — untick to keep the box's fill but hide its outline.
+2. **Font** — the typeface: the standard fonts, or any font installed on your computer (see below).
+3. **Size** — the text size in points. Leave it empty (**Auto**) to fit the zoom you are working at.
+4. **Bold**, **Italic**, **Underline** and **Strikethrough**.
 
-The **colour** swatch sets the box outline. To fill the box, tick **Fill**.
+The **Line** colour sets the box outline. To fill the box, use **Fill**.
 
 ## In the Properties panel
 

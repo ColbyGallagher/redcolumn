@@ -31,17 +31,16 @@ module.exports = async function (h) {
     page.locator('.panel.left button[title$="anticlockwise"]').first(),
     page.locator('.panel.left button[title$=" clockwise"]').first(),
     page.locator('.panel.left button', { hasText: /^Delete$/ }),
-    page.locator('.panel.left button', { hasText: /^Extract$/ }),
+    page.locator('.panel.left button', { hasText: /^Page Label$/ }),
     page.locator('.panel.left button', { hasText: /Insert PDF/ }),
-    { t: page.locator('.panel.left label', { hasText: 'Scale' }).first(), at: 'l' },
-    { t: page.locator('.panel.left label', { hasText: 'Label' }).first(), at: 'l' },
+    { t: page.locator('.panel.left label.field.scale').first(), at: 'l' },
     { t: '.panel.left .thumb-zoom', at: 'l' },
   ]);
   await h.shot('thumbnails-controls', { around: [page.locator('.panel.left button[title$="anticlockwise"]').first(), '.panel.left .thumb-zoom'], pad: 34 });
 
   // Document menu.
   await h.menu('Document');
-  await h.shot('menu-document', { around: ['.menu-drop'], pad: 12 });
+  await h.shot('menu-document', { around: ['.menu-drop', '.menu-flyout'], pad: 12 });
   await h.menu('Document', 'Insert');
   await h.shot('menu-document-insert', { around: ['.menu-drop', '.menu-flyout'], pad: 12 });
   await h.menu('Document', 'Page Labels');
