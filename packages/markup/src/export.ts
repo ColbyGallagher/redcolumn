@@ -1992,6 +1992,9 @@ function writeSpaces(doc: PDFDocument, page: PDFPage, matrix: Matrix, spaces: re
  * callout) leads with the callout and carries the Cloud+ name and PolyText intent, as Bluebeam's does.
  */
 function writeGroups(doc: PDFDocument, made: ReadonlyMap<Markup, { dict: PDFDict; ref: PDFRef }>) {
+  // Bluebeam Revu 20 crashes opening a group listed as text strings; it writes the title as a
+  // plain string and each member as a name holding that member's /NM, and so do we.
+  const groupNesting = (title: string, ids: string[]) => doc.context.obj([PDFString.of(title), ...ids.map((id) => PDFName.of(id))]);
   const groups = new Map<string, Markup[]>();
   for (const m of made.keys()) {
     if (!m.groupId) continue;
@@ -2006,7 +2009,7 @@ function writeGroups(doc: PDFDocument, made: ReadonlyMap<Markup, { dict: PDFDict
     const leader = (cloudPlus ? callout : members[0])!;
     const name = cloudPlus ? 'Cloud+' : 'Group';
     const lead = made.get(leader)!;
-    lead.dict.set(PDFName.of('GroupNesting'), doc.context.obj([PDFHexString.fromText(name), PDFHexString.fromText(`/${leader.id}`), ...members.filter((m) => m !== leader).map((m) => PDFHexString.fromText(`/${m.id}`))]));
+    lead.dict.set(PDFName.of('GroupNesting'), groupNesting(name, [leader, ...members.filter((m) => m !== leader)].map((m) => m.id)));
     for (const m of members) {
       const { dict } = made.get(m)!;
       if (m !== leader) {

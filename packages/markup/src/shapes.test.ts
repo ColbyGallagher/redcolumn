@@ -6,6 +6,7 @@ import { exportWithAnnotations } from './export.ts';
 import { circleBox, hitTest, markupShape, polarPoint, resizedBox, segmentPolar, withSegment } from './geometry.ts';
 import { importAnnotations, type ImportableAnnotation } from './import.ts';
 import { dimensionText, measurementLabel } from './render.ts';
+import { assertValidPdf } from '../test/qpdf.ts';
 import { DEFAULT_STYLES, markupBounds, rotatePoint, rotationCentre, type Markup, type MarkupType, type Point } from './model.ts';
 
 function markup(type: MarkupType, points: Point[], extra: Partial<Markup> = {}): Markup {
@@ -302,10 +303,40 @@ test('a Cloud+ is grouped for Bluebeam: the callout leads, the cloud points at i
   const text = (d: PDFDict, k: string) => d.lookup(PDFName.of(k), PDFString, PDFHexString).decodeText();
   assert.equal(text(cloud, 'Subj'), 'Cloud+');
   assert.equal(text(callout, 'Subj'), 'Cloud+');
-  assert.deepEqual(callout.lookup(PDFName.of('GroupNesting'), PDFArray).asArray().map((e) => (e as PDFHexString).decodeText()), ['Cloud+', '/m1', '/m0']);
+  // As Revu writes a Cloud+: the title as a plain string, then the leader's and the member's /NM as names.
+  assert.equal(callout.get(PDFName.of('GroupNesting'))?.toString(), '[ (Cloud+) /m1 /m0 ]');
   assert.equal(out.context.lookup(cloud.get(PDFName.of('IRT')), PDFDict), callout);
   assert.equal(cloud.get(PDFName.of('RT'))?.toString(), '/Group');
   assert.equal(callout.has(PDFName.of('IRT')), false);
+});
+
+test('a group of three lists its members as names, the first leading, in a valid file', async () => {
+  const doc = await PDFDocument.create();
+  doc.addPage([400, 400]);
+  doc.addPage([400, 400]);
+  const original = await doc.save();
+  // On page 2, where a Cloud+ crashed Revu 20 while its group was listed as text strings.
+  const markups = [
+    markup('rect', [[50, 50], [100, 100]], { groupId: 'g', pageIndex: 1 }),
+    markup('ellipse', [[150, 50], [200, 100]], { groupId: 'g', pageIndex: 1 }),
+    markup('line', [[50, 150], [200, 150]], { groupId: 'g', pageIndex: 1 }),
+  ].map((m, i) => ({ ...m, id: `a-${i}`, createdAt: i }));
+  const bytes = await exportWithAnnotations(original.buffer as ArrayBuffer, markups);
+  assertValidPdf(bytes, 'group of three');
+  const out = await PDFDocument.load(bytes);
+  const [first, second, third] = out.getPage(1).node.lookup(PDFName.of('Annots'), PDFArray).asArray().map((ref) => out.context.lookup(ref, PDFDict)) as [PDFDict, PDFDict, PDFDict];
+  const nesting = first.lookup(PDFName.of('GroupNesting'), PDFArray).asArray();
+  assert.ok(nesting[0] instanceof PDFString, 'the title is a plain string');
+  assert.ok(nesting.slice(1).every((e) => e instanceof PDFName), 'the members are names');
+  // Markups a-0, a-1, a-2: the first (oldest) leads and lists itself first.
+  assert.equal(first.get(PDFName.of('GroupNesting'))?.toString(), '[ (Group) /a-0 /a-1 /a-2 ]');
+  for (const member of [second, third]) {
+    assert.equal(out.context.lookup(member.get(PDFName.of('IRT')), PDFDict), first);
+    assert.equal(member.has(PDFName.of('GroupNesting')), false);
+  }
+  // Each name is an annotation's /NM on the page.
+  const nms = [first, second, third].map((d) => d.lookup(PDFName.of('NM'), PDFString, PDFHexString).decodeText());
+  assert.deepEqual(nesting.slice(1).map((e) => (e as PDFName).decodeText()), nms);
 });
 
 test('dimension text slid past an end runs the dimension line out to it', () => {
