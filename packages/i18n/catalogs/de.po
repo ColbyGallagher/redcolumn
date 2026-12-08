@@ -1766,7 +1766,7 @@ msgstr "Gleiche Größe"
 msgid "Same Width"
 msgstr "Gleiche Breite"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/desktop/mainStrings.ts apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/desktop/mainStrings.ts apps/web/src/takeoff/PortalDialog.tsx
 msgid "Save"
 msgstr "Speichern"
 
@@ -5914,7 +5914,7 @@ msgstr "{count, plural, one {# Antwort} other {# Antworten}}"
 msgid "{open} open, {closed} closed on {count, plural, one {# sheet} other {# sheets}}"
 msgstr "{open} offen, {closed} geschlossen auf {count, plural, one {# Blatt} other {# Blättern}}"
 
-#: apps/web/src/components/ColorMenu.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CountSymbolSelect.tsx apps/web/src/components/LineStyleSelect.tsx apps/web/src/components/PropertiesPanel.tsx
+#: apps/web/src/components/ColorMenu.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CountSymbolSelect.tsx apps/web/src/components/LineStyleSelect.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/PropertiesPanel.tsx
 msgid "Custom"
 msgstr "Benutzerdefiniert"
 
@@ -10754,7 +10754,7 @@ msgstr "Genauigkeit"
 msgid "Precision:"
 msgstr "Genauigkeit:"
 
-#: apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/model3d/DisplayPanel.tsx
+#: apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/model3d/DisplayPanel.tsx
 msgid "Preset"
 msgstr "Vorgabe"
 
@@ -13277,6 +13277,10 @@ msgid "Automatic"
 msgstr ""
 
 #: apps/web/src/components/PrintDialog.tsx
+msgid "Choose Select window, then drag a box on the page."
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
 msgid "Choose the printer and number of copies in the print dialog that opens next."
 msgstr ""
 
@@ -13289,7 +13293,15 @@ msgid "Current page ({page})"
 msgstr ""
 
 #: apps/web/src/components/PrintDialog.tsx
+msgid "Current view"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
 msgid "Custom scale"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "Delete preset"
 msgstr ""
 
 #: apps/web/src/components/PrintDialog.tsx
@@ -13341,6 +13353,10 @@ msgid "Preparing…"
 msgstr "Wird vorbereitet…"
 
 #: apps/web/src/components/PrintDialog.tsx
+msgid "Preset name"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
 msgid "Previous sheet"
 msgstr ""
 
@@ -13357,11 +13373,23 @@ msgid "Rotation"
 msgstr "Drehung"
 
 #: apps/web/src/components/PrintDialog.tsx
+msgid "Save as preset…"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
 msgid "Scale (%)"
 msgstr ""
 
 #: apps/web/src/components/PrintDialog.tsx
 msgid "Scaling"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "Select window"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "Selected window"
 msgstr ""
 
 #: apps/web/src/components/PrintDialog.tsx
@@ -23392,6 +23420,11 @@ msgstr "Polygonwolke"
 msgctxt "tool"
 msgid "Polyline"
 msgstr "Polylinie"
+
+#: apps/web/src/i18n/names.ts
+msgctxt "tool"
+msgid "Print Window"
+msgstr ""
 
 #: apps/web/src/i18n/names.ts
 msgctxt "tool"
