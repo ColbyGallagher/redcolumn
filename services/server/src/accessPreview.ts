@@ -9,8 +9,11 @@ import {
   type ProjectConfig,
 } from '@nb/policy';
 import { sql, type Kysely, type Transaction } from 'kysely';
+import type { Logger } from 'pino';
 import type { Database, ProjectRole } from './db.ts';
-import { createNotification, type NotificationSink } from './notifications.ts';
+import type { NotificationSink } from './notifications.ts';
+import { recordAndDispatchNotifications } from './notificationStore.ts';
+import type { EmailTransport } from './smtpMailer.ts';
 import {
   processConfigFor,
   projectConfigFor,
@@ -815,26 +818,28 @@ export async function recordProcessAccessEvents(
 export async function dispatchLaneJoinNotifications(
   sink: NotificationSink | undefined,
   notifications: readonly PendingLaneJoinNotification[],
+  options: { db?: Kysely<Database>; emailTransport?: EmailTransport; logger?: Logger } = {},
 ): Promise<void> {
-  if (!sink || notifications.length === 0) return;
+  if (notifications.length === 0) return;
+  if (!sink && !options.db && !options.emailTransport) return;
   for (const item of notifications) {
-    for (const recipient of item.recipientUsers) {
-      try {
-        await sink.send(
-          createNotification({
-            kind: 'lane_join',
-            projectId: item.projectId,
-            scopeId: item.scopeId,
-            recipientUserId: recipient.userId,
-            recipientEmail: recipient.email,
-            subject: `${item.joinedDisplayName} joined your side`,
-            body: `${item.joinedDisplayName} joined your side (${item.laneName}).`,
-          }),
-        );
-      } catch {
-        // Post-commit notification dispatch is best-effort; never break saveProcess/acceptInvite.
-      }
-    }
+    await recordAndDispatchNotifications(
+      options.db,
+      item.recipientUsers,
+      {
+        projectId: item.projectId,
+        scopeId: item.scopeId,
+        laneId: item.laneId,
+        kind: 'lane_join',
+        title: `${item.joinedDisplayName} joined your side`,
+        body: `${item.joinedDisplayName} joined your side (${item.laneName}).`,
+      },
+      {
+        sink,
+        emailTransport: options.emailTransport,
+        logger: options.logger,
+      },
+    );
   }
 }
 

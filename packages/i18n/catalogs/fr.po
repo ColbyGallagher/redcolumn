@@ -6566,7 +6566,7 @@ msgstr "Aligner"
 msgid "Lines that moved less than this are not a change"
 msgstr "Les lignes déplacées de moins que cette valeur ne sont pas une modification"
 
-#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx
+#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/NotificationsPopover.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx
 msgid "Loading…"
 msgstr "Chargement…"
 
@@ -16944,7 +16944,7 @@ msgstr "Aucune modification en attente sur cet appareil. Les écritures vers One
 msgid "No pending invitations."
 msgstr "Aucune invitation en attente."
 
-#: apps/web/src/components/SessionsPanel.tsx
+#: apps/web/src/components/SessionsPanel.tsx apps/web/src/review/NotificationsPopover.tsx
 msgid "Notifications"
 msgstr "Notifications"
 
@@ -25192,6 +25192,34 @@ msgstr ""
 msgid "Try again"
 msgstr ""
 
+#: apps/web/src/review/NotificationsPopover.tsx
+msgid "Could not load notifications."
+msgstr ""
+
+#: apps/web/src/review/NotificationsPopover.tsx
+msgid "Could not update notification."
+msgstr ""
+
+#: apps/web/src/review/NotificationsPopover.tsx
+msgid "Could not update notifications."
+msgstr ""
+
+#: apps/web/src/review/NotificationsPopover.tsx
+msgid "Mark all read"
+msgstr ""
+
+#: apps/web/src/review/NotificationsPopover.tsx
+msgid "Mark read"
+msgstr ""
+
+#: apps/web/src/review/NotificationsPopover.tsx
+msgid "No notifications yet."
+msgstr ""
+
+#: apps/web/src/review/NotificationsPopover.tsx
+msgid "{count, plural, one {# unread notification} other {# unread notifications}}"
+msgstr ""
+
 #: apps/web/src/review/OfflineNotice.tsx
 msgid "Offline. Showing the copy saved on this device on {when}. It may be out of date, and changes to projects wait until the server can be reached."
 msgstr ""
@@ -26092,7 +26120,7 @@ msgstr ""
 msgid "Release still in progress"
 msgstr ""
 
-#: apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/issueNumbering.ts apps/web/src/review/releaseWorkflow.ts
+#: apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/issueNumbering.ts apps/web/src/review/notifications.ts apps/web/src/review/releaseWorkflow.ts
 msgid "Released"
 msgstr ""
 
@@ -26480,6 +26508,26 @@ msgstr ""
 msgid "Shared: {status}"
 msgstr ""
 
+#: apps/web/src/review/notifications.ts
+msgid "Edited by checker"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "Removed by checker"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts apps/web/src/review/releaseWorkflow.ts
+msgid "Returned"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "Side membership"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "Submitted"
+msgstr ""
+
 #: apps/web/src/review/openRevision.ts
 msgid "Changes kept on this device could not be read. New changes are only kept until the tab closes."
 msgstr ""
@@ -26814,10 +26862,6 @@ msgstr ""
 
 #: apps/web/src/review/releaseWorkflow.ts
 msgid "Requires checking approval before release"
-msgstr ""
-
-#: apps/web/src/review/releaseWorkflow.ts
-msgid "Returned"
 msgstr ""
 
 #: apps/web/src/review/releaseWorkflow.ts

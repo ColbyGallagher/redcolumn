@@ -9,6 +9,7 @@ import type { RegisterTemplate } from '../sheetsync/register';
 import { formatLaneJoinNotice, listLaneNotices, type LaneJoinNotice } from './accessPreview';
 import type { RevisionTarget } from './documentsApi';
 import type { OpenLocalDocument } from './localImport';
+import { NotificationsPopover } from './NotificationsPopover';
 import { ProcessSettingsPanel } from './ProcessSettingsPanel';
 import { ProjectDocumentsPanel } from './ProjectDocumentsPanel';
 import { ProjectMembersPanel, projectRoleLabel } from './ProjectMembersPanel';
@@ -45,6 +46,7 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
   const [section, setSection] = useState<'documents' | 'register' | 'process'>('documents');
   const [laneNotices, setLaneNotices] = useState<LaneJoinNotice[]>([]);
   const [dismissedNoticeIds, setDismissedNoticeIds] = useState<Set<string>>(() => new Set());
+  const [notifRefreshKey, setNotifRefreshKey] = useState(0);
   const found = list?.projects.find((p) => p.id === projectId);
   // A server admin is listed projects they are not on; those have no documents or member pages.
   const project = found?.role ? found : null;
@@ -83,6 +85,7 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
     setAccessError(null);
     void workspace.refreshAll();
     void loadLaneNotices();
+    setNotifRefreshKey((k) => k + 1);
   };
 
   return (
@@ -113,6 +116,7 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
               {msg('Members')}
             </button>
           )}
+          <NotificationsPopover offline={!!offline} refreshKey={notifRefreshKey} />
           <button type="button" className="btn" onClick={refresh}>
             {msg('Refresh')}
           </button>

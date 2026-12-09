@@ -24,6 +24,11 @@ import {
   type CheckerHistoryEntry,
 } from './checkerEvents.ts';
 import type { Database } from './db.ts';
+import {
+  loadActiveLaneRecipient,
+  recordAndDispatchNotifications,
+  type NotificationDispatchDeps,
+} from './notificationStore.ts';
 import { lockStreams, type StreamLock } from './pipeline.ts';
 import {
   buildPolicyStateForItems,
@@ -420,9 +425,18 @@ export async function checkerEditItem(
     patch: { field: CheckerEditField; value: string };
     note: string | null;
     expectedRev?: number;
+    notifications?: NotificationDispatchDeps;
   },
 ): Promise<{ ok: true; result: CheckerEditResult } | WorkflowError> {
   const kind = input.itemKind;
+  let pendingNotify: {
+    projectId: string;
+    scopeId: string;
+    originLaneId: string;
+    ownerUserId: string;
+    issueNumber: number | null;
+  } | null = null;
+
   const outcome = await withCheckableItem(
     db,
     {
@@ -493,11 +507,64 @@ export async function checkerEditItem(
         now,
       });
 
+      pendingNotify = {
+        projectId,
+        scopeId,
+        originLaneId: loaded.originLaneId,
+        ownerUserId: loaded.ownerUserId,
+        issueNumber: loaded.issueNumber,
+      };
+
       return { itemKind: kind, itemId: loaded.id, prevRev, newRev, checkingState };
     },
   );
   if (!outcome.ok) return outcome;
   if ('ok' in outcome.value) return outcome.value;
+
+  if (pendingNotify) {
+    const info = pendingNotify as {
+      projectId: string;
+      scopeId: string;
+      originLaneId: string;
+      ownerUserId: string;
+      issueNumber: number | null;
+    };
+    if (info.ownerUserId !== input.actorUserId) {
+      try {
+        const recipient = await loadActiveLaneRecipient(db, info.projectId, info.originLaneId, info.ownerUserId);
+        if (recipient) {
+          const label =
+            kind === 'issue'
+              ? info.issueNumber !== null
+                ? `Issue #${info.issueNumber}`
+                : 'Issue'
+              : kind === 'markup'
+                ? 'Markup'
+                : 'Response';
+          await recordAndDispatchNotifications(
+            db,
+            [recipient],
+            {
+              projectId: info.projectId,
+              scopeId: info.scopeId,
+              laneId: info.originLaneId,
+              kind: 'checker_edited',
+              itemKind: kind,
+              itemId: outcome.value.itemId,
+              title: `${label} edited by checker`,
+              body: input.note
+                ? `${label} wording was updated by a checker: ${input.note}`
+                : `${label} wording was updated by a checker.`,
+            },
+            input.notifications,
+          );
+        }
+      } catch (err) {
+        input.notifications?.logger?.warn({ err, itemId: outcome.value.itemId }, 'Failed to dispatch checker edit notification');
+      }
+    }
+  }
+
   return { ok: true, result: outcome.value };
 }
 
@@ -518,9 +585,18 @@ export async function checkerDeleteItem(
     gateId?: string;
     note: string | null;
     expectedRev?: number;
+    notifications?: NotificationDispatchDeps;
   },
 ): Promise<{ ok: true; result: CheckerDeleteResult } | WorkflowError> {
   const kind = input.itemKind;
+  let pendingNotify: {
+    projectId: string;
+    scopeId: string;
+    originLaneId: string;
+    ownerUserId: string;
+    issueNumber: number | null;
+  } | null = null;
+
   const outcome = await withCheckableItem(
     db,
     {
@@ -590,11 +666,64 @@ export async function checkerDeleteItem(
         now,
       });
 
+      pendingNotify = {
+        projectId,
+        scopeId,
+        originLaneId: loaded.originLaneId,
+        ownerUserId: loaded.ownerUserId,
+        issueNumber: loaded.issueNumber,
+      };
+
       return { itemKind: kind, itemId: loaded.id, deleted: true };
     },
   );
   if (!outcome.ok) return outcome;
   if ('ok' in outcome.value) return outcome.value;
+
+  if (pendingNotify) {
+    const info = pendingNotify as {
+      projectId: string;
+      scopeId: string;
+      originLaneId: string;
+      ownerUserId: string;
+      issueNumber: number | null;
+    };
+    if (info.ownerUserId !== input.actorUserId) {
+      try {
+        const recipient = await loadActiveLaneRecipient(db, info.projectId, info.originLaneId, info.ownerUserId);
+        if (recipient) {
+          const label =
+            kind === 'issue'
+              ? info.issueNumber !== null
+                ? `Issue #${info.issueNumber}`
+                : 'Issue'
+              : kind === 'markup'
+                ? 'Markup'
+                : 'Response';
+          await recordAndDispatchNotifications(
+            db,
+            [recipient],
+            {
+              projectId: info.projectId,
+              scopeId: info.scopeId,
+              laneId: info.originLaneId,
+              kind: 'checker_deleted',
+              itemKind: kind,
+              itemId: outcome.value.itemId,
+              title: `${label} removed by checker`,
+              body: input.note
+                ? `${label} was removed by a checker: ${input.note}`
+                : `${label} was removed by a checker before release.`,
+            },
+            input.notifications,
+          );
+        }
+      } catch (err) {
+        input.notifications?.logger?.warn({ err, itemId: outcome.value.itemId }, 'Failed to dispatch checker delete notification');
+      }
+    }
+  }
+
   return { ok: true, result: outcome.value };
 }
 

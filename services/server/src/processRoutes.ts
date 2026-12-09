@@ -2,8 +2,10 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Kysely } from 'kysely';
 import { extractSessionToken, lookupSession, type UserProfile } from './auth.ts';
 import type { ServerConfig } from './config.ts';
+import type { Logger } from 'pino';
 import type { Database } from './db.ts';
 import type { NotificationSink } from './notifications.ts';
+import type { EmailTransport } from './smtpMailer.ts';
 import { listLaneNoticesForMember, previewProcessAccess } from './accessPreview.ts';
 import {
   PROCESS_PRESET_IDS,
@@ -100,6 +102,8 @@ function readPerspective(raw: unknown): BodyRead<Perspective> {
 
 export interface ProcessRoutesOptions {
   notifications?: NotificationSink;
+  emailTransport?: EmailTransport;
+  logger?: Logger;
 }
 
 export function registerProcessRoutes(
@@ -185,6 +189,8 @@ export function registerProcessRoutes(
       input: candidate.value,
       ...(typeof base === 'string' && base.length > 0 ? { baseVersion: base } : {}),
       ...(options.notifications ? { notifications: options.notifications } : {}),
+      ...(options.emailTransport ? { emailTransport: options.emailTransport } : {}),
+      ...(options.logger ? { logger: options.logger } : {}),
     });
     if (!saved.ok) return sendError(reply, saved);
     return reply.code(200).send(saved.view);

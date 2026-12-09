@@ -3,6 +3,7 @@ import type { Kysely } from 'kysely';
 import { extractSessionToken, lookupSession, type UserProfile } from './auth.ts';
 import type { ServerConfig } from './config.ts';
 import type { Database } from './db.ts';
+import type { NotificationDispatchDeps } from './notificationStore.ts';
 import type { JobRunner } from './pdfJob.ts';
 import {
   checkerDeleteItem,
@@ -148,10 +149,11 @@ export interface RegisterReleaseRoutesDeps {
   db: Kysely<Database>;
   config: ServerConfig;
   jobRunner: JobRunner;
+  notifications?: NotificationDispatchDeps;
 }
 
 export function registerReleaseRoutes(app: FastifyInstance, deps: RegisterReleaseRoutesDeps): void {
-  const { db, config, jobRunner } = deps;
+  const { db, config, jobRunner, notifications } = deps;
 
   app.get<{ Params: ProjectParams; Querystring: { scopeId?: string | string[] } }>(
     '/api/projects/:projectId/workflow/items',
@@ -191,6 +193,7 @@ export function registerReleaseRoutes(app: FastifyInstance, deps: RegisterReleas
         ...(scope.value ? { scopeId: scope.value } : {}),
         actorUserId: user.id,
         items: items.items,
+        notifications,
       });
       if (!result.ok) return sendWorkflowError(reply, result);
       return reply.code(200).send({ results: result.results });
@@ -247,6 +250,7 @@ export function registerReleaseRoutes(app: FastifyInstance, deps: RegisterReleas
         ...(typeof body.note === 'string' ? { note: body.note } : {}),
         actorUserId: user.id,
         items: items.items,
+        notifications,
       });
       if (!result.ok) return sendWorkflowError(reply, result);
       return reply.code(200).send({ results: result.results });
@@ -281,6 +285,7 @@ export function registerReleaseRoutes(app: FastifyInstance, deps: RegisterReleas
         patch: { field: patch.field, value: patch.value },
         note: note.note,
         ...(expected.value !== undefined ? { expectedRev: expected.value } : {}),
+        notifications,
       });
       if (!result.ok) return sendWorkflowError(reply, result);
       return reply.code(200).send({ ok: true, ...result.result });
@@ -313,6 +318,7 @@ export function registerReleaseRoutes(app: FastifyInstance, deps: RegisterReleas
         ...(gate.value ? { gateId: gate.value } : {}),
         note: note.note,
         ...(expected.value !== undefined ? { expectedRev: expected.value } : {}),
+        notifications,
       });
       if (!result.ok) return sendWorkflowError(reply, result);
       return reply.code(200).send({ ok: true, ...result.result });

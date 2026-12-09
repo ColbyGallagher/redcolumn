@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { Group, LaneConfig, LaneMemberRef, Party, ProcessConfig } from '@nb/policy';
 import { sql, type Kysely, type Transaction } from 'kysely';
+import type { Logger } from 'pino';
 import type { Database, ProjectRole } from './db.ts';
 import { DEFAULT_CLOSING, loadProjectStatuses } from './documentAccess.ts';
 import type { NotificationSink } from './notifications.ts';
+import type { EmailTransport } from './smtpMailer.ts';
 import {
   dispatchLaneJoinNotifications,
   recordProcessAccessEvents,
@@ -585,6 +587,9 @@ export interface SaveRequest {
   baseVersion?: string;
   /** Optional notification sink for lane-join notices. */
   notifications?: NotificationSink;
+  /** Optional email transport for lane-join notices. */
+  emailTransport?: EmailTransport;
+  logger?: Logger;
 }
 
 /**
@@ -644,7 +649,11 @@ export async function saveProcess(
     return { ok: true, view: presentProcess(after, caller) };
   });
   if (result.ok) {
-    await dispatchLaneJoinNotifications(request.notifications, pendingNotifications);
+    await dispatchLaneJoinNotifications(request.notifications, pendingNotifications, {
+      db,
+      emailTransport: request.emailTransport,
+      logger: request.logger,
+    });
   }
   return result;
 }

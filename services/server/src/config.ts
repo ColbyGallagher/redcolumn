@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import { MAX_BATCH_BYTES } from '@nb/ops';
+import type { SmtpConfig } from './smtpMailer.ts';
 
 export const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
@@ -45,6 +46,8 @@ export interface ServerConfig {
   totpEncryptionKey: string | null;
   /** Optional server-wide OpenID Connect provider configuration. Null leaves OIDC off. */
   oidc: OidcConfig | null;
+  /** Optional SMTP email transport configuration. Null leaves outbound email off. */
+  smtp: SmtpConfig | null;
   autoMigrate: boolean;
   /** Root directory for local disk blob storage. */
   blobDir: string;
@@ -160,6 +163,23 @@ function parseOidcConfig(env: NodeJS.ProcessEnv): OidcConfig | null {
   };
 }
 
+function parseSmtpConfig(env: NodeJS.ProcessEnv): SmtpConfig | null {
+  const host = env.SMTP_HOST?.trim() || '';
+  if (!host) return null;
+  if (/[\r\n\s]/.test(host)) {
+    throw new ConfigError(`Invalid SMTP_HOST "${host}": must be a valid hostname`);
+  }
+  const port = parseInteger('SMTP_PORT', env.SMTP_PORT, 587, { min: 1, max: 65535 });
+  const user = env.SMTP_USER?.trim() || null;
+  const pass = env.SMTP_PASS !== undefined && env.SMTP_PASS !== '' ? env.SMTP_PASS : null;
+  const from = env.SMTP_FROM?.trim() || `noreply@${host}`;
+  if (/[\s<>\x00-\x1f\x7f]/.test(from) || !from.includes('@')) {
+    throw new ConfigError(`Invalid SMTP_FROM "${from}": must be a valid email address`);
+  }
+  const secure = parseBoolean('SMTP_SECURE', env.SMTP_SECURE, port === 465);
+  return { host, port, user, pass, from, secure };
+}
+
 function parseAllowedOrigins(raw: string | undefined): string[] {
   if (raw === undefined || raw.trim() === '') return [];
   const entries = raw
@@ -233,6 +253,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     throw new ConfigError('TOTP_ENCRYPTION_KEY must be at least 16 characters (for example the output of `openssl rand -hex 32`)');
   }
   const oidc = parseOidcConfig(env);
+  const smtp = parseSmtpConfig(env);
   const autoMigrate = parseBoolean('AUTO_MIGRATE', env.AUTO_MIGRATE, true);
   const blobDir = resolve(env.BLOB_DIR?.trim() || './data/blobs');
   const webDistDir = env.WEB_DIST_DIR?.trim() || null;
@@ -266,6 +287,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     authLockoutDurationMs,
     totpEncryptionKey,
     oidc,
+    smtp,
     autoMigrate,
     blobDir,
     webDistDir,
