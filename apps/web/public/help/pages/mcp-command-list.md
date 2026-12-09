@@ -1,6 +1,6 @@
 # Every command
 
-`run_command` runs any command listed here, by its **ID**. `list_commands` shows the same commands with whether each can run right now. There are **326** commands. They match the menus and the command palette (see [Find any tool or command](#find-tools)).
+`run_command` runs any command listed here, by its **ID**. `list_commands` shows the same commands with whether each can run right now. There are **327** commands. They match the menus and the command palette (see [Find any tool or command](#find-tools)).
 
 This page lists every command that exists. Which are **available** depends on the screen: Save needs an open document, Join needs markups selected, and so on. The client can ask `list_commands` with `available` on to see only the ones that can run right now. A command that is not available is refused with "*name* is not available."
 
@@ -48,7 +48,7 @@ New, open, save, close, import, export, print, preferences. (28 commands)
 
 ## Edit
 
-Undo, clipboard, selection, align, arrange, and the Modify tools. (73 commands)
+Undo, clipboard, selection, align, arrange, and the Modify tools. (74 commands)
 
 | ID | Command | Notes |
 |---|---|---|
@@ -66,6 +66,7 @@ Undo, clipboard, selection, align, arrange, and the Modify tools. (73 commands)
 | `edit.reverse` | Reverse |  |
 | `edit.toCloud` | Convert to Cloud |  |
 | `edit.selectSimilar` | Select Similar |  |
+| `edit.selectNextUnderPointer` | Select Next Markup Under Pointer |  |
 | `edit.delete` | Delete | Allow |
 | `edit.hide` | Hide | on/off |
 | `edit.showHidden` | Show Hidden Markups |  |
