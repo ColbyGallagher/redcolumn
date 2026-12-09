@@ -1742,8 +1742,11 @@ async function assignIssueNumber(
   trx: Transaction<Database>,
   input: {
     projectId: string;
+    scopeId: string;
     issueId: string;
     actorUserId: string;
+    ownerUserId: string;
+    ownerPartyId: string | null;
     currentRev: number;
     record: Record<string, unknown>;
     originLaneId: string;
@@ -1799,6 +1802,50 @@ async function assignIssueNumber(
     .where('id', '=', input.issueId)
     .where('number', 'is', null)
     .executeTakeFirstOrThrow();
+
+  await trx
+    .insertInto('item_versions')
+    .values({
+      item_kind: 'issue',
+      item_id: input.issueId,
+      version_rev: nextRev,
+      project_id: input.projectId,
+      scope_id: input.scopeId,
+      origin_lane_id: input.originLaneId,
+      edited_in_lane_id: null,
+      author_user_id: input.ownerUserId,
+      author_party_id: input.ownerPartyId,
+      record_json: sql`${JSON.stringify(nextRecord)}::jsonb`,
+      op_id: opId,
+      client_time: null,
+      received_at: input.now,
+    })
+    .onConflict((oc) => oc.doNothing())
+    .execute();
+
+  await sql`
+    INSERT INTO item_draft_access (item_kind, item_id, version_rev, subject_kind, subject_id)
+    SELECT item_kind, item_id, ${nextRev}::int, subject_kind, subject_id
+    FROM item_draft_access
+    WHERE item_kind = 'issue' AND item_id = ${input.issueId} AND version_rev = ${input.currentRev}
+    ON CONFLICT DO NOTHING`.execute(trx);
+  await sql`
+    INSERT INTO item_access (item_kind, item_id, version_rev, lane_id, kind, owner_party_id)
+    SELECT item_kind, item_id, ${nextRev}::int, lane_id, kind, owner_party_id
+    FROM item_access
+    WHERE item_kind = 'issue' AND item_id = ${input.issueId} AND version_rev = ${input.currentRev} AND kind = 'internal'
+    ON CONFLICT DO NOTHING`.execute(trx);
+  await trx
+    .insertInto('item_draft_access')
+    .values({
+      item_kind: 'issue',
+      item_id: input.issueId,
+      version_rev: nextRev,
+      subject_kind: 'user',
+      subject_id: input.ownerUserId,
+    })
+    .onConflict((oc) => oc.doNothing())
+    .execute();
 
   const numberOp: OperationOf<'issue.number'> = {
     opId,
@@ -1995,8 +2042,11 @@ export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseB
               const prevRev = refLoaded.rev;
               const assigned = await assignIssueNumber(trx, {
                 projectId: payload.projectId,
+                scopeId: payload.scopeId,
                 issueId: ref.id,
                 actorUserId: payload.actorUserId,
+                ownerUserId: refLoaded.ownerUserId,
+                ownerPartyId: refLoaded.ownerPartyId,
                 currentRev: prevRev,
                 record: refLoaded.record,
                 originLaneId: refLoaded.originLaneId,
@@ -2508,6 +2558,7 @@ export async function listWorkflowItems(
       id: gone.id,
       title: gone.title,
       issueNumber: gone.issueNumber,
+      tempLabel: gone.kind === 'issue' && gone.issueNumber === null ? issueTempLabel(gone.id) : null,
       rev: gone.rev,
       originLaneId: gone.originLaneId,
       checkingState: gone.checkingState,
