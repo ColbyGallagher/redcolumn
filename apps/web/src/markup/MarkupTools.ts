@@ -159,19 +159,19 @@ type CadSession = { tool: CadTool; pageIndex: number; picks: CadPick[]; hover: P
  * markups inside a free-form outline; `painter` (Format Painter) copies one markup's look onto
  * the markups clicked next.
  */
-export type Tool = 'select' | MarkupType | 'calibrate' | 'labelRegion' | 'lasso' | 'painter' | 'cloudPlus' | 'eraser' | 'offset' | 'cutout' | 'viewport' | 'dynamicFill' | 'pickLine' | 'visualSearch' | 'cropArea' | 'cropImage' | 'eraseContent' | 'selectText' | 'editText' | 'formField' | 'pan' | 'zoomBox' | 'dynamicZoom' | 'snapshot' | 'cutContent' | 'scaleLength' | 'matchLine' | 'stitchRegion' | 'stitchPolygon' | 'stitchMove' | 'portalPolygon' | CadTool;
+export type Tool = 'select' | MarkupType | 'calibrate' | 'labelRegion' | 'lasso' | 'painter' | 'cloudPlus' | 'eraser' | 'offset' | 'cutout' | 'viewport' | 'dynamicFill' | 'pickLine' | 'visualSearch' | 'cropArea' | 'cropImage' | 'eraseContent' | 'selectText' | 'editText' | 'formField' | 'pan' | 'zoomBox' | 'dynamicZoom' | 'snapshot' | 'cutContent' | 'scaleLength' | 'matchLine' | 'stitchRegion' | 'stitchPolygon' | 'stitchMove' | 'portalPolygon' | 'printWindow' | CadTool;
 
 /** Tools that draw a markup (not select, calibrate, a label region, lasso or format painter). */
 export const isMarkupTool = (t: Tool): t is MarkupType => !OTHER_TOOLS.has(t) && !isCadTool(t);
 
 /** Tools that do not draw a markup, apart from the CAD tools (their names: `otherToolName`). */
 export type OtherTool = Exclude<Tool, MarkupType | CadTool>;
-const OTHER_TOOLS: ReadonlySet<string> = new Set(Object.keys({ select: true, calibrate: true, labelRegion: true, lasso: true, painter: true, cloudPlus: true, eraser: true, offset: true, cutout: true, viewport: true, dynamicFill: true, pickLine: true, visualSearch: true, cropArea: true, cropImage: true, eraseContent: true, selectText: true, editText: true, formField: true, snapshot: true, cutContent: true, scaleLength: true, matchLine: true, stitchRegion: true, stitchPolygon: true, portalPolygon: true, stitchMove: true, pan: true, zoomBox: true, dynamicZoom: true } satisfies Record<OtherTool, true>));
+const OTHER_TOOLS: ReadonlySet<string> = new Set(Object.keys({ select: true, calibrate: true, labelRegion: true, lasso: true, painter: true, cloudPlus: true, eraser: true, offset: true, cutout: true, viewport: true, dynamicFill: true, pickLine: true, visualSearch: true, cropArea: true, cropImage: true, eraseContent: true, selectText: true, editText: true, formField: true, snapshot: true, cutContent: true, scaleLength: true, matchLine: true, stitchRegion: true, stitchPolygon: true, portalPolygon: true, stitchMove: true, pan: true, zoomBox: true, dynamicZoom: true, printWindow: true } satisfies Record<OtherTool, true>));
 
 /** Region tools that also take a polygon: press-and-drag is a box, clicking corners outlines a polygon. Only Snapshot's box snaps; the corners of an outline snap for all. */
 const POLYGON_REGION_TOOLS: ReadonlySet<Tool> = new Set<Tool>(['snapshot', 'eraseContent', 'cutContent']);
 /** Tools that pick out an area of the page (drawn as a plain box, snapped only for Snapshot). */
-const REGION_TOOLS: ReadonlySet<Tool> = new Set<Tool>(['labelRegion', 'viewport', 'visualSearch', 'cropArea', 'cropImage', 'eraseContent', 'formField', 'snapshot', 'cutContent', 'stitchRegion']);
+const REGION_TOOLS: ReadonlySet<Tool> = new Set<Tool>(['labelRegion', 'viewport', 'visualSearch', 'cropArea', 'cropImage', 'eraseContent', 'formField', 'snapshot', 'cutContent', 'stitchRegion', 'printWindow']);
 
 /** A portal (Experimental) as outlined on its linked pages. */
 export interface PortalGuide {
@@ -601,6 +601,8 @@ export interface MarkupToolsOptions {
   onCutContent?: (pageIndex: number, rect: PageRect, points?: Point[]) => void;
   /** The user drew the area to copy as a picture (the `snapshot` tool). */
   onSnapshot?: (pageIndex: number, rect: PageRect) => void;
+  /** The user dragged out the area to print (File › Print, Select window). */
+  onPrintWindow?: (pageIndex: number, rect: PageRect) => void;
   /** The user outlined the area to copy as a picture, corner by corner (the `snapshot` tool, clicking point by point). */
   onSnapshotPolygon?: (pageIndex: number, points: Point[]) => void;
   /** The Stamp tool was chosen without a stamp: the one to use (e.g. the last used). */
@@ -688,6 +690,8 @@ export class MarkupTools implements ViewerOverlay {
   /** The markups the pointer is over that the tool's next click would pick (highlighted so it is clear what a click takes). */
   private pickIds: string[] = [];
   private hoveredLink: string | null = null;
+  /** The markup Shift+Space picked: while it stays selected, the pointer takes it over those above it. */
+  private cycled: string | null = null;
   /** The markup whose comment pop-up shows (after the pointer rests on it for a moment). */
   private popup: { id: string; timer: ReturnType<typeof setTimeout> | null; shown: boolean } | null = null;
   private regions: readonly PageRect[] = [];
@@ -784,6 +788,7 @@ export class MarkupTools implements ViewerOverlay {
       this.pickIds = [];
     }
     this.state = { ...this.state, ...patch };
+    if (this.cycled && !this.state.selected.has(this.cycled)) this.cycled = null;
     // Cells stay selected only while their table is the one thing selected.
     const cells = this.state.tableCells;
     if (cells && (this.state.selected.size !== 1 || !this.state.selected.has(cells.id) || this.state.tool !== 'select')) this.state = { ...this.state, tableCells: null };
@@ -1578,6 +1583,30 @@ export class MarkupTools implements ViewerOverlay {
     this.setState({ selected: new Set(ids) });
   }
 
+  /**
+   * Shift+Space: selects the next markup down among those stacked under the pointer, starting with
+   * the top one and wrapping round. A group counts as one markup.
+   */
+  selectNextUnderPointer(): boolean {
+    const at = this.lastPointer;
+    const { tool } = this.state;
+    if (!at || this.gesture || (tool !== 'select' && tool !== 'pan' && tool !== 'selectText')) return false;
+    this.page = at.pageIndex;
+    const seen = new Set<string>();
+    const stack = this.hitsAt(at.at).filter((m) => {
+      const key = m.groupId ?? m.id;
+      return !seen.has(key) && !!seen.add(key);
+    });
+    if (!stack.length) return false;
+    // Where the selection is in the stack now (-1: nothing here is selected, so start at the top).
+    const current = stack.findIndex((m) => this.state.selected.has(m.id));
+    const next = stack[(current + 1) % stack.length]!;
+    this.select([next.id]);
+    this.cycled = next.id;
+    this.viewer.refreshPointerCursor();
+    return true;
+  }
+
   /** Whether these tools are editing this drawing (the one on screen in their pane). */
   owns(store: MarkupDocument): boolean {
     return this.store === store;
@@ -2003,12 +2032,9 @@ export class MarkupTools implements ViewerOverlay {
     return s ? tableCellStyle(s.markup, s.range.row, s.range.col) : null;
   }
 
-  /** Topmost markup at a point on a page (for right-click menus). */
+  /** The markup a click at a point on a page would take (for right-click menus). */
   markupAt(pt: PagePoint, pageIndex: number): Markup | undefined {
-    const tol = this.hitPx / this.viewer.zoomFor(pageIndex);
-    return this.pageMarkups(pageIndex)
-      .reverse()
-      .find((m) => hitTest(m, pt as Point, tol));
+    return this.hitAt(pt as Point, pageIndex);
   }
 
   /** Copies of the selected markups, for the clipboard. */
@@ -3888,6 +3914,8 @@ export class MarkupTools implements ViewerOverlay {
       return true;
     }
 
+    // Shift-click adds or removes by stacking order, not what Shift+Space picked.
+    if (e.shiftKey) this.cycled = null;
     const hit = this.hitAt(p);
     if (!hit) {
       const widget = e.shiftKey ? undefined : this.formAt(p);
@@ -5143,6 +5171,9 @@ export class MarkupTools implements ViewerOverlay {
       } else if (this.state.tool === 'snapshot') {
         this.options.onSnapshot?.(m.pageIndex, b);
         this.setState({ tool: 'select' });
+      } else if (this.state.tool === 'printWindow') {
+        this.options.onPrintWindow?.(m.pageIndex, b);
+        this.setState({ tool: 'select' });
       } else if (this.state.tool === 'stitchRegion') {
         // The tool stays on, for the next sheet.
         this.options.onStitchRegion?.(m.pageIndex, [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]]);
@@ -5729,11 +5760,19 @@ export class MarkupTools implements ViewerOverlay {
     return stretched ? copies.map((c) => c.map(back)) : copies;
   }
 
-  private hitAt(p: Point): Markup | undefined {
-    const tol = this.hitPx / this.viewer.zoomFor(this.page);
-    return this.pageMarkups(this.page)
+  private hitAt(p: Point, pageIndex = this.page): Markup | undefined {
+    const hits = this.hitsAt(p, pageIndex);
+    const { tool } = this.state;
+    const selects = tool === 'select' || tool === 'pan' || tool === 'selectText';
+    return (selects ? hits.find((m) => m.id === this.cycled) : undefined) ?? hits[0];
+  }
+
+  /** Every markup under `p` on the current page, topmost first. */
+  private hitsAt(p: Point, pageIndex = this.page): Markup[] {
+    const tol = this.hitPx / this.viewer.zoomFor(pageIndex);
+    return this.pageMarkups(pageIndex)
       .reverse()
-      .find((m) => hitTest(m, p, tol));
+      .filter((m) => hitTest(m, p, tol));
   }
 
   /** The partner markup of a Cloud+ pair (a cloud's callout, or a callout's cloud), or null. */

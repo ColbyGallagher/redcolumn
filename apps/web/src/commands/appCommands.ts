@@ -113,6 +113,7 @@ export interface CommandActions {
   join: () => void;
   explode: () => void;
   selectSimilar: () => void;
+  selectNextUnderPointer: () => void;
   toCloud: () => void;
   reverse: () => void;
   group: () => void;
@@ -501,6 +502,7 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('edit.reverse', 'Edit', msg('Reverse'), a.reverse, s.selectionReversible && s.editable),
     cmd('edit.toCloud', 'Edit', msg('Convert to Cloud'), a.toCloud, s.selectionCloudable && s.editable),
     cmd('edit.selectSimilar', 'Edit', msg('Select Similar'), a.selectSimilar, sel),
+    cmd('edit.selectNextUnderPointer', 'Edit', msg('Select Next Markup Under Pointer'), a.selectNextUnderPointer, doc),
     cmd('edit.delete', 'Edit', msg('Delete'), a.deleteSelection, sel && s.editable),
     cmd('edit.hide', 'Edit', msg('Hide'), a.hideSelection, sel && s.editable),
     cmd('edit.showHidden', 'Edit', msg('Show Hidden Markups'), a.showHidden, s.hiddenCount > 0 && s.editable),

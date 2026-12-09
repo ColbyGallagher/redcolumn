@@ -50,6 +50,8 @@ export async function flattenAnnotations(
   bytes: ArrayBuffer | Uint8Array,
   recovery: string | null,
   choose?: (pageIndex: number, annot: PDFDict, index: number) => FlattenChoice,
+  /** Burn form fields in too, for output where nothing stays interactive (printing). */
+  widgets = false,
 ): Promise<{ bytes: Uint8Array; count: number }> {
   const { doc, save } = await openForEdit(bytes);
   let count = 0;
@@ -72,7 +74,7 @@ export async function flattenAnnotations(
       const annot = annots.lookupMaybe(i, PDFDict);
       if (!annot) continue;
       const subtype = annot.get(PDFName.of('Subtype'));
-      if (subtype instanceof PDFName && KEEP.has(subtype.decodeText())) continue;
+      if (subtype instanceof PDFName && KEEP.has(subtype.decodeText()) && !(widgets && subtype.decodeText() === 'Widget')) continue;
       const choice = choose ? choose(pageIndex, annot, i) : 'flatten';
       if (choice === 'keep') continue;
       // Replies and pop-up notes have no appearance on the page; they go with their markup.
@@ -404,6 +406,29 @@ function latin1(s: string): Uint8Array {
   const out = new Uint8Array(s.length);
   for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i) & 0xff;
   return out;
+}
+
+/** A JPEG picture made grey, or black and white, through a canvas (for recolourPages). */
+export async function recolourJpeg(jpeg: Uint8Array, mode: 'grayscale' | 'black'): Promise<Uint8Array | null> {
+  try {
+    const bitmap = await createImageBitmap(new Blob([jpeg as BlobPart], { type: 'image/jpeg' }));
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      let v = 0.299 * d[i]! + 0.587 * d[i + 1]! + 0.114 * d[i + 2]!;
+      if (mode === 'black') v = v > 242 ? 255 : 0;
+      d[i] = d[i + 1] = d[i + 2] = v;
+    }
+    ctx.putImageData(img, 0, 0);
+    const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.9 });
+    return new Uint8Array(await blob.arrayBuffer());
+  } catch {
+    return null;
+  }
 }
 
 /**
