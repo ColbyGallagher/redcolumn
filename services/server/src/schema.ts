@@ -10,6 +10,13 @@ export type DraftVisibility = 'private' | 'lane';
 export type AccessKind = 'internal' | 'released';
 export type CheckingState = 'draft' | 'submitted' | 'approved' | 'returned' | 'released' | 'withdrawn' | 'stopped';
 export type ReleaseBatchStatus = 'queued' | 'running' | 'completed' | 'failed';
+export type UserNotificationKind =
+  | 'item_submitted'
+  | 'item_returned'
+  | 'item_released'
+  | 'checker_edited'
+  | 'checker_deleted'
+  | 'lane_join';
 export type ProjectRole = 'project_admin' | 'reviewer' | 'viewer';
 export type ReviewItemKind = 'markup' | 'placement' | 'issue' | 'response' | 'statusEvent';
 export type TakeoffItemKind = 'scale' | 'viewport' | 'assembly' | 'catalogItem' | 'productList' | 'takeoffTemplate';
@@ -663,6 +670,21 @@ export interface TakeoffTemplatesTable extends LaneOwnedRecord {
   name: string;
 }
 
+export interface UserNotificationsTable {
+  id: string;
+  recipient_user_id: string;
+  project_id: string;
+  scope_id: string | null;
+  lane_id: string | null;
+  kind: UserNotificationKind;
+  item_kind: string | null;
+  item_id: string | null;
+  title: string;
+  body: string;
+  read_at: Date | null;
+  created_at: Generated<Date>;
+}
+
 export interface InvitesTable {
   id: string;
   token_hash: string;
@@ -732,6 +754,7 @@ export interface Database {
   item_versions: ItemVersionsTable;
   releases: ReleasesTable;
   release_batches: ReleaseBatchesTable;
+  user_notifications: UserNotificationsTable;
   item_access: ItemAccessTable;
   item_draft_access: ItemDraftAccessTable;
   assets: AssetsTable;

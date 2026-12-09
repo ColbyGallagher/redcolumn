@@ -31,7 +31,9 @@ import { registerDocumentRoutes } from './documentRoutes.ts';
 import { acceptInvite, listAccessibleSessions, previewInvite } from './invites.ts';
 import { beginPasswordSignIn } from './loginFlow.ts';
 import { createLogger } from './logger.ts';
+import { registerNotificationRoutes } from './notificationRoutes.ts';
 import type { NotificationSink } from './notifications.ts';
+import type { NotificationDispatchDeps } from './notificationStore.ts';
 import { deriveOidcStateKey } from './oidc.ts';
 import { registerOidcRoutes } from './oidcRoutes.ts';
 import { InProcessJobRunner, registerPdfJobs, type JobRunner } from './pdfJob.ts';
@@ -42,6 +44,7 @@ import { registerReleaseRoutes } from './releaseRoutes.ts';
 import { registerReleaseJobs } from './releaseStore.ts';
 import { registerReviewRoutes } from './reviewRoutes.ts';
 import { ReviewStore } from './reviewStore.ts';
+import { createSmtpTransport, type EmailTransport } from './smtpMailer.ts';
 import { registerStaticWebApp } from './static.ts';
 import { SyncHub, type SyncHubOptions } from './syncHub.ts';
 import { deriveTotpKeys } from './totp.ts';
@@ -88,6 +91,8 @@ export interface BuildServerOptions {
   oidcFetch?: typeof fetch;
   /** Sink for capturing outbound notifications/emails. */
   notifications?: NotificationSink;
+  /** Optional email transport override (defaults to SMTP when `config.smtp` is set). */
+  emailTransport?: EmailTransport;
 }
 
 export interface ServerInstance {
@@ -142,6 +147,13 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
     hooks: options.pipelineHooks,
   });
 
+  const emailTransport = options.emailTransport ?? (config.smtp ? createSmtpTransport(config.smtp) : undefined);
+  const notificationDeps: NotificationDispatchDeps = {
+    sink: options.notifications,
+    emailTransport,
+    logger,
+  };
+
   const blobStore = options.blobStore ?? new LocalDiskBlobStore(config.blobDir);
   const jobRunner =
     options.jobRunner ??
@@ -149,7 +161,7 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
       onError: (err, job) => logger.error({ err, jobId: job.id, jobName: job.name }, 'Background job failed'),
     });
   registerPdfJobs(jobRunner, { db, blobStore, logger });
-  registerReleaseJobs(jobRunner, { db, logger });
+  registerReleaseJobs(jobRunner, { db, logger, notifications: notificationDeps });
 
   const app = Fastify({
     loggerInstance: logger,
@@ -433,6 +445,8 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
           sessionTtlMs: config.sessionTtlMs,
           sessionClient: { userAgent: request.headers['user-agent'], ipAddress: request.ip },
           notifications: options.notifications,
+          emailTransport,
+          logger,
         });
 
         if (!result.ok) {
@@ -501,8 +515,9 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
         ws.revalidateAccess().catch((err: unknown) => logger.warn({ err }, 'Failed to re-check document access'));
       },
     });
-    registerProcessRoutes(auth, db, config, { notifications: options.notifications });
-    registerReleaseRoutes(auth, { db, config, jobRunner });
+    registerProcessRoutes(auth, db, config, { notifications: options.notifications, emailTransport, logger });
+    registerReleaseRoutes(auth, { db, config, jobRunner, notifications: notificationDeps });
+    registerNotificationRoutes(auth, { db, config });
     registerDocumentRoutes(auth, { config, db, blobStore, pipeline });
   });
 

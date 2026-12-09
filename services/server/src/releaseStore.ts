@@ -37,8 +37,15 @@ import {
 } from '@nb/policy';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import type { Logger } from 'pino';
+import { loadActiveLaneRecipients } from './accessPreview.ts';
 import type { Database } from './db.ts';
 import { issueTempLabel } from './issueRows.ts';
+import {
+  loadActiveProjectRecipient,
+  recordAndDispatchNotifications,
+  type NotificationDispatchDeps,
+  type NotificationRecipient,
+} from './notificationStore.ts';
 import type { JobRunner } from './pdfJob.ts';
 import { processConfigFor, projectConfigFor } from './processSettings.ts';
 import { callerOf, loadProcess, type Caller, type LoadedProcess } from './processStore.ts';
@@ -819,6 +826,47 @@ function dedupeWorkflowItems(items: readonly WorkflowItemRef[]): WorkflowItemRef
 
 const STATUS_EVENT_IMMUTABLE_DETAIL = 'Status events are immutable and cannot undergo checking transitions';
 
+function workflowItemLabel(kind: WorkflowItemKind, issueNumber: number | null): string {
+  if (kind === 'issue') return issueNumber !== null ? `Issue #${issueNumber}` : 'Issue';
+  if (kind === 'markup') return 'Markup';
+  if (kind === 'response') return 'Response';
+  return 'Status update';
+}
+
+async function resolveActiveOriginCheckers(
+  db: Kysely<Database>,
+  projectId: string,
+  originLaneId: string,
+  checkerRefs: readonly DraftAccessRef[],
+  excludeUserId: string,
+): Promise<NotificationRecipient[]> {
+  if (checkerRefs.length === 0) return [];
+  const laneRecipients = await loadActiveLaneRecipients(db, projectId, originLaneId, excludeUserId);
+  if (laneRecipients.length === 0) return [];
+
+  const checkerUserIds = new Set<string>();
+  const groupIds: string[] = [];
+  for (const ref of checkerRefs) {
+    if (ref.kind === 'user') checkerUserIds.add(ref.id);
+    else if (ref.kind === 'group') groupIds.push(ref.id);
+  }
+
+  if (groupIds.length > 0) {
+    const groupRows = await db
+      .selectFrom('group_members')
+      .innerJoin('groups', 'groups.id', 'group_members.group_id')
+      .select('group_members.user_id as user_id')
+      .where('groups.project_id', '=', projectId)
+      .where('group_members.group_id', 'in', groupIds)
+      .execute();
+    for (const row of groupRows) {
+      checkerUserIds.add(row.user_id);
+    }
+  }
+
+  return laneRecipients.filter((r) => checkerUserIds.has(r.userId));
+}
+
 export async function submitForCheck(
   db: Kysely<Database>,
   input: {
@@ -826,6 +874,7 @@ export async function submitForCheck(
     scopeId?: string;
     actorUserId: string;
     items: readonly WorkflowItemRef[];
+    notifications?: NotificationDispatchDeps;
   },
 ): Promise<{ ok: true; results: CheckingItemResult[] } | WorkflowError> {
   const resolved = await resolveScopeContext(db, input.projectId, input.actorUserId, input.scopeId);
@@ -846,6 +895,13 @@ export async function submitForCheck(
       });
       continue;
     }
+
+    let pendingSubmit: {
+      originLaneId: string;
+      title: string;
+      issueNumber: number | null;
+      checkers: DraftAccessRef[];
+    } | null = null;
 
     const itemResult = await db.transaction().execute(async (trx): Promise<CheckingItemResult> => {
       const now = new Date();
@@ -893,8 +949,51 @@ export async function submitForCheck(
         await grantDraftAccess(trx, l.kind, l.id, l.rev, checkers);
       }
 
+      pendingSubmit = {
+        originLaneId: loaded.originLaneId,
+        title: loaded.title,
+        issueNumber: loaded.issueNumber,
+        checkers,
+      };
+
       return { kind: item.kind, id: item.id, ok: true, checkingState: 'submitted', approvedRev: null };
     });
+
+    if (itemResult.ok && pendingSubmit) {
+      const info = pendingSubmit as {
+        originLaneId: string;
+        title: string;
+        issueNumber: number | null;
+        checkers: DraftAccessRef[];
+      };
+      try {
+        const recipients = await resolveActiveOriginCheckers(
+          db,
+          input.projectId,
+          info.originLaneId,
+          info.checkers,
+          input.actorUserId,
+        );
+        const label = workflowItemLabel(item.kind, info.issueNumber);
+        await recordAndDispatchNotifications(
+          db,
+          recipients,
+          {
+            projectId: input.projectId,
+            scopeId: ctx.loaded.scope.id,
+            laneId: info.originLaneId,
+            kind: 'item_submitted',
+            itemKind: item.kind,
+            itemId: item.id,
+            title: `${label} submitted for checking`,
+            body: info.title ? `${label}: ${info.title}` : `${label} was submitted for checking.`,
+          },
+          input.notifications,
+        );
+      } catch (err) {
+        input.notifications?.logger?.warn({ err, itemId: item.id }, 'Failed to dispatch submit notifications');
+      }
+    }
 
     results.push(itemResult);
   }
@@ -1062,6 +1161,7 @@ export async function returnCheckedItems(
     gateId?: string;
     note?: string | null;
     items: readonly WorkflowItemRef[];
+    notifications?: NotificationDispatchDeps;
   },
 ): Promise<{ ok: true; results: CheckingItemResult[] } | WorkflowError> {
   const resolved = await resolveScopeContext(db, input.projectId, input.actorUserId, input.scopeId);
@@ -1088,6 +1188,12 @@ export async function returnCheckedItems(
       });
       continue;
     }
+
+    let pendingReturn: {
+      originLaneId: string;
+      ownerUserId: string;
+      issueNumber: number | null;
+    } | null = null;
 
     const itemResult = await db.transaction().execute(async (trx): Promise<CheckingItemResult> => {
       const now = new Date();
@@ -1161,8 +1267,47 @@ export async function returnCheckedItems(
         );
       }
 
+      pendingReturn = {
+        originLaneId: loaded.originLaneId,
+        ownerUserId: loaded.ownerUserId,
+        issueNumber: loaded.issueNumber,
+      };
+
       return { kind: item.kind, id: item.id, ok: true, checkingState: 'returned', approvedRev: null };
     });
+
+    if (itemResult.ok && pendingReturn) {
+      const info = pendingReturn as {
+        originLaneId: string;
+        ownerUserId: string;
+        issueNumber: number | null;
+      };
+      if (info.ownerUserId !== input.actorUserId) {
+        try {
+          const recipient = await loadActiveProjectRecipient(db, input.projectId, info.ownerUserId);
+          if (recipient) {
+            const label = workflowItemLabel(item.kind, info.issueNumber);
+            await recordAndDispatchNotifications(
+              db,
+              [recipient],
+              {
+                projectId: input.projectId,
+                scopeId: ctx.loaded.scope.id,
+                laneId: info.originLaneId,
+                kind: 'item_returned',
+                itemKind: item.kind,
+                itemId: item.id,
+                title: `${label} returned for changes`,
+                body: normalizedNote ? `${label} was returned: ${normalizedNote}` : `${label} was returned for changes.`,
+              },
+              input.notifications,
+            );
+          }
+        } catch (err) {
+          input.notifications?.logger?.warn({ err, itemId: item.id }, 'Failed to dispatch return notification');
+        }
+      }
+    }
 
     results.push(itemResult);
   }
@@ -1399,6 +1544,7 @@ export interface ReleaseBatchJobPayload {
 export interface ReleaseJobDeps {
   db: Kysely<Database>;
   logger?: Logger;
+  notifications?: NotificationDispatchDeps;
 }
 
 function parseStoredResults(raw: unknown): ReleaseBatchItemResult[] {
@@ -1935,6 +2081,11 @@ export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseB
       if (resultByKey.has(k)) continue;
 
       let itemResult: ReleaseBatchItemResult;
+      let pendingReleaseNotice: {
+        targetLaneIds: string[];
+        issueNumber: number | null;
+        releasedTitle: string;
+      } | null = null;
       try {
         itemResult = await db.transaction().execute(async (trx): Promise<ReleaseBatchItemResult> => {
           const now = new Date();
@@ -2067,6 +2218,7 @@ export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseB
             // Only create an item_versions snapshot from the live record when releasing the live rev.
             // When forwarding an older rev, verify the immutable snapshot already exists so newer drafts
             // can never overwrite an older revision snapshot.
+            let releasedVersionRecord: Record<string, unknown> = refLoaded.record;
             if (effectiveRev === refLoaded.rev) {
               await trx
                 .insertInto('item_versions')
@@ -2090,7 +2242,7 @@ export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseB
             } else {
               const existingSnapshot = await trx
                 .selectFrom('item_versions')
-                .select('version_rev')
+                .select(['version_rev', 'record_json'])
                 .where('item_kind', '=', ref.kind)
                 .where('item_id', '=', ref.id)
                 .where('version_rev', '=', effectiveRev)
@@ -2098,6 +2250,7 @@ export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseB
               if (!existingSnapshot) {
                 throw new MissingVersionSnapshotError(ref.kind, ref.id, effectiveRev);
               }
+              releasedVersionRecord = isRecord(existingSnapshot.record_json) ? existingSnapshot.record_json : {};
             }
 
             // Ensure origin lane sees its own released version too (matching computeItemAudiences).
@@ -2176,6 +2329,13 @@ export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseB
             }
 
             if (newTargetLaneIds.length > 0 && firstNewReleaseId) {
+              if (ref.kind === entry.kind && ref.id === entry.id) {
+                pendingReleaseNotice = {
+                  targetLaneIds: [...newTargetLaneIds],
+                  issueNumber: entry.kind === 'issue' ? (numberedNow ?? refLoaded.issueNumber) : null,
+                  releasedTitle: extractTitle(entry.kind, releasedVersionRecord, ''),
+                };
+              }
               const streamKind: 'document' | 'project' =
                 ref.kind === 'markup' || ref.kind === 'placement' ? 'document' : 'project';
               await ensureStreamAndAppendReleaseEvent(trx, {
@@ -2222,6 +2382,39 @@ export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseB
       }
 
       resultByKey.set(k, itemResult);
+
+      if (itemResult.ok && pendingReleaseNotice) {
+        const notice = pendingReleaseNotice as {
+          targetLaneIds: string[];
+          issueNumber: number | null;
+          releasedTitle: string;
+        };
+        const label = workflowItemLabel(entry.kind, notice.issueNumber);
+        const title = `${label} released`;
+        const body = notice.releasedTitle ? `${label}: ${notice.releasedTitle}` : `${label} was released to your side.`;
+        for (const toLaneId of notice.targetLaneIds) {
+          try {
+            const recipients = await loadActiveLaneRecipients(db, payload.projectId, toLaneId, payload.actorUserId);
+            await recordAndDispatchNotifications(
+              db,
+              recipients,
+              {
+                projectId: payload.projectId,
+                scopeId: payload.scopeId,
+                laneId: toLaneId,
+                kind: 'item_released',
+                itemKind: entry.kind,
+                itemId: entry.id,
+                title,
+                body,
+              },
+              deps.notifications,
+            );
+          } catch (notifyErr) {
+            logger?.warn({ err: notifyErr, itemId: entry.id, toLaneId }, 'Failed to dispatch release notifications');
+          }
+        }
+      }
     }
 
     // Preserve request item order in stored results.

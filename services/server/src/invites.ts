@@ -15,7 +15,9 @@ import {
   loadActiveLaneRecipients,
   type PendingLaneJoinNotification,
 } from './accessPreview.ts';
+import type { Logger } from 'pino';
 import type { NotificationSink } from './notifications.ts';
+import type { EmailTransport } from './smtpMailer.ts';
 import { lockProject } from './projectLock.ts';
 
 export interface CreateInviteInput {
@@ -276,6 +278,9 @@ export async function acceptInvite(
     sessionClient?: SessionClientInfo;
     /** Optional notification sink for lane-join notices. */
     notifications?: NotificationSink;
+    /** Optional email transport for lane-join notices. */
+    emailTransport?: EmailTransport;
+    logger?: Logger;
   },
 ): Promise<AcceptInviteResult> {
   const token = rawToken.trim();
@@ -541,7 +546,11 @@ export async function acceptInvite(
     return txResult;
   }
 
-  await dispatchLaneJoinNotifications(options.notifications, pendingNotifications);
+  await dispatchLaneJoinNotifications(options.notifications, pendingNotifications, {
+    db,
+    emailTransport: options.emailTransport,
+    logger: options.logger,
+  });
 
   if (txResult.needsSession) {
     const session = await createSession(db, txResult.user.id, options.sessionTtlMs, options.sessionClient);
