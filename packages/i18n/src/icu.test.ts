@@ -30,6 +30,12 @@ test('plurals use the language rules, with exact matches first', () => {
   assert.deepEqual([0, 1, 2, 3, 11, 100].map((n) => fmt(ar, { n }, 'ar')), ['z', 'o', 't', 'f', 'm', 'x']);
 });
 
+test('European Portuguese: only 1 is one, and an unlisted many falls back to other', () => {
+  const pt = '{n, plural, one {uma folha} other {folhas}}';
+  assert.deepEqual([0, 1, 2, 1000000].map((n) => fmt(pt, { n }, 'pt-PT')), ['folhas', 'uma folha', 'folhas', 'folhas']);
+  assert.equal(fmt('{n, plural, one {a} many {m} other {x}}', { n: 1000000 }, 'pt-PT'), 'm', 'CLDR gives pt-PT a many form for whole millions');
+});
+
 test('ordinals and select', () => {
   const ord = '{n, selectordinal, one {#st} two {#nd} few {#rd} other {#th}}';
   assert.deepEqual([1, 2, 3, 4, 11, 22].map((n) => fmt(ord, { n })), ['1st', '2nd', '3rd', '4th', '11th', '22nd']);

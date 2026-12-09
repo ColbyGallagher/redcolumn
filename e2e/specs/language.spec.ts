@@ -177,6 +177,20 @@ test.describe('French', () => {
   });
 });
 
+test.describe('Portuguese (Portugal)', () => {
+  test.use({ toolbar: 'ribbon', settings: { ...IMPERIAL, uiLanguage: 'pt-PT' } });
+
+  // The catalog is not translated yet, so the interface shows English, but the language is registered and offered.
+  test('is offered as a preview, and the page language is set', async ({ app }) => {
+    expect(await app.page.evaluate(() => document.documentElement.lang)).toBe('pt-PT');
+    await app.cmd('file.preferences');
+    const language = app.page.getByRole('combobox', { name: 'Language', exact: true });
+    await expect(language).toHaveValue('pt-PT');
+    await expect(language.locator('option[value="pt-PT"]')).toHaveText('Português (Portugal) (Portuguese (Portugal)) · Preview: machine translated');
+    expect(app.errors).toEqual([]);
+  });
+});
+
 test('English by default, with no restart pending', async ({ app }) => {
   expect(await app.page.evaluate(() => document.documentElement.lang)).toBe('en');
   await app.cmd('file.preferences');
