@@ -750,6 +750,19 @@ export function rotationCentre(m: Pick<Markup, 'type' | 'points'>): Point {
   return [b.x + b.w / 2, b.y + b.h / 2];
 }
 
+/**
+ * Types the rotate grip turns by moving their points (a three-point arc is its points, with no box to
+ * turn): `turnedPoints` gives them where the grip leaves them, unturned.
+ */
+export const TURNED_BY_POINTS: ReadonlySet<MarkupType> = new Set<MarkupType>(['arc']);
+
+/** A markup's points turned `degrees` clockwise about its middle, as the rotate grip leaves a `TURNED_BY_POINTS` type. */
+export function turnedPoints(m: Pick<Markup, 'type' | 'points'>, degrees: number): Pick<Markup, 'points' | 'rotation'> {
+  const c = rotationCentre(m);
+  const tidy = (v: number) => Math.round(v * 1e6) / 1e6 + 0;
+  return { points: m.points.map((p) => rotatePoint(p, c, degrees)).map(([x, y]) => [tidy(x), tidy(y)] as Point), rotation: undefined };
+}
+
 /** `p` turned `degrees` clockwise (page space is y down) about `c`. */
 export function rotatePoint(p: Point, c: Point, degrees: number): Point {
   const a = (degrees * Math.PI) / 180;
