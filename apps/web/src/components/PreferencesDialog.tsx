@@ -1082,6 +1082,7 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
             ['en-US', 'English (US)'],
             ['de-DE', 'Deutsch'],
             ['fr-FR', 'Français'],
+            ['pt-PT', 'Português (Portugal)'],
           ])}
         </Grid>
         <div className="pref-table" role="listbox" aria-label={msg('Custom Words')}>

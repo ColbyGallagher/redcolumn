@@ -177,6 +177,27 @@ test.describe('French', () => {
   });
 });
 
+test.describe('Portuguese (Portugal)', () => {
+  test.use({ toolbar: 'ribbon', settings: { ...IMPERIAL, uiLanguage: 'pt-PT' } });
+
+  test('menus, ribbon and preferences are in Portuguese, marked as a preview', async ({ app }) => {
+    expect(await app.page.evaluate(() => document.documentElement.lang)).toBe('pt-PT');
+    await app.open('plan.pdf');
+    await app.page.locator('.menubar .brand-mark').click();
+    const titles = (await app.page.locator('.brand-drop > .menu-sub > .menu-item .label').allInnerTexts()).map((t) => t.trim());
+    expect(titles).toEqual(expect.arrayContaining(['Ficheiro', 'Editar', 'Ver', 'Ferramentas', 'Janela', 'Ajuda']));
+    await app.page.keyboard.press('Escape');
+    const tabs = await app.page.locator('.ribbon, .rb-tabs').getByRole('tab').allTextContents();
+    expect(tabs).toEqual(expect.arrayContaining(['Início', 'Medições', 'Documento']));
+
+    await app.cmd('file.preferences');
+    const language = app.page.getByRole('combobox', { name: 'Idioma', exact: true });
+    await expect(language).toHaveValue('pt-PT');
+    await expect(language.locator('option[value="pt-PT"]')).toHaveText('Português (Portugal) (Portuguese (Portugal)) · Pré-visualização: tradução automática');
+    expect(app.errors).toEqual([]);
+  });
+});
+
 test('English by default, with no restart pending', async ({ app }) => {
   expect(await app.page.evaluate(() => document.documentElement.lang)).toBe('en');
   await app.cmd('file.preferences');
