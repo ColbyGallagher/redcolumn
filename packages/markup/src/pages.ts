@@ -59,6 +59,18 @@ export function planPageOps(pageCount: number, ops: readonly PageOperation[], in
 }
 
 /**
+ * The page to show after page operations, given the one that was showing: that page at its new
+ * index, or, if it was deleted, the nearest earlier page that is left (else the first page).
+ */
+export function pageAfter({ oldToNew }: PagePlan, was: number): number {
+  for (let i = was; i >= 0; i--) {
+    const to = oldToNew[i];
+    if (to != null) return to;
+  }
+  return 0;
+}
+
+/**
  * Maps a point in a page's displayed space through clockwise quarter turns of that page.
  * `width`/`height` are the page's displayed size before rotating.
  */

@@ -647,6 +647,10 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
       <Grid>
         <C>{check('reuseTool', msg('Reuse Tools'))}</C>
         <C>{check('toolPreviews', msg('Show a short animation when hovering over a tool'))}</C>
+        {select('showCountNumbers', msg('Number the Items of a Count'), [
+          ['selected', msg('On the selected count only')],
+          ['always', msg('On every count')],
+        ])}
         <C>{check('autoSizeText', msg('Auto-size Text Box and Call-out Markups'))}</C>
         <C>{check('retainLayerOnCopy', msg('Retain Layer Information when copying Markups'))}</C>
         <C>{check('pasteReplies', msg('Bring replies when pasting markups'), { title: msg('On a document on a server, a pasted markup brings its replies as new replies by you. Undo takes the pasted replies back with the markup. Off pastes the markup alone. Documents on this device always keep their replies.') })}</C>
@@ -1078,6 +1082,7 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
             ['en-US', 'English (US)'],
             ['de-DE', 'Deutsch'],
             ['fr-FR', 'Français'],
+            ['pt-PT', 'Português (Portugal)'],
           ])}
         </Grid>
         <div className="pref-table" role="listbox" aria-label={msg('Custom Words')}>

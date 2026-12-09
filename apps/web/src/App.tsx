@@ -9,7 +9,7 @@ import { flushSync } from 'react-dom';
 import { NEEDS_PASSWORD, PdfEngine, type OutlineItem, type PageOp, type PageRegion, type PdfDocument } from '@nb/pdf-core';
 import { IMPORT_VERSION, arrangeUnits, bytesToBase64, markupBounds, type VectorPicture, autoSizedPoints, pointInPolygon, canBeCountSymbol, canConnect, canOffset, bluebeamColumnId, markupDigest, canAutoSize, cropOf, canRoundCorners, cssFont, defaultCornerRadius, markupColours, recolouredStyle, shapeBounds, symbolFromMarkups } from '@nb/markup';
 import { deleteTableColumn, deleteTableRow, insertTableColumn, insertTableRow, MAX_TABLE_LINES, tableCellAt, tableOf, type PageClip, type Point, type TableEdit, viewportRectFromCorners } from '@nb/markup';
-import { actionTarget, turnedTo, boundsOf, isAiDraft, measureKindOf, cloudRadius, DEFAULT_STYLES, drawMarkup, ROTATABLE, canCloud, canExplode, canJoin, canReverse, flattenBookmarks, insertBookmark, nameBookmarksByPage, formStamp, refillStamp, resolveStamp, stampAspect, stampColor, withFieldValues, type Bookmark, type LinkAction, type StampDef, isImageType, isMeasureKind, isTextType, MARKUP_LABELS, MarkupStore, DEFAULT_STATUSES, measureProps, moved, planPageOps, scaleOfMarkup, translated, viewportAt, type ColumnSet, type Markup, type StoredLink, type StoredMatchLine, type StoredStitchGroup } from '@nb/markup';
+import { actionTarget, turnedTo, boundsOf, isAiDraft, measureKindOf, cloudRadius, DEFAULT_STYLES, drawMarkup, ROTATABLE, canCloud, canExplode, canJoin, canReverse, flattenBookmarks, insertBookmark, nameBookmarksByPage, formStamp, refillStamp, resolveStamp, stampAspect, stampColor, withFieldValues, type Bookmark, type LinkAction, type StampDef, isImageType, isMeasureKind, isTextType, MARKUP_LABELS, MarkupStore, DEFAULT_STATUSES, measureProps, moved, pageAfter, planPageOps, scaleOfMarkup, translated, viewportAt, type ColumnSet, type Markup, type StoredLink, type StoredMatchLine, type StoredStitchGroup } from '@nb/markup';
 import { DEFAULT_SCALE, formatLatLon, formatMeasure, geoAt, measureValue, METERS_PER_UNIT, parseScaleText, regionCrs, SnapIndex, type MeasureKind, type Scale } from '@nb/measure';
 import { EngineSupervisor } from './viewer/engineSupervisor';
 import { TileViewer, type PagePoint, type ViewerStats, type ViewState } from './viewer/TileViewer';
@@ -3053,7 +3053,7 @@ export function App() {
             cur.store.remapPages(plan, oldSizes);
             attach?.(cur.store);
           },
-          (was) => plan.oldToNew[was] ?? 0,
+          (was) => pageAfter(plan, was),
           pageOpsLabel(ops),
         );
         // Inserted pages have no sheet information yet; the tab now holds the new file.
@@ -8262,6 +8262,21 @@ export function App() {
       ...(one && first.type === 'table' ? tableItems(first) : []),
       // A count or an open line carries on from where it stopped (a line from the end nearest the click).
       ...(one && c.tools.canResumeMarkup(first.id) ? [{ label: msg('Resume'), disabled: ro || theirs || !!first.locked, onClick: () => c.tools.resume(first.id, at) } as MenuEntry] : []),
+      // A count's items are numbered while it is selected: split it where the pointer is, or by the items picked.
+      ...(one && first.type === 'count' && c.tools.getState().tool === 'select'
+        ? (() => {
+            const off = ro || theirs || !!first.locked;
+            const hit = at ? c.tools.countItemAt(first.id, at) : -1;
+            // Right-clicking an item outside the picked ones picks it.
+            if (hit >= 0 && !c.tools.countItemsOf(first.id).includes(hit)) c.tools.pickCountItem(first.id, hit);
+            const picked = c.tools.countItemsOf(first.id);
+            const from = hit >= 0 ? hit : picked.length === 1 ? picked[0]! : -1;
+            return [
+              { label: msg('Split Count from Here'), disabled: off || from < 1, onClick: () => c.tools.splitCountFrom(first.id, from) },
+              { label: msg('Split Count by Selected'), disabled: off || !picked.length || picked.length >= first.points.length, onClick: () => c.tools.splitCountBySelected(first.id) },
+            ] as MenuEntry[];
+          })()
+        : []),
       ...(one && !isTextType(first.type) ? [{ label: first.comment ? msg('Edit Comment…') : msg('Add Comment…'), disabled: ro || theirs, onClick: () => setCommentEdit({ pane, id: first.id }) }] : []),
       ...(ms.every((m) => ROTATABLE.has(m.type))
         ? [

@@ -178,6 +178,8 @@ export interface Settings {
   snapToGeometry: boolean;
   /** Hyperlink areas are outlined when a document opens. */
   showHyperlinks: boolean;
+  /** Numbers beside each item of a count: only on the selected count, or on every count (Select tool). */
+  showCountNumbers: 'selected' | 'always';
   /** Clicking a sheet link shows the sheet or detail in a preview beside the plan, or jumps to it. */
   linkClick: 'preview' | 'jump';
   /** Tool Library tools saved from a markup place an exact copy of it, or draw new markups in its style. */
@@ -373,7 +375,7 @@ export interface Settings {
   /** Check Spelling also checks words in capitals (often abbreviations on drawings). */
   spellUpperCase: boolean;
   /** Dictionary Check Spelling uses. */
-  dictionary: 'en-AU' | 'en-GB' | 'en-US' | 'de-DE' | 'fr-FR';
+  dictionary: 'en-AU' | 'en-GB' | 'en-US' | 'de-DE' | 'fr-FR' | 'pt-PT';
   // Interface › Markups List
   /** Selecting a markup in the list zooms to fit it (otherwise the view only goes to its page). */
   zoomFitSelected: boolean;
@@ -529,6 +531,7 @@ export const DEFAULT_SETTINGS: Settings = {
   buttonZoomStep: 10,
   snapToGeometry: true,
   showHyperlinks: true,
+  showCountNumbers: 'selected',
   linkClick: 'preview',
   toolChestMode: 'copy',
   toolChestSticky: false,
