@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import type { AnyOperation } from '@nb/ops';
 import type { Group, LaneConfig, LaneMemberRef, Party, ProcessConfig } from '@nb/policy';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import type { Logger } from 'pino';
+import type { Broadcaster, StreamEvent } from './broadcaster.ts';
 import type { Database, ProjectRole } from './db.ts';
 import { DEFAULT_CLOSING, loadProjectStatuses } from './documentAccess.ts';
 import type { NotificationSink } from './notifications.ts';
@@ -12,6 +14,7 @@ import {
   type PendingLaneJoinNotification,
 } from './accessPreview.ts';
 import { lockProject } from './projectLock.ts';
+import { retryTransient } from './txRetry.ts';
 import {
   assignIds,
   buildPreset,
@@ -590,6 +593,8 @@ export interface SaveRequest {
   /** Optional email transport for lane-join notices. */
   emailTransport?: EmailTransport;
   logger?: Logger;
+  /** Woken once the change is committed, so open connections look again at what they may see. */
+  broadcaster?: Broadcaster;
 }
 
 /**
@@ -607,7 +612,10 @@ export async function saveProcess(
   }
   const now = new Date();
   let pendingNotifications: PendingLaneJoinNotification[] = [];
-  const result = await db.transaction().execute(async (trx): Promise<{ ok: true; view: ProcessView } | ProcessError> => {
+  let appended: StreamEvent | null = null;
+  const result = await retryTransient(() => db.transaction().execute(async (trx): Promise<{ ok: true; view: ProcessView } | ProcessError> => {
+    pendingNotifications = [];
+    appended = null;
     const project = await lockProject(trx, request.projectId);
     if (!project || project.archived_at !== null) return { ok: false, status: 404, code: 'not_found' };
     const caller = await callerOf(trx, request.projectId, request.actorId);
@@ -642,13 +650,16 @@ export async function saveProcess(
     const knownLanes = new Set(loaded.settings.lanes.map((l) => l.id));
     const knownGates = new Set(loaded.settings.gates.map((g) => g.id));
     const next = assignIds(candidate, knownLanes, knownGates, newId);
-    pendingNotifications = await writeProcess(trx, loaded, next, request.actorId, now, newId);
+    const written = await writeProcess(trx, loaded, next, request.actorId, now, newId);
+    pendingNotifications = written.notifications;
+    appended = written.event;
 
     const after = await loadProcess(trx, request.projectId, loaded.scope.id);
     if (!after) return { ok: false, status: 404, code: 'not_found' };
     return { ok: true, view: presentProcess(after, caller) };
-  });
+  }));
   if (result.ok) {
+    if (appended) request.broadcaster?.publish(appended);
     await dispatchLaneJoinNotifications(request.notifications, pendingNotifications, {
       db,
       emailTransport: request.emailTransport,
@@ -665,7 +676,7 @@ async function writeProcess(
   actorId: string,
   now: Date,
   newId: () => string,
-): Promise<PendingLaneJoinNotification[]> {
+): Promise<{ notifications: PendingLaneJoinNotification[]; event: StreamEvent }> {
   const scopeId = loaded.scope.id;
   const derived = derivedSettings(next);
   await trx
@@ -758,8 +769,9 @@ async function writeProcess(
   }
 
   await syncStoredProcessConfig(trx, loaded, next);
-  await recordProcessUpdated(trx, loaded, next, actorId, now, newId);
-  return recordProcessAccessEvents(trx, loaded, next, actorId, now, newId);
+  const event = await recordProcessUpdated(trx, loaded, next, actorId, now, newId);
+  const notifications = await recordProcessAccessEvents(trx, loaded, next, actorId, now, newId);
+  return { notifications, event };
 }
 
 /**
@@ -797,7 +809,8 @@ async function syncStoredProcessConfig(trx: Transaction<Database>, loaded: Loade
 
 /**
  * Notes the change in the project's stream. The event names no item, so no reader's access rows
- * match it: it is history for the server, and does not reach any member's sync feed.
+ * match it: it is history for the server, and does not reach any member's sync feed. What is
+ * returned for the broadcaster carries none of what changed; it only says the stream moved.
  */
 async function recordProcessUpdated(
   trx: Transaction<Database>,
@@ -806,7 +819,7 @@ async function recordProcessUpdated(
   actorId: string,
   now: Date,
   newId: () => string,
-): Promise<void> {
+): Promise<StreamEvent> {
   await trx
     .insertInto('streams')
     .values({ id: loaded.projectId, kind: 'project', seq: '0', project_id: loaded.projectId })
@@ -829,12 +842,13 @@ async function recordProcessUpdated(
     after: settingsVersion(next),
     ...diff,
   };
+  const opId = `process.updated:${newId()}`;
   await trx
     .insertInto('events')
     .values({
       stream_id: loaded.projectId,
       seq: stream.seq,
-      op_id: `process.updated:${newId()}`,
+      op_id: opId,
       actor_id: actorId,
       op_type: 'process.updated',
       entity_id: loaded.scope.id,
@@ -846,4 +860,16 @@ async function recordProcessUpdated(
       lane_id: null,
     })
     .execute();
+  // Not an operation any client applies, so it is not one of `AnyOperation`'s types.
+  const wake = { opId, streamId: loaded.projectId, type: 'process.updated', entityId: loaded.scope.id, payload: {} } as unknown as AnyOperation;
+  return {
+    streamId: loaded.projectId,
+    seq: Number(stream.seq),
+    opId,
+    actorId,
+    opType: wake.type,
+    entityId: loaded.scope.id,
+    op: wake,
+    receivedAt: now.toISOString(),
+  };
 }

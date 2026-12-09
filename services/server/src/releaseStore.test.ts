@@ -1,23 +1,29 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
-import { parseOperation } from '@nb/ops';
+import { parseOperation, PROTOCOL_VERSION, type Operation } from '@nb/ops';
 import { buildServer, type ServerInstance } from './app.ts';
 import { createLocalUser, createSession } from './auth.ts';
 import { loadConfig } from './config.ts';
 import { createDb, createPool, type DbHandle } from './db.ts';
 import { createLogger } from './logger.ts';
 import { runMigrations } from './migrate.ts';
+import type { JobRunner } from './pdfJob.ts';
 import {
+  getReleaseBatch,
   isValidBatchId,
   normalizeReleaseRequestHash,
   resolveCheckingLaneId,
+  runReleaseBatchJob,
+  startReleaseBatch,
   type CheckingItemResult,
+  type ReleaseBatchJobPayload,
   type ReleaseBatchView,
   type ReleasePreviewResult,
   type WorkflowOverview,
 } from './releaseStore.ts';
-import { ensureReaderRole, readAsUser } from './syncFeed.ts';
+import { ensureReaderRole, readAsUser, readFeed } from './syncFeed.ts';
+import { retryTransient } from './txRetry.ts';
 
 const DATABASE_URL = process.env.DATABASE_URL?.trim();
 const REQUIRE_POSTGRES = process.env.REQUIRE_POSTGRES_TESTS === '1';
@@ -115,6 +121,50 @@ describe('releaseStore pure helpers', () => {
       }),
       'lane-a',
     );
+  });
+
+  it('tries a transaction again after a deadlock or serialization failure, twice at most', async () => {
+    for (const code of ['40P01', '40001']) {
+      let calls = 0;
+      const waits: number[] = [];
+      const result = await retryTransient(
+        async () => {
+          calls += 1;
+          if (calls < 3) throw Object.assign(new Error('lost the race'), { code });
+          return 'committed';
+        },
+        async (ms) => void waits.push(ms),
+      );
+      assert.equal(result, 'committed', code);
+      assert.equal(calls, 3, code);
+      assert.equal(waits.length, 2, code);
+      assert.ok(waits[1]! > waits[0]!, 'it backs off further the second time');
+    }
+
+    let calls = 0;
+    const deadlock = Object.assign(new Error('deadlock every time'), { code: '40P01' });
+    await assert.rejects(
+      retryTransient(async () => {
+        calls += 1;
+        throw deadlock;
+      }, async () => undefined),
+      deadlock,
+    );
+    assert.equal(calls, 3, 'the first try and two more');
+  });
+
+  it('throws any other error at once', async () => {
+    for (const error of [Object.assign(new Error('duplicate key'), { code: '23505' }), new Error('no code at all')]) {
+      let calls = 0;
+      await assert.rejects(
+        retryTransient(async () => {
+          calls += 1;
+          throw error;
+        }, async () => undefined),
+        error,
+      );
+      assert.equal(calls, 1, error.message);
+    }
   });
 });
 
@@ -953,5 +1003,204 @@ describe('checking & release workflow (Postgres 17)', { skip: !DATABASE_URL ? 'D
     });
     assert.equal(rightGateApprove.status, 200);
     assert.equal((rightGateApprove.json.results as CheckingItemResult[])[0]?.ok, true);
+  });
+
+  const base = () => `/api/projects/${projectId}`;
+
+  async function submitAndApprove(issueId: string) {
+    for (const [cookie, step] of [[authorCookie, 'submit'], [checkerCookie, 'approve']] as const) {
+      const res = await api(cookie, 'POST', `${base()}/checking/${step}`, { items: [{ kind: 'issue', id: issueId }] });
+      assert.equal((res.json.results as CheckingItemResult[])[0]?.ok, true, JSON.stringify(res.json));
+    }
+  }
+
+  async function release(batchId: string, items: { kind: 'issue'; id: string; expectedRev?: number }[], retryFailed?: boolean) {
+    const res = await api(authorCookie, 'POST', `${base()}/releases`, {
+      batchId,
+      gateId: gateAB,
+      targetLaneIds: [laneB],
+      items,
+      ...(retryFailed ? { retryFailed } : {}),
+    });
+    assert.equal(res.status, 202, JSON.stringify(res.json));
+    await server.jobRunner.drain();
+    return (await api(authorCookie, 'GET', `${base()}/releases/batches/${batchId}`)).json as unknown as ReleaseBatchView;
+  }
+
+  const newBatchId = () => `batch_${randomUUID().replace(/-/g, '')}`;
+
+  it('shows a release batch to its creator only, not to a project admin on another side', async () => {
+    const issueId = randomUUID();
+    await seedIssue({ id: issueId, title: 'Unreleased note about the pier cap', originLaneId: laneA, ownerUserId: authorId });
+    // Not approved, so it is refused: the stored results name the draft and say why.
+    const batchId = newBatchId();
+    const own = await release(batchId, [{ kind: 'issue', id: issueId }]);
+    assert.equal(own.results[0]?.id, issueId);
+    assert.equal(own.results[0]?.ok, false);
+
+    const admin = await createLocalUser(handle.db, {
+      email: 'contractor-admin@northbridge.example',
+      name: 'Fay Admin',
+      password: 'Password123456!',
+      role: 'user',
+    });
+    await handle.pool.query(`INSERT INTO project_members (project_id, user_id, role, state) VALUES ($1, $2, 'project_admin', 'active')`, [projectId, admin.id]);
+    await handle.pool.query(`INSERT INTO lane_members (lane_id, subject_kind, subject_id) VALUES ($1, 'user', $2)`, [laneB, admin.id]);
+    const adminCookie = `${sessionCookieName}=${(await createSession(handle.db, admin.id, 3_600_000)).token}`;
+
+    // The other side's admin, and an admin on the creator's own side, are both told there is no such batch.
+    for (const cookie of [adminCookie, checkerCookie]) {
+      const res = await api(cookie, 'GET', `${base()}/releases/batches/${batchId}`);
+      assert.equal(res.status, 404);
+      assert.deepEqual(res.json, { error: 'not_found' });
+    }
+  });
+
+  it('refuses to release a placement moved since its markup was approved, until it is approved again', async () => {
+    const issueId = randomUUID();
+    const markupId = randomUUID();
+    const placementId = randomUUID();
+    const documentId = `doc-${randomUUID()}`;
+    const owner = { userId: authorId, partyId: null, groupId: null };
+    const stamps = { createdBy: 'op-seed', createdAt: Date.now(), modifiedAt: Date.now(), clientTime: null, rev: 1, deleted: false, versions: {} };
+    await handle.pool.query(`INSERT INTO streams (id, kind, seq, project_id) VALUES ($1, 'document', 0, $2)`, [documentId, projectId]);
+    await handle.pool.query(`INSERT INTO documents (id, project_id, number, title) VALUES ($1, $2, 'M2-3', 'Pier layout sheet')`, [documentId, projectId]);
+    await handle.pool.query(
+      `INSERT INTO markups (id, stream_id, scope_id, type, rev, owner_user_id, record_json, project_id, origin_lane_id)
+       VALUES ($1, $2, $3, 'cloud', 1, $4, $5::jsonb, $6, $7)`,
+      [markupId, documentId, scopeId, authorId, JSON.stringify({ id: markupId, scopeId, type: 'cloud', content: { comment: 'Cover at pier 2', style: { color: '#ff0000' } }, owner, ...stamps }), projectId, laneA],
+    );
+    const geometry = { points: [[10, 10], [60, 40]] };
+    await handle.pool.query(
+      `INSERT INTO placements (id, stream_id, markup_id, revision_id, page_id, rev, record_json, scope_id, origin_lane_id)
+       VALUES ($1, $2, $3, 'rev-a', 'page-1', 1, $4::jsonb, $5, $6)`,
+      [placementId, documentId, markupId, JSON.stringify({ id: placementId, markupId, revisionId: 'rev-a', pageId: 'page-1', geometry, method: 'original', confidence: null, state: 'confirmed', ...stamps }), scopeId, laneA],
+    );
+    for (const [kind, id] of [['markup', markupId], ['placement', placementId]]) {
+      await handle.pool.query(`INSERT INTO item_draft_access (item_kind, item_id, version_rev, subject_kind, subject_id) VALUES ($1, $2, 1, 'user', $3)`, [kind, id, authorId]);
+    }
+    await seedIssue({ id: issueId, title: 'Cover at pier 2', originLaneId: laneA, ownerUserId: authorId });
+    await handle.pool.query(`UPDATE issues SET record_json = jsonb_set(record_json, '{markupIds}', $2::jsonb) WHERE id = $1`, [issueId, JSON.stringify([markupId])]);
+    await handle.pool.query(`INSERT INTO issue_links (issue_id, markup_id) VALUES ($1, $2)`, [issueId, markupId]);
+    await submitAndApprove(issueId);
+
+    const preview = async () =>
+      (await api(authorCookie, 'POST', `${base()}/releases/preview`, { gateId: gateAB, items: [{ kind: 'issue', id: issueId }] })).json as unknown as ReleasePreviewResult;
+    assert.equal((await preview()).summary.releasableCount, 1, 'approved as it stands');
+
+    // The author's open document says nothing of the server's note of the approval.
+    const feed = await readFeed(handle.db, authorId, documentId, null);
+    assert.equal(feed.kind, 'snapshot');
+    if (feed.kind === 'snapshot') {
+      assert.ok(feed.state.placements[placementId], 'the author reads the placement');
+      assert.equal('checkApprovedRev' in feed.state.placements[placementId]!, false);
+    }
+
+    const moved = await server.pipeline.submitOperation(
+      {
+        opId: randomUUID(),
+        schemaVersion: PROTOCOL_VERSION,
+        streamId: documentId,
+        type: 'placement.patch',
+        entityId: placementId,
+        payload: { geometry: { points: [[200, 200], [260, 240]] } },
+        basedOn: { geometry: 0 },
+      } as Operation,
+      owner,
+      undefined,
+      { clientWrite: true },
+    );
+    assert.equal(moved.ok, true, JSON.stringify(moved));
+    assert.equal((await handle.pool.query(`SELECT rev FROM placements WHERE id = $1`, [placementId])).rows[0].rev, 2);
+
+    assert.equal((await preview()).items[0]?.reason, 'invalid_state');
+    const refused = await release(newBatchId(), [{ kind: 'issue', id: issueId }]);
+    assert.equal(refused.results[0]?.ok, false, JSON.stringify(refused));
+    assert.equal(refused.results[0]?.error, 'invalid_state');
+    assert.equal((await handle.pool.query(`SELECT count(*)::int AS n FROM releases WHERE item_id = $1`, [placementId])).rows[0].n, 0);
+
+    const again = await api(checkerCookie, 'POST', `${base()}/checking/approve`, { items: [{ kind: 'issue', id: issueId }] });
+    assert.equal((again.json.results as CheckingItemResult[])[0]?.ok, true, JSON.stringify(again.json));
+    const released = await release(newBatchId(), [{ kind: 'issue', id: issueId }]);
+    assert.equal(released.results[0]?.ok, true, JSON.stringify(released));
+    const sent = (await handle.pool.query(`SELECT version_rev FROM releases WHERE item_id = $1`, [placementId])).rows;
+    assert.deepEqual(sent.map((r) => r.version_rev), [2], 'the moved placement is what was released');
+    const snapshot = (await handle.pool.query(`SELECT record_json FROM item_versions WHERE item_kind = 'placement' AND item_id = $1 AND version_rev = 2`, [placementId])).rows[0];
+    assert.equal('checkApprovedRev' in snapshot.record_json, false, 'the note stays out of versions');
+  });
+
+  /** A batch row as a server that stopped part-way through it would leave it. */
+  async function seedRunningBatch(batchId: string, items: { kind: 'issue'; id: string; expectedRev: number }[], age: string) {
+    const requestHash = normalizeReleaseRequestHash({ scopeId, gateId: gateAB, targetLaneIds: [laneB], items });
+    await handle.pool.query(
+      `INSERT INTO release_batches (id, project_id, scope_id, gate_id, actor_user_id, target_lane_ids, status, request_hash, results_json, created_at)
+       VALUES ($1, $2, $3, $4, $5, ARRAY[$6]::text[], 'running', $7, '[]'::jsonb, now() - $8::interval)`,
+      [batchId, projectId, scopeId, gateAB, authorId, laneB, requestHash, age],
+    );
+  }
+
+  it('recovers a batch left running by a server that stopped, before or after it released', async () => {
+    const issueId = randomUUID();
+    await seedIssue({ id: issueId, title: 'Bearing level at abutment', originLaneId: laneA, ownerUserId: authorId });
+    await submitAndApprove(issueId);
+    const items = [{ kind: 'issue' as const, id: issueId, expectedRev: 1 }];
+
+    // Stopped before releasing anything: asking again runs it.
+    const batchId = newBatchId();
+    await seedRunningBatch(batchId, items, '1 hour');
+    const first = await release(batchId, items, true);
+    assert.equal(first.status, 'completed');
+    assert.equal(first.results[0]?.ok, true, JSON.stringify(first));
+    assert.equal(first.results[0]?.rev, 2, 'numbered on first crossing');
+
+    // Stopped after releasing but before storing the results: the issue is now at revision 2, and
+    // the retry reports that release instead of refusing the revision or releasing again.
+    const releases = async () => (await handle.pool.query(`SELECT id FROM releases WHERE item_id = $1`, [issueId])).rows;
+    const before = await releases();
+    assert.equal(before.length, 1);
+    await handle.pool.query(
+      `UPDATE release_batches SET status = 'running', results_json = '[]'::jsonb, completed_at = NULL, created_at = now() - interval '1 hour' WHERE id = $1`,
+      [batchId],
+    );
+    const abandoned = (await api(authorCookie, 'GET', `${base()}/releases/batches/${batchId}`)).json as unknown as ReleaseBatchView;
+    assert.equal(abandoned.status, 'failed', 'reading it says it will not finish');
+    const second = await release(batchId, items, true);
+    assert.equal(second.status, 'completed');
+    assert.deepEqual(second.results, first.results);
+    assert.deepEqual(await releases(), before);
+
+    // One that only just started is left alone.
+    const recent = newBatchId();
+    await seedRunningBatch(recent, items, '1 second');
+    const still = (await api(authorCookie, 'GET', `${base()}/releases/batches/${recent}`)).json as unknown as ReleaseBatchView;
+    assert.equal(still.status, 'running');
+  });
+
+  it('never takes a batch still waiting its turn for abandoned, however old', async () => {
+    const issueId = randomUUID();
+    await seedIssue({ id: issueId, title: 'Waiting behind a long batch', originLaneId: laneA, ownerUserId: authorId });
+    await submitAndApprove(issueId);
+    const queued: ReleaseBatchJobPayload[] = [];
+    const heldRunner = {
+      enqueue: async (_name: string, payload: ReleaseBatchJobPayload) => void queued.push(payload),
+    } as unknown as JobRunner;
+    const batchId = newBatchId();
+    const started = await startReleaseBatch(handle.db, heldRunner, {
+      batchId,
+      projectId,
+      actorUserId: authorId,
+      gateId: gateAB,
+      targetLaneIds: [laneB],
+      items: [{ kind: 'issue', id: issueId }],
+    });
+    assert.equal(started.ok, true);
+
+    const read = () => getReleaseBatch(handle.db, { projectId, batchId, actorUserId: authorId, staleAfterMs: 0 });
+    const waiting = await read();
+    assert.equal(waiting.ok && waiting.batch.status, 'queued');
+
+    await runReleaseBatchJob({ db: handle.db }, queued[0]!);
+    const done = await read();
+    assert.equal(done.ok && done.batch.status, 'completed');
   });
 });

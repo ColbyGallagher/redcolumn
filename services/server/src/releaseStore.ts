@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type {
+  AnyOperation,
   Issue,
   ItemKind,
   ItemRef,
@@ -39,6 +40,7 @@ import {
 import { sql, type Kysely, type Transaction } from 'kysely';
 import type { Logger } from 'pino';
 import { loadActiveLaneRecipients } from './accessPreview.ts';
+import type { Broadcaster, StreamEvent } from './broadcaster.ts';
 import type { Database } from './db.ts';
 import { issueTempLabel, statusEventFromRow } from './issueRows.ts';
 import { computeIssueSharedState, type IssueStatusReleaseRow } from './laneStatus.ts';
@@ -49,9 +51,11 @@ import {
   type NotificationRecipient,
 } from './notificationStore.ts';
 import type { JobRunner } from './pdfJob.ts';
+import { approvedPlacementRev, PLACEMENT_APPROVAL_KEY, withoutPlacementApproval } from './placementApproval.ts';
 import { processConfigFor, projectConfigFor } from './processSettings.ts';
 import { callerOf, loadProcess, type Caller, type LoadedProcess } from './processStore.ts';
 import type { ReleaseBatchStatus } from './schema.ts';
+import { retryTransient } from './txRetry.ts';
 import {
   CHECK_DELETE_EVENT,
   isCheckerEditableState,
@@ -493,7 +497,7 @@ export async function buildPolicyStateForItems(
         const parent = loadedItems.get(itemKey('markup', row.markup_id));
         const originLaneId = row.origin_lane_id ?? parent?.originLaneId;
         if (!originLaneId || !parent) continue;
-        const rec = (isRecord(row.record_json) ? structuredClone(row.record_json) : {}) as Record<string, unknown>;
+        const rec = (isRecord(row.record_json) ? withoutPlacementApproval(structuredClone(row.record_json)) : {}) as Record<string, unknown>;
         const placementRec: Placement = {
           ...(rec as unknown as Placement),
           id: row.id,
@@ -516,7 +520,8 @@ export async function buildPolicyStateForItems(
           ownerGroupId: parent.ownerGroupId,
           draftVisibility: parent.draftVisibility,
           checkingState: parent.checkingState,
-          approvedRev: parent.approvedRev !== null ? row.rev : null,
+          // Approved only if the parent still is and this placement has not moved since it was.
+          approvedRev: parent.approvedRev !== null && approvedPlacementRev(row.record_json) === row.rev ? row.rev : null,
           returnNote: null,
           checkedByGateId: parent.checkedByGateId,
           checkingLaneId: parent.checkingLaneId,
@@ -1051,6 +1056,8 @@ export async function approveCheckedItems(
 
     const itemResult = await db.transaction().execute(async (trx): Promise<CheckingItemResult> => {
       const now = new Date();
+      // Approving a markup also writes to its placements: streams first, as every other writer does.
+      await lockReleaseStreams(trx, input.projectId, item);
       await lockItemRow(trx, item.kind, item.id);
 
       const { state, loadedItems } = await buildPolicyStateForItems(trx, ctx, [item]);
@@ -1133,6 +1140,7 @@ export async function approveCheckedItems(
           now,
         );
       }
+      await approvePlacements(trx, ctx, input.actorUserId, state, [{ kind: item.kind, id: item.id }, ...linked]);
 
       return { kind: item.kind, id: item.id, ok: true, checkingState: 'approved', approvedRev: loaded.rev };
     });
@@ -1141,6 +1149,37 @@ export async function approveCheckedItems(
   }
 
   return { ok: true, results };
+}
+
+/**
+ * Notes the approved revision on every placement that was approved: those listed, and those of the
+ * listed markups, at the revision the checker can see.
+ */
+async function approvePlacements(
+  trx: Transaction<Database>,
+  ctx: ScopeContext,
+  actorUserId: string,
+  state: PolicyState,
+  approved: readonly { kind: ItemKind; id: string }[],
+): Promise<void> {
+  const member = findActiveMember(ctx.project, actorUserId);
+  if (!member) return;
+  const approvedKeys = new Set(approved.map((ref) => itemKey(ref.kind, ref.id)));
+  for (const placement of Object.values(state.ops.placements)) {
+    if (!approvedKeys.has(itemKey('markup', placement.markupId)) && !approvedKeys.has(itemKey('placement', placement.id))) {
+      continue;
+    }
+    const meta = metaOf(state, 'placement', placement.id);
+    if (!meta || visibleVersionForMember(member, meta, ctx.project, ctx.process)?.rev !== placement.rev) continue;
+    await trx
+      .updateTable('placements')
+      .set({
+        record_json: sql`jsonb_set(record_json, ARRAY[${PLACEMENT_APPROVAL_KEY}::text], to_jsonb(${placement.rev}::int))`,
+      })
+      .where('id', '=', placement.id)
+      .where('rev', '=', placement.rev)
+      .execute();
+  }
 }
 
 /**
@@ -1559,6 +1598,74 @@ export interface ReleaseJobDeps {
   db: Kysely<Database>;
   logger?: Logger;
   notifications?: NotificationDispatchDeps;
+  /** Told of each stream event a release appends, once it is committed. */
+  broadcaster?: Broadcaster;
+}
+
+/** How old a batch that no job has must be before it is taken to be abandoned. */
+export const STALE_RELEASE_BATCH_MS = 5 * 60_000;
+
+/** The batches with a job queued or running in this process, and how many jobs each has. */
+const liveBatches = new Map<string, number>();
+
+const liveBatchKey = (projectId: string, actorUserId: string, batchId: string): string =>
+  JSON.stringify([projectId, actorUserId, batchId]);
+
+function holdBatch(key: string): void {
+  liveBatches.set(key, (liveBatches.get(key) ?? 0) + 1);
+}
+
+function releaseBatchHold(key: string): void {
+  const left = (liveBatches.get(key) ?? 0) - 1;
+  if (left > 0) liveBatches.set(key, left);
+  else liveBatches.delete(key);
+}
+
+/**
+ * Makes `write`, which sets a batch to `queued`, and enqueues its job if it wrote a row. The batch
+ * counts as live from before the write until that job ends, so it is never taken for abandoned while
+ * it waits its turn.
+ */
+async function queueBatch<T>(
+  jobRunner: JobRunner,
+  payload: ReleaseBatchJobPayload,
+  write: () => Promise<T | undefined>,
+): Promise<T | undefined> {
+  const key = liveBatchKey(payload.projectId, payload.actorUserId, payload.batchId);
+  holdBatch(key);
+  let enqueued = false;
+  try {
+    const row = await write();
+    if (row !== undefined) {
+      await jobRunner.enqueue<ReleaseBatchJobPayload>(RELEASE_BATCH_JOB, payload);
+      enqueued = true;
+    }
+    return row;
+  } finally {
+    if (!enqueued) releaseBatchHold(key);
+  }
+}
+
+/**
+ * Marks a batch `failed`, so it can be retried, when it says it is queued or running but no job here
+ * has it and it is older than `staleAfterMs`: the process that had it stopped.
+ */
+async function failIfAbandoned<
+  R extends { id: string; project_id: string; actor_user_id: string; status: ReleaseBatchStatus; created_at: Date },
+>(db: Kysely<Database>, row: R, staleAfterMs: number) {
+  if (row.status !== 'queued' && row.status !== 'running') return row;
+  if (liveBatches.has(liveBatchKey(row.project_id, row.actor_user_id, row.id))) return row;
+  if (Date.now() - row.created_at.getTime() < staleAfterMs) return row;
+  const failed = await db
+    .updateTable('release_batches')
+    .set({ status: 'failed', completed_at: new Date() })
+    .where('project_id', '=', row.project_id)
+    .where('actor_user_id', '=', row.actor_user_id)
+    .where('id', '=', row.id)
+    .where('status', 'in', ['queued', 'running'])
+    .returningAll()
+    .executeTakeFirst();
+  return failed ?? row;
 }
 
 function parseStoredResults(raw: unknown): ReleaseBatchItemResult[] {
@@ -1602,6 +1709,7 @@ export async function startReleaseBatch(
     targetLaneIds?: readonly string[];
     items: readonly ReleaseItemInput[];
     retryFailed?: boolean;
+    staleAfterMs?: number;
   },
 ): Promise<{ ok: true; status: 200 | 202; batch: ReleaseBatchView } | WorkflowError> {
   if (!isValidBatchId(input.batchId)) {
@@ -1627,39 +1735,41 @@ export async function startReleaseBatch(
     items: input.items,
   });
 
-  const inserted = await db
-    .insertInto('release_batches')
-    .values({
-      id: input.batchId,
-      project_id: input.projectId,
-      scope_id: scopeId,
-      gate_id: gate.id,
-      actor_user_id: input.actorUserId,
-      target_lane_ids: targetLaneIds,
-      status: 'queued',
-      request_hash: requestHash,
-      results_json: sql`'[]'::jsonb`,
-      completed_at: null,
-    })
-    .onConflict((oc) => oc.columns(['project_id', 'actor_user_id', 'id']).doNothing())
-    .returningAll()
-    .executeTakeFirst();
+  const payload: ReleaseBatchJobPayload = {
+    batchId: input.batchId,
+    projectId: input.projectId,
+    scopeId,
+    gateId: gate.id,
+    actorUserId: input.actorUserId,
+    targetLaneIds,
+    items: [...input.items],
+  };
+
+  const inserted = await queueBatch(jobRunner, payload, () =>
+    db
+      .insertInto('release_batches')
+      .values({
+        id: input.batchId,
+        project_id: input.projectId,
+        scope_id: scopeId,
+        gate_id: gate.id,
+        actor_user_id: input.actorUserId,
+        target_lane_ids: targetLaneIds,
+        status: 'queued',
+        request_hash: requestHash,
+        results_json: sql`'[]'::jsonb`,
+        completed_at: null,
+      })
+      .onConflict((oc) => oc.columns(['project_id', 'actor_user_id', 'id']).doNothing())
+      .returningAll()
+      .executeTakeFirst(),
+  );
 
   if (inserted) {
-    await jobRunner.enqueue<ReleaseBatchJobPayload>(RELEASE_BATCH_JOB, {
-      batchId: input.batchId,
-      projectId: input.projectId,
-      scopeId,
-      gateId: gate.id,
-      actorUserId: input.actorUserId,
-      targetLaneIds,
-      items: [...input.items],
-    });
-
     return { ok: true, status: 202, batch: toBatchView(inserted) };
   }
 
-  const existing = await db
+  const found = await db
     .selectFrom('release_batches')
     .selectAll()
     .where('project_id', '=', input.projectId)
@@ -1667,12 +1777,13 @@ export async function startReleaseBatch(
     .where('id', '=', input.batchId)
     .executeTakeFirst();
 
-  if (!existing) {
+  if (!found) {
     return { ok: false, status: 409, code: 'batch_conflict' };
   }
-  if (existing.request_hash !== requestHash) {
+  if (found.request_hash !== requestHash) {
     return { ok: false, status: 409, code: 'batch_conflict' };
   }
+  const existing = await failIfAbandoned(db, found, input.staleAfterMs ?? STALE_RELEASE_BATCH_MS);
   const existingResults = parseStoredResults(existing.results_json);
   const hasFailures = existingResults.some((r) => !r.ok);
 
@@ -1684,15 +1795,17 @@ export async function startReleaseBatch(
   }
 
   // Safe retry of a failed or partially-failed batch: guard against concurrent retries.
-  const updated = await db
-    .updateTable('release_batches')
-    .set({ status: 'queued', completed_at: null })
-    .where('project_id', '=', input.projectId)
-    .where('actor_user_id', '=', input.actorUserId)
-    .where('id', '=', input.batchId)
-    .where('status', 'in', ['failed', 'completed'])
-    .returningAll()
-    .executeTakeFirst();
+  const updated = await queueBatch(jobRunner, payload, () =>
+    db
+      .updateTable('release_batches')
+      .set({ status: 'queued', completed_at: null })
+      .where('project_id', '=', input.projectId)
+      .where('actor_user_id', '=', input.actorUserId)
+      .where('id', '=', input.batchId)
+      .where('status', 'in', ['failed', 'completed'])
+      .returningAll()
+      .executeTakeFirst(),
+  );
 
   if (!updated) {
     const current = await db
@@ -1706,48 +1819,29 @@ export async function startReleaseBatch(
     return { ok: true, status: current.status === 'completed' ? 200 : 202, batch: toBatchView(current) };
   }
 
-  await jobRunner.enqueue<ReleaseBatchJobPayload>(RELEASE_BATCH_JOB, {
-    batchId: input.batchId,
-    projectId: input.projectId,
-    scopeId,
-    gateId: gate.id,
-    actorUserId: input.actorUserId,
-    targetLaneIds,
-    items: [...input.items],
-  });
-
   return { ok: true, status: 202, batch: toBatchView(updated) };
 }
 
+/**
+ * A batch, for the person who started it only. Its results name items and say why they were refused,
+ * which another lane may not know, so not even a project admin reads someone else's.
+ */
 export async function getReleaseBatch(
   db: Kysely<Database>,
-  input: { projectId: string; batchId: string; actorUserId: string },
+  input: { projectId: string; batchId: string; actorUserId: string; staleAfterMs?: number },
 ): Promise<{ ok: true; batch: ReleaseBatchView } | WorkflowError> {
   const caller = await callerOf(db, input.projectId, input.actorUserId);
   if (!caller) return { ok: false, status: 404, code: 'not_found' };
 
-  const ownRow = await db
+  const row = await db
     .selectFrom('release_batches')
     .selectAll()
     .where('project_id', '=', input.projectId)
     .where('actor_user_id', '=', caller.userId)
     .where('id', '=', input.batchId)
     .executeTakeFirst();
-  if (ownRow) return { ok: true, batch: toBatchView(ownRow) };
-
-  if (caller.role !== 'project_admin') {
-    return { ok: false, status: 404, code: 'not_found' };
-  }
-
-  const adminRow = await db
-    .selectFrom('release_batches')
-    .selectAll()
-    .where('project_id', '=', input.projectId)
-    .where('id', '=', input.batchId)
-    .orderBy('created_at', 'desc')
-    .executeTakeFirst();
-  if (!adminRow) return { ok: false, status: 404, code: 'not_found' };
-  return { ok: true, batch: toBatchView(adminRow) };
+  if (!row) return { ok: false, status: 404, code: 'not_found' };
+  return { ok: true, batch: toBatchView(await failIfAbandoned(db, row, input.staleAfterMs ?? STALE_RELEASE_BATCH_MS)) };
 }
 
 export async function lockItemRow(trx: Transaction<Database>, kind: ItemKind, id: string): Promise<void> {
@@ -1791,7 +1885,7 @@ async function ensureStreamAndAppendReleaseEvent(
     targetLaneIds: readonly string[];
     now: Date;
   },
-): Promise<void> {
+): Promise<StreamEvent> {
   await trx
     .insertInto('streams')
     .values({
@@ -1841,7 +1935,19 @@ async function ensureStreamAndAppendReleaseEvent(
       lane_id: input.originLaneId,
     })
     .execute();
+  return streamEventOf(releaseOp, Number(updated.seq), input.actorUserId, input.now);
 }
+
+const streamEventOf = (op: AnyOperation, seq: number, actorId: string, now: Date): StreamEvent => ({
+  streamId: op.streamId,
+  seq,
+  opId: op.opId,
+  actorId,
+  opType: op.type,
+  entityId: op.entityId,
+  op,
+  receivedAt: now.toISOString(),
+});
 
 async function lockReleaseStreams(
   trx: Transaction<Database>,
@@ -1912,7 +2018,7 @@ async function assignIssueNumber(
     originLaneId: string;
     now: Date;
   },
-): Promise<{ number: number; rev: number; record: Record<string, unknown> }> {
+): Promise<{ number: number; rev: number; record: Record<string, unknown>; event: StreamEvent }> {
   await trx
     .insertInto('streams')
     .values({ id: input.projectId, kind: 'project', seq: '0', project_id: input.projectId })
@@ -2034,7 +2140,34 @@ async function assignIssueNumber(
     })
     .execute();
 
-  return { number, rev: nextRev, record: nextRecord };
+  return { number, rev: nextRev, record: nextRecord, event: streamEventOf(numberOp, Number(updated.seq), input.actorUserId, input.now) };
+}
+
+/**
+ * What this batch has already released of an item, when that reached every lane it asks for at the
+ * revision the request names (or the one numbering made of it). Null otherwise.
+ */
+async function releasedByBatch(
+  trx: Transaction<Database>,
+  payload: ReleaseBatchJobPayload,
+  entry: ReleaseItemInput,
+): Promise<{ rev: number; releaseIds: string[] } | null> {
+  const rows = await trx
+    .selectFrom('releases')
+    .select(['id', 'to_lane_id', 'version_rev'])
+    .where('project_id', '=', payload.projectId)
+    .where('batch_id', '=', payload.batchId)
+    .where('released_by', '=', payload.actorUserId)
+    .where('item_kind', '=', entry.kind)
+    .where('item_id', '=', entry.id)
+    .execute();
+  if (rows.length === 0) return null;
+  const rev = Math.max(...rows.map((r) => r.version_rev));
+  const numbered = entry.kind === 'issue' && rev === (entry.expectedRev ?? rev) + 1;
+  if (entry.expectedRev !== undefined && rev !== entry.expectedRev && !numbered) return null;
+  const atRev = rows.filter((r) => r.version_rev === rev);
+  if (!payload.targetLaneIds.every((laneId) => atRev.some((r) => r.to_lane_id === laneId))) return null;
+  return { rev, releaseIds: atRev.map((r) => r.id) };
 }
 
 /**
@@ -2042,6 +2175,17 @@ async function assignIssueNumber(
  * Each item runs in its own atomic transaction so one blocked/conflicted item never blocks others.
  */
 export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseBatchJobPayload): Promise<void> {
+  const key = liveBatchKey(payload.projectId, payload.actorUserId, payload.batchId);
+  // The hold was taken when the job was enqueued; one is taken here for a job run directly.
+  if (!liveBatches.has(key)) holdBatch(key);
+  try {
+    await executeReleaseBatch(deps, payload);
+  } finally {
+    releaseBatchHold(key);
+  }
+}
+
+async function executeReleaseBatch(deps: ReleaseJobDeps, payload: ReleaseBatchJobPayload): Promise<void> {
   const { db, logger } = deps;
 
   const batchRow = await db
@@ -2100,8 +2244,12 @@ export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseB
         issueNumber: number | null;
         releasedTitle: string;
       } | null = null;
+      const appended: StreamEvent[] = [];
       try {
-        itemResult = await db.transaction().execute(async (trx): Promise<ReleaseBatchItemResult> => {
+        // A deadlock or serialization failure wrote nothing, so the item is simply tried again.
+        itemResult = await retryTransient(() => db.transaction().execute(async (trx): Promise<ReleaseBatchItemResult> => {
+          pendingReleaseNotice = null;
+          appended.length = 0;
           const now = new Date();
           // Lock streams in ascending id order before any item row, matching `pipeline.ts`, so
           // concurrent ops and releases cannot deadlock on (streams, issues/markups).
@@ -2137,6 +2285,22 @@ export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseB
               };
             }
             return { kind: entry.kind, id: entry.id, ok: false, error: 'not_found' };
+          }
+
+          // A job that stopped before storing its results may have released this already, and
+          // numbering moved its revision on: report what that job did, not a revision mismatch.
+          const done = await releasedByBatch(trx, payload, entry);
+          if (done) {
+            return {
+              kind: entry.kind,
+              id: entry.id,
+              ok: true,
+              rev: done.rev,
+              ...(entry.kind === 'issue'
+                ? { number: loaded.issueNumber, tempLabel: loaded.issueNumber === null ? issueTempLabel(entry.id) : null }
+                : {}),
+              releaseIds: done.releaseIds,
+            };
           }
 
           if (entry.expectedRev !== undefined && visible.rev !== entry.expectedRev) {
@@ -2220,6 +2384,7 @@ export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseB
               refLoaded.issueNumber = assigned.number;
               refLoaded.rev = assigned.rev;
               refLoaded.record = assigned.record;
+              appended.push(assigned.event);
               if (ref.rev === prevRev) {
                 effectiveRev = assigned.rev;
               }
@@ -2404,7 +2569,7 @@ export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseB
               }
               const streamKind: 'document' | 'project' =
                 ref.kind === 'markup' || ref.kind === 'placement' ? 'document' : 'project';
-              await ensureStreamAndAppendReleaseEvent(trx, {
+              const releaseEvent = await ensureStreamAndAppendReleaseEvent(trx, {
                 streamId: refLoaded.streamId,
                 streamKind,
                 projectId: payload.projectId,
@@ -2418,6 +2583,7 @@ export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseB
                 targetLaneIds: newTargetLaneIds,
                 now,
               });
+              appended.push(releaseEvent);
             }
           }
 
@@ -2432,7 +2598,8 @@ export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseB
               : {}),
             releaseIds,
           };
-        });
+        }));
+        for (const event of appended) deps.broadcaster?.publish(event);
       } catch (itemErr) {
         if (itemErr instanceof MissingVersionSnapshotError) {
           itemResult = {

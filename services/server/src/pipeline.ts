@@ -27,6 +27,7 @@ import { sql, type Kysely, type Transaction } from 'kysely';
 import type { Broadcaster, StreamEvent } from './broadcaster.ts';
 import type { Database } from './db.ts';
 import { statusEventFromRow } from './issueRows.ts';
+import { withoutPlacementApproval } from './placementApproval.ts';
 import {
   addsSecondPlacement,
   authorizeStreamOp,
@@ -669,7 +670,7 @@ async function loadDocumentState(
       .where('id', 'in', [...placementIds])
       .execute();
     for (const row of rows) {
-      placements[row.id] = row.record_json as Placement;
+      placements[row.id] = withoutPlacementApproval(row.record_json as Placement);
       markupIds.add(row.markup_id);
     }
   }
@@ -690,7 +691,7 @@ async function loadDocumentState(
       .where('markup_id', 'in', [...placedMarkups])
       .execute();
     for (const row of rows) {
-      placements[row.id] = row.record_json as Placement;
+      placements[row.id] = withoutPlacementApproval(row.record_json as Placement);
     }
   }
 
