@@ -2749,3 +2749,42 @@ test('pickboxCursor replaces the cursor in select mode and snapping tools only w
     settings.set({ pickboxCursor: prev });
   }
 });
+
+test('Shift+Space steps down through the markups stacked under the pointer', async () => {
+  const h = await setup();
+  const { store, tools } = h;
+  // Three filled boxes on top of each other: bottom, middle, top.
+  const [bottom, middle, top] = [0, 1, 2].map(() => tools.place('rect', 0, [[100, 100], [200, 200]]).id);
+  for (const id of [bottom!, middle!, top!]) store.update(id, { style: { ...store.get(id)!.style, fill: '#ff0000' } });
+  tools.setTool('select');
+  tools.select([]);
+  const selected = () => [...tools.getState().selected];
+
+  // Nothing happens until the pointer is over the page.
+  assert.equal(tools.selectNextUnderPointer(), false);
+  tools.hover([150, 150], 0);
+  const seen = [0, 1, 2, 3].map(() => (tools.selectNextUnderPointer(), selected()));
+  assert.deepEqual(seen, [[top], [middle], [bottom], [top]]);
+
+  // The one picked is what a drag moves and a right-click takes, though another is above it.
+  tools.selectNextUnderPointer();
+  assert.equal(tools.markupAt([150, 150], 0)!.id, middle);
+  drag(tools, [150, 150], [160, 150]);
+  assert.deepEqual(selected(), [middle]);
+  assert.equal(boundsOf(store.get(middle!)!.points).x, 110);
+  assert.equal(boundsOf(store.get(top!)!.points).x, 100);
+
+  // Once it is let go, the pointer takes the top one again.
+  tools.select([]);
+  click(tools, [150, 150]);
+  assert.deepEqual(selected(), [top]);
+
+  // A group counts as one step.
+  tools.select([middle!, top!]);
+  tools.group();
+  tools.select([]);
+  tools.hover([150, 150], 0);
+  const grouped = [0, 1, 2].map(() => (tools.selectNextUnderPointer(), selected().sort()));
+  const both = [middle!, top!].sort();
+  assert.deepEqual(grouped, [both, [bottom], both]);
+});

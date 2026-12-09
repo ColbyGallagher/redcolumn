@@ -9839,6 +9839,7 @@ export function App() {
     },
     explode: () => void activeTools?.explodeSelected(),
     selectSimilar: () => void activeTools?.selectSimilar(),
+    selectNextUnderPointer: () => void activeTools?.selectNextUnderPointer(),
     toCloud: () => void activeTools?.convertToCloud(),
     reverse: () => void activeTools?.reverseSelected(),
     group: () => activeTools?.group(),
