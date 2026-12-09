@@ -240,6 +240,7 @@ import { SetScaleDialog } from './components/SetScaleDialog';
 import { ScaleRequiredDialog } from './components/ScaleRequiredDialog';
 import { ScaleControl } from './components/ScaleControl';
 import { PagesPanel, resetThumbnails } from './components/PagesPanel';
+import { commandPages } from './commands/pageTargets';
 import { SearchPanel, type DocHit, type SearchMemory } from './components/SearchPanel';
 import { librarySource, openSource } from './search/sources';
 import { countsFromHits, type CountTool } from './search/countFromHits';
@@ -7760,7 +7761,9 @@ export function App() {
     download(activeOpen.file.name.replace(/\.pdf$/i, '') + ' markups.csv', new Blob(['\uFEFF' + csv], { type: 'text/csv' }));
   };
 
-  const currentPageOps = () => [v?.currentPageIndex ?? pageIndex];
+  /** The thumbnails selected in the Pages panel (empty while it is closed); page commands act on them. */
+  const thumbSelectionRef = useRef<number[]>([]);
+  const currentPageOps = () => commandPages(thumbSelectionRef.current, v?.currentPageIndex ?? pageIndex);
 
   /** Dragging the Markups list's top edge resizes it; clicking the edge without dragging collapses it. */
   const onDockSplit = (e: { preventDefault(): void; clientY: number; button: number }) => {
@@ -10029,7 +10032,9 @@ export function App() {
     },
     deletePages: () => {
       const pages = currentPageOps();
-      if (!confirm(msg('Delete page {page}? Markups on it are deleted too.', { page: pages[0]! + 1 }))) return;
+      if (!confirm(pages.length === 1
+        ? msg('Delete page {page}? Markups on it are deleted too.', { page: pages[0]! + 1 })
+        : msg('Delete {count} pages? Markups on them are deleted too.', { count: pages.length }))) return;
       showPanel('pages');
       void applyPageOps([{ type: 'delete', pages }]);
     },
@@ -10729,6 +10734,7 @@ export function App() {
             onThumbMenu={(e, pages, rename) => showMenu(e, thumbMenu(pages, rename))}
             onCopyPages={(pages) => void copyPages(pages)}
             onPastePages={pastePages}
+            onSelectionChange={(pages) => void (thumbSelectionRef.current = pages)}
           />
         ) : tab === 'forms' ? (
           <FormsPanel
