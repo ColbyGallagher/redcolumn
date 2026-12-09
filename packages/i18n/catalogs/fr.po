@@ -2411,7 +2411,7 @@ msgstr "Vos marquages sont signés avec ce nom. Vous pourrez le modifier plus ta
 msgid "Your name"
 msgstr "Votre nom"
 
-#: apps/web/src/App.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/checkerEditDelete.ts apps/web/src/review/openRevision.ts
+#: apps/web/src/App.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/checkerEditDelete.ts apps/web/src/review/openRevision.ts
 msgid "Your session has expired. Please sign in again."
 msgstr ""
 
@@ -4056,7 +4056,7 @@ msgstr "Ajuste l’image sélectionnée. Annuler la rétablit."
 msgid "Applies to the {count} selected pictures; the first is shown."
 msgstr "S’applique aux {count} images sélectionnées ; la première est affichée."
 
-#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/review/AccessChangeConfirmDialog.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/review/AccessChangeConfirmDialog.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/takeoff/PortalDialog.tsx
 msgid "Cancel"
 msgstr "Annuler"
 
@@ -4408,7 +4408,7 @@ msgstr "Tous les exemples"
 msgid "Examples ▾"
 msgstr "Exemples ▾"
 
-#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx
+#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/review/AudienceExportDialog.tsx
 msgid "Export"
 msgstr "Exporter"
 
@@ -4916,7 +4916,7 @@ msgstr "Fichiers ({count})"
 msgid "Finds sheet and detail references across the files and links them to the sheets in the other files. Links within a file are found when it is opened."
 msgstr "Trouve les références de feuilles et de détails dans les fichiers et les relie aux feuilles des autres fichiers. Les liens à l’intérieur d’un fichier sont trouvés à son ouverture."
 
-#: apps/web/src/components/BatchDialog.tsx apps/web/src/components/FormsPanel.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PublishDialog.tsx
+#: apps/web/src/components/BatchDialog.tsx apps/web/src/components/FormsPanel.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/review/AudienceExportDialog.tsx
 msgid "Format"
 msgstr "Format"
 
@@ -5902,7 +5902,7 @@ msgstr "Afficher les commentaires"
 msgid "This document has no comments yet."
 msgstr "Ce document ne comporte encore aucun commentaire."
 
-#: apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/model3d/Issues.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/sheets/standardsWizard.ts
+#: apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/model3d/Issues.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/sheets/standardsWizard.ts
 msgid "Title"
 msgstr "Titre"
 
@@ -6458,7 +6458,7 @@ msgstr "Actualiser"
 msgid "Resolved (any status)"
 msgstr "Résolu (tout statut)"
 
-#: apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/model3d/Issues.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/sheets/standardsWizard.ts
+#: apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/model3d/Issues.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/sheets/standardsWizard.ts
 msgid "Status"
 msgstr "Statut"
 
@@ -15208,7 +15208,7 @@ msgstr "Exporter le registre des commentaires"
 msgid "Export comment register"
 msgstr "Exporter le registre des commentaires"
 
-#: apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/SyncStatusBar.tsx
+#: apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/SyncStatusBar.tsx
 msgid "Exporting…"
 msgstr "Exportation…"
 
@@ -22142,7 +22142,7 @@ msgstr ""
 msgid "An account with this email already exists. Sign in to accept the invitation."
 msgstr ""
 
-#: apps/web/src/connect/authErrors.ts apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/ServerViewArea.tsx apps/web/src/review/checkerEditDelete.ts apps/web/src/review/serverText.ts
+#: apps/web/src/connect/authErrors.ts apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/ServerViewArea.tsx apps/web/src/review/checkerEditDelete.ts apps/web/src/review/serverText.ts
 msgid "Could not reach the server. Check your connection and try again."
 msgstr ""
 
@@ -22166,7 +22166,7 @@ msgstr ""
 msgid "Please enter your display name."
 msgstr ""
 
-#: apps/web/src/connect/authErrors.ts apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/checkerEditDelete.ts apps/web/src/review/processSettings.ts apps/web/src/review/serverText.ts
+#: apps/web/src/connect/authErrors.ts apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/checkerEditDelete.ts apps/web/src/review/processSettings.ts apps/web/src/review/serverText.ts
 msgid "Request failed ({code})."
 msgstr ""
 
@@ -25044,6 +25044,54 @@ msgstr ""
 msgid "Who loses access"
 msgstr ""
 
+#: apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "#"
+msgstr ""
+
+#: apps/web/src/review/AudienceExportDialog.tsx
+msgid "Audience"
+msgstr ""
+
+#: apps/web/src/review/AudienceExportDialog.tsx
+msgid "Calculating export preview…"
+msgstr ""
+
+#: apps/web/src/review/AudienceExportDialog.tsx
+msgid "Could not preview export for the selected audience."
+msgstr ""
+
+#: apps/web/src/review/AudienceExportDialog.tsx
+msgid "Export preview"
+msgstr ""
+
+#: apps/web/src/review/AudienceExportDialog.tsx
+msgid "Included"
+msgstr ""
+
+#: apps/web/src/review/AudienceExportDialog.tsx
+msgid "Includes everything currently visible to you."
+msgstr ""
+
+#: apps/web/src/review/AudienceExportDialog.tsx
+msgid "Limited to items released to this side and visible to you. Unreleased drafts, internal replies, and internal status changes are withheld."
+msgstr ""
+
+#: apps/web/src/review/AudienceExportDialog.tsx
+msgid "My view"
+msgstr ""
+
+#: apps/web/src/review/AudienceExportDialog.tsx
+msgid "No issues will be included in this export."
+msgstr ""
+
+#: apps/web/src/review/AudienceExportDialog.tsx
+msgid "Sample included issues"
+msgstr ""
+
+#: apps/web/src/review/AudienceExportDialog.tsx
+msgid "Withheld"
+msgstr ""
+
 #: apps/web/src/review/CheckerEditDialog.tsx
 msgid "Changes before release"
 msgstr ""
@@ -25777,10 +25825,6 @@ msgid "you"
 msgstr "vous"
 
 #: apps/web/src/review/ProjectRegisterPanel.tsx
-msgid "#"
-msgstr ""
-
-#: apps/web/src/review/ProjectRegisterPanel.tsx
 msgid "All disciplines"
 msgstr ""
 
@@ -26270,6 +26314,30 @@ msgstr ""
 
 #: apps/web/src/review/accessPreview.ts
 msgid "{name} sees more firms on {side} ({count, plural, one {# existing shared item becomes visible} other {# existing shared items become visible}})"
+msgstr ""
+
+#: apps/web/src/review/audienceExport.ts
+msgid "Annotated PDF (.pdf)"
+msgstr ""
+
+#: apps/web/src/review/audienceExport.ts
+msgid "Excel register (.xlsx)"
+msgstr ""
+
+#: apps/web/src/review/audienceExport.ts
+msgid "Nothing from your view is withheld."
+msgstr ""
+
+#: apps/web/src/review/audienceExport.ts
+msgid "PDF register (.pdf)"
+msgstr ""
+
+#: apps/web/src/review/audienceExport.ts
+msgid "{issues, plural, one {# issue} other {# issues}}, {markups, plural, one {# markup} other {# markups}}, {replies, plural, one {# reply} other {# replies}}, {statusEvents, plural, one {# status change} other {# status changes}}"
+msgstr ""
+
+#: apps/web/src/review/audienceExport.ts
+msgid "{issues, plural, one {# issue} other {# issues}}, {markups, plural, one {# markup} other {# markups}}, {replies, plural, one {# reply} other {# replies}}, {statusEvents, plural, one {# status change} other {# status changes}} withheld"
 msgstr ""
 
 #: apps/web/src/review/checkerEditDelete.ts

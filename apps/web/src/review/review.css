@@ -1372,3 +1372,52 @@
   opacity: 0.55;
   cursor: default;
 }
+
+/* Audience-limited export preview dialog */
+.audience-export-format {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.audience-export-hint {
+  margin: 0;
+  font-size: 12px;
+}
+
+.audience-export-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.audience-export-counts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.audience-export-count-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.audience-export-count-label {
+  min-inline-size: 72px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.audience-export-pill-withheld {
+  border-color: #d97706;
+  color: #b45309;
+  background: color-mix(in srgb, #d97706 12%, transparent);
+}
+
+.audience-export-samples h4 {
+  margin: 0 0 6px;
+  font-size: 12px;
+}

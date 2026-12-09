@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ServerClientError, type ServerProjectSummary } from '../connect/client';
 import type { RegisterTemplate } from '../sheetsync/register';
 import { exportServerRevisionAnnotatedPdf } from './annotatedPdfExport';
+import { AudienceExportDialog } from './AudienceExportDialog';
+import { shouldPromptForAudience, type AudienceExportFormat } from './audienceExport';
 import { CheckerEditDialog, type CheckerDialogMode } from './CheckerEditDialog';
 import {
   checkerBadgeLabel,
@@ -30,7 +32,7 @@ import {
   type RegisterFilter,
 } from './projectRegister';
 import { registerIssueLabel } from './issueNumbering';
-import type { ProjectRegisterData, ProjectRegisterEntry } from './registerApi';
+import { getProjectRegister, type ProjectRegisterData, type ProjectRegisterEntry } from './registerApi';
 import {
   approveCheckingItems,
   getWorkflowItems,
@@ -126,6 +128,7 @@ export function ProjectRegisterPanel({
   const [returnNote, setReturnNote] = useState('');
   const [releaseTargets, setReleaseTargets] = useState<WorkflowItemRef[] | null>(null);
   const [checkerDialog, setCheckerDialog] = useState<{ item: WorkflowItemSummary; mode: CheckerDialogMode } | null>(null);
+  const [audienceExportFormat, setAudienceExportFormat] = useState<AudienceExportFormat | null>(null);
   const reading = useRef(0);
 
   const load = useCallback(async () => {
@@ -297,15 +300,21 @@ export function ProjectRegisterPanel({
     }
   };
 
-  const handleExportXlsx = () => {
+  const runExportXlsx = async (audienceLaneId: string | null) => {
     if (!register) return;
     setExportError(null);
     setExporting('xlsx');
     try {
-      const bytes = exportProjectRegisterXlsx(register, filtered, {
+      const targetRegister = audienceLaneId
+        ? await getProjectRegister(project.id, workspace.authenticatedFetch(), { audienceLaneId })
+        : register;
+      const targetEntries = audienceLaneId
+        ? filterRegisterEntries(targetRegister.entries, filter, targetRegister.statuses)
+        : filtered;
+      const bytes = exportProjectRegisterXlsx(targetRegister, targetEntries, {
         ...(selectedTemplate ? { template: selectedTemplate } : {}),
       });
-      const filename = registerFileName(register.project.name, 'xlsx', selectedTemplate?.name);
+      const filename = registerFileName(targetRegister.project.name, 'xlsx', selectedTemplate?.name);
       downloadBytes(filename, bytes, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     } catch (err) {
       setExportError(err instanceof Error ? err.message : msg('Could not export the Excel register.'));
@@ -314,23 +323,29 @@ export function ProjectRegisterPanel({
     }
   };
 
-  const handleExportPdf = async () => {
+  const runExportPdf = async (audienceLaneId: string | null) => {
     if (!register) return;
     setExportError(null);
     setExporting('pdf');
     try {
+      const targetRegister = audienceLaneId
+        ? await getProjectRegister(project.id, workspace.authenticatedFetch(), { audienceLaneId })
+        : register;
+      const targetEntries = audienceLaneId
+        ? filterRegisterEntries(targetRegister.entries, filter, targetRegister.statuses)
+        : filtered;
       const parts: string[] = [];
       if (selectedDocument) parts.push(selectedDocument.number || selectedDocument.title);
       if (filter.discipline) parts.push(filter.discipline);
       if (filter.statusId === '__open__') parts.push(msg('Open'));
       else if (filter.statusId === '__closed__') parts.push(msg('Closed'));
-      else if (filter.statusId) parts.push(registerStatusName(filter.statusId, register.statuses));
+      else if (filter.statusId) parts.push(registerStatusName(filter.statusId, targetRegister.statuses));
       if (filter.search.trim()) parts.push(`"${filter.search.trim()}"`);
 
-      const bytes = await exportProjectRegisterPdf(register, filtered, {
+      const bytes = await exportProjectRegisterPdf(targetRegister, targetEntries, {
         ...(parts.length ? { filterSummary: parts.join(', ') } : {}),
       });
-      const filename = registerFileName(register.project.name, 'pdf');
+      const filename = registerFileName(targetRegister.project.name, 'pdf');
       downloadBytes(filename, bytes, 'application/pdf');
     } catch (err) {
       setExportError(err instanceof Error ? err.message : msg('Could not export the PDF register.'));
@@ -339,7 +354,7 @@ export function ProjectRegisterPanel({
     }
   };
 
-  const handleExportAnnotatedPdf = async () => {
+  const runExportAnnotatedPdf = async (audienceLaneId: string | null) => {
     if (!selectedDocument?.latestRevisionId) return;
     setExportError(null);
     setExporting('annotatedPdf');
@@ -351,12 +366,49 @@ export function ProjectRegisterPanel({
           revisionId: selectedDocument.latestRevisionId,
         },
         workspace.authenticatedFetch(),
+        audienceLaneId ? { audienceLaneId } : {},
       );
       downloadBytes(result.filename, result.bytes, 'application/pdf');
     } catch (err) {
       setExportError(describeAnnotatedPdfExportError(err));
     } finally {
       setExporting(null);
+    }
+  };
+
+  const multiSideProject = shouldPromptForAudience(workflow?.lanes);
+
+  const handleExportXlsx = () => {
+    if (multiSideProject) {
+      setAudienceExportFormat('xlsx');
+      return;
+    }
+    void runExportXlsx(null);
+  };
+
+  const handleExportPdf = () => {
+    if (multiSideProject) {
+      setAudienceExportFormat('pdf');
+      return;
+    }
+    void runExportPdf(null);
+  };
+
+  const handleExportAnnotatedPdf = () => {
+    if (multiSideProject) {
+      setAudienceExportFormat('annotatedPdf');
+      return;
+    }
+    void runExportAnnotatedPdf(null);
+  };
+
+  const handleAudienceExportConfirm = async (audienceLaneId: string | null) => {
+    if (audienceExportFormat === 'xlsx') {
+      await runExportXlsx(audienceLaneId);
+    } else if (audienceExportFormat === 'pdf') {
+      await runExportPdf(audienceLaneId);
+    } else if (audienceExportFormat === 'annotatedPdf') {
+      await runExportAnnotatedPdf(audienceLaneId);
     }
   };
 
@@ -408,7 +460,7 @@ export function ProjectRegisterPanel({
             type="button"
             className="btn small"
             disabled={!register || exporting !== null}
-            onClick={() => void handleExportPdf()}
+            onClick={handleExportPdf}
           >
             {exporting === 'pdf' ? msg('Exporting…') : msg('Export PDF')}
           </button>
@@ -417,7 +469,7 @@ export function ProjectRegisterPanel({
               type="button"
               className="btn small"
               disabled={!!offline || exporting !== null}
-              onClick={() => void handleExportAnnotatedPdf()}
+              onClick={handleExportAnnotatedPdf}
             >
               {exporting === 'annotatedPdf' ? msg('Exporting…') : msg('Export Annotated PDF')}
             </button>
@@ -648,7 +700,20 @@ export function ProjectRegisterPanel({
               </li>
             ))}
           </ul>
-        </section>
+          {audienceExportFormat && workflow && register && (
+        <AudienceExportDialog
+          projectId={project.id}
+          format={audienceExportFormat}
+          lanes={workflow.lanes}
+          statuses={register.statuses}
+          revisionId={audienceExportFormat === 'annotatedPdf' ? selectedDocument?.latestRevisionId ?? null : null}
+          offline={!!offline}
+          fetchImpl={workspace.authenticatedFetch()}
+          onClose={() => setAudienceExportFormat(null)}
+          onConfirm={handleAudienceExportConfirm}
+        />
+      )}
+    </section>
       )}
 
       {register === null ? (
@@ -953,6 +1018,19 @@ export function ProjectRegisterPanel({
             setSelectedKeys(new Set());
             void load();
           }}
+        />
+      )}
+      {audienceExportFormat && workflow && register && (
+        <AudienceExportDialog
+          projectId={project.id}
+          format={audienceExportFormat}
+          lanes={workflow.lanes}
+          statuses={register.statuses}
+          revisionId={audienceExportFormat === 'annotatedPdf' ? selectedDocument?.latestRevisionId ?? null : null}
+          offline={!!offline}
+          fetchImpl={workspace.authenticatedFetch()}
+          onClose={() => setAudienceExportFormat(null)}
+          onConfirm={handleAudienceExportConfirm}
         />
       )}
     </section>

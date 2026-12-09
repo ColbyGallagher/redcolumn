@@ -1,6 +1,11 @@
 import { MAX_BATCH_SIZE, type Actor } from '@nb/ops';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Kysely } from 'kysely';
+import {
+  previewAudienceExport,
+  readAudienceProjectRegister,
+  readAudienceRevisionSnapshot,
+} from './audienceExport.ts';
 import { extractSessionToken, lookupSession, type UserProfile } from './auth.ts';
 import type { BlobStore } from './blobStore.ts';
 import type { ServerConfig } from './config.ts';
@@ -139,18 +144,68 @@ export function registerDocumentRoutes(app: FastifyInstance, options: DocumentRo
     return reply.code(200).send({ role: membership.role, documents: [...documents.values()] });
   });
 
-  // Live register across all documents of the project, filtered by row-level security.
-  app.get<{ Params: { projectId: string } }>('/api/projects/:projectId/register', async (request, reply) => {
+  // Live register across all documents of the project, filtered by row-level security and
+  // optionally intersected with what `audienceLaneId` may see.
+  app.get<{ Params: { projectId: string }; Querystring: { audienceLaneId?: string } }>(
+    '/api/projects/:projectId/register',
+    async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const user = await authenticate(request, reply, options);
+      if (!user) return;
+      const rawAudience = request.query.audienceLaneId;
+      if (rawAudience !== undefined && rawAudience !== '') {
+        if (typeof rawAudience !== 'string' || rawAudience.length > 128) {
+          return reply.code(400).send({ error: 'invalid_audience_lane_id' });
+        }
+        const result = await readAudienceProjectRegister(db, user.id, request.params.projectId, rawAudience);
+        if (result.kind === 'denied') return reply.code(404).send({ error: 'project_not_found' });
+        return reply.code(200).send(result.register);
+      }
+      const result = await readProjectRegister(db, user.id, request.params.projectId);
+      if (result.kind === 'denied') return reply.code(404).send({ error: 'project_not_found' });
+      return reply.code(200).send(result.register);
+    },
+  );
+
+  // Preview of what an audience-limited export includes vs withholds from the caller's view.
+  app.post<{
+    Params: { projectId: string };
+    Body: { audienceLaneId?: unknown; revisionId?: unknown };
+  }>('/api/projects/:projectId/exports/preview', async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
     const user = await authenticate(request, reply, options);
     if (!user) return;
-    const result = await readProjectRegister(db, user.id, request.params.projectId);
+    const body = request.body && typeof request.body === 'object' ? request.body : {};
+    const rawAudience = (body as { audienceLaneId?: unknown }).audienceLaneId;
+    const rawRevision = (body as { revisionId?: unknown }).revisionId;
+
+    let audienceLaneId: string | null = null;
+    if (rawAudience !== undefined && rawAudience !== null && rawAudience !== '') {
+      if (typeof rawAudience !== 'string' || rawAudience.length > 128) {
+        return reply.code(400).send({ error: 'invalid_audience_lane_id' });
+      }
+      audienceLaneId = rawAudience;
+    }
+
+    let revisionId: string | null = null;
+    if (rawRevision !== undefined && rawRevision !== null && rawRevision !== '') {
+      if (typeof rawRevision !== 'string' || rawRevision.length > 128) {
+        return reply.code(400).send({ error: 'invalid_revision_id' });
+      }
+      revisionId = rawRevision;
+    }
+
+    const result = await previewAudienceExport(db, user.id, request.params.projectId, {
+      audienceLaneId,
+      revisionId,
+    });
     if (result.kind === 'denied') return reply.code(404).send({ error: 'project_not_found' });
-    return reply.code(200).send(result.register);
+    return reply.code(200).send(result.preview);
   });
 
   // RLS-filtered snapshot of a revision's markups, issues, and responses, for Bluebeam PDF export.
-  app.get<{ Params: RevisionParams }>(
+  // Optionally intersected with `audienceLaneId` for audience-limited annotated PDF exports.
+  app.get<{ Params: RevisionParams; Querystring: { audienceLaneId?: string } }>(
     '/api/projects/:projectId/documents/:documentId/revisions/:revisionId/snapshot',
     async (request, reply) => {
       reply.header('Cache-Control', 'no-store');
@@ -162,8 +217,38 @@ export function registerDocumentRoutes(app: FastifyInstance, options: DocumentRo
       if (revision.processing_status !== 'ready') {
         return reply.code(409).send({ error: 'revision_not_ready', processingStatus: revision.processing_status });
       }
-      const feed = await readFeed(db, user.id, access.documentId, null);
-      if (feed.kind !== 'snapshot') return reply.code(404).send({ error: 'revision_not_found' });
+
+      const rawAudience = request.query.audienceLaneId;
+      let laneId = access.laneId;
+      let state;
+      let members: { userId: string; name: string }[];
+
+      if (rawAudience !== undefined && rawAudience !== '') {
+        if (typeof rawAudience !== 'string' || rawAudience.length > 128) {
+          return reply.code(400).send({ error: 'invalid_audience_lane_id' });
+        }
+        const audienceSnap = await readAudienceRevisionSnapshot(
+          db,
+          user.id,
+          access.projectId,
+          access.documentId,
+          rawAudience,
+        );
+        if (audienceSnap.kind === 'denied') return reply.code(404).send({ error: 'revision_not_found' });
+        laneId = audienceSnap.laneId;
+        state = audienceSnap.state;
+        members = audienceSnap.members;
+      } else {
+        const feed = await readFeed(db, user.id, access.documentId, null);
+        if (feed.kind !== 'snapshot') return reply.code(404).send({ error: 'revision_not_found' });
+        state = feed.state;
+        members = await db
+          .selectFrom('project_members')
+          .innerJoin('users', 'users.id', 'project_members.user_id')
+          .select(['users.id as userId', 'users.name as name'])
+          .where('project_members.project_id', '=', access.projectId)
+          .execute();
+      }
 
       const pages = await db
         .selectFrom('pages')
@@ -172,12 +257,6 @@ export function registerDocumentRoutes(app: FastifyInstance, options: DocumentRo
         .where('pages.revision_id', '=', revision.id)
         .orderBy('pages.position', 'asc')
         .execute();
-      const members = await db
-        .selectFrom('project_members')
-        .innerJoin('users', 'users.id', 'project_members.user_id')
-        .select(['users.id as userId', 'users.name as name'])
-        .where('project_members.project_id', '=', access.projectId)
-        .execute();
 
       return reply.code(200).send({
         project: { id: access.projectId, name: revision.project_name },
@@ -185,10 +264,10 @@ export function registerDocumentRoutes(app: FastifyInstance, options: DocumentRo
         revision: { id: revision.id, label: revision.label, pageCount: revision.page_count },
         pages: pages.map((p) => p.id),
         pageLabels: pages.map((p) => p.sheet_number ?? null),
-        laneId: access.laneId,
+        laneId,
         statuses: await loadProjectStatuses(db, access.projectId),
         members,
-        state: feed.state,
+        state,
       });
     },
   );

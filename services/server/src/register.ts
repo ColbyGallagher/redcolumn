@@ -22,6 +22,16 @@ export interface ProjectRegisterReply {
   kind: 'reply' | 'formal' | 'note';
 }
 
+export interface ProjectRegisterStatusEvent {
+  id: string;
+  from: string | null;
+  to: string;
+  actorId: string;
+  actorName: string;
+  at: number;
+  note: string | null;
+}
+
 export interface ProjectRegisterEntry {
   markupId: string;
   issueId: string | null;
@@ -52,6 +62,7 @@ export interface ProjectRegisterEntry {
   createdAt: number;
   modifiedAt: number;
   replies: ProjectRegisterReply[];
+  statusHistory: ProjectRegisterStatusEvent[];
   closedById: string | null;
   closedByName: string | null;
   closedAt: number | null;
@@ -275,11 +286,24 @@ export function buildProjectRegister(input: RegisterBuildInput): ProjectRegister
       kind: r.kind,
     }));
 
+    const issueEvents = issue
+      ? [...(eventsByIssue.get(issue.id) ?? [])].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id))
+      : [];
+    const statusHistory: ProjectRegisterStatusEvent[] = issueEvents.map((ev) => ({
+      id: ev.id,
+      from: ev.from,
+      to: ev.to,
+      actorId: ev.actor.userId,
+      actorName: resolveName(input.names, ev.actor.userId),
+      at: ev.at,
+      note: ev.note,
+    }));
+
     let closedById: string | null = null;
     let closedByName: string | null = null;
     let closedAt: number | null = null;
     if (issue && statusDef?.category === 'closed') {
-      const evs = [...(eventsByIssue.get(issue.id) ?? [])].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+      const evs = issueEvents;
       let closeEvent: StatusEvent | undefined = laneStatus?.eventId
         ? evs.find((e) => e.id === laneStatus.eventId)
         : undefined;
@@ -328,6 +352,7 @@ export function buildProjectRegister(input: RegisterBuildInput): ProjectRegister
       createdAt: record.createdAt,
       modifiedAt: Math.max(record.modifiedAt, placed.placement.modifiedAt),
       replies,
+      statusHistory,
       closedById,
       closedByName,
       closedAt,
