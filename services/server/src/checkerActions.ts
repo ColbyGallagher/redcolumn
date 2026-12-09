@@ -25,7 +25,7 @@ import {
 } from './checkerEvents.ts';
 import type { Database } from './db.ts';
 import {
-  loadActiveProjectRecipient,
+  loadActiveLaneRecipient,
   recordAndDispatchNotifications,
   type NotificationDispatchDeps,
 } from './notificationStore.ts';
@@ -531,7 +531,7 @@ export async function checkerEditItem(
     };
     if (info.ownerUserId !== input.actorUserId) {
       try {
-        const recipient = await loadActiveProjectRecipient(db, info.projectId, info.ownerUserId);
+        const recipient = await loadActiveLaneRecipient(db, info.projectId, info.originLaneId, info.ownerUserId);
         if (recipient) {
           const label =
             kind === 'issue'
@@ -690,7 +690,7 @@ export async function checkerDeleteItem(
     };
     if (info.ownerUserId !== input.actorUserId) {
       try {
-        const recipient = await loadActiveProjectRecipient(db, info.projectId, info.ownerUserId);
+        const recipient = await loadActiveLaneRecipient(db, info.projectId, info.originLaneId, info.ownerUserId);
         if (recipient) {
           const label =
             kind === 'issue'

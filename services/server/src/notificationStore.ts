@@ -134,12 +134,15 @@ export async function recordAndDispatchNotifications(
 }
 
 /**
- * Loads one active, non-disabled project member as a notification recipient.
- * Returns `null` if the user is removed, disabled, or not a member of `projectId`.
+ * Loads one active, non-disabled project member who is STILL a member of `laneId`
+ * (directly via `user`, via `party`, or via a project-scoped `group`).
+ * Returns `null` if the user is removed from the lane or project, disabled, or the lane
+ * does not belong to `projectId`.
  */
-export async function loadActiveProjectRecipient(
+export async function loadActiveLaneRecipient(
   db: Db,
   projectId: string,
+  laneId: string,
   userId: string,
 ): Promise<NotificationRecipient | null> {
   const row = await db
@@ -150,6 +153,32 @@ export async function loadActiveProjectRecipient(
     .where('project_members.user_id', '=', userId)
     .where('project_members.state', '=', 'active')
     .where('users.disabled_at', 'is', null)
+    .where(sql<boolean>`EXISTS (
+      SELECT 1
+      FROM lane_members lm
+      JOIN lanes l ON l.id = lm.lane_id
+      WHERE lm.lane_id = ${laneId}
+        AND l.project_id = project_members.project_id
+        AND (
+          (lm.subject_kind = 'user' AND lm.subject_id = project_members.user_id)
+          OR (
+            lm.subject_kind = 'party'
+            AND project_members.party_id IS NOT NULL
+            AND lm.subject_id = project_members.party_id
+          )
+          OR (
+            lm.subject_kind = 'group'
+            AND EXISTS (
+              SELECT 1
+              FROM group_members gm
+              JOIN groups g ON g.id = gm.group_id
+              WHERE gm.group_id = lm.subject_id
+                AND gm.user_id = project_members.user_id
+                AND g.project_id = project_members.project_id
+            )
+          )
+        )
+    )`)
     .executeTakeFirst();
   return row ? { userId: row.user_id, email: row.email } : null;
 }

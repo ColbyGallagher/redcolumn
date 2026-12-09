@@ -57,8 +57,13 @@ function sanitizeAddress(address: string): string {
 }
 
 function dotStuffBody(text: string): string {
-  const normalized = text.replace(/\r?\n/g, '\r\n');
+  const normalized = text.replace(/\r\n|\r|\n/g, '\r\n');
   return normalized.replace(/(^|\r\n)\./g, '$1..');
+}
+
+function isLoopbackHost(host: string): boolean {
+  const lower = host.trim().toLowerCase();
+  return lower === 'localhost' || lower === '127.0.0.1' || lower === '::1' || lower === '[::1]';
 }
 
 export function formatRfc5322Message(input: {
@@ -105,12 +110,18 @@ class SmtpSocketReader {
   private readonly onDataBound: (chunk: Buffer) => void;
   private readonly onErrorBound: (err: Error) => void;
   private readonly onCloseBound: () => void;
+  private readonly onTimeoutBound: () => void;
 
   constructor(socket: net.Socket | tls.TLSSocket) {
     this.socket = socket;
     this.onDataBound = (chunk) => this.onData(chunk);
     this.onErrorBound = (err) => this.fail(err);
     this.onCloseBound = () => this.fail(new Error('SMTP connection closed unexpectedly'));
+    this.onTimeoutBound = () => {
+      const err = new Error('SMTP command timed out');
+      this.fail(err);
+      this.socket.destroy(err);
+    };
     this.attach(socket);
   }
 
@@ -118,12 +129,14 @@ class SmtpSocketReader {
     socket.on('data', this.onDataBound);
     socket.on('error', this.onErrorBound);
     socket.on('close', this.onCloseBound);
+    socket.on('timeout', this.onTimeoutBound);
   }
 
   detach(): void {
     this.socket.off('data', this.onDataBound);
     this.socket.off('error', this.onErrorBound);
     this.socket.off('close', this.onCloseBound);
+    this.socket.off('timeout', this.onTimeoutBound);
   }
 
   replaceSocket(next: net.Socket | tls.TLSSocket): void {
@@ -134,6 +147,7 @@ class SmtpSocketReader {
   }
 
   private fail(err: Error): void {
+    if (this.closedError) return;
     this.closedError = err;
     const pending = this.pending;
     this.pending = null;
@@ -194,7 +208,7 @@ class SmtpSocketReader {
 function connectSocket(config: SmtpConfig, timeoutMs: number): Promise<net.Socket | tls.TLSSocket> {
   return new Promise((resolve, reject) => {
     const socket = config.secure
-      ? tls.connect({ host: config.host, port: config.port, servername: config.host })
+      ? tls.connect({ host: config.host, port: config.port, servername: config.host, rejectUnauthorized: true })
       : net.connect({ host: config.host, port: config.port });
 
     const onError = (err: Error) => {
@@ -226,7 +240,7 @@ function connectSocket(config: SmtpConfig, timeoutMs: number): Promise<net.Socke
 
 function upgradeStartTls(socket: net.Socket, host: string, timeoutMs: number): Promise<tls.TLSSocket> {
   return new Promise((resolve, reject) => {
-    const tlsSocket = tls.connect({ socket, servername: host });
+    const tlsSocket = tls.connect({ socket, servername: host, rejectUnauthorized: true });
     const onError = (err: Error) => {
       cleanup();
       reject(err);
@@ -263,7 +277,7 @@ export async function sendSmtpEmail(
   options: { timeoutMs?: number; ehloDomain?: string } = {},
 ): Promise<void> {
   const timeoutMs = options.timeoutMs ?? 15_000;
-  const ehloDomain = options.ehloDomain ?? 'redcolumn.local';
+  const ehloDomain = (options.ehloDomain ?? 'redcolumn.local').replace(/[\r\n\s]/g, '') || 'redcolumn.local';
   const fromAddr = sanitizeAddress(config.from);
   const toAddr = sanitizeAddress(email.to);
   const payload = formatRfc5322Message({
@@ -283,16 +297,21 @@ export async function sendSmtpEmail(
     }
 
     let ehlo = await reader.command(`EHLO ${ehloDomain}`, [250]);
+    let tlsActive = config.secure;
 
     if (!config.secure && ehlo.lines.some((line) => /\bSTARTTLS\b/i.test(line))) {
       await reader.command('STARTTLS', [220]);
       reader.detach();
       socket = await upgradeStartTls(socket as net.Socket, config.host, timeoutMs);
       reader.replaceSocket(socket);
+      tlsActive = true;
       ehlo = await reader.command(`EHLO ${ehloDomain}`, [250]);
     }
 
     if (config.user !== null && config.pass !== null) {
+      if (!tlsActive && !isLoopbackHost(config.host)) {
+        throw new Error('Refusing SMTP AUTH PLAIN over unencrypted connection to non-loopback host (STARTTLS unavailable)');
+      }
       const token = Buffer.from(`\0${config.user}\0${config.pass}`, 'utf8').toString('base64');
       await reader.command(`AUTH PLAIN ${token}`, [235]);
     }

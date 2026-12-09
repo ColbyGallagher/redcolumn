@@ -173,7 +173,7 @@ function parseSmtpConfig(env: NodeJS.ProcessEnv): SmtpConfig | null {
   const user = env.SMTP_USER?.trim() || null;
   const pass = env.SMTP_PASS !== undefined && env.SMTP_PASS !== '' ? env.SMTP_PASS : null;
   const from = env.SMTP_FROM?.trim() || `noreply@${host}`;
-  if (/[\r\n]/.test(from) || !from.includes('@')) {
+  if (/[\s<>\x00-\x1f\x7f]/.test(from) || !from.includes('@')) {
     throw new ConfigError(`Invalid SMTP_FROM "${from}": must be a valid email address`);
   }
   const secure = parseBoolean('SMTP_SECURE', env.SMTP_SECURE, port === 465);

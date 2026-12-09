@@ -27,45 +27,59 @@ export function NotificationsPopover({ offline = false, refreshKey = 0 }: Notifi
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notifications, setNotifications] = useState<UserNotification[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [state, setState] = useState<{ notifications: UserNotification[]; unreadCount: number }>({
+    notifications: [],
+    unreadCount: 0,
+  });
   const [busyId, setBusyId] = useState<string | null>(null);
   const [markingAll, setMarkingAll] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const mountedRef = useRef(true);
+  const requestSeqRef = useRef(0);
+  const inFlightLoadsRef = useRef(0);
 
-  const load = useCallback(
-    async (isCancelled?: () => boolean) => {
-      if (offline) return;
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await listNotifications({ limit: 50 });
-        if (!isCancelled?.()) {
-          setNotifications(res.notifications);
-          setUnreadCount(res.unreadCount);
-        }
-      } catch {
-        if (!isCancelled?.()) {
-          setError(msg('Could not load notifications.'));
-        }
-      } finally {
-        if (!isCancelled?.()) {
-          setLoading(false);
-        }
-      }
-    },
-    [offline],
-  );
+  const { notifications, unreadCount } = state;
 
   useEffect(() => {
-    let cancelled = false;
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const load = useCallback(async () => {
+    if (offline) return;
+    const seq = ++requestSeqRef.current;
+    inFlightLoadsRef.current += 1;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await listNotifications({ limit: 50 });
+      if (mountedRef.current && requestSeqRef.current === seq) {
+        setState({ notifications: res.notifications, unreadCount: res.unreadCount });
+      }
+    } catch {
+      if (mountedRef.current && requestSeqRef.current === seq) {
+        setError(msg('Could not load notifications.'));
+      }
+    } finally {
+      inFlightLoadsRef.current = Math.max(0, inFlightLoadsRef.current - 1);
+      if (mountedRef.current && inFlightLoadsRef.current === 0) {
+        setLoading(false);
+      }
+    }
+  }, [offline]);
+
+  useEffect(() => {
     if (offline) {
+      requestSeqRef.current += 1;
       setOpen(false);
+      setLoading(false);
       return;
     }
-    void load(() => cancelled);
+    void load();
     return () => {
-      cancelled = true;
+      requestSeqRef.current += 1;
     };
   }, [load, offline, refreshKey]);
 
@@ -96,31 +110,41 @@ export function NotificationsPopover({ offline = false, refreshKey = 0 }: Notifi
 
   const onMarkOne = async (id: string) => {
     if (offline || busyId) return;
+    requestSeqRef.current += 1;
     setBusyId(id);
     try {
       await markNotificationRead(id);
-      const updated = applyMarkRead(notifications, unreadCount, id);
-      setNotifications(updated.notifications);
-      setUnreadCount(updated.unreadCount);
+      if (!mountedRef.current) return;
+      requestSeqRef.current += 1;
+      setState((prev) => applyMarkRead(prev.notifications, prev.unreadCount, id));
     } catch {
-      setError(msg('Could not update notification.'));
+      if (mountedRef.current) {
+        setError(msg('Could not update notification.'));
+      }
     } finally {
-      setBusyId(null);
+      if (mountedRef.current) {
+        setBusyId(null);
+      }
     }
   };
 
   const onMarkAll = async () => {
     if (offline || markingAll || unreadCount === 0) return;
+    requestSeqRef.current += 1;
     setMarkingAll(true);
     try {
       await markAllNotificationsRead();
-      const updated = applyMarkAllRead(notifications);
-      setNotifications(updated.notifications);
-      setUnreadCount(updated.unreadCount);
+      if (!mountedRef.current) return;
+      requestSeqRef.current += 1;
+      setState((prev) => applyMarkAllRead(prev.notifications));
     } catch {
-      setError(msg('Could not update notifications.'));
+      if (mountedRef.current) {
+        setError(msg('Could not update notifications.'));
+      }
     } finally {
-      setMarkingAll(false);
+      if (mountedRef.current) {
+        setMarkingAll(false);
+      }
     }
   };
 

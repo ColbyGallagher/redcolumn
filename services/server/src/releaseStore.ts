@@ -41,7 +41,7 @@ import { loadActiveLaneRecipients } from './accessPreview.ts';
 import type { Database } from './db.ts';
 import { issueTempLabel } from './issueRows.ts';
 import {
-  loadActiveProjectRecipient,
+  loadActiveLaneRecipient,
   recordAndDispatchNotifications,
   type NotificationDispatchDeps,
   type NotificationRecipient,
@@ -1284,7 +1284,7 @@ export async function returnCheckedItems(
       };
       if (info.ownerUserId !== input.actorUserId) {
         try {
-          const recipient = await loadActiveProjectRecipient(db, input.projectId, info.ownerUserId);
+          const recipient = await loadActiveLaneRecipient(db, input.projectId, info.originLaneId, info.ownerUserId);
           if (recipient) {
             const label = workflowItemLabel(item.kind, info.issueNumber);
             await recordAndDispatchNotifications(

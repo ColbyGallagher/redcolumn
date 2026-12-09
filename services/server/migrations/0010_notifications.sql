@@ -7,7 +7,7 @@ CREATE TABLE user_notifications (
   recipient_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   scope_id TEXT REFERENCES scopes(id) ON DELETE CASCADE,
-  lane_id TEXT REFERENCES lanes(id) ON DELETE SET NULL,
+  lane_id TEXT REFERENCES lanes(id) ON DELETE CASCADE,
   kind TEXT NOT NULL CHECK (
     kind IN ('item_submitted', 'item_returned', 'item_released', 'checker_edited', 'checker_deleted', 'lane_join')
   ),

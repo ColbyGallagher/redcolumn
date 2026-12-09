@@ -67,6 +67,20 @@ describe('SMTP config and zero-dep mailer', () => {
       () => loadConfig({ ...baseEnv, SMTP_HOST: 'smtp.northbridge.example', SMTP_FROM: 'not-an-email' }),
       ConfigError,
     );
+    for (const badFrom of [
+      'Ada <ada@northbridge.example>',
+      '<ada@northbridge.example>',
+      'ada@northbridge.example>',
+      'ada author@northbridge.example',
+      'ada@northbridge.example\x00',
+      'ada@northbridge.example\r\nBcc: x@example.test',
+    ]) {
+      assert.throws(
+        () => loadConfig({ ...baseEnv, SMTP_HOST: 'smtp.northbridge.example', SMTP_FROM: badFrom }),
+        ConfigError,
+        `expected SMTP_FROM=${JSON.stringify(badFrom)} to fail`,
+      );
+    }
   });
 
   it('formats RFC 5322 messages with sanitized headers and dot-stuffed bodies', () => {
@@ -74,13 +88,15 @@ describe('SMTP config and zero-dep mailer', () => {
       from: 'redcolumn@northbridge.example',
       to: 'ada@northbridge.example',
       subject: 'Issue #1\r\nBcc: evil@example.test',
-      text: 'Line 1\n.Leading dot\nLine 3',
+      text: 'Line 1\n.Leading dot\r.\rLine 3',
       date: new Date('2026-01-02T03:04:05.000Z'),
       messageId: '<msg-1@northbridge.example>',
     });
     assert.ok(raw.includes('Subject: Issue #1 Bcc: evil@example.test\r\n'));
     assert.ok(!raw.includes('\r\nBcc:'));
-    assert.ok(raw.includes('\r\n..Leading dot\r\n'));
+    assert.ok(raw.includes('\r\n..Leading dot\r\n..\r\nLine 3'));
+    assert.equal(raw.includes('\r\n.\r\n'), false);
+    assert.equal(/\r(?!\n)/.test(raw), false);
   });
 
   it('sends an email over plain TCP to a local mock SMTP server with AUTH PLAIN', async () => {
@@ -158,6 +174,49 @@ describe('SMTP config and zero-dep mailer', () => {
     assert.ok(transcript.includes('RCPT TO:<ada@northbridge.example>'));
     assert.ok(dataBuffer.includes('Subject: Issue #7 released'));
     assert.ok(dataBuffer.includes('..Trailing check'));
+  });
+
+  it('rejects within timeoutMs when the SMTP server stalls mid-conversation', async () => {
+    const sockets = new Set<net.Socket>();
+    const server = net.createServer((socket) => {
+      sockets.add(socket);
+      socket.on('close', () => sockets.delete(socket));
+      // Send initial greeting, then stall forever on EHLO.
+      socket.write('220 stalling.smtp.local ESMTP ready\r\n');
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address();
+    assert.ok(addr && typeof addr === 'object');
+
+    const startedAt = Date.now();
+    try {
+      await assert.rejects(
+        () =>
+          sendSmtpEmail(
+            {
+              host: '127.0.0.1',
+              port: addr.port,
+              user: null,
+              pass: null,
+              from: 'redcolumn@northbridge.example',
+              secure: false,
+            },
+            {
+              to: 'ada@northbridge.example',
+              subject: 'Timeout test',
+              text: 'Body',
+            },
+            { timeoutMs: 150 },
+          ),
+        /timed out/i,
+      );
+      const elapsedMs = Date.now() - startedAt;
+      assert.ok(elapsedMs < 3000, `expected timeout rejection quickly, took ${elapsedMs}ms`);
+    } finally {
+      for (const s of sockets) s.destroy();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 
   it('recordAndDispatchNotifications isolates failing sink and email transport without throwing', async () => {
@@ -540,6 +599,82 @@ describe('in-app notifications and visibility-filtered email (Postgres 17)', { s
     };
     assert.ok(authorNotifs.notifications.some((n) => n.kind === 'checker_deleted' && n.itemId === issueId));
     assert.equal(emails.forRecipient('laneb@northbridge.example').length, laneBBefore);
+  });
+
+  it('does not notify or email an author removed from originLaneId even while still in the project on another lane', async () => {
+    const returnIssueId = await seedIssue('Draft to return after lane removal');
+    const editIssueId = await seedIssue('Draft to edit after lane removal');
+    const deleteIssueId = await seedIssue('Draft to delete after lane removal');
+    const targetIds = [returnIssueId, editIssueId, deleteIssueId];
+
+    for (const id of targetIds) {
+      const subRes = await api(authorCookie, 'POST', `/api/projects/${projectId}/checking/submit`, {
+        scopeId,
+        items: [{ kind: 'issue', id }],
+      });
+      assert.equal(subRes.status, 200);
+    }
+
+    // Move author out of origin lane (laneA) and onto another lane (laneB) in the same project.
+    await handle.db
+      .deleteFrom('lane_members')
+      .where('lane_id', '=', laneA)
+      .where('subject_kind', '=', 'user')
+      .where('subject_id', '=', authorId)
+      .execute();
+    await handle.db
+      .insertInto('lane_members')
+      .values({ lane_id: laneB, subject_kind: 'user', subject_id: authorId })
+      .execute();
+
+    const authorEmailsBefore = emails.forRecipient('author@northbridge.example').length;
+
+    try {
+      const retRes = await api(checkerCookie, 'POST', `/api/projects/${projectId}/checking/return`, {
+        scopeId,
+        note: 'Private lane A return note',
+        items: [{ kind: 'issue', id: returnIssueId }],
+      });
+      assert.equal(retRes.status, 200);
+
+      const editRes = await api(checkerCookie, 'POST', `/api/projects/${projectId}/checking/edit`, {
+        scopeId,
+        itemKind: 'issue',
+        itemId: editIssueId,
+        patch: { title: 'Edited wording in lane A' },
+        note: 'Private lane A edit note',
+      });
+      assert.equal(editRes.status, 200);
+
+      const delRes = await api(checkerCookie, 'POST', `/api/projects/${projectId}/checking/delete`, {
+        scopeId,
+        itemKind: 'issue',
+        itemId: deleteIssueId,
+        note: 'Private lane A delete note',
+      });
+      assert.equal(delRes.status, 200);
+
+      // Verify neither in-app DB rows nor outbound emails were produced for the removed author.
+      const dbRows = await handle.db
+        .selectFrom('user_notifications')
+        .select(['id', 'kind', 'item_id'])
+        .where('recipient_user_id', '=', authorId)
+        .where('item_id', 'in', targetIds)
+        .execute();
+      assert.equal(dbRows.length, 0);
+      assert.equal(emails.forRecipient('author@northbridge.example').length, authorEmailsBefore);
+    } finally {
+      await handle.db
+        .deleteFrom('lane_members')
+        .where('lane_id', '=', laneB)
+        .where('subject_kind', '=', 'user')
+        .where('subject_id', '=', authorId)
+        .execute();
+      await handle.db
+        .insertInto('lane_members')
+        .values({ lane_id: laneA, subject_kind: 'user', subject_id: authorId })
+        .execute();
+    }
   });
 
   it('prevents cross-user IDOR on mark-read and supports mark-read & mark-all-read', async () => {
