@@ -15,6 +15,7 @@ import {
   showsCheckerEdit,
 } from './checkerEditDelete';
 import { serverFileId, type RevisionTarget } from './documentsApi';
+import { canSharePendingStatus, hasShareablePendingStatus, sharedStatusIndicator } from './laneStatus';
 import {
   EMPTY_REGISTER_FILTER,
   entryBodyText,
@@ -697,6 +698,13 @@ export function ProjectRegisterPanel({
                 const latestReply = entry.replies.at(-1);
                 const wfKey = entryWorkflowKey(entry);
                 const wfItem = workflowForEntry(entry);
+                const sharedIndicator = sharedStatusIndicator(entry, register.statuses);
+                const showShareStatus = workflow
+                  ? hasShareablePendingStatus(entry, workflow.gates)
+                  : false;
+                const canShareStatus = workflow
+                  ? canSharePendingStatus(entry, workflow.gates, !!offline)
+                  : false;
                 return (
                   <tr
                     key={entry.markupId}
@@ -733,8 +741,36 @@ export function ProjectRegisterPanel({
                         {entry.issueId !== null ? registerIssueLabel(entry) : '—'}
                       </button>
                     </td>
-                    <td>
-                      <span className="connect-pill">{statusLabel}</span>
+                    <td
+                      className="server-register-status-cell"
+                      onClick={
+                        sharedIndicator || showShareStatus
+                          ? (e) => {
+                              e.stopPropagation();
+                            }
+                          : undefined
+                      }
+                    >
+                      <div className="lane-status-wrap">
+                        <span className="connect-pill">{statusLabel}</span>
+                        {sharedIndicator && (
+                          <span className="connect-pill lane-status-shared" title={sharedIndicator.hint}>
+                            {sharedIndicator.label}
+                          </span>
+                        )}
+                        {showShareStatus && entry.pendingStatusEventId && (
+                          <button
+                            type="button"
+                            className="link lane-status-share-btn"
+                            disabled={workflowBusy || !canShareStatus}
+                            onClick={() =>
+                              setReleaseTargets([{ kind: 'statusEvent', id: entry.pendingStatusEventId! }])
+                            }
+                          >
+                            {msg('Share status…')}
+                          </button>
+                        )}
+                      </div>
                     </td>
                     {workflow && (
                       <td
@@ -903,7 +939,11 @@ export function ProjectRegisterPanel({
         <ReleasePreviewDialog
           projectId={project.id}
           scopeId={workflow.scopeId}
-          gates={workflow.gates}
+          gates={
+            releaseTargets.every((t) => t.kind === 'statusEvent')
+              ? workflow.gates.filter((g) => g.itemKinds.includes('status'))
+              : workflow.gates
+          }
           lanes={workflow.lanes}
           items={releaseTargets}
           offline={!!offline}

@@ -1338,3 +1338,37 @@
   padding-inline-start: 8px;
   border-inline-start: 3px solid var(--accent);
 }
+
+/* Per-lane status and shared-state indicator in the register table */
+.lane-status-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.lane-status-shared {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  font-size: 11px;
+}
+
+.lane-status-share-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.lane-status-share-btn:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.lane-status-share-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
