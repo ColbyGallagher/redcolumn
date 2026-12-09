@@ -622,6 +622,10 @@ msgid "Delete this revision from the device?"
 msgstr "Diese Revision vom Gerät löschen?"
 
 #: apps/web/src/App.tsx
+msgid "Delete {count} pages? Markups on them are deleted too."
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Delete {n, plural, one {# markup} other {# markups}}?"
 msgstr "{n, plural, one {# Markierung} other {# Markierungen}} löschen?"
 
