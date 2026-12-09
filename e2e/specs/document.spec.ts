@@ -81,6 +81,14 @@ test.describe('document pages', () => {
     expect(await app.search('GENERAL NOTES')).toEqual([2]);
   });
 
+  test('deleting the page in view goes to the one before it', async ({ app }) => {
+    await goTo(app, 3);
+    await app.cmd('document.deletePages');
+    await expectPages(app, [[W, H], [W, H]]);
+    // The old page 2, now the last one.
+    await expect.poll(() => app.page.evaluate(() => window.__nb.viewer.currentPageIndex)).toBe(1);
+  });
+
   test('document.deletePages needs two pages or more', async ({ app }) => {
     await app.cmd('document.deletePages');
     await expectPages(app, [[W, H], [W, H]]);
