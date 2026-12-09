@@ -9,6 +9,8 @@ import { createDb, createPool, type DbHandle } from './db.ts';
 import { issueTempLabel } from './issueRows.ts';
 import { createLogger } from './logger.ts';
 import { runMigrations } from './migrate.ts';
+import type { HistoryEntry } from './history.ts';
+import type { ProjectRegisterData } from './register.ts';
 import {
   runReleaseBatchJob,
   type ReleaseBatchItemResult,
@@ -197,7 +199,7 @@ describe('numbering when an issue first crosses a wall (Postgres 17)', { skip: !
   }
 
   /** Makes an issue the way a client does: a markup placed on a page, then an issue raised for it. */
-  async function raiseIssue(cookie: string, fixture: DocumentFixture, id: string, title: string): Promise<void> {
+  async function raiseIssue(cookie: string, fixture: DocumentFixture, id: string, title: string): Promise<{ markupId: string }> {
     const markupId = randomUUID();
     const batchId = randomUUID();
     const docOps: Operation[] = [
@@ -253,6 +255,7 @@ describe('numbering when an issue first crosses a wall (Postgres 17)', { skip: !
     };
     const issueRes = await api(cookie, 'POST', `/api/projects/${fixture.projectId}/streams/${fixture.projectId}/ops`, { ops: [issueOp] });
     assert.equal(issueRes.status, 200, JSON.stringify(issueRes.json));
+    return { markupId };
   }
 
   before(async () => {
@@ -519,5 +522,344 @@ describe('numbering when an issue first crosses a wall (Postgres 17)', { skip: !
     assert.equal(numbers.every((n) => typeof n === 'number'), true);
     assert.equal(new Set(numbers).size, ids.length);
     assert.deepEqual([...numbers].sort((a, b) => a - b), [1, 2, 3, 4, 5, 6]);
+  });
+
+  /** A three-sided project with a real document (for history, register, and pipeline tests). */
+  async function makeDocumentProject(numberingMode: 'on_first_crossing' | 'on_create' = 'on_first_crossing') {
+    const owner = await createLocalUser(handle.db, {
+      email: `owner_${randomBytes(4).toString('hex')}@northbridge.example`,
+      name: 'Olivia Owner',
+      password: 'Password123456!',
+      role: 'user',
+    });
+    const docFix = await createDocumentFixture(handle.db, owner);
+    const laneA = docFix.laneId;
+    const laneB = randomUUID();
+    const laneC = randomUUID();
+    const gateAB = randomUUID();
+    const gateBC = randomUUID();
+    const q = (text: string, values: unknown[]) => handle.pool.query(text, values);
+
+    await q(
+      `UPDATE scopes SET default_draft_visibility = 'private', auto_release_on_create = FALSE, numbering_mode = $2 WHERE id = $1`,
+      [docFix.scopeId, numberingMode],
+    );
+    await q(
+      `INSERT INTO project_members (project_id, user_id, role, state) VALUES
+         ($1, $2, 'reviewer', 'active'), ($1, $3, 'project_admin', 'active'),
+         ($1, $4, 'reviewer', 'active'), ($1, $5, 'reviewer', 'active')`,
+      [docFix.projectId, authorId, checkerId, contractorId, subId],
+    );
+    await q(
+      `INSERT INTO lanes (id, project_id, scope_id, name, position) VALUES
+         ($1, $3, $4, 'Contractor', 1), ($2, $3, $4, 'Subcontractor', 2)`,
+      [laneB, laneC, docFix.projectId, docFix.scopeId],
+    );
+    await q(
+      `INSERT INTO lane_members (lane_id, subject_kind, subject_id) VALUES
+         ($1, 'user', $4), ($1, 'user', $5), ($2, 'user', $6), ($3, 'user', $7)`,
+      [laneA, laneB, laneC, authorId, checkerId, contractorId, subId],
+    );
+    await q(
+      `INSERT INTO gates (id, scope_id, from_lane_id, name, item_kinds, requires_check) VALUES
+         ($1, $3, $4, 'Issue to Contractor', ARRAY['comment', 'response', 'status']::text[], TRUE),
+         ($2, $3, $5, 'Forward to Subcontractor', ARRAY['comment', 'response', 'status']::text[], FALSE)`,
+      [gateAB, gateBC, docFix.scopeId, laneA, laneB],
+    );
+    await q(
+      `INSERT INTO gate_targets (gate_id, to_lane_id) VALUES ($1, $2), ($1, $4), ($3, $4)`,
+      [gateAB, laneB, gateBC, laneC],
+    );
+    await q(`INSERT INTO gate_checkers (gate_id, subject_kind, subject_id) VALUES ($1, 'user', $2)`, [gateAB, checkerId]);
+
+    const fixture: Fixture = {
+      projectId: docFix.projectId,
+      scopeId: docFix.scopeId,
+      laneA,
+      laneB,
+      laneC,
+      gateAB,
+      gateBC,
+    };
+    return { docFix, fixture };
+  }
+
+  it('emits issue.number events to history on first wall crossing without leaking hidden issues, and keeps register in sync', async () => {
+    const { docFix, fixture: f } = await makeDocumentProject('on_first_crossing');
+    const i1 = randomUUID();
+    const i2 = randomUUID();
+    const i3 = randomUUID();
+    await raiseIssue(authorCookie, docFix, i1, 'Issue One');
+    await raiseIssue(authorCookie, docFix, i2, 'CANARY-HIDDEN-ISSUE-TWO');
+    await raiseIssue(authorCookie, docFix, i3, 'Issue Three');
+    await approve(f, [i1, i2, i3]);
+
+    // Release only i1 to Lane B first.
+    const first = await releaseBatch(f, authorCookie, f.gateAB, f.laneB, [i1]);
+    assert.equal(first.results[0]?.ok, true);
+    assert.equal(first.results[0]?.number, 1);
+    assert.equal(first.results[0]?.rev, 2);
+
+    // Server issues.rev and record_json.rev match reduceIssue (1 -> 2).
+    const i1Row = await handle.pool.query<{ rev: number; number: number | null; record_json: { rev: number; number: number | null } }>(
+      `SELECT rev, number, record_json FROM issues WHERE id = $1`,
+      [i1],
+    );
+    assert.equal(i1Row.rows[0]?.rev, 2);
+    assert.equal(i1Row.rows[0]?.number, 1);
+    assert.equal(i1Row.rows[0]?.record_json.rev, 2);
+    assert.equal(i1Row.rows[0]?.record_json.number, 1);
+
+    // Lane B register shows #1 only, with zero leak of i2 or i3.
+    const regB1 = await api(contractorCookie, 'GET', `/api/projects/${f.projectId}/register`);
+    assert.equal(regB1.status, 200);
+    const regB1Data = regB1.json as unknown as ProjectRegisterData;
+    assert.deepEqual(
+      regB1Data.entries.map((e) => [e.issueId, e.issueNumber, e.issueTempLabel]),
+      [[i1, 1, null]],
+    );
+    assert.equal(JSON.stringify(regB1.json).includes('CANARY-HIDDEN-ISSUE-TWO'), false);
+
+    // Lane B history contains issue.number for #1 and nothing for unreleased i2/i3.
+    const histB1 = await api(contractorCookie, 'GET', `/api/projects/${f.projectId}/documents/${docFix.documentId}/history`);
+    assert.equal(histB1.status, 200);
+    const histB1Entries = (histB1.json as { entries: HistoryEntry[] }).entries;
+    const numEventsB1 = histB1Entries.filter((e) => e.type === 'issue.number');
+    assert.deepEqual(
+      numEventsB1.map((e) => [e.issueId, e.detail.number]),
+      [[i1, 1]],
+    );
+    assert.equal(JSON.stringify(histB1.json).includes(i2), false);
+
+    // Now release i2 and i3 to Lane B, and release only i1 and i3 to Lane C (withholding i2).
+    const rest = await releaseBatch(f, authorCookie, f.gateAB, f.laneB, [i2, i3]);
+    assert.ok(rest.results.every((r) => r.ok));
+    const toC = await releaseBatch(f, authorCookie, f.gateAB, f.laneC, [i1, i3]);
+    assert.ok(toC.results.every((r) => r.ok));
+    assert.deepEqual(
+      toC.results.map((r) => r.number),
+      [1, 3],
+    );
+
+    // Lane C register shows #1 and #3 with zero leak of #2.
+    const regC = await api(subCookie, 'GET', `/api/projects/${f.projectId}/register`);
+    assert.equal(regC.status, 200);
+    const regCData = regC.json as unknown as ProjectRegisterData;
+    assert.deepEqual(
+      regCData.entries.map((e) => e.issueNumber).sort((a, b) => (a ?? 0) - (b ?? 0)),
+      [1, 3],
+    );
+    assert.equal(JSON.stringify(regC.json).includes(i2), false);
+    assert.equal(JSON.stringify(regC.json).includes('CANARY-HIDDEN-ISSUE-TWO'), false);
+
+    // Lane C history shows issue.number for #1 and #3, never #2.
+    const histC = await api(subCookie, 'GET', `/api/projects/${f.projectId}/documents/${docFix.documentId}/history`);
+    assert.equal(histC.status, 200);
+    const histCEntries = (histC.json as { entries: HistoryEntry[] }).entries;
+    const numEventsC = histCEntries.filter((e) => e.type === 'issue.number');
+    assert.deepEqual(
+      numEventsC.map((e) => [e.issueId, e.detail.number]).sort((a, b) => Number(a[1]) - Number(b[1])),
+      [
+        [i1, 1],
+        [i3, 3],
+      ],
+    );
+    assert.equal(JSON.stringify(histC.json).includes(i2), false);
+
+    // Lane A history sees all three numbering events (1, 2, 3).
+    const histA = await api(authorCookie, 'GET', `/api/projects/${f.projectId}/documents/${docFix.documentId}/history`);
+    assert.equal(histA.status, 200);
+    const numEventsA = (histA.json as { entries: HistoryEntry[] }).entries.filter((e) => e.type === 'issue.number');
+    assert.deepEqual(
+      numEventsA.map((e) => e.detail.number).sort((a, b) => Number(a) - Number(b)),
+      [1, 2, 3],
+    );
+  });
+
+  it('prevents preview leaks on hidden issues and sets willBeNumbered=false for blocked items', async () => {
+    const f = await makeProject();
+    const i1 = randomUUID();
+    const i2 = randomUUID();
+    const blocked = randomUUID();
+    await seedDraft(f, { id: i1, title: 'Public One', createdAt: new Date('2026-03-05T08:00:00.000Z') });
+    await seedDraft(f, { id: i2, title: 'HIDDEN-CANARY-PREVIEW-TWO', createdAt: new Date('2026-03-05T08:00:01.000Z') });
+    await seedDraft(f, { id: blocked, title: 'Unapproved Draft', createdAt: new Date('2026-03-05T08:00:02.000Z') });
+    await approve(f, [i1, i2]);
+    await releaseBatch(f, authorCookie, f.gateAB, f.laneB, [i1, i2]);
+    await releaseBatch(f, contractorCookie, f.gateBC, f.laneC, [i1]);
+
+    // Lane C previews hidden issue i2 -> not_found with no issueNumber, tempLabel, or willBeNumbered.
+    const previewC = await api(subCookie, 'POST', `/api/projects/${f.projectId}/releases/preview`, {
+      gateId: f.gateBC,
+      items: [{ kind: 'issue', id: i2 }],
+    });
+    assert.equal(previewC.status, 200);
+    const hiddenItem = (previewC.json as unknown as ReleasePreviewResult).items[0]!;
+    assert.equal(hiddenItem.canRelease, false);
+    assert.equal(hiddenItem.reason, 'not_found');
+    assert.equal(hiddenItem.issueNumber, undefined);
+    assert.equal(hiddenItem.tempLabel, undefined);
+    assert.equal(hiddenItem.willBeNumbered, undefined);
+    assert.equal(JSON.stringify(previewC.json).includes('HIDDEN-CANARY-PREVIEW-TWO'), false);
+
+    // Lane A previews blocked (unapproved) issue -> canRelease=false AND willBeNumbered=false.
+    const previewA = await api(authorCookie, 'POST', `/api/projects/${f.projectId}/releases/preview`, {
+      gateId: f.gateAB,
+      items: [{ kind: 'issue', id: blocked }],
+    });
+    assert.equal(previewA.status, 200);
+    const blockedItem = (previewA.json as unknown as ReleasePreviewResult).items[0]!;
+    assert.equal(blockedItem.canRelease, false);
+    assert.equal(blockedItem.willBeNumbered, false);
+  });
+
+  it('leaves the number unconsumed when a release transaction rolls back after numbering', async () => {
+    const f = await makeProject();
+    const failId = randomUUID();
+    const okId = randomUUID();
+    await seedDraft(f, { id: failId, title: 'Will Roll Back', createdAt: new Date('2026-03-06T08:00:00.000Z') });
+    await seedDraft(f, { id: okId, title: 'Will Succeed', createdAt: new Date('2026-03-06T08:00:01.000Z') });
+    await approve(f, [failId, okId]);
+
+    // Inject a failure inside the transaction AFTER assignIssueNumber runs (on INSERT INTO releases).
+    const fnName = `fail_rel_${randomBytes(4).toString('hex')}`;
+    const trgName = `trg_${fnName}`;
+    await handle.pool.query(`
+      CREATE FUNCTION ${fnName}() RETURNS trigger AS $$
+      BEGIN
+        IF NEW.item_id = '${failId}' THEN
+          RAISE EXCEPTION 'simulated_release_failure';
+        END IF;
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql;
+      CREATE TRIGGER ${trgName} BEFORE INSERT ON releases FOR EACH ROW EXECUTE FUNCTION ${fnName}();
+    `);
+    try {
+      const failedBatch = await releaseBatch(f, authorCookie, f.gateAB, f.laneB, [failId]);
+      assert.equal(failedBatch.status, 'failed');
+    } finally {
+      await handle.pool.query(`DROP TRIGGER IF EXISTS ${trgName} ON releases; DROP FUNCTION IF EXISTS ${fnName}();`);
+    }
+
+    // Numbering rolled back completely: issue still unnumbered at rev 1, and no issue.number event exists.
+    assert.deepEqual(await numbersOf([failId, okId]), [null, null]);
+    const revRow = await handle.pool.query<{ rev: number }>(`SELECT rev FROM issues WHERE id = $1`, [failId]);
+    assert.equal(revRow.rows[0]?.rev, 1);
+    const numEvents = await handle.pool.query(
+      `SELECT 1 FROM events WHERE stream_id = $1 AND op_type = 'issue.number' AND entity_id = $2`,
+      [f.projectId, failId],
+    );
+    assert.equal(numEvents.rows.length, 0);
+
+    // Next release takes #1 (unconsumed).
+    const okBatch = await releaseBatch(f, authorCookie, f.gateAB, f.laneB, [okId]);
+    assert.equal(okBatch.status, 'completed');
+    assert.equal(okBatch.results[0]?.ok, true);
+    assert.equal(okBatch.results[0]?.number, 1);
+    assert.deepEqual(await numbersOf([failId, okId]), [null, 1]);
+  });
+
+  it('does not renumber an issue on release in an on_create project', async () => {
+    const { docFix, fixture: f } = await makeDocumentProject('on_create');
+    const i1 = randomUUID();
+    const i2 = randomUUID();
+    await raiseIssue(authorCookie, docFix, i1, 'On Create One');
+    await raiseIssue(authorCookie, docFix, i2, 'On Create Two');
+    assert.deepEqual(await numbersOf([i1, i2]), [1, 2]);
+    await approve(f, [i1, i2]);
+
+    const preview = await api(authorCookie, 'POST', `/api/projects/${f.projectId}/releases/preview`, {
+      gateId: f.gateAB,
+      items: [i1, i2].map((id) => ({ kind: 'issue', id })),
+    });
+    assert.equal(preview.status, 200);
+    for (const item of (preview.json as unknown as ReleasePreviewResult).items) {
+      assert.equal(item.willBeNumbered, false);
+      assert.equal(item.tempLabel, null);
+    }
+
+    const beforeCount = await handle.pool.query<{ c: string }>(
+      `SELECT count(*)::text AS c FROM events WHERE stream_id = $1 AND op_type = 'issue.number'`,
+      [f.projectId],
+    );
+    const batch = await releaseBatch(f, authorCookie, f.gateAB, f.laneB, [i1, i2]);
+    assert.equal(batch.status, 'completed');
+    assert.deepEqual(
+      batch.results.map((r) => r.number),
+      [1, 2],
+    );
+    assert.deepEqual(await numbersOf([i1, i2]), [1, 2]);
+
+    const afterCount = await handle.pool.query<{ c: string }>(
+      `SELECT count(*)::text AS c FROM events WHERE stream_id = $1 AND op_type = 'issue.number'`,
+      [f.projectId],
+    );
+    assert.equal(afterCount.rows[0]?.c, beforeCount.rows[0]?.c);
+  });
+
+  it('interleaves release.batch with concurrent pipeline issue.create and issue.patch without deadlocks', async () => {
+    const { docFix, fixture: f } = await makeDocumentProject('on_first_crossing');
+    const releaseIds = Array.from({ length: 4 }, () => randomUUID());
+    const patchTargetId = randomUUID();
+    for (const [i, id] of [...releaseIds, patchTargetId].entries()) {
+      await raiseIssue(authorCookie, docFix, id, `Concurrent ${i + 1}`);
+    }
+    await approve(f, releaseIds);
+
+    const payloadFor = async (items: string[]) => {
+      const batchId = `batch_${randomUUID().replace(/-/g, '')}`;
+      await handle.pool.query(
+        `INSERT INTO release_batches (id, project_id, scope_id, gate_id, actor_user_id, target_lane_ids, status, request_hash)
+         VALUES ($1, $2, $3, $4, $5, $6::text[], 'queued', $7)`,
+        [batchId, f.projectId, f.scopeId, f.gateAB, authorId, [f.laneB], randomBytes(8).toString('hex')],
+      );
+      return {
+        batchId,
+        projectId: f.projectId,
+        scopeId: f.scopeId,
+        gateId: f.gateAB,
+        actorUserId: authorId,
+        targetLaneIds: [f.laneB],
+        items: items.map((id) => ({ kind: 'issue' as const, id })),
+      };
+    };
+
+    const batchPayload = await payloadFor(releaseIds);
+    const newIssueIds = Array.from({ length: 3 }, () => randomUUID());
+
+    // Run release.batch concurrently with pipeline issue.create and issue.patch writes on the same project.
+    const [, ...opResults] = await Promise.all([
+      runReleaseBatchJob({ db: handle.db }, batchPayload),
+      ...newIssueIds.map((id, i) => raiseIssue(authorCookie, docFix, id, `Created During Release ${i + 1}`)),
+      api(authorCookie, 'POST', `/api/projects/${f.projectId}/streams/${f.projectId}/ops`, {
+        ops: [
+          {
+            opId: randomUUID(),
+            schemaVersion: PROTOCOL_VERSION,
+            streamId: f.projectId,
+            type: 'issue.patch',
+            entityId: patchTargetId,
+            basedOn: { title: 0 },
+            payload: { title: 'Patched During Release' },
+          },
+        ],
+      }),
+    ]);
+
+    const patchRes = opResults.at(-1) as { status: number; json: Record<string, unknown> };
+    assert.equal(patchRes.status, 200, JSON.stringify(patchRes.json));
+
+    const batchRow = await handle.pool.query<{ status: string; results_json: ReleaseBatchItemResult[] }>(
+      `SELECT status, results_json FROM release_batches WHERE id = $1`,
+      [batchPayload.batchId],
+    );
+    assert.equal(batchRow.rows[0]?.status, 'completed');
+    assert.ok(batchRow.rows[0]!.results_json.every((r) => r.ok));
+
+    const releasedNums = (await numbersOf(releaseIds)) as number[];
+    assert.deepEqual([...releasedNums].sort((a, b) => a - b), [1, 2, 3, 4]);
+    // Unreleased issues created/patched during the release remain unnumbered.
+    assert.deepEqual(await numbersOf([...newIssueIds, patchTargetId]), [null, null, null, null]);
   });
 });

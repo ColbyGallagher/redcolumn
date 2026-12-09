@@ -30,6 +30,7 @@ import type { StatusDef, StatusCategory } from '@nb/ops';
 import type { PresenceUser, StatusRules, SyncDocument, SyncFacet, SyncStatus } from '@nb/sync';
 import type { SheetInfo } from '@nb/sheets';
 import type { AppDocument, FacetName } from './facets.ts';
+import { issueTempLabel } from './issueNumbering.ts';
 import type { SharedStatuses } from './statusUi.ts';
 import type { ProjectRole } from '../connect/client.ts';
 
@@ -457,7 +458,7 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses, R
   temporaryId(markupId: string): string | null {
     const issue = this.inner.issueFor(markupId);
     if (!issue || issue.number !== null) return null;
-    return msg('Temp {id}', { id: issue.id.replace(/-/g, '').slice(0, 4).toUpperCase() });
+    return issueTempLabel(issue.id);
   }
 
   remove(ids: Iterable<string>): void {

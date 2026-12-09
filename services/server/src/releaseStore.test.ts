@@ -404,22 +404,23 @@ describe('checking & release workflow (Postgres 17)', { skip: !DATABASE_URL ? 'D
     assert.equal(batch.status, 'completed');
     assert.equal(batch.results.length, 1);
     assert.equal(batch.results[0]?.ok, true);
-    assert.equal(batch.results[0]?.rev, 1);
+    // First wall crossing assigns the issue number and advances the released revision from 1 -> 2.
+    assert.equal(batch.results[0]?.rev, 2);
 
-    // Recipient now sees exact v1.
+    // Recipient now sees exact released v2 (v1 wording + assigned number).
     const afterRecipient = await api(recipientCookie, 'GET', `/api/projects/${projectId}/workflow/items`);
     assert.equal(afterRecipient.status, 200);
     const recItems = (afterRecipient.json as unknown as WorkflowOverview).items;
     assert.equal(recItems.length, 1);
     assert.equal(recItems[0]?.id, issueId);
-    assert.equal(recItems[0]?.rev, 1);
+    assert.equal(recItems[0]?.rev, 2);
     assert.equal(recItems[0]?.title, 'Check rebar cover at pier 2');
 
-    // Exact version semantics: editing issue to v2 in laneA MUST NOT expose v2 to laneB!
-    const v2Record = {
+    // Exact version semantics: editing issue to v3 in laneA MUST NOT expose v3 to laneB!
+    const v3Record = {
       id: issueId,
       scopeId,
-      number: null,
+      number: batch.results[0]?.number ?? null,
       title: 'DRAFT-CANARY-V2-UNRELEASED',
       markupIds: [],
       checked: false,
@@ -427,24 +428,24 @@ describe('checking & release workflow (Postgres 17)', { skip: !DATABASE_URL ? 'D
       raisedBy: { userId: authorId, partyId: null, groupId: null },
       createdAt: Date.now(),
       modifiedAt: Date.now(),
-      rev: 2,
+      rev: 3,
       deleted: false,
       versions: {},
     };
     await handle.pool.query(
-      `UPDATE issues SET rev = 2, title = $2, record_json = $3::jsonb, checking_state = 'draft' WHERE id = $1`,
-      [issueId, 'DRAFT-CANARY-V2-UNRELEASED', JSON.stringify(v2Record)],
+      `UPDATE issues SET rev = 3, title = $2, record_json = $3::jsonb, checking_state = 'draft' WHERE id = $1`,
+      [issueId, 'DRAFT-CANARY-V2-UNRELEASED', JSON.stringify(v3Record)],
     );
     await handle.pool.query(
       `INSERT INTO item_versions (
          item_kind, item_id, version_rev, project_id, scope_id, origin_lane_id,
          author_user_id, record_json
-       ) VALUES ('issue', $1, 2, $2, $3, $4, $5, $6::jsonb)`,
-      [issueId, projectId, scopeId, laneA, authorId, JSON.stringify(v2Record)],
+       ) VALUES ('issue', $1, 3, $2, $3, $4, $5, $6::jsonb)`,
+      [issueId, projectId, scopeId, laneA, authorId, JSON.stringify(v3Record)],
     );
     await handle.pool.query(
       `INSERT INTO item_draft_access (item_kind, item_id, version_rev, subject_kind, subject_id)
-       VALUES ('issue', $1, 2, 'user', $2)`,
+       VALUES ('issue', $1, 3, 'user', $2)`,
       [issueId, authorId],
     );
 
@@ -453,7 +454,7 @@ describe('checking & release workflow (Postgres 17)', { skip: !DATABASE_URL ? 'D
     const recAfterEditText = JSON.stringify(recipientAfterEdit.json);
     assert.equal(recAfterEditText.includes('DRAFT-CANARY-V2-UNRELEASED'), false);
     const recItem = (recipientAfterEdit.json as unknown as WorkflowOverview).items.find((i) => i.id === issueId);
-    assert.equal(recItem?.rev, 1);
+    assert.equal(recItem?.rev, 2);
     assert.equal(recItem?.title, 'Check rebar cover at pier 2');
 
     // Also verify via RLS reader role directly on item_versions.
@@ -468,7 +469,7 @@ describe('checking & release workflow (Postgres 17)', { skip: !DATABASE_URL ? 'D
     });
     assert.deepEqual(
       rlsRevs.map((r) => r.version_rev),
-      [1],
+      [2],
     );
   });
 
@@ -681,9 +682,9 @@ describe('checking & release workflow (Postgres 17)', { skip: !DATABASE_URL ? 'D
     assert.equal(startRes.status, 202);
     await server.jobRunner.drain();
 
-    // Verify the emitted release.create event is a valid AnyOperation envelope.
+    // Verify the emitted release.create event is a valid AnyOperation envelope (first crossing numbers -> rev 2).
     const evRows = await handle.pool.query<{ payload_json: unknown }>(
-      `SELECT payload_json FROM events WHERE stream_id = $1 AND op_type = 'release.create' AND item_kind = 'issue' AND version_rev = 1 ORDER BY seq DESC LIMIT 1`,
+      `SELECT payload_json FROM events WHERE stream_id = $1 AND op_type = 'release.create' AND item_kind = 'issue' AND version_rev = 2 ORDER BY seq DESC LIMIT 1`,
       [projectId],
     );
     assert.equal(evRows.rows.length, 1);
@@ -693,11 +694,11 @@ describe('checking & release workflow (Postgres 17)', { skip: !DATABASE_URL ? 'D
       assert.equal(parsed.op.type, 'release.create');
       assert.equal(parsed.op.payload.gateId, gateAB);
       assert.deepEqual(parsed.op.payload.toLaneIds, [laneB]);
-      assert.deepEqual(parsed.op.payload.items, [{ kind: 'issue', id: issueId, rev: 1 }]);
+      assert.deepEqual(parsed.op.payload.items, [{ kind: 'issue', id: issueId, rev: 2 }]);
     }
 
-    // Lane A edits issue to rev 2 with a canary title.
-    const v2Record = {
+    // Lane A edits issue to rev 3 with a canary title.
+    const v3Record = {
       id: issueId,
       scopeId,
       number: null,
@@ -708,16 +709,16 @@ describe('checking & release workflow (Postgres 17)', { skip: !DATABASE_URL ? 'D
       raisedBy: { userId: authorId, partyId: null, groupId: null },
       createdAt: Date.now(),
       modifiedAt: Date.now(),
-      rev: 2,
+      rev: 3,
       deleted: false,
       versions: {},
     };
     await handle.pool.query(
-      `UPDATE issues SET rev = 2, title = $2, record_json = $3::jsonb, checking_state = 'draft' WHERE id = $1`,
-      [issueId, canaryV2Title, JSON.stringify(v2Record)],
+      `UPDATE issues SET rev = 3, title = $2, record_json = $3::jsonb, checking_state = 'draft' WHERE id = $1`,
+      [issueId, canaryV2Title, JSON.stringify(v3Record)],
     );
 
-    // Lane B previews the item -> must see v1 title and ZERO trace of rev 2 canary title.
+    // Lane B previews the item -> must see released v2 title and ZERO trace of rev 3 canary title.
     const previewRes = await api(recipientCookie, 'POST', `/api/projects/${projectId}/releases/preview`, {
       gateId: gateAB,
       items: [{ kind: 'issue', id: issueId }],
@@ -725,7 +726,7 @@ describe('checking & release workflow (Postgres 17)', { skip: !DATABASE_URL ? 'D
     assert.equal(previewRes.status, 200);
     assert.equal(JSON.stringify(previewRes.json).includes(canaryV2Title), false);
     const preview = previewRes.json as unknown as ReleasePreviewResult;
-    assert.equal(preview.items[0]?.currentRev, 1);
+    assert.equal(preview.items[0]?.currentRev, 2);
     assert.equal(preview.items[0]?.title, v1Title);
   });
 
@@ -788,8 +789,8 @@ describe('checking & release workflow (Postgres 17)', { skip: !DATABASE_URL ? 'D
     assert.equal(bPreviewBC.status, 200);
     assert.deepEqual((bPreviewBC.json as unknown as ReleasePreviewResult).items[0]?.alreadyReleasedTo, []);
 
-    // Edit issue to rev 2 (draft) in Lane A, then have Lane B forward v1 to Lane C.
-    const v2Record = {
+    // Edit issue to rev 3 (draft) in Lane A, then have Lane B forward released v2 to Lane C.
+    const v3Record = {
       id: issueId,
       scopeId,
       number: null,
@@ -800,13 +801,13 @@ describe('checking & release workflow (Postgres 17)', { skip: !DATABASE_URL ? 'D
       raisedBy: { userId: authorId, partyId: null, groupId: null },
       createdAt: Date.now(),
       modifiedAt: Date.now(),
-      rev: 2,
+      rev: 3,
       deleted: false,
       versions: {},
     };
     await handle.pool.query(
-      `UPDATE issues SET rev = 2, title = $2, record_json = $3::jsonb, checking_state = 'draft' WHERE id = $1`,
-      [issueId, v2Title, JSON.stringify(v2Record)],
+      `UPDATE issues SET rev = 3, title = $2, record_json = $3::jsonb, checking_state = 'draft' WHERE id = $1`,
+      [issueId, v2Title, JSON.stringify(v3Record)],
     );
 
     const bForward = `batch_fwd_${randomUUID().replace(/-/g, '')}`;
@@ -814,12 +815,12 @@ describe('checking & release workflow (Postgres 17)', { skip: !DATABASE_URL ? 'D
       batchId: bForward,
       gateId: gateBC,
       targetLaneIds: [laneC],
-      items: [{ kind: 'issue', id: issueId, expectedRev: 1 }],
+      items: [{ kind: 'issue', id: issueId, expectedRev: 2 }],
     });
     assert.equal(fwdRes.status, 202);
     await server.jobRunner.drain();
 
-    // Origin checking_state must remain 'draft' and item_versions rev 1 must retain v1 title.
+    // Origin checking_state must remain 'draft' and item_versions rev 2 must retain v1 title.
     const issueRow = await handle.pool.query<{ checking_state: string }>(
       `SELECT checking_state FROM issues WHERE id = $1`,
       [issueId],
@@ -827,7 +828,7 @@ describe('checking & release workflow (Postgres 17)', { skip: !DATABASE_URL ? 'D
     assert.equal(issueRow.rows[0]?.checking_state, 'draft');
 
     const verRow = await handle.pool.query<{ record_json: { title: string } }>(
-      `SELECT record_json FROM item_versions WHERE item_kind = 'issue' AND item_id = $1 AND version_rev = 1`,
+      `SELECT record_json FROM item_versions WHERE item_kind = 'issue' AND item_id = $1 AND version_rev = 2`,
       [issueId],
     );
     assert.equal(verRow.rows[0]?.record_json.title, v1Title);
