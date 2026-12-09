@@ -386,10 +386,12 @@ interface Props {
    * none to paste, and the key goes on to paste as it would elsewhere.
    */
   onPastePages: (at: number) => boolean;
+  /** The selected thumbnails changed (empty when none, and when the panel closes). */
+  onSelectionChange: (pages: number[]) => void;
 }
 
 /** Page thumbnails with selection, reordering by drag, and page operations. */
-export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy, onGoTo, onPageOps, onSetScale, onSetLabel, onCalibrate, onBulkScales, onPageLabels, onThumbMenu, onCopyPages, onPastePages }: Props) {
+export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy, onGoTo, onPageOps, onSetScale, onSetLabel, onCalibrate, onBulkScales, onPageLabels, onThumbMenu, onCopyPages, onPastePages, onSelectionChange }: Props) {
   const [selected, setSelected] = useState<number[]>([]);
   const byPage = usePagedMarkups(store, view);
   const [anchor, setAnchor] = useState(0);
@@ -418,6 +420,10 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
 
   // Selection refers to page numbers of the current document; reset when it changes.
   useEffect(() => setSelected([]), [doc]);
+
+  // Rotate and Delete from the ribbon, menus and keys act on this selection too.
+  useEffect(() => onSelectionChange(selected), [selected]);
+  useEffect(() => () => onSelectionChange([]), []);
 
   useEffect(() => {
     try {
