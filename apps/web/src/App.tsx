@@ -8262,6 +8262,21 @@ export function App() {
       ...(one && first.type === 'table' ? tableItems(first) : []),
       // A count or an open line carries on from where it stopped (a line from the end nearest the click).
       ...(one && c.tools.canResumeMarkup(first.id) ? [{ label: msg('Resume'), disabled: ro || theirs || !!first.locked, onClick: () => c.tools.resume(first.id, at) } as MenuEntry] : []),
+      // A count's items are numbered while it is selected: split it where the pointer is, or by the items picked.
+      ...(one && first.type === 'count' && c.tools.getState().tool === 'select'
+        ? (() => {
+            const off = ro || theirs || !!first.locked;
+            const hit = at ? c.tools.countItemAt(first.id, at) : -1;
+            // Right-clicking an item outside the picked ones picks it.
+            if (hit >= 0 && !c.tools.countItemsOf(first.id).includes(hit)) c.tools.pickCountItem(first.id, hit);
+            const picked = c.tools.countItemsOf(first.id);
+            const from = hit >= 0 ? hit : picked.length === 1 ? picked[0]! : -1;
+            return [
+              { label: msg('Split Count from Here'), disabled: off || from < 1, onClick: () => c.tools.splitCountFrom(first.id, from) },
+              { label: msg('Split Count by Selected'), disabled: off || !picked.length || picked.length >= first.points.length, onClick: () => c.tools.splitCountBySelected(first.id) },
+            ] as MenuEntry[];
+          })()
+        : []),
       ...(one && !isTextType(first.type) ? [{ label: first.comment ? msg('Edit Comment…') : msg('Add Comment…'), disabled: ro || theirs, onClick: () => setCommentEdit({ pane, id: first.id }) }] : []),
       ...(ms.every((m) => ROTATABLE.has(m.type))
         ? [

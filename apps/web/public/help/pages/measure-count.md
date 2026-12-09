@@ -19,6 +19,16 @@ All the markers from one go are **one** count markup, so the list shows one row 
 - You can also select any drawn markup or group on the page, right-click, and choose **Save as Count Symbol…**.
 - Right-click a styled count and choose **Add to Tool Library** to save its shape, symbol, colour, and size into a tool set.
 
+## Split a count
+
+Select a count with the Select tool and each item is numbered 1, 2, 3 in the order you clicked it. To number every count instead, choose **On every count** for **Number the Items of a Count** in Preferences.
+
+- Click an item to pick it. Hold [[Ctrl]] and click to add or remove items, or hold [[Shift]] and click to pick a run of them. Drag an item to move it as usual.
+- Right-click an item and choose **Split Count from Here**. The items before it stay in the count, and it and every item after it become a second count.
+- Pick some items, right-click and choose **Split Count by Selected**. The picked items become a new count and the rest stay, each renumbered from 1.
+
+The new count looks the same and has the same subject, so takeoff totals still add up. Undo puts the count back as one.
+
 > **Tip:** Counting the same symbol across a big set? [Symbol Search](#symbol-search) finds them all for you.
 
 > **Tip:** Clicked one by mistake? Press [[Backspace]] before you press Enter.
