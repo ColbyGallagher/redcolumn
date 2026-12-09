@@ -318,8 +318,8 @@ describe('per-lane status & shared state (Postgres 17)', { skip: !DATABASE_URL ?
     clientLeadId = clientUser.id;
     firmLeadId = firmUser.id;
 
-    const clientSess = await createSession(handle.db, clientLeadId, 3600);
-    const firmSess = await createSession(handle.db, firmLeadId, 3600);
+    const clientSess = await createSession(handle.db, clientLeadId, 3_600_000);
+    const firmSess = await createSession(handle.db, firmLeadId, 3_600_000);
     clientCookie = `${sessionCookieName}=${clientSess.token}`;
     firmCookie = `${sessionCookieName}=${firmSess.token}`;
 
