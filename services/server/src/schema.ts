@@ -347,6 +347,19 @@ export interface PagesTable {
   rotation: Generated<0 | 90 | 180 | 270>;
 }
 
+export type RevisionSheetMatchState = 'proposed' | 'confirmed';
+
+/** A later revision's pages waiting for, or given, a person's match to the document's sheets. */
+export interface RevisionSheetMatchesTable {
+  revision_id: string;
+  document_id: string;
+  detected_json: Generated<unknown>;
+  state: Generated<RevisionSheetMatchState>;
+  confirmed_by: string | null;
+  confirmed_at: Date | null;
+  created_at: Generated<Date>;
+}
+
 export interface DocumentSetsTable {
   id: string;
   project_id: string;
@@ -733,6 +746,7 @@ export interface Database {
   document_uploads: DocumentUploadsTable;
   sheets: SheetsTable;
   pages: PagesTable;
+  revision_sheet_matches: RevisionSheetMatchesTable;
   document_sets: DocumentSetsTable;
   document_set_members: DocumentSetMembersTable;
   document_set_documents: DocumentSetDocumentsTable;

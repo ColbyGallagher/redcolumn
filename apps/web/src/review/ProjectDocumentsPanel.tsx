@@ -1,5 +1,5 @@
 import { msg } from '@nb/i18n';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { ServerClientError, type ServerProjectSummary } from '../connect/client';
 import { DocIcon } from '../components/studio/chrome';
 import { exportServerRevisionAnnotatedPdf } from './annotatedPdfExport';
@@ -11,6 +11,9 @@ import {
   type OpenLocalDocument,
 } from './localImport';
 import { isUnreachable, mayAddDocuments, type ServerWorkspace } from './serverWorkspace';
+import { nextRevisionLabel } from './sheetMatch';
+import { SheetMatchPanel } from './SheetMatchPanel';
+import { readSheetSuggestions } from './sheetSuggestions';
 import { useServerWorkspace } from './useServerWorkspace';
 import './review.css';
 
@@ -34,6 +37,10 @@ function describeDocumentsError(err: unknown): string {
         return msg('Your session has expired. Please sign in again.');
       case 'document_number_conflict':
         return msg('This project already has a document with that file name.');
+      case 'revision_label_conflict':
+        return msg('This document already has a revision with that label.');
+      case 'invalid_revision_label':
+        return msg('Give the revision a label of up to 64 characters.');
       case 'invalid_total_bytes':
         return msg('The file is empty or larger than the server accepts.');
       case 'hash_mismatch':
@@ -63,9 +70,11 @@ interface RevisionRowProps {
   offline: boolean;
   onOpen: () => void;
   onExportAnnotatedPdf: () => void;
+  /** Shows which sheets the revision's pages continue; only for a document's later revisions. */
+  onSheets: (() => void) | null;
 }
 
-function RevisionRow({ revision, tabbed, opening, exporting, offline, onOpen, onExportAnnotatedPdf }: RevisionRowProps) {
+function RevisionRow({ revision, tabbed, opening, exporting, offline, onOpen, onExportAnnotatedPdf, onSheets }: RevisionRowProps) {
   const label = msg('Revision {label}', { label: revision.label });
   return (
     <li className={tabbed ? 'review-revision is-open' : 'review-revision'}>
@@ -82,10 +91,18 @@ function RevisionRow({ revision, tabbed, opening, exporting, offline, onOpen, on
         {revision.processingStatus === 'failed' && (
           <span className="connect-item-meta">{msg('The server could not read this PDF.')}</span>
         )}
+        {revision.processingStatus === 'ready' && revision.sheetMatch === 'proposed' && (
+          <span className="connect-item-meta">{msg('Sheets not confirmed')}</span>
+        )}
         {tabbed && <span className="connect-item-meta review-revision-tabbed">{msg('Open in a tab')}</span>}
       </span>
       {revision.processingStatus === 'ready' && (
         <span className="review-revision-actions">
+          {onSheets && (
+            <button type="button" className="btn small" disabled={offline} onClick={onSheets}>
+              {msg('Sheets…')}
+            </button>
+          )}
           <button
             type="button"
             className="btn small"
@@ -146,14 +163,20 @@ export function ProjectDocumentsPanel({
   const [importing, setImporting] = useState<ActiveImport | null>(null);
   const [importSummary, setImportSummary] = useState<{ name: string; result: LocalImportResult } | null>(null);
   const [selectedLocalId, setSelectedLocalId] = useState<string>('');
+  /** The revision whose sheets are shown. */
+  const [matching, setMatching] = useState<string | null>(null);
+  /** The document a new revision is being added to, with the label it will take. */
+  const [adding, setAdding] = useState<{ documentId: string; label: string } | null>(null);
+  const [readingSheets, setReadingSheets] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const revisionInput = useRef<HTMLInputElement>(null);
   const importInput = useRef<HTMLInputElement>(null);
   const importAbort = useRef<AbortController | null>(null);
   const mounted = useRef(true);
   /** The newest read asked for: an earlier one that answers late is dropped. */
   const reading = useRef(0);
   const canAdd = mayAddDocuments(project.role);
-  const busy = !!upload?.busy || !!importing;
+  const busy = !!upload?.busy || !!importing || readingSheets;
 
   useEffect(() => {
     mounted.current = true;
@@ -253,6 +276,23 @@ export function ProjectDocumentsPanel({
           : msg('Could not read the open PDF.'),
       );
     }
+  };
+
+  /** Sends `file` as the next revision of the document being added to, with the sheet numbers read from it. */
+  const addRevision = async (file: File) => {
+    if (!adding || !adding.label.trim()) return;
+    const revision = { documentId: adding.documentId, revisionLabel: adding.label.trim() };
+    setError(null);
+    setReadingSheets(true);
+    let sheetSuggestions: Awaited<ReturnType<typeof readSheetSuggestions>> = [];
+    try {
+      sheetSuggestions = await readSheetSuggestions(file);
+    } finally {
+      if (mounted.current) setReadingSheets(false);
+    }
+    if (!mounted.current) return;
+    setAdding(null);
+    void workspace.addRevision(project.id, file, { ...revision, sheetSuggestions });
   };
 
   const activeLocalDoc =
@@ -364,7 +404,26 @@ export function ProjectDocumentsPanel({
               if (file) void runImport(file);
             }}
           />
+          <input
+            ref={revisionInput}
+            type="file"
+            accept="application/pdf,.pdf"
+            hidden
+            data-testid="add-revision-input"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (file) void addRevision(file);
+            }}
+          />
         </>
+      )}
+
+      {readingSheets && (
+        <div className="review-upload" role="status" aria-live="polite">
+          <span>{msg('Reading sheet numbers…')}</span>
+          <progress />
+        </div>
       )}
 
       {importing && (
@@ -474,19 +533,74 @@ export function ProjectDocumentsPanel({
                   const target = { projectId: project.id, documentId: document.id, revisionId: revision.id };
                   const fileId = serverFileId(target);
                   return (
-                    <RevisionRow
-                      key={revision.id}
-                      revision={revision}
-                      tabbed={tabbedFileIds.includes(fileId)}
-                      opening={opening.includes(fileId)}
-                      exporting={exportingId === fileId}
-                      offline={!!offline}
-                      onOpen={() => open(target)}
-                      onExportAnnotatedPdf={() => void exportAnnotatedPdf(target)}
-                    />
+                    <Fragment key={revision.id}>
+                      <RevisionRow
+                        revision={revision}
+                        tabbed={tabbedFileIds.includes(fileId)}
+                        opening={opening.includes(fileId)}
+                        exporting={exportingId === fileId}
+                        offline={!!offline}
+                        onOpen={() => open(target)}
+                        onExportAnnotatedPdf={() => void exportAnnotatedPdf(target)}
+                        onSheets={
+                          revision.sheetMatch
+                            ? () => setMatching((cur) => (cur === revision.id ? null : revision.id))
+                            : null
+                        }
+                      />
+                      {matching === revision.id && (
+                        <li className="review-sheet-match-item">
+                          <SheetMatchPanel
+                            target={target}
+                            getFetch={() => workspace.authenticatedFetch()}
+                            onConfirmed={() => void load()}
+                            onClose={() => setMatching(null)}
+                          />
+                        </li>
+                      )}
+                    </Fragment>
                   );
                 })}
               </ul>
+              {canAdd && adding?.documentId !== document.id && (
+                <div className="review-add-revision">
+                  <button
+                    type="button"
+                    className="btn small"
+                    disabled={busy || !!offline}
+                    onClick={() =>
+                      setAdding({ documentId: document.id, label: nextRevisionLabel(document.revisions.map((r) => r.label)) })
+                    }
+                  >
+                    {msg('Add revision…')}
+                  </button>
+                </div>
+              )}
+              {canAdd && adding?.documentId === document.id && (
+                <div className="review-add-revision">
+                  <label>
+                    {msg('Revision label')}
+                    <input
+                      className="review-select"
+                      value={adding.label}
+                      maxLength={64}
+                      disabled={busy}
+                      onChange={(e) => setAdding({ documentId: document.id, label: e.target.value })}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="btn small primary"
+                    disabled={busy || !!offline || !adding.label.trim()}
+                    onClick={() => revisionInput.current?.click()}
+                  >
+                    {msg('Choose PDF…')}
+                  </button>
+                  <button type="button" className="btn small" disabled={busy} onClick={() => setAdding(null)}>
+                    {msg('Cancel')}
+                  </button>
+                </div>
+              )}
             </li>
           ))}
         </ul>

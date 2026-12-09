@@ -12,7 +12,7 @@ import { getProjectRegister, type ProjectRegisterData } from './registerApi.ts';
 import { closeView, leaveView, NO_SERVER_VIEWS, recentView, showView, type ServerView, type ServerViewTabs } from './serverViews.ts';
 import { IndexedDbCacheBackend, MAX_OFFLINE_AGE_MS, OfflineCache } from './offlineCache.ts';
 import { localViewStore, mergeViews, parseViews, serializeViews, viewsOfProjects, type ViewStore } from './serverViewsStore.ts';
-import { uploadPdf, type UploadAttempt } from './upload.ts';
+import { uploadPdf, type NewRevision, type SheetSuggestion, type UploadAttempt } from './upload.ts';
 
 /*
  * What the app knows about the redcolumn server it is served by: who is signed in and their
@@ -43,6 +43,8 @@ export interface UploadState {
   file: File;
   /** Given again to carry on where the upload stopped. */
   attempt: UploadAttempt;
+  /** Set when the file is a new revision of a document, with the sheet numbers read from it. */
+  revision?: NewRevision & { sheetSuggestions: readonly SheetSuggestion[] };
   /** Which try is sending it: a try carries on only while the upload still names it. */
   run: number;
   sent: number;
@@ -908,18 +910,32 @@ export class ServerWorkspace {
     return userId === null ? Promise.resolve() : this.runUpload(userId, projectId, file, {});
   }
 
+  /** Sends a PDF to a project as a new revision of one of its documents. */
+  addRevision(projectId: string, file: File, revision: NewRevision & { sheetSuggestions: readonly SheetSuggestion[] }): Promise<void> {
+    const userId = this.userId;
+    return userId === null ? Promise.resolve() : this.runUpload(userId, projectId, file, {}, revision);
+  }
+
   /** Carries on an upload that gave up. */
   resumeUpload(projectId: string): Promise<void> {
     const userId = this.userId;
     const upload = this.state.uploads[projectId];
-    return userId !== null && upload && !upload.busy ? this.runUpload(userId, projectId, upload.file, upload.attempt) : Promise.resolve();
+    return userId !== null && upload && !upload.busy
+      ? this.runUpload(userId, projectId, upload.file, upload.attempt, upload.revision)
+      : Promise.resolve();
   }
 
   cancelUpload(projectId: string): void {
     this.set({ uploads: without(this.state.uploads, projectId) });
   }
 
-  private async runUpload(userId: string, projectId: string, file: File, attempt: UploadAttempt): Promise<void> {
+  private async runUpload(
+    userId: string,
+    projectId: string,
+    file: File,
+    attempt: UploadAttempt,
+    revision?: UploadState['revision'],
+  ): Promise<void> {
     const put = (upload: UploadState) => this.set({ uploads: { ...this.state.uploads, [projectId]: upload } });
     const run = ++this.runs;
     /** This try's upload, unless it has been cancelled, replaced or put away. */
@@ -927,10 +943,16 @@ export class ServerWorkspace {
       const upload = this.state.uploads[projectId];
       return upload?.run === run ? upload : null;
     };
-    put({ file, attempt, run, sent: 0, busy: true, error: null });
+    put({ file, attempt, ...(revision ? { revision } : {}), run, sent: 0, busy: true, error: null });
     try {
       await this.upload(projectId, file, {
         attempt,
+        ...(revision
+          ? {
+              revision: { documentId: revision.documentId, revisionLabel: revision.revisionLabel },
+              sheetSuggestions: revision.sheetSuggestions,
+            }
+          : {}),
         // Whoever signs in later, nothing more of this goes out under their name.
         fetchImpl: this.fetchAs(userId, () => !!mine()),
         onProgress: (sent) => {

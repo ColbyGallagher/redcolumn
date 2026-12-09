@@ -105,6 +105,7 @@ export function registerDocumentRoutes(app: FastifyInstance, options: DocumentRo
     const rows = await db
       .selectFrom('documents')
       .leftJoin('revisions', 'revisions.document_id', 'documents.id')
+      .leftJoin('revision_sheet_matches', 'revision_sheet_matches.revision_id', 'revisions.id')
       .select([
         'documents.id as document_id',
         'documents.number as number',
@@ -116,6 +117,7 @@ export function registerDocumentRoutes(app: FastifyInstance, options: DocumentRo
         'revisions.processing_status as processing_status',
         'revisions.processing_error as processing_error',
         'revisions.created_at as revision_created_at',
+        'revision_sheet_matches.state as sheet_match',
       ])
       .where('documents.project_id', '=', request.params.projectId)
       .orderBy('documents.number', 'asc')
@@ -138,6 +140,8 @@ export function registerDocumentRoutes(app: FastifyInstance, options: DocumentRo
           processingStatus: row.processing_status,
           processingError: row.processing_error,
           createdAt: row.revision_created_at?.toISOString() ?? null,
+          // Null for a first revision, whose pages took their sheets as they were read.
+          sheetMatch: row.sheet_match ?? null,
         });
       }
     }

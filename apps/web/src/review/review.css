@@ -1533,3 +1533,62 @@
   margin: 0 0 6px;
   font-size: 12px;
 }
+
+/* Adding a revision to a document, and matching its pages to the document's sheets. */
+.review-add-revision {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-inline-start: 19px;
+}
+
+.review-add-revision label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+}
+
+.review-sheet-match-item {
+  padding-inline-start: 19px;
+}
+
+.review-sheet-match {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.review-sheet-match-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.review-sheet-match-table th,
+.review-sheet-match-table td {
+  padding-block: 4px;
+  padding-inline: 4px;
+  text-align: start;
+  vertical-align: top;
+  border-block-end: 1px solid var(--border);
+}
+
+.review-sheet-match-table tr.has-problem td {
+  background: var(--surface-active);
+}
+
+.review-sheet-match-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.review-sheet-match-missing ul {
+  margin: 4px 0 0;
+  padding-inline-start: 18px;
+}

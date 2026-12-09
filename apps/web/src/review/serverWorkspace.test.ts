@@ -557,6 +557,25 @@ test('an upload that gave up is resumed with the same attempt, or cancelled', as
   assert.equal(workspace.getSnapshot().uploaded.p1, undefined);
 });
 
+test('a new revision that gave up is resumed as the same revision', async () => {
+  const { calls, upload } = handUpload();
+  const { workspace } = await signedIn(ADA, upload);
+  const revision = { documentId: 'd1', revisionLabel: '2', sheetSuggestions: [{ pageIndex: 0, sheetNumber: 'S-101', title: null }] };
+  const first = workspace.addRevision('p1', drawing(), revision);
+  assert.deepEqual(calls[0]!.options.revision, { documentId: 'd1', revisionLabel: '2' });
+  assert.deepEqual(calls[0]!.options.sheetSuggestions, revision.sheetSuggestions);
+  calls[0]!.fail(new ServerClientError(503, 'unavailable'));
+  await first;
+
+  const second = workspace.resumeUpload('p1');
+  assert.equal(calls[1]!.options.attempt, calls[0]!.options.attempt);
+  assert.deepEqual(calls[1]!.options.revision, { documentId: 'd1', revisionLabel: '2' });
+  assert.deepEqual(calls[1]!.options.sheetSuggestions, revision.sheetSuggestions);
+  calls[1]!.done();
+  await second;
+  assert.equal(workspace.getSnapshot().uploaded.p1, 1);
+});
+
 test('a document asked for twice while it opens is opened once', async () => {
   const workspace = new ServerWorkspace(fakeServer().fetch);
   let runs = 0;

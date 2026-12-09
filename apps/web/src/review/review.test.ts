@@ -1162,6 +1162,29 @@ test('an upload resumes from what the server has after the connection drops', as
   assert.equal(progress.at(-1), 10);
 });
 
+test('a new revision names its document and label, and sends the sheet numbers read', async () => {
+  const api = uploadServer();
+  const bodies: Record<string, unknown>[] = [];
+  const fetchImpl = async (url: string, init: RequestInit = {}) => {
+    if (url.endsWith('/uploads') && init.method === 'POST') bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    return api.fetchImpl(url, init);
+  };
+  const sheetSuggestions = [{ pageIndex: 0, sheetNumber: 'S-101', title: 'Ground floor' }];
+  await uploadPdf('p1', pdfFile(), { fetchImpl, wait: async () => {}, revision: { documentId: 'd1', revisionLabel: 'B' }, sheetSuggestions });
+  assert.equal(bodies.length, 1);
+  assert.equal(bodies[0]!.documentId, 'd1');
+  assert.equal(bodies[0]!.revisionLabel, 'B');
+  assert.deepEqual(bodies[0]!.sheetSuggestions, sheetSuggestions);
+  // The document keeps its own title.
+  assert.equal('documentTitle' in bodies[0]!, false);
+
+  // A new document sends none of these.
+  await uploadPdf('p1', pdfFile(), { fetchImpl, wait: async () => {} });
+  assert.equal(bodies[1]!.documentTitle, 'S-101.pdf');
+  assert.equal('documentId' in bodies[1]!, false);
+  assert.equal('sheetSuggestions' in bodies[1]!, false);
+});
+
 test('an upload that gave up carries on with the same attempt', async () => {
   const api = uploadServer({ failChunks: new Set([2, 3]) });
   const attempt = {};

@@ -2,7 +2,8 @@ import { ServerClientError } from '../connect/client.ts';
 import { defaultFetch, getJson, responseError, type FetchLike } from './documentsApi.ts';
 
 /**
- * Sends a PDF to a project in chunks, as a new document with revision 1. A dropped connection is
+ * Sends a PDF to a project in chunks, as a new document with revision 1 or as a new revision of
+ * one of its documents. A dropped connection is
  * retried from the last byte the server has; after giving up, calling again with the same
  * {@link UploadAttempt} carries on where it stopped.
  */
@@ -14,8 +15,23 @@ export interface UploadAttempt {
   chunkSize?: number;
 }
 
+/** A new revision of an existing document, rather than a new document. */
+export interface NewRevision {
+  documentId: string;
+  revisionLabel: string;
+}
+
+/** A sheet number read on one page (0-based), sent so the server can propose sheet matches. */
+export interface SheetSuggestion {
+  pageIndex: number;
+  sheetNumber: string;
+  title: string | null;
+}
+
 export interface UploadOptions {
   attempt?: UploadAttempt;
+  revision?: NewRevision;
+  sheetSuggestions?: readonly SheetSuggestion[];
   onProgress?: (sentBytes: number, totalBytes: number) => void;
   fetchImpl?: FetchLike;
   /** Failures in a row before giving up. */
@@ -94,7 +110,10 @@ export async function uploadPdf(projectId: string, file: Blob & { name: string }
             filename: file.name,
             totalBytes: total,
             expectedSha256: attempt.sha256,
-            documentTitle: file.name,
+            ...(options.revision
+              ? { documentId: options.revision.documentId, revisionLabel: options.revision.revisionLabel }
+              : { documentTitle: file.name }),
+            ...(options.sheetSuggestions?.length ? { sheetSuggestions: options.sheetSuggestions } : {}),
           }),
         });
         attempt.uploadId = String(created.uploadId);

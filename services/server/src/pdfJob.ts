@@ -266,7 +266,9 @@ function truncateError(err: unknown): string {
  * Server-side PDF page-reading job:
  * 1. Marks revision as `processing`.
  * 2. Reads authoritative page count, dimensions, and rotation with `@nb/pdf-core` (PDFium).
- * 3. Persists `pages` rows and links validated client-suggested `sheets` rows in a transaction.
+ * 3. Persists `pages` rows in a transaction. On a document's first revision it links them to
+ *    validated client-suggested `sheets` rows; on a later one it keeps the suggestions for a
+ *    person to confirm a match (`revision_sheet_matches`).
  * 4. Finalizes revision `page_count` and `processing_status` (`ready` or `failed`).
  */
 export async function runPdfInspectJob(deps: PdfJobDeps, payload: PdfInspectJobPayload): Promise<void> {
@@ -302,7 +304,28 @@ export async function runPdfInspectJob(deps: PdfJobDeps, payload: PdfInspectJobP
     await db.transaction().execute(async (trx) => {
       const sheetIdByNumber = new Map<string, string>();
 
-      for (const suggestion of suggestionByPage.values()) {
+      // A later revision's pages wait for a person to confirm which sheets they continue
+      // (`sheetMatchRoutes.ts`); only a document's first revision links them as it is read.
+      const earlier = await trx
+        .selectFrom('revisions')
+        .select('id')
+        .where('document_id', '=', payload.documentId)
+        .where('id', '<>', payload.revisionId)
+        .where('processing_status', '=', 'ready')
+        .limit(1)
+        .executeTakeFirst();
+      if (earlier) {
+        await trx
+          .insertInto('revision_sheet_matches')
+          .values({
+            revision_id: payload.revisionId,
+            document_id: payload.documentId,
+            detected_json: JSON.stringify([...suggestionByPage.values()]),
+          })
+          .execute();
+      }
+
+      for (const suggestion of earlier ? [] : suggestionByPage.values()) {
         if (sheetIdByNumber.has(suggestion.sheetNumber)) continue;
 
         const sheetId = randomUUID();
