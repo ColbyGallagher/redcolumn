@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { planPageOps, rotatePagePoint } from './pages.ts';
+import { pageAfter, planPageOps, rotatePagePoint } from './pages.ts';
 
 test('delete, move and insert renumber pages', () => {
   // 0 1 2 3 4 -> delete 1 -> 0 2 3 4 -> move [3] (old 4) to 0 -> 4 0 2 3 -> insert 2 pages at 1.
@@ -27,6 +27,17 @@ test('rotations accumulate per page', () => {
     { type: 'rotate', pages: [0], quarterTurns: -2 },
   ]);
   assert.deepEqual(plan.turns, [3, 0, 1]);
+});
+
+test('after a delete the view stays put, or steps back to the previous page', () => {
+  // 0 1 2 3 4 -> delete 2 and 3 -> 0 1 4
+  const plan = planPageOps(5, [{ type: 'delete', pages: [2, 3] }]);
+  assert.equal(pageAfter(plan, 1), 1);
+  assert.equal(pageAfter(plan, 4), 2);
+  assert.equal(pageAfter(plan, 3), 1);
+  assert.equal(pageAfter(plan, 2), 1);
+  // With nothing before it left, the first page that remains.
+  assert.equal(pageAfter(planPageOps(3, [{ type: 'delete', pages: [0, 1] }]), 1), 0);
 });
 
 test('rotating a point follows the page', () => {
