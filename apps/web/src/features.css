@@ -3181,8 +3181,14 @@ html.list-dragging * {
   cursor: pointer;
 }
 
-.markups tr.reply-row td {
+.markups tr.reply-row td,
+.markups tr.item-row td {
   background: var(--tint-faint);
+}
+
+.markups tr.item-row .item-name {
+  padding-inline-start: 18px;
+  color: var(--muted);
 }
 
 .markups-bar .group-by {
