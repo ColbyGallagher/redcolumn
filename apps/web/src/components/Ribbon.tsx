@@ -2200,7 +2200,7 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
               <Cmd id="help.home" size="large" label={msg('Home')} />
               <Cmd id="help.downloads" size="large" label={msg('Downloads')} />
             </Group>
-            <Group id="redcolumn" label="redcolumn">
+            <Group id="App" label={msg('App')}>
               <Stack>
                 <Cmd id="help.updates" />
                 {commands.has('help.install') && <Cmd id="help.install" />}
