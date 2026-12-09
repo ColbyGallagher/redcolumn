@@ -3,6 +3,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ServerClientError, type ServerProjectSummary } from '../connect/client';
 import type { RegisterTemplate } from '../sheetsync/register';
 import { exportServerRevisionAnnotatedPdf } from './annotatedPdfExport';
+import { CheckerEditDialog, type CheckerDialogMode } from './CheckerEditDialog';
+import {
+  checkerBadgeLabel,
+  checkerChangeOf,
+  canCheckerDelete,
+  canCheckerEdit,
+  formatChangeDate,
+  removedByChecker,
+  showsCheckerDelete,
+  showsCheckerEdit,
+} from './checkerEditDelete';
 import { serverFileId, type RevisionTarget } from './documentsApi';
 import {
   EMPTY_REGISTER_FILTER,
@@ -112,6 +123,7 @@ export function ProjectRegisterPanel({
   const [returnTarget, setReturnTarget] = useState<WorkflowItemRef[] | null>(null);
   const [returnNote, setReturnNote] = useState('');
   const [releaseTargets, setReleaseTargets] = useState<WorkflowItemRef[] | null>(null);
+  const [checkerDialog, setCheckerDialog] = useState<{ item: WorkflowItemSummary; mode: CheckerDialogMode } | null>(null);
   const reading = useRef(0);
 
   const load = useCallback(async () => {
@@ -209,6 +221,7 @@ export function ProjectRegisterPanel({
   }, [selectedKeys, workflowByKey]);
 
   const selectionSummary = useMemo(() => summarizeSelectionActions(selectedWorkflowItems), [selectedWorkflowItems]);
+  const removedItems = useMemo(() => removedByChecker(workflow?.items ?? []), [workflow]);
   const offlineNotice = offlineGuardMessage(!!offline);
   const allFilteredSelected =
     filtered.length > 0 && filtered.every((entry) => selectedKeys.has(entryWorkflowKey(entry)));
@@ -617,6 +630,25 @@ export function ProjectRegisterPanel({
         </div>
       )}
 
+      {removedItems.length > 0 && (
+        <section className="checker-removed" aria-label={msg('Removed before release')}>
+          <h4>{msg('Removed before release')}</h4>
+          <ul className="checker-removed-list">
+            {removedItems.map((item) => (
+              <li key={`${item.kind}:${item.id}`} className="checker-removed-item">
+                <span className="checker-removed-title">{item.title || item.id}</span>
+                <span className="connect-pill checker-badge">{checkerBadgeLabel(item)}</span>
+                {item.deletedAt && <span className="connect-muted">{formatChangeDate(item.deletedAt)}</span>}
+                {item.checkerNote && <span className="checker-removed-note">{item.checkerNote}</span>}
+                <button type="button" className="link" onClick={() => setCheckerDialog({ item, mode: 'history' })}>
+                  {msg('View changes')}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {register === null ? (
         loading && !error ? <p className="connect-muted">{msg('Loading register…')}</p> : null
       ) : filtered.length === 0 ? (
@@ -768,6 +800,46 @@ export function ProjectRegisterPanel({
                                 </button>
                               )}
                             </span>
+                            {(showsCheckerEdit(wfItem) || showsCheckerDelete(wfItem)) && (
+                              <span className="release-row-actions checker-row-actions">
+                                {showsCheckerEdit(wfItem) && (
+                                  <button
+                                    type="button"
+                                    className="link"
+                                    disabled={workflowBusy || !canCheckerEdit(wfItem, !!offline)}
+                                    title={offline ? msg('Editing as a checker requires a connection to the server.') : undefined}
+                                    onClick={() => setCheckerDialog({ item: wfItem, mode: 'edit' })}
+                                  >
+                                    {msg('Edit')}
+                                  </button>
+                                )}
+                                {showsCheckerDelete(wfItem) && (
+                                  <button
+                                    type="button"
+                                    className="link"
+                                    disabled={workflowBusy || !canCheckerDelete(wfItem, !!offline)}
+                                    title={offline ? msg('Deleting as a checker requires a connection to the server.') : undefined}
+                                    onClick={() => setCheckerDialog({ item: wfItem, mode: 'delete' })}
+                                  >
+                                    {msg('Delete')}
+                                  </button>
+                                )}
+                              </span>
+                            )}
+                            {checkerChangeOf(wfItem) !== null && (
+                              <span className="checker-change-note">
+                                <span className="connect-pill checker-badge" title={wfItem.checkerNote ?? undefined}>
+                                  {checkerBadgeLabel(wfItem)}
+                                </span>
+                                <button
+                                  type="button"
+                                  className="link"
+                                  onClick={() => setCheckerDialog({ item: wfItem, mode: 'history' })}
+                                >
+                                  {msg('View changes')}
+                                </button>
+                              </span>
+                            )}
                           </div>
                         ) : (
                           '—'
@@ -806,6 +878,25 @@ export function ProjectRegisterPanel({
             </tbody>
           </table>
         </div>
+      )}
+      {checkerDialog && workflow && (
+        <CheckerEditDialog
+          projectId={project.id}
+          scopeId={workflow.scopeId}
+          item={checkerDialog.item}
+          mode={checkerDialog.mode}
+          offline={!!offline}
+          fetchImpl={workspace.authenticatedFetch()}
+          onClose={() => setCheckerDialog(null)}
+          onChanged={() => {
+            setWorkflowNotice(
+              checkerDialog.mode === 'delete'
+                ? msg('Item deleted before release. Its author can still see what happened.')
+                : msg('Wording changed before release. Its author can still see the original.'),
+            );
+            void load();
+          }}
+        />
       )}
       {releaseTargets && workflow && (
         <ReleasePreviewDialog

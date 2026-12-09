@@ -42,6 +42,14 @@ import type { JobRunner } from './pdfJob.ts';
 import { processConfigFor, projectConfigFor } from './processSettings.ts';
 import { callerOf, loadProcess, type Caller, type LoadedProcess } from './processStore.ts';
 import type { ReleaseBatchStatus } from './schema.ts';
+import {
+  isCheckerEditableState,
+  isReleasedAcrossWall,
+  loadCheckerEvents,
+  NO_CHECKER_SUMMARY,
+  summarizeCheckerHistory,
+  type CheckerSummary,
+} from './checkerEvents.ts';
 
 export const RELEASE_BATCH_JOB = 'release.batch';
 
@@ -137,6 +145,18 @@ export interface WorkflowItemSummary {
     canReturn: boolean;
     canRelease: boolean;
   };
+  /** The caller may reword the item as a checker, which is possible only before it is released. */
+  canCheckEdit: boolean;
+  /** The caller may delete the item as a checker, which is possible only before it is released. */
+  canCheckDelete: boolean;
+  /**
+   * What a checker did to the item before release, told only to its author and its originating
+   * lane. Always null/0 for a lane the item was released to: nothing of this crosses a wall.
+   */
+  deletedAt: string | null;
+  deletedByCheckerName: string | null;
+  checkerNote: string | null;
+  checkerEditCount: number;
 }
 
 export interface WorkflowOverview {
@@ -162,9 +182,9 @@ export type WorkflowError = {
   detail?: string;
 };
 
-type Db = Kysely<Database> | Transaction<Database>;
+export type Db = Kysely<Database> | Transaction<Database>;
 
-interface LoadedItemData {
+export interface LoadedItemData {
   kind: ItemKind;
   id: string;
   title: string;
@@ -181,10 +201,12 @@ interface LoadedItemData {
   checkedByGateId: string | null;
   checkingLaneId: string | null;
   streamId: string;
+  /** A soft-deleted row, loaded only when the caller asks for deleted items. */
+  deleted: boolean;
   record: Record<string, unknown>;
 }
 
-interface ScopeContext {
+export interface ScopeContext {
   loaded: LoadedProcess;
   project: ProjectConfig;
   process: ProcessConfig;
@@ -218,7 +240,7 @@ export function normalizeReleaseRequestHash(input: {
   return createHash('sha256').update(JSON.stringify(normalized)).digest('hex');
 }
 
-function formatDeny(reason: PolicyDenyReason): { error: string; detail?: string } {
+export function formatDeny(reason: PolicyDenyReason): { error: string; detail?: string } {
   switch (reason.code) {
     case 'not_found':
       return { error: 'not_found' };
@@ -235,7 +257,7 @@ function formatDeny(reason: PolicyDenyReason): { error: string; detail?: string 
   }
 }
 
-async function resolveScopeContext(
+export async function resolveScopeContext(
   db: Db,
   projectId: string,
   userId: string,
@@ -256,7 +278,7 @@ async function resolveScopeContext(
   };
 }
 
-function extractTitle(kind: ItemKind, record: Record<string, unknown>, fallback = ''): string {
+export function extractTitle(kind: ItemKind, record: Record<string, unknown>, fallback = ''): string {
   if (kind === 'issue') {
     return typeof record.title === 'string' ? record.title : fallback;
   }
@@ -280,10 +302,11 @@ function extractTitle(kind: ItemKind, record: Record<string, unknown>, fallback 
  * Loads the requested items (plus linked markups & placements for issues), their active releases,
  * and draft access rows into a `@nb/policy` `PolicyState` for authoritative evaluation.
  */
-async function buildPolicyStateForItems(
+export async function buildPolicyStateForItems(
   db: Db,
   scopeCtx: ScopeContext,
   refs: readonly { kind: ItemKind; id: string }[],
+  options: { includeDeleted?: boolean } = {},
 ): Promise<{ state: PolicyState; loadedItems: Map<string, LoadedItemData> }> {
   const { loaded, project, process } = scopeCtx;
   const projectId = loaded.projectId;
@@ -317,7 +340,7 @@ async function buildPolicyStateForItems(
       .where('project_id', '=', projectId)
       .where('scope_id', '=', scopeId)
       .where('id', 'in', [...issueIds])
-      .where('deleted', '=', false)
+      .$if(!options.includeDeleted, (qb) => qb.where('deleted', '=', false))
       .execute();
 
     const foundIssueIds = issueRows.map((r) => r.id);
@@ -373,6 +396,7 @@ async function buildPolicyStateForItems(
         checkedByGateId: row.checked_by_gate_id,
         checkingLaneId: row.checking_lane_id,
         streamId: projectId,
+        deleted: row.deleted,
         record: issueRec as unknown as Record<string, unknown>,
       });
     }
@@ -385,7 +409,7 @@ async function buildPolicyStateForItems(
       .selectAll()
       .where('scope_id', '=', scopeId)
       .where('id', 'in', [...markupIds])
-      .where('deleted', '=', false)
+      .$if(!options.includeDeleted, (qb) => qb.where('deleted', '=', false))
       .execute();
 
     const foundMarkupIds: string[] = [];
@@ -422,6 +446,7 @@ async function buildPolicyStateForItems(
         checkedByGateId: row.checked_by_gate_id,
         checkingLaneId: row.checking_lane_id,
         streamId: row.stream_id,
+        deleted: row.deleted,
         record: markupRec as unknown as Record<string, unknown>,
       });
     }
@@ -465,6 +490,7 @@ async function buildPolicyStateForItems(
           checkedByGateId: parent.checkedByGateId,
           checkingLaneId: parent.checkingLaneId,
           streamId: row.stream_id,
+          deleted: row.deleted,
           record: placementRec as unknown as Record<string, unknown>,
         });
       }
@@ -479,7 +505,7 @@ async function buildPolicyStateForItems(
       .where('project_id', '=', projectId)
       .where('scope_id', '=', scopeId)
       .where('id', 'in', [...responseIds])
-      .where('deleted', '=', false)
+      .$if(!options.includeDeleted, (qb) => qb.where('deleted', '=', false))
       .execute();
     for (const row of responseRows) {
       const rec = (isRecord(row.record_json) ? structuredClone(row.record_json) : {}) as Record<string, unknown>;
@@ -511,6 +537,7 @@ async function buildPolicyStateForItems(
         checkedByGateId: row.checked_by_gate_id,
         checkingLaneId: row.checking_lane_id,
         streamId: projectId,
+        deleted: row.deleted,
         record: respRec as unknown as Record<string, unknown>,
       });
     }
@@ -557,6 +584,7 @@ async function buildPolicyStateForItems(
         checkedByGateId: null,
         checkingLaneId: null,
         streamId: projectId,
+        deleted: false,
         record: evRec as unknown as Record<string, unknown>,
       });
     }
@@ -702,7 +730,7 @@ function internalCheckersFor(scopeCtx: ScopeContext, originLaneId: string, kind:
   return refs;
 }
 
-async function updateItemCheckingColumns(
+export async function updateItemCheckingColumns(
   trx: Transaction<Database>,
   kind: ItemKind,
   id: string,
@@ -1208,11 +1236,33 @@ export async function previewRelease(
   let releasableCount = 0;
   let blockedCount = 0;
 
+  // An item a checker deleted is told to those who may see it as deleted, not as missing. It can never be released.
+  const notShown = input.items.filter((item) => !visibleByKey.has(itemKey(item.kind, item.id)));
+  const deletedByChecker = new Map(
+    (notShown.length > 0 ? await listCheckerDeletedItems(db, ctx, input.actorUserId, notShown) : []).map((d) => [itemKey(d.kind, d.id), d]),
+  );
+
   for (const item of input.items) {
     const key = itemKey(item.kind, item.id);
     const meta = metaOf(state, item.kind, item.id);
     const loaded = loadedItems.get(key);
     const visible = visibleByKey.get(key) ?? null;
+
+    const gone = deletedByChecker.get(key);
+    if (gone) {
+      blockedCount += 1;
+      items.push({
+        kind: item.kind,
+        id: item.id,
+        title: gone.title,
+        currentRev: gone.rev,
+        canRelease: false,
+        reason: 'deleted',
+        detail: 'A checker deleted this item before release',
+        alreadyReleasedTo: [],
+      });
+      continue;
+    }
 
     if (!meta || !loaded || !visible) {
       blockedCount += 1;
@@ -1511,7 +1561,7 @@ export async function getReleaseBatch(
   return { ok: true, batch: toBatchView(adminRow) };
 }
 
-async function lockItemRow(trx: Transaction<Database>, kind: ItemKind, id: string): Promise<void> {
+export async function lockItemRow(trx: Transaction<Database>, kind: ItemKind, id: string): Promise<void> {
   if (kind === 'issue') {
     await trx.selectFrom('issues').select('id').where('id', '=', id).forUpdate().executeTakeFirst();
   } else if (kind === 'markup') {
@@ -1661,6 +1711,17 @@ export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseB
           const visible = member && meta ? visibleVersionForMember(member, meta, ctx.project, ctx.process) : null;
 
           if (!meta || !loaded || !visible) {
+            // A checker may have deleted it since it was approved: told to those who may see it, as deleted.
+            const [gone] = meta ? [] : await listCheckerDeletedItems(trx, ctx, payload.actorUserId, [entry]);
+            if (gone) {
+              return {
+                kind: entry.kind,
+                id: entry.id,
+                ok: false,
+                error: 'deleted',
+                detail: 'A checker deleted this item before release',
+              };
+            }
             return { kind: entry.kind, id: entry.id, ok: false, error: 'not_found' };
           }
 
@@ -1910,6 +1971,91 @@ export function registerReleaseJobs(runner: JobRunner, deps: ReleaseJobDeps): vo
 }
 
 // ---------------------------------------------------------------------------------------------
+// Items a checker deleted before release
+// ---------------------------------------------------------------------------------------------
+
+type CheckableKind = Exclude<WorkflowItemKind, 'statusEvent'>;
+
+export interface CheckerDeletedItem {
+  kind: CheckableKind;
+  id: string;
+  title: string;
+  issueNumber: number | null;
+  rev: number;
+  originLaneId: string;
+  checkingState: CheckingState;
+  summary: CheckerSummary;
+}
+
+/**
+ * The items a checker soft-deleted before release that `actorUserId` may be told about: the author,
+ * or a member of the originating lane who could see the draft. An item someone deleted by any other
+ * means is not one of these, and a lane an item was released to never gets any (a deleted item is
+ * never released, so no lane but its own ever saw it). Pass `only` to look at named items.
+ */
+export async function listCheckerDeletedItems(
+  db: Db,
+  ctx: ScopeContext,
+  actorUserId: string,
+  only?: readonly { kind: ItemKind; id: string }[],
+): Promise<CheckerDeletedItem[]> {
+  const isCheckable = (kind: ItemKind): kind is CheckableKind => kind === 'issue' || kind === 'markup' || kind === 'response';
+  const member = findActiveMember(ctx.project, actorUserId);
+  if (!member) return [];
+  const projectId = ctx.loaded.projectId;
+  const scopeId = ctx.loaded.scope.id;
+
+  let refs: { kind: CheckableKind; id: string }[];
+  if (only) {
+    refs = only.flatMap((r) => (isCheckable(r.kind) ? [{ kind: r.kind, id: r.id }] : []));
+  } else {
+    const [issueRows, markupRows, responseRows] = await Promise.all([
+      db.selectFrom('issues').select('id').where('project_id', '=', projectId).where('scope_id', '=', scopeId).where('deleted', '=', true).execute(),
+      db.selectFrom('markups').select('id').where('scope_id', '=', scopeId).where('deleted', '=', true).execute(),
+      db.selectFrom('responses').select('id').where('project_id', '=', projectId).where('scope_id', '=', scopeId).where('deleted', '=', true).execute(),
+    ]);
+    refs = [
+      ...issueRows.map((r) => ({ kind: 'issue' as const, id: r.id })),
+      ...markupRows.map((r) => ({ kind: 'markup' as const, id: r.id })),
+      ...responseRows.map((r) => ({ kind: 'response' as const, id: r.id })),
+    ];
+  }
+  if (refs.length === 0) return [];
+
+  const { state, loadedItems } = await buildPolicyStateForItems(db, ctx, refs, { includeDeleted: true });
+  const candidates = refs.flatMap((ref) => {
+    const loaded = loadedItems.get(itemKey(ref.kind, ref.id));
+    const meta = metaOf(state, ref.kind, ref.id);
+    if (!loaded || !meta || !loaded.deleted) return [];
+    if (!ctx.actorLaneIds.includes(meta.originLaneId) && loaded.ownerUserId !== actorUserId) return [];
+    if (!visibleVersionForMember(member, meta, ctx.project, ctx.process)) return [];
+    return [{ ref, loaded }];
+  });
+  if (candidates.length === 0) return [];
+
+  const events = await loadCheckerEvents(db, {
+    streamIds: [...new Set(candidates.map((c) => c.loaded.streamId))],
+    itemIds: candidates.map((c) => c.ref.id),
+  });
+  const out: CheckerDeletedItem[] = [];
+  for (const { ref, loaded } of candidates) {
+    const summary = summarizeCheckerHistory(events.get(itemKey(ref.kind, ref.id)));
+    if (summary.deletedAt === null) continue;
+    out.push({
+      kind: ref.kind,
+      id: ref.id,
+      title: loaded.title,
+      issueNumber: loaded.issueNumber,
+      rev: loaded.rev,
+      originLaneId: loaded.originLaneId,
+      checkingState: loaded.checkingState,
+      summary,
+    });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
 // Workflow overview: visible items + checking state + available actions
 // ---------------------------------------------------------------------------------------------
 
@@ -1998,6 +2144,22 @@ export async function listWorkflowItems(
   const outgoingGates = ctx.process.gates.filter((g) => ctx.actorLaneIds.includes(g.fromLaneId));
   const items: WorkflowItemSummary[] = [];
 
+  // What a checker did before release is read only for the items whose author or originating lane
+  // the caller belongs to; a lane an item was released to is never given any of it.
+  const checkerOf = new Map<string, CheckerSummary>();
+  {
+    const mine = refs.filter((ref) => {
+      const meta = metaOf(state, ref.kind, ref.id);
+      const loaded = loadedItems.get(itemKey(ref.kind, ref.id));
+      return meta && loaded && visibleMap.has(itemKey(ref.kind, ref.id)) && (ctx.actorLaneIds.includes(meta.originLaneId) || loaded.ownerUserId === input.actorUserId);
+    });
+    const events = await loadCheckerEvents(db, {
+      streamIds: [...new Set(mine.map((ref) => loadedItems.get(itemKey(ref.kind, ref.id))!.streamId))],
+      itemIds: mine.map((ref) => ref.id),
+    });
+    for (const ref of mine) checkerOf.set(itemKey(ref.kind, ref.id), summarizeCheckerHistory(events.get(itemKey(ref.kind, ref.id))));
+  }
+
   for (const ref of refs) {
     const key = itemKey(ref.kind, ref.id);
     const vis = visibleMap.get(key);
@@ -2050,6 +2212,14 @@ export async function listWorkflowItems(
       ).ok,
     );
 
+    // A checker may reword or delete only before the item is released across a wall.
+    const checkerWindowOpen = !isReleasedAcrossWall(meta) && isCheckerEditableState(meta.checkingState);
+    const canCheckEdit =
+      checkerWindowOpen && authorizeAction({ type: 'check.edit', itemKind: ref.kind, itemId: ref.id }, policyCtx).ok;
+    const canCheckDelete =
+      checkerWindowOpen && authorizeAction({ type: 'check.delete', itemKind: ref.kind, itemId: ref.id }, policyCtx).ok;
+    const checker = checkerOf.get(key) ?? NO_CHECKER_SUMMARY;
+
     items.push({
       kind: ref.kind,
       id: ref.id,
@@ -2062,6 +2232,31 @@ export async function listWorkflowItems(
       returnNote,
       releasedToLaneIds,
       actions: { canSubmit, canApprove, canReturn, canRelease },
+      canCheckEdit,
+      canCheckDelete,
+      ...checker,
+    });
+  }
+
+  // Items a checker deleted before release stay in view for their author and originating lane, so
+  // the author is told what became of their comment. They are never offered to anyone else.
+  const deletedByChecker = await listCheckerDeletedItems(db, ctx, input.actorUserId);
+  for (const gone of deletedByChecker) {
+    items.push({
+      kind: gone.kind,
+      id: gone.id,
+      title: gone.title,
+      issueNumber: gone.issueNumber,
+      rev: gone.rev,
+      originLaneId: gone.originLaneId,
+      checkingState: gone.checkingState,
+      approvedRev: null,
+      returnNote: null,
+      releasedToLaneIds: [],
+      actions: { canSubmit: false, canApprove: false, canReturn: false, canRelease: false },
+      canCheckEdit: false,
+      canCheckDelete: false,
+      ...gone.summary,
     });
   }
 

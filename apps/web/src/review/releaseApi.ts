@@ -35,6 +35,17 @@ export interface WorkflowItemSummary {
     canReturn: boolean;
     canRelease: boolean;
   };
+  /**
+   * What a checker may do to the item, and what a checker did to it before release. These are told
+   * only to the item's author and originating lane, and are optional so an older server that does
+   * not send them is read as "nothing happened".
+   */
+  canCheckEdit?: boolean;
+  canCheckDelete?: boolean;
+  deletedAt?: string | null;
+  deletedByCheckerName?: string | null;
+  checkerNote?: string | null;
+  checkerEditCount?: number;
 }
 
 export interface WorkflowGateSummary {
@@ -115,6 +126,47 @@ export interface ReleaseBatchView {
   completedAt: string | null;
 }
 
+/** The wording of an item as a checker saw or set it, by field: issue `title`, markup `text`, response `body`. */
+export type CheckerContent = Partial<Record<'title' | 'text' | 'body', string>>;
+
+export type CheckerItemKind = Exclude<WorkflowItemKind, 'statusEvent'>;
+
+export interface CheckerHistoryEntry {
+  id: string;
+  type: 'check.edit' | 'check.delete';
+  /** ISO time. */
+  at: string;
+  actor: { id: string; name: string };
+  prevRev: number;
+  newRev?: number;
+  /** What the item said before an edit, or when it was deleted. */
+  before?: CheckerContent;
+  after?: CheckerContent;
+  note?: string;
+}
+
+export interface CheckerHistory {
+  itemKind: CheckerItemKind;
+  itemId: string;
+  entries: CheckerHistoryEntry[];
+}
+
+export interface CheckerEditResult {
+  ok: true;
+  itemKind: CheckerItemKind;
+  itemId: string;
+  prevRev: number;
+  newRev: number;
+  checkingState: CheckingState;
+}
+
+export interface CheckerDeleteResult {
+  ok: true;
+  itemKind: CheckerItemKind;
+  itemId: string;
+  deleted: true;
+}
+
 const projectBase = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}`;
 
 async function postJson<T>(path: string, body: unknown, fetchImpl: FetchLike = defaultFetch): Promise<T> {
@@ -160,6 +212,45 @@ export function returnCheckingItems(
   fetchImpl: FetchLike = defaultFetch,
 ): Promise<{ results: CheckingItemResult[] }> {
   return postJson<{ results: CheckingItemResult[] }>(`${projectBase(projectId)}/checking/return`, input, fetchImpl);
+}
+
+/** Rewords an item before it is released. The original stays in its history; who raised it never changes. */
+export function checkEditItem(
+  projectId: string,
+  input: {
+    scopeId?: string;
+    itemKind: CheckerItemKind;
+    itemId: string;
+    gateId?: string;
+    patch: { title?: string; text?: string; body?: string };
+    note?: string;
+    expectedRev?: number;
+  },
+  fetchImpl: FetchLike = defaultFetch,
+): Promise<CheckerEditResult> {
+  return postJson<CheckerEditResult>(`${projectBase(projectId)}/checking/edit`, input, fetchImpl);
+}
+
+/** Soft-deletes an item before it is released; its author is still told what happened to it. */
+export function checkDeleteItem(
+  projectId: string,
+  input: { scopeId?: string; itemKind: CheckerItemKind; itemId: string; gateId?: string; note?: string; expectedRev?: number },
+  fetchImpl: FetchLike = defaultFetch,
+): Promise<CheckerDeleteResult> {
+  return postJson<CheckerDeleteResult>(`${projectBase(projectId)}/checking/delete`, input, fetchImpl);
+}
+
+/** What checkers did to an item before release. Only its author and originating lane can read this. */
+export function getCheckerHistory(
+  projectId: string,
+  input: { itemKind: CheckerItemKind; itemId: string; scopeId?: string },
+  fetchImpl: FetchLike = defaultFetch,
+): Promise<CheckerHistory> {
+  const query = input.scopeId ? `?scopeId=${encodeURIComponent(input.scopeId)}` : '';
+  return getJson<CheckerHistory>(
+    `${projectBase(projectId)}/checking/history/${encodeURIComponent(input.itemKind)}/${encodeURIComponent(input.itemId)}${query}`,
+    fetchImpl,
+  );
 }
 
 export function previewReleaseItems(

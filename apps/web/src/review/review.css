@@ -1204,3 +1204,137 @@
   background: var(--panel);
   font-size: 12px;
 }
+
+/* A checker's edit or delete before release, and what the author is told about it. */
+.checker-dialog-body {
+  max-inline-size: 640px;
+}
+
+.checker-delete-quote {
+  margin: 0;
+  padding: 8px 12px;
+  border-inline-start: 3px solid var(--warn-text, var(--border));
+  background: var(--bg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.checker-row-actions {
+  margin-block-start: 2px;
+}
+
+.checker-change-note {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.checker-badge {
+  border-color: var(--warn-text, var(--border));
+}
+
+.checker-removed {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+.checker-removed h4 {
+  margin: 0;
+  font-size: 12px;
+}
+
+.checker-removed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.checker-removed-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.checker-removed-title {
+  max-inline-size: 360px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-decoration: line-through;
+}
+
+.checker-removed-note {
+  max-inline-size: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.checker-history-section h4 {
+  margin: 0 0 6px;
+  font-size: 12px;
+}
+
+.checker-history {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.checker-history-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.checker-history-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.checker-history-label {
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+.checker-history-text,
+.checker-history-note {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+.checker-history-original {
+  padding-inline-start: 8px;
+  border-inline-start: 3px solid var(--border);
+  color: var(--muted);
+}
+
+.checker-history-changed {
+  padding-inline-start: 8px;
+  border-inline-start: 3px solid var(--accent);
+}
