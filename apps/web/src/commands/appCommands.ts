@@ -271,7 +271,7 @@ export interface CommandActions {
   toggleBottom: () => void;
   commandPalette: () => void;
   install: () => void;
-  help: (what: 'docs' | 'whatsNew' | 'logs' | 'suggest' | 'sponsor' | 'support' | 'community' | 'updates') => void;
+  help: (what: 'docs' | 'whatsNew' | 'logs' | 'suggest' | 'sponsor' | 'support' | 'community' | 'updates' | 'home' | 'downloads') => void;
   manageStamps: () => void;
   /** Saves the profile's own stamps as a stamp library file. */
   exportStamps: () => void;
@@ -754,6 +754,8 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('help.sponsor', 'Help', msg('Sponsor'), () => a.help('sponsor')),
     cmd('help.community', 'Help', msg('redcolumn Community'), () => a.help('community')),
     cmd('help.logs', 'Help', msg('Send Log Files'), () => a.help('logs')),
+    cmd('help.home', 'Help', msg('redcolumn Home Page'), () => a.help('home')),
+    cmd('help.downloads', 'Help', msg('Downloads Page'), () => a.help('downloads')),
     ...model3dCommands(a.model3d, s.model3d ?? null),
   ].map(applyCommandPolicy);
 }

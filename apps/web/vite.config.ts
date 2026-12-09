@@ -152,7 +152,7 @@ function landingPage(): Plugin {
     configureServer(server) {
       server.middlewares.use((req, _res, next) => {
         const [path, query = ''] = (req.url ?? '').split('?');
-        const page = path === '/home' || path === '/home/' ? '/home/index.html' : path === '/help' || path === '/help/' ? '/help/index.html' : null;
+        const page = path === '/home' || path === '/home/' ? '/home/index.html' : path === '/downloads' || path === '/downloads/' ? '/downloads/index.html' : path === '/help' || path === '/help/' ? '/help/index.html' : null;
         if (page) req.url = `${page}${query ? `?${query}` : ''}`;
         next();
       });
@@ -201,7 +201,7 @@ export default defineConfig({
         // msal-redirect.html receives Microsoft sign-in results in its query string, which the
         // precache would not match; let it load from the network rather than fall back to the app.
         // The help, the landing page (/home), and server API/config endpoints are not client pages.
-        navigateFallbackDenylist: [/msal-redirect\.html/, /share-target/, /\/help\//, /\/home(\/|$)/, /^\/(api|auth|ws)(\/|$)/, /^\/(config\.json|healthz|readyz)$/],
+        navigateFallbackDenylist: [/msal-redirect\.html/, /share-target/, /\/help\//, /\/home(\/|$)/, /\/downloads(\/|$)/, /^\/(api|auth|ws)(\/|$)/, /^\/(config\.json|healthz|readyz)$/],
         runtimeCaching: [
           {
             // The cache name is shared with src/offline/ocrCache.ts, which fills it ahead of time.

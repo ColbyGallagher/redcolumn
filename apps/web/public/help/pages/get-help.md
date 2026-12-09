@@ -1,6 +1,6 @@
 # Get help and send feedback
 
-Everything is in the {{Help}} menu:
+Everything is in the {{Help}} menu, and the same commands are on the **Help** tab of the ribbon:
 
 ![The Help menu](img/menu-help.png)
 
@@ -17,6 +17,8 @@ Everything is in the {{Help}} menu:
 | **Make a Suggestion** | Ask for a new feature or a change. |
 | **Sponsor** | Opens the page where you can support redcolumn's development. |
 | **Send Log Files** | Saves a log file of recent activity, to attach to a problem report. |
+| **redcolumn Home Page** | Opens the redcolumn website. |
+| **Downloads Page** | Opens the downloads page, which lists the newest version for Windows, macOS and Linux. |
 | **Learn What's New** | What changed in this version. |
 | **Keyboard Shortcuts Guide** | See [Keyboard shortcuts](#shortcuts). |
 

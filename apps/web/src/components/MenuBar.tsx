@@ -777,6 +777,8 @@ export function MenuBar({ commands, author, onAuthorChange, recents, profiles, a
             <Cmd id="help.sponsor" />
             <Cmd id="help.logs" />
             <Sep />
+            <Cmd id="help.home" />
+            <Cmd id="help.downloads" />
             <Cmd id="help.whatsNew" />
             <Cmd id="file.shortcuts" label={msg('Keyboard Shortcuts Guide')} />
           </>
