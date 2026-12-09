@@ -30,3 +30,6 @@ export function formatReleaseDate(date: string): string {
 
 /** Where the documentation, discussion and issues live. */
 export const PROJECT_URL = 'https://github.com/ColbyGallagher/redcolumn';
+
+/** The public website: the home page at /home and the downloads page at /downloads. */
+export const SITE_URL = 'https://redcolumn-web.vercel.app';

@@ -22,7 +22,7 @@
     if (target.alt) {
       for (var j = 0; j < target.alt.length; j++) links.push('<a href="' + base + target.alt[j][1] + '">' + target.alt[j][0] + '</a>');
     }
-    links.push('<a href="https://github.com/ColbyGallagher/redcolumn/releases/latest">All downloads</a>');
+    links.push('<a href="/downloads">All downloads</a>');
     note.innerHTML = links.join(' · ');
   }
 })();

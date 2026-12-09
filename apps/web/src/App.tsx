@@ -117,7 +117,7 @@ import type { ExportOptions } from '@nb/markup/export';
 import type { PdfLayer } from './documents/layers';
 import { markupLayersOfHiddenPdf } from './documents/layerMarkups';
 import { logFile } from './help/logs';
-import { PROJECT_URL } from './help/whatsNew';
+import { PROJECT_URL, SITE_URL } from './help/whatsNew';
 import { APP_VERSION } from './version';
 import { BookmarksPanel, type ViewTarget } from './components/BookmarksPanel';
 import { HyperlinkDialog } from './components/HyperlinkDialog';
@@ -9808,6 +9808,8 @@ export function App() {
       else if (what === 'support') open('/issues/new?labels=bug&title=Problem%3A%20');
       else if (what === 'suggest') open('/issues/new?labels=enhancement&title=Suggestion%3A%20');
       else if (what === 'sponsor') window.open('https://github.com/sponsors/ColbyGallagher', '_blank', 'noopener');
+      else if (what === 'home') window.open(`${SITE_URL}/home`, '_blank', 'noopener');
+      else if (what === 'downloads') window.open(`${SITE_URL}/downloads`, '_blank', 'noopener');
       else if (what === 'whatsNew') setWhatsNewOpen(true);
       else if (what === 'logs') download(`redcolumn log ${new Date().toISOString().slice(0, 10)}.txt`, logFile());
       else if (what === 'updates') {

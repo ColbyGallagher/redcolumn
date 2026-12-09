@@ -266,6 +266,19 @@ export const RIBBON_ICONS: Record<string, ReactNode> = {
   'window.rightPanel': ic('M1.5 2.5h13v11h-13zM10.5 2.5v11'),
   'window.bottomPanel': ic('M1.5 2.5h13v11h-13zM1.5 9.5h13'),
   'window.panels': ic('M1.5 2.5h13v11h-13zM5.5 2.5v7M1.5 9.5h13'),
+  // Help: each link drawn for what it opens.
+  'help.docs': ic('M8 14.5a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13z', <path d="M6 6.2a2 2 0 1 1 3 1.7c-.7.4-1 .8-1 1.6M8 11.6v.4" />),
+  'help.commands': ic('M6.5 11a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM10 10l4.5 4.5'),
+  'help.whatsNew': ic('M8 1.5l1.8 4 4.2.4-3.2 2.8 1 4.3L8 11l-3.8 2 1-4.3L2 6l4.2-.4z'),
+  'help.support': ic('M5 5.5a3 3 0 0 1 6 0v1H5zM3 8.5h10M8 8.5v5M4.5 10.5 2 12M11.5 10.5 14 12'),
+  'help.suggest': ic('M8 1.5a4.5 4.5 0 0 0-2.5 8.2V11h5V9.7A4.5 4.5 0 0 0 8 1.5zM6 13.5h4'),
+  'help.community': ic('M1.5 3.5h9v6h-4l-3 2.5V9.5h-2zM11 6.5h3.5v6H13v1.5l-2.5-1.5H7.5V10'),
+  'help.logs': ic('M3 1.5h7l3 3v10H3zM6 8h4M6 11h4'),
+  'help.home': ic('M2 8 8 2.5 14 8M3.5 7v7h3.5v-4h2v4h3.5V7'),
+  'help.downloads': ic('M8 2v8M4.5 7 8 10.5 11.5 7M2.5 13.5h11'),
+  'help.updates': ic('M13 8a5 5 0 1 1-1.5-3.5M13 2v3h-3'),
+  'help.install': ic('M2.5 3.5h11v7h-11zM6 13.5h4M8 10.5v3'),
+  'help.sponsor': ic('M8 13.5S2 10 2 6a3 3 0 0 1 6-.8A3 3 0 0 1 14 6c0 4-6 7.5-6 7.5z'),
   // Diagram: each flowchart shape drawn as itself.
   'diagram.process': ic('M1.5 4h13v8h-13z'),
   'diagram.decision': ic('M8 1.5 14.5 8 8 14.5 1.5 8z'),
@@ -315,7 +328,7 @@ Object.assign(ICONS, {
 /** Each tool's toolbar icon. */
 const TOOL_ICON = new Map<Tool, ReactNode>([...MARKUP_TOOLS, ...MEASURE_TOOLS].map((t) => [t.tool, t.icon]));
 
-type TabId = 'home' | 'markup' | 'measure' | 'takeoff' | 'diagram' | 'modify' | 'document' | 'bulk' | 'view' | 'format' | 'markupModify' | '3d';
+type TabId = 'home' | 'markup' | 'measure' | 'takeoff' | 'diagram' | 'modify' | 'document' | 'bulk' | 'view' | 'help' | 'format' | 'markupModify' | '3d';
 
 /**
  * The contextual tabs, as Excel's Table Design: Markup Format appears while a styled tool or
@@ -338,6 +351,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: 'document', get label() { return msg('Document'); } },
   { id: 'bulk', get label() { return msg('Bulk'); } },
   { id: 'view', get label() { return msg('View'); } },
+  { id: 'help', get label() { return msg('Help'); } },
 ];
 
 const TAB_KEY = 'rc.ribbonTab';
@@ -2161,6 +2175,37 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
               <Stack>
                 <Cmd id="window.panels" />
               </Stack>
+            </Group>
+          </>
+        );
+      case 'help':
+        return (
+          <>
+            <Group id="Learn" label={msg('Learn')}>
+              <Cmd id="help.docs" size="large" />
+              <Stack>
+                <Cmd id="help.commands" />
+                <Cmd id="help.whatsNew" />
+              </Stack>
+            </Group>
+            <Group id="Get Support" label={msg('Get Support')}>
+              <Cmd id="help.support" size="large" label={msg('Report a Bug')} />
+              <Cmd id="help.suggest" size="large" label={msg('Request a Feature')} />
+              <Stack>
+                <Cmd id="help.community" />
+                <Cmd id="help.logs" />
+              </Stack>
+            </Group>
+            <Group id="Website" label={msg('Website')}>
+              <Cmd id="help.home" size="large" label={msg('Home')} />
+              <Cmd id="help.downloads" size="large" label={msg('Downloads')} />
+            </Group>
+            <Group id="App" label={msg('App')}>
+              <Stack>
+                <Cmd id="help.updates" />
+                {commands.has('help.install') && <Cmd id="help.install" />}
+              </Stack>
+              <Cmd id="help.sponsor" size="large" />
             </Group>
           </>
         );

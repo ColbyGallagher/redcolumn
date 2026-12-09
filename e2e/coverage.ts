@@ -200,6 +200,8 @@ export const COVERAGE: Record<string, Coverage> = {
   'help.commands': 'todo',
   'help.community': { skip: 'opens an external site' },
   'help.docs': 'todo',
+  'help.downloads': { skip: 'opens an external site' },
+  'help.home': { skip: 'opens an external site' },
   'help.install': 'todo',
   'help.logs': 'todo',
   'help.suggest': { skip: 'opens an external site' },

@@ -1,6 +1,6 @@
 # Privacy policy
 
-_Last updated: 20 November 2026_
+_Last updated: 10 December 2026_
 
 redcolumn is a free, open-source PDF markup and takeoff app that runs in your web browser. This
 policy explains what happens to your documents and information when you use it. It applies to the
@@ -56,6 +56,14 @@ newest release of this project, `api.github.com/repos/ColbyGallagher/redcolumn/r
 GitHub receives your IP address and the request's standard headers, and handles them under its
 privacy policy. Nothing from your documents is sent. Nothing is downloaded until you open the
 release page and choose to.
+
+## The downloads page
+
+The website's downloads page (`/downloads`) asks GitHub for the newest release, at the same
+address, to show its version and file sizes. GitHub receives your IP address and the request's
+standard headers. The page keeps the answer in your browser tab for a few minutes and stores
+nothing else. It reads which operating system you use to highlight the matching download; that
+stays in your browser.
 
 ## Live Sessions (OneDrive)
 
