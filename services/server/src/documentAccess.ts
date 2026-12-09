@@ -129,7 +129,7 @@ export async function resolveProjectAccess(db: Db, userId: string, projectId: st
     .selectFrom('projects')
     .innerJoin('project_members', 'project_members.project_id', 'projects.id')
     .innerJoin('users', 'users.id', 'project_members.user_id')
-    .select(['projects.id as project_id', 'project_members.role as role'])
+    .select(['projects.id as project_id', 'project_members.role as role', 'project_members.party_id as party_id'])
     .where('projects.id', '=', projectId)
     .where('projects.archived_at', 'is', null)
     .where('project_members.user_id', '=', userId)
@@ -141,7 +141,6 @@ export async function resolveProjectAccess(db: Db, userId: string, projectId: st
   const lane = await db
     .selectFrom('scopes')
     .innerJoin('lanes', 'lanes.scope_id', 'scopes.id')
-    .innerJoin('lane_members', 'lane_members.lane_id', 'lanes.id')
     .select([
       'scopes.id as scope_id',
       'scopes.kind as scope_kind',
@@ -158,8 +157,33 @@ export async function resolveProjectAccess(db: Db, userId: string, projectId: st
       'lanes.default_draft_visibility as lane_draft_visibility',
     ])
     .where('scopes.project_id', '=', member.project_id)
-    .where('lane_members.subject_kind', '=', 'user')
-    .where('lane_members.subject_id', '=', userId)
+    .where((eb) =>
+      eb.exists(
+        eb
+          .selectFrom('lane_members as lm')
+          .select(sql`1`.as('one'))
+          .whereRef('lm.lane_id', '=', 'lanes.id')
+          .where((wb) => {
+            const conds = [
+              wb.and([wb('lm.subject_kind', '=', 'user'), wb('lm.subject_id', '=', userId)]),
+              wb.and([
+                wb('lm.subject_kind', '=', 'group'),
+                wb.exists(
+                  wb
+                    .selectFrom('group_members as gm')
+                    .select(sql`1`.as('one'))
+                    .whereRef('gm.group_id', '=', 'lm.subject_id')
+                    .where('gm.user_id', '=', userId),
+                ),
+              ]),
+            ];
+            if (member.party_id) {
+              conds.push(wb.and([wb('lm.subject_kind', '=', 'party'), wb('lm.subject_id', '=', member.party_id)]));
+            }
+            return wb.or(conds);
+          }),
+      ),
+    )
     .orderBy('scopes.created_at', 'asc')
     .orderBy('scopes.id', 'asc')
     .orderBy('lanes.position', 'asc')
@@ -242,6 +266,8 @@ export interface StoredItemRow {
   originLaneId: string;
   draftVisibility: DraftVisibility;
   released: boolean;
+  /** True when the item was released to the actor's lane from another lane. */
+  releasedToActorLane?: boolean;
 }
 
 /** The sharing state of the items an operation touches, by id. */
@@ -279,18 +305,36 @@ export async function loadMarkupRows(db: Db, markupIds: readonly string[]): Prom
   return out;
 }
 
-/** The same for issues, which keep no sharing state of their own: they follow the scope's rules. */
+/** The same for issues, including whether an issue from another lane has been released to the actor's lane. */
 export async function loadIssueRows(db: Db, access: ProjectAccess, issueIds: readonly string[]): Promise<Map<string, StoredItemRow>> {
   const out = new Map<string, StoredItemRow>();
   if (!issueIds.length) return out;
-  const rows = await db
-    .selectFrom('issues')
-    .select(['id', 'origin_lane_id'])
-    .where('project_id', '=', access.projectId)
-    .where('id', 'in', [...issueIds])
-    .execute();
+  const [rows, releaseRows] = await Promise.all([
+    db
+      .selectFrom('issues')
+      .select(['id', 'origin_lane_id'])
+      .where('project_id', '=', access.projectId)
+      .where('id', 'in', [...issueIds])
+      .execute(),
+    db
+      .selectFrom('releases')
+      .select('item_id')
+      .distinct()
+      .where('project_id', '=', access.projectId)
+      .where('item_kind', '=', 'issue')
+      .where('item_id', 'in', [...issueIds])
+      .where('to_lane_id', '=', access.laneId)
+      .where('withdrawn_at', 'is', null)
+      .execute(),
+  ]);
+  const releasedToActor = new Set(releaseRows.map((r) => r.item_id));
   for (const row of rows) {
-    out.set(row.id, { originLaneId: row.origin_lane_id, draftVisibility: access.draftVisibility, released: access.autoRelease });
+    out.set(row.id, {
+      originLaneId: row.origin_lane_id,
+      draftVisibility: access.draftVisibility,
+      released: access.autoRelease,
+      ...(releasedToActor.has(row.id) ? { releasedToActorLane: true } : {}),
+    });
   }
   return out;
 }
@@ -346,6 +390,17 @@ interface ItemSource {
 }
 
 function metaFor(access: ProjectAccess, item: ItemSource, row: StoredItemRow): ItemMeta {
+  const releasesByLane: Record<string, ItemMeta['releasesByLane'][string]> = {};
+  if (row.released) {
+    releasesByLane[row.originLaneId] = [
+      { releaseId: 'current', rev: item.rev, fromLaneId: row.originLaneId, gateId: null, at: item.modifiedAt, by: item.owner },
+    ];
+  }
+  if (row.releasedToActorLane && access.laneId !== row.originLaneId) {
+    releasesByLane[access.laneId] = [
+      { releaseId: 'received', rev: item.rev, fromLaneId: row.originLaneId, gateId: null, at: item.modifiedAt, by: item.owner },
+    ];
+  }
   return {
     kind: item.kind,
     id: item.id,
@@ -356,13 +411,7 @@ function metaFor(access: ProjectAccess, item: ItemSource, row: StoredItemRow): I
     draftVisibility: row.draftVisibility,
     checkingState: row.released ? 'released' : 'draft',
     assignedCheckers: [],
-    releasesByLane: row.released
-      ? {
-          [row.originLaneId]: [
-            { releaseId: 'current', rev: item.rev, fromLaneId: row.originLaneId, gateId: null, at: item.modifiedAt, by: item.owner },
-          ],
-        }
-      : {},
+    releasesByLane,
     latestRev: item.rev,
     documentId: item.documentId,
     history: [],
@@ -550,7 +599,8 @@ export function versionAfter(
     case 'statusEvent': {
       const event = own(state.statusEvents, op.entityId);
       const issue = event && own(state.issues, event.issueId);
-      return event && issue ? version(event, statusEventSource(event, issue, documentOf), rows.issues.get(issue.id)) : null;
+      // A status event originates in the actor's lane, never the issue's origin lane.
+      return event && issue ? version(event, statusEventSource(event, issue, documentOf), newItemRow(access)) : null;
     }
     case 'response': {
       const response = own(state.responses, op.entityId);

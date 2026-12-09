@@ -46,6 +46,10 @@ export interface WorkflowItemSummary {
   deletedByCheckerName?: string | null;
   checkerNote?: string | null;
   checkerEditCount?: number;
+  status?: string | null;
+  sharedStatus?: string | null;
+  statusDivergesFromShared?: boolean;
+  pendingStatusEventId?: string | null;
 }
 
 export interface WorkflowGateSummary {

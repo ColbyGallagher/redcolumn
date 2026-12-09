@@ -25973,6 +25973,10 @@ msgid "Select items to submit, check, or release."
 msgstr ""
 
 #: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Share status…"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
 msgid "Submit"
 msgstr ""
 
@@ -26450,6 +26454,14 @@ msgstr ""
 
 #: apps/web/src/review/inboxText.ts
 msgid "Text: {text}"
+msgstr ""
+
+#: apps/web/src/review/laneStatus.ts
+msgid "Other sides still see {status} until this status change is released."
+msgstr ""
+
+#: apps/web/src/review/laneStatus.ts
+msgid "Shared: {status}"
 msgstr ""
 
 #: apps/web/src/review/openRevision.ts

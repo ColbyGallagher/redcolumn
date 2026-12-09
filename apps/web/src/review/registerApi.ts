@@ -18,6 +18,9 @@ export interface ProjectRegisterEntry {
   issueId: string | null;
   issueNumber: number | null;
   statusId: string;
+  sharedStatus?: string | null;
+  statusDivergesFromShared?: boolean;
+  pendingStatusEventId?: string | null;
   checked: boolean;
   documentId: string;
   documentNumber: string;

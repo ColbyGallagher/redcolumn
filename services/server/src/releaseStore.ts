@@ -38,6 +38,8 @@ import {
 import { sql, type Kysely, type Transaction } from 'kysely';
 import type { Logger } from 'pino';
 import type { Database } from './db.ts';
+import { statusEventFromRow } from './issueRows.ts';
+import { computeIssueSharedState, type IssueStatusReleaseRow } from './laneStatus.ts';
 import type { JobRunner } from './pdfJob.ts';
 import { processConfigFor, projectConfigFor } from './processSettings.ts';
 import { callerOf, loadProcess, type Caller, type LoadedProcess } from './processStore.ts';
@@ -158,6 +160,14 @@ export interface WorkflowItemSummary {
   deletedByCheckerName: string | null;
   checkerNote: string | null;
   checkerEditCount: number;
+  /** Caller's lane status for an issue (null for non-issues or when unset). */
+  status: string | null;
+  /** Latest status released across a wall for an issue, or null if never released across a wall. */
+  sharedStatus: string | null;
+  /** True when the caller's lane status differs from `sharedStatus`. */
+  statusDivergesFromShared: boolean;
+  /** Caller's own lane's latest unreleased `statusEvent` id when status diverges, or null. */
+  pendingStatusEventId: string | null;
 }
 
 export interface WorkflowOverview {
@@ -568,6 +578,9 @@ export async function buildPolicyStateForItems(
         rev: 1,
       };
       statusEvents[row.id] = evRec;
+      const laneDefaultDraft =
+        process.lanes.find((l) => l.id === row.origin_lane_id)?.defaultDraftVisibility ??
+        loaded.settings.defaultDraftVisibility;
       loadedItems.set(itemKey('statusEvent', row.id), {
         kind: 'statusEvent',
         id: row.id,
@@ -578,9 +591,10 @@ export async function buildPolicyStateForItems(
         ownerUserId: row.actor_user_id,
         ownerPartyId: row.actor_party_id,
         ownerGroupId: null,
-        draftVisibility: loaded.settings.defaultDraftVisibility,
+        draftVisibility: laneDefaultDraft,
         checkingState: 'draft',
-        approvedRev: null,
+        // Status events are immutable and cannot undergo checking transitions; treat as approved for status gates.
+        approvedRev: row.rev,
         returnNote: null,
         checkedByGateId: null,
         checkingLaneId: null,
@@ -1882,6 +1896,57 @@ export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseB
                 .execute();
             }
 
+            // Propagate issue status to target lanes: seed on initial issue release, update on statusEvent release.
+            if (ref.kind === 'issue') {
+              const senderState = await trx
+                .selectFrom('issue_lane_state')
+                .select('status')
+                .where('issue_id', '=', ref.id)
+                .where('lane_id', '=', actorLaneId)
+                .executeTakeFirst();
+              const seedStatus =
+                senderState?.status ?? ctx.project.statuses.find((s) => s.category === 'open')?.id ?? 'open';
+              for (const toLaneId of payload.targetLaneIds) {
+                await trx
+                  .insertInto('issue_lane_state')
+                  .values({
+                    issue_id: ref.id,
+                    lane_id: toLaneId,
+                    status: seedStatus,
+                    status_event_id: null,
+                    version: 1,
+                    updated_at: now,
+                  })
+                  .onConflict((oc) => oc.columns(['issue_id', 'lane_id']).doNothing())
+                  .execute();
+              }
+            } else if (ref.kind === 'statusEvent') {
+              const se = state.ops.statusEvents[ref.id];
+              if (se) {
+                for (const toLaneId of payload.targetLaneIds) {
+                  await trx
+                    .insertInto('issue_lane_state')
+                    .values({
+                      issue_id: se.issueId,
+                      lane_id: toLaneId,
+                      status: se.to,
+                      status_event_id: se.id,
+                      version: 1,
+                      updated_at: now,
+                    })
+                    .onConflict((oc) =>
+                      oc.columns(['issue_id', 'lane_id']).doUpdateSet({
+                        status: se.to,
+                        status_event_id: se.id,
+                        version: sql<number>`issue_lane_state.version + 1`,
+                        updated_at: now,
+                      }),
+                    )
+                    .execute();
+                }
+              }
+            }
+
             if (refLoaded.originLaneId === actorLaneId && ref.rev === refLoaded.rev) {
               await updateItemCheckingColumns(trx, ref.kind, ref.id, { checking_state: 'released' }, now);
             }
@@ -2161,6 +2226,83 @@ export async function listWorkflowItems(
   const outgoingGates = ctx.process.gates.filter((g) => ctx.actorLaneIds.includes(g.fromLaneId));
   const items: WorkflowItemSummary[] = [];
 
+  // Load per-lane status and shared-state inputs strictly for visible issues and caller's lane(s).
+  const visibleIssueIds = refs
+    .filter((ref) => ref.kind === 'issue' && visibleMap.has(itemKey(ref.kind, ref.id)))
+    .map((ref) => ref.id);
+  const callerLaneStatusByIssue = new Map<string, string>();
+  const visibleStatusEventsByIssue = new Map<string, StatusEvent[]>();
+  const statusReleaseRows: IssueStatusReleaseRow[] = [];
+  const isSingleLaneScope = ctx.process.lanes.length <= 1;
+  const defaultOpenStatus = ctx.project.statuses.find((s) => s.category === 'open')?.id ?? null;
+
+  if (visibleIssueIds.length > 0 && ctx.actorLaneIds.length > 0) {
+    const [laneStateRows, rawStatusEventRows, rawReleaseRows] = await Promise.all([
+      db
+        .selectFrom('issue_lane_state')
+        .select(['issue_id', 'lane_id', 'status'])
+        .where('issue_id', 'in', visibleIssueIds)
+        .where('lane_id', 'in', ctx.actorLaneIds)
+        .execute(),
+      db
+        .selectFrom('status_events')
+        .selectAll()
+        .where('project_id', '=', input.projectId)
+        .where('scope_id', '=', scopeId)
+        .where('issue_id', 'in', visibleIssueIds)
+        .execute(),
+      db
+        .selectFrom('releases')
+        .select(['id', 'item_kind', 'item_id', 'from_lane_id', 'to_lane_id', 'released_at'])
+        .where('project_id', '=', input.projectId)
+        .where('scope_id', '=', scopeId)
+        .where('withdrawn_at', 'is', null)
+        .where('item_kind', 'in', ['issue', 'statusEvent'])
+        .where((eb) =>
+          eb.or([eb('from_lane_id', 'in', ctx.actorLaneIds), eb('to_lane_id', 'in', ctx.actorLaneIds)]),
+        )
+        .orderBy('released_at', 'asc')
+        .orderBy('id', 'asc')
+        .execute(),
+    ]);
+
+    // Prefer the first lane in `ctx.actorLaneIds` deterministically if a member belongs to multiple lanes.
+    const laneRank = new Map(ctx.actorLaneIds.map((id, idx) => [id, idx]));
+    laneStateRows.sort((a, b) => (laneRank.get(a.lane_id) ?? 999) - (laneRank.get(b.lane_id) ?? 999));
+    for (const row of laneStateRows) {
+      if (!callerLaneStatusByIssue.has(row.issue_id)) {
+        callerLaneStatusByIssue.set(row.issue_id, row.status);
+      }
+    }
+
+    const actorLaneSet = new Set(ctx.actorLaneIds);
+    const releasedStatusEventIdsToActor = new Set<string>();
+    for (const rel of rawReleaseRows) {
+      if (rel.item_kind === 'statusEvent' && actorLaneSet.has(rel.to_lane_id)) {
+        releasedStatusEventIdsToActor.add(rel.item_id);
+      }
+      if (rel.item_kind === 'issue' || rel.item_kind === 'statusEvent') {
+        statusReleaseRows.push({
+          id: rel.id,
+          itemKind: rel.item_kind,
+          itemId: rel.item_id,
+          fromLaneId: rel.from_lane_id,
+          toLaneId: rel.to_lane_id,
+          releasedAt: rel.released_at.getTime(),
+        });
+      }
+    }
+
+    // Wall invariant: only include caller's own lane's status events or status events released to caller's lane.
+    for (const row of rawStatusEventRows) {
+      if (!actorLaneSet.has(row.origin_lane_id) && !releasedStatusEventIdsToActor.has(row.id)) continue;
+      const ev = statusEventFromRow(row);
+      const list = visibleStatusEventsByIssue.get(ev.issueId) ?? [];
+      list.push(ev);
+      visibleStatusEventsByIssue.set(ev.issueId, list);
+    }
+  }
+
   // What a checker did before release is read only for the items whose author or originating lane
   // the caller belongs to; a lane an item was released to is never given any of it.
   const checkerOf = new Map<string, CheckerSummary>();
@@ -2237,6 +2379,20 @@ export async function listWorkflowItems(
       checkerWindowOpen && authorizeAction({ type: 'check.delete', itemKind: ref.kind, itemId: ref.id }, policyCtx).ok;
     const checker = checkerOf.get(key) ?? NO_CHECKER_SUMMARY;
 
+    const localStatus = ref.kind === 'issue' ? (callerLaneStatusByIssue.get(ref.id) ?? null) : null;
+    const shared =
+      ref.kind === 'issue'
+        ? computeIssueSharedState({
+            issueId: ref.id,
+            callerLaneIds: ctx.actorLaneIds,
+            isSingleLaneScope,
+            localStatus,
+            statusEvents: visibleStatusEventsByIssue.get(ref.id) ?? [],
+            releases: statusReleaseRows,
+            defaultOpenStatus,
+          })
+        : { sharedStatus: null, statusDivergesFromShared: false, pendingStatusEventId: null };
+
     items.push({
       kind: ref.kind,
       id: ref.id,
@@ -2252,6 +2408,10 @@ export async function listWorkflowItems(
       canCheckEdit,
       canCheckDelete,
       ...checker,
+      status: localStatus,
+      sharedStatus: shared.sharedStatus,
+      statusDivergesFromShared: shared.statusDivergesFromShared,
+      pendingStatusEventId: shared.pendingStatusEventId,
     });
   }
 
@@ -2274,6 +2434,10 @@ export async function listWorkflowItems(
       canCheckEdit: false,
       canCheckDelete: false,
       ...gone.summary,
+      status: null,
+      sharedStatus: null,
+      statusDivergesFromShared: false,
+      pendingStatusEventId: null,
     });
   }
 

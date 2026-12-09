@@ -3,6 +3,7 @@ import { sql, type Kysely } from 'kysely';
 import type { Database } from './db.ts';
 import { loadProjectStatuses, resolveProjectAccess } from './documentAccess.ts';
 import { statusEventFromRow } from './issueRows.ts';
+import { computeIssueSharedState, type IssueStatusReleaseRow } from './laneStatus.ts';
 import { readAsUser } from './syncFeed.ts';
 
 /*
@@ -26,6 +27,9 @@ export interface ProjectRegisterEntry {
   issueId: string | null;
   issueNumber: number | null;
   statusId: string;
+  sharedStatus: string | null;
+  statusDivergesFromShared: boolean;
+  pendingStatusEventId: string | null;
   checked: boolean;
   documentId: string;
   documentNumber: string;
@@ -111,6 +115,8 @@ export interface RegisterBuildInput {
   issueLinks: readonly { issueId: string; markupId: string }[];
   laneStatuses: ReadonlyMap<string, LaneStatus>;
   statusEvents: readonly StatusEvent[];
+  releases?: readonly IssueStatusReleaseRow[];
+  isSingleLaneScope?: boolean;
   responses: readonly OpsResponse[];
   generatedAt: string;
 }
@@ -217,14 +223,17 @@ export function buildProjectRegister(input: RegisterBuildInput): ProjectRegister
     bucket.set(resp.parent.id, list);
   }
 
-  // Status events in the active lane, indexed by issueId.
+  // Status events visible to the caller, indexed by issueId.
   const eventsByIssue = new Map<string, StatusEvent[]>();
   for (const ev of input.statusEvents) {
-    if (ev.laneId !== input.laneId) continue;
     const list = eventsByIssue.get(ev.issueId) ?? [];
     list.push(ev);
     eventsByIssue.set(ev.issueId, list);
   }
+
+  const releases = input.releases ?? [];
+  const isSingleLaneScope = input.isSingleLaneScope ?? false;
+  const defaultOpenStatus = input.statuses.find((s) => s.category === 'open')?.id ?? null;
 
   const entries: ProjectRegisterEntry[] = [];
   for (const { documentId, record } of input.markups) {
@@ -237,6 +246,17 @@ export function buildProjectRegister(input: RegisterBuildInput): ProjectRegister
     const laneStatus = issue ? input.laneStatuses.get(issue.id) : undefined;
     const statusId = laneStatus?.status ?? 'none';
     const statusDef = statusById.get(statusId);
+    const shared = issue
+      ? computeIssueSharedState({
+          issueId: issue.id,
+          callerLaneIds: [input.laneId],
+          isSingleLaneScope,
+          localStatus: laneStatus?.status ?? null,
+          statusEvents: eventsByIssue.get(issue.id) ?? [],
+          releases,
+          defaultOpenStatus,
+        })
+      : { sharedStatus: null, statusDivergesFromShared: false, pendingStatusEventId: null };
 
     const rawReplies = [
       ...(responsesByMarkup.get(record.id) ?? []),
@@ -282,6 +302,9 @@ export function buildProjectRegister(input: RegisterBuildInput): ProjectRegister
       issueId: issue?.id ?? null,
       issueNumber: issue?.number ?? null,
       statusId,
+      sharedStatus: shared.sharedStatus,
+      statusDivergesFromShared: shared.statusDivergesFromShared,
+      pendingStatusEventId: shared.pendingStatusEventId,
       checked: !!issue?.checked,
       documentId: doc.id,
       documentNumber: doc.number,
@@ -363,6 +386,12 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
       if (!project) return null;
 
       const statuses = await loadProjectStatuses(trx, projectId);
+      const scopeLaneCountRow = await trx
+        .selectFrom('lanes')
+        .select(sql<string>`count(*)`.as('count'))
+        .where('scope_id', '=', access.scopeId)
+        .executeTakeFirst();
+      const isSingleLaneScope = Number(scopeLaneCountRow?.count ?? 1) <= 1;
 
       const docRows = await trx
         .selectFrom('documents')
@@ -446,12 +475,28 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
             .execute()
         : [];
 
+      // Under RLS (`status_events_read`), this returns only the caller's visible own-lane events
+      // and status events released to the caller's lane.
       const statusEventRows = visibleIssueIds.length
         ? await trx
             .selectFrom('status_events')
             .selectAll()
             .where(sql<boolean>`issue_id = ANY(${visibleIssueIds}::text[])`)
-            .where('origin_lane_id', '=', access.laneId)
+            .execute()
+        : [];
+
+      const visibleStatusEventIds = statusEventRows.map((e) => e.id);
+      const releaseItemIds = [...visibleIssueIds, ...visibleStatusEventIds];
+      const releaseRows = releaseItemIds.length
+        ? await trx
+            .selectFrom('releases')
+            .select(['id', 'item_kind', 'item_id', 'from_lane_id', 'to_lane_id', 'released_at'])
+            .where('project_id', '=', projectId)
+            .where('withdrawn_at', 'is', null)
+            .where('item_kind', 'in', ['issue', 'statusEvent'])
+            .where(sql<boolean>`item_id = ANY(${releaseItemIds}::text[])`)
+            .orderBy('released_at', 'asc')
+            .orderBy('id', 'asc')
             .execute()
         : [];
 
@@ -483,6 +528,8 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
         issueRows,
         laneRows,
         statusEventRows,
+        releaseRows,
+        isSingleLaneScope,
         responseRows,
       };
     });
@@ -541,6 +588,17 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
     sheetNumber: p.sheet_number,
   }));
 
+  const releases: IssueStatusReleaseRow[] = raw.releaseRows
+    .filter((r): r is typeof r & { item_kind: 'issue' | 'statusEvent' } => r.item_kind === 'issue' || r.item_kind === 'statusEvent')
+    .map((r) => ({
+      id: r.id,
+      itemKind: r.item_kind,
+      itemId: r.item_id,
+      fromLaneId: r.from_lane_id,
+      toLaneId: r.to_lane_id,
+      releasedAt: r.released_at.getTime(),
+    }));
+
   const register = buildProjectRegister({
     project: raw.project,
     laneId: raw.access.laneId,
@@ -555,6 +613,8 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
     issueLinks: raw.linkRows.map((l) => ({ issueId: l.issue_id, markupId: l.markup_id })),
     laneStatuses,
     statusEvents,
+    releases,
+    isSingleLaneScope: raw.isSingleLaneScope,
     responses,
     generatedAt: new Date().toISOString(),
   });
