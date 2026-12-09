@@ -1,10 +1,11 @@
 import { msg } from '@nb/i18n';
-import type { CustomColumn, Markup, MarkupStatusDef, StatusChange } from '@nb/markup';
+import type { CustomColumn, Markup, MarkupStatusDef, Reply, StatusChange } from '@nb/markup';
 import { exportWithAnnotations, type ExportOptions } from '@nb/markup/export';
+import type { OpsState } from '@nb/ops';
 import { projectMarkups } from '@nb/sync';
 import { defaultFetch, getRevisionFile, type FetchLike, type RevisionTarget } from './documentsApi.ts';
 import { projectStatusDefs } from './projectRegister.ts';
-import { getRevisionSnapshot } from './registerApi.ts';
+import { getRevisionSnapshot, type AudienceQueryOptions } from './registerApi.ts';
 
 /*
  * Annotated PDF export for server documents. Projects server issue numbers, statuses,
@@ -20,6 +21,41 @@ export interface AnnotatedPdfProjectionOptions {
   extraColumns?: readonly CustomColumn[];
   /** Include a custom column for server issue numbers when any markup is numbered. Defaults to true. */
   includeIssueNumberColumn?: boolean;
+  /**
+   * When provided, replaces any raw `markup.replies` with ONLY the audience-filtered replies for
+   * each markup id (and clears `replies` for markups absent from the map).
+   */
+  audienceRepliesByMarkupId?: ReadonlyMap<string, readonly Reply[]>;
+  /**
+   * When provided, replaces any raw `markup.statusHistory` with ONLY the audience-filtered status
+   * history for each markup id (and clears `statusHistory` for markups absent from the map).
+   */
+  audienceStatusHistoryByMarkupId?: ReadonlyMap<string, readonly StatusChange[]>;
+}
+
+/**
+ * Strips any raw/unreleased `replies`, `statusHistory`, `status`, or `pdfAnnot` fields carried on
+ * `markupRecord.content` before `projectMarkups` projects the server-filtered `responses` and
+ * `statusEvents` onto `Markup[]`. Prevents hidden names, notes, and states from leaking into
+ * exported PDF annotations.
+ */
+export function scrubOpsStateForPdfExport(state: OpsState): OpsState {
+  const scrubbedMarkups: Record<string, OpsState['markups'][string]> = {};
+  for (const [id, record] of Object.entries(state.markups)) {
+    const content = structuredClone(record.content) as Record<string, unknown>;
+    delete content.replies;
+    delete content.statusHistory;
+    delete content.status;
+    delete content.pdfAnnot;
+    scrubbedMarkups[id] = {
+      ...record,
+      content: content as typeof record.content,
+    };
+  }
+  return {
+    ...state,
+    markups: scrubbedMarkups,
+  };
 }
 
 export interface AnnotatedPdfProjection {
@@ -59,11 +95,32 @@ export function projectMarkupsForPdfExport(
   const projected: Markup[] = markups.map((source) => {
     const clone = structuredClone(source);
 
+    if (options.audienceRepliesByMarkupId) {
+      delete clone.replies;
+      const allowedReplies = options.audienceRepliesByMarkupId.get(clone.id);
+      if (allowedReplies?.length) {
+        clone.replies = structuredClone([...allowedReplies]);
+      }
+    }
+
+    if (options.audienceStatusHistoryByMarkupId) {
+      delete clone.statusHistory;
+      const allowedHistory = options.audienceStatusHistoryByMarkupId.get(clone.id);
+      if (allowedHistory?.length) {
+        clone.statusHistory = structuredClone([...allowedHistory]);
+      }
+    }
+
     if (addIssueColumn && clone.seq !== undefined && clone.seq !== null) {
       clone.fields = { ...(clone.fields ?? {}), [ISSUE_NUMBER_COLUMN_ID]: String(clone.seq) };
     }
 
-    if (clone.status && clone.status !== 'none' && (!clone.statusHistory || clone.statusHistory.length === 0)) {
+    if (
+      !options.audienceStatusHistoryByMarkupId &&
+      clone.status &&
+      clone.status !== 'none' &&
+      (!clone.statusHistory || clone.statusHistory.length === 0)
+    ) {
       const { state, model } = statusDisplay(clone.status, statuses);
       const entry: StatusChange = {
         state,
@@ -113,19 +170,22 @@ export function annotatedPdfExportFileName(documentNumber: string, documentTitle
 }
 
 /**
- * Exports any server document revision as an annotated PDF with its RLS-filtered markups,
- * issues, statuses, checkmarks and replies projected onto `Markup[]`.
+ * Exports any server document revision as an annotated PDF with its RLS-filtered (and optionally
+ * audience-limited) markups, issues, statuses, checkmarks and replies projected onto `Markup[]`.
+ * Raw in-markup `replies` and `statusHistory` are always scrubbed before projection.
  */
 export async function exportServerRevisionAnnotatedPdf(
   target: RevisionTarget,
   fetchImpl: FetchLike = defaultFetch,
+  options: AudienceQueryOptions = {},
 ): Promise<{ filename: string; bytes: Uint8Array }> {
   const [snapshot, pdfBytes] = await Promise.all([
-    getRevisionSnapshot(target, fetchImpl),
+    getRevisionSnapshot(target, fetchImpl, options),
     getRevisionFile(target, fetchImpl),
   ]);
   const names = new Map(snapshot.members.map((m) => [m.userId, m.name]));
-  const projectedView = projectMarkups(snapshot.state, {
+  const scrubbedState = scrubOpsStateForPdfExport(snapshot.state);
+  const projectedView = projectMarkups(scrubbedState, {
     revisionId: snapshot.revision.id,
     pages: snapshot.pages,
     laneId: snapshot.laneId,
