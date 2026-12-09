@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
-import { PROTOCOL_VERSION, type Operation } from '@nb/ops';
+import { applyOp, PROTOCOL_VERSION, type Operation } from '@nb/ops';
+import type { StreamEvent } from './broadcaster.ts';
 import { applyWordingEdit, parseCheckerNote, parseCheckerPatch, wordingOf } from './checkerActions.ts';
 import { isReleasedAcrossWall, summarizeCheckerHistory, toHistoryEntry, type CheckerHistoryEntry } from './checkerEvents.ts';
 import { buildServer, type ServerInstance } from './app.ts';
@@ -11,7 +12,7 @@ import { createDb, createPool, type DbHandle } from './db.ts';
 import { createLogger } from './logger.ts';
 import { runMigrations } from './migrate.ts';
 import type { ReleaseBatchView, ReleasePreviewResult, WorkflowOverview } from './releaseStore.ts';
-import { ensureReaderRole, readAsUser } from './syncFeed.ts';
+import { ensureReaderRole, readAsUser, readFeed } from './syncFeed.ts';
 
 const DATABASE_URL = process.env.DATABASE_URL?.trim();
 const REQUIRE_POSTGRES = process.env.REQUIRE_POSTGRES_TESTS === '1';
@@ -615,7 +616,7 @@ describe('checker edit and delete before release (Postgres 17)', { skip: !DATABA
     // Soft: the row and the author's version are still there.
     const row = (await handle.pool.query(`SELECT deleted, rev, owner_user_id, title, record_json FROM issues WHERE id = $1`, [issueId])).rows[0];
     assert.equal(row.deleted, true);
-    assert.equal(row.rev, 1);
+    assert.equal(row.rev, 2, 'the deletion is a revision of its own, so open clients are sent it');
     assert.equal(row.owner_user_id, authorId);
     assert.equal(row.title, title);
     assert.equal(row.record_json.deleted, true);
@@ -813,7 +814,8 @@ describe('checker edit and delete before release (Postgres 17)', { skip: !DATABA
         }
       }
       const after = (await handle.pool.query(`SELECT deleted, rev FROM ${table} WHERE id = $1`, [id])).rows[0];
-      assert.deepEqual(after, { deleted: true, rev: 1 });
+      // Revision 2 is the checker's delete; none of the refused restores made another.
+      assert.deepEqual(after, { deleted: true, rev: 2 });
     }
 
     // Still not releasable.
@@ -828,6 +830,109 @@ describe('checker edit and delete before release (Postgres 17)', { skip: !DATABA
     const back = await submitAs(authorId, projectOp('response.restore', mine, {}));
     assert.equal(back.ok, true, JSON.stringify(back));
     assert.equal((await handle.pool.query(`SELECT deleted FROM responses WHERE id = $1`, [mine])).rows[0].deleted, false);
+  });
+
+  it('sends checker edits, deletes and releases to open clients live, with nothing of the old wording, the note or the checker', async () => {
+    const secrets = ['CANARY-LIVE-BEFORE-7104', 'CANARY-LIVE-NOTE-2285', 'Bob Checker'];
+    const [oldWords, note] = secrets as [string, string];
+    const markupId = randomUUID();
+    const issueId = randomUUID();
+    const responseId = randomUUID();
+    const documentId = await seedMarkup(markupId, `${oldWords} markup`);
+    await handle.pool.query(`INSERT INTO documents (id, project_id, number, title) VALUES ($1, $2, 'W23-2', 'Live sync sheet')`, [documentId, projectId]);
+    await seedIssue(issueId, `${oldWords} issue`);
+    await seedResponse(responseId, issueId, `${oldWords} reply`);
+    await submit('markup', markupId);
+    await submit('issue', issueId);
+    await submit('response', responseId);
+
+    const published: StreamEvent[] = [];
+    const stops = [projectId, documentId].map((id) => server.broadcaster.subscribe(id, (event) => published.push(event)));
+    const checker = async (path: 'edit' | 'delete', itemKind: string, itemId: string, patch?: Record<string, string>) => {
+      const from = published.length;
+      const res = await api(checkerCookie, 'POST', `${base()}/checking/${path}`, { itemKind, itemId, note, ...(patch ? { patch } : {}) });
+      assert.equal(res.status, 200, JSON.stringify(res.json));
+      const sent = published.slice(from);
+      assert.equal(sent.length, 1, `${itemKind} ${path} publishes one event, not the audit record`);
+      // It is already committed by the time it is published.
+      const stored = (await handle.pool.query(`SELECT op_id, item_kind, version_rev, lane_id FROM events WHERE stream_id = $1 AND seq = $2`, [sent[0]!.streamId, sent[0]!.seq])).rows[0];
+      assert.deepEqual(stored, { op_id: sent[0]!.opId, item_kind: itemKind, version_rev: stored.version_rev, lane_id: laneA });
+      return sent[0]!;
+    };
+
+    try {
+      const opened = await readFeed(handle.db, authorId, documentId, null);
+      assert.equal(opened.kind, 'snapshot');
+      if (opened.kind !== 'snapshot') return;
+
+      const edit = await checker('edit', 'markup', markupId, { text: 'Cover is 35 mm, 50 mm required' });
+      assert.equal(edit.streamId, documentId);
+      assert.equal(edit.actorId, authorId, 'recorded under the author, never the checker');
+      assert.equal(edit.opType, 'markup.patch');
+      assert.deepEqual(edit.op.payload, { set: { comment: 'Cover is 35 mm, 50 mm required' } });
+      const removal = await checker('delete', 'markup', markupId);
+      assert.equal(removal.opType, 'markup.delete');
+      assert.deepEqual(removal.op.payload, {});
+
+      // The author's open document is sent both, and applying them gives what the server holds.
+      const caughtUp = await readFeed(handle.db, authorId, documentId, opened.head);
+      assert.equal(caughtUp.kind, 'events');
+      if (caughtUp.kind !== 'events') return;
+      const ops = caughtUp.units.flatMap((u) => u.ops);
+      assert.deepEqual(ops.map((o) => o.type), ['markup.patch', 'markup.delete']);
+      let state = opened.state;
+      for (const op of ops) {
+        const applied = applyOp(state, op as Operation, { actor: { userId: authorId, partyId: null, groupId: null }, laneId: laneA, now: Date.now() });
+        assert.equal(applied.ok, true, JSON.stringify(applied));
+        if (applied.ok) state = applied.state;
+      }
+      const held = (await handle.pool.query(`SELECT rev, deleted, record_json FROM markups WHERE id = $1`, [markupId])).rows[0];
+      assert.equal(held.rev, 3);
+      assert.equal(state.markups[markupId]?.rev, 3);
+      assert.equal(state.markups[markupId]?.deleted, true);
+      assert.equal(state.markups[markupId]?.content.comment, 'Cover is 35 mm, 50 mm required');
+      assert.deepEqual(state.markups[markupId]?.versions, held.record_json.versions);
+
+      // The other side's open document is sent nothing.
+      const other = await readFeed(handle.db, recipientId, documentId, opened.head);
+      assert.equal(other.kind === 'events' ? other.units.length : 0, 0);
+
+      assert.equal((await checker('edit', 'response', responseId, { body: 'Agreed, raise it' })).opType, 'response.patch');
+      assert.equal((await checker('delete', 'response', responseId)).opType, 'response.delete');
+      const dropped = randomUUID();
+      await seedIssue(dropped, `${oldWords} dropped`);
+      await submit('issue', dropped);
+      assert.equal((await checker('delete', 'issue', dropped)).opType, 'issue.delete');
+      const reworded = await checker('edit', 'issue', issueId, { title: 'Rebar cover is short at pier 2' });
+      assert.equal(reworded.streamId, projectId);
+      assert.deepEqual(reworded.op.payload, { title: 'Rebar cover is short at pier 2' });
+
+      // Releasing publishes the number the issue takes and the release itself.
+      const from = published.length;
+      await approveAndRelease(issueId, 2);
+      const released = published.slice(from);
+      assert.deepEqual(released.map((e) => e.opType), ['issue.number', 'release.create']);
+      assert.equal(released[0]!.entityId, issueId);
+      for (const event of released) {
+        const stored = (await handle.pool.query(`SELECT op_id FROM events WHERE stream_id = $1 AND seq = $2`, [event.streamId, event.seq])).rows[0];
+        assert.equal(stored?.op_id, event.opId);
+      }
+
+      const sentText = JSON.stringify(published);
+      for (const secret of [...secrets, checkerId]) assert.equal(sentText.includes(secret), false, `published events hold ${secret}`);
+
+      // Read as the receiving lane, under row-level security: the released issue, and no trace of the check.
+      const visible = await handle.db.transaction().execute(async (trx) => {
+        await readAsUser(trx, recipientId);
+        return trx.selectFrom('events').selectAll().where('entity_id', 'in', [issueId, markupId, responseId, dropped]).execute();
+      });
+      assert.ok(visible.some((e) => e.op_type === 'issue.number'), 'the receiving lane reads the release');
+      assert.equal(visible.some((e) => e.op_type.startsWith('check.') || e.op_type.endsWith('.patch') || e.op_type.endsWith('.delete')), false);
+      const visibleText = JSON.stringify(visible);
+      for (const secret of [...secrets, checkerId]) assert.equal(visibleText.includes(secret), false, `the receiving lane reads ${secret}`);
+    } finally {
+      stops.forEach((stop) => stop());
+    }
   });
 
   it('lists only what checkers deleted, not everything authors deleted', async () => {

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { ItemKind } from '@nb/ops';
+import { PROTOCOL_VERSION, type ItemKind, type Operation } from '@nb/ops';
 import {
   authorizeAction,
   findActiveMember,
@@ -11,6 +11,7 @@ import {
   type PolicyDenyReason,
 } from '@nb/policy';
 import { sql, type Kysely, type Transaction } from 'kysely';
+import type { Broadcaster, StreamEvent } from './broadcaster.ts';
 import {
   CHECK_DELETE_EVENT,
   CHECK_EDIT_EVENT,
@@ -47,11 +48,16 @@ import {
  *
  * - An edit never changes who raised the item and never rewrites the version the author made: the
  *   original stays in `item_versions` at its own revision, and the reworded item is a new revision.
- * - A delete is soft: the row stays, flagged deleted, so the author can be told it was removed.
- * - Both are recorded as events on the item's stream with no `item_kind`/`version_rev`, which hides
- *   them from row-level security, and are read back only by `readCheckerHistory`, which refuses
- *   anyone outside the item's author and originating lane. Nothing here reaches a lane the item
- *   is released to: only checkers of the originating lane may act, and only before release.
+ * - A delete is soft: the row stays, flagged deleted at a new revision, so the author can be told it
+ *   was removed.
+ * - Both are recorded as audit events on the item's stream with no `item_kind`/`version_rev`, which
+ *   hides them from row-level security; they are read back only by `readCheckerHistory`, which
+ *   refuses anyone outside the item's author and originating lane.
+ * - Both also append an ordinary patch or delete operation for the new revision, so open clients of
+ *   those who may see it get the change over sync. It holds the new state only: not what the item
+ *   said before, not the note and not the checker.
+ * - Nothing here reaches a lane the item is released to: only checkers of the originating lane may
+ *   act, and only before release.
  */
 
 export type CheckerItemKind = 'issue' | 'markup' | 'response';
@@ -268,23 +274,22 @@ async function carryDraftAccess(
     .execute();
 }
 
-/**
- * Appends the change to the item's stream. It carries no `item_kind` or `version_rev`, so no
- * row-level-security reader (the sync feed, the history panel) can ever be handed it.
- */
-async function appendCheckerEvent(
+/** Appends one event to the item's stream and returns the position it took. */
+async function appendToItemStream(
   trx: Transaction<Database>,
   input: {
     loaded: LoadedItemData;
     kind: CheckerItemKind;
     projectId: string;
     actorUserId: string;
-    type: CheckerEventType;
+    type: string;
     opId: string;
-    payload: Record<string, unknown>;
+    payload: unknown;
+    /** The revision row-level security checks a reader against; null hides the event from all of them. */
+    readableRev: number | null;
     now: Date;
   },
-): Promise<void> {
+): Promise<number> {
   const streamId = input.loaded.streamId;
   await trx
     .insertInto('streams')
@@ -314,11 +319,82 @@ async function appendCheckerEvent(
       payload_json: sql`${JSON.stringify(input.payload)}::jsonb` as unknown as never,
       received_at: input.now,
       client_time: null,
-      item_kind: null,
-      version_rev: null,
+      item_kind: input.readableRev === null ? null : input.kind,
+      version_rev: input.readableRev,
       lane_id: input.loaded.originLaneId,
     })
     .execute();
+  return Number(updated.seq);
+}
+
+/**
+ * Appends the audit record of the change. It carries no `item_kind` or `version_rev`, so no
+ * row-level-security reader (the sync feed, the history panel) can ever be handed it.
+ */
+async function appendCheckerEvent(
+  trx: Transaction<Database>,
+  input: {
+    loaded: LoadedItemData;
+    kind: CheckerItemKind;
+    projectId: string;
+    actorUserId: string;
+    type: CheckerEventType;
+    payload: Record<string, unknown>;
+    now: Date;
+  },
+): Promise<void> {
+  await appendToItemStream(trx, { ...input, opId: randomUUID(), readableRev: null });
+}
+
+/**
+ * Appends the change as the operation a client would have sent to make it, readable by whoever may
+ * see the new revision. It is recorded under the item's author, because the sync feed and the history
+ * panel name an event's actor to every reader of that revision, which may later include a lane the
+ * item is released to.
+ */
+async function appendReaderEvent(
+  trx: Transaction<Database>,
+  input: { loaded: LoadedItemData; kind: CheckerItemKind; projectId: string; op: Operation; newRev: number; now: Date },
+): Promise<StreamEvent> {
+  const { loaded, op, now } = input;
+  const seq = await appendToItemStream(trx, {
+    loaded,
+    kind: input.kind,
+    projectId: input.projectId,
+    actorUserId: loaded.ownerUserId,
+    type: op.type,
+    opId: op.opId,
+    payload: op,
+    readableRev: input.newRev,
+    now,
+  });
+  return {
+    streamId: loaded.streamId,
+    seq,
+    opId: op.opId,
+    actorId: loaded.ownerUserId,
+    opType: op.type,
+    entityId: loaded.id,
+    op,
+    receivedAt: now.toISOString(),
+  };
+}
+
+/** The patch that rewords `record` to `value`, based on the version the wording is at now. */
+export function checkerPatchOp(
+  kind: CheckerItemKind,
+  record: Record<string, unknown>,
+  value: string,
+  envelope: { opId: string; streamId: string; entityId: string },
+): Operation {
+  const content = isRecord(record.content) ? record.content : {};
+  const field = kind === 'issue' ? 'title' : kind === 'response' ? 'body' : markupTextField(content);
+  const versions = isRecord(record.versions) ? record.versions : {};
+  const version = versions[field];
+  const base = { ...envelope, schemaVersion: PROTOCOL_VERSION, basedOn: { [field]: isRecord(version) && typeof version.v === 'number' ? version.v : 0 } };
+  if (kind === 'issue') return { ...base, type: 'issue.patch', payload: { title: value } };
+  if (kind === 'response') return { ...base, type: 'response.patch', payload: { body: value } };
+  return { ...base, type: 'markup.patch', payload: { set: { [field]: value } } };
 }
 
 interface CheckerTarget {
@@ -426,9 +502,11 @@ export async function checkerEditItem(
     note: string | null;
     expectedRev?: number;
     notifications?: NotificationDispatchDeps;
+    broadcaster?: Broadcaster;
   },
 ): Promise<{ ok: true; result: CheckerEditResult } | WorkflowError> {
   const kind = input.itemKind;
+  const appended: StreamEvent[] = [];
   let pendingNotify: {
     projectId: string;
     scopeId: string;
@@ -492,7 +570,6 @@ export async function checkerEditItem(
         projectId,
         actorUserId: input.actorUserId,
         type: CHECK_EDIT_EVENT,
-        opId,
         payload: {
           type: CHECK_EDIT_EVENT,
           itemKind: kind,
@@ -506,6 +583,8 @@ export async function checkerEditItem(
         },
         now,
       });
+      const op = checkerPatchOp(kind, raw.record, input.patch.value, { opId, streamId: loaded.streamId, entityId: loaded.id });
+      appended.push(await appendReaderEvent(trx, { loaded, kind, projectId, op, newRev, now }));
 
       pendingNotify = {
         projectId,
@@ -520,6 +599,7 @@ export async function checkerEditItem(
   );
   if (!outcome.ok) return outcome;
   if ('ok' in outcome.value) return outcome.value;
+  for (const event of appended) input.broadcaster?.publish(event);
 
   if (pendingNotify) {
     const info = pendingNotify as {
@@ -586,9 +666,11 @@ export async function checkerDeleteItem(
     note: string | null;
     expectedRev?: number;
     notifications?: NotificationDispatchDeps;
+    broadcaster?: Broadcaster;
   },
 ): Promise<{ ok: true; result: CheckerDeleteResult } | WorkflowError> {
   const kind = input.itemKind;
+  const appended: StreamEvent[] = [];
   let pendingNotify: {
     projectId: string;
     scopeId: string;
@@ -613,39 +695,29 @@ export async function checkerDeleteItem(
       if (!raw) return { ok: false, status: 404, code: 'not_found' };
 
       const prevRev = loaded.rev;
+      const newRev = prevRev + 1;
       const opId = randomUUID();
       const original = wordingOf(kind, loaded.record, loaded.title);
+      const authored = { ...loaded.record, ...(kind === 'issue' ? { title: original.title } : {}) };
+      // `versions.deleted` moves on so a delete or restore made against the old state conflicts.
+      const removal = { rev: newRev, versions: bumpGroup(raw.record, 'deleted', opId), deleted: true, modifiedAt: now.getTime() };
 
-      // The wording as the author left it is kept at its revision, then the row is only flagged.
-      await insertVersion(trx, {
-        kind,
-        loaded,
-        projectId,
-        scopeId,
-        rev: prevRev,
-        record: { ...loaded.record, rev: prevRev, deleted: false, ...(kind === 'issue' ? { title: original.title } : {}) },
-        opId: null,
-        now,
-      });
+      // The wording as the author left it is kept at its revision; the deletion is a new one.
+      await insertVersion(trx, { kind, loaded, projectId, scopeId, rev: prevRev, record: { ...authored, rev: prevRev, deleted: false }, opId: null, now });
       await writeRow(
         trx,
         kind,
         loaded.id,
         {
-          rev: prevRev,
-          // `versions.deleted` moves on so a delete or restore made against the old state conflicts,
-          // and `checkerDeleted` is what `pipeline.ts` reads to refuse any restore of this item.
-          record: {
-            ...raw.record,
-            versions: bumpGroup(raw.record, 'deleted', opId),
-            deleted: true,
-            modifiedAt: now.getTime(),
-            checkerDeleted: { by: input.actorUserId, at: now.toISOString() },
-          },
+          rev: newRev,
+          // `checkerDeleted` is what `pipeline.ts` reads to refuse any restore of this item.
+          record: { ...raw.record, ...removal, checkerDeleted: { by: input.actorUserId, at: now.toISOString() } },
           deleted: true,
         },
         now,
       );
+      await insertVersion(trx, { kind, loaded, projectId, scopeId, rev: newRev, record: { ...authored, ...removal }, opId, now });
+      await carryDraftAccess(trx, kind, loaded, prevRev, newRev);
 
       await appendCheckerEvent(trx, {
         loaded,
@@ -653,7 +725,6 @@ export async function checkerDeleteItem(
         projectId,
         actorUserId: input.actorUserId,
         type: CHECK_DELETE_EVENT,
-        opId,
         payload: {
           type: CHECK_DELETE_EVENT,
           itemKind: kind,
@@ -665,6 +736,8 @@ export async function checkerDeleteItem(
         },
         now,
       });
+      const op: Operation = { opId, schemaVersion: PROTOCOL_VERSION, streamId: loaded.streamId, type: `${kind}.delete`, entityId: loaded.id, payload: {} };
+      appended.push(await appendReaderEvent(trx, { loaded, kind, projectId, op, newRev, now }));
 
       pendingNotify = {
         projectId,
@@ -679,6 +752,7 @@ export async function checkerDeleteItem(
   );
   if (!outcome.ok) return outcome;
   if ('ok' in outcome.value) return outcome.value;
+  for (const event of appended) input.broadcaster?.publish(event);
 
   if (pendingNotify) {
     const info = pendingNotify as {

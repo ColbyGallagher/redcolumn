@@ -820,6 +820,94 @@ describe('audience-limited exports & preview (Postgres 17)', { skip: !DATABASE_U
     }
   });
 
+  it('leaves a firm’s internal work out of an export for its own side when the side keeps firms apart', async () => {
+    const secret = 'CANARY_ONE_FIRM_ONLY';
+    const markupId = `m-firm-${suffix}`;
+    const placementId = `p-firm-${suffix}`;
+    const issueId = `iss-firm-${suffix}`;
+    const batchId = randomUUID();
+    const docOps: AnyOperation[] = [
+      {
+        schemaVersion: PROTOCOL_VERSION,
+        opId: randomUUID(),
+        streamId: documentId,
+        batchId,
+        batchSize: 2,
+        type: 'markup.create',
+        entityId: markupId,
+        payload: { scopeId, type: 'cloud', content: { comment: secret, style: { stroke: '#dc2626', fill: 'none', width: 2, opacity: 1 } } },
+      },
+      {
+        schemaVersion: PROTOCOL_VERSION,
+        opId: randomUUID(),
+        streamId: documentId,
+        batchId,
+        batchSize: 2,
+        type: 'placement.create',
+        entityId: placementId,
+        payload: { markupId, revisionId, pageId, geometry: { points: [[300, 300], [360, 340]] }, method: 'original', state: 'confirmed', confidence: 1 },
+      },
+    ];
+    const created = await api(laneACookie, 'POST', `/api/projects/${projectId}/streams/${documentId}/ops`, { ops: docOps });
+    assert.equal(created.status, 200, created.text);
+    const issueOp: AnyOperation = {
+      schemaVersion: PROTOCOL_VERSION,
+      opId: randomUUID(),
+      streamId: projectId,
+      type: 'issue.create',
+      entityId: issueId,
+      payload: { scopeId, title: secret, status: 'open', markupIds: [markupId] },
+    };
+    const raised = await api(laneACookie, 'POST', `/api/projects/${projectId}/streams/${projectId}/ops`, { ops: [issueOp] });
+    assert.equal(raised.status, 200, raised.text);
+    // Name the author's firm as the owner on the access rows: operations sent this way record none.
+    const owned = await handle.pool.query(
+      `UPDATE item_access SET owner_party_id = $1 WHERE item_id = ANY($2::text[]) AND lane_id = $3 AND kind = 'internal'`,
+      [`party-a-${suffix}`, [markupId, placementId, issueId], laneAId],
+    );
+    assert.equal(owned.rowCount, 3);
+
+    // A second firm on the same side.
+    const partyC = `party-c-${suffix}`;
+    const other = await createLocalUser(handle.db, { email: 'lane-a-second-firm@example.test', name: 'Riley Surveyor', password: 'Password123!@#' });
+    await handle.pool.query(`INSERT INTO parties (id, project_id, name, contract_role) VALUES ($1, $2, 'Second Firm Surveys', 'client')`, [partyC, projectId]);
+    await handle.pool.query(`INSERT INTO project_members (project_id, user_id, party_id, role, state) VALUES ($1, $2, $3, 'reviewer', 'active')`, [projectId, other.id, partyC]);
+    await handle.pool.query(`INSERT INTO lane_members (lane_id, subject_kind, subject_id) VALUES ($1, 'party', $2)`, [laneAId, partyC]);
+    const otherCookie = `${sessionCookieName}=${(await createSession(handle.db, other.id, 3600)).token}`;
+
+    const register = `/api/projects/${projectId}/register`;
+    const forOwnSide = async () => {
+      const preview = await api(laneACookie, 'POST', `/api/projects/${projectId}/exports/preview`, { audienceLaneId: laneAId });
+      const reg = await api(laneACookie, 'GET', `${register}?audienceLaneId=${laneAId}`);
+      const snapshot = await api(laneACookie, 'GET', `/api/projects/${projectId}/documents/${documentId}/revisions/${revisionId}/snapshot?audienceLaneId=${laneAId}`);
+      for (const res of [preview, reg, snapshot]) assert.equal(res.status, 200, res.text);
+      return { preview: preview.json as unknown as AudienceExportPreview, register: reg.text, snapshot: snapshot.text };
+    };
+
+    // While the side's firms see each other's work, it is the side's to export.
+    const open = await forOwnSide();
+    assert.ok(open.register.includes(secret));
+    assert.ok(open.snapshot.includes(secret));
+
+    await handle.pool.query(`UPDATE lanes SET party_visibility_mode = 'separated' WHERE id = $1`, [laneAId]);
+    try {
+      const theirs = await api(otherCookie, 'GET', register);
+      assert.equal(theirs.status, 200, theirs.text);
+      assert.equal(theirs.text.includes(secret), false, 'the other firm cannot see it');
+      assert.ok((await api(laneACookie, 'GET', register)).text.includes(secret), 'its own firm still can');
+
+      const apart = await forOwnSide();
+      assert.equal(apart.register.includes(secret), false, 'but it is not part of an export for the whole side');
+      assert.equal(apart.snapshot.includes(secret), false);
+      assert.equal(JSON.stringify(apart.preview.sampleIssues).includes(secret), false);
+      assert.ok(apart.preview.excluded.issues > open.preview.excluded.issues, 'and the preview counts it as left out');
+      // What was released is still the side's.
+      assert.ok(apart.register.includes('Clean V2 Wording'));
+    } finally {
+      await handle.pool.query(`UPDATE lanes SET party_visibility_mode = 'open' WHERE id = $1`, [laneAId]);
+    }
+  });
+
   it('rejects cross-project IDOR foreign audienceLaneId, non-members, and unauthenticated callers', async () => {
     // Foreign lane id -> 404
     const foreignReg = await api(

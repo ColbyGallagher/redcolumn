@@ -161,7 +161,7 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
       onError: (err, job) => logger.error({ err, jobId: job.id, jobName: job.name }, 'Background job failed'),
     });
   registerPdfJobs(jobRunner, { db, blobStore, logger });
-  registerReleaseJobs(jobRunner, { db, logger, notifications: notificationDeps });
+  registerReleaseJobs(jobRunner, { db, logger, notifications: notificationDeps, broadcaster });
 
   const app = Fastify({
     loggerInstance: logger,
@@ -515,8 +515,8 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
         ws.revalidateAccess().catch((err: unknown) => logger.warn({ err }, 'Failed to re-check document access'));
       },
     });
-    registerProcessRoutes(auth, db, config, { notifications: options.notifications, emailTransport, logger });
-    registerReleaseRoutes(auth, { db, config, jobRunner, notifications: notificationDeps });
+    registerProcessRoutes(auth, db, config, { notifications: options.notifications, emailTransport, logger, broadcaster });
+    registerReleaseRoutes(auth, { db, config, jobRunner, notifications: notificationDeps, broadcaster });
     registerNotificationRoutes(auth, { db, config });
     registerDocumentRoutes(auth, { config, db, blobStore, pipeline });
   });

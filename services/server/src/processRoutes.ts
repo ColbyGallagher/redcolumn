@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Kysely } from 'kysely';
 import { extractSessionToken, lookupSession, type UserProfile } from './auth.ts';
+import type { Broadcaster } from './broadcaster.ts';
 import type { ServerConfig } from './config.ts';
 import type { Logger } from 'pino';
 import type { Database } from './db.ts';
@@ -104,6 +105,7 @@ export interface ProcessRoutesOptions {
   notifications?: NotificationSink;
   emailTransport?: EmailTransport;
   logger?: Logger;
+  broadcaster?: Broadcaster;
 }
 
 export function registerProcessRoutes(
@@ -191,6 +193,7 @@ export function registerProcessRoutes(
       ...(options.notifications ? { notifications: options.notifications } : {}),
       ...(options.emailTransport ? { emailTransport: options.emailTransport } : {}),
       ...(options.logger ? { logger: options.logger } : {}),
+      ...(options.broadcaster ? { broadcaster: options.broadcaster } : {}),
     });
     if (!saved.ok) return sendError(reply, saved);
     return reply.code(200).send(saved.view);

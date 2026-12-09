@@ -15,6 +15,7 @@ import type { Database } from './db.ts';
 import { loadProjectStatuses, resolveDocumentAccess, resolveProjectAccess } from './documentAccess.ts';
 import { issueTempLabel, statusEventFromRow } from './issueRows.ts';
 import { computeIssueSharedState, type IssueStatusReleaseRow } from './laneStatus.ts';
+import { withoutPlacementApproval } from './placementApproval.ts';
 import {
   buildProjectRegister,
   type ProjectRegisterData,
@@ -115,6 +116,38 @@ function itemAccessKey(kind: ItemKind, id: string): string {
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+/**
+ * The latest revision of each of `visibleIds` that the whole of the caller's own side `laneId` may
+ * see, by `item_access`. In a side whose firms do not all see each other's work (its party
+ * visibility is not `open`), an `internal` row that names a firm is that firm's alone, so an export
+ * made for the side leaves it out: only releases, and rows that name no firm, are the side's.
+ */
+async function ownSideAccessMaxRev(
+  db: Kysely<Database>,
+  laneId: string,
+  visibleIds: readonly string[],
+): Promise<Map<string, number>> {
+  const maxRev = new Map<string, number>();
+  if (visibleIds.length === 0) return maxRev;
+  const lane = await db.selectFrom('lanes').select('party_visibility_mode').where('id', '=', laneId).executeTakeFirst();
+  const rows = await db
+    .selectFrom('item_access')
+    .select(['item_kind', 'item_id', 'version_rev'])
+    .where('lane_id', '=', laneId)
+    .where('item_kind', 'in', ['issue', 'markup', 'placement', 'response', 'statusEvent'])
+    .where(sql<boolean>`item_id = ANY(${visibleIds}::text[])`)
+    .$if(lane?.party_visibility_mode !== 'open', (qb) =>
+      qb.where((eb) => eb.or([eb('kind', '=', 'released'), eb('owner_party_id', 'is', null)])),
+    )
+    .execute();
+  for (const row of rows) {
+    const k = itemAccessKey(row.item_kind as ItemKind, row.item_id);
+    const prev = maxRev.get(k);
+    if (prev === undefined || row.version_rev > prev) maxRev.set(k, row.version_rev);
+  }
+  return maxRev;
 }
 
 /**
@@ -655,21 +688,10 @@ async function loadCallerProjectReviewData(
 
   // When exporting for the caller's own lane, read `item_access` ONLY for the already-RLS-visible
   // ids so private drafts (which have no `item_access` row for the lane) are excluded.
-  const audienceAccessMaxRev = new Map<string, number>();
-  if (audienceLaneId !== null && audienceLaneId === raw.access.laneId && raw.allVisibleIds.length > 0) {
-    const accessRows = await db
-      .selectFrom('item_access')
-      .select(['item_kind', 'item_id', 'version_rev'])
-      .where('lane_id', '=', audienceLaneId)
-      .where('item_kind', 'in', ['issue', 'markup', 'placement', 'response', 'statusEvent'])
-      .where(sql<boolean>`item_id = ANY(${raw.allVisibleIds}::text[])`)
-      .execute();
-    for (const row of accessRows) {
-      const k = itemAccessKey(row.item_kind as ItemKind, row.item_id);
-      const prev = audienceAccessMaxRev.get(k);
-      if (prev === undefined || row.version_rev > prev) audienceAccessMaxRev.set(k, row.version_rev);
-    }
-  }
+  const audienceAccessMaxRev =
+    audienceLaneId !== null && audienceLaneId === raw.access.laneId
+      ? await ownSideAccessMaxRev(db, audienceLaneId, raw.allVisibleIds)
+      : new Map<string, number>();
 
   const callerLaneStatuses = new Map<string, LaneStatus>();
   for (const row of raw.laneRows) {
@@ -706,7 +728,7 @@ async function loadCallerProjectReviewData(
     placements: raw.placementRows.map((r) => ({
       originLaneId: r.origin_lane_id,
       rev: r.rev,
-      record: r.record_json as Placement,
+      record: withoutPlacementApproval(r.record_json as Placement),
     })),
     issues: raw.issueRows.map((r) => ({
       originLaneId: r.origin_lane_id,
@@ -1109,21 +1131,10 @@ export async function readAudienceRevisionSnapshot(
 
   if (!raw) return { kind: 'denied' };
 
-  const audienceAccessMaxRev = new Map<string, number>();
-  if (audienceLaneId === raw.access.laneId && raw.allVisibleIds.length > 0) {
-    const accessRows = await db
-      .selectFrom('item_access')
-      .select(['item_kind', 'item_id', 'version_rev'])
-      .where('lane_id', '=', audienceLaneId)
-      .where('item_kind', 'in', ['issue', 'markup', 'placement', 'response', 'statusEvent'])
-      .where(sql<boolean>`item_id = ANY(${raw.allVisibleIds}::text[])`)
-      .execute();
-    for (const row of accessRows) {
-      const k = itemAccessKey(row.item_kind as ItemKind, row.item_id);
-      const prev = audienceAccessMaxRev.get(k);
-      if (prev === undefined || row.version_rev > prev) audienceAccessMaxRev.set(k, row.version_rev);
-    }
-  }
+  const audienceAccessMaxRev =
+    audienceLaneId === raw.access.laneId
+      ? await ownSideAccessMaxRev(db, audienceLaneId, raw.allVisibleIds)
+      : new Map<string, number>();
 
   const callerLaneStatuses = new Map<string, LaneStatus>();
   for (const row of raw.laneRows) {
@@ -1150,7 +1161,7 @@ export async function readAudienceRevisionSnapshot(
     placements: raw.placementRows.map((r) => ({
       originLaneId: r.origin_lane_id,
       rev: r.rev,
-      record: r.record_json as Placement,
+      record: withoutPlacementApproval(r.record_json as Placement),
     })),
     issues: raw.issueRows.map((r) => ({
       originLaneId: r.origin_lane_id,

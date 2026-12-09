@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Kysely } from 'kysely';
 import { extractSessionToken, lookupSession, type UserProfile } from './auth.ts';
+import type { Broadcaster } from './broadcaster.ts';
 import type { ServerConfig } from './config.ts';
 import type { Database } from './db.ts';
 import type { NotificationDispatchDeps } from './notificationStore.ts';
@@ -150,10 +151,11 @@ export interface RegisterReleaseRoutesDeps {
   config: ServerConfig;
   jobRunner: JobRunner;
   notifications?: NotificationDispatchDeps;
+  broadcaster?: Broadcaster;
 }
 
 export function registerReleaseRoutes(app: FastifyInstance, deps: RegisterReleaseRoutesDeps): void {
-  const { db, config, jobRunner, notifications } = deps;
+  const { db, config, jobRunner, notifications, broadcaster } = deps;
 
   app.get<{ Params: ProjectParams; Querystring: { scopeId?: string | string[] } }>(
     '/api/projects/:projectId/workflow/items',
@@ -286,6 +288,7 @@ export function registerReleaseRoutes(app: FastifyInstance, deps: RegisterReleas
         note: note.note,
         ...(expected.value !== undefined ? { expectedRev: expected.value } : {}),
         notifications,
+        broadcaster,
       });
       if (!result.ok) return sendWorkflowError(reply, result);
       return reply.code(200).send({ ok: true, ...result.result });
@@ -319,6 +322,7 @@ export function registerReleaseRoutes(app: FastifyInstance, deps: RegisterReleas
         note: note.note,
         ...(expected.value !== undefined ? { expectedRev: expected.value } : {}),
         notifications,
+        broadcaster,
       });
       if (!result.ok) return sendWorkflowError(reply, result);
       return reply.code(200).send({ ok: true, ...result.result });
