@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { buildServer, securityHeadersFor, type ServerInstance } from './app.ts';
-import { createLocalUser, type UserProfile } from './auth.ts';
+import { createLocalUser, resetLocalUserPassword, type UserProfile } from './auth.ts';
 import { runCli } from './cli.ts';
 import { loadConfig } from './config.ts';
 import { createDb, type DbHandle } from './db.ts';
@@ -13,6 +13,7 @@ import { exchangeDesktopAuthCode, issueDesktopAuthCode, rotateDesktopRefreshToke
 import { revokeAllAccountSessions } from './accountSessions.ts';
 import { runMigrations } from './migrate.ts';
 import { base32Decode, decryptTotpSecret, deriveTotpKeys, hotp, totpStep } from './totp.ts';
+import { resetUserMfa } from './totpStore.ts';
 
 const DATABASE_URL = process.env.DATABASE_URL?.trim();
 if (!DATABASE_URL && process.env.REQUIRE_POSTGRES_TESTS === '1') {
@@ -33,6 +34,36 @@ const parsePermissionsPolicy = (header: string | undefined): string[] =>
     .split(',')
     .map((part) => part.trim())
     .filter(Boolean);
+
+describe('TRUST_PROXY', () => {
+  const parse = (value: string | undefined) =>
+    loadConfig({
+      DATABASE_URL: 'postgres://nobody:nothing@127.0.0.1:1/none',
+      ...(value === undefined ? {} : { TRUST_PROXY: value }),
+    }).trustProxy;
+
+  it('is off by default, and counts hops when given a number', () => {
+    for (const off of [undefined, '', 'false', 'no', '0']) assert.equal(parse(off), false, String(off));
+    assert.equal(parse('1'), 1);
+    assert.equal(parse('2'), 2);
+  });
+
+  it('reads "true" as one hop, never as every hop', () => {
+    assert.equal(parse('true'), 1);
+    assert.equal(parse('yes'), 1);
+  });
+
+  it('takes a list of proxy addresses, ranges and named ranges', () => {
+    assert.deepEqual(parse('loopback'), ['loopback']);
+    assert.deepEqual(parse('127.0.0.1, 10.0.0.0/8,fd00::/8'), ['127.0.0.1', '10.0.0.0/8', 'fd00::/8']);
+  });
+
+  it('stops the server on anything else', () => {
+    for (const bad of ['-1', '1.5', '33', 'caddy', '10.0.0.0/33', '10.0.0.0/0', '10.0.0.0/8/8', '127.0.0.1,nope', ',']) {
+      assert.throws(() => parse(bad), /TRUST_PROXY/, bad);
+    }
+  });
+});
 
 describe('security headers', () => {
   it('are decided from configuration and the forwarded protocol', () => {
@@ -207,6 +238,39 @@ describe('auth hardening on Postgres', { skip: !DATABASE_URL }, () => {
       }
     });
 
+    const sessionIp = async (res: { json: () => unknown }): Promise<string> =>
+      (await dbHandle.pool.query('SELECT ip_address FROM sessions WHERE id = $1', [(res.json() as { sessionId: string }).sessionId]))
+        .rows[0].ip_address as string;
+
+    it('with one trusted hop, uses the address the proxy added, not one the client wrote', async () => {
+      const user = await makeUser();
+      const env = boot({ LOGIN_RATE_LIMIT_MAX: '2', TRUST_PROXY: '1' });
+      const from = (spoofed: string) =>
+        env.login(user.email, PASSWORD, { 'x-forwarded-for': `${spoofed}, 198.51.100.7` });
+
+      const first = await from('203.0.113.99');
+      assert.equal(first.statusCode, 200);
+      assert.equal(await sessionIp(first), '198.51.100.7');
+      assert.equal((await from('203.0.113.100')).statusCode, 200);
+      assert.equal((await from('203.0.113.101')).statusCode, 429, 'a new made-up address is not a new bucket');
+    });
+
+    it('with a list of proxies, believes only what those proxies added', async () => {
+      const user = await makeUser();
+      const env = boot({ TRUST_PROXY: '127.0.0.1,10.0.0.0/8' });
+      const forwarded = { 'x-forwarded-for': '203.0.113.99, 198.51.100.7, 10.1.2.3' };
+
+      assert.equal(await sessionIp(await env.login(user.email, PASSWORD, forwarded)), '198.51.100.7');
+      const stranger = await env.app.inject({
+        method: 'POST',
+        url: '/auth/login',
+        payload: { email: user.email, password: PASSWORD },
+        headers: forwarded,
+        remoteAddress: '192.0.2.50',
+      });
+      assert.equal(await sessionIp(stranger), '192.0.2.50');
+    });
+
     it('ignores X-Forwarded-For when TRUST_PROXY is false and honours it when TRUST_PROXY is true', async () => {
       const user = await makeUser();
 
@@ -224,7 +288,7 @@ describe('auth hardening on Postgres', { skip: !DATABASE_URL }, () => {
       assert.notEqual(directIp, '203.0.113.10');
 
       const proxied = boot({ LOGIN_RATE_LIMIT_MAX: '2', TRUST_PROXY: 'true' });
-      assert.equal(proxied.config.trustProxy, true);
+      assert.equal(proxied.config.trustProxy, 1);
       const p1 = await proxied.login(user.email, PASSWORD, { 'x-forwarded-for': '203.0.113.20' });
       const p2 = await proxied.login(user.email, PASSWORD, { 'x-forwarded-for': '203.0.113.20' });
       const p3 = await proxied.login(user.email, PASSWORD, { 'x-forwarded-for': '203.0.113.20' });
@@ -727,6 +791,25 @@ describe('auth hardening on Postgres', { skip: !DATABASE_URL }, () => {
       const left = await dbHandle.pool.query('SELECT 1 FROM user_recovery_codes WHERE user_id = $1', [user.id]);
       assert.equal(left.rowCount, 0);
     });
+
+    for (const [reset, run] of [
+      ['a password reset', (email: string) => resetLocalUserPassword(dbHandle.db, email, 'a-new-fictional-password')],
+      ['an MFA reset', (email: string) => resetUserMfa(dbHandle.db, email)],
+    ] as const) {
+      it(`refuses a challenge that was open before ${reset}`, async () => {
+        const env = boot();
+        const user = await makeUser();
+        const { secret } = await enableTotp(env, user.email);
+        const challenge = ((await env.login(user.email, PASSWORD)).json() as { challengeToken: string }).challengeToken;
+
+        await run(user.email);
+
+        const res = await env.post('/api/auth/totp/verify', { challengeToken: challenge, code: codeFor(secret) });
+        assert.equal(res.statusCode, 401);
+        assert.deepEqual(res.json(), { error: 'invalid_challenge' });
+        assert.equal(res.headers['set-cookie'], undefined);
+      });
+    }
 
     it('lets an administrator turn it off for someone who lost their authenticator and recovery codes', async () => {
       const env = boot({ AUTH_LOCKOUT_MAX_ATTEMPTS: '2' });

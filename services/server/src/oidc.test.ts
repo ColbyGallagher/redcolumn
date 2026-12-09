@@ -772,6 +772,110 @@ describe('OIDC Postgres integration', { skip: !DATABASE_URL }, () => {
     }
   });
 
+  const SSO_ENV = () => ({
+    OIDC_ISSUER: idpOrigin,
+    OIDC_CLIENT_ID: 'rc-test-client',
+    OIDC_AUTO_PROVISION: 'false',
+  });
+
+  const turnOnTotp = (userId: string) =>
+    dbHandle.db
+      .insertInto('user_totp')
+      .values({ user_id: userId, secret_ciphertext: 'never-read-by-oidc', enabled_at: new Date(), last_used_step: 0 })
+      .execute();
+
+  const rowsFor = async (table: 'identities' | 'sessions', userId: string) =>
+    (await dbHandle.db.selectFrom(table).select('id').where('user_id', '=', userId).execute()).length;
+
+  async function assertRefused(callbackRes: Response, errorCode: string, userId: string): Promise<void> {
+    assert.equal(callbackRes.status, 302);
+    assert.equal(callbackRes.headers.get('location'), `/?oidcError=${errorCode}`);
+    assert.equal(cookiePairFrom(extractSetCookies(callbackRes), 'rc_session'), null);
+    assert.equal(await rowsFor('sessions', userId), 0);
+  }
+
+  it('never auto-links an administrator, even with a verified email', async () => {
+    const { server, baseUrl } = await startApp(SSO_ENV());
+    try {
+      const admin = await createLocalUser(dbHandle.db, {
+        email: 'dana@northbridge.example',
+        name: 'Dana Admin',
+        password: 'local-password-123',
+        role: 'admin',
+      });
+      const flow = await runOidcFlow(baseUrl, {
+        sub: 'sub-dana',
+        email: 'dana@northbridge.example',
+        email_verified: true,
+      });
+      await assertRefused(flow.callbackRes, 'link_blocked', admin.id);
+      assert.equal(await rowsFor('identities', admin.id), 0);
+    } finally {
+      await server.app.close();
+    }
+  });
+
+  it('never auto-links an account with two-factor on, but still links one without it', async () => {
+    const { server, baseUrl } = await startApp(SSO_ENV());
+    try {
+      const guarded = await createLocalUser(dbHandle.db, {
+        email: 'erin@northbridge.example',
+        name: 'Erin Guarded',
+        password: 'local-password-123',
+      });
+      await turnOnTotp(guarded.id);
+      const refused = await runOidcFlow(baseUrl, {
+        sub: 'sub-erin',
+        email: 'erin@northbridge.example',
+        email_verified: true,
+      });
+      await assertRefused(refused.callbackRes, 'link_blocked', guarded.id);
+      assert.equal(await rowsFor('identities', guarded.id), 0);
+
+      const plain = await createLocalUser(dbHandle.db, {
+        email: 'finn@northbridge.example',
+        name: 'Finn Plain',
+        password: 'local-password-123',
+      });
+      const linked = await runOidcFlow(baseUrl, {
+        sub: 'sub-finn',
+        email: 'finn@northbridge.example',
+        email_verified: true,
+      });
+      assert.equal(linked.callbackRes.headers.get('location'), '/');
+      assert.ok(cookiePairFrom(extractSetCookies(linked.callbackRes), 'rc_session'));
+      assert.equal(await rowsFor('identities', plain.id), 1);
+    } finally {
+      await server.app.close();
+    }
+  });
+
+  for (const [label, totpKey] of [
+    ['with', 'a-long-enough-totp-key-used-only-in-tests'],
+    ['without', ''],
+  ] as const) {
+    it(`refuses an already-linked identity once two-factor is on (${label} TOTP_ENCRYPTION_KEY)`, async () => {
+      const { server, baseUrl } = await startApp({ ...SSO_ENV(), TOTP_ENCRYPTION_KEY: totpKey });
+      try {
+        const user = await createLocalUser(dbHandle.db, {
+          email: 'gail@northbridge.example',
+          name: 'Gail Later',
+          password: 'local-password-123',
+        });
+        const behavior = { sub: 'sub-gail', email: 'gail@northbridge.example', email_verified: true };
+        const first = await runOidcFlow(baseUrl, behavior);
+        assert.equal(first.callbackRes.headers.get('location'), '/');
+
+        await turnOnTotp(user.id);
+        await dbHandle.db.deleteFrom('sessions').where('user_id', '=', user.id).execute();
+        const second = await runOidcFlow(baseUrl, behavior);
+        await assertRefused(second.callbackRes, 'totp_required', user.id);
+      } finally {
+        await server.app.close();
+      }
+    });
+  }
+
   it('auto-provisions a new user with unmatchable password hash when OIDC_AUTO_PROVISION=true', async () => {
     const { server, baseUrl } = await startApp({
       OIDC_ISSUER: idpOrigin,

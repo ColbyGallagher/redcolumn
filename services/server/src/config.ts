@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { resolve } from 'node:path';
 import { MAX_BATCH_BYTES } from '@nb/ops';
 import type { SmtpConfig } from './smtpMailer.ts';
@@ -22,8 +23,11 @@ export interface ServerConfig {
   logLevel: LogLevel;
   allowedOrigins: readonly string[];
   cookieSecure: boolean;
-  /** Whether to trust `X-Forwarded-For` from a reverse proxy (default `false`). */
-  trustProxy: boolean;
+  /**
+   * Which reverse proxies' `X-Forwarded-*` headers to believe (default `false`, none): a number of
+   * hops, or the proxies' addresses. See `parseTrustProxy`.
+   */
+  trustProxy: boolean | number | string | string[];
   sessionCookieName: string;
   sessionTtlMs: number;
   /** The most bytes of JSON one operation holds. */
@@ -93,6 +97,43 @@ function parseInteger(
     throw new ConfigError(`${name} must be an integer between ${bounds.min} and ${bounds.max}, got "${raw}"`);
   }
   return value;
+}
+
+const PROXY_RANGE_NAMES = new Set(['loopback', 'linklocal', 'uniquelocal']);
+const MAX_PROXY_HOPS = 32;
+
+function isProxyAddress(entry: string): boolean {
+  if (PROXY_RANGE_NAMES.has(entry)) return true;
+  const [address = '', prefix, ...rest] = entry.split('/');
+  const family = isIP(address);
+  if (family === 0 || rest.length > 0) return false;
+  if (prefix === undefined) return true;
+  return /^\d{1,3}$/.test(prefix) && Number(prefix) >= 1 && Number(prefix) <= (family === 4 ? 32 : 128);
+}
+
+/**
+ * `TRUST_PROXY` is one of:
+ * - unset, `false` or `0`: no proxy is trusted;
+ * - a number of proxy hops in front of the server (`1` for the Caddy in compose.yaml);
+ * - `true`: one hop. Trusting every hop would let a client choose its own address by writing
+ *   `X-Forwarded-For` itself, and so get a fresh rate-limit bucket for every request;
+ * - a comma-separated list of proxy IPs, CIDR ranges, `loopback`, `linklocal` or `uniquelocal`.
+ */
+function parseTrustProxy(raw: string | undefined): false | number | string[] {
+  const value = raw?.trim().toLowerCase() ?? '';
+  if (value === '' || value === 'false' || value === 'no') return false;
+  if (value === 'true' || value === 'yes') return 1;
+  if (/^\d+$/.test(value)) {
+    const hops = Number(value);
+    if (hops === 0) return false;
+    if (hops <= MAX_PROXY_HOPS) return hops;
+  } else {
+    const entries = value.split(',').map((entry) => entry.trim());
+    if (entries.every(isProxyAddress)) return entries;
+  }
+  throw new ConfigError(
+    `TRUST_PROXY must be "false", a number of proxy hops (1 to ${MAX_PROXY_HOPS}), or a comma-separated list of proxy IP addresses or CIDR ranges, got "${raw}"`,
+  );
 }
 
 export function normalizeOrigin(raw: string): string {
@@ -224,7 +265,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 
   const allowedOrigins = parseAllowedOrigins(env.ALLOWED_ORIGINS);
   const cookieSecure = parseBoolean('COOKIE_SECURE', env.COOKIE_SECURE, true);
-  const trustProxy = parseBoolean('TRUST_PROXY', env.TRUST_PROXY, false);
+  const trustProxy = parseTrustProxy(env.TRUST_PROXY);
   const sessionCookieName = env.SESSION_COOKIE_NAME?.trim() || 'rc_session';
   if (!/^[A-Za-z0-9_.-]{1,64}$/.test(sessionCookieName)) {
     throw new ConfigError(`SESSION_COOKIE_NAME contains invalid characters: "${sessionCookieName}"`);

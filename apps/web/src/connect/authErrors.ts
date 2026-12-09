@@ -65,6 +65,10 @@ export function describeOidcError(code: string): string {
       return msg('This account has been disabled. Ask an administrator for help.');
     case 'email_unverified':
       return msg('Your identity provider did not verify your email address, so single sign-on could not link your account.');
+    case 'link_blocked':
+      return msg('This account cannot be linked automatically. Sign in with your password instead.');
+    case 'totp_required':
+      return msg('This account uses two-factor authentication. Sign in with your email address and password instead.');
     case 'access_denied':
       return msg('Single sign-on was cancelled.');
     case 'invalid_state':

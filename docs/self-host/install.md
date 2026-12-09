@@ -44,11 +44,24 @@ DATABASE_URL=postgres://redcolumn:<generated-password>@postgres:5432/redcolumn
 
 ALLOWED_ORIGINS=https://review.northbridge.example
 COOKIE_SECURE=true
-TRUST_PROXY=true
+TRUST_PROXY=1
 BLOB_DIR=/var/lib/redcolumn/blobs
 ```
 
-Keep `COOKIE_SECURE=true` on any HTTPS deployment. Keep `TRUST_PROXY=true` when the server sits behind Caddy (as in `compose.yaml`) so per-IP rate limiting and session IP records use the client address from `X-Forwarded-For`; if you run the server directly without a reverse proxy, leave `TRUST_PROXY=false` (the default) so clients cannot spoof `X-Forwarded-For`.
+Keep `COOKIE_SECURE=true` on any HTTPS deployment.
+
+`TRUST_PROXY` makes per-IP rate limiting and session IP records use the client address from `X-Forwarded-For` instead of the proxy's:
+
+| Value | Use it when |
+|---|---|
+| `false` (default) | Clients connect to the server directly, with no reverse proxy |
+| `1` | One reverse proxy is in front, such as the Caddy in `compose.yaml` |
+| `2`, `3`, … | That many proxies are chained, for example a load balancer in front of Caddy |
+| `10.0.0.5,172.16.0.0/12` | You would rather name the proxies by IP address or CIDR range (`loopback`, `linklocal` and `uniquelocal` also work) |
+
+Set it no higher than the number of proxies that really are there: each extra hop is an address a client can make up to get around rate limits. A hop count also assumes the server's port is reachable only through the proxy; if clients can connect to it directly, list the proxy addresses instead. `true` is read as `1`.
+
+With more than one proxy, check that the one in front of Caddy is listed in Caddy's `trusted_proxies`; otherwise Caddy replaces `X-Forwarded-For` and every client appears to have that proxy's address.
 
 ## 2. Configure TLS
 

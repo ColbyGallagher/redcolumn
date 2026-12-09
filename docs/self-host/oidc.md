@@ -29,8 +29,10 @@ Add the following variables to `services/server/deploy/.env` and restart the ser
 
 1. Returning SSO users are matched by `(provider_id, sub)`.
 2. On first SSO sign-in, redcolumn links an existing local account **only** when the ID token includes `email_verified: true` and a matching email address. Unverified emails are never auto-linked.
-3. Disabled accounts (`disabled_at` set) are always rejected.
-4. `OIDC_CLIENT_SECRET` is never stored in the database.
+3. Administrator accounts and accounts with two-factor authentication turned on are **never** auto-linked, whatever the ID token says. Those users sign in with their password.
+4. Single sign-on never skips two-factor authentication. If a user turns it on after their account was linked, SSO sign-in is refused for them and they sign in with email, password and code. Turning two-factor off lets SSO work again.
+5. Disabled accounts (`disabled_at` set) are always rejected.
+6. `OIDC_CLIENT_SECRET` is never stored in the database.
 
 ## Provider examples
 

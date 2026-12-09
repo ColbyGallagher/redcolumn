@@ -462,6 +462,8 @@ describe('OIDC client config and error helpers', () => {
     assert.match(describeOidcError('no_account'), /No account/i);
     assert.match(describeOidcError('email_unverified'), /verify your email/i);
     assert.match(describeOidcError('account_disabled'), /disabled/i);
+    assert.match(describeOidcError('link_blocked'), /cannot be linked/i);
+    assert.match(describeOidcError('totp_required'), /two-factor/i);
     assert.match(describeOidcError('access_denied'), /cancelled/i);
     assert.match(describeOidcError('invalid_state'), /expired/i);
     assert.match(describeOidcError('unknown_code'), /failed/i);

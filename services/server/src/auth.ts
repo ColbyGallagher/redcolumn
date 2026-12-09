@@ -473,6 +473,14 @@ export async function resetLocalUserPassword(
       .where('consumed_at', 'is', null)
       .execute();
 
+    // A two-factor challenge opened with the old password must not still sign anyone in.
+    await trx
+      .updateTable('totp_challenges')
+      .set({ consumed_at: now })
+      .where('user_id', '=', updated.id)
+      .where('consumed_at', 'is', null)
+      .execute();
+
     return {
       user: {
         id: updated.id,

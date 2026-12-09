@@ -22199,7 +22199,15 @@ msgid "The server did not confirm the sign-out, so this browser may still be sig
 msgstr ""
 
 #: apps/web/src/connect/authErrors.ts
+msgid "This account cannot be linked automatically. Sign in with your password instead."
+msgstr ""
+
+#: apps/web/src/connect/authErrors.ts
 msgid "This account has been disabled. Ask an administrator for help."
+msgstr ""
+
+#: apps/web/src/connect/authErrors.ts
+msgid "This account uses two-factor authentication. Sign in with your email address and password instead."
 msgstr ""
 
 #: apps/web/src/connect/authErrors.ts

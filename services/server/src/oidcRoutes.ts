@@ -28,6 +28,7 @@ import {
   unsealOidcState,
   type VerifiedIdToken,
 } from './oidc.ts';
+import { isTotpEnabled } from './totpStore.ts';
 
 const SAFE_INVITE_TOKEN_RE = /^[A-Za-z0-9_.-]{8,256}$/;
 
@@ -45,7 +46,10 @@ export interface RegisterOidcRoutesOptions {
 
 type OidcResolutionResult =
   | { ok: true; user: UserProfile }
-  | { ok: false; errorCode: 'account_disabled' | 'email_unverified' | 'no_account' };
+  | {
+      ok: false;
+      errorCode: 'account_disabled' | 'email_unverified' | 'no_account' | 'link_blocked' | 'totp_required';
+    };
 
 async function resolveOidcUser(
   db: Kysely<Database>,
@@ -76,6 +80,10 @@ async function resolveOidcUser(
     if (existingIdentity) {
       if (existingIdentity.disabled_at !== null) {
         return { ok: false, errorCode: 'account_disabled' };
+      }
+      // Single sign-on never stands in for this server's own second factor.
+      if (await isTotpEnabled(trx, existingIdentity.user_id)) {
+        return { ok: false, errorCode: 'totp_required' };
       }
       await trx
         .updateTable('identities')
@@ -116,6 +124,11 @@ async function resolveOidcUser(
     if (existingUser) {
       if (existingUser.disabled_at !== null) {
         return { ok: false, errorCode: 'account_disabled' };
+      }
+      // A matching email from the provider is not enough to take over an administrator, or an
+      // account its owner has protected with a second factor.
+      if (existingUser.is_admin || (await isTotpEnabled(trx, existingUser.id))) {
+        return { ok: false, errorCode: 'link_blocked' };
       }
 
       await trx

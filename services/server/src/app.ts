@@ -60,6 +60,16 @@ const SERVER_VERSION: string = (() => {
   }
 })();
 
+/**
+ * Fastify trusts nothing when given a hop count, because a count alone cannot check who is
+ * connecting. So the count is applied here: the peer and the next `hops - 1` addresses are proxies.
+ * It is only safe when the server cannot be reached except through them, as in compose.yaml.
+ */
+function fastifyTrustProxy(trustProxy: ServerConfig['trustProxy']) {
+  if (typeof trustProxy !== 'number') return trustProxy;
+  return (_address: string, hop: number): boolean => hop < trustProxy;
+}
+
 function resolveRequestOrigin(request: FastifyRequest, config: ServerConfig): string {
   if (config.publicOrigin) return config.publicOrigin;
   if (config.allowedOrigins.length === 1) return config.allowedOrigins[0]!;
@@ -166,7 +176,7 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
   const app = Fastify({
     loggerInstance: logger,
     genReqId: () => randomUUID(),
-    trustProxy: config.trustProxy,
+    trustProxy: fastifyTrustProxy(config.trustProxy),
   });
 
   // Support HTML form submissions (e.g. POST /auth/desktop/authorize) without extra dependencies.
