@@ -1261,7 +1261,8 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
     assert.equal((await refusal(ben, transition({ issueId: foreignIssueId })))!.code, 'not_found');
     assert.equal((await refusal(ben, transition({ from: 'actioned', to: 'answered' })))!.code, 'conflict');
     assert.equal((await refusal(ben, transition({ to: 'signed-off' })))!.code, 'invalid');
-    assert.equal((await refusal(ada, transition({ to: 'closed' })))!.code, 'invalid', 'closing names the revision checked');
+    // A close that names no revision (an older client) is accepted with none recorded: see
+    // register.test.ts. It is not sent here, as it would close the issue the checks below rely on.
     // The revision checked is one of the document the issue is about.
     for (const revisionSeenId of [sections.revisionId, elsewhere.revisionId]) {
       assert.match((await refusal(ada, transition({ to: 'closed', revisionSeenId })))!.message ?? '', /revision or page/);

@@ -36,8 +36,12 @@ export interface ProjectRegisterEntry {
   documentNumber: string;
   documentTitle: string;
   discipline: string | null;
+  /** The newest revision the markup is placed on. */
   revisionId: string;
   revisionLabel: string;
+  /** The revision of the markup's original placement (absent from an older server). */
+  revisionRaisedOnId?: string;
+  revisionRaisedOnLabel?: string;
   pageIndex: number;
   sheetNumber: string;
   markupType: string;
@@ -55,6 +59,9 @@ export interface ProjectRegisterEntry {
   closedById: string | null;
   closedByName: string | null;
   closedAt: number | null;
+  /** The revision the closing status change says was checked; null when open or not recorded. */
+  revisionCheckedId?: string | null;
+  revisionCheckedLabel?: string | null;
 }
 
 export interface ProjectRegisterDocument {

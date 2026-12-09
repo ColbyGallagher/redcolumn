@@ -718,15 +718,33 @@ export async function findForeignPage(
   return creates.find((c) => !known.has(`${c.revisionId}:${c.pageId}`))?.index ?? null;
 }
 
-/** For each revision that status changes say was checked, the document it is a revision of. */
+/**
+ * For each revision that status changes say was checked, the document it is a revision of. Only a
+ * revision that finished processing counts: one still processing, or failed, cannot have been open
+ * in the viewer.
+ */
 export async function revisionsSeen(db: Db, ops: readonly Operation[]): Promise<Map<string, string>> {
   const ids = ops.flatMap((op) => (op.type === 'status.transition' && op.payload.revisionSeenId ? [op.payload.revisionSeenId] : []));
   if (!ids.length) return new Map();
-  const rows = await db.selectFrom('revisions').select(['id', 'document_id']).where('id', 'in', [...new Set(ids)]).execute();
+  const rows = await db
+    .selectFrom('revisions')
+    .select(['id', 'document_id'])
+    .where('id', 'in', [...new Set(ids)])
+    .where('processing_status', '=', 'ready')
+    .execute();
   return new Map(rows.map((r) => [r.id, r.document_id]));
 }
 
-/** Whether a status change names a checked revision that is not of the document its issue is about. */
+/**
+ * Whether a status change names a checked revision that is not of the document its issue is about.
+ * An issue's markups are all on one document of the actor's project, and whoever may change the
+ * issue's status may open every revision of that document, so this also keeps out revisions of other
+ * documents and projects. Every such refusal gives the same answer as a revision that does not exist.
+ *
+ * A change that names no revision passes: an older client's close is kept with none recorded. The
+ * server does not fill one in, even when the document has a single revision, because a stored event
+ * never changes and a guess would read the same as a recorded fact.
+ */
 export function namesForeignRevision(
   op: Operation,
   state: OpsState,

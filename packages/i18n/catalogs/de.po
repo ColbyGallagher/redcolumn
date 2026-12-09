@@ -26024,6 +26024,22 @@ msgstr ""
 msgid "Return to author"
 msgstr ""
 
+#: apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/projectRegister.ts
+msgid "Rev checked"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/projectRegister.ts
+msgid "Rev raised"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/projectRegister.ts
+msgid "Revision checked"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/projectRegister.ts
+msgid "Revision raised on"
+msgstr ""
+
 #: apps/web/src/review/ProjectRegisterPanel.tsx
 msgid "Search comments, sheets, authors…"
 msgstr ""

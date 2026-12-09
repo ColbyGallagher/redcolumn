@@ -29,6 +29,8 @@ import {
   registerFileName,
   registerStatusName,
   registerSummaryCounts,
+  revisionChecked,
+  revisionRaisedOn,
   type RegisterFilter,
 } from './projectRegister';
 import { registerIssueLabel } from './issueNumbering';
@@ -732,6 +734,9 @@ export function ProjectRegisterPanel({
                 <th scope="col">{msg('Tick')}</th>
                 <th scope="col">{msg('Document')}</th>
                 <th scope="col">{msg('Rev')}</th>
+                <th scope="col" title={msg('Revision raised on')}>
+                  {msg('Rev raised')}
+                </th>
                 <th scope="col">{msg('Sheet')}</th>
                 <th scope="col">{msg('Subject')}</th>
                 <th scope="col">{msg('Comment')}</th>
@@ -740,6 +745,9 @@ export function ProjectRegisterPanel({
                 <th scope="col">{msg('Responses')}</th>
                 <th scope="col">{msg('Closed by')}</th>
                 <th scope="col">{msg('Closed')}</th>
+                <th scope="col" title={msg('Revision checked')}>
+                  {msg('Rev checked')}
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -940,6 +948,7 @@ export function ProjectRegisterPanel({
                       {formatDocumentName(entry)}
                     </td>
                     <td>{entry.revisionLabel}</td>
+                    <td>{revisionRaisedOn(entry)}</td>
                     <td>{entry.sheetNumber || msg('p. {page}', { page: entry.pageIndex + 1 })}</td>
                     <td>{entry.subject}</td>
                     <td className="server-register-comment" title={body}>
@@ -961,6 +970,7 @@ export function ProjectRegisterPanel({
                     </td>
                     <td>{entry.closedByName ?? ''}</td>
                     <td className="server-register-date">{shortDate(entry.closedAt)}</td>
+                    <td>{revisionChecked(entry)}</td>
                   </tr>
                 );
               })}

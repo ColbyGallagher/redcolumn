@@ -28,7 +28,7 @@ export interface ApplyContext {
   laneId: string;
   /** Server time, ms since the epoch (the client's own clock for an optimistic apply). */
   now: number;
-  /** The project's statuses. When given, a status change must name one, and closing needs `revisionSeenId`. */
+  /** The project's statuses. When given, a status change must name one. */
   statuses?: readonly StatusDef[];
 }
 

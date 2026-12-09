@@ -47,8 +47,12 @@ export interface ProjectRegisterEntry {
   documentNumber: string;
   documentTitle: string;
   discipline: string | null;
+  /** The newest revision the markup is placed on, where the page and sheet below are. */
   revisionId: string;
   revisionLabel: string;
+  /** The revision of the markup's original placement: where the comment was raised. */
+  revisionRaisedOnId: string;
+  revisionRaisedOnLabel: string;
   pageIndex: number;
   sheetNumber: string;
   markupType: string;
@@ -66,6 +70,13 @@ export interface ProjectRegisterEntry {
   closedById: string | null;
   closedByName: string | null;
   closedAt: number | null;
+  /**
+   * The revision named by the closing status event shown in `closedBy`/`closedAt`: the one the
+   * person closing it was checking. Null while open, or when that event recorded no revision (an
+   * older client) or names a revision the reader cannot see.
+   */
+  revisionCheckedId: string | null;
+  revisionCheckedLabel: string | null;
 }
 
 export interface ProjectRegisterDocument {
@@ -202,6 +213,19 @@ export function buildProjectRegister(input: RegisterBuildInput): ProjectRegister
     }
   }
 
+  // Where each markup was raised: its original placement, else its placement on the oldest revision.
+  // Placing a comment on a newer revision never changes this, so issued registers stay accurate.
+  const raisedOnByMarkup = new Map<string, { revision: RegisterBuildRevision; original: boolean }>();
+  for (const placement of input.placements) {
+    const rev = revById.get(placement.revisionId);
+    if (!rev) continue;
+    const original = placement.method === 'original';
+    const prev = raisedOnByMarkup.get(placement.markupId);
+    if (!prev || (original && !prev.original) || (original === prev.original && rev.order < prev.revision.order)) {
+      raisedOnByMarkup.set(placement.markupId, { revision: rev, original });
+    }
+  }
+
   // First live issue linked to each markup, matching `issuesByMarkup` in `@nb/sync`.
   const liveIssueById = new Map<string, Issue>();
   for (const issue of input.issues) {
@@ -302,6 +326,7 @@ export function buildProjectRegister(input: RegisterBuildInput): ProjectRegister
     let closedById: string | null = null;
     let closedByName: string | null = null;
     let closedAt: number | null = null;
+    let revisionChecked: RegisterBuildRevision | null = null;
     if (issue && statusDef?.category === 'closed') {
       const evs = issueEvents;
       let closeEvent: StatusEvent | undefined = laneStatus?.eventId
@@ -319,6 +344,8 @@ export function buildProjectRegister(input: RegisterBuildInput): ProjectRegister
         closedById = closeEvent.actor.userId;
         closedByName = resolveName(input.names, closeEvent.actor.userId);
         closedAt = closeEvent.at;
+        // Only from the event shown, which the reader may see; never from one they may not.
+        revisionChecked = (closeEvent.revisionSeenId && revById.get(closeEvent.revisionSeenId)) || null;
       }
     }
 
@@ -339,6 +366,8 @@ export function buildProjectRegister(input: RegisterBuildInput): ProjectRegister
       discipline: doc.discipline,
       revisionId: placed.revision.id,
       revisionLabel: placed.revision.label,
+      revisionRaisedOnId: (raisedOnByMarkup.get(record.id)?.revision ?? placed.revision).id,
+      revisionRaisedOnLabel: (raisedOnByMarkup.get(record.id)?.revision ?? placed.revision).label,
       pageIndex: placed.pageIndex,
       sheetNumber: placed.sheetNumber,
       markupType: record.type,
@@ -356,6 +385,8 @@ export function buildProjectRegister(input: RegisterBuildInput): ProjectRegister
       closedById,
       closedByName,
       closedAt,
+      revisionCheckedId: revisionChecked?.id ?? null,
+      revisionCheckedLabel: revisionChecked?.label ?? null,
     });
   }
 
