@@ -462,12 +462,13 @@ describe('checker edit and delete before release (Postgres 17)', { skip: !DATABA
     assert.equal(JSON.stringify(beforeRelease).includes(issueId), false);
     assert.equal((await api(recipientCookie, 'GET', `${base()}/checking/history/issue/${issueId}`)).status, 404);
 
-    // Approved at the new wording, released: the other lane sees only revision 2.
+    // Approved at the new wording, released: first wall crossing numbers the issue (rev 2 -> 3),
+    // and the other lane sees only the released revision 3.
     await approveAndRelease(issueId, 2);
     const recipientItems = await items(recipientCookie);
     const text = JSON.stringify(recipientItems);
     const seen = recipientItems.items.find((i) => i.id === issueId)!;
-    assert.equal(seen.rev, 2);
+    assert.equal(seen.rev, 3);
     assert.equal(seen.title, edited);
     assert.equal(seen.checkerEditCount, 0);
     assert.equal(seen.checkerNote, null);
@@ -484,7 +485,7 @@ describe('checker edit and delete before release (Postgres 17)', { skip: !DATABA
       await readAsUser(trx, recipientId);
       return trx.selectFrom('item_versions').select(['version_rev', 'record_json']).where('item_id', '=', issueId).execute();
     });
-    assert.deepEqual(rlsVersions.map((v) => v.version_rev), [2]);
+    assert.deepEqual(rlsVersions.map((v) => v.version_rev), [3]);
     assert.equal(JSON.stringify(rlsVersions).includes('CANARY-ORIGINAL'), false);
     const rlsEvents = await handle.db.transaction().execute(async (trx) => {
       await readAsUser(trx, recipientId);
@@ -713,6 +714,7 @@ describe('checker edit and delete before release (Postgres 17)', { skip: !DATABA
     // After release the other lane sees it, but a checker there with no power on the gate is refused.
     const row = (await handle.pool.query(`SELECT rev, title FROM issues WHERE id = $1`, [issueId])).rows[0];
     await approveAndRelease(issueId, row.rev);
+    const afterRelease = (await handle.pool.query(`SELECT rev FROM issues WHERE id = $1`, [issueId])).rows[0];
     for (const [path, body] of [['edit', edit], ['delete', del]] as const) {
       const res = await api(recipientCookie, 'POST', `${base()}/checking/${path}`, body);
       assert.equal(res.status, 403, path);
@@ -720,7 +722,7 @@ describe('checker edit and delete before release (Postgres 17)', { skip: !DATABA
       assert.equal(withGate.status, 403, `${path} through the gate`);
     }
     const stillThere = (await handle.pool.query(`SELECT rev, title, deleted FROM issues WHERE id = $1`, [issueId])).rows[0];
-    assert.deepEqual(stillThere, { rev: row.rev, title: 'Authz canary issue', deleted: false });
+    assert.deepEqual(stillThere, { rev: afterRelease.rev, title: 'Authz canary issue', deleted: false });
 
     // Status events are immutable.
     for (const path of ['edit', 'delete']) {
