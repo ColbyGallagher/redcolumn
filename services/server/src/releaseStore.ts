@@ -43,6 +43,7 @@ import { processConfigFor, projectConfigFor } from './processSettings.ts';
 import { callerOf, loadProcess, type Caller, type LoadedProcess } from './processStore.ts';
 import type { ReleaseBatchStatus } from './schema.ts';
 import {
+  CHECK_DELETE_EVENT,
   isCheckerEditableState,
   isReleasedAcrossWall,
   loadCheckerEvents,
@@ -2009,10 +2010,26 @@ export async function listCheckerDeletedItems(
   if (only) {
     refs = only.flatMap((r) => (isCheckable(r.kind) ? [{ kind: r.kind, id: r.id }] : []));
   } else {
+    // Start from the checker's own delete events, so the many items authors deleted themselves are
+    // never loaded: only the entities a checker deleted in this project are looked at.
+    const deleteEvents = await db
+      .selectFrom('events')
+      .select('entity_id')
+      .distinct()
+      .where('op_type', '=', CHECK_DELETE_EVENT)
+      .where((eb) =>
+        eb.or([
+          eb('stream_id', '=', projectId),
+          eb('stream_id', 'in', eb.selectFrom('streams').select('id').where('project_id', '=', projectId)),
+        ]),
+      )
+      .execute();
+    const deletedIds = deleteEvents.map((e) => e.entity_id);
+    if (deletedIds.length === 0) return [];
     const [issueRows, markupRows, responseRows] = await Promise.all([
-      db.selectFrom('issues').select('id').where('project_id', '=', projectId).where('scope_id', '=', scopeId).where('deleted', '=', true).execute(),
-      db.selectFrom('markups').select('id').where('scope_id', '=', scopeId).where('deleted', '=', true).execute(),
-      db.selectFrom('responses').select('id').where('project_id', '=', projectId).where('scope_id', '=', scopeId).where('deleted', '=', true).execute(),
+      db.selectFrom('issues').select('id').where('id', 'in', deletedIds).where('project_id', '=', projectId).where('scope_id', '=', scopeId).where('deleted', '=', true).execute(),
+      db.selectFrom('markups').select('id').where('id', 'in', deletedIds).where('scope_id', '=', scopeId).where('deleted', '=', true).execute(),
+      db.selectFrom('responses').select('id').where('id', 'in', deletedIds).where('project_id', '=', projectId).where('scope_id', '=', scopeId).where('deleted', '=', true).execute(),
     ]);
     refs = [
       ...issueRows.map((r) => ({ kind: 'issue' as const, id: r.id })),

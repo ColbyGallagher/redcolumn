@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
+import { PROTOCOL_VERSION, type Operation } from '@nb/ops';
 import { applyWordingEdit, parseCheckerNote, parseCheckerPatch, wordingOf } from './checkerActions.ts';
 import { isReleasedAcrossWall, summarizeCheckerHistory, toHistoryEntry, type CheckerHistoryEntry } from './checkerEvents.ts';
 import { buildServer, type ServerInstance } from './app.ts';
@@ -424,6 +425,11 @@ describe('checker edit and delete before release (Postgres 17)', { skip: !DATABA
     assert.equal(versions[0].record_json.title, original);
     assert.equal(versions[1].record_json.title, edited);
     assert.deepEqual(versions.map((v) => v.author_user_id), [authorId, authorId]);
+    const releasedAccess = await handle.pool.query(
+      `SELECT lane_id FROM item_access WHERE item_kind = 'issue' AND item_id = $1 AND version_rev = $2 AND kind = 'released'`,
+      [issueId, 2],
+    );
+    assert.equal(releasedAccess.rowCount, 0, 'a checker’s edit never makes the new revision visible to any other lane');
 
     // The author sees the original, the change and who made it.
     const history = await api(authorCookie, 'GET', `${base()}/checking/history/issue/${issueId}`);
@@ -760,5 +766,115 @@ describe('checker edit and delete before release (Postgres 17)', { skip: !DATABA
     assert.equal(recipientText.includes('CANARY-PRIVATE-DRAFT'), false);
     assert.equal(recipientText.includes('Reworded draft'), false);
     assert.equal(recipientText.includes('Bob Checker'), false);
+  });
+
+  const asAuthor = { userId: '', partyId: null, groupId: null };
+  const submitAs = (userId: string, op: Operation) => server.pipeline.submitOperation(op, { ...asAuthor, userId }, undefined, { clientWrite: true });
+  const projectOp = (type: Operation['type'], entityId: string, payload: unknown, basedOn?: Record<string, number | string>) =>
+    ({ opId: randomUUID(), schemaVersion: PROTOCOL_VERSION, streamId: projectId, type, entityId, payload, ...(basedOn ? { basedOn } : {}) }) as Operation;
+
+  it('never lets the author restore what a checker deleted, with or without basedOn', async () => {
+    const issueId = randomUUID();
+    const responseId = randomUUID();
+    const markupId = randomUUID();
+    await seedIssue(issueId, 'Duplicate of the pier 3 comment');
+    await seedResponse(responseId, issueId, 'Reply to be removed');
+    const documentId = await seedMarkup(markupId, 'Markup to be removed');
+    await handle.pool.query(`INSERT INTO documents (id, project_id, number, title) VALUES ($1, $2, 'W23-1', 'Checker delete sheet')`, [documentId, projectId]);
+    await submit('issue', issueId);
+    await submit('response', responseId);
+    await submit('markup', markupId);
+
+    const targets = [
+      { kind: 'issue', id: issueId, table: 'issues', streamId: projectId },
+      { kind: 'response', id: responseId, table: 'responses', streamId: projectId },
+      { kind: 'markup', id: markupId, table: 'markups', streamId: documentId },
+    ] as const;
+    for (const { kind, id, table, streamId } of targets) {
+      const del = await api(checkerCookie, 'POST', `${base()}/checking/delete`, { itemKind: kind, itemId: id });
+      assert.equal(del.status, 200, JSON.stringify(del.json));
+      const stored = (await handle.pool.query(`SELECT record_json FROM ${table} WHERE id = $1`, [id])).rows[0].record_json;
+      assert.equal(stored.deleted, true);
+      assert.equal(stored.checkerDeleted.by, checkerId, 'the server marks who deleted it');
+      assert.equal(stored.versions.deleted.v, 1, 'the deleted group moved on');
+
+      // Without basedOn, and with one made against the version the delete left, and the one before it.
+      for (const basedOn of [undefined, { deleted: 1 }, { deleted: 0 }] as const) {
+        const op = { ...projectOp(`${kind}.restore` as Operation['type'], id, {}, basedOn), streamId } as Operation;
+        const ack = await submitAs(authorId, op);
+        assert.equal(ack.ok, false, `${kind}.restore ${JSON.stringify(basedOn)} must be refused`);
+        if (kind === 'issue') {
+          // The pipeline does not take an issue restore at all; either way the answer is no.
+          assert.equal((ack as { rejection: { code: string } }).rejection.code, 'unsupported_operation');
+        } else if (!ack.ok) {
+          assert.deepEqual(ack.rejection, { code: 'forbidden', message: 'checker_deleted' });
+        }
+      }
+      const after = (await handle.pool.query(`SELECT deleted, rev FROM ${table} WHERE id = $1`, [id])).rows[0];
+      assert.deepEqual(after, { deleted: true, rev: 1 });
+    }
+
+    // Still not releasable.
+    const preview = await api(authorCookie, 'POST', `${base()}/releases/preview`, { gateId: gateAB, items: [{ kind: 'issue', id: issueId }] });
+    assert.equal((preview.json as unknown as ReleasePreviewResult).items[0]?.reason, 'deleted');
+
+    // A response its author deleted themselves can still be restored: only a checker's delete sticks.
+    const mine = randomUUID();
+    await seedResponse(mine, issueId, 'Deleted by its author');
+    const own = await submitAs(authorId, projectOp('response.delete', mine, {}));
+    assert.equal(own.ok, true, JSON.stringify(own));
+    const back = await submitAs(authorId, projectOp('response.restore', mine, {}));
+    assert.equal(back.ok, true, JSON.stringify(back));
+    assert.equal((await handle.pool.query(`SELECT deleted FROM responses WHERE id = $1`, [mine])).rows[0].deleted, false);
+  });
+
+  it('lists only what checkers deleted, not everything authors deleted', async () => {
+    const mine = randomUUID();
+    await seedIssue(mine, 'CANARY-AUTHOR-DELETED-5521');
+    await handle.pool.query(`UPDATE issues SET deleted = TRUE, record_json = jsonb_set(record_json, '{deleted}', 'true') WHERE id = $1`, [mine]);
+    const gone = randomUUID();
+    await seedIssue(gone, 'Removed by the checker');
+    await submit('issue', gone);
+    assert.equal((await api(checkerCookie, 'POST', `${base()}/checking/delete`, { itemKind: 'issue', itemId: gone })).status, 200);
+
+    const list = (await items(authorCookie)).items;
+    assert.ok(list.some((i) => i.id === gone && i.deletedAt));
+    assert.equal(list.some((i) => i.id === mine), false, 'an item its author deleted is not offered as a checker deletion');
+  });
+
+  it('refuses a gate for an internal check instead of ignoring it', async () => {
+    const issueId = randomUUID();
+    await seedIssue(issueId, 'Internal check canary');
+    await submit('issue', issueId);
+    for (const [path, body] of [
+      ['edit', { itemKind: 'issue', itemId: issueId, patch: { title: 'Reworded' } }],
+      ['delete', { itemKind: 'issue', itemId: issueId }],
+    ] as const) {
+      const res = await api(checkerCookie, 'POST', `${base()}/checking/${path}`, { ...body, gateId: randomUUID() });
+      assert.equal(res.status, 403, `${path} with a made-up gate: ${JSON.stringify(res.json)}`);
+    }
+    assert.deepEqual((await handle.pool.query(`SELECT rev, title, deleted FROM issues WHERE id = $1`, [issueId])).rows[0], {
+      rev: 1,
+      title: 'Internal check canary',
+      deleted: false,
+    });
+  });
+
+  it('settles a checker edit racing the author’s own change without deadlock or a lost revision', async () => {
+    for (let round = 0; round < 8; round++) {
+      const issueId = randomUUID();
+      await seedIssue(issueId, `Race ${round} original`);
+      await submit('issue', issueId);
+      const [patch, edit] = await Promise.all([
+        submitAs(authorId, projectOp('issue.patch', issueId, { title: `Race ${round} author` })),
+        api(checkerCookie, 'POST', `${base()}/checking/edit`, { itemKind: 'issue', itemId: issueId, patch: { title: `Race ${round} checker` } }),
+      ]);
+      assert.ok(edit.status === 200 || edit.status === 409, `round ${round}: edit answered ${edit.status} ${JSON.stringify(edit.json)}`);
+      const row = (await handle.pool.query(`SELECT rev FROM issues WHERE id = $1`, [issueId])).rows[0];
+      const written = (patch.ok ? 1 : 0) + (edit.status === 200 ? 1 : 0);
+      assert.equal(row.rev, 1 + written, `round ${round}: every accepted change is exactly one revision`);
+      const versions = (await handle.pool.query(`SELECT version_rev FROM item_versions WHERE item_kind = 'issue' AND item_id = $1 ORDER BY version_rev`, [issueId])).rows;
+      assert.deepEqual(versions.map((v) => v.version_rev), Array.from({ length: row.rev }, (_, i) => i + 1), `round ${round}: no gap or duplicate revision`);
+    }
   });
 });

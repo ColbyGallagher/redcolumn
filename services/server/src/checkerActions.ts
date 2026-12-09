@@ -24,6 +24,7 @@ import {
   type CheckerHistoryEntry,
 } from './checkerEvents.ts';
 import type { Database } from './db.ts';
+import { lockStreams, type StreamLock } from './pipeline.ts';
 import {
   buildPolicyStateForItems,
   formatDeny,
@@ -335,8 +336,21 @@ async function withCheckableItem<T>(
   const { ctx } = resolved;
   const { item } = input;
 
-  return db.transaction().execute(async (trx): Promise<{ ok: true; value: T } | WorkflowError> => {
+  // Which stream the item's writes go through is fixed for its life (a markup never moves document),
+  // so it can be read before locking: the same order `pipeline.ts` takes, streams first, then the row.
+  const streamLocks: StreamLock[] =
+    item.kind === 'markup'
+      ? await db
+          .selectFrom('markups')
+          .select('stream_id')
+          .where('id', '=', item.id)
+          .executeTakeFirst()
+          .then((row): StreamLock[] => (row ? [{ id: row.stream_id, kind: 'document' }] : []))
+      : [{ id: input.projectId, kind: 'project' }];
+
+  const run = async (trx: Transaction<Database>): Promise<{ ok: true; value: T } | WorkflowError> => {
     const now = new Date();
+    if (streamLocks.length > 0) await lockStreams(trx, streamLocks);
     await lockItemRow(trx, item.kind as ItemKind, item.id);
 
     const { state, loadedItems } = await buildPolicyStateForItems(trx, ctx, [item], { includeDeleted: true });
@@ -345,13 +359,13 @@ async function withCheckableItem<T>(
     if (!meta || !loaded) return { ok: false, status: 404, code: 'not_found' };
 
     const policyCtx: PolicyContext = { actorUserId: input.actorUserId, project: ctx.project, process: ctx.process, state };
-    const isInternal = ctx.actorLaneIds.includes(meta.originLaneId);
     const decision = authorizeAction(
       {
         type: input.action,
         itemKind: item.kind,
         itemId: item.id,
-        ...(!isInternal && input.gateId !== undefined ? { gateId: input.gateId } : {}),
+        // Passed on as given: policy refuses a gate for an internal check, so a made-up one is an error.
+        ...(input.gateId !== undefined ? { gateId: input.gateId } : {}),
       },
       policyCtx,
     );
@@ -372,7 +386,18 @@ async function withCheckableItem<T>(
     const actorName = await nameOf(trx, input.actorUserId);
     const value = await act(trx, { loaded, projectId: input.projectId, scopeId: ctx.loaded.scope.id, actorName, now });
     return { ok: true, value };
-  });
+  };
+
+  try {
+    return await db.transaction().execute(run);
+  } catch (err) {
+    // Lost a lock race the ordering above cannot rule out: nothing was written, so ask to try again.
+    const code = err && typeof err === 'object' ? (err as { code?: unknown }).code : undefined;
+    if (code === '40P01' || code === '40001') {
+      return { ok: false, status: 409, code: 'retry', detail: 'The item changed at the same moment; try again' };
+    }
+    throw err;
+  }
 }
 
 export interface CheckerEditResult {
@@ -404,7 +429,7 @@ export async function checkerEditItem(
       projectId: input.projectId,
       ...(input.scopeId ? { scopeId: input.scopeId } : {}),
       actorUserId: input.actorUserId,
-      ...(input.gateId ? { gateId: input.gateId } : {}),
+      ...(input.gateId !== undefined ? { gateId: input.gateId } : {}),
       action: 'check.edit',
       item: { kind, id: input.itemId },
       ...(input.expectedRev !== undefined ? { expectedRev: input.expectedRev } : {}),
@@ -502,7 +527,7 @@ export async function checkerDeleteItem(
       projectId: input.projectId,
       ...(input.scopeId ? { scopeId: input.scopeId } : {}),
       actorUserId: input.actorUserId,
-      ...(input.gateId ? { gateId: input.gateId } : {}),
+      ...(input.gateId !== undefined ? { gateId: input.gateId } : {}),
       action: 'check.delete',
       item: { kind, id: input.itemId },
       ...(input.expectedRev !== undefined ? { expectedRev: input.expectedRev } : {}),
@@ -530,7 +555,19 @@ export async function checkerDeleteItem(
         trx,
         kind,
         loaded.id,
-        { rev: prevRev, record: { ...raw.record, deleted: true, modifiedAt: now.getTime() }, deleted: true },
+        {
+          rev: prevRev,
+          // `versions.deleted` moves on so a delete or restore made against the old state conflicts,
+          // and `checkerDeleted` is what `pipeline.ts` reads to refuse any restore of this item.
+          record: {
+            ...raw.record,
+            versions: bumpGroup(raw.record, 'deleted', opId),
+            deleted: true,
+            modifiedAt: now.getTime(),
+            checkerDeleted: { by: input.actorUserId, at: now.toISOString() },
+          },
+          deleted: true,
+        },
         now,
       );
 
