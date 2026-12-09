@@ -119,6 +119,7 @@ export const DEFAULT_KEYS: Readonly<Record<string, readonly string[]>> = {
   'edit.offset': ['O'],
   'edit.delete': ['Delete'],
   'edit.selectAll': ['Ctrl+A'],
+  'edit.selectNextUnderPointer': ['Shift+Space'],
   'edit.formatPainter': ['Ctrl+Shift+C'],
   'edit.group': ['Ctrl+G'],
   'edit.ungroup': ['Ctrl+Shift+G'],

@@ -3641,6 +3641,10 @@ msgid "Select All"
 msgstr "Tout sélectionner"
 
 #: apps/web/src/commands/appCommands.ts
+msgid "Select Next Markup Under Pointer"
+msgstr ""
+
+#: apps/web/src/commands/appCommands.ts
 msgid "Select Similar"
 msgstr "Sélectionner les éléments similaires"
 
