@@ -11,6 +11,21 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
+    version: '0.2.0',
+    date: '2026-12-09',
+    items: [
+      'Print window with a preview, paper, scaling and content options; choose the printer, its properties and copies, print a selected window or the current view, and save print presets',
+      'Sync to Excel: link each markup to redcolumn, keep formulas and added columns, shade cells, and follow the Markups list columns',
+      'Draggable, lockable tool groups: dock them in the top toolbar or the left and right rails',
+      'Markups list: takeoff view showing assembly item quantities; split a count from an item',
+      'Pick Line: select vector PDF lines, chains, loops and dashed lines into markups',
+      'Open TIFF scans as PDFs; export and import custom stamps; Stapler and Windows Explorer Combine/Convert menu',
+      'Rotate and Delete Pages act on every selected thumbnail',
+      'Elliptical and three-point arcs can be rotated; Shift+Space steps through stacked markups',
+      'macOS menu bar in the title bar; Portuguese (Portugal) preview language',
+    ],
+  },
+  {
     version: '0.1.25',
     date: '2026-12-03',
     items: [
