@@ -80,6 +80,37 @@ function userRotation(matrix: Matrix, m: Pick<Markup, 'rotation'>): number | nul
 }
 
 /**
+ * A turned elliptical arc as Bluebeam keeps it, in user space: the ellipse's middle and half axes
+ * before its /Rotation (clockwise degrees), and an angle of ours (counter-clockwise from east on our
+ * box before its turn, as on paper) as Bluebeam's on that ellipse. Null for an arc we keep unturned.
+ */
+function turnedArc(matrix: Matrix, m: Markup): { centre: Point; rx: number; ry: number; rotation: number; angle: (deg: number) => number } | null {
+  if (m.type !== 'ellipticalArc' || !m.rotation || m.points.length < 2) return null;
+  // Turned with the sheet, it is upright in user space: Rotation 0.
+  const rotation = userRotation(matrix, m) ?? 0;
+  const box = contentBox(m);
+  const c = rotationCentre(m);
+  // A point on our ellipse at `deg`, as drawn (turned), in user space.
+  const at = (deg: number): Point => {
+    const t = (deg * Math.PI) / 180;
+    return apply(matrix, rotatePoint([c[0] + (box.w / 2) * Math.cos(t), c[1] - (box.h / 2) * Math.sin(t)], c, m.rotation ?? 0));
+  };
+  const centre = apply(matrix, c);
+  const rx = Math.hypot(at(0)[0] - centre[0], at(0)[1] - centre[1]) || 1;
+  const ry = Math.hypot(at(90)[0] - centre[0], at(90)[1] - centre[1]) || 1;
+  // Turning back by /Rotation (clockwise in user space, y up) is a counter-clockwise turn there.
+  const th = (rotation * Math.PI) / 180;
+  const angle = (deg: number): number => {
+    const [dx, dy] = [at(deg)[0] - centre[0], at(deg)[1] - centre[1]];
+    const ux = dx * Math.cos(th) - dy * Math.sin(th);
+    const uy = dx * Math.sin(th) + dy * Math.cos(th);
+    const a = (((Math.atan2(uy / ry, ux / rx) * 180) / Math.PI) % 360 + 360) % 360;
+    return Math.round(a * 1e6) / 1e6 % 360;
+  };
+  return { centre, rx, ry, rotation, angle };
+}
+
+/**
  * A turned callout's box as Bluebeam keeps it, in user space: its box before its own /Rotation, which
  * the sheet then turns (so the box before the callout's turn, turned by the sheet's).
  */
@@ -1080,6 +1111,15 @@ function annotationDict(ctx: Ctx, source: Markup): PDFDict {
     rect[1] = Math.min(...ys) - inset;
     rect[3] = Math.max(...ys) + inset;
   }
+  const arcTurn = turnedArc(matrix, m);
+  if (arcTurn) {
+    // Bluebeam reads a turned arc's ellipse as /Rect less /RD, about the middle of /Rect, before its
+    // /Rotation: Rect, centred on the ellipse, holds both that box and the turned arc.
+    const [cx, cy] = arcTurn.centre;
+    const hx = Math.max(cx - rect[0], rect[2] - cx, arcTurn.rx);
+    const hy = Math.max(cy - rect[1], rect[3] - cy, arcTurn.ry);
+    rect.splice(0, 4, cx - hx, cy - hy, cx + hx, cy + hy);
+  }
   const user = m.points.map((p) => apply(matrix, p));
   const flat = (pts: Point[]) => pts.flatMap(([x, y]) => [x, y]);
   // Arc segments go out as short straight ones (other readers see the shape; ours read NBData).
@@ -1212,6 +1252,12 @@ function annotationDict(ctx: Ctx, source: Markup): PDFDict {
       };
       // Angles on the ellipse (its parameter), as Bluebeam reads them.
       const angle = (p: Point) => ((((Math.atan2((p[1] - c[1]) / uy, (p[0] - c[0]) / ux) * 180) / Math.PI) % 360) + 360) % 360;
+      if (arcTurn) {
+        const { rx, ry } = arcTurn;
+        const ins = [rect[2] - rect[0] - 2 * rx, rect[3] - rect[1] - 2 * ry].map((v) => Math.max(0, v / 2));
+        specific = { Subtype: 'Circle', IT: 'CircleArc', RD: [ins[0]!, ins[1]!, ins[0]!, ins[1]!], ...(arcTurn.rotation ? { Rotation: arcTurn.rotation } : {}), Angle1: arcTurn.angle(a1), Angle2: arcTurn.angle(a2), LE: le };
+        break;
+      }
       specific = { Subtype: 'Circle', IT: 'CircleArc', RD: rd, Angle1: angle(at(a1)), Angle2: angle(at(a2)), LE: le };
       break;
     }
