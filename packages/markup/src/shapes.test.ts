@@ -311,7 +311,12 @@ test('a Cloud+ is grouped for Bluebeam: the callout leads, the cloud points at i
   assert.equal(callout.has(PDFName.of('IRT')), false);
 });
 
-test('a Cloud+ saved by an earlier version, listed as text strings, is listed as names when saved again', async () => {
+/**
+ * A Cloud+ (cloud m0, callout m1 leading) as earlier versions saved it, its group listed as UTF-16
+ * strings, beside another program's group listed the same way (not ours: no app data); and our two
+ * annotations opened again as markups, linked to them and unchanged.
+ */
+async function earlierCloudPlus() {
   const doc = await PDFDocument.create();
   doc.addPage([400, 400]);
   const markups = [
@@ -344,7 +349,23 @@ test('a Cloud+ saved by an earlier version, listed as text strings, is listed as
   ];
   const reopened = importAnnotations(0, found, () => null, extras).markups;
   assert.deepEqual(reopened.map((m) => [m.id, m.pdfAnnot?.index]), [['m0', 0], ['m1', 1]]);
+  return { bytes, reopened, dicts, foreignBefore };
+}
 
+/** The annotations on page 1 of `bytes`. */
+async function pageAnnots(bytes: Uint8Array) {
+  const doc = await PDFDocument.load(bytes);
+  return doc.getPage(0).node.lookup(PDFName.of('Annots'), PDFArray).asArray().map((ref) => doc.context.lookup(ref, PDFDict));
+}
+
+/** Loads and saves in place of a plain load, as a signed file's appending save does. */
+const appending = async (b: ArrayBuffer) => {
+  const doc = await PDFDocument.load(b, { updateMetadata: false });
+  return { doc, save: () => doc.save() };
+};
+
+test('a Cloud+ saved by an earlier version, listed as text strings, is listed as names when saved again', async () => {
+  const { bytes, reopened, dicts, foreignBefore } = await earlierCloudPlus();
   const out = await exportWithAnnotations(bytes.slice().buffer as ArrayBuffer, reopened, { imported: { 0: [0, 1] } });
   assertValidPdf(out, 'earlier Cloud+ saved again');
   const after = await PDFDocument.load(out);
@@ -386,6 +407,64 @@ test('a group of three lists its members as names, the first leading, in a valid
   // Each name is an annotation's /NM on the page.
   const nms = [first, second, third].map((d) => d.lookup(PDFName.of('NM'), PDFString, PDFHexString).decodeText());
   assert.deepEqual(nesting.slice(1).map((e) => (e as PDFName).decodeText()), nms);
+});
+
+test("a group member's /NM with '#', a space or non-Latin letters is the same name in the list", async () => {
+  const doc = await PDFDocument.create();
+  doc.addPage([400, 400]);
+  const markups = [
+    markup('rect', [[50, 50], [100, 100]], { groupId: 'g' }),
+    markup('ellipse', [[150, 50], [200, 100]], { groupId: 'g' }),
+    markup('line', [[50, 150], [200, 150]], { groupId: 'g' }),
+  ].map((m, i) => ({ ...m, id: ['a#41', 'b c', '图一'][i]!, createdAt: i }));
+  const bytes = await exportWithAnnotations((await doc.save()).buffer as ArrayBuffer, markups);
+  assertValidPdf(bytes, 'group with escaped names');
+  const [first, ...rest] = await pageAnnots(bytes);
+  // Each name holds its /NM's UTF-8 bytes: '#' is #23, the space #20, 图 E5 9B BE and 一 E4 B8 80.
+  assert.equal(first!.get(PDFName.of('GroupNesting'))?.toString(), '[ (Group) /a#2341 /b#20c /#E5#9B#BE#E4#B8#80 ]');
+  const names = first!.lookup(PDFName.of('GroupNesting'), PDFArray).asArray().slice(1).map((e) => new TextDecoder().decode((e as PDFName).asBytes()));
+  assert.deepEqual(names, [first!, ...rest].map((d) => d.lookup(PDFName.of('NM'), PDFString, PDFHexString).decodeText()));
+});
+
+test('counts and groups an earlier version listed as text strings are repaired, leaving out members no longer on the page', async () => {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([400, 400]);
+  const ctx = doc.context;
+  const str = (t: string) => PDFHexString.fromText(t);
+  const annot = (nm: string, extra: Record<string, unknown> = {}) => ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Square', NM: str(nm), Rect: [10, 10, 20, 20], NBData: str('{}'), ...extra }));
+  // A count we drew, and a Revu count we edited: the title a plain string, the items as strings.
+  const count = annot('cnt', { GroupNesting: ctx.obj([PDFString.of('Count Measurement'), str('/cnt'), str('/cnt~1')]) });
+  page.node.addAnnot(count);
+  page.node.addAnnot(annot('cnt~1', { IRT: count, RT: 'Group' }));
+  const revu = annot('C1', { GroupNesting: ctx.obj([PDFString.of('Count Measurement'), str('/C1'), str('/C2')]) });
+  page.node.addAnnot(revu);
+  page.node.addAnnot(annot('C2', { IRT: revu, RT: 'Group' }));
+  // A group of three whose third member was deleted, and a Cloud+ whose cloud was deleted.
+  const group = annot('g0', { GroupNesting: ctx.obj([str('Group'), str('/g0'), str('/g1'), str('/g2')]) });
+  page.node.addAnnot(group);
+  page.node.addAnnot(annot('g1', { IRT: group, RT: 'Group' }));
+  page.node.addAnnot(annot('lone', { GroupNesting: ctx.obj([str('Cloud+'), str('/lone'), str('/gone')]) }));
+
+  const out = await pageAnnots(await exportWithAnnotations((await doc.save()).buffer as ArrayBuffer, []));
+  const nesting = (nm: string) => out.find((d) => d.lookup(PDFName.of('NM'), PDFHexString).decodeText() === nm)!.get(PDFName.of('GroupNesting'))?.toString();
+  assert.equal(nesting('cnt'), '[ (Count Measurement) /cnt /cnt~1 ]');
+  assert.equal(nesting('C1'), '[ (Count Measurement) /C1 /C2 ]');
+  // /g2 is not on the page, so it is not listed.
+  assert.equal(nesting('g0'), '[ (Group) /g0 /g1 ]');
+  // Only the callout itself is left: it is no longer a group.
+  assert.equal(nesting('lone'), undefined);
+});
+
+test('saving a signed file by appending leaves an earlier Cloud+ as it was unless the save changes it', async () => {
+  const { bytes, reopened } = await earlierCloudPlus();
+  const old = '[ <FEFF0043006C006F00750064002B> <FEFF002F006D0031> <FEFF002F006D0030> ]';
+  const unchanged = await pageAnnots(await exportWithAnnotations(bytes.slice().buffer as ArrayBuffer, reopened, { imported: { 0: [0, 1] }, open: appending }));
+  assert.equal(unchanged[1]!.get(PDFName.of('GroupNesting'))?.toString(), old);
+
+  // The callout's text edited: written over anyway, so its list is repaired too.
+  const edited = reopened.map((m) => (m.id === 'm1' ? { ...m, text: 'Revised', modifiedAt: 99 } : m));
+  const after = await pageAnnots(await exportWithAnnotations(bytes.slice().buffer as ArrayBuffer, edited, { imported: { 0: [0, 1] }, open: appending }));
+  assert.equal(after[1]!.get(PDFName.of('GroupNesting'))?.toString(), '[ (Cloud+) /m1 /m0 ]');
 });
 
 test('dimension text slid past an end runs the dimension line out to it', () => {

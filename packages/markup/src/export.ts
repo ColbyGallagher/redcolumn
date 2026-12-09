@@ -1987,39 +1987,57 @@ function writeSpaces(doc: PDFDocument, page: PDFPage, matrix: Matrix, spaces: re
 }
 
 /**
- * Markups grouped here are grouped for Bluebeam too: one annotation leads (it lists the members in
- * /GroupNesting) and the rest point at it with /IRT and /RT /Group. A Cloud+ (a cloud with its
- * callout) leads with the callout and carries the Cloud+ name and PolyText intent, as Bluebeam's does.
+ * An annotation's /NM as a PDF name: its UTF-8 bytes, each one outside printable ASCII, and every
+ * '#', written as #XX. pdf-lib's PDFName.of reads "#XX" in its input as an escape and writes a
+ * character above 0xFF as a broken escape, so the bytes are handed to it with '#' already escaped.
  */
+function nmName(nm: string): PDFName {
+  let bytes = '';
+  for (const b of new TextEncoder().encode(nm)) bytes += String.fromCharCode(b);
+  return PDFName.of(bytes.replace(/#/g, '#23'));
+}
+
 /**
  * A group's /GroupNesting as Bluebeam writes it: the title as a plain string, then each member's
  * /NM as a name, the leader first. Bluebeam Revu 20 crashes opening a group listed as text strings.
  */
 function groupNesting(doc: PDFDocument, title: string | PDFObject, nms: readonly string[]): PDFArray {
-  return doc.context.obj([typeof title === 'string' ? PDFString.of(title) : title, ...nms.map((nm) => PDFName.of(nm))]);
+  return doc.context.obj([typeof title === 'string' ? PDFString.of(title) : title, ...nms.map(nmName)]);
 }
 
 /**
  * Files saved by earlier versions list groups as text strings ("Cloud+", "/<NM>", ...), which crash
  * Revu 20. Our own annotations (those with our app data) listed that way are rewritten in Revu's
- * form; any other program's lists are left as they are.
+ * form; any other program's lists are left as they are. Members no longer on the page are left
+ * out, so no name points at nothing, and a list left with only its leader is removed: that markup
+ * is no longer grouped. With `only`, just those annotations are repaired (a signed file, where an
+ * annotation this save does not otherwise change stays exactly as it was).
  */
-function repairGroupNesting(doc: PDFDocument) {
+function repairGroupNesting(doc: PDFDocument, only?: ReadonlySet<PDFDict>) {
+  const nmOf = (d: PDFDict) => d.lookupMaybe(PDFName.of('NM'), PDFString, PDFHexString)?.decodeText();
   for (const page of doc.getPages()) {
-    for (const entry of page.node.lookupMaybe(PDFName.of('Annots'), PDFArray)?.asArray() ?? []) {
-      const dict = doc.context.lookup(entry);
-      if (!(dict instanceof PDFDict) || !dict.has(PDFName.of(APP_DATA_KEY))) continue;
+    const dicts = (page.node.lookupMaybe(PDFName.of('Annots'), PDFArray)?.asArray() ?? []).map((entry) => doc.context.lookup(entry)).filter((d): d is PDFDict => d instanceof PDFDict);
+    let onPage: Set<string> | null = null;
+    for (const dict of dicts) {
+      if ((only && !only.has(dict)) || !dict.has(PDFName.of(APP_DATA_KEY))) continue;
       const nesting = dict.lookupMaybe(PDFName.of('GroupNesting'), PDFArray)?.asArray();
       const members = nesting?.slice(1);
       if (!nesting?.length || !members!.every((e) => (e instanceof PDFString || e instanceof PDFHexString) && e.decodeText().startsWith('/'))) continue;
+      onPage ??= new Set(dicts.flatMap((d) => nmOf(d) ?? []));
       const title = nesting[0]!;
       const text = title instanceof PDFHexString || title instanceof PDFString ? title.decodeText() : null;
-      const nms = members!.map((e) => (e as PDFString | PDFHexString).decodeText().slice(1));
-      dict.set(PDFName.of('GroupNesting'), groupNesting(doc, text !== null && /^[ -~]*$/.test(text) ? text : title, nms));
+      const nms = members!.map((e) => (e as PDFString | PDFHexString).decodeText().slice(1)).filter((nm) => onPage!.has(nm));
+      if (nms.length < 2) dict.delete(PDFName.of('GroupNesting'));
+      else dict.set(PDFName.of('GroupNesting'), groupNesting(doc, text !== null && /^[ -~]*$/.test(text) ? text : title, nms));
     }
   }
 }
 
+/**
+ * Markups grouped here are grouped for Bluebeam too: one annotation leads (it lists the members in
+ * /GroupNesting) and the rest point at it with /IRT and /RT /Group. A Cloud+ (a cloud with its
+ * callout) leads with the callout and carries the Cloud+ name and PolyText intent, as Bluebeam's does.
+ */
 function writeGroups(doc: PDFDocument, made: ReadonlyMap<Markup, { dict: PDFDict; ref: PDFRef }>) {
   const groups = new Map<string, Markup[]>();
   for (const m of made.keys()) {
@@ -2339,6 +2357,8 @@ export async function exportWithAnnotations(original: ArrayBuffer, markups: read
   const opened = options.open ? await options.open(original) : null;
   const doc = opened?.doc ?? (await PDFDocument.load(original, { updateMetadata: false }));
   const pages = doc.getPages();
+  // Imported annotations this save writes over: in a file saved by appending, only these are repaired.
+  const rewritten = new Set<PDFDict>();
   const statuses = options.statuses ?? [];
 
   // Imported markups stand for annotations already in the file (or Bluebeam Spaces): unchanged ones
@@ -2512,6 +2532,7 @@ export async function exportWithAnnotations(original: ArrayBuffer, markups: read
         // Ink strokes split into several markups go back as one annotation.
         if (ms.length > 1 && (main.type === 'pen' || main.type === 'highlighter')) ours.set(PDFName.of('InkList'), doc.context.obj(ms.map((m) => m.points.flatMap((p) => apply(ctx.matrix, p)))));
         const merged = mergeAnnotation(doc, orig, ours, nativeForm(orig, first, ctx.matrix));
+        rewritten.add(merged);
         if (columns?.moved && !merged.has(PDFName.of('BSIColumnData'))) realignColumnData(doc, merged, columns);
         // Written over the same object, so anything pointing at it (popups, replies, groups) still does.
         let parentRef: PDFRef;
@@ -2635,7 +2656,9 @@ export async function exportWithAnnotations(original: ArrayBuffer, markups: read
     }
     writeGroups(doc, made);
   }
-  repairGroupNesting(doc);
+  // Appending (a signed file): an annotation this save does not otherwise change is left as it was,
+  // so saving without edits adds nothing after the signatures.
+  repairGroupNesting(doc, opened ? rewritten : undefined);
   if (options.links) addLinks(doc, pages, options.links);
   return opened ? opened.save() : doc.save();
 }
