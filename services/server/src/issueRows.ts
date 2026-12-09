@@ -1,6 +1,11 @@
-import type { StatusEvent } from '@nb/ops';
+import { issueTempCode, type StatusEvent } from '@nb/ops';
 import type { Selectable } from 'kysely';
 import type { StatusEventsTable } from './db.ts';
+
+/** The label shown for an issue that has no project number yet: `Draft-` and four characters of its id. */
+export function issueTempLabel(id: string): string {
+  return `Draft-${issueTempCode(id)}`;
+}
 
 /** A stored status change as the record the operation made. */
 export function statusEventFromRow(row: Selectable<StatusEventsTable>): StatusEvent {

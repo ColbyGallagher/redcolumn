@@ -38,6 +38,7 @@ import {
 import { sql, type Kysely, type Transaction } from 'kysely';
 import type { Logger } from 'pino';
 import type { Database } from './db.ts';
+import { issueTempLabel } from './issueRows.ts';
 import type { JobRunner } from './pdfJob.ts';
 import { processConfigFor, projectConfigFor } from './processSettings.ts';
 import { callerOf, loadProcess, type Caller, type LoadedProcess } from './processStore.ts';
@@ -74,6 +75,12 @@ export interface ReleasePreviewItem {
   kind: WorkflowItemKind;
   id: string;
   title: string | null;
+  /** An issue's project number, or `null` while it has none; absent for other items. */
+  issueNumber?: number | null;
+  /** An issue's temporary label while it has no number; `null` once numbered; absent for other items. */
+  tempLabel?: string | null;
+  /** True when releasing the issue now will be its first crossing of a wall, so it will be numbered. */
+  willBeNumbered?: boolean;
   currentRev: number | null;
   canRelease: boolean;
   reason?: string;
@@ -102,6 +109,10 @@ export interface ReleaseBatchItemResult {
   id: string;
   ok: boolean;
   rev?: number;
+  /** An issue's project number after the release, or `null` if it still has none. Issues only. */
+  number?: number | null;
+  /** The issue's temporary label while `number` is `null`. Issues only. */
+  tempLabel?: string | null;
   releaseIds?: string[];
   alreadyReleased?: boolean;
   error?: string;
@@ -125,6 +136,8 @@ export interface WorkflowItemSummary {
   id: string;
   title: string;
   issueNumber: number | null;
+  /** `Draft-XXXX` while an issue has no project number; `null` for a numbered issue and other items. */
+  tempLabel: string | null;
   rev: number;
   originLaneId: string;
   checkingState: CheckingState;
@@ -1231,6 +1244,18 @@ export async function previewRelease(
     const snapshotRec = visible.rev !== loaded.rev ? snapshotByKeyRev.get(`${item.kind}:${item.id}:${visible.rev}`) : undefined;
     const title = visible.rev !== loaded.rev ? (snapshotRec ? extractTitle(item.kind, snapshotRec, '') : '') : loaded.title;
 
+    const numbering: Pick<ReleasePreviewItem, 'issueNumber' | 'tempLabel' | 'willBeNumbered'> =
+      item.kind === 'issue'
+        ? {
+            issueNumber: loaded.issueNumber,
+            tempLabel: loaded.issueNumber === null ? issueTempLabel(item.id) : null,
+            willBeNumbered:
+              loaded.issueNumber === null &&
+              ctx.process.numberingMode === 'on_first_crossing' &&
+              targetLaneIds.some((laneId) => laneId !== loaded.originLaneId),
+          }
+        : {};
+
     const inOriginLane = ctx.actorLaneIds.includes(meta.originLaneId);
     const alreadyReleasedTo = targetLaneIds.filter((laneId) => {
       if (!inGateFromLane && !ctx.actorLaneIds.includes(laneId)) return false;
@@ -1270,6 +1295,7 @@ export async function previewRelease(
         kind: item.kind,
         id: item.id,
         title,
+        ...numbering,
         currentRev: visible.rev,
         canRelease: true,
         alreadyReleasedTo,
@@ -1281,6 +1307,7 @@ export async function previewRelease(
         kind: item.kind,
         id: item.id,
         title,
+        ...numbering,
         currentRev: visible.rev,
         canRelease: false,
         reason: formatted.error,
@@ -1605,6 +1632,45 @@ async function ensureStreamAndAppendReleaseEvent(
 }
 
 /**
+ * Gives an issue the next project number, inside the caller's transaction. The project's stream row
+ * is locked first, as every write that numbers issues does, so two releases never take the same
+ * number; the next number is one past the highest ever given, and issues are only ever marked
+ * deleted, so a number is never reused. The number goes on the issue's row and record. Revisions stay
+ * as they are: the number is the issue's identity, not an edit, and stored versions are immutable,
+ * so one stored before the issue had a number keeps its content and every reader takes the number
+ * from the issue. A version this release stores itself is written with the number in it.
+ */
+async function assignIssueNumber(
+  trx: Transaction<Database>,
+  input: { projectId: string; issueId: string },
+): Promise<number> {
+  await trx
+    .insertInto('streams')
+    .values({ id: input.projectId, kind: 'project', seq: '0', project_id: input.projectId })
+    .onConflict((oc) => oc.column('id').doNothing())
+    .execute();
+  await trx.selectFrom('streams').select('id').where('id', '=', input.projectId).forUpdate().executeTakeFirstOrThrow();
+
+  const last = await trx
+    .selectFrom('issues')
+    .select(sql<number | null>`max(number)`.as('last'))
+    .where('project_id', '=', input.projectId)
+    .executeTakeFirst();
+  const number = Number(last?.last ?? 0) + 1;
+
+  await trx
+    .updateTable('issues')
+    .set({
+      number,
+      record_json: sql`jsonb_set(record_json, '{number}', to_jsonb(${number}::int))`,
+    })
+    .where('id', '=', input.issueId)
+    .where('number', 'is', null)
+    .executeTakeFirstOrThrow();
+  return number;
+}
+
+/**
  * Background job that executes a release batch item-by-item in deterministic ID order.
  * Each item runs in its own atomic transaction so one blocked/conflicted item never blocks others.
  */
@@ -1629,10 +1695,33 @@ export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseB
   }
 
   try {
-    // Process in deterministic ID order to avoid lock-order deadlocks.
-    const orderedItems = [...payload.items].sort((a, b) =>
-      `${a.kind}:${a.id}`.localeCompare(`${b.kind}:${b.id}`),
-    );
+    // Process in one fixed order, the same for every batch, so batches never wait on each other in
+    // a circle. Issues go first, oldest first, because an issue unnumbered until now takes the next
+    // number as it is released: numbers inside one bulk release follow creation time, whatever
+    // order the request listed the issues in. Everything else follows by kind and id.
+    const issueIds = payload.items.filter((item) => item.kind === 'issue').map((item) => item.id);
+    const creationRank = new Map<string, number>();
+    if (issueIds.length > 0) {
+      const created = await db
+        .selectFrom('issues')
+        .select('id')
+        .where('project_id', '=', payload.projectId)
+        .where('id', 'in', issueIds)
+        .orderBy('created_at', 'asc')
+        .orderBy('id', 'asc')
+        .execute();
+      created.forEach((row, rank) => creationRank.set(row.id, rank));
+    }
+    const orderedItems = [...payload.items].sort((a, b) => {
+      const ra = a.kind === 'issue' ? creationRank.get(a.id) : undefined;
+      const rb = b.kind === 'issue' ? creationRank.get(b.id) : undefined;
+      if (ra !== undefined && rb !== undefined) return ra - rb;
+      if (ra !== undefined) return -1;
+      if (rb !== undefined) return 1;
+      const ka = `${a.kind}:${a.id}`;
+      const kb = `${b.kind}:${b.id}`;
+      return ka < kb ? -1 : ka > kb ? 1 : 0;
+    });
 
     for (const entry of orderedItems) {
       const k = itemKey(entry.kind, entry.id);
@@ -1709,9 +1798,27 @@ export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseB
           const allRefs: ItemRef[] = [primaryRef, ...bundle];
           const releaseIds: string[] = [];
 
+          let numberedNow: number | null = null;
+
           for (const ref of allRefs) {
             const refLoaded = loadedItems.get(itemKey(ref.kind, ref.id));
             if (!refLoaded) continue;
+
+            // First crossing of a wall: an issue still without a number takes the next one, so the
+            // version stored below, and every one read from here on, carries it. Releases to the
+            // issue's own lane cross nothing, and an issue with a number keeps it.
+            const crossesWall = payload.targetLaneIds.some((laneId) => laneId !== refLoaded.originLaneId);
+            if (
+              ref.kind === 'issue' &&
+              refLoaded.issueNumber === null &&
+              crossesWall &&
+              ctx.process.numberingMode === 'on_first_crossing'
+            ) {
+              const assigned = await assignIssueNumber(trx, { projectId: payload.projectId, issueId: ref.id });
+              refLoaded.issueNumber = assigned;
+              refLoaded.record.number = assigned;
+              if (ref.id === entry.id) numberedNow = assigned;
+            }
 
             // Only create an item_versions snapshot from the live record when releasing the live rev.
             // When forwarding an older rev, verify the immutable snapshot already exists so newer drafts
@@ -1844,11 +1951,15 @@ export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseB
             }
           }
 
+          const issueNumber = entry.kind === 'issue' ? (numberedNow ?? loaded.issueNumber) : undefined;
           return {
             kind: entry.kind,
             id: entry.id,
             ok: true,
             rev: visible.rev,
+            ...(entry.kind === 'issue'
+              ? { number: issueNumber ?? null, tempLabel: issueNumber == null ? issueTempLabel(entry.id) : null }
+              : {}),
             releaseIds,
           };
         });
@@ -2055,6 +2166,7 @@ export async function listWorkflowItems(
       id: ref.id,
       title,
       issueNumber: loaded.issueNumber,
+      tempLabel: ref.kind === 'issue' && loaded.issueNumber === null ? issueTempLabel(ref.id) : null,
       rev: vis.rev,
       originLaneId: meta.originLaneId,
       checkingState,

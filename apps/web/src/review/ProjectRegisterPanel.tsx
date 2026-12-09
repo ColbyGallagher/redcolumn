@@ -17,6 +17,7 @@ import {
   registerSummaryCounts,
   type RegisterFilter,
 } from './projectRegister';
+import { registerIssueLabel } from './issueNumbering';
 import type { ProjectRegisterData, ProjectRegisterEntry } from './registerApi';
 import {
   approveCheckingItems,
@@ -680,7 +681,7 @@ export function ProjectRegisterPanel({
                         <input
                           type="checkbox"
                           aria-label={msg('Select item {label}', {
-                            label: entry.issueNumber !== null ? `#${entry.issueNumber}` : entry.markupId,
+                            label: entry.issueId !== null ? registerIssueLabel(entry) : entry.markupId,
                           })}
                           checked={selectedKeys.has(wfKey)}
                           onChange={() => toggleSelectEntry(wfKey)}
@@ -697,7 +698,7 @@ export function ProjectRegisterPanel({
                         }}
                         title={msg('Open in viewer')}
                       >
-                        {entry.issueNumber !== null ? `#${entry.issueNumber}` : '—'}
+                        {entry.issueId !== null ? registerIssueLabel(entry) : '—'}
                       </button>
                     </td>
                     <td>

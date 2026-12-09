@@ -26000,7 +26000,7 @@ msgstr ""
 msgid "Release still in progress"
 msgstr ""
 
-#: apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/releaseWorkflow.ts
+#: apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/issueNumbering.ts apps/web/src/review/releaseWorkflow.ts
 msgid "Released"
 msgstr ""
 
@@ -26030,10 +26030,6 @@ msgstr ""
 
 #: apps/web/src/review/ReleasePreviewDialog.tsx
 msgid "This release batch conflicts with an earlier release request."
-msgstr ""
-
-#: apps/web/src/review/ReleasePreviewDialog.tsx
-msgid "Version v{rev} released"
 msgstr ""
 
 #: apps/web/src/review/ReleasePreviewDialog.tsx
@@ -26318,6 +26314,30 @@ msgstr ""
 
 #: apps/web/src/review/inboxText.ts
 msgid "Text: {text}"
+msgstr ""
+
+#: apps/web/src/review/issueNumbering.ts
+msgid "Draft-{code}"
+msgstr ""
+
+#: apps/web/src/review/issueNumbering.ts
+msgid "Released as {label}"
+msgstr ""
+
+#: apps/web/src/review/issueNumbering.ts
+msgid "Version v{rev} released"
+msgstr ""
+
+#: apps/web/src/review/issueNumbering.ts
+msgid "Version v{rev} released as {label}"
+msgstr ""
+
+#: apps/web/src/review/issueNumbering.ts
+msgid "Will be numbered when released"
+msgstr ""
+
+#: apps/web/src/review/issueNumbering.ts
+msgid "{label} {title}"
 msgstr ""
 
 #: apps/web/src/review/openRevision.ts

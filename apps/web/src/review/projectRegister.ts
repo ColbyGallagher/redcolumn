@@ -10,6 +10,7 @@ import {
   type RegisterTemplate,
   type RegisterValue,
 } from '../sheetsync/register.ts';
+import { registerIssueLabel } from './issueNumbering.ts';
 import type { ProjectRegisterData, ProjectRegisterEntry } from './registerApi.ts';
 
 /*
@@ -101,7 +102,7 @@ export function filterRegisterEntries(
 
     if (query) {
       const haystack = [
-        entry.issueNumber !== null ? `#${entry.issueNumber} ${entry.issueNumber}` : '',
+        entry.issueNumber !== null ? `#${entry.issueNumber} ${entry.issueNumber}` : registerIssueLabel(entry),
         entry.documentNumber,
         entry.documentTitle,
         entry.discipline ?? '',
@@ -273,7 +274,7 @@ export function entryToListRowData(entry: ProjectRegisterEntry, statuses: readon
   };
 
   const cells: Record<string, Cell> = {
-    seq: cell(entry.issueNumber !== null ? String(entry.issueNumber) : '', entry.issueNumber),
+    seq: cell(registerIssueLabel(entry, 'plain'), entry.issueNumber),
     subject: cell(entry.subject),
     label: cell(entry.label),
     page: cell(String(entry.pageIndex + 1), entry.pageIndex + 1),
@@ -385,7 +386,7 @@ export async function exportProjectRegisterPdf(
     return {
       color: entry.color || undefined,
       cells: [
-        entry.issueNumber !== null ? String(entry.issueNumber) : '',
+        registerIssueLabel(entry, 'plain'),
         docLabel(entry),
         entry.revisionLabel,
         entry.sheetNumber || `p. ${entry.pageIndex + 1}`,

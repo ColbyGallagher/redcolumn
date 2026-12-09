@@ -14,6 +14,11 @@ import {
   type WorkflowItemRef,
 } from './releaseApi';
 import {
+  describeReleaseSuccess,
+  previewItemName,
+  previewNumberingNote,
+} from './issueNumbering';
+import {
   countBatchOutcomes,
   describeReleaseReason,
   formatPreviewSummary,
@@ -333,7 +338,7 @@ export function ReleasePreviewDialog({
                     <tbody>
                       {preview.items.map((item) => (
                         <tr key={`${item.kind}:${item.id}`}>
-                          <td>{item.title || item.id}</td>
+                          <td>{previewItemName(item)}</td>
                           <td>{item.currentRev !== null ? msg('v{rev}', { rev: item.currentRev }) : '—'}</td>
                           <td>
                             <span
@@ -356,6 +361,9 @@ export function ReleasePreviewDialog({
                                   })
                                 : msg('Will release')
                               : describeReleaseReason(item.reason, item.detail)}
+                            {item.canRelease && previewNumberingNote(item) && (
+                              <span className="connect-muted"> · {previewNumberingNote(item)}</span>
+                            )}
                           </td>
                         </tr>
                       ))}
@@ -400,7 +408,7 @@ export function ReleasePreviewDialog({
                           const previewItem = preview?.items.find((p) => p.kind === res.kind && p.id === res.id);
                           return (
                             <tr key={`${res.kind}:${res.id}`}>
-                              <td>{previewItem?.title || res.id}</td>
+                              <td>{previewItem ? previewItemName(previewItem) : res.id}</td>
                               <td>
                                 <span
                                   className={
@@ -411,11 +419,7 @@ export function ReleasePreviewDialog({
                                 </span>
                               </td>
                               <td>
-                                {res.ok
-                                  ? res.rev !== undefined
-                                    ? msg('Version v{rev} released', { rev: res.rev })
-                                    : msg('Released')
-                                  : describeReleaseReason(res.error, res.detail)}
+                                {res.ok ? describeReleaseSuccess(res) : describeReleaseReason(res.error, res.detail)}
                               </td>
                             </tr>
                           );

@@ -23,6 +23,8 @@ export interface WorkflowItemSummary {
   id: string;
   title: string;
   issueNumber: number | null;
+  /** "Draft-XXXX" while an issue has no number yet. */
+  tempLabel?: string | null;
   rev: number;
   originLaneId: string;
   checkingState: CheckingState;
@@ -69,6 +71,10 @@ export interface ReleasePreviewItem {
   kind: WorkflowItemKind;
   id: string;
   title: string | null;
+  issueNumber?: number | null;
+  tempLabel?: string | null;
+  /** True when this release is the issue's first crossing of a wall, so it will be numbered. */
+  willBeNumbered?: boolean;
   currentRev: number | null;
   canRelease: boolean;
   reason?: string;
@@ -97,6 +103,9 @@ export interface ReleaseBatchItemResult {
   id: string;
   ok: boolean;
   rev?: number;
+  /** An issue's number after the release; `null` while it still has none. */
+  number?: number | null;
+  tempLabel?: string | null;
   releaseIds?: string[];
   alreadyReleased?: boolean;
   error?: string;
