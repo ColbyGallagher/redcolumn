@@ -38,6 +38,7 @@ import {
 import { sql, type Kysely, type Transaction } from 'kysely';
 import type { Logger } from 'pino';
 import type { Database } from './db.ts';
+import { issueTempLabel } from './issueRows.ts';
 import type { JobRunner } from './pdfJob.ts';
 import { processConfigFor, projectConfigFor } from './processSettings.ts';
 import { callerOf, loadProcess, type Caller, type LoadedProcess } from './processStore.ts';
@@ -83,6 +84,12 @@ export interface ReleasePreviewItem {
   kind: WorkflowItemKind;
   id: string;
   title: string | null;
+  /** An issue's project number, or `null` while it has none; absent for other items. */
+  issueNumber?: number | null;
+  /** An issue's temporary label while it has no number; `null` once numbered; absent for other items. */
+  tempLabel?: string | null;
+  /** True when releasing the issue now will be its first crossing of a wall, so it will be numbered. */
+  willBeNumbered?: boolean;
   currentRev: number | null;
   canRelease: boolean;
   reason?: string;
@@ -111,6 +118,10 @@ export interface ReleaseBatchItemResult {
   id: string;
   ok: boolean;
   rev?: number;
+  /** An issue's project number after the release, or `null` if it still has none. Issues only. */
+  number?: number | null;
+  /** The issue's temporary label while `number` is `null`. Issues only. */
+  tempLabel?: string | null;
   releaseIds?: string[];
   alreadyReleased?: boolean;
   error?: string;
@@ -134,6 +145,8 @@ export interface WorkflowItemSummary {
   id: string;
   title: string;
   issueNumber: number | null;
+  /** `Draft-XXXX` while an issue has no project number; `null` for a numbered issue and other items. */
+  tempLabel: string | null;
   rev: number;
   originLaneId: string;
   checkingState: CheckingState;
@@ -1315,12 +1328,26 @@ export async function previewRelease(
       policyCtx,
     );
 
+    const numbering: Pick<ReleasePreviewItem, 'issueNumber' | 'tempLabel' | 'willBeNumbered'> =
+      item.kind === 'issue'
+        ? {
+            issueNumber: loaded.issueNumber,
+            tempLabel: loaded.issueNumber === null ? issueTempLabel(item.id) : null,
+            willBeNumbered:
+              decision.ok &&
+              loaded.issueNumber === null &&
+              ctx.process.numberingMode === 'on_first_crossing' &&
+              targetLaneIds.some((laneId) => laneId !== loaded.originLaneId),
+          }
+        : {};
+
     if (decision.ok) {
       releasableCount += 1;
       items.push({
         kind: item.kind,
         id: item.id,
         title,
+        ...numbering,
         currentRev: visible.rev,
         canRelease: true,
         alreadyReleasedTo,
@@ -1332,6 +1359,7 @@ export async function previewRelease(
         kind: item.kind,
         id: item.id,
         title,
+        ...numbering,
         currentRev: visible.rev,
         canRelease: false,
         reason: formatted.error,
@@ -1655,6 +1683,153 @@ async function ensureStreamAndAppendReleaseEvent(
     .execute();
 }
 
+async function lockReleaseStreams(
+  trx: Transaction<Database>,
+  projectId: string,
+  entry: WorkflowItemRef,
+): Promise<void> {
+  const streams = new Map<string, 'document' | 'project'>();
+  if (entry.kind !== 'markup') {
+    streams.set(projectId, 'project');
+  }
+  if (entry.kind === 'markup') {
+    const row = await trx.selectFrom('markups').select('stream_id').where('id', '=', entry.id).executeTakeFirst();
+    if (row) streams.set(row.stream_id, 'document');
+  } else if (entry.kind === 'issue') {
+    const rows = await trx
+      .selectFrom('issue_links')
+      .innerJoin('markups', 'markups.id', 'issue_links.markup_id')
+      .select('markups.stream_id')
+      .where('issue_links.issue_id', '=', entry.id)
+      .distinct()
+      .execute();
+    for (const row of rows) streams.set(row.stream_id, 'document');
+  }
+
+  const sorted = [...streams.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  if (sorted.length === 0) return;
+
+  for (const [id, kind] of sorted) {
+    await trx
+      .insertInto('streams')
+      .values({ id, kind, seq: '0', project_id: projectId })
+      .onConflict((oc) => oc.column('id').doNothing())
+      .execute();
+  }
+  await trx
+    .selectFrom('streams')
+    .select('id')
+    .where(
+      'id',
+      'in',
+      sorted.map(([id]) => id),
+    )
+    .orderBy('id', 'asc')
+    .forUpdate()
+    .execute();
+}
+
+/**
+ * Gives an issue the next project number, inside the caller's transaction. The project's stream row
+ * is locked first (before any item row, matching `pipeline.ts`), so two releases or concurrent writes
+ * never deadlock or take the same number; the next number is one past the highest ever given, and
+ * issues are only ever marked deleted, so a number is never reused. Like `reduceIssue` in `@nb/ops`
+ * and `packages/policy`, numbering advances the issue's revision by 1 (carrying over any approval
+ * of the previous revision), updates `record_json` with the new number/rev/versions/modifiedAt, and
+ * appends an `issue.number` event to the project stream so history and live sync stay 100% in sync.
+ */
+async function assignIssueNumber(
+  trx: Transaction<Database>,
+  input: {
+    projectId: string;
+    issueId: string;
+    actorUserId: string;
+    currentRev: number;
+    record: Record<string, unknown>;
+    originLaneId: string;
+    now: Date;
+  },
+): Promise<{ number: number; rev: number; record: Record<string, unknown> }> {
+  await trx
+    .insertInto('streams')
+    .values({ id: input.projectId, kind: 'project', seq: '0', project_id: input.projectId })
+    .onConflict((oc) => oc.column('id').doNothing())
+    .execute();
+  const updated = await trx
+    .updateTable('streams')
+    .set({ seq: sql`seq + 1`, updated_at: input.now })
+    .where('id', '=', input.projectId)
+    .returning('seq')
+    .executeTakeFirstOrThrow();
+
+  const last = await trx
+    .selectFrom('issues')
+    .select(sql<number | null>`max(number)`.as('last'))
+    .where('project_id', '=', input.projectId)
+    .executeTakeFirst();
+  const number = Number(last?.last ?? 0) + 1;
+
+  const opId = randomUUID();
+  const nextRev = input.currentRev + 1;
+  const nowMs = input.now.getTime();
+  const existingVersions = isRecord(input.record.versions) ? input.record.versions : {};
+  const existingNumberVer = isRecord(existingVersions.number) && typeof existingVersions.number.v === 'number'
+    ? existingVersions.number.v
+    : 0;
+  const nextRecord: Record<string, unknown> = {
+    ...input.record,
+    number,
+    rev: nextRev,
+    modifiedAt: nowMs,
+    versions: {
+      ...existingVersions,
+      number: { v: existingNumberVer + 1, op: opId },
+    },
+  };
+
+  await trx
+    .updateTable('issues')
+    .set({
+      number,
+      rev: nextRev,
+      approved_rev: sql`CASE WHEN approved_rev = ${input.currentRev} THEN ${nextRev} ELSE approved_rev END`,
+      record_json: sql`${JSON.stringify(nextRecord)}::jsonb`,
+      updated_at: input.now,
+    })
+    .where('id', '=', input.issueId)
+    .where('number', 'is', null)
+    .executeTakeFirstOrThrow();
+
+  const numberOp: OperationOf<'issue.number'> = {
+    opId,
+    schemaVersion: PROTOCOL_VERSION,
+    streamId: input.projectId,
+    type: 'issue.number',
+    entityId: input.issueId,
+    payload: { number },
+  };
+
+  await trx
+    .insertInto('events')
+    .values({
+      stream_id: input.projectId,
+      seq: updated.seq,
+      op_id: opId,
+      actor_id: input.actorUserId,
+      op_type: 'issue.number',
+      entity_id: input.issueId,
+      payload_json: sql`${JSON.stringify(numberOp)}::jsonb`,
+      received_at: input.now,
+      client_time: null,
+      item_kind: 'issue',
+      version_rev: nextRev,
+      lane_id: input.originLaneId,
+    })
+    .execute();
+
+  return { number, rev: nextRev, record: nextRecord };
+}
+
 /**
  * Background job that executes a release batch item-by-item in deterministic ID order.
  * Each item runs in its own atomic transaction so one blocked/conflicted item never blocks others.
@@ -1680,10 +1855,33 @@ export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseB
   }
 
   try {
-    // Process in deterministic ID order to avoid lock-order deadlocks.
-    const orderedItems = [...payload.items].sort((a, b) =>
-      `${a.kind}:${a.id}`.localeCompare(`${b.kind}:${b.id}`),
-    );
+    // Process in one fixed order, the same for every batch, so batches never wait on each other in
+    // a circle. Issues go first, oldest first, because an issue unnumbered until now takes the next
+    // number as it is released: numbers inside one bulk release follow creation time, whatever
+    // order the request listed the issues in. Everything else follows by kind and id.
+    const issueIds = payload.items.filter((item) => item.kind === 'issue').map((item) => item.id);
+    const creationRank = new Map<string, number>();
+    if (issueIds.length > 0) {
+      const created = await db
+        .selectFrom('issues')
+        .select('id')
+        .where('project_id', '=', payload.projectId)
+        .where('id', 'in', issueIds)
+        .orderBy('created_at', 'asc')
+        .orderBy('id', 'asc')
+        .execute();
+      created.forEach((row, rank) => creationRank.set(row.id, rank));
+    }
+    const orderedItems = [...payload.items].sort((a, b) => {
+      const ra = a.kind === 'issue' ? creationRank.get(a.id) : undefined;
+      const rb = b.kind === 'issue' ? creationRank.get(b.id) : undefined;
+      if (ra !== undefined && rb !== undefined) return ra - rb;
+      if (ra !== undefined) return -1;
+      if (rb !== undefined) return 1;
+      const ka = `${a.kind}:${a.id}`;
+      const kb = `${b.kind}:${b.id}`;
+      return ka < kb ? -1 : ka > kb ? 1 : 0;
+    });
 
     for (const entry of orderedItems) {
       const k = itemKey(entry.kind, entry.id);
@@ -1693,6 +1891,9 @@ export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseB
       try {
         itemResult = await db.transaction().execute(async (trx): Promise<ReleaseBatchItemResult> => {
           const now = new Date();
+          // Lock streams in ascending id order before any item row, matching `pipeline.ts`, so
+          // concurrent ops and releases cannot deadlock on (streams, issues/markups).
+          await lockReleaseStreams(trx, payload.projectId, entry);
           await lockItemRow(trx, entry.kind, entry.id);
 
           const resolved = await resolveScopeContext(trx, payload.projectId, payload.actorUserId, payload.scopeId);
@@ -1771,20 +1972,58 @@ export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseB
           const allRefs: ItemRef[] = [primaryRef, ...bundle];
           const releaseIds: string[] = [];
 
+          let numberedNow: number | null = null;
+          let releasedPrimaryRev = visible.rev;
+
           for (const ref of allRefs) {
             const refLoaded = loadedItems.get(itemKey(ref.kind, ref.id));
             if (!refLoaded) continue;
 
+            let effectiveRev = ref.rev;
+
+            // First crossing of a wall: an issue still without a number takes the next one, bumping
+            // its revision by 1 (matching `reduceIssue` and `@nb/policy`), so the version stored
+            // below, the emitted `issue.number` event, and every reader stay in step. Releases to
+            // the issue's own lane cross nothing, and an issue with a number keeps it.
+            const crossesWall = payload.targetLaneIds.some((laneId) => laneId !== refLoaded.originLaneId);
+            if (
+              ref.kind === 'issue' &&
+              refLoaded.issueNumber === null &&
+              crossesWall &&
+              ctx.process.numberingMode === 'on_first_crossing'
+            ) {
+              const prevRev = refLoaded.rev;
+              const assigned = await assignIssueNumber(trx, {
+                projectId: payload.projectId,
+                issueId: ref.id,
+                actorUserId: payload.actorUserId,
+                currentRev: prevRev,
+                record: refLoaded.record,
+                originLaneId: refLoaded.originLaneId,
+                now,
+              });
+              refLoaded.issueNumber = assigned.number;
+              refLoaded.rev = assigned.rev;
+              refLoaded.record = assigned.record;
+              if (ref.rev === prevRev) {
+                effectiveRev = assigned.rev;
+              }
+              if (ref.id === entry.id) {
+                numberedNow = assigned.number;
+                releasedPrimaryRev = effectiveRev;
+              }
+            }
+
             // Only create an item_versions snapshot from the live record when releasing the live rev.
             // When forwarding an older rev, verify the immutable snapshot already exists so newer drafts
             // can never overwrite an older revision snapshot.
-            if (ref.rev === refLoaded.rev) {
+            if (effectiveRev === refLoaded.rev) {
               await trx
                 .insertInto('item_versions')
                 .values({
                   item_kind: ref.kind,
                   item_id: ref.id,
-                  version_rev: ref.rev,
+                  version_rev: effectiveRev,
                   project_id: payload.projectId,
                   scope_id: payload.scopeId,
                   origin_lane_id: refLoaded.originLaneId,
@@ -1804,10 +2043,10 @@ export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseB
                 .select('version_rev')
                 .where('item_kind', '=', ref.kind)
                 .where('item_id', '=', ref.id)
-                .where('version_rev', '=', ref.rev)
+                .where('version_rev', '=', effectiveRev)
                 .executeTakeFirst();
               if (!existingSnapshot) {
-                throw new MissingVersionSnapshotError(ref.kind, ref.id, ref.rev);
+                throw new MissingVersionSnapshotError(ref.kind, ref.id, effectiveRev);
               }
             }
 
@@ -1817,7 +2056,7 @@ export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseB
               .values({
                 item_kind: ref.kind,
                 item_id: ref.id,
-                version_rev: ref.rev,
+                version_rev: effectiveRev,
                 lane_id: refLoaded.originLaneId,
                 kind: 'released',
                 owner_party_id: refLoaded.ownerPartyId,
@@ -1838,7 +2077,7 @@ export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseB
                 .where('released_by', '=', payload.actorUserId)
                 .where('item_kind', '=', ref.kind)
                 .where('item_id', '=', ref.id)
-                .where('version_rev', '=', ref.rev)
+                .where('version_rev', '=', effectiveRev)
                 .where('to_lane_id', '=', toLaneId)
                 .executeTakeFirst();
 
@@ -1858,7 +2097,7 @@ export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseB
                     to_lane_id: toLaneId,
                     item_kind: ref.kind,
                     item_id: ref.id,
-                    version_rev: ref.rev,
+                    version_rev: effectiveRev,
                     released_by: payload.actorUserId,
                     released_at: now,
                   })
@@ -1873,7 +2112,7 @@ export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseB
                 .values({
                   item_kind: ref.kind,
                   item_id: ref.id,
-                  version_rev: ref.rev,
+                  version_rev: effectiveRev,
                   lane_id: toLaneId,
                   kind: 'released',
                   owner_party_id: refLoaded.ownerPartyId,
@@ -1882,7 +2121,7 @@ export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseB
                 .execute();
             }
 
-            if (refLoaded.originLaneId === actorLaneId && ref.rev === refLoaded.rev) {
+            if (refLoaded.originLaneId === actorLaneId && effectiveRev === refLoaded.rev) {
               await updateItemCheckingColumns(trx, ref.kind, ref.id, { checking_state: 'released' }, now);
             }
 
@@ -1897,7 +2136,7 @@ export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseB
                 releaseId: firstNewReleaseId,
                 itemKind: ref.kind,
                 itemId: ref.id,
-                versionRev: ref.rev,
+                versionRev: effectiveRev,
                 originLaneId: refLoaded.originLaneId,
                 gateId: gate.id,
                 targetLaneIds: newTargetLaneIds,
@@ -1906,11 +2145,15 @@ export async function runReleaseBatchJob(deps: ReleaseJobDeps, payload: ReleaseB
             }
           }
 
+          const issueNumber = entry.kind === 'issue' ? (numberedNow ?? loaded.issueNumber) : undefined;
           return {
             kind: entry.kind,
             id: entry.id,
             ok: true,
-            rev: visible.rev,
+            rev: releasedPrimaryRev,
+            ...(entry.kind === 'issue'
+              ? { number: issueNumber ?? null, tempLabel: issueNumber == null ? issueTempLabel(entry.id) : null }
+              : {}),
             releaseIds,
           };
         });
@@ -2242,6 +2485,7 @@ export async function listWorkflowItems(
       id: ref.id,
       title,
       issueNumber: loaded.issueNumber,
+      tempLabel: ref.kind === 'issue' && loaded.issueNumber === null ? issueTempLabel(ref.id) : null,
       rev: vis.rev,
       originLaneId: meta.originLaneId,
       checkingState,

@@ -538,7 +538,7 @@ test('a markup has no issue until a status is set, and shows a temporary ID unti
 
   // This server gives no numbers, as when the change was made offline.
   const label = temporaryId(doc, 'm1')!;
-  assert.match(label, /^Temp [0-9A-Z]{1,4}$/);
+  assert.match(label, /^Draft-[0-9A-Z]{4}$/);
   const cells = cellsFor(doc.get('m1')!, { scaleOf: (m) => doc.scaleOf(m), sheets: {}, statuses: doc.columnSet().statuses, columns: [], idLabel: (m) => temporaryId(doc, m.id) });
   assert.equal(cells.seq!.text, label);
   assert.equal(cells.status!.text, 'Actioned');

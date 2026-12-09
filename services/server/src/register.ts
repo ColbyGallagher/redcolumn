@@ -2,7 +2,7 @@ import type { Issue, LaneStatus, MarkupRecord, Placement, Response as OpsRespons
 import { sql, type Kysely } from 'kysely';
 import type { Database } from './db.ts';
 import { loadProjectStatuses, resolveProjectAccess } from './documentAccess.ts';
-import { statusEventFromRow } from './issueRows.ts';
+import { issueTempLabel, statusEventFromRow } from './issueRows.ts';
 import { readAsUser } from './syncFeed.ts';
 
 /*
@@ -25,6 +25,8 @@ export interface ProjectRegisterEntry {
   markupId: string;
   issueId: string | null;
   issueNumber: number | null;
+  /** `Draft-XXXX` for an issue that has no number yet; `null` for a numbered issue or a markup without one. */
+  issueTempLabel: string | null;
   statusId: string;
   checked: boolean;
   documentId: string;
@@ -281,6 +283,7 @@ export function buildProjectRegister(input: RegisterBuildInput): ProjectRegister
       markupId: record.id,
       issueId: issue?.id ?? null,
       issueNumber: issue?.number ?? null,
+      issueTempLabel: issue && issue.number === null ? issueTempLabel(issue.id) : null,
       statusId,
       checked: !!issue?.checked,
       documentId: doc.id,
