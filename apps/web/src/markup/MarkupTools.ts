@@ -106,6 +106,9 @@ import {
   turnedPoints,
   TURNED_BY_POINTS,
   transformMarkup,
+  itemsFrom,
+  markerSize,
+  splitCount,
   type Affine as MarkupAffine,
   type Rect,
   type Attachment,
@@ -332,7 +335,7 @@ type Gesture =
   | { kind: 'calloutPlace'; markup: Markup; tip: Point; down: Point; placing?: boolean; cloud?: Markup }
   /** Adding a leader to an existing callout: the new arrow tip follows the pointer until clicked. */
   | { kind: 'calloutLeader'; id: string; tip: Point | null }
-  | { kind: 'handle'; id: string; index: number; point: Point; linkedIndices?: number[]; calloutSnap?: Point | null }
+  | { kind: 'handle'; id: string; index: number; point: Point; linkedIndices?: number[]; calloutSnap?: Point | null; pick?: 'set' | 'toggle' | 'range' }
   /** Alt-dragging a segment's midpoint knob of a measurement: the segment curves through the pointer. */
   | { kind: 'bend'; id: string; segment: number; bulge: number; hole?: number }
   /** Dragging a middle segment of an elbow connector across (to `to`, a y or an x), as Visio's segment handles do. */
@@ -458,6 +461,8 @@ export interface ToolsState {
   sketch: SketchState | null;
   /** The cells selected in the one selected table, if any. */
   tableCells: TableSelection | null;
+  /** The items (0-based, in click order) picked in the one selected count, for Split Count by Selected. */
+  countItems: { id: string; indices: readonly number[] } | null;
   /** A CAD Modify tool (Trim, Fillet, Mirror...): the points picked so far, and why the last click did nothing. */
   cad: { picks: number; error: string | null } | null;
   /** The shape the Flowchart Shape tool draws (Diagram tab). */
@@ -672,7 +677,7 @@ export class MarkupTools implements ViewerOverlay {
   private viewListeners = new Set<() => void>();
   /** Markup layers drawn faintly (the Layers Dial in Fade mode). */
   private fadedLayers: ReadonlySet<string> = new Set();
-  private state: ToolsState = { tool: 'select', selected: new Set(), styles: loadToolStyles(), snap: settings.get().snapToGeometry, measuring: false, arc: 'off', showLinks: settings.get().showHyperlinks, preset: null, toolFields: {}, painterSource: null, fillAs: 'area', pickAs: 'line', pickMode: 'single', sketch: null, tableCells: null, cad: null, flowShape: 'process', connectorRoute: 'elbow', textSelection: null, activeLayer: null };
+  private state: ToolsState = { tool: 'select', selected: new Set(), styles: loadToolStyles(), snap: settings.get().snapToGeometry, measuring: false, arc: 'off', showLinks: settings.get().showHyperlinks, preset: null, toolFields: {}, painterSource: null, fillAs: 'area', pickAs: 'line', pickMode: 'single', sketch: null, tableCells: null, countItems: null, cad: null, flowShape: 'process', connectorRoute: 'elbow', textSelection: null, activeLayer: null };
   /** Pick Line hover candidate and active Tab-cycle index. */
   private vectorPick: { pageIndex: number; at: Point; result: VectorPickResult; index: number } | null = null;
   /** Last pointer position while Pick Line is waiting for a page's snap index to load. */
@@ -794,6 +799,9 @@ export class MarkupTools implements ViewerOverlay {
     // Cells stay selected only while their table is the one thing selected.
     const cells = this.state.tableCells;
     if (cells && (this.state.selected.size !== 1 || !this.state.selected.has(cells.id) || this.state.tool !== 'select')) this.state = { ...this.state, tableCells: null };
+    // Picked items stay only while their count is the one thing selected, in Select mode.
+    const items = this.state.countItems;
+    if (items && (this.state.selected.size !== 1 || !this.state.selected.has(items.id) || this.state.tool !== 'select')) this.state = { ...this.state, countItems: null };
     for (const l of this.listeners) l();
     this.viewer.invalidate();
   }
@@ -1256,6 +1264,96 @@ export class MarkupTools implements ViewerOverlay {
     const mates = store.all().filter((x) => x.groupId === m.groupId && x.pageIndex === m.pageIndex);
     if (mates.length < 2 || isCloudPlus(mates)) return null;
     return { ids: mates.map((x) => x.id), frame: groupFrame(mates.map((x) => this.previewOf(x)), this.groupAngle(m.groupId, mates)) };
+  }
+
+  /** The picked items of a count (0-based), still inside it. */
+  countItemsOf(id: string): number[] {
+    const picked = this.state.countItems;
+    const n = this.store?.get(id)?.points.length ?? 0;
+    return picked?.id === id ? picked.indices.filter((i) => i < n) : [];
+  }
+
+  /** The item of count `id` under `at` (0-based), or -1. */
+  countItemAt(id: string, at: Point): number {
+    const m = this.store?.get(id);
+    if (m?.type !== 'count') return -1;
+    const tol = this.hitPx / this.viewer.zoomFor(m.pageIndex);
+    return m.points.findIndex(([x, y]) => Math.abs(x - at[0]) <= tol && Math.abs(y - at[1]) <= tol);
+  }
+
+  /** Picks an item of a count: just it, toggled in or out of the picked ones, or everything from the last picked to it. */
+  pickCountItem(id: string, index: number, how: 'set' | 'toggle' | 'range' = 'set') {
+    const m = this.store?.get(id);
+    if (m?.type !== 'count' || index < 0 || index >= m.points.length) return;
+    const now = this.countItemsOf(id);
+    let next: number[];
+    if (how === 'toggle') next = now.includes(index) ? now.filter((i) => i !== index) : [...now, index];
+    else if (how === 'range' && now.length) {
+      const [a, b] = [Math.min(now.at(-1)!, index), Math.max(now.at(-1)!, index)];
+      next = [...new Set([...now, ...Array.from({ length: b - a + 1 }, (_, i) => a + i)])];
+    } else next = [index];
+    this.setState({ countItems: next.length ? { id, indices: next.sort((x, y) => x - y) } : null });
+  }
+
+  /** Whether the count may be split here: one the user can edit. */
+  canSplitCount(id: string): boolean {
+    const m = this.store?.get(id);
+    return m?.type === 'count' && !this.store!.readOnly && !this.frozen(m);
+  }
+
+  /** Split Count from Here: item `index` and the ones after it become a new count; the earlier ones stay. */
+  splitCountFrom(id: string, index: number): boolean {
+    const m = this.store?.get(id);
+    return !!m && this.splitCountItems(id, itemsFrom(m, index));
+  }
+
+  /** Split Count by Selected: the picked items become a new count; the rest stay. */
+  splitCountBySelected(id: string): boolean {
+    return this.splitCountItems(id, this.countItemsOf(id));
+  }
+
+  private splitCountItems(id: string, indices: readonly number[]): boolean {
+    const store = this.store;
+    const m = store?.get(id);
+    if (!store || !m || !this.canSplitCount(id)) return false;
+    const now = Date.now();
+    const split = splitCount(m, indices, crypto.randomUUID(), now);
+    if (!split) return false;
+    store.checkpoint();
+    store.batch(() => {
+      store.update(id, { points: split.keep, modifiedAt: now });
+      store.add({ ...split.moved, status: 'none', author: this.options.author() });
+    });
+    this.select([split.moved.id]);
+    return true;
+  }
+
+  /** The 1, 2, 3... beside each item of a selected count, and a ring on the picked ones. */
+  private drawCountNumbers(ctx: CanvasRenderingContext2D, m: Markup, zoom: number) {
+    const px = 1 / zoom;
+    const r = markerSize(m);
+    const picked = new Set(this.state.selected.has(m.id) ? this.countItemsOf(m.id) : []);
+    ctx.save();
+    ctx.font = `600 ${11 * px}px sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'bottom';
+    ctx.lineJoin = 'round';
+    m.points.forEach(([x, y], i) => {
+      if (picked.has(i)) {
+        ctx.beginPath();
+        ctx.arc(x, y, r + 3 * px, 0, Math.PI * 2);
+        ctx.strokeStyle = '#2563eb';
+        ctx.lineWidth = 2 * px;
+        ctx.stroke();
+      }
+      const label = String(i + 1);
+      ctx.lineWidth = 3 * px;
+      ctx.strokeStyle = '#ffffff';
+      ctx.strokeText(label, x + r, y - r);
+      ctx.fillStyle = picked.has(i) ? '#2563eb' : '#111827';
+      ctx.fillText(label, x + r, y - r);
+    });
+    ctx.restore();
   }
 
   /**
@@ -2766,6 +2864,7 @@ export class MarkupTools implements ViewerOverlay {
         if (editable.has(m.id) && this.reroutable(m)) this.drawSegmentHandles(ctx, shown, zoom);
         if (this.state.tableCells?.id === m.id) this.drawTableCells(ctx, shown, this.state.tableCells, zoom);
       }
+      if (m.type === 'count' && this.state.tool === 'select' && (this.state.selected.has(m.id) || settings.get().showCountNumbers === 'always')) this.drawCountNumbers(ctx, shown, zoom);
     }
     const drag = this.gesture;
     if (drag?.kind === 'move' && drag.copy && (drag.dx || drag.dy)) {
@@ -3847,7 +3946,9 @@ export class MarkupTools implements ViewerOverlay {
         }
         const linkedIndices =
           m.type === 'callout' && isCalloutKnee(index) && !e.altKey ? calloutStackedKnees(m.points, index, Math.max(0.5, 2 / zoom)) : undefined;
-        this.setGesture({ kind: 'handle', id: m.id, index, point: p, ...(linkedIndices && linkedIndices.length > 1 ? { linkedIndices } : {}) });
+        // A press on a counted item that does not move it picks the item (Ctrl toggles it, Shift extends to it).
+        const pick = m.type === 'count' ? (e.ctrlKey || e.metaKey ? 'toggle' : e.shiftKey ? 'range' : 'set') : undefined;
+        this.setGesture({ kind: 'handle', id: m.id, index, point: p, ...(pick ? { pick } : {}), ...(linkedIndices && linkedIndices.length > 1 ? { linkedIndices } : {}) });
         return true;
       }
       // Shift-click on a measurement's segment adds a vertex there (a curved segment splits into two arcs of the same curve).
@@ -4430,7 +4531,10 @@ export class MarkupTools implements ViewerOverlay {
       }
     } else if (g.kind === 'handle') {
       const m = this.store.get(g.id);
-      if (m?.type === 'connector') {
+      const from = m?.points[g.index];
+      if (m && g.pick && from && Math.hypot(g.point[0] - from[0], g.point[1] - from[1]) * this.viewer.zoomFor(m.pageIndex) < 3) {
+        this.pickCountItem(m.id, g.index, g.pick);
+      } else if (m?.type === 'connector') {
         const next = this.connectorEndMoved(m, g.index, g.point);
         this.store.update(g.id, { points: next.points, connect: next.connect });
       } else if (m) {
