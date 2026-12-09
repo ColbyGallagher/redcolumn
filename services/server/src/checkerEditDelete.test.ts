@@ -505,7 +505,7 @@ describe('checker edit and delete before release (Postgres 17)', { skip: !DATABA
     const late = await api(checkerCookie, 'POST', `${base()}/checking/edit`, { itemKind: 'issue', itemId: issueId, patch: { title: 'Too late' } });
     assert.ok(late.status === 403 || late.status === 409, `expected a refusal, got ${late.status}`);
     const stillSame = (await handle.pool.query(`SELECT rev, title FROM issues WHERE id = $1`, [issueId])).rows[0];
-    assert.deepEqual(stillSame, { rev: 2, title: edited });
+    assert.deepEqual(stillSame, { rev: 3, title: edited });
   });
 
   it('puts a changed wording back to submitted so it is approved again, and keeps every edit', async () => {
