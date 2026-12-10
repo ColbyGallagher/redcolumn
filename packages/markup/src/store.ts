@@ -891,7 +891,7 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
         const n = to(m.pageIndex);
         if (n === null) this.map.delete(id);
         else {
-          const moved: Markup = { ...m, pageIndex: n, ...mapGeometry(m, (p) => turn(m.pageIndex, p)) };
+          const moved: Markup = turnedWithPage({ ...m, pageIndex: n, ...mapGeometry(m, (p) => turn(m.pageIndex, p)) }, m, plan.turns[m.pageIndex] ?? 0);
           const next: Markup = m.ai ? remapAiOrigin(moved, m.pageIndex, to, turn, turnRect) : moved;
           // Hyperlinks to a page follow it; one whose target page was deleted loses its action.
           if (m.link?.kind === 'page') {
@@ -1605,6 +1605,24 @@ function mapManualStitch(s: StoredManualStitch, to: (page: number) => number | n
     if (n !== null) regions[n] = pts.map((p) => map(Number(k), p));
   }
   return { lines, regions };
+}
+
+/**
+ * Pictures and count markers turn with their page, as the page's other viewers show their
+ * annotations: moving their points alone would leave them upright. `moved` has its points already
+ * turned; `was` is the markup before.
+ */
+function turnedWithPage(moved: Markup, was: Markup, quarterTurns: number): Markup {
+  if (!quarterTurns) return moved;
+  const turned = (degrees = 0) => (degrees + quarterTurns * 90) % 360 || undefined;
+  if (was.type === 'count') return { ...moved, markerRotation: turned(was.markerRotation) };
+  if (was.type !== 'image' || moved.points.length !== 2) return moved;
+  // The box keeps its own width and height about its new middle; its rotation carries the turn.
+  const [a, b] = was.points as [Point, Point];
+  const [p, q] = moved.points as [Point, Point];
+  const [cx, cy] = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+  const [hw, hh] = [Math.abs(b[0] - a[0]) / 2, Math.abs(b[1] - a[1]) / 2];
+  return { ...moved, points: [[cx - hw, cy - hh], [cx + hw, cy + hh]], rotation: turned(was.rotation) };
 }
 
 function withoutLink(m: Markup): Markup {
