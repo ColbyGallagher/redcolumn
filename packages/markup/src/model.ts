@@ -1,4 +1,4 @@
-import { effectiveKind, expandArcs, isMeasureKind, type ManualQuantity, type MeasureKind, type MeasureProps, type Slope } from '@nb/measure';
+import { effectiveKind, expandArcs, isMeasureKind, type ManualQuantity, type MeasureKind, type MeasureProps, type Scale, type Slope } from '@nb/measure';
 import { arcPoints } from './arc.ts';
 import { TYPE_INFO } from './types.ts';
 import type { StampContent } from './stamp';
@@ -433,6 +433,11 @@ export interface Markup {
   holeBulges?: (number[] | null)[];
   /** Measurements: depth or height in meters (volume for areas, wall area for lengths). */
   depth?: number;
+  /**
+   * An imported measurement's own scale, where the page's would read differently: it applies while
+   * the page has no scale, or has this one in other units (see `scaleOfMarkup`).
+   */
+  measureScale?: Scale;
   /** Measurements: the document assembly (see `Assembly`) whose quantities it stands for. */
   assemblyId?: string;
   /** Measurements: per assembly item id, a quantity (before waste) set by hand instead of the item's formula. */
@@ -758,6 +763,11 @@ const directionOf = ([x, y]: [number, number]) => Math.round((Math.atan2(y, x) *
 /** The markup's points and cutouts passed through `f` (a move, flip or rotation). */
 export function mapGeometry(m: Geometry, f: (p: Point) => Point): Geometry {
   return m.holes ? { points: m.points.map(f), holes: m.holes.map((h) => h.map(f)) } : { points: m.points.map(f) };
+}
+
+/** How many segments a measurement's path has: an area's or volume's closes back to its start. */
+export function segmentCount(m: Pick<Markup, 'type' | 'points'>): number {
+  return m.type === 'area' || m.type === 'volume' ? m.points.length : m.points.length - 1;
 }
 
 /** What a markup's measurement depends on besides its points. */
