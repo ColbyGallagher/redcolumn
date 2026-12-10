@@ -4,6 +4,7 @@ import { exportWithAnnotations, type ExportOptions } from '@nb/markup/export';
 import type { OpsState } from '@nb/ops';
 import { projectMarkups } from '@nb/sync';
 import { defaultFetch, getRevisionFile, type FetchLike, type RevisionTarget } from './documentsApi.ts';
+import { exportableMarkups } from './exportableMarkups.ts';
 import { projectStatusDefs } from './projectRegister.ts';
 import { getRevisionSnapshot, type AudienceQueryOptions } from './registerApi.ts';
 
@@ -65,8 +66,7 @@ export function scrubOpsStateForPdfExport(state: OpsState): OpsState {
  * position on it nobody has confirmed. A PDF annotation cannot say it is only a suggestion.
  */
 export function confirmedMarkups(markups: readonly Markup[], doc: { unconfirmedPlacements(): ReadonlySet<string> }): Markup[] {
-  const unconfirmed = doc.unconfirmedPlacements();
-  return markups.filter((m) => !unconfirmed.has(m.id));
+  return exportableMarkups(doc, [...markups]);
 }
 
 export interface AnnotatedPdfProjection {

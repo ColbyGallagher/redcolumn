@@ -334,6 +334,15 @@ async function savedRectangles(page: Page): Promise<number> {
   return Array.from({ length: annots?.size() ?? 0 }, (_, i) => annots!.lookup(i, PDFDict)).filter((a) => a.get(PDFName.of('Subtype')) === PDFName.of('Square')).length;
 }
 
+/** How many rectangles File > Export > Markups as XFDF writes for the open revision. */
+async function exportedXfdfRectangles(page: Page): Promise<number> {
+  await page.evaluate(() => Reflect.deleteProperty(window, 'showSaveFilePicker'));
+  const download = page.waitForEvent('download');
+  await page.evaluate(() => window.__nb.commands().get('file.exportXfdf')!.run());
+  const xml = await readFile(await (await download).path(), 'utf8');
+  return xml.match(/<square /g)?.length ?? 0;
+}
+
 /** A small plan with enough on it to line two issues up, drawn `dx`, `dy` points from where the first has it. */
 async function planPdf(note: string, dx: number, dy: number, withOffice = true): Promise<Buffer> {
   const pdf = await PDFDocument.create();
@@ -428,8 +437,9 @@ test('open comments are carried to a new revision: one suggested and confirmed, 
   expect(Math.abs(moved!.points[0]![0] - original!.points[0]![0] - 18)).toBeLessThan(2);
   expect(Math.abs(moved!.points[0]![1] - original!.points[0]![1] - 12)).toBeLessThan(2);
   await ada.screenshot({ path: info.outputPath('carry-on-drawing.png') });
-  // It is only a suggestion, so a saved copy does not have it.
+  // It is only a suggestion, so neither a saved copy nor an XFDF export has it.
   expect(await savedRectangles(ada)).toBe(0);
+  expect(await exportedXfdfRectangles(ada)).toBe(0);
 
   /** Back to the project view, with the revision's open comments showing. */
   const reopenPanel = async () => {
@@ -472,6 +482,7 @@ test('open comments are carried to a new revision: one suggested and confirmed, 
   await carried.getByRole('list', { name: 'Confirmed' }).getByRole('button', { name: 'Show: Lobby opening' }).click();
   await expect.poll(async () => (await markups(ada)).length).toBe(2);
   expect(await savedRectangles(ada)).toBe(2);
+  expect(await exportedXfdfRectangles(ada)).toBe(2);
 
   // A mistaken confirmation is taken back with "Not here": the comment is listed again, and kept.
   await reopenPanel();
