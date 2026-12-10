@@ -47,8 +47,12 @@ export interface ProjectRegisterEntry {
   documentNumber: string;
   documentTitle: string;
   discipline: string | null;
+  /** The newest revision the markup is placed on, where the page and sheet below are. */
   revisionId: string;
   revisionLabel: string;
+  /** The revision of the markup's original placement: where the comment was raised. */
+  revisionRaisedOnId: string;
+  revisionRaisedOnLabel: string;
   pageIndex: number;
   sheetNumber: string;
   markupType: string;
@@ -66,6 +70,13 @@ export interface ProjectRegisterEntry {
   closedById: string | null;
   closedByName: string | null;
   closedAt: number | null;
+  /**
+   * The revision named by the closing status event shown in `closedBy`/`closedAt`: the one the
+   * person closing it was checking. Null while open, or when that event records no revision (data
+   * imported or written before revisions were recorded) or names a revision the reader cannot see.
+   */
+  revisionCheckedId: string | null;
+  revisionCheckedLabel: string | null;
 }
 
 export interface ProjectRegisterDocument {
@@ -124,6 +135,12 @@ export interface RegisterBuildInput {
   names: ReadonlyMap<string, string>;
   markups: readonly { documentId: string; record: MarkupRecord }[];
   placements: readonly Placement[];
+  /**
+   * More placements, earlier versions and soft-deleted ones included, used only to find the revision
+   * each markup was raised on, so deleting its original placement does not move it. Never listed or
+   * shown. Every one must be a version the register's reader may see.
+   */
+  raisedOnPlacements?: readonly Placement[];
   issues: readonly Issue[];
   issueLinks: readonly { issueId: string; markupId: string }[];
   laneStatuses: ReadonlyMap<string, LaneStatus>;
@@ -199,6 +216,20 @@ export function buildProjectRegister(input: RegisterBuildInput): ProjectRegister
         pageIndex: pageInfo.pageIndex,
         sheetNumber: pageInfo.sheetNumber,
       });
+    }
+  }
+
+  // Where each markup was raised: its original placement, else its placement on the oldest revision.
+  // Placing a comment on a newer revision, or deleting a placement, never changes this, so issued
+  // registers stay accurate.
+  const raisedOnByMarkup = new Map<string, { revision: RegisterBuildRevision; original: boolean }>();
+  for (const placement of [...input.placements, ...(input.raisedOnPlacements ?? [])]) {
+    const rev = revById.get(placement.revisionId);
+    if (!rev) continue;
+    const original = placement.method === 'original';
+    const prev = raisedOnByMarkup.get(placement.markupId);
+    if (!prev || (original && !prev.original) || (original === prev.original && rev.order < prev.revision.order)) {
+      raisedOnByMarkup.set(placement.markupId, { revision: rev, original });
     }
   }
 
@@ -302,6 +333,7 @@ export function buildProjectRegister(input: RegisterBuildInput): ProjectRegister
     let closedById: string | null = null;
     let closedByName: string | null = null;
     let closedAt: number | null = null;
+    let revisionChecked: RegisterBuildRevision | null = null;
     if (issue && statusDef?.category === 'closed') {
       const evs = issueEvents;
       let closeEvent: StatusEvent | undefined = laneStatus?.eventId
@@ -319,6 +351,8 @@ export function buildProjectRegister(input: RegisterBuildInput): ProjectRegister
         closedById = closeEvent.actor.userId;
         closedByName = resolveName(input.names, closeEvent.actor.userId);
         closedAt = closeEvent.at;
+        // Only from the event shown, which the reader may see; never from one they may not.
+        revisionChecked = (closeEvent.revisionSeenId && revById.get(closeEvent.revisionSeenId)) || null;
       }
     }
 
@@ -339,6 +373,8 @@ export function buildProjectRegister(input: RegisterBuildInput): ProjectRegister
       discipline: doc.discipline,
       revisionId: placed.revision.id,
       revisionLabel: placed.revision.label,
+      revisionRaisedOnId: (raisedOnByMarkup.get(record.id)?.revision ?? placed.revision).id,
+      revisionRaisedOnLabel: (raisedOnByMarkup.get(record.id)?.revision ?? placed.revision).label,
       pageIndex: placed.pageIndex,
       sheetNumber: placed.sheetNumber,
       markupType: record.type,
@@ -356,6 +392,8 @@ export function buildProjectRegister(input: RegisterBuildInput): ProjectRegister
       closedById,
       closedByName,
       closedAt,
+      revisionCheckedId: revisionChecked?.id ?? null,
+      revisionCheckedLabel: revisionChecked?.label ?? null,
     });
   }
 
@@ -472,6 +510,18 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
             .where('deleted', '=', false)
             .execute()
         : [];
+      // Every placement version the reader may see, only for where each markup was raised: that must
+      // not move when the original placement is deleted. `placements` cannot say, since its rows are
+      // readable only at their current rev, and a deletion is a rev no other lane is ever sent.
+      const placementVersionRows = visibleMarkupIds.length
+        ? await trx
+            .selectFrom('item_versions')
+            .select('record_json')
+            .where('project_id', '=', projectId)
+            .where('item_kind', '=', 'placement')
+            .where(sql<boolean>`record_json->>'markupId' = ANY(${visibleMarkupIds}::text[])`)
+            .execute()
+        : [];
 
       const linkRows = visibleMarkupIds.length
         ? await trx
@@ -552,6 +602,7 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
         pageRows,
         markupRows,
         placementRows,
+        placementVersionRows,
         linkRows,
         issueRows,
         laneRows,
@@ -637,6 +688,7 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
     names,
     markups,
     placements: raw.placementRows.map((r) => r.record_json as Placement),
+    raisedOnPlacements: raw.placementVersionRows.map((r) => r.record_json as Placement),
     issues,
     issueLinks: raw.linkRows.map((l) => ({ issueId: l.issue_id, markupId: l.markup_id })),
     laneStatuses,

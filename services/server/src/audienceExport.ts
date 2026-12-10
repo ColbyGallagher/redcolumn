@@ -79,6 +79,11 @@ export interface AudienceFilterInput {
   statuses: readonly StatusDef[];
   markups: readonly { documentId: string; originLaneId: string | null; rev: number; record: MarkupRecord }[];
   placements: readonly { originLaneId: string | null; rev: number; record: Placement }[];
+  /**
+   * Caller-visible placement versions, those of soft-deleted placements included, used only to find
+   * the revision a markup was raised on. They never reach `placements` in the output.
+   */
+  placementVersions?: readonly { originLaneId: string | null; rev: number; record: Placement }[];
   issues: readonly { originLaneId: string; rev: number; record: Issue }[];
   issueLinks: readonly { issueId: string; markupId: string }[];
   callerLaneStatuses: ReadonlyMap<string, LaneStatus>;
@@ -97,6 +102,11 @@ export interface AudienceFilterInput {
 export interface AudienceFilterOutput {
   markups: { documentId: string; record: MarkupRecord }[];
   placements: Placement[];
+  /**
+   * The placement versions the audience may see, used only to find the revision a markup was raised
+   * on. One the audience was never shown is left out.
+   */
+  raisedOnPlacements: Placement[];
   issues: Issue[];
   issueLinks: { issueId: string; markupId: string }[];
   laneStatuses: Map<string, LaneStatus>;
@@ -274,6 +284,38 @@ export function filterReviewDataForAudience(input: AudienceFilterInput): Audienc
     placements.push(projected);
   }
 
+  // 2b. Placement versions the audience may see, only for where a markup was raised: each one
+  // released to it, plus the one it would be shown of each placement (which covers its own).
+  const raisedOnPlacements: Placement[] = [];
+  const releasedVersions = new Set(
+    input.releases
+      .filter((r) => r.itemKind === 'placement' && r.toLaneId === audienceLaneId)
+      .map((r) => versionKey('placement', r.itemId, r.versionRev)),
+  );
+  const latestVersions = new Map<string, { originLaneId: string | null; rev: number; record: Placement }>();
+  for (const p of input.placementVersions ?? []) {
+    if (!includedMarkupIds.has(p.record.markupId)) continue;
+    if (releasedVersions.has(versionKey('placement', p.record.id, p.rev))) raisedOnPlacements.push(structuredClone(p.record));
+    const latest = latestVersions.get(p.record.id);
+    if (!latest || p.rev > latest.rev) latestVersions.set(p.record.id, p);
+  }
+  for (const p of latestVersions.values()) {
+    const rev = resolveAudienceVisibleRev(
+      'placement',
+      p.record.id,
+      p.originLaneId,
+      p.rev,
+      callerLaneId,
+      audienceLaneId,
+      maxReleasedToAudience,
+      maxReleasedToCaller,
+      audienceAccessMaxRev,
+    );
+    if (rev === null) continue;
+    const projected = projectRecordAtRev('placement', p.record.id, p.rev, p.record, rev, itemVersions);
+    if (projected) raisedOnPlacements.push(projected);
+  }
+
   // 3. Issues
   const issues: Issue[] = [];
   const includedIssueIds = new Set<string>();
@@ -417,6 +459,7 @@ export function filterReviewDataForAudience(input: AudienceFilterInput): Audienc
   return {
     markups,
     placements,
+    raisedOnPlacements,
     issues,
     issueLinks,
     laneStatuses,
@@ -456,6 +499,8 @@ interface LoadedCallerProjectData {
   pageRows: { id: string; revision_id: string; position: number; sheet_number: string | null }[];
   markups: { documentId: string; originLaneId: string | null; rev: number; record: MarkupRecord }[];
   placements: { originLaneId: string | null; rev: number; record: Placement }[];
+  /** Every visible placement version of visible markups, used only for the revision a markup was raised on. */
+  placementVersions: { originLaneId: string | null; rev: number; record: Placement }[];
   issues: { originLaneId: string; rev: number; record: Issue }[];
   issueLinks: { issueId: string; markupId: string }[];
   callerLaneStatuses: Map<string, LaneStatus>;
@@ -574,6 +619,17 @@ async function loadCallerProjectReviewData(
             .where('deleted', '=', false)
             .execute()
         : [];
+      // Every placement version the caller may see, only for where each markup was raised (see
+      // `readProjectRegister`). The audience filter then drops those the audience may not see.
+      const placementVersionRows = visibleMarkupIds.length
+        ? await trx
+            .selectFrom('item_versions')
+            .select(['item_id', 'version_rev', 'origin_lane_id', 'record_json'])
+            .where('project_id', '=', projectId)
+            .where('item_kind', '=', 'placement')
+            .where(sql<boolean>`record_json->>'markupId' = ANY(${visibleMarkupIds}::text[])`)
+            .execute()
+        : [];
 
       const linkRows = visibleMarkupIds.length
         ? await trx
@@ -631,6 +687,7 @@ async function loadCallerProjectReviewData(
         ...new Set([
           ...visibleMarkupIds,
           ...placementRows.map((p) => p.id),
+          ...placementVersionRows.map((p) => p.item_id),
           ...visibleIssueIds,
           ...statusEventRows.map((e) => e.id),
           ...responseRows.map((r) => r.id),
@@ -673,6 +730,7 @@ async function loadCallerProjectReviewData(
         pageRows,
         markupRows,
         placementRows,
+        placementVersionRows,
         linkRows,
         issueRows,
         laneRows,
@@ -730,6 +788,11 @@ async function loadCallerProjectReviewData(
       rev: r.rev,
       record: withoutPlacementApproval(r.record_json as Placement),
     })),
+    placementVersions: raw.placementVersionRows.map((r) => ({
+      originLaneId: r.origin_lane_id,
+      rev: r.version_rev,
+      record: r.record_json as Placement,
+    })),
     issues: raw.issueRows.map((r) => ({
       originLaneId: r.origin_lane_id,
       rev: r.rev,
@@ -777,6 +840,7 @@ export async function readAudienceProjectRegister(
     statuses: loaded.statuses,
     markups: loaded.markups,
     placements: loaded.placements,
+    placementVersions: loaded.placementVersions,
     issues: loaded.issues,
     issueLinks: loaded.issueLinks,
     callerLaneStatuses: loaded.callerLaneStatuses,
@@ -828,6 +892,7 @@ export async function readAudienceProjectRegister(
     names,
     markups: filtered.markups,
     placements: filtered.placements,
+    raisedOnPlacements: filtered.raisedOnPlacements,
     issues: filtered.issues,
     issueLinks: filtered.issueLinks,
     laneStatuses: filtered.laneStatuses,

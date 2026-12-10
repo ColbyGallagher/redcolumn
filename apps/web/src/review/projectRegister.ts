@@ -57,6 +57,16 @@ export function projectStatusDefs(statuses: readonly StatusDef[]): MarkupStatusD
   ];
 }
 
+/** The revision a register entry was raised on, falling back to its newest one for an older server. */
+export function revisionRaisedOn(entry: Pick<ProjectRegisterEntry, 'revisionLabel' | 'revisionRaisedOnLabel'>): string {
+  return entry.revisionRaisedOnLabel ?? entry.revisionLabel;
+}
+
+/** The revision recorded as checked when the entry was closed; empty when open or not recorded. */
+export function revisionChecked(entry: Pick<ProjectRegisterEntry, 'revisionCheckedLabel'>): string {
+  return entry.revisionCheckedLabel ?? '';
+}
+
 /** Primary comment text for a register entry: comment, else text content. */
 export function entryBodyText(entry: Pick<ProjectRegisterEntry, 'comment' | 'text'>): string {
   return (entry.comment || entry.text || '').trim();
@@ -166,6 +176,7 @@ export const PROJECT_REGISTER_EXTRA_COLUMNS: readonly ListColumn[] = [
   { key: 'responses', label: 'Responses', defaultWidth: 200 },
   { key: 'closedBy', label: 'Closed by', defaultWidth: 110 },
   { key: 'closedAt', label: 'Date closed', defaultWidth: 120 },
+  { key: 'revisionChecked', label: 'Revision checked', defaultWidth: 80 },
 ];
 
 export function projectRegisterColumns(): ListColumn[] {
@@ -191,6 +202,7 @@ export function projectStarterTemplate(id: string, statuses: readonly MarkupStat
         col('Item No', 'seq', 9),
         col('Document', 'document', 28),
         col('Rev', 'revision', 8),
+        col(msg('Revision raised on'), 'raisedRev', 10),
         col('Sheet', 'sheet', 14),
         col('Subject', 'subject', 18),
         col('Comment', 'comment', 48),
@@ -203,6 +215,7 @@ export function projectStarterTemplate(id: string, statuses: readonly MarkupStat
         { header: 'Reviewer Close-out', field: { kind: 'reply', index: 2 }, width: 38 },
         col('Closed by', 'closedBy', 16),
         col('Date closed', 'closedAt', 18),
+        col(msg('Revision checked'), 'revisionChecked', 10),
       ],
       statuses: [],
       protection: 'protected',
@@ -284,7 +297,7 @@ export function entryToListRowData(entry: ProjectRegisterEntry, statuses: readon
     created: cell(isoDate(entry.createdAt)),
     status: cell(statusText),
     checked: cell(entry.checked ? '✓' : '', entry.checked ? 1 : 0),
-    raisedRev: cell(entry.revisionLabel),
+    raisedRev: cell(revisionRaisedOn(entry)),
     comment: cell(body),
     type: cell(MARKUP_LABELS[entry.markupType as MarkupType] ?? entry.markupType),
     color: cell(entry.color),
@@ -295,6 +308,7 @@ export function entryToListRowData(entry: ProjectRegisterEntry, statuses: readon
     responses: cell(responsesSummary(entry)),
     closedBy: cell(entry.closedByName ?? ''),
     closedAt: cell(isoDate(entry.closedAt)),
+    revisionChecked: cell(revisionChecked(entry)),
   };
 
   return { markup, cells };
@@ -367,14 +381,16 @@ export async function exportProjectRegisterPdf(
     { label: '#', width: 34, align: 'right' },
     { label: 'Document', width: 110 },
     { label: 'Rev', width: 36 },
+    { label: msg('Rev raised'), width: 40 },
     { label: 'Sheet', width: 58 },
     { label: 'Subject', width: 82 },
-    { label: 'Comment', width: 200 },
+    { label: 'Comment', width: 180 },
     { label: 'Author', width: 74 },
     { label: 'Raised', width: 60 },
     { label: 'Status', width: 68 },
-    { label: 'Responses', width: 130 },
+    { label: 'Responses', width: 110 },
     { label: 'Closed', width: 78 },
+    { label: msg('Rev checked'), width: 40 },
   ];
 
   const rows: SummaryRow[] = entries.map((entry) => {
@@ -389,6 +405,7 @@ export async function exportProjectRegisterPdf(
         registerIssueLabel(entry, 'plain'),
         docLabel(entry),
         entry.revisionLabel,
+        revisionRaisedOn(entry),
         entry.sheetNumber || `p. ${entry.pageIndex + 1}`,
         entry.subject,
         entryBodyText(entry),
@@ -397,6 +414,7 @@ export async function exportProjectRegisterPdf(
         statusCell,
         responsesSummary(entry),
         closedCell,
+        revisionChecked(entry),
       ],
     };
   });

@@ -9,7 +9,7 @@ import { loadConfig } from './config.ts';
 import { createDb, createPool, type DbHandle } from './db.ts';
 import { createLogger } from './logger.ts';
 import { runMigrations } from './migrate.ts';
-import type { ProjectRegisterData } from './register.ts';
+import { buildProjectRegister, type ProjectRegisterData } from './register.ts';
 import type { ReleaseBatchView } from './releaseStore.ts';
 import { ensureReaderRole } from './syncFeed.ts';
 
@@ -241,6 +241,238 @@ describe('filterReviewDataForAudience pure unit tests', () => {
     });
 
     assert.equal(filtered.issues.length, 0);
+  });
+
+  it('uses a removed placement for revision raised on only when the audience was shown it', () => {
+    const actor = { userId: 'u-a', partyId: null, groupId: null };
+    const base = { owner: actor, createdAt: 1000, modifiedAt: 1000, versions: {}, createdBy: 'u-a', clientTime: null };
+    const markup: MarkupRecord = { ...base, id: 'm-1', rev: 1, scopeId: 'scope-1', type: 'cloud', content: { comment: 'Door swing', style: { stroke: '#dc2626', fill: 'none', width: 2, opacity: 1 } }, deleted: false };
+    const placement = (id: string, revisionId: string, method: Placement['method'], deleted: boolean): Placement => ({
+      ...base,
+      id,
+      rev: deleted ? 2 : 1,
+      markupId: 'm-1',
+      revisionId,
+      pageId: `pg-${revisionId}`,
+      geometry: { points: [[0, 0], [10, 10]] },
+      method,
+      state: 'confirmed',
+      confidence: 1,
+      deleted,
+    });
+    const release = (itemKind: AudienceReleaseRow['itemKind'], itemId: string): AudienceReleaseRow => ({
+      id: `rel-${itemId}`,
+      itemKind,
+      itemId,
+      versionRev: 1,
+      fromLaneId: 'lane-a',
+      toLaneId: 'lane-b',
+      releasedAt: 1500,
+    });
+    // Lane A raised the comment on revision 1, carried it to revision 2, then removed the first placement.
+    const filter = (releases: AudienceReleaseRow[]) =>
+      filterReviewDataForAudience({
+        callerLaneId: 'lane-a',
+        audienceLaneId: 'lane-b',
+        statuses: TEST_STATUSES,
+        markups: [{ documentId: 'doc-1', originLaneId: 'lane-a', rev: 1, record: markup }],
+        placements: [{ originLaneId: 'lane-a', rev: 1, record: placement('p-2', 'rev-2', 'aligned', false) }],
+        placementVersions: [{ originLaneId: 'lane-a', rev: 2, record: placement('p-1', 'rev-1', 'original', true) }],
+        issues: [],
+        issueLinks: [],
+        callerLaneStatuses: new Map(),
+        statusEvents: [],
+        responses: [],
+        releases,
+        itemVersions: new Map([['placement:p-1:1', placement('p-1', 'rev-1', 'original', false) as unknown as Record<string, unknown>]]),
+        audienceAccessMaxRev: new Map(),
+      });
+    const register = (filtered: ReturnType<typeof filter>) =>
+      buildProjectRegister({
+        project: { id: 'proj-1', name: 'Wattle Lane Library', number: null, description: null },
+        laneId: 'lane-b',
+        statuses: TEST_STATUSES,
+        documents: [{ id: 'doc-1', number: 'WL-A-101', title: 'Ground floor plan', discipline: null }],
+        revisions: [
+          { id: 'rev-1', documentId: 'doc-1', label: '1', order: 0 },
+          { id: 'rev-2', documentId: 'doc-1', label: '2', order: 1 },
+        ],
+        pages: [
+          { id: 'pg-rev-1', revisionId: 'rev-1', position: 0, sheetNumber: 'A101' },
+          { id: 'pg-rev-2', revisionId: 'rev-2', position: 0, sheetNumber: 'A101' },
+        ],
+        names: new Map(),
+        ...filtered,
+        isSingleLaneScope: true,
+        responses: [],
+        generatedAt: '2026-12-10T00:00:00.000Z',
+      });
+
+    // Lane B was shown the first placement before it was removed: still raised on revision 1, and the
+    // removed placement is not among those listed.
+    const shown = filter([release('markup', 'm-1'), release('placement', 'p-1'), release('placement', 'p-2')]);
+    assert.deepEqual(shown.placements.map((p) => p.id), ['p-2']);
+    const shownEntry = register(shown).entries[0]!;
+    assert.deepEqual([shownEntry.revisionLabel, shownEntry.revisionRaisedOnLabel], ['2', '1']);
+
+    // Lane B was never shown it: nothing says the comment was on revision 1.
+    const hidden = filter([release('markup', 'm-1'), release('placement', 'p-2')]);
+    assert.deepEqual(hidden.raisedOnPlacements, []);
+    const hiddenEntry = register(hidden).entries[0]!;
+    assert.deepEqual([hiddenEntry.revisionRaisedOnId, hiddenEntry.revisionRaisedOnLabel], ['rev-2', '2']);
+  });
+
+  it('shows an audience only the revision checked by a closing change it may see', () => {
+    // Lane A closed the issue having checked revision 1 and released that close to lane B; it then
+    // reopened it and closed it again on revision 2, and has not released either of those changes.
+    const actor = { userId: 'u-a', partyId: null, groupId: null };
+    const markup: MarkupRecord = {
+      id: 'm-1',
+      rev: 1,
+      scopeId: 'scope-1',
+      type: 'cloud',
+      owner: actor,
+      content: { comment: 'Lintel bearing too short', style: { stroke: '#dc2626', fill: 'none', width: 2, opacity: 1 } },
+      createdAt: 1000,
+      modifiedAt: 1000,
+      deleted: false,
+      versions: {},
+      createdBy: 'u-a',
+      clientTime: null,
+    };
+    const placement: Placement = {
+      id: 'p-1',
+      rev: 1,
+      markupId: 'm-1',
+      revisionId: 'rev-1',
+      pageId: 'pg-1',
+      geometry: { points: [[0, 0], [10, 10]] },
+      method: 'original',
+      state: 'confirmed',
+      confidence: 1,
+      createdAt: 1000,
+      modifiedAt: 1000,
+      deleted: false,
+      versions: {},
+      createdBy: 'u-a',
+      clientTime: null,
+    };
+    const issue: Issue = {
+      id: 'iss-1',
+      rev: 1,
+      scopeId: 'scope-1',
+      originatingReviewId: 'scope-1',
+      number: 1,
+      title: '',
+      owner: actor,
+      raisedBy: actor,
+      markupIds: ['m-1'],
+      checked: false,
+      createdAt: 1000,
+      modifiedAt: 1000,
+      deleted: false,
+      versions: {},
+      createdBy: 'u-a',
+      clientTime: null,
+    };
+    const event = (id: string, from: string, to: string, at: number, revisionSeenId: string | null): StatusEvent => ({
+      id,
+      rev: 1,
+      issueId: 'iss-1',
+      laneId: 'lane-a',
+      from,
+      to,
+      note: null,
+      revisionSeenId,
+      actor,
+      at,
+      clientTime: null,
+    });
+    const statusEvents = [
+      event('se-1', 'open', 'closed', 2000, 'rev-1'),
+      event('se-2', 'closed', 'open', 3000, null),
+      event('se-3', 'open', 'closed', 4000, 'rev-2'),
+    ];
+    const releases: AudienceReleaseRow[] = [
+      { id: 'rel-i', itemKind: 'issue', itemId: 'iss-1', versionRev: 1, fromLaneId: 'lane-a', toLaneId: 'lane-b', releasedAt: 1500 },
+      { id: 'rel-m', itemKind: 'markup', itemId: 'm-1', versionRev: 1, fromLaneId: 'lane-a', toLaneId: 'lane-b', releasedAt: 1500 },
+      { id: 'rel-p', itemKind: 'placement', itemId: 'p-1', versionRev: 1, fromLaneId: 'lane-a', toLaneId: 'lane-b', releasedAt: 1500 },
+      { id: 'rel-s', itemKind: 'statusEvent', itemId: 'se-1', versionRev: 1, fromLaneId: 'lane-a', toLaneId: 'lane-b', releasedAt: 2500 },
+    ];
+    const registerFor = (laneId: string, data: Pick<ReturnType<typeof filterReviewDataForAudience>, 'markups' | 'placements' | 'issues' | 'issueLinks' | 'laneStatuses' | 'statusEvents'>) =>
+      buildProjectRegister({
+        project: { id: 'proj-1', name: 'Wattle Lane Library', number: null, description: null },
+        laneId,
+        statuses: TEST_STATUSES,
+        documents: [{ id: 'doc-1', number: 'WL-A-101', title: 'Ground floor plan', discipline: null }],
+        revisions: [
+          { id: 'rev-1', documentId: 'doc-1', label: '1', order: 0 },
+          { id: 'rev-2', documentId: 'doc-1', label: '2', order: 1 },
+        ],
+        pages: [{ id: 'pg-1', revisionId: 'rev-1', position: 0, sheetNumber: 'A101' }],
+        names: new Map(),
+        ...data,
+        isSingleLaneScope: true,
+        responses: [],
+        generatedAt: '2026-12-10T00:00:00.000Z',
+      });
+
+    // Lane A's own register shows its latest close, on revision 2.
+    const own = registerFor('lane-a', {
+      markups: [{ documentId: 'doc-1', record: markup }],
+      placements: [placement],
+      issues: [issue],
+      issueLinks: [{ issueId: 'iss-1', markupId: 'm-1' }],
+      laneStatuses: new Map([['iss-1', { status: 'closed', eventId: 'se-3' }]]),
+      statusEvents,
+    }).entries[0]!;
+    assert.equal(own.revisionCheckedId, 'rev-2');
+    assert.equal(own.revisionRaisedOnLabel, '1');
+
+    // Lane B has only seen the first close, so its export says revision 1 was checked.
+    const filtered = filterReviewDataForAudience({
+      callerLaneId: 'lane-a',
+      audienceLaneId: 'lane-b',
+      statuses: TEST_STATUSES,
+      markups: [{ documentId: 'doc-1', originLaneId: 'lane-a', rev: 1, record: markup }],
+      placements: [{ originLaneId: 'lane-a', rev: 1, record: placement }],
+      issues: [{ originLaneId: 'lane-a', rev: 1, record: issue }],
+      issueLinks: [{ issueId: 'iss-1', markupId: 'm-1' }],
+      callerLaneStatuses: new Map([['iss-1', { status: 'closed', eventId: 'se-3' }]]),
+      statusEvents,
+      responses: [],
+      releases,
+      itemVersions: new Map(),
+      audienceAccessMaxRev: new Map(),
+    });
+    const forB = registerFor('lane-b', filtered);
+    const entry = forB.entries[0]!;
+    assert.equal(entry.statusId, 'closed');
+    assert.equal(entry.revisionCheckedId, 'rev-1');
+    assert.equal(entry.revisionCheckedLabel, '1');
+    assert.equal(entry.revisionRaisedOnLabel, '1');
+    assert.equal(JSON.stringify(forB.entries).includes('rev-2'), false);
+
+    // Without the released close, lane B sees the issue open and no revision checked at all.
+    const unreleased = filterReviewDataForAudience({
+      callerLaneId: 'lane-a',
+      audienceLaneId: 'lane-b',
+      statuses: TEST_STATUSES,
+      markups: [{ documentId: 'doc-1', originLaneId: 'lane-a', rev: 1, record: markup }],
+      placements: [{ originLaneId: 'lane-a', rev: 1, record: placement }],
+      issues: [{ originLaneId: 'lane-a', rev: 1, record: issue }],
+      issueLinks: [{ issueId: 'iss-1', markupId: 'm-1' }],
+      callerLaneStatuses: new Map([['iss-1', { status: 'closed', eventId: 'se-3' }]]),
+      statusEvents,
+      responses: [],
+      releases: releases.filter((r) => r.itemKind !== 'statusEvent'),
+      itemVersions: new Map(),
+      audienceAccessMaxRev: new Map(),
+    });
+    const hidden = registerFor('lane-b', unreleased).entries[0]!;
+    assert.equal(hidden.statusId, 'open');
+    assert.equal(hidden.revisionCheckedId, null);
+    assert.equal(hidden.revisionCheckedLabel, null);
   });
 });
 
@@ -962,5 +1194,214 @@ describe('audience-limited exports & preview (Postgres 17)', { skip: !DATABASE_U
       audienceLaneId: laneBId,
     });
     assert.equal(unauthPreview.status, 401);
+  });
+
+  it('an audience export shows the revision checked only from a closing change released to that audience', async () => {
+    // Runs last: it adds an issue that the counts above do not expect.
+    const checkedRevisionId = `rev-checked-${suffix}`;
+    await handle.pool.query(
+      `INSERT INTO revisions (id, document_id, label, file_sha256, file_size, page_count, processing_status)
+       VALUES ($1, $2, 'QX7', $3, 1024, 1, 'ready')`,
+      [checkedRevisionId, documentId, 'd'.repeat(64)],
+    );
+    const markupId = `m-checked-${suffix}`;
+    const issueId = `iss-checked-${suffix}`;
+    const batchId = randomUUID();
+    const docOps: AnyOperation[] = [
+      {
+        schemaVersion: PROTOCOL_VERSION,
+        opId: randomUUID(),
+        streamId: documentId,
+        batchId,
+        batchSize: 2,
+        type: 'markup.create',
+        entityId: markupId,
+        payload: { scopeId, type: 'cloud', content: { text: 'Pit lid level', style: { stroke: '#dc2626', fill: 'none', width: 2, opacity: 1 } } },
+      },
+      {
+        schemaVersion: PROTOCOL_VERSION,
+        opId: randomUUID(),
+        streamId: documentId,
+        batchId,
+        batchSize: 2,
+        type: 'placement.create',
+        entityId: `p-checked-${suffix}`,
+        payload: {
+          markupId,
+          revisionId,
+          pageId,
+          geometry: { points: [[300, 300], [360, 340]] },
+          method: 'original',
+          state: 'confirmed',
+          confidence: 1,
+        },
+      },
+    ];
+    let res = await api(laneACookie, 'POST', `/api/projects/${projectId}/streams/${documentId}/ops`, { ops: docOps });
+    assert.equal(res.status, 200, res.text);
+    const issueOp: AnyOperation = {
+      schemaVersion: PROTOCOL_VERSION,
+      opId: randomUUID(),
+      streamId: projectId,
+      type: 'issue.create',
+      entityId: issueId,
+      payload: { scopeId, title: 'Pit lid level', status: 'open', markupIds: [markupId] },
+    };
+    res = await api(laneACookie, 'POST', `/api/projects/${projectId}/streams/${projectId}/ops`, { ops: [issueOp] });
+    assert.equal(res.status, 200, res.text);
+
+    // Released to lane B while open; lane A then closes it, having checked revision QX7, and keeps that to itself.
+    const releaseId = `batch-checked-${suffix}`;
+    res = await api(laneACookie, 'POST', `/api/projects/${projectId}/releases`, {
+      batchId: releaseId,
+      scopeId,
+      gateId: gateAtoB,
+      targetLaneIds: [laneBId],
+      items: [{ kind: 'issue', id: issueId }],
+    });
+    assert.ok(res.status === 200 || res.status === 202, res.text);
+    const released = await waitForBatch(laneACookie, projectId, releaseId);
+    assert.equal(released.status, 'completed');
+    const closeOp: AnyOperation = {
+      schemaVersion: PROTOCOL_VERSION,
+      opId: randomUUID(),
+      streamId: projectId,
+      type: 'status.transition',
+      entityId: `se-checked-${suffix}`,
+      payload: { issueId, from: 'open', to: 'closed', revisionSeenId: checkedRevisionId },
+    };
+    res = await api(laneACookie, 'POST', `/api/projects/${projectId}/streams/${projectId}/ops`, { ops: [closeOp] });
+    assert.equal(res.status, 200, res.text);
+
+    // Lane A's own register shows the revision checked.
+    res = await api(laneACookie, 'GET', `/api/projects/${projectId}/register`);
+    assert.equal(res.status, 200, res.text);
+    const own = (res.json as unknown as ProjectRegisterData).entries.find((e) => e.issueId === issueId)!;
+    assert.equal(own.statusId, 'closed');
+    assert.equal(own.revisionCheckedId, checkedRevisionId);
+    assert.equal(own.revisionCheckedLabel, 'QX7');
+
+    // Lane A's export for lane B: still open there, and nothing says which revision lane A checked.
+    res = await api(laneACookie, 'GET', `/api/projects/${projectId}/register?audienceLaneId=${encodeURIComponent(laneBId)}`);
+    assert.equal(res.status, 200, res.text);
+    const forB = (res.json as unknown as ProjectRegisterData).entries;
+    const entry = forB.find((e) => e.issueId === issueId)!;
+    assert.equal(entry.statusId, 'open');
+    assert.equal(entry.closedByName, null);
+    assert.equal(entry.revisionCheckedId, null);
+    assert.equal(entry.revisionCheckedLabel, null);
+    assert.equal(entry.revisionRaisedOnLabel, 'A');
+    const entriesJson = JSON.stringify(forB);
+    assert.equal(entriesJson.includes(checkedRevisionId), false);
+    assert.equal(entriesJson.includes('QX7'), false);
+  });
+
+  it('keeps revision raised on in the receiving lane after the original placement is deleted, only if that placement was released to it', async () => {
+    const laterRevisionId = `rev-later-${suffix}`;
+    const laterPageId = `page-later-${suffix}`;
+    await handle.pool.query(
+      `INSERT INTO revisions (id, document_id, label, file_sha256, file_size, page_count, processing_status)
+       VALUES ($1, $2, 'B', $3, 1024, 1, 'ready')`,
+      [laterRevisionId, documentId, 'd'.repeat(64)],
+    );
+    await handle.pool.query(
+      `INSERT INTO pages (id, revision_id, sheet_id, position, width, height) VALUES ($1, $2, NULL, 0, 612, 792)`,
+      [laterPageId, laterRevisionId],
+    );
+
+    const submit = async (streamId: string, ops: AnyOperation[]) => {
+      const res = await api(laneACookie, 'POST', `/api/projects/${projectId}/streams/${streamId}/ops`, { ops });
+      assert.equal(res.status, 200, res.text);
+      const results = res.json.results as { ok: boolean }[];
+      assert.ok(results.every((r) => r.ok), res.text);
+    };
+    const op = (streamId: string, type: AnyOperation['type'], entityId: string, payload: unknown): AnyOperation =>
+      ({ schemaVersion: PROTOCOL_VERSION, opId: randomUUID(), streamId, type, entityId, payload }) as AnyOperation;
+    const placement = (markupId: string, revId: string, pgId: string, method: Placement['method']) => ({
+      markupId,
+      revisionId: revId,
+      pageId: pgId,
+      geometry: { points: [[10, 10], [50, 50]] },
+      method,
+      state: 'confirmed',
+      confidence: 1,
+    });
+    // Lane A raises a comment on revision A and carries it to revision B.
+    const raiseAndCarry = async (name: string) => {
+      const ids = {
+        markup: `m-${name}-${suffix}`,
+        original: `p-${name}-a-${suffix}`,
+        carried: `p-${name}-b-${suffix}`,
+        issue: `iss-${name}-${suffix}`,
+      };
+      const batchId = randomUUID();
+      await submit(documentId, [
+        {
+          ...op(documentId, 'markup.create', ids.markup, {
+            scopeId,
+            type: 'cloud',
+            content: { comment: `Kerb ramp ${name}`, style: { stroke: '#dc2626', fill: 'none', width: 2, opacity: 1 } },
+          }),
+          batchId,
+          batchSize: 2,
+        },
+        { ...op(documentId, 'placement.create', ids.original, placement(ids.markup, revisionId, pageId, 'original')), batchId, batchSize: 2 },
+      ]);
+      await submit(projectId, [
+        op(projectId, 'issue.create', ids.issue, { scopeId, title: `Kerb ramp ${name}`, status: 'open', markupIds: [ids.markup] }),
+      ]);
+      await submit(documentId, [op(documentId, 'placement.create', ids.carried, placement(ids.markup, laterRevisionId, laterPageId, 'aligned'))]);
+      return ids;
+    };
+    const release = async (issueId: string) => {
+      const batchId = `batch-${issueId}`;
+      const res = await api(laneACookie, 'POST', `/api/projects/${projectId}/releases`, {
+        batchId,
+        scopeId,
+        gateId: gateAtoB,
+        targetLaneIds: [laneBId],
+        items: [{ kind: 'issue', id: issueId }],
+      });
+      assert.ok(res.status === 200 || res.status === 202, res.text);
+      const batch = await waitForBatch(laneACookie, projectId, batchId);
+      assert.equal(batch.results[0]!.ok, true);
+    };
+    const releasedPlacements = async (ids: { original: string; carried: string }) => {
+      const { rows } = await handle.pool.query(
+        `SELECT item_id FROM releases WHERE item_kind = 'placement' AND to_lane_id = $1 AND item_id IN ($2, $3) ORDER BY item_id`,
+        [laneBId, ids.original, ids.carried],
+      );
+      return rows.map((r: { item_id: string }) => r.item_id);
+    };
+    const remove = (placementId: string) => submit(documentId, [op(documentId, 'placement.delete', placementId, {})]);
+
+    // `shown`: both placements are released to lane B, then the original is deleted.
+    const shown = await raiseAndCarry('shown');
+    await release(shown.issue);
+    assert.deepEqual(await releasedPlacements(shown), [shown.original, shown.carried]);
+    await remove(shown.original);
+    // `unshown`: the original is deleted first, so lane B is never sent any version of it.
+    const unshown = await raiseAndCarry('unshown');
+    await remove(unshown.original);
+    await release(unshown.issue);
+    assert.deepEqual(await releasedPlacements(unshown), [unshown.carried]);
+
+    const raisedOn = async (cookie: string, query = '') => {
+      const res = await api(cookie, 'GET', `/api/projects/${projectId}/register${query}`);
+      assert.equal(res.status, 200, res.text);
+      const { entries } = res.json as unknown as ProjectRegisterData;
+      return [shown, unshown].map((ids) => {
+        const entry = entries.find((e) => e.issueId === ids.issue)!;
+        return [entry.revisionLabel, entry.revisionRaisedOnLabel];
+      });
+    };
+    const forLaneB = `?audienceLaneId=${encodeURIComponent(laneBId)}`;
+    // [revision shown on, revision raised on] for `shown`, then `unshown`.
+    // Lane A may see its own deleted placements, so both were raised on A.
+    assert.deepEqual(await raisedOn(laneACookie), [['B', 'A'], ['B', 'A']], "lane A's own register");
+    // Lane B was never sent the original of `unshown`, so for it that comment starts on B.
+    assert.deepEqual(await raisedOn(laneACookie, forLaneB), [['B', 'A'], ['B', 'B']], "lane A's export for lane B");
+    assert.deepEqual(await raisedOn(laneBCookie), [['B', 'A'], ['B', 'B']], "lane B's own register");
+    assert.deepEqual(await raisedOn(laneBCookie, forLaneB), [['B', 'A'], ['B', 'B']], "lane B's export for itself");
   });
 });
