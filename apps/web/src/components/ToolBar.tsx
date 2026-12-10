@@ -265,7 +265,7 @@ const VALIGN_TITLES: Record<VerticalAlign, () => string> = {
 const BUBBLE_SIZES = [5, 10, 15, 20, 30, 40, 50, 60, 80, 100];
 const MARKER_SIZES = [4, 6, 8, 10, 14, 20];
 
-/** What a measurement line can end in from the toolbar (more in Properties). */
+/** What a measurement or dimension line can end in from the toolbar (more in Properties). */
 const ARROW_CHOICES: { value: LineEnding; label: string }[] = [
   { value: 'filledArrow', get label() { return msg('Filled arrow'); } },
   { value: 'openArrow', get label() { return msg('Open arrow'); } },
@@ -987,7 +987,7 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
           </PropLine>
         </Cluster>
       )}
-      {style && styleType && !mixedTypes && (styleType === 'length' || styleType === 'polylength') && (
+      {style && styleType && !mixedTypes && (styleType === 'length' || styleType === 'polylength' || styleType === 'dimension') && (
         <Cluster id="Arrows" label={msg('Arrows')}>
           <PropLine>
           <div className="field" title={msg('Arrowheads on the ends of the line')}>
@@ -1008,7 +1008,8 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
           </PropLine>
           <PropLine>
           {lineEnds({ type: styleType, style }).some((e) => e !== 'none') && (
-            <label className="field">
+            <label className="field" title={msg('Arrow size')}>
+              {msg('Size')}
               <ComboField
                 title={msg('Arrow size')}
                 integer
