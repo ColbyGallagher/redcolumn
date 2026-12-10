@@ -21,6 +21,7 @@ import {
   type ReleaseBatchJobPayload,
   type ReleaseBatchView,
   type ReleasePreviewResult,
+  type WorkflowItemSummary,
   type WorkflowOverview,
 } from './releaseStore.ts';
 import { ensureReaderRole, readAsUser, readFeed } from './syncFeed.ts';
@@ -1245,7 +1246,22 @@ describe('checking & release workflow (Postgres 17)', { skip: !DATABASE_URL ? 'D
     assert.match(JSON.stringify(refused.results[0]), /requires checking before release/);
     assert.deepEqual(await releasedAcross(), []);
     // ...who can submit the issue for check again, although it was already released.
+    const check = async (cookie: string, step: 'submit' | 'return') =>
+      ((await api(cookie, 'POST', `${base()}/checking/${step}`, { items: [{ kind: 'issue', id: issueId }] })).json.results as CheckingItemResult[])[0];
+    assert.equal((await check(authorCookie, 'submit'))?.ok, true);
+    // The checker is offered Return, but not a change to what the other side already has.
+    const listed = await api(checkerCookie, 'GET', `${base()}/workflow/items`);
+    const offered = (listed.json.items as WorkflowItemSummary[]).find((i) => i.id === issueId)!;
+    assert.deepEqual([offered.actions.canReturn, offered.canCheckEdit, offered.canCheckDelete], [true, false, false]);
+    const returned = await check(checkerCookie, 'return');
+    assert.equal(returned?.ok, true, JSON.stringify(returned));
+    const checkingState = async () => (await handle.pool.query('SELECT checking_state FROM issues WHERE id = $1', [issueId])).rows[0].checking_state;
+    assert.equal(await checkingState(), 'returned');
+    assert.deepEqual(await read(recipientCookie), received, 'returning it shows the other side nothing');
+    assert.equal((await release(newBatchId(), [{ kind: 'issue', id: issueId }])).results[0]?.ok, false);
+    // Sent back, it goes round again.
     await submitAndApprove(issueId);
+
     assert.deepEqual(await read(recipientCookie), received, 'checking it shows the other side nothing');
     const sent = await release(newBatchId(), [{ kind: 'issue', id: issueId }]);
     assert.equal(sent.results[0]?.ok, true, JSON.stringify(sent.results));

@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PROTOCOL_VERSION } from '@nb/ops';
 import {
+  allowedItemActions,
   authorizeAction,
+
   canDelegateGrant,
   computeItemAudiences,
   createPolicyState,
@@ -386,6 +388,44 @@ test('a position confirmed after release can be submitted for check, then releas
   h.do('owen', { type: 'approve', kind: 'issue', id: 'i1' });
   h.do('cora', release('client-to-firm', ['firm'], 'i1'));
   h.refused('cora', { type: 'submit', kind: 'issue', id: 'i1' }, 'invalid_state');
+});
+
+test('a checker can return a released issue submitted again, but not change or delete it', () => {
+  const h = releasedAfterCheck();
+  const process = twoSidedProcess({ clientRequiresCheck: true, clientCheckers: [{ kind: 'user', id: 'owen' }] });
+  const context = (actorUserId: string) => ({ actorUserId, project: twoSidedProject(), process, state: h.state });
+  const may = (type: 'check.return' | 'check.edit' | 'check.delete' | 'check.addNote') =>
+    authorizeAction({ type, itemKind: 'issue', itemId: 'i1' }, context('owen')).ok;
+  const offered = (actorUserId: string) => allowedItemActions('issue', 'i1', context(actorUserId))!;
+
+  // Released, with nothing new: there is nothing to submit, and nothing to return.
+  assert.equal(offered('cora').canSubmit, false);
+  h.refused('owen', { type: 'returnItem', kind: 'issue', id: 'i1' }, 'forbidden');
+
+  carry(h, 'carried', 'revB', 'confirmed');
+  assert.equal(offered('cora').canSubmit, true);
+  // A new position alone does not reopen the check: it has to be submitted.
+  assert.equal(may('check.return'), false);
+  h.do('cora', { type: 'submit', kind: 'issue', id: 'i1' });
+
+  assert.equal(may('check.return'), true);
+  assert.equal(offered('owen').canCheckReturn, true);
+  // What the other side has already read stays as it is.
+  assert.deepEqual([may('check.edit'), may('check.delete'), may('check.addNote')], [false, false, false]);
+  assert.deepEqual([offered('owen').canCheckEdit, offered('owen').canCheckDelete, offered('owen').canDelete], [false, false, false]);
+  // Someone who is not a checker still cannot return it.
+  h.refused('rhea', { type: 'returnItem', kind: 'issue', id: 'i1' }, 'forbidden');
+
+  h.do('owen', { type: 'returnItem', kind: 'issue', id: 'i1', note: 'The position is a bay out' });
+  assert.equal(metaOf(h.state, 'issue', 'i1')!.checkingState, 'returned');
+  h.refused('owen', { type: 'returnItem', kind: 'issue', id: 'i1' }, 'forbidden');
+  h.refused('cora', release('client-to-firm', ['firm'], 'i1'), 'invalid_state');
+  // The author puts it right and sends it round again.
+  assert.equal(offered('cora').canSubmit, true);
+  h.do('cora', { type: 'submit', kind: 'issue', id: 'i1' });
+  h.do('owen', { type: 'approve', kind: 'issue', id: 'i1' });
+  h.do('cora', release('client-to-firm', ['firm'], 'i1'));
+  assert.equal(offered('cora').canSubmit, false);
 });
 
 test('an approved issue that gains a position before release can be submitted again', () => {

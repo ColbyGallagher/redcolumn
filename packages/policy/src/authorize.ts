@@ -283,7 +283,16 @@ function crossLaneCheckerGate(
   return arrivalGatesFromOrigin(meta, process, lanes).find((g) => g.checkerPowers?.[power] === true);
 }
 
-/** Checks whether a member can check an unreleased item in its origin lane, or has checker power across a gate. */
+/**
+ * Whether the item's own lane may still use checker `power` on it. Release ends the internal check,
+ * except that an issue submitted again afterwards can be returned: the checker has to be able to say
+ * no. Nothing else comes back, since the other side already has what was sent.
+ */
+function internalCheckOpen(meta: ItemMeta, power: CheckerPower): boolean {
+  return !isReleasedAcrossWall(meta) || (power === 'return' && meta.checkingState === 'submitted');
+}
+
+/** Checks whether a member can check an item in its origin lane (see `internalCheckOpen`), or has checker power across a gate. */
 function canCheckItem(
   member: ProjectMember,
   lanes: readonly string[],
@@ -292,8 +301,8 @@ function canCheckItem(
   process: ProcessConfig,
   power: CheckerPower,
 ): boolean {
-  // Case 1: internal check within the item's originating lane (unreleased across walls only).
-  if (!isReleasedAcrossWall(meta) && isInternalChecker(member, lanes, grants, meta)) return true;
+  // Case 1: internal check within the item's originating lane.
+  if (internalCheckOpen(meta, power) && isInternalChecker(member, lanes, grants, meta)) return true;
   // Case 2: cross-lane checker (e.g. independent certifier) acting on an item received through a gate.
   return crossLaneCheckerGate(lanes, grants, meta, process, power) !== undefined;
 }
@@ -690,6 +699,17 @@ function hasUncheckedPlacement(member: ProjectMember, issue: ItemMeta, ctx: Poli
 }
 
 /**
+ * Whether the item is in a state to be submitted for check: a draft, one sent back, or an issue
+ * already approved or released that has gained a position nobody has checked (one confirmed on a
+ * newer revision), which a gate that requires a check refuses until then.
+ */
+function canBeSubmitted(member: ProjectMember, meta: ItemMeta, ctx: PolicyContext): boolean {
+  const checking = meta.checkingState;
+  if (checking === 'draft' || checking === 'returned') return true;
+  return meta.kind === 'issue' && (checking === 'approved' || checking === 'released') && hasUncheckedPlacement(member, meta, ctx);
+}
+
+/**
  * The linked markups and placements (with revisions) that `authorizeOp` approved to travel with the
  * issues in a `release.create`. The runner records releases for exactly these.
  */
@@ -721,15 +741,8 @@ export function authorizeAction(action: PolicyAction, ctx: PolicyContext): Polic
       if (!lanes.includes(target.meta.originLaneId)) {
         return forbidden('check.submit', 'Only the originating lane may submit for check');
       }
-      const checking = target.meta.checkingState;
-      // An issue already approved or released is submitted again when it has gained a position nobody
-      // has checked (one confirmed on a newer revision): a gate that requires a check refuses it until then.
-      const recheck =
-        action.itemKind === 'issue' &&
-        (checking === 'approved' || checking === 'released') &&
-        hasUncheckedPlacement(member, target.meta, ctx);
-      if (checking !== 'draft' && checking !== 'returned' && !recheck) {
-        return deny({ code: 'invalid_state', detail: `Cannot submit an item in state "${checking}"` });
+      if (!canBeSubmitted(member, target.meta, ctx)) {
+        return deny({ code: 'invalid_state', detail: `Cannot submit an item in state "${target.meta.checkingState}"` });
       }
       return hasScopedGrant(grants, 'check.submit', member, lanes, target.meta)
         ? allow()
@@ -766,7 +779,7 @@ export function authorizeAction(action: PolicyAction, ctx: PolicyContext): Polic
         'check.addNote': 'addNotes',
       } as const;
       const power = powerMap[action.type];
-      if (!isReleasedAcrossWall(target.meta) && isInternalChecker(member, lanes, grants, target.meta)) {
+      if (internalCheckOpen(target.meta, power) && isInternalChecker(member, lanes, grants, target.meta)) {
         return action.gateId === undefined ? allow() : forbidden('check.review', 'An internal check does not go through a gate');
       }
       const gate = crossLaneCheckerGate(lanes, grants, target.meta, ctx.process, power);
@@ -1089,7 +1102,7 @@ export function allowedItemActions(
     canSubmit:
       unlocked &&
       lanes.includes(meta.originLaneId) &&
-      (meta.checkingState === 'draft' || meta.checkingState === 'returned') &&
+      canBeSubmitted(member, meta, ctx) &&
       hasScopedGrant(grants, 'check.submit', member, lanes, meta),
     canCheckEdit: unlocked && canCheckItem(member, lanes, grants, meta, ctx.process, 'editWording'),
     canCheckReturn: unlocked && canCheckItem(member, lanes, grants, meta, ctx.process, 'return'),
