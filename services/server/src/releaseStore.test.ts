@@ -8,6 +8,7 @@ import { loadConfig } from './config.ts';
 import { createDb, createPool, type DbHandle } from './db.ts';
 import { createLogger } from './logger.ts';
 import { runMigrations } from './migrate.ts';
+import type { CarryList } from './carry.ts';
 import type { JobRunner } from './pdfJob.ts';
 import {
   getReleaseBatch,
@@ -1127,6 +1128,98 @@ describe('checking & release workflow (Postgres 17)', { skip: !DATABASE_URL ? 'D
     assert.deepEqual(sent.map((r) => r.version_rev), [2], 'the moved placement is what was released');
     const snapshot = (await handle.pool.query(`SELECT record_json FROM item_versions WHERE item_kind = 'placement' AND item_id = $1 AND version_rev = 2`, [placementId])).rows[0];
     assert.equal('checkApprovedRev' in snapshot.record_json, false, 'the note stays out of versions');
+  });
+
+  it('keeps a position carried to a new revision behind the wall until it is confirmed and released', async () => {
+    const issueId = randomUUID();
+    const markupId = randomUUID();
+    const originalId = randomUUID();
+    const carriedId = randomUUID();
+    const documentId = `doc-${randomUUID()}`;
+    const [revA, revB, pageA, pageB, sheetId] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    const owner = { userId: authorId, partyId: null, groupId: null };
+    const stamps = { createdBy: 'op-seed', createdAt: Date.now(), modifiedAt: Date.now(), clientTime: null, rev: 1, deleted: false, versions: {} };
+    await handle.pool.query(`INSERT INTO streams (id, kind, seq, project_id) VALUES ($1, 'document', 0, $2)`, [documentId, projectId]);
+    await handle.pool.query(`INSERT INTO documents (id, project_id, number, title) VALUES ($1, $2, 'M3-2', 'Deck drainage plan')`, [documentId, projectId]);
+    await handle.pool.query(`INSERT INTO sheets (id, document_id, sheet_number) VALUES ($1, $2, 'D-101')`, [sheetId, documentId]);
+    for (const [revisionId, pageId, label, day] of [[revA, pageA, 'A', '2026-01-01'], [revB, pageB, 'B', '2026-02-01']]) {
+      await handle.pool.query(
+        `INSERT INTO revisions (id, document_id, label, file_sha256, file_size, page_count, processing_status, created_at)
+         VALUES ($1, $2, $3, $4, 1, 1, 'ready', $5)`,
+        [revisionId, documentId, label, 'b'.repeat(64), day],
+      );
+      await handle.pool.query(`INSERT INTO pages (id, revision_id, sheet_id, position, width, height, rotation) VALUES ($1, $2, $3, 0, 842, 595, 0)`, [pageId, revisionId, sheetId]);
+    }
+    await handle.pool.query(
+      `INSERT INTO markups (id, stream_id, scope_id, type, rev, owner_user_id, record_json, project_id, origin_lane_id, draft_visibility)
+       VALUES ($1, $2, $3, 'cloud', 1, $4, $5::jsonb, $6, $7, 'private')`,
+      [markupId, documentId, scopeId, authorId, JSON.stringify({ id: markupId, scopeId, type: 'cloud', content: { comment: 'Fall to outlet', style: { color: '#ff0000' } }, owner, ...stamps }), projectId, laneA],
+    );
+    const original = { id: originalId, markupId, revisionId: revA, pageId: pageA, geometry: { points: [[10, 10], [60, 40]] }, method: 'original', confidence: null, state: 'confirmed', ...stamps };
+    await handle.pool.query(
+      `INSERT INTO placements (id, stream_id, markup_id, revision_id, page_id, rev, record_json, scope_id, origin_lane_id)
+       VALUES ($1, $2, $3, $4, $5, 1, $6::jsonb, $7, $8)`,
+      [originalId, documentId, markupId, revA, pageA, JSON.stringify(original), scopeId, laneA],
+    );
+    for (const [kind, id] of [['markup', markupId], ['placement', originalId]]) {
+      await handle.pool.query(`INSERT INTO item_draft_access (item_kind, item_id, version_rev, subject_kind, subject_id) VALUES ($1, $2, 1, 'user', $3)`, [kind, id, authorId]);
+    }
+    await seedIssue({ id: issueId, title: 'Fall to outlet', originLaneId: laneA, ownerUserId: authorId });
+    await handle.pool.query(`UPDATE issues SET record_json = jsonb_set(record_json, '{markupIds}', $2::jsonb) WHERE id = $1`, [issueId, JSON.stringify([markupId])]);
+    await handle.pool.query(`INSERT INTO issue_links (issue_id, markup_id) VALUES ($1, $2)`, [issueId, markupId]);
+    await submitAndApprove(issueId);
+    assert.equal((await release(newBatchId(), [{ kind: 'issue', id: issueId }])).results[0]?.ok, true);
+
+    const carryPath = `${base()}/documents/${documentId}/revisions/${revB}/carry`;
+    const read = async (cookie: string) => {
+      const res = await api(cookie, 'GET', carryPath);
+      assert.equal(res.status, 200, JSON.stringify(res.json));
+      return res.json as unknown as CarryList;
+    };
+    // The receiving side has the comment, with nowhere on revision B yet, and may not place it.
+    const received = await read(recipientCookie);
+    assert.deepEqual(received.items.map((i) => [i.markupId, i.placement, i.canPlace]), [[markupId, null, false]]);
+
+    const send = async (op: Record<string, unknown>) => {
+      const ack = await server.pipeline.submitOperation({ opId: randomUUID(), schemaVersion: PROTOCOL_VERSION, streamId: documentId, ...op } as Operation, owner, undefined, { clientWrite: true });
+      assert.equal(ack.ok, true, JSON.stringify(ack));
+    };
+    await send({
+      type: 'placement.create',
+      entityId: carriedId,
+      payload: { markupId, revisionId: revB, pageId: pageB, geometry: { points: [[24, 12], [74, 42]] }, method: 'aligned', confidence: 0.9, state: 'suggested' },
+    });
+    const recipientSees = async () => {
+      const feed = await readFeed(handle.db, recipientId, documentId, null);
+      assert.equal(feed.kind, 'snapshot');
+      return feed.kind === 'snapshot' && !!feed.state.placements[carriedId];
+    };
+    const releasedAcross = async () =>
+      (await handle.pool.query(`SELECT version_rev FROM releases WHERE item_id = $1 AND to_lane_id = $2`, [carriedId, laneB])).rows.map((r) => r.version_rev);
+    assert.equal((await read(authorCookie)).items[0]?.placement?.state, 'suggested', 'its own side sees it');
+    // Not a byte of what the other side reads changes.
+    assert.deepEqual(await read(recipientCookie), received);
+    assert.equal(await recipientSees(), false);
+
+    // Releasing the issue again, even by a checker, leaves an unconfirmed position behind.
+    const again = await api(checkerCookie, 'POST', `${base()}/releases`, { batchId: newBatchId(), gateId: gateAB, targetLaneIds: [laneB], items: [{ kind: 'issue', id: issueId }] });
+    assert.ok(again.status < 300, JSON.stringify(again.json));
+    await server.jobRunner.drain();
+    assert.deepEqual(await releasedAcross(), []);
+    assert.deepEqual(await read(recipientCookie), received);
+
+    await send({ type: 'placement.patch', entityId: carriedId, payload: { placed: { state: 'confirmed' } }, basedOn: { state: 0 } });
+    // Confirming releases nothing, and the new position has been approved by nobody.
+    assert.deepEqual(await releasedAcross(), []);
+    assert.deepEqual(await read(recipientCookie), received);
+    assert.equal((await handle.pool.query(`SELECT record_json ? 'checkApprovedRev' AS approved FROM placements WHERE id = $1`, [carriedId])).rows[0].approved, false);
+
+    const sent = await api(checkerCookie, 'POST', `${base()}/releases`, { batchId: newBatchId(), gateId: gateAB, targetLaneIds: [laneB], items: [{ kind: 'issue', id: issueId }] });
+    assert.ok(sent.status < 300, JSON.stringify(sent.json));
+    await server.jobRunner.drain();
+    assert.deepEqual(await releasedAcross(), [2]);
+    assert.equal(await recipientSees(), true);
+    assert.equal((await read(recipientCookie)).items[0]?.placement?.state, 'confirmed');
   });
 
   /** A batch row as a server that stopped part-way through it would leave it. */

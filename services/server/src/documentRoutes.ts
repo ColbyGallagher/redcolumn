@@ -8,6 +8,7 @@ import {
 } from './audienceExport.ts';
 import { extractSessionToken, lookupSession, type UserProfile } from './auth.ts';
 import type { BlobStore } from './blobStore.ts';
+import { readCarryList } from './carry.ts';
 import type { ServerConfig } from './config.ts';
 import type { Database } from './db.ts';
 import { loadProjectStatuses, resolveDocumentAccess, resolveProjectAccess, statusRules } from './documentAccess.ts';
@@ -346,6 +347,19 @@ export function registerDocumentRoutes(app: FastifyInstance, options: DocumentRo
       const history = await readHistory(db, cursors, user.id, request.params.projectId, request.params.documentId, markupId ?? null, before ?? null);
       if (history.kind === 'denied') return reply.code(404).send({ error: 'document_not_found' });
       return reply.code(200).send({ entries: history.entries, next: history.next });
+    },
+  );
+
+  // The open comments of earlier revisions, with where each stands on this one.
+  app.get<{ Params: RevisionParams }>(
+    '/api/projects/:projectId/documents/:documentId/revisions/:revisionId/carry',
+    async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const user = await authenticate(request, reply, options);
+      if (!user) return;
+      const list = await readCarryList(db, user.id, request.params);
+      if (!list) return reply.code(404).send({ error: 'revision_not_found' });
+      return reply.code(200).send(list);
     },
   );
 
