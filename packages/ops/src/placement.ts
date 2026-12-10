@@ -82,12 +82,16 @@ export function reducePlacement(state: OpsState, op: PlacementOp, ctx: ApplyCont
 
   const stale = staleGroups(record, groups, op.basedOn);
   if (stale.length) return reject({ code: 'conflict', conflicts: [{ kind: 'placement', id: record.id, groups: stale }] });
+  if (placed?.reason !== undefined && (placed.state ?? record.state) !== 'not_found') {
+    return invalid('Only a placement that was not found has a reason');
+  }
   const next: Placement = {
     ...record,
     geometry: geometry ? patched(record.geometry, geometry) : record.geometry,
     method: placed?.method ?? record.method,
     confidence: placed?.confidence === undefined ? record.confidence : placed.confidence,
     state: placed?.state ?? record.state,
+    ...(placed?.reason ? { reason: placed.reason } : {}),
     ...bumped(record, groups, op, ctx.now),
   };
   if (next.state !== 'not_found') {

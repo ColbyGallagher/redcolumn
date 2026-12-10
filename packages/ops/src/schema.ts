@@ -115,6 +115,7 @@ export const OperationSchema = v.pipe(
           method: v.optional(v.picklist(PLACEMENT_METHODS)),
           confidence: v.optional(v.nullable(Fraction)),
           state: v.optional(v.picklist(PLACEMENT_STATES)),
+          reason: v.optional(v.picklist(PLACEMENT_UNFOUND_REASONS)),
         }),
       ),
     }),

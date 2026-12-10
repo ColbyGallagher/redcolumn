@@ -7,7 +7,9 @@ import {
   getCarryList,
   groupCarryItems,
   LIKELY_CONFIDENCE,
+  mayMarkNotHere,
   needsScaleCheck,
+  notHereOp,
   placeByHandOps,
   sendPlacementOps,
   unplacedWhy,
@@ -42,6 +44,7 @@ function whyText(why: UnplacedWhy, item: CarryItem): string {
     'low-page-confidence': () => msg('No correct position found: the two sheets could not be lined up'),
     'out-of-bounds': () => msg('No correct position: it would fall off the new page'),
     'empty-geometry': () => msg('It has no shape to place'),
+    'marked-not-here': () => msg('Marked as not here by a person'),
   };
   return reasons[why]();
 }
@@ -123,6 +126,7 @@ export function CarryPanel({ target, revisionLabel, getFetch, onShow, onClose }:
 
   const context = () => ({ streamId: list!.streamId, revisionId });
   const confirm = (item: CarryItem) => change(() => sendPlacementOps(projectId, list!.streamId, [confirmOp(context(), item)], getFetch()));
+  const notHere = (item: CarryItem) => change(() => sendPlacementOps(projectId, list!.streamId, [notHereOp(context(), item)], getFetch()));
   const show = (item: CarryItem, pageIndex: number) => onShow({ ...target, pageIndex, markupId: item.markupId });
   const showSource = (item: CarryItem) =>
     onShow({ projectId, documentId, revisionId: item.source.revisionId, pageIndex: item.source.pageIndex, markupId: item.markupId });
@@ -194,6 +198,7 @@ export function CarryPanel({ target, revisionLabel, getFetch, onShow, onClose }:
                 suggestionText(item),
                 <>
                   {button(msg('Show'), item, () => show(item, item.placement!.pageIndex))}
+                  {mayMarkNotHere(item) && button(msg('Not here'), item, () => void notHere(item))}
                   {item.canPlace && button(msg('Confirm'), item, () => void confirm(item), true)}
                 </>,
                 'is-suggested',
@@ -247,7 +252,10 @@ export function CarryPanel({ target, revisionLabel, getFetch, onShow, onClose }:
               row(
                 item,
                 pageName({ pageIndex: item.placement!.pageIndex, sheetNumber: list!.pages[item.placement!.pageIndex]?.sheetNumber ?? null }),
-                button(msg('Show'), item, () => show(item, item.placement!.pageIndex)),
+                <>
+                  {button(msg('Show'), item, () => show(item, item.placement!.pageIndex))}
+                  {mayMarkNotHere(item) && button(msg('Not here'), item, () => void notHere(item))}
+                </>,
                 'is-confirmed',
               ),
             )}

@@ -81,6 +81,7 @@ function summarizeOps(ops: readonly Operation[]): ChangeSummary {
   if (types.has('markup.create')) return { kind: 'add', count: count('markup.create') };
   if (types.has('markup.delete')) return { kind: 'delete', count: count('markup.delete') };
   if (types.has('markup.restore')) return { kind: 'restore', count: count('markup.restore') };
+  if (types.has('placement.delete') && !types.has('placement.create')) return { kind: 'delete', count: count('placement.delete') };
   if (types.has('placement.patch') && !types.has('markup.patch')) return { kind: 'move', count: count('placement.patch') };
   if (types.has('markup.patch')) return { kind: 'edit', count: count('markup.patch') };
   if (types.has('issue.patch')) return { kind: 'check' };
@@ -956,6 +957,10 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
         const deleteOps: UndoOpSpec[] = [];
         let placeRestore: UndoOpSpec | null = null;
 
+        // A position carried to this revision is only where the comment was put here. Deleting it
+        // takes the comment off this revision and leaves it, and its other places, as they are.
+        const carried = !!placement && !placement.deleted && placement.method !== 'original';
+
         if (placement && !placement.deleted) {
           const prevPlaceDelOp = versionOf(placement, 'deleted').op;
           const placeDelOpId = this.newId();
@@ -978,6 +983,14 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
           const spec = { entityId: placement.id, payload: {}, groups: ['deleted'], sourceOpId: placeDelOpId };
           deleteOps.push({ ...spec, type: 'placement.delete' });
           placeRestore = { ...spec, type: 'placement.restore' };
+        }
+
+        if (carried) {
+          this.applyDraftOps(draft, ops);
+          draft.inverse.unshift(placeRestore!);
+          draft.forward.push(...deleteOps);
+          draft.forwardChecks.push({ kind: 'placement', entityId: placement.id, group: 'deleted' });
+          continue;
         }
 
         const prevMarkupDelOp = versionOf(markupRec, 'deleted').op;

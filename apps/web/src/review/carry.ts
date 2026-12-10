@@ -172,6 +172,25 @@ export function confirmOp(ctx: OpContext, item: CarryItem): Operation {
   return envelope(ctx, 'placement.patch', placement.id, { placed: { state: 'confirmed' } }, { basedOn: { state: placement.stateVersion } });
 }
 
+/**
+ * Whether this person can say a position on this revision is wrong: one carried here, whether
+ * still suggested or already confirmed.
+ */
+export const mayMarkNotHere = (item: CarryItem): boolean =>
+  item.canPlace && !!item.placement && item.placement.state !== 'not_found' && item.placement.method !== 'original';
+
+/** Rejects a position: the comment goes back to the list of those not placed, saying a person put it there. */
+export function notHereOp(ctx: OpContext, item: CarryItem): Operation {
+  const placement = item.placement!;
+  return envelope(
+    ctx,
+    'placement.patch',
+    placement.id,
+    { geometry: { points: [] }, placed: { method: 'manual', confidence: null, state: 'not_found', reason: 'marked-not-here' } },
+    { basedOn: { geometry: placement.geometryVersion, state: placement.stateVersion } },
+  );
+}
+
 /** The source shape with the middle of its bounds at the middle of `page`. */
 export function centredOn(geometry: MarkupGeometry, page: Pick<CarryPage, 'width' | 'height'>): MarkupGeometry {
   const points = geometry.points as readonly Point[];

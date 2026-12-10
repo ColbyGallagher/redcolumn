@@ -53,8 +53,11 @@ export const PLACEMENT_METHODS = ['original', 'aligned', 'ai', 'manual'] as cons
 export type PlacementMethod = (typeof PLACEMENT_METHODS)[number];
 export const PLACEMENT_STATES = ['suggested', 'confirmed', 'not_found'] as const;
 export type PlacementState = (typeof PLACEMENT_STATES)[number];
-/** Why alignment gave no position: the `PlacementNoReason` values of `@nb/align`. */
-export const PLACEMENT_UNFOUND_REASONS = ['empty-geometry', 'low-page-confidence', 'out-of-bounds', 'content-missing', 'content-changed'] as const;
+/**
+ * Why there is no position: the `PlacementNoReason` values of `@nb/align`, or `marked-not-here` when
+ * a person said the position here was wrong.
+ */
+export const PLACEMENT_UNFOUND_REASONS = ['empty-geometry', 'low-page-confidence', 'out-of-bounds', 'content-missing', 'content-changed', 'marked-not-here'] as const;
 export type PlacementUnfoundReason = (typeof PLACEMENT_UNFOUND_REASONS)[number];
 
 /** A markup's position on one page of one revision. A markup has one per revision it appears on. */

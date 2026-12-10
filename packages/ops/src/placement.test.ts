@@ -98,3 +98,16 @@ test('a markup sits once on each revision: two concurrent moves cannot both land
   const other = applyAll(back, [place('p4')]);
   assert.equal(other.placements.p4!.revisionId, 'revB');
 });
+
+test('a person can say a position is wrong, which records why and takes its shape away', () => {
+  const { state } = withMarkup();
+  const s = applyAll(state, [place('p2')]);
+  // A reason cannot be put on a position that stays.
+  const stays = op('placement.patch', 'p2', { placed: { reason: 'marked-not-here' } }, { basedOn: { state: 0 } });
+  assert.equal(rejected(applyOp(s, stays, ctx())).code, 'invalid');
+  const notHere = op('placement.patch', 'p2', { geometry: { points: [] }, placed: { method: 'manual', confidence: null, state: 'not_found', reason: 'marked-not-here' } }, { basedOn: { geometry: 0, state: 0 } });
+  const after = applyAll(s, [notHere]);
+  const p = after.placements.p2!;
+  assert.deepEqual([p.state, p.reason, p.confidence, p.geometry.points], ['not_found', 'marked-not-here', null, []]);
+  assert.deepEqual(after.placements.p1, state.placements.p1);
+});

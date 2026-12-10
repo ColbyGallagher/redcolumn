@@ -8,7 +8,9 @@ import {
   commentGeometry,
   confirmOp,
   groupCarryItems,
+  mayMarkNotHere,
   needsScaleCheck,
+  notHereOp,
   placeByHandOps,
   suggestionOp,
   unplacedWhy,
@@ -236,4 +238,29 @@ test('on a generated revision, each open comment is either suggested where it mo
   assert.deepEqual(groups.suggested.map((i) => i.issueNumber), [1, 3]);
   assert.deepEqual(groups.unplaced.map((i) => i.issueNumber), [2]);
   assert.equal(groups.confirmed.length, 0);
+});
+
+test('a suggested or confirmed carried position can be marked as not here, by someone who may place it', () => {
+  assert.equal(mayMarkNotHere(item(1, { placement: placed('suggested') })), true);
+  assert.equal(mayMarkNotHere(item(2, { placement: placed('confirmed') })), true);
+  assert.equal(mayMarkNotHere(item(3, { placement: placed('not_found') })), false);
+  assert.equal(mayMarkNotHere(item(4)), false);
+  assert.equal(mayMarkNotHere(item(5, { placement: placed('suggested'), canPlace: false })), false);
+  assert.equal(mayMarkNotHere(item(6, { placement: { ...placed('confirmed'), method: 'original' } })), false);
+});
+
+test('marking a position as not here records why, against the versions that were seen', () => {
+  const rejectedItem = item(1, { placement: placed('confirmed') });
+  const op = notHereOp({ streamId: STREAM, revisionId: REV2, newId: ids() }, rejectedItem);
+  assertValid([op]);
+  assert.equal(op.type, 'placement.patch');
+  assert.equal(op.entityId, uuid(300));
+  assert.deepEqual(op.basedOn, { geometry: 4, state: 7 });
+  assert.deepEqual(payloadOf(op), {
+    geometry: { points: [] },
+    placed: { method: 'manual', confidence: null, state: 'not_found', reason: 'marked-not-here' },
+  });
+  const after: CarryItem = { ...rejectedItem, placement: { ...rejectedItem.placement!, state: 'not_found', reason: 'marked-not-here' } };
+  assert.deepEqual(groupCarryItems([after]).unplaced, [after]);
+  assert.equal(unplacedWhy(after), 'marked-not-here');
 });

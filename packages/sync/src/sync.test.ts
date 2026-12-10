@@ -792,3 +792,44 @@ test('unconfirmed placements are those suggested or not found on the revision in
   assert.deepEqual([...first.unconfirmedPlacements()], []);
   await Promise.all([first.destroy(), second.destroy()]);
 });
+
+test('deleting a carried position removes it from that revision only, and never the comment', async () => {
+  const server = new FakeSyncServer();
+  const { doc: first, transport } = await openClient(server, ANN);
+  for (const id of ['m1', 'm2']) first.add(makeMarkup(id, { text: 'Check the lintel' }));
+  const originals = structuredClone(server.state.placements);
+  for (const [markupId, state] of [['m1', 'suggested'], ['m2', 'confirmed']] as const) {
+    transport.send([
+      {
+        opId: `carry-${markupId}`,
+        schemaVersion: PROTOCOL_VERSION,
+        streamId: 'doc-1',
+        type: 'placement.create',
+        entityId: `carried-${markupId}`,
+        payload: { markupId, revisionId: 'rev-2', pageId: 'page-b101', geometry: { points: [[14, 11], [114, 71]] }, method: 'aligned', confidence: 0.9, state },
+      },
+    ]);
+  }
+  // A second person, so the two clients make different ids.
+  const { doc: second } = await openClient(server, BEN, { revisionId: 'rev-2', pages: ['page-b101'] });
+
+  second.remove(['m1', 'm2']);
+  assert.deepEqual(second.all(), []);
+  assert.equal(second.sync.inbox.length, 0);
+  assert.deepEqual([server.state.markups.m1!.deleted, server.state.markups.m2!.deleted], [false, false]);
+  assert.deepEqual([server.state.placements['carried-m1']!.deleted, server.state.placements['carried-m2']!.deleted], [true, true]);
+  for (const [id, original] of Object.entries(originals)) assert.deepEqual(server.state.placements[id], original);
+  assert.deepEqual(first.all().map((m) => m.id).sort(), ['m1', 'm2']);
+
+  assert.equal((await second.undo()).ok, true);
+  assert.deepEqual(second.all().map((m) => m.id).sort(), ['m1', 'm2']);
+  assert.equal((await second.redo()).ok, true);
+  assert.deepEqual(second.all(), []);
+  assert.deepEqual([server.state.markups.m1!.deleted, server.state.markups.m2!.deleted], [false, false]);
+
+  // Where it was raised, deleting it still deletes the comment.
+  first.remove(['m1']);
+  assert.equal(server.state.markups.m1!.deleted, true);
+
+  await Promise.all([first.destroy(), second.destroy()]);
+});

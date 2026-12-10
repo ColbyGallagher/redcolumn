@@ -25133,6 +25133,10 @@ msgid "It has no shape to place"
 msgstr ""
 
 #: apps/web/src/review/CarryPanel.tsx
+msgid "Marked as not here by a person"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
 msgid "Markup with no text"
 msgstr ""
 
@@ -25158,6 +25162,10 @@ msgstr ""
 
 #: apps/web/src/review/CarryPanel.tsx
 msgid "No open comments from earlier revisions."
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "Not here"
 msgstr ""
 
 #: apps/web/src/review/CarryPanel.tsx

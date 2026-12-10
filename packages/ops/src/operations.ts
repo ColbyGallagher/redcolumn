@@ -60,7 +60,13 @@ export interface PlacementCreate {
 export interface PlacementPatch {
   geometry?: MarkupGeometryPatch;
   /** Group `state`. */
-  placed?: { method?: PlacementMethod; confidence?: number | null; state?: PlacementState };
+  placed?: {
+    method?: PlacementMethod;
+    confidence?: number | null;
+    state?: PlacementState;
+    /** Only when the placement is, or becomes, `not_found`. */
+    reason?: PlacementUnfoundReason;
+  };
 }
 
 export interface IssueCreate {
