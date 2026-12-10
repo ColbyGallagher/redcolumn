@@ -17,6 +17,7 @@ import type { VectorPicture } from './model';
 import { hatchDraw, paintHatchCell, type HatchDraw, type HatchSpec } from './hatches';
 import { BLEND_MODES, blendsFillOnly, cssFont, dashPattern, effectiveBlendMode, FONT_FAMILIES, labelStyle, textColor } from './style';
 import { fontKeyword } from './fonts';
+import { standardMeasure } from './standardMetrics';
 import { styledParts, type ArtText, type LineArt, type TextMeasure } from './lineStyle';
 import { connectorLabel } from './flowchart';
 
@@ -349,6 +350,9 @@ export interface TextLine {
   runs?: LineRun[];
 }
 
+/** How far past a text box's inner width a line may run before it wraps, in points (see `textBoxLines`). */
+const WRAP_SLACK = 0.001;
+
 /**
  * Where each line of a text box goes: `x` is the line's left edge, `y` its top, both in page
  * space, for the box's alignment. `measure` gives a string's width at the box's font size. Where
@@ -360,11 +364,15 @@ export function textBoxLines(m: Markup, measure: (s: string) => number, styled?:
   const pad = textPadding(m.style);
   const size = m.style.fontSize ?? 12;
   const inner = b.w - pad * 2;
+  // A line may run past the box by a thousandth of a point before it wraps: Bluebeam sizes a box
+  // to its words exactly (their standard font widths) and stores it to about 1e-4 pt, so a line
+  // that fits can measure a hair wider than its box.
+  const wrapAt = inner + WRAP_SLACK;
   const spans = styled ? spansOf(m) : [];
   const base = baseTextStyle(m);
-  const runLines = styled && spans.length ? layoutRuns(m.text ?? '', spans, base, inner, styled) : null;
+  const runLines = styled && spans.length ? layoutRuns(m.text ?? '', spans, base, wrapAt, styled) : null;
   const runs = runLines ? styleRuns(m.text ?? '', spans, base) : [];
-  const lines: { text: string; indent: number; last: boolean; start?: number; end?: number; width?: number }[] = runLines ?? layoutParagraphs(m.text ?? '', inner, measure);
+  const lines: { text: string; indent: number; last: boolean; start?: number; end?: number; width?: number }[] = runLines ?? layoutParagraphs(m.text ?? '', wrapAt, measure);
   const lineH = size * textLineHeight(m.style);
   // Glyphs sit at the top of their line; CSS (the editor, other tools' rich text) splits the extra leading above and below, so shift by half of it. Zero at the default.
   const lead = ((textLineHeight(m.style) - TEXT_LINE_HEIGHT) * size) / 2;
@@ -637,11 +645,14 @@ export function drawMarkup(ctx: CanvasRenderingContext2D, m: Markup, zoom = Infi
     ctx.rect(b.x, b.y, b.w, b.h);
     ctx.clip();
     const base = textBaselineOffset(style);
-    const styledMeasure: StyledMeasure = (t, bold, italic) => {
+    const canvasMeasure = (bold: boolean, italic: boolean) => (t: string) => {
       ctx.font = cssFont({ ...style, bold, italic }, size);
       return ctx.measureText(t).width;
     };
-    const lines = textBoxLines(m, (s) => ctx.measureText(s).width, styledMeasure);
+    // Wrapped by the widths the saved PDF uses (`standardMeasure`); an installed font by its own.
+    const measureIn = (bold: boolean, italic: boolean) => standardMeasure(style.fontFamily, bold, italic, size, canvasMeasure(bold, italic)) ?? canvasMeasure(bold, italic);
+    const styledMeasure: StyledMeasure = (t, bold, italic) => measureIn(bold, italic)(t);
+    const lines = textBoxLines(m, measureIn(!!style.bold, !!style.italic), styledMeasure);
     ctx.font = cssFont(style, size);
     for (const line of lines) {
       if (line.runs) {
@@ -728,7 +739,9 @@ function drawTable(ctx: CanvasRenderingContext2D, m: Markup) {
     ctx.beginPath();
     ctx.rect(cell.rect.x, cell.rect.y, cell.rect.w, cell.rect.h);
     ctx.clip();
-    for (const line of textBoxLines(tableCellText(m, cell), (s) => ctx.measureText(s).width)) {
+    const canvasWidth = (s: string) => ctx.measureText(s).width;
+    const cellMeasure = standardMeasure(cell.style.fontFamily, !!cell.style.bold, !!cell.style.italic, size, canvasWidth) ?? canvasWidth;
+    for (const line of textBoxLines(tableCellText(m, cell), cellMeasure)) {
       drawJustified(ctx, { ...line, y: line.y + textBaselineOffset({ ...cell.style, fontSize: size }) });
       if (cell.style.underline && line.text) underline(ctx, line.x, line.y + size * 0.98, line.width, size);
     }
