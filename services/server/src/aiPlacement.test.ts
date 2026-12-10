@@ -15,6 +15,7 @@ import {
   readPlacementAnswer,
   type PlacementProvider,
   type PlacementRequest,
+  type PlacementShape,
 } from './aiPlacement.ts';
 import { boxOnPage, isAcceptableImage, MAX_IMAGE_BYTES } from './aiPlacementRoute.ts';
 import { buildServer, type ServerInstance } from './app.ts';
@@ -71,6 +72,23 @@ describe('turning AI placement on', () => {
     );
   });
 
+  it('refuses a token that cannot go in a header, without repeating it', () => {
+    for (const token of ['fictional token', 'fictional\ntoken', 'fictional\ttoken', 'fictional-tok\u00e9n', 'fictional\u007ftoken']) {
+      assert.throws(
+        () => load({ AI_PLACEMENT_PROVIDER: 'http', AI_PLACEMENT_URL: url, AI_PLACEMENT_TOKEN: token }),
+        (err: unknown) => {
+          assert.ok(err instanceof ConfigError);
+          assert.match(err.message, /AI_PLACEMENT_TOKEN/);
+          assert.equal(err.message.includes('fictional'), false);
+          return true;
+        },
+        JSON.stringify(token),
+      );
+    }
+    // A line break left at the end by an editor is trimmed, as before.
+    assert.equal(load({ AI_PLACEMENT_PROVIDER: 'http', AI_PLACEMENT_URL: url, AI_PLACEMENT_TOKEN: '!fictional~token+/=\n' })!.token, '!fictional~token+/=');
+  });
+
   it('refuses a provider it does not know, and an address that would send drawings in the clear', () => {
     for (const env of [
       { AI_PLACEMENT_PROVIDER: 'acme' },
@@ -86,7 +104,7 @@ describe('turning AI placement on', () => {
 // ---- What a provider says ---------------------------------------------------------------------
 
 describe('reading an AI placement answer', () => {
-  const read = (answer: unknown, source = SOURCE) => readPlacementAnswer(answer, source, PAGE);
+  const read = (answer: unknown, source: PlacementShape = SOURCE) => readPlacementAnswer(answer, source, PAGE);
   const invalid = { kind: 'none', reason: 'invalid-answer' };
 
   it('keeps a position of the same shape on the page, and nothing else the provider added', () => {
@@ -106,7 +124,7 @@ describe('reading an AI placement answer', () => {
     assert.deepEqual(withPoints([[100, 100]]), invalid);
     assert.deepEqual(withPoints([[100, 100], [150, 130], [1, 1]]), invalid);
     assert.deepEqual(read({ ...good, geometry: { ...good.geometry, holes: [[[1, 1]]] } }), invalid);
-    assert.deepEqual(read({ ...good, geometry: { ...good.geometry, rotation: Number.NaN } }), invalid);
+    assert.deepEqual(read({ ...good, geometry: { ...good.geometry, rotation: Number.NaN } }, { ...SOURCE, rotation: 0 }), invalid);
     assert.deepEqual(read(null), invalid);
     assert.deepEqual(read({ kind: 'confirmed' }), invalid);
   });
@@ -117,6 +135,14 @@ describe('reading an AI placement answer', () => {
     assert.deepEqual(read({ ...good, geometry: { ...good.geometry, holes } }, source), { ...good, geometry: { ...good.geometry, holes } });
     assert.deepEqual(read(good, source), invalid);
     assert.deepEqual(read({ ...good, geometry: { ...good.geometry, holes: [[[110, 110]]] } }, source), invalid);
+  });
+
+  it('takes a rotation only for a shape that has one', () => {
+    const turned = { ...good, geometry: { ...good.geometry, rotation: 90 } };
+    assert.deepEqual(read(turned), invalid);
+    assert.deepEqual(read({ ...good, geometry: { ...good.geometry, rotation: 0 } }), invalid);
+    assert.deepEqual(read(turned, { ...SOURCE, rotation: 0 }), turned);
+    assert.deepEqual(read({ ...good, geometry: { ...good.geometry, rotation: 361 } }, { ...SOURCE, rotation: 0 }), invalid);
   });
 
   it('suggests nothing below half confidence', () => {
@@ -234,6 +260,7 @@ describe('asking the AI about a comment (Postgres 17)', { skip: !DATABASE_URL ? 
   let adminPool: pg.Pool;
   let dbHandle: DbHandle;
   let blobDir: string;
+  let dbUrl: string;
   let off: { server: ServerInstance; url: string };
   let on: { server: ServerInstance; url: string };
 
@@ -251,7 +278,8 @@ describe('asking the AI about a comment (Postgres 17)', { skip: !DATABASE_URL ? 
     await adminPool.query(`CREATE DATABASE ${dbName}`);
     const url = new URL(DATABASE_URL!);
     url.pathname = `/${dbName}`;
-    dbHandle = createDb(url.toString());
+    dbUrl = url.toString();
+    dbHandle = createDb(dbUrl);
     await runMigrations(dbHandle.pool);
     await ensureReaderRole(dbHandle.pool);
     blobDir = await mkdtemp(join(tmpdir(), 'rc-aiplace-'));
@@ -391,6 +419,24 @@ describe('asking the AI about a comment (Postgres 17)', { skip: !DATABASE_URL ? 
     assert.deepEqual(await answered(ada, unplaced, { ...body, newImage: 'aGVsbG8=' }), [400, 'invalid_request']);
     assert.equal(asked.length, 0);
 
+    // A position that could not be saved is not asked for, so nothing is sent.
+    const setSession = (state: 'open' | 'locked' | 'closed' | null) =>
+      dbHandle.db.updateTable('scopes').set({ session_state: state }).where('id', '=', fixture.scopeId).execute();
+    for (const state of ['locked', 'closed'] as const) {
+      await setSession(state);
+      assert.deepEqual(await answered(ada, unplaced), [409, 'locked'], state);
+    }
+    await setSession(null);
+    const placementId = (await carryList(on.url)).items.find((i) => i.markupId === unplaced)!.placement!.id;
+    const project = await dbHandle.db.selectFrom('projects').select('settings_json').where('id', '=', fixture.projectId).executeTakeFirstOrThrow();
+    for (const key of [`markup:${unplaced}`, `placement:${placementId}`]) {
+      const settings = { scopes: { [fixture.scopeId]: { state: { meta: { [key]: { locked: true } } } } } };
+      await dbHandle.db.updateTable('projects').set({ settings_json: JSON.stringify(settings) }).where('id', '=', fixture.projectId).execute();
+      assert.deepEqual(await answered(ada, unplaced), [409, 'locked'], key);
+    }
+    await dbHandle.db.updateTable('projects').set({ settings_json: JSON.stringify(project.settings_json) }).where('id', '=', fixture.projectId).execute();
+    assert.equal(asked.length, 0);
+
     // Allowed: exactly this comment and the two pictures are sent.
     const res = await ask(on.url, ada, unplaced);
     assert.equal(res.status, 200);
@@ -428,6 +474,9 @@ describe('asking the AI about a comment (Postgres 17)', { skip: !DATABASE_URL ? 
     });
     const suggested = (await carryList(on.url)).items.find((i) => i.markupId === unplaced)!.placement!;
     assert.deepEqual([suggested.method, suggested.state, suggested.confidence], ['ai', 'suggested', 0.8]);
+    // The column follows the change too. It has no 'ai' value, so it says 'suggested'.
+    const column = await dbHandle.db.selectFrom('placements').select('method').where('id', '=', placement.id).executeTakeFirstOrThrow();
+    assert.equal(column.method, 'suggested');
     assert.deepEqual(await answered(ada, unplaced), [409, 'not_awaiting_ai']);
 
     // Thirty requests a minute from one address, counting those above, then no more.
@@ -435,5 +484,44 @@ describe('asking the AI about a comment (Postgres 17)', { skip: !DATABASE_URL ? 
     for (let i = 0; i < 30; i += 1) statuses.push((await ask(on.url, ada, found)).status);
     assert.equal(statuses[0], 409);
     assert.equal(statuses.at(-1), 429);
+  });
+
+  it('limits each person, whatever address they ask from, and each address, whoever asks', async () => {
+    const config = loadConfig({
+      DATABASE_URL: dbUrl,
+      LOG_LEVEL: 'silent',
+      COOKIE_SECURE: 'false',
+      AUTO_MIGRATE: 'false',
+      BLOB_DIR: blobDir,
+      TRUST_PROXY: '1',
+      AI_PLACEMENT_PROVIDER: 'http',
+      AI_PLACEMENT_URL: 'https://placement.northbridge.example/',
+      AI_PLACEMENT_RATE_LIMIT_MAX: '2',
+    });
+    const server = buildServer({ config, db: dbHandle.db, pool: dbHandle.pool, placementProvider: fake });
+    try {
+      const base = await server.app.listen({ host: '127.0.0.1', port: 0 });
+      const dana = await person('Dana Eager');
+      const eli = await person('Eli Patient');
+      const ask = (who: Person, address: string) =>
+        fetch(`${base}/api/projects/${randomUUID()}/documents/${randomUUID()}/revisions/${randomUUID()}/carry/${randomUUID()}/ai-suggestion`, {
+          method: 'POST',
+          headers: { origin: base, 'content-type': 'application/json', cookie: who.cookie, 'x-forwarded-for': address },
+          body: '{}',
+        });
+      assert.equal((await ask(dana, '192.0.2.1')).status, 404);
+      assert.equal((await ask(dana, '192.0.2.2')).status, 404);
+      const third = await ask(dana, '192.0.2.3');
+      assert.equal(third.status, 429);
+      assert.ok(Number(third.headers.get('retry-after')) > 0);
+      // Someone else is not held back by it.
+      assert.equal((await ask(eli, '192.0.2.4')).status, 404);
+      // But one address is, however many people ask from it.
+      assert.equal((await ask(eli, '192.0.2.1')).status, 404);
+      const fay = await person('Fay Newcomer');
+      assert.equal((await ask(fay, '192.0.2.1')).status, 429);
+    } finally {
+      await server.app.close();
+    }
   });
 });

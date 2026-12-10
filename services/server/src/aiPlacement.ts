@@ -94,7 +94,7 @@ export function readPlacementAnswer(answer: unknown, source: PlacementShape, pag
     shape.holes = rings as PlacementPoint[][];
   }
   if (geometry.rotation !== undefined) {
-    if (!isFiniteNumber(geometry.rotation) || Math.abs(geometry.rotation) > 360) return invalid;
+    if (source.rotation === undefined || !isFiniteNumber(geometry.rotation) || Math.abs(geometry.rotation) > 360) return invalid;
     shape.rotation = geometry.rotation;
   }
   return confidence < MIN_AI_CONFIDENCE ? { kind: 'none', reason: 'low-confidence' } : { kind: 'suggested', geometry: shape, confidence };

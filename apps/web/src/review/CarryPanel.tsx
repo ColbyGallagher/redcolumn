@@ -105,6 +105,8 @@ export function CarryPanel({ target, revisionLabel, getFetch, onShow, onClose }:
   const [chosenPages, setChosenPages] = useState<Record<string, string>>({});
   /** Why the AI gave no position, for the comments asked about since the panel opened. */
   const [aiNotes, setAiNotes] = useState<Record<string, AiNoPosition>>({});
+  /** The comments the AI has been asked about since the panel opened, longest ago first. */
+  const aiAsked = useRef(new Set<string>());
   const abort = useRef<AbortController | null>(null);
 
   const read = useCallback(async () => {
@@ -152,6 +154,7 @@ export function CarryPanel({ target, revisionLabel, getFetch, onShow, onClose }:
         (done, total) => setProgress({ done, total }),
         (markupId, reason) => setAiNotes((cur) => ({ ...cur, [markupId]: reason })),
         abort.current.signal,
+        aiAsked.current,
       );
       if (failed) setError(msg('{count, plural, one {# comment could not be checked.} other {# comments could not be checked.}}', { count: failed }));
     });

@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Kysely } from 'kysely';
 import {
   askForPlacement,
@@ -11,13 +11,15 @@ import { extractSessionToken, lookupSession } from './auth.ts';
 import { readCarryList, type CarryItem } from './carry.ts';
 import type { AiPlacementConfig, ServerConfig } from './config.ts';
 import type { Database } from './db.ts';
+import { authorizePlacementChange } from './documentAccess.ts';
 
 /*
  * Asking the AI placement service about one comment. The server has no PDF renderer, so the browser
  * sends the two pictures; everything else sent on is read here, as the person asking.
  *
  * Only someone who may place the comment can ask, so the service never receives a comment its asker
- * cannot see: another lane's, or a draft kept from them. The pictures are drawn from the revision
+ * cannot see: another lane's, or a draft kept from them. Nor is it asked about one whose position
+ * could not be saved, because it or the review is locked. The pictures are drawn from the revision
  * files, which hold no markups of the review. The server cannot check what they show, so it limits
  * their kind, size and how often they are sent.
  */
@@ -81,6 +83,12 @@ export interface AiPlacementRouteOptions {
 /** Registered only when the operator turned AI placement on. Needs the rate-limit plugin loaded. */
 export function registerAiPlacementRoute(app: FastifyInstance, options: AiPlacementRouteOptions): void {
   const { config, aiPlacement, db, provider } = options;
+  // Counted per signed-in person as well as per address, with the same maximum.
+  const userLimit = app.createRateLimit({
+    max: aiPlacement.rateLimitMax,
+    timeWindow: 60_000,
+    keyGenerator: (request) => (request as FastifyRequest & { aiPlacementUserId: string }).aiPlacementUserId,
+  });
 
   app.post<{
     Params: { projectId: string; documentId: string; revisionId: string; markupId: string };
@@ -96,6 +104,10 @@ export function registerAiPlacementRoute(app: FastifyInstance, options: AiPlacem
       const token = extractSessionToken(request.headers, config.sessionCookieName);
       const session = token ? await lookupSession(db, token) : null;
       if (!session) return reply.code(401).send({ error: 'unauthenticated' });
+      const limit = await userLimit(Object.assign(request, { aiPlacementUserId: session.user.id }));
+      if (!limit.isAllowed && limit.isExceeded) {
+        return reply.code(429).header('Retry-After', limit.ttlInSeconds).send({ error: 'rate_limited' });
+      }
 
       const list = await readCarryList(db, session.user.id, request.params);
       if (!list) return reply.code(404).send({ error: 'revision_not_found' });
@@ -104,6 +116,16 @@ export function registerAiPlacementRoute(app: FastifyInstance, options: AiPlacem
       if (!item) return reply.code(404).send({ error: 'comment_not_found' });
       if (!item.canPlace) return reply.code(403).send({ error: 'forbidden' });
       if (!awaitsAiPlacement(item)) return reply.code(409).send({ error: 'not_awaiting_ai' });
+      const allowed = await authorizePlacementChange(db, session.user.id, {
+        documentId: request.params.documentId,
+        markupId: item.markupId,
+        placementId: item.placement!.id,
+      });
+      if (!allowed.ok) {
+        return allowed.reason.code === 'locked'
+          ? reply.code(409).send({ error: 'locked', detail: allowed.reason.reason })
+          : reply.code(403).send({ error: 'forbidden' });
+      }
 
       const newPage = list.pages.find((p) => p.id === item.targetPageId)!;
       const oldPage = await db.selectFrom('pages').select(['width', 'height']).where('id', '=', item.source.pageId).executeTakeFirstOrThrow();

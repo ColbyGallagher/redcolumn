@@ -205,6 +205,30 @@ export function aiCandidates(list: CarryList): CarryItem[] {
   );
 }
 
+/**
+ * The order to ask in: comments not asked about yet, then those already asked, longest ago first.
+ * So however often the server says to wait, every comment is reached.
+ */
+export function aiAskOrder(candidates: readonly CarryItem[], asked: ReadonlySet<string>): CarryItem[] {
+  const byId = new Map(candidates.map((item) => [item.markupId, item]));
+  return [...candidates.filter((item) => !asked.has(item.markupId)), ...[...asked].flatMap((id) => byId.get(id) ?? [])];
+}
+
+/** The most bytes of one picture the server takes, as `services/server/src/aiPlacementRoute.ts` says. */
+export const AI_MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+
+/**
+ * A picture the server will take: drawn `side` pixels along its long edge, or half that, or a
+ * quarter, whichever is the first that is small enough.
+ */
+export async function pictureWithinLimit(side: number, draw: (side: number) => Promise<Uint8Array>, maxBytes = AI_MAX_IMAGE_BYTES): Promise<Uint8Array> {
+  for (const divisor of [1, 2, 4]) {
+    const bytes = await draw(side / divisor);
+    if (bytes.length <= maxBytes) return bytes;
+  }
+  throw new Error('The picture of this page is too large to send');
+}
+
 export interface Box {
   x: number;
   y: number;

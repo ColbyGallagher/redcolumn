@@ -16,9 +16,9 @@ Add these to `services/server/deploy/.env` and restart the server (`docker compo
 |---|---|---|---|
 | `AI_PLACEMENT_PROVIDER` | Yes (to enable) | `none` | `none` (off) or `http` |
 | `AI_PLACEMENT_URL` | With `http` | — | Endpoint that receives the requests. Must be `https://` (`http://` is only allowed on localhost). Redirects are not followed |
-| `AI_PLACEMENT_TOKEN` | No | — | Sent as `Authorization: Bearer <token>` |
+| `AI_PLACEMENT_TOKEN` | No | — | Sent as `Authorization: Bearer <token>`. Printable ASCII with no spaces or line breaks; otherwise the server does not start |
 | `AI_PLACEMENT_TIMEOUT_MS` | No | `60000` | How long one answer may take (1000 to 300000) |
-| `AI_PLACEMENT_RATE_LIMIT_MAX` | No | `30` | Comments one client IP address may ask about per minute (set `TRUST_PROXY` correctly, see [Installing](install.md)) |
+| `AI_PLACEMENT_RATE_LIMIT_MAX` | No | `30` | Requests per minute, limited both for each signed-in person and for each client IP address (set `TRUST_PROXY` correctly, see [Installing](install.md)) |
 
 When it is on, the server logs the endpoint's origin at start-up.
 
@@ -27,7 +27,8 @@ When it is on, the server logs the endpoint's origin at start-up.
 Nothing is sent automatically. A request is made only when a signed-in person opens a new revision's open comments and chooses **Ask AI about … comments**. There is one request per comment, and only for a comment that:
 
 - lining up the sheets looked for and did not find (never one a person marked **Not here**), and
-- that person may place: they are on the side the comment belongs to, and they wrote it or are a project admin there.
+- that person may place: they are on the side the comment belongs to, and they wrote it or are a project admin there, and
+- can be changed now: neither the comment nor the review is locked, and the review is not closed.
 
 So nothing is sent about another side's comments, or about a draft the person cannot see.
 
@@ -35,7 +36,7 @@ So nothing is sent about another side's comments, or about a draft the person ca
 
 Each request holds, and holds only:
 
-1. **A picture of part of the earlier page** around the comment (PNG, at most 1024 pixels a side).
+1. **A picture of part of the earlier page** around the comment (PNG, at most 1024 pixels a side). Either picture is drawn smaller if it would be over 4 MB.
 2. **A picture of the whole new page** (PNG, at most 2048 pixels a side).
 3. **The comment's text** (its comment, or failing that its text or subject), cut to 2000 characters.
 4. **The comment's markup type and shape** (coordinates), the sizes of both pages, and the area the first picture shows.
@@ -50,7 +51,7 @@ The pictures are drawn by the user's browser, because the server has no PDF rend
 
 A position is saved as a suggestion marked **suggested by AI**. Like any suggestion, a person confirms it or chooses **Not here**, and it is left out of exports and registers until confirmed.
 
-An answer is ignored, and the comment stays **Not placed**, if it is late, is an error, is larger than 256 KB, has a confidence below 0.5, or gives a shape that is off the page or has a different number of points.
+An answer is ignored, and the comment stays **Not placed**, if it is late, is an error, is larger than 256 KB, has a confidence below 0.5, or gives a shape that is off the page, has a different number of points, or has a `rotation` when none was sent.
 
 ## Protocol
 
@@ -84,4 +85,4 @@ or, when there is no correct position:
 { "kind": "none" }
 ```
 
-`geometry` must have as many `points` as were sent, and the same `holes`, each with as many points.
+`geometry` must have as many `points` as were sent, and the same `holes`, each with as many points. Include `rotation` only if one was sent.

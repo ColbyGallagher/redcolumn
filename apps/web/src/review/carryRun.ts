@@ -2,6 +2,7 @@ import { alignRenderScale } from '@nb/align';
 import { PdfEngine, type PdfDocument } from '@nb/pdf-core';
 import { ServerClientError } from '../connect/client.ts';
 import {
+  aiAskOrder,
   aiCandidates,
   aiRegion,
   aiSuggestionOp,
@@ -9,6 +10,7 @@ import {
   askAiPlacement,
   commentGeometry,
   isAlreadyPlaced,
+  pictureWithinLimit,
   sendPlacementOps,
   suggestionOp,
   type AiNoPosition,
@@ -47,9 +49,9 @@ function align(request: CarryWorkRequest): Promise<NonNullable<CarryWorkResult['
 const AI_OLD_PIXELS = 1024;
 const AI_NEW_PIXELS = 2048;
 
-/** A part of a page as a base64 PNG, no more than `maxSide` pixels along either side. */
-async function pagePicture(doc: PdfDocument, pageIndex: number, box: Box, maxSide: number): Promise<string> {
-  const scale = Math.min(150 / 72, maxSide / Math.max(box.width, box.height));
+/** A part of a page as PNG bytes, `side` pixels along its long edge. */
+async function drawPicture(doc: PdfDocument, pageIndex: number, box: Box, side: number): Promise<Uint8Array> {
+  const scale = side / Math.max(box.width, box.height);
   const width = Math.max(1, Math.floor(box.width * scale));
   const height = Math.max(1, Math.floor(box.height * scale));
   const { bitmap } = await doc.renderTile(pageIndex, scale, Math.floor(box.x * scale), Math.floor(box.y * scale), width, height);
@@ -59,7 +61,16 @@ async function pagePicture(doc: PdfDocument, pageIndex: number, box: Box, maxSid
   ctx.fillRect(0, 0, width, height);
   ctx.drawImage(bitmap, 0, 0);
   bitmap.close();
-  const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
+  return new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
+}
+
+/**
+ * A part of a page as a base64 PNG, no more than `maxSide` pixels along either side, drawn smaller
+ * if it would be more than the server takes.
+ */
+async function pagePicture(doc: PdfDocument, pageIndex: number, box: Box, maxSide: number): Promise<string> {
+  const side = Math.min(maxSide, (Math.max(box.width, box.height) * 150) / 72);
+  const bytes = await pictureWithinLimit(side, (px) => drawPicture(doc, pageIndex, box, px));
   let binary = '';
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(binary);
@@ -68,7 +79,8 @@ async function pagePicture(doc: PdfDocument, pageIndex: number, box: Box, maxSid
 /**
  * Asks the server's AI service about each comment alignment did not find, one at a time, and saves
  * each position it gives as a suggestion. A comment it gives none for stays as it was, and
- * `onNone` says why. Stops when the server says there have been too many requests.
+ * `onNone` says why. Stops when the server says there have been too many requests. Each comment
+ * asked about is added to `asked`, and is asked after the others next time.
  */
 export async function askAiForPositions(
   target: RevisionTarget,
@@ -77,8 +89,14 @@ export async function askAiForPositions(
   onProgress: (done: number, total: number) => void,
   onNone: (markupId: string, reason: AiNoPosition) => void,
   signal: AbortSignal,
+  asked: Set<string>,
 ): Promise<{ failed: number }> {
-  const items = aiCandidates(list);
+  const items = aiAskOrder(aiCandidates(list), asked);
+  const markAsked = (markupId: string) => {
+    // Taken out first, so it moves to the end.
+    asked.delete(markupId);
+    asked.add(markupId);
+  };
   const engine = new PdfEngine();
   const files = new Map<string, Promise<PdfDocument>>();
   const open = (revisionId: string): Promise<PdfDocument> => {
@@ -107,6 +125,7 @@ export async function askAiForPositions(
         }
         const oldImage = await pagePicture(oldDoc, item.source.pageIndex, region, AI_OLD_PIXELS);
         const outcome = await askAiPlacement(target, item.markupId, { oldRegion: region, oldImage, newImage: await newImage }, getFetch(), signal);
+        markAsked(item.markupId);
         if (outcome.kind === 'none') onNone(item.markupId, outcome.reason);
         else {
           const op = aiSuggestionOp({ streamId: list.streamId, revisionId: target.revisionId }, item, outcome);
@@ -114,6 +133,7 @@ export async function askAiForPositions(
         }
       } catch (err) {
         if (signal.aborted || (err instanceof ServerClientError && err.status === 429)) throw err;
+        markAsked(item.markupId);
         // Someone else changed it meanwhile: theirs stands.
         if (!isAlreadyPlaced(err)) {
           console.warn('Could not ask AI about a comment:', err);

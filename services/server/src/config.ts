@@ -251,9 +251,14 @@ function parseAiPlacementConfig(env: NodeJS.ProcessEnv): AiPlacementConfig | nul
   if (url.username !== '' || url.password !== '' || url.hash !== '') {
     throw new ConfigError('AI_PLACEMENT_URL must not contain credentials or a hash; use AI_PLACEMENT_TOKEN');
   }
+  const token = env.AI_PLACEMENT_TOKEN?.trim() || null;
+  // It goes into a request header, so only printable ASCII is accepted. The value is left out of the message.
+  if (token !== null && !/^[\x21-\x7e]+$/.test(token)) {
+    throw new ConfigError('AI_PLACEMENT_TOKEN must be printable ASCII with no spaces or line breaks');
+  }
   return {
     url: url.href,
-    token: env.AI_PLACEMENT_TOKEN?.trim() || null,
+    token,
     timeoutMs: parseInteger('AI_PLACEMENT_TIMEOUT_MS', env.AI_PLACEMENT_TIMEOUT_MS, 60_000, { min: 1000, max: 300_000 }),
     rateLimitMax: parseInteger('AI_PLACEMENT_RATE_LIMIT_MAX', env.AI_PLACEMENT_RATE_LIMIT_MAX, 30, { min: 1, max: 10_000 }),
   };

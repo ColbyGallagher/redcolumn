@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { Mask } from '@nb/align';
 import { parseOperation, type Operation } from '@nb/ops';
 import {
+  aiAskOrder,
   aiCandidates,
   aiRegion,
   aiSuggestionOp,
@@ -15,6 +16,7 @@ import {
   isAlreadyPlaced,
   mayMarkNotHere,
   otherSideKeepsPosition,
+  pictureWithinLimit,
   needsScaleCheck,
   notHereOp,
   placeByHandOps,
@@ -371,4 +373,36 @@ test('asking sends the pictures to this server only, and a refusal is an error',
   assert.deepEqual(outcome, { kind: 'none', reason: 'timeout' });
   assert.deepEqual(calls, ['/api/projects/p%201/documents/d/revisions/r/carry/m%2F1/ai-suggestion']);
   await assert.rejects(askAiPlacement(target, 'm', body, async () => new Response('{"error":"rate_limited"}', { status: 429 })), ServerClientError);
+});
+
+test('comments already asked about are asked after the others, longest ago first', () => {
+  const [one, two, three, four] = [item(1), item(2), item(3), item(4)];
+  const all = [one, two, three, four];
+  const order = (asked: string[]) => aiAskOrder(all, new Set(asked)).map((i) => i.issueNumber);
+  assert.deepEqual(order([]), [1, 2, 3, 4]);
+  // The first two got no position: the rest come first, so a limit on requests does not hide them.
+  assert.deepEqual(order([one.markupId, two.markupId]), [3, 4, 1, 2]);
+  // All asked: the one asked longest ago is next. One no longer a candidate is left out.
+  assert.deepEqual(order([three.markupId, 'placed-since', one.markupId, four.markupId, two.markupId]), [3, 1, 4, 2]);
+});
+
+test('a picture too large to send is drawn at half the size, then a quarter, then given up', async () => {
+  const drawn: number[] = [];
+  // As many bytes as the side has pixels.
+  const draw = async (side: number) => {
+    drawn.push(side);
+    return new Uint8Array(side);
+  };
+  const picture = async (maxBytes: number) => {
+    drawn.length = 0;
+    return (await pictureWithinLimit(2048, draw, maxBytes)).length;
+  };
+  assert.equal(await picture(2048), 2048);
+  assert.deepEqual(drawn, [2048]);
+  assert.equal(await picture(1500), 1024);
+  assert.deepEqual(drawn, [2048, 1024]);
+  assert.equal(await picture(600), 512);
+  assert.deepEqual(drawn, [2048, 1024, 512]);
+  await assert.rejects(picture(500), /too large/);
+  assert.deepEqual(drawn, [2048, 1024, 512]);
 });
