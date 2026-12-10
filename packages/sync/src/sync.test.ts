@@ -834,7 +834,43 @@ test('deleting a carried position removes it from that revision only, and never 
   await Promise.all([first.destroy(), second.destroy()]);
 });
 
+test('changing only the arcs of a carried shape confirms it', async () => {
+  const server = new FakeSyncServer();
+  const { doc: first, transport } = await openClient(server, ANN);
+  first.add(makeShape('wall', 'polylength', [[0, 0], [100, 0]], { bulges: [0] }));
+  first.add(makeShape('slab', 'area', [[0, 0], [100, 0], [100, 100]], { holes: [[[60, 20], [80, 20], [80, 40]]] }));
+  first.add(makeShape('swing', 'ellipticalArc', [[200, 200], [260, 240]], { arcAngles: [0, 180] }));
+  const ids = ['wall', 'slab', 'swing'];
+  for (const id of ids) {
+    const { geometry } = Object.values(server.state.placements).find((p) => p.markupId === id)!;
+    transport.send([
+      {
+        opId: `carry-${id}`,
+        schemaVersion: PROTOCOL_VERSION,
+        streamId: 'doc-1',
+        type: 'placement.create',
+        entityId: `carried-${id}`,
+        payload: { markupId: id, revisionId: 'rev-2', pageId: 'page-b101', geometry: structuredClone(geometry), method: 'aligned', confidence: 0.9, state: 'suggested' },
+      },
+    ]);
+  }
+  const { doc: second } = await openClient(server, BEN, { revisionId: 'rev-2', pages: ['page-b101'] });
+  const unconfirmed = () => [...second.unconfirmedPlacements()].sort();
+  assert.deepEqual(unconfirmed(), ['slab', 'swing', 'wall']);
+
+  second.update('wall', { bulges: [0.25] });
+  assert.deepEqual(unconfirmed(), ['slab', 'swing']);
+  second.update('slab', { holeBulges: [[0.25, 0, 0]] });
+  assert.deepEqual(unconfirmed(), ['swing']);
+  second.update('swing', { arcAngles: [0, 90] });
+  assert.deepEqual(unconfirmed(), []);
+  assert.equal(second.sync.inbox.length, 0);
+
+  await Promise.all([first.destroy(), second.destroy()]);
+});
+
 test('only a person moving or reshaping a carried position confirms it', async () => {
+
   const server = new FakeSyncServer();
   const { doc: first, transport } = await openClient(server, ANN);
   first.add(makeShape('slab', 'volume', [[0, 0], [100, 0], [100, 100]], { depth: 1 }));

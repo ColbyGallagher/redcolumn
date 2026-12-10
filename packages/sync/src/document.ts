@@ -63,6 +63,8 @@ const documentFirst = <T extends { type: string }>(items: readonly T[]): T[] => 
 
 /** The status an issue is raised with when the document was given no project statuses. */
 const FALLBACK_STATUS = 'open';
+/** The fields a person changes by moving or reshaping a markup, which confirms a position carried to a newer revision. */
+const PLACING_KEYS: readonly string[] = ['points', 'holes', 'rotation', 'bulges', 'holeBulges', 'arcAngles'];
 /** An issue's title is taken from what its markup says, no longer than this. */
 const MAX_ISSUE_TITLE = 200;
 
@@ -674,7 +676,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
           hasConnectors: this.hasConnectors,
         });
         // New text with new points is the box refitted to it, which says nothing about where it belongs.
-        const placing = !('text' in rest) && ['points', 'holes', 'rotation', 'pageIndex'].some((key) => key in rest);
+        const placing = !('text' in rest) && [...PLACING_KEYS, 'pageIndex'].some((key) => key in rest);
         for (let i = 0; i < plan.put.length; i++) {
           const next = plan.put[i]!;
           const prev = i === 0 ? before : this.projectedMap.get(next.id);
@@ -1533,7 +1535,8 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     const oldPlacement = this.placementByMarkup.get(before.id);
     // A person moving a position carried to a newer revision (suggested or already confirmed) has
     // placed it themselves. The placement a comment was raised with stays `original`.
-    const moved = placing && (diff.pageChanged || ['points', 'holes', 'rotation'].some((key) => key in diff.geometryPatch));
+    const moved = placing && (diff.pageChanged || PLACING_KEYS.some((key) => key in diff.geometryPatch));
+
     const byHand: Pick<Placement, 'method' | 'confidence' | 'state'> | null =
       moved && oldPlacement && oldPlacement.method !== 'original' && (oldPlacement.method !== 'manual' || oldPlacement.state !== 'confirmed')
         ? { method: 'manual', confidence: null, state: 'confirmed' }
