@@ -8,7 +8,9 @@ import { loadConfig } from './config.ts';
 import { createDb, createPool, type DbHandle } from './db.ts';
 import { createLogger } from './logger.ts';
 import { runMigrations } from './migrate.ts';
+import { previewAudienceExport } from './audienceExport.ts';
 import type { CarryList } from './carry.ts';
+
 import type { JobRunner } from './pdfJob.ts';
 import {
   getReleaseBatch,
@@ -1177,6 +1179,30 @@ describe('checking & release workflow (Postgres 17)', { skip: !DATABASE_URL ? 'D
       assert.equal(res.status, 200, JSON.stringify(res.json));
       return res.json as unknown as CarryList;
     };
+    // A PDF for one side counts only the comments that side would have had in it: not a draft it was never sent.
+    const draftId = randomUUID();
+    await handle.pool.query(
+      `INSERT INTO markups (id, stream_id, scope_id, type, rev, owner_user_id, record_json, project_id, origin_lane_id, draft_visibility)
+       VALUES ($1, $2, $3, 'cloud', 1, $4, $5::jsonb, $6, $7, 'private')`,
+      [draftId, documentId, scopeId, authorId, JSON.stringify({ id: draftId, scopeId, type: 'cloud', content: { comment: 'Private note' }, owner, ...stamps }), projectId, laneA],
+    );
+    const draftPlacementId = randomUUID();
+    await handle.pool.query(
+      `INSERT INTO placements (id, stream_id, markup_id, revision_id, page_id, rev, record_json, scope_id, origin_lane_id)
+       VALUES ($1, $2, $3, $4, $5, 1, $6::jsonb, $7, $8)`,
+      [draftPlacementId, documentId, draftId, revA, pageA, JSON.stringify({ ...original, id: draftPlacementId, markupId: draftId }), scopeId, laneA],
+    );
+    for (const [kind, id] of [['markup', draftId], ['placement', draftPlacementId]]) {
+      await handle.pool.query(`INSERT INTO item_draft_access (item_kind, item_id, version_rev, subject_kind, subject_id) VALUES ($1, $2, 1, 'user', $3)`, [kind, id, authorId]);
+    }
+    const leftOut = async (audienceLaneId: string | null) => {
+      const preview = await previewAudienceExport(handle.db, authorId, projectId, { audienceLaneId, revisionId: revB });
+      assert.equal(preview.kind, 'preview');
+      return preview.kind === 'preview' ? preview.preview.unconfirmedOpen : null;
+    };
+    assert.deepEqual([await leftOut(null), await leftOut(laneB)], [2, 1]);
+    await handle.pool.query('UPDATE markups SET deleted = true WHERE id = $1', [draftId]);
+
     // The receiving side has the comment, with nowhere on revision B yet, and may not place it.
     const received = await read(recipientCookie);
     assert.deepEqual(received.items.map((i) => [i.markupId, i.placement, i.canPlace]), [[markupId, null, false]]);

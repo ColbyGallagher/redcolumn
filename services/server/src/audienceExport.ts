@@ -60,7 +60,9 @@ export interface AudienceExportPreview {
   sampleIssues: ExportPreviewSampleIssue[];
   /**
    * With a revision: the open comments of earlier revisions with no confirmed position on it
-   * (suggested, or not placed), which an annotated PDF of it leaves out. Otherwise 0.
+   * (suggested, or not placed), which an annotated PDF of it leaves out. With an audience, only
+   * those of them that audience would be given. Otherwise 0.
+
    */
   unconfirmedOpen: number;
 }
@@ -1034,7 +1036,28 @@ export async function previewAudienceExport(
   const documentId = loaded.revRows.find((r) => r.id === revisionId)?.document_id;
   if (revisionId !== null && documentId) {
     const carry = await readCarryList(db, userId, { projectId, documentId, revisionId });
-    unconfirmedOpen = carry?.items.filter((i) => i.placement?.state !== 'confirmed').length ?? 0;
+    let unconfirmed = carry?.items.filter((i) => i.placement?.state !== 'confirmed') ?? [];
+    if (audienceLaneId !== null) {
+      // Only comments this audience would be given at all, wherever they stand.
+      const theirs = filterReviewDataForAudience({
+        callerLaneId: loaded.access.laneId,
+        audienceLaneId,
+        statuses: loaded.statuses,
+        markups: loaded.markups,
+        placements: [],
+        issues: [],
+        issueLinks: [],
+        callerLaneStatuses: loaded.callerLaneStatuses,
+        statusEvents: [],
+        responses: [],
+        releases: loaded.releases,
+        itemVersions: loaded.itemVersions,
+        audienceAccessMaxRev: loaded.audienceAccessMaxRev,
+      });
+      const ids = new Set(theirs.markups.map((m) => m.record.id));
+      unconfirmed = unconfirmed.filter((i) => ids.has(i.markupId));
+    }
+    unconfirmedOpen = unconfirmed.length;
   }
 
   return {
