@@ -72,8 +72,8 @@ export interface ProjectRegisterEntry {
   closedAt: number | null;
   /**
    * The revision named by the closing status event shown in `closedBy`/`closedAt`: the one the
-   * person closing it was checking. Null while open, or when that event recorded no revision (an
-   * older client) or names a revision the reader cannot see.
+   * person closing it was checking. Null while open, or when that event records no revision (data
+   * imported or written before revisions were recorded) or names a revision the reader cannot see.
    */
   revisionCheckedId: string | null;
   revisionCheckedLabel: string | null;
@@ -135,6 +135,11 @@ export interface RegisterBuildInput {
   names: ReadonlyMap<string, string>;
   markups: readonly { documentId: string; record: MarkupRecord }[];
   placements: readonly Placement[];
+  /**
+   * More placements, soft-deleted ones included, used only to find the revision each markup was
+   * raised on, so deleting its original placement does not move it. Never listed or shown.
+   */
+  raisedOnPlacements?: readonly Placement[];
   issues: readonly Issue[];
   issueLinks: readonly { issueId: string; markupId: string }[];
   laneStatuses: ReadonlyMap<string, LaneStatus>;
@@ -214,9 +219,10 @@ export function buildProjectRegister(input: RegisterBuildInput): ProjectRegister
   }
 
   // Where each markup was raised: its original placement, else its placement on the oldest revision.
-  // Placing a comment on a newer revision never changes this, so issued registers stay accurate.
+  // Placing a comment on a newer revision, or deleting a placement, never changes this, so issued
+  // registers stay accurate.
   const raisedOnByMarkup = new Map<string, { revision: RegisterBuildRevision; original: boolean }>();
-  for (const placement of input.placements) {
+  for (const placement of [...input.placements, ...(input.raisedOnPlacements ?? [])]) {
     const rev = revById.get(placement.revisionId);
     if (!rev) continue;
     const original = placement.method === 'original';
@@ -503,6 +509,16 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
             .where('deleted', '=', false)
             .execute()
         : [];
+      // Removed placements, still under RLS: where a markup was raised must not move when its
+      // original placement is deleted.
+      const deletedPlacementRows = visibleMarkupIds.length
+        ? await trx
+            .selectFrom('placements')
+            .select(['id', 'record_json'])
+            .where(sql<boolean>`markup_id = ANY(${visibleMarkupIds}::text[])`)
+            .where('deleted', '=', true)
+            .execute()
+        : [];
 
       const linkRows = visibleMarkupIds.length
         ? await trx
@@ -583,6 +599,7 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
         pageRows,
         markupRows,
         placementRows,
+        deletedPlacementRows,
         linkRows,
         issueRows,
         laneRows,
@@ -668,6 +685,7 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
     names,
     markups,
     placements: raw.placementRows.map((r) => r.record_json as Placement),
+    raisedOnPlacements: raw.deletedPlacementRows.map((r) => r.record_json as Placement),
     issues,
     issueLinks: raw.linkRows.map((l) => ({ issueId: l.issue_id, markupId: l.markup_id })),
     laneStatuses,

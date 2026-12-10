@@ -78,6 +78,11 @@ export interface AudienceFilterInput {
   statuses: readonly StatusDef[];
   markups: readonly { documentId: string; originLaneId: string | null; rev: number; record: MarkupRecord }[];
   placements: readonly { originLaneId: string | null; rev: number; record: Placement }[];
+  /**
+   * Soft-deleted placements, used only to find the revision a markup was raised on. They never
+   * reach `placements` in the output.
+   */
+  deletedPlacements?: readonly { originLaneId: string | null; rev: number; record: Placement }[];
   issues: readonly { originLaneId: string; rev: number; record: Issue }[];
   issueLinks: readonly { issueId: string; markupId: string }[];
   callerLaneStatuses: ReadonlyMap<string, LaneStatus>;
@@ -96,6 +101,11 @@ export interface AudienceFilterInput {
 export interface AudienceFilterOutput {
   markups: { documentId: string; record: MarkupRecord }[];
   placements: Placement[];
+  /**
+   * The version of each soft-deleted placement the audience may see, used only to find the
+   * revision a markup was raised on. One the audience was never shown is left out.
+   */
+  raisedOnPlacements: Placement[];
   issues: Issue[];
   issueLinks: { issueId: string; markupId: string }[];
   laneStatuses: Map<string, LaneStatus>;
@@ -241,6 +251,26 @@ export function filterReviewDataForAudience(input: AudienceFilterInput): Audienc
     placements.push(projected);
   }
 
+  // 2b. Soft-deleted placements, as the audience may see them, only for where a markup was raised.
+  const raisedOnPlacements: Placement[] = [];
+  for (const p of input.deletedPlacements ?? []) {
+    if (!includedMarkupIds.has(p.record.markupId)) continue;
+    const rev = resolveAudienceVisibleRev(
+      'placement',
+      p.record.id,
+      p.originLaneId,
+      p.rev,
+      callerLaneId,
+      audienceLaneId,
+      maxReleasedToAudience,
+      maxReleasedToCaller,
+      audienceAccessMaxRev,
+    );
+    if (rev === null) continue;
+    const projected = projectRecordAtRev('placement', p.record.id, p.rev, p.record, rev, itemVersions);
+    if (projected) raisedOnPlacements.push(projected);
+  }
+
   // 3. Issues
   const issues: Issue[] = [];
   const includedIssueIds = new Set<string>();
@@ -384,6 +414,7 @@ export function filterReviewDataForAudience(input: AudienceFilterInput): Audienc
   return {
     markups,
     placements,
+    raisedOnPlacements,
     issues,
     issueLinks,
     laneStatuses,
@@ -423,6 +454,8 @@ interface LoadedCallerProjectData {
   pageRows: { id: string; revision_id: string; position: number; sheet_number: string | null }[];
   markups: { documentId: string; originLaneId: string | null; rev: number; record: MarkupRecord }[];
   placements: { originLaneId: string | null; rev: number; record: Placement }[];
+  /** Soft-deleted placements of visible markups, used only for the revision a markup was raised on. */
+  deletedPlacements: { originLaneId: string | null; rev: number; record: Placement }[];
   issues: { originLaneId: string; rev: number; record: Issue }[];
   issueLinks: { issueId: string; markupId: string }[];
   callerLaneStatuses: Map<string, LaneStatus>;
@@ -541,6 +574,16 @@ async function loadCallerProjectReviewData(
             .where('deleted', '=', false)
             .execute()
         : [];
+      // Removed placements, still under RLS: where a markup was raised must not move when its
+      // original placement is deleted.
+      const deletedPlacementRows = visibleMarkupIds.length
+        ? await trx
+            .selectFrom('placements')
+            .select(['id', 'markup_id', 'origin_lane_id', 'rev', 'record_json'])
+            .where(sql<boolean>`markup_id = ANY(${visibleMarkupIds}::text[])`)
+            .where('deleted', '=', true)
+            .execute()
+        : [];
 
       const linkRows = visibleMarkupIds.length
         ? await trx
@@ -598,6 +641,7 @@ async function loadCallerProjectReviewData(
         ...new Set([
           ...visibleMarkupIds,
           ...placementRows.map((p) => p.id),
+          ...deletedPlacementRows.map((p) => p.id),
           ...visibleIssueIds,
           ...statusEventRows.map((e) => e.id),
           ...responseRows.map((r) => r.id),
@@ -640,6 +684,7 @@ async function loadCallerProjectReviewData(
         pageRows,
         markupRows,
         placementRows,
+        deletedPlacementRows,
         linkRows,
         issueRows,
         laneRows,
@@ -708,6 +753,11 @@ async function loadCallerProjectReviewData(
       rev: r.rev,
       record: r.record_json as Placement,
     })),
+    deletedPlacements: raw.deletedPlacementRows.map((r) => ({
+      originLaneId: r.origin_lane_id,
+      rev: r.rev,
+      record: r.record_json as Placement,
+    })),
     issues: raw.issueRows.map((r) => ({
       originLaneId: r.origin_lane_id,
       rev: r.rev,
@@ -755,6 +805,7 @@ export async function readAudienceProjectRegister(
     statuses: loaded.statuses,
     markups: loaded.markups,
     placements: loaded.placements,
+    deletedPlacements: loaded.deletedPlacements,
     issues: loaded.issues,
     issueLinks: loaded.issueLinks,
     callerLaneStatuses: loaded.callerLaneStatuses,
@@ -806,6 +857,7 @@ export async function readAudienceProjectRegister(
     names,
     markups: filtered.markups,
     placements: filtered.placements,
+    raisedOnPlacements: filtered.raisedOnPlacements,
     issues: filtered.issues,
     issueLinks: filtered.issueLinks,
     laneStatuses: filtered.laneStatuses,

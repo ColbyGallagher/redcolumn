@@ -7,10 +7,6 @@ import { invalid, own, reject, withEntry, type ApplyContext, type ApplyResult, t
  * Applies a status change in the actor's lane. The change names the status the sender saw; if
  * that lane's status has moved since, it is rejected so the person can decide again. Accepted
  * events are never changed. Other lanes' statuses are untouched until a release shares the event.
- *
- * A change records the revision the actor was checking (`revisionSeenId`) when the sender names
- * one. A closing change without one (an older client, or work queued before the field existed) is
- * still accepted, and records no revision: nothing is guessed, and the register shows it as unknown.
  */
 export function reduceStatus(state: OpsState, op: OperationOf<'status.transition'>, ctx: ApplyContext): ApplyResult {
   if (own(state.statusEvents, op.entityId)) return reject({ code: 'exists', kind: 'statusEvent', id: op.entityId });
@@ -22,6 +18,7 @@ export function reduceStatus(state: OpsState, op: OperationOf<'status.transition
   if (ctx.statuses) {
     const def = statusDef(ctx.statuses, to);
     if (!def) return invalid(`"${to}" is not one of the project's statuses`);
+    if (def.category === 'closed' && !revisionSeenId) return invalid('Closing needs the revision that was checked');
   }
 
   const lanes = own(state.laneStatus, issueId) ?? {};

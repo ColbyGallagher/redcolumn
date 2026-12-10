@@ -536,7 +536,7 @@ test('buildProjectRegister leaves revision checked blank when the close named no
   assert.deepEqual(
     register.entries.map((e) => [e.issueNumber, e.revisionLabel, e.revisionRaisedOnLabel, e.closedByName, e.revisionCheckedLabel]),
     [
-      // Closed by an older client that named no revision: closed, but nothing is guessed.
+      // A close that records no revision (imported or legacy data): closed, but nothing is guessed.
       [1, '1', '1', 'Sam Lead', null],
       // Names a revision not among those the reader can see: shown blank, never by id.
       [2, '3', '2', 'Sam Lead', null],
@@ -544,6 +544,147 @@ test('buildProjectRegister leaves revision checked blank when the close named no
     ],
   );
   assert.equal(register.entries[1]!.revisionCheckedId, null);
+});
+
+test('buildProjectRegister takes revision checked from the latest close, and none once reopened', () => {
+  const base = { rev: 1, scopeId: 'scope-1', owner: actor('u-alex'), createdAt: 1000, modifiedAt: 1000, deleted: false, versions: {}, createdBy: 'u-alex', clientTime: null };
+  const markups = ['m-a', 'm-b'].map((id) => ({
+    documentId: 'doc-1',
+    record: { ...base, id, type: 'cloud', content: { comment: `Comment ${id}` } } as MarkupRecord,
+  }));
+  const placements: Placement[] = markups.map(({ record }) => ({
+    ...base,
+    id: `p-${record.id}`,
+    markupId: record.id,
+    revisionId: 'rev-1',
+    pageId: 'pg-1',
+    geometry: { points: [[0, 0], [5, 5]] },
+    method: 'original',
+    state: 'confirmed',
+    confidence: 1,
+  }));
+  const issue = (id: string, number: number, markupId: string): Issue => ({
+    ...base,
+    id,
+    originatingReviewId: 'scope-1',
+    number,
+    title: '',
+    raisedBy: actor('u-alex'),
+    markupIds: [markupId],
+    checked: false,
+  });
+  const event = (id: string, issueId: string, from: string, to: string, at: number, revisionSeenId: string | null, userId: string): StatusEvent => ({
+    id,
+    rev: 1,
+    issueId,
+    laneId: 'lane-1',
+    from,
+    to,
+    note: null,
+    revisionSeenId,
+    actor: actor(userId),
+    at,
+    clientTime: null,
+  });
+
+  const register = buildProjectRegister({
+    project: { id: 'proj-1', name: 'Wattle Lane Library', number: null, description: null },
+    laneId: 'lane-1',
+    statuses: STATUSES,
+    documents: [{ id: 'doc-1', number: 'WL-A-101', title: 'Ground floor plan', discipline: null }],
+    revisions: [
+      { id: 'rev-1', documentId: 'doc-1', label: 'A', order: 0 },
+      { id: 'rev-2', documentId: 'doc-1', label: 'B', order: 1 },
+    ],
+    pages: [{ id: 'pg-1', revisionId: 'rev-1', position: 0, sheetNumber: 'A101' }],
+    names: new Map([
+      ['u-sam', 'Sam Lead'],
+      ['u-kim', 'Kim Checker'],
+    ]),
+    markups,
+    placements,
+    issues: [issue('i-a', 1, 'm-a'), issue('i-b', 2, 'm-b')],
+    issueLinks: [
+      { issueId: 'i-a', markupId: 'm-a' },
+      { issueId: 'i-b', markupId: 'm-b' },
+    ],
+    laneStatuses: new Map<string, LaneStatus>([
+      ['i-a', { status: 'closed', eventId: 'a3' }],
+      ['i-b', { status: 'open', eventId: 'b2' }],
+    ]),
+    statusEvents: [
+      // i-a: Sam closes having checked A, Kim reopens, then Kim closes having checked B.
+      event('a1', 'i-a', 'open', 'closed', 2000, 'rev-1', 'u-sam'),
+      event('a2', 'i-a', 'closed', 'open', 3000, null, 'u-kim'),
+      event('a3', 'i-a', 'open', 'closed', 4000, 'rev-2', 'u-kim'),
+      // i-b: Sam closes having checked B, then Kim reopens it and it stays open.
+      event('b1', 'i-b', 'open', 'closed', 2000, 'rev-2', 'u-sam'),
+      event('b2', 'i-b', 'closed', 'open', 3000, null, 'u-kim'),
+    ],
+    responses: [],
+    generatedAt: '2026-12-10T00:00:00.000Z',
+  });
+
+  assert.deepEqual(
+    register.entries.map((e) => [e.issueNumber, e.statusId, e.closedByName, e.closedAt, e.revisionCheckedId, e.revisionCheckedLabel]),
+    [
+      [1, 'closed', 'Kim Checker', 4000, 'rev-2', 'B'],
+      [2, 'open', null, null, null, null],
+    ],
+  );
+});
+
+test('buildProjectRegister keeps revision raised on when the original placement is deleted, without listing that placement', () => {
+  const base = { rev: 1, scopeId: 'scope-1', owner: actor('u-alex'), createdAt: 1000, modifiedAt: 1000, deleted: false, versions: {}, createdBy: 'u-alex', clientTime: null };
+  const markup = { documentId: 'doc-1', record: { ...base, id: 'm-1', type: 'cloud', content: { comment: 'Stair nosing missing' } } as MarkupRecord };
+  const placement = (id: string, revisionId: string, pageId: string, method: Placement['method'], deleted: boolean): Placement => ({
+    ...base,
+    rev: deleted ? 2 : 1,
+    deleted,
+    id,
+    markupId: 'm-1',
+    revisionId,
+    pageId,
+    geometry: { points: [[0, 0], [5, 5]] },
+    method,
+    state: 'confirmed',
+    confidence: 1,
+  });
+  const build = (raisedOnPlacements?: Placement[]) =>
+    buildProjectRegister({
+      project: { id: 'proj-1', name: 'Wattle Lane Library', number: null, description: null },
+      laneId: 'lane-1',
+      statuses: STATUSES,
+      documents: [{ id: 'doc-1', number: 'WL-A-101', title: 'Ground floor plan', discipline: null }],
+      revisions: [
+        { id: 'rev-a', documentId: 'doc-1', label: 'A', order: 0 },
+        { id: 'rev-b', documentId: 'doc-1', label: 'B', order: 1 },
+        { id: 'rev-c', documentId: 'doc-1', label: 'C', order: 2 },
+      ],
+      pages: [
+        { id: 'pg-a', revisionId: 'rev-a', position: 0, sheetNumber: 'A101' },
+        { id: 'pg-b', revisionId: 'rev-b', position: 0, sheetNumber: 'A101' },
+        { id: 'pg-c', revisionId: 'rev-c', position: 0, sheetNumber: 'A101' },
+      ],
+      names: new Map(),
+      markups: [markup],
+      // Only the live placement, carried to B.
+      placements: [placement('p-b', 'rev-b', 'pg-b', 'aligned', false)],
+      ...(raisedOnPlacements ? { raisedOnPlacements } : {}),
+      issues: [],
+      issueLinks: [],
+      laneStatuses: new Map(),
+      statusEvents: [],
+      responses: [],
+      generatedAt: '2026-12-10T00:00:00.000Z',
+    });
+
+  // Raised on A, whose placement was deleted; a deleted placement on C is newer but never shown.
+  const kept = build([placement('p-a', 'rev-a', 'pg-a', 'original', true), placement('p-c', 'rev-c', 'pg-c', 'manual', true)]).entries[0]!;
+  assert.deepEqual([kept.revisionLabel, kept.revisionRaisedOnId, kept.revisionRaisedOnLabel], ['B', 'rev-a', 'A']);
+  // Without the deleted placements, B is all there is to go on.
+  const without = build().entries[0]!;
+  assert.deepEqual([without.revisionLabel, without.revisionRaisedOnLabel], ['B', 'B']);
 });
 
 test('buildProjectRegister clears hidden/missing reply parentId, respects laneStatus.eventId, and leaves closedBy null without a close event', () => {
@@ -977,7 +1118,96 @@ describe('project register & snapshot routes (Postgres 17)', { skip: !DATABASE_U
     assert.equal(hiddenMarkupId in snapshot.state.markups, false);
   });
 
-  it('records the revision checked when closing, refuses one from another document or project alike, and keeps a close without one', async () => {
+  it('keeps revision raised on when the original placement of a comment carried to a newer revision is deleted', async () => {
+    const ada = await person('Ada Admin');
+    const ben = await person('Ben Reviewer');
+    const fixture = await createDocumentFixture(dbHandle.db, ada.user, [{ userId: ben.user.id, role: 'reviewer' }]);
+    const benActor = actor(ben.user.id);
+    const revisionB = randomUUID();
+    const pageB = randomUUID();
+    await dbHandle.db
+      .insertInto('revisions')
+      .values({
+        id: revisionB,
+        document_id: fixture.documentId,
+        label: '2',
+        file_sha256: 'b'.repeat(64),
+        file_size: 1,
+        page_count: 1,
+        processing_status: 'ready',
+        processing_error: null,
+        issued_by: ada.user.id,
+        issued_at: new Date(),
+      })
+      .execute();
+    await dbHandle.db
+      .insertInto('pages')
+      .values({ id: pageB, revision_id: revisionB, sheet_id: null, position: 0, width: 842, height: 595, rotation: 0 as const })
+      .execute();
+
+    const envelope = (type: Operation['type'], entityId: string, payload: unknown, batch?: string): Operation =>
+      ({
+        schemaVersion: PROTOCOL_VERSION,
+        opId: randomUUID(),
+        ...(batch ? { batchId: batch, batchSize: 2 } : {}),
+        streamId: fixture.documentId,
+        type,
+        entityId,
+        payload,
+      }) as Operation;
+    const markupId = randomUUID();
+    const originalId = randomUUID();
+    const carriedId = randomUUID();
+    const batch = randomUUID();
+    const raised = await server.pipeline.submitBatch(
+      [
+        envelope('markup.create', markupId, {
+          scopeId: fixture.scopeId,
+          type: 'cloud',
+          content: { comment: 'Handrail height', style: { stroke: '#dc2626', fill: null, width: 2, opacity: 1 } },
+        }, batch),
+        envelope('placement.create', originalId, {
+          markupId,
+          revisionId: fixture.revisionId,
+          pageId: fixture.pageIds[0]!,
+          geometry: { points: [[10, 10], [50, 50]] },
+          method: 'original',
+          state: 'confirmed',
+          confidence: 1,
+        }, batch),
+      ],
+      benActor,
+    );
+    assert.equal(raised.ok, true);
+    const carried = await server.pipeline.submitOperation(
+      envelope('placement.create', carriedId, {
+        markupId,
+        revisionId: revisionB,
+        pageId: pageB,
+        geometry: { points: [[10, 10], [50, 50]] },
+        method: 'aligned',
+        state: 'confirmed',
+        confidence: 1,
+      }),
+      benActor,
+    );
+    assert.equal(carried.ok, true);
+    const deleted = await server.pipeline.submitOperation(envelope('placement.delete', originalId, {}), benActor);
+    assert.equal(deleted.ok, true);
+    const rows = await dbHandle.db.selectFrom('placements').select(['id', 'deleted']).where('markup_id', '=', markupId).execute();
+    assert.deepEqual(new Map(rows.map((r) => [r.id, r.deleted])), new Map([[originalId, true], [carriedId, false]]));
+
+    const regRes = await api(ben, `/api/projects/${fixture.projectId}/register`);
+    assert.equal(regRes.status, 200);
+    const entry = ((await regRes.json()) as ProjectRegisterData).entries.find((e) => e.markupId === markupId)!;
+    // Shown on revision 2, where it now is; raised on revision 1, though that placement is deleted.
+    assert.deepEqual(
+      [entry.revisionId, entry.revisionLabel, entry.revisionRaisedOnId, entry.revisionRaisedOnLabel],
+      [revisionB, '2', fixture.revisionId, '1'],
+    );
+  });
+
+  it('records the revision checked when closing, and refuses one from another document or project alike', async () => {
     const ada = await person('Ada Admin');
     const ben = await person('Ben Reviewer');
     const cy = await person('Cy Outsider');
@@ -1059,13 +1289,13 @@ describe('project register & snapshot routes (Postgres 17)', { skip: !DATABASE_U
       assert.equal(raised.ok, true);
       return { markupId, issueId };
     };
-    const close = (issueId: string, revisionSeenId?: string) =>
+    const close = (issueId: string, revisionSeenId: string) =>
       server.pipeline.submitOperation(
         envelope(fixture.projectId, 'status.transition', randomUUID(), {
           issueId,
           from: 'open',
           to: 'closed',
-          ...(revisionSeenId === undefined ? {} : { revisionSeenId }),
+          revisionSeenId,
         }),
         adaActor,
         undefined,
@@ -1073,7 +1303,6 @@ describe('project register & snapshot routes (Postgres 17)', { skip: !DATABASE_U
       );
 
     const checkedOnNewer = await raiseIssue(10);
-    const closedByOldClient = await raiseIssue(100);
 
     // A revision of another project, of another document, still processing, or none at all: one answer.
     const refusals = [];
@@ -1089,21 +1318,15 @@ describe('project register & snapshot routes (Postgres 17)', { skip: !DATABASE_U
     // Checked on revision 2 of the same document: recorded as it was sent.
     const closed = await close(checkedOnNewer.issueId, revision2);
     assert.equal(closed.ok, true);
-    // An older client names no revision: the close is kept, with nothing recorded and nothing guessed.
-    const closedOld = await close(closedByOldClient.issueId);
-    assert.equal(closedOld.ok, true);
 
     const rows = await dbHandle.db
       .selectFrom('status_events')
       .select(['issue_id', 'to_status', 'revision_seen_id'])
-      .where('issue_id', 'in', [checkedOnNewer.issueId, closedByOldClient.issueId])
+      .where('issue_id', '=', checkedOnNewer.issueId)
       .execute();
     assert.deepEqual(
-      new Map(rows.map((r) => [r.issue_id, [r.to_status, r.revision_seen_id]])),
-      new Map([
-        [checkedOnNewer.issueId, ['closed', revision2]],
-        [closedByOldClient.issueId, ['closed', null]],
-      ]),
+      rows.map((r) => [r.issue_id, r.to_status, r.revision_seen_id]),
+      [[checkedOnNewer.issueId, 'closed', revision2]],
     );
 
     const regRes = await api(ada, `/api/projects/${fixture.projectId}/register`);
@@ -1114,11 +1337,6 @@ describe('project register & snapshot routes (Postgres 17)', { skip: !DATABASE_U
     assert.deepEqual(
       [newer.revisionLabel, newer.revisionRaisedOnLabel, newer.revisionCheckedId, newer.revisionCheckedLabel, newer.closedByName],
       ['1', '1', revision2, '2', 'Ada Admin'],
-    );
-    const old = byIssue.get(closedByOldClient.issueId)!;
-    assert.deepEqual(
-      [old.statusId, old.revisionRaisedOnLabel, old.revisionCheckedId, old.revisionCheckedLabel, old.closedByName],
-      ['closed', '1', null, null, 'Ada Admin'],
     );
   });
 });

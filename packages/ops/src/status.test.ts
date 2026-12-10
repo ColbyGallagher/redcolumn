@@ -35,20 +35,15 @@ test('each lane has its own status', () => {
   assert.equal(rejected(applyOp(s, op('status.transition', 'e2', { issueId: 'i1', from: null, to: 'void' }), ctx('cat', 'laneB'))).code, 'conflict');
 });
 
-test('closing records the revision that was checked; statuses must exist; no change is no change', () => {
+test('closing needs the revision that was checked; statuses must exist; no change is no change', () => {
   const s = withIssue();
+  assert.equal(rejected(applyOp(s, op('status.transition', 'e1', { issueId: 'i1', from: 'open', to: 'closed' }), ctx())).code, 'invalid');
   const closed = applyAll(s, [op('status.transition', 'e1', { issueId: 'i1', from: 'open', to: 'closed', revisionSeenId: 'revC' })]);
   assert.equal(closed.statusEvents.e1!.revisionSeenId, 'revC');
   // A void status is not a closing one.
   applyAll(s, [op('status.transition', 'e2', { issueId: 'i1', from: 'open', to: 'void' })]);
   assert.equal(rejected(applyOp(s, op('status.transition', 'e3', { issueId: 'i1', from: 'open', to: 'nope' }), ctx())).code, 'invalid');
   assert.equal(rejected(applyOp(s, op('status.transition', 'e4', { issueId: 'i1', from: 'open', to: 'open' }), ctx())).code, 'invalid');
-});
-
-test('a closing change without a revision (an older client) is accepted and records none', () => {
-  const s = applyAll(withIssue(), [op('status.transition', 'e1', { issueId: 'i1', from: 'open', to: 'closed' })]);
-  assert.equal(s.statusEvents.e1!.revisionSeenId, null);
-  assert.deepEqual(s.laneStatus.i1, { laneA: { status: 'closed', eventId: 'e1' } });
 });
 
 test('without the project’s statuses, any status id is taken', () => {

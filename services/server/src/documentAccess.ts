@@ -740,10 +740,8 @@ export async function revisionsSeen(db: Db, ops: readonly Operation[]): Promise<
  * An issue's markups are all on one document of the actor's project, and whoever may change the
  * issue's status may open every revision of that document, so this also keeps out revisions of other
  * documents and projects. Every such refusal gives the same answer as a revision that does not exist.
- *
- * A change that names no revision passes: an older client's close is kept with none recorded. The
- * server does not fill one in, even when the document has a single revision, because a stored event
- * never changes and a guess would read the same as a recorded fact.
+ * A change that names no revision passes here; a closing one is refused when applied, since closing
+ * needs the revision that was checked.
  */
 export function namesForeignRevision(
   op: Operation,
