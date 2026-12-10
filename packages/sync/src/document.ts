@@ -1536,7 +1536,6 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     // A person moving a position carried to a newer revision (suggested or already confirmed) has
     // placed it themselves. The placement a comment was raised with stays `original`.
     const moved = placing && (diff.pageChanged || PLACING_KEYS.some((key) => key in diff.geometryPatch));
-
     const byHand: Pick<Placement, 'method' | 'confidence' | 'state'> | null =
       moved && oldPlacement && oldPlacement.method !== 'original' && (oldPlacement.method !== 'manual' || oldPlacement.state !== 'confirmed')
         ? { method: 'manual', confidence: null, state: 'confirmed' }

@@ -325,7 +325,6 @@ export async function readCarryList(
         issueLinks: links.map((l) => ({ issueId: l.issue_id, markupId: l.markup_id })),
         laneStatuses: new Map(lanes.map((l) => [l.issue_id, l.status])),
         sentPlacementIds: new Set(sent.map((s) => s.id)),
-
       });
     });
 }

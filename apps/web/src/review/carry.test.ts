@@ -263,7 +263,6 @@ test('rejecting a position already sent to another side is said to leave it ther
 });
 
 test('marking a position as not here records why, against the versions that were seen', () => {
-
   const rejectedItem = item(1, { placement: placed('confirmed') });
   const op = notHereOp({ streamId: STREAM, revisionId: REV2, newId: ids() }, rejectedItem);
   assertValid([op]);

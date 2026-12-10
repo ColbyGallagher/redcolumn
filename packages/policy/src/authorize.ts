@@ -285,8 +285,8 @@ function crossLaneCheckerGate(
 
 /**
  * Whether the item's own lane may still use checker `power` on it. Release ends the internal check,
- * except that an issue submitted again afterwards can be returned: the checker has to be able to say
- * no. Nothing else comes back, since the other side already has what was sent.
+ * with one exception: any released item that is in `submitted` can be returned by an internal
+ * checker, who has to be able to say no. No other checker power comes back after release.
  */
 function internalCheckOpen(meta: ItemMeta, power: CheckerPower): boolean {
   return !isReleasedAcrossWall(meta) || (power === 'return' && meta.checkingState === 'submitted');

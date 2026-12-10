@@ -4,7 +4,6 @@ import { PROTOCOL_VERSION } from '@nb/ops';
 import {
   allowedItemActions,
   authorizeAction,
-
   canDelegateGrant,
   computeItemAudiences,
   createPolicyState,

@@ -1299,7 +1299,6 @@ describe('checking & release workflow (Postgres 17)', { skip: !DATABASE_URL ? 'D
     // The sending side is told the other one has it; the receiving side, which cannot change it, is not.
     assert.equal((await read(authorCookie)).items[0]?.placement?.sentAcross, true);
     assert.equal((await read(recipientCookie)).items[0]?.placement?.sentAcross, false);
-
   });
 
   /** A batch row as a server that stopped part-way through it would leave it. */

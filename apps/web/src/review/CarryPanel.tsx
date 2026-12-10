@@ -151,7 +151,6 @@ export function CarryPanel({ target, revisionLabel, getFetch, onShow, onClose }:
       {otherSideKeepsPosition(item) && (
         <span className="connect-item-meta">{msg('The other side keeps the position already sent to it.')}</span>
       )}
-
       <span className="review-carry-actions">{actions}</span>
     </li>
   );

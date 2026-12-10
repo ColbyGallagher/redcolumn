@@ -870,7 +870,6 @@ test('changing only the arcs of a carried shape confirms it', async () => {
 });
 
 test('only a person moving or reshaping a carried position confirms it', async () => {
-
   const server = new FakeSyncServer();
   const { doc: first, transport } = await openClient(server, ANN);
   first.add(makeShape('slab', 'volume', [[0, 0], [100, 0], [100, 100]], { depth: 1 }));

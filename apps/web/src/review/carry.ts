@@ -206,8 +206,7 @@ export const mayMarkNotHere = (item: CarryItem): boolean =>
  */
 export const otherSideKeepsPosition = (item: CarryItem): boolean => item.canPlace && !!item.placement?.sentAcross;
 
-/** Rejects a position: the comment goes back
- to the list of those not placed, saying a person put it there. */
+/** Rejects a position: the comment goes back to the list of those not placed, saying a person put it there. */
 export function notHereOp(ctx: OpContext, item: CarryItem): Operation {
   const placement = item.placement!;
   return envelope(

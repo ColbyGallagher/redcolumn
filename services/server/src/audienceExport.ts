@@ -62,7 +62,6 @@ export interface AudienceExportPreview {
    * With a revision: the open comments of earlier revisions with no confirmed position on it
    * (suggested, or not placed), which an annotated PDF of it leaves out. With an audience, only
    * those of them that audience would be given. Otherwise 0.
-
    */
   unconfirmedOpen: number;
 }
