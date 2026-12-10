@@ -585,10 +585,10 @@ describe('audience-limited exports & preview (Postgres 17)', { skip: !DATABASE_U
     laneBLeadId = uB.id;
     outsiderId = uOutsider.id;
 
-    laneACookie = `${sessionCookieName}=${(await createSession(handle.db, laneALeadId, 3600)).token}`;
-    laneAInternalCookie = `${sessionCookieName}=${(await createSession(handle.db, laneAInternalAuthorId, 3600)).token}`;
-    laneBCookie = `${sessionCookieName}=${(await createSession(handle.db, laneBLeadId, 3600)).token}`;
-    outsiderCookie = `${sessionCookieName}=${(await createSession(handle.db, outsiderId, 3600)).token}`;
+    laneACookie = `${sessionCookieName}=${(await createSession(handle.db, laneALeadId, 3_600_000)).token}`;
+    laneAInternalCookie = `${sessionCookieName}=${(await createSession(handle.db, laneAInternalAuthorId, 3_600_000)).token}`;
+    laneBCookie = `${sessionCookieName}=${(await createSession(handle.db, laneBLeadId, 3_600_000)).token}`;
+    outsiderCookie = `${sessionCookieName}=${(await createSession(handle.db, outsiderId, 3_600_000)).token}`;
 
     workspaceId = `ws-${suffix}`;
     projectId = `proj-w27-${suffix}`;
