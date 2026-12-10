@@ -11,9 +11,13 @@ import type { SheetSuggestion } from './upload.ts';
 /** The server's limits on a sheet number and title (services/server/src/sheetMatch.ts). */
 const MAX_SHEET_NUMBER_LENGTH = 64;
 const MAX_SHEET_TITLE_LENGTH = 256;
-/** The most suggestions the server takes with one upload, and a size that fits its request limit. */
+/** The most suggestions the server takes with one upload. */
 const MAX_SUGGESTIONS = 5_000;
-const MAX_SUGGESTIONS_CHARS = 800_000;
+/**
+ * The most bytes of JSON the suggestions may take: the server refuses a request over 1 MiB
+ * (1,048,576 bytes), and this leaves room for the rest of the upload's fields.
+ */
+const MAX_SUGGESTIONS_BYTES = 800_000;
 
 export type SheetChoice =
   | { kind: 'sheet'; sheetId: string }
@@ -74,8 +78,24 @@ export function suggestionsFromSheets(sheets: readonly (Pick<SheetInfo, 'number'
     out.push({ pageIndex, sheetNumber, title: title && title.length <= MAX_SHEET_TITLE_LENGTH ? title : null });
   });
   const kept = out.slice(0, MAX_SUGGESTIONS);
-  // A very large set drops its titles rather than have the server refuse the upload.
-  return JSON.stringify(kept).length > MAX_SUGGESTIONS_CHARS ? kept.map((s) => ({ ...s, title: null })) : kept;
+  return fitSuggestions(kept);
+}
+
+const jsonBytes = (value: unknown): number => new TextEncoder().encode(JSON.stringify(value)).length;
+
+/** A very large set drops its titles, then its last pages, rather than have the server refuse the upload. */
+function fitSuggestions(suggestions: SheetSuggestion[]): SheetSuggestion[] {
+  if (jsonBytes(suggestions) <= MAX_SUGGESTIONS_BYTES) return suggestions;
+  const untitled = suggestions.map((s) => ({ ...s, title: null }));
+  // The opening bracket; each entry is then followed by a comma or the closing bracket.
+  let size = 1;
+  let count = 0;
+  for (const suggestion of untitled) {
+    size += jsonBytes(suggestion) + 1;
+    if (size > MAX_SUGGESTIONS_BYTES) break;
+    count += 1;
+  }
+  return untitled.slice(0, count);
 }
 
 /** A choice as the value of a `<select>` option. */

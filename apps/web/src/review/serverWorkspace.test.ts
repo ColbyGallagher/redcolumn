@@ -723,8 +723,11 @@ test('cancelling while the sheet numbers are read stops the read and sends nothi
   await settled();
   const sending = workspace.addPdf('p1', drawing());
   await until(() => !!signal);
+  // Said while it lasts, so it can be shown and cancelled.
+  assert.equal(workspace.getSnapshot().uploads.p1?.readingSheets, true);
   workspace.cancelUpload('p1');
   assert.equal(signal!.aborted, true);
+  assert.equal(workspace.getSnapshot().uploads.p1, undefined);
   finish();
   await sending;
   assert.deepEqual(api.sent, []);

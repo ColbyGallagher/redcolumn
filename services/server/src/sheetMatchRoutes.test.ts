@@ -469,8 +469,11 @@ describe('matching a new revision to sheets (Postgres 17)', { skip: !DATABASE_UR
     assert.deepEqual(await written(documentId, revisionId), before);
   });
 
-  it('treats a revision as later while the one made before it is still being read', async () => {
-    const ada = await person('Ada Together');
+  for (const [status, name] of [
+    ['processing', 'is still being read'],
+    ['pending', 'is still waiting to be read'],
+  ] as const) it(`treats a revision as later while the one made before it ${name}`, async () => {
+    const ada = await person(`Ada ${status}`);
     const fixture = await createDocumentFixture(dbHandle.db, ada.user);
     const pdf = blankPdf([A1]);
     const { sha256 } = await server.blobStore.put(fixture.projectId, pdf);
@@ -484,13 +487,28 @@ describe('matching a new revision to sheets (Postgres 17)', { skip: !DATABASE_UR
         .execute();
       return id;
     };
-    await revision('1', 'processing');
+    await revision('1', status);
     const revisionId = await revision('2', 'pending');
     await runPdfInspectJob(
       { db: dbHandle.db, blobStore: server.blobStore },
       { projectId: fixture.projectId, documentId, revisionId, sha256, sheetSuggestions: [{ pageIndex: 0, sheetNumber: 'S-401', title: null }] },
     );
     assert.deepEqual(await written(documentId, revisionId), { state: 'proposed', pages: [null], sheets: [] });
+  });
+
+  it('reads a confirmation larger than the default request limit', async () => {
+    const ada = await person('Ada Large');
+    const fixture = await createDocumentFixture(dbHandle.db, ada.user);
+    const { documentId } = await upload(ada, fixture.projectId, blankPdf([A1]), { documentNumber: 'S-600' });
+    const second = await upload(ada, fixture.projectId, blankPdf([A1]), { documentId, revisionLabel: '2' });
+    // 5,000 rows with the longest number and title, in three-byte characters: about 5 MB. The
+    // revision has one page, so it is refused for its rows, not for its size.
+    const row = { pageId: randomUUID(), choice: { kind: 'new', sheetNumber: '\u56f3'.repeat(64), title: '\u56f3'.repeat(256) } };
+    const res = await call(ada, 'POST', `/api/projects/${fixture.projectId}/documents/${documentId}/revisions/${second.revisionId}/sheet-match`, {
+      rows: Array.from({ length: 5_000 }, () => row),
+    });
+    assert.equal(res.status, 400);
+    assert.deepEqual(await res.json(), { error: 'invalid_rows' });
   });
 
   it('still links a first revision to its sheets as it is read, with nothing to confirm', async () => {

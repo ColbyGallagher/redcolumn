@@ -49,6 +49,8 @@ export interface UploadState {
   run: number;
   sent: number;
   busy: boolean;
+  /** Set while a new document's sheet numbers are read, before any of it is sent. */
+  readingSheets?: boolean;
   error: unknown;
 }
 
@@ -962,7 +964,20 @@ export class ServerWorkspace {
               revision: { documentId: revision.documentId, revisionLabel: revision.revisionLabel },
               sheetSuggestions: revision.sheetSuggestions,
             }
-          : { readSheetSuggestions: this.readSheets }),
+          : {
+              readSheetSuggestions: async (read, signal) => {
+                const reading = (readingSheets: boolean) => {
+                  const upload = mine();
+                  if (upload) put({ ...upload, readingSheets });
+                };
+                reading(true);
+                try {
+                  return await this.readSheets(read, signal);
+                } finally {
+                  reading(false);
+                }
+              },
+            }),
         // Whoever signs in later, nothing more of this goes out under their name.
         fetchImpl: this.fetchAs(userId, () => !!mine()),
         onProgress: (sent) => {

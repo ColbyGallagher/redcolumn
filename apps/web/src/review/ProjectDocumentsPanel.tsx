@@ -512,7 +512,19 @@ export function ProjectDocumentsPanel({
         </div>
       )}
 
-      {upload && (
+      {upload?.readingSheets && (
+        <div className="review-upload" role="status" aria-live="polite">
+          <span>{msg('Reading sheet numbers…')}</span>
+          <progress />
+          <div className="connect-actions">
+            <button type="button" className="btn small" onClick={() => workspace.cancelUpload(project.id)}>
+              {msg('Cancel')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {upload && !upload.readingSheets && (
         <div className="review-upload">
           <span>{msg('Uploading {name}', { name: upload.file.name })}</span>
           <progress max={upload.file.size} value={upload.sent} />

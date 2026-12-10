@@ -305,17 +305,18 @@ export async function runPdfInspectJob(deps: PdfJobDeps, payload: PdfInspectJobP
       const sheetIdByNumber = new Map<string, string>();
 
       // One job at a time decides, for each document, whether its revision is the first.
-      await trx.selectFrom('documents').select('id').where('id', '=', payload.documentId).forUpdate().executeTakeFirst();
+      // Confirming a match takes a lock on the same row that this one waits for.
+      await trx.selectFrom('documents').select('id').where('id', '=', payload.documentId).forNoKeyUpdate().executeTakeFirst();
 
       // A later revision's pages wait for a person to confirm which sheets they continue
       // (`sheetMatchRoutes.ts`); only a document's first revision links them as it is read.
-      // It is later when a revision made before it has been read or is being read.
+      // It is later when a revision made before it has not failed to be read.
       const earlier = await trx
         .selectFrom('revisions as other')
         .innerJoin('revisions as mine', (join) => join.on('mine.id', '=', payload.revisionId))
         .select('other.id')
         .where('other.document_id', '=', payload.documentId)
-        .where('other.processing_status', 'in', ['ready', 'processing'])
+        .where('other.processing_status', '<>', 'failed')
         // Compared in the database, which keeps more of the time than a Date does.
         .where(sql<boolean>`(other.created_at, other.id) < (mine.created_at, mine.id)`)
         .limit(1)

@@ -108,6 +108,27 @@ test('a very large set of sheets is cut to what the server takes', () => {
   assert.ok(wordy.every((s) => s.title === null));
 });
 
+const bytesOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
+
+test('the size cap counts bytes, so multi-byte titles are dropped', () => {
+  // 100 CJK characters are 300 bytes: 3,000 titles are 900,000 bytes, over the 800,000 cap,
+  // though only 300,000 characters.
+  const wordy = suggestionsFromSheets(Array.from({ length: 3_000 }, (_, i) => sheet(`S-${i}`, '\u56f3'.repeat(100))));
+  assert.equal(wordy.length, 3_000);
+  assert.ok(wordy.every((s) => s.title === null));
+});
+
+test('a set still too large without titles loses its last pages', () => {
+  // `{"pageIndex":N,"sheetNumber":"…","title":null}` with a number of 64 CJK characters (192 bytes)
+  // is 236 bytes plus the digits of N, and one more for the comma or bracket after it. With the
+  // opening bracket: pages 0-999 take 1 + 10*238 + 90*239 + 900*240 = 239,891 bytes. Each later
+  // page takes 241, and 2,324 of them fit in the 560,109 left.
+  const fitted = suggestionsFromSheets(Array.from({ length: 5_000 }, () => sheet('\u56f3'.repeat(64), 'Plan')));
+  assert.equal(fitted.length, 3_324);
+  assert.equal(fitted.at(-1)!.pageIndex, 3_323);
+  assert.equal(bytesOf(fitted), 799_975);
+});
+
 test('only refusals that mean the view is out of date have it read again', () => {
   for (const code of ['already_confirmed', 'sheet_number_exists', 'unknown_sheet']) {
     assert.equal(isStaleMatchError(new ServerClientError(409, code)), true, code);

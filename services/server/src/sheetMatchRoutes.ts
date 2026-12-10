@@ -3,8 +3,11 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Kysely, Transaction } from 'kysely';
 import { extractSessionToken, lookupSession, type SessionInfo } from './auth.ts';
 import type { ServerConfig } from './config.ts';
+import { MAX_SHEET_SUGGESTIONS } from './pdfJob.ts';
 import type { Database, ProjectRole, RevisionSheetMatchState } from './schema.ts';
 import {
+  MAX_SHEET_NUMBER_LENGTH,
+  MAX_SHEET_TITLE_LENGTH,
   parseConfirmation,
   proposeSheetMatches,
   type DetectedSheet,
@@ -27,6 +30,13 @@ export interface SheetMatchRoutesOptions {
 
 /** The project roles that may confirm which sheets a new revision's pages continue. */
 const DOCUMENT_CONTROL_ROLES: ReadonlySet<ProjectRole> = new Set<ProjectRole>(['project_admin']);
+
+/**
+ * The largest confirmation taken: a new sheet for each of 5,000 pages, with the longest number and
+ * title. A character of those takes at most 6 bytes of JSON (a `\uXXXX` escape), and the rest of a
+ * row (the page id, keys and punctuation) is under 128 bytes; about 10 MB in all.
+ */
+const CONFIRM_BODY_LIMIT = MAX_SHEET_SUGGESTIONS * ((MAX_SHEET_NUMBER_LENGTH + MAX_SHEET_TITLE_LENGTH) * 6 + 128) + 1024;
 
 interface Params {
   projectId: string;
@@ -237,7 +247,7 @@ export function registerSheetMatchRoutes(app: FastifyInstance, options: SheetMat
     return reply.code(200).send(view);
   });
 
-  app.post<{ Params: Params; Body: { rows?: unknown } }>(path, async (request, reply) => {
+  app.post<{ Params: Params; Body: { rows?: unknown } }>(path, { bodyLimit: CONFIRM_BODY_LIMIT }, async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
     const params = request.params;
     const viewer = await projectViewer(db, config, request, reply, params.projectId);
