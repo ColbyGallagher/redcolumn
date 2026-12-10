@@ -3,7 +3,7 @@ import { expandArcs } from '@nb/measure';
 import { calloutLanding, calloutLeaders } from './callout';
 import { markupLines } from './textSelect';
 import { wrapParagraph } from './textLists';
-import { boundsOf, flowBar, flowRim, flowSlant, type FlowShapeKind, type Rect, outlinePoints, rotatePoint, rotationCentre, capSize, circleOf, cloudRadius, cloudBumps, cloudCorners, mapGeometry, type Geometry, contentBox, manualBox, dimensionLine, flagTip, markerSize, markupBounds, unrotate, type CountShape, type Markup, type Point } from './model';
+import { boundsOf, flowBar, flowRim, flowSlant, type FlowShapeKind, type Rect, outlinePoints, rotatePoint, rotationCentre, capSize, circleOf, cloudRadius, cloudBumps, cloudCorners, hookedCloudSpacing, mapGeometry, type Geometry, contentBox, manualBox, dimensionLine, flagTip, markerSize, markupBounds, unrotate, type CountShape, type Markup, type Point } from './model';
 import { TYPE_INFO } from './types';
 import { resolveHatch, type HatchSpec } from './hatches';
 import { lineEnds, type LineEnding } from './style';
@@ -175,11 +175,11 @@ function baseShape(m: Markup): ShapePart[] {
     case 'ellipse':
       return [{ path: ellipsePath(boundsOf(points)), stroke: true, fill: style.fill }];
     case 'cloud':
-      return [{ path: style.noCloud ? rectPath(boundsOf(points)) : cloudPath(boundsOf(points), cloudRadius(m), !!style.cloudInside), stroke: true, fill: style.fill }];
+      return [{ path: style.noCloud ? rectPath(boundsOf(points)) : style.cloudHooks ? hookedCloudPath(fromCorner(cloudCorners(points), points[0]!), cloudRadius(m), !!style.cloudInside) : cloudPath(boundsOf(points), cloudRadius(m), !!style.cloudInside), stroke: true, fill: style.fill }];
     case 'polygonCloud':
       return [
         {
-          path: points.length > 2 ? (style.noCloud ? [...polyline(points), ['Z']] : cloudPolygonPath(points, cloudRadius(m), !!style.cloudInside)) : polyline(points),
+          path: points.length > 2 ? (style.noCloud ? [...polyline(points), ['Z']] : (style.cloudHooks ? hookedCloudPath : cloudPolygonPath)(points, cloudRadius(m), !!style.cloudInside)) : polyline(points),
           stroke: true,
           fill: points.length > 2 ? style.fill : null,
         },
@@ -233,7 +233,7 @@ function baseShape(m: Markup): ShapePart[] {
       const shape = style.countShape ?? 'circle';
       return points.map(([x, y]) => {
         if (shape === 'circle') return { path: ellipsePath({ x: x - r, y: y - r, w: r * 2, h: r * 2 }), stroke: true, fill: style.fill };
-        const outline = countMarkerOutline(shape, x, y, r);
+        const outline = countMarkerOutline(shape, x, y, r, m.markerRotation);
         // A check or cross is a solid glyph: filled with the fill colour, else the line colour.
         const solid = shape === 'check' || shape === 'cross';
         return { path: [...polyline(outline), ['Z']] as PathCmd[], stroke: !solid || style.width > 0, fill: solid ? (style.fill ?? style.stroke) : style.fill };
@@ -331,12 +331,38 @@ const COUNT_SHAPES: Record<Exclude<CountShape, 'circle'>, Point[]> = {
   cross: [[-1, -0.7], [-0.7, -1], [0, -0.3], [0.7, -1], [1, -0.7], [0.3, 0], [1, 0.7], [0.7, 1], [0, 0.3], [-0.7, 1], [-1, 0.7], [-0.3, 0]],
 };
 
-/** Polygon outline of a count marker centred on (cx, cy) with radius `r` (page space, y down). */
-export function countMarkerOutline(shape: CountShape, cx: number, cy: number, r: number): Point[] {
-  if (shape === 'circle') {
-    return Array.from({ length: 24 }, (_, i) => [cx + Math.cos((i / 24) * 2 * Math.PI) * r, cy + Math.sin((i / 24) * 2 * Math.PI) * r] as Point);
+/** Polygon outline of a count marker centred on (cx, cy) with radius `r` (page space, y down), turned `turn` degrees clockwise. */
+export function countMarkerOutline(shape: CountShape, cx: number, cy: number, r: number, turn = 0): Point[] {
+  const outline: Point[] =
+    shape === 'circle'
+      ? Array.from({ length: 24 }, (_, i) => [cx + Math.cos((i / 24) * 2 * Math.PI) * r, cy + Math.sin((i / 24) * 2 * Math.PI) * r] as Point)
+      : COUNT_SHAPES[shape].map(([u, v]) => [cx + u * r, cy + v * r]);
+  return turn ? outline.map((p) => rotatePoint(p, [cx, cy], turn)) : outline;
+}
+
+/**
+ * The quarter turn (degrees clockwise) at which a marker of this shape has these vertices (page
+ * space). 0 when it is upright, looks the same turned, or is not our outline at any quarter turn.
+ */
+export function countMarkerTurn(shape: CountShape, vertices: readonly Point[]): number {
+  if (shape === 'circle' || vertices.length < 3) return 0;
+  // Both outlines about the middle of their bounds, in half their longer side.
+  const unit = (pts: readonly Point[]): Point[] => {
+    const b = boundsOf([...pts]);
+    const half = Math.max(b.w, b.h) / 2 || 1;
+    return pts.map(([x, y]) => [(x - b.x - b.w / 2) / half, (y - b.y - b.h / 2) / half]);
+  };
+  const found = unit(vertices);
+  // The furthest any vertex of one outline is from the other's nearest.
+  const gap = (a: Point[], b: Point[]) => Math.max(...a.map((p) => Math.min(...b.map((q) => Math.hypot(p[0] - q[0], p[1] - q[1])))));
+  let best = { turn: 0, error: 0.1 };
+  for (const turn of [0, 90, 180, 270]) {
+    const ours = unit(countMarkerOutline(shape, 0, 0, 1, turn));
+    const error = Math.max(gap(found, ours), gap(ours, found));
+    // A later turn must be clearly closer, so a symmetric shape stays upright.
+    if (error < best.error - 1e-3) best = { turn, error };
   }
-  return COUNT_SHAPES[shape].map(([u, v]) => [cx + u * r, cy + v * r]);
+  return best.turn;
 }
 
 /** Direction from `c` to `p` in degrees counter-clockwise from east, as on paper (page y runs down). */
@@ -727,6 +753,78 @@ function cloudPolygonPath(corners: readonly Point[], radius: number, inside = fa
   }
   path.push(['Z']);
   return path;
+}
+
+/** A box's corners, starting from the one at `first` (where a hooked cloud's scallops are counted from). */
+function fromCorner(corners: Point[], first: Point): Point[] {
+  const i = Math.max(0, corners.findIndex(([x, y]) => Math.abs(x - first[0]) < 1e-6 && Math.abs(y - first[1]) < 1e-6));
+  return [...corners.slice(i), ...corners.slice(0, i)];
+}
+
+/** How far a hooked scallop runs past the point where the next one starts, before doubling back. */
+const HOOK = (21.2 * Math.PI) / 180;
+
+/**
+ * Bluebeam's revision cloud: circles centred at equal steps round the outline, starting at the first
+ * corner. Going clockwise on screen, each is drawn from where it crosses the circle before to where
+ * it crosses the circle after, then on into that circle and back, which leaves the hook.
+ */
+function hookedCloudPath(corners: readonly Point[], radius: number, inside = false): PathCmd[] {
+  // With y down, a positive shoelace sum is clockwise on screen. Going the other way round puts
+  // the arcs on the inside.
+  const twice = corners.reduce((sum, p, i) => {
+    const q = corners[(i + 1) % corners.length]!;
+    return sum + p[0] * q[1] - q[0] * p[1];
+  }, 0);
+  const loop = twice >= 0 !== inside ? [...corners] : [corners[0]!, ...corners.slice(1).reverse()];
+  const { n, spacing, r } = hookedCloudSpacing(loop, radius);
+  if (!(spacing > 0)) return polyline(loop);
+  const centres: Point[] = [];
+  let edge = 0;
+  let before = 0;
+  for (let k = 0; k < n; k++) {
+    const at = k * spacing;
+    let p = loop[edge]!;
+    let q = loop[(edge + 1) % loop.length]!;
+    let len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    while (at > before + len && edge < loop.length - 1) {
+      before += len;
+      edge++;
+      p = loop[edge]!;
+      q = loop[(edge + 1) % loop.length]!;
+      len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    }
+    const t = len ? (at - before) / len : 0;
+    centres.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
+  }
+  const path: PathCmd[] = [];
+  for (let k = 0; k < n; k++) {
+    const c = centres[k]!;
+    // The direction to a neighbour's centre, and the angle from it to where the two circles cross.
+    const toward = (o: Point) => ({ angle: Math.atan2(o[1] - c[1], o[0] - c[0]), half: Math.acos(Math.min(1, Math.hypot(o[0] - c[0], o[1] - c[1]) / (2 * r))) });
+    const prev = toward(centres[(k + n - 1) % n]!);
+    const next = toward(centres[(k + 1) % n]!);
+    const from = prev.angle + prev.half;
+    const turn = (next.angle - prev.angle + 4 * Math.PI) % (2 * Math.PI);
+    // Negative in a sharp inward corner, where the neighbours overlap past each other.
+    const sweep = turn - prev.half - next.half;
+    if (k === 0) path.push(['M', c[0] + r * Math.cos(from), c[1] + r * Math.sin(from)]);
+    path.push(...arcCurves(c, r, from, sweep + HOOK), ...arcCurves(c, r, from + sweep + HOOK, -HOOK));
+  }
+  path.push(['Z']);
+  return path;
+}
+
+/** A circular arc as Bézier curves of at most a quarter turn each, from the current point. */
+function arcCurves([cx, cy]: Point, r: number, from: number, sweep: number): PathCmd[] {
+  const n = Math.max(1, Math.ceil(Math.abs(sweep) / (Math.PI / 2) - 1e-9));
+  const step = sweep / n;
+  const k = (4 / 3) * Math.tan(step / 4) * r;
+  return Array.from({ length: n }, (_, i): PathCmd => {
+    const a = from + step * i;
+    const b = a + step;
+    return ['C', cx + r * Math.cos(a) - k * Math.sin(a), cy + r * Math.sin(a) + k * Math.cos(a), cx + r * Math.cos(b) + k * Math.sin(b), cy + r * Math.sin(b) - k * Math.cos(b), cx + r * Math.cos(b), cy + r * Math.sin(b)];
+  });
 }
 
 /** Flattens a path into polylines (one per subpath) for hit testing. */
