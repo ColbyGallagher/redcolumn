@@ -1,6 +1,7 @@
-import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, PDFRef, type PDFObject } from 'pdf-lib';
+import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, PDFRef, StandardFonts, type PDFFont, type PDFObject } from 'pdf-lib';
 import { arr, dict, nameOf, num, PdfName, refNum, str, type PdfDictValue, type PdfExtras, type PdfPageExtras, type PdfValue } from './bluebeam';
 import { toPdfValue } from './pdfValue';
+import { readAppearance, type Matrix } from './measureAppearance';
 import { AI_REVIEW_KEY, ASSEMBLIES_KEY, ESTIMATING_KEY, PORTALS_KEY, pageMatrix } from './export';
 import { isEmptyAiReview, sanitizeAiReview, type AiReviewData } from './aiReview';
 import { sanitizePortals, type Portal } from './portals';
@@ -29,6 +30,8 @@ export async function readPdfExtras(bytes: ArrayBuffer | Uint8Array): Promise<Pd
   const value = (obj: PDFObject | undefined, key: string | null, depth: number): PdfValue => toPdfValue(ctx, obj, key, depth);
   const dictValue = (obj: PDFObject | undefined): PdfDictValue | null => dict(value(obj, null, 0));
 
+  // Measures the text a measurement's appearance draws (Revu's is Helvetica).
+  let helvetica: PDFFont | null = null;
   const images = new Map<number, string>();
   const pages: PdfPageExtras[] = [];
   for (const page of doc.getPages()) {
@@ -41,6 +44,11 @@ export async function readPdfExtras(bytes: ArrayBuffer | Uint8Array): Promise<Pd
       if (a && a.Rotation !== undefined && entry) {
         const box = apBBox(ctx, entry);
         if (box) a = { ...a, APBBox: box };
+      }
+      if (a && entry && /Dimension$|SketchToScale$|^PolyLineAngle$|^PolygonVolume$|^PolygonRadius$/.test(nameOf(a.IT) ?? '')) {
+        helvetica ??= await doc.embedFont(StandardFonts.Helvetica);
+        const drawn = apDraw(ctx, entry, helvetica);
+        if (drawn) a = { ...a, APDraw: drawn };
       }
       const image = refNum(a?.Image);
       if (a && image !== null && entry) {
@@ -119,6 +127,43 @@ function apImageAxes(ctx: PDFDocument['context'], entry: PDFObject): number[] | 
       }
     }
     return null;
+  } catch {
+    return null;
+  }
+}
+
+/** What an annotation's normal appearance draws (see `readAppearance`), in user space; null if it cannot be read. */
+function apDraw(ctx: PDFDocument['context'], entry: PDFObject, font: PDFFont): PdfDictValue | null {
+  try {
+    const annot = entry instanceof PDFRef ? ctx.lookup(entry) : entry;
+    if (!(annot instanceof PDFDict)) return null;
+    const n = annot.lookupMaybe(PDFName.of('AP'), PDFDict)?.lookup(PDFName.of('N'));
+    if (!(n instanceof PDFRawStream)) return null;
+    const numbers = (d: PDFDict, key: string) => d.lookupMaybe(PDFName.of(key), PDFArray)?.asArray().map((x) => (ctx.lookup(x) as PDFNumber).asNumber());
+    const rect = numbers(annot, 'Rect');
+    const box = numbers(n.dict, 'BBox');
+    if (rect?.length !== 4 || box?.length !== 4) return null;
+    const [a, b, c, d, e, f] = (numbers(n.dict, 'Matrix') ?? [1, 0, 0, 1, 0, 0]) as Matrix;
+    // The appearance's box, through its /Matrix, is fitted to /Rect.
+    const corners = [[box[0]!, box[1]!], [box[2]!, box[1]!], [box[2]!, box[3]!], [box[0]!, box[3]!]].map(([x, y]) => [a * x! + c * y! + e, b * x! + d * y! + f] as const);
+    const xs = corners.map((p) => p[0]);
+    const ys = corners.map((p) => p[1]);
+    const sx = Math.abs(rect[2]! - rect[0]!) / (Math.max(...xs) - Math.min(...xs) || 1);
+    const sy = Math.abs(rect[3]! - rect[1]!) / (Math.max(...ys) - Math.min(...ys) || 1);
+    const place: Matrix = [a * sx, b * sy, c * sx, d * sy, (e - Math.min(...xs)) * sx + Math.min(rect[0]!, rect[2]!), (f - Math.min(...ys)) * sy + Math.min(rect[1]!, rect[3]!)];
+    const drawn = readAppearance(new TextDecoder('latin1').decode(decodePDFRawStream(n).decode()), place, (text, size) => {
+      try {
+        return font.widthOfTextAtSize(text, size);
+      } catch {
+        return text.length * size * 0.55;
+      }
+    });
+    if (!drawn) return null;
+    return {
+      Texts: drawn.texts.map((t) => [t.text, ...t.at, ...t.dir]),
+      Arrows: drawn.arrows.map((h) => [...h]),
+      Curves: drawn.curves.map((p) => [...p]),
+    };
   } catch {
     return null;
   }

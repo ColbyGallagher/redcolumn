@@ -31,6 +31,7 @@ import {
 } from './bluebeam';
 import { markupDigest } from './digest';
 import { readBsiLegend } from './bsiLegend';
+import { bluebeamLabelLook, savedValueText } from './measureLook';
 import { readLineStyle } from './lineStyle';
 import { blendModeOfPdf, effectiveBlendMode, type LineDash } from './style';
 import { familyFromPdfName } from './fonts';
@@ -428,6 +429,7 @@ export function importAnnotations(
         opacity: a.opacity,
         ...f.style,
       };
+      if (r && toPage) Object.assign(style, bluebeamLabelLook({ type: f.type, points: f.points, style, extra: f.extra }, r, toPage));
       // Any other blend than the type's own default is the markup's choice.
       const blend = blendModeOfPdf((r && nameOf(r.BM)) || a.blend);
       if (blend && blend !== effectiveBlendMode({ type: f.type, style })) style.blendMode = blend;
@@ -479,6 +481,8 @@ export function importAnnotations(
         modifiedAt: now,
       };
       const done = finish(m, a, r, found.length > 1 ? k : null, false);
+      const shownValue = r ? savedValueText(done, r) : null;
+      if (shownValue && done.pdfAnnot) done.pdfAnnot.shownValue = shownValue;
       // Bluebeam writes a count as one annotation per item, grouped: they become one count markup.
       const group = done.type === 'count' && done.points.length === 1 ? done.groupId : undefined;
       const into = group ? counts.get(group) : undefined;
