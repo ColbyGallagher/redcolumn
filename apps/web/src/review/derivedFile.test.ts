@@ -249,3 +249,62 @@ test('a signed file that would have to be changed is not issued', async () => {
 test('a signed file holding the copy kept for Unflatten is not issued', async () => {
   await assert.rejects(derivedFileBytes(await sign(await sourcePdf()), contents([], {})), SignedDraftError);
 });
+
+/**
+ * Two labelled pages of 612 × 792, with a bookmark to an area of the first, one to a point of the
+ * second (turned a quarter) by a named destination, and one nested under it by a GoTo action.
+ */
+async function outlinedPdf(): Promise<ArrayBuffer> {
+  const doc = await PDFDocument.create();
+  const first = doc.addPage([612, 792]);
+  const second = doc.addPage([612, 792]);
+  second.setRotation(degrees(90));
+  const [root, area, point, nested] = [doc.context.nextRef(), doc.context.nextRef(), doc.context.nextRef(), doc.context.nextRef()];
+  doc.context.assign(root, doc.context.obj({ Type: 'Outlines', First: area, Last: point, Count: 2 }));
+  doc.context.assign(area, doc.context.obj({ Title: PDFString.of('Stair'), Parent: root, Next: point, Dest: [first.ref, 'FitR', 100, 592, 300, 692] }));
+  doc.context.assign(point, doc.context.obj({ Title: PDFString.of('Plant room'), Parent: root, Prev: area, First: nested, Last: nested, Count: -1, Dest: 'plant' }));
+  doc.context.assign(nested, doc.context.obj({ Title: PDFString.of('Door'), Parent: point, A: { S: 'GoTo', D: [first.ref, 'Fit'] } }));
+  doc.catalog.set(PDFName.of('Outlines'), root);
+  doc.catalog.set(PDFName.of('Dests'), doc.context.obj({ plant: [second.ref, 'XYZ', 100, 200, 2] }));
+  doc.catalog.set(PDFName.of('PageLabels'), doc.context.obj({ Nums: [0, { P: PDFString.of('A-101') }, 1, { P: PDFString.of('A-102') }] }));
+  return buffer(await doc.save());
+}
+
+// As the app reads them in: page space has its origin at the top left of the page as shown, so
+// (100, 692) of the upright page is (100, 100), and (100, 200) of the turned one is (200, 100).
+const stair: Bookmark = { id: 's', title: 'Stair', pageIndex: 0, rect: { x: 100, y: 100, w: 200, h: 100 }, children: [] };
+const door: Bookmark = { id: 'd', title: 'Door', pageIndex: 0, rect: null, children: [] };
+const plant: Bookmark = { id: 'p', title: 'Plant room', pageIndex: 1, rect: { x: 200, y: 100, w: 0, h: 0 }, zoom: 2, children: [door] };
+
+const sheetsNumbered = (first: string | null, second: string | null) => () => ({ 0: { number: first, source: 'manual' }, 1: { number: second, source: 'manual' } });
+const withOutline = (tree: Bookmark[], more: Partial<DraftContents> = {}) => contents([], {}, { outlineImported: () => true, bookmarks: () => tree, ...more });
+
+test('a signed file whose bookmarks and typed page numbers say what it already says is issued byte for byte', async () => {
+  const signed = await sign(await outlinedPdf());
+  const out = await derivedFileBytes(signed, withOutline([stair, plant], { allSheets: sheetsNumbered('A-101', 'A-102') }));
+  assert.deepEqual(out, new Uint8Array(signed));
+});
+
+test('a signed file with a bookmark that now goes elsewhere is not issued', async () => {
+  const signed = await sign(await outlinedPdf());
+  const changed: Bookmark[][] = [
+    [{ ...stair, pageIndex: 1 }, plant],
+    [{ ...stair, rect: { x: 100, y: 300, w: 200, h: 100 } }, plant],
+    [stair, { ...plant, zoom: 4 }],
+    [stair, { ...plant, children: [{ ...door, pageIndex: 1 }] }],
+    [{ ...stair, action: { kind: 'url', url: 'https://northbridge.example/stair' } }, plant],
+  ];
+  for (const tree of changed) await assert.rejects(derivedFileBytes(signed, withOutline(tree)), SignedDraftError, JSON.stringify(tree));
+});
+
+test('a signed file with a page number cleared or retyped is not issued', async () => {
+  const signed = await sign(await outlinedPdf());
+  for (const sheets of [sheetsNumbered(null, null), sheetsNumbered('A-101', ''), sheetsNumbered('A-101', 'A-201')]) {
+    await assert.rejects(derivedFileBytes(signed, contents([], {}, { allSheets: sheets })), SignedDraftError);
+  }
+});
+
+test('a cleared page number is nothing to write in a signed file without page labels', async () => {
+  const signed = await sign(await twoPages());
+  assert.deepEqual(await derivedFileBytes(signed, contents([], {}, { allSheets: sheetsNumbered(null, '') })), new Uint8Array(signed));
+});

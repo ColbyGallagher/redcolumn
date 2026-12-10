@@ -1,11 +1,11 @@
 import { msg } from '@nb/i18n';
-import type { Bookmark } from '@nb/markup';
 import { exportWithAnnotations, type ExportOptions } from '@nb/markup/export';
-import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRef, PDFStream, PDFString, type PDFContext, type PDFObject } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRef, PDFStream, type PDFContext, type PDFObject } from 'pdf-lib';
 import { openAppending } from '../documents/incremental.ts';
 import { RECOVERY_KEY } from '../documents/process.ts';
 import { hasSignature } from '../documents/signedBytes.ts';
 import { issueInputs, type DraftContents } from './derivedDrafts.ts';
+import { outlineMatches, pageLabelsOfFile } from './fileStructure.ts';
 
 export type { DraftContents } from './derivedDrafts.ts';
 
@@ -34,26 +34,19 @@ function dropUnreferenced(context: PDFContext): void {
   for (const [ref] of context.enumerateIndirectObjects()) if (!reached.has(ref)) context.delete(ref);
 }
 
-/** The file's own outline, as each item's depth and title in reading order. */
-function outlineOfFile(doc: PDFDocument): string[] {
-  const out: string[] = [];
-  const seen = new Set<PDFDict>();
-  const walk = (parent: PDFDict | undefined, depth: number) => {
-    let item = parent?.lookupMaybe(PDFName.of('First'), PDFDict);
-    while (item && !seen.has(item)) {
-      seen.add(item);
-      const title = item.lookupMaybe(PDFName.of('Title'), PDFString, PDFHexString)?.decodeText() ?? '';
-      out.push(`${depth} ${title.trim()}`);
-      walk(item, depth + 1);
-      item = item.lookupMaybe(PDFName.of('Next'), PDFDict);
-    }
-  };
-  walk(doc.catalog.lookupMaybe(PDFName.of('Outlines'), PDFDict), 0);
-  return out;
+/**
+ * Whether a page number the person typed, or cleared, is not what the file's page labels say. A
+ * page without one is labelled with its position, or not at all.
+ */
+function labelsDiffer(doc: PDFDocument, sheets: ReturnType<DraftContents['allSheets']>): boolean {
+  const labels = pageLabelsOfFile(doc);
+  return labels.some((label, i) => {
+    const sheet = sheets[i];
+    if (sheet?.source !== 'manual') return false;
+    const typed = sheet.number?.trim();
+    return typed ? label?.trim() !== typed : label !== null && label !== String(i + 1);
+  });
 }
-
-const outlineOf = (tree: readonly Bookmark[], depth = 0): string[] =>
-  tree.flatMap((b) => [`${depth} ${b.title.trim()}`, ...outlineOf(b.children, depth + 1)]);
 
 /**
  * Whether the working copy has anything to write into its file that the file does not already
@@ -65,8 +58,8 @@ async function hasChangesToWrite(stored: ArrayBuffer, doc: PDFDocument, contents
   // change would leave the earlier bytes where they are.
   if (doc.catalog.has(PDFName.of(RECOVERY_KEY)) || new TextDecoder('latin1').decode(stored).includes(`/${RECOVERY_KEY}`)) return true;
   if (options.places.length) return true;
-  if (Object.values(contents.allSheets()).some((s) => s.source === 'manual' && s.number)) return true;
-  if (options.bookmarks && outlineOf(options.bookmarks).join('\n') !== outlineOfFile(doc).join('\n')) return true;
+  if (labelsDiffer(doc, contents.allSheets())) return true;
+  if (options.bookmarks && !outlineMatches(doc, options.bookmarks)) return true;
 
   // The file's page-to-page links are the store's links; the rest of its annotations are markups.
   const marked = new Set(own.map((m) => `${m.pageIndex}:${m.pdfAnnot!.index}`));
