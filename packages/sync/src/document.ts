@@ -642,7 +642,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
         if (!draft.label) draft.label = this.changeLabel({ kind: 'add', count: 1 });
       } else {
         const before = this.projectedMap.get(primary.id);
-        if (before) this.emitDiffIntoDraft(draft, before, primary, this.changeLabel({ kind: 'replace' }));
+        if (before) this.emitDiffIntoDraft(draft, before, primary, this.changeLabel({ kind: 'replace' }), true);
       }
 
       for (const followed of plan.put.slice(1)) {
@@ -673,10 +673,13 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
           mayEdit: (m) => this.mayEdit(m),
           hasConnectors: this.hasConnectors,
         });
+        // New text with new points is the box refitted to it, which says nothing about where it belongs.
+        const placing = !('text' in rest) && ['points', 'holes', 'rotation', 'pageIndex'].some((key) => key in rest);
         for (let i = 0; i < plan.put.length; i++) {
           const next = plan.put[i]!;
           const prev = i === 0 ? before : this.projectedMap.get(next.id);
-          if (prev) this.emitDiffIntoDraft(draft, prev, next, i === 0 ? this.changeLabel({ kind: 'edit', count: 1 }) : null);
+          // Only the first is the person's change; the rest are connectors following it.
+          if (prev) this.emitDiffIntoDraft(draft, prev, next, i === 0 ? this.changeLabel({ kind: 'edit', count: 1 }) : null, i === 0 && placing);
         }
       }
       // As on a file on this device, whoever may change the document may set these on any markup.
@@ -1462,7 +1465,8 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     draft.checks.push(check);
   }
 
-  private emitDiffIntoDraft(draft: PendingBatchDraft, before: Markup, after: Markup, label: string | null): void {
+  /** `placing` says the change is a person's own, so moving or reshaping the markup settles its position. */
+  private emitDiffIntoDraft(draft: PendingBatchDraft, before: Markup, after: Markup, label: string | null, placing = false): void {
     const diff = diffMarkup(before, after);
     const now = this.clock();
     const ops: Operation[] = [];
@@ -1529,8 +1533,9 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     const oldPlacement = this.placementByMarkup.get(before.id);
     // A person moving a position carried to a newer revision (suggested or already confirmed) has
     // placed it themselves. The placement a comment was raised with stays `original`.
+    const moved = placing && (diff.pageChanged || ['points', 'holes', 'rotation'].some((key) => key in diff.geometryPatch));
     const byHand: Pick<Placement, 'method' | 'confidence' | 'state'> | null =
-      oldPlacement && oldPlacement.method !== 'original' && (oldPlacement.method !== 'manual' || oldPlacement.state !== 'confirmed')
+      moved && oldPlacement && oldPlacement.method !== 'original' && (oldPlacement.method !== 'manual' || oldPlacement.state !== 'confirmed')
         ? { method: 'manual', confidence: null, state: 'confirmed' }
         : null;
     if (diff.pageChanged && oldPlacement && !oldPlacement.deleted) {

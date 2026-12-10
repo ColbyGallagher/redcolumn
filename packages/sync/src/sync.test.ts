@@ -833,3 +833,48 @@ test('deleting a carried position removes it from that revision only, and never 
 
   await Promise.all([first.destroy(), second.destroy()]);
 });
+
+test('only a person moving or reshaping a carried position confirms it', async () => {
+  const server = new FakeSyncServer();
+  const { doc: first, transport } = await openClient(server, ANN);
+  first.add(makeShape('slab', 'volume', [[0, 0], [100, 0], [100, 100]], { depth: 1 }));
+  first.add(makeMarkup('note', { type: 'text', text: 'Short' }));
+  first.add(makeMarkup('box', { points: [[200, 200], [260, 240]] }));
+  first.add(makeShape('link', 'connector', [[260, 220], [400, 220]], { connect: { from: { id: 'box', side: 'e' } } }));
+  for (const id of ['slab', 'note', 'box', 'link']) {
+    const { geometry } = Object.values(server.state.placements).find((p) => p.markupId === id)!;
+    transport.send([
+      {
+        opId: `carry-${id}`,
+        schemaVersion: PROTOCOL_VERSION,
+        streamId: 'doc-1',
+        type: 'placement.create',
+        entityId: `carried-${id}`,
+        payload: { markupId: id, revisionId: 'rev-2', pageId: 'page-b101', geometry: structuredClone(geometry), method: 'aligned', confidence: 0.9, state: 'suggested' },
+      },
+    ]);
+  }
+  const { doc: second } = await openClient(server, BEN, { revisionId: 'rev-2', pages: ['page-b101'] });
+  const unconfirmed = () => [...second.unconfirmedPlacements()].sort();
+
+  // A new depth is not a new position.
+  second.update('slab', { depth: 2 });
+  assert.equal(server.state.placements['carried-slab']!.geometry.depth, 2);
+  // Nor is a text box growing to fit what was typed into it.
+  second.update('note', { text: 'A much longer note', points: [[10, 20], [210, 80]] });
+  assert.deepEqual(server.state.placements['carried-note']!.geometry.points, [[10, 20], [210, 80]]);
+  assert.deepEqual(unconfirmed(), ['box', 'link', 'note', 'slab']);
+
+  // Moving the box confirms it. The connector that follows it was moved by nobody.
+  const linkBefore = server.state.placements['carried-link']!.geometry.points;
+  second.update('box', { points: [[200, 300], [260, 340]] });
+  assert.notDeepEqual(server.state.placements['carried-link']!.geometry.points, linkBefore);
+  assert.deepEqual(unconfirmed(), ['link', 'note', 'slab']);
+
+  second.update('note', { rotation: 15 });
+  second.update('slab', { holes: [[[60, 20], [80, 20], [80, 40]]] });
+  assert.deepEqual(unconfirmed(), ['link']);
+  assert.equal(second.sync.inbox.length, 0);
+
+  await Promise.all([first.destroy(), second.destroy()]);
+});
