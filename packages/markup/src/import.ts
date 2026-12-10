@@ -186,6 +186,9 @@ export function importAnnotations(
   const now = Date.now();
   /** Count markups by the group their items' annotations share. */
   const counts = new Map<string, Markup>();
+  /** Counts we wrote, by ID, and the annotations of their items after the one holding the data. */
+  const ourCounts = new Map<string, { markup: Markup; perItem: boolean }>();
+  const countItems = new Map<string, number[]>();
   const page = extras?.pages[pageIndex] ?? null;
   const toPage = page ? userToPage(page.matrix) : null;
 
@@ -352,6 +355,17 @@ export function importAnnotations(
           const attachment = data.attachment && !data.attachment.data && a.file ? { ...data.attachment, data: toBase64(a.file.data) } : data.attachment;
           const { pdfAnnot: _stale, ...rest } = data;
           const m = finish({ ...rest, pageIndex, ...(attachment ? { attachment } : {}) }, a, r, null, true);
+          // Earlier versions gave every item of an edited count the count's data, each with its own
+          // point only: they are one count.
+          const perItem = m.type === 'count' && m.points.length === 1;
+          const same = perItem ? ourCounts.get(m.id) : undefined;
+          if (same?.perItem) {
+            same.markup.points = [...same.markup.points, m.points[0]!];
+            joinCountItem(same.markup, m, a.index);
+            imported.push(a.index);
+            continue;
+          }
+          if (m.type === 'count') ourCounts.set(m.id, { markup: m, perItem });
           // An AI draft's record is checked like anything else read from a file.
           if (m.ai !== undefined) {
             const ai = sanitizeAiOrigin(m.ai);
@@ -371,8 +385,10 @@ export function importAnnotations(
           imported.push(a.index);
           continue;
         }
-        // A reply we exported: its markup carries it already.
+        // A reply we exported, or a count's further item: its markup carries it already.
         if (data && typeof data === 'object' && 'replyTo' in data) {
+          const id = (data as { replyTo: unknown }).replyTo;
+          if (a.subtype === 'Polygon' && typeof id === 'string') countItems.set(id, [...(countItems.get(id) ?? []), a.index]);
           imported.push(a.index);
           continue;
         }
@@ -490,9 +506,7 @@ export function importAnnotations(
       const into = group ? counts.get(group) : undefined;
       if (into?.pdfAnnot) {
         into.points.push(done.points[0]!);
-        into.pdfAnnot.members!.push(a.index);
-        if (done.pdfAnnot?.owned) into.pdfAnnot.owned = [...(into.pdfAnnot.owned ?? []), ...done.pdfAnnot.owned];
-        if (done.replies) into.replies = [...(into.replies ?? []), ...done.replies];
+        joinCountItem(into, done, a.index);
         return;
       }
       if (group && done.pdfAnnot) {
@@ -513,6 +527,13 @@ export function importAnnotations(
     } else {
       imported.push(a.index);
     }
+  }
+
+  // The annotations of a count's further items are saved with it, and with their replies and states.
+  for (const [id, indices] of countItems) {
+    const count = ourCounts.get(id)?.markup;
+    if (!count) continue;
+    for (const index of indices) joinCountItem(count, { pdfAnnot: { index, digest: '', owned: threads.get(index)?.owned } }, index);
   }
 
   // Popups, replies and states of annotations left as they are (stamps, form fields) stay too.
@@ -573,6 +594,17 @@ export function importAnnotations(
     ...(vp?.viewports.length ? { viewports: vp.viewports } : {}),
     ...(statuses.size ? { statuses: [...statuses].map(([name, model]) => ({ name, model })) } : {}),
   };
+}
+
+/** Adds the annotation at `index` to a count as one of its items, with what that annotation owns. */
+function joinCountItem(count: Markup, item: Pick<Markup, 'pdfAnnot' | 'replies'>, index: number) {
+  const link = count.pdfAnnot!;
+  link.members = [...(link.members ?? [link.index]), index];
+  const owned = item.pdfAnnot?.owned;
+  if (owned?.length) link.owned = [...(link.owned ?? []), ...owned];
+  const have = new Set((count.replies ?? []).map((r) => r.id));
+  const replies = (item.replies ?? []).filter((r) => !have.has(r.id));
+  if (replies.length) count.replies = [...(count.replies ?? []), ...replies];
 }
 
 interface Found {
