@@ -12,7 +12,7 @@ export type { DraftContents } from './derivedDrafts.ts';
 /** Issuing the working copy would invalidate its digital signature. */
 export class SignedDraftError extends Error {
   constructor() {
-    super(msg('This draft is digitally signed, and issuing it would change the file and invalidate the signature. Issue an unsigned working copy instead, or sign after issuing once that is supported.'));
+    super(msg('This drawing is digitally signed, and issuing your changes would break the signature. It can only be issued unchanged: remove the changes, then issue it.'));
     this.name = 'SignedDraftError';
   }
 }
