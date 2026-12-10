@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ServerClientError } from '../connect/client.ts';
-import { addScopeRevision, awaitsProcessing, newerRevisions, pollDelayMs, type ScopeRevisionsView } from './scopeRevisions.ts';
+import { addScopeRevision, awaitsProcessing, blockerMessage, newerRevisions, pollDelayMs, type ScopeRevisionsView } from './scopeRevisions.ts';
 
 const view: ScopeRevisionsView = {
   scopeId: 's1',
@@ -44,6 +44,19 @@ test('the list is read again only while a newer revision is being processed', ()
     documents: [{ ...view.documents[0]!, newer: [{ id: 'r7', label: 'B', blocker: 'revision_not_ready' }] }],
   };
   assert.equal(awaitsProcessing(reading), true);
+  // So is it while the included one is being read.
+  const base: ScopeRevisionsView = {
+    ...view,
+    documents: [{ ...view.documents[0]!, newer: [{ id: 'r7', label: 'B', blocker: 'base_not_ready' }] }],
+  };
+  assert.equal(awaitsProcessing(base), true);
+});
+
+test('each blocker has its own words, naming the included revision when that is the one being read', () => {
+  assert.equal(blockerMessage('sheets_not_confirmed', 'session', 'A'), 'Confirm the sheets of this revision before adding it.');
+  assert.equal(blockerMessage('revision_not_ready', 'session', 'A'), 'The server is reading the PDF…');
+  assert.equal(blockerMessage('base_not_ready', 'session', 'A'), 'Revision A included in this session is still being read.');
+  assert.equal(blockerMessage('base_not_ready', 'review', 'A'), 'Revision A included in this review is still being read.');
 });
 
 test('polling goes on after failed reads, waiting longer each time up to a limit', () => {

@@ -297,6 +297,45 @@ describe('adding a newer revision to a review or session (Postgres 17)', { skip:
     assert.equal((await additions(fixture.projectId)).length, 1);
   });
 
+  it('starts a session on the last revision whose sheets were confirmed, and stays there', async () => {
+    const ada = await person('Ada Sheets');
+    const fixture = await createDocumentFixture(dbHandle.db, ada.user);
+    const second = await uploadRevision(ada, fixture.projectId, fixture.documentId, '2');
+
+    // Made while the second revision's sheets are still only proposed.
+    const later = randomUUID();
+    await dbHandle.db
+      .insertInto('scopes')
+      .values({
+        id: later,
+        project_id: fixture.projectId,
+        kind: 'session',
+        parent_review_id: null,
+        document_set_id: null,
+        name: 'Roof session',
+        default_draft_visibility: 'lane',
+        auto_release_on_create: true,
+        numbering_mode: 'on_create',
+        tick_closes_issue: false,
+        allow_amendment_while_open: true,
+        closing_json: JSON.stringify({ allowedClosers: [] }),
+        session_state: 'open',
+      })
+      .execute();
+    assert.deepEqual(listed(await view(ada, fixture, later), fixture.documentId), {
+      included: [fixture.revisionId],
+      newer: [[second, 'sheets_not_confirmed']],
+    });
+
+    // Confirming them afterwards makes it addable, and does not move the session onto it.
+    await confirmSheets(ada, fixture, second);
+    assert.deepEqual(listed(await view(ada, fixture, later), fixture.documentId), {
+      included: [fixture.revisionId],
+      newer: [[second, null]],
+    });
+    assert.deepEqual(await named(later), []);
+  });
+
   it('keeps other projects and other sides out, and refuses what cannot be added', async () => {
     const ada = await person('Ada Walls');
     const cara = await person('Cara Otherside');

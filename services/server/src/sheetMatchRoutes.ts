@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { Kysely, Transaction } from 'kysely';
+import { sql, type Kysely, type Transaction } from 'kysely';
 import { extractSessionToken, lookupSession, type SessionInfo } from './auth.ts';
 import type { ServerConfig } from './config.ts';
 import { MAX_SHEET_SUGGESTIONS } from './pdfJob.ts';
@@ -304,7 +304,8 @@ export function registerSheetMatchRoutes(app: FastifyInstance, options: SheetMat
 
         await trx
           .updateTable('revision_sheet_matches')
-          .set({ state: 'confirmed', confirmed_by: viewer.session.user.id, confirmed_at: new Date() })
+          // The database's clock, which also dates the scopes this is compared with.
+          .set({ state: 'confirmed', confirmed_by: viewer.session.user.id, confirmed_at: sql<Date>`clock_timestamp()` })
           .where('revision_id', '=', params.revisionId)
           .execute();
       });

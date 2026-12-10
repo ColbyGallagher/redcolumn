@@ -2,7 +2,7 @@ import { msg } from '@nb/i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ServerClientError } from '../connect/client';
 import type { FetchLike } from './documentsApi';
-import { addScopeRevision, getScopeRevisions, newerRevisions, pollDelayMs, type NewerRevision, type ScopeRevisionsView } from './scopeRevisions';
+import { addScopeRevision, blockerMessage, getScopeRevisions, newerRevisions, pollDelayMs, type NewerRevision, type ScopeRevisionsView } from './scopeRevisions';
 import './review.css';
 
 export interface ScopeRevisionsPanelProps {
@@ -19,7 +19,8 @@ export interface ScopeRevisionsPanelProps {
 
 const sessionNotOpen = () => msg('This session is locked or closed, so no revision can be added.');
 
-function describeError(err: unknown): string {
+/** `notice` is the revision that was being added. */
+function describeError(err: unknown, kind: ScopeRevisionsView['kind'], notice: NewerRevision): string {
   if (err instanceof ServerClientError) {
     switch (err.code) {
       case 'unauthenticated':
@@ -29,7 +30,8 @@ function describeError(err: unknown): string {
       case 'session_not_open':
         return sessionNotOpen();
       case 'sheets_not_confirmed':
-        return msg('Confirm the sheets of this revision before adding it.');
+      case 'base_not_ready':
+        return blockerMessage(err.code, kind, notice.currentLabel);
       case 'revision_not_ready':
         return msg('The server has not finished reading this PDF.');
       case 'revision_not_newer':
@@ -90,13 +92,14 @@ export function ScopeRevisionsPanel({ projectId, scopeId, open, getFetch, offlin
     return () => clearTimeout(timer);
   }, [view, failures, load]);
 
-  const add = async (revisionId: string) => {
+  const add = async (kind: ScopeRevisionsView['kind'], notice: NewerRevision) => {
+    const revisionId = notice.revision.id;
     setAdding(revisionId);
     setError(null);
     try {
       await addScopeRevision(projectId, scopeId, revisionId, fetchRef.current());
     } catch (err) {
-      setError(describeError(err));
+      setError(describeError(err, kind, notice));
     }
     await load();
     setAdding(null);
@@ -141,11 +144,8 @@ export function ScopeRevisionsPanel({ projectId, scopeId, open, getFetch, offlin
                       : msg('This review is still on revision {label}.', { label: notice.currentLabel })}
                   </span>
                 )}
-                {notice.revision.blocker === 'sheets_not_confirmed' && (
-                  <span className="connect-item-meta">{msg('Confirm the sheets of this revision before adding it.')}</span>
-                )}
-                {notice.revision.blocker === 'revision_not_ready' && (
-                  <span className="connect-item-meta">{msg('The server is reading the PDF…')}</span>
+                {notice.revision.blocker !== null && (
+                  <span className="connect-item-meta">{blockerMessage(notice.revision.blocker, view.kind, notice.currentLabel)}</span>
                 )}
                 {!open && <span className="connect-item-meta">{sessionNotOpen()}</span>}
                 {!view.canAdd && open && <span className="connect-item-meta">{msg('A project admin can add it.')}</span>}
@@ -156,7 +156,7 @@ export function ScopeRevisionsPanel({ projectId, scopeId, open, getFetch, offlin
                   className="btn small"
                   disabled={offline || adding !== null}
                   aria-label={addName(notice)}
-                  onClick={() => void add(notice.revision.id)}
+                  onClick={() => void add(view.kind, notice)}
                 >
                   {addLabel(notice)}
                 </button>

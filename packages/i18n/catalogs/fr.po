@@ -25700,7 +25700,7 @@ msgstr ""
 msgid "The server could not read this PDF."
 msgstr ""
 
-#: apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ScopeRevisionsPanel.tsx
+#: apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/scopeRevisions.ts
 msgid "The server is reading the PDF…"
 msgstr ""
 
@@ -26350,10 +26350,6 @@ msgstr ""
 
 #: apps/web/src/review/ScopeRevisionsPanel.tsx
 msgid "Add revision {label} to this session ({number})"
-msgstr ""
-
-#: apps/web/src/review/ScopeRevisionsPanel.tsx
-msgid "Confirm the sheets of this revision before adding it."
 msgstr ""
 
 #: apps/web/src/review/ScopeRevisionsPanel.tsx
@@ -27206,6 +27202,18 @@ msgstr ""
 
 #: apps/web/src/review/releaseWorkflow.ts
 msgid "{ready} ready, {blocked} blocked"
+msgstr ""
+
+#: apps/web/src/review/scopeRevisions.ts
+msgid "Confirm the sheets of this revision before adding it."
+msgstr ""
+
+#: apps/web/src/review/scopeRevisions.ts
+msgid "Revision {label} included in this review is still being read."
+msgstr ""
+
+#: apps/web/src/review/scopeRevisions.ts
+msgid "Revision {label} included in this session is still being read."
 msgstr ""
 
 #: apps/web/src/review/serverText.ts

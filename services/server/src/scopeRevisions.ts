@@ -109,6 +109,7 @@ async function candidateRevisions(db: Db, documentIds: readonly string[]): Promi
       'revisions.created_at as created_at',
       'revisions.processing_status as processing_status',
       'revision_sheet_matches.state as sheet_match',
+      'revision_sheet_matches.confirmed_at as sheets_confirmed_at',
     ])
     .where('revisions.document_id', 'in', [...documentIds])
     .execute();
@@ -120,6 +121,7 @@ async function candidateRevisions(db: Db, documentIds: readonly string[]): Promi
       createdAt: row.created_at.getTime(),
       processingStatus: row.processing_status,
       sheetMatch: row.sheet_match ?? null,
+      sheetsConfirmedAt: row.sheets_confirmed_at?.getTime() ?? null,
     });
     out.set(row.document_id, list);
   }

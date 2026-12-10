@@ -8,6 +8,8 @@ const rev = (id: string, createdAt: number, over: Partial<ScopeCandidateRevision
   createdAt,
   processingStatus: 'ready',
   sheetMatch: null,
+  // Confirmed the moment it was made, unless a test says otherwise.
+  sheetsConfirmedAt: over.sheetMatch === 'confirmed' ? createdAt : null,
   ...over,
 });
 
@@ -40,6 +42,41 @@ describe('the revisions a review or session includes', () => {
     }
     assert.deepEqual(planAddRevision([a, b, c], new Set(), 2, 'a'), { kind: 'refused', code: 'revision_not_newer' });
     assert.deepEqual(planAddRevision([a, b, rev('d', 4)], new Set(), 2, 'd'), { kind: 'add', revisionIds: ['b', 'd'] });
+  });
+
+  it('does not take a revision whose sheets were not confirmed by the time the scope was made', () => {
+    // The scope was made at 3, after both. `b`'s sheets are still only proposed, or confirmed at 4.
+    for (const over of [{ sheetMatch: 'proposed' }, { sheetMatch: 'confirmed', sheetsConfirmedAt: 4 }] as const) {
+      const later = rev('b', 2, over);
+      assert.deepEqual(ids(scopeDocumentRevisions([a, later], new Set(), 3)), {
+        included: ['a'],
+        newer: [['b', over.sheetMatch === 'proposed' ? 'sheets_not_confirmed' : null]],
+      });
+    }
+    // Confirmed at 3, it was settled in time.
+    assert.deepEqual(ids(scopeDocumentRevisions([a, rev('b', 2, { sheetMatch: 'confirmed', sheetsConfirmedAt: 3 })], new Set(), 3)).included, ['b']);
+  });
+
+  it('keeps the same base while a revision made before the scope is read and confirmed', () => {
+    // `b` was uploaded at 2 and the scope made at 3, before `b` had been read.
+    const stages = [
+      { processingStatus: 'pending' },
+      { processingStatus: 'processing' },
+      { sheetMatch: 'proposed' },
+      { sheetMatch: 'confirmed', sheetsConfirmedAt: 4 },
+    ] as const;
+    for (const over of stages) assert.deepEqual(ids(scopeDocumentRevisions([a, rev('b', 2, over)], new Set(), 3)).included, ['a']);
+  });
+
+  it('is a first revision still being read, even when a later one is ready', () => {
+    const reading = rev('a', 1, { processingStatus: 'processing' });
+    assert.deepEqual(ids(scopeDocumentRevisions([reading, rev('b', 2, { sheetMatch: 'proposed' })], new Set(), 3)), {
+      included: ['a'],
+      newer: [['b', 'base_not_ready']],
+    });
+    // With the one before it failed, a revision not yet read is the first.
+    const failed = rev('a', 1, { processingStatus: 'failed' });
+    assert.deepEqual(ids(scopeDocumentRevisions([failed, rev('b', 2, { processingStatus: 'pending' })], new Set(), 3)).included, ['b']);
   });
 
   it('orders revisions made at the same moment by their labels, not their ids', () => {
@@ -91,9 +128,9 @@ describe('adding a revision', () => {
   it('adds nothing while the unnamed base is still being read, and falls back if it fails', () => {
     for (const processingStatus of ['pending', 'processing'] as const) {
       const base = rev('a', 1, { processingStatus });
-      assert.deepEqual(planAddRevision([base, b], new Set(), 0, 'b'), { kind: 'refused', code: 'revision_not_ready' });
+      assert.deepEqual(planAddRevision([base, b], new Set(), 0, 'b'), { kind: 'refused', code: 'base_not_ready' });
       // So it is not offered as one that can be added.
-      assert.deepEqual(ids(scopeDocumentRevisions([base, b], new Set(), 0)), { included: ['a'], newer: [['b', 'revision_not_ready']] });
+      assert.deepEqual(ids(scopeDocumentRevisions([base, b], new Set(), 0)), { included: ['a'], newer: [['b', 'base_not_ready']] });
     }
     const failed = rev('a', 1, { processingStatus: 'failed' });
     assert.deepEqual(planAddRevision([failed, b, c], new Set(), 0, 'c'), { kind: 'add', revisionIds: ['b', 'c'] });

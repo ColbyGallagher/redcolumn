@@ -1,3 +1,4 @@
+import { msg } from '@nb/i18n';
 import { defaultFetch, getJson, responseError, type FetchLike } from './documentsApi.ts';
 
 /** The revisions a review or session includes, and adding a newer one to it. */
@@ -14,9 +15,12 @@ export interface ScopeRevisionsView {
     /** Oldest first. */
     included: { id: string; label: string }[];
     /** Made after the newest included one, and not part of the review or session. */
-    newer: { id: string; label: string; blocker: 'revision_not_ready' | 'sheets_not_confirmed' | null }[];
+    newer: { id: string; label: string; blocker: AddBlocker | null }[];
   }[];
 }
+
+/** Why a newer revision cannot be added yet. `base_not_ready` is about the one already included. */
+export type AddBlocker = 'base_not_ready' | 'revision_not_ready' | 'sheets_not_confirmed';
 
 export interface NewerRevision {
   documentId: string;
@@ -38,9 +42,25 @@ export function newerRevisions(view: ScopeRevisionsView): NewerRevision[] {
   );
 }
 
-/** Whether the server is still reading one of the newer revisions, so the list is worth reading again. */
+/** What a notice says about why its revision cannot be added yet. */
+export function blockerMessage(blocker: AddBlocker, kind: ScopeRevisionsView['kind'], currentLabel: string | null): string {
+  switch (blocker) {
+    case 'sheets_not_confirmed':
+      return msg('Confirm the sheets of this revision before adding it.');
+    case 'revision_not_ready':
+      return msg('The server is reading the PDF…');
+    case 'base_not_ready': {
+      const label = currentLabel ?? '';
+      return kind === 'session'
+        ? msg('Revision {label} included in this session is still being read.', { label })
+        : msg('Revision {label} included in this review is still being read.', { label });
+    }
+  }
+}
+
+/** Whether the server is still reading a PDF a notice is waiting on, so the list is worth reading again. */
 export const awaitsProcessing = (view: ScopeRevisionsView): boolean =>
-  view.documents.some((d) => d.newer.some((r) => r.blocker === 'revision_not_ready'));
+  view.documents.some((d) => d.newer.some((r) => r.blocker === 'revision_not_ready' || r.blocker === 'base_not_ready'));
 
 const POLL_MS = 1500;
 const MAX_POLL_MS = 30_000;
