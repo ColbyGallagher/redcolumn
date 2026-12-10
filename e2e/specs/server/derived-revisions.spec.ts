@@ -2,7 +2,7 @@
 // redcolumn server. Skipped unless E2E_SERVER_URL names one; see server-documents.spec.ts.
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { PDFArray, PDFDocument, PDFName, StandardFonts } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFString, StandardFonts } from 'pdf-lib';
 
 const SERVER = process.env.E2E_SERVER_URL?.replace(/\/$/, '');
 const EMAIL = process.env.E2E_SERVER_EMAIL ?? '';
@@ -16,8 +16,37 @@ async function drawingPdf(): Promise<Buffer> {
   page.drawText('SLAB PLAN', { x: 660, y: 90, size: 14, font });
   page.drawText('DRAWING NO.', { x: 660, y: 65, size: 8, font });
   page.drawText('S-601', { x: 660, y: 42, size: 20, font });
+  // What issuing must not lose: a link, the page's scale and a bookmark.
+  const { context } = pdf;
+  page.node.addAnnot(context.register(context.obj({ Type: 'Annot', Subtype: 'Link', Rect: [60, 60, 160, 90], Border: [0, 0, 0], Dest: [page.ref, 'Fit'] })));
+  const metres = (factor: number) => [{ Type: 'NumberFormat', U: PDFString.of('m'), C: factor, D: 100 }];
+  page.node.set(PDFName.of('VP'), context.obj([{ Type: 'Viewport', BBox: [0, 0, 842, 595], Measure: { Type: 'Measure', Subtype: 'RL', R: PDFString.of('1:100'), X: metres(0.035278), D: metres(1), A: metres(1) } }]));
+  const outlines = context.nextRef();
+  const item = context.register(context.obj({ Title: PDFString.of('Slab plan'), Parent: outlines, Dest: [page.ref, 'Fit'] }));
+  context.assign(outlines, context.obj({ Type: 'Outlines', First: item, Last: item, Count: 1 }));
+  pdf.catalog.set(PDFName.of('Outlines'), outlines);
   return Buffer.from(await pdf.save());
 }
+
+/** What of the drawing's structure an issued file has. */
+function structureOf(pdf: PDFDocument) {
+  const page = pdf.getPage(0);
+  const annots = page.node.lookupMaybe(PDFName.of('Annots'), PDFArray)?.asArray() ?? [];
+  const first = pdf.catalog.lookupMaybe(PDFName.of('Outlines'), PDFDict)?.lookupMaybe(PDFName.of('First'), PDFDict);
+  return {
+    annotations: annots.map((a) => String(pdf.context.lookup(a, PDFDict).get(PDFName.of('Subtype')))),
+    scales: page.node.lookupMaybe(PDFName.of('VP'), PDFArray)?.size() ?? 0,
+    bookmark: first?.lookup(PDFName.of('Title'), PDFString, PDFHexString).decodeText(),
+  };
+}
+
+/** The link is still the page's only annotation, beside its scale and the bookmark. */
+const KEPT = { annotations: ['/Link'], scales: 1, bookmark: 'Slab plan' };
+
+const issuedNotice = (page: Page) => page.getByText(/Issued as revision 2 of .*The working copy was deleted from this device\./);
+
+const draftDatabases = (page: Page) =>
+  page.evaluate(async () => (await indexedDB.databases()).filter((d) => d.name?.startsWith('nb-markups-derived-draft:')).length);
 
 const commandEnabled = (page: Page, id: string) => page.evaluate((c) => window.__nb.commands().get(c)?.enabled ?? false, id);
 
@@ -52,7 +81,7 @@ async function projectWithDrawing(browser: Browser, errors: string[]) {
   const original = await drawingPdf();
   await page.getByTestId('add-pdf-input').setInputFiles({ name: 'S-601 slab.pdf', mimeType: 'application/pdf', buffer: original });
   await expect(documents.getByRole('button', { name: 'Open' })).toBeVisible({ timeout: 30_000 });
-  return { context, page, projectId, documents, original };
+  return { context, page, project, projectId, documents, original };
 }
 
 async function revisionsOf(page: Page, projectId: string) {
@@ -96,9 +125,11 @@ test('a project admin rotates a working copy and issues it as a new revision', a
   await draft.getByLabel('What changed').fill('Turned the sheet to portrait');
   await page.screenshot({ path: info.outputPath('derived-draft.png') });
   await draft.getByRole('button', { name: 'Issue revision' }).click();
-  await expect(draft).toContainText('Issued as revision 2', { timeout: 30_000 });
+  // The working copy goes once it is issued, and the project's documents come to the front.
+  await expect(issuedNotice(page)).toBeVisible({ timeout: 30_000 });
+  await expect(draft).toHaveCount(0);
+  await expect.poll(() => draftDatabases(page)).toBe(0);
 
-  await draft.getByRole('button', { name: 'Show project documents' }).click();
   await expect(documents).toContainText('Derived from revision 1 by');
   await expect(documents).toContainText('Turned the sheet to portrait');
   await expect(documents.getByRole('button', { name: 'Open' })).toHaveCount(2, { timeout: 30_000 });
@@ -110,9 +141,9 @@ test('a project admin rotates a working copy and issues it as a new revision', a
   expect(second!.derivedFrom).toMatchObject({ revisionId: first!.id, label: '1' });
   // The source is exactly what was uploaded; the new revision is turned, without the draft's markup.
   expect(Buffer.compare(await fileOf(first!.id), original)).toBe(0);
-  const derived = (await PDFDocument.load(await fileOf(second!.id))).getPage(0);
-  expect(derived.getRotation().angle).toBe(90);
-  expect(derived.node.lookupMaybe(PDFName.of('Annots'), PDFArray)?.size() ?? 0).toBe(0);
+  const derived = await PDFDocument.load(await fileOf(second!.id));
+  expect(derived.getPage(0).getRotation().angle).toBe(90);
+  expect(structureOf(derived)).toEqual(KEPT);
 
   // The server's own revision still offers no file changes, to an admin either.
   await documents.getByRole('button', { name: 'Open' }).first().click();
@@ -153,15 +184,14 @@ test('redaction and flatten go into the issued file, and a draft can be thrown a
   await draft.getByRole('button', { name: 'Issue as a new revision…' }).click();
   await expect(draft.getByLabel('Revision label')).toHaveValue('2');
   await draft.getByRole('button', { name: 'Issue revision' }).click();
-  await expect(draft).toContainText('Issued as revision 2', { timeout: 30_000 });
-  await draft.getByRole('button', { name: 'Show project documents' }).click();
+  await expect(issuedNotice(page)).toBeVisible({ timeout: 30_000 });
   await expect(documents.getByRole('button', { name: 'Open' })).toHaveCount(2, { timeout: 30_000 });
 
   const { revisions, fileOf } = await revisionsOf(page, projectId);
   expect(Buffer.compare(await fileOf(revisions[0]!.id), original)).toBe(0);
   const issued = await PDFDocument.load(await fileOf(revisions[1]!.id));
   // The flattened box is page content now, and what Unflatten would need is not sent along.
-  expect(issued.getPage(0).node.lookupMaybe(PDFName.of('Annots'), PDFArray)?.size() ?? 0).toBe(0);
+  expect(structureOf(issued)).toEqual(KEPT);
   expect(issued.catalog.has(PDFName.of('NBFlattened'))).toBe(false);
 
   // A second draft of revision 1, thrown away.
@@ -169,12 +199,9 @@ test('redaction and flatten go into the issued file, and a draft can be thrown a
   await expect(draft).toContainText('Unissued draft of revision 1 of');
   page.once('dialog', (dialog) => void dialog.accept());
   await draft.getByRole('button', { name: 'Discard draft' }).click();
-  // The tab behind it comes forward: the issued copy, which can go too.
-  await expect(draft).toContainText('Issued as revision 2');
-  await draft.getByRole('button', { name: 'Delete this copy' }).click();
   await expect(draft).toHaveCount(0);
   // Neither copy leaves its markups behind on this device.
-  await expect.poll(() => page.evaluate(async () => (await indexedDB.databases()).filter((d) => d.name?.startsWith('nb-markups-derived-draft:')).length)).toBe(0);
+  await expect.poll(() => draftDatabases(page)).toBe(0);
 
   // The redacted words are gone from the new revision, and the rest of the sheet is not.
   await expect(documents).toBeVisible();
@@ -184,6 +211,52 @@ test('redaction and flatten go into the issued file, and a draft can be thrown a
     page.evaluate(async () => ((await window.__nb.assistant('get_page_text', { page: 1 })) as { words: { text: string }[] }).words.map((w) => w.text).join(' '));
   await expect.poll(words).toContain('S-601');
   expect(await words()).not.toContain('SLAB');
+
+  expect(errors, errors.join('\n')).toEqual([]);
+  await context.close();
+});
+
+test('signing out asks whether to keep or discard an unissued draft', async ({ browser }, info) => {
+  test.skip(!SERVER, 'E2E_SERVER_URL is not set');
+  test.setTimeout(120_000);
+  const errors: string[] = [];
+  const { context, page, project, documents } = await projectWithDrawing(browser, errors);
+  const derive = documents.getByRole('button', { name: /^Make a derived revision… \(.*, revision 1\)$/ });
+  const draft = page.getByRole('region', { name: 'Derived revision draft' });
+  const signOut = page.getByRole('button', { name: 'Sign out', exact: true });
+  const question = page.getByRole('dialog').filter({ hasText: '1 draft of a derived revision is on this device' });
+  const signIn = async () => {
+    await page.getByLabel('Email').fill(EMAIL);
+    await page.getByLabel('Password').fill(PASSWORD);
+    await page.getByRole('main').getByRole('button', { name: 'Sign in', exact: true }).click();
+  };
+
+  await derive.click();
+  await expect(draft).toContainText('Unissued draft of revision 1 of');
+  await expect.poll(() => commandEnabled(page, 'document.rotatePages')).toBe(true);
+  await addMarkup(page, { id: 'kept-note', type: 'rect', points: [[100, 100], [200, 160]] });
+
+  await signOut.click();
+  await question.getByRole('button', { name: 'Cancel' }).click();
+  await expect(signOut).toBeVisible();
+
+  await signOut.click();
+  await page.screenshot({ path: info.outputPath('sign-out-drafts.png') });
+  await question.getByRole('button', { name: 'Keep on this device' }).click();
+  await expect(signOut).toHaveCount(0);
+  await expect(draft).toContainText('Sign in as the person who made this draft to issue it.');
+
+  await page.goto(`${SERVER}/`);
+  await signIn();
+  // Asking for a derived revision again carries on with the copy that was kept.
+  await page.locator('.server-project-row', { hasText: project }).click();
+  await derive.click();
+  await expect(draft).toContainText('Unissued draft of revision 1 of');
+  await expect.poll(() => markupTypes(page)).toEqual(['rect']);
+  await signOut.click();
+  await question.getByRole('button', { name: 'Discard' }).click();
+  await expect(draft).toHaveCount(0);
+  await expect.poll(() => draftDatabases(page)).toBe(0);
 
   expect(errors, errors.join('\n')).toEqual([]);
   await context.close();
