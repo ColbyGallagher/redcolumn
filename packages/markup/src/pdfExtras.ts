@@ -1,6 +1,7 @@
 import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, PDFRef, StandardFonts, type PDFFont, type PDFObject } from 'pdf-lib';
 import { arr, dict, nameOf, num, PdfName, refNum, str, type PdfDictValue, type PdfExtras, type PdfPageExtras, type PdfValue } from './bluebeam';
 import { toPdfValue } from './pdfValue';
+import { PATTERN_TILE, readPatternTile } from './bluebeamHatch';
 import { readAppearance, type Matrix } from './measureAppearance';
 import { AI_REVIEW_KEY, ASSEMBLIES_KEY, ESTIMATING_KEY, PORTALS_KEY, pageMatrix } from './export';
 import { isEmptyAiReview, sanitizeAiReview, type AiReviewData } from './aiReview';
@@ -44,6 +45,11 @@ export async function readPdfExtras(bytes: ArrayBuffer | Uint8Array): Promise<Pd
       if (a && a.Rotation !== undefined && entry) {
         const box = apBBox(ctx, entry);
         if (box) a = { ...a, APBBox: box };
+      }
+      // A hatched shape: its tile is a stream, which the plain values only point at.
+      if (a && a.Pattern !== undefined) {
+        const tile = readPatternTile(ctx, entry);
+        if (tile) a = { ...a, [PATTERN_TILE]: tile };
       }
       if (a && entry && /Dimension$|SketchToScale$|^PolyLineAngle$|^PolygonVolume$|^PolygonRadius$/.test(nameOf(a.IT) ?? '')) {
         helvetica ??= await doc.embedFont(StandardFonts.Helvetica);
