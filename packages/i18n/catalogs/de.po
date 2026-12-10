@@ -25201,11 +25201,19 @@ msgid "e.g. NB-104"
 msgstr ""
 
 #: apps/web/src/review/DerivedDraftBar.tsx
+msgid "Could not delete this copy: {value}"
+msgstr ""
+
+#: apps/web/src/review/DerivedDraftBar.tsx
 msgid "Could not issue the revision: {value}"
 msgstr ""
 
 #: apps/web/src/review/DerivedDraftBar.tsx
 msgid "Delete this copy"
+msgstr ""
+
+#: apps/web/src/review/DerivedDraftBar.tsx
+msgid "Delete this copy? The changes that were not issued are deleted with it."
 msgstr ""
 
 #: apps/web/src/review/DerivedDraftBar.tsx
@@ -25237,11 +25245,23 @@ msgid "Issue revision"
 msgstr ""
 
 #: apps/web/src/review/DerivedDraftBar.tsx
+msgid "Issued as revision {label} of {number}. Changes made while it was being sent are not part of it, so the working copy was kept."
+msgstr ""
+
+#: apps/web/src/review/DerivedDraftBar.tsx
+msgid "Issued as revision {label} of {number}. The working copy could not be deleted from this device."
+msgstr ""
+
+#: apps/web/src/review/DerivedDraftBar.tsx
 msgid "Issued as revision {label} of {number}. The working copy was deleted from this device."
 msgstr ""
 
 #: apps/web/src/review/DerivedDraftBar.tsx
 msgid "Issued as revision {label} of {number}. This copy on your device is no longer needed."
+msgstr ""
+
+#: apps/web/src/review/DerivedDraftBar.tsx
+msgid "Issued as revision {label} of {number}. Your later changes are not part of it, so this copy was kept."
 msgstr ""
 
 #: apps/web/src/review/DerivedDraftBar.tsx
@@ -26765,7 +26785,7 @@ msgid "{count, plural, one {Edited by a checker} other {Edited by a checker # ti
 msgstr ""
 
 #: apps/web/src/review/derivedFile.ts
-msgid "This draft is digitally signed, and issuing it would change the file and invalidate the signature. Issue an unsigned working copy instead, or sign after issuing once that is supported."
+msgid "This drawing is digitally signed, and issuing your changes would break the signature. It can only be issued unchanged: remove the changes, then issue it."
 msgstr ""
 
 #: apps/web/src/review/derivedWorkingCopy.ts
@@ -27346,6 +27366,10 @@ msgstr ""
 
 #: apps/web/src/review/signOutDrafts.ts
 msgid "Unissued drafts"
+msgstr ""
+
+#: apps/web/src/review/signOutDrafts.ts
+msgid "You are still signed in: your drafts could not all be dealt with, and some may already be discarded. ({value})"
 msgstr ""
 
 #: apps/web/src/review/signOutDrafts.ts
