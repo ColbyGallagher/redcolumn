@@ -2,6 +2,7 @@ import { msg } from '@nb/i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ServerClientError } from '../connect/client';
 import {
+  aiCandidates,
   alignmentJobs,
   confirmOp,
   getCarryList,
@@ -14,12 +15,13 @@ import {
   placeByHandOps,
   sendPlacementOps,
   unplacedWhy,
+  type AiNoPosition,
   type CarryItem,
   type CarryList,
   type CarryPage,
   type UnplacedWhy,
 } from './carry';
-import { findPositions } from './carryRun';
+import { askAiForPositions, findPositions } from './carryRun';
 import type { FetchLike, RevisionTarget } from './documentsApi';
 import { issueTempLabel } from './issueNumbering';
 
@@ -53,7 +55,19 @@ function whyText(why: UnplacedWhy, item: CarryItem): string {
 function suggestionText(item: CarryItem): string {
   const placement = item.placement!;
   if (placement.method === 'manual') return msg('Placed by hand: move it where it belongs, or confirm');
+  if (placement.method === 'ai') return msg('Position suggested by AI: check it closely');
   return (placement.confidence ?? 0) >= LIKELY_CONFIDENCE ? msg('Suggested position') : msg('Suggested position: check it closely');
+}
+
+function aiNoteText(reason: AiNoPosition): string {
+  const reasons: Record<AiNoPosition, () => string> = {
+    'no-match': () => msg('AI found no position for it'),
+    'low-confidence': () => msg('AI was not sure enough to suggest a position'),
+    'invalid-answer': () => msg('The AI service gave an answer that could not be used'),
+    timeout: () => msg('The AI service did not answer in time'),
+    unavailable: () => msg('The AI service could not be reached'),
+  };
+  return reasons[reason]();
 }
 
 function itemName(item: CarryItem): string {
@@ -72,6 +86,7 @@ function describeError(err: unknown): string {
     if (err.code === 'conflict') return msg('Someone else changed this position. The list has been read again.');
     if (err.status === 403) return msg('You may not place this comment.');
     if (err.status === 404) return msg('This revision is not available. You may no longer have access to it.');
+    if (err.status === 429) return msg('Too many requests to the AI service. Wait a minute and try again.');
     return msg('Request failed ({code}).', { code: err.code });
   }
   return msg('Could not reach the server. Check your connection and try again.');
@@ -88,6 +103,10 @@ export function CarryPanel({ target, revisionLabel, getFetch, onShow, onClose }:
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [chosenPages, setChosenPages] = useState<Record<string, string>>({});
+  /** Why the AI gave no position, for the comments asked about since the panel opened. */
+  const [aiNotes, setAiNotes] = useState<Record<string, AiNoPosition>>({});
+  /** The comments the AI has been asked about since the panel opened, longest ago first. */
+  const aiAsked = useRef(new Set<string>());
   const abort = useRef<AbortController | null>(null);
 
   const read = useCallback(async () => {
@@ -125,6 +144,21 @@ export function CarryPanel({ target, revisionLabel, getFetch, onShow, onClose }:
       if (failed) setError(msg('{count, plural, one {# comment could not be checked.} other {# comments could not be checked.}}', { count: failed }));
     });
 
+  const askAi = () =>
+    change(async () => {
+      abort.current = new AbortController();
+      const { failed } = await askAiForPositions(
+        target,
+        list!,
+        getFetch,
+        (done, total) => setProgress({ done, total }),
+        (markupId, reason) => setAiNotes((cur) => ({ ...cur, [markupId]: reason })),
+        abort.current.signal,
+        aiAsked.current,
+      );
+      if (failed) setError(msg('{count, plural, one {# comment could not be checked.} other {# comments could not be checked.}}', { count: failed }));
+    });
+
   const context = () => ({ streamId: list!.streamId, revisionId });
   const confirm = (item: CarryItem) => change(() => sendPlacementOps(projectId, list!.streamId, [confirmOp(context(), item)], getFetch()));
   const notHere = (item: CarryItem) => change(() => sendPlacementOps(projectId, list!.streamId, [notHereOp(context(), item)], getFetch()));
@@ -139,11 +173,13 @@ export function CarryPanel({ target, revisionLabel, getFetch, onShow, onClose }:
 
   const groups = list ? groupCarryItems(list.items) : null;
   const toFind = list ? alignmentJobs(list).reduce((n, job) => n + job.items.length, 0) : 0;
+  const toAsk = list ? aiCandidates(list).length : 0;
 
   const row = (item: CarryItem, note: string, actions: React.ReactNode, className: string) => (
     <li key={item.markupId} className={`review-carry-item ${className}`}>
       <span className="review-carry-name">{itemName(item)}</span>
       <span className="connect-item-meta">{note}</span>
+      {className === 'is-unplaced' && aiNotes[item.markupId] && <span className="connect-item-meta">{aiNoteText(aiNotes[item.markupId]!)}</span>}
       <span className="connect-item-meta">{msg('From revision {label}', { label: item.source.revisionLabel })}</span>
       {needsScaleCheck(item.markupType) && className !== 'is-confirmed' && (
         <span className="connect-item-meta">{msg('A measurement: check the scale of this page as well as its position')}</span>
@@ -175,10 +211,18 @@ export function CarryPanel({ target, revisionLabel, getFetch, onShow, onClose }:
             {msg('{count, plural, one {Find # position} other {Find # positions}}', { count: toFind })}
           </button>
         )}
+        {toAsk > 0 && (
+          <button type="button" className="btn small" disabled={busy} onClick={() => void askAi()}>
+            {msg('{count, plural, one {Ask AI about # comment} other {Ask AI about # comments}}', { count: toAsk })}
+          </button>
+        )}
         <button type="button" className="btn small" onClick={onClose}>
           {msg('Close')}
         </button>
       </div>
+      {toAsk > 0 && (
+        <p className="connect-muted">{msg('Asking AI sends pictures of these drawings and the text of each comment to a service set up by whoever runs this server.')}</p>
+      )}
       {progress && (
         <p className="connect-muted" role="status">
           {msg('Checking comment {done} of {total}…', { done: Math.min(progress.done + 1, progress.total), total: progress.total })}

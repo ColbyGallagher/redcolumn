@@ -16,6 +16,16 @@ export interface OidcConfig {
   autoProvision: boolean;
 }
 
+/** An AI service that suggests positions for comments on new revisions. Sends it drawing content. */
+export interface AiPlacementConfig {
+  url: string;
+  /** Sent as a bearer token. */
+  token: string | null;
+  timeoutMs: number;
+  /** Comments one client address may ask about per minute. */
+  rateLimitMax: number;
+}
+
 export interface ServerConfig {
   databaseUrl: string;
   host: string;
@@ -52,6 +62,8 @@ export interface ServerConfig {
   oidc: OidcConfig | null;
   /** Optional SMTP email transport configuration. Null leaves outbound email off. */
   smtp: SmtpConfig | null;
+  /** Only the operator turns this on. Null leaves AI placement off: nothing is sent anywhere. */
+  aiPlacement: AiPlacementConfig | null;
   autoMigrate: boolean;
   /** Root directory for local disk blob storage. */
   blobDir: string;
@@ -221,6 +233,37 @@ function parseSmtpConfig(env: NodeJS.ProcessEnv): SmtpConfig | null {
   return { host, port, user, pass, from, secure };
 }
 
+function parseAiPlacementConfig(env: NodeJS.ProcessEnv): AiPlacementConfig | null {
+  const provider = env.AI_PLACEMENT_PROVIDER?.trim().toLowerCase() || 'none';
+  if (provider === 'none') return null;
+  if (provider !== 'http') throw new ConfigError(`AI_PLACEMENT_PROVIDER must be "none" or "http", got "${env.AI_PLACEMENT_PROVIDER}"`);
+  const raw = env.AI_PLACEMENT_URL?.trim() || '';
+  // The value is left out of the messages: it may hold a key.
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new ConfigError('AI_PLACEMENT_URL must be a valid URL when AI_PLACEMENT_PROVIDER is "http"');
+  }
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLoopbackHostname(url.hostname))) {
+    throw new ConfigError('AI_PLACEMENT_URL must use https:// (http:// is only allowed on localhost)');
+  }
+  if (url.username !== '' || url.password !== '' || url.hash !== '') {
+    throw new ConfigError('AI_PLACEMENT_URL must not contain credentials or a hash; use AI_PLACEMENT_TOKEN');
+  }
+  const token = env.AI_PLACEMENT_TOKEN?.trim() || null;
+  // It goes into a request header, so only printable ASCII is accepted. The value is left out of the message.
+  if (token !== null && !/^[\x21-\x7e]+$/.test(token)) {
+    throw new ConfigError('AI_PLACEMENT_TOKEN must be printable ASCII with no spaces or line breaks');
+  }
+  return {
+    url: url.href,
+    token,
+    timeoutMs: parseInteger('AI_PLACEMENT_TIMEOUT_MS', env.AI_PLACEMENT_TIMEOUT_MS, 60_000, { min: 1000, max: 300_000 }),
+    rateLimitMax: parseInteger('AI_PLACEMENT_RATE_LIMIT_MAX', env.AI_PLACEMENT_RATE_LIMIT_MAX, 30, { min: 1, max: 10_000 }),
+  };
+}
+
 function parseAllowedOrigins(raw: string | undefined): string[] {
   if (raw === undefined || raw.trim() === '') return [];
   const entries = raw
@@ -295,6 +338,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   }
   const oidc = parseOidcConfig(env);
   const smtp = parseSmtpConfig(env);
+  const aiPlacement = parseAiPlacementConfig(env);
   const autoMigrate = parseBoolean('AUTO_MIGRATE', env.AUTO_MIGRATE, true);
   const blobDir = resolve(env.BLOB_DIR?.trim() || './data/blobs');
   const webDistDir = env.WEB_DIST_DIR?.trim() || null;
@@ -329,6 +373,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     totpEncryptionKey,
     oidc,
     smtp,
+    aiPlacement,
     autoMigrate,
     blobDir,
     webDistDir,

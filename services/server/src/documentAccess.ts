@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import {
+  emptyState,
   kindOf,
+  PROTOCOL_VERSION,
   type Actor,
   type AnyOperation,
   type Issue,
@@ -33,6 +35,7 @@ import {
 import type { StatusRules } from '@nb/sync';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import type { Database, ProjectRole } from './db.ts';
+import { withoutPlacementApproval } from './placementApproval.ts';
 
 /*
  * Who may use a project's streams, and what each accepted change makes visible.
@@ -268,6 +271,8 @@ export interface StoredItemRow {
   released: boolean;
   /** True when the item was released to the actor's lane from another lane. */
   releasedToActorLane?: boolean;
+  /** True when the record is locked against changes. */
+  locked?: boolean;
 }
 
 /** The sharing state of the items an operation touches, by id. */
@@ -415,6 +420,7 @@ function metaFor(access: ProjectAccess, item: ItemSource, row: StoredItemRow): I
     latestRev: item.rev,
     documentId: item.documentId,
     history: [],
+    ...(row.locked ? { locked: true } : {}),
   };
 }
 
@@ -513,6 +519,58 @@ export function authorizeStreamOp(
   // are told so only for what they may see, so a hidden record stays "not found".
   if (decision.ok && access.role === 'viewer') return { ok: false, reason: { code: 'forbidden', action: op.type } };
   return decision;
+}
+
+/** Whether any of these items has a record lock, as the review store keeps them in a project's settings. */
+async function hasRecordLock(db: Db, projectId: string, scopeId: string, keys: readonly string[]): Promise<boolean> {
+  const row = await db.selectFrom('projects').select('settings_json').where('id', '=', projectId).executeTakeFirst();
+  const settings = row?.settings_json as { scopes?: Record<string, { state?: { meta?: Record<string, { locked?: boolean }> } }> } | null | undefined;
+  const meta = settings?.scopes?.[scopeId]?.state?.meta;
+  return keys.some((key) => meta?.[key]?.locked === true);
+}
+
+/**
+ * Whether this member could change a stored placement right now, asked before work that is only
+ * worth doing if the result can be saved. A lock on the markup or on the placement counts.
+ */
+export async function authorizePlacementChange(
+  db: Db,
+  userId: string,
+  target: { documentId: string; markupId: string; placementId: string },
+): Promise<{ ok: true } | { ok: false; reason: PolicyDenyReason }> {
+  const { documentId, markupId, placementId } = target;
+  const missing = { ok: false, reason: { code: 'not_found', kind: 'placement', id: placementId } } as const;
+  const access = await resolveDocumentAccess(db, userId, documentId);
+  if (!access) return missing;
+  const markup = await db.selectFrom('markups').select('record_json').where('stream_id', '=', documentId).where('id', '=', markupId).executeTakeFirst();
+  const placement = await db
+    .selectFrom('placements')
+    .select('record_json')
+    .where('stream_id', '=', documentId)
+    .where('markup_id', '=', markupId)
+    .where('id', '=', placementId)
+    .executeTakeFirst();
+  if (!markup || !placement) return missing;
+  const record = markup.record_json as MarkupRecord;
+  const rows = { ...emptyItemRows(), markups: await loadMarkupRows(db, [markupId]) };
+  const row = rows.markups.get(markupId);
+  if (row && (await hasRecordLock(db, access.projectId, record.scopeId, [itemKey('markup', markupId), itemKey('placement', placementId)]))) {
+    rows.markups.set(markupId, { ...row, locked: true });
+  }
+  const op: Operation = {
+    opId: randomUUID(),
+    schemaVersion: PROTOCOL_VERSION,
+    streamId: documentId,
+    type: 'placement.patch',
+    entityId: placementId,
+    payload: { placed: { state: 'suggested' } },
+  };
+  const state: OpsState = {
+    ...emptyState(),
+    markups: { [markupId]: record },
+    placements: { [placementId]: withoutPlacementApproval(placement.record_json as Placement) },
+  };
+  return authorizeStreamOp(access, await loadProjectStatuses(db, access.projectId), op, state, rows, () => documentId);
 }
 
 /** What this member may do with statuses and ticks, for the interface to show. */

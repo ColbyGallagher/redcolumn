@@ -1055,6 +1055,8 @@ async function persistChanges(
     } else if (change.kind === 'placement') {
       const record = state.placements[change.id];
       if (!record) continue;
+      // The column has no 'ai' value; the record keeps the exact method.
+      const method = record.method === 'ai' ? 'suggested' : record.method;
       const result = await trx
         .insertInto('placements')
         .values({
@@ -1069,8 +1071,7 @@ async function persistChanges(
           scope_id: write ? (state.markups[record.markupId]?.scopeId ?? null) : null,
           origin_lane_id: write?.rows.markups.get(record.markupId)?.originLaneId ?? null,
           owner_party_id: state.markups[record.markupId]?.owner.partyId ?? null,
-          // The column has no 'ai' value; the record keeps the exact method.
-          method: record.method === 'ai' ? 'suggested' : record.method,
+          method,
           client_time: asDate(record.clientTime),
           updated_at: nowDate,
         })
@@ -1081,6 +1082,7 @@ async function persistChanges(
               rev: record.rev,
               deleted: record.deleted,
               record_json: sql`${JSON.stringify(record)}::jsonb`,
+              method,
               updated_at: nowDate,
             })
             .where('placements.stream_id', '=', streamId),
