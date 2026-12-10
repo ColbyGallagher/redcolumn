@@ -119,7 +119,7 @@ export const commentGeometry = (geometry: MarkupGeometry): CommentGeometry => ({
   ...(geometry.rotation !== undefined ? { rotation: geometry.rotation } : {}),
 });
 
-/** The source shape moved to where `mapped` says. Arc bulges and angles do not change with position or size. */
+/** The source shape moved to where `mapped` says. Arc bulges do not change with position or size. */
 function reshaped(source: MarkupGeometry, mapped: CommentGeometry): MarkupGeometry {
   return {
     ...source,
@@ -127,6 +127,24 @@ function reshaped(source: MarkupGeometry, mapped: CommentGeometry): MarkupGeomet
     ...(mapped.holes ? { holes: mapped.holes.map((ring) => ring.map(([x, y]) => [x, y])) } : {}),
     ...(mapped.rotation !== undefined ? { rotation: mapped.rotation } : {}),
   } as MarkupGeometry;
+}
+
+/**
+ * An elliptical arc turned with the page. A shape with no `rotation` of its own is turned by moving
+ * its points, which leaves its ellipse upright, so the turn has to go into the angles the arc starts
+ * and ends at. Those run counter-clockwise; the turn, read from the points, runs clockwise.
+ */
+function turnedArc(source: MarkupGeometry, moved: MarkupGeometry): MarkupGeometry {
+  const arc = source.arcAngles as readonly [number, number] | undefined;
+  if (!arc || source.rotation !== undefined) return moved;
+  const heading = (geometry: MarkupGeometry) => {
+    const [a, b] = geometry.points as readonly Point[];
+    return a && b ? (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI : 0;
+  };
+  const turned = heading(moved) - heading(source);
+  // Within (-180, 180], without the noise of the arithmetic.
+  const turn = Math.round((turned - 360 * Math.ceil((turned - 180) / 360)) * 1000) / 1000;
+  return turn ? ({ ...moved, arcAngles: [arc[0] - turn, arc[1] - turn] } as MarkupGeometry) : moved;
 }
 
 interface OpContext {
@@ -162,7 +180,7 @@ export function suggestionOp(ctx: OpContext, item: CarryItem, pageId: string, re
     'placement.create',
     placementId,
     result.kind === 'suggested'
-      ? { ...base, geometry: reshaped(item.source.geometry, result.geometry), confidence, state: 'suggested' }
+      ? { ...base, geometry: turnedArc(item.source.geometry, reshaped(item.source.geometry, result.geometry)), confidence, state: 'suggested' }
       : { ...base, geometry: { points: [] }, confidence, state: 'not_found', reason: result.reason },
   );
 }

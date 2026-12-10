@@ -272,3 +272,24 @@ test('a comment someone else placed meanwhile is not one that could not be check
   assert.equal(isAlreadyPlaced(new ServerClientError(403, 'forbidden')), false);
   assert.equal(isAlreadyPlaced(new TypeError('fetch failed')), false);
 });
+
+test('an arc on a page that turned has its start and end angles turned with it', () => {
+  const source = (extra: object) => {
+    const base = item(1);
+    return { ...base, markupType: 'ellipticalArc', source: { ...base.source, geometry: { points: [[100, 100], [200, 150]], arcAngles: [0, 180], ...extra } as CarryItem['source']['geometry'] } };
+  };
+  const found = (points: [number, number][], rotation?: number) =>
+    ({ kind: 'suggested', confidence: 0.9, pageConfidence: 0.9, local: null, geometry: { points, ...(rotation === undefined ? {} : { rotation }) } }) as const;
+  const geometryOf = (from: CarryItem, result: ReturnType<typeof found>) =>
+    payloadOf(suggestionOp({ streamId: STREAM, revisionId: REV2, newId: ids() }, from, PAGE.id, result)).geometry;
+
+  // A quarter turn clockwise, (x, y) -> (500 - y, x). The arc over the top, east to west, now runs
+  // over the right-hand side: from south (-90) to north (90).
+  const quarter: [number, number][] = [[400, 100], [350, 200]];
+  assert.deepEqual(geometryOf(source({}), found(quarter)), { points: quarter, arcAngles: [-90, 90] });
+  // Only moved: the angles stay.
+  const shifted: [number, number][] = [[130, 90], [230, 140]];
+  assert.deepEqual(geometryOf(source({}), found(shifted)), { points: shifted, arcAngles: [0, 180] });
+  // A shape that has a rotation takes the turn there.
+  assert.deepEqual(geometryOf(source({ rotation: 0 }), found(shifted, 90)), { points: shifted, rotation: 90, arcAngles: [0, 180] });
+});
