@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
+import { PROTOCOL_VERSION } from '@nb/ops';
 import pg from 'pg';
 import { buildServer, type ServerInstance } from './app.ts';
 import { createLocalUser, type UserProfile } from './auth.ts';
@@ -195,12 +196,36 @@ describe('derived revisions (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_UR
         ['B', 'proposed', { revisionId: source.revisionId, label: 'A', by: 'Ada Admin', summary: 'Deleted page 2' }],
       ],
     );
-    // Nothing made on the source revision is copied to the new one.
-    assert.equal((await rowsOf(derived.revisionId))[2], '[]');
-
     // Where it came from can no more be rewritten than the rest of the revision.
     await assert.rejects(dbHandle.pool.query('UPDATE revisions SET derived_summary = $1 WHERE id = $2', ['Something else', derived.revisionId]), /immutable/);
     await assert.rejects(dbHandle.pool.query('UPDATE revisions SET derived_from_revision_id = NULL WHERE id = $1', [derived.revisionId]), /immutable/);
+  });
+
+  it('puts nothing made on the source revision into the new one', async () => {
+    const source = await upload(ada, fixture.projectId, sourcePdf, { documentNumber: 'S-206', revisionLabel: 'A' });
+    const pageId = (await dbHandle.db.selectFrom('pages').select('id').where('revision_id', '=', source.revisionId).where('position', '=', 0).executeTakeFirstOrThrow()).id;
+    // A reviewer's comment that has not been released to anyone.
+    const secret = 'Unreleased note about the east footing';
+    const markupId = randomUUID();
+    const batchId = randomUUID();
+    const op = (type: string, entityId: string, payload: unknown) => ({ schemaVersion: PROTOCOL_VERSION, opId: randomUUID(), streamId: source.documentId, batchId, batchSize: 2, type, entityId, payload });
+    const submitted = await call(ben, 'POST', `/api/projects/${fixture.projectId}/streams/${source.documentId}/ops`, {
+      ops: [
+        op('markup.create', markupId, { scopeId: fixture.scopeId, type: 'cloud', content: { comment: secret, style: { stroke: '#dc2626', fill: 'none', width: 2, opacity: 1 } } }),
+        op('placement.create', randomUUID(), { markupId, revisionId: source.revisionId, pageId, geometry: { points: [[10, 10], [50, 50]] }, method: 'original', state: 'confirmed', confidence: 1 }),
+      ],
+    });
+    assert.equal(submitted.status, 200);
+    const onSource = await rowsOf(source.revisionId);
+    assert.equal((JSON.parse(onSource[2]!) as unknown[]).length, 1);
+
+    const derived = await upload(ada, fixture.projectId, derivedPdf, { documentId: source.documentId, revisionLabel: 'B', derivedFromRevisionId: source.revisionId });
+
+    // The comment stays where it was made, and the new file is only what was sent.
+    assert.deepEqual(await rowsOf(source.revisionId), onSource);
+    assert.equal((await rowsOf(derived.revisionId))[2], '[]');
+    assert.deepEqual(await fileOf(vic, source.documentId, derived.revisionId), derivedPdf);
+    assert.equal(JSON.stringify(await listed(vic, source.documentId)).includes(secret), false);
   });
 
   it('still lets a document with a derived revision be deleted whole', async () => {
