@@ -1,6 +1,6 @@
 import { alignRenderScale } from '@nb/align';
 import { PdfEngine, type PdfDocument } from '@nb/pdf-core';
-import { alignmentJobs, commentGeometry, sendPlacementOps, suggestionOp, type CarryList } from './carry.ts';
+import { alignmentJobs, commentGeometry, isAlreadyPlaced, sendPlacementOps, suggestionOp, type CarryList } from './carry.ts';
 import type { CarryWorkRequest, CarryWorkResult, RenderedPage } from './carry.worker.ts';
 import { getRevisionFile, type FetchLike, type RevisionTarget } from './documentsApi.ts';
 
@@ -86,8 +86,8 @@ export async function findPositions(
           signal.throwIfAborted();
           const op = suggestionOp({ streamId: list.streamId, revisionId: target.revisionId }, item, job.targetPageId, results[i]!);
           // One at a time, so a comment that cannot be saved does not hold the others back.
-          await sendPlacementOps(target.projectId, list.streamId, [op], getFetch()).catch(() => {
-            failed += 1;
+          await sendPlacementOps(target.projectId, list.streamId, [op], getFetch()).catch((err: unknown) => {
+            if (!isAlreadyPlaced(err)) failed += 1;
           });
           onProgress(++done, total);
         }

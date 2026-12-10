@@ -1,4 +1,5 @@
 import type { CommentGeometry, PlacementSuggestion, Point } from '@nb/align';
+import { ServerClientError } from '../connect/client.ts';
 import { PROTOCOL_VERSION, type MarkupGeometry, type Operation, type PlacementMethod, type PlacementState, type PlacementUnfoundReason } from '@nb/ops';
 import { defaultFetch, getJson, responseError, revisionPath, type FetchLike, type RevisionTarget } from './documentsApi.ts';
 
@@ -223,6 +224,9 @@ export function placeByHandOps(ctx: OpContext, item: CarryItem, page: CarryPage)
   const batch = { batchId: (ctx.newId ?? uuid)(), batchSize: 2 };
   return [envelope(ctx, 'placement.delete', existing.id, {}, batch), create(batch)];
 }
+
+/** The server's refusal when the comment already has a position on the revision: someone else placed it meanwhile. */
+export const isAlreadyPlaced = (error: unknown): boolean => error instanceof ServerClientError && error.code === 'conflict';
 
 export function getCarryList(target: RevisionTarget, fetchImpl: FetchLike = defaultFetch): Promise<CarryList> {
   return getJson<CarryList>(`${revisionPath(target)}/carry`, fetchImpl);

@@ -8,6 +8,7 @@ import {
   commentGeometry,
   confirmOp,
   groupCarryItems,
+  isAlreadyPlaced,
   mayMarkNotHere,
   needsScaleCheck,
   notHereOp,
@@ -19,6 +20,7 @@ import {
   type CarryPage,
 } from './carry.ts';
 import { alignComments } from './carryAlign.ts';
+import { ServerClientError } from '../connect/client.ts';
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const STREAM = uuid(1);
@@ -263,4 +265,10 @@ test('marking a position as not here records why, against the versions that were
   const after: CarryItem = { ...rejectedItem, placement: { ...rejectedItem.placement!, state: 'not_found', reason: 'marked-not-here' } };
   assert.deepEqual(groupCarryItems([after]).unplaced, [after]);
   assert.equal(unplacedWhy(after), 'marked-not-here');
+});
+
+test('a comment someone else placed meanwhile is not one that could not be checked', () => {
+  assert.equal(isAlreadyPlaced(new ServerClientError(409, 'conflict')), true);
+  assert.equal(isAlreadyPlaced(new ServerClientError(403, 'forbidden')), false);
+  assert.equal(isAlreadyPlaced(new TypeError('fetch failed')), false);
 });
