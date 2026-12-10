@@ -53,6 +53,9 @@ export const PLACEMENT_METHODS = ['original', 'aligned', 'ai', 'manual'] as cons
 export type PlacementMethod = (typeof PLACEMENT_METHODS)[number];
 export const PLACEMENT_STATES = ['suggested', 'confirmed', 'not_found'] as const;
 export type PlacementState = (typeof PLACEMENT_STATES)[number];
+/** Why alignment gave no position: the `PlacementNoReason` values of `@nb/align`. */
+export const PLACEMENT_UNFOUND_REASONS = ['empty-geometry', 'low-page-confidence', 'out-of-bounds', 'content-missing', 'content-changed'] as const;
+export type PlacementUnfoundReason = (typeof PLACEMENT_UNFOUND_REASONS)[number];
 
 /** A markup's position on one page of one revision. A markup has one per revision it appears on. */
 export interface Placement extends VersionedRecord {
@@ -64,6 +67,8 @@ export interface Placement extends VersionedRecord {
   /** 0..1 for a suggestion; null when a person placed it. */
   confidence: number | null;
   state: PlacementState;
+  /** Why no position was found; only while `state` is `not_found`. Its geometry then has no points. */
+  reason?: PlacementUnfoundReason;
 }
 
 /** The thing tracked to close-out, with or without markups. */

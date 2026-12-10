@@ -1514,6 +1514,12 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
 
     // 2. Placement change (either cross-page move or same-page geometry patch).
     const oldPlacement = this.placementByMarkup.get(before.id);
+    // A person moving a position carried to a newer revision (suggested or already confirmed) has
+    // placed it themselves. The placement a comment was raised with stays `original`.
+    const byHand: Pick<Placement, 'method' | 'confidence' | 'state'> | null =
+      oldPlacement && oldPlacement.method !== 'original' && (oldPlacement.method !== 'manual' || oldPlacement.state !== 'confirmed')
+        ? { method: 'manual', confidence: null, state: 'confirmed' }
+        : null;
     if (diff.pageChanged && oldPlacement && !oldPlacement.deleted) {
       const nextPageId = this.requirePageId(after.pageIndex);
       const { geometry: nextGeometry } = splitMarkup(after);
@@ -1543,9 +1549,9 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
             revisionId: this.revisionId,
             pageId: nextPageId,
             geometry: nextGeometry,
-            method: oldPlacement.method,
-            confidence: oldPlacement.confidence,
-            state: oldPlacement.state,
+            method: byHand?.method ?? oldPlacement.method,
+            confidence: byHand ? byHand.confidence : oldPlacement.confidence,
+            state: byHand?.state ?? oldPlacement.state,
           },
           clientTime: now,
         },
@@ -1582,14 +1588,16 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
       const confPlace = own(this.confirmed.placements, oldPlacement.id);
       const preOpId = versionOf(oldPlacement, 'geometry').op;
       const opId = this.newId();
-      const payload = { geometry: diff.geometryPatch };
+      const payload = { geometry: diff.geometryPatch, ...(byHand ? { placed: byHand } : {}) };
+      const groups = byHand ? ['geometry', 'state'] : ['geometry'];
+      const preStateOpId = versionOf(oldPlacement, 'state').op;
       ops.push({
         opId,
         schemaVersion: PROTOCOL_VERSION,
         streamId: this.streamId,
         type: 'placement.patch',
         entityId: oldPlacement.id,
-        basedOn: { geometry: baseForGroup(confPlace, oldPlacement, 'geometry') },
+        basedOn: Object.fromEntries(groups.map((g) => [g, baseForGroup(confPlace, oldPlacement, g)])),
         payload,
         clientTime: now,
       });
@@ -1601,21 +1609,27 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
         expectedOpId: opId,
         preOpId,
       });
+      if (byHand) {
+        this.recordGroupCheck(draft, { kind: 'placement', entityId: oldPlacement.id, group: 'state', expectedOpId: opId, preOpId: preStateOpId });
+      }
       draft.inverse.unshift({
         type: 'placement.patch',
         entityId: oldPlacement.id,
-        payload: { geometry: diff.inverseGeometryPatch },
-        groups: ['geometry'],
+        payload: {
+          geometry: diff.inverseGeometryPatch,
+          ...(byHand ? { placed: { method: oldPlacement.method, confidence: oldPlacement.confidence, state: oldPlacement.state } } : {}),
+        },
+        groups,
         sourceOpId: opId,
       });
       draft.forward.push({
         type: 'placement.patch',
         entityId: oldPlacement.id,
         payload: structuredClone(payload) as Record<string, unknown>,
-        groups: ['geometry'],
+        groups,
         sourceOpId: opId,
       });
-      draft.forwardChecks.push({ kind: 'placement', entityId: oldPlacement.id, group: 'geometry' });
+      for (const group of groups) draft.forwardChecks.push({ kind: 'placement', entityId: oldPlacement.id, group });
     }
 
     if (!ops.length) return;
@@ -2478,6 +2492,11 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
       for (const id of d.step.sourceOpIds) if (rejectedOpIds.has(id)) d.refusedSourceOpIds.add(id);
     }
     this.undoStack = this.undoStack.flatMap((step) => remainingStep(step, rejectedOpIds) ?? []);
+  }
+
+  /** The markups shown here at a position carried from an earlier revision that nobody has confirmed. */
+  suggestedPlacements(): ReadonlySet<string> {
+    return new Set([...this.placementByMarkup].filter(([, p]) => p.state === 'suggested').map(([markupId]) => markupId));
   }
 
   private refreshProjection(): void {

@@ -722,3 +722,45 @@ test('rebase keeps an operation already sent when it no longer applies locally; 
   assert.equal(sent.rejected.length, 0);
   assert.equal(sent.viewState.markups.m1!.deleted, true, 'but left out of the view');
 });
+
+test('moving a suggested position on a newer revision confirms it by hand, and undo makes it a suggestion again', async () => {
+  const server = new FakeSyncServer();
+  const { doc: first, transport } = await openClient(server, ANN);
+  first.add(makeMarkup('m1', { text: 'Check the lintel' }));
+  const original = Object.values(server.state.placements)[0]!;
+  // What carrying the comment to the next revision writes.
+  transport.send([
+    {
+      opId: 'carry-1',
+      schemaVersion: PROTOCOL_VERSION,
+      streamId: 'doc-1',
+      type: 'placement.create',
+      entityId: 'carried',
+      payload: { markupId: 'm1', revisionId: 'rev-2', pageId: 'page-b101', geometry: { points: [[14, 11], [114, 71]] }, method: 'aligned', confidence: 0.9, state: 'suggested' },
+    },
+  ]);
+  const { doc: second } = await openClient(server, BEN, { revisionId: 'rev-2', pages: ['page-b101'] });
+  assert.deepEqual(second.get('m1')?.points, [[14, 11], [114, 71]]);
+  assert.deepEqual([...second.suggestedPlacements()], ['m1']);
+  // The revision it was raised on has nothing to confirm.
+  assert.deepEqual([...first.suggestedPlacements()], []);
+
+  second.update('m1', { points: [[20, 30], [120, 90]] });
+  const moved = server.state.placements.carried!;
+  assert.deepEqual([moved.method, moved.state, moved.confidence], ['manual', 'confirmed', null]);
+  assert.deepEqual(moved.geometry.points, [[20, 30], [120, 90]]);
+  assert.deepEqual([...second.suggestedPlacements()], []);
+  assert.deepEqual(server.state.placements[original.id], original);
+
+  assert.equal((await second.undo()).ok, true);
+  const back = server.state.placements.carried!;
+  assert.deepEqual([back.method, back.state, back.confidence], ['aligned', 'suggested', 0.9]);
+  assert.deepEqual(back.geometry.points, [[14, 11], [114, 71]]);
+
+  // Moving the original keeps it the original, and leaves the carried one where it is.
+  first.update('m1', { points: [[0, 0], [100, 60]] });
+  assert.equal(server.state.placements[original.id]!.method, 'original');
+  assert.deepEqual(server.state.placements.carried!.geometry.points, [[14, 11], [114, 71]]);
+
+  await Promise.all([first.destroy(), second.destroy()]);
+});

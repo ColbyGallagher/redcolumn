@@ -668,7 +668,8 @@ function linkedReleaseItems(
     for (const markupId of issue.markupIds) {
       if (!add('markup', markupId) && !listed.has(`markup:${markupId}`)) continue;
       for (const placement of Object.values(ctx.state.ops.placements)) {
-        if (placement.markupId === markupId) add('placement', placement.id);
+        // A position nobody has confirmed on a newer revision is the lane's own work in progress.
+        if (placement.markupId === markupId && placement.state === 'confirmed') add('placement', placement.id);
       }
     }
   }
