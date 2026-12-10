@@ -211,6 +211,11 @@ export interface MarkupStyle {
   arcRadius?: number;
   /** Clouds: arcs bulge inward rather than outward. */
   cloudInside?: boolean;
+  /**
+   * Clouds: Bluebeam's scallops, evenly spaced round the whole outline, each running a little past
+   * the next to leave a hook. Set on clouds imported from Bluebeam; `arcRadius` is the arcs' radius.
+   */
+  cloudHooks?: boolean;
   /** Clouds: draw the outline with a straight line style instead of cloud bubbles. */
   noCloud?: boolean;
   /** Rectangles, polygons and polylines: corners rounded to this radius in points (Round All Corners). */
@@ -272,8 +277,19 @@ export interface MarkupStyle {
    * points toward the end point. Past an end, the dimension line runs on out to it.
    */
   labelOffset?: number;
-  /** Length and Dimension: the text's turn in degrees, clockwise, from where it would sit. */
+  /**
+   * Length and Dimension: the text's turn in degrees, clockwise, from where it would sit. Other
+   * imported measurements keep their label's turn here too.
+   */
   labelRotation?: number;
+  /**
+   * The label runs along the measured line (a path's: its last segment, and each segment's label
+   * along its own), reading whichever way is nearer this angle in degrees, clockwise. Set on
+   * measurements imported from Bluebeam.
+   */
+  labelAlong?: number;
+  /** Length and Dimension: the line breaks around the text, which sits on it (as Bluebeam draws them). */
+  labelInline?: boolean;
   /**
    * Other measurements: how far their label (the total) has been dragged from where it would sit, in
    * page points (by the knob under it).
@@ -508,6 +524,11 @@ export interface Markup {
   capture?: string;
   /** Clockwise rotation in degrees about the centre of the markup's box (box-shaped types). */
   rotation?: number;
+  /**
+   * Count markups: how far each marker is turned about its own point, in degrees clockwise (a
+   * Bluebeam check mark that turned with its sheet). `rotation` would swing the points themselves.
+   */
+  markerRotation?: number;
   /** File Attachment markups: the embedded file. */
   attachment?: Attachment;
   /**
@@ -555,6 +576,11 @@ export interface PdfAnnotLink {
   image?: string;
   /** A Bluebeam Space (/BSISpaces entry) rather than an annotation. */
   space?: boolean;
+  /**
+   * A measurement whose value the file writes a little differently than we format it: `saved` is
+   * shown for as long as the geometry and scale still give `computed`.
+   */
+  shownValue?: { computed: string; saved: string };
 }
 
 /**
@@ -708,18 +734,26 @@ export type Geometry = Pick<Markup, 'points' | 'holes' | 'bulges'>;
  * A measurement's dragged labels (`labelShift`, `segmentLabelShifts`) passed through `f`, the turn,
  * mirror or scale of the markup they belong to; null when none has been dragged.
  */
-export function labelShiftsMapped(style: MarkupStyle, f: (v: [number, number]) => [number, number]): Pick<MarkupStyle, 'labelShift' | 'segmentLabelShifts'> | null {
-  if (!style.labelShift && !style.segmentLabelShifts) return null;
+export function labelShiftsMapped(style: MarkupStyle, f: (v: [number, number]) => [number, number]): Pick<MarkupStyle, 'labelShift' | 'segmentLabelShifts' | 'labelAlong'> | null {
+  const along = style.labelAlong;
+  if (!style.labelShift && !style.segmentLabelShifts && along === undefined) return null;
   // (+ 0 turns a negative zero into zero.)
   const g = (v: [number, number]): [number, number] => {
     const [x, y] = f(v);
     return [x + 0, y + 0];
   };
+  // A mirror leaves the reading direction alone: text is never mirrored, and turning the direction
+  // would stand it on its head.
+  const [x0, x1] = [f([1, 0]), f([0, 1])];
+  const mirrored = x0[0] * x1[1] - x0[1] * x1[0] < 0;
   return {
     ...(style.labelShift ? { labelShift: g(style.labelShift) } : {}),
     ...(style.segmentLabelShifts ? { segmentLabelShifts: style.segmentLabelShifts.map((v) => (v ? g(v) : null)) } : {}),
+    ...(along === undefined || mirrored ? {} : { labelAlong: directionOf(g([Math.cos((along * Math.PI) / 180), Math.sin((along * Math.PI) / 180)])) }),
   };
 }
+
+const directionOf = ([x, y]: [number, number]) => Math.round((Math.atan2(y, x) * 18000) / Math.PI) / 100 + 0;
 
 /** The markup's points and cutouts passed through `f` (a move, flip or rotation). */
 export function mapGeometry(m: Geometry, f: (p: Point) => Point): Geometry {
@@ -893,6 +927,23 @@ export function cloudBumps(len: number, radius: number): { n: number; r: number 
   return { n, r: len / n / 2 };
 }
 
+/** A hooked scallop's radius as a share of the distance to the next one's centre. */
+const HOOKED_RADIUS_PER_SPACING = 0.6;
+
+/**
+ * How a hooked cloud's outline is shared out: the number of scallops, the distance along the outline
+ * between their centres (stretched so they fit it exactly, round the corners) and their radius.
+ */
+export function hookedCloudSpacing(corners: readonly Point[], radius: number): { n: number; spacing: number; r: number } {
+  const perimeter = corners.reduce((sum, p, i) => {
+    const q = corners[(i + 1) % corners.length]!;
+    return sum + Math.hypot(q[0] - p[0], q[1] - p[1]);
+  }, 0);
+  const n = Math.max(3, Math.round(perimeter / (radius / HOOKED_RADIUS_PER_SPACING)));
+  const spacing = perimeter / n;
+  return { n, spacing, r: spacing * HOOKED_RADIUS_PER_SPACING };
+}
+
 /**
  * How far a cloud's bumps stand out from its outline. Bumps stretch to fit their edge, so a short
  * edge's single bump can be up to half again the nominal radius: padding by the nominal radius
@@ -902,6 +953,7 @@ export function cloudReach(m: Markup): number {
   if (m.style.noCloud) return 0;
   const radius = cloudRadius(m);
   const pts = m.type === 'cloud' ? cloudCorners(m.points) : m.points;
+  if (m.style.cloudHooks) return hookedCloudSpacing(pts, radius).r;
   let reach = radius;
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i]!;

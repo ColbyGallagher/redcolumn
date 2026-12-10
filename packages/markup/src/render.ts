@@ -229,20 +229,43 @@ export interface MeasureLabel {
   boxed?: boolean;
 }
 
+/**
+ * The turn (radians, -90° to 90° either side of `level` degrees) of text running along the line
+ * from `a` to `b`.
+ */
+function readingAngle(a: Point, b: Point, level = 0): number {
+  const base = (level * Math.PI) / 180;
+  const raw = Math.atan2(b[1] - a[1], b[0] - a[0]);
+  // How far the line is from level, as -90° to 90°.
+  let off = raw - base - Math.PI * Math.round((raw - base) / Math.PI);
+  if (off < -Math.PI / 2) off += Math.PI;
+  const angle = base + off;
+  return Math.atan2(Math.sin(angle), Math.cos(angle));
+}
+
 export function measurementLabel(m: Markup, scale: Scale = DEFAULT_SCALE): MeasureLabel | null {
   if (!isMeasureKind(m.type) || m.points.length === 0 || m.style.showLabel === false) return null;
   const line = dimensionLine(m);
   const shift = line ? undefined : m.style.labelShift;
   const home = line ? line.text : labelAnchor(m.type, m.points);
   const at: [number, number] = shift ? [home[0] + shift[0], home[1] + shift[1]] : [home[0], home[1]];
-  const value = measureLabel(m.type, m.points, scale, measureProps(m));
+  const computed = measureLabel(m.type, m.points, scale, measureProps(m));
+  const shown = m.pdfAnnot?.shownValue;
+  const value = shown?.computed === computed ? shown.saved : computed;
   if (m.type === 'manual') {
     const label = markupLabel(m);
     const text = `${m.subject?.trim() || 'Manual'} · ${value}`;
     return { text, lines: label ? [label, text] : [text], at: [m.points[0]![0], m.points[0]![1]], angle: 0, boxed: true };
   }
   const label = m.type === 'count' ? '' : markupLabel(m);
-  return { text: value, lines: label ? [label, value] : [value], at, angle: line ? ((m.style.labelRotation ?? 0) * Math.PI) / 180 : 0 };
+  const turn = ((m.style.labelRotation ?? 0) * Math.PI) / 180;
+  const along = m.style.labelAlong;
+  // Along its line: the measured one, a radius's last, or a path's last segment.
+  const n = m.points.length;
+  const from = m.points[m.type === 'polylength' ? n - 2 : 0];
+  const to = m.points[m.type === 'polylength' || m.type === 'radius' ? n - 1 : 1];
+  const angle = along !== undefined && from && to ? readingAngle(from, to, along) + turn : turn;
+  return { text: value, lines: label ? [label, value] : [value], at, angle };
 }
 
 /** A Polylength's labels: each segment's length on the segment, turned along it, unless turned off. (The whole's is `measurementLabel`.) */
@@ -252,9 +275,7 @@ export function segmentLabels(m: Markup, scale: Scale = DEFAULT_SCALE): MeasureL
   const shifts = m.style.segmentLabelShifts?.length === m.points.length - 1 ? m.style.segmentLabelShifts : undefined;
   return m.points.slice(1).map((b, i) => {
     const a = m.points[i]!;
-    let angle = Math.atan2(b[1] - a[1], b[0] - a[0]);
-    if (angle > Math.PI / 2) angle -= Math.PI;
-    else if (angle < -Math.PI / 2) angle += Math.PI;
+    const angle = readingAngle(a, b, m.style.labelAlong);
     // A curved segment shows its arc length, on the middle of the arc (whose tangent there runs parallel to the chord).
     const bulge = m.bulges?.[i] ?? 0;
     const text = measureLabel('polylength', [a, b], scale, { ...measureProps(m), bulges: [bulge] });
@@ -292,18 +313,34 @@ export function labelBox(lines: readonly string[], size: number, widthOf: (s: st
  * A dimension's text: centred on its line, just above it, turned to run along it (kept reading
  * left to right). `angle` is in radians, clockwise in page space.
  */
-export function dimensionText(m: Markup): { text: string; at: [number, number]; angle: number; size: number } | null {
+export function dimensionText(m: Markup): { text: string; at: [number, number]; angle: number; size: number; inline?: boolean } | null {
   if (m.type !== 'dimension' || !m.text || m.points.length < 2) return null;
-  const [a, b] = [m.points[0]!, m.points[1]!];
-  let angle = Math.atan2(b[1] - a[1], b[0] - a[0]);
-  if (angle > Math.PI / 2) angle -= Math.PI;
-  else if (angle < -Math.PI / 2) angle += Math.PI;
+  const angle = readingAngle(m.points[0]!, m.points[1]!, m.style.labelAlong);
+  const turned = angle + ((m.style.labelRotation ?? 0) * Math.PI) / 180;
   const size = m.style.fontSize ?? 10;
   // On the dimension line (moved off its points by any leader offset, slid along by any label offset).
   const [mx, my] = dimensionLine(m)!.text;
+  // In a gap in the line: `at` is the text's middle.
+  if (m.style.labelInline) return { text: m.text, at: [mx, my], angle: turned, size, inline: true };
   // Above the line: the left-hand normal of the reading direction. A turned text turns about there.
   const off = size * 0.35 + m.style.width;
-  return { text: m.text, at: [mx + Math.sin(angle) * off, my - Math.cos(angle) * off], angle: angle + ((m.style.labelRotation ?? 0) * Math.PI) / 180, size };
+  return { text: m.text, at: [mx + Math.sin(angle) * off, my - Math.cos(angle) * off], angle: turned, size };
+}
+
+/**
+ * The box a Length or Dimension's line is broken around when its text sits on it (four corners), or
+ * null. `widthOf` measures a line of the text.
+ */
+export function lineGap(m: Markup, scale: Scale | undefined, widthOf: (s: string) => number): Point[] | null {
+  if (!m.style.labelInline) return null;
+  const dim = dimensionText(m);
+  const label = dim ? { lines: [dim.text], at: dim.at, angle: dim.angle } : measurementLabel(m, scale);
+  if (!label) return null;
+  const size = m.style.fontSize ?? 10;
+  const w = Math.max(...label.lines.map(widthOf)) / 2 + size / 6;
+  const h = (label.lines.length * size * 1.2) / 2;
+  const [cos, sin] = [Math.cos(label.angle), Math.sin(label.angle)];
+  return ([[-w, -h], [w, -h], [w, h], [-w, h]] as const).map(([x, y]): Point => [label.at[0] + x * cos - y * sin, label.at[1] + x * sin + y * cos]);
 }
 
 /**
@@ -473,6 +510,19 @@ export function drawMarkup(ctx: CanvasRenderingContext2D, m: Markup, zoom = Infi
   // An AI draft no person has approved yet is drawn dashed, whatever its own line, so it reads as a proposal.
   const draftDash = isAiDraft(m) ? Math.max(lineWidth, 2 / (Number.isFinite(zoom) ? zoom : 1)) : 0;
   const dash = draftDash ? [draftDash * 5, draftDash * 3] : (style.dashArray ?? dashPattern(style.dash, lineWidth));
+  const gap = lineGap(m, scale, (s) => {
+    ctx.font = cssFont(style, style.fontSize ?? 10, isMeasureKind(m.type));
+    return ctx.measureText(s).width;
+  });
+  if (gap) {
+    // Everything but the text's box.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(-1e5, -1e5, 2e5, 2e5);
+    gap.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.closePath();
+    ctx.clip('evenodd');
+  }
   for (const part of styledParts(markupShape(m), style.lineStyle, style.width, style.lineStyle ? canvasMeasure(ctx) : () => 0)) {
     if (part.art) {
       ctx.save();
@@ -507,6 +557,7 @@ export function drawMarkup(ctx: CanvasRenderingContext2D, m: Markup, zoom = Infi
       ctx.restore();
     }
   }
+  if (gap) ctx.restore();
   ctx.setLineDash([]);
   if (m.type === 'count' && style.countSymbol) {
     const sym = style.countSymbol;
@@ -576,7 +627,7 @@ export function drawMarkup(ctx: CanvasRenderingContext2D, m: Markup, zoom = Infi
     ctx.font = cssFont(style, dim.size);
     ctx.fillStyle = textColor(style);
     ctx.textAlign = 'center';
-    ctx.textBaseline = 'bottom';
+    ctx.textBaseline = dim.inline ? 'middle' : 'bottom';
     ctx.fillText(dim.text, 0, 0);
     ctx.restore();
   }
@@ -916,7 +967,7 @@ export function labelHandles(m: Markup, zoom: number): { move: Point; rotate: { 
   const size = m.style.fontSize ?? 10;
   // Up the text: its left-hand normal in page space (y down).
   const up: Point = [Math.sin(angle), -Math.cos(angle)];
-  const move: Point = dim ? [dim.at[0] + up[0] * size * 0.4, dim.at[1] + up[1] * size * 0.4] : line.text;
+  const move: Point = dim && !dim.inline ? [dim.at[0] + up[0] * size * 0.4, dim.at[1] + up[1] * size * 0.4] : (dim?.at ?? line.text);
   const reach = size * (dim ? 0.8 : 0.7);
   const stem: Point = [move[0] + up[0] * reach, move[1] + up[1] * reach];
   const at: Point = [stem[0] + up[0] * (14 / zoom), stem[1] + up[1] * (14 / zoom)];
