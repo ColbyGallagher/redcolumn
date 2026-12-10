@@ -211,6 +211,11 @@ export interface MarkupStyle {
   arcRadius?: number;
   /** Clouds: arcs bulge inward rather than outward. */
   cloudInside?: boolean;
+  /**
+   * Clouds: Bluebeam's scallops, evenly spaced round the whole outline, each running a little past
+   * the next to leave a hook. Set on clouds imported from Bluebeam; `arcRadius` is the arcs' radius.
+   */
+  cloudHooks?: boolean;
   /** Clouds: draw the outline with a straight line style instead of cloud bubbles. */
   noCloud?: boolean;
   /** Rectangles, polygons and polylines: corners rounded to this radius in points (Round All Corners). */
@@ -922,6 +927,23 @@ export function cloudBumps(len: number, radius: number): { n: number; r: number 
   return { n, r: len / n / 2 };
 }
 
+/** A hooked scallop's radius as a share of the distance to the next one's centre. */
+const HOOKED_RADIUS_PER_SPACING = 0.6;
+
+/**
+ * How a hooked cloud's outline is shared out: the number of scallops, the distance along the outline
+ * between their centres (stretched so they fit it exactly, round the corners) and their radius.
+ */
+export function hookedCloudSpacing(corners: readonly Point[], radius: number): { n: number; spacing: number; r: number } {
+  const perimeter = corners.reduce((sum, p, i) => {
+    const q = corners[(i + 1) % corners.length]!;
+    return sum + Math.hypot(q[0] - p[0], q[1] - p[1]);
+  }, 0);
+  const n = Math.max(3, Math.round(perimeter / (radius / HOOKED_RADIUS_PER_SPACING)));
+  const spacing = perimeter / n;
+  return { n, spacing, r: spacing * HOOKED_RADIUS_PER_SPACING };
+}
+
 /**
  * How far a cloud's bumps stand out from its outline. Bumps stretch to fit their edge, so a short
  * edge's single bump can be up to half again the nominal radius: padding by the nominal radius
@@ -931,6 +953,7 @@ export function cloudReach(m: Markup): number {
   if (m.style.noCloud) return 0;
   const radius = cloudRadius(m);
   const pts = m.type === 'cloud' ? cloudCorners(m.points) : m.points;
+  if (m.style.cloudHooks) return hookedCloudSpacing(pts, radius).r;
   let reach = radius;
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i]!;
