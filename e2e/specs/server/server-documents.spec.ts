@@ -265,3 +265,59 @@ test('two people work on one server document', async ({ browser }, info) => {
   await ada.context().close();
   await ben.context().close();
 });
+
+/** One sheet numbered S-501 in its title block. `note` makes each revision's file differ. */
+async function numberedSheetPdf(note: string): Promise<Buffer> {
+  const pdf = await PDFDocument.create();
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  const page = pdf.addPage([842, 595]);
+  page.drawRectangle({ x: 30, y: 30, width: 782, height: 535, borderWidth: 1, opacity: 0 });
+  page.drawText(note, { x: 60, y: 520, size: 12, font });
+  page.drawText('SLAB PLAN', { x: 660, y: 90, size: 14, font });
+  page.drawText('DRAWING NO.', { x: 660, y: 65, size: 8, font });
+  page.drawText('S-501', { x: 660, y: 42, size: 20, font });
+  return Buffer.from(await pdf.save());
+}
+
+test('a new revision is matched to the first one by sheet number and confirmed', async ({ browser }, info) => {
+  test.skip(!SERVER, 'E2E_SERVER_URL is not set');
+  test.setTimeout(120_000);
+  const errors: string[] = [];
+  const project = `Ferry Terminal ${randomUUID().slice(0, 6)}`;
+
+  const ada = await newPerson(browser, errors, 'admin');
+  await ada.goto(`${SERVER}/`);
+  await ada.getByLabel('Email').fill(EMAIL);
+  await ada.getByLabel('Password').fill(PASSWORD);
+  await ada.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await ada.getByRole('button', { name: 'New project' }).click();
+  await ada.getByLabel('Project name').fill(project);
+  await ada.getByRole('button', { name: 'Create project' }).click();
+  await openProjectDocuments(ada, project);
+
+  const documents = documentsList(ada);
+  await ada.getByTestId('add-pdf-input').setInputFiles({ name: 'S-501 slab.pdf', mimeType: 'application/pdf', buffer: await numberedSheetPdf('First issue') });
+  await expect(documents.getByRole('button', { name: 'Open' })).toBeVisible({ timeout: 30_000 });
+
+  await documents.getByRole('button', { name: /^Add revision… \(/ }).click();
+  await expect(documents.getByLabel('Revision label')).toHaveValue('2');
+  await ada.getByTestId('add-revision-input').setInputFiles({ name: 'S-501 slab rev 2.pdf', mimeType: 'application/pdf', buffer: await numberedSheetPdf('Second issue') });
+
+  const sheets = documents.getByRole('button', { name: /^Sheets… \(.*, revision 2\)$/ });
+  await expect(sheets).toBeVisible({ timeout: 30_000 });
+  await expect(documents.getByText('Sheets not confirmed')).toBeVisible();
+  await expect(sheets).toHaveAttribute('aria-expanded', 'false');
+  await sheets.click();
+  await expect(sheets).toHaveAttribute('aria-expanded', 'true');
+
+  const match = documents.getByRole('region', { name: 'Sheets of this revision' });
+  await expect(match.getByRole('row').filter({ hasText: 'S-501' })).toContainText('Same sheet number');
+  await ada.screenshot({ path: info.outputPath('sheet-match-proposed.png') });
+  await match.getByRole('button', { name: 'Confirm sheets' }).click();
+  await expect(match).toContainText('These pages were matched to sheets when the revision was confirmed.');
+  await expect(documents.getByText('Sheets not confirmed')).toHaveCount(0);
+  await ada.screenshot({ path: info.outputPath('sheet-match-confirmed.png') });
+
+  expect(errors, errors.join('\n')).toEqual([]);
+  await ada.context().close();
+});

@@ -1,4 +1,5 @@
 import type { SheetInfo } from '@nb/sheets';
+import { ServerClientError } from '../connect/client.ts';
 import { defaultFetch, getJson, responseError, revisionPath, type FetchLike, type RevisionTarget } from './documentsApi.ts';
 import type { SheetSuggestion } from './upload.ts';
 
@@ -10,6 +11,9 @@ import type { SheetSuggestion } from './upload.ts';
 /** The server's limits on a sheet number and title (services/server/src/sheetMatch.ts). */
 const MAX_SHEET_NUMBER_LENGTH = 64;
 const MAX_SHEET_TITLE_LENGTH = 256;
+/** The most suggestions the server takes with one upload, and a size that fits its request limit. */
+const MAX_SUGGESTIONS = 5_000;
+const MAX_SUGGESTIONS_CHARS = 800_000;
 
 export type SheetChoice =
   | { kind: 'sheet'; sheetId: string }
@@ -69,7 +73,9 @@ export function suggestionsFromSheets(sheets: readonly (Pick<SheetInfo, 'number'
     const title = sheet?.title?.trim() || null;
     out.push({ pageIndex, sheetNumber, title: title && title.length <= MAX_SHEET_TITLE_LENGTH ? title : null });
   });
-  return out;
+  const kept = out.slice(0, MAX_SUGGESTIONS);
+  // A very large set drops its titles rather than have the server refuse the upload.
+  return JSON.stringify(kept).length > MAX_SUGGESTIONS_CHARS ? kept.map((s) => ({ ...s, title: null })) : kept;
 }
 
 /** A choice as the value of a `<select>` option. */
@@ -87,7 +93,20 @@ export function choiceFromValue(value: string, row: Pick<SheetMatchRow, 'detecte
   return { kind: 'none' };
 }
 
-const numberKey = (n: string) => n.trim().toUpperCase();
+/**
+ * The form two sheet numbers are compared in. The same rules as `sheetNumberKey` in
+ * services/server/src/sheetMatch.ts, which the web app may not import; both are tested with the
+ * same cases.
+ */
+export function sheetNumberKey(text: string): string | null {
+  const key = text
+    .normalize('NFKC')
+    .toUpperCase()
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
+    .replace(/\s+/g, '')
+    .replace(/[:,;.]+$/, '');
+  return key || null;
+}
 
 /**
  * The pages whose choice cannot be confirmed as it stands: a sheet chosen for more than one page,
@@ -101,17 +120,40 @@ export function choiceProblems(
   const problems = new Set<string>();
   const bySheet = new Map<string, string[]>();
   const byNumber = new Map<string, string[]>();
-  const existing = new Set(sheets.map((s) => numberKey(s.sheetNumber)));
+  const existing = new Set(sheets.map((s) => sheetNumberKey(s.sheetNumber)));
   for (const [pageId, choice] of choices) {
     if (choice.kind === 'sheet') bySheet.set(choice.sheetId, [...(bySheet.get(choice.sheetId) ?? []), pageId]);
     if (choice.kind === 'new') {
-      const key = numberKey(choice.sheetNumber);
-      if (!key || key.length > MAX_SHEET_NUMBER_LENGTH || existing.has(key)) problems.add(pageId);
+      const key = sheetNumberKey(choice.sheetNumber);
+      if (!key || choice.sheetNumber.trim().length > MAX_SHEET_NUMBER_LENGTH || existing.has(key)) problems.add(pageId);
       else byNumber.set(key, [...(byNumber.get(key) ?? []), pageId]);
     }
   }
   for (const pages of [...bySheet.values(), ...byNumber.values()]) if (pages.length > 1) for (const p of pages) problems.add(p);
   return problems;
+}
+
+/** Refusals that mean the view is out of date: it is read again. */
+const STALE_CODES: ReadonlySet<string> = new Set(['already_confirmed', 'sheet_number_exists', 'unknown_sheet']);
+
+export const isStaleMatchError = (err: unknown): boolean => err instanceof ServerClientError && STALE_CODES.has(err.code);
+
+/**
+ * The choices to show on a view read again after a refusal: the person's own where they can still
+ * be made, otherwise the view's. A confirmed view shows only what was confirmed.
+ */
+export function reconcileChoices(view: SheetMatchView, mine: ReadonlyMap<string, SheetChoice>): Map<string, SheetChoice> {
+  const ids = new Set(view.sheets.map((s) => s.id));
+  const numbers = new Set(view.sheets.map((s) => sheetNumberKey(s.sheetNumber)));
+  return new Map(
+    view.rows.map((row) => {
+      const own = view.state === 'proposed' ? mine.get(row.pageId) : undefined;
+      const valid =
+        !!own &&
+        (own.kind === 'sheet' ? ids.has(own.sheetId) : own.kind === 'new' ? !numbers.has(sheetNumberKey(own.sheetNumber)) : true);
+      return [row.pageId, valid ? own : row.choice];
+    }),
+  );
 }
 
 const matchPath = (target: RevisionTarget) => `${revisionPath(target)}/sheet-match`;

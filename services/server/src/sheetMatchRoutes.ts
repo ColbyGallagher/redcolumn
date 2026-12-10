@@ -64,6 +64,7 @@ async function projectViewer(
     )
     .select(['projects.id as id', 'project_members.role as role'])
     .where('projects.id', '=', projectId)
+    .where('projects.archived_at', 'is', null)
     .executeTakeFirst();
   if (!membership || (!membership.role && !session.user.isAdmin)) {
     reply.code(404).send({ error: 'project_not_found' });
@@ -247,6 +248,15 @@ export function registerSheetMatchRoutes(app: FastifyInstance, options: SheetMat
 
     try {
       await db.transaction().execute(async (trx) => {
+        // The project may have been archived since the request came in. Held so it stays as it is.
+        const project = await trx
+          .selectFrom('projects')
+          .select('id')
+          .where('id', '=', params.projectId)
+          .where('archived_at', 'is', null)
+          .forShare()
+          .executeTakeFirst();
+        if (!project) throw new ConfirmRefused(404, 'project_not_found');
         // One confirmation of a document at a time, by someone still allowed to.
         await trx.selectFrom('documents').select('id').where('id', '=', params.documentId).forUpdate().executeTakeFirst();
         if (!(await mayConfirm(trx, viewer.session, params.projectId, true))) throw new ConfirmRefused(403, 'forbidden');

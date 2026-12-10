@@ -9,6 +9,7 @@ import type { SheetSuggestion } from './upload.ts';
  * server then proposes from page positions and sizes alone.
  */
 export async function readSheetSuggestions(file: Blob, signal?: AbortSignal): Promise<SheetSuggestion[]> {
+  signal?.throwIfAborted();
   const engine = new PdfEngine();
   try {
     const doc = await engine.open(await file.arrayBuffer());

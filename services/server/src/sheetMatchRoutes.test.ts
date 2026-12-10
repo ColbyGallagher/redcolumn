@@ -11,6 +11,7 @@ import { createLocalUser, type UserProfile } from './auth.ts';
 import { loadConfig } from './config.ts';
 import { createDb, createPool, type DbHandle } from './db.ts';
 import { runMigrations } from './migrate.ts';
+import { runPdfInspectJob } from './pdfJob.ts';
 import { ensureReaderRole } from './syncFeed.ts';
 import { blankPdf, createDocumentFixture, type DocumentFixture } from './testSupport.ts';
 
@@ -330,6 +331,166 @@ describe('matching a new revision to sheets (Postgres 17)', { skip: !DATABASE_UR
     // and confirming changed nothing anywhere in the register.
     assert.deepEqual(await earlierState(fixture, ada), before);
     assert.equal(await registerText(fixture, ada), registerBeforeConfirm);
+  });
+
+  const sheetMatchPath = (projectId: string, documentId: string, revisionId: string) =>
+    `/api/projects/${projectId}/documents/${documentId}/revisions/${revisionId}/sheet-match`;
+
+  interface View {
+    state: string;
+    sheets: { id: string; sheetNumber: string }[];
+    rows: { pageId: string; choice: { kind: string; sheetId?: string }; reason: string | null }[];
+  }
+
+  /** A document whose two revisions both came through the upload routes: S-301, then S-301 and S-302. */
+  async function uploadedTwice(who: Person) {
+    const { projectId } = await createDocumentFixture(dbHandle.db, who.user);
+    const { documentId } = await upload(who, projectId, blankPdf([A1]), {
+      documentNumber: 'S-300',
+      sheetSuggestions: [{ pageIndex: 0, sheetNumber: 'S-301', title: 'Ground floor' }],
+    });
+    const { revisionId } = await upload(who, projectId, blankPdf([A1, A1]), {
+      documentId,
+      revisionLabel: '2',
+      sheetSuggestions: [
+        { pageIndex: 0, sheetNumber: 'S - 301.', title: 'Ground floor' },
+        { pageIndex: 1, sheetNumber: 'S-302', title: null },
+      ],
+    });
+    const path = sheetMatchPath(projectId, documentId, revisionId);
+    const view = JSON.parse(await text(who, path)) as View;
+    const confirmation = {
+      rows: [
+        { pageId: view.rows[0]!.pageId, choice: view.rows[0]!.choice },
+        { pageId: view.rows[1]!.pageId, choice: { kind: 'new', sheetNumber: 'S-302', title: null } },
+      ],
+    };
+    return { projectId, documentId, revisionId, path, view, confirmation };
+  }
+
+  /** What a confirmation writes: the match's state, the pages' sheets and the document's sheets. */
+  async function written(documentId: string, revisionId: string) {
+    const match = await dbHandle.db.selectFrom('revision_sheet_matches').select('state').where('revision_id', '=', revisionId).executeTakeFirstOrThrow();
+    const pages = await dbHandle.db.selectFrom('pages').select('sheet_id').where('revision_id', '=', revisionId).orderBy('position').execute();
+    const sheets = await dbHandle.db.selectFrom('sheets').select('sheet_number').where('document_id', '=', documentId).orderBy('sheet_number').execute();
+    return { state: match.state, pages: pages.map((p) => p.sheet_id), sheets: sheets.map((s) => s.sheet_number) };
+  }
+
+  it('matches a later revision to the sheets the first upload made from its suggestions', async () => {
+    const ada = await person('Ada Upload');
+    const { view } = await uploadedTwice(ada);
+    assert.deepEqual(view.sheets.map((s) => s.sheetNumber), ['S-301']);
+    assert.deepEqual(
+      view.rows.map((r) => [r.choice.kind, r.choice.sheetId ?? null, r.reason]),
+      [
+        ['sheet', view.sheets[0]!.id, 'sheet_number'],
+        ['new', null, 'new_number'],
+      ],
+    );
+  });
+
+  it('refuses a revision label the document already has, before any bytes are sent', async () => {
+    const ada = await person('Ada Label');
+    const { projectId, documentId } = await uploadedTwice(ada);
+    const count = async () => (await dbHandle.db.selectFrom('document_uploads').select('id').where('project_id', '=', projectId).execute()).length;
+    const before = await count();
+    const res = await call(ada, 'POST', `/api/projects/${projectId}/uploads`, {
+      filename: 'S-300.pdf',
+      totalBytes: 10,
+      expectedSha256: 'a'.repeat(64),
+      documentId,
+      revisionLabel: ' 2 ',
+    });
+    assert.equal(res.status, 409);
+    assert.deepEqual(await res.json(), { error: 'revision_label_conflict' });
+    assert.equal(await count(), before);
+  });
+
+  it('refuses a sheet of another document, writing nothing', async () => {
+    const ada = await person('Ada Foreign');
+    const mine = await uploadedTwice(ada);
+    const other = await uploadedTwice(ada);
+    const before = await written(mine.documentId, mine.revisionId);
+    const res = await call(ada, 'POST', mine.path, {
+      rows: [{ pageId: mine.view.rows[0]!.pageId, choice: { kind: 'sheet', sheetId: other.view.sheets[0]!.id } }, mine.confirmation.rows[1]],
+    });
+    assert.equal(res.status, 400);
+    assert.deepEqual(await res.json(), { error: 'unknown_sheet' });
+    assert.deepEqual(await written(mine.documentId, mine.revisionId), before);
+  });
+
+  it('lets exactly one of two racing confirmations through', async () => {
+    const ada = await person('Ada Race');
+    const { documentId, revisionId, path, confirmation } = await uploadedTwice(ada);
+    const answers = await Promise.all([call(ada, 'POST', path, confirmation), call(ada, 'POST', path, confirmation)]);
+    assert.deepEqual(answers.map((r) => r.status).sort(), [200, 409]);
+    assert.deepEqual(await answers.find((r) => r.status === 409)!.json(), { error: 'already_confirmed' });
+    assert.deepEqual((await written(documentId, revisionId)).sheets, ['S-301', 'S-302']);
+  });
+
+  it('neither shows nor confirms a match in an archived project', async () => {
+    const ada = await person('Ada Archive');
+    const { projectId, documentId, revisionId, path, confirmation } = await uploadedTwice(ada);
+    const before = await written(documentId, revisionId);
+    await dbHandle.pool.query('UPDATE projects SET archived_at = now() WHERE id = $1', [projectId]);
+    for (const method of ['GET', 'POST']) {
+      const res = await call(ada, method, path, method === 'POST' ? confirmation : undefined);
+      assert.equal(res.status, 404, method);
+      assert.deepEqual(await res.json(), { error: 'project_not_found' });
+    }
+    assert.deepEqual(await written(documentId, revisionId), before);
+  });
+
+  it('does not confirm when the project is archived while the request waits', async () => {
+    const ada = await person('Ada Meanwhile');
+    const { projectId, documentId, revisionId, path, confirmation } = await uploadedTwice(ada);
+    const before = await written(documentId, revisionId);
+    const archiving = await dbHandle.pool.connect();
+    let answer: Promise<Response>;
+    try {
+      await archiving.query('BEGIN');
+      await archiving.query('UPDATE projects SET archived_at = now() WHERE id = $1', [projectId]);
+      // The request still sees the project as it was, until its transaction asks to hold it.
+      answer = call(ada, 'POST', path, confirmation);
+      const deadline = Date.now() + 10_000;
+      for (;;) {
+        const waiting = await dbHandle.pool.query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'");
+        if (waiting.rowCount) break;
+        assert.ok(Date.now() < deadline, 'the confirmation never waited for the project');
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      await archiving.query('COMMIT');
+    } finally {
+      archiving.release();
+    }
+    const res = await answer;
+    assert.equal(res.status, 404);
+    assert.deepEqual(await res.json(), { error: 'project_not_found' });
+    assert.deepEqual(await written(documentId, revisionId), before);
+  });
+
+  it('treats a revision as later while the one made before it is still being read', async () => {
+    const ada = await person('Ada Together');
+    const fixture = await createDocumentFixture(dbHandle.db, ada.user);
+    const pdf = blankPdf([A1]);
+    const { sha256 } = await server.blobStore.put(fixture.projectId, pdf);
+    const documentId = randomUUID();
+    await dbHandle.db.insertInto('documents').values({ id: documentId, project_id: fixture.projectId, number: 'S-400', title: 'S-400', discipline: null }).execute();
+    const revision = async (label: string, processing_status: 'processing' | 'pending') => {
+      const id = randomUUID();
+      await dbHandle.db
+        .insertInto('revisions')
+        .values({ id, document_id: documentId, label, file_sha256: sha256, file_size: pdf.byteLength, page_count: 0, processing_status, processing_error: null, issued_by: ada.user.id, issued_at: new Date() })
+        .execute();
+      return id;
+    };
+    await revision('1', 'processing');
+    const revisionId = await revision('2', 'pending');
+    await runPdfInspectJob(
+      { db: dbHandle.db, blobStore: server.blobStore },
+      { projectId: fixture.projectId, documentId, revisionId, sha256, sheetSuggestions: [{ pageIndex: 0, sheetNumber: 'S-401', title: null }] },
+    );
+    assert.deepEqual(await written(documentId, revisionId), { state: 'proposed', pages: [null], sheets: [] });
   });
 
   it('still links a first revision to its sheets as it is read, with nothing to confirm', async () => {

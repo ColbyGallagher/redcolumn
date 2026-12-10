@@ -1,14 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { SheetInfo } from '@nb/sheets';
+import { ServerClientError } from '../connect/client.ts';
 import {
   choiceFromValue,
   choiceProblems,
   choiceValue,
   confirmSheetMatch,
+  isStaleMatchError,
   nextRevisionLabel,
+  reconcileChoices,
+  sheetNumberKey,
   suggestionsFromSheets,
   type SheetChoice,
+  type SheetMatchView,
 } from './sheetMatch.ts';
 
 test('the next revision label follows the ones before it', () => {
@@ -71,6 +76,79 @@ test('choices that cannot be confirmed are marked on every page they involve', (
   ]);
   assert.deepEqual([...choiceProblems(choices, sheets)].sort(), ['p0', 'p1', 'p2', 'p3', 'p4', 'p5']);
   assert.deepEqual([...choiceProblems(new Map([['p6', { kind: 'new', sheetNumber: 'S-10', title: null }]]), sheets)], []);
+});
+
+/** The same cases as in services/server/src/sheetMatch.test.ts, so the two sides compare sheet numbers alike. */
+const SHEET_NUMBER_CASES: readonly (readonly [string, string | null])[] = [
+  [' a \u2013 101: ', 'A-101'],
+  ['a - 101.', 'A-101'],
+  ['A\u2212101', 'A-101'],
+  ['A\u2010101,;', 'A-101'],
+  ['A 101', 'A101'],
+  ['\uff21-\uff11\uff10\uff11', 'A-101'],
+  ['s2.01', 'S2.01'],
+  ['', null],
+  ['  ', null],
+  ['.;', null],
+];
+
+test('sheet numbers are compared as the server compares them', () => {
+  for (const [text, key] of SHEET_NUMBER_CASES) assert.equal(sheetNumberKey(text), key, JSON.stringify(text));
+  // So a number that differs only in spacing, dash or full stop is marked before sending.
+  const problems = (sheetNumber: string) => [...choiceProblems(new Map([['p0', { kind: 'new', sheetNumber, title: null }]]), [{ sheetNumber: 'S-101' }])];
+  assert.deepEqual(problems('s \u2013 101.'), ['p0']);
+  assert.deepEqual(problems('S-1010'), []);
+});
+
+test('a very large set of sheets is cut to what the server takes', () => {
+  const many = suggestionsFromSheets(Array.from({ length: 5_001 }, (_, i) => sheet(`S-${i}`)));
+  assert.equal(many.length, 5_000);
+  const wordy = suggestionsFromSheets(Array.from({ length: 4_000 }, (_, i) => sheet(`S-${i}`, 'T'.repeat(256))));
+  assert.equal(wordy.length, 4_000);
+  assert.ok(wordy.every((s) => s.title === null));
+});
+
+test('only refusals that mean the view is out of date have it read again', () => {
+  for (const code of ['already_confirmed', 'sheet_number_exists', 'unknown_sheet']) {
+    assert.equal(isStaleMatchError(new ServerClientError(409, code)), true, code);
+  }
+  assert.equal(isStaleMatchError(new ServerClientError(403, 'forbidden')), false);
+  assert.equal(isStaleMatchError(new TypeError('network error')), false);
+});
+
+const viewRead = (state: 'proposed' | 'confirmed', choices: SheetChoice[]): SheetMatchView => ({
+  revisionId: 'r2',
+  state,
+  confirmedAt: null,
+  canConfirm: state === 'proposed',
+  sheets: [
+    { id: 'sh-1', sheetNumber: 'S-101', title: null },
+    { id: 'sh-9', sheetNumber: 'S-109', title: null },
+  ],
+  rows: choices.map((choice, i) => ({ pageId: `p${i}`, position: i, detectedNumber: null, detectedTitle: null, choice, confidence: null, reason: null })),
+  missingSheetIds: [],
+});
+
+test('a view read again keeps the choices that can still be made', () => {
+  const mine = new Map<string, SheetChoice>([
+    ['p0', { kind: 'none' }],
+    // Gone from the document since.
+    ['p1', { kind: 'sheet', sheetId: 'sh-2' }],
+    // Someone else has added this number since.
+    ['p2', { kind: 'new', sheetNumber: 's-109', title: null }],
+    ['p3', { kind: 'new', sheetNumber: 'S-110', title: null }],
+    ['p4', { kind: 'sheet', sheetId: 'sh-1' }],
+  ]);
+  const theirs: SheetChoice[] = [{ kind: 'sheet', sheetId: 'sh-1' }, { kind: 'none' }, { kind: 'sheet', sheetId: 'sh-9' }, { kind: 'none' }, { kind: 'none' }];
+  assert.deepEqual([...reconcileChoices(viewRead('proposed', theirs), mine).values()], [
+    { kind: 'none' },
+    { kind: 'none' },
+    { kind: 'sheet', sheetId: 'sh-9' },
+    { kind: 'new', sheetNumber: 'S-110', title: null },
+    { kind: 'sheet', sheetId: 'sh-1' },
+  ]);
+  // Once confirmed, what was confirmed is shown, whatever had been chosen here.
+  assert.deepEqual([...reconcileChoices(viewRead('confirmed', theirs), mine).values()], theirs);
 });
 
 test('confirming sends every row and reads back what the server kept', async () => {

@@ -13,6 +13,8 @@ export interface UploadAttempt {
   sha256?: string;
   uploadId?: string;
   chunkSize?: number;
+  /** The sheet numbers read from the file, so carrying on does not read it again. */
+  sheetSuggestions?: readonly SheetSuggestion[];
 }
 
 /** A new revision of an existing document, rather than a new document. */
@@ -28,10 +30,21 @@ export interface SheetSuggestion {
   title: string | null;
 }
 
+/** Reads the sheet numbers on a PDF's pages. */
+export type SheetReader = (file: Blob, signal?: AbortSignal) => Promise<readonly SheetSuggestion[]>;
+
+/** The app's reader, loaded when first needed so that nothing else loads a PDF engine. */
+export const readSheetsOfFile: SheetReader = async (file, signal) =>
+  (await import('./sheetSuggestions.ts')).readSheetSuggestions(file, signal);
+
 export interface UploadOptions {
   attempt?: UploadAttempt;
   revision?: NewRevision;
   sheetSuggestions?: readonly SheetSuggestion[];
+  /** Used when `sheetSuggestions` is not given. A file it cannot read is sent with none. */
+  readSheetSuggestions?: SheetReader;
+  /** Stops the upload while its sheet numbers are being read. */
+  signal?: AbortSignal;
   onProgress?: (sentBytes: number, totalBytes: number) => void;
   fetchImpl?: FetchLike;
   /** Failures in a row before giving up. */
@@ -58,6 +71,9 @@ export async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+/** Whether trying again could work: another try would send the same revision label. */
+export const mayResumeUpload = (err: unknown): boolean => !(err instanceof ServerClientError && err.code === 'revision_label_conflict');
+
 /** Worth trying again: the request never got an answer, or the server could not deal with it just then. */
 const transient = (err: unknown): boolean => !(err instanceof ServerClientError) || err.status >= 500 || err.status === 429;
 
@@ -76,6 +92,16 @@ export async function uploadPdf(projectId: string, file: Blob & { name: string }
   };
 
   attempt.sha256 ??= await sha256Hex(await file.arrayBuffer());
+  if (!options.sheetSuggestions && options.readSheetSuggestions && !attempt.sheetSuggestions) {
+    try {
+      attempt.sheetSuggestions = await options.readSheetSuggestions(file, options.signal);
+    } catch {
+      options.signal?.throwIfAborted();
+      attempt.sheetSuggestions = [];
+    }
+    options.signal?.throwIfAborted();
+  }
+  const sheetSuggestions = options.sheetSuggestions ?? attempt.sheetSuggestions;
 
   let offset = 0;
   let failures = 0;
@@ -113,7 +139,7 @@ export async function uploadPdf(projectId: string, file: Blob & { name: string }
             ...(options.revision
               ? { documentId: options.revision.documentId, revisionLabel: options.revision.revisionLabel }
               : { documentTitle: file.name }),
-            ...(options.sheetSuggestions?.length ? { sheetSuggestions: options.sheetSuggestions } : {}),
+            ...(sheetSuggestions?.length ? { sheetSuggestions } : {}),
           }),
         });
         attempt.uploadId = String(created.uploadId);

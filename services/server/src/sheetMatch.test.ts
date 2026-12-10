@@ -14,7 +14,25 @@ const sheets: ExistingSheet[] = [
 const page = (id: string, position: number, size = A1): NewPage => ({ id, position, ...size });
 const latest = (sheetId: string, position: number, size = A1): LatestSheetPage => ({ sheetId, position, ...size });
 
+/** The same cases as in apps/web/src/review/sheetMatch.test.ts, so the two sides compare sheet numbers alike. */
+const SHEET_NUMBER_CASES: readonly (readonly [string, string | null])[] = [
+  [' a \u2013 101: ', 'A-101'],
+  ['a - 101.', 'A-101'],
+  ['A\u2212101', 'A-101'],
+  ['A\u2010101,;', 'A-101'],
+  ['A 101', 'A101'],
+  ['\uff21-\uff11\uff10\uff11', 'A-101'],
+  ['s2.01', 'S2.01'],
+  ['', null],
+  ['  ', null],
+  ['.;', null],
+];
+
 describe('sheetNumberKey', () => {
+  it('gives the same key as the web app for each shared case', () => {
+    for (const [text, key] of SHEET_NUMBER_CASES) assert.equal(sheetNumberKey(text), key, JSON.stringify(text));
+  });
+
   it('ignores case, spaces, dash variants and trailing punctuation', () => {
     assert.equal(sheetNumberKey(' a – 101: '), 'A-101');
     assert.equal(sheetNumberKey('A-101.'), 'A-101');

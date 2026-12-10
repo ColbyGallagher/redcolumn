@@ -13,7 +13,7 @@ import {
 import { isUnreachable, mayAddDocuments, type ServerWorkspace } from './serverWorkspace';
 import { nextRevisionLabel } from './sheetMatch';
 import { SheetMatchPanel } from './SheetMatchPanel';
-import { readSheetSuggestions } from './sheetSuggestions';
+import { mayResumeUpload, readSheetsOfFile, type SheetSuggestion } from './upload';
 import { useServerWorkspace } from './useServerWorkspace';
 import './review.css';
 
@@ -63,6 +63,9 @@ function describeDocumentsError(err: unknown): string {
 
 interface RevisionRowProps {
   revision: RevisionSummary;
+  documentNumber: string;
+  /** Its sheets are shown below it. */
+  sheetsOpen: boolean;
   /** This revision has a document tab. */
   tabbed: boolean;
   opening: boolean;
@@ -74,7 +77,18 @@ interface RevisionRowProps {
   onSheets: (() => void) | null;
 }
 
-function RevisionRow({ revision, tabbed, opening, exporting, offline, onOpen, onExportAnnotatedPdf, onSheets }: RevisionRowProps) {
+function RevisionRow({
+  revision,
+  documentNumber,
+  sheetsOpen,
+  tabbed,
+  opening,
+  exporting,
+  offline,
+  onOpen,
+  onExportAnnotatedPdf,
+  onSheets,
+}: RevisionRowProps) {
   const label = msg('Revision {label}', { label: revision.label });
   return (
     <li className={tabbed ? 'review-revision is-open' : 'review-revision'}>
@@ -99,7 +113,14 @@ function RevisionRow({ revision, tabbed, opening, exporting, offline, onOpen, on
       {revision.processingStatus === 'ready' && (
         <span className="review-revision-actions">
           {onSheets && (
-            <button type="button" className="btn small" disabled={offline} onClick={onSheets}>
+            <button
+              type="button"
+              className="btn small"
+              disabled={offline}
+              aria-label={msg('Sheets… ({number}, revision {label})', { number: documentNumber, label: revision.label })}
+              aria-expanded={sheetsOpen}
+              onClick={onSheets}
+            >
               {msg('Sheets…')}
             </button>
           )}
@@ -172,6 +193,7 @@ export function ProjectDocumentsPanel({
   const revisionInput = useRef<HTMLInputElement>(null);
   const importInput = useRef<HTMLInputElement>(null);
   const importAbort = useRef<AbortController | null>(null);
+  const sheetsAbort = useRef<AbortController | null>(null);
   const mounted = useRef(true);
   /** The newest read asked for: an earlier one that answers late is dropped. */
   const reading = useRef(0);
@@ -183,6 +205,7 @@ export function ProjectDocumentsPanel({
     return () => {
       mounted.current = false;
       importAbort.current?.abort();
+      sheetsAbort.current?.abort();
     };
   }, []);
 
@@ -284,13 +307,17 @@ export function ProjectDocumentsPanel({
     const revision = { documentId: adding.documentId, revisionLabel: adding.label.trim() };
     setError(null);
     setReadingSheets(true);
-    let sheetSuggestions: Awaited<ReturnType<typeof readSheetSuggestions>> = [];
+    const controller = new AbortController();
+    sheetsAbort.current = controller;
+    let sheetSuggestions: readonly SheetSuggestion[] = [];
     try {
-      sheetSuggestions = await readSheetSuggestions(file);
-    } finally {
-      if (mounted.current) setReadingSheets(false);
+      sheetSuggestions = await readSheetsOfFile(file, controller.signal);
+    } catch {
+      // Sent with none; or cancelled, which is seen below.
     }
-    if (!mounted.current) return;
+    // Cancelled, or the view has gone: nothing is sent.
+    if (controller.signal.aborted) return;
+    setReadingSheets(false);
     setAdding(null);
     void workspace.addRevision(project.id, file, { ...revision, sheetSuggestions });
   };
@@ -495,9 +522,11 @@ export function ProjectDocumentsPanel({
                 {describeDocumentsError(upload.error)}
               </div>
               <div className="connect-actions">
-                <button type="button" className="btn small primary" onClick={() => void workspace.resumeUpload(project.id)}>
-                  {msg('Resume upload')}
-                </button>
+                {mayResumeUpload(upload.error) && (
+                  <button type="button" className="btn small primary" onClick={() => void workspace.resumeUpload(project.id)}>
+                    {msg('Resume upload')}
+                  </button>
+                )}
                 <button type="button" className="btn small" onClick={() => workspace.cancelUpload(project.id)}>
                   {msg('Cancel')}
                 </button>
@@ -536,6 +565,8 @@ export function ProjectDocumentsPanel({
                     <Fragment key={revision.id}>
                       <RevisionRow
                         revision={revision}
+                        documentNumber={document.number}
+                        sheetsOpen={matching === revision.id}
                         tabbed={tabbedFileIds.includes(fileId)}
                         opening={opening.includes(fileId)}
                         exporting={exportingId === fileId}
@@ -568,6 +599,7 @@ export function ProjectDocumentsPanel({
                     type="button"
                     className="btn small"
                     disabled={busy || !!offline}
+                    aria-label={msg('Add revision… ({number})', { number: document.number })}
                     onClick={() =>
                       setAdding({ documentId: document.id, label: nextRevisionLabel(document.revisions.map((r) => r.label)) })
                     }
@@ -596,7 +628,16 @@ export function ProjectDocumentsPanel({
                   >
                     {msg('Choose PDF…')}
                   </button>
-                  <button type="button" className="btn small" disabled={busy} onClick={() => setAdding(null)}>
+                  <button
+                    type="button"
+                    className="btn small"
+                    disabled={busy && !readingSheets}
+                    onClick={() => {
+                      sheetsAbort.current?.abort();
+                      setReadingSheets(false);
+                      setAdding(null);
+                    }}
+                  >
                     {msg('Cancel')}
                   </button>
                 </div>

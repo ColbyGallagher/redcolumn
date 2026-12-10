@@ -8,6 +8,8 @@ import {
   choiceValue,
   confirmSheetMatch,
   getSheetMatch,
+  isStaleMatchError,
+  reconcileChoices,
   type MatchReason,
   type SheetChoice,
   type SheetMatchRow,
@@ -48,6 +50,8 @@ function describeError(err: unknown): string {
         return msg('Someone has already confirmed the sheets of this revision.');
       case 'sheet_number_exists':
         return msg('A sheet with that number already exists in this document.');
+      case 'unknown_sheet':
+        return msg('A sheet you chose is no longer in this document.');
       case 'sheet_chosen_twice':
       case 'sheet_number_repeated':
         return msg('Each sheet can be on only one page of a revision.');
@@ -98,6 +102,18 @@ export function SheetMatchPanel({ target, getFetch, onConfirmed, onClose }: Shee
   };
   const editable = !!view && view.state === 'proposed' && view.canConfirm;
 
+  /** After a refusal that means the view is out of date. The refusal stays on screen. */
+  const readAgain = async () => {
+    try {
+      const next = await getSheetMatch(target, getFetch());
+      setView(next);
+      setChoices((mine) => reconcileChoices(next, mine));
+      if (next.state === 'confirmed') onConfirmed();
+    } catch {
+      // The refusal already shown says what happened.
+    }
+  };
+
   const confirm = async () => {
     if (!view) return;
     setSaving(true);
@@ -113,6 +129,7 @@ export function SheetMatchPanel({ target, getFetch, onConfirmed, onClose }: Shee
       onConfirmed();
     } catch (err) {
       setError(describeError(err));
+      if (isStaleMatchError(err)) await readAgain();
     } finally {
       setSaving(false);
     }
@@ -161,6 +178,7 @@ export function SheetMatchPanel({ target, getFetch, onConfirmed, onClose }: Shee
                           <select
                             className="review-select"
                             aria-label={msg('Sheet for page {page}', { page: row.position + 1 })}
+                            aria-invalid={problems.has(row.pageId) || undefined}
                             value={choiceValue(choice)}
                             disabled={saving}
                             onChange={(e) => setChoice(row.pageId, choiceFromValue(e.target.value, { ...row, choice }))}
@@ -177,6 +195,7 @@ export function SheetMatchPanel({ target, getFetch, onConfirmed, onClose }: Shee
                             <input
                               className="review-select"
                               aria-label={msg('New sheet number for page {page}', { page: row.position + 1 })}
+                              aria-invalid={problems.has(row.pageId) || undefined}
                               value={choice.sheetNumber}
                               maxLength={64}
                               disabled={saving}

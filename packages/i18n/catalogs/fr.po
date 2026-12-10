@@ -25557,6 +25557,10 @@ msgid "Add revision…"
 msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "Add revision… ({number})"
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
 msgid "Choose PDF…"
 msgstr ""
 
@@ -25670,6 +25674,10 @@ msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
 msgid "Sheets…"
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "Sheets… ({number}, revision {label})"
 msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
@@ -26314,6 +26322,10 @@ msgstr ""
 
 #: apps/web/src/review/SheetMatchPanel.tsx
 msgid "A sheet with that number already exists in this document."
+msgstr ""
+
+#: apps/web/src/review/SheetMatchPanel.tsx
+msgid "A sheet you chose is no longer in this document."
 msgstr ""
 
 #: apps/web/src/review/SheetMatchPanel.tsx

@@ -12,7 +12,7 @@ import { getProjectRegister, type ProjectRegisterData } from './registerApi.ts';
 import { closeView, leaveView, NO_SERVER_VIEWS, recentView, showView, type ServerView, type ServerViewTabs } from './serverViews.ts';
 import { IndexedDbCacheBackend, MAX_OFFLINE_AGE_MS, OfflineCache } from './offlineCache.ts';
 import { localViewStore, mergeViews, parseViews, serializeViews, viewsOfProjects, type ViewStore } from './serverViewsStore.ts';
-import { uploadPdf, type NewRevision, type SheetSuggestion, type UploadAttempt } from './upload.ts';
+import { readSheetsOfFile, uploadPdf, type NewRevision, type SheetReader, type SheetSuggestion, type UploadAttempt } from './upload.ts';
 
 /*
  * What the app knows about the redcolumn server it is served by: who is signed in and their
@@ -205,6 +205,9 @@ export class ServerWorkspace {
   /** The unfinished uploads of people signed in before, by user id, until they sign in again. */
   private readonly waitingUploads = new Map<string, WorkspaceState['uploads']>();
   private runs = 0;
+  /** Stops each project's upload while its sheet numbers are being read. */
+  private readonly uploadAborts = new Map<string, AbortController>();
+  private readonly readSheets: SheetReader;
   /** Each project's documents as last read, shown while they are read again. */
   private readonly documents = new Map<string, DocumentSummary[]>();
   private readonly openings = new Map<string, Promise<void>>();
@@ -238,7 +241,9 @@ export class ServerWorkspace {
     channel: SessionChannel | null = null,
     viewStore: ViewStore | null = null,
     offlineCache: OfflineCache | null = null,
+    readSheets: SheetReader = readSheetsOfFile,
   ) {
+    this.readSheets = readSheets;
     this.offlineCache = offlineCache;
     this.fetchImpl = fetchImpl;
     this.upload = upload;
@@ -926,6 +931,7 @@ export class ServerWorkspace {
   }
 
   cancelUpload(projectId: string): void {
+    this.uploadAborts.get(projectId)?.abort();
     this.set({ uploads: without(this.state.uploads, projectId) });
   }
 
@@ -938,6 +944,8 @@ export class ServerWorkspace {
   ): Promise<void> {
     const put = (upload: UploadState) => this.set({ uploads: { ...this.state.uploads, [projectId]: upload } });
     const run = ++this.runs;
+    const abort = new AbortController();
+    this.uploadAborts.set(projectId, abort);
     /** This try's upload, unless it has been cancelled, replaced or put away. */
     const mine = () => {
       const upload = this.state.uploads[projectId];
@@ -947,12 +955,14 @@ export class ServerWorkspace {
     try {
       await this.upload(projectId, file, {
         attempt,
+        signal: abort.signal,
+        // A new revision's sheet numbers were read before it was sent; a new document's are read now.
         ...(revision
           ? {
               revision: { documentId: revision.documentId, revisionLabel: revision.revisionLabel },
               sheetSuggestions: revision.sheetSuggestions,
             }
-          : {}),
+          : { readSheetSuggestions: this.readSheets }),
         // Whoever signs in later, nothing more of this goes out under their name.
         fetchImpl: this.fetchAs(userId, () => !!mine()),
         onProgress: (sent) => {
