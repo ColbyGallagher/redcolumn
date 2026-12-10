@@ -1,4 +1,5 @@
 import type { Markup } from '@nb/markup';
+import { isComment } from '../sheetsync/closeOut';
 
 /*
  * What a document may write out as fact: an exported file, a report, a spreadsheet or a picture. A
@@ -13,4 +14,13 @@ import type { Markup } from '@nb/markup';
 export function exportableMarkups(store: object | null | undefined, markups: Markup[]): Markup[] {
   const unconfirmed = (store as { unconfirmedPlacements?(): ReadonlySet<string> } | null | undefined)?.unconfirmedPlacements?.();
   return unconfirmed?.size ? markups.filter((m) => !unconfirmed.has(m.id)) : markups;
+}
+
+/**
+ * How many open comments `exportableMarkups` leaves out of `markups`, so that a close-out does not
+ * report them as closed or missing. `closed` holds the status ids that count as closed.
+ */
+export function openCommentsLeftOut(store: object | null | undefined, markups: Markup[], closed: ReadonlySet<string>): number {
+  const listed = new Set(exportableMarkups(store, markups));
+  return markups.filter((m) => !listed.has(m) && isComment(m) && !closed.has(m.status || 'none')).length;
 }

@@ -298,7 +298,7 @@ import { UnsavedChangesDialog, askSaveChanges } from './components/UnsavedChange
 import { setAssistantOn } from './desktop/assistantFlag';
 import { hasFacet, hasReplyFacet, hasYjs, isSynced, requireFileSteps, type AppDocument } from './review/facets';
 import { isTicked, mayChooseStatus, mayTick } from './review/statusUi';
-import { exportableMarkups } from './review/exportableMarkups';
+import { exportableMarkups, openCommentsLeftOut } from './review/exportableMarkups';
 import { applyFacetPolicy, facetOfCommand, facetOfTool, hiddenRibbonTabs, panelUnavailable, toolsFor } from './review/facetUi';
 import { serverFileId, type RevisionTarget } from './review/documentsApi';
 import type { ReviewDocument } from './review/ReviewDocument';
@@ -13421,6 +13421,7 @@ export function App() {
         <CloseOutDialog
           docName={activeOpen.file.name}
           sheets={closeOut(exportableMarkups(activeOpen.store, markups), sheets, closedStatuses(closeOutTemplateOf(activeOpen.store)), columnSet.statuses)}
+          openNotListed={openCommentsLeftOut(activeOpen.store, markups, closedStatuses(closeOutTemplateOf(activeOpen.store)))}
           templates={registerTemplates.map((t) => ({ id: t.id, name: t.name }))}
           templateId={closeOutTemplateOf(activeOpen.store)?.id ?? ''}
           onTemplate={setCloseOutTemplate}

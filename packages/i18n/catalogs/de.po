@@ -5907,6 +5907,10 @@ msgid "Title"
 msgstr "Titel"
 
 #: apps/web/src/components/CloseOutDialog.tsx
+msgid "{count, plural, one {# open comment is not listed: its position on this revision is not confirmed.} other {# open comments are not listed: their position on this revision is not confirmed.}}"
+msgstr ""
+
+#: apps/web/src/components/CloseOutDialog.tsx
 msgid "{count, plural, one {# reply} other {# replies}}"
 msgstr "{count, plural, one {# Antwort} other {# Antworten}}"
 
