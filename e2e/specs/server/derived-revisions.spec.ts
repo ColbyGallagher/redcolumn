@@ -261,3 +261,40 @@ test('signing out asks whether to keep or discard an unissued draft', async ({ b
   expect(errors, errors.join('\n')).toEqual([]);
   await context.close();
 });
+
+test('a draft changed while it is being issued is kept', async ({ browser }) => {
+  test.skip(!SERVER, 'E2E_SERVER_URL is not set');
+  test.setTimeout(120_000);
+  const errors: string[] = [];
+  const { context, page, projectId, documents } = await projectWithDrawing(browser, errors);
+  const draft = page.getByRole('region', { name: 'Derived revision draft' });
+  await documents.getByRole('button', { name: /^Make a derived revision… \(.*, revision 1\)$/ }).click();
+  await expect.poll(() => commandEnabled(page, 'document.rotatePages')).toBe(true);
+
+  // The upload's last request waits, so that the draft can be changed while it is under way.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let waiting = false;
+  await page.route('**/api/projects/*/uploads/*/complete', async (route) => {
+    waiting = true;
+    await held;
+    await route.continue();
+  });
+  await draft.getByRole('button', { name: 'Issue as a new revision…' }).click();
+  await expect(draft.getByLabel('Revision label')).toHaveValue('2');
+  await draft.getByRole('button', { name: 'Issue revision' }).click();
+  await expect.poll(() => waiting, { timeout: 30_000 }).toBe(true);
+  await addMarkup(page, { id: 'too-late', type: 'rect', points: [[100, 100], [200, 160]] });
+  release();
+
+  await expect(draft).toContainText('Your later changes are not part of it, so this copy was kept.', { timeout: 30_000 });
+  expect(await markupTypes(page)).toEqual(['rect']);
+  expect((await revisionsOf(page, projectId)).revisions).toHaveLength(2);
+  page.once('dialog', (dialog) => void dialog.accept());
+  await draft.getByRole('button', { name: 'Delete this copy' }).click();
+  await expect(draft).toHaveCount(0);
+  await expect.poll(() => draftDatabases(page)).toBe(0);
+
+  expect(errors, errors.join('\n')).toEqual([]);
+  await context.close();
+});
