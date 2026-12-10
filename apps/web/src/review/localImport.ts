@@ -19,7 +19,7 @@ import {
   type RevisionOpenInfo,
   type RevisionTarget,
 } from './documentsApi.ts';
-import { uploadPdf, type UploadAttempt } from './upload.ts';
+import { readSheetsOfFile, uploadPdf, type SheetReader, type UploadAttempt } from './upload.ts';
 
 /** Custom column key storing the unverified author name from an imported local file. */
 export const IMPORTED_AUTHOR_FIELD = 'Imported Author';
@@ -112,6 +112,8 @@ export interface ImportLocalPdfOptions {
   extractMarkups?: (bytes: ArrayBuffer) => Promise<readonly Markup[]>;
   fetchImpl?: FetchLike;
   uploadAttempt?: UploadAttempt;
+  /** Injectable sheet number reader for tests. */
+  readSheetSuggestions?: SheetReader;
   onProgress?: (progress: LocalImportProgress) => void;
   pollIntervalMs?: number;
   readyTimeoutMs?: number;
@@ -794,6 +796,8 @@ export async function importLocalPdfToProject(
   const uploaded = await uploadPdf(projectId, file, {
     fetchImpl,
     attempt: options.uploadAttempt,
+    readSheetSuggestions: options.readSheetSuggestions ?? readSheetsOfFile,
+    signal,
     onProgress: (sent, total) => {
       options.onProgress?.({ phase: 'uploading', uploadSentBytes: sent, uploadTotalBytes: total });
     },

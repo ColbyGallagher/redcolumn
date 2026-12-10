@@ -393,7 +393,7 @@ msgstr "Im Uhrzeigersinn"
 msgid "Clockwise 90°"
 msgstr "90° im Uhrzeigersinn"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/CadReportBar.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/CompareResultsPanel.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/InstallDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/Library.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SpellCheckDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/UndoHistoryDialog.tsx apps/web/src/components/VisualSearchPanel.tsx apps/web/src/components/WhatsNewDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ServerViewTabs.tsx apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/CadReportBar.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/CompareResultsPanel.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/InstallDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/Library.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SpellCheckDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/UndoHistoryDialog.tsx apps/web/src/components/VisualSearchPanel.tsx apps/web/src/components/WhatsNewDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ServerViewTabs.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
 msgid "Close"
 msgstr "Schließen"
 
@@ -1418,7 +1418,7 @@ msgstr "PDF/A fehlgeschlagen: {value}"
 msgid "PDF…"
 msgstr "PDF…"
 
-#: apps/web/src/App.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/PageNav.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SearchPanel.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/takeoff/reports.ts
+#: apps/web/src/App.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/PageNav.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SearchPanel.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/takeoff/reports.ts
 msgid "Page"
 msgstr "Seite"
 
@@ -6566,7 +6566,7 @@ msgstr "Ausrichten"
 msgid "Lines that moved less than this are not a change"
 msgstr "Linien, die sich um weniger als diesen Wert bewegt haben, gelten nicht als Änderung"
 
-#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/NotificationsPopover.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx
+#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/NotificationsPopover.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/SheetMatchPanel.tsx
 msgid "Loading…"
 msgstr "Wird geladen…"
 
@@ -22142,7 +22142,7 @@ msgstr ""
 msgid "An account with this email already exists. Sign in to accept the invitation."
 msgstr ""
 
-#: apps/web/src/connect/authErrors.ts apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/ServerViewArea.tsx apps/web/src/review/checkerEditDelete.ts apps/web/src/review/serverText.ts
+#: apps/web/src/connect/authErrors.ts apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/ServerViewArea.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/review/checkerEditDelete.ts apps/web/src/review/serverText.ts
 msgid "Could not reach the server. Check your connection and try again."
 msgstr ""
 
@@ -22166,7 +22166,7 @@ msgstr ""
 msgid "Please enter your display name."
 msgstr ""
 
-#: apps/web/src/connect/authErrors.ts apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/checkerEditDelete.ts apps/web/src/review/processSettings.ts apps/web/src/review/serverText.ts
+#: apps/web/src/connect/authErrors.ts apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/review/checkerEditDelete.ts apps/web/src/review/processSettings.ts apps/web/src/review/serverText.ts
 msgid "Request failed ({code})."
 msgstr ""
 
@@ -25560,6 +25560,18 @@ msgstr ""
 msgid "Add PDF…"
 msgstr ""
 
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "Add revision…"
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "Add revision… ({number})"
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "Choose PDF…"
+msgstr ""
+
 #: apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx
 msgid "Could not export the PDF."
 msgstr ""
@@ -25594,6 +25606,10 @@ msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/SyncStatusBar.tsx
 msgid "Export PDF with markups"
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "Give the revision a label of up to 64 characters."
 msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
@@ -25645,11 +25661,31 @@ msgid "Reading markups from {name}…"
 msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "Reading sheet numbers…"
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
 msgid "Resume upload"
 msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "Revision label"
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
 msgid "Revision {label}"
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "Sheets not confirmed"
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "Sheets…"
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "Sheets… ({number}, revision {label})"
 msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
@@ -25670,6 +25706,10 @@ msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
 msgid "The server took too long to finish reading this PDF."
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "This document already has a revision with that label."
 msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
@@ -26298,6 +26338,130 @@ msgstr ""
 
 #: apps/web/src/review/ServerViewTabs.tsx
 msgid "Close {name}"
+msgstr ""
+
+#: apps/web/src/review/SheetMatchPanel.tsx
+msgid "A sheet number no earlier revision has"
+msgstr ""
+
+#: apps/web/src/review/SheetMatchPanel.tsx
+msgid "A sheet with that number already exists in this document."
+msgstr ""
+
+#: apps/web/src/review/SheetMatchPanel.tsx
+msgid "A sheet you chose is no longer in this document."
+msgstr ""
+
+#: apps/web/src/review/SheetMatchPanel.tsx
+msgid "Another page of this revision has the same sheet number"
+msgstr ""
+
+#: apps/web/src/review/SheetMatchPanel.tsx
+msgid "Confirm sheets"
+msgstr ""
+
+#: apps/web/src/review/SheetMatchPanel.tsx
+msgid "Confirming…"
+msgstr ""
+
+#: apps/web/src/review/SheetMatchPanel.tsx
+msgid "Continues sheet"
+msgstr ""
+
+#: apps/web/src/review/SheetMatchPanel.tsx
+msgid "Each sheet can be on only one page of a revision."
+msgstr ""
+
+#: apps/web/src/review/SheetMatchPanel.tsx
+msgid "Each sheet can be on only one page, and each new sheet needs a number no other sheet has."
+msgstr ""
+
+#: apps/web/src/review/SheetMatchPanel.tsx
+msgid "Earlier sheets not in this revision"
+msgstr ""
+
+#: apps/web/src/review/SheetMatchPanel.tsx
+msgid "Give each new sheet a number."
+msgstr ""
+
+#: apps/web/src/review/SheetMatchPanel.tsx
+msgid "Likely match"
+msgstr ""
+
+#: apps/web/src/review/SheetMatchPanel.tsx
+msgid "New sheet"
+msgstr ""
+
+#: apps/web/src/review/SheetMatchPanel.tsx
+msgid "New sheet number for page {page}"
+msgstr ""
+
+#: apps/web/src/review/SheetMatchPanel.tsx
+msgid "New sheet {number}"
+msgstr ""
+
+#: apps/web/src/review/SheetMatchPanel.tsx
+msgid "No sheet"
+msgstr ""
+
+#: apps/web/src/review/SheetMatchPanel.tsx
+msgid "No sheet number read and no earlier page like it"
+msgstr ""
+
+#: apps/web/src/review/SheetMatchPanel.tsx
+msgid "No sheet number read; same place and page size as before"
+msgstr ""
+
+#: apps/web/src/review/SheetMatchPanel.tsx
+msgid "Only a project admin can confirm which sheets a revision continues."
+msgstr ""
+
+#: apps/web/src/review/SheetMatchPanel.tsx
+msgid "Possible match: check it"
+msgstr ""
+
+#: apps/web/src/review/SheetMatchPanel.tsx
+msgid "Same sheet number"
+msgstr ""
+
+#: apps/web/src/review/SheetMatchPanel.tsx
+msgid "Sheet for page {page}"
+msgstr ""
+
+#: apps/web/src/review/SheetMatchPanel.tsx
+msgid "Sheet number read"
+msgstr ""
+
+#: apps/web/src/review/SheetMatchPanel.tsx
+msgid "Sheets of this revision"
+msgstr ""
+
+#: apps/web/src/review/SheetMatchPanel.tsx
+msgid "Someone has already confirmed the sheets of this revision."
+msgstr ""
+
+#: apps/web/src/review/SheetMatchPanel.tsx
+msgid "Suggested matches, waiting for a project admin to confirm them."
+msgstr ""
+
+#: apps/web/src/review/SheetMatchPanel.tsx
+msgid "Suggested matches. Check each page, change any that are wrong, then confirm."
+msgstr ""
+
+#: apps/web/src/review/SheetMatchPanel.tsx
+msgid "These pages were matched to sheets when the revision was confirmed."
+msgstr ""
+
+#: apps/web/src/review/SheetMatchPanel.tsx
+msgid "This revision has nothing to match, or you no longer have access."
+msgstr ""
+
+#: apps/web/src/review/SheetMatchPanel.tsx
+msgid "{confidence}. {reason}"
+msgstr ""
+
+#: apps/web/src/review/SheetMatchPanel.tsx
+msgid "{number} – {title}"
 msgstr ""
 
 #: apps/web/src/review/SignInPrompt.tsx

@@ -12,6 +12,11 @@ export interface RevisionSummary {
   processingStatus: 'pending' | 'processing' | 'ready' | 'failed';
   processingError: string | null;
   createdAt: string | null;
+  /**
+   * Whether a person has confirmed which sheets this revision's pages continue. Null for a
+   * document's first revision, whose pages took their sheets as they were read.
+   */
+  sheetMatch?: 'proposed' | 'confirmed' | null;
 }
 
 export interface DocumentSummary {

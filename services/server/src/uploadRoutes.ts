@@ -303,6 +303,19 @@ export async function registerUploadRoutes(
       revisionLabel = body.revisionLabel.trim();
     }
 
+    // Said before any bytes are sent. Completing the upload checks again, for one made meanwhile.
+    if (documentId) {
+      const taken = await db
+        .selectFrom('revisions')
+        .select('id')
+        .where('document_id', '=', documentId)
+        .where('label', '=', revisionLabel)
+        .executeTakeFirst();
+      if (taken) {
+        return reply.code(409).send({ error: 'revision_label_conflict' });
+      }
+    }
+
     const parsedSuggestions = parseSheetSuggestions(body.sheetSuggestions);
     if (!parsedSuggestions.ok) {
       return reply.code(400).send({ error: 'invalid_sheet_suggestions', detail: parsedSuggestions.error });
