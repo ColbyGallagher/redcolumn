@@ -21,6 +21,8 @@ export interface UploadAttempt {
 export interface NewRevision {
   documentId: string;
   revisionLabel: string;
+  /** Set for a derived revision: the revision whose file this one was made from. */
+  derivedFrom?: { revisionId: string; summary?: string };
 }
 
 /** A sheet number read on one page (0-based), sent so the server can propose sheet matches. */
@@ -139,6 +141,12 @@ export async function uploadPdf(projectId: string, file: Blob & { name: string }
             ...(options.revision
               ? { documentId: options.revision.documentId, revisionLabel: options.revision.revisionLabel }
               : { documentTitle: file.name }),
+            ...(options.revision?.derivedFrom
+              ? {
+                  derivedFromRevisionId: options.revision.derivedFrom.revisionId,
+                  ...(options.revision.derivedFrom.summary ? { derivedSummary: options.revision.derivedFrom.summary } : {}),
+                }
+              : {}),
             ...(sheetSuggestions?.length ? { sheetSuggestions } : {}),
           }),
         });

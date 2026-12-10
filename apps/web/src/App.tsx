@@ -255,6 +255,8 @@ import { ProjectsTab } from './review/ProjectsTab';
 import { heldDocuments } from './review/heldDocuments';
 import { serverWorkspace } from './review/serverWorkspace';
 import { ServerViewArea } from './review/ServerViewArea';
+import { DerivedDraftBar } from './review/DerivedDraftBar';
+import { isDerivedDraftId } from './review/derivedDrafts';
 import { ServerViewTabs } from './review/ServerViewTabs';
 import { viewTitle } from './review/serverText';
 import { afterViewGone, frontView, NO_SERVER_VIEWS, OVERVIEW, tabAfterClosing, tabAlong, viewKey, type PaneTab } from './review/serverViews';
@@ -2194,6 +2196,19 @@ export function App() {
       }
     },
     [openStored, ctl, ctlB],
+  );
+
+  /** Opens a working copy of a server revision, a local document a new revision is issued from. */
+  const openDerivedDraft = useCallback(
+    async (target: RevisionTarget) => {
+      const asker = serverWorkspace.userId;
+      if (asker === null) return;
+      const { createWorkingCopy } = await import('./review/derivedWorkingCopy');
+      const copy = await createWorkingCopy(target, asker);
+      await openStored(copy.file, copy.bytes, 'a');
+      void refreshLibrary();
+    },
+    [openStored, refreshLibrary],
   );
 
   /**
@@ -11662,6 +11677,7 @@ export function App() {
                         ).values(),
                       )}
                       onOpenRevision={openServerRevision}
+                      onMakeDerivedRevision={openDerivedDraft}
                       registerTemplates={registerTemplates}
                     />
                   ) : appConfig.mode === 'server' ? (
@@ -11715,6 +11731,9 @@ export function App() {
                       }
                     }}
                   />
+                )}
+                {activeOpen && isDerivedDraftId(activeOpen.file.id) && (
+                  <DerivedDraftBar key={activeOpen.file.id} file={activeOpen.file} store={activeOpen.store} onClose={() => closeTab(activePaneRef.current, activeOpen.file.id, false)} />
                 )}
                 {open && recoveredOnOpen.has(open.file.id) && !recoveredKept.has(open.file.id) && hasUnsavedChanges(open) && (
                   <RecoveredMarkupsBar onKeep={() => { recoveredKept.add(open.file.id); setSavedTick((n) => n + 1); }} onDiscard={() => void discardUnsavedChanges(open)} />
