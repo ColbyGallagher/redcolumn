@@ -292,6 +292,8 @@ export interface UnitsScaleProps {
   onUnitsChanged: () => void;
   /** The page scale's display precision changed. */
   onPrecision: (feetInches: boolean, precision: number) => void;
+  /** What is being measured: areas and volumes show their unit in place of the length unit. */
+  quantity?: 'length' | 'area' | 'volume';
 }
 
 export interface ToolBarProps {

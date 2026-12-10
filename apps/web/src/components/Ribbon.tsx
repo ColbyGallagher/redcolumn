@@ -6,7 +6,7 @@ import type { ModelAction, ModelViewEntry, ViewDirection } from '@nb/model3d';
 import { DIRECTIONS as MODEL_DIRECTIONS } from '../commands/model3dCommands';
 import { createPortal } from 'react-dom';
 import type { Command } from '../commands/appCommands';
-import { DECIMAL_PRECISIONS, FRACTION_PRECISIONS, UNIT_PRECISION, type LengthUnit } from '@nb/measure';
+import { AREA_LABELS, VOLUME_LABELS, DECIMAL_PRECISIONS, FRACTION_PRECISIONS, UNIT_PRECISION, type LengthUnit } from '@nb/measure';
 import { precisionText, precisionValue } from '../measure/scalePresets';
 import { DEFAULT_UNIT_CHOICES, settings, switchUnitSystem, useSettings, type Settings, type UnitSystem } from '../settings/settings';
 import { ScaleControl } from './ScaleControl';
@@ -1202,10 +1202,11 @@ function SlopePicker() {
 
 /**
  * Markup Format › Units & Scale: the measuring units (the Preferences › Units settings, so there is one
- * source of truth) and the current page's scale, close at hand while measuring. Changing the units
- * rewords the page's scale, and with it every measurement on the page.
+ * source of truth: the area or volume unit while measuring areas or volumes, else the length unit) and the current page's
+ * scale, close at hand while measuring. Changing the units rewords the page's scale, and with it every
+ * measurement on the page.
  */
-function UnitsScale({ scale, disabled, onPreset, onCustom, onUnitsChanged, onPrecision }: UnitsScaleProps) {
+function UnitsScale({ scale, disabled, onPreset, onCustom, onUnitsChanged, onPrecision, quantity = 'length' }: UnitsScaleProps) {
   const prefs = useSettings();
   const change = (patch: Partial<Settings>) => {
     settings.set(patch);
@@ -1227,16 +1228,42 @@ function UnitsScale({ scale, disabled, onPreset, onCustom, onUnitsChanged, onPre
             </label>
           </div>
           <div className="prop-line">
-            <label className="field">
-              {msg('Length')}
-              <select aria-label={msg('Length unit')} value={prefs.lengthUnit} disabled={disabled} onChange={(e) => change({ lengthUnit: e.target.value as LengthUnit })}>
-                {DEFAULT_UNIT_CHOICES[prefs.unitSystem].length.map((u) => (
-                  <option key={u} value={u}>
-                    {lengthUnitName(u)}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {quantity === 'area' ? (
+              // Areas: the area unit (Preferences › Units › Area), which every area is shown in.
+              <label className="field">
+                {msg('Area')}
+                <select aria-label={msg('Area unit')} value={prefs.areaUnit} disabled={disabled} onChange={(e) => change({ areaUnit: e.target.value as LengthUnit })}>
+                  {DEFAULT_UNIT_CHOICES[prefs.unitSystem].area.map((u) => (
+                    <option key={u} value={u}>
+                      {AREA_LABELS[u]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : quantity === 'volume' ? (
+              // Volumes: the volume unit (Preferences › Units › Volume), which every volume is shown in.
+              <label className="field">
+                {msg('Volume')}
+                <select aria-label={msg('Volume unit')} value={prefs.volumeUnit} disabled={disabled} onChange={(e) => change({ volumeUnit: e.target.value as LengthUnit })}>
+                  {DEFAULT_UNIT_CHOICES[prefs.unitSystem].volume.map((u) => (
+                    <option key={u} value={u}>
+                      {VOLUME_LABELS[u]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <label className="field">
+                {msg('Length')}
+                <select aria-label={msg('Length unit')} value={prefs.lengthUnit} disabled={disabled} onChange={(e) => change({ lengthUnit: e.target.value as LengthUnit })}>
+                  {DEFAULT_UNIT_CHOICES[prefs.unitSystem].length.map((u) => (
+                    <option key={u} value={u}>
+                      {lengthUnitName(u)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
           </div>
         </div>
       </div>
