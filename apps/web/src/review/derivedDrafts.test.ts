@@ -19,7 +19,7 @@ import {
   type DerivedDraft,
   type DraftContents,
 } from './derivedDrafts.ts';
-import { settleDrafts, type DraftChoice } from './settleDrafts.ts';
+import { settleDrafts, settleOrStay, type DraftChoice } from './settleDrafts.ts';
 
 function memory() {
   const kept = new Map<string, string>();
@@ -191,4 +191,28 @@ test('trying again sends the very same file, and a changed draft builds a new on
   const changed = issueAttemptFor(again, 'B, changed since');
   assert.deepEqual(changed.upload, {});
   assert.equal(await (await issueFile(changed, build)).text(), 'build 2');
+});
+
+test('a draft that cannot be discarded keeps the person signed in, and says why', async () => {
+  const discarded: string[] = [];
+  const reported: unknown[] = [];
+  const broken = new Error('storage failed');
+  const signOut = await settleOrStay(
+    () =>
+      settleDrafts(['one', 'two', 'three'], async () => 'discard', async (id) => {
+        if (id === 'two') throw broken;
+        discarded.push(id);
+      }),
+    (err) => reported.push(err),
+  );
+  assert.equal(signOut, false);
+  assert.deepEqual(reported, [broken]);
+  assert.deepEqual(discarded, ['one']);
+});
+
+test('signing out is not held up, and nothing is reported, when settling the drafts works', async () => {
+  const reported: unknown[] = [];
+  assert.equal(await settleOrStay(async () => true, (err) => reported.push(err)), true);
+  assert.equal(await settleOrStay(async () => false, (err) => reported.push(err)), false);
+  assert.deepEqual(reported, []);
 });

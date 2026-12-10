@@ -3,7 +3,7 @@ import { listFiles } from '../storage/fileStore';
 import { deleteWorkingCopy } from './deleteWorkingCopy';
 import { unissuedDraftsOfPerson } from './derivedDrafts';
 import { notBeingIssued } from './issuingDrafts';
-import { settleDrafts, type DraftChoice } from './settleDrafts';
+import { settleDrafts, settleOrStay, type DraftChoice } from './settleDrafts';
 import type { ServerWorkspace } from './serverWorkspace';
 
 /** A question with the two answers on its buttons. Cancel and Escape answer neither. */
@@ -42,8 +42,18 @@ function askAboutDrafts(count: number, name: string): Promise<DraftChoice> {
   });
 }
 
-/** Asks what to do with this person's unissued drafts. False means they chose not to sign out. */
-export async function settleDraftsBeforeSignOut(workspace: ServerWorkspace): Promise<boolean> {
+/**
+ * Asks what to do with this person's unissued drafts. False means they are not to be signed out:
+ * they chose to stay, or discarding failed, which they have then been told.
+ */
+export function settleDraftsBeforeSignOut(workspace: ServerWorkspace): Promise<boolean> {
+  return settleOrStay(
+    () => askAndSettle(workspace),
+    (err) => alert(msg('You are still signed in: your drafts could not all be dealt with, and some may already be discarded. ({value})', { value: err instanceof Error ? err.message : String(err) })),
+  );
+}
+
+async function askAndSettle(workspace: ServerWorkspace): Promise<boolean> {
   const { user } = workspace.getSnapshot();
   if (!user) return true;
   const noted = unissuedDraftsOfPerson({ origin: workspace.origin, userId: user.id });

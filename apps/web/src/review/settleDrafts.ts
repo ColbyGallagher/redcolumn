@@ -15,3 +15,17 @@ export async function settleDrafts(
   if (choice === 'discard') for (const id of drafts) await discard(id);
   return true;
 }
+
+/**
+ * Runs `settle`, and if it throws, reports why and stays signed in: drafts that were to be
+ * discarded may still be here, and the person should know before leaving them.
+ */
+export async function settleOrStay(settle: () => Promise<boolean>, report: (err: unknown) => void): Promise<boolean> {
+  try {
+    return await settle();
+  } catch (err) {
+    console.warn('Could not settle the drafts before signing out:', err);
+    report(err);
+    return false;
+  }
+}
