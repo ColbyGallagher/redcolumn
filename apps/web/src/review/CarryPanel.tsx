@@ -7,6 +7,7 @@ import {
   getCarryList,
   groupCarryItems,
   LIKELY_CONFIDENCE,
+  needsScaleCheck,
   placeByHandOps,
   sendPlacementOps,
   unplacedWhy,
@@ -138,9 +139,10 @@ export function CarryPanel({ target, revisionLabel, getFetch, onShow, onClose }:
     <li key={item.markupId} className={`review-carry-item ${className}`}>
       <span className="review-carry-name">{itemName(item)}</span>
       <span className="connect-item-meta">{note}</span>
-      <span className="connect-item-meta">
-        {msg('From revision {label}', { label: item.source.revisionLabel })}
-      </span>
+      <span className="connect-item-meta">{msg('From revision {label}', { label: item.source.revisionLabel })}</span>
+      {needsScaleCheck(item.markupType) && className !== 'is-confirmed' && (
+        <span className="connect-item-meta">{msg('A measurement: check the scale of this page as well as its position')}</span>
+      )}
       <span className="review-carry-actions">{actions}</span>
     </li>
   );

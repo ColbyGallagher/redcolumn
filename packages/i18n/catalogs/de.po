@@ -25105,6 +25105,10 @@ msgid "#{number} {title}"
 msgstr ""
 
 #: apps/web/src/review/CarryPanel.tsx
+msgid "A measurement: check the scale of this page as well as its position"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
 msgid "Checking comment {done} of {total}…"
 msgstr ""
 

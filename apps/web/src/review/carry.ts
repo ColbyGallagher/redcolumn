@@ -52,6 +52,11 @@ export const MIN_SUGGESTION_CONFIDENCE = 0.5;
 /** A suggestion below this is marked to be checked closely. */
 export const LIKELY_CONFIDENCE = 0.75;
 
+const SCALED_TYPES = new Set(['length', 'polylength', 'area', 'perimeter', 'diameter', 'radius', 'arcLength', 'volume', 'dimension']);
+
+/** Whether a markup's value depends on the page's scale, which carrying its position does not check. */
+export const needsScaleCheck = (markupType: string): boolean => SCALED_TYPES.has(markupType);
+
 export interface CarryGroups {
   /** Positions nobody has confirmed. */
   suggested: CarryItem[];

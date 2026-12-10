@@ -8,6 +8,7 @@ import {
   commentGeometry,
   confirmOp,
   groupCarryItems,
+  needsScaleCheck,
   placeByHandOps,
   suggestionOp,
   unplacedWhy,
@@ -100,6 +101,10 @@ test('only comments with a page here, no placement and permission are looked for
       [1, [3]],
     ],
   );
+});
+
+test('only markups whose value depends on the scale ask for it to be checked', () => {
+  assert.deepEqual(['length', 'area', 'volume', 'count', 'angle', 'cloud'].map(needsScaleCheck), [true, true, true, false, false, false]);
 });
 
 test('confirming changes only the state, against the version that was read', () => {
