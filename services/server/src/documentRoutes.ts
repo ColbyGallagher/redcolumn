@@ -107,6 +107,10 @@ export function registerDocumentRoutes(app: FastifyInstance, options: DocumentRo
       .selectFrom('documents')
       .leftJoin('revisions', 'revisions.document_id', 'documents.id')
       .leftJoin('revision_sheet_matches', 'revision_sheet_matches.revision_id', 'revisions.id')
+      .leftJoin('revisions as source', (join) =>
+        join.onRef('source.id', '=', 'revisions.derived_from_revision_id').onRef('source.document_id', '=', 'documents.id'),
+      )
+      .leftJoin('users as issuer', 'issuer.id', 'revisions.issued_by')
       .select([
         'documents.id as document_id',
         'documents.number as number',
@@ -119,6 +123,10 @@ export function registerDocumentRoutes(app: FastifyInstance, options: DocumentRo
         'revisions.processing_error as processing_error',
         'revisions.created_at as revision_created_at',
         'revision_sheet_matches.state as sheet_match',
+        'source.id as source_id',
+        'source.label as source_label',
+        'revisions.derived_summary as derived_summary',
+        'issuer.name as issuer_name',
       ])
       .where('documents.project_id', '=', request.params.projectId)
       .orderBy('documents.number', 'asc')
@@ -143,6 +151,10 @@ export function registerDocumentRoutes(app: FastifyInstance, options: DocumentRo
           createdAt: row.revision_created_at?.toISOString() ?? null,
           // Null for a first revision, whose pages took their sheets as they were read.
           sheetMatch: row.sheet_match ?? null,
+          // Null for a revision uploaded as it is.
+          derivedFrom: row.source_id
+            ? { revisionId: row.source_id, label: row.source_label, by: row.issuer_name ?? null, summary: row.derived_summary ?? null }
+            : null,
         });
       }
     }

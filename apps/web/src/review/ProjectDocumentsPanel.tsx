@@ -4,6 +4,7 @@ import { ServerClientError, type ServerProjectSummary } from '../connect/client'
 import { DocIcon } from '../components/studio/chrome';
 import { exportServerRevisionAnnotatedPdf } from './annotatedPdfExport';
 import { CarryPanel } from './CarryPanel';
+import { isDerivedDraftId, mayDerive } from './derivedDrafts';
 import { serverFileId, type DocumentSummary, type RevisionSummary, type RevisionTarget } from './documentsApi';
 import {
   importLocalPdfToProject,
@@ -28,6 +29,8 @@ export interface ProjectDocumentsPanelProps {
   onOpenRevision: (target: RevisionTarget) => Promise<void> | void;
   /** Called after a revision's sheets are confirmed here. */
   onSheetsConfirmed?: () => void;
+  /** Opens a working copy of a revision, from which a new one can be issued. Offered to project and server admins. */
+  onMakeDerivedRevision?: (target: RevisionTarget) => Promise<void>;
 }
 
 /** How often the list is read again while the server is still reading a PDF. */
@@ -82,6 +85,15 @@ interface RevisionRowProps {
   commentsOpen: boolean;
   /** Shows where the open comments of earlier revisions stand on this one; only for a later revision. */
   onComments: (() => void) | null;
+  /** Starts a derived revision from this one; only for project and server admins. */
+  onDerive: (() => void) | null;
+}
+
+/** Where a derived revision came from, in a sentence. */
+function derivedText({ label, by }: NonNullable<RevisionSummary['derivedFrom']>): string {
+  return by
+    ? msg('Derived from revision {label} by {name}', { label, name: by })
+    : msg('Derived from revision {label}', { label });
 }
 
 function RevisionRow({
@@ -97,6 +109,7 @@ function RevisionRow({
   onSheets,
   commentsOpen,
   onComments,
+  onDerive,
 }: RevisionRowProps) {
   const label = msg('Revision {label}', { label: revision.label });
   return (
@@ -118,6 +131,12 @@ function RevisionRow({
           <span className="connect-item-meta">{msg('Sheets not confirmed')}</span>
         )}
         {tabbed && <span className="connect-item-meta review-revision-tabbed">{msg('Open in a tab')}</span>}
+        {revision.derivedFrom && (
+          <span className="connect-item-meta review-revision-derived">
+            {derivedText(revision.derivedFrom)}
+            {revision.derivedFrom.summary && <span className="review-revision-summary">{revision.derivedFrom.summary}</span>}
+          </span>
+        )}
       </span>
       {revision.processingStatus === 'ready' && (
         <span className="review-revision-actions">
@@ -143,6 +162,18 @@ function RevisionRow({
               onClick={onComments}
             >
               {msg('Open comments…')}
+            </button>
+          )}
+          {onDerive && (
+            <button
+              type="button"
+              className="btn small"
+              disabled={offline}
+              aria-label={msg('Make a derived revision… ({number}, revision {label})', { number: documentNumber, label: revision.label })}
+              title={msg('Change a copy of this file and issue it as a new revision')}
+              onClick={onDerive}
+            >
+              {msg('Derive…')}
             </button>
           )}
           <button
@@ -193,11 +224,14 @@ export function ProjectDocumentsPanel({
   workspace,
   project,
   tabbedFileIds,
-  openLocalDocuments = [],
+  openLocalDocuments: openDocuments = [],
   onOpenRevision,
   onSheetsConfirmed,
+  onMakeDerivedRevision,
 }: ProjectDocumentsPanelProps) {
-  const { refreshes, uploads, uploaded, opening, offline } = useServerWorkspace(workspace);
+  // An unissued draft is issued from its own tab, not imported as a new document.
+  const openLocalDocuments = openDocuments.filter((d) => !isDerivedDraftId(d.id));
+  const { refreshes, uploads, uploaded, opening, offline, user } = useServerWorkspace(workspace);
   const upload = uploads[project.id];
   const finished = uploaded[project.id] ?? 0;
   const [documents, setDocuments] = useState<DocumentSummary[] | null>(() => workspace.cachedDocuments(project.id));
@@ -265,6 +299,18 @@ export function ProjectDocumentsPanel({
   }, [processing, documents, load]);
 
   const open = (target: RevisionTarget) => void workspace.openOnce(serverFileId(target), () => onOpenRevision(target));
+
+  const derive = async (target: RevisionTarget) => {
+    setError(null);
+    try {
+      await onMakeDerivedRevision?.(target);
+    } catch (err) {
+      if (!mounted.current) return;
+      if (err instanceof ServerClientError && err.status === 403) setError(msg('Only a project admin can issue a derived revision.'));
+      else if (err instanceof ServerClientError || isUnreachable(err)) setError(describeDocumentsError(err));
+      else setError(msg('Could not open the document: {value}', { value: err instanceof Error ? err.message : String(err) }));
+    }
+  };
 
   const runImport = async (file: Blob & { name: string }, preloaded?: readonly import('@nb/markup').Markup[]) => {
     importAbort.current?.abort();
@@ -608,6 +654,7 @@ export function ProjectDocumentsPanel({
                         exporting={exportingId === fileId}
                         offline={!!offline}
                         onOpen={() => open(target)}
+                        onDerive={onMakeDerivedRevision && mayDerive(project.role, user) ? () => void derive(target) : null}
                         onExportAnnotatedPdf={() => void exportAnnotatedPdf(target)}
                         onSheets={
                           revision.sheetMatch

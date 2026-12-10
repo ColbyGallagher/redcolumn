@@ -7,6 +7,7 @@ import { msg } from '@nb/i18n';
  */
 
 import { openLocal, sealLocal } from './localCrypto';
+import { isDerivedDraftId } from '../review/derivedDrafts';
 import { searchIndex } from '../search/index/client';
 
 export interface StoredFile {
@@ -115,7 +116,8 @@ export async function saveFile(name: string, bytes: ArrayBuffer, id?: string): P
   await writeBlob(hash, bytes);
   const now = Date.now();
   const entry = await updateIndex((entries) => {
-    const existing = entries.find((e) => (id ? e.id === id : e.hash === hash));
+    // A draft of a server revision stays its own: opening the same PDF from disk is not opening the draft.
+    const existing = entries.find((e) => (id ? e.id === id : e.hash === hash && !isDerivedDraftId(e.id)));
     const entry: StoredFile = existing
       ? { ...existing, name, lastOpenedAt: now, recentHidden: undefined }
       : { id: id ?? hash, hash, name, size: bytes.byteLength, addedAt: now, lastOpenedAt: now };

@@ -336,7 +336,7 @@ test('a one-team internal check: statuses, ticks, closing and numbers', async ({
   await designer.evaluate(() => (window.__nb.tools.store as unknown as ServerDocument).inner.disconnect());
   const c3 = await drawRectangle(designer, 0.7, 'Dimension missing at gridline B');
   await statusSelect(designer, c3).selectOption('actioned');
-  await expect(idCell(designer, c3)).toHaveText(/^Temp [0-9A-F]{4}$/);
+  await expect(idCell(designer, c3)).toHaveText(/^Draft-[0-9A-F]{4}$/);
   await expect(designer.locator('.sync-status[data-sync-state="offline"]')).toBeVisible();
   await designer.screenshot({ path: info.outputPath('designer-offline-temporary-id.png') });
   expect(await markup(manager, c3)).toBeUndefined();
