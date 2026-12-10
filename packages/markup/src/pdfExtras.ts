@@ -50,8 +50,12 @@ export async function readPdfExtras(bytes: ArrayBuffer | Uint8Array): Promise<Pd
         const drawn = apDraw(ctx, entry, helvetica);
         if (drawn) a = { ...a, APDraw: drawn };
       }
-      annots.push(a);
       const image = refNum(a?.Image);
+      if (a && image !== null && entry) {
+        const axes = apImageAxes(ctx, entry);
+        if (axes) a = { ...a, APImageAxes: axes };
+      }
+      annots.push(a);
       if (image !== null && !images.has(image)) {
         const url = await imageDataUrl(ctx.lookup(PDFRef.of(image)));
         if (url) images.set(image, url);
@@ -86,6 +90,46 @@ export async function readPdfExtras(bytes: ArrayBuffer | Uint8Array): Promise<Pd
   const portals = readPortals(str(value(doc.catalog.get(PDFName.of(PORTALS_KEY)), PORTALS_KEY, 0)), pages.length);
   const aiReview = readAiReview(str(value(doc.catalog.get(PDFName.of(AI_REVIEW_KEY)), AI_REVIEW_KEY, 0)), pages.length);
   return { pages, ocgNames, columns, statusDefs, images, ...(assemblies.length ? { assemblies } : {}), ...(estimating ? { estimating } : {}), ...(portals.length ? { portals } : {}), ...(aiReview ? { aiReview } : {}) };
+}
+
+/**
+ * Which way an image markup's appearance draws its picture: the user-space directions of the
+ * picture's right and top ([rx, ry, tx, ty]), from the matrix in force where the stream paints an
+ * image. Null when it paints none directly.
+ */
+function apImageAxes(ctx: PDFDocument['context'], entry: PDFObject): number[] | null {
+  try {
+    const annot = entry instanceof PDFRef ? ctx.lookup(entry) : entry;
+    if (!(annot instanceof PDFDict)) return null;
+    const ap = annot.lookup(PDFName.of('AP'));
+    if (!(ap instanceof PDFDict)) return null;
+    const n = ap.lookup(PDFName.of('N'));
+    if (!(n instanceof PDFRawStream)) return null;
+    const xobjects = n.dict.lookupMaybe(PDFName.of('Resources'), PDFDict)?.lookupMaybe(PDFName.of('XObject'), PDFDict);
+    const bytes = decodePDFRawStream(n).decode();
+    // An image markup's appearance is a few operators; anything long is something else.
+    if (!xobjects || bytes.length > 100_000) return null;
+    const matrix = n.dict.lookupMaybe(PDFName.of('Matrix'), PDFArray)?.asArray().map((x) => (x instanceof PDFNumber ? x.asNumber() : NaN));
+    // Only the turning part of each matrix matters here: [a, b, c, d].
+    const then = (m: number[], [a, b, c, d]: number[]) => [m[0]! * a! + m[1]! * c!, m[0]! * b! + m[1]! * d!, m[2]! * a! + m[3]! * c!, m[2]! * b! + m[3]! * d!];
+    let ctm = [1, 0, 0, 1];
+    const saved: number[][] = [];
+    const words = String.fromCharCode(...bytes).split(/\s+/).filter(Boolean);
+    for (let i = 0; i < words.length; i++) {
+      if (words[i] === 'q') saved.push(ctm);
+      else if (words[i] === 'Q') ctm = saved.pop() ?? ctm;
+      else if (words[i] === 'cm' && i >= 6) ctm = then(words.slice(i - 6, i - 2).map(Number), ctm);
+      else if (words[i] === 'Do' && words[i - 1]?.startsWith('/')) {
+        const x = xobjects.lookup(PDFName.of(words[i - 1]!.slice(1)));
+        if (!(x instanceof PDFRawStream) || x.dict.get(PDFName.of('Subtype')) !== PDFName.of('Image')) continue;
+        const out = matrix?.length === 6 ? then(ctm, matrix.slice(0, 4)) : ctm;
+        return out.every(Number.isFinite) ? out : null;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 /** What an annotation's normal appearance draws (see `readAppearance`), in user space; null if it cannot be read. */

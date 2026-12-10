@@ -519,6 +519,11 @@ export interface Markup {
   capture?: string;
   /** Clockwise rotation in degrees about the centre of the markup's box (box-shaped types). */
   rotation?: number;
+  /**
+   * Count markups: how far each marker is turned about its own point, in degrees clockwise (a
+   * Bluebeam check mark that turned with its sheet). `rotation` would swing the points themselves.
+   */
+  markerRotation?: number;
   /** File Attachment markups: the embedded file. */
   attachment?: Attachment;
   /**
