@@ -2499,6 +2499,18 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     return new Set([...this.placementByMarkup].filter(([, p]) => p.state === 'suggested').map(([markupId]) => markupId));
   }
 
+  /**
+   * The markups whose position on this revision nobody has confirmed: those suggested, and those
+   * recorded as not found here. Anything that writes the document out as fact leaves them out.
+   */
+  unconfirmedPlacements(): ReadonlySet<string> {
+    return new Set(
+      Object.values(this.view.placements)
+        .filter((p) => !p.deleted && p.revisionId === this.revisionId && p.state !== 'confirmed')
+        .map((p) => p.markupId),
+    );
+  }
+
   private refreshProjection(): void {
     const projected = projectMarkups(this.view, {
       revisionId: this.revisionId,

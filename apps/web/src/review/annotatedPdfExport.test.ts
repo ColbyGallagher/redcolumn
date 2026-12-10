@@ -4,6 +4,7 @@ import type { Markup, MarkupStatusDef } from '@nb/markup';
 import { PDFArray, PDFDict, PDFDocument, PDFName } from 'pdf-lib';
 import {
   annotatedPdfExportFileName,
+  confirmedMarkups,
   exportProjectedPdf,
   exportServerRevisionAnnotatedPdf,
   ISSUE_NUMBER_COLUMN_ID,
@@ -261,4 +262,17 @@ test('a position nobody has confirmed on a newer revision is left out of the exp
   assert.deepEqual(Object.keys(scrubOpsStateForPdfExport(state).placements), ['checked']);
   // The caller's state is not changed.
   assert.equal(Object.keys(state.placements).length, 3);
+});
+
+test('an open revision exports only the markups whose position on it is confirmed', () => {
+  const [base] = sampleMarkups();
+  const markups = ['raised-here', 'confirmed', 'suggested', 'not-found'].map((id) => ({ ...base!, id }));
+  const doc = { unconfirmedPlacements: () => new Set(['suggested', 'not-found']) };
+  assert.deepEqual(
+    confirmedMarkups(markups, doc).map((m) => m.id),
+    ['raised-here', 'confirmed'],
+  );
+  // A list the caller chose (a selection, say) is filtered the same way.
+  assert.deepEqual(confirmedMarkups([markups[2]!], doc), []);
+  assert.equal(markups.length, 4);
 });

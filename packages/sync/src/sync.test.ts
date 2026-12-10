@@ -764,3 +764,31 @@ test('moving a suggested position on a newer revision confirms it by hand, and u
 
   await Promise.all([first.destroy(), second.destroy()]);
 });
+
+test('unconfirmed placements are those suggested or not found on the revision in front', async () => {
+  const server = new FakeSyncServer();
+  const { doc: first, transport } = await openClient(server, ANN);
+  for (const id of ['m1', 'm2', 'm3']) first.add(makeMarkup(id));
+  const carry = (markupId: string, state: 'suggested' | 'not_found' | 'confirmed'): Operation => ({
+    opId: `carry-${markupId}`,
+    schemaVersion: PROTOCOL_VERSION,
+    streamId: 'doc-1',
+    type: 'placement.create',
+    entityId: `carried-${markupId}`,
+    payload: {
+      markupId,
+      revisionId: 'rev-2',
+      pageId: 'page-b101',
+      geometry: { points: state === 'not_found' ? [] : [[14, 11], [114, 71]] },
+      method: 'aligned',
+      confidence: 0.9,
+      state,
+    },
+  });
+  // One send is one batch, so each comment is carried in its own.
+  for (const op of [carry('m1', 'suggested'), carry('m2', 'not_found'), carry('m3', 'confirmed')]) transport.send([op]);
+  const { doc: second } = await openClient(server, BEN, { revisionId: 'rev-2', pages: ['page-b101'] });
+  assert.deepEqual([...second.unconfirmedPlacements()].sort(), ['m1', 'm2']);
+  assert.deepEqual([...first.unconfirmedPlacements()], []);
+  await Promise.all([first.destroy(), second.destroy()]);
+});

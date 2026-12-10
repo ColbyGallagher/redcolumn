@@ -897,8 +897,8 @@ async function annotatedBytes(
   let exportColumns = cur.store.columnSet().columns;
   let exportStatuses = cur.store.columnSet().statuses;
   if (isReviewDocument(cur.store)) {
-    const { projectMarkupsForPdfExport } = await import('./review/annotatedPdfExport');
-    const projected = projectMarkupsForPdfExport(rawMarkups, {
+    const { confirmedMarkups, projectMarkupsForPdfExport } = await import('./review/annotatedPdfExport');
+    const projected = projectMarkupsForPdfExport(confirmedMarkups(rawMarkups, cur.store), {
       statuses: exportStatuses,
       extraColumns: exportColumns,
     });
