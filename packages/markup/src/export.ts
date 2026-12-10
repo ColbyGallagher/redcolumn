@@ -2580,8 +2580,8 @@ export async function exportWithAnnotations(original: ArrayBuffer, markups: read
           continue;
         }
         const main = ms[0]!;
-        // A count imported from one annotation per item writes each item over its own annotation.
-        const items = main.type === 'count' && main.pdfAnnot!.members ? main.points.map((p) => ({ ...main, points: [p] })) : null;
+        // A count is one annotation per item: each is written over its own.
+        const items = main.type === 'count' && main.points.length ? main.points.map((p) => ({ ...main, points: [p], style: { ...main.style, showLabel: false } })) : null;
         const first = items?.[0] ?? main;
         const ours = build(first, orig);
         // Ink strokes split into several markups go back as one annotation.
@@ -2623,7 +2623,7 @@ export async function exportWithAnnotations(original: ArrayBuffer, markups: read
         statesToWrite(main, true, statuses).forEach((s, n) => added.push(doc.context.register(stateDict(doc, parentRef, main, s.state, s.model, s.change, n))));
         if (!!main.checked !== !!main.pdfAnnot!.checked) added.push(doc.context.register(stateDict(doc, parentRef, main, main.checked ? 'Marked' : 'Unmarked', 'Marked')));
         if (items) {
-          const members = main.pdfAnnot!.members!;
+          const members = main.pdfAnnot!.members ?? [index];
           const names: string[] = [];
           items.forEach((item, k) => {
             const at = members[k];
@@ -2631,6 +2631,8 @@ export async function exportWithAnnotations(original: ArrayBuffer, markups: read
             const origK = entryK ? doc.context.lookup(entryK) : null;
             const own = origK instanceof PDFDict ? origK : orig;
             const dict = k === 0 ? merged : mergeAnnotation(doc, own, build(item), nativeForm(own, item, ctx.matrix));
+            // As for a new count, only the first carries our data, with every item's point.
+            dict.set(PDFName.of(APP_DATA_KEY), pdfText(JSON.stringify(k ? { replyTo: main.id } : appData(main))));
             // Every item says the count's total.
             dict.set(PDFName.of('NumCounts'), PDFNumber.of(items.length));
             dict.set(PDFName.of('Contents'), pdfText(countContents(main, items.length)));
@@ -2648,7 +2650,12 @@ export async function exportWithAnnotations(original: ArrayBuffer, markups: read
           // Items deleted here go; the group lists those left.
           for (const at of members.slice(items.length)) remove.add(at);
           const nesting = merged.lookupMaybe(PDFName.of('GroupNesting'), PDFArray);
-          if (nesting) merged.set(PDFName.of('GroupNesting'), groupNesting(doc, nesting.get(0), names));
+          if (nesting) {
+            // A count of one annotation may lead a group with other markups: those stay listed.
+            const list = members.length > 1 ? groupNesting(doc, nesting.get(0), names) : nesting;
+            if (members.length === 1) for (const nm of names.slice(1)) list.push(nmName(nm));
+            merged.set(PDFName.of('GroupNesting'), list);
+          } else if (names.length > 1 && !merged.has(PDFName.of('IRT'))) merged.set(PDFName.of('GroupNesting'), groupNesting(doc, 'Count Measurement', names));
         }
         // Further strokes than the annotation had are new annotations.
         if (!(main.type === 'pen' || main.type === 'highlighter')) for (const extra of ms.slice(1)) added.push(doc.context.register(build(extra)));
