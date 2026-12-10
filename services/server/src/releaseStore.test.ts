@@ -1180,6 +1180,31 @@ describe('checking & release workflow (Postgres 17)', { skip: !DATABASE_URL ? 'D
     const received = await read(recipientCookie);
     assert.deepEqual(received.items.map((i) => [i.markupId, i.placement, i.canPlace]), [[markupId, null, false]]);
 
+    // Even as a project admin, who may edit anyone's comment, they cannot put a position on one that
+    // belongs to the other side: it would be written into that side's lane, and read there as its own.
+    const setRole = (role: string) => handle.pool.query('UPDATE project_members SET role = $3 WHERE project_id = $1 AND user_id = $2', [projectId, recipientId, role]);
+    await setRole('project_admin');
+    try {
+      assert.equal((await read(recipientCookie)).items[0]?.canPlace, false);
+      const intrusion = await server.pipeline.submitOperation(
+        {
+          opId: randomUUID(),
+          schemaVersion: PROTOCOL_VERSION,
+          streamId: documentId,
+          type: 'placement.create',
+          entityId: randomUUID(),
+          payload: { markupId, revisionId: revB, pageId: pageB, geometry: { points: [[1, 1], [9, 9]] }, method: 'manual', confidence: null, state: 'confirmed' },
+        },
+        { userId: recipientId, partyId: null, groupId: null },
+        undefined,
+        { clientWrite: true },
+      );
+      assert.equal(intrusion.ok, false, 'the receiving side cannot place the comment');
+      assert.equal((await handle.pool.query('SELECT count(*)::int AS n FROM placements WHERE markup_id = $1', [markupId])).rows[0].n, 1);
+    } finally {
+      await setRole('reviewer');
+    }
+
     const send = async (op: Record<string, unknown>) => {
       const ack = await server.pipeline.submitOperation({ opId: randomUUID(), schemaVersion: PROTOCOL_VERSION, streamId: documentId, ...op } as Operation, owner, undefined, { clientWrite: true });
       assert.equal(ack.ok, true, JSON.stringify(ack));

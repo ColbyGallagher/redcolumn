@@ -8,6 +8,7 @@ import {
   exportServerRevisionAnnotatedPdf,
   ISSUE_NUMBER_COLUMN_ID,
   projectMarkupsForPdfExport,
+  scrubOpsStateForPdfExport,
 } from './annotatedPdfExport.ts';
 import type { RevisionSnapshotInfo } from './registerApi.ts';
 
@@ -245,4 +246,19 @@ test('exportServerRevisionAnnotatedPdf fetches snapshot + PDF and exports projec
 test('annotatedPdfExportFileName formats and sanitizes document names', () => {
   assert.equal(annotatedPdfExportFileName('KR-C-101.pdf', 'General Arrangement', 'B'), 'KR-C-101 Rev B.pdf');
   assert.equal(annotatedPdfExportFileName('', 'Drainage / Plan', 'A'), 'Drainage _ Plan Rev A.pdf');
+});
+
+test('a position nobody has confirmed on a newer revision is left out of the exported PDF', () => {
+  const placement = (id: string, state: string) => ({ id, markupId: `m-${id}`, state });
+  const state = {
+    markups: {},
+    placements: {
+      checked: placement('checked', 'confirmed'),
+      guessed: placement('guessed', 'suggested'),
+      dragged: { ...placement('dragged', 'suggested'), method: 'manual' },
+    },
+  } as unknown as Parameters<typeof scrubOpsStateForPdfExport>[0];
+  assert.deepEqual(Object.keys(scrubOpsStateForPdfExport(state).placements), ['checked']);
+  // The caller's state is not changed.
+  assert.equal(Object.keys(state.placements).length, 3);
 });
