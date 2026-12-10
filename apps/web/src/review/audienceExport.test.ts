@@ -12,6 +12,7 @@ import {
   exportFormatLabel,
   formatExcludedSummary,
   formatIncludedSummary,
+  formatUnconfirmedNotice,
   hasWithheldItems,
   sampleIssueLabel,
   shouldPromptForAudience,
@@ -293,4 +294,10 @@ test('audienceExport helper functions format counts, labels, and multi-side gati
   assert.equal(sampleIssueLabel({ issueId: 'iss-1', issueNumber: 4, tempLabel: null }), '#4');
   assert.equal(sampleIssueLabel({ issueId: 'iss-2', issueNumber: null, tempLabel: 'Draft-AB12' }), 'Draft-AB12');
   assert.equal(sampleIssueLabel({ issueId: 'iss-3', issueNumber: null, tempLabel: null }), 'iss-3');
+});
+
+test('an export of one revision says how many open comments it leaves out', () => {
+  assert.equal(formatUnconfirmedNotice(0), null);
+  assert.equal(formatUnconfirmedNotice(1), '1 open comment not confirmed on this revision is not included.');
+  assert.equal(formatUnconfirmedNotice(3), '3 open comments not confirmed on this revision are not included.');
 });

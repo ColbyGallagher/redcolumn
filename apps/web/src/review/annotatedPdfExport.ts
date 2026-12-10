@@ -4,6 +4,7 @@ import { exportWithAnnotations, type ExportOptions } from '@nb/markup/export';
 import type { OpsState } from '@nb/ops';
 import { projectMarkups } from '@nb/sync';
 import { defaultFetch, getRevisionFile, type FetchLike, type RevisionTarget } from './documentsApi.ts';
+import { exportableMarkups } from './exportableMarkups.ts';
 import { projectStatusDefs } from './projectRegister.ts';
 import { getRevisionSnapshot, type AudienceQueryOptions } from './registerApi.ts';
 
@@ -37,7 +38,8 @@ export interface AnnotatedPdfProjectionOptions {
  * Strips any raw/unreleased `replies`, `statusHistory`, `status`, or `pdfAnnot` fields carried on
  * `markupRecord.content` before `projectMarkups` projects the server-filtered `responses` and
  * `statusEvents` onto `Markup[]`. Prevents hidden names, notes, and states from leaking into
- * exported PDF annotations.
+ * exported PDF annotations. Also leaves out positions carried from an earlier revision that nobody
+ * has confirmed: a PDF annotation cannot say it is only a suggestion.
  */
 export function scrubOpsStateForPdfExport(state: OpsState): OpsState {
   const scrubbedMarkups: Record<string, OpsState['markups'][string]> = {};
@@ -55,7 +57,16 @@ export function scrubOpsStateForPdfExport(state: OpsState): OpsState {
   return {
     ...state,
     markups: scrubbedMarkups,
+    placements: Object.fromEntries(Object.entries(state.placements).filter(([, p]) => p.state !== 'suggested')),
   };
+}
+
+/**
+ * The markups of an open server revision that may be written into a PDF: all but those whose
+ * position on it nobody has confirmed. A PDF annotation cannot say it is only a suggestion.
+ */
+export function confirmedMarkups(markups: readonly Markup[], doc: { unconfirmedPlacements(): ReadonlySet<string> }): Markup[] {
+  return exportableMarkups(doc, [...markups]);
 }
 
 export interface AnnotatedPdfProjection {

@@ -201,7 +201,8 @@ export function buildProjectRegister(input: RegisterBuildInput): ProjectRegister
     });
   }
 
-  // Pick the newest revision's live placement per markup.
+  // Pick the newest revision's live placement per markup. A position only suggested on a newer
+  // revision does not count until someone confirms it, so carrying comments changes no register.
   const bestPlacementByMarkup = new Map<string, { placement: Placement; revision: RegisterBuildRevision; pageIndex: number; sheetNumber: string }>();
   for (const placement of input.placements) {
     if (placement.deleted || placement.state === 'not_found') continue;
@@ -209,7 +210,9 @@ export function buildProjectRegister(input: RegisterBuildInput): ProjectRegister
     const pageInfo = pageInfoById.get(placement.pageId);
     if (!rev || !pageInfo || pageInfo.revisionId !== rev.id) continue;
     const prev = bestPlacementByMarkup.get(placement.markupId);
-    if (!prev || rev.order > prev.revision.order) {
+    const confirmed = placement.state === 'confirmed';
+    const prevConfirmed = prev?.placement.state === 'confirmed';
+    if (!prev || (confirmed && !prevConfirmed) || (confirmed === prevConfirmed && rev.order > prev.revision.order)) {
       bestPlacementByMarkup.set(placement.markupId, {
         placement,
         revision: rev,

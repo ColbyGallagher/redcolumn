@@ -11,6 +11,7 @@ import {
   type StatusEvent,
 } from '@nb/ops';
 import { sql, type Kysely } from 'kysely';
+import { readCarryList } from './carry.ts';
 import type { Database } from './db.ts';
 import { loadProjectStatuses, resolveDocumentAccess, resolveProjectAccess } from './documentAccess.ts';
 import { issueTempLabel, statusEventFromRow } from './issueRows.ts';
@@ -57,6 +58,12 @@ export interface AudienceExportPreview {
   included: ExportPreviewCounts;
   excluded: ExportPreviewCounts;
   sampleIssues: ExportPreviewSampleIssue[];
+  /**
+   * With a revision: the open comments of earlier revisions with no confirmed position on it
+   * (suggested, or not placed), which an annotated PDF of it leaves out. With an audience, only
+   * those of them that audience would be given. Otherwise 0.
+   */
+  unconfirmedOpen: number;
 }
 
 export type AudienceExportPreviewRead =
@@ -932,7 +939,8 @@ export async function previewAudienceExport(
 
   if (revisionId !== null) {
     callerPlacements = loaded.placements.filter(
-      (p) => !p.record.deleted && p.record.revisionId === revisionId && p.record.state !== 'not_found',
+      // Only confirmed positions are written into a PDF.
+      (p) => !p.record.deleted && p.record.revisionId === revisionId && p.record.state === 'confirmed',
     );
     const revMarkupIds = new Set(callerPlacements.map((p) => p.record.markupId));
     callerMarkups = loaded.markups.filter((m) => revMarkupIds.has(m.record.id));
@@ -1023,6 +1031,34 @@ export async function previewAudienceExport(
     statusId: includedLaneStatuses.get(iss.id)?.status ?? 'none',
   }));
 
+  let unconfirmedOpen = 0;
+  const documentId = loaded.revRows.find((r) => r.id === revisionId)?.document_id;
+  if (revisionId !== null && documentId) {
+    const carry = await readCarryList(db, userId, { projectId, documentId, revisionId });
+    let unconfirmed = carry?.items.filter((i) => i.placement?.state !== 'confirmed') ?? [];
+    if (audienceLaneId !== null) {
+      // Only comments this audience would be given at all, wherever they stand.
+      const theirs = filterReviewDataForAudience({
+        callerLaneId: loaded.access.laneId,
+        audienceLaneId,
+        statuses: loaded.statuses,
+        markups: loaded.markups,
+        placements: [],
+        issues: [],
+        issueLinks: [],
+        callerLaneStatuses: loaded.callerLaneStatuses,
+        statusEvents: [],
+        responses: [],
+        releases: loaded.releases,
+        itemVersions: loaded.itemVersions,
+        audienceAccessMaxRev: loaded.audienceAccessMaxRev,
+      });
+      const ids = new Set(theirs.markups.map((m) => m.record.id));
+      unconfirmed = unconfirmed.filter((i) => ids.has(i.markupId));
+    }
+    unconfirmedOpen = unconfirmed.length;
+  }
+
   return {
     kind: 'preview',
     preview: {
@@ -1030,6 +1066,7 @@ export async function previewAudienceExport(
       included: includedCounts,
       excluded,
       sampleIssues,
+      unconfirmedOpen,
     },
   };
 }

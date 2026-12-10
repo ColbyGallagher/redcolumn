@@ -283,7 +283,16 @@ function crossLaneCheckerGate(
   return arrivalGatesFromOrigin(meta, process, lanes).find((g) => g.checkerPowers?.[power] === true);
 }
 
-/** Checks whether a member can check an unreleased item in its origin lane, or has checker power across a gate. */
+/**
+ * Whether the item's own lane may still use checker `power` on it. Release ends the internal check,
+ * with one exception: any released item that is in `submitted` can be returned by an internal
+ * checker, who has to be able to say no. No other checker power comes back after release.
+ */
+function internalCheckOpen(meta: ItemMeta, power: CheckerPower): boolean {
+  return !isReleasedAcrossWall(meta) || (power === 'return' && meta.checkingState === 'submitted');
+}
+
+/** Checks whether a member can check an item in its origin lane (see `internalCheckOpen`), or has checker power across a gate. */
 function canCheckItem(
   member: ProjectMember,
   lanes: readonly string[],
@@ -292,8 +301,8 @@ function canCheckItem(
   process: ProcessConfig,
   power: CheckerPower,
 ): boolean {
-  // Case 1: internal check within the item's originating lane (unreleased across walls only).
-  if (!isReleasedAcrossWall(meta) && isInternalChecker(member, lanes, grants, meta)) return true;
+  // Case 1: internal check within the item's originating lane.
+  if (internalCheckOpen(meta, power) && isInternalChecker(member, lanes, grants, meta)) return true;
   // Case 2: cross-lane checker (e.g. independent certifier) acting on an item received through a gate.
   return crossLaneCheckerGate(lanes, grants, meta, process, power) !== undefined;
 }
@@ -668,11 +677,36 @@ function linkedReleaseItems(
     for (const markupId of issue.markupIds) {
       if (!add('markup', markupId) && !listed.has(`markup:${markupId}`)) continue;
       for (const placement of Object.values(ctx.state.ops.placements)) {
-        if (placement.markupId === markupId) add('placement', placement.id);
+        // A position nobody has confirmed on a newer revision is the lane's own work in progress.
+        if (placement.markupId === markupId && placement.state === 'confirmed') add('placement', placement.id);
       }
     }
   }
   return linked;
+}
+
+/** Whether a release of this issue would carry a position that no checker has approved and no other lane has. */
+function hasUncheckedPlacement(member: ProjectMember, issue: ItemMeta, ctx: PolicyContext): boolean {
+  const items: ItemRef[] = [{ kind: 'issue', id: issue.id, rev: issue.latestRev }];
+  return linkedReleaseItems(member, issue.originLaneId, items, ctx).some((item) => {
+    if (item.kind !== 'placement') return false;
+    const meta = metaOf(ctx.state, item.kind, item.id)!;
+    if (meta.approvedRev === item.rev) return false;
+    return !Object.keys(meta.releasesByLane).some(
+      (laneId) => laneId !== meta.originLaneId && activeReleases(meta, laneId).some((r) => r.rev === item.rev),
+    );
+  });
+}
+
+/**
+ * Whether the item is in a state to be submitted for check: a draft, one sent back, or an issue
+ * already approved or released that has gained a position nobody has checked (one confirmed on a
+ * newer revision), which a gate that requires a check refuses until then.
+ */
+function canBeSubmitted(member: ProjectMember, meta: ItemMeta, ctx: PolicyContext): boolean {
+  const checking = meta.checkingState;
+  if (checking === 'draft' || checking === 'returned') return true;
+  return meta.kind === 'issue' && (checking === 'approved' || checking === 'released') && hasUncheckedPlacement(member, meta, ctx);
 }
 
 /**
@@ -707,7 +741,7 @@ export function authorizeAction(action: PolicyAction, ctx: PolicyContext): Polic
       if (!lanes.includes(target.meta.originLaneId)) {
         return forbidden('check.submit', 'Only the originating lane may submit for check');
       }
-      if (target.meta.checkingState !== 'draft' && target.meta.checkingState !== 'returned') {
+      if (!canBeSubmitted(member, target.meta, ctx)) {
         return deny({ code: 'invalid_state', detail: `Cannot submit an item in state "${target.meta.checkingState}"` });
       }
       return hasScopedGrant(grants, 'check.submit', member, lanes, target.meta)
@@ -745,7 +779,7 @@ export function authorizeAction(action: PolicyAction, ctx: PolicyContext): Polic
         'check.addNote': 'addNotes',
       } as const;
       const power = powerMap[action.type];
-      if (!isReleasedAcrossWall(target.meta) && isInternalChecker(member, lanes, grants, target.meta)) {
+      if (internalCheckOpen(target.meta, power) && isInternalChecker(member, lanes, grants, target.meta)) {
         return action.gateId === undefined ? allow() : forbidden('check.review', 'An internal check does not go through a gate');
       }
       const gate = crossLaneCheckerGate(lanes, grants, target.meta, ctx.process, power);
@@ -1068,7 +1102,7 @@ export function allowedItemActions(
     canSubmit:
       unlocked &&
       lanes.includes(meta.originLaneId) &&
-      (meta.checkingState === 'draft' || meta.checkingState === 'returned') &&
+      canBeSubmitted(member, meta, ctx) &&
       hasScopedGrant(grants, 'check.submit', member, lanes, meta),
     canCheckEdit: unlocked && canCheckItem(member, lanes, grants, meta, ctx.process, 'editWording'),
     canCheckReturn: unlocked && canCheckItem(member, lanes, grants, meta, ctx.process, 'return'),

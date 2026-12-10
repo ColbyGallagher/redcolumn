@@ -3,6 +3,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { ServerClientError, type ServerProjectSummary } from '../connect/client';
 import { DocIcon } from '../components/studio/chrome';
 import { exportServerRevisionAnnotatedPdf } from './annotatedPdfExport';
+import { CarryPanel } from './CarryPanel';
 import { serverFileId, type DocumentSummary, type RevisionSummary, type RevisionTarget } from './documentsApi';
 import {
   importLocalPdfToProject,
@@ -77,6 +78,10 @@ interface RevisionRowProps {
   onExportAnnotatedPdf: () => void;
   /** Shows which sheets the revision's pages continue; only for a document's later revisions. */
   onSheets: (() => void) | null;
+  /** The open comments of earlier revisions are shown below it. */
+  commentsOpen: boolean;
+  /** Shows where the open comments of earlier revisions stand on this one; only for a later revision. */
+  onComments: (() => void) | null;
 }
 
 function RevisionRow({
@@ -90,6 +95,8 @@ function RevisionRow({
   onOpen,
   onExportAnnotatedPdf,
   onSheets,
+  commentsOpen,
+  onComments,
 }: RevisionRowProps) {
   const label = msg('Revision {label}', { label: revision.label });
   return (
@@ -124,6 +131,18 @@ function RevisionRow({
               onClick={onSheets}
             >
               {msg('Sheets…')}
+            </button>
+          )}
+          {onComments && (
+            <button
+              type="button"
+              className="btn small"
+              disabled={offline}
+              aria-label={msg('Open comments… ({number}, revision {label})', { number: documentNumber, label: revision.label })}
+              aria-expanded={commentsOpen}
+              onClick={onComments}
+            >
+              {msg('Open comments…')}
             </button>
           )}
           <button
@@ -189,6 +208,8 @@ export function ProjectDocumentsPanel({
   const [selectedLocalId, setSelectedLocalId] = useState<string>('');
   /** The revision whose sheets are shown. */
   const [matching, setMatching] = useState<string | null>(null);
+  /** The revision whose carried comments are shown. */
+  const [carrying, setCarrying] = useState<string | null>(null);
   /** The document a new revision is being added to, with the label it will take. */
   const [adding, setAdding] = useState<{ documentId: string; label: string } | null>(null);
   const [readingSheets, setReadingSheets] = useState(false);
@@ -573,7 +594,7 @@ export function ProjectDocumentsPanel({
                 <span className="connect-item-meta server-document-number">{document.number}</span>
               )}
               <ul className="review-revisions">
-                {document.revisions.map((revision) => {
+                {document.revisions.map((revision, index) => {
                   const target = { projectId: project.id, documentId: document.id, revisionId: revision.id };
                   const fileId = serverFileId(target);
                   return (
@@ -593,6 +614,8 @@ export function ProjectDocumentsPanel({
                             ? () => setMatching((cur) => (cur === revision.id ? null : revision.id))
                             : null
                         }
+                        commentsOpen={carrying === revision.id}
+                        onComments={index > 0 ? () => setCarrying((cur) => (cur === revision.id ? null : revision.id)) : null}
                       />
                       {matching === revision.id && (
                         <li className="review-sheet-match-item">
@@ -604,6 +627,19 @@ export function ProjectDocumentsPanel({
                               onSheetsConfirmed?.();
                             }}
                             onClose={() => setMatching(null)}
+                          />
+                        </li>
+                      )}
+                      {carrying === revision.id && (
+                        <li className="review-sheet-match-item">
+                          <CarryPanel
+                            // Read afresh once the revision's sheets are confirmed: they say which page each comment goes to.
+                            key={revision.sheetMatch ?? ''}
+                            target={target}
+                            revisionLabel={revision.label}
+                            getFetch={() => workspace.authenticatedFetch()}
+                            onShow={open}
+                            onClose={() => setCarrying(null)}
                           />
                         </li>
                       )}

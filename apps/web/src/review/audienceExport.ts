@@ -54,6 +54,15 @@ export function formatExcludedSummary(excluded: ExportPreviewCounts): string {
   );
 }
 
+/** Says how many open comments an export of one revision leaves out, or null when none. */
+export function formatUnconfirmedNotice(count: number): string | null {
+  if (!count) return null;
+  return msg(
+    '{count, plural, one {# open comment not confirmed on this revision is not included.} other {# open comments not confirmed on this revision are not included.}}',
+    { count },
+  );
+}
+
 /** Display identifier for a sample issue in the export preview table. */
 export function sampleIssueLabel(issue: Pick<ExportPreviewSampleIssue, 'issueNumber' | 'tempLabel' | 'issueId'>): string {
   if (issue.issueNumber !== null) return `#${issue.issueNumber}`;

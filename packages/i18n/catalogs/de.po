@@ -393,7 +393,7 @@ msgstr "Im Uhrzeigersinn"
 msgid "Clockwise 90°"
 msgstr "90° im Uhrzeigersinn"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/CadReportBar.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/CompareResultsPanel.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/InstallDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/Library.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SpellCheckDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/UndoHistoryDialog.tsx apps/web/src/components/VisualSearchPanel.tsx apps/web/src/components/WhatsNewDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ServerViewTabs.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/CadReportBar.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/CompareResultsPanel.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/InstallDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/Library.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SpellCheckDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/UndoHistoryDialog.tsx apps/web/src/components/VisualSearchPanel.tsx apps/web/src/components/WhatsNewDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ServerViewTabs.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
 msgid "Close"
 msgstr "Schließen"
 
@@ -1950,7 +1950,7 @@ msgstr "Teilen fehlgeschlagen: {value}"
 msgid "Sheets"
 msgstr "Blätter"
 
-#: apps/web/src/App.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SemanticComparePanel.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/model3d/Model3dPanel.tsx apps/web/src/review/ProcessSettingsPanel.tsx
+#: apps/web/src/App.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SemanticComparePanel.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/model3d/Model3dPanel.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/ProcessSettingsPanel.tsx
 msgid "Show"
 msgstr "Einblenden"
 
@@ -5907,6 +5907,10 @@ msgid "Title"
 msgstr "Titel"
 
 #: apps/web/src/components/CloseOutDialog.tsx
+msgid "{count, plural, one {# open comment is not listed: its position on this revision is not confirmed.} other {# open comments are not listed: their position on this revision is not confirmed.}}"
+msgstr ""
+
+#: apps/web/src/components/CloseOutDialog.tsx
 msgid "{count, plural, one {# reply} other {# replies}}"
 msgstr "{count, plural, one {# Antwort} other {# Antworten}}"
 
@@ -6566,7 +6570,7 @@ msgstr "Ausrichten"
 msgid "Lines that moved less than this are not a change"
 msgstr "Linien, die sich um weniger als diesen Wert bewegt haben, gelten nicht als Änderung"
 
-#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/NotificationsPopover.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/SheetMatchPanel.tsx
+#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/NotificationsPopover.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/SheetMatchPanel.tsx
 msgid "Loading…"
 msgstr "Wird geladen…"
 
@@ -9406,7 +9410,7 @@ msgstr "Seitenbeschriftung"
 msgid "Page labels from regions"
 msgstr "Seitenbeschriftungen aus Bereichen"
 
-#: apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/SearchPanel.tsx apps/web/src/takeoff/reports.ts
+#: apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/SearchPanel.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/takeoff/reports.ts
 msgid "Page {page}"
 msgstr "Seite {page}"
 
@@ -22142,7 +22146,7 @@ msgstr ""
 msgid "An account with this email already exists. Sign in to accept the invitation."
 msgstr ""
 
-#: apps/web/src/connect/authErrors.ts apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/ScopeRevisionsPanel.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/ServerViewArea.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/review/checkerEditDelete.ts apps/web/src/review/serverText.ts
+#: apps/web/src/connect/authErrors.ts apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/ScopeRevisionsPanel.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/ServerViewArea.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/review/checkerEditDelete.ts apps/web/src/review/serverText.ts
 msgid "Could not reach the server. Check your connection and try again."
 msgstr ""
 
@@ -22166,7 +22170,7 @@ msgstr ""
 msgid "Please enter your display name."
 msgstr ""
 
-#: apps/web/src/connect/authErrors.ts apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/ScopeRevisionsPanel.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/review/checkerEditDelete.ts apps/web/src/review/processSettings.ts apps/web/src/review/serverText.ts
+#: apps/web/src/connect/authErrors.ts apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/ScopeRevisionsPanel.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/review/checkerEditDelete.ts apps/web/src/review/processSettings.ts apps/web/src/review/serverText.ts
 msgid "Request failed ({code})."
 msgstr ""
 
@@ -25100,6 +25104,166 @@ msgstr ""
 msgid "Withheld"
 msgstr ""
 
+#: apps/web/src/review/CarryPanel.tsx
+msgid "#{number} {title}"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "A measurement: check the scale of this page as well as its position"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "Checking comment {done} of {total}…"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "Confirm"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "Confirmed"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "Confirmed ({count})"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "From revision {label}"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "It has no shape to place"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "Marked as not here by a person"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "Markup with no text"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "No correct position found: the drawing around it has changed"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "No correct position found: the two sheets could not be lined up"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "No correct position: it would fall off the new page"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "No correct position: this revision has no page for sheet {sheet}"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "No correct position: what it marked is no longer there"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "No open comments from earlier revisions."
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "Not here"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "Not looked for yet"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "Not placed"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "Not placed ({count})"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "Open comments on revision {label}"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "Page for {comment}"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "Place by hand"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "Placed by hand: move it where it belongs, or confirm"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "Sheet {sheet} (page {page})"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "Show original"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "Someone else changed this position. The list has been read again."
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "Suggested position"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "Suggested position: check it closely"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "The other side keeps the position already sent to it."
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "The page it is on was never matched to a sheet"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "The sheets of this revision have not been confirmed yet"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "This revision is not available. You may no longer have access to it."
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "To check"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "To check ({count})"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "You may not place this comment."
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "{action}: {comment}"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "{count, plural, one {# comment could not be checked.} other {# comments could not be checked.}}"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "{count, plural, one {Find # position} other {Find # positions}}"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "{number} {title}"
+msgstr ""
+
 #: apps/web/src/review/CheckerEditDialog.tsx
 msgid "Changes before release"
 msgstr ""
@@ -25638,6 +25802,14 @@ msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
 msgid "Importing markups…"
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "Open comments…"
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "Open comments… ({number}, revision {label})"
 msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
@@ -26602,6 +26774,10 @@ msgstr ""
 
 #: apps/web/src/review/audienceExport.ts
 msgid "PDF register (.pdf)"
+msgstr ""
+
+#: apps/web/src/review/audienceExport.ts
+msgid "{count, plural, one {# open comment not confirmed on this revision is not included.} other {# open comments not confirmed on this revision are not included.}}"
 msgstr ""
 
 #: apps/web/src/review/audienceExport.ts

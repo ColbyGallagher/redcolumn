@@ -344,6 +344,16 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses, R
     return this.inner.forPage(pageIndex);
   }
 
+  /** The markups shown at a position carried from an earlier revision that nobody has confirmed. */
+  suggestedPlacements(): ReadonlySet<string> {
+    return this.inner.suggestedPlacements();
+  }
+
+  /** The markups whose position on this revision is suggested or was not found. */
+  unconfirmedPlacements(): ReadonlySet<string> {
+    return this.inner.unconfirmedPlacements();
+  }
+
   get(id: string): Markup | undefined {
     return this.inner.get(id);
   }
