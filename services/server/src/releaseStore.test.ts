@@ -1223,6 +1223,8 @@ describe('checking & release workflow (Postgres 17)', { skip: !DATABASE_URL ? 'D
     const releasedAcross = async () =>
       (await handle.pool.query(`SELECT version_rev FROM releases WHERE item_id = $1 AND to_lane_id = $2`, [carriedId, laneB])).rows.map((r) => r.version_rev);
     assert.equal((await read(authorCookie)).items[0]?.placement?.state, 'suggested', 'its own side sees it');
+    assert.equal((await read(authorCookie)).items[0]?.placement?.sentAcross, false);
+
     // Not a byte of what the other side reads changes.
     assert.deepEqual(await read(recipientCookie), received);
     assert.equal(await recipientSees(), false);
@@ -1268,6 +1270,10 @@ describe('checking & release workflow (Postgres 17)', { skip: !DATABASE_URL ? 'D
     assert.deepEqual(await releasedAcross(), [2]);
     assert.equal(await recipientSees(), true);
     assert.equal((await read(recipientCookie)).items[0]?.placement?.state, 'confirmed');
+    // The sending side is told the other one has it; the receiving side, which cannot change it, is not.
+    assert.equal((await read(authorCookie)).items[0]?.placement?.sentAcross, true);
+    assert.equal((await read(recipientCookie)).items[0]?.placement?.sentAcross, false);
+
   });
 
   /** A batch row as a server that stopped part-way through it would leave it. */

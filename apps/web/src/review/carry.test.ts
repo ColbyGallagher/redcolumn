@@ -10,6 +10,7 @@ import {
   groupCarryItems,
   isAlreadyPlaced,
   mayMarkNotHere,
+  otherSideKeepsPosition,
   needsScaleCheck,
   notHereOp,
   placeByHandOps,
@@ -251,7 +252,18 @@ test('a suggested or confirmed carried position can be marked as not here, by so
   assert.equal(mayMarkNotHere(item(6, { placement: { ...placed('confirmed'), method: 'original' } })), false);
 });
 
+test('rejecting a position already sent to another side is said to leave it there', () => {
+  const sent = (state: 'suggested' | 'confirmed' | 'not_found') => ({ ...placed(state), sentAcross: true });
+  assert.equal(otherSideKeepsPosition(item(1, { placement: sent('confirmed') })), true);
+  // Still true once it has been marked as not here: placing it elsewhere deletes only this side's.
+  assert.equal(otherSideKeepsPosition(item(2, { placement: sent('not_found') })), true);
+  assert.equal(otherSideKeepsPosition(item(3, { placement: placed('confirmed') })), false);
+  assert.equal(otherSideKeepsPosition(item(4, { placement: sent('confirmed'), canPlace: false })), false);
+  assert.equal(otherSideKeepsPosition(item(5)), false);
+});
+
 test('marking a position as not here records why, against the versions that were seen', () => {
+
   const rejectedItem = item(1, { placement: placed('confirmed') });
   const op = notHereOp({ streamId: STREAM, revisionId: REV2, newId: ids() }, rejectedItem);
   assertValid([op]);

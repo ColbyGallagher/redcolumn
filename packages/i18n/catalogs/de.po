@@ -25217,6 +25217,10 @@ msgid "Suggested position: check it closely"
 msgstr ""
 
 #: apps/web/src/review/CarryPanel.tsx
+msgid "The other side keeps the position already sent to it."
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
 msgid "The page it is on was never matched to a sheet"
 msgstr ""
 

@@ -10,6 +10,7 @@ import {
   mayMarkNotHere,
   needsScaleCheck,
   notHereOp,
+  otherSideKeepsPosition,
   placeByHandOps,
   sendPlacementOps,
   unplacedWhy,
@@ -147,6 +148,10 @@ export function CarryPanel({ target, revisionLabel, getFetch, onShow, onClose }:
       {needsScaleCheck(item.markupType) && className !== 'is-confirmed' && (
         <span className="connect-item-meta">{msg('A measurement: check the scale of this page as well as its position')}</span>
       )}
+      {otherSideKeepsPosition(item) && (
+        <span className="connect-item-meta">{msg('The other side keeps the position already sent to it.')}</span>
+      )}
+
       <span className="review-carry-actions">{actions}</span>
     </li>
   );

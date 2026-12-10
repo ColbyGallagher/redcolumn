@@ -48,6 +48,8 @@ export interface CarryPlacement {
   /** The versions an operation changing it is based on. */
   geometryVersion: number;
   stateVersion: number;
+  /** Whether a release has already taken it to another lane. Told only to someone who may change it. */
+  sentAcross: boolean;
 }
 
 export interface CarryItem {
@@ -91,6 +93,8 @@ export interface CarryBuildInput {
   issueLinks: readonly { issueId: string; markupId: string }[];
   /** Each issue's status in the reader's lane. */
   laneStatuses: ReadonlyMap<string, string>;
+  /** The placements the reader's lane has released to another, and not withdrawn. */
+  sentPlacementIds?: ReadonlySet<string>;
 }
 
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
@@ -164,6 +168,10 @@ export function buildCarryList(input: CarryBuildInput): CarryList | null {
     }
 
     const content = record.content as unknown as Record<string, unknown>;
+    const canPlace =
+      input.role !== 'viewer' &&
+      originLaneId === input.laneId &&
+      (record.owner.userId === input.userId || input.role === 'project_admin');
     items.push({
       markupId: record.id,
       markupType: record.type,
@@ -192,12 +200,10 @@ export function buildCarryList(input: CarryBuildInput): CarryList | null {
             geometry: here.geometry,
             geometryVersion: here.versions.geometry?.v ?? 0,
             stateVersion: here.versions.state?.v ?? 0,
+            sentAcross: canPlace && !!input.sentPlacementIds?.has(here.id),
           }
         : null,
-      canPlace:
-        input.role !== 'viewer' &&
-        originLaneId === input.laneId &&
-        (record.owner.userId === input.userId || input.role === 'project_admin'),
+      canPlace,
     });
   }
   items.sort(
@@ -255,6 +261,19 @@ export async function readCarryList(
         )
         .execute();
 
+      // Read before dropping to the reader's role, and only what their own lane sent out.
+      const sent = await trx
+        .selectFrom('releases')
+        .innerJoin('placements', 'placements.id', 'releases.item_id')
+        .select('releases.item_id as id')
+        .where('releases.item_kind', '=', 'placement')
+        .where('releases.from_lane_id', '=', access.laneId)
+        .where('releases.to_lane_id', '!=', access.laneId)
+        .where('releases.withdrawn_at', 'is', null)
+        .where('placements.stream_id', '=', params.documentId)
+        .where('placements.revision_id', '=', params.revisionId)
+        .execute();
+
       // Review content is read as the person asking, so walls and drafts hold.
       await readAsUser(trx, userId);
       const markups = await trx
@@ -305,6 +324,8 @@ export async function readCarryList(
         issues: issues.map((i) => ({ ...(i.record_json as Issue), id: i.id, number: i.number })),
         issueLinks: links.map((l) => ({ issueId: l.issue_id, markupId: l.markup_id })),
         laneStatuses: new Map(lanes.map((l) => [l.issue_id, l.status])),
+        sentPlacementIds: new Set(sent.map((s) => s.id)),
+
       });
     });
 }

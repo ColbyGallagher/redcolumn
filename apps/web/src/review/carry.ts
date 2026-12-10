@@ -29,6 +29,8 @@ export interface CarryItem {
     geometry: MarkupGeometry;
     geometryVersion: number;
     stateVersion: number;
+    /** Whether a release has already taken it to another lane. */
+    sentAcross?: boolean;
   } | null;
   canPlace: boolean;
 }
@@ -198,7 +200,14 @@ export function confirmOp(ctx: OpContext, item: CarryItem): Operation {
 export const mayMarkNotHere = (item: CarryItem): boolean =>
   item.canPlace && !!item.placement && item.placement.state !== 'not_found' && item.placement.method !== 'original';
 
-/** Rejects a position: the comment goes back to the list of those not placed, saying a person put it there. */
+/**
+ * Whether another side still has the position a person can reject or replace here. Rejecting it, or
+ * deleting it, changes nothing on that side: nothing takes back what was released.
+ */
+export const otherSideKeepsPosition = (item: CarryItem): boolean => item.canPlace && !!item.placement?.sentAcross;
+
+/** Rejects a position: the comment goes back
+ to the list of those not placed, saying a person put it there. */
 export function notHereOp(ctx: OpContext, item: CarryItem): Operation {
   const placement = item.placement!;
   return envelope(
