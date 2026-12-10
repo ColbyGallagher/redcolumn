@@ -43,6 +43,7 @@ import { registerProjectRoutes } from './projectRoutes.ts';
 import { registerReleaseRoutes } from './releaseRoutes.ts';
 import { registerReleaseJobs } from './releaseStore.ts';
 import { registerReviewRoutes } from './reviewRoutes.ts';
+import { registerScopeRevisionRoutes } from './scopeRevisionRoutes.ts';
 import { registerSheetMatchRoutes } from './sheetMatchRoutes.ts';
 import { ReviewStore } from './reviewStore.ts';
 import { createSmtpTransport, type EmailTransport } from './smtpMailer.ts';
@@ -531,6 +532,7 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
     registerNotificationRoutes(auth, { db, config });
     registerDocumentRoutes(auth, { config, db, blobStore, pipeline });
     registerSheetMatchRoutes(auth, { config, db });
+    registerScopeRevisionRoutes(auth, { config, db, broadcaster });
   });
 
   if (config.webDistDir) {

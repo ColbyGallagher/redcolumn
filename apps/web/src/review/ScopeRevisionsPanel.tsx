@@ -1,0 +1,162 @@
+import { msg } from '@nb/i18n';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ServerClientError } from '../connect/client';
+import type { FetchLike } from './documentsApi';
+import { addScopeRevision, awaitsProcessing, getScopeRevisions, newerRevisions, type NewerRevision, type ScopeRevisionsView } from './scopeRevisions';
+import './review.css';
+
+export interface ScopeRevisionsPanelProps {
+  projectId: string;
+  scopeId: string;
+  /** False for a session that is locked or closed, which takes no new revisions. */
+  open: boolean;
+  /** The signed-in person's `fetch`, asked for when a call is made. */
+  getFetch: () => FetchLike;
+  offline: boolean;
+  /** Changes when the project's documents may have, so they are read again. */
+  changes: string;
+}
+
+/** How often the list is read again while the server is still reading a PDF. */
+const PROCESSING_POLL_MS = 1500;
+
+function describeError(err: unknown): string {
+  if (err instanceof ServerClientError) {
+    switch (err.code) {
+      case 'unauthenticated':
+        return msg('Your session has expired. Please sign in again.');
+      case 'forbidden':
+        return msg('Only a project admin can add a revision.');
+      case 'session_not_open':
+        return msg('This session is locked or closed, so no revision can be added.');
+      case 'sheets_not_confirmed':
+        return msg('Confirm the sheets of this revision before adding it.');
+      case 'revision_not_ready':
+        return msg('The server has not finished reading this PDF.');
+      case 'revision_not_newer':
+        return msg('A newer revision has already been added.');
+      case 'not_found':
+      case 'revision_not_found':
+        return msg('This revision is not available. You may no longer have access.');
+      default:
+        return msg('Request failed ({code}).', { code: err.code });
+    }
+  }
+  return msg('Could not reach the server. Check your connection and try again.');
+}
+
+/**
+ * The newer revisions a review or session does not include, with the action that adds one. It
+ * shows nothing when there are none, or to someone who is not in the review or session.
+ */
+export function ScopeRevisionsPanel({ projectId, scopeId, open, getFetch, offline, changes }: ScopeRevisionsPanelProps) {
+  const [view, setView] = useState<ScopeRevisionsView | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [adding, setAdding] = useState<string | null>(null);
+  /** The newest read asked for: an earlier one that answers late is dropped. */
+  const reading = useRef(0);
+  // Held in a ref: the parent's renders must not start another read.
+  const fetchRef = useRef(getFetch);
+  fetchRef.current = getFetch;
+
+  const load = useCallback(async () => {
+    const read = ++reading.current;
+    try {
+      const next = await getScopeRevisions(projectId, scopeId, fetchRef.current());
+      if (read === reading.current) setView(next);
+    } catch (err) {
+      // Not theirs to see, so nothing is shown. Any other failure leaves what was read before.
+      if (read === reading.current && err instanceof ServerClientError && err.status === 404) setView(null);
+    }
+  }, [projectId, scopeId]);
+
+  useEffect(() => {
+    void load();
+    return () => {
+      reading.current += 1;
+    };
+  }, [load, changes]);
+
+  useEffect(() => {
+    if (!view || !awaitsProcessing(view)) return;
+    const timer = setTimeout(() => void load(), PROCESSING_POLL_MS);
+    return () => clearTimeout(timer);
+  }, [view, load]);
+
+  const add = async (revisionId: string) => {
+    setAdding(revisionId);
+    setError(null);
+    try {
+      await addScopeRevision(projectId, scopeId, revisionId, fetchRef.current());
+    } catch (err) {
+      setError(describeError(err));
+    }
+    await load();
+    setAdding(null);
+  };
+
+  const notices = view ? newerRevisions(view) : [];
+  if (!view || (!notices.length && !error)) return null;
+  const session = view.kind === 'session';
+
+  const addLabel = ({ revision }: NewerRevision) =>
+    session
+      ? msg('Add revision {label} to this session', { label: revision.label })
+      : msg('Add revision {label} to this review', { label: revision.label });
+  // The button's accessible name also says which document, since several may have a revision 2.
+  const addName = ({ revision, documentNumber }: NewerRevision) =>
+    session
+      ? msg('Add revision {label} to this session ({number})', { label: revision.label, number: documentNumber })
+      : msg('Add revision {label} to this review ({number})', { label: revision.label, number: documentNumber });
+
+  return (
+    <div className="scope-revisions">
+      {error && (
+        <div className="connect-error" role="alert">
+          {error}
+        </div>
+      )}
+      {notices.length > 0 && (
+        <ul aria-label={msg('Newer revisions')}>
+          {notices.map((notice) => (
+            <li key={notice.revision.id} className="scope-revision-notice">
+              <span>
+                <strong>
+                  {msg('Newer revision available: {number}, revision {label}', {
+                    number: notice.documentNumber,
+                    label: notice.revision.label,
+                  })}
+                </strong>
+                {notice.currentLabel !== null && (
+                  <span className="connect-item-meta">
+                    {session
+                      ? msg('This session is still on revision {label}.', { label: notice.currentLabel })
+                      : msg('This review is still on revision {label}.', { label: notice.currentLabel })}
+                  </span>
+                )}
+                {notice.revision.blocker === 'sheets_not_confirmed' && (
+                  <span className="connect-item-meta">{msg('Confirm the sheets of this revision before adding it.')}</span>
+                )}
+                {notice.revision.blocker === 'revision_not_ready' && (
+                  <span className="connect-item-meta">{msg('The server is reading the PDF…')}</span>
+                )}
+                {!view.canAdd && open && <span className="connect-item-meta">{msg('A project admin can add it.')}</span>}
+              </span>
+              {view.canAdd && notice.revision.blocker === null && (
+                <button
+                  type="button"
+                  className="btn small"
+                  disabled={offline || adding !== null}
+                  aria-label={addName(notice)}
+                  onClick={() => void add(notice.revision.id)}
+                >
+                  {addLabel(notice)}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

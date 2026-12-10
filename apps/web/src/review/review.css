@@ -413,8 +413,28 @@
 
 .server-sessions li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+
+/* A session's newer revisions, on their own lines under its name. */
+.scope-revisions {
+  flex-basis: 100%;
+}
+
+.server-sessions .scope-revision-notice {
+  justify-content: space-between;
+  margin-block-start: 4px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.scope-revision-notice > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .review-revisions {

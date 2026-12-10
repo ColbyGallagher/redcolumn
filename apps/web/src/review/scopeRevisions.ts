@@ -1,0 +1,65 @@
+import { defaultFetch, getJson, responseError, type FetchLike } from './documentsApi.ts';
+
+/** The revisions a review or session includes, and adding a newer one to it. */
+
+export interface ScopeRevisionsView {
+  scopeId: string;
+  kind: 'review' | 'session';
+  /** Whether the reader may add a revision now. */
+  canAdd: boolean;
+  documents: {
+    id: string;
+    number: string;
+    title: string;
+    /** Oldest first. */
+    included: { id: string; label: string }[];
+    /** Made after the newest included one, and not part of the review or session. */
+    newer: { id: string; label: string; blocker: 'revision_not_ready' | 'sheets_not_confirmed' | null }[];
+  }[];
+}
+
+export interface NewerRevision {
+  documentId: string;
+  documentNumber: string;
+  /** The label of the newest revision of the document the review or session does include. */
+  currentLabel: string | null;
+  revision: ScopeRevisionsView['documents'][number]['newer'][number];
+}
+
+/** One entry for each revision there is a notice about, in the documents' order. */
+export function newerRevisions(view: ScopeRevisionsView): NewerRevision[] {
+  return view.documents.flatMap((document) =>
+    document.newer.map((revision) => ({
+      documentId: document.id,
+      documentNumber: document.number,
+      currentLabel: document.included.at(-1)?.label ?? null,
+      revision,
+    })),
+  );
+}
+
+/** Whether the server is still reading one of the newer revisions, so the list is worth reading again. */
+export const awaitsProcessing = (view: ScopeRevisionsView): boolean =>
+  view.documents.some((d) => d.newer.some((r) => r.blocker === 'revision_not_ready'));
+
+const path = (projectId: string, scopeId: string) =>
+  `/api/projects/${encodeURIComponent(projectId)}/scopes/${encodeURIComponent(scopeId)}/revisions`;
+
+export function getScopeRevisions(projectId: string, scopeId: string, fetchImpl?: FetchLike): Promise<ScopeRevisionsView> {
+  return getJson<ScopeRevisionsView>(path(projectId, scopeId), fetchImpl);
+}
+
+export async function addScopeRevision(
+  projectId: string,
+  scopeId: string,
+  revisionId: string,
+  fetchImpl: FetchLike = defaultFetch,
+): Promise<void> {
+  const res = await fetchImpl(path(projectId, scopeId), {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ revisionId }),
+  });
+  if (!res.ok) throw await responseError(res);
+}

@@ -25,6 +25,8 @@ export interface ProjectDocumentsPanelProps {
   /** Currently open local documents that can be imported with their live markups. */
   openLocalDocuments?: readonly OpenLocalDocument[];
   onOpenRevision: (target: RevisionTarget) => Promise<void> | void;
+  /** Called after a revision's sheets are confirmed here. */
+  onSheetsConfirmed?: () => void;
 }
 
 /** How often the list is read again while the server is still reading a PDF. */
@@ -174,6 +176,7 @@ export function ProjectDocumentsPanel({
   tabbedFileIds,
   openLocalDocuments = [],
   onOpenRevision,
+  onSheetsConfirmed,
 }: ProjectDocumentsPanelProps) {
   const { refreshes, uploads, uploaded, opening, offline } = useServerWorkspace(workspace);
   const upload = uploads[project.id];
@@ -596,7 +599,10 @@ export function ProjectDocumentsPanel({
                           <SheetMatchPanel
                             target={target}
                             getFetch={() => workspace.authenticatedFetch()}
-                            onConfirmed={() => void load()}
+                            onConfirmed={() => {
+                              void load();
+                              onSheetsConfirmed?.();
+                            }}
                             onClose={() => setMatching(null)}
                           />
                         </li>
