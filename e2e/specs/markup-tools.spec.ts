@@ -94,6 +94,24 @@ test.describe('markup tools', () => {
     expectPoints(m!.points, [A, C]);
   });
 
+  test('dimension and length: arrow type and size are on the toolbar', async ({ app }) => {
+    const type = app.page.getByRole('combobox', { name: 'Arrowheads' });
+    const size = app.page.locator('input[aria-label="Arrow size"]');
+    await app.tool('length');
+    await expect(type).toBeVisible();
+    await expect(size).toBeVisible();
+
+    await app.tool('dimension');
+    await type.click();
+    await app.page.getByRole('option', { name: 'Open arrow' }).click();
+    await size.fill('200');
+    await size.press('Enter');
+    await app.drag(A, C);
+    await app.page.keyboard.type('x');
+    await app.page.keyboard.press('Enter');
+    await expect.poll(async () => (await app.raw())[0]?.style).toMatchObject({ startCap: 'openArrow', endCap: 'openArrow', capScale: 2 });
+  });
+
   test('pen: keeps every point of the stroke', async ({ app }) => {
     await app.tool('pen');
     const path: Pt[] = Array.from({ length: 11 }, (_, i) => [300 + i * 20, 450 + (i % 2) * 10] as Pt);
