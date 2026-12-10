@@ -306,6 +306,9 @@ export interface RevisionsTable {
   issued_by: string | null;
   issued_at: Date | null;
   created_at: Generated<Date>;
+  /** The revision this one's file was made from, for a derived revision. */
+  derived_from_revision_id: Generated<string | null>;
+  derived_summary: Generated<string | null>;
 }
 
 export interface DocumentUploadsTable {
@@ -328,6 +331,9 @@ export interface DocumentUploadsTable {
   error_message: string | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
+  /** Set when the upload is a derived revision. */
+  derived_from_revision_id: Generated<string | null>;
+  derived_summary: Generated<string | null>;
 }
 
 export interface SheetsTable {
