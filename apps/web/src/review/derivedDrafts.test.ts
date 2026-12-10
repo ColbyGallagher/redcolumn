@@ -4,6 +4,8 @@ import type { Markup } from '@nb/markup';
 import {
   fileOwnMarkups,
   isDerivedDraftId,
+  issueAttemptFor,
+  issueFile,
   leftOutOfIssue,
   newDraftId,
   readDraft,
@@ -84,4 +86,18 @@ test('the suggested note lists each step once, oldest first, within the limit', 
   assert.equal(suggestSummary([]), '');
   const long = 'x'.repeat(300);
   assert.equal(suggestSummary([{ label: 'y'.repeat(300) }, { label: long }]), long);
+});
+
+test('trying again sends the very same file, and a changed draft builds a new one', async () => {
+  let builds = 0;
+  // Writing a PDF stamps the time, so two builds of one draft need not be the same bytes.
+  const build = async () => new File([`build ${++builds}`], 'S-200.pdf');
+  const first = issueAttemptFor(null, 'B, as it is');
+  assert.equal(await (await issueFile(first, build)).text(), 'build 1');
+  const again = issueAttemptFor(first, 'B, as it is');
+  assert.equal(again, first);
+  assert.equal(await (await issueFile(again, build)).text(), 'build 1');
+  const changed = issueAttemptFor(again, 'B, changed since');
+  assert.deepEqual(changed.upload, {});
+  assert.equal(await (await issueFile(changed, build)).text(), 'build 2');
 });

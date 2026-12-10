@@ -1,11 +1,11 @@
 import { msg } from '@nb/i18n';
 import { ServerClientError } from '../connect/client';
 import { listFiles, readFile, saveFile, type StoredFile } from '../storage/fileStore';
-import { newDraftId, unissuedDraftsOf, writeDraft, type DerivedDraft } from './derivedDrafts';
+import { issueFile, newDraftId, unissuedDraftsOf, writeDraft, type DerivedDraft, type IssueAttempt } from './derivedDrafts';
 import { derivedFileBytes, type DraftContents } from './derivedFile';
 import { getOpenInfo, getRevisionFile, type RevisionTarget } from './documentsApi';
 import { serverWorkspace } from './serverWorkspace';
-import { readSheetsOfFile, sha256Hex, uploadPdf, type UploadAttempt } from './upload';
+import { readSheetsOfFile, sha256Hex, uploadPdf } from './upload';
 
 /** Making a working copy of a server revision, and issuing it as a new revision. */
 
@@ -42,18 +42,21 @@ export interface IssueRequest {
   label: string;
   summary: string;
   /** Kept between tries, so a dropped upload carries on. */
-  attempt: UploadAttempt;
+  attempt: IssueAttempt;
   onProgress?: (sentBytes: number, totalBytes: number) => void;
 }
 
 /** Uploads the working copy as a new revision of its document, saying which revision it came from. */
 export async function issueWorkingCopy(draft: DerivedDraft, file: StoredFile, contents: DraftContents, request: IssueRequest): Promise<void> {
-  const fallbackFont: NonNullable<Parameters<typeof derivedFileBytes>[2]>['fallbackFont'] = async (doc, name, text) =>
-    (await import('../documents/archiveFonts')).embedFontForText(doc, name, text);
-  const bytes = await derivedFileBytes(await readFile(file.hash), contents, { fallbackFont });
-  const name = `${draft.documentNumber.replace(/[/\\\0]/g, '-').slice(0, 200)}.pdf`;
-  await uploadPdf(draft.projectId, new File([bytes as Uint8Array<ArrayBuffer>], name, { type: 'application/pdf' }), {
-    attempt: request.attempt,
+  const upload = await issueFile(request.attempt, async () => {
+    const fallbackFont: NonNullable<Parameters<typeof derivedFileBytes>[2]>['fallbackFont'] = async (doc, name, text) =>
+      (await import('../documents/archiveFonts')).embedFontForText(doc, name, text);
+    const bytes = await derivedFileBytes(await readFile(file.hash), contents, { fallbackFont });
+    const name = `${draft.documentNumber.replace(/[/\\0]/g, '-').slice(0, 200)}.pdf`;
+    return new File([bytes as Uint8Array<ArrayBuffer>], name, { type: 'application/pdf' });
+  });
+  await uploadPdf(draft.projectId, upload, {
+    attempt: request.attempt.upload,
     revision: {
       documentId: draft.documentId,
       revisionLabel: request.label,

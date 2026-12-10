@@ -1,4 +1,5 @@
 import type { Markup } from '@nb/markup';
+import type { UploadAttempt } from './upload';
 
 /*
  * A derived revision starts as a working copy: the revision's PDF kept in this device's library as
@@ -113,4 +114,19 @@ export function suggestSummary(history: readonly { label: string }[]): string {
     out = next;
   }
   return out;
+}
+
+/** One go at issuing a working copy, kept so that a dropped upload carries on. */
+export interface IssueAttempt {
+  /** What is being sent. Anything else is another attempt. */
+  of: string;
+  upload: UploadAttempt;
+  file?: File;
+}
+
+export const issueAttemptFor = (kept: IssueAttempt | null, of: string): IssueAttempt => (kept?.of === of ? kept : { of, upload: {} });
+
+/** The attempt's file, built once: the server finishes an upload only with the bytes it began with. */
+export async function issueFile(attempt: IssueAttempt, build: () => Promise<File>): Promise<File> {
+  return (attempt.file ??= await build());
 }

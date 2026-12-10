@@ -2,12 +2,11 @@ import { msg } from '@nb/i18n';
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { ServerClientError } from '../connect/client';
 import { removeFile, type StoredFile } from '../storage/fileStore';
-import { leftOutOfIssue, MAX_SUMMARY_LENGTH, readDraft, suggestSummary, writeDraft, type DerivedDraft } from './derivedDrafts';
+import { issueAttemptFor, leftOutOfIssue, MAX_SUMMARY_LENGTH, readDraft, suggestSummary, writeDraft, type DerivedDraft, type IssueAttempt } from './derivedDrafts';
 import type { DraftContents } from './derivedFile';
 import { listDocuments } from './documentsApi';
 import { serverWorkspace } from './serverWorkspace';
 import { nextRevisionLabel } from './sheetMatch';
-import type { UploadAttempt } from './upload';
 import { useServerWorkspace } from './useServerWorkspace';
 import './review.css';
 
@@ -45,7 +44,7 @@ export function DerivedDraftBar({ file, store, onClose }: DerivedDraftBarProps) 
   const [sent, setSent] = useState<{ sent: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** An upload to carry on with, for as long as what it was sending is unchanged. */
-  const attempt = useRef<{ of: string; upload: UploadAttempt }>({ of: '', upload: {} });
+  const attempt = useRef<IssueAttempt | null>(null);
 
   if (!draft) return null;
   const theirs = serverWorkspace.userId === draft.userId && serverWorkspace.origin === draft.origin;
@@ -71,7 +70,7 @@ export function DerivedDraftBar({ file, store, onClose }: DerivedDraftBarProps) 
     const summary = form.summary.trim();
     // A change to anything sent starts a new upload rather than finishing the old one.
     const of = JSON.stringify([file.hash, label, summary, store.all()]);
-    if (attempt.current.of !== of) attempt.current = { of, upload: {} };
+    attempt.current = issueAttemptFor(attempt.current, of);
     setError(null);
     setSent({ sent: 0, total: file.size });
     try {
@@ -79,7 +78,7 @@ export function DerivedDraftBar({ file, store, onClose }: DerivedDraftBarProps) 
       await issueWorkingCopy(draft, file, store, {
         label,
         summary,
-        attempt: attempt.current.upload,
+        attempt: attempt.current,
         onProgress: (done, total) => setSent({ sent: done, total }),
       });
       const issued = { ...draft, issuedLabel: label };
@@ -98,6 +97,9 @@ export function DerivedDraftBar({ file, store, onClose }: DerivedDraftBarProps) 
     onClose();
     writeDraft(file.id, null);
     await removeFile(file);
+    // The id is never used again, so its markups would only be left behind. This waits for the
+    // closing tab to let go of them.
+    indexedDB.deleteDatabase(`nb-markups-${file.id}`);
   };
 
   return (
