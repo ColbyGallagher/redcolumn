@@ -28,6 +28,8 @@ export interface DerivedDraft {
   sourceLabel: string;
   /** The label it was issued under, once it has been. */
   issuedLabel?: string;
+  /** Changed while it was being sent, so the copy holds work the revision does not. */
+  changedSinceIssue?: boolean;
 }
 
 type KeyValue = Pick<Storage, 'getItem' | 'setItem'>;

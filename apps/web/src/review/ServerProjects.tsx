@@ -7,6 +7,7 @@ import { CreateProjectForm } from './CreateProjectForm';
 import { OfflineNotice } from './OfflineNotice';
 import { projectRoleLabel } from './ProjectMembersPanel';
 import { describeListError, NO_UNSENT_WORK, signOutAllowed, type UnsentWork } from './serverText';
+import { isIssuingFor } from './issuingDrafts';
 import { settleDraftsBeforeSignOut } from './signOutDrafts';
 import { OVERVIEW, projectView, viewKey } from './serverViews';
 import { serverWorkspace, type ServerWorkspace } from './serverWorkspace';
@@ -55,7 +56,8 @@ export function ServerProjects({ config, workspace = serverWorkspace, unsentChan
 
   const signOut = async () => {
     if (!user) return;
-    const upload = Object.values(workspace.getSnapshot().uploads).some((u) => u.busy);
+    const upload =
+      Object.values(workspace.getSnapshot().uploads).some((u) => u.busy) || isIssuingFor({ origin: workspace.origin, userId: user.id });
     if (!signOutAllowed({ ...NO_UNSENT_WORK, ...unsentChanges?.(), upload }, user.name, (question) => confirm(question))) return;
     if (!(await settleDraftsBeforeSignOut(workspace))) return;
     setSigningOut(true);

@@ -1,10 +1,11 @@
 import { msg } from '@nb/i18n';
-import { useEffect, useReducer, useRef, useState } from 'react';
+import { useEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { ServerClientError } from '../connect/client';
-import type { StoredFile } from '../storage/fileStore';
+import { listFiles, type StoredFile } from '../storage/fileStore';
 import { deleteWorkingCopy } from './deleteWorkingCopy';
-import { issueAttemptFor, issueKey, leftOutOfIssue, MAX_SUMMARY_LENGTH, readDraft, suggestSummary, writeDraft, type DerivedDraft, type DraftContents, type IssueAttempt } from './derivedDrafts';
+import { issueAttemptFor, issueKey, leftOutOfIssue, MAX_SUMMARY_LENGTH, readDraft, suggestSummary, writeDraft, type DerivedDraft, type IssueAttempt } from './derivedDrafts';
 import { listDocuments } from './documentsApi';
+import { draftSnapshot, isIssuing, onIssuingChanged, startIssuing, tidyIssuedCopy, watchIssuing, type IssuingStore } from './issuingDrafts';
 import { serverWorkspace } from './serverWorkspace';
 import { nextRevisionLabel } from './sheetMatch';
 import { useServerWorkspace } from './useServerWorkspace';
@@ -13,11 +14,8 @@ import './review.css';
 export interface DerivedDraftBarProps {
   /** The working copy in front. Mount with `key={file.id}`. */
   file: StoredFile;
-  store: DraftContents & {
-    subscribe(listener: () => void): () => void;
-    undoHistory(): { label: string }[];
-  };
-  /** Says that the revision was issued, once the working copy and this bar are gone. */
+  store: IssuingStore & { subscribe(listener: () => void): () => void };
+  /** Says that the revision was issued, which outlasts this bar and the working copy. */
   onIssued: (message: string) => void;
 }
 
@@ -47,11 +45,17 @@ export function DerivedDraftBar({ file, store, onIssued }: DerivedDraftBarProps)
   const [error, setError] = useState<string | null>(null);
   /** An upload to carry on with, for as long as what it was sending is unchanged. */
   const attempt = useRef<IssueAttempt | null>(null);
+  // Also true of an upload begun by an earlier bar for this working copy.
+  const issuing = useSyncExternalStore(onIssuingChanged, () => isIssuing(file.id));
+  useEffect(() => watchIssuing(file.id, store), [file.id, store]);
+  useEffect(() => {
+    if (!issuing) setDraft(readDraft(file.id));
+  }, [file.id, issuing]);
 
   if (!draft) return null;
   const theirs = serverWorkspace.userId === draft.userId && serverWorkspace.origin === draft.origin;
   const leftOut = leftOutOfIssue(store.all(), store.importedAnnotations(), store.importedSpaces());
-  const busy = sent !== null;
+  const busy = sent !== null || issuing;
 
   const startIssue = async () => {
     setError(null);
@@ -67,7 +71,7 @@ export function DerivedDraftBar({ file, store, onIssued }: DerivedDraftBarProps)
   };
 
   const issue = async () => {
-    if (!form) return;
+    if (!form || isIssuing(file.id)) return;
     const label = form.label.trim();
     const summary = form.summary.trim();
     // A change to anything sent starts a new upload rather than finishing the old one.
@@ -75,6 +79,8 @@ export function DerivedDraftBar({ file, store, onIssued }: DerivedDraftBarProps)
     attempt.current = issueAttemptFor(attempt.current, of);
     setError(null);
     setSent({ sent: 0, total: file.size });
+    const asSent = draftSnapshot(file.hash, store);
+    const run = startIssuing(file.id, draft, store);
     try {
       const { issueWorkingCopy } = await import('./derivedWorkingCopy');
       await issueWorkingCopy(draft, file, store, {
@@ -83,37 +89,56 @@ export function DerivedDraftBar({ file, store, onIssued }: DerivedDraftBarProps)
         attempt: attempt.current,
         onProgress: (done, total) => setSent({ sent: done, total }),
       });
-      const issued = { ...draft, issuedLabel: label };
+      const issued: DerivedDraft = { ...draft, issuedLabel: label };
       writeDraft(file.id, issued);
       setDraft(issued);
       setForm(null);
-      // The revision is on the server now, so the copy here goes. Should that fail, the bar stays
-      // and offers it again.
-      try {
-        await deleteWorkingCopy(file.id, file);
-        onIssued(msg('Issued as revision {label} of {number}. The working copy was deleted from this device.', { label, number: draft.documentNumber }));
+      // The revision is on the server now, so the copy here goes, unless it was changed meanwhile.
+      const copy = await tidyIssuedCopy(
+        asSent,
+        async () => draftSnapshot((await listFiles()).find((f) => f.id === file.id)?.hash ?? null, run.store()),
+        () => deleteWorkingCopy(file.id),
+      );
+      const of = { label, number: draft.documentNumber };
+      if (copy === 'deleted') {
+        onIssued(msg('Issued as revision {label} of {number}. The working copy was deleted from this device.', of));
         serverWorkspace.showView({ kind: 'project', projectId: draft.projectId });
-      } catch (err) {
-        console.warn('Could not delete the issued working copy:', err);
+      } else if (copy === 'changed') {
+        const kept: DerivedDraft = { ...issued, changedSinceIssue: true };
+        writeDraft(file.id, kept);
+        setDraft(kept);
+        onIssued(msg('Issued as revision {label} of {number}. Changes made while it was being sent are not part of it, so the working copy was kept.', of));
+      } else {
+        onIssued(msg('Issued as revision {label} of {number}. The working copy could not be deleted from this device.', of));
       }
     } catch (err) {
       setError(describeIssueError(err));
     } finally {
       setSent(null);
+      run.done();
     }
   };
 
   const discard = async () => {
-    if (!draft.issuedLabel && !confirm(msg('Discard this draft? Your changes to it are deleted from this device. The revision on the server is not affected.'))) return;
-    await deleteWorkingCopy(file.id, file);
+    if (draft.changedSinceIssue) {
+      if (!confirm(msg('Delete this copy? The changes that were not issued are deleted with it.'))) return;
+    } else if (!draft.issuedLabel && !confirm(msg('Discard this draft? Your changes to it are deleted from this device. The revision on the server is not affected.'))) return;
+    setError(null);
+    try {
+      await deleteWorkingCopy(file.id);
+    } catch (err) {
+      setError(msg('Could not delete this copy: {value}', { value: err instanceof Error ? err.message : String(err) }));
+    }
   };
 
   return (
     <section className="derived-draft-bar" aria-label={msg('Derived revision draft')}>
       <strong role="status">
-        {draft.issuedLabel
-          ? msg('Issued as revision {label} of {number}. This copy on your device is no longer needed.', { label: draft.issuedLabel, number: draft.documentNumber })
-          : msg('Unissued draft of revision {label} of {number}', { label: draft.sourceLabel, number: draft.documentNumber })}
+        {!draft.issuedLabel
+          ? msg('Unissued draft of revision {label} of {number}', { label: draft.sourceLabel, number: draft.documentNumber })
+          : draft.changedSinceIssue
+            ? msg('Issued as revision {label} of {number}. Your later changes are not part of it, so this copy was kept.', { label: draft.issuedLabel, number: draft.documentNumber })
+            : msg('Issued as revision {label} of {number}. This copy on your device is no longer needed.', { label: draft.issuedLabel, number: draft.documentNumber })}
       </strong>
       {!draft.issuedLabel && !form && <span>{msg('Your changes are only on this device until you issue them.')}</span>}
       {!draft.issuedLabel && !theirs && <span>{msg('Sign in as the person who made this draft to issue it.')}</span>}
@@ -142,7 +167,11 @@ export function DerivedDraftBar({ file, store, onIssued }: DerivedDraftBarProps)
         </div>
       )}
 
-      {sent && <progress max={sent.total} value={sent.sent} aria-label={msg('Issuing the revision')} />}
+      {sent ? (
+        <progress max={sent.total} value={sent.sent} aria-label={msg('Issuing the revision')} />
+      ) : (
+        issuing && <progress aria-label={msg('Issuing the revision')} />
+      )}
       {error && (
         <div className="connect-error" role="alert">
           {error}
@@ -151,7 +180,7 @@ export function DerivedDraftBar({ file, store, onIssued }: DerivedDraftBarProps)
 
       <div className="connect-actions">
         {!draft.issuedLabel && !form && (
-          <button type="button" className="btn small primary" disabled={!theirs} onClick={() => void startIssue()}>
+          <button type="button" className="btn small primary" disabled={busy || !theirs} onClick={() => void startIssue()}>
             {msg('Issue as a new revision…')}
           </button>
         )}
@@ -171,7 +200,7 @@ export function DerivedDraftBar({ file, store, onIssued }: DerivedDraftBarProps)
           </button>
         )}
         {!form && (
-          <button type="button" className="btn small" onClick={() => void discard()}>
+          <button type="button" className="btn small" disabled={busy} onClick={() => void discard()}>
             {draft.issuedLabel ? msg('Delete this copy') : msg('Discard draft')}
           </button>
         )}

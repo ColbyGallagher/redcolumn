@@ -2,6 +2,7 @@ import { msg } from '@nb/i18n';
 import { listFiles } from '../storage/fileStore';
 import { deleteWorkingCopy } from './deleteWorkingCopy';
 import { unissuedDraftsOfPerson } from './derivedDrafts';
+import { notBeingIssued } from './issuingDrafts';
 import { settleDrafts, type DraftChoice } from './settleDrafts';
 import type { ServerWorkspace } from './serverWorkspace';
 
@@ -50,7 +51,8 @@ export async function settleDraftsBeforeSignOut(workspace: ServerWorkspace): Pro
   // A note can outlast its file, when the file was removed from the library.
   const kept = new Set((await listFiles()).map((f) => f.id));
   return settleDrafts(
-    noted.filter((id) => kept.has(id)),
+    // One being sent is not offered: discarding it would pull the file from under its upload.
+    notBeingIssued(noted.filter((id) => kept.has(id))),
     (count) => askAboutDrafts(count, user.name),
     deleteWorkingCopy,
   );
