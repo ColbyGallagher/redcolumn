@@ -840,7 +840,7 @@ test('only a person moving or reshaping a carried position confirms it', async (
   first.add(makeShape('slab', 'volume', [[0, 0], [100, 0], [100, 100]], { depth: 1 }));
   first.add(makeMarkup('note', { type: 'text', text: 'Short' }));
   first.add(makeMarkup('box', { points: [[200, 200], [260, 240]] }));
-  first.add(makeShape('link', 'connector', [[260, 220], [400, 220]], { connect: { from: { id: 'box', side: 'e' } } }));
+  first.add(makeShape('link', 'connector', [[260, 220], [400, 220]], { connect: { from: { id: 'box', side: 'right' } } }));
   for (const id of ['slab', 'note', 'box', 'link']) {
     const { geometry } = Object.values(server.state.placements).find((p) => p.markupId === id)!;
     transport.send([
