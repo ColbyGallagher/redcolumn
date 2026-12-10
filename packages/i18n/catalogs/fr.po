@@ -25261,6 +25261,10 @@ msgid "The sheets of this revision have not been confirmed yet"
 msgstr ""
 
 #: apps/web/src/review/CarryPanel.tsx
+msgid "This review or comment is locked, so positions cannot be changed."
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
 msgid "This revision is not available. You may no longer have access to it."
 msgstr ""
 

@@ -84,6 +84,7 @@ const pageName = (page: Pick<CarryPage, 'pageIndex' | 'sheetNumber'>) =>
 function describeError(err: unknown): string {
   if (err instanceof ServerClientError) {
     if (err.code === 'conflict') return msg('Someone else changed this position. The list has been read again.');
+    if (err.code === 'locked') return msg('This review or comment is locked, so positions cannot be changed.');
     if (err.status === 403) return msg('You may not place this comment.');
     if (err.status === 404) return msg('This revision is not available. You may no longer have access to it.');
     if (err.status === 429) return msg('Too many requests to the AI service. Wait a minute and try again.');

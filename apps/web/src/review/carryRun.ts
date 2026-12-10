@@ -132,7 +132,8 @@ export async function askAiForPositions(
           await sendPlacementOps(target.projectId, list.streamId, [op], getFetch());
         }
       } catch (err) {
-        if (signal.aborted || (err instanceof ServerClientError && err.status === 429)) throw err;
+        // Too many requests, or the review is locked: asking about the rest would be refused too.
+        if (signal.aborted || (err instanceof ServerClientError && (err.status === 429 || err.code === 'locked'))) throw err;
         markAsked(item.markupId);
         // Someone else changed it meanwhile: theirs stands.
         if (!isAlreadyPlaced(err)) {
