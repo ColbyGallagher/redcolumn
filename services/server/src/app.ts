@@ -22,6 +22,8 @@ import {
   registerDesktopAuthRoutes,
 } from './desktopAuth.ts';
 import { registerAccountRoutes } from './accountRoutes.ts';
+import { httpPlacementProvider, type PlacementProvider } from './aiPlacement.ts';
+import { registerAiPlacementRoute } from './aiPlacementRoute.ts';
 import { LocalDiskBlobStore, type BlobStore } from './blobStore.ts';
 import { InProcessBroadcaster, type Broadcaster } from './broadcaster.ts';
 import { isOriginAllowed, type ServerConfig } from './config.ts';
@@ -105,6 +107,8 @@ export interface BuildServerOptions {
   notifications?: NotificationSink;
   /** Optional email transport override (defaults to SMTP when `config.smtp` is set). */
   emailTransport?: EmailTransport;
+  /** Stands in for the HTTP AI placement provider (used in tests). Unused unless `config.aiPlacement` is set. */
+  placementProvider?: PlacementProvider;
 }
 
 export interface ServerInstance {
@@ -531,6 +535,11 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
     registerReleaseRoutes(auth, { db, config, jobRunner, notifications: notificationDeps, broadcaster });
     registerNotificationRoutes(auth, { db, config });
     registerDocumentRoutes(auth, { config, db, blobStore, pipeline });
+    const { aiPlacement } = config;
+    if (aiPlacement) {
+      logger.info({ origin: new URL(aiPlacement.url).origin }, 'AI placement is on: drawing content is sent to this service when someone asks');
+      registerAiPlacementRoute(auth, { config, aiPlacement, db, provider: options.placementProvider ?? httpPlacementProvider(aiPlacement) });
+    }
     registerSheetMatchRoutes(auth, { config, db });
     registerScopeRevisionRoutes(auth, { config, db, broadcaster });
   });
