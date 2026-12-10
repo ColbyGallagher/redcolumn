@@ -243,6 +243,85 @@ describe('filterReviewDataForAudience pure unit tests', () => {
     assert.equal(filtered.issues.length, 0);
   });
 
+  it('uses a removed placement for revision raised on only when the audience was shown it', () => {
+    const actor = { userId: 'u-a', partyId: null, groupId: null };
+    const base = { owner: actor, createdAt: 1000, modifiedAt: 1000, versions: {}, createdBy: 'u-a', clientTime: null };
+    const markup: MarkupRecord = { ...base, id: 'm-1', rev: 1, scopeId: 'scope-1', type: 'cloud', content: { comment: 'Door swing', style: { stroke: '#dc2626', fill: 'none', width: 2, opacity: 1 } }, deleted: false };
+    const placement = (id: string, revisionId: string, method: Placement['method'], deleted: boolean): Placement => ({
+      ...base,
+      id,
+      rev: deleted ? 2 : 1,
+      markupId: 'm-1',
+      revisionId,
+      pageId: `pg-${revisionId}`,
+      geometry: { points: [[0, 0], [10, 10]] },
+      method,
+      state: 'confirmed',
+      confidence: 1,
+      deleted,
+    });
+    const release = (itemKind: AudienceReleaseRow['itemKind'], itemId: string): AudienceReleaseRow => ({
+      id: `rel-${itemId}`,
+      itemKind,
+      itemId,
+      versionRev: 1,
+      fromLaneId: 'lane-a',
+      toLaneId: 'lane-b',
+      releasedAt: 1500,
+    });
+    // Lane A raised the comment on revision 1, carried it to revision 2, then removed the first placement.
+    const filter = (releases: AudienceReleaseRow[]) =>
+      filterReviewDataForAudience({
+        callerLaneId: 'lane-a',
+        audienceLaneId: 'lane-b',
+        statuses: TEST_STATUSES,
+        markups: [{ documentId: 'doc-1', originLaneId: 'lane-a', rev: 1, record: markup }],
+        placements: [{ originLaneId: 'lane-a', rev: 1, record: placement('p-2', 'rev-2', 'aligned', false) }],
+        deletedPlacements: [{ originLaneId: 'lane-a', rev: 2, record: placement('p-1', 'rev-1', 'original', true) }],
+        issues: [],
+        issueLinks: [],
+        callerLaneStatuses: new Map(),
+        statusEvents: [],
+        responses: [],
+        releases,
+        itemVersions: new Map([['placement:p-1:1', placement('p-1', 'rev-1', 'original', false) as unknown as Record<string, unknown>]]),
+        audienceAccessMaxRev: new Map(),
+      });
+    const register = (filtered: ReturnType<typeof filter>) =>
+      buildProjectRegister({
+        project: { id: 'proj-1', name: 'Wattle Lane Library', number: null, description: null },
+        laneId: 'lane-b',
+        statuses: TEST_STATUSES,
+        documents: [{ id: 'doc-1', number: 'WL-A-101', title: 'Ground floor plan', discipline: null }],
+        revisions: [
+          { id: 'rev-1', documentId: 'doc-1', label: '1', order: 0 },
+          { id: 'rev-2', documentId: 'doc-1', label: '2', order: 1 },
+        ],
+        pages: [
+          { id: 'pg-rev-1', revisionId: 'rev-1', position: 0, sheetNumber: 'A101' },
+          { id: 'pg-rev-2', revisionId: 'rev-2', position: 0, sheetNumber: 'A101' },
+        ],
+        names: new Map(),
+        ...filtered,
+        isSingleLaneScope: true,
+        responses: [],
+        generatedAt: '2026-12-10T00:00:00.000Z',
+      });
+
+    // Lane B was shown the first placement before it was removed: still raised on revision 1, and the
+    // removed placement is not among those listed.
+    const shown = filter([release('markup', 'm-1'), release('placement', 'p-1'), release('placement', 'p-2')]);
+    assert.deepEqual(shown.placements.map((p) => p.id), ['p-2']);
+    const shownEntry = register(shown).entries[0]!;
+    assert.deepEqual([shownEntry.revisionLabel, shownEntry.revisionRaisedOnLabel], ['2', '1']);
+
+    // Lane B was never shown it: nothing says the comment was on revision 1.
+    const hidden = filter([release('markup', 'm-1'), release('placement', 'p-2')]);
+    assert.deepEqual(hidden.raisedOnPlacements, []);
+    const hiddenEntry = register(hidden).entries[0]!;
+    assert.deepEqual([hiddenEntry.revisionRaisedOnId, hiddenEntry.revisionRaisedOnLabel], ['rev-2', '2']);
+  });
+
   it('shows an audience only the revision checked by a closing change it may see', () => {
     // Lane A closed the issue having checked revision 1 and released that close to lane B; it then
     // reopened it and closed it again on revision 2, and has not released either of those changes.
