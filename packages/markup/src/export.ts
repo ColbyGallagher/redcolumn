@@ -989,6 +989,9 @@ const PDF_LINE_ENDINGS: Record<LineEnding, string> = {
   openArrow: 'OpenArrow',
   closedArrow: 'ClosedArrow',
   filledArrow: 'ClosedArrow',
+  reverseOpenArrow: 'ROpenArrow',
+  reverseClosedArrow: 'RClosedArrow',
+  filledReverseArrow: 'RClosedArrow',
   circle: 'Circle',
   filledCircle: 'Circle',
   square: 'Square',
@@ -1008,7 +1011,8 @@ function lineStyleValue(v: unknown): unknown {
 /** Bluebeam's cloud intensity (0–2) for a cloud's arc size: about 3 pt per step. */
 function cloudEffect(m: Markup): LiteralObject {
   if (m.style.noCloud) return { S: 'S', I: 0 };
-  return { S: 'C', I: Math.max(0, Math.min(2, Math.round((m.style.arcRadius ?? 6) / 3))) };
+  // /Invert is Bluebeam's key for scallops that face inward.
+  return { S: 'C', I: Math.max(0, Math.min(2, Math.round((m.style.arcRadius ?? 6) / 3))), ...(m.style.cloudInside ? { Invert: true } : {}) };
 }
 
 /**
