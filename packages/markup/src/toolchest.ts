@@ -1,6 +1,7 @@
 import { MARKUP_LABELS, isMeasureKind, type Attachment, type Markup, type MarkupStyle, type MarkupType } from './model';
 import { COUNT_STYLE_FROM_PDF } from './countSymbol';
 import type { Dropped } from './diagnostics';
+import { toolSnapshot } from './toolSnapshot';
 import { mimeOf } from './import';
 import { removePredictor, rgbaToPngDataUrl, samplesToRgba } from './pdfExtras';
 import type { StampContent } from './stamp';
@@ -647,6 +648,8 @@ interface RawObj {
   dict: PdfDict;
   /** Stream bytes, inflated when the object says /FlateDecode. */
   bytes: Uint8Array;
+  /** Stream bytes as stored, still encoded. */
+  encoded: Uint8Array;
   /** Form and file streams as Latin-1; empty for images. */
   text: string;
 }
@@ -705,7 +708,8 @@ async function parseStreamObject(src: string): Promise<RawObj> {
   const end = dictEndAt(src);
   const parsed = end ? parsePdfObject(src.slice(0, end)) : {};
   const dict = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as PdfDict) : {};
-  let bytes = streamBytes(src, end, num(dict.Length));
+  const encoded = streamBytes(src, end, num(dict.Length));
+  let bytes = encoded;
   if (isFlate(dict) && bytes.length) {
     try {
       bytes = await inflate(bytes);
@@ -713,7 +717,7 @@ async function parseStreamObject(src: string): Promise<RawObj> {
       // Kept compressed; image and file reads then fail closed.
     }
   }
-  return { dict, bytes, text: nm(dict.Subtype) === 'Image' ? '' : latin1(bytes) };
+  return { dict, bytes, encoded, text: nm(dict.Subtype) === 'Image' ? '' : latin1(bytes) };
 }
 
 const ptrId = (v: PdfValue | undefined) => /^BBObjPtr_([A-Za-z0-9]+)$/.exec(nm(v))?.[1] ?? null;
@@ -1121,6 +1125,11 @@ async function contentTemplate(type: MarkupType, dict: PdfDict, style: MarkupSty
   if (type === 'image') {
     const direct = ptrId(dict.Image);
     const url = direct ? await imageUrl(resources, direct) : await appearanceUrl(dict, resources);
+    // A snapshot's form stays vector, as a Snapshot taken in the app does: sharp, and snapped to.
+    // The painted picture, when there is one, is what shows until the vector is drawn.
+    const form = direct ? null : ptrId(asDict(dict.AP)?.N);
+    const vector = form && nm(resources.get(form)?.dict.Subtype) === 'Form' ? await toolSnapshot(form, resources, ptrId, w, h) : null;
+    if (vector) return [{ ...base(), ...(url ? { image: url } : {}), vector }];
     if (!url) {
       // A snapshot whose forms we could not paint still places its largest embedded picture.
       let best: { id: string; n: number } | null = null;
