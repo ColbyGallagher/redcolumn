@@ -55,6 +55,7 @@ export const MARKUP_FIELD_GROUPS = {
   holeBulges: 'geometry',
   bulges: 'geometry',
   rotation: 'geometry',
+  markerRotation: 'geometry',
   depth: 'geometry',
   connect: 'geometry',
 

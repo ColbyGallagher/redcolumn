@@ -1,0 +1,133 @@
+/** How an imported Bluebeam measurement (or dimension) looks, from what its annotation stores. */
+import { labelAnchor, measureLabel } from '@nb/measure';
+import { arr, dict, nameOf, num, nums, parseDefaultStyle, scaleFromMeasure, str, type PdfDictValue } from './bluebeam';
+import { bulgeMidpoint } from './cad';
+import { capSize, dimensionLine, isMeasureKind, measureProps, type Markup, type MarkupStyle, type MarkupType, type Point } from './model';
+
+interface Shape {
+  type: MarkupType;
+  points: Point[];
+  style: Partial<MarkupStyle>;
+  extra?: Partial<Markup>;
+}
+
+/** Kinds whose label runs along their last segment. */
+const ALONG = new Set<MarkupType>(['length', 'dimension', 'radius', 'diameter', 'polylength']);
+
+const round = (n: number) => Math.round(n * 100) / 100 + 0;
+
+/** An angle in degrees as -180 (exclusive) to 180. */
+const wrap = (deg: number) => 180 - ((((180 - deg) % 360) + 360) % 360);
+
+const degreesOf = (from: Point, to: Point) => (Math.atan2(to[1] - from[1], to[0] - from[0]) * 180) / Math.PI;
+
+/** Bluebeam signs its rich text and writes keys of its own on every measurement. */
+function fromBluebeam(r: PdfDictValue): boolean {
+  return r.MeasurementTypes !== undefined || r.BSIColumnData !== undefined || /Bluebeam/.test(str(r.RC) ?? '');
+}
+
+/**
+ * The style that draws an imported measurement as Bluebeam does: plain text with nothing behind it,
+ * and (from `/APDraw`, what its appearance draws) the labels it shows, where they sit and which way
+ * they read, and the size of its arrowheads and angle arc. Empty for other markups and other tools.
+ */
+export function bluebeamLabelLook(shape: Shape, r: PdfDictValue, toPage: (x: number, y: number) => Point): Partial<MarkupStyle> {
+  const { type, points } = shape;
+  if (!(isMeasureKind(type) || type === 'dimension') || type === 'count' || points.length < 2 || !fromBluebeam(r)) return {};
+  const ds = str(r.DS);
+  const font = ds ? parseDefaultStyle(ds) : {};
+  const look: Partial<MarkupStyle> = { bold: font.bold ?? false, labelBackground: null };
+  // No /LE: Bluebeam draws a diameter or radius as a bare line.
+  if ((type === 'diameter' || type === 'radius') && r.LE === undefined) Object.assign(look, { startCap: 'none', endCap: 'none' });
+  const draw = dict(r.APDraw);
+  if (!draw) return look;
+  const texts = arr(draw.Texts).map((t) => {
+    const [text, x, y, dx, dy] = arr(t);
+    const at = toPage(num(x) ?? 0, num(y) ?? 0);
+    const ahead = toPage((num(x) ?? 0) + (num(dx) ?? 1), (num(y) ?? 0) + (num(dy) ?? 0));
+    return { text: str(text) ?? '', at, angle: degreesOf(at, ahead) };
+  });
+  const style = { ...shape.style, ...look };
+  const size = style.fontSize ?? 10;
+  const width = style.width ?? 1;
+
+  if (type === 'angle') {
+    const start = nums(arr(draw.Curves)[0]);
+    if (start.length === 2 && points[1]) {
+      const p = toPage(start[0]!, start[1]!);
+      // The arc is drawn at three marker sizes from the corner.
+      look.arcRadius = round(Math.hypot(p[0] - points[1][0], p[1] - points[1][1]) / 3);
+    }
+  }
+  const head = nums(arr(draw.Arrows)[0]);
+  if (head.length === 2 && (type === 'length' || type === 'dimension')) {
+    // The same area as Bluebeam's head, whose proportions differ a little from ours.
+    const usual = capSize({ type, style: { ...style, width, capScale: 1 } } as Markup);
+    look.capScale = round(Math.sqrt((head[0]! * head[1]!) / (usual * usual * 0.45)));
+  }
+
+  // No caption flag and no text drawn (Sketch to Scale): Bluebeam shows no label.
+  if (!texts.length) return r.Cap === true ? look : { ...look, showLabel: false };
+
+  const value = (str(r.Contents) ?? '').split(/\r\n?|\n/).at(-1)!.trim();
+  const main = texts.find((t) => value && t.text.endsWith(value)) ?? texts[0]!;
+  const last = points.length - 1;
+  const [from, to] = type === 'polylength' ? [points[last - 1]!, points[last]!] : type === 'radius' ? [points[0]!, points[last]!] : [points[0]!, points[1]!];
+  const along = ALONG.has(type) && Math.abs(Math.sin(((main.angle - degreesOf(from, to)) * Math.PI) / 180)) < 0.035;
+  // The way the sheet's own x axis runs on the page: each of a path's segment labels reads that way.
+  const level = degreesOf(toPage(0, 0), toPage(1, 0));
+  if (along) look.labelAlong = round(wrap(type === 'polylength' ? level : main.angle));
+  else if (Math.abs(wrap(main.angle)) > 0.01) look.labelRotation = round(wrap(main.angle));
+
+  if (type === 'length' || type === 'dimension') {
+    const line = dimensionLine({ type, points, style: style as MarkupStyle })!;
+    const d: Point = [main.at[0] - line.text[0], main.at[1] - line.text[1]];
+    // On the line: Bluebeam breaks the line around the text.
+    if (Math.abs(d[0] * line.normal[0] + d[1] * line.normal[1]) < size * 0.5) {
+      look.labelInline = true;
+      const slid = d[0] * line.dir[0] + d[1] * line.dir[1];
+      if (Math.abs(slid) > 1) look.labelOffset = round(slid);
+    }
+    return look;
+  }
+  const home = labelAnchor(type as Exclude<MarkupType, 'dimension'> & Parameters<typeof labelAnchor>[0], points);
+  look.labelShift = [round(main.at[0] - home[0]), round(main.at[1] - home[1])];
+  if (type === 'polylength' && points.length > 2) {
+    const segments = texts.filter((t) => t !== main);
+    if (!segments.length) look.showSegmentLabels = false;
+    else if (segments.length === last) {
+      look.segmentLabelShifts = segments.map((t, i) => {
+        const [a, b] = [points[i]!, points[i + 1]!];
+        const bulge = shape.extra?.bulges?.[i] ?? 0;
+        const mid = bulge ? bulgeMidpoint(a, b, bulge) : [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        return [round(t.at[0] - mid[0]!), round(t.at[1] - mid[1]!)];
+      });
+    }
+  }
+  return look;
+}
+
+/** A formatted value's number, unit and the size of its last decimal place. */
+function parts(s: string) {
+  const m = /^(-?[\d,]*\.?\d+)(.*)$/.exec(s);
+  if (!m) return null;
+  const digits = m[1]!.replace(/,/g, '');
+  return { n: Number(digits), unit: m[2]!.trim(), step: 10 ** -(digits.split('.')[1]?.length ?? 0) };
+}
+
+/**
+ * Where Bluebeam saved a measurement's value written a little differently than we format it (its
+ * precision, or the last digit rounded the other way): ours and theirs. Theirs is shown for as long
+ * as the geometry and scale still give ours.
+ */
+export function savedValueText(m: Markup, r: PdfDictValue): { computed: string; saved: string } | null {
+  const { type, points } = m;
+  if (!isMeasureKind(type) || type === 'count' || type === 'manual' || nameOf(r.IT) === null || !fromBluebeam(r)) return null;
+  const scale = scaleFromMeasure(dict(r.Measure));
+  const saved = (str(r.Contents) ?? '').split(/\r\n?|\n/).at(-1)!.trim();
+  if (!scale || !saved) return null;
+  const computed = measureLabel(type, points, scale, measureProps(m));
+  if (computed === saved) return null;
+  const [a, b] = [parts(computed), parts(saved)];
+  return a && b && a.unit === b.unit && Math.abs(a.n - b.n) <= a.step * 1.001 ? { computed, saved } : null;
+}

@@ -16,7 +16,7 @@ import { stampLayout, stampTick } from './stamp';
 import { TYPE_INFO } from './types';
 import { boundsOf, contentBox, isImageType, isMeasureKind, isTextType, markerSize, markupBounds, markupLabel, rotatePoint, rotationCentre, threadReplies, type Markup, type MarkupStyle, type MarkupType, type Point, type Reply, type StatusChange } from './model';
 import { baseTextStyle, spansOf, styleRuns } from './textSpans';
-import { dimensionText, labelBox, measurementLabel, segmentLabels, textBaselineOffset, textBoxLines } from './render';
+import { dimensionText, labelBox, lineGap, measurementLabel, segmentLabels, textBaselineOffset, textBoxLines } from './render';
 import { hatchDraw, resolveHatch, type HatchDraw } from './hatches';
 import { blendsFillOnly, dashPattern, HATCH_PATTERNS, pdfBlendName, labelStyle, lineEnds, styleCapabilities, textColor, type LineEnding } from './style';
 import { daFontName, fontKeyword, fontPermissions, isNamedFont, isTrueTypeOutline, type FontKeyword } from './fonts';
@@ -584,6 +584,12 @@ function appearance(ctx: Ctx, m: Markup, rect: [number, number, number, number])
     return font ? font.widthOfTextAtSize(safeText(font, text), size) : text.length * size * 0.55;
   };
   const fillOnly = blendsFillOnly(m);
+  // A line broken around its text is clipped to everything but the text's box.
+  const gap = lineGap(m, ctx.scale, (t) => {
+    const font = ctx.fonts.get(standardFont(style, isMeasureKind(m.type)))!;
+    return font.widthOfTextAtSize(safeText(font, t), style.fontSize ?? 10);
+  });
+  if (gap) ops.push('q', '-100000 -100000 200000 200000 re', pathOps([...gap.map(([x, y], i): PathCmd => [i ? 'L' : 'M', x, y]), ['Z']]), 'W* n');
   for (const part of styledParts(markupShape(m), style.lineStyle, style.width, measure)) {
     if (part.art) {
       ops.push(...artOps(part.art, ctx, [sr, sg, sb], artFonts));
@@ -629,6 +635,7 @@ function appearance(ctx: Ctx, m: Markup, rect: [number, number, number, number])
     const star = part.evenOdd ? '*' : '';
     ops.push(part.fill && part.stroke ? `B${star}` : part.fill ? `f${star}` : part.stroke ? 'S' : 'n');
   }
+  if (gap) ops.push('Q');
   ops.push('[] 0 d');
   const countXObjects: LiteralObject = {};
   appendCountSymbolOps(ctx, m, ops, countXObjects, 'CS0');
@@ -711,8 +718,10 @@ function appearance(ctx: Ctx, m: Markup, rect: [number, number, number, number])
     const cos = Math.cos(dim.angle);
     const sin = Math.sin(dim.angle);
     // Centred on its point along the line, the baseline just above it; glyphs flipped upright.
-    const x = dim.at[0] - (w / 2) * cos;
-    const y = dim.at[1] - (w / 2) * sin;
+    // Inline, `at` is the text's middle: the baseline goes a little below it.
+    const drop = dim.inline ? dim.size * 0.35 : 0;
+    const x = dim.at[0] - (w / 2) * cos - drop * sin;
+    const y = dim.at[1] - (w / 2) * sin + drop * cos;
     ops.push('/GS1 gs', `${fmt(tr)} ${fmt(tg)} ${fmt(tb)} rg`, 'BT', `/F0 ${fmt(dim.size)} Tf`, `${[cos, sin, sin, -cos, x, y].map(fmt).join(' ')} Tm`, `${font.encodeText(text).toString()} Tj`, 'ET');
     resources.Font = { F0: font.ref };
   }
@@ -1363,7 +1372,7 @@ function annotationDict(ctx: Ctx, source: Markup): PDFDict {
       const shape = m.style.countShape ?? 'circle';
       specific = {
         Subtype: 'Polygon',
-        Vertices: flat(countMarkerOutline(m.style.countSymbol ? 'circle' : shape, cx, cy, markerSize(m)).map((p) => apply(matrix, p))),
+        Vertices: flat(countMarkerOutline(m.style.countSymbol ? 'circle' : shape, cx, cy, markerSize(m), m.markerRotation).map((p) => apply(matrix, p))),
         IT: 'PolygonCount',
         CountStyle: m.style.countSymbol ? 'Custom' : COUNT_STYLE_TO_PDF[shape],
         MeasurementTypes: 128,
@@ -2571,8 +2580,8 @@ export async function exportWithAnnotations(original: ArrayBuffer, markups: read
           continue;
         }
         const main = ms[0]!;
-        // A count imported from one annotation per item writes each item over its own annotation.
-        const items = main.type === 'count' && main.pdfAnnot!.members ? main.points.map((p) => ({ ...main, points: [p] })) : null;
+        // A count is one annotation per item: each is written over its own.
+        const items = main.type === 'count' && main.points.length ? main.points.map((p) => ({ ...main, points: [p], style: { ...main.style, showLabel: false } })) : null;
         const first = items?.[0] ?? main;
         const ours = build(first, orig);
         // Ink strokes split into several markups go back as one annotation.
@@ -2614,7 +2623,7 @@ export async function exportWithAnnotations(original: ArrayBuffer, markups: read
         statesToWrite(main, true, statuses).forEach((s, n) => added.push(doc.context.register(stateDict(doc, parentRef, main, s.state, s.model, s.change, n))));
         if (!!main.checked !== !!main.pdfAnnot!.checked) added.push(doc.context.register(stateDict(doc, parentRef, main, main.checked ? 'Marked' : 'Unmarked', 'Marked')));
         if (items) {
-          const members = main.pdfAnnot!.members!;
+          const members = main.pdfAnnot!.members ?? [index];
           const names: string[] = [];
           items.forEach((item, k) => {
             const at = members[k];
@@ -2622,6 +2631,8 @@ export async function exportWithAnnotations(original: ArrayBuffer, markups: read
             const origK = entryK ? doc.context.lookup(entryK) : null;
             const own = origK instanceof PDFDict ? origK : orig;
             const dict = k === 0 ? merged : mergeAnnotation(doc, own, build(item), nativeForm(own, item, ctx.matrix));
+            // As for a new count, only the first carries our data, with every item's point.
+            dict.set(PDFName.of(APP_DATA_KEY), pdfText(JSON.stringify(k ? { replyTo: main.id } : appData(main))));
             // Every item says the count's total.
             dict.set(PDFName.of('NumCounts'), PDFNumber.of(items.length));
             dict.set(PDFName.of('Contents'), pdfText(countContents(main, items.length)));
@@ -2639,7 +2650,12 @@ export async function exportWithAnnotations(original: ArrayBuffer, markups: read
           // Items deleted here go; the group lists those left.
           for (const at of members.slice(items.length)) remove.add(at);
           const nesting = merged.lookupMaybe(PDFName.of('GroupNesting'), PDFArray);
-          if (nesting) merged.set(PDFName.of('GroupNesting'), groupNesting(doc, nesting.get(0), names));
+          if (nesting) {
+            // A count of one annotation may lead a group with other markups: those stay listed.
+            const list = members.length > 1 ? groupNesting(doc, nesting.get(0), names) : nesting;
+            if (members.length === 1) for (const nm of names.slice(1)) list.push(nmName(nm));
+            merged.set(PDFName.of('GroupNesting'), list);
+          } else if (names.length > 1 && !merged.has(PDFName.of('IRT'))) merged.set(PDFName.of('GroupNesting'), groupNesting(doc, 'Count Measurement', names));
         }
         // Further strokes than the annotation had are new annotations.
         if (!(main.type === 'pen' || main.type === 'highlighter')) for (const extra of ms.slice(1)) added.push(doc.context.register(build(extra)));

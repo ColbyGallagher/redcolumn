@@ -3,6 +3,7 @@ import { isLinkKind, type DetectedLink, type LinkKind } from '@nb/sheets';
 import { bulgeThrough, type Scale } from '@nb/measure';
 import { DEFAULT_STYLES, flagTip, labelPatch, isTextType, MARKUP_TYPES, rotatePoint, type Markup, type MarkupStyle, type MarkupType, type Point, type Reply } from './model';
 import { COUNT_STYLE_FROM_PDF } from './countSymbol';
+import { countMarkerTurn } from './geometry';
 import {
   arr,
   cleanText,
@@ -30,6 +31,7 @@ import {
 } from './bluebeam';
 import { markupDigest } from './digest';
 import { readBsiLegend } from './bsiLegend';
+import { bluebeamLabelLook, savedValueText } from './measureLook';
 import { readLineStyle } from './lineStyle';
 import { blendModeOfPdf, effectiveBlendMode, type LineDash } from './style';
 import { familyFromPdfName } from './fonts';
@@ -94,6 +96,8 @@ export interface ImportResult {
 /** Annotation flags: Invisible, Hidden, NoView. Such annotations are never shown. */
 const NOT_SHOWN = 1 | 2 | 32;
 const LOCKED = 128;
+/** The radius of Bluebeam's cloud arcs in points per unit of /BE /I, as drawn at /I 2. */
+const REVU_CLOUD_RADIUS = 4.282;
 
 /**
  * The font name and size a /DA string sets with its `Tf` operator (`/Helv 12 Tf`), found by
@@ -182,6 +186,9 @@ export function importAnnotations(
   const now = Date.now();
   /** Count markups by the group their items' annotations share. */
   const counts = new Map<string, Markup>();
+  /** Counts we wrote, by ID, and the annotations of their items after the one holding the data. */
+  const ourCounts = new Map<string, { markup: Markup; perItem: boolean }>();
+  const countItems = new Map<string, number[]>();
   const page = extras?.pages[pageIndex] ?? null;
   const toPage = page ? userToPage(page.matrix) : null;
 
@@ -348,6 +355,17 @@ export function importAnnotations(
           const attachment = data.attachment && !data.attachment.data && a.file ? { ...data.attachment, data: toBase64(a.file.data) } : data.attachment;
           const { pdfAnnot: _stale, ...rest } = data;
           const m = finish({ ...rest, pageIndex, ...(attachment ? { attachment } : {}) }, a, r, null, true);
+          // Earlier versions gave every item of an edited count the count's data, each with its own
+          // point only: they are one count.
+          const perItem = m.type === 'count' && m.points.length === 1;
+          const same = perItem ? ourCounts.get(m.id) : undefined;
+          if (same?.perItem) {
+            same.markup.points = [...same.markup.points, m.points[0]!];
+            joinCountItem(same.markup, m, a.index);
+            imported.push(a.index);
+            continue;
+          }
+          if (m.type === 'count') ourCounts.set(m.id, { markup: m, perItem });
           // An AI draft's record is checked like anything else read from a file.
           if (m.ai !== undefined) {
             const ai = sanitizeAiOrigin(m.ai);
@@ -367,8 +385,10 @@ export function importAnnotations(
           imported.push(a.index);
           continue;
         }
-        // A reply we exported: its markup carries it already.
+        // A reply we exported, or a count's further item: its markup carries it already.
         if (data && typeof data === 'object' && 'replyTo' in data) {
+          const id = (data as { replyTo: unknown }).replyTo;
+          if (a.subtype === 'Polygon' && typeof id === 'string') countItems.set(id, [...(countItems.get(id) ?? []), a.index]);
           imported.push(a.index);
           continue;
         }
@@ -427,6 +447,7 @@ export function importAnnotations(
         opacity: a.opacity,
         ...f.style,
       };
+      if (r && toPage) Object.assign(style, bluebeamLabelLook({ type: f.type, points: f.points, style, extra: f.extra }, r, toPage));
       // Any other blend than the type's own default is the markup's choice.
       const blend = blendModeOfPdf((r && nameOf(r.BM)) || a.blend);
       if (blend && blend !== effectiveBlendMode({ type: f.type, style })) style.blendMode = blend;
@@ -478,14 +499,14 @@ export function importAnnotations(
         modifiedAt: now,
       };
       const done = finish(m, a, r, found.length > 1 ? k : null, false);
+      const shownValue = r ? savedValueText(done, r) : null;
+      if (shownValue && done.pdfAnnot) done.pdfAnnot.shownValue = shownValue;
       // Bluebeam writes a count as one annotation per item, grouped: they become one count markup.
       const group = done.type === 'count' && done.points.length === 1 ? done.groupId : undefined;
       const into = group ? counts.get(group) : undefined;
       if (into?.pdfAnnot) {
         into.points.push(done.points[0]!);
-        into.pdfAnnot.members!.push(a.index);
-        if (done.pdfAnnot?.owned) into.pdfAnnot.owned = [...(into.pdfAnnot.owned ?? []), ...done.pdfAnnot.owned];
-        if (done.replies) into.replies = [...(into.replies ?? []), ...done.replies];
+        joinCountItem(into, done, a.index);
         return;
       }
       if (group && done.pdfAnnot) {
@@ -506,6 +527,13 @@ export function importAnnotations(
     } else {
       imported.push(a.index);
     }
+  }
+
+  // The annotations of a count's further items are saved with it, and with their replies and states.
+  for (const [id, indices] of countItems) {
+    const count = ourCounts.get(id)?.markup;
+    if (!count) continue;
+    for (const index of indices) joinCountItem(count, { pdfAnnot: { index, digest: '', owned: threads.get(index)?.owned } }, index);
   }
 
   // Popups, replies and states of annotations left as they are (stamps, form fields) stay too.
@@ -566,6 +594,17 @@ export function importAnnotations(
     ...(vp?.viewports.length ? { viewports: vp.viewports } : {}),
     ...(statuses.size ? { statuses: [...statuses].map(([name, model]) => ({ name, model })) } : {}),
   };
+}
+
+/** Adds the annotation at `index` to a count as one of its items, with what that annotation owns. */
+function joinCountItem(count: Markup, item: Pick<Markup, 'pdfAnnot' | 'replies'>, index: number) {
+  const link = count.pdfAnnot!;
+  link.members = [...(link.members ?? [link.index]), index];
+  const owned = item.pdfAnnot?.owned;
+  if (owned?.length) link.owned = [...(link.owned ?? []), ...owned];
+  const have = new Set((count.replies ?? []).map((r) => r.id));
+  const replies = (item.replies ?? []).filter((r) => !have.has(r.id));
+  if (replies.length) count.replies = [...(count.replies ?? []), ...replies];
 }
 
 interface Found {
@@ -758,6 +797,31 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
     const c = toPage((rect[0]! + rect[2]!) / 2, (rect[1]! + rect[3]!) / 2);
     return { points: [[c[0] - w / 2, c[1] - h / 2], [c[0] + w / 2, c[1] + h / 2]], rotation };
   };
+  /**
+   * An image without /Rotation can still be drawn a quarter turn round: it turned with its sheet, or
+   * was placed on a turned one. Only its appearance's matrix says which way up the picture is (the
+   * user-space directions of its right and top, `APImageAxes`).
+   */
+  const quarterTurnedImage = (): { points: Point[]; rotation: number } | null => {
+    const axes = nums(r.APImageAxes);
+    if (axes.length !== 4 || (num(r.Rotation) ?? 0) % 360 !== 0) return null;
+    const o = toPage(0, 0);
+    const right = toPage(axes[0]!, axes[1]!);
+    const top = toPage(axes[2]!, axes[3]!);
+    const [rx, ry] = [right[0] - o[0], right[1] - o[1]];
+    const [tx, ty] = [top[0] - o[0], top[1] - o[1]];
+    const degrees = (Math.atan2(ry, rx) * 180) / Math.PI;
+    const quarter = Math.round(degrees / 90);
+    // Not mirrored or sheared (page y runs down, so the top is a quarter turn anticlockwise of right).
+    const square = rx * ty - ry * tx < 0 && Math.abs(rx * tx + ry * ty) < 0.01 * Math.hypot(rx, ry) * Math.hypot(tx, ty);
+    const rotation = (((quarter % 4) + 4) % 4) * 90;
+    if (!square || Math.abs(degrees - quarter * 90) > 0.5 || !rotation) return null;
+    const [p, q] = innerBox() as [Point, Point];
+    const c: Point = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+    // On its side the picture's width runs down the page.
+    const [w, h] = rotation % 180 ? [q[1] - p[1], q[0] - p[0]] : [q[0] - p[0], q[1] - p[1]];
+    return { points: [[c[0] - w / 2, c[1] - h / 2], [c[0] + w / 2, c[1] + h / 2]], rotation };
+  };
   const labelStyle: Partial<MarkupStyle> = {
     ...(textStyle.fontSize ? { fontSize: textStyle.fontSize } : {}),
     ...(textStyle.fontFamily ? { fontFamily: textStyle.fontFamily } : {}),
@@ -936,7 +1000,7 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
       if (intent === 'SquareImage' || embedded) {
         // The embedded photo sits inside the border. A snapshot of the appearance already includes it.
         // A snapshot pictures the turned appearance in its bounds, so only the embedded photo turns.
-        const turned = embedded ? turnedBox(rd) : null;
+        const turned = embedded ? (turnedBox(rd) ?? quarterTurnedImage()) : null;
         const points: Point[] = turned ? turned.points : embedded ? innerBox() : [[a.rect.x, a.rect.y], [a.rect.x + a.rect.w, a.rect.y + a.rect.h]];
         const extra = { ...(image ? { image } : {}), ...(turned?.rotation ? { rotation: turned.rotation } : {}) };
         return [{ type: 'image', points, filled: false, style: { ...base, fill: null, ...(embedded ? {} : { width: 0 }) }, ...(Object.keys(extra).length ? { extra } : {}) }];
@@ -1019,8 +1083,10 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
         const centre: Point = [(b[0]![0] + b[1]![0]) / 2, (b[0]![1] + b[1]![1]) / 2];
         const r0 = Math.max(b[1]![0] - b[0]![0], b[1]![1] - b[0]![1]) / 2;
         const shape = COUNT_STYLE_FROM_PDF[nameOf(r.CountStyle) ?? ''] ?? 'circle';
+        // The vertices say which way up the marker is: one that turned with its sheet has no other record of it.
+        const markerRotation = countMarkerTurn(shape, verts);
         // Bluebeam shows each count item's marker without a label.
-        return [{ type: 'count', points: [centre], filled: true, measure: true, style: { ...base, fill: interior ?? color, arcRadius: r0 || undefined, countShape: shape, showLabel: false, ...labelStyle } }];
+        return [{ type: 'count', points: [centre], filled: true, measure: true, style: { ...base, fill: interior ?? color, arcRadius: r0 || undefined, countShape: shape, showLabel: false, ...labelStyle }, ...(markerRotation ? { extra: { markerRotation } } : {}) }];
       }
       if (intent === 'PolygonRadius' && verts.length >= 2) {
         // Bluebeam: [a point on the circle, the centre, the arc's other end].
@@ -1035,8 +1101,14 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
         const beStyle = nameOf(be?.S);
         const intensity = num(be?.I);
         const noCloud = beStyle === 'S' || (be !== null && intensity === 0);
-        const style = noCloud ? { ...base, ...fill, noCloud: true } : { ...base, ...fill, arcRadius: Math.max(3, (intensity ?? 1) * 3) };
-        return [boxed ? { type: 'cloud', points: b, filled: true, style } : { type: 'polygonCloud', points: verts, filled: true, style }];
+        // Bluebeam's own clouds, told by its 16-letter annotation names, are drawn as it draws them.
+        const hooked = !noCloud && beStyle === 'C' && /^[A-Z]{16}$/.test(str(r.NM) ?? '');
+        const arcRadius = hooked ? Math.round((intensity ?? 1) * REVU_CLOUD_RADIUS * 100) / 100 : Math.max(3, (intensity ?? 1) * 3);
+        const style = noCloud ? { ...base, ...fill, noCloud: true } : { ...base, ...fill, arcRadius, ...(hooked ? { cloudHooks: true } : {}) };
+        // Its scallops are counted from the first vertex, so a box keeps that corner first.
+        const opposite = verts.find(([x, y]) => Math.abs(x - verts[0]![0]) >= 0.5 && Math.abs(y - verts[0]![1]) >= 0.5);
+        const corners = hooked && opposite ? [verts[0]!, opposite] : b;
+        return [boxed ? { type: 'cloud', points: corners, filled: true, style } : { type: 'polygonCloud', points: verts, filled: true, style }];
       }
       const curves = nums(r.Curves);
       const cutouts = arr(r.Cutouts).map((h, i) => ({ points: pagePoints(nums(h), toPage), curves: nums(arr(r.CutoutsCurves)[i]) })).filter((h) => h.points.length > 2);
