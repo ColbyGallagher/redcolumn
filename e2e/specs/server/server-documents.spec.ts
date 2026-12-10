@@ -6,8 +6,9 @@
 //   3. E2E_SERVER_URL=http://127.0.0.1:3000 E2E_SERVER_EMAIL=... E2E_SERVER_PASSWORD=... \
 //        pnpm --filter @nb/e2e exec playwright test --project=web specs/server
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { expect, test, type Browser, type BrowserContext, type Page, type WebSocketRoute } from '@playwright/test';
-import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { PDFDict, PDFDocument, PDFName, StandardFonts } from 'pdf-lib';
 
 const SERVER = process.env.E2E_SERVER_URL?.replace(/\/$/, '');
 const EMAIL = process.env.E2E_SERVER_EMAIL ?? '';
@@ -322,6 +323,17 @@ test('a new revision is matched to the first one by sheet number and confirmed',
   await ada.context().close();
 });
 
+/** How many rectangles the copy that File > Save As writes of the open revision has on its page. */
+async function savedRectangles(page: Page): Promise<number> {
+  // Without the native picker the copy is a download, which Playwright can read.
+  await page.evaluate(() => Reflect.deleteProperty(window, 'showSaveFilePicker'));
+  const download = page.waitForEvent('download');
+  await page.evaluate(() => window.__nb.commands().get('file.saveAs')!.run());
+  const pdf = await PDFDocument.load(await readFile(await (await download).path()));
+  const annots = pdf.getPage(0).node.Annots();
+  return Array.from({ length: annots?.size() ?? 0 }, (_, i) => annots!.lookup(i, PDFDict)).filter((a) => a.get(PDFName.of('Subtype')) === PDFName.of('Square')).length;
+}
+
 /** A small plan with enough on it to line two issues up, drawn `dx`, `dy` points from where the first has it. */
 async function planPdf(note: string, dx: number, dy: number, withOffice = true): Promise<Buffer> {
   const pdf = await PDFDocument.create();
@@ -416,6 +428,8 @@ test('open comments are carried to a new revision: one suggested and confirmed, 
   expect(Math.abs(moved!.points[0]![0] - original!.points[0]![0] - 18)).toBeLessThan(2);
   expect(Math.abs(moved!.points[0]![1] - original!.points[0]![1] - 12)).toBeLessThan(2);
   await ada.screenshot({ path: info.outputPath('carry-on-drawing.png') });
+  // It is only a suggestion, so a saved copy does not have it.
+  expect(await savedRectangles(ada)).toBe(0);
 
   /** Back to the project view, with the revision's open comments showing. */
   const reopenPanel = async () => {
@@ -455,6 +469,20 @@ test('open comments are carried to a new revision: one suggested and confirmed, 
   await expect(notPlaced).toHaveCount(0);
   await expect(toCheck).toHaveCount(0);
   await ada.screenshot({ path: info.outputPath('carry-confirmed.png') });
+  await carried.getByRole('list', { name: 'Confirmed' }).getByRole('button', { name: 'Show: Lobby opening' }).click();
+  await expect.poll(async () => (await markups(ada)).length).toBe(2);
+  expect(await savedRectangles(ada)).toBe(2);
+
+  // A mistaken confirmation is taken back with "Not here": the comment is listed again, and kept.
+  await reopenPanel();
+  await carried.getByRole('button', { name: 'Not here: Office fitting' }).click();
+  await expect(notPlaced.getByRole('listitem')).toContainText('Office fitting');
+  await expect(notPlaced.getByRole('listitem')).toContainText('Marked as not here by a person');
+  await expect(carried.getByRole('list', { name: 'Confirmed' }).getByRole('listitem')).toHaveCount(1);
+  await ada.screenshot({ path: info.outputPath('carry-not-here.png') });
+  await carried.getByRole('list', { name: 'Confirmed' }).getByRole('button', { name: 'Show: Lobby opening' }).click();
+  await expect.poll(async () => (await markups(ada)).map((m) => m.id)).toEqual([original!.id]);
+  expect(await savedRectangles(ada)).toBe(1);
 
   expect(errors, errors.join('\n')).toEqual([]);
   await ada.context().close();
