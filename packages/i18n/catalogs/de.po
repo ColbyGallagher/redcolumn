@@ -129,7 +129,7 @@ msgstr "Führungslinie hinzufügen"
 msgid "Add Text"
 msgstr "Text hinzufügen"
 
-#: apps/web/src/App.tsx
+#: apps/web/src/App.tsx apps/web/src/review/derivedDrafts.ts
 msgid "Add header and footer"
 msgstr "Kopf- und Fußzeile hinzufügen"
 
@@ -333,7 +333,7 @@ msgstr "Im Dokument zentrieren"
 msgid "Change Colours…"
 msgstr "Farben ändern…"
 
-#: apps/web/src/App.tsx
+#: apps/web/src/App.tsx apps/web/src/review/derivedDrafts.ts
 msgid "Change document properties"
 msgstr "Dokumenteigenschaften ändern"
 
@@ -1566,7 +1566,7 @@ msgstr "Schwärzung"
 msgid "Redaction failed: {value}"
 msgstr "Schwärzung fehlgeschlagen: {value}"
 
-#: apps/web/src/App.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/ProcessDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/review/derivedDrafts.ts
 msgid "Reduce File Size"
 msgstr "Datei verkleinern"
 
@@ -1594,7 +1594,7 @@ msgstr "Vom Gerät entfernen…"
 msgid "Remove from Recents"
 msgstr "Aus zuletzt verwendeten entfernen"
 
-#: apps/web/src/App.tsx
+#: apps/web/src/App.tsx apps/web/src/review/derivedDrafts.ts
 msgid "Remove header and footer"
 msgstr "Kopf- und Fußzeile entfernen"
 
@@ -2078,7 +2078,7 @@ msgstr "Neue Sitzung starten…"
 msgid "Start from which template?"
 msgstr "Mit welcher Vorlage beginnen?"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/StitchPanel.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/StitchPanel.tsx apps/web/src/review/derivedDrafts.ts
 msgid "Stitch to New Page"
 msgstr "Auf neue Seite zusammenfügen"
 
@@ -4056,7 +4056,7 @@ msgstr "Passt das ausgewählte Bild an. Rückgängig stellt es wieder her."
 msgid "Applies to the {count} selected pictures; the first is shown."
 msgstr "Gilt für die {count} ausgewählten Bilder; das erste wird angezeigt."
 
-#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/review/AccessChangeConfirmDialog.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/review/AccessChangeConfirmDialog.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/signOutDrafts.ts apps/web/src/takeoff/PortalDialog.tsx
 msgid "Cancel"
 msgstr "Abbrechen"
 
@@ -13764,7 +13764,7 @@ msgstr "Ordner {name} löschen? Er enthält {files, plural, one {# Datei} other 
 msgid "Delete {name}? {count, plural, one {Its # revision stays} other {Its # revisions stay}} in the OneDrive folder."
 msgstr "{name} löschen? {count, plural, one {Seine # Revision bleibt} other {Seine # Revisionen bleiben}} im OneDrive-Ordner."
 
-#: apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/RecoveredMarkupsBar.tsx apps/web/src/review/InboxPanel.tsx
+#: apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/RecoveredMarkupsBar.tsx apps/web/src/review/InboxPanel.tsx apps/web/src/review/signOutDrafts.ts
 msgid "Discard"
 msgstr "Verwerfen"
 
@@ -25237,6 +25237,10 @@ msgid "Issue revision"
 msgstr ""
 
 #: apps/web/src/review/DerivedDraftBar.tsx
+msgid "Issued as revision {label} of {number}. The working copy was deleted from this device."
+msgstr ""
+
+#: apps/web/src/review/DerivedDraftBar.tsx
 msgid "Issued as revision {label} of {number}. This copy on your device is no longer needed."
 msgstr ""
 
@@ -26760,6 +26764,10 @@ msgstr ""
 msgid "{count, plural, one {Edited by a checker} other {Edited by a checker # times}}"
 msgstr ""
 
+#: apps/web/src/review/derivedFile.ts
+msgid "This draft is digitally signed, and issuing it would change the file and invalidate the signature. Issue an unsigned working copy instead, or sign after issuing once that is supported."
+msgstr ""
+
 #: apps/web/src/review/derivedWorkingCopy.ts
 msgid "Draft from revision {label} of {number}.pdf"
 msgstr ""
@@ -27330,6 +27338,18 @@ msgstr ""
 
 #: apps/web/src/review/serverText.ts
 msgid "Some changes have not been sent to the server yet. They are kept on this device and will be sent if {name} signs in here again."
+msgstr ""
+
+#: apps/web/src/review/signOutDrafts.ts
+msgid "Keep on this device"
+msgstr ""
+
+#: apps/web/src/review/signOutDrafts.ts
+msgid "Unissued drafts"
+msgstr ""
+
+#: apps/web/src/review/signOutDrafts.ts
+msgid "{count, plural, one {# draft of a derived revision is on this device and has not been issued. Keep it for when {name} signs in here again, or discard it?} other {# drafts of derived revisions are on this device and have not been issued. Keep them for when {name} signs in here again, or discard them?}}"
 msgstr ""
 
 #: apps/web/src/review/syncText.ts

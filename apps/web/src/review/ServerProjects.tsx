@@ -7,6 +7,7 @@ import { CreateProjectForm } from './CreateProjectForm';
 import { OfflineNotice } from './OfflineNotice';
 import { projectRoleLabel } from './ProjectMembersPanel';
 import { describeListError, NO_UNSENT_WORK, signOutAllowed, type UnsentWork } from './serverText';
+import { settleDraftsBeforeSignOut } from './signOutDrafts';
 import { OVERVIEW, projectView, viewKey } from './serverViews';
 import { serverWorkspace, type ServerWorkspace } from './serverWorkspace';
 import { SignInPrompt } from './SignInPrompt';
@@ -52,10 +53,11 @@ export function ServerProjects({ config, workspace = serverWorkspace, unsentChan
     if (userId !== null) setSignedOutHere(false);
   }, [userId]);
 
-  const signOut = () => {
+  const signOut = async () => {
     if (!user) return;
     const upload = Object.values(workspace.getSnapshot().uploads).some((u) => u.busy);
     if (!signOutAllowed({ ...NO_UNSENT_WORK, ...unsentChanges?.(), upload }, user.name, (question) => confirm(question))) return;
+    if (!(await settleDraftsBeforeSignOut(workspace))) return;
     setSigningOut(true);
     setSignedOutHere(true);
     // A failure shows with the sign-in prompt (`signOutFailed`), or leaves who is signed in as it was.

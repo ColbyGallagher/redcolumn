@@ -3,7 +3,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { ServerClientError, type ServerProjectSummary } from '../connect/client';
 import { DocIcon } from '../components/studio/chrome';
 import { exportServerRevisionAnnotatedPdf } from './annotatedPdfExport';
-import { isDerivedDraftId } from './derivedDrafts';
+import { isDerivedDraftId, mayDerive } from './derivedDrafts';
 import { serverFileId, type DocumentSummary, type RevisionSummary, type RevisionTarget } from './documentsApi';
 import {
   importLocalPdfToProject,
@@ -28,7 +28,7 @@ export interface ProjectDocumentsPanelProps {
   onOpenRevision: (target: RevisionTarget) => Promise<void> | void;
   /** Called after a revision's sheets are confirmed here. */
   onSheetsConfirmed?: () => void;
-  /** Opens a working copy of a revision, from which a new one can be issued. Offered to project admins. */
+  /** Opens a working copy of a revision, from which a new one can be issued. Offered to project and server admins. */
   onMakeDerivedRevision?: (target: RevisionTarget) => Promise<void>;
 }
 
@@ -80,7 +80,7 @@ interface RevisionRowProps {
   onExportAnnotatedPdf: () => void;
   /** Shows which sheets the revision's pages continue; only for a document's later revisions. */
   onSheets: (() => void) | null;
-  /** Starts a derived revision from this one; only for project admins. */
+  /** Starts a derived revision from this one; only for project and server admins. */
   onDerive: (() => void) | null;
 }
 
@@ -212,7 +212,7 @@ export function ProjectDocumentsPanel({
 }: ProjectDocumentsPanelProps) {
   // An unissued draft is issued from its own tab, not imported as a new document.
   const openLocalDocuments = openDocuments.filter((d) => !isDerivedDraftId(d.id));
-  const { refreshes, uploads, uploaded, opening, offline } = useServerWorkspace(workspace);
+  const { refreshes, uploads, uploaded, opening, offline, user } = useServerWorkspace(workspace);
   const upload = uploads[project.id];
   const finished = uploaded[project.id] ?? 0;
   const [documents, setDocuments] = useState<DocumentSummary[] | null>(() => workspace.cachedDocuments(project.id));
@@ -633,7 +633,7 @@ export function ProjectDocumentsPanel({
                         exporting={exportingId === fileId}
                         offline={!!offline}
                         onOpen={() => open(target)}
-                        onDerive={onMakeDerivedRevision && project.role === 'project_admin' ? () => void derive(target) : null}
+                        onDerive={onMakeDerivedRevision && mayDerive(project.role, user) ? () => void derive(target) : null}
                         onExportAnnotatedPdf={() => void exportAnnotatedPdf(target)}
                         onSheets={
                           revision.sheetMatch

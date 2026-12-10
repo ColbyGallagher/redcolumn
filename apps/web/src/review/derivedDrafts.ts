@@ -1,4 +1,6 @@
-import type { Markup } from '@nb/markup';
+import { msg } from '@nb/i18n';
+import type { CustomColumn, Markup, MarkupStatusDef } from '@nb/markup';
+import { structureOptions, type StructureSource } from '../documents/structureOptions.ts';
 import type { UploadAttempt } from './upload';
 
 /*
@@ -64,6 +66,65 @@ export function unissuedDraftsOf(
     .map(([id]) => id);
 }
 
+/** The working copies on this device that this person has not issued. */
+export function unissuedDraftsOfPerson(
+  of: Pick<DerivedDraft, 'origin' | 'userId'>,
+  storage: KeyValue | null = device(),
+): string[] {
+  return Object.entries(readAll(storage))
+    .filter(([, d]) => !d.issuedLabel && d.origin === of.origin && d.userId === of.userId)
+    .map(([id]) => id);
+}
+
+/** Whether to offer a derived revision: to the project's admins, and to the server's, as the server does. */
+export const mayDerive = (role: string | null | undefined, user: { isAdmin: boolean } | null | undefined): boolean =>
+  role === 'project_admin' || !!user?.isAdmin;
+
+/** The name of the file an issued revision is uploaded as. */
+export const issuedFileName = (documentNumber: string): string => `${documentNumber.replace(/[/\\\0]/g, '-').slice(0, 200)}.pdf`;
+
+const discardListeners = new Set<(fileId: string) => void>();
+
+/** Hears of working copies deleted from this device, so that their tabs can be closed. */
+export function onDraftDeleted(listener: (fileId: string) => void): () => void {
+  discardListeners.add(listener);
+  return () => void discardListeners.delete(listener);
+}
+
+export const announceDraftDeleted = (fileId: string): void => discardListeners.forEach((listener) => listener(fileId));
+
+/** What of a working copy's store matters to the file it issues. */
+export interface DraftContents extends StructureSource {
+  all(): readonly Markup[];
+  columnSet(): { columns: readonly CustomColumn[]; statuses: readonly MarkupStatusDef[] };
+}
+
+/**
+ * Everything the issued file is built from, besides the working copy's PDF: the file's own
+ * markups and the document's structure. Nothing else of this device goes with it.
+ */
+export function issueInputs(contents: DraftContents, pageCount: number) {
+  const structure = structureOptions(contents, pageCount);
+  const own = fileOwnMarkups(contents.all(), structure.imported, structure.importedSpaces);
+  const { columns, statuses } = contents.columnSet();
+  return {
+    own,
+    options: {
+      ...structure,
+      statuses,
+      // Columns of this device's profile stay here unless the file's own markups use them.
+      columns: own.some((m) => m.fields && Object.keys(m.fields).length) ? columns : [],
+    },
+  };
+}
+
+/** Names one go at issuing: a change to anything that would be sent makes it another. */
+export function issueKey(fileHash: string, label: string, summary: string, contents: DraftContents): string {
+  const pages = Math.max(-1, ...Object.keys(contents.allSheets()).map(Number)) + 1;
+  // `scaleFor` is a function, which JSON leaves out; the page scales it reads are in the options.
+  return JSON.stringify([fileHash, label, summary, issueInputs(contents, pages)]);
+}
+
 /**
  * The markups that stand for annotations the file already has. Only these are written when the
  * working copy is issued, so that editing or deleting one takes effect. Everything else was added
@@ -102,11 +163,39 @@ export function leftOutOfIssue(
 }
 
 /**
- * A starting note of what was done, from the undo history's labels (newest first, as the history
- * gives them): each once, in the order it first happened. The person can rewrite it.
+ * Undo labels of changes to the file itself. A markup step's label carries the markup's subject,
+ * which may be private, so only a label that matches one of these in full goes into the note.
+ */
+const FILE_STEPS: readonly RegExp[] = [
+  /^(Rotate|Delete|Move) (\d+ )?pages?$/,
+  /^(Change|Insert|Crop) pages$/,
+  /^Insert (a blank page|\d+ blank pages)$/,
+  /^Replace pages?$/,
+  /^(Page Setup|Slip Sheet|Redact|Erase content|Add text|Edit text|Change document)$/,
+  /^(Flatten|Unflatten|Repair|Reduce File Size|Colour Processing|OCR)$/,
+  /^Flattening (\d+ markups?|markups copied from the earlier revision)$/,
+  /^Bulk (Flatten|Unflatten|Reduce File Size|Repair|Colour Processing|OCR|Remove Headers & Footers|Headers & Footers|Apply Stamp|Crop Pages|Page Setup|Page Labels \(AutoMark\))$/,
+];
+
+/** File steps whose labels are translated when they are made. */
+const translatedFileSteps = (): string[] => [
+  msg('Add header and footer'),
+  msg('Remove header and footer'),
+  msg('Change document properties'),
+  msg('Reduce File Size'),
+  msg('Stitch to New Page'),
+];
+
+/**
+ * A starting note of what was done to the file, from the undo history's labels (newest first, as
+ * the history gives them): each once, in the order it first happened. Markup steps are left out,
+ * so nothing written in a markup is published. The person can rewrite it.
  */
 export function suggestSummary(history: readonly { label: string }[]): string {
-  const labels = [...new Set([...history].reverse().map((h) => h.label.trim()).filter(Boolean))];
+  const translated = new Set(translatedFileSteps());
+  const labels = [...new Set([...history].reverse().map((h) => h.label.trim()))].filter(
+    (label) => translated.has(label) || FILE_STEPS.some((step) => step.test(label)),
+  );
   let out = '';
   for (const label of labels) {
     const next = out ? `${out}, ${label}` : label;

@@ -1,9 +1,9 @@
 import { msg } from '@nb/i18n';
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { ServerClientError } from '../connect/client';
-import { removeFile, type StoredFile } from '../storage/fileStore';
-import { issueAttemptFor, leftOutOfIssue, MAX_SUMMARY_LENGTH, readDraft, suggestSummary, writeDraft, type DerivedDraft, type IssueAttempt } from './derivedDrafts';
-import type { DraftContents } from './derivedFile';
+import type { StoredFile } from '../storage/fileStore';
+import { deleteWorkingCopy } from './deleteWorkingCopy';
+import { issueAttemptFor, issueKey, leftOutOfIssue, MAX_SUMMARY_LENGTH, readDraft, suggestSummary, writeDraft, type DerivedDraft, type DraftContents, type IssueAttempt } from './derivedDrafts';
 import { listDocuments } from './documentsApi';
 import { serverWorkspace } from './serverWorkspace';
 import { nextRevisionLabel } from './sheetMatch';
@@ -17,11 +17,13 @@ export interface DerivedDraftBarProps {
     subscribe(listener: () => void): () => void;
     undoHistory(): { label: string }[];
   };
-  /** Closes the working copy's tab. */
-  onClose: () => void;
+  /** Says that the revision was issued, once the working copy and this bar are gone. */
+  onIssued: (message: string) => void;
 }
 
 function describeIssueError(err: unknown): string {
+  // Not `instanceof`: its module is loaded only when a revision is issued.
+  if (err instanceof Error && err.name === 'SignedDraftError') return err.message;
   if (err instanceof ServerClientError) {
     if (err.code === 'revision_label_conflict') return msg('This document already has a revision with that label.');
     if (err.code === 'invalid_revision_label') return msg('Give the revision a label of up to 64 characters.');
@@ -35,7 +37,7 @@ function describeIssueError(err: unknown): string {
 }
 
 /** Says that the document in front is an unissued working copy, and issues or discards it. */
-export function DerivedDraftBar({ file, store, onClose }: DerivedDraftBarProps) {
+export function DerivedDraftBar({ file, store, onIssued }: DerivedDraftBarProps) {
   useServerWorkspace(serverWorkspace);
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => store.subscribe(redraw), [store]);
@@ -69,7 +71,7 @@ export function DerivedDraftBar({ file, store, onClose }: DerivedDraftBarProps) 
     const label = form.label.trim();
     const summary = form.summary.trim();
     // A change to anything sent starts a new upload rather than finishing the old one.
-    const of = JSON.stringify([file.hash, label, summary, store.all()]);
+    const of = issueKey(file.hash, label, summary, store);
     attempt.current = issueAttemptFor(attempt.current, of);
     setError(null);
     setSent({ sent: 0, total: file.size });
@@ -85,6 +87,15 @@ export function DerivedDraftBar({ file, store, onClose }: DerivedDraftBarProps) 
       writeDraft(file.id, issued);
       setDraft(issued);
       setForm(null);
+      // The revision is on the server now, so the copy here goes. Should that fail, the bar stays
+      // and offers it again.
+      try {
+        await deleteWorkingCopy(file.id, file);
+        onIssued(msg('Issued as revision {label} of {number}. The working copy was deleted from this device.', { label, number: draft.documentNumber }));
+        serverWorkspace.showView({ kind: 'project', projectId: draft.projectId });
+      } catch (err) {
+        console.warn('Could not delete the issued working copy:', err);
+      }
     } catch (err) {
       setError(describeIssueError(err));
     } finally {
@@ -94,12 +105,7 @@ export function DerivedDraftBar({ file, store, onClose }: DerivedDraftBarProps) 
 
   const discard = async () => {
     if (!draft.issuedLabel && !confirm(msg('Discard this draft? Your changes to it are deleted from this device. The revision on the server is not affected.'))) return;
-    onClose();
-    writeDraft(file.id, null);
-    await removeFile(file);
-    // The id is never used again, so its markups would only be left behind. This waits for the
-    // closing tab to let go of them.
-    indexedDB.deleteDatabase(`nb-markups-${file.id}`);
+    await deleteWorkingCopy(file.id, file);
   };
 
   return (

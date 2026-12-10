@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { desktop } from '../desktop/host';
 import { projectRoleLabel } from '../review/ProjectMembersPanel';
 import { serverWorkspace, type ServerWorkspace } from '../review/serverWorkspace';
+import { settleDraftsBeforeSignOut } from '../review/signOutDrafts';
 import { useServerWorkspace } from '../review/useServerWorkspace';
 import { AccountSecurityPanel } from './AccountSecurityPanel';
 import { normalizeMfaCode } from './accountSecurity';
@@ -210,6 +211,7 @@ export function ConnectView({
   };
 
   const handleLogout = async () => {
+    if (!(await settleDraftsBeforeSignOut(workspace))) return;
     setSubmitting(true);
     try {
       await workspace.signOut();

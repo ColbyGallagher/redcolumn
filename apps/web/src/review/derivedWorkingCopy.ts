@@ -1,8 +1,8 @@
 import { msg } from '@nb/i18n';
 import { ServerClientError } from '../connect/client';
 import { listFiles, readFile, saveFile, type StoredFile } from '../storage/fileStore';
-import { issueFile, newDraftId, unissuedDraftsOf, writeDraft, type DerivedDraft, type IssueAttempt } from './derivedDrafts';
-import { derivedFileBytes, type DraftContents } from './derivedFile';
+import { issuedFileName, issueFile, mayDerive, newDraftId, unissuedDraftsOf, writeDraft, type DerivedDraft, type DraftContents, type IssueAttempt } from './derivedDrafts';
+import { derivedFileBytes } from './derivedFile';
 import { getOpenInfo, getRevisionFile, type RevisionTarget } from './documentsApi';
 import { serverWorkspace } from './serverWorkspace';
 import { readSheetsOfFile, sha256Hex, uploadPdf } from './upload';
@@ -15,14 +15,15 @@ export interface WorkingCopy {
 }
 
 /**
- * A working copy of the revision in this device's library, for a project admin to change. One
- * already started and not issued is carried on with.
+ * A working copy of the revision in this device's library, for a project or server admin to
+ * change. One already started and not issued is carried on with.
  */
 export async function createWorkingCopy(target: RevisionTarget, userId: string): Promise<WorkingCopy> {
   const fetchImpl = serverWorkspace.fetchAs(userId);
   const info = await getOpenInfo(target, fetchImpl);
   // The server refuses the issue itself; this keeps the file tools from being offered for nothing.
-  if (info.role !== 'project_admin') throw new ServerClientError(403, 'forbidden');
+  const { user } = serverWorkspace.getSnapshot();
+  if (!mayDerive(info.role, user?.id === userId ? user : null)) throw new ServerClientError(403, 'forbidden');
   const of = { origin: serverWorkspace.origin, userId, documentId: target.documentId, sourceRevisionId: target.revisionId };
   const started = new Set(unissuedDraftsOf(of));
   const kept = (await listFiles()).find((f) => started.has(f.id));
@@ -52,8 +53,7 @@ export async function issueWorkingCopy(draft: DerivedDraft, file: StoredFile, co
     const fallbackFont: NonNullable<Parameters<typeof derivedFileBytes>[2]>['fallbackFont'] = async (doc, name, text) =>
       (await import('../documents/archiveFonts')).embedFontForText(doc, name, text);
     const bytes = await derivedFileBytes(await readFile(file.hash), contents, { fallbackFont });
-    const name = `${draft.documentNumber.replace(/[/\\0]/g, '-').slice(0, 200)}.pdf`;
-    return new File([bytes as Uint8Array<ArrayBuffer>], name, { type: 'application/pdf' });
+    return new File([bytes as Uint8Array<ArrayBuffer>], issuedFileName(draft.documentNumber), { type: 'application/pdf' });
   });
   await uploadPdf(draft.projectId, upload, {
     attempt: request.attempt.upload,

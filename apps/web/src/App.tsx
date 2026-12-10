@@ -224,6 +224,7 @@ import { CadConvertDialog } from './components/CadConvertDialog';
 import { CadReportBar } from './components/CadReportBar';
 import { setDocumentInfo, type EditableInfo } from './documents/docInfo';
 import { assertCertificationAllowsMarkups, assertKeepsSignatures, hasSignature } from './documents/signedBytes';
+import { structureOptions } from './documents/structureOptions';
 import { rememberPassword } from './documents/idPasswords';
 import { LabelRegionsPanel } from './components/LabelRegionsPanel';
 import { exportStandard, parseStandardFile, standardFileName, standardHash, standardOfProject, withDefaults, type DrawingStandard } from './sheets/standards';
@@ -256,7 +257,7 @@ import { heldDocuments } from './review/heldDocuments';
 import { serverWorkspace } from './review/serverWorkspace';
 import { ServerViewArea } from './review/ServerViewArea';
 import { DerivedDraftBar } from './review/DerivedDraftBar';
-import { isDerivedDraftId } from './review/derivedDrafts';
+import { isDerivedDraftId, onDraftDeleted } from './review/derivedDrafts';
 import { ServerViewTabs } from './review/ServerViewTabs';
 import { viewTitle } from './review/serverText';
 import { afterViewGone, frontView, NO_SERVER_VIEWS, OVERVIEW, tabAfterClosing, tabAlong, viewKey, type PaneTab } from './review/serverViews';
@@ -917,24 +918,14 @@ async function annotatedBytes(
     ...(appending ? { open: async (b: ArrayBuffer) => (await import('./documents/incremental')).openAppending(b) } : {}),
     // Greek and Cyrillic text would be question marks in the standard fonts: the Liberation fonts show it, and an installed font shows CJK.
     fallbackFont: async (doc, name, text) => (await import('./documents/archiveFonts')).embedFontForText(doc, name, text),
-    scaleFor: (i) => cur.store.scaleFor(i),
-    viewports: cur.store.allViewports(),
-    links: options.links === false ? [] : cur.store.allLinks(),
-    imported: cur.store.importedAnnotations(),
-    importedSpaces: cur.store.importedSpaces(),
-    pageScales: cur.store.allScales(),
-    geo: cur.store.editedGeo(),
+    ...structureOptions(cur.store, cur.doc.pages.length),
+    ...(options.links === false ? { links: [] } : {}),
     columns: exportColumns,
     statuses: exportStatuses,
     assemblies: cur.store.assemblies(),
     estimating: cur.store.estimating(),
     portals: cur.store.portals(),
     aiReview: cur.store.aiReviewForSave(),
-    places: cur.store.places(),
-    // Sheet numbers become the PDF's page labels, so other readers show them too.
-    pageLabels: cur.doc.pages.map((_, i) => cur.store.allSheets()[i]?.number || null),
-    // Until the file's own outline has been read in, leave it as it is.
-    ...(cur.store.outlineImported() ? { bookmarks: cur.store.bookmarks() } : {}),
   });
   fonts.done();
   return out;
@@ -5020,6 +5011,9 @@ export function App() {
     },
     [setTabs, showInPane, ctl, ctlB, retireServerDocument],
   );
+
+  // A derived revision's working copy deleted from this device closes wherever it is open.
+  useEffect(() => onDraftDeleted((id) => (['a', 'b'] as const).forEach((pane) => closeTab(pane, id, false))), [closeTab]);
 
   /** The server documents open here, made by the person signed in, that have changes not sent or refused, and whether any is kept in this window only. */
   const unsentServerChanges = useCallback(() => {
@@ -11733,7 +11727,7 @@ export function App() {
                   />
                 )}
                 {activeOpen && isDerivedDraftId(activeOpen.file.id) && (
-                  <DerivedDraftBar key={activeOpen.file.id} file={activeOpen.file} store={activeOpen.store} onClose={() => closeTab(activePaneRef.current, activeOpen.file.id, false)} />
+                  <DerivedDraftBar key={activeOpen.file.id} file={activeOpen.file} store={activeOpen.store} onIssued={setNotice} />
                 )}
                 {open && recoveredOnOpen.has(open.file.id) && !recoveredKept.has(open.file.id) && hasUnsavedChanges(open) && (
                   <RecoveredMarkupsBar onKeep={() => { recoveredKept.add(open.file.id); setSavedTick((n) => n + 1); }} onDiscard={() => void discardUnsavedChanges(open)} />
