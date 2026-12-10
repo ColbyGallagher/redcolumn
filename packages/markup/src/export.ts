@@ -16,7 +16,7 @@ import { stampLayout, stampTick } from './stamp';
 import { TYPE_INFO } from './types';
 import { boundsOf, contentBox, isImageType, isMeasureKind, isTextType, markerSize, markupBounds, markupLabel, rotatePoint, rotationCentre, threadReplies, type Markup, type MarkupStyle, type MarkupType, type Point, type Reply, type StatusChange } from './model';
 import { baseTextStyle, spansOf, styleRuns } from './textSpans';
-import { dimensionText, labelBox, measurementLabel, segmentLabels, textBaselineOffset, textBoxLines } from './render';
+import { dimensionText, labelBox, lineGap, measurementLabel, segmentLabels, textBaselineOffset, textBoxLines } from './render';
 import { hatchDraw, resolveHatch, type HatchDraw } from './hatches';
 import { blendsFillOnly, dashPattern, HATCH_PATTERNS, pdfBlendName, labelStyle, lineEnds, styleCapabilities, textColor, type LineEnding } from './style';
 import { daFontName, fontKeyword, fontPermissions, isNamedFont, isTrueTypeOutline, type FontKeyword } from './fonts';
@@ -584,6 +584,12 @@ function appearance(ctx: Ctx, m: Markup, rect: [number, number, number, number])
     return font ? font.widthOfTextAtSize(safeText(font, text), size) : text.length * size * 0.55;
   };
   const fillOnly = blendsFillOnly(m);
+  // A line broken around its text is clipped to everything but the text's box.
+  const gap = lineGap(m, ctx.scale, (t) => {
+    const font = ctx.fonts.get(standardFont(style, isMeasureKind(m.type)))!;
+    return font.widthOfTextAtSize(safeText(font, t), style.fontSize ?? 10);
+  });
+  if (gap) ops.push('q', '-100000 -100000 200000 200000 re', pathOps([...gap.map(([x, y], i): PathCmd => [i ? 'L' : 'M', x, y]), ['Z']]), 'W* n');
   for (const part of styledParts(markupShape(m), style.lineStyle, style.width, measure)) {
     if (part.art) {
       ops.push(...artOps(part.art, ctx, [sr, sg, sb], artFonts));
@@ -629,6 +635,7 @@ function appearance(ctx: Ctx, m: Markup, rect: [number, number, number, number])
     const star = part.evenOdd ? '*' : '';
     ops.push(part.fill && part.stroke ? `B${star}` : part.fill ? `f${star}` : part.stroke ? 'S' : 'n');
   }
+  if (gap) ops.push('Q');
   ops.push('[] 0 d');
   const countXObjects: LiteralObject = {};
   appendCountSymbolOps(ctx, m, ops, countXObjects, 'CS0');
@@ -711,8 +718,10 @@ function appearance(ctx: Ctx, m: Markup, rect: [number, number, number, number])
     const cos = Math.cos(dim.angle);
     const sin = Math.sin(dim.angle);
     // Centred on its point along the line, the baseline just above it; glyphs flipped upright.
-    const x = dim.at[0] - (w / 2) * cos;
-    const y = dim.at[1] - (w / 2) * sin;
+    // Inline, `at` is the text's middle: the baseline goes a little below it.
+    const drop = dim.inline ? dim.size * 0.35 : 0;
+    const x = dim.at[0] - (w / 2) * cos - drop * sin;
+    const y = dim.at[1] - (w / 2) * sin + drop * cos;
     ops.push('/GS1 gs', `${fmt(tr)} ${fmt(tg)} ${fmt(tb)} rg`, 'BT', `/F0 ${fmt(dim.size)} Tf`, `${[cos, sin, sin, -cos, x, y].map(fmt).join(' ')} Tm`, `${font.encodeText(text).toString()} Tj`, 'ET');
     resources.Font = { F0: font.ref };
   }
@@ -1363,7 +1372,7 @@ function annotationDict(ctx: Ctx, source: Markup): PDFDict {
       const shape = m.style.countShape ?? 'circle';
       specific = {
         Subtype: 'Polygon',
-        Vertices: flat(countMarkerOutline(m.style.countSymbol ? 'circle' : shape, cx, cy, markerSize(m)).map((p) => apply(matrix, p))),
+        Vertices: flat(countMarkerOutline(m.style.countSymbol ? 'circle' : shape, cx, cy, markerSize(m), m.markerRotation).map((p) => apply(matrix, p))),
         IT: 'PolygonCount',
         CountStyle: m.style.countSymbol ? 'Custom' : COUNT_STYLE_TO_PDF[shape],
         MeasurementTypes: 128,
