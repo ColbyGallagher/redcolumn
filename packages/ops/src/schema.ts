@@ -41,6 +41,7 @@ const GEOMETRY_VALUES = {
   holeBulges: v.array(v.nullable(v.array(Finite))),
   bulges: v.array(Finite),
   rotation: Finite,
+  markerRotation: Finite,
   depth: Finite,
   connect: v.record(KeySchema, JsonSchema),
 } satisfies Record<GeometryKey, v.GenericSchema>;
