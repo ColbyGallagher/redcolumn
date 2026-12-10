@@ -248,6 +248,9 @@ function snapKinds(): Set<SnapKind> {
 const CLOUD_ARC_PX = 8;
 /** On-screen size of count markers / dimension ticks, and of measurement labels, at creation. */
 const MARKER_PX = 5;
+/** A new measurement's marker (its arrows are twice this) and text, in page points whatever the zoom, so they all match. */
+const MEASURE_MARKER_PT = 5;
+const MEASURE_TEXT_PT = 11;
 const LABEL_PX = 11;
 /** Default size of a text box placed with a click instead of a drag. */
 const TEXT_BOX = { w: 160, h: 40 };
@@ -4876,15 +4879,17 @@ export class MarkupTools implements ViewerOverlay {
     const zoom = this.viewer.zoomFor(this.page);
     const preset = this.state.preset?.type === type ? this.state.preset : null;
     const style = { ...(preset?.style ?? this.state.styles[type]) };
-    // Size decorations for the current zoom so they look consistent on screen when drawn.
+    // Size decorations for the current zoom so they look consistent on screen when drawn
+    // (measurements keep one size on the page instead).
     // Sizes the user set explicitly in the tool's defaults are kept as they are.
     if (preset?.stamp) style.stroke = stampColor(preset.stamp);
     if (type === 'cloud' || type === 'polygonCloud') style.arcRadius ??= CLOUD_ARC_PX / zoom;
     if (type === 'legend' || type === 'table') style.fontSize ??= Math.max(2, Math.round(LABEL_PX / zoom));
     if (type === 'space') style.fontSize ??= Math.max(2, Math.round((LABEL_PX * 1.4) / zoom));
     if (isMeasureKind(type)) {
-      style.arcRadius ??= MARKER_PX / zoom;
-      style.fontSize ??= Math.max(2, Math.round(LABEL_PX / zoom));
+      // Count markers have no arrows or label and stay sized for the screen.
+      style.arcRadius ??= type === 'count' ? MARKER_PX / zoom : MEASURE_MARKER_PT;
+      style.fontSize ??= MEASURE_TEXT_PT;
     }
     const now = Date.now();
     const fields = this.options.defaultFields?.();
