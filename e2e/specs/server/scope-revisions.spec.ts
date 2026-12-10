@@ -42,8 +42,8 @@ test('a newer revision is added to a session only when someone adds it', async (
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.getByRole('button', { name: 'New project' }).click();
   await page.getByLabel('Project name').fill(project);
-  await page.getByRole('button', { name: 'Create project' }).click();
   const firstRead = nextRevisionsRead(page);
+  await page.getByRole('button', { name: 'Create project' }).click();
   await page.locator('.server-project-row', { hasText: project }).click();
   const empty = (await (await firstRead).json()) as RevisionsBody;
   expect(empty.documents.flatMap((d) => d.newer)).toEqual([]);
@@ -73,8 +73,8 @@ test('a newer revision is added to a session only when someone adds it', async (
   await expect(newer).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('newer-revision-added.png'), fullPage: true });
   // Still gone when the page is read afresh.
-  await page.reload();
   const freshRead = nextRevisionsRead(page);
+  await page.reload();
   await page.locator('.server-project-row', { hasText: project }).click();
   const fresh = (await (await freshRead).json()) as RevisionsBody;
   // One document, with both revisions included and none left over.
