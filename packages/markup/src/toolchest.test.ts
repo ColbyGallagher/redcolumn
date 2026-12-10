@@ -120,17 +120,21 @@ ${tool('AnnotationFreeText', '<</DA(1 0 0 rg /Helv 15 Tf)/Subj(Text Box)/Subtype
   assert.deepEqual(section!.template!.map((m) => [m.type, m.text]), [['text', '4'], ['polygon', undefined], ['text', '2']]);
   const [left, diamond, right] = section!.template!;
   assert.deepEqual(diamond!.points, [[50, 5], [5, 50], [50, 95], [95, 50]]);
-  assert.deepEqual(left!.points, [[15, 37], [26, 55]]);
-  assert.deepEqual(right!.points, [[74, 37], [85, 55]]);
+  // Each 11 x 18 text box spans [15, 37]-[26, 55] and [74, 37]-[85, 55]. A group's parts are placed
+  // as the same annotations read from a PDF are: a text box with no /BS has a 1 pt border, and its
+  // box is the inside of that border's centre line, half a point in from its /Rect.
+  assert.deepEqual(left!.points, [[15.5, 37.5], [25.5, 54.5]]);
+  assert.deepEqual(right!.points, [[74.5, 37.5], [84.5, 54.5]]);
   assert.ok(new Set(section!.template!.map((m) => m.groupId)).size === 1);
 });
 
 test('group members we cannot draw are reported by kind', async () => {
   const dropped: Dropped[] = [];
-  const xml = `<BluebeamRevuToolSet><Title>T</Title><ToolChestItem><Name>Box</Name><Type>Bluebeam.PDF.Annotations.AnnotationSquare</Type><Raw>${hexZ('<</Subtype/Square/Rect[0 0 10 10]>>')}</Raw><Child><Type>Bluebeam.PDF.Annotations.AnnotationMeasureCount</Type><Raw>${hexZ('<</Subtype/Circle/IT/CircleCount/Rect[0 0 10 10]>>')}</Raw><X>0</X><Y>0</Y></Child></ToolChestItem></BluebeamRevuToolSet>`;
+  // A sound has no markup of ours, read from a tool set or from a PDF.
+  const xml = `<BluebeamRevuToolSet><Title>T</Title><ToolChestItem><Name>Box</Name><Type>Bluebeam.PDF.Annotations.AnnotationSquare</Type><Raw>${hexZ('<</Subtype/Square/Rect[0 0 10 10]>>')}</Raw><Child><Type>Bluebeam.PDF.Annotations.AnnotationSound</Type><Raw>${hexZ('<</Subtype/Sound/Rect[0 0 10 10]>>')}</Raw><X>0</X><Y>0</Y></Child></ToolChestItem></BluebeamRevuToolSet>`;
   const set = await parse(xml, defaults, 'T', dropped);
   assert.equal(set.items[0]!.template, undefined);
-  assert.deepEqual(dropped, [{ item: '1. Box', reason: 'group members not kept: count' }]);
+  assert.deepEqual(dropped, [{ item: '1. Box', reason: 'group members not kept: unsupported' }]);
 });
 
 const hexBuf = (b: Buffer) => deflateSync(b).toString('hex').toUpperCase();
@@ -233,4 +237,70 @@ ${item('Len', 'Bluebeam.PDF.Annotations.AnnotationLine', '<</Subtype/Line/IT/Lin
   assert.equal(set.items[1]!.comment, 'Sample');
   assert.equal(set.items[2]!.comment, undefined);
   assert.equal(set.items[2]!.markupLabel, undefined);
+});
+
+test('a tool keeps its layer, blend and line style; a sketch to scale is a measurement, not an angle', async () => {
+  const xml = `<BluebeamRevuToolSet><Title>T</Title>
+${item('Duct', 'Bluebeam.PDF.Annotations.AnnotationPolyline', '<</Subtype/PolyLine/Vertices[0 0 10 10]/Rect[0 0 10 10]/OC(Supply air)/BM/Multiply/LineStyle[false[0 3 -3 0 -3]]/LineStyleName(Flexible duct)>>')}
+${item('Box', 'Bluebeam.PDF.Annotations.AnnotationMeasureArea', '<</Subtype/Polygon/IT/RectangleSketchToScale/Vertices[0 0 10 0 10 10 0 10]/Rect[0 0 10 10]>>')}
+${item('Turn', 'Bluebeam.PDF.Annotations.AnnotationMeasureAngle', '<</Subtype/PolyLine/IT/PolyLineAngle/Vertices[0 10 0 0 10 0]/Rect[0 0 10 10]>>')}
+</BluebeamRevuToolSet>`;
+  const [duct, box, turn] = (await parseBtx(xml)).items;
+  assert.equal(duct!.layer, 'Supply air');
+  assert.equal(duct!.style.blendMode, 'multiply');
+  assert.deepEqual(duct!.style.lineStyle, { name: 'Flexible duct', spec: [false, [0, 3, -3, 0, -3]] });
+  // "RectangleSketchToScale" ends in "angle" but is an area; PolyLineAngle is an angle.
+  assert.equal(box!.type, 'area');
+  assert.equal(turn!.type, 'angle');
+  assert.equal(box!.layer, undefined);
+});
+
+test("a group's arcs, measurements and pictures are kept, each part with its own subject and layer", async () => {
+  const child = (type: string, dict: string, x: number, y: number, extra = '') =>
+    `<Child><Type>Bluebeam.PDF.Annotations.${type}</Type><Raw>${hexZ(dict)}</Raw><X>${x}</X><Y>${y}</Y><Index>1</Index>${extra}</Child>`;
+  const green = withStream('/Type/XObject/Subtype/Image/Width 1/Height 1/ColorSpace/DeviceRGB/BitsPerComponent 8', Buffer.from([0, 255, 0]));
+  const measure = Buffer.from('<</Type/Measure/Subtype/RL/R(1 in = 1 ft)/X[<</Type/NumberFormat/U(ft)/C 0.1666667/D 100>>]/D[<</Type/NumberFormat/U(ft)/C 1/D 100>>]/A[<</Type/NumberFormat/U(sq ft)/C 1/D 100>>]>>');
+  const xml = `<BluebeamRevuToolSet><Title>T</Title><ToolChestItem Version="1"><Name>QRGOYETREOFCJYJO</Name><Type>Bluebeam.PDF.Annotations.AnnotationSquare</Type><Raw>${hexZ('<</Subtype/Square/Rect[0 0 20 20]/Subj(Grille)/OC(Grilles)>>')}</Raw>${resource('M', measure)}${resource('PIX', green)}${
+    child('AnnotationArc', '<</Subtype/Circle/Angle1 0/Angle2 90/Rect[0 0 20 20]/Subj(Swirl)/OC(Swirls)>>', 0, 0) +
+    child('AnnotationMeasureArea', '<</Subtype/Polygon/IT/PolygonSketchToScale/Vertices[0 0 20 0 20 20]/Rect[0 0 20 20]/Measure/BBObjPtr_M/Subj(Duct)/OC(Grilles)>>', 0, 0) +
+    child('AnnotationBBImage', '<</Subtype/Square/Image/BBObjPtr_PIX/Rect[0 0 10 10]/Subj(Picture)/BS<</W 0>>>>', -25, -5)
+  }<X>0</X><Y>0</Y><Mode>drawing</Mode></ToolChestItem></BluebeamRevuToolSet>`;
+  const dropped: Dropped[] = [];
+  const [tool] = (await parse(xml, defaults, 'T', dropped)).items;
+  assert.deepEqual(dropped, []);
+  assert.equal(tool!.layer, 'Grilles');
+  const parts = tool!.template!;
+  assert.deepEqual(
+    parts.map((m) => [m.type, m.subject, m.layer]),
+    [
+      ['rect', 'Grille', 'Grilles'],
+      ['ellipticalArc', 'Swirl', 'Swirls'],
+      // A sketch to scale with a scale (its /Measure, one of the tool's resources) is an area.
+      ['area', 'Duct', 'Grilles'],
+      ['image', 'Picture', undefined],
+    ],
+  );
+  // The arc's quarter from 0° (right) to 90° (up), as on the page.
+  assert.deepEqual(parts[1]!.arcAngles, [0, 90]);
+  // The picture's 10 x 10 box sits 25 right of the group's left edge, its top 5 below the group's
+  // top (the 20 high box and arc reach y 20; the picture's top is at 5 + 10 = 15).
+  assert.deepEqual(parts[3]!.points, [[25, 5], [35, 15]]);
+  assert.ok(parts[3]!.image?.startsWith('data:image/png'));
+  assert.equal(new Set(parts.map((m) => m.groupId)).size, 1);
+});
+
+test('a text box or callout tool with words places them, in its own box, colours and turn', async () => {
+  const xml = `<BluebeamRevuToolSet><Title>T</Title>
+${item('Damper', 'Bluebeam.PDF.Annotations.AnnotationFreeText', '<</Subtype/FreeText/Rect[0 0 30 6]/Contents(MAD)/C[1 1 0]/BS<</W 0/S/S>>/DS(font: Helvetica 3pt; color:#000000)>>')}
+${item('Drive', 'Bluebeam.PDF.Annotations.AnnotationFreeText', '<</Subtype/FreeText/Rect[0 0 6 30]/TempBBox[0 0 30 6]/Rotation 90/Contents(VSD)/BS<</W 0/S/S>>/DS(font: Helvetica 3pt)>>')}
+${item('Blank', 'Bluebeam.PDF.Annotations.AnnotationFreeText', '<</Subtype/FreeText/Rect[0 0 30 6]/C[1 1 0]/BS<</W 0/S/S>>>>')}
+</BluebeamRevuToolSet>`;
+  const [damper, drive, blank] = (await parseBtx(xml)).items;
+  // A text box's /C is its background, as in a PDF.
+  assert.equal(damper!.style.fill, '#ffff00');
+  assert.deepEqual(damper!.template?.map((m) => [m.type, m.text, m.points, m.style.fontSize]), [['text', 'MAD', [[0, 0], [30, 6]], 3]]);
+  // Turned 90° clockwise: its 30 x 6 box (/TempBBox) about the middle of its 6 x 30 /Rect, (3, 15).
+  assert.deepEqual(drive!.template?.map((m) => [m.text, m.points, m.rotation]), [['VSD', [[-12, 12], [18, 18]], 90]]);
+  // With no words, the tool draws a new text box.
+  assert.equal(blank!.template, undefined);
 });

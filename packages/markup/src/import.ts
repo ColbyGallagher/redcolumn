@@ -4,6 +4,7 @@ import { bulgeThrough, type Scale } from '@nb/measure';
 import { DEFAULT_STYLES, flagTip, labelPatch, isTextType, MARKUP_TYPES, rotatePoint, type Markup, type MarkupStyle, type MarkupType, type Point, type Reply } from './model';
 import { COUNT_STYLE_FROM_PDF } from './countSymbol';
 import {
+  APP_DATA_KEY,
   arr,
   cleanText,
   colorHex,
@@ -76,6 +77,49 @@ export interface ImportableAnnotation {
    * image markup's appearance, or another tool's stamp).
    */
   picture?: string;
+}
+
+/**
+ * An annotation dictionary as the importer's view of a PDF annotation (page space, y down), for
+ * annotations read without PDFium: FDF files and Revu tool sets. `objectNumber` is its object in
+ * the file, 0 for none.
+ */
+export function importableFromDict(index: number, r: PdfDictValue, toPage: (x: number, y: number) => [number, number], objectNumber = 0): ImportableAnnotation {
+  const box = nums(r.Rect);
+  const corners = box.length >= 4 ? [toPage(box[0]!, box[1]!), toPage(box[2]!, box[3]!)] : null;
+  const rect = corners
+    ? { x: Math.min(corners[0]![0], corners[1]![0]), y: Math.min(corners[0]![1], corners[1]![1]), w: Math.abs(corners[1]![0] - corners[0]![0]), h: Math.abs(corners[1]![1] - corners[0]![1]) }
+    : { x: 0, y: 0, w: 0, h: 0 };
+  const subtype = nameOf(r.Subtype) ?? 'Unknown';
+  const line = nums(r.L);
+  const quadPoints = nums(r.QuadPoints);
+  const quads: [number, number][][] = [];
+  for (let i = 0; i + 7 < quadPoints.length; i += 8) quads.push(pagePoints(quadPoints.slice(i, i + 8), toPage) as [number, number][]);
+  const border = dict(r.BS);
+  return {
+    index,
+    subtype,
+    rect,
+    color: colorHex(r.C),
+    interior: colorHex(r.IC),
+    opacity: num(r.CA) ?? 1,
+    borderWidth: num(border?.W) ?? nums(r.Border)[2] ?? 1,
+    contents: str(r.Contents) ?? '',
+    author: str(r.T) ?? '',
+    intent: nameOf(r.IT) ?? '',
+    cloudy: dict(r.BE) !== null,
+    multiply: nameOf(r.BM) === 'Multiply',
+    blend: nameOf(r.BM) ?? undefined,
+    objectNumber,
+    da: str(r.DA) ?? '',
+    appData: str(r[APP_DATA_KEY]) ?? '',
+    flags: num(r.F) ?? 0,
+    vertices: subtype === 'Polygon' || subtype === 'PolyLine' ? (pagePoints(nums(r.Vertices), toPage) as [number, number][]) : [],
+    ink: subtype === 'Ink' ? arr(r.InkList).map((g) => pagePoints(nums(g), toPage) as [number, number][]) : [],
+    line: subtype === 'Line' && line.length >= 4 ? [toPage(line[0]!, line[1]!), toPage(line[2]!, line[3]!)] : null,
+    ...(quads.length ? { quads } : {}),
+    link: null,
+  };
 }
 
 export interface ImportResult {

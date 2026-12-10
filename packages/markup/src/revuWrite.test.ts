@@ -129,6 +129,28 @@ test('.btx: an imported tool is written back as Revu stored it; a restyled one k
   assert.equal(restyled.items[0]!.template?.length, 2);
 });
 
+test('.btx: an imported group with layers, an arc and a measurement is written back as Revu stored it', async () => {
+  const hexBuf = (b: Buffer) => deflateSync(b).toString('hex');
+  const measure = Buffer.from('<</Type/Measure/Subtype/RL/R(1 in = 1 ft)/X[<</Type/NumberFormat/U(ft)/C 0.1666667/D 100>>]/D[<</Type/NumberFormat/U(ft)/C 1/D 100>>]/A[<</Type/NumberFormat/U(sq ft)/C 1/D 100>>]>>');
+  const resources = `<Resources><ID>${hexZ('M')}</ID><Data>${hexBuf(measure)}</Data></Resources>`;
+  const dict = '<</Subtype/Square/Rect[0 0 20 20]/Subj(Grille)/OC(Grilles)>>';
+  const arc = `<Child><Type>Bluebeam.PDF.Annotations.AnnotationArc</Type><Raw>${hexZ('<</Subtype/Circle/Angle1 0/Angle2 90/Rect[0 0 20 20]/Subj(Swirl)/OC(Swirls)>>')}</Raw><X>0</X><Y>0</Y><Index>1</Index></Child>`;
+  const area = `<Child><Type>Bluebeam.PDF.Annotations.AnnotationMeasureArea</Type><Raw>${hexZ('<</Subtype/Polygon/IT/PolygonSketchToScale/Vertices[0 0 20 0 20 20]/Rect[0 0 20 20]/Measure/BBObjPtr_M/Subj(Duct)/OC(Grilles)>>')}</Raw><X>0</X><Y>0</Y><Index>2</Index></Child>`;
+  const xml = `<BluebeamRevuToolSet Version="1"><Title>Grilles</Title><ToolChestItem Version="1"><Name>QRGOYETREOFCJYJO</Name><Type>Bluebeam.PDF.Annotations.AnnotationSquare</Type><Raw>${hexZ(dict)}</Raw>${resources}<X>0</X><Y>0</Y><Index>1</Index>${arc}${area}<Mode>drawing</Mode></ToolChestItem></BluebeamRevuToolSet>`;
+  const set = await parseBtx(xml, defaults);
+  const again = await writeBtx(set);
+  // Unchanged, the tool, its parts and its resources are written as they were read.
+  assert.ok(again.includes(arc) && again.includes(area), 'both parts are kept as they were');
+  assert.ok(again.includes(resources), 'the measurement it points to is kept');
+  const reread = await parseBtx(again, defaults);
+  assert.equal(reread.items[0]!.source!.raw, dict, 'the dictionary is byte for byte the same');
+  // And it reads back as the same tool: the layer, and each part's kind, subject and layer.
+  const parts = (i: ToolChestItem) => i.template!.map((m) => [m.type, m.subject, m.layer]);
+  assert.equal(reread.items[0]!.layer, 'Grilles');
+  assert.deepEqual(parts(reread.items[0]!), parts(set.items[0]!));
+  assert.deepEqual(parts(set.items[0]!), [['rect', 'Grille', 'Grilles'], ['ellipticalArc', 'Swirl', 'Swirls'], ['area', 'Duct', 'Grilles']]);
+});
+
 test('.btx: a tool\'s Place Copy / Draw with Style choice is Revu\'s Drawing / Properties mode', async () => {
   const dict = '<</IC[1 0 0]/RD[1 1 1 1]/Subj(Architect)/Subtype/Circle/Rect[0 0 38 38]/C[1 0 0]/BS<</W 2>>>>';
   const child = `<Child><Type>Bluebeam.PDF.Annotations.AnnotationFreeText</Type><Raw>${hexZ('<</DS(font: Helvetica 12pt; color:#000000)/Subj(Text Box)/Subtype/FreeText/Rect[0 0 36 34]/C[]/BS<</W 0>>>>')}</Raw><X>0</X><Y>-1</Y></Child>`;
