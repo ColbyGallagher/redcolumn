@@ -26713,6 +26713,10 @@ msgid "PDF register (.pdf)"
 msgstr ""
 
 #: apps/web/src/review/audienceExport.ts
+msgid "{count, plural, one {# open comment not confirmed on this revision is not included.} other {# open comments not confirmed on this revision are not included.}}"
+msgstr ""
+
+#: apps/web/src/review/audienceExport.ts
 msgid "{issues, plural, one {# issue} other {# issues}}, {markups, plural, one {# markup} other {# markups}}, {replies, plural, one {# reply} other {# replies}}, {statusEvents, plural, one {# status change} other {# status changes}}"
 msgstr ""
 

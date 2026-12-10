@@ -8,6 +8,7 @@ import {
   exportFormatLabel,
   formatExcludedSummary,
   formatIncludedSummary,
+  formatUnconfirmedNotice,
   hasWithheldItems,
   sampleIssueLabel,
   type AudienceExportFormat,
@@ -112,6 +113,7 @@ export function AudienceExportDialog({
     }
   };
 
+  const unconfirmedNotice = preview ? formatUnconfirmedNotice(preview.unconfirmedOpen) : null;
   const canExport = !offline && !loading && !exporting && preview !== null && previewError === null;
 
   return createPortal(
@@ -183,6 +185,12 @@ export function AudienceExportDialog({
                 </span>
               </div>
             </div>
+
+            {unconfirmedNotice && (
+              <p className="connect-muted" role="note">
+                {unconfirmedNotice}
+              </p>
+            )}
 
             {preview.sampleIssues.length > 0 ? (
               <div className="audience-export-samples">

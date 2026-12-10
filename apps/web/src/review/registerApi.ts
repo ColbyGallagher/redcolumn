@@ -118,6 +118,8 @@ export interface AudienceExportPreview {
   included: ExportPreviewCounts;
   excluded: ExportPreviewCounts;
   sampleIssues: ExportPreviewSampleIssue[];
+  /** With a revision: the open comments left out because their position on it is not confirmed. */
+  unconfirmedOpen: number;
 }
 
 export interface AudienceQueryOptions {

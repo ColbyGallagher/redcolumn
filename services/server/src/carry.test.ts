@@ -375,6 +375,14 @@ describe('carrying open comments to a new revision (Postgres 17)', { skip: !DATA
       ],
     );
     assert.equal(await registerEntries(), registerBefore, 'an unconfirmed suggestion changes no register');
+    /** What an annotated PDF of revision 2 would hold, and how many open comments it would not. */
+    const preview = async () => {
+      const read = await previewAudienceExport(dbHandle.db, ada.user.id, fixture.projectId, { revisionId });
+      assert.equal(read.kind, 'preview');
+      return read.kind === 'preview' ? [read.preview.included.markups, read.preview.unconfirmedOpen] : null;
+    };
+    // Two suggested, one not found, two never placed: none of the five is included.
+    assert.deepEqual(await preview(), [0, 5]);
 
     // Confirm one, place the one that was not found by hand, and place the one on the dropped sheet.
     const first = item(suggested, moves.markupId).placement!;
@@ -403,6 +411,9 @@ describe('carrying open comments to a new revision (Postgres 17)', { skip: !DATA
       }),
       [['confirmed', 'aligned'], ['confirmed', 'manual'], ['suggested', 'manual'], null, ['suggested', 'aligned']],
     );
+
+    // Two confirmed; two still suggested and one with no placement are left out.
+    assert.deepEqual(await preview(), [2, 3]);
 
     assert.deepEqual(await earlier(), earlierBefore, 'revision 1 is byte-identical');
     assert.equal(await statuses(), statusesBefore, 'placing changes no status');
