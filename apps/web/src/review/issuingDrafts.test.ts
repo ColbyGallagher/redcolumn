@@ -13,7 +13,7 @@ function fakeStore() {
     allSheets: () => sheets,
     importedAnnotations: () => ({}),
     importedSpaces: () => ({}),
-    scaleFor: () => null,
+    scaleFor: () => null as never,
     allViewports: () => [],
     allLinks: () => [],
     allScales: () => ({}),
