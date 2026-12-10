@@ -321,3 +321,94 @@ test('a new revision is matched to the first one by sheet number and confirmed',
   expect(errors, errors.join('\n')).toEqual([]);
   await ada.context().close();
 });
+
+/** A small plan with enough on it to line two issues up, drawn `dx`, `dy` points from where the first has it. */
+async function planPdf(note: string, dx: number, dy: number): Promise<Buffer> {
+  const pdf = await PDFDocument.create();
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  const page = pdf.addPage([842, 595]);
+  const box = (x: number, y: number, width: number, height: number) => page.drawRectangle({ x: x + dx, y: y + dy, width, height, borderWidth: 2, opacity: 0 });
+  const label = (text: string, x: number, y: number, size = 12) => page.drawText(text, { x: x + dx, y: y + dy, size, font });
+  box(40, 40, 760, 515);
+  box(90, 330, 250, 170);
+  box(150, 380, 90, 60);
+  box(420, 300, 180, 210);
+  box(470, 350, 60, 90);
+  box(100, 100, 380, 150);
+  box(220, 140, 110, 70);
+  label('LOBBY', 105, 475);
+  label('OFFICE', 435, 485);
+  label('PLANT ROOM', 115, 225);
+  label('STORE', 360, 120);
+  label(note, 60, 535);
+  label('SLAB PLAN', 660, 100, 14);
+  label('DRAWING NO.', 660, 75, 8);
+  label('S-601', 660, 52, 20);
+  return Buffer.from(await pdf.save());
+}
+
+test('an open comment is carried to a new revision as a suggestion and confirmed', async ({ browser }, info) => {
+  test.skip(!SERVER, 'E2E_SERVER_URL is not set');
+  test.setTimeout(120_000);
+  const errors: string[] = [];
+  const project = `Canal Lofts ${randomUUID().slice(0, 6)}`;
+
+  const ada = await newPerson(browser, errors, 'admin');
+  await ada.goto(`${SERVER}/`);
+  await ada.getByLabel('Email').fill(EMAIL);
+  await ada.getByLabel('Password').fill(PASSWORD);
+  await ada.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await ada.getByRole('button', { name: 'New project' }).click();
+  await ada.getByLabel('Project name').fill(project);
+  await ada.getByRole('button', { name: 'Create project' }).click();
+  await openProjectDocuments(ada, project);
+
+  const documents = documentsList(ada);
+  await ada.getByTestId('add-pdf-input').setInputFiles({ name: 'S-601 slab.pdf', mimeType: 'application/pdf', buffer: await planPdf('First issue', 0, 0) });
+  await expect(documents.getByRole('button', { name: 'Open' })).toBeVisible({ timeout: 30_000 });
+  await openFirstRevision(ada);
+  await ada.evaluate(() => window.__nb.tools.setTool('rect'));
+  await dragOnPage(ada, [0.3, 0.3], [0.5, 0.5]);
+  await expect.poll(async () => (await markups(ada)).length).toBe(1);
+  const [original] = await markups(ada);
+  await expect(ada.locator('.sync-status[data-sync-state="synced"]')).toBeVisible();
+
+  await openProjectDocuments(ada, project);
+  await documents.getByRole('button', { name: /^Add revision… \(/ }).click();
+  await ada.getByTestId('add-revision-input').setInputFiles({ name: 'S-601 slab rev 2.pdf', mimeType: 'application/pdf', buffer: await planPdf('Second issue', 18, -12) });
+  const sheets = documents.getByRole('button', { name: /^Sheets… \(.*, revision 2\)$/ });
+  await expect(sheets).toBeVisible({ timeout: 30_000 });
+  await sheets.click();
+  const match = documents.getByRole('region', { name: 'Sheets of this revision' });
+  await match.getByRole('button', { name: 'Confirm sheets' }).click();
+  await expect(documents.getByText('Sheets not confirmed')).toHaveCount(0);
+
+  await documents.getByRole('button', { name: /^Open comments… \(.*, revision 2\)$/ }).click();
+  const carried = documents.getByRole('region', { name: 'Open comments on revision 2' });
+  await expect(carried.getByRole('list', { name: 'Not placed' }).getByRole('listitem')).toContainText('Not looked for yet');
+  await carried.getByRole('button', { name: 'Find 1 position' }).click();
+  const toCheck = carried.getByRole('list', { name: 'To check' });
+  await expect(toCheck.getByRole('listitem')).toContainText('Suggested position', { timeout: 60_000 });
+  await ada.screenshot({ path: info.outputPath('carry-suggested.png') });
+
+  // On the drawing the suggestion is the same markup, moved as far as the drawing moved.
+  await toCheck.getByRole('button', { name: /^Show: / }).click();
+  await expect(ada.locator('.sync-status[data-sync-state="synced"]')).toBeVisible();
+  await expect.poll(async () => (await markups(ada)).map((m) => m.id)).toEqual([original!.id]);
+  const [moved] = await markups(ada);
+  // PDF y counts up and page y counts down, so 12 points down the sheet is +12 here.
+  expect(Math.abs(moved!.points[0]![0] - original!.points[0]![0] - 18)).toBeLessThan(2);
+  expect(Math.abs(moved!.points[0]![1] - original!.points[0]![1] - 12)).toBeLessThan(2);
+  await ada.screenshot({ path: info.outputPath('carry-on-drawing.png') });
+
+  await openProjectDocuments(ada, project);
+  const panel = documents.getByRole('button', { name: /^Open comments… \(.*, revision 2\)$/ });
+  if ((await panel.getAttribute('aria-expanded')) === 'false') await panel.click();
+  await carried.getByRole('list', { name: 'To check' }).getByRole('button', { name: /^Confirm: / }).click();
+  await expect(carried.getByRole('list', { name: 'Confirmed' }).getByRole('listitem')).toHaveCount(1);
+  await expect(carried.getByRole('list', { name: 'To check' })).toHaveCount(0);
+  await ada.screenshot({ path: info.outputPath('carry-confirmed.png') });
+
+  expect(errors, errors.join('\n')).toEqual([]);
+  await ada.context().close();
+});

@@ -1592,3 +1592,63 @@
   margin: 4px 0 0;
   padding-inline-start: 18px;
 }
+
+/* Open comments carried to a new revision */
+.review-carry {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.review-carry-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.review-carry h4,
+.review-carry h5 {
+  margin: 0;
+  font-size: 12px;
+}
+
+.review-carry-head h4 {
+  flex: 1;
+}
+
+.review-carry ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.review-carry-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-block: 4px;
+  padding-inline-start: 8px;
+  border-inline-start: 3px solid var(--border);
+}
+
+.review-carry-item.is-suggested {
+  border-inline-start: 3px dashed #d97706;
+}
+
+.review-carry-name {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.review-carry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}

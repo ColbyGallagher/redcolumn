@@ -1,0 +1,215 @@
+import type { CommentGeometry, PlacementSuggestion, Point } from '@nb/align';
+import { PROTOCOL_VERSION, type MarkupGeometry, type Operation, type PlacementMethod, type PlacementState, type PlacementUnfoundReason } from '@nb/ops';
+import { defaultFetch, getJson, responseError, revisionPath, type FetchLike, type RevisionTarget } from './documentsApi.ts';
+
+/**
+ * The open comments of earlier revisions on a newer one: what the server lists, how the list is
+ * grouped, and the operations that place them. Pure apart from the two calls at the end.
+ */
+
+/** As `services/server/src/carry.ts` sends it. */
+export interface CarryItem {
+  markupId: string;
+  markupType: string;
+  title: string;
+  issueId: string | null;
+  issueNumber: number | null;
+  source: { revisionId: string; revisionLabel: string; pageId: string; pageIndex: number; sheetNumber: string | null; geometry: MarkupGeometry };
+  targetPageId: string | null;
+  blocked: 'sheet_match_unconfirmed' | 'sheet_not_in_revision' | 'no_sheet' | null;
+  placement: {
+    id: string;
+    pageId: string;
+    pageIndex: number;
+    method: PlacementMethod;
+    confidence: number | null;
+    state: PlacementState;
+    reason: PlacementUnfoundReason | null;
+    geometry: MarkupGeometry;
+    geometryVersion: number;
+    stateVersion: number;
+  } | null;
+  canPlace: boolean;
+}
+
+export interface CarryPage {
+  id: string;
+  pageIndex: number;
+  sheetNumber: string | null;
+  width: number;
+  height: number;
+}
+
+export interface CarryList {
+  revisionId: string;
+  streamId: string;
+  pages: CarryPage[];
+  items: CarryItem[];
+}
+
+/** Suggestions below this are not made: the comment is listed as not placed instead. */
+export const MIN_SUGGESTION_CONFIDENCE = 0.5;
+/** A suggestion below this is marked to be checked closely. */
+export const LIKELY_CONFIDENCE = 0.75;
+
+export interface CarryGroups {
+  /** Positions nobody has confirmed. */
+  suggested: CarryItem[];
+  /** No position: not looked for yet, no page to look on, or looked for and not found. */
+  unplaced: CarryItem[];
+  confirmed: CarryItem[];
+}
+
+/** Every item lands in exactly one group. */
+export function groupCarryItems(items: readonly CarryItem[]): CarryGroups {
+  const groups: CarryGroups = { suggested: [], unplaced: [], confirmed: [] };
+  for (const item of items) {
+    const state = item.placement?.state;
+    groups[state === 'confirmed' ? 'confirmed' : state === 'suggested' ? 'suggested' : 'unplaced'].push(item);
+  }
+  return groups;
+}
+
+export type UnplacedWhy = NonNullable<CarryItem['blocked']> | PlacementUnfoundReason | 'not_looked_for';
+
+/** Why an item in the unplaced group has no position. */
+export function unplacedWhy(item: CarryItem): UnplacedWhy {
+  if (item.placement?.state === 'not_found') return item.placement.reason ?? 'content-changed';
+  return item.blocked ?? 'not_looked_for';
+}
+
+/** One old page and one new page to line up, with the comments to carry between them. */
+export interface AlignmentJob {
+  sourceRevisionId: string;
+  sourcePageIndex: number;
+  targetPageId: string;
+  targetPageIndex: number;
+  items: CarryItem[];
+}
+
+/** What there is to look for: comments with a page here, no placement yet, that this person may place. */
+export function alignmentJobs(list: CarryList): AlignmentJob[] {
+  const jobs = new Map<string, AlignmentJob>();
+  for (const item of list.items) {
+    const page = item.targetPageId ? list.pages.find((p) => p.id === item.targetPageId) : undefined;
+    if (item.placement || !item.canPlace || !page) continue;
+    const key = `${item.source.revisionId}:${item.source.pageIndex}:${page.id}`;
+    const job = jobs.get(key) ?? {
+      sourceRevisionId: item.source.revisionId,
+      sourcePageIndex: item.source.pageIndex,
+      targetPageId: page.id,
+      targetPageIndex: page.pageIndex,
+      items: [],
+    };
+    job.items.push(item);
+    jobs.set(key, job);
+  }
+  return [...jobs.values()];
+}
+
+export const commentGeometry = (geometry: MarkupGeometry): CommentGeometry => ({
+  points: geometry.points as readonly Point[],
+  ...(geometry.holes ? { holes: geometry.holes as readonly (readonly Point[])[] } : {}),
+  ...(geometry.rotation !== undefined ? { rotation: geometry.rotation } : {}),
+});
+
+/** The source shape moved to where `mapped` says. Arc bulges and angles do not change with position or size. */
+function reshaped(source: MarkupGeometry, mapped: CommentGeometry): MarkupGeometry {
+  return {
+    ...source,
+    points: mapped.points.map(([x, y]) => [x, y]),
+    ...(mapped.holes ? { holes: mapped.holes.map((ring) => ring.map(([x, y]) => [x, y])) } : {}),
+    ...(mapped.rotation !== undefined ? { rotation: mapped.rotation } : {}),
+  } as MarkupGeometry;
+}
+
+interface OpContext {
+  streamId: string;
+  revisionId: string;
+  newId?: () => string;
+}
+
+const uuid = () => crypto.randomUUID();
+
+function envelope(ctx: OpContext, type: Operation['type'], entityId: string, payload: unknown, extra: Partial<Operation> = {}): Operation {
+  return {
+    opId: (ctx.newId ?? uuid)(),
+    schemaVersion: PROTOCOL_VERSION,
+    streamId: ctx.streamId,
+    type,
+    entityId,
+    payload,
+    ...extra,
+  } as Operation;
+}
+
+/**
+ * Records what alignment found for a comment: a suggested position, or that there is none and why.
+ * Never a confirmed one, and never a guessed shape.
+ */
+export function suggestionOp(ctx: OpContext, item: CarryItem, pageId: string, result: PlacementSuggestion): Operation {
+  const placementId = (ctx.newId ?? uuid)();
+  const base = { markupId: item.markupId, revisionId: ctx.revisionId, pageId, method: 'aligned' as const };
+  const confidence = Math.max(0, Math.min(1, result.confidence));
+  return envelope(
+    ctx,
+    'placement.create',
+    placementId,
+    result.kind === 'suggested'
+      ? { ...base, geometry: reshaped(item.source.geometry, result.geometry), confidence, state: 'suggested' }
+      : { ...base, geometry: { points: [] }, confidence, state: 'not_found', reason: result.reason },
+  );
+}
+
+/** Confirms a suggested position as it stands. */
+export function confirmOp(ctx: OpContext, item: CarryItem): Operation {
+  const placement = item.placement!;
+  return envelope(ctx, 'placement.patch', placement.id, { placed: { state: 'confirmed' } }, { basedOn: { state: placement.stateVersion } });
+}
+
+/** The source shape with the middle of its bounds at the middle of `page`. */
+export function centredOn(geometry: MarkupGeometry, page: Pick<CarryPage, 'width' | 'height'>): MarkupGeometry {
+  const points = geometry.points as readonly Point[];
+  const xs = points.map((p) => p[0]);
+  const ys = points.map((p) => p[1]);
+  const dx = page.width / 2 - (Math.min(...xs) + Math.max(...xs)) / 2;
+  const dy = page.height / 2 - (Math.min(...ys) + Math.max(...ys)) / 2;
+  const move = ([x, y]: Point): Point => [x + dx, y + dy];
+  const holes = geometry.holes as readonly (readonly Point[])[] | undefined;
+  return reshaped(geometry, { points: points.map(move), ...(holes ? { holes: holes.map((ring) => ring.map(move)) } : {}) });
+}
+
+/**
+ * Puts a comment in the middle of a page for a person to drag where it belongs. It stays marked as
+ * unchecked until they move it or confirm it. One operation, or two sent together when a record of
+ * not finding it is on another page.
+ */
+export function placeByHandOps(ctx: OpContext, item: CarryItem, page: CarryPage): Operation[] {
+  const geometry = centredOn(item.source.geometry, page);
+  const placed = { method: 'manual' as const, confidence: null, state: 'suggested' as const };
+  const existing = item.placement;
+  const create = (extra: Partial<Operation> = {}) =>
+    envelope(ctx, 'placement.create', (ctx.newId ?? uuid)(), { markupId: item.markupId, revisionId: ctx.revisionId, pageId: page.id, geometry, ...placed }, extra);
+  if (!existing) return [create()];
+  if (existing.pageId === page.id) {
+    return [
+      envelope(ctx, 'placement.patch', existing.id, { geometry, placed }, { basedOn: { geometry: existing.geometryVersion, state: existing.stateVersion } }),
+    ];
+  }
+  const batch = { batchId: (ctx.newId ?? uuid)(), batchSize: 2 };
+  return [envelope(ctx, 'placement.delete', existing.id, {}, batch), create(batch)];
+}
+
+export function getCarryList(target: RevisionTarget, fetchImpl: FetchLike = defaultFetch): Promise<CarryList> {
+  return getJson<CarryList>(`${revisionPath(target)}/carry`, fetchImpl);
+}
+
+/** Sends operations on one document's stream: all of them are accepted, or none. */
+export async function sendPlacementOps(projectId: string, streamId: string, ops: readonly Operation[], fetchImpl: FetchLike = defaultFetch): Promise<void> {
+  const res = await fetchImpl(`/api/projects/${encodeURIComponent(projectId)}/streams/${encodeURIComponent(streamId)}/ops`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ops }),
+  });
+  if (!res.ok) throw await responseError(res);
+}
