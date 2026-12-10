@@ -277,7 +277,7 @@ describe('filterReviewDataForAudience pure unit tests', () => {
         statuses: TEST_STATUSES,
         markups: [{ documentId: 'doc-1', originLaneId: 'lane-a', rev: 1, record: markup }],
         placements: [{ originLaneId: 'lane-a', rev: 1, record: placement('p-2', 'rev-2', 'aligned', false) }],
-        deletedPlacements: [{ originLaneId: 'lane-a', rev: 2, record: placement('p-1', 'rev-1', 'original', true) }],
+        placementVersions: [{ originLaneId: 'lane-a', rev: 2, record: placement('p-1', 'rev-1', 'original', true) }],
         issues: [],
         issueLinks: [],
         callerLaneStatuses: new Map(),
@@ -1206,5 +1206,114 @@ describe('audience-limited exports & preview (Postgres 17)', { skip: !DATABASE_U
     const entriesJson = JSON.stringify(forB);
     assert.equal(entriesJson.includes(checkedRevisionId), false);
     assert.equal(entriesJson.includes('QX7'), false);
+  });
+
+  it('keeps revision raised on in the receiving lane after the original placement is deleted, only if that placement was released to it', async () => {
+    const laterRevisionId = `rev-later-${suffix}`;
+    const laterPageId = `page-later-${suffix}`;
+    await handle.pool.query(
+      `INSERT INTO revisions (id, document_id, label, file_sha256, file_size, page_count, processing_status)
+       VALUES ($1, $2, 'B', $3, 1024, 1, 'ready')`,
+      [laterRevisionId, documentId, 'd'.repeat(64)],
+    );
+    await handle.pool.query(
+      `INSERT INTO pages (id, revision_id, sheet_id, position, width, height) VALUES ($1, $2, NULL, 0, 612, 792)`,
+      [laterPageId, laterRevisionId],
+    );
+
+    const submit = async (streamId: string, ops: AnyOperation[]) => {
+      const res = await api(laneACookie, 'POST', `/api/projects/${projectId}/streams/${streamId}/ops`, { ops });
+      assert.equal(res.status, 200, res.text);
+      const results = res.json.results as { ok: boolean }[];
+      assert.ok(results.every((r) => r.ok), res.text);
+    };
+    const op = (streamId: string, type: AnyOperation['type'], entityId: string, payload: unknown): AnyOperation =>
+      ({ schemaVersion: PROTOCOL_VERSION, opId: randomUUID(), streamId, type, entityId, payload }) as AnyOperation;
+    const placement = (markupId: string, revId: string, pgId: string, method: Placement['method']) => ({
+      markupId,
+      revisionId: revId,
+      pageId: pgId,
+      geometry: { points: [[10, 10], [50, 50]] },
+      method,
+      state: 'confirmed',
+      confidence: 1,
+    });
+    // Lane A raises a comment on revision A and carries it to revision B.
+    const raiseAndCarry = async (name: string) => {
+      const ids = {
+        markup: `m-${name}-${suffix}`,
+        original: `p-${name}-a-${suffix}`,
+        carried: `p-${name}-b-${suffix}`,
+        issue: `iss-${name}-${suffix}`,
+      };
+      const batchId = randomUUID();
+      await submit(documentId, [
+        {
+          ...op(documentId, 'markup.create', ids.markup, {
+            scopeId,
+            type: 'cloud',
+            content: { comment: `Kerb ramp ${name}`, style: { stroke: '#dc2626', fill: 'none', width: 2, opacity: 1 } },
+          }),
+          batchId,
+          batchSize: 2,
+        },
+        { ...op(documentId, 'placement.create', ids.original, placement(ids.markup, revisionId, pageId, 'original')), batchId, batchSize: 2 },
+      ]);
+      await submit(projectId, [
+        op(projectId, 'issue.create', ids.issue, { scopeId, title: `Kerb ramp ${name}`, status: 'open', markupIds: [ids.markup] }),
+      ]);
+      await submit(documentId, [op(documentId, 'placement.create', ids.carried, placement(ids.markup, laterRevisionId, laterPageId, 'aligned'))]);
+      return ids;
+    };
+    const release = async (issueId: string) => {
+      const batchId = `batch-${issueId}`;
+      const res = await api(laneACookie, 'POST', `/api/projects/${projectId}/releases`, {
+        batchId,
+        scopeId,
+        gateId: gateAtoB,
+        targetLaneIds: [laneBId],
+        items: [{ kind: 'issue', id: issueId }],
+      });
+      assert.ok(res.status === 200 || res.status === 202, res.text);
+      const batch = await waitForBatch(laneACookie, projectId, batchId);
+      assert.equal(batch.results[0]!.ok, true);
+    };
+    const releasedPlacements = async (ids: { original: string; carried: string }) => {
+      const { rows } = await handle.pool.query(
+        `SELECT item_id FROM releases WHERE item_kind = 'placement' AND to_lane_id = $1 AND item_id IN ($2, $3) ORDER BY item_id`,
+        [laneBId, ids.original, ids.carried],
+      );
+      return rows.map((r: { item_id: string }) => r.item_id);
+    };
+    const remove = (placementId: string) => submit(documentId, [op(documentId, 'placement.delete', placementId, {})]);
+
+    // `shown`: both placements are released to lane B, then the original is deleted.
+    const shown = await raiseAndCarry('shown');
+    await release(shown.issue);
+    assert.deepEqual(await releasedPlacements(shown), [shown.original, shown.carried]);
+    await remove(shown.original);
+    // `unshown`: the original is deleted first, so lane B is never sent any version of it.
+    const unshown = await raiseAndCarry('unshown');
+    await remove(unshown.original);
+    await release(unshown.issue);
+    assert.deepEqual(await releasedPlacements(unshown), [unshown.carried]);
+
+    const raisedOn = async (cookie: string, query = '') => {
+      const res = await api(cookie, 'GET', `/api/projects/${projectId}/register${query}`);
+      assert.equal(res.status, 200, res.text);
+      const { entries } = res.json as unknown as ProjectRegisterData;
+      return [shown, unshown].map((ids) => {
+        const entry = entries.find((e) => e.issueId === ids.issue)!;
+        return [entry.revisionLabel, entry.revisionRaisedOnLabel];
+      });
+    };
+    const forLaneB = `?audienceLaneId=${encodeURIComponent(laneBId)}`;
+    // [revision shown on, revision raised on] for `shown`, then `unshown`.
+    // Lane A may see its own deleted placements, so both were raised on A.
+    assert.deepEqual(await raisedOn(laneACookie), [['B', 'A'], ['B', 'A']], "lane A's own register");
+    // Lane B was never sent the original of `unshown`, so for it that comment starts on B.
+    assert.deepEqual(await raisedOn(laneACookie, forLaneB), [['B', 'A'], ['B', 'B']], "lane A's export for lane B");
+    assert.deepEqual(await raisedOn(laneBCookie), [['B', 'A'], ['B', 'B']], "lane B's own register");
+    assert.deepEqual(await raisedOn(laneBCookie, forLaneB), [['B', 'A'], ['B', 'B']], "lane B's export for itself");
   });
 });

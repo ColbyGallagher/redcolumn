@@ -136,8 +136,9 @@ export interface RegisterBuildInput {
   markups: readonly { documentId: string; record: MarkupRecord }[];
   placements: readonly Placement[];
   /**
-   * More placements, soft-deleted ones included, used only to find the revision each markup was
-   * raised on, so deleting its original placement does not move it. Never listed or shown.
+   * More placements, earlier versions and soft-deleted ones included, used only to find the revision
+   * each markup was raised on, so deleting its original placement does not move it. Never listed or
+   * shown. Every one must be a version the register's reader may see.
    */
   raisedOnPlacements?: readonly Placement[];
   issues: readonly Issue[];
@@ -509,14 +510,16 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
             .where('deleted', '=', false)
             .execute()
         : [];
-      // Removed placements, still under RLS: where a markup was raised must not move when its
-      // original placement is deleted.
-      const deletedPlacementRows = visibleMarkupIds.length
+      // Every placement version the reader may see, only for where each markup was raised: that must
+      // not move when the original placement is deleted. `placements` cannot say, since its rows are
+      // readable only at their current rev, and a deletion is a rev no other lane is ever sent.
+      const placementVersionRows = visibleMarkupIds.length
         ? await trx
-            .selectFrom('placements')
-            .select(['id', 'record_json'])
-            .where(sql<boolean>`markup_id = ANY(${visibleMarkupIds}::text[])`)
-            .where('deleted', '=', true)
+            .selectFrom('item_versions')
+            .select('record_json')
+            .where('project_id', '=', projectId)
+            .where('item_kind', '=', 'placement')
+            .where(sql<boolean>`record_json->>'markupId' = ANY(${visibleMarkupIds}::text[])`)
             .execute()
         : [];
 
@@ -599,7 +602,7 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
         pageRows,
         markupRows,
         placementRows,
-        deletedPlacementRows,
+        placementVersionRows,
         linkRows,
         issueRows,
         laneRows,
@@ -685,7 +688,7 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
     names,
     markups,
     placements: raw.placementRows.map((r) => r.record_json as Placement),
-    raisedOnPlacements: raw.deletedPlacementRows.map((r) => r.record_json as Placement),
+    raisedOnPlacements: raw.placementVersionRows.map((r) => r.record_json as Placement),
     issues,
     issueLinks: raw.linkRows.map((l) => ({ issueId: l.issue_id, markupId: l.markup_id })),
     laneStatuses,
