@@ -94,6 +94,8 @@ export interface ImportResult {
 /** Annotation flags: Invisible, Hidden, NoView. Such annotations are never shown. */
 const NOT_SHOWN = 1 | 2 | 32;
 const LOCKED = 128;
+/** The radius of Bluebeam's cloud arcs in points per unit of /BE /I, as drawn at /I 2. */
+const REVU_CLOUD_RADIUS = 4.282;
 
 /**
  * The font name and size a /DA string sets with its `Tf` operator (`/Helv 12 Tf`), found by
@@ -1035,8 +1037,14 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
         const beStyle = nameOf(be?.S);
         const intensity = num(be?.I);
         const noCloud = beStyle === 'S' || (be !== null && intensity === 0);
-        const style = noCloud ? { ...base, ...fill, noCloud: true } : { ...base, ...fill, arcRadius: Math.max(3, (intensity ?? 1) * 3) };
-        return [boxed ? { type: 'cloud', points: b, filled: true, style } : { type: 'polygonCloud', points: verts, filled: true, style }];
+        // Bluebeam's own clouds, told by its 16-letter annotation names, are drawn as it draws them.
+        const hooked = !noCloud && beStyle === 'C' && /^[A-Z]{16}$/.test(str(r.NM) ?? '');
+        const arcRadius = hooked ? Math.round((intensity ?? 1) * REVU_CLOUD_RADIUS * 100) / 100 : Math.max(3, (intensity ?? 1) * 3);
+        const style = noCloud ? { ...base, ...fill, noCloud: true } : { ...base, ...fill, arcRadius, ...(hooked ? { cloudHooks: true } : {}) };
+        // Its scallops are counted from the first vertex, so a box keeps that corner first.
+        const opposite = verts.find(([x, y]) => Math.abs(x - verts[0]![0]) >= 0.5 && Math.abs(y - verts[0]![1]) >= 0.5);
+        const corners = hooked && opposite ? [verts[0]!, opposite] : b;
+        return [boxed ? { type: 'cloud', points: corners, filled: true, style } : { type: 'polygonCloud', points: verts, filled: true, style }];
       }
       const curves = nums(r.Curves);
       const cutouts = arr(r.Cutouts).map((h, i) => ({ points: pagePoints(nums(h), toPage), curves: nums(arr(r.CutoutsCurves)[i]) })).filter((h) => h.points.length > 2);
