@@ -14,6 +14,7 @@ import { ProcessSettingsPanel } from './ProcessSettingsPanel';
 import { ProjectDocumentsPanel } from './ProjectDocumentsPanel';
 import { ProjectMembersPanel, projectRoleLabel } from './ProjectMembersPanel';
 import { ProjectRegisterPanel } from './ProjectRegisterPanel';
+import { ScopeRevisionsPanel } from './ScopeRevisionsPanel';
 import { describeListError, sessionStateLabel, viewTitle } from './serverText';
 import { OVERVIEW, projectView } from './serverViews';
 import type { ServerWorkspace } from './serverWorkspace';
@@ -40,13 +41,14 @@ export interface ProjectHomeProps {
 
 /** One project's home in the main area: its documents and revisions, live register, review sessions and members. */
 export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds, openLocalDocuments = [], onOpenRevision, registerTemplates = [], headingId }: ProjectHomeProps) {
-  const { list, listing, listError, offline } = useServerWorkspace(workspace);
+  const { list, listing, listError, offline, refreshes, uploaded } = useServerWorkspace(workspace);
   const [membersOpen, setMembersOpen] = useState(false);
   const [accessError, setAccessError] = useState<string | null>(null);
   const [section, setSection] = useState<'documents' | 'register' | 'process'>('documents');
   const [laneNotices, setLaneNotices] = useState<LaneJoinNotice[]>([]);
   const [dismissedNoticeIds, setDismissedNoticeIds] = useState<Set<string>>(() => new Set());
   const [notifRefreshKey, setNotifRefreshKey] = useState(0);
+  const [sheetsConfirmed, setSheetsConfirmed] = useState(0);
   const found = list?.projects.find((p) => p.id === projectId);
   // A server admin is listed projects they are not on; those have no documents or member pages.
   const project = found?.role ? found : null;
@@ -223,6 +225,7 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
                   tabbedFileIds={tabbedFileIds}
                   openLocalDocuments={openLocalDocuments}
                   onOpenRevision={onOpenRevision}
+                  onSheetsConfirmed={() => setSheetsConfirmed((n) => n + 1)}
                 />
               </section>
               <section className="server-view-section server-sessions">
@@ -237,6 +240,14 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
                           {s.name}
                         </span>
                         <span className="connect-pill">{sessionStateLabel(s.state)}</span>
+                        <ScopeRevisionsPanel
+                          projectId={project.id}
+                          scopeId={s.id}
+                          open={s.state === null || s.state === 'open'}
+                          getFetch={() => workspace.authenticatedFetch()}
+                          offline={!!offline}
+                          changes={`${refreshes}:${uploaded[project.id] ?? 0}:${sheetsConfirmed}`}
+                        />
                       </li>
                     ))}
                   </ul>

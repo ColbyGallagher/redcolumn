@@ -2411,7 +2411,7 @@ msgstr "Ihre Markierungen werden mit diesem Namen versehen. Sie können ihn spä
 msgid "Your name"
 msgstr "Ihr Name"
 
-#: apps/web/src/App.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/checkerEditDelete.ts apps/web/src/review/openRevision.ts
+#: apps/web/src/App.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/ScopeRevisionsPanel.tsx apps/web/src/review/checkerEditDelete.ts apps/web/src/review/openRevision.ts
 msgid "Your session has expired. Please sign in again."
 msgstr ""
 
@@ -22142,7 +22142,7 @@ msgstr ""
 msgid "An account with this email already exists. Sign in to accept the invitation."
 msgstr ""
 
-#: apps/web/src/connect/authErrors.ts apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/ServerViewArea.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/review/checkerEditDelete.ts apps/web/src/review/serverText.ts
+#: apps/web/src/connect/authErrors.ts apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/ScopeRevisionsPanel.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/ServerViewArea.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/review/checkerEditDelete.ts apps/web/src/review/serverText.ts
 msgid "Could not reach the server. Check your connection and try again."
 msgstr ""
 
@@ -22166,7 +22166,7 @@ msgstr ""
 msgid "Please enter your display name."
 msgstr ""
 
-#: apps/web/src/connect/authErrors.ts apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/review/checkerEditDelete.ts apps/web/src/review/processSettings.ts apps/web/src/review/serverText.ts
+#: apps/web/src/connect/authErrors.ts apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/ScopeRevisionsPanel.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/review/checkerEditDelete.ts apps/web/src/review/processSettings.ts apps/web/src/review/serverText.ts
 msgid "Request failed ({code})."
 msgstr ""
 
@@ -25700,7 +25700,7 @@ msgstr ""
 msgid "The server could not read this PDF."
 msgstr ""
 
-#: apps/web/src/review/ProjectDocumentsPanel.tsx
+#: apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/scopeRevisions.ts
 msgid "The server is reading the PDF…"
 msgstr ""
 
@@ -26326,6 +26326,62 @@ msgstr ""
 
 #: apps/web/src/review/ReviewDocument.ts
 msgid "You may not set that status here."
+msgstr ""
+
+#: apps/web/src/review/ScopeRevisionsPanel.tsx
+msgid "A newer revision has already been added."
+msgstr ""
+
+#: apps/web/src/review/ScopeRevisionsPanel.tsx
+msgid "A project admin can add it."
+msgstr ""
+
+#: apps/web/src/review/ScopeRevisionsPanel.tsx
+msgid "Add revision {label} to this review"
+msgstr ""
+
+#: apps/web/src/review/ScopeRevisionsPanel.tsx
+msgid "Add revision {label} to this review ({number})"
+msgstr ""
+
+#: apps/web/src/review/ScopeRevisionsPanel.tsx
+msgid "Add revision {label} to this session"
+msgstr ""
+
+#: apps/web/src/review/ScopeRevisionsPanel.tsx
+msgid "Add revision {label} to this session ({number})"
+msgstr ""
+
+#: apps/web/src/review/ScopeRevisionsPanel.tsx
+msgid "Newer revision available: {number}, revision {label}"
+msgstr ""
+
+#: apps/web/src/review/ScopeRevisionsPanel.tsx
+msgid "Newer revisions"
+msgstr ""
+
+#: apps/web/src/review/ScopeRevisionsPanel.tsx
+msgid "Only a project admin can add a revision."
+msgstr ""
+
+#: apps/web/src/review/ScopeRevisionsPanel.tsx
+msgid "The server has not finished reading this PDF."
+msgstr ""
+
+#: apps/web/src/review/ScopeRevisionsPanel.tsx
+msgid "This review is still on revision {label}."
+msgstr ""
+
+#: apps/web/src/review/ScopeRevisionsPanel.tsx
+msgid "This revision is not available. You may no longer have access."
+msgstr ""
+
+#: apps/web/src/review/ScopeRevisionsPanel.tsx
+msgid "This session is locked or closed, so no revision can be added."
+msgstr ""
+
+#: apps/web/src/review/ScopeRevisionsPanel.tsx
+msgid "This session is still on revision {label}."
 msgstr ""
 
 #: apps/web/src/review/ServerProjects.tsx
@@ -27146,6 +27202,18 @@ msgstr ""
 
 #: apps/web/src/review/releaseWorkflow.ts
 msgid "{ready} ready, {blocked} blocked"
+msgstr ""
+
+#: apps/web/src/review/scopeRevisions.ts
+msgid "Confirm the sheets of this revision before adding it."
+msgstr ""
+
+#: apps/web/src/review/scopeRevisions.ts
+msgid "Revision {label} included in this review is still being read."
+msgstr ""
+
+#: apps/web/src/review/scopeRevisions.ts
+msgid "Revision {label} included in this session is still being read."
 msgstr ""
 
 #: apps/web/src/review/serverText.ts
