@@ -323,7 +323,7 @@ test('a new revision is matched to the first one by sheet number and confirmed',
 });
 
 /** A small plan with enough on it to line two issues up, drawn `dx`, `dy` points from where the first has it. */
-async function planPdf(note: string, dx: number, dy: number): Promise<Buffer> {
+async function planPdf(note: string, dx: number, dy: number, withOffice = true): Promise<Buffer> {
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const page = pdf.addPage([842, 595]);
@@ -332,12 +332,14 @@ async function planPdf(note: string, dx: number, dy: number): Promise<Buffer> {
   box(40, 40, 760, 515);
   box(90, 330, 250, 170);
   box(150, 380, 90, 60);
-  box(420, 300, 180, 210);
-  box(470, 350, 60, 90);
+  if (withOffice) {
+    box(420, 300, 180, 210);
+    box(470, 350, 60, 90);
+    label('OFFICE', 435, 485);
+  }
   box(100, 100, 380, 150);
   box(220, 140, 110, 70);
   label('LOBBY', 105, 475);
-  label('OFFICE', 435, 485);
   label('PLANT ROOM', 115, 225);
   label('STORE', 360, 120);
   label(note, 60, 535);
@@ -347,7 +349,7 @@ async function planPdf(note: string, dx: number, dy: number): Promise<Buffer> {
   return Buffer.from(await pdf.save());
 }
 
-test('an open comment is carried to a new revision as a suggestion and confirmed', async ({ browser }, info) => {
+test('open comments are carried to a new revision: one suggested and confirmed, one placed by hand', async ({ browser }, info) => {
   test.skip(!SERVER, 'E2E_SERVER_URL is not set');
   test.setTimeout(120_000);
   const errors: string[] = [];
@@ -371,11 +373,20 @@ test('an open comment is carried to a new revision as a suggestion and confirmed
   await dragOnPage(ada, [0.3, 0.3], [0.5, 0.5]);
   await expect.poll(async () => (await markups(ada)).length).toBe(1);
   const [original] = await markups(ada);
+  // A second comment, closely round the fitting in the office, which the next issue takes out. The
+  // fitting is at PDF x 470..530, y 350..440; page y counts down from 595, so 155..245.
+  await ada.evaluate((id) => {
+    // The shared test typings do not list `add`.
+    const store = window.__nb.tools.store as typeof window.__nb.tools.store & { add(markup: object): void };
+    store.update(id, { comment: 'Lobby opening' });
+    store.add({ ...store.all()[0], id: crypto.randomUUID(), comment: 'Office fitting', points: [[466, 151], [534, 249]] });
+  }, original!.id);
+  await expect.poll(async () => (await markups(ada)).length).toBe(2);
   await expect(ada.locator('.sync-status[data-sync-state="synced"]')).toBeVisible();
 
   await openProjectDocuments(ada, project);
   await documents.getByRole('button', { name: /^Add revision… \(/ }).click();
-  await ada.getByTestId('add-revision-input').setInputFiles({ name: 'S-601 slab rev 2.pdf', mimeType: 'application/pdf', buffer: await planPdf('Second issue', 18, -12) });
+  await ada.getByTestId('add-revision-input').setInputFiles({ name: 'S-601 slab rev 2.pdf', mimeType: 'application/pdf', buffer: await planPdf('Second issue', 18, -12, false) });
   const sheets = documents.getByRole('button', { name: /^Sheets… \(.*, revision 2\)$/ });
   await expect(sheets).toBeVisible({ timeout: 30_000 });
   await sheets.click();
@@ -385,14 +396,19 @@ test('an open comment is carried to a new revision as a suggestion and confirmed
 
   await documents.getByRole('button', { name: /^Open comments… \(.*, revision 2\)$/ }).click();
   const carried = documents.getByRole('region', { name: 'Open comments on revision 2' });
-  await expect(carried.getByRole('list', { name: 'Not placed' }).getByRole('listitem')).toContainText('Not looked for yet');
-  await carried.getByRole('button', { name: 'Find 1 position' }).click();
+  const notPlaced = carried.getByRole('list', { name: 'Not placed' });
+  await expect(notPlaced.getByRole('listitem')).toHaveText([/Not looked for yet/, /Not looked for yet/]);
+  await carried.getByRole('button', { name: 'Find 2 positions' }).click();
   const toCheck = carried.getByRole('list', { name: 'To check' });
   await expect(toCheck.getByRole('listitem')).toContainText('Suggested position', { timeout: 60_000 });
+  // The one whose fitting has gone is not guessed at: it is listed, with the reason.
+  await expect(notPlaced.getByRole('listitem')).toHaveCount(1);
+  await expect(notPlaced.getByRole('listitem')).toContainText('Office fitting');
+  await expect(notPlaced.getByRole('listitem')).toContainText('No correct position');
   await ada.screenshot({ path: info.outputPath('carry-suggested.png') });
 
   // On the drawing the suggestion is the same markup, moved as far as the drawing moved.
-  await toCheck.getByRole('button', { name: /^Show: / }).click();
+  await toCheck.getByRole('button', { name: 'Show: Lobby opening' }).click();
   await expect(ada.locator('.sync-status[data-sync-state="synced"]')).toBeVisible();
   await expect.poll(async () => (await markups(ada)).map((m) => m.id)).toEqual([original!.id]);
   const [moved] = await markups(ada);
@@ -401,12 +417,43 @@ test('an open comment is carried to a new revision as a suggestion and confirmed
   expect(Math.abs(moved!.points[0]![1] - original!.points[0]![1] - 12)).toBeLessThan(2);
   await ada.screenshot({ path: info.outputPath('carry-on-drawing.png') });
 
-  await openProjectDocuments(ada, project);
-  const panel = documents.getByRole('button', { name: /^Open comments… \(.*, revision 2\)$/ });
-  if ((await panel.getAttribute('aria-expanded')) === 'false') await panel.click();
-  await carried.getByRole('list', { name: 'To check' }).getByRole('button', { name: /^Confirm: / }).click();
+  /** Back to the project view, with the revision's open comments showing. */
+  const reopenPanel = async () => {
+    await openProjectDocuments(ada, project);
+    const toggle = documents.getByRole('button', { name: /^Open comments… \(.*, revision 2\)$/ });
+    if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+  };
+  await reopenPanel();
+  await toCheck.getByRole('button', { name: 'Confirm: Lobby opening' }).click();
   await expect(carried.getByRole('list', { name: 'Confirmed' }).getByRole('listitem')).toHaveCount(1);
-  await expect(carried.getByRole('list', { name: 'To check' })).toHaveCount(0);
+  await expect(toCheck).toHaveCount(0);
+
+  // Placing the other by hand puts it in the middle of the page, still to be checked.
+  await notPlaced.getByRole('button', { name: 'Place by hand: Office fitting' }).click();
+  await expect(ada.locator('.sync-status[data-sync-state="synced"]')).toBeVisible();
+  await expect.poll(async () => (await markups(ada)).length).toBe(2);
+  const fitting = async () => (await markups(ada)).find((m) => m.comment === 'Office fitting')!;
+  // 68 x 98 points centred on the 842 x 595 page: its first corner is at (421 - 34, 297.5 - 49).
+  expect((await fitting()).points[0]).toEqual([387, 248.5]);
+  // Dragging it by its left edge, 60 right and 40 down, confirms it where it is dropped.
+  await ada.evaluate(() => window.__nb.tools.setTool('select'));
+  const client = (x: number, y: number) => ada.evaluate(([x, y]) => window.__nb.viewer.pageToClient([x!, y!], 0), [x, y]);
+  const [fromX, fromY] = await client(387, 273);
+  const [toX, toY] = await client(447, 313);
+  await ada.keyboard.down('Alt'); // no snapping
+  await ada.mouse.move(fromX!, fromY!);
+  await ada.mouse.down();
+  await ada.mouse.move(toX!, toY!, { steps: 8 });
+  await ada.mouse.up();
+  await ada.keyboard.up('Alt');
+  await expect.poll(async () => Math.abs((await fitting()).points[0]![0] - 447)).toBeLessThan(2);
+  expect(Math.abs((await fitting()).points[0]![1] - 288.5)).toBeLessThan(2);
+  await expect(ada.locator('.sync-status[data-sync-state="synced"]')).toBeVisible();
+
+  await reopenPanel();
+  await expect(carried.getByRole('list', { name: 'Confirmed' }).getByRole('listitem')).toHaveCount(2);
+  await expect(notPlaced).toHaveCount(0);
+  await expect(toCheck).toHaveCount(0);
   await ada.screenshot({ path: info.outputPath('carry-confirmed.png') });
 
   expect(errors, errors.join('\n')).toEqual([]);
