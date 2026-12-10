@@ -33,7 +33,8 @@ import { markupDigest } from './digest';
 import { readBsiLegend } from './bsiLegend';
 import { bluebeamLabelLook, savedValueText } from './measureLook';
 import { readLineStyle } from './lineStyle';
-import { blendModeOfPdf, effectiveBlendMode, type LineDash } from './style';
+import { blendModeOfPdf, effectiveBlendMode, styleCapabilities, type LineDash } from './style';
+import { importHatch } from './bluebeamHatch';
 import { familyFromPdfName } from './fonts';
 import { spansFromRichText } from './richText';
 import { baseTextStyle, type TextSpan } from './textSpans';
@@ -447,6 +448,19 @@ export function importAnnotations(
         opacity: a.opacity,
         ...f.style,
       };
+      if (r && toPage && styleCapabilities(f.type).hatch) {
+        // The pattern lies in user space, so it turns with the sheet. A shape with its own turn
+        // counts the sheet's in `rotation`, which turns the hatch too.
+        const ownTurn = f.extra?.rotation !== undefined || ((a.subtype === 'Square' || a.subtype === 'Circle') && (num(r.Rotation) ?? 0) % 360 !== 0);
+        const origin = toPage(0, 0);
+        const hatch = importHatch(r, (x, y) => {
+          if (ownTurn) return [x, -y];
+          const p = toPage(x, y);
+          return [p[0] - origin[0], p[1] - origin[1]];
+        });
+        const fillOpacity = num(r.FillOpacity);
+        if (hatch) Object.assign(style, hatch, fillOpacity !== null && fillOpacity < 1 ? { fillOpacity } : {});
+      }
       if (r && toPage) Object.assign(style, bluebeamLabelLook({ type: f.type, points: f.points, style, extra: f.extra }, r, toPage));
       // Any other blend than the type's own default is the markup's choice.
       const blend = blendModeOfPdf((r && nameOf(r.BM)) || a.blend);
