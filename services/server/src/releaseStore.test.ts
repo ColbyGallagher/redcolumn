@@ -1239,9 +1239,16 @@ describe('checking & release workflow (Postgres 17)', { skip: !DATABASE_URL ? 'D
     assert.deepEqual(await read(recipientCookie), received);
     assert.equal((await handle.pool.query(`SELECT record_json ? 'checkApprovedRev' AS approved FROM placements WHERE id = $1`, [carriedId])).rows[0].approved, false);
 
-    const sent = await api(checkerCookie, 'POST', `${base()}/releases`, { batchId: newBatchId(), gateId: gateAB, targetLaneIds: [laneB], items: [{ kind: 'issue', id: issueId }] });
-    assert.ok(sent.status < 300, JSON.stringify(sent.json));
-    await server.jobRunner.drain();
+    // So the gate refuses the author, who is not a checker...
+    const refused = await release(newBatchId(), [{ kind: 'issue', id: issueId }]);
+    assert.equal(refused.results[0]?.ok, false);
+    assert.match(JSON.stringify(refused.results[0]), /requires checking before release/);
+    assert.deepEqual(await releasedAcross(), []);
+    // ...who can submit the issue for check again, although it was already released.
+    await submitAndApprove(issueId);
+    assert.deepEqual(await read(recipientCookie), received, 'checking it shows the other side nothing');
+    const sent = await release(newBatchId(), [{ kind: 'issue', id: issueId }]);
+    assert.equal(sent.results[0]?.ok, true, JSON.stringify(sent.results));
     assert.deepEqual(await releasedAcross(), [2]);
     assert.equal(await recipientSees(), true);
     assert.equal((await read(recipientCookie)).items[0]?.placement?.state, 'confirmed');

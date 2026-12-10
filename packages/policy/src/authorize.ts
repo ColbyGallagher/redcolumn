@@ -676,6 +676,19 @@ function linkedReleaseItems(
   return linked;
 }
 
+/** Whether a release of this issue would carry a position that no checker has approved and no other lane has. */
+function hasUncheckedPlacement(member: ProjectMember, issue: ItemMeta, ctx: PolicyContext): boolean {
+  const items: ItemRef[] = [{ kind: 'issue', id: issue.id, rev: issue.latestRev }];
+  return linkedReleaseItems(member, issue.originLaneId, items, ctx).some((item) => {
+    if (item.kind !== 'placement') return false;
+    const meta = metaOf(ctx.state, item.kind, item.id)!;
+    if (meta.approvedRev === item.rev) return false;
+    return !Object.keys(meta.releasesByLane).some(
+      (laneId) => laneId !== meta.originLaneId && activeReleases(meta, laneId).some((r) => r.rev === item.rev),
+    );
+  });
+}
+
 /**
  * The linked markups and placements (with revisions) that `authorizeOp` approved to travel with the
  * issues in a `release.create`. The runner records releases for exactly these.
@@ -708,8 +721,15 @@ export function authorizeAction(action: PolicyAction, ctx: PolicyContext): Polic
       if (!lanes.includes(target.meta.originLaneId)) {
         return forbidden('check.submit', 'Only the originating lane may submit for check');
       }
-      if (target.meta.checkingState !== 'draft' && target.meta.checkingState !== 'returned') {
-        return deny({ code: 'invalid_state', detail: `Cannot submit an item in state "${target.meta.checkingState}"` });
+      const checking = target.meta.checkingState;
+      // An issue already approved or released is submitted again when it has gained a position nobody
+      // has checked (one confirmed on a newer revision): a gate that requires a check refuses it until then.
+      const recheck =
+        action.itemKind === 'issue' &&
+        (checking === 'approved' || checking === 'released') &&
+        hasUncheckedPlacement(member, target.meta, ctx);
+      if (checking !== 'draft' && checking !== 'returned' && !recheck) {
+        return deny({ code: 'invalid_state', detail: `Cannot submit an item in state "${checking}"` });
       }
       return hasScopedGrant(grants, 'check.submit', member, lanes, target.meta)
         ? allow()
