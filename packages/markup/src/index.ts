@@ -11,6 +11,7 @@ export {
   COUNT_SYMBOL_SIDES,
   countSymbolImageBox,
   countSymbolKey,
+  isCustomCount,
   documentCountSymbols,
   imageCountSymbol,
   MAX_COUNT_SYMBOL_SIDE,
@@ -42,7 +43,7 @@ export { planAdd, planFollowConnectors, planRemove, planUpdate, type AddContext,
 export type { Actor, AiReviewFacet, DocumentSetup, EditorContext, FileStepFacet, GeoFacet, ImportFacet, LinkFacet, MarkupDocument, PortalFacet, ReplyFacet, StitchFacet, TakeoffFacet, UndoResult, YjsFacet } from './document';
 export { OPEN_FIELDS, openPatch, ownMarkupsOnly, type EditRule } from './ownership';
 export { countMarkerOutline, flowShapeParts, hitTest, pointInPolygon, layoutText, markupSegments, markupShape, moved, circleBox, polarPoint, resizedBox, segmentPolar, TEXT_LINE_HEIGHT, textLineHeight, TEXT_PADDING, textPadding, translated, withSegment } from './geometry';
-export { applySpanStyle, baseTextStyle, hasSpans, layoutRuns, normalizeSpans, rangeHasFlag, runsWithin, shiftSpans, spansOf, styleRuns, toggleSpanFlag, type BaseTextStyle, type SpanFlag, type SpanStyle, type StyledMeasure, type TextRun, type TextSpan } from './textSpans';
+export { applySpanStyle, baseTextStyle, hasSpans, layoutRuns, lineSize, normalizeSpans, rangeHasFlag, runsWithin, shiftSpans, spansOf, styleRuns, toggleSpanFlag, type BaseTextStyle, type SpanFlag, type SpanStyle, type StyledMeasure, type TextRun, type TextSpan } from './textSpans';
 export { autoFormatList, backspaceList, continueList, layoutParagraphs, parseListItem, shiftList, toggleList, type ListItem, type ListKind, type TextEdit } from './textLists';
 export { arcPoints, circleThrough } from './arc';
 export { addBend, anchorOf, anchorsOf, canConnect, connectorLabel, CONNECTOR_STUB, editableRoute, elbowRoute, facingSides, FLOW_SHAPES, flowShapeLabel, gluedTo, manualRoute, moveSegment, nearestSide, relinkCopies, removeSegment, routeConnector, routeHandles, routeOf } from './flowchart';

@@ -2,7 +2,7 @@ import { sanitizeAiOrigin } from './aiReview';
 import { isLinkKind, type DetectedLink, type LinkKind } from '@nb/sheets';
 import { bulgeThrough, type Scale } from '@nb/measure';
 import { DEFAULT_STYLES, flagTip, labelPatch, isTextType, MARKUP_TYPES, rotatePoint, type Markup, type MarkupStyle, type MarkupType, type Point, type Reply } from './model';
-import { COUNT_STYLE_FROM_PDF } from './countSymbol';
+import { COUNT_STYLE_FROM_PDF, isCustomCount } from './countSymbol';
 import { countMarkerTurn } from './geometry';
 import {
   arr,
@@ -326,6 +326,9 @@ export function importAnnotations(
         if (modified ?? created) m.modifiedAt = (modified ?? created)!;
       }
     }
+    // A picture taken of the original's appearance: while the markup still shows it, saving keeps
+    // that appearance (vectors and all) rather than the picture.
+    const picture = ours ? undefined : a.subtype === 'Stamp' || a.subtype === 'FileAttachment' ? m.image : m.style.countSymbol?.image;
     m.pdfAnnot = {
       index: a.index,
       digest: '',
@@ -334,7 +337,7 @@ export function importAnnotations(
       ...(t?.owned.length ? { owned: [...t.owned].sort((x, y) => x - y) } : {}),
       status: m.status,
       ...(m.checked !== undefined ? { checked: m.checked } : {}),
-      ...(m.image && !ours && (a.subtype === 'Stamp' || a.subtype === 'FileAttachment') ? { image: markupDigest({ image: m.image } as Markup) } : {}),
+      ...(picture ? { image: markupDigest({ image: picture } as Markup) } : {}),
     };
     return m;
   };
@@ -1003,7 +1006,8 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
         const turned = embedded ? (turnedBox(rd) ?? quarterTurnedImage()) : null;
         const points: Point[] = turned ? turned.points : embedded ? innerBox() : [[a.rect.x, a.rect.y], [a.rect.x + a.rect.w, a.rect.y + a.rect.h]];
         const extra = { ...(image ? { image } : {}), ...(turned?.rotation ? { rotation: turned.rotation } : {}) };
-        return [{ type: 'image', points, filled: false, style: { ...base, fill: null, ...(embedded ? {} : { width: 0 }) }, ...(Object.keys(extra).length ? { extra } : {}) }];
+        // The appearance's picture is already as faded as the annotation: fading it again would double it.
+        return [{ type: 'image', points, filled: false, style: { ...base, fill: null, ...(embedded ? {} : { width: 0, ...(shot ? { opacity: 1 } : {}) }) }, ...(Object.keys(extra).length ? { extra } : {}) }];
       }
       const turned = turnedBox(rd);
       if (turned) return [{ type: 'rect', points: turned.points, filled: true, style: { ...base, ...fill }, ...(turned.rotation ? { extra: { rotation: turned.rotation } } : {}) }];
@@ -1085,6 +1089,11 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
         const shape = COUNT_STYLE_FROM_PDF[nameOf(r.CountStyle) ?? ''] ?? 'circle';
         // The vertices say which way up the marker is: one that turned with its sheet has no other record of it.
         const markerRotation = countMarkerTurn(shape, verts);
+        const picture = isCustomCount(r) ? extras.appearances?.get(`${pageIndex}:${a.index}`) : undefined;
+        if (picture && a.rect.w > 0 && a.rect.h > 0) {
+          const countSymbol = { id: `pdf-count-${pageIndex}-${a.index}`, name: str(r.Subj) || 'Custom Symbol', image: picture, aspect: Math.round((a.rect.w / a.rect.h) * 1000) / 1000 };
+          return [{ type: 'count', points: [centre], filled: true, measure: true, style: { ...base, opacity: 1, fill: interior ?? color, arcRadius: Math.max(a.rect.w, a.rect.h) / 2, countSymbol, showLabel: false, ...labelStyle } }];
+        }
         // Bluebeam shows each count item's marker without a label.
         return [{ type: 'count', points: [centre], filled: true, measure: true, style: { ...base, fill: interior ?? color, arcRadius: r0 || undefined, countShape: shape, showLabel: false, ...labelStyle }, ...(markerRotation ? { extra: { markerRotation } } : {}) }];
       }
@@ -1152,13 +1161,13 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
       const image = extras.appearances?.get(`${pageIndex}:${a.index}`);
       if (!image) return [];
       const [p, q] = innerBox();
-      return [{ type: 'image', points: [p!, q!], filled: false, style: { stroke: color ?? '#000000', fill: null, width: 0, opacity: a.opacity }, extra: { image } }];
+      return [{ type: 'image', points: [p!, q!], filled: false, style: { stroke: color ?? '#000000', fill: null, width: 0, opacity: 1 }, extra: { image } }];
     }
     case 'FileAttachment': {
       // Another tool's attachment (Bluebeam's file icon and name): its own appearance, as a picture.
       const image = extras.appearances?.get(`${pageIndex}:${a.index}`);
       const box: Point[] = [[a.rect.x, a.rect.y], [a.rect.x + a.rect.w, a.rect.y + a.rect.h]];
-      return [{ type: 'attachment', points: box, filled: true, ...(image ? { style: { fill: null, width: 0 }, extra: { image } } : {}) }];
+      return [{ type: 'attachment', points: box, filled: true, ...(image ? { style: { fill: null, width: 0, opacity: 1 }, extra: { image } } : {}) }];
     }
     case 'Text': {
       const [p, q] = innerBox();

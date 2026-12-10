@@ -2,7 +2,7 @@ import { isAiDraft } from './aiReview';
 import { DEFAULT_SCALE, labelAnchor, measureLabel, polygonCentroid, type Scale } from '@nb/measure';
 import { spaceName } from './spaces';
 import { layoutParagraphs } from './textLists';
-import { baseTextStyle, layoutRuns, runsWithin, spansOf, styleRuns, type StyledMeasure } from './textSpans';
+import { baseTextStyle, layoutRuns, lineSize, runsWithin, spansOf, styleRuns, type StyledMeasure } from './textSpans';
 import { markupShape, TEXT_LINE_HEIGHT, textLineHeight, textPadding, type PathCmd } from './geometry';
 import { bulgeMidpoint } from './cad';
 import { boundsOf, contentBox, dimensionLine, isImageType, isMeasureKind, isTextType, markerSize, markupBounds, markupLabel, measureProps, rotatePoint, rotationCentre, ROTATABLE, TURNED_BY_POINTS, type Markup, type Point } from './model';
@@ -71,6 +71,73 @@ function tracePath(ctx: CanvasRenderingContext2D, path: PathCmd[]) {
     else if (c[0] === 'C') ctx.bezierCurveTo(c[1], c[2], c[3], c[4], c[5], c[6]);
     else ctx.closePath();
   }
+}
+
+/** The one scratch canvas translucent shapes are put together on. */
+let layer: OffscreenCanvas | null = null;
+
+/**
+ * Paints a path's translucent fill and border as PDF paints fill-and-stroke: the border takes the
+ * fill's place where they overlap rather than darkening it, and the two go on the page once. They
+ * are put together on a scratch canvas the size of the shape. False where there is none to use.
+ */
+function paintFillAndBorder(ctx: CanvasRenderingContext2D, path: PathCmd[], fill: string, rule: CanvasFillRule, fillAlpha: number, strokeAlpha: number): boolean {
+  if (typeof OffscreenCanvas === 'undefined' || !ctx.getTransform) return false;
+  const t = ctx.getTransform();
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const c of path) {
+    for (let i = 1; i + 1 < c.length; i += 2) {
+      const [px, py] = [c[i] as number, c[i + 1] as number];
+      const x = t.a * px + t.c * py + t.e;
+      const y = t.b * px + t.d * py + t.f;
+      x0 = Math.min(x0, x);
+      y0 = Math.min(y0, y);
+      x1 = Math.max(x1, x);
+      y1 = Math.max(y1, y);
+    }
+  }
+  // Room for half the border and its antialiasing, cut to what the page canvas shows.
+  const reach = ctx.lineWidth * Math.max(Math.hypot(t.a, t.b), Math.hypot(t.c, t.d)) + 2;
+  x0 = Math.max(0, Math.floor(x0 - reach));
+  y0 = Math.max(0, Math.floor(y0 - reach));
+  x1 = Math.min(ctx.canvas.width, Math.ceil(x1 + reach));
+  y1 = Math.min(ctx.canvas.height, Math.ceil(y1 + reach));
+  if (!(x1 > x0 && y1 > y0)) return true;
+  layer ??= new OffscreenCanvas(1, 1);
+  // Setting the size also clears it.
+  layer.width = x1 - x0;
+  layer.height = y1 - y0;
+  const g = layer.getContext('2d') as unknown as CanvasRenderingContext2D | null;
+  if (!g) return false;
+  g.setTransform(t.a, t.b, t.c, t.d, t.e - x0, t.f - y0);
+  g.lineWidth = ctx.lineWidth;
+  g.lineJoin = ctx.lineJoin;
+  g.lineCap = ctx.lineCap;
+  g.strokeStyle = ctx.strokeStyle;
+  g.fillStyle = fill;
+  tracePath(g, path);
+  g.globalAlpha = fillAlpha;
+  g.fill(rule);
+  g.setLineDash(ctx.getLineDash());
+  // Clear the fill from under the border, then add the border there ('lighter', so that the two
+  // shares of an antialiased edge pixel sum to a whole one and leave no pale seam).
+  g.globalCompositeOperation = 'destination-out';
+  g.globalAlpha = 1;
+  g.strokeStyle = '#000000';
+  g.stroke();
+  g.strokeStyle = ctx.strokeStyle;
+  g.globalCompositeOperation = 'lighter';
+  g.globalAlpha = strokeAlpha;
+  g.stroke();
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.drawImage(layer, x0, y0);
+  ctx.restore();
+  return true;
 }
 
 /** CSS font for a line style's text. */
@@ -374,6 +441,9 @@ export interface LineRun {
   underline: boolean;
   strikethrough: boolean;
   color: string;
+  /** Set only where it differs from the box's own. */
+  size?: number;
+  font?: string;
 }
 
 export interface TextLine {
@@ -382,6 +452,8 @@ export interface TextLine {
   y: number;
   width: number;
   gap: number;
+  /** The line's largest font size, where it is not the box's: its baseline sits by this. */
+  size?: number;
   /** Only where the text has styled parts (and a styled measure was given): the line cut into its runs. */
   runs?: LineRun[];
 }
@@ -402,16 +474,22 @@ export function textBoxLines(m: Markup, measure: (s: string) => number, styled?:
   const runLines = styled && spans.length ? layoutRuns(m.text ?? '', spans, base, inner, styled) : null;
   const runs = runLines ? styleRuns(m.text ?? '', spans, base) : [];
   const lines: { text: string; indent: number; last: boolean; start?: number; end?: number; width?: number }[] = runLines ?? layoutParagraphs(m.text ?? '', inner, measure);
-  const lineH = size * textLineHeight(m.style);
+  // A line with smaller or larger parts is as tall as its largest one.
+  const sizes = lines.map(({ start, end }) => (runLines && start !== undefined && end !== undefined ? lineSize(runs, start, end, size) : size));
+  const first = sizes[0] ?? size;
+  const last = sizes[sizes.length - 1] ?? size;
   // Glyphs sit at the top of their line; CSS (the editor, other tools' rich text) splits the extra leading above and below, so shift by half of it. Zero at the default.
-  const lead = ((textLineHeight(m.style) - TEXT_LINE_HEIGHT) * size) / 2;
+  const lead = ((textLineHeight(m.style) - TEXT_LINE_HEIGHT) * first) / 2;
   const valign = m.style.verticalAlign ?? 'top';
   // Middle and bottom place the visible ink, not the line boxes, which carry empty space below the glyphs.
   // Middle centres the first line's cap top to the last baseline, so capitals and digits have equal gaps above and below (descenders hang into the lower gap). Bottom keeps descenders on the padding.
   // An installed font uses the metrics of the standard family it falls back to.
   const fm = TEXT_INK_METRICS[fontKeyword(m.style.fontFamily)];
-  const inkTopOffset = (fm.ascent - fm.cap) * size + lead;
-  const inkH = Math.max(0, lines.length - 1) * lineH + (fm.cap + (valign === 'middle' ? 0 : fm.descent)) * size;
+  const inkTopOffset = (fm.ascent - fm.cap) * first + lead;
+  // Each baseline is its own line's height below the one before, as Bluebeam spaces them.
+  const drops: number[] = [];
+  sizes.forEach((s, i) => drops.push(i ? drops[i - 1]! + s * textLineHeight(m.style) : 0));
+  const inkH = (drops[drops.length - 1] ?? 0) + fm.cap * first + (valign === 'middle' ? 0 : fm.descent * last);
   const top =
     valign === 'middle'
       ? b.y + (b.h - inkH) / 2 - inkTopOffset
@@ -431,12 +509,14 @@ export function textBoxLines(m: Markup, measure: (s: string) => number, styled?:
       gap = (inner - full) / spaces;
       width += gap * spaces;
     }
-    const line: TextLine = { text, x, y: top + i * lineH + lead, width, gap };
+    // `y` is the top the line would have were all of it its own size, so its baseline is where it belongs.
+    const own = sizes[i]!;
+    const line: TextLine = { text, x, y: top + lead + drops[i]! + fm.ascent * (first - own), width, gap, ...(own !== size ? { size: own } : {}) };
     if (runLines && styled && start !== undefined && end !== undefined) {
       let at = x;
       line.runs = runsWithin(runs, start, end).map((r) => {
-        const w = styled(r.text, r.bold, r.italic) + gap * (r.text.match(/ /g) ?? []).length;
-        const run: LineRun = { text: r.text, x: at, width: w, bold: r.bold, italic: r.italic, underline: r.underline, strikethrough: r.strikethrough, color: r.color };
+        const w = styled(r.text, r.bold, r.italic, r.size, r.font) + gap * (r.text.match(/ /g) ?? []).length;
+        const run: LineRun = { text: r.text, x: at, width: w, bold: r.bold, italic: r.italic, underline: r.underline, strikethrough: r.strikethrough, color: r.color, ...(r.size !== undefined ? { size: r.size } : {}), ...(r.font !== undefined ? { font: r.font } : {}) };
         at += w;
         return run;
       });
@@ -537,6 +617,15 @@ export function drawMarkup(ctx: CanvasRenderingContext2D, m: Markup, zoom = Infi
       paintHatch(ctx, part.clip, part.evenOdd, part.hatch, style.opacity * (style.fillOpacity ?? 1), zoom);
       ctx.restore();
       continue;
+    }
+    const fillAlpha = style.opacity * (style.fillOpacity ?? 1);
+    if (part.fill && part.stroke && !part.decoration && !fillOnly && strokeAlpha < 1 && fillAlpha > 0) {
+      ctx.save();
+      ctx.setLineDash(dash);
+      if (style.dashArray) ctx.lineCap = 'butt';
+      const done = paintFillAndBorder(ctx, part.path, part.fill, part.evenOdd ? 'evenodd' : 'nonzero', fillAlpha, strokeAlpha);
+      ctx.restore();
+      if (done) continue;
     }
     tracePath(ctx, part.path);
     if (part.fill) {
@@ -688,8 +777,8 @@ export function drawMarkup(ctx: CanvasRenderingContext2D, m: Markup, zoom = Infi
     ctx.rect(b.x, b.y, b.w, b.h);
     ctx.clip();
     const base = textBaselineOffset(style);
-    const styledMeasure: StyledMeasure = (t, bold, italic) => {
-      ctx.font = cssFont({ ...style, bold, italic }, size);
+    const styledMeasure: StyledMeasure = (t, bold, italic, runSize = size, font = style.fontFamily) => {
+      ctx.font = cssFont({ ...style, bold, italic, fontFamily: font }, runSize);
       return ctx.measureText(t).width;
     };
     const lines = textBoxLines(m, (s) => ctx.measureText(s).width, styledMeasure);
@@ -697,13 +786,17 @@ export function drawMarkup(ctx: CanvasRenderingContext2D, m: Markup, zoom = Infi
     for (const line of lines) {
       if (line.runs) {
         // Styled parts: each run in its own font and colour, with its own underline and strikethrough.
+        const baseline = line.y + textBaselineOffset({ ...style, fontSize: line.size ?? size });
         for (const run of line.runs) {
-          ctx.font = cssFont({ ...style, bold: run.bold, italic: run.italic }, size);
+          const runSize = run.size ?? size;
+          ctx.font = cssFont({ ...style, bold: run.bold, italic: run.italic, fontFamily: run.font ?? style.fontFamily }, runSize);
           ctx.fillStyle = run.color;
-          drawJustified(ctx, { text: run.text, x: run.x, y: line.y + base, gap: line.gap });
+          drawJustified(ctx, { text: run.text, x: run.x, y: baseline, gap: line.gap });
           if (/^\s*$/.test(run.text)) continue;
-          if (run.underline) underline(ctx, run.x, line.y + size * 0.98, run.width, size);
-          if (run.strikethrough) underline(ctx, run.x, line.y + size * 0.55, run.width, size);
+          // Decorations hang from the top this run would have on the shared baseline.
+          const top = baseline - textBaselineOffset({ ...style, fontSize: runSize });
+          if (run.underline) underline(ctx, run.x, top + runSize * 0.98, run.width, runSize);
+          if (run.strikethrough) underline(ctx, run.x, top + runSize * 0.55, run.width, runSize);
         }
         continue;
       }
