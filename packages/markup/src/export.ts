@@ -34,6 +34,7 @@ import { markupDigest, unchangedSinceImport } from './digest';
 import { bsiLegendValue } from './bsiLegend';
 import { defaultSubject } from './bluebeamTypes';
 import { toPdfDict } from './pdfValue';
+import { importHatch, PATTERN_TILE, readPatternTile } from './bluebeamHatch';
 import { imageFrame } from './imageCrop';
 import { base64ToBytes, hasVector, multiply, pictureMatrix, userToShown, type Matrix as PictureMatrix } from './vectorPicture';
 
@@ -472,17 +473,33 @@ const dashOp = (dash: number[]) => `[${dash.map(fmt).join(' ')}] 0 d`;
 /**
  * One tiling pattern: the tile clipped to its cell, repeated by XStep and YStep. Uncolored (the
  * painter picks the colour) unless `color` is given, which colours it, as Bluebeam's own are.
+ * A pattern lies in the appearance's own space, whatever its content's /cm says, so the tile is
+ * turned from page space (y down) into it by `matrix`, and by the markup's `rotation`.
  */
-function hatchPatternStream(doc: PDFDocument, draw: HatchDraw, color?: [number, number, number]) {
-  const { cellW, cellH, lineWidth } = draw.metrics;
+function hatchPatternStream(doc: PDFDocument, draw: HatchDraw, matrix: Matrix, rotation = 0, color?: [number, number, number]) {
+  const { lineWidth } = draw.metrics;
+  const [a, b, c, d] = matrix;
+  const turn = (x: number, y: number): Point => [a * x + c * y, b * x + d * y];
+  const cell = turn(draw.metrics.cellW, draw.metrics.cellH);
+  const [cellW, cellH] = [Math.abs(cell[0]), Math.abs(cell[1])];
+  const place = (x: number, y: number): Point => {
+    const p = turn(x, y);
+    return [p[0] - Math.min(0, cell[0]), p[1] - Math.min(0, cell[1])];
+  };
   const ops = [`0 0 ${fmt(cellW)} ${fmt(cellH)} re W n`, `${fmt(lineWidth)} w`, '0 J 0 j'];
   if (color) ops.push(`${color.map(fmt).join(' ')} RG`, `${color.map(fmt).join(' ')} rg`);
   if (draw.lines.length) {
-    for (const l of draw.lines) ops.push(`${fmt(l.x1)} ${fmt(l.y1)} m ${fmt(l.x2)} ${fmt(l.y2)} l`);
+    for (const l of draw.lines) {
+      const [x1, y1] = place(l.x1, l.y1);
+      const [x2, y2] = place(l.x2, l.y2);
+      ops.push(`${fmt(x1)} ${fmt(y1)} m ${fmt(x2)} ${fmt(y2)} l`);
+    }
     ops.push('S');
   }
   // PDF has no arc operator: a dot is four cubic Béziers.
-  for (const { x, y, r } of draw.dots) {
+  for (const dot of draw.dots) {
+    const [x, y] = place(dot.x, dot.y);
+    const { r } = dot;
     const k = r * 0.5522847498;
     ops.push(
       `${fmt(x + r)} ${fmt(y)} m`,
@@ -500,7 +517,14 @@ function hatchPatternStream(doc: PDFDocument, draw: HatchDraw, color?: [number, 
     BBox: [0, 0, cellW, cellH],
     XStep: cellW,
     YStep: cellH,
+    // The markup's turn (clockwise on the page), as this space sees it.
+    ...(rotation ? { Matrix: rotationMatrix(rotation * Math.sign(a * d - b * c)) } : {}),
   });
+}
+
+function rotationMatrix(degrees: number): number[] {
+  const t = (degrees * Math.PI) / 180;
+  return [Math.cos(t), Math.sin(t), -Math.sin(t), Math.cos(t), 0, 0];
 }
 
 function underlineOps(x: number, y: number, w: number, size: number): string {
@@ -599,7 +623,7 @@ function appearance(ctx: Ctx, m: Markup, rect: [number, number, number, number])
       const draw = hatchDraw(part.hatch.id, part.hatch.scale, part.hatch.spec);
       if (draw) {
         const [hr, hg, hb] = rgb(part.hatch.color);
-        hatchPattern = doc.context.register(hatchPatternStream(doc, draw));
+        hatchPattern = doc.context.register(hatchPatternStream(doc, draw, matrix, m.rotation));
         ops.push(
           'q',
           pathOps(part.clip),
@@ -1179,7 +1203,7 @@ function annotationDict(ctx: Ctx, source: Markup): PDFDict {
   const hatched = hatch ? hatchDraw(m.style.hatch, m.style.hatchScale, m.style.hatchSpec) : null;
   if (hatch && hatched) {
     const hatchColor = rgb(m.style.hatchColor ?? m.style.stroke);
-    base.Pattern = doc.context.register(hatchPatternStream(doc, hatched, hatchColor));
+    base.Pattern = doc.context.register(hatchPatternStream(doc, hatched, ctx.matrix, m.rotation, hatchColor));
     base.PatternName = plainText(hatchName(m.style.hatch!, hatch.id));
     base.PatternColor = hatchColor;
   }
@@ -1798,11 +1822,18 @@ function circleThroughPoints(a: Point, b: Point, c: Point): { cx: number; cy: nu
   return { cx, cy, r: Math.hypot(a[0] - cx, a[1] - cy) };
 }
 
+/** Whether an annotation has a hatch that import reads. */
+function readableHatch(doc: PDFDocument, orig: PDFDict): boolean {
+  const values = toPdfDict(doc.context, orig);
+  const tile = readPatternTile(doc.context, orig);
+  return !!values && !!importHatch(tile ? { ...values, [PATTERN_TILE]: tile } : values, (x, y) => [x, -y]);
+}
+
 /**
  * An edited markup written over its original annotation: ours, plus every key of the original we
  * have no equivalent for (another tool's measurement data, custom column values, reply links).
  */
-function mergeAnnotation(doc: PDFDocument, orig: PDFDict, ours: PDFDict, native: LiteralObject | null): PDFDict {
+function mergeAnnotation(doc: PDFDocument, orig: PDFDict, ours: PDFDict, native: LiteralObject | null, m: Markup): PDFDict {
   const keepAppearance = !!native?.[KEEP_APPEARANCE];
   if (native) {
     const changesKind = !!native.Subtype && native.Subtype !== nameValue(ours, 'Subtype');
@@ -1821,6 +1852,10 @@ function mergeAnnotation(doc: PDFDocument, orig: PDFDict, ours: PDFDict, native:
     const key = k.decodeText();
     if (PREFER_ORIGINAL.has(key) && out.has(k) && (key !== 'IT' || same)) continue;
     out.set(k, v);
+  }
+  // A hatch we read that the markup no longer has was removed here; one we could not read stays.
+  if (styleCapabilities(m.type).hatch && !ours.has(PDFName.of('PatternName')) && readableHatch(doc, orig)) {
+    for (const k of ['Pattern', 'PatternName', 'PatternColor']) out.delete(PDFName.of(k));
   }
   const f = (d: PDFDict) => d.lookupMaybe(PDFName.of('F'), PDFNumber)?.asNumber() ?? 0;
   out.set(PDFName.of('F'), PDFNumber.of((f(orig) & ~OUR_FLAGS) | f(ours)));
@@ -2586,7 +2621,7 @@ export async function exportWithAnnotations(original: ArrayBuffer, markups: read
         const ours = build(first, orig);
         // Ink strokes split into several markups go back as one annotation.
         if (ms.length > 1 && (main.type === 'pen' || main.type === 'highlighter')) ours.set(PDFName.of('InkList'), doc.context.obj(ms.map((m) => m.points.flatMap((p) => apply(ctx.matrix, p)))));
-        const merged = mergeAnnotation(doc, orig, ours, nativeForm(orig, first, ctx.matrix));
+        const merged = mergeAnnotation(doc, orig, ours, nativeForm(orig, first, ctx.matrix), first);
         rewritten.add(merged);
         if (columns?.moved && !merged.has(PDFName.of('BSIColumnData'))) realignColumnData(doc, merged, columns);
         // Written over the same object, so anything pointing at it (popups, replies, groups) still does.
@@ -2630,7 +2665,7 @@ export async function exportWithAnnotations(original: ArrayBuffer, markups: read
             const entryK = k === 0 ? entry : at !== undefined && at < annots.size() ? annots.get(at) : null;
             const origK = entryK ? doc.context.lookup(entryK) : null;
             const own = origK instanceof PDFDict ? origK : orig;
-            const dict = k === 0 ? merged : mergeAnnotation(doc, own, build(item), nativeForm(own, item, ctx.matrix));
+            const dict = k === 0 ? merged : mergeAnnotation(doc, own, build(item), nativeForm(own, item, ctx.matrix), item);
             // As for a new count, only the first carries our data, with every item's point.
             dict.set(PDFName.of(APP_DATA_KEY), pdfText(JSON.stringify(k ? { replyTo: main.id } : appData(main))));
             // Every item says the count's total.
