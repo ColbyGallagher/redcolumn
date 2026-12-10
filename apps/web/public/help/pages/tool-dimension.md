@@ -16,6 +16,10 @@ Draws a dimension line with arrows at both ends and the text you type, like a di
 
    ![A dimension line across the kitchen](img/draw-dimension.png)
 
+## Change the arrows
+
+On the toolbar, **Arrows** sets the ends of the line (arrows, ticks or none) and **Size** how big they are. Set them with the tool active for new dimensions, or with a dimension selected to change that one.
+
 ## Change the text
 
 Double-click the dimension (with the Select tool) and type new text.

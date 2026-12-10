@@ -179,6 +179,21 @@ for (const type of MARKUP_TYPES) {
   });
 }
 
+test('measurements get the same arrow and text size at any zoom', async (t) => {
+  const original = viewer.zoomFor;
+  t.after(() => void (viewer.zoomFor = original));
+  for (const type of ['length', 'polylength', 'area'] as const) {
+    for (const zoom of [0.25, 1, 4]) {
+      viewer.zoomFor = () => zoom;
+      const h = await setup();
+      await drawWith(h, type);
+      const { style } = h.store.all()[0]!;
+      assert.deepEqual([style.arcRadius, style.fontSize], [5, 11], `${type} at zoom ${zoom}`);
+      await h.store.destroy();
+    }
+  }
+});
+
 test('a tiny drag or stray click does not leave an empty shape', async () => {
   const h = await setup();
   h.tools.setTool('rect');
