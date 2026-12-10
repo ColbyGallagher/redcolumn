@@ -3,7 +3,11 @@ import assert from 'node:assert/strict';
 import type { Mask } from '@nb/align';
 import { parseOperation, type Operation } from '@nb/ops';
 import {
+  aiCandidates,
+  aiRegion,
+  aiSuggestionOp,
   alignmentJobs,
+  askAiPlacement,
   centredOn,
   commentGeometry,
   confirmOp,
@@ -303,4 +307,68 @@ test('an arc on a page that turned has its start and end angles turned with it',
   assert.deepEqual(geometryOf(source({}), found(shifted)), { points: shifted, arcAngles: [0, 180] });
   // A shape that has a rotation takes the turn there.
   assert.deepEqual(geometryOf(source({ rotation: 0 }), found(shifted, 90)), { points: shifted, rotation: 90, arcAngles: [0, 180] });
+});
+
+test('with no AI service on the server there is nothing to ask about', () => {
+  const unfound = item(1, { placement: placed('not_found') });
+  assert.deepEqual(aiCandidates(list([unfound])), []);
+  assert.deepEqual(aiCandidates({ ...list([unfound]), aiPlacement: false }), []);
+});
+
+test('the AI is asked only about comments alignment did not find, that this person may place', () => {
+  const unfound = (extra: Partial<NonNullable<CarryItem['placement']>> = {}) => ({ ...placed('not_found'), ...extra });
+  const items = [
+    item(1, { placement: unfound() }),
+    item(2, { placement: placed('suggested') }),
+    item(3, { placement: placed('confirmed') }),
+    item(4),
+    item(5, { placement: unfound(), canPlace: false }),
+    item(6, { placement: unfound({ method: 'manual', reason: 'marked-not-here' }) }),
+    item(7, { placement: unfound({ reason: 'empty-geometry' }) }),
+    item(8, { placement: unfound({ pageId: OTHER_PAGE.id }) }),
+  ];
+  assert.deepEqual(aiCandidates({ ...list(items), aiPlacement: true }).map((i) => i.issueNumber), [1]);
+});
+
+test('the AI is shown the comment with drawing around it, within the page', () => {
+  const region = (points: number[][]) => aiRegion({ points } as CarryItem['source']['geometry'], { width: 400, height: 300 });
+  // 100 wide and 50 tall, so 100 all round: 0..300 across, 0..250 down.
+  assert.deepEqual(region([[100, 100], [200, 150]]), { x: 0, y: 0, width: 300, height: 250 });
+  // Small, so the least margin, 72: 128..282 across, 78..232 down.
+  assert.deepEqual(region([[200, 150], [210, 160]]), { x: 128, y: 78, width: 154, height: 154 });
+  // Against the far corner: cut off at the page's edges.
+  assert.deepEqual(region([[390, 290], [400, 300]]), { x: 318, y: 218, width: 82, height: 82 });
+});
+
+test("an AI position is recorded as a suggestion by AI, on the version it was asked about", () => {
+  const unfound = item(1, { placement: placed('not_found') });
+  const op = aiSuggestionOp({ streamId: STREAM, revisionId: REV2, newId: ids() }, unfound, { kind: 'suggested', geometry: { points: [[75, 65], [140, 110]] }, confidence: 0.95 });
+  assertValid([op]);
+  assert.equal(op.type, 'placement.patch');
+  assert.equal(op.entityId, unfound.placement!.id);
+  assert.deepEqual(op.basedOn, { geometry: 4, state: 7 });
+  assert.deepEqual(payloadOf(op), { geometry: { points: [[75, 65], [140, 110]] }, placed: { method: 'ai', confidence: 0.95, state: 'suggested' } });
+});
+
+test('an AI suggestion is checked like any other: it can be confirmed or sent back', () => {
+  const suggested = item(1, { placement: { ...placed('suggested'), method: 'ai' } });
+  assert.deepEqual(groupCarryItems([suggested]).suggested, [suggested]);
+  assert.equal(mayMarkNotHere(suggested), true);
+  const context = { streamId: STREAM, revisionId: REV2, newId: ids() };
+  assert.deepEqual(payloadOf(confirmOp(context, suggested)), { placed: { state: 'confirmed' } });
+  assert.equal((payloadOf(notHereOp(context, suggested)).placed as { state: string }).state, 'not_found');
+});
+
+test('asking sends the pictures to this server only, and a refusal is an error', async () => {
+  const calls: string[] = [];
+  const target = { projectId: 'p 1', documentId: 'd', revisionId: 'r' };
+  const body = { oldRegion: { x: 0, y: 0, width: 1, height: 1 }, oldImage: 'a', newImage: 'b' };
+  const outcome = await askAiPlacement(target, 'm/1', body, async (url, init) => {
+    calls.push(url);
+    assert.deepEqual(JSON.parse(String(init?.body)), body);
+    return new Response(JSON.stringify({ kind: 'none', reason: 'timeout' }));
+  });
+  assert.deepEqual(outcome, { kind: 'none', reason: 'timeout' });
+  assert.deepEqual(calls, ['/api/projects/p%201/documents/d/revisions/r/carry/m%2F1/ai-suggestion']);
+  await assert.rejects(askAiPlacement(target, 'm', body, async () => new Response('{"error":"rate_limited"}', { status: 429 })), ServerClientError);
 });

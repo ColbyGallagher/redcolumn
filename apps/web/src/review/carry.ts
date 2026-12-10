@@ -48,6 +48,8 @@ export interface CarryList {
   streamId: string;
   pages: CarryPage[];
   items: CarryItem[];
+  /** Sent only when whoever runs the server turned AI placement on. */
+  aiPlacement?: boolean;
 }
 
 /** Suggestions below this are not made: the comment is listed as not placed instead. */
@@ -187,6 +189,66 @@ export function suggestionOp(ctx: OpContext, item: CarryItem, pageId: string, re
   );
 }
 
+/**
+ * The comments the server's AI service can be asked about: lining up the sheets did not find them,
+ * and this person may place them. None when the server has no such service.
+ */
+export function aiCandidates(list: CarryList): CarryItem[] {
+  if (!list.aiPlacement) return [];
+  return list.items.filter(
+    (item) =>
+      item.canPlace &&
+      item.placement?.state === 'not_found' &&
+      item.placement.method === 'aligned' &&
+      item.placement.reason !== 'empty-geometry' &&
+      item.placement.pageId === item.targetPageId,
+  );
+}
+
+export interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** The part of the old page the AI is shown: the comment with at least an inch of drawing around it. */
+export function aiRegion(geometry: MarkupGeometry, page: { width: number; height: number }): Box {
+  const points = geometry.points as readonly Point[];
+  const xs = points.map((p) => p[0]);
+  const ys = points.map((p) => p[1]);
+  const margin = Math.max(72, Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+  const within = (value: number, max: number) => Math.max(0, Math.min(max, value));
+  // A comment can hang off its page, so both edges are held on it.
+  const x = Math.min(within(Math.min(...xs) - margin, page.width), page.width - 1);
+  const y = Math.min(within(Math.min(...ys) - margin, page.height), page.height - 1);
+  return {
+    x,
+    y,
+    width: Math.max(1, within(Math.max(...xs) + margin, page.width) - x),
+    height: Math.max(1, within(Math.max(...ys) + margin, page.height) - y),
+  };
+}
+
+/** As `services/server/src/aiPlacement.ts` answers. */
+export type AiNoPosition = 'no-match' | 'low-confidence' | 'invalid-answer' | 'timeout' | 'unavailable';
+export type AiOutcome = { kind: 'suggested'; geometry: CommentGeometry; confidence: number } | { kind: 'none'; reason: AiNoPosition };
+
+/** Records the AI's position for a comment alignment did not find: a suggestion, never a confirmed one. */
+export function aiSuggestionOp(ctx: OpContext, item: CarryItem, found: Extract<AiOutcome, { kind: 'suggested' }>): Operation {
+  const placement = item.placement!;
+  return envelope(
+    ctx,
+    'placement.patch',
+    placement.id,
+    {
+      geometry: turnedArc(item.source.geometry, reshaped(item.source.geometry, found.geometry)),
+      placed: { method: 'ai', confidence: found.confidence, state: 'suggested' },
+    },
+    { basedOn: { geometry: placement.geometryVersion, state: placement.stateVersion } },
+  );
+}
+
 /** Confirms a suggested position as it stands. */
 export function confirmOp(ctx: OpContext, item: CarryItem): Operation {
   const placement = item.placement!;
@@ -253,6 +315,24 @@ export function placeByHandOps(ctx: OpContext, item: CarryItem, page: CarryPage)
 
 /** The server's refusal when the comment already has a position on the revision: someone else placed it meanwhile. */
 export const isAlreadyPlaced = (error: unknown): boolean => error instanceof ServerClientError && error.code === 'conflict';
+
+/** Asks the server to ask its AI service about one comment, with pictures of the two pages. */
+export async function askAiPlacement(
+  target: RevisionTarget,
+  markupId: string,
+  body: { oldRegion: Box; oldImage: string; newImage: string },
+  fetchImpl: FetchLike = defaultFetch,
+  signal?: AbortSignal,
+): Promise<AiOutcome> {
+  const res = await fetchImpl(`${revisionPath(target)}/carry/${encodeURIComponent(markupId)}/ai-suggestion`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!res.ok) throw await responseError(res);
+  return (await res.json()) as AiOutcome;
+}
 
 export function getCarryList(target: RevisionTarget, fetchImpl: FetchLike = defaultFetch): Promise<CarryList> {
   return getJson<CarryList>(`${revisionPath(target)}/carry`, fetchImpl);

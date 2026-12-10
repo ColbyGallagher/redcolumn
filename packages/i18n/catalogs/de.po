@@ -25113,6 +25113,18 @@ msgid "A measurement: check the scale of this page as well as its position"
 msgstr ""
 
 #: apps/web/src/review/CarryPanel.tsx
+msgid "AI found no position for it"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "AI was not sure enough to suggest a position"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "Asking AI sends pictures of these drawings and the text of each comment to a service set up by whoever runs this server."
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
 msgid "Checking comment {done} of {total}…"
 msgstr ""
 
@@ -25201,6 +25213,10 @@ msgid "Placed by hand: move it where it belongs, or confirm"
 msgstr ""
 
 #: apps/web/src/review/CarryPanel.tsx
+msgid "Position suggested by AI: check it closely"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
 msgid "Sheet {sheet} (page {page})"
 msgstr ""
 
@@ -25218,6 +25234,18 @@ msgstr ""
 
 #: apps/web/src/review/CarryPanel.tsx
 msgid "Suggested position: check it closely"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "The AI service could not be reached"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "The AI service did not answer in time"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "The AI service gave an answer that could not be used"
 msgstr ""
 
 #: apps/web/src/review/CarryPanel.tsx
@@ -25245,6 +25273,10 @@ msgid "To check ({count})"
 msgstr ""
 
 #: apps/web/src/review/CarryPanel.tsx
+msgid "Too many requests to the AI service. Wait a minute and try again."
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
 msgid "You may not place this comment."
 msgstr ""
 
@@ -25254,6 +25286,10 @@ msgstr ""
 
 #: apps/web/src/review/CarryPanel.tsx
 msgid "{count, plural, one {# comment could not be checked.} other {# comments could not be checked.}}"
+msgstr ""
+
+#: apps/web/src/review/CarryPanel.tsx
+msgid "{count, plural, one {Ask AI about # comment} other {Ask AI about # comments}}"
 msgstr ""
 
 #: apps/web/src/review/CarryPanel.tsx
