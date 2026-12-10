@@ -28,6 +28,7 @@ import {
   userToPage,
   type PdfDictValue,
   type PdfExtras,
+  type PdfValue,
 } from './bluebeam';
 import { markupDigest } from './digest';
 import { readBsiLegend } from './bsiLegend';
@@ -703,6 +704,26 @@ function distanceToBox(p: Point, [a, b]: Point[]): number {
 }
 
 /**
+ * A Bluebeam callout's leaders in user space, each from its arrow tip to the box. /CL is one; /CLEx
+ * holds further arrow tips, which share its knee unless /BsiCLAux gives every leader whole (then
+ * /CL may pair one leader's tip with another's knee).
+ */
+function calloutPaths(r: PdfDictValue): Point[][] {
+  const pairs = (v: PdfValue | undefined): Point[] => {
+    const n = nums(v);
+    return Array.from({ length: Math.floor(n.length / 2) }, (_, i): Point => [n[2 * i]!, n[2 * i + 1]!]);
+  };
+  const cl = pairs(r.CL);
+  const extra = pairs(r.CLEx);
+  if (cl.length < 2 || !extra.length) return [cl];
+  const whole = Array.isArray(r.BsiCLAux) ? r.BsiCLAux.map(pairs).filter((p) => p.length >= 2) : [];
+  const tips = [cl[0]!, ...extra];
+  // Another tool may move the tips and leave /BsiCLAux behind.
+  const current = whole.length === tips.length && tips.every((t) => whole.some((p) => Math.hypot(p[0]![0] - t[0], p[0]![1] - t[1]) < 0.1));
+  return current ? whole : [cl, ...extra.map((t) => [t, ...cl.slice(1)])];
+}
+
+/**
  * Markup shapes from an annotation's raw dictionary: every geometric and stylistic detail other
  * tools (Bluebeam Revu in particular) record, in page space.
  */
@@ -895,15 +916,43 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
         return { points: [[centre[0] - w / 2, centre[1] - h / 2], [centre[0] + w / 2, centre[1] + h / 2]], centre, rotation };
       };
       if (intent === 'FreeTextCallout') {
-        const cl = pagePoints(nums(r.CL), toPage);
-        if (cl.length >= 2) {
+        // Each leader from its arrow tip to the box, in user space.
+        let leaders = calloutPaths(r);
+        if (leaders[0]!.length >= 2) {
           const ending = lineEndingOf(nameOf(r.LE), true);
+          const userEnd = leaders[0]![leaders[0]!.length - 1]!;
+          // Revu's own turn (/Rotation): /CL and /RD describe the callout before it, inside the
+          // appearance's /BBox, and the appearance's /Matrix turns all of it about the middle of /Rect.
+          const spun = (() => {
+            const [a, b] = nums(r.APMatrix);
+            const bbox = nums(r.APBBox);
+            const degrees = num(r.Rotation) ?? 0;
+            if (a === undefined || b === undefined || bbox.length !== 4 || rect.length !== 4 || degrees % 360 === 0) return null;
+            // An appearance drawn already turned has an unturned /Matrix, and /CL as the page shows it.
+            if (Math.abs(a - 1) < 1e-4 && Math.abs(b) < 1e-4) return null;
+            const inset = (i: number[]): Point[] => {
+              const [l, t, rr, bt] = i.length === 4 ? i : [0, 0, 0, 0];
+              return [[bbox[0]! + l!, bbox[1]! + bt!], [bbox[2]! - rr!, bbox[3]! - t!]];
+            };
+            const [plain, flipped] = [inset(rd), inset(rd.length === 4 ? [rd[0]!, rd[3]!, rd[2]!, rd[1]!] : rd)];
+            const [lo, hi] = distanceToEdge(userEnd, flipped) <= distanceToEdge(userEnd, plain) ? flipped : plain;
+            // Clockwise in user space (y up).
+            const spin = (p: Point) => rotatePoint(p, [(rect[0]! + rect[2]!) / 2, (rect[1]! + rect[3]!) / 2], -degrees);
+            const centre = toPage(...spin([(lo![0] + hi![0]) / 2, (lo![1] + hi![1]) / 2]));
+            const { rotation, own } = boxTurn(true);
+            const [bw, bh] = [hi![0] - lo![0], hi![1] - lo![1]];
+            const [w, h] = own % 180 ? [bh, bw] : [bw, bh];
+            const points: Point[] = [[centre[0] - w / 2, centre[1] - h / 2], [centre[0] + w / 2, centre[1] + h / 2]];
+            leaders = leaders.map((l) => l.map(spin));
+            return { points, centre, rotation };
+          })();
+          const paged = leaders.map((l) => l.map((p) => toPage(...p)));
           // Bluebeam writes /RD's second and fourth insets the other way up from the PDF
           // specification's wording (bottom, then top); its leader ends at the box, so the reading
           // that puts the box beside the leader's end is the one meant.
-          if (rd.length === 4 && Math.abs(rd[1]! - rd[3]!) > 0.5) {
+          if (!spun && rd.length === 4 && Math.abs(rd[1]! - rd[3]!) > 0.5) {
             const flipped = innerBox([rd[0]!, rd[3]!, rd[2]!, rd[1]!]);
-            const end = cl[cl.length - 1]!;
+            const end = paged[0]![paged[0]!.length - 1]!;
             // The leader ends on the box's edge (the turned box's, when turned): the reading it lies nearer
             // to is the one meant (a tie, as when the end sits inside both, goes to Bluebeam's own way up).
             const gap = (b: Point[]) => {
@@ -915,23 +964,26 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
           // A callout without a border still draws its leader (Bluebeam: at one point); its box keeps its fill.
           // A turned callout's points are kept in its box's own frame: the box before the turn about
           // its middle, and the leader turned back with it (so its tip stays where Revu drew it).
-          const turned = turnedCallout(box);
-          const lead = turned ? cl.map((p) => rotatePoint(p, turned.centre, -turned.rotation)) : cl;
+          const turned = spun ?? turnedCallout(box);
           if (turned) box = turned.points;
           // A three-point leader (tip, knee, end): the model lands its last stretch square on the box
           // edge the end touches, so level the knee with the end to keep the end where it was drawn.
-          let knee = lead[1]!;
-          if (lead.length >= 3) {
-            const end = lead[lead.length - 1]!;
-            const [lo, hi] = [box[0]!, box[1]!];
-            const eps = 0.5;
-            const inY = end[1] >= lo[1] - eps && end[1] <= hi[1] + eps;
-            const inX = end[0] >= lo[0] - eps && end[0] <= hi[0] + eps;
-            if (inY && (Math.abs(end[0] - lo[0]) <= eps || Math.abs(end[0] - hi[0]) <= eps)) knee = [knee[0], end[1]];
-            else if (inX && (Math.abs(end[1] - lo[1]) <= eps || Math.abs(end[1] - hi[1]) <= eps)) knee = [end[0], knee[1]];
-          }
+          const [first, ...others] = paged.map((path): [Point, Point] => {
+            const lead = turned ? path.map((p) => rotatePoint(p, turned.centre, -turned.rotation)) : path;
+            let knee = lead[1]!;
+            if (lead.length >= 3) {
+              const end = lead[lead.length - 1]!;
+              const [lo, hi] = [box[0]!, box[1]!];
+              const eps = 0.5;
+              const inY = end[1] >= lo[1] - eps && end[1] <= hi[1] + eps;
+              const inX = end[0] >= lo[0] - eps && end[0] <= hi[0] + eps;
+              if (inY && (Math.abs(end[0] - lo[0]) <= eps || Math.abs(end[0] - hi[0]) <= eps)) knee = [knee[0], end[1]];
+              else if (inX && (Math.abs(end[1] - lo[1]) <= eps || Math.abs(end[1] - hi[1]) <= eps)) knee = [end[0], knee[1]];
+            }
+            return [lead[0]!, knee];
+          });
           const leader = width > 0 ? {} : { width: 1, ...(color ? { borderless: true } : { noBox: true }) };
-          return [{ type: 'callout', points: [lead[0]!, knee, box[0]!, box[1]!], filled: true, style: { ...style, ...leader, startCap: ending, endCap: 'none' }, ...(turned ? { extra: { rotation: turned.rotation } } : {}) }];
+          return [{ type: 'callout', points: [...first!, box[0]!, box[1]!, ...others.flat()], filled: true, style: { ...style, ...leader, startCap: ending, endCap: 'none' }, ...(turned?.rotation ? { extra: { rotation: turned.rotation } } : {}) }];
         }
       }
       if (intent === 'FreeTextTypeWriter') {

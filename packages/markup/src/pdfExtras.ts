@@ -42,8 +42,10 @@ export async function readPdfExtras(bytes: ArrayBuffer | Uint8Array): Promise<Pd
       let a = dictValue(entry);
       // A turned text box (Bluebeam /Rotation): its /Rect is the turned bounds, the unturned box is its appearance's /BBox.
       if (a && a.Rotation !== undefined && entry) {
-        const box = apBBox(ctx, entry);
+        const box = apNumbers(ctx, entry, 'BBox', 4);
         if (box) a = { ...a, APBBox: box };
+        const matrix = apNumbers(ctx, entry, 'Matrix', 6);
+        if (matrix) a = { ...a, APMatrix: matrix };
       }
       if (a && entry && /Dimension$|SketchToScale$|^PolyLineAngle$|^PolygonVolume$|^PolygonRadius$/.test(nameOf(a.IT) ?? '')) {
         helvetica ??= await doc.embedFont(StandardFonts.Helvetica);
@@ -169,8 +171,8 @@ function apDraw(ctx: PDFDocument['context'], entry: PDFObject, font: PDFFont): P
   }
 }
 
-/** The /BBox of an annotation's normal appearance stream, or null. */
-function apBBox(ctx: PDFDocument['context'], entry: PDFObject): number[] | null {
+/** A list of `length` numbers (/BBox, /Matrix) of an annotation's normal appearance stream, or null. */
+function apNumbers(ctx: PDFDocument['context'], entry: PDFObject, key: string, length: number): number[] | null {
   try {
     const annot = entry instanceof PDFRef ? ctx.lookup(entry) : entry;
     if (!(annot instanceof PDFDict)) return null;
@@ -178,10 +180,10 @@ function apBBox(ctx: PDFDocument['context'], entry: PDFObject): number[] | null 
     if (!(ap instanceof PDFDict)) return null;
     const n = ap.lookup(PDFName.of('N'));
     const d = n instanceof PDFRawStream ? n.dict : null;
-    const bb = d?.lookup(PDFName.of('BBox'));
+    const bb = d?.lookup(PDFName.of(key));
     if (!(bb instanceof PDFArray)) return null;
     const v = bb.asArray().map((x) => (ctx.lookup(x) instanceof PDFNumber ? (ctx.lookup(x) as PDFNumber).asNumber() : NaN));
-    return v.length === 4 && v.every(Number.isFinite) ? v : null;
+    return v.length === length && v.every(Number.isFinite) ? v : null;
   } catch {
     return null;
   }
