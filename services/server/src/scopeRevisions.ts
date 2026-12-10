@@ -47,7 +47,7 @@ export interface ScopeRevisionError {
 const NOT_FOUND: ScopeRevisionError = { ok: false, status: 404, code: 'not_found' };
 
 interface Reader {
-  scope: { id: string; kind: 'review' | 'session'; open: boolean; documentSetId: string | null };
+  scope: { id: string; kind: 'review' | 'session'; open: boolean; documentSetId: string | null; createdAt: number };
   manages: boolean;
 }
 
@@ -57,7 +57,7 @@ async function scopeReader(db: Transaction<Database>, projectId: string, scopeId
   if (!caller) return null;
   const scope = await db
     .selectFrom('scopes')
-    .select(['id', 'kind', 'session_state', 'document_set_id'])
+    .select(['id', 'kind', 'session_state', 'document_set_id', 'created_at'])
     .where('id', '=', scopeId)
     .where('project_id', '=', projectId)
     .executeTakeFirst();
@@ -75,6 +75,7 @@ async function scopeReader(db: Transaction<Database>, projectId: string, scopeId
       kind: scope.kind,
       open: scope.session_state === null || scope.session_state === 'open',
       documentSetId: scope.document_set_id,
+      createdAt: scope.created_at.getTime(),
     },
     manages,
   };
@@ -157,7 +158,7 @@ export async function readScopeRevisions(
           kind: reader.scope.kind,
           canAdd: reader.manages && reader.scope.open,
           documents: documents.map((d) => {
-            const found = scopeDocumentRevisions(revisions.get(d.id) ?? [], named);
+            const found = scopeDocumentRevisions(revisions.get(d.id) ?? [], named, reader.scope.createdAt);
             return {
               ...d,
               included: found.included.map(short),
@@ -205,7 +206,7 @@ export async function addScopeRevision(
       if (!found) return { ok: false, status: 404, code: 'revision_not_found' };
 
       const revisions = (await candidateRevisions(trx, [found.document_id])).get(found.document_id) ?? [];
-      const plan = planAddRevision(revisions, await namedRevisions(trx, scopeId), revisionId);
+      const plan = planAddRevision(revisions, await namedRevisions(trx, scopeId), reader.scope.createdAt, revisionId);
       if (plan.kind === 'already_included') return { ok: true, added: false };
       if (plan.kind === 'refused') return { ok: false, status: 409, code: plan.code };
 

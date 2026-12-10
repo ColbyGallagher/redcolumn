@@ -385,15 +385,13 @@ describe('adding a newer revision to a review or session (Postgres 17)', { skip:
     assert.deepEqual(await named(fixture.scopeId), []);
     assert.deepEqual(await additions(fixture.projectId), []);
 
-    // Cara reads her own session. Adding to the first one leaves hers as it was.
+    // Cara reads her own session, which was made after the second revision was read, so it starts on
+    // that one. Adding to the first session writes nothing to hers.
     assert.deepEqual(await answer(ada, 'POST', path, second), [201, { added: true }]);
     assert.deepEqual(listed(await view(cara, fixture, otherScope), fixture.documentId), {
-      included: [fixture.revisionId],
+      included: [second],
       // The failed one is not offered.
-      newer: [
-        [second, null],
-        [processing, 'revision_not_ready'],
-      ],
+      newer: [[processing, 'revision_not_ready']],
     });
     assert.deepEqual(await named(otherScope), []);
   });

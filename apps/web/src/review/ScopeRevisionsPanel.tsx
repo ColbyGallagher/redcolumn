@@ -2,7 +2,7 @@ import { msg } from '@nb/i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ServerClientError } from '../connect/client';
 import type { FetchLike } from './documentsApi';
-import { addScopeRevision, awaitsProcessing, getScopeRevisions, newerRevisions, type NewerRevision, type ScopeRevisionsView } from './scopeRevisions';
+import { addScopeRevision, getScopeRevisions, newerRevisions, pollDelayMs, type NewerRevision, type ScopeRevisionsView } from './scopeRevisions';
 import './review.css';
 
 export interface ScopeRevisionsPanelProps {
@@ -17,8 +17,7 @@ export interface ScopeRevisionsPanelProps {
   changes: string;
 }
 
-/** How often the list is read again while the server is still reading a PDF. */
-const PROCESSING_POLL_MS = 1500;
+const sessionNotOpen = () => msg('This session is locked or closed, so no revision can be added.');
 
 function describeError(err: unknown): string {
   if (err instanceof ServerClientError) {
@@ -28,7 +27,7 @@ function describeError(err: unknown): string {
       case 'forbidden':
         return msg('Only a project admin can add a revision.');
       case 'session_not_open':
-        return msg('This session is locked or closed, so no revision can be added.');
+        return sessionNotOpen();
       case 'sheets_not_confirmed':
         return msg('Confirm the sheets of this revision before adding it.');
       case 'revision_not_ready':
@@ -53,6 +52,8 @@ export function ScopeRevisionsPanel({ projectId, scopeId, open, getFetch, offlin
   const [view, setView] = useState<ScopeRevisionsView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
+  /** Reads that have failed since the last good one. */
+  const [failures, setFailures] = useState(0);
   /** The newest read asked for: an earlier one that answers late is dropped. */
   const reading = useRef(0);
   // Held in a ref: the parent's renders must not start another read.
@@ -63,10 +64,14 @@ export function ScopeRevisionsPanel({ projectId, scopeId, open, getFetch, offlin
     const read = ++reading.current;
     try {
       const next = await getScopeRevisions(projectId, scopeId, fetchRef.current());
-      if (read === reading.current) setView(next);
+      if (read !== reading.current) return;
+      setView(next);
+      setFailures(0);
     } catch (err) {
+      if (read !== reading.current) return;
       // Not theirs to see, so nothing is shown. Any other failure leaves what was read before.
-      if (read === reading.current && err instanceof ServerClientError && err.status === 404) setView(null);
+      if (err instanceof ServerClientError && err.status === 404) setView(null);
+      else setFailures((n) => n + 1);
     }
   }, [projectId, scopeId]);
 
@@ -77,11 +82,13 @@ export function ScopeRevisionsPanel({ projectId, scopeId, open, getFetch, offlin
     };
   }, [load, changes]);
 
+  // While the server is still reading a PDF. A failed read changes `failures`, which sets the next one.
   useEffect(() => {
-    if (!view || !awaitsProcessing(view)) return;
-    const timer = setTimeout(() => void load(), PROCESSING_POLL_MS);
+    const delay = pollDelayMs(view, failures);
+    if (delay === null) return;
+    const timer = setTimeout(() => void load(), delay);
     return () => clearTimeout(timer);
-  }, [view, load]);
+  }, [view, failures, load]);
 
   const add = async (revisionId: string) => {
     setAdding(revisionId);
@@ -140,6 +147,7 @@ export function ScopeRevisionsPanel({ projectId, scopeId, open, getFetch, offlin
                 {notice.revision.blocker === 'revision_not_ready' && (
                   <span className="connect-item-meta">{msg('The server is reading the PDF…')}</span>
                 )}
+                {!open && <span className="connect-item-meta">{sessionNotOpen()}</span>}
                 {!view.canAdd && open && <span className="connect-item-meta">{msg('A project admin can add it.')}</span>}
               </span>
               {view.canAdd && notice.revision.blocker === null && (

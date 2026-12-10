@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ServerClientError } from '../connect/client.ts';
-import { addScopeRevision, awaitsProcessing, newerRevisions, type ScopeRevisionsView } from './scopeRevisions.ts';
+import { addScopeRevision, awaitsProcessing, newerRevisions, pollDelayMs, type ScopeRevisionsView } from './scopeRevisions.ts';
 
 const view: ScopeRevisionsView = {
   scopeId: 's1',
@@ -44,6 +44,20 @@ test('the list is read again only while a newer revision is being processed', ()
     documents: [{ ...view.documents[0]!, newer: [{ id: 'r7', label: 'B', blocker: 'revision_not_ready' }] }],
   };
   assert.equal(awaitsProcessing(reading), true);
+});
+
+test('polling goes on after failed reads, waiting longer each time up to a limit', () => {
+  const reading: ScopeRevisionsView = {
+    ...view,
+    documents: [{ ...view.documents[0]!, newer: [{ id: 'r7', label: 'B', blocker: 'revision_not_ready' }] }],
+  };
+  // 1.5 s, doubled for each failure, never more than 30 s.
+  assert.deepEqual(
+    [0, 1, 2, 4, 5, 2000].map((failures) => pollDelayMs(reading, failures)),
+    [1500, 3000, 6000, 24_000, 30_000, 30_000],
+  );
+  assert.equal(pollDelayMs(view, 0), null);
+  assert.equal(pollDelayMs(null, 3), null);
 });
 
 test('adding a revision posts its id, and a refusal keeps the code the server gave', async () => {

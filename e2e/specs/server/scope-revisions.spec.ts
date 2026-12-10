@@ -1,7 +1,7 @@
 // Adding a newer revision to a review session, against a real redcolumn server. Skipped unless
 // E2E_SERVER_URL names one; server-documents.spec.ts says how to start it.
 import { randomUUID } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 
 const SERVER = process.env.E2E_SERVER_URL?.replace(/\/$/, '');
@@ -14,6 +14,17 @@ async function sheetPdf(note: string): Promise<Buffer> {
   const page = pdf.addPage([842, 595]);
   page.drawText(`SLAB PLAN  ${note}`, { x: 60, y: 520, size: 18, font });
   return Buffer.from(await pdf.save());
+}
+
+/**
+ * The panel's next read of the session's revisions. Ask before the action that causes it: until it
+ * has answered there is no notice on the page whatever the answer will be.
+ */
+const nextRevisionsRead = (page: Page) =>
+  page.waitForResponse((res) => res.request().method() === 'GET' && /\/scopes\/[^/]+\/revisions$/.test(new URL(res.url()).pathname));
+
+interface RevisionsBody {
+  documents: { included: unknown[]; newer: unknown[] }[];
 }
 
 test('a newer revision is added to a session only when someone adds it', async ({ browser }, info) => {
@@ -32,7 +43,10 @@ test('a newer revision is added to a session only when someone adds it', async (
   await page.getByRole('button', { name: 'New project' }).click();
   await page.getByLabel('Project name').fill(project);
   await page.getByRole('button', { name: 'Create project' }).click();
+  const firstRead = nextRevisionsRead(page);
   await page.locator('.server-project-row', { hasText: project }).click();
+  const empty = (await (await firstRead).json()) as RevisionsBody;
+  expect(empty.documents.flatMap((d) => d.newer)).toEqual([]);
 
   const documents = page.getByRole('region', { name: /^Documents in / });
   await page.getByTestId('add-pdf-input').setInputFiles({ name: 'S-601 slab.pdf', mimeType: 'application/pdf', buffer: await sheetPdf('First issue') });
@@ -60,7 +74,11 @@ test('a newer revision is added to a session only when someone adds it', async (
   await page.screenshot({ path: info.outputPath('newer-revision-added.png'), fullPage: true });
   // Still gone when the page is read afresh.
   await page.reload();
+  const freshRead = nextRevisionsRead(page);
   await page.locator('.server-project-row', { hasText: project }).click();
+  const fresh = (await (await freshRead).json()) as RevisionsBody;
+  // One document, with both revisions included and none left over.
+  expect(fresh.documents.map((d) => [d.included.length, d.newer.length])).toEqual([[2, 0]]);
   await expect(documents.getByRole('button', { name: 'Open' })).toHaveCount(2);
   await expect(newer).toHaveCount(0);
 

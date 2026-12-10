@@ -42,6 +42,18 @@ export function newerRevisions(view: ScopeRevisionsView): NewerRevision[] {
 export const awaitsProcessing = (view: ScopeRevisionsView): boolean =>
   view.documents.some((d) => d.newer.some((r) => r.blocker === 'revision_not_ready'));
 
+const POLL_MS = 1500;
+const MAX_POLL_MS = 30_000;
+
+/**
+ * How long to wait before reading the list again, or null when there is nothing to wait for. Each
+ * read that has failed since the last good one doubles the wait, up to a limit.
+ */
+export function pollDelayMs(view: ScopeRevisionsView | null, failures: number): number | null {
+  if (!view || !awaitsProcessing(view)) return null;
+  return Math.min(POLL_MS * 2 ** failures, MAX_POLL_MS);
+}
+
 const path = (projectId: string, scopeId: string) =>
   `/api/projects/${encodeURIComponent(projectId)}/scopes/${encodeURIComponent(scopeId)}/revisions`;
 
