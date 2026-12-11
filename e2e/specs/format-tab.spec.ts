@@ -149,6 +149,49 @@ test.describe('markup format tab follows the selection', () => {
     await expect(ribbon(app).getByLabel('Subject', { exact: true })).toBeVisible();
     await expect(field).toHaveCount(0);
   });
+
+  test('polylength Height in Markup Format sets depth while drawing and on selected polylengths', async ({ app }) => {
+    const field = ribbon(app).getByRole('textbox', { name: 'Height', exact: true });
+    const depths = (ids: string[]) =>
+      app.page.evaluate((ids) => {
+        const store = window.__nb.tools.store as unknown as { get(id: string): { depth?: number } };
+        return ids.map((id) => Math.round((store.get(id).depth ?? 0) * 1e4) / 1e4);
+      }, ids);
+
+    await app.tool('polylength');
+    await expect(field).toBeVisible();
+    await field.fill(`9'-0"`);
+    await field.press('Enter');
+    await expect(field).toHaveValue(`9'-0"`);
+
+    await app.clicks([[r.x, r.y], [r.x + 80, r.y], [r.x + 80, r.y + 40]], 'enter');
+    const first = (await app.markups()).at(-1)!;
+    await app.clicks([[r.x, r.y + 80], [r.x + 80, r.y + 80], [r.x + 80, r.y + 120]], 'enter');
+    const second = (await app.markups()).at(-1)!;
+    await app.tool('select');
+    const ids = [first.id, second.id];
+    await expect.poll(() => depths(ids)).toEqual([2.7432, 2.7432]);
+
+    await select(app, [first.id]);
+    await expect(field).toHaveValue(`9'-0"`);
+    await field.fill(`10'-0"`);
+    await field.press('Enter');
+    await expect.poll(() => depths(ids)).toEqual([3.048, 2.7432]);
+
+    await select(app, ids);
+    await expect(field).toHaveValue('');
+    await expect(field).toHaveAttribute('placeholder', 'Mixed');
+    await field.focus();
+    await field.blur();
+    expect(await depths(ids)).toEqual([3.048, 2.7432]);
+
+    await field.fill('8');
+    await field.press('Enter');
+    await expect.poll(() => depths(ids)).toEqual([2.4384, 2.4384]);
+    await expect(field).toHaveValue(`8'-0"`);
+    await app.cmd('edit.undo');
+    await expect.poll(() => depths(ids)).toEqual([3.048, 2.7432]);
+  });
 });
 
 // The Units & Scale group sits in the Markup Format tab while measuring: the units (Preferences ›

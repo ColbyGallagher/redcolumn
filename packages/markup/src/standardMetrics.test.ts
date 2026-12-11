@@ -93,3 +93,39 @@ test('a box sized as Revu sizes one keeps its words on one line, and one a hundr
   assert.deepEqual(drawnLines(revu(7.775879)), ['UC']);
   assert.deepEqual(drawnLines(revu(7.765879)), ['U', 'C']);
 });
+
+/** Each piece the screen draws, with its left edge. */
+function drawnRuns(m: Markup): [string, number][] {
+  const out: [string, number][] = [];
+  const target: Record<string | symbol, unknown> = {};
+  const ctx = new Proxy(target, {
+    get(t, key) {
+      if (key in t) return t[key];
+      // A stand-in far from every standard width, so a run measured by it shows.
+      if (key === 'measureText') return (s: string) => ({ width: [...s].length * 100 });
+      if (key === 'fillText') return (text: string, x: number) => out.push([text, Math.round(x * 100) / 100]);
+      return () => undefined;
+    },
+    set(t, key, value) {
+      t[key] = value;
+      return true;
+    },
+  }) as unknown as CanvasRenderingContext2D;
+  drawMarkup(ctx, m);
+  return out;
+}
+
+test('a part in another size or font is wrapped and placed by its own standard widths', () => {
+  const run = (w: number, style: { size?: number; font?: string }): Markup => ({
+    ...box('UC UC', w, { fontSize: 10, textMargin: 1 }),
+    spans: [{ start: 3, end: 5, style }],
+  });
+  // The box starts at x 20 with a 1 pt inset. Helvetica at 10 pt: "UC" 14.44, space 2.78.
+  // At 20 pt the second "UC" is 28.88, so the line is 46.10 and needs a box of 48.10.
+  assert.deepEqual(drawnRuns(run(48.2, { size: 20 })), [['UC ', 21], ['UC', 38.22]]);
+  // One point narrower it wraps (at the box's own 10 pt it would still be only 31.66).
+  assert.deepEqual(drawnRuns(run(47, { size: 20 })).map(([t, x]) => [t.trim(), x]), [['UC', 21], ['UC', 21]]);
+  // In Courier the second "UC" is 12 wide: 29.22 in all, where Helvetica would make it 31.66.
+  assert.deepEqual(drawnRuns(run(31.5, { font: 'mono' })), [['UC ', 21], ['UC', 38.22]]);
+  assert.equal(drawnRuns(run(31, { font: 'mono' })).length, 2);
+});

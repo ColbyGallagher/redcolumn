@@ -237,7 +237,7 @@ export function freeTextStyle(ds: string | null | undefined, rc: string | null |
  * its first name. The three standard families (and generic names) read as keywords; any other name
  * is kept as an installed font's name.
  */
-function fontFamilyOf(list: string): FontFamily {
+export function fontFamilyOf(list: string): FontFamily {
   const first = trimQuotesAndSpace(firstFontName(list.slice(0, MAX_FONT_STRING)));
   if (/^(sans-serif|serif|monospace|system-ui)$/i.test(first)) return first.toLowerCase() === 'serif' ? 'serif' : first.toLowerCase() === 'monospace' ? 'mono' : 'sans';
   return familyFromPdfName(first);
@@ -324,7 +324,7 @@ const UNIT_NAMES: Record<string, LengthUnit> = {
   miles: 'mi',
 };
 
-function unitOf(u: string | null): LengthUnit | null {
+export function unitOf(u: string | null): LengthUnit | null {
   if (!u) return null;
   return UNIT_NAMES[u.trim().toLowerCase().replace(/\.$/, '')] ?? null;
 }
@@ -343,12 +343,18 @@ export function scaleFromMeasure(measure: PdfDictValue | null): Scale | null {
   if (!measure) return null;
   const x = arr(measure.X).map(dict);
   const f0 = x[0];
-  const unit = unitOf(str(f0?.U));
+  const xUnit = unitOf(str(f0?.U));
   const c = num(f0?.C);
-  if (!f0 || !unit || !c || c <= 0) return null;
-  const f1 = x[1];
-  const feetInches = unit === 'ft' && unitOf(str(f1?.U)) === 'in';
-  const d = num(feetInches ? f1?.D : f0.D) ?? 100;
+  if (!f0 || !xUnit || !c || c <= 0) return null;
+  // /D says how distances are shown, which can be another unit than /X's (feet and inches on a scale
+  // in millimetres).
+  const distance = arr(measure.D).map(dict);
+  const shownIn = unitOf(str(distance[0]?.U));
+  const [first, second] = shownIn && shownIn !== xUnit ? distance : x;
+  const unit = shownIn ?? xUnit;
+  const fractions = unit === 'in' && first !== f0 && nameOf(first?.F) === 'F';
+  const feetInches = fractions || (unit === 'ft' && unitOf(str(second?.U)) === 'in');
+  const d = num(feetInches && !fractions ? second?.D : first?.D) ?? 100;
   const precision = feetInches ? d : Math.max(0, Math.min(6, Math.round(Math.log10(d))));
   const r = (str(measure.R) ?? '').trim();
   // "1 mm = 20 mm" is a plain ratio: show it the usual way.
@@ -362,7 +368,7 @@ export function scaleFromMeasure(measure: PdfDictValue | null): Scale | null {
   const fy = dict(arr(measure.Y)[0]);
   const yUnit = unitOf(str(fy?.U));
   const yc = num(fy?.C);
-  const xMetersPerPoint = c * METERS_PER_UNIT[unit];
+  const xMetersPerPoint = c * METERS_PER_UNIT[xUnit];
   const yMetersPerPoint = fy && yUnit && yc && yc > 0 ? yc * METERS_PER_UNIT[yUnit] : null;
   return {
     metersPerPoint: xMetersPerPoint,
