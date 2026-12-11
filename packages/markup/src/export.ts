@@ -1640,6 +1640,9 @@ function writeOutline(doc: PDFDocument, pages: PDFPage[], bookmarks: readonly Bo
         const dest = destArray(pages, b.pageIndex, b.rect, b.zoom);
         if (dest) dict.Dest = doc.context.obj(dest);
       }
+      // Text colour and style (PDF 32000 12.3.3): /C in DeviceRGB, /F bit 1 italic, bit 2 bold.
+      if (b.color) dict.C = doc.context.obj(rgb(b.color));
+      if (b.bold || b.italic) dict.F = PDFNumber.of((b.italic ? 1 : 0) | (b.bold ? 2 : 0));
       if (i > 0) dict.Prev = refs[i - 1]!;
       if (i < items.length - 1) dict.Next = refs[i + 1]!;
       if (kids.refs.length) {

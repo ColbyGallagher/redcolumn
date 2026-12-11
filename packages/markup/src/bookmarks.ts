@@ -23,7 +23,14 @@ export interface Bookmark {
   children: Bookmark[];
   /** Instead of its page: a web page, another document, or a Place. */
   action?: Exclude<LinkAction, { kind: 'page' }>;
+  /** Text colour in the panel and in the saved PDF's outline (`#rrggbb`); unset is the default. */
+  color?: string;
+  bold?: boolean;
+  italic?: boolean;
 }
+
+/** How a bookmark's title is drawn: its colour and type style. */
+export type BookmarkStyle = Pick<Bookmark, 'color' | 'bold' | 'italic'>;
 
 /** A named view in the document that hyperlinks can jump to. */
 export interface Place {
@@ -123,6 +130,21 @@ export function removeBookmark(tree: readonly Bookmark[], id: string): Bookmark[
 
 export function updateBookmark(tree: readonly Bookmark[], id: string, patch: Partial<Omit<Bookmark, 'id' | 'children'>>): Bookmark[] {
   return tree.map((b) => (b.id === id ? { ...b, ...patch } : { ...b, children: updateBookmark(b.children, id, patch) }));
+}
+
+/**
+ * Sets a bookmark's colour, bold or italic; a key set to undefined (or false) goes back to the
+ * default, and the key is dropped rather than stored empty.
+ */
+export function styleBookmark(tree: readonly Bookmark[], id: string, style: BookmarkStyle): Bookmark[] {
+  return tree.map((b) => {
+    if (b.id !== id) return { ...b, children: styleBookmark(b.children, id, style) };
+    const next: Bookmark = { ...b, ...style };
+    if (!next.color) delete next.color;
+    if (!next.bold) delete next.bold;
+    if (!next.italic) delete next.italic;
+    return next;
+  });
 }
 
 /** Moves a bookmark up or down among its siblings. */
