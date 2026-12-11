@@ -33,6 +33,21 @@ export interface ShapePart {
   art?: LineArt;
 }
 
+/**
+ * How Revu ends and joins a markup's lines: ends cut off flat and corners run out to a point, except
+ * that freehand ink and squiggles are rounded and a cloud's arcs meet roundly.
+ */
+export function strokeEnds(type: Markup['type']): { cap: 'butt' | 'round'; join: 'miter' | 'round' } {
+  if (type === 'pen' || type === 'highlighter' || type === 'squiggly') return { cap: 'round', join: 'round' };
+  return { cap: 'butt', join: type === 'cloud' || type === 'polygonCloud' ? 'round' : 'miter' };
+}
+
+/** Whether a preset line style has dots: zero-length dashes, which only round line ends show. */
+export function hasDots({ dashArray, dash }: Markup['style']): boolean {
+  if (dashArray) return dashArray.some((length, i) => i % 2 === 0 && length === 0);
+  return dash === 'dotted' || dash === 'dashDot' || dash === 'dashDotDot';
+}
+
 /** Cubic Bézier constant for approximating a quarter circle. */
 const KAPPA = 0.5522847498;
 
@@ -511,53 +526,50 @@ function moveToward(p: Point, target: Point, dist: number) {
 }
 
 /**
- * One line ending at `tip`, pointing along unit vector `u`, `size` points long. `trim` is how far
- * the line itself stops short of the tip so it does not poke through the ending.
+ * One line ending at `tip`, pointing along unit vector `u`, in Revu's proportions for `size` (the
+ * length of an arrowhead's sides, which are 30° off the line). `trim` is how far the line itself
+ * stops short of the tip so it does not show inside a hollow ending.
  */
 function lineEnding(kind: LineEnding, tip: Point, [ux, uy]: [number, number], size: number, color: string): { parts: ShapePart[]; trim: number } {
   const at = (along: number, across: number): Point => [tip[0] + ux * along - uy * across, tip[1] + uy * along + ux * across];
   const shape = (pts: Point[], filled: boolean): ShapePart => ({ path: [...polyline(pts), ['Z']], stroke: true, fill: filled ? color : null, decoration: true });
-  const half = size * 0.45;
+  const back = size * Math.cos(Math.PI / 6);
+  const half = size / 2;
+  // How far a circle, square, diamond or butt reaches from the line's end.
+  const r = size / 3;
   switch (kind) {
     case 'none':
       return { parts: [], trim: 0 };
     case 'openArrow':
-      return { parts: [{ path: polyline([at(-size, half), tip, at(-size, -half)]), stroke: true, fill: null, decoration: true }], trim: 0 };
+      return { parts: [{ path: polyline([at(-back, half), tip, at(-back, -half)]), stroke: true, fill: null, decoration: true }], trim: 0 };
     case 'closedArrow':
-      return { parts: [shape([tip, at(-size, half), at(-size, -half)], false)], trim: size };
+      return { parts: [shape([tip, at(-back, half), at(-back, -half)], false)], trim: back };
     case 'filledArrow':
-      // Unstroked so the point stays sharp however thick the line is.
-      return { parts: [{ ...shape([tip, at(-size, half), at(-size, -half)], true), stroke: false }], trim: size };
+      // The line runs on under it, and its outline carries the point just past the line's end.
+      return { parts: [shape([tip, at(-back, half), at(-back, -half)], true)], trim: 0 };
     // Reversed: the point stays on the line's end and the arrow opens out beyond it.
     case 'reverseOpenArrow':
-      return { parts: [{ path: polyline([at(size, half), tip, at(size, -half)]), stroke: true, fill: null, decoration: true }], trim: 0 };
+      return { parts: [{ path: polyline([at(back, half), tip, at(back, -half)]), stroke: true, fill: null, decoration: true }], trim: 0 };
     case 'reverseClosedArrow':
-      return { parts: [shape([tip, at(size, half), at(size, -half)], false)], trim: 0 };
+      return { parts: [shape([tip, at(back, half), at(back, -half)], false)], trim: 0 };
     case 'filledReverseArrow':
-      return { parts: [{ ...shape([tip, at(size, half), at(size, -half)], true), stroke: false }], trim: 0 };
+      return { parts: [shape([tip, at(back, half), at(back, -half)], true)], trim: 0 };
     case 'circle':
     case 'filledCircle': {
-      const r = size * 0.3;
       const path = ellipsePath({ x: tip[0] - r, y: tip[1] - r, w: r * 2, h: r * 2 });
       return { parts: [{ path, stroke: true, fill: kind === 'filledCircle' ? color : null, decoration: true }], trim: kind === 'circle' ? r : 0 };
     }
     case 'square':
-    case 'filledSquare': {
-      const s = size * 0.3;
-      return { parts: [shape([at(-s, -s), at(-s, s), at(s, s), at(s, -s)], kind === 'filledSquare')], trim: kind === 'square' ? s : 0 };
-    }
+    case 'filledSquare':
+      return { parts: [shape([at(-r, -r), at(-r, r), at(r, r), at(r, -r)], kind === 'filledSquare')], trim: kind === 'square' ? r : 0 };
     case 'diamond':
-    case 'filledDiamond': {
-      const s = size * 0.4;
-      return { parts: [shape([at(-s, 0), at(0, s), at(s, 0), at(0, -s)], kind === 'filledDiamond')], trim: kind === 'diamond' ? s : 0 };
-    }
+    case 'filledDiamond':
+      return { parts: [shape([at(-r, 0), at(0, r), at(r, 0), at(0, -r)], kind === 'filledDiamond')], trim: kind === 'diamond' ? r : 0 };
     case 'tick':
-      return { parts: [{ path: polyline([at(0, -size / 2), at(0, size / 2)]), stroke: true, fill: null, decoration: true }], trim: 0 };
-    case 'slash': {
-      const k = size / 2 / Math.SQRT2;
-      // Leaning like "/" on a line running right.
-      return { parts: [{ path: polyline([at(-k, k), at(k, -k)]), stroke: true, fill: null, decoration: true }], trim: 0 };
-    }
+      return { parts: [{ path: polyline([at(0, -r), at(0, r)]), stroke: true, fill: null, decoration: true }], trim: 0 };
+    case 'slash':
+      // At 45°, leaning like "/" on a line running right.
+      return { parts: [{ path: polyline([at(-half, half), at(half, -half)]), stroke: true, fill: null, decoration: true }], trim: 0 };
   }
 }
 

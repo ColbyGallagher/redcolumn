@@ -111,6 +111,8 @@ export interface LineArt {
   stroke: PathCmd[];
   fill: PathCmd[];
   texts: ArtText[];
+  /** Some strokes are zero-length dashes, which only round line ends show. */
+  dots?: boolean;
 }
 
 /** How wide text is, in points, for the layout to leave room for it. */
@@ -216,6 +218,7 @@ export function lineArt(path: PathCmd[], style: CustomLine, width: number, measu
         for (const c of line.parts) {
           if (s >= run.length - 1e-6) break;
           if (c.kind === 'dash') {
+            if (!c.width) art.dots = true;
             const end = Math.min(s + c.width * k, run.length);
             art.stroke.push(...polyline(slice(run, s, end, offset)));
             s = end;

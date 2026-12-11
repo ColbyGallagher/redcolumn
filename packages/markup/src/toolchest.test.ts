@@ -85,8 +85,9 @@ ${item('AQQEDGQEWPZTPYWL', 'Bluebeam.PDF.Annotations.AnnotationFreeText', '<</DS
   assert.equal(bubble!.mode, 'copy');
   assert.equal(cloudPlus!.mode, undefined);
   const [circle, number] = bubble!.template!;
-  // The circle is inset by its /RD; the number's box is centred in it, where Revu's <X>/<Y> put it.
-  assert.deepEqual(circle!.points, [[1, 1], [37, 37]]);
+  // The circle's line is inset by its /RD and half its width (2); the number's box is centred in it,
+  // where Revu's <X>/<Y> put it.
+  assert.deepEqual(circle!.points, [[2, 2], [36, 36]]);
   assert.deepEqual(number!.points, [[1, 2], [37, 36]]);
   assert.deepEqual([number!.type, number!.text, number!.style.textAlign, number!.style.verticalAlign, number!.style.noBox], ['text', '1', 'center', 'middle', true]);
   assert.ok(circle!.groupId && circle!.groupId === number!.groupId);
@@ -109,10 +110,10 @@ ${tool('AnnotationFreeText', '<</DA(1 0 0 rg /Helv 15 Tf)/Subj(Text Box)/Subtype
   const set = await parse(xml, defaults, 'T', dropped);
   assert.deepEqual(dropped, []);
   const [blocking, section] = set.items;
-  // A box with an X: the lines run corner to corner of the box's inner edge.
+  // A box with an X: the lines run corner to corner of the box's outer edge, its own line half its width inside.
   assert.deepEqual(blocking!.template!.map((m) => m.type), ['rect', 'line', 'line']);
   const [box, a, b] = blocking!.template!;
-  assert.deepEqual(box!.points, [[6.5, 6.5], [60.5, 114.5]]);
+  assert.deepEqual(box!.points, [[7.5, 7.5], [59.5, 113.5]]);
   assert.deepEqual(a!.points, [[6.5, 6.5], [60.5, 114.5]]);
   assert.deepEqual(b!.points, [[6.5, 114.5], [60.5, 6.5]]);
   assert.equal(a!.style.width, 2);
@@ -216,8 +217,8 @@ test('a group box keeps /RD as left, top, right, bottom; a sequence numbers only
   const xml = `<BluebeamRevuToolSet Version="1"><Title>T</Title><ToolChestItem Version="1"><Name>QRGOYETREOFCJYJO</Name><Type>Bluebeam.PDF.Annotations.AnnotationSquare</Type><Raw>${hexZ('<</RD[0 6 0 1]/Subtype/Square/Rect[0 0 40 40]>>')}</Raw>${child('AnnotationFreeText', '<</Subtype/FreeText/Rect[0 0 20 10]/Contents(1)>>', 0, -30)}${child('AnnotationFreeText', '<</Subtype/FreeText/Rect[0 0 20 10]/Contents(A101)>>', 0, -5)}<X>0</X><Y>0</Y><Sequence><Enabled>True</Enabled><Start>7</Start><Increment>1</Increment></Sequence></ToolChestItem></BluebeamRevuToolSet>`;
   const [tool] = (await parseBtx(xml)).items;
   const [box, num, title] = tool!.template!;
-  // Top inset 6, bottom 1, in page space (y down) where the box's top is y 0.
-  assert.deepEqual(box!.points, [[0, 6], [40, 39]]);
+  // Top inset 6, bottom 1, in page space (y down) where the box's top is y 0, and half the 1 pt line.
+  assert.deepEqual(box!.points, [[0.5, 6.5], [39.5, 38.5]]);
   assert.deepEqual([num!.text, title!.text], ['7', 'A101']);
 });
 
