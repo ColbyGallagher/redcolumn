@@ -13,6 +13,7 @@ import {
   outdentBookmark,
   removeBookmark,
   shiftBookmark,
+  styleBookmark,
   updateBookmark,
   type Bookmark,
   type BookmarkTemplate,
@@ -21,7 +22,9 @@ import {
 } from '@nb/markup';
 import { importRevuFiles } from '../toolchest/revuLibraries';
 import { useWorkspace } from '../workspace/profiles';
+import { ColorMenu } from './ColorMenu';
 import { InlineName } from './InlineName';
+import { STYLE_ICONS } from './toolIcons';
 
 export interface ViewTarget {
   pageIndex: number;
@@ -146,6 +149,35 @@ export function BookmarksPanel({ bookmarks, places, pageCount, currentPage, page
               🔗
             </button>
           )}
+          <ColorMenu
+            label={msg('Bookmark text color')}
+            short={msg('Color')}
+            icon={STYLE_ICONS.line}
+            value={sel?.color ?? null}
+            noneLabel={msg('Default color')}
+            disabled={!sel}
+            onChange={(color) => onBookmarks(styleBookmark(bookmarks, sel!.id, { color: color ?? undefined }))}
+          />
+          <button
+            className={`btn small${sel?.bold ? ' active' : ''}`}
+            title={msg('Bold')}
+            aria-label={msg('Bold')}
+            aria-pressed={!!sel?.bold}
+            disabled={!sel}
+            onClick={() => onBookmarks(styleBookmark(bookmarks, sel!.id, { bold: !sel!.bold }))}
+          >
+            <b>{msg('B')}</b>
+          </button>
+          <button
+            className={`btn small${sel?.italic ? ' active' : ''}`}
+            title={msg('Italic')}
+            aria-label={msg('Italic')}
+            aria-pressed={!!sel?.italic}
+            disabled={!sel}
+            onClick={() => onBookmarks(styleBookmark(bookmarks, sel!.id, { italic: !sel!.italic }))}
+          >
+            <i>{msg('I')}</i>
+          </button>
           <button className="btn small" title={msg('Move up')} disabled={!pos || pos.index === 0} onClick={() => onBookmarks(shiftBookmark(bookmarks, sel!.id, -1))}>
             ↑
           </button>
@@ -293,7 +325,9 @@ export function BookmarksPanel({ bookmarks, places, pageCount, currentPage, page
                   }}
                   onDoubleClick={() => editable && setRenaming(b.id)}
                 >
-                  <span className="name">{b.title || msg('(untitled)')}</span>
+                  <span className="name" style={{ color: b.color, fontWeight: b.bold ? 700 : undefined, fontStyle: b.italic ? 'italic' : undefined }}>
+                    {b.title || msg('(untitled)')}
+                  </span>
                 </button>
               )}
             </li>
