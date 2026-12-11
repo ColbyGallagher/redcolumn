@@ -1,10 +1,11 @@
 // Reads the mixed formatting of a FreeText annotation's /RC (rich text) into the plain text and
 // the styled parts our text markups keep. Only what the model has is read: bold, italic,
-// underline, strikethrough and colour, from `<span style>` and the `<b>` `<i>` `<u>` `<s>` tags.
+// underline, strikethrough, colour, size and font, from `<span style>` and the `<b>` `<i>` `<u>` `<s>`
+// tags (a paragraph's `<p style>` gives its size and font only).
 
-import { cssColor } from './bluebeam';
+import { cssColor, fontFamilyOf } from './bluebeam';
 import { unescapeXml } from './xml';
-import { normalizeSpans, type SpanStyle, type TextSpan } from './textSpans';
+import { normalizeSpans, type BaseTextStyle, type SpanStyle, type TextSpan } from './textSpans';
 
 /** What a CSS declaration list (`font-weight:bold; color:#FF0000`) says about the styles we keep. */
 function cssSpanStyle(css: string): SpanStyle {
@@ -24,6 +25,12 @@ function cssSpanStyle(css: string): SpanStyle {
         if (/underline/.test(value)) out.underline = true;
         if (/line-through/.test(value)) out.strikethrough = true;
       }
+    } else if (key === 'font-size') {
+      const pt = /^(\d+(?:\.\d+)?)\s*(?:pt)?$/.exec(value)?.[1];
+      if (pt) out.size = Number(pt);
+    } else if (key === 'font-family') {
+      // Names keep their case.
+      out.font = fontFamilyOf(decl.slice(i + 1).trim());
     } else if (key === 'color') {
       const c = cssColor(value);
       if (c) out.color = c;
@@ -45,7 +52,12 @@ export function parseRichText(rc: string): { text: string; spans: TextSpan[] } |
   let inBody = false;
   let paragraphs = 0;
   let inParagraph = false;
-  const current = (): SpanStyle => Object.assign({}, ...stack.map((s) => s.style)) as SpanStyle;
+  let paragraph: SpanStyle = {};
+  const current = (): SpanStyle => Object.assign({}, paragraph, ...stack.map((s) => s.style)) as SpanStyle;
+  const styleAttribute = (piece: string): SpanStyle => {
+    const css = /style\s*=\s*"([^"]*)"|style\s*=\s*'([^']*)'/i.exec(piece);
+    return cssSpanStyle(unescapeXml(css?.[1] ?? css?.[2] ?? ''));
+  };
   const newParagraph = () => {
     if (paragraphs > 0) text += '\n';
     paragraphs++;
@@ -77,10 +89,13 @@ export function parseRichText(rc: string): { text: string; spans: TextSpan[] } |
     }
     if (!inBody) continue;
     if (tag === 'p') {
+      paragraph = {};
       if (closing) inParagraph = false;
       else {
         newParagraph();
         inParagraph = !selfClosing;
+        const { size, font } = styleAttribute(piece);
+        if (!selfClosing) paragraph = { ...(size ? { size } : {}), ...(font ? { font } : {}) };
       }
     } else if (tag === 'br') {
       text += '\n';
@@ -88,8 +103,7 @@ export function parseRichText(rc: string): { text: string; spans: TextSpan[] } |
       const at = stack.map((s) => s.tag).lastIndexOf(tag);
       if (at >= 0) stack.splice(at);
     } else if (!selfClosing && ['span', 'b', 'strong', 'i', 'em', 'u', 's', 'strike', 'del'].includes(tag)) {
-      const css = /style\s*=\s*"([^"]*)"|style\s*=\s*'([^']*)'/i.exec(piece);
-      const own = tag === 'span' ? cssSpanStyle(unescapeXml(css?.[1] ?? css?.[2] ?? '')) : tag === 'b' || tag === 'strong' ? { bold: true } : tag === 'i' || tag === 'em' ? { italic: true } : tag === 'u' ? { underline: true } : { strikethrough: true };
+      const own = tag === 'span' ? styleAttribute(piece) : tag === 'b' || tag === 'strong' ? { bold: true } : tag === 'i' || tag === 'em' ? { italic: true } : tag === 'u' ? { underline: true } : { strikethrough: true };
       stack.push({ tag, style: own });
     }
   }
@@ -101,7 +115,7 @@ export function parseRichText(rc: string): { text: string; spans: TextSpan[] } |
  * markup or does not agree with the text (another program changed one but not the other). Styles
  * equal to the markup's own are left out.
  */
-export function spansFromRichText(rc: string | null | undefined, text: string, base: { bold?: boolean; italic?: boolean; underline?: boolean; strikethrough?: boolean; color: string }): TextSpan[] {
+export function spansFromRichText(rc: string | null | undefined, text: string, base: BaseTextStyle): TextSpan[] {
   if (!rc || !text) return [];
   let parsed: ReturnType<typeof parseRichText>;
   try {
@@ -116,6 +130,9 @@ export function spansFromRichText(rc: string | null | undefined, text: string, b
     const style: SpanStyle = { ...s.style };
     for (const f of ['bold', 'italic', 'underline', 'strikethrough'] as const) if (style[f] !== undefined && style[f] === !!base[f]) delete style[f];
     if (style.color && style.color.toLowerCase() === base.color.toLowerCase()) delete style.color;
+    // Sizes and fonts are only read against the markup's own.
+    if (style.size !== undefined && (base.size === undefined || Math.abs(style.size - base.size) < 0.05)) delete style.size;
+    if (style.font !== undefined && (base.font === undefined || style.font.toLowerCase() === base.font.toLowerCase())) delete style.font;
     return { ...s, style };
   });
   return normalizeSpans(own, text.length);
