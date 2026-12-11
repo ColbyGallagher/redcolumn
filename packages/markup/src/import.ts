@@ -1,6 +1,6 @@
 import { sanitizeAiOrigin } from './aiReview';
 import { isLinkKind, type DetectedLink, type LinkKind } from '@nb/sheets';
-import { bulgeThrough, type Scale } from '@nb/measure';
+import { bulgeThrough, DEFAULT_SCALE, METERS_PER_UNIT, type Scale } from '@nb/measure';
 import { DEFAULT_STYLES, flagTip, labelPatch, isTextType, MARKUP_TYPES, rotatePoint, type Markup, type MarkupStyle, type MarkupType, type Point, type Reply } from './model';
 import { COUNT_STYLE_FROM_PDF, isCustomCount } from './countSymbol';
 import { countMarkerTurn } from './geometry';
@@ -25,6 +25,7 @@ import {
   refNum,
   statusIdOf,
   str,
+  unitOf,
   userToPage,
   type PdfDictValue,
   type PdfExtras,
@@ -32,14 +33,14 @@ import {
 } from './bluebeam';
 import { markupDigest } from './digest';
 import { readBsiLegend } from './bsiLegend';
-import { bluebeamLabelLook, savedValueText } from './measureLook';
+import { bluebeamLabelLook, ownMeasureScale, savedValueText } from './measureLook';
 import { readLineStyle } from './lineStyle';
 import { blendModeOfPdf, effectiveBlendMode, styleCapabilities, type LineDash } from './style';
 import { importHatch } from './bluebeamHatch';
 import { familyFromPdfName } from './fonts';
 import { spansFromRichText } from './richText';
 import { baseTextStyle, type TextSpan } from './textSpans';
-import type { Viewport } from './viewports';
+import { scaleOfMarkup, type Viewport } from './viewports';
 
 /** What import needs from an existing PDF annotation (matches pdf-core's PdfAnnotation). */
 export interface ImportableAnnotation {
@@ -510,6 +511,7 @@ export function importAnnotations(
         ...(textual ? { text: f.text ?? contents } : comment ? { comment } : {}),
         ...(textual && isTextType(f.type) ? richSpans(r, a, f.text ?? contents, style) : {}),
         ...(f.extra ?? {}),
+        ...(r && f.measure ? depthOf(r) : {}),
         ...(f.type === 'attachment' && a.file ? { attachment: { name: a.file.name, mime: mimeOf(a.file.name), size: a.file.data.length, data: toBase64(a.file.data) } } : {}),
         status: 'none',
         author: a.author || 'Imported',
@@ -566,9 +568,6 @@ export function importAnnotations(
   }
   // Bluebeam Spaces live on the page, not in /Annots.
   if (page) markups.push(...importSpaces(pageIndex, page, now));
-  // A markup whose text was changed elsewhere is saved afresh, so its appearance and our copy agree again.
-  for (const m of markups) if (m.pdfAnnot) m.pdfAnnot.digest = redraw.has(m) ? '' : markupDigest(m);
-
   const vp = page ? importViewports(pageIndex, page) : null;
   if (vp?.scale && page) {
     // Bluebeam shows areas and volumes in the units its measurements' own /Measure says (e.g. m²
@@ -604,6 +603,15 @@ export function importAnnotations(
     }
     vp.scale = s;
   }
+  if (page) {
+    for (const m of markups) {
+      const r = m.pdfAnnot && !m.pdfAnnot.space ? page.annots[m.pdfAnnot.index] : null;
+      const own = r && ownMeasureScale(m, r, scaleOfMarkup(m, vp?.scale ?? DEFAULT_SCALE, vp?.viewports ?? []));
+      if (own) m.measureScale = own;
+    }
+  }
+  // A markup whose text was changed elsewhere is saved afresh, so its appearance and our copy agree again.
+  for (const m of markups) if (m.pdfAnnot) m.pdfAnnot.digest = redraw.has(m) ? '' : markupDigest(m);
   return {
     markups,
     links,
@@ -612,6 +620,13 @@ export function importAnnotations(
     ...(vp?.viewports.length ? { viewports: vp.viewports } : {}),
     ...(statuses.size ? { statuses: [...statuses].map(([name, model]) => ({ name, model })) } : {}),
   };
+}
+
+/** Bluebeam's /Depth, in the unit its /DepthUnit names, as a measurement's depth in meters. */
+function depthOf(r: PdfDictValue): { depth?: number } {
+  const depth = num(r.Depth);
+  const unit = unitOf(str(dict(arr(r.DepthUnit)[0])?.U));
+  return depth && depth > 0 && unit ? { depth: depth * METERS_PER_UNIT[unit] } : {};
 }
 
 /** Adds the annotation at `index` to a count as one of its items, with what that annotation owns. */

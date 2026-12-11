@@ -95,6 +95,7 @@ import {
   dimensionLine,
   labelHandles,
   labelMoveKnob,
+  segmentCount,
   segmentLabels,
   markupSnapPoints,
   rotateHandle,
@@ -3914,7 +3915,7 @@ export class MarkupTools implements ViewerOverlay {
       }
       const segment = movable && !e.altKey && !e.shiftKey ? segmentLabels(m).findIndex(({ at }) => Math.hypot(at[0] - p[0], at[1] - p[1]) <= tol) : -1;
       if (m && segment >= 0) {
-        const own = m.style.segmentLabelShifts?.length === m.points.length - 1 ? m.style.segmentLabelShifts[segment] : null;
+        const own = m.style.segmentLabelShifts?.length === segmentCount(m) ? m.style.segmentLabelShifts[segment] : null;
         const from: [number, number] = own ? [own[0], own[1]] : [0, 0];
         this.setGesture({ kind: 'labelShift', id: m.id, segment, start: p, from, shift: from });
         return true;
@@ -6465,7 +6466,7 @@ function labelShifted(m: Markup, segment: number | undefined, shift: [number, nu
   const { labelShift: _s, segmentLabelShifts: _ss, ...rest } = m.style;
   const moved = !!(shift[0] || shift[1]);
   if (segment === undefined) return { ...rest, ...(moved ? { labelShift: shift } : {}), ...(m.style.segmentLabelShifts ? { segmentLabelShifts: m.style.segmentLabelShifts } : {}) };
-  const segments = Array.from({ length: m.points.length - 1 }, (_, i) => (i === segment ? (moved ? shift : null) : (m.style.segmentLabelShifts?.[i] ?? null)));
+  const segments = Array.from({ length: segmentCount(m) }, (_, i) => (i === segment ? (moved ? shift : null) : (m.style.segmentLabelShifts?.[i] ?? null)));
   return { ...rest, ...(m.style.labelShift ? { labelShift: m.style.labelShift } : {}), ...(segments.some(Boolean) ? { segmentLabelShifts: segments } : {}) };
 }
 

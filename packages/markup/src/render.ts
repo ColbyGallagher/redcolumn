@@ -5,7 +5,7 @@ import { layoutParagraphs } from './textLists';
 import { baseTextStyle, layoutRuns, lineSize, runsWithin, spansOf, styleRuns, type StyledMeasure } from './textSpans';
 import { markupShape, TEXT_LINE_HEIGHT, textLineHeight, textPadding, type PathCmd } from './geometry';
 import { bulgeMidpoint } from './cad';
-import { boundsOf, contentBox, dimensionLine, isImageType, isMeasureKind, isTextType, markerSize, markupBounds, markupLabel, measureProps, rotatePoint, rotationCentre, ROTATABLE, TURNED_BY_POINTS, type Markup, type Point } from './model';
+import { boundsOf, contentBox, dimensionLine, isImageType, isMeasureKind, isTextType, markerSize, markupBounds, markupLabel, measureProps, rotatePoint, rotationCentre, ROTATABLE, segmentCount, TURNED_BY_POINTS, type Markup, type Point } from './model';
 import { COUNT_SYMBOL_REF, countSymbolImageBox } from './countSymbol';
 import { TYPE_INFO } from './types';
 import { legendLayout, legendRows, legendSymbol } from './legend';
@@ -335,13 +335,18 @@ export function measurementLabel(m: Markup, scale: Scale = DEFAULT_SCALE): Measu
   return { text: value, lines: label ? [label, value] : [value], at, angle };
 }
 
-/** A Polylength's labels: each segment's length on the segment, turned along it, unless turned off. (The whole's is `measurementLabel`.) */
+/**
+ * Each segment's length on the segment, turned along it: a Polylength's unless turned off, an area's
+ * or volume's sides where turned on. (The whole's is `measurementLabel`.)
+ */
 export function segmentLabels(m: Markup, scale: Scale = DEFAULT_SCALE): MeasureLabel[] {
-  if (m.type !== 'polylength' || m.points.length < 3 || m.style.showLabel === false || m.style.showSegmentLabels === false) return [];
+  const sided = (m.type === 'area' || m.type === 'volume') && m.style.showSegmentLabels === true;
+  if (!(sided || (m.type === 'polylength' && m.style.showSegmentLabels !== false)) || m.points.length < 3 || m.style.showLabel === false) return [];
+  const count = segmentCount(m);
   // Dragged labels, one entry per segment (left over from another shape of the path, they are ignored).
-  const shifts = m.style.segmentLabelShifts?.length === m.points.length - 1 ? m.style.segmentLabelShifts : undefined;
-  return m.points.slice(1).map((b, i) => {
-    const a = m.points[i]!;
+  const shifts = m.style.segmentLabelShifts?.length === count ? m.style.segmentLabelShifts : undefined;
+  return m.points.slice(0, count).map((a, i) => {
+    const b = m.points[(i + 1) % m.points.length]!;
     const angle = readingAngle(a, b, m.style.labelAlong);
     // A curved segment shows its arc length, on the middle of the arc (whose tangent there runs parallel to the chord).
     const bulge = m.bulges?.[i] ?? 0;
