@@ -151,9 +151,22 @@ export function PrintDialog({ pages, currentPage, view, selection, onSelectWindo
           setError(null);
           render(sheets)
             .then(async (bytes) => {
-              // No fallback to another way of printing: it would not use these settings.
-              if (host && printer) await printPdfAsImages(bytes, host, { deviceName: printer, copies: setup.copies, greyscale: setup.greyscale });
-              else printPdfBytes(bytes);
+              // Print the vector PDF directly to the chosen printer; fall back to rasterized pages if native vector printing fails.
+              if (host && printer) {
+                const job = { deviceName: printer, copies: setup.copies, greyscale: setup.greyscale };
+                const first = sheets[0];
+                if (first) {
+                  try {
+                    await host.printPdf(bytes, { ...job, width: first.width, height: first.height });
+                  } catch {
+                    await printPdfAsImages(bytes, host, job);
+                  }
+                } else {
+                  await printPdfAsImages(bytes, host, job);
+                }
+              } else {
+                printPdfBytes(bytes);
+              }
               onClose();
             })
             .catch((err) => {
