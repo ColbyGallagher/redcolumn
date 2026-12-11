@@ -31,6 +31,8 @@ export interface ShapePart {
   evenOdd?: boolean;
   /** A custom line style laid out along a stroke (see `styledParts`): strokes and fills in the line color, and text. */
   art?: LineArt;
+  /** The path is a curve drawn as short straight pieces, so a line style finds no corners along it. */
+  smooth?: boolean;
 }
 
 /** Cubic Bézier constant for approximating a quarter circle. */
@@ -54,7 +56,8 @@ export function markupShape(m: Markup): ShapePart[] {
     if (outline.stroke) parts.splice(0, 1, { ...outline, stroke: false }, hatch, { ...outline, fill: null });
     else parts.splice(1, 0, hatch);
   }
-  return parts;
+  const curve = m.type === 'arc' || m.type === 'ellipticalArc' || !!m.bulges?.some(Boolean);
+  return curve && m.style.lineStyle ? parts.map((p) => (p.decoration ? p : { ...p, smooth: true })) : parts;
 }
 
 function isClosed(m: Markup): boolean {
@@ -96,7 +99,9 @@ function baseShape(m: Markup): ShapePart[] {
     case 'signature': {
       const b = boundsOf(points);
       const r = m.type === 'rect' ? Math.min(style.cornerRadius ?? 0, b.w / 2, b.h / 2) : 0;
-      const path: PathCmd[] = r > 0 ? roundedRect(b, r) : [['M', b.x, b.y], ['L', b.x + b.w, b.y], ['L', b.x + b.w, b.y + b.h], ['L', b.x, b.y + b.h], ['Z']];
+      // A rectangle starts at its bottom-left corner and runs along the bottom first, as Revu draws
+      // it, so its dashes and line style fall in the same places.
+      const path: PathCmd[] = r > 0 ? roundedRect(b, r) : m.type === 'rect' ? [['M', b.x, b.y + b.h], ['L', b.x + b.w, b.y + b.h], ['L', b.x + b.w, b.y], ['L', b.x, b.y], ['Z']] : rectPath(b);
       const boxless = style.noBox && m.type === 'text';
       // Without a border the fill still draws.
       return [{ path, stroke: !boxless && !(style.borderless && m.type === 'text') && (m.type === 'rect' || style.width > 0), fill: style.fill }];
@@ -173,7 +178,7 @@ function baseShape(m: Markup): ShapePart[] {
       return markupLines(points).map((r) => ({ path: textLine(kind, r), stroke: true, fill: null }));
     }
     case 'ellipse':
-      return [{ path: ellipsePath(boundsOf(points)), stroke: true, fill: style.fill }];
+      return [{ path: ellipseFromBottom(boundsOf(points)), stroke: true, fill: style.fill }];
     case 'cloud':
       return [{ path: style.noCloud ? rectPath(boundsOf(points)) : style.cloudHooks ? hookedCloudPath(fromCorner(cloudCorners(points), points[0]!), cloudRadius(m), !!style.cloudInside) : cloudPath(boundsOf(points), cloudRadius(m), !!style.cloudInside), stroke: true, fill: style.fill }];
     case 'polygonCloud':
@@ -716,6 +721,24 @@ function ellipsePath(b: { x: number; y: number; w: number; h: number }): PathCmd
     ['C', cx - ox, cy + ry, cx - rx, cy + oy, cx - rx, cy],
     ['C', cx - rx, cy - oy, cx - ox, cy - ry, cx, cy - ry],
     ['C', cx + ox, cy - ry, cx + rx, cy - oy, cx + rx, cy],
+    ['Z'],
+  ];
+}
+
+/** An ellipse starting at its bottom and running right first, where Revu starts its dashes. */
+function ellipseFromBottom(b: { x: number; y: number; w: number; h: number }): PathCmd[] {
+  const rx = b.w / 2;
+  const ry = b.h / 2;
+  const cx = b.x + rx;
+  const cy = b.y + ry;
+  const ox = rx * KAPPA;
+  const oy = ry * KAPPA;
+  return [
+    ['M', cx, cy + ry],
+    ['C', cx + ox, cy + ry, cx + rx, cy + oy, cx + rx, cy],
+    ['C', cx + rx, cy - oy, cx + ox, cy - ry, cx, cy - ry],
+    ['C', cx - ox, cy - ry, cx - rx, cy - oy, cx - rx, cy],
+    ['C', cx - rx, cy + oy, cx - ox, cy + ry, cx, cy + ry],
     ['Z'],
   ];
 }
