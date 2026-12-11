@@ -813,6 +813,9 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
       [Math.max(p[0], q[0]), Math.max(p[1], q[1])],
     ];
   };
+  // A Square or Circle's /Rect less /RD is the outer edge of its border, and Revu draws the middle
+  // of the line half its width further in. (Without /RD, `innerBox` and `turnedBox` take that half.)
+  const borderMiddle = rd.length === 4 ? rd.map((v) => v + width / 2) : rd;
   // Bluebeam's turned box: /Rotation is clockwise degrees, /Rect the turned box's bounds, and the
   // appearance's /BBox the box before turning (about the same centre). Both lie in user space, so
   // the box turns with the sheet too. Text reads along user x turned by the annotation's own
@@ -1090,9 +1093,9 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
         // The appearance's picture is already as faded as the annotation: fading it again would double it.
         return [{ type: 'image', points, filled: false, style: { ...base, fill: null, ...(embedded ? {} : { width: 0, ...(shot ? { opacity: 1 } : {}) }) }, ...(Object.keys(extra).length ? { extra } : {}) }];
       }
-      const turned = turnedBox(rd);
+      const turned = turnedBox(borderMiddle);
       if (turned) return [{ type: 'rect', points: turned.points, filled: true, style: { ...base, ...fill }, ...(turned.rotation ? { extra: { rotation: turned.rotation } } : {}) }];
-      return [{ type: 'rect', points: innerBox(), filled: true, style: { ...base, ...fill } }];
+      return [{ type: 'rect', points: innerBox(borderMiddle), filled: true, style: { ...base, ...fill } }];
     }
     case 'Circle': {
       /**
@@ -1102,10 +1105,10 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
        * measured on that box.
        */
       const arcTurned = (): Found | null => {
-        const turned = turnedBox(rd);
+        const turned = turnedBox(borderMiddle);
         const ab = nums(r.APBBox);
         if (!turned || ab.length !== 4 || rect.length !== 4) return null;
-        const [l, t, rr, bt] = rd.length === 4 ? rd : [0, 0, 0, 0];
+        const [l, t, rr, bt] = borderMiddle.length === 4 ? borderMiddle : [width / 2, width / 2, width / 2, width / 2];
         const urx = (Math.abs(ab[2]! - ab[0]!) - l! - rr!) / 2;
         const ury = (Math.abs(ab[3]! - ab[1]!) - t! - bt!) / 2;
         const ucx = (rect[0]! + rect[2]!) / 2;
@@ -1130,16 +1133,17 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
         const arcAngles: [number, number] = [angle(num(r.Angle1) ?? 0), angle(num(r.Angle2) ?? 360)];
         return { type: 'ellipticalArc', points: turned.points, filled: false, style: { ...base, ...caps }, extra: { arcAngles, ...(turned.rotation ? { rotation: turned.rotation } : {}) } };
       };
-      const [p, q] = innerBox() as [Point, Point];
+      // A diameter measures the whole of /Rect less /RD, so it keeps that box.
+      const [p, q] = innerBox(intent === 'CircleDimension' ? rd : borderMiddle) as [Point, Point];
       const cx = (p[0] + q[0]) / 2;
       const cy = (p[1] + q[1]) / 2;
       if (intent === 'CircleArc') {
         const turnedArc = arcTurned();
         if (turnedArc) return [turnedArc];
-        // Bluebeam's arc: part of the ellipse in Rect less /RD, from /Angle1 to /Angle2 (in user
+        // Bluebeam's arc: part of the ellipse inside Rect less /RD, from /Angle1 to /Angle2 (in user
         // space). Each angle's point on the ellipse gives the same angle on the page's ellipse.
         const box = rect.length === 4 ? rect : null;
-        const [l, t, rr, bt] = rd.length === 4 ? rd : [0, 0, 0, 0];
+        const [l, t, rr, bt] = borderMiddle.length === 4 ? borderMiddle : [width / 2, width / 2, width / 2, width / 2];
         const angles = ([num(r.Angle1) ?? 0, num(r.Angle2) ?? 360] as const).map((deg) => {
           if (!box) return deg;
           const ucx = (box[0]! + l! + box[2]! - rr!) / 2;
@@ -1157,7 +1161,7 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
         const radius = (q[0] - p[0] + q[1] - p[1]) / 4;
         return [{ type: 'diameter', points: [[cx - radius, cy], [cx + radius, cy]], filled: false, measure: true, style: { ...base, ...fill, ...labelStyle } }];
       }
-      const turned = turnedBox(rd);
+      const turned = turnedBox(borderMiddle);
       if (turned) return [{ type: 'ellipse', points: turned.points, filled: true, style: { ...base, ...fill }, ...(turned.rotation ? { extra: { rotation: turned.rotation } } : {}) }];
       return [{ type: 'ellipse', points: [p, q], filled: true, style: { ...base, ...fill } }];
     }

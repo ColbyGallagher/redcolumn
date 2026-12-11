@@ -15,7 +15,7 @@ const toPage = (x: number, y: number): [number, number] => [x, 100 - y];
 
 /** A Bluebeam arc turned clockwise by `rotation`: `box` is its ellipse's box before turning, about the middle of `rect`. */
 function arc(rect: number[], box: number[], rotation: number): Markup {
-  const raw: PdfDictValue = { Type: new PdfName('Annot'), Subtype: new PdfName('Circle'), IT: new PdfName('CircleArc'), C: [1, 0, 0], Rect: rect, APBBox: box, Rotation: rotation, Angle1: 0, Angle2: 90, RD: [0, 0, 0, 0] };
+  const raw: PdfDictValue = { Type: new PdfName('Annot'), Subtype: new PdfName('Circle'), IT: new PdfName('CircleArc'), C: [1, 0, 0], Rect: rect, APBBox: box, Rotation: rotation, Angle1: 0, Angle2: 90, RD: [0, 0, 0, 0], BS: { W: 0 } };
   const extras: PdfExtras = { pages: [{ matrix, width: 100, height: 100, annots: [raw], objectNumbers: [0], viewports: [], spaces: [] }], ocgNames: new Map(), columns: [], images: new Map() };
   const [x0, y0] = toPage(rect[0]!, rect[3]!);
   const a: ImportableAnnotation = {
@@ -168,10 +168,11 @@ test('a turned arc is written as Bluebeam keeps one: its ellipse before the turn
   assert.equal(num('Rotation'), 90);
   assert.equal(round6(num('Angle1')), 0);
   assert.equal(round6(num('Angle2')), 90);
-  // Rect less RD is the ellipse before the turn, about the same middle.
+  // Rect less RD is the outer edge of the line round the ellipse before the turn, about the same middle.
   const rect = nums('Rect');
   const rd = nums('RD');
-  assert.deepEqual([rect[0]! + rd[0]!, rect[1]! + rd[3]!, rect[2]! - rd[2]!, rect[3]! - rd[1]!].map(round6), [100, 280, 140, 300]);
+  const half = DEFAULT_STYLES.ellipticalArc.width / 2;
+  assert.deepEqual([rect[0]! + rd[0]!, rect[1]! + rd[3]!, rect[2]! - rd[2]!, rect[3]! - rd[1]!].map(round6), [100 - half, 280 - half, 140 + half, 300 + half]);
   // And holds the turned arc, 20 wide and 40 high on the page.
   assert.ok(rect[1]! <= 270 && rect[3]! >= 310, `${rect}`);
 });
