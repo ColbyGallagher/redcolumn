@@ -1,4 +1,5 @@
 import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFStream, PDFString, type PDFObject, type PDFPage } from 'pdf-lib';
+import { copyLayers } from './importedLayers';
 import { addTagged, keepContentAsIs, removeTagged } from './taggedContent';
 import { openForEdit } from './incremental';
 
@@ -170,7 +171,9 @@ export async function reduceFileSize(
 ): Promise<{ bytes: Uint8Array; images: number }> {
   const src = await PDFDocument.load(bytes, { ignoreEncryption: true });
   const out = await PDFDocument.create({ updateMetadata: false });
-  for (const page of await out.copyPages(src, src.getPageIndices())) out.addPage(page);
+  const copies = await out.copyPages(src, src.getPageIndices());
+  for (const page of copies) out.addPage(page);
+  copyLayers(src, out, src.getPages().map((page, i) => [page, copies[i]!]));
   // Keep the document information.
   const title = src.getTitle();
   const author = src.getAuthor();
