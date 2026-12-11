@@ -63,6 +63,15 @@ export const COUNT_STYLE_FROM_PDF: Record<string, CountShape> = {
   X: 'cross',
 };
 
+/**
+ * A count item whose marker is the user's own symbol (/CountStyle /Custom): only its appearance
+ * says what it looks like, so it is imported as a picture of that.
+ */
+export function isCustomCount(raw: { IT?: unknown; CountStyle?: unknown } | null | undefined): boolean {
+  const named = (v: unknown) => (v && typeof v === 'object' && 'name' in v ? (v as { name: unknown }).name : null);
+  return named(raw?.IT) === 'PolygonCount' && named(raw?.CountStyle) === 'Custom';
+}
+
 /** Bluebeam /BSILegend CountStyle integer for each standard count shape. */
 export const COUNT_STYLE_BSI: Record<CountShape, number> = {
   check: 0,

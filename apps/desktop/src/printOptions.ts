@@ -41,6 +41,58 @@ export function printOptions(s: JobSettings) {
   };
 }
 
+/** Standard paper sizes (upright, points) mapped to CUPS and Windows Print Schema names. */
+const STANDARD_MEDIA: readonly { w: number; h: number; cups: string; psk: string }[] = [
+  { w: 2384, h: 3370, cups: 'A0', psk: 'psk:ISOA0' },
+  { w: 1684, h: 2384, cups: 'A1', psk: 'psk:ISOA1' },
+  { w: 1191, h: 1684, cups: 'A2', psk: 'psk:ISOA2' },
+  { w: 842, h: 1191, cups: 'A3', psk: 'psk:ISOA3' },
+  { w: 595, h: 842, cups: 'A4', psk: 'psk:ISOA4' },
+  { w: 420, h: 595, cups: 'A5', psk: 'psk:ISOA5' },
+  { w: 612, h: 792, cups: 'Letter', psk: 'psk:NorthAmericaLetter' },
+  { w: 612, h: 1008, cups: 'Legal', psk: 'psk:NorthAmericaLegal' },
+  { w: 792, h: 1224, cups: 'Tabloid', psk: 'psk:NorthAmericaTabloid' },
+];
+
+function matchMedia(width: number, height: number) {
+  const short = Math.min(width, height);
+  const long = Math.max(width, height);
+  return STANDARD_MEDIA.find((m) => Math.abs(m.w - short) <= 2 && Math.abs(m.h - long) <= 2) ?? null;
+}
+
+/** Arguments for CUPS `lp` (macOS and Linux) to print a vector PDF directly. */
+export function lpArgs(s: JobSettings, file: string): string[] {
+  const short = Math.round(Math.min(s.width, s.height));
+  const long = Math.round(Math.max(s.width, s.height));
+  const media = matchMedia(s.width, s.height)?.cups ?? `Custom.${short}x${long}pt`;
+  const args = ['-d', s.deviceName, '-n', String(s.copies), '-o', 'collate=true', '-o', `media=${media}`];
+  if (s.greyscale) args.push('-o', 'ColorModel=Gray', '-o', 'print-color-mode=monochrome');
+  args.push('--', file);
+  return args;
+}
+
+/** Windows PrintTicket XML for direct vector PDF printing via Direct2D PrintControl. */
+export function printTicketXml(s: JobSettings): string {
+  const widthMicrons = Math.round(Math.min(s.width, s.height) * MICRONS_PER_POINT);
+  const heightMicrons = Math.round(Math.max(s.width, s.height) * MICRONS_PER_POINT);
+  const orient = s.width > s.height ? 'psk:Landscape' : 'psk:Portrait';
+  const color = s.greyscale ? 'psk:Monochrome' : 'psk:Color';
+  const matched = matchMedia(s.width, s.height);
+  const mediaOption = matched
+    ? `<psf:Option name="${matched.psk}"/>`
+    : `<psf:Option name="psk:CustomMediaSize"><psf:ScoredProperty name="psk:MediaSizeWidth"><psf:Value xsi:type="xsd:integer">${widthMicrons}</psf:Value></psf:ScoredProperty><psf:ScoredProperty name="psk:MediaSizeHeight"><psf:Value xsi:type="xsd:integer">${heightMicrons}</psf:Value></psf:ScoredProperty></psf:Option>`;
+  return (
+    '<?xml version="1.0" encoding="UTF-8"?>' +
+    '<psf:PrintTicket version="1" xmlns:psf="http://schemas.microsoft.com/windows/2003/08/printing/printschemaframework" xmlns:psk="http://schemas.microsoft.com/windows/2003/08/printing/printschemakeywords" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">' +
+    `<psf:ParameterInit name="psk:JobCopiesAllDocuments"><psf:Value xsi:type="xsd:integer">${s.copies}</psf:Value></psf:ParameterInit>` +
+    '<psf:Feature name="psk:DocumentCollate"><psf:Option name="psk:Collated"/></psf:Feature>' +
+    `<psf:Feature name="psk:PageOrientation"><psf:Option name="${orient}"/></psf:Feature>` +
+    `<psf:Feature name="psk:PageOutputColor"><psf:Option name="${color}"/></psf:Feature>` +
+    `<psf:Feature name="psk:PageMediaSize">${mediaOption}</psf:Feature>` +
+    '</psf:PrintTicket>'
+  );
+}
+
 /** The command that asks the system which printer is the default one. */
 export function defaultPrinterCommand(platform: NodeJS.Platform): [string, string[]] {
   return platform === 'win32' ? ['reg.exe', ['query', 'HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Windows', '/v', 'Device']] : ['lpstat', ['-d']];

@@ -3,20 +3,20 @@ import { PDFArray, PDFBool, PDFContext, PDFDict, PDFDocument, PDFEmbeddedPage, P
 // pdf-lib does not export its literal dictionary type; recover it from a non-overloaded signature.
 type LiteralObject = NonNullable<Parameters<PDFContext['flateStream']>[1]>;
 import { areaLabelOf, areaUnitOf, DEFAULT_SCALE, expandArcs, METERS_PER_UNIT, volumeLabelOf, volumeUnitOf, type GeoRegion, type Scale } from '@nb/measure';
-import { countMarkerOutline, flatten, markupShape, type PathCmd } from './geometry';
+import { countMarkerOutline, flatten, hasDots, markupShape, strokeEnds, type PathCmd } from './geometry';
 import { COUNT_STYLE_FROM_PDF, COUNT_STYLE_TO_PDF, COUNT_SYMBOL_REF, countSymbolImageBox, countSymbolKey, type CountSymbol } from './countSymbol';
 import { connectorLabel } from './flowchart';
 import { lineStyleFonts, lineStyleReach, styledParts, type ArtText, type LineArt } from './lineStyle';
 import { arcPoints, circleThrough } from './arc';
-import { calloutLanding } from './callout';
+import { calloutLanding, calloutLeaders } from './callout';
 import { markupLines } from './textSelect';
 import { legendLayout, legendRows, legendSymbol } from './legend';
 import { tableCells, tableCellText, tableSummary } from './table';
 import { stampLayout, stampTick } from './stamp';
 import { TYPE_INFO } from './types';
-import { boundsOf, contentBox, isImageType, isMeasureKind, isTextType, markerSize, markupBounds, markupLabel, rotatePoint, rotationCentre, threadReplies, type Markup, type MarkupStyle, type MarkupType, type Point, type Reply, type StatusChange } from './model';
+import { boundsOf, contentBox, isImageType, isMeasureKind, isTextType, markerSize, markupBounds, markupLabel, MITER_LIMIT, rotatePoint, rotationCentre, threadReplies, type Markup, type MarkupStyle, type MarkupType, type Point, type Reply, type StatusChange } from './model';
 import { baseTextStyle, spansOf, styleRuns } from './textSpans';
-import { dimensionText, labelBox, lineGap, measurementLabel, segmentLabels, textBaselineOffset, textBoxLines } from './render';
+import { brokenAroundLabels, dimensionText, labelBox, lineGap, measurementLabel, segmentLabels, textBaselineOffset, textBoxLines } from './render';
 import { hatchDraw, resolveHatch, type HatchDraw } from './hatches';
 import { blendsFillOnly, dashPattern, HATCH_PATTERNS, pdfBlendName, labelStyle, lineEnds, styleCapabilities, textColor, type LineEnding } from './style';
 import { daFontName, fontKeyword, fontPermissions, isNamedFont, isTrueTypeOutline, type FontKeyword } from './fonts';
@@ -224,6 +224,8 @@ function richParagraphs(m: Markup): string[] {
           ...(r.italic !== !!base.italic ? [`font-style:${r.italic ? 'italic' : 'normal'}`] : []),
           ...(r.underline !== !!base.underline || r.strikethrough !== !!base.strikethrough ? [`text-decoration:${[r.underline && 'underline', r.strikethrough && 'line-through'].filter(Boolean).join(' ') || 'none'}`] : []),
           ...(r.color.toLowerCase() !== base.color.toLowerCase() ? [`color:${r.color.toUpperCase()}`] : []),
+          ...(r.size !== undefined ? [`font-size:${fmt(r.size)}pt`] : []),
+          ...(r.font !== undefined ? [`font-family:'${escapeXml(cssFamilyName(r.font))}'`] : []),
         ];
         return css.length ? `<span style="${css.join('; ')}">${t}</span>` : t;
       });
@@ -231,10 +233,13 @@ function richParagraphs(m: Markup): string[] {
   });
 }
 
+/** The family rich text names: the installed font's, or the keyword's standard one. */
+const cssFamilyName = (family: string | undefined) => (isNamedFont(family) ? family.replace(/'/g, '') : { sans: 'Helvetica', serif: 'Times New Roman', mono: 'Courier' }[fontKeyword(family)]);
+
 /** A text markup's default style (/DS) and rich text (/RC), which Bluebeam and Acrobat lay text out from. */
 function richText(m: Markup): { DS: PDFHexString; RC: PDFHexString; NBTextMargin?: number } {
   const s = m.style;
-  const family = isNamedFont(s.fontFamily) ? s.fontFamily : { sans: 'Helvetica', serif: 'Times New Roman', mono: 'Courier' }[fontKeyword(s.fontFamily)];
+  const family = isNamedFont(s.fontFamily) ? s.fontFamily : cssFamilyName(s.fontFamily);
   const ds = [
     `font: ${family} ${fmt(s.fontSize ?? 12)}pt`,
     `text-align:${s.textAlign ?? 'left'}`,
@@ -329,12 +334,18 @@ function withExportFont(ctx: Ctx, m: Markup): Markup {
 /** The standard font a custom line style's text is set in. */
 const artStandardFont = (t: Pick<ArtText, 'font' | 'bold' | 'italic'>): StandardFonts => STANDARD_FONTS[t.font][(t.bold ? 1 : 0) + (t.italic ? 2 : 0)]!;
 
+/** The operators for a markup's line ends and corners (see `strokeEnds`). */
+function endOps(type: Markup['type']): string {
+  const { cap, join } = strokeEnds(type);
+  return `${cap === 'round' ? 1 : 0} J ${join === 'round' ? 1 : 0} j ${MITER_LIMIT} M`;
+}
+
 /** A custom line style's laid out strokes, fills and text as content stream operators, in the line color. */
 function artOps(art: LineArt, ctx: Ctx, color: [number, number, number], fontRefs: Record<string, PDFRef>): string[] {
   const ops: string[] = ['/GSD gs [] 0 d'];
   const [r, g, b] = color;
   if (art.fill.length) ops.push(`${fmt(r)} ${fmt(g)} ${fmt(b)} rg`, pathOps(art.fill), 'f');
-  if (art.stroke.length) ops.push(pathOps(art.stroke), 'S');
+  if (art.stroke.length) ops.push(...(art.dots ? ['q 1 J', pathOps(art.stroke), 'S Q'] : [pathOps(art.stroke), 'S']));
   if (art.texts.length) {
     ops.push('/GSD gs', `${fmt(r)} ${fmt(g)} ${fmt(b)} rg`);
     for (const t of art.texts) {
@@ -599,8 +610,9 @@ function appearance(ctx: Ctx, m: Markup, rect: [number, number, number, number])
     const sin = Math.sin(a);
     ops.push(`${[cos, sin, -sin, cos, cx - cx * cos + cy * sin, cy - cx * sin - cy * cos].map(fmt).join(' ')} cm`);
   }
-  ops.push('/GS0 gs', `${fmt(style.width)} w`, '1 J 1 j', `${fmt(sr)} ${fmt(sg)} ${fmt(sb)} RG`);
-  if (m.type === 'highlighter') ops.push('0 J');
+  ops.push('/GS0 gs', `${fmt(style.width)} w`, endOps(m.type), `${fmt(sr)} ${fmt(sg)} ${fmt(sb)} RG`);
+  const dots = hasDots(style);
+  const cap = strokeEnds(m.type).cap === 'round' ? 1 : 0;
   let hatchPattern: PDFRef | null = null;
   const artFonts: Record<string, PDFRef> = {};
   const measure = (text: string, family: ArtText['font'], bold: boolean, italic: boolean, size: number) => {
@@ -614,7 +626,17 @@ function appearance(ctx: Ctx, m: Markup, rect: [number, number, number, number])
     return font.widthOfTextAtSize(safeText(font, t), style.fontSize ?? 10);
   });
   if (gap) ops.push('q', '-100000 -100000 200000 200000 re', pathOps([...gap.map(([x, y], i): PathCmd => [i ? 'L' : 'M', x, y]), ['Z']]), 'W* n');
-  for (const part of styledParts(markupShape(m), style.lineStyle, style.width, measure)) {
+  const outline = brokenAroundLabels(
+    markupShape(m),
+    m,
+    ctx.scale,
+    (t) => {
+      const font = ctx.fonts.get(standardFont(style, true))!;
+      return font.widthOfTextAtSize(safeText(font, t), labelStyle(m).size);
+    },
+    dash.length > 0,
+  );
+  for (const part of styledParts(outline, style.lineStyle, style.width, measure)) {
     if (part.art) {
       ops.push(...artOps(part.art, ctx, [sr, sg, sb], artFonts));
       continue;
@@ -644,13 +666,12 @@ function appearance(ctx: Ctx, m: Markup, rect: [number, number, number, number])
       ops.push('q /GSF gs', `${fmt(fr)} ${fmt(fg)} ${fmt(fb)} rg`, pathOps(part.path), part.evenOdd ? 'f*' : 'f', 'Q');
       if (!part.stroke) continue;
       ops.push(`/GS0 gs ${dashOp(dash)}`);
-      if (style.dashArray) ops.push('0 J');
+      if (dots) ops.push('1 J');
       ops.push(pathOps(part.path), 'S');
       continue;
     }
     ops.push(part.decoration ? '/GSD gs [] 0 d' : `/GS0 gs ${dashOp(dash)}`);
-    // An exact dash pattern has flat ends, as it does in other viewers.
-    if (style.dashArray) ops.push(part.decoration ? '1 J' : '0 J');
+    if (dots) ops.push(part.decoration ? `${cap} J` : '1 J');
     ops.push(pathOps(part.path));
     if (part.fill) {
       const [fr, fg, fb] = rgb(part.fill);
@@ -801,8 +822,8 @@ function appearance(ctx: Ctx, m: Markup, rect: [number, number, number, number])
     const b = contentBox(m);
     const names = new Map<FontKey, string>();
     const refs: Record<string, PDFRef> = {};
-    const fontOf = (bold: boolean, italic: boolean) => {
-      const key = standardFont({ ...style, bold, italic }, false);
+    const fontOf = (bold: boolean, italic: boolean, family = style.fontFamily) => {
+      const key = standardFont({ ...style, bold, italic, fontFamily: family }, false);
       const font = ctx.fonts.get(key)!;
       if (!names.has(key)) {
         names.set(key, `F${names.size}`);
@@ -812,22 +833,24 @@ function appearance(ctx: Ctx, m: Markup, rect: [number, number, number, number])
     };
     const clean = (font: PDFFont, t: string) => safeText(font, t.replace(/\t/g, '    '));
     const own = fontOf(!!style.bold, !!style.italic).font;
-    const lines = textBoxLines(m, (t) => own.widthOfTextAtSize(clean(own, t), size), (t, bold, italic) => {
-      const { font } = fontOf(bold, italic);
-      return font.widthOfTextAtSize(clean(font, t), size);
+    const lines = textBoxLines(m, (t) => own.widthOfTextAtSize(clean(own, t), size), (t, bold, italic, runSize = size, family) => {
+      const { font } = fontOf(bold, italic, family);
+      return font.widthOfTextAtSize(clean(font, t), runSize);
     });
-    const ascent = textBaselineOffset({ ...style, fontSize: size });
     ops.push('/GS1 gs', `${fmt(b.x)} ${fmt(b.y)} ${fmt(b.w)} ${fmt(b.h)} re W n`);
     const decorations: string[] = [];
     for (const line of lines) {
+      const baseline = line.y + textBaselineOffset({ ...style, fontSize: line.size ?? size });
       for (const run of line.runs ?? []) {
         if (!run.text) continue;
-        const { font, name } = fontOf(run.bold, run.italic);
+        const { font, name } = fontOf(run.bold, run.italic, run.font);
+        const runSize = run.size ?? size;
+        const top = baseline - textBaselineOffset({ ...style, fontSize: runSize });
         const [r, g, bl] = rgb(run.color);
-        ops.push(`${fmt(r)} ${fmt(g)} ${fmt(bl)} rg`, 'BT', `/${name} ${fmt(size)} Tf`, `1 0 0 -1 ${fmt(run.x)} ${fmt(line.y + ascent)} Tm`, `${fmt(line.gap)} Tw`, `${font.encodeText(clean(font, run.text)).toString()} Tj`, 'ET');
+        ops.push(`${fmt(r)} ${fmt(g)} ${fmt(bl)} rg`, 'BT', `/${name} ${fmt(runSize)} Tf`, `1 0 0 -1 ${fmt(run.x)} ${fmt(baseline)} Tm`, `${fmt(line.gap)} Tw`, `${font.encodeText(clean(font, run.text)).toString()} Tj`, 'ET');
         if (/^\s*$/.test(run.text)) continue;
-        if (run.underline) decorations.push(`${fmt(r)} ${fmt(g)} ${fmt(bl)} RG`, underlineOps(run.x, line.y + size * 0.98, run.width, size));
-        if (run.strikethrough) decorations.push(`${fmt(r)} ${fmt(g)} ${fmt(bl)} RG`, underlineOps(run.x, line.y + size * 0.55, run.width, size));
+        if (run.underline) decorations.push(`${fmt(r)} ${fmt(g)} ${fmt(bl)} RG`, underlineOps(run.x, top + runSize * 0.98, run.width, runSize));
+        if (run.strikethrough) decorations.push(`${fmt(r)} ${fmt(g)} ${fmt(bl)} RG`, underlineOps(run.x, top + runSize * 0.55, run.width, runSize));
       }
     }
     ops.push('0 Tw', ...decorations);
@@ -969,7 +992,7 @@ function appearance(ctx: Ctx, m: Markup, rect: [number, number, number, number])
         appendCountSymbolOps(ctx, symbol, ops, countXObjects, `LC${i}`);
       } else {
         const [cr, cg, cb] = rgb(symbol.style.stroke);
-        ops.push('q', `${fmt(cr)} ${fmt(cg)} ${fmt(cb)} RG`, `${fmt(symbol.style.width)} w`, '1 J 1 j', dashOp(symbol.style.dashArray ?? dashPattern(symbol.style.dash, symbol.style.width)));
+        ops.push('q', `${fmt(cr)} ${fmt(cg)} ${fmt(cb)} RG`, `${fmt(symbol.style.width)} w`, endOps(symbol.type), ...(hasDots(symbol.style) ? ['1 J'] : []), dashOp(symbol.style.dashArray ?? dashPattern(symbol.style.dash, symbol.style.width)));
         for (const part of markupShape(symbol)) {
           if (part.hatch && part.clip) continue;
           ops.push(pathOps(part.path));
@@ -1148,13 +1171,26 @@ function annotationDict(ctx: Ctx, source: Markup): PDFDict {
     rect[1] = Math.min(...ys) - inset;
     rect[3] = Math.max(...ys) + inset;
   }
+  // A boxless text box has no border for other readers to draw.
+  const borderWidth = (m.style.noBox && m.type === 'text') || (m.style.borderless && (m.type === 'text' || m.type === 'callout')) ? 0 : m.style.width;
+  // Revu draws a Square or Circle's line half its width inside /Rect less /RD, and writes /RD as that
+  // half: /Rect needs a whole width of room outside the middle of the line.
+  const boxShape = m.type === 'rect' || m.type === 'ellipse' || m.type === 'ellipticalArc';
+  // A turned one's /Rect stays the bounds of the turned shape.
+  if (boxShape && !m.rotation) {
+    const box = boundsOf(m.points.map((p) => apply(matrix, p)));
+    rect[0] = Math.min(rect[0], box.x - borderWidth);
+    rect[1] = Math.min(rect[1], box.y - borderWidth);
+    rect[2] = Math.max(rect[2], box.x + box.w + borderWidth);
+    rect[3] = Math.max(rect[3], box.y + box.h + borderWidth);
+  }
   const arcTurn = turnedArc(matrix, m);
   if (arcTurn) {
     // Bluebeam reads a turned arc's ellipse as /Rect less /RD, about the middle of /Rect, before its
     // /Rotation: Rect, centred on the ellipse, holds both that box and the turned arc.
     const [cx, cy] = arcTurn.centre;
-    const hx = Math.max(cx - rect[0], rect[2] - cx, arcTurn.rx);
-    const hy = Math.max(cy - rect[1], rect[3] - cy, arcTurn.ry);
+    const hx = Math.max(cx - rect[0], rect[2] - cx, arcTurn.rx + borderWidth);
+    const hy = Math.max(cy - rect[1], rect[3] - cy, arcTurn.ry + borderWidth);
     rect.splice(0, 4, cx - hx, cy - hy, cx + hx, cy + hy);
   }
   const user = m.points.map((p) => apply(matrix, p));
@@ -1163,8 +1199,6 @@ function annotationDict(ctx: Ctx, source: Markup): PDFDict {
   const curved = (closed: boolean): Point[] => (m.bulges?.some(Boolean) ? expandArcs(m.points, m.bulges, closed).map((p) => apply(matrix, p)) : user);
   const color = rgb(m.style.stroke);
   const fill = m.style.fill ? rgb(m.style.fill) : null;
-  // A boxless text box has no border for other readers to draw.
-  const borderWidth = (m.style.noBox && m.type === 'text') || (m.style.borderless && (m.type === 'text' || m.type === 'callout')) ? 0 : m.style.width;
   const dash = m.style.dashArray ?? dashPattern(m.style.dash, m.style.width);
   const [startCap, endCap] = lineEnds(m);
   const le = [PDF_LINE_ENDINGS[startCap], PDF_LINE_ENDINGS[endCap]];
@@ -1214,8 +1248,9 @@ function annotationDict(ctx: Ctx, source: Markup): PDFDict {
 
   const ub = boundsOf(user);
   // Rect is padded for stroke width and decorations; RD (left, top, right, bottom) tells editors
-  // where the shape's own box sits inside it.
-  const rd = [ub.x - rect[0], rect[3] - (ub.y + ub.h), rect[2] - (ub.x + ub.w), ub.y - rect[1]];
+  // where the shape's own box sits inside it (for a Square or Circle, its border's outer edge).
+  const outer = boxShape ? borderWidth / 2 : 0;
+  const rd = [ub.x - rect[0], rect[3] - (ub.y + ub.h), rect[2] - (ub.x + ub.w), ub.y - rect[1]].map((v) => v - outer);
   let specific: LiteralObject;
   switch (m.type) {
     case 'line':
@@ -1291,7 +1326,7 @@ function annotationDict(ctx: Ctx, source: Markup): PDFDict {
       const angle = (p: Point) => ((((Math.atan2((p[1] - c[1]) / uy, (p[0] - c[0]) / ux) * 180) / Math.PI) % 360) + 360) % 360;
       if (arcTurn) {
         const { rx, ry } = arcTurn;
-        const ins = [rect[2] - rect[0] - 2 * rx, rect[3] - rect[1] - 2 * ry].map((v) => Math.max(0, v / 2));
+        const ins = [rect[2] - rect[0] - 2 * rx, rect[3] - rect[1] - 2 * ry].map((v) => Math.max(0, v / 2 - outer));
         specific = { Subtype: 'Circle', IT: 'CircleArc', RD: [ins[0]!, ins[1]!, ins[0]!, ins[1]!], ...(arcTurn.rotation ? { Rotation: arcTurn.rotation } : {}), Angle1: arcTurn.angle(a1), Angle2: arcTurn.angle(a2), LE: le };
         break;
       }
@@ -1503,17 +1538,28 @@ function annotationDict(ctx: Ctx, source: Markup): PDFDict {
       const font = daFontName(m.style.fontFamily);
       const box = contentBox(m);
       const bx = calloutUserBox(matrix, m);
-      const land = m.points.length >= 4 ? calloutLanding(m.points[1]!, box) : null;
-      // A turned callout's leader as the page shows it: running to the turned box's side.
+      // A turned callout's leaders as the page shows them: running to the turned box's side.
       const c = rotationCentre(m);
-      const leader = (land ? [m.points[0]!, land.knee, land.attach] : m.points.slice(0, 2)).map((p) => (m.rotation ? rotatePoint(p, c, m.rotation) : p));
+      const paths = (m.points.length >= 4
+        ? calloutLeaders(m.points).map(([tip, knee]) => {
+            const land = calloutLanding(knee, box);
+            return [tip, land.knee, land.attach];
+          })
+        : [m.points.slice(0, 2)]
+      ).map((path) => path.map((p) => apply(matrix, m.rotation ? rotatePoint(p, c, m.rotation) : p)));
+      const [leader, ...others] = paths as [Point[], ...Point[][]];
+      // As Bluebeam keeps more leaders: their arrow tips in /CLEx, and every leader whole in
+      // /BsiCLAux unless they all leave from the first one's knee.
+      const shared = others.every((p) => [1, 2].every((i) => Math.hypot(p[i]![0] - leader[i]![0], p[i]![1] - leader[i]![1]) < 0.01));
       const turn = userRotation(matrix, m);
       specific = {
         Subtype: 'FreeText',
         IT: 'FreeTextCallout',
         // The text box inside Rect (left, top, right, bottom insets); the leader fills the rest.
         RD: [bx[0] - rect[0], rect[3] - bx[3], rect[2] - bx[2], bx[1] - rect[1]],
-        CL: flat(leader.map((p) => apply(matrix, p))),
+        CL: flat(leader),
+        ...(others.length ? { CLEx: flat(others.map((p) => p[0]!)) } : {}),
+        ...(shared ? {} : { BsiCLAux: paths.map(flat) }),
         LE: PDF_LINE_ENDINGS[startCap],
         DA: PDFString.of(`/${font} ${m.style.fontSize ?? 12} Tf ${fmt(r)} ${fmt(g)} ${fmt(bl)} rg`),
         Q: m.style.textAlign === 'center' ? 1 : m.style.textAlign === 'right' ? 2 : 0,
@@ -1698,7 +1744,7 @@ const countContents = (m: Markup, total: number) => (markupLabel(m) ? `${markupL
 /** Keys an edited markup's annotation keeps from the original even when its kind of annotation changes. */
 const KEEP_ALWAYS = new Set(['P', 'Subj', 'T', 'NM', 'CreationDate', 'BSIColumnData', 'OC', 'IRT', 'RT', 'GroupNesting', 'Popup', 'StructParent', 'ITEx']);
 /** Keys of the original an edited markup's annotation drops: they describe the old look or shape. */
-const STALE = new Set(['AP', 'AS', 'RC', 'Rotation', 'Curves', 'Cutouts', 'CutoutsCurves', 'LineStyle', 'LineStyleName', APP_DATA_KEY]);
+const STALE = new Set(['AP', 'AS', 'RC', 'Rotation', 'Curves', 'Cutouts', 'CutoutsCurves', 'LineStyle', 'LineStyleName', 'CLEx', 'BsiCLAux', APP_DATA_KEY]);
 /** Keys where the original's value wins over ours: identity, and the other tool's own kind of markup. */
 const PREFER_ORIGINAL = new Set(['NM', 'CreationDate', 'IT']);
 /** Annotation flags we set (Invisible, Hidden, Print, NoView, Locked); others the original had stay. */
@@ -1722,11 +1768,18 @@ const numbers = (d: PDFDict, key: string): number[] =>
 function nativeForm(orig: PDFDict, m: Markup, matrix: Matrix): LiteralObject | null {
   const subtype = nameValue(orig, 'Subtype');
   const intent = nameValue(orig, 'IT');
+  // Whether the markup still shows the picture taken of the original's appearance, at an opacity
+  // that appearance already has: unfaded, or (as earlier imports stored it) the original's /CA.
+  const ca = orig.lookupMaybe(PDFName.of('CA'), PDFNumber);
+  const stillPictured = (image: string | undefined) =>
+    !!image && !!m.pdfAnnot?.image && markupDigest({ image } as Markup) === m.pdfAnnot.image && (m.style.opacity === 1 || Math.abs(m.style.opacity - (ca?.asNumber() ?? 1)) < 0.005);
+  const kept = { [KEEP_APPEARANCE]: true, ...(ca ? { CA: ca as never } : {}) };
   if (m.type === 'count' && subtype === 'Polygon' && intent === 'PolygonCount' && m.points.length === 1) {
     // Only reuse the imported polygon vertices when shape, custom symbol and marker size are unchanged.
-    if (m.style.countSymbol) return null;
+    const pictured = stillPictured(m.style.countSymbol?.image);
+    if (m.style.countSymbol && !pictured) return null;
     const origShape = COUNT_STYLE_FROM_PDF[nameValue(orig, 'CountStyle') ?? ''] ?? 'circle';
-    if ((m.style.countShape ?? 'circle') !== origShape) return null;
+    if (!pictured && (m.style.countShape ?? 'circle') !== origShape) return null;
     const v = numbers(orig, 'Vertices');
     if (v.length < 2) return null;
     let x0 = Infinity;
@@ -1739,13 +1792,14 @@ function nativeForm(orig: PDFDict, m: Markup, matrix: Matrix): LiteralObject | n
       y0 = Math.min(y0, v[i + 1]!);
       y1 = Math.max(y1, v[i + 1]!);
     }
-    const origR = Math.max(x1 - x0, y1 - y0) / 2;
+    const rect = numbers(orig, 'Rect');
+    // A pictured symbol was sized from its /Rect, which its appearance fills.
+    const origR = pictured && rect.length === 4 ? Math.max(Math.abs(rect[2]! - rect[0]!), Math.abs(rect[3]! - rect[1]!)) / 2 : Math.max(x1 - x0, y1 - y0) / 2;
     const wantR = Math.hypot(matrix[0] * markerSize(m), matrix[1] * markerSize(m));
     if (Math.abs(origR - wantR) > 0.5) return null;
     const [cx, cy] = apply(matrix, m.points[0]!);
     const dx = cx - (x0 + x1) / 2;
     const dy = cy - (y0 + y1) / 2;
-    const rect = numbers(orig, 'Rect');
     const contents = orig.get(PDFName.of('Contents'));
     return {
       Subtype: 'Polygon',
@@ -1753,6 +1807,7 @@ function nativeForm(orig: PDFDict, m: Markup, matrix: Matrix): LiteralObject | n
       ...(contents ? { Contents: contents as never } : {}),
       Vertices: v.map((n, i) => n + (i % 2 ? dy : dx)),
       ...(rect.length === 4 ? { Rect: [rect[0]! + dx, rect[1]! + dy, rect[2]! + dx, rect[3]! + dy] } : {}),
+      ...(pictured ? { ...kept, CountStyle: 'Custom' } : {}),
     };
   }
   if (m.type === 'radius' && subtype === 'Polygon' && intent === 'PolygonRadius' && m.points.length >= 2) {
@@ -1765,14 +1820,14 @@ function nativeForm(orig: PDFDict, m: Markup, matrix: Matrix): LiteralObject | n
     return { Vertices: m.points.flatMap((p) => apply(matrix, p)), Curves: bezierHandles(m.points, m.bulges, m.type !== 'polylength', matrix) };
   }
   if (m.type === 'image' && subtype === 'Square' && orig.has(PDFName.of('Image'))) return { Subtype: 'Square' };
-  if (m.type === 'image' && subtype === 'Stamp' && m.pdfAnnot?.image && m.image && markupDigest({ image: m.image } as Markup) === m.pdfAnnot.image) {
+  if (m.type === 'image' && subtype === 'Stamp' && stillPictured(m.image)) {
     // Another tool's stamp, moved or resized only: its own (vector) appearance, fitted to the new box.
     const name = orig.get(PDFName.of('Name'));
-    return { Subtype: 'Stamp', [KEEP_APPEARANCE]: true, ...(name ? { Name: name as never } : {}) };
+    return { Subtype: 'Stamp', ...kept, ...(name ? { Name: name as never } : {}) };
   }
-  if (m.type === 'attachment' && subtype === 'FileAttachment' && m.pdfAnnot?.image && m.image && markupDigest({ image: m.image } as Markup) === m.pdfAnnot.image) {
+  if (m.type === 'attachment' && subtype === 'FileAttachment' && stillPictured(m.image)) {
     // Another tool's attachment, moved or resized only: its own appearance, fitted to the new box.
-    return { [KEEP_APPEARANCE]: true };
+    return kept;
   }
   if ((m.type === 'note' || m.type === 'flag') && subtype === 'Text') {
     const name = nameValue(orig, 'Name');
@@ -2498,7 +2553,7 @@ export async function exportWithAnnotations(original: ArrayBuffer, markups: read
         ? [StandardFonts.HelveticaBold, StandardFonts.Helvetica, ...(m.stamp?.art ? [StandardFonts.HelveticaBoldOblique, StandardFonts.HelveticaOblique] : [])]
         : styleCapabilities(m.type).font ? [standardFont(m.style, isMeasureKind(m.type))] : []),
       // Styled parts of a text markup letter in the weights and slants they use.
-      ...(isTextType(m.type) ? styleRuns(m.text ?? '', spansOf(m), baseTextStyle(m)).map((r) => standardFont({ ...m.style, bold: r.bold, italic: r.italic }, false)) : []),
+      ...(isTextType(m.type) ? styleRuns(m.text ?? '', spansOf(m), baseTextStyle(m)).map((r) => standardFont({ ...m.style, bold: r.bold, italic: r.italic, fontFamily: r.font ?? m.style.fontFamily }, false)) : []),
       // A table's cells can each have a font of their own.
       ...(m.type === 'table' ? tableCells(m).map((c) => standardFont(c.style, false)) : []),
       ...(m.style.lineStyle ? lineStyleFonts(m.style.lineStyle).map(artStandardFont) : []),

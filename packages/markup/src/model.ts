@@ -1,4 +1,4 @@
-import { effectiveKind, expandArcs, isMeasureKind, type ManualQuantity, type MeasureKind, type MeasureProps, type Slope } from '@nb/measure';
+import { effectiveKind, expandArcs, isMeasureKind, type ManualQuantity, type MeasureKind, type MeasureProps, type Scale, type Slope } from '@nb/measure';
 import { arcPoints } from './arc.ts';
 import { TYPE_INFO } from './types.ts';
 import type { StampContent } from './stamp';
@@ -433,6 +433,11 @@ export interface Markup {
   holeBulges?: (number[] | null)[];
   /** Measurements: depth or height in meters (volume for areas, wall area for lengths). */
   depth?: number;
+  /**
+   * An imported measurement's own scale, where the page's would read differently: it applies while
+   * the page has no scale, or has this one in other units (see `scaleOfMarkup`).
+   */
+  measureScale?: Scale;
   /** Measurements: the document assembly (see `Assembly`) whose quantities it stands for. */
   assemblyId?: string;
   /** Measurements: per assembly item id, a quantity (before waste) set by hand instead of the item's formula. */
@@ -760,6 +765,11 @@ export function mapGeometry(m: Geometry, f: (p: Point) => Point): Geometry {
   return m.holes ? { points: m.points.map(f), holes: m.holes.map((h) => h.map(f)) } : { points: m.points.map(f) };
 }
 
+/** How many segments a measurement's path has: an area's or volume's closes back to its start. */
+export function segmentCount(m: Pick<Markup, 'type' | 'points'>): number {
+  return m.type === 'area' || m.type === 'volume' ? m.points.length : m.points.length - 1;
+}
+
 /** What a markup's measurement depends on besides its points. */
 export function measureProps(m: Pick<Markup, 'holes' | 'depth' | 'slope' | 'bulges' | 'holeBulges' | 'manual'>): MeasureProps {
   return { holes: m.holes, depth: m.depth, slope: m.slope, ...(m.manual ? { manual: m.manual } : {}), ...(m.bulges?.some(Boolean) ? { bulges: m.bulges } : {}), ...(m.holeBulges ? { holeBulges: m.holeBulges } : {}) };
@@ -876,7 +886,9 @@ function unrotatedBounds(m: Markup): Rect {
     (m.type === 'cloud' || m.type === 'polygonCloud' ? cloudReach(m) : 0) +
     (isMeasureKind(m.type) ? markerSize(m) * (m.type === 'angle' ? 3 : 1) : 0) +
     (m.type === 'length' || m.type === 'dimension' ? Math.abs(m.style.leader ?? 0) : 0);
-  const out = { x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 };
+  let out = { x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 };
+  const tips = miterTips(m);
+  if (tips.length) out = boundsOf([[out.x, out.y], [out.x + out.w, out.y + out.h], ...tips]);
   // Text slid past an end takes the dimension line out with it.
   const line = dimensionLine(m);
   if (!line) return out;
@@ -910,10 +922,36 @@ export function markerSize(m: Markup): number {
   return m.style.arcRadius ?? Math.max(3, m.style.width * 3);
 }
 
-/** Length of a line ending (arrowhead length, tick length, circle diameter), in points. */
+/**
+ * The size of a line ending in points: the length of an arrowhead's sides. As in Revu it is nine
+ * line widths, and the other endings are in proportion (see `lineEnding`).
+ */
 export function capSize(m: Markup): number {
-  const base = isMeasureKind(m.type) ? markerSize(m) * 2 : Math.max(6, m.style.width * 4);
-  return base * (m.style.capScale ?? 1);
+  return (m.style.width || 1) * 9 * (m.style.capScale ?? 1);
+}
+
+/** PDF's usual limit on how far a pointed corner reaches, as a multiple of the line width: sharper ones are cut off. */
+export const MITER_LIMIT = 10;
+
+/** The outer points of a path's pointed corners, which reach past half the line width. */
+function miterTips(m: Markup): Point[] {
+  const closed = m.type === 'polygon' || m.type === 'area' || m.type === 'perimeter' || m.type === 'volume' || m.type === 'space';
+  if (!closed && m.type !== 'polyline' && m.type !== 'polylength' && m.type !== 'connector' && m.type !== 'angle') return [];
+  const n = m.points.length;
+  return m.points.flatMap((p, i): Point[] => {
+    if (!closed && (i === 0 || i === n - 1)) return [];
+    const [u, v] = [m.points[(i - 1 + n) % n]!, m.points[(i + 1) % n]!].map((q) => {
+      const d = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+      return [(q[0] - p[0]) / d, (q[1] - p[1]) / d] as const;
+    }) as [readonly [number, number], readonly [number, number]];
+    // One over the sine of half the corner's angle.
+    const ratio = 1 / Math.sqrt(Math.max((1 - u[0] * v[0] - u[1] * v[1]) / 2, 1e-12));
+    const [sx, sy] = [u[0] + v[0], u[1] + v[1]];
+    const s = Math.hypot(sx, sy);
+    if (ratio > MITER_LIMIT || s < 1e-9) return [];
+    const reach = (m.style.width / 2) * ratio;
+    return [[p[0] - (sx / s) * reach, p[1] - (sy / s) * reach]];
+  });
 }
 
 /** Radius of the arcs along a cloud's edge. */

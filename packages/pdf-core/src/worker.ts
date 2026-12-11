@@ -9,6 +9,7 @@ declare const self: DedicatedWorkerGlobalScope;
 const FPDFBitmap_BGRA = 4;
 const FPDF_ANNOT = 0x01;
 const FPDF_REVERSE_BYTE_ORDER = 0x10;
+const FPDF_PRINTING = 0x800;
 const FPDF_PAGEOBJ_PATH = 2;
 const FPDF_PAGEOBJ_FORM = 5;
 const FPDF_SEGMENT_LINETO = 0;
@@ -711,7 +712,7 @@ async function renderPixels(m: WrappedPdfiumModule, doc: OpenDoc, host: Host, re
   host.busy = req.pageIndex;
   try {
     m.FPDFBitmap_FillRect(bitmap, 0, 0, w, h, req.transparent ? 0x00ffffff : 0xffffffff);
-    const flags = FPDF_ANNOT | FPDF_REVERSE_BYTE_ORDER;
+    const flags = FPDF_ANNOT | FPDF_REVERSE_BYTE_ORDER | (req.printing ? FPDF_PRINTING : 0);
     if (!(await drawPage(m, host, page, bitmap, req.x, req.y, pageSizePx(m, page, req.scale), flags, stop))) return null;
     return bitmapPixels(m, bitmap, w, h);
   } finally {

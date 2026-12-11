@@ -1,5 +1,5 @@
 /** How an imported Bluebeam measurement (or dimension) looks, from what its annotation stores. */
-import { labelAnchor, measureLabel } from '@nb/measure';
+import { DEFAULT_SCALE, labelAnchor, measureLabel, type Scale } from '@nb/measure';
 import { arr, dict, nameOf, num, nums, parseDefaultStyle, scaleFromMeasure, str, type PdfDictValue } from './bluebeam';
 import { bulgeMidpoint } from './cad';
 import { capSize, dimensionLine, isMeasureKind, measureProps, type Markup, type MarkupStyle, type MarkupType, type Point } from './model';
@@ -61,9 +61,9 @@ export function bluebeamLabelLook(shape: Shape, r: PdfDictValue, toPage: (x: num
   }
   const head = nums(arr(draw.Arrows)[0]);
   if (head.length === 2 && (type === 'length' || type === 'dimension')) {
-    // The same area as Bluebeam's head, whose proportions differ a little from ours.
+    // The same area as Bluebeam's head, whose proportions can differ a little from ours (30° sides).
     const usual = capSize({ type, style: { ...style, width, capScale: 1 } } as Markup);
-    look.capScale = round(Math.sqrt((head[0]! * head[1]!) / (usual * usual * 0.45)));
+    look.capScale = round(Math.sqrt((head[0]! * head[1]!) / (usual * usual * Math.cos(Math.PI / 6) * 0.5)));
   }
 
   // No caption flag and no text drawn (Sketch to Scale): Bluebeam shows no label.
@@ -92,12 +92,16 @@ export function bluebeamLabelLook(shape: Shape, r: PdfDictValue, toPage: (x: num
   }
   const home = labelAnchor(type as Exclude<MarkupType, 'dimension'> & Parameters<typeof labelAnchor>[0], points);
   look.labelShift = [round(main.at[0] - home[0]), round(main.at[1] - home[1])];
-  if (type === 'polylength' && points.length > 2) {
+  // An area or volume shows its sides' lengths only where Bluebeam's own switch is on.
+  const sided = (type === 'area' || type === 'volume') && r.Segments === true;
+  if ((type === 'polylength' && points.length > 2) || sided) {
     const segments = texts.filter((t) => t !== main);
+    const count = sided ? points.length : last;
+    if (sided && segments.length) look.showSegmentLabels = true;
     if (!segments.length) look.showSegmentLabels = false;
-    else if (segments.length === last) {
+    else if (segments.length === count) {
       look.segmentLabelShifts = segments.map((t, i) => {
-        const [a, b] = [points[i]!, points[i + 1]!];
+        const [a, b] = [points[i]!, points[(i + 1) % points.length]!];
         const bulge = shape.extra?.bulges?.[i] ?? 0;
         const mid = bulge ? bulgeMidpoint(a, b, bulge) : [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
         return [round(t.at[0] - mid[0]!), round(t.at[1] - mid[1]!)];
@@ -116,6 +120,28 @@ function parts(s: string) {
 }
 
 /**
+ * The scale of a Bluebeam measurement's own /Measure, where `scale` (the one it would otherwise be
+ * read at) does not give the value Bluebeam saved: on a page with no scale, or one whose units differ.
+ */
+export function ownMeasureScale(m: Markup, r: PdfDictValue, scale: Scale): Scale | null {
+  const { type, points } = m;
+  if (!isMeasureKind(type) || type === 'count' || type === 'manual' || r.NBData !== undefined || !fromBluebeam(r)) return null;
+  const own = scaleFromMeasure(dict(r.Measure));
+  if (!own) return null;
+  if (scale === DEFAULT_SCALE) return own;
+  if (Math.abs(own.metersPerPoint / scale.metersPerPoint - 1) > 1e-6) return null;
+  const saved = (str(r.Contents) ?? '').split(/\r\n?|\n/).at(-1)!.trim();
+  const read = (s: Scale) => measureLabel(type, points, s, measureProps(m));
+  return read(own) === saved && !sameReading(read(scale), saved) ? own : null;
+}
+
+/** Whether two readings are one value, give or take the last digit. */
+function sameReading(x: string, y: string): boolean {
+  const [a, b] = [parts(x), parts(y)];
+  return x === y || (!!a && !!b && a.unit === b.unit && Math.abs(a.n - b.n) <= a.step * 1.001);
+}
+
+/**
  * Where Bluebeam saved a measurement's value written a little differently than we format it (its
  * precision, or the last digit rounded the other way): ours and theirs. Theirs is shown for as long
  * as the geometry and scale still give ours.
@@ -128,6 +154,5 @@ export function savedValueText(m: Markup, r: PdfDictValue): { computed: string; 
   if (!scale || !saved) return null;
   const computed = measureLabel(type, points, scale, measureProps(m));
   if (computed === saved) return null;
-  const [a, b] = [parts(computed), parts(saved)];
-  return a && b && a.unit === b.unit && Math.abs(a.n - b.n) <= a.step * 1.001 ? { computed, saved } : null;
+  return sameReading(computed, saved) ? { computed, saved } : null;
 }

@@ -478,7 +478,11 @@ function groupTemplate(parent: Part, children: Part[], parentStyle: MarkupStyle,
       points = [];
       for (let k = 0; k < n.length; k += 2) points.push(at(n[k]!, n[k + 1]!));
     } else {
-      const { w, h, inset } = boxOf(p.dict)!;
+      const { w, h, inset: rd } = boxOf(p.dict)!;
+      // A Square or Circle's line runs half its width inside /Rect less /RD (see the PDF import).
+      const bs = p.dict.BS as PdfDict | undefined;
+      const half = p.type === 'rect' || p.type === 'ellipse' ? (num(bs?.W ?? null) ?? 1) / 2 : 0;
+      const inset = rd.map((v) => v + half) as typeof rd;
       const [x, y] = at(f.rx, f.ry + h);
       // /RD is left, top, right, bottom; page space is y down, so the top inset is added to y.
       points = [

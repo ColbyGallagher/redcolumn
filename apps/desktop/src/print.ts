@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PRINT_MODE, type PrintMode } from './capabilities';
-import { defaultPrinterCommand, jobSettings, parseDefaultPrinter, printOptions } from './printOptions';
+import { defaultPrinterCommand, jobSettings, lpArgs, parseDefaultPrinter, printOptions } from './printOptions';
+import { printPdfWindows } from './printWindows';
 
 /** Hidden print windows show only images this process wrote, so scripts are off. */
 
@@ -182,5 +183,29 @@ export async function printBytes(bytes: Uint8Array, mode: PrintMode = PRINT_MODE
     else throw new Error('Image printing is drawn in the window');
   } finally {
     forget(file);
+  }
+}
+
+/**
+ * Prints a vector PDF directly to the chosen printer without rasterizing it through HTML.
+ * Uses Direct2D/WinRT on Windows and CUPS `lp` on macOS and Linux.
+ */
+export async function printPdfDirect(bytes: Uint8Array, settings: unknown): Promise<void> {
+  const validated = jobSettings(settings, (await printerNames()).map((p) => p.name));
+  const file = await writeTemp(bytes, 'pdf');
+  try {
+    if (process.platform === 'win32') {
+      await printPdfWindows(file, validated);
+      return;
+    }
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn('lp', lpArgs(validated, file), { windowsHide: true });
+      let stderr = '';
+      child.stderr?.setEncoding('utf8').on('data', (d: string) => (stderr += d));
+      child.on('error', reject);
+      child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(stderr.trim() || 'The system print command failed'))));
+    });
+  } finally {
+    await fs.unlink(file).catch(() => undefined);
   }
 }

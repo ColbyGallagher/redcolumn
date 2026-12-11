@@ -1,5 +1,5 @@
 import { PdfEngine, type DocumentInfo, type PdfDocument } from '@nb/pdf-core';
-import { DEFAULT_STATUSES, importAnnotations, importColumns, importGeoRegions, importStatuses, statusIdOf, type ImportedExtras, type Markup, type MarkupDocument, type GeoFacet, type ImportFacet, type LinkFacet, type StitchFacet, type StoredStitchGroup } from '@nb/markup';
+import { DEFAULT_STATUSES, importAnnotations, importColumns, importGeoRegions, importStatuses, isCustomCount, statusIdOf, type ImportedExtras, type Markup, type MarkupDocument, type GeoFacet, type ImportFacet, type LinkFacet, type StitchFacet, type StoredStitchGroup } from '@nb/markup';
 import { DEFAULT_CHAINAGE_HINTS, DEFAULT_LINK_HINTS, detectChainageLinks, idTest, SheetLookup, type DetectedLink, type LinkHints, type SetHints } from '@nb/sheets';
 import { stitchSet, type StitchPage } from '@nb/stitch';
 import { detectLinks, detectSheets, type PageText, type SheetInfo } from '@nb/sheets';
@@ -291,16 +291,18 @@ export async function readPdfAnnotations(bytes: ArrayBuffer, store: MarkupDocume
     for (let i = 0; i < doc.pages.length; i++) {
       signal?.throwIfAborted();
       const annotations = await doc.annotations(i);
-      // Stamps, file attachments, and Bluebeam image markups whose embedded photo was not decoded,
-      // come in as a picture of their own appearance. Otherwise a square image is imported as an
-      // empty rectangle and the original picture is hidden.
+      // Stamps, file attachments, custom count symbols, and Bluebeam image markups whose embedded
+      // photo was not decoded, come in as a picture of their own appearance. Otherwise a square image
+      // is imported as an empty rectangle and the original picture is hidden.
       for (const a of annotations) {
         if (a.appData || a.flags & (1 | 2 | 32)) continue;
         const squareImage = a.subtype === 'Square' && a.intent === 'SquareImage';
-        if (a.subtype !== 'Stamp' && a.subtype !== 'FileAttachment' && !squareImage) continue;
+        const customCount = a.subtype === 'Polygon' && isCustomCount(rawDict(raw, i, a));
+        if (a.subtype !== 'Stamp' && a.subtype !== 'FileAttachment' && !squareImage && !customCount) continue;
         if (squareImage && imageDecoded(raw, i, a)) continue;
         if (!raw && !squareImage) continue;
-        const image = await doc.annotationImage(i, a.index, squareImage ? 2 : 3).catch(() => null);
+        // A count symbol is small on the page, so it gets more pixels per point.
+        const image = await doc.annotationImage(i, a.index, squareImage ? 2 : customCount ? 8 : 3).catch(() => null);
         if (!image) continue;
         const url = `data:image/png;base64,${toBase64(await encodePng(image.width, image.height, image.rgba))}`;
         if (raw) raw.appearances!.set(`${i}:${a.index}`, url);
@@ -352,16 +354,20 @@ function imageDecoded(
   a: { index: number; objectNumber?: number },
 ): boolean {
   if (!raw) return false;
-  const page = raw.pages[pageIndex];
-  if (!page) return false;
-  let dict = page.annots[a.index] ?? null;
-  if (a.objectNumber && page.objectNumbers[a.index] !== a.objectNumber) {
-    const at = page.objectNumbers.indexOf(a.objectNumber);
-    dict = at >= 0 ? (page.annots[at] ?? null) : null;
-  }
-  const image = dict?.Image;
+  const image = rawDict(raw, pageIndex, a)?.Image;
   const num = image && typeof image === 'object' && 'num' in image && typeof (image as { num: unknown }).num === 'number' ? (image as { num: number }).num : null;
   return num != null && raw.images.has(num);
+}
+
+/** The raw dictionary of one of PDFium's annotations. */
+function rawDict<T>(raw: { pages: { annots: (T | null)[]; objectNumbers: number[] }[] } | null, pageIndex: number, a: { index: number; objectNumber?: number }): T | null {
+  const page = raw?.pages[pageIndex];
+  if (!page) return null;
+  if (a.objectNumber && page.objectNumbers[a.index] !== a.objectNumber) {
+    const at = page.objectNumbers.indexOf(a.objectNumber);
+    return at >= 0 ? (page.annots[at] ?? null) : null;
+  }
+  return page.annots[a.index] ?? null;
 }
 
 function toBase64(bytes: Uint8Array): string {
