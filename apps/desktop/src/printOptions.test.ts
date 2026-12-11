@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { jobSettings, parseDefaultPrinter, printOptions } from './printOptions.ts';
+import { jobSettings, lpArgs, parseDefaultPrinter, printOptions, printTicketXml } from './printOptions.ts';
 
 const good = { deviceName: 'Office', copies: 2, width: 842, height: 595, greyscale: true };
 
@@ -26,4 +26,50 @@ test('the default printer is read from the system', () => {
   assert.equal(parseDefaultPrinter('win32', '\r\nHKEY_CURRENT_USER\\x\r\n    Device    REG_SZ    Office Laser,winspool,Ne00:\r\n'), 'Office Laser');
   assert.equal(parseDefaultPrinter('linux', 'system default destination: Office_Laser\n'), 'Office_Laser');
   assert.equal(parseDefaultPrinter('darwin', 'no system default destination\n'), null);
+});
+
+test('CUPS lp arguments pass printer, copies, media size, greyscale and separator', () => {
+  assert.deepEqual(lpArgs(good, '/tmp/sheet.pdf'), [
+    '-d',
+    'Office',
+    '-n',
+    '2',
+    '-o',
+    'collate=true',
+    '-o',
+    'media=A4',
+    '-o',
+    'ColorModel=Gray',
+    '-o',
+    'print-color-mode=monochrome',
+    '--',
+    '/tmp/sheet.pdf',
+  ]);
+  assert.deepEqual(lpArgs({ deviceName: 'Plotter', copies: 1, width: 1000, height: 1500, greyscale: false }, '/tmp/-weird.pdf'), [
+    '-d',
+    'Plotter',
+    '-n',
+    '1',
+    '-o',
+    'collate=true',
+    '-o',
+    'media=Custom.1000x1500pt',
+    '--',
+    '/tmp/-weird.pdf',
+  ]);
+});
+
+test('Windows PrintTicket XML encodes copies, orientation, colour and standard or custom media', () => {
+  const xml = printTicketXml(good);
+  assert.match(xml, /JobCopiesAllDocuments[^>]*><psf:Value[^>]*>2<\/psf:Value>/);
+  assert.match(xml, /psk:Landscape/);
+  assert.match(xml, /psk:Monochrome/);
+  assert.match(xml, /psk:ISOA4/);
+
+  const custom = printTicketXml({ deviceName: 'Plotter', copies: 1, width: 1000, height: 1500, greyscale: false });
+  assert.match(custom, /psk:Portrait/);
+  assert.match(custom, /psk:Color/);
+  assert.match(custom, /psk:CustomMediaSize/);
+  assert.match(custom, /MediaSizeWidth[^>]*><psf:Value[^>]*>352778<\/psf:Value>/);
+  assert.match(custom, /MediaSizeHeight[^>]*><psf:Value[^>]*>529167<\/psf:Value>/);
 });

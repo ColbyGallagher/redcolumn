@@ -3,7 +3,7 @@ import type { PrintJobSettings, RedcolumnDesktop } from './host';
 import { ownedBytes } from './tokens';
 
 /** Fine linework needs more than screen resolution. */
-const TARGET_DPI = 200;
+const TARGET_DPI = 300;
 const MIN_DPI = 96;
 /** Pixels per page, so a large sheet stays within memory and canvas limits (about ARCH E1 at 150 dpi). */
 const MAX_PIXELS = 30_000_000;
@@ -35,7 +35,7 @@ export async function printPdfAsImages(bytes: Uint8Array, host: RedcolumnDesktop
         const scale = printScale(page.width, page.height);
         const width = Math.max(1, Math.round(page.width * scale));
         const height = Math.max(1, Math.round(page.height * scale));
-        const { bitmap } = await doc.renderTile(i, scale, 0, 0, width, height);
+        const { bitmap } = await doc.renderTile(i, scale, 0, 0, width, height, { printing: true });
         const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
         const ctx = canvas.getContext('2d');
         if (!ctx) throw new Error('Could not draw the page.');
