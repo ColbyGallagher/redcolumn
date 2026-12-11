@@ -126,7 +126,8 @@ export interface RedcolumnDesktop {
   onMarkupLinks?(cb: (links: { doc: string; markup: string; name: string }[]) => void): () => void;
   /** Stapler / Combine: pick files or folders, pick an output directory, write output PDFs, and receive Explorer right-click batches. */
   stapler?: DesktopStapler;
-  printPdf(bytes: Uint8Array): Promise<void>;
+  /** With settings, prints the vector PDF directly to the named printer; without, uses the system print verb. */
+  printPdf(bytes: Uint8Array, settings?: PrintJobSettings): Promise<void>;
   /** Pages drawn to images are sent one at a time; the main process builds and prints the document. */
   beginPrint(): Promise<string>;
   addPrintPage(job: string, bytes: Uint8Array, type: string, width: number, height: number): Promise<void>;

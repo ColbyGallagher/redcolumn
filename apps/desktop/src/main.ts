@@ -26,7 +26,7 @@ import { RevuSettings, revuSettingsRoot } from './revuSettings';
 import { revealFileByToken } from './reveal';
 import { pkiRequest } from './pki';
 import { TokenClient } from './token-ipc';
-import { addImagePage, beginImagePrint, cancelImagePrint, finishImagePrint, listPrinters, printBytes, printerProperties } from './print';
+import { addImagePage, beginImagePrint, cancelImagePrint, finishImagePrint, listPrinters, printBytes, printPdfDirect, printerProperties } from './print';
 import { registerAppProtocol } from './protocol';
 import { harden, installMenu, installPermissions } from './security';
 import { DesktopServers } from './servers';
@@ -152,8 +152,12 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
       return fn(...args);
     });
   };
-  handle('print:pdf', async (bytes) => {
+  handle('print:pdf', async (bytes, settings) => {
     if (!(bytes instanceof Uint8Array)) throw new Error('Nothing to print.');
+    if (settings !== undefined) {
+      await printPdfDirect(bytes, settings);
+      return;
+    }
     await printBytes(bytes, 'verb');
   });
   handle('print:begin', () => beginImagePrint());
