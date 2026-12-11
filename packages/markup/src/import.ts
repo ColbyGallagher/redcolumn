@@ -1107,22 +1107,29 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
         return [{ type: 'radius', points: [verts[1]!, verts[0]!, ...(verts[2] ? [verts[2]] : [])], filled: false, measure: true, style: { ...base, ...labelStyle } }];
       }
       if (verts.length < 3) return [];
-      const b = bounds(verts);
-      const boxed = verts.length === 4 && verts.every(([x, y]) => (Math.abs(x - b[0]![0]) < 0.5 || Math.abs(x - b[1]![0]) < 0.5) && (Math.abs(y - b[0]![1]) < 0.5 || Math.abs(y - b[1]![1]) < 0.5));
+      const cloudy = a.cloudy || !!dict(r.BE) || intent === 'PolygonCloud';
+      // Bluebeam keeps a turned polygon or cloud's vertices as they were before the turn: /Rotation
+      // (clockwise degrees) turns them about the middle of /Rect. Only seen on shapes, not measurements.
+      const turn = !measured && rect.length === 4 ? (num(r.Rotation) ?? 0) % 360 : 0;
+      const middle = turn ? toPage((rect[0]! + rect[2]!) / 2, (rect[1]! + rect[3]!) / 2) : null;
+      const outline = middle ? verts.map((p) => rotatePoint(p, middle, turn)) : verts;
+      const b = bounds(outline);
+      const boxed = outline.length === 4 && outline.every(([x, y]) => (Math.abs(x - b[0]![0]) < 0.5 || Math.abs(x - b[1]![0]) < 0.5) && (Math.abs(y - b[0]![1]) < 0.5 || Math.abs(y - b[1]![1]) < 0.5));
       // A rectangular cloud is our box cloud; any other outline is a polygon cloud.
-      if (a.cloudy || dict(r.BE) || intent === 'PolygonCloud') {
+      if (cloudy) {
         const be = dict(r.BE);
         const beStyle = nameOf(be?.S);
         const intensity = num(be?.I);
-        const noCloud = beStyle === 'S' || (be !== null && intensity === 0);
+        // Without a border effect the edges are straight, whatever the intent says.
+        const noCloud = be ? beStyle === 'S' || intensity === 0 : !a.cloudy;
         // Bluebeam's own clouds, told by its 16-letter annotation names, are drawn as it draws them.
         const hooked = !noCloud && beStyle === 'C' && /^[A-Z]{16}$/.test(str(r.NM) ?? '');
         const arcRadius = hooked ? Math.round((intensity ?? 1) * REVU_CLOUD_RADIUS * 100) / 100 : Math.max(3, (intensity ?? 1) * 3);
-        const style = noCloud ? { ...base, ...fill, noCloud: true } : { ...base, ...fill, arcRadius, ...(hooked ? { cloudHooks: true } : {}) };
+        const style = noCloud ? { ...base, ...fill, noCloud: true } : { ...base, ...fill, arcRadius, ...(hooked ? { cloudHooks: true } : {}), ...(be?.Invert === true ? { cloudInside: true } : {}) };
         // Its scallops are counted from the first vertex, so a box keeps that corner first.
-        const opposite = verts.find(([x, y]) => Math.abs(x - verts[0]![0]) >= 0.5 && Math.abs(y - verts[0]![1]) >= 0.5);
-        const corners = hooked && opposite ? [verts[0]!, opposite] : b;
-        return [boxed ? { type: 'cloud', points: corners, filled: true, style } : { type: 'polygonCloud', points: verts, filled: true, style }];
+        const opposite = outline.find(([x, y]) => Math.abs(x - outline[0]![0]) >= 0.5 && Math.abs(y - outline[0]![1]) >= 0.5);
+        const corners = hooked && opposite ? [outline[0]!, opposite] : b;
+        return [boxed ? { type: 'cloud', points: corners, filled: true, style } : { type: 'polygonCloud', points: outline, filled: true, style }];
       }
       const curves = nums(r.Curves);
       const cutouts = arr(r.Cutouts).map((h, i) => ({ points: pagePoints(nums(h), toPage), curves: nums(arr(r.CutoutsCurves)[i]) })).filter((h) => h.points.length > 2);
@@ -1136,7 +1143,7 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
       const areaLike = intent === 'PolygonDimension' || (measured && /SketchToScale$/.test(intent));
       if (intent === 'PolygonVolume') return [{ type: 'volume', points: verts, filled: true, measure: true, style: { ...base, ...fill, ...labelStyle }, extra: geometry }];
       if (areaLike) return [{ type: 'area', points: verts, filled: true, measure: true, style: { ...base, ...fill, ...labelStyle }, extra: geometry }];
-      return [{ type: 'polygon', points: verts, filled: true, style: { ...base, ...fill }, ...(geometry.bulges ? { extra: { bulges: geometry.bulges } } : {}) }];
+      return [{ type: 'polygon', points: outline, filled: true, style: { ...base, ...fill }, ...(geometry.bulges ? { extra: { bulges: geometry.bulges } } : {}) }];
     }
     case 'PolyLine': {
       if (verts.length < 2) return [];

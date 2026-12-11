@@ -528,6 +528,13 @@ function lineEnding(kind: LineEnding, tip: Point, [ux, uy]: [number, number], si
     case 'filledArrow':
       // Unstroked so the point stays sharp however thick the line is.
       return { parts: [{ ...shape([tip, at(-size, half), at(-size, -half)], true), stroke: false }], trim: size };
+    // Reversed: the point stays on the line's end and the arrow opens out beyond it.
+    case 'reverseOpenArrow':
+      return { parts: [{ path: polyline([at(size, half), tip, at(size, -half)]), stroke: true, fill: null, decoration: true }], trim: 0 };
+    case 'reverseClosedArrow':
+      return { parts: [shape([tip, at(size, half), at(size, -half)], false)], trim: 0 };
+    case 'filledReverseArrow':
+      return { parts: [{ ...shape([tip, at(size, half), at(size, -half)], true), stroke: false }], trim: 0 };
     case 'circle':
     case 'filledCircle': {
       const r = size * 0.3;
@@ -548,7 +555,8 @@ function lineEnding(kind: LineEnding, tip: Point, [ux, uy]: [number, number], si
       return { parts: [{ path: polyline([at(0, -size / 2), at(0, size / 2)]), stroke: true, fill: null, decoration: true }], trim: 0 };
     case 'slash': {
       const k = size / 2 / Math.SQRT2;
-      return { parts: [{ path: polyline([at(-k, -k), at(k, k)]), stroke: true, fill: null, decoration: true }], trim: 0 };
+      // Leaning like "/" on a line running right.
+      return { parts: [{ path: polyline([at(-k, k), at(k, -k)]), stroke: true, fill: null, decoration: true }], trim: 0 };
     }
   }
 }
