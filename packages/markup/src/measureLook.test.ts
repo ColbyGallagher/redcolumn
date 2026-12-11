@@ -131,8 +131,8 @@ test('an imported length has its text in a gap in the line, along it, and arrowh
   const half = width('1,411.11 mm') / 2 + 2;
   near(gap[0], [200 - half, 300 - 14.4]);
   near(gap[2], [200 + half, 300 + 14.4]);
-  // Ours is 6 long and 5.4 wide at this width; the file's is 8 by 9, so the same area is √(72/32.4) as big.
-  close(m.style.capScale!, Math.sqrt(72 / 32.4), 0.01);
+  // Ours is 9·cos 30° long and 9 wide at this width; the file's is 8 by 9, so the same area is √(8/7.79) as big.
+  close(m.style.capScale!, Math.sqrt(8 / (9 * Math.cos(Math.PI / 6))), 0.01);
 
   // Edited, it measures again and its text still follows the line: 100 pt, now straight up the page.
   const edited: Markup = { ...m, points: [[100, 300], [100, 200]] };

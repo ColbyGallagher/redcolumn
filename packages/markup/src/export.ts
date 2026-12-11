@@ -3,7 +3,7 @@ import { PDFArray, PDFBool, PDFContext, PDFDict, PDFDocument, PDFEmbeddedPage, P
 // pdf-lib does not export its literal dictionary type; recover it from a non-overloaded signature.
 type LiteralObject = NonNullable<Parameters<PDFContext['flateStream']>[1]>;
 import { areaLabelOf, areaUnitOf, DEFAULT_SCALE, expandArcs, METERS_PER_UNIT, volumeLabelOf, volumeUnitOf, type GeoRegion, type Scale } from '@nb/measure';
-import { countMarkerOutline, flatten, markupShape, type PathCmd } from './geometry';
+import { countMarkerOutline, flatten, hasDots, markupShape, strokeEnds, type PathCmd } from './geometry';
 import { COUNT_STYLE_FROM_PDF, COUNT_STYLE_TO_PDF, COUNT_SYMBOL_REF, countSymbolImageBox, countSymbolKey, type CountSymbol } from './countSymbol';
 import { connectorLabel } from './flowchart';
 import { lineStyleFonts, lineStyleReach, styledParts, type ArtText, type LineArt } from './lineStyle';
@@ -14,7 +14,7 @@ import { legendLayout, legendRows, legendSymbol } from './legend';
 import { tableCells, tableCellText, tableSummary } from './table';
 import { stampLayout, stampTick } from './stamp';
 import { TYPE_INFO } from './types';
-import { boundsOf, contentBox, isImageType, isMeasureKind, isTextType, markerSize, markupBounds, markupLabel, rotatePoint, rotationCentre, threadReplies, type Markup, type MarkupStyle, type MarkupType, type Point, type Reply, type StatusChange } from './model';
+import { boundsOf, contentBox, isImageType, isMeasureKind, isTextType, markerSize, markupBounds, markupLabel, MITER_LIMIT, rotatePoint, rotationCentre, threadReplies, type Markup, type MarkupStyle, type MarkupType, type Point, type Reply, type StatusChange } from './model';
 import { baseTextStyle, spansOf, styleRuns } from './textSpans';
 import { brokenAroundLabels, dimensionText, labelBox, lineGap, measurementLabel, segmentLabels, textBaselineOffset, textBoxLines } from './render';
 import { hatchDraw, resolveHatch, type HatchDraw } from './hatches';
@@ -334,12 +334,18 @@ function withExportFont(ctx: Ctx, m: Markup): Markup {
 /** The standard font a custom line style's text is set in. */
 const artStandardFont = (t: Pick<ArtText, 'font' | 'bold' | 'italic'>): StandardFonts => STANDARD_FONTS[t.font][(t.bold ? 1 : 0) + (t.italic ? 2 : 0)]!;
 
+/** The operators for a markup's line ends and corners (see `strokeEnds`). */
+function endOps(type: Markup['type']): string {
+  const { cap, join } = strokeEnds(type);
+  return `${cap === 'round' ? 1 : 0} J ${join === 'round' ? 1 : 0} j ${MITER_LIMIT} M`;
+}
+
 /** A custom line style's laid out strokes, fills and text as content stream operators, in the line color. */
 function artOps(art: LineArt, ctx: Ctx, color: [number, number, number], fontRefs: Record<string, PDFRef>): string[] {
   const ops: string[] = ['/GSD gs [] 0 d'];
   const [r, g, b] = color;
   if (art.fill.length) ops.push(`${fmt(r)} ${fmt(g)} ${fmt(b)} rg`, pathOps(art.fill), 'f');
-  if (art.stroke.length) ops.push(pathOps(art.stroke), 'S');
+  if (art.stroke.length) ops.push(...(art.dots ? ['q 1 J', pathOps(art.stroke), 'S Q'] : [pathOps(art.stroke), 'S']));
   if (art.texts.length) {
     ops.push('/GSD gs', `${fmt(r)} ${fmt(g)} ${fmt(b)} rg`);
     for (const t of art.texts) {
@@ -604,8 +610,9 @@ function appearance(ctx: Ctx, m: Markup, rect: [number, number, number, number])
     const sin = Math.sin(a);
     ops.push(`${[cos, sin, -sin, cos, cx - cx * cos + cy * sin, cy - cx * sin - cy * cos].map(fmt).join(' ')} cm`);
   }
-  ops.push('/GS0 gs', `${fmt(style.width)} w`, '1 J 1 j', `${fmt(sr)} ${fmt(sg)} ${fmt(sb)} RG`);
-  if (m.type === 'highlighter') ops.push('0 J');
+  ops.push('/GS0 gs', `${fmt(style.width)} w`, endOps(m.type), `${fmt(sr)} ${fmt(sg)} ${fmt(sb)} RG`);
+  const dots = hasDots(style);
+  const cap = strokeEnds(m.type).cap === 'round' ? 1 : 0;
   let hatchPattern: PDFRef | null = null;
   const artFonts: Record<string, PDFRef> = {};
   const measure = (text: string, family: ArtText['font'], bold: boolean, italic: boolean, size: number) => {
@@ -659,13 +666,12 @@ function appearance(ctx: Ctx, m: Markup, rect: [number, number, number, number])
       ops.push('q /GSF gs', `${fmt(fr)} ${fmt(fg)} ${fmt(fb)} rg`, pathOps(part.path), part.evenOdd ? 'f*' : 'f', 'Q');
       if (!part.stroke) continue;
       ops.push(`/GS0 gs ${dashOp(dash)}`);
-      if (style.dashArray) ops.push('0 J');
+      if (dots) ops.push('1 J');
       ops.push(pathOps(part.path), 'S');
       continue;
     }
     ops.push(part.decoration ? '/GSD gs [] 0 d' : `/GS0 gs ${dashOp(dash)}`);
-    // An exact dash pattern has flat ends, as it does in other viewers.
-    if (style.dashArray) ops.push(part.decoration ? '1 J' : '0 J');
+    if (dots) ops.push(part.decoration ? `${cap} J` : '1 J');
     ops.push(pathOps(part.path));
     if (part.fill) {
       const [fr, fg, fb] = rgb(part.fill);
@@ -986,7 +992,7 @@ function appearance(ctx: Ctx, m: Markup, rect: [number, number, number, number])
         appendCountSymbolOps(ctx, symbol, ops, countXObjects, `LC${i}`);
       } else {
         const [cr, cg, cb] = rgb(symbol.style.stroke);
-        ops.push('q', `${fmt(cr)} ${fmt(cg)} ${fmt(cb)} RG`, `${fmt(symbol.style.width)} w`, '1 J 1 j', dashOp(symbol.style.dashArray ?? dashPattern(symbol.style.dash, symbol.style.width)));
+        ops.push('q', `${fmt(cr)} ${fmt(cg)} ${fmt(cb)} RG`, `${fmt(symbol.style.width)} w`, endOps(symbol.type), ...(hasDots(symbol.style) ? ['1 J'] : []), dashOp(symbol.style.dashArray ?? dashPattern(symbol.style.dash, symbol.style.width)));
         for (const part of markupShape(symbol)) {
           if (part.hatch && part.clip) continue;
           ops.push(pathOps(part.path));
@@ -1165,13 +1171,26 @@ function annotationDict(ctx: Ctx, source: Markup): PDFDict {
     rect[1] = Math.min(...ys) - inset;
     rect[3] = Math.max(...ys) + inset;
   }
+  // A boxless text box has no border for other readers to draw.
+  const borderWidth = (m.style.noBox && m.type === 'text') || (m.style.borderless && (m.type === 'text' || m.type === 'callout')) ? 0 : m.style.width;
+  // Revu draws a Square or Circle's line half its width inside /Rect less /RD, and writes /RD as that
+  // half: /Rect needs a whole width of room outside the middle of the line.
+  const boxShape = m.type === 'rect' || m.type === 'ellipse' || m.type === 'ellipticalArc';
+  // A turned one's /Rect stays the bounds of the turned shape.
+  if (boxShape && !m.rotation) {
+    const box = boundsOf(m.points.map((p) => apply(matrix, p)));
+    rect[0] = Math.min(rect[0], box.x - borderWidth);
+    rect[1] = Math.min(rect[1], box.y - borderWidth);
+    rect[2] = Math.max(rect[2], box.x + box.w + borderWidth);
+    rect[3] = Math.max(rect[3], box.y + box.h + borderWidth);
+  }
   const arcTurn = turnedArc(matrix, m);
   if (arcTurn) {
     // Bluebeam reads a turned arc's ellipse as /Rect less /RD, about the middle of /Rect, before its
     // /Rotation: Rect, centred on the ellipse, holds both that box and the turned arc.
     const [cx, cy] = arcTurn.centre;
-    const hx = Math.max(cx - rect[0], rect[2] - cx, arcTurn.rx);
-    const hy = Math.max(cy - rect[1], rect[3] - cy, arcTurn.ry);
+    const hx = Math.max(cx - rect[0], rect[2] - cx, arcTurn.rx + borderWidth);
+    const hy = Math.max(cy - rect[1], rect[3] - cy, arcTurn.ry + borderWidth);
     rect.splice(0, 4, cx - hx, cy - hy, cx + hx, cy + hy);
   }
   const user = m.points.map((p) => apply(matrix, p));
@@ -1180,8 +1199,6 @@ function annotationDict(ctx: Ctx, source: Markup): PDFDict {
   const curved = (closed: boolean): Point[] => (m.bulges?.some(Boolean) ? expandArcs(m.points, m.bulges, closed).map((p) => apply(matrix, p)) : user);
   const color = rgb(m.style.stroke);
   const fill = m.style.fill ? rgb(m.style.fill) : null;
-  // A boxless text box has no border for other readers to draw.
-  const borderWidth = (m.style.noBox && m.type === 'text') || (m.style.borderless && (m.type === 'text' || m.type === 'callout')) ? 0 : m.style.width;
   const dash = m.style.dashArray ?? dashPattern(m.style.dash, m.style.width);
   const [startCap, endCap] = lineEnds(m);
   const le = [PDF_LINE_ENDINGS[startCap], PDF_LINE_ENDINGS[endCap]];
@@ -1231,8 +1248,9 @@ function annotationDict(ctx: Ctx, source: Markup): PDFDict {
 
   const ub = boundsOf(user);
   // Rect is padded for stroke width and decorations; RD (left, top, right, bottom) tells editors
-  // where the shape's own box sits inside it.
-  const rd = [ub.x - rect[0], rect[3] - (ub.y + ub.h), rect[2] - (ub.x + ub.w), ub.y - rect[1]];
+  // where the shape's own box sits inside it (for a Square or Circle, its border's outer edge).
+  const outer = boxShape ? borderWidth / 2 : 0;
+  const rd = [ub.x - rect[0], rect[3] - (ub.y + ub.h), rect[2] - (ub.x + ub.w), ub.y - rect[1]].map((v) => v - outer);
   let specific: LiteralObject;
   switch (m.type) {
     case 'line':
@@ -1308,7 +1326,7 @@ function annotationDict(ctx: Ctx, source: Markup): PDFDict {
       const angle = (p: Point) => ((((Math.atan2((p[1] - c[1]) / uy, (p[0] - c[0]) / ux) * 180) / Math.PI) % 360) + 360) % 360;
       if (arcTurn) {
         const { rx, ry } = arcTurn;
-        const ins = [rect[2] - rect[0] - 2 * rx, rect[3] - rect[1] - 2 * ry].map((v) => Math.max(0, v / 2));
+        const ins = [rect[2] - rect[0] - 2 * rx, rect[3] - rect[1] - 2 * ry].map((v) => Math.max(0, v / 2 - outer));
         specific = { Subtype: 'Circle', IT: 'CircleArc', RD: [ins[0]!, ins[1]!, ins[0]!, ins[1]!], ...(arcTurn.rotation ? { Rotation: arcTurn.rotation } : {}), Angle1: arcTurn.angle(a1), Angle2: arcTurn.angle(a2), LE: le };
         break;
       }

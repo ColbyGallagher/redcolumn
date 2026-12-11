@@ -3,9 +3,9 @@ import { DEFAULT_SCALE, labelAnchor, measureLabel, polygonCentroid, type Scale }
 import { spaceName } from './spaces';
 import { layoutParagraphs } from './textLists';
 import { baseTextStyle, layoutRuns, lineSize, runsWithin, spansOf, styleRuns, type StyledMeasure } from './textSpans';
-import { markupShape, TEXT_LINE_HEIGHT, textLineHeight, textPadding, type PathCmd, type ShapePart } from './geometry';
+import { hasDots, markupShape, strokeEnds, TEXT_LINE_HEIGHT, textLineHeight, textPadding, type PathCmd, type ShapePart } from './geometry';
 import { bulgeMidpoint } from './cad';
-import { boundsOf, contentBox, dimensionLine, isImageType, isMeasureKind, isTextType, markerSize, markupBounds, markupLabel, measureProps, rotatePoint, rotationCentre, ROTATABLE, segmentCount, TURNED_BY_POINTS, type Markup, type Point } from './model';
+import { boundsOf, contentBox, dimensionLine, MITER_LIMIT, isImageType, isMeasureKind, isTextType, markerSize, markupBounds, markupLabel, measureProps, rotatePoint, rotationCentre, ROTATABLE, segmentCount, TURNED_BY_POINTS, type Markup, type Point } from './model';
 import { COUNT_SYMBOL_REF, countSymbolImageBox } from './countSymbol';
 import { TYPE_INFO } from './types';
 import { legendLayout, legendRows, legendSymbol } from './legend';
@@ -100,8 +100,8 @@ function paintFillAndBorder(ctx: CanvasRenderingContext2D, path: PathCmd[], fill
       y1 = Math.max(y1, y);
     }
   }
-  // Room for half the border and its antialiasing, cut to what the page canvas shows.
-  const reach = ctx.lineWidth * Math.max(Math.hypot(t.a, t.b), Math.hypot(t.c, t.d)) + 2;
+  // Room for the border's pointed corners and its antialiasing, cut to what the page canvas shows.
+  const reach = ctx.lineWidth * (MITER_LIMIT / 2) * Math.max(Math.hypot(t.a, t.b), Math.hypot(t.c, t.d)) + 2;
   x0 = Math.max(0, Math.floor(x0 - reach));
   y0 = Math.max(0, Math.floor(y0 - reach));
   x1 = Math.min(ctx.canvas.width, Math.ceil(x1 + reach));
@@ -117,6 +117,7 @@ function paintFillAndBorder(ctx: CanvasRenderingContext2D, path: PathCmd[], fill
   g.lineWidth = ctx.lineWidth;
   g.lineJoin = ctx.lineJoin;
   g.lineCap = ctx.lineCap;
+  g.miterLimit = ctx.miterLimit;
   g.strokeStyle = ctx.strokeStyle;
   g.fillStyle = fill;
   tracePath(g, path);
@@ -158,6 +159,7 @@ const canvasMeasure = (ctx: CanvasRenderingContext2D): TextMeasure => (text, fon
 /** A custom line style's laid out strokes, fills and text, in the stroke color. */
 function paintArt(ctx: CanvasRenderingContext2D, art: LineArt) {
   ctx.setLineDash([]);
+  if (art.dots) ctx.lineCap = 'round';
   if (art.fill.length) {
     tracePath(ctx, art.fill);
     ctx.fillStyle = ctx.strokeStyle;
@@ -691,11 +693,14 @@ export function drawMarkup(ctx: CanvasRenderingContext2D, m: Markup, zoom = Infi
   const lineWidth = Math.max(style.width, 1 / zoom);
   ctx.lineWidth = lineWidth;
   ctx.strokeStyle = style.stroke;
-  ctx.lineJoin = 'round';
-  ctx.lineCap = m.type === 'highlighter' ? 'butt' : 'round';
+  const ends = strokeEnds(m.type);
+  ctx.lineJoin = ends.join;
+  ctx.lineCap = ends.cap;
+  ctx.miterLimit = MITER_LIMIT;
   // An AI draft no person has approved yet is drawn dashed, whatever its own line, so it reads as a proposal.
   const draftDash = isAiDraft(m) ? Math.max(lineWidth, 2 / (Number.isFinite(zoom) ? zoom : 1)) : 0;
   const dash = draftDash ? [draftDash * 5, draftDash * 3] : (style.dashArray ?? dashPattern(style.dash, lineWidth));
+  const dots = !draftDash && hasDots(style);
   const gap = lineGap(m, scale, (s) => {
     ctx.font = cssFont(style, style.fontSize ?? 10, isMeasureKind(m.type));
     return ctx.measureText(s).width;
@@ -738,7 +743,7 @@ export function drawMarkup(ctx: CanvasRenderingContext2D, m: Markup, zoom = Infi
     if (part.fill && part.stroke && !part.decoration && !fillOnly && strokeAlpha < 1 && fillAlpha > 0) {
       ctx.save();
       ctx.setLineDash(dash);
-      if (style.dashArray) ctx.lineCap = 'butt';
+      if (dots) ctx.lineCap = 'round';
       const done = paintFillAndBorder(ctx, part.path, part.fill, part.evenOdd ? 'evenodd' : 'nonzero', fillAlpha, strokeAlpha);
       ctx.restore();
       if (done) continue;
@@ -756,8 +761,7 @@ export function drawMarkup(ctx: CanvasRenderingContext2D, m: Markup, zoom = Infi
       ctx.save();
       ctx.globalAlpha = strokeAlpha;
       ctx.setLineDash(part.decoration ? [] : dash);
-      // An exact dash pattern is drawn with flat ends, as other viewers do; presets use round ones for dots.
-      if (style.dashArray) ctx.lineCap = part.decoration ? 'round' : 'butt';
+      if (dots && !part.decoration) ctx.lineCap = 'round';
       ctx.stroke();
       ctx.restore();
     }

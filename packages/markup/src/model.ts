@@ -886,7 +886,9 @@ function unrotatedBounds(m: Markup): Rect {
     (m.type === 'cloud' || m.type === 'polygonCloud' ? cloudReach(m) : 0) +
     (isMeasureKind(m.type) ? markerSize(m) * (m.type === 'angle' ? 3 : 1) : 0) +
     (m.type === 'length' || m.type === 'dimension' ? Math.abs(m.style.leader ?? 0) : 0);
-  const out = { x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 };
+  let out = { x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 };
+  const tips = miterTips(m);
+  if (tips.length) out = boundsOf([[out.x, out.y], [out.x + out.w, out.y + out.h], ...tips]);
   // Text slid past an end takes the dimension line out with it.
   const line = dimensionLine(m);
   if (!line) return out;
@@ -920,10 +922,36 @@ export function markerSize(m: Markup): number {
   return m.style.arcRadius ?? Math.max(3, m.style.width * 3);
 }
 
-/** Length of a line ending (arrowhead length, tick length, circle diameter), in points. */
+/**
+ * The size of a line ending in points: the length of an arrowhead's sides. As in Revu it is nine
+ * line widths, and the other endings are in proportion (see `lineEnding`).
+ */
 export function capSize(m: Markup): number {
-  const base = isMeasureKind(m.type) ? markerSize(m) * 2 : Math.max(6, m.style.width * 4);
-  return base * (m.style.capScale ?? 1);
+  return (m.style.width || 1) * 9 * (m.style.capScale ?? 1);
+}
+
+/** PDF's usual limit on how far a pointed corner reaches, as a multiple of the line width: sharper ones are cut off. */
+export const MITER_LIMIT = 10;
+
+/** The outer points of a path's pointed corners, which reach past half the line width. */
+function miterTips(m: Markup): Point[] {
+  const closed = m.type === 'polygon' || m.type === 'area' || m.type === 'perimeter' || m.type === 'volume' || m.type === 'space';
+  if (!closed && m.type !== 'polyline' && m.type !== 'polylength' && m.type !== 'connector' && m.type !== 'angle') return [];
+  const n = m.points.length;
+  return m.points.flatMap((p, i): Point[] => {
+    if (!closed && (i === 0 || i === n - 1)) return [];
+    const [u, v] = [m.points[(i - 1 + n) % n]!, m.points[(i + 1) % n]!].map((q) => {
+      const d = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+      return [(q[0] - p[0]) / d, (q[1] - p[1]) / d] as const;
+    }) as [readonly [number, number], readonly [number, number]];
+    // One over the sine of half the corner's angle.
+    const ratio = 1 / Math.sqrt(Math.max((1 - u[0] * v[0] - u[1] * v[1]) / 2, 1e-12));
+    const [sx, sy] = [u[0] + v[0], u[1] + v[1]];
+    const s = Math.hypot(sx, sy);
+    if (ratio > MITER_LIMIT || s < 1e-9) return [];
+    const reach = (m.style.width / 2) * ratio;
+    return [[p[0] - (sx / s) * reach, p[1] - (sy / s) * reach]];
+  });
 }
 
 /** Radius of the arcs along a cloud's edge. */

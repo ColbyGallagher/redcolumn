@@ -61,9 +61,9 @@ export function bluebeamLabelLook(shape: Shape, r: PdfDictValue, toPage: (x: num
   }
   const head = nums(arr(draw.Arrows)[0]);
   if (head.length === 2 && (type === 'length' || type === 'dimension')) {
-    // The same area as Bluebeam's head, whose proportions differ a little from ours.
+    // The same area as Bluebeam's head, whose proportions can differ a little from ours (30° sides).
     const usual = capSize({ type, style: { ...style, width, capScale: 1 } } as Markup);
-    look.capScale = round(Math.sqrt((head[0]! * head[1]!) / (usual * usual * 0.45)));
+    look.capScale = round(Math.sqrt((head[0]! * head[1]!) / (usual * usual * Math.cos(Math.PI / 6) * 0.5)));
   }
 
   // No caption flag and no text drawn (Sketch to Scale): Bluebeam shows no label.
