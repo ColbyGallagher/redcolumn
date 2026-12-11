@@ -11,6 +11,9 @@ export type LineEnding =
   | 'openArrow'
   | 'closedArrow'
   | 'filledArrow'
+  | 'reverseOpenArrow'
+  | 'reverseClosedArrow'
+  | 'filledReverseArrow'
   | 'circle'
   | 'filledCircle'
   | 'square'
@@ -25,6 +28,9 @@ export const LINE_ENDINGS: { value: LineEnding; label: string }[] = [
   { value: 'openArrow', label: 'Open arrow' },
   { value: 'closedArrow', label: 'Closed arrow' },
   { value: 'filledArrow', label: 'Filled arrow' },
+  { value: 'reverseOpenArrow', label: 'Reverse open arrow' },
+  { value: 'reverseClosedArrow', label: 'Reverse closed arrow' },
+  { value: 'filledReverseArrow', label: 'Filled reverse arrow' },
   { value: 'circle', label: 'Circle' },
   { value: 'filledCircle', label: 'Filled circle' },
   { value: 'square', label: 'Square' },
