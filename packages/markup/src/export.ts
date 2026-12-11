@@ -1013,6 +1013,9 @@ const PDF_LINE_ENDINGS: Record<LineEnding, string> = {
   openArrow: 'OpenArrow',
   closedArrow: 'ClosedArrow',
   filledArrow: 'ClosedArrow',
+  reverseOpenArrow: 'ROpenArrow',
+  reverseClosedArrow: 'RClosedArrow',
+  filledReverseArrow: 'RClosedArrow',
   circle: 'Circle',
   filledCircle: 'Circle',
   square: 'Square',
@@ -1032,7 +1035,8 @@ function lineStyleValue(v: unknown): unknown {
 /** Bluebeam's cloud intensity (0–2) for a cloud's arc size: about 3 pt per step. */
 function cloudEffect(m: Markup): LiteralObject {
   if (m.style.noCloud) return { S: 'S', I: 0 };
-  return { S: 'C', I: Math.max(0, Math.min(2, Math.round((m.style.arcRadius ?? 6) / 3))) };
+  // /Invert is Bluebeam's key for scallops that face inward.
+  return { S: 'C', I: Math.max(0, Math.min(2, Math.round((m.style.arcRadius ?? 6) / 3))), ...(m.style.cloudInside ? { Invert: true } : {}) };
 }
 
 /**
@@ -1640,6 +1644,9 @@ function writeOutline(doc: PDFDocument, pages: PDFPage[], bookmarks: readonly Bo
         const dest = destArray(pages, b.pageIndex, b.rect, b.zoom);
         if (dest) dict.Dest = doc.context.obj(dest);
       }
+      // Text colour and style (PDF 32000 12.3.3): /C in DeviceRGB, /F bit 1 italic, bit 2 bold.
+      if (b.color) dict.C = doc.context.obj(rgb(b.color));
+      if (b.bold || b.italic) dict.F = PDFNumber.of((b.italic ? 1 : 0) | (b.bold ? 2 : 0));
       if (i > 0) dict.Prev = refs[i - 1]!;
       if (i < items.length - 1) dict.Next = refs[i + 1]!;
       if (kids.refs.length) {

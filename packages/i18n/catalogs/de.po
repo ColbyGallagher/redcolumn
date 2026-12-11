@@ -2063,6 +2063,14 @@ msgid "Split Cell"
 msgstr "Zelle teilen"
 
 #: apps/web/src/App.tsx
+msgid "Split Count by Selected"
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "Split Count from Here"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Split View"
 msgstr "Geteilte Ansicht"
 
@@ -3219,6 +3227,10 @@ msgstr "Linienstärken deaktivieren"
 msgid "Document Properties…"
 msgstr "Dokumenteigenschaften…"
 
+#: apps/web/src/commands/appCommands.ts
+msgid "Downloads Page"
+msgstr ""
+
 #: apps/web/src/commands/appCommands.ts apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/StatusBar.tsx
 msgid "Draw to Scale"
 msgstr "Maßstabsgetreu zeichnen"
@@ -3319,7 +3331,7 @@ msgstr "Georeferenz…"
 msgid "Headers & Footers…"
 msgstr "Kopf- und Fußzeilen…"
 
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/LibraryDialog.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/RevuMigrationDialog.tsx
+#: apps/web/src/commands/appCommands.ts apps/web/src/components/LibraryDialog.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/Ribbon.tsx
 msgid "Help"
 msgstr "Hilfe"
 
@@ -3831,6 +3843,10 @@ msgstr "Video…"
 #: apps/web/src/commands/appCommands.ts
 msgid "redcolumn Community"
 msgstr "redcolumn-Community"
+
+#: apps/web/src/commands/appCommands.ts
+msgid "redcolumn Home Page"
+msgstr ""
 
 #: apps/web/src/components/AccessPrefs.tsx
 msgid "Access in use:"
@@ -5188,9 +5204,21 @@ msgstr "Lesezeichen unter dem ausgewählten hinzufügen"
 msgid "Apply {name}"
 msgstr "{name} anwenden"
 
+#: apps/web/src/components/BookmarksPanel.tsx apps/web/src/components/TextEditor.tsx
+msgid "B"
+msgstr "F"
+
+#: apps/web/src/components/BookmarksPanel.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/ToolBar.tsx
+msgid "Bold"
+msgstr "Fett"
+
 #: apps/web/src/components/BookmarksPanel.tsx
 msgid "Bookmark template"
 msgstr "Lesezeichenvorlage"
+
+#: apps/web/src/components/BookmarksPanel.tsx
+msgid "Bookmark text color"
+msgstr ""
 
 #: apps/web/src/components/BookmarksPanel.tsx
 msgid "Bookmark title"
@@ -5205,8 +5233,16 @@ msgid "Clear bookmark filter"
 msgstr ""
 
 #: apps/web/src/components/BookmarksPanel.tsx
+msgid "Color"
+msgstr ""
+
+#: apps/web/src/components/BookmarksPanel.tsx
 msgid "Create a bookmark for every page from its page label"
 msgstr "Für jede Seite ein Lesezeichen aus ihrer Seitenbeschriftung erstellen"
+
+#: apps/web/src/components/BookmarksPanel.tsx
+msgid "Default color"
+msgstr ""
 
 #: apps/web/src/components/BookmarksPanel.tsx
 msgid "Delete the Place (links to it stop working)"
@@ -5240,9 +5276,17 @@ msgstr "Aus Beschriftungen"
 msgid "From regions…"
 msgstr "Aus Bereichen…"
 
+#: apps/web/src/components/BookmarksPanel.tsx apps/web/src/components/TextEditor.tsx
+msgid "I"
+msgstr "K"
+
 #: apps/web/src/components/BookmarksPanel.tsx
 msgid "Import template…"
 msgstr "Vorlage importieren…"
+
+#: apps/web/src/components/BookmarksPanel.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
+msgid "Italic"
+msgstr "Kursiv"
 
 #: apps/web/src/components/BookmarksPanel.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ReorderList.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/StampsDialog.tsx
 msgid "Move down"
@@ -10586,6 +10630,14 @@ msgstr "Mit Excel synchronisieren ⚠"
 msgid "Sync to Excel ✓"
 msgstr "Mit Excel synchronisieren ✓"
 
+#: apps/web/src/components/MarkupList.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/TakeoffReview.tsx
+msgid "Takeoff"
+msgstr "Mengenermittlung"
+
+#: apps/web/src/components/MarkupList.tsx
+msgid "Takeoff view: show the items of each measurement’s assembly, with their quantities, under it"
+msgstr ""
+
 #: apps/web/src/components/MarkupList.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/model3d/Review.tsx apps/web/src/takeoff/reports.ts
 msgid "Total"
 msgstr "Gesamt"
@@ -10621,6 +10673,10 @@ msgstr "{label} — Klicken zum Sortieren, Ziehen zum Umordnen, Rechtsklick für
 #: apps/web/src/components/MarkupList.tsx
 msgid "{lead}{span}Reply"
 msgstr "{lead}{span}Antwort"
+
+#: apps/web/src/components/MarkupList.tsx
+msgid "{name}: {text} (set by hand)"
+msgstr ""
 
 #: apps/web/src/components/MarkupList.tsx
 msgid "— required —"
@@ -11155,10 +11211,6 @@ msgstr "Funktion vorschlagen"
 #: apps/web/src/components/MenuBar.tsx
 msgid "Summary…"
 msgstr "Übersicht…"
-
-#: apps/web/src/components/MenuBar.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/TakeoffReview.tsx
-msgid "Takeoff"
-msgstr "Mengenermittlung"
 
 #: apps/web/src/components/MenuBar.tsx apps/web/src/components/ToolBar.tsx
 msgid "Text & Notes"
@@ -12545,6 +12597,10 @@ msgid "Number Format"
 msgstr "Zahlenformat"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Number the Items of a Count"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Object snap tracking follows every polar angle from acquired points, not only straight across and up and down"
 msgstr "Die Objektfangspur folgt jedem Polarwinkel von erfassten Punkten, nicht nur waagerecht und senkrecht"
 
@@ -12558,6 +12614,14 @@ msgstr "Offline Speicher OCR Sprachen Gerät"
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "On a document on a server, a pasted markup brings its replies as new replies by you. Undo takes the pasted replies back with the markup. Off pastes the markup alone. Documents on this device always keep their replies."
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "On every count"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "On the selected count only"
 msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
@@ -14548,10 +14612,6 @@ msgstr "Hintergrund"
 msgid "Blend mode"
 msgstr "Füllmethode"
 
-#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/ToolBar.tsx
-msgid "Bold"
-msgstr "Fett"
-
 #: apps/web/src/components/PropertiesPanel.tsx
 msgid "Bulge inward"
 msgstr "Nach innen wölben"
@@ -14723,10 +14783,6 @@ msgstr "Wie weit der Text entlang der Maßlinie von ihrer Mitte entfernt sitzt (
 #: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "How the markup mixes with what is underneath it"
 msgstr "Wie sich die Markierung mit dem Darunterliegenden mischt"
-
-#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
-msgid "Italic"
-msgstr "Kursiv"
 
 #: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "Justified"
@@ -15853,6 +15909,10 @@ msgid "Add Step"
 msgstr "Schritt hinzufügen"
 
 #: apps/web/src/components/Ribbon.tsx
+msgid "App"
+msgstr ""
+
+#: apps/web/src/components/Ribbon.tsx
 msgid "Array"
 msgstr "Reihe"
 
@@ -15985,6 +16045,10 @@ msgid "Double-click to pin the ribbon open"
 msgstr "Doppelklicken, um das Menüband geöffnet anzuheften"
 
 #: apps/web/src/components/Ribbon.tsx
+msgid "Downloads"
+msgstr ""
+
+#: apps/web/src/components/Ribbon.tsx
 msgid "Drawing Standards"
 msgstr "Zeichnungsstandards"
 
@@ -16003,6 +16067,10 @@ msgstr "Extrahieren"
 #: apps/web/src/components/Ribbon.tsx
 msgid "Front View"
 msgstr "Vorderansicht"
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "Get Support"
+msgstr ""
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "Headers & Stamps"
@@ -16051,6 +16119,10 @@ msgstr "Menüband geöffnet lassen"
 #: apps/web/src/components/Ribbon.tsx apps/web/src/model3d/Issues.tsx
 msgid "Labels"
 msgstr "Beschriftungen"
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "Learn"
+msgstr ""
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "Left View"
@@ -16139,6 +16211,14 @@ msgstr "Größe verringern"
 #: apps/web/src/components/Ribbon.tsx
 msgid "Reference"
 msgstr "Referenz"
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "Report a Bug"
+msgstr ""
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "Request a Feature"
+msgstr ""
 
 #: apps/web/src/components/Ribbon.tsx apps/web/src/components/TakeoffReview.tsx
 msgid "Review AI Takeoff"
@@ -16287,6 +16367,10 @@ msgstr "Einheiten und Maßstab"
 #: apps/web/src/components/Ribbon.tsx
 msgid "Views ▾"
 msgstr "Ansichten ▾"
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "Website"
+msgstr ""
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "{name} (library)"
@@ -19581,10 +19665,6 @@ msgid "Automatic text colour"
 msgstr "Automatische Textfarbe"
 
 #: apps/web/src/components/TextEditor.tsx
-msgid "B"
-msgstr "F"
-
-#: apps/web/src/components/TextEditor.tsx
 msgid "Bold (Ctrl+B)"
 msgstr "Fett (Ctrl+B)"
 
@@ -19603,10 +19683,6 @@ msgstr "Listenebene verringern"
 #: apps/web/src/components/TextEditor.tsx
 msgid "Decrease list level (Shift+Tab)"
 msgstr "Listenebene verringern (Shift+Tab)"
-
-#: apps/web/src/components/TextEditor.tsx
-msgid "I"
-msgstr "K"
 
 #: apps/web/src/components/TextEditor.tsx
 msgid "Increase list level"
