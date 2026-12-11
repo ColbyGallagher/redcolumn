@@ -17,8 +17,8 @@ function colorInt(hex: string | null | undefined): number {
 
 /** Bluebeam's line ending numbers: 3 an open arrow, 4 a closed one, 5 none. */
 function endNumber(cap: LineEnding): number {
-  if (cap === 'openArrow') return 3;
-  if (cap === 'closedArrow' || cap === 'filledArrow') return 4;
+  if (cap === 'openArrow' || cap === 'reverseOpenArrow') return 3;
+  if (cap === 'closedArrow' || cap === 'filledArrow' || cap === 'reverseClosedArrow' || cap === 'filledReverseArrow') return 4;
   return 5;
 }
 

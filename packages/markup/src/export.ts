@@ -8,7 +8,7 @@ import { COUNT_STYLE_FROM_PDF, COUNT_STYLE_TO_PDF, COUNT_SYMBOL_REF, countSymbol
 import { connectorLabel } from './flowchart';
 import { lineStyleFonts, lineStyleReach, styledParts, type ArtText, type LineArt } from './lineStyle';
 import { arcPoints, circleThrough } from './arc';
-import { calloutLanding } from './callout';
+import { calloutLanding, calloutLeaders } from './callout';
 import { markupLines } from './textSelect';
 import { legendLayout, legendRows, legendSymbol } from './legend';
 import { tableCells, tableCellText, tableSummary } from './table';
@@ -1020,6 +1020,9 @@ const PDF_LINE_ENDINGS: Record<LineEnding, string> = {
   openArrow: 'OpenArrow',
   closedArrow: 'ClosedArrow',
   filledArrow: 'ClosedArrow',
+  reverseOpenArrow: 'ROpenArrow',
+  reverseClosedArrow: 'RClosedArrow',
+  filledReverseArrow: 'RClosedArrow',
   circle: 'Circle',
   filledCircle: 'Circle',
   square: 'Square',
@@ -1039,7 +1042,8 @@ function lineStyleValue(v: unknown): unknown {
 /** Bluebeam's cloud intensity (0–2) for a cloud's arc size: about 3 pt per step. */
 function cloudEffect(m: Markup): LiteralObject {
   if (m.style.noCloud) return { S: 'S', I: 0 };
-  return { S: 'C', I: Math.max(0, Math.min(2, Math.round((m.style.arcRadius ?? 6) / 3))) };
+  // /Invert is Bluebeam's key for scallops that face inward.
+  return { S: 'C', I: Math.max(0, Math.min(2, Math.round((m.style.arcRadius ?? 6) / 3))), ...(m.style.cloudInside ? { Invert: true } : {}) };
 }
 
 /**
@@ -1506,17 +1510,28 @@ function annotationDict(ctx: Ctx, source: Markup): PDFDict {
       const font = daFontName(m.style.fontFamily);
       const box = contentBox(m);
       const bx = calloutUserBox(matrix, m);
-      const land = m.points.length >= 4 ? calloutLanding(m.points[1]!, box) : null;
-      // A turned callout's leader as the page shows it: running to the turned box's side.
+      // A turned callout's leaders as the page shows them: running to the turned box's side.
       const c = rotationCentre(m);
-      const leader = (land ? [m.points[0]!, land.knee, land.attach] : m.points.slice(0, 2)).map((p) => (m.rotation ? rotatePoint(p, c, m.rotation) : p));
+      const paths = (m.points.length >= 4
+        ? calloutLeaders(m.points).map(([tip, knee]) => {
+            const land = calloutLanding(knee, box);
+            return [tip, land.knee, land.attach];
+          })
+        : [m.points.slice(0, 2)]
+      ).map((path) => path.map((p) => apply(matrix, m.rotation ? rotatePoint(p, c, m.rotation) : p)));
+      const [leader, ...others] = paths as [Point[], ...Point[][]];
+      // As Bluebeam keeps more leaders: their arrow tips in /CLEx, and every leader whole in
+      // /BsiCLAux unless they all leave from the first one's knee.
+      const shared = others.every((p) => [1, 2].every((i) => Math.hypot(p[i]![0] - leader[i]![0], p[i]![1] - leader[i]![1]) < 0.01));
       const turn = userRotation(matrix, m);
       specific = {
         Subtype: 'FreeText',
         IT: 'FreeTextCallout',
         // The text box inside Rect (left, top, right, bottom insets); the leader fills the rest.
         RD: [bx[0] - rect[0], rect[3] - bx[3], rect[2] - bx[2], bx[1] - rect[1]],
-        CL: flat(leader.map((p) => apply(matrix, p))),
+        CL: flat(leader),
+        ...(others.length ? { CLEx: flat(others.map((p) => p[0]!)) } : {}),
+        ...(shared ? {} : { BsiCLAux: paths.map(flat) }),
         LE: PDF_LINE_ENDINGS[startCap],
         DA: PDFString.of(`/${font} ${m.style.fontSize ?? 12} Tf ${fmt(r)} ${fmt(g)} ${fmt(bl)} rg`),
         Q: m.style.textAlign === 'center' ? 1 : m.style.textAlign === 'right' ? 2 : 0,
@@ -1647,6 +1662,9 @@ function writeOutline(doc: PDFDocument, pages: PDFPage[], bookmarks: readonly Bo
         const dest = destArray(pages, b.pageIndex, b.rect, b.zoom);
         if (dest) dict.Dest = doc.context.obj(dest);
       }
+      // Text colour and style (PDF 32000 12.3.3): /C in DeviceRGB, /F bit 1 italic, bit 2 bold.
+      if (b.color) dict.C = doc.context.obj(rgb(b.color));
+      if (b.bold || b.italic) dict.F = PDFNumber.of((b.italic ? 1 : 0) | (b.bold ? 2 : 0));
       if (i > 0) dict.Prev = refs[i - 1]!;
       if (i < items.length - 1) dict.Next = refs[i + 1]!;
       if (kids.refs.length) {
@@ -1698,7 +1716,7 @@ const countContents = (m: Markup, total: number) => (markupLabel(m) ? `${markupL
 /** Keys an edited markup's annotation keeps from the original even when its kind of annotation changes. */
 const KEEP_ALWAYS = new Set(['P', 'Subj', 'T', 'NM', 'CreationDate', 'BSIColumnData', 'OC', 'IRT', 'RT', 'GroupNesting', 'Popup', 'StructParent', 'ITEx']);
 /** Keys of the original an edited markup's annotation drops: they describe the old look or shape. */
-const STALE = new Set(['AP', 'AS', 'RC', 'Rotation', 'Curves', 'Cutouts', 'CutoutsCurves', 'LineStyle', 'LineStyleName', APP_DATA_KEY]);
+const STALE = new Set(['AP', 'AS', 'RC', 'Rotation', 'Curves', 'Cutouts', 'CutoutsCurves', 'LineStyle', 'LineStyleName', 'CLEx', 'BsiCLAux', APP_DATA_KEY]);
 /** Keys where the original's value wins over ours: identity, and the other tool's own kind of markup. */
 const PREFER_ORIGINAL = new Set(['NM', 'CreationDate', 'IT']);
 /** Annotation flags we set (Invisible, Hidden, Print, NoView, Locked); others the original had stay. */
