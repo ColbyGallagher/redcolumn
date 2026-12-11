@@ -237,7 +237,7 @@ export function freeTextStyle(ds: string | null | undefined, rc: string | null |
  * its first name. The three standard families (and generic names) read as keywords; any other name
  * is kept as an installed font's name.
  */
-function fontFamilyOf(list: string): FontFamily {
+export function fontFamilyOf(list: string): FontFamily {
   const first = trimQuotesAndSpace(firstFontName(list.slice(0, MAX_FONT_STRING)));
   if (/^(sans-serif|serif|monospace|system-ui)$/i.test(first)) return first.toLowerCase() === 'serif' ? 'serif' : first.toLowerCase() === 'monospace' ? 'mono' : 'sans';
   return familyFromPdfName(first);
@@ -275,11 +275,13 @@ export function daTextColor(da: string): string | null {
 export function lineEndingOf(name: string | null, filled: boolean): LineEnding {
   switch (name) {
     case 'OpenArrow':
-    case 'ROpenArrow':
       return 'openArrow';
+    case 'ROpenArrow':
+      return 'reverseOpenArrow';
     case 'ClosedArrow':
-    case 'RClosedArrow':
       return filled ? 'filledArrow' : 'closedArrow';
+    case 'RClosedArrow':
+      return filled ? 'filledReverseArrow' : 'reverseClosedArrow';
     case 'Circle':
       return filled ? 'filledCircle' : 'circle';
     case 'Square':

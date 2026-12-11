@@ -19,7 +19,42 @@ permissions:
 
 # Actions are pinned to full commit SHAs (the tag in the comment). See ci.yml.
 jobs:
+  # Bluebeam markups must look in redcolumn as they do in Chrome's PDF viewer, which draws them as
+  # Bluebeam does (e2e/README.md). No installer is built unless this passes. It runs here only, not
+  # on pull requests. Windows, because GitHub's Windows image has Google Chrome installed.
+  visual-check:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright's Chromium
+        run: pnpm --filter @nb/e2e exec playwright install chromium
+
+      - name: Bluebeam visual check
+        run: pnpm visual:bluebeam
+
+      # The side-by-side pictures, kept whether it passed or not.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: bluebeam-visual-report
+          path: e2e/visual-report/
+          if-no-files-found: ignore
+
   build:
+    needs: visual-check
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -78,6 +113,7 @@ jobs:
   # installer, so the arm64 app updates itself from latest-arm64.yml (the package script sets that
   # as the channel; updater.ts reads it). Both must be on every release or arm64 apps cannot update.
   build-win-arm64:
+    needs: visual-check
     runs-on: windows-11-arm
     timeout-minutes: 30
     steps:
@@ -112,6 +148,7 @@ jobs:
   # Typecheck and tests run in the Windows job. Both DMGs are built on one Apple Silicon runner;
   # fetch-assistant-node.mjs --arch picks the matching Node binary for each.
   build-mac:
+    needs: visual-check
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -146,6 +183,7 @@ jobs:
   # The AppImage is unsigned, like the other installers. It is not updated in place: the Linux app
   # only tells the person a new release exists and opens its page (updater.ts).
   build-linux:
+    needs: visual-check
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
