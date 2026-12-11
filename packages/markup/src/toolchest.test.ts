@@ -304,3 +304,15 @@ ${item('Blank', 'Bluebeam.PDF.Annotations.AnnotationFreeText', '<</Subtype/FreeT
   // With no words, the tool draws a new text box.
   assert.equal(blank!.template, undefined);
 });
+
+test('a measurement resource that points back at itself is resolved once, not expanded without end', async () => {
+  // Five dictionaries in the resource, each pointing back at it: followed to the depth limit that
+  // is millions of copies from a file of a few hundred bytes.
+  const loop = `<<${[0, 1, 2, 3, 4].map((i) => `/K${i}<</Measure/BBObjPtr_M>>`).join('')}>>`;
+  const child = `<Child><Type>Bluebeam.PDF.Annotations.AnnotationSquare</Type><Raw>${hexZ('<</Subtype/Square/Rect[0 0 10 10]>>')}</Raw><X>0</X><Y>0</Y></Child>`;
+  const xml = `<BluebeamRevuToolSet><Title>T</Title><ToolChestItem><Name>Loop</Name><Type>Bluebeam.PDF.Annotations.AnnotationSquare</Type><Raw>${hexZ('<</Subtype/Square/Rect[0 0 10 10]/Measure/BBObjPtr_M>>')}</Raw>${resource('M', Buffer.from(loop, 'latin1'))}${child}</ToolChestItem></BluebeamRevuToolSet>`;
+  const started = Date.now();
+  const set = await parseBtx(xml);
+  assert.ok(Date.now() - started < 3000, 'reading it takes moments');
+  assert.equal(set.items[0]!.template?.length, 2);
+});
