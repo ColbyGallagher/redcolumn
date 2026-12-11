@@ -275,11 +275,13 @@ export function daTextColor(da: string): string | null {
 export function lineEndingOf(name: string | null, filled: boolean): LineEnding {
   switch (name) {
     case 'OpenArrow':
-    case 'ROpenArrow':
       return 'openArrow';
+    case 'ROpenArrow':
+      return 'reverseOpenArrow';
     case 'ClosedArrow':
-    case 'RClosedArrow':
       return filled ? 'filledArrow' : 'closedArrow';
+    case 'RClosedArrow':
+      return filled ? 'filledReverseArrow' : 'reverseClosedArrow';
     case 'Circle':
       return filled ? 'filledCircle' : 'circle';
     case 'Square':

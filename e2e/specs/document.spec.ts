@@ -1,7 +1,7 @@
 import { expect, test, type App } from '../support/app.ts';
 import { PLAN } from '../support/driver.ts';
 import { boxInSetup, openSetup, setupStep, startStandard } from '../support/setup.ts';
-import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFString } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFString } from 'pdf-lib';
 import { pdfInfo, pdfPages, unzip } from '../support/files.ts';
 
 // Document menu commands on fixtures/plan.pdf: three 1224 x 792 pt sheets (17 x 11 in, landscape).
@@ -289,6 +289,34 @@ test.describe('document pages', () => {
     await app.cmd('window.bookmarks');
     expect((await app.command('window.bookmarks')).checked).toBe(true);
     await expect(app.page.getByText('Page 3', { exact: true }).first()).toBeVisible();
+  });
+
+  test('Bookmarks panel: a bookmark gets a text colour, bold and italic, shown in the panel and saved in the outline', async ({ app }) => {
+    await app.cmd('document.addBookmark');
+    await app.cmd('window.bookmarks');
+    const panel = app.page.locator('.bookmarks-panel');
+    const name = panel.locator('.bookmark .name', { hasText: 'Page 1' });
+    await name.click();
+    await panel.getByRole('button', { name: 'Bookmark text color' }).click();
+    await app.page.getByRole('dialog', { name: 'Bookmark text color' }).getByRole('button', { name: '#dc2626' }).click();
+    await panel.getByRole('button', { name: 'Bold' }).click();
+    await panel.getByRole('button', { name: 'Italic' }).click();
+    await expect(panel.getByRole('button', { name: 'Bold' })).toHaveAttribute('aria-pressed', 'true');
+    // #dc2626 is rgb(220, 38, 38).
+    await expect(name).toHaveCSS('color', 'rgb(220, 38, 38)');
+    await expect(name).toHaveCSS('font-weight', '700');
+    await expect(name).toHaveCSS('font-style', 'italic');
+
+    const out = await PDFDocument.load((await saveAs(app)).bytes);
+    const item = out.catalog.lookup(PDFName.of('Outlines'), PDFDict).lookup(PDFName.of('First'), PDFDict);
+    expect(item.lookup(PDFName.of('C'), PDFArray).asArray().map((n) => Math.round((n as PDFNumber).asNumber() * 255))).toEqual([220, 38, 38]);
+    // Italic is bit 1 and bold bit 2 of /F.
+    expect(item.lookup(PDFName.of('F'), PDFNumber).asNumber()).toBe(3);
+
+    // Default color takes the colour off again.
+    await panel.getByRole('button', { name: 'Bookmark text color' }).click();
+    await app.page.getByRole('dialog', { name: 'Bookmark text color' }).getByRole('button', { name: 'Default color' }).click();
+    await expect.poll(() => app.page.evaluate(() => (window.__nb.tools.store as unknown as { bookmarks(): { color?: string }[] }).bookmarks()[0]!.color)).toBeUndefined();
   });
 
   test('document.flatten burns markups into the page; document.unflatten brings them back', async ({ app }) => {
