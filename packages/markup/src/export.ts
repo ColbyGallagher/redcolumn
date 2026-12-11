@@ -16,7 +16,7 @@ import { stampLayout, stampTick } from './stamp';
 import { TYPE_INFO } from './types';
 import { boundsOf, contentBox, isImageType, isMeasureKind, isTextType, markerSize, markupBounds, markupLabel, MITER_LIMIT, rotatePoint, rotationCentre, threadReplies, type Markup, type MarkupStyle, type MarkupType, type Point, type Reply, type StatusChange } from './model';
 import { baseTextStyle, spansOf, styleRuns } from './textSpans';
-import { dimensionText, labelBox, lineGap, measurementLabel, segmentLabels, textBaselineOffset, textBoxLines } from './render';
+import { brokenAroundLabels, dimensionText, labelBox, lineGap, measurementLabel, segmentLabels, textBaselineOffset, textBoxLines } from './render';
 import { hatchDraw, resolveHatch, type HatchDraw } from './hatches';
 import { blendsFillOnly, dashPattern, HATCH_PATTERNS, pdfBlendName, labelStyle, lineEnds, styleCapabilities, textColor, type LineEnding } from './style';
 import { daFontName, fontKeyword, fontPermissions, isNamedFont, isTrueTypeOutline, type FontKeyword } from './fonts';
@@ -626,7 +626,17 @@ function appearance(ctx: Ctx, m: Markup, rect: [number, number, number, number])
     return font.widthOfTextAtSize(safeText(font, t), style.fontSize ?? 10);
   });
   if (gap) ops.push('q', '-100000 -100000 200000 200000 re', pathOps([...gap.map(([x, y], i): PathCmd => [i ? 'L' : 'M', x, y]), ['Z']]), 'W* n');
-  for (const part of styledParts(markupShape(m), style.lineStyle, style.width, measure)) {
+  const outline = brokenAroundLabels(
+    markupShape(m),
+    m,
+    ctx.scale,
+    (t) => {
+      const font = ctx.fonts.get(standardFont(style, true))!;
+      return font.widthOfTextAtSize(safeText(font, t), labelStyle(m).size);
+    },
+    dash.length > 0,
+  );
+  for (const part of styledParts(outline, style.lineStyle, style.width, measure)) {
     if (part.art) {
       ops.push(...artOps(part.art, ctx, [sr, sg, sb], artFonts));
       continue;

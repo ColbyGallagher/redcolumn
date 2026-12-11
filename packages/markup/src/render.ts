@@ -3,7 +3,7 @@ import { DEFAULT_SCALE, labelAnchor, measureLabel, polygonCentroid, type Scale }
 import { spaceName } from './spaces';
 import { layoutParagraphs } from './textLists';
 import { baseTextStyle, layoutRuns, lineSize, runsWithin, spansOf, styleRuns, type StyledMeasure } from './textSpans';
-import { hasDots, markupShape, strokeEnds, TEXT_LINE_HEIGHT, textLineHeight, textPadding, type PathCmd } from './geometry';
+import { hasDots, markupShape, strokeEnds, TEXT_LINE_HEIGHT, textLineHeight, textPadding, type PathCmd, type ShapePart } from './geometry';
 import { bulgeMidpoint } from './cad';
 import { boundsOf, contentBox, dimensionLine, MITER_LIMIT, isImageType, isMeasureKind, isTextType, markerSize, markupBounds, markupLabel, measureProps, rotatePoint, rotationCentre, ROTATABLE, segmentCount, TURNED_BY_POINTS, type Markup, type Point } from './model';
 import { COUNT_SYMBOL_REF, countSymbolImageBox } from './countSymbol';
@@ -312,6 +312,18 @@ function readingAngle(a: Point, b: Point, level = 0): number {
   return Math.atan2(Math.sin(angle), Math.cos(angle));
 }
 
+/**
+ * A side label's turn: along the side, turned over if that would read upside down. On an upright side
+ * it reads the way the side runs, as Revu has it: down one side of an area and up the other.
+ */
+function sideAngle(a: Point, b: Point, level = 0): number {
+  const base = (level * Math.PI) / 180;
+  const run = Math.atan2(b[1] - a[1], b[0] - a[0]) - base;
+  let off = Math.atan2(Math.sin(run), Math.cos(run));
+  if (Math.abs(off) > Math.PI / 2 + 1e-3) off -= Math.sign(off) * Math.PI;
+  return Math.atan2(Math.sin(base + off), Math.cos(base + off));
+}
+
 export function measurementLabel(m: Markup, scale: Scale = DEFAULT_SCALE): MeasureLabel | null {
   if (!isMeasureKind(m.type) || m.points.length === 0 || m.style.showLabel === false) return null;
   const line = dimensionLine(m);
@@ -349,7 +361,7 @@ export function segmentLabels(m: Markup, scale: Scale = DEFAULT_SCALE): MeasureL
   const shifts = m.style.segmentLabelShifts?.length === count ? m.style.segmentLabelShifts : undefined;
   return m.points.slice(0, count).map((a, i) => {
     const b = m.points[(i + 1) % m.points.length]!;
-    const angle = readingAngle(a, b, m.style.labelAlong);
+    const angle = sideAngle(a, b, m.style.labelAlong);
     // A curved segment shows its arc length, on the middle of the arc (whose tangent there runs parallel to the chord).
     const bulge = m.bulges?.[i] ?? 0;
     const text = measureLabel('polylength', [a, b], scale, { ...measureProps(m), bulges: [bulge] });
@@ -415,6 +427,72 @@ export function lineGap(m: Markup, scale: Scale | undefined, widthOf: (s: string
   const h = (label.lines.length * size * 1.2) / 2;
   const [cos, sin] = [Math.cos(label.angle), Math.sin(label.angle)];
   return ([[-w, -h], [w, -h], [w, h], [-w, h]] as const).map(([x, y]): Point => [label.at[0] + x * cos - y * sin, label.at[1] + x * sin + y * cos]);
+}
+
+/**
+ * A markup's parts with its line broken around each side label that sits on a straight side long
+ * enough to hold it, as Revu draws them; a label wider than its side has the line run through it.
+ * A dashed line is drawn from each end of a broken side towards the label, so its dashes start at
+ * the corners. `widthOf` measures a line of label text.
+ */
+export function brokenAroundLabels(parts: ShapePart[], m: Markup, scale: Scale | undefined, widthOf: (s: string) => number, dashed: boolean): ShapePart[] {
+  const labels = segmentLabels(m, scale);
+  if (!labels.length) return parts;
+  const { size } = labelStyle(m);
+  /** The stretch of the side from `a` to `b` a label takes, as distances from `a`, or null. */
+  const gapOn = (a: Point, b: Point): [number, number] | null => {
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (!length) return null;
+    const [ux, uy] = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+    for (const label of labels) {
+      const [dx, dy] = [label.at[0] - a[0], label.at[1] - a[1]];
+      // On this side and running along it.
+      if (Math.abs(dx * uy - dy * ux) > size / 2 || Math.abs(Math.sin(label.angle) * ux - Math.cos(label.angle) * uy) > 0.05) continue;
+      const half = Math.max(...label.lines.map(widthOf)) / 2 + size / 6;
+      const along = dx * ux + dy * uy;
+      if (along - half > 0 && along + half < length) return [along - half, along + half];
+    }
+    return null;
+  };
+  return parts.flatMap((part): ShapePart[] => {
+    if (!part.stroke || part.decoration || part.hatch) return [part];
+    const path: PathCmd[] = [];
+    let at: Point = [0, 0];
+    let start: Point = at;
+    let broken = false;
+    for (const c of part.path) {
+      if (c[0] === 'M') {
+        at = start = [c[1], c[2]];
+        path.push(c);
+        continue;
+      }
+      if (c[0] === 'C') {
+        if (dashed) path.push(['M', at[0], at[1]]);
+        at = [c[5], c[6]];
+        path.push(c);
+        continue;
+      }
+      const a = at;
+      const b: Point = c[0] === 'L' ? [c[1], c[2]] : start;
+      at = b;
+      if (dashed) path.push(['M', a[0], a[1]]);
+      const gap = gapOn(a, b);
+      if (!gap) {
+        path.push(['L', b[0], b[1]]);
+        continue;
+      }
+      broken = true;
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const point = (d: number): Point => [a[0] + ((b[0] - a[0]) * d) / length, a[1] + ((b[1] - a[1]) * d) / length];
+      const [near, far] = [point(gap[0]), point(gap[1])];
+      path.push(['L', near[0], near[1]]);
+      if (dashed) path.push(['M', b[0], b[1]], ['L', far[0], far[1]]);
+      else path.push(['M', far[0], far[1]], ['L', b[0], b[1]]);
+    }
+    if (!broken) return [part];
+    // The fill keeps the whole outline.
+    return [...(part.fill ? [{ ...part, stroke: false }] : []), { ...part, path, fill: null }];
+  });
 }
 
 /**
@@ -613,7 +691,17 @@ export function drawMarkup(ctx: CanvasRenderingContext2D, m: Markup, zoom = Infi
     ctx.closePath();
     ctx.clip('evenodd');
   }
-  for (const part of styledParts(markupShape(m), style.lineStyle, style.width, style.lineStyle ? canvasMeasure(ctx) : () => 0)) {
+  const outline = brokenAroundLabels(
+    markupShape(m),
+    m,
+    scale,
+    (s) => {
+      ctx.font = cssFont(style, labelStyle(m).size, true);
+      return ctx.measureText(s).width;
+    },
+    dash.length > 0,
+  );
+  for (const part of styledParts(outline, style.lineStyle, style.width, style.lineStyle ? canvasMeasure(ctx) : () => 0)) {
     if (part.art) {
       ctx.save();
       ctx.globalAlpha = strokeAlpha;
