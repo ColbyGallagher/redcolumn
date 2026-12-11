@@ -2091,6 +2091,36 @@ test('Subject, Label and Layer edited on the running tool go on the next markups
   assert.equal(h.created.at(-1)!.subject, undefined);
 });
 
+test('Depth / Height edited on the running polylength tool stamps next and in-progress runs, and null clears a preset depth', async () => {
+  const h = await setup();
+  h.store.setScale([0], { metersPerPoint: 0.05, unit: 'm', label: '1:100' } as Parameters<typeof h.store.setScale>[1]);
+
+  // Set height before starting a polylength: carried onto placed runs while the tool stays active.
+  h.tools.setTool('polylength');
+  h.tools.setToolFields({ depth: 2.7 });
+  click(h.tools, [50, 100]);
+  click(h.tools, [150, 100]);
+  h.tools.finish();
+  assert.equal(h.created.at(-1)!.type, 'polylength');
+  assert.equal(h.created.at(-1)!.depth, 2.7);
+  assert.equal(h.tools.getState().tool, 'polylength', 'the command carries on');
+
+  // Editing height mid-gesture updates the in-progress polylength too.
+  click(h.tools, [50, 200]);
+  h.tools.setToolFields({ depth: 3.0 });
+  click(h.tools, [150, 200]);
+  h.tools.finish();
+  assert.equal(h.created.at(-1)!.depth, 3.0);
+
+  // Clearing depth overrides a preset's depth.
+  h.tools.setTool('polylength', { depth: 2.4 });
+  h.tools.setToolFields({ depth: null });
+  click(h.tools, [50, 300]);
+  click(h.tools, [150, 300]);
+  h.tools.finish();
+  assert.equal(h.created.at(-1)!.depth, undefined);
+});
+
 test('restyling a selected markup leaves the tool default alone; with nothing selected it sets it', async () => {
   const h = await setup();
   h.tools.setTool('line');
