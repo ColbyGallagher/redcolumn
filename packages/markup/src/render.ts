@@ -546,6 +546,21 @@ export interface TextLine {
 const WRAP_SLACK = 0.001;
 
 /**
+ * The widths text markups are wrapped and sized by: those the saved PDF uses (`standardMeasure`),
+ * or `ctx`'s for an installed font. Drawing a box and fitting one to its text must both use this,
+ * or a box fitted to a line can wrap it.
+ */
+export function textMeasurer(ctx: Pick<CanvasRenderingContext2D, 'font' | 'measureText'>, style: Markup['style']): StyledMeasure {
+  return (t, bold, italic, size = style.fontSize ?? 12, font = style.fontFamily) => {
+    const canvas = (s: string) => {
+      ctx.font = cssFont({ ...style, bold, italic, fontFamily: font }, size);
+      return ctx.measureText(s).width;
+    };
+    return (standardMeasure(font, bold, italic, size, canvas) ?? canvas)(t);
+  };
+}
+
+/**
  * Where each line of a text box goes: `x` is the line's left edge, `y` its top, both in page
  * space, for the box's alignment. `measure` gives a string's width at the box's font size. Where
  * the text has styled parts, `styled` (a width in a given weight and slant) lays it out run by
@@ -878,14 +893,17 @@ export function drawMarkup(ctx: CanvasRenderingContext2D, m: Markup, zoom = Infi
     ctx.rect(b.x, b.y, b.w, b.h);
     ctx.clip();
     const base = textBaselineOffset(style);
-    // Wrapped by the widths the saved PDF uses (`standardMeasure`); an installed font by its own.
-    const styledMeasure: StyledMeasure = (t, bold, italic, runSize = size, font = style.fontFamily) => {
-      const canvas = (s: string) => {
-        ctx.font = cssFont({ ...style, bold, italic, fontFamily: font }, runSize);
-        return ctx.measureText(s).width;
-      };
-      return (standardMeasure(font, bold, italic, runSize, canvas) ?? canvas)(t);
-    };
+    const saved = textMeasurer(ctx, style);
+    // Typewriter text has no width to wrap in: its box is fitted to its lines, and one fitted by the
+    // screen font's widths (as earlier versions did) must not wrap by a hair, so the narrower counts.
+    const styledMeasure: StyledMeasure =
+      m.type !== 'typewriter'
+        ? saved
+        : (t, bold, italic, runSize = size, font = style.fontFamily) => {
+            const width = saved(t, bold, italic, runSize, font);
+            ctx.font = cssFont({ ...style, bold, italic, fontFamily: font }, runSize);
+            return Math.min(width, ctx.measureText(t).width);
+          };
     const lines = textBoxLines(m, (s) => styledMeasure(s, !!style.bold, !!style.italic), styledMeasure);
     ctx.font = cssFont(style, size);
     for (const line of lines) {

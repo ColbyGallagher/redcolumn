@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { PDFDocument, PDFName, PDFRawStream, decodePDFRawStream } from 'pdf-lib';
 import { exportWithAnnotations } from './export.ts';
 import { DEFAULT_STYLES, type Markup, type MarkupStyle } from './model.ts';
-import { drawMarkup } from './render.ts';
+import { drawMarkup, textMeasurer } from './render.ts';
 import { standardMeasure } from './standardMetrics.ts';
 
 const box = (text: string, w: number, style: Partial<MarkupStyle> = {}): Markup => ({
@@ -128,4 +128,40 @@ test('a part in another size or font is wrapped and placed by its own standard w
   // In Courier the second "UC" is 12 wide: 29.22 in all, where Helvetica would make it 31.66.
   assert.deepEqual(drawnRuns(run(31.5, { font: 'mono' })), [['UC ', 21], ['UC', 38.22]]);
   assert.equal(drawnRuns(run(31, { font: 'mono' })).length, 2);
+});
+
+/** A canvas whose font is narrower than the standard one: every character 4 pt. */
+const narrowCanvas = { font: '', measureText: (s: string) => ({ width: [...s].length * 4 }) as TextMetrics };
+
+test('a box is fitted by the same widths it is wrapped by', () => {
+  // Helvetica at 10 pt: "UC UC" is 14.44 + 2.78 + 14.44 = 31.66, where the canvas says 20.
+  const measure = textMeasurer(narrowCanvas, { ...DEFAULT_STYLES.text, fontSize: 10 });
+  assert.equal(Math.round(measure('UC UC', false, false) * 100) / 100, 31.66);
+});
+
+test('typewriter text in a box fitted to the screen font is not wrapped', () => {
+  // A canvas 1 % narrower than Helvetica at 10 pt, and a box that just holds its width.
+  const helvetica = standardMeasure('sans', false, false, 10, () => 0)!;
+  const lines: string[] = [];
+  const target: Record<string | symbol, unknown> = {};
+  const ctx = new Proxy(target, {
+    get(t, key) {
+      if (key in t) return t[key];
+      if (key === 'measureText') return (s: string) => ({ width: helvetica(s) * 0.99 });
+      if (key === 'fillText') return (text: string) => lines.push(text);
+      return () => undefined;
+    },
+    set(t, key, value) {
+      t[key] = value;
+      return true;
+    },
+  }) as unknown as CanvasRenderingContext2D;
+  // "UC UC" is 31.66 in Helvetica, 31.34 on this canvas; 1 pt inset each side.
+  const typed: Markup = { ...box('UC UC', 33.4, { fontSize: 10, textMargin: 1 }), type: 'typewriter' };
+  drawMarkup(ctx, typed);
+  assert.deepEqual(lines, ['UC UC']);
+  // A text box of that size does wrap, as the saved PDF does.
+  lines.length = 0;
+  drawMarkup(ctx, { ...typed, type: 'text' });
+  assert.deepEqual(lines, ['UC', 'UC']);
 });
