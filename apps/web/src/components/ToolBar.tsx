@@ -18,7 +18,7 @@ import { shortcutLabel } from '../commands/shortcuts';
 import { useWorkspace } from '../workspace/profiles';
 import { useFloatingPopup } from './useFloatingPopup';
 import { ColorMenu } from './ColorMenu';
-import { commonCapabilities, distinctIdentities, identityOf, identityPatch, isCloudPlusSelection, isMixed, sameDepth, sharedDepth, sharedIdentity, styleMixed, toolIdentity, type IdentityField } from '../markup/selectionFormat';
+import { commonCapabilities, distinctIdentities, hasFormatDepth, identityOf, identityPatch, isCloudPlusSelection, isMixed, sameDepth, sharedDepth, sharedIdentity, styleMixed, toolDepth, toolIdentity, type IdentityField } from '../markup/selectionFormat';
 import { saveToolBack } from '../toolchest/saveBack';
 import { useMenubarSlot } from './menubarSlot';
 import type { TakeoffAssemblyProps } from './RibbonAssembly';
@@ -314,6 +314,8 @@ export interface ToolBarProps {
   /** The selected markups (select mode, two or more), whose shared style the Format tab edits together. */
   selection?: { markups: readonly Markup[]; store: MarkupDocument } | null;
   enabled: boolean;
+  /** The current page's scale (including the default when uncalibrated): formats Depth / Height while drawing. */
+  pageScale?: Scale | null;
   /**
    * The Markup Format tab's Units & Scale group: set while a measure tool is active or measurements are
    * selected (null otherwise, and the group is left out).
@@ -1208,15 +1210,15 @@ function Cluster({ id, label, kind, show = true, children }: { id?: string; labe
 const NEW_LAYER = '\u0000new-layer';
 const MIXED = '\u0000mixed';
 
-export type MarkupFieldsProps = Pick<ToolBarProps, 'tools' | 'state' | 'markups' | 'selection' | 'enabled' | 'layerNames' | 'askLayer' | 'takeoffAssembly'>;
+export type MarkupFieldsProps = Pick<ToolBarProps, 'tools' | 'state' | 'markups' | 'selection' | 'enabled' | 'pageScale' | 'unitsScale' | 'layerNames' | 'askLayer' | 'takeoffAssembly'>;
 
 /**
  * Subject, Label, Layer and Assembly in the Markup Format tab. With markups selected they edit those
  * markups (mixed values read "Mixed", and one edit is one undo step); with a drawing tool running they
  * edit what the tool gives the markups it places next, and the command carries on. A Tool Chest tool can
- * be saved back. A selection of volumes also gets their Depth.
+ * be saved back. Volumes get Depth and polylengths get Height, both while drawing and when selected.
  */
-export function MarkupFields({ tools, state, markups, selection, enabled, layerNames = [], askLayer, takeoffAssembly }: MarkupFieldsProps) {
+export function MarkupFields({ tools, state, markups, selection, enabled, pageScale, unitsScale, layerNames = [], askLayer, takeoffAssembly }: MarkupFieldsProps) {
   const sel = selection && selection.markups.length > 0 ? selection : null;
   const drawing = !sel && (isMarkupTool(state.tool) || state.tool === 'cloudPlus');
   const preset = state.preset;
@@ -1262,15 +1264,21 @@ export function MarkupFields({ tools, state, markups, selection, enabled, layerN
     });
   };
   const idKey = sel ? sel.markups.map((m) => m.id).join(',') : `tool:${state.tool}`;
-  const depth = sel ? sharedDepth(sel.markups) : null;
+  const depthType = sel ? sel.markups[0]!.type : state.tool;
+  const depth = sel
+    ? sharedDepth(sel.markups)
+    : drawing && hasFormatDepth(state.tool)
+      ? { meters: toolDepth(preset?.depth, edits), mixed: false }
+      : null;
+  const depthIsHeight = depthType === 'polylength';
   const depthTargets = depth && sel ? sel.markups.map((m) => sel.store.get(m.id) ?? m).filter((m) => !m.locked && sel.store.mayEdit(m)) : [];
-  // Volumes scaled in different units share one field, read and written in the first one's.
-  const depthScale = depth && sel ? sel.store.scaleOf(sel.markups[0]!) : null;
+  // Markups scaled in different units share one field, read and written in the first one's.
+  const depthScale = depth ? (sel ? sel.store.scaleOf(sel.markups[0]!) : pageScale ?? unitsScale?.scale ?? null) : null;
   const depthText = depthScale && depth?.meters ? formatLength(depth.meters, depthScale) : '';
   const commitDepth = (input: HTMLInputElement) => {
     const typed = input.value.trim();
     // Untouched text is left alone: it is rounded for display, and a blank "Mixed" field must not clear anything.
-    if (!enabled || !sel || !depthScale || typed === depthText) return;
+    if (!enabled || !depth || !depthScale || typed === depthText) return;
     const length = typed ? parseLength(typed, depthScale.unit) : 0;
     // Text that is not a length is put back; an empty or zero depth clears it.
     if (length === null) {
@@ -1278,6 +1286,14 @@ export function MarkupFields({ tools, state, markups, selection, enabled, layerN
       return;
     }
     const meters = length * METERS_PER_UNIT[depthScale.unit] || undefined;
+    if (!sel) {
+      if (sameDepth(depth.meters, meters)) {
+        input.value = depthText;
+        return;
+      }
+      tools.setToolFields({ depth: meters ?? null });
+      return;
+    }
     const targets = depthTargets.filter((m) => !sameDepth(m.depth, meters));
     if (!targets.length) {
       input.value = depthText;
@@ -1381,16 +1397,16 @@ export function MarkupFields({ tools, state, markups, selection, enabled, layerN
         </select>
       </label>
       {depth && depthScale && (
-        <label className="field" title={msg('Depth: gives the volume')}>
-          {msg('Depth')}
+        <label className="field" title={depthIsHeight ? msg('Wall height: gives the wall area') : msg('Depth: gives the volume')}>
+          {depthIsHeight ? msg('Height') : msg('Depth')}
           <input
-            key={`${idKey}:depth:${sel!.markups.map((m) => m.depth ?? '').join(',')}:${depthText}`}
+            key={`${idKey}:depth:${sel ? sel.markups.map((m) => m.depth ?? '').join(',') : (depth.meters ?? '')}:${depthText}`}
             className="ident"
             type="text"
-            aria-label={msg('Depth')}
+            aria-label={depthIsHeight ? msg('Height') : msg('Depth')}
             defaultValue={depthText}
             placeholder={depth.mixed ? msg('Mixed') : msg('e.g. {sample} ({unit})', { sample: depthScale.unit === 'ft' ? `8'-0"` : '2.4', unit: depthScale.unit })}
-            disabled={!enabled || !depthTargets.length}
+            disabled={!enabled || (!!sel && !depthTargets.length)}
             onBlur={(e) => commitDepth(e.currentTarget)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') e.currentTarget.blur();
