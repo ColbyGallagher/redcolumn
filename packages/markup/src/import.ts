@@ -1,8 +1,8 @@
 import { sanitizeAiOrigin } from './aiReview';
 import { isLinkKind, type DetectedLink, type LinkKind } from '@nb/sheets';
-import { bulgeThrough, type Scale } from '@nb/measure';
+import { bulgeThrough, DEFAULT_SCALE, METERS_PER_UNIT, type Scale } from '@nb/measure';
 import { DEFAULT_STYLES, flagTip, labelPatch, isTextType, MARKUP_TYPES, rotatePoint, type Markup, type MarkupStyle, type MarkupType, type Point, type Reply } from './model';
-import { COUNT_STYLE_FROM_PDF } from './countSymbol';
+import { COUNT_STYLE_FROM_PDF, isCustomCount } from './countSymbol';
 import { countMarkerTurn } from './geometry';
 import {
   APP_DATA_KEY,
@@ -26,20 +26,22 @@ import {
   refNum,
   statusIdOf,
   str,
+  unitOf,
   userToPage,
   type PdfDictValue,
   type PdfExtras,
+  type PdfValue,
 } from './bluebeam';
 import { markupDigest } from './digest';
 import { readBsiLegend } from './bsiLegend';
-import { bluebeamLabelLook, savedValueText } from './measureLook';
+import { bluebeamLabelLook, ownMeasureScale, savedValueText } from './measureLook';
 import { readLineStyle } from './lineStyle';
 import { blendModeOfPdf, effectiveBlendMode, styleCapabilities, type LineDash } from './style';
 import { importHatch } from './bluebeamHatch';
 import { familyFromPdfName } from './fonts';
 import { spansFromRichText } from './richText';
 import { baseTextStyle, type TextSpan } from './textSpans';
-import type { Viewport } from './viewports';
+import { scaleOfMarkup, type Viewport } from './viewports';
 
 /** What import needs from an existing PDF annotation (matches pdf-core's PdfAnnotation). */
 export interface ImportableAnnotation {
@@ -371,6 +373,9 @@ export function importAnnotations(
         if (modified ?? created) m.modifiedAt = (modified ?? created)!;
       }
     }
+    // A picture taken of the original's appearance: while the markup still shows it, saving keeps
+    // that appearance (vectors and all) rather than the picture.
+    const picture = ours ? undefined : a.subtype === 'Stamp' || a.subtype === 'FileAttachment' ? m.image : m.style.countSymbol?.image;
     m.pdfAnnot = {
       index: a.index,
       digest: '',
@@ -379,7 +384,7 @@ export function importAnnotations(
       ...(t?.owned.length ? { owned: [...t.owned].sort((x, y) => x - y) } : {}),
       status: m.status,
       ...(m.checked !== undefined ? { checked: m.checked } : {}),
-      ...(m.image && !ours && (a.subtype === 'Stamp' || a.subtype === 'FileAttachment') ? { image: markupDigest({ image: m.image } as Markup) } : {}),
+      ...(picture ? { image: markupDigest({ image: picture } as Markup) } : {}),
     };
     return m;
   };
@@ -550,6 +555,7 @@ export function importAnnotations(
         ...(textual ? { text: f.text ?? contents } : comment ? { comment } : {}),
         ...(textual && isTextType(f.type) ? richSpans(r, a, f.text ?? contents, style) : {}),
         ...(f.extra ?? {}),
+        ...(r && f.measure ? depthOf(r) : {}),
         ...(f.type === 'attachment' && a.file ? { attachment: { name: a.file.name, mime: mimeOf(a.file.name), size: a.file.data.length, data: toBase64(a.file.data) } } : {}),
         status: 'none',
         author: a.author || 'Imported',
@@ -606,9 +612,6 @@ export function importAnnotations(
   }
   // Bluebeam Spaces live on the page, not in /Annots.
   if (page) markups.push(...importSpaces(pageIndex, page, now));
-  // A markup whose text was changed elsewhere is saved afresh, so its appearance and our copy agree again.
-  for (const m of markups) if (m.pdfAnnot) m.pdfAnnot.digest = redraw.has(m) ? '' : markupDigest(m);
-
   const vp = page ? importViewports(pageIndex, page) : null;
   if (vp?.scale && page) {
     // Bluebeam shows areas and volumes in the units its measurements' own /Measure says (e.g. m²
@@ -644,6 +647,15 @@ export function importAnnotations(
     }
     vp.scale = s;
   }
+  if (page) {
+    for (const m of markups) {
+      const r = m.pdfAnnot && !m.pdfAnnot.space ? page.annots[m.pdfAnnot.index] : null;
+      const own = r && ownMeasureScale(m, r, scaleOfMarkup(m, vp?.scale ?? DEFAULT_SCALE, vp?.viewports ?? []));
+      if (own) m.measureScale = own;
+    }
+  }
+  // A markup whose text was changed elsewhere is saved afresh, so its appearance and our copy agree again.
+  for (const m of markups) if (m.pdfAnnot) m.pdfAnnot.digest = redraw.has(m) ? '' : markupDigest(m);
   return {
     markups,
     links,
@@ -652,6 +664,13 @@ export function importAnnotations(
     ...(vp?.viewports.length ? { viewports: vp.viewports } : {}),
     ...(statuses.size ? { statuses: [...statuses].map(([name, model]) => ({ name, model })) } : {}),
   };
+}
+
+/** Bluebeam's /Depth, in the unit its /DepthUnit names, as a measurement's depth in meters. */
+function depthOf(r: PdfDictValue): { depth?: number } {
+  const depth = num(r.Depth);
+  const unit = unitOf(str(dict(arr(r.DepthUnit)[0])?.U));
+  return depth && depth > 0 && unit ? { depth: depth * METERS_PER_UNIT[unit] } : {};
 }
 
 /** Adds the annotation at `index` to a count as one of its items, with what that annotation owns. */
@@ -761,6 +780,26 @@ function distanceToBox(p: Point, [a, b]: Point[]): number {
 }
 
 /**
+ * A Bluebeam callout's leaders in user space, each from its arrow tip to the box. /CL is one; /CLEx
+ * holds further arrow tips, which share its knee unless /BsiCLAux gives every leader whole (then
+ * /CL may pair one leader's tip with another's knee).
+ */
+function calloutPaths(r: PdfDictValue): Point[][] {
+  const pairs = (v: PdfValue | undefined): Point[] => {
+    const n = nums(v);
+    return Array.from({ length: Math.floor(n.length / 2) }, (_, i): Point => [n[2 * i]!, n[2 * i + 1]!]);
+  };
+  const cl = pairs(r.CL);
+  const extra = pairs(r.CLEx);
+  if (cl.length < 2 || !extra.length) return [cl];
+  const whole = Array.isArray(r.BsiCLAux) ? r.BsiCLAux.map(pairs).filter((p) => p.length >= 2) : [];
+  const tips = [cl[0]!, ...extra];
+  // Another tool may move the tips and leave /BsiCLAux behind.
+  const current = whole.length === tips.length && tips.every((t) => whole.some((p) => Math.hypot(p[0]![0] - t[0], p[0]![1] - t[1]) < 0.1));
+  return current ? whole : [cl, ...extra.map((t) => [t, ...cl.slice(1)])];
+}
+
+/**
  * Markup shapes from an annotation's raw dictionary: every geometric and stylistic detail other
  * tools (Bluebeam Revu in particular) record, in page space.
  */
@@ -818,6 +857,9 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
       [Math.max(p[0], q[0]), Math.max(p[1], q[1])],
     ];
   };
+  // A Square or Circle's /Rect less /RD is the outer edge of its border, and Revu draws the middle
+  // of the line half its width further in. (Without /RD, `innerBox` and `turnedBox` take that half.)
+  const borderMiddle = rd.length === 4 ? rd.map((v) => v + width / 2) : rd;
   // Bluebeam's turned box: /Rotation is clockwise degrees, /Rect the turned box's bounds, and the
   // appearance's /BBox the box before turning (about the same centre). Both lie in user space, so
   // the box turns with the sheet too. Text reads along user x turned by the annotation's own
@@ -953,15 +995,43 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
         return { points: [[centre[0] - w / 2, centre[1] - h / 2], [centre[0] + w / 2, centre[1] + h / 2]], centre, rotation };
       };
       if (intent === 'FreeTextCallout') {
-        const cl = pagePoints(nums(r.CL), toPage);
-        if (cl.length >= 2) {
+        // Each leader from its arrow tip to the box, in user space.
+        let leaders = calloutPaths(r);
+        if (leaders[0]!.length >= 2) {
           const ending = lineEndingOf(nameOf(r.LE), true);
+          const userEnd = leaders[0]![leaders[0]!.length - 1]!;
+          // Revu's own turn (/Rotation): /CL and /RD describe the callout before it, inside the
+          // appearance's /BBox, and the appearance's /Matrix turns all of it about the middle of /Rect.
+          const spun = (() => {
+            const [a, b] = nums(r.APMatrix);
+            const bbox = nums(r.APBBox);
+            const degrees = num(r.Rotation) ?? 0;
+            if (a === undefined || b === undefined || bbox.length !== 4 || rect.length !== 4 || degrees % 360 === 0) return null;
+            // An appearance drawn already turned has an unturned /Matrix, and /CL as the page shows it.
+            if (Math.abs(a - 1) < 1e-4 && Math.abs(b) < 1e-4) return null;
+            const inset = (i: number[]): Point[] => {
+              const [l, t, rr, bt] = i.length === 4 ? i : [0, 0, 0, 0];
+              return [[bbox[0]! + l!, bbox[1]! + bt!], [bbox[2]! - rr!, bbox[3]! - t!]];
+            };
+            const [plain, flipped] = [inset(rd), inset(rd.length === 4 ? [rd[0]!, rd[3]!, rd[2]!, rd[1]!] : rd)];
+            const [lo, hi] = distanceToEdge(userEnd, flipped) <= distanceToEdge(userEnd, plain) ? flipped : plain;
+            // Clockwise in user space (y up).
+            const spin = (p: Point) => rotatePoint(p, [(rect[0]! + rect[2]!) / 2, (rect[1]! + rect[3]!) / 2], -degrees);
+            const centre = toPage(...spin([(lo![0] + hi![0]) / 2, (lo![1] + hi![1]) / 2]));
+            const { rotation, own } = boxTurn(true);
+            const [bw, bh] = [hi![0] - lo![0], hi![1] - lo![1]];
+            const [w, h] = own % 180 ? [bh, bw] : [bw, bh];
+            const points: Point[] = [[centre[0] - w / 2, centre[1] - h / 2], [centre[0] + w / 2, centre[1] + h / 2]];
+            leaders = leaders.map((l) => l.map(spin));
+            return { points, centre, rotation };
+          })();
+          const paged = leaders.map((l) => l.map((p) => toPage(...p)));
           // Bluebeam writes /RD's second and fourth insets the other way up from the PDF
           // specification's wording (bottom, then top); its leader ends at the box, so the reading
           // that puts the box beside the leader's end is the one meant.
-          if (rd.length === 4 && Math.abs(rd[1]! - rd[3]!) > 0.5) {
+          if (!spun && rd.length === 4 && Math.abs(rd[1]! - rd[3]!) > 0.5) {
             const flipped = innerBox([rd[0]!, rd[3]!, rd[2]!, rd[1]!]);
-            const end = cl[cl.length - 1]!;
+            const end = paged[0]![paged[0]!.length - 1]!;
             // The leader ends on the box's edge (the turned box's, when turned): the reading it lies nearer
             // to is the one meant (a tie, as when the end sits inside both, goes to Bluebeam's own way up).
             const gap = (b: Point[]) => {
@@ -973,23 +1043,26 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
           // A callout without a border still draws its leader (Bluebeam: at one point); its box keeps its fill.
           // A turned callout's points are kept in its box's own frame: the box before the turn about
           // its middle, and the leader turned back with it (so its tip stays where Revu drew it).
-          const turned = turnedCallout(box);
-          const lead = turned ? cl.map((p) => rotatePoint(p, turned.centre, -turned.rotation)) : cl;
+          const turned = spun ?? turnedCallout(box);
           if (turned) box = turned.points;
           // A three-point leader (tip, knee, end): the model lands its last stretch square on the box
           // edge the end touches, so level the knee with the end to keep the end where it was drawn.
-          let knee = lead[1]!;
-          if (lead.length >= 3) {
-            const end = lead[lead.length - 1]!;
-            const [lo, hi] = [box[0]!, box[1]!];
-            const eps = 0.5;
-            const inY = end[1] >= lo[1] - eps && end[1] <= hi[1] + eps;
-            const inX = end[0] >= lo[0] - eps && end[0] <= hi[0] + eps;
-            if (inY && (Math.abs(end[0] - lo[0]) <= eps || Math.abs(end[0] - hi[0]) <= eps)) knee = [knee[0], end[1]];
-            else if (inX && (Math.abs(end[1] - lo[1]) <= eps || Math.abs(end[1] - hi[1]) <= eps)) knee = [end[0], knee[1]];
-          }
+          const [first, ...others] = paged.map((path): [Point, Point] => {
+            const lead = turned ? path.map((p) => rotatePoint(p, turned.centre, -turned.rotation)) : path;
+            let knee = lead[1]!;
+            if (lead.length >= 3) {
+              const end = lead[lead.length - 1]!;
+              const [lo, hi] = [box[0]!, box[1]!];
+              const eps = 0.5;
+              const inY = end[1] >= lo[1] - eps && end[1] <= hi[1] + eps;
+              const inX = end[0] >= lo[0] - eps && end[0] <= hi[0] + eps;
+              if (inY && (Math.abs(end[0] - lo[0]) <= eps || Math.abs(end[0] - hi[0]) <= eps)) knee = [knee[0], end[1]];
+              else if (inX && (Math.abs(end[1] - lo[1]) <= eps || Math.abs(end[1] - hi[1]) <= eps)) knee = [end[0], knee[1]];
+            }
+            return [lead[0]!, knee];
+          });
           const leader = width > 0 ? {} : { width: 1, ...(color ? { borderless: true } : { noBox: true }) };
-          return [{ type: 'callout', points: [lead[0]!, knee, box[0]!, box[1]!], filled: true, style: { ...style, ...leader, startCap: ending, endCap: 'none' }, ...(turned ? { extra: { rotation: turned.rotation } } : {}) }];
+          return [{ type: 'callout', points: [...first!, box[0]!, box[1]!, ...others.flat()], filled: true, style: { ...style, ...leader, startCap: ending, endCap: 'none' }, ...(turned?.rotation ? { extra: { rotation: turned.rotation } } : {}) }];
         }
       }
       if (intent === 'FreeTextTypeWriter') {
@@ -1061,11 +1134,12 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
         const turned = embedded ? (turnedBox(rd) ?? quarterTurnedImage()) : null;
         const points: Point[] = turned ? turned.points : embedded ? innerBox() : [[a.rect.x, a.rect.y], [a.rect.x + a.rect.w, a.rect.y + a.rect.h]];
         const extra = { ...(image ? { image } : {}), ...(turned?.rotation ? { rotation: turned.rotation } : {}) };
-        return [{ type: 'image', points, filled: false, style: { ...base, fill: null, ...(embedded ? {} : { width: 0 }) }, ...(Object.keys(extra).length ? { extra } : {}) }];
+        // The appearance's picture is already as faded as the annotation: fading it again would double it.
+        return [{ type: 'image', points, filled: false, style: { ...base, fill: null, ...(embedded ? {} : { width: 0, ...(shot ? { opacity: 1 } : {}) }) }, ...(Object.keys(extra).length ? { extra } : {}) }];
       }
-      const turned = turnedBox(rd);
+      const turned = turnedBox(borderMiddle);
       if (turned) return [{ type: 'rect', points: turned.points, filled: true, style: { ...base, ...fill }, ...(turned.rotation ? { extra: { rotation: turned.rotation } } : {}) }];
-      return [{ type: 'rect', points: innerBox(), filled: true, style: { ...base, ...fill } }];
+      return [{ type: 'rect', points: innerBox(borderMiddle), filled: true, style: { ...base, ...fill } }];
     }
     case 'Circle': {
       /**
@@ -1075,10 +1149,10 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
        * measured on that box.
        */
       const arcTurned = (): Found | null => {
-        const turned = turnedBox(rd);
+        const turned = turnedBox(borderMiddle);
         const ab = nums(r.APBBox);
         if (!turned || ab.length !== 4 || rect.length !== 4) return null;
-        const [l, t, rr, bt] = rd.length === 4 ? rd : [0, 0, 0, 0];
+        const [l, t, rr, bt] = borderMiddle.length === 4 ? borderMiddle : [width / 2, width / 2, width / 2, width / 2];
         const urx = (Math.abs(ab[2]! - ab[0]!) - l! - rr!) / 2;
         const ury = (Math.abs(ab[3]! - ab[1]!) - t! - bt!) / 2;
         const ucx = (rect[0]! + rect[2]!) / 2;
@@ -1103,16 +1177,17 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
         const arcAngles: [number, number] = [angle(num(r.Angle1) ?? 0), angle(num(r.Angle2) ?? 360)];
         return { type: 'ellipticalArc', points: turned.points, filled: false, style: { ...base, ...caps }, extra: { arcAngles, ...(turned.rotation ? { rotation: turned.rotation } : {}) } };
       };
-      const [p, q] = innerBox() as [Point, Point];
+      // A diameter measures the whole of /Rect less /RD, so it keeps that box.
+      const [p, q] = innerBox(intent === 'CircleDimension' ? rd : borderMiddle) as [Point, Point];
       const cx = (p[0] + q[0]) / 2;
       const cy = (p[1] + q[1]) / 2;
       if (intent === 'CircleArc') {
         const turnedArc = arcTurned();
         if (turnedArc) return [turnedArc];
-        // Bluebeam's arc: part of the ellipse in Rect less /RD, from /Angle1 to /Angle2 (in user
+        // Bluebeam's arc: part of the ellipse inside Rect less /RD, from /Angle1 to /Angle2 (in user
         // space). Each angle's point on the ellipse gives the same angle on the page's ellipse.
         const box = rect.length === 4 ? rect : null;
-        const [l, t, rr, bt] = rd.length === 4 ? rd : [0, 0, 0, 0];
+        const [l, t, rr, bt] = borderMiddle.length === 4 ? borderMiddle : [width / 2, width / 2, width / 2, width / 2];
         const angles = ([num(r.Angle1) ?? 0, num(r.Angle2) ?? 360] as const).map((deg) => {
           if (!box) return deg;
           const ucx = (box[0]! + l! + box[2]! - rr!) / 2;
@@ -1130,7 +1205,7 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
         const radius = (q[0] - p[0] + q[1] - p[1]) / 4;
         return [{ type: 'diameter', points: [[cx - radius, cy], [cx + radius, cy]], filled: false, measure: true, style: { ...base, ...fill, ...labelStyle } }];
       }
-      const turned = turnedBox(rd);
+      const turned = turnedBox(borderMiddle);
       if (turned) return [{ type: 'ellipse', points: turned.points, filled: true, style: { ...base, ...fill }, ...(turned.rotation ? { extra: { rotation: turned.rotation } } : {}) }];
       return [{ type: 'ellipse', points: [p, q], filled: true, style: { ...base, ...fill } }];
     }
@@ -1143,6 +1218,11 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
         const shape = COUNT_STYLE_FROM_PDF[nameOf(r.CountStyle) ?? ''] ?? 'circle';
         // The vertices say which way up the marker is: one that turned with its sheet has no other record of it.
         const markerRotation = countMarkerTurn(shape, verts);
+        const picture = isCustomCount(r) ? extras.appearances?.get(`${pageIndex}:${a.index}`) : undefined;
+        if (picture && a.rect.w > 0 && a.rect.h > 0) {
+          const countSymbol = { id: `pdf-count-${pageIndex}-${a.index}`, name: str(r.Subj) || 'Custom Symbol', image: picture, aspect: Math.round((a.rect.w / a.rect.h) * 1000) / 1000 };
+          return [{ type: 'count', points: [centre], filled: true, measure: true, style: { ...base, opacity: 1, fill: interior ?? color, arcRadius: Math.max(a.rect.w, a.rect.h) / 2, countSymbol, showLabel: false, ...labelStyle } }];
+        }
         // Bluebeam shows each count item's marker without a label.
         return [{ type: 'count', points: [centre], filled: true, measure: true, style: { ...base, fill: interior ?? color, arcRadius: r0 || undefined, countShape: shape, showLabel: false, ...labelStyle }, ...(markerRotation ? { extra: { markerRotation } } : {}) }];
       }
@@ -1217,13 +1297,13 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
       const image = extras.appearances?.get(`${pageIndex}:${a.index}`);
       if (!image) return [];
       const [p, q] = innerBox();
-      return [{ type: 'image', points: [p!, q!], filled: false, style: { stroke: color ?? '#000000', fill: null, width: 0, opacity: a.opacity }, extra: { image } }];
+      return [{ type: 'image', points: [p!, q!], filled: false, style: { stroke: color ?? '#000000', fill: null, width: 0, opacity: 1 }, extra: { image } }];
     }
     case 'FileAttachment': {
       // Another tool's attachment (Bluebeam's file icon and name): its own appearance, as a picture.
       const image = extras.appearances?.get(`${pageIndex}:${a.index}`);
       const box: Point[] = [[a.rect.x, a.rect.y], [a.rect.x + a.rect.w, a.rect.y + a.rect.h]];
-      return [{ type: 'attachment', points: box, filled: true, ...(image ? { style: { fill: null, width: 0 }, extra: { image } } : {}) }];
+      return [{ type: 'attachment', points: box, filled: true, ...(image ? { style: { fill: null, width: 0, opacity: 1 }, extra: { image } } : {}) }];
     }
     case 'Text': {
       const [p, q] = innerBox();
