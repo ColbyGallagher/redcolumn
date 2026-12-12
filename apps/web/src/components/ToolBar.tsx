@@ -1240,7 +1240,12 @@ export function MarkupFields({ tools, state, markups, selection, enabled, pageSc
   });
   if (!sel && !drawing) return null;
   const canEditAssembly = asmMayEdit && asmChoice.target !== 'none';
-  const base = { subject: preset?.subject, label: preset?.label, layer: state.activeLayer ?? preset?.layer };
+  const toolDef = !preset ? (isMarkupTool(state.tool) ? state.defaults[state.tool] : state.tool === 'cloudPlus' ? state.defaults.cloud : undefined) : undefined;
+  const base = {
+    subject: preset ? preset.subject : toolDef?.subject,
+    label: preset ? preset.label : toolDef?.label,
+    layer: state.activeLayer ?? (preset ? preset.layer : toolDef?.layer),
+  };
   const edits = state.toolFields ?? {};
   // The Markups list names a markup with no subject of its own by its type, so the field shows that name too.
   const shownOf = (m: Markup, f: IdentityField) => identityOf(m, f) || (f === 'subject' ? MARKUP_LABELS[m.type] : '');

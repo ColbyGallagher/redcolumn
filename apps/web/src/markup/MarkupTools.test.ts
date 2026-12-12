@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { METERS_PER_UNIT, SnapIndex, measureValue, pathLengthArcs, polygonAreaArcs } from '@nb/measure';
-import { DEFAULT_STAMPS, DEFAULT_STYLES, MARKUP_TYPES, MarkupStore, TYPE_INFO, threadReplies, boundsOf, labelMoveKnob, rotatePoint, rotationCentre, type Markup, type MarkupType, type Point, type WordBox } from '@nb/markup';
+import { DEFAULT_STAMPS, DEFAULT_STYLES, MARKUP_TYPES, MarkupStore, TYPE_INFO, threadReplies, boundsOf, labelMoveKnob, rotatePoint, rotationCentre, type Assembly, type Markup, type MarkupType, type Point, type WordBox } from '@nb/markup';
 import type { TileViewer } from '../viewer/TileViewer';
 import { gridSpacingPoints, settings } from '../settings/settings';
 import { frameRect, groupFrame, groupHandles } from './groupBox';
@@ -701,14 +701,167 @@ test('Set as Default on a text highlight is what the next Highlight uses', async
   await settle();
   drag(h.tools, [50, 106], [160, 106]);
   const first = h.store.all()[0]!;
-  h.store.update(first.id, { style: { ...first.style, stroke: '#a855f7', opacity: 0.5 } });
-  h.tools.setDefaultStyle('textHighlight', h.store.get(first.id)!.style);
+  h.store.update(first.id, { style: { ...first.style, stroke: '#a855f7', opacity: 0.5 }, subject: 'Review', label: 'Urgent', layer: 'Highlights' });
+  h.tools.setDefaultFromMarkup(h.store.get(first.id)!);
 
   drag(h.tools, [50, 106], [160, 106]);
   const second = h.store.all().find((m) => m.id !== first.id)!;
   assert.equal(second.type, 'textHighlight');
   assert.equal(second.style.stroke, '#a855f7');
   assert.equal(second.style.opacity, 0.5);
+  assert.equal(second.subject, 'Review');
+  assert.equal(second.label, 'Urgent');
+  assert.equal(second.layer, 'Highlights');
+
+  // Freehand highlighter strokes drawn off the text also inherit the Highlight tool's saved defaults.
+  drag(h.tools, [100, 220], [180, 220]);
+  const stroke = h.store.all().find((m) => m.type === 'highlighter')!;
+  assert.equal(stroke.style.stroke, '#a855f7');
+  assert.equal(stroke.style.opacity, 0.5);
+  assert.equal(stroke.subject, 'Review');
+  assert.equal(stroke.label, 'Urgent');
+  assert.equal(stroke.layer, 'Highlights');
+
+  // Setting a plain highlight as default clears the saved metadata.
+  h.store.update(first.id, { subject: undefined, label: undefined, layer: undefined });
+  h.tools.setDefaultFromMarkup(h.store.get(first.id)!);
+  drag(h.tools, [50, 106], [160, 106]);
+  const cleared = h.store.all().at(-1)!;
+  assert.equal(cleared.subject, undefined);
+  assert.equal(cleared.label, undefined);
+  assert.equal(cleared.layer, undefined);
+  await h.store.destroy();
+});
+
+test('Tool Chest Highlight preset keeps subject, label and layer when dragging over text', async () => {
+  const h = await setup();
+  // Save a different default first to confirm the armed preset replaces it rather than leaking through.
+  h.tools.setDefaultFromMarkup({
+    type: 'highlighter',
+    style: { ...DEFAULT_STYLES.highlighter, stroke: '#f97316' },
+    subject: 'SavedDefault',
+    label: 'OldLabel',
+    layer: 'OldLayer',
+  });
+  h.tools.setTool('highlighter', {
+    style: { ...DEFAULT_STYLES.highlighter, stroke: '#22c55e', opacity: 0.45 },
+    subject: 'Preset Subject',
+    label: 'Preset Label',
+    layer: 'Highlights',
+  });
+  await settle();
+  drag(h.tools, [50, 106], [160, 106]);
+  const m = h.store.all()[0]!;
+  assert.equal(m.type, 'textHighlight');
+  assert.equal(m.style.stroke, '#22c55e');
+  assert.equal(m.style.opacity, 0.45);
+  assert.equal(m.subject, 'Preset Subject');
+  assert.equal(m.label, 'Preset Label');
+  assert.equal(m.layer, 'Highlights');
+  await h.store.destroy();
+});
+
+test('Set as Default stores subject, label and layer for general markups, respects overrides, and resets cleanly', async () => {
+  const h = await setup();
+  h.tools.setTool('rect');
+  drag(h.tools, [20, 20], [80, 60]);
+  const first = h.store.all()[0]!;
+  h.store.update(first.id, { style: { ...first.style, stroke: '#2563eb' }, subject: 'Detail Box', label: 'Note A', layer: 'Markup Layer' });
+  h.tools.setDefaultFromMarkup(h.store.get(first.id)!);
+
+  drag(h.tools, [100, 20], [160, 60]);
+  const second = h.store.all().at(-1)!;
+  assert.equal(second.style.stroke, '#2563eb');
+  assert.equal(second.subject, 'Detail Box');
+  assert.equal(second.label, 'Note A');
+  assert.equal(second.layer, 'Markup Layer');
+
+  // Active layer overrides the saved default layer, and ribbon toolFields override saved defaults.
+  h.tools.setActiveLayer('Active Layer');
+  h.tools.setToolFields({ subject: 'Override', label: '' });
+  drag(h.tools, [200, 20], [260, 60]);
+  const third = h.store.all().at(-1)!;
+  assert.equal(third.subject, 'Override');
+  assert.equal(third.label, undefined);
+  assert.equal(third.layer, 'Active Layer');
+
+  // Clearing default metadata leaves new markups without those fields.
+  h.tools.setActiveLayer(null);
+  h.tools.setTool('rect');
+  h.tools.clearDefaultMetadata('rect');
+  drag(h.tools, [300, 20], [360, 60]);
+  const fourth = h.store.all().at(-1)!;
+  assert.equal(fourth.subject, undefined);
+  assert.equal(fourth.label, undefined);
+  assert.equal(fourth.layer, undefined);
+
+  // Text boxes store their label, not their body text.
+  h.tools.setTool('text');
+  drag(h.tools, [20, 120], [120, 160]);
+  const box = h.store.all().at(-1)!;
+  h.store.update(box.id, { text: 'Body text', subject: 'Callout Note', label: 'Category 1', layer: 'Notes' });
+  h.tools.setDefaultFromMarkup(h.store.get(box.id)!);
+  h.tools.setTool('text');
+  drag(h.tools, [140, 120], [240, 160]);
+  const nextBox = h.store.all().find((m) => m.type === 'text' && m.id !== box.id)!;
+  assert.equal(nextBox.text, undefined);
+  assert.equal(nextBox.subject, 'Callout Note');
+  assert.equal(nextBox.label, 'Category 1');
+  assert.equal(nextBox.layer, 'Notes');
+  await h.store.destroy();
+});
+
+test('Set as Default stores subject, label, layer and assembly for measurements when the assembly exists', async () => {
+  let panelDefaults: { subject?: string; label?: string; assemblyId?: string; assemblyInputs?: Record<string, number> } = {};
+  const h = await setup({ measureDefaults: () => panelDefaults });
+  const slab: Assembly = { id: 'slab', name: 'Concrete Slab', variables: [{ name: 'Thickness', value: 0.15, unit: 'm' }], items: [] };
+  const roof: Assembly = { id: 'roof', name: 'Roof', variables: [], items: [] };
+  h.store.setAssemblies([slab, roof]);
+
+  h.tools.setTool('area');
+  for (const pt of [[20, 20], [80, 20], [80, 80]] as Point[]) click(h.tools, pt);
+  h.tools.finish();
+  const first = h.store.all()[0]!;
+  h.store.update(first.id, {
+    style: { ...first.style, stroke: '#16a34a' },
+    subject: 'Slab Takeoff',
+    text: 'S1',
+    layer: 'Takeoff',
+    assemblyId: 'slab',
+    assemblyInputs: { Thickness: 0.25 },
+  });
+  h.tools.setDefaultFromMarkup(h.store.get(first.id)!);
+
+  for (const pt of [[120, 20], [180, 20], [180, 80]] as Point[]) click(h.tools, pt);
+  h.tools.finish();
+  const second = h.store.all().at(-1)!;
+  assert.equal(second.style.stroke, '#16a34a');
+  assert.equal(second.subject, 'Slab Takeoff');
+  assert.equal(second.text, 'S1');
+  assert.equal(second.layer, 'Takeoff');
+  assert.equal(second.assemblyId, 'slab');
+  assert.deepEqual(second.assemblyInputs, { Thickness: 0.25 });
+
+  // Panel defaults override the saved default assembly without leaking the old assembly's inputs.
+  panelDefaults = { assemblyId: 'roof' };
+  for (const pt of [[220, 20], [280, 20], [280, 80]] as Point[]) click(h.tools, pt);
+  h.tools.finish();
+  const third = h.store.all().at(-1)!;
+  assert.equal(third.assemblyId, 'roof');
+  assert.equal(third.assemblyInputs, undefined);
+
+  // In a document without that assembly, the saved assembly is ignored while subject/label/layer still apply.
+  panelDefaults = {};
+  h.store.setAssemblies([]);
+  for (const pt of [[320, 20], [380, 20], [380, 80]] as Point[]) click(h.tools, pt);
+  h.tools.finish();
+  const fourth = h.store.all().at(-1)!;
+  assert.equal(fourth.subject, 'Slab Takeoff');
+  assert.equal(fourth.text, 'S1');
+  assert.equal(fourth.layer, 'Takeoff');
+  assert.equal(fourth.assemblyId, undefined);
+  assert.equal(fourth.assemblyInputs, undefined);
+  await h.store.destroy();
 });
 
 test('the highlighter marks words under the pointer and draws a stroke everywhere else', async () => {

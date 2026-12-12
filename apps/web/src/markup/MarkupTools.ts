@@ -57,6 +57,7 @@ import {
   isMeasureKind,
   isTextType,
   lineRects,
+  markupLabel,
   markupLines,
   TYPE_INFO,
   multiplyOffsets,
@@ -87,6 +88,7 @@ import {
   type Point,
   type SignatureInfo,
   type StampDef,
+  type TakeoffFacet,
   wordAt,
   type WordBox,
   type StoredLink,
@@ -153,6 +155,7 @@ import type { PagePoint, TileViewer, ViewerOverlay } from '../viewer/TileViewer'
 import { applyAffine, type Affine } from '../viewer/affine';
 import { drawGroupBox, groupAffine, groupFrame, groupHandleAt, onGroupOutline, type GroupFrame, type GroupHandle } from './groupBox';
 import { toolFieldsPatch, type ToolFields } from './selectionFormat';
+import { hasFacet } from '../review/facets';
 import { markupName, cadToolName, otherToolName } from '../i18n/names';
 import { cadClick, cadPickTarget, cadPreview, cadPrompt, isCadTool, type CadChanges, type CadContext, type CadPick, type CadTool } from './cadTools';
 
@@ -436,10 +439,20 @@ export interface ToolPreset {
   sequence?: { start: number; increment: number };
 }
 
+/** Per-tool metadata saved by "Set as Default" alongside the tool's style. */
+export interface ToolDefaults {
+  subject?: string;
+  label?: string;
+  layer?: string;
+  assemblyId?: string;
+  assemblyInputs?: Record<string, number>;
+}
+
 export interface ToolsState {
   tool: Tool;
   selected: ReadonlySet<string>;
   styles: Readonly<Record<MarkupType, MarkupStyle>>;
+  defaults: Readonly<Partial<Record<MarkupType, ToolDefaults>>>;
   snap: boolean;
   /** A click-by-click measurement is in progress. */
   measuring: boolean;
@@ -681,7 +694,7 @@ export class MarkupTools implements ViewerOverlay {
   private viewListeners = new Set<() => void>();
   /** Markup layers drawn faintly (the Layers Dial in Fade mode). */
   private fadedLayers: ReadonlySet<string> = new Set();
-  private state: ToolsState = { tool: 'select', selected: new Set(), styles: loadToolStyles(), snap: settings.get().snapToGeometry, measuring: false, arc: 'off', showLinks: settings.get().showHyperlinks, preset: null, toolFields: {}, painterSource: null, fillAs: 'area', pickAs: 'line', pickMode: 'single', sketch: null, tableCells: null, countItems: null, cad: null, flowShape: 'process', connectorRoute: 'elbow', textSelection: null, activeLayer: null };
+  private state: ToolsState = { tool: 'select', selected: new Set(), styles: loadToolStyles(), defaults: loadToolDefaults(), snap: settings.get().snapToGeometry, measuring: false, arc: 'off', showLinks: settings.get().showHyperlinks, preset: null, toolFields: {}, painterSource: null, fillAs: 'area', pickAs: 'line', pickMode: 'single', sketch: null, tableCells: null, countItems: null, cad: null, flowShape: 'process', connectorRoute: 'elbow', textSelection: null, activeLayer: null };
   /** Pick Line hover candidate and active Tab-cycle index. */
   private vectorPick: { pageIndex: number; at: Point; result: VectorPickResult; index: number } | null = null;
   /** Last pointer position while Pick Line is waiting for a page's snap index to load. */
@@ -1005,7 +1018,6 @@ export class MarkupTools implements ViewerOverlay {
     const preset = this.state.preset?.type === 'highlighter' ? this.state.preset : null;
     const look = preset?.style ?? this.state.styles.highlighter;
     markup.style = { ...markup.style, stroke: look.stroke, opacity: look.opacity };
-    if (preset?.subject) markup.subject = preset.subject;
     return markup;
   }
 
@@ -2094,6 +2106,42 @@ export class MarkupTools implements ViewerOverlay {
     }
     this.setState({ styles: { ...this.state.styles, [type]: mergeStyle(this.state.styles[type], patch) } });
     saveToolStyles(this.state.styles);
+  }
+
+  /**
+   * Saves a markup's style and metadata (subject, label, layer, and for measurements its assembly)
+   * as the default for new markups of its tool, without touching existing markups.
+   */
+  setDefaultFromMarkup(m: Pick<Markup, 'type' | 'style' | 'subject' | 'label' | 'text' | 'layer' | 'assemblyId' | 'assemblyInputs'>) {
+    this.setDefaultStyle(m.type, { ...m.style });
+    const key = defaultTypeFor(m.type);
+    const subject = (m.subject ?? '').trim() || undefined;
+    const label = markupLabel(m) || undefined;
+    const layer = m.layer || undefined;
+    const assemblyId = isMeasureKind(m.type) && m.type !== 'angle' && m.type !== 'manual' && m.assemblyId ? m.assemblyId : undefined;
+    const assemblyInputs = assemblyId && m.assemblyInputs && Object.keys(m.assemblyInputs).length ? { ...m.assemblyInputs } : undefined;
+    const meta: ToolDefaults = {
+      ...(subject ? { subject } : {}),
+      ...(label ? { label } : {}),
+      ...(layer ? { layer } : {}),
+      ...(assemblyId ? { assemblyId } : {}),
+      ...(assemblyInputs ? { assemblyInputs } : {}),
+    };
+    const next = { ...this.state.defaults };
+    if (Object.keys(meta).length) next[key] = meta;
+    else delete next[key];
+    this.setState({ defaults: next });
+    saveToolDefaults(next);
+  }
+
+  /** Clears any saved default metadata (subject, label, layer, assembly) for `type`. */
+  clearDefaultMetadata(type: MarkupType) {
+    const key = defaultTypeFor(type);
+    if (!(key in this.state.defaults)) return;
+    const next = { ...this.state.defaults };
+    delete next[key];
+    this.setState({ defaults: next });
+    saveToolDefaults(next);
   }
 
   /** Applies a style change to specific markups (of any type). Rapid changes merge into one undo step. */
@@ -4883,8 +4931,9 @@ export class MarkupTools implements ViewerOverlay {
 
   private newMarkup(type: MarkupType, pageIndex: number, points: Point[]): Markup {
     const zoom = this.viewer.zoomFor(this.page);
-    const preset = this.state.preset?.type === type ? this.state.preset : null;
-    const style = { ...(preset?.style ?? this.state.styles[type]) };
+    const preset = this.state.preset?.type === type || (type === 'textHighlight' && this.state.preset?.type === 'highlighter') ? this.state.preset : null;
+    const style = type === 'textHighlight' ? { ...this.state.styles.textHighlight } : { ...(preset?.style ?? this.state.styles[type]) };
+    const toolDef = !preset ? this.state.defaults[defaultTypeFor(type)] : undefined;
     // Size decorations for the current zoom so they look consistent on screen when drawn
     // (measurements keep one size on the page instead).
     // Sizes the user set explicitly in the tool's defaults are kept as they are.
@@ -4901,6 +4950,16 @@ export class MarkupTools implements ViewerOverlay {
     const fields = this.options.defaultFields?.();
     const drawnDefaults = isMeasureKind(type) && type !== 'manual' && !preset?.template ? this.options.measureDefaults?.() : undefined;
     const typed = type === 'manual' ? this.options.manualQuantity?.() : null;
+    const toolAsmId =
+      toolDef?.assemblyId &&
+      isMeasureKind(type) &&
+      type !== 'angle' &&
+      type !== 'manual' &&
+      this.store &&
+      hasFacet(this.store, 'takeoff') &&
+      (this.store as Partial<TakeoffFacet>).assemblies?.().some((a) => a.id === toolDef.assemblyId)
+        ? toolDef.assemblyId
+        : undefined;
     const markup: Markup = {
       id: crypto.randomUUID(),
       type,
@@ -4911,9 +4970,10 @@ export class MarkupTools implements ViewerOverlay {
       author: this.options.author(),
       createdAt: now,
       modifiedAt: now,
-      ...(preset?.subject ? { subject: preset.subject } : drawnDefaults?.subject ? { subject: drawnDefaults.subject } : preset?.stamp ? { subject: preset.stamp.name } : {}),
+      ...(preset?.subject ? { subject: preset.subject } : drawnDefaults?.subject ? { subject: drawnDefaults.subject } : preset?.stamp ? { subject: preset.stamp.name } : toolDef?.subject ? { subject: toolDef.subject } : {}),
       ...(drawnDefaults?.label ? { text: drawnDefaults.label } : {}),
       ...(typed ? { manual: typed.manual, subject: typed.subject || 'Manual', ...(typed.assemblyId ? { assemblyId: typed.assemblyId } : {}) } : {}),
+      ...(toolAsmId ? { assemblyId: toolAsmId, ...(toolDef?.assemblyInputs ? { assemblyInputs: { ...toolDef.assemblyInputs } } : {}) } : {}),
       ...(drawnDefaults?.assemblyId && type !== 'angle' ? { assemblyId: drawnDefaults.assemblyId, ...(drawnDefaults.assemblyInputs ? { assemblyInputs: { ...drawnDefaults.assemblyInputs } } : {}) } : {}),
       // A takeoff template's assembly wins over the panel's defaults (its depth goes through toolFieldsFor).
       ...(preset?.assemblyId && isMeasureKind(type) && type !== 'angle' ? { assemblyId: preset.assemblyId, ...(preset.assemblyInputs ? { assemblyInputs: { ...preset.assemblyInputs } } : {}) } : {}),
@@ -4926,15 +4986,18 @@ export class MarkupTools implements ViewerOverlay {
       ...(type === 'flowShape' ? { flowShape: this.state.flowShape } : {}),
       ...(type === 'connector' ? { connect: { route: this.state.connectorRoute } } : {}),
     };
+    if (drawnDefaults?.assemblyId && type !== 'angle' && !drawnDefaults.assemblyInputs && !preset?.assemblyId) delete markup.assemblyInputs;
     if (preset?.assemblyId && !preset.assemblyInputs) delete markup.assemblyInputs;
     return Object.assign(markup, this.toolFieldsFor(markup, preset));
   }
 
-  /** The Subject, Label, Layer, slope and depth the active tool gives a markup it places: the active layer, the armed preset's, then the ribbon's edits. */
-  private toolFieldsFor(m: Pick<Markup, 'type'>, preset: Pick<ToolPreset, 'label' | 'layer' | 'slope' | 'depth'> | null | undefined): Partial<Markup> {
-    const layer = this.state.activeLayer ?? preset?.layer;
+  /** The Subject, Label, Layer, slope and depth the active tool gives a markup it places: the active layer, the armed preset's (or saved tool defaults), then the ribbon's edits. */
+  private toolFieldsFor(m: Pick<Markup, 'type' | 'text' | 'label'>, preset: Pick<ToolPreset, 'label' | 'layer' | 'slope' | 'depth'> | null | undefined): Partial<Markup> {
+    const toolDef = !preset ? this.state.defaults[defaultTypeFor(m.type)] : undefined;
+    const layer = this.state.activeLayer ?? preset?.layer ?? toolDef?.layer;
+    const label = preset?.label ?? (!markupLabel(m) ? toolDef?.label : undefined);
     return toolFieldsPatch(m, {
-      ...(preset?.label ? { label: preset.label } : {}),
+      ...(label ? { label } : {}),
       ...(layer ? { layer } : {}),
       ...(preset?.slope ? { slope: preset.slope } : {}),
       ...(preset?.depth ? { depth: preset.depth } : {}),
@@ -6523,6 +6586,10 @@ function constrain(type: MarkupType, a: Point, b: Point): Point {
 }
 
 const TOOL_STYLES_KEY = 'nb-tool-styles';
+const TOOL_DEFAULTS_KEY = 'nb-tool-defaults';
+
+/** A text highlight shares the Highlight tool's defaults. */
+const defaultTypeFor = (type: MarkupType): MarkupType => (type === 'textHighlight' ? 'highlighter' : type);
 
 /** Tool defaults the user customized, remembered per browser. */
 function loadToolStyles(): Record<MarkupType, MarkupStyle> {
@@ -6542,6 +6609,46 @@ function loadToolStyles(): Record<MarkupType, MarkupStyle> {
 function saveToolStyles(styles: Readonly<Record<MarkupType, MarkupStyle>>) {
   try {
     localStorage.setItem(TOOL_STYLES_KEY, JSON.stringify(styles));
+  } catch {
+    // Not persisted; the defaults still apply for this session.
+  }
+}
+
+/** Per-tool metadata defaults (subject, label, layer, assembly) remembered per browser. */
+function loadToolDefaults(): Partial<Record<MarkupType, ToolDefaults>> {
+  const out: Partial<Record<MarkupType, ToolDefaults>> = {};
+  try {
+    const saved = JSON.parse(localStorage.getItem(TOOL_DEFAULTS_KEY) ?? '{}') as Record<string, unknown>;
+    if (!saved || typeof saved !== 'object') return out;
+    for (const type of Object.keys(DEFAULT_STYLES) as MarkupType[]) {
+      const raw = saved[type];
+      if (!raw || typeof raw !== 'object') continue;
+      const r = raw as Record<string, unknown>;
+      const meta: ToolDefaults = {};
+      if (typeof r.subject === 'string' && r.subject.trim()) meta.subject = r.subject.trim();
+      if (typeof r.label === 'string' && r.label.trim()) meta.label = r.label.trim();
+      if (typeof r.layer === 'string' && r.layer) meta.layer = r.layer;
+      if (typeof r.assemblyId === 'string' && r.assemblyId) {
+        meta.assemblyId = r.assemblyId;
+        if (r.assemblyInputs && typeof r.assemblyInputs === 'object') {
+          const inputs: Record<string, number> = {};
+          for (const [k, v] of Object.entries(r.assemblyInputs as Record<string, unknown>)) {
+            if (typeof v === 'number' && Number.isFinite(v)) inputs[k] = v;
+          }
+          if (Object.keys(inputs).length) meta.assemblyInputs = inputs;
+        }
+      }
+      if (Object.keys(meta).length) out[type] = meta;
+    }
+  } catch {
+    // Storage unavailable or corrupt: empty defaults.
+  }
+  return out;
+}
+
+function saveToolDefaults(defaults: Readonly<Partial<Record<MarkupType, ToolDefaults>>>) {
+  try {
+    localStorage.setItem(TOOL_DEFAULTS_KEY, JSON.stringify(defaults));
   } catch {
     // Not persisted; the defaults still apply for this session.
   }
