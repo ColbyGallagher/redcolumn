@@ -161,6 +161,7 @@ import { VisualSearchPanel, type VisualSearchAction, type VisualSearchHit } from
 import { isToolGroupLocked, lockToolGroup } from './components/toolbarDockStore';
 import { MARKUP_GROUPS, MARKUP_TOOLS, MEASURE_GROUPS, MEASURE_TOOLS, ToolBar, toolShortcut, type ToolBarProps, type ToolEntry, type ToolGroup } from './components/ToolBar';
 import { Ribbon, ToolbarDisplayMenu } from './components/Ribbon';
+import { copyLayers, keepExtractedLayers, keepInsertedLayers } from './documents/importedLayers';
 import { buildCommands, type Command, type CommandActions } from './commands/appCommands';
 import { commandPolicy } from './commands/commandPolicy';
 import { comboOf, formatCombo, keyMap } from './commands/keys';
@@ -2606,7 +2607,16 @@ export function App() {
           }
           const [first, ...rest] = parts;
           if (!first) continue;
-          const combined = rest.length ? await ctl.engine.editPdf(first, rest.map((_, i) => ({ type: 'insert' as const, source: i, at: Number.MAX_SAFE_INTEGER })), rest) : first;
+          let combined = first;
+          if (rest.length) {
+            const ops = rest.map((_, i) => ({ type: 'insert' as const, source: i, at: Number.MAX_SAFE_INTEGER }));
+            // Copies for the layer lists: the engine takes the buffers it is given.
+            const others = rest.map((b) => b.slice(0));
+            const probe = await ctl.engine.open(first.slice(0));
+            const firstCount = probe.pages.length;
+            void probe.close();
+            combined = await keepInsertedLayers(await ctl.engine.editPdf(first, ops, rest), firstCount, ops, others);
+          }
           let handle: FileSystemFileHandle | undefined;
           let outputName = item.outputName;
           if (host?.stapler && item.outputFolder.kind !== 'tabs') {
@@ -3043,7 +3053,8 @@ export function App() {
           insertCounts.push(probe.pages.length);
           void probe.close();
         }
-        const edited = await ctl.engine.editPdf(await readFile(cur.file.hash), ops, inserts);
+        const others = inserts.map((b) => b.slice(0));
+        const edited = await keepInsertedLayers(await ctl.engine.editPdf(await readFile(cur.file.hash), ops, inserts), oldSizes.length, ops, others);
         const plan = planPageOps(oldSizes.length, ops, insertCounts);
         await swapDocument(
           cur,
@@ -3777,7 +3788,12 @@ export function App() {
                   reps.map((r) => r.incoming.page),
                 );
             }
-            for (const p of plan.add) bytes = await tools.appendPages(bytes, opened[p.source]!.bytes, [p.page]);
+            // Pages of one file are appended together, so its layers are listed once.
+            for (let from = 0, to = 0; from < plan.add.length; from = to) {
+              const { source } = plan.add[from]!;
+              while (to < plan.add.length && plan.add[to]!.source === source) to++;
+              bytes = await tools.appendPages(bytes, opened[source]!.bytes, plan.add.slice(from, to).map((p) => p.page));
+            }
             const replacedLabels = plan.replace.map((r) => labelOf(r.incoming));
             const note = `Before Slip Sheet: ${[...replacedLabels, ...plan.add.map(labelOf)].slice(0, 6).join(', ')}${plan.replace.length + plan.add.length > 6 ? '…' : ''}`;
             // The revision kept is the stored file, which has no markups in it. Comments left behind are
@@ -4472,7 +4488,9 @@ export function App() {
             const all = await PDFDocument.create();
             for (const bytes of printed) {
               const part = await PDFDocument.load(bytes, { ignoreEncryption: true });
-              for (const page of await all.copyPages(part, part.getPageIndices())) all.addPage(page);
+              const copies = await all.copyPages(part, part.getPageIndices());
+              for (const page of copies) all.addPage(page);
+              copyLayers(part, all, part.getPages().map((page, i) => [page, copies[i]!]));
             }
             printPdfBytes(await all.save());
           }
@@ -4814,7 +4832,8 @@ export function App() {
     if (!cur || !ctl) return;
     const job = startJob(`Extract · ${cur.file.name}`, PAGES_JOB);
     try {
-      const out = await ctl.engine.extractPages(await readFile(cur.file.hash), pages);
+      const whole = await readFile(cur.file.hash);
+      const out = await keepExtractedLayers(whole.slice(0), await ctl.engine.extractPages(whole, pages), pages);
       const label = pages.length === 1 ? `page ${pages[0]! + 1}` : `${pages.length} pages`;
       download(`${cur.file.name.replace(/\.pdf$/i, '')} (${label}).pdf`, new Blob([out], { type: 'application/pdf' }));
     } catch (err) {
@@ -9155,7 +9174,8 @@ export function App() {
     if (!cur || !ctl || !pages.length || !hasFacet(cur.store, 'fileSteps')) return false;
     try {
       const clips = cur.store.copyPages(pages);
-      pageClipboard.current = { bytes: await ctl.engine.extractPages(await readFile(cur.file.hash), pages), clips };
+      const whole = await readFile(cur.file.hash);
+      pageClipboard.current = { bytes: await keepExtractedLayers(whole.slice(0), await ctl.engine.extractPages(whole, pages), pages), clips };
       setNotice(msg('{value} copied. Paste ({combo}) inserts {value2} after the selected page.', { value: pages.length === 1 ? msg('Page') : msg('{count} pages', { count: pages.length }), combo: formatCombo('Ctrl+V'), value2: pages.length === 1 ? msg('it') : msg('them') }));
       return true;
     } catch (err) {
