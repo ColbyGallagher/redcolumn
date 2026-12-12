@@ -6,7 +6,7 @@ import { updateWorkspace, type ToolSet } from '../workspace/profiles';
  * the active profile, so they can be renamed, reordered and added to like any other.
  */
 
-function fromRevu(set: RevuToolSet): { set: ToolSet; skipped: number } {
+export function fromRevu(set: RevuToolSet): { set: ToolSet; skipped: number } {
   const usable = set.items.filter((i) => i.type);
   return {
     set: {
@@ -22,13 +22,15 @@ function fromRevu(set: RevuToolSet): { set: ToolSet; skipped: number } {
         ...(i.subject && i.subject !== i.name ? { subject: i.subject } : {}),
         ...(i.markupLabel ? { markupLabel: i.markupLabel } : {}),
         ...(i.comment ? { comment: i.comment } : {}),
+        ...(i.layer ? { layer: i.layer } : {}),
         ...(i.tool ? { tool: i.tool } : {}),
         // Grouped tools (a circle and its number) place copies, as tools saved from the page do.
         ...(i.template
           ? {
               markups: i.template.map((m) => ({
                 ...m,
-                ...(i.subject ? { subject: i.subject } : {}),
+                // A part Revu gave its own subject keeps it; the others take the tool's.
+                ...(!m.subject && i.subject ? { subject: i.subject } : {}),
                 // The Label and Comment belong to the tool's own markup, not to the parts drawn with it.
                 ...(m.type === i.type && i.markupLabel ? labelPatch(m, i.markupLabel) : {}),
                 ...(m.type === i.type && i.comment && !isTextType(m.type) ? { comment: i.comment } : {}),
