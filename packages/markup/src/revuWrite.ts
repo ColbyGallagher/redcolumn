@@ -342,7 +342,9 @@ function baseDict(type: MarkupType, k: RevuKind, subject: string): PdfDict {
 
 /** Where a template markup's shape goes: its dictionary geometry and its /Rect, in page space (y down). */
 function shapeOf(m: Markup, geometry: RevuKind['geometry']): { d: PdfDict; x0: number; top: number } | null {
-  const pad = Math.max(0.5, m.style.width / 2);
+  // A Square or Circle's /RD is half its width, outside which /Rect leaves as much again (see the PDF export).
+  const boxShape = m.type === 'rect' || m.type === 'ellipse';
+  const pad = Math.max(0.5, boxShape ? m.style.width : m.style.width / 2);
   const xs = m.points.map((p) => p[0]);
   const ys = m.points.map((p) => p[1]);
   if (!xs.length) return null;
@@ -353,7 +355,8 @@ function shapeOf(m: Markup, geometry: RevuKind['geometry']): { d: PdfDict; x0: n
   // Page space to the part's own /Rect space (y up).
   const local = (p: readonly number[]) => [p[0]! - x0, top + h - p[1]!];
   const d: PdfDict = { Rect: [0, 0, w, h] };
-  if (geometry === 'box' && m.points.length >= 2) d.RD = [pad, pad, pad, pad];
+  const inset = boxShape ? pad - m.style.width / 2 : pad;
+  if (geometry === 'box' && m.points.length >= 2) d.RD = [inset, inset, inset, inset];
   else if (geometry === 'line' && m.points.length >= 2) d.L = [...local(m.points[0]!), ...local(m.points[1]!)];
   else if (geometry === 'poly') d.Vertices = m.points.flatMap(local);
   else return null;

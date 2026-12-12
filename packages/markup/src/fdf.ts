@@ -1,4 +1,5 @@
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFObject, PDFParser, PDFRef, PDFString, PDFHexString, PDFStream, PDFWriter, type PDFContext } from 'pdf-lib';
+import { isCustomCount } from './countSymbol';
 import {
   APP_DATA_KEY,
   arr,
@@ -152,6 +153,8 @@ export interface FdfOptions {
 }
 
 const DRAWN = new Set(['Stamp', 'FileAttachment']);
+/** Whether an annotation is imported as a picture of its appearance. */
+const isDrawn = (a: FdfAnnot | undefined) => !!a && (DRAWN.has(nameOf(a.raw.Subtype) ?? '') || isCustomCount(a.raw));
 
 /** A PDF whose pages carry the FDF's annotations as they are, so a renderer can draw their appearances. */
 async function pdfAround(ctx: PDFContext, lists: readonly FdfAnnot[][], size: (i: number) => { width: number; height: number }): Promise<Uint8Array> {
@@ -175,18 +178,18 @@ async function pdfAround(ctx: PDFContext, lists: readonly FdfAnnot[][], size: (i
   return PDFWriter.forContext(ctx, 0).serializeToBuffer();
 }
 
-/** Pictures of the stamps and attachments, by `pageIndex:index`, drawn by the renderer. */
+/** Pictures of the stamps, attachments and custom count symbols, by `pageIndex:index`, drawn by the renderer. */
 async function drawnPictures(ctx: PDFContext, lists: readonly FdfAnnot[][], options: FdfOptions): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   if (!options.open || !options.pageSize) return out;
-  const wanted = lists.some((l) => l.some((a) => DRAWN.has(nameOf(a.raw.Subtype) ?? '') && !str(a.raw[APP_DATA_KEY])));
+  const wanted = lists.some((l) => l.some((a) => isDrawn(a) && !str(a.raw[APP_DATA_KEY])));
   if (!wanted || lists.some((l) => l.some((a) => !a.ref))) return out;
   const size = (i: number) => options.pageSize!(i) ?? { width: 612, height: 792 };
   const doc = await options.open(await pdfAround(ctx, lists, size));
   try {
     for (let i = 0; i < Math.min(doc.pageCount, lists.length); i++) {
       for (const a of await doc.annotations(i)) {
-        if (!DRAWN.has(a.subtype) || a.appData || a.flags & (1 | 2 | 32)) continue;
+        if (!isDrawn(lists[i]![a.index]) || a.appData || a.flags & (1 | 2 | 32)) continue;
         const image = await doc.annotationImage(i, a.index, 3).catch(() => null);
         if (image) out.set(`${i}:${a.index}`, `data:image/png;base64,${base64(await encodePng(image.width, image.height, image.rgba))}`);
       }

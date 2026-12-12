@@ -2,10 +2,10 @@ import { isAiDraft } from './aiReview';
 import { DEFAULT_SCALE, labelAnchor, measureLabel, polygonCentroid, type Scale } from '@nb/measure';
 import { spaceName } from './spaces';
 import { layoutParagraphs } from './textLists';
-import { baseTextStyle, layoutRuns, runsWithin, spansOf, styleRuns, type StyledMeasure } from './textSpans';
-import { markupShape, TEXT_LINE_HEIGHT, textLineHeight, textPadding, type PathCmd } from './geometry';
+import { baseTextStyle, layoutRuns, lineSize, runsWithin, spansOf, styleRuns, type StyledMeasure } from './textSpans';
+import { hasDots, markupShape, strokeEnds, TEXT_LINE_HEIGHT, textLineHeight, textPadding, type PathCmd, type ShapePart } from './geometry';
 import { bulgeMidpoint } from './cad';
-import { boundsOf, contentBox, dimensionLine, isImageType, isMeasureKind, isTextType, markerSize, markupBounds, markupLabel, measureProps, rotatePoint, rotationCentre, ROTATABLE, TURNED_BY_POINTS, type Markup, type Point } from './model';
+import { boundsOf, contentBox, dimensionLine, MITER_LIMIT, isImageType, isMeasureKind, isTextType, markerSize, markupBounds, markupLabel, measureProps, rotatePoint, rotationCentre, ROTATABLE, segmentCount, TURNED_BY_POINTS, type Markup, type Point } from './model';
 import { COUNT_SYMBOL_REF, countSymbolImageBox } from './countSymbol';
 import { TYPE_INFO } from './types';
 import { legendLayout, legendRows, legendSymbol } from './legend';
@@ -73,6 +73,74 @@ function tracePath(ctx: CanvasRenderingContext2D, path: PathCmd[]) {
   }
 }
 
+/** The one scratch canvas translucent shapes are put together on. */
+let layer: OffscreenCanvas | null = null;
+
+/**
+ * Paints a path's translucent fill and border as PDF paints fill-and-stroke: the border takes the
+ * fill's place where they overlap rather than darkening it, and the two go on the page once. They
+ * are put together on a scratch canvas the size of the shape. False where there is none to use.
+ */
+function paintFillAndBorder(ctx: CanvasRenderingContext2D, path: PathCmd[], fill: string, rule: CanvasFillRule, fillAlpha: number, strokeAlpha: number): boolean {
+  if (typeof OffscreenCanvas === 'undefined' || !ctx.getTransform) return false;
+  const t = ctx.getTransform();
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const c of path) {
+    for (let i = 1; i + 1 < c.length; i += 2) {
+      const [px, py] = [c[i] as number, c[i + 1] as number];
+      const x = t.a * px + t.c * py + t.e;
+      const y = t.b * px + t.d * py + t.f;
+      x0 = Math.min(x0, x);
+      y0 = Math.min(y0, y);
+      x1 = Math.max(x1, x);
+      y1 = Math.max(y1, y);
+    }
+  }
+  // Room for the border's pointed corners and its antialiasing, cut to what the page canvas shows.
+  const reach = ctx.lineWidth * (MITER_LIMIT / 2) * Math.max(Math.hypot(t.a, t.b), Math.hypot(t.c, t.d)) + 2;
+  x0 = Math.max(0, Math.floor(x0 - reach));
+  y0 = Math.max(0, Math.floor(y0 - reach));
+  x1 = Math.min(ctx.canvas.width, Math.ceil(x1 + reach));
+  y1 = Math.min(ctx.canvas.height, Math.ceil(y1 + reach));
+  if (!(x1 > x0 && y1 > y0)) return true;
+  layer ??= new OffscreenCanvas(1, 1);
+  // Setting the size also clears it.
+  layer.width = x1 - x0;
+  layer.height = y1 - y0;
+  const g = layer.getContext('2d') as unknown as CanvasRenderingContext2D | null;
+  if (!g) return false;
+  g.setTransform(t.a, t.b, t.c, t.d, t.e - x0, t.f - y0);
+  g.lineWidth = ctx.lineWidth;
+  g.lineJoin = ctx.lineJoin;
+  g.lineCap = ctx.lineCap;
+  g.miterLimit = ctx.miterLimit;
+  g.strokeStyle = ctx.strokeStyle;
+  g.fillStyle = fill;
+  tracePath(g, path);
+  g.globalAlpha = fillAlpha;
+  g.fill(rule);
+  g.setLineDash(ctx.getLineDash());
+  // Clear the fill from under the border, then add the border there ('lighter', so that the two
+  // shares of an antialiased edge pixel sum to a whole one and leave no pale seam).
+  g.globalCompositeOperation = 'destination-out';
+  g.globalAlpha = 1;
+  g.strokeStyle = '#000000';
+  g.stroke();
+  g.strokeStyle = ctx.strokeStyle;
+  g.globalCompositeOperation = 'lighter';
+  g.globalAlpha = strokeAlpha;
+  g.stroke();
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.drawImage(layer, x0, y0);
+  ctx.restore();
+  return true;
+}
+
 /** CSS font for a line style's text. */
 function artFont(t: Pick<ArtText, 'font' | 'bold' | 'italic' | 'size'>): string {
   const family = FONT_FAMILIES.find((f) => f.value === t.font) ?? FONT_FAMILIES[0]!;
@@ -90,6 +158,7 @@ const canvasMeasure = (ctx: CanvasRenderingContext2D): TextMeasure => (text, fon
 /** A custom line style's laid out strokes, fills and text, in the stroke color. */
 function paintArt(ctx: CanvasRenderingContext2D, art: LineArt) {
   ctx.setLineDash([]);
+  if (art.dots) ctx.lineCap = 'round';
   if (art.fill.length) {
     tracePath(ctx, art.fill);
     ctx.fillStyle = ctx.strokeStyle;
@@ -243,6 +312,18 @@ function readingAngle(a: Point, b: Point, level = 0): number {
   return Math.atan2(Math.sin(angle), Math.cos(angle));
 }
 
+/**
+ * A side label's turn: along the side, turned over if that would read upside down. On an upright side
+ * it reads the way the side runs, as Revu has it: down one side of an area and up the other.
+ */
+function sideAngle(a: Point, b: Point, level = 0): number {
+  const base = (level * Math.PI) / 180;
+  const run = Math.atan2(b[1] - a[1], b[0] - a[0]) - base;
+  let off = Math.atan2(Math.sin(run), Math.cos(run));
+  if (Math.abs(off) > Math.PI / 2 + 1e-3) off -= Math.sign(off) * Math.PI;
+  return Math.atan2(Math.sin(base + off), Math.cos(base + off));
+}
+
 export function measurementLabel(m: Markup, scale: Scale = DEFAULT_SCALE): MeasureLabel | null {
   if (!isMeasureKind(m.type) || m.points.length === 0 || m.style.showLabel === false) return null;
   const line = dimensionLine(m);
@@ -268,14 +349,19 @@ export function measurementLabel(m: Markup, scale: Scale = DEFAULT_SCALE): Measu
   return { text: value, lines: label ? [label, value] : [value], at, angle };
 }
 
-/** A Polylength's labels: each segment's length on the segment, turned along it, unless turned off. (The whole's is `measurementLabel`.) */
+/**
+ * Each segment's length on the segment, turned along it: a Polylength's unless turned off, an area's
+ * or volume's sides where turned on. (The whole's is `measurementLabel`.)
+ */
 export function segmentLabels(m: Markup, scale: Scale = DEFAULT_SCALE): MeasureLabel[] {
-  if (m.type !== 'polylength' || m.points.length < 3 || m.style.showLabel === false || m.style.showSegmentLabels === false) return [];
+  const sided = (m.type === 'area' || m.type === 'volume') && m.style.showSegmentLabels === true;
+  if (!(sided || (m.type === 'polylength' && m.style.showSegmentLabels !== false)) || m.points.length < 3 || m.style.showLabel === false) return [];
+  const count = segmentCount(m);
   // Dragged labels, one entry per segment (left over from another shape of the path, they are ignored).
-  const shifts = m.style.segmentLabelShifts?.length === m.points.length - 1 ? m.style.segmentLabelShifts : undefined;
-  return m.points.slice(1).map((b, i) => {
-    const a = m.points[i]!;
-    const angle = readingAngle(a, b, m.style.labelAlong);
+  const shifts = m.style.segmentLabelShifts?.length === count ? m.style.segmentLabelShifts : undefined;
+  return m.points.slice(0, count).map((a, i) => {
+    const b = m.points[(i + 1) % m.points.length]!;
+    const angle = sideAngle(a, b, m.style.labelAlong);
     // A curved segment shows its arc length, on the middle of the arc (whose tangent there runs parallel to the chord).
     const bulge = m.bulges?.[i] ?? 0;
     const text = measureLabel('polylength', [a, b], scale, { ...measureProps(m), bulges: [bulge] });
@@ -344,6 +430,72 @@ export function lineGap(m: Markup, scale: Scale | undefined, widthOf: (s: string
 }
 
 /**
+ * A markup's parts with its line broken around each side label that sits on a straight side long
+ * enough to hold it, as Revu draws them; a label wider than its side has the line run through it.
+ * A dashed line is drawn from each end of a broken side towards the label, so its dashes start at
+ * the corners. `widthOf` measures a line of label text.
+ */
+export function brokenAroundLabels(parts: ShapePart[], m: Markup, scale: Scale | undefined, widthOf: (s: string) => number, dashed: boolean): ShapePart[] {
+  const labels = segmentLabels(m, scale);
+  if (!labels.length) return parts;
+  const { size } = labelStyle(m);
+  /** The stretch of the side from `a` to `b` a label takes, as distances from `a`, or null. */
+  const gapOn = (a: Point, b: Point): [number, number] | null => {
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (!length) return null;
+    const [ux, uy] = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+    for (const label of labels) {
+      const [dx, dy] = [label.at[0] - a[0], label.at[1] - a[1]];
+      // On this side and running along it.
+      if (Math.abs(dx * uy - dy * ux) > size / 2 || Math.abs(Math.sin(label.angle) * ux - Math.cos(label.angle) * uy) > 0.05) continue;
+      const half = Math.max(...label.lines.map(widthOf)) / 2 + size / 6;
+      const along = dx * ux + dy * uy;
+      if (along - half > 0 && along + half < length) return [along - half, along + half];
+    }
+    return null;
+  };
+  return parts.flatMap((part): ShapePart[] => {
+    if (!part.stroke || part.decoration || part.hatch) return [part];
+    const path: PathCmd[] = [];
+    let at: Point = [0, 0];
+    let start: Point = at;
+    let broken = false;
+    for (const c of part.path) {
+      if (c[0] === 'M') {
+        at = start = [c[1], c[2]];
+        path.push(c);
+        continue;
+      }
+      if (c[0] === 'C') {
+        if (dashed) path.push(['M', at[0], at[1]]);
+        at = [c[5], c[6]];
+        path.push(c);
+        continue;
+      }
+      const a = at;
+      const b: Point = c[0] === 'L' ? [c[1], c[2]] : start;
+      at = b;
+      if (dashed) path.push(['M', a[0], a[1]]);
+      const gap = gapOn(a, b);
+      if (!gap) {
+        path.push(['L', b[0], b[1]]);
+        continue;
+      }
+      broken = true;
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const point = (d: number): Point => [a[0] + ((b[0] - a[0]) * d) / length, a[1] + ((b[1] - a[1]) * d) / length];
+      const [near, far] = [point(gap[0]), point(gap[1])];
+      path.push(['L', near[0], near[1]]);
+      if (dashed) path.push(['M', b[0], b[1]], ['L', far[0], far[1]]);
+      else path.push(['M', far[0], far[1]], ['L', b[0], b[1]]);
+    }
+    if (!broken) return [part];
+    // The fill keeps the whole outline.
+    return [...(part.fill ? [{ ...part, stroke: false }] : []), { ...part, path, fill: null }];
+  });
+}
+
+/**
  * Standard-font metrics in em units: `ascent` is the baseline's distance below the line's top,
  * `cap` the capital height and `descent` the descender depth below the baseline. They place the
  * visible text block for middle and bottom vertical alignment.
@@ -374,6 +526,9 @@ export interface LineRun {
   underline: boolean;
   strikethrough: boolean;
   color: string;
+  /** Set only where it differs from the box's own. */
+  size?: number;
+  font?: string;
 }
 
 export interface TextLine {
@@ -382,6 +537,8 @@ export interface TextLine {
   y: number;
   width: number;
   gap: number;
+  /** The line's largest font size, where it is not the box's: its baseline sits by this. */
+  size?: number;
   /** Only where the text has styled parts (and a styled measure was given): the line cut into its runs. */
   runs?: LineRun[];
 }
@@ -402,16 +559,22 @@ export function textBoxLines(m: Markup, measure: (s: string) => number, styled?:
   const runLines = styled && spans.length ? layoutRuns(m.text ?? '', spans, base, inner, styled) : null;
   const runs = runLines ? styleRuns(m.text ?? '', spans, base) : [];
   const lines: { text: string; indent: number; last: boolean; start?: number; end?: number; width?: number }[] = runLines ?? layoutParagraphs(m.text ?? '', inner, measure);
-  const lineH = size * textLineHeight(m.style);
+  // A line with smaller or larger parts is as tall as its largest one.
+  const sizes = lines.map(({ start, end }) => (runLines && start !== undefined && end !== undefined ? lineSize(runs, start, end, size) : size));
+  const first = sizes[0] ?? size;
+  const last = sizes[sizes.length - 1] ?? size;
   // Glyphs sit at the top of their line; CSS (the editor, other tools' rich text) splits the extra leading above and below, so shift by half of it. Zero at the default.
-  const lead = ((textLineHeight(m.style) - TEXT_LINE_HEIGHT) * size) / 2;
+  const lead = ((textLineHeight(m.style) - TEXT_LINE_HEIGHT) * first) / 2;
   const valign = m.style.verticalAlign ?? 'top';
   // Middle and bottom place the visible ink, not the line boxes, which carry empty space below the glyphs.
   // Middle centres the first line's cap top to the last baseline, so capitals and digits have equal gaps above and below (descenders hang into the lower gap). Bottom keeps descenders on the padding.
   // An installed font uses the metrics of the standard family it falls back to.
   const fm = TEXT_INK_METRICS[fontKeyword(m.style.fontFamily)];
-  const inkTopOffset = (fm.ascent - fm.cap) * size + lead;
-  const inkH = Math.max(0, lines.length - 1) * lineH + (fm.cap + (valign === 'middle' ? 0 : fm.descent)) * size;
+  const inkTopOffset = (fm.ascent - fm.cap) * first + lead;
+  // Each baseline is its own line's height below the one before, as Bluebeam spaces them.
+  const drops: number[] = [];
+  sizes.forEach((s, i) => drops.push(i ? drops[i - 1]! + s * textLineHeight(m.style) : 0));
+  const inkH = (drops[drops.length - 1] ?? 0) + fm.cap * first + (valign === 'middle' ? 0 : fm.descent * last);
   const top =
     valign === 'middle'
       ? b.y + (b.h - inkH) / 2 - inkTopOffset
@@ -431,12 +594,14 @@ export function textBoxLines(m: Markup, measure: (s: string) => number, styled?:
       gap = (inner - full) / spaces;
       width += gap * spaces;
     }
-    const line: TextLine = { text, x, y: top + i * lineH + lead, width, gap };
+    // `y` is the top the line would have were all of it its own size, so its baseline is where it belongs.
+    const own = sizes[i]!;
+    const line: TextLine = { text, x, y: top + lead + drops[i]! + fm.ascent * (first - own), width, gap, ...(own !== size ? { size: own } : {}) };
     if (runLines && styled && start !== undefined && end !== undefined) {
       let at = x;
       line.runs = runsWithin(runs, start, end).map((r) => {
-        const w = styled(r.text, r.bold, r.italic) + gap * (r.text.match(/ /g) ?? []).length;
-        const run: LineRun = { text: r.text, x: at, width: w, bold: r.bold, italic: r.italic, underline: r.underline, strikethrough: r.strikethrough, color: r.color };
+        const w = styled(r.text, r.bold, r.italic, r.size, r.font) + gap * (r.text.match(/ /g) ?? []).length;
+        const run: LineRun = { text: r.text, x: at, width: w, bold: r.bold, italic: r.italic, underline: r.underline, strikethrough: r.strikethrough, color: r.color, ...(r.size !== undefined ? { size: r.size } : {}), ...(r.font !== undefined ? { font: r.font } : {}) };
         at += w;
         return run;
       });
@@ -505,11 +670,14 @@ export function drawMarkup(ctx: CanvasRenderingContext2D, m: Markup, zoom = Infi
   const lineWidth = Math.max(style.width, 1 / zoom);
   ctx.lineWidth = lineWidth;
   ctx.strokeStyle = style.stroke;
-  ctx.lineJoin = 'round';
-  ctx.lineCap = m.type === 'highlighter' ? 'butt' : 'round';
+  const ends = strokeEnds(m.type);
+  ctx.lineJoin = ends.join;
+  ctx.lineCap = ends.cap;
+  ctx.miterLimit = MITER_LIMIT;
   // An AI draft no person has approved yet is drawn dashed, whatever its own line, so it reads as a proposal.
   const draftDash = isAiDraft(m) ? Math.max(lineWidth, 2 / (Number.isFinite(zoom) ? zoom : 1)) : 0;
   const dash = draftDash ? [draftDash * 5, draftDash * 3] : (style.dashArray ?? dashPattern(style.dash, lineWidth));
+  const dots = !draftDash && hasDots(style);
   const gap = lineGap(m, scale, (s) => {
     ctx.font = cssFont(style, style.fontSize ?? 10, isMeasureKind(m.type));
     return ctx.measureText(s).width;
@@ -523,7 +691,17 @@ export function drawMarkup(ctx: CanvasRenderingContext2D, m: Markup, zoom = Infi
     ctx.closePath();
     ctx.clip('evenodd');
   }
-  for (const part of styledParts(markupShape(m), style.lineStyle, style.width, style.lineStyle ? canvasMeasure(ctx) : () => 0)) {
+  const outline = brokenAroundLabels(
+    markupShape(m),
+    m,
+    scale,
+    (s) => {
+      ctx.font = cssFont(style, labelStyle(m).size, true);
+      return ctx.measureText(s).width;
+    },
+    dash.length > 0,
+  );
+  for (const part of styledParts(outline, style.lineStyle, style.width, style.lineStyle ? canvasMeasure(ctx) : () => 0)) {
     if (part.art) {
       ctx.save();
       ctx.globalAlpha = strokeAlpha;
@@ -538,6 +716,15 @@ export function drawMarkup(ctx: CanvasRenderingContext2D, m: Markup, zoom = Infi
       ctx.restore();
       continue;
     }
+    const fillAlpha = style.opacity * (style.fillOpacity ?? 1);
+    if (part.fill && part.stroke && !part.decoration && !fillOnly && strokeAlpha < 1 && fillAlpha > 0) {
+      ctx.save();
+      ctx.setLineDash(dash);
+      if (dots) ctx.lineCap = 'round';
+      const done = paintFillAndBorder(ctx, part.path, part.fill, part.evenOdd ? 'evenodd' : 'nonzero', fillAlpha, strokeAlpha);
+      ctx.restore();
+      if (done) continue;
+    }
     tracePath(ctx, part.path);
     if (part.fill) {
       ctx.save();
@@ -551,8 +738,7 @@ export function drawMarkup(ctx: CanvasRenderingContext2D, m: Markup, zoom = Infi
       ctx.save();
       ctx.globalAlpha = strokeAlpha;
       ctx.setLineDash(part.decoration ? [] : dash);
-      // An exact dash pattern is drawn with flat ends, as other viewers do; presets use round ones for dots.
-      if (style.dashArray) ctx.lineCap = part.decoration ? 'round' : 'butt';
+      if (dots && !part.decoration) ctx.lineCap = 'round';
       ctx.stroke();
       ctx.restore();
     }
@@ -688,8 +874,8 @@ export function drawMarkup(ctx: CanvasRenderingContext2D, m: Markup, zoom = Infi
     ctx.rect(b.x, b.y, b.w, b.h);
     ctx.clip();
     const base = textBaselineOffset(style);
-    const styledMeasure: StyledMeasure = (t, bold, italic) => {
-      ctx.font = cssFont({ ...style, bold, italic }, size);
+    const styledMeasure: StyledMeasure = (t, bold, italic, runSize = size, font = style.fontFamily) => {
+      ctx.font = cssFont({ ...style, bold, italic, fontFamily: font }, runSize);
       return ctx.measureText(t).width;
     };
     const lines = textBoxLines(m, (s) => ctx.measureText(s).width, styledMeasure);
@@ -697,13 +883,17 @@ export function drawMarkup(ctx: CanvasRenderingContext2D, m: Markup, zoom = Infi
     for (const line of lines) {
       if (line.runs) {
         // Styled parts: each run in its own font and colour, with its own underline and strikethrough.
+        const baseline = line.y + textBaselineOffset({ ...style, fontSize: line.size ?? size });
         for (const run of line.runs) {
-          ctx.font = cssFont({ ...style, bold: run.bold, italic: run.italic }, size);
+          const runSize = run.size ?? size;
+          ctx.font = cssFont({ ...style, bold: run.bold, italic: run.italic, fontFamily: run.font ?? style.fontFamily }, runSize);
           ctx.fillStyle = run.color;
-          drawJustified(ctx, { text: run.text, x: run.x, y: line.y + base, gap: line.gap });
+          drawJustified(ctx, { text: run.text, x: run.x, y: baseline, gap: line.gap });
           if (/^\s*$/.test(run.text)) continue;
-          if (run.underline) underline(ctx, run.x, line.y + size * 0.98, run.width, size);
-          if (run.strikethrough) underline(ctx, run.x, line.y + size * 0.55, run.width, size);
+          // Decorations hang from the top this run would have on the shared baseline.
+          const top = baseline - textBaselineOffset({ ...style, fontSize: runSize });
+          if (run.underline) underline(ctx, run.x, top + runSize * 0.98, run.width, runSize);
+          if (run.strikethrough) underline(ctx, run.x, top + runSize * 0.55, run.width, runSize);
         }
         continue;
       }

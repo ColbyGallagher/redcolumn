@@ -95,6 +95,7 @@ import {
   dimensionLine,
   labelHandles,
   labelMoveKnob,
+  segmentCount,
   segmentLabels,
   markupSnapPoints,
   rotateHandle,
@@ -2547,9 +2548,14 @@ export class MarkupTools implements ViewerOverlay {
     if (done.type === 'space') this.options.onSpaceDrawn?.(done.id);
   }
 
-  /** Edits the Subject, Label or Layer the active tool gives its next markups (the command carries on). */
+  /** Edits the Subject, Label, Layer, slope or depth the active tool gives its next markups (the command carries on). */
   setToolFields(patch: ToolFields) {
     this.setState({ toolFields: { ...(this.state.toolFields ?? {}), ...patch } });
+    const g = this.gesture;
+    if (g?.kind === 'multi' && !g.calibrate && !g.resume) {
+      Object.assign(g.markup, toolFieldsPatch(g.markup, patch));
+      this.viewer.invalidate();
+    }
   }
 
   setFillAs(fillAs: FillType) {
@@ -3909,7 +3915,7 @@ export class MarkupTools implements ViewerOverlay {
       }
       const segment = movable && !e.altKey && !e.shiftKey ? segmentLabels(m).findIndex(({ at }) => Math.hypot(at[0] - p[0], at[1] - p[1]) <= tol) : -1;
       if (m && segment >= 0) {
-        const own = m.style.segmentLabelShifts?.length === m.points.length - 1 ? m.style.segmentLabelShifts[segment] : null;
+        const own = m.style.segmentLabelShifts?.length === segmentCount(m) ? m.style.segmentLabelShifts[segment] : null;
         const from: [number, number] = own ? [own[0], own[1]] : [0, 0];
         this.setGesture({ kind: 'labelShift', id: m.id, segment, start: p, from, shift: from });
         return true;
@@ -4909,9 +4915,8 @@ export class MarkupTools implements ViewerOverlay {
       ...(drawnDefaults?.label ? { text: drawnDefaults.label } : {}),
       ...(typed ? { manual: typed.manual, subject: typed.subject || 'Manual', ...(typed.assemblyId ? { assemblyId: typed.assemblyId } : {}) } : {}),
       ...(drawnDefaults?.assemblyId && type !== 'angle' ? { assemblyId: drawnDefaults.assemblyId, ...(drawnDefaults.assemblyInputs ? { assemblyInputs: { ...drawnDefaults.assemblyInputs } } : {}) } : {}),
-      // A takeoff template's assembly and depth win over the panel's defaults.
+      // A takeoff template's assembly wins over the panel's defaults (its depth goes through toolFieldsFor).
       ...(preset?.assemblyId && isMeasureKind(type) && type !== 'angle' ? { assemblyId: preset.assemblyId, ...(preset.assemblyInputs ? { assemblyInputs: { ...preset.assemblyInputs } } : {}) } : {}),
-      ...(preset?.depth && isMeasureKind(type) && type !== 'angle' ? { depth: preset.depth } : {}),
       ...(preset?.comment && !isTextType(type) && !isMeasureKind(type) ? { comment: preset.comment } : {}),
       ...(preset?.image ? { image: preset.image } : {}),
       ...(preset?.attachment ? { attachment: preset.attachment } : {}),
@@ -4925,10 +4930,16 @@ export class MarkupTools implements ViewerOverlay {
     return Object.assign(markup, this.toolFieldsFor(markup, preset));
   }
 
-  /** The Subject, Label, Layer and slope the active tool gives a markup it places: the active layer, the armed preset's, then the ribbon's edits. */
-  private toolFieldsFor(m: Pick<Markup, 'type'>, preset: Pick<ToolPreset, 'label' | 'layer' | 'slope'> | null | undefined): Partial<Markup> {
+  /** The Subject, Label, Layer, slope and depth the active tool gives a markup it places: the active layer, the armed preset's, then the ribbon's edits. */
+  private toolFieldsFor(m: Pick<Markup, 'type'>, preset: Pick<ToolPreset, 'label' | 'layer' | 'slope' | 'depth'> | null | undefined): Partial<Markup> {
     const layer = this.state.activeLayer ?? preset?.layer;
-    return toolFieldsPatch(m, { ...(preset?.label ? { label: preset.label } : {}), ...(layer ? { layer } : {}), ...(preset?.slope ? { slope: preset.slope } : {}), ...(this.state.toolFields ?? {}) });
+    return toolFieldsPatch(m, {
+      ...(preset?.label ? { label: preset.label } : {}),
+      ...(layer ? { layer } : {}),
+      ...(preset?.slope ? { slope: preset.slope } : {}),
+      ...(preset?.depth ? { depth: preset.depth } : {}),
+      ...(this.state.toolFields ?? {}),
+    });
   }
 
   /**
@@ -6455,7 +6466,7 @@ function labelShifted(m: Markup, segment: number | undefined, shift: [number, nu
   const { labelShift: _s, segmentLabelShifts: _ss, ...rest } = m.style;
   const moved = !!(shift[0] || shift[1]);
   if (segment === undefined) return { ...rest, ...(moved ? { labelShift: shift } : {}), ...(m.style.segmentLabelShifts ? { segmentLabelShifts: m.style.segmentLabelShifts } : {}) };
-  const segments = Array.from({ length: m.points.length - 1 }, (_, i) => (i === segment ? (moved ? shift : null) : (m.style.segmentLabelShifts?.[i] ?? null)));
+  const segments = Array.from({ length: segmentCount(m) }, (_, i) => (i === segment ? (moved ? shift : null) : (m.style.segmentLabelShifts?.[i] ?? null)));
   return { ...rest, ...(m.style.labelShift ? { labelShift: m.style.labelShift } : {}), ...(segments.some(Boolean) ? { segmentLabelShifts: segments } : {}) };
 }
 

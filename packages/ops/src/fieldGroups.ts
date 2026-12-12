@@ -90,6 +90,7 @@ export const MARKUP_FIELD_GROUPS = {
   table: 'prop',
   flowShape: 'prop',
   slope: 'prop',
+  measureScale: 'prop',
   manual: 'prop',
   takeoffApproval: 'prop',
   ai: 'prop',

@@ -79,7 +79,7 @@ contextBridge.exposeInMainWorld('redcolumn', {
       return () => unsubscribe('launch-stapler', listener as (...args: unknown[]) => void);
     },
   },
-  printPdf: (bytes: Uint8Array) => call('print:pdf', bytes),
+  printPdf: (bytes: Uint8Array, settings?: unknown) => call('print:pdf', bytes, settings),
   beginPrint: () => call('print:begin'),
   addPrintPage: (job: string, bytes: Uint8Array, type: string, width: number, height: number) => call('print:page', job, bytes, type, width, height),
   finishPrint: (job: string, settings?: unknown) => call('print:finish', job, settings),

@@ -1,10 +1,11 @@
-// Per-selection text styling: bold, italic, underline, strikethrough and colour on parts of a text
-// markup's text. `Markup.text` stays the plain string (it is what /Contents holds, so other tools
+// Per-selection text styling: bold, italic, underline, strikethrough, colour, size and font on parts
+// of a text markup's text. `Markup.text` stays the plain string (it is what /Contents holds, so other tools
 // and round trips read it unchanged); `Markup.spans` rides beside it and only overrides the markup's
 // own style where a run differs. Offsets are UTF-16 code units into `text`.
 
 import { parseListItem } from './textLists.ts';
 import { textColor } from './style.ts';
+import { cleanFontName } from './fonts.ts';
 import type { MarkupStyle } from './model';
 
 /** What a span changes about the markup's own text style. A flag left out means "as the markup". */
@@ -15,6 +16,10 @@ export interface SpanStyle {
   strikethrough?: boolean;
   /** #rrggbb */
   color?: string;
+  /** Font size in points. */
+  size?: number;
+  /** As `MarkupStyle.fontFamily`. */
+  font?: string;
 }
 
 /** `[start, end)` of the text drawn in `style`. */
@@ -31,6 +36,8 @@ export interface BaseTextStyle {
   underline?: boolean;
   strikethrough?: boolean;
   color: string;
+  size?: number;
+  font?: string;
 }
 
 /** A piece of text drawn in one style, every flag resolved. */
@@ -43,14 +50,17 @@ export interface TextRun {
   underline: boolean;
   strikethrough: boolean;
   color: string;
+  /** Set only where it differs from the markup's own. */
+  size?: number;
+  font?: string;
 }
 
-/** Width of a string in the font of the given weight and slant, at the markup's size. */
-export type StyledMeasure = (s: string, bold: boolean, italic: boolean) => number;
+/** Width of a string in the font of the given weight and slant; at the markup's size and in its font unless others are given. */
+export type StyledMeasure = (s: string, bold: boolean, italic: boolean, size?: number, font?: string) => number;
 
 /** The markup's own text style, which a span overrides. */
 export function baseTextStyle(m: { style: MarkupStyle }): BaseTextStyle {
-  return { bold: m.style.bold, italic: m.style.italic, underline: m.style.underline, strikethrough: m.style.strikethrough, color: textColor(m.style) };
+  return { bold: m.style.bold, italic: m.style.italic, underline: m.style.underline, strikethrough: m.style.strikethrough, color: textColor(m.style), size: m.style.fontSize ?? 12, font: m.style.fontFamily ?? 'sans' };
 }
 
 const FLAGS = ['bold', 'italic', 'underline', 'strikethrough'] as const;
@@ -63,11 +73,15 @@ function cleanStyle(s: SpanStyle): SpanStyle {
   const out: SpanStyle = {};
   for (const f of FLAGS) if (typeof s[f] === 'boolean') out[f] = s[f];
   if (typeof s.color === 'string' && COLOR.test(s.color)) out.color = s.color.toLowerCase();
+  if (typeof s.size === 'number' && s.size > 0 && s.size <= 1000) out.size = s.size;
+  const font = typeof s.font === 'string' ? cleanFontName(s.font) : undefined;
+  if (font) out.font = font;
   return out;
 }
 
-const sameStyle = (a: SpanStyle, b: SpanStyle) => FLAGS.every((f) => a[f] === b[f]) && a.color === b.color;
-const isEmptyStyle = (s: SpanStyle) => FLAGS.every((f) => s[f] === undefined) && s.color === undefined;
+const VALUES = ['color', 'size', 'font'] as const;
+const sameStyle = (a: SpanStyle, b: SpanStyle) => FLAGS.every((f) => a[f] === b[f]) && VALUES.every((v) => a[v] === b[v]);
+const isEmptyStyle = (s: SpanStyle) => FLAGS.every((f) => s[f] === undefined) && VALUES.every((v) => s[v] === undefined);
 
 /**
  * Spans tidied for a text of `length`: clipped to it, in order, none empty, none overlapping (a
@@ -125,13 +139,15 @@ export function styleRuns(text: string, spans: readonly TextSpan[], base: BaseTe
     underline: s?.underline ?? !!base.underline,
     strikethrough: s?.strikethrough ?? !!base.strikethrough,
     color: s?.color ?? base.color,
+    ...(s?.size !== undefined && s.size !== base.size ? { size: s.size } : {}),
+    ...(s?.font !== undefined && s.font !== base.font ? { font: s.font } : {}),
   });
   while (i < text.length) {
     const r = resolve(per[i]);
     let j = i + 1;
     while (j < text.length) {
       const n = resolve(per[j]);
-      if (n.bold !== r.bold || n.italic !== r.italic || n.underline !== r.underline || n.strikethrough !== r.strikethrough || n.color !== r.color) break;
+      if (!sameStyle(n, r)) break;
       j++;
     }
     runs.push({ text: text.slice(i, j), start: i, end: j, ...r });
@@ -144,6 +160,12 @@ function perChar(length: number, spans: readonly TextSpan[]): (SpanStyle | undef
   const per: (SpanStyle | undefined)[] = new Array(length);
   for (const sp of normalizeSpans(spans, length)) for (let i = sp.start; i < sp.end; i++) per[i] = sp.style;
   return per;
+}
+
+/** The size a line holding `[start, end)` is set in: its largest run's, else the markup's own. */
+export function lineSize(runs: readonly TextRun[], start: number, end: number, own: number): number {
+  const sizes = runsWithin(runs, start, end).map((r) => r.size ?? own);
+  return sizes.length ? Math.max(...sizes) : own;
 }
 
 /** The runs cut at `[start, end)`: the part of each run inside it. */
@@ -245,7 +267,7 @@ export function layoutRuns(text: string, spans: readonly TextSpan[], base: BaseT
   const rangeWidth = (a: number, b: number): number => {
     if (b <= a) return 0;
     let w = 0;
-    for (const r of runsWithin(runs, a, b)) w += measure(r.text, r.bold, r.italic);
+    for (const r of runsWithin(runs, a, b)) w += measure(r.text, r.bold, r.italic, r.size, r.font);
     return w;
   };
   const out: RunLine[] = [];
@@ -274,7 +296,7 @@ function rangeWidthWithGlyph(runs: readonly TextRun[], a: number, b: number, mea
   const inside = runsWithin(runs, a, b);
   let w = 0;
   inside.forEach((r, i) => {
-    w += measure(i === inside.length - 1 ? `${r.text}|` : r.text, r.bold, r.italic);
+    w += measure(i === inside.length - 1 ? `${r.text}|` : r.text, r.bold, r.italic, r.size, r.font);
   });
   return w;
 }
