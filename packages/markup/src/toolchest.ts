@@ -3,6 +3,8 @@ import { COUNT_STYLE_FROM_PDF } from './countSymbol';
 import type { Dropped } from './diagnostics';
 import { mimeOf } from './import';
 import { removePredictor, rgbaToPngDataUrl, samplesToRgba } from './pdfExtras';
+import { importHatch, PATTERN_TILE, patternTileValue } from './bluebeamHatch';
+import { styleCapabilities } from './style';
 import type { StampContent } from './stamp';
 import { MAX_FONT_STRING, cssDeclaration, familyFromPdfName, findLengths, trimQuotesAndSpace, type FontFamily } from './fonts';
 import type { LineDash, LineEnding } from './style';
@@ -286,6 +288,7 @@ export async function parseBtx(xml: string, defaults: Defaults, fallbackTitle = 
       parts.push({ type: toolType(tag(c, 'Type') ?? '', childDict), dict: childDict, x: Number(tag(c, 'X')) || 0, y: Number(tag(c, 'Y')) || 0 });
     }
     const seq = /<Sequence\b[^>]*>([\s\S]*?)<\/Sequence>/i.exec(body)?.[1];
+    await notePatternTiles([dict, ...parts.map((p) => p.dict)], m[1]!);
     const sequence = seq && /true/i.test(tag(seq, 'Enabled') ?? '') ? { start: Number(tag(seq, 'Start')) || 1, increment: Number(tag(seq, 'Increment')) || 1 } : undefined;
     const subject = str(dict.Subj) || tag(body, 'Subject') || '';
     const style = type ? toolStyle(type, dict, defaults) : { ...defaults.rect };
@@ -373,6 +376,28 @@ async function decodedText(v: string | null): Promise<string> {
   }
 }
 
+/**
+ * A hatched tool or part names its /Pattern stream as one of the tool's resources: puts the tile on
+ * it as a PDF's reader does (`PATTERN_TILE`), for `toolStyle`. Resources are read only when some
+ * part is hatched.
+ */
+async function notePatternTiles(dicts: PdfDict[], xml: string) {
+  const hatched = dicts.filter((d) => ptrId(d.Pattern));
+  if (!hatched.length) return;
+  const resources = await loadResources(xml);
+  for (const d of hatched) {
+    const p = resources.get(ptrId(d.Pattern)!);
+    if (!p) continue;
+    const numbers = (key: string): number[] => {
+      const v = p.dict[key];
+      return (Array.isArray(v) ? v : [v]).flatMap((x) => (typeof x === 'number' ? [x] : []));
+    };
+    const tile = patternTileValue(numbers, p.text);
+    // Plain numbers and a string: the same values in either dictionary type.
+    if (tile) d[PATTERN_TILE] = tile as PdfDict;
+  }
+}
+
 async function rawDict(raw: string | null): Promise<PdfDict> {
   if (!raw) return {};
   try {
@@ -453,7 +478,11 @@ function groupTemplate(parent: Part, children: Part[], parentStyle: MarkupStyle,
       points = [];
       for (let k = 0; k < n.length; k += 2) points.push(at(n[k]!, n[k + 1]!));
     } else {
-      const { w, h, inset } = boxOf(p.dict)!;
+      const { w, h, inset: rd } = boxOf(p.dict)!;
+      // A Square or Circle's line runs half its width inside /Rect less /RD (see the PDF import).
+      const bs = p.dict.BS as PdfDict | undefined;
+      const half = p.type === 'rect' || p.type === 'ellipse' ? (num(bs?.W ?? null) ?? 1) / 2 : 0;
+      const inset = rd.map((v) => v + half) as typeof rd;
       const [x, y] = at(f.rx, f.ry + h);
       // /RD is left, top, right, bottom; page space is y down, so the top inset is added to y.
       points = [
@@ -586,6 +615,11 @@ export function toolStyle(type: MarkupType, d: PdfDict, defaults: Defaults): Mar
   if (ca !== null) style.opacity = ca;
   const fillOpacity = num(d.FillOpacity) ?? num(d.ca);
   if (fillOpacity !== null && style.fill) style.fillOpacity = fillOpacity;
+  if (styleCapabilities(type).hatch) {
+    // A tool is drawn upright, so its pattern only needs PDF's y up turned to y down.
+    const hatch = importHatch(d, (x, y) => [x, -y]);
+    if (hatch) Object.assign(style, hatch, fillOpacity !== null && fillOpacity < 1 ? { fillOpacity } : {});
+  }
   const bs = d.BS as PdfDict | undefined;
   const border = Array.isArray(d.Border) ? num(d.Border[2]) : null;
   const w = num(bs?.W) ?? border;

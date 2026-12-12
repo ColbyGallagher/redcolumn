@@ -11539,6 +11539,7 @@ export function App() {
           textType,
           textMarkupStyle: selectedText?.type === 'table' && toolsState.tableCells?.id === selectedText.id ? (activeTools?.selectedCellStyle() ?? selectedText.style) : selectedText?.style,
           enabled: !!activeOpen && !activeReadOnly,
+          pageScale: activeOpen?.store.scaleFor(pageIndex) ?? null,
           // Units & Scale shows while measuring: a measure tool is active, or measurements are selected.
           unitsScale:
             activeOpen && hasFacet(activeOpen.store, 'setup') && (MEASURE_TOOLS.some((t) => t.tool === toolsState.tool) || selectedMarkups.some((m) => isMeasureKind(m.type)))

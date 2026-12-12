@@ -1,4 +1,4 @@
-import type { Scale } from '@nb/measure';
+import { DEFAULT_SCALE, type Scale } from '@nb/measure';
 import type { Markup, Point, Rect } from './model';
 
 /** A region of a page drawn at its own scale (a detail or section on a sheet with a plan). */
@@ -46,8 +46,14 @@ export function markupAnchor(m: Pick<Markup, 'points'>): Point | null {
   return m.points[0] ?? null;
 }
 
-/** The scale a markup is measured at: its viewport's, else the page's. */
-export function scaleOfMarkup(m: Pick<Markup, 'points' | 'pageIndex'>, pageScale: Scale, viewports: readonly Viewport[]): Scale {
+/**
+ * The scale a markup is measured at: its viewport's, else the page's. A markup with its own scale
+ * keeps it where none has been set, or where the one set is the same size in other units.
+ */
+export function scaleOfMarkup(m: Pick<Markup, 'points' | 'pageIndex' | 'measureScale'>, pageScale: Scale, viewports: readonly Viewport[]): Scale {
   const at = markupAnchor(m);
-  return (at && viewportAt(viewports, m.pageIndex, at)?.scale) || pageScale;
+  const set = (at && viewportAt(viewports, m.pageIndex, at)?.scale) || pageScale;
+  const own = m.measureScale;
+  const unset = set.label === DEFAULT_SCALE.label && set.metersPerPoint === DEFAULT_SCALE.metersPerPoint;
+  return own && (unset || Math.abs(own.metersPerPoint / set.metersPerPoint - 1) < 1e-6) ? own : set;
 }
