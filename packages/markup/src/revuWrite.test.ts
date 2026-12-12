@@ -110,6 +110,17 @@ test('.btx: a group places its parts where they were', async () => {
   for (const [i, t] of template.entries()) assert.ok(near(got[i]!.points.map((p) => [p[0] - dx, p[1] - dy]), t.points), `${t.type} keeps its place`);
 });
 
+test('.btx: a text part in a group keeps its stroke and fill, not a background in the stroke colour', async () => {
+  const part = (type: MarkupType, points: [number, number][], style: Partial<Markup['style']>, text?: string): Markup => ({ id: '', type, pageIndex: 0, points, style: { ...defaults[type], width: 2, ...style }, groupId: 'g', status: 'none', author: '', createdAt: 0, modifiedAt: 0, ...(text !== undefined ? { text } : {}) });
+  for (const fill of [null, '#ffff00'] as const) {
+    const template = [part('rect', [[0, 0], [60, 30]], { stroke: '#ff0000' }), part('text', [[5, 5], [55, 25]], { stroke: '#ff0000', fill }, 'A')];
+    const items: ToolChestItem[] = [{ id: 't', name: 'Box', subject: 'Box', type: 'rect', revuType: '', style: template[0]!.style, template }];
+    const text = (await parseBtx(await writeBtx({ title: 'G', items }), defaults)).items[0]!.template!.find((x) => x.type === 'text')!;
+    assert.equal(text.style.stroke, '#ff0000');
+    assert.equal(text.style.fill, fill);
+  }
+});
+
 test('.btx: an imported tool is written back as Revu stored it; a restyled one keeps its other keys', async () => {
   const dict = '<</IC[1 0 0]/RD[1 1 1 1]/Subj(Architect)/Subtype/Circle/Rect[0 0 38 38]/C[1 0 0]/BS<</W 2>>/TempBBox[0 0 38 38]>>';
   const child = `<Child><Type>Bluebeam.PDF.Annotations.AnnotationFreeText</Type><Raw>${hexZ('<</DS(font: Helvetica 12pt; text-align:center; text-valign:middle; color:#000000)/Subj(Text Box)/Subtype/FreeText/Rect[0 0 36 34]/C[]/BS<</W 0>>>>')}</Raw><X>0</X><Y>-1</Y><Index>4</Index></Child>`;

@@ -1,7 +1,7 @@
 import { PdfName, PdfRefNum, nums, userToPage, type PageMatrix, type PdfDictValue, type PdfExtras, type PdfValue } from './bluebeam';
 import { importAnnotations, importableFromDict } from './import';
 import type { Markup } from './model';
-import type { PdfDict, PdfValue as ToolValue } from './toolchest';
+import { pdfColor, type PdfDict, type PdfValue as ToolValue } from './toolchest';
 
 /**
  * A Revu tool and its group's parts read the way the same annotations are read from a PDF
@@ -125,6 +125,10 @@ export function importToolParts(parts: readonly ToolPart[], resources: ReadonlyM
     const extras: PdfExtras = { pages: [{ matrix, width: 0, height: 0, annots: [raw], objectNumbers: [0], viewports: [], spaces: [] }], ocgNames, columns: [], images: new Map() };
     const { markups } = importAnnotations(0, [importableFromDict(0, raw, userToPage(matrix) as (x: number, y: number) => [number, number])], () => null, extras);
     // (+ 0 turns the flip's -0 into 0.)
-    return markups.map(({ pdfAnnot: _link, id: _id, ...m }) => ({ ...m, points: m.points.map(([x, y]) => [x + 0, y + 0] as [number, number]), id: '', pageIndex: 0, author: '', createdAt: i, modifiedAt: i }) as Markup);
+    // A FreeText with /IC is a tool redcolumn wrote: its /C is the stroke and /IC the fill (an empty
+    // /IC, none). A PDF's FreeText has no /IC, and its /C is the background, which the importer read.
+    const ownText = (raw.Subtype as PdfName | undefined)?.name === 'FreeText' && Array.isArray(raw.IC);
+    const textStyle = ownText ? { stroke: pdfColor(raw.C as ToolValue) ?? '#000000', fill: pdfColor(raw.IC as ToolValue) } : null;
+    return markups.map(({ pdfAnnot: _link, id: _id, ...m }) => ({ ...m, ...(textStyle ? { style: { ...m.style, ...textStyle } } : {}), points: m.points.map(([x, y]) => [x + 0, y + 0] as [number, number]), id: '', pageIndex: 0, author: '', createdAt: i, modifiedAt: i }) as Markup);
   });
 }
