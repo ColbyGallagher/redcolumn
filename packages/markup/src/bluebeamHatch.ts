@@ -31,10 +31,20 @@ export function readPatternTile(ctx: PDFContext, annot: PDFObject | undefined): 
     if (bytes.length > MAX_CONTENT) return null;
     let content = '';
     for (const b of bytes) content += String.fromCharCode(b);
-    return { BBox: numbers('BBox'), XStep: numbers('XStep')[0] ?? 0, YStep: numbers('YStep')[0] ?? 0, Matrix: numbers('Matrix'), Content: content };
+    return patternTileValue(numbers, content);
   } catch {
     return null;
   }
+}
+
+/**
+ * A tiling pattern as `readPatternTile` keeps it, from its dictionary's numbers (`numbers(key)`, empty
+ * when missing) and its decoded content as Latin-1; null for any other pattern. For patterns read
+ * from somewhere other than a PDF's objects, such as a tool set's resources.
+ */
+export function patternTileValue(numbers: (key: string) => number[], content: string): PdfDictValue | null {
+  if (numbers('PatternType')[0] !== 1 || content.length > MAX_CONTENT) return null;
+  return { BBox: numbers('BBox'), XStep: numbers('XStep')[0] ?? 0, YStep: numbers('YStep')[0] ?? 0, Matrix: numbers('Matrix'), Content: content };
 }
 
 interface Tile {
