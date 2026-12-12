@@ -10,7 +10,7 @@ import { NEEDS_PASSWORD, PdfEngine, type OutlineItem, type PageOp, type PageRegi
 import { IMPORT_VERSION, arrangeUnits, bytesToBase64, markupBounds, type VectorPicture, autoSizedPoints, pointInPolygon, canBeCountSymbol, canConnect, canOffset, bluebeamColumnId, markupDigest, canAutoSize, cropOf, canRoundCorners, defaultCornerRadius, markupColours, recolouredStyle, shapeBounds, symbolFromMarkups, textMeasurer } from '@nb/markup';
 import { deleteTableColumn, deleteTableRow, insertTableColumn, insertTableRow, MAX_TABLE_LINES, tableCellAt, tableOf, type PageClip, type Point, type TableEdit, viewportRectFromCorners } from '@nb/markup';
 import { actionTarget, turnedTo, boundsOf, isAiDraft, measureKindOf, cloudRadius, DEFAULT_STYLES, drawMarkup, ROTATABLE, canCloud, canExplode, canJoin, canReverse, flattenBookmarks, insertBookmark, nameBookmarksByPage, formStamp, refillStamp, resolveStamp, stampAspect, stampColor, withFieldValues, type Bookmark, type LinkAction, type StampDef, isImageType, isMeasureKind, isTextType, MARKUP_LABELS, MarkupStore, DEFAULT_STATUSES, measureProps, moved, pageAfter, planPageOps, scaleOfMarkup, translated, viewportAt, type ColumnSet, type Markup, type StoredLink, type StoredMatchLine, type StoredStitchGroup } from '@nb/markup';
-import { DEFAULT_SCALE, formatLatLon, formatMeasure, geoAt, measureValue, METERS_PER_UNIT, parseScaleText, regionCrs, SnapIndex, type MeasureKind, type Scale } from '@nb/measure';
+import { DEFAULT_SCALE, formatLatLon, formatMeasure, geoAt, measureValue, METERS_PER_UNIT, parseScaleText, quantityOf, regionCrs, SnapIndex, type MeasureKind, type Scale } from '@nb/measure';
 import { EngineSupervisor } from './viewer/engineSupervisor';
 import { TileViewer, type PagePoint, type ViewerStats, type ViewState } from './viewer/TileViewer';
 import { TileDiagnostics } from './components/TileDiagnostics';
@@ -11546,6 +11546,13 @@ export function App() {
               ? {
                   scale: scales[pageIndex] ?? null,
                   disabled: activeReadOnly,
+                  // The area or volume tool, or only area (or only volume) measurements selected: the group offers that unit.
+                  quantity: ((): 'length' | 'area' | 'volume' => {
+                    if (MEASURE_TOOLS.some((t) => t.tool === toolsState.tool)) return toolsState.tool === 'area' || toolsState.tool === 'volume' ? toolsState.tool : 'length';
+                    const kinds = new Set(selectedMarkups.filter((m) => isMeasureKind(m.type)).map((m) => quantityOf(m.type as MeasureKind, measureProps(m))));
+                    const [only] = kinds;
+                    return kinds.size === 1 && (only === 'area' || only === 'volume') ? only : 'length';
+                  })(),
                   onPreset: (scale) => activeOpen.store.setScale([pageIndex], withDefaultUnits(scale)),
                   onCustom: () => {
                     setCustomScalePage(pageIndex);

@@ -1,8 +1,11 @@
 import { MARKUP_LABELS, isMeasureKind, type Attachment, type Markup, type MarkupStyle, type MarkupType } from './model';
 import { COUNT_STYLE_FROM_PDF } from './countSymbol';
 import type { Dropped } from './diagnostics';
+import { toolSnapshot } from './toolSnapshot';
 import { mimeOf } from './import';
 import { removePredictor, rgbaToPngDataUrl, samplesToRgba } from './pdfExtras';
+import { importHatch, PATTERN_TILE, patternTileValue } from './bluebeamHatch';
+import { styleCapabilities } from './style';
 import type { StampContent } from './stamp';
 import { MAX_FONT_STRING, cssDeclaration, familyFromPdfName, findLengths, trimQuotesAndSpace, type FontFamily } from './fonts';
 import type { LineDash, LineEnding } from './style';
@@ -286,6 +289,7 @@ export async function parseBtx(xml: string, defaults: Defaults, fallbackTitle = 
       parts.push({ type: toolType(tag(c, 'Type') ?? '', childDict), dict: childDict, x: Number(tag(c, 'X')) || 0, y: Number(tag(c, 'Y')) || 0 });
     }
     const seq = /<Sequence\b[^>]*>([\s\S]*?)<\/Sequence>/i.exec(body)?.[1];
+    await notePatternTiles([dict, ...parts.map((p) => p.dict)], m[1]!);
     const sequence = seq && /true/i.test(tag(seq, 'Enabled') ?? '') ? { start: Number(tag(seq, 'Start')) || 1, increment: Number(tag(seq, 'Increment')) || 1 } : undefined;
     const subject = str(dict.Subj) || tag(body, 'Subject') || '';
     const style = type ? toolStyle(type, dict, defaults) : { ...defaults.rect };
@@ -370,6 +374,28 @@ async function decodedText(v: string | null): Promise<string> {
     return utf8OrLatin1(await decodeRaw(v));
   } catch {
     return v;
+  }
+}
+
+/**
+ * A hatched tool or part names its /Pattern stream as one of the tool's resources: puts the tile on
+ * it as a PDF's reader does (`PATTERN_TILE`), for `toolStyle`. Resources are read only when some
+ * part is hatched.
+ */
+async function notePatternTiles(dicts: PdfDict[], xml: string) {
+  const hatched = dicts.filter((d) => ptrId(d.Pattern));
+  if (!hatched.length) return;
+  const resources = await loadResources(xml);
+  for (const d of hatched) {
+    const p = resources.get(ptrId(d.Pattern)!);
+    if (!p) continue;
+    const numbers = (key: string): number[] => {
+      const v = p.dict[key];
+      return (Array.isArray(v) ? v : [v]).flatMap((x) => (typeof x === 'number' ? [x] : []));
+    };
+    const tile = patternTileValue(numbers, p.text);
+    // Plain numbers and a string: the same values in either dictionary type.
+    if (tile) d[PATTERN_TILE] = tile as PdfDict;
   }
 }
 
@@ -590,6 +616,11 @@ export function toolStyle(type: MarkupType, d: PdfDict, defaults: Defaults): Mar
   if (ca !== null) style.opacity = ca;
   const fillOpacity = num(d.FillOpacity) ?? num(d.ca);
   if (fillOpacity !== null && style.fill) style.fillOpacity = fillOpacity;
+  if (styleCapabilities(type).hatch) {
+    // A tool is drawn upright, so its pattern only needs PDF's y up turned to y down.
+    const hatch = importHatch(d, (x, y) => [x, -y]);
+    if (hatch) Object.assign(style, hatch, fillOpacity !== null && fillOpacity < 1 ? { fillOpacity } : {});
+  }
   const bs = d.BS as PdfDict | undefined;
   const border = Array.isArray(d.Border) ? num(d.Border[2]) : null;
   const w = num(bs?.W) ?? border;
@@ -651,6 +682,8 @@ interface RawObj {
   dict: PdfDict;
   /** Stream bytes, inflated when the object says /FlateDecode. */
   bytes: Uint8Array;
+  /** Stream bytes as stored, still encoded. */
+  encoded: Uint8Array;
   /** Form and file streams as Latin-1; empty for images. */
   text: string;
 }
@@ -709,7 +742,8 @@ async function parseStreamObject(src: string): Promise<RawObj> {
   const end = dictEndAt(src);
   const parsed = end ? parsePdfObject(src.slice(0, end)) : {};
   const dict = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as PdfDict) : {};
-  let bytes = streamBytes(src, end, num(dict.Length));
+  const encoded = streamBytes(src, end, num(dict.Length));
+  let bytes = encoded;
   if (isFlate(dict) && bytes.length) {
     try {
       bytes = await inflate(bytes);
@@ -717,7 +751,7 @@ async function parseStreamObject(src: string): Promise<RawObj> {
       // Kept compressed; image and file reads then fail closed.
     }
   }
-  return { dict, bytes, text: nm(dict.Subtype) === 'Image' ? '' : latin1(bytes) };
+  return { dict, bytes, encoded, text: nm(dict.Subtype) === 'Image' ? '' : latin1(bytes) };
 }
 
 const ptrId = (v: PdfValue | undefined) => /^BBObjPtr_([A-Za-z0-9]+)$/.exec(nm(v))?.[1] ?? null;
@@ -1125,6 +1159,11 @@ async function contentTemplate(type: MarkupType, dict: PdfDict, style: MarkupSty
   if (type === 'image') {
     const direct = ptrId(dict.Image);
     const url = direct ? await imageUrl(resources, direct) : await appearanceUrl(dict, resources);
+    // A snapshot's form stays vector, as a Snapshot taken in the app does: sharp, and snapped to.
+    // The painted picture, when there is one, is what shows until the vector is drawn.
+    const form = direct ? null : ptrId(asDict(dict.AP)?.N);
+    const vector = form && nm(resources.get(form)?.dict.Subtype) === 'Form' ? await toolSnapshot(form, resources, ptrId, w, h) : null;
+    if (vector) return [{ ...base(), ...(url ? { image: url } : {}), vector }];
     if (!url) {
       // A snapshot whose forms we could not paint still places its largest embedded picture.
       let best: { id: string; n: number } | null = null;
