@@ -278,4 +278,51 @@ test.describe('markup format tab: units and scale', () => {
       return { unit: s.unit, precision: s.precision, feetInches: s.feetInches };
     }).toEqual({ unit: 'm', precision: 2, feetInches: false });
   });
+
+  test('areas show the Area unit in place of Length, and changing it sets the preference', async ({ app }) => {
+    await app.tool('area');
+    const group = ribbon(app).getByRole('group', { name: 'Units & Scale' });
+    await expect(group).toBeVisible();
+    // Imperial by default: areas in square feet.
+    await expect(group.getByLabel('Area unit')).toHaveValue('ft');
+    await expect(group.getByLabel('Length unit')).toHaveCount(0);
+
+    await group.getByLabel('Units', { exact: true }).selectOption('metric');
+    await expect(group.getByLabel('Area unit')).toHaveValue('m');
+    await group.getByLabel('Area unit').selectOption('mm');
+    const prefs = () => app.page.evaluate(() => JSON.parse(localStorage.getItem('nb.settings') ?? '{}').areaUnit);
+    await expect.poll(prefs).toBe('mm');
+    await expect.poll(() => app.page.evaluate(() => (window.__nb.tools.store as unknown as { scaleFor(p: number): { areaUnit?: string } }).scaleFor(0).areaUnit)).toBe('mm');
+
+    // A length measurement, and a mix of lengths and areas, keep the Length list.
+    const area = await draw(app, 'area', [[r.x, r.y], [r.x + 100, r.y], [r.x + 100, r.y + 100]], 'dbl');
+    const line = await draw(app, 'length', [[r.x, r.y + 150], [r.x + 100, r.y + 150]]);
+    await select(app, [line.id]);
+    await expect(group.getByLabel('Length unit')).toBeVisible();
+    await select(app, [line.id, area.id]);
+    await expect(group.getByLabel('Length unit')).toBeVisible();
+    await select(app, [area.id]);
+    await expect(group.getByLabel('Area unit')).toHaveValue('mm');
+  });
+
+  test('volumes show the Volume unit in place of Length, and changing it sets the preference', async ({ app }) => {
+    await app.tool('volume');
+    const group = ribbon(app).getByRole('group', { name: 'Units & Scale' });
+    await expect(group).toBeVisible();
+    // Imperial by default: volumes in cubic feet.
+    await expect(group.getByLabel('Volume unit')).toHaveValue('ft');
+    await expect(group.getByLabel('Length unit')).toHaveCount(0);
+    await expect(group.getByLabel('Area unit')).toHaveCount(0);
+
+    await group.getByLabel('Units', { exact: true }).selectOption('metric');
+    await expect(group.getByLabel('Volume unit')).toHaveValue('m');
+    await group.getByLabel('Volume unit').selectOption('cm');
+    const prefs = () => app.page.evaluate(() => JSON.parse(localStorage.getItem('nb.settings') ?? '{}').volumeUnit);
+    await expect.poll(prefs).toBe('cm');
+    await expect.poll(() => app.page.evaluate(() => (window.__nb.tools.store as unknown as { scaleFor(p: number): { volumeUnit?: string } }).scaleFor(0).volumeUnit)).toBe('cm');
+
+    // The area tool still shows Area.
+    await app.tool('area');
+    await expect(group.getByLabel('Area unit')).toBeVisible();
+  });
 });

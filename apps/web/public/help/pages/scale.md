@@ -19,7 +19,7 @@ The list offers imperial (Architectural and Engineering) or metric scales, depen
 
 When a measure tool is active, or measurements are selected, the ribbon's **Markup Format** tab has a **Units & Scale** group:
 
-- **Units** switches between **Metric** and **Imperial**, and **Length** picks the length unit. These are the same settings as [Preferences](#preferences) › **Units**.
+- **Units** switches between **Metric** and **Imperial**, and **Length** picks the length unit. With the Area tool active, or only area measurements selected, **Area** takes the place of **Length** and picks the unit areas are shown in (for example m²); with the Volume tool or only volume measurements, **Volume** does the same for volumes (for example m³). These are the same settings as [Preferences](#preferences) › **Units**.
 - **Scale** shows the current page's scale and lists the standard scales, with **Custom…** at the end, just like the list in the navigation bar.
 
 Changing the units rewords the page's scale in the new units. The real size of every measurement stays the same; only the wording changes (10 ft becomes 3.048 m).
