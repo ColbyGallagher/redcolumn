@@ -106,6 +106,8 @@ export function PropertiesPanel({ markups, selected, store, scales, tools, tools
               onClick={() => {
                 tools.setDefaultStyle('cloud', resetPatch(cloudStyle, 'cloud'));
                 tools.setDefaultStyle('callout', resetPatch(calloutStyle, 'callout'));
+                tools.clearDefaultMetadata('cloud');
+                tools.clearDefaultMetadata('callout');
               }}
             >
               {msg('Reset to defaults')}
@@ -131,7 +133,13 @@ export function PropertiesPanel({ markups, selected, store, scales, tools, tools
           onChange={(patch) => tools.setDefaultStyle(toolType, patch)}
         />
         <div className="props-actions">
-          <button className="btn" onClick={() => tools.setDefaultStyle(toolType, resetPatch(toolsState.styles[toolType], toolType))}>
+          <button
+            className="btn"
+            onClick={() => {
+              tools.setDefaultStyle(toolType, resetPatch(toolsState.styles[toolType], toolType));
+              tools.clearDefaultMetadata(toolType);
+            }}
+          >
             {msg('Reset to defaults')}
           </button>
         </div>
@@ -383,7 +391,7 @@ export function PropertiesPanel({ markups, selected, store, scales, tools, tools
       {tools && (
         <div className="props-actions">
           {types.length === 1 && (
-            <button className="btn" title={msg('Use this style for new {kind} markups', { kind: markupName(m.type) })} onClick={() => tools.setDefaultStyle(m.type, { ...m.style })}>
+            <button className="btn" title={msg('Use this style for new {kind} markups', { kind: markupName(m.type) })} onClick={() => tools.setDefaultFromMarkup(m)}>
               {msg('Set as default')}
             </button>
           )}

@@ -8548,7 +8548,7 @@ export function App() {
         : []),
       ...(one && templateable(first) ? [{ label: msg('Save as Template…'), disabled: ro, onClick: () => void saveAsTemplate(first) }] : []),
       SEP,
-      { label: msg('Set as Default'), disabled: !one, onClick: () => c.tools.setDefaultStyle(first.type, first.style) },
+      { label: msg('Set as Default'), disabled: !one, onClick: () => c.tools.setDefaultFromMarkup(first) },
       {
         label: msg('Apply to Pages…'),
         disabled: ro || allLocked || pageCount < 2,
