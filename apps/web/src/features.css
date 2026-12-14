@@ -3054,10 +3054,13 @@ html.list-dragging * {
   max-height: calc(100vh - 64px);
 }
 
-.modal.shortcuts-editor > input {
+/* The search box keeps its full height with room under the intro: the dialog is a column, where the
+   dialogs' usual flex: 1 for inputs (meant for a row) squashed it to a sliver. Matches that rule's
+   specificity to win over it. */
+.modal.shortcuts-editor > input:not([type='checkbox']):not([type='radio']):not([type='color']) {
   flex: none;
   width: 100%;
-  margin-top: 4px;
+  margin-top: 10px;
 }
 
 .shortcut-list {
