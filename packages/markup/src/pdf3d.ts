@@ -17,6 +17,53 @@ export interface Pdf3dContent {
 
 /** Above this size the file is not parsed for 3D content. */
 const MAX_BYTES = 400 * 1024 * 1024;
+/** Above this size a decoded 3D stream is skipped: a small Flate stream can expand a thousandfold. */
+const MAX_STREAM_BYTES = 256 * 1024 * 1024;
+
+/**
+ * A Flate (zlib) stream decoded until it ends or passes `limit` bytes (null). A stream damaged
+ * part way gives what decoded before the damage, as other PDF readers do.
+ */
+async function inflateBounded(bytes: Uint8Array, limit: number): Promise<Uint8Array | null> {
+  const reader = new Blob([bytes as BlobPart]).stream().pipeThrough(new DecompressionStream('deflate')).getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.length;
+      if (total > limit) {
+        void reader.cancel().catch(() => {});
+        return null;
+      }
+      chunks.push(value);
+    }
+  } catch {
+    if (!total) return null;
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) {
+    out.set(c, at);
+    at += c.length;
+  }
+  return out;
+}
+
+/** A stream's data: Flate alone decoded within `limit`, other filters by pdf-lib (null when it cannot be decoded). */
+async function decodeStream(stream: PDFRawStream, limit: number): Promise<Uint8Array | null> {
+  const filter = stream.dict.get(PDFName.of('Filter'));
+  const filters = filter instanceof PDFArray ? filter.asArray() : filter ? [filter] : [];
+  const flateOnly = filters.length === 1 && filters[0] instanceof PDFName && filters[0].decodeText() === 'FlateDecode' && !stream.dict.get(PDFName.of('DecodeParms'));
+  if (flateOnly) return inflateBounded(stream.contents, limit);
+  try {
+    const data = decodePDFRawStream(stream).decode();
+    return data.length > limit ? null : data;
+  } catch {
+    return null;
+  }
+}
 
 const text = (o: PDFObject | undefined): string | null => (o instanceof PDFString || o instanceof PDFHexString ? o.decodeText() : null);
 
@@ -28,7 +75,8 @@ function formatOf(bytes: Uint8Array, subtype: string | null): Pdf3dContent['form
   return null;
 }
 
-export async function pdf3dContent(bytes: Uint8Array | ArrayBuffer): Promise<Pdf3dContent[]> {
+export async function pdf3dContent(bytes: Uint8Array | ArrayBuffer, opts: { maxStreamBytes?: number } = {}): Promise<Pdf3dContent[]> {
+  const limit = opts.maxStreamBytes ?? MAX_STREAM_BYTES;
   if (bytes.byteLength > MAX_BYTES) return [];
   let doc: PDFDocument;
   try {
@@ -43,18 +91,11 @@ export async function pdf3dContent(bytes: Uint8Array | ArrayBuffer): Promise<Pdf
   };
   const out: Pdf3dContent[] = [];
   const seen = new Set<PDFRawStream>();
+  const found: { stream: PDFRawStream; page: number; name: string | null }[] = [];
   const take = (stream: PDFRawStream | undefined, page: number, name: string | null) => {
     if (!stream || seen.has(stream)) return;
     seen.add(stream);
-    let data: Uint8Array;
-    try {
-      data = decodePDFRawStream(stream).decode();
-    } catch {
-      return;
-    }
-    const subtype = stream.dict.get(PDFName.of('Subtype'));
-    const format = formatOf(data, subtype instanceof PDFName ? subtype.decodeText() : null);
-    if (format) out.push({ page, name, format, bytes: data });
+    found.push({ stream, page, name });
   };
 
   doc.getPages().forEach((page, i) => {
@@ -83,5 +124,12 @@ export async function pdf3dContent(bytes: Uint8Array | ArrayBuffer): Promise<Pdf
       }
     }
   });
+  for (const { stream, page, name } of found) {
+    const data = await decodeStream(stream, limit);
+    if (!data) continue;
+    const subtype = stream.dict.get(PDFName.of('Subtype'));
+    const format = formatOf(data, subtype instanceof PDFName ? subtype.decodeText() : null);
+    if (format) out.push({ page, name, format, bytes: data });
+  }
   return out;
 }
