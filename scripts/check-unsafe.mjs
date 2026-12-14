@@ -189,11 +189,19 @@ export function safePattern(node, ctx, seen = new Map()) {
       if (fn?.text === 'RegExp') return safe(args?.namedChildren[0]);
       // String.raw`...` whose every substitution is safe
       if (fn?.text === 'String.raw') return safe(args);
-      // [...].join('|') of safe parts
+      // [...].join('|') of safe parts, or xs.map(escapeRegExp).join('|') (any map whose callback returns a safe part)
       if (propName(fn) === 'join') {
         const list = unparen(fn.childForFieldName('object'));
         const sep = args?.namedChildren[0];
-        return list?.type === 'array' && list.namedChildren.every(safe) && (!sep || safe(sep));
+        if (sep && !safe(sep)) return false;
+        if (list?.type === 'array') return list.namedChildren.every(safe);
+        if (list?.type === 'call_expression' && propName(unparen(list.childForFieldName('function'))) === 'map') {
+          const cb = unparen(list.childForFieldName('arguments')?.namedChildren[0]);
+          if (cb?.text === 'escapeRegExp') return true;
+          const body = cb?.type === 'arrow_function' ? cb.childForFieldName('body') : null;
+          return !!body && body.type !== 'statement_block' && safe(body);
+        }
+        return false;
       }
       return false;
     }
@@ -265,7 +273,8 @@ export function scanTree(file, src, tree) {
       const { imp, decl } = importOf(str);
       if (imp) imports.push(imp);
       if (decl) declarations.push(decl);
-      if ((imp || decl || str.parent?.type === 'arguments') && /^(fflate|pako)(\/|$)/.test(value)) {
+      const loader = str.parent?.type === 'arguments' && /^(require|import)$/.test(str.parent.parent?.childForFieldName('function')?.text ?? '');
+      if ((imp || decl || loader) && /^(fflate|pako)(\/|$)/.test(value)) {
         flag('decompress', imp ?? decl ?? str, 'fflate/pako inflate without a size limit: use inflateBounded() from @nb/markup/inflate');
       }
     }

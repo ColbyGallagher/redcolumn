@@ -1,6 +1,8 @@
-import { PDFDocument, PDFName, PDFRawStream, PDFRef, decodePDFRawStream } from 'pdf-lib';
+import { PDFDocument, PDFName, PDFRawStream, PDFRef } from 'pdf-lib';
+import { decodePdfStream } from '../../packages/markup/src/inflateBounded.ts';
 import { expect, test, type App } from '../support/app.ts';
 import { PLAN } from '../support/driver.ts';
+import { escapeRegExp } from '../../scripts/lib/safe-node.mjs';
 
 // fixtures/permit-form.pdf: text fields with Acrobat form scripts (see PLAN.permitForm in make-fixtures.mjs).
 const F = (PLAN as unknown as { permitForm: { fields: Record<string, { x: number; y: number; w: number; h: number }> } }).permitForm.fields;
@@ -12,10 +14,10 @@ const DYN = (PLAN as unknown as { xfaDynamic: { rows: { item: string; fee: strin
 const centre = (name: string): [number, number] => [F[name]!.x + F[name]!.w / 2, F[name]!.y + F[name]!.h / 2];
 
 /** A field's value, as the Forms panel lists it. */
-const panelValue = (app: App, name: string) => app.page.locator('.forms-panel .form-fields li').filter({ has: app.page.locator('.field-name', { hasText: new RegExp(` ${name}$`) }) }).locator('input[type=text]');
+const panelValue = (app: App, name: string) => app.page.locator('.forms-panel .form-fields li').filter({ has: app.page.locator('.field-name', { hasText: new RegExp(` ${escapeRegExp(name)}$`) }) }).locator('input[type=text]');
 
 /** A field's row in the Forms panel, by its exact name (names may hold [ and ]). */
-const panelRow = (app: App, name: string) => app.page.locator('.forms-panel .form-fields li').filter({ has: app.page.locator('.field-name', { hasText: new RegExp(` ${name.replace(/[.[\]]/g, '\\$&')}$`) }) });
+const panelRow = (app: App, name: string) => app.page.locator('.forms-panel .form-fields li').filter({ has: app.page.locator('.field-name', { hasText: new RegExp(` ${escapeRegExp(name)}$`) }) });
 
 /** Clicks a field on the page and types into it, as a person would; Enter keeps the value. */
 async function type(app: App, name: string, text: string) {
@@ -31,7 +33,7 @@ async function type(app: App, name: string, text: string) {
 async function drawn(bytes: Uint8Array, name: string) {
   const doc = await PDFDocument.load(bytes);
   const ap = doc.getForm().getTextField(name).acroField.getWidgets()[0]!.getNormalAppearance();
-  const content = new TextDecoder('latin1').decode(decodePDFRawStream(doc.context.lookup(ap as PDFRef) as PDFRawStream).decode());
+  const content = new TextDecoder('latin1').decode(decodePdfStream(doc.context.lookup(ap as PDFRef) as PDFRawStream));
   return [...content.matchAll(/<([0-9a-fA-F]+)>\s*Tj/g)].map((m) => Buffer.from(m[1]!, 'hex').toString('latin1')).join(' ');
 }
 

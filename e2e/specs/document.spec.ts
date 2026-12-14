@@ -3,6 +3,7 @@ import { PLAN } from '../support/driver.ts';
 import { boxInSetup, openSetup, setupStep, startStandard } from '../support/setup.ts';
 import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFString } from 'pdf-lib';
 import { pdfInfo, pdfPages, unzip } from '../support/files.ts';
+import { escapeRegExp } from '../../scripts/lib/safe-node.mjs';
 
 // Document menu commands on fixtures/plan.pdf: three 1224 x 792 pt sheets (17 x 11 in, landscape).
 //   page 1  LEVEL 1 PLAN (DOOR 1, DOOR 2)
@@ -531,7 +532,7 @@ test.describe('document pages', () => {
     const box = (await thumbs.boundingBox())!;
     await thumbs.click({ button: 'right', position: { x: 4, y: box.height - 4 } });
     const menu = app.page.locator('.ctx-menu').first();
-    const item = (label: string) => menu.locator('.menu-item').filter({ has: app.page.locator('.label', { hasText: new RegExp(`^${label}$`) }) });
+    const item = (label: string) => menu.locator('.menu-item').filter({ has: app.page.locator('.label', { hasText: new RegExp(`^${escapeRegExp(label)}$`) }) });
     for (const label of ['Cut Pages', 'Copy Pages', 'Delete Pages…', 'Rotate Pages', 'Rename Page Label', 'Extract Pages…']) await expect(item(label)).toBeDisabled();
     for (const label of ['Insert Blank Page…', 'Insert Pages…', 'Number Pages…']) await expect(item(label)).toBeEnabled();
     await app.page.keyboard.press('Escape');

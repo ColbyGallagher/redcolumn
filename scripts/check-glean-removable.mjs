@@ -8,12 +8,12 @@
 //   pnpm check:glean-removable
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { makeTempDir } from './lib/safe-node.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'glean-removable-'));
+const tmp = makeTempDir('glean-removable-');
 
 /** The one line in each app that registers Glean. */
 const REGISTRATIONS = ['apps/web/src/main.tsx', 'apps/desktop/src/main.ts'];

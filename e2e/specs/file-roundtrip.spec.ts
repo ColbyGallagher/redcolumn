@@ -202,7 +202,7 @@ test.describe('file round trips', () => {
     expect(pages[0]).toContain(`<Width>${PLAN.page.width}</Width>`);
     expect(pages[0]).toContain(`<Height>${H}</Height>`);
     // Each markup's PDF dictionary is zlib-compressed and hex-encoded.
-    const raws = [...pages[0]!.matchAll(/<Raw>([0-9A-Fa-f]+)<\/Raw>/g)].map((m) => inflateSync(Buffer.from(m[1]!, 'hex')).toString('latin1'));
+    const raws = [...pages[0]!.matchAll(/<Raw>([0-9A-Fa-f]+)<\/Raw>/g)].map((m) => inflateSync(Buffer.from(m[1]!, 'hex'), { maxOutputLength: 64 * 1024 * 1024 }).toString('latin1'));
     expect(raws.filter((r) => /\/Subtype\s*\/Square/.test(r))).toHaveLength(1);
     const dict = raws.find((r) => /\/Subtype\s*\/Square/.test(r))!;
     expectAroundRoom(/\/Rect\s*\[([^\]]+)\]/.exec(dict)![1]!.trim().split(/\s+/).map(Number));

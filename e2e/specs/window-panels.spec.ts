@@ -1,4 +1,5 @@
 import { expect, test, type App } from '../support/app.ts';
+import { escapeRegExp } from '../../scripts/lib/safe-node.mjs';
 
 // The Window menu: each panel command brings its panel up (with its title) and is ticked while it
 // shows; the side, bottom and toolbar commands show and hide their part of the window.
@@ -32,7 +33,7 @@ test.describe('window menu', () => {
   for (const [id, title] of SIDE_PANELS) {
     test(`${id} shows the ${title} panel`, async ({ app }) => {
       await app.cmd(id);
-      await expect(sideTitles(app).filter({ hasText: new RegExp(`^${title}`) })).toBeVisible();
+      await expect(sideTitles(app).filter({ hasText: new RegExp(`^${escapeRegExp(title)}`) })).toBeVisible();
       await expect.poll(() => checked(app, id)).toBe(true);
     });
   }
