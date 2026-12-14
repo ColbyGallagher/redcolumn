@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { browserTransport } from './browserTransport';
-import { GLEAN_AGENT_TYPES, gleanChatRequest, GleanProvider, takeLines, type GleanTransport } from './glean';
+import { foldResponse, GLEAN_AGENT_TYPES, gleanChatRequest, GleanProvider, takeLines, type GleanTransport } from './glean';
 import { startMockGlean } from './mockGlean';
 import { ChatAuthError, ChatBusyError } from './provider';
 import { browserSignIn } from './session';
@@ -188,4 +188,15 @@ test('without the agents scope the agent types are still offered', async () => {
     models.map((m) => m.id),
     [...GLEAN_AGENT_TYPES],
   );
+});
+
+test('cited sources keep web addresses only: a javascript: or file: link is dropped', () => {
+  const reply = { text: '', sources: [] };
+  const cite = (url: string) => ({ text: '', citation: { sourceDocument: { title: 'Doc', url } } });
+  const fragments = [cite('javascript:alert(1)'), cite('file:///etc/passwd'), cite(' https://example.com/a '), cite('mailto:help@example.com')];
+  foldResponse(reply, { messages: [{ author: 'GLEAN_AI', messageType: 'CONTENT', fragments }] }, {});
+  assert.deepEqual(reply.sources, [
+    { title: 'Doc', url: 'https://example.com/a' },
+    { title: 'Doc', url: 'mailto:help@example.com' },
+  ]);
 });
