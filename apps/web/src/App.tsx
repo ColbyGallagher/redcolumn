@@ -7841,9 +7841,24 @@ export function App() {
   const openSummaryExport = () => setSummaryOpen(true);
 
   // Quantity Link: cells of a workbook holding filtered takeoff totals, kept up to date as markups change.
+  // The PDF's own permanent /ID finds its links in the workbook after it was saved with changes.
+  const [activePdfId, setActivePdfId] = useState<{ doc: unknown; id: string } | null>(null);
+  const activeDoc = activeOpen?.doc;
+  useEffect(() => {
+    if (!activeDoc) return;
+    let live = true;
+    void activeDoc
+      .info()
+      .then((i) => live && setActivePdfId({ doc: activeDoc, id: i.fileId }))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [activeDoc]);
   const quantityLinks = useQuantityLinks(
     activeOpen?.file.name ?? null,
     activeOpen?.file.id ?? null,
+    (activePdfId?.doc === activeDoc && activePdfId?.id) || null,
     quantityLinkOpen,
     () => quantityRecords(markups, cellContext, takeoffAssemblies),
     // What the records depend on: the context is rebuilt every render.
@@ -14934,6 +14949,7 @@ export function App() {
           records={quantityLinks.records}
           numberColumns={columnSet.columns.filter((c) => c.type === 'number' || c.type === 'formula').map((c) => ({ key: `custom:${c.id}` as const, label: c.name }))}
           canWrite={quantityLinks.canWrite}
+          matchedByName={quantityLinks.matchedByName}
           downloadOnly={quantityLinks.downloadOnly}
           onChooseWorkbook={() => void quantityLinks.chooseWorkbook()}
           onUnlinkWorkbook={quantityLinks.unlinkWorkbook}

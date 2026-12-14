@@ -2,7 +2,7 @@ import { msg } from '@nb/i18n';
 import { quantityTotal, targetText, type QuantityLinkDef, type QuantityRecord } from '@nb/markup/quantityLink';
 import { colLetters, WorkbookPatch, XlsxPatchError } from '../sheetsync/xlsxPatch';
 import { findSheet, readWorkbook } from '../sheetsync/xlsxRead';
-import { LINKS_SHEET, readStoredLinks, storedLinksTable, type DocIdentity } from './workbookStore';
+import { findStoredLinks, LINKS_SHEET, storedLinksTable, type DocIdentity, type MatchedBy } from './workbookStore';
 
 /** What became of one link at an update: the value written and where, or why its cell was left as it was. */
 export type LinkOutcome = { ok: true; value: number; unit: string; matched: number; where: string } | { ok: false; problem: string };
@@ -86,9 +86,14 @@ export async function planLinks(bytes: Uint8Array, links: readonly QuantityLinkD
   return { cells, bytes: cells.length ? patch.bytes() : bytes, outcomes };
 }
 
+/** The links a workbook keeps for the document and how its row was found, or null when it keeps none. */
+export async function findStoredLinksIn(bytes: Uint8Array, doc: DocIdentity): Promise<{ links: QuantityLinkDef[]; by: MatchedBy } | null> {
+  return findStoredLinks(findSheet(await readWorkbook(bytes), LINKS_SHEET)?.rows, doc);
+}
+
 /** The links a workbook keeps for the document, or null when it keeps none. */
 export async function storedLinksIn(bytes: Uint8Array, doc: DocIdentity): Promise<QuantityLinkDef[] | null> {
-  return readStoredLinks(findSheet(await readWorkbook(bytes), LINKS_SHEET)?.rows, doc);
+  return (await findStoredLinksIn(bytes, doc))?.links ?? null;
 }
 
 /** The SHA-256 of bytes, as hex: tells the desktop app which file the update was made from. */

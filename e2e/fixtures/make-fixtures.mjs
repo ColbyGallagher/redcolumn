@@ -825,8 +825,4 @@ writeFileSync(join(here, 'scan.pdf'), await scan());
 writeFileSync(join(here, 'picture.png'), png());
 writeFileSync(join(here, 'notes.txt'), 'Attached notes for the e2e tests.\n');
 writeFileSync(join(here, 'expected.json'), JSON.stringify(expected, null, 2) + '\n');
-<<<<<<< HEAD
-console.log('wrote plan.pdf, plan-rev1.pdf, sheets.pdf, forms.pdf, permit-form.pdf, xfa-form.pdf, xfa-dynamic.pdf, marks.pdf, chainage.pdf, paper.pdf, rotated.pdf, stitch.pdf, crowded.pdf, crowded-rev1.pdf, doors.pdf, scan.pdf, picture.png, notes.txt, expected.json');
-=======
-console.log('wrote plan.pdf, plan-rev1.pdf, plan-shifted.pdf, sheets.pdf, forms.pdf, permit-form.pdf, xfa-form.pdf, marks.pdf, chainage.pdf, paper.pdf, rotated.pdf, stitch.pdf, crowded.pdf, crowded-rev1.pdf, doors.pdf, scan.pdf, picture.png, notes.txt, expected.json');
->>>>>>> outclass/portals-2
+console.log('wrote plan.pdf, plan-rev1.pdf, plan-shifted.pdf, sheets.pdf, forms.pdf, permit-form.pdf, xfa-form.pdf, xfa-dynamic.pdf, marks.pdf, chainage.pdf, paper.pdf, rotated.pdf, stitch.pdf, crowded.pdf, crowded-rev1.pdf, doors.pdf, scan.pdf, picture.png, notes.txt, expected.json');

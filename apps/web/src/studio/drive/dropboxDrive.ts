@@ -39,14 +39,16 @@ async function failure(res: Response, what: string): Promise<Error> {
     if (/missing_scope/.test(summary)) return new DropboxError(msg('Dropbox did not let redcolumn {what}: the Dropbox app is missing a permission. Whoever set up redcolumn needs to turn it on.', { what }), summary, res.status);
     return new DriveAuthError(msg('Dropbox sign-in has expired.'));
   }
+  // Sharing needs a verified email address (ShareFolderError.email_unverified in Dropbox's API spec).
+  if (/email_unverified/.test(summary)) return new DriveForbiddenError(msg('Dropbox did not let redcolumn {what}: the Dropbox account\'s email address is not verified yet. Verify it in Dropbox, then try again.', { what }));
   // Dropbox answers 409 for most refusals, including a folder that is only shared to view.
-  if (res.status === 403 || /no_write_permission|insufficient_permissions|access_denied|no_permission|not_a_member|email_unverified/.test(summary)) {
+  if (res.status === 403 || /no_write_permission|insufficient_permissions|access_denied|no_permission|not_a_member/.test(summary)) {
     return new DriveForbiddenError(msg('Not allowed to {what} in Dropbox.', { what }));
   }
   if (/not_found/.test(summary)) return new DropboxError(msg('Dropbox could not find what was needed to {what}.', { what }), summary, res.status);
   if (/conflict/.test(summary)) return new DropboxError(msg('Dropbox could not {what}: the file changed in Dropbox since redcolumn last read it. Refresh and try again.', { what }), summary, res.status);
   if (/insufficient_space/.test(summary)) return new DropboxError(msg('Dropbox could not {what}: the Dropbox is full.', { what }), summary, res.status);
-  if (res.status === 429) return new DropboxError(msg('Dropbox is busy. Try again in a minute.'), summary, res.status);
+  if (res.status === 429 || /too_many_write_operations/.test(summary)) return new DropboxError(msg('Dropbox is busy. Try again in a minute.'), summary, res.status);
   const reason = summary.replace(/\/[./]*$/, '') || String(res.status);
   return new DropboxError(msg('Dropbox could not {what} ({reason}).', { what, reason }), summary, res.status);
 }
@@ -96,6 +98,8 @@ export interface DropboxTestOptions {
   api?: string;
   content?: string;
   pollMs?: number;
+  /** How long to wait before retrying a call Dropbox said was too busy, when it names no wait. */
+  retryMs?: number;
   simpleUploadMax?: number;
   chunk?: number;
 }
@@ -137,6 +141,7 @@ export class DropboxDrive implements DriveApi {
   private api: string;
   private content: string;
   private pollMs: number;
+  private retryMs: number;
   private simpleMax: number;
   private chunk: number;
   /** Where each folder is, for uploads into it (`ns:<id>` for a shared folder). */
@@ -162,6 +167,7 @@ export class DropboxDrive implements DriveApi {
     this.api = tokens && options.api ? options.api : API;
     this.content = tokens && options.content ? options.content : CONTENT;
     this.pollMs = options.pollMs ?? 1000;
+    this.retryMs = options.retryMs ?? 1000;
     this.simpleMax = options.simpleUploadMax ?? SIMPLE_UPLOAD_MAX;
     this.chunk = options.chunk ?? CHUNK;
   }
@@ -197,10 +203,14 @@ export class DropboxDrive implements DriveApi {
           continue;
         }
       }
-      if (res.status === 429 && waits < RATE_LIMIT_TRIES) {
+      // Too many requests (429), or a write refused with too_many_write_operations (409), which
+      // Dropbox's API spec says to retry.
+      const busy = res.status === 429 || (res.status === 409 && /too_many_write_operations/.test(((await res.clone().json().catch(() => null)) as { error_summary?: string } | null)?.error_summary ?? ''));
+      if (busy && waits < RATE_LIMIT_TRIES) {
         waits++;
-        const seconds = Number(res.headers.get('retry-after'));
-        await new Promise((r) => setTimeout(r, Number.isFinite(seconds) && seconds >= 0 ? Math.min(seconds, 60) * 1000 : 1000));
+        const header = res.headers.get('retry-after');
+        const seconds = header === null ? NaN : Number(header);
+        await new Promise((r) => setTimeout(r, Number.isFinite(seconds) && seconds >= 0 ? Math.min(seconds, 60) * 1000 : this.retryMs));
         continue;
       }
       throw await failure(res, what);

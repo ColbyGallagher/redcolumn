@@ -22,6 +22,12 @@ test('AFNumber_Format with red negatives asks for red text', () => {
   assert.deepEqual(rt.format('Balance'), { text: '(20.00)', color: '#ff0000' });
 });
 
+test('AFNumber_Format shows a value that is not a number as blank, as Acrobat and pdf.js do', () => {
+  // Acrobat's AForm.js and pdf.js's aform.js: AFMakeNumber gives null, so event.value = "".
+  const rt = new FormRuntime([text('Fee', 'n/a', { format: 'AFNumber_Format(2, 0, 0, 0, "$", true);' })]);
+  assert.deepEqual(rt.format('Fee'), { text: '', color: null });
+});
+
 test('a decimal-comma number field stores the value with a point', () => {
   const rt = new FormRuntime([text('Rate', '', { keystroke: 'AFNumber_Keystroke(2, 2, 0, 0, "", true);', format: 'AFNumber_Format(2, 2, 0, 0, " €", false);' })]);
   const r = rt.commit('Rate', '1234,5');
