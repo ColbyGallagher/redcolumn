@@ -12,7 +12,7 @@ import { AssistantService } from './assistant/service';
 import { DesktopAuth } from './auth';
 import { GraphBroker, type GraphRequest } from './graph';
 import { FolderStore } from './folderDrive';
-import { checkFill, checkLive, checkSheets, checkTable, fillWorkbook, loadExcelLinks, readSource, readWorkbookNow, writeWorkbook } from './excel';
+import { checkCells, checkFill, checkLive, checkSheets, checkTable, fillWorkbook, loadExcelLinks, readSource, readWorkbookNow, replaceWorkbook, saveCopy, setCellsNow, writeWorkbook } from './excel';
 import { COMBINABLE_EXTENSIONS, PathAllowlist } from './allowlist';
 import { OutputDirAllowlist, scanStaplerFolder, statStaplerFiles, writeStaplerOutput, type StaplerOutputTarget } from './stapler';
 import { NATIVE_OPEN_SAVE, PRINT_MODE } from './capabilities';
@@ -361,9 +361,10 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     return writeStaplerOutput(allowlist, staplerOutputDirs, target, str(fileName), bytes(data));
   });
 
-  // Sync to Excel on this computer: Windows only, since it drives Excel through COM. The page gets IDs, never paths.
+  // Sync to Excel and Quantity Link on this computer. An open workbook is written through Excel (COM on Windows,
+  // AppleScript on a Mac); a closed one as a file, with no Excel needed. The page gets IDs, never paths.
   // Policy can turn it off: the channels are then never registered, and the preload leaves `excel` out.
-  if (process.platform === 'win32' && !policy.disableExcelSync) {
+  if (!policy.disableExcelSync) {
     const excelFile = path.join(app.getPath('userData'), 'excel-links.json');
     const excel = await loadExcelLinks(excelFile);
     handle('excel:pick', async (suggestedName) => {
@@ -394,20 +395,55 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
       return { id, name: path.basename(filePath), bytes: data };
     });
     handle('excel:read-source', (id) => readSource(excel.path(id)));
-    handle('excel:fill', async (sourceId, suggestedName, fill) => {
-      const source = excel.path(sourceId);
-      const request = checkFill(fill);
+    // Quantity Link: the person picks a workbook of their own; the page reads it, and its cells are set
+    // through Excel while it is open, or the page's updated copy replaces the file while it is closed.
+    handle('excel:pick-existing', async () => {
       const win = mainWindow;
-      const name = `${str(suggestedName).replace(/[\\/:*?"<>|]/g, ' ').trim() || 'Comment register'}.xlsx`;
-      const options = { title: t('Save the filled-in register'), defaultPath: path.join(path.dirname(source), name), filters: [{ name: t('Excel Workbook'), extensions: ['xlsx'] }] };
-      const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
-      if (result.canceled || !result.filePath) return null;
-      const filePath = /\.xlsx$/i.test(result.filePath) ? result.filePath : `${result.filePath}.xlsx`;
-      await fillWorkbook(source, filePath, request);
+      const options = { title: t('Choose the workbook to link'), properties: ['openFile' as const], filters: [{ name: t('Excel Workbook'), extensions: ['xlsx'] }] };
+      const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+      const filePath = result.filePaths[0];
+      if (result.canceled || !filePath || !/\.xlsx$/i.test(filePath)) return null;
+      const data = await readSource(filePath);
       const id = excel.add(filePath);
       await fs.writeFile(excelFile, JSON.stringify(excel.saved()));
-      return { id, name: path.basename(filePath) };
+      return { id, name: path.basename(filePath), bytes: data };
     });
+    handle('excel:set-cells', (id, cells) => setCellsNow(excel.path(id), checkCells(cells)));
+    handle('excel:replace', (id, data, base) => {
+      if (typeof base !== 'string' || !/^[0-9a-f]{64}$/.test(base)) throw new Error('That request is not allowed.');
+      return replaceWorkbook(excel.path(id), bytes(data), base);
+    });
+    // Without COM (a Mac, Linux), the page fills a copy of the client's register file in itself, and it is saved here.
+    if (process.platform !== 'win32')
+      handle('excel:save-copy', async (sourceId, suggestedName, data) => {
+        const source = excel.path(sourceId);
+        const filled = bytes(data);
+        const win = mainWindow;
+        const name = `${str(suggestedName).replace(/[\\/:*?"<>|]/g, ' ').trim() || 'Comment register'}.xlsx`;
+        const options = { title: t('Save the filled-in register'), defaultPath: path.join(path.dirname(source), name), filters: [{ name: t('Excel Workbook'), extensions: ['xlsx'] }] };
+        const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+        if (result.canceled || !result.filePath) return null;
+        const filePath = /\.xlsx$/i.test(result.filePath) ? result.filePath : `${result.filePath}.xlsx`;
+        await saveCopy(source, filePath, filled);
+        const id = excel.add(filePath);
+        await fs.writeFile(excelFile, JSON.stringify(excel.saved()));
+        return { id, name: path.basename(filePath) };
+      });
+    if (process.platform === 'win32')
+      handle('excel:fill', async (sourceId, suggestedName, fill) => {
+        const source = excel.path(sourceId);
+        const request = checkFill(fill);
+        const win = mainWindow;
+        const name = `${str(suggestedName).replace(/[\\/:*?"<>|]/g, ' ').trim() || 'Comment register'}.xlsx`;
+        const options = { title: t('Save the filled-in register'), defaultPath: path.join(path.dirname(source), name), filters: [{ name: t('Excel Workbook'), extensions: ['xlsx'] }] };
+        const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+        if (result.canceled || !result.filePath) return null;
+        const filePath = /\.xlsx$/i.test(result.filePath) ? result.filePath : `${result.filePath}.xlsx`;
+        await fillWorkbook(source, filePath, request);
+        const id = excel.add(filePath);
+        await fs.writeFile(excelFile, JSON.stringify(excel.saved()));
+        return { id, name: path.basename(filePath) };
+      });
     handle('excel:open', async (id) => {
       const failed = await shell.openPath(excel.path(id));
       if (failed) throw new Error(failed);

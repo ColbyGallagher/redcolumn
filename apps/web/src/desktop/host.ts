@@ -197,7 +197,7 @@ export interface RedcolumnDesktop {
   onCloseRequest?(cb: () => void): () => void;
   /** Closes the window (or quits, when quitting started it) after the page dealt with unsaved changes. */
   closeWindow?(): void;
-  /** Sync to Excel on this computer. Windows only: absent on a Mac (apps/desktop/src/excel.ts). */
+  /** Sync to Excel and Quantity Link on this computer (apps/desktop/src/excel.ts); absent where policy turns them off. */
   excel?: DesktopExcel;
   /** Review servers configured in the desktop app (apps/desktop/src/servers.ts). */
   servers?: DesktopServersBridge;
@@ -300,6 +300,8 @@ export interface ExcelLiveOptions {
    * Excel, so the person's formulas stay. Absent in desktop apps from before own columns were kept.
    */
   own?: { oldCols: number; deleteRows: number[]; keptRows: number };
+  /** The xlsx is the workbook as read, with the sheets merged in (after a `merge` answer): the file is replaced when it keeps every sheet. */
+  merged?: boolean;
 }
 
 export type ExcelRead = { kind: 'none' } | { kind: 'file'; bytes: Uint8Array } | { kind: 'live'; stamp: string; sheets: { name: string; rows: (string | number | boolean | null)[][] }[] };
@@ -339,8 +341,20 @@ export interface ExcelFill {
 export interface DesktopExcel {
   /** A Save dialog for the workbook; null when cancelled. */
   pick(suggestedName: string): Promise<{ id: string; name: string } | null>;
-  /** Replaces the file, or writes the cells into it while it is open in Excel (`live`). */
-  write(id: string, xlsx: Uint8Array, table: (string | number)[][], extra?: { name: string; table: (string | number)[][] }[], live?: ExcelLiveOptions): Promise<'file' | 'live' | 'changed'>;
+  /**
+   * Replaces the file, or writes the cells into it while it is open in Excel (`live`). `merge` (a Mac
+   * or Linux, the workbook closed, with sheets of the person's own): the page reads the file, merges
+   * the sheets into it and writes it again with `merged`.
+   */
+  write(id: string, xlsx: Uint8Array, table: (string | number)[][], extra?: { name: string; table: (string | number)[][] }[], live?: ExcelLiveOptions): Promise<'file' | 'live' | 'changed' | 'merge'>;
+  /** Quantity Link: an Open dialog for a workbook of the person's own; null when cancelled. Absent in desktop apps from before Quantity Link. */
+  pickExisting?(): Promise<{ id: string; name: string; bytes: Uint8Array } | null>;
+  /** Sets the cells in the workbook while Excel has it open (`live`); `closed` writes nothing. */
+  setCells?(id: string, cells: { sheet: string; cell: string; value: number | string | null }[]): Promise<'live' | 'closed'>;
+  /** Replaces the closed workbook with the page's copy of it. `base` is the SHA-256 (hex) of the bytes the copy was made from: `changed` when the file is no longer those bytes, `open` when Excel has opened it since. */
+  replace?(id: string, data: Uint8Array, base: string): Promise<'file' | 'changed' | 'open'>;
+  /** Without Excel through COM (a Mac, Linux): asks where to save the register the page filled in from the client's file; null when cancelled. */
+  saveCopy?(sourceId: string, suggestedName: string, data: Uint8Array): Promise<{ id: string; name: string } | null>;
   /**
    * What the workbook holds now, for a two-way sync: nothing yet, the saved file, or the cells of
    * the workbook open in Excel. Absent in desktop apps from before two-way sync.
