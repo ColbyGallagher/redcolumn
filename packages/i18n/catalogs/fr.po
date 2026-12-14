@@ -490,7 +490,7 @@ msgid "Converted from an XFA form"
 msgstr ""
 
 #: apps/web/src/App.tsx
-msgid "Converted the XFA form to {pages, plural, one {# page} other {# pages}} with {fields, plural, one {# field} other {# fields}}. Its scripts were not run."
+msgid "Converted the XFA form to {pages, plural, one {# page} other {# pages}} with {fields, plural, one {# field} other {# fields}}."
 msgstr ""
 
 #: apps/web/src/App.tsx
@@ -1373,6 +1373,10 @@ msgstr "Non envoyé : {list}. Réessayez ou abandonnez-les dans le panneau Proj
 #: apps/web/src/App.tsx
 msgid "Not this set"
 msgstr "Pas ce jeu"
+
+#: apps/web/src/App.tsx
+msgid "Not valid: {value}"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Nothing in the model at that place on the map."
@@ -2431,6 +2435,10 @@ msgid "The form data was saved as an XFDF file; attach it to the email that open
 msgstr "Les données du formulaire ont été enregistrées dans un fichier XFDF ; joignez-le à l’e-mail qui s’est ouvert."
 
 #: apps/web/src/App.tsx
+msgid "The form says: {value}"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "The markup as captured"
 msgstr "Le marquage tel que capturé"
 
@@ -2801,6 +2809,10 @@ msgstr ""
 
 #: apps/web/src/App.tsx apps/web/src/review/ProjectDocumentsPanel.tsx
 msgid "{count, plural, one {# page} other {# pages}}"
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "{count, plural, one {# part} other {# parts}} of its scripts could not be run."
 msgstr ""
 
 #: apps/web/src/App.tsx
@@ -9395,7 +9407,7 @@ msgid "This document has no form fields. Choose a type and draw a field on the p
 msgstr "Ce document n’a aucun champ de formulaire. Choisissez un type et tracez un champ sur la page."
 
 #: apps/web/src/components/FormsPanel.tsx
-msgid "This is a dynamic XFA form, which only Adobe Acrobat lays out: its pages here are placeholders. Convert it to pages with ordinary fields, laid out from the form's design and filled in with its data. Its scripts do not run, and sections a script would add are not shown."
+msgid "This is a dynamic XFA form, which only Adobe Acrobat lays out: its pages here are placeholders. Convert it to pages with ordinary fields, laid out from the form's design and filled in with its data. Its scripts run as it is converted, and its totals keep calculating afterwards."
 msgstr ""
 
 #: apps/web/src/components/FormsPanel.tsx

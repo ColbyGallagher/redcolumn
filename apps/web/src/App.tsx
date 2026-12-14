@@ -10577,7 +10577,7 @@ export function App() {
         }
         if (xfa.kind === 'static' && !confirm(msg('This XFA form has standard fields already and can be filled in as it is. Convert it to pages laid out from its design anyway?'))) return;
         const { xfaToPdf } = await import('./documents/xfa');
-        let made: { pages: number; fields: number } | null = null;
+        let made: { pages: number; fields: number; messages: string[]; notes: unknown[]; invalid: { field: string; message: string }[] } | null = null;
         const ok = await editForm(
           cur.file.id,
           msg('Converting the XFA form'),
@@ -10590,9 +10590,13 @@ export function App() {
           msg('Converted from an XFA form'),
         );
         if (ok && made) {
-          const { pages, fields } = made;
+          const { pages, fields, messages, notes, invalid } = made;
           showPanel('forms');
-          setNotice(msg('Converted the XFA form to {pages, plural, one {# page} other {# pages}} with {fields, plural, one {# field} other {# fields}}. Its scripts were not run.', { pages, fields }));
+          const parts = [msg('Converted the XFA form to {pages, plural, one {# page} other {# pages}} with {fields, plural, one {# field} other {# fields}}.', { pages, fields })];
+          if (messages.length) parts.push(msg('The form says: {value}', { value: [...new Set(messages)].join(' / ') }));
+          if (invalid.length) parts.push(msg('Not valid: {value}', { value: invalid.map((i) => `${i.field}: ${i.message}`).join(' / ') }));
+          if (notes.length) parts.push(msg('{count, plural, one {# part} other {# parts}} of its scripts could not be run.', { count: notes.length }));
+          setNotice(parts.join(' '));
         }
       })().catch((err) => setError(msg('Converting the XFA form failed: {value}', { value: err instanceof Error ? err.message : String(err) }))),
     archivePdfA: () =>

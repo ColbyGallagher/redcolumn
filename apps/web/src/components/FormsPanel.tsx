@@ -443,7 +443,7 @@ export function FormsPanel(p: Props) {
       )}
       {p.model?.xfa?.kind === 'dynamic' && (
         <div className="xfa-note">
-          <p className="print-error">{msg('This is a dynamic XFA form, which only Adobe Acrobat lays out: its pages here are placeholders. Convert it to pages with ordinary fields, laid out from the form\'s design and filled in with its data. Its scripts do not run, and sections a script would add are not shown.')}</p>
+          <p className="print-error">{msg('This is a dynamic XFA form, which only Adobe Acrobat lays out: its pages here are placeholders. Convert it to pages with ordinary fields, laid out from the form\'s design and filled in with its data. Its scripts run as it is converted, and its totals keep calculating afterwards.')}</p>
           <button className="btn small" disabled={!p.editable} onClick={p.onXfaToPages}>
             {msg('Convert XFA Form to Pages')}
           </button>

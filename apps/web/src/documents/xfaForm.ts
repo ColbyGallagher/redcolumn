@@ -144,7 +144,7 @@ export class XfaForm {
     readonly template: XfaTemplate,
     readonly dataRoot: XNode | null,
   ) {
-    this.root = this.instance(template.root, null, dataRoot && dataRoot.name === template.root.attrs.name ? dataRoot : dataRoot, false);
+    this.root = this.instance(template.root, null, dataRoot, false);
   }
 
   /** Makes one node (and its children) from a template element, bound to `group`. */
