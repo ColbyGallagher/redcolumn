@@ -11932,7 +11932,12 @@ export function App() {
             <div
               className={`pane${activePane === 'a' ? ' active' : ''}`}
               style={split ? { flex: splitRatio } : undefined}
-              onPointerDown={() => setActivePane('a')}
+              onPointerDown={(e) => {
+                // A right- or middle-click on a tab leaves the active pane alone: the tab's menu acts on its own pane,
+                // and switching would drop the selection and move the tabs before the menu opens.
+                if (e.button !== 0 && (e.target as Element).closest('.doc-tabs')) return;
+                setActivePane('a');
+              }}
             >
               {split && docTabs('a')}
               <main
@@ -12125,7 +12130,12 @@ export function App() {
                 <div
                   className={`pane${activePane === 'b' ? ' active' : ''}`}
                   style={{ flex: 1 - splitRatio }}
-                  onPointerDown={() => setActivePane('b')}
+                  onPointerDown={(e) => {
+                // A right- or middle-click on a tab leaves the active pane alone: the tab's menu acts on its own pane,
+                // and switching would drop the selection and move the tabs before the menu opens.
+                if (e.button !== 0 && (e.target as Element).closest('.doc-tabs')) return;
+                setActivePane('b');
+              }}
                 >
                   {docTabs('b')}
                   <main
