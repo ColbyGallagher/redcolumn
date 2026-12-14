@@ -119,9 +119,10 @@ test.describe('punch', () => {
     expect(csv.name).toBe('plan punch report.csv');
     const lines = csv.bytes.toString('utf8').replace(/^﻿/, '').split('\r\n');
     expect(lines).toEqual([
-      'Number,Type,Status,Trade,Assigned To,Due,Location,Page,Comment,Photos',
-      'P-001,Punch Item,Open,Electrical,,,Kitchen,1,Outlet cover missing,0',
-      'P-002,Punch Item,Open,Plumbing,,,Kitchen,1,Leaking trap,0',
+      // Sheet (the page's label, none here) and Replies (none) are columns too.
+      'Number,Type,Status,Trade,Assigned To,Due,Location,Sheet,Page,Comment,Replies,Photos',
+      'P-001,Punch Item,Open,Electrical,,,Kitchen,,1,Outlet cover missing,,0',
+      'P-002,Punch Item,Open,Plumbing,,,Kitchen,,1,Leaking trap,,0',
     ]);
 
     // The PDF: a card per item with a snapshot of the drawing around it, all three on one page.
@@ -134,5 +135,43 @@ test.describe('punch', () => {
     expect(doc.getPageCount()).toBe(1);
     // Three snapshots, one per card (P-001, P-002 and the closed P-003: this report is every item).
     expect(doc.getPage(0).node.Resources()!.lookup(PDFName.of('XObject'), PDFDict).keys().length).toBe(3);
+  });
+
+  test('a punch walk: the comment shows in the list, Due is kept when another item is picked, statuses are the punch set, the report has sheet, local date and replies', async ({ app }) => {
+    const p1 = await place(app, 'punch.item', inRoom(0.2, 0.3), inRoom(0.4, 0.45), 'Outlet cover missing');
+    const p2 = await place(app, 'punch.item', inRoom(0.6, 0.3), inRoom(0.8, 0.45), 'Leaking trap');
+    await app.page.evaluate((id) => {
+      const store = window.__nb.tools.store as unknown as { editSheet(i: number, p: object): void; update(id: string, p: unknown): void };
+      store.editSheet(0, { number: 'A-101' });
+      store.update(id, { replies: [{ id: 'r1', author: 'Super', text: 'Fixed Monday', createdAt: 2 }] });
+    }, p1.id);
+    if (!(await app.page.locator('.markups-scroll').isVisible())) await app.cmd('window.markups');
+    // The Comments column shows what needs doing, not the item's number.
+    const row = app.page.locator(`.markups tr[data-id="${p1.id}"]`);
+    const commentAt = (await app.page.locator('.markups thead th').allInnerTexts()).findIndex((t) => t.trim().startsWith('Comments'));
+    expect(commentAt).toBeGreaterThanOrEqual(0);
+    await expect(row.locator('td').nth(commentAt)).toContainText('Outlet cover missing');
+    await expect(row.locator('td').nth(commentAt)).not.toContainText('P-001');
+    // The Status column offers the punch statuses only.
+    const statusSelect = row.locator('.status-cell select');
+    expect(await statusSelect.locator('option').allInnerTexts()).toEqual(['—', 'Open', 'In Progress', 'Ready for Review', 'Closed']);
+
+    // Due typed in Properties, then another item picked straight away: the date is kept.
+    await app.page.evaluate((id) => window.__nb.tools.select([id]), p1.id);
+    if (!(await app.page.locator('.props-panel').first().isVisible())) await app.cmd('window.properties');
+    const due = app.page.locator('.props-panel input[type="date"]').first();
+    await due.fill('2026-12-18');
+    await app.page.evaluate((id) => window.__nb.tools.select([id]), p2.id);
+    const dueId = await columnId(app, 'Due');
+    await expect.poll(async () => ((await app.raw()) as Raw[]).find((m) => m.id === p1.id)!.fields?.[dueId]).toBe('2026-12-18');
+
+    await app.cmd('punch.report');
+    const d = app.page.getByRole('dialog', { name: 'Punch Report' });
+    await d.getByRole('radio', { name: /^CSV/ }).check();
+    await d.getByRole('button', { name: 'Export' }).click();
+    await expect.poll(async () => (await app.saved()).length).toBe(1);
+    const lines = (await app.saved())[0]!.bytes.toString('utf8').replace(/^\uFEFF/, '').split('\r\n');
+    const local = await app.page.evaluate(() => new Date(Date.UTC(2026, 11, 18)).toLocaleDateString(undefined, { timeZone: 'UTC' }));
+    expect(lines[1]).toBe(`P-001,Punch Item,Open,,,${local.includes(',') ? `"${local}"` : local},Kitchen,A-101,1,Outlet cover missing,Super: Fixed Monday,0`);
   });
 });

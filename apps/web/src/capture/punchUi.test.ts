@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PUNCH_STATUSES } from '@nb/markup';
+import { DEFAULT_STATUSES, PUNCH_STATUSES } from '@nb/markup';
 import { buildRows, type CellContext } from '../columns/listColumns.ts';
-import { openItemsFilter, steppedStatuses } from './punchUi.ts';
+import { openItemsFilter, punchSnapshotRegion, statusChoicesFor, steppedStatuses } from './punchUi.ts';
 import type { Markup } from '@nb/markup';
 
 const columns = [{ id: 't', name: 'Trade', type: 'choice' as const, options: ['Electrical', 'Plumbing'] }];
@@ -22,4 +22,28 @@ test('the open-items filter keeps open items of the trade asked for, in the Mark
 test('the status keys step each selected item on, leaving those at the end alone', () => {
   const got = steppedStatuses([{ id: 'a', status: 'none' }, { id: 'b', status: 'readyForReview' }, { id: 'c', status: 'closed' }], statuses, 1);
   assert.deepEqual([...got], [['a', 'open'], ['b', 'closed']]);
+});
+
+test('punch items are offered the punch statuses only; other markups every status', () => {
+  const both = [...DEFAULT_STATUSES, ...PUNCH_STATUSES];
+  const punch = mk('P-001', 'Punch Item', 'open', '');
+  assert.deepEqual(statusChoicesFor([punch], both).map((s) => s.name), ['None', 'Open', 'In Progress', 'Ready for Review', 'Closed']);
+  // An item already Completed keeps that status on offer.
+  assert.deepEqual(statusChoicesFor([{ ...punch, status: 'completed' }], both).map((s) => s.name).at(-1), 'Completed');
+  // A cloud (or a mix with one) gets every status.
+  assert.equal(statusChoicesFor([punch, mk('c', 'Cloud', 'none', '')], both).length, both.length);
+  // Next Status from Ready for Review goes to Closed, not to Accepted.
+  assert.deepEqual([...steppedStatuses([{ id: 'p', status: 'readyForReview', subject: 'Punch Item' }], both, 1)], [['p', 'closed']]);
+});
+
+test('a punch snapshot shows the drawing around the item, not just the flag', () => {
+  const page = { w: 1224, h: 792 };
+  // A 20 x 16 pt flag in the middle of the sheet: 8 x 20 = 160 pt is under the 360 pt minimum, so 360 x 270, centred on it.
+  const small = punchSnapshotRegion({ x: 600, y: 400, w: 20, h: 16 }, page);
+  assert.deepEqual(small, { x: 610 - 180, y: 408 - 135, w: 360, h: 270 });
+  // A 60 x 30 pt callout: eight times its width, 480 x 360.
+  const big = punchSnapshotRegion({ x: 300, y: 300, w: 60, h: 30 }, page);
+  assert.deepEqual(big, { x: 330 - 240, y: 315 - 180, w: 480, h: 360 });
+  // At the corner of the sheet the region stays on the page.
+  assert.deepEqual(punchSnapshotRegion({ x: 2, y: 2, w: 20, h: 16 }, page), { x: 0, y: 0, w: 360, h: 270 });
 });

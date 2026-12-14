@@ -147,7 +147,11 @@ export interface PunchRow {
   comment: string;
   /** 1-based page. */
   page: number;
+  /** The sheet's label (A-101) where the page has one, else "". */
+  sheet: string;
   photos: number;
+  /** The conversation under the item: who said what, oldest first. */
+  replies: { author: string; text: string }[];
 }
 
 export interface PunchFilter {
@@ -158,11 +162,30 @@ export interface PunchFilter {
   trade?: string;
 }
 
+/** Statuses that mean the item needs nothing more: Closed, and the review set's Completed and Cancelled. */
+const CLOSED_NAMES = new Set(['closed', 'completed', 'cancelled', 'canceled']);
+
 /** Whether a status name counts as closed. */
-export const isClosedStatus = (name: string): boolean => name.trim().toLowerCase() === 'closed';
+export const isClosedStatus = (name: string): boolean => CLOSED_NAMES.has(name.trim().toLowerCase());
+
+/**
+ * The statuses a punch item can be set to: None and the punch set (Open, In Progress, Ready for
+ * Review, Closed), not the review set (Accepted, Rejected...) that sits beside it in the document.
+ * A document without the punch statuses offers all of its own.
+ */
+export function punchStatusChoices(statuses: readonly MarkupStatusDef[]): MarkupStatusDef[] {
+  const punch = new Set(PUNCH_STATUSES.flatMap((s) => [s.id, s.name.toLowerCase()]));
+  const mine = statuses.filter((s) => punch.has(s.id) || punch.has(s.name.trim().toLowerCase()));
+  if (!mine.length) return [...statuses];
+  return [...statuses.filter((s) => s.id === 'none'), ...mine];
+}
 
 /** The document's punch items (and RFIs), filtered, ordered by kind then number. */
-export function punchRows(markups: readonly Markup[], doc: { columns: readonly CustomColumn[]; statuses: readonly MarkupStatusDef[] }, filter: PunchFilter = {}): PunchRow[] {
+export function punchRows(
+  markups: readonly Markup[],
+  doc: { columns: readonly CustomColumn[]; statuses: readonly MarkupStatusDef[]; sheetLabel?: (pageIndex: number) => string | null | undefined },
+  filter: PunchFilter = {},
+): PunchRow[] {
   const ids = punchColumnIds(doc.columns);
   const statusName = (id: string) => (id === 'none' ? '' : (doc.statuses.find((s) => s.id === id)?.name ?? ''));
   const field = (m: Markup, role: PunchRole) => (ids[role] ? (m.fields?.[ids[role]!] ?? '') : '');
@@ -182,7 +205,9 @@ export function punchRows(markups: readonly Markup[], doc: { columns: readonly C
       location: field(m, 'location'),
       comment: m.comment ?? '',
       page: m.pageIndex + 1,
+      sheet: doc.sheetLabel?.(m.pageIndex)?.trim() ?? '',
       photos: m.photos?.length ?? 0,
+      replies: (m.replies ?? []).filter((r) => r.text?.trim()).map((r) => ({ author: r.author ?? '', text: r.text })),
     };
     if (filter.openOnly && isClosedStatus(row.status)) continue;
     if (filter.trade && row.trade.trim().toLowerCase() !== filter.trade.trim().toLowerCase()) continue;
@@ -203,10 +228,16 @@ export function punchTrades(markups: readonly Markup[], columns: readonly Custom
 
 const csvCell = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
 
-/** The punch list as CSV: one row per item, with a header row. */
-export function punchCsv(rows: readonly PunchRow[]): string {
-  const head = ['Number', 'Type', 'Status', 'Trade', 'Assigned To', 'Due', 'Location', 'Page', 'Comment', 'Photos'];
+/** A replies cell: one "author: text" line per reply. */
+export const repliesText = (r: Pick<PunchRow, 'replies'>): string => r.replies.map((x) => (x.author ? `${x.author}: ${x.text}` : x.text)).join('\n');
+
+/**
+ * The punch list as CSV: one row per item, with a header row. `formatDate` writes the Due date
+ * (stored as yyyy-mm-dd) the way the reader's locale does; without it the stored text is kept.
+ */
+export function punchCsv(rows: readonly PunchRow[], formatDate: (iso: string) => string = (d) => d): string {
+  const head = ['Number', 'Type', 'Status', 'Trade', 'Assigned To', 'Due', 'Location', 'Sheet', 'Page', 'Comment', 'Replies', 'Photos'];
   const lines = [head.join(',')];
-  for (const r of rows) lines.push([r.number, PUNCH_KINDS[r.kind].subject, r.status, r.trade, r.assignee, r.due, r.location, String(r.page), r.comment, String(r.photos)].map(csvCell).join(','));
+  for (const r of rows) lines.push([r.number, PUNCH_KINDS[r.kind].subject, r.status, r.trade, r.assignee, r.due ? formatDate(r.due) : '', r.location, r.sheet, String(r.page), r.comment, repliesText(r), String(r.photos)].map(csvCell).join(','));
   return lines.join('\r\n');
 }

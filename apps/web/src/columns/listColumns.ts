@@ -1,4 +1,4 @@
-import { isMeasureKind, isTextType, markupLabel, MARKUP_LABELS, measureProps, spacePath, threadReplies, type Assembly, type CustomColumn, type Markup, type MarkupStatusDef, type Reply } from '@nb/markup';
+import { isMeasureKind, isTextType, markupLabel, punchKindOf, MARKUP_LABELS, measureProps, spacePath, threadReplies, type Assembly, type CustomColumn, type Markup, type MarkupStatusDef, type Reply } from '@nb/markup';
 import { areaUnitOf, DEFAULT_SCALE, effectiveSlopeFactor, formatArea, formatLength, formatMeasure, formatSlope, formatVolume, measureDetails, measureValue, METERS_PER_UNIT, planValue, quantityOf, slopeApplies, slopeIsFlat, toDisplayQuantity, volumeUnitOf, type Scale } from '@nb/measure';
 import { formatFixed, formatTrimmed, parseNumber as parseTypedNumber } from '@nb/i18n';
 import type { SheetInfo } from '@nb/sheets';
@@ -244,7 +244,8 @@ export function cellsFor(m: Markup, ctx: CellContext): Record<string, Cell> {
     status: cell(statusName(m.status, ctx.statuses)),
     checked: { text: m.checked ? '✓' : '', num: m.checked ? 1 : 0 },
     raisedRev: cell(m.raisedRev ?? ''),
-    comment: cell((isTextType(m.type) ? m.text : m.comment) ?? ''),
+    // A punch item's text is its number (P-002); what needs doing is its comment.
+    comment: cell((isTextType(m.type) && !punchKindOf(m) ? m.text : m.comment) ?? ''),
     type: cell(MARKUP_LABELS[m.type] ?? m.type),
     color: cell(m.style.stroke),
     capture: cell(m.capture ? 'Yes' : ''),
