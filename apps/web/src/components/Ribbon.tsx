@@ -2144,6 +2144,13 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
             <Group id="Sign" label={msg('Sign')}>
               <Cmd id="batch.sign" size="large" />
             </Group>
+            <Group id="Automate" label={msg('Automate')}>
+              <Cmd id="batch.sequences" size="large" />
+              <Stack>
+                <Cmd id="batch.script" />
+                <Cmd id="batch.download" />
+              </Stack>
+            </Group>
             <Group id="Output" label={msg('Output')}>
               <Stack>
                 <Cmd id="batch.summary" />

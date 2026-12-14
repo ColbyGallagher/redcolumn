@@ -17001,6 +17001,10 @@ msgid "Auto-Create Fields"
 msgstr "Criar campos automaticamente"
 
 #: apps/web/src/components/Ribbon.tsx
+msgid "Automate"
+msgstr ""
+
+#: apps/web/src/components/Ribbon.tsx
 msgid "Back View"
 msgstr "Vista posterior"
 
