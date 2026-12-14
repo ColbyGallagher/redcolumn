@@ -160,3 +160,23 @@ test('a script that loops for ever is stopped and the field keeps its value', ()
   assert.equal(rt.values.get('Loop'), '7');
   assert.match(rt.notes[0]!.text, /ran too long/);
 });
+
+test('calculations that never settle share one pass of steps, rather than each field getting its own every pass', () => {
+  // Each calculation counts up (so values never settle) after a loop of 15,000 turns (about 100,000
+  // steps, half of one script's allowance). Three fields would otherwise run 3 x 4 passes = 12 times.
+  const counter = 'var i = 0; while (i < 15000) i++; event.value = Number(event.value) + 1;';
+  const rt = new FormRuntime(['A', 'B', 'C'].map((n) => text(n, '0', { calculate: counter })));
+  rt.recalculate();
+  const runs = ['A', 'B', 'C'].map((n) => Number(rt.values.get(n)));
+  // The first pass completes for every field; the shared budget (3 x 200,000) stops it well before 12 runs.
+  assert.ok(runs.every((r) => r >= 1), String(runs));
+  assert.ok(runs.reduce((a, b) => a + b) < 12, String(runs));
+  assert.ok(rt.notes.some((n) => /ran too long/.test(n.text)));
+});
+
+test('a script cannot build a regular expression that repeats a repeat', () => {
+  const rt = new FormRuntime([text('X', '', { calculate: 'event.value = new RegExp("(a+)+$").test("aaaa!") ? "ran" : "no";' })]);
+  rt.recalculate();
+  assert.equal(rt.values.get('X'), '');
+  assert.match(rt.notes[0]!.text, /repeats a repeat/);
+});

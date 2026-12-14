@@ -3,8 +3,8 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { startTestRelay } from './server.ts';
-import { diskBacking, RelayStore } from './store.ts';
+import { DEFAULT_UPLOAD_TIMEOUT_MS, startTestRelay } from './server.ts';
+import { diskBacking, hashKey, MAX_PROPS_BYTES, RelayError, RelayStore } from './store.ts';
 
 const HOST_KEY = 'h'.repeat(40);
 const GUEST_KEY = 'g'.repeat(40);
@@ -206,4 +206,69 @@ test('browsers on another origin may call it (CORS), and preflights name the rel
   } finally {
     await limited.close();
   }
+});
+
+test('a change that waited behind the end of a session is refused, and does not bring the session back on disk', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'relay-'));
+  try {
+    const disk = diskBacking(dir);
+    // Holds the first upload's bytes until released, so the end of the session queues behind it.
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let hold = true;
+    const store = new RelayStore({
+      ...disk,
+      async writeBlob(f, id, bytes) {
+        if (hold) {
+          hold = false;
+          await held;
+        }
+        return disk.writeBlob(f, id, bytes);
+      },
+    });
+    const host = hashKey(HOST_KEY);
+    const folder = await store.createFolder('Ends', host);
+    const first = store.createFile(folder.writeCap, host, 'a.nbsnap', 'application/octet-stream', {}, new Uint8Array([1]));
+    const ended = store.deleteFolder(folder.writeCap, host);
+    const late = store.createFile(folder.writeCap, host, 'b.nbsnap', 'application/octet-stream', {}, new Uint8Array([2, 3]));
+    release();
+    await first;
+    await ended;
+    await assert.rejects(late, (err: unknown) => err instanceof RelayError && err.status === 404);
+    assert.equal(store.totalBytes, 0);
+    const reloaded = new RelayStore(diskBacking(dir));
+    await reloaded.load();
+    assert.equal(reloaded.folderCount, 0);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('properties added one change at a time are held to the same limit as one change', async () => {
+  const { writeCap } = await newFolder();
+  const seat = (await (await upload(writeCap, GUEST_KEY, 'g.nbseat', '{}')).json()) as { id: string };
+  const patch = (properties: Record<string, string>) => fetch(api(`/f/${writeCap}/files/${seat.id}`), { method: 'PATCH', headers: { 'x-relay-key': GUEST_KEY, 'content-type': 'application/json' }, body: JSON.stringify({ properties }) });
+  // Each change is a bit over half the limit on its own: fine alone, too much together.
+  const value = 'x'.repeat(MAX_PROPS_BYTES / 2);
+  assert.equal((await patch({ a: value })).status, 200);
+  assert.equal((await patch({ b: value })).status, 400);
+  // Replacing a value does not grow the set, so it is still allowed.
+  assert.equal((await patch({ a: 'short' })).status, 200);
+});
+
+test('a malformed web address is not found, not a relay failure', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'relay-web-'));
+  await fs.writeFile(path.join(dir, 'index.html'), '<!doctype html>');
+  const served = await startTestRelay({ webDir: dir });
+  try {
+    assert.equal((await fetch(`${served.url}/%E0%A4%A`)).status, 404);
+  } finally {
+    await served.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('the server gives request bodies a time limit (event streams, already received, are not cut by it)', () => {
+  assert.ok(DEFAULT_UPLOAD_TIMEOUT_MS > 0);
+  assert.equal(relay.server.requestTimeout, DEFAULT_UPLOAD_TIMEOUT_MS);
 });

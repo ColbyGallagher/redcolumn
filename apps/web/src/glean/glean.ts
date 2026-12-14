@@ -1,4 +1,5 @@
 import type { GleanPath } from '../../../desktop/src/glean/origin';
+import { safeHref } from '../chat/markdown';
 import { ChatAuthError, ChatBusyError, type ChatEvents, type ChatImage, type ChatModel, type ChatProvider, type ChatReply, type ChatSource, type ChatTurn } from '../chat/provider';
 
 /**
@@ -94,8 +95,10 @@ export function foldResponse(reply: ChatReply, response: WireResponse, events: C
     if (type !== 'CONTENT') continue;
     for (const fragment of fragments) {
       const doc = fragment?.citation?.sourceDocument;
-      if (doc && typeof doc.url === 'string' && doc.url && !reply.sources.some((s) => s.url === doc.url)) {
-        reply.sources.push({ title: typeof doc.title === 'string' && doc.title ? doc.title : doc.url, url: doc.url });
+      // Sources open as links: web addresses only, as for links in the reply (no javascript: or file:).
+      const url = doc && typeof doc.url === 'string' ? safeHref(doc.url) : null;
+      if (url && !reply.sources.some((s) => s.url === url)) {
+        reply.sources.push({ title: typeof doc!.title === 'string' && doc!.title ? doc!.title : url, url });
       }
     }
     if (text) {

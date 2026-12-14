@@ -132,6 +132,12 @@ export function readData(datasets: string): XNode | null {
 }
 
 /**
+ * The most nodes a form makes, counting every instance ever added: an <occur> or a script asking
+ * for millions of instances (or nested repeats multiplying) stops here instead of freezing the page.
+ */
+export const MAX_FORM_NODES = 100_000;
+
+/**
  * The form: the template merged with its data. Built once; scripts change it (values, presence,
  * instances) through its methods.
  */
@@ -139,6 +145,8 @@ export class XfaForm {
   readonly root: FormNode;
   /** Which data values have been taken by a field, so same-named fields take successive ones. */
   private readonly taken = new Set<XNode>();
+  /** Nodes made so far. A form (or its scripts) asking for more than MAX_FORM_NODES gets no more. */
+  private made = 0;
 
   constructor(
     readonly template: XfaTemplate,
@@ -150,6 +158,7 @@ export class XfaForm {
   /** Makes one node (and its children) from a template element, bound to `group`. */
   private instance(tpl: XNode, parent: FormNode | null, group: XNode | null, repeated: boolean): FormNode {
     const tag = tpl.name as NodeTag;
+    this.made++;
     const node: FormNode = { tag, tpl, name: tpl.attrs.name ?? '', parent, children: [], presence: presenceOf(tpl), value: null, data: null, readOnly: ['readOnly', 'protected', 'nonInteractive'].includes(tpl.attrs.access ?? ''), items: itemsOf(tpl) };
     if (tag === 'field' || tag === 'draw') {
       node.data = tag === 'field' ? this.bindField(tpl, group, repeated) : null;
@@ -203,13 +212,13 @@ export class XfaForm {
     }
     if (transparent) {
       const out: FormNode[] = [];
-      for (let i = 0; i < occur.initial; i++) out.push(this.instance(tpl, parent, group, many));
+      for (let i = 0; i < occur.initial && this.made < MAX_FORM_NODES; i++) out.push(this.instance(tpl, parent, group, many));
       return out;
     }
     const limit = occur.max === -1 ? groups.length : Math.min(groups.length, occur.max);
     const count = groups.length ? Math.max(occur.min, limit) : occur.initial;
     const out: FormNode[] = [];
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < count && this.made < MAX_FORM_NODES; i++) {
       const g = groups[i] ?? null;
       if (g) this.taken.add(g);
       out.push(this.instance(tpl, parent, g, many));
@@ -302,7 +311,7 @@ export class XfaForm {
   addInstance(parent: FormNode, tpl: XNode, at?: number): FormNode | null {
     const occur = occurOf(tpl);
     const existing = this.instancesOf(parent, tpl);
-    if (occur.max !== -1 && existing.length >= occur.max) return null;
+    if ((occur.max !== -1 && existing.length >= occur.max) || this.made >= MAX_FORM_NODES) return null;
     const node = this.instance(tpl, parent, null, true);
     let pos: number;
     if (at !== undefined && at < existing.length) pos = parent.children.indexOf(existing[Math.max(0, at)]!);

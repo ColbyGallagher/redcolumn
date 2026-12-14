@@ -197,3 +197,10 @@ test('util.printf: %d, %f, %s, %x, flags, widths and Acrobat\'s separator flag',
   assert.equal(printf('%.2f', [-0.001]), '0.00');
   assert.equal(printf('%.1f', [-2.25]), '-2.3');
 });
+
+test('util.printf refuses text over ten million characters rather than making it', () => {
+  // One width of 20 million, and 3 widths of 4 million (12 million together).
+  assert.throws(() => printf('%20000000d', [1]), /too long/);
+  assert.throws(() => printf('%4000000s%4000000s%4000000s', ['a', 'b', 'c']), /too long/);
+  assert.equal(printf('%5s|%-3d|', ['ab', 7]).length, 'ab'.length + 3 + 1 + 3 + 1);
+});

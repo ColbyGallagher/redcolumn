@@ -6,7 +6,7 @@
  * is left out is listed in `skipped`.
  */
 import { BitReader, rangeContext } from './u3dBits.ts';
-import { readResolutionUpdates, type ClodMesh } from './u3dClod.ts';
+import { MAX_U3D_VALUES, readResolutionUpdates, type ClodMesh } from './u3dClod.ts';
 import { IDENTITY, multiply, transformPositions, type Matrix4, type MeshPart, type MeshScene, type Rgba, type Skipped } from './mesh.ts';
 
 export const U3D_BLOCK = {
@@ -64,7 +64,7 @@ interface ParentLink {
   matrix: Matrix4;
 }
 
-interface U3dNode {
+export interface U3dNode {
   parents: ParentLink[];
   /** The model resource (mesh) a model node shows; null for group, light and view nodes. */
   resource: string | null;
@@ -175,6 +175,7 @@ function readBlock(file: U3dFile, block: U3dBlock): void {
       const diffuseCount = r.u32();
       const specularCount = r.u32();
       const textureCount = r.u32();
+      if (positionCount * 3 > MAX_U3D_VALUES || faceCount * 4 > MAX_U3D_VALUES) throw new Error('U3D mesh is too large');
       const positions: number[] = [];
       for (let i = 0; i < positionCount * 3; i++) positions.push(r.f32());
       for (let i = 0; i < normalCount * 3 + diffuseCount * 4 + specularCount * 4 + textureCount * 4; i++) r.f32();
@@ -259,16 +260,28 @@ function readBlock(file: U3dFile, block: U3dBlock): void {
   }
 }
 
-/** Every placement of a node in the world: one per path up its parents to the root. */
-function worldMatrices(nodes: Map<string, U3dNode>, name: string, depth = 0): Matrix4[] {
+/** The most placements of one node: parents that each have several parents multiply them. */
+export const MAX_U3D_PLACEMENTS = 10_000;
+
+/**
+ * Every placement of a node in the world: one per path up its parents to the root (at most
+ * MAX_U3D_PLACEMENTS). `memo` keeps each node's placements, so shared parents are worked out once.
+ */
+export function worldMatrices(nodes: Map<string, U3dNode>, name: string, memo = new Map<string, Matrix4[]>(), depth = 0): Matrix4[] {
+  const known = memo.get(name);
+  if (known) return known;
   const node = nodes.get(name);
   if (!node || depth > 64) return [IDENTITY];
   if (node.parents.length === 0) return [IDENTITY];
   const out: Matrix4[] = [];
   for (const parent of node.parents) {
-    const above = parent.name === '' || !nodes.has(parent.name) ? [IDENTITY] : worldMatrices(nodes, parent.name, depth + 1);
-    for (const m of above) out.push(multiply(m, parent.matrix));
+    const above = parent.name === '' || !nodes.has(parent.name) ? [IDENTITY] : worldMatrices(nodes, parent.name, memo, depth + 1);
+    for (const m of above) {
+      if (out.length >= MAX_U3D_PLACEMENTS) break;
+      out.push(multiply(m, parent.matrix));
+    }
   }
+  memo.set(name, out);
   return out;
 }
 

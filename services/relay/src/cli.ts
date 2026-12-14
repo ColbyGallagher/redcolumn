@@ -1,10 +1,8 @@
 #!/usr/bin/env -S node --experimental-strip-types
 import fs from 'node:fs';
-import http from 'node:http';
-import https from 'node:https';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { createRelay } from './server.ts';
+import { createRelay, relayServer } from './server.ts';
 import { diskBacking, memoryBacking, RelayStore } from './store.ts';
 
 /**
@@ -20,6 +18,7 @@ import { diskBacking, memoryBacking, RelayStore } from './store.ts';
  *   --origins a,b          [RELAY_ALLOWED_ORIGINS]  web app origins allowed to call it (default: any)
  *   --max-file-mb 200      [RELAY_MAX_FILE_MB]
  *   --max-total-gb 20      [RELAY_MAX_TOTAL_GB]
+ *   --upload-timeout-min 15 [RELAY_UPLOAD_TIMEOUT_MIN]  how long one upload may take to arrive
  */
 
 const { values } = parseArgs({
@@ -34,6 +33,7 @@ const { values } = parseArgs({
     origins: { type: 'string' },
     'max-file-mb': { type: 'string' },
     'max-total-gb': { type: 'string' },
+    'upload-timeout-min': { type: 'string' },
     help: { type: 'boolean' },
   },
 });
@@ -56,6 +56,7 @@ const key = values.key ?? env.RELAY_TLS_KEY;
 const origins = (values.origins ?? env.RELAY_ALLOWED_ORIGINS ?? '*').split(',').map((s) => s.trim()).filter(Boolean);
 const mb = Number(values['max-file-mb'] ?? env.RELAY_MAX_FILE_MB ?? 200);
 const gb = Number(values['max-total-gb'] ?? env.RELAY_MAX_TOTAL_GB ?? 20);
+const uploadMin = values['upload-timeout-min'] ?? env.RELAY_UPLOAD_TIMEOUT_MIN;
 
 if (webDir && !fs.existsSync(path.join(webDir, 'index.html'))) {
   console.error(`No built web app in ${webDir} (run \`pnpm build\` first).`);
@@ -65,9 +66,7 @@ if (webDir && !fs.existsSync(path.join(webDir, 'index.html'))) {
 const store = new RelayStore(memory ? memoryBacking() : diskBacking(dataDir), { maxFileBytes: mb * 1024 * 1024, maxTotalBytes: gb * 1024 * 1024 * 1024 });
 await store.load();
 const relay = createRelay({ store, allowedOrigins: origins, webDir, log: (line) => console.log(`${new Date().toISOString()} ${line}`) });
-const server = cert && key ? https.createServer({ cert: fs.readFileSync(cert), key: fs.readFileSync(key) }, relay) : http.createServer(relay);
-// Event streams stay open; only idle keep-alive sockets time out.
-server.requestTimeout = 0;
+const server = relayServer(relay, { ...(cert && key ? { tls: { cert: fs.readFileSync(cert), key: fs.readFileSync(key) } } : {}), ...(uploadMin ? { uploadTimeoutMs: Number(uploadMin) * 60_000 } : {}) });
 server.listen(port, host, () => {
   const scheme = cert && key ? 'https' : 'http';
   console.log(`redcolumn relay on ${scheme}://${host === '0.0.0.0' ? 'localhost' : host}:${port} (${memory ? 'in memory' : dataDir}, ${store.folderCount} sessions)${webDir ? ', serving the web app' : ''}`);

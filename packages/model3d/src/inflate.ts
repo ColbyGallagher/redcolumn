@@ -25,6 +25,12 @@ function huffman(lengths: ArrayLike<number>): Huffman {
     if (n > maxBits) maxBits = n;
   }
   count[0] = 0;
+  // More codes of a length than there are bit patterns for: the table would decode the wrong symbols.
+  let left = 1;
+  for (let bits = 1; bits <= 15; bits++) {
+    left = left * 2 - count[bits]!;
+    if (left < 0) throw new Error('zlib stream has an over-subscribed code');
+  }
   const next = new Array<number>(16).fill(0);
   let code = 0;
   for (let bits = 1; bits <= 15; bits++) {
@@ -55,13 +61,22 @@ function fixedCodes() {
   return fixed;
 }
 
+/** Above this many bytes a stream is not decompressed (a small stream can expand a thousandfold). */
+export const MAX_INFLATED_BYTES = 256 * 1024 * 1024;
+
 class Output {
   buf = new Uint8Array(1 << 16);
   length = 0;
+  readonly limit: number;
+  constructor(limit: number) {
+    this.limit = limit;
+  }
   ensure(n: number) {
+    if (this.length + n > this.limit) throw new Error('zlib stream is too large');
     if (this.length + n <= this.buf.length) return;
     let size = this.buf.length * 2;
     while (size < this.length + n) size *= 2;
+    size = Math.min(size, Math.max(this.limit, this.length + n));
     const next = new Uint8Array(size);
     next.set(this.buf.subarray(0, this.length));
     this.buf = next;
@@ -70,9 +85,9 @@ class Output {
 
 /**
  * Decompresses the zlib stream starting at `start`. Returns the data and the offset just past the
- * stream (after its Adler-32 checksum), which is checked.
+ * stream (after its Adler-32 checksum), which is checked. Throws when the data would pass `maxOutput` bytes.
  */
-export function inflateZlib(input: Uint8Array, start = 0): { data: Uint8Array; end: number } {
+export function inflateZlib(input: Uint8Array, start = 0, maxOutput = MAX_INFLATED_BYTES): { data: Uint8Array; end: number } {
   if (start + 2 > input.length) throw new Error('zlib stream is cut short');
   const cmf = input[start]!;
   const flg = input[start + 1]!;
@@ -110,7 +125,7 @@ export function inflateZlib(input: Uint8Array, start = 0): { data: Uint8Array; e
     return entry >> 4;
   };
 
-  const out = new Output();
+  const out = new Output(maxOutput);
   let last = false;
   while (!last) {
     last = take(1) === 1;

@@ -15,6 +15,14 @@ test('desktop appCsp matches web appCsp byte-for-byte', () => {
   }
 });
 
+test('a server address cannot widen the policy or add a directive to it', () => {
+  assert.deepEqual(serverConnectSources(['https://*', 'https://a;script-src', "https://x'unsafe-inline'", 'https://$x']), []);
+  const csp = appCsp({ microsoft: false, servers: ['https://*', 'https://evil;script-src'] });
+  assert.ok(!csp.includes('https://*'));
+  assert.ok(!csp.includes('evil'));
+  assert.equal(appCsp({ microsoft: false, servers: ['https://*'] }), webAppCsp({ microsoft: false, servers: ['https://*'] }));
+});
+
 test('serverConnectSources validates and expands https and loopback http origins to ws(s)', () => {
   assert.deepEqual(
     serverConnectSources([

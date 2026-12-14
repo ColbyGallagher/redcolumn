@@ -13,9 +13,9 @@
  * section holds the triangles. The model file names the root occurrences and the unit.
  */
 import { PrcBitReader } from './prcBits.ts';
-import { inflateZlib } from './inflate.ts';
+import { inflateZlib, MAX_INFLATED_BYTES } from './inflate.ts';
 import { evalSchema, readSchemas, type Schemas } from './prcSchema.ts';
-import { readExactGeometry, type Body, type BrepInput, type TopoContext } from './prcBrep.ts';
+import { readExactGeometry, type Body, type BrepInput, type Face as Face3d, type TopoContext } from './prcBrep.ts';
 import { tessellateFace, UnsupportedGeometry } from './prcSurface.ts';
 import { readCompressedTess, rebuildCompressedMesh, triangleStyles, type CompressedTess, type RebuiltMesh } from './prcCompressed.ts';
 import { IDENTITY, multiply, transformPositions, type Matrix4, type MeshPart, type MeshScene, type Rgba, type Skipped } from './mesh.ts';
@@ -105,6 +105,13 @@ export const TRANSFORM = { translate: 0x01, rotate: 0x02, mirror: 0x04, scale: 0
 export const GRAPHICS = { show: 0x0001, sonHeritColor: 0x0008, fatherHeritColor: 0x0010, removed: 0x2000 } as const;
 
 const DEFAULT_COLOR: Rgba = [0.75, 0.75, 0.75, 1];
+
+/** The most numbers a tessellation's coordinate or index array may hold. */
+const MAX_ARRAY = 1 << 25;
+/** The most occurrences placed in the scene: a tree that names the same parts over and over is cut off there. */
+export const MAX_PLACEMENTS = 100_000;
+/** The most coordinates (three per vertex) of placed copies of meshes the scene may hold. */
+const MAX_PLACED_COORDINATES = 1 << 27;
 
 interface Graphics {
   layer: number;
@@ -879,7 +886,7 @@ function vertexColors(r: PrcBitReader, count: number): Rgba | null {
 }
 
 /** How many vertex colours a face stores: three per triangle, one per fan or strip vertex. */
-function faceVertexCount(flags: number, sizes: number[]): number {
+export function faceVertexCount(flags: number, sizes: number[]): number {
   let n = 0;
   let k = 0;
   for (let bit = 1; bit <= 0x8000; bit <<= 1) {
@@ -887,7 +894,8 @@ function faceVertexCount(flags: number, sizes: number[]): number {
     const kind = bit & 0xff ? bit : bit >> FACETESS.textured;
     if (kind === FACETESS.triangle || kind === FACETESS.triangleOneNormal) n += 3 * (sizes[k++] ?? 0);
     else if (kind !== FACETESS.polyface && kind !== FACETESS.polyfaceOneNormal) {
-      const count = sizes[k++] ?? 0;
+      // The count can only name sizes the face has.
+      const count = Math.min(sizes[k++] ?? 0, sizes.length - k);
       for (let i = 0; i < count; i++) n += (sizes[k++] ?? 0) & ~FACETESS.normalSingle;
     }
   }
@@ -918,7 +926,9 @@ function tessFace(c: Ctx): Face {
 function tess3d(c: Ctx): Tess3d {
   const r = c.r;
   r.bit(); // calculated
-  let n = r.uint();
+  // Every double takes at least two bits, every unsigned integer one.
+  let n = r.count(2);
+  if (n > MAX_ARRAY) throw new Error('PRC tessellation is too large');
   const coordinates = new Float64Array(n);
   for (let i = 0; i < n; i++) coordinates[i] = r.double();
   r.bit(); // has faces
@@ -934,7 +944,8 @@ function tess3d(c: Ctx): Tess3d {
   const normalsStored = !mustCalculateNormals && n > 0;
   n = r.uint();
   for (let i = 0; i < n; i++) r.uint(); // wire indices
-  n = r.uint();
+  n = r.count(1);
+  if (n > MAX_ARRAY) throw new Error('PRC tessellation is too large');
   const indices = new Array<number>(n);
   for (let i = 0; i < n; i++) indices[i] = r.uint();
   const faces: Face[] = [];
@@ -960,7 +971,7 @@ function readTessellations(c: Ctx, fs: FileStructure) {
   const r = c.r;
   c.expect(PRC.ASM_FileStructureTessellation);
   base(c);
-  const count = r.uint();
+  const count = r.count(1);
   for (let i = 0; i < count; i++) fs.tessellations.push({ kind: 'unread' });
   for (let i = 0; i < count; i++) {
     const type = r.uint();
@@ -1039,23 +1050,42 @@ function readHeader(bytes: Uint8Array): Header {
   return { structures, modelFile: u32() };
 }
 
-/** A section's bits, or null when its offset is missing or its stream is unreadable. */
-function section(bytes: Uint8Array, offset: number | undefined): Uint8Array | null {
-  if (offset === undefined || offset >= bytes.length) return null;
-  try {
-    return inflateZlib(bytes, offset).data;
-  } catch {
-    return null;
+/**
+ * The file's decompressed sections: each offset is decompressed once, and all of them together
+ * stop at MAX_INFLATED_BYTES (offsets can repeat, and a small stream can expand a thousandfold).
+ */
+class Sections {
+  readonly cache = new Map<number, Uint8Array | null>();
+  left = MAX_INFLATED_BYTES;
+  readonly problems: string[];
+  constructor(problems: string[]) {
+    this.problems = problems;
   }
 }
 
-function readFileStructure(bytes: Uint8Array, id: string, offsets: number[], problems: string[]): FileStructure {
+/** A section's bits, or null when its offset is missing or its stream is unreadable. */
+function section(bytes: Uint8Array, offset: number | undefined, sections: Sections): Uint8Array | null {
+  if (offset === undefined || offset >= bytes.length) return null;
+  const cached = sections.cache.get(offset);
+  if (cached !== undefined) return cached;
+  let data: Uint8Array | null = null;
+  try {
+    data = inflateZlib(bytes, offset, sections.left).data;
+    sections.left -= data.length;
+  } catch (err) {
+    if ((err as Error).message.includes('too large')) sections.problems.push('sections: the decompressed data is too large');
+  }
+  sections.cache.set(offset, data);
+  return data;
+}
+
+function readFileStructure(bytes: Uint8Array, id: string, offsets: number[], problems: string[], sections: Sections): FileStructure {
   // The uncompressed file structure header: "PRC", minimal version, authoring version, ids.
   const head = offsets[0] ?? 0;
   const authoring = head + 11 <= bytes.length ? new DataView(bytes.buffer, bytes.byteOffset).getUint32(head + 7, true) : 8137;
   const fs: FileStructure = { id, authoring, globals: { colors: [], materials: [], styles: [], coordinateSystems: [] }, parts: [], occurrences: [], tessellations: [], contexts: [] };
   let schemas: Schemas = new Map();
-  const globals = section(bytes, offsets[1]);
+  const globals = section(bytes, offsets[1], sections);
   if (globals) {
     const r = new PrcBitReader(globals);
     try {
@@ -1065,7 +1095,7 @@ function readFileStructure(bytes: Uint8Array, id: string, offsets: number[], pro
       problems.push(`globals: ${(err as Error).message}`);
     }
   }
-  const tree = section(bytes, offsets[2]);
+  const tree = section(bytes, offsets[2], sections);
   if (tree) {
     try {
       readTree(new Ctx(new PrcBitReader(tree), schemas, authoring), fs);
@@ -1073,7 +1103,7 @@ function readFileStructure(bytes: Uint8Array, id: string, offsets: number[], pro
       problems.push(`tree: ${(err as Error).message}`);
     }
   }
-  const tessellation = section(bytes, offsets[3]);
+  const tessellation = section(bytes, offsets[3], sections);
   if (tessellation) {
     try {
       readTessellations(new Ctx(new PrcBitReader(tessellation), schemas, authoring), fs);
@@ -1081,7 +1111,7 @@ function readFileStructure(bytes: Uint8Array, id: string, offsets: number[], pro
       problems.push(`tessellation: ${(err as Error).message}`);
     }
   }
-  const geometry = section(bytes, offsets[4]);
+  const geometry = section(bytes, offsets[4], sections);
   if (geometry) {
     const c = new Ctx(new PrcBitReader(geometry), schemas, authoring);
     const input: BrepInput = { r: c.r, attributes: () => attributes(c), name: () => name(c), end: (t) => c.end(t), transformation3d: () => transformation3d(c.r) };
@@ -1168,7 +1198,8 @@ export function faceTriangles(tess: Tess3d, inherited: number): { byStyle: Map<n
       const tex = texture(bit);
       if (kind === FACETESS.triangle || kind === FACETESS.triangleOneNormal) {
         const count = face.sizes[k++] ?? 0;
-        for (let t = 0; t < count; t++, entity++) {
+        // Past the end of the indices every triangle would be dropped: stop there.
+        for (let t = 0; t < count && p < idx.length; t++, entity++) {
           let a: number, b: number, c: number;
           if (kind === FACETESS.triangle) {
             a = vertex(normal, tex);
@@ -1184,12 +1215,12 @@ export function faceTriangles(tess: Tess3d, inherited: number): { byStyle: Map<n
         }
         continue;
       }
-      const count = face.sizes[k++] ?? 0;
+      const count = Math.min(face.sizes[k++] ?? 0, face.sizes.length - k);
       const oneNormal = kind === FACETESS.fanOneNormal || kind === FACETESS.stripOneNormal;
       const isFan = kind === FACETESS.fan || kind === FACETESS.fanOneNormal;
       for (let s = 0; s < count; s++, entity++) {
         const size = face.sizes[k++] ?? 0;
-        const n = size & ~FACETESS.normalSingle;
+        const n = Math.min(size & ~FACETESS.normalSingle, Math.max(0, idx.length - p));
         const single = oneNormal && (size & FACETESS.normalSingle) !== 0;
         if (single) p += normal;
         const points: number[] = [];
@@ -1245,17 +1276,19 @@ const hidden = (g: Graphics) => !(g.behaviour & GRAPHICS.show) || (g.behaviour &
 export function readPrcStructures(bytes: Uint8Array) {
   const header = readHeader(bytes);
   const problems: string[] = [];
-  return { structures: header.structures.map((s) => readFileStructure(bytes, s.id, s.offsets, problems)), problems };
+  const sections = new Sections(problems);
+  return { structures: header.structures.map((s) => readFileStructure(bytes, s.id, s.offsets, problems, sections)), problems };
 }
 
 export function parsePrc(bytes: Uint8Array): MeshScene & { problems: string[] } {
   if (!isPrc(bytes)) throw new Error('Not a PRC file');
   const header = readHeader(bytes);
   const problems: string[] = [];
-  const structures = header.structures.map((s) => readFileStructure(bytes, s.id, s.offsets, problems));
+  const sections = new Sections(problems);
+  const structures = header.structures.map((s) => readFileStructure(bytes, s.id, s.offsets, problems, sections));
   const byId = new Map(structures.map((s) => [s.id, s]));
   let model: ModelFile = { unitInMm: null, roots: [] };
-  const modelData = section(bytes, header.modelFile);
+  const modelData = section(bytes, header.modelFile, sections);
   if (modelData) {
     try {
       model = readModelFile(modelData);
@@ -1288,6 +1321,24 @@ export function parsePrc(bytes: Uint8Array): MeshScene & { problems: string[] } 
 
   /** A body of exact geometry, tessellated face by face. Faces that cannot be drawn are counted. */
   const exactMeshes = new Map<Body, { positions: Float32Array; indices: Uint32Array; failed: number } | null>();
+  // A face is tessellated once however many shells name it (a file can name one costly face many times).
+  const faceMeshes = new Map<Face3d, { reversed: ReturnType<typeof tessellateFace> | Error | null; forward: ReturnType<typeof tessellateFace> | Error | null }>();
+  const faceMesh = (face: Face3d, reversed: boolean) => {
+    let entry = faceMeshes.get(face);
+    if (!entry) faceMeshes.set(face, (entry = { reversed: null, forward: null }));
+    const key = reversed ? 'reversed' : 'forward';
+    let mesh = entry[key];
+    if (!mesh) {
+      try {
+        mesh = tessellateFace(face, reversed);
+      } catch (err) {
+        mesh = err as Error;
+      }
+      entry[key] = mesh;
+    }
+    if (mesh instanceof Error) throw mesh;
+    return mesh;
+  };
   const drawExact = (fs: FileStructure, item: Item, placed: Matrix4, style: Inherited, label: string, out: MeshPart[]) => {
     const body = fs.contexts[item.exact!.context]?.bodies[item.exact!.body];
     if (!body || body.kind !== 'brep') {
@@ -1302,7 +1353,7 @@ export function parsePrc(bytes: Uint8Array): MeshScene & { problems: string[] } 
       for (const shell of body.shells) {
         for (const { face, orientation } of shell.faces) {
           try {
-            const mesh = tessellateFace(face, orientation === 0);
+            const mesh = faceMesh(face, orientation === 0);
             const base = positions.length / 3;
             positions.push(...mesh.positions);
             for (const i of mesh.triangles) indices.push(base + i);
@@ -1320,6 +1371,7 @@ export function parsePrc(bytes: Uint8Array): MeshScene & { problems: string[] } 
       counts.exact++;
       return;
     }
+    if (!room(mesh.positions.length)) return;
     out.push({ name: item.name || label, positions: transformPositions(mesh.positions, placed), indices: mesh.indices, color: styleColor(fs.globals, style.style) });
   };
 
@@ -1353,6 +1405,7 @@ export function parsePrc(bytes: Uint8Array): MeshScene & { problems: string[] } 
         counts.compressed++;
         return;
       }
+      if (!room(mesh.positions.length)) return;
       const positions = transformPositions(Float32Array.from(mesh.positions), placed);
       const byStyle = new Map<number, number[]>();
       triangleStyles(tess.data).forEach((v, t) => {
@@ -1369,6 +1422,7 @@ export function parsePrc(bytes: Uint8Array): MeshScene & { problems: string[] } 
       counts.unreadable++;
       return;
     }
+    if (!room(tess.coordinates.length)) return;
     const { byStyle, byColor, unreadFaces } = faceTriangles(tess, style.style);
     if (unreadFaces) counts.unreadable++;
     const positions = transformPositions(Float32Array.from(tess.coordinates), placed);
@@ -1381,9 +1435,25 @@ export function parsePrc(bytes: Uint8Array): MeshScene & { problems: string[] } 
     for (const { color, triangles } of byColor.values()) out.push({ name, positions, indices: Uint32Array.from(triangles), color });
   };
 
+  let placements = 0;
+  let placedCoordinates = 0;
+  /** Whether a copy of `n` more coordinates fits in the scene. */
+  const room = (n: number) => {
+    if (placedCoordinates + n > MAX_PLACED_COORDINATES) {
+      if (placedCoordinates <= MAX_PLACED_COORDINATES) problems.push('scene: too many placed vertices; the rest are not drawn');
+      placedCoordinates = MAX_PLACED_COORDINATES + 1;
+      return false;
+    }
+    placedCoordinates += n;
+    return true;
+  };
   const drawOccurrence = (fs: FileStructure, index: number, matrix: Matrix4, from: Inherited, depth: number, out: MeshPart[]) => {
     const o = fs.occurrences[index];
     if (!o || depth > 64) return;
+    if (++placements > MAX_PLACEMENTS) {
+      if (placements === MAX_PLACEMENTS + 1) problems.push('tree: too many placed occurrences; the rest are not drawn');
+      return;
+    }
     if (isHidden(o.graphics)) return;
     const placed = o.location ? multiply(matrix, o.location) : matrix;
     const style = inherit(from, o.graphics);
@@ -1444,6 +1514,8 @@ export function parsePrc(bytes: Uint8Array): MeshScene & { problems: string[] } 
   if (!parts.length && counts.hidden > 0) {
     // Everything hidden: some writers leave the "show" bit clear throughout; show it all rather than nothing.
     respectVisibility = false;
+    placements = 0;
+    placedCoordinates = 0;
     counts = { exact: 0, exactFaces: 0, compressed: 0, wires: 0, unreadable: 0, hidden: 0 };
     exactMeshes.clear();
     parts.push(...draw());

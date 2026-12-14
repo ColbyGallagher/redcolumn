@@ -98,3 +98,64 @@ test('syntax errors and unsupported syntax are reported, not run', () => {
   assert.throws(() => parseScript('class A {}'), /not supported/);
   assert.throws(() => parseScript('"open'), /not closed/);
 });
+
+test("a run started by a host function shares the outer run's steps, so a loop around it still stops", () => {
+  const globals = new Map<string, unknown>();
+  let calls = 0;
+  const sb = new Sandbox(globals, { maxSteps: 10_000 });
+  globals.set(
+    'again',
+    new HostFunction('again', () => {
+      // Ends the test rather than hanging it when the steps are not shared: 10,000 steps cannot make this many calls.
+      if (++calls > 50_000) throw new Error('runaway');
+      return sb.run('1 + 1');
+    }),
+  );
+  assert.throws(() => sb.run('while (true) again()'), /ran too long/);
+  assert.ok(calls < 10_000);
+  // Each run still has its own result: the inner one's (2), then the outer one's.
+  assert.equal(sb.run('var inner = again(); inner * 10'), 20);
+});
+
+test('a run started by a host function counts as a call, so scripts that start each other stop', () => {
+  const globals = new Map<string, unknown>();
+  let calls = 0;
+  const sb = new Sandbox(globals, { maxSteps: 1_000_000 });
+  globals.set(
+    'recurse',
+    new HostFunction('recurse', () => {
+      if (++calls > 5_000) throw new Error('runaway');
+      return sb.run('recurse()');
+    }),
+  );
+  assert.throws(() => sb.run('recurse()'), /too deeply/);
+});
+
+test('strings and lists cannot grow past their caps, however they are built', () => {
+  // 10,000 x 10,000 characters, and 10,000 doubled 12 times: both past 10 million.
+  assert.throws(() => run('var s = "x".repeat(10000).repeat(10000)'), /string too long/);
+  assert.throws(() => run('var s = "x".repeat(10000); for (var i = 0; i < 12; i++) s = s + s'), /string too long/);
+  // 2^20 items by doubling: past the 100,000 a list may hold.
+  assert.throws(() => run('var a = [1]; for (var i = 0; i < 20; i++) a = a.concat(a)'), /list too long/);
+  assert.throws(() => run('var a = [1]; for (var i = 0; i < 20; i++) a.push.apply(a, a)'), /list too long/);
+  // A list holding the last one twice, 18 levels deep, has 2^18 items to read as text.
+  const String = new HostFunction('String', (a, _self, sb) => sb.toStr(a[0]));
+  assert.throws(() => run('var a = [1]; for (var i = 0; i < 18; i++) a = [a, a]; out(String(a).length)', { String }), /list too long/);
+  // A list that holds itself reads as empty there, as in JavaScript.
+  assert.deepEqual(run('var a = [1, 2]; a.push(a); out(a.join("-"))').out, ['1-2-']);
+});
+
+test('work on long strings counts as steps', () => {
+  // 200 searches of a 100,000-character string: 100 steps of work each (20,000), past 10,000.
+  assert.throws(() => run('var s = "x".repeat(10000).repeat(10); for (var i = 0; i < 200; i++) s.indexOf("y")', {}, 10_000), /ran too long/);
+  // The same loop over a short string fits (a dozen steps a turn).
+  assert.doesNotThrow(() => run('var s = "x"; for (var i = 0; i < 200; i++) s.indexOf("y")', {}, 10_000));
+});
+
+test('regular expressions that repeat a repeat are refused before they can freeze the page', () => {
+  for (const src of ['/(a+)+$/.test("aaaa!")', 'var r = /(x*)*y/', 'var r = /^(\\w+\\s?)*$/', 'var r = /((ab)*c)+/', 'var r = /(\\d+){2,}/', '"aaa".match("(a+)+b")', '"aaa".search("(a|b+)*x")']) {
+    assert.throws(() => run(src), /repeats a repeat/, src);
+  }
+  // Ordinary patterns, including a fixed-size group repeated and an optional group, still run.
+  assert.deepEqual(run('out(/^\\d{1,3}(,\\d{3})*$/.test("1,234,567"), /^(\\d+)?\\.\\d+$/.test("3.25"), /^[+*]+$/.test("*+"), /(a)\\1+/.test("aaa"))').out, [true, true, true, true]);
+});
