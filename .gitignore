@@ -25,3 +25,5 @@ media/tool-gifs/
 *.stb
 !apps/web/test/fixtures/cad/**
 .client-data.local
+e2e/bench/out/
+apps/web/dist-bench/
