@@ -19,6 +19,8 @@ export interface PageImageOptions {
   drawMarkups?: (ctx: OffscreenCanvasRenderingContext2D, pageIndex: number, zoom: number) => void;
   /** Called after each page, for progress. */
   onPage?: (done: number, total: number) => void;
+  /** Stops before the next page (rejecting with an AbortError) once aborted. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -31,6 +33,7 @@ export async function renderPageImages(doc: PdfDocument, pages: readonly number[
   const tiffOptions = { compression: options.tiff?.compression ?? 'lzw', colour: colour === 'grey' || colour === 'mono' ? colour : 'colour', dpi: options.dpi } as const;
   const multi = options.format === 'tiff' && options.tiff?.multiPage ? new TiffBuilder(tiffOptions) : null;
   for (const [n, pageIndex] of pages.entries()) {
+    if (options.signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
     const size = doc.pages[pageIndex];
     if (!size) continue;
     let scale = options.dpi / 72;

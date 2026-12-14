@@ -36,6 +36,7 @@
     "branches:prune": "node scripts/branches-prune.mjs",
     "desktop:smoke": "node scripts/desktop-smoke.mjs",
     "bench:compare": "node scripts/bench-compare.mjs",
+    "bench:ui": "node e2e/bench/ui-bench.mjs",
     "release": "node scripts/release.mjs",
     "cad:corpus": "node --experimental-transform-types --no-warnings --import ./apps/web/test/resolve-ts.mjs scripts/cad-corpus.mjs",
     "bench:render": "node --experimental-transform-types --no-warnings --import ./apps/web/test/resolve-ts.mjs scripts/render-bench.mjs",

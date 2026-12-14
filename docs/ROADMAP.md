@@ -12,7 +12,7 @@ two), **M** (about a week), **L** (several weeks).
 | Security hardening | Plain account of cloud access, a Content Security Policy, shorter-lived tokens, tighter sharing, and a local folder option in the Electron version: [SECURITY-HARDENING.md](SECURITY-HARDENING.md) | M–L |
 | Customisable toolbars | Show, hide and arrange toolbar groups per profile | M |
 | Docking panels | Panels that dock left, right or bottom, float, and group in tabs | L |
-| Background jobs | Run every long operation (OCR, batch, compare) through `apps/web/src/jobs/jobs.ts` with progress and Cancel | M |
+| Background jobs | Done: OCR, compare, overlay, Bulk commands, sequences, document processing, page images and Symbol Search run through `apps/web/src/jobs/jobQueue.ts` with progress, time left, a queue and Cancel. Next: Symbol Search matching and the pdf-lib rewrites (flatten, page labels) still run on the main thread, page by page or file by file | M |
 
 ## Later
 

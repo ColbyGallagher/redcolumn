@@ -6,6 +6,7 @@ import { detectLinks, detectSheets, type PageText, type SheetInfo } from '@nb/sh
 import { findMarksOnPage, inked, marksToLinks, mayHoldMarks, type MarkHit, type TaughtMark } from './marks';
 import { hasLinks } from '../review/facets';
 import { searchIndex } from '../search/index/client';
+import { SharedReads } from './sharedRead';
 
 export interface IndexProgress {
   phase: 'annotations' | 'text' | 'links' | 'marks' | 'stitch';
@@ -69,21 +70,31 @@ export async function loadPageTexts(bytes: () => Promise<ArrayBuffer>, store: Ma
   return textCache.get(store.key) ?? pageTexts(await bytes(), store, onProgress, signal);
 }
 
+/**
+ * Text being read now, by file hash: a second job asking for the same document's text (a search
+ * while the document is still being indexed after opening it) waits for that read instead of
+ * reading every page again beside it.
+ */
+const reading = new SharedReads<PageText[], IndexProgress>();
+
 async function pageTexts(bytes: ArrayBuffer, store: MarkupDocument, onProgress: (p: IndexProgress) => void, signal?: AbortSignal): Promise<PageText[]> {
   const cached = textCache.get(store.key);
   if (cached) return cached;
-  const generation = generations.get(store.key) ?? 0;
-  return withBackgroundDoc(bytes, async (doc) => {
-    const pages: PageText[] = [];
-    for (let i = 0; i < doc.pages.length; i++) {
-      signal?.throwIfAborted();
-      const size = doc.pages[i]!;
-      pages.push({ width: size.width, height: size.height, words: await doc.text(i) });
-      onProgress({ phase: 'text', done: i + 1, total: doc.pages.length });
-    }
-    if ((generations.get(store.key) ?? 0) === generation) textCache.set(store.key, pages);
-    return pages;
-  });
+  const key = store.key;
+  const generation = generations.get(key) ?? 0;
+  const read = (stop: AbortSignal, report: (p: IndexProgress) => void) =>
+    withBackgroundDoc(bytes, async (doc) => {
+      const pages: PageText[] = [];
+      for (let i = 0; i < doc.pages.length; i++) {
+        stop.throwIfAborted();
+        const size = doc.pages[i]!;
+        pages.push({ width: size.width, height: size.height, words: await doc.text(i) });
+        report({ phase: 'text', done: i + 1, total: doc.pages.length });
+      }
+      if ((generations.get(key) ?? 0) === generation) textCache.set(key, pages);
+      return pages;
+    });
+  return reading.run(key, generation, read, onProgress, signal);
 }
 
 /** What the Search panel reads from a document that is not open: its text, properties and annotation text. */

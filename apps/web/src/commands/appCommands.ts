@@ -203,7 +203,11 @@ export interface CommandActions {
   security: () => void;
   archivePdfA: () => void;
   autoFields: () => void;
+  /** Tools › Convert XFA Form to Pages: a dynamic XFA form laid out as ordinary pages and fields. */
+  xfaToPages: () => void;
   batch: (kind: BatchKind) => void;
+  /** Bulk › Sequences: Bulk commands chained, saved and run on many files. */
+  sequences: () => void;
   slipSheet: () => void;
   /** What is still open on each sheet, and the revision each comment was raised on. */
   closeOut: () => void;
@@ -652,6 +656,7 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('document.revisions', 'Document', msg('Revisions…'), a.revisions, doc),
     cmd('document.closeOut', 'Document', msg('Close-out…'), a.closeOut, doc),
     ...BATCH_KINDS.map((k) => cmd(`batch.${k}`, 'Bulk', `${batchLabel(k)}…`, () => a.batch(k), s.libraryCount > 0)),
+    cmd('batch.sequences', 'Bulk', msg('Sequences…'), a.sequences, s.libraryCount > 0),
     cmd('document.security', 'Document', msg('Security…'), a.security, doc && s.canSaveCopy),
     cmd('document.pdfa', 'Document', msg('Archive as PDF/A…'), a.archivePdfA, doc && s.canSaveCopy),
     cmd('document.compare', 'Document', msg('Compare Documents…'), a.compare, true),
@@ -693,6 +698,7 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('tools.formField', 'Tools', msg('Form Field'), () => a.setTool('formField'), s.pagesEditable, s.tool === 'formField'),
     cmd('tools.forms', 'Tools', msg('Forms Panel'), () => a.showPanel('forms'), doc),
     cmd('tools.autoFields', 'Tools', msg('Auto-Create Fields…'), a.autoFields, s.pagesEditable && s.editable),
+    cmd('tools.xfaToPages', 'Tools', msg('Convert XFA Form to Pages'), a.xfaToPages, s.pagesEditable && s.editable),
     cmd('edit.eraseContent', 'Edit', msg('Erase Content'), () => a.setTool('eraseContent'), s.pagesEditable && s.editable, s.tool === 'eraseContent'),
     cmd('edit.cutContent', 'Edit', msg('Cut Content'), () => a.setTool('cutContent'), s.pagesEditable && s.editable && s.canSaveCopy, s.tool === 'cutContent'),
     cmd('edit.editText', 'Edit', msg('Edit Text'), () => a.setTool('editText'), s.pagesEditable && s.editable, s.tool === 'editText'),

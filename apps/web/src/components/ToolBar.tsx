@@ -202,6 +202,8 @@ export const MEASURE_GROUPS: ToolGroup[] = [
 
 export const MARKUP_TOOLS: ToolEntry[] = MARKUP_GROUPS.flatMap((g) => g.tools);
 export const MEASURE_TOOLS: ToolEntry[] = MEASURE_GROUPS.flatMap((g) => g.tools);
+/** Every markup and measure tool once (Pick Line is in both toolbars). */
+export const ALL_TOOLS: ToolEntry[] = [...MARKUP_TOOLS, ...MEASURE_TOOLS].filter((e, i, all) => all.findIndex((x) => x.tool === e.tool) === i);
 
 const TOOL_HINTS = lazy((): Partial<Record<Tool, string>> => ({
   polyline: msg('click points; double-click or Enter to finish'),
