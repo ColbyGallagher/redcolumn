@@ -19,7 +19,19 @@ export interface CspOptions {
   timestampServers?: readonly string[];
   /** Relays for Live Sessions on another origin (VITE_RELAY_URLS): https, or http on this computer. */
   relays?: readonly string[];
+  /**
+   * Chat services the browser build calls itself with a key kept in the tab (src/chat/providers/):
+   * https, or http on this computer. The build passes CHAT_DEFAULT_HOSTS plus VITE_CHAT_HOSTS.
+   */
+  chatHosts?: readonly string[];
 }
+
+/**
+ * The chat services a browser build reaches by default: Claude, ChatGPT, OpenRouter, and Ollama
+ * and LM Studio on their usual ports on this computer. The desktop app calls them from its main
+ * process instead, so its policy needs none of these.
+ */
+export const CHAT_DEFAULT_HOSTS = ['https://api.anthropic.com', 'https://api.openai.com', 'https://openrouter.ai', 'http://localhost:11434', 'http://127.0.0.1:11434', 'http://localhost:1234', 'http://127.0.0.1:1234'];
 
 /** The origins of the configured relays, for `connect-src` (validated as review servers are, without ws:). */
 export function relayConnectSources(relays?: readonly string[]): string[] {
@@ -105,7 +117,7 @@ function join(directives: [string, string[]][]): string {
 }
 
 /** The policy for the app itself (index.html). */
-export function appCsp({ microsoft, dropbox = false, servers, timestampServers, relays }: CspOptions): string {
+export function appCsp({ microsoft, dropbox = false, servers, timestampServers, relays, chatHosts }: CspOptions): string {
   const serverSources = serverConnectSources(servers);
   return join([
     ['default-src', ["'self'"]],
@@ -113,7 +125,7 @@ export function appCsp({ microsoft, dropbox = false, servers, timestampServers, 
     ['script-src', ["'self'", "'wasm-unsafe-eval'"]],
     // Tesseract starts its worker from a blob: URL it makes itself.
     ['worker-src', ["'self'", 'blob:']],
-    ['connect-src', ["'self'", ...LIBRARY_CONNECT, ...(microsoft ? MICROSOFT_CONNECT : []), ...(dropbox ? DROPBOX_CONNECT : []), ...serverSources, ...timestampConnectSources(timestampServers), ...relayConnectSources(relays)]],
+    ['connect-src', ["'self'", ...LIBRARY_CONNECT, ...(microsoft ? MICROSOFT_CONNECT : []), ...(dropbox ? DROPBOX_CONNECT : []), ...serverSources, ...timestampConnectSources(timestampServers), ...relayConnectSources(relays), ...relayConnectSources(chatHosts)]],
     ['frame-src', ["'none'"]],
     ['img-src', ["'self'", 'blob:', 'data:']],
     ['style-src', ["'self'"]],

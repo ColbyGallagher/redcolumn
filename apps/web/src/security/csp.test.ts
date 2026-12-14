@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { appCsp, helpCsp, redirectCsp, relayConnectSources, securityHeaders, timestampConnectSources } from './csp';
+import { appCsp, CHAT_DEFAULT_HOSTS, helpCsp, redirectCsp, relayConnectSources, securityHeaders, timestampConnectSources } from './csp';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const directives = (csp: string) => new Map(csp.split(/;\s*/).map((d) => [d.split(' ')[0]!, d.split(' ').slice(1)]));
@@ -79,4 +79,11 @@ test('relays on another origin are added to connect-src: https, or http on this 
   assert.ok(connect.includes('https://relay.example'));
   assert.ok(!connect.includes('wss://relay.example'), 'the relay is reached over https only');
   assert.equal(appCsp({ microsoft: false, relays: [] }), appCsp({ microsoft: false }));
+});
+
+test('chat hosts the build passes are added to connect-src: https, or http on this computer only', () => {
+  const connect = directives(appCsp({ microsoft: false, chatHosts: [...CHAT_DEFAULT_HOSTS, 'https://llm.example/v1', 'http://llm.example'] })).get('connect-src')!;
+  assert.deepEqual(connect.slice(2), [...CHAT_DEFAULT_HOSTS, 'https://llm.example']);
+  // Without chat hosts the policy is as before.
+  assert.equal(appCsp({ microsoft: false, chatHosts: [] }), appCsp({ microsoft: false }));
 });

@@ -6,7 +6,7 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA, type ManifestOptions } from 'vite-plugin-pwa';
 import { buildManifest } from './src/offline/manifest.ts';
-import { appCsp, redirectCsp } from './src/security/csp.ts';
+import { appCsp, CHAT_DEFAULT_HOSTS, redirectCsp } from './src/security/csp.ts';
 import { compileCatalog, parsePo } from '../../packages/i18n/src/po.ts';
 
 const require = createRequire(import.meta.url);
@@ -126,7 +126,7 @@ function poCatalogs(): Plugin {
  * build: the dev server needs inline scripts for hot reload. See src/security/csp.ts.
  */
 function securityMeta(): Plugin {
-  let options: { microsoft: boolean; dropbox: boolean; timestampServers: string[]; relays: string[] } = { microsoft: false, dropbox: false, timestampServers: [], relays: [] };
+  let options: { microsoft: boolean; dropbox: boolean; timestampServers: string[]; relays: string[]; chatHosts: string[] } = { microsoft: false, dropbox: false, timestampServers: [], relays: [], chatHosts: [] };
   return {
     name: 'security-meta',
     apply: 'build',
@@ -134,8 +134,10 @@ function securityMeta(): Plugin {
       // VITE_TSA_URLS: time stamp servers (https, allowing browsers) the browser build may use (src/documents/browserTsa.ts).
       // VITE_DROPBOX_APP_KEY: Projects in Dropbox (src/studio/drive/dropbox.ts).
       // VITE_RELAY_URLS: relays for Live Sessions on another origin (src/studio/drive/relay.ts); a relay serving the app is 'self'.
+      // VITE_CHAT_HOSTS: more chat servers the Chat panel may call from the page (an OpenAI-compatible server); "none" allows none, not even the defaults.
       const list = (v: unknown) => String(v ?? '').split(/[\s,]+/).filter(Boolean);
-      options = { microsoft: !!config.env.VITE_MICROSOFT_CLIENT_ID, dropbox: !!config.env.VITE_DROPBOX_APP_KEY, timestampServers: list(config.env.VITE_TSA_URLS), relays: list(config.env.VITE_RELAY_URLS) };
+      const chatHosts = config.env.VITE_CHAT_HOSTS === 'none' ? [] : [...CHAT_DEFAULT_HOSTS, ...list(config.env.VITE_CHAT_HOSTS)];
+      options = { microsoft: !!config.env.VITE_MICROSOFT_CLIENT_ID, dropbox: !!config.env.VITE_DROPBOX_APP_KEY, timestampServers: list(config.env.VITE_TSA_URLS), relays: list(config.env.VITE_RELAY_URLS), chatHosts };
     },
     transformIndexHtml(html, ctx) {
       const csp = /(msal|dropbox)-redirect\.html$/.test(ctx.filename) ? redirectCsp() : appCsp(options);
