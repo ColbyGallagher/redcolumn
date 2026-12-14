@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decodePDFRawStream, PDFDocument, PDFName, PDFRawStream, PDFRef } from 'pdf-lib';
-import { RenderCopyBuilder } from './renderCopy.ts';
+import { deflateSync } from 'node:zlib';
+import { InflateLimitError, setPdfDecodeLimit } from '@nb/markup/inflate';
+import { decode, RenderCopyBuilder } from './renderCopy.ts';
 
 const enc = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0));
 
@@ -73,4 +75,19 @@ test('nothing worth changing gives no copy', async () => {
   doc.addPage([200, 200]).drawText('Hello');
   const b = await RenderCopyBuilder.load(await doc.save());
   assert.equal((await b.build(null)).bytes, null);
+});
+
+test('a stream that unpacks past the decode limit is refused, by the native inflate and by pdf-lib alike', async () => {
+  const doc = await PDFDocument.create();
+  // 4 MB of zeros packs to about 4 KB.
+  const bomb = deflateSync(new Uint8Array(4 << 20));
+  const before = setPdfDecodeLimit(1 << 20);
+  try {
+    await assert.rejects(decode(PDFRawStream.of(doc.context.obj({ Filter: 'FlateDecode' }), bomb)), InflateLimitError);
+    // With DecodeParms the stream goes to pdf-lib, which is held to the same limit.
+    await assert.rejects(decode(PDFRawStream.of(doc.context.obj({ Filter: 'FlateDecode', DecodeParms: { Predictor: 1 } }), bomb)), InflateLimitError);
+  } finally {
+    setPdfDecodeLimit(before);
+  }
+  assert.equal((await decode(PDFRawStream.of(doc.context.obj({ Filter: 'FlateDecode' }), bomb))).length, 4 << 20);
 });

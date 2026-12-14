@@ -1,3 +1,4 @@
+import { InflateLimitError, inflateBounded } from '@nb/markup/inflate';
 import type { SheetState } from './xlsx';
 
 /**
@@ -58,6 +59,10 @@ export const READ_LIMITS: ReadLimits = {
 export class XlsxReadError extends Error {}
 
 const TOO_BIG = 'That workbook is too large to import.';
+/** More parts than this and a workbook is refused before anything is unpacked (real ones have tens to hundreds). */
+export const MAX_PARTS = 10_000;
+/** Deflate cannot expand more than 1032 times; a part claiming more is not a real one. */
+const MAX_DEFLATE_RATIO = 1032;
 const NOT_XLSX = 'That file is not an Excel workbook (.xlsx).';
 
 export interface ZipEntry {
@@ -86,7 +91,7 @@ export function zipEntries(zip: Uint8Array): Map<string, ZipEntry> {
   const count = view.getUint16(eocd + 10, true);
   let p = view.getUint32(eocd + 16, true);
   // Zip64 is for archives past 4 GB or 65,535 entries: far beyond the size cap.
-  if (count === 0xffff || p === 0xffffffff) throw new XlsxReadError(TOO_BIG);
+  if (count === 0xffff || p === 0xffffffff || count > MAX_PARTS) throw new XlsxReadError(TOO_BIG);
   const out = new Map<string, ZipEntry>();
   const dec = new TextDecoder();
   for (let n = 0; n < count; n++) {
@@ -96,35 +101,6 @@ export function zipEntries(zip: Uint8Array): Map<string, ZipEntry> {
     if (view.getUint16(p + 8, true) & 1) throw new XlsxReadError('That workbook is password-protected. Save it without a password to open.');
     out.set(name, { method: view.getUint16(p + 10, true), flags: view.getUint16(p + 8, true), crc: view.getUint32(p + 16, true), packed: view.getUint32(p + 20, true), size: view.getUint32(p + 24, true), local: view.getUint32(p + 42, true) });
     p += 46 + nameLen + view.getUint16(p + 30, true) + view.getUint16(p + 32, true);
-  }
-  return out;
-}
-
-/** Inflates raw deflate data, stopping once it passes `limit` bytes: the size a zip declares is not to be trusted. */
-async function inflateRaw(data: Uint8Array, limit: number): Promise<Uint8Array> {
-  const reader = new Blob([data as BlobPart]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.length;
-      if (total > limit) {
-        void reader.cancel().catch(() => undefined);
-        throw new XlsxReadError(TOO_BIG);
-      }
-      chunks.push(value);
-    }
-  } catch (err) {
-    if (err instanceof XlsxReadError) throw err;
-    throw new XlsxReadError(NOT_XLSX);
-  }
-  const out = new Uint8Array(total);
-  let p = 0;
-  for (const c of chunks) {
-    out.set(c, p);
-    p += c.length;
   }
   return out;
 }
@@ -157,8 +133,14 @@ class Parts {
     if (e.method === 0) {
       if (raw.length > limit) throw new XlsxReadError(TOO_BIG);
       data = raw;
-    } else if (e.method === 8) data = await inflateRaw(raw, limit);
-    else throw new XlsxReadError(NOT_XLSX);
+    } else if (e.method === 8) {
+      // The declared size must be one Deflate can reach, and unpacking stops past it (or past the limit).
+      if (e.size > e.packed * MAX_DEFLATE_RATIO) throw new XlsxReadError(NOT_XLSX);
+      data = await inflateBounded(raw, { format: 'deflate-raw', limit: Math.min(limit, e.size) }).catch((err: unknown) => {
+        throw new XlsxReadError(err instanceof InflateLimitError ? TOO_BIG : NOT_XLSX);
+      });
+      if (data.length !== e.size) throw new XlsxReadError(NOT_XLSX);
+    } else throw new XlsxReadError(NOT_XLSX);
     this.total += data.length;
     return new TextDecoder().decode(data);
   }
