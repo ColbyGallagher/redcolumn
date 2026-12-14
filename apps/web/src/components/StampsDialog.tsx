@@ -1,7 +1,7 @@
 import { msg } from '@nb/i18n';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { DEFAULT_STYLES, DYNAMIC_FIELD_NAMES, drawMarkup, fillStampFieldsNow, isDynamicFieldName, onImageLoad, removeFieldToken, renameFieldToken, resolveStamp, setStampField, STAMP_FIELDS, stampAspect, stampFieldValues, stampFormColor, type Markup, type StampArtText, type StampDef, type StampField, type StampOption } from '@nb/markup';
+import { DEFAULT_STYLES, DYNAMIC_FIELD_NAMES, drawMarkup, fillStampFieldsNow, isDynamicFieldName, onImageLoad, removeFieldToken, renameFieldToken, resolveStamp, setStampField, STAMP_FIELDS, stampAspect, stampFieldValues, stampFormColor, type Markup, type StampArtText, type StampDef, type StampField, type StampOption, safeColour } from '@nb/markup';
 import { exportStampLibrary, exportStampPdf } from '../stamps/exportStamps';
 import { importStampFiles, STAMP_FILE_ACCEPT } from '../stamps/imageStamps';
 import { stampLibrary, updateWorkspace, useWorkspace } from '../workspace/profiles';
@@ -133,7 +133,7 @@ export function StampFieldsForm({ fields, values, disabled, onChange }: { fields
                 .map((o) => (
                   <label key={o.label} className="stamp-option" title={optionHint(fields, o)}>
                     <input type="checkbox" checked={values[f.id] === o.label} disabled={disabled} onChange={() => set(f.id, o.label)} />
-                    {o.color && <span className="stamp-option-swatch" style={{ background: o.color }} aria-hidden="true" />}
+                    {o.color && <span className="stamp-option-swatch" style={{ background: safeColour(o.color, undefined) }} aria-hidden="true" />}
                     <span>{o.label}</span>
                   </label>
                 ))}

@@ -2,7 +2,7 @@ import { msg, msgParts } from '@nb/i18n';
 import { markupName } from '../i18n/names';
 import { keyed } from '../i18n/keyed';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { isAiDraft, isMeasureKind, measureKindOf, isTextType, punchKindOf, labelPatch, markupLabel, MARKUP_LABELS, measureProps, threadReplies, withoutReply, type Assembly, type ColumnSet, type CustomColumn, type Markup, type MarkupDocument, type Reply } from '@nb/markup';
+import { isAiDraft, isMeasureKind, measureKindOf, isTextType, punchKindOf, labelPatch, markupLabel, MARKUP_LABELS, measureProps, threadReplies, withoutReply, type Assembly, type ColumnSet, type CustomColumn, type Markup, type MarkupDocument, type Reply, safeColour } from '@nb/markup';
 import { DEFAULT_SCALE, formatMeasure, measureValue, type MeasureKind, type Scale } from '@nb/measure';
 import type { SheetInfo } from '@nb/sheets';
 import {
@@ -651,7 +651,7 @@ export const MarkupList = memo(function MarkupList(props: Props) {
       const def = columnSet.statuses.find((s) => s.id === m.status);
       return (
         <span className="status-cell">
-          <span className="status-dot" style={{ background: m.status === 'none' ? 'transparent' : (def?.color ?? '#9aa1a9') }} />
+          <span className="status-dot" style={{ background: m.status === 'none' ? 'transparent' : safeColour(def?.color, '#9aa1a9') }} />
           <select value={m.status} disabled={readOnly} onClick={stop} onChange={(e) => patchAll(m, { status: e.target.value })}>
             {statusChoicesFor([m], columnSet.statuses).map((s) => (
               <option key={s.id} value={s.id} disabled={!mayChooseStatus(store, [m.id], s.id)}>
@@ -711,11 +711,11 @@ export const MarkupList = memo(function MarkupList(props: Props) {
             </button>
           )}
           {settings.typeIcons !== false ? (
-            <span className="type-icon" style={{ color: m.style.stroke }} title={markupName(m.type)} aria-hidden="true">
+            <span className="type-icon" style={{ color: safeColour(m.style.stroke, undefined) }} title={markupName(m.type)} aria-hidden="true">
               {markupTypeIcon(m.type)}
             </span>
           ) : (
-            <span className="swatch" style={{ background: m.style.stroke }} />
+            <span className="swatch" style={{ background: safeColour(m.style.stroke, undefined) }} />
           )}
           <input
             key={m.subject ?? ''}
@@ -1203,7 +1203,7 @@ export const MarkupList = memo(function MarkupList(props: Props) {
                         return (
                           <td key={c.key} className={c.align === 'right' ? 'num' : ''} title={cell?.text}>
                             {lead}
-                            {c.key === 'color' && cell?.text ? <span className="swatch" style={{ background: cell.text }} /> : cell?.text}
+                            {c.key === 'color' && cell?.text ? <span className="swatch" style={{ background: safeColour(cell.text, undefined) }} /> : cell?.text}
                           </td>
                         );
                       })}
@@ -1231,7 +1231,7 @@ export const MarkupList = memo(function MarkupList(props: Props) {
                       const edit = editor(m, c, isMissing);
                       return (
                         <td key={c.key} className={`${c.align === 'right' ? 'num' : ''}${isMissing ? ' missing' : ''}${edit ? ' edit' : ''}`} title={cell?.error ?? (edit ? undefined : cell?.text)}>
-                          {edit ?? (cell?.error ? <span className="cell-error">⚠ {cell.error}</span> : c.key === 'color' ? <span className="swatch" style={{ background: cell?.text }} /> : c.key === 'capture' && m.capture ? <img className="capture-thumb" src={m.capture} alt={msg('Capture')} /> : c.key === 'photos' && m.photos?.length ? <PhotoCell markup={m} onOpen={onOpenPhotos} /> : cell?.text)}
+                          {edit ?? (cell?.error ? <span className="cell-error">⚠ {cell.error}</span> : c.key === 'color' ? <span className="swatch" style={{ background: safeColour(cell?.text, undefined) }} /> : c.key === 'capture' && m.capture ? <img className="capture-thumb" src={m.capture} alt={msg('Capture')} /> : c.key === 'photos' && m.photos?.length ? <PhotoCell markup={m} onOpen={onOpenPhotos} /> : cell?.text)}
                           {c.key === 'subject' && m.photos?.length ? (
                             <span className="photo-badge" title={msg('{count, plural, one {# photo} other {# photos}}', { count: m.photos.length })} aria-label={msg('{count, plural, one {# photo} other {# photos}}', { count: m.photos.length })}>
                               📷{m.photos.length}

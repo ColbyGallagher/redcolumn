@@ -1,6 +1,7 @@
 import { arcPoints } from './arc';
 import { applyMatrix, type Matrix } from './export';
 import { importAnnotations, type ImportableAnnotation } from './import';
+import { withSafeColours } from './colour';
 import { flatten, markupShape } from './geometry';
 import { boundsOf, isTextType, markupBounds, rotatePoint, rotationCentre, threadReplies, type Markup, type Point } from './model';
 import { markupLines } from './textSelect';
@@ -297,7 +298,7 @@ export function markupsFromXfdf(xml: string, invertFor: (pageIndex: number) => M
         const m = JSON.parse(unbase64(a.attrs['nb-data'])) as Markup;
         // The <popup> element wins: another tool may have moved or opened it since.
         const popup = popupOf(a, invertFor(pageIndex));
-        out.push({ ...m, pageIndex, replies: [], ...(popup ? { popup } : {}) });
+        out.push({ ...m, style: withSafeColours(m.style), pageIndex, replies: [], ...(popup ? { popup } : {}) });
         return;
       } catch {
         // Fall through to a standard import.

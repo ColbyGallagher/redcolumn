@@ -19,6 +19,7 @@ import {
   type BookmarkTemplate,
   type Place,
   type Rect,
+  safeColour,
 } from '@nb/markup';
 import { importRevuFiles } from '../toolchest/revuLibraries';
 import { useWorkspace } from '../workspace/profiles';
@@ -328,7 +329,7 @@ export function BookmarksPanel({ bookmarks, places, pageCount, currentPage, page
                   }}
                   onDoubleClick={() => editable && setRenaming(b.id)}
                 >
-                  <span className="name" style={{ color: b.color, fontWeight: b.bold ? 700 : undefined, fontStyle: b.italic ? 'italic' : undefined }}>
+                  <span className="name" style={{ color: safeColour(b.color, undefined), fontWeight: b.bold ? 700 : undefined, fontStyle: b.italic ? 'italic' : undefined }}>
                     {b.title || msg('(untitled)')}
                   </span>
                 </button>

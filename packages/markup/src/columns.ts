@@ -5,6 +5,7 @@
 
 import { bluebeamColumnId } from './bluebeam.ts';
 import { parseXml, type XmlElement } from './xml.ts';
+import { safeColour } from './colour';
 
 export type ColumnType ='text' | 'multiline' | 'choice' | 'number' | 'date' | 'checkmark' | 'formula';
 
@@ -198,7 +199,7 @@ export function columnsFromXml(xml: string, parser: DOMParser = new DOMParser())
     });
   }
   const statuses: MarkupStatusDef[] = Array.from(root.getElementsByTagName('Status'))
-    .map((el) => ({ id: el.getAttribute('Id') || crypto.randomUUID(), name: el.getAttribute('Name') ?? '', color: el.getAttribute('Color') || '#9aa1a9' }))
+    .map((el) => ({ id: el.getAttribute('Id') || crypto.randomUUID(), name: el.getAttribute('Name') ?? '', color: safeColour(el.getAttribute('Color'), '#9aa1a9') }))
     .filter((s) => s.name);
   if (!statuses.some((s) => s.id === 'none')) statuses.unshift(DEFAULT_STATUSES[0]!);
   return { columns, statuses };
