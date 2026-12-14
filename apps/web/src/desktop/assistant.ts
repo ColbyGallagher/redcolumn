@@ -145,6 +145,7 @@ const DESTRUCTIVE_COMMANDS = new Set([
   'tools.applyRedactions',
   'tools.sign',
   'tools.autoFields',
+  'tools.xfaToPages',
   'document.security',
   'document.pdfa',
 ]);

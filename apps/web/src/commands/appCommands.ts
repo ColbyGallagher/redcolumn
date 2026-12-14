@@ -203,6 +203,8 @@ export interface CommandActions {
   security: () => void;
   archivePdfA: () => void;
   autoFields: () => void;
+  /** Tools › Convert XFA Form to Pages: a dynamic XFA form laid out as ordinary pages and fields. */
+  xfaToPages: () => void;
   batch: (kind: BatchKind) => void;
   /** Bulk › Sequences: Bulk commands chained, saved and run on many files. */
   sequences: () => void;
@@ -696,6 +698,7 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('tools.formField', 'Tools', msg('Form Field'), () => a.setTool('formField'), s.pagesEditable, s.tool === 'formField'),
     cmd('tools.forms', 'Tools', msg('Forms Panel'), () => a.showPanel('forms'), doc),
     cmd('tools.autoFields', 'Tools', msg('Auto-Create Fields…'), a.autoFields, s.pagesEditable && s.editable),
+    cmd('tools.xfaToPages', 'Tools', msg('Convert XFA Form to Pages'), a.xfaToPages, s.pagesEditable && s.editable),
     cmd('edit.eraseContent', 'Edit', msg('Erase Content'), () => a.setTool('eraseContent'), s.pagesEditable && s.editable, s.tool === 'eraseContent'),
     cmd('edit.cutContent', 'Edit', msg('Cut Content'), () => a.setTool('cutContent'), s.pagesEditable && s.editable && s.canSaveCopy, s.tool === 'cutContent'),
     cmd('edit.editText', 'Edit', msg('Edit Text'), () => a.setTool('editText'), s.pagesEditable && s.editable, s.tool === 'editText'),

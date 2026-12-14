@@ -542,13 +542,28 @@ function recordXfdfFile(results: Results, fx: Fixture, xml: string): number {
     if (m && !problem && tag === 'stamp' && m.type !== 'stamp' && m.type !== 'image') problem = `read as ${m.type}, not a stamp`;
     add(t, row, 'XFDF round trip', 1, problem ? [`${label}: ${problem}`] : [], revu);
     for (const p of e.children.filter((c) => local(c) === 'popup')) {
-      // The markup model keeps no pop-up of its own: where it sits and whether it is open.
-      add(t, 'Pop-ups', 'XFDF round trip', 1, [`${label} pop-up${p.attrs.open === 'yes' ? ' (open)' : ''}: ${m ? 'its position and open state are not kept' : 'its markup was not read'}`], revu);
+      // Where it sits and whether it is open must be read, and come back the same.
+      const name = `${label} pop-up${p.attrs.open === 'yes' ? ' (open)' : ''}`;
+      add(t, 'Pop-ups', 'XFDF round trip', 1, m ? popupDifferences(p, m, back.get(m.id)).map((d) => `${name}: ${d}`) : [`${name}: its markup was not read`], revu);
     }
   }
   const extra = read.filter((m) => !names.has(m.id)).map((m) => `${fx.name} · ${m.type} ${m.id}: read but not an element of the XFDF`);
   if (extra.length) add(t, 'Other', 'XFDF round trip', 0, [], revu, extra);
   return read.length;
+}
+
+/** How a markup's pop-up as read (identity page matrix) differs from its `<popup>` element, and after a round trip. */
+function popupDifferences(e: XmlElement, read: Markup, back: Markup | undefined): string[] {
+  const n = (e.attrs.rect ?? '').split(/[,\s]+/).map(Number);
+  const want = { x: Math.min(n[0]!, n[2]!), y: Math.min(n[1]!, n[3]!), w: Math.abs(n[2]! - n[0]!), h: Math.abs(n[3]! - n[1]!) };
+  const open = e.attrs.open === 'yes' || e.attrs.open === 'true';
+  const near = (a: typeof want, b: typeof want) => Math.abs(a.x - b.x) < 0.01 && Math.abs(a.y - b.y) < 0.01 && Math.abs(a.w - b.w) < 0.01 && Math.abs(a.h - b.h) < 0.01;
+  if (!read.popup) return ['not read'];
+  const d: string[] = [];
+  if (!near(read.popup.rect, want)) d.push('position not read');
+  if (read.popup.open !== open) d.push('open state not read');
+  if (!back?.popup || !near(back.popup.rect, read.popup.rect) || back.popup.open !== read.popup.open) d.push('not the same after a round trip');
+  return d;
 }
 
 /** What did not come back the same, or null when the markup came back as it was. */

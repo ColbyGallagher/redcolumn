@@ -482,6 +482,22 @@ msgid "Convert to Line"
 msgstr "In Linie umwandeln"
 
 #: apps/web/src/App.tsx
+msgid "Converted from an XFA form"
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "Converted the XFA form to {pages, plural, one {# page} other {# pages}} with {fields, plural, one {# field} other {# fields}}. Its scripts were not run."
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "Converting the XFA form"
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "Converting the XFA form failed: {value}"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Copied {count, plural, one {# character} other {# characters}}."
 msgstr "{count, plural, one {# Zeichen} other {# Zeichen}} kopiert."
 
@@ -2291,6 +2307,10 @@ msgid "The PDF renderer stopped again. Use Retry on the page to restart it."
 msgstr "Der PDF-Renderer wurde erneut beendet. Verwenden Sie auf der Seite „Wiederholen“, um ihn neu zu starten."
 
 #: apps/web/src/App.tsx
+msgid "The XFA form has no design to lay out."
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "The browser blocked the new window. Allow pop-ups for this site and try again."
 msgstr "Der Browser hat das neue Fenster blockiert. Erlauben Sie Pop-ups für diese Website und versuchen Sie es erneut."
 
@@ -2379,12 +2399,24 @@ msgid "They become"
 msgstr "Daraus werden"
 
 #: apps/web/src/App.tsx
+msgid "This XFA form has standard fields already and can be filled in as it is. Convert it to pages laid out from its design anyway?"
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "This document is not an XFA form."
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "This file has no flattened markups to recover."
 msgstr "Diese Datei hat keine reduzierten Markierungen zum Wiederherstellen."
 
 #: apps/web/src/App.tsx
 msgid "This file is digitally signed. {what} writes the file again, so its {value} will no longer be valid. Continue?"
 msgstr "Diese Datei ist digital signiert. {what} schreibt die Datei neu, daher ist ihre {value} danach nicht mehr gültig. Fortfahren?"
+
+#: apps/web/src/App.tsx
+msgid "This is a dynamic XFA form, which only Adobe Acrobat lays out. Tools › Convert XFA Form to Pages shows it as ordinary pages and fields."
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "This looks like a {b} set: {round}% of the sheets checked fit that drawing standard."
@@ -3414,6 +3446,10 @@ msgstr "Fortlaufend nebeneinander"
 #: apps/web/src/commands/appCommands.ts
 msgid "Convert Drawing Again… (Experimental)"
 msgstr "Zeichnung erneut umwandeln… (experimentell)"
+
+#: apps/web/src/commands/appCommands.ts apps/web/src/components/FormsPanel.tsx
+msgid "Convert XFA Form to Pages"
+msgstr ""
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Convert to Cloud"
@@ -8915,6 +8951,10 @@ msgid "Hidden"
 msgstr "Ausgeblendet"
 
 #: apps/web/src/components/FormsPanel.tsx
+msgid "Keystroke"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
 msgid "Later in the tab order"
 msgstr "Später in der Tab-Reihenfolge"
 
@@ -8963,6 +9003,10 @@ msgid "Pattern{select}"
 msgstr "Muster{select}"
 
 #: apps/web/src/components/FormsPanel.tsx
+msgid "Phone number"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
 msgid "Printed only"
 msgstr "Nur gedruckt"
 
@@ -8995,6 +9039,14 @@ msgid "Size{input}"
 msgstr "Größe{input}"
 
 #: apps/web/src/components/FormsPanel.tsx
+msgid "Social security number"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
+msgid "Special (zip code, phone, SSN)"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
 msgid "Submit the form data"
 msgstr "Formulardaten senden"
 
@@ -9023,6 +9075,18 @@ msgid "This document has no form fields. Choose a type and draw a field on the p
 msgstr "Dieses Dokument hat keine Formularfelder. Wählen Sie einen Typ und zeichnen Sie ein Feld auf die Seite."
 
 #: apps/web/src/components/FormsPanel.tsx
+msgid "This is a dynamic XFA form, which only Adobe Acrobat lays out: its pages here are placeholders. Convert it to pages with ordinary fields, laid out from the form's design and filled in with its data. Its scripts do not run, and sections a script would add are not shown."
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
+msgid "This is an XFA form. Its standard fields are filled in here, as in most PDF apps. A change removes the XFA part when saved, so every app shows the same values."
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
+msgid "Time"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
 msgid "Tooltip{input}"
 msgstr "QuickInfo{input}"
 
@@ -9043,8 +9107,20 @@ msgid "When clicked"
 msgstr "Beim Klicken"
 
 #: apps/web/src/components/FormsPanel.tsx
+msgid "Zip code"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
+msgid "Zip code + 4"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
 msgid "to{input}"
 msgstr "bis{input}"
+
+#: apps/web/src/components/FormsPanel.tsx
+msgid "{count, plural, one {# part of the form's scripts is not run} other {# parts of the form's scripts are not run}}"
+msgstr ""
 
 #: apps/web/src/components/FormsPanel.tsx
 msgid "{count, plural, one {# required field} other {# required fields}} still empty: {names}"

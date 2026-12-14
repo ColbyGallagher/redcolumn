@@ -337,6 +337,7 @@ export const COVERAGE: Record<string, Coverage> = {
   'tools.assemblies': { spec: 'measure' },
   'tools.library': { spec: 'library' },
   'tools.autoFields': { spec: 'forms-sign-stamps' },
+  'tools.xfaToPages': { spec: 'form-scripts' },
   'tools.bulkRedact': { spec: 'document' },
   'tools.columns': { spec: 'app-commands' },
   'tools.digitalIds': { spec: 'forms-sign-stamps' },
