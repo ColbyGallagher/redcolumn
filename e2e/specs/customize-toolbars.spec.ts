@@ -28,7 +28,7 @@ test.describe('customize toolbars', () => {
     await expect.poll(() => qatIds(app)).toEqual(['file.save', 'edit.redo', 'view.grid', 'file.print']);
 
     // Ribbon: hide Clipboard on Home, move Select before History, and add Show Grid to My Commands.
-    await dialog.getByLabel('Tab', { exact: true }).selectOption('home');
+    await dialog.getByRole('combobox', { name: 'Tab', exact: true }).selectOption('home');
     const groupsList = dialog.getByRole('listbox', { name: 'Groups on this tab' });
     await groupsList.selectOption('Clipboard');
     await dialog.getByRole('button', { name: 'Hide Group' }).click();

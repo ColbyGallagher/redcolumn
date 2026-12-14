@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addCommand, cleanCommands, DEFAULT_QUICK_ACCESS, emptyRibbon, moveGroup, moveItem, orderGroups, parseRibbon, quickAccessCustomized, quickAccessOf, removeCommand, ribbonCustomized, ribbonOf, setGroupShown, setTabCommands } from './toolbarLayout.ts';
+import { addCommand, arrangeSlots, cleanCommands, DEFAULT_QUICK_ACCESS, emptyRibbon, moveGroup, moveItem, orderGroups, parseRibbon, quickAccessCustomized, quickAccessOf, removeCommand, ribbonCustomized, ribbonOf, setGroupShown, setTabCommands } from './toolbarLayout.ts';
 
 test('adding a command puts it at the end, or where asked, and never twice', () => {
   assert.deepEqual(addCommand(['a', 'b'], 'c'), ['a', 'b', 'c']);
@@ -83,4 +83,10 @@ test('the Quick Access Toolbar: the default for old profiles, the saved list oth
   assert.equal(quickAccessCustomized(DEFAULT_QUICK_ACCESS), false);
   assert.equal(quickAccessCustomized([...DEFAULT_QUICK_ACCESS].reverse()), true);
   assert.equal(quickAccessCustomized([]), true);
+});
+
+test('arranging a tab: groups fill the group slots in the saved order, other items keep their place', () => {
+  // Items: group A, a spacer, group B, group C.
+  assert.deepEqual(arrangeSlots(['A', null, 'B', 'C'], ['C', 'A']), [3, 1, 0, 2]);
+  assert.deepEqual(arrangeSlots(['A', null, 'B'], undefined), [0, 1, 2]);
 });

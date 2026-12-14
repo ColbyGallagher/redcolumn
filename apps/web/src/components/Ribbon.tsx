@@ -24,7 +24,7 @@ import { RibbonAssembly } from './RibbonAssembly';
 import { MARKUP_GROUPS, MARKUP_TOOLS, MarkupFields, MEASURE_GROUPS, MEASURE_TOOLS, StyleControls, toolTitle, type ToolBarProps, type UnitsScaleProps } from './ToolBar';
 import { SnapshotScaleInput, snapshotsOf } from './SnapshotScaleField';
 import { flowShapeName, lengthUnitName } from '../i18n/names';
-import { addCommand, emptyRibbon, groupKey, MY_COMMANDS_GROUP, orderGroups, removeCommand, setTabCommands, type RibbonLayout } from '../workspace/toolbarLayout';
+import { addCommand, arrangeSlots, emptyRibbon, groupKey, MY_COMMANDS_GROUP, removeCommand, setTabCommands, type RibbonLayout } from '../workspace/toolbarLayout';
 import type { RibbonTabGroups } from './CustomizeToolbarsDialog';
 
 /** A 16 × 16 line icon for a ribbon button, drawn in the text colour. */
@@ -934,10 +934,7 @@ function arrangeTab(node: ReactNode, saved: readonly string[] | undefined, mine:
     Children.toArray(n).flatMap((child) => (isValidElement<{ children?: ReactNode }>(child) && child.type === Fragment ? flat(child.props.children) : [child]));
   const items = [...flat(node), ...(mine ? [mine] : [])];
   const idOf = (child: ReactNode) => (isValidElement<{ id?: string }>(child) && child.type === Group ? child.props.id : undefined);
-  const ids = items.map(idOf).filter((id): id is string => !!id);
-  const order = orderGroups(ids, saved);
-  let next = 0;
-  return items.map((child) => (idOf(child) ? items.find((c) => idOf(c) === order[next++])! : child));
+  return arrangeSlots(items.map((c) => idOf(c) ?? null), saved).map((i) => items[i]);
 }
 
 /** Diagram › Change Shape: turns the selected flowchart shapes into another shape. */

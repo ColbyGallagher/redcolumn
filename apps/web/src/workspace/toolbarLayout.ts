@@ -57,6 +57,16 @@ export function orderGroups(ids: readonly string[], saved: readonly string[] | u
   return [...listed, ...ids.filter((id) => !listed.includes(id))];
 }
 
+/**
+ * A tab's items with its groups in the saved order: `items` holds each item's group id, or null for
+ * an item that is not a group (it keeps its place). Returns each slot's index into `items`.
+ */
+export function arrangeSlots(items: readonly (string | null)[], saved: readonly string[] | undefined): number[] {
+  const order = orderGroups(items.filter((id): id is string => id !== null), saved);
+  let next = 0;
+  return items.map((id, i) => (id === null ? i : items.indexOf(order[next++]!)));
+}
+
 /** Moves a tab's group along, given the groups the tab shows now (so the saved order covers them all). */
 export function moveGroup(r: RibbonLayout, tab: string, ids: readonly string[], id: string, delta: number): RibbonLayout {
   return { ...r, order: { ...r.order, [tab]: moveItem(orderGroups(ids, r.order[tab]), id, delta) } };
