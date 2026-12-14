@@ -63,7 +63,7 @@ import type { ExcelCell } from './sheetsync/liveSync';
 import { NEW_REPLY, replyColumn, toSyncTable } from './sheetsync/keyed';
 import { NEW_REPLY_LABEL } from './sheetsync/importExcel';
 import { localExcel } from './sheetsync/targets';
-import { askText, AskTextHost } from './components/AskText';
+import { askConfirm, askText, AskTextHost } from './components/AskText';
 import { parseSecret } from './studio/crypto/keys';
 import { parseProjectKey, rememberProjectKey } from './studio/crypto/sealedDrive';
 import { rememberSessionKeys } from './studio/crypto/store';
@@ -4583,7 +4583,7 @@ export function App() {
         printPdfBytes(await all.save());
       }
     },
-    [library, acquireDocument, runProcess, ocrDocument, commitDocument],
+    [library, acquireDocument, runProcess, ocrDocument, commitDocument, redetectLinks],
   );
 
   /** One Bulk command as a job, after the long jobs before it. */

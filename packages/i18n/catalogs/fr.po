@@ -894,10 +894,6 @@ msgid "Flatten failed: {value}"
 msgstr "L’aplatissement a échoué : {value}"
 
 #: apps/web/src/App.tsx
-msgid "Flatten {n} into the page? {value} part of the drawing and can no longer be edited. The file as it is now is kept as a revision."
-msgstr "Aplatir {n} dans la page ? {value} fera partie du dessin et ne pourra plus être modifié. Le fichier tel qu’il est actuellement est conservé comme révision."
-
-#: apps/web/src/App.tsx
 msgid "Flattened {count, plural, one {# markup} other {# markups}} into the page. File › Revisions has the file as it was."
 msgstr "{count, plural, one {# marquage aplati} other {# marquages aplatis}} dans la page. Fichier › Révisions contient le fichier tel qu’il était."
 
@@ -1028,10 +1024,6 @@ msgstr "Insérer une ligne en dessous"
 #: apps/web/src/App.tsx apps/web/src/components/MenuBar.tsx apps/web/src/model3d/Issues.tsx
 msgid "Issues"
 msgstr "Problèmes"
-
-#: apps/web/src/App.tsx
-msgid "It becomes"
-msgstr "Il devient"
 
 #: apps/web/src/App.tsx
 msgid "It is no longer checked out to you. Check it out again, then retry."
@@ -2375,10 +2367,6 @@ msgid "The {via} responder does not know this certificate."
 msgstr "Le répondeur {via} ne connaît pas ce certificat."
 
 #: apps/web/src/App.tsx
-msgid "They become"
-msgstr "Ils deviennent"
-
-#: apps/web/src/App.tsx
 msgid "This file has no flattened markups to recover."
 msgstr "Ce fichier ne contient aucun marquage aplati à récupérer."
 
@@ -2673,6 +2661,10 @@ msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "{count, plural, one {# markup} other {# markups}} changed{value}"
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "{count, plural, one {Flatten # markup into the page? It becomes part of the drawing and can no longer be edited.} other {Flatten # markups into the page? They become part of the drawing and can no longer be edited.}} The file as it is now is kept as a revision."
 msgstr ""
 
 #: apps/web/src/App.tsx
