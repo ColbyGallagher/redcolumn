@@ -48,6 +48,11 @@ export async function readPdfExtras(bytes: ArrayBuffer | Uint8Array): Promise<Pd
         const matrix = apNumbers(ctx, entry, 'Matrix', 6);
         if (matrix) a = { ...a, APMatrix: matrix };
       }
+      // A stamp/snapshot whose blend mode lives in its appearance's ExtGState rather than /BM.
+      if (a && a.BM === undefined && entry && nameOf(a.Subtype) === 'Stamp') {
+        const bm = apBlendMode(ctx, entry);
+        if (bm) a = { ...a, APBlendMode: new PdfName(bm) };
+      }
       // A hatched shape: its tile is a stream, which the plain values only point at.
       if (a && a.Pattern !== undefined) {
         const tile = readPatternTile(ctx, entry);
@@ -98,6 +103,30 @@ export async function readPdfExtras(bytes: ArrayBuffer | Uint8Array): Promise<Pd
   const portals = readPortals(str(value(doc.catalog.get(PDFName.of(PORTALS_KEY)), PORTALS_KEY, 0)), pages.length);
   const aiReview = readAiReview(str(value(doc.catalog.get(PDFName.of(AI_REVIEW_KEY)), AI_REVIEW_KEY, 0)), pages.length);
   return { pages, ocgNames, columns, statusDefs, images, ...(assemblies.length ? { assemblies } : {}), ...(estimating ? { estimating } : {}), ...(portals.length ? { portals } : {}), ...(aiReview ? { aiReview } : {}) };
+}
+
+/** Non-normal /BM name from an annotation's normal appearance /Resources/ExtGState, if any. */
+function apBlendMode(ctx: PDFDocument['context'], entry: PDFObject): string | null {
+  try {
+    const annot = entry instanceof PDFRef ? ctx.lookup(entry) : entry;
+    if (!(annot instanceof PDFDict)) return null;
+    const n = annot.lookupMaybe(PDFName.of('AP'), PDFDict)?.lookup(PDFName.of('N'));
+    if (!(n instanceof PDFRawStream)) return null;
+    const gs = n.dict.lookupMaybe(PDFName.of('Resources'), PDFDict)?.lookupMaybe(PDFName.of('ExtGState'), PDFDict);
+    if (!gs) return null;
+    for (const [, val] of gs.entries()) {
+      const d = ctx.lookup(val);
+      if (!(d instanceof PDFDict)) continue;
+      const bm = d.lookup(PDFName.of('BM'));
+      if (bm instanceof PDFName) {
+        const name = bm.decodeText();
+        if (name && name !== 'Normal' && name !== 'Compatible') return name;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 /**

@@ -18,7 +18,7 @@ import { orphanedLinks, peerChangesFor, planPeerChanges, planPortalSync, realign
 import type { PortalTransform } from './portalGeometry';
 
 /** Bumped when the importer reads other tools' markups differently: older documents refresh the ones not edited since. */
-export const IMPORT_VERSION = 2;
+export const IMPORT_VERSION = 3;
 import { relinkCopies } from './flowchart';
 import type { AiReviewFacet, EditorContext, FileStepFacet, GeoFacet, ImportFacet, LinkFacet, MarkupDocument, PortalFacet, StitchFacet, TakeoffFacet, UndoResult, YjsFacet } from './document';
 

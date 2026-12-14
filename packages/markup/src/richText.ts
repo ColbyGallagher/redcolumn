@@ -1,7 +1,7 @@
 // Reads the mixed formatting of a FreeText annotation's /RC (rich text) into the plain text and
 // the styled parts our text markups keep. Only what the model has is read: bold, italic,
-// underline, strikethrough, colour, size and font, from `<span style>` and the `<b>` `<i>` `<u>` `<s>`
-// tags (a paragraph's `<p style>` gives its size and font only).
+// underline, strikethrough, colour, size and font, from `<p style>`, `<span style>` and the `<b>`
+// `<i>` `<u>` `<s>` tags.
 
 import { cssColor, fontFamilyOf } from './bluebeam';
 import { unescapeXml } from './xml';
@@ -94,8 +94,7 @@ export function parseRichText(rc: string): { text: string; spans: TextSpan[] } |
       else {
         newParagraph();
         inParagraph = !selfClosing;
-        const { size, font } = styleAttribute(piece);
-        if (!selfClosing) paragraph = { ...(size ? { size } : {}), ...(font ? { font } : {}) };
+        if (!selfClosing) paragraph = styleAttribute(piece);
       }
     } else if (tag === 'br') {
       text += '\n';

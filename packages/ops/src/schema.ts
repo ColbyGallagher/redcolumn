@@ -32,6 +32,7 @@ export const JsonSchema: v.GenericSchema<JsonValue> = v.lazy(() =>
 
 const Point = v.strictTuple([Finite, Finite]);
 const Points = v.array(Point);
+const Curves = v.array(v.nullable(v.strictTuple([Point, Point])));
 
 /** Each geometry field's shape. Adding a geometry field to the group map needs an entry here. */
 const GEOMETRY_VALUES = {
@@ -39,7 +40,9 @@ const GEOMETRY_VALUES = {
   arcAngles: v.strictTuple([Finite, Finite]),
   holes: v.array(Points),
   holeBulges: v.array(v.nullable(v.array(Finite))),
+  holeCurves: v.array(v.nullable(Curves)),
   bulges: v.array(Finite),
+  curves: Curves,
   rotation: Finite,
   markerRotation: Finite,
   depth: Finite,
