@@ -10,9 +10,14 @@ export function isRateColumn(name: string): boolean {
   return /\b(unit|rate|per|each|ea|factor|ratio|percent|pct|waste|price|markup)\b|%|\/\s*\w+$/i.test(name.trim());
 }
 
-/** The unit at the end of a shown quantity ("200 sf" → "sf"), or '' for a plain number. */
+/**
+ * The unit at the end of a shown quantity ("200 sf" → "sf"), or '' for a plain number. Feet and
+ * inches (10'-6") are feet: their number is in feet.
+ */
 export function unitOf(text: string): string {
-  return /^.*\d\s*([^\d\s.,]\S*(?:\s\S+)?)$/.exec(text.trim())?.[1]?.trim() ?? '';
+  const t = text.trim();
+  if (/^-?\d[\d,.]*'(?:\s*-?\s*[\d\s/.]*")?$/.test(t)) return 'ft';
+  return /^.*\d\s*([^\d\s.,]\S*(?:\s\S+)?)$/.exec(t)?.[1]?.trim() ?? '';
 }
 
 /** Sums `cells` by unit: one entry per unit, in the order they first appear. */
@@ -57,7 +62,8 @@ export function subtotalsOf(rows: readonly { cells: Readonly<Record<string, Show
     if (!isAdditive(c)) continue;
     const cells = rows.map((r) => r.cells[c.key]).filter((x): x is ShownCell => !!x);
     // Custom columns use their own decimals (and have no unit); quantities as many decimals as their values show.
-    const decimals = c.custom ? c.custom.decimals : Math.max(0, ...cells.map((x) => /\d[.,](\d+)\D*$/.exec(x.text)?.[1]!.length ?? 0));
+    // Feet and inches (10'-6") total in decimal feet, to two places.
+    const decimals = c.custom ? c.custom.decimals : Math.max(0, ...cells.map((x) => (unitOf(x.text) === 'ft' && x.text.includes("'") ? 2 : (/\d[.,](\d+)\D*$/.exec(x.text)?.[1]!.length ?? 0))));
     const text = subtotalText(c.custom ? cells.map((x) => ({ text: '', num: x.num })) : cells, (n) => format(n, decimals));
     if (text) out[c.key] = text;
   }

@@ -15,6 +15,9 @@ test('a group heading subtotals quantities and costs, not rates or text', () => 
   // 100 sf at 2.50 = 250.00; 50.5 sf at 3.00 = 151.50.
   const totals = subtotalsOf([row('100.0 sf', 100, 2.5, 250), row('50.5 sf', 50.5, 3, 151.5)], columns, (n, d) => n.toFixed(d ?? 0));
   assert.deepEqual(totals, { measurement: '150.5 sf', 'custom:cost': '401.50' });
+  // Lengths in feet and inches: 10'-6" + 12'-3" is 22.75 ft.
+  const lengths = subtotalsOf([{ cells: { measurement: { text: `10'-6"`, num: 10.5 } } }, { cells: { measurement: { text: `12'-3"`, num: 12.25 } } }], columns, (n, d) => n.toFixed(d ?? 0));
+  assert.deepEqual(lengths, { measurement: '22.75 ft' });
 });
 
 test('rates and factors are not summed; quantities and costs are', () => {
@@ -27,6 +30,10 @@ test('the unit is read from the end of a shown quantity', () => {
   assert.equal(unitOf('1,500.5 sq ft'), 'sq ft');
   assert.equal(unitOf('25'), '');
   assert.equal(unitOf('$1,200'), '');
+  // Feet and inches are read as feet (their number is in feet), not as an inch mark.
+  assert.equal(unitOf(`10'-6"`), 'ft');
+  assert.equal(unitOf(`12'-3 1/2"`), 'ft');
+  assert.equal(unitOf(`8'`), 'ft');
 });
 
 test('quantities in different units are totalled apart, never added together', () => {

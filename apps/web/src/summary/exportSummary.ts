@@ -289,7 +289,8 @@ function sumRows(label: string, table: Table, indexes: number[], labelAt: number
       const nums = rows.map((r) => table.rows[r]!.nums[i]).filter((n): n is number => n != null);
       if (!nums.length) return '';
       // As many decimals as the rows show, so the total reads like the values above it.
-      const decimals = Math.max(0, ...rows.map((r) => /\d\.(\d+)/.exec(table.rows[r]!.texts[i] ?? '')?.[1]!.length ?? 0));
+      // Feet and inches (10'-6") total in decimal feet, to two places.
+      const decimals = Math.max(0, ...rows.map((r) => ((table.rows[r]!.texts[i] ?? '').includes("'") ? 2 : (/\d\.(\d+)/.exec(table.rows[r]!.texts[i] ?? '')?.[1]!.length ?? 0))));
       const sum = (Math.round(nums.reduce((a, b) => a + b, 0) * 1e6) / 1e6).toFixed(Math.min(decimals, 6));
       // Without a Unit column the value carries its unit, as the rows do.
       const unit = table.columns.some((c) => c.id === `${col.id}\u0000unit`) ? '' : key.split('\u0000')[i];
