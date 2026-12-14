@@ -470,12 +470,24 @@ async function search(page, query) {
     await window.__bench.frames_(2);
     const t0 = performance.now();
     input.form.requestSubmit();
-    await window.__bench.until(() => /^(No matches\.|\d+ match)/.test(document.querySelector('.search p.empty')?.textContent ?? ''), 120_000);
+    // "1,234 matches on 120 pages" once it is done ("Searching…" until then).
+    await window.__bench.until(() => [...document.querySelectorAll('.search p.empty')].some((p) => /^(No matches\.|[\d,.\s\u00a0\u202f]+ match)/.test(p.textContent ?? '')), 120_000);
     return performance.now() - t0;
   }, query);
 }
 
 const results = {};
+/** Runs one scenario; a failure is reported and the run goes on with the next. */
+async function scenario(name, page, fn) {
+  try {
+    await fn();
+  } catch (err) {
+    console.warn(`  ${name} failed: ${err instanceof Error ? err.message.split('\n')[0] : err}`);
+    (results[`failed.${name}`] ??= []).push(1);
+    await closeModals(page).catch(() => {});
+  }
+}
+
 const record = (key, value) => {
   (results[key] ??= []).push(value);
   console.log(`  ${key} ${typeof value === 'number' ? value.toFixed(1) : value}`);
@@ -516,15 +528,15 @@ for (let run = 0; run < RUNS; run++) {
         const p = await panGesture(ctx);
         for (const [k, v] of Object.entries(p)) record(`pan.${n}.${k}`, v);
       }
-      if (want('place')) {
+      if (want('place')) await scenario(`place.${n}`, page, async () => {
         const r = await placeRect(ctx, 1);
         for (const [k, v] of Object.entries(r.drag)) record(`place.${n}.drag.${k}`, v);
         record(`place.${n}.upToPainted`, r.upToPainted);
         record(`undo.${n}`, await timeCommand(page, 'edit.undo', `() => { const n = window.__nb.tools.store.all().length; return () => window.__nb.tools.store.all().length < n; }`));
         const m = await measureDrag(ctx);
         for (const [k, v] of Object.entries(m)) record(`measureDrag.${n}.${k}`, v);
-      }
-      if (want('list')) {
+      });
+      if (want('list')) await scenario(`list.${n}`, page, async () => {
         record(`list.${n}.open`, await openMarkupsList(page));
         const s = await listScroll(ctx);
         for (const [k, v] of Object.entries(s)) record(`list.${n}.scroll.${k}`, v);
@@ -538,11 +550,11 @@ for (let run = 0; run < RUNS; run++) {
         // Close the list again, so the next size starts the same way.
         await page.evaluate(() => window.__nb.commands().get('window.markups').run());
         await page.evaluate(() => window.__bench.frames_(3));
-      }
+      });
     }
 
-    if (want('search')) record('search.big', await search(page, 'OFFICE'));
-    if (want('tabs')) {
+    if (want('search')) await scenario('search', page, async () => record('search.big', await search(page, 'OFFICE')));
+    if (want('tabs')) await scenario('tabs', page, async () => {
       const small = await openFile(page, SMALL);
       record('tabs.openSmall', small.settled);
       record('tabs.switch', await page.evaluate(async () => {
@@ -557,7 +569,7 @@ for (let run = 0; run < RUNS; run++) {
         await window.__bench.frames_(2);
         return (await window.__bench.settled()) - t0;
       }));
-    }
+    });
   } finally {
     await ctx.context.close();
   }
