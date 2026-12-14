@@ -26907,11 +26907,15 @@ msgid "{count} PRC bodies could not be read and are not shown."
 msgstr ""
 
 #: apps/web/src/model3d/host.ts
-msgid "{count} PRC bodies have exact (B-rep) surfaces only, with no triangles, and are not shown."
+msgid "{count} PRC bodies of exact (B-rep) geometry could not be drawn and are not shown."
 msgstr ""
 
 #: apps/web/src/model3d/host.ts
-msgid "{count} PRC bodies use highly compressed tessellation, which cannot be read yet, and are not shown."
+msgid "{count} PRC bodies use highly compressed tessellation that could not be rebuilt and are not shown."
+msgstr ""
+
+#: apps/web/src/model3d/host.ts
+msgid "{count} faces of exact (B-rep) bodies are on surfaces that cannot be drawn yet and are not shown."
 msgstr ""
 
 #: apps/web/src/model3d/host.ts
