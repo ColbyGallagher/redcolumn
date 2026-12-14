@@ -58,6 +58,8 @@ export interface ScanFillOptions {
   minFeature?: number;
   /** Adaptive threshold window, in pixels. Default: 1/40 of the image's longer side (at least 15). */
   window?: number;
+  /** How much darker than its surroundings a pixel must be to be ink. Default INK_THRESHOLD. */
+  ink?: Partial<InkThreshold>;
   /** Extra line work (markups) in pixel coordinates, flat [x1, y1, x2, y2, ...]: always walls. */
   segments?: ArrayLike<number>;
   /** Outline simplification tolerance in pixels. Default 0.75 (keeps single-pixel steps). */
@@ -74,7 +76,7 @@ export interface ScanFillOptions {
 export function scanFill(image: GrayImage, at: Pt, options: ScanFillOptions = {}): Pt[] | null {
   const { width: cols, height: rows } = image;
   if (cols < 3 || rows < 3) return null;
-  const wall = binarize(image, options.window);
+  const wall = binarize(image, options.window, options.ink);
   const minFeature = options.minFeature ?? 12;
   if (minFeature > 0) removeSmallMarks(wall, cols, rows, minFeature);
   if (options.segments) drawSegments(wall, cols, rows, options.segments, 1, null);
@@ -83,13 +85,24 @@ export function scanFill(image: GrayImage, at: Pt, options: ScanFillOptions = {}
   return outline(filled, cols, rows, 1, options.tolerance ?? 0.75);
 }
 
+/** A pixel is ink when darker than the mean around it by `contrast` (a fraction) and by `levels` grey levels. */
+export interface InkThreshold {
+  contrast: number;
+  levels: number;
+}
+
+/** Bradley and Roth's 15 %, and 16 of 255 grey levels so faint paper noise is not ink. */
+export const INK_THRESHOLD: InkThreshold = { contrast: 0.15, levels: 16 };
+
 /**
  * Ink (1) and paper (0) by a local (Bradley) threshold: a pixel is ink when it is clearly darker
- * than the average of the `window` around it, both by 15 % and by 16 grey levels, so a shadow or a
- * gradient across the scan is still paper and grey paper noise is not ink. Very dark pixels are
- * always ink.
+ * than the average of the `window` around it, both by `ink.contrast` and by `ink.levels` grey
+ * levels, so a shadow or a gradient across the scan is still paper and grey paper noise is not
+ * ink. Very dark pixels are always ink.
  */
-export function binarize(image: GrayImage, window?: number): Uint8Array {
+export function binarize(image: GrayImage, window?: number, ink: Partial<InkThreshold> = {}): Uint8Array {
+  const keep = 1 - (ink.contrast ?? INK_THRESHOLD.contrast);
+  const levels = ink.levels ?? INK_THRESHOLD.levels;
   const { width: w, height: h, data } = image;
   const half = Math.max(7, Math.floor((window ?? Math.max(15, Math.max(w, h) / 40)) / 2));
   // Integral image (w + 1) × (h + 1).
@@ -111,7 +124,7 @@ export function binarize(image: GrayImage, window?: number): Uint8Array {
       const x1 = Math.min(w, x + half + 1);
       const mean = (sum[y1 * W + x1]! - sum[y0 * W + x1]! - sum[y1 * W + x0]! + sum[y0 * W + x0]!) / ((x1 - x0) * (y1 - y0));
       const v = data[y * w + x]!;
-      if (v < 40 || (v < mean * 0.85 && mean - v >= 16)) out[y * w + x] = 1;
+      if (v < 40 || (v < mean * keep && mean - v >= levels)) out[y * w + x] = 1;
     }
   }
   return out;

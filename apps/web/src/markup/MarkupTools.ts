@@ -155,7 +155,7 @@ import {
 import { arcPoints, arcSplit, bulgeThrough, bulgeThroughPoint, smoothBulgesAt, dynamicFill, scanFill, gapToPoints, type GrayImage, expandArcs, formatLength, measureLabel, METERS_PER_UNIT, parseLength, pageLengthFor, pathLength, pickVectorCandidates, realLengthAlong, SnapIndex, betterSnap, track, type ManualQuantity, type MeasureKind, type Slope, type Snap, type SnapKind, type Tracked, type TrackPathKind, type TrackPoint, type VectorPickCandidate, type VectorPickKind, type VectorPickResult } from '@nb/measure';
 import { vectorPictures } from './vectorPictures';
 import { hasReplyFacet } from '../review/facets';
-import { pageGray, scanScale } from './pageGray';
+import { pageGray, scanFillPrefs, scanScale } from './pageGray';
 import type { PdfDocument } from '@nb/pdf-core';
 import { gridSpacingPoints, settings } from '../settings/settings';
 import type { PagePoint, TileViewer, ViewerOverlay } from '../viewer/TileViewer';
@@ -739,7 +739,7 @@ export class MarkupTools implements ViewerOverlay {
   private snapSource: ((pageIndex: number) => Promise<SnapIndex>) | null = null;
   /** The document Smart Fill draws scanned pages from, and the last page it drew. */
   private scanDoc: Pick<PdfDocument, 'pages' | 'renderTile'> | null = null;
-  private scanCache: { pageIndex: number; image: Promise<GrayImage> } | null = null;
+  private scanCache: { pageIndex: number; k: number; image: Promise<GrayImage> } | null = null;
   private textSource: ((pageIndex: number) => Promise<readonly WordBox[]>) | null = null;
   private pageWords = new Map<number, readonly WordBox[] | 'loading'>();
   private snapIndexes = new Map<number, SnapIndex | 'loading'>();
@@ -1615,9 +1615,11 @@ export class MarkupTools implements ViewerOverlay {
     const cs = shapes.map(centre);
     const spread = (i: 0 | 1) => Math.max(...cs.map((c) => c[i])) - Math.min(...cs.map((c) => c[i]));
     const [major, minor] = spread(1) >= spread(0) ? [1, 0] : [0, 1];
-    // Shapes in line to within a point (as clicks place them) count as in line, so the other axis decides.
+    // Shapes in line to within the tolerance (Preferences › Tools › Markup; clicks rarely line up exactly) count as in line, so the other axis decides.
+    const tolerance = settings.get().connectInLineTolerance;
     const across = (a: Markup, b: Markup) => centre(a)[major]! - centre(b)[major]!;
-    const ordered = [...shapes].sort((a, b) => (Math.abs(across(a, b)) >= 1 ? across(a, b) : centre(a)[minor]! - centre(b)[minor]!));
+    const inLine = (a: Markup, b: Markup) => across(a, b) === 0 || Math.abs(across(a, b)) < tolerance;
+    const ordered = [...shapes].sort((a, b) => (inLine(a, b) ? centre(a)[minor]! - centre(b)[minor]! : across(a, b)));
     const joined = new Set(
       store
         .forPage(ordered[0]!.pageIndex)
@@ -2798,8 +2800,9 @@ export class MarkupTools implements ViewerOverlay {
     let polygon: Point[] | null = dynamicFill(segments, at, { width: size.width, height: size.height, ...(gap !== undefined ? { gap } : {}), ...(curves ? { curves } : {}) })?.map(([x, y]): Point => [x, y]) ?? null;
     // No line work around the point: read the page's pixels (a scanned drawing).
     if (!polygon && this.scanDoc && this.scanDoc.pages[pageIndex]) {
-      const k = scanScale(size.width, size.height);
-      if (this.scanCache?.pageIndex !== pageIndex) this.scanCache = { pageIndex, image: pageGray(this.scanDoc, pageIndex, k) };
+      const prefs = settings.get();
+      const k = scanScale(size.width, size.height, prefs.fillScanDpi, prefs.fillScanMaxSide);
+      if (this.scanCache?.pageIndex !== pageIndex || this.scanCache.k !== k) this.scanCache = { pageIndex, k, image: pageGray(this.scanDoc, pageIndex, k) };
       let image: GrayImage;
       try {
         image = await this.scanCache.image;
@@ -2807,8 +2810,8 @@ export class MarkupTools implements ViewerOverlay {
         this.scanCache = null;
         return { error: msg('Could not read the drawing on this page.') };
       }
-      // Marks smaller than 9 points (text, specks, stipple) are not walls.
-      const found = scanFill(image, [at[0] * k, at[1] * k], { gap: (gap ?? 1) * k, minFeature: Math.round(9 * k), segments: walls.map((v) => v * k) });
+      // Marks smaller than the speck size (text, specks, stipple) are not walls.
+      const found = scanFill(image, [at[0] * k, at[1] * k], { gap: (gap ?? 1) * k, ...scanFillPrefs(prefs, k), segments: walls.map((v) => v * k) });
       polygon = found?.map(([x, y]): Point => [x / k, y / k]) ?? null;
     }
     if (!polygon) return { error: msg('No enclosed area there: click inside a closed outline, or draw a line to close the gap.') };
