@@ -24,6 +24,7 @@ export {
 } from './countSymbol';
 export { TYPE_INFO, type MarkupTypeInfo } from './types';
 export * from './style';
+export { isSafeColour, safeColour, withSafeColours } from './colour';
 export { lineArt, lineStyleFonts, lineStyleHasText, lineStyleReach, readLineStyle, styledParts, type ArtText, type CustomLine, type LineArt, type TextMeasure } from './lineStyle';
 export { documentLineStyles, parseBlx, setTitle, type LineSet } from './lineSet';
 export { DEFAULT_LINE_SETS } from './defaultLines';

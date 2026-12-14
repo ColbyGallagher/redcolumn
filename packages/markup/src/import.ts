@@ -43,6 +43,7 @@ import { spansFromRichText } from './richText';
 import { baseTextStyle, type TextSpan } from './textSpans';
 import { scaleOfMarkup, type Viewport } from './viewports';
 import { sanitizePhotos } from './photos';
+import { withSafeColours } from './colour';
 
 /** What import needs from an existing PDF annotation (matches pdf-core's PdfAnnotation). */
 export interface ImportableAnnotation {
@@ -672,6 +673,8 @@ export function importAnnotations(
     }
   }
   // A markup whose text was changed elsewhere is saved afresh, so its appearance and our copy agree again.
+  // Colour text from the file goes into CSS and canvas styles: plain colours only.
+  for (const m of markups) m.style = withSafeColours(m.style);
   for (const m of markups) if (m.pdfAnnot) m.pdfAnnot.digest = redraw.has(m) ? '' : markupDigest(m);
   return {
     markups,
