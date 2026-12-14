@@ -26,13 +26,20 @@ export function relayConnectSources(relays?: readonly string[]): string[] {
   return serverConnectSources(relays).filter((s) => s.startsWith('http'));
 }
 
+/**
+ * Whether a host name can go into a policy as itself. URL parsing lets `*`, `;`, quotes and `$`
+ * through in a host, which would widen the policy (`https://*`), add a directive, or break out of
+ * the <meta> it is written into; only letters, digits, dots and hyphens (or an IPv6 address) pass.
+ */
+const PLAIN_HOST = /^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*|\[[0-9a-f:.]+\])$/;
+
 /** The https origins of the configured time stamp servers, for `connect-src`. */
 export function timestampConnectSources(urls?: readonly string[]): string[] {
   const out = new Set<string>();
   for (const raw of urls ?? []) {
     try {
       const url = new URL(raw.trim());
-      if (url.protocol === 'https:' && !url.username && !url.password) out.add(url.origin);
+      if (url.protocol === 'https:' && !url.username && !url.password && PLAIN_HOST.test(url.hostname)) out.add(url.origin);
     } catch {
       // Not an address: left out.
     }
@@ -60,7 +67,7 @@ export function serverConnectSources(servers?: readonly string[]): string[] {
     } catch {
       continue;
     }
-    if (parsed.username !== '' || parsed.password !== '') continue;
+    if (parsed.username !== '' || parsed.password !== '' || !PLAIN_HOST.test(parsed.hostname)) continue;
     if (parsed.protocol === 'https:') {
       // Allowed for any host.
     } else if (parsed.protocol === 'http:' && LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase())) {
