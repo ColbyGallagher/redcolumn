@@ -23,8 +23,8 @@ export interface DriveFile {
 }
 
 export interface DriveApi {
-  /** Which drive this is (OneDrive when absent; 'folder' is a shared folder on this computer). */
-  readonly backend?: 'onedrive' | 'folder';
+  /** Which drive this is (OneDrive when absent; 'folder' is a shared folder on this computer; 'relay' a redcolumn relay). */
+  readonly backend?: 'onedrive' | 'folder' | 'relay';
   /** A web link that opens the session folder. */
   folderUrl?(folderId: string): string;
   /** Lists a public folder's files (read with the API key). */
@@ -54,6 +54,11 @@ export interface DriveApi {
   remove?(fileId: string): Promise<void>;
   /** Removes a session folder the app made and everything in it, to the drive's trash or recycle bin (Ending a session). */
   removeFolder?(folderId: string): Promise<void>;
+  /**
+   * Calls `onChange` as soon as anything in a folder changes (drives that can say so, such as a
+   * relay), so a session reads it at once instead of at its next poll. Returns a stop function.
+   */
+  watch?(folderId: string, onChange: () => void): () => void;
   /** Who a folder is shared with, as the drive reports it (for those allowed to see). */
   listPermissions?(folderId: string): Promise<DrivePermission[]>;
   /** Changes what one of those people (or the link) may do. */

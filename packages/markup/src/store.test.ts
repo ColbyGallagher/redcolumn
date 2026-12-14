@@ -1,6 +1,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Y from 'yjs';
+
+test('replaced pages forget the sheet numbers read from them, but keep one a person typed', async () => {
+  const store = await MarkupStore.open('test', { persist: false });
+  const info = (number: string) => ({ number, title: null, discipline: null, scaleText: null, revision: null, source: 'text' as const, confidence: 1 });
+  store.setDetectedSheets([
+    [0, info('A-101')],
+    [1, info('A-102')],
+    [2, info('A-103')],
+  ]);
+  store.editSheet(2, { number: 'A-103B' });
+  store.forgetImported([1, 2]);
+  const sheets = store.allSheets();
+  assert.deepEqual([sheets[0]?.number, sheets[1], sheets[2]?.number], ['A-101', undefined, 'A-103B']);
+  await store.destroy();
+});
 import { MarkupStore } from './store.ts';
 import { DEFAULT_STYLES, type Markup } from './model.ts';
 import type { EditorContext } from './document.ts';

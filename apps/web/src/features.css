@@ -887,7 +887,8 @@
 
 .markups-scroll {
   flex: 1;
-  min-height: 0;
+  /* A few rows at least, however much the toolbar above wraps; past that the dock scrolls. */
+  min-height: 96px;
   overflow: auto;
 }
 
@@ -1279,6 +1280,13 @@
   flex-direction: column;
   gap: 4px;
   margin-bottom: 12px;
+}
+
+/* `.modal input { flex: 1 }` is for rows; in this column it would squash the box to its text's height. */
+.modal .col-field > input:not([type='checkbox']):not([type='radio']):not([type='color']),
+.col-field > select,
+.col-field > textarea {
+  flex: none;
 }
 
 .col-field > span:first-child {
@@ -3163,6 +3171,12 @@ html.list-dragging * {
   user-select: none;
 }
 
+.markups tr.group-row td.subtotal {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .markups tr.group-row .fold {
   display: inline-block;
   width: 12px;
@@ -4325,6 +4339,17 @@ html.list-dragging * {
   justify-content: space-between;
 }
 
+/* The buttons wrap inside the box rather than running out of it (and off the window). */
+.visual-search .vs-apply {
+  flex-wrap: wrap;
+  white-space: normal;
+}
+
+.visual-search {
+  max-width: calc(100vw - 32px);
+  box-sizing: border-box;
+}
+
 .visual-search .vs-nav span {
   flex: 1;
   text-align: center;
@@ -4876,6 +4901,28 @@ html.list-dragging * {
 
 .forms-panel .sheet-actions.wrap {
   flex-wrap: wrap;
+}
+
+.forms-panel .xfa-note {
+  margin: 6px 8px;
+}
+
+.forms-panel .xfa-note p {
+  margin: 0 0 6px;
+}
+
+.forms-panel .script-notes {
+  margin: 6px 8px;
+  font-size: 12px;
+}
+
+.forms-panel .script-notes ul {
+  margin: 4px 0 0;
+  padding-inline-start: 16px;
+}
+
+.forms-panel .script-notes code {
+  overflow-wrap: anywhere;
 }
 
 .forms-panel .form-fields {
@@ -9670,9 +9717,36 @@ tr.hidden-markup td {
 }
 
 .chat-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
   margin: 6px 0 0;
-  padding-inline-start: 16px;
+  padding: 0;
+  list-style: none;
   white-space: normal;
+}
+
+.chat-sources li {
+  max-width: 100%;
+}
+
+.chat-source {
+  display: inline-block;
+  max-width: 100%;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--muted);
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-source:hover {
+  color: inherit;
+  border-color: currentColor;
 }
 
 .chat-tool {
@@ -9691,13 +9765,34 @@ tr.hidden-markup td {
   border-inline-start-color: #d0573c;
 }
 
-.chat-tool pre {
+.chat-tool.running {
+  border-inline-start-color: #8b6cf0;
+}
+
+.chat-tool-lines {
   margin: 4px 0 0;
+  padding-inline-start: 16px;
   max-height: 160px;
   overflow: auto;
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-size: 11px;
+}
+
+.chat-tool-lines.result {
+  border-top: 1px solid var(--border);
+  padding-top: 4px;
+}
+
+.assistant-confirm-details {
+  margin: 0 0 12px;
+  padding-inline-start: 18px;
+  max-height: 200px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.assistant-confirm-details .more {
+  color: var(--muted);
 }
 
 .chat-status {

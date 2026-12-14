@@ -21,11 +21,13 @@ import { ColorMenu } from './ColorMenu';
 import { commonCapabilities, distinctIdentities, hasFormatDepth, identityOf, identityPatch, isCloudPlusSelection, isMixed, sameDepth, sharedDepth, sharedIdentity, styleMixed, toolDepth, toolIdentity, type IdentityField } from '../markup/selectionFormat';
 import { saveToolBack } from '../toolchest/saveBack';
 import { useMenubarSlot } from './menubarSlot';
+import { itemsThatFit } from './toolbarFold';
 import type { TakeoffAssemblyProps } from './RibbonAssembly';
 import { takesAssembly } from '../assemblies/assemblyChoice';
 import { useAssemblyChoice } from './AssemblyInputs';
 import { groupsInDock, moveToolGroup, type ToolDock, type ToolDockLayout } from './toolbarDock';
 import { configureDockGroups, getDockLayout, setDockLayout, subscribeDockLayout } from './toolbarDockStore';
+import { settings, useSettings } from '../settings/settings';
 
 /** How a tool's shortcut is shown in menus and tooltips, e.g. `L` or `Shift+N` (from the active profile). */
 export function toolShortcut(tool: Tool): string | undefined {
@@ -202,6 +204,8 @@ export const MEASURE_GROUPS: ToolGroup[] = [
 
 export const MARKUP_TOOLS: ToolEntry[] = MARKUP_GROUPS.flatMap((g) => g.tools);
 export const MEASURE_TOOLS: ToolEntry[] = MEASURE_GROUPS.flatMap((g) => g.tools);
+/** Every markup and measure tool once (Pick Line is in both toolbars). */
+export const ALL_TOOLS: ToolEntry[] = [...MARKUP_TOOLS, ...MEASURE_TOOLS].filter((e, i, all) => all.findIndex((x) => x.tool === e.tool) === i);
 
 const TOOL_HINTS = lazy((): Partial<Record<Tool, string>> => ({
   polyline: msg('click points; double-click or Enter to finish'),
@@ -365,6 +369,19 @@ function useDockHost(side: 'left' | 'right') {
   return host;
 }
 
+/** Smart Fill's gap size: screen pixels (a bare number) or a real length with a unit. */
+function FillGapField({ enabled }: { enabled: boolean }) {
+  const { fillGap } = useSettings();
+  const t = fillGap.trim();
+  const bad = !!t && !/^\d+(?:[.,]\d+)?\s*(?:px)?$/i.test(t) && parseLength(t, 'ft') === null;
+  return (
+    <label className="field" title={msg('Openings up to this wide are closed, like door openings, and door swings that size are ignored. A number is screen pixels; a length with a unit (3 ft 6 in, 900 mm) is real size on a page with a scale. Empty: only lines that stop just short of each other.')}>
+      {msg('Close gaps up to')}
+      <input value={fillGap} disabled={!enabled} size={7} placeholder={msg('auto')} aria-invalid={bad || undefined} onChange={(e) => settings.set({ fillGap: e.target.value })} />
+    </label>
+  );
+}
+
 export function ToolBar({ tools, state, styleType, textType, textMarkupStyle, markups, selectedStyle, cloudBubble, geometry, selection, enabled, visibleTools, author, onPlaceStamp, onNewStamp, onManageStamps, onUndo, onRedo, toolbarMenu }: ToolBarProps) {
   const seen = new Set<Tool>();
   const shown = ({ tool }: { tool: Tool }) => {
@@ -374,6 +391,7 @@ export function ToolBar({ tools, state, styleType, textType, textMarkupStyle, ma
   };
   const toolsPick = (tool: Tool) => tools.setTool(tool);
   const slot = useMenubarSlot();
+  const { barRef, rowRef, moreRef, kept, moreOpen, toggleMore, barStyle } = useOneRowFold();
   const leftHost = useDockHost('left');
   const rightHost = useDockHost('right');
   const layout = useSyncExternalStore(subscribeDockLayout, getDockLayout);
@@ -484,7 +502,8 @@ export function ToolBar({ tools, state, styleType, textType, textMarkupStyle, ma
     );
   };
   const row = (
-    <div className={`toolbar tools${dragging && over?.dock === 'top' && !over.id ? ' drop-here' : ''}`} {...dockProps('top')}>
+    <div ref={barRef} style={barStyle} className={`toolbar tools${dragging && over?.dock === 'top' && !over.id ? ' drop-here' : ''}`} {...dockProps('top')}>
+      <div ref={rowRef} className={`tools-row${moreOpen ? ' expanded' : ''}`} style={moreOpen ?? undefined} data-kept={kept ?? undefined}>
       {groupsAt('top')}
       <StyleControls tools={tools} state={state} styleType={styleType} textType={textType} textMarkupStyle={textMarkupStyle} markups={markups} selectedStyle={selectedStyle} cloudBubble={cloudBubble} geometry={geometry} selection={selection} enabled={enabled} />
       <span className="sep" />
@@ -497,12 +516,21 @@ export function ToolBar({ tools, state, styleType, textType, textMarkupStyle, ma
       <button className="btn" disabled={!state.selected.size} onClick={() => tools.deleteSelected()} title={msg('Delete (Del)')}>
         🗑
       </button>
-      {toolbarMenu && (
-        <>
-          <span className="grow" />
-          {toolbarMenu}
-        </>
+      </div>
+      {kept !== null && (
+        <button
+          ref={moreRef}
+          type="button"
+          className={`btn tools-more${moreOpen ? ' active' : ''}`}
+          aria-expanded={!!moreOpen}
+          aria-label={msg('More tools')}
+          title={msg('More tools: the ones that do not fit on the bar')}
+          onClick={toggleMore}
+        >
+          ⋯
+        </button>
       )}
+      {toolbarMenu}
     </div>
   );
   // In the menu bar's row, beside the redcolumn menu; without one, under it.
@@ -513,6 +541,92 @@ export function ToolBar({ tools, state, styleType, textType, textMarkupStyle, ma
       {sideDock('right', rightHost)}
     </>
   );
+}
+
+/**
+ * The one-row toolbar never wraps (a wrap would push the whole window down whenever a selection adds
+ * style controls). What does not fit is hidden and shown by the More button, which drops the whole
+ * bar open over the page without moving it.
+ */
+function useOneRowFold() {
+  const barRef = useRef<HTMLDivElement>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
+  // How many of the row's items stay on it, or null when all fit; and the open More panel's place.
+  const [kept, setKept] = useState<number | null>(null);
+  const [moreOpen, setMoreOpen] = useState<{ top: number; insetInlineStart: number; width: number } | null>(null);
+  // The bar's height while the row is lifted out over the page, so the bar keeps it.
+  const [openHeight, setOpenHeight] = useState<number | null>(null);
+
+  const measure = () => {
+    const row = rowRef.current;
+    if (!row || moreOpen) return;
+    // The row's items as laid out: a cluster with no box of its own (display: contents) is its controls,
+    // so a long cluster folds control by control rather than all at once.
+    const items: Element[] = [];
+    const collect = (el: Element) => {
+      if (getComputedStyle(el).display === 'contents') {
+        el.removeAttribute('data-folded');
+        [...el.children].forEach(collect);
+      } else items.push(el);
+    };
+    [...row.children].forEach(collect);
+    const box = row.getBoundingClientRect();
+    const rtl = getComputedStyle(row).direction === 'rtl';
+    const ends = items.map((el) => {
+      const r = el.getBoundingClientRect();
+      return rtl ? box.right - r.left : r.right - box.left;
+    });
+    // The More button's room (its width and the bar's gap): while it shows, the row is that much narrower.
+    const gap = parseFloat(getComputedStyle(barRef.current!).columnGap) || 0;
+    const more = (moreRef.current?.offsetWidth ?? 32) + gap;
+    const n = itemsThatFit(ends, row.clientWidth + (moreRef.current ? more : 0), more);
+    items.forEach((el, i) => el.toggleAttribute('data-folded', i >= n));
+    const next = n < items.length ? n : null;
+    if (next !== kept) setKept(next);
+  };
+  // After every render (a selection adds controls; a tool changes them) and on every resize.
+  useLayoutEffect(measure);
+  useEffect(() => {
+    const bar = barRef.current;
+    if (!bar || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => measure());
+    ro.observe(bar);
+    return () => ro.disconnect();
+  });
+
+  const toggleMore = () => {
+    const row = rowRef.current;
+    if (moreOpen || !row) return setMoreOpen(null);
+    setOpenHeight(barRef.current?.offsetHeight ?? null);
+    setMoreOpen({ top: row.offsetTop, insetInlineStart: row.offsetLeft, width: row.offsetWidth });
+  };
+  // Closes on a click outside the bar, or Escape.
+  useEffect(() => {
+    if (!moreOpen) return;
+    const POPUPS = '.menu-drop, .color-pop, .combo-list, .ls-list, .font-picker-pop, .hatch-pop, .stamp-menu';
+    const away = (e: PointerEvent) => {
+      const t = e.target as Element;
+      if (!barRef.current?.contains(t) && !t.closest?.(POPUPS)) setMoreOpen(null);
+    };
+    // Escape closes a control's own list first; with none open, the panel.
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !barRef.current?.querySelector('[aria-expanded="true"]:not(.tools-more)')) setMoreOpen(null);
+    };
+    document.addEventListener('pointerdown', away, true);
+    // Captured at the window, before the app's own Escape handling can stop it.
+    window.addEventListener('keydown', key, true);
+    return () => {
+      document.removeEventListener('pointerdown', away, true);
+      window.removeEventListener('keydown', key, true);
+    };
+  }, [moreOpen]);
+  // Nothing left to show: the panel closes.
+  useEffect(() => {
+    if (kept === null && moreOpen) setMoreOpen(null);
+  }, [kept, moreOpen]);
+  const barStyle = moreOpen && openHeight ? { minHeight: openHeight } : undefined;
+  return { barRef, rowRef, moreRef, kept, moreOpen, toggleMore, barStyle };
 }
 
 export type ClusterRenderer = (props: { id: string; label: string; kind?: string; children: ReactNode }) => ReactNode;
@@ -606,6 +720,9 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
                 ))}
               </select>
             </label>
+          </PropLine>
+          <PropLine>
+            <FillGapField enabled={enabled} />
           </PropLine>
         </Cluster>
       )}
@@ -1209,6 +1326,44 @@ function Cluster({ id, label, kind, show = true, children }: { id?: string; labe
   );
 }
 
+/**
+ * A Subject or Label field. It remembers which markups were selected when it was typed in, and
+ * commits to them on Enter, on blur, or when the selection changes under it (a click on another
+ * markup), so a half-typed edit is never lost nor moved to the markup clicked next.
+ */
+type IdentityTarget = { ids: readonly string[]; store: NonNullable<ToolBarProps['selection']>['store'] };
+
+function IdentityInput({ list, name, value, mixed, disabled, targets, onCommit }: { list?: string; name: string; value: string; mixed: boolean; disabled: boolean; targets: IdentityTarget | null; onCommit: (value: string, targets: IdentityTarget | null) => void }) {
+  const typedFor = useRef<{ targets: IdentityTarget | null; value: string } | null>(null);
+  const commitRef = useRef(onCommit);
+  commitRef.current = onCommit;
+  const flush = () => {
+    const t = typedFor.current;
+    typedFor.current = null;
+    if (t) commitRef.current(t.value, t.targets);
+  };
+  // Unmounted with an edit still open: the selection moved on (this field is keyed on it).
+  useEffect(() => () => flush(), []);
+  return (
+    <input
+      className="ident"
+      type="text"
+      list={list}
+      aria-label={name}
+      defaultValue={value}
+      placeholder={mixed ? msg('Mixed') : undefined}
+      disabled={disabled}
+      onChange={(e) => {
+        typedFor.current = { targets: typedFor.current?.targets ?? targets, value: e.currentTarget.value };
+      }}
+      onBlur={flush}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.currentTarget.blur();
+      }}
+    />
+  );
+}
+
 const NEW_LAYER = '\u0000new-layer';
 const MIXED = '\u0000mixed';
 
@@ -1255,21 +1410,28 @@ export function MarkupFields({ tools, state, markups, selection, enabled, pageSc
     const names = sel.markups.map((m) => shownOf(m, f));
     return names.every((n) => n === names[0]) ? { value: names[0] ?? '', mixed: false } : { value: '', mixed: true };
   };
-  const commit = (f: IdentityField, value: string) => {
+  /**
+   * Sets a field on the markups that were selected when it was typed in (`ids`), or on the running
+   * tool (null). A field commits when it loses focus, which can be after a click has picked another
+   * markup: the edit still goes where it was typed.
+   */
+  const commit = (f: IdentityField, value: string, typedFor: IdentityTarget | null) => {
     if (!enabled) return;
-    if (!sel) {
+    if (!typedFor) {
       if (value !== toolIdentity(base, edits, f)) tools.setToolFields({ [f]: value });
       return;
     }
-    const targets = sel.markups.map((m) => sel.store.get(m.id) ?? m).filter((m) => !m.locked && sel.store.mayEdit(m));
+    const { ids, store } = typedFor;
+    const targets = ids.map((id) => store.get(id)).filter((m): m is Markup => !!m && !m.locked && store.mayEdit(m));
     // A field commits on Enter and again on blur: the repeat changes nothing and must not make a second undo step.
     const next = f === 'layer' ? value : value.trim();
     if (!targets.length || targets.every((m) => shownOf(m, f) === next)) return;
-    sel.store.checkpoint();
-    sel.store.batch(() => {
-      for (const m of targets) sel.store.update(m.id, identityPatch(m, f, value));
+    store.checkpoint();
+    store.batch(() => {
+      for (const m of targets) store.update(m.id, identityPatch(m, f, value));
     });
   };
+  const selectedIds: IdentityTarget | null = sel ? { ids: sel.markups.map((m) => m.id), store: sel.store } : null;
   const idKey = sel ? sel.markups.map((m) => m.id).join(',') : `tool:${state.tool}`;
   const depthType = sel ? sel.markups[0]!.type : state.tool;
   const depth = sel
@@ -1318,19 +1480,15 @@ export function MarkupFields({ tools, state, markups, selection, enabled, pageSc
   const text = (f: IdentityField, title: string, name: string, current: { value: string; mixed: boolean }, list?: string) => (
     <label className="field" title={title}>
       {name}
-      <input
+      <IdentityInput
         key={`${idKey}:${f}:${current.mixed ? 'mixed' : current.value}`}
-        className="ident"
-        type="text"
         list={list}
-        aria-label={name}
-        defaultValue={current.value}
-        placeholder={current.mixed ? msg('Mixed') : undefined}
+        name={name}
+        value={current.value}
+        mixed={current.mixed}
         disabled={!enabled}
-        onBlur={(e) => commit(f, e.currentTarget.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') e.currentTarget.blur();
-        }}
+        targets={selectedIds}
+        onCommit={(value, ids) => commit(f, value, ids)}
       />
     </label>
   );
@@ -1356,8 +1514,8 @@ export function MarkupFields({ tools, state, markups, selection, enabled, pageSc
           disabled={!enabled}
           onChange={(e) => {
             const v = e.target.value;
-            if (v === NEW_LAYER) void askLayer?.().then((name) => name && commit('layer', name.trim()));
-            else commit('layer', v);
+            if (v === NEW_LAYER) void askLayer?.().then((name) => name && commit('layer', name.trim(), selectedIds));
+            else commit('layer', v, selectedIds);
           }}
         >
           {layer.mixed && (

@@ -1,7 +1,7 @@
 import { msg } from '@nb/i18n';
 import { BUILT_IN_TOTALS, parsePages, parseTarget, quantityTotal, targetText, type QuantityFilter, type QuantityLinkDef, type QuantityRecord, type QuantityTotal } from '@nb/markup/quantityLink';
 import { useMemo, useState } from 'react';
-import { choices } from '../quantitylink/records';
+import { choices, totalChoiceNames } from '../quantitylink/records';
 import { totalProblem, type LinkOutcome } from '../quantitylink/apply';
 import type { QuantityLinkStatus, SavedQuantityLinks } from '../quantitylink/useQuantityLinks';
 
@@ -81,7 +81,9 @@ export function QuantityLinkDialog({ saved, status, outcomes, records, numberCol
   const [draft, setDraft] = useState<Draft | null>(null);
   const filters = FILTERS();
   const labels = totalLabels();
-  const totalName = (t: QuantityTotal) => (t.startsWith('custom:') ? (numberColumns.find((c) => c.key === t)?.label ?? t) : labels[t as keyof typeof labels]);
+  // A custom column named like a built-in total ("Cost") gets a suffix, so the Total list never shows one name twice.
+  const names = totalChoiceNames(labels, numberColumns, (name) => msg('{name} (custom column)', { name }));
+  const totalName = (t: QuantityTotal) => names[t] ?? t;
   const options = useMemo(() => Object.fromEntries(filters.map((f) => [f.key, choices(records, f.pick)])) as Record<FilterKey, string[]>, [records]);
   const busy = status.kind === 'updating';
 
@@ -182,7 +184,7 @@ export function QuantityLinkDialog({ saved, status, outcomes, records, numberCol
                 ))}
                 {numberColumns.map((c) => (
                   <option key={c.key} value={c.key}>
-                    {c.label}
+                    {totalName(c.key)}
                   </option>
                 ))}
               </select>

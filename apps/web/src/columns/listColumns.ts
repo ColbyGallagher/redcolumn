@@ -1,4 +1,4 @@
-import { isMeasureKind, isTextType, markupLabel, MARKUP_LABELS, measureProps, spacePath, threadReplies, type Assembly, type CustomColumn, type Markup, type MarkupStatusDef, type Reply } from '@nb/markup';
+import { isMeasureKind, isTextType, markupLabel, punchKindOf, MARKUP_LABELS, measureProps, spacePath, threadReplies, type Assembly, type CustomColumn, type Markup, type MarkupStatusDef, type Reply } from '@nb/markup';
 import { areaUnitOf, DEFAULT_SCALE, effectiveSlopeFactor, formatArea, formatLength, formatMeasure, formatSlope, formatVolume, measureDetails, measureValue, METERS_PER_UNIT, planValue, quantityOf, slopeApplies, slopeIsFlat, toDisplayQuantity, volumeUnitOf, type Scale } from '@nb/measure';
 import { formatFixed, formatTrimmed, parseNumber as parseTypedNumber } from '@nb/i18n';
 import type { SheetInfo } from '@nb/sheets';
@@ -203,6 +203,9 @@ function slopeCells(m: Markup, scale: Scale, props: ReturnType<typeof measurePro
   };
 }
 
+/** Names a formula may use besides the columns': [Quantity] and [Qty] are the measurement's value, as in the Calculation hint. A column of their own by that name wins. */
+export const FORMULA_ALIASES: Readonly<Record<string, string>> = { quantity: 'measurement', qty: 'measurement' };
+
 /** Every column's cell for one markup, calculation columns included. */
 export function cellsFor(m: Markup, ctx: CellContext): Record<string, Cell> {
   const scale = ctx.scaleOf(m) ?? DEFAULT_SCALE;
@@ -241,7 +244,8 @@ export function cellsFor(m: Markup, ctx: CellContext): Record<string, Cell> {
     status: cell(statusName(m.status, ctx.statuses)),
     checked: { text: m.checked ? '✓' : '', num: m.checked ? 1 : 0 },
     raisedRev: cell(m.raisedRev ?? ''),
-    comment: cell((isTextType(m.type) ? m.text : m.comment) ?? ''),
+    // A punch item's text is its number (P-002); what needs doing is its comment.
+    comment: cell((isTextType(m.type) && !punchKindOf(m) ? m.text : m.comment) ?? ''),
     type: cell(MARKUP_LABELS[m.type] ?? m.type),
     color: cell(m.style.stroke),
     capture: cell(m.capture ? 'Yes' : ''),
@@ -273,6 +277,7 @@ export function cellsFor(m: Markup, ctx: CellContext): Record<string, Cell> {
   for (const b of BUILT_IN_COLUMNS) byName.set(b.label.toLowerCase(), b.key);
   byName.set('comment', 'comment');
   byName.set('color', 'color');
+  for (const [alias, key] of Object.entries(FORMULA_ALIASES)) byName.set(alias, key);
   for (const c of ctx.columns) byName.set(c.name.trim().toLowerCase(), customKey(c.id));
   const visiting = new Set<string>();
   const computeFormula = (c: CustomColumn): Cell => {
@@ -481,15 +486,41 @@ export function commentListMarkups(markups: readonly Markup[]): Markup[] {
   return markups.filter((m) => !skip.has(m.id));
 }
 
-/** Rows filtered and sorted as the list shows them. */
+/**
+ * A markup's cells, kept per markup between rebuilds of the list. Markups are never changed in
+ * place (an edit makes a new object), so a markup seen before has the same cells, as long as the
+ * list's context and settings are the same: make a new cache when either changes.
+ */
+export type CellCache = WeakMap<Markup, Record<string, Cell>>;
+
+/** `cellsFor`, from `cache` when this markup's cells were worked out before. */
+export function cachedCells(m: Markup, ctx: CellContext, cache?: CellCache): Record<string, Cell> {
+  if (!cache) return cellsFor(m, ctx);
+  let cells = cache.get(m);
+  if (!cells) {
+    cells = cellsFor(m, ctx);
+    cache.set(m, cells);
+  } else if (!m.seq && ctx.idLabel) {
+    // A temporary ID (a live session's, until the server numbers the markup) can change while the markup does not.
+    const label = ctx.idLabel(m) ?? '';
+    if (cells.seq?.text !== label) {
+      cells = { ...cells, seq: cell(label, null) };
+      cache.set(m, cells);
+    }
+  }
+  return cells;
+}
+
+/** Rows filtered and sorted as the list shows them. `cache` keeps each markup's cells between calls. */
 export function buildRows(
   markups: readonly Markup[],
   ctx: CellContext,
   filters: Readonly<Record<string, string>>,
   sort: SortState | null,
   advanced: AdvancedFilter | null = null,
+  cache?: CellCache,
 ): ListRowData[] {
-  const rows = commentListMarkups(markups).map((m) => ({ markup: m, cells: cellsFor(m, ctx) }));
+  const rows = commentListMarkups(markups).map((m) => ({ markup: m, cells: cachedCells(m, ctx, cache) }));
   const active = Object.entries(filters).filter(([, f]) => f.trim());
   const shown = active.length || advanced?.rules.length ? rows.filter((r) => active.every(([k, f]) => matchesFilter(r.cells[k], f)) && matchesAdvanced(r.cells, advanced)) : rows;
   const base = (a: ListRowData, b: ListRowData) => a.markup.pageIndex - b.markup.pageIndex || a.markup.createdAt - b.markup.createdAt;

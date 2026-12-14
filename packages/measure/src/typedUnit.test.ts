@@ -1,0 +1,19 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { parseLength, typedLengthUnit } from './scale.ts';
+
+test('the unit a typed length names first is read from its marks or words', () => {
+  assert.equal(typedLengthUnit(`10'-0"`), 'ft');
+  assert.equal(typedLengthUnit(`6"`), 'in');
+  assert.equal(typedLengthUnit('450mm'), 'mm');
+  assert.equal(typedLengthUnit('1.2 m'), 'm');
+  assert.equal(typedLengthUnit('2 feet'), 'ft');
+  // A plain number names no unit; text that is not a length names none either.
+  assert.equal(typedLengthUnit('25'), null);
+  assert.equal(typedLengthUnit('ten feet'), null);
+});
+
+test('10\'-0" read in the unit it names is 10 feet, wherever metric is the default', () => {
+  const unit = typedLengthUnit(`10'-0"`)!;
+  assert.equal(parseLength(`10'-0"`, unit), 10);
+});

@@ -329,6 +329,28 @@ export function parseLength(text: string, unit: LengthUnit): number | null {
   return total > 0 ? total : null;
 }
 
+/**
+ * The unit a typed length names first (`10'-0"` is feet, `450mm` millimetres), or null when it
+ * names none (a plain `25`) or is not a length. So a length typed in feet can be taken in feet even
+ * where metric units are the default.
+ */
+export function typedLengthUnit(text: string): LengthUnit | null {
+  const t = normalizeNumberText(text.trim())
+    .toLowerCase()
+    .replace(/[“”″]/g, '"')
+    .replace(/[‘’′]/g, "'");
+  if (!t || parseLength(text, 'm') === null) return null;
+  LENGTH_PART.lastIndex = 0;
+  while (LENGTH_PART.lastIndex < t.length) {
+    const at = LENGTH_PART.lastIndex;
+    const m = LENGTH_PART.exec(t);
+    if (!m || LENGTH_PART.lastIndex === at) return null;
+    const mark = m[6];
+    if (mark) return UNIT_WORDS.find(([re]) => re.test(mark.replace(/\.$/, '')))?.[1] ?? null;
+  }
+  return null;
+}
+
 function parseInches(text: string): number | null {
   // "1", "1/4", "1-1/2", "1 1/2", "0.5"
   const m = /^(\d+(?:\.\d+)?)?(?:[\s-]*(\d+)\/(\d+))?$/.exec(text.trim());

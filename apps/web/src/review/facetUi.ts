@@ -45,6 +45,7 @@ const COMMANDS: Record<FacetName, readonly string[]> = {
     'tools.formField',
     'tools.forms',
     'tools.autoFields',
+    'tools.xfaToPages',
     'edit.eraseContent',
     'edit.cutContent',
     'edit.editText',

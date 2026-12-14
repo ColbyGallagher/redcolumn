@@ -39,6 +39,10 @@ The status, who set it and when, is recorded in the **Status** column of the lis
 - **Check** (right-click › **Check**) ticks a markup as reviewed. It is separate from the status.
 - **Flag** (right-click › **Flag**) marks it so it shows in the [Flags panel](#flags-panel).
 
+## Pop-up notes from other programs
+
+Acrobat, Revu and other PDF programs show a markup's comment in a pop-up note that can be moved, resized and left open. redcolumn keeps where each markup's pop-up note sits and whether it is open, in PDFs and in XFDF files, and saves them back unchanged, so the notes are where your reviewers left them when the file goes back to them.
+
 ## Show reply bubbles on the page
 
 Choose {{View > Always Show Reply Indicators}} to show a small bubble with a count on markups that have replies.

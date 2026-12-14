@@ -153,6 +153,7 @@ const PDF_TYPES: PickerOptions['types'] = [
   { get description() { return msg('DWG and DXF drawings'); }, accept: { 'image/vnd.dwg': ['.dwg'], 'image/vnd.dxf': ['.dxf'] } },
   // Opened in the 3D viewer (Experimental).
   { get description() { return msg('IFC models'); }, accept: { 'application/x-step': ['.ifc'] } },
+  { get description() { return msg('U3D and PRC 3D content'); }, accept: { 'model/u3d': ['.u3d'], 'model/prc': ['.prc'] } },
 ];
 
 /** Shows the system Open dialog; null if the browser has none (use the file input) or it was cancelled. */
@@ -201,14 +202,30 @@ export async function writeToHandle(handle: FileSystemFileHandle, data: Blob | B
   return true;
 }
 
-/** Shows the system Save As dialog and writes `data` there. Returns the chosen file, or null if cancelled. */
-export async function saveAsWithPicker(name: string, mime: string, data: Blob | BufferSource): Promise<FileSystemFileHandle | null | 'unsupported'> {
+/** True when two handles are the same file on disk (desktop tokens are one per path). */
+export async function sameFile(a: FileSystemFileHandle, b: FileSystemFileHandle): Promise<boolean> {
+  const ta = tokenOf(a);
+  const tb = tokenOf(b);
+  if (ta || tb) return ta === tb;
+  try {
+    return await a.isSameEntry(b);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Shows the system Save As dialog and writes `data` there. Returns the chosen file, or null if cancelled.
+ * `allow`, asked before writing, can refuse the chosen file (an open drawing an export would replace).
+ */
+export async function saveAsWithPicker(name: string, mime: string, data: Blob | BufferSource, allow?: (picked: FileSystemFileHandle) => Promise<boolean>): Promise<FileSystemFileHandle | null | 'unsupported'> {
   const host = desktop();
   if (host?.nativeFiles) {
     // A file that could not be written (open in another program, read-only, disk full) is an
     // error the person needs to see, not a reason to fall back to a download.
     const picked = await host.pickSave(name);
     if (!picked) return null;
+    if (allow && !(await allow(tokenHandle(picked.token, picked.name)))) return null;
     if (!(await host.writeToken(picked.token, await toBytes(data)))) throw new Error(msg('{name} could not be written.', { name: picked.name }));
     return tokenHandle(picked.token, picked.name);
   }
@@ -221,6 +238,7 @@ export async function saveAsWithPicker(name: string, mime: string, data: Blob | 
       id: 'redcolumn-save',
       ...(ext && mime ? { types: [{ description: `${ext.slice(1).toUpperCase()} file`, accept: { [mime]: [ext] } }] } : {}),
     });
+    if (allow && !(await allow(handle))) return null;
     const w = await handle.createWritable();
     await w.write(data);
     await w.close();

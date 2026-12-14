@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { appCsp, helpCsp, redirectCsp, securityHeaders, timestampConnectSources } from './csp';
+import { appCsp, helpCsp, redirectCsp, relayConnectSources, securityHeaders, timestampConnectSources } from './csp';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const directives = (csp: string) => new Map(csp.split(/;\s*/).map((d) => [d.split(' ')[0]!, d.split(' ').slice(1)]));
@@ -24,6 +24,15 @@ test('the app policy lists cloud hosts only for the providers that are configure
   const ms = directives(appCsp({ microsoft: true }));
   assert.ok(ms.get('connect-src')!.includes('https://graph.microsoft.com'));
   assert.deepEqual(ms.get('frame-src'), ["'none'"]);
+});
+
+test('Dropbox hosts are allowed only when Dropbox is configured, and only its API and content hosts', () => {
+  const without = directives(appCsp({ microsoft: true })).get('connect-src')!;
+  assert.ok(!without.some((h) => /dropbox/.test(h)), without.join(' '));
+  assert.equal(appCsp({ microsoft: false, dropbox: false }), appCsp({ microsoft: false }));
+  const connect = directives(appCsp({ microsoft: false, dropbox: true })).get('connect-src')!;
+  assert.deepEqual(connect.filter((h) => /dropbox/.test(h)), ['https://api.dropboxapi.com', 'https://content.dropboxapi.com']);
+  assert.deepEqual(directives(appCsp({ microsoft: false, dropbox: true })).get('frame-src'), ["'none'"]);
 });
 
 test('the app may reach the community library host and no other GitHub host', () => {
@@ -62,4 +71,12 @@ test('time stamp servers for the browser build are added to connect-src as https
   assert.ok(connect.includes('https://tsa.example'));
   // None configured: the policy is as before.
   assert.equal(appCsp({ microsoft: false, timestampServers: [] }), appCsp({ microsoft: false }));
+});
+
+test('relays on another origin are added to connect-src: https, or http on this computer only', () => {
+  assert.deepEqual(relayConnectSources(['https://relay.example:8443/x', 'http://192.168.1.20:8787', 'http://localhost:8787', 'https://u:p@relay.example', 'nonsense']), ['https://relay.example:8443', 'http://localhost:8787']);
+  const connect = directives(appCsp({ microsoft: false, relays: ['https://relay.example'] })).get('connect-src')!;
+  assert.ok(connect.includes('https://relay.example'));
+  assert.ok(!connect.includes('wss://relay.example'), 'the relay is reached over https only');
+  assert.equal(appCsp({ microsoft: false, relays: [] }), appCsp({ microsoft: false }));
 });

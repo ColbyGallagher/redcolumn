@@ -7,6 +7,7 @@ window.HELP_TOC = [
       { id: 'workspace', title: 'A tour of the screen' },
       { id: 'open', title: 'Open a PDF' },
       { id: 'open-drawings', title: 'Open a DWG or DXF drawing' },
+      { id: 'print-to-redcolumn', title: 'Print, scan or convert into redcolumn' },
       { id: 'save', title: 'Save your work' },
       { id: 'tabs', title: 'Work with several documents' },
       { id: 'file-access', title: 'File Access (your files on this device)' },
@@ -308,6 +309,7 @@ window.HELP_TOC = [
       { id: 'profiles', title: 'Profiles' },
       { id: 'shortcuts', title: 'Keyboard shortcuts' },
       { id: 'panels', title: 'Arrange the panels' },
+      { id: 'toolbars', title: 'Customize the toolbars' },
       { id: 'deploy', title: 'Deploy to an organisation (for IT)' },
     ],
   },
@@ -320,6 +322,7 @@ window.HELP_TOC = [
           { id: 'mcp', title: 'Connect an AI client' },
           { id: 'mcp-models', title: 'Which AI model for which job' },
           { id: 'glean-chat', title: 'Chat with Glean' },
+          { id: 'checkpoints', title: 'Checkpoints' },
         ],
       },
       {

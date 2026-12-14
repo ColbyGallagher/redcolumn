@@ -233,6 +233,8 @@ export interface Settings {
   reuseTool: boolean;
   /** Hovering over a markup or Modify tool for a moment shows a short animation of how to use it. */
   toolPreviews: boolean;
+  /** The chat asks before every change the assistant makes, as the MCP server does. Off: changes show live with an Undo button, and only what cannot be undone asks. */
+  chatAskEveryChange: boolean;
   /** Eraser size, and whether it deletes whole markups (annotation eraser) rather than parts of strokes. */
   eraserSize: 'small' | 'medium' | 'large';
   eraserWhole: boolean;
@@ -240,6 +242,8 @@ export interface Settings {
    * Offset: the distance copies are made at, as typed in the page's units (empty: through the
    * clicked point), and how many copies each click makes.
    */
+  /** Smart Fill: openings up to this wide are closed, as typed: screen pixels (a number), or a length with a unit on a scaled page. Empty: automatic. */
+  fillGap: string;
   offsetDistance: string;
   offsetCount: number;
   /** Fillet radius and Chamfer distance as typed (empty: a sharp corner). */
@@ -557,8 +561,10 @@ export const DEFAULT_SETTINGS: Settings = {
   keepViewBetweenPages: true,
   reuseTool: true,
   toolPreviews: true,
+  chatAskEveryChange: false,
   eraserSize: 'medium',
   eraserWhole: false,
+  fillGap: '',
   offsetDistance: '',
   offsetCount: 1,
   filletRadius: '',

@@ -30,6 +30,8 @@ export interface PunchReportOptions {
   subtitle?: string;
   /** Short lines under the title, e.g. how many items are open. */
   notes?: string[];
+  /** Writes the Due date (stored as yyyy-mm-dd) in the reader's locale; without it the stored text is shown. */
+  formatDate?: (iso: string) => string;
 }
 
 const PAGE = { w: 612, h: 792 };
@@ -98,12 +100,15 @@ export async function punchReportPdf(items: readonly PunchReportItem[], opts: Pu
     const facts: [string, string][] = [
       ['Trade', r.trade],
       ['Assigned to', r.assignee],
-      ['Due', r.due],
+      ['Due', r.due && opts.formatDate ? opts.formatDate(r.due) : r.due],
       ['Location', r.location],
-      ['Page', String(r.page)],
+      // The sheet's label (A-101) says where it is; the page number only when the page has none.
+      r.sheet ? ['Sheet', r.sheet] : ['Page', String(r.page)],
     ];
     const factsWidth = snap ? usable - SNAPSHOT.w - GAP : usable;
-    const comment = r.comment ? wrap(font, safe(font, r.comment), factsWidth - 8, FONT) : [];
+    // The comment, then the replies under it, each "author: text".
+    const said = [r.comment, ...(r.replies ?? []).map((x) => (x.author ? `${x.author}: ${x.text}` : x.text))].filter(Boolean).join('\n');
+    const comment = said ? wrap(font, safe(font, said), factsWidth - 8, FONT) : [];
     const factLines = facts.filter(([, v]) => v).length;
     const textH = factLines * LINE + (comment.length ? 6 + comment.length * LINE : 0);
     const bodyH = Math.max(textH, snap ? fit(snap, SNAPSHOT).height : 0);
