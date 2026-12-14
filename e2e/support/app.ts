@@ -179,7 +179,7 @@ export const test = base.extend<{ app: App; settings: Record<string, unknown>; t
           // Two printers that do not exist, so no test depends on the machine's own.
           ipcMain.handle('print:printers', () => ({ printers: [{ name: 'e2e-a', displayName: 'E2E Printer A' }, { name: 'e2e-b', displayName: 'E2E Printer B' }], defaultName: 'e2e-b', properties: false }));
           ipcMain.handle('print:properties', () => undefined);
-          ipcMain.handle('print:pdf', (_e, bytes: Uint8Array) => void jobs.push({ pdf: bytes, pages: 0, done: true }));
+          ipcMain.handle('print:pdf', (_e, bytes: Uint8Array, settings?: unknown) => void jobs.push({ pdf: bytes, pages: 0, done: true, settings }));
           ipcMain.handle('print:begin', () => {
             const id = `e2e-${pending.size + 1}`;
             const job = { pages: 0, done: false };
