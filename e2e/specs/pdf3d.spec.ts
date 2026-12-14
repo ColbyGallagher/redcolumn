@@ -35,7 +35,8 @@ test.describe('3D content in a PDF', () => {
     await app.cmd('document.open3d');
     const view = app.page.locator('.model-view');
     await expect(view).toHaveAttribute('data-state', 'ready', { timeout: 90_000 });
-    await expect(app.page.locator('.doc-tab.active')).toContainText('model3d-prc 3D.prc');
+    // Long tab names are shortened on screen; the title holds the whole name.
+    await expect(app.page.locator('.doc-tab.active')).toHaveAttribute('title', 'model3d-prc 3D.prc');
     // Two bodies of 12 triangles each, and nothing left out.
     await expect(view).toHaveAttribute('data-triangles', '24');
     await expect(view.locator('.model-status')).toBeHidden();
