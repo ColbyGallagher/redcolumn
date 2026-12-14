@@ -3,7 +3,7 @@ import { keyed } from '../i18n/keyed';
 import { useState } from 'react';
 import type { PageText } from '@nb/sheets';
 import type { Scale } from '@nb/measure';
-import { parsePageRange, scaleFromRegions, textInRegion, type Region } from '../sheets/regions';
+import { parsePageRange, regionsOnPage, scaleFromRegions, textInRegion, type Region } from '../sheets/regions';
 import { rangeText } from '../measure/scalePresets';
 
 interface Props {
@@ -31,7 +31,9 @@ export function ScaleRegionsPanel({ regions, drawing, pageCount, currentPage, te
   const [scope, setScope] = useState<'all' | 'current' | 'range'>(initialPages?.length ? (single ? 'current' : 'range') : 'all');
   const [range, setRange] = useState(initialPages?.length && !single ? rangeText(initialPages) : '');
   const words = texts?.[currentPage]?.words ?? [];
-  const preview = texts ? scaleFromRegions(words, regions) : null;
+  // Boxes drawn on another page, placed on this one relative to its page box.
+  const here = texts ? regionsOnPage(regions, texts, currentPage) : regions;
+  const preview = texts ? scaleFromRegions(words, here) : null;
   const pages = scope === 'all' ? Array.from({ length: pageCount }, (_, i) => i) : scope === 'current' ? [currentPage] : parsePageRange(range, pageCount);
 
   return (
@@ -52,7 +54,7 @@ export function ScaleRegionsPanel({ regions, drawing, pageCount, currentPage, te
           <li key={`${r.x},${r.y},${r.w},${r.h}`}>
             <span className="lr-num">{i + 1}</span>
             <span className="lr-text" title={msg('Text in this box on the current page')}>
-              {texts ? textInRegion(words, r) || <i>{msg('no text on this page')}</i> : '…'}
+              {texts ? textInRegion(words, here[i] ?? r) || <i>{msg('no text on this page')}</i> : '…'}
             </span>
             <button className="btn small flat" onClick={() => onChange(regions.filter((_, j) => j !== i))} title={msg('Remove box')} aria-label={msg('Remove box')}>
               ×
@@ -83,7 +85,7 @@ export function ScaleRegionsPanel({ regions, drawing, pageCount, currentPage, te
         <button
           className="btn small primary"
           disabled={readOnly || !texts || !regions.length || !pages.length}
-          onClick={() => onApply(pages.map((page) => ({ page, scale: scaleFromRegions(texts![page]?.words ?? [], regions) })))}
+          onClick={() => onApply(pages.map((page) => ({ page, scale: scaleFromRegions(texts![page]?.words ?? [], regionsOnPage(regions, texts!, page)) })))}
         >
           {msg('Apply to {count, plural, one {# page} other {# pages}}', { count: pages.length })}
         </button>
