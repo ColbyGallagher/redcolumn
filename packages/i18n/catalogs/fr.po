@@ -16576,7 +16576,7 @@ msgstr "Classeur"
 msgid "Writes the comments on {b} to an Excel workbook in a client's register layout. The designer fills in responses and statuses, and the workbook comes back with File › Import › Markups from Excel."
 msgstr "Écrit les commentaires de {b} dans un classeur Excel selon la mise en page de registre d’un client. Le concepteur renseigne les réponses et les statuts, et le classeur revient avec Fichier › Importer › Marquages depuis Excel."
 
-#: apps/web/src/components/RegisterDialogs.tsx
+#: apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ToolBar.tsx
 msgid "auto"
 msgstr "auto"
 
@@ -20869,6 +20869,10 @@ msgid "Circles & Angles"
 msgstr "Cercles et angles"
 
 #: apps/web/src/components/ToolBar.tsx
+msgid "Close gaps up to"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
 msgid "Closed arrow"
 msgstr "Flèche fermée"
 
@@ -20987,6 +20991,10 @@ msgstr "Opacité du remplissage de la zone de texte seul"
 #: apps/web/src/components/ToolBar.tsx
 msgid "Open arrow"
 msgstr "Flèche ouverte"
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Openings up to this wide are closed, like door openings, and door swings that size are ignored. A number is screen pixels; a length with a unit (3 ft 6 in, 900 mm) is real size on a page with a scale. Empty: only lines that stop just short of each other."
+msgstr ""
 
 #: apps/web/src/components/ToolBar.tsx
 msgid "Pick Line"
@@ -24825,6 +24833,10 @@ msgstr ""
 #: apps/web/src/markup/MarkupTools.ts
 msgid "Quadrant"
 msgstr "Quadrant"
+
+#: apps/web/src/markup/MarkupTools.ts
+msgid "Smart Fill cannot read the gap size: type a number of screen pixels, or a length with a unit on a page with a scale."
+msgstr ""
 
 #: apps/web/src/markup/MarkupTools.ts
 msgid "Smart Fill found nothing there."
