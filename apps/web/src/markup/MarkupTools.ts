@@ -38,7 +38,10 @@ import {
   nearestPointOnCloud,
   reattachCloudLeader,
   snapCalloutKnee,
+  bulgeToCubic,
   CLICK_SHAPES,
+  curveHandles,
+  type CubicCurve,
   DEFAULT_STYLES,
   drawMarkup,
   drawSelection,
@@ -345,6 +348,8 @@ type Gesture =
   | { kind: 'handle'; id: string; index: number; point: Point; linkedIndices?: number[]; calloutSnap?: Point | null; pick?: 'set' | 'toggle' | 'range' }
   /** Alt-dragging a segment's midpoint knob of a measurement: the segment curves through the pointer. */
   | { kind: 'bend'; id: string; segment: number; bulge: number; hole?: number }
+  /** Dragging one cubic Bézier control handle (`end` 0 = outgoing from segment start, 1 = incoming to segment end). */
+  | { kind: 'curveHandle'; id: string; segment: number; end: 0 | 1; point: Point; hole?: number }
   /** Dragging a middle segment of an elbow connector across (to `to`, a y or an x), as Visio's segment handles do. */
   | { kind: 'segment'; id: string; route: ManualRoute; mid: number; runs: 'h' | 'v'; to: number; start: Point }
   /** Turning a selected markup by its rotate handle; `angle` in degrees. */
@@ -3973,6 +3978,11 @@ export class MarkupTools implements ViewerOverlay {
         this.setGesture({ kind: 'rotate', id: m.id, angle: m.rotation ?? 0 });
         return true;
       }
+      const ch = m && !this.frozen(m) ? curveHandles(m).find((c) => Math.hypot(c.at[0] - p[0], c.at[1] - p[1]) <= tol * 1.2) : undefined;
+      if (m && ch) {
+        this.setGesture({ kind: 'curveHandle', id: m.id, segment: ch.segment, end: ch.end, point: ch.at, ...(ch.hole !== undefined ? { hole: ch.hole } : {}) });
+        return true;
+      }
       const index = m && !this.frozen(m) ? handlePositions(m).findIndex(([x, y]) => Math.abs(x - p[0]) <= tol && Math.abs(y - p[1]) <= tol) : -1;
       if (m && index >= 0) {
         // Alt-click on a vertex removes it (keeping the least the shape needs); so does Shift-click on a measurement's.
@@ -4277,6 +4287,8 @@ export class MarkupTools implements ViewerOverlay {
         const bulge = bulgeThrough(a, b, toPoint(pt));
         g.bulge = Math.abs(bulge) < 0.02 ? 0 : Math.max(-2.4, Math.min(2.4, bulge));
       }
+    } else if (g.kind === 'curveHandle') {
+      g.point = toPoint(pt);
     } else if (g.kind === 'move' || g.kind === 'calloutBox') {
       const p = toPoint(pt);
       g.dx = p[0] - g.start[0];
@@ -4608,6 +4620,9 @@ export class MarkupTools implements ViewerOverlay {
     } else if (g.kind === 'bend') {
       const m = this.store.get(g.id);
       if (m) this.store.update(g.id, withRingBulge(m, g.segment, g.bulge, g.hole));
+    } else if (g.kind === 'curveHandle') {
+      const m = this.store.get(g.id);
+      if (m) this.store.update(g.id, withCurveHandle(m, g.segment, g.end, g.point, g.hole));
     } else if (g.kind === 'segment') {
       const m = this.store.get(g.id);
       if (m) this.setBends(m, moveSegment(g.route, g.mid, g.to, g.start));
@@ -6016,6 +6031,7 @@ export class MarkupTools implements ViewerOverlay {
         : { ...m, ...handlePatch(m, g.index, g.point, CALLOUT_LANDING_PX / this.viewer.zoomFor(m.pageIndex), g.linkedIndices) };
     }
     if (g?.kind === 'bend' && g.id === m.id) return { ...m, ...withRingBulge(m, g.segment, g.bulge, g.hole) };
+    if (g?.kind === 'curveHandle' && g.id === m.id) return { ...m, ...withCurveHandle(m, g.segment, g.end, g.point, g.hole) };
     if (g?.kind === 'segment' && g.id === m.id) return this.withBends(m, moveSegment(g.route, g.mid, g.to, g.start));
     if (g?.kind === 'rotate' && g.id === m.id) return { ...m, ...turnedTo(m, g.angle) };
     if (g?.kind === 'groupXform' && g.ids.includes(m.id)) return { ...m, ...transformMarkup(m, g.t) };
@@ -6181,8 +6197,8 @@ function drawArcMarker(ctx: CanvasRenderingContext2D, at: Point, zoom: number, p
   ctx.restore();
 }
 
-/** Measurements whose segments can curve. */
-const ARC_TYPES: ReadonlySet<MarkupType> = new Set<MarkupType>(['polylength', 'area', 'perimeter', 'volume']);
+/** Click-drawn paths and outlines whose segments can curve (Ctrl-drag, Alt-drag, Convert to Arc). */
+const ARC_TYPES: ReadonlySet<MarkupType> = new Set<MarkupType>(['polyline', 'polygon', 'polygonCloud', 'polylength', 'area', 'perimeter', 'volume']);
 
 /** Drops the bulges of segments that are gone (one fewer than the points, unless `segments` says otherwise); all straight is none at all. */
 function trimBulges(m: Markup, segments = m.points.length - 1) {
@@ -6227,7 +6243,16 @@ function withHoleBulgeList(m: Markup, hole: number, bulges: number[]): Partial<M
 
 /** A markup's `bulges` or `holeBulges` patch with one segment's bulge changed. */
 function withRingBulge(m: Markup, segment: number, bulge: number, hole?: number): Partial<Markup> {
-  if (hole === undefined) return { bulges: withBulge(m, segment, bulge) };
+  if (hole === undefined) {
+    const patch: Partial<Markup> = { bulges: withBulge(m, segment, bulge) };
+    if (m.curves?.length && m.points.length >= 2) {
+      const p = m.points[segment]!;
+      const q = m.points[(segment + 1) % m.points.length]!;
+      const curves = m.curves.map((c, i): CubicCurve | null => (i === segment ? (bulge ? bulgeToCubic(p, q, bulge) : null) : c));
+      patch.curves = curves.some(Boolean) ? curves : undefined;
+    }
+    return patch;
+  }
   const ring = m.holes?.[hole];
   if (!ring?.length) return {};
   const cur = m.holeBulges?.[hole];
@@ -6351,14 +6376,84 @@ function midpoints(m: Markup): { index: number; at: Point; hole?: number }[] {
   return out;
 }
 
+/** A markup's `curves` or `holeCurves` patch with one cubic Bézier control handle moved to `point`. */
+function withCurveHandle(m: Markup, segment: number, end: 0 | 1, point: Point, hole?: number): Partial<Markup> {
+  const updateList = (
+    pts: readonly Point[],
+    list: readonly (CubicCurve | null)[] | null | undefined,
+    bulges: readonly number[] | null | undefined,
+    closed: boolean,
+  ): (CubicCurve | null)[] => {
+    const segs = closed ? pts.length : pts.length - 1;
+    return Array.from({ length: segs }, (_, i): CubicCurve | null => {
+      const p = pts[i]!;
+      const q = pts[(i + 1) % pts.length]!;
+      const cur = list?.[i] ?? (bulges?.[i] ? bulgeToCubic(p, q, bulges[i]!) : null);
+      if (i !== segment) return cur;
+      const next: CubicCurve = cur ? [cur[0], cur[1]] : [p, q];
+      next[end] = point;
+      return next;
+    });
+  };
+  if (hole !== undefined) {
+    const ring = m.holes?.[hole];
+    if (!ring?.length) return {};
+    const next = updateList(ring, m.holeCurves?.[hole], m.holeBulges?.[hole], true);
+    const holeCurves = (m.holes ?? []).map((_, i) => (i === hole ? next : (m.holeCurves?.[i] ?? null)));
+    return { holeCurves };
+  }
+  const closed = m.type !== 'polyline' && m.type !== 'polylength' && m.type !== 'connector';
+  const curves = updateList(m.points, m.curves, m.bulges, closed);
+  const seg = curves[segment];
+  // Keep `bulges` roughly synced when present so live measurement readouts update while dragging.
+  let bulgesPatch: Partial<Markup> = {};
+  if (m.bulges && seg && m.points.length >= 2) {
+    const p = m.points[segment]!;
+    const q = m.points[(segment + 1) % m.points.length]!;
+    const mid: Point = [
+      (p[0] + 3 * seg[0][0] + 3 * seg[1][0] + q[0]) / 8,
+      (p[1] + 3 * seg[0][1] + 3 * seg[1][1] + q[1]) / 8,
+    ];
+    bulgesPatch = { bulges: withBulge(m, segment, bulgeThrough(p, q, mid)) };
+  }
+  return { curves, ...bulgesPatch };
+}
+
 /** Patch for dragging handle `index` to `point`: updates `holes` for cutout grips, `points` otherwise. */
 function handlePatch(m: Markup, index: number, point: Point, defaultLanding = CALLOUT_LANDING_PX, linkedIndices?: readonly number[]): Partial<Markup> {
   const hv = holeVertexAt(m, index);
   if (hv && m.holes?.[hv.hole]) {
+    const oldPt = m.holes[hv.hole]![hv.vertex];
     const holes = m.holes.map((h, i) => (i === hv.hole ? h.map((q, j) => (j === hv.vertex ? point : q)) : h));
-    return { holes };
+    const hc = m.holeCurves?.[hv.hole];
+    if (!hc?.some(Boolean) || !oldPt) return { holes };
+    const [dx, dy] = [point[0] - oldPt[0], point[1] - oldPt[1]];
+    const n = m.holes[hv.hole]!.length;
+    const shifted = hc.map((c, seg): CubicCurve | null => {
+      if (!c) return null;
+      let [c1, c2] = c;
+      if (seg === hv.vertex) c1 = [c1[0] + dx, c1[1] + dy];
+      if ((seg + 1) % n === hv.vertex) c2 = [c2[0] + dx, c2[1] + dy];
+      return [c1, c2];
+    });
+    const holeCurves = m.holes.map((_, i) => (i === hv.hole ? shifted : (m.holeCurves?.[i] ?? null)));
+    return { holes, holeCurves };
   }
-  return { points: handleEdit(m, index, point, defaultLanding, linkedIndices) };
+  const points = handleEdit(m, index, point, defaultLanding, linkedIndices);
+  if (m.curves?.some(Boolean) && index < m.points.length && m.points[index]) {
+    const [dx, dy] = [point[0] - m.points[index]![0], point[1] - m.points[index]![1]];
+    const n = m.points.length;
+    const closed = m.type !== 'polyline' && m.type !== 'polylength' && m.type !== 'connector';
+    const curves = m.curves.map((c, seg): CubicCurve | null => {
+      if (!c) return null;
+      let [c1, c2] = c;
+      if (seg === index) c1 = [c1[0] + dx, c1[1] + dy];
+      if ((closed ? (seg + 1) % n : seg + 1) === index) c2 = [c2[0] + dx, c2[1] + dy];
+      return [c1, c2];
+    });
+    return { points, curves };
+  }
+  return { points };
 }
 
 /**

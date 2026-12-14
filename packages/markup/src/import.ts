@@ -1,7 +1,7 @@
 import { sanitizeAiOrigin } from './aiReview';
 import { isLinkKind, type DetectedLink, type LinkKind } from '@nb/sheets';
 import { bulgeThrough, DEFAULT_SCALE, METERS_PER_UNIT, type Scale } from '@nb/measure';
-import { DEFAULT_STYLES, flagTip, labelPatch, isTextType, MARKUP_TYPES, rotatePoint, type Markup, type MarkupStyle, type MarkupType, type Point, type Reply } from './model';
+import { DEFAULT_STYLES, flagTip, labelPatch, isTextType, MARKUP_TYPES, rotatePoint, type CubicCurve, type Markup, type MarkupStyle, type MarkupType, type Point, type Reply } from './model';
 import { COUNT_STYLE_FROM_PDF, isCustomCount } from './countSymbol';
 import { countMarkerTurn } from './geometry';
 import {
@@ -140,11 +140,17 @@ export interface ImportResult {
   statuses?: { name: string; model: string }[];
 }
 
+/** Whether a PDF Text (Note) annotation uses a custom icon (/Name other than Note/Comment). */
+export function isCustomNoteIcon(raw: PdfDictValue | null | undefined): boolean {
+  const name = nameOf(raw?.Name);
+  return !!name && name !== 'Note' && name !== 'Comment';
+}
+
 /** Annotation flags: Invisible, Hidden, NoView. Such annotations are never shown. */
 const NOT_SHOWN = 1 | 2 | 32;
 const LOCKED = 128;
-/** The radius of Bluebeam's cloud arcs in points per unit of /BE /I, as drawn at /I 2. */
-const REVU_CLOUD_RADIUS = 4.282;
+/** The radius of Bluebeam's cloud arcs in points per unit of /BE /I (0.1 inch = 7.2 pt spacing × 0.6). */
+const REVU_CLOUD_RADIUS = 4.32;
 
 /**
  * The font name and size a /DA string sets with its `Tf` operator (`/Helv 12 Tf`), found by
@@ -512,7 +518,7 @@ export function importAnnotations(
       }
       if (r && toPage) Object.assign(style, bluebeamLabelLook({ type: f.type, points: f.points, style, extra: f.extra }, r, toPage));
       // Any other blend than the type's own default is the markup's choice.
-      const blend = blendModeOfPdf((r && nameOf(r.BM)) || a.blend);
+      const blend = blendModeOfPdf((r && (nameOf(r.BM) ?? nameOf(r.APBlendMode))) || a.blend);
       if (blend && blend !== effectiveBlendMode({ type: f.type, style })) style.blendMode = blend;
       if (!r) {
         if (f.type === 'note') {
@@ -954,6 +960,12 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
       return { p, q, c1, c2, straight };
     });
   };
+  /** Exact cubic Bézier control pairs `[c1, c2]` for curved segments (null where straight). */
+  const cubicCurves = (curves: number[], pts: Point[], closed: boolean): (CubicCurve | null)[] | undefined => {
+    if (!curves.length) return undefined;
+    const out = segmentCurve(curves, pts, closed).map(({ c1, c2, straight }): CubicCurve | null => (straight ? null : [c1, c2]));
+    return out.some(Boolean) ? out : undefined;
+  };
   /** Bulges for a path's curved segments (each Bézier read as the circular arc through its middle). */
   const bulges = (curves: number[], pts: Point[], closed: boolean): number[] | undefined => {
     if (!curves.length) return undefined;
@@ -1122,7 +1134,7 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
       })();
       if (intent === 'LineDimension' && measured) return [{ type: 'length', points, filled: false, measure: true, style: { ...base, ...caps, ...labelStyle, ...leader } }];
       if (intent === 'LineDimension') return [{ type: 'dimension', points, filled: false, style: { ...base, ...caps, ...labelStyle, ...leader } }];
-      return [{ type: intent === 'LineArrow' ? 'arrow' : 'line', points, filled: false, style: { ...base, ...caps } }];
+      return [{ type: intent === 'LineArrow' ? 'arrow' : 'line', points, filled: false, style: { ...base, ...fill, ...caps } }];
     }
     case 'Square': {
       const embedded = extras.images.get(refNum(r.Image) ?? -1);
@@ -1158,9 +1170,11 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
         const ucx = (rect[0]! + rect[2]!) / 2;
         const ucy = (rect[1]! + rect[3]!) / 2;
         const th = (-(num(r.Rotation) ?? 0) * Math.PI) / 180;
-        // A point on the turned ellipse, on the page.
+        // A point on the turned ellipse, on the page. Bluebeam's /Angle1 and /Angle2 are polar angles
+        // from the centre, so convert to parametric angle on the ellipse (urx, ury).
         const on = (deg: number): Point => {
-          const a = (deg * Math.PI) / 180;
+          const rad = (deg * Math.PI) / 180;
+          const a = Math.atan2(urx * Math.sin(rad), ury * Math.cos(rad));
           const x = urx * Math.cos(a);
           const y = ury * Math.sin(a);
           return toPage(ucx + x * Math.cos(th) - y * Math.sin(th), ucy + x * Math.sin(th) + y * Math.cos(th));
@@ -1194,7 +1208,9 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
           const ucy = (box[1]! + bt! + box[3]! - t!) / 2;
           const urx = (box[2]! - rr! - box[0]! - l!) / 2;
           const ury = (box[3]! - t! - box[1]! - bt!) / 2;
-          const u = toPage(ucx + urx * Math.cos((deg * Math.PI) / 180), ucy + ury * Math.sin((deg * Math.PI) / 180));
+          const rad = (deg * Math.PI) / 180;
+          const param = Math.atan2(urx * Math.sin(rad), ury * Math.cos(rad));
+          const u = toPage(ucx + urx * Math.cos(param), ucy + ury * Math.sin(param));
           const prx = (q[0] - p[0]) / 2 || 1;
           const pry = (q[1] - p[1]) / 2 || 1;
           return ((((Math.atan2(-(u[1] - cy) / pry, (u[0] - cx) / prx) * 180) / Math.PI) % 360) + 360) % 360;
@@ -1259,24 +1275,32 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
       const cutouts = arr(r.Cutouts).map((h, i) => ({ points: pagePoints(nums(h), toPage), curves: nums(arr(r.CutoutsCurves)[i]) })).filter((h) => h.points.length > 2);
       const holes = cutouts.map((h) => h.points);
       const holeBulges = cutouts.map((h) => bulges(h.curves, h.points, true) ?? null);
+      const holeCurves = cutouts.map((h) => cubicCurves(h.curves, h.points, true) ?? null);
+      const polyCurves = cubicCurves(curves, verts, true);
+      const turnedCurves = polyCurves && middle ? polyCurves.map((c): CubicCurve | null => (c ? [rotatePoint(c[0], middle, turn), rotatePoint(c[1], middle, turn)] : null)) : polyCurves;
       const geometry: Partial<Markup> = {
         ...(holes.length ? { holes } : {}),
         ...(holeBulges.some(Boolean) ? { holeBulges } : {}),
+        ...(holeCurves.some(Boolean) ? { holeCurves } : {}),
         ...(bulges(curves, verts, true) ? { bulges: bulges(curves, verts, true)! } : {}),
+        ...(polyCurves ? { curves: polyCurves } : {}),
       };
       const areaLike = intent === 'PolygonDimension' || (measured && /SketchToScale$/.test(intent));
       if (intent === 'PolygonVolume') return [{ type: 'volume', points: verts, filled: true, measure: true, style: { ...base, ...fill, ...labelStyle }, extra: geometry }];
       if (areaLike) return [{ type: 'area', points: verts, filled: true, measure: true, style: { ...base, ...fill, ...labelStyle }, extra: geometry }];
-      return [{ type: 'polygon', points: outline, filled: true, style: { ...base, ...fill }, ...(geometry.bulges ? { extra: { bulges: geometry.bulges } } : {}) }];
+      return [{ type: 'polygon', points: outline, filled: true, style: { ...base, ...fill }, ...(geometry.bulges || turnedCurves ? { extra: { ...(geometry.bulges ? { bulges: geometry.bulges } : {}), ...(turnedCurves ? { curves: turnedCurves } : {}) } } : {}) }];
     }
     case 'PolyLine': {
       if (verts.length < 2) return [];
       if (intent === 'PolyLineAngle' && verts.length >= 3) return [{ type: 'angle', points: verts.slice(0, 3), filled: false, measure: true, style: { ...base, ...labelStyle } }];
+      const rawCurves = nums(r.Curves);
+      const b = bulges(rawCurves, verts, false);
+      const c = cubicCurves(rawCurves, verts, false);
+      const curveExtra = b || c ? { extra: { ...(b ? { bulges: b } : {}), ...(c ? { curves: c } : {}) } } : {};
       if (intent === 'PolyLineDimension' || (measured && /SketchToScale$/.test(intent))) {
-        const b = bulges(nums(r.Curves), verts, false);
-        return [{ type: 'polylength', points: verts, filled: false, measure: true, style: { ...base, ...caps, ...labelStyle }, ...(b ? { extra: { bulges: b } } : {}) }];
+        return [{ type: 'polylength', points: verts, filled: false, measure: true, style: { ...base, ...caps, ...labelStyle }, ...curveExtra }];
       }
-      return [{ type: 'polyline', points: verts, filled: false, style: { ...base, ...caps } }];
+      return [{ type: 'polyline', points: verts, filled: false, style: { ...base, ...fill, ...caps }, ...curveExtra }];
     }
     case 'Stamp': {
       // A Bluebeam legend: a live legend listing the kinds of markup its keys name.
@@ -1307,6 +1331,8 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
     }
     case 'Text': {
       const [p, q] = innerBox();
+      const shot = isCustomNoteIcon(r) ? extras.appearances?.get(`${pageIndex}:${a.index}`) : undefined;
+      if (shot) return [{ type: 'note', points: [p!, q!], filled: true, style: { fill: color ?? '#fde047', stroke: '#a16207', width: 0 }, extra: { image: shot } }];
       return [{ type: 'note', points: [p!, q!], filled: true, style: { fill: color ?? '#fde047', stroke: '#a16207', width: 0.75 } }];
     }
     default:

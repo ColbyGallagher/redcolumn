@@ -12,6 +12,19 @@ import { lineEnds, type BlendMode, type FontFamily, type LineDash, type LineEndi
 /** Point in page space: PDF points, origin at the top-left of the displayed (rotated) page, y down. */
 export type Point = [x: number, y: number];
 
+/** Cubic Bézier control points `[c1, c2]` for one segment from `points[i]` to `points[i + 1]`, in page space. */
+export type CubicCurve = [Point, Point];
+
+/** One draggable cubic Bézier control handle on a curved markup. */
+export interface CurveHandle {
+  segment: number;
+  /** 0 = outgoing handle attached to segment start vertex; 1 = incoming handle attached to segment end vertex. */
+  end: 0 | 1;
+  anchor: Point;
+  at: Point;
+  hole?: number;
+}
+
 export type MarkupType =
   | 'line'
   | 'arrow'
@@ -431,6 +444,8 @@ export interface Markup {
   holes?: Point[][];
   /** Cutouts' curved edges: per cutout, its bulges (as `bulges`), or null where it is all straight. */
   holeBulges?: (number[] | null)[];
+  /** Cutouts' cubic Bézier edges: per cutout, its `curves`, or null where straight. */
+  holeCurves?: ((CubicCurve | null)[] | null)[];
   /** Measurements: depth or height in meters (volume for areas, wall area for lengths). */
   depth?: number;
   /**
@@ -454,6 +469,8 @@ export interface Markup {
   manual?: ManualQuantity;
   /** Polylength, area, perimeter and volume: curved segments (per segment, its bulge; see @nb/measure's arcSegment). */
   bulges?: number[];
+  /** Cubic Bézier segments (e.g. Bluebeam /Curves): per segment, `[c1, c2]` in page space, or null when straight. */
+  curves?: (CubicCurve | null)[];
   /** Hyperlinks: where clicking the markup goes. */
   link?: LinkAction;
   /** Legends: which markups they list, those on their own page or in the whole document. */
@@ -732,8 +749,8 @@ export function circleOf(m: Pick<Markup, 'type' | 'points'>): { cx: number; cy: 
   return null;
 }
 
-/** A markup's geometry: its points and any cutouts. */
-export type Geometry = Pick<Markup, 'points' | 'holes' | 'bulges'>;
+/** A markup's geometry: its points, cutouts and any cubic curve handles. */
+export type Geometry = Pick<Markup, 'points' | 'holes' | 'bulges' | 'curves' | 'holeCurves'>;
 
 /**
  * A measurement's dragged labels (`labelShift`, `segmentLabelShifts`) passed through `f`, the turn,
@@ -760,9 +777,15 @@ export function labelShiftsMapped(style: MarkupStyle, f: (v: [number, number]) =
 
 const directionOf = ([x, y]: [number, number]) => Math.round((Math.atan2(y, x) * 18000) / Math.PI) / 100 + 0;
 
-/** The markup's points and cutouts passed through `f` (a move, flip or rotation). */
+/** The markup's points, cutouts and cubic curve handles passed through `f` (a move, flip or rotation). */
 export function mapGeometry(m: Geometry, f: (p: Point) => Point): Geometry {
-  return m.holes ? { points: m.points.map(f), holes: m.holes.map((h) => h.map(f)) } : { points: m.points.map(f) };
+  const mapCurveList = (list: (CubicCurve | null)[]) => list.map((c): CubicCurve | null => (c ? [f(c[0]), f(c[1])] : null));
+  return {
+    points: m.points.map(f),
+    ...(m.holes ? { holes: m.holes.map((h) => h.map(f)) } : {}),
+    ...(m.curves ? { curves: mapCurveList(m.curves) } : {}),
+    ...(m.holeCurves ? { holeCurves: m.holeCurves.map((h) => (h ? mapCurveList(h) : null)) } : {}),
+  };
 }
 
 /** How many segments a measurement's path has: an area's or volume's closes back to its start. */
@@ -851,10 +874,93 @@ export function unrotate(m: Markup, p: Point): Point {
   return m.rotation ? rotatePoint(p, rotationCentre(m), -m.rotation) : p;
 }
 
-/** The points of a markup's outline, with curved measurement segments traced along their arcs. */
-export function outlinePoints(m: Pick<Markup, 'type' | 'points' | 'bulges'>): Point[] {
+/** Samples a path with cubic Bézier segments into a polyline (for bounds, measurements and hit testing). */
+export function expandCurves(points: readonly Point[], curves: readonly (CubicCurve | null)[], closed = false, steps = 16): Point[] {
+  const n = points.length;
+  if (n < 2) return [...points];
+  const segs = closed ? n : n - 1;
+  const out: Point[] = [];
+  for (let i = 0; i < segs; i++) {
+    const p = points[i]!;
+    const q = points[(i + 1) % n]!;
+    const c = curves[i];
+    if (i === 0) out.push(p);
+    if (!c) {
+      if (!closed || i < segs - 1) out.push(q);
+      continue;
+    }
+    const [c1, c2] = c;
+    const end = closed && i === segs - 1 ? steps - 1 : steps;
+    for (let k = 1; k <= end; k++) {
+      const t = k / steps;
+      const mt = 1 - t;
+      out.push([
+        mt ** 3 * p[0] + 3 * mt * mt * t * c1[0] + 3 * mt * t * t * c2[0] + t ** 3 * q[0],
+        mt ** 3 * p[1] + 3 * mt * mt * t * c1[1] + 3 * mt * t * t * c2[1] + t ** 3 * q[1],
+      ]);
+    }
+  }
+  return out;
+}
+
+/** Cubic Bézier control points `[c1, c2]` matching a circular arc from `a` to `b` with `bulge`. */
+export function bulgeToCubic(a: Point, b: Point, bulge: number): CubicCurve {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const chord = Math.hypot(dx, dy);
+  if (!(chord > 0) || Math.abs(bulge) < 1e-6) return [a, b];
+  const ux = dx / chord;
+  const uy = dy / chord;
+  const nx = uy;
+  const ny = -ux;
+  const half = 2 * Math.atan(bulge);
+  const sinH = Math.sin(half);
+  const cosH = Math.cos(half);
+  const radius = chord / (2 * Math.abs(sinH));
+  const h = (4 / 3) * Math.tan(Math.abs(half) / 2) * radius;
+  const t0x = ux * cosH + nx * sinH;
+  const t0y = uy * cosH + ny * sinH;
+  const t1x = ux * cosH - nx * sinH;
+  const t1y = uy * cosH - ny * sinH;
+  return [
+    [a[0] + t0x * h, a[1] + t0y * h],
+    [b[0] - t1x * h, b[1] - t1y * h],
+  ];
+}
+
+/** Draggable cubic Bézier control handles of a markup (in page space), from `curves` or `bulges`. */
+export function curveHandles(m: Pick<Markup, 'type' | 'points' | 'curves' | 'bulges' | 'holes' | 'holeCurves' | 'holeBulges'>): CurveHandle[] {
+  const out: CurveHandle[] = [];
+  const collect = (
+    pts: readonly Point[],
+    curves: readonly (CubicCurve | null)[] | null | undefined,
+    bulges: readonly number[] | null | undefined,
+    closed: boolean,
+    hole?: number,
+  ) => {
+    if (pts.length < 2 || (!curves?.some(Boolean) && !bulges?.some(Boolean))) return;
+    const segs = closed ? pts.length : pts.length - 1;
+    for (let i = 0; i < segs; i++) {
+      const p = pts[i]!;
+      const q = pts[(i + 1) % pts.length]!;
+      const c = curves?.[i] ?? (bulges?.[i] ? bulgeToCubic(p, q, bulges[i]!) : null);
+      if (!c) continue;
+      if (Math.hypot(c[0][0] - p[0], c[0][1] - p[1]) > 0.5) out.push({ segment: i, end: 0, anchor: p, at: c[0], ...(hole !== undefined ? { hole } : {}) });
+      if (Math.hypot(c[1][0] - q[0], c[1][1] - q[1]) > 0.5) out.push({ segment: i, end: 1, anchor: q, at: c[1], ...(hole !== undefined ? { hole } : {}) });
+    }
+  };
+  const closed = m.type !== 'polyline' && m.type !== 'polylength' && m.type !== 'connector';
+  collect(m.points, m.curves, m.bulges, closed);
+  m.holes?.forEach((h, i) => collect(h, m.holeCurves?.[i], m.holeBulges?.[i], true, i));
+  return out;
+}
+
+/** The points of a markup's outline, with curved segments traced along their cubic curves or arcs. */
+export function outlinePoints(m: Pick<Markup, 'type' | 'points' | 'bulges' | 'curves'>): Point[] {
+  const closed = m.type !== 'polyline' && m.type !== 'polylength' && m.type !== 'connector';
+  if (m.curves?.some(Boolean)) return expandCurves(m.points, m.curves, closed);
   if (!m.bulges?.some(Boolean)) return m.points;
-  return expandArcs(m.points, m.bulges, m.type !== 'polylength');
+  return expandArcs(m.points, m.bulges, closed);
 }
 
 /**

@@ -5,7 +5,7 @@ import { layoutParagraphs } from './textLists';
 import { baseTextStyle, layoutRuns, lineSize, runsWithin, spansOf, styleRuns, type StyledMeasure } from './textSpans';
 import { hasDots, markupShape, strokeEnds, TEXT_LINE_HEIGHT, textLineHeight, textPadding, type PathCmd, type ShapePart } from './geometry';
 import { bulgeMidpoint } from './cad';
-import { boundsOf, contentBox, dimensionLine, MITER_LIMIT, isImageType, isMeasureKind, isTextType, markerSize, markupBounds, markupLabel, measureProps, rotatePoint, rotationCentre, ROTATABLE, segmentCount, TURNED_BY_POINTS, type Markup, type Point } from './model';
+import { boundsOf, contentBox, curveHandles, dimensionLine, MITER_LIMIT, isImageType, isMeasureKind, isTextType, markerSize, markupBounds, markupLabel, measureProps, rotatePoint, rotationCentre, ROTATABLE, segmentCount, TURNED_BY_POINTS, type Markup, type Point } from './model';
 import { COUNT_SYMBOL_REF, countSymbolImageBox } from './countSymbol';
 import { TYPE_INFO } from './types';
 import { legendLayout, legendRows, legendSymbol } from './legend';
@@ -425,7 +425,9 @@ export function lineGap(m: Markup, scale: Scale | undefined, widthOf: (s: string
   if (!label) return null;
   const size = m.style.fontSize ?? 10;
   const w = Math.max(...label.lines.map(widthOf)) / 2 + size / 6;
-  const h = (label.lines.length * size * 1.2) / 2;
+  const line = dimensionLine(m);
+  const lineAngle = line ? Math.atan2(line.dir[1], line.dir[0]) : label.angle;
+  const h = Math.max((label.lines.length * size * 1.2) / 2, w * Math.abs(Math.sin(lineAngle - label.angle)) + size * 0.5);
   const [cos, sin] = [Math.cos(label.angle), Math.sin(label.angle)];
   return ([[-w, -h], [w, -h], [w, h], [-w, h]] as const).map(([x, y]): Point => [label.at[0] + x * cos - y * sin, label.at[1] + x * sin + y * cos]);
 }
@@ -594,9 +596,10 @@ export function textBoxLines(m: Markup, measure: (s: string) => number, styled?:
   // An installed font uses the metrics of the standard family it falls back to.
   const fm = TEXT_INK_METRICS[fontKeyword(m.style.fontFamily)];
   const inkTopOffset = (fm.ascent - fm.cap) * first + lead;
-  // Each baseline is its own line's height below the one before, as Bluebeam spaces them.
+  // Each baseline drops by at least the box's base line height (CSS / Bluebeam paragraph strut),
+  // expanding when a line has a span larger than the box's base size.
   const drops: number[] = [];
-  sizes.forEach((s, i) => drops.push(i ? drops[i - 1]! + s * textLineHeight(m.style) : 0));
+  sizes.forEach((s, i) => drops.push(i ? drops[i - 1]! + Math.max(s, size) * textLineHeight(m.style) : 0));
   const inkH = (drops[drops.length - 1] ?? 0) + fm.cap * first + (valign === 'middle' ? 0 : fm.descent * last);
   const top =
     valign === 'middle'
@@ -820,11 +823,13 @@ export function drawMarkup(ctx: CanvasRenderingContext2D, m: Markup, zoom = Infi
     }
     ctx.globalAlpha = style.opacity;
     ctx.fillStyle = textColor(style);
+    // Canvas textBaseline='middle' sits slightly above Helvetica's cap-centre; inline Revu labels sit slightly lower.
+    const inlineDrop = m.style.labelInline ? size * (label.lines.length > 1 ? 0.06 : 0.1) : 0;
     label.lines.forEach((line, i) => {
-      ctx.fillText(line, x, y + ys[i]!);
+      ctx.fillText(line, x, y + ys[i]! + inlineDrop);
       const lw = ctx.measureText(line).width;
-      if (style.underline) underline(ctx, x - lw / 2, y + ys[i]! + size * 0.45, lw, size);
-      if (style.strikethrough) underline(ctx, x - lw / 2, y + ys[i]!, lw, size);
+      if (style.underline) underline(ctx, x - lw / 2, y + ys[i]! + inlineDrop + size * 0.45, lw, size);
+      if (style.strikethrough) underline(ctx, x - lw / 2, y + ys[i]! + inlineDrop, lw, size);
     });
     ctx.restore();
   }
@@ -837,7 +842,7 @@ export function drawMarkup(ctx: CanvasRenderingContext2D, m: Markup, zoom = Infi
     ctx.fillStyle = textColor(style);
     ctx.textAlign = 'center';
     ctx.textBaseline = dim.inline ? 'middle' : 'bottom';
-    ctx.fillText(dim.text, 0, 0);
+    ctx.fillText(dim.text, 0, dim.inline ? dim.size * 0.1 : 0);
     ctx.restore();
   }
   const flow = connectorLabel(m);
@@ -873,7 +878,7 @@ export function drawMarkup(ctx: CanvasRenderingContext2D, m: Markup, zoom = Infi
       ctx.drawImage(overlay, 0, 0, m.vector.width, m.vector.height);
     }
     ctx.restore();
-  } else if ((isImageType(m.type) || m.type === 'attachment') && m.image) {
+  } else if ((isImageType(m.type) || m.type === 'attachment' || m.type === 'note') && m.image) {
     const img = markupImage(m.image);
     if (img) {
       const { clip, full } = imageFrame(m);
@@ -1094,8 +1099,44 @@ export function drawSelection(ctx: CanvasRenderingContext2D, m: Markup, zoom: nu
   const box = TYPE_INFO[m.type].handles === 'box';
   const calloutBox = m.type === 'callout' && m.points.length >= 4;
   const n = m.points.length;
+  const bezier = curveHandles(m);
+  if (bezier.length) {
+    // Bluebeam-style cubic Bézier handles: thin dashed blue tangent lines + yellow-gold circular knobs.
+    ctx.save();
+    ctx.strokeStyle = '#3b82f6';
+    ctx.lineWidth = px;
+    ctx.setLineDash([3 * px, 2 * px]);
+    for (const c of bezier) {
+      ctx.beginPath();
+      ctx.moveTo(c.anchor[0], c.anchor[1]);
+      ctx.lineTo(c.at[0], c.at[1]);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#d4a017';
+    ctx.strokeStyle = '#3f3f46';
+    for (const c of bezier) {
+      ctx.beginPath();
+      ctx.arc(c.at[0], c.at[1], h / 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
   handlePositions({ ...m, rotation: 0 }).forEach(([x, y], i) => {
     // A box's corners are round and the middles of its edges square, as in Bluebeam.
+    // Vertices on a curved path are yellow-gold circles matching Bluebeam's Bézier UI.
+    if (bezier.length && TYPE_INFO[m.type].handles === 'vertices') {
+      ctx.save();
+      ctx.fillStyle = '#d4a017';
+      ctx.strokeStyle = '#3f3f46';
+      ctx.beginPath();
+      ctx.arc(x, y, h / 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
     const isCorner = (box && BOX_CORNERS.includes(i)) || (calloutBox && (i === 2 || i === 3 || i === n || i === n + 1));
     if (isCorner) {
       ctx.beginPath();

@@ -2181,14 +2181,19 @@ test('Shift-click on a curved segment splits the arc, keeping its length; Shift-
   assert.equal(h.store.get(line.id)!.points.length, 2);
 });
 
-test('Ctrl-click on a vertex of a shape that cannot curve does nothing; Convert to Arc and Line toggle a segment', async () => {
+test('Ctrl-click on a vertex of a shape that cannot curve does nothing; polylines and areas can curve', async () => {
   const h = await setup();
-  const poly = put(h, 'polyline', [[0, 0], [100, 40], [200, 0]]);
-  h.tools.select([poly.id]);
+  const space = put(h, 'space', [[0, 0], [100, 40], [200, 0]]);
+  h.tools.select([space.id]);
   press(h.tools, [100, 40], { ctrlKey: true });
   release(h.tools, [100, 40]);
-  assert.equal(h.store.get(poly.id)!.points.length, 3);
-  assert.equal(h.store.get(poly.id)!.bulges, undefined);
+  assert.equal(h.store.get(space.id)!.points.length, 3);
+  assert.equal(h.store.get(space.id)!.bulges, undefined);
+  const poly = put(h, 'polyline', [[0, 100], [100, 140], [200, 100]]);
+  h.tools.select([poly.id]);
+  press(h.tools, [100, 140], { ctrlKey: true });
+  release(h.tools, [100, 140]);
+  assert.ok(h.store.get(poly.id)!.bulges?.some(Boolean));
   const area = put(h, 'area', [[0, 300], [100, 300], [100, 400], [0, 400]]);
   assert.deepEqual(h.tools.segmentAt(area.id, [50, 301]), { segment: 0, curved: false });
   h.tools.setSegmentCurve(area.id, 0, true);
