@@ -16,6 +16,7 @@ import {
   type Place,
   type Point,
   type Portal,
+  type PortalPeerChange,
   type Reply,
   type ReplyFacet,
   type ReviewPassSettings,
@@ -644,9 +645,19 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses, R
     return NO_PORTALS;
   }
 
-  setPortal(_portal: Portal): { copied: number; adopted: number; unlinked: number } {
+  setPortal(_portal: Portal): { copied: number; adopted: number; unlinked: number; moved: number } {
     return this.refuse('portals');
   }
+
+  onPortalPeerChanges(_listener: (changes: PortalPeerChange[]) => void): () => void {
+    return () => {};
+  }
+
+  applyPortalPeerChanges(_changes: readonly PortalPeerChange[]): void {
+    this.refuse('portals');
+  }
+
+  realignPortalPages(): void {}
 
   removePortal(_id: string): void {
     this.refuse('portals');

@@ -185,7 +185,8 @@ import { ContextMenu, SEP, type ContextMenuState, type MenuEntry } from './compo
 import { CommentDialog } from './components/CommentDialog';
 import { DocTabStrip } from './components/DocTabStrip';
 import { MultiplyDialog } from './components/MultiplyDialog';
-import { anyLinked, PortalDialogHost, usePortalGuides, type PortalDialogState } from './takeoff/portalsUi';
+import { anyLinked, PortalDialogHost, portalToAlign, usePortalGuides, usePortalPeers, type PortalAlignState, type PortalDialogState, type PortalFile } from './takeoff/portalsUi';
+import { alignedByPoints, outlineOn, type Portal as MarkupPortal } from '@nb/markup';
 import { ChangeColoursDialog } from './components/ChangeColoursDialog';
 import { PictureColoursDialog } from './components/PictureColoursDialog';
 import { AdjustImageDialog } from './components/AdjustImageDialog';
@@ -332,7 +333,7 @@ import { browserSignIn, desktopSignIn } from './chat/session';
 import { AssistantConfirmDialog } from './components/AssistantConfirmDialog';
 import { UnsavedChangesDialog, askSaveChanges } from './components/UnsavedChangesDialog';
 import { setAssistantOn } from './desktop/assistantFlag';
-import { hasFacet, hasReplyFacet, hasYjs, isSynced, requireFileSteps, type AppDocument } from './review/facets';
+import { hasFacet, hasPortals, hasReplyFacet, hasYjs, isSynced, requireFileSteps, type AppDocument } from './review/facets';
 import { isTicked, mayChooseStatus, mayTick } from './review/statusUi';
 import { applyFacetPolicy, facetOfCommand, facetOfTool, hiddenRibbonTabs, panelUnavailable, toolsFor } from './review/facetUi';
 import { serverFileId, type RevisionTarget } from './review/documentsApi';
@@ -1839,6 +1840,11 @@ export function App() {
   const stitchRegionRef = useRef<(pane: Pane, pageIndex: number, points: Point[]) => void>(() => {});
   const portalDrawnRef = useRef<(pane: Pane, pageIndex: number, points: Point[]) => void>(() => {});
   const [portalDialog, setPortalDialog] = useState<PortalDialogState | null>(null);
+  /** Align Portal Page in progress: two points on the portal's page, then the same two on the page. */
+  const [portalAlign, setPortalAlign] = useState<PortalAlignState | null>(null);
+  const portalAlignRef = useRef<PortalAlignState | null>(null);
+  portalAlignRef.current = portalAlign;
+  const portalAlignPointsRef = useRef<(pane: Pane, pageIndex: number, p0: Point, p1: Point) => void>(() => {});
   const matchLineEditedRef = useRef<(pane: Pane, id: string, p0: Point, p1: Point) => boolean>(() => false);
   const stitchDragRef = useRef<(pane: Pane, delta: Point, done: boolean) => void>(() => {});
   /** The Geospatial panel's handlers for drags and picks on the page (null while it is closed). */
@@ -2006,6 +2012,7 @@ export function App() {
       onMatchLine: (pageIndex, p0, p1) => matchLineRef.current(pane, pageIndex, p0, p1),
       onStitchRegion: (pageIndex, points) => stitchRegionRef.current(pane, pageIndex, points),
       onPortalDrawn: (pageIndex, points) => portalDrawnRef.current(pane, pageIndex, points),
+      onPortalAlignPoints: (pageIndex, p0, p1) => portalAlignPointsRef.current(pane, pageIndex, p0, p1),
       onMatchLineEdited: (id, p0, p1) => matchLineEditedRef.current(pane, id, p0, p1),
       onStitchDrag: (delta, done) => stitchDragRef.current(pane, delta, done),
       onGeoMoved: (dx, dy) => geoHandlersRef.current?.moved(dx, dy),
@@ -3995,15 +4002,17 @@ export function App() {
             const behind = spec.leaveClosed ? closedComments(before, replaced, closedStatuses(closeOutTemplateOf(cur.store))) : [];
 
             const moves = new Map<number, { scale: number; dx: number; dy: number }>();
-            if (spec.alignMarkups)
-              for (let k = 0; k < plan.replace.length; k++) {
-                cancelled();
-                const r = plan.replace[k]!;
-                progress(k, plan.replace.length, msg('Lining up {labelOf}', { labelOf: labelOf(r.incoming) }));
-                // A sheet reissued at another paper size is scaled to it as well.
-                const { transform: t } = await comparePages(cur.doc, opened[r.incoming.source]!.doc, { oldPage: r.target, newPage: r.incoming.page }, { ...DEFAULT_COMPARE, graphics: false, text: false, scaleToFit: true });
-                if (Math.hypot(t[4], t[5]) > 0.5 || Math.abs(t[0] - 1) > 0.001) moves.set(r.target, { scale: t[0], dx: t[4], dy: t[5] });
-              }
+            // A portal's linked pages are lined up either way: its copies must sit on the drawing.
+            const portalPages = new Set(hasPortals(cur.store) ? cur.store.portals().flatMap((p) => p.pages) : []);
+            for (let k = 0; k < plan.replace.length; k++) {
+              if (!spec.alignMarkups && !portalPages.has(plan.replace[k]!.target)) continue;
+              cancelled();
+              const r = plan.replace[k]!;
+              progress(k, plan.replace.length, msg('Lining up {labelOf}', { labelOf: labelOf(r.incoming) }));
+              // A sheet reissued at another paper size is scaled to it as well.
+              const { transform: t } = await comparePages(cur.doc, opened[r.incoming.source]!.doc, { oldPage: r.target, newPage: r.incoming.page }, { ...DEFAULT_COMPARE, graphics: false, text: false, scaleToFit: true });
+              if (Math.hypot(t[4], t[5]) > 0.5 || Math.abs(t[0] - 1) > 0.001) moves.set(r.target, { scale: t[0], dx: t[4], dy: t[5] });
+            }
             cancelled();
             progress(1, 1, 'Replacing sheets');
             let bytes: ArrayBuffer | Uint8Array = await readFile(cur.file.hash);
@@ -4036,7 +4045,8 @@ export function App() {
                 for (const [id, raisedRev] of raised) cur.store.update(id, { raisedRev });
                 cur.store.remove(behind.map((m) => m.id));
               });
-              cur.store.transformPages(moves);
+              if (spec.alignMarkups) cur.store.transformPages(moves);
+              else if (hasPortals(cur.store)) cur.store.realignPortalPages(moves);
               // The replaced sheets are the new revision now.
               cur.store.setDetectedSheets(plan.replace.flatMap((r) => (opened[r.incoming.source]!.sheets[r.incoming.page] ? [[r.target, opened[r.incoming.source]!.sheets[r.incoming.page]!] as [number, SheetInfo]] : [])));
               cur.store.setDetectedSheets(plan.add.flatMap((p, k) => (opened[p.source]!.sheets[p.page] ? [[first + k, opened[p.source]!.sheets[p.page]!] as [number, SheetInfo]] : [])));
@@ -10286,6 +10296,62 @@ export function App() {
   };
   portalDrawnRef.current = (pane, pageIndex, points) => setPortalDialog({ pane, draft: { pageIndex, points } });
   usePortalGuides([[ctl, open?.store, open?.doc.pages.length], [ctlB, openB?.store, openB?.doc.pages.length]]);
+  // Portals across documents: every open PDF passes its mirrored items' changes to the others.
+  const portalFiles = useMemo<PortalFile[]>(() => [...pdfTabs(tabsA), ...pdfTabs(tabsB)].filter((t, i, all) => hasPortals(t.store) && all.findIndex((u) => u.store === t.store) === i), [tabsA, tabsB]);
+  usePortalPeers(portalFiles);
+  /** Shows the portal's outline on a page, whole (Align Portal Page picks points around it). */
+  const showPortalOn = (c: { viewer: TileViewer } | null | undefined, portal: MarkupPortal, page: number) => {
+    const pts = outlineOn(portal, page);
+    const xs = pts.map((p) => p[0]);
+    const ys = pts.map((p) => p[1]);
+    c?.viewer.zoomToRect({ x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) }, 1.3, page);
+  };
+  /** Align Portal Page: pick two points on the portal's page (shown first), then the same two on the page. */
+  const startPortalAlign = (pane: Pane, portalId: string, page: number) => {
+    const target = pane === 'b' ? openB : open;
+    const c = pane === 'b' ? ctlB : ctl;
+    const portal = target?.store.portals().find((p) => p.id === portalId);
+    if (!target || !c || !portal) return;
+    setPortalAlign({ pane, portalId, page });
+    showPortalOn(c, portal, portal.sourcePage);
+    c.tools.setTool('portalAlign');
+    setNotice(msg('Align Portal Page, step 1 of 2: click two points on page {source} that you can find on both sheets, such as two grid line crossings.', { source: portal.sourcePage + 1 }));
+  };
+  portalAlignPointsRef.current = (pane, pageIndex, p0, p1) => {
+    const st = portalAlignRef.current;
+    const target = pane === 'b' ? openB : open;
+    const c = pane === 'b' ? ctlB : ctl;
+    const portal = target?.store.portals().find((p) => p.id === st?.portalId);
+    if (!st || st.pane !== pane || !target || !c || !portal) return;
+    if (!st.onSource) {
+      if (pageIndex !== portal.sourcePage) {
+        setNotice(msg('Click the two points on page {source}, the portal page, first.', { source: portal.sourcePage + 1 }));
+        return;
+      }
+      setPortalAlign({ ...st, onSource: [p0, p1] });
+      showPortalOn(c, portal, st.page);
+      setNotice(msg('Align Portal Page, step 2 of 2: click the same two points, in the same order, on page {page}.', { page: st.page + 1 }));
+      return;
+    }
+    if (pageIndex !== st.page) {
+      setNotice(msg('Click the same two points on page {page}.', { page: st.page + 1 }));
+      return;
+    }
+    const next = alignedByPoints(portal, st.page, st.onSource, [p0, p1]);
+    setPortalAlign(null);
+    c.tools.setTool('select');
+    if (!next) {
+      setNotice(msg('The two points are too close together: pick points further apart.'));
+      return;
+    }
+    const r = target.store.setPortal(next);
+    setNotice(msg('Page {page} aligned: {count, plural, one {# copy} other {# copies}} moved to where the drawing sits.', { page: st.page + 1, count: r.moved }));
+  };
+  // Leaving the tool (Esc, another tool) ends Align Portal Page.
+  const alignToolNow = (portalAlign?.pane === 'b' ? toolsStateB : toolsStateA).tool;
+  useEffect(() => {
+    if (portalAlign && alignToolNow !== 'portalAlign') setPortalAlign(null);
+  }, [portalAlign, alignToolNow]);
   stitchRegionRef.current = (pane, pageIndex, points) => {
     const doc = pane === 'b' ? openB : open;
     if (!doc || doc.store.readOnly) return;
@@ -10920,6 +10986,10 @@ export function App() {
       void quantityLinks.update(true);
     },
     portals: () => setPortalDialog({ pane: paneB ? 'b' : 'a' }),
+    alignPortalPage: () => {
+      const portal = activeOpen && portalToAlign(activeOpen.store.portals(), pageIndex);
+      if (portal) startPortalAlign(paneB ? 'b' : 'a', portal.id, pageIndex);
+    },
     breakPortalLink: () => {
       activeOpen?.store.breakPortalLinks(selectedMarkups.filter((m) => m.portalLink).map((m) => m.id));
       setNotice(msg('The selected markups are no longer mirrored: they are ordinary markups on their page now.'));
@@ -11383,6 +11453,7 @@ export function App() {
     selectionLocked: selectedMarkups.some((m) => m.locked),
     selectionGrouped: selectedMarkups.some((m) => m.groupId),
     selectionLinked: anyLinked(selectedMarkups),
+    portalAlignable: !!activeOpen && !!portalToAlign(activeOpen.store.portals(), pageIndex),
     selectionJoinable: selectedMarkups.filter(canJoin).length > 1,
     selectionExplodable: selectedMarkups.some(canExplode),
     selectionCloudable: selectedMarkups.some(canCloud),
@@ -14812,9 +14883,12 @@ export function App() {
       {portalDialog && (portalDialog.pane === 'b' ? openB : open) && (
         <PortalDialogHost
           state={portalDialog}
-          store={(portalDialog.pane === 'b' ? openB : open)!.store}
+          self={(portalDialog.pane === 'b' ? openB : open)!}
+          files={portalFiles}
           pageCount={(portalDialog.pane === 'b' ? openB : open)!.doc.pages.length}
           pageLabel={(i) => (portalDialog.pane === 'b' ? sheetsB : sheetsA)[i]?.number || `Page ${i + 1}`}
+          pageLabelOf={(f, i) => (f as OpenFile).store.allSheets()[i]?.number || `Page ${i + 1}`}
+          onAlign={(portalId, page) => startPortalAlign(portalDialog.pane, portalId, page)}
           onClose={() => setPortalDialog(null)}
           onNotice={setNotice}
         />

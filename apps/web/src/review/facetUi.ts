@@ -74,7 +74,7 @@ const COMMANDS: Record<FacetName, readonly string[]> = {
     'window.measurements',
   ],
   aiReview: ['tools.takeoffReview'],
-  portals: ['takeoff.definePortal', 'takeoff.portals', 'takeoff.breakPortalLink'],
+  portals: ['takeoff.definePortal', 'takeoff.portals', 'takeoff.breakPortalLink', 'takeoff.alignPortalPage'],
   links: [
     'document.addBookmark',
     'document.teachMark',
@@ -142,6 +142,7 @@ const OTHER_TOOL_FACETS = {
   stitchPolygon: 'stitch',
   stitchMove: 'stitch',
   portalPolygon: 'portals',
+  portalAlign: 'portals',
 } as const satisfies Record<Exclude<OtherTool, CadTool>, FacetName | null>;
 
 /**

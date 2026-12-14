@@ -172,14 +172,14 @@ type CadSession = { tool: CadTool; pageIndex: number; picks: CadPick[]; hover: P
  * markups inside a free-form outline; `painter` (Format Painter) copies one markup's look onto
  * the markups clicked next.
  */
-export type Tool = 'select' | MarkupType | 'calibrate' | 'labelRegion' | 'lasso' | 'painter' | 'cloudPlus' | 'eraser' | 'offset' | 'cutout' | 'viewport' | 'dynamicFill' | 'pickLine' | 'visualSearch' | 'cropArea' | 'cropImage' | 'eraseContent' | 'selectText' | 'editText' | 'formField' | 'pan' | 'zoomBox' | 'dynamicZoom' | 'snapshot' | 'cutContent' | 'scaleLength' | 'matchLine' | 'stitchRegion' | 'stitchPolygon' | 'stitchMove' | 'portalPolygon' | 'printWindow' | CadTool;
+export type Tool = 'select' | MarkupType | 'calibrate' | 'labelRegion' | 'lasso' | 'painter' | 'cloudPlus' | 'eraser' | 'offset' | 'cutout' | 'viewport' | 'dynamicFill' | 'pickLine' | 'visualSearch' | 'cropArea' | 'cropImage' | 'eraseContent' | 'selectText' | 'editText' | 'formField' | 'pan' | 'zoomBox' | 'dynamicZoom' | 'snapshot' | 'cutContent' | 'scaleLength' | 'matchLine' | 'stitchRegion' | 'stitchPolygon' | 'stitchMove' | 'portalPolygon' | 'portalAlign' | 'printWindow' | CadTool;
 
 /** Tools that draw a markup (not select, calibrate, a label region, lasso or format painter). */
 export const isMarkupTool = (t: Tool): t is MarkupType => !OTHER_TOOLS.has(t) && !isCadTool(t);
 
 /** Tools that do not draw a markup, apart from the CAD tools (their names: `otherToolName`). */
 export type OtherTool = Exclude<Tool, MarkupType | CadTool>;
-const OTHER_TOOLS: ReadonlySet<string> = new Set(Object.keys({ select: true, calibrate: true, labelRegion: true, lasso: true, painter: true, cloudPlus: true, eraser: true, offset: true, cutout: true, viewport: true, dynamicFill: true, pickLine: true, visualSearch: true, cropArea: true, cropImage: true, eraseContent: true, selectText: true, editText: true, formField: true, snapshot: true, cutContent: true, scaleLength: true, matchLine: true, stitchRegion: true, stitchPolygon: true, portalPolygon: true, stitchMove: true, pan: true, zoomBox: true, dynamicZoom: true, printWindow: true } satisfies Record<OtherTool, true>));
+const OTHER_TOOLS: ReadonlySet<string> = new Set(Object.keys({ select: true, calibrate: true, labelRegion: true, lasso: true, painter: true, cloudPlus: true, eraser: true, offset: true, cutout: true, viewport: true, dynamicFill: true, pickLine: true, visualSearch: true, cropArea: true, cropImage: true, eraseContent: true, selectText: true, editText: true, formField: true, snapshot: true, cutContent: true, scaleLength: true, matchLine: true, stitchRegion: true, stitchPolygon: true, portalPolygon: true, portalAlign: true, stitchMove: true, pan: true, zoomBox: true, dynamicZoom: true, printWindow: true } satisfies Record<OtherTool, true>));
 
 /** Region tools that also take a polygon: press-and-drag is a box, clicking corners outlines a polygon. Only Snapshot's box snaps; the corners of an outline snap for all. */
 const POLYGON_REGION_TOOLS: ReadonlySet<Tool> = new Set<Tool>(['snapshot', 'eraseContent', 'cutContent']);
@@ -613,6 +613,8 @@ export interface MarkupToolsOptions {
   onStitchRegion?: (pageIndex: number, points: Point[]) => void;
   /** The user outlined a portal (the `portalPolygon` tool): its linked pages are chosen next. */
   onPortalDrawn?: (pageIndex: number, points: Point[]) => void;
+  /** The user clicked two reference points for aligning a portal's page (the `portalAlign` tool). */
+  onPortalAlignPoints?: (pageIndex: number, p0: Point, p1: Point) => void;
   /** A short message for the user (e.g. Smart Fill found no enclosed region). */
   onNotice?: (text: string) => void;
   /** A Space was drawn: it needs a name. */
@@ -672,7 +674,7 @@ function needsScale(tool: Tool): boolean {
 /** Click-by-click point rules for a tool: measurements, calibration and click-drawn shapes. */
 function clickSpec(tool: Tool): { min: number; fixed?: number; closes?: boolean } | null {
   if (tool === 'calibrate') return { min: 2, fixed: 2 };
-  if (tool === 'matchLine') return { min: 2, fixed: 2 };
+  if (tool === 'matchLine' || tool === 'portalAlign') return { min: 2, fixed: 2 };
   if (tool === 'cutout' || tool === 'stitchPolygon' || tool === 'portalPolygon' || tool === 'cloudPlus' || POLYGON_REGION_TOOLS.has(tool)) return { min: 3, closes: true };
   // Draw to Size: lines go point to point (a drag still works), so the second point can be typed.
   if (SKETCH_LINE_TYPES.includes(tool as MarkupType) && settings.get().sketchToScale) return { min: 2, fixed: 2 };
@@ -2564,6 +2566,11 @@ export class MarkupTools implements ViewerOverlay {
       if (points.length >= 2) this.options.onMatchLine?.(g.markup.pageIndex, points[0]!, points[1]!);
       return;
     }
+    if (this.state.tool === 'portalAlign') {
+      // The app moves on to the next page (or back to Select) once it has the two points.
+      if (points.length >= 2) this.options.onPortalAlignPoints?.(g.markup.pageIndex, points[0]!, points[1]!);
+      return;
+    }
     if (this.state.tool === 'stitchPolygon') {
       if (points.length >= 3) this.options.onStitchRegion?.(g.markup.pageIndex, points);
       return;
@@ -3922,12 +3929,12 @@ export class MarkupTools implements ViewerOverlay {
       const markup =
         tool === 'cloudPlus'
           ? { ...this.newMarkup('cloud', pageIndex, [p]), type: 'polygonCloud' as const }
-          : this.newMarkup(tool === 'calibrate' || tool === 'matchLine' ? 'line' : tool === 'cutout' || tool === 'stitchPolygon' || tool === 'portalPolygon' ? 'polygon' : (tool as MarkupType), pageIndex, [p]);
+          : this.newMarkup(tool === 'calibrate' || tool === 'matchLine' || tool === 'portalAlign' ? 'line' : tool === 'cutout' || tool === 'stitchPolygon' || tool === 'portalPolygon' ? 'polygon' : (tool as MarkupType), pageIndex, [p]);
       if (tool === 'calibrate') markup.style = { ...CALIBRATE_STYLE };
-      if (tool === 'matchLine') markup.style = { ...MATCH_LINE_STYLE };
+      if (tool === 'matchLine' || tool === 'portalAlign') markup.style = { ...MATCH_LINE_STYLE };
       if (tool === 'cutout' || tool === 'stitchPolygon' || tool === 'portalPolygon') markup.style = { ...CALIBRATE_STYLE, dash: 'dashed' };
       // A match line, like a calibration line, is two points and makes no markup.
-      this.setGesture({ kind: 'multi', markup, hover: p, down: p, calibrate: tool === 'calibrate' || tool === 'matchLine' });
+      this.setGesture({ kind: 'multi', markup, hover: p, down: p, calibrate: tool === 'calibrate' || tool === 'matchLine' || tool === 'portalAlign' });
       // A manual quantity is one point: the click places it.
       this.completeIfFixed();
       return true;
@@ -4891,7 +4898,7 @@ export class MarkupTools implements ViewerOverlay {
       this.resolve(pt, mods, null);
       snaps = true;
     } else if (anchor && anchor.pageIndex === pageIndex) { anchor.hover = this.resolve(pt, mods, anchor.at); snaps = true; }
-    else if (tool === 'calibrate' || tool === 'matchLine' || tool === 'cutout' || tool === 'stitchPolygon' || tool === 'portalPolygon' || tool === 'snapshot' || tool === 'callout' || (isMarkupTool(tool) && snapsWhileDrawing(tool))) {
+    else if (tool === 'calibrate' || tool === 'matchLine' || tool === 'portalAlign' || tool === 'cutout' || tool === 'stitchPolygon' || tool === 'portalPolygon' || tool === 'snapshot' || tool === 'callout' || (isMarkupTool(tool) && snapsWhileDrawing(tool))) {
       this.resolve(pt, mods, null);
       snaps = true;
     }
