@@ -1,5 +1,5 @@
 import { PdfEngine, type DocumentInfo, type PdfDocument } from '@nb/pdf-core';
-import { DEFAULT_STATUSES, importAnnotations, importColumns, importGeoRegions, importStatuses, isCustomCount, statusIdOf, type ImportedExtras, type Markup, type MarkupDocument, type GeoFacet, type ImportFacet, type LinkFacet, type StitchFacet, type StoredStitchGroup } from '@nb/markup';
+import { DEFAULT_STATUSES, importAnnotations, importColumns, importGeoRegions, importStatuses, isCustomCount, isCustomNoteIcon, statusIdOf, type ImportedExtras, type Markup, type MarkupDocument, type GeoFacet, type ImportFacet, type LinkFacet, type StitchFacet, type StoredStitchGroup } from '@nb/markup';
 import { DEFAULT_CHAINAGE_HINTS, DEFAULT_LINK_HINTS, detectChainageLinks, idTest, SheetLookup, type DetectedLink, type LinkHints, type SetHints } from '@nb/sheets';
 import { stitchSet, type StitchPage } from '@nb/stitch';
 import { detectLinks, detectSheets, type PageText, type SheetInfo } from '@nb/sheets';
@@ -297,12 +297,14 @@ export async function readPdfAnnotations(bytes: ArrayBuffer, store: MarkupDocume
       for (const a of annotations) {
         if (a.appData || a.flags & (1 | 2 | 32)) continue;
         const squareImage = a.subtype === 'Square' && a.intent === 'SquareImage';
-        const customCount = a.subtype === 'Polygon' && isCustomCount(rawDict(raw, i, a));
-        if (a.subtype !== 'Stamp' && a.subtype !== 'FileAttachment' && !squareImage && !customCount) continue;
+        const rawEntry = rawDict(raw, i, a);
+        const customCount = a.subtype === 'Polygon' && isCustomCount(rawEntry);
+        const customNote = a.subtype === 'Text' && isCustomNoteIcon(rawEntry);
+        if (a.subtype !== 'Stamp' && a.subtype !== 'FileAttachment' && !squareImage && !customCount && !customNote) continue;
         if (squareImage && imageDecoded(raw, i, a)) continue;
         if (!raw && !squareImage) continue;
-        // A count symbol is small on the page, so it gets more pixels per point.
-        const image = await doc.annotationImage(i, a.index, squareImage ? 2 : customCount ? 8 : 3).catch(() => null);
+        // Count symbols and custom note icons are small on the page, so they get more pixels per point.
+        const image = await doc.annotationImage(i, a.index, squareImage ? 2 : customCount || customNote ? 8 : 3).catch(() => null);
         if (!image) continue;
         const url = `data:image/png;base64,${toBase64(await encodePng(image.width, image.height, image.rgba))}`;
         if (raw) raw.appearances!.set(`${i}:${a.index}`, url);

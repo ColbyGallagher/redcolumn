@@ -14,7 +14,7 @@ import { legendLayout, legendRows, legendSymbol } from './legend';
 import { tableCells, tableCellText, tableSummary } from './table';
 import { stampLayout, stampTick } from './stamp';
 import { TYPE_INFO } from './types';
-import { boundsOf, contentBox, isImageType, isMeasureKind, isTextType, markerSize, markupBounds, markupLabel, MITER_LIMIT, rotatePoint, rotationCentre, threadReplies, type Markup, type MarkupStyle, type MarkupType, type Point, type Reply, type StatusChange } from './model';
+import { boundsOf, contentBox, expandCurves, isImageType, isMeasureKind, isTextType, markerSize, markupBounds, markupLabel, MITER_LIMIT, rotatePoint, rotationCentre, threadReplies, type CubicCurve, type Markup, type MarkupStyle, type MarkupType, type Point, type Reply, type StatusChange } from './model';
 import { baseTextStyle, spansOf, styleRuns } from './textSpans';
 import { brokenAroundLabels, dimensionText, labelBox, lineGap, measurementLabel, segmentLabels, textBaselineOffset, textBoxLines } from './render';
 import { hatchDraw, resolveHatch, type HatchDraw } from './hatches';
@@ -1195,8 +1195,13 @@ function annotationDict(ctx: Ctx, source: Markup): PDFDict {
   }
   const user = m.points.map((p) => apply(matrix, p));
   const flat = (pts: Point[]) => pts.flatMap(([x, y]) => [x, y]);
-  // Arc segments go out as short straight ones (other readers see the shape; ours read NBData).
-  const curved = (closed: boolean): Point[] => (m.bulges?.some(Boolean) ? expandArcs(m.points, m.bulges, closed).map((p) => apply(matrix, p)) : user);
+  // Curved segments go out as short straight ones (other readers see the shape; ours read NBData).
+  const curved = (closed: boolean): Point[] =>
+    m.curves?.some(Boolean)
+      ? expandCurves(m.points, m.curves, closed).map((p) => apply(matrix, p))
+      : m.bulges?.some(Boolean)
+        ? expandArcs(m.points, m.bulges, closed).map((p) => apply(matrix, p))
+        : user;
   const color = rgb(m.style.stroke);
   const fill = m.style.fill ? rgb(m.style.fill) : null;
   const dash = m.style.dashArray ?? dashPattern(m.style.dash, m.style.width);
@@ -1815,9 +1820,10 @@ function nativeForm(orig: PDFDict, m: Markup, matrix: Matrix): LiteralObject | n
     const e = end ?? p;
     return { Subtype: 'Polygon', Vertices: [p[0], p[1], c[0], c[1], e[0], e[1]] };
   }
-  if ((m.type === 'area' || m.type === 'volume' || m.type === 'polylength' || m.type === 'perimeter') && orig.has(PDFName.of('Curves')) && m.bulges?.some(Boolean)) {
+  if ((m.type === 'area' || m.type === 'volume' || m.type === 'polylength' || m.type === 'perimeter' || m.type === 'polyline' || m.type === 'polygon') && orig.has(PDFName.of('Curves')) && (m.curves?.some(Boolean) || m.bulges?.some(Boolean))) {
     // Bluebeam draws curved edges from its /Curves handles: the vertices stay the corners.
-    return { Vertices: m.points.flatMap((p) => apply(matrix, p)), Curves: bezierHandles(m.points, m.bulges, m.type !== 'polylength', matrix) };
+    const closed = m.type !== 'polylength' && m.type !== 'polyline';
+    return { Vertices: m.points.flatMap((p) => apply(matrix, p)), Curves: bezierHandles(m.points, m.bulges, closed, matrix, m.curves) };
   }
   if (m.type === 'image' && subtype === 'Square' && orig.has(PDFName.of('Image'))) return { Subtype: 'Square' };
   if (m.type === 'image' && subtype === 'Stamp' && stillPictured(m.image)) {
@@ -1840,11 +1846,17 @@ function nativeForm(orig: PDFDict, m: Markup, matrix: Matrix): LiteralObject | n
  * Bluebeam's /Curves for a path with arc segments: per vertex on a curve, its index and two Bézier
  * handles (before it, after it), each arc drawn as one cubic.
  */
-function bezierHandles(pts: readonly Point[], bulges: readonly number[] | null | undefined, closed: boolean, matrix: Matrix): number[] {
+function bezierHandles(pts: readonly Point[], bulges: readonly number[] | null | undefined, closed: boolean, matrix: Matrix, curves?: readonly (CubicCurve | null)[] | null): number[] {
   const before = pts.map((p) => p);
   const after = pts.map((p) => p);
   const n = closed ? pts.length : pts.length - 1;
   for (let i = 0; i < n; i++) {
+    const c = curves?.[i];
+    if (c) {
+      after[i] = c[0];
+      before[(i + 1) % pts.length] = c[1];
+      continue;
+    }
     const b = bulges?.[i] ?? 0;
     if (!b) continue;
     const p = pts[i]!;

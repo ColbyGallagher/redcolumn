@@ -4,8 +4,9 @@ import { decodePDFRawStream, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNum
 import { exportWithAnnotations } from './export.ts';
 import { importAnnotations, type ImportableAnnotation } from './import.ts';
 import { readPdfExtras } from './pdfExtras.ts';
-import { drawMarkup, textBoxLines } from './render.ts';
-import type { Markup, Point } from './model.ts';
+import { countMarkerOutline, ellipticalArcPoints, markupShape } from './geometry.ts';
+import { drawMarkup, lineGap, textBoxLines } from './render.ts';
+import { bulgeToCubic, curveHandles, mapGeometry, type Markup, type Point } from './model.ts';
 import { assertValidPdf } from '../test/qpdf.ts';
 
 // How markups from Bluebeam look here: custom count symbols, translucent shapes and stamps, and
@@ -208,14 +209,41 @@ test('each part of a text box keeps its own size and font', async () => {
   ]);
 });
 
-test('lines of smaller text sit closer together', () => {
-  const m: Markup = { id: 't', type: 'text', pageIndex: 0, points: [[0, 0], [300, 200]], text: 'big\nsmall\nsmall', spans: [{ start: 4, end: 15, style: { size: 12 } }], style: { stroke: '#000000', fill: null, width: 0, opacity: 1, fontSize: 24, lineHeight: 1.15, textMargin: 4 }, status: 'none', author: 'Pat', createdAt: 1, modifiedAt: 1 };
-  const lines = textBoxLines(m, (s) => s.length * 12, (s, _b, _i, size) => s.length * (size ?? 24) * 0.5);
-  // Helvetica's baseline is 0.931 of the size below a line's top; each baseline is its own line's height on.
-  const baselines = lines.map((l) => l.y + 0.931 * (l.size ?? 24));
+test('smaller spans keep the paragraph base line height while larger spans expand it', () => {
+  const m: Markup = {
+    id: 't',
+    type: 'text',
+    pageIndex: 0,
+    points: [[0, 0], [300, 200]],
+    text: 'base\nsmall\nlarge',
+    spans: [
+      { start: 5, end: 10, style: { size: 7 } },
+      { start: 11, end: 16, style: { size: 24 } },
+    ],
+    style: { stroke: '#000000', fill: null, width: 0, opacity: 1, fontSize: 12, lineHeight: 1.15, textMargin: 4 },
+    status: 'none',
+    author: 'Pat',
+    createdAt: 1,
+    modifiedAt: 1,
+  };
+  const lines = textBoxLines(m, (s) => s.length * 6, (s, _b, _i, size) => s.length * (size ?? 12) * 0.5);
+  // Helvetica's baseline is 0.931 of the size below a line's top; Bluebeam floors each line drop at baseSize * lineHeight.
+  const baselines = lines.map((l) => l.y + 0.931 * (l.size ?? 12));
   assert.ok(Math.abs(baselines[1]! - baselines[0]! - 12 * 1.15) < 1e-6, `${baselines[1]! - baselines[0]!}`);
-  assert.ok(Math.abs(baselines[2]! - baselines[1]! - 12 * 1.15) < 1e-6);
-  assert.equal(lines[1]!.runs![0]!.width, 5 * 12 * 0.5);
+  assert.ok(Math.abs(baselines[2]! - baselines[1]! - 24 * 1.15) < 1e-6, `${baselines[2]! - baselines[1]!}`);
+  assert.equal(lines[1]!.runs![0]!.width, 5 * 7 * 0.5);
+});
+
+test('paragraph-level bold/italic styles on <p style> apply to the paragraph and nested spans', async () => {
+  const css = 'font: Helvetica 12pt; text-align:left; margin:3pt; line-height:13.8pt; color:#FF0000';
+  const rc = `<?xml version="1.0"?><body xmlns="http://www.w3.org/1999/xhtml" style="${css}"><p style="font-weight:bold; font-style:italic">ALDER <span style="color:#FF00FF">PIER</span></p><p><span style="font-size:7pt">Bay 4</span></p></body>`;
+  const bytes = await pdfWith(() => [{ rect: [50, 100, 200, 200], dict: { Subtype: 'FreeText', DA: PDFString.of('1 0 0 rg /Helv 12 Tf'), DS: text(css), RC: text(rc), Contents: text('ALDER PIER\rBay 4'), BS: { W: 0 }, NM: text('PSTYLE') } }]);
+  const [m] = (await open(bytes)).markups;
+  assert.deepEqual(m!.spans, [
+    { start: 0, end: 6, style: { bold: true, italic: true } },
+    { start: 6, end: 10, style: { bold: true, italic: true, color: '#ff00ff' } },
+    { start: 11, end: 16, style: { size: 7 } },
+  ]);
 });
 
 test('an edited text box is written with each part at its size and font', async () => {
@@ -231,4 +259,162 @@ test('an edited text box is written with each part at its size and font', async 
   // And reads back the same.
   const again = await open(await save(bytes, opened.imported, [moved(opened.markups[0]!, 5)]));
   assert.deepEqual(again.markups[0]!.spans, opened.markups[0]!.spans);
+});
+
+// --- Elliptical arc polar angles, arrowhead fill, curved polyline, triangle count, stamp blend ---
+
+test('Bluebeam elliptical arc /Angle1 is a polar angle on non-circular ellipses', async () => {
+  // 2:1 ellipse (rx = 50, ry = 25) centred at (150, 200) in user space; polar 60° hits the
+  // ellipse at parametric atan2(50 sin 60°, 25 cos 60°) ≈ 73.898°, not parametric 60°.
+  const bytes = await pdfWith(() => [{
+    rect: [98.5, 173.5, 201.5, 226.5],
+    dict: { Subtype: 'Circle', IT: 'CircleArc', C: [1, 0, 0], BS: { W: 1.5, S: 'S' }, RD: [0.75, 0.75, 0.75, 0.75], Angle1: 60, Angle2: 180, NM: text('ARC60') },
+  }]);
+  const [m] = (await open(bytes, [0])).markups;
+  assert.equal(m!.type, 'ellipticalArc');
+  const expectedParam = (Math.atan2(50 * Math.sin(Math.PI / 3), 25 * Math.cos(Math.PI / 3)) * 180) / Math.PI;
+  assert.ok(Math.abs(m!.arcAngles![0] - expectedParam) < 0.05, `got ${m!.arcAngles![0]}, expected ${expectedParam}`);
+  const start = ellipticalArcPoints(m!)[0]!;
+  // Polar angle of start from centre (150, 200) in page space (y down) is 60° above +x.
+  const polar = (Math.atan2(200 - start[1], start[0] - 150) * 180) / Math.PI;
+  assert.ok(Math.abs(polar - 60) < 0.2, `polar ${polar}`);
+});
+
+test('filled line endings use /IC fill colour when it differs from stroke /C', async () => {
+  const bytes = await pdfWith(() => [{
+    rect: [90, 190, 210, 210],
+    dict: { Subtype: 'Line', IT: 'LineArrow', L: [100, 200, 200, 200], C: [0, 0, 1], IC: [1, 1, 0], LE: ['ClosedArrow', 'ClosedArrow'], BS: { W: 2, S: 'S' }, NM: text('ARROWIC') },
+  }]);
+  const [m] = (await open(bytes, [0])).markups;
+  assert.equal(m!.style.stroke, '#0000ff');
+  assert.equal(m!.style.fill, '#ffff00');
+  const heads = markupShape(m!).filter((p) => p.decoration);
+  assert.equal(heads.length, 2);
+  for (const h of heads) assert.equal(h.fill, '#ffff00');
+});
+
+test('a plain PolyLine with Bluebeam /Curves imports exact cubic curves, handles, and tangent arrowhead', async () => {
+  const bytes = await pdfWith(() => [{
+    rect: [90, 180, 220, 250],
+    dict: {
+      Subtype: 'PolyLine',
+      C: [1, 0, 0],
+      IC: [1, 0, 0],
+      LE: ['None', 'ClosedArrow'],
+      BS: { W: 1, S: 'S' },
+      Vertices: [100, 200, 200, 200],
+      Curves: [0, 100, 200, 120, 250, 1, 200, 240, 200, 200],
+      NM: text('CURVEDPL'),
+    },
+  }]);
+  const [m] = (await open(bytes, [0])).markups;
+  assert.equal(m!.type, 'polyline');
+  assert.ok(m!.curves?.some(Boolean), 'expected exact cubic curves');
+  const shaft = markupShape(m!)[0]!.path;
+  assert.equal(shaft[1]![0], 'C', 'curved polyline should emit exact cubic Bézier command');
+  const handles = curveHandles(m!);
+  assert.equal(handles.length, 2);
+  assert.deepEqual(handles[0]!.at, [120, 150]);
+  assert.deepEqual(handles[1]!.at, [200, 160]);
+  const shifted = mapGeometry(m!, ([x, y]) => [x + 10, y - 5]);
+  assert.deepEqual(shifted.curves![0]![0], [130, 145]);
+  assert.deepEqual(shifted.curves![0]![1], [210, 155]);
+});
+
+test('triangle count marker is an equilateral triangle centred on its bounding box', () => {
+  const pts = countMarkerOutline('triangle', 100, 100, 10);
+  const xs = pts.map((p) => p[0]);
+  const ys = pts.map((p) => p[1]);
+  assert.ok(Math.abs((Math.min(...xs) + Math.max(...xs)) / 2 - 100) < 1e-6);
+  assert.ok(Math.abs((Math.min(...ys) + Math.max(...ys)) / 2 - 100) < 1e-6);
+  assert.ok(Math.abs(Math.max(...xs) - Math.min(...xs) - 20) < 1e-6);
+  assert.ok(Math.abs(Math.max(...ys) - Math.min(...ys) - 20 * 0.866) < 1e-3);
+});
+
+test('a StampSnapshot reads /BM /Multiply from its appearance ExtGState', async () => {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([400, 400]);
+  const ctx = doc.context;
+  const gs = ctx.register(ctx.obj({ Type: 'ExtGState', BM: 'Multiply', ca: 1, CA: 1 }));
+  const ap = ctx.register(ctx.stream('/R0 gs 1 0 0 rg 50 100 100 60 re f', {
+    Type: 'XObject',
+    Subtype: 'Form',
+    BBox: [50, 100, 150, 160],
+    Resources: { ExtGState: { R0: gs } },
+  }));
+  const ref = ctx.register(ctx.obj({
+    Type: 'Annot',
+    Subtype: 'Stamp',
+    IT: 'StampSnapshot',
+    Rect: [50, 100, 150, 160],
+    F: 4,
+    C: [1, 0, 0],
+    AP: { N: ap },
+    NM: text('MULTISTAMP'),
+  }));
+  page.node.set(key('Annots'), ctx.obj([ref]));
+  const bytes = await doc.save();
+  const [m] = (await open(bytes, [0])).markups;
+  assert.equal(m!.style.blendMode, 'multiply');
+});
+
+test('curveHandles synthesizes Bézier control handles for bulged polylengths', () => {
+  const m: Markup = {
+    id: 'pl',
+    type: 'polylength',
+    pageIndex: 0,
+    points: [[0, 100], [100, 100], [200, 100]],
+    bulges: [1, 0],
+    style: { stroke: '#e11d48', fill: null, width: 1.5, opacity: 1 },
+    status: 'none',
+    author: 'Pat',
+    createdAt: 1,
+    modifiedAt: 1,
+  };
+  const handles = curveHandles(m);
+  assert.equal(handles.length, 2);
+  assert.equal(handles[0]!.segment, 0);
+  assert.equal(handles[0]!.end, 0);
+  // Semicircle (bulge = 1) from (0,100) to (100,100) bows upward (y down): c1 at (0, 100 - 4/3*50), c2 at (100, 100 - 4/3*50).
+  const [c1, c2] = bulgeToCubic([0, 100], [100, 100], 1);
+  assert.ok(Math.abs(c1[0] - 0) < 1e-4 && Math.abs(c1[1] - (100 - (200 / 3))) < 1e-4);
+  assert.ok(Math.abs(c2[0] - 100) < 1e-4 && Math.abs(c2[1] - (100 - (200 / 3))) < 1e-4);
+  assert.deepEqual(handles[0]!.at, c1);
+  assert.deepEqual(handles[1]!.at, c2);
+});
+
+test('a Note with a custom /Name icon imports its appearance picture while default Note stays drawn', async () => {
+  const bytes = await pdfWith(() => [
+    { rect: [50, 100, 70, 120], dict: { Subtype: 'Text', Name: 'Help', C: [0, 0, 1], Contents: text('help'), NM: text('HELPNOTE') } },
+    { rect: [100, 100, 120, 120], dict: { Subtype: 'Text', Name: 'Note', C: [1, 1, 0], Contents: text('plain'), NM: text('PLAINNOTE') } },
+  ]);
+  const [help, plain] = (await open(bytes, [0, 1])).markups;
+  assert.equal(help!.type, 'note');
+  assert.equal(help!.image, PICTURE);
+  assert.equal(plain!.type, 'note');
+  assert.equal(plain!.image, undefined);
+});
+
+test('curved polygonCloud expands its bulged outline before drawing scallops', () => {
+  const straight: Markup = { id: 'c1', type: 'polygonCloud', pageIndex: 0, points: [[0, 0], [100, 0], [100, 100], [0, 100]], style: { stroke: '#e11d48', fill: null, width: 1, opacity: 1 }, status: 'none', author: 'Pat', createdAt: 1, modifiedAt: 1 };
+  const curved: Markup = { ...straight, id: 'c2', bulges: [0.5, 0, 0, 0] };
+  assert.ok(markupShape(curved)[0]!.path.length > markupShape(straight)[0]!.path.length);
+});
+
+test('lineGap widens vertically when a horizontal caption sits on an angled length line', () => {
+  const m: Markup = {
+    id: 'l1',
+    type: 'length',
+    pageIndex: 0,
+    points: [[0, 0], [200, 100]],
+    style: { stroke: '#ff0000', fill: null, width: 1, opacity: 1, fontSize: 12, labelInline: true, labelRotation: 0 },
+    status: 'none',
+    author: 'Pat',
+    createdAt: 1,
+    modifiedAt: 1,
+  };
+  const gap = lineGap(m, undefined, (s) => s.length * 6);
+  assert.ok(gap);
+  const ys = gap!.map((p) => p[1]);
+  assert.ok(Math.max(...ys) - Math.min(...ys) > 20, `expected taller gap box for angled line, got ${Math.max(...ys) - Math.min(...ys)}`);
 });
