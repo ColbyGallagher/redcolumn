@@ -77,7 +77,7 @@ export const COVERAGE: Record<string, Coverage> = {
   'document.replacePages': { spec: 'document' },
   'document.revisions': { spec: 'document-output' },
   'document.checkpoints': { spec: 'glean-chat' },
-  'document.open3d': { spec: 'pdf3d.spec.ts' },
+  'document.open3d': { spec: 'pdf3d' },
   'document.rotateCounterclockwise': { spec: 'document' },
   'document.rotatePages': { spec: 'document' },
   'document.scaleRegions': { spec: 'document' },
