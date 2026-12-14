@@ -112,6 +112,13 @@ import { SpellCheckDialog } from './components/SpellCheckDialog';
 import { WhatsNewDialog } from './components/WhatsNewDialog';
 import { PublishDialog, type PublishRequest } from './components/PublishDialog';
 import { CameraDialog } from './components/CameraDialog';
+import { PhotoViewer } from './components/PhotoViewer';
+import { PunchReportDialog, type PunchReportRequest } from './components/PunchReportDialog';
+import type { PhotoActions } from './components/MarkupPhotos';
+import { addPhotoFiles, addPhotos, flattenPhotosOf, pickPhotoFiles } from './capture/photoFiles';
+import { openItemsFilter, steppedStatuses } from './capture/punchUi';
+import { isClosedStatus, photoName, PUNCH_KINDS, punchCsv, punchKindOf, punchRows, punchTrades, withoutPhoto, withPhotoMarks, withPunchColumns, type MarkupPhoto, type PunchKind } from '@nb/markup';
+import type { PunchReportItem } from '@nb/markup/punchReport';
 import { ApplyRedactionsDialog, contrastOn, type RedactOptions } from './components/ApplyRedactionsDialog';
 import type { ExportOptions } from '@nb/markup/export';
 import type { PdfLayer } from './documents/layers';
@@ -1647,6 +1654,13 @@ export function App() {
   const [adjustImageFor, setAdjustImageFor] = useState<{ pane: Pane; ids: string[] } | null>(null);
   /** Right-click › Capture › View Capture: the picture shown. */
   const [captureView, setCaptureView] = useState<string | null>(null);
+  /** Capture › View Photos: the markup whose photos are shown large, and the photo in front. */
+  const [photoView, setPhotoView] = useState<{ store: AppDocument; id: string; photoId: string } | null>(null);
+  /** Capture › Take Photo: the markup the camera's photos go on. */
+  const [photoCamera, setPhotoCamera] = useState<{ store: AppDocument; id: string } | null>(null);
+  /** Tools › Punch › Punch Report… is open, and whether it is working. */
+  const [punchReportOpen, setPunchReportOpen] = useState(false);
+  const [punchBusy, setPunchBusy] = useState(false);
   /** File → New PDF, or Document → Insert → Blank Pages. */
   const [blankPdf, setBlankPdf] = useState<'new' | 'blank' | null>(null);
   const [combineOpen, setCombineOpen] = useState(false);
@@ -7376,7 +7390,10 @@ export function App() {
         if (file.pdf) {
           const { summaryPdf } = await import('@nb/markup/summary');
           const append = req.config.AppendToCurrentPDF && req.config.ExportFormat === 2 && built.length === 1 && held.length === 1 ? await annotatedBytes(held[0]!.open) : undefined;
-          const out = await summaryPdf(file.pdf, append);
+          // Include Capture Media: each markup's photos, with their marks, under its row.
+          const withPhotos = file.pdf.rows.some((r) => r.markupId) ? await flattenPhotosOf(sources.flatMap((x) => x.markups.filter((m) => file.pdf!.rows.some((r) => r.markupId === m.id))), 600) : null;
+          const pdf = withPhotos ? { ...file.pdf, rows: file.pdf.rows.map((r) => (r.markupId ? { ...r, photos: (withPhotos.get(r.markupId) ?? []).map((bytes) => ({ bytes, kind: 'jpg' as const })) } : r)) } : file.pdf;
+          const out = await summaryPdf(pdf, append);
           blobs.push({ name: file.filename, blob: new Blob([out as BlobPart], { type: 'application/pdf' }) });
         } else if (file.text != null) {
           const body = file.mime === 'text/csv' ? `\uFEFF${file.text}` : file.text;
@@ -8097,29 +8114,155 @@ export function App() {
    * Right-click › Capture: a picture of each markup with the drawing around it, kept with the markup
    * (the Markups list's Capture column). Small JPEGs, as they travel with the document.
    */
+  /** A picture of a markup and the drawing around it, its longer side at most `maxPx` pixels, on white. */
+  const snapshotOf = async (o: OpenFile, m: Markup, maxPx: number): Promise<HTMLCanvasElement | null> => {
+    const b = shapeBounds(m);
+    const pad = Math.max(24, Math.max(b.w, b.h) * 0.25);
+    const region = await renderRegion(o, m.pageIndex, { x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 }, (w, h) => Math.min(3, maxPx / Math.max(w, h)));
+    if (!region) return null;
+    // JPEG has no transparency: paper white behind the drawing.
+    const flat = document.createElement('canvas');
+    flat.width = region.canvas.width;
+    flat.height = region.canvas.height;
+    const g = flat.getContext('2d')!;
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, flat.width, flat.height);
+    g.drawImage(region.canvas, 0, 0);
+    return flat;
+  };
+
   const captureMarkups = async (o: OpenFile, ms: readonly Markup[]) => {
     const store = o.store;
     const pictures: { id: string; capture: string }[] = [];
     for (const m of ms) {
       if (!store.mayEdit(m)) continue;
-      const b = shapeBounds(m);
-      const pad = Math.max(24, Math.max(b.w, b.h) * 0.25);
-      const region = await renderRegion(o, m.pageIndex, { x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 }, (w, h) => Math.min(3, 640 / Math.max(w, h)));
-      if (!region) continue;
-      // JPEG has no transparency: paper white behind the drawing.
-      const flat = document.createElement('canvas');
-      flat.width = region.canvas.width;
-      flat.height = region.canvas.height;
-      const g = flat.getContext('2d')!;
-      g.fillStyle = '#ffffff';
-      g.fillRect(0, 0, flat.width, flat.height);
-      g.drawImage(region.canvas, 0, 0);
+      const flat = await snapshotOf(o, m, 640);
+      if (!flat) continue;
       pictures.push({ id: m.id, capture: flat.toDataURL('image/jpeg', 0.8) });
     }
     if (!pictures.length) return;
     store.checkpoint();
     store.batch(() => pictures.forEach(({ id, capture }) => store.update(id, { capture })));
     setNotice(msg('Captured {count, plural, one {# markup} other {# markups}}. The Capture column in the Markups list shows {value}.', { count: pictures.length, value: pictures.length === 1 ? msg('it') : msg('them') }));
+  };
+
+  /** Capture: pictures added to a markup as photos, saying what was added and what could not be read. */
+  const addPhotoFilesTo = async (store: AppDocument, id: string, files: File[]) => {
+    const { added, skipped } = await addPhotoFiles(store, id, files, authorRef.current);
+    if (added) setNotice(msg('Added {count, plural, one {# photo} other {# photos}} to the markup.', { count: added }));
+    if (skipped) setError(msg('{count, plural, one {# file is} other {# files are}} not a picture that could be read.', { count: skipped }));
+  };
+  /** What the Properties panel's Photos section and the Markups list's Photos column do, on the document in front. */
+  const photoActions: PhotoActions = {
+    add: (id) => {
+      const store = activeOpen?.store;
+      if (store) void pickPhotoFiles().then((files) => (files.length ? addPhotoFilesTo(store, id, files) : undefined));
+    },
+    addFiles: (id, files) => {
+      if (activeOpen) void addPhotoFilesTo(activeOpen.store, id, files);
+    },
+    camera: (id) => {
+      if (activeOpen) setPhotoCamera({ store: activeOpen.store, id });
+    },
+    open: (id, photoId) => {
+      if (activeOpen) setPhotoView({ store: activeOpen.store, id, photoId });
+    },
+  };
+
+  /** Punch: adds the punch columns and statuses the document lacks; says what was added when asked. */
+  const ensurePunchColumns = (store: AppDocument, announce: boolean) => {
+    const { set, added } = withPunchColumns(store.columnSet(), () => crypto.randomUUID());
+    if (added.columns || added.statuses) store.setColumnSet(set);
+    if (announce) {
+      setNotice(
+        added.columns || added.statuses
+          ? msg('Added {columns, plural, one {# punch column} other {# punch columns}} and {statuses, plural, one {# status} other {# statuses}}.', { columns: added.columns, statuses: added.statuses })
+          : msg('The document has the punch columns and statuses already.'),
+      );
+    }
+  };
+
+  /** Punch: arms a punch tool. Each item it places is numbered, Open and in its Space's location. */
+  const armPunchTool = (kind: PunchKind, shape: 'flag' | 'callout') => {
+    const o = activeOpen;
+    if (!o || !activeTools || o.store.readOnly) return;
+    ensurePunchColumns(o.store, false);
+    const type = shape === 'flag' ? 'flagLabel' : 'callout';
+    const colour = kind === 'rfi' ? '#2563eb' : '#dc2626';
+    const look = toolsState.styles[type];
+    const style = type === 'flagLabel' ? { ...look, stroke: colour, fill: colour, fillOpacity: 1 } : { ...look, stroke: colour };
+    activeTools.setTool(type, { punch: kind, subject: PUNCH_KINDS[kind].subject, style, once: true });
+  };
+
+  /** Next / Previous Status: the selected markups step through the document's statuses. */
+  const stepSelectedStatus = (by: 1 | -1) => {
+    const store = activeOpen?.store;
+    if (!store) return;
+    const next = [...steppedStatuses(selectedMarkups, store.columnSet().statuses, by)].filter(([id, status]) => mayChooseStatus(store, [id], status));
+    if (!next.length) return;
+    store.checkpoint();
+    store.batch(() => next.forEach(([id, status]) => store.update(id, { status })));
+  };
+
+  /** Show Open Punch Items…: the Markups list keeps the open punch items, of the trade picked. */
+  const showOpenItems = async () => {
+    const store = activeOpen?.store;
+    if (!store) return;
+    const { columns } = store.columnSet();
+    const trades = punchTrades(store.all(), columns);
+    const trade = await askText(msg('Show Open Punch Items'), '', {
+      label: msg('Which trade?'),
+      confirm: msg('Show'),
+      choices: [{ value: '*', label: msg('All trades') }, ...trades.map((t) => ({ value: t, label: t }))],
+    });
+    if (trade === null) return;
+    updateWorkspace((w) => ({ ...w, list: { ...w.list, showFilterRow: true, advanced: null, filters: openItemsFilter(columns, 'punch', trade === '*' ? '' : trade) } }));
+    commandsRef.current.get('window.markups')?.run();
+  };
+
+  /** Punch Report: the items as a PDF of cards (number, status, trade, comment, snapshot, photos) or a CSV. */
+  const runPunchReport = async (req: PunchReportRequest) => {
+    const o = activeOpen;
+    if (!o) return;
+    setPunchBusy(true);
+    const job = startJob(msg('Punch report'), { kind: 'export', cancellable: false });
+    try {
+      const set = o.store.columnSet();
+      const rows = punchRows(o.store.all(), set, { kinds: req.kinds, openOnly: req.openOnly, trade: req.trade });
+      const stem = msg('{name} punch report', { name: o.file.name.replace(/\.pdf$/i, '') });
+      if (req.format === 'csv') {
+        download(`${stem}.csv`, new Blob([`﻿${punchCsv(rows)}`], { type: 'text/csv' }));
+      } else {
+        const items: PunchReportItem[] = [];
+        for (const r of rows) {
+          const m = o.store.get(r.id);
+          if (!m) continue;
+          const snap = req.snapshots ? await snapshotOf(o, m, 900) : null;
+          const snapBlob = snap ? await new Promise<Blob | null>((resolve) => snap.toBlob(resolve, 'image/jpeg', 0.85)) : null;
+          const photos = req.photos ? ((await flattenPhotosOf([m])).get(m.id) ?? []) : [];
+          items.push({
+            row: r,
+            statusColor: set.statuses.find((s) => s.id === m.status)?.color,
+            snapshot: snapBlob ? { bytes: new Uint8Array(await snapBlob.arrayBuffer()), kind: 'jpg' } : null,
+            photos: photos.map((bytes) => ({ bytes, kind: 'jpg' as const })),
+          });
+        }
+        const { punchReportPdf } = await import('@nb/markup/punchReport');
+        const open = rows.filter((r) => !isClosedStatus(r.status)).length;
+        const bytes = await punchReportPdf(items, {
+          title: msg('Punch Report'),
+          subtitle: `${o.file.name} - ${new Date().toLocaleDateString()}`,
+          notes: [msg('{count, plural, one {# item} other {# items}}, {open} not closed', { count: rows.length, open })],
+        });
+        download(`${stem}.pdf`, new Blob([bytes as BlobPart], { type: 'application/pdf' }));
+      }
+      setPunchReportOpen(false);
+    } catch (err) {
+      setError(msg('Punch report failed: {value}', { value: err instanceof Error ? err.message : String(err) }));
+    } finally {
+      setPunchBusy(false);
+      job.end();
+    }
   };
 
   /**
@@ -8418,6 +8561,10 @@ export function App() {
           },
           { label: msg('View Capture'), disabled: !one || !first.capture, onClick: () => setCaptureView(first.capture ?? null) },
           { label: msg('Remove Capture'), disabled: theirs || !ms.some((m) => m.capture), onClick: () => setAll(() => ({ capture: undefined })) },
+          SEP,
+          { label: msg('Add Photos…'), disabled: theirs || !one, onClick: () => void pickPhotoFiles().then((files) => (files.length ? addPhotoFilesTo(store, first.id, files) : undefined)) },
+          { label: msg('Take Photo…'), disabled: theirs || !one, onClick: () => setPhotoCamera({ store, id: first.id }) },
+          { label: msg('View Photos'), disabled: !one || !first.photos?.length, onClick: () => first.photos?.[0] && setPhotoView({ store, id: first.id, photoId: first.photos[0].id }) },
         ],
       },
       { label: msg('Flatten'), icon: MENU_ICONS.flatten, disabled: ro || !hasFacet(store, 'fileSteps') || allLocked || !!session || ms.every((m) => m.type === 'hyperlink' || m.type === 'space') || commandPolicy('document.flatten').disabledReason !== null, onClick: commandPolicy('document.flatten').run(() => void flattenSelected(pane, ms)) },
@@ -10137,6 +10284,23 @@ export function App() {
     },
     connectorRoute: (route) => activeTools?.setConnectorRoute(route),
     model3d: (action) => activeModel?.view.controls()?.run(action),
+    addPhotos: () => {
+      const m = selectedMarkups[0];
+      if (m) photoActions.add(m.id);
+    },
+    takePhoto: () => {
+      const m = selectedMarkups[0];
+      if (m) photoActions.camera(m.id);
+    },
+    viewPhotos: () => {
+      const m = selectedMarkups[0];
+      if (m?.photos?.[0]) photoActions.open(m.id, m.photos[0].id);
+    },
+    punchTool: armPunchTool,
+    punchColumns: () => activeOpen && ensurePunchColumns(activeOpen.store, true),
+    stepStatus: stepSelectedStatus,
+    showOpenItems: () => void showOpenItems(),
+    punchReport: () => setPunchReportOpen(true),
   };
   /** A new document that is a copy of a template document (its markups too), under `name`. */
   const copyTemplate = async (choice: StoredFile, name: string) => {
@@ -10512,6 +10676,7 @@ export function App() {
     selectionAutoSizable: selectedMarkups.some(canAutoSize),
     selectionCroppable: selectedMarkups.filter((m) => m.type === 'image' && m.image && !m.locked).length === 1,
     selectionPictures: selectedMarkups.filter((m) => m.type === 'image' && m.image && !m.locked).length,
+    selectionPhotos: selectedMarkups.length === 1 ? (selectedMarkups[0]!.photos?.length ?? 0) : 0,
     selectionCropped: selectedMarkups.some((m) => m.type === 'image' && !m.locked && !!cropOf(m)),
     selectionFits: (tool) => (tool === 'offset' ? !selectedMarkups.length || selectedMarkups.some(canOffset) : cadToolFits(tool, selectedMarkups)),
     canPaste: clipboardCount > 0,
@@ -10854,6 +11019,7 @@ export function App() {
             toolsState={toolsState}
             readOnly={!activeOpen || activeReadOnly}
             cellContext={cellContext}
+            photoActions={photoActions}
           />
         ) : tab === 'modify' ? (
           <ModifyPanel commands={commandMap} selectionCount={toolsState.selected.size} />
@@ -11349,6 +11515,7 @@ export function App() {
       onFiltered={setListKept}
       allHidden={allMarkupsHidden}
       onToggleAllHidden={toggleAllMarkupsHidden}
+      onOpenPhotos={photoActions.open}
     />
   );
 
@@ -12389,6 +12556,60 @@ export function App() {
             />
           );
         })()}
+      {photoView &&
+        (() => {
+          const m = photoView.store.get(photoView.id);
+          if (!m?.photos?.length) return null;
+          const store = photoView.store;
+          return (
+            <PhotoViewer
+              photos={m.photos}
+              startId={photoView.photoId}
+              readOnly={store.readOnly || !store.mayEdit(m)}
+              onMarks={(photoId, marks) => {
+                const now = store.get(m.id);
+                if (!now) return;
+                store.checkpoint();
+                store.update(m.id, { photos: withPhotoMarks(now, photoId, marks) });
+              }}
+              onDelete={(photoId) => {
+                const now = store.get(m.id);
+                if (!now) return;
+                store.checkpoint();
+                store.update(m.id, { photos: withoutPhoto(now, photoId) });
+              }}
+              onClose={() => setPhotoView(null)}
+            />
+          );
+        })()}
+      {photoCamera && (
+        <CameraDialog
+          mode="photos"
+          onCancel={() => setPhotoCamera(null)}
+          onDone={() => setPhotoCamera(null)}
+          onPhotos={(shots) => {
+            const { store, id } = photoCamera;
+            setPhotoCamera(null);
+            const existing = [...(store.get(id)?.photos ?? [])];
+            const made: MarkupPhoto[] = [];
+            for (const shot of shots) {
+              const photo: MarkupPhoto = { id: crypto.randomUUID(), data: shot.data, name: photoName([...existing, ...made], 'jpg'), width: shot.width, height: shot.height, author: authorRef.current, addedAt: Date.now() };
+              made.push(photo);
+            }
+            addPhotos(store, id, made);
+            if (made.length) setNotice(msg('Added {count, plural, one {# photo} other {# photos}} to the markup.', { count: made.length }));
+          }}
+        />
+      )}
+      {punchReportOpen && activeOpen && (
+        <PunchReportDialog
+          trades={punchTrades(activeOpen.store.all(), activeOpen.store.columnSet().columns)}
+          counts={{ punch: activeOpen.store.all().filter((m) => punchKindOf(m) === 'punch').length, rfi: activeOpen.store.all().filter((m) => punchKindOf(m) === 'rfi').length }}
+          busy={punchBusy}
+          onRun={(req) => void runPunchReport(req)}
+          onClose={() => setPunchReportOpen(false)}
+        />
+      )}
       {captureView && (
         <div className="modal-backdrop" onMouseDown={() => setCaptureView(null)}>
           <div className="modal capture-view" onMouseDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === 'Escape' && setCaptureView(null)}>
@@ -13051,7 +13272,7 @@ export function App() {
           if (!store || !m) return null;
           return (
             <CommentDialog
-              title={msg('{mARKUP_LABELS} comment', { mARKUP_LABELS: MARKUP_LABELS[m.type] })}
+              title={punchKindOf(m) ? msg('{number}: what needs doing?', { number: m.text ?? '' }) : msg('{mARKUP_LABELS} comment', { mARKUP_LABELS: MARKUP_LABELS[m.type] })}
               initial={m.comment ?? ''}
               onClose={() => setCommentEdit(null)}
               onSave={(text) => {

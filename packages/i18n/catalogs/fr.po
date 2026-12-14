@@ -113,7 +113,7 @@ msgstr "Une copie protégée"
 msgid "Actual Size"
 msgstr "Taille réelle"
 
-#: apps/web/src/App.tsx apps/web/src/components/ColorMenu.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/components/sessions/AccessEditor.tsx apps/web/src/components/sessions/SessionDialogs.tsx
+#: apps/web/src/App.tsx apps/web/src/components/ColorMenu.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PhotoViewer.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/components/sessions/AccessEditor.tsx apps/web/src/components/sessions/SessionDialogs.tsx
 msgid "Add"
 msgstr "Ajouter"
 
@@ -124,6 +124,10 @@ msgstr "Ajouter un commentaire…"
 #: apps/web/src/App.tsx
 msgid "Add Leader"
 msgstr "Ajouter une ligne de repère"
+
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MarkupPhotos.tsx
+msgid "Add Photos…"
+msgstr ""
 
 #: apps/web/src/App.tsx apps/web/src/components/StampsDialog.tsx
 msgid "Add Text"
@@ -150,12 +154,20 @@ msgid "Added"
 msgstr "Ajouté"
 
 #: apps/web/src/App.tsx
+msgid "Added {columns, plural, one {# punch column} other {# punch columns}} and {statuses, plural, one {# status} other {# statuses}}."
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Added {count, plural, one {# hyperlink} other {# hyperlinks}} from Symbol Search."
 msgstr "{count, plural, one {# lien hypertexte ajouté} other {# liens hypertexte ajoutés}} depuis la recherche de symboles."
 
 #: apps/web/src/App.tsx
 msgid "Added {count, plural, one {# markup} other {# markups}} from Symbol Search."
 msgstr "{count, plural, one {# marquage ajouté} other {# marquages ajoutés}} depuis la recherche de symboles."
+
+#: apps/web/src/App.tsx
+msgid "Added {count, plural, one {# photo} other {# photos}} to the markup."
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Added {list} to the Project."
@@ -216,6 +228,10 @@ msgstr "Aligner en haut"
 #: apps/web/src/App.tsx
 msgid "Alignment"
 msgstr "Alignement"
+
+#: apps/web/src/App.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PunchReportDialog.tsx
+msgid "All trades"
+msgstr "Tous les corps de métier"
 
 #: apps/web/src/App.tsx
 msgid "An AI client proposed a grouping tool. Review it in Takeoff › Review AI Takeoff › Tools: it cannot run until you accept it."
@@ -309,7 +325,7 @@ msgstr "{operation} en lot"
 msgid "Calibrate"
 msgstr "Étalonner"
 
-#: apps/web/src/App.tsx apps/web/src/components/MarkupList.tsx
+#: apps/web/src/App.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/MenuBar.tsx
 msgid "Capture"
 msgstr "Capturer"
 
@@ -1526,6 +1542,18 @@ msgstr "Propriétés"
 msgid "Publish failed: {error}"
 msgstr "La publication a échoué : {error}"
 
+#: apps/web/src/App.tsx apps/web/src/components/PunchReportDialog.tsx
+msgid "Punch Report"
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "Punch report"
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "Punch report failed: {value}"
+msgstr ""
+
 #: apps/web/src/App.tsx
 msgid "Put the Markups list back in the app"
 msgstr "Remettre la liste des marquages dans l’application"
@@ -1963,6 +1991,10 @@ msgid "Show All in Group"
 msgstr "Tout afficher dans le groupe"
 
 #: apps/web/src/App.tsx
+msgid "Show Open Punch Items"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Show Session Folder"
 msgstr "Afficher le dossier de la session"
 
@@ -2134,6 +2166,10 @@ msgstr "Passez à {value} pour voir ses feuilles assemblées."
 msgid "Sync View follows the sheet where it is registered to the map: move the sheet to a registered area and the model follows."
 msgstr ""
 
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MarkupPhotos.tsx
+msgid "Take Photo…"
+msgstr ""
+
 #: apps/web/src/App.tsx apps/web/src/components/MenuBar.tsx
 msgid "Takeoff & Compare"
 msgstr "Métré et comparaison"
@@ -2142,7 +2178,7 @@ msgstr "Métré et comparaison"
 msgid "Template “{name}” armed: each {value} you draw gets its {value2}settings."
 msgstr "Modèle « {name} » activé : chaque {value} que vous tracez reçoit ses paramètres {value2}."
 
-#: apps/web/src/App.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/FormsPanel.tsx apps/web/src/components/GroupingReview.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/ToolBar.tsx
+#: apps/web/src/App.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/FormsPanel.tsx apps/web/src/components/GroupingReview.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/PhotoViewer.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/ToolBar.tsx
 msgid "Text"
 msgstr "Texte"
 
@@ -2225,6 +2261,10 @@ msgstr "Le fichier du client n’a pas pu être rempli."
 #: apps/web/src/App.tsx
 msgid "The comment this link is for is no longer in the document."
 msgstr "Le commentaire visé par ce lien n’est plus dans le document."
+
+#: apps/web/src/App.tsx
+msgid "The document has the punch columns and statuses already."
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "The document this link is for{value} is not in the library on this device."
@@ -2379,9 +2419,17 @@ msgstr "Utiliser {name}"
 msgid "View Capture"
 msgstr "Afficher la capture"
 
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts
+msgid "View Photos"
+msgstr ""
+
 #: apps/web/src/App.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SheetScaleReview.tsx
 msgid "Views"
 msgstr "Vues"
+
+#: apps/web/src/App.tsx
+msgid "Which trade?"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Wrong password"
@@ -2568,6 +2616,14 @@ msgid "{count, plural, one {# annotation} other {# annotations}} in {name} could
 msgstr "{count, plural, one {# annotation de {name} n’a pas pu être importée} other {# annotations de {name} n’ont pas pu être importées}} : {slice}{value}"
 
 #: apps/web/src/App.tsx
+msgid "{count, plural, one {# file is} other {# files are}} not a picture that could be read."
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "{count, plural, one {# item} other {# items}}, {open} not closed"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "{count} blank pages"
 msgstr "{count} pages vierges"
 
@@ -2656,6 +2712,10 @@ msgid "{name} no longer has a drawing standard."
 msgstr "{name} n’a plus de norme de dessin."
 
 #: apps/web/src/App.tsx
+msgid "{name} punch report"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "{name} saved: the register in a copy of {name2}."
 msgstr "{name} enregistré : le registre dans une copie de {name2}."
 
@@ -2698,6 +2758,10 @@ msgstr "{note} (avec ses marquages : {count} {count2, plural, one {commentaire 
 #: apps/web/src/App.tsx
 msgid "{note} Document › Revisions brings back the version before."
 msgstr "{note} Document › Révisions rétablit la version précédente."
+
+#: apps/web/src/App.tsx
+msgid "{number}: what needs doing?"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "{pageLabelFor}: lining up ({number} of {count})"
@@ -3074,6 +3138,10 @@ msgstr "À propos de redcolumn"
 #: apps/web/src/commands/appCommands.ts
 msgid "Add Bookmark"
 msgstr "Ajouter un signet"
+
+#: apps/web/src/commands/appCommands.ts
+msgid "Add Punch Columns & Statuses"
+msgstr ""
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Add Step Above"
@@ -3464,6 +3532,10 @@ msgid "Next Measure Tool"
 msgstr "Outil de mesure suivant"
 
 #: apps/web/src/commands/appCommands.ts
+msgid "Next Status"
+msgstr ""
+
+#: apps/web/src/commands/appCommands.ts
 msgid "Next View"
 msgstr "Affichage suivant"
 
@@ -3551,6 +3623,10 @@ msgstr "Préférences…"
 msgid "Previous Document"
 msgstr "Document précédent"
 
+#: apps/web/src/commands/appCommands.ts
+msgid "Previous Status"
+msgstr ""
+
 #: apps/web/src/commands/appCommands.ts apps/web/src/components/PrintDialog.tsx
 msgid "Print…"
 msgstr "Imprimer…"
@@ -3562,6 +3638,23 @@ msgstr "Listes de produits…"
 #: apps/web/src/commands/appCommands.ts
 msgid "Publish…"
 msgstr "Publier…"
+
+#: apps/web/src/commands/appCommands.ts
+msgid "Punch Callout"
+msgstr ""
+
+#: apps/web/src/commands/appCommands.ts
+msgid "Punch Item"
+msgstr ""
+
+#: apps/web/src/commands/appCommands.ts
+msgid "Punch Report…"
+msgstr ""
+
+#. Request for Information, a question to the designer on a construction project
+#: apps/web/src/commands/appCommands.ts
+msgid "RFI"
+msgstr ""
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Redo"
@@ -3695,6 +3788,10 @@ msgstr "Afficher les marquages masqués"
 #: apps/web/src/commands/appCommands.ts
 msgid "Show Links"
 msgstr "Afficher les liens"
+
+#: apps/web/src/commands/appCommands.ts
+msgid "Show Open Punch Items…"
+msgstr ""
 
 #: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx
 msgid "Side-by-Side"
@@ -4080,7 +4177,7 @@ msgstr "Ajuste l’image sélectionnée. Annuler la rétablit."
 msgid "Applies to the {count} selected pictures; the first is shown."
 msgstr "S’applique aux {count} images sélectionnées ; la première est affichée."
 
-#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/PunchReportDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
 msgid "Cancel"
 msgstr "Annuler"
 
@@ -4108,7 +4205,7 @@ msgstr "L’image ajustée"
 msgid "The picture now"
 msgstr "L’image actuelle"
 
-#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/PublishDialog.tsx
+#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/PunchReportDialog.tsx
 msgid "Working…"
 msgstr "Traitement en cours…"
 
@@ -4432,7 +4529,7 @@ msgstr "Tous les exemples"
 msgid "Examples ▾"
 msgstr "Exemples ▾"
 
-#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx
+#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/PunchReportDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx
 msgid "Export"
 msgstr "Exporter"
 
@@ -4484,7 +4581,7 @@ msgstr "Article"
 msgid "Item name"
 msgstr "Nom de l’article"
 
-#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/CadBar.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/Ribbon.tsx
+#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/CadBar.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/PunchReportDialog.tsx apps/web/src/components/Ribbon.tsx
 msgid "Items"
 msgstr "Articles"
 
@@ -4940,7 +5037,7 @@ msgstr "Fichiers ({count})"
 msgid "Finds sheet and detail references across the files and links them to the sheets in the other files. Links within a file are found when it is opened."
 msgstr "Trouve les références de feuilles et de détails dans les fichiers et les relie aux feuilles des autres fichiers. Les liens à l’intérieur d’un fichier sont trouvés à son ouverture."
 
-#: apps/web/src/components/BatchDialog.tsx apps/web/src/components/FormsPanel.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PublishDialog.tsx
+#: apps/web/src/components/BatchDialog.tsx apps/web/src/components/FormsPanel.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/PunchReportDialog.tsx
 msgid "Format"
 msgstr "Format"
 
@@ -5807,6 +5904,14 @@ msgid "{input}Vertical (Y)"
 msgstr "{input}Vertical (Y)"
 
 #: apps/web/src/components/CameraDialog.tsx
+msgid "Add {count, plural, one {# Photo} other {# Photos}}"
+msgstr ""
+
+#: apps/web/src/components/CameraDialog.tsx
+msgid "Back to Camera"
+msgstr ""
+
+#: apps/web/src/components/CameraDialog.tsx
 msgid "Create PDF ({count, plural, one {# page} other {# pages}})"
 msgstr "Créer le PDF ({count, plural, one {# page} other {# pages}})"
 
@@ -5817,6 +5922,10 @@ msgstr "Créer un PDF à partir de l’appareil photo"
 #: apps/web/src/components/CameraDialog.tsx
 msgid "Delete Page"
 msgstr "Supprimer la page"
+
+#: apps/web/src/components/CameraDialog.tsx apps/web/src/components/PhotoViewer.tsx
+msgid "Delete Photo"
+msgstr ""
 
 #: apps/web/src/components/CameraDialog.tsx
 msgid "Drag the corners onto the corners of the page, then take the next photo or create the PDF."
@@ -5843,8 +5952,20 @@ msgid "Photo"
 msgstr "Photo"
 
 #: apps/web/src/components/CameraDialog.tsx
+msgid "Photo {number}"
+msgstr ""
+
+#: apps/web/src/components/CameraDialog.tsx
 msgid "Point the camera at a page and take a photo; add as many pages as you like."
 msgstr "Pointez l’appareil photo vers une page et prenez une photo ; ajoutez autant de pages que vous le souhaitez."
+
+#: apps/web/src/components/CameraDialog.tsx
+msgid "Point the camera at what the markup is about and take as many photos as you like."
+msgstr ""
+
+#: apps/web/src/components/CameraDialog.tsx
+msgid "Take Photos"
+msgstr ""
 
 #: apps/web/src/components/CameraDialog.tsx
 msgid "The camera is blocked for this site."
@@ -6139,8 +6260,8 @@ msgid "Loaded profile defaults"
 msgstr "Valeurs par défaut du profil chargées"
 
 #: apps/web/src/components/ColumnsDialog.tsx
-msgid "Location, Trade, Due date, Assigned to and a Done checkmark, plus Open / Ready for inspection / Closed statuses: a punch list"
-msgstr "Lieu, Corps de métier, Date d’échéance, Assigné à et une coche Terminé, plus les statuts Ouvert / Prêt pour inspection / Clos : une liste de réserves"
+msgid "Location, Trade, Assigned To and Due columns, plus Open / In Progress / Ready for Review / Closed statuses: a punch list"
+msgstr ""
 
 #: apps/web/src/components/ColumnsDialog.tsx
 msgid "Markup Columns & Statuses"
@@ -7903,6 +8024,10 @@ msgid "Descending"
 msgstr "Décroissant"
 
 #: apps/web/src/components/ExportDialog.tsx
+msgid "Each markup's photos (Capture), with their marks, under its row"
+msgstr ""
+
+#: apps/web/src/components/ExportDialog.tsx
 msgid "Empty"
 msgstr "Vide"
 
@@ -8049,6 +8174,10 @@ msgstr "{input}Historique complet des statuts"
 #: apps/web/src/components/ExportDialog.tsx
 msgid "{input}ID Columns"
 msgstr "{input}Colonnes d’identifiants"
+
+#: apps/web/src/components/ExportDialog.tsx
+msgid "{input}Include Capture Media (Photos)"
+msgstr ""
 
 #: apps/web/src/components/ExportDialog.tsx
 msgid "{input}Include Measurement Units"
@@ -8466,7 +8595,7 @@ msgstr "{input}déc."
 msgid "({fmt} before waste and rounding)"
 msgstr "({fmt} avant pertes et arrondi)"
 
-#: apps/web/src/components/FormulaBuilder.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/ShortcutsDialog.tsx
+#: apps/web/src/components/FormulaBuilder.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/PhotoViewer.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/ShortcutsDialog.tsx
 msgid "Done"
 msgstr "Terminé"
 
@@ -9835,10 +9964,6 @@ msgid "Adding…"
 msgstr "Ajout en cours…"
 
 #: apps/web/src/components/LibraryDialog.tsx
-msgid "All trades"
-msgstr "Tous les corps de métier"
-
-#: apps/web/src/components/LibraryDialog.tsx
 msgid "Community Library"
 msgstr "Bibliothèque communautaire"
 
@@ -9874,7 +9999,7 @@ msgstr "Partager un pack…"
 msgid "The library has no packs yet."
 msgstr "La bibliothèque ne contient encore aucun pack."
 
-#: apps/web/src/components/LibraryDialog.tsx
+#: apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PunchReportDialog.tsx
 msgid "Trade"
 msgstr "Corps de métier"
 
@@ -10659,6 +10784,10 @@ msgid "unknown"
 msgstr "inconnu"
 
 #: apps/web/src/components/MarkupList.tsx
+msgid "{count, plural, one {# photo} other {# photos}}"
+msgstr ""
+
+#: apps/web/src/components/MarkupList.tsx
 msgid "{kind} ×{count}: {measure}"
 msgstr "{kind} ×{count} : {measure}"
 
@@ -10693,6 +10822,18 @@ msgstr "⏷ Filtre •"
 #: apps/web/src/components/MarkupList.tsx
 msgid "⚠ {missingCount} missing required"
 msgstr "⚠ {missingCount} obligatoires manquants"
+
+#: apps/web/src/components/MarkupPhotos.tsx
+msgid "No photos. Add them here, drop pictures on this box, or paste one."
+msgstr ""
+
+#: apps/web/src/components/MarkupPhotos.tsx
+msgid "Open photo {number}"
+msgstr ""
+
+#: apps/web/src/components/MarkupPhotos.tsx apps/web/src/components/PhotoViewer.tsx apps/web/src/components/PunchReportDialog.tsx
+msgid "Photos"
+msgstr ""
 
 #: apps/web/src/components/McpPrefs.tsx
 msgid "Compact tool list (fewer tokens)"
@@ -11157,6 +11298,10 @@ msgid "Profiles"
 msgstr "Profils"
 
 #: apps/web/src/components/MenuBar.tsx
+msgid "Punch"
+msgstr ""
+
+#: apps/web/src/components/MenuBar.tsx
 msgid "Report a Bug / Get Support"
 msgstr "Signaler un bogue / Obtenir de l’aide"
 
@@ -11398,7 +11543,7 @@ msgstr "Modèles intégrés"
 msgid "Custom…"
 msgstr "Personnalisé…"
 
-#: apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ShapeGeometry.tsx apps/web/src/components/SketchBar.tsx
+#: apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ShapeGeometry.tsx apps/web/src/components/SketchBar.tsx apps/web/src/components/ToolBar.tsx
 msgid "Height"
 msgstr "Hauteur"
 
@@ -11913,6 +12058,46 @@ msgstr "{count, plural, one {Définir le libellé de la page} other {Définir le
 #: apps/web/src/components/PagesPanel.tsx
 msgid "{label} — double-click the label to rename"
 msgstr "{label} — double-cliquez sur le libellé pour le renommer"
+
+#: apps/web/src/components/PhotoViewer.tsx
+msgid "Arrow"
+msgstr ""
+
+#: apps/web/src/components/PhotoViewer.tsx
+msgid "Clear Marks"
+msgstr ""
+
+#: apps/web/src/components/PhotoViewer.tsx
+msgid "Colour {value}"
+msgstr ""
+
+#: apps/web/src/components/PhotoViewer.tsx
+msgid "Mark up the photo"
+msgstr ""
+
+#: apps/web/src/components/PhotoViewer.tsx
+msgid "Next ▶"
+msgstr ""
+
+#: apps/web/src/components/PhotoViewer.tsx
+msgid "Pen"
+msgstr ""
+
+#: apps/web/src/components/PhotoViewer.tsx
+msgid "Text on Photo"
+msgstr ""
+
+#: apps/web/src/components/PhotoViewer.tsx
+msgid "Undo Mark"
+msgstr ""
+
+#: apps/web/src/components/PhotoViewer.tsx
+msgid "{n} of {count}"
+msgstr ""
+
+#: apps/web/src/components/PhotoViewer.tsx
+msgid "◀ Previous"
+msgstr ""
 
 #: apps/web/src/components/PictureColoursDialog.tsx
 msgid "Each colour the picture mostly uses. A new colour replaces it wherever it is used."
@@ -15096,7 +15281,7 @@ msgstr "Vertical"
 msgid "Wall area"
 msgstr "Surface de mur"
 
-#: apps/web/src/components/PropertiesPanel.tsx
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "Wall height: gives the wall area"
 msgstr "Hauteur de mur : donne la surface de mur"
 
@@ -15211,6 +15396,30 @@ msgstr "{input}Inclure les marquages"
 #: apps/web/src/components/PublishDialog.tsx
 msgid "{input}Remove editing history (write the file again from scratch)"
 msgstr "{input}Supprimer l’historique de modification (réécrire le fichier à partir de zéro)"
+
+#: apps/web/src/components/PunchReportDialog.tsx
+msgid "CSV: a row per item"
+msgstr ""
+
+#: apps/web/src/components/PunchReportDialog.tsx
+msgid "Open items only (not Closed)"
+msgstr ""
+
+#: apps/web/src/components/PunchReportDialog.tsx
+msgid "PDF: a card per item"
+msgstr ""
+
+#: apps/web/src/components/PunchReportDialog.tsx
+msgid "Punch items ({count})"
+msgstr ""
+
+#: apps/web/src/components/PunchReportDialog.tsx
+msgid "RFIs ({count})"
+msgstr ""
+
+#: apps/web/src/components/PunchReportDialog.tsx
+msgid "Snapshot of the drawing around each item"
+msgstr ""
 
 #: apps/web/src/components/QuantitiesDialog.tsx
 msgid "({setByHand} of {measurements})"
@@ -15913,6 +16122,10 @@ msgid "App"
 msgstr ""
 
 #: apps/web/src/components/Ribbon.tsx
+msgid "Area unit"
+msgstr ""
+
+#: apps/web/src/components/Ribbon.tsx
 msgid "Array"
 msgstr "Matrice"
 
@@ -16367,6 +16580,10 @@ msgstr "Unités et échelle"
 #: apps/web/src/components/Ribbon.tsx
 msgid "Views ▾"
 msgstr "Vues ▾"
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "Volume unit"
+msgstr ""
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "Website"

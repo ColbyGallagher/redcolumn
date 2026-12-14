@@ -2,6 +2,8 @@ import { msg } from '@nb/i18n';
 import { lazy } from '../i18n/lazy';
 import {
   align,
+  newPunchItem,
+  type PunchKind,
   hasVector,
   mirrorVector,
   pictureSegments,
@@ -437,6 +439,8 @@ export interface ToolPreset {
   template?: Markup[];
   /** Template text that numbers on: each copy's number follows the last one in the document. */
   sequence?: { start: number; increment: number };
+  /** Punch tools: each markup placed is the next numbered punch item (or RFI), Open, located by its Space. */
+  punch?: PunchKind;
 }
 
 /** Per-tool metadata saved by "Set as Default" alongside the tool's style. */
@@ -5439,10 +5443,14 @@ export class MarkupTools implements ViewerOverlay {
       this.startCloudPlusCallout(m);
       return;
     }
+    const punch = this.state.preset?.punch;
+    if (punch) Object.assign(m, newPunchItem(punch, m, { markups: this.store!.all(), ...this.store!.columnSet() }));
     this.store!.add(m);
     this.options.onCreated?.(m);
     if (m.type === 'signature' || this.state.preset?.once || (!settings.get().reuseTool && !this.state.preset)) {
       this.setState({ tool: 'select', preset: null, toolFields: {}, selected: new Set([m.id]) });
+      // A punch item is numbered already: what is asked for is what is wrong.
+      if (punch) this.options.onEditComment?.(m.id);
       return;
     }
     if (isTextType(m.type)) {
