@@ -1,3 +1,5 @@
+import { LEFT_TABS, type BottomTab } from './panels';
+
 /**
  * The window layout kept between launches: how wide the side panels are and the state of the
  * bottom Markups list (shown, collapsed to its strip, which tab, how tall). Which side panel is
@@ -7,7 +9,10 @@
 
 export const LAYOUT_KEY = 'nb.layout';
 
-export type BottomTabId = 'markups' | 'links';
+/** The bottom dock's tab: the Markups list, Links, or a panel docked there. */
+export type BottomTabId = BottomTab;
+
+const isBottomTab = (v: unknown): v is BottomTabId => v === 'links' || (LEFT_TABS as readonly unknown[]).includes(v);
 
 export interface LayoutState {
   leftWidth: number;
@@ -67,7 +72,7 @@ export function parseLayout(raw: string | null, windowHeight = 1000): LayoutStat
     rightWidth: clampNum(o.rightWidth, SIDE_WIDTH_RANGE.min, SIDE_WIDTH_RANGE.max, d.rightWidth),
     showBottom: typeof o.showBottom === 'boolean' ? o.showBottom : d.showBottom,
     dockOpen: typeof o.dockOpen === 'boolean' ? o.dockOpen : d.dockOpen,
-    bottomTab: o.bottomTab === 'links' || o.bottomTab === 'markups' ? o.bottomTab : d.bottomTab,
+    bottomTab: isBottomTab(o.bottomTab) ? o.bottomTab : d.bottomTab,
     dockHeight: clampNum(o.dockHeight, DOCK_HEIGHT_MIN, maxDockHeight(windowHeight), d.dockHeight),
   };
 }
