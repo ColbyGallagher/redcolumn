@@ -3508,8 +3508,8 @@ msgid "Bottom Panel"
 msgstr "Unterer Bereich"
 
 #: apps/web/src/commands/appCommands.ts
-msgid "Break Portal Link (Experimental)"
-msgstr "Portal-Verknüpfung aufheben (experimentell)"
+msgid "Break Portal Link"
+msgstr "Portal-Verknüpfung aufheben"
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Browse Library…"
@@ -3568,8 +3568,8 @@ msgid "Continuous Side-by-Side"
 msgstr "Fortlaufend nebeneinander"
 
 #: apps/web/src/commands/appCommands.ts
-msgid "Convert Drawing Again… (Experimental)"
-msgstr "Zeichnung erneut umwandeln… (experimentell)"
+msgid "Convert Drawing Again…"
+msgstr "Zeichnung erneut umwandeln…"
 
 #: apps/web/src/commands/appCommands.ts apps/web/src/components/FormsPanel.tsx
 msgid "Convert XFA Form to Pages"
@@ -3599,9 +3599,9 @@ msgstr "Aussparung"
 msgid "Dark Mode (Pages)"
 msgstr "Dunkelmodus (Seiten)"
 
-#: apps/web/src/commands/appCommands.ts
-msgid "Define Portal (Experimental)"
-msgstr "Portal definieren (experimentell)"
+#: apps/web/src/commands/appCommands.ts apps/web/src/takeoff/PortalDialog.tsx
+msgid "Define Portal"
+msgstr "Portal definieren"
 
 #: apps/web/src/commands/appCommands.ts apps/web/src/components/DigitalSignatures.tsx
 msgid "Digital IDs…"
@@ -3940,8 +3940,8 @@ msgid "Polar Tracking"
 msgstr "Polarspur"
 
 #: apps/web/src/commands/appCommands.ts
-msgid "Portals… (Experimental)"
-msgstr "Portale… (experimentell)"
+msgid "Portals…"
+msgstr "Portale…"
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Preferences…"
@@ -6285,10 +6285,6 @@ msgstr "Details"
 #: apps/web/src/components/CadReportBar.tsx
 msgid "Drawing conversion"
 msgstr "Zeichnungsumwandlung"
-
-#: apps/web/src/components/CadReportBar.tsx apps/web/src/components/PreferencesDialog.tsx
-msgid "Experimental"
-msgstr "Experimentell"
 
 #: apps/web/src/components/CadReportBar.tsx
 msgid "Hide Details"
@@ -13387,6 +13383,10 @@ msgstr "Ganze Markierungen löschen"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Exclude Filtered Markups on Export"
 msgstr "Gefilterte Markierungen beim Export ausschließen"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Experimental"
+msgstr "Experimentell"
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Export PDF as Image Colourspace"
@@ -26919,11 +26919,15 @@ msgid "{count} PRC bodies could not be read and are not shown."
 msgstr ""
 
 #: apps/web/src/model3d/host.ts
-msgid "{count} PRC bodies have exact (B-rep) surfaces only, with no triangles, and are not shown."
+msgid "{count} PRC bodies of exact (B-rep) geometry could not be drawn and are not shown."
 msgstr ""
 
 #: apps/web/src/model3d/host.ts
-msgid "{count} PRC bodies use highly compressed tessellation, which cannot be read yet, and are not shown."
+msgid "{count} PRC bodies use highly compressed tessellation that could not be rebuilt and are not shown."
+msgstr ""
+
+#: apps/web/src/model3d/host.ts
+msgid "{count} faces of exact (B-rep) bodies are on surfaces that cannot be drawn yet and are not shown."
 msgstr ""
 
 #: apps/web/src/model3d/host.ts
@@ -28715,10 +28719,6 @@ msgid "Create Portal"
 msgstr "Portal erstellen"
 
 #: apps/web/src/takeoff/PortalDialog.tsx
-msgid "Define Portal"
-msgstr "Portal definieren"
-
-#: apps/web/src/takeoff/PortalDialog.tsx
 msgid "Linked pages"
 msgstr "Verknüpfte Seiten"
 
@@ -28749,10 +28749,6 @@ msgstr "Dieses Dokument hat keine Portale. Umreißen Sie mit Portal definieren e
 #: apps/web/src/takeoff/PortalDialog.tsx
 msgid "{count, plural, one {Warning: {list} has a different scale from {pageLabel} ({scaleText}). Mirrored measurements will not match on it.} other {Warning: {list} have a different scale from {pageLabel} ({scaleText}). Mirrored measurements will not match on them.}}"
 msgstr "{count, plural, one {Warnung: {list} hat einen anderen Maßstab als {pageLabel} ({scaleText}). Gespiegelte Messungen stimmen darauf nicht.} other {Warnung: {list} haben einen anderen Maßstab als {pageLabel} ({scaleText}). Gespiegelte Messungen stimmen darauf nicht.}}"
-
-#: apps/web/src/takeoff/PortalDialog.tsx
-msgid "{value} (Experimental)"
-msgstr "{value} (experimentell)"
 
 #: apps/web/src/takeoff/groupingColumns.ts
 msgid "The document already has a “{name}” column that is not text or a drop-down. Rename this one first."

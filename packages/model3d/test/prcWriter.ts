@@ -10,6 +10,8 @@ import { deflateSync } from 'node:zlib';
 import { PrcBitWriter } from '../src/prcBits.ts';
 import { FACETESS, PRC, TRANSFORM } from '../src/prc.ts';
 import type { Matrix4 } from '../src/mesh.ts';
+import { writeCompressedTess, type CompressedMesh } from './prcCompressedWriter.ts';
+import { writeExactGeometry, type WBody } from './prcBrepWriter.ts';
 
 export type FaceKind = 'triangles' | 'fans' | 'strips' | 'oneNormalTriangles' | 'oneNormalFans' | 'oneNormalStrips';
 
@@ -51,6 +53,8 @@ export interface WriteItem {
   localCs?: number;
   /** Children of a set. */
   items?: WriteItem[];
+  /** A B-rep's body in the exact geometry (context, body), from 0. */
+  exact?: [number, number];
 }
 
 export interface WritePart {
@@ -92,7 +96,8 @@ export interface WriteOptions {
   materials?: { diffuse: number; alpha: number }[];
   styles?: WriteStyle[];
   coordinateSystems?: CartesianPlacement[];
-  tessellations: WriteTess[];
+  /** Regular tessellations, or highly compressed ones. */
+  tessellations: (WriteTess | { compressed: CompressedMesh })[];
   parts: WritePart[];
   occurrences: WriteOccurrence[];
   root: number;
@@ -100,8 +105,10 @@ export interface WriteOptions {
   unitInMm?: number;
   /** Version written in the headers (tessellation fields depend on it). */
   version?: number;
-  /** Write a header with this many file structures listed (only the first is real). */
+  /** Give the globals an attribute, to exercise attribute reading. */
   attributes?: boolean;
+  /** Exact geometry: topological contexts of B-rep bodies. */
+  exact?: WBody[][];
 }
 
 const FILE_ID = [0x33595341, 0x5052430a, 1, 0xa5a55a5a];
@@ -206,7 +213,7 @@ function item(w: Out, it: WriteItem) {
   const type = it.kind === 'poly' ? PRC.RI_PolyBrepModel : it.kind === 'brep' ? PRC.RI_BrepModel : it.kind === 'wire' ? PRC.RI_PolyWire : PRC.RI_Set;
   w.uint(type).refBase(it.name ?? '').graphics(it.style ?? -1);
   w.uint((it.localCs ?? -1) + 1).uint((it.tess ?? -1) + 1);
-  if (it.kind === 'brep') w.bit(1).uint(1).uint(1).bit(1); // exact geometry (context 0, body 0), closed
+  if (it.kind === 'brep') w.bit(1).uint((it.exact?.[0] ?? 0) + 1).uint((it.exact?.[1] ?? 0) + 1).bit(1); // exact geometry, closed
   else if (it.kind === 'poly') w.bit(1); // closed
   else if (it.kind === 'set') {
     w.uint(it.items?.length ?? 0);
@@ -270,6 +277,11 @@ function tessellation(opts: WriteOptions, version: number): Uint8Array {
   w.uint(PRC.ASM_FileStructureTessellation).base('');
   w.uint(opts.tessellations.length);
   for (const t of opts.tessellations) {
+    if ('compressed' in t) {
+      w.uint(PRC.TESS_3D_Compressed);
+      writeCompressedTess(w, t.compressed);
+      continue;
+    }
     const normals = t.normals ?? false;
     const indices: number[] = [];
     const wire: number[] = [];
@@ -351,6 +363,14 @@ function tessellation(opts: WriteOptions, version: number): Uint8Array {
   return zlib(w);
 }
 
+function geometry(contexts: WBody[][]): Uint8Array {
+  const w = new Out();
+  w.uint(306).base('');
+  writeExactGeometry(w, contexts);
+  w.userData();
+  return zlib(w);
+}
+
 function emptySection(type: number): Uint8Array {
   const w = new Out();
   w.uint(type).base('').uint(0).userData();
@@ -392,7 +412,7 @@ const PRC_MAGIC = new Uint8Array([0x50, 0x52, 0x43]);
 export function writePrc(opts: WriteOptions): Uint8Array {
   const version = opts.version ?? 8137;
   const fsHeader = concat([PRC_MAGIC, u32s([version, version, ...FILE_ID, ...APP_ID, 0])]);
-  const sections = [fsHeader, globals(opts), tree(opts), tessellation(opts, version), emptySection(306), emptySection(307)];
+  const sections = [fsHeader, globals(opts), tree(opts), tessellation(opts, version), opts.exact ? geometry(opts.exact) : emptySection(306), emptySection(307)];
   const model = modelFile(opts);
   // File header: magic, versions, ids, one file structure (id, reserved, 6 offsets), model file offset, end, 0 files.
   const headerSize = 3 + 4 * (2 + 4 + 4 + 1) + 4 * (4 + 1 + 1 + 6) + 4 * 3;

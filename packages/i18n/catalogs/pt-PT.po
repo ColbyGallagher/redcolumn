@@ -3508,8 +3508,8 @@ msgid "Bottom Panel"
 msgstr "Painel inferior"
 
 #: apps/web/src/commands/appCommands.ts
-msgid "Break Portal Link (Experimental)"
-msgstr "Quebrar ligação de portal (Experimental)"
+msgid "Break Portal Link"
+msgstr "Quebrar ligação de portal"
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Browse Library…"
@@ -3568,8 +3568,8 @@ msgid "Continuous Side-by-Side"
 msgstr "Lado a lado contínuo"
 
 #: apps/web/src/commands/appCommands.ts
-msgid "Convert Drawing Again… (Experimental)"
-msgstr "Converter desenho novamente… (Experimental)"
+msgid "Convert Drawing Again…"
+msgstr "Converter desenho novamente…"
 
 #: apps/web/src/commands/appCommands.ts apps/web/src/components/FormsPanel.tsx
 msgid "Convert XFA Form to Pages"
@@ -3599,9 +3599,9 @@ msgstr "Recorte"
 msgid "Dark Mode (Pages)"
 msgstr "Modo escuro (páginas)"
 
-#: apps/web/src/commands/appCommands.ts
-msgid "Define Portal (Experimental)"
-msgstr "Definir portal (Experimental)"
+#: apps/web/src/commands/appCommands.ts apps/web/src/takeoff/PortalDialog.tsx
+msgid "Define Portal"
+msgstr "Definir portal"
 
 #: apps/web/src/commands/appCommands.ts apps/web/src/components/DigitalSignatures.tsx
 msgid "Digital IDs…"
@@ -3940,8 +3940,8 @@ msgid "Polar Tracking"
 msgstr "Rastreio polar"
 
 #: apps/web/src/commands/appCommands.ts
-msgid "Portals… (Experimental)"
-msgstr "Portais… (Experimental)"
+msgid "Portals…"
+msgstr "Portais…"
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Preferences…"
@@ -6285,10 +6285,6 @@ msgstr "Detalhes"
 #: apps/web/src/components/CadReportBar.tsx
 msgid "Drawing conversion"
 msgstr "Conversão de desenho"
-
-#: apps/web/src/components/CadReportBar.tsx apps/web/src/components/PreferencesDialog.tsx
-msgid "Experimental"
-msgstr ""
 
 #: apps/web/src/components/CadReportBar.tsx
 msgid "Hide Details"
@@ -13387,6 +13383,10 @@ msgstr "Apagar marcações inteiras"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Exclude Filtered Markups on Export"
 msgstr "Excluir marcações filtradas ao exportar"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Experimental"
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Export PDF as Image Colourspace"
@@ -26919,11 +26919,15 @@ msgid "{count} PRC bodies could not be read and are not shown."
 msgstr ""
 
 #: apps/web/src/model3d/host.ts
-msgid "{count} PRC bodies have exact (B-rep) surfaces only, with no triangles, and are not shown."
+msgid "{count} PRC bodies of exact (B-rep) geometry could not be drawn and are not shown."
 msgstr ""
 
 #: apps/web/src/model3d/host.ts
-msgid "{count} PRC bodies use highly compressed tessellation, which cannot be read yet, and are not shown."
+msgid "{count} PRC bodies use highly compressed tessellation that could not be rebuilt and are not shown."
+msgstr ""
+
+#: apps/web/src/model3d/host.ts
+msgid "{count} faces of exact (B-rep) bodies are on surfaces that cannot be drawn yet and are not shown."
 msgstr ""
 
 #: apps/web/src/model3d/host.ts
@@ -28715,10 +28719,6 @@ msgid "Create Portal"
 msgstr "Criar portal"
 
 #: apps/web/src/takeoff/PortalDialog.tsx
-msgid "Define Portal"
-msgstr "Definir portal"
-
-#: apps/web/src/takeoff/PortalDialog.tsx
 msgid "Linked pages"
 msgstr "Páginas ligadas"
 
@@ -28749,10 +28749,6 @@ msgstr "Este documento não tem portais. Use Definir portal para delinear um."
 #: apps/web/src/takeoff/PortalDialog.tsx
 msgid "{count, plural, one {Warning: {list} has a different scale from {pageLabel} ({scaleText}). Mirrored measurements will not match on it.} other {Warning: {list} have a different scale from {pageLabel} ({scaleText}). Mirrored measurements will not match on them.}}"
 msgstr "{count, plural, one {Aviso: {list} tem uma escala diferente de {pageLabel} ({scaleText}). As medições espelhadas não coincidirão nela.} other {Aviso: {list} têm uma escala diferente de {pageLabel} ({scaleText}). As medições espelhadas não coincidirão nelas.}}"
-
-#: apps/web/src/takeoff/PortalDialog.tsx
-msgid "{value} (Experimental)"
-msgstr ""
 
 #: apps/web/src/takeoff/groupingColumns.ts
 msgid "The document already has a “{name}” column that is not text or a drop-down. Rename this one first."

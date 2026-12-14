@@ -952,7 +952,9 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
         for (const [key, v] of keep) if (JSON.stringify(v) !== JSON.stringify(old.get(key))) this.aiReviewMap.set(key, structuredClone(v));
       }
       if (this.meta.has('portals')) {
-        const portals = remapPortals(this.portalSnapshot, to);
+        // Turns differ with the page's size, so pages are alike only with the same turn and size.
+        const turnKey = (page: number) => (plan.turns[page] ? `${plan.turns[page]}:${oldSizes[page]?.width}x${oldSizes[page]?.height}` : '');
+        const portals = remapPortals(this.portalSnapshot, to, { key: turnKey, point: turn });
         if (portals.length) this.meta.set('portals', portals);
         else this.meta.delete('portals');
         // A portal left with one page is gone: its copies are ordinary markups now.

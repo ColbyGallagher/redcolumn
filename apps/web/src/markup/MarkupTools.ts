@@ -186,7 +186,7 @@ const POLYGON_REGION_TOOLS: ReadonlySet<Tool> = new Set<Tool>(['snapshot', 'eras
 /** Tools that pick out an area of the page (drawn as a plain box, snapped only for Snapshot). */
 const REGION_TOOLS: ReadonlySet<Tool> = new Set<Tool>(['labelRegion', 'viewport', 'visualSearch', 'cropArea', 'cropImage', 'eraseContent', 'formField', 'snapshot', 'cutContent', 'stitchRegion', 'printWindow']);
 
-/** A portal (Experimental) as outlined on its linked pages. */
+/** A portal as outlined on its linked pages. */
 export interface PortalGuide {
   name: string;
   points: Point[];
@@ -3555,7 +3555,7 @@ export class MarkupTools implements ViewerOverlay {
 
   private portalGuides: readonly PortalGuide[] = [];
 
-  /** Portals to outline on their linked pages (Experimental). */
+  /** Portals to outline on their linked pages. */
   setPortalGuides(guides: readonly PortalGuide[]) {
     this.portalGuides = guides;
     this.viewer.invalidate();

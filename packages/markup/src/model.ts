@@ -533,7 +533,7 @@ export interface Markup {
   /** Markups sharing a group id are selected, moved and deleted together. */
   groupId?: string;
   /**
-   * Portals (Experimental): this markup is one of the copies of a markup mirrored across a portal's
+   * Portals: this markup is one of the copies of a markup mirrored across a portal's
    * linked pages (see portals.ts); copies share `linkId` and are kept in sync.
    */
   portalLink?: { portalId: string; linkId: string };
