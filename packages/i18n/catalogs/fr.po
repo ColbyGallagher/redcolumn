@@ -385,6 +385,10 @@ msgstr "Modification du champ"
 msgid "Changing the tab order"
 msgstr "Modification de l’ordre de tabulation"
 
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/components/StatusBar.tsx apps/web/src/components/chat/ChatPane.tsx
+msgid "Chat"
+msgstr "Discussion"
+
 #: apps/web/src/App.tsx apps/web/src/components/ReviewFindings.tsx apps/web/src/components/SheetScaleReview.tsx
 msgid "Check"
 msgstr "Vérifier"
@@ -988,10 +992,6 @@ msgstr "D’après les cartouches : {parts}. Annuler le rétablit."
 #: apps/web/src/App.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/MenuBar.tsx
 msgid "Geospatial"
 msgstr "Géospatial"
-
-#: apps/web/src/App.tsx apps/web/src/components/MenuBar.tsx
-msgid "Glean Chat"
-msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Go back to the version of {date}? Markups stay on their page numbers; the current version is kept as a revision."
@@ -2186,7 +2186,7 @@ msgstr "Signé par {name}{value}. La version précédant la signature est conser
 msgid "Signing failed: {value}"
 msgstr "La signature a échoué : {value}"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
 msgid "Single Page"
 msgstr "Page unique"
 
@@ -3283,20 +3283,84 @@ msgstr "Pieds d’arpentage américains : 1 unité de dessin = 1 US survey ft"
 msgid "Yards: 1 drawing unit is 1 yd"
 msgstr "Yards : 1 unité de dessin = 1 yd"
 
-#: apps/web/src/chat/session.ts
-msgid "Glean could not be reached from the browser."
+#: apps/web/src/chat/providers/claude/connector.ts apps/web/src/chat/providers/openai/connector.ts
+msgid "API address (optional)"
 msgstr ""
 
-#: apps/web/src/chat/session.ts
-msgid "Glean did not accept that token."
+#: apps/web/src/chat/providers/claude/connector.ts
+msgid "Anthropic API key"
 msgstr ""
 
-#: apps/web/src/chat/session.ts
-msgid "Sign-in through Glean needs the desktop app."
+#: apps/web/src/chat/providers/claude/connector.ts
+msgid "Claude models"
 msgstr ""
 
-#: apps/web/src/chat/session.ts
-msgid "That is not a Glean instance name or address."
+#: apps/web/src/chat/providers/claude/connector.ts
+msgid "More models"
+msgstr ""
+
+#: apps/web/src/chat/providers/compatible/connector.ts
+msgid "API key (optional)"
+msgstr ""
+
+#: apps/web/src/chat/providers/compatible/connector.ts apps/web/src/components/ChatPanel.tsx
+msgid "Model"
+msgstr ""
+
+#: apps/web/src/chat/providers/compatible/connector.ts
+msgid "Models on this server"
+msgstr ""
+
+#: apps/web/src/chat/providers/compatible/connector.ts
+msgid "OpenAI-compatible server"
+msgstr ""
+
+#: apps/web/src/chat/providers/compatible/connector.ts apps/web/src/connect/ServersPrefs.tsx
+msgid "Server address"
+msgstr ""
+
+#: apps/web/src/chat/providers/keyConnector.ts apps/web/src/components/CertServicesPrefs.tsx apps/web/src/components/Ribbon.tsx apps/web/src/connect/ServersPrefs.tsx
+msgid "Connect"
+msgstr "Connecter"
+
+#: apps/web/src/chat/providers/keyConnector.ts
+msgid "In a browser the key is kept only in this tab’s memory, until it closes or reloads. Use the desktop app to keep it."
+msgstr ""
+
+#: apps/web/src/chat/providers/keyConnector.ts
+msgid "Paste your API key."
+msgstr ""
+
+#: apps/web/src/chat/providers/keyConnector.ts
+msgid "That is not an https address, or an http address on this computer."
+msgstr ""
+
+#: apps/web/src/chat/providers/keyConnector.ts
+msgid "That key is not valid."
+msgstr ""
+
+#: apps/web/src/chat/providers/keyConnector.ts
+msgid "The key is kept encrypted on this computer and is sent only to the address above. The service sees what you ask and what its tools read from the open drawings."
+msgstr ""
+
+#: apps/web/src/chat/providers/keyConnector.ts
+msgid "Type the server’s address."
+msgstr ""
+
+#: apps/web/src/chat/providers/keyConnector.ts
+msgid "{name} could not be reached at that address."
+msgstr ""
+
+#: apps/web/src/chat/providers/keyConnector.ts
+msgid "{name} did not accept that key."
+msgstr ""
+
+#: apps/web/src/chat/providers/openai/connector.ts
+msgid "OpenAI API key"
+msgstr ""
+
+#: apps/web/src/chat/providers/openai/connector.ts
+msgid "OpenAI models"
 msgstr ""
 
 #: apps/web/src/columns/formula.ts
@@ -3559,10 +3623,6 @@ msgstr "Parcourir la bibliothèque…"
 msgid "Bulk Redact…"
 msgstr "Caviarder en lot…"
 
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/SessionsPanel.tsx apps/web/src/components/StatusBar.tsx apps/web/src/components/chat/ChatPane.tsx
-msgid "Chat"
-msgstr "Discussion"
-
 #: apps/web/src/commands/appCommands.ts
 msgid "Check Spelling…"
 msgstr "Vérifier l’orthographe…"
@@ -3598,14 +3658,6 @@ msgstr "Comparer les documents…"
 #: apps/web/src/commands/appCommands.ts
 msgid "Connect Shapes"
 msgstr "Connecter les formes"
-
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx
-msgid "Continuous Pages"
-msgstr "Pages en continu"
-
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/Ribbon.tsx
-msgid "Continuous Side-by-Side"
-msgstr "Côte à côte en continu"
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Convert Drawing Again…"
@@ -4153,10 +4205,6 @@ msgstr "Configurer la norme de dessin…"
 msgid "Share / Email…"
 msgstr "Partager / envoyer par e-mail…"
 
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
-msgid "Show Cover Page in Side-by-Side"
-msgstr "Afficher la page de couverture en côte à côte"
-
 #: apps/web/src/commands/appCommands.ts apps/web/src/components/PreferencesDialog.tsx
 msgid "Show Grid"
 msgstr "Afficher la grille"
@@ -4172,10 +4220,6 @@ msgstr "Afficher les liens"
 #: apps/web/src/commands/appCommands.ts
 msgid "Show Open Punch Items…"
 msgstr ""
-
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx
-msgid "Side-by-Side"
-msgstr "Côte à côte"
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Sign with Digital ID…"
@@ -4328,6 +4372,22 @@ msgstr "Communauté redcolumn"
 #: apps/web/src/commands/appCommands.ts
 msgid "redcolumn Home Page"
 msgstr ""
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx
+msgid "Continuous Pages"
+msgstr "Pages en continu"
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/Ribbon.tsx
+msgid "Continuous Side-by-Side"
+msgstr "Côte à côte en continu"
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
+msgid "Show Cover Page in Side-by-Side"
+msgstr "Afficher la page de couverture en côte à côte"
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx
+msgid "Side-by-Side"
+msgstr "Côte à côte"
 
 #. words people may type to find New PDF, separated by spaces (not shown).
 #: apps/web/src/commands/searchKeywords.ts
@@ -6478,10 +6538,6 @@ msgstr "● Prendre une photo"
 msgid "Configuration script"
 msgstr ""
 
-#: apps/web/src/components/CertServicesPrefs.tsx apps/web/src/components/Ribbon.tsx apps/web/src/connect/ServersPrefs.tsx
-msgid "Connect"
-msgstr "Connecter"
-
 #: apps/web/src/components/CertServicesPrefs.tsx
 msgid "Directly, without a proxy"
 msgstr ""
@@ -6490,7 +6546,7 @@ msgstr ""
 msgid "In the browser, time stamps come only from {servers}. Use the desktop app for other time stamp servers, a proxy or your company’s network."
 msgstr ""
 
-#: apps/web/src/components/CertServicesPrefs.tsx apps/web/src/components/ChatPanel.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx
+#: apps/web/src/components/CertServicesPrefs.tsx apps/web/src/components/ChatPanel.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/lazyComponent.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx
 msgid "Loading…"
 msgstr "Chargement…"
 
@@ -6547,27 +6603,11 @@ msgid "New colour for {c}"
 msgstr "Nouvelle couleur pour {c}"
 
 #: apps/web/src/components/ChatPanel.tsx
-msgid "Answers quickly; may be less thorough."
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
 msgid "Ask about the drawings, or tell me what to mark up"
 msgstr ""
 
-#: apps/web/src/components/ChatPanel.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
-msgid "Auto"
-msgstr "Auto"
-
 #: apps/web/src/components/ChatPanel.tsx
 msgid "Choose a model"
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
-msgid "Company and web (older)"
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
-msgid "Company knowledge (older)"
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
@@ -6579,51 +6619,11 @@ msgid "Count the doors on this page"
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
-msgid "Fast"
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
 msgid "Follow Edits"
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
 msgid "Following: the view goes to each change the assistant makes. Click to stay put."
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
-msgid "Glean asked for a tool in a form redcolumn could not read, twice, so nothing ran: {detail}"
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
-msgid "Glean asked to sign in again."
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
-msgid "Glean assistant"
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
-msgid "Glean could not answer."
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
-msgid "Glean is busy. Try again in a moment."
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
-msgid "Glean is busy. Try again in {seconds} s."
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
-msgid "Glean picks fast or thorough for each question."
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
-msgid "Glean’s older assistant, with company and web knowledge."
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
-msgid "Glean’s older assistant, with your company’s knowledge."
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
@@ -6636,14 +6636,6 @@ msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
 msgid "Markups {parts}"
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
-msgid "Model"
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
-msgid "Model only (older)"
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
@@ -6675,7 +6667,7 @@ msgid "Sources"
 msgstr "Sources"
 
 #: apps/web/src/components/ChatPanel.tsx
-msgid "Stopped after {count} rounds of tools. Send another message to let Glean continue."
+msgid "Stopped after {count} rounds of tools. Send another message to let {name} continue."
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
@@ -6686,16 +6678,8 @@ msgstr ""
 msgid "The assistant asks"
 msgstr ""
 
-#: apps/web/src/components/ChatPanel.tsx
-msgid "The language model alone, without company search."
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
+#: apps/web/src/components/ChatPanel.tsx apps/web/src/glean/connector.ts
 msgid "Thinking"
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
-msgid "Thinks longer for better answers."
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
@@ -6723,10 +6707,6 @@ msgid "What am I looking at?"
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
-msgid "Your agents"
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
 msgid "{count, plural, one {# markup kept your later edits} other {# markups kept your later edits}}"
 msgstr ""
 
@@ -6744,6 +6724,26 @@ msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
 msgid "{count} deleted"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "{name} asked for a tool in a form redcolumn could not read, twice, so nothing ran: {detail}"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "{name} asked to sign in again."
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "{name} could not answer."
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "{name} is busy. Try again in a moment."
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "{name} is busy. Try again in {seconds} s."
 msgstr ""
 
 #: apps/web/src/components/CloseOutDialog.tsx
@@ -6909,6 +6909,10 @@ msgstr "{count} colonne(s) de liste de réserves et statuts ajoutés. Enregistre
 #: apps/web/src/components/ColumnsDialog.tsx
 msgid "Another column has this name"
 msgstr "Une autre colonne porte ce nom"
+
+#: apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx apps/web/src/glean/connector.ts
+msgid "Auto"
+msgstr "Auto"
 
 #: apps/web/src/components/ColumnsDialog.tsx
 msgid "Bluebeam’s checkmark: ticked off, separate from the status."
@@ -22263,31 +22267,7 @@ msgid "Ask about the open drawings, measure, mark up and work out quantities. Ev
 msgstr ""
 
 #: apps/web/src/components/chat/SignIn.tsx
-msgid "Finish signing in in your browser…"
-msgstr ""
-
-#: apps/web/src/components/chat/SignIn.tsx
-msgid "Glean API token"
-msgstr ""
-
-#: apps/web/src/components/chat/SignIn.tsx
-msgid "Glean instance"
-msgstr ""
-
-#: apps/web/src/components/chat/SignIn.tsx
-msgid "In a browser the token is kept only until this tab closes. Glean answers only its own websites, so this works through the desktop app or a proxy."
-msgstr ""
-
-#: apps/web/src/components/chat/SignIn.tsx
-msgid "Sign in with Glean"
-msgstr ""
-
-#: apps/web/src/components/chat/SignIn.tsx
-msgid "Sign in with Glean instead"
-msgstr ""
-
-#: apps/web/src/components/chat/SignIn.tsx
-msgid "Sign in with token"
+msgid "Service"
 msgstr ""
 
 #: apps/web/src/components/chat/SignIn.tsx apps/web/src/desktop/mainStrings.ts
@@ -22295,19 +22275,7 @@ msgid "Sign-in did not finish."
 msgstr "La connexion n’a pas abouti."
 
 #: apps/web/src/components/chat/SignIn.tsx
-msgid "The sign-in is kept encrypted on this computer. Glean only sees what you ask and what its tools read from the open drawings."
-msgstr ""
-
-#: apps/web/src/components/chat/SignIn.tsx
-msgid "Use a token instead"
-msgstr ""
-
-#: apps/web/src/components/chat/SignIn.tsx
 msgid "Your drawing assistant"
-msgstr ""
-
-#: apps/web/src/components/chat/SignIn.tsx
-msgid "acme, or acme-be.glean.com"
 msgstr ""
 
 #: apps/web/src/components/sessions/AccessEditor.tsx
@@ -23895,10 +23863,6 @@ msgid "Review server connections are turned off on this computer."
 msgstr ""
 
 #: apps/web/src/connect/ServersPrefs.tsx
-msgid "Server address"
-msgstr ""
-
-#: apps/web/src/connect/ServersPrefs.tsx
 msgid "Signed out"
 msgstr ""
 
@@ -24231,6 +24195,18 @@ msgstr ""
 msgid "{host} sent too much"
 msgstr ""
 
+#: apps/web/src/documents/digitalIdStore.ts
+msgid "The browser did not allow saving on this device"
+msgstr "Le navigateur n’a pas autorisé l’enregistrement sur cet appareil"
+
+#: apps/web/src/documents/digitalIdStore.ts
+msgid "This is not a Digital IDs backup."
+msgstr "Ce n’est pas une sauvegarde d’identifiants numériques."
+
+#: apps/web/src/documents/digitalIdStore.ts
+msgid "This is not a trusted identities backup."
+msgstr "Ce n’est pas une sauvegarde d’identités de confiance."
+
 #: apps/web/src/documents/digitalIds.ts
 msgid "The Digital ID has no certificate for its key"
 msgstr "L’identifiant numérique n’a aucun certificat pour sa clé"
@@ -24240,20 +24216,8 @@ msgid "The Digital ID has no private key (or it is not an RSA key)"
 msgstr "L’identifiant numérique n’a aucune clé privée (ou ce n’est pas une clé RSA)"
 
 #: apps/web/src/documents/digitalIds.ts
-msgid "The browser did not allow saving on this device"
-msgstr "Le navigateur n’a pas autorisé l’enregistrement sur cet appareil"
-
-#: apps/web/src/documents/digitalIds.ts
 msgid "This Digital ID is on a card: sign with its PIN"
 msgstr "Cet identifiant numérique est sur une carte : signez avec son code PIN"
-
-#: apps/web/src/documents/digitalIds.ts
-msgid "This is not a Digital IDs backup."
-msgstr "Ce n’est pas une sauvegarde d’identifiants numériques."
-
-#: apps/web/src/documents/digitalIds.ts
-msgid "This is not a trusted identities backup."
-msgstr "Ce n’est pas une sauvegarde d’identités de confiance."
 
 #: apps/web/src/documents/digitalIds.ts
 msgid "Wrong password, or not a Digital ID file"
@@ -24625,6 +24589,106 @@ msgstr ""
 
 #: apps/web/src/documents/zip.ts
 msgid "That file is not a zip archive."
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Answers quickly; may be less thorough."
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Company and web (older)"
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Company knowledge (older)"
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Fast"
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Finish signing in in your browser…"
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Glean API token"
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Glean assistant"
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Glean could not be reached from the browser."
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Glean did not accept that token."
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Glean instance"
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Glean picks fast or thorough for each question."
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Glean’s older assistant, with company and web knowledge."
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Glean’s older assistant, with your company’s knowledge."
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "In a browser the token is kept only until this tab closes. Glean answers only its own websites, so this works through the desktop app or a proxy."
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Model only (older)"
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Sign in with Glean"
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Sign in with Glean instead"
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Sign in with token"
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "That is not a Glean instance name or address."
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "The language model alone, without company search."
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "The sign-in is kept encrypted on this computer. Glean only sees what you ask and what its tools read from the open drawings."
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Thinks longer for better answers."
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Use a token instead"
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Your agents"
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "acme, or acme-be.glean.com"
 msgstr ""
 
 #: apps/web/src/help/toolPreviews.ts
@@ -26297,7 +26361,7 @@ msgstr ""
 msgid "Snapshot of {title}"
 msgstr ""
 
-#: apps/web/src/model3d/Issues.tsx apps/web/src/studio/drive/dropbox.ts
+#: apps/web/src/model3d/Issues.tsx apps/web/src/studio/drive/dropboxDrive.ts
 msgid "Someone"
 msgstr ""
 
@@ -28284,55 +28348,7 @@ msgid "You do not have access to this session. Ask the host to add you."
 msgstr "Vous n’avez pas accès à cette session. Demandez à l’hôte de vous ajouter."
 
 #: apps/web/src/studio/drive/dropbox.ts
-msgid "A group"
-msgstr ""
-
-#: apps/web/src/studio/drive/dropbox.ts apps/web/src/studio/drive/onedrive.ts
-msgid "Anyone with the link"
-msgstr "Toute personne disposant du lien"
-
-#: apps/web/src/studio/drive/dropbox.ts
 msgid "Dropbox Projects open in the browser version of redcolumn."
-msgstr ""
-
-#: apps/web/src/studio/drive/dropbox.ts
-msgid "Dropbox could not find what was needed to {what}."
-msgstr ""
-
-#: apps/web/src/studio/drive/dropbox.ts
-msgid "Dropbox could not share the Project folder."
-msgstr ""
-
-#: apps/web/src/studio/drive/dropbox.ts
-msgid "Dropbox could not {what} ({reason})."
-msgstr ""
-
-#: apps/web/src/studio/drive/dropbox.ts
-msgid "Dropbox could not {what}: the Dropbox is full."
-msgstr ""
-
-#: apps/web/src/studio/drive/dropbox.ts
-msgid "Dropbox could not {what}: the file changed in Dropbox since redcolumn last read it. Refresh and try again."
-msgstr ""
-
-#: apps/web/src/studio/drive/dropbox.ts
-msgid "Dropbox did not let redcolumn {what}: the Dropbox app is missing a permission. Whoever set up redcolumn needs to turn it on."
-msgstr ""
-
-#: apps/web/src/studio/drive/dropbox.ts
-msgid "Dropbox has not listed that file yet."
-msgstr ""
-
-#: apps/web/src/studio/drive/dropbox.ts
-msgid "Dropbox has not opened that folder yet."
-msgstr ""
-
-#: apps/web/src/studio/drive/dropbox.ts
-msgid "Dropbox has not read that file yet."
-msgstr ""
-
-#: apps/web/src/studio/drive/dropbox.ts
-msgid "Dropbox is busy. Try again in a minute."
 msgstr ""
 
 #: apps/web/src/studio/drive/dropbox.ts
@@ -28351,7 +28367,7 @@ msgstr ""
 msgid "Dropbox sign-in failed{value}"
 msgstr ""
 
-#: apps/web/src/studio/drive/dropbox.ts
+#: apps/web/src/studio/drive/dropbox.ts apps/web/src/studio/drive/dropboxDrive.ts
 msgid "Dropbox sign-in has expired."
 msgstr ""
 
@@ -28360,27 +28376,7 @@ msgid "Dropbox sign-in was closed."
 msgstr ""
 
 #: apps/web/src/studio/drive/dropbox.ts
-msgid "Dropbox took too long to share the Project folder. Try again."
-msgstr ""
-
-#: apps/web/src/studio/drive/dropbox.ts
-msgid "Members of the folder, with the link"
-msgstr ""
-
-#: apps/web/src/studio/drive/dropbox.ts
-msgid "Not allowed to {what} in Dropbox."
-msgstr ""
-
-#: apps/web/src/studio/drive/dropbox.ts
 msgid "Offline: could not sign in to Dropbox."
-msgstr ""
-
-#: apps/web/src/studio/drive/dropbox.ts apps/web/src/studio/drive/onedrive.ts apps/web/src/studio/drive/relay.ts
-msgid "Offline: could not {what}."
-msgstr "Hors ligne : impossible de {what}."
-
-#: apps/web/src/studio/drive/dropbox.ts
-msgid "Share the Project folder in Dropbox first."
 msgstr ""
 
 #: apps/web/src/studio/drive/dropbox.ts
@@ -28395,19 +28391,87 @@ msgstr ""
 msgid "The Dropbox sign-in window was blocked. Allow pop-ups for this site, then try again."
 msgstr ""
 
-#: apps/web/src/studio/drive/dropbox.ts
+#: apps/web/src/studio/drive/dropboxDrive.ts
+msgid "A group"
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxDrive.ts apps/web/src/studio/drive/onedrive.ts
+msgid "Anyone with the link"
+msgstr "Toute personne disposant du lien"
+
+#: apps/web/src/studio/drive/dropboxDrive.ts
+msgid "Dropbox could not find what was needed to {what}."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxDrive.ts
+msgid "Dropbox could not share the Project folder."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxDrive.ts
+msgid "Dropbox could not {what} ({reason})."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxDrive.ts
+msgid "Dropbox could not {what}: the Dropbox is full."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxDrive.ts
+msgid "Dropbox could not {what}: the file changed in Dropbox since redcolumn last read it. Refresh and try again."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxDrive.ts
+msgid "Dropbox did not let redcolumn {what}: the Dropbox app is missing a permission. Whoever set up redcolumn needs to turn it on."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxDrive.ts
+msgid "Dropbox has not listed that file yet."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxDrive.ts
+msgid "Dropbox has not opened that folder yet."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxDrive.ts
+msgid "Dropbox has not read that file yet."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxDrive.ts
+msgid "Dropbox is busy. Try again in a minute."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxDrive.ts
+msgid "Dropbox took too long to share the Project folder. Try again."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxDrive.ts
+msgid "Members of the folder, with the link"
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxDrive.ts
+msgid "Not allowed to {what} in Dropbox."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxDrive.ts apps/web/src/studio/drive/onedrive.ts apps/web/src/studio/drive/relayDrive.ts
+msgid "Offline: could not {what}."
+msgstr "Hors ligne : impossible de {what}."
+
+#: apps/web/src/studio/drive/dropboxDrive.ts
+msgid "Share the Project folder in Dropbox first."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxDrive.ts
 msgid "This Project is in a Dropbox folder you have not been invited to. Ask its owner to invite you by email, then open the link again."
 msgstr ""
 
-#: apps/web/src/studio/drive/dropbox.ts
+#: apps/web/src/studio/drive/dropboxDrive.ts
 msgid "Your team, with the link"
 msgstr ""
 
-#: apps/web/src/studio/drive/dropbox.ts
+#: apps/web/src/studio/drive/dropboxDrive.ts
 msgid "redcolumn did not {what}: that address is not Dropbox."
 msgstr ""
 
-#: apps/web/src/studio/drive/dropbox.ts
+#: apps/web/src/studio/drive/dropboxDrive.ts
 msgid "redcolumn only deletes its own lock files."
 msgstr ""
 
@@ -28495,7 +28559,7 @@ msgstr "La connexion Microsoft a été fermée."
 msgid "Microsoft was not asked for more access."
 msgstr "Aucun accès supplémentaire n’a été demandé à Microsoft."
 
-#: apps/web/src/studio/drive/onedrive.ts apps/web/src/studio/drive/relay.ts
+#: apps/web/src/studio/drive/onedrive.ts apps/web/src/studio/drive/relayDrive.ts
 msgid "Not allowed to {what}."
 msgstr "Non autorisé à {what}."
 
@@ -28543,67 +28607,67 @@ msgstr "Impossible de lire les modifications de session en attente."
 msgid "Could not save pending session changes."
 msgstr "Impossible d’enregistrer les modifications de session en attente."
 
-#: apps/web/src/studio/drive/relay.ts
+#: apps/web/src/studio/drive/relayDrive.ts
 msgid "A relay cannot send email. Copy the invite link and send it yourself."
 msgstr ""
 
-#: apps/web/src/studio/drive/relay.ts
+#: apps/web/src/studio/drive/relayDrive.ts
 msgid "Choose a relay to start the session on."
 msgstr ""
 
-#: apps/web/src/studio/drive/relay.ts
+#: apps/web/src/studio/drive/relayDrive.ts
 msgid "Could not {what}."
 msgstr ""
 
-#: apps/web/src/studio/drive/relay.ts
+#: apps/web/src/studio/drive/relayDrive.ts
 msgid "Only the host can make a view-only link."
 msgstr ""
 
-#: apps/web/src/studio/drive/relay.ts
+#: apps/web/src/studio/drive/relayDrive.ts
 msgid "That is not a relay address."
 msgstr ""
 
-#: apps/web/src/studio/drive/relay.ts
+#: apps/web/src/studio/drive/relayDrive.ts
 msgid "That is not a relay session."
 msgstr ""
 
-#: apps/web/src/studio/drive/relay.ts
+#: apps/web/src/studio/drive/relayDrive.ts
 msgid "The relay could not {what}{value}."
 msgstr ""
 
-#: apps/web/src/studio/drive/relay.ts
+#: apps/web/src/studio/drive/relayDrive.ts
 msgid "The relay has not listed that file yet."
 msgstr ""
 
-#: apps/web/src/studio/drive/relay.ts
+#: apps/web/src/studio/drive/relayDrive.ts
 msgid "delete a file"
 msgstr ""
 
-#: apps/web/src/studio/drive/relay.ts
+#: apps/web/src/studio/drive/relayDrive.ts
 msgid "download a session file"
 msgstr ""
 
-#: apps/web/src/studio/drive/relay.ts
+#: apps/web/src/studio/drive/relayDrive.ts
 msgid "read the session"
 msgstr ""
 
-#: apps/web/src/studio/drive/relay.ts
+#: apps/web/src/studio/drive/relayDrive.ts
 msgid "remove the session"
 msgstr ""
 
-#: apps/web/src/studio/drive/relay.ts
+#: apps/web/src/studio/drive/relayDrive.ts
 msgid "save your changes"
 msgstr ""
 
-#: apps/web/src/studio/drive/relay.ts
+#: apps/web/src/studio/drive/relayDrive.ts
 msgid "start the session"
 msgstr ""
 
-#: apps/web/src/studio/drive/relay.ts
+#: apps/web/src/studio/drive/relayDrive.ts
 msgid "update your status"
 msgstr ""
 
-#: apps/web/src/studio/drive/relay.ts
+#: apps/web/src/studio/drive/relayDrive.ts
 msgid "upload {name}"
 msgstr ""
 

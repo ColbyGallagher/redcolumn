@@ -216,7 +216,7 @@ export async function runNativeTurn(options: LoopOptions & { quietUser?: boolean
     for (const call of calls) {
       signal?.throwIfAborted();
       const tool = byName.get(call.name);
-      const problem = call.argumentsError ?? (tool ? schemaError(tool.inputSchema, call.arguments) : `There is no tool called ${call.name}. Use tool_search to find tools.`);
+      const problem = call.argumentsError ?? (tool ? schemaError(tool.inputSchema, call.arguments) : `there is no tool called ${call.name}; use tool_search to find tools`);
       let outcome: ToolOutcome;
       if (problem) outcome = { ok: false, text: `${call.name}: ${problem}.` };
       else {
