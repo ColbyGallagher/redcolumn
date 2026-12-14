@@ -368,8 +368,23 @@ export function parseFormCalc(src: string): FcNode[] {
 export function fcNumber(v: FcValue): number {
   if (v === null) return 0;
   if (typeof v === 'number') return v;
-  const s = v.trim();
-  return /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s) ? Number(s) : 0;
+  return isFcNumeric(v) ? Number(v.trim()) : 0;
+}
+
+/** Whether a value reads as a number (a number, or text that is one). */
+function isFcNumeric(v: FcValue): boolean {
+  return typeof v === 'number' || (typeof v === 'string' && /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(v.trim()));
+}
+
+/**
+ * The numbers Max and Min compare: text that is not a number is left out, but a set with none
+ * at all counts as 0 (FormCalc User Reference: Max("abc", 15, "Tony Blue") is 15, Max("abc") is 0).
+ */
+function extremes(a: FcValue[]): number[] | null {
+  const v = a.filter((x) => x !== null);
+  if (!v.length) return null;
+  const nums = v.filter(isFcNumeric).map(fcNumber);
+  return nums.length ? nums : [0];
 }
 
 /** A value as text: null is "", numbers with up to 11 decimals and no needless zeros. */
@@ -461,12 +476,12 @@ const BUILTINS: Record<string, (a: FcValue[]) => FcValue> = {
   },
   count: (a) => a.filter((x) => x !== null).length,
   max: (a) => {
-    const v = a.filter((x) => x !== null).map(fcNumber);
-    return v.length ? Math.max(...v) : null;
+    const v = extremes(a);
+    return v ? Math.max(...v) : null;
   },
   min: (a) => {
-    const v = a.filter((x) => x !== null).map(fcNumber);
-    return v.length ? Math.min(...v) : null;
+    const v = extremes(a);
+    return v ? Math.min(...v) : null;
   },
   concat: (a) => (a.every((x) => x === null) ? null : a.map(fcString).join('')),
   left: (a) => (a[0] === null || a[0] === undefined ? null : fcString(a[0]).slice(0, Math.max(0, fcNumber(a[1] ?? 0)))),
@@ -479,8 +494,13 @@ const BUILTINS: Record<string, (a: FcValue[]) => FcValue> = {
   len: (a) => (a[0] === null || a[0] === undefined ? 0 : fcString(a[0]).length),
   lower: (a) => (a[0] === null ? null : fcString(a[0] ?? null).toLowerCase()),
   upper: (a) => (a[0] === null ? null : fcString(a[0] ?? null).toUpperCase()),
-  // Substr(s, start, count): start counts from 1.
-  substr: (a) => (a[0] === null ? null : fcString(a[0] ?? null).substr(Math.max(0, fcNumber(a[1] ?? 1) - 1), Math.max(0, fcNumber(a[2] ?? 0)))),
+  // Substr(s, start, count): start counts from 1; a start before the first character or past the last is taken as that character.
+  substr: (a) => {
+    if (a[0] === null) return null;
+    const s = fcString(a[0] ?? null);
+    const start = Math.min(Math.max(0, fcNumber(a[1] ?? 1) - 1), Math.max(0, s.length - 1));
+    return s.substr(start, Math.max(0, fcNumber(a[2] ?? 0)));
+  },
   ltrim: (a) => (a[0] === null ? null : fcString(a[0] ?? null).replace(/^\s+/, '')),
   rtrim: (a) => (a[0] === null ? null : fcString(a[0] ?? null).replace(/\s+$/, '')),
   replace: (a) => (a[0] === null ? null : fcString(a[0] ?? null).split(fcString(a[1] ?? null)).join(fcString(a[2] ?? null))),
@@ -511,7 +531,8 @@ const BUILTINS: Record<string, (a: FcValue[]) => FcValue> = {
     return binaryOp('>=', a[0]!, a[1] ?? null) === 1 && binaryOp('<=', a[0]!, a[2] ?? null) === 1 ? 1 : 0;
   },
   choose: (a) => {
-    const n = Math.trunc(fcNumber(a[0] ?? null));
+    if (a[0] === null) return null;
+    const n = Math.floor(fcNumber(a[0] ?? null));
     return n >= 1 && n < a.length ? a[n]! : '';
   },
 };
@@ -822,8 +843,9 @@ const PRELUDE: Record<string, [string, string[]]> = {
   sum: ['function __f_sum(l){l=__nn(l);if(!l.length)return null;var s=0;for(var i=0;i<l.length;i++)s+=__n(l[i]);return s;}', ['__nn', '__n']],
   avg: ['function __f_avg(l){l=__nn(l);if(!l.length)return null;var s=0;for(var i=0;i<l.length;i++)s+=__n(l[i]);return s/l.length;}', ['__nn', '__n']],
   count: ['function __f_count(l){return __nn(l).length;}', ['__nn']],
-  max: ['function __f_max(l){l=__nn(l);if(!l.length)return null;var m=__n(l[0]);for(var i=1;i<l.length;i++)m=Math.max(m,__n(l[i]));return m;}', ['__nn', '__n']],
-  min: ['function __f_min(l){l=__nn(l);if(!l.length)return null;var m=__n(l[0]);for(var i=1;i<l.length;i++)m=Math.min(m,__n(l[i]));return m;}', ['__nn', '__n']],
+  __ex: ['function __ex(l){l=__nn(l);if(!l.length)return null;var o=[];for(var i=0;i<l.length;i++)if(typeof l[i]=="number"||/^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$/.test(String(l[i]).replace(/^\\s+|\\s+$/g,"")))o.push(__n(l[i]));return o.length?o:[0];}', ['__nn', '__n']],
+  max: ['function __f_max(l){l=__ex(l);if(!l)return null;var m=l[0];for(var i=1;i<l.length;i++)m=Math.max(m,l[i]);return m;}', ['__ex']],
+  min: ['function __f_min(l){l=__ex(l);if(!l)return null;var m=l[0];for(var i=1;i<l.length;i++)m=Math.min(m,l[i]);return m;}', ['__ex']],
   concat: ['function __f_concat(l){var any=false,s="";for(var i=0;i<l.length;i++){if(l[i]!==null)any=true;s+=__s(l[i]);}return any?s:null;}', ['__s']],
   abs: ['function __f_abs(l){return l[0]===null?null:Math.abs(__n(l[0]));}', ['__n']],
   ceil: ['function __f_ceil(l){return l[0]===null?null:Math.ceil(__n(l[0]));}', ['__n']],
