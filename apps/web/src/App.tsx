@@ -8789,7 +8789,9 @@ export function App() {
           // The room around the item, not just its flag.
           const page = o.doc.pages[m.pageIndex];
           const side = page ? Math.max(page.width, page.height) : Number.POSITIVE_INFINITY;
-          const snap = req.snapshots ? await snapshotOf(o, m, 900, punchSnapshotRegion(shapeBounds(m), { w: side, h: side })) : null;
+          const prefs = settings.get();
+          const region = punchSnapshotRegion(shapeBounds(m), { w: side, h: side }, { zoom: prefs.punchSnapshotZoom, minWidth: prefs.punchSnapshotMinWidth });
+          const snap = req.snapshots ? await snapshotOf(o, m, 900, region) : null;
           const snapBlob = snap ? await new Promise<Blob | null>((resolve) => snap.toBlob(resolve, 'image/jpeg', 0.85)) : null;
           const photos = req.photos ? ((await flattenPhotosOf([m])).get(m.id) ?? []) : [];
           items.push({

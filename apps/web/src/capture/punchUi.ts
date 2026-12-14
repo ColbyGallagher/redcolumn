@@ -40,10 +40,18 @@ export function statusChoicesFor(markups: readonly { status: string; subject?: s
   return [...choices, ...kept];
 }
 
-/** How much of the drawing a punch report snapshot shows: this many times the item's size, at least MIN wide. */
-const CONTEXT_FACTOR = 8;
-/** Points: about five inches of sheet, so a small flag still shows the room it is in. */
-const MIN_CONTEXT_W = 360;
+/**
+ * How much of the drawing a punch report snapshot shows (Preferences › Import/Export › Reports): `zoom`
+ * times the item's size, at least `minWidth` points wide. The defaults, 8 times and 360 pt (about five
+ * inches of sheet), let a small flag still show the room it is in.
+ */
+export interface PunchSnapshotSize {
+  zoom: number;
+  minWidth: number;
+}
+
+export const DEFAULT_PUNCH_SNAPSHOT: PunchSnapshotSize = { zoom: 8, minWidth: 360 };
+
 /** The report's snapshot box is 4:3 (220 x 165 pt). */
 const SNAPSHOT_ASPECT = 4 / 3;
 
@@ -51,8 +59,8 @@ const SNAPSHOT_ASPECT = 4 / 3;
  * The part of the page a punch report snapshot shows: centred on the item, several times its size
  * (never less than a few inches of sheet), in the report box's 4:3 shape, kept on the page.
  */
-export function punchSnapshotRegion(b: { x: number; y: number; w: number; h: number }, page: { w: number; h: number }): { x: number; y: number; w: number; h: number } {
-  let w = Math.max(b.w * CONTEXT_FACTOR, b.h * CONTEXT_FACTOR * SNAPSHOT_ASPECT, MIN_CONTEXT_W);
+export function punchSnapshotRegion(b: { x: number; y: number; w: number; h: number }, page: { w: number; h: number }, size: PunchSnapshotSize = DEFAULT_PUNCH_SNAPSHOT): { x: number; y: number; w: number; h: number } {
+  let w = Math.max(b.w * size.zoom, b.h * size.zoom * SNAPSHOT_ASPECT, size.minWidth);
   let h = w / SNAPSHOT_ASPECT;
   // A page smaller than the region: the whole page (still 4:3 where it can be).
   if (w > page.w) {
