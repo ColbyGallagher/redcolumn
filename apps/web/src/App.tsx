@@ -213,6 +213,7 @@ import type { CadFile } from './cad/convert';
 import { CAD_ACCEPT, isCadFile } from './cad/files';
 import { MODEL_ACCEPT, isModelFile } from './model3d/files';
 import { openModelView } from './model3d/host';
+import { FieldBar } from './components/FieldBar';
 import { ModelStage } from './model3d/ModelStage';
 import type { PlanView } from '@nb/model3d';
 import { planForSheet, samePlan, sheetForPlan } from './model3d/viewSync';
@@ -307,6 +308,7 @@ import { fileLocationToken, movedFiles, tokenOf } from './desktop/tokens';
 import { SessionFolderDrive } from './studio/drive/folder';
 import { parseRelayId, parseRelayInvite, RelayDrive, rememberRelay } from './studio/drive/relay';
 import { confirmAssistant } from './desktop/assistantConfirm';
+import { describeToolCall } from './desktop/actionText';
 import { installAssistant } from './desktop/installAssistant';
 import { ChatPanel } from './components/ChatPanel';
 import { browserSignIn, desktopSignIn } from './chat/session';
@@ -7115,12 +7117,13 @@ export function App() {
     const env = assistantRuntime.current;
     return assistantCall(env.documents(), method, args, env);
   }, []);
+  const chatCommandLabel = useCallback((id: string) => commandsRef.current.get(id)?.label, []);
   const chatApprove = useCallback(
-    (tool: string, args: Record<string, unknown>) => {
-      const details = JSON.stringify(args);
-      return confirmAssistant(msg('Glean wants to use {tool} on the open drawing: {details}', { tool, details: details.length > 400 ? `${details.slice(0, 400)}…` : details }));
+    (tool: string, args: Record<string, unknown>, title: string | undefined) => {
+      const action = describeToolCall(tool, args, { commandLabel: chatCommandLabel, toolTitle: () => title });
+      return confirmAssistant(msg('Glean asks to: {action}', { action: action.summary }), action.details);
     },
-    [],
+    [chatCommandLabel],
   );
 
   // The Markups list's filter dims or hides what it leaves out, on the active pane's pages.
@@ -10401,6 +10404,7 @@ export function App() {
     slipSheet: () => setSlipSheetOpen(true),
     closeOut: () => setCloseOutOpen(true),
     revisions: () => activeOpen && setRevisionsOf(activeOpen.file.id),
+    open3dContent: () => activeOpen && void open3dContent(activeOpen),
     overlay: () => setCompareOpen('overlay'),
     ocr: () => {
       const cur = activeOpen;
@@ -10516,6 +10520,24 @@ export function App() {
     stepStatus: stepSelectedStatus,
     showOpenItems: () => void showOpenItems(),
     punchReport: () => setPunchReportOpen(true),
+  };
+  /** Document › Open 3D Content: each U3D or PRC model in the PDF's 3D annotations, in a 3D tab of its own. */
+  const open3dContent = async (o: OpenFile) => {
+    try {
+      const { pdf3dContent } = await import('@nb/markup/pdf3d');
+      const found = await pdf3dContent(await readFile(o.file.hash));
+      if (!found.length) {
+        setNotice(msg('This PDF has no 3D content.'));
+        return;
+      }
+      const base = o.file.name.replace(/\.pdf$/i, '');
+      for (const [i, content] of found.entries()) {
+        const name = found.length > 1 ? msg('{name} 3D {number}', { name: base, number: i + 1 }) : msg('{name} 3D', { name: base });
+        await openCreated(`${name}.${content.format.toLowerCase()}`, content.bytes.slice().buffer);
+      }
+    } catch (err) {
+      setError(msg('The 3D content could not be opened: {value}', { value: err instanceof Error ? err.message : String(err) }));
+    }
   };
   /** A new document that is a copy of a template document (its markups too), under `name`. */
   const copyTemplate = async (choice: StoredFile, name: string) => {
@@ -11388,7 +11410,7 @@ export function App() {
             onMessage={setNotice}
           />
         ) : tab === 'chat' ? (
-          <ChatPanel signIn={chatSignIn} run={chatRun} approve={chatApprove} />
+          <ChatPanel signIn={chatSignIn} run={chatRun} approve={chatApprove} commandLabel={chatCommandLabel} />
         ) : tab === 'geospatial' ? (
           <GeospatialPanel
             docKey={activeOpen?.file.hash ?? null}
@@ -12199,6 +12221,7 @@ export function App() {
                     </div>
                   </div>
                 )}
+                {open && !activeModel && <FieldBar commands={commandMap} />}
               </main>
               {pageNav('a')}
             </div>

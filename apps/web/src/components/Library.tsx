@@ -1,6 +1,6 @@
 import { msg } from '@nb/i18n';
 import { useCallback, useEffect, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent } from 'react';
-import { isModelFile } from '../model3d/files';
+import { isMeshFile, isModelFile } from '../model3d/files';
 import { splitMiddleLabel } from '../documents/tabLabel';
 import { drawingSets } from '../storage/sets';
 import {
@@ -280,7 +280,7 @@ export function Library({
     >
       <button className="file" onClick={() => onOpen(f)} title={f.name}>
         <span className={`file-icon${isModelFile(f) ? ' model' : ''}`} aria-hidden="true">
-          {isModelFile(f) ? msg('IFC') : msg('PDF')}
+          {isMeshFile(f) ? msg('3D') : isModelFile(f) ? msg('IFC') : msg('PDF')}
         </span>
         <span className="file-text">
           <MiddleName name={f.name} />
@@ -469,7 +469,7 @@ export function Library({
                   >
                     <button className="file" onClick={() => onSelectOpen?.(entry.id)} title={entry.file.name}>
                       <span className={`file-icon${isModelFile(entry.file) ? ' model' : ''}`} aria-hidden="true">
-                        {isModelFile(entry.file) ? msg('IFC') : msg('PDF')}
+                        {isMeshFile(entry.file) ? msg('3D') : isModelFile(entry.file) ? msg('IFC') : msg('PDF')}
                       </span>
                       <span className="file-text">
                         <span className="open-title">

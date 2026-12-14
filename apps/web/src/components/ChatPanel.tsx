@@ -4,7 +4,8 @@ import { GleanProvider, type GleanAgentType } from '../chat/glean';
 import { mcpToolHost, type AssistantRun } from '../chat/mcpTools';
 import { ChatAuthError, ChatBusyError, type ChatModel, type ChatTurn } from '../chat/provider';
 import type { GleanSignIn } from '../chat/session';
-import { runChatTurn, type ChatEntry } from '../chat/toolLoop';
+import { displayText, runChatTurn, type ChatEntry, type ToolCall } from '../chat/toolLoop';
+import { describeToolCall, keyValues, MAX_DETAILS, type ActionText } from '../desktop/actionText';
 import type { GleanAccount } from '../desktop/host';
 import { SparkIcon } from './chat/ChatPane';
 
@@ -13,8 +14,12 @@ interface Props {
   /** Runs one assistant tool on what is open (the local MCP server's dispatcher). */
   run: AssistantRun;
   /** Asks the person to Allow a tool that changes something. */
-  approve: (tool: string, args: Record<string, unknown>) => Promise<boolean>;
+  approve: (tool: string, args: Record<string, unknown>, title: string | undefined) => Promise<boolean>;
+  /** A command's menu label, for describing run_command. */
+  commandLabel?: (id: string) => string | undefined;
 }
+
+type Describe = (name: string, args: Record<string, unknown>) => ActionText;
 
 const INSTANCE_KEY = 'redcolumn.chat.gleanInstance';
 const MODEL_KEY = 'redcolumn.chat.gleanModel';
@@ -59,7 +64,7 @@ function errorText(err: unknown): string {
 }
 
 /** Glean, signed in or not: the sign-in form, or the conversation with its model menu. */
-export function ChatPanel({ signIn, run, approve }: Props) {
+export function ChatPanel({ signIn, run, approve, commandLabel }: Props) {
   const [account, setAccount] = useState<GleanAccount | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -91,6 +96,7 @@ export function ChatPanel({ signIn, run, approve }: Props) {
       account={account}
       run={run}
       approve={approve}
+      commandLabel={commandLabel}
       onSignedOut={(why) => {
         setError(why);
         setAccount(null);
@@ -177,15 +183,16 @@ function SignInForm({ signIn, error, onError, onSignedIn }: { signIn: GleanSignI
   );
 }
 
-function Conversation({ signIn, account, run, approve, onSignedOut }: { signIn: GleanSignIn; account: GleanAccount; run: AssistantRun; approve: Props['approve']; onSignedOut: (why: string | null) => void }) {
+function Conversation({ signIn, account, run, approve, commandLabel, onSignedOut }: { signIn: GleanSignIn; account: GleanAccount; run: AssistantRun; approve: Props['approve']; commandLabel: Props['commandLabel']; onSignedOut: (why: string | null) => void }) {
   const provider = useMemo(() => new GleanProvider(signIn.transport(), { agentType: agentTypeLabel }), [signIn, account]);
   const tools = useMemo(() => mcpToolHost({ run, approve }), [run, approve]);
+  const describe: Describe = (name, args) => describeToolCall(name, args, { commandLabel, toolTitle: (n) => tools.title(n) });
   const [models, setModels] = useState<ChatModel[]>([]);
   const [modelId, setModelId] = useState(() => remembered(MODEL_KEY) || 'AUTO');
   const [entries, setEntries] = useState<ChatEntry[]>([]);
   const [streaming, setStreaming] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
-  const [running, setRunning] = useState<string | null>(null);
+  const [running, setRunning] = useState<ToolCall | null>(null);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -237,7 +244,7 @@ function Conversation({ signIn, account, run, approve, onSignedOut }: { signIn: 
             setStreaming((s) => (s ?? '') + delta);
           },
           onStatus: setStatus,
-          onToolStart: (call) => setRunning(call.name),
+          onToolStart: (call) => setRunning(call),
           onEntry: (entry) => {
             if (entry.kind === 'assistant') setStreaming(null);
             if (entry.kind === 'tool') setRunning(null);
@@ -323,11 +330,11 @@ function Conversation({ signIn, account, run, approve, onSignedOut }: { signIn: 
       <div className="chat-list" ref={listRef} role="log" aria-live="polite" aria-label={msg('Conversation')}>
         {!entries.length && streaming === null && <p className="chat-intro">{msg('Ask about the open drawings, or ask Glean to mark them up. Glean sees what its tools return, not the drawing itself.')}</p>}
         {entries.map((entry, i) => (
-          <Entry key={i} entry={entry} />
+          <Entry key={i} entry={entry} describe={describe} />
         ))}
-        {running && <p className="chat-status">{msg('Using {tool}…', { tool: running })}</p>}
-        {status && streaming === '' && <p className="chat-status">{status}</p>}
-        {streaming !== null && streaming !== '' && <div className="chat-msg assistant streaming">{streaming}</div>}
+        {status && !running && (streaming === null || !displayText(streaming)) && <p className="chat-status">{status}</p>}
+        {streaming !== null && !running && displayText(streaming) !== '' && <div className="chat-msg assistant streaming">{displayText(streaming)}</div>}
+        {running && <ToolRow className="running" action={describe(running.name, running.arguments)} pending args={running.arguments} />}
         {error && (
           <p className="print-error" role="alert">
             {error}
@@ -368,19 +375,60 @@ function Conversation({ signIn, account, run, approve, onSignedOut }: { signIn: 
   );
 }
 
-function Entry({ entry }: { entry: ChatEntry }) {
+/** A tool result as lines a person can read: an object's fields as "key: value", or the text. */
+function resultLines(text: string): string[] {
+  try {
+    const value = JSON.parse(text) as unknown;
+    if (value && typeof value === 'object' && !Array.isArray(value)) return keyValues(value as Record<string, unknown>);
+  } catch {
+    // Not JSON: plain text from the tool.
+  }
+  return [text.length > 600 ? `${text.slice(0, 600)}…` : text];
+}
+
+/** One tool call: a one-line summary, with what was asked (and what came back) folded away. */
+function ToolRow({ action, args, result, ok, pending, className }: { action: ActionText; args: Record<string, unknown>; result?: string; ok?: boolean; pending?: boolean; className: string }) {
+  const asked = action.details.length ? action.details : keyValues(args);
+  const summary = pending ? msg('{action}…', { action: action.summary }) : ok ? action.summary : msg('Not done: {action}', { action: action.summary });
+  return (
+    <details className={`chat-tool ${className}`}>
+      <summary>{summary}</summary>
+      {asked.length > 0 && (
+        <ul className="chat-tool-lines">
+          {asked.slice(0, MAX_DETAILS).map((line, i) => (
+            <li key={i}>{line}</li>
+          ))}
+          {asked.length > MAX_DETAILS && <li>{msg('and {count} more', { count: asked.length - MAX_DETAILS })}</li>}
+        </ul>
+      )}
+      {result !== undefined && (
+        <ul className="chat-tool-lines result" aria-label={msg('Result')}>
+          {resultLines(result)
+            .slice(0, MAX_DETAILS)
+            .map((line, i) => (
+              <li key={i}>{line}</li>
+            ))}
+        </ul>
+      )}
+    </details>
+  );
+}
+
+function Entry({ entry, describe }: { entry: ChatEntry; describe: Describe }) {
   switch (entry.kind) {
     case 'user':
       return <div className="chat-msg user">{entry.text}</div>;
-    case 'assistant':
+    case 'assistant': {
+      const text = displayText(entry.text);
+      if (!text && !entry.sources.length) return null;
       return (
         <div className="chat-msg assistant">
-          <div className="chat-text">{entry.text}</div>
+          {text && <div className="chat-text">{text}</div>}
           {entry.sources.length > 0 && (
             <ul className="chat-sources" aria-label={msg('Sources')}>
               {entry.sources.map((s) => (
                 <li key={s.url}>
-                  <a href={s.url} target="_blank" rel="noreferrer noopener">
+                  <a className="chat-source" href={s.url} target="_blank" rel="noreferrer noopener" title={s.url}>
                     {s.title}
                   </a>
                 </li>
@@ -389,14 +437,9 @@ function Entry({ entry }: { entry: ChatEntry }) {
           )}
         </div>
       );
+    }
     case 'tool':
-      return (
-        <details className={`chat-tool ${entry.ok ? 'ok' : 'failed'}`}>
-          <summary>{entry.ok ? msg('Used {tool}', { tool: entry.name }) : msg('{tool} did not run', { tool: entry.name })}</summary>
-          <pre>{JSON.stringify(entry.arguments, null, 2)}</pre>
-          <pre>{entry.text}</pre>
-        </details>
-      );
+      return <ToolRow className={entry.ok ? 'ok' : 'failed'} action={describe(entry.name, entry.arguments)} args={entry.arguments} result={entry.text} ok={entry.ok} />;
     case 'notice':
       return <p className="chat-status warn">{entry.code === 'stepLimit' ? msg('Stopped after {count} rounds of tools. Send another message to let Glean continue.', { count: Number(entry.detail) }) : msg('Glean asked for a tool in a form redcolumn could not read, twice, so nothing ran: {detail}', { detail: entry.detail })}</p>;
   }
