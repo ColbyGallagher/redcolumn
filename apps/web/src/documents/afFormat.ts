@@ -396,10 +396,15 @@ export function rangeProblem(value: unknown, greater: boolean, min: number, less
  * util.printf: %d, %f, %s and %x, with flags, width and precision. Acrobat's own flag ",n" picks a
  * separator style for numbers (",0" 1,234.56 ... ",4" 1'234.56); without it numbers are not grouped.
  */
+/** The longest text util.printf makes (the cap scripts' own strings have): a width of a billion is refused. */
+const PRINTF_MAX = 10_000_000;
+
 export function printf(format: string, args: unknown[]): string {
   let next = 0;
-  return String(format).replace(/%(,\d)?([-+ 0#]*)(\d+)?(?:\.(\d+))?([dfsx%])/g, (whole, comma: string | undefined, flags: string, width: string | undefined, prec: string | undefined, conv: string) => {
+  let length = 0;
+  const out = String(format).replace(/%(,\d)?([-+ 0#]*)(\d+)?(?:\.(\d+))?([dfsx%])/g, (whole, comma: string | undefined, flags: string, width: string | undefined, prec: string | undefined, conv: string) => {
     if (conv === '%') return '%';
+    if (Number(width ?? 0) > PRINTF_MAX) throw new RangeError('util.printf made a string too long to keep.');
     const arg = args[next++];
     let body: string;
     const sepStyle = comma ? Number(comma.slice(1)) : 1;
@@ -420,6 +425,9 @@ export function printf(format: string, args: unknown[]): string {
     }
     const w = width ? Number(width) : 0;
     if (body.length < w) body = flags.includes('-') ? body.padEnd(w) : body.padStart(w);
+    length += body.length;
+    if (length > PRINTF_MAX) throw new RangeError('util.printf made a string too long to keep.');
     return whole && body;
   });
+  return out;
 }
