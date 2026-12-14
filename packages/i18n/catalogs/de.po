@@ -22294,6 +22294,14 @@ msgstr "Speicherort der Excel-Arbeitsmappe wählen"
 msgid "Choose where the Project folder goes"
 msgstr "Speicherort des Projektordners wählen"
 
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Combine Files in redcolumn"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Convert Files in redcolumn"
+msgstr ""
+
 #: apps/web/src/desktop/mainStrings.ts apps/web/src/storage/diskHandles.ts
 msgid "DWG and DXF drawings"
 msgstr "DWG- und DXF-Zeichnungen"
@@ -22313,6 +22321,10 @@ msgstr "Einen Live-Sitzungsordner öffnen"
 #: apps/web/src/desktop/mainStrings.ts
 msgid "Open a Project folder"
 msgstr "Einen Projektordner öffnen"
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Open in redcolumn"
+msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts apps/web/src/storage/diskHandles.ts
 msgid "PDF and pictures"

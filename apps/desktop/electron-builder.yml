@@ -126,6 +126,22 @@ mac:
   hardenedRuntime: false
   icon: build/icon.icns
   category: public.app-category.productivity
+  # DWG and DXF have no system type, so the Finder Quick Actions (src/finder-actions.ts) could not
+  # name them; declaring the types here lets them show on drawings as well as PDFs and pictures.
+  extendInfo:
+    UTImportedTypeDeclarations:
+      - UTTypeIdentifier: com.autodesk.dwg
+        UTTypeDescription: DWG drawing
+        UTTypeConformsTo: [public.data]
+        UTTypeTagSpecification:
+          public.filename-extension: [dwg]
+          public.mime-type: [image/vnd.dwg]
+      - UTTypeIdentifier: com.autodesk.dxf
+        UTTypeDescription: DXF drawing
+        UTTypeConformsTo: [public.data]
+        UTTypeTagSpecification:
+          public.filename-extension: [dxf]
+          public.mime-type: [image/vnd.dxf]
 dmg:
   artifactName: redcolumn-${arch}.${ext}
 # The executable name is set because the package name (@nb/desktop) would otherwise become
