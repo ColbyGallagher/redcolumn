@@ -4800,6 +4800,15 @@ select[size] {
   position: relative;
 }
 
+/* A submenu opened in place in a menu that scrolls (taller than the window). */
+.ctx-menu.ctx-inline {
+  min-width: 0;
+  padding: 0 0 0 14px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
 .ctx-sub {
   position: absolute;
   top: -5px;

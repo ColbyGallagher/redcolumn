@@ -13,12 +13,15 @@ export function CommentDialog({ title, initial, onSave, onClose }: { title: stri
     el?.setSelectionRange(el.value.length, el.value.length);
   }, []);
   return (
-    <div className="modal-backdrop" onMouseDown={onClose}>
+    // Pointer events, not mouse ones: a finger's tap opens this window on its pointerup (a punch item
+    // placed), and the mousedown the browser then makes up for that tap would land on the backdrop and
+    // close it at once.
+    <div className="modal-backdrop" onPointerDown={onClose}>
       <form
         className="modal comment-dialog"
         role="dialog"
         aria-label={title}
-        onMouseDown={(e) => e.stopPropagation()}
+        onPointerDown={(e) => e.stopPropagation()}
         onSubmit={(e) => {
           e.preventDefault();
           onSave(text);
