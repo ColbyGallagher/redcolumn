@@ -547,9 +547,14 @@ export class WorkbookPatch {
     while (ids.has(`rId${k}`)) k++;
     const rid = `rId${k}`;
     let sheetId = 0;
-    scanXml(workbook, { open: (t, a) => void (t === 'sheet' && (sheetId = Math.max(sheetId, Number(a.sheetId) || 0))) });
     // The prefix the workbook gives the relationships namespace (r: almost always).
-    const rPrefix = new RegExp(`xmlns:(\\w+)="${NS_REL.replace(/[.]/g, '\\.')}"`).exec(workbook)?.[1];
+    let rPrefix: string | undefined;
+    scanXml(workbook, {
+      open: (t, a) => {
+        if (t === 'sheet') sheetId = Math.max(sheetId, Number(a.sheetId) || 0);
+        if (t === 'workbook') rPrefix = Object.keys(a).find((k) => k.startsWith('xmlns:') && a[k] === NS_REL)?.slice('xmlns:'.length);
+      },
+    });
     const pfx = /<(\w+:)?workbook\b/.exec(workbook)?.[1] ?? '';
     const ns = rPrefix ? '' : ` xmlns:r="${NS_REL}"`;
     const sheetTag = `<${pfx}sheet name="${esc(name)}" sheetId="${sheetId + 1}"${ns} ${rPrefix ?? 'r'}:id="${rid}"/>`;
