@@ -9,6 +9,7 @@ import { ACCESS_SHORT } from './sessions/AccessEditor';
 import { StudioHelp } from './studio/StudioHelp';
 import { Caret, DocIcon, FilterButton, KebabIcon, PersonIcon, StudioHeader, StudioMenu, StudioRow, StudioTabs, studioIdText, type StudioSort } from './studio/chrome';
 import { desktop } from '../desktop/host';
+import { relayHost } from '../studio/drive/relay';
 import { offlineReason, useOnline } from '../offline/network';
 import { JoinSessionDialog, SessionSettingsDialog, StartSessionDialog, type StartRequest } from './sessions/SessionDialogs';
 
@@ -117,6 +118,7 @@ export function SessionsPanel(props: Props) {
           busy={props.busy}
           onClose={() => setDialog(null)}
           onJoinOneDrive={(id) => void props.onJoin({ backend: 'onedrive', id }).then((ok) => ok && setDialog(null))}
+          onJoinRelay={(id) => void props.onJoin({ backend: 'relay', id }).then((ok) => ok && setDialog(null))}
           onJoinFolder={props.onJoinFolder && (() => void props.onJoinFolder!().then((ok) => ok && setDialog(null)))}
         />
       )}
@@ -194,7 +196,7 @@ function SessionList({
   const rows = recent.map((r) => {
     const j = joined.find((x) => x.session.id === r.id);
     const meta = j?.snapshot.meta ?? null;
-    const status = j ? (j.snapshot.meta.ended || j.snapshot.removed ? msg('Ended') : j.snapshot.meta.status === 'finished' ? msg('Closed') : msg('Joined')) : r.removed ? msg('Removed') : r.backend === 'folder' ? msg('Folder') : 'OneDrive';
+    const status = j ? (j.snapshot.meta.ended || j.snapshot.removed ? msg('Ended') : j.snapshot.meta.status === 'finished' ? msg('Closed') : msg('Joined')) : r.removed ? msg('Removed') : r.backend === 'folder' ? msg('Folder') : r.backend === 'relay' ? msg('Relay') : 'OneDrive';
     const access = j ? (j.snapshot.isHost ? msg('Host') : ACCESS_SHORT()[myAccess({ meta: j.snapshot.meta, me, isHost: false })]) : null;
     return { ref: r, joined: j, meta, status, usable: true, access };
   });
@@ -240,6 +242,9 @@ function SessionList({
         <p>
           {msg('The person who starts the session (the host) signs in to their OneDrive. redcolumn makes one shared folder there and puts the PDFs in it. Your documents are kept in that folder, not on a redcolumn server, and when the host ends the session the folder\'s files are removed.')}
         </p>
+        <p>
+          {msg('Or the session can live on a relay your team runs on its own network or server (see Help). Nobody signs in: everyone joins with the invite link, and markups appear for the others as soon as they are made. The relay stores only encrypted files.')}
+        </p>
         {folderAvailable && (
           <p>
             {msg('In the desktop app the host can instead choose a shared folder on their computer: a OneDrive, Teams or Dropbox folder, or a network drive. Nobody signs in. Everyone who can open that folder joins by choosing it in Join, and changes arrive as fast as the folder syncs.')}
@@ -247,7 +252,7 @@ function SessionList({
         )}
         <h4>{msg('Accounts you need')}</h4>
         <ul>
-          <li>{msg('A Microsoft account (personal, work or school). The host and guests all sign in with one.')}</li>
+          <li>{msg('For a session in OneDrive: a Microsoft account (personal, work or school). The host and guests all sign in with one. A relay or a shared folder needs no account.')}</li>
           <li>{msg('Guests join with a link or an email invitation from the host. They do not need to pay for anything.')}</li>
           <li>{msg('The sign-in button is at the bottom of this list. Your email is shown to others so they know who made which markup.')}</li>
         </ul>
@@ -261,14 +266,16 @@ function SessionList({
 
       {invite && (
         <div className="session-invite">
-          <b>{msg('You\'re invited to a Live Session in OneDrive.')}</b>
+          <b>{invite.backend === 'relay' ? msg('You\'re invited to a Live Session.') : msg('You\'re invited to a Live Session in OneDrive.')}</b>
           <p>
-            {oneDriveAvailable
-              ? msg('Joining signs you in to Microsoft (a personal, work or school account).')
-              : msg('OneDrive sharing is turned off in this copy of the app, so it cannot join this session.')}
+            {invite.backend === 'relay'
+              ? msg('It is on your team’s relay at {value}. No sign-in is needed; you join as {me}.', { value: relayHost(invite.id), me })
+              : oneDriveAvailable
+                ? msg('Joining signs you in to Microsoft (a personal, work or school account).')
+                : msg('OneDrive sharing is turned off in this copy of the app, so it cannot join this session.')}
           </p>
           <div className="row">
-            <button className="btn primary" disabled={busy || !oneDriveAvailable} onClick={() => void onJoin(invite)}>
+            <button className="btn primary" disabled={busy || (invite.backend === 'onedrive' && !oneDriveAvailable)} onClick={() => void onJoin(invite)}>
               {msg('Join session')}
             </button>
             <button className="btn small flat" onClick={onDismissInvite}>
@@ -286,7 +293,7 @@ function SessionList({
       ) : (
         <ul className="rc-list">
           {shown.map(({ ref, joined: j, meta, status, usable, access }) => {
-            const blocked = busy || !usable || (!j && ref.backend !== 'folder' && !oneDriveAvailable);
+            const blocked = busy || !usable || (!j && ref.backend === 'onedrive' && !oneDriveAvailable);
             const name = meta?.name ?? ref.name;
             return (
               <StudioRow
