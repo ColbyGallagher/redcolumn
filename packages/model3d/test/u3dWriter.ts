@@ -5,7 +5,20 @@
  */
 import { BitWriter, rangeContext } from '../src/u3dBits.ts';
 import { EXCLUDE_NORMALS, U3D_BLOCK, U3D_CONTEXT } from '../src/u3d.ts';
+import { CLOD_CONTEXT, MOVE, ORIENTATION, PREDICT, STAY, THIRD_INDEX } from '../src/u3dClod.ts';
 import type { Matrix4 } from '../src/mesh.ts';
+
+/**
+ * One resolution update: position `split` is split, the new position is `position`, new faces
+ * join the split position, the new one and a third, and the faces listed in `move` (by index)
+ * switch from the split position to the new one.
+ */
+export interface WriteUpdate {
+  split: number;
+  position: [number, number, number];
+  newFaces: { orientation: 'left' | 'right'; third: number; local?: boolean }[];
+  move: number[];
+}
 
 export interface WriteMesh {
   /** The model node's name; the mesh resource is `<name>-mesh` unless `resource` names a shared one. */
@@ -23,6 +36,11 @@ export interface WriteMesh {
   normals?: boolean;
   /** Write this many progressive positions as a (header-only) progressive continuation block. */
   progressive?: number;
+  /** Resolution updates after the base mesh, written in full; split across blocks of `updatesPerBlock`. */
+  updates?: WriteUpdate[];
+  updatesPerBlock?: number;
+  /** The position difference step (Position Inverse Quant); update positions must be whole steps from their split position. */
+  positionInverseQuant?: number;
 }
 
 export interface WriteGroup {
@@ -135,13 +153,15 @@ export function writeU3d(opts: WriteOptions): Uint8Array {
     const faceCount = mesh.triangles.length / 3;
     const normalCount = mesh.normals ? 1 : 0;
     const attributes = mesh.normals ? 0 : EXCLUDE_NORMALS;
-    const progressive = mesh.progressive ?? 0;
+    const updates = mesh.updates ?? [];
+    const progressive = (mesh.progressive ?? 0) + updates.length;
+    const finalFaceCount = faceCount + updates.reduce((n, u) => n + u.newFaces.length, 0);
 
     const decl = new BitWriter();
     decl.string(resource);
     decl.u32(0);
     decl.u32(attributes);
-    for (const v of [faceCount, positionCount + progressive, normalCount, 0, 0, 0]) decl.u32(v);
+    for (const v of [finalFaceCount, positionCount + progressive, normalCount, 0, 0, 0]) decl.u32(v);
     decl.u32(1); // one shading description
     decl.u32(0); // no vertex colours
     decl.u32(0); // no texture layers
@@ -149,7 +169,8 @@ export function writeU3d(opts: WriteOptions): Uint8Array {
     decl.u32(positionCount); // minimum resolution: the base mesh
     decl.u32(positionCount + progressive); // final maximum resolution
     for (let i = 0; i < 3; i++) decl.u32(1000);
-    for (let i = 0; i < 5; i++) decl.f32(1);
+    decl.f32(mesh.positionInverseQuant ?? 1);
+    for (let i = 0; i < 4; i++) decl.f32(1);
     decl.f32(0.9);
     decl.f32(0.5);
     decl.f32(0.985);
@@ -170,15 +191,32 @@ export function writeU3d(opts: WriteOptions): Uint8Array {
         if (mesh.normals) compressed(rangeContext(normalCount), 0);
       }
     }
-    continuations.push(block(U3D_BLOCK.clodBaseMesh, base.finish()));
+    // A mesh made entirely of updates has no base mesh block, as the reference encoder writes it.
+    if (positionCount > 0) continuations.push(block(U3D_BLOCK.clodBaseMesh, base.finish()));
 
-    if (progressive > 0) {
+    if (mesh.progressive) {
       const p = new BitWriter();
       p.string(resource);
       p.u32(0);
       p.u32(positionCount);
-      p.u32(positionCount + progressive);
+      p.u32(positionCount + mesh.progressive);
       continuations.push(block(U3D_BLOCK.clodProgressive, p.finish()));
+    }
+    if (updates.length) {
+      const state = { positions: [...mesh.positions], faces: [] as number[][] };
+      for (let f = 0; f < faceCount; f++) state.faces.push(mesh.triangles.slice(f * 3, f * 3 + 3));
+      const per = mesh.updatesPerBlock ?? updates.length;
+      for (let at = 0; at < updates.length; at += per) {
+        const p = new BitWriter();
+        p.string(resource);
+        p.u32(0);
+        const start = state.positions.length / 3;
+        p.u32(start);
+        p.u32(start + Math.min(per, updates.length - at));
+        const out = opts.uncompressed ? plainWriter(p) : p;
+        for (const u of updates.slice(at, at + per)) writeUpdate(out, state, u, mesh.positionInverseQuant ?? 1, !!mesh.normals);
+        continuations.push(block(U3D_BLOCK.clodProgressive, p.finish()));
+      }
     }
   }
 
@@ -195,6 +233,91 @@ export function writeU3d(opts: WriteOptions): Uint8Array {
   head.u32(106); // UTF-8
   if (opts.units !== undefined) head.f64(opts.units);
   return concat([block(U3D_BLOCK.header, head.finish()), ...declarations, ...continuations]);
+}
+
+/** Indices of the faces using position p, largest first (the order the format lists them in). */
+const facesUsing = (faces: number[][], p: number) => faces.map((f, i) => (f.includes(p) ? i : -1)).filter((i) => i >= 0).reverse();
+const descending = (values: Iterable<number>) => [...new Set(values)].sort((a, b) => b - a);
+
+type ValueWriter = Pick<BitWriter, 'compressedU8' | 'compressedU16' | 'compressedU32'>;
+
+/** Under the "no compression" profile bit, compressed values are written as plain ones. */
+const plainWriter = (w: BitWriter): ValueWriter => ({
+  compressedU8: (_context, v) => w.u8(v),
+  compressedU16: (_context, v) => w.u16(v),
+  compressedU32: (_context, v) => w.u32(v),
+});
+
+/** Writes one resolution update (ECMA-363 9.6.1.3.4), working out what the decoder will predict from the mesh so far. */
+function writeUpdate(w: ValueWriter, state: { positions: number[]; faces: number[][] }, u: WriteUpdate, quant: number, normals: boolean) {
+  const C = CLOD_CONTEXT;
+  const current = state.positions.length / 3;
+  // With no positions yet the split index is written plain (context 0, "cZero").
+  w.compressedU32(current === 0 ? 0 : rangeContext(current), u.split);
+  for (const count of [C.newDiffuseColorsCount, C.newSpecularColorsCount, C.newTexCoordsCount]) w.compressedU16(count, 0);
+  const splitFaces = facesUsing(state.faces, u.split);
+  const around = descending(splitFaces.flatMap((f) => state.faces[f]!)).filter((p) => p !== u.split);
+  w.compressedU32(C.numNewFaces, u.newFaces.length);
+  const left = new Set<number>();
+  const right = new Set<number>();
+  const added: number[][] = [];
+  for (const face of u.newFaces) {
+    w.compressedU32(C.shadingId, 0);
+    w.compressedU8(C.orientation, face.orientation === 'left' ? ORIENTATION.left : ORIENTATION.right);
+    const local = around.indexOf(face.third);
+    if (face.local) {
+      if (local < 0) throw new Error('u3dWriter: a local third position must be around the split position');
+      w.compressedU8(C.thirdIndexType, THIRD_INDEX.local);
+      w.compressedU32(C.local3rdPosition, local);
+    } else {
+      w.compressedU8(C.thirdIndexType, THIRD_INDEX.global);
+      w.compressedU32(rangeContext(current), face.third);
+      if (local < 0) around.push(face.third), around.sort((a, b) => b - a);
+    }
+    (face.orientation === 'left' ? left : right).add(face.third);
+    added.push(face.orientation === 'left' ? [u.split, current, face.third] : [current, u.split, face.third]);
+  }
+  const moves = new Set<number>();
+  const stays = new Set<number>();
+  for (const f of splitFaces) {
+    const c = state.faces[f]!;
+    const at = c.indexOf(u.split);
+    const next = c[(at + 1) % 3]!;
+    const after = c[(at + 2) % 3]!;
+    let prediction: number = right.has(next) ? PREDICT.move : right.has(after) ? PREDICT.stay : left.has(next) ? PREDICT.stay : left.has(after) ? PREDICT.move : PREDICT.none;
+    if (prediction === PREDICT.none && c.some((p) => moves.has(p))) prediction = PREDICT.move2;
+    if (prediction === PREDICT.none && c.some((p) => stays.has(p))) prediction = PREDICT.stay2;
+    const move = u.move.includes(f);
+    w.compressedU8(C.stayMove + prediction, move ? MOVE : STAY);
+    for (const p of c) if (p !== u.split) (move ? moves : stays).add(p);
+  }
+  state.faces.push(...added);
+  // Positions of the faces that use the new position, before the moved faces change.
+  const nearNew = descending(
+    state.faces.flatMap((f, i) => (u.move.includes(i) || i >= state.faces.length - added.length ? f : [])),
+  );
+  // The new position is predicted at the split position (at the origin when there was none).
+  const split = current === 0 ? [0, 0, 0] : state.positions.slice(u.split * 3, u.split * 3 + 3);
+  let signs = 0;
+  const magnitudes = u.position.map((v, k) => {
+    const d = (v - split[k]!) / quant;
+    if (Math.round(d) !== d) throw new Error('u3dWriter: update positions must be whole steps from the split position');
+    if (d < 0) signs |= 1 << k;
+    return Math.abs(d);
+  });
+  w.compressedU8(C.positionDiffSigns, signs);
+  magnitudes.forEach((m, k) => w.compressedU32(C.positionDiffMagX + k, m));
+  for (const f of u.move) state.faces[f] = state.faces[f]!.map((p) => (p === u.split ? current : p));
+  state.positions.push(...u.position);
+  if (normals) {
+    // One normal (straight up, no difference) at each position near the new one, used by every face there.
+    for (const p of nearNew) {
+      w.compressedU32(C.numLocalNormals, 1);
+      w.compressedU8(C.normalDiffSigns, 0);
+      for (let k = 0; k < 3; k++) w.compressedU32(C.normalDiffMagX + k, 0);
+      for (let i = 0; i < facesUsing(state.faces, p).length; i++) w.compressedU32(C.normalLocalIndex, 0);
+    }
+  }
 }
 
 /** An axis-aligned box from `min` to `max`: 8 corners, 12 triangles wound outwards. */

@@ -5,6 +5,8 @@
  *   centred at (3, 1); 24 triangles, from (0, 0, 0) to (4, 2, 4).
  * - e2e/fixtures/model3d.pdf: one page with a 3D annotation whose U3D stream is that file, and a
  *   line of text saying so (the picture a viewer without 3D shows).
+ * - test/fixtures/refined-triangle.u3d: a triangle refined by two progressive updates (ECMA-363
+ *   9.6.1.3) into four triangles from (-1, 0, 0) to (2, 2, 0); with normals.
  * - test/fixtures/cube-and-instance.prc: a red unit cube "Cube" (its sides written as triangles,
  *   fans and strips), and "Cube instance", the same part in blue at half opacity, turned a quarter
  *   about z, doubled and moved 5 along x; 24 triangles, from (0, 0, 0) to (5, 2, 2), in metres.
@@ -22,6 +24,24 @@ export function twoBoxesU3d(): Uint8Array {
     meshes: [
       { name: 'Slab', color: [0.8, 0.1, 0.1, 1], ...box([0, 0, 0], [4, 2, 1]) },
       { name: 'Post', color: [0.1, 0.2, 0.9, 1], ...box([2.5, 0.5, 1], [3.5, 1.5, 4]) },
+    ],
+  });
+}
+
+export function refinedTriangleU3d(): Uint8Array {
+  return writeU3d({
+    meshes: [
+      {
+        name: 'Refined',
+        positions: [0, 0, 0, 2, 0, 0, 1, 2, 0],
+        triangles: [0, 1, 2],
+        normals: true,
+        positionInverseQuant: 0.5,
+        updates: [
+          { split: 1, position: [2, 2, 0], newFaces: [{ orientation: 'left', third: 0, local: true }], move: [0] },
+          { split: 0, position: [-1, 1, 0], newFaces: [{ orientation: 'right', third: 2, local: true }, { orientation: 'left', third: 1 }], move: [] },
+        ],
+      },
     ],
   });
 }
@@ -86,6 +106,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   mkdirSync(new URL('./fixtures/', import.meta.url), { recursive: true });
   writeFileSync(new URL('./fixtures/two-boxes.u3d', import.meta.url), u3d);
   writeFileSync(new URL('../../../e2e/fixtures/model3d.pdf', import.meta.url), pdfWith3d(u3d));
+  writeFileSync(new URL('./fixtures/refined-triangle.u3d', import.meta.url), refinedTriangleU3d());
   const prc = cubeAndInstancePrc();
   writeFileSync(new URL('./fixtures/cube-and-instance.prc', import.meta.url), prc);
   writeFileSync(new URL('../../../e2e/fixtures/model3d-prc.pdf', import.meta.url), pdfWith3d(prc, 'PRC', 'a cube and a turned copy', 'Cube and copy'));
