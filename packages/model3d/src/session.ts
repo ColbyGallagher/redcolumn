@@ -46,6 +46,7 @@ import { attrText, flatProperties, groupKey, matchesProperty, propertyGroups, qu
 import { NavigationController } from './navigation.ts';
 import { MeasureController, type MeasureKind, type SnapHit } from './measure.ts';
 import { SectionBoxController } from './sectionBox.ts';
+import { ModelRetirement } from './retire.ts';
 
 const isMeasureTool = (t: ModelTool): t is MeasureKind => t === 'length' || t === 'area' || t === 'angle' || t === 'volume';
 /** How close (CSS px) the pointer has to be to an element's corner, or edge, to snap to it. */
@@ -135,6 +136,8 @@ export class ModelSession implements ModelControls {
   private skyTexture: THREE.CanvasTexture | null = null;
   /** The other revision loaded to compare with, while there is one. */
   private compareId: string | null = null;
+  /** Actions and questions in flight, so a model removed meanwhile is freed only after them. */
+  private readonly work = new ModelRetirement();
   /** The comparison shown, to colour again what a selection's highlight took the colours off. */
   private compared: { diff: RevisionDiff; mine: FragmentsModel; other: FragmentsModel } | null = null;
   /** The mini-map: a camera looking straight down on the models, and the marker it shows the camera with. */
@@ -349,7 +352,7 @@ export class ModelSession implements ModelControls {
 
   run(action: ModelAction): void {
     if (this.disposed) return;
-    void this.apply(action).catch((err: unknown) => console.warn('3D view:', err));
+    void this.work.track(this.apply(action)).catch((err: unknown) => console.warn('3D view:', err));
   }
 
   private async apply(a: ModelAction): Promise<void> {
@@ -536,7 +539,7 @@ export class ModelSession implements ModelControls {
 
   /** Removes a federated model from the view and disposes its GPU/worker resources. */
   private async removeModel(modelId: string): Promise<void> {
-    if (modelId === this.compareId) return;
+    if (modelId === this.compareId || this.work.isRetiring(modelId)) return;
     const model = this.fragments.list.get(modelId);
     if (!model) return;
     if (this.compared?.mine === model) await this.endCompare();
@@ -545,8 +548,7 @@ export class ModelSession implements ModelControls {
     delete this.profileHidden[modelId];
     this.names.delete(modelId);
     this.elementCounts.delete(modelId);
-    model.object.removeFromParent();
-    await this.fragments.core.disposeModel(modelId);
+    this.retireModel(model);
     await this.fragments.core.update(true);
     if (!this.own().length) this.baseCoords = null;
     this.update({
@@ -555,6 +557,17 @@ export class ModelSession implements ModelControls {
       hidden: !!this.hidden && Object.values(this.hidden).some((s) => s.size),
     });
     void this.makeViews().catch(() => {});
+  }
+
+  /** Takes a model out of the view now, and frees it once nothing in flight may still ask the worker about it. */
+  private retireModel(model: FragmentsModel): void {
+    model.object.visible = false;
+    model.object.removeFromParent();
+    void this.work
+      .retire(model.modelId, async (id) => {
+        if (!this.disposed) await this.fragments.core.disposeModel(id);
+      })
+      .catch((err: unknown) => console.warn('3D view:', err));
   }
 
   private scenePoint(e: number, n: number, h: number): THREE.Vector3 {
@@ -705,16 +718,53 @@ export class ModelSession implements ModelControls {
 
   // --- what the 3D panel reads (ModelBrowser) ---
 
-  /** The models opened in the view (not another revision loaded to compare with). */
+  // Each question is tracked while it runs: a model is freed only after the questions that may hold it (retire.ts).
+  tree(): Promise<TreeNode[]> {
+    return this.work.track(this.treeUntracked());
+  }
+
+  classes(): Promise<ClassEntry[]> {
+    return this.work.track(this.classesUntracked());
+  }
+
+  selection(): Promise<SelectionInfo> {
+    return this.work.track(this.selectionUntracked());
+  }
+
+  find(set: SearchSet): Promise<ItemMap> {
+    return this.work.track(this.findUntracked(set));
+  }
+
+  capture(name: string, profileId: string | null): Promise<SavedView> {
+    return this.work.track(this.captureUntracked(name, profileId));
+  }
+
+  selectionPlace(): Promise<[number, number, number] | null> {
+    return this.work.track(this.selectionPlaceUntracked());
+  }
+
+  findAt(easting: number, northing: number): Promise<boolean> {
+    return this.work.track(this.findAtUntracked(easting, northing));
+  }
+
+  compare(ifc: Uint8Array, name: string): Promise<RevisionDiff> {
+    return this.work.track(this.compareUntracked(ifc, name));
+  }
+
+  quantities(groupBy: string, scope: 'all' | 'selection'): Promise<QuantityTable> {
+    return this.work.track(this.quantitiesUntracked(groupBy, scope));
+  }
+
+  /** The models opened in the view (not another revision loaded to compare with, nor one on its way out). */
   private own(): [string, FragmentsModel][] {
-    return [...this.fragments.list].filter(([id]) => id !== this.compareId);
+    return [...this.fragments.list].filter(([id]) => id !== this.compareId && !this.work.isRetiring(id));
   }
 
   models(): ModelInfo[] {
     return this.own().map(([id, model]) => ({ id, name: this.names.get(id) ?? id, visible: model.object.visible, elements: this.elementCounts.get(id) ?? 0 }));
   }
 
-  async tree(): Promise<TreeNode[]> {
+  private async treeUntracked(): Promise<TreeNode[]> {
     const out: TreeNode[] = [];
     for (const [id, model] of this.own()) {
       const root = await model.getSpatialStructure();
@@ -751,7 +801,7 @@ export class ModelSession implements ModelControls {
     return out;
   }
 
-  async classes(): Promise<ClassEntry[]> {
+  private async classesUntracked(): Promise<ClassEntry[]> {
     const by = new Map<string, ItemMap>();
     for (const [id, model] of this.own()) {
       for (const [category, ids] of Object.entries(await this.itemsByCategory(model))) {
@@ -773,7 +823,7 @@ export class ModelSession implements ModelControls {
     return model.getItemsOfCategories(categories.filter((c) => /^\w+$/.test(c)).map((c) => new RegExp(`^${c}$`)));
   }
 
-  async selection(): Promise<SelectionInfo> {
+  private async selectionUntracked(): Promise<SelectionInfo> {
     const sel = this.selected();
     if (!sel) return { count: 0, first: null };
     const count = Object.values(sel).reduce((n, s) => n + s.size, 0);
@@ -789,7 +839,7 @@ export class ModelSession implements ModelControls {
     };
   }
 
-  async find(set: SearchSet): Promise<ItemMap> {
+  private async findUntracked(set: SearchSet): Promise<ItemMap> {
     const out: ItemMap = {};
     if (!searchable(set)) return out;
     for (const [id, model] of this.own()) {
@@ -814,7 +864,7 @@ export class ModelSession implements ModelControls {
     return out;
   }
 
-  async capture(name: string, profileId: string | null): Promise<SavedView> {
+  private async captureUntracked(name: string, profileId: string | null): Promise<SavedView> {
     const controls = this.world.camera.controls;
     const hidden: Record<string, string[]> = {};
     for (const [id, ids] of Object.entries(this.hidden ?? {})) {
@@ -838,7 +888,7 @@ export class ModelSession implements ModelControls {
     };
   }
 
-  async selectionPlace(): Promise<[number, number, number] | null> {
+  private async selectionPlaceUntracked(): Promise<[number, number, number] | null> {
     const sel = this.selected();
     if (!sel || !this.gridToScene) return null;
     const box = await this.boxOf(sel);
@@ -847,7 +897,7 @@ export class ModelSession implements ModelControls {
     return [c.x, c.y, c.z];
   }
 
-  async findAt(easting: number, northing: number): Promise<boolean> {
+  private async findAtUntracked(easting: number, northing: number): Promise<boolean> {
     if (!this.gridToScene || this.disposed) return false;
     const at = this.scenePoint(easting, northing, 0);
     const hit = await this.topHit(at.x, at.z);
@@ -956,7 +1006,7 @@ export class ModelSession implements ModelControls {
 
   // --- review tools: comparing revisions, quantities, the mini-map and walking ---
 
-  async compare(ifc: Uint8Array, name: string): Promise<RevisionDiff> {
+  private async compareUntracked(ifc: Uint8Array, name: string): Promise<RevisionDiff> {
     await this.endCompare();
     const [mine] = this.own();
     if (!mine) throw new Error('There is no model to compare with.');
@@ -1034,8 +1084,7 @@ export class ModelSession implements ModelControls {
     const model = this.fragments.list.get(id);
     if (model) {
       await this.highlighter?.clear('select');
-      model.object.removeFromParent();
-      await this.fragments.core.disposeModel(id);
+      this.retireModel(model);
     }
     for (const [, m] of this.own()) {
       await m.resetColor(undefined);
@@ -1045,7 +1094,7 @@ export class ModelSession implements ModelControls {
     this.update({ comparing: null, profileId: null });
   }
 
-  async quantities(groupBy: string, scope: 'all' | 'selection'): Promise<QuantityTable> {
+  private async quantitiesUntracked(groupBy: string, scope: 'all' | 'selection'): Promise<QuantityTable> {
     const selected = scope === 'selection' ? this.selected() : null;
     const rows = new Map<string, QuantityRow>();
     const names = new Set<string>();
@@ -1550,7 +1599,7 @@ export class ModelSession implements ModelControls {
       // A highlight put back to normal also loses a comparison's colours: they go on again.
       const recolour = () => {
         const c = this.compared;
-        if (c && this.compareId && !this.disposed) void this.showComparison(c.diff, c.mine, c.other).catch(() => {});
+        if (c && this.compareId && !this.disposed) void this.work.track(this.showComparison(c.diff, c.mine, c.other)).catch(() => {});
       };
       h.events.select?.onHighlight.add(count);
       h.events.select?.onClear.add(count);
