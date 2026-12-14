@@ -16,8 +16,9 @@ someone else runs their own copy, their policy applies to it.
 - **The local assistant stays on your computer.** The desktop app can let an AI client you already
   run read the open drawing. That is off until you turn it on, and the redcolumn project never
   sees it.
-- **Live Sessions and Projects use your own OneDrive.** When you share documents with others,
-  they go to Microsoft under your account, not to us.
+- **Live Sessions and Projects use storage you choose.** Your own OneDrive (documents go to
+  Microsoft under your account, not to us), a shared folder, or a relay your team runs itself.
+  The redcolumn project runs no relay.
 
 ## What stays on your device
 
@@ -117,6 +118,20 @@ sign in to Microsoft.
   at any time from your Microsoft account (Privacy → Apps and services).
 
 Microsoft handles these files under its own terms and privacy policies.
+
+## Live Sessions on a relay
+
+A relay (services/relay) is a small server that whoever runs it (your team, not the redcolumn
+project) sets up. A session there is always end-to-end encrypted: the key is the part of the
+invite link after `#`, which the browser never sends to the relay.
+
+- **What the relay stores:** the session's files as ciphertext (documents, markups, chat, the
+  Record), plus file names, attendees' display names (and email, if you gave one), which page each
+  attendee is on and when they were last seen, and a hash of a random key your browser keeps for
+  that relay (so only your browser can change the files it made).
+- **What stays in your browser:** the session key, your relay key and your identity keys.
+- **Removing it:** the host's **End session** deletes the session from the relay; the relay's
+  operator can also delete its data folder.
 
 ## Spreadsheet sync
 

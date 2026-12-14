@@ -419,7 +419,7 @@ export const COVERAGE: Record<string, Coverage> = {
   'window.ribbonTabs': { spec: 'ribbon' },
   'window.rightPanel': 'todo',
   'window.search': 'todo',
-  'window.sessions': 'todo',
+  'window.sessions': { spec: 'sessions-relay' },
   'window.chat': { spec: 'glean-chat' },
   'window.sets': 'todo',
   'window.model3d': { spec: 'model3d' },
