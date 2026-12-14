@@ -16,8 +16,9 @@ someone else runs their own copy, their policy applies to it.
 - **The local assistant stays on your computer.** The desktop app can let an AI client you already
   run read the open drawing. That is off until you turn it on, and the redcolumn project never
   sees it.
-- **Live Sessions and Projects use storage you choose.** Your own OneDrive (documents go to
-  Microsoft under your account, not to us), a shared folder, or a relay your team runs itself.
+- **Live Sessions and Projects use storage you choose.** Your own OneDrive or a SharePoint
+  library (documents go to Microsoft under your account, not to us), Dropbox for Projects
+  (documents go to Dropbox under your account), a shared folder, or a relay your team runs itself.
   The redcolumn project runs no relay.
 
 ## What stays on your device
@@ -162,7 +163,36 @@ to Microsoft.
 - **Link sharing:** a new Project is shared by link so people can join from an invite link. The
   owner can turn the link off or make it view-only in the Projects panel.
 
+A Project can also be kept in a **SharePoint document library** your organization runs. It uses
+the same Microsoft sign-in and permissions; the folder is made in the library folder whose link you
+paste, the browser remembers that link (on this device only) to offer it again, and the
+organization's SharePoint sharing and retention rules apply.
+
 Microsoft handles these files under its own terms and privacy policy.
+
+## Projects (Dropbox)
+
+Projects can be kept in Dropbox, in the browser version, when the site is set up for it. Nothing
+goes to Dropbox until you choose a Dropbox Project and sign in.
+
+- **Where the files go:** a Project is a Dropbox shared folder, `/redcolumn/<name> (redcolumn
+  project)` in the owner's Dropbox, holding the same files as a OneDrive Project. Members invited
+  by the owner have it added to their own Dropbox. Your browser talks to Dropbox directly; nothing
+  passes through us.
+- **Sign-in:** you allow redcolumn in Dropbox's own window. The app is allowed to read and change
+  files in your Dropbox and their sharing, and to read your name and email (so others on the
+  Project see who did what). It uses that only on the Project folders it makes or that you open,
+  and on `/redcolumn`.
+- **Tokens:** the access token (it lasts four hours) and the refresh token are kept in this tab
+  only, so closing the tab signs you out, unless you choose to stay signed in in this browser. They
+  are sent only to Dropbox's API servers, never to us or anyone else. **Sign out of Dropbox**
+  revokes them at Dropbox and deletes them here. You can also withdraw the app's access in
+  Dropbox (Settings › Connected apps).
+- **What other people on the Project see:** as for OneDrive Projects, and Dropbox shows them your
+  Dropbox name and email as a member of the folder.
+- **Removing it:** delete the Project folder in Dropbox.
+
+Dropbox handles these files under its own terms and privacy policy.
 
 ## Optional features that contact other services
 
