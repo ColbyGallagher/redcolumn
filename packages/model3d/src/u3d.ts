@@ -1,11 +1,12 @@
 /**
  * Reads a U3D file (ECMA-363, the 3D format of PDF 1.6 3D annotations) into plain triangle
- * meshes: the node hierarchy with its transforms, each CLOD mesh's base mesh, and the colour of
- * the material each face's shader names. Progressive (level-of-detail) updates beyond the base
- * mesh, point sets, line sets, textures, lights, views and animation are not read; what is left
- * out is listed in `skipped`.
+ * meshes: the node hierarchy with its transforms, each CLOD mesh at its full resolution (the base
+ * mesh, then the progressive updates of u3dClod.ts), and the colour of the material each face's
+ * shader names. Point sets, line sets, textures, lights, views and animation are not read; what
+ * is left out is listed in `skipped`.
  */
 import { BitReader, rangeContext } from './u3dBits.ts';
+import { readResolutionUpdates, type ClodMesh } from './u3dClod.ts';
 import { IDENTITY, multiply, transformPositions, type Matrix4, type MeshPart, type MeshScene, type Rgba, type Skipped } from './mesh.ts';
 
 export const U3D_BLOCK = {
@@ -80,12 +81,7 @@ interface ClodDeclaration {
   shading: ShadingDescription[];
   minResolution: number;
   maxResolution: number;
-}
-
-interface BaseMesh {
-  positions: Float32Array;
-  /** Shading ID then the three position indices, per face. */
-  faces: Uint32Array;
+  positionInverseQuant: number;
 }
 
 interface Material {
@@ -98,7 +94,8 @@ interface U3dFile {
   unitsInMetres: number | null;
   nodes: Map<string, U3dNode>;
   declarations: Map<string, ClodDeclaration>;
-  meshes: Map<string, BaseMesh>;
+  meshes: Map<string, ClodMesh>;
+  /** Positions of progressive updates that could not be read, per mesh. */
   progressivePositions: Map<string, number>;
   shadingModifiers: Map<string, string[][]>;
   shaders: Map<string, string>;
@@ -162,7 +159,9 @@ function readBlock(file: U3dFile, block: U3dBlock): void {
       }
       const minResolution = r.u32();
       const maxResolution = r.u32();
-      file.declarations.set(name, { attributes, shading, minResolution, maxResolution });
+      for (let i = 0; i < 3; i++) r.u32(); // position, normal and texture coordinate quality
+      const positionInverseQuant = r.f32();
+      file.declarations.set(name, { attributes, shading, minResolution, maxResolution, positionInverseQuant });
       return;
     }
     case U3D_BLOCK.clodBaseMesh: {
@@ -176,10 +175,10 @@ function readBlock(file: U3dFile, block: U3dBlock): void {
       const diffuseCount = r.u32();
       const specularCount = r.u32();
       const textureCount = r.u32();
-      const positions = new Float32Array(positionCount * 3);
-      for (let i = 0; i < positions.length; i++) positions[i] = r.f32();
+      const positions: number[] = [];
+      for (let i = 0; i < positionCount * 3; i++) positions.push(r.f32());
       for (let i = 0; i < normalCount * 3 + diffuseCount * 4 + specularCount * 4 + textureCount * 4; i++) r.f32();
-      const faces = new Uint32Array(faceCount * 4);
+      const faces = new Array<number>(faceCount * 4).fill(0);
       for (let f = 0; f < faceCount; f++) {
         const shadingId = r.compressedU32(U3D_CONTEXT.shading);
         const shading = decl.shading[shadingId] ?? { attributes: 0, textureLayers: 0 };
@@ -197,10 +196,25 @@ function readBlock(file: U3dFile, block: U3dBlock): void {
     }
     case U3D_BLOCK.clodProgressive: {
       const name = r.string();
-      r.u32();
+      r.u32(); // chain index
       const start = r.u32();
       const end = r.u32();
-      file.progressivePositions.set(name, (file.progressivePositions.get(name) ?? 0) + Math.max(0, end - start));
+      const decl = file.declarations.get(name);
+      // A mesh whose minimum resolution is zero has no base mesh block: it is all updates.
+      const mesh = file.meshes.get(name) ?? (decl?.minResolution === 0 ? { positions: [], faces: [] } : undefined);
+      const skip = () => {
+        file.progressivePositions.set(name, (file.progressivePositions.get(name) ?? 0) + Math.max(0, end - start));
+      };
+      if (!decl || !mesh || file.progressivePositions.has(name)) return skip();
+      // Refine a copy, so a block that cannot be followed leaves the mesh as it was.
+      const refined: ClodMesh = { positions: [...mesh.positions], faces: [...mesh.faces] };
+      try {
+        readResolutionUpdates(r, refined, { excludeNormals: (decl.attributes & EXCLUDE_NORMALS) !== 0, shading: decl.shading, positionInverseQuant: decl.positionInverseQuant }, start, end);
+        if (r.overrun()) throw new Error('U3D progressive block ends early');
+        file.meshes.set(name, refined);
+      } catch {
+        skip();
+      }
       return;
     }
     case U3D_BLOCK.shadingModifier: {
@@ -316,7 +330,7 @@ export function parseU3d(bytes: Uint8Array): MeshScene {
     }
     const placements = worldMatrices(file.nodes, nodeName);
     placements.forEach((m, i) => {
-      const positions = transformPositions(mesh.positions, m);
+      const positions = transformPositions(Float32Array.from(mesh.positions), m);
       for (const [shadingId, indices] of byShading) {
         parts.push({
           name: placements.length > 1 ? `${nodeName} (${i + 1})` : nodeName,

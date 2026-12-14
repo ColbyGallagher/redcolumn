@@ -14,13 +14,20 @@ import type { Skipped } from '@nb/model3d/pdf3d';
 
 /** What a PDF's 3D content left out, said plainly, or null when everything was drawn. */
 export function skippedText(skipped: readonly Skipped[]): string | null {
-  const parts = skipped.map((s) =>
-    s.kind === 'progressive'
-      ? msg('{count} finer-detail points of the U3D mesh are not shown yet (only its base mesh).', { count: s.count })
-      : s.kind === 'exact'
-        ? msg('{count} PRC bodies have exact surfaces only and are not shown.', { count: s.count })
-        : msg('{count} PRC bodies use compressed tessellation and are not shown.', { count: s.count }),
-  );
+  const parts = skipped.map((s) => {
+    switch (s.kind) {
+      case 'progressive':
+        return msg('{count} finer-detail points of the U3D mesh could not be read and are not shown (only its base mesh).', { count: s.count });
+      case 'exact':
+        return msg('{count} PRC bodies have exact (B-rep) surfaces only, with no triangles, and are not shown.', { count: s.count });
+      case 'compressed':
+        return msg('{count} PRC bodies use highly compressed tessellation, which cannot be read yet, and are not shown.', { count: s.count });
+      case 'wires':
+        return msg('{count} PRC bodies are lines only and are not shown.', { count: s.count });
+      case 'unreadable':
+        return msg('{count} PRC bodies could not be read and are not shown.', { count: s.count });
+    }
+  });
   return parts.length ? parts.join(' ') : null;
 }
 
@@ -28,15 +35,17 @@ export function skippedText(skipped: readonly Skipped[]): string | null {
  * The IFC the viewer loads for `file`: an IFC file as it is; a U3D or PRC file (a PDF's 3D content)
  * read into meshes and written as IFC. `note` says what of it could not be shown.
  */
-export async function modelIfc(file: Pick<StoredFile, 'name'>, bytes: ArrayBuffer): Promise<{ ifc: Uint8Array; note: string | null }> {
-  if (!isMeshFile(file)) return { ifc: new Uint8Array(bytes), note: null };
-  const { format3d, readMeshes, meshSceneToIfc } = await import('@nb/model3d/pdf3d');
-  const format = format3d(new Uint8Array(bytes));
-  if (format === 'PRC') throw new Error(msg('PRC 3D content cannot be shown yet; only U3D can.'));
-  if (!format) throw new Error(msg('It is not a U3D or PRC file.'));
+export async function modelIfc(file: Pick<StoredFile, 'name'>, bytes: ArrayBuffer): Promise<{ ifc: Uint8Array; note: string | null; triangles: number | null }> {
+  if (!isMeshFile(file)) return { ifc: new Uint8Array(bytes), note: null, triangles: null };
+  const { format3d, readMeshes, meshSceneToIfc, triangleCount } = await import('@nb/model3d/pdf3d');
+  if (!format3d(new Uint8Array(bytes))) throw new Error(msg('It is not a U3D or PRC file.'));
   const scene = readMeshes(new Uint8Array(bytes));
   if (!scene.parts.length) throw new Error(skippedText(scene.skipped) ?? msg('It has no surfaces to show.'));
-  return { ifc: new TextEncoder().encode(meshSceneToIfc(scene, file.name.replace(/\.[^.]+$/, ''))), note: skippedText(scene.skipped) };
+  return {
+    ifc: new TextEncoder().encode(meshSceneToIfc(scene, file.name.replace(/\.[^.]+$/, ''))),
+    note: skippedText(scene.skipped),
+    triangles: triangleCount(scene),
+  };
 }
 
 /** Where the viewer's worker and web-ifc's wasm are served (copied there by vite.config.ts). */
@@ -101,8 +110,10 @@ export function openModelView(file: StoredFile, bytes: ArrayBuffer): ModelView {
     // Development and test builds: the session, for debugging and the end-to-end tests.
     if (import.meta.env.DEV || import.meta.env.VITE_E2E === '1') (element as unknown as { session: unknown }).session = session;
     apply();
-    const { ifc, note } = await modelIfc(file, bytes);
+    const { ifc, note, triangles } = await modelIfc(file, bytes);
     if (disposed) return;
+    // How many triangles a U3D or PRC file gave, for the end-to-end tests.
+    if (triangles !== null) element.dataset.triangles = String(triangles);
     const fragments = await session.loadIfc(ifc, file.id, {
       fragments: cached,
       name: file.name,

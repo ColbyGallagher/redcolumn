@@ -105,7 +105,107 @@ test('more positions than a range context holds (16 383 or more) are written pla
   assert.deepEqual(sceneBounds(scene), { min: [0, 0, 0], max: [128, 128, 0] });
 });
 
-test('positions added by progressive updates are reported as skipped', () => {
+/** Each triangle of a scene part as its corner positions, so tests compare geometry, not numbering. */
+const triangles = (positions: Float32Array, indices: Uint32Array) => {
+  const out: number[][][] = [];
+  for (let t = 0; t < indices.length; t += 3) out.push([0, 1, 2].map((k) => [0, 1, 2].map((a) => positions[indices[t + k]! * 3 + a]!)));
+  return out;
+};
+
+// A triangle refined twice: position 1 splits off (2, 2, 0) and the first face moves to it, then
+// position 0 splits off (-1, 1, 0) with two new faces. Faces, by position: (0, 3, 2), (1, 3, 0),
+// (4, 0, 2), (0, 4, 1).
+const P = [
+  [0, 0, 0],
+  [2, 0, 0],
+  [1, 2, 0],
+  [2, 2, 0],
+  [-1, 1, 0],
+];
+const refinedTriangle = (extra: { normals?: boolean; updatesPerBlock?: number; uncompressed?: boolean } = {}) =>
+  writeU3d({
+    uncompressed: extra.uncompressed,
+    meshes: [
+      {
+        name: 'Refined',
+        positions: P.slice(0, 3).flat(),
+        triangles: [0, 1, 2],
+        normals: extra.normals,
+        positionInverseQuant: 0.5,
+        updatesPerBlock: extra.updatesPerBlock,
+        updates: [
+          { split: 1, position: [2, 2, 0], newFaces: [{ orientation: 'left', third: 0, local: true }], move: [0] },
+          { split: 0, position: [-1, 1, 0], newFaces: [{ orientation: 'right', third: 2, local: true }, { orientation: 'left', third: 1 }], move: [] },
+        ],
+      },
+    ],
+  });
+
+test('progressive updates split positions, add faces and move faces, to the full-resolution mesh', () => {
+  for (const extra of [{}, { normals: true }, { updatesPerBlock: 1 }, { normals: true, uncompressed: true }]) {
+    const scene = parseU3d(refinedTriangle(extra));
+    assert.deepEqual(scene.skipped, [], JSON.stringify(extra));
+    assert.equal(triangleCount(scene), 4);
+    const part = scene.parts[0]!;
+    assert.equal(part.positions.length / 3, 5);
+    assert.deepEqual(triangles(part.positions, part.indices), [
+      [P[0], P[3], P[2]],
+      [P[1], P[3], P[0]],
+      [P[4], P[0], P[2]],
+      [P[0], P[4], P[1]],
+    ]);
+    assert.deepEqual(sceneBounds(scene), { min: [-1, 0, 0], max: [2, 2, 0] });
+  }
+});
+
+test('a mesh made only of updates (minimum resolution 0, no base mesh block) is built from nothing', () => {
+  // Position 0 is split from nothing (the origin), then 0 again, then 1 with a face (1, 2, 0).
+  const scene = parseU3d(
+    writeU3d({
+      meshes: [
+        {
+          name: 'FromNothing',
+          positions: [],
+          triangles: [],
+          updates: [
+            { split: 0, position: [1, 0, 0], newFaces: [], move: [] },
+            { split: 0, position: [0, 1, 0], newFaces: [], move: [] },
+            { split: 1, position: [0, 0, 1], newFaces: [{ orientation: 'left', third: 0 }], move: [] },
+          ],
+        },
+      ],
+    }),
+  );
+  assert.deepEqual(scene.skipped, []);
+  const part = scene.parts[0]!;
+  assert.deepEqual(triangles(part.positions, part.indices), [[[0, 1, 0], [0, 0, 1], [1, 0, 0]]]);
+});
+
+test('a long run of updates (a strip of 60 triangles) keeps the adaptive contexts in step', () => {
+  // Zigzag: position k is at (floor(k / 2), k % 2, 0); each update splits the last position and adds
+  // the triangle (k - 1, k, k - 2).
+  const at = (k: number): [number, number, number] => [Math.floor(k / 2), k % 2, 0];
+  const updates = Array.from({ length: 59 }, (_, i) => {
+    const k = i + 3;
+    return { split: k - 1, position: at(k), newFaces: [{ orientation: 'left' as const, third: k - 2, local: true }], move: [] };
+  });
+  const scene = parseU3d(writeU3d({ meshes: [{ name: 'Strip', positions: [0, 1, 2].flatMap(at), triangles: [0, 1, 2], updates, normals: true }] }));
+  assert.equal(triangleCount(scene), 60);
+  const part = scene.parts[0]!;
+  const expected = [[at(0), at(1), at(2)], ...updates.map((_, i) => [at(i + 2), at(i + 3), at(i + 1)])];
+  assert.deepEqual(triangles(part.positions, part.indices), expected);
+  assert.deepEqual(sceneBounds(scene), { min: [0, 0, 0], max: [30, 1, 0] });
+});
+
+test('the committed progressive fixture reads to its full resolution', () => {
+  const scene = parseU3d(new Uint8Array(readFileSync(new URL('../test/fixtures/refined-triangle.u3d', import.meta.url))));
+  // make-3d-fixtures.ts: the refined triangle above, with normals.
+  assert.equal(triangleCount(scene), 4);
+  assert.deepEqual(scene.skipped, []);
+  assert.deepEqual(sceneBounds(scene), { min: [-1, 0, 0], max: [2, 2, 0] });
+});
+
+test('progressive updates that cannot be read are reported as skipped, and the base mesh drawn', () => {
   const scene = parseU3d(writeU3d({ meshes: [{ name: 'Box', progressive: 40, ...box([0, 0, 0], [1, 1, 1]) }] }));
   assert.equal(triangleCount(scene), 12);
   assert.deepEqual(scene.skipped, [{ kind: 'progressive', count: 40 }]);

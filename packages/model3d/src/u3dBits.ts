@@ -252,6 +252,14 @@ export class BitReader {
     return this.compressed(context, () => this.u8());
   }
 
+  /**
+   * Whether reading went past the end of the data. The decoder looks 16 bits ahead, so up to that
+   * many bits past the end are normal at the end of a block.
+   */
+  overrun(): boolean {
+    return this.pos > this.data.length * 8 + 16;
+  }
+
   /** The byte offset just past what has been read, for data that follows uncompressed values only. */
   byteOffset(): number {
     return Math.ceil(this.pos / 8);
