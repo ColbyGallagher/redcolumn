@@ -1,6 +1,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isRateColumn, subtotalText, sumByUnit, unitOf } from './subtotals.ts';
+import { isRateColumn, subtotalsOf, subtotalText, sumByUnit, unitOf } from './subtotals.ts';
+
+test('a group heading subtotals quantities and costs, not rates or text', () => {
+  const columns = [
+    { key: 'subject', label: 'Subject' },
+    { key: 'measurement', label: 'Measurement' },
+    { key: 'custom:rate', label: 'Unit Cost', custom: { type: 'number', decimals: 2 } },
+    { key: 'custom:cost', label: 'Cost', custom: { type: 'formula', decimals: 2 } },
+  ];
+  const row = (measure: string, n: number, rate: number, cost: number) => ({
+    cells: { subject: { text: 'Floor', num: null }, measurement: { text: measure, num: n }, 'custom:rate': { text: rate.toFixed(2), num: rate }, 'custom:cost': { text: cost.toFixed(2), num: cost } },
+  });
+  // 100 sf at 2.50 = 250.00; 50.5 sf at 3.00 = 151.50.
+  const totals = subtotalsOf([row('100.0 sf', 100, 2.5, 250), row('50.5 sf', 50.5, 3, 151.5)], columns, (n, d) => n.toFixed(d ?? 0));
+  assert.deepEqual(totals, { measurement: '150.5 sf', 'custom:cost': '401.50' });
+});
 
 test('rates and factors are not summed; quantities and costs are', () => {
   for (const rate of ['Unit Cost', 'Rate', 'Cost per SF', 'Waste %', 'Waste Factor', 'Unit Price', '$/sf']) assert.equal(isRateColumn(rate), true, rate);

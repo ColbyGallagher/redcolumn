@@ -2584,6 +2584,10 @@ msgid "copied {copied, plural, one {# markup} other {# markups}} to the new {cou
 msgstr "{copied, plural, one {# Markierung} other {# Markierungen}} in die neue {count, plural, one {Revision} other {Revisionen}} kopiert"
 
 #: apps/web/src/App.tsx
+msgid "copy"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "erased"
 msgstr "gelöscht"
 
@@ -2770,6 +2774,10 @@ msgstr "{name} konnte nicht gespeichert werden."
 #: apps/web/src/App.tsx
 msgid "{name} has no markups for this document{value}."
 msgstr "{name} hat keine Markierungen für dieses Dokument{value}."
+
+#: apps/web/src/App.tsx
+msgid "{name} is a drawing you have open. Saving this export there replaces the drawing and its markups with the export. Replace it?"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "{name} is no longer in the library"
@@ -4984,7 +4992,7 @@ msgstr "Dieser Browser würde Meine Baugruppen nicht behalten (privates Fenster 
 msgid "This document is read-only; assemblies can be viewed and exported but not changed."
 msgstr "Dieses Dokument ist schreibgeschützt; Baugruppen können angezeigt und exportiert, aber nicht geändert werden."
 
-#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/takeoff/reports.ts
+#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/takeoff/reports.ts
 msgid "Unit"
 msgstr "Einheit"
 
@@ -16326,6 +16334,10 @@ msgstr ""
 
 #: apps/web/src/components/QuantityLinkDialog.tsx
 msgid "none chosen"
+msgstr ""
+
+#: apps/web/src/components/QuantityLinkDialog.tsx
+msgid "{name} (custom column)"
 msgstr ""
 
 #: apps/web/src/components/QuantityLinkDialog.tsx
