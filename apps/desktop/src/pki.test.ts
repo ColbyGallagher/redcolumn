@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { isIP, type AddressInfo } from 'node:net';
 import { test } from 'node:test';
-import { isBlockedAddress, nodeTransport, pkiRequest, safeLookup, type Answer, type Transport } from './pki.ts';
+import { DEFAULT_NETWORK, isBlockedAddress, isInternalHost, nodeTransport, parsePkiNetwork, pkiRequest, proxyConfig, routedTransport, safeLookup, type Answer, type Transport } from './pki.ts';
 
 async function* chunks(...parts: (string | Uint8Array)[]) {
   for (const p of parts) yield typeof p === 'string' ? new TextEncoder().encode(p) : p;
@@ -169,4 +169,126 @@ test('the real transport posts, follows a redirect as GET and reads the answer (
   } finally {
     server.close();
   }
+});
+
+// --- Company networks (Preferences › Signature) ---------------------------------------------------
+
+test('a company server the person listed may be on a private address, never on this computer or link-local', () => {
+  for (const ip of ['10.1.2.3', '172.16.0.1', '192.168.0.1', '100.64.0.1', 'fd12:3456::1', '::ffff:a00:1']) {
+    assert.equal(isBlockedAddress(ip, true), false, ip);
+  }
+  for (const ip of ['127.0.0.1', '169.254.169.254', '0.0.0.0', '::1', 'fe80::1', '224.0.0.1', '::ffff:7f00:1']) {
+    assert.equal(isBlockedAddress(ip, true), true, ip);
+  }
+});
+
+test('isInternalHost: exact names, and *.domain for its subdomains only', () => {
+  const list = ['tsa.corp.example', '*.pki.example', '10.0.0.5'];
+  assert.equal(isInternalHost('TSA.corp.example', list), true);
+  assert.equal(isInternalHost('tsa.corp.example.', list), true);
+  assert.equal(isInternalHost('ocsp.pki.example', list), true);
+  assert.equal(isInternalHost('a.b.pki.example', list), true);
+  assert.equal(isInternalHost('pki.example', list), false);
+  assert.equal(isInternalHost('evilpki.example', list), false);
+  assert.equal(isInternalHost('corp.example', list), false);
+  assert.equal(isInternalHost('10.0.0.5', list), true);
+  assert.equal(isInternalHost('10.0.0.6', list), false);
+});
+
+test('parsePkiNetwork keeps valid settings, drops what the mode does not use, and explains the rest', () => {
+  assert.deepEqual(parsePkiNetwork({ proxy: 'system', server: 'ignored:1', pac: '', internal: [' TSA.Corp.Example ', '', 'tsa.corp.example', '*.pki.example', '10.0.0.5'] }), {
+    proxy: 'system',
+    server: '',
+    pac: '',
+    internal: ['tsa.corp.example', '*.pki.example', '10.0.0.5'],
+  });
+  assert.deepEqual(parsePkiNetwork({ proxy: 'fixed', server: ' proxy.corp.example:8080 ' }), { proxy: 'fixed', server: 'proxy.corp.example:8080', pac: '', internal: [] });
+  assert.equal(parsePkiNetwork({ proxy: 'fixed', server: 'socks5://[fd00::2]:1080' }).server, 'socks5://[fd00::2]:1080');
+  assert.equal(parsePkiNetwork({ proxy: 'pac', pac: 'http://wpad.corp.example/wpad.dat' }).pac, 'http://wpad.corp.example/wpad.dat');
+  assert.throws(() => parsePkiNetwork({ proxy: 'other' }), /Choose how/);
+  assert.throws(() => parsePkiNetwork(null), /Choose how/);
+  // Proxy rules are one server: no lists, bypass rules or anything Chromium would read as more.
+  for (const server of ['', 'proxy.corp.example:8080;direct://', 'http=a:1', 'proxy corp:80', 'ftp://proxy:21', 'proxy:123456']) {
+    assert.throws(() => parsePkiNetwork({ proxy: 'fixed', server }), /proxy server/, server);
+  }
+  for (const pac of ['', 'file:///etc/wpad.dat', 'javascript:alert(1)', 'http://user:pw@wpad/x']) {
+    assert.throws(() => parsePkiNetwork({ proxy: 'pac', pac }), /configuration script/, pac);
+  }
+  for (const host of ['localhost', 'a.localhost', 'http://tsa.corp.example', 'tsa.corp.example/path', '*', '*.']) {
+    assert.throws(() => parsePkiNetwork({ proxy: 'system', internal: [host] }), /not a server name/, host);
+  }
+  for (const host of ['127.0.0.1', '169.254.169.254', '::1']) {
+    assert.throws(() => parsePkiNetwork({ proxy: 'system', internal: [host] }), /on this computer/, host);
+  }
+  assert.throws(() => parsePkiNetwork({ proxy: 'system', internal: Array.from({ length: 51 }, (_, k) => `h${k}.example`) }), /at most 50/);
+});
+
+test('proxyConfig turns the settings into Electron’s', () => {
+  assert.deepEqual(proxyConfig(DEFAULT_NETWORK), { mode: 'system' });
+  assert.deepEqual(proxyConfig({ ...DEFAULT_NETWORK, proxy: 'direct' }), { mode: 'direct' });
+  assert.deepEqual(proxyConfig({ ...DEFAULT_NETWORK, proxy: 'fixed', server: 'proxy:8080' }), { mode: 'fixed_servers', proxyRules: 'proxy:8080' });
+  assert.deepEqual(proxyConfig({ ...DEFAULT_NETWORK, proxy: 'pac', pac: 'http://wpad/wpad.dat' }), { mode: 'pac_script', pacScript: 'http://wpad/wpad.dat' });
+});
+
+/** routedTransport with a fake proxy resolver, DNS and transports; records which way each request went. */
+function routed(proxyFor: (url: string) => string, dns: Record<string, string[]>, internal: string[] = []) {
+  const ways: string[] = [];
+  // The list in force: what pkiRequest and the transport are both given, as main.ts does.
+  let current = internal;
+  const answer = (): Answer => ({ status: 200, location: null, length: null, body: chunks('ok'), cancel: () => {} });
+  const transport = routedTransport({
+    internal: () => current,
+    resolveProxy: async (url) => proxyFor(url),
+    resolve: async (host) => {
+      if (!dns[host]) throw Object.assign(new Error('not found'), { code: 'ENOTFOUND' });
+      return dns[host]!.map((address) => ({ address, family: address.includes(':') ? 6 : 4 }));
+    },
+    // The direct way connects through the lookup it is given, as nodeTransport does (not for a literal address).
+    direct: (lookup) => async (url) => {
+      const address = isIP(url.hostname) ? url.hostname : await new Promise<string>((resolve, reject) => lookup(url.hostname, {}, (err, a) => (err ? reject(err) : resolve(a as string))));
+      ways.push(`direct ${url.hostname} ${address}`);
+      return answer();
+    },
+    proxied: async (url) => {
+      ways.push(`proxy ${url.hostname}`);
+      return answer();
+    },
+  });
+  const fetch = (url: string, list: string[] = internal) => {
+    current = list;
+    return pkiRequest(url, undefined, undefined, transport, list);
+  };
+  return { ways, fetch };
+}
+
+test('requests go through the proxy the system names, and directly (with the checked lookup) where it names none', async () => {
+  const { ways, fetch } = routed((url) => (url.includes('public') ? 'PROXY proxy.corp.example:8080; DIRECT' : 'DIRECT'), { 'tsa.public.example': ['203.0.113.7'], 'ocsp.example': ['198.51.100.9'] });
+  await fetch('http://tsa.public.example/');
+  await fetch('http://ocsp.example/');
+  assert.deepEqual(ways, ['proxy tsa.public.example', 'direct ocsp.example 198.51.100.9']);
+});
+
+test('through a proxy, a name this computer resolves to a local address is refused unless listed; one it cannot resolve is left to the proxy', async () => {
+  const dns = { 'intranet.example': ['10.0.0.8'], 'meta.example': ['169.254.169.254'] };
+  const { ways, fetch } = routed(() => 'PROXY proxy:3128', dns);
+  await assert.rejects(fetch('http://intranet.example/'), /on this computer or the local network/);
+  await assert.rejects(fetch('http://meta.example/', ['meta.example']), /on this computer or the local network/);
+  await fetch('http://intranet.example/', ['intranet.example']);
+  await fetch('http://only-the-proxy-knows.example/');
+  assert.deepEqual(ways, ['proxy intranet.example', 'proxy only-the-proxy-knows.example']);
+});
+
+test('directly, a listed company server may resolve to a private address; others may not', async () => {
+  const { ways, fetch } = routed(() => 'DIRECT', { 'tsa.corp.example': ['10.0.0.8'], 'ocsp.corp.example': ['10.0.0.9'] }, ['tsa.corp.example']);
+  await fetch('http://tsa.corp.example/');
+  await assert.rejects(fetch('http://ocsp.corp.example/'), /on this computer or the local network/);
+  assert.deepEqual(ways, ['direct tsa.corp.example 10.0.0.8']);
+});
+
+test('a literal private address is allowed only when it is listed itself', async () => {
+  const { ways, fetch } = routed(() => 'DIRECT', {}, ['10.0.0.5']);
+  await assert.rejects(fetch('http://10.0.0.6/'), /not allowed/);
+  await assert.rejects(fetch('http://127.0.0.1/', ['127.0.0.1']), /not allowed/);
+  await fetch('http://10.0.0.5/');
+  assert.deepEqual(ways, ['direct 10.0.0.5 10.0.0.5']);
 });

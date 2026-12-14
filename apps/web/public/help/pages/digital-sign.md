@@ -12,9 +12,19 @@
    - **Certify: also allow markups**.
 5. Choose **Where** the signature goes: **Draw the signature's box on the page**, or **Invisible** (listed in the Signatures panel only). If you started from an empty signature field, it goes there.
    Choose its **Appearance**: **Name and date only**, or one of your [saved signatures](#signatures).
-6. Optional: tick **Trusted time stamp from** so the signing time is vouched for by a time stamp server. Time stamps need the desktop app: browsers cannot reach time stamp servers, so in the browser the option is greyed out. The desktop app reaches public servers only: a time stamp or revocation server on your company's own network, or one reachable only through a proxy, cannot be used yet.
+6. Optional: tick **Trusted time stamp from** so the signing time is vouched for by a time stamp server. Time stamps need the desktop app: browsers cannot reach most time stamp servers (they do not allow browsers, and many are not on https), so in the browser the option is greyed out. A web version set up with time stamp servers that do allow browsers offers those only.
+   The desktop app goes through your system's proxy settings (including an automatic configuration script), like your web browser. To use another proxy, or a time stamp or revocation server on your company's own network, see **Proxy and company servers** below.
 7. Optional (desktop app only, with a trusted time stamp): tick **Add long-term validation (LTV)** to keep the certificate chain and the certificate authority's "not revoked" answer in the PDF. The signature can then be checked years later, after the certificate expires or the authority's servers are gone. It is added after the signature, which stays valid. The authority's answer must be issued after the time stamp, so it shows the certificate was not revoked when the document was signed. If such an answer cannot be had (offline, a certificate authority with no revocation service, or one that only gives out older answers), the file is signed without it and you are told why.
 8. Click **Next: draw the box** (or **Sign**), and draw the box if asked. Then save the signed file.
+
+## Proxy and company servers (desktop app)
+
+The desktop app reaches time stamp servers and certificate authorities the way your system says: through its proxy settings or automatic proxy configuration script, or directly. To change that, open {{File > Preferences…}} › **Tools** › **Signature**, and under **Time stamp and revocation servers**:
+
+- **Connect**: **Using the system’s proxy settings** (the usual choice), **Directly, without a proxy**, **Through this proxy server** (type it as name:port, for example proxy.example.com:8080), or **With this proxy configuration script (PAC)** (type its address).
+- **Servers on your company’s network**: the names of your company's own time stamp or revocation servers, one per line (`*.example.com` for all of a domain's servers). Servers on a private network are reached only when they are listed here, because the address of a revocation server comes from inside the PDF being checked. Servers on this computer itself are never reached.
+
+Click **Apply**. A proxy that asks for a user name and password is used only if your system signs in to it for you (as most company proxies on Windows do).
 
 ## Check signatures on a PDF
 

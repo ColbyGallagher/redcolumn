@@ -144,7 +144,7 @@ import { SlipSheetDialog, type SlipSheetSpec } from './components/SlipSheetDialo
 import { RevisionsDialog } from './components/RevisionsDialog';
 import { SetsPanel } from './components/SetsPanel';
 import { SecurityDialog } from './components/SecurityDialog';
-import { DigitalIdsDialog, DigitalSignaturesSection, SignDialog, type SignChoice } from './components/DigitalSignatures';
+import { browserTsas, DigitalIdsDialog, DigitalSignaturesSection, SignDialog, type SignChoice } from './components/DigitalSignatures';
 import { digitalIds, type DigitalIdRecord } from './documents/digitalIds';
 import type { SignatureCheck } from './documents/pdfSign';
 import { FormsPanel, type NewFieldType } from './components/FormsPanel';
@@ -763,10 +763,16 @@ function visibleView(viewer: TileViewer, canvas: HTMLCanvasElement | null): View
  * Certificate services (time stamp servers, OCSP responders, revocation lists), which the desktop
  * app reaches from its main process (apps/desktop/src/pki.ts). A browser cannot: the page's
  * security policy only allows its own site and Microsoft. The step then fails with that reason
- * and signing or validating carries on without it.
+ * and signing or validating carries on without it. The one exception: time stamp servers the
+ * browser build lists (VITE_TSA_URLS), which allow browsers (documents/browserTsa.ts).
  */
 async function pkiFetch(url: string, body?: Uint8Array, type?: string): Promise<Uint8Array> {
   const viaDesktop = desktop()?.pkiFetch;
+  if (!viaDesktop && body && type === 'application/timestamp-query' && browserTsas().length) {
+    requireOnline(msg('Time stamps and revocation checks'));
+    const { browserTimestampFetch } = await import('./documents/browserTsa');
+    return browserTimestampFetch(url, body, browserTsas());
+  }
   if (!viaDesktop) throw new Error(msg('Time stamps and revocation checks need the desktop app'));
   requireOnline(msg('Time stamps and revocation checks'));
   return viaDesktop(url, body, type);

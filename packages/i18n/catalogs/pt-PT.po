@@ -229,7 +229,7 @@ msgstr "Uma cópia de arquivo (PDF/A)"
 msgid "Angle in degrees, clockwise, or a grade such as 2% or 1:50 (negative falls to the right). Drag the round handle above a selected markup to turn it freely."
 msgstr "Ângulo em graus, no sentido horário, ou uma inclinação como 2% ou 1:50 (o valor negativo desce para a direita). Arraste o manípulo redondo por cima de uma marcação selecionada para a rodar livremente."
 
-#: apps/web/src/App.tsx apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/sessions/SessionDialogs.tsx
+#: apps/web/src/App.tsx apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/CertServicesPrefs.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/sessions/SessionDialogs.tsx
 msgid "Apply"
 msgstr "Aplicar"
 
@@ -5866,6 +5866,62 @@ msgstr "Este navegador não tem acesso à câmara."
 msgid "● Take Photo"
 msgstr "● Tirar foto"
 
+#: apps/web/src/components/CertServicesPrefs.tsx
+msgid "Configuration script"
+msgstr ""
+
+#: apps/web/src/components/CertServicesPrefs.tsx apps/web/src/components/Ribbon.tsx apps/web/src/connect/ServersPrefs.tsx
+msgid "Connect"
+msgstr "Ligar"
+
+#: apps/web/src/components/CertServicesPrefs.tsx
+msgid "Directly, without a proxy"
+msgstr ""
+
+#: apps/web/src/components/CertServicesPrefs.tsx
+msgid "In the browser, time stamps come only from {servers}. Use the desktop app for other time stamp servers, a proxy or your company’s network."
+msgstr ""
+
+#: apps/web/src/components/CertServicesPrefs.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx
+msgid "Loading…"
+msgstr "A carregar…"
+
+#: apps/web/src/components/CertServicesPrefs.tsx
+msgid "One server name per line (*.example.com for all its servers). Only these may be on your company’s private network; any other server must be on the internet. A proxy that asks for a password is used only if the system signs in to it."
+msgstr ""
+
+#: apps/web/src/components/CertServicesPrefs.tsx
+msgid "Proxy server"
+msgstr ""
+
+#: apps/web/src/components/CertServicesPrefs.tsx
+msgid "Saved."
+msgstr ""
+
+#: apps/web/src/components/CertServicesPrefs.tsx
+msgid "Servers on your company’s network"
+msgstr ""
+
+#: apps/web/src/components/CertServicesPrefs.tsx
+msgid "Through this proxy server"
+msgstr ""
+
+#: apps/web/src/components/CertServicesPrefs.tsx
+msgid "Time stamp and revocation servers"
+msgstr ""
+
+#: apps/web/src/components/CertServicesPrefs.tsx
+msgid "Trusted time stamps and revocation checks need the desktop app: browsers cannot reach time stamp servers or certificate authorities."
+msgstr ""
+
+#: apps/web/src/components/CertServicesPrefs.tsx
+msgid "Using the system’s proxy settings"
+msgstr ""
+
+#: apps/web/src/components/CertServicesPrefs.tsx
+msgid "With this proxy configuration script (PAC)"
+msgstr ""
+
 #: apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/SpellCheckDialog.tsx
 msgid "Change"
 msgstr "Alterar"
@@ -6626,10 +6682,6 @@ msgstr "Alinhar"
 msgid "Lines that moved less than this are not a change"
 msgstr "As linhas que se moveram menos do que isto não são uma alteração"
 
-#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx
-msgid "Loading…"
-msgstr "A carregar…"
-
 #: apps/web/src/components/CompareDialog.tsx
 msgid "Make Sets in the Sets panel first"
 msgstr "Crie primeiro conjuntos no painel Conjuntos"
@@ -7386,6 +7438,10 @@ msgstr "Importar"
 msgid "Import .p12 / .pfx…"
 msgstr "Importar .p12 / .pfx…"
 
+#: apps/web/src/components/DigitalSignatures.tsx apps/web/src/documents/browserTsa.ts
+msgid "In the browser, time stamps come only from {servers}. Use the desktop app for other time stamp servers."
+msgstr ""
+
 #: apps/web/src/components/DigitalSignatures.tsx
 msgid "In {value} · "
 msgstr ""
@@ -7570,7 +7626,7 @@ msgstr "Confiar neste signatário"
 msgid "Trust {at}"
 msgstr "Confiar em {at}"
 
-#: apps/web/src/components/DigitalSignatures.tsx
+#: apps/web/src/components/DigitalSignatures.tsx apps/web/src/documents/browserTsa.ts
 msgid "Trusted time stamps need the desktop app: browsers cannot reach time stamp servers."
 msgstr "Os carimbos de data/hora fidedignos precisam da aplicação de ambiente de trabalho: os navegadores não conseguem aceder aos servidores de carimbo de data/hora."
 
@@ -16044,10 +16100,6 @@ msgstr "Combinar e comparar"
 msgid "Combine PDFs"
 msgstr "Combinar PDF"
 
-#: apps/web/src/components/Ribbon.tsx apps/web/src/connect/ServersPrefs.tsx
-msgid "Connect"
-msgstr "Ligar"
-
 #: apps/web/src/components/Ribbon.tsx
 msgid "Cover Page"
 msgstr "Capa"
@@ -22373,6 +22425,22 @@ msgstr "O início de sessão não foi concluído."
 #: apps/web/src/desktop/mainStrings.ts
 msgid "You can close this window and return to redcolumn."
 msgstr "Pode fechar esta janela e regressar ao redcolumn."
+
+#: apps/web/src/documents/browserTsa.ts
+msgid "That time stamp server address is not valid"
+msgstr ""
+
+#: apps/web/src/documents/browserTsa.ts
+msgid "{host} answered {status}"
+msgstr ""
+
+#: apps/web/src/documents/browserTsa.ts
+msgid "{host} cannot be reached from the browser: it may not allow browsers (CORS), or the network is down. The desktop app can reach it."
+msgstr ""
+
+#: apps/web/src/documents/browserTsa.ts
+msgid "{host} sent too much"
+msgstr ""
 
 #: apps/web/src/documents/digitalIds.ts
 msgid "The Digital ID has no certificate for its key"

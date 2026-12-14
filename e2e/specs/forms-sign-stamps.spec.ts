@@ -247,6 +247,35 @@ test.describe('signatures', () => {
     await expect(ids.locator('.print-error')).toHaveCount(0);
   });
 
+  // The desktop app reaches certificate services through a proxy and company servers set here
+  // (apps/desktop/src/pki.ts); a browser says what it can reach instead.
+  test('Preferences › Signature: proxy and company servers for time stamps and revocation checks', async ({ app }) => {
+    await app.cmd('file.preferences');
+    await app.page.getByRole('tab', { name: 'Tools' }).click();
+    await app.page.getByRole('tab', { name: 'Signature' }).click();
+    if (app.kind === 'web') {
+      await expect(app.page.getByText(/^Trusted time stamps and revocation checks need the desktop app/)).toBeVisible();
+      await expect(app.page.getByLabel('Proxy server')).toHaveCount(0);
+      return;
+    }
+    const box = app.page.locator('fieldset.cert-services');
+    await box.getByLabel('Connect').selectOption({ label: 'Through this proxy server' });
+    await box.getByLabel('Proxy server').fill('not a proxy');
+    await box.getByRole('button', { name: 'Apply' }).click();
+    await expect(box.locator('.print-error')).toContainText('Type the proxy server as name:port');
+    await box.getByLabel('Proxy server').fill('proxy.example.test:8080');
+    await box.getByLabel('Servers on your company’s network').fill('tsa.corp.example.test\n*.pki.example.test');
+    await box.getByRole('button', { name: 'Apply' }).click();
+    await expect(box.getByRole('status')).toHaveText('Saved.');
+    const kept = await app.page.evaluate(() => (window as unknown as { redcolumn: { pkiNetwork(): Promise<unknown> } }).redcolumn.pkiNetwork());
+    expect(kept).toEqual({ proxy: 'fixed', server: 'proxy.example.test:8080', pac: '', internal: ['tsa.corp.example.test', '*.pki.example.test'] });
+    // Back to the system's settings, as every other test expects.
+    await box.getByLabel('Connect').selectOption({ label: 'Using the system’s proxy settings' });
+    await box.getByLabel('Servers on your company’s network').fill('');
+    await box.getByRole('button', { name: 'Apply' }).click();
+    await expect(box.getByRole('status')).toHaveText('Saved.');
+  });
+
   test.afterEach(async ({ app }) => {
     expect(app.errors).toEqual([]);
   });

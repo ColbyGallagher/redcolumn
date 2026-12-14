@@ -10,6 +10,25 @@ export interface CspOptions {
   microsoft: boolean;
   /** Configured redcolumn review server origins (desktop app). */
   servers?: readonly string[];
+  /**
+   * Time stamp servers the browser build may reach itself (VITE_TSA_URLS): https only, and only
+   * useful for one that allows browsers (CORS). The desktop app reaches them from its main process.
+   */
+  timestampServers?: readonly string[];
+}
+
+/** The https origins of the configured time stamp servers, for `connect-src`. */
+export function timestampConnectSources(urls?: readonly string[]): string[] {
+  const out = new Set<string>();
+  for (const raw of urls ?? []) {
+    try {
+      const url = new URL(raw.trim());
+      if (url.protocol === 'https:' && !url.username && !url.password) out.add(url.origin);
+    } catch {
+      // Not an address: left out.
+    }
+  }
+  return [...out];
 }
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -71,7 +90,7 @@ function join(directives: [string, string[]][]): string {
 }
 
 /** The policy for the app itself (index.html). */
-export function appCsp({ microsoft, servers }: CspOptions): string {
+export function appCsp({ microsoft, servers, timestampServers }: CspOptions): string {
   const serverSources = serverConnectSources(servers);
   return join([
     ['default-src', ["'self'"]],
@@ -79,7 +98,7 @@ export function appCsp({ microsoft, servers }: CspOptions): string {
     ['script-src', ["'self'", "'wasm-unsafe-eval'"]],
     // Tesseract starts its worker from a blob: URL it makes itself.
     ['worker-src', ["'self'", 'blob:']],
-    ['connect-src', ["'self'", ...LIBRARY_CONNECT, ...(microsoft ? MICROSOFT_CONNECT : []), ...serverSources]],
+    ['connect-src', ["'self'", ...LIBRARY_CONNECT, ...(microsoft ? MICROSOFT_CONNECT : []), ...serverSources, ...timestampConnectSources(timestampServers)]],
     ['frame-src', ["'none'"]],
     ['img-src', ["'self'", 'blob:', 'data:']],
     ['style-src', ["'self'"]],

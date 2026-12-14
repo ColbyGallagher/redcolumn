@@ -7,6 +7,7 @@ import type { SignatureCheck } from '../documents/pdfSign';
 import type { SavedSignature } from '../signatures/signatures';
 import { desktop, type TokenCertificate, type TokenModule } from '../desktop/host';
 import { askText } from './AskText';
+import { browserTsaUrls } from '../documents/browserTsa';
 
 /** The system's own store of Digital IDs, by name. */
 export const storeName = (store: 'keychain' | 'windows') => (store === 'keychain' ? msg('the macOS Keychain') : msg('the Windows certificate store'));
@@ -455,13 +456,13 @@ const LTV_KEY = 'nb.ltv';
 /** Whether LTV data is added after signing (never where certificate services cannot be reached). */
 export function savedLtv(): boolean {
   try {
-    return canTimestamp() && localStorage.getItem(LTV_KEY) === '1';
+    return canReachAuthorities() && localStorage.getItem(LTV_KEY) === '1';
   } catch {
     return false;
   }
 }
 export function saveLtv(on: boolean) {
-  if (!canTimestamp()) return;
+  if (!canReachAuthorities()) return;
   try {
     localStorage.setItem(LTV_KEY, on ? '1' : '0');
   } catch {
@@ -472,14 +473,14 @@ export function saveLtv(on: boolean) {
 /** "Add long-term validation (LTV)"; the choice is remembered. */
 export function LtvOption({ value, onChange, timestamped }: { value: boolean; onChange: (on: boolean) => void; timestamped: boolean }) {
   // PAdES B-LT builds on a trusted time stamp: revocation answers are checked against its time.
-  const available = canTimestamp() && timestamped;
+  const available = canReachAuthorities() && timestamped;
   return (
     <label
       className="check"
       title={
         available
           ? msg('Keeps the certificate chain and the certificate authority’s “not revoked” answer in the PDF, so the signature can still be checked after the certificate expires or the authority’s servers are gone. This computer asks the authority about the certificate, not the document.')
-          : canTimestamp()
+          : canReachAuthorities()
             ? msg('Long-term validation needs a trusted time stamp: tick it above.')
             : msg('Long-term validation needs the desktop app: browsers cannot reach certificate authorities.')
       }
@@ -491,11 +492,18 @@ export function LtvOption({ value, onChange, timestamped }: { value: boolean; on
 
 const TSA_KEY = 'nb.tsaUrl';
 /**
- * Time stamp servers are reached by the desktop app's main process (apps/desktop/src/pki.ts). A
- * browser cannot reach them: the page's security policy only allows its own site, and most of
- * these servers refuse browsers anyway.
+ * Time stamp servers the browser build reaches itself: those it was built with (VITE_TSA_URLS,
+ * documents/browserTsa.ts), which allow browsers. None in the desktop app, which reaches any.
  */
-const canTimestamp = () => !!desktop()?.pkiFetch;
+export const browserTsas = () => (desktop() ? [] : browserTsaUrls(import.meta.env.VITE_TSA_URLS as string | undefined));
+/**
+ * Time stamp servers are reached by the desktop app's main process (apps/desktop/src/pki.ts). A
+ * browser cannot reach them, unless the build lists ones that allow it: the page's security
+ * policy only allows its own site, and most of these servers refuse browsers anyway.
+ */
+const canTimestamp = () => !!desktop()?.pkiFetch || browserTsas().length > 0;
+/** Certificate authorities (OCSP, revocation lists, CA certificates) for LTV: the desktop app only. */
+const canReachAuthorities = () => !!desktop()?.pkiFetch;
 /** The time stamp server last used (and whether one is used; never where it cannot be reached). */
 export function savedTsa(): { on: boolean; url: string } {
   let saved: { on: boolean; url: string };
@@ -504,6 +512,9 @@ export function savedTsa(): { on: boolean; url: string } {
   } catch {
     saved = { on: false, url: 'http://timestamp.digicert.com' };
   }
+  // In the browser, only the servers it was built with.
+  const browser = browserTsas();
+  if (browser.length && !browser.includes(saved.url)) saved = { ...saved, url: browser[0]! };
   return canTimestamp() ? saved : { ...saved, on: false };
 }
 /** The time stamp server to use, or null for none. */
@@ -526,9 +537,11 @@ export function TimestampOption({ value, onChange }: { value: { on: boolean; url
     <div
       className="row"
       title={
-        available
-          ? msg('A time stamp server vouches for when the document was signed, so the time does not rest on this computer’s clock. This computer contacts the server directly and sends it a fingerprint of the signature, not the document.')
-          : msg('Trusted time stamps need the desktop app: browsers cannot reach time stamp servers.')
+        browserTsas().length
+          ? msg('In the browser, time stamps come only from {servers}. Use the desktop app for other time stamp servers.', { servers: browserTsas().join(', ') })
+          : available
+            ? msg('A time stamp server vouches for when the document was signed, so the time does not rest on this computer’s clock. This computer contacts the server directly and sends it a fingerprint of the signature, not the document.')
+            : msg('Trusted time stamps need the desktop app: browsers cannot reach time stamp servers.')
       }
     >
       <label className="check">

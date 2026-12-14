@@ -157,6 +157,10 @@ export interface RedcolumnDesktop {
   pkiFetch?(url: string, body?: Uint8Array, type?: string): Promise<Uint8Array>;
   /** The root CA certificates the desktop app knows (PEM, Mozilla's list as Node ships it). */
   pkiRoots?(): Promise<string[]>;
+  /** How certificate services are reached: proxy and company servers (apps/desktop/src/pki.ts, PkiNetwork). Absent in desktop apps from before. */
+  pkiNetwork?(): Promise<PkiNetwork>;
+  /** Checks and keeps the settings; rejects with the reason when they are not valid. */
+  setPkiNetwork?(settings: PkiNetwork): Promise<PkiNetwork>;
   /** Installed fonts (apps/desktop/src/fonts.ts): families with opaque ids per style, and a style's font file by id. */
   fonts?: {
     list(): Promise<{ family: string; styles: { id: string; style: string; bold: boolean; italic: boolean }[] }[]>;
@@ -253,6 +257,13 @@ export interface TokenModule {
 }
 
 /** A certificate on an inserted card, and the key to sign with (`ref`, opaque to the page). */
+export interface PkiNetwork {
+  proxy: 'system' | 'direct' | 'fixed' | 'pac';
+  server: string;
+  pac: string;
+  internal: string[];
+}
+
 export interface TokenCertificate {
   ref: string;
   label: string;
