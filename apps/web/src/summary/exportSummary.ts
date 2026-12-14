@@ -5,6 +5,7 @@
 
 import type { Markup, MarkupStatusDef, StatusChange } from '@nb/markup';
 import { cellsFor, compareCells, statusName, type Cell, type CellContext } from '../columns/listColumns';
+import { isRateColumn, unitOf } from '../columns/subtotals';
 import { catalogColumns, describeColumn, includeMode, measureColumn, pagesInScope, readFilter, type BcfConfig, type PageScope, type SummaryColumnInfo } from './bcf';
 
 export interface SummarySource {
@@ -23,7 +24,7 @@ export interface SummaryPdfPart {
   subtitle: string;
   columns: { label: string; width: number; align?: 'right' }[];
   /** `markupId`, with Include Capture Media ticked: the markup whose photos go under the row. */
-  rows: { cells: string[]; color?: string; markupId?: string }[];
+  rows: { cells: string[]; color?: string; markupId?: string; total?: boolean }[];
   totals: string[];
 }
 
@@ -151,6 +152,8 @@ interface OutColumn {
   align?: 'right';
   width: number;
   numeric?: boolean;
+  /** A measurement column: totalled per unit, whatever its name. */
+  measure?: boolean;
 }
 
 function displayText(row: BuiltRow, resolved: Resolved, config: BcfConfig): { text: string; num: number | null; unit: string } {
@@ -191,9 +194,11 @@ function outputColumns(config: BcfConfig, resolved: Map<string, Resolved>, rows:
       });
       if (!any) continue;
     }
-    cols.push({ id: column.Key, label: column.Name || info.name, width: info.info.width, numeric: info.info.measure || info.info.custom?.type === 'number' || info.info.custom?.type === 'formula', ...(info.info.align ? { align: info.info.align } : {}) });
-    if (config.IncludeUnits && (info.info.measure || measureColumn(info.key))) {
-      cols.push({ id: `${column.Key}\u0000unit`, label: `${column.Name || info.name} Unit`, width: 70 });
+    const measure = info.info.measure || measureColumn(info.key);
+    cols.push({ id: column.Key, label: column.Name || info.name, width: info.info.width, numeric: measure || info.info.custom?.type === 'number' || info.info.custom?.type === 'formula', ...(measure ? { measure: true } : {}), ...(info.info.align ? { align: info.info.align } : {}) });
+    if (config.IncludeUnits && measure) {
+      // Just "Unit": the column beside it says what it is the unit of (a narrow header cut "Measurement Unit" to "Measurement").
+      cols.push({ id: `${column.Key}\u0000unit`, label: 'Unit', width: 50 });
     }
   }
   if (config.IncludeReplies && !commentsIncluded && rows.some((r) => (r.markup.replies?.length ?? 0) > 0)) {
@@ -231,7 +236,7 @@ function leadingColumns(config: BcfConfig, severalFiles: boolean): OutColumn[] {
 
 interface Table {
   columns: OutColumn[];
-  rows: { texts: string[]; nums: (number | null)[]; color: string; markupId?: string }[];
+  rows: { texts: string[]; nums: (number | null)[]; color: string; markupId?: string; total?: boolean }[];
 }
 
 function project(config: BcfConfig, rows: readonly BuiltRow[], resolved: Map<string, Resolved>, severalFiles: boolean): Table {
@@ -246,18 +251,53 @@ function project(config: BcfConfig, rows: readonly BuiltRow[], resolved: Map<str
   };
 }
 
-function sumRow(label: string, table: Table, indexes: number[], labelAt: number): { texts: string[]; nums: (number | null)[]; color: string } {
-  const texts = table.columns.map((col, i) => {
-    if (i === labelAt) return label;
-    // ID is numeric for alignment only; totals are for measurements and number columns.
-    if (!col.numeric || col.id.startsWith('\u0000')) return '';
-    const nums = indexes.map((r) => table.rows[r]!.nums[i]).filter((n): n is number => n != null);
-    if (!nums.length) return '';
-    const sum = nums.reduce((a, b) => a + b, 0);
-    return String(Math.round(sum * 1e6) / 1e6);
+/** Numbers a total adds: measurements, and number and calculation columns that are not rates (Unit Cost). */
+function totalled(col: OutColumn): boolean {
+  if (!col.numeric || col.id.startsWith('\u0000')) return false;
+  return col.measure || !isRateColumn(col.label);
+}
+
+/** The unit of a row's value in column `i`: its Unit column's text, or the unit at the end of the value. */
+function unitAt(table: Table, row: Table['rows'][number], i: number): string {
+  const col = table.columns[i]!;
+  const u = table.columns.findIndex((c) => c.id === `${col.id}\u0000unit`);
+  return u >= 0 ? (row.texts[u] ?? '') : unitOf(row.texts[i] ?? '');
+}
+
+/**
+ * Total rows for some rows: one, or one per combination of units when they differ (square feet and
+ * feet are never added together). Rates are left blank.
+ */
+function sumRows(label: string, table: Table, indexes: number[], labelAt: number): Table['rows'] {
+  const sums = table.columns.map((col, i) => totalled(col) && indexes.some((r) => table.rows[r]!.nums[i] != null));
+  const byUnits = new Map<string, number[]>();
+  for (const r of indexes) {
+    const row = table.rows[r]!;
+    const key = table.columns.map((_, i) => (sums[i] && row.nums[i] != null ? unitAt(table, row, i) : '')).join('\u0000');
+    byUnits.set(key, [...(byUnits.get(key) ?? []), r]);
+  }
+  return [...byUnits].map(([key, rows]) => {
+    const units = [...new Set(key.split('\u0000').filter(Boolean))];
+    const name = byUnits.size > 1 && units.length ? `${label} (${units.join(', ')})` : label;
+    const texts = table.columns.map((col, i) => {
+      if (i === labelAt) return name;
+      if (col.id.endsWith('\u0000unit')) {
+        const of = table.columns.findIndex((c) => `${c.id}\u0000unit` === col.id);
+        return of >= 0 && sums[of] ? (key.split('\u0000')[of] ?? '') : '';
+      }
+      if (!sums[i]) return '';
+      const nums = rows.map((r) => table.rows[r]!.nums[i]).filter((n): n is number => n != null);
+      if (!nums.length) return '';
+      // As many decimals as the rows show, so the total reads like the values above it.
+      const decimals = Math.max(0, ...rows.map((r) => /\d\.(\d+)/.exec(table.rows[r]!.texts[i] ?? '')?.[1]!.length ?? 0));
+      const sum = (Math.round(nums.reduce((a, b) => a + b, 0) * 1e6) / 1e6).toFixed(Math.min(decimals, 6));
+      // Without a Unit column the value carries its unit, as the rows do.
+      const unit = table.columns.some((c) => c.id === `${col.id}\u0000unit`) ? '' : key.split('\u0000')[i];
+      return unit ? `${sum} ${unit}` : sum;
+    });
+    const nums = texts.map((t, i) => (sums[i] && t !== '' ? parseFloat(t) : null));
+    return { texts, nums, color: '', total: true };
   });
-  const nums = texts.map((t, i) => (table.columns[i]?.numeric && t !== '' ? Number(t) : null));
-  return { texts, nums, color: '' };
 }
 
 function withTotals(config: BcfConfig, rows: readonly BuiltRow[], table: Table): Table {
@@ -275,9 +315,9 @@ function withTotals(config: BcfConfig, rows: readonly BuiltRow[], table: Table):
   const out: Table['rows'] = [];
   for (const [label, indexes] of groups) {
     if (mode === 'both') for (const i of indexes) out.push(table.rows[i]!);
-    out.push(sumRow(mode === 'both' ? `${label} total` : label, table, indexes, labelAt));
+    out.push(...sumRows(mode === 'both' ? `${label} total` : label, table, indexes, labelAt));
   }
-  if (groups.size > 1) out.push(sumRow('Grand Total', table, rows.map((_, i) => i), labelAt));
+  if (groups.size > 1) out.push(...sumRows('Grand Total', table, rows.map((_, i) => i), labelAt));
   return { columns: table.columns, rows: out };
 }
 
@@ -303,14 +343,13 @@ function toXml(config: BcfConfig, table: Table, fileName: string): string {
 }
 
 function toPdf(config: BcfConfig, table: Table, subtitle: string): SummaryPdfPart {
-  const totals = table.rows.filter((r) => r.texts[0]?.endsWith(' total') || r.texts[0] === 'Grand Total').map((r) => r.texts.filter(Boolean).join('  '));
-  const data = includeMode(config) === 'totals' ? [] : table.rows.filter((r) => !r.texts[0]?.endsWith(' total') && r.texts[0] !== 'Grand Total');
+  // Totals are rows of the table, under the columns they add up, not loose text below it.
   return {
     title: config.Title || 'Markup Summary',
     subtitle,
     columns: table.columns.map((c) => ({ label: c.label, width: c.width, ...(c.align ? { align: c.align } : {}) })),
-    rows: data.map((r) => ({ cells: r.texts, ...(r.color ? { color: r.color } : {}), ...(config.IncludeMedia && r.markupId ? { markupId: r.markupId } : {}) })),
-    totals,
+    rows: table.rows.map((r) => ({ cells: r.texts, ...(r.color ? { color: r.color } : {}), ...(r.total ? { total: true } : {}), ...(config.IncludeMedia && r.markupId ? { markupId: r.markupId } : {}) })),
+    totals: [],
   };
 }
 
