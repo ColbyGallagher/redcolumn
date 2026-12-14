@@ -34,4 +34,5 @@ Right-click a tab for more choices:
 | **Add to Session** | Shares the document in a [Live Session](#sessions). |
 | **Show in File Access** | Finds the file in the [File Access](#file-access) panel. |
 | **Copy File Name** | Copies the name so you can paste it elsewhere. |
+| **Copy File Path** | Copies the file's full path, so you can paste it into an upload or Open window (desktop app). |
 | **Open in Split View** | Shows this document beside another. See [Split the view](#split). |

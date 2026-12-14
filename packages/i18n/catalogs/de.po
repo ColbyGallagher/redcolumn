@@ -477,6 +477,10 @@ msgstr "Koordinaten kopieren"
 msgid "Copy File Name"
 msgstr "Dateinamen kopieren"
 
+#: apps/web/src/App.tsx
+msgid "Copy File Path"
+msgstr ""
+
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts
 msgid "Copy Page to Snapshot"
 msgstr "Seite in Schnappschuss kopieren"
@@ -500,6 +504,10 @@ msgstr "Nach Updates suchen nicht möglich (offline?)."
 #: apps/web/src/App.tsx
 msgid "Could not close the window: {error}"
 msgstr "Das Fenster konnte nicht geschlossen werden: {error}"
+
+#: apps/web/src/App.tsx apps/web/src/components/TakeoffReview.tsx
+msgid "Could not copy to the clipboard."
+msgstr "Kopieren in die Zwischenablage nicht möglich."
 
 #: apps/web/src/App.tsx
 msgid "Could not load the new revision of {name}: {value}"
@@ -19399,10 +19407,6 @@ msgstr "Prüfer-Prompt kopieren"
 #: apps/web/src/components/TakeoffReview.tsx
 msgid "Copy the reviewer's instructions, to paste into a new conversation with your AI client"
 msgstr "Die Anweisungen für den Prüfer kopieren, um sie in eine neue Unterhaltung mit Ihrem KI-Client einzufügen"
-
-#: apps/web/src/components/TakeoffReview.tsx
-msgid "Could not copy to the clipboard."
-msgstr "Kopieren in die Zwischenablage nicht möglich."
 
 #: apps/web/src/components/TakeoffReview.tsx apps/web/src/components/ToolBar.tsx apps/web/src/components/VisualSearchPanel.tsx apps/web/src/model3d/Review.tsx
 msgid "Count"

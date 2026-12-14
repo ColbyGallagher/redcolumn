@@ -286,7 +286,7 @@ import { InstallDialog } from './components/InstallDialog';
 import { LibraryDialog } from './components/LibraryDialog';
 import { installPack } from './library/install';
 import { describeCounts } from './library/pack';
-import { droppedPdfs, forgetHandle, handleOf, hasFileLocation, pickFilesToOpen, primeFileLocations, recallHandle, rememberHandle, revealFileLocation, saveAsWithPicker, subscribeFileLocations, writeToHandle } from './storage/diskHandles';
+import { copyFileLocation, droppedPdfs, forgetHandle, handleOf, hasFileLocation, pickFilesToOpen, primeFileLocations, recallHandle, rememberHandle, revealFileLocation, saveAsWithPicker, subscribeFileLocations, writeToHandle } from './storage/diskHandles';
 import { desktop, type UpdateState } from './desktop/host';
 import { managedPolicy } from './desktop/policy';
 import { hostDocumentId } from './desktop/embedHost';
@@ -8892,6 +8892,17 @@ export function App() {
           : { label: msg('Open in OneDrive'), disabled: !snap?.folderUrl, onClick: () => snap?.folderUrl && window.open(snap.folderUrl, '_blank', 'noopener') }
         : { label: msg('Show in File Access'), onClick: () => { showPanel('files'); setRevealFile({ id: t.file.id, token: Date.now() }); } },
       { label: msg('Copy File Name'), onClick: () => void navigator.clipboard?.writeText(t.file.name) },
+      ...(desktop()?.copyFilePath && locationTick >= 0 && hasFileLocation(t.file.id)
+        ? [{
+            label: msg('Copy File Path'),
+            onClick: () => void copyFileLocation(t.file.id).then(
+              (ok) => {
+                if (!ok) setError(msg('That file is not in a folder on this computer. It may have been moved, renamed or deleted.'));
+              },
+              () => setError(msg('Could not copy to the clipboard.')),
+            ),
+          }]
+        : []),
       SEP,
       {
         label: pane === 'a' ? (split ? msg('Move to Right Pane') : msg('Open in Split View')) : msg('Move to Left Pane'),

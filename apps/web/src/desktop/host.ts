@@ -115,6 +115,8 @@ export interface RedcolumnDesktop {
   showInFolder(token: string): Promise<boolean>;
   /** Reveals a token-scoped file in Explorer / Finder / the file manager. */
   revealFile?(token: string): Promise<boolean>;
+  /** Puts a token-scoped file's full path on the clipboard; false when the file is gone. Absent in desktop apps from before it. */
+  copyFilePath?(token: string): Promise<boolean>;
   /** False when the file has been moved, renamed or deleted since. Absent in desktop apps from before the check. */
   tokenExists?(token: string): Promise<boolean>;
   /** Drops a remembered path, for a document removed from this device. */
