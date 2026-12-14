@@ -729,7 +729,6 @@ export class TileViewer {
     this.canvas.style.cursor = tool === 'zoomBox' ? 'zoom-in' : tool === 'dynamicZoom' ? 'ns-resize' : tool === 'pan' ? 'grab' : '';
   }
 
-  /** Calls `listener` after the view (page, zoom or pan) changes, except changes made by `setPageView`. */
   /**
    * Hears every change of zoom (to 0.1%). The zoom is not part of the stats the app re-renders
    * on, so a zoom gesture re-renders only what shows the zoom, not the whole app, every frame.
@@ -739,6 +738,7 @@ export class TileViewer {
     return () => this.zoomListeners.delete(listener);
   }
 
+  /** Calls `listener` after the view (page, zoom or pan) changes, except changes made by `setPageView`. */
   onViewChange(listener: () => void): () => void {
     this.viewListeners.add(listener);
     return () => this.viewListeners.delete(listener);
