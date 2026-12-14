@@ -39,6 +39,8 @@ export interface RelayOptions {
   sessionRate?: SessionRateOptions;
   /** The relay is reached only through a proxy: count requests by the address it adds to X-Forwarded-For. */
   trustProxy?: boolean;
+  /** Event streams open at once across all sessions (each holds a connection); defaults to DEFAULT_MAX_STREAMS. */
+  maxStreams?: number;
   log?: (line: string) => void;
 }
 
@@ -46,6 +48,8 @@ const API = '/relay/v1';
 const KEY = /^[\w-]{32,128}$/;
 const MAX_JSON = 64 * 1024;
 const MAX_LISTENERS_PER_FOLDER = 500;
+/** Event streams open at once across all sessions, unless the operator sets another number. */
+export const DEFAULT_MAX_STREAMS = 5_000;
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -138,6 +142,8 @@ export function createRelay(opts: RelayOptions): http.RequestListener & { close(
   const allowed = opts.allowedOrigins ?? ['*'];
   const log = opts.log ?? (() => {});
   const streams = new Map<string, Set<http.ServerResponse>>();
+  const maxStreams = opts.maxStreams ?? DEFAULT_MAX_STREAMS;
+  let openStreams = 0;
   const starts = new SessionRateLimiter(opts.sessionRate ?? { burst: DEFAULT_SESSION_BURST, perHour: DEFAULT_SESSIONS_PER_HOUR });
   let seq = 0;
 
@@ -171,15 +177,18 @@ export function createRelay(opts: RelayOptions): http.RequestListener & { close(
   };
 
   const events = (req: http.IncomingMessage, res: http.ServerResponse, folder: FolderRecord) => {
+    if (openStreams >= maxStreams) throw new RelayError(503, 'The relay is serving as many sessions as it can; try again shortly.');
     let set = streams.get(folder.id);
+    if (set && set.size >= MAX_LISTENERS_PER_FOLDER) throw new RelayError(429, 'Too many people are listening to this session.');
     if (!set) streams.set(folder.id, (set = new Set()));
-    if (set.size >= MAX_LISTENERS_PER_FOLDER) throw new RelayError(429, 'Too many people are listening to this session.');
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' });
     res.write(`retry: 2000\nevent: hello\ndata: ${seq}\n\n`);
     set.add(res);
+    openStreams++;
     const done = () => {
-      set.delete(res);
-      if (!set.size) streams.delete(folder.id);
+      if (!set.delete(res)) return;
+      openStreams--;
+      if (!set.size && streams.get(folder.id) === set) streams.delete(folder.id);
     };
     req.on('close', done);
     res.on('error', done);

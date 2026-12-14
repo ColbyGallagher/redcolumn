@@ -339,3 +339,36 @@ test('starting sessions past the allowance is refused with 429 and a Retry-After
     await limited.close();
   }
 });
+
+test('event streams across all sessions are capped; a closed one makes room for the next', async () => {
+  const capped = await startTestRelay({ maxStreams: 2 });
+  const controllers: AbortController[] = [];
+  try {
+    const folder = async () => ((await (await fetch(`${capped.url}/relay/v1/folders`, { method: 'POST', headers: { 'x-relay-key': HOST_KEY, 'content-type': 'application/json' }, body: '{}' })).json()) as { writeCap: string }).writeCap;
+    const listen = async (cap: string) => {
+      const controller = new AbortController();
+      controllers.push(controller);
+      return { controller, res: await fetch(`${capped.url}/relay/v1/f/${cap}/events`, { signal: controller.signal }) };
+    };
+    // Two sessions, one stream each: the relay's two.
+    const a = await listen(await folder());
+    const b = await listen(await folder());
+    assert.deepEqual(await nextEvents(a.res, 1), ['hello']);
+    assert.deepEqual(await nextEvents(b.res, 1), ['hello']);
+    const third = await folder();
+    const refused = await listen(third);
+    assert.equal(refused.res.status, 503);
+    // One closes: the server sees it go, and the next stream is let in.
+    a.controller.abort();
+    let next = await listen(third);
+    while (next.res.status === 503) {
+      await new Promise((resolve) => setImmediate(resolve));
+      next = await listen(third);
+    }
+    assert.equal(next.res.status, 200);
+    assert.deepEqual(await nextEvents(next.res, 1), ['hello']);
+  } finally {
+    for (const c of controllers) c.abort();
+    await capped.close();
+  }
+});

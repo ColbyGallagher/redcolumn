@@ -15,6 +15,7 @@ services:
       RELAY_ALLOWED_ORIGINS: ${RELAY_ALLOWED_ORIGINS:-*}
       RELAY_SESSION_BURST: ${RELAY_SESSION_BURST:-20}
       RELAY_SESSIONS_PER_HOUR: ${RELAY_SESSIONS_PER_HOUR:-60}
+      RELAY_MAX_STREAMS: ${RELAY_MAX_STREAMS:-5000}
       # Only Caddy reaches the relay, so it counts addresses from the X-Forwarded-For Caddy sets.
       RELAY_TRUST_PROXY: "1"
     volumes:

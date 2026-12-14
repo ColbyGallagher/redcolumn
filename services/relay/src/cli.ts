@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { DEFAULT_SESSION_BURST, DEFAULT_SESSIONS_PER_HOUR } from './rateLimit.ts';
-import { createRelay, relayServer } from './server.ts';
+import { createRelay, DEFAULT_MAX_STREAMS, relayServer } from './server.ts';
 import { diskBacking, memoryBacking, RelayStore } from './store.ts';
 
 /**
@@ -22,6 +22,7 @@ import { diskBacking, memoryBacking, RelayStore } from './store.ts';
  *   --upload-timeout-min 15 [RELAY_UPLOAD_TIMEOUT_MIN]  how long one upload may take to arrive
  *   --session-burst 20     [RELAY_SESSION_BURST]  sessions one address may start at once (0: no limit)
  *   --sessions-per-hour 60 [RELAY_SESSIONS_PER_HOUR]  how fast that allowance comes back
+ *   --max-streams 5000     [RELAY_MAX_STREAMS]  event streams open at once, all sessions together
  *   --trust-proxy          [RELAY_TRUST_PROXY=1]  reached only through a proxy: count addresses
  *                                        from X-Forwarded-For
  */
@@ -38,6 +39,7 @@ const { values } = parseArgs({
     origins: { type: 'string' },
     'max-file-mb': { type: 'string' },
     'max-total-gb': { type: 'string' },
+    'max-streams': { type: 'string' },
     'upload-timeout-min': { type: 'string' },
     'session-burst': { type: 'string' },
     'sessions-per-hour': { type: 'string' },
@@ -68,7 +70,8 @@ const uploadMin = values['upload-timeout-min'] ?? env.RELAY_UPLOAD_TIMEOUT_MIN;
 const sessionBurst = Number(values['session-burst'] ?? env.RELAY_SESSION_BURST ?? DEFAULT_SESSION_BURST);
 const sessionsPerHour = Number(values['sessions-per-hour'] ?? env.RELAY_SESSIONS_PER_HOUR ?? DEFAULT_SESSIONS_PER_HOUR);
 const trustProxy = values['trust-proxy'] || env.RELAY_TRUST_PROXY === '1';
-for (const [name, n] of [['--session-burst', sessionBurst], ['--sessions-per-hour', sessionsPerHour]] as const) {
+const maxStreams = Number(values['max-streams'] ?? env.RELAY_MAX_STREAMS ?? DEFAULT_MAX_STREAMS);
+for (const [name, n] of [['--session-burst', sessionBurst], ['--sessions-per-hour', sessionsPerHour], ['--max-streams', maxStreams]] as const) {
   if (!Number.isFinite(n) || n < 0) {
     console.error(`${name} must be a number, 0 or more.`);
     process.exit(1);
@@ -82,7 +85,7 @@ if (webDir && !fs.existsSync(path.join(webDir, 'index.html'))) {
 
 const store = new RelayStore(memory ? memoryBacking() : diskBacking(dataDir), { maxFileBytes: mb * 1024 * 1024, maxTotalBytes: gb * 1024 * 1024 * 1024 });
 await store.load();
-const relay = createRelay({ store, allowedOrigins: origins, webDir, sessionRate: { burst: sessionBurst, perHour: sessionsPerHour }, trustProxy, log: (line) => console.log(`${new Date().toISOString()} ${line}`) });
+const relay = createRelay({ store, allowedOrigins: origins, webDir, sessionRate: { burst: sessionBurst, perHour: sessionsPerHour }, trustProxy, maxStreams, log: (line) => console.log(`${new Date().toISOString()} ${line}`) });
 const server = relayServer(relay, { ...(cert && key ? { tls: { cert: fs.readFileSync(cert), key: fs.readFileSync(key) } } : {}), ...(uploadMin ? { uploadTimeoutMs: Number(uploadMin) * 60_000 } : {}) });
 server.listen(port, host, () => {
   const scheme = cert && key ? 'https' : 'http';

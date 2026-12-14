@@ -68,6 +68,7 @@ Each option can also be set in the environment.
 | `--upload-timeout-min` | `RELAY_UPLOAD_TIMEOUT_MIN` | `15` | How long one upload may take to arrive; raise it for large files on a slow link. |
 | `--session-burst` | `RELAY_SESSION_BURST` | `20` | Sessions one address may start at once; `0` turns the limit off. |
 | `--sessions-per-hour` | `RELAY_SESSIONS_PER_HOUR` | `60` | How fast that allowance comes back (one start every minute by default). |
+| `--max-streams` | `RELAY_MAX_STREAMS` | `5000` | Event streams open at once, all sessions together (each person in a session holds one); past it the relay answers 503. |
 | `--trust-proxy` | `RELAY_TRUST_PROXY=1` | off | The relay is reachable only through a proxy (as in the compose file): count addresses from the last entry of `X-Forwarded-For`. Leave it off when clients reach the relay directly, or they could pick their own address. |
 
 ## Using a relay from another copy of the app
@@ -90,6 +91,6 @@ Each option can also be set in the environment.
   `--sessions-per-hour`); past it the relay answers 429 with `Retry-After`. IPv6 addresses count by
   their /64. Up to 10,000 addresses are remembered; past that the least recently seen is forgotten.
   Without `--trust-proxy` the address is the connection's, so behind a proxy that is not trusted
-  every request counts against the proxy. Other requests (files, event streams) are limited only by
-  the size limits; put the relay behind your firewall or a proxy that limits requests if it is
-  reachable from the internet.
+  every request counts against the proxy. Event streams are capped at 500 per session and
+  `--max-streams` in all. Other requests (files) are limited only by the size limits; put the relay
+  behind your firewall or a proxy that limits requests if it is reachable from the internet.
