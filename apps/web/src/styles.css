@@ -2981,8 +2981,11 @@ select[size] {
 
 /* Wide screens: the rail names its panels; the toggle at its top collapses it to icons. */
 @media (min-width: 1001px) {
+  /* As wide as its longest name (within limits), so no panel's name is cut to "…". */
   .rail.labelled {
-    width: 132px;
+    width: max-content;
+    min-width: 132px;
+    max-width: 200px;
   }
 
   .rail.labelled button {
