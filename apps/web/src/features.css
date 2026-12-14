@@ -4652,9 +4652,22 @@ html.list-dragging * {
   align-items: center;
 }
 
+/* Styled as the other panels' filter boxes (File Access, Tool Library), not the browser's default. */
 .sets-panel .sets-filter {
   flex: 1;
   min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.sets-panel .sets-filter:focus {
+  border-color: var(--accent);
+  outline: none;
 }
 
 .sets-panel .set-create,
