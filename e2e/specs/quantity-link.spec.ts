@@ -135,7 +135,8 @@ test.describe('Quantity Link', () => {
       await expect.poll(async () => { const c = await cells(read); return [c.gwb, c.doors]; }, { timeout: 15_000 }).toEqual([200, 5]);
       const after = await cells(read);
       expect(after.rate).toBe(2.5);
-      expect(after.sheets).toEqual(['Estimate', 'Notes']);
+      // The person's sheets, then the very hidden one that keeps the link definitions.
+      expect(after.sheets).toEqual(['Estimate', 'Notes', '_redcolumn_qlinks']);
 
       // Another door on page 1 goes in; one on page 2 is counted too (the door link has no page range).
       await addDoors(app, 'door-c', 1);
@@ -183,7 +184,7 @@ test.describe('Quantity Link', () => {
     await app.cmd('takeoff.updateQuantityLinks');
     file = await download;
     const c = await cells(async () => new Uint8Array(readFileSync((await file.path())!)));
-    expect([c.doors, c.rate, c.sheets]).toEqual([3, 2.5, ['Estimate', 'Notes']]);
+    expect([c.doors, c.rate, c.sheets]).toEqual([3, 2.5, ['Estimate', 'Notes', '_redcolumn_qlinks']]);
   });
 
   test('a page range that cannot be read is refused, and a link to a sheet the workbook lacks says so', async ({ app }) => {
