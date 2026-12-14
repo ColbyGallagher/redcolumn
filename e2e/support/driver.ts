@@ -11,6 +11,8 @@ export const PLAN = JSON.parse(readFileSync(join(FIXTURES, 'expected.json'), 'ut
   page: { width: number; height: number };
   calibration: { from: [number, number]; to: [number, number]; feet: number };
   room: { x: number; y: number; w: number; h: number };
+  /** plan-shifted.pdf: plan.pdf's first sheet alone, plotted this far right and down. */
+  shifted: [number, number];
   symbols: [number, number][];
   symbolRadius: number;
   search: Record<string, { hits: number; firstPage: number }>;

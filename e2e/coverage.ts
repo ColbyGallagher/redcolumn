@@ -333,6 +333,7 @@ export const COVERAGE: Record<string, Coverage> = {
   'takeoff.definePortal': { spec: 'portals' },
   'takeoff.portals': { spec: 'portals' },
   'takeoff.breakPortalLink': { spec: 'portals' },
+  'takeoff.alignPortalPage': { spec: 'portals' },
   'takeoff.templates': { spec: 'estimating' },
   'takeoff.hip': { spec: 'takeoff-tab' },
   'takeoff.valley': { spec: 'takeoff-tab' },

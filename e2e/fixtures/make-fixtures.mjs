@@ -24,6 +24,8 @@ const expected = {
   /** 100 pt is 10 feet. */
   calibration: { from: [100, 700], to: [200, 700], feet: 10 },
   room: { x: 300, y: 200, w: 200, h: 100 },
+  /** plan-shifted.pdf: sheet 1 of plan.pdf alone, plotted this far right and down. */
+  shifted: [24, 16],
   symbols: [
     [700, 200],
     [760, 200],
@@ -188,16 +190,17 @@ const expected = {
 };
 
 /** `rev` 1 adds a revision note to sheet 1, so it is a different file (for a second document, and compare). */
-async function plan(rev = 0) {
+async function plan(rev = 0, [sx, sy] = [0, 0], sheets = 3) {
   const doc = await PDFDocument.create();
-  doc.setTitle(rev ? `E2E plan rev ${rev}` : 'E2E plan');
+  doc.setTitle(sheets === 1 ? 'E2E plan shifted' : rev ? `E2E plan rev ${rev}` : 'E2E plan');
   doc.setProducer('redcolumn e2e fixtures');
   doc.setCreator('redcolumn e2e fixtures');
   doc.setCreationDate(new Date(0));
   doc.setModificationDate(new Date(0));
   const font = await doc.embedFont(StandardFonts.Helvetica);
-  const text = (page, s, x, y, size = 12) => page.drawText(s, { x, y: H - y, size, font, color: black });
-  const line = (page, [x0, y0], [x1, y1], thickness = 1) => page.drawLine({ start: { x: x0, y: H - y0 }, end: { x: x1, y: H - y1 }, thickness, color: black });
+  // Everything drawn `sx` right and `sy` down (plan-shifted.pdf: the plan plotted elsewhere on the sheet).
+  const text = (page, s, x, y, size = 12) => page.drawText(s, { x: x + sx, y: H - y - sy, size, font, color: black });
+  const line = (page, [x0, y0], [x1, y1], thickness = 1) => page.drawLine({ start: { x: x0 + sx, y: H - y0 - sy }, end: { x: x1 + sx, y: H - y1 - sy }, thickness, color: black });
 
   // Sheet 1: the plan.
   const p1 = doc.addPage([W, H]);
@@ -219,10 +222,12 @@ async function plan(rev = 0) {
   text(p1, 'DOOR 1', 320, 330);
   text(p1, 'DOOR 2', 420, 330);
   for (const [x, y] of expected.symbols) {
-    p1.drawCircle({ x, y: H - y, size: expected.symbolRadius, borderColor: black, borderWidth: 1 });
+    p1.drawCircle({ x: x + sx, y: H - y - sy, size: expected.symbolRadius, borderColor: black, borderWidth: 1 });
     line(p1, [x - 4, y], [x + 4, y]);
     line(p1, [x, y - 4], [x, y + 4]);
   }
+
+  if (sheets === 1) return doc.save({ useObjectStreams: false });
 
   // Sheet 2: a schedule.
   const p2 = doc.addPage([W, H]);
@@ -723,6 +728,7 @@ function png() {
 
 writeFileSync(join(here, 'plan.pdf'), await plan());
 writeFileSync(join(here, 'plan-rev1.pdf'), await plan(1));
+writeFileSync(join(here, 'plan-shifted.pdf'), await plan(0, expected.shifted, 1));
 writeFileSync(join(here, 'sheets.pdf'), await sheets());
 writeFileSync(join(here, 'forms.pdf'), await forms());
 writeFileSync(join(here, 'permit-form.pdf'), await permitForm());
@@ -739,4 +745,4 @@ writeFileSync(join(here, 'scan.pdf'), await scan());
 writeFileSync(join(here, 'picture.png'), png());
 writeFileSync(join(here, 'notes.txt'), 'Attached notes for the e2e tests.\n');
 writeFileSync(join(here, 'expected.json'), JSON.stringify(expected, null, 2) + '\n');
-console.log('wrote plan.pdf, plan-rev1.pdf, sheets.pdf, forms.pdf, permit-form.pdf, xfa-form.pdf, marks.pdf, chainage.pdf, paper.pdf, rotated.pdf, stitch.pdf, crowded.pdf, crowded-rev1.pdf, doors.pdf, scan.pdf, picture.png, notes.txt, expected.json');
+console.log('wrote plan.pdf, plan-rev1.pdf, plan-shifted.pdf, sheets.pdf, forms.pdf, permit-form.pdf, xfa-form.pdf, marks.pdf, chainage.pdf, paper.pdf, rotated.pdf, stitch.pdf, crowded.pdf, crowded-rev1.pdf, doors.pdf, scan.pdf, picture.png, notes.txt, expected.json');
