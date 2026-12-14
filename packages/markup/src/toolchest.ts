@@ -10,7 +10,7 @@ import type { StampContent } from './stamp';
 import { MAX_FONT_STRING, cssDeclaration, familyFromPdfName, findLengths, trimQuotesAndSpace, type FontFamily } from './fonts';
 import { blendModeOfPdf, effectiveBlendMode, type LineDash, type LineEnding } from './style';
 import { readLineStyle } from './lineStyle';
-import { daOperands, dsFontSize } from './daString';
+import { daOperands, dsFontSize } from './daString.ts';
 import { userToPage } from './bluebeam';
 import { importToolParts, partMatrices } from './toolParts';
 import { InflateBudget, InflateLimitError, inflateBounded } from './inflateBounded';
