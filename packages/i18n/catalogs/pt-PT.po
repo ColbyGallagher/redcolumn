@@ -229,7 +229,7 @@ msgstr "Uma cópia de arquivo (PDF/A)"
 msgid "Angle in degrees, clockwise, or a grade such as 2% or 1:50 (negative falls to the right). Drag the round handle above a selected markup to turn it freely."
 msgstr "Ângulo em graus, no sentido horário, ou uma inclinação como 2% ou 1:50 (o valor negativo desce para a direita). Arraste o manípulo redondo por cima de uma marcação selecionada para a rodar livremente."
 
-#: apps/web/src/App.tsx apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/sessions/SessionDialogs.tsx
+#: apps/web/src/App.tsx apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/CertServicesPrefs.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/sessions/SessionDialogs.tsx
 msgid "Apply"
 msgstr "Aplicar"
 
@@ -5180,6 +5180,10 @@ msgid "Splits each file into parts, downloaded together as one ZIP file."
 msgstr "Divide cada ficheiro em partes, transferidas em conjunto num só ficheiro ZIP."
 
 #: apps/web/src/components/BatchDialog.tsx
+msgid "The macOS Keychain may ask you to allow each file’s signature."
+msgstr ""
+
+#: apps/web/src/components/BatchDialog.tsx
 msgid "Top left"
 msgstr "Em cima à esquerda"
 
@@ -5194,6 +5198,10 @@ msgstr "Converte o conteúdo vetorial de cada ficheiro em cinzento ou preto."
 #: apps/web/src/components/BatchDialog.tsx
 msgid "Width{input}pt"
 msgstr "Largura{input}pt"
+
+#: apps/web/src/components/BatchDialog.tsx
+msgid "Windows may ask you to allow each file’s signature, or for the card’s PIN."
+msgstr ""
 
 #: apps/web/src/components/BatchDialog.tsx
 msgid "Working… {count} of {count2}"
@@ -5936,6 +5944,62 @@ msgstr "Este navegador não tem acesso à câmara."
 #: apps/web/src/components/CameraDialog.tsx
 msgid "● Take Photo"
 msgstr "● Tirar foto"
+
+#: apps/web/src/components/CertServicesPrefs.tsx
+msgid "Configuration script"
+msgstr ""
+
+#: apps/web/src/components/CertServicesPrefs.tsx apps/web/src/components/Ribbon.tsx apps/web/src/connect/ServersPrefs.tsx
+msgid "Connect"
+msgstr "Ligar"
+
+#: apps/web/src/components/CertServicesPrefs.tsx
+msgid "Directly, without a proxy"
+msgstr ""
+
+#: apps/web/src/components/CertServicesPrefs.tsx
+msgid "In the browser, time stamps come only from {servers}. Use the desktop app for other time stamp servers, a proxy or your company’s network."
+msgstr ""
+
+#: apps/web/src/components/CertServicesPrefs.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx
+msgid "Loading…"
+msgstr "A carregar…"
+
+#: apps/web/src/components/CertServicesPrefs.tsx
+msgid "One server name per line (*.example.com for all its servers). Only these may be on your company’s private network; any other server must be on the internet. A proxy that asks for a password is used only if the system signs in to it."
+msgstr ""
+
+#: apps/web/src/components/CertServicesPrefs.tsx
+msgid "Proxy server"
+msgstr ""
+
+#: apps/web/src/components/CertServicesPrefs.tsx
+msgid "Saved."
+msgstr ""
+
+#: apps/web/src/components/CertServicesPrefs.tsx
+msgid "Servers on your company’s network"
+msgstr ""
+
+#: apps/web/src/components/CertServicesPrefs.tsx
+msgid "Through this proxy server"
+msgstr ""
+
+#: apps/web/src/components/CertServicesPrefs.tsx
+msgid "Time stamp and revocation servers"
+msgstr ""
+
+#: apps/web/src/components/CertServicesPrefs.tsx
+msgid "Trusted time stamps and revocation checks need the desktop app: browsers cannot reach time stamp servers or certificate authorities."
+msgstr ""
+
+#: apps/web/src/components/CertServicesPrefs.tsx
+msgid "Using the system’s proxy settings"
+msgstr ""
+
+#: apps/web/src/components/CertServicesPrefs.tsx
+msgid "With this proxy configuration script (PAC)"
+msgstr ""
 
 #: apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/SpellCheckDialog.tsx
 msgid "Change"
@@ -7510,8 +7574,8 @@ msgid "(time stamped by {value})"
 msgstr "(carimbo de data/hora de {value})"
 
 #: apps/web/src/components/DigitalSignatures.tsx
-msgid "A certificate on a smart card or USB token. Its key stays on the card."
-msgstr "Um certificado num cartão inteligente ou token USB. A chave permanece no cartão."
+msgid "A certificate in this computer’s own store (the macOS Keychain or the Windows certificate store), or on a smart card or USB token. Its key stays where it is."
+msgstr ""
 
 #: apps/web/src/components/DigitalSignatures.tsx
 msgid "A self-signed ID proves the document hasn’t changed since you signed it. People who check it can choose to trust your certificate (send it to them from here)."
@@ -7526,8 +7590,8 @@ msgid "Add LTV"
 msgstr "Adicionar LTV"
 
 #: apps/web/src/components/DigitalSignatures.tsx
-msgid "Add from smart card / token…"
-msgstr "Adicionar a partir de cartão inteligente / token…"
+msgid "Add from this computer or a card…"
+msgstr ""
 
 #: apps/web/src/components/DigitalSignatures.tsx
 msgid "Adding long-term validation…"
@@ -7609,6 +7673,10 @@ msgstr "Exportar certificado"
 msgid "Forget {name}"
 msgstr "Esquecer {name}"
 
+#: apps/web/src/components/DigitalSignatures.tsx
+msgid "IDs in the macOS Keychain or the Windows certificate store are listed too. Their keys stay there, and the system may ask you to allow each signature."
+msgstr ""
+
 #: apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx
 msgid "Import"
 msgstr "Importar"
@@ -7616,6 +7684,14 @@ msgstr "Importar"
 #: apps/web/src/components/DigitalSignatures.tsx
 msgid "Import .p12 / .pfx…"
 msgstr "Importar .p12 / .pfx…"
+
+#: apps/web/src/components/DigitalSignatures.tsx apps/web/src/documents/browserTsa.ts
+msgid "In the browser, time stamps come only from {servers}. Use the desktop app for other time stamp servers."
+msgstr ""
+
+#: apps/web/src/components/DigitalSignatures.tsx
+msgid "In {value} · "
+msgstr ""
 
 #: apps/web/src/components/DigitalSignatures.tsx
 msgid "Insert the card or token. Its key never leaves it: the card signs, with its PIN, each time."
@@ -7766,8 +7842,16 @@ msgid "Sign{value}"
 msgstr "Assinar{value}"
 
 #: apps/web/src/components/DigitalSignatures.tsx
+msgid "The macOS Keychain may ask you to allow this signature."
+msgstr ""
+
+#: apps/web/src/components/DigitalSignatures.tsx
 msgid "The passwords don’t match."
 msgstr "As palavras-passe não coincidem."
+
+#: apps/web/src/components/DigitalSignatures.tsx
+msgid "The system asks to allow it"
+msgstr ""
 
 #: apps/web/src/components/DigitalSignatures.tsx
 msgid "Time not given"
@@ -7789,7 +7873,7 @@ msgstr "Confiar neste signatário"
 msgid "Trust {at}"
 msgstr "Confiar em {at}"
 
-#: apps/web/src/components/DigitalSignatures.tsx
+#: apps/web/src/components/DigitalSignatures.tsx apps/web/src/documents/browserTsa.ts
 msgid "Trusted time stamps need the desktop app: browsers cannot reach time stamp servers."
 msgstr "Os carimbos de data/hora fidedignos precisam da aplicação de ambiente de trabalho: os navegadores não conseguem aceder aos servidores de carimbo de data/hora."
 
@@ -7818,6 +7902,10 @@ msgid "Where"
 msgstr "Onde"
 
 #: apps/web/src/components/DigitalSignatures.tsx
+msgid "Windows may ask you to allow this signature, or for the card’s PIN."
+msgstr ""
+
+#: apps/web/src/components/DigitalSignatures.tsx
 msgid "a card"
 msgstr "um cartão"
 
@@ -7838,6 +7926,14 @@ msgid "incomplete"
 msgstr "incompleto"
 
 #: apps/web/src/components/DigitalSignatures.tsx
+msgid "the Windows certificate store"
+msgstr ""
+
+#: apps/web/src/components/DigitalSignatures.tsx
+msgid "the macOS Keychain"
+msgstr ""
+
+#: apps/web/src/components/DigitalSignatures.tsx
 msgid "unknown issuer"
 msgstr "emissor desconhecido"
 
@@ -7848,6 +7944,10 @@ msgstr "não verificado"
 #: apps/web/src/components/DigitalSignatures.tsx
 msgid "{activeContent} Sign it only if you trust where it came from."
 msgstr "{activeContent} Assine-o apenas se confiar na origem."
+
+#: apps/web/src/components/DigitalSignatures.tsx
+msgid "{b} in {value}"
+msgstr ""
 
 #: apps/web/src/components/DigitalSignatures.tsx
 msgid "{b} on {value}"
@@ -16271,10 +16371,6 @@ msgstr "Combinar e comparar"
 msgid "Combine PDFs"
 msgstr "Combinar PDF"
 
-#: apps/web/src/components/Ribbon.tsx apps/web/src/connect/ServersPrefs.tsx
-msgid "Connect"
-msgstr "Ligar"
-
 #: apps/web/src/components/Ribbon.tsx
 msgid "Cover Page"
 msgstr "Capa"
@@ -22600,6 +22696,22 @@ msgstr "Início de sessão concluído."
 #: apps/web/src/desktop/mainStrings.ts
 msgid "You can close this window and return to redcolumn."
 msgstr "Pode fechar esta janela e regressar ao redcolumn."
+
+#: apps/web/src/documents/browserTsa.ts
+msgid "That time stamp server address is not valid"
+msgstr ""
+
+#: apps/web/src/documents/browserTsa.ts
+msgid "{host} answered {status}"
+msgstr ""
+
+#: apps/web/src/documents/browserTsa.ts
+msgid "{host} cannot be reached from the browser: it may not allow browsers (CORS), or the network is down. The desktop app can reach it."
+msgstr ""
+
+#: apps/web/src/documents/browserTsa.ts
+msgid "{host} sent too much"
+msgstr ""
 
 #: apps/web/src/documents/digitalIds.ts
 msgid "The Digital ID has no certificate for its key"

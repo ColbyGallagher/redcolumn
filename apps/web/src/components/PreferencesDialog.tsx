@@ -12,6 +12,7 @@ import { CONSTRUCTION_TEMPLATE, DEFAULT_SETTINGS, DEFAULT_UNIT_CHOICES, gridUnit
 import { addToDictionary, personalWords, removeFromDictionary } from '../spelling/spell';
 import { askText } from './AskText';
 import { AccessPrefs, ActivityPrefs } from './AccessPrefs';
+import { CertServicesPrefs } from './CertServicesPrefs';
 import { McpPrefs } from './McpPrefs';
 import { OfflinePrefs } from './OfflinePrefs';
 import { ServersPrefs } from '../connect/ServersPrefs';
@@ -702,6 +703,7 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
       </Grid>
     ),
     signature: () => (
+      <>
       <Grid>
         {num('signaturePasswordTimeout', msg('Password Time-out'), { min: 0, max: 120, unit: msg('Minutes') })}
         <Row>
@@ -729,6 +731,8 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
         ])}
         <C>{check('restrictSignedChanges', msg('Restrict changes that invalidate digital signatures'))}</C>
       </Grid>
+      <CertServicesPrefs />
+      </>
     ),
     eraser: () => (
       <Grid>

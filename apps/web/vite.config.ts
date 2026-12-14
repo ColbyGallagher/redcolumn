@@ -126,12 +126,13 @@ function poCatalogs(): Plugin {
  * build: the dev server needs inline scripts for hot reload. See src/security/csp.ts.
  */
 function securityMeta(): Plugin {
-  let options = { microsoft: false };
+  let options: { microsoft: boolean; timestampServers: string[] } = { microsoft: false, timestampServers: [] };
   return {
     name: 'security-meta',
     apply: 'build',
     configResolved(config) {
-      options = { microsoft: !!config.env.VITE_MICROSOFT_CLIENT_ID };
+      // VITE_TSA_URLS: time stamp servers (https, allowing browsers) the browser build may use (src/documents/browserTsa.ts).
+      options = { microsoft: !!config.env.VITE_MICROSOFT_CLIENT_ID, timestampServers: String(config.env.VITE_TSA_URLS ?? '').split(/[\s,]+/).filter(Boolean) };
     },
     transformIndexHtml(html, ctx) {
       const csp = /msal-redirect\.html$/.test(ctx.filename) ? redirectCsp() : appCsp(options);

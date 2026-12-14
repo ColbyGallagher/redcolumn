@@ -25,7 +25,9 @@ import { fromApp, persistAllowlist, registerPathIpc, rememberDir, restoreAllowli
 import { SystemFonts, systemFontDirs } from './fonts';
 import { RevuSettings, revuSettingsRoot } from './revuSettings';
 import { revealFileByToken } from './reveal';
-import { pkiRequest } from './pki';
+import { DEFAULT_NETWORK, parsePkiNetwork, pkiRequest, proxyConfig, routedTransport, type PkiNetwork } from './pki';
+import { electronTransport } from './pki-net';
+import { writeAtomic } from './atomic';
 import { TokenClient } from './token-ipc';
 import { addImagePage, beginImagePrint, cancelImagePrint, finishImagePrint, listPrinters, printBytes, printPdfDirect, printerProperties } from './print';
 import { registerAppProtocol } from './protocol';
@@ -215,8 +217,28 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     }
     return broker.request(request as GraphRequest);
   });
-  // Time stamp servers and revocation checks for digital signatures (pki.ts).
-  handle('pki:fetch', (url, body, type) => pkiRequest(url, body, type));
+  // Time stamp servers and revocation checks for digital signatures (pki.ts), through the proxy the
+  // system (or Preferences › Signature) names for each, in a session of their own that keeps nothing.
+  const pkiSession = session.fromPartition('redcolumn-pki');
+  const pkiNetworkFile = path.join(app.getPath('userData'), 'pki-network.json');
+  let pkiNetwork: PkiNetwork = DEFAULT_NETWORK;
+  try {
+    pkiNetwork = parsePkiNetwork(JSON.parse(await fs.readFile(pkiNetworkFile, 'utf8')));
+  } catch {
+    // None saved, or not valid any more: the system's settings.
+  }
+  await pkiSession.setProxy(proxyConfig(pkiNetwork)).catch(() => pkiSession.setProxy({ mode: 'system' }));
+  const pkiTransport = routedTransport({ internal: () => pkiNetwork.internal, resolveProxy: (url) => pkiSession.resolveProxy(url), proxied: electronTransport(pkiSession) });
+  handle('pki:fetch', (url, body, type) => pkiRequest(url, body, type, pkiTransport, pkiNetwork.internal));
+  handle('pki:network', () => pkiNetwork);
+  handle('pki:set-network', async (raw) => {
+    const next = parsePkiNetwork(raw);
+    await pkiSession.setProxy(proxyConfig(next));
+    await pkiSession.closeAllConnections();
+    pkiNetwork = next;
+    await writeAtomic(pkiNetworkFile, JSON.stringify(next));
+    return next;
+  });
   // The root CAs Node ships (Mozilla's list), so a card's chain can be checked up to a known root.
   handle('pki:roots', () => [...tls.rootCertificates]);
   // Installed fonts, for text set in the person's own choice of font: ids only, never paths (fonts.ts).
@@ -227,8 +249,10 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   const revuSettings = new RevuSettings(revuSettingsRoot());
   handle('revu:scan', () => revuSettings.scan());
   handle('revu:read', (id) => revuSettings.read(id));
-  // Smart cards and USB tokens (token.ts), run in the card service (token-host.ts) so a card
-  // waiting for its PIN never freezes the windows. Drivers are only ever picked here, in a native dialog.
+  // Smart cards and USB tokens (token.ts), and the IDs in the macOS Keychain or the Windows
+  // certificate store (osStore.ts), run in the card service (token-host.ts) so a card waiting for
+  // its PIN never freezes the windows. Drivers are only ever picked here, in a native dialog.
+  // keychain-sign (native/keychain-sign.swift) is an extra resource, built by scripts/build-keychain-sign.mjs.
   const tokens = new TokenClient(() => {
     const child = utilityProcess.fork(path.join(__dirname, 'token-host.js'), [], { serviceName: 'redcolumn card service' });
     return {
@@ -237,7 +261,7 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
       onExit: (listener) => void child.once('exit', listener),
       kill: () => void child.kill(),
     };
-  }, { storeFile: path.join(app.getPath('userData'), 'token-drivers.json') });
+  }, { storeFile: path.join(app.getPath('userData'), 'token-drivers.json'), keychainHelper: process.platform === 'darwin' ? path.join(app.isPackaged ? process.resourcesPath : __dirname, 'keychain-sign') : null });
   handle('token:modules', () => tokens.modules());
   handle('token:add-module', async () => {
     const options: Electron.OpenDialogOptions = {

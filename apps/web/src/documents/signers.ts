@@ -5,7 +5,8 @@ import type { Signer } from './pdfSign';
 
 /**
  * What signs for a Digital ID: a .p12 ID unlocked with its password, or the card an ID lives on,
- * which signs with its PIN (null on a reader with its own keypad). The PIN goes to the card for
+ * which signs with its PIN (null on a reader with its own keypad, and for an ID in the system's
+ * store, which asks the person itself). The PIN goes to the card for
  * each signature and is never kept (unlike a .p12 password, see idPasswords.ts).
  */
 export function signerFor(record: DigitalIdRecord, secret: string | null): UnlockedId | Signer {
@@ -26,7 +27,8 @@ export function signerFor(record: DigitalIdRecord, secret: string | null): Unloc
       try {
         return await tokens.sign(ref, hash, data, pin);
       } catch (err) {
-        if (err instanceof Error && /\bPIN\b|Cancelled on the reader|card is locked/.test(err.message)) refused = err;
+        // The system's store: the person said no to the system's own request.
+        if (err instanceof Error && /\bPIN\b|Cancelled on the reader|card is locked|Signing was cancelled/.test(err.message)) refused = err;
         throw err;
       }
     },

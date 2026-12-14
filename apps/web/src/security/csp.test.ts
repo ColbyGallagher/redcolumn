@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { appCsp, helpCsp, redirectCsp, securityHeaders } from './csp';
+import { appCsp, helpCsp, redirectCsp, securityHeaders, timestampConnectSources } from './csp';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const directives = (csp: string) => new Map(csp.split(/;\s*/).map((d) => [d.split(' ')[0]!, d.split(' ').slice(1)]));
@@ -54,4 +54,12 @@ test('appCsp adds validated server http(s) and ws(s) origins to connect-src', ()
     'http://127.0.0.1:3000',
     'ws://127.0.0.1:3000',
   ]);
+});
+
+test('time stamp servers for the browser build are added to connect-src as https origins only', () => {
+  assert.deepEqual(timestampConnectSources(['https://tsa.example/stamp', 'https://tsa.example/other', 'http://plain.example/', 'https://u:p@x.example/', 'nonsense']), ['https://tsa.example']);
+  const connect = directives(appCsp({ microsoft: false, timestampServers: ['https://tsa.example/stamp'] })).get('connect-src')!;
+  assert.ok(connect.includes('https://tsa.example'));
+  // None configured: the policy is as before.
+  assert.equal(appCsp({ microsoft: false, timestampServers: [] }), appCsp({ microsoft: false }));
 });

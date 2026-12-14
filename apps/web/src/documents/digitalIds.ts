@@ -26,8 +26,12 @@ export interface DigitalIdRecord {
   id: string;
   /** PKCS#12, base64, protected by the ID's password. Empty for an ID on a card. */
   p12: string;
-  /** On a smart card or USB token: its key's reference (apps/desktop/src/token.ts) and the certificate chain (DER, base64). */
-  token?: { ref: string; label: string; pinPad: boolean; chain: string[] };
+  /**
+   * On a smart card or USB token, or in the system's own store (`store`: the macOS Keychain or the
+   * Windows certificate store): its key's reference (apps/desktop/src/token.ts, osStore.ts) and the
+   * certificate chain (DER, base64).
+   */
+  token?: { ref: string; label: string; pinPad: boolean; chain: string[]; store?: 'keychain' | 'windows' };
   /** For lists, without unlocking. */
   name: string;
   email: string;
@@ -206,14 +210,14 @@ export function tokenChain(record: DigitalIdRecord): Uint8Array[] {
  * A Digital ID for a certificate on a card. The chain is completed from the other certificates
  * on the card where they issued it; the key stays on the card.
  */
-export async function tokenDigitalId(card: { ref: string; label: string; token: string; pinPad: boolean; chainDer: Uint8Array[] }): Promise<DigitalIdRecord> {
+export async function tokenDigitalId(card: { ref: string; label: string; token: string; pinPad: boolean; chainDer: Uint8Array[]; store?: 'keychain' | 'windows' }): Promise<DigitalIdRecord> {
   const info = await recordFor('', card.chainDer);
   return {
     id: crypto.randomUUID(),
     createdAt: Date.now(),
     ...info,
     name: info.name || card.label,
-    token: { ref: card.ref, label: card.token, pinPad: card.pinPad, chain: card.chainDer.map((c) => forge.util.encode64(toBinary(c))) },
+    token: { ref: card.ref, label: card.token, pinPad: card.pinPad, chain: card.chainDer.map((c) => forge.util.encode64(toBinary(c))), ...(card.store ? { store: card.store } : {}) },
   };
 }
 

@@ -7,6 +7,10 @@ import type { SignatureCheck } from '../documents/pdfSign';
 import type { SavedSignature } from '../signatures/signatures';
 import { desktop, type TokenCertificate, type TokenModule } from '../desktop/host';
 import { askText } from './AskText';
+import { browserTsaUrls } from '../documents/browserTsa';
+
+/** The system's own store of Digital IDs, by name. */
+export const storeName = (store: 'keychain' | 'windows') => (store === 'keychain' ? msg('the macOS Keychain') : msg('the Windows certificate store'));
 
 // --- Signatures in the document ---------------------------------------------------------------
 
@@ -222,7 +226,7 @@ export function DigitalIdsDialog({ ids, onCreate, onImport, onExportCertificate,
                       {id.email ? ` <${id.email}>` : ''}
                     </div>
                     <div className="print-hint">
-                      {msg('{value}{value2} · valid to {toLocaleDateString}', { value: id.token ? msg('On {value} · ', { value: id.token.label || msg('a card') }) : '', value2: id.selfSigned ? msg('Self-signed') : msg('Issued by {issuer}', { issuer: id.issuer }), toLocaleDateString: new Date(id.notAfter).toLocaleDateString() })}
+                      {msg('{value}{value2} · valid to {toLocaleDateString}', { value: id.token ? (id.token.store ? msg('In {value} · ', { value: storeName(id.token.store) }) : msg('On {value} · ', { value: id.token.label || msg('a card') })) : '', value2: id.selfSigned ? msg('Self-signed') : msg('Issued by {issuer}', { issuer: id.issuer }), toLocaleDateString: new Date(id.notAfter).toLocaleDateString() })}
                     </div>
                     <div className="row">
                       <button className="btn small flat" disabled={busy} onClick={() => {
@@ -253,8 +257,8 @@ export function DigitalIdsDialog({ ids, onCreate, onImport, onExportCertificate,
                 {msg('Import .p12 / .pfx…')}
               </button>
               {cards && (
-                <button className="btn small" onClick={() => setMode('card')} title={msg('A certificate on a smart card or USB token. Its key stays on the card.')}>
-                  {msg('Add from smart card / token…')}
+                <button className="btn small" onClick={() => setMode('card')} title={msg('A certificate in this computer’s own store (the macOS Keychain or the Windows certificate store), or on a smart card or USB token. Its key stays where it is.')}>
+                  {msg('Add from this computer or a card…')}
                 </button>
               )}
             </div>
@@ -364,19 +368,28 @@ function CardPicker({ have, busy, onPick, onBack }: { have: DigitalIdRecord[]; b
   return (
     <>
       <p className="print-hint">{msg('Insert the card or token. Its key never leaves it: the card signs, with its PIN, each time.')}</p>
-      {modules && !modules.length && <p className="empty">{msg('No card drivers found on this computer. Install the card’s software (or OpenSC), or choose its PKCS#11 driver file.')}</p>}
+      <p className="print-hint">{msg('IDs in the macOS Keychain or the Windows certificate store are listed too. Their keys stay there, and the system may ask you to allow each signature.')}</p>
+      {modules && !modules.length && !list.length && <p className="empty">{msg('No card drivers found on this computer. Install the card’s software (or OpenSC), or choose its PKCS#11 driver file.')}</p>}
       {!found && !error && <p className="empty">{msg('Looking for cards…')}</p>}
-      {found && modules?.length ? (
+      {found && (modules?.length || list.length) ? (
         list.length ? (
           <ul className="id-list">
             {list.map((c) => (
               <li key={c.ref}>
                 <div>
-                  {keyed(msgParts('{b} on {value}', { b: <b>{c.label || msg('Certificate')}</b>, value: c.token || msg('a card') }))}
+                  {c.store
+                    ? keyed(msgParts('{b} in {value}', { b: <b>{c.label || msg('Certificate')}</b>, value: storeName(c.store) }))
+                    : keyed(msgParts('{b} on {value}', { b: <b>{c.label || msg('Certificate')}</b>, value: c.token || msg('a card') }))}
                 </div>
                 <div className="print-hint">
-                  {c.module}
-                  {c.pinPad ? ' ' + msg('· PIN on the reader') : ''}
+                  {c.store ? (
+                    msg('The system asks to allow it')
+                  ) : (
+                    <>
+                      {c.module}
+                      {c.pinPad ? ' ' + msg('· PIN on the reader') : ''}
+                    </>
+                  )}
                 </div>
                 <div className="row">
                   <button className="btn small flat" disabled={busy || mine.has(c.ref)} onClick={() => onPick(c)}>
@@ -443,13 +456,13 @@ const LTV_KEY = 'nb.ltv';
 /** Whether LTV data is added after signing (never where certificate services cannot be reached). */
 export function savedLtv(): boolean {
   try {
-    return canTimestamp() && localStorage.getItem(LTV_KEY) === '1';
+    return canReachAuthorities() && localStorage.getItem(LTV_KEY) === '1';
   } catch {
     return false;
   }
 }
 export function saveLtv(on: boolean) {
-  if (!canTimestamp()) return;
+  if (!canReachAuthorities()) return;
   try {
     localStorage.setItem(LTV_KEY, on ? '1' : '0');
   } catch {
@@ -460,14 +473,14 @@ export function saveLtv(on: boolean) {
 /** "Add long-term validation (LTV)"; the choice is remembered. */
 export function LtvOption({ value, onChange, timestamped }: { value: boolean; onChange: (on: boolean) => void; timestamped: boolean }) {
   // PAdES B-LT builds on a trusted time stamp: revocation answers are checked against its time.
-  const available = canTimestamp() && timestamped;
+  const available = canReachAuthorities() && timestamped;
   return (
     <label
       className="check"
       title={
         available
           ? msg('Keeps the certificate chain and the certificate authority’s “not revoked” answer in the PDF, so the signature can still be checked after the certificate expires or the authority’s servers are gone. This computer asks the authority about the certificate, not the document.')
-          : canTimestamp()
+          : canReachAuthorities()
             ? msg('Long-term validation needs a trusted time stamp: tick it above.')
             : msg('Long-term validation needs the desktop app: browsers cannot reach certificate authorities.')
       }
@@ -479,11 +492,18 @@ export function LtvOption({ value, onChange, timestamped }: { value: boolean; on
 
 const TSA_KEY = 'nb.tsaUrl';
 /**
- * Time stamp servers are reached by the desktop app's main process (apps/desktop/src/pki.ts). A
- * browser cannot reach them: the page's security policy only allows its own site, and most of
- * these servers refuse browsers anyway.
+ * Time stamp servers the browser build reaches itself: those it was built with (VITE_TSA_URLS,
+ * documents/browserTsa.ts), which allow browsers. None in the desktop app, which reaches any.
  */
-const canTimestamp = () => !!desktop()?.pkiFetch;
+export const browserTsas = () => (desktop() ? [] : browserTsaUrls(import.meta.env.VITE_TSA_URLS as string | undefined));
+/**
+ * Time stamp servers are reached by the desktop app's main process (apps/desktop/src/pki.ts). A
+ * browser cannot reach them, unless the build lists ones that allow it: the page's security
+ * policy only allows its own site, and most of these servers refuse browsers anyway.
+ */
+const canTimestamp = () => !!desktop()?.pkiFetch || browserTsas().length > 0;
+/** Certificate authorities (OCSP, revocation lists, CA certificates) for LTV: the desktop app only. */
+const canReachAuthorities = () => !!desktop()?.pkiFetch;
 /** The time stamp server last used (and whether one is used; never where it cannot be reached). */
 export function savedTsa(): { on: boolean; url: string } {
   let saved: { on: boolean; url: string };
@@ -492,6 +512,9 @@ export function savedTsa(): { on: boolean; url: string } {
   } catch {
     saved = { on: false, url: 'http://timestamp.digicert.com' };
   }
+  // In the browser, only the servers it was built with.
+  const browser = browserTsas();
+  if (browser.length && !browser.includes(saved.url)) saved = { ...saved, url: browser[0]! };
   return canTimestamp() ? saved : { ...saved, on: false };
 }
 /** The time stamp server to use, or null for none. */
@@ -514,9 +537,11 @@ export function TimestampOption({ value, onChange }: { value: { on: boolean; url
     <div
       className="row"
       title={
-        available
-          ? msg('A time stamp server vouches for when the document was signed, so the time does not rest on this computer’s clock. This computer contacts the server directly and sends it a fingerprint of the signature, not the document.')
-          : msg('Trusted time stamps need the desktop app: browsers cannot reach time stamp servers.')
+        browserTsas().length
+          ? msg('In the browser, time stamps come only from {servers}. Use the desktop app for other time stamp servers.', { servers: browserTsas().join(', ') })
+          : available
+            ? msg('A time stamp server vouches for when the document was signed, so the time does not rest on this computer’s clock. This computer contacts the server directly and sends it a fingerprint of the signature, not the document.')
+            : msg('Trusted time stamps need the desktop app: browsers cannot reach time stamp servers.')
       }
     >
       <label className="check">
@@ -618,6 +643,8 @@ export function SignDialog({ ids, pictures, fieldName, alreadySigned, activeCont
             </label>
             {remembered ? (
               <p className="print-hint">{msg('Unlocked: no password needed until the time-out in Preferences › Signature.')}</p>
+            ) : card?.store ? (
+              <p className="print-hint">{card.store === 'keychain' ? msg('The macOS Keychain may ask you to allow this signature.') : msg('Windows may ask you to allow this signature, or for the card’s PIN.')}</p>
             ) : card?.pinPad ? (
               <p className="print-hint">{msg('Enter the PIN on the card reader when it asks.')}</p>
             ) : (
