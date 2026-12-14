@@ -17,3 +17,13 @@ test('10\'-0" read in the unit it names is 10 feet, wherever metric is the defau
   const unit = typedLengthUnit(`10'-0"`)!;
   assert.equal(parseLength(`10'-0"`, unit), 10);
 });
+
+test('text far longer than a typed length is not read as one', () => {
+  // 101 characters: one more than the longest text read.
+  const long = `1${' '.repeat(99)}m`;
+  assert.equal(long.length, 101);
+  assert.equal(parseLength(long, 'm'), null);
+  assert.equal(typedLengthUnit(long), null);
+  // At the limit it still reads.
+  assert.equal(parseLength(`1${' '.repeat(98)}m`, 'm'), 1);
+});
