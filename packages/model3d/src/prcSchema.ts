@@ -58,11 +58,25 @@ const T = {
 type Value = number | string | number[];
 
 interface State {
-  /** Tokens still to run, the next one last. */
-  ops: number[];
+  /** The schema's tokens, and the next one to run. */
+  tokens: number[];
+  pc: number;
   data: Value[];
   vars: Map<number, Value>;
+  /** Steps the reader has left (shared by every schema run on it). */
+  budget: { left: number };
 }
+
+/**
+ * Steps every schema run on one reader may take together: a schema's loops can repeat steps that
+ * read nothing, so the bits alone do not bound them. Real schemas take a few steps per field.
+ */
+const budgets = new WeakMap<PrcBitReader, { left: number }>();
+const budgetOf = (r: PrcBitReader) => {
+  let b = budgets.get(r);
+  if (!b) budgets.set(r, (b = { left: Math.min(50_000_000, 1_000_000 + 16 * r.remaining()) }));
+  return b;
+};
 
 export type Schemas = Map<number, number[]>;
 
@@ -89,12 +103,12 @@ const scalar = (v: Value | undefined): number => {
 export function evalSchema(schemas: Schemas, type: number, r: PrcBitReader, depth = 0): void {
   const tokens = schemas.get(type);
   if (!tokens || depth > 16) return;
-  const s: State = { ops: [...tokens].reverse(), data: [], vars: new Map() };
-  while (s.ops.length) step(schemas, r, s, false, depth);
+  const s: State = { tokens, pc: 0, data: [], vars: new Map(), budget: budgetOf(r) };
+  while (s.pc < s.tokens.length) step(schemas, r, s, false, depth);
 }
 
 function pop(s: State): number {
-  const op = s.ops.pop();
+  const op = s.tokens[s.pc++];
   if (op === undefined) throw new Error('PRC schema ends early');
   return op;
 }
@@ -107,13 +121,14 @@ function popData(s: State): Value {
 
 /** Runs (or, with `skip`, steps over) one instruction or block. */
 function step(schemas: Schemas, r: PrcBitReader, s: State, skip: boolean, depth: number): void {
-  if (!s.ops.length) return;
+  if (s.pc >= s.tokens.length) return;
+  if (--s.budget.left < 0) throw new Error('PRC schema takes too many steps');
   const op = pop(s);
   const read = (f: () => Value) => {
     if (!skip) s.data.push(f());
   };
   const block = (skipBody: boolean) => {
-    while (s.ops.length && s.ops[s.ops.length - 1] !== T.blockEnd) step(schemas, r, s, skipBody, depth);
+    while (s.pc < s.tokens.length && s.tokens[s.pc] !== T.blockEnd) step(schemas, r, s, skipBody, depth);
     step(schemas, r, s, skip, depth);
   };
   const binary = (f: (a: number, b: number) => number) => {
@@ -125,12 +140,20 @@ function step(schemas: Schemas, r: PrcBitReader, s: State, skip: boolean, depth:
     s.data.push(f(a, b));
   };
   const repeat = (n: number) => {
-    // The next instruction or block, n times (the token list is copied for all but the last).
+    // The next instruction or block, n times; all but the last run on values of their own.
+    const at = s.pc;
+    const outer = s.data;
     for (let i = 0; i < n - 1; i++) {
-      const copy: State = { ops: [...s.ops], data: [], vars: s.vars };
-      step(schemas, r, copy, false, depth);
-      s.data.push(...copy.data);
+      s.pc = at;
+      s.data = [];
+      try {
+        step(schemas, r, s, false, depth);
+      } finally {
+        for (const v of s.data) outer.push(v);
+        s.data = outer;
+      }
     }
+    s.pc = at;
     step(schemas, r, s, n <= 0, depth);
   };
   switch (op) {
@@ -175,7 +198,7 @@ function step(schemas: Schemas, r: PrcBitReader, s: State, skip: boolean, depth:
       if (skip) return step(schemas, r, s, true, depth);
       return repeat(r.int());
     case T.if: {
-      const hasElse = () => s.ops[s.ops.length - 1] === T.else;
+      const hasElse = () => s.tokens[s.pc] === T.else;
       if (skip) {
         step(schemas, r, s, true, depth);
         step(schemas, r, s, true, depth);
@@ -244,7 +267,7 @@ function step(schemas: Schemas, r: PrcBitReader, s: State, skip: boolean, depth:
       return binary((a, b) => Number(a !== b));
     case T.obsolete39:
     case T.obsolete40:
-      s.ops.pop();
+      s.pc++;
       return;
     default:
       // Pointers to surfaces, curves or other entities, and anything newer: the stream cannot be followed.
