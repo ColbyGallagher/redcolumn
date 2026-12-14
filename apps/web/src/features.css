@@ -3887,7 +3887,8 @@ html.list-dragging * {
   height: 24px;
   place-items: center;
   padding: 0;
-  border: 1px dashed #7858a5;
+  border: 1px solid transparent;
+  border-radius: 4px;
   background: transparent;
   color: var(--text-strong);
   cursor: pointer;
@@ -3898,8 +3899,10 @@ html.list-dragging * {
   background: var(--tint);
 }
 
+/* The tool in hand: the app's accent, as on the ribbon and the Tool Library. */
 .ms-tool.on {
-  background: rgba(120, 88, 165, 0.35);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
 .ms-tool:disabled,
@@ -3926,7 +3929,7 @@ html.list-dragging * {
   width: 1px;
   height: 18px;
   margin: 0 4px;
-  background: #606d84;
+  background: var(--border);
 }
 
 .ms-twist {
