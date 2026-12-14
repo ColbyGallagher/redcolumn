@@ -22,7 +22,7 @@ test('the app policy lists cloud hosts only for the providers that are configure
   assert.ok(!/microsoft|sharepoint/.test(none), none);
   assert.deepEqual(directives(none).get('frame-src'), ["'none'"]);
   const ms = directives(appCsp({ microsoft: true }));
-  assert.ok(ms.get('connect-src')!.includes('https://graph.microsoft.com'));
+  assert.ok(ms.get('connect-src')!.some((h) => h === 'https://graph.microsoft.com'));
   assert.deepEqual(ms.get('frame-src'), ["'none'"]);
 });
 

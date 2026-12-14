@@ -12,7 +12,7 @@
 // A fixture counts only for what it contains. Anything the run cannot check is shown as Not run,
 // never as a pass.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -756,8 +756,8 @@ async function main() {
     }
   }
 
-  const outDir = existsSync(COMPAT_DIR) ? COMPAT_DIR : join(tmpdir(), 'redcolumn-compat');
-  mkdirSync(outDir, { recursive: true });
+  // Without the reference folder, a fresh private temp folder (mkdtemp), never a fixed name another user could pre-create.
+  const outDir = existsSync(COMPAT_DIR) ? COMPAT_DIR : mkdtempSync(join(tmpdir(), 'redcolumn-compat-results-'));
   writeFileSync(join(outDir, 'compat-results.json'), JSON.stringify(results, null, 1) + '\n');
   const docPath = join(REPO, 'docs', 'compatibility.md');
   writeFileSync(docPath, renderMatrix(results) + '\n');

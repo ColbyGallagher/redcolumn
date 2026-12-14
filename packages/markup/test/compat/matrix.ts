@@ -64,8 +64,8 @@ const cellText = (cell: Cell | undefined, notRun: string | undefined) => {
   return detail && status !== '—' ? `**${status}** ${detail}` : status;
 };
 
-/** Pipes and line breaks would break a Markdown table cell. */
-const esc = (s: string) => s.replace(/\|/g, '\\|').replace(/\s+/g, ' ');
+/** Pipes and line breaks would break a Markdown table cell; a backslash is escaped too, so a pipe after one stays escaped. */
+const esc = (s: string) => s.replace(/[\\|]/g, '\\$&').replace(/\s+/g, ' ');
 
 function table(t: Table): string[] {
   const head = ['Feature', ...t.columns.map((c) => esc(c))];
