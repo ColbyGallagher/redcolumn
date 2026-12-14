@@ -5,7 +5,7 @@
 
 import { bluebeamColumnId } from './bluebeam.ts';
 import { parseXml, type XmlElement } from './xml.ts';
-import { safeColour } from './colour';
+import { safeColour } from './colour.ts';
 
 export type ColumnType ='text' | 'multiline' | 'choice' | 'number' | 'date' | 'checkmark' | 'formula';
 
