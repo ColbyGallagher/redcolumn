@@ -15,6 +15,7 @@
 import { PrcBitReader } from './prcBits.ts';
 import { inflateZlib } from './inflate.ts';
 import { evalSchema, readSchemas, type Schemas } from './prcSchema.ts';
+import { readCompressedTess, rebuildCompressedMesh, triangleStyles, type CompressedTess, type RebuiltMesh } from './prcCompressed.ts';
 import { IDENTITY, multiply, transformPositions, type Matrix4, type MeshPart, type MeshScene, type Rgba, type Skipped } from './mesh.ts';
 
 /** Entity type numbers (the PRC_TYPE_ constants of the specification) this reader meets. */
@@ -182,7 +183,7 @@ interface Tess3d {
   faces: Face[];
 }
 
-type Tessellation = Tess3d | { kind: 'wire' } | { kind: 'markup' } | { kind: 'compressed' } | { kind: 'unread' };
+type Tessellation = Tess3d | { kind: 'wire' } | { kind: 'markup' } | { kind: 'compressed'; data?: CompressedTess } | { kind: 'unread' };
 
 interface FileStructure {
   id: string;
@@ -978,11 +979,13 @@ function readTessellations(c: Ctx, fs: FileStructure) {
       tessMarkup(c);
       fs.tessellations[i] = { kind: 'markup' };
     } else if (type === PRC.TESS_3D_Compressed) {
-      // Highly compressed tessellation is not decoded, so the stream cannot be followed past it. The
-      // ones after it are taken to be compressed too: writers (Acrobat's "highly compressed" export)
-      // compress every body or none.
-      for (let k = i; k < count; k++) fs.tessellations[k] = { kind: 'compressed' };
-      return;
+      try {
+        fs.tessellations[i] = { kind: 'compressed', data: readCompressedTess(r, c.authoring) };
+      } catch (err) {
+        // The stream cannot be followed past a body it cannot read: those after it are not read either.
+        for (let k = i; k < count; k++) fs.tessellations[k] = { kind: 'compressed' };
+        throw err;
+      }
     } else throw new Error(`PRC: unknown tessellation ${type}`);
     c.end(type);
     c.end(PRC.TESS);
@@ -1220,6 +1223,13 @@ function inherit(from: Inherited, g: Graphics): Inherited {
 const hidden = (g: Graphics) => !(g.behaviour & GRAPHICS.show) || (g.behaviour & GRAPHICS.removed) !== 0;
 
 /** The meshes of a PRC file: every visible body with a tessellation, placed and coloured. */
+/** The file structures as read, for tools and tests that look below the scene. */
+export function readPrcStructures(bytes: Uint8Array) {
+  const header = readHeader(bytes);
+  const problems: string[] = [];
+  return { structures: header.structures.map((s) => readFileStructure(bytes, s.id, s.offsets, problems)), problems };
+}
+
 export function parsePrc(bytes: Uint8Array): MeshScene & { problems: string[] } {
   if (!isPrc(bytes)) throw new Error('Not a PRC file');
   const header = readHeader(bytes);
@@ -1237,6 +1247,19 @@ export function parsePrc(bytes: Uint8Array): MeshScene & { problems: string[] } 
   }
 
   const parts: MeshPart[] = [];
+  // Each compressed tessellation is rebuilt once, however many times it is placed.
+  const rebuiltMeshes = new Map<CompressedTess, RebuiltMesh | null>();
+  const rebuilt = (data: CompressedTess) => {
+    if (!rebuiltMeshes.has(data)) {
+      try {
+        rebuiltMeshes.set(data, rebuildCompressedMesh(data));
+      } catch (err) {
+        problems.push(`compressed tessellation: ${(err as Error).message}`);
+        rebuiltMeshes.set(data, null);
+      }
+    }
+    return rebuiltMeshes.get(data)!;
+  };
   let counts = { exact: 0, compressed: 0, wires: 0, unreadable: 0, hidden: 0 };
   let respectVisibility = true;
   const isHidden = (g: Graphics) => {
@@ -1266,7 +1289,21 @@ export function parsePrc(bytes: Uint8Array): MeshScene & { problems: string[] } 
       return;
     }
     if (tess.kind === 'compressed') {
-      counts.compressed++;
+      const mesh = tess.data ? rebuilt(tess.data) : null;
+      if (!mesh || !tess.data) {
+        counts.compressed++;
+        return;
+      }
+      const positions = transformPositions(Float32Array.from(mesh.positions), placed);
+      const byStyle = new Map<number, number[]>();
+      triangleStyles(tess.data).forEach((v, t) => {
+        // 0: no style of its own, the body's (or an ancestor's when it wins).
+        const s = v > 0 && !style.fatherWins ? v - 1 : style.style;
+        const list = byStyle.get(s) ?? [];
+        list.push(mesh.triangles[t * 3]!, mesh.triangles[t * 3 + 1]!, mesh.triangles[t * 3 + 2]!);
+        byStyle.set(s, list);
+      });
+      for (const [styleIndex, triangles] of byStyle) out.push({ name: item.name || label, positions, indices: Uint32Array.from(triangles), color: styleColor(fs.globals, styleIndex) });
       return;
     }
     if (tess.kind === 'unread') {

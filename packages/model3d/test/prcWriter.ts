@@ -10,6 +10,7 @@ import { deflateSync } from 'node:zlib';
 import { PrcBitWriter } from '../src/prcBits.ts';
 import { FACETESS, PRC, TRANSFORM } from '../src/prc.ts';
 import type { Matrix4 } from '../src/mesh.ts';
+import { writeCompressedTess, type CompressedMesh } from './prcCompressedWriter.ts';
 
 export type FaceKind = 'triangles' | 'fans' | 'strips' | 'oneNormalTriangles' | 'oneNormalFans' | 'oneNormalStrips';
 
@@ -92,7 +93,8 @@ export interface WriteOptions {
   materials?: { diffuse: number; alpha: number }[];
   styles?: WriteStyle[];
   coordinateSystems?: CartesianPlacement[];
-  tessellations: WriteTess[];
+  /** Regular tessellations, or highly compressed ones. */
+  tessellations: (WriteTess | { compressed: CompressedMesh })[];
   parts: WritePart[];
   occurrences: WriteOccurrence[];
   root: number;
@@ -270,6 +272,11 @@ function tessellation(opts: WriteOptions, version: number): Uint8Array {
   w.uint(PRC.ASM_FileStructureTessellation).base('');
   w.uint(opts.tessellations.length);
   for (const t of opts.tessellations) {
+    if ('compressed' in t) {
+      w.uint(PRC.TESS_3D_Compressed);
+      writeCompressedTess(w, t.compressed);
+      continue;
+    }
     const normals = t.normals ?? false;
     const indices: number[] = [];
     const wire: number[] = [];
