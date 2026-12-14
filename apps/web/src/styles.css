@@ -2342,6 +2342,30 @@ select[size] {
   margin-bottom: 3px;
 }
 
+/* Wide enough for its whole placeholder (the slot's own width otherwise comes from the input's
+   default size, which cut it to "Search tools and sett"); it widens further while in use. */
+.menubar .rb-search-slot {
+  flex-basis: 220px;
+  transition: flex-basis 0.15s ease;
+}
+
+.menubar .rb-search-slot:focus-within {
+  flex-basis: 350px;
+}
+
+.menubar .rb-tabs[data-fit='tight'] .rb-search-slot,
+.menubar .rb-tabs[data-fit='tight'] .rb-search-slot:focus-within {
+  flex-basis: auto;
+}
+
+/* A narrow window folds the search to its magnifier (below): the slot follows it. */
+@media (max-width: 1180px) {
+  .menubar .rb-search-slot,
+  .menubar .rb-search-slot:focus-within {
+    flex-basis: auto;
+  }
+}
+
 /* Autosave: the disk icon with a switch beside it, so on and off read at a glance. */
 .switch-track {
   position: relative;
@@ -4250,11 +4274,17 @@ select[size] {
   pointer-events: none;
 }
 
+/* Lined up with the list above it, not against the panel's edge. */
 .measure-totals {
   margin: 8px 0 0;
-  padding: 8px 0 0;
+  padding: 8px 10px 0;
   border-top: 1px solid var(--border);
   color: var(--muted);
+  list-style: none;
+}
+
+.measure-totals li + li {
+  margin-block-start: 2px;
 }
 
 .session-invite {

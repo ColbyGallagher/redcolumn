@@ -3054,10 +3054,13 @@ html.list-dragging * {
   max-height: calc(100vh - 64px);
 }
 
-.modal.shortcuts-editor > input {
+/* The search box keeps its full height with room under the intro: the dialog is a column, where the
+   dialogs' usual flex: 1 for inputs (meant for a row) squashed it to a sliver. Matches that rule's
+   specificity to win over it. */
+.modal.shortcuts-editor > input:not([type='checkbox']):not([type='radio']):not([type='color']) {
   flex: none;
   width: 100%;
-  margin-top: 4px;
+  margin-top: 10px;
 }
 
 .shortcut-list {
@@ -4652,9 +4655,22 @@ html.list-dragging * {
   align-items: center;
 }
 
+/* Styled as the other panels' filter boxes (File Access, Tool Library), not the browser's default. */
 .sets-panel .sets-filter {
   flex: 1;
   min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.sets-panel .sets-filter:focus {
+  border-color: var(--accent);
+  outline: none;
 }
 
 .sets-panel .set-create,
@@ -9700,4 +9716,10 @@ tr.hidden-markup td {
   resize: vertical;
   min-height: 40px;
   font: inherit;
+/* Calibrate: the length drawn on the sheet, then the scale it will make, as the real length is typed. */
+.modal .calibrate-result {
+  min-height: 1.4em;
+  margin: 6px 0 2px;
+  color: var(--muted);
+  font-size: 12px;
 }

@@ -2,7 +2,7 @@ import { msg, msgParts } from '@nb/i18n';
 import { keyed } from '../i18n/keyed';
 import { useState } from 'react';
 import { unitsFor, useSettings } from '../settings/settings';
-import { parseLength, type LengthUnit, type Scale } from '@nb/measure';
+import { formatFractionalInches, parseLength, readableScaleEquation, type LengthUnit, type Scale } from '@nb/measure';
 import { calibrateFromLine, calibrationLength, hasSeparateY } from '../measure/axisScale';
 
 const UNITS: LengthUnit[] = ['ft', 'in', 'yd', 'mi', 'm', 'cm', 'mm', 'km'];
@@ -33,6 +33,9 @@ export function CalibrateDialog({ delta, current, pageCount, defaultAllPages, vi
   const [axis, setAxis] = useState<'x' | 'y'>(Math.abs(delta[1]) > Math.abs(delta[0]) ? 'y' : 'x');
   const outcome = value === null ? null : calibrateFromLine(current, separate ? axis : 'both', delta, value, unit);
   const lineError = separate && 'error' in calibrationLength(delta, axis) ? (calibrationLength(delta, axis) as { error: string }).error : null;
+  // What was drawn and what it will make, so the scale can be checked before it is set.
+  const drawn = calibrationLength(delta, separate ? axis : 'both');
+  const paperLength = 'error' in drawn ? null : system === 'metric' ? `${Math.round((drawn.points / 72) * 254) / 10} mm` : formatFractionalInches(drawn.points / 72);
 
   const submit = () => {
     if (!outcome || 'error' in outcome) return;
@@ -72,6 +75,7 @@ export function CalibrateDialog({ delta, current, pageCount, defaultAllPages, vi
         )}
         <div className="row">
           <input
+            aria-label={msg('Real length')}
             autoFocus
             value={text}
             placeholder={unit === 'ft' || unit === 'in' ? msg('e.g. 25 or 25\'-6"') : msg('e.g. 12.5, 300mm or 25\'-6"')}
@@ -86,6 +90,11 @@ export function CalibrateDialog({ delta, current, pageCount, defaultAllPages, vi
             ))}
           </select>
         </div>
+        <p className="calibrate-result" aria-live="polite">
+          {outcome && !('error' in outcome)
+            ? msg('Scale: {scale}', { scale: readableScaleEquation(outcome.scale) })
+            : paperLength && msg('The line is {length} long on the sheet.', { length: paperLength })}
+        </p>
         {pageCount > 1 && !viewportName && (
           <label className="check">
             {keyed(msgParts('{input}Apply to all {pageCount} pages', { input: <input type="checkbox" checked={allPages} onChange={(e) => setAllPages(e.target.checked)} />, pageCount }))}

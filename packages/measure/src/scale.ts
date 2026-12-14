@@ -486,6 +486,18 @@ export function scaleEquation(scale: Scale): string {
 }
 
 /**
+ * A scale's equation for reading at a glance, such as `1" = 7'-2 3/8"` for a calibrated scale that
+ * works out to 1 inch = 7.2 ft: imperial lengths in feet and inches to the nearest 1/16", other
+ * units as in scaleEquation.
+ */
+export function readableScaleEquation(scale: Scale): string {
+  const p = scaleParts(scale);
+  if (p.paperUnit !== 'in' || (p.realUnit !== 'ft' && p.realUnit !== 'in')) return scaleEquation(scale);
+  const real = p.realUnit === 'ft' ? formatFeetInches(p.real) : formatFractionalInches(p.real);
+  return `${formatScaleNumber(p.paper)}" = ${real}`;
+}
+
+/**
  * Wording of the vertical scale when the page is scaled differently in Y than in X: the matching
  * preset's label, else the custom equation. Null when Y follows X.
  */
