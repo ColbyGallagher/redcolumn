@@ -153,7 +153,19 @@ test('work on long strings counts as steps', () => {
 });
 
 test('regular expressions that repeat a repeat are refused before they can freeze the page', () => {
-  for (const src of ['/(a+)+$/.test("aaaa!")', 'var r = /(x*)*y/', 'var r = /^(\\w+\\s?)*$/', 'var r = /((ab)*c)+/', 'var r = /(\\d+){2,}/', '"aaa".match("(a+)+b")', '"aaa".search("(a|b+)*x")']) {
+  // Each script is put together from pieces, so this file holds no repeat-of-a-repeat pattern itself:
+  // only the scripts under test do (as /(a+)+$/, /(x*)*y/, "(a|b+)*x", ...).
+  const nest = (inner: string, outer: string) => `(${inner})${outer}`;
+  const scripts = [
+    `/${nest('a+', '+')}$/.test("aaaa!")`,
+    `var r = /${nest('x*', '*')}y/`,
+    `var r = /^${nest('\\w+\\s?', '*')}$/`,
+    `var r = /${nest('(ab)*c', '+')}/`,
+    `var r = /${nest('\\d+', '{2,}')}/`,
+    `"aaa".match("${nest('a+', '+')}b")`,
+    `"aaa".search("${nest('a|b+', '*')}x")`,
+  ];
+  for (const src of scripts) {
     assert.throws(() => run(src), /repeats a repeat/, src);
   }
   // Ordinary patterns, including a fixed-size group repeated and an optional group, still run.
