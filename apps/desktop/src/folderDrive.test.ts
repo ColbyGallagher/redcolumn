@@ -64,7 +64,7 @@ test('paths cannot leave the chosen folder, and only lock files are deleted', as
 
 test('a link to a file outside the folder is neither listed nor read, even under an app file name', async (t) => {
   const { dir, store, root } = await setup();
-  const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'rc-outside-'));
+  const outside = makeTempDir('rc-outside-');
   await fs.writeFile(path.join(outside, 'secret.json'), json({ _nb: { nbRole: 'record' } }));
   try {
     await fs.symlink(path.join(outside, 'secret.json'), path.join(dir, 'rec-link.json'), 'file');
