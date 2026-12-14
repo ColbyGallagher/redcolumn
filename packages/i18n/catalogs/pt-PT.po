@@ -2186,7 +2186,7 @@ msgstr "Assinado por {name}{value}. A versão anterior à assinatura é mantida 
 msgid "Signing failed: {value}"
 msgstr "Falha na assinatura: {value}"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
 msgid "Single Page"
 msgstr "Página única"
 
@@ -3439,6 +3439,10 @@ msgstr "Função desconhecida {v}. Os nomes das colunas vão entre [parênteses 
 msgid "Without its sign"
 msgstr "Sem o sinal"
 
+#: apps/web/src/columns/subtotals.ts
+msgid "Avg {value}"
+msgstr ""
+
 #: apps/web/src/commands/appCommands.ts
 msgid "3D Display & Scene"
 msgstr "Visualização e cena 3D"
@@ -3598,14 +3602,6 @@ msgstr "Comparar documentos…"
 #: apps/web/src/commands/appCommands.ts
 msgid "Connect Shapes"
 msgstr "Ligar formas"
-
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx
-msgid "Continuous Pages"
-msgstr "Páginas contínuas"
-
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/Ribbon.tsx
-msgid "Continuous Side-by-Side"
-msgstr "Lado a lado contínuo"
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Convert Drawing Again…"
@@ -4153,10 +4149,6 @@ msgstr "Configurar norma de desenho…"
 msgid "Share / Email…"
 msgstr "Partilhar / enviar por e-mail…"
 
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
-msgid "Show Cover Page in Side-by-Side"
-msgstr "Mostrar capa em lado a lado"
-
 #: apps/web/src/commands/appCommands.ts apps/web/src/components/PreferencesDialog.tsx
 msgid "Show Grid"
 msgstr "Mostrar grelha"
@@ -4172,10 +4164,6 @@ msgstr "Mostrar ligações"
 #: apps/web/src/commands/appCommands.ts
 msgid "Show Open Punch Items…"
 msgstr ""
-
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx
-msgid "Side-by-Side"
-msgstr "Lado a lado"
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Sign with Digital ID…"
@@ -4328,6 +4316,22 @@ msgstr "Comunidade redcolumn"
 #: apps/web/src/commands/appCommands.ts
 msgid "redcolumn Home Page"
 msgstr ""
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx
+msgid "Continuous Pages"
+msgstr "Páginas contínuas"
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/Ribbon.tsx
+msgid "Continuous Side-by-Side"
+msgstr "Lado a lado contínuo"
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
+msgid "Show Cover Page in Side-by-Side"
+msgstr "Mostrar capa em lado a lado"
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx
+msgid "Side-by-Side"
+msgstr "Lado a lado"
 
 #. words people may type to find New PDF, separated by spaces (not shown).
 #: apps/web/src/commands/searchKeywords.ts
@@ -6911,6 +6915,10 @@ msgid "Another column has this name"
 msgstr "Outra coluna tem este nome"
 
 #: apps/web/src/components/ColumnsDialog.tsx
+msgid "Average"
+msgstr ""
+
+#: apps/web/src/components/ColumnsDialog.tsx
 msgid "Bluebeam’s checkmark: ticked off, separate from the status."
 msgstr "A marca de verificação do Bluebeam: assinalada, separada do estado."
 
@@ -6933,6 +6941,10 @@ msgstr "Ainda não é possível guardar: {value}"
 #: apps/web/src/components/ColumnsDialog.tsx
 msgid "Choices"
 msgstr "Opções"
+
+#: apps/web/src/components/ColumnsDialog.tsx
+msgid "Chosen from the column’s name; pick one to set it."
+msgstr ""
 
 #: apps/web/src/components/ColumnsDialog.tsx
 msgid "Columns ({count})"
@@ -7038,6 +7050,10 @@ msgstr "Ainda não há colunas personalizadas. Adicione uma abaixo."
 msgid "No status"
 msgstr "Sem estado"
 
+#: apps/web/src/components/ColumnsDialog.tsx
+msgid "None (a rate, such as Unit Cost)"
+msgstr ""
+
 #: apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/MarkupList.tsx
 msgid "Required"
 msgstr "Obrigatório"
@@ -7083,6 +7099,10 @@ msgid "Statuses markups can be given in the list and Properties. Reviewers see t
 msgstr "Estados que as marcações podem ter na lista e nas Propriedades. Os revisores veem a cor junto a cada marcação."
 
 #: apps/web/src/components/ColumnsDialog.tsx
+msgid "Sum"
+msgstr ""
+
+#: apps/web/src/components/ColumnsDialog.tsx
 msgid "The Spaces the markup lies in."
 msgstr "Os espaços em que a marcação se encontra."
 
@@ -7125,6 +7145,10 @@ msgstr "A etiqueta ou o número de folha da página."
 #: apps/web/src/components/ColumnsDialog.tsx
 msgid "This document is read-only; columns can be viewed and exported but not changed."
 msgstr "Este documento é só de leitura; as colunas podem ser vistas e exportadas, mas não alteradas."
+
+#: apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/model3d/Review.tsx apps/web/src/takeoff/reports.ts
+msgid "Total"
+msgstr ""
 
 #: apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/takeoff/reports.ts
 msgid "Type"
@@ -11684,10 +11708,6 @@ msgstr "Medições"
 
 #: apps/web/src/components/MarkupList.tsx
 msgid "Takeoff view: show the items of each measurement’s assembly, with their quantities, under it"
-msgstr ""
-
-#: apps/web/src/components/MarkupList.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/model3d/Review.tsx apps/web/src/takeoff/reports.ts
-msgid "Total"
 msgstr ""
 
 #: apps/web/src/components/MarkupList.tsx
@@ -28313,6 +28333,10 @@ msgstr ""
 
 #: apps/web/src/studio/drive/dropbox.ts
 msgid "Dropbox could not {what}: the file changed in Dropbox since redcolumn last read it. Refresh and try again."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox did not let redcolumn {what}: the Dropbox account's email address is not verified yet. Verify it in Dropbox, then try again."
 msgstr ""
 
 #: apps/web/src/studio/drive/dropbox.ts

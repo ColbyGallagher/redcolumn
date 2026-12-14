@@ -2186,7 +2186,7 @@ msgstr "Signiert von {name}{value}. Die Version vor dem Signieren wird unter Dok
 msgid "Signing failed: {value}"
 msgstr "Signieren fehlgeschlagen: {value}"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
 msgid "Single Page"
 msgstr "Einzelseite"
 
@@ -3439,6 +3439,10 @@ msgstr "Unbekannte Funktion {v}. Spaltennamen stehen in [eckigen Klammern]."
 msgid "Without its sign"
 msgstr "Ohne Vorzeichen"
 
+#: apps/web/src/columns/subtotals.ts
+msgid "Avg {value}"
+msgstr ""
+
 #: apps/web/src/commands/appCommands.ts
 msgid "3D Display & Scene"
 msgstr "3D-Anzeige & Szene"
@@ -3598,14 +3602,6 @@ msgstr "Dokumente vergleichen…"
 #: apps/web/src/commands/appCommands.ts
 msgid "Connect Shapes"
 msgstr "Formen verbinden"
-
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx
-msgid "Continuous Pages"
-msgstr "Fortlaufende Seiten"
-
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/Ribbon.tsx
-msgid "Continuous Side-by-Side"
-msgstr "Fortlaufend nebeneinander"
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Convert Drawing Again…"
@@ -4153,10 +4149,6 @@ msgstr "Zeichnungsstandard einrichten…"
 msgid "Share / Email…"
 msgstr "Teilen / E-Mail…"
 
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
-msgid "Show Cover Page in Side-by-Side"
-msgstr "Deckblatt in Nebeneinander anzeigen"
-
 #: apps/web/src/commands/appCommands.ts apps/web/src/components/PreferencesDialog.tsx
 msgid "Show Grid"
 msgstr "Raster anzeigen"
@@ -4172,10 +4164,6 @@ msgstr "Links anzeigen"
 #: apps/web/src/commands/appCommands.ts
 msgid "Show Open Punch Items…"
 msgstr ""
-
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx
-msgid "Side-by-Side"
-msgstr "Nebeneinander"
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Sign with Digital ID…"
@@ -4328,6 +4316,22 @@ msgstr "redcolumn-Community"
 #: apps/web/src/commands/appCommands.ts
 msgid "redcolumn Home Page"
 msgstr ""
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx
+msgid "Continuous Pages"
+msgstr "Fortlaufende Seiten"
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/Ribbon.tsx
+msgid "Continuous Side-by-Side"
+msgstr "Fortlaufend nebeneinander"
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
+msgid "Show Cover Page in Side-by-Side"
+msgstr "Deckblatt in Nebeneinander anzeigen"
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx
+msgid "Side-by-Side"
+msgstr "Nebeneinander"
 
 #. words people may type to find New PDF, separated by spaces (not shown).
 #: apps/web/src/commands/searchKeywords.ts
@@ -6911,6 +6915,10 @@ msgid "Another column has this name"
 msgstr "Eine andere Spalte hat diesen Namen"
 
 #: apps/web/src/components/ColumnsDialog.tsx
+msgid "Average"
+msgstr ""
+
+#: apps/web/src/components/ColumnsDialog.tsx
 msgid "Bluebeam’s checkmark: ticked off, separate from the status."
 msgstr "Das Häkchen von Bluebeam: abgehakt, unabhängig vom Status."
 
@@ -6933,6 +6941,10 @@ msgstr "Speichern noch nicht möglich: {value}"
 #: apps/web/src/components/ColumnsDialog.tsx
 msgid "Choices"
 msgstr "Auswahlmöglichkeiten"
+
+#: apps/web/src/components/ColumnsDialog.tsx
+msgid "Chosen from the column’s name; pick one to set it."
+msgstr ""
 
 #: apps/web/src/components/ColumnsDialog.tsx
 msgid "Columns ({count})"
@@ -7038,6 +7050,10 @@ msgstr "Noch keine eigenen Spalten. Fügen Sie unten eine hinzu."
 msgid "No status"
 msgstr "Kein Status"
 
+#: apps/web/src/components/ColumnsDialog.tsx
+msgid "None (a rate, such as Unit Cost)"
+msgstr ""
+
 #: apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/MarkupList.tsx
 msgid "Required"
 msgstr "Erforderlich"
@@ -7083,6 +7099,10 @@ msgid "Statuses markups can be given in the list and Properties. Reviewers see t
 msgstr "Status, die Markierungen in der Liste und in den Eigenschaften erhalten können. Prüfer sehen die Farbe neben jeder Markierung."
 
 #: apps/web/src/components/ColumnsDialog.tsx
+msgid "Sum"
+msgstr ""
+
+#: apps/web/src/components/ColumnsDialog.tsx
 msgid "The Spaces the markup lies in."
 msgstr "Die Räume, in denen die Markierung liegt."
 
@@ -7125,6 +7145,10 @@ msgstr "Die Beschriftung oder Blattnummer der Seite."
 #: apps/web/src/components/ColumnsDialog.tsx
 msgid "This document is read-only; columns can be viewed and exported but not changed."
 msgstr "Dieses Dokument ist schreibgeschützt; Spalten können angezeigt und exportiert, aber nicht geändert werden."
+
+#: apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/model3d/Review.tsx apps/web/src/takeoff/reports.ts
+msgid "Total"
+msgstr "Gesamt"
 
 #: apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/takeoff/reports.ts
 msgid "Type"
@@ -11685,10 +11709,6 @@ msgstr "Mengenermittlung"
 #: apps/web/src/components/MarkupList.tsx
 msgid "Takeoff view: show the items of each measurement’s assembly, with their quantities, under it"
 msgstr ""
-
-#: apps/web/src/components/MarkupList.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/model3d/Review.tsx apps/web/src/takeoff/reports.ts
-msgid "Total"
-msgstr "Gesamt"
 
 #: apps/web/src/components/MarkupList.tsx
 msgid "Type text to match. !text excludes, =text is exact, >10 or <=5 compare numbers, (blank) finds empty cells."
@@ -28313,6 +28333,10 @@ msgstr ""
 
 #: apps/web/src/studio/drive/dropbox.ts
 msgid "Dropbox could not {what}: the file changed in Dropbox since redcolumn last read it. Refresh and try again."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox did not let redcolumn {what}: the Dropbox account's email address is not verified yet. Verify it in Dropbox, then try again."
 msgstr ""
 
 #: apps/web/src/studio/drive/dropbox.ts
