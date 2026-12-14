@@ -9,6 +9,7 @@ export type Coverage = { spec: string } | { skip: string } | 'todo';
 export const COVERAGE: Record<string, Coverage> = {
   'batch.colour': { spec: 'batch' },
   'batch.crop': { spec: 'batch' },
+  'batch.download': { spec: 'sequences' },
   'batch.flatten': { spec: 'batch' },
   'batch.headerFooter': { spec: 'batch' },
   'batch.link': { spec: 'batch' },
@@ -19,6 +20,8 @@ export const COVERAGE: Record<string, Coverage> = {
   'batch.reduce': { spec: 'batch' },
   'batch.removeHeaderFooter': { spec: 'batch' },
   'batch.repair': { spec: 'batch' },
+  'batch.script': { spec: 'sequences' },
+  'batch.sequences': { spec: 'sequences' },
   'batch.sign': { spec: 'batch' },
   'batch.split': { spec: 'batch' },
   'batch.stamp': { spec: 'batch' },
