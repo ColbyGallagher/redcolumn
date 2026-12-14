@@ -36,6 +36,8 @@ export interface MockGleanOptions {
   agentPageSize?: number;
   /** False: registration gives no RFC 7592 registration_client_uri or registration_access_token. */
   clientManagement?: boolean;
+  /** False: the instance takes no chat files (uploadchatfiles answers 403). */
+  uploads?: boolean;
 }
 
 export interface MockAgent {
@@ -56,6 +58,8 @@ export interface MockGlean {
   tokenRequests: URLSearchParams[];
   /** Agent list requests: which endpoint, and the body. */
   agentRequests: { path: string; body: Record<string, unknown> }[];
+  /** Files uploaded for chat (uploadchatfiles): each part's file name, type and size, by request. */
+  uploads: { name: string; type: string; bytes: number }[][];
   /** Forgets a registered client, as an admin removing the app would. */
   revokeClient(clientId: string): void;
   /** Tokens accepted right now; delete one to make it expire. */
@@ -103,6 +107,7 @@ export async function startMockGlean(options: MockGleanOptions = {}): Promise<Mo
     registered: [],
     tokenRequests: [],
     agentRequests: [],
+    uploads: [],
     revokeClient: (clientId) => void clients.delete(clientId),
     tokens,
     close: async () => undefined,
@@ -197,6 +202,23 @@ export async function startMockGlean(options: MockGleanOptions = {}): Promise<Mo
       const request = JSON.parse(body || '{}') as { name?: unknown };
       state.agentRequests.push({ path: url.pathname, body: request });
       return json(res, 200, { agents: named(request).map(withCapabilities) });
+    }
+    if (url.pathname === '/rest/api/v1/uploadchatfiles' && req.method === 'POST') {
+      // multipart/form-data with one `files` part per file (UploadChatFilesRequest).
+      if (options.uploads === false) return json(res, 403, { message: 'Chat files are turned off' });
+      const boundary = /boundary=([^;]+)/.exec(req.headers['content-type'] ?? '')?.[1];
+      if (!boundary) return json(res, 400, { message: 'Not multipart' });
+      const files = body
+        .split(`--${boundary}`)
+        .slice(1, -1)
+        .map((part) => {
+          const cut = part.indexOf('\r\n\r\n');
+          const head = part.slice(0, cut);
+          return { name: /filename="([^"]*)"/.exec(head)?.[1] ?? '', type: /content-type:\s*([^\r\n]+)/i.exec(head)?.[1]?.trim() ?? '', bytes: part.length - cut - 6 };
+        });
+      state.uploads.push(files);
+      const now = Math.floor(Date.now() / 1000);
+      return json(res, 200, { files: files.map((f, i) => ({ id: `FILE_${state.uploads.length}_${i + 1}`, name: f.name, metadata: { status: 'PROCESSED', uploadTime: now, mimeType: f.type } })) });
     }
     if (url.pathname === '/rest/api/v1/chat' && req.method === 'POST') {
       const request = JSON.parse(body) as MockChatRequest;

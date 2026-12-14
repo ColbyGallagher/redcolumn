@@ -1,5 +1,5 @@
 import type { GleanPath } from '../../../desktop/src/gleanOrigin';
-import { ChatAuthError, ChatBusyError, type ChatEvents, type ChatModel, type ChatProvider, type ChatReply, type ChatSource, type ChatTurn } from './provider';
+import { ChatAuthError, ChatBusyError, type ChatEvents, type ChatImage, type ChatModel, type ChatProvider, type ChatReply, type ChatSource, type ChatTurn } from './provider';
 
 /**
  * Glean's Chat API (POST /rest/api/v1/chat) and agent list (POST /api/agents/search, or the older
@@ -67,7 +67,7 @@ export function takeLines(state: { buf: string }, chunk: string): string[] {
  */
 export function gleanMessages(turns: readonly ChatTurn[]) {
   return turns
-    .map((turn) => ({ author: turn.role === 'user' ? 'USER' : 'GLEAN_AI', messageType: 'CONTENT', fragments: [{ text: turn.text }] }))
+    .map((turn) => ({ author: turn.role === 'user' ? 'USER' : 'GLEAN_AI', messageType: 'CONTENT', fragments: [{ text: turn.text }], ...(turn.fileIds?.length ? { uploadedFileIds: turn.fileIds } : {}) }))
     .reverse();
 }
 
@@ -105,19 +105,23 @@ export function foldResponse(reply: ChatReply, response: WireResponse, events: C
   }
 }
 
+/** What an error body says: its message, or the start of the text. */
+function detailOf(body: string): string {
+  try {
+    const json = JSON.parse(body) as { message?: unknown; error?: unknown };
+    return typeof json.message === 'string' ? json.message : typeof json.error === 'string' ? json.error : '';
+  } catch {
+    return body.trim().slice(0, 300);
+  }
+}
+
 function errorOf(status: number, retryAfter: string | null, body: string): Error {
   if (status === 401 || status === 403) return new ChatAuthError();
   if (status === 429) {
     const seconds = retryAfter !== null && /^\d+$/.test(retryAfter.trim()) ? Number(retryAfter) : null;
     return new ChatBusyError(seconds);
   }
-  let detail = '';
-  try {
-    const json = JSON.parse(body) as { message?: unknown; error?: unknown };
-    detail = typeof json.message === 'string' ? json.message : typeof json.error === 'string' ? json.error : '';
-  } catch {
-    detail = body.trim().slice(0, 300);
-  }
+  const detail = detailOf(body);
   if (status === 202) return new Error('Glean is still answering an earlier message in this chat.');
   if (status === 408) return new Error('Glean took too long to answer.');
   return new Error(detail ? `Glean answered ${status}: ${detail}` : `Glean answered ${status}.`);
@@ -193,6 +197,30 @@ export class GleanProvider implements ChatProvider {
   private async legacyAgents(signal?: AbortSignal): Promise<unknown[] | null> {
     const { json } = await this.call('agents/legacy', {}, signal);
     return json && Array.isArray(json.agents) ? json.agents : null;
+  }
+
+  /**
+   * Uploads pictures with POST /rest/api/v1/uploadchatfiles (multipart), for a message to name in
+   * uploadedFileIds. Throws with the reason when Glean refuses them or reports them failed.
+   */
+  async upload(images: readonly ChatImage[], signal?: AbortSignal): Promise<string[]> {
+    let text = '';
+    const result = await this.transport('files', { files: images }, (chunk) => (text += chunk), signal);
+    // 403 here means pictures are not allowed (a token without the scope, files turned off), not a lost sign-in.
+    if (result.status === 403) throw new Error(detailOf(text) ? `Glean answered 403: ${detailOf(text)}` : 'Glean answered 403.');
+    if (result.status < 200 || result.status >= 300) throw errorOf(result.status, result.retryAfter, text);
+    let files: unknown;
+    try {
+      files = (JSON.parse(text) as { files?: unknown }).files;
+    } catch {
+      files = null;
+    }
+    const list = Array.isArray(files) ? (files as { id?: unknown; metadata?: { status?: unknown; failureReason?: unknown } }[]) : [];
+    const failed = list.find((f) => f?.metadata?.status === 'FAILED');
+    if (failed) throw new Error(`Glean could not take the picture (${String(failed.metadata?.failureReason ?? 'failed')}).`);
+    const ids = list.map((f) => f?.id).filter((id): id is string => typeof id === 'string' && !!id);
+    if (ids.length !== images.length) throw new Error('Glean did not keep the picture.');
+    return ids;
   }
 
   async send(turns: readonly ChatTurn[], modelId: string, events: ChatEvents, signal?: AbortSignal): Promise<ChatReply> {
