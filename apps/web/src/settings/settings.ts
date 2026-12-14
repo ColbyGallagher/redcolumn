@@ -240,6 +240,8 @@ export interface Settings {
    * Offset: the distance copies are made at, as typed in the page's units (empty: through the
    * clicked point), and how many copies each click makes.
    */
+  /** Smart Fill: openings up to this wide are closed, as typed: screen pixels (a number), or a length with a unit on a scaled page. Empty: automatic. */
+  fillGap: string;
   offsetDistance: string;
   offsetCount: number;
   /** Fillet radius and Chamfer distance as typed (empty: a sharp corner). */
@@ -559,6 +561,7 @@ export const DEFAULT_SETTINGS: Settings = {
   toolPreviews: true,
   eraserSize: 'medium',
   eraserWhole: false,
+  fillGap: '',
   offsetDistance: '',
   offsetCount: 1,
   filletRadius: '',

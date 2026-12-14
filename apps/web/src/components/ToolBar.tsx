@@ -26,6 +26,7 @@ import { takesAssembly } from '../assemblies/assemblyChoice';
 import { useAssemblyChoice } from './AssemblyInputs';
 import { groupsInDock, moveToolGroup, type ToolDock, type ToolDockLayout } from './toolbarDock';
 import { configureDockGroups, getDockLayout, setDockLayout, subscribeDockLayout } from './toolbarDockStore';
+import { settings, useSettings } from '../settings/settings';
 
 /** How a tool's shortcut is shown in menus and tooltips, e.g. `L` or `Shift+N` (from the active profile). */
 export function toolShortcut(tool: Tool): string | undefined {
@@ -365,6 +366,19 @@ function useDockHost(side: 'left' | 'right') {
   return host;
 }
 
+/** Smart Fill's gap size: screen pixels (a bare number) or a real length with a unit. */
+function FillGapField({ enabled }: { enabled: boolean }) {
+  const { fillGap } = useSettings();
+  const t = fillGap.trim();
+  const bad = !!t && !/^\d+(?:[.,]\d+)?\s*(?:px)?$/i.test(t) && parseLength(t, 'ft') === null;
+  return (
+    <label className="field" title={msg('Openings up to this wide are closed, like door openings, and door swings that size are ignored. A number is screen pixels; a length with a unit (3 ft 6 in, 900 mm) is real size on a page with a scale. Empty: only lines that stop just short of each other.')}>
+      {msg('Close gaps up to')}
+      <input value={fillGap} disabled={!enabled} size={7} placeholder={msg('auto')} aria-invalid={bad || undefined} onChange={(e) => settings.set({ fillGap: e.target.value })} />
+    </label>
+  );
+}
+
 export function ToolBar({ tools, state, styleType, textType, textMarkupStyle, markups, selectedStyle, cloudBubble, geometry, selection, enabled, visibleTools, author, onPlaceStamp, onNewStamp, onManageStamps, onUndo, onRedo, toolbarMenu }: ToolBarProps) {
   const seen = new Set<Tool>();
   const shown = ({ tool }: { tool: Tool }) => {
@@ -606,6 +620,9 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
                 ))}
               </select>
             </label>
+          </PropLine>
+          <PropLine>
+            <FillGapField enabled={enabled} />
           </PropLine>
         </Cluster>
       )}
