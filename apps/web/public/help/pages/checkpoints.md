@@ -1,6 +1,6 @@
 # Checkpoints
 
-redcolumn saves checkpoints of each open document's markups as you work, whether the changes come from you or from the [chat](#glean-chat). Restore one to bring back the markups as they were at that moment.
+redcolumn saves checkpoints of each open document's markups as you work, whether the changes come from you or from the [chat](#chat). Restore one to bring back the markups as they were at that moment.
 
 Open them with {{Document > Checkpoints…}}, or with the **Checkpoints** tab at the top of the chat.
 
