@@ -28,11 +28,12 @@ export interface MeshScene {
 /**
  * Something in the file that is not drawn: `progressive` (U3D level-of-detail updates past the
  * base mesh that could not be read: `count` positions), `exact` (PRC exact surfaces with no tessellation: `count` bodies),
- * `compressed` (PRC highly compressed tessellation: `count` bodies), `wires` (PRC bodies that are
+ * `exactFaces` (faces of PRC exact bodies on surfaces or curves that cannot be drawn: `count` faces),
+ * `compressed` (PRC highly compressed tessellation that could not be rebuilt: `count` bodies), `wires` (PRC bodies that are
  * only lines: `count`), `unreadable` (PRC bodies whose data could not be read: `count`).
  */
 export interface Skipped {
-  kind: 'progressive' | 'exact' | 'compressed' | 'wires' | 'unreadable';
+  kind: 'progressive' | 'exact' | 'exactFaces' | 'compressed' | 'wires' | 'unreadable';
   count: number;
 }
 

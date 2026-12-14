@@ -15,6 +15,9 @@
 import { PrcBitReader } from './prcBits.ts';
 import { inflateZlib } from './inflate.ts';
 import { evalSchema, readSchemas, type Schemas } from './prcSchema.ts';
+import { readExactGeometry, type Body, type BrepInput, type TopoContext } from './prcBrep.ts';
+import { tessellateFace, UnsupportedGeometry } from './prcSurface.ts';
+import { readCompressedTess, rebuildCompressedMesh, triangleStyles, type CompressedTess, type RebuiltMesh } from './prcCompressed.ts';
 import { IDENTITY, multiply, transformPositions, type Matrix4, type MeshPart, type MeshScene, type Rgba, type Skipped } from './mesh.ts';
 
 /** Entity type numbers (the PRC_TYPE_ constants of the specification) this reader meets. */
@@ -49,6 +52,7 @@ export const PRC = {
   ASM_FileStructureGlobals: 303,
   ASM_FileStructureTree: 304,
   ASM_FileStructureTessellation: 305,
+  ASM_FileStructureGeometry: 306,
   ASM_ProductOccurrence: 310,
   ASM_PartDefinition: 311,
   ASM_Filter: 320,
@@ -139,6 +143,8 @@ interface Item {
   tessellation: number;
   /** Children of a set. */
   items: Item[];
+  /** A B-rep model's body in the exact geometry: topological context and body, from 0. */
+  exact?: { context: number; body: number };
 }
 
 interface Part {
@@ -182,7 +188,7 @@ interface Tess3d {
   faces: Face[];
 }
 
-type Tessellation = Tess3d | { kind: 'wire' } | { kind: 'markup' } | { kind: 'compressed' } | { kind: 'unread' };
+type Tessellation = Tess3d | { kind: 'wire' } | { kind: 'markup' } | { kind: 'compressed'; data?: CompressedTess } | { kind: 'unread' };
 
 interface FileStructure {
   id: string;
@@ -191,6 +197,8 @@ interface FileStructure {
   parts: Part[];
   occurrences: Occurrence[];
   tessellations: Tessellation[];
+  /** The exact geometry's topological contexts. */
+  contexts: TopoContext[];
 }
 
 /** A reading context: the bit reader, its section's schema, and the "current" name and graphics. */
@@ -368,11 +376,10 @@ function itemContent(c: Ctx, type: number): Item {
   return { type, name: n, graphics, localCs: c.r.uint() - 1, tessellation: c.r.uint() - 1, items: [] };
 }
 
-function exactGeometry(r: PrcBitReader) {
-  if (r.bit()) {
-    r.uint();
-    r.uint();
-  }
+/** The context and body (stored from 1) of exact geometry, if the item has some. */
+function exactGeometry(r: PrcBitReader): { context: number; body: number } | undefined {
+  if (!r.bit()) return undefined;
+  return { context: r.uint() - 1, body: r.uint() - 1 };
 }
 
 /** A representation item, by its type; `dispatched` when read as "any representation item". */
@@ -382,7 +389,7 @@ function representationItem(c: Ctx, dispatched = true): Item & { matrix?: Matrix
   const item: Item & { matrix?: Matrix4 } = itemContent(c, type);
   switch (type) {
     case PRC.RI_BrepModel:
-      exactGeometry(r);
+      item.exact = exactGeometry(r);
       r.bit(); // closed
       break;
     case PRC.RI_Curve:
@@ -978,11 +985,13 @@ function readTessellations(c: Ctx, fs: FileStructure) {
       tessMarkup(c);
       fs.tessellations[i] = { kind: 'markup' };
     } else if (type === PRC.TESS_3D_Compressed) {
-      // Highly compressed tessellation is not decoded, so the stream cannot be followed past it. The
-      // ones after it are taken to be compressed too: writers (Acrobat's "highly compressed" export)
-      // compress every body or none.
-      for (let k = i; k < count; k++) fs.tessellations[k] = { kind: 'compressed' };
-      return;
+      try {
+        fs.tessellations[i] = { kind: 'compressed', data: readCompressedTess(r, c.authoring) };
+      } catch (err) {
+        // The stream cannot be followed past a body it cannot read: those after it are not read either.
+        for (let k = i; k < count; k++) fs.tessellations[k] = { kind: 'compressed' };
+        throw err;
+      }
     } else throw new Error(`PRC: unknown tessellation ${type}`);
     c.end(type);
     c.end(PRC.TESS);
@@ -1044,7 +1053,7 @@ function readFileStructure(bytes: Uint8Array, id: string, offsets: number[], pro
   // The uncompressed file structure header: "PRC", minimal version, authoring version, ids.
   const head = offsets[0] ?? 0;
   const authoring = head + 11 <= bytes.length ? new DataView(bytes.buffer, bytes.byteOffset).getUint32(head + 7, true) : 8137;
-  const fs: FileStructure = { id, authoring, globals: { colors: [], materials: [], styles: [], coordinateSystems: [] }, parts: [], occurrences: [], tessellations: [] };
+  const fs: FileStructure = { id, authoring, globals: { colors: [], materials: [], styles: [], coordinateSystems: [] }, parts: [], occurrences: [], tessellations: [], contexts: [] };
   let schemas: Schemas = new Map();
   const globals = section(bytes, offsets[1]);
   if (globals) {
@@ -1070,6 +1079,18 @@ function readFileStructure(bytes: Uint8Array, id: string, offsets: number[], pro
       readTessellations(new Ctx(new PrcBitReader(tessellation), schemas, authoring), fs);
     } catch (err) {
       problems.push(`tessellation: ${(err as Error).message}`);
+    }
+  }
+  const geometry = section(bytes, offsets[4]);
+  if (geometry) {
+    const c = new Ctx(new PrcBitReader(geometry), schemas, authoring);
+    const input: BrepInput = { r: c.r, attributes: () => attributes(c), name: () => name(c), end: (t) => c.end(t), transformation3d: () => transformation3d(c.r) };
+    try {
+      c.expect(PRC.ASM_FileStructureGeometry);
+      base(c);
+      fs.contexts = readExactGeometry(input, fs.contexts);
+    } catch (err) {
+      problems.push(`geometry: ${(err as Error).message}`);
     }
   }
   return fs;
@@ -1220,6 +1241,13 @@ function inherit(from: Inherited, g: Graphics): Inherited {
 const hidden = (g: Graphics) => !(g.behaviour & GRAPHICS.show) || (g.behaviour & GRAPHICS.removed) !== 0;
 
 /** The meshes of a PRC file: every visible body with a tessellation, placed and coloured. */
+/** The file structures as read, for tools and tests that look below the scene. */
+export function readPrcStructures(bytes: Uint8Array) {
+  const header = readHeader(bytes);
+  const problems: string[] = [];
+  return { structures: header.structures.map((s) => readFileStructure(bytes, s.id, s.offsets, problems)), problems };
+}
+
 export function parsePrc(bytes: Uint8Array): MeshScene & { problems: string[] } {
   if (!isPrc(bytes)) throw new Error('Not a PRC file');
   const header = readHeader(bytes);
@@ -1237,12 +1265,62 @@ export function parsePrc(bytes: Uint8Array): MeshScene & { problems: string[] } 
   }
 
   const parts: MeshPart[] = [];
-  let counts = { exact: 0, compressed: 0, wires: 0, unreadable: 0, hidden: 0 };
+  // Each compressed tessellation is rebuilt once, however many times it is placed.
+  const rebuiltMeshes = new Map<CompressedTess, RebuiltMesh | null>();
+  const rebuilt = (data: CompressedTess) => {
+    if (!rebuiltMeshes.has(data)) {
+      try {
+        rebuiltMeshes.set(data, rebuildCompressedMesh(data));
+      } catch (err) {
+        problems.push(`compressed tessellation: ${(err as Error).message}`);
+        rebuiltMeshes.set(data, null);
+      }
+    }
+    return rebuiltMeshes.get(data)!;
+  };
+  let counts = { exact: 0, exactFaces: 0, compressed: 0, wires: 0, unreadable: 0, hidden: 0 };
   let respectVisibility = true;
   const isHidden = (g: Graphics) => {
     if (!respectVisibility || !hidden(g)) return false;
     counts.hidden++;
     return true;
+  };
+
+  /** A body of exact geometry, tessellated face by face. Faces that cannot be drawn are counted. */
+  const exactMeshes = new Map<Body, { positions: Float32Array; indices: Uint32Array; failed: number } | null>();
+  const drawExact = (fs: FileStructure, item: Item, placed: Matrix4, style: Inherited, label: string, out: MeshPart[]) => {
+    const body = fs.contexts[item.exact!.context]?.bodies[item.exact!.body];
+    if (!body || body.kind !== 'brep') {
+      if (!body || body.kind !== 'wire') counts.exact++;
+      else counts.wires++;
+      return;
+    }
+    if (!exactMeshes.has(body)) {
+      const positions: number[] = [];
+      const indices: number[] = [];
+      let failed = 0;
+      for (const shell of body.shells) {
+        for (const { face, orientation } of shell.faces) {
+          try {
+            const mesh = tessellateFace(face, orientation === 0);
+            const base = positions.length / 3;
+            positions.push(...mesh.positions);
+            for (const i of mesh.triangles) indices.push(base + i);
+          } catch (err) {
+            failed++;
+            if (!(err instanceof UnsupportedGeometry)) problems.push(`exact geometry: ${(err as Error).message}`);
+          }
+        }
+      }
+      exactMeshes.set(body, indices.length ? { positions: Float32Array.from(positions), indices: Uint32Array.from(indices), failed } : null);
+      counts.exactFaces += failed;
+    }
+    const mesh = exactMeshes.get(body);
+    if (!mesh) {
+      counts.exact++;
+      return;
+    }
+    out.push({ name: item.name || label, positions: transformPositions(mesh.positions, placed), indices: mesh.indices, color: styleColor(fs.globals, style.style) });
   };
 
   const drawItem = (fs: FileStructure, item: Item, matrix: Matrix4, from: Inherited, label: string, out: MeshPart[]) => {
@@ -1256,6 +1334,10 @@ export function parsePrc(bytes: Uint8Array): MeshScene & { problems: string[] } 
     }
     if (item.type === PRC.RI_CoordinateSystem || item.type === PRC.RI_Direction || item.type === PRC.RI_PointSet) return;
     const tess = item.tessellation >= 0 ? fs.tessellations[item.tessellation] : undefined;
+    if (!tess && item.exact) {
+      drawExact(fs, item, placed, style, label, out);
+      return;
+    }
     if (!tess) {
       if (item.type === PRC.RI_BrepModel) counts.exact++;
       else if (item.type === PRC.RI_Curve || item.type === PRC.RI_PolyWire) counts.wires++;
@@ -1266,7 +1348,21 @@ export function parsePrc(bytes: Uint8Array): MeshScene & { problems: string[] } 
       return;
     }
     if (tess.kind === 'compressed') {
-      counts.compressed++;
+      const mesh = tess.data ? rebuilt(tess.data) : null;
+      if (!mesh || !tess.data) {
+        counts.compressed++;
+        return;
+      }
+      const positions = transformPositions(Float32Array.from(mesh.positions), placed);
+      const byStyle = new Map<number, number[]>();
+      triangleStyles(tess.data).forEach((v, t) => {
+        // 0: no style of its own, the body's (or an ancestor's when it wins).
+        const s = v > 0 && !style.fatherWins ? v - 1 : style.style;
+        const list = byStyle.get(s) ?? [];
+        list.push(mesh.triangles[t * 3]!, mesh.triangles[t * 3 + 1]!, mesh.triangles[t * 3 + 2]!);
+        byStyle.set(s, list);
+      });
+      for (const [styleIndex, triangles] of byStyle) out.push({ name: item.name || label, positions, indices: Uint32Array.from(triangles), color: styleColor(fs.globals, styleIndex) });
       return;
     }
     if (tess.kind === 'unread') {
@@ -1348,11 +1444,13 @@ export function parsePrc(bytes: Uint8Array): MeshScene & { problems: string[] } 
   if (!parts.length && counts.hidden > 0) {
     // Everything hidden: some writers leave the "show" bit clear throughout; show it all rather than nothing.
     respectVisibility = false;
-    counts = { exact: 0, compressed: 0, wires: 0, unreadable: 0, hidden: 0 };
+    counts = { exact: 0, exactFaces: 0, compressed: 0, wires: 0, unreadable: 0, hidden: 0 };
+    exactMeshes.clear();
     parts.push(...draw());
   }
   const skipped: Skipped[] = [];
   if (counts.exact) skipped.push({ kind: 'exact', count: counts.exact });
+  if (counts.exactFaces) skipped.push({ kind: 'exactFaces', count: counts.exactFaces });
   if (counts.compressed) skipped.push({ kind: 'compressed', count: counts.compressed });
   if (counts.wires) skipped.push({ kind: 'wires', count: counts.wires });
   if (counts.unreadable) skipped.push({ kind: 'unreadable', count: counts.unreadable });

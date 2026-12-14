@@ -19,9 +19,11 @@ export function skippedText(skipped: readonly Skipped[]): string | null {
       case 'progressive':
         return msg('{count} finer-detail points of the U3D mesh could not be read and are not shown (only its base mesh).', { count: s.count });
       case 'exact':
-        return msg('{count} PRC bodies have exact (B-rep) surfaces only, with no triangles, and are not shown.', { count: s.count });
+        return msg('{count} PRC bodies of exact (B-rep) geometry could not be drawn and are not shown.', { count: s.count });
+      case 'exactFaces':
+        return msg('{count} faces of exact (B-rep) bodies are on surfaces that cannot be drawn yet and are not shown.', { count: s.count });
       case 'compressed':
-        return msg('{count} PRC bodies use highly compressed tessellation, which cannot be read yet, and are not shown.', { count: s.count });
+        return msg('{count} PRC bodies use highly compressed tessellation that could not be rebuilt and are not shown.', { count: s.count });
       case 'wires':
         return msg('{count} PRC bodies are lines only and are not shown.', { count: s.count });
       case 'unreadable':
