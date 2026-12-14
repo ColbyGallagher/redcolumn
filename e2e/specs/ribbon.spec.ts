@@ -78,7 +78,7 @@ test.describe('ribbon', () => {
     expect((await app.command('tool.rect')).checked).toBe(true);
 
     // Ctrl+F1 folds the ribbon to its tabs; a tab drops its commands down until one is used.
-    await app.page.keyboard.press('Control+F1');
+    await app.page.keyboard.press('ControlOrMeta+F1');
     expect((await app.command('window.ribbonTabs')).checked).toBe(true);
     expect((await app.command('window.collapseRibbon')).checked).toBe(true);
     await expect(ribbon(app).locator('.rb-body')).toHaveCount(0);

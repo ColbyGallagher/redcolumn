@@ -27,7 +27,7 @@ const box = (m: Raw) => {
 async function typeAndCommit(app: App, text: string) {
   await expect(app.page.locator('div.text-editor')).toBeVisible();
   await app.page.keyboard.type(text);
-  await app.page.keyboard.press('Control+Enter');
+  await app.page.keyboard.press('ControlOrMeta+Enter');
   await expect(app.page.locator('div.text-editor')).toHaveCount(0);
   // The new shape is selected, which switches the ribbon to Markup Format.
   await app.page.locator('.rb-tabs').getByRole('tab', { name: 'Diagram' }).click();

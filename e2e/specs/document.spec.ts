@@ -324,7 +324,7 @@ test.describe('document pages', () => {
     await app.tool('text');
     await app.drag([300, 450], [600, 520]);
     await app.page.keyboard.type('FLATTENED WORDS');
-    await app.page.keyboard.press('Control+Enter');
+    await app.page.keyboard.press('ControlOrMeta+Enter');
     await expect.poll(async () => (await app.markups()).map((m) => m.text)).toEqual(['FLATTENED WORDS']);
     // A markup is not page text.
     expect(await app.search('FLATTENED')).toEqual([]);
@@ -396,9 +396,9 @@ test.describe('document pages', () => {
     await expect.poll(async () => (await app.markups(1)).length).toBe(1);
     await app.cmd('document.thumbnails');
     await app.page.locator('.thumbs .thumb').first().click();
-    await app.page.keyboard.press('Control+c');
+    await app.page.keyboard.press('ControlOrMeta+c');
     await expect(app.page.getByText(/^Page copied/)).toBeVisible();
-    await app.page.keyboard.press('Control+v');
+    await app.page.keyboard.press('ControlOrMeta+v');
     // The copy goes in after the page, and its markup with it; the markup was not pasted as a markup.
     await expectPages(app, [[W, H], [W, H], [W, H], [W, H]]);
     expect(await app.search('LEVEL 1 PLAN')).toEqual([1, 2]);
@@ -422,7 +422,7 @@ test.describe('document pages', () => {
     await app.cmd('edit.copy');
     await app.cmd('document.thumbnails');
     await app.page.locator('.thumbs .thumb').nth(1).click();
-    await app.page.keyboard.press('Control+v');
+    await app.page.keyboard.press('ControlOrMeta+v');
     await expect.poll(async () => (await app.markups()).length).toBe(2);
     expect(await pageCount(app)).toBe(3);
   });
@@ -443,9 +443,9 @@ test.describe('document pages', () => {
 
     await app.cmd('document.thumbnails');
     await app.page.locator('.thumbs .thumb').first().click();
-    await app.page.keyboard.press('Control+c');
+    await app.page.keyboard.press('ControlOrMeta+c');
     await expect(app.page.getByText(/^Page copied/)).toBeVisible();
-    await app.page.keyboard.press('Control+v');
+    await app.page.keyboard.press('ControlOrMeta+v');
     await expectPages(app, [[W, H], [W, H], [W, H], [W, H]]);
     await expect.poll(async () => (await app.markups()).map((m) => m.page)).toEqual([1, 2]);
     // The copy's PDF annotations are hidden behind its markups, as the original page's are.
