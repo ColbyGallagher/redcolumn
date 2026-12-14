@@ -4250,11 +4250,17 @@ select[size] {
   pointer-events: none;
 }
 
+/* Lined up with the list above it, not against the panel's edge. */
 .measure-totals {
   margin: 8px 0 0;
-  padding: 8px 0 0;
+  padding: 8px 10px 0;
   border-top: 1px solid var(--border);
   color: var(--muted);
+  list-style: none;
+}
+
+.measure-totals li + li {
+  margin-block-start: 2px;
 }
 
 .session-invite {
