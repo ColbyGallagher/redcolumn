@@ -6,6 +6,7 @@ import { applyAffine, composeAffine, IDENTITY, invertAffine, rotationAffine, typ
 import { fitWidthView } from './fitWidthView';
 import { hostWindowOf, pixelRatioOf } from './hostWindow';
 import { keepView, type KeepPlan } from './keepView';
+import { focusFollowsCentre } from './focusFollow';
 import { spreadRows } from './layout';
 import { axisAligned, backingSize, snapOffset, type DeviceSize } from './pixelGrid';
 import { settleWait, sharpCovers, sharpMatches, sharpRect, sharpWanted, type SharpImage } from './settleRender';
@@ -1333,8 +1334,8 @@ export class TileViewer {
     const cw = canvas.clientWidth;
     const ch = canvas.clientHeight;
     this.clampScroll();
-    // With several pages on screen, the focused page follows the centre of the screen.
-    if (this.mode !== 'single') {
+    // With several pages on screen, the focused page follows the centre of the screen as it scrolls.
+    if (this.mode !== 'single' && focusFollowsCentre(this.worldBounds(), this.zoom, { width: cw, height: ch })) {
       const centre = this.pageAtWorld([(cw / 2 - this.panX) / this.zoom, (ch / 2 - this.panY) / this.zoom]);
       if (centre !== null) this.pageIndex = centre;
     }
