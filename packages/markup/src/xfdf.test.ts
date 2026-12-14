@@ -67,3 +67,36 @@ test("other tools' XFDF annotations become markups in page space", () => {
   assert.equal(ln!.type, 'line');
   assert.deepEqual(ln!.points, [[20, 10], [220, 10]]);
 });
+
+test("another tool's XFDF stamp by icon becomes a stamp with that wording, turned as it was", () => {
+  const xml = `<xfdf xmlns="http://ns.adobe.com/xfdf/"><annots>
+    <stamp page="0" rect="10,200,160,240" color="#008000" opacity="0.5" title="Cy" subject="Approved" name="S1" icon="NotApproved"><contents>Resubmit</contents></stamp>
+    <stamp page="0" rect="200,50,240,200" color="#FF0000" title="Cy" name="S2" icon="Draft" rotation="90"/>
+  </annots></xfdf>`;
+  const [a, b] = markupsFromXfdf(xml, () => invertMatrix(matrix));
+  assert.equal(a!.type, 'stamp');
+  assert.equal(a!.id, 'S1');
+  assert.deepEqual(a!.stamp, { lines: ['NOT APPROVED'], frame: 'rounded' });
+  assert.deepEqual(a!.points, [[10, 60], [160, 100]]);
+  assert.equal(a!.style.stroke, '#008000');
+  assert.equal(a!.style.opacity, 0.5);
+  assert.equal(a!.comment, 'Resubmit');
+  assert.equal(a!.rotation, undefined);
+  // 90° counterclockwise in XFDF is 270° clockwise here. The 40 × 150 rect is the turned box: the
+  // stamp itself is 150 × 40 about the same centre, (220, 175) in page space.
+  assert.deepEqual(b!.stamp, { lines: ['DRAFT'], frame: 'rounded' });
+  assert.equal(b!.rotation, 270);
+  assert.deepEqual(b!.points, [[145, 155], [295, 195]]);
+});
+
+test("another tool's XFDF file attachment brings its file from the data element", () => {
+  const xml = `<xfdf xmlns="http://ns.adobe.com/xfdf/"><annots>
+    <fileattachment page="0" rect="10,10,17,27" title="Cy" name="F1" icon="Paperclip" file="notes.txt" mimetype="text/plain"><data MODE="raw" encoding="hex" length="5">68656C6C6F</data></fileattachment>
+    <fileattachment page="0" rect="30,10,37,27" title="Cy" name="F2" file="empty.txt"/>
+  </annots></xfdf>`;
+  const [a, b] = markupsFromXfdf(xml, () => invertMatrix(matrix));
+  assert.equal(a!.type, 'attachment');
+  assert.deepEqual(a!.attachment && { ...a!.attachment, data: Buffer.from(a!.attachment.data, 'base64').toString() }, { name: 'notes.txt', mime: 'text/plain', size: 5, data: 'hello' });
+  assert.equal(b!.type, 'attachment');
+  assert.equal(b!.attachment, undefined, 'no data element, no file');
+});
