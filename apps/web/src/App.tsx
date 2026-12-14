@@ -38,6 +38,7 @@ import { myAccess, recordToCsv, type CollabSession, type StudioSnapshot } from '
 import { Library } from './components/Library';
 import { MarkupList } from './components/MarkupList';
 import { SheetSyncDialog } from './components/SheetSyncDialog';
+import { QuantityLinkDialog } from './components/QuantityLinkDialog';
 import { ReportsDialog, type ReportRequest } from './components/ReportsDialog';
 import { ManualQuantityDialog, type ManualRequest } from './components/ManualQuantityDialog';
 import { toTable } from './sheetsync/table';
@@ -48,6 +49,7 @@ import { READ_LIMITS, readWorkbook, type ReadWorkbook } from './sheetsync/xlsxRe
 import { ImportExcelDialog } from './components/ImportExcelDialog';
 import { ExportRegisterDialog, RegisterTemplatesDialog, type RegisterScope } from './components/RegisterDialogs';
 import { checkClientFile, planFill } from './sheetsync/clientFile';
+import { fillCopy } from './sheetsync/fillCopy';
 import { checkMarkupLink, linkedFile, markupLinkUrl, parseMarkupQuery, stripMarkupQuery, type LinkBase, type MarkupLink } from './sheetsync/links';
 import { closeOut, closedComments, closedStatuses, isComment, raisedRevisions } from './sheetsync/closeOut';
 import { CloseOutDialog } from './components/CloseOutDialog';
@@ -55,6 +57,8 @@ import { THUMB_PX, type RegisterThumb } from './sheetsync/register';
 import { exportRegisterWorkbook, exportTemplate, parseTemplateFile, starterTemplate, templateFileName, templateFor, wording, type RegisterTemplate, type RegisterValue } from './sheetsync/register';
 import type { SheetSpec } from './sheetsync/xlsx';
 import { isTwoWay, useSheetSync, type TwoWay } from './sheetsync/useSheetSync';
+import { quantityRecords } from './quantitylink/records';
+import { useQuantityLinks } from './quantitylink/useQuantityLinks';
 import type { ExcelCell } from './sheetsync/liveSync';
 import { NEW_REPLY, replyColumn, toSyncTable } from './sheetsync/keyed';
 import { NEW_REPLY_LABEL } from './sheetsync/importExcel';
@@ -568,6 +572,9 @@ function indexEntry(s: SheetInfo | undefined): SheetIndex['sheets'][number] {
 function marksFor(store: AppDocument): TaughtMark[] {
   return [...profiles.active().state.taughtMarks, ...(standardOf(store)?.marks ?? [])];
 }
+
+/** How Quantity Link asks for a workbook and hands one back, in a browser without file writing. */
+const quantityLinkHost = { pickFile, download: (name: string, blob: Blob) => anchorDownload(name, blob) };
 
 function download(name: string, blob: Blob) {
   // Browsers with the File System Access API show a Save As dialog; others download.
@@ -1262,6 +1269,7 @@ export function App() {
   const [scaleReadings, setScaleReadings] = useState<{ file: string; pages: Record<number, PageScan>; done: boolean } | null>(null);
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
+  const [quantityLinkOpen, setQuantityLinkOpen] = useState(false);
   /** Import from Excel: the workbook being previewed, for which document, and the words mapped to choices so far. */
   const registerTemplates = ws.registerTemplates ?? NO_REGISTER_TEMPLATES;
   /** A link to a comment being followed: its document is opening, and the comment is gone to once its markups are there. */
@@ -7417,6 +7425,16 @@ export function App() {
   const listSort = ws.list.sort && listKeys.has(ws.list.sort.key) ? ws.list.sort : null;
   const openSummaryExport = () => setSummaryOpen(true);
 
+  // Quantity Link: cells of a workbook holding filtered takeoff totals, kept up to date as markups change.
+  const quantityLinks = useQuantityLinks(
+    activeOpen?.file.name ?? null,
+    quantityLinkOpen,
+    () => quantityRecords(markups, cellContext, takeoffAssemblies),
+    // What the records depend on: the context is rebuilt every render.
+    [markups, scaleOf, sheets, columnSet, takeoffAssemblies],
+    quantityLinkHost,
+  );
+
   // Keep a spreadsheet in step with the Markups list, when this document has one connected.
   const sheetSync = useSheetSync(activeOpen?.file.name ?? null);
   const syncTable = useMemo(
@@ -7502,15 +7520,16 @@ export function App() {
     const register = { rows: buildRows(listed.map((m) => (raised.has(m.id) ? { ...m, raisedRev: raised.get(m.id)! } : m)), cellContext, {}, null), columns: listColumns(columnSet.columns), statuses: columnSet.statuses, template, docId: activeOpen.file.id, exportedAt: new Date().toISOString(), values, linkOf };
     const name = `${activeOpen.file.name.replace(/\.pdf$/i, '')} ${template.name}`;
     const excel = localExcel();
-    if (fill && template.clientFile && excel?.readSource && excel.fill) {
-      // The client's own file: read it to place the rows, then Excel fills a copy in.
+    if (fill && template.clientFile && excel?.readSource && (excel.fill || excel.saveCopy)) {
+      // The client's own file: read it to place the rows, then Excel fills a copy in (Windows), or this page does (elsewhere).
       try {
-        const plan = planFill(await readWorkbook(await excel.readSource(template.clientFile.id)), register);
+        const source = await excel.readSource(template.clientFile.id);
+        const plan = planFill(await readWorkbook(source), register);
         if (!plan.ok) {
           setError(plan.problem);
           return;
         }
-        const saved = await excel.fill(template.clientFile.id, name, plan.fill);
+        const saved = excel.fill ? await excel.fill(template.clientFile.id, name, plan.fill) : await excel.saveCopy!(template.clientFile.id, name, await fillCopy(source, plan.fill));
         if (!saved) return;
         setNotice(msg('{name} saved: the register in a copy of {name2}.', { name: saved.name, name2: template.clientFile.name }));
       } catch (err) {
@@ -10092,6 +10111,14 @@ export function App() {
     takeoffReview: () => setTakeoffReviewOpen(true),
     cutout: startCutoutFromSelection,
     syncExcel: () => setSyncOpen(true),
+    quantityLink: () => setQuantityLinkOpen(true),
+    updateQuantityLinks: () => {
+      if (!quantityLinks.saved.workbook || !quantityLinks.saved.links.length) {
+        setQuantityLinkOpen(true);
+        return;
+      }
+      void quantityLinks.update(true);
+    },
     portals: () => setPortalDialog({ pane: paneB ? 'b' : 'a' }),
     breakPortalLink: () => {
       activeOpen?.store.breakPortalLinks(selectedMarkups.filter((m) => m.portalLink).map((m) => m.id));
@@ -13492,7 +13519,7 @@ export function App() {
           initialId={templateFor(registerTemplates, activeOpen.store.drawingStandard()?.id)?.id}
           values={{ document: activeOpen.file.name.replace(/\.pdf$/i, ''), exportDate: new Date().toLocaleDateString('en-CA'), reviewer: author }}
           counts={{ comments: registerMarkups('comments').length, all: registerMarkups('all').length }}
-          canFill={!!localExcel()?.fill}
+          canFill={!!(localExcel()?.fill || localExcel()?.saveCopy)}
           onExport={exportRegister}
           onTemplates={(id) => setRegisterTemplatesOpen({ id })}
           onClose={() => setRegisterOpen(false)}
@@ -13572,6 +13599,22 @@ export function App() {
           onSyncNow={() => void sheetSync.syncNow()}
           onStop={sheetSync.disconnect}
           onClose={() => setSyncOpen(false)}
+        />
+      )}
+      {quantityLinkOpen && activeOpen && (
+        <QuantityLinkDialog
+          saved={quantityLinks.saved}
+          status={quantityLinks.status}
+          outcomes={quantityLinks.outcomes}
+          records={quantityLinks.records}
+          numberColumns={columnSet.columns.filter((c) => c.type === 'number' || c.type === 'formula').map((c) => ({ key: `custom:${c.id}` as const, label: c.name }))}
+          canWrite={quantityLinks.canWrite}
+          downloadOnly={quantityLinks.downloadOnly}
+          onChooseWorkbook={() => void quantityLinks.chooseWorkbook()}
+          onUnlinkWorkbook={quantityLinks.unlinkWorkbook}
+          onSetLinks={quantityLinks.setLinks}
+          onUpdate={() => void quantityLinks.update(true)}
+          onClose={() => setQuantityLinkOpen(false)}
         />
       )}
       {reportsOpen && activeOpen && (

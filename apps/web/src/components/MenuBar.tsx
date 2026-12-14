@@ -662,6 +662,8 @@ export function MenuBar({ commands, author, onAuthorChange, recents, profiles, a
               <Cmd id="takeoff.manual" />
               <Cmd id="takeoff.reports" />
               <Cmd id="takeoff.syncExcel" />
+              <Cmd id="takeoff.quantityLink" />
+              <Cmd id="takeoff.updateQuantityLinks" />
               <Cmd id="takeoff.definePortal" />
               <Cmd id="takeoff.portals" />
               <Cmd id="takeoff.breakPortalLink" />

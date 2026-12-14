@@ -393,7 +393,7 @@ msgstr "Sentido horário"
 msgid "Clockwise 90°"
 msgstr "Sentido horário 90°"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/CadReportBar.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/CompareResultsPanel.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/InstallDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/Library.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SpellCheckDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/UndoHistoryDialog.tsx apps/web/src/components/VisualSearchPanel.tsx apps/web/src/components/WhatsNewDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ServerViewTabs.tsx apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/CadReportBar.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/CompareResultsPanel.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/InstallDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/Library.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SpellCheckDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/UndoHistoryDialog.tsx apps/web/src/components/VisualSearchPanel.tsx apps/web/src/components/WhatsNewDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ServerViewTabs.tsx apps/web/src/takeoff/PortalDialog.tsx
 msgid "Close"
 msgstr "Fechar"
 
@@ -1021,7 +1021,7 @@ msgstr "LTV adicionada, mas não na totalidade: {problems}"
 msgid "Labelled {done, plural, one {# page} other {# pages}}{value}."
 msgstr "{done, plural, one {Etiquetada # página} other {Etiquetadas # páginas}}{value}."
 
-#: apps/web/src/App.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/ToolBar.tsx
+#: apps/web/src/App.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/components/ToolBar.tsx
 msgid "Layer"
 msgstr "Camada"
 
@@ -1102,7 +1102,7 @@ msgstr "Ferramentas de marcação"
 msgid "Markup summary failed: {value}"
 msgstr "Falha no resumo das marcações: {value}"
 
-#: apps/web/src/App.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/MenuBar.tsx
+#: apps/web/src/App.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/QuantityLinkDialog.tsx
 msgid "Markups"
 msgstr "Marcações"
 
@@ -3564,6 +3564,10 @@ msgid "Publish…"
 msgstr "Publicar…"
 
 #: apps/web/src/commands/appCommands.ts
+msgid "Quantity Link…"
+msgstr ""
+
+#: apps/web/src/commands/appCommands.ts
 msgid "Redo"
 msgstr "Refazer"
 
@@ -3833,6 +3837,10 @@ msgid "Unflatten"
 msgstr "Anular nivelamento"
 
 #: apps/web/src/commands/appCommands.ts
+msgid "Update Quantity Links"
+msgstr ""
+
+#: apps/web/src/commands/appCommands.ts
 msgid "Valley Length"
 msgstr "Comprimento do vale"
 
@@ -4080,7 +4088,7 @@ msgstr "Ajusta a imagem selecionada. Anular repõe-na."
 msgid "Applies to the {count} selected pictures; the first is shown."
 msgstr "Aplica-se às {count} imagens selecionadas; é mostrada a primeira."
 
-#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
 msgid "Cancel"
 msgstr "Cancelar"
 
@@ -4536,7 +4544,7 @@ msgstr "Fórmula de quantidade"
 msgid "Read {code} as: length × height (the measurement’s depth if it has one, else the Wall Height variable) × 2 sides ÷ the area of one board."
 msgstr "Leia {code} como: comprimento × altura (a profundidade da medição, se tiver, ou então a variável Wall Height) × 2 faces ÷ a área de uma placa."
 
-#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/ModifyPanel.tsx apps/web/src/components/OfflinePrefs.tsx apps/web/src/components/ReorderList.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/ProjectMembersPanel.tsx
+#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/ModifyPanel.tsx apps/web/src/components/OfflinePrefs.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/components/ReorderList.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Remove"
 msgstr "Remover"
 
@@ -5524,7 +5532,7 @@ msgstr "Quanto mais comprido (negativo: mais curto)"
 msgid "Keep original"
 msgstr "Manter original"
 
-#: apps/web/src/components/CadBar.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/ShapeGeometry.tsx apps/web/src/model3d/Review.tsx
+#: apps/web/src/components/CadBar.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/ShapeGeometry.tsx apps/web/src/model3d/Review.tsx
 msgid "Length"
 msgstr "Comprimento"
 
@@ -5670,7 +5678,7 @@ msgstr "Tal como impresso"
 msgid "Black"
 msgstr "Preto"
 
-#: apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/model3d/DisplayPanel.tsx apps/web/src/model3d/Model3dPanel.tsx
+#: apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/model3d/DisplayPanel.tsx apps/web/src/model3d/Model3dPanel.tsx
 msgid "Colour"
 msgstr "Cor"
 
@@ -5702,7 +5710,7 @@ msgstr "Linhas"
 msgid "Not found: {list}. Add them here: drawings as DWG or DXF, pictures as PNG or JPEG, plot styles as CTB, matched by file name."
 msgstr "Não encontrados: {list}. Adicione-os aqui: desenhos como DWG ou DXF, imagens como PNG ou JPEG, estilos de impressão como CTB, associados pelo nome do ficheiro."
 
-#: apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PagesPanel.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/SetScaleDialog.tsx
+#: apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PagesPanel.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/SetScaleDialog.tsx
 msgid "Pages"
 msgstr "Páginas"
 
@@ -6510,7 +6518,7 @@ msgstr "Atualizar"
 msgid "Resolved (any status)"
 msgstr "Resolvido (qualquer estado)"
 
-#: apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/model3d/Issues.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/sheets/standardsWizard.ts
+#: apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/model3d/Issues.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/sheets/standardsWizard.ts
 msgid "Status"
 msgstr "Estado"
 
@@ -7670,7 +7678,7 @@ msgstr "Aplicação"
 msgid "Assembling pages"
 msgstr "Montar páginas"
 
-#: apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx
+#: apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/review/ProjectRegisterPanel.tsx
 msgid "Author"
 msgstr "Autor"
 
@@ -7738,7 +7746,7 @@ msgstr "Segurança"
 msgid "Size"
 msgstr "Tamanho"
 
-#: apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/ToolBar.tsx apps/web/src/components/ToolChest.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/takeoff/reports.ts
+#: apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/ToolBar.tsx apps/web/src/components/ToolChest.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/takeoff/reports.ts
 msgid "Subject"
 msgstr "Assunto"
 
@@ -8110,7 +8118,7 @@ msgstr "Remover esta condição"
 msgid "Show markups that match"
 msgstr "Mostrar marcações que correspondam a"
 
-#: apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/PropertiesPanel.tsx
+#: apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/QuantityLinkDialog.tsx
 msgid "Value"
 msgstr "Valor"
 
@@ -9214,7 +9222,7 @@ msgstr "Todas as versões"
 msgid "Apple Silicon"
 msgstr ""
 
-#: apps/web/src/components/InstallDialog.tsx apps/web/src/components/SheetSyncDialog.tsx
+#: apps/web/src/components/InstallDialog.tsx
 msgid "Download for Windows"
 msgstr "Transferir para Windows"
 
@@ -9270,7 +9278,7 @@ msgstr "Categoria"
 msgid "Category filter"
 msgstr "Filtro de categoria"
 
-#: apps/web/src/components/ItemsDialog.tsx apps/web/src/model3d/Issues.tsx apps/web/src/takeoff/reports.ts
+#: apps/web/src/components/ItemsDialog.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/model3d/Issues.tsx apps/web/src/takeoff/reports.ts
 msgid "Description"
 msgstr "Descrição"
 
@@ -9438,7 +9446,7 @@ msgstr "Planta do piso"
 msgid "Join with{select}"
 msgstr "Unir com{select}"
 
-#: apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx apps/web/src/components/ToolChest.tsx apps/web/src/takeoff/reports.ts
+#: apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/components/ToolBar.tsx apps/web/src/components/ToolChest.tsx apps/web/src/takeoff/reports.ts
 msgid "Label"
 msgstr "Etiqueta"
 
@@ -9478,7 +9486,7 @@ msgstr "Definir como"
 msgid "Sheet title"
 msgstr "Título da folha"
 
-#: apps/web/src/components/LabelRegionsPanel.tsx
+#: apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/QuantityLinkDialog.tsx
 msgid "Space"
 msgstr "Espaço"
 
@@ -10638,7 +10646,7 @@ msgstr "Medições"
 msgid "Takeoff view: show the items of each measurement’s assembly, with their quantities, under it"
 msgstr ""
 
-#: apps/web/src/components/MarkupList.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/model3d/Review.tsx apps/web/src/takeoff/reports.ts
+#: apps/web/src/components/MarkupList.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/model3d/Review.tsx apps/web/src/takeoff/reports.ts
 msgid "Total"
 msgstr ""
 
@@ -11036,7 +11044,7 @@ msgstr "A transferir atualização {percent}%"
 msgid "Draw Field"
 msgstr "Desenhar campo"
 
-#: apps/web/src/components/MenuBar.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/review/syncText.ts
+#: apps/web/src/components/MenuBar.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/review/syncText.ts
 msgid "Edit"
 msgstr "Editar"
 
@@ -11398,7 +11406,7 @@ msgstr "Modelos incorporados"
 msgid "Custom…"
 msgstr "Personalizado…"
 
-#: apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ShapeGeometry.tsx apps/web/src/components/SketchBar.tsx
+#: apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ShapeGeometry.tsx apps/web/src/components/SketchBar.tsx apps/web/src/components/ToolBar.tsx
 msgid "Height"
 msgstr "Altura"
 
@@ -12060,7 +12068,7 @@ msgstr "Pedir sempre a seleção do modelo"
 msgid "Always, without asking"
 msgstr "Sempre, sem perguntar"
 
-#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/model3d/Review.tsx
+#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/model3d/Review.tsx
 msgid "Area"
 msgstr "Área"
 
@@ -13224,7 +13232,7 @@ msgstr "Usa o ponto da superfície sob o ponteiro como centro de rotação ao in
 msgid "Video Resolution"
 msgstr "Resolução do vídeo"
 
-#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/model3d/Review.tsx
+#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/model3d/Review.tsx
 msgid "Volume"
 msgstr ""
 
@@ -14880,7 +14888,7 @@ msgstr "Opacidade apenas da linha exterior"
 msgid "Padding"
 msgstr "Margem interior"
 
-#: apps/web/src/components/PropertiesPanel.tsx
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/QuantityLinkDialog.tsx
 msgid "Perimeter"
 msgstr "Perímetro"
 
@@ -15096,7 +15104,7 @@ msgstr ""
 msgid "Wall area"
 msgstr "Área de parede"
 
-#: apps/web/src/components/PropertiesPanel.tsx
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "Wall height: gives the wall area"
 msgstr "Altura da parede: dá a área da parede"
 
@@ -15224,7 +15232,7 @@ msgstr ", ou configure primeiro algumas."
 msgid "Before waste"
 msgstr "Antes do desperdício"
 
-#: apps/web/src/components/QuantitiesDialog.tsx
+#: apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/QuantityLinkDialog.tsx
 msgid "Cost"
 msgstr "Custo"
 
@@ -15292,6 +15300,138 @@ msgstr "· {errors} não puderam ser calculadas (verifique as fórmulas)"
 msgid "✎ set by hand{value}"
 msgstr "✎ definido manualmente{value}"
 
+#: apps/web/src/components/QuantityLinkDialog.tsx
+msgid "Add Link…"
+msgstr ""
+
+#: apps/web/src/components/QuantityLinkDialog.tsx
+msgid "All pages, or 1-3, 5"
+msgstr ""
+
+#: apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/components/RegisterDialogs.tsx
+msgid "Cell"
+msgstr "Célula"
+
+#: apps/web/src/components/QuantityLinkDialog.tsx
+msgid "Cell or name"
+msgstr ""
+
+#: apps/web/src/components/QuantityLinkDialog.tsx
+msgid "Change Workbook…"
+msgstr ""
+
+#: apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/components/SheetSyncDialog.tsx
+msgid "Choose Workbook…"
+msgstr "Escolher livro…"
+
+#: apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/ToolBar.tsx apps/web/src/components/VisualSearchPanel.tsx apps/web/src/model3d/Review.tsx
+msgid "Count"
+msgstr "Contagem"
+
+#: apps/web/src/components/QuantityLinkDialog.tsx
+msgid "Download Updated Workbook"
+msgstr ""
+
+#: apps/web/src/components/QuantityLinkDialog.tsx
+msgid "Each link puts the total of the markups that match its filter (the area of one subject on some pages, say) into one cell of an Excel workbook, and keeps it up to date as the markups change. The rest of the workbook is left as it is."
+msgstr ""
+
+#: apps/web/src/components/QuantityLinkDialog.tsx
+msgid "Edit link"
+msgstr ""
+
+#: apps/web/src/components/QuantityLinkDialog.tsx
+msgid "Edit link {cell}"
+msgstr ""
+
+#: apps/web/src/components/QuantityLinkDialog.tsx
+msgid "Every markup"
+msgstr ""
+
+#: apps/web/src/components/QuantityLinkDialog.tsx
+msgid "Hold Ctrl (⌘ on a Mac) to pick several values in a list; a list with nothing picked matches every markup."
+msgstr ""
+
+#: apps/web/src/components/QuantityLinkDialog.tsx
+msgid "New link"
+msgstr ""
+
+#: apps/web/src/components/QuantityLinkDialog.tsx
+msgid "No links yet. Add one for each cell that should hold a total."
+msgstr ""
+
+#: apps/web/src/components/QuantityLinkDialog.tsx
+msgid "Number of markups"
+msgstr ""
+
+#: apps/web/src/components/QuantityLinkDialog.tsx
+msgid "Pages {pages}"
+msgstr ""
+
+#: apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/components/Ribbon.tsx
+msgid "Quantity Link"
+msgstr ""
+
+#: apps/web/src/components/QuantityLinkDialog.tsx
+msgid "Remove link {cell}"
+msgstr ""
+
+#: apps/web/src/components/QuantityLinkDialog.tsx
+msgid "Save Link"
+msgstr ""
+
+#: apps/web/src/components/QuantityLinkDialog.tsx
+msgid "Takeoff!B4, or a name defined in the workbook"
+msgstr ""
+
+#: apps/web/src/components/QuantityLinkDialog.tsx
+msgid "The cells also update by themselves as markups change"
+msgstr ""
+
+#: apps/web/src/components/QuantityLinkDialog.tsx
+msgid "This browser cannot write to files: Download Updated Workbook saves a copy with the cells filled in. Replace your workbook with it."
+msgstr ""
+
+#: apps/web/src/components/QuantityLinkDialog.tsx
+msgid "Unlink"
+msgstr ""
+
+#: apps/web/src/components/QuantityLinkDialog.tsx
+msgid "Update Now"
+msgstr ""
+
+#: apps/web/src/components/QuantityLinkDialog.tsx
+msgid "Updated workbook downloaded · {at}"
+msgstr ""
+
+#: apps/web/src/components/QuantityLinkDialog.tsx
+msgid "Updating…"
+msgstr ""
+
+#: apps/web/src/components/QuantityLinkDialog.tsx
+msgid "Wall Area"
+msgstr ""
+
+#: apps/web/src/components/QuantityLinkDialog.tsx
+msgid "Workbook updated · {at}"
+msgstr ""
+
+#: apps/web/src/components/QuantityLinkDialog.tsx
+msgid "Workbook:"
+msgstr ""
+
+#: apps/web/src/components/QuantityLinkDialog.tsx
+msgid "Written into the open workbook · {at}"
+msgstr ""
+
+#: apps/web/src/components/QuantityLinkDialog.tsx
+msgid "none chosen"
+msgstr ""
+
+#: apps/web/src/components/QuantityLinkDialog.tsx
+msgid "{value} from {count, plural, one {# markup} other {# markups}}"
+msgstr ""
+
 #: apps/web/src/components/RecoveredMarkupsBar.tsx
 msgid "Keep"
 msgstr "Manter"
@@ -15351,10 +15491,6 @@ msgstr "Lido também como"
 #: apps/web/src/components/RegisterDialogs.tsx
 msgid "Any (no drawing standard)"
 msgstr "Qualquer (sem norma de desenho)"
-
-#: apps/web/src/components/RegisterDialogs.tsx
-msgid "Cell"
-msgstr "Célula"
 
 #: apps/web/src/components/RegisterDialogs.tsx
 msgid "Cell {number}"
@@ -15913,6 +16049,10 @@ msgid "App"
 msgstr ""
 
 #: apps/web/src/components/Ribbon.tsx
+msgid "Area unit"
+msgstr ""
+
+#: apps/web/src/components/Ribbon.tsx
 msgid "Array"
 msgstr "Matriz"
 
@@ -16367,6 +16507,10 @@ msgstr "Unidades e escala"
 #: apps/web/src/components/Ribbon.tsx
 msgid "Views ▾"
 msgstr "Vistas ▾"
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "Volume unit"
+msgstr ""
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "Website"
@@ -17801,12 +17945,12 @@ msgid "Changed in Excel, but this markup cannot be changed here"
 msgstr "Alterado no Excel, mas esta marcação não pode ser alterada aqui"
 
 #: apps/web/src/components/SheetSyncDialog.tsx
-msgid "Choose Workbook…"
-msgstr "Escolher livro…"
-
-#: apps/web/src/components/SheetSyncDialog.tsx
 msgid "Columns of your own."
 msgstr "Colunas suas."
+
+#: apps/web/src/components/SheetSyncDialog.tsx
+msgid "Download the desktop app"
+msgstr ""
 
 #: apps/web/src/components/SheetSyncDialog.tsx
 msgid "Edits you make on the Markups sheet are replaced by the next update, so put your own formulas in another sheet: other sheets are kept."
@@ -17829,8 +17973,8 @@ msgid "Include Quantities sheet"
 msgstr "Incluir folha de Quantidades"
 
 #: apps/web/src/components/SheetSyncDialog.tsx
-msgid "It keeps the Markups list in an Excel workbook on your computer, updated as markups are added, edited or removed, even while the workbook is open in Excel."
-msgstr "Mantém a lista de marcações num livro do Excel no seu computador, atualizado à medida que as marcações são adicionadas, editadas ou removidas, mesmo com o livro aberto no Excel."
+msgid "It keeps the Markups list in an Excel workbook on your computer, updated as markups are added, edited or removed, even while the workbook is open in Excel (on Windows and Mac)."
+msgstr ""
 
 #: apps/web/src/components/SheetSyncDialog.tsx
 msgid "Keep in Excel only"
@@ -17881,12 +18025,12 @@ msgid "Sync now"
 msgstr "Sincronizar agora"
 
 #: apps/web/src/components/SheetSyncDialog.tsx
-msgid "Sync to Excel only works in the redcolumn desktop app for Windows. To use this feature, download the desktop app."
-msgstr "A sincronização com o Excel só funciona na aplicação de ambiente de trabalho redcolumn para Windows. Para usar esta funcionalidade, transfira a aplicação de ambiente de trabalho."
+msgid "Sync to Excel is turned off on this computer by your organisation’s settings."
+msgstr ""
 
 #: apps/web/src/components/SheetSyncDialog.tsx
-msgid "Sync to Excel works in the redcolumn desktop app on Windows, with Excel installed on the same computer."
-msgstr "A sincronização com o Excel funciona na aplicação de ambiente de trabalho redcolumn no Windows, com o Excel instalado no mesmo computador."
+msgid "Sync to Excel works in the redcolumn desktop app for Windows, Mac and Linux. To use this feature, download the desktop app."
+msgstr ""
 
 #: apps/web/src/components/SheetSyncDialog.tsx
 msgid "The Markups list for {document} ({rows, plural, one {# row} other {# rows}}, every markup, with the columns the list shows) is kept in {workbook} on this computer. It updates a moment after each change while this document is open."
@@ -19403,10 +19547,6 @@ msgstr "Copiar as instruções do revisor, para colar numa nova conversa com o s
 #: apps/web/src/components/TakeoffReview.tsx
 msgid "Could not copy to the clipboard."
 msgstr "Não foi possível copiar para a área de transferência."
-
-#: apps/web/src/components/TakeoffReview.tsx apps/web/src/components/ToolBar.tsx apps/web/src/components/VisualSearchPanel.tsx apps/web/src/model3d/Review.tsx
-msgid "Count"
-msgstr "Contagem"
 
 #: apps/web/src/components/TakeoffReview.tsx
 msgid "Differs from what the assembly works out"
@@ -22263,6 +22403,10 @@ msgid "Choose the client’s register file"
 msgstr "Escolher o ficheiro de registo do cliente"
 
 #: apps/web/src/desktop/mainStrings.ts
+msgid "Choose the workbook to link"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
 msgid "Choose where the Excel workbook goes"
 msgstr "Escolher onde fica o livro do Excel"
 
@@ -22274,7 +22418,7 @@ msgstr "Escolher onde fica a pasta do projeto"
 msgid "DWG and DXF drawings"
 msgstr "Desenhos DWG e DXF"
 
-#: apps/web/src/desktop/mainStrings.ts
+#: apps/web/src/desktop/mainStrings.ts apps/web/src/quantitylink/useQuantityLinks.ts
 msgid "Excel Workbook"
 msgstr "Livro do Excel"
 
@@ -25009,6 +25153,42 @@ msgstr "Cubo de vistas"
 msgid "The 3D view is not ready yet."
 msgstr "A vista 3D ainda não está pronta."
 
+#: apps/web/src/quantitylink/apply.ts
+msgid "Another link already writes {cell}."
+msgstr ""
+
+#: apps/web/src/quantitylink/apply.ts
+msgid "The matching markups are measured in different units ({units}), which are not added together."
+msgstr ""
+
+#: apps/web/src/quantitylink/apply.ts
+msgid "The page range cannot be read: write pages as 1-3, 5, 8-."
+msgstr ""
+
+#: apps/web/src/quantitylink/apply.ts
+msgid "The workbook has no name “{name}”."
+msgstr ""
+
+#: apps/web/src/quantitylink/apply.ts
+msgid "The workbook has no sheet named “{name}”."
+msgstr ""
+
+#: apps/web/src/quantitylink/useQuantityLinks.ts
+msgid "Choose {name} again to update it in this browser."
+msgstr ""
+
+#: apps/web/src/quantitylink/useQuantityLinks.ts
+msgid "Click Update Now to let this browser write to {name}."
+msgstr ""
+
+#: apps/web/src/quantitylink/useQuantityLinks.ts
+msgid "This workbook is linked in the redcolumn desktop app. Open this document there to update it."
+msgstr ""
+
+#: apps/web/src/quantitylink/useQuantityLinks.ts
+msgid "{name} kept changing while it was being updated. Try again."
+msgstr ""
+
 #: apps/web/src/review/CreateProjectForm.tsx
 msgid "Brief scope or notes for reviewers"
 msgstr "Breve âmbito ou notas para quem revê"
@@ -26144,6 +26324,14 @@ msgstr "Os títulos de {replace} dizem {phrase}."
 #: apps/web/src/sheets/teachLinks.ts
 msgid "{what} sheets are titled {words}."
 msgstr "As folhas de {what} intitulam-se {words}."
+
+#: apps/web/src/sheetsync/targets.ts
+msgid "The workbook changed while it was being updated. It is tried again shortly."
+msgstr ""
+
+#: apps/web/src/sheetsync/targets.ts
+msgid "The workbook could not be read, so your own sheets in it could not be kept. Try again."
+msgstr ""
 
 #: apps/web/src/sheetsync/useSheetSync.ts
 msgid "Could not create the workbook."
