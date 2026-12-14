@@ -4,6 +4,7 @@ import { browserTransport } from './browserTransport';
 import { GLEAN_AGENT_TYPES, gleanChatRequest, GleanProvider, takeLines, type GleanTransport } from './glean';
 import { startMockGlean } from './mockGlean';
 import { ChatAuthError, ChatBusyError } from './provider';
+import { browserSignIn } from './session';
 
 const labels = { agentType: (type: string) => ({ label: `L-${type}`, description: `D-${type}` }) };
 
@@ -102,6 +103,79 @@ test('models are the agent types, then the custom agents Glean lists', async () 
     );
     assert.deepEqual(models.at(-1), { id: 'agent:a1', label: 'Specs Agent', description: 'Reads specs', group: 'agents' });
     assert.deepEqual(models[0], { id: 'AUTO', label: 'L-AUTO', description: 'D-AUTO', group: 'modes' });
+  } finally {
+    await glean.close();
+  }
+});
+
+test('agents come from the Platform API a page at a time, chat agents only', async () => {
+  const glean = await startMockGlean({
+    agentPageSize: 2,
+    agents: [
+      { agent_id: 'p1', name: 'One', trigger: { type: 'CHAT_MESSAGE' } },
+      { agent_id: 'p2', name: 'Form', trigger: { type: 'INPUT_FORM' } },
+      { agent_id: 'p3', name: 'Three' },
+      { agent_id: 'p4', name: 'Draft', is_draft: true, trigger: { type: 'CHAT_MESSAGE' } },
+      { agent_id: 'p5', name: 'Five', trigger: { type: 'CHAT_MESSAGE' } },
+    ],
+  });
+  try {
+    const models = await new GleanProvider(browserTransport(glean.origin, 'test-token'), labels).models();
+    // Five agents in pages of two: three requests, the second and third with the cursor they were given.
+    assert.deepEqual(
+      glean.agentRequests.map((r) => [r.path, r.body.cursor ?? null]),
+      [
+        ['/api/agents/search', null],
+        ['/api/agents/search', 'after-2'],
+        ['/api/agents/search', 'after-4'],
+      ],
+    );
+    // The input-form agent and the draft cannot be chatted with; an agent with no trigger is kept.
+    assert.deepEqual(
+      models.filter((m) => m.group === 'agents').map((m) => m.id),
+      ['agent:p1', 'agent:p3', 'agent:p5'],
+    );
+  } finally {
+    await glean.close();
+  }
+});
+
+test('an instance without the Platform API falls back to the older agent list', async () => {
+  const glean = await startMockGlean({ platformAgents: false, agents: [{ agent_id: 'old1', name: 'Old Agent' }] });
+  try {
+    const models = await new GleanProvider(browserTransport(glean.origin, 'test-token'), labels).models();
+    assert.deepEqual(
+      glean.agentRequests.map((r) => r.path),
+      ['/rest/api/v1/agents/search'],
+    );
+    assert.deepEqual(
+      models.map((m) => m.id),
+      [...GLEAN_AGENT_TYPES, 'agent:old1'],
+    );
+  } finally {
+    await glean.close();
+  }
+});
+
+test('a token Glean rejects on the agent list is a sign-in error', async () => {
+  const glean = await startMockGlean();
+  try {
+    await assert.rejects(new GleanProvider(browserTransport(glean.origin, 'wrong'), labels).models(), ChatAuthError);
+  } finally {
+    await glean.close();
+  }
+});
+
+test('the browser sign-in checks a token on the older list when the new one is missing', async () => {
+  const glean = await startMockGlean({ platformAgents: false });
+  try {
+    const signIn = browserSignIn();
+    await assert.rejects(signIn.useToken(glean.origin, 'wrong'), /did not accept/);
+    assert.deepEqual(await signIn.useToken(glean.origin, 'test-token'), { origin: glean.origin, method: 'token' });
+    assert.deepEqual(
+      glean.agentRequests.map((r) => r.path),
+      ['/rest/api/v1/agents/search'],
+    );
   } finally {
     await glean.close();
   }

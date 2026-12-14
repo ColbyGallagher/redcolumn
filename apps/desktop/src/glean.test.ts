@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { startMockGlean } from '../../web/src/chat/mockGlean.ts';
+import { createServer } from 'node:http';
 import { GleanBroker, gleanOrigin } from './glean.ts';
 
 test('gleanOrigin takes an instance name, a host or an https URL, and plain http only on this computer', () => {
@@ -35,6 +36,7 @@ async function broker(extra: Partial<ConstructorParameters<typeof GleanBroker>[0
       const res = await fetch(url, { redirect: 'manual' });
       await fetch(res.headers.get('location')!);
     },
+    signInTimeoutMs: 10_000,
     ...extra,
   });
   return { b, file, dir, opened };
@@ -69,6 +71,7 @@ test('the broker sends only chat and agents/search, with the token, and streams 
     assert.deepEqual(await b.request('r0', 'chat', { messages: [] }, () => undefined), { status: 401, retryAfter: null });
     await b.useToken(glean.origin, 'user-token-123');
     await assert.rejects(b.request('r1', 'listchats', {}, () => undefined), /not allowed/);
+    await assert.rejects(b.request('r1', 'agents/search', {}, () => undefined), /not allowed/);
     await assert.rejects(b.request('r1', '../admin', {}, () => undefined), /not allowed/);
     await assert.rejects(b.request('r1', 'chat', 'text', () => undefined), /not allowed/);
     let body = '';
@@ -125,5 +128,120 @@ test('an instance without client registration says to paste a token', async () =
     await assert.rejects(b.signIn('acme'), /Paste a token instead/);
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+const sameDeps = (dir: string, opened: string[]) => ({
+  file: path.join(dir, 'glean-auth.json'),
+  encrypt: (text: string) => Buffer.from(Buffer.from(text).toString('base64')),
+  decrypt: (data: Buffer) => Buffer.from(data.toString(), 'base64').toString(),
+  openExternal: async (url: string) => {
+    opened.push(url);
+    const res = await fetch(url, { redirect: 'manual' });
+    await fetch(res.headers.get('location')!);
+  },
+  signInTimeoutMs: 10_000,
+});
+
+test('the app registers once per instance and reuses the client, across sign-outs and restarts', async () => {
+  const glean = await startMockGlean({ tokens: [] });
+  const { b, dir, opened } = await broker();
+  try {
+    await b.signIn(glean.origin);
+    await b.signOut();
+    await b.signIn(glean.origin);
+    // The app restarted: a new broker reads the saved registration.
+    const again = new GleanBroker(sameDeps(dir, opened));
+    await again.signIn(glean.origin);
+    assert.equal(glean.registered.length, 1);
+    const ids = opened.map((u) => new URL(u).searchParams.get('client_id'));
+    assert.deepEqual(ids, ['client-1', 'client-1', 'client-1']);
+    // Each sign-in came back on the port the client was registered with (the mock checks it exactly).
+    const registered = (glean.registered[0]!.redirect_uris as string[])[0];
+    for (const u of opened) assert.equal(new URL(u).searchParams.get('redirect_uri'), registered);
+    // The registration is kept encrypted, like the sign-in.
+    const raw = await fs.readFile(path.join(dir, 'glean-clients.json'), 'utf8');
+    assert.ok(raw.startsWith('enc:') && !raw.includes('client-1'));
+  } finally {
+    await glean.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('a client the instance has dropped is registered again (RFC 7592 says it is gone)', async () => {
+  const glean = await startMockGlean({ tokens: [] });
+  const { b, dir, opened } = await broker();
+  try {
+    await b.signIn(glean.origin);
+    glean.revokeClient('client-1');
+    assert.deepEqual(await b.signIn(glean.origin), { origin: glean.origin, method: 'oauth' });
+    assert.equal(glean.registered.length, 2);
+    // The dropped client never reached the browser: the check came first.
+    assert.deepEqual(
+      opened.map((u) => new URL(u).searchParams.get('client_id')),
+      ['client-1', 'client-2'],
+    );
+  } finally {
+    await glean.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('without RFC 7592, a client refused at sign-in (unauthorized_client) is registered again once', async () => {
+  const glean = await startMockGlean({ tokens: [], clientManagement: false });
+  const { b, dir, opened } = await broker();
+  try {
+    await b.signIn(glean.origin);
+    glean.revokeClient('client-1');
+    assert.deepEqual(await b.signIn(glean.origin), { origin: glean.origin, method: 'oauth' });
+    assert.equal(glean.registered.length, 2);
+    assert.deepEqual(
+      opened.map((u) => new URL(u).searchParams.get('client_id')),
+      ['client-1', 'client-1', 'client-2'],
+    );
+    // The new client is the one kept.
+    await b.signIn(glean.origin);
+    assert.equal(glean.registered.length, 2);
+    assert.equal(new URL(opened.at(-1)!).searchParams.get('client_id'), 'client-2');
+  } finally {
+    await glean.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('when the registered port is taken, the app registers again on a free one', async () => {
+  const glean = await startMockGlean({ tokens: [] });
+  const { b, dir, opened } = await broker();
+  const blocker = createServer();
+  try {
+    await b.signIn(glean.origin);
+    const port = Number(new URL((glean.registered[0]!.redirect_uris as string[])[0]!).port);
+    await new Promise<void>((resolve) => blocker.listen(port, '127.0.0.1', resolve));
+    assert.deepEqual(await b.signIn(glean.origin), { origin: glean.origin, method: 'oauth' });
+    assert.equal(glean.registered.length, 2);
+    assert.notEqual(new URL(opened.at(-1)!).searchParams.get('redirect_uri'), `http://127.0.0.1:${port}`);
+  } finally {
+    blocker.close();
+    await glean.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('a pasted token is checked on the Platform agent list, or the older one when it is missing', async () => {
+  for (const platformAgents of [true, false]) {
+    const glean = await startMockGlean({ tokens: ['user-token-123'], platformAgents });
+    const { b, dir } = await broker();
+    try {
+      await assert.rejects(b.useToken(glean.origin, 'wrong-token-1'), /did not accept/);
+      await b.useToken(glean.origin, 'user-token-123');
+      const paths = glean.agentRequests.map((r) => r.path);
+      assert.deepEqual(paths, platformAgents ? ['/api/agents/search'] : ['/rest/api/v1/agents/search']);
+      // The page may ask for both lists by name.
+      await assert.rejects(b.request('r', '/api/agents/search', {}, () => undefined), /not allowed/);
+      assert.equal((await b.request('r', 'agents/legacy', {}, () => undefined)).status, 200);
+    } finally {
+      await glean.close();
+      await fs.rm(dir, { recursive: true, force: true });
+    }
   }
 });

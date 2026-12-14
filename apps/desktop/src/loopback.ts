@@ -12,6 +12,15 @@ export class SignInClosed extends Error {
   }
 }
 
+/** The provider sent the person back with an error other than a refusal (RFC 6749 4.1.2.1); `code` is its `error`. */
+export class SignInRefused extends Error {
+  readonly code: string;
+  constructor(code: string) {
+    super('Sign-in did not finish.');
+    this.code = code;
+  }
+}
+
 interface CodeListener {
   code: Promise<string>;
   redirectUri: string;
@@ -20,9 +29,10 @@ interface CodeListener {
 
 /**
  * Listens on a loopback port for the provider's redirect (RFC 8252). Only a request that carries
- * the expected `state` ends the wait; anything else is answered 404 and ignored.
+ * the expected `state` ends the wait; anything else is answered 404 and ignored. `port` 0 picks any
+ * free port; a port that is taken fails with EADDRINUSE.
  */
-export function listenForCode(state: string, timeoutMs = 180_000): Promise<CodeListener> {
+export function listenForCode(state: string, timeoutMs = 180_000, port = 0): Promise<CodeListener> {
   const codePromise = promiseWithResolvers<string>();
   let settled = false;
   return new Promise((resolve, reject) => {
@@ -31,10 +41,13 @@ export function listenForCode(state: string, timeoutMs = 180_000): Promise<CodeL
       settled = true;
       clearTimeout(timer);
       server.close();
+      // A kept-alive connection would carry the browser's next sign-in to this closed listener.
+      server.closeIdleConnections();
       if (err) codePromise.reject(err);
       else codePromise.resolve(code ?? '');
     };
     const server: Server = createServer((req, res) => {
+      res.setHeader('connection', 'close');
       const url = new URL(req.url ?? '/', 'http://127.0.0.1');
       if (url.pathname !== '/' || url.searchParams.get('state') !== state) {
         res.writeHead(404);
@@ -45,7 +58,7 @@ export function listenForCode(state: string, timeoutMs = 180_000): Promise<CodeL
       const code = url.searchParams.get('code');
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       res.end(`<!doctype html><meta charset="utf-8"><title>redcolumn</title><p>${escapeHtml(`${error || !code ? t('Sign-in did not finish.') : t('Sign-in complete.')} ${t('You can close this window and return to redcolumn.')}`)}</p>`);
-      if (error || !code) finish(error === 'access_denied' ? new SignInClosed() : new Error('Sign-in did not finish.'));
+      if (error || !code) finish(error === 'access_denied' ? new SignInClosed() : error ? new SignInRefused(error) : new Error('Sign-in did not finish.'));
       else finish(null, code);
     });
     const timer = setTimeout(() => finish(new SignInClosed()), timeoutMs);
@@ -53,13 +66,13 @@ export function listenForCode(state: string, timeoutMs = 180_000): Promise<CodeL
       clearTimeout(timer);
       reject(err);
     });
-    server.listen(0, '127.0.0.1', () => {
+    server.listen(port, '127.0.0.1', () => {
       const address = server.address();
-      const port = typeof address === 'object' && address ? address.port : 0;
+      const bound = typeof address === 'object' && address ? address.port : 0;
       resolve({
         code: codePromise.promise,
         // No path: Entra matches the registered http://127.0.0.1 with any port.
-        redirectUri: `http://127.0.0.1:${port}`,
+        redirectUri: `http://127.0.0.1:${bound}`,
         close: (reason) => finish(reason ?? new SignInClosed()),
       });
     });

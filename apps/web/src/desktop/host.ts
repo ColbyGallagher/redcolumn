@@ -426,8 +426,8 @@ export interface DesktopGlean {
   /** Signs in through Glean in the system browser. */
   signIn(instance: string): Promise<GleanAccount>;
   signOut(): Promise<void>;
-  /** POSTs to /rest/api/v1/<path>; the body streams to onChunk, then the status comes back (401 with no sign-in). */
-  request(id: string, path: 'chat' | 'agents/search', body: unknown, onChunk: (text: string) => void): Promise<{ status: number; retryAfter: string | null }>;
+  /** POSTs to the call's path (GLEAN_API in apps/desktop/src/gleanOrigin.ts); the body streams to onChunk, then the status comes back (401 with no sign-in). */
+  request(id: string, path: 'chat' | 'agents' | 'agents/legacy', body: unknown, onChunk: (text: string) => void): Promise<{ status: number; retryAfter: string | null }>;
   cancel(id: string): void;
 }
 

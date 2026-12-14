@@ -63,7 +63,9 @@ export function browserSignIn(fetchImpl?: typeof fetch): GleanSignIn {
       const transport = browserTransport(origin, token.trim(), fetchImpl);
       let status: number;
       try {
-        ({ status } = await transport('agents/search', {}, () => undefined));
+        ({ status } = await transport('agents', {}, () => undefined));
+        // An instance without the Platform API: ask the older agent list instead.
+        if (status === 404) ({ status } = await transport('agents/legacy', {}, () => undefined));
       } catch {
         throw new Error(msg('Glean could not be reached from the browser.'));
       }

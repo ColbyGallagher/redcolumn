@@ -1,6 +1,6 @@
 /**
- * Where a Glean instance's API is, from what the person typed. No imports: the web app's Chat panel
- * uses it too (apps/web/src/chat/session.ts), so both sides agree on the address.
+ * Where a Glean instance's API is, and the calls the app makes to it. No imports: the web app's
+ * Chat panel uses it too (apps/web/src/chat/), so both sides agree on the address and the paths.
  */
 
 export const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -25,4 +25,20 @@ export function gleanOrigin(input: unknown): string | null {
   if (url.protocol === 'https:') return url.origin;
   if (url.protocol === 'http:' && LOOPBACK.has(url.hostname)) return url.origin;
   return null;
+}
+
+/**
+ * The Glean calls the app makes, by name, and their paths on the instance: chat, the custom agents
+ * from the Platform API (`/api/agents/search`), and the older Client API agent list it replaces
+ * (deprecated 2026-08-25, removal 2027-04-15), kept for instances that predate the new one.
+ */
+export const GLEAN_API = {
+  chat: '/rest/api/v1/chat',
+  agents: '/api/agents/search',
+  'agents/legacy': '/rest/api/v1/agents/search',
+} as const;
+export type GleanPath = keyof typeof GLEAN_API;
+
+export function isGleanPath(value: unknown): value is GleanPath {
+  return typeof value === 'string' && Object.hasOwn(GLEAN_API, value);
 }
