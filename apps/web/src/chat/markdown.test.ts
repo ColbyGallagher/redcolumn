@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseInline, parseMarkdown, safeHref } from './markdown';
+import { parseInline, parseMarkdown, safeHref, type Block } from './markdown';
 
 test('inline: bold, italic, code, links, bare addresses and escapes', () => {
   assert.deepEqual(parseInline('a **b** *c* `d` _e_'), [
@@ -60,4 +60,17 @@ test('tables', () => {
   assert.equal(table.t, 'table');
   assert.deepEqual(table.head, [[{ t: 'text', text: 'Item' }], [{ t: 'text', text: 'Qty' }]]);
   assert.deepEqual(table.rows[1], [[{ t: 'text', text: 'Studs' }], [{ t: 'text', text: '40' }]]);
+});
+
+test('quotes nested without end stop nesting at 16 levels, the rest read as text', () => {
+  // 100,000 levels would overflow the stack if each one were parsed inside the last.
+  const blocks = parseMarkdown('>'.repeat(100_000) + ' deep');
+  let depth = 0;
+  let at: Block[] = blocks;
+  while (at[0]?.t === 'quote') {
+    depth++;
+    at = at[0].children;
+  }
+  assert.equal(depth, 16);
+  assert.equal(at[0]?.t, 'p');
 });
