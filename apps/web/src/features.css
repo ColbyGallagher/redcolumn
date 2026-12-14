@@ -9575,3 +9575,129 @@ tr.hidden-markup td {
   width: 100%;
   margin-bottom: 12px;
 }
+
+/* Glean Chat panel (ChatPanel.tsx) */
+.chat-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  height: 100%;
+  min-height: 0;
+  box-sizing: border-box;
+}
+
+.chat-panel .chat-intro {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.chat-panel .field {
+  display: grid;
+  gap: 3px;
+}
+
+.chat-signin .chat-token {
+  display: grid;
+  gap: 6px;
+}
+
+.chat-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.chat-bar .chat-model {
+  flex: 1;
+  min-width: 120px;
+}
+
+.chat-list {
+  flex: 1;
+  min-height: 80px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chat-msg {
+  padding: 6px 8px;
+  border-radius: 6px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.chat-msg.user {
+  align-self: flex-end;
+  max-width: 90%;
+  background: var(--accent-soft, rgba(80, 130, 230, 0.15));
+}
+
+.chat-msg.assistant {
+  border: 1px solid var(--border);
+}
+
+.chat-sources {
+  margin: 6px 0 0;
+  padding-inline-start: 16px;
+  white-space: normal;
+}
+
+.chat-tool {
+  border: 1px solid var(--border);
+  border-inline-start-width: 3px;
+  border-radius: 4px;
+  padding: 3px 6px;
+  color: var(--muted);
+}
+
+.chat-tool.ok {
+  border-inline-start-color: #3a9a5b;
+}
+
+.chat-tool.failed {
+  border-inline-start-color: #d0573c;
+}
+
+.chat-tool pre {
+  margin: 4px 0 0;
+  max-height: 160px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 11px;
+}
+
+.chat-status {
+  margin: 0;
+  color: var(--muted);
+  font-style: italic;
+}
+
+.chat-status.warn {
+  font-style: normal;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid #e0a030;
+  border-radius: 4px;
+}
+
+.chat-input {
+  display: flex;
+  gap: 6px;
+  align-items: flex-end;
+}
+
+.chat-input textarea {
+  flex: 1;
+  resize: vertical;
+  min-height: 40px;
+  font: inherit;
+}

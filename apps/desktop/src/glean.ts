@@ -1,0 +1,295 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { writeAtomic } from './atomic';
+import { listenForCode } from './loopback';
+import { gleanOrigin, LOOPBACK } from './gleanOrigin';
+import { pkcePair } from './pkce';
+
+export { gleanOrigin };
+
+/**
+ * Glean sign-in and the Glean calls the Chat panel makes (apps/web/src/chat/glean.ts). Like the
+ * Microsoft Graph broker (graph.ts), the page never holds the token: it asks the main process for
+ * each call, and only POSTs to `/rest/api/v1/chat` and `/rest/api/v1/agents/search` on the
+ * instance the person signed in to are sent it. The token is saved encrypted with the operating
+ * system's key store (safeStorage), as the Microsoft sign-in is.
+ *
+ * Glean's REST API only answers Glean's own websites (CORS), so the page could not call it anyway.
+ */
+
+/** The only paths the page may ask for, under /rest/api/v1/. */
+export const GLEAN_PATHS = ['chat', 'agents/search'] as const;
+export type GleanPath = (typeof GLEAN_PATHS)[number];
+
+/** A request body larger than this is refused: a long conversation with tool results stays far below it. */
+const MAX_BODY = 8_000_000;
+
+/** Scopes asked for in an OAuth sign-in, when the instance offers them. */
+const SCOPES = ['chat', 'agents', 'offline_access'];
+
+/** An https URL, or http on this computer: where a token may be sent. */
+function safeEndpoint(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  try {
+    const url = new URL(value);
+    if (url.username || url.password) return null;
+    if (url.protocol === 'https:' || (url.protocol === 'http:' && LOOPBACK.has(url.hostname))) return url.href;
+  } catch {
+    // Not a URL.
+  }
+  return null;
+}
+
+interface Saved {
+  origin: string;
+  method: 'token' | 'oauth';
+  accessToken: string;
+  refreshToken?: string;
+  expiresAt?: number;
+  clientId?: string;
+  tokenEndpoint?: string;
+}
+
+/** What the page is told about the sign-in: never the token. */
+export interface GleanAccount {
+  origin: string;
+  method: 'token' | 'oauth';
+}
+
+export interface GleanReply {
+  status: number;
+  retryAfter: string | null;
+}
+
+export interface GleanDeps {
+  /** The saved sign-in, in the app's user data folder. */
+  file: string;
+  /** Encrypts with the OS key store, or null when it is not available (the file is then plain, mode 600). */
+  encrypt: (text: string) => Buffer | null;
+  decrypt: (data: Buffer) => string;
+  openExternal: (url: string) => Promise<void>;
+  fetch?: typeof fetch;
+  /** How long a browser sign-in may take. */
+  signInTimeoutMs?: number;
+}
+
+async function readJson(res: Response): Promise<Record<string, unknown>> {
+  const json = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!res.ok || !json || typeof json !== 'object') {
+    const reason = typeof json?.error_description === 'string' ? json.error_description : typeof json?.error === 'string' ? json.error : `${res.status}`;
+    throw new Error(`Glean sign-in failed: ${reason}`);
+  }
+  return json;
+}
+
+export class GleanBroker {
+  private deps: GleanDeps;
+  private saved: Saved | null | undefined;
+  private flow: { close: (reason?: Error) => void } | null = null;
+  private requests = new Map<string, AbortController>();
+
+  constructor(deps: GleanDeps) {
+    this.deps = deps;
+  }
+
+  private get fetch() {
+    return this.deps.fetch ?? fetch;
+  }
+
+  private async load(): Promise<Saved | null> {
+    if (this.saved !== undefined) return this.saved;
+    try {
+      const raw = await fs.readFile(this.deps.file);
+      const text = raw.subarray(0, 4).toString() === 'enc:' ? this.deps.decrypt(raw.subarray(4)) : raw.toString('utf8');
+      const saved = JSON.parse(text) as Partial<Saved>;
+      const origin = gleanOrigin(saved.origin);
+      this.saved = origin && origin === saved.origin && typeof saved.accessToken === 'string' && saved.accessToken && (saved.method === 'token' || saved.method === 'oauth') ? (saved as Saved) : null;
+    } catch {
+      this.saved = null;
+    }
+    return this.saved;
+  }
+
+  private async store(saved: Saved) {
+    await fs.mkdir(path.dirname(this.deps.file), { recursive: true });
+    const json = JSON.stringify(saved);
+    const encrypted = this.deps.encrypt(json);
+    await writeAtomic(this.deps.file, encrypted ? Buffer.concat([Buffer.from('enc:'), encrypted]) : json, { mode: 0o600 });
+    this.saved = saved;
+  }
+
+  async account(): Promise<GleanAccount | null> {
+    const saved = await this.load();
+    return saved ? { origin: saved.origin, method: saved.method } : null;
+  }
+
+  async signOut() {
+    this.flow?.close();
+    for (const controller of this.requests.values()) controller.abort();
+    this.saved = null;
+    await fs.unlink(this.deps.file).catch(() => undefined);
+  }
+
+  /**
+   * Signs in with a token the person made in Glean (a user-scoped Client API token). It is checked
+   * against the instance first, so a typo is caught here and not on the first message.
+   */
+  async useToken(instance: unknown, token: unknown): Promise<GleanAccount> {
+    const origin = gleanOrigin(instance);
+    if (!origin) throw new Error('That is not a Glean instance name or address.');
+    if (typeof token !== 'string' || !/^[\x21-\x7e]{8,4096}$/.test(token.trim())) throw new Error('That token is not valid.');
+    const accessToken = token.trim();
+    const res = await this.fetch(`${origin}/rest/api/v1/agents/search`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' },
+      body: '{}',
+    }).catch(() => null);
+    if (!res) throw new Error('Glean could not be reached at that address.');
+    await res.body?.cancel().catch(() => undefined);
+    if (res.status === 401) throw new Error('Glean did not accept that token.');
+    await this.store({ origin, method: 'token', accessToken });
+    return { origin, method: 'token' };
+  }
+
+  /**
+   * Signs in through Glean's own OAuth server in the system browser: authorization code with PKCE
+   * (RFC 7636), the redirect caught on a loopback port (RFC 8252), and the app registered as a
+   * public client by Dynamic Client Registration (RFC 7591) because no client id can be shipped
+   * that works for every Glean instance. An instance whose admin has turned registration off
+   * answers with an error, and the person pastes a token instead.
+   */
+  async signIn(instance: unknown): Promise<GleanAccount> {
+    const origin = gleanOrigin(instance);
+    if (!origin) throw new Error('That is not a Glean instance name or address.');
+    const meta = await readJson(await this.fetch(`${origin}/.well-known/oauth-authorization-server`).catch(() => {
+      throw new Error('Glean could not be reached at that address.');
+    }));
+    const authorize = safeEndpoint(meta.authorization_endpoint);
+    const tokenEndpoint = safeEndpoint(meta.token_endpoint);
+    const register = safeEndpoint(meta.registration_endpoint);
+    if (!authorize || !tokenEndpoint) throw new Error('This Glean instance does not offer sign-in for apps. Paste a token instead.');
+    if (!register) throw new Error('This Glean instance does not let apps register for sign-in. Paste a token instead.');
+    const supported = Array.isArray(meta.scopes_supported) ? meta.scopes_supported.filter((s): s is string => typeof s === 'string') : null;
+    const scope = SCOPES.filter((s) => !supported || supported.includes(s)).join(' ');
+
+    this.flow?.close();
+    const state = randomBytes(16).toString('base64url');
+    const loop = await listenForCode(state, this.deps.signInTimeoutMs);
+    const flow = { close: loop.close };
+    this.flow = flow;
+    try {
+      const client = await readJson(
+        await this.fetch(register, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ client_name: 'redcolumn', redirect_uris: [loop.redirectUri], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none', scope }),
+        }),
+      );
+      const clientId = typeof client.client_id === 'string' ? client.client_id : '';
+      if (!clientId) throw new Error('Glean did not register the app for sign-in.');
+      const { verifier, challenge } = pkcePair();
+      const url = new URL(authorize);
+      url.searchParams.set('response_type', 'code');
+      url.searchParams.set('client_id', clientId);
+      url.searchParams.set('redirect_uri', loop.redirectUri);
+      url.searchParams.set('scope', scope);
+      url.searchParams.set('state', state);
+      url.searchParams.set('code_challenge', challenge);
+      url.searchParams.set('code_challenge_method', 'S256');
+      await this.deps.openExternal(url.href);
+      const code = await loop.code;
+      const json = await readJson(
+        await this.fetch(tokenEndpoint, {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: loop.redirectUri, client_id: clientId, code_verifier: verifier }),
+        }),
+      );
+      await this.store({ origin, method: 'oauth', clientId, tokenEndpoint, ...tokens(json) });
+      return { origin, method: 'oauth' };
+    } finally {
+      loop.close();
+      if (this.flow === flow) this.flow = null;
+    }
+  }
+
+  private async refresh(saved: Saved): Promise<Saved | null> {
+    if (saved.method !== 'oauth' || !saved.refreshToken || !saved.clientId || !saved.tokenEndpoint) return null;
+    try {
+      const json = await readJson(
+        await this.fetch(saved.tokenEndpoint, {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: saved.refreshToken, client_id: saved.clientId }),
+        }),
+      );
+      const next = { ...saved, ...tokens(json, saved.refreshToken) };
+      await this.store(next);
+      return next;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * One Glean call for the page. The body streams to `onChunk` as it arrives (chat replies are
+   * newline-delimited JSON). 401 when there is no sign-in or it could not be renewed.
+   */
+  async request(id: string, apiPath: unknown, body: unknown, onChunk: (text: string) => void): Promise<GleanReply> {
+    if (!(GLEAN_PATHS as readonly unknown[]).includes(apiPath)) throw new Error('That request is not allowed.');
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('That request is not allowed.');
+    const json = JSON.stringify(body);
+    if (json.length > MAX_BODY) throw new Error('That conversation is too long to send.');
+    let saved = await this.load();
+    if (!saved) return { status: 401, retryAfter: null };
+    if (saved.expiresAt && saved.expiresAt < Date.now() + 60_000) saved = (await this.refresh(saved)) ?? saved;
+    const controller = new AbortController();
+    this.requests.get(id)?.abort();
+    this.requests.set(id, controller);
+    try {
+      const send = (token: string) =>
+        this.fetch(`${saved!.origin}/rest/api/v1/${apiPath as GleanPath}`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/plain' },
+          body: json,
+          signal: controller.signal,
+        });
+      let res = await send(saved.accessToken);
+      if (res.status === 401) {
+        const renewed = await this.refresh(saved);
+        if (renewed) {
+          await res.body?.cancel().catch(() => undefined);
+          res = await send(renewed.accessToken);
+        }
+      }
+      if (res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          const text = decoder.decode(value, { stream: true });
+          if (text) onChunk(text);
+        }
+        const rest = decoder.decode();
+        if (rest) onChunk(rest);
+      }
+      return { status: res.status, retryAfter: res.headers.get('retry-after') };
+    } finally {
+      if (this.requests.get(id) === controller) this.requests.delete(id);
+    }
+  }
+
+  cancel(id: unknown) {
+    if (typeof id === 'string') this.requests.get(id)?.abort();
+  }
+}
+
+function tokens(json: Record<string, unknown>, previousRefresh?: string): Pick<Saved, 'accessToken' | 'refreshToken' | 'expiresAt'> {
+  const accessToken = typeof json.access_token === 'string' ? json.access_token : '';
+  if (!accessToken) throw new Error('Glean sign-in did not return a token.');
+  const refreshToken = typeof json.refresh_token === 'string' ? json.refresh_token : previousRefresh;
+  const expiresIn = typeof json.expires_in === 'number' ? json.expires_in : null;
+  return { accessToken, ...(refreshToken ? { refreshToken } : {}), ...(expiresIn ? { expiresAt: Date.now() + expiresIn * 1000 } : {}) };
+}

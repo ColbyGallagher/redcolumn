@@ -407,6 +407,7 @@ export const COVERAGE: Record<string, Coverage> = {
   'window.rightPanel': 'todo',
   'window.search': 'todo',
   'window.sessions': 'todo',
+  'window.chat': { spec: 'glean-chat' },
   'window.sets': 'todo',
   'window.model3d': { spec: 'model3d' },
   'window.model3dViews': { spec: 'model3d' },

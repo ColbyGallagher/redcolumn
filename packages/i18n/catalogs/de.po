@@ -917,6 +917,14 @@ msgstr "Aus den Schriftfeldern: {parts}. Rückgängig nimmt es zurück."
 msgid "Geospatial"
 msgstr "Georeferenz"
 
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx
+msgid "Glean Chat"
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "Glean wants to use {tool} on the open drawing: {details}"
+msgstr ""
+
 #: apps/web/src/App.tsx
 msgid "Go back to the version of {date}? Markups stay on their page numbers; the current version is kept as a revision."
 msgstr "Zur Version vom {date} zurückkehren? Markierungen bleiben auf ihren Seitennummern; die aktuelle Version wird als Revision behalten."
@@ -1874,7 +1882,7 @@ msgstr "Alle Markierungen auswählen"
 msgid "Select an area first, then draw the cutout inside it."
 msgstr "Wählen Sie zuerst eine Fläche aus und zeichnen Sie dann die Aussparung darin."
 
-#: apps/web/src/App.tsx apps/web/src/components/SessionsPanel.tsx
+#: apps/web/src/App.tsx apps/web/src/components/ChatPanel.tsx apps/web/src/components/SessionsPanel.tsx
 msgid "Send"
 msgstr "Senden"
 
@@ -2886,6 +2894,22 @@ msgstr "US-Vermessungsfuß: 1 Zeichnungseinheit ist 1 US survey ft"
 #: apps/web/src/cad/units.ts
 msgid "Yards: 1 drawing unit is 1 yd"
 msgstr "Yards: 1 Zeichnungseinheit ist 1 yd"
+
+#: apps/web/src/chat/session.ts
+msgid "Glean could not be reached from the browser."
+msgstr ""
+
+#: apps/web/src/chat/session.ts
+msgid "Glean did not accept that token."
+msgstr ""
+
+#: apps/web/src/chat/session.ts
+msgid "Sign-in through Glean needs the desktop app."
+msgstr ""
+
+#: apps/web/src/chat/session.ts
+msgid "That is not a Glean instance name or address."
+msgstr ""
 
 #: apps/web/src/columns/formula.ts
 msgid "A column name is missing its closing ]"
@@ -4279,7 +4303,7 @@ msgstr "Fangen innerhalb von{input}mm auf Papier (0: nur kopieren)"
 msgid "Stitched sheet"
 msgstr "Zusammengefügtes Blatt"
 
-#: apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/SlowDrawingPrompt.tsx apps/web/src/components/standardsWizard/StandardSettings.tsx
+#: apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/ChatPanel.tsx apps/web/src/components/SlowDrawingPrompt.tsx apps/web/src/components/standardsWizard/StandardSettings.tsx
 msgid "Stop"
 msgstr "Stopp"
 
@@ -5929,6 +5953,178 @@ msgstr "Jede Farbe, die die ausgewählten Markierungen verwenden: Linie, Füllun
 msgid "New colour for {c}"
 msgstr "Neue Farbe für {c}"
 
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Answers quickly; may be less thorough."
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Ask about the open drawings, or ask Glean to mark them up. Glean sees what its tools return, not the drawing itself."
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
+msgid "Auto"
+msgstr "Automatisch"
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Chat with Glean"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Choose a model"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Company and web (older)"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Company knowledge (older)"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Conversation"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Fast"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Glean API token"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Glean asked for a tool in a form redcolumn could not read, twice, so nothing ran: {detail}"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Glean asked to sign in again."
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Glean assistant"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Glean could not answer."
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Glean instance"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Glean is busy. Try again in a moment."
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Glean is busy. Try again in {seconds} s."
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Glean picks fast or thorough for each question."
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Glean’s older assistant, with company and web knowledge."
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Glean’s older assistant, with your company’s knowledge."
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "In a browser the token is kept only until this tab closes. Glean answers only its own websites, so this works through the desktop app or a proxy."
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx
+msgid "Loading…"
+msgstr "Wird geladen…"
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Message"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Message Glean"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Model"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Model only (older)"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "New Chat"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Or paste a Glean API token"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Sign Out"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Sign in to your company’s Glean. Glean can then read and mark up the open drawings with the same tools as the MCP server; changes wait for you to Allow them."
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Sign in with Glean"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx apps/web/src/desktop/mainStrings.ts
+msgid "Sign-in did not finish."
+msgstr "Anmeldung nicht abgeschlossen."
+
+#: apps/web/src/components/ChatPanel.tsx apps/web/src/components/TakeoffReview.tsx
+msgid "Sources"
+msgstr "Quellen"
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Stopped after {count} rounds of tools. Send another message to let Glean continue."
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "The language model alone, without company search."
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Thinking"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Thinks longer for better answers."
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Use Token"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Used {tool}"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Using {tool}…"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Your agents"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "your-company, or its Glean address"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "{tool} did not run"
+msgstr ""
+
 #: apps/web/src/components/CloseOutDialog.tsx
 msgid "(closed)"
 msgstr "(geschlossen)"
@@ -6092,10 +6288,6 @@ msgstr "{count} Mängellisten-Spalte(n) und Status hinzugefügt. Zum Übernehmen
 #: apps/web/src/components/ColumnsDialog.tsx
 msgid "Another column has this name"
 msgstr "Eine andere Spalte hat diesen Namen"
-
-#: apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
-msgid "Auto"
-msgstr "Automatisch"
 
 #: apps/web/src/components/ColumnsDialog.tsx
 msgid "Bluebeam’s checkmark: ticked off, separate from the status."
@@ -6672,10 +6864,6 @@ msgstr "Ausrichten"
 #: apps/web/src/components/CompareDialog.tsx
 msgid "Lines that moved less than this are not a change"
 msgstr "Linien, die sich um weniger als diesen Wert bewegt haben, gelten nicht als Änderung"
-
-#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx
-msgid "Loading…"
-msgstr "Wird geladen…"
 
 #: apps/web/src/components/CompareDialog.tsx
 msgid "Make Sets in the Sets panel first"
@@ -19592,10 +19780,6 @@ msgid "Show it on the sheet, and its details"
 msgstr "Auf dem Blatt anzeigen, mit Details"
 
 #: apps/web/src/components/TakeoffReview.tsx
-msgid "Sources"
-msgstr "Quellen"
-
-#: apps/web/src/components/TakeoffReview.tsx
 msgid "The AI did not say how sure it is"
 msgstr "Die KI hat nicht angegeben, wie sicher sie ist"
 
@@ -22412,10 +22596,6 @@ msgstr "Ausgefülltes Register speichern"
 #: apps/web/src/desktop/mainStrings.ts
 msgid "Sign-in complete."
 msgstr "Anmeldung abgeschlossen."
-
-#: apps/web/src/desktop/mainStrings.ts
-msgid "Sign-in did not finish."
-msgstr "Anmeldung nicht abgeschlossen."
 
 #: apps/web/src/desktop/mainStrings.ts
 msgid "You can close this window and return to redcolumn."
