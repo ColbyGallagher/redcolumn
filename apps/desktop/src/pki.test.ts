@@ -55,6 +55,18 @@ test('the blocked ranges: loopback, private, link-local, shared, multicast; publ
   }
 });
 
+test('an IPv4 address carried in IPv6 (IPv4-compatible, NAT64) is checked as that IPv4 address', () => {
+  // ::7f00:1 is how URL writes [::127.0.0.1]; 64:ff9b::/96 is NAT64's, which reaches the embedded address.
+  for (const ip of ['::127.0.0.1', '::7f00:1', '::a9fe:a9fe', '64:ff9b::127.0.0.1', '64:ff9b::7f00:1', '64:ff9b::a9fe:a9fe', '64:ff9b::c0a8:1', '[::7f00:1]']) {
+    assert.equal(isBlockedAddress(ip), true, ip);
+  }
+  // A public server through NAT64 (an IPv6-only network) is still reached.
+  for (const ip of ['64:ff9b::808:808', '64:ff9b::8.8.8.8']) assert.equal(isBlockedAddress(ip), false, ip);
+  // A company server's private address through NAT64 is allowed when it is listed, as its plain address is.
+  assert.equal(isBlockedAddress('64:ff9b::a00:1', true), false);
+  assert.equal(isBlockedAddress('64:ff9b::7f00:1', true), true);
+});
+
 test('a name is refused when any address it resolves to is local, as in DNS rebinding', async () => {
   const resolveTo = (addresses: string[]) => safeLookup(async () => addresses.map((address) => ({ address, family: address.includes(':') ? 6 : 4 })));
   const ask = (lookup: ReturnType<typeof safeLookup>, all = false) =>
