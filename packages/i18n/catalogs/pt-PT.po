@@ -217,6 +217,14 @@ msgstr "Alinhar à esquerda"
 msgid "Align Middle"
 msgstr "Alinhar ao meio"
 
+#: apps/web/src/App.tsx
+msgid "Align Portal Page, step 1 of 2: click two points on page {source} that you can find on both sheets, such as two grid line crossings."
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "Align Portal Page, step 2 of 2: click the same two points, in the same order, on page {page}."
+msgstr ""
+
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts
 msgid "Align Right"
 msgstr "Alinhar à direita"
@@ -400,6 +408,14 @@ msgstr "Escolha um projeto onde guardar."
 #: apps/web/src/App.tsx
 msgid "Clear every field of this form?"
 msgstr "Limpar todos os campos deste formulário?"
+
+#: apps/web/src/App.tsx
+msgid "Click the same two points on page {page}."
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "Click the two points on page {source}, the portal page, first."
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Click where the {value} note goes."
@@ -1539,6 +1555,10 @@ msgid "Page {number}: rendering"
 msgstr "Página {number}: a renderizar"
 
 #: apps/web/src/App.tsx
+msgid "Page {page} aligned: {count, plural, one {# copy} other {# copies}} moved to where the drawing sits."
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Pages of a Live Session document cannot be changed: everyone in the session shares the same file."
 msgstr "As páginas de um documento de Sessão em direto não podem ser alteradas: todas as pessoas na sessão partilham o mesmo ficheiro."
 
@@ -2477,6 +2497,10 @@ msgstr "O tipo de letra do texto não tem todos os novos carateres, por isso o t
 #: apps/web/src/App.tsx
 msgid "The thumbnails could not be made: {value}"
 msgstr "Não foi possível criar as miniaturas: {value}"
+
+#: apps/web/src/App.tsx apps/web/src/components/GeospatialPanel.tsx
+msgid "The two points are too close together: pick points further apart."
+msgstr "Os dois pontos estão demasiado próximos: escolha pontos mais afastados."
 
 #: apps/web/src/App.tsx
 msgid "The {via} responder does not know this certificate."
@@ -3482,6 +3506,10 @@ msgstr "Adicionar degrau à esquerda"
 #: apps/web/src/commands/appCommands.ts
 msgid "Add Step Right"
 msgstr "Adicionar degrau à direita"
+
+#: apps/web/src/commands/appCommands.ts
+msgid "Align Portal Page"
+msgstr ""
 
 #: apps/web/src/commands/appCommands.ts apps/web/src/components/PreferencesDialog.tsx
 msgid "Always Show Reply Indicators"
@@ -4604,7 +4632,7 @@ msgstr "Tornar o branco transparente"
 msgid "Preview"
 msgstr "Pré-visualização"
 
-#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ArrangePanelsDialog.tsx apps/web/src/components/FormsPanel.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/components/StitchPanel.tsx
+#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ArrangePanelsDialog.tsx apps/web/src/components/FormsPanel.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/components/StitchPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
 msgid "Reset"
 msgstr "Repor"
 
@@ -9713,10 +9741,6 @@ msgstr "Os pontos estão {percent}% mais próximos na folha do que no modelo à 
 #: apps/web/src/components/GeospatialPanel.tsx
 msgid "The points are {percent}% further apart on the sheet than on the model at the sheet's scale: check the scale, or the points picked."
 msgstr "Os pontos estão {percent}% mais afastados na folha do que no modelo à escala da folha: verifique a escala ou os pontos escolhidos."
-
-#: apps/web/src/components/GeospatialPanel.tsx
-msgid "The two points are too close together: pick points further apart."
-msgstr "Os dois pontos estão demasiado próximos: escolha pontos mais afastados."
 
 #: apps/web/src/components/GeospatialPanel.tsx
 msgid "The whole of {pageLabel} is registered."
@@ -25106,6 +25130,11 @@ msgstr "Métrica"
 
 #: apps/web/src/i18n/names.ts
 msgctxt "tool"
+msgid "Align Portal Page"
+msgstr ""
+
+#: apps/web/src/i18n/names.ts
+msgctxt "tool"
 msgid "Align to Points"
 msgstr "Alinhar por pontos"
 
@@ -28719,28 +28748,64 @@ msgid "That is not a Project link. Paste the link the owner sent, or the OneDriv
 msgstr ""
 
 #: apps/web/src/takeoff/PortalDialog.tsx
+msgid "(aligned)"
+msgstr ""
+
+#: apps/web/src/takeoff/PortalDialog.tsx
 msgid "(outlined here)"
 msgstr "(delineado aqui)"
 
 #: apps/web/src/takeoff/PortalDialog.tsx
-msgid "A page you link gets a copy of every markup already mirrored. A page you unlink keeps its copies, as ordinary markups."
-msgstr "Uma página que ligar recebe uma cópia de todas as marcações já espelhadas. Uma página que desligar mantém as suas cópias, como marcações normais."
+msgid "A page you link gets a copy of every markup already mirrored. A page you unlink keeps its copies, as ordinary markups. Align a page whose drawing is plotted at another place or size."
+msgstr ""
+
+#: apps/web/src/takeoff/PortalDialog.tsx
+msgid "Align {page} by two points"
+msgstr ""
+
+#: apps/web/src/takeoff/PortalDialog.tsx
+msgid "Align…"
+msgstr ""
+
+#: apps/web/src/takeoff/PortalDialog.tsx
+msgid "Also linked to pages in: {names}. Changes reach them while they are open."
+msgstr ""
+
+#: apps/web/src/takeoff/PortalDialog.tsx
+msgid "Auto-align"
+msgstr ""
+
+#: apps/web/src/takeoff/PortalDialog.tsx
+msgid "Auto-align {page}"
+msgstr ""
 
 #: apps/web/src/takeoff/PortalDialog.tsx
 msgid "Create Portal"
 msgstr "Criar portal"
 
 #: apps/web/src/takeoff/PortalDialog.tsx
+msgid "Find where the drawing sits on this page by comparing it with the portal page"
+msgstr ""
+
+#: apps/web/src/takeoff/PortalDialog.tsx
 msgid "Linked pages"
 msgstr "Páginas ligadas"
 
 #: apps/web/src/takeoff/PortalDialog.tsx
-msgid "Markups drawn wholly inside the portal on any linked page are copied to the other linked pages, at the same place on each, and kept in step. Markups that cross its edge stay on their own page."
-msgstr "As marcações desenhadas totalmente dentro do portal em qualquer página ligada são copiadas para as outras páginas ligadas, no mesmo local em cada uma, e mantidas em sincronia. As marcações que cruzam o seu limite ficam na sua própria página."
+msgid "Linked pages in {name}"
+msgstr ""
+
+#: apps/web/src/takeoff/PortalDialog.tsx
+msgid "Markups drawn inside the portal on any linked page are copied to the other linked pages, where the drawing sits on each, and kept in step. Lines, areas and counts that cross its edge are copied cut at the edge."
+msgstr ""
 
 #: apps/web/src/takeoff/PortalDialog.tsx
 msgid "Pick at least one other page."
 msgstr "Escolha pelo menos uma outra página."
+
+#: apps/web/src/takeoff/PortalDialog.tsx
+msgid "Pick two points on the portal page, then the same two on this page"
+msgstr ""
 
 #: apps/web/src/takeoff/PortalDialog.tsx
 msgid "Portal"
@@ -28755,6 +28820,10 @@ msgid "Remove Portal"
 msgstr "Remover portal"
 
 #: apps/web/src/takeoff/PortalDialog.tsx
+msgid "Reset alignment of {page}"
+msgstr ""
+
+#: apps/web/src/takeoff/PortalDialog.tsx
 msgid "This document has no portals. Use Define Portal to outline one."
 msgstr "Este documento não tem portais. Use Definir portal para delinear um."
 
@@ -28762,9 +28831,29 @@ msgstr "Este documento não tem portais. Use Definir portal para delinear um."
 msgid "{count, plural, one {Warning: {list} has a different scale from {pageLabel} ({scaleText}). Mirrored measurements will not match on it.} other {Warning: {list} have a different scale from {pageLabel} ({scaleText}). Mirrored measurements will not match on them.}}"
 msgstr "{count, plural, one {Aviso: {list} tem uma escala diferente de {pageLabel} ({scaleText}). As medições espelhadas não coincidirão nela.} other {Aviso: {list} têm uma escala diferente de {pageLabel} ({scaleText}). As medições espelhadas não coincidirão nelas.}}"
 
+#: apps/web/src/takeoff/PortalDialog.tsx
+msgid "{name} (not open)"
+msgstr ""
+
 #: apps/web/src/takeoff/groupingColumns.ts
 msgid "The document already has a “{name}” column that is not text or a drop-down. Rename this one first."
 msgstr "O documento já tem uma coluna «{name}» que não é de texto nem de lista pendente. Mude primeiro o nome desta."
+
+#: apps/web/src/takeoff/portalsUi.tsx
+msgid "Aligning {page}…"
+msgstr ""
+
+#: apps/web/src/takeoff/portalsUi.tsx
+msgid "Auto-align failed: {value}"
+msgstr ""
+
+#: apps/web/src/takeoff/portalsUi.tsx
+msgid "Open the document this portal was outlined in to align its pages to it."
+msgstr ""
+
+#: apps/web/src/takeoff/portalsUi.tsx
+msgid "Portal \"{name}\" links {count} pages here and pages in {names}. Markups drawn inside it are mirrored to each of them."
+msgstr ""
 
 #: apps/web/src/takeoff/portalsUi.tsx
 msgid "Portal \"{name}\" links {count} pages. Markups drawn inside it are mirrored to each of them."
@@ -28783,6 +28872,14 @@ msgid "Portal removed. Its mirrored markups stay, as ordinary markups on each pa
 msgstr "Portal removido. As suas marcações espelhadas ficam, como marcações normais em cada página."
 
 #: apps/web/src/takeoff/portalsUi.tsx
+msgid "This portal was outlined in another document: use Auto-align here, or align its pages there."
+msgstr ""
+
+#: apps/web/src/takeoff/portalsUi.tsx
+msgid "{count, plural, one {# copy} other {# copies}} moved to where the drawing sits"
+msgstr ""
+
+#: apps/web/src/takeoff/portalsUi.tsx
 msgid "{count, plural, one {# copy} other {# copies}} on unlinked pages kept as ordinary markups"
 msgstr "{count, plural, one {# cópia} other {# cópias}} em páginas desligadas mantidas como marcações normais"
 
@@ -28793,6 +28890,14 @@ msgstr "{count, plural, one {# marcação copiada} other {# marcações copiadas
 #: apps/web/src/takeoff/portalsUi.tsx
 msgid "{count, plural, one {# matching markup} other {# matching markups}} already there linked instead of copied"
 msgstr "{count, plural, one {# marcação correspondente} other {# marcações correspondentes}} já existente ligada em vez de copiada"
+
+#: apps/web/src/takeoff/portalsUi.tsx
+msgid "{page} aligned: {count, plural, one {# copy} other {# copies}} moved to where the drawing sits."
+msgstr ""
+
+#: apps/web/src/takeoff/portalsUi.tsx
+msgid "{page} is registered the same as the portal page again."
+msgstr ""
 
 #: apps/web/src/takeoff/reports.ts
 msgid "Count Schedule"

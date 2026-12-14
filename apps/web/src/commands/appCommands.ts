@@ -261,6 +261,8 @@ export interface CommandActions {
   portals: () => void;
   /** The selected mirrored markups become ordinary markups on their pages. */
   breakPortalLink: () => void;
+  /** Align Portal Page: two points on the portal's page, then the same two on this page (drawn at another place or size). */
+  alignPortalPage: () => void;
   /** Takeoff › Reports: the quantity, detail and count reports as PDF, Excel or CSV. */
   takeoffReports: () => void;
   /** Takeoff › Arc (3-point): arms (or disarms) the next segment of a polylength, area, perimeter or volume as an arc. */
@@ -354,6 +356,8 @@ export interface CommandState {
   selectionGrouped: boolean;
   /** Some selected markup is mirrored through a portal. */
   selectionLinked: boolean;
+  /** The current page is linked by a portal outlined on another page (Align Portal Page). */
+  portalAlignable: boolean;
   /** Join and Explode have something selected to work on. */
   selectionJoinable: boolean;
   selectionExplodable: boolean;
@@ -756,6 +760,7 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('takeoff.definePortal', 'Tools', msg('Define Portal'), () => a.setTool('portalPolygon'), doc && s.editable && s.pageCount > 1, s.tool === 'portalPolygon'),
     cmd('takeoff.portals', 'Tools', msg('Portals…'), a.portals, doc),
     cmd('takeoff.breakPortalLink', 'Tools', msg('Break Portal Link'), a.breakPortalLink, s.selectionLinked && s.editable),
+    cmd('takeoff.alignPortalPage', 'Tools', msg('Align Portal Page'), a.alignPortalPage, doc && s.editable && s.portalAlignable, s.tool === 'portalAlign'),
     { ...cmd('draw.arc', 'Tools', msg('Arc (3-point)'), a.toggleArc, doc && s.editable && (s.canArc || s.arcArmed), s.arcArmed), hint: msg('Start a polylength or area first') },
     cmd('takeoff.hip', 'Tools', msg('Hip Length'), () => a.hipValley('hip'), doc && s.editable, s.tool === 'polylength' && s.hipValley === 'hip'),
     cmd('takeoff.valley', 'Tools', msg('Valley Length'), () => a.hipValley('valley'), doc && s.editable, s.tool === 'polylength' && s.hipValley === 'valley'),
