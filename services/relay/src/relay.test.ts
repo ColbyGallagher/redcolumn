@@ -1,0 +1,209 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, test } from 'node:test';
+import { startTestRelay } from './server.ts';
+import { diskBacking, RelayStore } from './store.ts';
+
+const HOST_KEY = 'h'.repeat(40);
+const GUEST_KEY = 'g'.repeat(40);
+const OTHER_KEY = 'o'.repeat(40);
+
+let relay: Awaited<ReturnType<typeof startTestRelay>>;
+before(async () => {
+  relay = await startTestRelay();
+});
+after(() => relay.close());
+
+const api = (p: string) => `${relay.url}/relay/v1${p}`;
+const props = (o: Record<string, string>) => Buffer.from(JSON.stringify(o)).toString('base64url');
+
+async function newFolder(key = HOST_KEY): Promise<{ writeCap: string; readCap: string }> {
+  const res = await fetch(api('/folders'), { method: 'POST', headers: { 'x-relay-key': key, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Level 2 review' }) });
+  assert.equal(res.status, 201);
+  return (await res.json()) as { writeCap: string; readCap: string };
+}
+
+async function upload(cap: string, key: string, name: string, body: string, p: Record<string, string> = {}) {
+  return fetch(api(`/f/${cap}/files`), { method: 'POST', headers: { 'x-relay-key': key, 'x-relay-name': encodeURIComponent(name), 'x-relay-props': props(p), 'content-type': 'application/json' }, body });
+}
+
+interface Listed {
+  canWrite: boolean;
+  owner: boolean;
+  files: { id: string; name: string; version: string; size: number; properties: Record<string, string>; mine: boolean }[];
+}
+const list = async (cap: string, key?: string): Promise<Listed> => (await (await fetch(api(`/f/${cap}`), { headers: key ? { 'x-relay-key': key } : {} })).json()) as Listed;
+
+test('a folder keeps files with their properties, and says which are the caller’s', async () => {
+  const { writeCap } = await newFolder();
+  const made = await upload(writeCap, HOST_KEY, 'session.json', '{"v":1}', { nbRole: 'manifest' });
+  assert.equal(made.status, 201);
+  const seat = await upload(writeCap, GUEST_KEY, 'Guest (ab12).nbseat', '{"v":2}', { nbRole: 'seat', nbName: 'Guest' });
+  assert.equal(seat.status, 201);
+  const asGuest = await list(writeCap, GUEST_KEY);
+  assert.equal(asGuest.canWrite, true);
+  assert.equal(asGuest.owner, false);
+  assert.deepEqual(
+    asGuest.files.map((f) => [f.name, f.properties.nbRole, f.size, f.version, f.mine]),
+    [
+      ['session.json', 'manifest', 7, '1', false],
+      ['Guest (ab12).nbseat', 'seat', 7, '1', true],
+    ],
+  );
+  const asHost = await list(writeCap, HOST_KEY);
+  assert.equal(asHost.owner, true);
+  const id = asHost.files[0]!.id;
+  const got = await fetch(api(`/f/${writeCap}/files/${id}`));
+  assert.equal(await got.text(), '{"v":1}');
+  // Bytes, never a page a browser would render.
+  assert.equal(got.headers.get('content-type'), 'application/octet-stream');
+  assert.equal(got.headers.get('x-content-type-options'), 'nosniff');
+});
+
+test('only the browser that made a file, or the host, may change or delete it', async () => {
+  const { writeCap } = await newFolder();
+  const seat = (await (await upload(writeCap, GUEST_KEY, 'g.nbseat', '{}', { nbSeen: '1' })).json()) as { id: string };
+  const put = (key: string) => fetch(api(`/f/${writeCap}/files/${seat.id}`), { method: 'PUT', headers: { 'x-relay-key': key }, body: 'changed' });
+  assert.equal((await put(OTHER_KEY)).status, 403);
+  const own = await put(GUEST_KEY);
+  assert.equal(own.status, 200);
+  assert.equal(((await own.json()) as { version: string }).version, '2');
+  const patch = (key: string) => fetch(api(`/f/${writeCap}/files/${seat.id}`), { method: 'PATCH', headers: { 'x-relay-key': key, 'content-type': 'application/json' }, body: JSON.stringify({ properties: { nbSeen: '2' } }) });
+  assert.equal((await patch(OTHER_KEY)).status, 403);
+  const patched = (await (await patch(HOST_KEY)).json()) as { version: string; properties: Record<string, string> };
+  assert.deepEqual([patched.version, patched.properties.nbSeen], ['3', '2']);
+  assert.equal((await fetch(api(`/f/${writeCap}/files/${seat.id}`), { method: 'DELETE', headers: { 'x-relay-key': OTHER_KEY } })).status, 403);
+  assert.equal((await fetch(api(`/f/${writeCap}/files/${seat.id}`), { method: 'DELETE', headers: { 'x-relay-key': GUEST_KEY } })).status, 200);
+  assert.deepEqual((await list(writeCap)).files, []);
+});
+
+test('the read link only views; writes need a key; unknown links are not found', async () => {
+  const { writeCap, readCap } = await newFolder();
+  assert.equal((await upload(readCap, GUEST_KEY, 'x.nbseat', '{}')).status, 403);
+  assert.equal((await list(readCap, GUEST_KEY)).canWrite, false);
+  // The host writes through either link.
+  assert.equal((await upload(readCap, HOST_KEY, 'doc.pdf', '%PDF')).status, 201);
+  assert.equal((await fetch(api(`/f/${writeCap}/files`), { method: 'POST', headers: { 'x-relay-name': 'a' }, body: 'x' })).status, 401);
+  assert.equal((await fetch(api(`/f/${'A'.repeat(22)}`))).status, 404);
+  assert.equal((await fetch(api('/f/not-a-token'))).status, 404);
+});
+
+test('ending a session removes it for everyone and only the host may', async () => {
+  const { writeCap, readCap } = await newFolder();
+  await upload(writeCap, GUEST_KEY, 'g.nbseat', '{}');
+  assert.equal((await fetch(api(`/f/${writeCap}`), { method: 'DELETE', headers: { 'x-relay-key': GUEST_KEY } })).status, 403);
+  assert.equal((await fetch(api(`/f/${writeCap}`), { method: 'DELETE', headers: { 'x-relay-key': HOST_KEY } })).status, 200);
+  assert.equal((await fetch(api(`/f/${writeCap}`))).status, 404);
+  assert.equal((await fetch(api(`/f/${readCap}`))).status, 404);
+});
+
+test('limits: a file over the size limit is refused before it is stored', async () => {
+  const small = await startTestRelay({ store: new RelayStore((await import('./store.ts')).memoryBacking(), { maxFileBytes: 10 }) });
+  try {
+    const res = await fetch(`${small.url}/relay/v1/folders`, { method: 'POST', headers: { 'x-relay-key': HOST_KEY }, body: '{}' });
+    const { writeCap } = (await res.json()) as { writeCap: string };
+    const big = await fetch(`${small.url}/relay/v1/f/${writeCap}/files`, { method: 'POST', headers: { 'x-relay-key': HOST_KEY, 'x-relay-name': 'big' }, body: 'x'.repeat(11) });
+    assert.equal(big.status, 413);
+    assert.equal(small.store.totalBytes, 0);
+    const ok = await fetch(`${small.url}/relay/v1/f/${writeCap}/files`, { method: 'POST', headers: { 'x-relay-key': HOST_KEY, 'x-relay-name': 'ok' }, body: 'x'.repeat(10) });
+    assert.equal(ok.status, 201);
+    assert.equal(small.store.totalBytes, 10);
+  } finally {
+    await small.close();
+  }
+});
+
+/** Reads Server-Sent Events from a stream until `count` arrive. */
+async function nextEvents(res: Response, count: number): Promise<string[]> {
+  const reader = res.body!.getReader();
+  const out: string[] = [];
+  let buf = '';
+  while (out.length < count) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += Buffer.from(value).toString('utf8');
+    let i: number;
+    while ((i = buf.indexOf('\n\n')) >= 0) {
+      const block = buf.slice(0, i);
+      buf = buf.slice(i + 2);
+      const event = /^event: (.*)$/m.exec(block)?.[1] ?? (/^data:/m.test(block) ? 'change' : null);
+      if (event) out.push(event);
+    }
+  }
+  reader.releaseLock();
+  return out;
+}
+
+test('everyone listening hears each change, and hears the session end', async () => {
+  const { writeCap } = await newFolder();
+  const controller = new AbortController();
+  const stream = await fetch(api(`/f/${writeCap}/events`), { signal: controller.signal });
+  assert.equal(stream.headers.get('content-type'), 'text/event-stream');
+  assert.deepEqual(await nextEvents(stream, 1), ['hello']);
+  await upload(writeCap, GUEST_KEY, 'g.nbseat', '{}');
+  assert.deepEqual(await nextEvents(stream, 1), ['change']);
+  await fetch(api(`/f/${writeCap}`), { method: 'DELETE', headers: { 'x-relay-key': HOST_KEY } });
+  assert.deepEqual(await nextEvents(stream, 1), ['removed']);
+  controller.abort();
+});
+
+test('sessions kept on disk are there after a restart', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'relay-'));
+  try {
+    const first = await startTestRelay({ store: new RelayStore(diskBacking(dir)) });
+    const made = await fetch(`${first.url}/relay/v1/folders`, { method: 'POST', headers: { 'x-relay-key': HOST_KEY }, body: '{"name":"Kept"}' });
+    const { writeCap } = (await made.json()) as { writeCap: string };
+    await fetch(`${first.url}/relay/v1/f/${writeCap}/files`, { method: 'POST', headers: { 'x-relay-key': GUEST_KEY, 'x-relay-name': 'a.nbsnap' }, body: 'abc' });
+    await first.close();
+    const store = new RelayStore(diskBacking(dir));
+    await store.load();
+    const second = await startTestRelay({ store });
+    try {
+      const listed = (await (await fetch(`${second.url}/relay/v1/f/${writeCap}`, { headers: { 'x-relay-key': GUEST_KEY } })).json()) as Listed;
+      assert.deepEqual(listed.files.map((f) => [f.name, f.mine]), [['a.nbsnap', true]]);
+      assert.equal(await (await fetch(`${second.url}/relay/v1/f/${writeCap}/files/${listed.files[0]!.id}`)).text(), 'abc');
+      assert.equal(store.totalBytes, 3);
+    } finally {
+      await second.close();
+    }
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('the web app is served from its folder and nothing outside it', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'relay-web-'));
+  const web = path.join(dir, 'dist');
+  await fs.mkdir(web);
+  await fs.writeFile(path.join(web, 'index.html'), '<!doctype html><title>app</title>');
+  await fs.writeFile(path.join(dir, 'secret.txt'), 'no');
+  const served = await startTestRelay({ webDir: web });
+  try {
+    const page = await fetch(`${served.url}/`);
+    assert.equal(page.headers.get('content-type'), 'text/html; charset=utf-8');
+    assert.match(await page.text(), /<title>app<\/title>/);
+    assert.equal((await fetch(`${served.url}/..%2Fsecret.txt`)).status, 404);
+    assert.equal((await fetch(`${served.url}/%2e%2e/secret.txt`)).status, 404);
+  } finally {
+    await served.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('browsers on another origin may call it (CORS), and preflights name the relay headers', async () => {
+  const pre = await fetch(api('/folders'), { method: 'OPTIONS', headers: { origin: 'https://app.example', 'access-control-request-method': 'POST' } });
+  assert.equal(pre.status, 204);
+  assert.equal(pre.headers.get('access-control-allow-origin'), '*');
+  assert.match(pre.headers.get('access-control-allow-headers') ?? '', /x-relay-key/);
+  const limited = await startTestRelay({ allowedOrigins: ['https://app.example'] });
+  try {
+    const ok = await fetch(`${limited.url}/relay/v1/info`, { headers: { origin: 'https://app.example' } });
+    assert.equal(ok.headers.get('access-control-allow-origin'), 'https://app.example');
+    const other = await fetch(`${limited.url}/relay/v1/info`, { headers: { origin: 'https://elsewhere.example' } });
+    assert.equal(other.headers.get('access-control-allow-origin'), null);
+  } finally {
+    await limited.close();
+  }
+});
