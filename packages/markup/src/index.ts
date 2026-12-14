@@ -100,6 +100,8 @@ export {
 } from './bookmarks';
 export { markupAnchor, scaleOfMarkup, viewportAt, viewportRectFromCorners, type Viewport } from './viewports';
 export { importGeoRegions, isGeoViewport, projectionOfWkt } from './geo';
+export * from './punch';
+export { arrowHead, drawPhotoMarks, fitPhotoSize, movePhoto, photoCount, photoName, sanitizePhoto, sanitizePhotoMark, sanitizePhotos, withoutPhoto, withPhotoMarks, withPhotos, type MarkCanvas } from './photos';
 export { isSpace, spaceName, spaceOf, spacePath, spacesContaining, spaceTree } from './spaces';
 export { legendRows, legendSymbol, type LegendRow } from './legend';
 export {
