@@ -930,10 +930,6 @@ msgid "Flatten failed: {value}"
 msgstr "Reduzieren fehlgeschlagen: {value}"
 
 #: apps/web/src/App.tsx
-msgid "Flatten {n} into the page? {value} part of the drawing and can no longer be edited. The file as it is now is kept as a revision."
-msgstr "{n} in die Seite reduzieren? {value} Teil der Zeichnung und kann nicht mehr bearbeitet werden. Die Datei wird in ihrem jetzigen Zustand als Revision behalten."
-
-#: apps/web/src/App.tsx
 msgid "Flattened {count, plural, one {# markup} other {# markups}} into the page. File › Revisions has the file as it was."
 msgstr "{count, plural, one {# Markierung} other {# Markierungen}} in die Seite reduziert. Datei › Revisionen enthält die Datei im vorherigen Zustand."
 
@@ -1064,10 +1060,6 @@ msgstr "Zeile unterhalb einfügen"
 #: apps/web/src/App.tsx apps/web/src/components/MenuBar.tsx apps/web/src/model3d/Issues.tsx
 msgid "Issues"
 msgstr "Issues"
-
-#: apps/web/src/App.tsx
-msgid "It becomes"
-msgstr "Daraus wird"
 
 #: apps/web/src/App.tsx
 msgid "It is no longer checked out to you. Check it out again, then retry."
@@ -2463,10 +2455,6 @@ msgid "The {via} responder does not know this certificate."
 msgstr "Der {via}-Responder kennt dieses Zertifikat nicht."
 
 #: apps/web/src/App.tsx
-msgid "They become"
-msgstr "Daraus werden"
-
-#: apps/web/src/App.tsx
 msgid "This PDF has no 3D content."
 msgstr ""
 
@@ -2785,6 +2773,10 @@ msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "{count, plural, one {# markup} other {# markups}} changed{value}"
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "{count, plural, one {Flatten # markup into the page? It becomes part of the drawing and can no longer be edited.} other {Flatten # markups into the page? They become part of the drawing and can no longer be edited.}} The file as it is now is kept as a revision."
 msgstr ""
 
 #: apps/web/src/App.tsx
