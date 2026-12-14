@@ -171,6 +171,11 @@ export function driver(page: Page) {
       await d.item(last).click();
     },
     modal: () => page.locator('.modal').last(),
+    /** Opens the one-row toolbar's More panel, where the controls that do not fit on the bar are; a no-op when everything fits. */
+    async moreTools() {
+      const more = page.getByRole('button', { name: 'More tools' });
+      if ((await more.count()) && (await more.getAttribute('aria-expanded')) !== 'true') await more.click();
+    },
     async closeModal() {
       for (let i = 0; i < 4 && (await page.locator('.modal-backdrop').count()); i++) {
         const btn = page.locator('.modal .actions button, .modal button').filter({ hasText: /^(Cancel|Close)$/ }).last();

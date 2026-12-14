@@ -17532,6 +17532,10 @@ msgstr ""
 msgid "Select a shape"
 msgstr "Sélectionner une forme"
 
+#: apps/web/src/components/Ribbon.tsx apps/web/src/components/SequencesDialog.tsx
+msgid "Sequences"
+msgstr ""
+
 #: apps/web/src/components/Ribbon.tsx
 msgid "Set Up Standard"
 msgstr "Configurer la norme"
@@ -18370,10 +18374,6 @@ msgstr ""
 
 #: apps/web/src/components/SequencesDialog.tsx
 msgid "Sequence name"
-msgstr ""
-
-#: apps/web/src/components/SequencesDialog.tsx
-msgid "Sequences"
 msgstr ""
 
 #: apps/web/src/components/SequencesDialog.tsx
@@ -21327,6 +21327,14 @@ msgstr ""
 #: apps/web/src/components/ToolBar.tsx
 msgid "Marker shape or custom symbol"
 msgstr "Forme du marqueur ou symbole personnalisé"
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "More tools"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "More tools: the ones that do not fit on the bar"
+msgstr ""
 
 #: apps/web/src/components/ToolBar.tsx
 msgid "New layer…"

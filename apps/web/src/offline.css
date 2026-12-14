@@ -163,6 +163,20 @@
     display: none;
   }
 
+  /* A phone swipes along the bar instead of folding it into More. */
+  .toolbar.tools .tools-row {
+    height: auto;
+    overflow: visible;
+  }
+
+  .toolbar.tools .tools-row [data-folded] {
+    visibility: visible;
+  }
+
+  .toolbar.tools .tools-more {
+    display: none;
+  }
+
   /* The redcolumn menu stays put while the ribbon tabs beside it scroll. */
   .brand-menu {
     position: sticky;
@@ -180,7 +194,8 @@
     padding: 4px 6px;
   }
 
-  .toolbar.tools > * {
+  .toolbar.tools > *,
+  .toolbar.tools .tools-row > * {
     flex: none;
   }
 

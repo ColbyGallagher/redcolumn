@@ -311,6 +311,12 @@ Object.assign(ICONS, {
   'document.bulkInsertPages': MENU_ICONS.pageInsert,
   'file.combine': ic('M2 2h5v6H2zM9 2h5v6H9zM4.5 8v2.5h7V8M8 10.5V14M6 12l2 2 2-2'),
   'batch.link': ICONS['view.showLinks'],
+  // Three steps in a row, one after another.
+  'batch.sequences': ic('M1.5 5.5h3.5v5H1.5zM6.25 5.5h3.5v5h-3.5zM11 5.5h3.5v5H11z'),
+  // A page with a down arrow: each file saved as a copy.
+  'batch.download': ic('M3 1.5h7l3 3v10H3zM8 5.5v6M5.5 9L8 11.5 10.5 9'),
+  // A script page: lines of code with a run arrow.
+  'batch.script': ic('M3 1.5h7l3 3v10H3zM5 6h4M5 8.5h3', <path d="M8 10.5l3 1.75L8 14z" />),
   'batch.flatten': ICONS['document.flatten'],
   'batch.unflatten': ICONS['document.unflatten'],
   'batch.ocr': ICONS['document.ocr'],
@@ -564,6 +570,7 @@ const GROUP_ICONS: Record<string, ReactNode> = {
   Protect: ICONS['document.security'],
   Forms: ICONS['tools.formField'],
   'Combine & Compare': ICONS['file.combine'],
+  Sequences: ICONS['batch.sequences'],
   'Headers & Stamps': ICONS['batch.headerFooter'],
   Redact: ICONS['tools.bulkRedact'],
   Sign: ICONS['batch.sign'],
@@ -2097,6 +2104,11 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
       case 'bulk':
         return (
           <>
+            {commands.has('batch.sequences') && (
+              <Group id="Sequences" label={msg('Sequences')}>
+                <Cmd id="batch.sequences" size="large" />
+              </Group>
+            )}
             <Group id="Combine & Compare" label={msg('Combine & Compare')}>
               <Cmd id="file.combine" size="large" label={msg('Combine PDFs')} />
               <Cmd id="document.bulkInsertPages" size="large" label={msg('Bulk Insert')} />
@@ -2119,6 +2131,10 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
                 <Cmd id="batch.reduce" />
                 <Cmd id="batch.repair" />
                 <Cmd id="batch.colour" />
+              </Stack>
+              <Stack>
+                {commands.has('batch.script') && <Cmd id="batch.script" />}
+                {commands.has('batch.download') && <Cmd id="batch.download" />}
               </Stack>
             </Group>
             <Group id="Headers & Stamps" label={msg('Headers & Stamps')}>
