@@ -180,6 +180,8 @@ contextBridge.exposeInMainWorld('redcolumn', {
   // Translations of the text the main process shows, sent once the page has chosen its language.
   setInterfaceStrings: (strings: Record<string, string>) => ipcRenderer.send('ui:strings', strings),
   setTitleBarSymbols: (color: string) => ipcRenderer.send('window:theme-symbols', color),
+  // The hot folder's timing from Preferences (seconds); the main process keeps it within bounds.
+  setHotFolderTiming: (timing: { settleSeconds: number; pollSeconds: number }) => ipcRenderer.send('hotFolder:timing', { settleSeconds: Number(timing?.settleSeconds), pollSeconds: Number(timing?.pollSeconds) }),
   onCloseRequest(cb: () => void) {
     const listener = () => cb();
     ipcRenderer.on('window:close-request', listener);

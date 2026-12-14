@@ -37,7 +37,7 @@ import { isSmokeRun, lockHeldMessage, smokeUserData } from './smoke';
 import { createUpdater } from './updater';
 import { quickActionsApp, refreshQuickActions } from './finder-actions';
 import { installPdfService } from './pdf-service';
-import { HotFolder } from './hot-folder';
+import { checkHotFolderTiming, HotFolder } from './hot-folder';
 import { convertOfficeBeside, findSoffice, isOfficeFile, officeArguments, type OfficeResult } from './office';
 import { staplerArguments } from './pdf-args';
 import { blockedRequests, describePolicy, failedPolicy, loadPolicy, type ManagedPolicy } from './policy';
@@ -632,9 +632,10 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   // The hot folder (Documents/redcolumn/Hot Folder): watched when the person has made it. Files saved
   // there (by Microsoft Print to PDF, a plotter driver or a scanner) open here.
   const hotDir = path.join(app.getPath('documents'), 'redcolumn', 'Hot Folder');
+  let hot: HotFolder | null = null;
   if (!smoke && process.env.RECOLUMN_E2E !== '1' && (await fs.stat(hotDir).then((s) => s.isDirectory()).catch(() => false))) {
     const soffice = findSoffice();
-    const hot = new HotFolder({
+    hot = new HotFolder({
       dir: hotDir,
       open: (file) => noteArgv([file]),
       convert: async (file) => {
@@ -645,8 +646,14 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
       },
     });
     hot.start();
-    app.on('will-quit', () => hot.stop());
+    app.on('will-quit', () => hot?.stop());
   }
+  // The hot folder's settle time and poll interval (Preferences › Import/Export › Hot Folder), kept within bounds.
+  ipcMain.on('hotFolder:timing', (event, value) => {
+    if (!windows.get(event.sender) || !fromApp(event)) return;
+    const timing = checkHotFolderTiming(value);
+    if (timing) hot?.configure(timing);
+  });
   // The page's translations of the text the main process shows (dialog titles and the like).
   ipcMain.on('ui:strings', (event, strings) => {
     if (!windows.get(event.sender) || !fromApp(event)) return;
