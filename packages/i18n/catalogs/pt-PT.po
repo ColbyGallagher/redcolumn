@@ -17532,10 +17532,6 @@ msgstr "Corte"
 msgid "Select a shape"
 msgstr "Selecione uma forma"
 
-#: apps/web/src/components/Ribbon.tsx apps/web/src/components/SequencesDialog.tsx
-msgid "Sequences"
-msgstr ""
-
 #: apps/web/src/components/Ribbon.tsx
 msgid "Set Up Standard"
 msgstr "Configurar norma"
@@ -18374,6 +18370,10 @@ msgstr ""
 
 #: apps/web/src/components/SequencesDialog.tsx
 msgid "Sequence name"
+msgstr ""
+
+#: apps/web/src/components/SequencesDialog.tsx
+msgid "Sequences"
 msgstr ""
 
 #: apps/web/src/components/SequencesDialog.tsx
