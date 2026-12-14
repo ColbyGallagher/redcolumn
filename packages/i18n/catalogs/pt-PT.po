@@ -2186,7 +2186,7 @@ msgstr "Assinado por {name}{value}. A versão anterior à assinatura é mantida 
 msgid "Signing failed: {value}"
 msgstr "Falha na assinatura: {value}"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
 msgid "Single Page"
 msgstr "Página única"
 
@@ -3599,14 +3599,6 @@ msgstr "Comparar documentos…"
 msgid "Connect Shapes"
 msgstr "Ligar formas"
 
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx
-msgid "Continuous Pages"
-msgstr "Páginas contínuas"
-
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/Ribbon.tsx
-msgid "Continuous Side-by-Side"
-msgstr "Lado a lado contínuo"
-
 #: apps/web/src/commands/appCommands.ts
 msgid "Convert Drawing Again…"
 msgstr "Converter desenho novamente…"
@@ -4153,10 +4145,6 @@ msgstr "Configurar norma de desenho…"
 msgid "Share / Email…"
 msgstr "Partilhar / enviar por e-mail…"
 
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
-msgid "Show Cover Page in Side-by-Side"
-msgstr "Mostrar capa em lado a lado"
-
 #: apps/web/src/commands/appCommands.ts apps/web/src/components/PreferencesDialog.tsx
 msgid "Show Grid"
 msgstr "Mostrar grelha"
@@ -4172,10 +4160,6 @@ msgstr "Mostrar ligações"
 #: apps/web/src/commands/appCommands.ts
 msgid "Show Open Punch Items…"
 msgstr ""
-
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx
-msgid "Side-by-Side"
-msgstr "Lado a lado"
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Sign with Digital ID…"
@@ -4328,6 +4312,22 @@ msgstr "Comunidade redcolumn"
 #: apps/web/src/commands/appCommands.ts
 msgid "redcolumn Home Page"
 msgstr ""
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx
+msgid "Continuous Pages"
+msgstr "Páginas contínuas"
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/Ribbon.tsx
+msgid "Continuous Side-by-Side"
+msgstr "Lado a lado contínuo"
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
+msgid "Show Cover Page in Side-by-Side"
+msgstr "Mostrar capa em lado a lado"
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx
+msgid "Side-by-Side"
+msgstr "Lado a lado"
 
 #. words people may type to find New PDF, separated by spaces (not shown).
 #: apps/web/src/commands/searchKeywords.ts
@@ -4616,7 +4616,7 @@ msgstr "Ajusta a imagem selecionada. Anular repõe-na."
 msgid "Applies to the {count} selected pictures; the first is shown."
 msgstr "Aplica-se às {count} imagens selecionadas; é mostrada a primeira."
 
-#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/PunchReportDialog.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/PunchReportDialog.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/desktop/mainStrings.ts apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
 msgid "Cancel"
 msgstr "Cancelar"
 
@@ -8474,7 +8474,8 @@ msgstr "Enviado para o cartão apenas para esta assinatura; nunca é guardado"
 msgid "Show the signature"
 msgstr "Mostrar a assinatura"
 
-#: apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/Ribbon.tsx
+#. a button that signs the document
+#: apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/Ribbon.tsx apps/web/src/desktop/mainStrings.ts
 msgid "Sign"
 msgstr "Assinar"
 
@@ -24103,6 +24104,10 @@ msgid "Add Files from Folder"
 msgstr "Adicionar ficheiros de uma pasta"
 
 #: apps/web/src/desktop/mainStrings.ts
+msgid "Choose Sign only if you have just asked redcolumn to sign a document."
+msgstr "Escolha Assinar apenas se acabou de pedir ao redcolumn para assinar um documento."
+
+#: apps/web/src/desktop/mainStrings.ts
 msgid "Choose a shared folder for the Live Session"
 msgstr "Escolher uma pasta partilhada para a Sessão em direto"
 
@@ -24194,6 +24199,10 @@ msgstr ""
 #: apps/web/src/desktop/mainStrings.ts
 msgid "Save the filled-in register"
 msgstr "Guardar o registo preenchido"
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Sign with your Digital ID from the Windows certificate store?"
+msgstr "Assinar com a sua identificação digital do arquivo de certificados do Windows?"
 
 #: apps/web/src/desktop/mainStrings.ts
 msgid "Sign-in complete."

@@ -200,7 +200,18 @@ export function parseWindowsSignature(stdout: string): Uint8Array {
   return new Uint8Array(ecdsaToDer(raw));
 }
 
-const DIGEST_LENGTH: Record<StoreHash, number> = { 'SHA-256': 32, 'SHA-384': 48, 'SHA-512': 64 };
+/** The store a key reference from the page (token.ts's `ref`) names, or null for a card's key or anything else. */
+export function storeOfRef(ref: unknown): StoreKind | null {
+  if (typeof ref !== 'string' || ref.length > 1024) return null;
+  try {
+    const m = (JSON.parse(ref) as { m?: unknown } | null)?.m;
+    return m === 'os:keychain' ? 'keychain' : m === 'os:windows' ? 'windows' : null;
+  } catch {
+    return null;
+  }
+}
+
+const DIGEST_LENGTH: Record<StoreHash, number> ={ 'SHA-256': 32, 'SHA-384': 48, 'SHA-512': 64 };
 
 /** A store program's exit code in words a person can act on (0 is success). */
 function explainExit(kind: StoreKind, code: number): Error {

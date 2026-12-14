@@ -45,5 +45,10 @@ export function mainProcessStrings(): Record<string, string> {
     'Get LibreOffice': msg('Get LibreOffice'),
     'OK': msg('OK'),
     'This file could not be converted to PDF': msg('This file could not be converted to PDF'),
+    'Sign with your Digital ID from the Windows certificate store?': msg('Sign with your Digital ID from the Windows certificate store?'),
+    'Choose Sign only if you have just asked redcolumn to sign a document.': msg('Choose Sign only if you have just asked redcolumn to sign a document.'),
+    // translators: a button that signs the document
+    'Sign': msg('Sign'),
+    'Cancel': msg('Cancel'),
   };
 }

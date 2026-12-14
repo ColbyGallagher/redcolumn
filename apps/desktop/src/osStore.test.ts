@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { encodePowerShell, issuersOf, OsStore, parseFindIdentity, parseWindowsListing, parseWindowsSignature, pemCertificates, signsDocuments, type RunResult, type Runner } from './osStore.ts';
+import { encodePowerShell, issuersOf, OsStore, parseFindIdentity, parseWindowsListing, parseWindowsSignature, pemCertificates, signsDocuments, storeOfRef, type RunResult, type Runner } from './osStore.ts';
 import { TokenService } from './token.ts';
 
 /**
@@ -183,6 +183,17 @@ test('TokenService lists store IDs beside cards and signs with them without a PI
   await assert.rejects(service.sign(c.ref, 'SHA-256', data, '1234'), /does not take a PIN/);
   assert.deepEqual(Buffer.from(await service.sign(c.ref, 'SHA-256', data, null)), Buffer.from('signature'));
   assert.deepEqual(asked, { sha1: 'ab'.repeat(20), hash: 'SHA-256', digest: createHash('sha256').update(data).digest() });
+  // The main process asks the person before a Windows store ID signs (Windows itself does not).
+  assert.equal(storeOfRef(c.ref), 'windows');
+});
+
+test('storeOfRef names the store of an OS key reference, and nothing for a card key or junk', () => {
+  assert.equal(storeOfRef(JSON.stringify({ m: 'os:windows', k: 'ab'.repeat(20) })), 'windows');
+  assert.equal(storeOfRef(JSON.stringify({ m: 'os:keychain', k: 'ab'.repeat(20) })), 'keychain');
+  assert.equal(storeOfRef(JSON.stringify({ m: 'known:/usr/lib/opensc-pkcs11.so', t: 'x', k: '01' })), null);
+  assert.equal(storeOfRef('not json'), null);
+  assert.equal(storeOfRef('null'), null);
+  assert.equal(storeOfRef(42), null);
 });
 
 /**

@@ -40,6 +40,7 @@ import { installPdfService } from './pdf-service';
 import { HotFolder } from './hot-folder';
 import { convertOfficeBeside, findSoffice, isOfficeFile, officeArguments, type OfficeResult } from './office';
 import { staplerArguments } from './pdf-args';
+import { storeOfRef } from './osStore';
 import { blockedRequests, describePolicy, failedPolicy, loadPolicy, type ManagedPolicy } from './policy';
 import { MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, WindowStateStore, type SavedWindowState } from './window-state';
 
@@ -319,7 +320,24 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     if (typeof id === 'string') return tokens.removeModule(id);
   });
   handle('token:certificates', () => tokens.certificates());
-  handle('token:sign', (ref, hash, data, pin) => tokens.sign(ref, hash, data, pin));
+  handle('token:sign', async (ref, hash, data, pin) => {
+    // Windows lets a program sign with an ID in its certificate store without asking anyone (unlike a
+    // card's PIN or the Keychain's own prompt), so the person says yes here, in a window the page cannot draw.
+    if (storeOfRef(ref) === 'windows') {
+      const options: Electron.MessageBoxOptions = {
+        type: 'question',
+        message: t('Sign with your Digital ID from the Windows certificate store?'),
+        detail: t('Choose Sign only if you have just asked redcolumn to sign a document.'),
+        buttons: [t('Sign'), t('Cancel')],
+        defaultId: 0,
+        cancelId: 1,
+      };
+      const win = mainWindow;
+      const choice = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
+      if (choice.response !== 0) throw new Error('Signing was cancelled.');
+    }
+    return tokens.sign(ref, hash, data, pin);
+  });
   handle('auth:microsoft-account', (clientId) => {
     if (policy.disableMicrosoftSignIn || typeof clientId !== 'string' || !clientId) return null;
     return auth.microsoftAccount(clientId);
