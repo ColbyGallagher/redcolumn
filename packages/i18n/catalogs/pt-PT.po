@@ -28612,6 +28612,10 @@ msgid "Dropbox could not {what}: the file changed in Dropbox since redcolumn las
 msgstr ""
 
 #: apps/web/src/studio/drive/dropboxDrive.ts
+msgid "Dropbox did not let redcolumn {what}: the Dropbox account's email address is not verified yet. Verify it in Dropbox, then try again."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxDrive.ts
 msgid "Dropbox did not let redcolumn {what}: the Dropbox app is missing a permission. Whoever set up redcolumn needs to turn it on."
 msgstr ""
 
