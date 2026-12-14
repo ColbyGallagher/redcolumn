@@ -1,7 +1,7 @@
 import { msg } from '@nb/i18n';
 import { markupName } from '../i18n/names';
 import type { ReactNode } from 'react';
-import { type Markup, type MarkupStatusDef } from '@nb/markup';
+import { type Markup, type MarkupStatusDef, safeColour } from '@nb/markup';
 
 export { MeasurementsPanel } from './MeasurementsPanel';
 
@@ -54,7 +54,7 @@ export function FlagsPanel({
       {flags.length > 0 && (
         <>
           <h3 className="panel-subhead">{msg('Flags')}</h3>
-          <ul className="bookmark-list">{flags.map((m) => item(m, <span className="num" style={{ color: m.style.fill ?? m.style.stroke }}>⚑</span>, msg('{name} · p. {page}', { name: (m.type === 'flagLabel' ? m.text : m.comment)?.split('\n')[0] || msg('Flag'), page: m.pageIndex + 1 })))}</ul>
+          <ul className="bookmark-list">{flags.map((m) => item(m, <span className="num" style={{ color: safeColour(m.style.fill ?? m.style.stroke, undefined) }}>⚑</span>, msg('{name} · p. {page}', { name: (m.type === 'flagLabel' ? m.text : m.comment)?.split('\n')[0] || msg('Flag'), page: m.pageIndex + 1 })))}</ul>
         </>
       )}
       {flagged.length > 0 && (
@@ -70,7 +70,7 @@ export function FlagsPanel({
             {withStatus.map((m) =>
               item(
                 m,
-                <span className="num" style={{ color: statuses.find((s) => s.id === m.status)?.color }}>
+                <span className="num" style={{ color: safeColour(statuses.find((s) => s.id === m.status)?.color, undefined) }}>
                   {statuses.find((s) => s.id === m.status)?.name ?? m.status}
                 </span>,
                 msg('{name} · p. {page}', { name: markupName(m.type), page: m.pageIndex + 1 }),

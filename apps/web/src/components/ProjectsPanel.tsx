@@ -18,6 +18,7 @@ import { Dialog } from './sessions/SessionDialogs';
 import { StudioHelp } from './studio/StudioHelp';
 import { DocIcon, FilterButton, FolderIcon, StudioHeader, StudioMenu, StudioRow, StudioTabs, studioIdText, type StudioSort } from './studio/chrome';
 import { offlineReason, useOnline } from '../offline/network';
+import { safeColour } from '@nb/markup';
 
 interface Props {
   /** The name markups are authored under; it is also who the Project knows you as. */
@@ -1048,7 +1049,7 @@ function Viewers({ project, fileId }: { project: Project; fileId: string }) {
       {keyed(msgParts('Viewing now: {viewers}', { viewers: others.map((p, i) => (
         <span key={p.seat}>
           {i > 0 && ', '}
-          <i style={{ background: p.color }} aria-hidden="true" />
+          <i style={{ background: safeColour(p.color, undefined) }} aria-hidden="true" />
           <b>{p.name}</b>
           {p.page != null && <span className="hint-text"> {msg('(page {page})', { page: p.page + 1 })}</span>}
         </span>

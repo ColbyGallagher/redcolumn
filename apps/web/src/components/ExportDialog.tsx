@@ -29,6 +29,7 @@ import {
 } from '../summary/bcf';
 import { columnHasValues, distinctValues, statusSample } from '../summary/exportSummary';
 import { summaryTitleFor } from '../storage/exportName';
+import { safeColour } from '@nb/markup';
 
 export interface SummaryFileInput {
   id: string;
@@ -465,7 +466,7 @@ export function MarkupSummaryDialog(props: Props) {
                         </td>
                         <td>{row.info.name}</td>
                         <td className="ms-sample" title={sample.title}>
-                          {sample.color ? <span className="ms-swatch" style={{ background: sample.color }} /> : sample.tick ? <span className="ms-tick">✓</span> : sample.text}
+                          {sample.color ? <span className="ms-swatch" style={{ background: safeColour(sample.color, undefined) }} /> : sample.tick ? <span className="ms-tick">✓</span> : sample.text}
                         </td>
                         <td>{row.info.typeLabel}</td>
                       </tr>
