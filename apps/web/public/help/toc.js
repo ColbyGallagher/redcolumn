@@ -321,6 +321,7 @@ window.HELP_TOC = [
           { id: 'mcp', title: 'Connect an AI client' },
           { id: 'mcp-models', title: 'Which AI model for which job' },
           { id: 'glean-chat', title: 'Chat with Glean' },
+          { id: 'checkpoints', title: 'Checkpoints' },
         ],
       },
       {

@@ -60,6 +60,8 @@ export interface MockGlean {
   agentRequests: { path: string; body: Record<string, unknown> }[];
   /** Files uploaded for chat (uploadchatfiles): each part's file name, type and size, by request. */
   uploads: { name: string; type: string; bytes: number }[][];
+  /** While set, chat replies wait for this promise (to see the chat waiting). */
+  hold: Promise<void> | null;
   /** Forgets a registered client, as an admin removing the app would. */
   revokeClient(clientId: string): void;
   /** Tokens accepted right now; delete one to make it expire. */
@@ -108,6 +110,7 @@ export async function startMockGlean(options: MockGleanOptions = {}): Promise<Mo
     tokenRequests: [],
     agentRequests: [],
     uploads: [],
+    hold: null,
     revokeClient: (clientId) => void clients.delete(clientId),
     tokens,
     close: async () => undefined,
@@ -223,6 +226,8 @@ export async function startMockGlean(options: MockGleanOptions = {}): Promise<Mo
     if (url.pathname === '/rest/api/v1/chat' && req.method === 'POST') {
       const request = JSON.parse(body) as MockChatRequest;
       state.chats.push(request);
+      // Held until released, so a picture can catch the chat while it waits for Glean.
+      if (state.hold) await state.hold;
       const answer = state.answers.length ? state.answers.shift()! : `You said: ${lastUserText(request)}`;
       if (typeof answer === 'object' && 'status' in answer) {
         res.writeHead(answer.status, { 'content-type': 'application/json', ...CORS, ...(answer.retryAfter ? { 'retry-after': answer.retryAfter } : {}) });
@@ -251,6 +256,11 @@ export async function startMockGlean(options: MockGleanOptions = {}): Promise<Mo
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
   state.origin = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
-  state.close = () => new Promise<void>((resolve) => server.close(() => resolve()));
+  // Kept-alive connections (a browser keeps them) would hold close() open, so they go too.
+  state.close = () =>
+    new Promise<void>((resolve) => {
+      server.close(() => resolve());
+      server.closeAllConnections();
+    });
   return state;
 }

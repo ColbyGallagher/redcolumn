@@ -27,8 +27,8 @@ test('one sheet across messages: later cells use earlier names, and an edit repl
   ]);
   assert.equal(spans.get(1)!.length, 1);
   let values = evaluateCells(cells, noTakeoff);
-  assert.equal(values.get('1:0')!.ok && values.get('1:0')!.value, 100);
+  assert.deepEqual(values.get('1:0'), { ok: true, value: 100, unit: null, name: null });
   // The person edits the first cell; the second follows.
   values = evaluateCells(sheetCells(messages, new Map([['0:0', 'total = 10']])).cells, noTakeoff);
-  assert.equal(values.get('1:0')!.ok && values.get('1:0')!.value, 5);
+  assert.deepEqual(values.get('1:0'), { ok: true, value: 5, unit: null, name: null });
 });

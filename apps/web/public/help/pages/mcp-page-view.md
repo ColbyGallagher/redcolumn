@@ -1,6 +1,6 @@
 # See and read a page
 
-Two tools let the client look at a page. Neither changes anything.
+These tools let the client look at a page, or show the person something. None of them changes the document.
 
 ## get_page_image
 
@@ -32,5 +32,19 @@ Two tools let the client look at a page. Neither changes anything.
 - Text drawn as outlines or pictures is not text, and is not returned.
 
 **Model:** a cheaper model is fine for searching and reading. A strong model is better when the words must be understood in a drawing's layout.
+
+## screenshot_view
+
+**Does:** takes a picture of exactly what the person has on screen: the part of the page in view, with its markups, at their zoom.
+
+**Returns:** the picture, and as text the document, page and sheet, the zoom, the visible region in points, the markups in view (id, number, type, subject) and the words in view. The text is enough to answer from when the client cannot take pictures.
+
+## go_to
+
+**Does:** shows the person a place. It turns to a page or a sheet (by its number, such as `A-201`), or scrolls and zooms to a markup (by id or number) or to a region of a page. With `select`, it also selects the markup. A document that is open but not in front is brought to the front.
+
+## highlight
+
+**Does:** draws a glowing outline around markups or regions, with an optional short caption. It fades after a few seconds (5 when not given, up to 30) and is never saved. If what it outlines is not in view, the view goes there first.
 
 Back to [Connect an AI client](#mcp).

@@ -409,7 +409,7 @@ msgstr "Sentido horário"
 msgid "Clockwise 90°"
 msgstr "Sentido horário 90°"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/CadReportBar.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/CompareResultsPanel.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/InstallDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/Library.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SpellCheckDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/UndoHistoryDialog.tsx apps/web/src/components/VisualSearchPanel.tsx apps/web/src/components/WhatsNewDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ServerViewTabs.tsx apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/CadReportBar.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/CompareResultsPanel.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/InstallDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/Library.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SpellCheckDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/UndoHistoryDialog.tsx apps/web/src/components/VisualSearchPanel.tsx apps/web/src/components/WhatsNewDialog.tsx apps/web/src/components/chat/ChatPane.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ServerViewTabs.tsx apps/web/src/takeoff/PortalDialog.tsx
 msgid "Close"
 msgstr "Fechar"
 
@@ -717,7 +717,7 @@ msgstr "Fixar {panel} à esquerda"
 msgid "Dock {panel} on the Right"
 msgstr "Fixar {panel} à direita"
 
-#: apps/web/src/App.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/review/ProjectRegisterPanel.tsx
+#: apps/web/src/App.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/chat/Composer.tsx apps/web/src/review/ProjectRegisterPanel.tsx
 msgid "Document"
 msgstr "Documento"
 
@@ -953,12 +953,8 @@ msgstr "A partir das legendas dos desenhos: {parts}. Anular reverte."
 msgid "Geospatial"
 msgstr "Geoespacial"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx
+#: apps/web/src/App.tsx apps/web/src/components/MenuBar.tsx
 msgid "Glean Chat"
-msgstr ""
-
-#: apps/web/src/App.tsx
-msgid "Glean asks to: {action}"
 msgstr ""
 
 #: apps/web/src/App.tsx
@@ -980,6 +976,10 @@ msgstr "Ocultar"
 #: apps/web/src/App.tsx
 msgid "Hide Group"
 msgstr "Ocultar grupo"
+
+#: apps/web/src/App.tsx
+msgid "Hide the Chat"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Imported {count, plural, one {# markup} other {# markups}} from {from}{value}."
@@ -1423,6 +1423,10 @@ msgid "Open source under the Apache License 2.0. Third-party notices: "
 msgstr "Código aberto sob a Licença Apache 2.0. Avisos de terceiros:"
 
 #: apps/web/src/App.tsx
+msgid "Open the Chat"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Open the Markups list"
 msgstr "Abrir a lista de marcações"
 
@@ -1533,6 +1537,10 @@ msgstr "Escolha primeiro uma linha de junção no painel Junção: Mover folha m
 #: apps/web/src/App.tsx
 msgid "Pick it from Takeoff › Templates to measure more like this one: the same tool, subject, layer, style, slope, depth, assembly and inputs."
 msgstr "Escolha-o em Medições › Modelos para medir mais como este: a mesma ferramenta, assunto, camada, estilo, inclinação, profundidade, composição e entradas."
+
+#: apps/web/src/App.tsx
+msgid "Picture on page {page}"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Picture {number} of {total}"
@@ -1946,7 +1954,7 @@ msgstr "Selecionar todas as marcações"
 msgid "Select an area first, then draw the cutout inside it."
 msgstr "Selecione primeiro uma área e desenhe depois o recorte dentro dela."
 
-#: apps/web/src/App.tsx apps/web/src/components/ChatPanel.tsx apps/web/src/components/SessionsPanel.tsx
+#: apps/web/src/App.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/components/chat/Composer.tsx
 msgid "Send"
 msgstr "Enviar"
 
@@ -2321,6 +2329,10 @@ msgstr "O navegador não permitiu copiar para a área de transferência."
 #: apps/web/src/App.tsx
 msgid "The button’s address is not a web address: {url}"
 msgstr "O endereço do botão não é um endereço web: {url}"
+
+#: apps/web/src/App.tsx
+msgid "The chat now opens on the right side of the window, from the red Chat button in the status bar."
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "The client’s file could not be filled in."
@@ -2722,6 +2734,10 @@ msgstr ""
 #: apps/web/src/App.tsx
 msgid "{count, plural, one {# markup} other {# markups}} changed{value}"
 msgstr ""
+
+#: apps/web/src/App.tsx apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "{count, plural, one {# page} other {# pages}}"
+msgstr "{count, plural, one {# página} other {# páginas}}"
 
 #: apps/web/src/App.tsx
 msgid "{count} blank pages"
@@ -3427,6 +3443,10 @@ msgstr "Explorar biblioteca…"
 msgid "Bulk Redact…"
 msgstr "Ocultar em lote…"
 
+#: apps/web/src/commands/appCommands.ts apps/web/src/components/SessionsPanel.tsx apps/web/src/components/StatusBar.tsx apps/web/src/components/chat/ChatPane.tsx
+msgid "Chat"
+msgstr ""
+
 #: apps/web/src/commands/appCommands.ts
 msgid "Check Spelling…"
 msgstr "Verificar ortografia…"
@@ -3434,6 +3454,10 @@ msgstr "Verificar ortografia…"
 #: apps/web/src/commands/appCommands.ts
 msgid "Check for Updates"
 msgstr "Procurar atualizações"
+
+#: apps/web/src/commands/appCommands.ts
+msgid "Checkpoints…"
+msgstr ""
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Close-out…"
@@ -3888,7 +3912,7 @@ msgstr ""
 msgid "RFI"
 msgstr ""
 
-#: apps/web/src/commands/appCommands.ts
+#: apps/web/src/commands/appCommands.ts apps/web/src/components/ChatPanel.tsx
 msgid "Redo"
 msgstr "Refazer"
 
@@ -4472,7 +4496,7 @@ msgstr "Aplica-se às {count} imagens selecionadas; é mostrada a primeira."
 msgid "Cancel"
 msgstr "Cancelar"
 
-#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/SheetScaleReview.tsx
+#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/chat/CheckpointsView.tsx
 msgid "Current"
 msgstr "Atual"
 
@@ -4596,7 +4620,7 @@ msgstr "Substitui {lines, plural, one {# linha de junção} other {# linhas de j
 msgid "Replaces {lines, plural, one {# match line} other {# match lines}} on {sheets, plural, one {# sheet} other {# sheets}} of {name}"
 msgstr "Substitui {lines, plural, one {# linha de junção} other {# linhas de junção}} em {sheets, plural, one {# folha} other {# folhas}} de {name}"
 
-#: apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/review/ProjectRegisterPanel.tsx
+#: apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/chat/Composer.tsx apps/web/src/review/ProjectRegisterPanel.tsx
 msgid "Sheet"
 msgstr "Folha"
 
@@ -4612,7 +4636,7 @@ msgstr "Ajustar até{input}mm no papel (0: apenas copiar)"
 msgid "Stitched sheet"
 msgstr "Folha unida"
 
-#: apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/ChatPanel.tsx apps/web/src/components/SlowDrawingPrompt.tsx apps/web/src/components/standardsWizard/StandardSettings.tsx
+#: apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/SlowDrawingPrompt.tsx apps/web/src/components/chat/Composer.tsx apps/web/src/components/standardsWizard/StandardSettings.tsx
 msgid "Stop"
 msgstr "Parar"
 
@@ -5164,7 +5188,7 @@ msgstr "Os valores que esta medição usa. Começam nos valores predefinidos da 
 msgid "varies"
 msgstr "varia"
 
-#: apps/web/src/components/AssistantConfirmDialog.tsx
+#: apps/web/src/components/AssistantConfirmDialog.tsx apps/web/src/components/ChatPanel.tsx
 msgid "Allow"
 msgstr "Permitir"
 
@@ -5172,7 +5196,7 @@ msgstr "Permitir"
 msgid "Allow the assistant?"
 msgstr "Permitir o assistente?"
 
-#: apps/web/src/components/AssistantConfirmDialog.tsx
+#: apps/web/src/components/AssistantConfirmDialog.tsx apps/web/src/components/ChatPanel.tsx
 msgid "Deny"
 msgstr "Recusar"
 
@@ -6351,15 +6375,11 @@ msgid "Answers quickly; may be less thorough."
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
-msgid "Ask about the open drawings, or ask Glean to mark them up. Glean sees what its tools return, not the drawing itself."
+msgid "Ask about the drawings, or tell me what to mark up"
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "Auto"
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
-msgid "Chat with Glean"
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
@@ -6379,11 +6399,19 @@ msgid "Conversation"
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
+msgid "Count the doors on this page"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
 msgid "Fast"
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
-msgid "Glean API token"
+msgid "Follow Edits"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Following: the view goes to each change the assistant makes. Click to stay put."
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
@@ -6400,10 +6428,6 @@ msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
 msgid "Glean could not answer."
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
-msgid "Glean instance"
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
@@ -6427,15 +6451,15 @@ msgid "Glean’s older assistant, with your company’s knowledge."
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
-msgid "In a browser the token is kept only until this tab closes. Glean answers only its own websites, so this works through the desktop app or a proxy."
+msgid "How can I help with these drawings?"
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
-msgid "Message"
+msgid "I can read the pages, measure, mark up and total quantities. Type @ to point me at a document, sheet or picture."
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
-msgid "Message Glean"
+msgid "Markups {parts}"
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
@@ -6455,7 +6479,7 @@ msgid "Not done: {action}"
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
-msgid "Or paste a Glean API token"
+msgid "Not following: click to have the view go to each change the assistant makes."
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
@@ -6467,16 +6491,8 @@ msgid "Sign Out"
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
-msgid "Sign in to your company’s Glean. Glean can then read and mark up the open drawings with the same tools as the MCP server; changes wait for you to Allow them."
+msgid "Sign out of {address}"
 msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
-msgid "Sign in with Glean"
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx apps/web/src/desktop/mainStrings.ts
-msgid "Sign-in did not finish."
-msgstr "O início de sessão não foi concluído."
 
 #: apps/web/src/components/ChatPanel.tsx apps/web/src/components/TakeoffReview.tsx
 msgid "Sources"
@@ -6484,6 +6500,14 @@ msgstr "Origens"
 
 #: apps/web/src/components/ChatPanel.tsx
 msgid "Stopped after {count} rounds of tools. Send another message to let Glean continue."
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Summarize this sheet"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "The assistant asks"
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
@@ -6499,7 +6523,27 @@ msgid "Thinks longer for better answers."
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
-msgid "Use Token"
+msgid "This cannot be undone from the chat."
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Total the wall areas by layer"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Undo Changes"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Undo only what this message changed. Your own later edits stay."
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Undone: {parts}"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "What am I looking at?"
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
@@ -6507,11 +6551,23 @@ msgid "Your agents"
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
-msgid "your-company, or its Glean address"
+msgid "{count, plural, one {# markup kept your later edits} other {# markups kept your later edits}}"
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
-msgid "{action}…"
+msgid "{count, plural, one {# markup was already gone} other {# markups were already gone}}"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "{count} added"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx apps/web/src/components/chat/CheckpointsView.tsx
+msgid "{count} changed"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "{count} deleted"
 msgstr ""
 
 #: apps/web/src/components/CloseOutDialog.tsx
@@ -7814,7 +7870,7 @@ msgstr "p. ex. D1, SD, C"
 msgid "e.g. Floor Drain"
 msgstr "p. ex. Sifão de pavimento"
 
-#: apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/LayersPanel.tsx
+#: apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/chat/CheckpointsView.tsx
 msgid "{count, plural, one {# markup} other {# markups}}"
 msgstr "{count, plural, one {# marcação} other {# marcações}}"
 
@@ -8794,7 +8850,7 @@ msgstr "Remover esta condição"
 msgid "Show markups that match"
 msgstr "Mostrar marcações que correspondam a"
 
-#: apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/QuantityLinkDialog.tsx
+#: apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/components/chat/MessageBody.tsx
 msgid "Value"
 msgstr "Valor"
 
@@ -9306,7 +9362,7 @@ msgstr "A partir da escala de {pageLabel}"
 msgid "Georeference {pageLabel}"
 msgstr "Georreferenciar {pageLabel}"
 
-#: apps/web/src/components/GeospatialPanel.tsx
+#: apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/chat/MessageBody.tsx
 msgid "Go there"
 msgstr "Ir para lá"
 
@@ -12086,7 +12142,7 @@ msgstr "Nenhuma marcação selecionada"
 msgid "Pattern"
 msgstr "Padrão"
 
-#: apps/web/src/components/ModifyPanel.tsx apps/web/src/components/Ribbon.tsx
+#: apps/web/src/components/ModifyPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/chat/Composer.tsx
 msgid "Picture"
 msgstr "Imagem"
 
@@ -14580,7 +14636,7 @@ msgstr "Os perfis são guardados apenas neste navegador. Limpar os dados do site
 msgid "Profiles are saved in this browser only. Clearing the browser’s site data removes them; export them to keep a copy."
 msgstr "Os perfis são guardados apenas neste navegador. Limpar os dados do site do navegador remove-os; exporte-os para manter uma cópia."
 
-#: apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/SessionsPanel.tsx
+#: apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/components/chat/CheckpointsView.tsx
 msgid "Restore"
 msgstr "Restaurar"
 
@@ -18209,10 +18265,6 @@ msgid "Changes could not be saved on this device. Keep redcolumn open and retry.
 msgstr "Não foi possível guardar as alterações neste dispositivo. Mantenha o redcolumn aberto e tente novamente."
 
 #: apps/web/src/components/SessionsPanel.tsx
-msgid "Chat"
-msgstr ""
-
-#: apps/web/src/components/SessionsPanel.tsx
 msgid "Closed {date}. Documents are read-only."
 msgstr "Fechada em {date}. Os documentos são só de leitura."
 
@@ -20080,9 +20132,13 @@ msgstr "Arco: clique num ponto da curva e depois no fim do arco"
 msgid "Arc: click the arc end"
 msgstr "Arco: clique no fim do arco"
 
-#: apps/web/src/components/StatusBar.tsx
+#: apps/web/src/components/StatusBar.tsx apps/web/src/components/chat/ChatPane.tsx apps/web/src/components/chat/CheckpointsView.tsx
 msgid "Assistant"
 msgstr "Assistente"
+
+#: apps/web/src/components/StatusBar.tsx
+msgid "Chat with the assistant about your drawings"
+msgstr ""
 
 #: apps/web/src/components/StatusBar.tsx
 msgid "Click to place the text box"
@@ -20103,6 +20159,10 @@ msgstr "Esc ou clique direito cancela"
 #: apps/web/src/components/StatusBar.tsx
 msgid "Grid"
 msgstr "Grelha"
+
+#: apps/web/src/components/StatusBar.tsx
+msgid "Hide the chat"
+msgstr ""
 
 #: apps/web/src/components/StatusBar.tsx
 msgid "Latitude and longitude at the pointer, from the map registered in this PDF ({map}). Right-click the page to copy them."
@@ -21749,6 +21809,218 @@ msgstr "Novidades do redcolumn"
 #: apps/web/src/components/WhatsNewDialog.tsx
 msgid "· Released {releaseDate}"
 msgstr "· Lançada em {releaseDate}"
+
+#: apps/web/src/components/chat/ChatPane.tsx
+msgid "Chat views"
+msgstr ""
+
+#: apps/web/src/components/chat/ChatPane.tsx apps/web/src/components/chat/CheckpointsView.tsx
+msgid "Checkpoints"
+msgstr ""
+
+#: apps/web/src/components/chat/ChatPane.tsx
+msgid "Close the chat"
+msgstr ""
+
+#: apps/web/src/components/chat/ChatPane.tsx
+msgid "Resize the chat"
+msgstr ""
+
+#: apps/web/src/components/chat/CheckpointsView.tsx
+msgid "+{count} back"
+msgstr ""
+
+#: apps/web/src/components/chat/CheckpointsView.tsx
+msgid "Before a restore"
+msgstr ""
+
+#: apps/web/src/components/chat/CheckpointsView.tsx
+msgid "Before restoring the checkpoint of {time}"
+msgstr ""
+
+#: apps/web/src/components/chat/CheckpointsView.tsx
+msgid "No checkpoints yet."
+msgstr ""
+
+#: apps/web/src/components/chat/CheckpointsView.tsx
+msgid "Open a document to see its checkpoints."
+msgstr ""
+
+#: apps/web/src/components/chat/CheckpointsView.tsx
+msgid "Opened"
+msgstr ""
+
+#: apps/web/src/components/chat/CheckpointsView.tsx
+msgid "Restored the checkpoint: {added} back, {removed} removed, {changed} changed. Edit › Undo takes it back."
+msgstr ""
+
+#: apps/web/src/components/chat/CheckpointsView.tsx
+msgid "Same as now"
+msgstr ""
+
+#: apps/web/src/components/chat/CheckpointsView.tsx
+msgid "Saved by hand"
+msgstr ""
+
+#: apps/web/src/components/chat/CheckpointsView.tsx
+msgid "Snapshots of the markups on {name}, taken as you and the assistant edit. Restoring one can be undone."
+msgstr ""
+
+#: apps/web/src/components/chat/CheckpointsView.tsx
+msgid "Take Checkpoint"
+msgstr ""
+
+#: apps/web/src/components/chat/CheckpointsView.tsx
+msgid "What restoring would do"
+msgstr ""
+
+#: apps/web/src/components/chat/CheckpointsView.tsx
+msgid "Your edits"
+msgstr ""
+
+#: apps/web/src/components/chat/CheckpointsView.tsx
+msgid "just now"
+msgstr ""
+
+#: apps/web/src/components/chat/CheckpointsView.tsx
+msgid "{count, plural, one {# minute ago} other {# minutes ago}}"
+msgstr ""
+
+#: apps/web/src/components/chat/CheckpointsView.tsx
+msgid "−{count} removed"
+msgstr ""
+
+#: apps/web/src/components/chat/Composer.tsx
+msgid "3D model"
+msgstr ""
+
+#: apps/web/src/components/chat/Composer.tsx
+msgid "@ to mention a document, sheet or picture · Shift+Enter for a new line"
+msgstr ""
+
+#: apps/web/src/components/chat/Composer.tsx
+msgid "Attachment"
+msgstr ""
+
+#: apps/web/src/components/chat/Composer.tsx
+msgid "Mention"
+msgstr ""
+
+#: apps/web/src/components/chat/Composer.tsx
+msgid "Message"
+msgstr ""
+
+#: apps/web/src/components/chat/Composer.tsx
+msgid "Send (Enter)"
+msgstr ""
+
+#: apps/web/src/components/chat/MessageBody.tsx
+msgid "Edit this equation"
+msgstr ""
+
+#: apps/web/src/components/chat/MessageBody.tsx
+msgid "Equation"
+msgstr ""
+
+#: apps/web/src/components/chat/MessageBody.tsx
+msgid "It adds quantities in different units."
+msgstr ""
+
+#: apps/web/src/components/chat/MessageBody.tsx
+msgid "It depends on itself."
+msgstr ""
+
+#: apps/web/src/components/chat/MessageBody.tsx
+msgid "It divides by zero."
+msgstr ""
+
+#: apps/web/src/components/chat/MessageBody.tsx
+msgid "It does not come to a number."
+msgstr ""
+
+#: apps/web/src/components/chat/MessageBody.tsx
+msgid "It uses a function that does not exist."
+msgstr ""
+
+#: apps/web/src/components/chat/MessageBody.tsx
+msgid "It uses a name no equation defines."
+msgstr ""
+
+#: apps/web/src/components/chat/MessageBody.tsx
+msgid "It uses an equation that has an error."
+msgstr ""
+
+#: apps/web/src/components/chat/MessageBody.tsx
+msgid "Its pages cannot be read."
+msgstr ""
+
+#: apps/web/src/components/chat/MessageBody.tsx
+msgid "One of its arguments is not right."
+msgstr ""
+
+#: apps/web/src/components/chat/MessageBody.tsx
+msgid "Show this markup"
+msgstr ""
+
+#: apps/web/src/components/chat/MessageBody.tsx
+msgid "This equation cannot be read."
+msgstr ""
+
+#: apps/web/src/components/chat/MessageBody.tsx
+msgid "Value of {name}"
+msgstr ""
+
+#: apps/web/src/components/chat/SignIn.tsx
+msgid "Ask about the open drawings, measure, mark up and work out quantities. Every change shows live and can be undone from the chat."
+msgstr ""
+
+#: apps/web/src/components/chat/SignIn.tsx
+msgid "Finish signing in in your browser…"
+msgstr ""
+
+#: apps/web/src/components/chat/SignIn.tsx
+msgid "Glean API token"
+msgstr ""
+
+#: apps/web/src/components/chat/SignIn.tsx
+msgid "Glean instance"
+msgstr ""
+
+#: apps/web/src/components/chat/SignIn.tsx
+msgid "In a browser the token is kept only until this tab closes. Glean answers only its own websites, so this works through the desktop app or a proxy."
+msgstr ""
+
+#: apps/web/src/components/chat/SignIn.tsx
+msgid "Sign in with Glean"
+msgstr ""
+
+#: apps/web/src/components/chat/SignIn.tsx
+msgid "Sign in with Glean instead"
+msgstr ""
+
+#: apps/web/src/components/chat/SignIn.tsx
+msgid "Sign in with token"
+msgstr ""
+
+#: apps/web/src/components/chat/SignIn.tsx apps/web/src/desktop/mainStrings.ts
+msgid "Sign-in did not finish."
+msgstr "O início de sessão não foi concluído."
+
+#: apps/web/src/components/chat/SignIn.tsx
+msgid "The sign-in is kept encrypted on this computer. Glean only sees what you ask and what its tools read from the open drawings."
+msgstr ""
+
+#: apps/web/src/components/chat/SignIn.tsx
+msgid "Use a token instead"
+msgstr ""
+
+#: apps/web/src/components/chat/SignIn.tsx
+msgid "Your drawing assistant"
+msgstr ""
+
+#: apps/web/src/components/chat/SignIn.tsx
+msgid "acme, or acme-be.glean.com"
+msgstr ""
 
 #: apps/web/src/components/sessions/AccessEditor.tsx
 msgid "Access for anyone else"
@@ -26669,10 +26941,6 @@ msgstr "{count, plural, one {# lote não pôde ser importado; os restantes foram
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
 msgid "{count, plural, one {# markup was skipped (page out of range or invalid geometry).} other {# markups were skipped (page out of range or invalid geometry).}}"
 msgstr "{count, plural, one {# marcação foi ignorada (página fora do intervalo ou geometria inválida).} other {# marcações foram ignoradas (página fora do intervalo ou geometria inválida).}}"
-
-#: apps/web/src/review/ProjectDocumentsPanel.tsx
-msgid "{count, plural, one {# page} other {# pages}}"
-msgstr "{count, plural, one {# página} other {# páginas}}"
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
 msgid "{markups, plural, one {# markup} other {# markups}}, {issues, plural, one {# issue} other {# issues}}, {replies, plural, one {# reply} other {# replies}}, {statuses, plural, one {# status change} other {# status changes}}."

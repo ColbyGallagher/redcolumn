@@ -178,6 +178,10 @@ export interface CommandActions {
   /** Opens a side or bottom panel. `markups` and `links` are the bottom panel. */
   focusPanel: (id: PanelId) => void;
   togglePanels: () => void;
+  /** Shows or hides the chat on the right (the red Chat button). */
+  toggleChat: () => void;
+  /** Opens the chat on its Checkpoints view. */
+  checkpoints: () => void;
   addBookmark: () => void;
   cycleDocument: (dir: 1 | -1) => void;
   align: (how: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom') => void;
@@ -314,6 +318,8 @@ export interface CommandActions {
 /** The state commands depend on. */
 export interface CommandState {
   hasDocument: boolean;
+  /** The chat pane on the right is showing. */
+  chatOpen?: boolean;
   /** A view that is not a document is in front, which Close closes. */
   viewInFront?: boolean;
   /** The document can take markup edits (it is open and not read-only). */
@@ -775,7 +781,8 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('window.forms', 'Window', msg('Forms'), () => a.focusPanel('forms'), true, sidePanelOpen('forms')),
     cmd('window.sets', 'Window', msg('Sets'), () => a.focusPanel('sets'), true, sidePanelOpen('sets')),
     cmd('window.sessions', 'Window', msg('Sessions'), () => a.focusPanel('sessions'), true, sidePanelOpen('sessions')),
-    cmd('window.chat', 'Window', msg('Glean Chat'), () => a.focusPanel('chat'), true, sidePanelOpen('chat')),
+    cmd('window.chat', 'Window', msg('Chat'), a.toggleChat, true, !!s.chatOpen),
+    cmd('document.checkpoints', 'Document', msg('Checkpoints…'), a.checkpoints, doc),
     cmd('window.model3d', 'Window', msg('3D Model Tree'), () => a.focusPanel('model3d'), !!s.modelOpen, sidePanelOpen('model3d')),
     cmd('window.model3dViews', 'Window', msg('3D Views'), () => a.focusPanel('model3dViews'), !!s.modelOpen, sidePanelOpen('model3dViews')),
     cmd('window.model3dSets', 'Window', msg('3D Sets & Appearance'), () => a.focusPanel('model3dSets'), !!s.modelOpen, sidePanelOpen('model3dSets')),
