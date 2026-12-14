@@ -1278,6 +1278,10 @@ msgstr "Neuer Werkzeugsatz"
 msgid "New Tool Set…"
 msgstr "Neuer Werkzeugsatz…"
 
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts
+msgid "New Window for This Document"
+msgstr ""
+
 #: apps/web/src/App.tsx
 msgid "New from template failed: {value}"
 msgstr "Neu aus Vorlage fehlgeschlagen: {value}"
@@ -2364,6 +2368,10 @@ msgstr "Der PDF-Renderer wurde erneut beendet. Verwenden Sie auf der Seite „Wi
 
 #: apps/web/src/App.tsx
 msgid "The XFA form has no design to lay out."
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "The browser blocked the new window, so the second view is shown beside the first. Allow pop-ups for this site to open it in its own window."
 msgstr ""
 
 #: apps/web/src/App.tsx
@@ -4136,6 +4144,10 @@ msgstr "Dokument aufteilen…"
 #: apps/web/src/commands/appCommands.ts
 msgid "Split Horizontal"
 msgstr "Horizontal teilen"
+
+#: apps/web/src/commands/appCommands.ts
+msgid "Split Same Document"
+msgstr ""
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Split Vertical"
@@ -17431,6 +17443,10 @@ msgstr ""
 #: apps/web/src/components/Ribbon.tsx
 msgid "New Blank PDF"
 msgstr "Neue leere PDF"
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "New Window"
+msgstr ""
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "No plans"
