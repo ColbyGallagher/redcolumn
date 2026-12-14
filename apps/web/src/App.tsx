@@ -333,6 +333,7 @@ import { consumeLaunchFiles, parseLaunch, stripLaunchQuery, takeSharedFiles } fr
 import { addBusyCheck } from './offline/updates';
 import { runningJobs } from './jobs/jobs';
 import { pickSplitPartner, touchRecent } from './splitPartner';
+import { isTypingTarget } from './viewer/hostWindow';
 import { pdfOf, pdfTabs, type OpenFile, type OpenModel, type OpenTab } from './documents/openTabs';
 import { commonTabPrefix, formatTabLabel, reorderById, splitMiddleLabel, stripPdfExtension } from './documents/tabLabel';
 import { fontExport, markupsUseNamedFonts, missingFontsNotice, setFontNoticeSink, afterFontNotice } from './fonts/fontNotices';
@@ -344,6 +345,8 @@ interface Controllers {
 }
 
 /** What each open document looked like when it was opened or last saved, to tell if it has unsaved changes. */
+/** Context menus opened in the document's own window (New Window for This Document) are shown there. */
+const DOCUMENT_WINDOW = 'document-window';
 const savedState = new WeakMap<AppDocument, { edits: number; hash: string; undo?: number }>();
 /** File contents an open document's undo history can bring back, kept stored until it closes. */
 const heldContents = new WeakMap<AppDocument, string[]>();
@@ -1046,9 +1049,6 @@ function readOnlyReason(o: OpenFile, snaps: readonly StudioSnapshot[]): string {
   return 'Read-only: the session host has locked markups.';
 }
 
-function isTyping(target: EventTarget | null) {
-  return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement || (target instanceof HTMLElement && target.getAttribute('role') === 'combobox');
-}
 
 /** Opens the editor on the selected table cell at once, so keys typed right after the first reach it. */
 function startCellEdit(tools: MarkupTools, typed?: string): boolean {
@@ -1081,11 +1081,21 @@ const MAX_VECTOR_SNAPSHOT_BYTES = 8 * 1024 * 1024;
 
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const canvasBRef = useRef<HTMLCanvasElement>(null);
+  const canvasBRef = useRef<HTMLCanvasElement | null>(null);
+  /** The second pane's canvas as state: it is a new element when the pane moves to or from its own window. */
+  const [canvasB, setCanvasBState] = useState<HTMLCanvasElement | null>(null);
+  const setCanvasB = useCallback((el: HTMLCanvasElement | null) => {
+    canvasBRef.current = el;
+    setCanvasBState(el);
+  }, []);
+  /** The second pane's document and view while its viewer is replaced (the pane moved to or from its own window). */
+  const movedViewB = useRef<{ id: string; view: ViewState } | null>(null);
   const [ctl, setCtl] = useState<Controllers | null>(null);
   const [ctlB, setCtlB] = useState<{ viewer: TileViewer; tools: MarkupTools } | null>(null);
   /** The second pane's viewer and the problem pill's Retry, for the renderer supervisor. */
   const viewerBRef = useRef<TileViewer | null>(null);
+  /** The right pane's markup tools, for the end-to-end tests (as `viewerBRef` is for its viewer). */
+  const toolsBRef = useRef<MarkupTools | null>(null);
   const retryRef = useRef<(() => void | Promise<void>) | undefined>(undefined);
   const prefs = useSettings();
   // Preference changes apply to the open panes straight away (new panes read them on creation).
@@ -1484,6 +1494,8 @@ export function App() {
   const [splitRatio, setSplitRatio] = useState(0.5);
   /** Split Horizontal: the second pane below the first rather than beside it. */
   const [splitHorizontal, setSplitHorizontal] = useState(false);
+  /** New Window for This Document: the second pane is shown in a window of its own instead of beside the first. */
+  const [splitWindow, setSplitWindow] = useState(false);
   /** Synchronised panes: both show the same page number ('document') or keep their page offset ('page'). */
   const [sync, setSync] = useState<'document' | 'page' | null>(null);
   /** Side-by-Side (two pages per row) and Show Cover Page, in both panes. */
@@ -2000,6 +2012,9 @@ export function App() {
           get viewerB() {
             return viewerBRef.current;
           },
+          get toolsB() {
+            return toolsBRef.current;
+          },
           tools,
           commands: () => commandsRef.current,
           assistant: (method: string, params: unknown) => {
@@ -2018,7 +2033,7 @@ export function App() {
 
   useEffect(() => {
     if (!split || !ctl) return;
-    const canvas = canvasBRef.current;
+    const canvas = canvasB;
     if (!canvas) return;
     const viewer = new TileViewer(canvas, setStatsB);
     const tools = createTools('b', viewer);
@@ -2026,13 +2041,17 @@ export function App() {
     setCtlB({ viewer, tools });
     viewer.setRetryHandler(retryRef.current ?? null);
     viewerBRef.current = viewer;
+    toolsBRef.current = tools;
     return () => {
+      const shown = openBRef.current;
+      movedViewB.current = shown ? { id: shown.file.id, view: viewer.getView() } : null;
       viewerBRef.current = null;
+      toolsBRef.current = null;
       tools.dispose();
       viewer.destroy();
       setCtlB(null);
     };
-  }, [split, ctl]);
+  }, [split, ctl, canvasB]);
 
   const ctlOf = (pane: Pane) => (pane === 'b' ? ctlB : ctl);
   const openRefOf = (pane: Pane) => (pane === 'b' ? openBRef : openRef);
@@ -2912,6 +2931,15 @@ export function App() {
     }
     const mirror = pendingMirror.current;
     pendingMirror.current = false;
+    const moved = movedViewB.current;
+    movedViewB.current = null;
+    const shown = openBRef.current;
+    if (moved && shown && !stored && !moving && !mirror) {
+      // The pane moved to or from its own window: its new viewer shows the same document, where it was.
+      setFront('b', null);
+      showInPane('b', shown, mirrorRef.current);
+      if (moved.id === shown.file.id) ctlB.viewer.setView(moved.view);
+    }
     if (mirror && openRef.current) {
       // One document in both panes (one markup store, two views). Views start independent unless
       // Preferences › Document says to synchronise them; Synchronise in the View menu toggles it anytime.
@@ -2920,13 +2948,15 @@ export function App() {
       setSync(settings.get().syncSplitView ? 'document' : null);
       setActivePane('a');
     }
-  }, [ctlB, openStored, showInPane]);
+  }, [ctlB, openStored, showInPane, setFront]);
 
   useEffect(() => {
     if (!split) {
       mirrorRef.current = false;
       splitOrigin.current = null;
       pendingMirror.current = false;
+      movedViewB.current = null;
+      setSplitWindow(false);
     }
   }, [split]);
 
@@ -5463,6 +5493,14 @@ export function App() {
     setActivePane('a');
   }, [setTabs, showInPane]);
 
+  /** The document's own window was closed (the split ends), or the browser would not open it (the view goes beside the first). */
+  const documentWindowClosedRef = useRef<(reason: 'closed' | 'blocked') => void>(() => {});
+  documentWindowClosedRef.current = (reason) => {
+    if (reason === 'closed') return unsplit();
+    setSplitWindow(false);
+    setNotice(msg('The browser blocked the new window, so the second view is shown beside the first. Allow pop-ups for this site to open it in its own window.'));
+  };
+
   // A server view takes the place of the left pane's document, so that nothing acts on one out of sight.
   useEffect(
     () =>
@@ -6341,7 +6379,7 @@ export function App() {
     if (!ctl) return;
     let pasteFallback = 0;
     const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e.target)) return;
+      if (isTypingTarget(e.target)) return;
       const tools = activePaneRef.current === 'b' && ctlB ? ctlB.tools : ctl.tools;
       // Keys that mean something while clicking out a measurement or drawing.
       const measuring = tools.getState().measuring;
@@ -6375,8 +6413,9 @@ export function App() {
         // Nudging leaves the arrow keys alone unless the page itself has focus: a disabled nudge,
         // a key a widget already used (ribbon tabs, panels, dialogs), a focused control, or table cells.
         if (id?.startsWith('edit.nudge')) {
-          const t = e.target;
-          const onPage = t === document.body || t === document.documentElement || t instanceof HTMLCanvasElement;
+          // By tag rather than instanceof or identity, so the page in a document's own window counts too.
+          const tag = (e.target as { tagName?: string } | null)?.tagName;
+          const onPage = tag === 'BODY' || tag === 'HTML' || tag === 'CANVAS';
           if (!command.enabled || e.defaultPrevented || !onPage || tools.getState().tableCells) return;
         }
         if (command.enabled) command.run();
@@ -6385,7 +6424,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKey);
     const onPaste = (e: ClipboardEvent) => {
-      if (isTyping(e.target)) return;
+      if (isTypingTarget(e.target)) return;
       clearTimeout(pasteFallback);
       const data = e.clipboardData;
       const text = data?.getData('text/plain') ?? '';
@@ -6398,6 +6437,22 @@ export function App() {
       }
     };
     window.addEventListener('paste', onPaste);
+    // The second pane in a window of its own (New Window for This Document): keys pressed there,
+    // or the window coming to the front, make it the active pane, and shortcuts work on it.
+    const paneWindow = ctlB ? ctlB.viewer.hostWindow : window;
+    const toPaneB = () => {
+      activePaneRef.current = 'b';
+      setActivePane('b');
+    };
+    const onPaneKey = (e: KeyboardEvent) => {
+      if (activePaneRef.current !== 'b') flushSync(toPaneB);
+      onKey(e);
+    };
+    if (paneWindow !== window) {
+      paneWindow.addEventListener('keydown', onPaneKey);
+      paneWindow.addEventListener('paste', onPaste);
+      paneWindow.addEventListener('focus', toPaneB);
+    }
     const bindDbl = (canvas: HTMLCanvasElement, viewer: TileViewer, tools: MarkupTools, pane: Pane) => {
       const onDblClick = (e: MouseEvent) => {
         const page = viewer.pageNearClient(e.clientX, e.clientY);
@@ -6438,6 +6493,9 @@ export function App() {
     return () => {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('paste', onPaste);
+      paneWindow.removeEventListener('keydown', onPaneKey);
+      paneWindow.removeEventListener('paste', onPaste);
+      paneWindow.removeEventListener('focus', toPaneB);
       unA();
       unB();
     };
@@ -8093,16 +8151,30 @@ export function App() {
    * Split View. With other documents open, the most recently used one goes in the new pane. With only
    * one open, it is shown on both sides with the views synchronised.
    */
-  const startSplit = () => {
+  const startSplit = (sameDocument = false) => {
+    if (split && splitWindow) {
+      // The second view comes back from its own window to sit beside the first.
+      setSplitWindow(false);
+      return;
+    }
     const front = frontTabOf('a');
     if (split || !front) return;
     const tabs = tabsARef.current;
-    const partnerId = pickSplitPartner(tabs.map((t) => t.file.id), front.file.id, recentOpenIds.current);
+    // Split Same Document always shows the front document on both sides.
+    const partnerId = sameDocument && openRef.current ? null : pickSplitPartner(tabs.map((t) => t.file.id), front.file.id, recentOpenIds.current);
     const partner = tabs.find((t) => t.file.id === partnerId);
     if (partner) {
       pendingMove.current = partner;
       splitOrigin.current = { id: partner.file.id, index: tabs.indexOf(partner) };
     } else pendingMirror.current = true;
+    setSplit(true);
+  };
+
+  /** New Window for This Document: a second view of the front document, with its own page and zoom, in a window of its own. */
+  const startWindow = () => {
+    if (split || !openRef.current) return;
+    pendingMirror.current = true;
+    setSplitWindow(true);
     setSplit(true);
   };
 
@@ -10401,6 +10473,11 @@ export function App() {
       setSplitHorizontal(false);
       startSplit();
     },
+    splitSame: () => {
+      setSplitHorizontal(false);
+      startSplit(true);
+    },
+    newWindow: startWindow,
     unsplit,
     switchPanes: swapPanes,
     balance: () => setSplitRatio(0.5),
@@ -11054,6 +11131,7 @@ export function App() {
     canUndo: !!activeOpen && activeOpen.store.undoHistory().length > 0,
     split,
     splitHorizontal,
+    splitWindow,
     mirrored: mirrorRef.current,
     sync,
     columns: spread.columns,
@@ -12148,6 +12226,105 @@ export function App() {
     </aside>
   );
 
+  /** The second pane: beside the first in a split, or in its own window (New Window for This Document). */
+  const paneBView = () => (
+    <div
+      className={`pane${activePane === 'b' ? ' active' : ''}`}
+      style={splitWindow ? undefined : { flex: 1 - splitRatio }}
+      onPointerDown={(e) => {
+        // A right- or middle-click on a tab leaves the active pane alone: the tab's menu acts on its own pane,
+        // and switching would drop the selection and move the tabs before the menu opens.
+        if (e.button !== 0 && (e.target as Element).closest('.doc-tabs')) return;
+        setActivePane('b');
+      }}
+    >
+      {docTabs('b')}
+      <main
+        className={`stage${dragOver && activePane === 'b' ? ' drag' : ''}`}
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes(PANEL_DRAG_TYPE)) return;
+          e.preventDefault();
+          if (e.dataTransfer.types.includes(TOOL_DRAG_TYPE)) {
+            e.dataTransfer.dropEffect = 'copy';
+            return;
+          }
+          setDragOver(true);
+          setActivePane('b');
+        }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={(e) => {
+          if (dropTool(e, 'b')) return;
+          e.preventDefault();
+          setDragOver(false);
+          const images = openB ? [...e.dataTransfer.files].filter((f) => isImageFile(f) && !isTiffFile(f)) : [];
+          if (images.length) dropImagesRef.current('b', images, e.clientX, e.clientY);
+          void droppedPdfs(e.dataTransfer).then((files) => {
+            if (files.length) void openNewFile(files, 'b');
+          });
+        }}
+      >
+        <canvas ref={setCanvasB} />
+        {modelB && <ModelStage view={modelB.view} />}
+        {!openB && !modelB && <div className="hint">{msg('Drop a PDF here or File → Open Recent')}</div>}
+        {openB?.store.readOnly && <div className="readonly-banner">{readOnlyReason(openB, snapshots)}</div>}
+        {openB && recoveredOnOpen.has(openB.file.id) && !recoveredKept.has(openB.file.id) && hasUnsavedChanges(openB) && (
+          <RecoveredMarkupsBar onKeep={() => { recoveredKept.add(openB.file.id); setSavedTick((n) => n + 1); }} onDiscard={() => void discardUnsavedChanges(openB)} />
+        )}
+        {openB && <CadReportBar fileId={openB.file.id} onConvertAgain={() => setCadAgain(openB.file.id)} />}
+        {ctlB && openB && toolsStateB.textSelection && (
+          <TextSelectionBar tools={ctlB.tools} length={toolsStateB.textSelection.text.length} readOnly={openB.store.readOnly} onCopy={() => copyMarkups('b')} />
+        )}
+      </main>
+      {pageNav('b')}
+    </div>
+  );
+
+  /** Editors drawn over the page being edited: in the active pane's window. */
+  const inlineEditors = () => (
+    <>
+      {editing && activeOpen && v && activeTools && (
+        <TextEditor key={editing.id} markup={editing} store={activeOpen.store} viewer={v} onDone={() => setEditingText(null)} />
+      )}
+      {editingCell && activeOpen && v && (() => {
+        const table = activeOpen.store.get(editingCell.id);
+        if (table?.type !== 'table') return null;
+        return (
+          <TableCellEditor
+            key={`${table.id}:${editingCell.row}:${editingCell.col}`}
+            markup={table}
+            row={editingCell.row}
+            col={editingCell.col}
+            typed={editingCell.text}
+            store={activeOpen.store}
+            viewer={v}
+            onDone={(to) => {
+              // The cell being left, or the one moved on to, stays the selected one.
+              activeTools?.selectTableCell(table.id, to ?? editingCell);
+              setEditingCell(to ? { id: table.id, ...to } : null);
+            }}
+          />
+        );
+      })()}
+    </>
+  );
+
+  /** New Window for This Document: the second pane in a window of its own (a portal, so it stays live with the app). */
+  const documentWindow = split && splitWindow && (
+    <PopOutWindow
+      name="redcolumn-document-view"
+      title={frontTabOf('b')?.file.name ?? msg('New Window for This Document')}
+      width={Math.min(1400, Math.round(window.screen.availWidth * 0.6))}
+      height={Math.min(1000, Math.round(window.screen.availHeight * 0.8))}
+      onClose={(reason) => documentWindowClosedRef.current(reason)}
+    >
+      <div className="app popout document-window" onContextMenuCapture={() => setCtxInPopOut(DOCUMENT_WINDOW)}>
+        <div className="panes">{paneBView()}</div>
+        {ctxMenu && ctxInPopOut === DOCUMENT_WINDOW && <ContextMenu menu={ctxMenu} onClose={closeCtxMenu} />}
+        {paneB && inlineEditors()}
+      </div>
+    </PopOutWindow>
+  );
+
   /** Each floating panel in its own window (a portal, so it stays live with the app). */
   const floatingWindows = dock.floating.map((id) => {
     const panel = leftTitles()[id as LeftTab] ?? id;
@@ -12366,7 +12543,7 @@ export function App() {
           <ToolBar {...toolbarProps} toolbarMenu={displayMenu} />
         );
       })()}
-      {!split && docTabs('a')}
+      {!(split && !splitWindow) && docTabs('a')}
       <div className="body">
         {panelRail('left', leftRail)}
         {sidePanel('left')}
@@ -12374,10 +12551,10 @@ export function App() {
         <div id="rc-tool-dock-left" className="tool-dock" />
         <div className="workspace">
           <div id="rc-project-slot" className="rc-project-slot" />
-          <div className={`panes${split ? ' split' : ''}${split && splitHorizontal ? ' horizontal' : ''}`}>
+          <div className={`panes${split && !splitWindow ? ' split' : ''}${split && !splitWindow && splitHorizontal ? ' horizontal' : ''}`}>
             <div
               className={`pane${activePane === 'a' ? ' active' : ''}`}
-              style={split ? { flex: splitRatio } : undefined}
+              style={split && !splitWindow ? { flex: splitRatio } : undefined}
               onPointerDown={(e) => {
                 // A right- or middle-click on a tab leaves the active pane alone: the tab's menu acts on its own pane,
                 // and switching would drop the selection and move the tabs before the menu opens.
@@ -12385,7 +12562,7 @@ export function App() {
                 setActivePane('a');
               }}
             >
-              {split && docTabs('a')}
+              {split && !splitWindow && docTabs('a')}
               <main
                 className={`stage${dragOver && activePane === 'a' ? ' drag' : ''}`}
                 onDragOver={(e) => {
@@ -12565,7 +12742,7 @@ export function App() {
               </main>
               {pageNav('a')}
             </div>
-            {split && (
+            {split && !splitWindow && (
               <>
                 <div
                   className={splitHorizontal ? 'split-h' : 'split-v'}
@@ -12574,55 +12751,7 @@ export function App() {
                   aria-label={msg('Resize split')}
                   onPointerDown={onSplitResize}
                 />
-                <div
-                  className={`pane${activePane === 'b' ? ' active' : ''}`}
-                  style={{ flex: 1 - splitRatio }}
-                  onPointerDown={(e) => {
-                // A right- or middle-click on a tab leaves the active pane alone: the tab's menu acts on its own pane,
-                // and switching would drop the selection and move the tabs before the menu opens.
-                if (e.button !== 0 && (e.target as Element).closest('.doc-tabs')) return;
-                setActivePane('b');
-              }}
-                >
-                  {docTabs('b')}
-                  <main
-                    className={`stage${dragOver && activePane === 'b' ? ' drag' : ''}`}
-                    onDragOver={(e) => {
-                      if (e.dataTransfer.types.includes(PANEL_DRAG_TYPE)) return;
-                      e.preventDefault();
-                      if (e.dataTransfer.types.includes(TOOL_DRAG_TYPE)) {
-                        e.dataTransfer.dropEffect = 'copy';
-                        return;
-                      }
-                      setDragOver(true);
-                      setActivePane('b');
-                    }}
-                    onDragLeave={() => setDragOver(false)}
-                    onDrop={(e) => {
-                      if (dropTool(e, 'b')) return;
-                      e.preventDefault();
-                      setDragOver(false);
-                      const images = openB ? [...e.dataTransfer.files].filter((f) => isImageFile(f) && !isTiffFile(f)) : [];
-                      if (images.length) dropImagesRef.current('b', images, e.clientX, e.clientY);
-                      void droppedPdfs(e.dataTransfer).then((files) => {
-                        if (files.length) void openNewFile(files, 'b');
-                      });
-                    }}
-                  >
-                    <canvas ref={canvasBRef} />
-                    {modelB && <ModelStage view={modelB.view} />}
-                    {!openB && !modelB && <div className="hint">{msg('Drop a PDF here or File → Open Recent')}</div>}
-                    {openB?.store.readOnly && <div className="readonly-banner">{readOnlyReason(openB, snapshots)}</div>}
-                    {openB && recoveredOnOpen.has(openB.file.id) && !recoveredKept.has(openB.file.id) && hasUnsavedChanges(openB) && (
-                      <RecoveredMarkupsBar onKeep={() => { recoveredKept.add(openB.file.id); setSavedTick((n) => n + 1); }} onDiscard={() => void discardUnsavedChanges(openB)} />
-                    )}
-                    {openB && <CadReportBar fileId={openB.file.id} onConvertAgain={() => setCadAgain(openB.file.id)} />}
-                    {ctlB && openB && toolsStateB.textSelection && (
-                      <TextSelectionBar tools={ctlB.tools} length={toolsStateB.textSelection.text.length} readOnly={openB.store.readOnly} onCopy={() => copyMarkups('b')} />
-                    )}
-                  </main>
-                  {pageNav('b')}
-                </div>
+                {paneBView()}
               </>
             )}
           </div>
@@ -14484,34 +14613,13 @@ export function App() {
       )}
       {ctxMenu && !ctxInPopOut && <ContextMenu menu={ctxMenu} onClose={closeCtxMenu} />}
       {floatingWindows}
+      {documentWindow}
       <AskTextHost />
       <AssistantConfirmDialog />
       <UnsavedChangesDialog />
       <StepUpHost />
       <FirstUseHost />
-      {editing && activeOpen && v && activeTools && (
-        <TextEditor key={editing.id} markup={editing} store={activeOpen.store} viewer={v} onDone={() => setEditingText(null)} />
-      )}
-      {editingCell && activeOpen && v && (() => {
-        const table = activeOpen.store.get(editingCell.id);
-        if (table?.type !== 'table') return null;
-        return (
-          <TableCellEditor
-            key={`${table.id}:${editingCell.row}:${editingCell.col}`}
-            markup={table}
-            row={editingCell.row}
-            col={editingCell.col}
-            typed={editingCell.text}
-            store={activeOpen.store}
-            viewer={v}
-            onDone={(to) => {
-              // The cell being left, or the one moved on to, stays the selected one.
-              activeTools?.selectTableCell(table.id, to ?? editingCell);
-              setEditingCell(to ? { id: table.id, ...to } : null);
-            }}
-          />
-        );
-      })()}
+      {!(paneB && splitWindow) && inlineEditors()}
     </div>
   );
 }
