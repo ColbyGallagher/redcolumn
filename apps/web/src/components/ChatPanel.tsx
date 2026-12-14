@@ -352,7 +352,7 @@ function Entry({ entry }: { entry: ChatEntry }) {
     case 'assistant':
       return (
         <div className="chat-msg assistant">
-          {entry.text}
+          <div className="chat-text">{entry.text}</div>
           {entry.sources.length > 0 && (
             <ul className="chat-sources" aria-label={msg('Sources')}>
               {entry.sources.map((s) => (

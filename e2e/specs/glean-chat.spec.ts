@@ -41,7 +41,8 @@ test.describe('Glean chat', () => {
     const box = panel.getByLabel('Message');
     await box.fill('What is open?');
     await box.press('Enter');
-    await expect(panel.locator('.chat-msg.assistant').last()).toHaveText(/One drawing is open: plan\.pdf\./);
+    await expect(panel.locator('.chat-msg.assistant .chat-sources').last()).toHaveText('Glean help');
+    await expect(panel.locator('.chat-msg.assistant .chat-text').last()).toHaveText(/One drawing is open: plan\.pdf\./);
     await expect(panel.locator('.chat-tool.ok summary')).toHaveText('Used list_open_documents');
     expect(glean.chats).toHaveLength(2);
     expect(glean.chats[0]!.agentConfig).toEqual({ agent: 'FAST' });
@@ -57,7 +58,7 @@ test.describe('Glean chat', () => {
     const dialog = app.page.getByRole('dialog', { name: 'Allow the assistant?' });
     await expect(dialog).toContainText('Glean wants to use place_markups');
     await dialog.getByRole('button', { name: 'Deny' }).click();
-    await expect(panel.locator('.chat-msg.assistant').last()).toHaveText('Understood, I did not draw it.');
+    await expect(panel.locator('.chat-msg.assistant .chat-text').last()).toHaveText('Understood, I did not draw it.');
     await expect(panel.locator('.chat-tool.failed summary')).toHaveText('place_markups did not run');
     expect((await app.markups(1)).length).toBe(before);
     expect(lastUserText(glean.chats[3]!)).toMatch(/"ok":false\}\nThe person did not allow this/);
@@ -67,7 +68,7 @@ test.describe('Glean chat', () => {
     await box.fill('Draw it now');
     await box.press('Enter');
     await dialog.getByRole('button', { name: 'Allow' }).click();
-    await expect(panel.locator('.chat-msg.assistant').last()).toHaveText('Drew the box.');
+    await expect(panel.locator('.chat-msg.assistant .chat-text').last()).toHaveText('Drew the box.');
     const after = await app.markups(1);
     expect(after.length).toBe(before + 1);
     expect(after.some((m) => m.subject === 'Glean box')).toBe(true);
@@ -75,9 +76,10 @@ test.describe('Glean chat', () => {
     // New Chat forgets the conversation: the next request has only the new message.
     await panel.getByRole('button', { name: 'New Chat' }).click();
     await expect(panel.locator('.chat-msg')).toHaveCount(0);
+    glean.answers.push('Hello to you too.');
     await box.fill('Hello again');
     await box.press('Enter');
-    await expect(panel.locator('.chat-msg.assistant').last()).toHaveText(/You said: [\s\S]*Hello again/);
+    await expect(panel.locator('.chat-msg.assistant .chat-text').last()).toHaveText('Hello to you too.');
     expect(glean.chats.at(-1)!.messages).toHaveLength(1);
 
     await panel.getByRole('button', { name: 'Sign Out' }).click();
