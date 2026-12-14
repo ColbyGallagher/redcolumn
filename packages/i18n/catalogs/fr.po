@@ -3360,8 +3360,8 @@ msgid "Bottom Panel"
 msgstr "Panneau du bas"
 
 #: apps/web/src/commands/appCommands.ts
-msgid "Break Portal Link (Experimental)"
-msgstr "Rompre le lien de portail (expérimental)"
+msgid "Break Portal Link"
+msgstr "Rompre le lien de portail"
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Browse Library…"
@@ -3439,9 +3439,9 @@ msgstr "Découpe"
 msgid "Dark Mode (Pages)"
 msgstr "Mode sombre (pages)"
 
-#: apps/web/src/commands/appCommands.ts
-msgid "Define Portal (Experimental)"
-msgstr "Définir un portail (expérimental)"
+#: apps/web/src/commands/appCommands.ts apps/web/src/takeoff/PortalDialog.tsx
+msgid "Define Portal"
+msgstr "Définir un portail"
 
 #: apps/web/src/commands/appCommands.ts apps/web/src/components/DigitalSignatures.tsx
 msgid "Digital IDs…"
@@ -3776,8 +3776,8 @@ msgid "Polar Tracking"
 msgstr "Repérage polaire"
 
 #: apps/web/src/commands/appCommands.ts
-msgid "Portals… (Experimental)"
-msgstr "Portails… (expérimental)"
+msgid "Portals…"
+msgstr "Portails…"
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Preferences…"
@@ -27594,10 +27594,6 @@ msgid "Create Portal"
 msgstr "Créer le portail"
 
 #: apps/web/src/takeoff/PortalDialog.tsx
-msgid "Define Portal"
-msgstr "Définir un portail"
-
-#: apps/web/src/takeoff/PortalDialog.tsx
 msgid "Linked pages"
 msgstr "Pages liées"
 
@@ -27628,10 +27624,6 @@ msgstr "Ce document n’a aucun portail. Utilisez Définir un portail pour en d�
 #: apps/web/src/takeoff/PortalDialog.tsx
 msgid "{count, plural, one {Warning: {list} has a different scale from {pageLabel} ({scaleText}). Mirrored measurements will not match on it.} other {Warning: {list} have a different scale from {pageLabel} ({scaleText}). Mirrored measurements will not match on them.}}"
 msgstr "{count, plural, one {Attention : {list} a une échelle différente de {pageLabel} ({scaleText}). Les mesures reproduites en miroir ne correspondront pas dessus.} other {Attention : {list} ont une échelle différente de {pageLabel} ({scaleText}). Les mesures reproduites en miroir ne correspondront pas dessus.}}"
-
-#: apps/web/src/takeoff/PortalDialog.tsx
-msgid "{value} (Experimental)"
-msgstr "{value} (expérimental)"
 
 #: apps/web/src/takeoff/groupingColumns.ts
 msgid "The document already has a “{name}” column that is not text or a drop-down. Rename this one first."

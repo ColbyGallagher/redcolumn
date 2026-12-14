@@ -2,7 +2,7 @@ import { boundsOf, type Markup, type Point } from './model';
 import { markupSegments, pointInPolygon } from './geometry';
 
 /**
- * Portals (Experimental): an area that is the same on several sheets (a typical floor). A markup
+ * Portals: an area that is the same on several sheets (a typical floor). A markup
  * drawn wholly inside it on one of its pages is mirrored onto every other page at the same page
  * coordinates, and the copies stay in sync: each is a real markup on its page (so it counts once
  * per page and exports as an ordinary annotation), joined to the others by `Markup.portalLink`.
@@ -397,16 +397,31 @@ export function scaleMismatches(portal: Pick<Portal, 'pages' | 'sourcePage'>, sc
   return portal.pages.filter((p) => p !== portal.sourcePage && scaleKey(p) !== own);
 }
 
+/** How a page operation turns a page: a key that is the same for pages turned alike, and the turn itself. */
+export interface PageTurns {
+  /** Equal for two pages whose points the operation moves the same way ('' when not turned). */
+  key: (page: number) => string;
+  /** Where a point on the page (old index) ends up. */
+  point: (page: number, p: Point) => Point;
+}
+
 /**
  * Follows page operations: each linked page moves to its new index (`to` gives null for deleted
- * pages); a portal left with fewer than two pages is dropped.
+ * pages). With `turns`, a rotation turns the outline with its pages; a linked page turned
+ * differently from the portal's page leaves the portal (its copies no longer sit where the others
+ * do). A portal left with fewer than two pages is dropped.
  */
-export function remapPortals(portals: readonly Portal[], to: (page: number) => number | null): Portal[] {
+export function remapPortals(portals: readonly Portal[], to: (page: number) => number | null, turns?: PageTurns): Portal[] {
   return portals.flatMap((p) => {
-    const pages = [...new Set(p.pages.flatMap((i) => { const n = to(i); return n === null ? [] : [n]; }))].sort((a, b) => a - b);
+    const kept = p.pages.filter((i) => to(i) !== null);
+    // The portal's page, or (deleted) the linked page that comes first now.
+    const ref = kept.includes(p.sourcePage) ? p.sourcePage : [...kept].sort((a, b) => to(a)! - to(b)!)[0];
+    if (ref === undefined) return [];
+    const alike = turns ? kept.filter((i) => turns.key(i) === turns.key(ref)) : kept;
+    const pages = [...new Set(alike.map((i) => to(i)!))].sort((a, b) => a - b);
     if (pages.length < 2) return [];
-    const source = to(p.sourcePage);
-    return [{ ...p, pages, sourcePage: source ?? pages[0]! }];
+    const points = turns && turns.key(ref) ? p.points.map((pt) => turns.point(ref, pt)) : p.points;
+    return [{ ...p, points, pages, sourcePage: to(ref)! }];
   });
 }
 

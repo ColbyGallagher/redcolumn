@@ -245,7 +245,7 @@ export interface CommandActions {
   quantityLink: () => void;
   /** Takeoff › Update Quantity Links: writes every link's total into its workbook now. */
   updateQuantityLinks: () => void;
-  /** Portals (Experimental): the document's portals, to change their linked pages or remove them. */
+  /** Portals: the document's portals, to change their linked pages or remove them. */
   portals: () => void;
   /** The selected mirrored markups become ordinary markups on their pages. */
   breakPortalLink: () => void;
@@ -723,9 +723,9 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('takeoff.quantityLink', 'Tools', msg('Quantity Link…'), a.quantityLink, doc),
     cmd('takeoff.updateQuantityLinks', 'Tools', msg('Update Quantity Links'), a.updateQuantityLinks, doc),
     cmd('takeoff.reports', 'Tools', msg('Takeoff Reports…'), a.takeoffReports, doc),
-    cmd('takeoff.definePortal', 'Tools', msg('Define Portal (Experimental)'), () => a.setTool('portalPolygon'), doc && s.editable && s.pageCount > 1, s.tool === 'portalPolygon'),
-    cmd('takeoff.portals', 'Tools', msg('Portals… (Experimental)'), a.portals, doc),
-    cmd('takeoff.breakPortalLink', 'Tools', msg('Break Portal Link (Experimental)'), a.breakPortalLink, s.selectionLinked && s.editable),
+    cmd('takeoff.definePortal', 'Tools', msg('Define Portal'), () => a.setTool('portalPolygon'), doc && s.editable && s.pageCount > 1, s.tool === 'portalPolygon'),
+    cmd('takeoff.portals', 'Tools', msg('Portals…'), a.portals, doc),
+    cmd('takeoff.breakPortalLink', 'Tools', msg('Break Portal Link'), a.breakPortalLink, s.selectionLinked && s.editable),
     { ...cmd('draw.arc', 'Tools', msg('Arc (3-point)'), a.toggleArc, doc && s.editable && (s.canArc || s.arcArmed), s.arcArmed), hint: msg('Start a polylength or area first') },
     cmd('takeoff.hip', 'Tools', msg('Hip Length'), () => a.hipValley('hip'), doc && s.editable, s.tool === 'polylength' && s.hipValley === 'hip'),
     cmd('takeoff.valley', 'Tools', msg('Valley Length'), () => a.hipValley('valley'), doc && s.editable, s.tool === 'polylength' && s.hipValley === 'valley'),

@@ -1,10 +1,10 @@
-# Portals: mirror takeoff across typical floors (Experimental)
+# Portals: mirror takeoff across typical floors
 
 A **portal** is an area that is the same on several sheets, such as the typical part of a floor plan that repeats on levels 2 to 8. Anything you measure or mark up inside the portal on one of those sheets also appears on the others, and stays in step when you change it. The parts of each sheet outside the portal are traced as usual.
 
 ## Define a portal
 
-1. Open the sheet with the typical area and choose **Tools › Takeoff › Define Portal (Experimental)**.
+1. Open the sheet with the typical area and choose **Tools › Takeoff › Define Portal**.
 2. Click the corners of the area that is the same on every typical floor. Press **Enter** or click the first corner to close the outline.
 3. In **Define Portal**, name it and tick the **linked pages**. The page you outlined it on is always included.
 4. Click **Create Portal**.
@@ -30,11 +30,13 @@ Each copy is a real markup on its page, so it counts once per page. Totals by pa
 
 ## Break a link
 
-To make one floor different, select the copy and choose **Tools › Takeoff › Break Portal Link (Experimental)**. It becomes an ordinary markup on that page. The other copies stay linked to each other.
+To make one floor different, select the copy and choose **Tools › Takeoff › Break Portal Link**. It becomes an ordinary markup on that page. The other copies stay linked to each other.
 
 ## Change or remove a portal
 
-**Tools › Takeoff › Portals… (Experimental)** lists the document's portals. Pick one to rename it, change its linked pages, or **Remove Portal**. A page you link gets a copy of every markup already mirrored. A page you unlink keeps its copies, as ordinary markups. Removing a portal keeps its copies too, as ordinary markups on each page. So does deleting pages until a portal links only one.
+**Tools › Takeoff › Portals…** lists the document's portals. Pick one to rename it, change its linked pages, or **Remove Portal**. A page you link gets a copy of every markup already mirrored. A page you unlink keeps its copies, as ordinary markups. Removing a portal keeps its copies too, as ordinary markups on each page. So does deleting pages until a portal links only one.
+
+Moving pages keeps every copy linked. Rotating all of a portal's pages together turns the portal with them. Rotating only some of them takes those pages out of the portal: their copies stay where the rotation put them, as ordinary markups.
 
 The scale warning appears only in the Define Portal and Portals dialogs. If you change a linked page's scale later, check the portal again in **Portals…**.
 

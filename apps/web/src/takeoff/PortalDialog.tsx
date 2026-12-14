@@ -20,7 +20,7 @@ interface Props {
 }
 
 /**
- * Takeoff › Define Portal and Portals… (Experimental): the pages a portal links. Markups drawn
+ * Takeoff › Define Portal and Portals…: the pages a portal links. Markups drawn
  * wholly inside it on any of these pages are mirrored to the rest, at the same page coordinates.
  */
 export function PortalDialog({ pageCount, pageLabel, scaleKey, scaleText, portals, draft, onSave, onRemove, onClose }: Props) {
@@ -70,7 +70,7 @@ export function PortalDialog({ pageCount, pageLabel, scaleKey, scaleText, portal
           if (e.key === 'Escape') onClose();
         }}
       >
-        <h3>{msg('{value} (Experimental)', { value: draft ? msg('Define Portal') : msg('Portals') })}</h3>
+        <h3>{draft ? msg('Define Portal') : msg('Portals')}</h3>
         <p className="pref-hint">
           {msg('Markups drawn wholly inside the portal on any linked page are copied to the other linked pages, at the same place on each, and kept in step. Markups that cross its edge stay on their own page.')}
         </p>
