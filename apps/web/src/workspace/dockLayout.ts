@@ -84,6 +84,44 @@ export function findPanel(d: DockLayout, id: string): DockPlace | null {
   return null;
 }
 
+/** Where a panel is, in the words Arrange Panels uses: a side's rail, a stack below a side's panel, or the bottom dock. */
+export type DockSpot = 'left' | 'right' | 'bottom' | 'belowLeft' | 'belowRight';
+
+export function spotOf(d: DockLayout, id: string): DockSpot | null {
+  const place = findPanel(d, id);
+  if (!place) return null;
+  if (place.zone === 'bottom') return 'bottom';
+  if (place.stack === 0) return place.zone;
+  return place.zone === 'left' ? 'belowLeft' : 'belowRight';
+}
+
+/** The stack a panel joins when stacked below a side's panel: the lowest one there, or a new one. */
+export const belowStack = (d: DockLayout, side: DockSide): number | 'new' => (d[side].length > 1 ? d[side].length - 1 : 'new');
+
+/** Puts a panel at a spot. Stacked below a side, it joins the lowest stack there as a tab (or starts one). */
+export function moveToSpot(d: DockLayout, id: string, spot: DockSpot): DockLayout {
+  if (spotOf(d, id) === spot) return d;
+  if (spot === 'belowLeft' || spot === 'belowRight') {
+    const side: DockSide = spot === 'belowLeft' ? 'left' : 'right';
+    return movePanel(d, id, { zone: side, stack: belowStack(d, side) });
+  }
+  return movePanel(d, id, { zone: spot, stack: 0 });
+}
+
+/** Moves a panel one place along its stack (Arrange Panels' Up and Down). */
+export function shiftPanel(d: DockLayout, id: string, delta: -1 | 1): DockLayout {
+  const place = findPanel(d, id);
+  if (!place) return d;
+  const tabs = d[place.zone][place.stack]!.tabs;
+  const to = place.index + delta;
+  if (to < 0 || to >= tabs.length) return d;
+  const next = clone(d);
+  const list = next[place.zone][place.stack]!.tabs;
+  list.splice(place.index, 1);
+  list.splice(to, 0, id);
+  return next;
+}
+
 /** Every panel in a zone, stack by stack. */
 export const zonePanels = (d: DockLayout, zone: DockZone): string[] => d[zone].flatMap((s) => s.tabs);
 
@@ -177,6 +215,14 @@ export function dockAllOn(d: DockLayout, side: DockSide): DockLayout {
   const other: DockSide = side === 'left' ? 'right' : 'left';
   let next = d;
   for (const id of [...zonePanels(d, side).filter((x) => !railPanels(d, side).includes(x)), ...zonePanels(d, other)]) next = movePanel(next, id, { zone: side, stack: 0 });
+  return next;
+}
+
+/** Reset Panel Order: every stack's tabs in the standard order (`known`), each panel staying where it is docked. */
+export function resetOrder(d: DockLayout, known: readonly string[]): DockLayout {
+  const next = clone(d);
+  const rank = (id: string) => known.indexOf(id);
+  for (const z of ZONES) for (const s of next[z]) s.tabs.sort((a, b) => rank(a) - rank(b));
   return next;
 }
 

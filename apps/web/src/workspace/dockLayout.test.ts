@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dockAllOn, emptyDock, findPanel, legacyFields, migrateDock, movePanel, normalizeDock, panelWindowName, parseDock, resetDock, resizeStack, setActive, setCollapsed, setFloating, STACK_SIZE, type DockLayout } from './dockLayout.ts';
+import { belowStack, dockAllOn, emptyDock, findPanel, legacyFields, migrateDock, movePanel, normalizeDock, panelWindowName, parseDock, resetDock, resetOrder, resizeStack, setActive, shiftPanel, spotOf, moveToSpot, setCollapsed, setFloating, STACK_SIZE, type DockLayout } from './dockLayout.ts';
 
 const KNOWN = ['files', 'pages', 'bookmarks', 'properties', 'measurements', 'markups', 'model3dProps'];
 const RIGHT = ['model3dProps'];
@@ -183,6 +183,51 @@ test('Reset Layout keeps sides, ends stacks and windows, and sends bottom panels
   assert.deepEqual(r.right, [{ tabs: ['pages', 'model3dProps'], active: 'pages' }]);
   assert.deepEqual(r.bottom, [{ tabs: ['markups'], active: 'markups' }]);
   assert.deepEqual(r.floating, []);
+});
+
+test('Reset Panel Order puts each stack in the standard order and leaves every panel where it is docked', () => {
+  let d = movePanel(start(), 'measurements', { zone: 'left', before: 'files' });
+  d = movePanel(d, 'pages', { zone: 'right', before: 'model3dProps' });
+  d = movePanel(d, 'bookmarks', { zone: 'bottom', before: 'markups' });
+  const r = resetOrder(d, KNOWN);
+  assert.deepEqual(r.left[0]!.tabs, ['files', 'properties', 'measurements']);
+  assert.deepEqual(r.right[0]!.tabs, ['pages', 'model3dProps']);
+  assert.deepEqual(r.bottom[0]!.tabs, ['bookmarks', 'markups']);
+});
+
+test('Arrange Panels: each panel names its spot, and moving to a spot puts it there', () => {
+  let d = start();
+  assert.equal(spotOf(d, 'pages'), 'left');
+  assert.equal(spotOf(d, 'markups'), 'bottom');
+  assert.equal(spotOf(d, 'model3dProps'), 'right');
+  assert.equal(spotOf(d, 'ghost'), null);
+  d = moveToSpot(d, 'pages', 'belowRight');
+  assert.equal(spotOf(d, 'pages'), 'belowRight');
+  assert.deepEqual(d.right[1]!.tabs, ['pages']);
+  // Already there: nothing changes (no second stack).
+  assert.equal(moveToSpot(d, 'pages', 'belowRight'), d);
+  // A second panel stacked below the right joins the same stack as a tab.
+  d = moveToSpot(d, 'bookmarks', 'belowRight');
+  assert.equal(d.right.length, 2);
+  assert.deepEqual(d.right[1]!.tabs, ['pages', 'bookmarks']);
+  assert.equal(belowStack(d, 'right'), 1);
+  assert.equal(belowStack(d, 'left'), 'new');
+  d = moveToSpot(d, 'bookmarks', 'left');
+  d = moveToSpot(d, 'pages', 'bottom');
+  assert.deepEqual(d.bottom[0]!.tabs, ['markups', 'pages']);
+  assert.equal(d.right.length, 1);
+  d = moveToSpot(d, 'pages', 'left');
+  // Each panel that came back joined the end of the rail.
+  assert.deepEqual(d.left[0]!.tabs, ['files', 'properties', 'measurements', 'bookmarks', 'pages']);
+});
+
+test('shifting a panel along its stack stops at the ends', () => {
+  let d = shiftPanel(start(), 'pages', -1);
+  assert.deepEqual(d.left[0]!.tabs, ['pages', 'files', 'bookmarks', 'properties', 'measurements']);
+  assert.equal(shiftPanel(d, 'pages', -1), d);
+  d = shiftPanel(d, 'measurements', 1);
+  assert.equal(d.left[0]!.tabs.at(-1), 'measurements');
+  assert.equal(shiftPanel(d, 'ghost', 1), d);
 });
 
 test('an empty tree is valid', () => {

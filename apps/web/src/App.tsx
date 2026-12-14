@@ -4,7 +4,7 @@ import { lazy } from './i18n/lazy';
 import { ConnectView } from './connect/ConnectView';
 import { LOCAL_MODE_CONFIG, loadAppConfig, parseInviteToken, type AppConfig } from './connect/config';
 import { createDesktopServerFetch, loadDesktopServerConfig, onDesktopServerChanged } from './connect/desktopServer';
-import { useMemo, useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type ReactNode } from 'react';
+import { useMemo, useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { NEEDS_PASSWORD, PdfEngine, type OutlineItem, type PageOp, type PageRegion, type PdfDocument } from '@nb/pdf-core';
 import { IMPORT_VERSION, arrangeUnits, bytesToBase64, markupBounds, type VectorPicture, autoSizedPoints, pointInPolygon, canBeCountSymbol, canConnect, canOffset, bluebeamColumnId, markupDigest, canAutoSize, cropOf, canRoundCorners, defaultCornerRadius, markupColours, recolouredStyle, shapeBounds, symbolFromMarkups, textMeasurer } from '@nb/markup';
@@ -99,7 +99,8 @@ import { scaleInDefaultUnits, settings, systemOf, useSettings, withDefaultUnits 
 import { buildRows, cellsFor, listColumns, resolveLayout, rowsToCsv, withThreads, type CellContext, type ListColumn, type ListRowData } from './columns/listColumns';
 import { clearLayout, DEFAULT_LAYOUT, fitWidths, loadLayout, saveLayout, serializeLayout } from './workspace/layoutState';
 import { LAYOUT_RESET_EVENT, SECTION_KEYS } from './workspace/layoutPrefs';
-import { addCountSymbol, addToToolSet, createToolSet, DEFAULT_TOOLBAR_TOOLS, profiles, RECENT_TOOLS_ID, rememberRecentTool, stampLibrary, updateWorkspace, useProfiles, useWorkspace, type ToolChestItem } from './workspace/profiles';
+import { addCountSymbol, addToToolSet, createToolSet, DEFAULT_TOOLBAR_TOOLS, dockOf, profiles, RECENT_TOOLS_ID, rememberRecentTool, RIGHT_BY_DEFAULT, stampLibrary, updateWorkspace, useProfiles, useWorkspace, withDock, type ToolChestItem } from './workspace/profiles';
+import { belowStack, dockAllOn, findPanel, movePanel, panelWindowName, resetDock, resetOrder, resizeStack, setActive, setCollapsed, setFloating, shiftPanel, spotOf, STACK_SIZE, type DockLayout, type DockZone } from './workspace/dockLayout';
 import { documentDigest, signatures, type SavedSignature } from './signatures/signatures';
 import { TextEditor } from './components/TextEditor';
 import { hideFromRecents, setTemplate } from './storage/fileStore';
@@ -265,6 +266,10 @@ import { PropertiesPanel } from './components/PropertiesPanel';
 import { SessionsPanel } from './components/SessionsPanel';
 import { DesktopOnlyNotice } from './components/studio/DesktopOnlyNotice';
 import { PopOutWindow } from './components/PopOutWindow';
+import { ArrangePanelsDialog, type PanelChoice } from './components/ArrangePanelsDialog';
+import { CustomizeToolbarsDialog, type RibbonTabGroups } from './components/CustomizeToolbarsDialog';
+import { QuickAccessBar } from './components/QuickAccessBar';
+import { quickAccessOf, removeCommand as removeQuickCommand, ribbonOf, type RibbonLayout } from './workspace/toolbarLayout';
 import { ProjectsPanel, type UploadProgress } from './components/ProjectsPanel';
 import { ProjectsTab } from './review/ProjectsTab';
 import { heldDocuments } from './review/heldDocuments';
@@ -835,8 +840,25 @@ type DockSide = 'left' | 'right';
 /** Drag data of a side panel being moved (its rail button or title), so the drawing ignores it. */
 const PANEL_DRAG_TYPE = 'application/x-rc-panel';
 
+/** Every panel's id in the rail's standard order: where the dock tree places a panel it has no place for. */
+const RAIL_IDS = lazy((): readonly string[] => RAIL().map((r) => r.id));
+
+/** The profile's dock tree (workspace/dockLayout.ts): sides, stacks, the bottom dock and panels in their own windows. */
+const currentDock = (): DockLayout => dockOf(profiles.active().state, RAIL_IDS());
+
 /** The side of the window a panel is docked on (the profile's choice). Narrow screens keep every panel in the left drawer. */
-const panelSide = (id: LeftTab): DockSide => (!narrowScreen() && profiles.active().state.rightPanels.includes(id) ? 'right' : 'left');
+const panelSide = (id: LeftTab): DockSide => (!narrowScreen() && findPanel(currentDock(), id)?.zone === 'right' ? 'right' : 'left');
+
+/**
+ * Whether a panel is on a side's rail: that side's main stack, not a stack below it or the bottom
+ * dock. Narrow screens show every side panel, stacked or not, on the left drawer's rail.
+ */
+const onRail = (id: LeftTab, side: DockSide): boolean => {
+  const place = findPanel(currentDock(), id);
+  if (!place || place.zone === 'bottom') return false;
+  if (narrowScreen()) return side === 'left';
+  return place.zone === side && place.stack === 0;
+};
 
 /** Whether a rail panel belongs to a mode: PDF panels show with a drawing in front, 3D panels with a model, shared ones with both. */
 const inMode = (scope: 'pdf' | '3d' | 'shared' | undefined, forModel: boolean) => scope === 'shared' || (scope === '3d') === forModel;
@@ -844,7 +866,7 @@ const inMode = (scope: 'pdf' | '3d' | 'shared' | undefined, forModel: boolean) =
 /** The first panel the profile docks on a side, which that side panel starts on. */
 const firstPanelOn = (side: DockSide, forModel = false): LeftTab | undefined => {
   const ws = profiles.active().state;
-  return RAIL().find(({ id, scope }) => inMode(scope, forModel) && panelSide(id) === side && !ws.hiddenPanels.includes(id) && (id !== 'markups' || ws.markupsDocked))?.id;
+  return RAIL().find(({ id, scope }) => inMode(scope, forModel) && onRail(id, side) && !ws.hiddenPanels.includes(id))?.id;
 };
 
 /** Progress within one of `count` steps of a job, as part of the whole. */
@@ -1192,14 +1214,14 @@ export function App() {
       const saved = JSON.parse(localStorage.getItem(`${keyPrefix}.${side}`) ?? 'null') as { tab?: string; open?: boolean } | null;
       // A tab of the other mode is not taken: a layout saved before the modes were split can hold a 3D panel.
       const entry = RAIL().find((r) => r.id === saved?.tab && inMode(r.scope, keyPrefix === 'nb.panel3d'));
-      const tab = entry && panelSide(entry.id) === side ? entry.id : null;
+      const tab = entry && onRail(entry.id, side) ? entry.id : null;
       return { tab, open: typeof saved?.open === 'boolean' ? saved.open : null };
     } catch {
       return { tab: null, open: null };
     }
   };
   const [saved] = useState(() => ({ left: readSavedPanel('left'), right: readSavedPanel('right') }));
-  const [leftTab, setLeftTab] = useState<LeftTab>(() => saved.left.tab ?? (panelSide('files') === 'left' ? 'files' : (firstPanelOn('left') ?? 'files')));
+  const [leftTab, setLeftTab] = useState<LeftTab>(() => saved.left.tab ?? (onRail('files', 'left') ? 'files' : (firstPanelOn('left') ?? 'files')));
   // On narrow screens the panel covers the drawing, so it starts closed whatever was saved.
   const [leftOpen, setLeftOpen] = useState(() => (narrowScreen() ? false : (saved.left.open ?? true)));
   // Panel widths and the Markups list's state, kept between launches (see workspace/layoutState.ts).
@@ -1256,12 +1278,15 @@ export function App() {
   const toggleToolbar = () => updateWorkspace((w) => ({ ...w, showToolbar: !w.showToolbar }));
   const [ctxMenu, setCtxMenu] = useState<ContextMenuState | null>(null);
   const closeCtxMenu = useCallback(() => setCtxMenu(null), []);
-  /** The Markups list is shown in its own window instead of the bottom dock. */
-  const [markupsPopped, setMarkupsPopped] = useState(false);
-  /** The open right-click menu belongs to the pop-out window. */
-  const [ctxInPopOut, setCtxInPopOut] = useState(false);
+  /** The profile's dock tree: where each panel is docked, stacked, or shown in its own window. */
+  const dock = dockOf(ws, RAIL_IDS());
+  const updateDock = (fn: (d: DockLayout) => DockLayout) => updateWorkspace((w) => withDock(w, fn(dockOf(w, RAIL_IDS()))));
+  /** The open right-click menu belongs to a pop-out window: the panel shown in it. */
+  const [ctxInPopOut, setCtxInPopOut] = useState<string | null>(null);
   /** A panel being dragged by its rail button or title: `over` is the panel it would drop beside, `side` the rail it would dock on. */
-  const [railDrag, setRailDrag] = useState<{ id: LeftTab; over: LeftTab | null; after: boolean; side: DockSide | null } | null>(null);
+  const [railDrag, setRailDrag] = useState<{ id: LeftTab; over: LeftTab | null; after: boolean; side: DockSide | null; below?: boolean; bottom?: boolean } | null>(null);
+  /** A stack being resized: its new share of the side, shown while dragging and saved when let go. */
+  const [stackSize, setStackSize] = useState<{ side: DockSide; index: number; size: number } | null>(null);
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [assembliesOpen, setAssembliesOpen] = useState(false);
   const [quantitiesOpen, setQuantitiesOpen] = useState(false);
@@ -1306,6 +1331,14 @@ export function App() {
   const manualPendingRef = useRef<ManualRequest | null>(null);
   const exportBusy = useJobRunning('export');
   const [profilesOpen, setProfilesOpen] = useState(false);
+  /** Window › Arrange Panels and Window › Customize Toolbars. */
+  const [arrangeOpen, setArrangeOpen] = useState(false);
+  const [toolbarsOpen, setToolbarsOpen] = useState(false);
+  /** The profile's Quick Access Toolbar and ribbon arrangement (workspace/toolbarLayout.ts). */
+  const quickAccess = quickAccessOf(ws.quickAccess);
+  const setQuickAccess = (list: string[]) => updateWorkspace((w) => ({ ...w, quickAccess: list }));
+  const ribbonLayout = ribbonOf(ws.ribbon, prefs.hiddenRibbonGroups);
+  const setRibbonLayout = (ribbon: RibbonLayout) => updateWorkspace((w) => ({ ...w, ribbon }));
   const [docDigest, setDocDigest] = useState<string | null>(null);
   // On a phone the Markups list is a drawer over the drawing, so it starts closed there.
   const [showBottom, setShowBottom] = useState(() => !window.matchMedia?.('(max-width: 720px)').matches && !profiles.active().state.markupsDocked && (savedLayout?.showBottom ?? true));
@@ -1389,7 +1422,7 @@ export function App() {
       }
     }
     window.dispatchEvent(new Event(LAYOUT_RESET_EVENT));
-    updateWorkspace((w) => ({ ...w, hiddenPanels: [], panelOrder: [], showToolbar: true, ribbonCollapsed: false }));
+    updateWorkspace((w) => withDock({ ...w, hiddenPanels: [], showToolbar: true, ribbonCollapsed: false }, resetDock(dockOf(w, RAIL_IDS()), RAIL_IDS(), RIGHT_BY_DEFAULT)));
     const docked = profiles.active().state.markupsDocked;
     showBottomForced.current = narrow || docked;
     setLeftWidth(DEFAULT_LAYOUT.leftWidth);
@@ -1402,7 +1435,7 @@ export function App() {
     // over the drawing, so they stay shut.
     const defaults = {
       pdf: {
-        leftTab: panelSide('files') === 'left' ? ('files' as const) : (firstPanelOn('left') ?? 'files'),
+        leftTab: onRail('files', 'left') ? ('files' as const) : (firstPanelOn('left') ?? 'files'),
         leftOpen: !narrow,
         rightTab: firstPanelOn('right') ?? 'properties',
         rightOpen: !narrow && !!firstPanelOn('right'),
@@ -1720,7 +1753,13 @@ export function App() {
   const [searchFocus, setSearchFocus] = useState(0);
   /** Opens a side panel on whichever side of the window it is docked. */
   const showPanel = (tab: LeftTab) => {
-    if (panelSide(tab) === 'right') {
+    const place = findPanel(currentDock(), tab);
+    if (place?.zone === 'bottom') showBottomPanel(tab);
+    else if (place && place.stack > 0 && !narrowScreen()) {
+      // A panel in a stack below a side's main panel: its tab comes forward and the side opens.
+      updateWorkspace((w) => withDock(w, setActive(dockOf(w, RAIL_IDS()), tab)));
+      (place.zone === 'right' ? setRightOpen : setLeftOpen)(true);
+    } else if (panelSide(tab) === 'right') {
       setRightTab(tab);
       setRightOpen(true);
     } else {
@@ -1731,8 +1770,13 @@ export function App() {
   };
   /** Turns the side `tab` is docked on to it, unless that side is on a panel `keep` says to stay on. */
   const revealPanel = (tab: LeftTab, keep: (cur: LeftTab) => boolean, open = true) => {
+    const place = findPanel(currentDock(), tab);
+    if (place && (place.zone === 'bottom' || (place.stack > 0 && !narrowScreen()))) {
+      if (open) showPanel(tab);
+      return;
+    }
     const side = panelSide(tab);
-    (side === 'right' ? setRightTab : setLeftTab)((cur) => (keep(cur) && panelSide(cur) === side ? cur : tab));
+    (side === 'right' ? setRightTab : setLeftTab)((cur) => (keep(cur) && onRail(cur, side) ? cur : tab));
     if (open) (side === 'right' ? setRightOpen : setLeftOpen)(true);
   };
   const busyPages = useJobRunning('pages');
@@ -9222,7 +9266,7 @@ export function App() {
       const target = store[toKey];
       const pick = (side: DockSide, tab: LeftTab) => {
         const entry = RAIL().find((r) => r.id === tab);
-        if (entry && inMode(entry.scope, isModelActive) && panelSide(tab) === side && !ws.hiddenPanels.includes(tab)) return tab;
+        if (entry && inMode(entry.scope, isModelActive) && onRail(tab, side) && !ws.hiddenPanels.includes(tab)) return tab;
         return firstPanelOn(side, isModelActive) ?? tab;
       };
       setLeftTab(pick('left', target.leftTab));
@@ -9243,18 +9287,26 @@ export function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isModelActive, leftTab, leftOpen, rightTab, rightOpen]);
-  const orderedRail = RAIL().filter(({ id, scope }) => (id !== 'markups' || ws.markupsDocked) && inMode(scope, isModelActive)).sort((a, b) => {
-    const ia = ws.panelOrder.indexOf(a.id);
-    const ib = ws.panelOrder.indexOf(b.id);
-    return (ia < 0 ? RAIL().length + RAIL().indexOf(a) : ia) - (ib < 0 ? RAIL().length + RAIL().indexOf(b) : ib);
-  })
+  // The rails' order is the dock tree's: left side, right side, then the bottom dock.
+  const dockOrder = [...dock.left, ...dock.right, ...dock.bottom].flatMap((st) => st.tabs);
+  const orderedRail = RAIL().filter(({ id, scope }) => (id !== 'markups' || ws.markupsDocked) && inMode(scope, isModelActive)).sort((a, b) => dockOrder.indexOf(a.id) - dockOrder.indexOf(b.id))
     // A server's projects are not experimental, as Projects in shared folders still are.
     .map((item) => (item.id === 'projects' && projectsTabSections({ serverMode: appConfig.mode === 'server', desktop: !!desktop() }).server ? { ...item, experimental: false } : item));
 
   const visibleRail = orderedRail.filter(({ id }) => !ws.hiddenPanels.includes(id) && !panelUnavailable(id, activeOpen?.store));
-  const leftRail = visibleRail.filter(({ id }) => panelSide(id) === 'left');
-  const rightRail = visibleRail.filter(({ id }) => panelSide(id) === 'right');
-  const rightShown = rightOpen && rightRail.some(({ id }) => id === rightTab);
+  const leftRail = visibleRail.filter(({ id }) => onRail(id, 'left'));
+  const rightRail = visibleRail.filter(({ id }) => onRail(id, 'right'));
+  /** A panel that can show in the mode in front: on, and available for the document. */
+  const panelShowable = (id: string) => visibleRail.some((r) => r.id === id);
+  /** The stacks below a side's main panel, with the tabs each can show now. */
+  const stacksBelow = (side: DockSide) =>
+    narrowScreen()
+      ? []
+      : dock[side]
+          .map((stack, index) => ({ stack, index, tabs: stack.tabs.filter(panelShowable) as LeftTab[] }))
+          .filter(({ index, tabs }) => index > 0 && tabs.length > 0);
+  const rightHas = rightRail.length > 0 || stacksBelow('right').length > 0;
+  const rightShown = rightOpen && (rightRail.some(({ id }) => id === rightTab) || stacksBelow('right').length > 0);
   const stitchPanelShown = (leftOpen && leftTab === 'stitching') || (rightShown && rightTab === 'stitching');
   // Hand-placed match lines and regions show on the sheets while the Stitching panel is open.
   useEffect(() => {
@@ -9283,58 +9335,130 @@ export function App() {
     if (!railDrag || (e.target as HTMLElement).closest('[data-panel]')) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
-    if (railDrag.over || railDrag.side !== side) setRailDrag({ ...railDrag, over: null, after: false, side });
+    // Over the lower part of a side panel, the panel would start a stack below it.
+    const box = (e.currentTarget as HTMLElement).closest('aside.panel.side')?.getBoundingClientRect();
+    const below = !!box && !narrowScreen() && e.clientY > box.top + box.height * 0.7;
+    if (railDrag.over || railDrag.side !== side || !!railDrag.below !== below || railDrag.bottom) setRailDrag({ ...railDrag, over: null, after: false, side, below, bottom: false });
   };
   const dropOnSide = (e: ReactDragEvent, side: DockSide) => {
     if (!railDrag || (e.target as HTMLElement).closest('[data-panel]')) return;
     e.preventDefault();
-    if (panelSide(railDrag.id) !== side) dockPanel(railDrag.id, side);
+    if (railDrag.below) dockPanel(railDrag.id, side, undefined, false, 'new');
+    else if (!onRail(railDrag.id, side)) dockPanel(railDrag.id, side);
     setRailDrag(null);
   };
 
   /**
-   * Docks a panel on a side of the window, next to `target` on that side's rail (or at its end).
-   * A panel moved to the other side opens there.
+   * Docks a panel: on a side's rail next to `target` (or at its end), in a stack below a side's main
+   * panel (`stack`: an index, or 'new'), or in the bottom dock. The panel opens where it lands.
    */
-  const dockPanel = (id: LeftTab, side: DockSide, target?: LeftTab, after = false) => {
+  const dockPanel = (id: LeftTab, zone: DockZone, target?: LeftTab, after = false, stack: number | 'new' = 0) => {
     if (id === target) return;
-    // The Markups list comes from the bottom dock: it has no side yet, and the dock gives way to Links.
-    const fromBottom = id === 'markups' && !ws.markupsDocked;
-    const from = fromBottom ? null : panelSide(id);
-    if (fromBottom) {
-      setBottomTab('links');
-      setShowBottom(false);
+    const d = currentDock();
+    const from = findPanel(d, id);
+    let before: string | undefined;
+    if (target) {
+      const at = findPanel(d, target);
+      const tabs = at ? d[at.zone][at.stack]!.tabs.filter((x) => x !== id) : [];
+      before = after ? tabs[tabs.indexOf(target) + 1] : target;
+      if (at) stack = at.stack;
     }
-    const ids = orderedRail.map((r) => r.id).filter((x) => x !== id);
-    if (target) ids.splice(ids.indexOf(target) + (after ? 1 : 0), 0, id);
-    else ids.push(id);
-    updateWorkspace((w) => ({
-      ...w,
-      panelOrder: ids,
-      rightPanels: side === 'right' ? [...w.rightPanels.filter((x) => x !== id), id] : w.rightPanels.filter((x) => x !== id),
-      ...(id === 'markups' ? { markupsDocked: true } : {}),
-    }));
-    if (from === side) return;
-    if (side === 'right') {
-      if (leftTab === id) setLeftOpen(false);
+    updateDock((cur) => movePanel(cur, id, { zone, stack, ...(before ? { before } : {}) }));
+    // Leaving the bottom dock: it moves on to another tab, and closes with nothing left in it.
+    if (from?.zone === 'bottom' && zone !== 'bottom') {
+      const rest = d.bottom[0]!.tabs.filter((x) => x !== id) as LeftTab[];
+      if (!rest.length) {
+        setBottomTab('links');
+        setShowBottom(false);
+      } else if (bottomTab === id) setBottomTab(rest[0]!);
+    }
+    // Leaving a side's main panel: that side moves on to its next panel, or closes.
+    const leaving = from && from.zone !== 'bottom' && from.stack === 0 && (from.zone !== zone || stack !== 0) ? from.zone : null;
+    if (leaving) {
+      const next = (leaving === 'left' ? leftRail : rightRail).find((r) => r.id !== id)?.id;
+      if ((leaving === 'left' ? leftTab : rightTab) === id) {
+        if (next && zone === leaving) (leaving === 'left' ? setLeftTab : setRightTab)(next);
+        else (leaving === 'left' ? setLeftOpen : setRightOpen)(false);
+      }
+    }
+    if (zone === 'bottom') {
+      showBottomPanel(id);
+      return;
+    }
+    if (stack !== 0) {
+      (zone === 'right' ? setRightOpen : setLeftOpen)(true);
+      return;
+    }
+    if (from?.zone === zone && from.stack === 0) return;
+    if (zone === 'right') {
       setRightTab(id);
       setRightOpen(true);
     } else {
-      if (rightTab === id) setRightOpen(false);
       setLeftTab(id);
       setLeftOpen(true);
     }
   };
 
+  /** Window › Customize Toolbars, with the ribbon's tabs and groups when the ribbon is shown (it draws the dialog then). */
+  const customizeToolbars = (tabs: RibbonTabGroups[] | null) => (
+    <CustomizeToolbarsDialog
+      commands={commandMap}
+      quickAccess={quickAccess}
+      showQuickAccess={!ws.hideQuickAccess}
+      onQuickAccess={setQuickAccess}
+      onShowQuickAccess={(show) => updateWorkspace((w) => ({ ...w, hideQuickAccess: !show }))}
+      ribbon={tabs ? ribbonLayout : null}
+      ribbonTabs={tabs}
+      onRibbon={setRibbonLayout}
+      onClose={() => setToolbarsOpen(false)}
+    />
+  );
+
+  /** Arrange Panels: puts a panel where its list says (a dock spot, its own window, or hidden). */
+  const choosePanelPlace = (id: LeftTab, choice: PanelChoice) => {
+    if (choice === 'hidden') {
+      updateWorkspace((w) => ({ ...w, hiddenPanels: [...w.hiddenPanels.filter((x) => x !== id), id] }));
+      if (leftTab === id) setLeftOpen(false);
+      if (rightTab === id) setRightOpen(false);
+      return;
+    }
+    if (ws.hiddenPanels.includes(id)) updateWorkspace((w) => ({ ...w, hiddenPanels: w.hiddenPanels.filter((x) => x !== id) }));
+    if (choice === 'window') {
+      updateDock((d) => setFloating(d, id, true));
+      return;
+    }
+    if (currentDock().floating.includes(id)) updateDock((d) => setFloating(d, id, false));
+    if (spotOf(currentDock(), id) === choice) return;
+    if (choice === 'belowLeft' || choice === 'belowRight') {
+      const side = choice === 'belowLeft' ? 'left' : 'right';
+      dockPanel(id, side, undefined, false, belowStack(currentDock(), side));
+    }
+    else dockPanel(id, choice);
+  };
+
   /** Moves the Markups list back from a side panel to the bottom dock. */
-  const undockMarkups = () => {
-    if (!ws.markupsDocked) return;
-    updateWorkspace((w) => ({ ...w, markupsDocked: false, rightPanels: w.rightPanels.filter((x) => x !== 'markups') }));
-    if (leftTab === 'markups') setLeftOpen(false);
-    if (rightTab === 'markups') setRightOpen(false);
-    setBottomTab('markups');
-    setShowBottom(true);
-    setDockOpen(true);
+  const undockMarkups = () => dockPanel('markups', 'bottom');
+
+  /** Where a panel can go: each side, the bottom dock, a stack below either side's panel, or its own window (also how to move one from the keyboard). */
+  const moveMenu = (id: LeftTab): MenuEntry[] => {
+    const panel = leftTitles()[id];
+    const place = findPanel(dock, id);
+    const floating = dock.floating.includes(id);
+    const below = (side: DockSide) => place?.zone === side && place.stack > 0;
+    return [
+      ...(!narrowScreen()
+        ? [
+            { label: msg('Dock {panel} on the Left', { panel }), disabled: place?.zone === 'left' && place.stack === 0, onClick: () => dockPanel(id, 'left') },
+            { label: msg('Dock {panel} on the Right', { panel }), disabled: place?.zone === 'right' && place.stack === 0, onClick: () => dockPanel(id, 'right') },
+            { label: msg('Dock {panel} at the Bottom', { panel }), disabled: place?.zone === 'bottom', onClick: () => dockPanel(id, 'bottom') },
+            { label: msg('Stack {panel} Below the Left Panel', { panel }), disabled: below('left'), onClick: () => dockPanel(id, 'left', undefined, false, belowStack(dock, 'left')) },
+            { label: msg('Stack {panel} Below the Right Panel', { panel }), disabled: below('right'), onClick: () => dockPanel(id, 'right', undefined, false, belowStack(dock, 'right')) },
+          ]
+        : []),
+      floating
+        ? { label: msg('Put {panel} Back in the App', { panel }), onClick: () => updateDock((d) => setFloating(d, id, false)) }
+        : { label: msg('Open {panel} in Its Own Window', { panel }), onClick: () => updateDock((d) => setFloating(d, id, true)) },
+    ];
   };
 
   /** Right-click on the markup toolbar: add any tool to it as a button, or take one off. */
@@ -9390,14 +9514,7 @@ export function App() {
 
   /** Right-click on the panel rail: move the clicked panel to the other side, turn each panel on or off, or restore the default order. */
   const panelsMenu = (clicked?: LeftTab): MenuEntry[] => [
-    ...(clicked && !narrowScreen()
-      ? [
-          panelSide(clicked) === 'left'
-            ? { label: msg('Dock {panel} on the Right', { panel: leftTitles()[clicked]! }), onClick: () => dockPanel(clicked, 'right') }
-            : { label: msg('Dock {panel} on the Left', { panel: leftTitles()[clicked]! }), onClick: () => dockPanel(clicked, 'left') },
-          SEP,
-        ]
-      : []),
+    ...(clicked ? [...moveMenu(clicked), SEP] : []),
     ...orderedRail.map(({ id, title, experimental }): MenuEntry => ({
       label: experimental ? `${title} (Experimental)` : title,
       checked: !ws.hiddenPanels.includes(id),
@@ -9410,22 +9527,23 @@ export function App() {
       },
     })),
     SEP,
-    { label: msg('Reset Panel Order'), disabled: !ws.panelOrder.length, onClick: () => updateWorkspace((w) => ({ ...w, panelOrder: [] })) },
+    { label: msg('Reset Panel Order'), disabled: JSON.stringify(resetOrder(dock, RAIL_IDS())) === JSON.stringify(dock), onClick: () => updateDock((d) => resetOrder(d, RAIL_IDS())) },
     {
       label: msg('Dock All Panels on the Left'),
-      disabled: !ws.rightPanels.length,
+      disabled: !dock.right.some((st) => st.tabs.length) && dock.left.length < 2,
       onClick: () => {
-        updateWorkspace((w) => ({ ...w, rightPanels: [] }));
+        updateDock((d) => dockAllOn(d, 'left'));
         setRightOpen(false);
       },
     },
+    { label: msg('Arrange Panels…'), onClick: () => setArrangeOpen(true) },
   ];
 
   /** Right-click on the menu bar, toolbars, panel rail or status bar: which parts of the window show. */
   const layoutMenu = (): MenuEntry[] => [
     { label: msg('Markup Toolbar'), checked: showTools, onClick: toggleToolbar },
     { label: msg('Panels'), checked: leftOpen, onClick: () => setLeftOpen((s) => !s) },
-    ...(rightRail.length ? [{ label: msg('Right Panels'), checked: rightShown, onClick: () => commandActions.toggleRight() } as MenuEntry] : []),
+    ...(rightHas ? [{ label: msg('Right Panels'), checked: rightShown, onClick: () => commandActions.toggleRight() } as MenuEntry] : []),
     { label: msg('Markups List'), checked: bottomOpen, onClick: toggleBottom },
     { label: split ? msg('Unsplit') : msg('Split View'), shortcut: 'Ctrl+2', disabled: !split && !activeOpen, onClick: () => (split ? unsplit() : startSplit()) },
     SEP,
@@ -10263,7 +10381,7 @@ export function App() {
     togglePanels: () => {
       const open = leftOpen || rightShown || bottomOpen;
       setLeftOpen(!open);
-      setRightOpen(!open && rightRail.length > 0);
+      setRightOpen(!open && rightHas);
       setShowBottom(!open);
       if (!open) setDockOpen(true);
     },
@@ -10392,8 +10510,16 @@ export function App() {
     toggleToolbar,
     setToolbarStyle: (toolbarStyle, collapsed) => updateWorkspace((w) => ({ ...w, toolbarStyle, showToolbar: true, ribbonCollapsed: collapsed ?? w.ribbonCollapsed })),
     resetLayout,
+    arrangePanels: () => setArrangeOpen(true),
+    customizeToolbars: () => setToolbarsOpen(true),
+    toggleQuickAccess: () => updateWorkspace((w) => ({ ...w, hideQuickAccess: !w.hideQuickAccess })),
     toggleLeft: () => setLeftOpen((s) => !s),
-    toggleRight: () => (rightShown ? setRightOpen(false) : showPanel(panelSide(rightTab) === 'right' ? rightTab : rightRail[0]!.id)),
+    toggleRight: () => {
+      if (rightShown) setRightOpen(false);
+      else if (onRail(rightTab, 'right')) showPanel(rightTab);
+      else if (rightRail[0]) showPanel(rightRail[0].id);
+      else setRightOpen(true);
+    },
     toggleBottom,
     commandPalette: () => setPaletteOpen(true),
     manageStamps: () => {
@@ -10841,9 +10967,10 @@ export function App() {
     showToolbar: showTools,
     toolbarStyle: ws.toolbarStyle,
     ribbonCollapsed: ws.ribbonCollapsed,
+    showQuickAccess: !ws.hideQuickAccess,
     showLeft: leftOpen,
     showRight: rightShown,
-    hasRightPanels: rightRail.length > 0,
+    hasRightPanels: rightHas,
     showBottom: bottomOpen,
     tool: toolsState.tool,
     settings: prefs,
@@ -10941,41 +11068,9 @@ export function App() {
     );
   };
 
-  /** The side panel on one side of the window, showing the panel picked on that side's rail. */
-  const sidePanel = (side: DockSide) => {
-    const tab = side === 'left' ? leftTab : rightTab;
-    if (!(side === 'left' ? leftOpen : rightOpen) || panelSide(tab) !== side || panelUnavailable(tab, activeOpen?.store)) return null;
-    // Only panels belonging to the active mode (PDF vs 3D) render in the sidebar.
-    if (!(side === 'left' ? leftRail : rightRail).some((r) => r.id === tab)) return null;
-    const width = side === 'left' ? shownWidths.left : shownWidths.right;
-    const close = () => (side === 'left' ? setLeftOpen(false) : setRightOpen(false));
-    return (
-      <aside
-        className={`panel side ${side}${tab === 'sessions' || tab === 'projects' ? ' rc-chrome' : ''}${railDrag?.side === side && !railDrag.over ? ' drop-target' : ''}`}
-        style={{ width }}
-        onDragOver={(e) => dragOverSide(e, side)}
-        onDrop={(e) => dropOnSide(e, side)}
-      >
-        <h2
-          style={tab === 'layers' ? { display: 'none' } : undefined}
-          draggable
-          title={msg('Drag to the left or right side of the window to dock this panel there')}
-          onDragStart={(e) => startPanelDrag(e, tab)}
-          onDragEnd={() => setRailDrag(null)}
-        >
-          {leftTitles()[tab]}
-          {tab === 'markups' && (
-            <button className="drawer-popout" aria-label={msg('Dock the Markups list at the bottom')} title={msg('Dock at the bottom of the window')} draggable={false} onClick={undockMarkups}>
-              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                <path fill="none" stroke="currentColor" strokeWidth="1.5" d="M2 2.5h12v11H2zM2 10h12" />
-              </svg>
-            </button>
-          )}
-          <button className="drawer-close" aria-label={msg('Close the panel')} title={msg('Close')} draggable={false} onClick={close}>
-            ×
-          </button>
-        </h2>
-        {tab === 'search' ? (
+  /** A panel's content, wherever it is docked: a side, a stack below one, the bottom dock or its own window. */
+  const panelBody = (tab: LeftTab): ReactNode =>
+    tab === 'search' ? (
           <SearchPanel
             activeId={activeOpen?.file.id ?? null}
             activeKey={activeOpen ? `${activeOpen.file.id}:${activeOpen.file.hash}` : null}
@@ -11041,16 +11136,7 @@ export function App() {
             onOpen={(hit, sameDoc, file) => void openDocSearchHit(hit, sameDoc, file)}
           />
         ) : tab === 'markups' ? (
-          markupsPopped ? (
-            <div className="popout-note">
-              <p>{msg('The Markups list is open in its own window.')}</p>
-              <button type="button" className="btn small" onClick={() => setMarkupsPopped(false)}>
-                {msg('Bring it back')}
-              </button>
-            </div>
-          ) : (
-            <div className="dock-body">{markupList}</div>
-          )
+          <div className="dock-body">{markupList}</div>
         ) : tab === 'pages' ? (
           <PagesPanel
             doc={activeOpen?.doc ?? null}
@@ -11626,7 +11712,188 @@ export function App() {
               onRemove={(f) => void removeFile(f).then(() => forgetHandle(f.id)).then(refreshLibrary)}
             />
           );
-        })()}
+        })();
+
+  /** What a dock shows in place of a panel that is open in its own window. */
+  const floatNote = (tab: LeftTab) => (
+    <div className="popout-note">
+      <p>{msg('{panel} is open in its own window.', { panel: leftTitles()[tab] })}</p>
+      <button type="button" className="btn small" onClick={() => updateDock((d) => setFloating(d, tab, false))}>
+        {msg('Bring it back')}
+      </button>
+    </div>
+  );
+
+  /** Opens a panel's Move menu under the button that asked for it (so it works from the keyboard too). */
+  const openMoveMenu = (e: ReactMouseEvent<HTMLElement>, id: LeftTab) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const r = e.currentTarget.getBoundingClientRect();
+    setCtxMenu({ x: r.left, y: r.bottom, items: moveMenu(id) });
+    const doc = e.currentTarget.ownerDocument;
+    requestAnimationFrame(() => doc.querySelector<HTMLElement>('.ctx-menu [role="menuitem"]:not(:disabled)')?.focus());
+  };
+
+  /** The button on a panel's title that opens its Move menu. */
+  const moveButton = (id: LeftTab) => (
+    <button type="button" className="drawer-popout panel-move" aria-label={msg('Move {panel}', { panel: leftTitles()[id] })} title={msg('Move this panel: dock it elsewhere, stack it, or open it in its own window')} aria-haspopup="menu" draggable={false} onClick={(e) => openMoveMenu(e, id)}>
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+        <path fill="none" stroke="currentColor" strokeWidth="1.5" d="M8 1.5v13M1.5 8h13M8 1.5 6 3.5M8 1.5l2 2M8 14.5l-2-2M8 14.5l2-2M1.5 8l2-2M1.5 8l2 2M14.5 8l-2-2M14.5 8l-2 2" />
+      </svg>
+    </button>
+  );
+
+  const onStackResize = (side: DockSide, index: number, e: ReactPointerEvent<HTMLElement>) => {
+    e.preventDefault();
+    const section = e.currentTarget.closest('.dock-stack')?.getBoundingClientRect();
+    const box = e.currentTarget.closest('aside.panel.side')?.getBoundingClientRect();
+    if (!section || !box || !box.height) return;
+    const win = e.currentTarget.ownerDocument.defaultView ?? window;
+    const sizeAt = (y: number) => Math.max(STACK_SIZE.min, Math.min(STACK_SIZE.max, (section.bottom - y) / box.height));
+    let last: number | null = null;
+    const move = (ev: PointerEvent) => {
+      last = sizeAt(ev.clientY);
+      setStackSize({ side, index, size: last });
+    };
+    const up = () => {
+      win.removeEventListener('pointermove', move);
+      win.removeEventListener('pointerup', up);
+      setStackSize(null);
+      if (last !== null) {
+        const size = last;
+        updateDock((d) => resizeStack(d, side, index, size));
+      }
+    };
+    win.addEventListener('pointermove', move);
+    win.addEventListener('pointerup', up);
+  };
+
+  /** A stack below a side's main panel: its own tabs, Move and collapse buttons, and the panel shown. */
+  const stackSection = (side: DockSide, { stack, index, tabs }: ReturnType<typeof stacksBelow>[number]) => {
+    const active = (stack.active && tabs.includes(stack.active as LeftTab) ? stack.active : tabs[0]!) as LeftTab;
+    const size = stackSize?.side === side && stackSize.index === index ? stackSize.size : (stack.size ?? STACK_SIZE.initial);
+    const collapsed = !!stack.collapsed;
+    const dropHere = railDrag && railDrag.id !== active ? { over: true } : null;
+    return (
+      <section
+        key={`stack-${index}`}
+        className={`dock-stack${collapsed ? ' collapsed' : ''}`}
+        style={collapsed ? undefined : { flexBasis: `${Math.round(size * 1000) / 10}%` }}
+        data-dock-stack={`${side}-${index}`}
+        aria-label={msg('Stacked panels')}
+      >
+        {!collapsed && (
+          <div
+            className="dock-stack-split"
+            role="separator"
+            tabIndex={0}
+            aria-orientation="horizontal"
+            aria-label={msg('Resize the stacked panels')}
+            aria-valuemin={Math.round(STACK_SIZE.min * 100)}
+            aria-valuemax={Math.round(STACK_SIZE.max * 100)}
+            aria-valuenow={Math.round(size * 100)}
+            onPointerDown={(e) => onStackResize(side, index, e)}
+            onKeyDown={(e) => {
+              if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+              e.preventDefault();
+              updateDock((d) => resizeStack(d, side, index, size + (e.key === 'ArrowUp' ? 0.05 : -0.05)));
+            }}
+          />
+        )}
+        <div
+          className="dock-stack-head"
+          onDragOver={(e) => {
+            if (!dropHere) return;
+            e.preventDefault();
+            e.stopPropagation();
+            e.dataTransfer.dropEffect = 'move';
+          }}
+          onDrop={(e) => {
+            if (!railDrag) return;
+            e.preventDefault();
+            e.stopPropagation();
+            dockPanel(railDrag.id, side, undefined, false, index);
+            setRailDrag(null);
+          }}
+        >
+          <div className="dock-stack-tabs" role="tablist" aria-label={msg('Stacked panels')}>
+            {tabs.map((id) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={id === active}
+                className={id === active ? 'active' : ''}
+                data-stack-tab={id}
+                draggable
+                onDragStart={(e) => startPanelDrag(e, id)}
+                onDragEnd={() => setRailDrag(null)}
+                onClick={() => updateDock((d) => setActive(d, id))}
+              >
+                {leftTitles()[id]}
+              </button>
+            ))}
+          </div>
+          {moveButton(active)}
+          <button
+            type="button"
+            className="drawer-popout"
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? msg('Expand the stacked panels') : msg('Collapse the stacked panels')}
+            title={collapsed ? msg('Expand') : msg('Collapse')}
+            onClick={() => updateDock((d) => setCollapsed(d, side, index, !collapsed))}
+          >
+            {collapsed ? '▸' : '▾'}
+          </button>
+        </div>
+        {!collapsed && <div className="dock-stack-body">{dock.floating.includes(active) ? floatNote(active) : panelBody(active)}</div>}
+      </section>
+    );
+  };
+
+  /** One side of the window: the panel picked on its rail, and any stacks below it. */
+  const sidePanel = (side: DockSide) => {
+    const tab = side === 'left' ? leftTab : rightTab;
+    if (!(side === 'left' ? leftOpen : rightOpen)) return null;
+    // Only panels on this side's rail and belonging to the active mode (PDF vs 3D) show as its main panel.
+    const mainShown = onRail(tab, side) && !panelUnavailable(tab, activeOpen?.store) && (side === 'left' ? leftRail : rightRail).some((r) => r.id === tab);
+    const below = stacksBelow(side);
+    if (!mainShown && !below.length) return null;
+    const width = side === 'left' ? shownWidths.left : shownWidths.right;
+    const close = () => (side === 'left' ? setLeftOpen(false) : setRightOpen(false));
+    const dropping = railDrag?.side === side && !railDrag.over;
+    return (
+      <aside
+        className={`panel side ${side}${mainShown && (tab === 'sessions' || tab === 'projects') ? ' rc-chrome' : ''}${dropping && !railDrag.below ? ' drop-target' : ''}${dropping && railDrag.below ? ' drop-below' : ''}${below.length ? ' stacked' : ''}`}
+        style={{ width }}
+        onDragOver={(e) => dragOverSide(e, side)}
+        onDrop={(e) => dropOnSide(e, side)}
+      >
+        {mainShown && (
+          <h2
+            style={tab === 'layers' ? { display: 'none' } : undefined}
+            draggable
+            data-panel-head={tab}
+            title={msg('Drag to a side of the window, the bottom dock, or below a panel to dock it there')}
+            onDragStart={(e) => startPanelDrag(e, tab)}
+            onDragEnd={() => setRailDrag(null)}
+          >
+            {leftTitles()[tab]}
+            {tab === 'markups' && (
+              <button className="drawer-popout" aria-label={msg('Dock the Markups list at the bottom')} title={msg('Dock at the bottom of the window')} draggable={false} onClick={undockMarkups}>
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                  <path fill="none" stroke="currentColor" strokeWidth="1.5" d="M2 2.5h12v11H2zM2 10h12" />
+                </svg>
+              </button>
+            )}
+            {moveButton(tab)}
+            <button className="drawer-close" aria-label={msg('Close the panel')} title={msg('Close')} draggable={false} onClick={close}>
+              ×
+            </button>
+          </h2>
+        )}
+        {mainShown && (dock.floating.includes(tab) ? floatNote(tab) : panelBody(tab))}
+        {below.map((b) => stackSection(side, b))}
         <div className="panel-split" role="separator" aria-orientation="vertical" aria-label={msg('Resize side panel')} title={msg('Drag to resize, click to collapse')} onPointerDown={(e) => onSideResize(side, e)} />
       </aside>
     );
@@ -11659,24 +11926,30 @@ export function App() {
 
   // A document without sheet links has no Links tab to show.
   const linksTab = !panelUnavailable('links', activeOpen?.store);
-  const dockTab = linksTab ? bottomTab : 'markups';
+  // The bottom dock's tabs: the panels docked there (the Markups list's home), then Links.
+  const bottomPanels = dock.bottom[0]!.tabs.filter((id) => id === 'markups' || panelShowable(id)) as LeftTab[];
+  const bottomTabs: BottomTab[] = [...bottomPanels, ...(linksTab ? (['links'] as const) : [])];
+  const dockTab: BottomTab = bottomTabs.includes(bottomTab) ? bottomTab : (bottomTabs[0] ?? 'markups');
+  const dockPanelTab = dockTab === 'links' ? null : dockTab;
 
   // The Markups list sits beside the side panels, or spans the window below them.
-  const bottomDock = !dockOpen ? (
+  const bottomDock = !bottomTabs.length ? null : !dockOpen ? (
     <button type="button" className="dock-edge" aria-label={msg('Open the Markups list')} title={msg('Open the Markups list')} onClick={() => setDockOpen(true)} />
   ) : (
     <aside
-      className="bottom-dock"
+      className={`bottom-dock${railDrag && !railDrag.side && railDrag.bottom ? ' drop-target' : ''}`}
       style={{ height: dockHeight }}
       onDragOver={(e) => {
-        if (railDrag?.id !== 'markups') return;
+        if (!railDrag || narrowScreen()) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
+        if (!railDrag.bottom) setRailDrag({ ...railDrag, over: null, after: false, side: null, below: false, bottom: true });
       }}
       onDrop={(e) => {
-        if (railDrag?.id !== 'markups') return;
+        if (!railDrag) return;
         e.preventDefault();
-        undockMarkups();
+        const target = (e.target as HTMLElement).closest<HTMLElement>('[data-bottom-tab]')?.dataset.bottomTab as LeftTab | undefined;
+        dockPanel(railDrag.id, 'bottom', target && target !== railDrag.id && bottomPanels.includes(target) ? target : undefined);
         setRailDrag(null);
       }}
     >
@@ -11695,20 +11968,22 @@ export function App() {
           </svg>
         </button>
         <div className="dock-tablist" role="tablist">
-          {!ws.markupsDocked && (
+          {bottomPanels.map((id) => (
             <button
+              key={id}
               role="tab"
-              aria-selected={dockTab === 'markups'}
-              className={dockTab === 'markups' ? 'active' : ''}
-              title={msg('Drag to a side of the window to dock the Markups list there')}
+              aria-selected={dockTab === id}
+              className={dockTab === id ? 'active' : ''}
+              data-bottom-tab={id}
+              title={msg('Drag to a side of the window to dock {panel} there', { panel: leftTitles()[id] })}
               draggable
-              onDragStart={(e) => startPanelDrag(e, 'markups')}
+              onDragStart={(e) => startPanelDrag(e, id)}
               onDragEnd={() => setRailDrag(null)}
-              onClick={() => setBottomTab('markups')}
+              onClick={() => setBottomTab(id)}
             >
-              {msg('Markups')}
+              {leftTitles()[id]}
             </button>
-          )}
+          ))}
           {linksTab && (
             <button
               role="tab"
@@ -11720,8 +11995,15 @@ export function App() {
             </button>
           )}
         </div>
-        {dockTab === 'markups' && !markupsPopped && (
-          <button type="button" className="drawer-popout" aria-label={msg('Open the Markups list in its own window')} title={msg('Open in its own window')} onClick={() => setMarkupsPopped(true)}>
+        {dockPanelTab && moveButton(dockPanelTab)}
+        {dockPanelTab && !dock.floating.includes(dockPanelTab) && (
+          <button
+            type="button"
+            className="drawer-popout"
+            aria-label={dockPanelTab === 'markups' ? msg('Open the Markups list in its own window') : msg('Open {panel} in its own window', { panel: leftTitles()[dockPanelTab] })}
+            title={msg('Open in its own window')}
+            onClick={() => updateDock((d) => setFloating(d, dockPanelTab, true))}
+          >
             <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
               <path fill="none" stroke="currentColor" strokeWidth="1.5" d="M9 2h5v5M14 2 7.5 8.5M12 10v3.5a.5.5 0 0 1-.5.5h-9a.5.5 0 0 1-.5-.5v-9a.5.5 0 0 1 .5-.5H6" />
             </svg>
@@ -11749,33 +12031,83 @@ export function App() {
             onTeach={() => startSetup(undefined, 'sections')}
             onForget={(id) => forgetMark(id, activeOpen)}
           />
-        ) : markupsPopped ? (
-          <div className="popout-note">
-            <p>{msg('The Markups list is open in its own window.')}</p>
-            <button type="button" className="btn small" onClick={() => setMarkupsPopped(false)}>
-              {msg('Bring it back')}
-            </button>
-          </div>
-        ) : (
+        ) : dock.floating.includes(dockTab) ? (
+          floatNote(dockTab)
+        ) : dockTab === 'markups' ? (
           markupList
+        ) : (
+          <div className="dock-panel">{panelBody(dockTab)}</div>
         )}
       </div>
     </aside>
   );
 
+  /** Each floating panel in its own window (a portal, so it stays live with the app). */
+  const floatingWindows = dock.floating.map((id) => {
+    const panel = leftTitles()[id as LeftTab] ?? id;
+    return (
+      <PopOutWindow
+        key={id}
+        name={panelWindowName(id)}
+        title={panel}
+        onClose={(reason) => {
+          updateDock((d) => setFloating(d, id, false));
+          if (reason === 'blocked') setNotice(msg('The browser blocked the new window. Allow pop-ups for this site and try again.'));
+        }}
+      >
+        <div className="app popout" data-popout-panel={id} onContextMenuCapture={() => setCtxInPopOut(id)}>
+          <div className="bottom-dock popout-dock">
+            <div className="tabs">
+              <div className="dock-tablist" role="tablist">
+                <button role="tab" aria-selected="true" className="active">
+                  {panel}
+                </button>
+              </div>
+              <button
+                type="button"
+                className="drawer-popout"
+                title={msg('Put the panel back in the app')}
+                aria-label={id === 'markups' ? msg('Put the Markups list back in the app') : msg('Put {panel} back in the app', { panel })}
+                onClick={() => updateDock((d) => setFloating(d, id, false))}
+              >
+                ⇲
+              </button>
+            </div>
+            <div className="dock-body">{id === 'markups' ? markupList : panelBody(id as LeftTab)}</div>
+          </div>
+          {ctxMenu && ctxInPopOut === id && <ContextMenu menu={ctxMenu} onClose={closeCtxMenu} />}
+        </div>
+      </PopOutWindow>
+    );
+  });
+
   return (
     <div
       className={`app${fullScreen ? ' fullscreen' : ''}`}
-      onContextMenuCapture={() => setCtxInPopOut(false)}
+      onContextMenuCapture={() => setCtxInPopOut(null)}
       onContextMenu={(e) => {
         const target = e.target as HTMLElement;
         // Text fields keep the browser's own menu (spelling, copy and paste).
         if (target.closest('input, textarea, select, [contenteditable]')) return;
         // The ribbon's tabs sit in the menu bar's row; the ribbon shows its own menu for them.
         if (target.closest('.rb-tabs')) return;
+        const qat = target.closest<HTMLElement>('[data-qat-command]')?.dataset.qatCommand;
+        if (qat) {
+          const label = (commandMap.get(qat)?.label ?? qat).replace(/…$/, '');
+          showMenu(e, [
+            { label: msg('Remove {command} from the Quick Access Toolbar', { command: label }), onClick: () => setQuickAccess(removeQuickCommand(quickAccess, qat)) },
+            SEP,
+            { label: msg('Customize Toolbars…'), onClick: () => setToolbarsOpen(true) },
+          ]);
+          return;
+        }
         if (target.closest('.rail')) showMenu(e, panelsMenu(target.closest<HTMLElement>('[data-panel]')?.dataset.panel as LeftTab | undefined));
         else if (target.closest('.toolbar.tools, .tool-dock-inner')) showMenu(e, toolbarMenu(e));
-        else if (target.closest('.menubar, .toolbar,.statusbar, .doc-tabs, .tabs, .panel.side > h2')) showMenu(e, layoutMenu());
+        else if (target.closest('.panel.side > h2[data-panel-head], [data-stack-tab], [data-bottom-tab]')) {
+          const el = target.closest<HTMLElement>('[data-panel-head], [data-stack-tab], [data-bottom-tab]')!;
+          const id = (el.dataset.panelHead ?? el.dataset.stackTab ?? el.dataset.bottomTab) as LeftTab;
+          showMenu(e, [...moveMenu(id), SEP, ...layoutMenu()]);
+        } else if (target.closest('.menubar, .toolbar,.statusbar, .doc-tabs, .tabs, .panel.side > h2')) showMenu(e, layoutMenu());
         else if (!target.closest('.modal, .ctx-root, a')) e.preventDefault();
       }}
     >
@@ -11817,6 +12149,7 @@ export function App() {
         }}
       />
       <MenuBar
+        quickAccess={ws.hideQuickAccess ? null : <QuickAccessBar commands={commandMap} ids={quickAccess} onCustomize={() => setToolbarsOpen(true)} />}
         commands={commandMap}
         author={author}
         onAuthorChange={persistAuthor}
@@ -11915,7 +12248,14 @@ export function App() {
         };
         const displayMenu = <ToolbarDisplayMenu commands={commandMap} />;
         return ws.toolbarStyle === 'ribbon' ? (
-          <Ribbon commands={commandMap} hiddenTabs={hiddenRibbonTabs(activeOpen?.store)} toolbar={toolbarProps} collapsed={ws.ribbonCollapsed} onCollapsedChange={(ribbonCollapsed) => updateWorkspace((w) => ({ ...w, ribbonCollapsed }))} displayMenu={displayMenu} model3d={activeModel ? { views: model3dState?.views ?? [], openView: model3dState?.openView ?? null, run: (a) => activeModel.view.controls()?.run(a) } : null} />
+          <Ribbon
+            layout={ribbonLayout}
+            onLayout={setRibbonLayout}
+            onCustomize={() => setToolbarsOpen(true)}
+            customizeDialog={toolbarsOpen ? customizeToolbars : null}
+            quickAccess={quickAccess}
+            onQuickAccess={setQuickAccess}
+            commands={commandMap} hiddenTabs={hiddenRibbonTabs(activeOpen?.store)} toolbar={toolbarProps} collapsed={ws.ribbonCollapsed} onCollapsedChange={(ribbonCollapsed) => updateWorkspace((w) => ({ ...w, ribbonCollapsed }))} displayMenu={displayMenu} model3d={activeModel ? { views: model3dState?.views ?? [], openView: model3dState?.openView ?? null, run: (a) => activeModel.view.controls()?.run(a) } : null} />
         ) : (
           <ToolBar {...toolbarProps} toolbarMenu={displayMenu} />
         );
@@ -12379,12 +12719,12 @@ export function App() {
           )}
           {showBottom && !isModelActive && !dockFull && bottomDock}
         </div>
-        {rightRail.length > 0 && !rightShown && (
+        {rightHas && !rightShown && (
           <button type="button" className="panel-edge right" aria-label={msg('Open the right side panel')} title={msg('Open the right side panel')} onClick={() => commandActions.toggleRight()} />
         )}
         <div id="rc-tool-dock-right" className="tool-dock" />
         {sidePanel('right')}
-        {(rightRail.length > 0 || (railDrag && !narrowScreen())) && panelRail('right', rightRail)}
+        {(rightHas || (railDrag && !narrowScreen())) && panelRail('right', rightRail)}
       </div>
       {showBottom && !isModelActive && dockFull && bottomDock}
       <StatusBar
@@ -13999,6 +14339,22 @@ export function App() {
         />
       )}
       {prefsOpen && <PreferencesDialog author={author} onAuthor={persistAuthor} onRestart={restartApp} initialCategory={prefsCategory?.category} initialTab={prefsCategory?.tab} initialQuery={prefsCategory?.query} onClose={() => setPrefsOpen(false)} />}
+      {toolbarsOpen && ws.toolbarStyle !== 'ribbon' && customizeToolbars(null)}
+      {arrangeOpen && (
+        <ArrangePanelsDialog
+          panels={RAIL()
+            .filter(({ id, scope }) => inMode(scope, isModelActive) && !panelUnavailable(id, activeOpen?.store))
+            .sort((a, b) => dockOrder.indexOf(a.id) - dockOrder.indexOf(b.id))
+            .map(({ id, title }) => ({ id, title, canHide: id !== 'files' && id !== 'markups' }))}
+          dock={dock}
+          hidden={ws.hiddenPanels}
+          wide={!narrowScreen()}
+          onChoose={(id, choice) => choosePanelPlace(id as LeftTab, choice)}
+          onShift={(id, delta) => updateDock((d) => shiftPanel(d, id, delta))}
+          onReset={() => updateWorkspace((w) => withDock({ ...w, hiddenPanels: [] }, resetDock(dockOf(w, RAIL_IDS()), RAIL_IDS(), RIGHT_BY_DEFAULT)))}
+          onClose={() => setArrangeOpen(false)}
+        />
+      )}
       {profilesOpen && (
         <ProfilesDialog
           documentColumns={activeOpen ? columnSet : null}
@@ -14009,33 +14365,7 @@ export function App() {
         />
       )}
       {ctxMenu && !ctxInPopOut && <ContextMenu menu={ctxMenu} onClose={closeCtxMenu} />}
-      {markupsPopped && (
-        <PopOutWindow
-          name="redcolumn-markups"
-          title={msg('Markups')}
-          onClose={(reason) => {
-            setMarkupsPopped(false);
-            if (reason === 'blocked') setNotice(msg('The browser blocked the new window. Allow pop-ups for this site and try again.'));
-          }}
-        >
-          <div className="app popout" onContextMenuCapture={() => setCtxInPopOut(true)}>
-            <div className="bottom-dock popout-dock">
-              <div className="tabs">
-                <div className="dock-tablist" role="tablist">
-                  <button role="tab" aria-selected="true" className="active">
-                    {msg('Markups')}
-                  </button>
-                </div>
-                <button type="button" className="drawer-popout" title={msg('Put the list back in the app')} aria-label={msg('Put the Markups list back in the app')} onClick={() => setMarkupsPopped(false)}>
-                  ⇲
-                </button>
-              </div>
-              <div className="dock-body">{markupList}</div>
-            </div>
-            {ctxMenu && ctxInPopOut && <ContextMenu menu={ctxMenu} onClose={closeCtxMenu} />}
-          </div>
-        </PopOutWindow>
-      )}
+      {floatingWindows}
       <AskTextHost />
       <AssistantConfirmDialog />
       <UnsavedChangesDialog />
