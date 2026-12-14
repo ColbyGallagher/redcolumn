@@ -1,3 +1,4 @@
+import { inflateBounded } from './inflateBounded';
 import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, PDFString, PDFHexString, type PDFObject } from 'pdf-lib';
 
 /**
@@ -20,43 +21,12 @@ const MAX_BYTES = 400 * 1024 * 1024;
 /** Above this size a decoded 3D stream is skipped: a small Flate stream can expand a thousandfold. */
 const MAX_STREAM_BYTES = 256 * 1024 * 1024;
 
-/**
- * A Flate (zlib) stream decoded until it ends or passes `limit` bytes (null). A stream damaged
- * part way gives what decoded before the damage, as other PDF readers do.
- */
-async function inflateBounded(bytes: Uint8Array, limit: number): Promise<Uint8Array | null> {
-  const reader = new Blob([bytes as BlobPart]).stream().pipeThrough(new DecompressionStream('deflate')).getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.length;
-      if (total > limit) {
-        void reader.cancel().catch(() => {});
-        return null;
-      }
-      chunks.push(value);
-    }
-  } catch {
-    if (!total) return null;
-  }
-  const out = new Uint8Array(total);
-  let at = 0;
-  for (const c of chunks) {
-    out.set(c, at);
-    at += c.length;
-  }
-  return out;
-}
-
 /** A stream's data: Flate alone decoded within `limit`, other filters by pdf-lib (null when it cannot be decoded). */
 async function decodeStream(stream: PDFRawStream, limit: number): Promise<Uint8Array | null> {
   const filter = stream.dict.get(PDFName.of('Filter'));
   const filters = filter instanceof PDFArray ? filter.asArray() : filter ? [filter] : [];
   const flateOnly = filters.length === 1 && filters[0] instanceof PDFName && filters[0].decodeText() === 'FlateDecode' && !stream.dict.get(PDFName.of('DecodeParms'));
-  if (flateOnly) return inflateBounded(stream.contents, limit);
+  if (flateOnly) return inflateBounded(stream.contents, { limit, partial: true }).catch(() => null);
   try {
     const data = decodePDFRawStream(stream).decode();
     return data.length > limit ? null : data;

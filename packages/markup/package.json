@@ -38,6 +38,7 @@
     "./quantityLink": "./src/quantityLink.ts",
     "./punchReport": "./src/punchReport.ts",
     "./pdf3d": "./src/pdf3d.ts",
+    "./inflate": "./src/inflateBounded.ts",
     "./test/qpdf": "./test/qpdf.ts"
   }
 }
