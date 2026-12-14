@@ -1,5 +1,6 @@
 import { PDFArray, PDFBool, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFStream, StandardFonts, rgb, type PDFField, type PDFFont, type PDFForm, type PDFImage, type PDFObject, type PDFPage, type PDFRef } from 'pdf-lib';
 import { decodePdfStream } from '@nb/markup/inflate';
+import { jsLiteral } from './jsLiteral';
 import { compileFormCalc, type FcStatic, type RefPart } from './formCalc';
 import { parseScriptWithStarts, type Node } from './formSandbox';
 import { XfaForm, offValue, onValue, readData, readTemplate, xchild, type FormNode } from './xfaForm';
@@ -156,9 +157,9 @@ const READ_FIELD = 'function __fv(n){var f=getField(n);if(!f)return null;var v=f
 /** JavaScript that reads a node's value in the converted form (a constant when it has no field). */
 function readJs(n: FormNode, fieldName: (n: FormNode) => string | null): string {
   const name = n.tag === 'field' ? fieldName(n) : null;
-  if (!name) return JSON.stringify(n.value);
-  if (xchild(xchild(n.tpl, 'ui'), 'checkButton')) return `(getField(${JSON.stringify(name)}).value=="Off"?${JSON.stringify(offValue(n))}:${JSON.stringify(onValue(n))})`;
-  return `__fv(${JSON.stringify(name)})`;
+  if (!name) return jsLiteral(n.value);
+  if (xchild(xchild(n.tpl, 'ui'), 'checkButton')) return `(getField(${jsLiteral(name)}).value=="Off"?${jsLiteral(offValue(n))}:${jsLiteral(onValue(n))})`;
+  return `__fv(${jsLiteral(name)})`;
 }
 
 /** A calculate script as Acrobat JavaScript for the converted field, or null if it cannot be. */
@@ -175,7 +176,7 @@ function liveCalculate(form: XfaForm, n: FormNode, fieldName: (n: FormNode) => s
       const nodes = form.resolve(n, som);
       if (!nodes.length || nodes.some((x) => x.tag !== 'field' && x.tag !== 'exclGroup' && x.tag !== 'draw')) return null;
       const target = nodes.length === 1 && nodes[0]!.tag === 'field' ? fieldName(nodes[0]!) : null;
-      return { read: nodes.map((x) => readJs(x, fieldName)), write: target ? `getField(${JSON.stringify(target)}).value=__v===null?"":__v;` : null };
+      return { read: nodes.map((x) => readJs(x, fieldName)), write: target ? `getField(${jsLiteral(target)}).value=__v===null?"":__v;` : null };
     });
     return js ? `${READ_FIELD}\n${js}` : null;
   }
@@ -223,7 +224,7 @@ function javascriptShim(form: XfaForm, n: FormNode, source: string, self: string
   const objectJs = (x: FormNode, depth: number): string | null => {
     if (x.tag === 'field' || x.tag === 'draw' || x.tag === 'exclGroup') {
       const name = x.tag === 'field' ? fieldName(x) : null;
-      return `__node(${JSON.stringify(name ?? `#${x.name}`)},${JSON.stringify(x.value)})`;
+      return `__node(${jsLiteral(name ?? `#${x.name}`)},${jsLiteral(x.value)})`;
     }
     if (depth > 4) return null;
     const kids = new Map<string, string>();
@@ -232,7 +233,7 @@ function javascriptShim(form: XfaForm, n: FormNode, source: string, self: string
       const js = objectJs(c, depth + 1);
       if (js) kids.set(c.name, js);
     }
-    return `{${[...kids].map(([k, v]) => `${JSON.stringify(k)}:${v}`).join(',')}}`;
+    return `{${[...kids].map(([k, v]) => `${jsLiteral(k)}:${v}`).join(',')}}`;
   };
   let decls = '';
   for (const name of free) {
@@ -248,7 +249,7 @@ function javascriptShim(form: XfaForm, n: FormNode, source: string, self: string
     const hit = form.resolve(n, s.replace(/^xfa\.form\./, ''))[0];
     if (hit) {
       const js = objectJs(hit, 0);
-      if (js) som.push(`${JSON.stringify(s)}:function(){return ${js};}`);
+      if (js) som.push(`${jsLiteral(s)}:function(){return ${js};}`);
     }
   }
   // The last statement's value is the result: return it, when it is an expression.
@@ -258,7 +259,7 @@ function javascriptShim(form: XfaForm, n: FormNode, source: string, self: string
     const at = parsed.starts.at(-1)!;
     body = `${source.slice(0, at)}\nreturn (${source.slice(at).replace(/[;\s]+$/, '')});`;
   }
-  const selfName = JSON.stringify(self);
+  const selfName = jsLiteral(self);
   return [
     'var __o={};',
     'function __node(n,v){if(!__o[n]){var f=n.charAt(0)=="#"?null:getField(n);var x=f?f.value:v;if(x==="")x=null;__o[n]={rawValue:x,__i:x,presence:"visible"};}return __o[n];}',

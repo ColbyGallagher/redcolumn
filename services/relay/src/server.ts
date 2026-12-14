@@ -116,12 +116,9 @@ async function readJson(req: http.IncomingMessage): Promise<Record<string, unkno
 /** File properties: string values only, small. */
 function properties(value: unknown): Record<string, string> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new RelayError(400, 'Properties must be an object.');
-  const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(value)) {
-    if (typeof v !== 'string') throw new RelayError(400, 'Property values must be strings.');
-    if (k === '__proto__') continue;
-    out[k] = v;
-  }
+  const entries = Object.entries(value);
+  if (entries.some(([, v]) => typeof v !== 'string')) throw new RelayError(400, 'Property values must be strings.');
+  const out: Record<string, string> = Object.fromEntries(entries.filter(([k]) => k !== '__proto__'));
   if (JSON.stringify(out).length > MAX_PROPS_BYTES) throw new RelayError(400, 'Too many properties.');
   return out;
 }

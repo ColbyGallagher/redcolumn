@@ -22,7 +22,7 @@ test('the app policy lists cloud hosts only for the providers that are configure
   assert.ok(!/microsoft|sharepoint/.test(none), none);
   assert.deepEqual(directives(none).get('frame-src'), ["'none'"]);
   const ms = directives(appCsp({ microsoft: true }));
-  assert.ok(ms.get('connect-src')!.includes('https://graph.microsoft.com'));
+  assert.ok(ms.get('connect-src')!.some((h) => h === 'https://graph.microsoft.com'));
   assert.deepEqual(ms.get('frame-src'), ["'none'"]);
 });
 
@@ -68,7 +68,7 @@ test('appCsp adds validated server http(s) and ws(s) origins to connect-src', ()
 test('time stamp servers for the browser build are added to connect-src as https origins only', () => {
   assert.deepEqual(timestampConnectSources(['https://tsa.example/stamp', 'https://tsa.example/other', 'http://plain.example/', 'https://u:p@x.example/', 'nonsense']), ['https://tsa.example']);
   const connect = directives(appCsp({ microsoft: false, timestampServers: ['https://tsa.example/stamp'] })).get('connect-src')!;
-  assert.ok(connect.includes('https://tsa.example'));
+  assert.ok(connect.some((h) => h === 'https://tsa.example'));
   // None configured: the policy is as before.
   assert.equal(appCsp({ microsoft: false, timestampServers: [] }), appCsp({ microsoft: false }));
 });
@@ -87,7 +87,7 @@ test('configured addresses cannot widen the policy or write into it', () => {
 test('relays on another origin are added to connect-src: https, or http on this computer only', () => {
   assert.deepEqual(relayConnectSources(['https://relay.example:8443/x', 'http://192.168.1.20:8787', 'http://localhost:8787', 'https://u:p@relay.example', 'nonsense']), ['https://relay.example:8443', 'http://localhost:8787']);
   const connect = directives(appCsp({ microsoft: false, relays: ['https://relay.example'] })).get('connect-src')!;
-  assert.ok(connect.includes('https://relay.example'));
+  assert.ok(connect.some((h) => h === 'https://relay.example'));
   assert.ok(!connect.includes('wss://relay.example'), 'the relay is reached over https only');
   assert.equal(appCsp({ microsoft: false, relays: [] }), appCsp({ microsoft: false }));
 });

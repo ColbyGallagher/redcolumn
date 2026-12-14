@@ -14,7 +14,7 @@ import { makeTempDir } from './safe';
 /** Writes the bytes to a file in a new private folder (see removeTemp). */
 async function writeTemp(bytes: Uint8Array, ext: string): Promise<string> {
   const file = path.join(makeTempDir('redcolumn-'), `redcolumn.${ext}`);
-  await fs.writeFile(file, bytes);
+  await fs.writeFile(file, bytes, { mode: 0o600 });
   return file;
 }
 

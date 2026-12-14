@@ -181,6 +181,9 @@ test('a SharePoint link names a library folder; a OneDrive for work link does no
   assert.equal(isSharePointUrl(LIBRARY_URL), true);
   assert.equal(isSharePointUrl('https://contoso-my.sharepoint.com/:f:/g/personal/hana/Eabc'), false);
   assert.equal(isSharePointUrl('https://1drv.ms/f/s!abc'), false);
+  // Only a tenant's own host: not one that merely contains or ends with the name.
+  assert.equal(isSharePointUrl('https://contoso.sharepoint.com.example.net/:f:/s/Jobs/E'), false);
+  assert.equal(isSharePointUrl('https://evilsharepoint.com/:f:/s/Jobs/E'), false);
   assert.deepEqual(library(), { id: shareIdFromUrl(LIBRARY_URL), url: LIBRARY_URL });
   assert.throws(() => parseSharePointLibrary('https://contoso-my.sharepoint.com/:f:/g/personal/hana/Eabc'), /not a SharePoint link/);
   // Opening a Project by its SharePoint link still goes through /shares, as for OneDrive.

@@ -276,6 +276,9 @@ const UNIT_WORDS: [RegExp, LengthUnit][] = [
   [/^(?:km|kilomet(?:er|re)s?)$/, 'km'],
 ];
 
+/** Longer than any length a person types (`1,234,567 ft 11 15/16 in` is 24); the patterns below are not run on more. */
+const MAX_TYPED_LENGTH = 100;
+
 /**
  * One part of a typed length: a number (`2`, `2.5`, `.5`, `1/2`, `2 1/2`, `2-1/2`) and an optional
  * unit mark or word, after an optional `-` or space joining it to the part before.
@@ -291,6 +294,7 @@ const LENGTH_PART = /\s*-?\s*(?:(\d+)\s*\/\s*(\d+)|(\d*\.?\d+)(?:(?:\s+|\s*-\s*)
  * Returns null when the text is not a positive length.
  */
 export function parseLength(text: string, unit: LengthUnit): number | null {
+  if (text.length > MAX_TYPED_LENGTH) return null;
   // Numbers in the chosen format first: digit groups dropped (1,250 or 1.250 is one number) and a
   // decimal comma read as a point. Before the quote marks, so a Swiss 1’250 is not feet.
   const t = normalizeNumberText(text.trim())
@@ -335,6 +339,7 @@ export function parseLength(text: string, unit: LengthUnit): number | null {
  * where metric units are the default.
  */
 export function typedLengthUnit(text: string): LengthUnit | null {
+  if (text.length > MAX_TYPED_LENGTH) return null;
   const t = normalizeNumberText(text.trim())
     .toLowerCase()
     .replace(/[“”″]/g, '"')
@@ -418,7 +423,7 @@ const PAPER_POINTS: Record<PaperUnit, number> = { in: 72, mm: 72 / 25.4, cm: 72 
 /** A positive number, including an inch fraction such as `1/4` or `1 1/2`. */
 export function parseScaleNumber(text: string): number | null {
   const t = normalizeNumberText(text.trim());
-  if (/^\d*\.?\d+$/.test(t)) {
+  if (/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(t)) {
     const v = Number(t);
     return v > 0 ? v : null;
   }

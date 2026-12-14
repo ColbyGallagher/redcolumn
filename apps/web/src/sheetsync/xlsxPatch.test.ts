@@ -67,9 +67,9 @@ const PICTURE = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4, 5, 6, 7, 8, 
  * a formula using it (C4 = B4*2, cached 20), a shared formula (D4:D5), a name pointing at B4, a Notes
  * sheet, a calculation chain and a picture.
  */
-function estimate(): Uint8Array {
+function estimate(relPrefix = 'r'): Uint8Array {
   const workbook = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<workbook ${NS}><bookViews><workbookView activeTab="0"/></bookViews><sheets><sheet name="Takeoff" sheetId="1" r:id="rId1"/><sheet name="Notes" sheetId="2" r:id="rId2"/></sheets><definedNames><definedName name="GWB_Total">Takeoff!$B$4</definedName><definedName name="Range_Name">Takeoff!$B$4:$B$6</definedName><definedName name="Local_Only" localSheetId="1">'Notes'!$A$1</definedName></definedNames><calcPr calcId="191029"/></workbook>`;
+<workbook ${NS.replace('xmlns:r=', `xmlns:${relPrefix}=`)}><bookViews><workbookView activeTab="0"/></bookViews><sheets><sheet name="Takeoff" sheetId="1" ${relPrefix}:id="rId1"/><sheet name="Notes" sheetId="2" ${relPrefix}:id="rId2"/></sheets><definedNames><definedName name="GWB_Total">Takeoff!$B$4</definedName><definedName name="Range_Name">Takeoff!$B$4:$B$6</definedName><definedName name="Local_Only" localSheetId="1">'Notes'!$A$1</definedName></definedNames><calcPr calcId="191029"/></workbook>`;
   const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/calcChain" Target="calcChain.xml"/></Relationships>`;
   const takeoff = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -178,6 +178,15 @@ test('a whole sheet is replaced and a new, very hidden one added, beside the per
   assert.deepEqual(findSheet(book, 'Markups')!.rows, [['Subject', 'Area'], ['Wall', 12.5]]);
   assert.deepEqual(findSheet(book, 'Summary')!.rows, [['My notes']]);
   assert.deepEqual(findSheet(book, '_redcolumn')!.rows, [['key', 'value'], ['a', 1]]);
+});
+
+test('a new sheet uses the prefix the workbook gives the relationships namespace', async () => {
+  const patch = await WorkbookPatch.open(estimate('rel'));
+  await patch.replaceSheet('New', [['a']]);
+  const workbook = (await workbookParts(patch.bytes()).text('xl/workbook.xml'))!;
+  // Two sheets and three relationships before it: the next ones are sheetId 3 and rId4.
+  assert.match(workbook, /<sheet name="New" sheetId="3" rel:id="rId4"\/><\/sheets>/);
+  assert.equal(workbook.match(/xmlns:/g)!.length, 1);
 });
 
 test('text is escaped and keeps its spaces; a blank value clears the cell but keeps its format', async () => {
