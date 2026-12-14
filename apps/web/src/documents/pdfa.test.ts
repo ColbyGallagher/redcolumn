@@ -66,6 +66,49 @@ test('a file with fonts it does not embed, or annotations without appearances, i
   assert.equal(await pdfaPart(bytes), null);
 });
 
+/** The Liberation file standing in for each standard font, as the app serves them. */
+const LIBERATION: Record<string, string> = {
+  Helvetica: 'LiberationSans-Regular.ttf',
+  'Helvetica-Bold': 'LiberationSans-Bold.ttf',
+  'Times-Roman': 'LiberationSerif-Regular.ttf',
+  'Times-Bold': 'LiberationSerif-Bold.ttf',
+  Courier: 'LiberationMono-Regular.ttf',
+};
+const standardFont = async (name: string) => (LIBERATION[name] ? new Uint8Array(await readFile(new URL(`../../public/fonts/${LIBERATION[name]}`, import.meta.url))) : null);
+
+test('a drawing in the standard fonts, not embedded, archives as PDF/A with them embedded', async () => {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([400, 200]);
+  page.drawText('SHEET A-101', { x: 10, y: 150, font: await doc.embedFont(StandardFonts.Helvetica) });
+  page.drawText('FLOOR PLAN', { x: 10, y: 100, font: await doc.embedFont(StandardFonts.TimesRomanBold) });
+  page.drawText('NOTE 1', { x: 10, y: 50, font: await doc.embedFont(StandardFonts.Courier) });
+  const { bytes, blocking, changes } = await archiveAsPdfA(await doc.save(), 'Test', { standardFont });
+  assertValidPdf(bytes, 'archiveAsPdfA standard fonts embedded');
+  assert.deepEqual(blocking, []);
+  assert.equal(await pdfaPart(bytes), 'PDF/A-2b');
+  assert.ok(changes.some((c) => /Embedded 3 standard fonts/.test(c)), changes.join(' '));
+  const out = await PDFDocument.load(bytes);
+  const fonts = [...out.context.enumerateIndirectObjects()].map(([, o]) => o).filter((o): o is PDFDict => o instanceof PDFDict && o.get(PDFName.of('Type')) === PDFName.of('Font'));
+  assert.equal(fonts.length, 3);
+  for (const f of fonts) {
+    assert.equal(f.get(PDFName.of('Subtype')), PDFName.of('TrueType'));
+    assert.ok(f.lookup(PDFName.of('FontDescriptor'), PDFDict).has(PDFName.of('FontFile2')));
+  }
+  // The widths are Helvetica's (the Liberation fonts match them): H is 722, a space 278, in thousandths of the size.
+  const sans = fonts.find((f) => f.get(PDFName.of('BaseFont'))?.toString() === '/LiberationSans')!;
+  const widths = sans.lookup(PDFName.of('Widths'), PDFArray);
+  const at = (c: string) => (widths.lookup(c.charCodeAt(0) - 32, PDFNumber) as PDFNumber).asNumber();
+  assert.deepEqual([at('H'), at(' ')], [722, 278]);
+});
+
+test('standard fonts stand for Arial, Times New Roman and Courier New too, but not Symbol', async () => {
+  const { standardFontOf } = await import('./pdfa.ts');
+  assert.deepEqual(
+    ['Helvetica', 'Helvetica-BoldOblique', 'ArialMT', 'Arial,Bold', 'ABCDEF+Arial-BoldItalicMT', 'Times-Roman', 'TimesNewRomanPS-ItalicMT', 'Courier', 'CourierNewPS-BoldMT', 'Symbol', 'ZapfDingbats', 'Futura'].map(standardFontOf),
+    ['Helvetica', 'Helvetica-BoldOblique', 'Helvetica', 'Helvetica-Bold', 'Helvetica-BoldOblique', 'Times-Roman', 'Times-Italic', 'Courier', 'Courier-Bold', null, null, null],
+  );
+});
+
 test('fonts only used by the OCR text layer, and embedded fonts, pass', async () => {
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit);
