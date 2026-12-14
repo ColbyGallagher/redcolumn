@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { deflateRawSync } from 'node:zlib';
 import { buildWorkbook, crc32 } from './xlsx.ts';
 import { findSheet, readWorkbook, workbookParts } from './xlsxRead.ts';
-import { colLetters, colNumber, WorkbookPatch, XlsxPatchError } from './xlsxPatch.ts';
+import { colLetters, colNumber, shiftFormula, WorkbookPatch, XlsxPatchError } from './xlsxPatch.ts';
+import { fillCopy } from './fillCopy.ts';
 
 const enc = new TextEncoder();
 
@@ -186,6 +187,85 @@ test('text is escaped and keeps its spaces; a blank value clears the cell but ke
   const sheet = (await workbookParts(after).text('xl/worksheets/sheet1.xml'))!;
   assert.match(sheet, /<c r="B4" s="2"\/>/);
   assert.equal(findSheet(await readWorkbook(after), 'Takeoff')!.rows[3]![0], ' <a & "b"> ');
+});
+
+test('Sync to Excel without Excel: a merge answer merges the sheets into the workbook on disk and writes it again', async () => {
+  const { writeLocal } = await import('./targets.ts');
+  const onDisk = buildWorkbook([{ name: 'Markups', table: [['Subject'], ['Old']] }, { name: 'My totals', table: [['Kept']] }]);
+  const writes: { xlsx: Uint8Array; live: unknown }[] = [];
+  const excel = {
+    write: async (_id: string, xlsx: Uint8Array, _t: unknown, _e: unknown, live?: { merged?: boolean }) => (writes.push({ xlsx, live }), live?.merged ? 'file' : 'merge'),
+    read: async () => ({ kind: 'file', bytes: onDisk }),
+  } as unknown as Parameters<typeof writeLocal>[0];
+  const answer = await writeLocal(excel, 'xl-0', [{ name: 'Markups', table: [['Subject', 'Area'], ['Wall', 12]] }, { name: 'Quantities', table: [['Item']] }]);
+  assert.equal(answer, 'file');
+  assert.equal(writes.length, 2);
+  assert.deepEqual(writes[1]!.live, { merged: true });
+  const book = await readWorkbook(writes[1]!.xlsx);
+  assert.deepEqual(book.sheets.map((s) => s.name), ['Markups', 'My totals', 'Quantities']);
+  assert.deepEqual(findSheet(book, 'Markups')!.rows, [['Subject', 'Area'], ['Wall', 12]]);
+  assert.deepEqual(findSheet(book, 'My totals')!.rows, [['Kept']]);
+});
+
+test('formula references move with inserted rows; quoted text and longer names do not', () => {
+  const shift = (r: number) => (r >= 5 ? r + 2 : r);
+  const here = (prefix: string | undefined) => !prefix || prefix === 'Register!';
+  assert.equal(shiftFormula('SUM(B4:B6)+$C$5+A1', here, shift), 'SUM(B4:B8)+$C$7+A1');
+  assert.equal(shiftFormula('"B5"&Other!B5&Register!B5&LOG10(B9)&Total_B5', here, shift), '"B5"&Other!B5&Register!B7&LOG10(B11)&Total_B5');
+});
+
+test('a client’s register file is filled in without Excel: rows are added above its total, which grows', async () => {
+  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet ${NS}><dimension ref="A1:D8"/><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Project:</t></is></c><c r="B1" s="3"/></row><row r="3"><c r="A3" t="inlineStr"><is><t>No</t></is></c><c r="B3" t="inlineStr"><is><t>Comment</t></is></c><c r="C3" t="inlineStr"><is><t>Status</t></is></c></row><row r="4"><c r="A4" s="1"/><c r="B4" s="1"/></row><row r="5"><c r="A5" s="1"/><c r="B5" s="1"/></row><row r="6"><c r="A6" t="inlineStr"><is><t>Total</t></is></c><c r="B6"><f>COUNTA(B4:B5)</f><v>0</v></c></row><row r="8"><c r="A8" t="inlineStr"><is><t>Signed</t></is></c></row></sheetData><mergeCells count="1"><mergeCell ref="B1:D1"/></mergeCells><pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/></worksheet>`;
+  const summary = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet ${NS}><sheetData><row r="1"><c r="A1"><f>Register!B6</f><v>0</v></c></row></sheetData></worksheet>`;
+  const workbook = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook ${NS}><sheets><sheet name="Register" sheetId="1" r:id="rId1"/><sheet name="Summary" sheetId="2" r:id="rId2"/></sheets><definedNames><definedName name="_xlnm.Print_Area" localSheetId="0">Register!$A$1:$C$8</definedName></definedNames></workbook>`;
+  const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/></Relationships>`;
+  const types = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`;
+  const client = deflatedZip([
+    { name: '[Content_Types].xml', data: enc.encode(types) },
+    { name: 'xl/workbook.xml', data: enc.encode(workbook) },
+    { name: 'xl/_rels/workbook.xml.rels', data: enc.encode(rels) },
+    { name: 'xl/worksheets/sheet1.xml', data: enc.encode(sheet) },
+    { name: 'xl/worksheets/sheet2.xml', data: enc.encode(summary) },
+  ]);
+  // Three comments, two blank table rows (4 and 5) above the total in row 6: one row goes in at row 5.
+  const out = await fillCopy(client, {
+    sheet: 'Register',
+    headerRow: 3,
+    firstRow: 4,
+    count: 3,
+    columns: [{ col: 2, cells: ['Kerb clash', 'Pit lid', 'Batter'] }, { col: 3, cells: ['Open', 'Open', 'Closed'] }],
+    key: { col: 5, label: 'redcolumn key', cells: ['k1', 'k2', 'k3'] },
+    firstCol: 1,
+    below: 6,
+    cells: [{ row: 1, col: 3, value: 'Tower A' }],
+    hidden: { name: '_redcolumn', table: [['key', 'status'], ['k1', 'Open']] },
+    validations: [{ col: 3, type: 'list', formula: "='_redcolumn'!$B$2:$B$2" }],
+    dates: [],
+  });
+  const book = await readWorkbook(out);
+  const rows = findSheet(book, 'Register')!.rows;
+  assert.deepEqual(rows.slice(2, 6).map((r) => [r[1], r[2], r[4]]), [['Comment', 'Status', 'redcolumn key'], ['Kerb clash', 'Open', 'k1'], ['Pit lid', 'Open', 'k2'], ['Batter', 'Closed', 'k3']]);
+  // The project name goes in the merged heading's first cell; the total and the sign-off move down one.
+  assert.equal(rows[0]![1], 'Tower A');
+  assert.equal(rows[6]![0], 'Total');
+  assert.equal(rows[8]![0], 'Signed');
+  assert.deepEqual(book.sheets.map((s) => [s.name, s.state]), [['Register', 'visible'], ['Summary', 'visible'], ['_redcolumn', 'veryHidden']]);
+  const parts = workbookParts(out);
+  const xml = (await parts.text('xl/worksheets/sheet1.xml'))!;
+  assert.match(xml, /<c r="B7"><f>COUNTA\(B4:B6\)<\/f>/);
+  // The new row is formatted like the table's rows.
+  assert.match(xml, /<row r="5"><c r="A5" s="1"\/><c r="B5" s="1" t="inlineStr">/);
+  assert.match(xml, /<mergeCell ref="B1:D1"\/>/);
+  assert.match(xml, /<col min="5" max="5" width="9.140625" hidden="1" customWidth="1"\/>/);
+  assert.match(xml, /<dataValidations count="1"><dataValidation type="list" allowBlank="1" showErrorMessage="1" sqref="C4:C6"><formula1>'_redcolumn'!\$B\$2:\$B\$2<\/formula1>/);
+  assert.ok(xml.indexOf('<dataValidations') < xml.indexOf('<pageMargins'));
+  assert.match((await parts.text('xl/worksheets/sheet2.xml'))!, /<f>Register!B7<\/f>/);
+  assert.match((await parts.text('xl/workbook.xml'))!, /Register!\$A\$1:\$C\$9<\/definedName>/);
 });
 
 test('bytes that are not a workbook are refused in words', async () => {

@@ -292,6 +292,159 @@ export class WorkbookPatch {
     await this.recalcOnOpen();
   }
 
+  /** A cell's style index (`s`), or null when it has none or is not written. */
+  async cellStyle(sheet: string, row: number, col: number): Promise<string | null> {
+    const { xml } = await this.sheetXml(sheet);
+    const data = /<(?:\w+:)?sheetData\b[^>]*?(?:\/>|>([\s\S]*?)<\/(?:\w+:)?sheetData>)/.exec(xml)?.[1] ?? '';
+    const r = parseRows(data).find((x) => x.r === row);
+    return styleOf(r ? parseCells(r.body).find((c) => c.col === col)?.xml : undefined);
+  }
+
+  /** The cell a value is written to: the first cell of the merged area holding (row, col), else that cell. */
+  async mergedOrigin(sheet: string, row: number, col: number): Promise<{ row: number; col: number }> {
+    const { xml } = await this.sheetXml(sheet);
+    for (const m of xml.matchAll(/<(?:\w+:)?mergeCell\b[^>]*\bref="([^"]+)"/g)) {
+      const [a, b] = m[1]!.split(':');
+      if (!a || !b) continue;
+      const s = splitRef(a);
+      const e = splitRef(b);
+      if (row >= s.row && row <= e.row && col >= s.col && col <= e.col) return s;
+    }
+    return { row, col };
+  }
+
+  /**
+   * Inserts `count` blank rows before row `at`, as Excel's Insert does: everything from `at` down moves,
+   * with the references to it in formulas, names, merged cells, checks and links. The new rows take the
+   * cell formatting of row `styleFrom`. A sheet with Excel tables on it is refused (their ranges are not moved here).
+   */
+  async insertRows(sheet: string, at: number, count: number, styleFrom: number): Promise<void> {
+    if (count < 1) return;
+    const { entry, xml } = await this.sheetXml(sheet);
+    if (/<(?:\w+:)?tablePart\b/.test(xml)) throw new XlsxPatchError(`“${sheet}” has an Excel table on it, so rows cannot be added without Excel. Add ${count} blank rows to the table in Excel, save it, and export again.`);
+    const shiftRow = (r: number) => (r >= at ? r + count : r);
+    const shiftRef = (ref: string) => ref.replace(/(\$?[A-Z]{1,3}\$?)(\d+)/g, (_m, c: string, r: string) => `${c}${shiftRow(Number(r))}`);
+    const shiftList = (refs: string) => refs.split(/\s+/).map(shiftRef).join(' ');
+    const own = (prefix: string | undefined) => {
+      if (!prefix) return false;
+      const name = prefix.slice(0, -1);
+      return (name.startsWith("'") ? name.slice(1, -1).replace(/''/g, "'") : name).toLowerCase() === sheet.toLowerCase();
+    };
+    const formula = (text: string, here: boolean) => shiftFormula(text, (prefix) => (prefix ? own(prefix) : here), shiftRow);
+    const formulasIn = (src: string, here: boolean) =>
+      src.replace(/(<(?:\w+:)?f\b)([^>]*?)(\/>|>([\s\S]*?)<\/(?:\w+:)?f>)/g, (whole, open: string, attrs: string, _rest: string, text: string | undefined) => {
+        const a = here ? attrs.replace(/\bref="([^"]+)"/, (_m, r: string) => `ref="${shiftRef(r)}"`) : attrs;
+        if (text === undefined) return `${open}${a}/>`;
+        return `${open}${a}>${formula(text, here)}</${whole.match(/<\/((?:\w+:)?f)>$/)![1]}>`;
+      });
+    const template = new Map<number, string>();
+    let out = rewriteSheetData(formulasIn(xml, true), (rows, p) => {
+      const source = rows.find((r) => r.r === styleFrom);
+      if (source) for (const c of parseCells(source.body)) {
+        const s = styleOf(c.xml);
+        if (s) template.set(c.col, s);
+      }
+      const moved = rows.map((r) => {
+        if (r.r < at) return r;
+        const nr = r.r + count;
+        const body = r.body.replace(/(<(?:\w+:)?c\b[^>]*?\br=")([A-Z]{1,3})(\d+)"/g, (_m, pre: string, c: string) => `${pre}${c}${nr}"`);
+        return { ...r, r: nr, open: setAttr(r.open, 'r', String(nr)), body };
+      });
+      const fresh = Array.from({ length: count }, (_, i) => {
+        const r = at + i;
+        const body = [...template].sort((a, b) => a[0] - b[0]).map(([c, s]) => `<${p}c r="${colLetters(c)}${r}" s="${esc(s)}"/>`).join('');
+        return { r, open: `<${p}row r="${r}">`, body, empty: false };
+      });
+      return [...moved.filter((r) => r.r < at), ...fresh, ...moved.filter((r) => r.r >= at)];
+    });
+    out = out
+      .replace(/(<(?:\w+:)?mergeCell\b[^>]*\bref=")([^"]+)"/g, (_m, pre: string, ref: string) => `${pre}${shiftRef(ref)}"`)
+      .replace(/(<(?:\w+:)?(?:dataValidation|conditionalFormatting|selection)\b[^>]*\bsqref=")([^"]+)"/g, (_m, pre: string, ref: string) => `${pre}${shiftList(ref)}"`)
+      .replace(/(<(?:\w+:)?(?:hyperlink|autoFilter)\b[^>]*\bref=")([^"]+)"/g, (_m, pre: string, ref: string) => `${pre}${shiftRef(ref)}"`)
+      .replace(/(<(?:\w+:)?formula1?\b[^>]*>|<(?:\w+:)?formula2\b[^>]*>)([^<]*)/g, (_m, open: string, text: string) => `${open}${formula(text, true)}`);
+    this.changed.set(entry.part, out);
+    // Other sheets' formulas that point at this sheet, and the workbook's names.
+    for (const other of this.sheets) {
+      if (other === entry || !other.part) continue;
+      const src = await this.text(other.part);
+      if (src === null || !src.includes('!')) continue;
+      const next = formulasIn(src, false);
+      if (next !== src) this.changed.set(other.part, next);
+    }
+    const workbook = (await this.text('xl/workbook.xml'))!;
+    this.changed.set('xl/workbook.xml', workbook.replace(/(<(?:\w+:)?definedName\b[^>]*>)([^<]*)/g, (_m, open: string, text: string) => `${open}${formula(text, false)}`));
+    await this.recalcOnOpen();
+  }
+
+  /** Hides a column (1-based), keeping the widths and formats the sheet gives its columns. */
+  async hideColumn(sheet: string, col: number): Promise<void> {
+    const { entry, xml } = await this.sheetXml(sheet);
+    const p = /<(\w+:)?worksheet\b/.exec(xml)?.[1] ?? '';
+    const cols = /<(?:\w+:)?cols>([\s\S]*?)<\/(?:\w+:)?cols>/.exec(xml);
+    const items = cols ? [...cols[1]!.matchAll(/<(?:\w+:)?col\b[^>]*\/>/g)].map((m) => m[0]) : [];
+    const next: string[] = [];
+    let done = false;
+    for (const tag of items) {
+      const a = attrsOf(tag);
+      const min = Number(a.min);
+      const max = Number(a.max);
+      if (col < min || col > max) {
+        next.push(tag);
+        continue;
+      }
+      // The run of columns this one is in is split around it.
+      if (min < col) next.push(setAttr(tag, 'max', String(col - 1)));
+      next.push(setAttr(setAttr(setAttr(tag, 'min', String(col)), 'max', String(col)), 'hidden', '1'));
+      if (col < max) next.push(setAttr(tag, 'min', String(col + 1)));
+      done = true;
+    }
+    if (!done) next.push(`<${p}col min="${col}" max="${col}" width="9.140625" hidden="1" customWidth="1"/>`);
+    next.sort((x, y) => Number(attrsOf(x).min) - Number(attrsOf(y).min));
+    const block = `<${p}cols>${next.join('')}</${p}cols>`;
+    this.changed.set(entry.part, cols ? xml.replace(cols[0], block) : xml.replace(/<(?:\w+:)?sheetData\b/, (m) => `${block}${m}`));
+  }
+
+  /** Whether a data check already covers the cell. */
+  async hasValidation(sheet: string, row: number, col: number): Promise<boolean> {
+    const { xml } = await this.sheetXml(sheet);
+    for (const m of xml.matchAll(/<(?:\w+:)?dataValidation\b[^>]*\bsqref="([^"]+)"/g)) {
+      for (const range of m[1]!.split(/\s+/)) {
+        const [a, b = a] = range.split(':');
+        const s = splitRef(a!);
+        const e = splitRef(b!);
+        if (row >= s.row && row <= e.row && col >= s.col && col <= e.col) return true;
+      }
+    }
+    return false;
+  }
+
+  /** Adds a dropdown (a list), date or number check on a block of one column. */
+  async addValidation(sheet: string, col: number, firstRow: number, lastRow: number, type: 'list' | 'date' | 'number', formula?: string): Promise<void> {
+    const { entry, xml } = await this.sheetXml(sheet);
+    const p = /<(\w+:)?worksheet\b/.exec(xml)?.[1] ?? '';
+    const sqref = `${colLetters(col)}${firstRow}:${colLetters(col)}${lastRow}`;
+    const rule =
+      type === 'list'
+        ? `<${p}dataValidation type="list" allowBlank="1" showErrorMessage="1" sqref="${sqref}"><${p}formula1>${esc((formula ?? '').replace(/^=/, ''))}</${p}formula1></${p}dataValidation>`
+        : type === 'date'
+          ? `<${p}dataValidation type="date" operator="greaterThan" allowBlank="1" showErrorMessage="1" sqref="${sqref}"><${p}formula1>1</${p}formula1></${p}dataValidation>`
+          : `<${p}dataValidation type="decimal" allowBlank="1" showErrorMessage="1" sqref="${sqref}"><${p}formula1>-1E+300</${p}formula1><${p}formula2>1E+300</${p}formula2></${p}dataValidation>`;
+    const existing = /<(?:\w+:)?dataValidations\b([^>]*)>([\s\S]*?)<\/(?:\w+:)?dataValidations>/.exec(xml);
+    if (existing) {
+      const n = (existing[2]!.match(/<(?:\w+:)?dataValidation\b/g) ?? []).length + 1;
+      const open = setAttr(`<${p}dataValidations${existing[1]}>`, 'count', String(n));
+      this.changed.set(entry.part, xml.replace(existing[0], `${open}${existing[2]}${rule}</${p}dataValidations>`));
+      return;
+    }
+    // In the place the format gives it: after these elements, before the rest.
+    const before = ['hyperlinks', 'printOptions', 'pageMargins', 'pageSetup', 'headerFooter', 'rowBreaks', 'colBreaks', 'customProperties', 'cellWatches', 'ignoredErrors', 'smartTags', 'drawing', 'legacyDrawing', 'legacyDrawingHF', 'picture', 'oleObjects', 'controls', 'webPublishItems', 'tableParts', 'extLst'];
+    const block = `<${p}dataValidations count="1">${rule}</${p}dataValidations>`;
+    const at = before.map((t) => xml.search(new RegExp(`<(?:\\w+:)?${t}\\b`))).filter((i) => i >= 0).sort((a, b) => a - b)[0];
+    const close = xml.search(/<\/(?:\w+:)?worksheet>/);
+    const i = at ?? close;
+    this.changed.set(entry.part, xml.slice(0, i) + block + xml.slice(i));
+  }
+
   /**
    * Replaces every cell of a sheet with the table (row 1 first), keeping the formatting of cells that
    * are written again; adds the sheet when the workbook has none of that name. `state` hides it.
@@ -403,6 +556,28 @@ export class WorkbookPatch {
     }
     return writeZip(files);
   }
+}
+
+/**
+ * A formula with its row numbers moved: each cell or range reference that `applies` (given its sheet
+ * prefix, `Sheet1!` or `'My sheet'!`, or undefined for none) gets `shift` on its rows. Text in quotes
+ * is left alone. Formulas are stored without the leading `=`.
+ */
+export function shiftFormula(text: string, applies: (prefix: string | undefined) => boolean, shift: (row: number) => number): string {
+  const REF = /((?:'(?:[^']|'')+'|[A-Za-z_][\w.]*)!)?(\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?)(?![\w(!])/g;
+  return text
+    .split(/("(?:[^"]|"")*")/)
+    .map((part, i) => {
+      if (i % 2) return part;
+      return part.replace(REF, (whole, prefix: string | undefined, ref: string, offset: number, all: string) => {
+        // Part of a longer name (`LOG10`, `Total_A1`) is not a reference.
+        const before = all[offset - 1];
+        if (before && /[\w.$]/.test(before)) return whole;
+        if (!applies(prefix)) return whole;
+        return `${prefix ?? ''}${ref.replace(/(\$?[A-Z]{1,3}\$?)(\d+)/g, (_m, c: string, r: string) => `${c}${shift(Number(r))}`)}`;
+      });
+    })
+    .join('');
 }
 
 /** Calls `edit` with the rows of the sheet's sheetData and the namespace prefix, and puts what it returns back. */

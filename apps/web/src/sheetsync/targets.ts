@@ -1,8 +1,10 @@
-import { desktop, type DesktopExcel } from '../desktop/host';
+import { msg } from '@nb/i18n';
+import { desktop, type DesktopExcel, type ExcelLiveOptions } from '../desktop/host';
 import type { TableCell } from './table';
 import { buildWorkbook, uniqueNames, type SheetSpec } from './xlsx';
+import { WorkbookPatch } from './xlsxPatch';
 
-/** `excel-local`: a workbook on this computer, through the Windows desktop app (the only kind there is). */
+/** `excel-local`: a workbook on this computer, through the desktop app (the only kind there is). */
 export type SheetProvider = 'excel-local';
 
 /** Where a document's markups are kept in sync. Saved per document so it carries on after a reload. */
@@ -38,7 +40,7 @@ export interface SyncTarget {
 }
 
 /**
- * A workbook on this computer, written by the Windows desktop app: the file is replaced while it is
+ * A workbook on this computer, written by the desktop app: the file is replaced while it is
  * closed, and the cells are written into it through Excel while it is open.
  */
 export class LocalExcelTarget implements SyncTarget {
@@ -54,10 +56,7 @@ export class LocalExcelTarget implements SyncTarget {
 
   async push(table: readonly (readonly TableCell[])[], extras: readonly SheetSpec[] = []): Promise<void> {
     try {
-      const names = uniqueNames([this.sheet, ...extras.map((e) => e.name)]);
-      const xlsx = buildWorkbook([{ name: this.sheet, table }, ...extras]);
-      const copy = (t: readonly (readonly TableCell[])[]) => t.map((row) => [...row]);
-      await this.excel.write(this.id, xlsx, copy(table), extras.length ? extras.map((e, i) => ({ name: names[i + 1]!, table: copy(e.table) })) : undefined);
+      await writeLocal(this.excel, this.id, [{ name: this.sheet, table }, ...extras]);
     } catch (err) {
       // The desktop app forgot this workbook (its settings were reset): only choosing it again helps.
       if (err instanceof Error && /no longer linked/i.test(err.message)) throw new SyncStoppedError(err.message);
@@ -75,12 +74,33 @@ export class LocalExcelTarget implements SyncTarget {
   }
 }
 
-/** Sync to Excel on this computer: only the Windows desktop app has it. */
+/**
+ * Writes the sheets (the first is the main one) to the workbook through the desktop app. Where the
+ * app answers `merge` (a closed workbook with sheets of the person's own, and no Excel to write it),
+ * the sheets are merged into the file as it is on disk, keeping everything else in it, and that is written.
+ */
+export async function writeLocal(excel: DesktopExcel, id: string, sheets: readonly SheetSpec[], live?: ExcelLiveOptions): Promise<'file' | 'live' | 'changed'> {
+  const names = uniqueNames(sheets.map((s) => s.name));
+  const copy = (t: readonly (readonly TableCell[])[]) => t.map((row) => [...row]);
+  const table = copy(sheets[0]!.table);
+  const extra = sheets.slice(1).map((s, i) => ({ name: names[i + 1]!, table: copy(s.table) }));
+  const answer = await excel.write(id, buildWorkbook(sheets), table, extra.length ? extra : undefined, live);
+  if (answer !== 'merge') return answer;
+  const read = excel.read ? await excel.read(id) : null;
+  if (read?.kind !== 'file') throw new Error(msg('The workbook could not be read, so your own sheets in it could not be kept. Try again.'));
+  const patch = await WorkbookPatch.open(read.bytes);
+  for (const [i, s] of sheets.entries()) await patch.replaceSheet(names[i]!, s.table, s.state);
+  const again = await excel.write(id, patch.bytes(), table, extra.length ? extra : undefined, { ...live, merged: true });
+  if (again === 'merge') throw new Error(msg('The workbook changed while it was being updated. It is tried again shortly.'));
+  return again;
+}
+
+/** Sync to Excel on this computer: the desktop app has it. */
 export const localExcel = (): DesktopExcel | null => desktop()?.excel ?? null;
 
 /** The target a saved link points at. */
 export function targetFor(link: SyncLink): SyncTarget {
   const excel = localExcel();
-  if (!excel) throw new SyncStoppedError('This workbook is on a Windows computer: open this document in the redcolumn desktop app there to keep syncing it.');
+  if (!excel) throw new SyncStoppedError('This workbook is on a computer with the redcolumn desktop app: open this document there to keep syncing it.');
   return new LocalExcelTarget(link.id, excel);
 }
