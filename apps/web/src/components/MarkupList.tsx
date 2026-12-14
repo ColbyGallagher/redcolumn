@@ -918,7 +918,10 @@ export const MarkupList = memo(function MarkupList(props: Props) {
         )}
       </div>
       {markups.length === 0 ? (
-        <p className="empty">{msg('Markups and measurements you draw appear here.')}</p>
+        <div className="empty">
+          <p>{msg('Markups and measurements you draw appear here.')}</p>
+          <p className="empty-hint">{msg('Pick a markup or measurement tool, then draw on the page.')}</p>
+        </div>
       ) : (
         <div className="markups-scroll" ref={scroller} onScroll={windowed ? () => track.current() : undefined}>
           <table className={wrap ? 'wrapped' : undefined} style={{ width: visible.reduce((s, c) => s + c.width, 0), ...(rowH && !wrap ? { '--list-row-h': `${rowH}px` } : {}) }}>
