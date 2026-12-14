@@ -51,7 +51,7 @@ interface FdfAnnot {
 }
 
 /** The FDF's parsed annotations: each dictionary as plain values, with replies pointing at their parents by reference. */
-async function parseFdf(bytes: Uint8Array): Promise<{ ctx: PDFContext; fileName: string; annots: FdfAnnot[]; images: Map<number, string> }> {
+async function parseFdf(bytes: Uint8Array): Promise<{ ctx: PDFContext; fileName: string; annots: FdfAnnot[]; images: Map<number, string>; spaces: Map<number, PdfDictValue[]> }> {
   if (String.fromCharCode(...bytes.subarray(0, 5)) !== '%FDF-') throw new Error('This is not an FDF file (it does not start with %FDF).');
   // The parser reads PDF syntax; FDF differs only in its header and in having no cross-reference table.
   const patched = bytes.slice();
@@ -86,8 +86,24 @@ async function parseFdf(bytes: Uint8Array): Promise<{ ctx: PDFContext; fileName:
     const parent = to ? byName.get(to) : undefined;
     if (to !== null) a.raw = { ...a.raw, IRT: parent ? new PdfRefNum(parent) : null };
   }
-  return { ctx, fileName, annots, images };
+  // Bluebeam Spaces are not annotations: this app writes each page's /BSISpaces under /NBSpaces.
+  const spaces = new Map<number, PdfDictValue[]>();
+  for (const e of ctx.lookupMaybe(fdf.get(PDFName.of(SPACES_KEY)), PDFArray)?.asArray() ?? []) {
+    const entry = dict(toPdfValue(ctx, e));
+    const page = num(entry?.Page);
+    if (!entry || page === null || page < 0) continue;
+    const list = spaces.get(page) ?? [];
+    for (const s of arr(entry.Spaces)) {
+      const d = dict(s);
+      if (d) list.push(d);
+    }
+    spaces.set(page, list);
+  }
+  return { ctx, fileName, annots, images, spaces };
 }
+
+/** The FDF key holding the pages' Bluebeam Spaces: [<</Page n /Spaces [...the page's /BSISpaces]>> ...]. */
+const SPACES_KEY = 'NBSpaces';
 
 function fdfFileName(ctx: PDFContext, fdf: PDFDict): string {
   const f = ctx.lookup(fdf.get(PDFName.of('F')));
@@ -176,14 +192,14 @@ function base64(bytes: Uint8Array): string {
  * states attached.
  */
 export async function markupsFromFdf(bytes: Uint8Array | ArrayBuffer, matrixFor: (pageIndex: number) => Matrix | null, options: FdfOptions = {}): Promise<FdfImport> {
-  const { ctx, fileName, annots, images } = await parseFdf(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
-  const pageCount = annots.reduce((n, a) => Math.max(n, a.page + 1), 0);
+  const { ctx, fileName, annots, images, spaces } = await parseFdf(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
+  const pageCount = Math.max(annots.reduce((n, a) => Math.max(n, a.page + 1), 0), ...[...spaces.keys()].map((p) => p + 1));
   const pages: PdfPageExtras[] = [];
   const lists: FdfAnnot[][] = [];
   for (let i = 0; i < pageCount; i++) {
     const list = annots.filter((a) => a.page === i);
     lists.push(list);
-    pages.push({ matrix: (matrixFor(i) ?? [1, 0, 0, 1, 0, 0]) as PageMatrix, width: 0, height: 0, annots: list.map((a) => a.raw), objectNumbers: list.map((a) => a.ref), viewports: [], spaces: [] });
+    pages.push({ matrix: (matrixFor(i) ?? [1, 0, 0, 1, 0, 0]) as PageMatrix, width: 0, height: 0, annots: list.map((a) => a.raw), objectNumbers: list.map((a) => a.ref), viewports: [], spaces: spaces.get(i) ?? [] });
   }
   const extras: PdfExtras = { pages, ocgNames: new Map(), columns: [], images, appearances: await drawnPictures(ctx, lists, options).catch(() => new Map<string, string>()) };
 
@@ -192,7 +208,8 @@ export async function markupsFromFdf(bytes: Uint8Array | ArrayBuffer, matrixFor:
   lists.forEach((list, pageIndex) => {
     const matrix = matrixFor(pageIndex);
     if (!matrix) {
-      if (list.length) skipped.push(`page ${pageIndex + 1}: the document has no such page (${list.length} annotation${list.length === 1 ? '' : 's'})`);
+      const n = list.length + (spaces.get(pageIndex)?.length ?? 0);
+      if (n) skipped.push(`page ${pageIndex + 1}: the document has no such page (${n} annotation${n === 1 ? '' : 's'} or Spaces)`);
       return;
     }
     const toPage = userToPage(matrix as PageMatrix) as (x: number, y: number) => [number, number];
@@ -234,7 +251,10 @@ export async function fdfFromPdf(pdf: Uint8Array | ArrayBuffer, fileName = ''): 
   const doc = await PDFDocument.load(pdf, { updateMetadata: false, ignoreEncryption: true });
   const ctx = doc.context;
   const annots: PDFRef[] = [];
+  const spaces: PDFObject[] = [];
   doc.getPages().forEach((page, pageIndex) => {
+    const pageSpaces = page.node.lookupMaybe(PDFName.of('BSISpaces'), PDFArray);
+    if (pageSpaces?.size()) spaces.push(ctx.obj({ Page: pageIndex, Spaces: pageSpaces }));
     for (const entry of page.node.Annots()?.asArray() ?? []) {
       const a = ctx.lookupMaybe(entry, PDFDict);
       if (!(entry instanceof PDFRef) || !a) continue;
@@ -279,11 +299,12 @@ export async function fdfFromPdf(pdf: Uint8Array | ArrayBuffer, fileName = ''): 
     else if (obj instanceof PDFStream) visit(obj.dict);
   };
   for (const ref of annots) visit(ref);
+  for (const s of spaces) visit(s);
 
   const root = PDFRef.of(Math.max(0, ...reach.keys()) + 1);
   const catalog = ctx.obj({
     Version: PDFName.of('1.5'),
-    FDF: { ...(fileName ? { F: PDFString.of(fileName) } : {}), Annots: annots },
+    FDF: { ...(fileName ? { F: PDFString.of(fileName) } : {}), Annots: annots, ...(spaces.length ? { [SPACES_KEY]: spaces } : {}) },
   });
   const chunks: Uint8Array[] = [encoder.encode('%FDF-1.2\n%âãÏÓ\n')];
   const write = (ref: PDFRef, obj: PDFObject) => {

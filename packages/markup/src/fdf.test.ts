@@ -89,3 +89,20 @@ test('a file that is not an FDF is refused', async () => {
   await assert.rejects(() => markupsFromFdf(new TextEncoder().encode('%PDF-1.7\n'), () => null), /not an FDF/);
   await assert.rejects(() => markupsFromFdf(new TextEncoder().encode('%FDF-1.2\n1 0 obj<<>>endobj\ntrailer\n<</Root 1 0 R>>\n'), () => null), /no \/FDF/);
 });
+
+test('Bluebeam Spaces go to FDF with the markups and come back on their page', async () => {
+  const markups = [
+    mk({ id: 's1', type: 'space', pageIndex: 1, subject: 'Room 101', points: [[10, 10], [110, 10], [110, 60], [10, 60]], comment: 'East wing' }),
+    mk({ id: 'l1', type: 'line', points: [[20, 200], [180, 240]] }),
+  ];
+  const { pdf, matrices } = await saved(markups);
+  const back = await markupsFromFdf(await fdfFromPdf(pdf, 'plan.pdf'), (i) => matrices[i] ?? null);
+  assert.deepEqual(back.skipped, []);
+  const space = back.markups.find((m) => m.type === 'space');
+  assert.ok(space, 'the Space is read from the FDF');
+  assert.equal(space.pageIndex, 1);
+  assert.equal(space.subject, 'Room 101');
+  assert.equal(space.comment, 'East wing');
+  assert.deepEqual(space.points.map(([x, y]) => [Math.round(x), Math.round(y)]), markups[0]!.points);
+  assert.deepEqual(back.markups.map((m) => m.type).sort(), ['line', 'space']);
+});

@@ -51,7 +51,7 @@ test('a hatch with nothing this app can draw is listed and not kept', async () =
   assert.ok(dropped.some((d) => d.item === '1. Empty' && d.reason === 'the hatch has no elements this app can draw'));
 });
 
-test('profile columns with no key, and display-order entries with no stored column, are listed', () => {
+test('profile columns with no key are listed; display-order entries with no stored column are kept unstored', () => {
   const xml = `<RevuProfile Name="P"><Record Key="MarkupList">
     <Columns><Column Key="Subject"><Width>120</Width></Column><Column><Width>40</Width></Column></Columns>
     <DisplayOrder><Column Key="Subject" /><Column Key="Ghost" /></DisplayOrder>
@@ -60,13 +60,15 @@ test('profile columns with no key, and display-order entries with no stored colu
   const dropped: Dropped[] = [];
   const profile = parseBpx(xml, 'Fallback', dropped);
   assert.deepEqual(
-    profile.columns.map((c) => c.key),
-    ['Subject'],
+    profile.columns.map((c) => [c.key, c.stored ?? true]),
+    [
+      ['Subject', true],
+      ['Ghost', false],
+    ],
   );
   assert.deepEqual(profile.customColumns.map((c) => c.name), ['Qty']);
   assert.deepEqual(dropped, [
     { item: 'Column 2', reason: 'the column has no key' },
-    { item: 'Column Ghost', reason: 'listed in the display order but not stored' },
     { item: 'Custom column 2', reason: 'the custom column has no name' },
   ]);
 });
