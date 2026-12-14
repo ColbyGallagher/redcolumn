@@ -1,19 +1,19 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { COMBINE_TYPES, OPEN_TYPES, installQuickActions, quickActionCommand, quickActionInfoPlist, quickActions, quickActionWorkflow, quickActionsApp } from './finder-actions.ts';
 import { staplerArguments } from './pdf-args.ts';
+import { escapeRegExp, makeTempDir } from './safe.ts';
 
 const english = (s: string) => s;
 const APP = "/Applications/My Apps/redcolumn's.app";
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'rc-finder-'));
+const tmp = () => makeTempDir('rc-finder-');
 
 /** A plist value read back without a plist library: the <string> after a <key>. */
 function stringAfter(plist: string, key: string): string | null {
-  const m = new RegExp(`<key>${key}</key>\\s*<string>([\\s\\S]*?)</string>`).exec(plist);
+  const m = new RegExp(`<key>${escapeRegExp(key)}</key>\\s*<string>([\\s\\S]*?)</string>`).exec(plist);
   return m ? m[1]!.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&') : null;
 }
 
@@ -34,7 +34,7 @@ test('three actions: Combine and Convert for PDFs, pictures and drawings, Open f
 
 test('the drawing types the actions name are declared by the app', () => {
   const yml = fs.readFileSync(new URL('../electron-builder.yml', import.meta.url), 'utf8');
-  for (const type of ['com.autodesk.dwg', 'com.autodesk.dxf']) assert.match(yml, new RegExp(`UTTypeIdentifier: ${type.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`));
+  for (const type of ['com.autodesk.dwg', 'com.autodesk.dxf']) assert.match(yml, new RegExp(`UTTypeIdentifier: ${escapeRegExp(type)}\\b`));
 });
 
 test('the Info.plist is a Finder service with the label and the file types', () => {
@@ -59,7 +59,7 @@ test('the workflow runs one shell action in /bin/sh with the files as arguments,
   assert.equal(stringAfter(wf, 'serviceInputTypeIdentifier'), 'com.apple.Automator.fileSystemObject');
   assert.equal(stringAfter(wf, 'COMMAND_STRING'), quickActionCommand('combine', APP));
   // Well-formed enough for a parser: every tag that opens closes.
-  for (const tag of ['dict', 'array', 'plist']) assert.equal(wf.split(new RegExp(`<${tag}[ >]`)).length, wf.split(`</${tag}>`).length, tag);
+  for (const tag of ['dict', 'array', 'plist']) assert.equal(wf.split(new RegExp(`<${escapeRegExp(tag)}[ >]`)).length, wf.split(`</${tag}>`).length, tag);
   if (process.platform === 'darwin') {
     const dir = tmp();
     fs.writeFileSync(path.join(dir, 'document.wflow'), wf);
@@ -97,7 +97,7 @@ test('Combine and Convert start the app with the flags the Explorer commands use
 });
 
 test('a deleted app, or no files, does nothing', () => {
-  assert.deepEqual(run('combine', '/nonexistent/redcolumn.app', ['/tmp/a.pdf']), { status: 0, args: [] });
+  assert.deepEqual(run('combine', '/nonexistent/redcolumn.app', ['/files/a.pdf']), { status: 0, args: [] });
   const root = tmp();
   assert.deepEqual(run('open', root, []), { status: 0, args: [] });
   fs.rmSync(root, { recursive: true });

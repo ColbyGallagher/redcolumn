@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { startMockClaude } from '../../../web/src/chat/providers/claude/mockClaude.ts';
 import { startMockOpenAI } from '../../../web/src/chat/providers/openai/mockOpenAI.ts';
 import { chatBase, chatRequest } from './hosts.ts';
 import { KeyBroker } from './keys.ts';
+import { makeTempDir } from '../safe.ts';
 
 const KEY = 'sk-ant-test-key';
 // A stand-in for safeStorage: reversible, and not the plain text.
@@ -14,7 +14,7 @@ const encrypt = (text: string) => Buffer.from(text, 'utf8').reverse();
 const decrypt = (data: Buffer) => Buffer.from(data).reverse().toString('utf8');
 
 async function tempFile() {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'chat-keys-'));
+  const dir = makeTempDir('chat-keys-');
   return { file: path.join(dir, 'chat-keys.json'), done: () => fs.rm(dir, { recursive: true, force: true }) };
 }
 

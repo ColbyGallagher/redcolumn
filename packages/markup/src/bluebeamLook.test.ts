@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decodePDFRawStream, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFString, type PDFContext } from 'pdf-lib';
+import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFString, type PDFContext } from 'pdf-lib';
 import { exportWithAnnotations } from './export.ts';
 import { importAnnotations, type ImportableAnnotation } from './import.ts';
 import { readPdfExtras } from './pdfExtras.ts';
@@ -8,6 +8,7 @@ import { countMarkerOutline, ellipticalArcPoints, markupShape } from './geometry
 import { drawMarkup, lineGap, textBoxLines } from './render.ts';
 import { bulgeToCubic, curveHandles, mapGeometry, type Markup, type Point } from './model.ts';
 import { assertValidPdf } from '../test/qpdf.ts';
+import { decodePdfStream } from './inflateBounded.ts';
 
 // How markups from Bluebeam look here: custom count symbols, translucent shapes and stamps, and
 // text boxes of mixed sizes and fonts. Every fixture is made up and built here.
@@ -41,7 +42,7 @@ async function annotations(bytes: Uint8Array) {
 const numbersOf = (d: PDFDict, k: string) => (d.lookup(key(k)) as unknown as { asArray(): PDFNumber[] }).asArray().map((n) => n.asNumber());
 const apText = (a: { doc: PDFDocument; d: PDFDict }) => {
   const n = a.d.lookup(key('AP'), PDFDict).lookup(key('N')) as PDFRawStream;
-  return new TextDecoder('latin1').decode(decodePDFRawStream(n).decode());
+  return new TextDecoder('latin1').decode(decodePdfStream(n));
 };
 
 /** Opens a file as the app does: the renderer's list of annotations, the raw dictionaries and the appearance pictures. */

@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFString, decodePDFRawStream } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFString } from 'pdf-lib';
 import { exportWithAnnotations } from './export.ts';
 import { hitTest } from './geometry.ts';
 import { importAnnotations, type ImportableAnnotation } from './import.ts';
 import { DEFAULT_STYLES, markupBounds, type Markup } from './model.ts';
 import { handlePositions } from './render.ts';
+import { decodePdfStream } from './inflateBounded.ts';
 
 const base = (m: Partial<Markup> & Pick<Markup, 'id' | 'type' | 'points'>): Markup => ({ pageIndex: 0, style: { ...DEFAULT_STYLES[m.type] }, status: 'none', author: 'T', createdAt: 1, modifiedAt: 1, ...m });
 
@@ -28,7 +29,7 @@ test('a file attachment is embedded once and comes back with its bytes', async (
   assert.equal(annot.get(PDFName.of('Subtype'))?.toString(), '/FileAttachment');
   const fs = annot.lookup(PDFName.of('FS'), PDFDict);
   const file = fs.lookup(PDFName.of('EF'), PDFDict).lookup(PDFName.of('F')) as PDFRawStream;
-  const body = Buffer.from(decodePDFRawStream(file).decode()).toString();
+  const body = Buffer.from(decodePdfStream(file)).toString();
   assert.equal(body, 'hello attachment');
   const appData = annot.lookup(PDFName.of('NBData'), PDFString, PDFHexString).decodeText();
   assert.ok(!appData.includes(data), 'the bytes are not duplicated in the markup data');

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { checkHotFolderTiming, freeName, HotFolder, hotFolderAction, IMPORTED, NOT_IMPORTED, settledFiles } from './hot-folder.ts';
+import { makeTempDir } from './safe.ts';
 
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'rc-hot-'));
+const tmp = () => makeTempDir('rc-hot-');
 
 test('what happens to each kind of file', () => {
   for (const name of ['plan.pdf', 'scan.TIF', 'site.dwg', 'site.dxf', 'model.ifc']) assert.equal(hotFolderAction(name), 'open', name);

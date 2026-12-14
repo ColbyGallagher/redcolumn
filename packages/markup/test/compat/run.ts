@@ -12,8 +12,7 @@
 // A fixture counts only for what it contains. Anything the run cannot check is shown as Not run,
 // never as a pass.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFString } from 'pdf-lib';
@@ -32,6 +31,7 @@ import { DEFAULT_STATUSES } from '../../src/columns.ts';
 import { markupsFromXfdf, markupsToXfdf } from '../../src/xfdf.ts';
 import type { Markup, MarkupStyle, MarkupType } from '../../src/model.ts';
 import type { Dropped } from '../../src/diagnostics.ts';
+import { makeTempDir } from '../../../../scripts/lib/safe-node.mjs';
 import { DEFAULT_SCALE } from '../../../measure/src/index.ts';
 import { renderMatrix, type Cell, type FixtureRecord, type Results, type Table } from './matrix.ts';
 import { buildSyntheticFixtures } from './synthetic.ts';
@@ -43,7 +43,7 @@ const COMPAT_DIR = resolve(process.env.REDCOLUMN_COMPAT_DIR ?? join(REPO, 'refer
 const SETTINGS_DIR = process.env.REVU_SETTINGS_DIR ? resolve(process.env.REVU_SETTINGS_DIR) : null;
 const PYTHON = process.env.REDCOLUMN_PYTHON ?? 'python';
 // A fresh private folder (mkdtemp) for the synthetic fixtures, never a fixed name other users could pre-create.
-const SYNTHETIC_DIR = mkdtempSync(join(tmpdir(), 'redcolumn-compat-synthetic-'));
+const SYNTHETIC_DIR = makeTempDir('redcolumn-compat-synthetic-');
 const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0];
 
 // ---- Features ----------------------------------------------------------------------------------
@@ -374,7 +374,7 @@ async function pdfRun(file: string, bytes: Uint8Array): Promise<PdfRun> {
   const cached = pdfRuns.get(file);
   if (cached) return cached;
   const p = await pipeline(bytes);
-  const dir = mkdtempSync(join(tmpdir(), 'redcolumn-compat-'));
+  const dir = makeTempDir('redcolumn-compat-');
   const rt = join(dir, 'roundtrip.pdf');
   const ed = join(dir, 'edited.pdf');
   writeFileSync(rt, p.roundtrip);
@@ -756,8 +756,8 @@ async function main() {
     }
   }
 
-  // Without the reference folder, a fresh private temp folder (mkdtemp), never a fixed name another user could pre-create.
-  const outDir = existsSync(COMPAT_DIR) ? COMPAT_DIR : mkdtempSync(join(tmpdir(), 'redcolumn-compat-results-'));
+  const outDir = existsSync(COMPAT_DIR) ? COMPAT_DIR : makeTempDir('redcolumn-compat-');
+  mkdirSync(outDir, { recursive: true });
   writeFileSync(join(outDir, 'compat-results.json'), JSON.stringify(results, null, 1) + '\n');
   const docPath = join(REPO, 'docs', 'compatibility.md');
   writeFileSync(docPath, renderMatrix(results) + '\n');

@@ -101,6 +101,7 @@ export function lzwDecode(data: Uint8Array, size: number): Uint8Array {
 
 /** zlib Deflate (compression 8 and 32946), by the platform's DecompressionStream. */
 export async function inflate(data: Uint8Array, size: number): Promise<Uint8Array> {
+  // unsafe-ok: bounded here: reads at most `size` bytes (the strip's size from its header) into a fixed buffer, then cancels
   const stream = new DecompressionStream('deflate');
   const writer = stream.writable.getWriter();
   writer.write(data as Uint8Array<ArrayBuffer>).catch(() => {});

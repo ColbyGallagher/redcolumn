@@ -271,7 +271,7 @@ test('deleting asks first and does nothing when denied', async () => {
   const door = drawing.store.get('door')!;
   assert.equal(listed.length, 1);
   assert.ok(listed[0]!.startsWith(door.seq !== undefined ? `#${door.seq} · ` : 'door · '), listed[0]);
-  assert.match(listed[0]!, new RegExp(`on page ${door.pageIndex + 1}`));
+  assert.ok(listed[0]!.includes(`on page ${door.pageIndex + 1}`), listed[0]);
   assert.doesNotMatch(listed[0]!, /[{}"]/);
   assert.match(asked, /markup 1/);
   assert.match(asked, /A-101\.pdf/);

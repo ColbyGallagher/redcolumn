@@ -1,5 +1,6 @@
 import { crc32 } from './xlsx';
 import { partName, scanXml, workbookParts, XlsxReadError, zipEntries, type ZipEntry } from './xlsxRead';
+import { escapeRegExp } from '@nb/i18n';
 
 /**
  * Changes a few things in a workbook someone else made, and keeps the rest of it byte for byte:
@@ -60,7 +61,7 @@ function attrsOf(tag: string): Record<string, string> {
 
 /** The tag with one attribute set (or removed, for null), the rest left as written. */
 function setAttr(tag: string, name: string, value: string | null): string {
-  const re = new RegExp(`\\s${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*=\\s*("[^"]*"|'[^']*')`);
+  const re = new RegExp(`\\s${escapeRegExp(name)}\\s*=\\s*("[^"]*"|'[^']*')`);
   const without = tag.replace(re, '');
   if (value === null) return without;
   const end = without.endsWith('/>') ? without.length - 2 : without.length - 1;
@@ -491,7 +492,7 @@ export class WorkbookPatch {
     // In the place the format gives it: after these elements, before the rest.
     const before = ['hyperlinks', 'printOptions', 'pageMargins', 'pageSetup', 'headerFooter', 'rowBreaks', 'colBreaks', 'customProperties', 'cellWatches', 'ignoredErrors', 'smartTags', 'drawing', 'legacyDrawing', 'legacyDrawingHF', 'picture', 'oleObjects', 'controls', 'webPublishItems', 'tableParts', 'extLst'];
     const block = `<${p}dataValidations count="1">${rule}</${p}dataValidations>`;
-    const at = before.map((t) => xml.search(new RegExp(`<(?:\\w+:)?${t}\\b`))).filter((i) => i >= 0).sort((a, b) => a - b)[0];
+    const at = before.map((t) => xml.search(new RegExp(`<(?:\\w+:)?${escapeRegExp(t)}\\b`))).filter((i) => i >= 0).sort((a, b) => a - b)[0];
     const close = xml.search(/<\/(?:\w+:)?worksheet>/);
     const i = at ?? close;
     this.changed.set(entry.part, xml.slice(0, i) + block + xml.slice(i));
@@ -558,7 +559,7 @@ export class WorkbookPatch {
     const pfx = /<(\w+:)?workbook\b/.exec(workbook)?.[1] ?? '';
     const ns = rPrefix ? '' : ` xmlns:r="${NS_REL}"`;
     const sheetTag = `<${pfx}sheet name="${esc(name)}" sheetId="${sheetId + 1}"${ns} ${rPrefix ?? 'r'}:id="${rid}"/>`;
-    const closeSheets = new RegExp(`</${pfx}sheets>`);
+    const closeSheets = new RegExp(`</${escapeRegExp(pfx)}sheets>`);
     if (!closeSheets.test(workbook)) throw new XlsxPatchError('That file is not an Excel workbook (.xlsx).');
     this.changed.set('xl/workbook.xml', workbook.replace(closeSheets, `${sheetTag}</${pfx}sheets>`));
     this.changed.set(relsName, rels.replace(/<\/Relationships>\s*$/, `<Relationship Id="${rid}" Type="${WORKSHEET_TYPE}" Target="/${part}"/></Relationships>`));

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { convertedName, convertOfficeFile, findSoffice, isOfficeFile, officeArguments, sofficeArgs, sofficeCandidates } from './office.ts';
+import { makeTempDir } from './safe.ts';
 
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'rc-office-'));
+const tmp = () => makeTempDir('rc-office-');
 
 test('Word, Excel, PowerPoint, OpenDocument and RTF files are office files; PDFs and drawings are not', () => {
   for (const name of ['a.doc', 'b.DOCX', 'c.xls', 'd.xlsx', 'e.ppt', 'f.pptx', 'g.odt', 'h.ods', 'i.odp', 'j.rtf']) assert.equal(isOfficeFile(name), true, name);

@@ -21,6 +21,7 @@ import { HostFunction, HostObject, MISSING, SCRIPT_STEPS, Sandbox, ScriptError, 
 import { languageGlobals, plainHost } from './formRuntime';
 import { allText, occurOf, sameName, valueText, xchild, type FormNode, type XfaForm } from './xfaForm';
 import type { XNode } from './xfaXml';
+import { escapeRegExp } from '@nb/i18n';
 
 export type ScriptLanguage = 'javascript' | 'formcalc';
 
@@ -192,7 +193,7 @@ export class XfaScripts {
     let pre = '';
     for (const [name, code] of this.scriptObjects) {
       // The name comes from the PDF: only a plain identifier is a script object a script can use.
-      if (!/^[A-Za-z_]\w*$/.test(name) || !new RegExp(`\\b${name}\\s*\\.`).test(src)) continue;
+      if (!/^[A-Za-z_]\w*$/.test(name) || !new RegExp(`\\b${escapeRegExp(name)}\\s*\\.`).test(src)) continue;
       const body = this.parse(code);
       if (body instanceof ScriptError) continue;
       const names = body.flatMap((n) => (n.k === 'var' ? n.decls.map(([d]) => d) : []));

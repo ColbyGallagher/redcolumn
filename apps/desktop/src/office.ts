@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
-import os from 'node:os';
+import { makeTempDir } from './safe';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -84,12 +84,12 @@ export function convertedName(input: string, outDir: string): string {
 export type OfficeResult = { ok: true; pdf: string } | { ok: false; reason: 'not-installed' | 'failed'; detail?: string };
 
 /**
- * Converts `input` to a PDF in a new folder under `tempRoot` (left for the caller, which opens it
- * from there). `soffice` null means LibreOffice was not found.
+ * Converts `input` to a PDF in a new private folder, under `tempRoot` if given, else the system temp
+ * folder (left for the caller, which opens it from there). `soffice` null means LibreOffice was not found.
  */
-export async function convertOfficeFile(input: string, soffice: string | null, tempRoot: string = os.tmpdir()): Promise<OfficeResult> {
+export async function convertOfficeFile(input: string, soffice: string | null, tempRoot?: string): Promise<OfficeResult> {
   if (!soffice) return { ok: false, reason: 'not-installed' };
-  const outDir = await fsp.mkdtemp(path.join(tempRoot, 'redcolumn-office-'));
+  const outDir = tempRoot ? await fsp.mkdtemp(path.join(tempRoot, 'redcolumn-office-')) : makeTempDir('redcolumn-office-');
   const profileDir = path.join(outDir, '.profile');
   const error = await new Promise<Error | null>((resolve) => {
     execFile(soffice, sofficeArgs(input, outDir, profileDir), { windowsHide: true, timeout: 5 * 60_000 }, (err) => resolve(err));
@@ -105,7 +105,7 @@ export async function convertOfficeFile(input: string, soffice: string | null, t
  * Converts `input` and puts the PDF beside it ("Spec.docx" gives "Spec.pdf", or "Spec (2).pdf" when
  * that is taken), as Revu's Convert to PDF does, so markups saved on it have a file to go to.
  */
-export async function convertOfficeBeside(input: string, soffice: string | null, tempRoot: string = os.tmpdir()): Promise<OfficeResult> {
+export async function convertOfficeBeside(input: string, soffice: string | null, tempRoot?: string): Promise<OfficeResult> {
   const result = await convertOfficeFile(input, soffice, tempRoot);
   if (!result.ok) return result;
   const dir = path.dirname(input);

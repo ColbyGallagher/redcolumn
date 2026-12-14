@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import type http from 'node:http';
 import { clientAddress, SessionRateLimiter } from './rateLimit.ts';
 import { DEFAULT_UPLOAD_TIMEOUT_MS, startTestRelay } from './server.ts';
 import { diskBacking, hashKey, MAX_PROPS_BYTES, RelayError, RelayStore } from './store.ts';
+import { makeTempDir } from '../../../scripts/lib/safe-node.mjs';
 
 const HOST_KEY = 'h'.repeat(40);
 const GUEST_KEY = 'g'.repeat(40);
@@ -152,7 +152,7 @@ test('everyone listening hears each change, and hears the session end', async ()
 });
 
 test('sessions kept on disk are there after a restart', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'relay-'));
+  const dir = makeTempDir('relay-');
   try {
     const first = await startTestRelay({ store: new RelayStore(diskBacking(dir)) });
     const made = await fetch(`${first.url}/relay/v1/folders`, { method: 'POST', headers: { 'x-relay-key': HOST_KEY }, body: '{"name":"Kept"}' });
@@ -176,7 +176,7 @@ test('sessions kept on disk are there after a restart', async () => {
 });
 
 test('the web app is served from its folder and nothing outside it', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'relay-web-'));
+  const dir = makeTempDir('relay-web-');
   const web = path.join(dir, 'dist');
   await fs.mkdir(web);
   await fs.writeFile(path.join(web, 'index.html'), '<!doctype html><title>app</title>');
@@ -211,7 +211,7 @@ test('browsers on another origin may call it (CORS), and preflights name the rel
 });
 
 test('a change that waited behind the end of a session is refused, and does not bring the session back on disk', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'relay-'));
+  const dir = makeTempDir('relay-');
   try {
     const disk = diskBacking(dir);
     // Holds the first upload's bytes until released, so the end of the session queues behind it.
@@ -259,7 +259,7 @@ test('properties added one change at a time are held to the same limit as one ch
 });
 
 test('a malformed web address is not found, not a relay failure', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'relay-web-'));
+  const dir = makeTempDir('relay-web-');
   await fs.writeFile(path.join(dir, 'index.html'), '<!doctype html>');
   const served = await startTestRelay({ webDir: dir });
   try {

@@ -1,4 +1,5 @@
 // Editing Markups: selecting, handles, style, Properties, right-click menu and the editing tools.
+const { escapeRegExp } = require('../../lib/safe-node.mjs');
 module.exports = async function (h) {
   const { page } = h;
   const P = h.plan;
@@ -88,7 +89,7 @@ module.exports = async function (h) {
   await h.shot('markup-menu', { around: ['[role=menu]'], pad: 12 });
   const sub = async (label) => {
     // A submenu this menu no longer has is skipped, and its shot with it (the old picture stays).
-    const ok = await page.locator('[role=menu] [role=menuitem]').filter({ hasText: new RegExp(`^\\W*${label}`) }).first().hover({ timeout: 4000 }).then(() => true, () => false);
+    const ok = await page.locator('[role=menu] [role=menuitem]').filter({ hasText: new RegExp(`^\\W*${escapeRegExp(label)}`) }).first().hover({ timeout: 4000 }).then(() => true, () => false);
     await h.wait(300);
     return ok;
   };
@@ -215,7 +216,7 @@ module.exports = async function (h) {
   await h.wait(300);
   await h.shot('snap-marker', { around: [{ x: sp.x - 120, y: sp.y - 90, width: 240, height: 180 }], pad: 0 });
   await page.keyboard.press('Escape');
-  await h.mark(['Snap Grid', 'Snap Content', 'Snap Markup'].map((t) => page.locator('.statusbar button', { hasText: new RegExp(`^${t}$`) })));
+  await h.mark(['Snap Grid', 'Snap Content', 'Snap Markup'].map((t) => page.locator('.statusbar button', { hasText: new RegExp(`^${escapeRegExp(t)}$`) })));
   await h.shot('status-snap', { around: ['.statusbar .status-group:not(.right)'], pad: 20 });
   await page.locator('.statusbar button', { hasText: /^Draw to Scale$/ }).click();
   await h.zoomTo(...P(5, 52), ...P(67, 9));

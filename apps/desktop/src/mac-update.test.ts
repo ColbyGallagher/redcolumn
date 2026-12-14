@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
@@ -19,8 +18,9 @@ import {
   shQuote,
   verifySha512,
 } from './mac-update.ts';
+import { makeTempDir } from './safe.ts';
 
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'rc-macupd-'));
+const tmp = () => makeTempDir('rc-macupd-');
 const sha = (bytes: string | Uint8Array) => createHash('sha512').update(bytes).digest('base64');
 
 const ARM = sha('arm64 image');

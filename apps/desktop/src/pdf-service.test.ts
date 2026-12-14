@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { installPdfService, PDF_SERVICE_MARKER, pdfServiceName, pdfServiceScript } from './pdf-service.ts';
+import { escapeRegExp, makeTempDir } from './safe.ts';
 
 const english = (s: string) => s;
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'rc-pdfsvc-'));
+const tmp = () => makeTempDir('rc-pdfsvc-');
 
 test('the menu item is "Print to redcolumn", in the interface language, never with a slash or colon', () => {
   assert.equal(pdfServiceName(english), 'Print to redcolumn');
@@ -32,7 +32,7 @@ test('installing writes one executable script, leaves it alone the second time, 
   // The interface language changed: the old name goes, the new one comes.
   assert.equal(await installPdfService(dir, app, '/Users/x/Printed', () => 'In redcolumn drucken'), true);
   assert.deepEqual(fs.readdirSync(dir).sort(), ['In redcolumn drucken', 'Save to Cloud']);
-  assert.match(fs.readFileSync(path.join(dir, 'In redcolumn drucken'), 'utf8'), new RegExp(PDF_SERVICE_MARKER));
+  assert.match(fs.readFileSync(path.join(dir, 'In redcolumn drucken'), 'utf8'), new RegExp(escapeRegExp(PDF_SERVICE_MARKER)));
 });
 
 test('printing copies the PDF into the Printed folder, named after the job, and opens it in the app', { skip: process.platform === 'win32' }, () => {

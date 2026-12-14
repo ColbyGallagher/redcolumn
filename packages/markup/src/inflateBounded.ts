@@ -106,3 +106,12 @@ function capPdfLibDecoders(): void {
 }
 
 capPdfLibDecoders();
+
+/**
+ * A PDF stream's decoded bytes (every filter in its /Filter), stopping at pdfDecodeLimit(). Use this
+ * instead of pdf-lib's decodePDFRawStream(...).decode(): importing it guarantees the limit above is
+ * installed, whichever module loads first.
+ */
+export function decodePdfStream(stream: PDFRawStream): Uint8Array {
+  return decodePDFRawStream(stream).decode();
+}

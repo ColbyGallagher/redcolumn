@@ -1,11 +1,11 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PDFDocument, PDFHexString } from 'pdf-lib';
 import { buildWorkbook } from '../../apps/web/src/sheetsync/xlsx.ts';
 import { findSheet, readWorkbook } from '../../apps/web/src/sheetsync/xlsxRead.ts';
 import { expect, test, type App } from '../support/app.ts';
 import { PLAN, type Pt } from '../support/driver.ts';
+import { makeTempDir } from '../../scripts/lib/safe-node.mjs';
 
 // Quantity Link: Excel cells holding filtered takeoff totals. The workbook is the estimator's own:
 // its other cells and sheets must come through untouched. In the browser the file is reached through
@@ -101,7 +101,7 @@ test.describe('Quantity Link', () => {
     let read: () => Promise<Uint8Array>;
     let dir: string | null = null;
     if (app.kind === 'desktop') {
-      dir = mkdtempSync(join(tmpdir(), 'ql-'));
+      dir = makeTempDir('ql-');
       const file = join(dir, 'Estimate.xlsx');
       writeFileSync(file, estimate());
       await app.answerOpenDialog(file);

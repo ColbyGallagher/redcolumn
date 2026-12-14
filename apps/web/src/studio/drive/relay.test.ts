@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
 import { after, before, test } from 'node:test';
 import * as Y from 'yjs';
+import { makeTempDir, removeTempDir } from '../../../../../scripts/lib/safe-node.mjs';
 import type { EditRule, MarkupStore } from '@nb/markup';
 import { startTestRelay } from '../../../../../services/relay/src/server.ts';
 import { diskBacking, RelayStore } from '../../../../../services/relay/src/store.ts';
@@ -223,7 +221,7 @@ test('concurrent edits merge the same way for everyone', { timeout: 30_000 }, as
 });
 
 test('an attendee who loses the relay keeps working and catches up when it comes back', { timeout: 30_000 }, async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'relay-session-'));
+  const dir = makeTempDir('relay-session-');
   let local = await startTestRelay({ store: new RelayStore(diskBacking(dir)) });
   const port = Number(new URL(local.url).port);
   try {
@@ -254,6 +252,6 @@ test('an attendee who loses the relay keeps working and catches up when it comes
     sam.destroy();
   } finally {
     await local.close();
-    await fs.rm(dir, { recursive: true, force: true });
+    removeTempDir(dir);
   }
 });

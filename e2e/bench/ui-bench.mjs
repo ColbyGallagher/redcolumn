@@ -397,15 +397,21 @@ async function closeModals(page) {
   if (await page.locator('.modal-backdrop').count()) throw new Error(`A dialog stays open: ${await page.locator('.modal').last().innerText()}`);
 }
 
-async function timeCommand(page, id, test) {
-  return page.evaluate(
-    ([id, test]) => {
-      const done = window.__bench.until(new Function(`return (${test})`)()());
-      window.__nb.commands().get(id).run();
-      return done;
-    },
-    [id, test],
-  );
+/** Runs command `id` and times it until the test that `makeTest` (run in the page first) returns is true. */
+async function timeCommand(page, id, makeTest) {
+  const test = await page.evaluateHandle(makeTest);
+  try {
+    return await page.evaluate(
+      ([id, test]) => {
+        const done = window.__bench.until(test);
+        window.__nb.commands().get(id).run();
+        return done;
+      },
+      [id, test],
+    );
+  } finally {
+    await test.dispose();
+  }
 }
 
 async function openMarkupsList(page) {
@@ -544,7 +550,7 @@ for (let run = 0; run < RUNS; run++) {
         for (const [k, v] of Object.entries(r.drag)) record(`place.${n}.drag.${k}`, v);
         record(`place.${n}.upToPainted`, r.upToPainted);
         record(`place.${n}.upToPainted.cpu`, r.upCpu);
-        await timed(`undo.${n}`, ctx, () => timeCommand(page, 'edit.undo', `() => { const n = window.__nb.tools.store.all().length; return () => window.__nb.tools.store.all().length < n; }`));
+        await timed(`undo.${n}`, ctx, () => timeCommand(page, 'edit.undo', () => { const n = window.__nb.tools.store.all().length; return () => window.__nb.tools.store.all().length < n; }));
         const m = await measureDrag(ctx);
         for (const [k, v] of Object.entries(m)) record(`measureDrag.${n}.${k}`, v);
       });
@@ -555,7 +561,7 @@ for (let run = 0; run < RUNS; run++) {
         await timed(`list.${n}.filter`, ctx, () => listFilter(page, 'item 0012'));
         await timed(`list.${n}.unfilter`, ctx, () => listFilter(page, ''));
         await timed(`list.${n}.sort`, ctx, () => listSort(page));
-        await timed(`selectAll.${n}`, ctx, () => timeCommand(page, 'edit.selectAll', `() => () => window.__nb.tools.getState().selected.size > 0`));
+        await timed(`selectAll.${n}`, ctx, () => timeCommand(page, 'edit.selectAll', () => () => window.__nb.tools.getState().selected.size > 0));
         await page.keyboard.press('Escape');
         await page.evaluate(() => window.__nb.tools.select([]));
         await page.evaluate(() => window.__bench.frames_(3));

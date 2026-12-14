@@ -1,5 +1,6 @@
 // Customise and Help: Preferences sections, Profiles, Keyboard Shortcuts, the panel rail menu and
 // the Help menu.
+const { escapeRegExp } = require('../../lib/safe-node.mjs');
 module.exports = async function (h) {
   const { page } = h;
   await h.open('sample-plans.pdf');
@@ -15,7 +16,7 @@ module.exports = async function (h) {
     ['Sets', 'Categories'],
     ['Advanced', 'Offline'],
   ];
-  const exactly = (s) => new RegExp(`^${s.replace(/[\\^$.*+?()[\]{}|&/]/g, '\\$&')}$`);
+  const exactly = (s) => new RegExp(`^${escapeRegExp(s)}$`);
   const slug = (s) => s.toLowerCase().replace(/[^a-z]+/g, '-');
   for (const [category, tab] of sections) {
     await page.locator('.prefs-nav [role=tab]', { hasText: exactly(category) }).click();

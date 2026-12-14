@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { PathAllowlist } from './allowlist.ts';
 import { revealFileByToken } from './reveal.ts';
+import { makeTempDir } from './safe.ts';
 
 test('revealFileByToken resolves a registered token for an existing file and reveals it', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'redcolumn-reveal-'));
+  const dir = makeTempDir('redcolumn-reveal-');
   const file = path.join(dir, 'A-101.pdf');
   try {
     await fs.writeFile(file, '%PDF-1.4\n');
@@ -23,7 +23,7 @@ test('revealFileByToken resolves a registered token for an existing file and rev
 });
 
 test('revealFileByToken refuses unknown tokens, raw paths, and non-strings', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'redcolumn-reveal-'));
+  const dir = makeTempDir('redcolumn-reveal-');
   const file = path.join(dir, 'secret.pdf');
   try {
     await fs.writeFile(file, '%PDF-1.4\n');
@@ -47,7 +47,7 @@ test('revealFileByToken refuses unknown tokens, raw paths, and non-strings', asy
 });
 
 test('revealFileByToken returns false when the allowlisted file no longer exists', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'redcolumn-reveal-'));
+  const dir = makeTempDir('redcolumn-reveal-');
   const file = path.join(dir, 'gone.pdf');
   try {
     const allowlist = new PathAllowlist();

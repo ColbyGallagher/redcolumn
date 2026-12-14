@@ -14,17 +14,18 @@ import {
   PDFArray,
   PDFNumber,
   StandardFonts,
-  decodePDFRawStream,
   PDFRawStream,
   rgb,
   type PDFField,
   type PDFForm,
   type PDFPage,
 } from 'pdf-lib';
+import { decodePdfStream } from '@nb/markup/inflate';
 import { applyMatrix, pageMatrix } from '@nb/markup/export';
 import { openForEdit } from './incremental';
 import { calculationScript, formatScripts, parseCalculation, parseFormat, type Calculation, type FieldFormat } from './formScripts';
 import { FormRuntime, type FieldScripts, type ScriptNote } from './formRuntime';
+import { scriptRegExp } from './formSandbox';
 import { detachXfa, finishXfa, xfaOf, type XfaInfo } from './xfa';
 
 /**
@@ -197,7 +198,7 @@ export function validateValue(f: Pick<FormField, 'validation'>, value: string): 
     return null;
   }
   try {
-    return new RegExp(v.pattern).test(value) ? null : v.message || 'That value is not accepted.';
+    return scriptRegExp(v.pattern, '').test(value) ? null : v.message || 'That value is not accepted.';
   } catch {
     return null;
   }
@@ -229,7 +230,7 @@ function actionScript(field: PDFField, key: 'C' | 'F' | 'K' | 'V'): string {
   if (js instanceof PDFString || js instanceof PDFHexString) return js.decodeText();
   // A stream: decoded text.
   try {
-    if (js instanceof PDFRawStream) return new TextDecoder().decode(decodePDFRawStream(js).decode());
+    if (js instanceof PDFRawStream) return new TextDecoder().decode(decodePdfStream(js));
   } catch {
     // Unreadable script.
   }

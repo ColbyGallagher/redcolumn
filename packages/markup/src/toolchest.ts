@@ -14,6 +14,7 @@ import { daOperands, dsFontSize } from './daString.ts';
 import { userToPage } from './bluebeam';
 import { importToolParts, partMatrices } from './toolParts';
 import { InflateBudget, InflateLimitError, inflateBounded } from './inflateBounded';
+import { escapeRegExp } from '@nb/sheets';
 
 /**
  * .btx tool sets. A .btx is XML: a <Title> and one <ToolChestItem> per tool, whose
@@ -237,7 +238,7 @@ const unxml = (s: string) =>
     .trim();
 
 function tag(xml: string, name: string): string | null {
-  const m = new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`, 'i').exec(xml);
+  const m = new RegExp(`<${escapeRegExp(name)}(?:\\s[^>]*)?>([\\s\\S]*?)</${escapeRegExp(name)}>`, 'i').exec(xml);
   return m ? unxml(m[1]!) : null;
 }
 

@@ -7,17 +7,18 @@ import { pathToFileURL } from 'node:url';
 import { PRINT_MODE, type PrintMode } from './capabilities';
 import { cupsEnv, defaultPrinterCommand, jobSettings, lpArgs, macPrinterSettingsUrl, parseDefaultPrinter, parseLpstatPrinters, printOptions } from './printOptions';
 import { printPdfWindows } from './printWindows';
+import { makeTempDir } from './safe';
 
 /** Hidden print windows show only images this process wrote, so scripts are off. */
 
-/** A file in a fresh folder only this user can open (mkdtemp), never a guessable name in the shared temp folder. */
+/** Writes the bytes to a file in a new private folder (see removeTemp). */
 async function writeTemp(bytes: Uint8Array, ext: string): Promise<string> {
-  const file = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'redcolumn-')), `redcolumn.${ext}`);
+  const file = path.join(makeTempDir('redcolumn-'), `redcolumn.${ext}`);
   await fs.writeFile(file, bytes, { mode: 0o600 });
   return file;
 }
 
-/** Removes a file writeTemp made, with its folder. */
+/** Deletes a file from writeTemp and its folder. */
 const removeTemp = (file: string) => fs.rm(path.dirname(file), { recursive: true, force: true }).catch(() => undefined);
 
 /** The system print verb hands the file to another program, which may take a while to open it. */
@@ -69,7 +70,7 @@ const MAX_PAGE_BYTES = 256 * 1024 * 1024;
 
 /** Starts a print of drawn pages. Pages arrive one at a time so the window never holds them all. */
 export async function beginImagePrint(): Promise<string> {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'redcolumn-print-'));
+  const dir = makeTempDir('redcolumn-print-');
   const id = path.basename(dir);
   // A job the window never finishes is cleaned up anyway.
   const timer = setTimeout(() => void endJob(id), 30 * 60_000);

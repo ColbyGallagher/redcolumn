@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decodePDFRawStream, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFString, StandardFonts, type PDFRef } from 'pdf-lib';
+import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFString, StandardFonts, type PDFRef } from 'pdf-lib';
 import { exportWithAnnotations } from './export.ts';
 import { importAnnotations, type ImportableAnnotation } from './import.ts';
 import { readPdfExtras } from './pdfExtras.ts';
@@ -10,6 +10,7 @@ import { lineEnds } from './style.ts';
 import { scaleFromMeasure } from './bluebeam.ts';
 import { labelShiftsMapped, type Markup } from './model.ts';
 import { assertValidPdf } from '../test/qpdf.ts';
+import { decodePdfStream } from './inflateBounded.ts';
 
 const text = (s: string) => PDFHexString.fromText(s);
 /** 1:20 on paper: one point is 20 × 0.35277775 mm. */
@@ -216,7 +217,7 @@ test('saving keeps untouched measurements exactly, and redraws an edited one the
   const after = await dicts(out);
   assert.deepEqual(after.dicts.slice(1).map(String), before.dicts.slice(1).map(String));
   const ap = after.dicts[0]!.lookup(PDFName.of('AP'), PDFDict).lookup(PDFName.of('N')) as PDFRawStream;
-  assert.match(new TextDecoder('latin1').decode(decodePDFRawStream(ap).decode()), /W\* n/, 'the line is clipped around the text');
+  assert.match(new TextDecoder('latin1').decode(decodePdfStream(ap)), /W\* n/, 'the line is clipped around the text');
   const fonts = ap.dict.lookup(PDFName.of('Resources'), PDFDict).lookup(PDFName.of('Font'), PDFDict);
   assert.equal(String(fonts.lookup(PDFName.of('F0'), PDFDict).get(PDFName.of('BaseFont'))), '/Helvetica');
 });
