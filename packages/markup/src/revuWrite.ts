@@ -154,7 +154,7 @@ export async function writeBhx(set: { title: string; hatches: readonly HatchEntr
  */
 export function writeBpx(p: BpxProfile): string {
   const out = [HEAD, `<RevuProfile Version="1" Name="${esc(p.name)}">`, '  <Record Key="MarkupList">', '    <ActiveColumn>0</ActiveColumn>', '    <Columns>'];
-  for (const c of p.columns)
+  for (const c of p.columns.filter((c) => c.stored !== false))
     out.push(`      <Column Key="${esc(c.key)}">`, `        <Width>${Math.round(c.width)}</Width>`, `        <Visible>${bool(c.visible)}</Visible>`, `        <Added>${bool(c.added)}</Added>`, '      </Column>');
   out.push('    </Columns>', '    <DisplayOrder>', ...p.columns.map((c) => `      <Column Key="${esc(c.key)}" />`), '    </DisplayOrder>');
   if (p.customColumns.length) {
