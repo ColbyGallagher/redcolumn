@@ -49,7 +49,7 @@ test('arithmetic follows the usual precedence; null counts as 0 unless both side
   assert.equal(run('null + null'), null);
   assert.equal(run('"12.5" + 1'), 13.5); // text that reads as a number is that number
   assert.equal(run('"abc" + 1'), 1); // otherwise 0
-  assert.throws(() => run('1 / 0'), FcError);
+  assert.equal(run('1 / 0'), 0); // dividing by zero gives 0 (the FormCalc User Reference's value), not an error
 });
 
 test('comparisons and logic give 1 or 0; nulls equal only each other', () => {
@@ -236,4 +236,17 @@ test('a string longer than ten million characters is refused, however it is made
   // 1,000 doubled 15 times is 32,768,000 characters.
   assert.throws(() => run('var s = Space(1000) var i = 0 while (i < 15) do s = Concat(s, s) i = i + 1 endwhile Len(s)'), (e: unknown) => e instanceof FcError && /too long/.test(e.message));
   assert.equal(run('Len(Concat(Space(3), "ab"))'), 5);
+});
+
+test('dividing by zero gives 0, the value the FormCalc User Reference names, both run and compiled', () => {
+  // 10 / 0 is 0 (not an error that leaves the field's old value); 0 / 0 too; null / null stays null.
+  assert.equal(run('10 / 0'), 0);
+  assert.equal(run('0 / 0'), 0);
+  assert.equal(run('Amount / 0'.replace('Amount', '7')), 0);
+  assert.equal(run('null / null'), null);
+  assert.equal(run('5 + 10 / 0'), 5);
+  // Compiled: a total over a zero quantity reads 0.
+  const js = compile('Cost / Qty', { Cost: 1, Qty: 1 })!;
+  assert.equal(runCompiled(js, { Cost: '12', Qty: '0' }).get('Total'), '0');
+  assert.equal(runCompiled(js, { Cost: '12', Qty: '4' }).get('Total'), '3');
 });

@@ -17,7 +17,7 @@ import type { StepBudget } from './formSandbox';
 
 export type FcValue = number | string | null;
 
-/** A FormCalc error (a syntax error, division by zero, a run that took too long). */
+/** A FormCalc error (a syntax error, Mod by zero, a run that took too long). */
 export class FcError extends Error {}
 
 // --- Tokens -----------------------------------------------------------------------------------
@@ -421,7 +421,8 @@ export function binaryOp(op: string, a: FcValue, b: FcValue): FcValue {
       if (a === null && b === null) return null;
       const x = fcNumber(a);
       const y = fcNumber(b);
-      if (op === '/' && y === 0) throw new FcError('Division by zero.');
+      // Dividing by zero gives 0, the value the FormCalc User Reference names (not an error).
+      if (op === '/' && y === 0) return 0;
       return finite(op === '+' ? x + y : op === '-' ? x - y : op === '*' ? x * y : x / y);
     }
     case '==':
@@ -855,7 +856,7 @@ export interface FcStatic {
 const PRELUDE: Record<string, [string, string[]]> = {
   __n: ['function __n(v){if(v===null||v===undefined)return 0;if(typeof v=="number")return v;var s=String(v).replace(/^\\s+|\\s+$/g,"");return /^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$/.test(s)?Number(s):0;}', []],
   __s: ['function __s(v){if(v===null||v===undefined)return "";if(typeof v=="number"){if(!isFinite(v))return "";return String(Math.round(v)==v?v:Number(v.toFixed(11)));}return String(v);}', []],
-  __ar: ['function __ar(o,a,b){if(a===null&&b===null)return null;var x=__n(a),y=__n(b),r;if(o=="+")r=x+y;else if(o=="-")r=x-y;else if(o=="*")r=x*y;else{if(y==0)throw "Division by zero.";r=x/y;}return r;}', ['__n']],
+  __ar: ['function __ar(o,a,b){if(a===null&&b===null)return null;var x=__n(a),y=__n(b),r;if(o=="+")r=x+y;else if(o=="-")r=x-y;else if(o=="*")r=x*y;else r=y==0?0:x/y;return r;}', ['__n']],
   __eq: ['function __eq(a,b){if(a===null||b===null)return a===null&&b===null;if(typeof a=="string"&&typeof b=="string")return a==b;return __n(a)==__n(b);}', ['__n']],
   __cmp: ['function __cmp(o,a,b){if(a===null||b===null){if(a===null&&b===null)return (o=="<="||o==">=")?1:0;return 0;}var c=(typeof a=="string"&&typeof b=="string")?(a<b?-1:a>b?1:0):__n(a)-__n(b);return (o=="<"?c<0:o=="<="?c<=0:o==">"?c>0:c>=0)?1:0;}', ['__n']],
   __t: ['function __t(v){return __n(v)!=0;}', ['__n']],
