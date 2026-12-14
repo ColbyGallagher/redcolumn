@@ -159,7 +159,7 @@ test('pagination: a long table splits between rows and repeats its header row (o
   assert.deepEqual(per, [19, 11]);
   for (const p of c.pages) {
     const head = p.items.find((i) => i.kind === 'text' && i.text === 'Amount');
-    assert.ok(head && head.y === 36, 'the header is at the top of each page');
+    assert.ok(head?.kind === 'text' && head.y === 36, 'the header is at the top of each page');
   }
   // Page 2 goes on from row 20, under the header.
   const first = c.pages[1]!.items.find((i) => i.kind === 'field')!;
@@ -175,7 +175,7 @@ test('pagination: an overflow trailer goes at the bottom of each page the table 
   assert.equal(c.pages.length, 2);
   assert.equal(c.pages[0]!.items.filter((i) => i.kind === 'field').length, 19);
   const t = c.pages[0]!.items.find((i) => i.kind === 'text' && i.text === 'Continued');
-  assert.ok(t && t.y === 36 + 19 * 36);
+  assert.ok(t?.kind === 'text' && t.y === 36 + 19 * 36);
   assert.ok(!c.pages[1]!.items.some((i) => i.kind === 'text' && i.text === 'Continued'));
 });
 

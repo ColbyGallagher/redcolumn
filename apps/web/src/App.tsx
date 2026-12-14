@@ -10577,7 +10577,7 @@ export function App() {
         }
         if (xfa.kind === 'static' && !confirm(msg('This XFA form has standard fields already and can be filled in as it is. Convert it to pages laid out from its design anyway?'))) return;
         const { xfaToPdf } = await import('./documents/xfa');
-        let made: { pages: number; fields: number; messages: string[]; notes: unknown[]; invalid: { field: string; message: string }[] } | null = null;
+        let made = null as { pages: number; fields: number; messages: string[]; notes: unknown[]; invalid: { field: string; message: string }[] } | null;
         const ok = await editForm(
           cur.file.id,
           msg('Converting the XFA form'),
