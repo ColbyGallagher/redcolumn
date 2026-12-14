@@ -172,8 +172,9 @@ seats every few seconds, over Microsoft Graph, and merges them. Code: `apps/web/
    returns are pre-authorised and get no token.
 4. Put the **Application (client) ID** in `VITE_MICROSOFT_CLIENT_ID` (`apps/web/.env.local`
    locally, an Actions variable for GitHub Pages).
-5. OneDrive **sharing** (Projects and Live Sessions kept in OneDrive) is off by default. Set
-   `VITE_ENABLE_ONEDRIVE_SHARING=true` to turn it on. Folders on this computer (desktop app) work
+5. OneDrive **sharing** (Projects and Live Sessions kept in OneDrive) is on wherever the client ID
+   is set. Set `VITE_ENABLE_ONEDRIVE_SHARING=false` to turn it off. Relays
+   ([docs/self-host/relay.md](self-host/relay.md)) and folders on this computer (desktop app) work
    either way, and profile backup only needs the client ID.
 
 ## Markups to a spreadsheet
