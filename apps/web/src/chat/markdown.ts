@@ -31,9 +31,34 @@ export function safeHref(href: string): string | null {
 const FENCE = /^ {0,3}(`{3,}|~{3,})\s*([\w+-]*)[^\n]*$/;
 const BULLET = /^(\s*)([-*+])\s+(.*)$/;
 const NUMBER = /^(\s*)(\d{1,9})[.)]\s+(.*)$/;
-const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
 const RULE = /^ {0,3}([-*_])(\s*\1){2,}\s*$/;
-const TABLE_SEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+/*
+ * Replies come from a model that may repeat text from documents, so nothing here may take more than
+ * linear time on a long line: no pattern with two repeats that can match the same characters, and
+ * no search repeated from every position. The patterns this replaced (`\s*\|?\s*` in the table
+ * separator, `(.*?)\s*#*\s*$` in headings) took quadratic and cubic time on lines of spaces.
+ */
+
+/** A heading line's level and text (closing #s removed), or null. */
+function headingOf(line: string): { level: number; text: string } | null {
+  const m = HEADING_START.exec(line);
+  if (!m) return null;
+  let text = line.slice(m[0].length).trimEnd();
+  let end = text.length;
+  while (end > 0 && text[end - 1] === '#') end--;
+  text = text.slice(0, end).trimEnd();
+  return { level: m[1]!.length, text };
+}
+const HEADING_START = /^(#{1,6})\s+/;
+
+/** A table's separator row: cells of two or more dashes, each with an optional `:` at either end. */
+function isTableSeparator(line: string): boolean {
+  let row = line.trim();
+  if (row.startsWith('|')) row = row.slice(1);
+  if (row.endsWith('|')) row = row.slice(0, -1);
+  return row.split('|').every((cell) => SEP_CELL.test(cell.trim()));
+}
+const SEP_CELL = /^:?-{2,}:?$/;
 
 const cells = (row: string) =>
   row
@@ -80,10 +105,10 @@ export function parseMarkdown(text: string, offset = 0, depth = 0): Block[] {
       i++;
       continue;
     }
-    const heading = HEADING.exec(line);
+    const heading = headingOf(line);
     if (heading) {
       flush();
-      blocks.push({ t: 'h', level: Math.min(3, heading[1]!.length) as 1 | 2 | 3, children: parseInline(heading[2]!) });
+      blocks.push({ t: 'h', level: Math.min(3, heading.level) as 1 | 2 | 3, children: parseInline(heading.text) });
       i++;
       continue;
     }
@@ -92,7 +117,7 @@ export function parseMarkdown(text: string, offset = 0, depth = 0): Block[] {
       i++;
       continue;
     }
-    if (line.includes('|') && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1]!) && lines[i + 1]!.includes('-')) {
+    if (line.includes('|') && i + 1 < lines.length && isTableSeparator(lines[i + 1]!) && lines[i + 1]!.includes('-')) {
       flush();
       const head = cells(line).map(parseInline);
       const rows: Inline[][][] = [];
@@ -128,7 +153,7 @@ export function parseMarkdown(text: string, offset = 0, depth = 0): Block[] {
           continue;
         }
         // A deeper line, or a wrapped line under the item, belongs to it.
-        if (items.length && l.trim() && (/^\s{2,}/.test(l) || (!b && !n && !HEADING.test(l) && !FENCE.test(l)))) {
+        if (items.length && l.trim() && (/^\s{2,}/.test(l) || (!b && !n && !headingOf(l) && !FENCE.test(l)))) {
           items[items.length - 1]!.push(l.replace(new RegExp(`^\\s{0,${indent + 4}}`), ''));
           j++;
           continue;
@@ -148,9 +173,37 @@ export function parseMarkdown(text: string, offset = 0, depth = 0): Block[] {
 
 const URL_RE = /^https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"\]]/;
 
-/** Parses inline Markdown. Unclosed markers stay as text. */
-export function parseInline(text: string): Inline[] {
+/**
+ * Searches forward in one text for the first position that passes a test, remembering the last
+ * answer for each test. parseInline asks from positions that only move forward, and a position
+ * before the remembered answer has that same answer, so each test reads every character at most
+ * once: unclosed markers repeated across a long reply stay linear.
+ */
+function forwardSearch(text: string): (key: string, from: number, hit: (k: number) => boolean) => number {
+  const memo = new Map<string, { from: number; at: number }>();
+  return (key, from, hit) => {
+    const m = memo.get(key);
+    if (m && from >= m.from && (m.at < 0 || from <= m.at)) return m.at;
+    let at = -1;
+    for (let k = from; k < text.length; k++) {
+      if (hit(k)) {
+        at = k;
+        break;
+      }
+    }
+    memo.set(key, { from, at });
+    return at;
+  };
+}
+
+const SPACE = /\s/;
+
+/** Parses inline Markdown. Unclosed markers stay as text; markers nested deeper than MAX_NESTING stay text too. */
+export function parseInline(text: string, depth = 0): Inline[] {
+  if (depth >= MAX_NESTING) return text ? [{ t: 'text', text }] : [];
   const out: Inline[] = [];
+  const find = forwardSearch(text);
+  const inner = (from: number, to: number) => parseInline(text.slice(from, to), depth + 1);
   let buf = '';
   const flush = () => {
     if (buf) out.push({ t: 'text', text: buf });
@@ -159,21 +212,26 @@ export function parseInline(text: string): Inline[] {
   let i = 0;
   while (i < text.length) {
     const ch = text[i]!;
-    const rest = text.slice(i);
     if (ch === '\\' && i + 1 < text.length && /[\\`*_[\]()#|~>-]/.test(text[i + 1]!)) {
       buf += text[i + 1];
       i += 2;
       continue;
     }
     if (ch === '`') {
-      const ticks = /^`+/.exec(rest)![0];
-      const end = text.indexOf(ticks, i + ticks.length);
-      if (end > 0) {
-        flush();
-        out.push({ t: 'code', text: text.slice(i + ticks.length, end).replace(/^ (.+) $/, '$1') });
-        i = end + ticks.length;
+      let n = i;
+      while (text[n] === '`') n++;
+      const ticks = text.slice(i, n);
+      const end = find(ticks, n, (k) => text.startsWith(ticks, k));
+      // An unclosed run of backticks is text as a whole (as in CommonMark), not tried again from each of its backticks.
+      if (end < 0) {
+        buf += ticks;
+        i = n;
         continue;
       }
+      flush();
+      out.push({ t: 'code', text: text.slice(n, end).replace(/^ (.+) $/, '$1') });
+      i = end + ticks.length;
+      continue;
     }
     if (ch === '\n') {
       flush();
@@ -182,42 +240,37 @@ export function parseInline(text: string): Inline[] {
       continue;
     }
     if ((ch === '*' || ch === '_') && text[i + 1] === ch) {
-      const end = text.indexOf(ch + ch, i + 2);
+      const end = find(ch + ch, i + 2, (k) => text[k] === ch && text[k + 1] === ch);
       if (end > i + 2) {
         flush();
-        out.push({ t: 'strong', children: parseInline(text.slice(i + 2, end)) });
+        out.push({ t: 'strong', children: inner(i + 2, end) });
         i = end + 2;
         continue;
       }
     }
-    if ((ch === '*' || ch === '_') && text[i + 1] && !/\s/.test(text[i + 1]!) && (ch === '*' || i === 0 || !/\w/.test(text[i - 1]!))) {
-      let end = -1;
-      for (let k = i + 2; k < text.length; k++) {
-        if (text[k] === ch && text[k + 1] !== ch && text[k - 1] !== ch && !/\s/.test(text[k - 1]!)) {
-          end = k;
-          break;
-        }
-      }
+    if ((ch === '*' || ch === '_') && text[i + 1] && !SPACE.test(text[i + 1]!) && (ch === '*' || i === 0 || !/\w/.test(text[i - 1]!))) {
+      const end = find(`em${ch}`, i + 2, (k) => text[k] === ch && text[k + 1] !== ch && text[k - 1] !== ch && !SPACE.test(text[k - 1]!));
       if (end > i + 1 && (ch === '*' || !/\w/.test(text[end + 1] ?? ''))) {
         flush();
-        out.push({ t: 'em', children: parseInline(text.slice(i + 1, end)) });
+        out.push({ t: 'em', children: inner(i + 1, end) });
         i = end + 1;
         continue;
       }
     }
     if (ch === '[') {
-      const link = /^\[([^\]\n]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/.exec(rest);
-      if (link) {
-        const href = safeHref(link[2]!);
+      const end = linkEnd(text, i, find);
+      if (end) {
+        const href = safeHref(text.slice(end.label + 2, end.href));
         flush();
-        if (href) out.push({ t: 'link', href, children: parseInline(link[1]!) });
-        else out.push(...parseInline(link[1]!));
-        i += link[0].length;
+        if (href) out.push({ t: 'link', href, children: inner(i + 1, end.label) });
+        else out.push(...inner(i + 1, end.label));
+        i = end.end;
         continue;
       }
     }
     if ((ch === 'h' || ch === 'H') && (i === 0 || !/\w/.test(text[i - 1]!))) {
-      const url = URL_RE.exec(rest);
+      // Linear: a failed match needs the address to be all closing punctuation, so it holds no other "h" to try from.
+      const url = URL_RE.exec(text.slice(i, i + MAX_URL));
       if (url) {
         flush();
         out.push({ t: 'link', href: url[0], children: [{ t: 'text', text: url[0] }] });
@@ -230,4 +283,23 @@ export function parseInline(text: string): Inline[] {
   }
   flush();
   return out;
+}
+
+/** Longest bare web address read as one link. */
+const MAX_URL = 8192;
+
+/**
+ * `[label](href)` or `[label](href "title")` starting at `i`: where the label ends (its `]`), where
+ * the address ends, and where the whole link ends; null when it is not one.
+ */
+function linkEnd(text: string, i: number, find: ReturnType<typeof forwardSearch>): { label: number; href: number; end: number } | null {
+  const label = find('label', i + 1, (k) => text[k] === ']' || text[k] === '\n');
+  if (label <= i + 1 || text[label] !== ']' || text[label + 1] !== '(') return null;
+  const href = find('href', label + 2, (k) => text[k] === ')' || SPACE.test(text[k]!));
+  if (href <= label + 2) return null;
+  if (text[href] === ')') return { label, href, end: href + 1 };
+  const quote = find('title', href, (k) => !SPACE.test(text[k]!));
+  if (quote < 0 || text[quote] !== '"') return null;
+  const close = find('titleEnd', quote + 1, (k) => text[k] === '"');
+  return close >= 0 && text[close + 1] === ')' ? { label, href, end: close + 2 } : null;
 }
