@@ -23,7 +23,8 @@
 
   // ---------- Markdown ----------
 
-  const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  // Safe in text and in quoted attribute values alike.
+  const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
   // Everything shown goes through the `help` Trusted Types policy (the page's CSP refuses raw
   // strings), which refuses anything that could run script, so a slip in the Markdown below cannot.
@@ -62,10 +63,10 @@
     );
     // {{File > Save As}} -> menu path
     text = text.replace(/\{\{([^}]+)\}\}/g, (_, path) => '<span class="menu-path">' + path.split(/\s*>\s*/).map(esc).join('<span class="sep">›</span>') + '</span>');
-    text = text.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, alt, src) => '<img src="' + src + '" alt="' + esc(alt) + '" loading="lazy">');
+    text = text.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, alt, src) => '<img src="' + esc(src) + '" alt="' + esc(alt) + '" loading="lazy">');
     text = text.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, target) => {
       const ext = /^https?:/.test(target);
-      return '<a href="' + href(target) + '"' + (ext ? ' target="_blank" rel="noopener"' : '') + '>' + label + '</a>';
+      return '<a href="' + esc(href(target)) + '"' + (ext ? ' target="_blank" rel="noopener"' : '') + '>' + label + '</a>';
     });
     text = text.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
     text = text.replace(/(^|[^*\w])\*([^*\s][^*]*)\*(?!\w)/g, '$1<em>$2</em>');
@@ -76,7 +77,7 @@
     const m = /^!\[([^\]]*)\]\(([^)\s]+)\)$/.exec(line.trim());
     if (!m) return null;
     const cap = m[1] ? '<figcaption>' + inline(m[1]) + '</figcaption>' : '';
-    return '<figure><img src="' + m[2] + '" alt="' + esc(m[1].replace(/[*_`]/g, '')) + '" loading="lazy">' + cap + '</figure>';
+    return '<figure><img src="' + esc(m[2]) + '" alt="' + esc(m[1].replace(/[*_`]/g, '')) + '" loading="lazy">' + cap + '</figure>';
   }
 
   /** Renders Markdown lines to HTML (block level). */
@@ -196,7 +197,7 @@
   function slug(text) {
     return text
       .toLowerCase()
-      .replace(/<[^>]+>|[`*[\]{}]/g, '')
+      .replace(/<[^>]+>|[`*[\]{}<>]/g, '')
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '');
   }
