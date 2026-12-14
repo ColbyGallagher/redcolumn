@@ -18,6 +18,17 @@ test('taller than the view: the focus follows the middle as it scrolls', () => {
   assert.equal(focusFollowsCentre({ w: 2000, h: 1604 }, 0.4, viewport), true);
 });
 
+test('continuous side-by-side with a cover: the focus stays put at fit, and follows once zoomed in', () => {
+  // Cover alone on the right, then pages 2 and 3: two 1224 pt pages and the 24 pt gap wide (2472 pt),
+  // two 792 pt rows and a gap tall (1608 pt).
+  const spreads = { w: 1224 * 2 + 24, h: 792 * 2 + 24 };
+  // Fit width leaves 24 px each side of the 864 px view: (864 - 48) / 2472 = 0.33, so 816 x 531 px.
+  const fitWidth = (864 - 48) / spreads.w;
+  assert.equal(focusFollowsCentre(spreads, fitWidth, viewport), false);
+  // Zoomed in three times the spreads are 2448 x 1592 px, so the view scrolls.
+  assert.equal(focusFollowsCentre(spreads, fitWidth * 3, viewport), true);
+});
+
 test('wider but not taller still scrolls sideways, so the focus follows', () => {
   // 3000 x 800 pt at 0.33 is 990 x 264 px.
   assert.equal(focusFollowsCentre({ w: 3000, h: 800 }, 0.33, viewport), true);
