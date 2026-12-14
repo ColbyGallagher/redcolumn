@@ -3,7 +3,7 @@ import { checkQuantityLinks, quantityTotal, type QuantityLinkDef, type QuantityR
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { recallHandle, rememberHandle } from '../storage/diskHandles';
 import { localExcel } from '../sheetsync/targets';
-import { planLinks, sha256Hex, storedLinksIn, type LinkOutcome } from './apply';
+import type { LinkOutcome, LinkPlan } from './apply';
 import type { DocIdentity } from './workbookStore';
 
 /**
@@ -68,6 +68,9 @@ type Handle = FileSystemFileHandle & {
 };
 type Picker = (o: { types: { description: string; accept: Record<string, string[]> }[]; multiple: false }) => Promise<FileSystemFileHandle[]>;
 
+/** Reading and writing workbooks (apply.ts and the xlsx code under it), loaded when a workbook is first used. */
+const apply = () => import('./apply');
+
 /** A browser workbook for the session: its handle where the API exists, else the bytes last chosen or written. */
 const session = new Map<string, { handle?: Handle; bytes?: Uint8Array }>();
 const handleKey = (docKey: string) => `quantity-link:${docKey}`;
@@ -81,7 +84,7 @@ export interface QuantityLinkHost {
 
 /** The saved links with those the workbook keeps for the document in their place, when it keeps some: the workbook is shared, this computer's copy is not. */
 async function withStored(bytes: Uint8Array, base: SavedQuantityLinks, doc: DocIdentity): Promise<SavedQuantityLinks> {
-  const stored = await storedLinksIn(bytes, doc).catch(() => null);
+  const stored = await (await apply()).storedLinksIn(bytes, doc).catch(() => null);
   return stored && JSON.stringify(stored) !== JSON.stringify(base.links) ? { ...base, links: stored } : base;
 }
 
@@ -188,12 +191,12 @@ export function useQuantityLinks(docKey: string | null, docId: string | null, op
             const excel = localExcel();
             if (!excel?.readSource || !excel.setCells || !excel.replace) throw new Error(msg('This workbook is linked in the redcolumn desktop app. Open this document there to update it.'));
             let how: 'file' | 'live' | null = null;
-            let plan: Awaited<ReturnType<typeof planLinks>> | null = null;
+            let plan: LinkPlan | null = null;
             // The file can change between the read and the write (Excel saving it): read again then.
             for (let attempt = 0; attempt < 3 && !how; attempt++) {
               const bytes = await excel.readSource(cur.workbook.id);
-              const base = await sha256Hex(bytes);
-              plan = await planLinks(bytes, cur.links, recs, keep);
+              const base = await (await apply()).sha256Hex(bytes);
+              plan = await (await apply()).planLinks(bytes, cur.links, recs, keep);
               if (!plan.cells.length) break;
               if ((await excel.setCells(cur.workbook.id, plan.cells)) === 'live') how = 'live';
               else {
@@ -214,7 +217,7 @@ export function useQuantityLinks(docKey: string | null, docId: string | null, op
                 setStatus({ kind: 'error', message: msg('Click Update Now to let this browser write to {name}.', { name: cur.workbook.name }) });
                 return;
               }
-              const plan = await planLinks(new Uint8Array(await (await h.getFile()).arrayBuffer()), cur.links, recs, keep);
+              const plan = await (await apply()).planLinks(new Uint8Array(await (await h.getFile()).arrayBuffer()), cur.links, recs, keep);
               setOutcomes(plan.outcomes);
               if (plan.cells.length) {
                 const w = await h.createWritable();
@@ -225,7 +228,7 @@ export function useQuantityLinks(docKey: string | null, docId: string | null, op
             } else if (s?.bytes) {
               // No way to write the file here: the updated workbook is downloaded, and later updates build on it.
               if (!ask) return;
-              const plan = await planLinks(s.bytes, cur.links, recs, keep);
+              const plan = await (await apply()).planLinks(s.bytes, cur.links, recs, keep);
               setOutcomes(plan.outcomes);
               session.set(docKey, { bytes: plan.bytes });
               host.download(cur.workbook.name, new Blob([plan.bytes as BlobPart], { type: XLSX }));
