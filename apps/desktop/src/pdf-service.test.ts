@@ -24,8 +24,8 @@ test('installing writes one executable script, leaves it alone the second time, 
   const app = "/Applications/red column's.app";
   assert.equal(await installPdfService(dir, app, '/Users/x/Printed', english), true);
   const file = path.join(dir, 'Print to redcolumn');
-  assert.equal(fs.statSync(file).mode & 0o777, 0o755);
   assert.equal(fs.readFileSync(file, 'utf8'), pdfServiceScript(app, '/Users/x/Printed'));
+  assert.equal(fs.statSync(file).mode & 0o777, 0o755);
   assert.equal(await installPdfService(dir, app, '/Users/x/Printed', english), false);
   // Another app's PDF service in the same folder is left alone.
   fs.writeFileSync(path.join(dir, 'Save to Cloud'), '#!/bin/sh\n');

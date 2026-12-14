@@ -11,11 +11,14 @@ const DYN = (PLAN as unknown as { xfaDynamic: { rows: { item: string; fee: strin
 /** The middle of a field's box on the page. */
 const centre = (name: string): [number, number] => [F[name]!.x + F[name]!.w / 2, F[name]!.y + F[name]!.h / 2];
 
-/** A field's value, as the Forms panel lists it. */
-const panelValue = (app: App, name: string) => app.page.locator('.forms-panel .form-fields li').filter({ has: app.page.locator('.field-name', { hasText: new RegExp(` ${name}$`) }) }).locator('input[type=text]');
+/** A pattern matching `text` exactly (field names may hold [, ] and .). */
+const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** A field's row in the Forms panel, by its exact name (names may hold [ and ]). */
-const panelRow = (app: App, name: string) => app.page.locator('.forms-panel .form-fields li').filter({ has: app.page.locator('.field-name', { hasText: new RegExp(` ${name.replace(/[.[\]]/g, '\\$&')}$`) }) });
+/** A field's value, as the Forms panel lists it. */
+const panelValue = (app: App, name: string) => app.page.locator('.forms-panel .form-fields li').filter({ has: app.page.locator('.field-name', { hasText: new RegExp(` ${literal(name)}$`) }) }).locator('input[type=text]');
+
+/** A field's row in the Forms panel, by its exact name. */
+const panelRow = (app: App, name: string) => app.page.locator('.forms-panel .form-fields li').filter({ has: app.page.locator('.field-name', { hasText: new RegExp(` ${literal(name)}$`) }) });
 
 /** Clicks a field on the page and types into it, as a person would; Enter keeps the value. */
 async function type(app: App, name: string, text: string) {
