@@ -3,8 +3,8 @@ import test from 'node:test';
 import { browserTransport } from './browserTransport';
 import { GLEAN_AGENT_TYPES, gleanChatRequest, GleanProvider, takeLines, type GleanTransport } from './glean';
 import { startMockGlean } from './mockGlean';
-import { ChatAuthError, ChatBusyError } from './provider';
-import { browserSignIn } from './session';
+import { ChatAuthError, ChatBusyError } from '../chat/provider';
+import { gleanConnector } from './connector';
 
 const labels = { agentType: (type: string) => ({ label: `L-${type}`, description: `D-${type}` }) };
 
@@ -169,9 +169,10 @@ test('a token Glean rejects on the agent list is a sign-in error', async () => {
 test('the browser sign-in checks a token on the older list when the new one is missing', async () => {
   const glean = await startMockGlean({ platformAgents: false });
   try {
-    const signIn = browserSignIn();
-    await assert.rejects(signIn.useToken(glean.origin, 'wrong'), /did not accept/);
-    assert.deepEqual(await signIn.useToken(glean.origin, 'test-token'), { origin: glean.origin, method: 'token' });
+    const connector = gleanConnector({ desktop: null });
+    await assert.rejects(connector.signIn('token', { instance: glean.origin, token: 'wrong' }), /did not accept/);
+    assert.deepEqual(await connector.signIn('token', { instance: glean.origin, token: 'test-token' }), { provider: 'glean', address: glean.origin, method: 'token' });
+    assert.deepEqual(await connector.account(), { provider: 'glean', address: glean.origin, method: 'token' });
     assert.deepEqual(
       glean.agentRequests.map((r) => r.path),
       ['/rest/api/v1/agents/search'],

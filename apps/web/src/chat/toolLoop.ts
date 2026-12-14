@@ -1,22 +1,15 @@
-import type { ChatImage, ChatProvider, ChatSource, ChatTurn } from './provider';
+import { ToolsUnsupportedError, type ChatProvider, type ChatSource, type ChatTurn, type NativeToolResult, type ToolMode, type ToolSpec } from './provider';
+import { runTextTurn } from './textToolLoop';
 
 /**
- * redcolumn's tools for a chat service that cannot take tool definitions (Glean's Chat API has no
- * such field). This is a workaround, not a protocol: the tools are described in the first message,
- * the AI asks for one with a fenced block, and the app runs it and sends the result back as the
- * next message, until the AI answers without a block or the step limit is reached.
- *
- *     ```redcolumn-tool
- *     {"name": "list_markups", "arguments": {"page": 1}}
- *     ```
+ * One message of the person's, and the tool rounds it leads to, for any chat service. A service
+ * with tool calls of its own (Claude, ChatGPT, most OpenAI-compatible servers) gets the tools as
+ * definitions and asks for them with tool calls (runNativeTurn). One without (Glean, a server that
+ * refuses tool definitions) gets the prompt-and-parse loop (textToolLoop.ts). Both run the tools
+ * through the same ToolHost, so the same dispatcher and the same approval rules apply.
  */
 
-/** A tool as the AI sees it: the local MCP server's tools/list entry. */
-export interface ToolSpec {
-  name: string;
-  description: string;
-  inputSchema: Record<string, unknown>;
-}
+export type { ToolSpec };
 
 export interface ToolOutcome {
   ok: boolean;
@@ -25,7 +18,7 @@ export interface ToolOutcome {
   images?: { mimeType: string; data: string }[];
 }
 
-/** Lists the tools and runs one. `run` asks the person first where the MCP server would. */
+/** Lists the tools and runs one. `run` asks the person first where the chat's policy says to. */
 export interface ToolHost {
   tools(): Promise<ToolSpec[]>;
   run(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<ToolOutcome>;
@@ -63,7 +56,7 @@ export interface LoopOptions {
   userText: string;
   /** Replies with tool calls allowed before the loop stops and says so. */
   maxSteps?: number;
-  /** More instructions for the AI, put before the tool list (how this chat shows its answers). */
+  /** More instructions for the AI (how this chat shows its answers). */
   guide?: string;
   events?: LoopEvents;
   signal?: AbortSignal;
@@ -72,15 +65,14 @@ export interface LoopOptions {
 /** Tool rounds per message the person sends. Each is one more request to the chat service. */
 export const DEFAULT_MAX_STEPS = 12;
 
-/** Tool calls taken from one reply; more is a sign the reply went wrong. */
-export const MAX_CALLS_PER_REPLY = 8;
-
 /** A tool result longer than this is cut, so one list does not fill the service's context. */
 export const MAX_RESULT_CHARS = 30_000;
 
-const FENCE = '```';
-const TOOL_TAG = 'redcolumn-tool';
-const RESULT_TAG = 'redcolumn-result';
+/** Pictures passed on per round of tools. */
+export const MAX_PICTURES = 4;
+
+/** Who the AI is talking to, for every service. English: it is read by the AI. */
+export const INTRO = 'You are chatting inside redcolumn, a PDF markup and construction takeoff app, and can use its tools on the drawings the person has open.';
 
 /**
  * Checks a value against the subset of JSON Schema the tools use: type, properties, required,
@@ -154,201 +146,96 @@ function typeMatches(type: unknown, value: unknown): boolean {
   }
 }
 
-export interface ParsedReply {
-  /** The reply without its tool blocks: what the person reads. */
-  prose: string;
-  calls: ToolCall[];
-  /** Why a block could not be used. Any of these and none of the calls run. */
-  errors: string[];
+/** A tool result cut to MAX_RESULT_CHARS, saying how much was cut. */
+export function cutResult(text: string): string {
+  return text.length > MAX_RESULT_CHARS ? `${text.slice(0, MAX_RESULT_CHARS)}\n[cut: ${text.length - MAX_RESULT_CHARS} more characters]` : text;
 }
 
-/** Takes the tool blocks out of a reply and checks each against the tools' schemas. */
-export function parseReply(text: string, tools: readonly ToolSpec[]): ParsedReply {
-  const byName = new Map(tools.map((t) => [t.name, t]));
-  const calls: ToolCall[] = [];
-  const errors: string[] = [];
-  const open = new RegExp(`${FENCE}[ \\t]*${TOOL_TAG}[^\\n]*\\n`, 'g');
-  let prose = '';
-  let at = 0;
-  let match: RegExpExecArray | null;
-  while ((match = open.exec(text))) {
-    prose += text.slice(at, match.index);
-    const start = match.index + match[0].length;
-    const close = text.indexOf(FENCE, start);
-    if (close < 0) {
-      errors.push(`A ${TOOL_TAG} block was not closed with ${FENCE}.`);
-      at = text.length;
-      break;
-    }
-    at = close + FENCE.length;
-    open.lastIndex = at;
-    const body = text.slice(start, close).trim();
-    let value: unknown;
-    try {
-      value = JSON.parse(body);
-    } catch {
-      errors.push(`A ${TOOL_TAG} block is not valid JSON: ${body.slice(0, 200)}`);
-      continue;
-    }
-    if (!value || typeof value !== 'object' || Array.isArray(value)) {
-      errors.push(`A ${TOOL_TAG} block must be a JSON object with "name" and "arguments".`);
-      continue;
-    }
-    const { name, arguments: args = {} } = value as { name?: unknown; arguments?: unknown };
-    if (typeof name !== 'string' || !name) {
-      errors.push(`A ${TOOL_TAG} block has no "name".`);
-      continue;
-    }
-    const tool = byName.get(name);
-    if (!tool) {
-      errors.push(`There is no tool called ${name}. Use tool_search to find tools.`);
-      continue;
-    }
-    if (!args || typeof args !== 'object' || Array.isArray(args)) {
-      errors.push(`The "arguments" of ${name} must be a JSON object.`);
-      continue;
-    }
-    const problem = schemaError(tool.inputSchema, args);
-    if (problem) {
-      errors.push(`${name}: ${problem}.`);
-      continue;
-    }
-    calls.push({ name, arguments: args as Record<string, unknown> });
+/** Runs one tool, turning a throw (a denial, a failure) into a failed result. */
+export async function runTool(host: ToolHost, call: ToolCall, signal?: AbortSignal): Promise<ToolOutcome> {
+  try {
+    return await host.run(call.name, call.arguments, signal);
+  } catch (err) {
+    return { ok: false, text: err instanceof Error && err.message ? err.message : 'The tool failed.' };
   }
-  prose += text.slice(at);
-  if (!errors.length && calls.length > MAX_CALLS_PER_REPLY) errors.push(`Ask for at most ${MAX_CALLS_PER_REPLY} tools in one reply.`);
-  // A tag with no fence is an attempt the pattern above did not see.
-  if (!calls.length && !errors.length && prose.includes(TOOL_TAG)) errors.push(`Put each tool call in a fenced block that starts with ${FENCE}${TOOL_TAG} on its own line.`);
-  return { prose: prose.replace(/\n{3,}/g, '\n\n').trim(), calls, errors };
 }
 
 /**
- * Reply text as a person should see it: tool-call and tool-result blocks taken out, including one
- * still arriving (an unclosed block, or the start of its fence at the very end of the text).
- */
-export function displayText(text: string): string {
-  let out = text.replace(new RegExp(`${FENCE}[ \\t]*redcolumn-(?:tool|result)[^\\n]*\\n[\\s\\S]*?${FENCE}`, 'g'), '');
-  const open = out.search(new RegExp(`${FENCE}[ \\t]*redcolumn-(?:tool|result)`));
-  if (open >= 0) out = out.slice(0, open);
-  for (let k = Math.min(out.length, FENCE.length + RESULT_TAG.length); k > 0; k--) {
-    const tail = out.slice(-k);
-    // Backticks that would close an open code fence are that fence's end, not a tool block starting.
-    const fencesBefore = out.slice(0, -k).split(FENCE).length - 1;
-    if (tail.startsWith('`') && fencesBefore % 2 === 0 && (`${FENCE}${TOOL_TAG}`.startsWith(tail) || `${FENCE}${RESULT_TAG}`.startsWith(tail))) {
-      out = out.slice(0, -k);
-      break;
-    }
-  }
-  return out.replace(/\n{3,}/g, '\n\n').trim();
-}
-
-/** The instructions sent ahead of the person's first message. English: it is read by the AI. */
-export function toolPreamble(tools: readonly ToolSpec[], guide = ''): string {
-  const lines = tools.map((t) => `### ${t.name}\n${t.description}\nArguments (JSON Schema): ${JSON.stringify(t.inputSchema)}`);
-  return [
-    'You are chatting inside redcolumn, a PDF markup and construction takeoff app, and can use its tools on the drawings the person has open.',
-    `To use a tool, reply with one or more blocks exactly like this, and write nothing after the last block:`,
-    `${FENCE}${TOOL_TAG}\n{"name": "list_open_documents", "arguments": {}}\n${FENCE}`,
-    `redcolumn runs them and answers with a ${FENCE}${RESULT_TAG} block for each, then you continue. Only use tool names listed below or found with tool_search, and arguments that match their schema. Tools that change a drawing wait for the person to Allow them; a refusal comes back as an error. When you need no tool, answer normally with no ${TOOL_TAG} block.`,
-    ...(guide ? [guide] : []),
-    'Tools:',
-    ...lines,
-    '---',
-    'The person says:',
-  ].join('\n\n');
-}
-
-/** The tool results message sent back to the service. */
-export function resultMessage(results: readonly { call: ToolCall; outcome: ToolOutcome }[]): string {
-  return results
-    .map(({ call, outcome }) => {
-      const text = outcome.text.length > MAX_RESULT_CHARS ? `${outcome.text.slice(0, MAX_RESULT_CHARS)}\n[cut: ${outcome.text.length - MAX_RESULT_CHARS} more characters]` : outcome.text;
-      return `${FENCE}${RESULT_TAG}\n${JSON.stringify({ name: call.name, ok: outcome.ok })}\n${text}\n${FENCE}`;
-    })
-    .join('\n\n');
-}
-
-/** The re-ask after a reply whose tool blocks could not be used. */
-export function correctionMessage(errors: readonly string[]): string {
-  return `${FENCE}${RESULT_TAG}\n${JSON.stringify({ ok: false })}\nYour tool call could not be used:\n- ${errors.join('\n- ')}\nReply again with corrected ${TOOL_TAG} blocks.\n${FENCE}`;
-}
-
-/** The conversation as sent: the instructions go in front of the first user turn. */
-export function withPreamble(turns: readonly ChatTurn[], preamble: string): ChatTurn[] {
-  const first = turns.findIndex((t) => t.role === 'user');
-  return turns.map((t, i) => (i === first ? { role: 'user', text: `${preamble}\n\n${t.text}` } : t));
-}
-
-/**
- * Sends the person's message and runs the tools the replies ask for. Returns the conversation to
- * send next time (tool results included). One malformed reply gets one automatic re-ask.
+ * Sends the person's message and runs the tools the replies ask for, with the service's own tool
+ * calls where it has them and the prompt-and-parse loop where it does not. Returns the
+ * conversation to send next time (tool results included).
  */
 export async function runChatTurn(options: LoopOptions): Promise<ChatTurn[]> {
+  if (options.provider.toolMode === 'text') return runTextTurn(options);
+  try {
+    return await runNativeTurn(options);
+  } catch (err) {
+    // A server that refuses tool definitions (it said so on the first request): the same message, with text tools.
+    // The provider switched itself to text tools when it threw.
+    if (err instanceof ToolsUnsupportedError && (options.provider.toolMode as ToolMode) === 'text') return runTextTurn({ ...options, quietUser: true });
+    throw err;
+  }
+}
+
+/** The instructions for a service with tool calls of its own, sent as its system prompt. */
+export function nativeSystem(guide = ''): string {
+  return [INTRO, 'Tools that change a drawing may wait for the person to Allow them; a refusal comes back as a failed result.', ...(guide ? [guide] : [])].join('\n\n');
+}
+
+/**
+ * The loop for a service with tool calls of its own. Each reply's calls are checked against the
+ * tools' schemas, run in order, and their results (with any pictures) go back in the next turn.
+ * At the step limit the calls are answered as not run, so the conversation stays one the service
+ * accepts next time.
+ */
+export async function runNativeTurn(options: LoopOptions & { quietUser?: boolean }): Promise<ChatTurn[]> {
   const { provider, modelId, host, userText, events = {}, signal } = options;
   const maxSteps = options.maxSteps ?? DEFAULT_MAX_STEPS;
   const tools = await host.tools();
-  const preamble = toolPreamble(tools, options.guide);
+  const byName = new Map(tools.map((t) => [t.name, t]));
+  const system = nativeSystem(options.guide);
   const turns: ChatTurn[] = [...options.turns, { role: 'user', text: userText }];
-  events.onEntry?.({ kind: 'user', text: userText });
-  let reasked = false;
+  if (!options.quietUser) events.onEntry?.({ kind: 'user', text: userText });
   let steps = 0;
   for (;;) {
     signal?.throwIfAborted();
     events.onReplyStart?.();
-    const reply = await provider.send(withPreamble(turns, preamble), modelId, { onText: events.onText, onStatus: events.onStatus }, signal);
-    turns.push({ role: 'assistant', text: reply.text });
-    const parsed = parseReply(reply.text, tools);
-    if (parsed.prose || (!parsed.calls.length && !parsed.errors.length)) events.onEntry?.({ kind: 'assistant', text: parsed.prose, sources: reply.sources });
-    if (parsed.errors.length) {
-      if (reasked) {
-        events.onEntry?.({ kind: 'notice', code: 'badToolCall', detail: parsed.errors.join(' ') });
-        return turns;
-      }
-      reasked = true;
-      turns.push({ role: 'user', text: correctionMessage(parsed.errors) });
-      continue;
-    }
-    if (!parsed.calls.length) return turns;
-    reasked = false;
+    const reply = await provider.send(turns, modelId, { onText: events.onText, onStatus: events.onStatus }, signal, { tools, system });
+    const calls = reply.toolCalls ?? [];
+    turns.push({ role: 'assistant', text: reply.text, ...(calls.length ? { toolCalls: calls } : {}) });
+    if (reply.text.trim() || !calls.length) events.onEntry?.({ kind: 'assistant', text: reply.text, sources: reply.sources });
+    if (!calls.length) return turns;
     if (steps >= maxSteps) {
+      turns.push({ role: 'user', text: '', toolResults: calls.map((c) => ({ callId: c.id, name: c.name, ok: false, text: `Not run: the limit of ${maxSteps} rounds of tools for one message was reached.` })) });
       events.onEntry?.({ kind: 'notice', code: 'stepLimit', detail: String(maxSteps) });
       return turns;
     }
     steps++;
-    const results: { call: ToolCall; outcome: ToolOutcome }[] = [];
-    for (const call of parsed.calls) {
+    const results: NativeToolResult[] = [];
+    let pictures = 0;
+    for (const call of calls) {
       signal?.throwIfAborted();
-      events.onToolStart?.(call);
+      const tool = byName.get(call.name);
+      const problem = call.argumentsError ?? (tool ? schemaError(tool.inputSchema, call.arguments) : `There is no tool called ${call.name}. Use tool_search to find tools.`);
       let outcome: ToolOutcome;
-      try {
-        outcome = await host.run(call.name, call.arguments, signal);
-      } catch (err) {
-        outcome = { ok: false, text: err instanceof Error && err.message ? err.message : 'The tool failed.' };
+      if (problem) outcome = { ok: false, text: `${call.name}: ${problem}.` };
+      else {
+        events.onToolStart?.({ name: call.name, arguments: call.arguments });
+        outcome = await runTool(host, call, signal);
+        events.onEntry?.({ kind: 'tool', name: call.name, arguments: call.arguments, ok: outcome.ok, text: outcome.text });
       }
-      results.push({ call, outcome });
-      events.onEntry?.({ kind: 'tool', name: call.name, arguments: call.arguments, ok: outcome.ok, text: outcome.text });
+      const images = provider.nativeImages ? (outcome.images ?? []).slice(0, Math.max(0, MAX_PICTURES - pictures)) : [];
+      pictures += images.length;
+      const note = outcome.images?.length && !images.length ? '\n[A picture could not be passed on: this chat service takes no pictures. Use the text.]' : '';
+      results.push({ callId: call.id, name: call.name, ok: outcome.ok, text: cutResult(outcome.text) + note, ...(images.length ? { images } : {}) });
     }
-    const { fileIds, note } = await passPictures(provider, results, signal);
-    turns.push({ role: 'user', text: resultMessage(results) + note, ...(fileIds.length ? { fileIds } : {}) });
+    turns.push({ role: 'user', text: '', toolResults: results });
   }
 }
 
 /**
- * Uploads the pictures tools returned, for the results message to carry. Glean's Chat API takes
- * pictures only as uploaded files named by the message (uploadchatfiles, then uploadedFileIds).
- * When the service takes none, or refuses them, the AI is told and works from the text instead.
+ * Reply text as a person should see it: tool-call and tool-result blocks of the prompt-and-parse
+ * loop taken out, including one still arriving (an unclosed block, or the start of its fence at
+ * the very end of the text). Text from other services passes through unchanged.
  */
-export async function passPictures(provider: ChatProvider, results: readonly { call: ToolCall; outcome: ToolOutcome }[], signal?: AbortSignal): Promise<{ fileIds: string[]; note: string }> {
-  const images: ChatImage[] = results.flatMap(({ call, outcome }, i) =>
-    (outcome.images ?? []).map((img, k) => ({ name: `${call.name}-${i + 1}-${k + 1}.${img.mimeType === 'image/jpeg' ? 'jpg' : 'png'}`, mimeType: img.mimeType, data: img.data })),
-  );
-  if (!images.length) return { fileIds: [], note: '' };
-  if (!provider.upload) return { fileIds: [], note: '\n\n[The pictures could not be passed on: this chat service takes no pictures. Use the text in the results.]' };
-  try {
-    const fileIds = (await provider.upload(images.slice(0, 4), signal)).slice(0, 4);
-    return { fileIds, note: `\n\n[${fileIds.length === 1 ? 'The picture is' : 'The pictures are'} attached to this message.]` };
-  } catch (err) {
-    signal?.throwIfAborted();
-    return { fileIds: [], note: `\n\n[The pictures could not be passed on (${err instanceof Error ? err.message : 'upload failed'}). Use the text in the results.]` };
-  }
-}
+export { displayText } from './textToolLoop';

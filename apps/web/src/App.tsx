@@ -329,7 +329,6 @@ import { highlights } from './chat/highlights';
 import { useAutoCheckpoints } from './chat/useAutoCheckpoints';
 import { contains, framed, union, type AssistantView } from './desktop/assistantView';
 import { quantityTotal } from '@nb/markup/quantityLink';
-import { browserSignIn, desktopSignIn } from './chat/session';
 import { AssistantConfirmDialog } from './components/AssistantConfirmDialog';
 import { UnsavedChangesDialog, askSaveChanges } from './components/UnsavedChangesDialog';
 import { setAssistantOn } from './desktop/assistantFlag';
@@ -7328,11 +7327,6 @@ export function App() {
   useEffect(() => {
     if (chatPane.open) setChatMounted(true);
   }, [chatPane.open]);
-  // The Chat panel runs the same tools through the same dispatcher, asking before any change.
-  const chatSignIn = useMemo(() => {
-    const glean = desktop()?.glean;
-    return glean ? desktopSignIn(glean) : browserSignIn();
-  }, []);
   // The chat runs the same tools through the same dispatcher; the chat decides what to ask (chatPolicy.ts).
   const chatRun = useCallback((method: string, args: Record<string, unknown>, confirm: (message: string) => Promise<boolean>) => {
     const env = assistantRuntime.current;
@@ -13326,7 +13320,7 @@ export function App() {
               onClose={() => chatPane.setOpen(false)}
               tab={chatPane.tab}
               onTab={chatPane.setTab}
-              chat={<ChatPanel signIn={chatSignIn} run={chatRun} host={chatHost} commandLabel={chatCommandLabel} policy={prefs.chatAskEveryChange ? 'everyChange' : 'undoable'} />}
+              chat={<ChatPanel run={chatRun} host={chatHost} commandLabel={chatCommandLabel} policy={prefs.chatAskEveryChange ? 'everyChange' : 'undoable'} />}
               checkpoints={<CheckpointsView doc={chatHost.documents().find((d) => d.active) ?? null} subscribe={chatHost.subscribe} onRestored={setNotice} />}
             />
           </div>

@@ -1,10 +1,10 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { writeAtomic } from './atomic';
-import { listenForCode, SignInRefused } from './loopback';
-import { GLEAN_API, gleanOrigin, gleanUploads, isGleanPath, LOOPBACK, type GleanPath } from './gleanOrigin';
-import { pkcePair } from './pkce';
+import { writeAtomic } from '../atomic';
+import { listenForCode, SignInRefused } from '../loopback';
+import { GLEAN_API, gleanOrigin, gleanUploads, isGleanPath, LOOPBACK, type GleanPath } from './origin';
+import { pkcePair } from '../pkce';
 
 export { gleanOrigin, type GleanPath };
 

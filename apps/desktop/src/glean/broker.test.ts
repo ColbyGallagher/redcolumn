@@ -3,9 +3,9 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { startMockGlean } from '../../web/src/chat/mockGlean.ts';
+import { startMockGlean } from '../../../web/src/glean/mockGlean.ts';
 import { createServer } from 'node:http';
-import { GleanBroker, gleanOrigin } from './glean.ts';
+import { GleanBroker, gleanOrigin } from './broker.ts';
 
 test('gleanOrigin takes an instance name, a host or an https URL, and plain http only on this computer', () => {
   assert.equal(gleanOrigin('acme'), 'https://acme-be.glean.com');

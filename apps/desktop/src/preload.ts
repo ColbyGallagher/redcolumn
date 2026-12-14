@@ -141,25 +141,25 @@ contextBridge.exposeInMainWorld('redcolumn', {
     accessToken: (origin: string, forceRefresh?: boolean) => call('servers:access-token', origin, forceRefresh === true),
     reload: () => call('servers:reload'),
   },
-  // Glean chat: the main process keeps the token and makes each call (glean.ts). Chunks of the reply
-  // arrive tagged with the request's id until the call resolves with its status.
-  glean: {
-    account: () => call('glean:account'),
-    useToken: (instance: string, token: string) => call('glean:token', instance, token),
-    signIn: (instance: string) => call('glean:sign-in', instance),
-    signOut: () => call('glean:sign-out'),
-    request: async (id: string, path: string, body: unknown, onChunk: (text: string) => void) => {
+  // The Chat panel's services (chat-providers/ipc.ts): the main process keeps every key and token and
+  // makes each call. Chunks of a reply arrive tagged with the request's id until the call resolves with its status.
+  chat: {
+    account: (provider: string) => call('chat:account', provider),
+    connect: (provider: string, values: Record<string, string>) => call('chat:connect', provider, values),
+    browse: (provider: string, values: Record<string, string>) => call('chat:browse', provider, values),
+    signOut: (provider: string) => call('chat:sign-out', provider),
+    request: async (provider: string, id: string, path: string, body: unknown, onChunk: (text: string) => void) => {
       const listener = (_event: unknown, from: unknown, text: unknown) => {
         if (from === id && typeof text === 'string') onChunk(text);
       };
-      ipcRenderer.on('glean:chunk', listener);
+      ipcRenderer.on('chat:chunk', listener);
       try {
-        return await call('glean:request', id, path, body);
+        return await call('chat:request', provider, id, path, body);
       } finally {
-        unsubscribe('glean:chunk', listener as (...args: unknown[]) => void);
+        unsubscribe('chat:chunk', listener as (...args: unknown[]) => void);
       }
     },
-    cancel: (id: string) => ipcRenderer.send('glean:cancel', id),
+    cancel: (provider: string, id: string) => ipcRenderer.send('chat:cancel', provider, id),
   },
   assistantInfo: () => call('assistant:get'),
   setAssistantEnabled: (on: boolean) => call('assistant:set', on),
