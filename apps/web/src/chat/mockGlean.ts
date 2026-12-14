@@ -3,10 +3,12 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 
 /**
  * A stand-in Glean instance for tests (unit and end to end), built from the request and response
- * shapes in Glean's client OpenAPI spec (client_rest.yaml): POST /rest/api/v1/chat with streamed
- * newline-delimited ChatResponse lines, POST /rest/api/v1/agents/search, and the OAuth
- * authorization server (/.well-known/oauth-authorization-server, /oauth/register,
- * /oauth/authorize, /oauth/token). No Glean account was available to record real traffic.
+ * shapes in Glean's client and platform OpenAPI specs (client_rest.yaml, platform.yaml):
+ * POST /rest/api/v1/chat with streamed newline-delimited ChatResponse lines, the agent lists
+ * POST /api/agents/search (paged) and the older POST /rest/api/v1/agents/search, and the OAuth
+ * authorization server (/.well-known/oauth-authorization-server, /oauth/register with RFC 7592
+ * client configuration, /oauth/authorize, /oauth/token). No Glean account was available to
+ * record real traffic.
  */
 
 export interface MockChatRequest {
@@ -27,7 +29,21 @@ export interface MockGleanOptions {
   answers?: MockAnswer[];
   /** Characters per streamed text fragment. */
   chunk?: number;
-  agents?: { agent_id: string; name: string; description?: string }[];
+  agents?: MockAgent[];
+  /** False: the instance predates the Platform API, and /api/agents/search is 404. */
+  platformAgents?: boolean;
+  /** Agents per page of /api/agents/search when the request does not say. */
+  agentPageSize?: number;
+  /** False: registration gives no RFC 7592 registration_client_uri or registration_access_token. */
+  clientManagement?: boolean;
+}
+
+export interface MockAgent {
+  agent_id: string;
+  name: string;
+  description?: string;
+  is_draft?: boolean;
+  trigger?: { type: 'CHAT_MESSAGE' | 'INPUT_FORM' | 'CONTENT_TRIGGER' };
 }
 
 export interface MockGlean {
@@ -38,6 +54,10 @@ export interface MockGlean {
   /** OAuth: clients registered, and the token the code exchange gives. */
   registered: Record<string, unknown>[];
   tokenRequests: URLSearchParams[];
+  /** Agent list requests: which endpoint, and the body. */
+  agentRequests: { path: string; body: Record<string, unknown> }[];
+  /** Forgets a registered client, as an admin removing the app would. */
+  revokeClient(clientId: string): void;
   /** Tokens accepted right now; delete one to make it expire. */
   tokens: Set<string>;
   close(): Promise<void>;
@@ -75,8 +95,20 @@ export async function startMockGlean(options: MockGleanOptions = {}): Promise<Mo
   const tokens = new Set(options.tokens ?? ['test-token']);
   const chunk = options.chunk ?? 6;
   const agents = options.agents ?? [{ agent_id: 'mho4lwzylcozgoc2', name: 'HR Policy Agent', description: 'This agent answers questions about the current company HR policies.' }];
-  const state: MockGlean = { origin: '', chats: [], answers: [...(options.answers ?? [])], registered: [], tokenRequests: [], tokens, close: async () => undefined };
+  const clients = new Map<string, { redirectUris: string[]; accessToken: string }>();
+  const state: MockGlean = {
+    origin: '',
+    chats: [],
+    answers: [...(options.answers ?? [])],
+    registered: [],
+    tokenRequests: [],
+    agentRequests: [],
+    revokeClient: (clientId) => void clients.delete(clientId),
+    tokens,
+    close: async () => undefined,
+  };
   const codes = new Map<string, string>();
+  const pageSize = options.agentPageSize ?? 100;
   const server: Server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
     if (req.method === 'OPTIONS') {
@@ -97,18 +129,38 @@ export async function startMockGlean(options: MockGleanOptions = {}): Promise<Mo
       });
     }
     const body = req.method === 'POST' ? await readBody(req) : '';
-    if (url.pathname === '/oauth/register') {
+    if (url.pathname === '/oauth/register' && req.method === 'POST') {
       const client = JSON.parse(body) as Record<string, unknown>;
       state.registered.push(client);
-      return json(res, 201, { ...client, client_id: `client-${state.registered.length}` });
+      const clientId = `client-${state.registered.length}`;
+      const accessToken = `registration-${state.registered.length}`;
+      clients.set(clientId, { redirectUris: (client.redirect_uris as string[]) ?? [], accessToken });
+      const management = options.clientManagement === false ? {} : { registration_client_uri: `${state.origin}/oauth/register/${clientId}`, registration_access_token: accessToken };
+      return json(res, 201, { ...client, client_id: clientId, ...management });
+    }
+    if (url.pathname.startsWith('/oauth/register/') && req.method === 'GET') {
+      // RFC 7592 read: 401 when the client (and so its token) is gone.
+      const client = clients.get(decodeURIComponent(url.pathname.slice('/oauth/register/'.length)));
+      if (!client || req.headers.authorization !== `Bearer ${client.accessToken}`) return json(res, 401, { error: 'invalid_token' });
+      return json(res, 200, { redirect_uris: client.redirectUris });
     }
     if (url.pathname === '/oauth/authorize') {
+      const client = clients.get(url.searchParams.get('client_id') ?? '');
+      const redirect = url.searchParams.get('redirect_uri') ?? '';
+      // A registered client must come back to the exact URI it registered (RFC 6749 3.1.2.3).
+      if (client && !client.redirectUris.includes(redirect)) return json(res, 400, { error: 'invalid_request', error_description: 'redirect_uri does not match' });
+      const back = new URL(redirect);
+      back.searchParams.set('state', url.searchParams.get('state') ?? '');
+      if (!client) {
+        back.searchParams.set('error', 'unauthorized_client');
+        res.writeHead(302, { location: back.href });
+        res.end();
+        return;
+      }
       // Signs the person straight in: redirects back with a code tied to the PKCE challenge.
       const code = `code-${codes.size + 1}`;
       codes.set(code, url.searchParams.get('code_challenge') ?? '');
-      const back = new URL(url.searchParams.get('redirect_uri') ?? '');
       back.searchParams.set('code', code);
-      back.searchParams.set('state', url.searchParams.get('state') ?? '');
       res.writeHead(302, { location: back.href });
       res.end();
       return;
@@ -116,6 +168,7 @@ export async function startMockGlean(options: MockGleanOptions = {}): Promise<Mo
     if (url.pathname === '/oauth/token') {
       const form = new URLSearchParams(body);
       state.tokenRequests.push(form);
+      if (!clients.has(form.get('client_id') ?? '')) return json(res, 401, { error: 'invalid_client' });
       if (form.get('grant_type') === 'authorization_code') {
         const challenge = codes.get(form.get('code') ?? '');
         const verifier = form.get('code_verifier') ?? '';
@@ -127,9 +180,23 @@ export async function startMockGlean(options: MockGleanOptions = {}): Promise<Mo
     }
     const auth = req.headers.authorization ?? '';
     if (!auth.startsWith('Bearer ') || !tokens.has(auth.slice(7))) return json(res, 401, { message: 'Not authorized' });
+    const named = (request: { name?: unknown }) => agents.filter((a) => a.name.toLowerCase().includes(typeof request.name === 'string' ? request.name.toLowerCase() : ''));
+    const withCapabilities = (a: MockAgent) => ({ ...a, capabilities: { 'ap.io.messages': true, 'ap.io.streaming': true } });
+    if (url.pathname === '/api/agents/search' && req.method === 'POST' && options.platformAgents !== false) {
+      // PlatformAgentsSearchResponse: a page of results (and the deprecated agents copy), with a cursor.
+      const request = JSON.parse(body || '{}') as { name?: unknown; page_size?: unknown; cursor?: unknown };
+      state.agentRequests.push({ path: url.pathname, body: request });
+      const size = typeof request.page_size === 'number' ? Math.min(request.page_size, pageSize) : pageSize;
+      const start = typeof request.cursor === 'string' ? Number(request.cursor.replace(/^after-/, '')) : 0;
+      const matches = named(request);
+      const page = matches.slice(start, start + size).map(withCapabilities);
+      const more = start + size < matches.length;
+      return json(res, 200, { results: page, agents: page, has_more: more, next_cursor: more ? `after-${start + size}` : null, request_id: `req-${state.agentRequests.length}` });
+    }
     if (url.pathname === '/rest/api/v1/agents/search' && req.method === 'POST') {
-      const name = (JSON.parse(body || '{}') as { name?: string }).name ?? '';
-      return json(res, 200, { agents: agents.filter((a) => a.name.toLowerCase().includes(name.toLowerCase())).map((a) => ({ ...a, capabilities: { 'ap.io.messages': true, 'ap.io.streaming': true } })) });
+      const request = JSON.parse(body || '{}') as { name?: unknown };
+      state.agentRequests.push({ path: url.pathname, body: request });
+      return json(res, 200, { agents: named(request).map(withCapabilities) });
     }
     if (url.pathname === '/rest/api/v1/chat' && req.method === 'POST') {
       const request = JSON.parse(body) as MockChatRequest;
