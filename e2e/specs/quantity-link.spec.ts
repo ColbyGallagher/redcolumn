@@ -76,8 +76,8 @@ async function addLink(app: App, cell: string, total: string, subject: string, p
   const dialog = app.page.getByRole('dialog', { name: 'Quantity Link' });
   await dialog.getByRole('button', { name: 'Add Link…' }).click();
   await dialog.getByLabel('Cell or name').fill(cell);
-  await dialog.getByLabel('Total', { exact: true }).selectOption(total);
-  await dialog.getByLabel('Subject').selectOption([subject]);
+  await dialog.getByRole('combobox', { name: 'Total', exact: true }).selectOption(total);
+  await dialog.getByRole('listbox', { name: 'Subject', exact: true }).selectOption([subject]);
   if (pages) await dialog.getByLabel('Pages').fill(pages);
   await dialog.getByRole('button', { name: 'Save Link' }).click();
 }
@@ -123,8 +123,8 @@ test.describe('Quantity Link', () => {
       // The preview shows what the cell will get while the filter is made.
       await dialog.getByRole('button', { name: 'Add Link…' }).click();
       await dialog.getByLabel('Cell or name').fill('Estimate!B3');
-      await dialog.getByLabel('Total', { exact: true }).selectOption('count');
-      await dialog.getByLabel('Subject').selectOption(['Door']);
+      await dialog.getByRole('combobox', { name: 'Total', exact: true }).selectOption('count');
+      await dialog.getByRole('listbox', { name: 'Subject', exact: true }).selectOption(['Door']);
       // 3 + 2 doors.
       await expect(dialog.getByTestId('ql-preview')).toContainText('5 from 2 markups');
       await dialog.getByRole('button', { name: 'Save Link' }).click();
