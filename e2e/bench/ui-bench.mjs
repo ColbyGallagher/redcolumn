@@ -13,7 +13,8 @@
 //  - `*.busyPerEvent`: main-thread time per event (Chrome's own counter, includes the benchmark's
 //    own calls); `*.commitsPerEvent`: React renders per event; `*.longTaskMs`: tasks over 50 ms.
 //  - Single actions (open, upToPainted, undo, list open, filter, sort, select all, search, tab
-//    switch): from the action until the frame showing its result has been drawn.
+//    switch): from the action until the frame showing its result has been drawn. `search.big`
+//    searches minutes after opening, `search.afterOpen` as soon as the set is open.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -572,6 +573,16 @@ for (let run = 0; run < RUNS; run++) {
     });
   } finally {
     await ctx.context.close();
+  }
+  // Searching as soon as the drawing set is open, while it is still being indexed.
+  if (want('search')) {
+    const fresh2 = await fresh();
+    try {
+      await openFile(fresh2.page, BIG);
+      await scenario('searchAfterOpen', fresh2.page, async () => record('search.afterOpen', await search(fresh2.page, 'OFFICE')));
+    } finally {
+      await fresh2.context.close();
+    }
   }
 }
 await browser.close();
