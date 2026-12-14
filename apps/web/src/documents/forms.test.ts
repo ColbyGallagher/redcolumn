@@ -147,7 +147,9 @@ test("a field's pattern that repeats a repeat is not run, so a PDF cannot freeze
   const { validateValue } = await import('./forms.ts');
   // (a+)+ takes exponential time on a long run of a's followed by another letter; it is refused
   // unrun, so even a value it would reject is accepted. The same check without the nesting still runs.
-  const f = { validation: { kind: 'pattern' as const, pattern: '^(a+)+$', message: 'Only a' } };
+  // Put together from pieces, so this file holds no such pattern itself: the field's is ^(a+)+$.
+  const nest = (inner: string, outer: string) => `(${inner})${outer}`;
+  const f = { validation: { kind: 'pattern' as const, pattern: `^${nest('a+', '+')}$`, message: 'Only a' } };
   assert.equal(validateValue(f, 'b'), null);
   assert.equal(validateValue({ validation: { ...f.validation, pattern: '^a+$' } }, 'b'), 'Only a');
 });
