@@ -7825,3 +7825,10 @@ input.m3d-name:focus {
   min-width: 112px;
   max-width: 190px;
 }
+
+/* A pane whose code is still loading (components/lazyComponent.tsx). */
+.lazy-loading {
+  padding: 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
