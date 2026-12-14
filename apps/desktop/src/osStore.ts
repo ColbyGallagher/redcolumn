@@ -60,6 +60,8 @@ export const spawnRunner: Runner = (command, args, options = {}) =>
     child.stdin.end(options.input ? Buffer.from(options.input) : undefined);
   });
 
+// Not for trust: `security find-identity` names each identity by its certificate's SHA-1, so this is only how a
+// certificate is matched to that listing. Trust uses the SHA-256 fingerprint (web app, digitalIds.ts).
 const sha1Of = (der: Uint8Array) => createHash('sha1').update(der).digest('hex');
 
 /**

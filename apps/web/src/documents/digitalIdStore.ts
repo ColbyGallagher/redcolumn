@@ -39,6 +39,7 @@ function read<T>(key: string, fallback: T): T {
   }
 }
 
+// What is stored is public certificate details and the PKCS#12, which its own password encrypts; never a key or password in the clear.
 function write(key: string, value: unknown) {
   try {
     localStorage.setItem(key, JSON.stringify(value));

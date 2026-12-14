@@ -11,6 +11,7 @@ export function readLocal<T>(key: string, fallback: T): T {
   }
 }
 
+// Kept in this browser on purpose: a session's link key is the same secret its invite link carries after #.
 export function writeLocal(key: string, value: unknown) {
   try {
     if (value === null) localStorage.removeItem(key);
