@@ -26,7 +26,7 @@ Some PDFs exported from CAD carry a 3D model in a 3D annotation: the page shows 
 
 Each 3D model in the PDF opens in a tab of its own, with the same 3D ribbon tab as an IFC model, and is kept in your library as a `.u3d` or `.prc` file. You can also open a `.u3d` or `.prc` file directly with {{File > Open}}.
 
-What is shown: the parts, where they are placed and their colours. Not shown yet: textures, lights and the PDF's saved views and animations, and the finer levels of detail of a U3D mesh that only stores its coarsest level in full (the tab says so when that happens). For PRC files, only parts stored as triangles are shown; parts stored as exact surfaces only are listed as not shown.
+What is shown: the parts, where they are placed and their colours. Not shown yet: textures, lights and the PDF's saved views and animations, and the finer levels of detail of a U3D mesh that only stores its coarsest level in full (the tab says so when that happens). PRC content (the other 3D format in PDFs) is found and kept as a `.prc` file, but cannot be shown yet: its tab says so.
 
 ## The 3D ribbon tab
 

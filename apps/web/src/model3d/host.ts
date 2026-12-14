@@ -30,7 +30,10 @@ export function skippedText(skipped: readonly Skipped[]): string | null {
  */
 export async function modelIfc(file: Pick<StoredFile, 'name'>, bytes: ArrayBuffer): Promise<{ ifc: Uint8Array; note: string | null }> {
   if (!isMeshFile(file)) return { ifc: new Uint8Array(bytes), note: null };
-  const { readMeshes, meshSceneToIfc } = await import('@nb/model3d/pdf3d');
+  const { format3d, readMeshes, meshSceneToIfc } = await import('@nb/model3d/pdf3d');
+  const format = format3d(new Uint8Array(bytes));
+  if (format === 'PRC') throw new Error(msg('PRC 3D content cannot be shown yet; only U3D can.'));
+  if (!format) throw new Error(msg('It is not a U3D or PRC file.'));
   const scene = readMeshes(new Uint8Array(bytes));
   if (!scene.parts.length) throw new Error(skippedText(scene.skipped) ?? msg('It has no surfaces to show.'));
   return { ifc: new TextEncoder().encode(meshSceneToIfc(scene, file.name.replace(/\.[^.]+$/, ''))), note: skippedText(scene.skipped) };
