@@ -13,6 +13,8 @@
  * formatting (Format, Parse), financial functions, and URL functions.
  */
 
+import type { StepBudget } from './formSandbox';
+
 export type FcValue = number | string | null;
 
 /** A FormCalc error (a syntax error, division by zero, a run that took too long). */
@@ -439,6 +441,15 @@ export function binaryOp(op: string, a: FcValue, b: FcValue): FcValue {
   throw new FcError(`Unknown operator "${op}".`);
 }
 
+/** The longest string a script may make (as formSandbox.ts allows JavaScript). */
+const FC_MAX_STRING = 10_000_000;
+
+/** A length a function is asked to make, refused over the cap before the string is made. */
+function fcLength(n: number): number {
+  if (n > FC_MAX_STRING) throw new FcError('The script made a string too long to keep and was stopped.');
+  return Math.max(0, n);
+}
+
 /** The built-in functions, by lower-case name: arguments already flattened to values. */
 const BUILTINS: Record<string, (a: FcValue[]) => FcValue> = {
   abs: (a) => (a[0] === null ? null : Math.abs(fcNumber(a[0]!))),
@@ -489,11 +500,11 @@ const BUILTINS: Record<string, (a: FcValue[]) => FcValue> = {
     const sub = fcString(a[1] ?? null);
     return sub === '' ? 1 : fcString(a[0] ?? null).indexOf(sub) + 1;
   },
-  space: (a) => ' '.repeat(Math.max(0, fcNumber(a[0] ?? 0))),
+  space: (a) => ' '.repeat(fcLength(fcNumber(a[0] ?? 0))),
   // Str(n, width = 10, precision = 0): right-aligned in width, "*" when it does not fit.
   str: (a) => {
     if (a[0] === null) return null;
-    const w = a[1] === undefined ? 10 : fcNumber(a[1]);
+    const w = fcLength(a[1] === undefined ? 10 : fcNumber(a[1]));
     const p = a[2] === undefined ? 0 : Math.max(0, Math.min(15, fcNumber(a[2])));
     const s = fcRound(fcNumber(a[0] ?? 0), p).toFixed(p);
     return s.length > w ? '*'.repeat(Math.max(0, w)) : s.padStart(w, ' ');
@@ -567,6 +578,8 @@ export class FormCalc {
   constructor(
     private readonly host: FcHost,
     private readonly maxSteps = 100_000,
+    /** Steps shared with the scripts that started this one, or that it starts (see StepBudget). */
+    private readonly budget: StepBudget | null = null,
   ) {}
 
   /** Runs a script; its value is the value of its last expression. */
@@ -583,8 +596,10 @@ export class FormCalc {
     }
   }
 
-  private tick() {
-    if (++this.steps > this.maxSteps) throw new FcError('The script ran too long and was stopped.');
+  private tick(n = 1) {
+    this.steps += n;
+    if (this.steps > this.maxSteps) throw new FcError('The script ran too long and was stopped.');
+    this.budget?.spend(n);
   }
 
   private block(body: FcNode[], scopes: Map<string, FcValue>[]): FcValue {
@@ -702,10 +717,16 @@ export class FormCalc {
         }
         const user = this.funcs.get(lower);
         if (user) return this.callUser(user, this.spread(n.args, scopes), scopes);
-        const f = BUILTINS[lower];
+        // Own entries only: "constructor" and the like are not functions a script can call.
+        const f = Object.hasOwn(BUILTINS, lower) ? BUILTINS[lower] : undefined;
         if (!f) throw new FcError(`The function "${n.name}" is not supported.`);
         const args = AGGREGATES.has(lower) ? this.spread(n.args, scopes) : n.args.map((a) => this.value(this.eval(a, scopes)));
-        return f(args);
+        const out = f(args);
+        if (typeof out === 'string') {
+          if (out.length > FC_MAX_STRING) throw new FcError('The script made a string too long to keep and was stopped.');
+          this.tick(Math.floor(out.length / 1000));
+        }
+        return out;
       }
       case 'method': {
         const owner = this.resolve(n.ref, scopes);

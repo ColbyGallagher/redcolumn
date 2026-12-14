@@ -197,3 +197,14 @@ test('compiled to Acrobat JavaScript, a total recalculates the same way', () => 
   assert.equal(compile('xfa.host.messageBox("hi")', {}), null);
   assert.equal(compile('Unknown + 1', {}), null);
 });
+
+test('only the built-in functions are functions: names an object has of its own are not', () => {
+  for (const src of ['Constructor()', '__proto__()']) assert.throws(() => run(src), (e: unknown) => e instanceof FcError && /not supported/.test(e.message), src);
+});
+
+test('a string longer than ten million characters is refused, however it is made', () => {
+  assert.throws(() => run('Space(20000000)'), (e: unknown) => e instanceof FcError && /too long/.test(e.message));
+  // 1,000 doubled 15 times is 32,768,000 characters.
+  assert.throws(() => run('var s = Space(1000) var i = 0 while (i < 15) do s = Concat(s, s) i = i + 1 endwhile Len(s)'), (e: unknown) => e instanceof FcError && /too long/.test(e.message));
+  assert.equal(run('Len(Concat(Space(3), "ab"))'), 5);
+});

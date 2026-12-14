@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PDFDocument, PDFName, PDFString } from 'pdf-lib';
 import { convertXfa, xfaToPdf } from './xfa.ts';
-import { XfaForm, occurOf, readData, readTemplate, splitSom } from './xfaForm.ts';
+import { MAX_FORM_NODES, XfaForm, occurOf, readData, readTemplate, splitSom } from './xfaForm.ts';
 import { runXfaScripts } from './xfaScripts.ts';
 import { fillForm, readForm } from './forms.ts';
 import { parseXml } from './xfaXml.ts';
@@ -244,4 +244,42 @@ test('converted, the total keeps calculating: FormCalc and JavaScript calculatio
   const filled = await fillForm(out.bytes, { 'f.Items.Row.Amount': '7' });
   assert.equal(value(filled.model, 'f.Total'), '12');
   assert.equal(value(filled.model, 'f.Double'), '24');
+});
+
+const jsCalc = (src: string) => `<calculate><script contentType="application/x-javascript">${src}</script></calculate>`;
+
+test('a calculation that runs itself again (execCalculate) is not run a second time inside itself', () => {
+  const f = form(num('Self').replace('</field>', `${jsCalc('this.execCalculate(); 5')}</field>`));
+  const r = runXfaScripts(f);
+  assert.equal(f.root.children[0]!.value, 5);
+  assert.ok(r.notes.some((n) => n.node === 'Self' && /started itself again/.test(n.text)), JSON.stringify(r.notes));
+  assert.ok(!r.notes.some((n) => /call stack/i.test(n.text)), JSON.stringify(r.notes));
+});
+
+test('scripts started by another script (FormCalc and JavaScript) share its steps', () => {
+  // B's FormCalc loop is about 12,000 steps; A starts it 100 times (1.2 million), far past one script's 200,000.
+  const b = num('B').replace('</field>', '<calculate><script>var n = 0 while (n &lt; 2000) do n = n + 1 endwhile n</script></calculate></field>');
+  const a = num('A').replace('</field>', `${jsCalc('for (var i = 0; i &lt; 100; i++) B.execCalculate(); 1')}</field>`);
+  const r = runXfaScripts(form(`${b}${a}`));
+  assert.ok(r.notes.some((n) => /ran too long/.test(n.text)), JSON.stringify(r.notes));
+});
+
+test('a form cannot make more than MAX_FORM_NODES nodes, whatever its occur asks for', () => {
+  const rows = `<subform name="Row" layout="row"><occur min="0" max="-1" initial="200000"/>${text('Item')}</subform>`;
+  const f = form(`<subform name="Items" layout="tb">${rows}</subform>`);
+  // Each row is two nodes (the row and its field); together with the form's own nodes, no more than the cap.
+  assert.ok([...f.walk()].length <= MAX_FORM_NODES);
+  assert.ok(f.root.children[0]!.children.length > 1000);
+});
+
+test('character references past the last character read as the replacement character', () => {
+  assert.equal(parseXml('<a>x&#x110000;y&#65;</a>').children[0]!.text, 'x�yA');
+});
+
+test('a script object whose name is not a plain name is left out, and the script still runs', () => {
+  const vars = `<variables><script name="bad(" contentType="application/x-javascript">var k = 1;</script></variables>`;
+  const f = form(`${vars}${num('Out').replace('</field>', `${jsCalc('2 + 3')}</field>`)}`);
+  const r = runXfaScripts(f);
+  assert.equal(f.root.children.find((c) => c.name === 'Out')!.value, 5);
+  assert.deepEqual(r.notes, []);
 });
