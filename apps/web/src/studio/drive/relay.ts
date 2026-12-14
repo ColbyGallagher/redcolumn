@@ -193,8 +193,8 @@ export class RelayDrive implements DriveApi {
     if (res.ok) return res;
     const detail = ((await res.json().catch(() => null)) as { error?: string } | null)?.error;
     if (res.status === 403) throw new DriveForbiddenError(detail ?? msg('Not allowed to {what}.', { what }));
-    // Matched by the session to tell that the host ended it.
-    if (res.status === 404) throw new Error(msg('The relay could not find what was needed to {what}. The host may have ended the session.', { what }));
+    // Matched by the session (/could not find/) to tell that the host ended it, so kept in English as OneDrive's is.
+    if (res.status === 404) throw new Error(`The relay could not find what was needed to ${what}. The host may have ended the session.`);
     if (res.status === 409) throw new DriveLockedError(detail ?? msg('Could not {what}.', { what }));
     throw new Error(msg('The relay could not {what}{value}.', { what, value: detail ? `: ${detail}` : ` (${res.status})` }));
   }
