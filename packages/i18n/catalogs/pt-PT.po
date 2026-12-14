@@ -146,10 +146,6 @@ msgid "Add to Session"
 msgstr "Adicionar à sessão"
 
 #: apps/web/src/App.tsx
-msgid "Add to Session (desktop app only)"
-msgstr "Adicionar à sessão (apenas na aplicação de ambiente de trabalho)"
-
-#: apps/web/src/App.tsx
 msgid "Add to Tool Library"
 msgstr "Adicionar à biblioteca de ferramentas"
 
@@ -2331,6 +2327,10 @@ msgid "The comment this link is for is no longer in the document."
 msgstr "O comentário a que esta ligação se refere já não está no documento."
 
 #: apps/web/src/App.tsx
+msgid "The desktop app only connects to addresses you allow. Add {origin} in Preferences › Servers, reload, and try again."
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "The document has the punch columns and statuses already."
 msgstr ""
 
@@ -2422,6 +2422,10 @@ msgstr ""
 msgid "This looks like a {b} set: {round}% of the sheets checked fit that drawing standard."
 msgstr "Parece um conjunto {b}: {round}% das folhas verificadas cumprem essa norma de desenho."
 
+#: apps/web/src/App.tsx
+msgid "This page is not on https, so it cannot encrypt a session. Open redcolumn from an https address (or on this computer) to use a relay."
+msgstr ""
+
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx
 msgid "Thumbnails"
 msgstr "Miniaturas"
@@ -2437,6 +2441,10 @@ msgstr "Os carimbos de data/hora e as verificações de revogação requerem a a
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProfilesDialog.tsx
 msgid "Tool Library"
 msgstr "Biblioteca de ferramentas"
+
+#: apps/web/src/App.tsx
+msgid "Type the relay’s address."
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Unflag"
@@ -14633,8 +14641,16 @@ msgid "(page {page})"
 msgstr "(página {page})"
 
 #: apps/web/src/components/ProjectsPanel.tsx
-msgid "A Microsoft account (personal, work or school) for a OneDrive project. Opening a project link signs you in."
-msgstr "Uma conta Microsoft (pessoal, profissional ou escolar) para um projeto no OneDrive. Abrir uma ligação de projeto inicia a sessão."
+msgid "A Dropbox account for a Dropbox project, in the browser version of redcolumn. The owner invites you by email; then the project link opens it."
+msgstr ""
+
+#: apps/web/src/components/ProjectsPanel.tsx
+msgid "A Microsoft account (personal, work or school) for a OneDrive project, or a work or school account for a SharePoint one. Opening a project link signs you in."
+msgstr ""
+
+#: apps/web/src/components/ProjectsPanel.tsx
+msgid "A folder on this computer"
+msgstr ""
 
 #: apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/studio/DesktopOnlyNotice.tsx
 msgid "A project is a shared folder of PDFs for a team, such as all the drawings for one job. Everyone with access sees the same files and the same markups, and the project remembers every version of each file."
@@ -14675,6 +14691,10 @@ msgstr "Todos os projetos"
 #: apps/web/src/components/ProjectsPanel.tsx
 msgid "Already waiting to be sent"
 msgstr "Já a aguardar envio"
+
+#: apps/web/src/components/ProjectsPanel.tsx
+msgid "Another library folder…"
+msgstr ""
 
 #: apps/web/src/components/ProjectsPanel.tsx apps/web/src/studio/projects/model.ts
 msgid "Can edit"
@@ -14773,6 +14793,10 @@ msgid "Double-click a PDF to open it. Markups are shared live and need no check-
 msgstr "Faça duplo clique num PDF para o abrir. As marcações são partilhadas em direto e não precisam de registo de saída."
 
 #: apps/web/src/components/ProjectsPanel.tsx
+msgid "Dropbox opens in a window of its own. Where should redcolumn keep the sign-in?"
+msgstr ""
+
+#: apps/web/src/components/ProjectsPanel.tsx
 msgid "Encrypt the Project end to end?"
 msgstr "Encriptar o projeto de ponta a ponta?"
 
@@ -14783,6 +14807,10 @@ msgstr "Encriptado: o OneDrive guarda apenas ficheiros baralhados. A chave está
 #: apps/web/src/components/ProjectsPanel.tsx
 msgid "Encrypted: the sync service stores only scrambled files. The key is in the Project link; PDFs open only in redcolumn, and a lost link cannot be recovered"
 msgstr "Encriptado: o serviço de sincronização guarda apenas ficheiros baralhados. A chave está na ligação do projeto; os PDF abrem apenas no redcolumn e uma ligação perdida não pode ser recuperada"
+
+#: apps/web/src/components/ProjectsPanel.tsx
+msgid "Encrypted: {service} stores only scrambled files. The key is in the Project link; PDFs open only in redcolumn, and a lost link cannot be recovered"
+msgstr ""
 
 #: apps/web/src/components/ProjectsPanel.tsx
 msgid "Every comment and reply on the Project's files, in one table"
@@ -14819,6 +14847,10 @@ msgstr "Convidar…"
 #: apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/SessionsPanel.tsx
 msgid "Joined"
 msgstr "Aderiu"
+
+#: apps/web/src/components/ProjectsPanel.tsx
+msgid "Kept in: {place}"
+msgstr ""
 
 #: apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/SessionsPanel.tsx
 msgid "Link copied"
@@ -14861,6 +14893,22 @@ msgid "New project"
 msgstr "Novo projeto"
 
 #: apps/web/src/components/ProjectsPanel.tsx
+msgid "New project in Dropbox"
+msgstr ""
+
+#: apps/web/src/components/ProjectsPanel.tsx
+msgid "New project in OneDrive"
+msgstr ""
+
+#: apps/web/src/components/ProjectsPanel.tsx
+msgid "New project in SharePoint"
+msgstr ""
+
+#: apps/web/src/components/ProjectsPanel.tsx
+msgid "New project in a SharePoint library…"
+msgstr ""
+
+#: apps/web/src/components/ProjectsPanel.tsx
 msgid "New project in a folder on this computer…"
 msgstr "Novo projeto numa pasta deste computador…"
 
@@ -14883,6 +14931,10 @@ msgstr "Não encriptado: os PDF também abrem no próprio OneDrive"
 #: apps/web/src/components/ProjectsPanel.tsx
 msgid "Not encrypted: the PDFs also open in other apps"
 msgstr "Não encriptado: os PDF também abrem noutras aplicações"
+
+#: apps/web/src/components/ProjectsPanel.tsx
+msgid "Not encrypted: the PDFs also open in {service} itself"
+msgstr ""
 
 #: apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/SessionsPanel.tsx
 msgid "Not now"
@@ -14921,6 +14973,14 @@ msgid "Open from link…"
 msgstr "Abrir a partir de ligação…"
 
 #: apps/web/src/components/ProjectsPanel.tsx
+msgid "Open in Dropbox"
+msgstr ""
+
+#: apps/web/src/components/ProjectsPanel.tsx
+msgid "Open in SharePoint"
+msgstr ""
+
+#: apps/web/src/components/ProjectsPanel.tsx
 msgid "Open it first, then make your changes"
 msgstr "Abra-o primeiro e só depois faça as alterações"
 
@@ -14937,6 +14997,10 @@ msgid "Opening"
 msgstr "A abrir"
 
 #: apps/web/src/components/ProjectsPanel.tsx
+msgid "Opening it signs you in to Dropbox."
+msgstr ""
+
+#: apps/web/src/components/ProjectsPanel.tsx
 msgid "Opening it signs you in to Microsoft (a personal, work or school account)."
 msgstr "Abri-lo inicia sessão na Microsoft (conta pessoal, profissional ou escolar)."
 
@@ -14951,6 +15015,14 @@ msgstr "Proprietário: {owner}"
 #: apps/web/src/components/ProjectsPanel.tsx
 msgid "Paste the Project link or its OneDrive folder link"
 msgstr "Cole a ligação do projeto ou da sua pasta do OneDrive"
+
+#: apps/web/src/components/ProjectsPanel.tsx
+msgid "Paste the Project link, or the OneDrive, SharePoint or Dropbox link to its folder"
+msgstr ""
+
+#: apps/web/src/components/ProjectsPanel.tsx
+msgid "Paste the SharePoint link to the library folder the Project goes in (in SharePoint: the folder’s Copy link)."
+msgstr ""
 
 #: apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/SessionsPanel.tsx
 msgid "Pending"
@@ -14989,8 +15061,8 @@ msgid "Project name"
 msgstr "Nome do projeto"
 
 #: apps/web/src/components/ProjectsPanel.tsx
-msgid "Projects are stored in a OneDrive folder, or in a folder on your computer that a sync app (OneDrive, Dropbox or a company file server) shares. Either way, the files stay in storage you control."
-msgstr "Os projetos são guardados numa pasta do OneDrive, ou numa pasta do seu computador que uma aplicação de sincronização (OneDrive, Dropbox ou um servidor de ficheiros da empresa) partilha. Em qualquer dos casos, os ficheiros ficam num armazenamento que controla."
+msgid "Projects are stored in a OneDrive folder, a SharePoint library, Dropbox, or a folder on your computer that a sync app (OneDrive, Dropbox or a company file server) shares. Whichever you choose, the files stay in storage you control."
+msgstr ""
 
 #: apps/web/src/components/ProjectsPanel.tsx
 msgid "Projects you have not opened are listed here."
@@ -15120,6 +15192,18 @@ msgstr "Mostrar ficheiros"
 msgid "Show folder"
 msgstr "Mostrar pasta"
 
+#: apps/web/src/components/ProjectsPanel.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/connect/SignInForm.tsx apps/web/src/review/SignInPrompt.tsx
+msgid "Sign in"
+msgstr "Iniciar sessão"
+
+#: apps/web/src/components/ProjectsPanel.tsx
+msgid "Sign in to Dropbox"
+msgstr ""
+
+#: apps/web/src/components/ProjectsPanel.tsx
+msgid "Sign out of Dropbox ({email})"
+msgstr ""
+
 #: apps/web/src/components/ProjectsPanel.tsx
 msgid "Stop sharing the Project with {name}?"
 msgstr "Deixar de partilhar o projeto com {name}?"
@@ -15145,12 +15229,20 @@ msgid "Their Microsoft account email"
 msgstr "O e-mail da conta Microsoft da pessoa"
 
 #: apps/web/src/components/ProjectsPanel.tsx
+msgid "This browser: until you sign out of Dropbox"
+msgstr ""
+
+#: apps/web/src/components/ProjectsPanel.tsx
 msgid "This file is not on this device. Open it once online to keep a copy."
 msgstr "Este ficheiro não está neste dispositivo. Abra-o uma vez com ligação para guardar uma cópia."
 
 #: apps/web/src/components/ProjectsPanel.tsx
 msgid "This folder is empty."
 msgstr "Esta pasta está vazia."
+
+#: apps/web/src/components/ProjectsPanel.tsx
+msgid "This tab only: signed out when the tab closes"
+msgstr ""
 
 #: apps/web/src/components/ProjectsPanel.tsx
 msgid "Top of the Project"
@@ -15236,6 +15328,10 @@ msgstr "O que {name} pode fazer"
 msgid "Where it lives"
 msgstr "Onde se encontra"
 
+#: apps/web/src/components/ProjectsPanel.tsx
+msgid "Which library folder should the Project go in?"
+msgstr ""
+
 #: apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/studio/DesktopOnlyNotice.tsx
 msgid "Working on files"
 msgstr "Trabalhar em ficheiros"
@@ -15299,6 +15395,14 @@ msgstr "{b} Nunca são carregados para um servidor ou base de dados do redcolumn
 #: apps/web/src/components/ProjectsPanel.tsx
 msgid "{count} waiting to send"
 msgstr "{count} a aguardar envio"
+
+#: apps/web/src/components/ProjectsPanel.tsx
+msgid "{name} (in {place})"
+msgstr ""
+
+#: apps/web/src/components/ProjectsPanel.tsx
+msgid "{place} enforces this. Folder access follows the project folder."
+msgstr ""
 
 #: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "50 is half the pattern, 200 is twice. 100 is a quarter inch."
@@ -18049,10 +18153,6 @@ msgid "(you)"
 msgstr "(eu)"
 
 #: apps/web/src/components/SessionsPanel.tsx
-msgid "A Microsoft account (personal, work or school). The host and guests all sign in with one."
-msgstr "Uma conta Microsoft (pessoal, profissional ou escolar). O anfitrião e os convidados iniciam todos sessão com uma."
-
-#: apps/web/src/components/SessionsPanel.tsx
 msgid "A session lets several people look at the same PDFs and mark them up together at the same time, from different places. Everyone sees the others' markups and chat within seconds."
 msgstr "Uma sessão permite que várias pessoas vejam os mesmos PDF e os marquem em conjunto ao mesmo tempo, de locais diferentes. Todos veem as marcações e o chat dos outros em segundos."
 
@@ -18117,6 +18217,10 @@ msgid "Ended"
 msgstr "Terminada"
 
 #: apps/web/src/components/SessionsPanel.tsx
+msgid "For a session in OneDrive: a Microsoft account (personal, work or school). The host and guests all sign in with one. A relay or a shared folder needs no account."
+msgstr ""
+
+#: apps/web/src/components/SessionsPanel.tsx
 msgid "Forget the sign-in in redcolumn"
 msgstr "Esquecer o início de sessão no redcolumn"
 
@@ -18141,6 +18245,10 @@ msgid "In the desktop app the host can instead choose a shared folder on their c
 msgstr "Na aplicação de ambiente de trabalho, o anfitrião pode antes escolher uma pasta partilhada no seu computador: uma pasta do OneDrive, Teams ou Dropbox, ou uma unidade de rede. Ninguém inicia sessão. Todas as pessoas que consigam abrir essa pasta juntam-se escolhendo-a em Aderir, e as alterações chegam tão depressa quanto a pasta sincroniza."
 
 #: apps/web/src/components/SessionsPanel.tsx
+msgid "It is on your team’s relay at {value}. No sign-in is needed; you join as {me}."
+msgstr ""
+
+#: apps/web/src/components/SessionsPanel.tsx apps/web/src/components/sessions/SessionDialogs.tsx
 msgid "Join session"
 msgstr "Aderir à sessão"
 
@@ -18240,6 +18348,10 @@ msgstr "A partilha do OneDrive está desativada nesta cópia da aplicação, pel
 msgid "Online ({count})"
 msgstr "Com ligação ({count})"
 
+#: apps/web/src/components/SessionsPanel.tsx
+msgid "Or the session can live on a relay your team runs on its own network or server (see Help). Nobody signs in: everyone joins with the invite link, and markups appear for the others as soon as they are made. The relay stores only encrypted files."
+msgstr ""
+
 #: apps/web/src/components/SessionsPanel.tsx apps/web/src/review/OfflineNotice.tsx apps/web/src/review/SyncStatusBar.tsx
 msgid "Reconnect"
 msgstr "Voltar a ligar"
@@ -18251,6 +18363,10 @@ msgstr "Registo"
 #: apps/web/src/components/SessionsPanel.tsx
 msgid "Record as CSV"
 msgstr "Registar como CSV"
+
+#: apps/web/src/components/SessionsPanel.tsx
+msgid "Relay"
+msgstr ""
 
 #: apps/web/src/components/SessionsPanel.tsx
 msgid "Remove from session"
@@ -18387,6 +18503,10 @@ msgstr "Pode ver documentos e conversar. O anfitrião não lhe deu acesso para c
 #: apps/web/src/components/SessionsPanel.tsx
 msgid "You're invited to a Live Session in OneDrive."
 msgstr "Foi convidado para uma Sessão em direto no OneDrive."
+
+#: apps/web/src/components/SessionsPanel.tsx
+msgid "You're invited to a Live Session."
+msgstr ""
 
 #: apps/web/src/components/SessionsPanel.tsx
 msgid "Your name and email, so markups and chat show who wrote them."
@@ -21767,6 +21887,10 @@ msgid "Attendees see the invite link"
 msgstr "Os participantes veem a ligação de convite"
 
 #: apps/web/src/components/sessions/SessionDialogs.tsx
+msgid "Browsers only encrypt on https or on this computer: give the relay a certificate (see Help) and use its https address."
+msgstr ""
+
+#: apps/web/src/components/sessions/SessionDialogs.tsx
 msgid "Choose folder and start"
 msgstr "Escolher pasta e iniciar"
 
@@ -21811,10 +21935,6 @@ msgid "If anything fails to save, the session is not ended and nothing is remove
 msgstr "Se algo falhar ao guardar, a sessão não é terminada e nada é removido."
 
 #: apps/web/src/components/sessions/SessionDialogs.tsx
-msgid "Join OneDrive session"
-msgstr "Aderir à sessão do OneDrive"
-
-#: apps/web/src/components/sessions/SessionDialogs.tsx
 msgid "Join Session"
 msgstr "Aderir à sessão"
 
@@ -21851,24 +21971,16 @@ msgid "Off: the link gives view-only access, and people who mark up or chat are 
 msgstr "Desativado: a ligação dá acesso apenas de leitura, e as pessoas que marcam ou conversam são convidadas por e-mail. A ligação deixa de permitir a entrada de novas pessoas quando a sessão termina, ou ao fim de uma semana."
 
 #: apps/web/src/components/sessions/SessionDialogs.tsx
-msgid "OneDrive session link"
-msgstr "Ligação da sessão do OneDrive"
-
-#: apps/web/src/components/sessions/SessionDialogs.tsx
-msgid "OneDrive sharing is turned off, so Live Sessions need a shared folder on this computer (the desktop app)."
-msgstr "A partilha do OneDrive está desativada, pelo que as Sessões em direto precisam de uma pasta partilhada neste computador (a aplicação de ambiente de trabalho)."
-
-#: apps/web/src/components/sessions/SessionDialogs.tsx
-msgid "OneDrive sharing is turned off, so joining a Live Session needs the desktop app and a shared folder."
-msgstr "A partilha do OneDrive está desativada, pelo que aderir a uma Sessão em direto precisa da aplicação de ambiente de trabalho e de uma pasta partilhada."
-
-#: apps/web/src/components/sessions/SessionDialogs.tsx
 msgid "Open the session folder on this computer…"
 msgstr "Abrir a pasta da sessão neste computador…"
 
 #: apps/web/src/components/sessions/SessionDialogs.tsx
-msgid "Paste a OneDrive session link"
-msgstr "Cole uma ligação de sessão do OneDrive"
+msgid "Paste the invite link"
+msgstr ""
+
+#: apps/web/src/components/sessions/SessionDialogs.tsx
+msgid "Paste the invite link (relay or OneDrive)"
+msgstr ""
 
 #: apps/web/src/components/sessions/SessionDialogs.tsx
 msgid "People entered as email addresses are also invited to the OneDrive folder by email."
@@ -21881,6 +21993,10 @@ msgstr "Progresso ao terminar a sessão"
 #: apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/review/serverText.ts apps/web/src/sheets/standardsWizard.ts
 msgid "Project"
 msgstr "Projeto"
+
+#: apps/web/src/components/sessions/SessionDialogs.tsx
+msgid "Relay address{input}"
+msgstr ""
 
 #: apps/web/src/components/sessions/SessionDialogs.tsx
 msgid "Replace with a new revision: pick the new PDF; markups stay on their pages"
@@ -21923,6 +22039,10 @@ msgid "Session in a shared folder?"
 msgstr "Sessão numa pasta partilhada?"
 
 #: apps/web/src/components/sessions/SessionDialogs.tsx
+msgid "Session invite link"
+msgstr ""
+
+#: apps/web/src/components/sessions/SessionDialogs.tsx
 msgid "Session name{input}"
 msgstr "Nome da sessão{input}"
 
@@ -21957,6 +22077,10 @@ msgstr "A pasta da sessão vai para o lixo, com todos os documentos, as marcaç�
 #: apps/web/src/components/sessions/SessionDialogs.tsx
 msgid "The session is a shared folder in your OneDrive; everyone signs in with Microsoft."
 msgstr "A sessão é uma pasta partilhada no seu OneDrive; todas as pessoas iniciam sessão com a Microsoft."
+
+#: apps/web/src/components/sessions/SessionDialogs.tsx
+msgid "The session is kept on a relay your team runs (see Help). No sign-in: anyone with the invite link joins. It is always end-to-end encrypted, so the relay stores only scrambled files."
+msgstr ""
 
 #: apps/web/src/components/sessions/SessionDialogs.tsx
 msgid "To confirm, type the session name: {b}"
@@ -22013,6 +22137,10 @@ msgstr "biblioteca"
 #: apps/web/src/components/sessions/SessionDialogs.tsx
 msgid "{error} The session was not ended."
 msgstr "{error} A sessão não foi terminada."
+
+#: apps/web/src/components/sessions/SessionDialogs.tsx
+msgid "{input}A relay your team runs (no sign-in)"
+msgstr ""
 
 #: apps/web/src/components/sessions/SessionDialogs.tsx
 msgid "{input}A shared folder on this computer (OneDrive, Dropbox, Teams or a network drive)"
@@ -23177,10 +23305,6 @@ msgstr "As ligações a servidores de revisão estão desativadas neste computad
 #: apps/web/src/connect/ServersPrefs.tsx
 msgid "Server address"
 msgstr "Endereço do servidor"
-
-#: apps/web/src/connect/ServersPrefs.tsx apps/web/src/connect/SignInForm.tsx apps/web/src/review/SignInPrompt.tsx
-msgid "Sign in"
-msgstr "Iniciar sessão"
 
 #: apps/web/src/connect/ServersPrefs.tsx
 msgid "Signed out"
@@ -25427,7 +25551,7 @@ msgstr "Mostrar este problema"
 msgid "Snapshot of {title}"
 msgstr "Instantâneo de {title}"
 
-#: apps/web/src/model3d/Issues.tsx
+#: apps/web/src/model3d/Issues.tsx apps/web/src/studio/drive/dropbox.ts
 msgid "Someone"
 msgstr "Alguém"
 
@@ -27314,6 +27438,10 @@ msgid "Cannot open that session folder. The host needs to share it with “Anyon
 msgstr "Não é possível abrir essa pasta de sessão. O anfitrião tem de a partilhar com «Qualquer pessoa com a ligação»."
 
 #: apps/web/src/studio/drive/DriveSession.ts
+msgid "Cannot open that session: {value}"
+msgstr ""
+
+#: apps/web/src/studio/drive/DriveSession.ts
 msgid "Cannot read that session folder: {value}"
 msgstr "Não é possível ler essa pasta de sessão: {value}"
 
@@ -27381,6 +27509,134 @@ msgstr "Só pode ver esta sessão."
 msgid "You do not have access to this session. Ask the host to add you."
 msgstr "Não tem acesso a esta sessão. Peça ao anfitrião que o adicione."
 
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "A group"
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts apps/web/src/studio/drive/onedrive.ts
+msgid "Anyone with the link"
+msgstr "Qualquer pessoa com a ligação"
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox Projects open in the browser version of redcolumn."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox could not find what was needed to {what}."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox could not share the Project folder."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox could not {what} ({reason})."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox could not {what}: the Dropbox is full."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox could not {what}: the file changed in Dropbox since redcolumn last read it. Refresh and try again."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox did not let redcolumn {what}: the Dropbox app is missing a permission. Whoever set up redcolumn needs to turn it on."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox has not listed that file yet."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox has not opened that folder yet."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox has not read that file yet."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox is busy. Try again in a minute."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox is not set up for this site."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox sign-in failed ({status})."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox sign-in failed."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox sign-in failed{value}"
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox sign-in has expired."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox sign-in was closed."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox took too long to share the Project folder. Try again."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Members of the folder, with the link"
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Not allowed to {what} in Dropbox."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Offline: could not sign in to Dropbox."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts apps/web/src/studio/drive/onedrive.ts apps/web/src/studio/drive/relay.ts
+msgid "Offline: could not {what}."
+msgstr "Offline: não foi possível {what}."
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Share the Project folder in Dropbox first."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Sign in to Dropbox to open Dropbox Projects."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Signing in to Dropbox"
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "The Dropbox sign-in window was blocked. Allow pop-ups for this site, then try again."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "This Project is in a Dropbox folder you have not been invited to. Ask its owner to invite you by email, then open the link again."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Your team, with the link"
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "redcolumn did not {what}: that address is not Dropbox."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "redcolumn only deletes its own lock files."
+msgstr ""
+
 #: apps/web/src/studio/drive/folder.ts
 msgid "Choose a folder for the session first."
 msgstr "Escolha primeiro uma pasta para a sessão."
@@ -27426,10 +27682,6 @@ msgid "An app with access"
 msgstr "Uma aplicação com acesso"
 
 #: apps/web/src/studio/drive/onedrive.ts
-msgid "Anyone with the link"
-msgstr "Qualquer pessoa com a ligação"
-
-#: apps/web/src/studio/drive/onedrive.ts
 msgid "In the desktop app's main process, encrypted by the system key store, until you sign out. The app's pages never see it: OneDrive calls go through the main process."
 msgstr "No processo principal da aplicação de ambiente de trabalho, encriptado pelo repositório de chaves do sistema, até terminar a sessão. As páginas da aplicação nunca o veem: as chamadas ao OneDrive passam pelo processo principal."
 
@@ -27469,13 +27721,9 @@ msgstr "O início de sessão da Microsoft foi fechado."
 msgid "Microsoft was not asked for more access."
 msgstr "Não foi pedido à Microsoft mais acesso."
 
-#: apps/web/src/studio/drive/onedrive.ts
+#: apps/web/src/studio/drive/onedrive.ts apps/web/src/studio/drive/relay.ts
 msgid "Not allowed to {what}."
 msgstr "Sem permissão para {what}."
-
-#: apps/web/src/studio/drive/onedrive.ts
-msgid "Offline: could not {what}."
-msgstr "Offline: não foi possível {what}."
 
 #: apps/web/src/studio/drive/onedrive.ts
 msgid "OneDrive could not {what}: the file is open in Excel, so it is locked. Close it and the update is saved."
@@ -27520,6 +27768,74 @@ msgstr "Não foi possível ler as alterações pendentes da sessão."
 #: apps/web/src/studio/drive/pending.ts
 msgid "Could not save pending session changes."
 msgstr "Não foi possível guardar as alterações pendentes da sessão."
+
+#: apps/web/src/studio/drive/relay.ts
+msgid "A relay cannot send email. Copy the invite link and send it yourself."
+msgstr ""
+
+#: apps/web/src/studio/drive/relay.ts
+msgid "Choose a relay to start the session on."
+msgstr ""
+
+#: apps/web/src/studio/drive/relay.ts
+msgid "Could not {what}."
+msgstr ""
+
+#: apps/web/src/studio/drive/relay.ts
+msgid "Only the host can make a view-only link."
+msgstr ""
+
+#: apps/web/src/studio/drive/relay.ts
+msgid "That is not a relay address."
+msgstr ""
+
+#: apps/web/src/studio/drive/relay.ts
+msgid "That is not a relay session."
+msgstr ""
+
+#: apps/web/src/studio/drive/relay.ts
+msgid "The relay could not {what}{value}."
+msgstr ""
+
+#: apps/web/src/studio/drive/relay.ts
+msgid "The relay has not listed that file yet."
+msgstr ""
+
+#: apps/web/src/studio/drive/relay.ts
+msgid "delete a file"
+msgstr ""
+
+#: apps/web/src/studio/drive/relay.ts
+msgid "download a session file"
+msgstr ""
+
+#: apps/web/src/studio/drive/relay.ts
+msgid "read the session"
+msgstr ""
+
+#: apps/web/src/studio/drive/relay.ts
+msgid "remove the session"
+msgstr ""
+
+#: apps/web/src/studio/drive/relay.ts
+msgid "save your changes"
+msgstr ""
+
+#: apps/web/src/studio/drive/relay.ts
+msgid "start the session"
+msgstr ""
+
+#: apps/web/src/studio/drive/relay.ts
+msgid "update your status"
+msgstr ""
+
+#: apps/web/src/studio/drive/relay.ts
+msgid "upload {name}"
+msgstr ""
+
+#: apps/web/src/studio/drive/sharepoint.ts
+msgid "That is not a SharePoint link. Open the library folder in SharePoint, choose Copy link, and paste that link."
+msgstr ""
 
 #: apps/web/src/studio/projects/Project.ts
 msgid "A folder cannot be moved into itself."
@@ -27654,8 +27970,8 @@ msgid "“{clean}” is already in this folder. Check it out and in to add a rev
 msgstr "«{clean}» já está nesta pasta. Registe a saída e a entrada para acrescentar uma revisão."
 
 #: apps/web/src/studio/projects/store.ts
-msgid "That is not a Project link. Paste the link the owner sent, or the OneDrive link to the Project folder."
-msgstr "Isso não é uma ligação de Projeto. Cole a ligação que o proprietário enviou, ou a ligação do OneDrive para a pasta do Projeto."
+msgid "That is not a Project link. Paste the link the owner sent, or the OneDrive, SharePoint or Dropbox link to the Project folder."
+msgstr ""
 
 #: apps/web/src/takeoff/PortalDialog.tsx
 msgid "(outlined here)"
