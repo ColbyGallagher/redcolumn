@@ -78,4 +78,15 @@ test.describe('estimating workflow', () => {
     await panel.getByRole('button', { name: 'Count' }).click();
     await expect.poll(async () => (await app.markups()).map((m) => [m.type, m.subject, m.measurement])).toEqual([['count', 'Duplex outlet', '5 ea']]);
   });
+
+  test('a scale saved under a preset’s name is listed once in a viewport’s scale list (no duplicate React keys)', async ({ app }) => {
+    await app.open('plan.pdf');
+    // A saved scale called 1:100, as a preset is: 1:100 is 72/25.4 mm per point x 100.
+    await app.page.evaluate(() => localStorage.setItem('nb.scalePresets', JSON.stringify([{ label: '1:100', scale: { label: '1:100', metersPerPoint: (25.4 / 72 / 1000) * 100, unit: 'm' } }])));
+    await app.assistant('place_viewport', { page: 1, points: [[400, 300], [100, 100]], scale: '1:100' });
+    await app.cmd('window.measurements');
+    const select = app.page.locator('.ms-vp-row').first().getByLabel('Viewport scale');
+    await expect(select).toBeVisible();
+    expect((await select.locator('option').allInnerTexts()).filter((t) => t === '1:100')).toHaveLength(1);
+  });
 });
