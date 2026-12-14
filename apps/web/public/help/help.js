@@ -194,10 +194,24 @@
     return out.join('\n');
   }
 
+  /** Text with its tags taken out: each `<` up to the next `>`, or a lone `<` on its own. */
+  function stripTags(text) {
+    let out = '';
+    let i = 0;
+    while (i < text.length) {
+      const lt = text.indexOf('<', i);
+      if (lt < 0) return out + text.slice(i);
+      out += text.slice(i, lt);
+      const gt = text.indexOf('>', lt + 1);
+      i = gt < 0 ? lt + 1 : gt + 1;
+    }
+    return out;
+  }
+
   function slug(text) {
-    return text
+    return stripTags(text)
       .toLowerCase()
-      .replace(/<[^>]+>|[`*[\]{}<>]/g, '')
+      .replace(/[`*[\]{}]/g, '')
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '');
   }
