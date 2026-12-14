@@ -6,6 +6,7 @@ import { basename, join, resolve } from 'node:path';
 import { test as base, expect, _electron as electron, type Page } from '@playwright/test';
 import { PDFDocument } from 'pdf-lib';
 import { driver, type Driver } from './driver.ts';
+import { FAKE_MEDIA } from './media.ts';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 
@@ -126,7 +127,7 @@ export const test = base.extend<{ app: App; settings: Record<string, unknown>; t
       if (policy) writeFileSync(policyFile, JSON.stringify(policy));
       const electronApp = await electron.launch({
         cwd: join(ROOT, 'apps/desktop'),
-        args: ['.', `--user-data-dir=${profile}`],
+        args: ['.', `--user-data-dir=${profile}`, ...FAKE_MEDIA],
         // APPDATA too: the assistant's endpoint file lives there (apps/desktop/src/assistant/endpoint.ts),
         // outside the profile, and must not touch the real app's or another test's.
         env: { ...process.env, RECOLUMN_E2E: '1', ELECTRON_DEV: '', APPDATA: profile, XDG_CONFIG_HOME: profile, RECOLUMN_POLICY_FILE: policyFile },
