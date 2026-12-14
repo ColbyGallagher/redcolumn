@@ -6,6 +6,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { escapeRegExp } from './safe';
 import { isNewer } from './version';
 
 /**
@@ -42,7 +43,7 @@ export async function fetchRelease(fetchFn: typeof fetch, url: string, init: Req
   let tag: string | null = null;
   for (let hop = 0; ; hop++) {
     if (!isReleaseUrl(at)) throw new Error('The update was sent somewhere other than the GitHub release.');
-    if (at.hostname === 'github.com') tag = new RegExp(`^${RELEASE_PATH}download/v(\\d+\\.\\d+\\.\\d+)/`).exec(at.pathname)?.[1] ?? tag;
+    if (at.hostname === 'github.com') tag = new RegExp(`^${escapeRegExp(RELEASE_PATH)}download/v(\\d+\\.\\d+\\.\\d+)/`).exec(at.pathname)?.[1] ?? tag;
     const res = await fetchFn(at.href, { ...init, redirect: 'manual' });
     if (![301, 302, 303, 307, 308].includes(res.status)) return { res, tag };
     const location = res.headers.get('location');

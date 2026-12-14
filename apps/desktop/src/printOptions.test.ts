@@ -29,7 +29,7 @@ test('the default printer is read from the system', () => {
 });
 
 test('CUPS lp arguments pass printer, copies, media size, greyscale and separator', () => {
-  assert.deepEqual(lpArgs(good, '/tmp/sheet.pdf'), [
+  assert.deepEqual(lpArgs(good, '/files/sheet.pdf'), [
     '-d',
     'Office',
     '-n',
@@ -43,9 +43,9 @@ test('CUPS lp arguments pass printer, copies, media size, greyscale and separato
     '-o',
     'print-color-mode=monochrome',
     '--',
-    '/tmp/sheet.pdf',
+    '/files/sheet.pdf',
   ]);
-  assert.deepEqual(lpArgs({ deviceName: 'Plotter', copies: 1, width: 1000, height: 1500, greyscale: false }, '/tmp/-weird.pdf'), [
+  assert.deepEqual(lpArgs({ deviceName: 'Plotter', copies: 1, width: 1000, height: 1500, greyscale: false }, '/files/-weird.pdf'), [
     '-d',
     'Plotter',
     '-n',
@@ -55,7 +55,7 @@ test('CUPS lp arguments pass printer, copies, media size, greyscale and separato
     '-o',
     'media=Custom.1000x1500pt',
     '--',
-    '/tmp/-weird.pdf',
+    '/files/-weird.pdf',
   ]);
 });
 
@@ -82,13 +82,13 @@ test('two-sided printing is passed on only when chosen, and only as a known valu
 });
 
 test('lp gets the IPP sides option for two-sided printing', () => {
-  const sides = (duplex?: 'one-sided' | 'long-edge' | 'short-edge') => lpArgs({ ...good, greyscale: false, duplex }, '/tmp/a.pdf').filter((a) => a.startsWith('sides='));
+  const sides = (duplex?: 'one-sided' | 'long-edge' | 'short-edge') => lpArgs({ ...good, greyscale: false, duplex }, '/files/a.pdf').filter((a) => a.startsWith('sides='));
   assert.deepEqual(sides('long-edge'), ['sides=two-sided-long-edge']);
   assert.deepEqual(sides('short-edge'), ['sides=two-sided-short-edge']);
   assert.deepEqual(sides('one-sided'), ['sides=one-sided']);
   assert.deepEqual(sides(undefined), []);
   // Options stay before the separator, the file after it.
-  assert.deepEqual(lpArgs({ ...good, greyscale: false, duplex: 'short-edge' }, '/tmp/a.pdf').slice(-4), ['-o', 'sides=two-sided-short-edge', '--', '/tmp/a.pdf']);
+  assert.deepEqual(lpArgs({ ...good, greyscale: false, duplex: 'short-edge' }, '/files/a.pdf').slice(-4), ['-o', 'sides=two-sided-short-edge', '--', '/files/a.pdf']);
 });
 
 test('Electron and the Windows print ticket get the same two-sided choice', () => {

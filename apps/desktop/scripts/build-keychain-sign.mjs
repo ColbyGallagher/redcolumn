@@ -6,9 +6,8 @@
 // Without Xcode's command line tools (swiftc) a development build goes on without it: Keychain IDs
 // are then listed but cannot sign. `--require` (the Mac package) fails instead.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { makeTempDir, removeTempDir } from '../../../scripts/lib/safe-node.mjs';
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 const source = path.join(here, '..', 'native', 'keychain-sign.swift');
@@ -23,7 +22,7 @@ try {
   console.warn('build-keychain-sign: swiftc not found; Keychain IDs will not sign in this build');
   process.exit(0);
 }
-const tmp = mkdtempSync(path.join(os.tmpdir(), 'keychain-sign-'));
+const tmp = makeTempDir('keychain-sign-');
 try {
   const parts = ['arm64', 'x86_64'].map((arch) => {
     const file = path.join(tmp, arch);
@@ -34,5 +33,5 @@ try {
   // lipo drops the linker's ad-hoc signature, without which Apple silicon will not run it.
   execFileSync('codesign', ['--force', '--sign', '-', out]);
 } finally {
-  rmSync(tmp, { recursive: true, force: true });
+  removeTempDir(tmp);
 }

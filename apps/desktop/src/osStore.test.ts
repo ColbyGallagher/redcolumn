@@ -1,19 +1,19 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, createPublicKey, verify, X509Certificate } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { encodePowerShell, issuersOf, OsStore, parseFindIdentity, parseWindowsListing, parseWindowsSignature, pemCertificates, signsDocuments, storeOfRef, type RunResult, type Runner } from './osStore.ts';
 import { TokenService } from './token.ts';
+import { makeTempDir } from './safe.ts';
 
 /**
  * Certificates made with OpenSSL for these tests: a CA, a person's certificate it issued (email
  * protection), and a self-signed code signing certificate (not a Digital ID). OpenSSL is on every
  * Mac and Linux runner; without it the tests that need certificates are skipped.
  */
-const dir = mkdtempSync(path.join(os.tmpdir(), 'rc-osstore-'));
+const dir = makeTempDir('rc-osstore-');
 after(() => rmSync(dir, { recursive: true, force: true }));
 const openssl = ['/usr/bin/openssl', 'openssl'].find((p) => {
   try {

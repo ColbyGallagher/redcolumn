@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { startMockGlean } from '../../../web/src/glean/mockGlean.ts';
 import { createServer } from 'node:http';
 import { GleanBroker, gleanOrigin } from './broker.ts';
+import { makeTempDir } from '../safe.ts';
 
 test('gleanOrigin takes an instance name, a host or an https URL, and plain http only on this computer', () => {
   assert.equal(gleanOrigin('acme'), 'https://acme-be.glean.com');
@@ -23,7 +23,7 @@ test('gleanOrigin takes an instance name, a host or an https URL, and plain http
 
 /** A broker whose "key store" marks what it encrypts, so the test can see the file is not plain. */
 async function broker(extra: Partial<ConstructorParameters<typeof GleanBroker>[0]> = {}) {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'glean-'));
+  const dir = makeTempDir('glean-');
   const file = path.join(dir, 'glean-auth.json');
   const opened: string[] = [];
   const b = new GleanBroker({

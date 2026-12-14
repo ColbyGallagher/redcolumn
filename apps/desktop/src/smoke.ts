@@ -1,6 +1,6 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { makeTempDir } from './safe';
 
 /** RECOLUMN_SMOKE=1 launches the packaged app, checks the page renders, then exits. */
 export function isSmokeRun(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -12,8 +12,8 @@ export function isSmokeRun(env: NodeJS.ProcessEnv = process.env): boolean {
  * live under user data, so a smoke run with its own folder never meets the person's running
  * app: without it the lock fails, the run quits before checking anything, and exits 0.
  */
-export function smokeUserData(tmp: string = os.tmpdir()): string {
-  return fs.mkdtempSync(path.join(tmp, 'redcolumn-smoke-'));
+export function smokeUserData(tmp?: string): string {
+  return tmp ? fs.mkdtempSync(path.join(tmp, 'redcolumn-smoke-')) : makeTempDir('redcolumn-smoke-');
 }
 
 /** Said when a smoke run still cannot take the lock, so the run fails instead of passing silently. */
