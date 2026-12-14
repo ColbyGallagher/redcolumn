@@ -39,6 +39,7 @@ export type LeftTab =
   | 'stitching'
   | 'geospatial'
   | 'ai'
+  | 'chat'
   | 'search'
   | 'forms'
   | 'sets'
@@ -56,7 +57,7 @@ export type LeftTab =
 export type BottomTab = 'markups' | 'links';
 
 /** Every panel, in the order Profiles lists them. */
-export const LEFT_TABS: readonly LeftTab[] = ['files', 'pages', 'bookmarks', 'toolchest', 'properties', 'modify', 'layers', 'measurements', 'spaces', 'signatures', 'flags', 'stitching', 'geospatial', 'ai', 'search', 'forms', 'sets', 'sessions', 'projects', 'markups', 'model3d', 'model3dViews', 'model3dSets', 'model3dIssues', 'model3dSheets', 'model3dReview', 'model3dProps', 'model3dDisplay'];
+export const LEFT_TABS: readonly LeftTab[] = ['files', 'pages', 'bookmarks', 'toolchest', 'properties', 'modify', 'layers', 'measurements', 'spaces', 'signatures', 'flags', 'stitching', 'geospatial', 'ai', 'chat', 'search', 'forms', 'sets', 'sessions', 'projects', 'markups', 'model3d', 'model3dViews', 'model3dSets', 'model3dIssues', 'model3dSheets', 'model3dReview', 'model3dProps', 'model3dDisplay'];
 
 /** Each panel's name as shown. */
 export const leftTitles = (): Record<LeftTab, string> => ({
@@ -74,6 +75,7 @@ export const leftTitles = (): Record<LeftTab, string> => ({
   stitching: msg('Stitching'),
   geospatial: msg('Geospatial'),
   ai: msg('Compare'),
+  chat: msg('Glean Chat'),
   search: msg('Search'),
   forms: msg('Forms'),
   sets: msg('Sets'),

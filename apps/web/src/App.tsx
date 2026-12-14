@@ -295,6 +295,8 @@ import { fileLocationToken, movedFiles, tokenOf } from './desktop/tokens';
 import { SessionFolderDrive } from './studio/drive/folder';
 import { confirmAssistant } from './desktop/assistantConfirm';
 import { installAssistant } from './desktop/installAssistant';
+import { ChatPanel } from './components/ChatPanel';
+import { browserSignIn, desktopSignIn } from './chat/session';
 import { AssistantConfirmDialog } from './components/AssistantConfirmDialog';
 import { UnsavedChangesDialog, askSaveChanges } from './components/UnsavedChangesDialog';
 import { setAssistantOn } from './desktop/assistantFlag';
@@ -6945,6 +6947,22 @@ export function App() {
     standards: assistantStandards,
   };
   useEffect(() => installAssistant(() => assistantRuntime.current), []);
+  // The Chat panel runs the same tools through the same dispatcher, asking before any change.
+  const chatSignIn = useMemo(() => {
+    const glean = desktop()?.glean;
+    return glean ? desktopSignIn(glean) : browserSignIn();
+  }, []);
+  const chatRun = useCallback((method: string, args: Record<string, unknown>) => {
+    const env = assistantRuntime.current;
+    return assistantCall(env.documents(), method, args, env);
+  }, []);
+  const chatApprove = useCallback(
+    (tool: string, args: Record<string, unknown>) => {
+      const details = JSON.stringify(args);
+      return confirmAssistant(msg('Glean wants to use {tool} on the open drawing: {details}', { tool, details: details.length > 400 ? `${details.slice(0, 400)}…` : details }));
+    },
+    [],
+  );
 
   // The Markups list's filter dims or hides what it leaves out, on the active pane's pages.
   useEffect(() => {
@@ -10999,6 +11017,8 @@ export function App() {
             onSideBySide={(oldId, newId) => void showSideBySide(oldId, newId)}
             onMessage={setNotice}
           />
+        ) : tab === 'chat' ? (
+          <ChatPanel signIn={chatSignIn} run={chatRun} approve={chatApprove} />
         ) : tab === 'geospatial' ? (
           <GeospatialPanel
             docKey={activeOpen?.file.hash ?? null}
@@ -13861,6 +13881,17 @@ const RAIL = lazy((): { id: LeftTab; title: string; icon: ReactNode; experimenta
       <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
         <path fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" d="M1.5 2.5h4.5v11H1.5zM10 2.5h4.5v11H10z" />
         <path fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" d="M8 4.5v2M7 5.5h2M8 9.5v2M7 10.5h2" />
+      </svg>
+    ),
+  },
+  {
+    id: 'chat',
+    title: msg('Glean Chat'),
+    scope: 'shared',
+    icon: (
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+        <path fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" d="M2 3h12v8H7l-3 2.5V11H2z" />
+        <path fill="currentColor" d="M5 6.3h1.4v1.4H5zM7.3 6.3h1.4v1.4H7.3zM9.6 6.3H11v1.4H9.6z" />
       </svg>
     ),
   },
