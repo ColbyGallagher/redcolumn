@@ -298,7 +298,8 @@ import { InstallDialog } from './components/InstallDialog';
 import { LibraryDialog } from './components/LibraryDialog';
 import { installPack } from './library/install';
 import { describeCounts } from './library/pack';
-import { droppedPdfs, forgetHandle, handleOf, hasFileLocation, pickFilesToOpen, primeFileLocations, recallHandle, rememberHandle, revealFileLocation, saveAsWithPicker, subscribeFileLocations, writeToHandle } from './storage/diskHandles';
+import { droppedPdfs, forgetHandle, handleOf, hasFileLocation, pickFilesToOpen, primeFileLocations, recallHandle, rememberHandle, revealFileLocation, sameFile, saveAsWithPicker, subscribeFileLocations, writeToHandle } from './storage/diskHandles';
+import { nameApartFrom } from './storage/exportName';
 import { desktop, type UpdateState } from './desktop/host';
 import { managedPolicy } from './desktop/policy';
 import { hostDocumentId } from './desktop/embedHost';
@@ -587,9 +588,25 @@ function marksFor(store: AppDocument): TaughtMark[] {
 /** How Quantity Link asks for a workbook and hands one back, in a browser without file writing. */
 const quantityLinkHost = { pickFile, download: (name: string, blob: Blob) => anchorDownload(name, blob) };
 
-function download(name: string, blob: Blob) {
+/** The documents open in either pane, so an export never suggests (or silently replaces) one of them. */
+let openDocumentFiles: () => readonly { id: string; name: string }[] = () => [];
+
+/** Asks before an export is written over a document that is open; true to go ahead. */
+async function allowExportTarget(picked: FileSystemFileHandle): Promise<boolean> {
+  for (const file of openDocumentFiles()) {
+    const handle = await recallHandle(file.id);
+    if (handle && (await sameFile(handle, picked))) {
+      return window.confirm(msg('{name} is a drawing you have open. Saving this export there replaces the drawing and its markups with the export. Replace it?', { name: file.name }));
+    }
+  }
+  return true;
+}
+
+function download(suggested: string, blob: Blob) {
+  // Accepting the suggested name must never replace an open drawing: "plan.pdf" becomes "plan (copy).pdf".
+  const name = nameApartFrom(suggested, openDocumentFiles().map((f) => f.name), msg('copy'));
   // Browsers with the File System Access API show a Save As dialog; others download.
-  void saveAsWithPicker(name, blob.type, blob).then(
+  void saveAsWithPicker(name, blob.type, blob, allowExportTarget).then(
     (r) => {
       if (r === 'unsupported') anchorDownload(name, blob);
     },
@@ -1991,6 +2008,7 @@ export function App() {
   const ctlOf = (pane: Pane) => (pane === 'b' ? ctlB : ctl);
   const openRefOf = (pane: Pane) => (pane === 'b' ? openBRef : openRef);
   const tabsRefOf = (pane: Pane) => (pane === 'b' ? tabsBRef : tabsARef);
+  openDocumentFiles = () => [...tabsARef.current, ...tabsBRef.current].map((t) => t.file);
   const paneParts = (pane: Pane) => ({ c: ctlOf(pane), o: openRefOf(pane).current });
 
   /** The pane whose tab list holds a pane's documents: a mirrored right pane has no tabs, its document's tab is in the left pane. */
@@ -13886,6 +13904,9 @@ export function App() {
           busy={exportBusy}
           initialFilters={prefs.excludeFilteredOnExport ? listFilters : {}}
           initialSort={listSort}
+          visibleColumns={visibleListColumns.map((c) => c.key)}
+          remembered={ws.summaryChoices ?? null}
+          onRemember={(choices) => updateWorkspace((w) => ({ ...w, summaryChoices: choices }))}
           onExport={(req) => void runExport(req)}
           onDownload={download}
           onClose={() => setSummaryOpen(false)}
