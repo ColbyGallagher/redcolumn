@@ -2423,7 +2423,7 @@ export interface ExportOptions {
   assemblies?: readonly Assembly[];
   /** The document's catalog items, product lists and takeoff templates, kept in /NBEstimating; unset leaves the file's own. */
   estimating?: Estimating;
-  /** The document's portals (Experimental), kept in /NBPortals; unset leaves the file's own. Their copies are ordinary annotations on each page. */
+  /** The document's portals, kept in /NBPortals; unset leaves the file's own. Their copies are ordinary annotations on each page. */
   portals?: readonly Portal[];
   /** AI proposals waiting for review, kept in /NBAIReview; unset leaves the file's own. */
   aiReview?: AiReviewData;

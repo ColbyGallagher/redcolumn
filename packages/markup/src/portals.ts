@@ -2,7 +2,7 @@ import { boundsOf, type Markup, type Point } from './model';
 import { markupSegments, pointInPolygon } from './geometry';
 
 /**
- * Portals (Experimental): an area that is the same on several sheets (a typical floor). A markup
+ * Portals: an area that is the same on several sheets (a typical floor). A markup
  * drawn wholly inside it on one of its pages is mirrored onto every other page at the same page
  * coordinates, and the copies stay in sync: each is a real markup on its page (so it counts once
  * per page and exports as an ordinary annotation), joined to the others by `Markup.portalLink`.

@@ -4,7 +4,7 @@ import type { MarkupDocument, PortalFacet, Point, Portal } from '@nb/markup';
 import type { MarkupTools } from '../markup/MarkupTools';
 import { PortalDialog } from './PortalDialog';
 
-// Portals (Experimental): the app side. The sync itself is in @nb/markup (portals.ts, MarkupStore).
+// Portals: the app side. The sync itself is in @nb/markup (portals.ts, MarkupStore).
 
 const NO_PORTALS: Portal[] = [];
 const noop = () => () => {};
