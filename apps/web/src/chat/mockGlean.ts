@@ -38,6 +38,8 @@ export interface MockGlean {
   /** OAuth: clients registered, and the token the code exchange gives. */
   registered: Record<string, unknown>[];
   tokenRequests: URLSearchParams[];
+  /** Tokens accepted right now; delete one to make it expire. */
+  tokens: Set<string>;
   close(): Promise<void>;
 }
 
@@ -73,7 +75,7 @@ export async function startMockGlean(options: MockGleanOptions = {}): Promise<Mo
   const tokens = new Set(options.tokens ?? ['test-token']);
   const chunk = options.chunk ?? 6;
   const agents = options.agents ?? [{ agent_id: 'mho4lwzylcozgoc2', name: 'HR Policy Agent', description: 'This agent answers questions about the current company HR policies.' }];
-  const state: MockGlean = { origin: '', chats: [], answers: [...(options.answers ?? [])], registered: [], tokenRequests: [], close: async () => undefined };
+  const state: MockGlean = { origin: '', chats: [], answers: [...(options.answers ?? [])], registered: [], tokenRequests: [], tokens, close: async () => undefined };
   const codes = new Map<string, string>();
   const server: Server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');

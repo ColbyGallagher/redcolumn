@@ -171,6 +171,8 @@ export interface RedcolumnDesktop {
   tokens?: DesktopTokens;
   microsoftAccount(clientId: string): Promise<{ email: string; name: string } | null>;
   signOut(provider: 'microsoft'): Promise<void>;
+  /** Glean sign-in and chat calls, made by the main process, which keeps the token (apps/desktop/src/glean.ts). */
+  glean?: DesktopGlean;
   /** Whether the local assistant is listening, and the command an AI client should run. */
   assistantInfo(): Promise<AssistantInfo>;
   setAssistantEnabled(on: boolean): Promise<AssistantInfo>;
@@ -380,6 +382,24 @@ export interface DesktopStapler {
   ): Promise<{ token: string; name: string }>;
   takeLaunch(): Promise<DesktopStaplerBatch[]>;
   onLaunch(cb: (batches: DesktopStaplerBatch[]) => void): () => void;
+}
+
+/** What the page learns about the Glean sign-in: never the token. */
+export interface GleanAccount {
+  origin: string;
+  method: 'token' | 'oauth';
+}
+
+export interface DesktopGlean {
+  account(): Promise<GleanAccount | null>;
+  /** Checks and saves a token made in Glean. */
+  useToken(instance: string, token: string): Promise<GleanAccount>;
+  /** Signs in through Glean in the system browser. */
+  signIn(instance: string): Promise<GleanAccount>;
+  signOut(): Promise<void>;
+  /** POSTs to /rest/api/v1/<path>; the body streams to onChunk, then the status comes back (401 with no sign-in). */
+  request(id: string, path: 'chat' | 'agents/search', body: unknown, onChunk: (text: string) => void): Promise<{ status: number; retryAfter: string | null }>;
+  cancel(id: string): void;
 }
 
 export interface AssistantInfo {

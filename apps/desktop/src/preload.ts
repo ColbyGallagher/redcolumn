@@ -139,6 +139,26 @@ contextBridge.exposeInMainWorld('redcolumn', {
     accessToken: (origin: string, forceRefresh?: boolean) => call('servers:access-token', origin, forceRefresh === true),
     reload: () => call('servers:reload'),
   },
+  // Glean chat: the main process keeps the token and makes each call (glean.ts). Chunks of the reply
+  // arrive tagged with the request's id until the call resolves with its status.
+  glean: {
+    account: () => call('glean:account'),
+    useToken: (instance: string, token: string) => call('glean:token', instance, token),
+    signIn: (instance: string) => call('glean:sign-in', instance),
+    signOut: () => call('glean:sign-out'),
+    request: async (id: string, path: string, body: unknown, onChunk: (text: string) => void) => {
+      const listener = (_event: unknown, from: unknown, text: unknown) => {
+        if (from === id && typeof text === 'string') onChunk(text);
+      };
+      ipcRenderer.on('glean:chunk', listener);
+      try {
+        return await call('glean:request', id, path, body);
+      } finally {
+        unsubscribe('glean:chunk', listener as (...args: unknown[]) => void);
+      }
+    },
+    cancel: (id: string) => ipcRenderer.send('glean:cancel', id),
+  },
   assistantInfo: () => call('assistant:get'),
   setAssistantEnabled: (on: boolean) => call('assistant:set', on),
   onAssistantCall(cb: (call: { id: string; method: string; params: unknown }) => void) {

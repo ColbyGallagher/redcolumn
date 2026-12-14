@@ -10,6 +10,7 @@ import { endpointFile } from './assistant/endpoint';
 import { askPage, cancelAssistantCalls, takeAssistantResult } from './assistant/page';
 import { AssistantService } from './assistant/service';
 import { DesktopAuth } from './auth';
+import { GleanBroker } from './glean';
 import { GraphBroker, type GraphRequest } from './graph';
 import { FolderStore } from './folderDrive';
 import { checkFill, checkLive, checkSheets, checkTable, fillWorkbook, loadExcelLinks, readSource, readWorkbookNow, writeWorkbook } from './excel';
@@ -433,6 +434,41 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   handle('auth:sign-out', (provider) => {
     if (provider === 'microsoft') for (const broker of brokers.values()) broker.reset();
     if (provider === 'microsoft') return auth.signOut(provider);
+  });
+
+  // Glean chat (glean.ts): the token stays here, encrypted; the page asks for each call and gets the body streamed back.
+  // The Chat panel hands Glean the assistant's tools, so the policy that turns the assistant off turns this off too.
+  const glean = new GleanBroker({
+    file: path.join(app.getPath('userData'), 'glean-auth.json'),
+    encrypt: (text) => (safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(text) : null),
+    decrypt: (data) => safeStorage.decryptString(data),
+    openExternal: (url) => shell.openExternal(url),
+  });
+  const gleanAllowed = () => {
+    if (policy.disableAssistant) throw managed('The AI assistant');
+  };
+  handle('glean:account', () => (policy.disableAssistant ? null : glean.account()));
+  handle('glean:token', (instance, token) => {
+    gleanAllowed();
+    return glean.useToken(instance, token);
+  });
+  handle('glean:sign-in', (instance) => {
+    gleanAllowed();
+    return glean.signIn(instance);
+  });
+  handle('glean:sign-out', () => glean.signOut());
+  ipcMain.handle('glean:request', (event, id, apiPath, body) => {
+    if (!windows.has(event.sender) || !fromApp(event)) throw new Error('Denied');
+    gleanAllowed();
+    if (typeof id !== 'string' || id.length > 100) throw new Error('That request is not allowed.');
+    const sender = event.sender;
+    return glean.request(id, apiPath, body, (text) => {
+      if (!sender.isDestroyed()) sender.send('glean:chunk', id, text);
+    });
+  });
+  ipcMain.on('glean:cancel', (event, id) => {
+    if (!windows.has(event.sender) || !fromApp(event)) return;
+    glean.cancel(id);
   });
 
   // Review servers (servers.ts): refresh tokens stay encrypted in main process via safeStorage.
