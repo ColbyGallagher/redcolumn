@@ -108,6 +108,24 @@ test('models are the agent types, then the custom agents Glean lists', async () 
   }
 });
 
+test('agents: the Most Agents Listed preference stops the reading (3 of 5 in pages of 2)', async () => {
+  const glean = await startMockGlean({
+    agentPageSize: 2,
+    agents: [1, 2, 3, 4, 5].map((n) => ({ agent_id: `p${n}`, name: `Agent ${n}`, trigger: { type: 'CHAT_MESSAGE' } })),
+  });
+  try {
+    const all = await new GleanProvider(browserTransport(glean.origin, 'test-token'), labels).models();
+    assert.equal(all.filter((m) => m.group === 'agents').length, 5, 'the default lists all five');
+    const before = glean.agentRequests.length;
+    const three = await new GleanProvider(browserTransport(glean.origin, 'test-token'), labels, { maxAgents: () => 3 }).models();
+    // Pages of two: the first request gives 2, the second asks for the 1 still wanted; no third request.
+    assert.equal(glean.agentRequests.length - before, 2);
+    assert.deepEqual(three.filter((m) => m.group === 'agents').map((m) => m.id), ['agent:p1', 'agent:p2', 'agent:p3']);
+  } finally {
+    await glean.close();
+  }
+});
+
 test('agents come from the Platform API a page at a time, chat agents only', async () => {
   const glean = await startMockGlean({
     agentPageSize: 2,

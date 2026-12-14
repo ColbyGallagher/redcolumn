@@ -112,26 +112,58 @@ test('restoreCheckpoint refuses a read-only document', () => {
   assert.throws(() => restoreCheckpoint(ro, { markups: [] }), /read-only/);
 });
 
-test('AutoCheckpointPolicy: big moments are now, small edits wait for the count or the interval', () => {
-  const p = new AutoCheckpointPolicy({ everyMs: 1000, significantChanges: 5 });
-  assert.equal(p.tick(0), false, 'nothing pending');
-  assert.equal(p.noteEdit(1, 'edit', 0), 'later');
-  assert.equal(p.tick(999), false);
-  assert.equal(p.tick(1000), true);
-  p.taken(1000);
-  assert.equal(p.tick(5000), false, 'nothing pending since');
-  assert.equal(p.noteEdit(2, 'delete', 5000), 'later', 'two deletions are small');
-  assert.equal(p.noteEdit(3, 'delete', 5001), 'now', 'three are not');
-  p.taken(5001);
-  assert.equal(p.noteEdit(1, 'bulk', 5002), 'now');
-  p.taken(5002);
-  assert.equal(p.noteEdit(0, 'assistant', 5003), 'now', 'an assistant message ends');
-  p.taken(5003);
-  for (let i = 0; i < 4; i++) assert.equal(p.noteEdit(1, 'edit', 5004 + i), 'later');
-  assert.equal(p.noteEdit(1, 'edit', 5010), 'now', 'the fifth changed markup');
-  p.taken(5010);
-  assert.equal(p.noteEdit(0, 'edit', 5011), 'later');
-  assert.equal(p.tick(99999), false, 'an edit that changed nothing is not pending');
+test('AutoCheckpointPolicy: big moments are now, small edits wait for the count or for the person to stop', () => {
+  const p = new AutoCheckpointPolicy(() => ({ editCount: 5, bulkCount: 20, deleteCount: 3 }));
+  assert.equal(p.settle(), false, 'nothing pending');
+  assert.equal(p.noteEdit(1, 'edit'), 'later');
+  assert.equal(p.settle(), true, 'one edit waits until the person stops');
+  p.taken();
+  assert.equal(p.settle(), false, 'nothing pending since');
+  assert.equal(p.noteEdit(2, 'delete'), 'later', 'two deletions are small');
+  assert.equal(p.noteEdit(3, 'delete'), 'now', 'three are not');
+  p.taken();
+  assert.equal(p.noteEdit(1, 'bulk'), 'now');
+  p.taken();
+  assert.equal(p.noteEdit(0, 'assistant'), 'now', 'an assistant message ends');
+  p.taken();
+  for (let i = 0; i < 4; i++) assert.equal(p.noteEdit(1, 'edit'), 'later');
+  assert.equal(p.noteEdit(1, 'edit'), 'now', 'the fifth changed markup');
+  p.taken();
+  assert.equal(p.noteEdit(0, 'edit'), 'later');
+  assert.equal(p.settle(), false, 'an edit that changed nothing is not pending');
+});
+
+test('AutoCheckpointPolicy: the thresholds are read at each change, so a changed preference applies at once', () => {
+  const t = { editCount: 10, bulkCount: 20, deleteCount: 3 };
+  const p = new AutoCheckpointPolicy(() => t);
+  assert.equal(p.kindOf(19, 0), 'edit');
+  assert.equal(p.kindOf(20, 0), 'bulk');
+  assert.equal(p.kindOf(4, 3), 'delete');
+  assert.equal(p.kindOf(4, 2), 'edit');
+  assert.equal(p.noteEdit(2, 'edit'), 'later', '2 of 10');
+  t.editCount = 2;
+  t.bulkCount = 5;
+  t.deleteCount = 1;
+  assert.equal(p.noteEdit(1, 'edit'), 'now', '3 changed markups is past an edit count of 2');
+  p.taken();
+  assert.equal(p.kindOf(5, 0), 'bulk');
+  assert.equal(p.kindOf(2, 1), 'delete');
+  assert.equal(p.noteEdit(1, 'delete'), 'now', 'one deletion is a big delete at a delete count of 1');
+});
+
+test('CheckpointStore: a limits function is read at each capture (a cap of 2 keeps 2)', async () => {
+  const c = clock();
+  const limits = { maxPerDocument: 60, maxBytesPerDocument: 25 * 1024 * 1024 };
+  const store = new CheckpointStore(memoryBackend(), () => limits, c.now, ids());
+  for (let i = 1; i <= 4; i++) {
+    c.advance(1);
+    await store.capture('doc', Array.from({ length: i }, (_, k) => rect(`m${k}`)), 'you', `Edit ${i}`);
+  }
+  assert.equal((await store.list('doc')).length, 4);
+  limits.maxPerDocument = 2;
+  c.advance(1);
+  await store.capture('doc', Array.from({ length: 5 }, (_, k) => rect(`m${k}`)), 'you', 'Edit 5');
+  assert.deepEqual((await store.list('doc')).map((x) => x.label), ['Edit 5', 'Edit 4']);
 });
 
 test('indexedDbBackend falls back to memory where IndexedDB is missing', async () => {

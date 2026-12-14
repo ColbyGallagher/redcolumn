@@ -13,6 +13,7 @@ import type { GleanSignIn } from '../chat/session';
 import { sheetCells } from '../chat/sheet';
 import { displayText, runChatTurn, type ChatEntry, type ToolCall } from '../chat/toolLoop';
 import { checkpointNow, setAssistantWorking } from '../chat/useAutoCheckpoints';
+import { settings } from '../settings/settings';
 import { describeToolCall, keyValues, MAX_DETAILS, type ActionText } from '../desktop/actionText';
 import type { GleanAccount } from '../desktop/host';
 import { SparkIcon } from './chat/ChatPane';
@@ -138,7 +139,7 @@ interface Pending {
 }
 
 function Conversation({ signIn, account, run, host, commandLabel, policy, onSignedOut }: { signIn: GleanSignIn; account: GleanAccount; run: ChatRun; host: ChatHost; commandLabel: Props['commandLabel']; policy: ChatConfirmPolicy; onSignedOut: (why: string | null) => void }) {
-  const provider = useMemo(() => new GleanProvider(signIn.transport(), { agentType: agentTypeLabel }), [signIn, account]);
+  const provider = useMemo(() => new GleanProvider(signIn.transport(), { agentType: agentTypeLabel }, { maxAgents: () => settings.get().chatMaxAgents }), [signIn, account]);
   const [pending, setPending] = useState<Pending | null>(null);
   const [follow, setFollow] = useState(() => remembered(FOLLOW_KEY) !== '0');
   const followRef = useRef(follow);
@@ -287,7 +288,13 @@ function Conversation({ signIn, account, run, host, commandLabel, policy, onSign
     setAssistantWorking(true);
     setRows((list) => [...list, { entry: { kind: 'user', text }, turn, mentions: picked.filter((item) => text.includes(`@${item.label}`)) }]);
     try {
+      const prefs = settings.get();
       turns.current = await runChatTurn({
+        maxSteps: prefs.chatMaxToolRounds,
+        reasks: prefs.chatReasks,
+        maxCallsPerReply: prefs.chatMaxCallsPerReply,
+        maxResultChars: prefs.chatMaxResultChars,
+        pictures: { count: prefs.chatPicturesPerMessage, maxBytes: prefs.chatPictureMaxMb * 1024 * 1024 },
         provider,
         modelId,
         host: tools,
