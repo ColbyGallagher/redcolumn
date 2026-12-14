@@ -3,7 +3,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { writeAtomic } from './atomic';
 import { listenForCode, SignInRefused } from './loopback';
-import { GLEAN_API, gleanOrigin, isGleanPath, LOOPBACK, type GleanPath } from './gleanOrigin';
+import { GLEAN_API, gleanOrigin, gleanUploads, isGleanPath, LOOPBACK, type GleanPath } from './gleanOrigin';
 import { pkcePair } from './pkce';
 
 export { gleanOrigin, type GleanPath };
@@ -363,8 +363,17 @@ export class GleanBroker {
   async request(id: string, apiPath: unknown, body: unknown, onChunk: (text: string) => void): Promise<GleanReply> {
     if (!isGleanPath(apiPath)) throw new Error('That request is not allowed.');
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('That request is not allowed.');
-    const json = JSON.stringify(body);
+    // Pictures for chat go as multipart/form-data (Glean's uploadchatfiles); everything else is JSON.
+    const uploads = apiPath === 'files' ? gleanUploads(body) : null;
+    if (apiPath === 'files' && !uploads) throw new Error('That request is not allowed.');
+    const json = uploads ? '' : JSON.stringify(body);
     if (json.length > MAX_BODY) throw new Error('That conversation is too long to send.');
+    const payload = (): { body: string | FormData; headers: Record<string, string> } => {
+      if (!uploads) return { body: json, headers: { 'content-type': 'application/json' } };
+      const form = new FormData();
+      for (const u of uploads) form.append('files', new Blob([Buffer.from(u.data, 'base64')], { type: u.mimeType }), u.name);
+      return { body: form, headers: {} };
+    };
     let saved = await this.load();
     if (!saved) return { status: 401, retryAfter: null };
     if (saved.expiresAt && saved.expiresAt < Date.now() + 60_000) saved = (await this.refresh(saved)) ?? saved;
@@ -372,13 +381,15 @@ export class GleanBroker {
     this.requests.get(id)?.abort();
     this.requests.set(id, controller);
     try {
-      const send = (token: string) =>
-        this.fetch(`${saved!.origin}${GLEAN_API[apiPath]}`, {
+      const send = (token: string) => {
+        const { body: sent, headers } = payload();
+        return this.fetch(`${saved!.origin}${GLEAN_API[apiPath]}`, {
           method: 'POST',
-          headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/plain' },
-          body: json,
+          headers: { authorization: `Bearer ${token}`, ...headers, accept: 'application/json, text/plain' },
+          body: sent,
           signal: controller.signal,
         });
+      };
       let res = await send(saved.accessToken);
       if (res.status === 401) {
         const renewed = await this.refresh(saved);

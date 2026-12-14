@@ -318,6 +318,15 @@ import { confirmAssistant } from './desktop/assistantConfirm';
 import { describeToolCall } from './desktop/actionText';
 import { installAssistant } from './desktop/installAssistant';
 import { ChatPanel } from './components/ChatPanel';
+import { ChatPane, useChatPaneState } from './components/chat/ChatPane';
+import { ChatHighlights } from './components/chat/ChatHighlights';
+import { CheckpointsView } from './components/chat/CheckpointsView';
+import type { ChatDocument, ChatHost } from './chat/host';
+import type { Mentionable } from './chat/mentions';
+import { highlights } from './chat/highlights';
+import { useAutoCheckpoints } from './chat/useAutoCheckpoints';
+import { contains, framed, union, type AssistantView } from './desktop/assistantView';
+import { quantityTotal } from '@nb/markup/quantityLink';
 import { browserSignIn, desktopSignIn } from './chat/session';
 import { AssistantConfirmDialog } from './components/AssistantConfirmDialog';
 import { UnsavedChangesDialog, askSaveChanges } from './components/UnsavedChangesDialog';
@@ -339,6 +348,17 @@ import { isTypingTarget } from './viewer/hostWindow';
 import { pdfOf, pdfTabs, type OpenFile, type OpenModel, type OpenTab } from './documents/openTabs';
 import { commonTabPrefix, formatTabLabel, reorderById, splitMiddleLabel, stripPdfExtension } from './documents/tabLabel';
 import { fontExport, markupsUseNamedFonts, missingFontsNotice, setFontNoticeSink, afterFontNotice } from './fonts/fontNotices';
+
+/** What the chat reads from the app (ChatPanel's host and the view tools), refreshed every render. */
+interface ChatLive {
+  documents(): ChatDocument[];
+  mentionables(): Mentionable[];
+  view: Pick<AssistantView, 'visible' | 'goTo'>;
+  viewer(): TileViewer | null;
+  go: ChatHost['go'];
+  quantity: ChatHost['quantity'];
+  showEdits: ChatHost['showEdits'];
+}
 
 interface Controllers {
   engine: PdfEngine;
@@ -7234,6 +7254,17 @@ export function App() {
     list: () => profiles.active().state.drawingStandards,
     save: (standard) => updateWorkspace((w) => ({ ...w, drawingStandards: [...w.drawingStandards.filter((s) => s.id !== standard.id), standard] })),
   };
+  /** What the chat and the view tools read from the app, refreshed every render (set further down). */
+  const chatLive = useRef<ChatLive>(null!);
+  const chatListeners = useRef(new Set<() => void>());
+  const assistantView = useMemo<AssistantView>(
+    () => ({
+      visible: () => chatLive.current.view.visible(),
+      goTo: (documentId, pageIndex, region) => chatLive.current.view.goTo(documentId, pageIndex, region),
+      highlight: (documentId, pageIndex, regions, options) => highlights.add({ documentId, pageIndex, regions, kind: 'point', ms: options.seconds * 1000, ...(options.label ? { label: options.label } : {}) }),
+    }),
+    [],
+  );
   const assistantRuntime = useRef({
     documents: () => assistantHost.current(),
     commands: () => commandsRef.current,
@@ -7242,6 +7273,7 @@ export function App() {
     stitch: assistantStitching,
     revealComparison: undefined as (() => void) | undefined,
     standards: assistantStandards,
+    view: assistantView,
   });
   assistantRuntime.current = {
     documents: () => assistantHost.current(),
@@ -7251,25 +7283,50 @@ export function App() {
     stitch: assistantStitching,
     revealComparison: () => showPanel('ai'),
     standards: assistantStandards,
+    view: assistantView,
   };
   useEffect(() => installAssistant(() => assistantRuntime.current), []);
+  // The chat on the right, toggled by the red Chat button in the status bar.
+  const chatPane = useChatPaneState();
+  const [chatMounted, setChatMounted] = useState(chatPane.open);
+  useEffect(() => {
+    if (chatPane.open) setChatMounted(true);
+  }, [chatPane.open]);
   // The Chat panel runs the same tools through the same dispatcher, asking before any change.
   const chatSignIn = useMemo(() => {
     const glean = desktop()?.glean;
     return glean ? desktopSignIn(glean) : browserSignIn();
   }, []);
-  const chatRun = useCallback((method: string, args: Record<string, unknown>) => {
+  // The chat runs the same tools through the same dispatcher; the chat decides what to ask (chatPolicy.ts).
+  const chatRun = useCallback((method: string, args: Record<string, unknown>, confirm: (message: string) => Promise<boolean>) => {
     const env = assistantRuntime.current;
-    return assistantCall(env.documents(), method, args, env);
+    return assistantCall(env.documents(), method, args, { ...env, confirm });
   }, []);
   const chatCommandLabel = useCallback((id: string) => commandsRef.current.get(id)?.label, []);
-  const chatApprove = useCallback(
-    (tool: string, args: Record<string, unknown>, title: string | undefined) => {
-      const action = describeToolCall(tool, args, { commandLabel: chatCommandLabel, toolTitle: () => title });
-      return confirmAssistant(msg('Glean asks to: {action}', { action: action.summary }), action.details);
-    },
-    [chatCommandLabel],
+  const chatHost = useMemo<ChatHost>(
+    () => ({
+      documents: () => chatLive.current.documents(),
+      mentionables: () => chatLive.current.mentionables(),
+      subscribe: (listener) => {
+        chatListeners.current.add(listener);
+        return () => void chatListeners.current.delete(listener);
+      },
+      go: (documentId, target) => chatLive.current.go(documentId, target),
+      quantity: (filter, total) => chatLive.current.quantity(filter, total),
+      showEdits: (documentId, changes, follow) => chatLive.current.showEdits(documentId, changes, follow),
+    }),
+    [],
   );
+  // Every open document's markups get automatic checkpoints, whoever edits them.
+  useAutoCheckpoints(pdfTabs([...tabsA, ...tabsB]).map((t) => ({ key: t.store.key, store: t.store })));
+  // The chat hears when documents open, close, turn pages or change their markups.
+  useEffect(() => {
+    const notify = () => chatListeners.current.forEach((l) => l());
+    notify();
+    const offs = pdfTabs([...tabsA, ...tabsB]).map((t) => t.store.subscribe(notify));
+    return () => offs.forEach((off) => off());
+  }, [tabsA, tabsB, activeOpen, pageIndex]);
+  const pdfLabels = useRef(new Map<string, (string | null)[]>());
 
   // The Markups list's filter dims or hides what it leaves out, on the active pane's pages.
   useEffect(() => {
@@ -7755,6 +7812,119 @@ export function App() {
     [markups, scaleOf, sheets, columnSet, takeoffAssemblies],
     quantityLinkHost,
   );
+
+  // The chat's and the view tools' window on the app, current as of this render.
+  chatLive.current = {
+    documents: () => {
+      const pages = new Map(assistantHost.current().map((d) => [d.id, d.pageIndex]));
+      return pdfTabs([...tabsA, ...tabsB]).map((t): ChatDocument => {
+        let labels = pdfLabels.current.get(t.file.id);
+        if (!labels) {
+          // The PDF's own page labels, read once; numbers stand in until they arrive.
+          pdfLabels.current.set(t.file.id, (labels = []));
+          void t.doc
+            .pageLabels()
+            .then((l) => {
+              pdfLabels.current.set(t.file.id, l);
+              chatListeners.current.forEach((fn) => fn());
+            })
+            .catch(() => undefined);
+        }
+        return {
+          id: t.file.id,
+          key: t.store.key,
+          name: t.file.name,
+          active: t === activeOpen,
+          pageCount: t.doc.pages.length,
+          pageIndex: pages.get(t.file.id) ?? 0,
+          pageLabels: labels,
+          sheets: t.doc.pages.map((_, i) => t.store.allSheets()[i]?.number || null),
+          store: t.store,
+        };
+      });
+    },
+    mentionables: () => {
+      const out: Mentionable[] = [];
+      const files = pdfTabs([...tabsA, ...tabsB]);
+      for (const t of [...tabsA, ...tabsB]) if (t.kind === 'model' && !out.some((m) => m.key === t.file.id)) out.push({ kind: 'model', key: t.file.id, label: t.file.name, documentId: t.file.id });
+      for (const t of files) {
+        if (out.some((m) => m.key === t.file.id)) continue;
+        out.push({ kind: 'document', key: t.file.id, label: t.file.name, detail: msg('{count, plural, one {# page} other {# pages}}', { count: t.doc.pages.length }), documentId: t.file.id });
+        for (const [i, sheet] of Object.entries(t.store.allSheets())) {
+          if (sheet?.number) out.push({ kind: 'sheet', key: `${t.file.id}:sheet:${i}`, label: sheet.number, detail: sheet.title || t.file.name, documentId: t.file.id, pageIndex: Number(i) });
+        }
+        for (const m of t.store.all()) {
+          if (m.type === 'image') out.push({ kind: 'image', key: `markup:${m.id}`, label: m.subject || msg('Picture on page {page}', { page: m.pageIndex + 1 }), detail: t.file.name, documentId: t.file.id, pageIndex: m.pageIndex, markupId: m.id });
+          else if (m.attachment) out.push({ kind: 'attachment', key: `markup:${m.id}`, label: m.attachment.name, detail: t.file.name, documentId: t.file.id, pageIndex: m.pageIndex, markupId: m.id });
+        }
+      }
+      return out;
+    },
+    view: {
+      visible: () => {
+        const viewer = v;
+        if (!viewer || !activeOpen) return null;
+        const pageIndex = viewer.currentPageIndex;
+        const rect = viewer.visibleRect(pageIndex);
+        const size = viewer.pageSize(pageIndex);
+        // Nearly all of the page on screen counts as the whole page.
+        const whole = !rect || !size || rect.w * rect.h > 0.97 * size.width * size.height;
+        return { documentId: activeOpen.file.id, pageIndex, region: whole ? null : rect, zoom: viewer.currentZoom };
+      },
+      goTo: async (documentId, page, region) => {
+        if (chatLive.current.view.visible()?.documentId !== documentId) {
+          const inA = tabsA.find((t) => t.file.id === documentId);
+          const inB = tabsB.find((t) => t.file.id === documentId);
+          if (!inA && !inB) return false;
+          activateTab(inA ? 'a' : 'b', (inA ?? inB)!);
+          // Wait for the pane to show it (a few frames), then move the view.
+          for (let i = 0; i < 120 && chatLive.current.view.visible()?.documentId !== documentId; i++) await new Promise((r) => requestAnimationFrame(r));
+        }
+        const viewer = chatLive.current.viewer();
+        if (!viewer) return false;
+        if (region) viewer.zoomToRect(region, 1, page);
+        else if (viewer.currentPageIndex !== page) viewer.goToPage(page);
+        return true;
+      },
+    },
+    viewer: () => v ?? null,
+    go: (documentId, target) => {
+      const doc = chatLive.current.documents().find((d) => d.id === documentId);
+      if (!doc) return;
+      if (target.kind === 'markup') {
+        const m = doc.store.get(target.id);
+        if (!m) return;
+        const size = chatLive.current.viewer()?.pageSize(m.pageIndex);
+        void Promise.resolve(chatLive.current.view.goTo(documentId, m.pageIndex, size ? framed(boundsOf(m.points), size) : boundsOf(m.points))).then(() => {
+          activeTools?.select([m.id]);
+          highlights.add({ documentId, pageIndex: m.pageIndex, regions: [boundsOf(m.points)], kind: 'point', ms: 2500 });
+        });
+      } else void chatLive.current.view.goTo(documentId, target.kind === 'page' ? target.pageIndex : target.from, null);
+    },
+    // From the store itself, so a total asked for as markups change is never a render behind.
+    quantity: (filter, total) => quantityTotal(quantityRecords(activeOpen?.store.all() ?? [], cellContext, takeoffAssemblies), filter, total),
+    showEdits: (documentId, changes, follow) => {
+      const byPage = new Map<number, { added: PageRegion[]; changed: PageRegion[]; removed: PageRegion[] }>();
+      for (const c of changes) {
+        const m = c.after ?? c.before;
+        if (!m) continue;
+        const kind = !c.before ? 'added' : !c.after ? 'removed' : 'changed';
+        const page = byPage.get(m.pageIndex) ?? { added: [], changed: [], removed: [] };
+        page[kind].push(boundsOf(m.points));
+        byPage.set(m.pageIndex, page);
+      }
+      for (const [pageIndex, kinds] of byPage)
+        for (const kind of ['added', 'changed', 'removed'] as const) if (kinds[kind].length) highlights.add({ documentId, pageIndex, regions: kinds[kind], kind, ms: 2200 });
+      if (!follow || !byPage.size) return;
+      // Follow the edit: go to it unless it is already in view.
+      const [page, kinds] = [...byPage][0]!;
+      const all = union([...kinds.added, ...kinds.changed, ...kinds.removed]);
+      const now = chatLive.current.view.visible();
+      if (now && now.documentId === documentId && now.pageIndex === page && contains(now.region, all)) return;
+      const size = chatLive.current.viewer()?.pageSize(page);
+      void chatLive.current.view.goTo(documentId, page, size ? framed(all, size) : all);
+    },
+  };
 
   // Keep a spreadsheet in step with the Markups list, when this document has one connected.
   const sheetSync = useSheetSync(activeOpen?.file.name ?? null);
@@ -10586,6 +10756,17 @@ export function App() {
     sequences: () => setSequencesOpen(true),
     security: () => setSecurityOpen(true),
     showPanel: (tab) => showPanel(tab),
+    toggleChat: () => {
+      if (chatPane.open) chatPane.setOpen(false);
+      else {
+        chatPane.setTab('chat');
+        chatPane.setOpen(true);
+      }
+    },
+    checkpoints: () => {
+      chatPane.setTab('checkpoints');
+      chatPane.setOpen(true);
+    },
     focusPanel: (id) => {
       if (id === 'markups' && ws.markupsDocked) showPanel('markups');
       else if (id === 'markups' || id === 'links') showBottomPanel(id);
@@ -11151,6 +11332,7 @@ export function App() {
     pageCount,
     pageIndex,
     libraryCount: library.length,
+    chatOpen: chatPane.open,
     templateCount: library.filter((f) => f.template).length,
     canSaveCopy: (() => {
       const d = studioDocOf(activeOpen?.file.id);
@@ -11624,7 +11806,12 @@ export function App() {
             onMessage={setNotice}
           />
         ) : tab === 'chat' ? (
-          <ChatPanel signIn={chatSignIn} run={chatRun} approve={chatApprove} commandLabel={chatCommandLabel} />
+          <div className="chat-moved">
+            <p>{msg('The chat now opens on the right side of the window, from the red Chat button in the status bar.')}</p>
+            <button type="button" className="btn primary" onClick={() => commandActions.toggleChat()}>
+              {chatPane.open ? msg('Hide the Chat') : msg('Open the Chat')}
+            </button>
+          </div>
         ) : tab === 'geospatial' ? (
           <GeospatialPanel
             docKey={activeOpen?.file.hash ?? null}
@@ -13023,8 +13210,22 @@ export function App() {
         <div id="rc-tool-dock-right" className="tool-dock" />
         {sidePanel('right')}
         {(rightHas || (railDrag && !narrowScreen())) && panelRail('right', rightRail)}
+        {chatMounted && (
+          <div className="chat-pane-slot" hidden={!chatPane.open}>
+            <ChatPane
+              width={chatPane.width}
+              onWidth={chatPane.setWidth}
+              onClose={() => chatPane.setOpen(false)}
+              tab={chatPane.tab}
+              onTab={chatPane.setTab}
+              chat={<ChatPanel signIn={chatSignIn} run={chatRun} host={chatHost} commandLabel={chatCommandLabel} policy={prefs.chatAskEveryChange ? 'everyChange' : 'undoable'} />}
+              checkpoints={<CheckpointsView doc={chatHost.documents().find((d) => d.active) ?? null} subscribe={chatHost.subscribe} onRestored={setNotice} />}
+            />
+          </div>
+        )}
       </div>
       {showBottom && !isModelActive && dockFull && bottomDock}
+      <ChatHighlights viewer={isModelActive ? null : (v ?? null)} documentId={activeOpen?.file.id ?? null} />
       <StatusBar
         viewer={v ?? null}
         rotation={(paneB ? statsB : stats)?.rotation ?? 0}
@@ -13042,6 +13243,8 @@ export function App() {
         }}
         disabled={!activeOpen}
         {...(split ? { sync, onSync: setSync } : {})}
+        chatOpen={chatPane.open}
+        onToggleChat={() => commandActions.toggleChat()}
       />
       {redactFor && (
         <ApplyRedactionsDialog

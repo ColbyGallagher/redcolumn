@@ -527,6 +527,11 @@ export class TileViewer {
     return [rect.left + this.panX + x * this.zoom, rect.top + this.panY + y * this.zoom];
   }
 
+  /** Where the viewer is on screen, in client coordinates. */
+  clientRect(): DOMRect {
+    return this.canvas.getBoundingClientRect();
+  }
+
   /** The part of a page on screen, in its own space; null when none of it is. */
   visibleRect(pageIndex = this.pageIndex): { x: number; y: number; w: number; h: number } | null {
     const size = this.doc?.pages[pageIndex];

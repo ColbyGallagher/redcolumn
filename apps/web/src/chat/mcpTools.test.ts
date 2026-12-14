@@ -71,10 +71,10 @@ test('run_command asks unless the command is one the dispatcher asks about', asy
   assert.deepEqual(asked, ['run_command']);
 });
 
-test('a picture comes back as a note, since the chat cannot pass it on', async () => {
+test('a picture comes back as a note in the text, and as the picture for the chat to upload', async () => {
   const { tools } = host(true, { width: 10, image: { mimeType: 'image/png', data: 'AAAA' } });
   await tools.tools();
-  assert.deepEqual(await tools.run('get_page_image', {}), { ok: true, text: `{"width":10}\n${IMAGE_NOTE}` });
+  assert.deepEqual(await tools.run('get_page_image', {}), { ok: true, text: `{"width":10}\n${IMAGE_NOTE}`, images: [{ mimeType: 'image/png', data: 'AAAA' }] });
 });
 
 test("the prompt gets the tool's title, and the host names every tool", async () => {

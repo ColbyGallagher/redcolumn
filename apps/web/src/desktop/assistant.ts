@@ -2,6 +2,7 @@ import { DEFAULT_STYLES, measureProps, TYPE_INFO, type AiReviewFacet, type LinkF
 import { editorContext } from '../markup/editorContext';
 import { markupLines } from './actionText';
 import { STITCH_METHODS, stitchCall } from './assistantStitch';
+import { VIEW_METHODS, viewCall, type AssistantView, type ViewMethod } from './assistantView';
 import { VIEWPORT_METHODS, viewportCall } from './assistantViewports';
 import { SYMBOL_METHODS, symbolCall, type SymbolMethod } from './assistantSymbols';
 import { requireScaleFor, SCALE_METHODS, scaleCall, type ScaleMethod } from './assistantScales';
@@ -106,6 +107,8 @@ export interface AssistantEnv {
   revealComparison?: () => void;
   /** The profile's drawing standards (get_drawing_standard, propose_standard_hints). */
   standards?: AssistantStandards;
+  /** The person's view: screenshot_view, go_to and highlight. */
+  view?: AssistantView;
 }
 
 /**
@@ -1244,6 +1247,7 @@ async function callTool(docs: readonly AssistantDocument[], method: string, para
   if (method === 'start_comparison') return startComparison(docs, params, env);
   if (method === 'get_comparison') return getComparison(params);
   if (method === 'report_document_changes') return reportDocumentChanges(params);
+  if ((VIEW_METHODS as readonly string[]).includes(method)) return viewCall(docs, method as ViewMethod, params, env);
   if ((STITCH_METHODS as readonly string[]).includes(method)) return stitchCall(docs, method, params, env);
   if ((VIEWPORT_METHODS as readonly string[]).includes(method)) return viewportCall(docs, method, params);
   if ((SYMBOL_METHODS as readonly string[]).includes(method)) return symbolCall(docs, method as SymbolMethod, params);

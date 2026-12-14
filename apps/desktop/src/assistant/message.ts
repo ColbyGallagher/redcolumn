@@ -58,6 +58,9 @@ export const ASSISTANT_METHODS = [
   'get_sheet_graph',
   'propose_sheet_links',
   'propose_standard_hints',
+  'screenshot_view',
+  'go_to',
+  'highlight',
 ] as const;
 
 export type AssistantMethod = (typeof ASSISTANT_METHODS)[number];
@@ -82,6 +85,8 @@ const READS: ToolAnnotations = { readOnlyHint: true, destructiveHint: false, ide
 const ADDS: ToolAnnotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
 const CHANGES: ToolAnnotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const REMOVES: ToolAnnotations = { readOnlyHint: false, destructiveHint: true, openWorldHint: false };
+/** Moves or marks the person's view only: the document is not changed, so these run without asking. */
+const VIEWS: ToolAnnotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false };
 
 export const COMPACT_CORE_METHODS = [
   'list_open_documents',
@@ -94,6 +99,9 @@ export const COMPACT_CORE_METHODS = [
   'set_markups',
   'list_commands',
   'run_command',
+  'screenshot_view',
+  'go_to',
+  'highlight',
 ] as const satisfies readonly AssistantMethod[];
 
 export interface McpOptions {
@@ -1138,6 +1146,56 @@ const TOOLS: ToolDef[] = [
       required: ['reasoning'],
     },
     annotations: ADDS,
+  },
+  {
+    name: 'screenshot_view',
+    title: 'See what the person sees',
+    description:
+      'A picture of exactly what the person has on screen now: the visible part of the page in the active pane, with its markups, at the zoom they are using. The reply also says which document and page it is, the visible region in PDF points, the zoom, the markups in view (id, number, type, subject) and the words in view, so you can answer even without the picture. Use it when they say "this", "here" or "what am I looking at".',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        maxSize: { type: 'integer', minimum: 256, maximum: 2048, description: 'Most pixels on the longer side. 1400 when omitted.' },
+        markups: { type: 'boolean', description: 'false leaves the markups off. true when omitted.' },
+      },
+    },
+    annotations: READS,
+  },
+  {
+    name: 'go_to',
+    title: 'Go to a page, sheet, markup or region',
+    description:
+      'Shows the person a place: turns to a page or sheet, or scrolls and zooms to a markup or a region of a page, in the active pane (opening the document there if it is another open one). Give one of page, sheet or markup; region (PDF points) zooms to that part of the page.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        document: documentProp,
+        page: { type: 'integer', minimum: 1, description: '1-based page number.' },
+        sheet: { type: 'string', description: 'A sheet number, such as A-201.' },
+        markup: { type: 'string', description: 'A markup id from list_markups, or its number.' },
+        region: regionProp,
+        select: { type: 'boolean', description: 'With markup: also select it. false when omitted.' },
+      },
+    },
+    annotations: VIEWS,
+  },
+  {
+    name: 'highlight',
+    title: 'Highlight part of a page',
+    description:
+      'Draws attention to markups or regions with a glowing outline that fades after a few seconds, scrolling them into view first. Nothing is added to the document. Use it to point at what you are talking about.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        document: documentProp,
+        page: { type: 'integer', minimum: 1, description: '1-based page of the regions. The page on screen when omitted.' },
+        regions: { type: 'array', maxItems: 50, items: regionProp, description: 'Parts of the page, in PDF points.' },
+        markups: { type: 'array', maxItems: 200, items: { type: 'string' }, description: 'Markup ids (or numbers) to highlight. They may be on different pages: the view goes to the first.' },
+        label: { type: 'string', description: 'A short caption shown beside the highlight.' },
+        seconds: { type: 'number', minimum: 1, maximum: 30, description: 'How long it stays. 5 when omitted.' },
+      },
+    },
+    annotations: VIEWS,
   },
 ];
 

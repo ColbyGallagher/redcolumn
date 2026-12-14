@@ -648,6 +648,7 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
       <Grid>
         <C>{check('reuseTool', msg('Reuse Tools'))}</C>
         <C>{check('toolPreviews', msg('Show a short animation when hovering over a tool'))}</C>
+        <C>{check('chatAskEveryChange', msg('Chat: ask before the assistant changes markups'), { title: msg('Off: changes show at once and each answer has an Undo button. Saving, exporting and page changes always ask.') })}</C>
         {select('showCountNumbers', msg('Number the Items of a Count'), [
           ['selected', msg('On the selected count only')],
           ['always', msg('On every count')],
