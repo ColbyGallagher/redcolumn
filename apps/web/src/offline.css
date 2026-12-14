@@ -134,6 +134,24 @@
     min-height: 36px;
   }
 
+  /*
+   * The ribbon's three rows of small buttons are each finger-sized now (36 px): the ribbon grows
+   * to hold them and its group names, which would otherwise be cut off at the bottom or drawn over
+   * the last row.
+   */
+  .rb-body {
+    height: 140px;
+  }
+
+  .rb-group-label {
+    flex: none;
+  }
+
+  /* The Markups list's toolbar wraps onto more, taller rows: start the dock tall enough for rows of markups under it. */
+  .bottom-dock {
+    min-height: min(50vh, 320px);
+  }
+
   .status-toggle {
     height: 26px;
   }

@@ -201,7 +201,17 @@ function Submenu({ label, children }: { label: string; children: ReactNode }) {
   }, [pos]);
   return (
     <div className="menu-sub" ref={row} onMouseEnter={openFly} onMouseLeave={closeFly} onFocus={openFly} onBlur={closeFly}>
-      <div className={`menu-item has-sub${pos ? ' open' : ''}`} tabIndex={-1}>
+      {/* A tap opens it too: a finger gives no hover, and Safari does not focus the row on a tap. */}
+      <div
+        className={`menu-item has-sub${pos ? ' open' : ''}`}
+        tabIndex={-1}
+        onClick={() => {
+          if (pos) return;
+          clearTimeout(closeTimer.current);
+          clearTimeout(openTimer.current);
+          show();
+        }}
+      >
         <span className="check" />
         <span className="label">{label}</span>
         <span className="sc">▸</span>

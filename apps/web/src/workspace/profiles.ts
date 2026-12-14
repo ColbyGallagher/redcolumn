@@ -153,6 +153,8 @@ export interface WorkspaceState {
   customColors?: string[];
   /** Custom Count tool symbols saved by the user (vector markups or pictures). */
   countSymbols?: CountSymbol[];
+  /** The Markup Summary's choices (columns, sort, output) at its last export, as a .bcf without title or filters. */
+  summaryChoices?: string;
   /**
    * Where each panel is docked: sides, stacks, bottom dock, own windows (workspace/dockLayout.ts).
    * Read it with `dockOf` and change it with `withDock`, which also keeps `panelOrder`, `rightPanels`

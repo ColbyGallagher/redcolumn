@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { PDFDocument, PDFName, PDFDict } from 'pdf-lib';
 import { DEFAULT_STATUSES, type CustomColumn } from './columns.ts';
 import { DEFAULT_STYLES, type Markup } from './model.ts';
-import { formatItemNumber, isClosedStatus, newPunchItem, nextItemNumber, punchColumnIds, punchCsv, punchKindOf, punchRows, punchTrades, stepStatus, withPunchColumns, PUNCH_STATUSES } from './punch.ts';
+import { formatItemNumber, isClosedStatus, newPunchItem, nextItemNumber, punchColumnIds, punchCsv, punchKindOf, punchRows, punchStatusChoices, punchTrades, stepStatus, withPunchColumns, PUNCH_STATUSES } from './punch.ts';
 import { punchReportPdf } from './punchReport.ts';
 import { summaryPdf } from './summary.ts';
 
@@ -90,13 +90,37 @@ test('the punch list filters open items by trade, in number order, and reads as 
   const typed = [...ms, mk({ id: 'g', subject: 'Punch Item', text: 'P-020', fields: f('Glazing') })];
   assert.deepEqual(punchTrades(typed, set.columns), ['General', 'Electrical', 'Mechanical', 'Plumbing', 'Fire', 'Finishes', 'Structural', 'Glazing']);
   const csv = punchCsv(open).split('\r\n');
-  assert.equal(csv[0], 'Number,Type,Status,Trade,Assigned To,Due,Location,Page,Comment,Photos');
-  assert.equal(csv[1], 'P-001,Punch Item,Ready for Review,electrical,Sparks Co,2026-12-20,,1,,0');
-  assert.equal(csv[2], 'P-010,Punch Item,Open,Electrical,,,,1,"Cover plate, ""loose""",0');
+  // Sheet and Replies are columns too (empty here: no sheet labels, no replies).
+  assert.equal(csv[0], 'Number,Type,Status,Trade,Assigned To,Due,Location,Sheet,Page,Comment,Replies,Photos');
+  assert.equal(csv[1], 'P-001,Punch Item,Ready for Review,electrical,Sparks Co,2026-12-20,,,1,,,0');
+  assert.equal(csv[2], 'P-010,Punch Item,Open,Electrical,,,,,1,"Cover plate, ""loose""",,0');
+});
+
+test('punch items: Completed counts as closed, statuses come from the punch set, rows carry the sheet label, replies and a local due date', () => {
+  const { set } = withPunchColumns({ columns: [], statuses: [...DEFAULT_STATUSES] }, newId);
+  const ids = punchColumnIds(set.columns);
+  assert.equal(isClosedStatus('Completed'), true);
+  assert.equal(isClosedStatus('Cancelled'), true);
+  assert.equal(isClosedStatus('Ready for Review'), false);
+  // None, then the four punch statuses; not Accepted, Rejected, Completed or Cancelled.
+  assert.deepEqual(punchStatusChoices(set.statuses).map((s) => s.name), ['None', 'Open', 'In Progress', 'Ready for Review', 'Closed']);
+  // A document without punch statuses keeps its own.
+  assert.deepEqual(punchStatusChoices(DEFAULT_STATUSES).map((s) => s.id), DEFAULT_STATUSES.map((s) => s.id));
+  const ms = [
+    mk({ id: 'a', subject: 'Punch Item', text: 'P-001', status: 'completed', comment: 'Patch wall', fields: { [ids.due!]: '2026-12-18' }, replies: [{ id: 'r1', author: 'Super', text: 'Done Monday', createdAt: 2 }] }),
+    mk({ id: 'b', subject: 'Punch Item', text: 'P-002', status: 'open', pageIndex: 1 }),
+  ];
+  assert.deepEqual(punchRows(ms, set, { openOnly: true }).map((r) => r.number), ['P-002']);
+  const rows = punchRows(ms, { ...set, sheetLabel: (i) => ['A-101', null][i] });
+  assert.equal(rows[0]!.sheet, 'A-101');
+  assert.equal(rows[1]!.sheet, '');
+  assert.deepEqual(rows[0]!.replies, [{ author: 'Super', text: 'Done Monday' }]);
+  const csv = punchCsv(rows, (iso) => iso.split('-').reverse().join('/')).split('\r\n');
+  assert.equal(csv[1], 'P-001,Punch Item,Completed,,,18/12/2026,,A-101,1,Patch wall,Super: Done Monday,0');
 });
 
 test('the punch report has a card per item with its snapshot and photos', async () => {
-  const row = { id: 'a', kind: 'punch' as const, number: 'P-001', status: 'Open', trade: 'Electrical', assignee: 'Sparks Co', due: '2026-12-20', location: 'Kitchen', comment: 'Cover plate missing', page: 1, photos: 2 };
+  const row = { id: 'a', kind: 'punch' as const, number: 'P-001', status: 'Open', trade: 'Electrical', assignee: 'Sparks Co', due: '2026-12-20', location: 'Kitchen', comment: 'Cover plate missing', page: 1, sheet: '', photos: 2, replies: [] };
   const picture = { bytes: PNG_BYTES, kind: 'png' as const };
   const bytes = await punchReportPdf([{ row, statusColor: '#dc2626', snapshot: picture, photos: [picture, picture] }], { title: 'Punch Report', subtitle: 'plan.pdf' });
   const doc = await PDFDocument.load(bytes);

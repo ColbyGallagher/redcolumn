@@ -100,7 +100,7 @@ import { scaleInDefaultUnits, settings, systemOf, useSettings, withDefaultUnits 
 import { buildRows, cellsFor, listColumns, resolveLayout, rowsToCsv, withThreads, type CellContext, type ListColumn, type ListRowData } from './columns/listColumns';
 import { clearLayout, DEFAULT_LAYOUT, fitWidths, loadLayout, saveLayout, serializeLayout } from './workspace/layoutState';
 import { LAYOUT_RESET_EVENT, SECTION_KEYS } from './workspace/layoutPrefs';
-import { addCountSymbol, addToToolSet, createToolSet, DEFAULT_TOOLBAR_TOOLS, dockOf, profiles, RECENT_TOOLS_ID, rememberRecentTool, RIGHT_BY_DEFAULT, stampLibrary, updateWorkspace, useProfiles, useWorkspace, withDock, type ToolChestItem } from './workspace/profiles';
+import { addCountSymbol, addToToolSet, createToolSet, DEFAULT_TOOLBAR_TOOLS, dockOf, profiles, RECENT_TOOLS_ID, rememberRecentTool, RIGHT_BY_DEFAULT, stampLibrary, updateWorkspace, useProfiles, useWorkspace, withDock, type ToolChestItem, type ToolSet } from './workspace/profiles';
 import { belowStack, dockAllOn, findPanel, movePanel, panelWindowName, resetDock, resetOrder, resizeStack, setActive, setCollapsed, setFloating, shiftPanel, spotOf, STACK_SIZE, type DockLayout, type DockZone } from './workspace/dockLayout';
 import { documentDigest, signatures, type SavedSignature } from './signatures/signatures';
 import { TextEditor } from './components/TextEditor';
@@ -122,7 +122,7 @@ import { PhotoViewer } from './components/PhotoViewer';
 import { PunchReportDialog, type PunchReportRequest } from './components/PunchReportDialog';
 import type { PhotoActions } from './components/MarkupPhotos';
 import { addPhotoFiles, addPhotos, flattenPhotosOf, pickPhotoFiles } from './capture/photoFiles';
-import { openItemsFilter, steppedStatuses } from './capture/punchUi';
+import { openItemsFilter, punchSnapshotRegion, statusChoicesFor, steppedStatuses } from './capture/punchUi';
 import { isClosedStatus, photoName, PUNCH_KINDS, punchCsv, punchKindOf, punchRows, punchTrades, withoutPhoto, withPhotoMarks, withPunchColumns, type MarkupPhoto, type PunchKind } from '@nb/markup';
 import type { PunchReportItem } from '@nb/markup/punchReport';
 import { ApplyRedactionsDialog, contrastOn, type RedactOptions } from './components/ApplyRedactionsDialog';
@@ -260,7 +260,7 @@ import { PagesPanel, resetThumbnails } from './components/PagesPanel';
 import { commandPages } from './commands/pageTargets';
 import { SearchPanel, type DocHit, type SearchMemory } from './components/SearchPanel';
 import { librarySource, openSource } from './search/sources';
-import { countsFromHits, type CountTool } from './search/countFromHits';
+import { countsFromHits, countToolFor, type CountTool } from './search/countFromHits';
 import { MenuBar, leftTitles, type BottomTab, type LeftTab } from './components/MenuBar';
 import { ModifyPanel } from './components/ModifyPanel';
 import { PageNav } from './components/PageNav';
@@ -306,7 +306,8 @@ import { InstallDialog } from './components/InstallDialog';
 import { LibraryDialog } from './components/LibraryDialog';
 import { installPack } from './library/install';
 import { describeCounts } from './library/pack';
-import { droppedPdfs, forgetHandle, handleOf, hasFileLocation, pickFilesToOpen, primeFileLocations, recallHandle, rememberHandle, revealFileLocation, saveAsWithPicker, subscribeFileLocations, writeToHandle } from './storage/diskHandles';
+import { droppedPdfs, forgetHandle, handleOf, hasFileLocation, pickFilesToOpen, primeFileLocations, recallHandle, rememberHandle, revealFileLocation, sameFile, saveAsWithPicker, subscribeFileLocations, writeToHandle } from './storage/diskHandles';
+import { nameApartFrom } from './storage/exportName';
 import { desktop, type UpdateState } from './desktop/host';
 import { managedPolicy } from './desktop/policy';
 import { hostDocumentId } from './desktop/embedHost';
@@ -616,12 +617,36 @@ function marksFor(store: AppDocument): TaughtMark[] {
   return [...profiles.active().state.taughtMarks, ...(standardOf(store)?.marks ?? [])];
 }
 
+/** The Tool Library's count tools (not the Recent Tools), as Text and Symbol Search count with them. */
+const chestCountTools = (chests: readonly ToolSet[]): CountTool[] =>
+  chests
+    .filter((t) => t.id !== RECENT_TOOLS_ID)
+    .flatMap((t) => t.items)
+    .filter((i) => i.type === 'count')
+    .map((i): CountTool => ({ id: i.id, name: i.label || i.subject || 'Count', style: i.style, ...(i.subject ? { subject: i.subject } : {}), ...(i.label ? { label: i.label } : {}), ...(i.markups ? { markups: i.markups } : {}) }));
+
 /** How Quantity Link asks for a workbook and hands one back, in a browser without file writing. */
 const quantityLinkHost = { pickFile, download: (name: string, blob: Blob) => anchorDownload(name, blob) };
 
-function download(name: string, blob: Blob) {
+/** The documents open in either pane, so an export never suggests (or silently replaces) one of them. */
+let openDocumentFiles: () => readonly { id: string; name: string }[] = () => [];
+
+/** Asks before an export is written over a document that is open; true to go ahead. */
+async function allowExportTarget(picked: FileSystemFileHandle): Promise<boolean> {
+  for (const file of openDocumentFiles()) {
+    const handle = await recallHandle(file.id);
+    if (handle && (await sameFile(handle, picked))) {
+      return window.confirm(msg('{name} is a drawing you have open. Saving this export there replaces the drawing and its markups with the export. Replace it?', { name: file.name }));
+    }
+  }
+  return true;
+}
+
+function download(suggested: string, blob: Blob) {
+  // Accepting the suggested name must never replace an open drawing: "plan.pdf" becomes "plan (copy).pdf".
+  const name = nameApartFrom(suggested, openDocumentFiles().map((f) => f.name), msg('copy'));
   // Browsers with the File System Access API show a Save As dialog; others download.
-  void saveAsWithPicker(name, blob.type, blob).then(
+  void saveAsWithPicker(name, blob.type, blob, allowExportTarget).then(
     (r) => {
       if (r === 'unsupported') anchorDownload(name, blob);
     },
@@ -2096,6 +2121,7 @@ export function App() {
   const ctlOf = (pane: Pane) => (pane === 'b' ? ctlB : ctl);
   const openRefOf = (pane: Pane) => (pane === 'b' ? openBRef : openRef);
   const tabsRefOf = (pane: Pane) => (pane === 'b' ? tabsBRef : tabsARef);
+  openDocumentFiles = () => [...tabsARef.current, ...tabsBRef.current].map((t) => t.file);
   const paneParts = (pane: Pane) => ({ c: ctlOf(pane), o: openRefOf(pane).current });
 
   /** The pane whose tab list holds a pane's documents: a mirrored right pane has no tabs, its document's tab is in the left pane. */
@@ -8622,10 +8648,10 @@ export function App() {
    * (the Markups list's Capture column). Small JPEGs, as they travel with the document.
    */
   /** A picture of a markup and the drawing around it, its longer side at most `maxPx` pixels, on white. */
-  const snapshotOf = async (o: OpenFile, m: Markup, maxPx: number): Promise<HTMLCanvasElement | null> => {
+  const snapshotOf = async (o: OpenFile, m: Markup, maxPx: number, around?: { x: number; y: number; w: number; h: number }): Promise<HTMLCanvasElement | null> => {
     const b = shapeBounds(m);
     const pad = Math.max(24, Math.max(b.w, b.h) * 0.25);
-    const region = await renderRegion(o, m.pageIndex, { x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 }, (w, h) => Math.min(3, maxPx / Math.max(w, h)));
+    const region = await renderRegion(o, m.pageIndex, around ?? { x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 }, (w, h) => Math.min(3, maxPx / Math.max(w, h)));
     if (!region) return null;
     // JPEG has no transparency: paper white behind the drawing.
     const flat = document.createElement('canvas');
@@ -8735,16 +8761,25 @@ export function App() {
     const job = startJob(msg('Punch report'), { kind: 'export', cancellable: false });
     try {
       const set = o.store.columnSet();
-      const rows = punchRows(o.store.all(), set, { kinds: req.kinds, openOnly: req.openOnly, trade: req.trade });
+      const sheets = o.store.allSheets();
+      const rows = punchRows(o.store.all(), { ...set, sheetLabel: (i) => sheets[i]?.number }, { kinds: req.kinds, openOnly: req.openOnly, trade: req.trade });
       const stem = msg('{name} punch report', { name: o.file.name.replace(/\.pdf$/i, '') });
+      // Due dates are kept as yyyy-mm-dd; the report writes them the reader's way.
+      const formatDate = (iso: string) => {
+        const t = Date.parse(iso);
+        return Number.isNaN(t) ? iso : new Date(t).toLocaleDateString(undefined, { timeZone: 'UTC' });
+      };
       if (req.format === 'csv') {
-        download(`${stem}.csv`, new Blob([`﻿${punchCsv(rows)}`], { type: 'text/csv' }));
+        download(`${stem}.csv`, new Blob([`﻿${punchCsv(rows, formatDate)}`], { type: 'text/csv' }));
       } else {
         const items: PunchReportItem[] = [];
         for (const r of rows) {
           const m = o.store.get(r.id);
           if (!m) continue;
-          const snap = req.snapshots ? await snapshotOf(o, m, 900) : null;
+          // The room around the item, not just its flag.
+          const page = o.doc.pages[m.pageIndex];
+          const side = page ? Math.max(page.width, page.height) : Number.POSITIVE_INFINITY;
+          const snap = req.snapshots ? await snapshotOf(o, m, 900, punchSnapshotRegion(shapeBounds(m), { w: side, h: side })) : null;
           const snapBlob = snap ? await new Promise<Blob | null>((resolve) => snap.toBlob(resolve, 'image/jpeg', 0.85)) : null;
           const photos = req.photos ? ((await flattenPhotosOf([m])).get(m.id) ?? []) : [];
           items.push({
@@ -8759,6 +8794,7 @@ export function App() {
         const bytes = await punchReportPdf(items, {
           title: msg('Punch Report'),
           subtitle: `${o.file.name} - ${new Date().toLocaleDateString()}`,
+          formatDate,
           notes: [msg('{count, plural, one {# item} other {# items}}, {open} not closed', { count: rows.length, open })],
         });
         download(`${stem}.pdf`, new Blob([bytes as BlobPart], { type: 'application/pdf' }));
@@ -9126,7 +9162,8 @@ export function App() {
       {
         label: msg('Set Status'),
         disabled: ro,
-        items: store.columnSet().statuses.map((s) => ({
+        // Punch items get the punch statuses only, not the review set beside them.
+        items: statusChoicesFor(ms, store.columnSet().statuses).map((s) => ({
           label: s.id === 'none' ? msg('None') : s.name,
           checked: status === s.id,
           disabled: !mayChooseStatus(store, ids, s.id),
@@ -11522,11 +11559,7 @@ export function App() {
                 : undefined
             }
             readOnly={activeReadOnly}
-            countTools={ws.toolChests
-              .filter((t) => t.id !== RECENT_TOOLS_ID)
-              .flatMap((t) => t.items)
-              .filter((i) => i.type === 'count')
-              .map((i): CountTool => ({ id: i.id, name: i.label || i.subject || 'Count', style: i.style, ...(i.subject ? { subject: i.subject } : {}), ...(i.label ? { label: i.label } : {}), ...(i.markups ? { markups: i.markups } : {}) }))}
+            countTools={chestCountTools(ws.toolChests)}
             onApplyCount={
               activeOpen
                 ? (found, tool) => {
@@ -14114,7 +14147,9 @@ export function App() {
                   return;
                 }
                 if (action === 'count') {
-                  made.push(...countsFromHits(hits.map((h) => ({ pageIndex: h.pageIndex, point: h.match.center })), { base, style: styles.count, subject: 'Symbol Search' }));
+                  // Made as the count tool that was armed (its subject, look, label and layer), not as "Symbol Search".
+                  const tool = countToolFor(c.tools.toolBeforeSearch(), chestCountTools(ws.toolChests), styles.count, c.tools.getState().defaults.count?.subject);
+                  made.push(...countsFromHits(hits.map((h) => ({ pageIndex: h.pageIndex, point: h.match.center })), { base, style: styles.count, subject: 'Symbol Search', tool }));
                 } else {
                   for (const h of hits) {
                     const r = h.match.rect;
@@ -14633,6 +14668,9 @@ export function App() {
           busy={exportBusy}
           initialFilters={prefs.excludeFilteredOnExport ? listFilters : {}}
           initialSort={listSort}
+          visibleColumns={visibleListColumns.map((c) => c.key)}
+          remembered={ws.summaryChoices ?? null}
+          onRemember={(choices) => updateWorkspace((w) => ({ ...w, summaryChoices: choices }))}
           onExport={(req) => void runExport(req)}
           onDownload={download}
           onClose={() => setSummaryOpen(false)}

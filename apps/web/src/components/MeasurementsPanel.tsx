@@ -824,7 +824,8 @@ function ScaleSelect({
           {s.label}
         </option>
       ))}
-      {SCALE_PRESETS.filter((p) => SCALE_GROUPS[system].includes(p.group) || p.label === label).map((p) => (
+      {/* A scale saved under a preset's name is listed once (two options with one label would also share a React key). */}
+      {SCALE_PRESETS.filter((p) => (SCALE_GROUPS[system].includes(p.group) || p.label === label) && !saved.some((s) => s.label === p.label)).map((p) => (
         <option key={p.label} value={p.label}>
           {p.label}
         </option>

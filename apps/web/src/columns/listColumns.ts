@@ -1,4 +1,4 @@
-import { isMeasureKind, isTextType, markupLabel, MARKUP_LABELS, measureProps, spacePath, threadReplies, type Assembly, type CustomColumn, type Markup, type MarkupStatusDef, type Reply } from '@nb/markup';
+import { isMeasureKind, isTextType, markupLabel, punchKindOf, MARKUP_LABELS, measureProps, spacePath, threadReplies, type Assembly, type CustomColumn, type Markup, type MarkupStatusDef, type Reply } from '@nb/markup';
 import { areaUnitOf, DEFAULT_SCALE, effectiveSlopeFactor, formatArea, formatLength, formatMeasure, formatSlope, formatVolume, measureDetails, measureValue, METERS_PER_UNIT, planValue, quantityOf, slopeApplies, slopeIsFlat, toDisplayQuantity, volumeUnitOf, type Scale } from '@nb/measure';
 import { formatFixed, formatTrimmed, parseNumber as parseTypedNumber } from '@nb/i18n';
 import type { SheetInfo } from '@nb/sheets';
@@ -203,6 +203,9 @@ function slopeCells(m: Markup, scale: Scale, props: ReturnType<typeof measurePro
   };
 }
 
+/** Names a formula may use besides the columns': [Quantity] and [Qty] are the measurement's value, as in the Calculation hint. A column of their own by that name wins. */
+export const FORMULA_ALIASES: Readonly<Record<string, string>> = { quantity: 'measurement', qty: 'measurement' };
+
 /** Every column's cell for one markup, calculation columns included. */
 export function cellsFor(m: Markup, ctx: CellContext): Record<string, Cell> {
   const scale = ctx.scaleOf(m) ?? DEFAULT_SCALE;
@@ -241,7 +244,8 @@ export function cellsFor(m: Markup, ctx: CellContext): Record<string, Cell> {
     status: cell(statusName(m.status, ctx.statuses)),
     checked: { text: m.checked ? '✓' : '', num: m.checked ? 1 : 0 },
     raisedRev: cell(m.raisedRev ?? ''),
-    comment: cell((isTextType(m.type) ? m.text : m.comment) ?? ''),
+    // A punch item's text is its number (P-002); what needs doing is its comment.
+    comment: cell((isTextType(m.type) && !punchKindOf(m) ? m.text : m.comment) ?? ''),
     type: cell(MARKUP_LABELS[m.type] ?? m.type),
     color: cell(m.style.stroke),
     capture: cell(m.capture ? 'Yes' : ''),
@@ -273,6 +277,7 @@ export function cellsFor(m: Markup, ctx: CellContext): Record<string, Cell> {
   for (const b of BUILT_IN_COLUMNS) byName.set(b.label.toLowerCase(), b.key);
   byName.set('comment', 'comment');
   byName.set('color', 'color');
+  for (const [alias, key] of Object.entries(FORMULA_ALIASES)) byName.set(alias, key);
   for (const c of ctx.columns) byName.set(c.name.trim().toLowerCase(), customKey(c.id));
   const visiting = new Set<string>();
   const computeFormula = (c: CustomColumn): Cell => {
