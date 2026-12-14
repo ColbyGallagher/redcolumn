@@ -53,6 +53,8 @@ class FakeDropbox {
   calls: { path: string; arg: unknown; token: string }[] = [];
   /** The next call answers 429 with this Retry-After. */
   throttle: string | null = null;
+  /** The next call answers 409 with this error (a refusal with no Retry-After). */
+  refuse: string | null = null;
   /** share_folder hands back a job, which reports "in progress" once before it completes. */
   asyncShare = false;
   private jobs = new Map<string, { sharedId: string; checks: number }>();
@@ -409,6 +411,11 @@ before(async () => {
       dbx.throttle = null;
       return send(429, JSON.stringify({ error_summary: 'too_many_requests/..', error: { reason: { '.tag': 'too_many_requests' }, retry_after: Number(wait) } }), { 'retry-after': wait });
     }
+    if (dbx.refuse !== null) {
+      const summary = dbx.refuse;
+      dbx.refuse = null;
+      return send(409, JSON.stringify({ error_summary: summary, error: { '.tag': summary.split('/')[0] } }));
+    }
     if (path === '/2/auth/token/revoke') {
       dbx.revoked.push(token);
       dbx.tokens.delete(token);
@@ -474,7 +481,7 @@ async function signedIn(account: string, now = () => 0): Promise<{ auth: Dropbox
   return { auth, storage };
 }
 
-const drive = (auth: DropboxTokens, options = {}) => new DropboxDrive(auth, { api: base, content: base, pollMs: 0, ...options });
+const drive = (auth: DropboxTokens, options = {}) => new DropboxDrive(auth, { api: base, content: base, pollMs: 0, retryMs: 0, ...options });
 const pdf = (text: string) => new Blob([`%PDF-1.7 ${text}`], { type: 'application/pdf' });
 const json = (value: unknown) => new Blob([JSON.stringify(value)], { type: 'application/json' });
 const text = (b: ArrayBuffer) => new TextDecoder().decode(b);
@@ -643,6 +650,24 @@ test('"too many requests" is waited out as Dropbox asks, then the call goes thro
   const folder = await d.createFolder('P');
   assert.ok(folder.startsWith('id:'));
   assert.equal(dbx.calls.filter((c) => c.path === '/2/files/create_folder_v2').length, 1);
+});
+
+test('a write refused as too_many_write_operations is retried, as Dropbox\'s API spec says to', async () => {
+  const { auth } = await signedIn('dbid:hana');
+  const d = drive(auth);
+  dbx.refuse = 'path/too_many_write_operations/..';
+  const folder = await d.createFolder('P');
+  assert.ok(folder.startsWith('id:'));
+  // One folder made (the refused call never reached it).
+  assert.equal(dbx.calls.filter((c) => c.path === '/2/files/create_folder_v2').length, 1);
+});
+
+test('sharing from an account whose email is not verified says so, rather than "not allowed"', async () => {
+  const { auth } = await signedIn('dbid:hana');
+  const d = drive(auth);
+  const folder = await d.createFolder('P');
+  dbx.refuse = 'email_unverified/..';
+  await assert.rejects(d.shareWithLink(folder, 'reader'), /email address is not verified/);
 });
 
 // ---- Sharing ----
