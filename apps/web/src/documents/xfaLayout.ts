@@ -13,6 +13,7 @@
 import type { FcValue } from './formCalc';
 import { allText, laidOut, occurOf, valueText, xchild, type FormNode, type XfaForm } from './xfaForm';
 import { xfaLength, type XNode } from './xfaXml';
+import { escapeRegExp } from '@nb/i18n';
 
 export interface TextRun {
   text: string;
@@ -601,7 +602,7 @@ function styleOf(el: XNode, s: RichStyle): RichStyle {
   if (el.name === 'b' || el.name === 'strong') out.bold = true;
   if (el.name === 'i' || el.name === 'em') out.italic = true;
   const css = el.attrs.style ?? '';
-  const prop = (name: string) => new RegExp(`(?:^|;)\\s*${name}\\s*:\\s*([^;]+)`, 'i').exec(css)?.[1]?.trim();
+  const prop = (name: string) => new RegExp(`(?:^|;)\\s*${escapeRegExp(name)}\\s*:\\s*([^;]+)`, 'i').exec(css)?.[1]?.trim();
   const weight = prop('font-weight');
   if (weight) out.bold = weight === 'bold' || Number(weight) >= 600;
   const style = prop('font-style');

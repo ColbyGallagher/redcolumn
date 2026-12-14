@@ -704,6 +704,7 @@ export class StepBudget {
 export function scriptRegExp(source: string, flags: string): RegExp {
   let re: RegExp;
   try {
+    // unsafe-ok: this is the guard: a pattern a PDF's script asks for, refused below if nestedRepeat() finds a repeated repeat
     re = new RegExp(source, flags);
   } catch {
     throw new ScriptError(`The regular expression /${source}/ is not valid.`);

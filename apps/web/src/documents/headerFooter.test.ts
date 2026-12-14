@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { degrees, PDFArray, PDFDocument, PDFName, PDFRawStream, decodePDFRawStream } from 'pdf-lib';
+import { degrees, PDFArray, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
+import { decodePdfStream } from '@nb/markup/inflate';
 import { addHeaderFooter, fillTokens, hasHeaderFooter, removeHeaderFooter, type HeaderFooterSpec } from './headerFooter.ts';
 import { assertValidPdf } from '@nb/markup/test/qpdf';
 
@@ -33,7 +34,7 @@ const streams = (doc: PDFDocument, i: number) => {
   const list = c instanceof PDFArray ? c.asArray() : [c];
   return list.map((r) => {
     const s = (r instanceof PDFRawStream ? r : doc.context.lookup(r)) as PDFRawStream;
-    return new TextDecoder().decode(decodePDFRawStream(s).decode());
+    return new TextDecoder().decode(decodePdfStream(s));
   });
 };
 

@@ -1,3 +1,5 @@
+import { escapeRegExp } from '@nb/i18n';
+
 /**
  * The Markdown an assistant writes, as a small tree the chat renders with React elements (never as
  * HTML, so a reply cannot inject markup). Covers what chat replies use: paragraphs, headings,
@@ -92,7 +94,7 @@ export function parseMarkdown(text: string, offset = 0, depth = 0): Block[] {
     const fence = FENCE.exec(line);
     if (fence) {
       flush();
-      const close = new RegExp(`^ {0,3}${fence[1]![0] === '`' ? '`' : '~'}{${fence[1]!.length},}\\s*$`);
+      const close = new RegExp(`^ {0,3}${escapeRegExp(fence[1]![0]!)}{${fence[1]!.length},}\\s*$`);
       const body: string[] = [];
       let j = i + 1;
       while (j < lines.length && !close.test(lines[j]!)) body.push(lines[j++]!);
@@ -154,7 +156,7 @@ export function parseMarkdown(text: string, offset = 0, depth = 0): Block[] {
         }
         // A deeper line, or a wrapped line under the item, belongs to it.
         if (items.length && l.trim() && (/^\s{2,}/.test(l) || (!b && !n && !headingOf(l) && !FENCE.test(l)))) {
-          items[items.length - 1]!.push(l.replace(new RegExp(`^\\s{0,${indent + 4}}`), ''));
+          items[items.length - 1]!.push(l.replace(new RegExp(`^\\s{0,${escapeRegExp(String(indent + 4))}}`), ''));
           j++;
           continue;
         }

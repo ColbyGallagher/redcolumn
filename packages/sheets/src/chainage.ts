@@ -241,8 +241,8 @@ export function alignmentTemplateOf(name: string): string | null {
 function templateParts(template: string | null | undefined): RegExp[] | null {
   const parts = template ? upper(template).split(/\s+/).filter(Boolean) : [];
   if (!parts.length) return null;
-  // unsafe-ok: each part goes through escapeRegExp; only then are # and @ (which it leaves alone) turned into \d and [A-Z]
-  return parts.map((p) => new RegExp(`^${escapeRegExp(p).replace(/#/g, '\\d').replace(/@/g, '[A-Z]')}$`));
+  // # is a digit and @ a letter; everything else is literal.
+  return parts.map((p) => new RegExp(`^${p.split(/([#@])/).map((c) => (c === '#' ? '\\d' : c === '@' ? '[A-Z]' : escapeRegExp(c))).join('')}$`));
 }
 
 /** What finds alignment names: the listed names, word by word, and the template's form. */

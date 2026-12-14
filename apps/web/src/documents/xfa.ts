@@ -1,9 +1,11 @@
-import { PDFArray, PDFBool, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFStream, StandardFonts, decodePDFRawStream, rgb, type PDFField, type PDFFont, type PDFForm, type PDFImage, type PDFObject, type PDFPage, type PDFRef } from 'pdf-lib';
+import { PDFArray, PDFBool, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFStream, StandardFonts, rgb, type PDFField, type PDFFont, type PDFForm, type PDFImage, type PDFObject, type PDFPage, type PDFRef } from 'pdf-lib';
+import { decodePdfStream } from '@nb/markup/inflate';
 import { compileFormCalc, type FcStatic, type RefPart } from './formCalc';
 import { parseScriptWithStarts, type Node } from './formSandbox';
 import { XfaForm, offValue, onValue, readData, readTemplate, xchild, type FormNode } from './xfaForm';
 import { LINE, XfaLayout, type XfaItem, type XfaPage } from './xfaLayout';
 import { runXfaScripts, scriptOf, type XfaNote } from './xfaScripts';
+import { escapeRegExp } from '@nb/i18n';
 
 /**
  * XFA forms (Adobe's XML Forms Architecture). A *static* XFA form carries standard AcroForm
@@ -66,7 +68,7 @@ export function xfaPackets(doc: PDFDocument): Map<string, string> {
   const acro = doc.catalog.lookupMaybe(PDFName.of('AcroForm'), PDFDict);
   const xfa = acro?.lookup(PDFName.of('XFA'));
   const text = (s: unknown) => {
-    if (s instanceof PDFRawStream) return new TextDecoder().decode(decodePDFRawStream(s).decode());
+    if (s instanceof PDFRawStream) return new TextDecoder().decode(decodePdfStream(s));
     if (s instanceof PDFStream) return new TextDecoder().decode(s.getContents());
     return '';
   };
@@ -80,7 +82,7 @@ export function xfaPackets(doc: PDFDocument): Map<string, string> {
     // One stream with every packet: split it at the packets' own elements.
     const all = text(xfa);
     for (const name of ['template', 'datasets', 'config', 'localeSet']) {
-      const m = new RegExp(`<(?:[\\w-]+:)?${name}\\b[\\s\\S]*?</(?:[\\w-]+:)?${name}>`).exec(all);
+      const m = new RegExp(`<(?:[\\w-]+:)?${escapeRegExp(name)}\\b[\\s\\S]*?</(?:[\\w-]+:)?${escapeRegExp(name)}>`).exec(all);
       if (m) out.set(name, m[0]);
     }
   }

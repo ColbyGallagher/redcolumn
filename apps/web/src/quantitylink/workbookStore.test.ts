@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { makeTempDir, removeTempDir } from '../../../../scripts/lib/safe-node.mjs';
 import type { QuantityLinkDef, QuantityRecord } from '@nb/markup/quantityLink';
 import { buildWorkbook } from '../sheetsync/xlsx.ts';
 import { findSheet, readWorkbook, workbookParts } from '../sheetsync/xlsxRead.ts';
@@ -104,7 +104,7 @@ function openpyxl(): string | null {
 
 test('openpyxl opens the workbook with the definitions in it', { skip: !openpyxl() && 'openpyxl is not installed' }, async () => {
   const plan = await planLinks(estimate(), [gwb, plans], records, tower);
-  const dir = mkdtempSync(join(tmpdir(), 'qlinks-'));
+  const dir = makeTempDir('qlinks-');
   try {
     const file = join(dir, 'Estimate.xlsx');
     writeFileSync(file, plan.bytes);
@@ -113,6 +113,6 @@ test('openpyxl opens the workbook with the definitions in it', { skip: !openpyxl
     const out = execFileSync(py, py === 'uvx' ? ['--with', 'openpyxl', 'python', '-c', script, file] : ['-c', script, file], { encoding: 'utf8', timeout: 120_000 });
     assert.equal(out.trim(), `[('Estimate', 'visible'), ('Notes', 'visible'), ('${LINKS_SHEET}', 'veryHidden')]\n120 id:a1b2c3`);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    removeTempDir(dir);
   }
 });

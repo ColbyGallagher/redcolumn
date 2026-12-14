@@ -1,8 +1,8 @@
-import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFStream, type PDFContext } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFStream, type PDFContext } from 'pdf-lib';
 import { saveIncremental, snapshot, type Snapshot } from '../incremental';
 import { optimizeContent, parseStrokeForm, placements, type OptimizeStats, type StrokeForm } from './content';
 import { canRescale, rescalable, rescale, rescaledSize, type Rescalable } from './images';
-import { InflateLimitError, inflateBounded, pdfDecodeLimit } from '@nb/markup/inflate';
+import { InflateLimitError, inflateBounded, pdfDecodeLimit, decodePdfStream } from '@nb/markup/inflate';
 
 /**
  * An optimised render copy of a PDF: the same file with heavy pages' content rewritten to draw
@@ -51,7 +51,7 @@ export async function decode(stream: PDFRawStream): Promise<Uint8Array> {
       // A damaged stream: pdf-lib's inflate reads as much as it can, as PDFium does.
     }
   }
-  return decodePDFRawStream(stream).decode();
+  return decodePdfStream(stream);
 }
 
 export async function deflate(bytes: Uint8Array): Promise<Uint8Array> {

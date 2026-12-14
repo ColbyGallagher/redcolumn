@@ -1,4 +1,4 @@
-import { msg } from '@nb/i18n';
+import { escapeRegExp, msg } from '@nb/i18n';
 import { lazy } from '../i18n/lazy';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { searchText, type PageText, type SearchHit, type SheetInfo } from '@nb/sheets';
@@ -93,7 +93,8 @@ const SNIPPET_CONTEXT = 40;
 
 /** A regular expression for the query with the case and whole-word options. */
 function matcher(query: string, o: SearchOptions): RegExp {
-  const esc = query.replace(/\s+/g, ' ').replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+');
+  // Each run of white space in the query matches any run of white space.
+  const esc = query.split(/\s+/).map(escapeRegExp).join('\\s+');
   return new RegExp(o.wholeWord ? `(?<![\\p{L}\\p{N}])${esc}(?![\\p{L}\\p{N}])` : esc, o.caseSensitive ? 'u' : 'iu');
 }
 

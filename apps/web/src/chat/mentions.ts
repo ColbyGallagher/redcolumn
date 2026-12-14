@@ -1,3 +1,4 @@
+import { escapeRegExp } from '@nb/i18n';
 /**
  * @-mentions in the chat composer: the open documents, their sheets, and the named media in them
  * (pictures, file attachments, 3D models). Typing "@" offers them; a picked one shows as a chip and
@@ -50,7 +51,7 @@ export function matchScore(label: string, query: string): number {
   if (l === q) return 100;
   if (l.startsWith(q)) return 80 - Math.min(20, l.length - q.length) / 10;
   // The start of a later word: "plan" in "Site plan.pdf".
-  const word = l.search(new RegExp(`(^|[\\s_.\\-(/])${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+  const word = l.search(new RegExp(`(^|[\\s_.\\-(/])${escapeRegExp(q)}`));
   if (word >= 0) return 60 - Math.min(20, word) / 10;
   if (l.includes(q)) return 40;
   // Letters in order: "spl" in "site plan".
