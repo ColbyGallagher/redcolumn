@@ -6654,6 +6654,217 @@ select[size] {
   border-top: 0;
 }
 
+/* A second button on a title (Move beside pop-out or dock) sits next to the first. */
+.drawer-popout + .drawer-popout {
+  margin-inline-start: 0;
+}
+
+/* Stacks below a side's main panel: a share of the side's height, their own tabs, and a divider to resize them. */
+aside.panel.side > section.dock-stack {
+  display: flex;
+  flex: 0 0 40%;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  border-top: 1px solid var(--border);
+}
+
+aside.panel.side > section.dock-stack:first-child {
+  flex-grow: 1;
+}
+
+aside.panel.side > section.dock-stack.collapsed {
+  flex: none;
+}
+
+.dock-stack-split {
+  flex: none;
+  height: 5px;
+  margin-top: -3px;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.dock-stack-split:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.dock-stack-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+}
+
+.dock-stack-tabs {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.dock-stack-tabs button {
+  flex: none;
+  padding: 7px 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--muted);
+  font: 600 11px/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.dock-stack-tabs button.active {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+}
+
+.dock-stack-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+
+.dock-stack-body > *,
+.dock-panel > * {
+  flex: 1;
+  min-height: 0;
+}
+
+.dock-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+/* While a panel is dragged over the lower part of a side panel: it would start a stack there. */
+.panel.side.drop-below {
+  box-shadow: inset 0 -40px 0 -36px var(--accent);
+}
+
+.bottom-dock.drop-target {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+}
+
+/* The Quick Access Toolbar, beside the menus. */
+.qat {
+  display: flex;
+  flex: none;
+  align-items: center;
+  align-self: center;
+  gap: 1px;
+  margin-inline: 4px;
+}
+
+.qat-btn {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.qat-btn.text {
+  max-width: 90px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qat-btn:hover:not(:disabled),
+.qat-btn.active {
+  background: var(--surface-active);
+  color: var(--text);
+}
+
+.qat-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.qat-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.qat-more {
+  min-width: 16px;
+  padding: 0 2px;
+  font-size: 10px;
+}
+
+@media (max-width: 720px) {
+  .qat {
+    display: none;
+  }
+}
+
+.customize-toolbars {
+  width: min(640px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+}
+
+.customize-toolbars fieldset {
+  margin: 10px 0 0;
+}
+
+.ct-commands {
+  display: grid;
+  gap: 6px;
+}
+
+.ct-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.ct-list {
+  flex: 1;
+  min-width: 0;
+}
+
+.ct-buttons {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.arrange-panels {
+  width: min(560px, calc(100vw - 32px));
+}
+
+.arrange-panels-list {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.arrange-panels-list th,
+.arrange-panels-list td {
+  padding: 3px 6px;
+  text-align: start;
+}
+
+.arrange-panels-list tbody th {
+  font-weight: normal;
+}
+
+.arrange-order {
+  white-space: nowrap;
+}
+
 /* Long drawing numbers and titles wrap rather than being cut off. */
 
 .lr-preview {
