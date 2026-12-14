@@ -70,7 +70,9 @@ export function rememberSessionKeys(sessionId: string, keys: KnownKeys) {
   const before = all[sessionId];
   // A different link secret for the same folder replaces what was known, epochs included.
   const epochs = before && before.key === keys.key && before.host === keys.host ? { ...before.epochs, ...keys.epochs } : keys.epochs;
-  writeLocal(SECRETS_KEY, { ...all, [sessionId]: { key: keys.key, host: keys.host, ...(epochs ? { epochs } : {}) } });
+  // Built from entries, so an id from a link only ever names its own entry.
+  const known: KnownKeys = { key: keys.key, host: keys.host, ...(epochs ? { epochs } : {}) };
+  writeLocal(SECRETS_KEY, Object.fromEntries([...Object.entries(all).filter(([id]) => id !== sessionId), [sessionId, known]]));
 }
 
 export function forgetSessionKeys(sessionId: string) {

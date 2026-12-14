@@ -113,7 +113,8 @@ const KEYS = 'nb.projects.keys';
 export const newProjectKey = () => toB64url(newKeyBytes());
 export const projectKey = (projectId: string): string | null => readLocal<Record<string, string>>(KEYS, {})[projectId] ?? null;
 export function rememberProjectKey(projectId: string, key: string) {
-  writeLocal(KEYS, { ...readLocal<Record<string, string>>(KEYS, {}), [projectId]: key });
+  // Built from entries, so an id from a link only ever names its own entry.
+  writeLocal(KEYS, Object.fromEntries([...Object.entries(readLocal<Record<string, string>>(KEYS, {})).filter(([id]) => id !== projectId), [projectId, key]]));
 }
 
 /** The key in a Project link or pasted text (`#pk=<key>`), or null. */
