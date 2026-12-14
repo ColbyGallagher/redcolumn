@@ -3,13 +3,8 @@ import { checkQuantityLinks, quantityTotal, type QuantityLinkDef, type QuantityR
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { recallHandle, rememberHandle } from '../storage/diskHandles';
 import { localExcel } from '../sheetsync/targets';
-<<<<<<< HEAD
 import type { LinkOutcome, LinkPlan } from './apply';
-import type { DocIdentity } from './workbookStore';
-=======
-import { findStoredLinksIn, planLinks, sha256Hex, type LinkOutcome } from './apply';
 import type { DocIdentity, MatchedBy } from './workbookStore';
->>>>>>> outclass/guesses
 
 /**
  * Quantity Link for one document: its links (cells of a workbook, each with a filter and a total)
@@ -88,16 +83,10 @@ export interface QuantityLinkHost {
 }
 
 /** The saved links with those the workbook keeps for the document in their place, when it keeps some: the workbook is shared, this computer's copy is not. */
-<<<<<<< HEAD
-async function withStored(bytes: Uint8Array, base: SavedQuantityLinks, doc: DocIdentity): Promise<SavedQuantityLinks> {
-  const stored = await (await apply()).storedLinksIn(bytes, doc).catch(() => null);
-  return stored && JSON.stringify(stored) !== JSON.stringify(base.links) ? { ...base, links: stored } : base;
-=======
 async function withStored(bytes: Uint8Array, base: SavedQuantityLinks, doc: DocIdentity, found: (by: MatchedBy | null) => void): Promise<SavedQuantityLinks> {
-  const stored = await findStoredLinksIn(bytes, doc).catch(() => null);
+  const stored = await (await apply()).findStoredLinksIn(bytes, doc).catch(() => null);
   found(stored?.by ?? null);
   return stored && JSON.stringify(stored.links) !== JSON.stringify(base.links) ? { ...base, links: stored.links } : base;
->>>>>>> outclass/guesses
 }
 
 /** A key of every link's total, so an unchanged set of totals is not written again. */
