@@ -31,6 +31,8 @@ const CASES = {
       "const re = RegExp('^' + name);",
       'const re = new RegExp(`^${name.replace(/x/g, "")}$`);',
       'function escapeRegExp(s) { return s; }',
+      "const re = new RegExp(whole ? `^${escapeRegExp(q)}$` : q);",
+      'const re = new RegExp(`^${a ?? escapeRegExp(b)}`);',
     ],
     clean: [
       "const re = new RegExp('^a+$', 'g');",
@@ -40,6 +42,8 @@ const CASES = {
       "const PART = '[a-z]+';\nconst re = new RegExp(`^${PART}(?:\\\\.${PART})*$`);",
       'const re = new RegExp(`^\\\\s{0,${indent.length + 4}}`);',
       "const re = new RegExp(`\\\\b(${words.map(escapeRegExp).join('|')})\\\\b`);",
+      "const re = new RegExp(whole ? `^${escapeRegExp(q)}$` : escapeRegExp(q), 'i');",
+      "const re = new RegExp(`^${escapeRegExp(a) ?? '.*'}`);",
       '// new RegExp(name) in a comment',
       "const s = 'new RegExp(name)';",
     ],

@@ -14,6 +14,7 @@ import type { Markup, MarkupStyle, Point, Rect } from './model';
 import { MAX_FONT_STRING, familyFromPdfName, findLengths, trimQuotesAndSpace, type FontFamily } from './fonts.ts';
 import type { LineEnding, TextAlign, VerticalAlign } from './style';
 import type { Viewport } from './viewports';
+import { escapeRegExp } from '@nb/sheets';
 
 /** Where our own copy of a markup rides in a PDF object; must match export.ts's. */
 export const APP_DATA_KEY = 'NBData';
@@ -199,7 +200,7 @@ const MAX_RC_STYLE_SCAN = 64 * 1024;
 
 /** The `style` attribute of the first `<tag>` in some XHTML that has one, or null. */
 function tagStyle(xhtml: string, tag: string): string | null {
-  const open = new RegExp(`<${tag}\\b([^>]*)>`, 'gi');
+  const open = new RegExp(`<${escapeRegExp(tag)}\\b([^>]*)>`, 'gi');
   for (let m = open.exec(xhtml); m; m = open.exec(xhtml)) {
     const style = /\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(m[1]!);
     if (style) return (style[1] ?? style[2] ?? '').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');

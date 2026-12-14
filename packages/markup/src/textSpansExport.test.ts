@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFRef, decodePDFRawStream } from 'pdf-lib';
+import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFRef } from 'pdf-lib';
 import { exportWithAnnotations } from './export.ts';
 import { importAnnotations } from './import.ts';
 import { readPdfExtras } from './pdfExtras.ts';
 import { DEFAULT_STYLES, type Markup } from './model.ts';
 import { MarkupStore } from './store.ts';
 import { parseRichText, spansFromRichText } from './richText.ts';
+import { decodePdfStream } from './inflateBounded.ts';
 
 const box = (extra: Partial<Markup> = {}): Markup => ({
   id: 't1',
@@ -37,7 +38,7 @@ async function appearance(bytes: Uint8Array): Promise<string> {
   const out = await PDFDocument.load(bytes);
   return out.context
     .enumerateIndirectObjects()
-    .flatMap(([, o]) => (o instanceof PDFRawStream && o.dict.get(PDFName.of('Subtype')) === PDFName.of('Form') ? [Buffer.from(decodePDFRawStream(o).decode()).toString('latin1')] : []))
+    .flatMap(([, o]) => (o instanceof PDFRawStream && o.dict.get(PDFName.of('Subtype')) === PDFName.of('Form') ? [Buffer.from(decodePdfStream(o)).toString('latin1')] : []))
     .join('\n');
 }
 

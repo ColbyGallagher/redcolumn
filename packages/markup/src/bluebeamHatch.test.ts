@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decodePDFRawStream, degrees, PDFDict, PDFDocument, PDFName, PDFRawStream, PDFRef, PDFString } from 'pdf-lib';
+import { degrees, PDFDict, PDFDocument, PDFName, PDFRawStream, PDFRef, PDFString } from 'pdf-lib';
 import { exportWithAnnotations } from './export.ts';
 import { importAnnotations, type ImportableAnnotation } from './import.ts';
 import { readPdfExtras } from './pdfExtras.ts';
 import type { HatchElement } from './hatches.ts';
 import type { Markup } from './model.ts';
 import { assertValidPdf } from '../test/qpdf.ts';
+import { decodePdfStream } from './inflateBounded.ts';
 
 /** Tile content streams in PDF user space (y up), the way a hatched annotation's /Pattern holds them. */
 const DIAGONAL_DOWN = '0 0 1 RG 1 w -1 19.00001 m 19.00001 -1 l -1 1 m 1 -1 l 17 19.00001 m 19.00001 17 l S';
@@ -94,7 +95,7 @@ async function save(bytes: Uint8Array, markups: Markup[]) {
   return { doc, dicts: doc.getPage(0).node.Annots()!.asArray().map((r) => doc.context.lookup(r, PDFDict)) };
 }
 
-const decoded = (s: PDFRawStream) => Buffer.from(decodePDFRawStream(s).decode()).toString('latin1');
+const decoded = (s: PDFRawStream) => Buffer.from(decodePdfStream(s)).toString('latin1');
 const moved = (m: Markup): Markup => ({ ...m, points: m.points.map(([x, y]) => [x + 10, y + 10] as [number, number]) });
 const lines = (m: Markup) => (m.style.hatchSpec?.elements ?? []).filter((e): e is Extract<HatchElement, { type: 'line' }> => e.type === 'line');
 

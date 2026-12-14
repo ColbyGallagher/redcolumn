@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deflateSync } from 'node:zlib';
-import { decodePDFRawStream, PDFDocument, PDFName, PDFRawStream, PDFRef } from 'pdf-lib';
+import { PDFDocument, PDFName, PDFRawStream, PDFRef } from 'pdf-lib';
 import { parseBax } from './bax.ts';
 import type { Dropped } from './diagnostics.ts';
-import { InflateBudget, InflateLimitError, inflateBounded, pdfDecodeLimit, setPdfDecodeLimit } from './inflateBounded.ts';
+import { InflateBudget, InflateLimitError, inflateBounded, pdfDecodeLimit, setPdfDecodeLimit, decodePdfStream } from './inflateBounded.ts';
 import { DEFAULT_STYLES, type Markup } from './model.ts';
 import { writeBtx } from './revuWrite.ts';
 import { parseBtx } from './toolchest.ts';
@@ -43,14 +43,14 @@ test('pdf-lib stream decoders stop at the limit, also when filters are chained',
   const before = setPdfDecodeLimit(MB);
   try {
     const one = PDFRawStream.of(doc.context.obj({ Filter: 'FlateDecode' }), bomb);
-    assert.throws(() => decodePDFRawStream(one).decode(), InflateLimitError);
+    assert.throws(() => decodePdfStream(one), InflateLimitError);
     // Deflate of a deflate bomb: 4 MB from a few hundred bytes.
     const twice = PDFRawStream.of(doc.context.obj({ Filter: ['FlateDecode', 'FlateDecode'] }), deflateSync(bomb));
     assert.ok(deflateSync(bomb).length < 1024);
-    assert.throws(() => decodePDFRawStream(twice).decode(), InflateLimitError);
+    assert.throws(() => decodePdfStream(twice), InflateLimitError);
     // Under the limit nothing changes.
     const small = PDFRawStream.of(doc.context.obj({ Filter: PDFName.of('FlateDecode') }), deflateSync(zeros(1000)));
-    assert.equal(decodePDFRawStream(small).decode().length, 1000);
+    assert.equal(decodePdfStream(small).length, 1000);
   } finally {
     setPdfDecodeLimit(before);
   }

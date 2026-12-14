@@ -1,5 +1,6 @@
 import { inflateBounded } from './inflateBounded';
-import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, PDFString, PDFHexString, type PDFObject } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, PDFString, PDFHexString, type PDFObject } from 'pdf-lib';
+import { decodePdfStream } from './inflateBounded.ts';
 
 /**
  * Finds the 3D content of a PDF: the U3D or PRC stream of each 3D annotation (PDF 1.6, /Subtype /3D,
@@ -28,7 +29,7 @@ async function decodeStream(stream: PDFRawStream, limit: number): Promise<Uint8A
   const flateOnly = filters.length === 1 && filters[0] instanceof PDFName && filters[0].decodeText() === 'FlateDecode' && !stream.dict.get(PDFName.of('DecodeParms'));
   if (flateOnly) return inflateBounded(stream.contents, { limit, partial: true }).catch(() => null);
   try {
-    const data = decodePDFRawStream(stream).decode();
+    const data = decodePdfStream(stream);
     return data.length > limit ? null : data;
   } catch {
     return null;

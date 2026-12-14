@@ -154,8 +154,8 @@ function numeric(node) {
 
 /**
  * True when an expression is safe inside a RegExp pattern: a literal; a number; escapeRegExp(...);
- * another pattern's `.source`; a `const` in this file whose value is itself safe; or `+`, templates,
- * String.raw and [...].join() built only from those. `ctx` is { root, src } of the file.
+ * another pattern's `.source`; a `const` in this file whose value is itself safe; or `+`, `??`, `||`,
+ * `a ? b : c`, templates, String.raw and [...].join() built only from those. `ctx` is { root, src } of the file.
  */
 export function safePattern(node, ctx, seen = new Map()) {
   node = unparen(node);
@@ -168,8 +168,13 @@ export function safePattern(node, ctx, seen = new Map()) {
       return true;
     case 'template_string':
       return node.namedChildren.filter((c) => c.type === 'template_substitution').every((t) => safe(t.namedChildren[0]));
-    case 'binary_expression':
-      return numeric(node) || (node.childForFieldName('operator')?.text === '+' && safe(node.childForFieldName('left')) && safe(node.childForFieldName('right')));
+    case 'binary_expression': {
+      const op = node.childForFieldName('operator')?.text;
+      // a + b joins two safe parts; a ?? b and a || b give one of them
+      return numeric(node) || (/^(\+|\?\?|\|\|)$/.test(op ?? '') && safe(node.childForFieldName('left')) && safe(node.childForFieldName('right')));
+    }
+    case 'ternary_expression':
+      return safe(node.childForFieldName('consequence')) && safe(node.childForFieldName('alternative'));
     case 'identifier': {
       if (!ctx) return false;
       // seen: name -> verdict (false while it is being worked out, so a cycle is unsafe)

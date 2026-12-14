@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFString, decodePDFRawStream } from 'pdf-lib';
+import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFString } from 'pdf-lib';
 import { exportWithAnnotations } from './export.ts';
 import { cropImage, cropOf, imageFrame, mirrorCrop, uncropImage } from './imageCrop.ts';
 import { DEFAULT_STYLES, boundsOf, rotatePoint, rotationCentre, type Markup, type Point } from './model.ts';
+import { decodePdfStream } from './inflateBounded.ts';
 
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
@@ -127,7 +128,7 @@ async function exported(m: Markup): Promise<{ ops: string; data: Partial<Markup>
   const out = await PDFDocument.load(await exportWithAnnotations((await doc.save()).buffer as ArrayBuffer, [m]));
   const ops = out.context
     .enumerateIndirectObjects()
-    .flatMap(([, o]) => (o instanceof PDFRawStream && o.dict.get(PDFName.of('Subtype')) === PDFName.of('Form') ? [Buffer.from(decodePDFRawStream(o).decode()).toString('latin1')] : []))
+    .flatMap(([, o]) => (o instanceof PDFRawStream && o.dict.get(PDFName.of('Subtype')) === PDFName.of('Form') ? [Buffer.from(decodePdfStream(o)).toString('latin1')] : []))
     .join('\n');
   const annot = out.context.lookup(out.getPage(0).node.Annots()!.get(0), PDFDict);
   const data = JSON.parse((annot.lookup(PDFName.of('NBData')) as PDFHexString | PDFString).decodeText()) as Partial<Markup>;
