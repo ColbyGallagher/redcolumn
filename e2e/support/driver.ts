@@ -31,6 +31,8 @@ export type Pt = readonly [number, number];
 /** A markup as the assistant's list_markups reports it (pages are 1-based). */
 export interface MarkupInfo {
   id: string;
+  /** The markup's number in the Markups list. */
+  seq?: number;
   type: string;
   page: number;
   points: [number, number][];
