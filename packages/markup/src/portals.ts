@@ -1,6 +1,6 @@
 import { boundsOf, type Markup, type Point } from './model';
 import { markupSegments, pointInPolygon } from './geometry';
-import { applyTransform, canClip, clipMarkup, composeTransforms, invertTransform, isIdentity, transformMarkup, IDENTITY_TRANSFORM, type PortalTransform } from './portalGeometry';
+import { applyTransform, canClip, clipMarkup, composeTransforms, invertTransform, isIdentity, transformMarkup, twoPointTransform, IDENTITY_TRANSFORM, type PortalTransform } from './portalGeometry';
 
 /**
  * Portals: an area that is the same on several sheets (a typical floor). A markup
@@ -34,6 +34,8 @@ export interface Portal {
   doc?: string;
   /** The other documents it links: their keys and file names (each keeps its own linked pages). */
   peers?: PortalPeer[];
+  /** The key of the document it was outlined in, whose `sourcePage` gives the portal's coordinates (unset: this one). */
+  home?: string;
 }
 
 export interface PortalPeer {
@@ -665,6 +667,28 @@ export function planPeerChanges(incoming: readonly PortalPeerChange[], markups: 
   return { set: [...out.set.values()], remove: [...out.remove] };
 }
 
+/**
+ * The portal with a page aligned to the drawing where it sits there: `onPage` maps points of the
+ * reference page (the portal's own page, whose alignment is `reference`) to the same points on the
+ * page. Null when it is not a usable alignment.
+ */
+export function withPageAligned(portal: Portal, page: number, onPage: readonly number[], reference: readonly number[] = pageTransform(portal, portal.sourcePage)): Portal | null {
+  if (onPage.length !== 6 || !onPage.every(Number.isFinite) || Math.abs(onPage[0]! * onPage[3]! - onPage[1]! * onPage[2]!) < 1e-9) return null;
+  const t = composeTransforms(onPage, reference).map((v) => Math.round(v * 1e9) / 1e9 + 0) as PortalTransform;
+  const align: Record<string, PortalTransform> = { ...portal.align };
+  if (isIdentity(t)) delete align[String(page)];
+  else align[String(page)] = t;
+  const next: Portal = { ...portal, align };
+  if (!Object.keys(align).length) delete next.align;
+  return next;
+}
+
+/** Two-point alignment: two features picked on the portal's page, and the same two on the page being aligned. */
+export function alignedByPoints(portal: Portal, page: number, onSource: readonly [Point, Point], onPage: readonly [Point, Point]): Portal | null {
+  const t = twoPointTransform(onSource, onPage);
+  return t ? withPageAligned(portal, page, t) : null;
+}
+
 /** Linked pages whose drawing moved on the page (`moves`: page → how): their alignment follows it. */
 export function realignedPortals(portals: readonly Portal[], moves: ReadonlyMap<number, PortalTransform>): Portal[] {
   return portals.map((p) => {
@@ -675,7 +699,7 @@ export function realignedPortals(portals: readonly Portal[], moves: ReadonlyMap<
       if (!m) continue;
       const t = composeTransforms(m, pageTransform(p, i));
       if (isIdentity(t)) delete align[String(i)];
-      else align[String(i)] = t.map((v) => Math.round(v * 1e9) / 1e9) as PortalTransform;
+      else align[String(i)] = t.map((v) => Math.round(v * 1e9) / 1e9 + 0) as PortalTransform;
     }
     const next: Portal = { ...p, align };
     if (!Object.keys(align).length) delete next.align;
@@ -722,7 +746,7 @@ export function remapPortals(portals: readonly Portal[], to: (page: number) => n
     for (const i of alike) {
       let t = pageTransform(p, i);
       if (turned) t = composeTransforms(composeTransforms(turnTransform(turns!, i), t), back!);
-      if (!isIdentity(t)) align[String(to(i)!)] = t.map((v) => Math.round(v * 1e9) / 1e9) as PortalTransform;
+      if (!isIdentity(t)) align[String(to(i)!)] = t.map((v) => Math.round(v * 1e9) / 1e9 + 0) as PortalTransform;
     }
     const next: Portal = { ...p, points, pages, sourcePage: to(ref)! };
     if (Object.keys(align).length) next.align = align;
@@ -777,6 +801,8 @@ export function sanitizePortals(raw: unknown, pageCount?: number): Portal[] {
     if (doc && peers.length) {
       portal.doc = doc;
       portal.peers = peers;
+      const home = shortText(r.home, 100);
+      if (home && home !== doc && peers.some((q) => q.doc === home)) portal.home = home;
     }
     out.push(portal);
   }

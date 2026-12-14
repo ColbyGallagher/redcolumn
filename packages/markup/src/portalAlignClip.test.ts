@@ -5,7 +5,7 @@ import { MarkupStore } from './store.ts';
 import { DEFAULT_STYLES, type Markup, type Point } from './model.ts';
 import { exportWithAnnotations } from './export.ts';
 import { readPdfExtras } from './pdfExtras.ts';
-import { planPortalSync, relinkPlan, remapPortals, sanitizePortals, type Portal, type PortalPeerChange } from './portals.ts';
+import { alignedByPoints, planPortalSync, relinkPlan, remapPortals, sanitizePortals, type Portal, type PortalPeerChange } from './portals.ts';
 import { polygonArea } from './portalGeometry.ts';
 
 // Portals whose pages are plotted differently (alignment), markups cut at the portal's edge,
@@ -326,11 +326,32 @@ test('alignment and the other documents are saved with the portal, and a cut cop
   doc.addPage([400, 400]);
   doc.addPage([400, 400]);
   const bytes = (await doc.save()).slice().buffer as ArrayBuffer;
-  const portal: Portal = { ...PORTAL, pages: [0, 1], align: { '1': [1, 0, 0, 1, 30, 20] }, doc: 'L2', peers: [{ doc: 'L3', name: 'Level 3.pdf' }] };
+  // Outlined in Level 3: its coordinates are that document's.
+  const portal: Portal = { ...PORTAL, pages: [0, 1], align: { '1': [1, 0, 0, 1, 30, 20] }, doc: 'L2', peers: [{ doc: 'L3', name: 'Level 3.pdf' }], home: 'L3' };
   const cut = { ...mk('c', 'length', 1, [[130, 220], [280, 220]]), portalLink: { portalId: 'p1', linkId: 'L', clipped: true } };
   const saved = await exportWithAnnotations(bytes, [cut], { portals: [portal] });
   const extras = (await readPdfExtras(saved))!;
   assert.deepEqual(extras.portals, [portal]);
   const data = JSON.parse(String(extras.pages[1]!.annots.find((x) => typeof x?.NBData === 'string')!.NBData)) as Markup;
   assert.deepEqual(data.portalLink, { portalId: 'p1', linkId: 'L', clipped: true });
+});
+
+test('two picked points per page give the page\'s alignment, on top of the portal page\'s own', () => {
+  // Grid corners at (100,100) and (300,100) on the portal page are at (130,120) and (330,120) on page 2.
+  const p = alignedByPoints(PORTAL, 1, [[100, 100], [300, 100]], [[130, 120], [330, 120]])!;
+  assert.deepEqual(p.align, { '1': [1, 0, 0, 1, 30, 20] });
+  // Picking the same points again leaves page 2 registered as it is: no alignment kept.
+  assert.equal(alignedByPoints(p, 1, [[100, 100], [300, 100]], [[100, 100], [300, 100]])!.align, undefined);
+  // When the portal page itself sits 10 right (after a slip sheet), page 2's points are measured
+  // against it: portal (x, y) → page (x + 10, y) → page 2 (x + 40, y + 20).
+  const moved: Portal = { ...PORTAL, align: { '0': [1, 0, 0, 1, 10, 0] } };
+  const q = alignedByPoints(moved, 1, [[110, 100], [310, 100]], [[140, 120], [340, 120]])!;
+  assert.deepEqual(q.align!['1'], [1, 0, 0, 1, 40, 20]);
+  assert.equal(alignedByPoints(PORTAL, 1, [[1, 1], [1, 1]], [[0, 0], [5, 5]]), null);
+});
+
+test('a stored alignment never holds -0 (it would not equal 0 once read back)', () => {
+  // Points picked a hair off level give a turn that rounds to -0.
+  const p = alignedByPoints(PORTAL, 1, [[100, 100], [300, 100]], [[130, 120], [330, 120 - 1e-12]])!;
+  assert.ok(p.align!['1']!.every((v) => !Object.is(v, -0)));
 });
