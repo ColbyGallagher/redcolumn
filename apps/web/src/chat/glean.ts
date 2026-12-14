@@ -1,13 +1,15 @@
+import type { GleanPath } from '../../../desktop/src/gleanOrigin';
 import { ChatAuthError, ChatBusyError, type ChatEvents, type ChatModel, type ChatProvider, type ChatReply, type ChatSource, type ChatTurn } from './provider';
 
 /**
- * Glean's Chat API (POST /rest/api/v1/chat) and agent list (POST /rest/api/v1/agents/search), as
- * the client OpenAPI spec describes them. Glean has no field for tools a client provides, so the
- * Chat panel's tool loop (toolLoop.ts) runs on top of this.
+ * Glean's Chat API (POST /rest/api/v1/chat) and agent list (POST /api/agents/search, or the older
+ * POST /rest/api/v1/agents/search), as Glean's client and platform OpenAPI specs describe them.
+ * Glean has no field for tools a client provides, so the Chat panel's tool loop (toolLoop.ts)
+ * runs on top of this.
  */
 
-/** The two calls the app makes. The desktop main process refuses any other path. */
-export type GleanPath = 'chat' | 'agents/search';
+/** The calls the app makes (GLEAN_API). The desktop main process refuses any other path. */
+export type { GleanPath };
 
 export interface GleanResult {
   status: number;
@@ -28,6 +30,9 @@ export type GleanAgentType = (typeof GLEAN_AGENT_TYPES)[number];
 
 /** Custom agents are picked with this prefix on their id, agent types with none. */
 const AGENT_PREFIX = 'agent:';
+
+/** Pages of 100 agents read for the model menu; more than this many agents are not listed. */
+const MAX_AGENT_PAGES = 10;
 
 export interface GleanModelLabels {
   agentType: (type: GleanAgentType) => { label: string; description: string };
@@ -131,30 +136,63 @@ export class GleanProvider implements ChatProvider {
   /** The agent types, then the custom agents Glean lists for this person. */
   async models(signal?: AbortSignal): Promise<ChatModel[]> {
     const modes: ChatModel[] = GLEAN_AGENT_TYPES.map((type) => ({ id: type, ...this.labels.agentType(type), group: 'modes' }));
-    let body = '';
-    let result: GleanResult;
-    try {
-      result = await this.transport('agents/search', {}, (chunk) => (body += chunk), signal);
-    } catch (err) {
-      if (signal?.aborted) throw err;
-      return modes;
-    }
-    if (result.status === 401) throw new ChatAuthError();
     // Agents are optional: a token without the AGENTS scope still chats with the agent types.
-    if (result.status < 200 || result.status >= 300) return modes;
-    let agents: unknown;
-    try {
-      agents = (JSON.parse(body) as { agents?: unknown }).agents;
-    } catch {
-      return modes;
-    }
-    if (!Array.isArray(agents)) return modes;
+    const agents = (await this.platformAgents(signal)) ?? (await this.legacyAgents(signal)) ?? [];
     const custom: ChatModel[] = [];
-    for (const agent of agents as { agent_id?: unknown; name?: unknown; description?: unknown }[]) {
-      if (typeof agent?.agent_id !== 'string' || !agent.agent_id || typeof agent.name !== 'string') continue;
+    const seen = new Set<string>();
+    for (const agent of agents as { agent_id?: unknown; name?: unknown; description?: unknown; is_draft?: unknown; trigger?: { type?: unknown } }[]) {
+      if (typeof agent?.agent_id !== 'string' || !agent.agent_id || typeof agent.name !== 'string' || seen.has(agent.agent_id)) continue;
+      // Chat runs only published agents whose trigger is a chat message (ChatRequest.agentId).
+      if (agent.is_draft === true || (agent.trigger && agent.trigger.type !== 'CHAT_MESSAGE')) continue;
+      seen.add(agent.agent_id);
       custom.push({ id: AGENT_PREFIX + agent.agent_id, label: agent.name, group: 'agents', ...(typeof agent.description === 'string' && agent.description ? { description: agent.description } : {}) });
     }
     return [...modes, ...custom];
+  }
+
+  /** One call's JSON body, or null when it failed. 401 is a sign-in error. */
+  private async call(path: GleanPath, body: unknown, signal?: AbortSignal): Promise<{ status: number; json: Record<string, unknown> | null }> {
+    let text = '';
+    let result: GleanResult;
+    try {
+      result = await this.transport(path, body, (chunk) => (text += chunk), signal);
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      return { status: 0, json: null };
+    }
+    if (result.status === 401) throw new ChatAuthError();
+    if (result.status < 200 || result.status >= 300) return { status: result.status, json: null };
+    try {
+      const json = JSON.parse(text) as unknown;
+      return { status: result.status, json: json && typeof json === 'object' && !Array.isArray(json) ? (json as Record<string, unknown>) : null };
+    } catch {
+      return { status: result.status, json: null };
+    }
+  }
+
+  /**
+   * The Platform API's agent search, a page at a time (`results`, or `agents` from servers that
+   * predate it). Null when the instance does not have it, so the older list is tried.
+   */
+  private async platformAgents(signal?: AbortSignal): Promise<unknown[] | null> {
+    const all: unknown[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < MAX_AGENT_PAGES; page++) {
+      const { json } = await this.call('agents', { page_size: 100, ...(cursor ? { cursor } : {}) }, signal);
+      if (!json) return page === 0 ? null : all;
+      const list = Array.isArray(json.results) ? json.results : Array.isArray(json.agents) ? json.agents : null;
+      if (!list) return page === 0 ? null : all;
+      all.push(...list);
+      cursor = json.has_more === true && typeof json.next_cursor === 'string' && json.next_cursor ? json.next_cursor : null;
+      if (!cursor) break;
+    }
+    return all;
+  }
+
+  /** The Client API's agent list (deprecated by Glean), for instances without the Platform API. */
+  private async legacyAgents(signal?: AbortSignal): Promise<unknown[] | null> {
+    const { json } = await this.call('agents/legacy', {}, signal);
+    return json && Array.isArray(json.agents) ? json.agents : null;
   }
 
   async send(turns: readonly ChatTurn[], modelId: string, events: ChatEvents, signal?: AbortSignal): Promise<ChatReply> {

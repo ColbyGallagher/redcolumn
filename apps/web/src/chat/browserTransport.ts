@@ -1,3 +1,4 @@
+import { GLEAN_API } from '../../../desktop/src/gleanOrigin';
 import type { GleanPath, GleanTransport } from './glean';
 
 /**
@@ -8,7 +9,7 @@ import type { GleanPath, GleanTransport } from './glean';
  */
 export function browserTransport(origin: string, token: string, fetchImpl: typeof fetch = (...args) => fetch(...args)): GleanTransport {
   return async (path: GleanPath, body, onChunk, signal) => {
-    const res = await fetchImpl(`${origin}/rest/api/v1/${path}`, {
+    const res = await fetchImpl(`${origin}${GLEAN_API[path]}`, {
       method: 'POST',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/plain' },
       body: JSON.stringify(body),
