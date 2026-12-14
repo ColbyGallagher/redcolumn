@@ -920,7 +920,7 @@ test('a session on a drive with a change stream (a relay) polls only while the s
     }
   }
   const drive = new FakeStore();
-  const hana = await DriveSession.create(new FakeDrive(drive, 'hana'), 'Level 2', 'Hana', { markup: true, addDocuments: true }, opts);
+  const hana = await DriveSession.create(new FakeDrive(drive, 'hana'), 'Level 2', 'Hana', { markup: true, addDocuments: true }, { ...opts, linkCanEdit: true });
   const api = new StreamDrive(drive, 'sam');
   const sam = await DriveSession.join(api, hana.id, 'Sam', { ...opts, pollMs: 7000, interactive: true });
   const settle = async () => {

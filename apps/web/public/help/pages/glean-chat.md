@@ -71,7 +71,7 @@ redcolumn saves [checkpoints](#checkpoints) of your markups as you and Glean wor
 
 ## How it works, and its limits
 
-Glean's chat can't be given tools directly. So redcolumn lists its tools in your first message and asks Glean to request one in a set format. redcolumn checks each request against the tool's description, runs it, and sends the result back as the next message. If redcolumn can't read Glean's request, it asks once more. After two bad requests, or 12 rounds of tools for one message, it stops and says so. Send another message to continue.
+Glean's chat can't be given tools directly. So redcolumn lists its tools in your first message and asks Glean to request one in a set format. redcolumn checks each request against the tool's description, runs it, and sends the result back as the next message. If redcolumn can't read Glean's request, it asks once more. After two bad requests, or 12 rounds of tools for one message, it stops and says so. Send another message to continue. These limits, and how many pictures go with one message, are in {{File > Preferences…}} under **Interface › Chat**: **Tool Rounds per Message**, **Re-asks after a Bad Reply**, **Tool Calls per Reply**, **Longest Tool Result**, **Pictures per Message**, **Largest Picture** and **Most Agents Listed**.
 
 This depends on Glean following the instructions. A Glean agent set up to ignore them will just answer in text. Every round is one more request to Glean, and Glean limits how often you can chat, so a long task may need a pause.
 

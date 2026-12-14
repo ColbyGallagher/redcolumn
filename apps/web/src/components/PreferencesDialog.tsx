@@ -8,7 +8,7 @@ import { keyed } from '../i18n/keyed';
 import { THEMES } from '../theme/themes';
 import { browserLanguages, NUMBER_FORMATS, numberSample, offeredLanguages, resolveLanguage, resolveNumberFormat, systemNumberLocale } from '../i18n/language';
 import { lengthUnitName } from '../i18n/names';
-import { CONSTRUCTION_TEMPLATE, DEFAULT_SETTINGS, DEFAULT_UNIT_CHOICES, gridUnitOf, settings, switchUnitSystem, type SetTag, type SetTemplate, type Settings, type UnitSystem } from '../settings/settings';
+import { CONSTRUCTION_TEMPLATE, DEFAULT_SETTINGS, DEFAULT_UNIT_CHOICES, gridUnitOf, settings, switchUnitSystem, TUNING_LIMITS, type SetTag, type SetTemplate, type Settings, type TuningKey, type UnitSystem } from '../settings/settings';
 import { addToDictionary, personalWords, removeFromDictionary } from '../spelling/spell';
 import { askText } from './AskText';
 import { AccessPrefs, ActivityPrefs } from './AccessPrefs';
@@ -53,6 +53,7 @@ const CATEGORIES: { id: Category; label: string; tabs: { id: string; label: stri
       { id: 'markupsList', get label() { return msg('Markups List'); } },
       { id: 'layers', get label() { return msg('Layers'); } },
       { id: 'display', get label() { return msg('Display'); } },
+      { id: 'chat', get label() { return msg('Chat'); } },
     ],
   },
   {
@@ -65,6 +66,7 @@ const CATEGORIES: { id: Category; label: string; tabs: { id: string; label: stri
       { id: 'signature', get label() { return msg('Signature'); } },
       { id: 'eraser', get label() { return msg('Eraser'); } },
       { id: 'toolLibrary', get label() { return msg('Tool Library'); } },
+      { id: 'smartFill', get label() { return msgc('tool', 'Smart Fill'); } },
     ],
   },
   {
@@ -85,7 +87,11 @@ const CATEGORIES: { id: Category; label: string; tabs: { id: string; label: stri
   {
     id: 'importExport',
     get label() { return msg('Import/Export'); },
-    tabs: [{ id: 'images', get label() { return msg('Images'); } }],
+    tabs: [
+      { id: 'images', get label() { return msg('Images'); } },
+      { id: 'reports', get label() { return msg('Reports'); } },
+      { id: 'hotFolder', get label() { return msg('Hot Folder'); } },
+    ],
   },
   {
     id: 'advanced',
@@ -93,6 +99,7 @@ const CATEGORIES: { id: Category; label: string; tabs: { id: string; label: stri
     tabs: [
       { id: 'offline', get label() { return msg('Offline'); } },
       { id: 'experimental', get label() { return msg('Experimental'); } },
+      { id: 'connections', get label() { return msg('Connections'); } },
     ],
   },
   {
@@ -321,10 +328,10 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
     </Row>
   );
 
-  const num = (k: NumKey, text: string, o: { min: number; max: number; step?: number; unit?: string; disabled?: boolean }) => (
+  const num = (k: NumKey, text: string, o: { min: number; max: number; step?: number; unit?: string; disabled?: boolean; title?: string }) => (
     <Row>
-      {L(text, k)}
-      <span className={`pref-spin${o.disabled ? ' disabled' : ''}`}>
+      <span title={o.title}>{L(text, k)}</span>
+      <span className={`pref-spin${o.disabled ? ' disabled' : ''}`} title={o.title}>
         <input
           type="number"
           aria-label={text}
@@ -342,6 +349,12 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
       </span>
     </Row>
   );
+
+  /** A tuning number: its limits come from settings.ts (TUNING_LIMITS), the help text shows on hover. */
+  const tune = (k: TuningKey, text: string, help: string, o: { step?: number; unit?: string; disabled?: boolean } = {}) => {
+    const { min, max, whole } = TUNING_LIMITS[k];
+    return num(k, text, { min, max, step: o.step ?? (whole ? 1 : 0.5), title: help, ...(o.unit ? { unit: o.unit } : {}), ...(o.disabled ? { disabled: true } : {}) });
+  };
 
   const colour = (k: StrKey, text: string, o: { disabled?: boolean } = {}) => (
     <Row>
@@ -643,6 +656,24 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
         ])}
       </Grid>
     ),
+    chat: () => (
+      <Grid>
+        {head(msg('Assistant'))}
+        {tune('chatMaxToolRounds', msg('Tool Rounds per Message'), msg('Replies that ask for tools before the chat stops and says so. Each round is one more request to the chat service.'))}
+        {tune('chatReasks', msg('Re-asks after a Bad Reply'), msg('A reply whose tool calls cannot be used is sent back to be corrected this many times in a row before the chat gives up (0: never).'))}
+        {tune('chatMaxCallsPerReply', msg('Tool Calls per Reply'), msg('More tool calls than this in one reply are refused and the reply is sent back.'))}
+        {tune('chatMaxResultChars', msg('Longest Tool Result'), msg('A tool result longer than this is cut, so one long list does not fill the chat service’s memory.'), { unit: msg('characters'), step: 1000 })}
+        {tune('chatPicturesPerMessage', msg('Pictures per Message'), msg('Pictures that tools return (page views, snapshots) passed on with one message. The desktop app takes at most 4.'))}
+        {tune('chatPictureMaxMb', msg('Largest Picture'), msg('Pictures bigger than this are not passed on. The desktop app takes at most 8 MB.'), { unit: 'MB' })}
+        {tune('chatMaxAgents', msg('Most Agents Listed'), msg('Agents read for the model menu, 100 at a time.'), { step: 100 })}
+        {head(msg('Checkpoints'))}
+        {tune('checkpointEditCount', msg('Checkpoint after Changes'), msg('A checkpoint is taken once this many markups have changed since the last. Fewer changes are kept when you leave the window or close the document.'), { unit: msg('markups') })}
+        {tune('checkpointBulkCount', msg('Bulk Change'), msg('A change of this many markups at once (an import, a paste, Apply to All) is kept as a checkpoint at once.'), { unit: msg('markups') })}
+        {tune('checkpointDeleteCount', msg('Big Delete'), msg('Deleting this many markups at once is kept as a checkpoint at once.'), { unit: msg('markups') })}
+        {tune('checkpointMaxPerDocument', msg('Checkpoints Kept per Document'), msg('The oldest checkpoints go first once a document has more than this.'))}
+        {tune('checkpointMaxMb', msg('Checkpoint Space per Document'), msg('The oldest checkpoints go first once a document’s checkpoints take more than this. The newest is always kept.'), { unit: 'MB' })}
+      </Grid>
+    ),
     // Tools
     markup: () => (
       <Grid>
@@ -680,6 +711,7 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
         <C>{check('snapshotVector', msg('Keep Snapshots Vector'), { title: msg('A rectangular Snapshot keeps the drawing as lines, so it stays sharp when zoomed in and can be snapped to') })}</C>
         <C>{check('confirmDelete', msg('Confirm before Deleting Markups'))}</C>
         <C>{check('undoRemovesLastPoint', msg('Undo Removes Last Point while Drawing'), { title: msg('Pressing Ctrl+Z while clicking out a polyline, polygon or measurement removes the last placed point instead of undoing the previous markup (Backspace always removes it)') })}</C>
+        {tune('connectInLineTolerance', msg('Connect Shapes: In-Line Tolerance'), msg('Shapes whose centres are less than this far apart across the row count as in one row or column, so Connect Shapes joins them in order along it (clicked shapes rarely line up exactly).'), { unit: msg('pt') })}
       </Grid>
     ),
     sketch: () => (
@@ -755,6 +787,16 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
         <C>
           <span className="pref-note">{msg('Dragging a tool onto the page always places a copy. Right-click a tool to choose Place Copy or Draw with Style for that tool; it keeps the choice.')}</span>
         </C>
+      </Grid>
+    ),
+    smartFill: () => (
+      <Grid>
+        {head(msg('Scanned Pages'))}
+        {tune('fillSpeckSize', msg('Speck Size'), msg('Ink marks smaller than this each way (text, specks, stipple) are not walls. Larger values ignore more; smaller ones keep thin short walls.'), { unit: msg('pt') })}
+        {tune('fillScanDpi', msg('Scan Resolution'), msg('Scanned pages are read at this resolution to find rooms. Higher finds narrower gaps but takes longer.'), { unit: 'dpi' })}
+        {tune('fillScanMaxSide', msg('Largest Scan'), msg('The page read is never more than this many pixels along its longer side, so a large sheet stays quick.'), { unit: msg('pixels'), step: 100 })}
+        {tune('fillInkContrast', msg('Ink Contrast'), msg('A pixel is ink when it is this much darker than the paper around it. Lower finds fainter lines, and more noise.'), { unit: '%' })}
+        {tune('fillInkLevels', msg('Ink Darkness'), msg('A pixel is ink only when it is at least this many grey levels (of 255) darker than the paper around it, so paper texture is not ink.'))}
       </Grid>
     ),
     // Sets
@@ -1003,6 +1045,22 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
         {text('imagePageNumber', msg('Page Number'))}
       </Grid>
     ),
+    reports: () => (
+      <Grid>
+        {head(msg('Punch Report Snapshots'))}
+        {tune('punchSnapshotZoom', msg('Snapshot Zoom'), msg('Each item’s snapshot shows this many times the item’s size, so it shows where on the sheet the item is.'), { unit: '×' })}
+        {tune('punchSnapshotMinWidth', msg('Smallest Snapshot'), msg('A snapshot is never narrower than this, so a small flag still shows the room it is in. Its height is three quarters of its width.'), { unit: msg('pt'), step: 10 })}
+      </Grid>
+    ),
+    hotFolder: () => (
+      <Grid>
+        {tune('hotFolderSettleSeconds', msg('Settle Time'), msg('A file saved into the hot folder is opened once it has not changed for this long, so a file still being written is not opened half done.'), { unit: msg('seconds') })}
+        {tune('hotFolderPollSeconds', msg('Also Look Every'), msg('The hot folder is looked at whenever it changes. Some network drives do not report changes: for a hot folder on one, set how often to look anyway (0: only when it changes).'), { unit: msg('seconds (0: off)') })}
+        <C>
+          <span className="pref-note">{msg('The hot folder is Documents › redcolumn › Hot Folder, in the desktop app.')}</span>
+        </C>
+      </Grid>
+    ),
     // Advanced
     offline: () => (
       <div className="pref-free">
@@ -1016,6 +1074,12 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
         <C>
           <span className="pref-note">{msg('For applications that run RedColumn inside them. Experimental: how it works may change.')}</span>
         </C>
+      </Grid>
+    ),
+    connections: () => (
+      <Grid>
+        {tune('relayPollSeconds', msg('Relay Check Interval'), msg('A Live Session on a relay gets each change as it happens. While that connection is down, the session looks for changes this often instead.'), { unit: msg('seconds') })}
+        {tune('dropboxSignInMinutes', msg('Dropbox Sign-In Wait'), msg('How long to wait for the Dropbox sign-in window. A window closed without signing in sends no answer, so the wait ends only after this time.'), { unit: msg('minutes') })}
       </Grid>
     ),
     // Account

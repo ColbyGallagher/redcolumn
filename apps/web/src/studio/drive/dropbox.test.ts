@@ -733,14 +733,14 @@ test('a Project on Dropbox: a member checks a file out, the owner sees the lock,
 test('the Dropbox sign-in wait (Preferences) is how long an unanswered sign-in window is waited for', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const answer = redirectAnswer('state-1', 3 * 60_000);
-  let failed: unknown = null;
-  answer.done.catch((err) => (failed = err));
+  const seen: { error?: unknown } = {};
+  answer.done.catch((err) => (seen.error = err));
   t.mock.timers.tick(3 * 60_000 - 1);
   await Promise.resolve();
-  assert.equal(failed, null, 'still waiting just before 3 minutes');
+  assert.ok(!('error' in seen), 'still waiting just before 3 minutes');
   t.mock.timers.tick(1);
   await Promise.resolve();
   await Promise.resolve();
-  assert.ok(failed instanceof DriveAuthError, 'given up at 3 minutes');
+  assert.ok(seen.error instanceof DriveAuthError, 'given up at 3 minutes');
   answer.stop();
 });

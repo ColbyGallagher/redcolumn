@@ -36,7 +36,7 @@ Choose {{Tools > Punch > Show Open Punch Items…}}, pick a trade (or **All trad
 
 1. Choose {{Tools > Punch > Punch Report…}}.
 2. Choose the **Items**: punch items, RFIs or both, only open ones, and one trade or all.
-3. Choose **PDF** (a card per item: number, status, trade, who it is assigned to, when it is due, location, page and comment, with a **snapshot** of the drawing around it and its **photos**) or **CSV** (a row per item, for Excel).
+3. Choose **PDF** (a card per item: number, status, trade, who it is assigned to, when it is due, location, page and comment, with a **snapshot** of the drawing around it and its **photos**; the snapshot shows 8 times the item's size, at least 360 pt wide, set by **Snapshot Zoom** and **Smallest Snapshot** in {{File > Preferences…}} › **Import/Export › Reports**) or **CSV** (a row per item, for Excel).
 4. Click **Export**.
 
 > **Tip:** Punch items are ordinary markups (subject *Punch Item* or *RFI*, with custom columns and statuses), so Bluebeam Revu shows them in its Markups list too.

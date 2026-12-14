@@ -17,7 +17,7 @@
 
 ## On a relay
 
-A relay is a small server your team runs (one command, or Docker). Nobody signs in, changes reach everyone at once, and it works in the browser as well as the desktop app.
+A relay is a small server your team runs (one command, or Docker). Nobody signs in, changes reach everyone at once, and it works in the browser as well as the desktop app. If the connection to the relay drops, redcolumn looks for changes every 10 seconds until it is back (**Relay Check Interval** in {{File > Preferences…}} › **Advanced › Connections**).
 
 1. Someone starts the relay: on a computer with redcolumn's source, `pnpm build` then `pnpm relay`. On a network, give it an https address (browsers only encrypt on https). The administrator's guide is `docs/self-host/relay.md`.
 2. In **Relay address**, type the relay's address, such as `https://relay.example:8787`. If you opened redcolumn from the relay itself, it is filled in already, and redcolumn remembers the last one you used.

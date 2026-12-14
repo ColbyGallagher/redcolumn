@@ -30,4 +30,6 @@ You can still draw a line across an opening instead: lines and other markups cou
 
 Smart Fill also works on scanned drawings (pages that are pictures, with no lines to follow). It reads the page's pixels and finds the walls even when the scan is grey or unevenly lit. Specks of scanner noise, room names and other text, and dot-pattern hatching are ignored, so clicking on a room name still fills the room. **Close gaps up to** works on scans the same way.
 
-> **Note:** On a scan, the outline follows the inside edge of the ink, to the nearest pixel at 150 dpi. Hatching drawn as long lines that touch the walls still divides a room: turn that layer off, or draw the outline with [Area](#measure-area).
+Marks smaller than 9 pt each way count as specks. This, the resolution the scan is read at, and how dark a line must be to count as a wall are in {{File > Preferences…}} › **Tools › Smart Fill**: **Speck Size**, **Scan Resolution**, **Largest Scan**, **Ink Contrast** and **Ink Darkness**.
+
+> **Note:** On a scan, the outline follows the inside edge of the ink, to the nearest pixel at the scan resolution (150 dpi unless changed). Hatching drawn as long lines that touch the walls still divides a room: turn that layer off, or draw the outline with [Area](#measure-area).
