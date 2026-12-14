@@ -17,6 +17,13 @@ export interface CspOptions {
    * useful for one that allows browsers (CORS). The desktop app reaches them from its main process.
    */
   timestampServers?: readonly string[];
+  /** Relays for Live Sessions on another origin (VITE_RELAY_URLS): https, or http on this computer. */
+  relays?: readonly string[];
+}
+
+/** The origins of the configured relays, for `connect-src` (validated as review servers are, without ws:). */
+export function relayConnectSources(relays?: readonly string[]): string[] {
+  return serverConnectSources(relays).filter((s) => s.startsWith('http'));
 }
 
 /** The https origins of the configured time stamp servers, for `connect-src`. */
@@ -98,7 +105,7 @@ function join(directives: [string, string[]][]): string {
 }
 
 /** The policy for the app itself (index.html). */
-export function appCsp({ microsoft, dropbox = false, servers, timestampServers }: CspOptions): string {
+export function appCsp({ microsoft, dropbox = false, servers, timestampServers, relays }: CspOptions): string {
   const serverSources = serverConnectSources(servers);
   return join([
     ['default-src', ["'self'"]],
@@ -106,7 +113,7 @@ export function appCsp({ microsoft, dropbox = false, servers, timestampServers }
     ['script-src', ["'self'", "'wasm-unsafe-eval'"]],
     // Tesseract starts its worker from a blob: URL it makes itself.
     ['worker-src', ["'self'", 'blob:']],
-    ['connect-src', ["'self'", ...LIBRARY_CONNECT, ...(microsoft ? MICROSOFT_CONNECT : []), ...(dropbox ? DROPBOX_CONNECT : []), ...serverSources, ...timestampConnectSources(timestampServers)]],
+    ['connect-src', ["'self'", ...LIBRARY_CONNECT, ...(microsoft ? MICROSOFT_CONNECT : []), ...(dropbox ? DROPBOX_CONNECT : []), ...serverSources, ...timestampConnectSources(timestampServers), ...relayConnectSources(relays)]],
     ['frame-src', ["'none'"]],
     ['img-src', ["'self'", 'blob:', 'data:']],
     ['style-src', ["'self'"]],

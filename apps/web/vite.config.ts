@@ -126,14 +126,16 @@ function poCatalogs(): Plugin {
  * build: the dev server needs inline scripts for hot reload. See src/security/csp.ts.
  */
 function securityMeta(): Plugin {
-  let options: { microsoft: boolean; dropbox: boolean; timestampServers: string[] } = { microsoft: false, dropbox: false, timestampServers: [] };
+  let options: { microsoft: boolean; dropbox: boolean; timestampServers: string[]; relays: string[] } = { microsoft: false, dropbox: false, timestampServers: [], relays: [] };
   return {
     name: 'security-meta',
     apply: 'build',
     configResolved(config) {
       // VITE_TSA_URLS: time stamp servers (https, allowing browsers) the browser build may use (src/documents/browserTsa.ts).
       // VITE_DROPBOX_APP_KEY: Projects in Dropbox (src/studio/drive/dropbox.ts).
-      options = { microsoft: !!config.env.VITE_MICROSOFT_CLIENT_ID, dropbox: !!config.env.VITE_DROPBOX_APP_KEY, timestampServers: String(config.env.VITE_TSA_URLS ?? '').split(/[\s,]+/).filter(Boolean) };
+      // VITE_RELAY_URLS: relays for Live Sessions on another origin (src/studio/drive/relay.ts); a relay serving the app is 'self'.
+      const list = (v: unknown) => String(v ?? '').split(/[\s,]+/).filter(Boolean);
+      options = { microsoft: !!config.env.VITE_MICROSOFT_CLIENT_ID, dropbox: !!config.env.VITE_DROPBOX_APP_KEY, timestampServers: list(config.env.VITE_TSA_URLS), relays: list(config.env.VITE_RELAY_URLS) };
     },
     transformIndexHtml(html, ctx) {
       const csp = /(msal|dropbox)-redirect\.html$/.test(ctx.filename) ? redirectCsp() : appCsp(options);
