@@ -8,6 +8,7 @@ import { METERS_PER_UNIT, type LengthUnit, type Scale } from '@nb/measure';
 import type { ColumnType, CustomColumn, MarkupStatusDef } from './columns';
 import type { Assembly } from './assemblies';
 import type { Portal } from './portals';
+import { daOperands } from './daString';
 import type { AiReviewData } from './aiReview';
 import type { Estimating } from './estimating';
 import type { Markup, MarkupStyle, Point, Rect } from './model';
@@ -264,11 +265,10 @@ export function cssColor(s: string): string | null {
 
 /** Text colour from a /DA string (`r g b rg`, `g g`, `c m y k k`). */
 export function daTextColor(da: string): string | null {
-  const rgb = /([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+rg/.exec(da);
-  if (rgb) return colorHex([Number(rgb[1]), Number(rgb[2]), Number(rgb[3])]);
-  const g = /([\d.]+)\s+g(?:\s|$)/.exec(da);
-  if (g) return colorHex([Number(g[1])]);
-  return null;
+  const rgb = daOperands(da, 'rg', 3);
+  if (rgb) return colorHex(rgb);
+  const g = daOperands(da, 'g', 1);
+  return g ? colorHex(g) : null;
 }
 
 /** PDF line ending names → ours; `filled` when the annotation has an interior colour. */

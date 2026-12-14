@@ -261,11 +261,18 @@ export function describeAction(action: LinkAction, places: readonly Place[], pag
   return `${action.rect && action.rect.w > 0 ? 'View on ' : ''}${pageLabel(action.pageIndex)}`;
 }
 
+/** `name@host.tld`: one @, no spaces, and a dot inside the host part. */
+function isEmailAddress(u: string): boolean {
+  const at = u.indexOf('@');
+  const host = u.slice(at + 1);
+  return at > 0 && !/[\s@]/.test(host) && !/\s/.test(u.slice(0, at)) && host.slice(1, -1).includes('.');
+}
+
 /** Adds a scheme to bare web addresses ("example.com" → "https://example.com"). */
 export function normalizeUrl(url: string): string {
   const u = url.trim();
   if (!u) return u;
   if (/^[a-z][a-z0-9+.-]*:/i.test(u)) return u;
-  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(u)) return `mailto:${u}`;
+  if (isEmailAddress(u)) return `mailto:${u}`;
   return `https://${u}`;
 }

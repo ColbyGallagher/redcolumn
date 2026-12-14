@@ -10,6 +10,7 @@ import type { StampContent } from './stamp';
 import { MAX_FONT_STRING, cssDeclaration, familyFromPdfName, findLengths, trimQuotesAndSpace, type FontFamily } from './fonts';
 import { blendModeOfPdf, effectiveBlendMode, type LineDash, type LineEnding } from './style';
 import { readLineStyle } from './lineStyle';
+import { daOperands, dsFontSize } from './daString';
 import { userToPage } from './bluebeam';
 import { importToolParts, partMatrices } from './toolParts';
 import { InflateBudget, InflateLimitError, inflateBounded } from './inflateBounded';
@@ -215,9 +216,21 @@ function decodeText(raw: string): string {
 // --- .btx files ------------------------------------------------------------------------------
 
 const XML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+/** The text of CDATA sections, without their markers; one left open is kept as it is. */
+export function cdataText(s: string): string {
+  let out = '';
+  let i = 0;
+  for (let start = s.indexOf('<![CDATA[', i); start >= 0; start = s.indexOf('<![CDATA[', i)) {
+    const end = s.indexOf(']]>', start + 9);
+    if (end < 0) break;
+    out += s.slice(i, start) + s.slice(start + 9, end);
+    i = end + 3;
+  }
+  return out + s.slice(i);
+}
+
 const unxml = (s: string) =>
-  s
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+  cdataText(s)
     .replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e: string) =>
       e[0] === '#' ? String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : (XML_ENTITIES[e] ?? m),
     )
@@ -716,11 +729,11 @@ export function toolStyle(type: MarkupType, d: PdfDict, defaults: Defaults): Mar
   // Text: /DA "r g b rg /Helv 12 Tf", or Revu's /DS "font: Arial 12pt; color:#FF0000".
   const da = str(d.DA);
   const ds = str(d.DS);
-  const size = Number(/([\d.]+)\s+Tf/.exec(da)?.[1] ?? /font(?:-size)?:[^;]*?([\d.]+)pt/i.exec(ds)?.[1]);
+  const size = daOperands(da, 'Tf', 1)?.[0] ?? dsFontSize(ds) ?? 0;
   if (size > 0) style.fontSize = size;
-  const rg = /([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+rg/.exec(da);
+  const rg = daOperands(da, 'rg', 3);
   const dsColor = /(?:^|;)\s*color:\s*(#[0-9a-f]{6})/i.exec(ds)?.[1];
-  const textColor = dsColor?.toLowerCase() ?? (rg ? `#${hex2(Number(rg[1]))}${hex2(Number(rg[2]))}${hex2(Number(rg[3]))}` : null);
+  const textColor = dsColor?.toLowerCase() ?? (rg ? `#${hex2(rg[0]!)}${hex2(rg[1]!)}${hex2(rg[2]!)}` : null);
   if (textColor && (type === 'text' || type === 'typewriter' || type === 'callout')) style.textColor = textColor;
   if (type === 'text' || type === 'callout') {
     const align = /text-align:\s*(left|center|right)/i.exec(ds)?.[1]?.toLowerCase();

@@ -218,26 +218,101 @@ const unesc = (s: string) =>
     e[0] === '#' ? String.fromCodePoint(e[1]?.toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)) : ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" } as Record<string, string>)[e.toLowerCase()]!,
   );
 
-/** A small XML reader: elements, attributes and text (enough for XFDF). */
+const NAME = /[\w:.-]+/y;
+
+/** The XML name at `at`, or ''. */
+function nameAt(xml: string, at: number): string {
+  NAME.lastIndex = at;
+  return NAME.exec(xml)?.[0] ?? '';
+}
+
+function skipSpace(xml: string, at: number): number {
+  while (at < xml.length && /\s/.test(xml[at]!)) at++;
+  return at;
+}
+
+/** A tag starting at `lt` (`<name a="1">`, `</name>`, `<name/>`), or null when it is not one. */
+function readTag(xml: string, lt: number, find: (needle: string, from: number) => number): { close: boolean; name: string; attrs: Record<string, string>; empty: boolean; end: number } | null {
+  let i = lt + 1;
+  const close = xml[i] === '/';
+  if (close) i++;
+  const name = nameAt(xml, i);
+  if (!name) return null;
+  i += name.length;
+  const attrs: Record<string, string> = {};
+  for (;;) {
+    const j = skipSpace(xml, i);
+    if (xml[j] === '>') return { close, name, attrs, empty: false, end: j + 1 };
+    if (xml.startsWith('/>', j)) return { close, name, attrs, empty: true, end: j + 2 };
+    // Each attribute follows a space: `name = "value"` or 'value'.
+    const key = j > i ? nameAt(xml, j) : '';
+    if (!key) return null;
+    let k = skipSpace(xml, j + key.length);
+    if (xml[k] !== '=') return null;
+    k = skipSpace(xml, k + 1);
+    const quote = xml[k];
+    if (quote !== '"' && quote !== "'") return null;
+    const endQuote = find(quote, k + 1);
+    if (endQuote < 0) return null;
+    attrs[key.toLowerCase()] = unesc(xml.slice(k + 1, endQuote));
+    i = endQuote + 1;
+  }
+}
+
+/**
+ * A small XML reader: elements, attributes and text (enough for XFDF). It walks the text once; a
+ * `<` that starts nothing it knows is skipped, and what follows is read as text.
+ */
 function parseXml(xml: string): XmlNode {
   const root: XmlNode = { name: '#root', attrs: {}, text: '', children: [] };
   const stack = [root];
-  const re = /<!\[CDATA\[([\s\S]*?)\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!DOCTYPE[^>]*>|<(\/?)([\w:.-]+)((?:\s+[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|([^<]+)/g;
-  for (const m of xml.matchAll(re)) {
+  // A marker not found once is not found from any later place either: never looked for again, so
+  // many unclosed sections cost one search, not one each.
+  const missing = new Set<string>();
+  const find = (needle: string, from: number) => {
+    if (missing.has(needle)) return -1;
+    const at = xml.indexOf(needle, from);
+    if (at < 0) missing.add(needle);
+    return at;
+  };
+  let i = 0;
+  while (i < xml.length) {
     const top = stack[stack.length - 1]!;
-    if (m[1] !== undefined) top.text += m[1];
-    else if (m[6] !== undefined) top.text += unesc(m[6]);
-    else if (m[3]) {
-      if (m[2]) {
-        if (stack.length > 1) stack.pop();
-        continue;
-      }
-      const attrs: Record<string, string> = {};
-      for (const a of (m[4] ?? '').matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) attrs[a[1]!.toLowerCase()] = unesc(a[2] ?? a[3] ?? '');
-      const node: XmlNode = { name: m[3].replace(/^.*:/, '').toLowerCase(), attrs, text: '', children: [] };
-      top.children.push(node);
-      if (!m[5]) stack.push(node);
+    const lt = xml.indexOf('<', i);
+    if (lt !== i) {
+      top.text += unesc(xml.slice(i, lt < 0 ? xml.length : lt));
+      if (lt < 0) break;
     }
+    // A section ends at its closing marker; one never closed is not a section.
+    const skipTo = (open: string, close: string) => {
+      if (!xml.startsWith(open, lt)) return -1;
+      const end = find(close, lt + open.length);
+      return end < 0 ? -1 : end + close.length;
+    };
+    const cdata = skipTo('<![CDATA[', ']]>');
+    if (cdata >= 0) {
+      top.text += xml.slice(lt + 9, cdata - 3);
+      i = cdata;
+      continue;
+    }
+    const other = Math.max(skipTo('<!--', '-->'), skipTo('<?', '?>'), skipTo('<!DOCTYPE', '>'));
+    if (other >= 0) {
+      i = other;
+      continue;
+    }
+    const tag = readTag(xml, lt, find);
+    if (!tag) {
+      i = lt + 1;
+      continue;
+    }
+    i = tag.end;
+    if (tag.close) {
+      if (stack.length > 1) stack.pop();
+      continue;
+    }
+    const node: XmlNode = { name: tag.name.replace(/^.*:/, '').toLowerCase(), attrs: tag.attrs, text: '', children: [] };
+    top.children.push(node);
+    if (!tag.empty) stack.push(node);
   }
   return root;
 }
