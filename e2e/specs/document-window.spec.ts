@@ -116,7 +116,9 @@ test.describe('two views of one document', () => {
     expect(mainAfter.pageIndex).toBe(mainBefore.pageIndex);
     expect(mainAfter.zoom).toBeCloseTo(mainBefore.zoom, 6);
 
-    // Draw in the window: the app's document has the markup at once.
+    // Draw in the window: the app's document has the markup at once. The app hears of the window's
+    // page on its next frame, and First Page (Home) is enabled only once it knows it is past page 1.
+    await expect.poll(async () => (await app.command('view.firstPage')).enabled).toBe(true);
     await win.keyboard.press('Home');
     await expect.poll(() => app.page.evaluate(() => window.__nb.viewerB!.currentPageIndex)).toBe(0);
     await app.page.evaluate(() => window.__nb.toolsB!.setTool('rect'));

@@ -11,3 +11,17 @@ export function itemsThatFit(ends: readonly number[], rowWidth: number, moreWidt
   while (kept < ends.length && ends[kept]! <= room) kept++;
   return kept;
 }
+
+/**
+ * The row's width with nothing folded, and the room the More button takes, measured the same way
+ * whether the button is on the bar or not, so what folds does not flip back and forth as the button
+ * comes and goes. `rowWidth` is the row as laid out now; `button` is the More button's width while it
+ * is on the bar (0 when CSS hides it: a phone scrolls the bar instead of folding it), or null while it
+ * is not, when `estimate` stands in for it. `gap` is the bar's gap between the row and the button.
+ */
+export function foldWidths(rowWidth: number, button: number | null, gap: number, estimate: number): { rowWidth: number; moreWidth: number } {
+  if (button === null) return { rowWidth, moreWidth: estimate + gap };
+  // A hidden button takes no room, and the row did not get narrower for it.
+  if (button === 0) return { rowWidth, moreWidth: 0 };
+  return { rowWidth: rowWidth + button + gap, moreWidth: button + gap };
+}
