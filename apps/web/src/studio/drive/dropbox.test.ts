@@ -16,7 +16,7 @@ interface Node {
   parent: string | null;
   folder: boolean;
   rev: string;
-  body: Buffer;
+  body: Buffer<ArrayBufferLike>;
   modified: string;
   /** For a folder that is shared: its shared folder ID. */
   sharedId?: string;
@@ -75,7 +75,7 @@ class FakeDropbox {
     return new Date(Date.UTC(2026, 0, 1, 0, 0, ++this.clock)).toISOString().replace('.000', '');
   }
 
-  private newNode(parent: string | null, name: string, folder: boolean, body = Buffer.alloc(0)): Node {
+  private newNode(parent: string | null, name: string, folder: boolean, body: Buffer = Buffer.alloc(0)): Node {
     const node: Node = { id: `id:n${++this.n}`, name, parent, folder, rev: this.rev(), body, modified: this.now() };
     this.nodes.set(node.id, node);
     return node;
