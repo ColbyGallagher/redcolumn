@@ -1,4 +1,4 @@
-import { PDFArray, PDFDict, PDFDocument, PDFName, rgb } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFName, StandardFonts, rgb } from 'pdf-lib';
 import { expect, test, type App } from '../support/app.ts';
 import { PLAN } from '../support/driver.ts';
 
@@ -132,16 +132,26 @@ test('document.pdfa saves a PDF/A-2b copy that keeps the markups', async ({ app 
 });
 
 test('document.pdfa on a drawing with fonts it does not embed saves an archive copy not marked PDF/A', async ({ app }) => {
-  // plan.pdf's words are in Helvetica, one of the standard fonts, which it does not embed.
-  await app.open('plan.pdf');
+  // Words in Helvetica and in Symbol, both standard fonts the file does not embed. Helvetica has a
+  // stand-in with the same widths (Liberation Sans) that the archive embeds; Symbol has none.
+  const pdf = await PDFDocument.create();
+  const page = pdf.addPage([W, H]);
+  page.drawText('DOOR SCHEDULE', { x: 100, y: H - 100, size: 24, font: await pdf.embedFont(StandardFonts.Helvetica) });
+  page.drawText('\u0394\u03a3', { x: 100, y: H - 150, size: 24, font: await pdf.embedFont(StandardFonts.Symbol) });
+  await openBytes(app, 'symbols.pdf', await pdf.save());
   await drawRoom(app);
   const before = (await app.saved()).length;
   // Its confirm() ("Save an archive copy anyway?") is accepted by the test fixture.
   await app.cmd('document.pdfa');
   const file = await nextSaved(app, before);
-  expect(file.name).toBe('plan (archive).pdf');
+  expect(file.name).toBe('symbols (archive).pdf');
   expect(file.bytes.toString('latin1')).not.toMatch(/pdfaid:part/);
-  await expect(app.errorBar()).toContainText('The drawing uses fonts it does not embed: Helvetica.');
+  // Helvetica's words now use Liberation Sans, embedded in its place.
+  const fonts = (await PDFDocument.load(file.bytes, { updateMetadata: false })).context.enumerateIndirectObjects()
+    .map(([, o]) => (o instanceof PDFDict && o.get(PDFName.of('Type')) === PDFName.of('Font') ? o.get(PDFName.of('BaseFont'))?.toString() : undefined))
+    .filter(Boolean);
+  expect(fonts).toContain('/LiberationSans');
+  await expect(app.errorBar()).toContainText('The drawing uses fonts it does not embed: Symbol.');
   // The markup's appearance is written, so it is not one of the reasons.
   await expect(app.errorBar()).not.toContainText('no appearance');
 });
