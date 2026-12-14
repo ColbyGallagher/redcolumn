@@ -40,7 +40,7 @@ class FakeDropbox {
     return { rev: this.n.toString(16).padStart(9, '0'), modified: new Date(Date.UTC(2026, 0, 1, 0, 0, this.n)).toISOString().replace('.000', '') };
   }
 
-  private add(parent: string | null, name: string, folder: boolean, body = Buffer.alloc(0)): Node {
+  private add(parent: string | null, name: string, folder: boolean, body: Buffer = Buffer.alloc(0)): Node {
     const node: Node = { id: `id:e${this.n + 1}`, name, parent, folder, body, ...this.stamp() };
     this.nodes.set(node.id, node);
     return node;
