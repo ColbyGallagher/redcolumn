@@ -6470,7 +6470,8 @@ export function App() {
         const files = await takeSharedFiles().catch(() => []);
         if (files.length) return openNewFileRef.current(files, 'a');
         if (launch.url) {
-          const res = await fetch(launch.url).catch(() => null);
+          // A link from the address bar: fetched without this site's cookies, as any other site's would be.
+          const res = await fetch(launch.url, { credentials: 'omit' }).catch(() => null);
           const blob = res?.ok ? await res.blob() : null;
           if (blob && (blob.type === 'application/pdf' || /\.pdf($|\?)/i.test(launch.url))) return openNewFileRef.current([new File([blob], decodeURIComponent(new URL(launch.url).pathname.split('/').pop() || 'Shared.pdf'), { type: 'application/pdf' })], 'a');
           return setError(msg('Could not open the shared link {url}. Download the PDF and share the file instead.', { url: launch.url }));

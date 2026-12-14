@@ -98,6 +98,10 @@ test('parseLaunch reads shortcut and share launches', () => {
   assert.deepEqual(parseLaunch('?action=open'), { action: 'open', url: null, error: false });
   assert.deepEqual(parseLaunch('?action=shared&url=https%3A%2F%2Fx.com%2Fa.pdf'), { action: 'shared', url: 'https://x.com/a.pdf', error: false });
   assert.equal(parseLaunch('?action=shared&error=1').error, true);
+  // Only plain web links are fetched: not script, data or file links, nor ones carrying a password.
+  for (const url of ['javascript:alert(1)', 'data:application/pdf;base64,JVBERi0=', 'file:///etc/passwd', 'https://u:p@x.com/a.pdf', 'not a link']) {
+    assert.equal(parseLaunch(`?action=shared&url=${encodeURIComponent(url)}`).url, null, url);
+  }
   assert.equal(parseLaunch('?action=delete-everything').action, null);
   assert.equal(parseLaunch('?project=abc').action, null);
   assert.ok(isPdf({ name: 'A-101.PDF', type: '' }));
