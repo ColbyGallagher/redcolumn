@@ -316,13 +316,13 @@ export function createRelay(opts: RelayOptions): http.RequestListener & { close(
 }
 
 /** Starts a relay on a free loopback port, kept in memory: for tests and the e2e suite. */
-export async function startTestRelay(opts: Partial<Omit<RelayOptions, 'store'>> & { store?: RelayStore } = {}): Promise<{ url: string; store: RelayStore; close(): Promise<void> }> {
+export async function startTestRelay(opts: Partial<Omit<RelayOptions, 'store'>> & { store?: RelayStore; port?: number } = {}): Promise<{ url: string; store: RelayStore; close(): Promise<void> }> {
   const { memoryBacking } = await import('./store.ts');
   const store = opts.store ?? new RelayStore(memoryBacking());
   const relay = createRelay({ ...opts, store });
   const server = http.createServer(relay);
   server.requestTimeout = 0;
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await new Promise<void>((resolve) => server.listen(opts.port ?? 0, '127.0.0.1', resolve));
   const { port } = server.address() as { port: number };
   return {
     url: `http://127.0.0.1:${port}`,

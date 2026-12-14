@@ -14,7 +14,8 @@ import { diskBacking, memoryBacking, RelayStore } from './store.ts';
  *   --port 8787            [RELAY_PORT]   where to listen
  *   --host 0.0.0.0         [RELAY_HOST]
  *   --data ./relay-data    [RELAY_DATA]   where sessions are kept; --memory keeps them in memory
- *   --web apps/web/dist    [RELAY_WEB]    also serve the built web app
+ *   --web apps/web/dist    [RELAY_WEB]    also serve the built web app (by default the
+ *                                        repository's own build, when there is one)
  *   --cert, --key          [RELAY_TLS_CERT, RELAY_TLS_KEY]  serve HTTPS (browsers need it on a LAN)
  *   --origins a,b          [RELAY_ALLOWED_ORIGINS]  web app origins allowed to call it (default: any)
  *   --max-file-mb 200      [RELAY_MAX_FILE_MB]
@@ -47,7 +48,9 @@ const port = Number(values.port ?? env.RELAY_PORT ?? 8787);
 const host = values.host ?? env.RELAY_HOST ?? '0.0.0.0';
 const memory = values.memory || env.RELAY_MEMORY === '1';
 const dataDir = path.resolve(values.data ?? env.RELAY_DATA ?? 'relay-data');
-const webDir = values.web ?? env.RELAY_WEB ?? null;
+// The repository's own web build, when it has been built and nothing else is named.
+const builtWeb = path.resolve(import.meta.dirname, '../../../apps/web/dist');
+const webDir = values.web ?? env.RELAY_WEB ?? (fs.existsSync(path.join(builtWeb, 'index.html')) ? builtWeb : null);
 const cert = values.cert ?? env.RELAY_TLS_CERT;
 const key = values.key ?? env.RELAY_TLS_KEY;
 const origins = (values.origins ?? env.RELAY_ALLOWED_ORIGINS ?? '*').split(',').map((s) => s.trim()).filter(Boolean);
