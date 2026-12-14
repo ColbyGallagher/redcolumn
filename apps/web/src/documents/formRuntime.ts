@@ -7,7 +7,7 @@
  * (sending mail, opening pages, changing other fields' look) is not run and is reported in `notes`.
  */
 
-import { HostFunction, HostObject, MISSING, NEW, Sandbox, ScriptError, parseScript, propOf, scriptObject, truthy, type Node } from './formSandbox';
+import { HostFunction, HostObject, MISSING, NEW, Sandbox, SCRIPT_STEPS, ScriptError, StepBudget, parseScript, propOf, scriptObject, scriptRegExp, truthy, type Node } from './formSandbox';
 import { DATE_FORMATS, TIME_FORMATS, dateFormat, dateProblem, makeNumber, maskKeystroke, numberFormat, numberKeystroke, parseDateEx, percentFormat, printd, printf, printx, rangeProblem, specialFormat, specialKeystroke } from './afFormat';
 import { calculate, numberValue, type CalcOp } from './formScripts';
 
@@ -186,13 +186,16 @@ export class FormRuntime {
     const changed = new Map<string, string>();
     const withCalc = [...this.fields.values()].filter((f) => f.scripts.calculate).map((f) => f.name);
     const names = [...this.calcOrder.filter((n) => withCalc.includes(n)), ...withCalc.filter((n) => !this.calcOrder.includes(n))];
+    // All the passes together get one pass's worth of steps, so values that never settle cannot
+    // run every script once per field.
+    const budget = new StepBudget(SCRIPT_STEPS * names.length);
     for (let pass = 0; pass < names.length + 1; pass++) {
       let any = false;
       for (const name of names) {
         const f = this.fields.get(name)!;
         const current = this.values.get(name) ?? '';
         const ev = this.event('Calculate', name, scriptValue(current, f.type), {});
-        if (!this.run(name, 'calculate', f.scripts.calculate!, ev) || !ev.rc) continue;
+        if (!this.run(name, 'calculate', f.scripts.calculate!, ev, budget) || !ev.rc) continue;
         const next = storedValue(ev.value, this.sandbox);
         if (next !== current) {
           this.values.set(name, next);
@@ -239,7 +242,7 @@ export class FormRuntime {
   }
 
   /** Runs one script for one event; false if it could not run (a syntax error, or an error that stopped it). */
-  private run(field: string, event: ScriptEvent, src: string, ev: EventState): boolean {
+  private run(field: string, event: ScriptEvent, src: string, ev: EventState, budget: StepBudget | null = null): boolean {
     let body = this.parsed.get(src);
     if (!body) {
       try {
@@ -257,7 +260,7 @@ export class FormRuntime {
     this.ev = ev;
     this.sandbox.ignored.clear();
     try {
-      this.sandbox.run(body, this.doc);
+      this.sandbox.run(body, this.doc, budget);
       return true;
     } catch (e) {
       this.note(field, event, `stopped: ${e instanceof Error ? e.message : String(e)}`);
@@ -574,13 +577,9 @@ export function languageGlobals(g: Map<string, unknown>, sandbox: () => Sandbox)
     fn('Array', (args) => (args.length === 1 && typeof args[0] === 'number' ? new Array(Math.max(0, Math.min(100_000, args[0]))).fill(undefined) : [...args]));
     fn('Object', () => scriptObject({}));
     fn('Error', (args) => scriptObject({ name: 'Error', message: str(args[0]) }));
-    fn('RegExp', (args) => {
-      try {
-        return args[0] instanceof RegExp ? new RegExp(args[0].source, args[1] === undefined ? args[0].flags : str(args[1])) : new RegExp(str(args[0]), args[1] === undefined ? '' : str(args[1]));
-      } catch {
-        throw new ScriptError(`The regular expression "${str(args[0])}" is not valid.`);
-      }
-    });
+    fn('RegExp', (args) =>
+      args[0] instanceof RegExp ? scriptRegExp(args[0].source, args[1] === undefined ? args[0].flags : str(args[1])) : scriptRegExp(str(args[0]), args[1] === undefined ? '' : str(args[1])),
+    );
     fn('Date', (args, self) => {
       if (self !== NEW) return new Date().toString();
       if (!args.length) return new Date();
