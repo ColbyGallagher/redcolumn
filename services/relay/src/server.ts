@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import https from 'node:https';
 import path from 'node:path';
+import { clientAddress, DEFAULT_SESSION_BURST, DEFAULT_SESSIONS_PER_HOUR, SessionRateLimiter, type SessionRateOptions } from './rateLimit.ts';
 import { hashKey, MAX_PROPS_BYTES, RelayError, RelayStore, type FileRecord, type FolderRecord } from './store.ts';
 
 /**
@@ -34,6 +35,10 @@ export interface RelayOptions {
   webDir?: string | null;
   /** Comment lines sent on idle event streams so proxies keep them open. */
   heartbeatMs?: number;
+  /** How many sessions one address may start (rateLimit.ts); defaults to 20 at once, 60 an hour. */
+  sessionRate?: SessionRateOptions;
+  /** The relay is reached only through a proxy: count requests by the address it adds to X-Forwarded-For. */
+  trustProxy?: boolean;
   log?: (line: string) => void;
 }
 
@@ -133,6 +138,7 @@ export function createRelay(opts: RelayOptions): http.RequestListener & { close(
   const allowed = opts.allowedOrigins ?? ['*'];
   const log = opts.log ?? (() => {});
   const streams = new Map<string, Set<http.ServerResponse>>();
+  const starts = new SessionRateLimiter(opts.sessionRate ?? { burst: DEFAULT_SESSION_BURST, perHour: DEFAULT_SESSIONS_PER_HOUR });
   let seq = 0;
 
   const notify = (folder: FolderRecord, event = 'change') => {
@@ -149,6 +155,7 @@ export function createRelay(opts: RelayOptions): http.RequestListener & { close(
     if (!origin) return;
     if (allowed.includes('*') || allowed.includes(origin)) {
       res.setHeader('access-control-allow-origin', allowed.includes('*') ? '*' : origin);
+      res.setHeader('access-control-expose-headers', 'retry-after');
       if (!allowed.includes('*')) res.setHeader('vary', 'origin');
     }
   };
@@ -184,6 +191,11 @@ export function createRelay(opts: RelayOptions): http.RequestListener & { close(
     if (parts.length === 1 && parts[0] === 'info' && method === 'GET') return send(res, 200, { relay: 'redcolumn', v: 1 });
     if (parts.length === 1 && parts[0] === 'folders' && method === 'POST') {
       if (!key) throw new RelayError(401, 'Writes need a client key.');
+      const wait = starts.take(clientAddress(req, opts.trustProxy));
+      if (wait) {
+        res.setHeader('retry-after', String(wait));
+        throw new RelayError(429, 'Too many sessions started from this address; try again later.');
+      }
       const body = await readJson(req);
       const folder = await store.createFolder(typeof body.name === 'string' ? body.name : 'Session', key);
       log('created a session');
