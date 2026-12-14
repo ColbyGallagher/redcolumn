@@ -1,6 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { constants as fsConstants, type Stats } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+
+/** Read only, and on macOS and Linux refusing a symbolic link rather than following it. */
+const OPEN_NO_FOLLOW = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0);
 
 /**
  * Projects on a folder on this computer, which the person's own sync client (OneDrive, Dropbox, a
@@ -100,36 +104,52 @@ export class FolderStore {
   }
 
   private async describe(root: string, rel: string, abs: string): Promise<FolderFile | null> {
-    const st = await fs.lstat(abs);
-    if (st.isSymbolicLink()) return null;
-    const name = path.basename(abs);
-    if (st.isDirectory()) return { id: this.idFor(root, rel), name, mimeType: 'folder', version: String(st.mtimeMs), size: 0, createdTime: st.birthtime.toISOString(), properties: {} };
-    if (!APP_FILE.test(name)) return null;
-    const stat = `${st.size}:${st.mtimeMs}:${st.ctimeMs}:${st.ino}`;
-    const key = this.idFor(root, rel);
-    const known = this.seen.get(key);
-    if (known && known.stat === stat && st.mtimeMs + RACY_MS < known.at) return { ...known.file, properties: { ...known.file.properties } };
-    const raw = await fs.readFile(abs);
-    let properties: Record<string, string> = {};
-    if (PROPS_FILE.test(name)) {
-      try {
-        properties = ((JSON.parse(raw.toString('utf8')) as Record<string, unknown>)[PROPS_KEY] as Record<string, string>) ?? {};
-      } catch {
-        return null; // Half-synced or damaged: listed once it is whole.
-      }
-    } else if (!BINARY_FILE.test(name)) properties = { nbRole: 'document' };
-    const file: FolderFile = {
-      id: this.idFor(root, rel),
-      name,
-      mimeType: /\.pdf$/i.test(name) ? 'application/pdf' : BINARY_FILE.test(name) ? 'application/octet-stream' : 'application/json',
-      version: createHash('sha256').update(raw).digest('hex').slice(0, 32),
-      size: raw.byteLength,
-      createdTime: st.birthtime.toISOString(),
-      properties,
-    };
-    if (this.seen.size >= CACHE_MAX) this.seen.clear();
-    this.seen.set(key, { stat, at: Date.now(), file });
-    return { ...file, properties: { ...properties } };
+    // One handle opened without following a link, so what is described and read is the same file
+    // (not one swapped for a link after a check). A folder, or a link where O_NOFOLLOW refuses it, is looked at instead.
+    const handle = await fs.open(abs, OPEN_NO_FOLLOW).catch(() => null);
+    if (!handle) {
+      const st = await fs.lstat(abs);
+      return st.isDirectory() && !st.isSymbolicLink() ? this.folderEntry(root, rel, abs, st) : null;
+    }
+    try {
+      const st = await handle.stat();
+      // Windows has no O_NOFOLLOW: there a link is refused by looking at the path itself.
+      if (!fsConstants.O_NOFOLLOW && (await fs.lstat(abs)).isSymbolicLink()) return null;
+      if (st.isDirectory()) return this.folderEntry(root, rel, abs, st);
+      const name = path.basename(abs);
+      if (!st.isFile() || !APP_FILE.test(name)) return null;
+      const stat = `${st.size}:${st.mtimeMs}:${st.ctimeMs}:${st.ino}`;
+      const key = this.idFor(root, rel);
+      const known = this.seen.get(key);
+      if (known && known.stat === stat && st.mtimeMs + RACY_MS < known.at) return { ...known.file, properties: { ...known.file.properties } };
+      const raw = await handle.readFile();
+      let properties: Record<string, string> = {};
+      if (PROPS_FILE.test(name)) {
+        try {
+          properties = ((JSON.parse(raw.toString('utf8')) as Record<string, unknown>)[PROPS_KEY] as Record<string, string>) ?? {};
+        } catch {
+          return null; // Half-synced or damaged: listed once it is whole.
+        }
+      } else if (!BINARY_FILE.test(name)) properties = { nbRole: 'document' };
+      const file: FolderFile = {
+        id: this.idFor(root, rel),
+        name,
+        mimeType: /\.pdf$/i.test(name) ? 'application/pdf' : BINARY_FILE.test(name) ? 'application/octet-stream' : 'application/json',
+        version: createHash('sha256').update(raw).digest('hex').slice(0, 32),
+        size: raw.byteLength,
+        createdTime: st.birthtime.toISOString(),
+        properties,
+      };
+      if (this.seen.size >= CACHE_MAX) this.seen.clear();
+      this.seen.set(key, { stat, at: Date.now(), file });
+      return { ...file, properties: { ...properties } };
+    } finally {
+      await handle.close();
+    }
+  }
+
+  private folderEntry(root: string, rel: string, abs: string, st: Stats): FolderFile {
+    return { id: this.idFor(root, rel), name: path.basename(abs), mimeType: 'folder', version: String(st.mtimeMs), size: 0, createdTime: st.birthtime.toISOString(), properties: {} };
   }
 
   async list(folderId: string): Promise<FolderFile[]> {

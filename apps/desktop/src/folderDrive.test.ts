@@ -62,6 +62,19 @@ test('paths cannot leave the chosen folder, and only lock files are deleted', as
   await assert.rejects(store.createFile(root, 'notes.exe', Buffer.from('x'), {}), /Only the files Projects and Live Sessions use/);
 });
 
+test('a link to a file outside the folder is neither listed nor read, even under an app file name', async (t) => {
+  const { dir, store, root } = await setup();
+  const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'rc-outside-'));
+  await fs.writeFile(path.join(outside, 'secret.json'), json({ _nb: { nbRole: 'record' } }));
+  try {
+    await fs.symlink(path.join(outside, 'secret.json'), path.join(dir, 'rec-link.json'), 'file');
+  } catch {
+    return t.skip('this system does not let the test make a file link');
+  }
+  await store.createFile(root, 'rec-real.json', json({ entries: [] }), { nbRole: 'record' });
+  assert.deepEqual((await store.list(root)).map((f) => f.name), ['rec-real.json']);
+});
+
 test("sync clients' conflict copies and half-written files are not listed", async () => {
   const { dir, store, root } = await setup();
   await store.createFile(root, 'rec-hana.json', json({ entries: [] }), { nbRole: 'record' });
@@ -104,16 +117,26 @@ test('only a session folder this install made can be removed', async () => {
 
 /** Counts the files the store reads from disk while `fn` runs. */
 async function countingReads<T>(fn: () => Promise<T>): Promise<{ result: T; reads: number }> {
+  // Files are read by path (fs.readFile) or through an open handle (FileHandle.readFile): count both.
   const real = fs.readFile;
+  const probe = await fs.open(import.meta.filename, 'r');
+  const handleProto = Object.getPrototypeOf(probe) as { readFile: (...args: unknown[]) => Promise<unknown> };
+  await probe.close();
+  const realHandle = handleProto.readFile;
   let reads = 0;
   (fs as { readFile: unknown }).readFile = (...args: Parameters<typeof real>) => {
     reads++;
     return real(...args);
   };
+  handleProto.readFile = function (this: unknown, ...args: unknown[]) {
+    reads++;
+    return realHandle.apply(this, args);
+  };
   try {
     return { result: await fn(), reads };
   } finally {
     (fs as { readFile: unknown }).readFile = real;
+    handleProto.readFile = realHandle;
   }
 }
 
