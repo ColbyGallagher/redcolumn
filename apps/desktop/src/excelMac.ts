@@ -258,13 +258,16 @@ export function macWriteScript(path: string, name: string, req: MacWriteRequest)
  * Sets single cells of the open workbook and saves it (Quantity Link). A cell holding a formula is
  * left alone: prints "formula: Sheet!B4". Also ok, not-open, read-only, "no-sheet: <name>", busy or "error: …".
  */
-export function macSetCellsScript(path: string, name: string, cells: readonly { sheet: string; cell: string; value: string | number | null }[]): string {
+export function macSetCellsScript(path: string, name: string, cells: readonly { sheet: string; cell: string; value: string | number | null; hidden?: boolean }[]): string {
   const lines: string[] = ['if wb is missing value then return "not-open"', 'tell application "Microsoft Excel"', '  if read only of wb then return "read-only"', 'end tell'];
   // Every cell is checked before any is written, so a refusal writes nothing.
   const sheets = [...new Set(cells.map((c) => c.sheet))];
   sheets.forEach((s, i) => {
-    lines.push(`set ws${i} to my sheetNamed(wb, ${asString(s)}, false)`);
+    // This app's own sheet (Quantity Link definitions) is added when missing, and kept very hidden.
+    const own = cells.some((c) => c.sheet === s && c.hidden);
+    lines.push(`set ws${i} to my sheetNamed(wb, ${asString(s)}, ${own})`);
     lines.push(`if ws${i} is missing value then return ${asString(`no-sheet: ${s}`)}`);
+    if (own) lines.push(`tell application "Microsoft Excel" to set visible of ws${i} to sheet very hidden`);
   });
   const ws = (c: { sheet: string }) => `ws${sheets.indexOf(c.sheet)}`;
   lines.push('tell application "Microsoft Excel"');

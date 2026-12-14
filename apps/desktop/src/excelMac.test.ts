@@ -233,6 +233,17 @@ test('Quantity Link cells: through Excel when it has the workbook open, else lef
   assert.equal(await setCellsNow('/x/T.xlsx', cells, macDeps(null, fakeMac({ running: true }), 'linux')), 'closed');
 });
 
+test('the Quantity Link definitions sheet is added when missing and kept very hidden; no other sheet is', () => {
+  const s = macSetCellsScript(PATH, 'T.xlsx', [{ sheet: 'Takeoff', cell: 'B4', value: 1 }, { sheet: '_redcolumn_qlinks', cell: 'A1', value: 'x', hidden: true }]);
+  assert.match(s, /set ws0 to my sheetNamed\(wb, "Takeoff", false\)/);
+  assert.match(s, /set ws1 to my sheetNamed\(wb, "_redcolumn_qlinks", true\)\n\s+if ws1 is missing value then return "no-sheet: _redcolumn_qlinks"\n\s+tell application "Microsoft Excel" to set visible of ws1 to sheet very hidden/);
+  assert.doesNotMatch(s, /set visible of ws0/);
+  assert.deepEqual(checkCells([{ sheet: '_redcolumn_qlinks', cell: 'C2', value: '[]', hidden: true }]), [{ sheet: '_redcolumn_qlinks', cell: 'C2', value: '[]', hidden: true }]);
+  // Only this app's own sheets may be added or hidden.
+  assert.throws(() => checkCells([{ sheet: 'Takeoff', cell: 'A1', value: 1, hidden: true }]), /cannot be written/);
+  assert.throws(() => checkCells([{ sheet: '_redcolumn_qlinks', cell: 'A1', value: 1, hidden: 'yes' }]), /cannot be written/);
+});
+
 test('cells from the page are checked', () => {
   assert.deepEqual(checkCells([{ sheet: 'Takeoff', cell: 'B4', value: 1.5 }, { sheet: 'Notes', cell: 'A1', value: '=bad' }, { sheet: 'N', cell: 'C2', value: null }]), [
     { sheet: 'Takeoff', cell: 'B4', value: 1.5 },

@@ -135,13 +135,25 @@ test.describe('Quantity Link', () => {
       await expect.poll(async () => { const c = await cells(read); return [c.gwb, c.doors]; }, { timeout: 15_000 }).toEqual([200, 5]);
       const after = await cells(read);
       expect(after.rate).toBe(2.5);
-      expect(after.sheets).toEqual(['Estimate', 'Notes']);
+      // The person's sheets, then the very hidden one that keeps the link definitions.
+      expect(after.sheets).toEqual(['Estimate', 'Notes', '_redcolumn_qlinks']);
 
       // Another door on page 1 goes in; one on page 2 is counted too (the door link has no page range).
       await addDoors(app, 'door-c', 1);
       await addDoors(app, 'door-d', 4, 1);
       await expect.poll(async () => (await cells(read)).doors, { timeout: 15_000 }).toBe(10);
       await expect(dialog.getByTestId('ql-value').first()).toHaveText('10');
+
+      // The links travel in the workbook: on a computer that has none of them, linking it brings them back.
+      expect((await readWorkbook(await read())).sheets.find((s) => s.name === '_redcolumn_qlinks')?.state).toBe('veryHidden');
+      await dialog.getByRole('button', { name: 'Unlink' }).click();
+      await dialog.getByRole('button', { name: 'Remove link Estimate!B3' }).click();
+      await dialog.getByRole('button', { name: 'Remove link Estimate!B2' }).click();
+      await expect(dialog.getByTestId('ql-link')).toHaveCount(0);
+      if (app.kind === 'desktop') await app.answerOpenDialog(join(dir!, 'Estimate.xlsx'));
+      await dialog.getByRole('button', { name: 'Choose Workbook…' }).click();
+      await expect(dialog.getByTestId('ql-link')).toHaveCount(2);
+      await expect(dialog.getByTestId('ql-value')).toHaveText(['10', '200 ft²']);
     } finally {
       if (dir) rmSync(dir, { recursive: true, force: true });
     }
@@ -172,7 +184,7 @@ test.describe('Quantity Link', () => {
     await app.cmd('takeoff.updateQuantityLinks');
     file = await download;
     const c = await cells(async () => new Uint8Array(readFileSync((await file.path())!)));
-    expect([c.doors, c.rate, c.sheets]).toEqual([3, 2.5, ['Estimate', 'Notes']]);
+    expect([c.doors, c.rate, c.sheets]).toEqual([3, 2.5, ['Estimate', 'Notes', '_redcolumn_qlinks']]);
   });
 
   test('a page range that cannot be read is refused, and a link to a sheet the workbook lacks says so', async ({ app }) => {
