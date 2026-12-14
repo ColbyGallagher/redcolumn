@@ -28,6 +28,18 @@ test.describe('page scale', () => {
     expect((await app.markups()).map((m) => m.measurement)).toEqual([`20'-0"`]);
   });
 
+  test('the Calibrate dialog shows the line drawn, then the scale the typed length makes', async ({ app }) => {
+    await app.tool('calibrate');
+    await app.clicks([PLAN.calibration.from, PLAN.calibration.to]);
+    const dialog = app.page.locator('.modal').filter({ hasText: 'Calibrate scale' });
+    // The bar is 100 pt: 100 / 72 = 1.389", which is 1 6/16 = 1 3/8" to the nearest sixteenth.
+    await expect(dialog.locator('.calibrate-result')).toHaveText('The line is 1 3/8" long on the sheet.');
+    await dialog.locator('select').first().selectOption('ft');
+    await dialog.getByLabel('Real length').fill('10');
+    // 100 pt is 10 ft, so 1" (72 pt) is 7.2 ft = 7 ft 2.4 in, 2 3/8" to the nearest sixteenth.
+    await expect(dialog.locator('.calibrate-result')).toHaveText(`Scale: 1" = 7'-2 3/8"`);
+  });
+
   test('calibrating X with a horizontal line leaves a separate Y scale alone', async ({ app }) => {
     // X 1:100 and Y 1:50: a paper point is 0.03528 m across the page and 0.01764 m up it.
     await app.page.evaluate(() => {
