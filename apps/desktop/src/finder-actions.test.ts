@@ -34,7 +34,7 @@ test('three actions: Combine and Convert for PDFs, pictures and drawings, Open f
 
 test('the drawing types the actions name are declared by the app', () => {
   const yml = fs.readFileSync(new URL('../electron-builder.yml', import.meta.url), 'utf8');
-  for (const type of ['com.autodesk.dwg', 'com.autodesk.dxf']) assert.match(yml, new RegExp(`UTTypeIdentifier: ${type.replace(/\./g, '\\.')}\\b`));
+  for (const type of ['com.autodesk.dwg', 'com.autodesk.dxf']) assert.match(yml, new RegExp(`UTTypeIdentifier: ${type.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`));
 });
 
 test('the Info.plist is a Finder service with the label and the file types', () => {

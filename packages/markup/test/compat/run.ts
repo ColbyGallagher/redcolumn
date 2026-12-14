@@ -42,7 +42,8 @@ const REPO = resolve(here, '../../../..');
 const COMPAT_DIR = resolve(process.env.REDCOLUMN_COMPAT_DIR ?? join(REPO, 'reference_data'));
 const SETTINGS_DIR = process.env.REVU_SETTINGS_DIR ? resolve(process.env.REVU_SETTINGS_DIR) : null;
 const PYTHON = process.env.REDCOLUMN_PYTHON ?? 'python';
-const SYNTHETIC_DIR = join(tmpdir(), 'redcolumn-compat-synthetic');
+// A fresh private folder (mkdtemp) for the synthetic fixtures, never a fixed name other users could pre-create.
+const SYNTHETIC_DIR = mkdtempSync(join(tmpdir(), 'redcolumn-compat-synthetic-'));
 const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0];
 
 // ---- Features ----------------------------------------------------------------------------------
