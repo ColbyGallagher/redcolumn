@@ -12,6 +12,7 @@ import {
   cannotReplace,
   downloadUrl,
   installScript,
+  isReleaseUrl,
   macUpdateFile,
   parseUpdateInfo,
   pickDmg,
@@ -200,7 +201,7 @@ test('a failed install keeps the old app, notes the failure and reopens it', () 
 });
 
 /** A MacUpdater on a fake app in a temporary folder, with a fake network. */
-function updater(opts: { files?: Record<string, string | number>; failed?: string; arch?: string } = {}) {
+function updater(opts: { files?: Record<string, string | number | { redirect: string }>; failed?: string; arch?: string; current?: string } = {}) {
   const root = tmp();
   const app = path.join(root, BUNDLE_NAME);
   fs.mkdirSync(path.join(app, 'Contents', 'MacOS'), { recursive: true });
@@ -209,21 +210,26 @@ function updater(opts: { files?: Record<string, string | number>; failed?: strin
     fs.mkdirSync(dir);
     fs.writeFileSync(path.join(dir, 'failed'), opts.failed);
   }
-  const files: Record<string, string | number> = opts.files ?? {
+  const files: Record<string, string | number | { redirect: string }> = opts.files ?? {
     'latest/download/latest-arm64-mac.yml': yml('0.3.0'),
     'download/v0.3.0/redcolumn-arm64.dmg': 'arm64 image',
   };
   const fetched: string[] = [];
-  const fakeFetch = (async (url: string) => {
+  const fakeFetch = (async (url: string, init?: RequestInit) => {
     fetched.push(url);
-    const body = files[url.replace('https://github.com/ColbyGallagher/redcolumn/releases/', '')];
+    const body = files[url] ?? files[url.replace('https://github.com/ColbyGallagher/redcolumn/releases/', '')];
+    if (body && typeof body === 'object') {
+      // The updater follows redirects itself, so it can check where each one goes.
+      assert.equal(init?.redirect, 'manual');
+      return new Response(null, { status: 302, headers: { location: body.redirect } });
+    }
     if (typeof body === 'string') return new Response(body, { status: 200, headers: { 'content-length': String(Buffer.byteLength(body)) } });
     return new Response('Not Found', { status: typeof body === 'number' ? body : 404 });
   }) as unknown as typeof fetch;
   const scripts: string[] = [];
   let quits = 0;
   const u = new MacUpdater({
-    current: '0.2.0',
+    current: opts.current ?? '0.2.0',
     arch: opts.arch ?? 'arm64',
     execPath: path.join(app, 'Contents', 'MacOS', 'redcolumn'),
     pid: 4242,
@@ -329,5 +335,90 @@ test('a download from an earlier launch is used without downloading again', asyn
   await (await t.u.checkForUpdates())!.downloadPromise;
   assert.deepEqual(t.events, ['update-available 0.3.0', 'update-downloaded 0.3.0']);
   assert.deepEqual(t.fetched.map((u) => u.split('/').pop()), ['latest-arm64-mac.yml']);
+  t.done();
+});
+
+test('updates come only from this repository’s releases on GitHub and GitHub’s download hosts', () => {
+  const ok = (u: string) => isReleaseUrl(new URL(u));
+  assert.equal(ok('https://github.com/ColbyGallagher/redcolumn/releases/download/v0.3.0/redcolumn-arm64.dmg'), true);
+  assert.equal(ok('https://release-assets.githubusercontent.com/github-production-release-asset/1/abc?sp=r'), true);
+  assert.equal(ok('https://objects.githubusercontent.com/github-production-release-asset-2e65be/1/abc'), true);
+  // Another repository on GitHub, plain http, another host, a login or port in the address.
+  assert.equal(ok('https://github.com/someone-else/redcolumn/releases/download/v9.0.0/redcolumn-arm64.dmg'), false);
+  assert.equal(ok('https://github.com/ColbyGallagher/redcolumn-fork/releases/download/v9.0.0/x.dmg'), false);
+  assert.equal(ok('http://github.com/ColbyGallagher/redcolumn/releases/download/v0.3.0/x.dmg'), false);
+  assert.equal(ok('https://github.com.example/ColbyGallagher/redcolumn/releases/download/v0.3.0/x.dmg'), false);
+  assert.equal(ok('https://evil.example/ColbyGallagher/redcolumn/releases/download/v0.3.0/x.dmg'), false);
+  assert.equal(ok('https://user@github.com/ColbyGallagher/redcolumn/releases/x'), false);
+  assert.equal(ok('https://github.com:8443/ColbyGallagher/redcolumn/releases/x'), false);
+});
+
+const ASSET = 'https://release-assets.githubusercontent.com/github-production-release-asset/1/';
+
+test('the updater follows GitHub’s redirects to its download hosts, as GitHub sends them', async () => {
+  const t = updater({
+    files: {
+      'latest/download/latest-arm64-mac.yml': { redirect: 'https://github.com/ColbyGallagher/redcolumn/releases/download/v0.3.0/latest-arm64-mac.yml' },
+      'download/v0.3.0/latest-arm64-mac.yml': { redirect: `${ASSET}yml` },
+      [`${ASSET}yml`]: yml('0.3.0'),
+      'download/v0.3.0/redcolumn-arm64.dmg': { redirect: `${ASSET}dmg` },
+      [`${ASSET}dmg`]: 'arm64 image',
+    },
+  });
+  await (await t.u.checkForUpdates())!.downloadPromise;
+  assert.deepEqual(t.events, ['update-available 0.3.0', 'update-downloaded 0.3.0']);
+  assert.equal(fs.readFileSync(path.join(t.dir, 'redcolumn-arm64.dmg'), 'utf8'), 'arm64 image');
+  assert.equal(t.fetched.length, 5);
+  t.done();
+});
+
+test('a redirect away from the release (another host, another repository, plain http) is refused, nothing downloaded', async () => {
+  for (const away of ['https://evil.example/latest-arm64-mac.yml', 'https://github.com/someone-else/redcolumn/releases/download/v0.3.0/latest-arm64-mac.yml', 'http://release-assets.githubusercontent.com/yml']) {
+    const t = updater({ files: { 'latest/download/latest-arm64-mac.yml': { redirect: away }, [away]: yml('0.3.0') } });
+    assert.equal(await t.u.checkForUpdates(), null);
+    assert.deepEqual(t.events, ['error: The update was sent somewhere other than the GitHub release.']);
+    // The other address is never asked for.
+    assert.deepEqual(t.fetched, ['https://github.com/ColbyGallagher/redcolumn/releases/latest/download/latest-arm64-mac.yml']);
+    t.done();
+  }
+  // The DMG's download is held to the same rule.
+  const t = updater({ files: { 'latest/download/latest-arm64-mac.yml': yml('0.3.0'), 'download/v0.3.0/redcolumn-arm64.dmg': { redirect: 'https://evil.example/redcolumn-arm64.dmg' }, 'https://evil.example/redcolumn-arm64.dmg': 'arm64 image' } });
+  const result = await t.u.checkForUpdates();
+  await assert.rejects(result!.downloadPromise as Promise<unknown>, /somewhere other than the GitHub release/);
+  assert.equal(t.fetched.includes('https://evil.example/redcolumn-arm64.dmg'), false);
+  assert.equal(fs.existsSync(path.join(t.dir, 'redcolumn-arm64.dmg')), false);
+  t.done();
+});
+
+test('redirects that never end are refused', async () => {
+  const loop = 'https://github.com/ColbyGallagher/redcolumn/releases/download/v0.3.0/latest-arm64-mac.yml';
+  const t = updater({ files: { 'latest/download/latest-arm64-mac.yml': { redirect: loop }, [loop]: { redirect: loop } } });
+  assert.equal(await t.u.checkForUpdates(), null);
+  assert.match(t.events[0]!, /too many redirects/);
+  // The first request and five redirects.
+  assert.equal(t.fetched.length, 6);
+  t.done();
+});
+
+test('an older version is never installed, even when the release says it is the latest', async () => {
+  const t = updater({ current: '0.3.1' });
+  assert.equal(await t.u.checkForUpdates(), null);
+  assert.deepEqual(t.events, ['update-not-available']);
+  assert.equal(t.fetched.length, 1);
+  t.done();
+});
+
+test('an update file whose version is not the release it came from is refused', async () => {
+  // The latest release is 0.2.0 (not newer), but its update file claims 0.3.0.
+  const t = updater({
+    files: {
+      'latest/download/latest-arm64-mac.yml': { redirect: 'https://github.com/ColbyGallagher/redcolumn/releases/download/v0.2.0/latest-arm64-mac.yml' },
+      'download/v0.2.0/latest-arm64-mac.yml': yml('0.3.0'),
+      'download/v0.3.0/redcolumn-arm64.dmg': 'arm64 image',
+    },
+  });
+  assert.equal(await t.u.checkForUpdates(), null);
+  assert.deepEqual(t.events, ['error: The update file does not belong to its release.']);
+  assert.equal(t.fetched.length, 2);
   t.done();
 });
