@@ -8,6 +8,8 @@
 export interface CspOptions {
   /** Microsoft sign-in and OneDrive are configured (VITE_MICROSOFT_CLIENT_ID). */
   microsoft: boolean;
+  /** Dropbox is configured (VITE_DROPBOX_APP_KEY); the browser build only (src/studio/drive/dropbox.ts). */
+  dropbox?: boolean;
   /** Configured redcolumn review server origins (desktop app). */
   servers?: readonly string[];
   /**
@@ -84,13 +86,19 @@ const MICROSOFT_CONNECT = [
   'https://my.microsoftpersonalcontent.com',
 ];
 
+/**
+ * Dropbox's API (with its token endpoint) and its content host. The sign-in page is opened in a
+ * window of its own and returns to dropbox-redirect.html, so it needs no entry here.
+ */
+const DROPBOX_CONNECT = ['https://api.dropboxapi.com', 'https://content.dropboxapi.com'];
+
 /** Directives in order, as `name value…`, joined with `; `. */
 function join(directives: [string, string[]][]): string {
   return directives.map(([name, values]) => [name, ...values].join(' ')).join('; ');
 }
 
 /** The policy for the app itself (index.html). */
-export function appCsp({ microsoft, servers, timestampServers }: CspOptions): string {
+export function appCsp({ microsoft, dropbox = false, servers, timestampServers }: CspOptions): string {
   const serverSources = serverConnectSources(servers);
   return join([
     ['default-src', ["'self'"]],
@@ -98,7 +106,7 @@ export function appCsp({ microsoft, servers, timestampServers }: CspOptions): st
     ['script-src', ["'self'", "'wasm-unsafe-eval'"]],
     // Tesseract starts its worker from a blob: URL it makes itself.
     ['worker-src', ["'self'", 'blob:']],
-    ['connect-src', ["'self'", ...LIBRARY_CONNECT, ...(microsoft ? MICROSOFT_CONNECT : []), ...serverSources, ...timestampConnectSources(timestampServers)]],
+    ['connect-src', ["'self'", ...LIBRARY_CONNECT, ...(microsoft ? MICROSOFT_CONNECT : []), ...(dropbox ? DROPBOX_CONNECT : []), ...serverSources, ...timestampConnectSources(timestampServers)]],
     ['frame-src', ["'none'"]],
     ['img-src', ["'self'", 'blob:', 'data:']],
     ['style-src', ["'self'"]],
@@ -113,7 +121,7 @@ export function appCsp({ microsoft, servers, timestampServers }: CspOptions): st
   ]);
 }
 
-/** The page Microsoft sign-in popups return to: it only hands the result back to the app. */
+/** The pages Microsoft and Dropbox sign-in windows return to: they only hand the result back to the app. */
 export function redirectCsp(): string {
   return join([
     ['default-src', ["'none'"]],

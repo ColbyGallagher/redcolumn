@@ -26,6 +26,15 @@ test('the app policy lists cloud hosts only for the providers that are configure
   assert.deepEqual(ms.get('frame-src'), ["'none'"]);
 });
 
+test('Dropbox hosts are allowed only when Dropbox is configured, and only its API and content hosts', () => {
+  const without = directives(appCsp({ microsoft: true })).get('connect-src')!;
+  assert.ok(!without.some((h) => /dropbox/.test(h)), without.join(' '));
+  assert.equal(appCsp({ microsoft: false, dropbox: false }), appCsp({ microsoft: false }));
+  const connect = directives(appCsp({ microsoft: false, dropbox: true })).get('connect-src')!;
+  assert.deepEqual(connect.filter((h) => /dropbox/.test(h)), ['https://api.dropboxapi.com', 'https://content.dropboxapi.com']);
+  assert.deepEqual(directives(appCsp({ microsoft: false, dropbox: true })).get('frame-src'), ["'none'"]);
+});
+
 test('the app may reach the community library host and no other GitHub host', () => {
   const connect = directives(appCsp({ microsoft: false })).get('connect-src')!;
   assert.deepEqual(connect, ["'self'", 'https://raw.githubusercontent.com']);
