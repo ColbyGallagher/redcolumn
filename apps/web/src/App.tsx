@@ -263,7 +263,6 @@ import { ModifyPanel } from './components/ModifyPanel';
 import { PageNav } from './components/PageNav';
 import { PropertiesPanel } from './components/PropertiesPanel';
 import { SessionsPanel } from './components/SessionsPanel';
-import { DesktopOnlyNotice } from './components/studio/DesktopOnlyNotice';
 import { PopOutWindow } from './components/PopOutWindow';
 import { ProjectsPanel, type UploadProgress } from './components/ProjectsPanel';
 import { ProjectsTab } from './review/ProjectsTab';
@@ -306,6 +305,7 @@ import { hostDocumentId } from './desktop/embedHost';
 import { createLeaveGuard, settleBeforeLeaving as settleLeaving } from './leaveApp';
 import { fileLocationToken, movedFiles, tokenOf } from './desktop/tokens';
 import { SessionFolderDrive } from './studio/drive/folder';
+import { parseRelayId, parseRelayInvite, RelayDrive, rememberRelay } from './studio/drive/relay';
 import { confirmAssistant } from './desktop/assistantConfirm';
 import { installAssistant } from './desktop/installAssistant';
 import { ChatPanel } from './components/ChatPanel';
@@ -988,6 +988,23 @@ const microsoftEmail = () => microsoftUser()?.email ?? null;
 const noSignIn = async () => {};
 /** Whether Live Sessions can live in a shared folder on this computer (the desktop app only). */
 const folderSessionsAvailable = () => !!desktop()?.folder;
+/** A relay announces each change, so its sessions poll only now and then, in case that stream drops. */
+const RELAY_POLL_MS = 10_000;
+
+/**
+ * Checks a relay can carry a session from here: the page must be able to encrypt (https or this
+ * computer), and the desktop app only reaches addresses listed in Preferences › Servers.
+ */
+async function checkRelayReachable(sessionOrOrigin: string): Promise<void> {
+  const origin = parseRelayId(sessionOrOrigin)?.origin ?? sessionOrOrigin;
+  if (!globalThis.isSecureContext || !globalThis.crypto?.subtle) {
+    throw new Error(msg('This page is not on https, so it cannot encrypt a session. Open redcolumn from an https address (or on this computer) to use a relay.'));
+  }
+  const servers = desktop()?.servers;
+  if (servers && !(await servers.list()).servers.some((s) => s.origin === origin)) {
+    throw new Error(msg('The desktop app only connects to addresses you allow. Add {origin} in Preferences › Servers, reload, and try again.', { origin }));
+  }
+}
 
 /** A server document, by its status members (its class loads only when one is opened). */
 const isReviewDocument = (store: AppDocument): store is ReviewDocument => isSynced(store) && 'subscribeStatus' in store;
@@ -5559,6 +5576,12 @@ export function App() {
           enterStudio(await DriveSession.join(new SessionFolderDrive(), ref.id, authorRef.current, { authorize: noSignIn, onRemoved, interactive }));
           return;
         }
+        if (ref.backend === 'relay') {
+          await checkRelayReachable(ref.id);
+          enterStudio(await DriveSession.join(new RelayDrive(), ref.id, authorRef.current, { authorize: noSignIn, onRemoved, interactive, pollMs: RELAY_POLL_MS }));
+          setStudioInvite(null);
+          return;
+        }
         if (interactive) await signInWithMicrosoft();
         const join = () => DriveSession.join(oneDriveApi, ref.id, authorRef.current, { authorize: authorizeMicrosoft, onRemoved, interactive, email: microsoftEmail(), identify: microsoftEmail });
         let session: DriveSession;
@@ -5663,6 +5686,25 @@ export function App() {
             expiresAt: req.expiresAt,
             encrypt: false,
           });
+          holder.id = session.id;
+          enterStudio(session);
+          await addToStudio(session.id, req.documents);
+          return;
+        }
+        if (req.backend === 'relay') {
+          if (!req.relay) throw new Error(msg('Type the relay’s address.'));
+          await checkRelayReachable(req.relay);
+          // Always end to end: the relay keeps only what it cannot read. The link lets people in; the access list says what each may do.
+          const session = await DriveSession.create(new RelayDrive(req.relay), req.name, authorRef.current, permissions, {
+            authorize: noSignIn,
+            onRemoved,
+            linkCanEdit: true,
+            access: req.access,
+            expiresAt: req.expiresAt,
+            encrypt: true,
+            pollMs: RELAY_POLL_MS,
+          });
+          rememberRelay(req.relay);
           holder.id = session.id;
           enterStudio(session);
           await addToStudio(session.id, req.documents);
@@ -6149,16 +6191,19 @@ export function App() {
   }, []);
 
   // Rejoin the sessions this browser was in, or offer to join one from an invite link:
-  // `?onedrive=<share id>`, which waits for a click to sign in. Links to redcolumn server sessions
-  // (`?studio=`) and Google Drive sessions (`?gdrive=`) from older builds are dropped.
+  // `?onedrive=<share id>`, which waits for a click to sign in, or `?relay=<session id>` (a relay
+  // the team runs; no sign-in). Links to redcolumn server sessions (`?studio=`) and Google Drive
+  // sessions (`?gdrive=`) from older builds are dropped.
   useEffect(() => {
     if (!ctl) return;
     const params = new URLSearchParams(window.location.search);
+    const relayInvite = parseRelayInvite(params.get('relay') ?? '');
     const driveInvite = parseOneDriveInvite(params.get('onedrive') ?? '');
+    const invited: SessionRef | null = relayInvite ? { backend: 'relay', id: relayInvite } : driveInvite ? { backend: 'onedrive', id: driveInvite } : null;
     // An encrypted session's key comes after # (never sent to any server): keep it, and take it out of the address bar.
-    const secret = driveInvite ? parseSecret(window.location.hash) : null;
-    if (driveInvite && secret) {
-      rememberSessionKeys(driveInvite, secret);
+    const secret = invited ? parseSecret(window.location.hash) : null;
+    if (invited && secret) {
+      rememberSessionKeys(invited.id, secret);
       window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
     }
     const projectLink = idFromText(params.get('project') ?? '');
@@ -6176,23 +6221,25 @@ export function App() {
         showPanel('projects');
       }
     }
-    if (params.has('studio') || params.has('gdrive') || driveInvite) {
+    if (params.has('studio') || params.has('gdrive') || invited) {
       params.delete('studio');
       params.delete('gdrive');
       params.delete('onedrive');
+      params.delete('relay');
       const query = params.toString();
       window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
       showPanel('sessions');
     }
-    // Sessions only run in the desktop app: the web build neither rejoins them nor takes invites.
-    const current = desktop() ? currentSessions() : [];
+    // The web build takes part in relay sessions only; OneDrive and folder sessions run in the desktop app.
+    const onDesktop = !!desktop();
+    const current = currentSessions().filter((r) => onDesktop || r.backend === 'relay');
+    const invite = invited && (onDesktop || invited.backend === 'relay') ? invited : null;
     void (async () => {
       for (const ref of current) await joinStudio(ref, false);
-      if (!desktop()) return;
-      if (driveInvite && !current.some((r) => r.id === driveInvite)) setStudioInvite({ backend: 'onedrive', id: driveInvite });
-      else if (driveInvite) setFocusedSession(driveInvite);
+      if (invite && !current.some((r) => r.id === invite.id)) setStudioInvite(invite);
+      else if (invite) setFocusedSession(invite.id);
       // After rejoining several, start on the list rather than whichever joined last.
-      if (!driveInvite && current.length > 1) setFocusedSession(null);
+      if (!invite && current.length > 1) setFocusedSession(null);
     })();
     // Once, when the viewer is ready.
   }, [ctl]);
@@ -9148,8 +9195,6 @@ export function App() {
       SEP,
       sessionDoc
         ? { label: msg('Show in Session'), onClick: () => { showPanel('sessions'); setFocusedSession(sessionDoc.sessionId); } }
-        : !desktop()
-        ? { label: msg('Add to Session (desktop app only)'), disabled: true, onClick: () => {} }
         : {
             label: msg('Add to Session'),
             items: [
@@ -11464,8 +11509,6 @@ export function App() {
           />
         ) : tab === 'flags' ? (
           <FlagsPanel markups={markups} statuses={columnSet.statuses} selected={toolsState.selected} onSelect={selectFromList} onAdd={activeOpen && !activeReadOnly ? () => activeTools?.setTool('flagLabel') : null} />
-        ) : tab === 'sessions' && !desktop() ? (
-          <DesktopOnlyNotice kind="sessions" />
         ) : tab === 'projects' ? (
           <ProjectsTab
             config={appConfig}

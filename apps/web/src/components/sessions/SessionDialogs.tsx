@@ -2,6 +2,7 @@ import { msg, msgParts } from '@nb/i18n';
 import { keyed } from '../../i18n/keyed';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { parseOneDriveInvite } from '../../studio/drive/onedrive';
+import { isRelay, lastRelay, parseRelayInvite, relayNeedsHttps, relayOrigin } from '../../studio/drive/relay';
 import { parseSecret } from '../../studio/crypto/keys';
 import { rememberSessionKeys } from '../../studio/crypto/store';
 import type { AccessPolicy } from '../../studio/protocol';
@@ -25,7 +26,12 @@ export interface StartRequest {
   expiresAt: number | null;
   /** End-to-end encrypted: the key travels in the invite link, and the drive stores only ciphertext. */
   encrypt: boolean;
+  /** The relay's address, for a session on a relay. */
+  relay?: string;
 }
+
+/** The relay this site was built with (VITE_RELAY_URL), if any. */
+const builtInRelay = (): string => (import.meta.env.VITE_RELAY_URL as string | undefined) ?? '';
 
 /** A time for a datetime-local input (local time), and back. */
 const toLocalInput = (t: number | null | undefined) => {
@@ -120,9 +126,26 @@ export function StartSessionDialog({
   onClose: () => void;
 }) {
   const [step, setStep] = useState<Step>('general');
-  const [backend, setBackend] = useState<Backend>(oneDriveAvailable || !folderAvailable ? 'onedrive' : 'folder');
+  const [relay, setRelay] = useState(() => lastRelay() || builtInRelay());
+  const [backend, setBackend] = useState<Backend>(() => (lastRelay() ? 'relay' : oneDriveAvailable ? 'onedrive' : folderAvailable ? 'folder' : 'relay'));
   const inFolder = backend === 'folder';
-  const backendAvailable = inFolder ? folderAvailable : oneDriveAvailable;
+  const onRelay = backend === 'relay';
+  const relayAt = relayOrigin(relay);
+  const backendAvailable = inFolder ? folderAvailable : onRelay ? !!relayAt : oneDriveAvailable;
+  const places = (oneDriveAvailable ? 1 : 0) + 1 + (folderAvailable ? 1 : 0);
+  // A relay that serves this page is the one to use.
+  useEffect(() => {
+    if (relay || !/^https?:$/.test(window.location.protocol)) return;
+    let live = true;
+    void isRelay(window.location.origin).then((yes) => {
+      if (!live || !yes) return;
+      setRelay((r) => r || window.location.origin);
+      if (!oneDriveAvailable) setBackend('relay');
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
   const [name, setName] = useState('');
   const [addDocuments, setAddDocuments] = useState(true);
   const [linkCanEdit, setLinkCanEdit] = useState(false);
@@ -173,7 +196,20 @@ export function StartSessionDialog({
           }
           if (!sessionEndIsValid(ends) || !backendAvailable) return;
           // A shared folder is protected by whoever shares it: its sessions have no link and are not encrypted.
-          onStart({ name: name.trim(), backend, addDocuments, linkCanEdit: inFolder ? false : linkCanEdit, access: tidyPolicy(policy), documents: docs, saveCopy, invite, expiresAt: fromLocalInput(ends), encrypt: inFolder ? false : encrypt });
+          // A relay session is always encrypted, and its link lets attendees in to mark up (what each may do is set below).
+          onStart({
+            name: name.trim(),
+            backend,
+            addDocuments,
+            linkCanEdit: inFolder ? false : onRelay ? true : linkCanEdit,
+            access: tidyPolicy(policy),
+            documents: docs,
+            saveCopy,
+            invite,
+            expiresAt: fromLocalInput(ends),
+            encrypt: inFolder ? false : onRelay ? true : encrypt,
+            ...(onRelay && relayAt ? { relay: relayAt } : {}),
+          });
         }}
       >
         {step === 'general' && (
@@ -181,23 +217,42 @@ export function StartSessionDialog({
             <label className="stack">
               {keyed(msgParts('Session name{input}', { input: <input ref={nameRef} value={name} onChange={(e) => setName(e.target.value)} placeholder={msg('Level 2 coordination')} maxLength={120} required /> }))}
             </label>
-            {folderAvailable && oneDriveAvailable ? (
+            {places > 1 ? (
               <fieldset className="stack">
                 <legend>{msg('Where the session lives')}</legend>
+                {oneDriveAvailable && (
+                  <label className="check">
+                    {keyed(msgParts('{input}OneDrive (everyone signs in with Microsoft)', { input: <input type="radio" name="session-backend" checked={backend === 'onedrive'} onChange={() => setBackend('onedrive')} /> }))}
+                  </label>
+                )}
                 <label className="check">
-                  {keyed(msgParts('{input}OneDrive (everyone signs in with Microsoft)', { input: <input type="radio" name="session-backend" checked={!inFolder} onChange={() => setBackend('onedrive')} /> }))}
+                  {keyed(msgParts('{input}A relay your team runs (no sign-in)', { input: <input type="radio" name="session-backend" checked={onRelay} onChange={() => setBackend('relay')} /> }))}
                 </label>
-                <label className="check">
-                  {keyed(msgParts('{input}A shared folder on this computer (OneDrive, Dropbox, Teams or a network drive)', { input: <input type="radio" name="session-backend" checked={inFolder} onChange={() => setBackend('folder')} /> }))}
-                </label>
+                {folderAvailable && (
+                  <label className="check">
+                    {keyed(msgParts('{input}A shared folder on this computer (OneDrive, Dropbox, Teams or a network drive)', { input: <input type="radio" name="session-backend" checked={inFolder} onChange={() => setBackend('folder')} /> }))}
+                  </label>
+                )}
               </fieldset>
             ) : null}
+            {onRelay && (
+              <label className="stack">
+                {keyed(
+                  msgParts('Relay address{input}', {
+                    // i18n-ignore: an example address
+                    input: <input value={relay} onChange={(e) => setRelay(e.target.value)} placeholder="https://relay.example:8787" autoComplete="off" spellCheck={false} aria-invalid={relay.trim() !== '' && !relayAt} />,
+                  }),
+                )}
+              </label>
+            )}
             <p className="hint">
               {inFolder
                 ? msg('You choose a folder everyone in the session can reach; the session gets its own folder inside it. No sign-in: anyone who can open that folder joins by choosing it in Join Session.')
-                : oneDriveAvailable
-                  ? msg('The session is a shared folder in your OneDrive; everyone signs in with Microsoft.')
-                  : msg('OneDrive sharing is turned off, so Live Sessions need a shared folder on this computer (the desktop app).')}
+                : onRelay
+                  ? relayAt && relayNeedsHttps(relayAt)
+                    ? msg('Browsers only encrypt on https or on this computer: give the relay a certificate (see Help) and use its https address.')
+                    : msg('The session is kept on a relay your team runs (see Help). No sign-in: anyone with the invite link joins. It is always end-to-end encrypted, so the relay stores only scrambled files.')
+                  : msg('The session is a shared folder in your OneDrive; everyone signs in with Microsoft.')}
             </p>
             <fieldset className="stack">
               <legend>{msg('Options')}</legend>
@@ -205,7 +260,7 @@ export function StartSessionDialog({
                 {keyed(msgParts('{input}Attendees who can comment may also add documents', { input: <input type="checkbox" checked={addDocuments} onChange={(e) => setAddDocuments(e.target.checked)} /> }))}
               </label>
               <MoreOptions ends={ends} setEnds={setEnds} saveCopy={saveCopy} setSaveCopy={setSaveCopy} invite={invite} setInvite={setInvite} />
-              {!inFolder && (
+              {backend === 'onedrive' && (
                 <>
                   <label className="check" title={msg('Off: the link gives view-only access, and people who mark up or chat are invited by email. The link stops letting new people in when the session ends, or after a week.')}>
                     {keyed(msgParts('{input}Anyone with the link can edit the OneDrive folder', { input: <input type="checkbox" checked={linkCanEdit} onChange={(e) => setLinkCanEdit(e.target.checked)} /> }))}
@@ -217,7 +272,7 @@ export function StartSessionDialog({
               )}
             </fieldset>
             <p className="hint">
-              {keyed(msgParts('You host as {b}{value}. {value2}', { b: <b>{me}</b>, value: !inFolder && microsoftEmail ? ` (${microsoftEmail})` : '', value2: inFolder ? msg('Attendees are known by the name they set in redcolumn.') : msg('Add people by their Microsoft account email.') }))}
+              {keyed(msgParts('You host as {b}{value}. {value2}', { b: <b>{me}</b>, value: backend === 'onedrive' && microsoftEmail ? ` (${microsoftEmail})` : '', value2: backend !== 'onedrive' ? msg('Attendees are known by the name they set in redcolumn.') : msg('Add people by their Microsoft account email.') }))}
             </p>
           </div>
         )}
@@ -325,6 +380,7 @@ export function JoinSessionDialog({
   oneDriveAvailable,
   busy,
   onJoinOneDrive,
+  onJoinRelay,
   onJoinFolder,
   onClose,
 }: {
@@ -332,39 +388,41 @@ export function JoinSessionDialog({
   oneDriveAvailable: boolean;
   busy: boolean;
   onJoinOneDrive: (shareId: string) => void;
+  /** Joins a session on a relay, by its session ID. */
+  onJoinRelay: (id: string) => void;
   /** Opens a session folder on this computer (the desktop app only). */
   onJoinFolder?: () => void;
   onClose: () => void;
 }) {
   const [link, setLink] = useState('');
-  const oneDriveId = parseOneDriveInvite(link);
+  const relayId = parseRelayInvite(link);
+  const oneDriveId = relayId || !oneDriveAvailable ? null : parseOneDriveInvite(link);
   return (
     <Dialog title={msg('Join Session')} onClose={onClose}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (!oneDriveId) return;
+          const id = relayId ?? oneDriveId;
+          if (!id) return;
           // An encrypted session's key is in the link after #.
           const secret = parseSecret(link);
-          if (secret) rememberSessionKeys(oneDriveId, secret);
-          onJoinOneDrive(oneDriveId);
+          if (secret) rememberSessionKeys(id, secret);
+          if (relayId) onJoinRelay(relayId);
+          else onJoinOneDrive(id);
         }}
       >
         <p>{msg('You join as {me}. The easiest way in is the invite link from the host.', { me })}</p>
-        {!oneDriveAvailable && !onJoinFolder && <p className="hint">{msg('OneDrive sharing is turned off, so joining a Live Session needs the desktop app and a shared folder.')}</p>}
-        {oneDriveAvailable && (
-          <div className="row">
-            <input
-              autoFocus
-              value={link}
-              onChange={(e) => setLink(e.target.value)}
-              placeholder={msg('Paste a OneDrive session link')}
-              autoComplete="off"
-              aria-label={msg('OneDrive session link')}
-              aria-invalid={link.trim() !== '' && !oneDriveId}
-            />
-          </div>
-        )}
+        <div className="row">
+          <input
+            autoFocus
+            value={link}
+            onChange={(e) => setLink(e.target.value)}
+            placeholder={oneDriveAvailable ? msg('Paste the invite link (relay or OneDrive)') : msg('Paste the invite link')}
+            autoComplete="off"
+            aria-label={msg('Session invite link')}
+            aria-invalid={link.trim() !== '' && !relayId && !oneDriveId}
+          />
+        </div>
         {onJoinFolder && (
           <p className="hint">
             {msg('Session in a shared folder?')}{' '}
@@ -377,11 +435,9 @@ export function JoinSessionDialog({
           <button type="button" className="btn" onClick={onClose}>
             {msg('Cancel')}
           </button>
-          {oneDriveAvailable && (
-            <button type="submit" className="btn primary" disabled={!oneDriveId || busy}>
-              {busy ? msg('Joining…') : msg('Join OneDrive session')}
-            </button>
-          )}
+          <button type="submit" className="btn primary" disabled={(!relayId && !oneDriveId) || busy}>
+            {busy ? msg('Joining…') : msg('Join session')}
+          </button>
         </div>
       </form>
     </Dialog>
