@@ -25,3 +25,6 @@ media/tool-gifs/
 *.stb
 !apps/web/test/fixtures/cad/**
 .client-data.local
+
+# outclass work artifacts (screenshots, videos)
+.outclass/
