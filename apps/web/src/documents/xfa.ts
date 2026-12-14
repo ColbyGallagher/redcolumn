@@ -1,13 +1,18 @@
-import { PDFArray, PDFBool, PDFDict, PDFDocument, PDFName, PDFRawStream, PDFStream, StandardFonts, decodePDFRawStream, rgb, type PDFFont, type PDFObject, type PDFPage } from 'pdf-lib';
+import { PDFArray, PDFBool, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFStream, StandardFonts, decodePDFRawStream, rgb, type PDFField, type PDFFont, type PDFForm, type PDFImage, type PDFObject, type PDFPage, type PDFRef } from 'pdf-lib';
+import { compileFormCalc, type FcStatic, type RefPart } from './formCalc';
+import { parseScriptWithStarts, type Node } from './formSandbox';
+import { XfaForm, offValue, onValue, readData, readTemplate, xchild, type FormNode } from './xfaForm';
+import { LINE, XfaLayout, type XfaItem, type XfaPage } from './xfaLayout';
+import { runXfaScripts, scriptOf, type XfaNote } from './xfaScripts';
 
 /**
  * XFA forms (Adobe's XML Forms Architecture). A *static* XFA form carries standard AcroForm
  * fields beside its XML, and every reader but Acrobat fills those in; we do the same. A *dynamic*
  * XFA form has only placeholder pages ("Please wait...") and lays itself out from its XML
- * template, which only Acrobat does. For those, `xfaToPdf` draws the template's default layout
- * (with the values in its data) as ordinary pages with ordinary fields: a basic rendering of
- * positioned and flowed subforms, text, fields, captions, boxes and lines. Scripts in the XFA, and
- * anything a script would add or hide, are not run.
+ * template, which only Acrobat does. For those, `xfaToPdf` merges the template with its data
+ * (repeating subforms as many times as the data has rows), runs the form's scripts (JavaScript and
+ * FormCalc: xfaScripts.ts), lays out what is shown (xfaLayout.ts, across as many pages as it
+ * takes) and draws it as ordinary pages with ordinary fields, whose calculations keep working.
  */
 
 export interface XfaInfo {
@@ -82,429 +87,328 @@ export function xfaPackets(doc: PDFDocument): Map<string, string> {
   return out;
 }
 
-// --- A small XML reader -----------------------------------------------------------------------
 
-export interface XNode {
-  name: string;
-  attrs: Record<string, string>;
-  children: XNode[];
-  text: string;
-}
+export { parseXml, xfaLength, type XNode } from './xfaXml';
+export type { XfaItem, XfaPage } from './xfaLayout';
 
-const unxml = (s: string) =>
-  s.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (_, e: string) => {
-    const k = e.toLowerCase();
-    if (k[0] === '#') return String.fromCodePoint(k[1] === 'x' ? parseInt(k.slice(2), 16) : Number(k.slice(1)));
-    return ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" } as Record<string, string>)[k]!;
-  });
+// --- Conversion -------------------------------------------------------------------------------
 
-/** Elements (namespace prefixes dropped), attributes and text. */
-export function parseXml(xml: string): XNode {
-  const root: XNode = { name: '#root', attrs: {}, children: [], text: '' };
-  const stack = [root];
-  const re = /<!\[CDATA\[([\s\S]*?)\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!DOCTYPE[^>]*>|<(\/?)([\w:.-]+)((?:\s+[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|([^<]+)/g;
-  for (const m of xml.matchAll(re)) {
-    const top = stack.at(-1)!;
-    if (m[1] !== undefined) top.text += m[1];
-    else if (m[6] !== undefined) top.text += unxml(m[6]);
-    else if (m[3]) {
-      if (m[2]) {
-        if (stack.length > 1) stack.pop();
-        continue;
-      }
-      const attrs: Record<string, string> = {};
-      for (const a of (m[4] ?? '').matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) attrs[a[1]!.replace(/^.*:/, '')] = unxml(a[2] ?? a[3] ?? '');
-      const node: XNode = { name: m[3].replace(/^.*:/, ''), attrs, children: [], text: '' };
-      top.children.push(node);
-      if (!m[5]) stack.push(node);
-    }
-  }
-  return root;
-}
-
-const child = (n: XNode | undefined, name: string) => n?.children.find((c) => c.name === name);
-const allText = (n: XNode | undefined): string => (n ? n.text + n.children.map(allText).join(n.name === 'p' || n.name === 'br' ? '\n' : '') : '');
-
-/** A measurement ("1in", "25.4mm", "72pt", "2cm", "10" points) in points. */
-export function xfaLength(v: string | undefined, fallback = 0): number {
-  if (!v) return fallback;
-  const m = /^\s*(-?[\d.]+)\s*(in|mm|cm|pt|px|mp)?\s*$/.exec(v);
-  if (!m) return fallback;
-  const n = Number(m[1]);
-  switch (m[2]) {
-    case 'in':
-      return n * 72;
-    case 'mm':
-      return (n * 72) / 25.4;
-    case 'cm':
-      return (n * 72) / 2.54;
-    case 'mp':
-      return n / 1000;
-    default:
-      return n;
-  }
-}
-
-// --- Layout -----------------------------------------------------------------------------------
-
-/** What is drawn: text, a box, a line, or a field (in points, page space y down). */
-export type XfaItem =
-  | { kind: 'text'; x: number; y: number; w: number; h: number; text: string; size: number; align: 'left' | 'center' | 'right'; bold: boolean }
-  | { kind: 'box'; x: number; y: number; w: number; h: number }
-  | { kind: 'line'; x1: number; y1: number; x2: number; y2: number }
-  | { kind: 'field'; name: string; ui: 'text' | 'check' | 'choice' | 'button' | 'signature'; x: number; y: number; w: number; h: number; value: string; options: string[]; size: number; multiline: boolean };
-
-export interface XfaPage {
-  width: number;
-  height: number;
-  items: XfaItem[];
-}
-
-interface Box {
-  w: number;
-  h: number;
-  items: XfaItem[];
-}
-
-const LINE = 1.2;
-
-/** Rough text width in points (Helvetica's average), for wrapping and growing boxes. */
-const textWidth = (s: string, size: number) => s.length * size * 0.5;
-
-function wrap(text: string, width: number, size: number): string[] {
-  const out: string[] = [];
-  for (const para of text.split(/\r?\n/)) {
-    let line = '';
-    for (const word of para.split(/\s+/).filter(Boolean)) {
-      const next = line ? `${line} ${word}` : word;
-      if (line && textWidth(next, size) > width) {
-        out.push(line);
-        line = word;
-      } else line = next;
-    }
-    out.push(line);
-  }
-  return out;
-}
-
-const shift = (items: XfaItem[], dx: number, dy: number): XfaItem[] =>
-  items.map((it) => (it.kind === 'line' ? { ...it, x1: it.x1 + dx, x2: it.x2 + dx, y1: it.y1 + dy, y2: it.y2 + dy } : { ...it, x: it.x + dx, y: it.y + dy }));
-
-function fontSize(n: XNode, inherited: number): number {
-  const f = child(n, 'font');
-  return f?.attrs.size ? xfaLength(f.attrs.size, inherited) : inherited;
-}
-
-const hidden = (n: XNode) => n.attrs.presence === 'hidden' || n.attrs.presence === 'invisible' || n.attrs.presence === 'inactive';
-
-class Layout {
-  private names = new Map<string, number>();
-  constructor(private readonly data: XNode | undefined) {}
-
-  /** The value the data gives a field, found by its name along the path of named subforms (or anywhere). */
-  dataValue(path: string[], name: string): string | null {
-    if (!this.data) return null;
-    let at: XNode | undefined = this.data;
-    for (const p of path) {
-      const next: XNode | undefined = at?.children.find((c) => c.name === p);
-      if (next) at = next;
-    }
-    const hit = at?.children.find((c) => c.name === name) ?? findDeep(this.data, name);
-    return hit && !hit.children.some((c) => c.name !== '#text' && c.children.length) ? allText(hit).trim() : null;
-  }
-
-  uniqueName(base: string): string {
-    const n = (this.names.get(base) ?? 0) + 1;
-    this.names.set(base, n);
-    return n === 1 ? base : `${base}[${n - 1}]`;
-  }
-
-  /** Lays out a container's children in `width` points; returns their items and height. */
-  container(n: XNode, width: number, size: number, path: string[]): Box {
-    const layout = n.attrs.layout ?? 'position';
-    const margin = child(n, 'margin');
-    const left = xfaLength(margin?.attrs.leftInset);
-    const top = xfaLength(margin?.attrs.topInset);
-    const inner = width - left - xfaLength(margin?.attrs.rightInset);
-    const kids = n.children.filter((c) => ['subform', 'field', 'draw', 'exclGroup', 'area', 'subformSet'].includes(c.name) && !hidden(c));
-    const items: XfaItem[] = [];
-    let h = 0;
-    const own = n.attrs.name ? [...path, n.attrs.name] : path;
-    if (layout === 'position') {
-      for (const k of kids) {
-        const b = this.node(k, inner, size, own);
-        const x = xfaLength(k.attrs.x) + left;
-        const y = xfaLength(k.attrs.y) + top;
-        items.push(...shift(b.items, x, y));
-        h = Math.max(h, y + b.h);
-      }
-    } else if (layout === 'lr-tb' || layout === 'rl-tb' || layout === 'row') {
-      const widths = (n.attrs.columnWidths ?? '').split(/\s+/).filter(Boolean).map((v) => xfaLength(v));
-      let x = 0;
-      let y = top;
-      let rowH = 0;
-      kids.forEach((k, i) => {
-        const w = widths[i] ?? (k.attrs.w ? xfaLength(k.attrs.w) : inner / Math.max(1, kids.length));
-        if (x > 0 && x + w > inner + 0.5 && layout !== 'row') {
-          y += rowH;
-          x = 0;
-          rowH = 0;
-        }
-        const b = this.node(k, w, size, own);
-        items.push(...shift(b.items, left + x, y));
-        x += b.w;
-        rowH = Math.max(rowH, b.h);
-      });
-      h = y + rowH;
-    } else {
-      // tb, table and anything else: one under another.
-      let y = top;
-      for (const k of kids) {
-        const b = this.node(k, inner, size, own);
-        items.push(...shift(b.items, left, y));
-        y += b.h;
-      }
-      h = y;
-    }
-    return { w: width, h: h + xfaLength(margin?.attrs.bottomInset), items };
-  }
-
-  /** One subform, field, draw or group, at its own origin. */
-  node(n: XNode, avail: number, inherited: number, path: string[]): Box {
-    const size = fontSize(n, inherited);
-    const w = n.attrs.w ? xfaLength(n.attrs.w) : n.attrs.minW ? Math.max(xfaLength(n.attrs.minW), avail) : avail;
-    const fixedH = n.attrs.h ? xfaLength(n.attrs.h) : null;
-    const minH = xfaLength(n.attrs.minH);
-    if (n.name === 'subform' || n.name === 'exclGroup' || n.name === 'area' || n.name === 'subformSet') {
-      const inner = this.container(n, w, size, path);
-      const h = fixedH ?? Math.max(minH, inner.h);
-      const items = [...inner.items];
-      if (child(n, 'border') && child(n, 'border')!.attrs.presence !== 'hidden' && child(child(n, 'border'), 'edge')) items.unshift({ kind: 'box', x: 0, y: 0, w, h });
-      return { w, h, items };
-    }
-    if (n.name === 'draw') return this.draw(n, w, fixedH, minH, size);
-    return this.field(n, w, fixedH, minH, size, path);
-  }
-
-  private draw(n: XNode, w: number, fixedH: number | null, minH: number, size: number): Box {
-    const value = child(n, 'value');
-    const content = value?.children[0];
-    if (content?.name === 'rectangle' || content?.name === 'arc') {
-      const h = fixedH ?? minH;
-      return { w, h, items: [{ kind: 'box', x: 0, y: 0, w, h }] };
-    }
-    if (content?.name === 'line') {
-      const h = fixedH ?? minH;
-      const slope = content.attrs.slope === '/';
-      return { w, h, items: [{ kind: 'line', x1: 0, y1: slope ? h : 0, x2: w, y2: slope ? 0 : h }] };
-    }
-    const text = allText(content).trim();
-    const lines = text ? wrap(text, w, size) : [];
-    const h = fixedH ?? Math.max(minH, lines.length * size * LINE + 2);
-    const para = child(n, 'para');
-    const bold = child(n, 'font')?.attrs.weight === 'bold';
-    return { w, h, items: text ? [{ kind: 'text', x: 0, y: 0, w, h, text: lines.join('\n'), size, align: para?.attrs.hAlign === 'center' ? 'center' : para?.attrs.hAlign === 'right' ? 'right' : 'left', bold }] : [] };
-  }
-
-  private field(n: XNode, w: number, fixedH: number | null, minH: number, size: number, path: string[]): Box {
-    const uiNode = child(n, 'ui')?.children[0];
-    const ui: 'text' | 'check' | 'choice' | 'button' | 'signature' = uiNode?.name === 'checkButton' ? 'check' : uiNode?.name === 'choiceList' ? 'choice' : uiNode?.name === 'button' ? 'button' : uiNode?.name === 'signature' ? 'signature' : 'text';
-    const caption = child(n, 'caption');
-    const captionText = caption && caption.attrs.presence !== 'hidden' ? allText(child(caption, 'value')).trim() : '';
-    const placement = caption?.attrs.placement ?? 'left';
-    const lineH = size * LINE + 4;
-    let h = fixedH ?? Math.max(minH, ui === 'check' ? size + 4 : lineH);
-    const reserve = caption?.attrs.reserve ? xfaLength(caption.attrs.reserve) : captionText ? (placement === 'top' || placement === 'bottom' ? lineH : Math.min(w / 2, textWidth(captionText, size) + 6)) : 0;
-    if (fixedH === null && captionText && (placement === 'top' || placement === 'bottom')) h = Math.max(h, reserve + lineH);
-    const items: XfaItem[] = [];
-    let fx = 0;
-    let fy = 0;
-    let fw = w;
-    let fh = h;
-    if (captionText && ui !== 'button') {
-      const cap = { kind: 'text' as const, text: captionText, size, align: 'left' as const, bold: false };
-      if (placement === 'top') {
-        items.push({ ...cap, x: 0, y: 0, w, h: reserve });
-        fy = reserve;
-        fh = h - reserve;
-      } else if (placement === 'bottom') {
-        items.push({ ...cap, x: 0, y: h - reserve, w, h: reserve });
-        fh = h - reserve;
-      } else if (placement === 'right') {
-        items.push({ ...cap, x: w - reserve, y: 0, w: reserve, h });
-        fw = w - reserve;
-      } else {
-        items.push({ ...cap, x: 0, y: 0, w: reserve, h });
-        fx = reserve;
-        fw = w - reserve;
-      }
-    }
-    const name = n.attrs.name ?? 'Field';
-    const items2 = (child(n, 'items')?.children ?? []).map((c) => allText(c).trim());
-    const fromData = n.attrs.name ? this.dataValue(path, n.attrs.name) : null;
-    let value = fromData ?? allText(child(n, 'value')).trim();
-    if (ui === 'check') {
-      const on = items2[0] ?? '1';
-      value = value !== '' && value === on ? 'Yes' : 'Off';
-      const box = Math.min(fh, fw, size + 4);
-      items.push({ kind: 'field', name: this.uniqueName([...path, name].join('.')), ui, x: fx, y: fy + (fh - box) / 2, w: box, h: box, value, options: [], size, multiline: false });
-    } else if (ui === 'button') {
-      items.push({ kind: 'box', x: 0, y: 0, w, h });
-      if (captionText) items.push({ kind: 'text', x: 0, y: 0, w, h, text: captionText, size, align: 'center', bold: false });
-    } else {
-      const multiline = uiNode?.name === 'textEdit' && child(uiNode, 'multiLine') !== undefined ? true : uiNode?.attrs.multiLine === '1';
-      items.push({ kind: 'field', name: this.uniqueName([...path, name].join('.')), ui, x: fx, y: fy, w: Math.max(1, fw), h: Math.max(1, fh), value, options: items2, size, multiline });
-    }
-    return { w, h, items };
-  }
-}
-
-function findDeep(n: XNode, name: string): XNode | undefined {
-  for (const c of n.children) {
-    if (c.name === name) return c;
-    const f = findDeep(c, name);
-    if (f) return f;
-  }
-  return undefined;
+/** What converting a dynamic XFA form made, and what its scripts said or could not do. */
+export interface XfaConversion {
+  pages: XfaPage[];
+  /** Messages the form's scripts showed. */
+  messages: string[];
+  /** Parts of the scripts that were not run, or stopped with an error. */
+  notes: XfaNote[];
+  /** Fields whose validate script failed, with its message. */
+  invalid: { field: string; message: string }[];
 }
 
 /**
- * The template's default layout as pages: each page area's size, the root subform laid out in its
- * content area, and a new page whenever the flow passes the bottom of one (between the root's
- * children; one child taller than a page is cut off).
+ * The form laid out as pages: the template merged with its data, its scripts run (initialize,
+ * ready, calculate, validate), then what is visible laid out. Calculate scripts are also compiled
+ * to Acrobat JavaScript on their fields, so the converted form keeps calculating.
  */
+export function convertXfa(template: string, datasets = '', { scripts = true } = {}): XfaConversion | null {
+  const t = readTemplate(template);
+  if (!t) return null;
+  const form = new XfaForm(t, readData(datasets));
+  const run = scripts ? runXfaScripts(form) : { messages: [], notes: [] };
+  const names = pdfNames(form);
+  const fieldName = (n: FormNode) => names.get(n) ?? null;
+  const layout = new XfaLayout(form, { fieldName, calculate: scripts ? (n) => liveCalculate(form, n, fieldName) : undefined });
+  const invalid = [...form.walk()].filter((n) => n.invalid).map((n) => ({ field: names.get(n) ?? n.name, message: n.invalid! }));
+  return { pages: layout.pages(), messages: run.messages, notes: run.notes, invalid };
+}
+
+/** The template's layout as pages (scripts run first), as `convertXfa`. */
 export function layoutXfa(template: string, datasets = ''): XfaPage[] {
-  const t = parseXml(template);
-  const tpl = findDeep(t, 'template') ?? t;
-  const root = child(tpl, 'subform');
-  if (!root) return [];
-  const data = datasets ? findDeep(parseXml(datasets), 'data') : undefined;
-  const dataRoot = data?.children[0];
-  const pageArea = findDeep(root, 'pageArea');
-  const medium = child(pageArea, 'medium');
-  const landscape = medium?.attrs.orientation === 'landscape';
-  const short = xfaLength(medium?.attrs.short, 612);
-  const long = xfaLength(medium?.attrs.long, 792);
-  const [pw, ph] = landscape ? [long, short] : [short, long];
-  const area = child(pageArea, 'contentArea');
-  const ax = area ? xfaLength(area.attrs.x) : 36;
-  const ay = area ? xfaLength(area.attrs.y) : 36;
-  const aw = area?.attrs.w ? xfaLength(area.attrs.w) : pw - 2 * ax;
-  const ah = area?.attrs.h ? xfaLength(area.attrs.h) : ph - 2 * ay;
-  // Fixed content of the page area (headers, footers, logos' boxes) goes on every page.
-  const layout = new Layout(dataRoot);
-  const master = pageArea ? layout.container({ ...pageArea, attrs: { ...pageArea.attrs, layout: 'position', name: '' } }, pw, 10, []).items : [];
-  const pages: XfaPage[] = [];
-  const newPage = () => {
-    const p: XfaPage = { width: pw, height: ph, items: [...master] };
-    pages.push(p);
-    return p;
+  return convertXfa(template, datasets)?.pages ?? [];
+}
+
+/**
+ * Each shown field's name in the PDF: its named subforms and its own name, with an instance's
+ * index where there are several (`form1.Items.Row[2].Amount`). Hidden fields get none.
+ */
+function pdfNames(form: XfaForm): Map<FormNode, string> {
+  const out = new Map<FormNode, string>();
+  const taken = new Set<string>();
+  const visit = (n: FormNode, path: string[], shown: boolean) => {
+    const seg = n.name ? `${n.name}${form.indexOf(n) > 0 ? `[${form.indexOf(n)}]` : ''}` : null;
+    const here = seg ? [...path, seg] : path;
+    const visible = shown && n.presence === 'visible';
+    if (n.tag === 'field' && visible) {
+      let name = here.join('.') || 'Field';
+      for (let i = 1; taken.has(name); i++) name = `${here.join('.')}[${i}]`;
+      taken.add(name);
+      out.set(n, name);
+    }
+    for (const c of n.children) visit(c, here, visible);
   };
-  let page = newPage();
-  let y = 0;
-  const path = root.attrs.name ? [root.attrs.name] : [];
-  const kids = root.children.filter((c) => ['subform', 'field', 'draw', 'exclGroup', 'area', 'subformSet'].includes(c.name) && !hidden(c));
-  const positioned = (root.attrs.layout ?? 'position') === 'position';
-  for (const k of kids) {
-    const b = layout.node(k, aw, 10, path);
-    if (child(k, 'breakBefore') || (k.attrs.breakBefore ?? '') === 'pageArea') {
-      if (y > 0) {
-        page = newPage();
-        y = 0;
-      }
-    }
-    if (positioned) {
-      page.items.push(...shift(b.items, ax + xfaLength(k.attrs.x), ay + xfaLength(k.attrs.y)));
-      continue;
-    }
-    if (y > 0 && y + b.h > ah) {
-      page = newPage();
-      y = 0;
-    }
-    page.items.push(...shift(b.items, ax, ay + y));
-    y += b.h;
+  visit(form.root, [], true);
+  return out;
+}
+
+const READ_FIELD = 'function __fv(n){var f=getField(n);if(!f)return null;var v=f.value;return v===""?null:v;}';
+
+/** JavaScript that reads a node's value in the converted form (a constant when it has no field). */
+function readJs(n: FormNode, fieldName: (n: FormNode) => string | null): string {
+  const name = n.tag === 'field' ? fieldName(n) : null;
+  if (!name) return JSON.stringify(n.value);
+  if (xchild(xchild(n.tpl, 'ui'), 'checkButton')) return `(getField(${JSON.stringify(name)}).value=="Off"?${JSON.stringify(offValue(n))}:${JSON.stringify(onValue(n))})`;
+  return `__fv(${JSON.stringify(name)})`;
+}
+
+/** A calculate script as Acrobat JavaScript for the converted field, or null if it cannot be. */
+function liveCalculate(form: XfaForm, n: FormNode, fieldName: (n: FormNode) => string | null): string | null {
+  const s = scriptOf(n.tpl, 'calculate');
+  const self = fieldName(n);
+  if (!s || n.tag !== 'field' || !self || xchild(xchild(n.tpl, 'ui'), 'checkButton')) return null;
+  if (s.language === 'formcalc') {
+    const js = compileFormCalc(s.source, (parts: RefPart[]): FcStatic | null => {
+      const props = parts.filter((p) => p.name === 'rawValue' || p.name === 'value');
+      const path = parts.filter((p) => !props.includes(p));
+      if (props.length > 1 || (props.length === 1 && parts.at(-1) !== props[0]) || !path.length) return null;
+      const som = path.map((p, i) => `${i && p.deep ? '..' : i ? '.' : p.deep ? '..' : ''}${p.name}${p.index === null ? '' : p.index === '*' ? '[*]' : `[${(p.index as { v: number }).v}]`}`).join('');
+      const nodes = form.resolve(n, som);
+      if (!nodes.length || nodes.some((x) => x.tag !== 'field' && x.tag !== 'exclGroup' && x.tag !== 'draw')) return null;
+      const target = nodes.length === 1 && nodes[0]!.tag === 'field' ? fieldName(nodes[0]!) : null;
+      return { read: nodes.map((x) => readJs(x, fieldName)), write: target ? `getField(${JSON.stringify(target)}).value=__v===null?"":__v;` : null };
+    });
+    return js ? `${READ_FIELD}\n${js}` : null;
   }
-  return pages;
+  return javascriptShim(form, n, s.source, self, fieldName);
+}
+
+const KNOWN_GLOBALS = new Set(['xfa', 'app', 'event', 'console', 'util', 'Math', 'Number', 'String', 'Boolean', 'parseInt', 'parseFloat', 'isNaN', 'isFinite', 'Array', 'Object', 'Date', 'RegExp', 'Error', 'NaN', 'Infinity', 'undefined', 'this']);
+
+/**
+ * An XFA JavaScript calculate script, wrapped to run as an Acrobat one: the fields it names (by
+ * name, by `resolveNode("...")` with a fixed path, and `this`) become objects with a rawValue read
+ * from the converted fields, the script runs with them, and what it gives (its last expression, or
+ * this.rawValue) becomes the field's value; values it set on other fields are written back. Null
+ * when the script does not parse or uses a name that is not a field.
+ */
+function javascriptShim(form: XfaForm, n: FormNode, source: string, self: string, fieldName: (n: FormNode) => string | null): string | null {
+  let parsed: { body: Node[]; starts: number[] };
+  try {
+    parsed = parseScriptWithStarts(source);
+  } catch {
+    return null;
+  }
+  const free = new Set<string>();
+  const declared = new Set<string>();
+  const strings = new Set<string>();
+  const visit = (x: unknown) => {
+    if (!x || typeof x !== 'object') return;
+    if (Array.isArray(x)) {
+      x.forEach(visit);
+      return;
+    }
+    const node = x as Node;
+    if (node.k === 'id') free.add(node.name);
+    if (node.k === 'str') strings.add(node.v);
+    if (node.k === 'var') for (const [d] of node.decls) declared.add(d);
+    if (node.k === 'fn') {
+      declared.add(node.name);
+      node.params.forEach((p) => declared.add(p));
+    }
+    if (node.k === 'forin') declared.add(node.name);
+    if (node.k === 'try' && node.param) declared.add(node.param);
+    for (const [key, v] of Object.entries(node)) if (key !== 'k' && !(node.k === 'member' && key === 'prop' && !(node as { computed: boolean }).computed)) visit(v);
+  };
+  visit(parsed.body);
+  const objectJs = (x: FormNode, depth: number): string | null => {
+    if (x.tag === 'field' || x.tag === 'draw' || x.tag === 'exclGroup') {
+      const name = x.tag === 'field' ? fieldName(x) : null;
+      return `__node(${JSON.stringify(name ?? `#${x.name}`)},${JSON.stringify(x.value)})`;
+    }
+    if (depth > 4) return null;
+    const kids = new Map<string, string>();
+    for (const c of x.children) {
+      if (!c.name || kids.has(c.name)) continue;
+      const js = objectJs(c, depth + 1);
+      if (js) kids.set(c.name, js);
+    }
+    return `{${[...kids].map(([k, v]) => `${JSON.stringify(k)}:${v}`).join(',')}}`;
+  };
+  let decls = '';
+  for (const name of free) {
+    if (declared.has(name) || KNOWN_GLOBALS.has(name)) continue;
+    const hit = form.resolve(n, name)[0];
+    if (!hit) return null;
+    const js = objectJs(hit, 0);
+    if (!js) return null;
+    decls += `var ${name}=${js};\n`;
+  }
+  const som: string[] = [];
+  for (const s of strings) {
+    const hit = form.resolve(n, s.replace(/^xfa\.form\./, ''))[0];
+    if (hit) {
+      const js = objectJs(hit, 0);
+      if (js) som.push(`${JSON.stringify(s)}:function(){return ${js};}`);
+    }
+  }
+  // The last statement's value is the result: return it, when it is an expression.
+  let body = source;
+  const last = parsed.body.at(-1);
+  if (last?.k === 'expr' && parsed.starts.length) {
+    const at = parsed.starts.at(-1)!;
+    body = `${source.slice(0, at)}\nreturn (${source.slice(at).replace(/[;\s]+$/, '')});`;
+  }
+  const selfName = JSON.stringify(self);
+  return [
+    'var __o={};',
+    'function __node(n,v){if(!__o[n]){var f=n.charAt(0)=="#"?null:getField(n);var x=f?f.value:v;if(x==="")x=null;__o[n]={rawValue:x,__i:x,presence:"visible"};}return __o[n];}',
+    `var __som={${som.join(',')}};`,
+    'var xfa={resolveNode:function(p){var f=__som[p];return f?f():null;},host:{messageBox:function(m){app.alert(String(m));return 1;}}};',
+    decls,
+    `var __self=__node(${selfName},null);`,
+    `var __r=(function(){\n${body}\n}).call(__self);`,
+    `for(var __k in __o){if(__k!=${selfName}&&__k.charAt(0)!="#"&&__o[__k].rawValue!==__o[__k].__i){var __f=getField(__k);if(__f)__f.value=__o[__k].rawValue===null?"":__o[__k].rawValue;}}`,
+    'if(__r===undefined)__r=__self.rawValue;',
+    'event.value=__r===null||__r===undefined?"":__r;',
+  ].join('\n');
 }
 
 /** Text Helvetica can draw (WinAnsi): other characters become "?". */
 const winAnsi = (s: string) => s.replace(/[^\x20-\x7e\xa0-\xff\n]/g, (c) => ({ '‘': "'", '’': "'", '“': '"', '”': '"', '–': '-', '—': '-', '•': '*', '…': '...' })[c] ?? '?');
 
 /**
- * A dynamic XFA form as an ordinary PDF: its template's default layout drawn on new pages, with
- * standard fields (filled in from the XFA data) where its fields are. Null when the document has
- * no XFA template, or it lays out to nothing.
+ * A dynamic XFA form as an ordinary PDF: its template laid out (scripts run) on new pages, with
+ * standard fields (filled in from the XFA data) where its fields are, and calculations on them.
+ * Null when the document has no XFA template, or it lays out to nothing.
  */
-export async function xfaToPdf(bytes: ArrayBuffer | Uint8Array): Promise<{ bytes: Uint8Array; pages: number; fields: number } | null> {
+export async function xfaToPdf(bytes: ArrayBuffer | Uint8Array): Promise<{ bytes: Uint8Array; pages: number; fields: number; messages: string[]; notes: XfaNote[]; invalid: XfaConversion['invalid'] } | null> {
   const src = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
   const packets = xfaPackets(src);
   const template = packets.get('template');
   if (!template) return null;
-  const pages = layoutXfa(template, packets.get('datasets') ?? '');
+  const conv = convertXfa(template, packets.get('datasets') ?? '');
+  if (!conv) return null;
+  const { pages } = conv;
   if (!pages.length || pages.every((p) => !p.items.length)) return null;
   const doc = await PDFDocument.create();
   const title = src.getTitle();
   if (title) doc.setTitle(title);
-  const font = await doc.embedFont(StandardFonts.Helvetica);
-  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const fonts: Fonts = {
+    plain: await doc.embedFont(StandardFonts.Helvetica),
+    bold: await doc.embedFont(StandardFonts.HelveticaBold),
+    italic: await doc.embedFont(StandardFonts.HelveticaOblique),
+    boldItalic: await doc.embedFont(StandardFonts.HelveticaBoldOblique),
+  };
   const form = doc.getForm();
+  const images = new Map<Uint8Array, PDFImage | null>();
+  for (const p of pages)
+    for (const it of p.items) {
+      if (it.kind !== 'image' || images.has(it.data)) continue;
+      try {
+        images.set(it.data, it.format === 'png' ? await doc.embedPng(it.data) : await doc.embedJpg(it.data));
+      } catch {
+        images.set(it.data, null);
+      }
+    }
   let fields = 0;
+  const calculated: PDFRef[] = [];
   for (const p of pages) {
     const page = doc.addPage([p.width, p.height]);
-    for (const it of p.items) fields += drawItem(page, form, it, it.kind === 'text' && it.bold ? bold : font, font) ? 1 : 0;
+    for (const it of p.items) {
+      const made = drawItem(page, form, it, fonts, images);
+      if (made) {
+        fields++;
+        if (it.kind === 'field' && it.calculate) {
+          const dict = made.acroField.dict;
+          dict.set(PDFName.of('AA'), doc.context.obj({ C: doc.context.obj({ S: 'JavaScript', JS: PDFHexString.fromText(it.calculate) }) }));
+          calculated.push(doc.context.getObjectRef(dict)!);
+        }
+      }
+    }
   }
-  if (fields) form.updateFieldAppearances(font);
-  return { bytes: await doc.save(), pages: pages.length, fields };
+  if (calculated.length) form.acroForm.dict.set(PDFName.of('CO'), doc.context.obj(calculated));
+  if (fields) form.updateFieldAppearances(fonts.plain);
+  return { bytes: await doc.save(), pages: pages.length, fields, messages: conv.messages, notes: conv.notes, invalid: conv.invalid };
 }
 
-/** Draws one item; true when it made a field. */
-function drawItem(page: PDFPage, form: ReturnType<PDFDocument['getForm']>, it: XfaItem, font: PDFFont, plain: PDFFont): boolean {
+interface Fonts {
+  plain: PDFFont;
+  bold: PDFFont;
+  italic: PDFFont;
+  boldItalic: PDFFont;
+}
+
+const fontFor = (f: Fonts, bold: boolean, italic: boolean) => (bold ? (italic ? f.boldItalic : f.bold) : italic ? f.italic : f.plain);
+
+/** Draws one item; the field when it made one. */
+function drawItem(page: PDFPage, form: PDFForm, it: XfaItem, fonts: Fonts, images: Map<Uint8Array, PDFImage | null>): PDFField | null {
   const H = page.getHeight();
   const black = rgb(0, 0, 0);
   switch (it.kind) {
     case 'box':
       page.drawRectangle({ x: it.x, y: H - it.y - it.h, width: it.w, height: it.h, borderColor: black, borderWidth: 0.5 });
-      return false;
+      return null;
     case 'line':
       page.drawLine({ start: { x: it.x1, y: H - it.y1 }, end: { x: it.x2, y: H - it.y2 }, thickness: 0.5, color: black });
-      return false;
+      return null;
+    case 'image': {
+      const img = images.get(it.data);
+      if (img) page.drawImage(img, { x: it.x, y: H - it.y - it.h, width: it.w, height: it.h });
+      else page.drawRectangle({ x: it.x, y: H - it.y - it.h, width: it.w, height: it.h, borderColor: black, borderWidth: 0.5 });
+      return null;
+    }
     case 'text': {
+      const font = fontFor(fonts, it.bold, !!it.italic);
       const lines = winAnsi(it.text).split('\n');
       lines.forEach((line, i) => {
         const w = font.widthOfTextAtSize(line, it.size);
         const x = it.align === 'center' ? it.x + (it.w - w) / 2 : it.align === 'right' ? it.x + it.w - w : it.x + 1;
         page.drawText(line, { x, y: H - it.y - (i + 1) * it.size * LINE + it.size * 0.25, size: it.size, font, color: black });
       });
-      return false;
+      return null;
+    }
+    case 'rich': {
+      let y = it.y;
+      for (const line of it.lines) {
+        const runs = line.runs.map((r) => ({ ...r, text: winAnsi(r.text), font: fontFor(fonts, r.bold, r.italic) }));
+        const width = runs.reduce((s, r) => s + r.font.widthOfTextAtSize(r.text, r.size), 0);
+        let x = line.align === 'center' ? it.x + (it.w - width) / 2 : line.align === 'right' ? it.x + it.w - width : it.x + 1;
+        y += line.height;
+        for (const r of runs) {
+          if (r.text) page.drawText(r.text, { x, y: H - y + (line.height / LINE) * 0.25, size: r.size, font: r.font, color: black });
+          x += r.font.widthOfTextAtSize(r.text, r.size);
+        }
+      }
+      return null;
     }
     case 'field': {
       // pdf-lib grows a widget by half its border on each side: shrink first so it lands on the box.
       const bw = 0.5;
-      const box = { x: it.x + bw / 2, y: H - it.y - it.h + bw / 2, width: Math.max(1, it.w - bw), height: Math.max(1, it.h - bw), borderColor: rgb(0.35, 0.45, 0.6), borderWidth: bw, font: plain };
-      if (form.getFieldMaybe(it.name)) return false;
+      const box = { x: it.x + bw / 2, y: H - it.y - it.h + bw / 2, width: Math.max(1, it.w - bw), height: Math.max(1, it.h - bw), borderColor: rgb(0.35, 0.45, 0.6), borderWidth: bw, font: fonts.plain };
+      if (form.getFieldMaybe(it.name)) return null;
+      let f: PDFField;
       if (it.ui === 'check') {
         const c = form.createCheckBox(it.name);
         c.addToPage(page, box);
         if (it.value === 'Yes') c.check();
-        return true;
-      }
-      if (it.ui === 'choice' && it.options.length) {
+        f = c;
+      } else if (it.ui === 'choice' && it.options.length) {
         const d = form.createDropdown(it.name);
         d.setOptions(it.options.map(winAnsi));
         d.addToPage(page, box);
         if (it.value && it.options.includes(it.value)) d.select(winAnsi(it.value));
-        return true;
-      }
-      if (it.ui === 'signature') {
+        f = d;
+      } else if (it.ui === 'signature') {
         page.drawRectangle({ ...box, borderColor: box.borderColor });
-        return false;
+        return null;
+      } else {
+        const t = form.createTextField(it.name);
+        if (it.multiline) t.enableMultiline();
+        t.addToPage(page, box);
+        t.setFontSize(Math.min(it.size, Math.max(6, it.h - 4)));
+        if (it.value) t.setText(winAnsi(it.value));
+        f = t;
       }
-      const f = form.createTextField(it.name);
-      if (it.multiline) f.enableMultiline();
-      f.addToPage(page, box);
-      f.setFontSize(Math.min(it.size, Math.max(6, it.h - 4)));
-      if (it.value) f.setText(winAnsi(it.value));
-      return true;
+      if (it.readOnly) f.enableReadOnly();
+      return f;
     }
   }
 }

@@ -166,7 +166,8 @@ function compile(src: string, fields: Record<string, number>) {
     if (n === undefined) return null;
     const idx = p.at(-1)!.index;
     const all = Array.from({ length: n }, (_, i) => (i ? `${name}[${i}]` : name));
-    const pick = idx === '*' ? all : [all[idx && idx !== '*' && idx.k === 'num' ? idx.v : 0]!];
+    const at = idx && idx !== '*' && idx.k === 'num' ? idx.v : 0;
+    const pick = idx === '*' ? all : [all[at]!];
     return { read: pick.map((f) => `__fv(${JSON.stringify(f)})`), write: `getField(${JSON.stringify(pick[0])}).value=__v===null?"":__v;` };
   });
 }

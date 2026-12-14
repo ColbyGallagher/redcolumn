@@ -287,9 +287,15 @@ class Parser {
     this.fail('Expected ";"');
   }
 
+  /** Where each top-level statement starts in the source, in order. */
+  readonly starts: number[] = [];
+
   program(): Node[] {
     const body: Node[] = [];
-    while (this.tok.t !== 'eof') body.push(this.statement());
+    while (this.tok.t !== 'eof') {
+      this.starts.push(this.tok.at);
+      body.push(this.statement());
+    }
     return body;
   }
 
@@ -648,6 +654,13 @@ export function parseScript(src: string): Node[] {
   return new Parser(tokenize(src)).program();
 }
 
+/** Parses a script, with where each top-level statement starts (for rewriting it as text). */
+export function parseScriptWithStarts(src: string): { body: Node[]; starts: number[] } {
+  const p = new Parser(tokenize(src));
+  const body = p.program();
+  return { body, starts: p.starts };
+}
+
 // --- Running ----------------------------------------------------------------------------------
 
 /** How deeply script functions may call each other (each call is many frames of the interpreter). */
@@ -678,6 +691,7 @@ export class Sandbox {
   readonly ignored = new Set<string>();
   private steps = 0;
   private depth = 0;
+  private completion: unknown = undefined;
   private readonly maxSteps: number;
 
   constructor(
@@ -687,15 +701,21 @@ export class Sandbox {
     this.maxSteps = opts.maxSteps ?? 200_000;
   }
 
-  run(src: string | Node[], self: unknown = undefined): void {
+  /**
+   * Runs a script. Returns its completion value: the value of the last expression statement run
+   * outside a function (what XFA takes as a calculate script's result).
+   */
+  run(src: string | Node[], self: unknown = undefined): unknown {
     const body = typeof src === 'string' ? parseScript(src) : src;
     this.steps = 0;
     this.depth = 0;
+    this.completion = undefined;
     const scope = new Scope(null);
     this.hoist(body, scope);
     try {
       const c = this.execList(body, scope, self);
       if (c && c.k !== 'return') throw new ScriptError(`"${c.k}" outside a loop.`);
+      return this.completion;
     } catch (e) {
       if (e instanceof Thrown) throw new ScriptError(`The script stopped with an error: ${this.toStr(e.value instanceof ScriptObject ? (e.value.props.get('message') ?? 'Error') : e.value)}`);
       if (e instanceof TypeError || e instanceof RangeError) throw new ScriptError(e.message);
@@ -773,9 +793,11 @@ export class Sandbox {
   private exec(n: Node, scope: Scope, self: unknown): Completion {
     this.tick();
     switch (n.k) {
-      case 'expr':
-        this.eval(n.e, scope, self);
+      case 'expr': {
+        const v = this.eval(n.e, scope, self);
+        if (this.depth === 0) this.completion = v;
         return null;
+      }
       case 'var':
         for (const [name, init] of n.decls) {
           if (init?.k === 'fn' && init.name === name) {
