@@ -127,6 +127,27 @@ test.describe('metric', () => {
     ]);
     expect((await app.markups()).map((m) => m.measurement)).toEqual(['2.54 m']);
   });
+
+  test('calibrating with 10\'-0" typed takes it in feet and offers imperial units too', async ({ app }) => {
+    await app.open('plan.pdf');
+    await app.tool('calibrate');
+    await app.clicks([PLAN.calibration.from, PLAN.calibration.to]);
+    const dialog = app.page.locator('.modal').filter({ hasText: 'Calibrate scale' });
+    const unit = dialog.getByRole('combobox', { name: 'Unit' });
+    // Metric first, imperial after: every unit is offered.
+    expect(await unit.locator('option').allInnerTexts()).toEqual(expect.arrayContaining(['m', 'mm', 'ft', 'in']));
+    await dialog.getByLabel('Real length').fill(`10'-0"`);
+    await expect(unit).toHaveValue('ft');
+    await dialog.getByRole('button', { name: 'Set scale' }).click();
+    await expect(dialog).toBeHidden();
+    // The bar is 100 pt for 10 ft: a 50 pt line is 5 ft, measured in feet.
+    await app.tool('length');
+    await app.clicks([
+      [300, 450],
+      [350, 450],
+    ]);
+    expect((await app.markups())[0]!.measurement).toMatch(/^5(\.0+ ft|'-0")$/);
+  });
 });
 
 test.describe('sheet scale review', () => {

@@ -2,7 +2,7 @@ import { msg, msgParts } from '@nb/i18n';
 import { keyed } from '../i18n/keyed';
 import { useState } from 'react';
 import { unitsFor, useSettings } from '../settings/settings';
-import { formatFractionalInches, parseLength, readableScaleEquation, type LengthUnit, type Scale } from '@nb/measure';
+import { formatFractionalInches, parseLength, readableScaleEquation, typedLengthUnit, type LengthUnit, type Scale } from '@nb/measure';
 import { calibrateFromLine, calibrationLength, hasSeparateY } from '../measure/axisScale';
 
 const UNITS: LengthUnit[] = ['ft', 'in', 'yd', 'mi', 'm', 'cm', 'mm', 'km'];
@@ -79,11 +79,17 @@ export function CalibrateDialog({ delta, current, pageCount, defaultAllPages, vi
             autoFocus
             value={text}
             placeholder={unit === 'ft' || unit === 'in' ? msg('e.g. 25 or 25\'-6"') : msg('e.g. 12.5, 300mm or 25\'-6"')}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              setText(e.target.value);
+              // A length typed with its unit (10'-0" in a metric profile) is taken in that unit.
+              const typed = typedLengthUnit(e.target.value);
+              if (typed) setUnit(typed);
+            }}
             aria-invalid={text !== '' && value === null}
           />
-          <select value={unit} onChange={(e) => setUnit(e.target.value as LengthUnit)}>
-            {unitsFor(system, UNITS, unit).map((u) => (
+          <select aria-label={msg('Unit')} value={unit} onChange={(e) => setUnit(e.target.value as LengthUnit)}>
+            {/* The unit system's units first, then the others: a drawing in feet can be calibrated in a metric profile. */}
+            {[...unitsFor(system, UNITS, unit), ...UNITS.filter((u) => !unitsFor(system, UNITS, unit).includes(u))].map((u) => (
               <option key={u} value={u}>
                 {u}
               </option>
