@@ -4,14 +4,14 @@
 
 1. Click the link the host sent. redcolumn opens and says **You're invited to a Live Session**.
 2. Click **Join session**.
-3. Sign in with your Microsoft account (personal, work or school) when asked.
+3. For a session in OneDrive, sign in with your Microsoft account (personal, work or school) when asked. A session on a relay needs no sign-in.
 
 ## From the Sessions panel
 
 1. Click **Sessions** on the panel rail, then **Join…**.
 
    ![Join a session](img/session-join.png)
-2. Paste the session link the host sent.
+2. Paste the invite link the host sent (a relay or OneDrive link) and click **Join session**. Paste the whole link: a relay session's key is the part after `#`.
 
 ## From a shared folder
 
@@ -33,4 +33,4 @@ Set your name: it is shown on every markup you make. Choose {{Edit}} and type it
 - Use **Chat** to talk, and right-click › **Send Markup Alert…** to point everyone at a markup.
 - If you can only view, the panel says so: you can still read everything and chat.
 
-Click **Leave session** when you are done. You can join again later from **My Sessions**.
+Click **Leave session** when you are done. You can join again later from **My Sessions**. If you just close redcolumn instead, it rejoins the session the next time you open it.

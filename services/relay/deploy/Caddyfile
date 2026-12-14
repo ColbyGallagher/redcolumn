@@ -1,0 +1,17 @@
+# https for the relay. `tls internal` makes Caddy its own certificate authority; install its root
+# certificate on each computer that joins:
+#   docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./relay-root-ca.crt
+# With a public domain name, delete the `tls internal` line and Caddy gets a certificate itself.
+
+{$RELAY_DOMAIN} {
+	tls internal
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+	# Event streams must not be buffered.
+	reverse_proxy relay:8787 {
+		flush_interval -1
+	}
+}
