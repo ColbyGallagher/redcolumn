@@ -178,6 +178,11 @@ export function driver(page: Page) {
       const more = page.getByRole('button', { name: 'More tools' });
       if ((await more.count()) && (await more.getAttribute('aria-expanded')) !== 'true') await more.click();
     },
+    /** Closes the More panel again, so it no longer lies over the page; a no-op when it is closed. */
+    async lessTools() {
+      const more = page.getByRole('button', { name: 'More tools' });
+      if ((await more.count()) && (await more.getAttribute('aria-expanded')) === 'true') await more.click();
+    },
     async closeModal() {
       for (let i = 0; i < 4 && (await page.locator('.modal-backdrop').count()); i++) {
         const btn = page.locator('.modal .actions button, .modal button').filter({ hasText: /^(Cancel|Close)$/ }).last();

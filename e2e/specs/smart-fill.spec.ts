@@ -37,8 +37,11 @@ test.describe('Smart Fill gap size', () => {
     await expect.poll(async () => (await app.markups()).length).toBe(0);
 
     // 3'-6" is 35 pt at 10 pt per foot: wider than the 30 pt opening and the 30 pt swing.
+    // The one-row toolbar folds the field behind More when it does not fit; closed again, the panel leaves the page clear.
+    await app.moreTools();
     await gap.fill(`3'6"`);
     await expect(gap).not.toHaveAttribute('aria-invalid', 'true');
+    await app.lessTools();
     await app.clicks([centre]);
     await expect.poll(async () => (await app.markups()).length).toBe(1);
     const m = (await app.markups())[0];
@@ -62,13 +65,17 @@ test.describe('Smart Fill gap size', () => {
     await app.calibrate();
     await app.tool('dynamicFill');
     const gap = app.page.getByLabel('Close gaps up to');
+    await app.moreTools();
     await gap.fill('wide');
     await expect(gap).toHaveAttribute('aria-invalid', 'true');
+    await app.lessTools();
     await app.clicks([centre]);
     await expect(app.notice()).toContainText('cannot read the gap size');
     // The opening in screen pixels at the current zoom, plus a fifth.
     const zoom = await app.page.evaluate(() => window.__nb.viewer.zoomFor(0));
+    await app.moreTools();
     await gap.fill(String(Math.ceil(door.x1 - door.x0) * zoom * 1.2));
+    await app.lessTools();
     await app.clicks([centre]);
     await expect.poll(async () => (await app.markups()).length).toBe(1);
     // The swing is ignored: the room within 2 cells of its walls, less the leaf's band (as above).
@@ -80,7 +87,9 @@ test.describe('Smart Fill gap size', () => {
     await app.open('scan.pdf');
     await app.calibrate();
     await app.tool('dynamicFill');
+    await app.moreTools();
     await app.page.getByLabel('Close gaps up to').fill('4 ft');
+    await app.lessTools();
     await app.clicks([[letter.x + letter.w / 2, letter.y + letter.h / 2]]);
     await expect.poll(async () => (await app.markups()).length, { timeout: 30_000 }).toBe(1);
     const [m] = await app.markups();
