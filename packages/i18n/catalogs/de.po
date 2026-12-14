@@ -1922,7 +1922,7 @@ msgstr "Skript angewendet: {count, plural, one {# Markierung} other {# Markierun
 msgid "Search"
 msgstr "Suchen"
 
-#: apps/web/src/App.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/PageNav.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/ToolBar.tsx
+#: apps/web/src/App.tsx apps/web/src/components/FieldBar.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/PageNav.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/ToolBar.tsx
 msgid "Select"
 msgstr "Auswählen"
 
@@ -4109,7 +4109,7 @@ msgstr "Bereiche ein-/ausblenden"
 msgid "Tools Toolbar"
 msgstr "Werkzeug-Symbolleiste"
 
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/ScriptsDialog.tsx
+#: apps/web/src/commands/appCommands.ts apps/web/src/components/FieldBar.tsx apps/web/src/components/ScriptsDialog.tsx
 msgid "Undo"
 msgstr "Rückgängig"
 
@@ -6194,7 +6194,7 @@ msgstr "Seite {number}"
 msgid "Page {number}: adjust its corners"
 msgstr "Seite {number}: Ecken anpassen"
 
-#: apps/web/src/components/CameraDialog.tsx
+#: apps/web/src/components/CameraDialog.tsx apps/web/src/components/FieldBar.tsx
 msgid "Photo"
 msgstr "Foto"
 
@@ -7098,7 +7098,7 @@ msgstr "Aktualisieren"
 msgid "Resolved (any status)"
 msgstr "Erledigt (beliebiger Status)"
 
-#: apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/model3d/Issues.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/sheets/standardsWizard.ts
+#: apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/FieldBar.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/model3d/Issues.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/sheets/standardsWizard.ts
 msgid "Status"
 msgstr "Status"
 
@@ -8709,6 +8709,14 @@ msgstr "{input}Leere Spalten anzeigen"
 #: apps/web/src/components/ExportDialog.tsx
 msgid "{label} direction"
 msgstr "Richtung für {label}"
+
+#: apps/web/src/components/FieldBar.tsx
+msgid "Field"
+msgstr ""
+
+#: apps/web/src/components/FieldBar.tsx apps/web/src/components/MenuBar.tsx
+msgid "Punch"
+msgstr ""
 
 #: apps/web/src/components/FilterBuilderDialog.tsx
 msgid "+ Add condition"
@@ -11819,10 +11827,6 @@ msgstr "Seiten aus PDF…"
 #: apps/web/src/components/MenuBar.tsx apps/web/src/components/ProfilesDialog.tsx
 msgid "Profiles"
 msgstr "Profile"
-
-#: apps/web/src/components/MenuBar.tsx
-msgid "Punch"
-msgstr ""
 
 #: apps/web/src/components/MenuBar.tsx
 msgid "Report a Bug / Get Support"
@@ -26036,6 +26040,14 @@ msgstr ""
 
 #: apps/web/src/model3d/host.ts
 msgid "It has no surfaces to show."
+msgstr ""
+
+#: apps/web/src/model3d/host.ts
+msgid "It is not a U3D or PRC file."
+msgstr ""
+
+#: apps/web/src/model3d/host.ts
+msgid "PRC 3D content cannot be shown yet; only U3D can."
 msgstr ""
 
 #: apps/web/src/model3d/host.ts

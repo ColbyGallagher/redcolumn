@@ -213,6 +213,7 @@ import type { CadFile } from './cad/convert';
 import { CAD_ACCEPT, isCadFile } from './cad/files';
 import { MODEL_ACCEPT, isModelFile } from './model3d/files';
 import { openModelView } from './model3d/host';
+import { FieldBar } from './components/FieldBar';
 import { ModelStage } from './model3d/ModelStage';
 import type { PlanView } from '@nb/model3d';
 import { planForSheet, samePlan, sheetForPlan } from './model3d/viewSync';
@@ -12129,6 +12130,7 @@ export function App() {
                     </div>
                   </div>
                 )}
+                {open && !activeModel && <FieldBar commands={commandMap} />}
               </main>
               {pageNav('a')}
             </div>
