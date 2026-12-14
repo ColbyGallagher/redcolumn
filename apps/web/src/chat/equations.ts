@@ -410,7 +410,8 @@ function evalExpr(e: Expr, lookup: (name: string) => Num, ctx: EquationContext):
           const digits = args[1]?.value ?? 0;
           if (!Number.isInteger(digits) || digits < -10 || digits > 10) throw new EvalError('badArgument', 'round takes whole decimals from -10 to 10.');
           const f = 10 ** digits;
-          return finite({ value: Math.round(first.value * f) / f, unit: first.unit });
+          // Through 15 significant digits, so 2.345 rounds to 2.35 despite binary floating point.
+          return finite({ value: Math.round(Number((first.value * f).toPrecision(15))) / f, unit: first.unit });
         }
         case 'ceil':
           return { value: Math.ceil(first.value), unit: first.unit };

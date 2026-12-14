@@ -34,7 +34,7 @@ test('% divides by 100 and keeps the unit', () => {
   assert.deepEqual(calc('=10%'), num(0.1));
   assert.deepEqual(calc('=200 * 15%'), num(30));
   const ctx: EquationContext = { total: () => ({ ok: true, value: 400, unit: 'sf', matched: 2 }) };
-  assert.deepEqual(calc('=area() * 110%', ctx), num(440, 'sf'));
+  assert.deepEqual(calc('=area() * 125%', ctx), num(500, 'sf'));
 });
 
 test('math functions', () => {
@@ -83,7 +83,7 @@ test('quantity functions pass the filter and total to the context', () => {
       return { ok: true, value: 100, unit: 'sf', matched: 3 };
     },
   };
-  assert.deepEqual(calc('=area(subject: "5/8 GWB") * 1.1', ctx), num(110.00000000000001, 'sf'));
+  assert.deepEqual(calc('=area(subject: "5/8 GWB") * 1.5', ctx), num(150, 'sf'));
   assert.deepEqual(calls.at(-1), { filter: { subjects: ['5/8 GWB'] }, total: 'area' });
   calc(`=length(subject: "A \\"B\\"", subjects: ['C', 'it\\'s'], layer: ["L1", "L2"], color: "#ff0000", author: "Sam", status: "Accepted", space: "Room 1", pages: "1-3", page: 5)`, ctx);
   assert.deepEqual(calls.at(-1), {
