@@ -151,10 +151,9 @@ const pct = (xs, p) => {
 };
 
 // Frames are drawn as fast as the page can make them, not at the display's rate (headless
-// Chromium has no display and would otherwise hand out frames every 50-130 ms). On a Mac the page
-// draws with the GPU, as a person's browser does, instead of headless Chromium's software one.
-const gpu = process.platform === 'darwin' ? ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-gpu-rasterization'] : [];
-const browser = await chromium.launch({ args: ['--disable-gpu-vsync', '--disable-frame-rate-limit', ...gpu] });
+// Chromium has no display and would otherwise hand out frames every 50-130 ms). It draws in
+// software: with the GPU, headless frames came late by 100 ms or more whatever the page did.
+const browser = await chromium.launch({ args: ['--disable-gpu-vsync', '--disable-frame-rate-limit'] });
 
 async function fresh() {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block', locale: 'en-US', timezoneId: 'UTC' });
@@ -358,10 +357,12 @@ async function placeRect(ctx, k) {
     const before = window.__nb.tools.store.all().length;
     window.__bench.pending = window.__bench.until(() => window.__nb.tools.store.all().length > before);
   });
+  const b0 = await busy(ctx.cdp);
   await page.mouse.up();
   const upToPainted = await page.evaluate(() => window.__bench.pending);
+  const upCpu = (await busy(ctx.cdp)) - b0;
   await setTool(page, 'select');
-  return { drag, upToPainted };
+  return { drag, upToPainted, upCpu };
 }
 
 async function measureDrag(ctx) {
@@ -489,6 +490,14 @@ async function scenario(name, page, fn) {
   }
 }
 
+/** Records how long `action` took (ms, until its result is drawn) and the main thread's busy time meanwhile (`.cpu`). */
+async function timed(key, ctx, action) {
+  const b0 = await busy(ctx.cdp);
+  const ms = await action();
+  record(key, ms);
+  record(`${key}.cpu`, (await busy(ctx.cdp)) - b0);
+}
+
 const record = (key, value) => {
   (results[key] ??= []).push(value);
   console.log(`  ${key} ${typeof value === 'number' ? value.toFixed(1) : value}`);
@@ -516,6 +525,7 @@ for (let run = 0; run < RUNS; run++) {
       const r = await placeRect(ctx, 0);
       for (const [k, v] of Object.entries(r.drag)) record(`place.0.drag.${k}`, v);
       record('place.0.upToPainted', r.upToPainted);
+      record('place.0.upToPainted.cpu', r.upCpu);
     }
 
     for (const n of [1000, 5000]) {
@@ -533,18 +543,19 @@ for (let run = 0; run < RUNS; run++) {
         const r = await placeRect(ctx, 1);
         for (const [k, v] of Object.entries(r.drag)) record(`place.${n}.drag.${k}`, v);
         record(`place.${n}.upToPainted`, r.upToPainted);
-        record(`undo.${n}`, await timeCommand(page, 'edit.undo', `() => { const n = window.__nb.tools.store.all().length; return () => window.__nb.tools.store.all().length < n; }`));
+        record(`place.${n}.upToPainted.cpu`, r.upCpu);
+        await timed(`undo.${n}`, ctx, () => timeCommand(page, 'edit.undo', `() => { const n = window.__nb.tools.store.all().length; return () => window.__nb.tools.store.all().length < n; }`));
         const m = await measureDrag(ctx);
         for (const [k, v] of Object.entries(m)) record(`measureDrag.${n}.${k}`, v);
       });
       if (want('list')) await scenario(`list.${n}`, page, async () => {
-        record(`list.${n}.open`, await openMarkupsList(page));
+        await timed(`list.${n}.open`, ctx, () => openMarkupsList(page));
         const s = await listScroll(ctx);
         for (const [k, v] of Object.entries(s)) record(`list.${n}.scroll.${k}`, v);
-        record(`list.${n}.filter`, await listFilter(page, 'item 0012'));
-        record(`list.${n}.unfilter`, await listFilter(page, ''));
-        record(`list.${n}.sort`, await listSort(page));
-        record(`selectAll.${n}`, await timeCommand(page, 'edit.selectAll', `() => () => window.__nb.tools.getState().selected.size > 0`));
+        await timed(`list.${n}.filter`, ctx, () => listFilter(page, 'item 0012'));
+        await timed(`list.${n}.unfilter`, ctx, () => listFilter(page, ''));
+        await timed(`list.${n}.sort`, ctx, () => listSort(page));
+        await timed(`selectAll.${n}`, ctx, () => timeCommand(page, 'edit.selectAll', `() => () => window.__nb.tools.getState().selected.size > 0`));
         await page.keyboard.press('Escape');
         await page.evaluate(() => window.__nb.tools.select([]));
         await page.evaluate(() => window.__bench.frames_(3));
@@ -554,7 +565,7 @@ for (let run = 0; run < RUNS; run++) {
       });
     }
 
-    if (want('search')) await scenario('search', page, async () => record('search.big', await search(page, 'OFFICE')));
+    if (want('search')) await scenario('search', page, async () => timed('search.big', ctx, () => search(page, 'OFFICE')));
     if (want('tabs')) await scenario('tabs', page, async () => {
       const small = await openFile(page, SMALL);
       record('tabs.openSmall', small.settled);
@@ -579,7 +590,7 @@ for (let run = 0; run < RUNS; run++) {
     const fresh2 = await fresh();
     try {
       await openFile(fresh2.page, BIG);
-      await scenario('searchAfterOpen', fresh2.page, async () => record('search.afterOpen', await search(fresh2.page, 'OFFICE')));
+      await scenario('searchAfterOpen', fresh2.page, async () => timed('search.afterOpen', fresh2, () => search(fresh2.page, 'OFFICE')));
     } finally {
       await fresh2.context.close();
     }
