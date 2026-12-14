@@ -148,6 +148,7 @@ test('a Snapshot taken on a turned, flipped page is written to .btx as it is sho
     id: 't',
     name: 'Picture',
     subject: 'Picture',
+    revuType: '',
     type: 'image',
     style: base,
     template: [{ id: '', type: 'image', pageIndex: 0, points: [[0, 0], [10, 20]], style: base, status: 'none', author: '', createdAt: 0, modifiedAt: 0, vector: { pdf, width: 10, height: 20, ...(flipX ? { flipX } : {}) } }],
