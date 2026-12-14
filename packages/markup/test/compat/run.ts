@@ -5,6 +5,8 @@
 //   REVU_SETTINGS_DIR     Revu's settings folder (.btx, .blx, .bhx, .bpx). Without it those files are not run.
 //   REDCOLUMN_PYTHON      python with pypdf; PyMuPDF (fitz) is needed for the render check. Default: python.
 //
+// Synthetic fixtures (synthetic.ts) are built into a temporary folder on every run.
+//
 //   pnpm --filter @nb/markup compat
 //
 // A fixture counts only for what it contains. Anything the run cannot check is shown as Not run,
@@ -32,12 +34,15 @@ import type { Markup, MarkupStyle, MarkupType } from '../../src/model.ts';
 import type { Dropped } from '../../src/diagnostics.ts';
 import { DEFAULT_SCALE } from '../../../measure/src/index.ts';
 import { renderMatrix, type Cell, type FixtureRecord, type Results, type Table } from './matrix.ts';
+import { buildSyntheticFixtures } from './synthetic.ts';
+import { parseXml, type XmlElement } from '../../src/xml.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(here, '../../../..');
 const COMPAT_DIR = resolve(process.env.REDCOLUMN_COMPAT_DIR ?? join(REPO, 'reference_data'));
 const SETTINGS_DIR = process.env.REVU_SETTINGS_DIR ? resolve(process.env.REVU_SETTINGS_DIR) : null;
 const PYTHON = process.env.REDCOLUMN_PYTHON ?? 'python';
+const SYNTHETIC_DIR = join(tmpdir(), 'redcolumn-compat-synthetic');
 const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0];
 
 // ---- Features ----------------------------------------------------------------------------------
@@ -137,7 +142,7 @@ const notRun = (t: Table, col: string, reason: string, row?: string) => (t.notRu
 interface ManifestEntry {
   id: string;
   format: 'pdf' | 'bax' | 'xfdf' | 'fdf' | 'btx' | 'blx' | 'bhx' | 'bpx';
-  base: 'compat' | 'settings';
+  base: 'compat' | 'settings' | 'synthetic';
   /** A file in the base folder. */
   path?: string;
   /** Every file in the base folder with this extension, instead of one path. */
@@ -157,7 +162,7 @@ interface Fixture extends ManifestEntry {
 function expand(entries: ManifestEntry[], skipped: string[]): Fixture[] {
   const out: Fixture[] = [];
   for (const e of entries) {
-    const dir = e.base === 'compat' ? COMPAT_DIR : SETTINGS_DIR;
+    const dir = e.base === 'compat' ? COMPAT_DIR : e.base === 'synthetic' ? SYNTHETIC_DIR : SETTINGS_DIR;
     if (!dir) {
       skipped.push(`${e.id}: REVU_SETTINGS_DIR is not set`);
       continue;
@@ -490,6 +495,62 @@ async function recordFdf(results: Results, fx: Fixture, fdf: Uint8Array, pdf: Ui
   return read;
 }
 
+/** The row of an XFDF annotation element, by its name. */
+const XFDF_ROWS: Record<string, string> = {
+  highlight: 'Text markup',
+  underline: 'Text markup',
+  strikeout: 'Text markup',
+  squiggly: 'Text markup',
+  text: 'Notes & text',
+  freetext: 'Notes & text',
+  square: 'Shapes & lines',
+  circle: 'Shapes & lines',
+  line: 'Shapes & lines',
+  polygon: 'Shapes & lines',
+  polyline: 'Shapes & lines',
+  ink: 'Shapes & lines',
+  stamp: 'Stamps',
+  fileattachment: 'Attachments',
+};
+
+/**
+ * An XFDF file another tool wrote: every annotation element in it is an item, and must be read as a
+ * markup (by its name) that then round trips through our XFDF. A nested pop-up is an item of its own,
+ * which comes through only if its position and open state do. An attachment must bring its file.
+ * Replies are counted with the markup they answer. Returns the number of markups read.
+ */
+function recordXfdfFile(results: Results, fx: Fixture, xml: string): number {
+  const t = results.annotations;
+  const revu = fx.source === 'revu';
+  const read = markupsFromXfdf(xml, () => IDENTITY);
+  const back = new Map(markupsFromXfdf(markupsToXfdf(read, () => IDENTITY), () => IDENTITY).map((m) => [m.id, m]));
+  const byId = new Map(read.map((m) => [m.id, m]));
+  const local = (e: XmlElement) => e.tagName.replace(/^.*:/, '').toLowerCase();
+  const annots = (function find(e: XmlElement): XmlElement | undefined {
+    return e.children.find((c) => local(c) === 'annots') ?? e.children.map(find).find(Boolean);
+  })(parseXml(xml));
+  const names = new Set<string>();
+  for (const e of annots?.children ?? []) {
+    if (e.attrs.inreplyto) continue;
+    const tag = local(e);
+    const label = `${fx.name} · ${tag} ${e.attrs.name ?? ''}`.trimEnd();
+    const row = XFDF_ROWS[tag] ?? 'Other';
+    names.add(e.attrs.name ?? '');
+    const m = e.attrs.name ? byId.get(e.attrs.name) : undefined;
+    let problem = m ? differences(m, back.get(m.id)) : 'not read from the XFDF';
+    if (m && !problem && tag === 'fileattachment' && e.children.some((c) => local(c) === 'data') && !m.attachment?.data) problem = 'the attached file is not read';
+    if (m && !problem && tag === 'stamp' && m.type !== 'stamp' && m.type !== 'image') problem = `read as ${m.type}, not a stamp`;
+    add(t, row, 'XFDF round trip', 1, problem ? [`${label}: ${problem}`] : [], revu);
+    for (const p of e.children.filter((c) => local(c) === 'popup')) {
+      // The markup model keeps no pop-up of its own: where it sits and whether it is open.
+      add(t, 'Pop-ups', 'XFDF round trip', 1, [`${label} pop-up${p.attrs.open === 'yes' ? ' (open)' : ''}: ${m ? 'its position and open state are not kept' : 'its markup was not read'}`], revu);
+    }
+  }
+  const extra = read.filter((m) => !names.has(m.id)).map((m) => `${fx.name} · ${m.type} ${m.id}: read but not an element of the XFDF`);
+  if (extra.length) add(t, 'Other', 'XFDF round trip', 0, [], revu, extra);
+  return read.length;
+}
+
 /** What did not come back the same, or null when the markup came back as it was. */
 function differences(a: Markup, b: Markup | undefined): string | null {
   if (!b) return 'not in the XFDF that came back';
@@ -598,6 +659,7 @@ async function main() {
   const skipped: string[] = [];
   const results: Results = { annotations: newTable(ANNOTATION_ROWS, ANNOTATION_COLUMNS), exchange: newTable(EXCHANGE_ROWS, EXCHANGE_COLUMNS), fixtures: [], skipped };
   if (!existsSync(COMPAT_DIR)) skipped.push(`REDCOLUMN_COMPAT_DIR not found: ${COMPAT_DIR}`);
+  await buildSyntheticFixtures(SYNTHETIC_DIR);
   const fixtures = expand(manifest.fixtures, skipped);
 
   // Columns and rows that no fixture reached get a reason, so they read Not run rather than —.
@@ -662,9 +724,7 @@ async function main() {
         for (const s of read.skipped) results.skipped.push(`${fx.name}: ${s}`);
         rec.items = read.markups.length + read.skipped.length;
       } else if (fx.format === 'xfdf') {
-        const back = markupsFromXfdf(readFileSync(fx.file, 'utf8'), () => IDENTITY);
-        recordXfdf(results, fx, back);
-        rec.items = back.length;
+        rec.items = recordXfdfFile(results, fx, readFileSync(fx.file, 'utf8'));
       } else {
         await recordSettings(results, fx);
         rec.items = count(readFileSync(fx.file, 'utf8'), fx.format === 'btx' ? /<ToolChestItem\b/g : fx.format === 'blx' ? /<LineStyle\b/g : fx.format === 'bhx' ? /<Hatch\b/g : /<Column\b|<BSIColumnItem\b/g);
