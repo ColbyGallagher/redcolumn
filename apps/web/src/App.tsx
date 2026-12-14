@@ -12544,7 +12544,7 @@ export function App() {
               const anchors = roots.flatMap((pem) => certificatesIn(new TextEncoder().encode(pem)));
               chain = await completeChain(chain, pkiFetch, { pool: card.others, anchors });
             }
-            digitalIds.add(await tokenDigitalId({ ref: card.ref, label: card.label, token: card.token, pinPad: card.pinPad, chainDer: chain.certs.map((c) => c.der) }));
+            digitalIds.add(await tokenDigitalId({ ref: card.ref, label: card.label, token: card.token, pinPad: card.pinPad, chainDer: chain.certs.map((c) => c.der), ...(card.store ? { store: card.store } : {}) }));
             setIdList(digitalIds.list());
             setTrustedCerts(digitalIds.trusted());
           }}

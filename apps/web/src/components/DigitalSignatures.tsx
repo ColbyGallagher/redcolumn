@@ -8,6 +8,9 @@ import type { SavedSignature } from '../signatures/signatures';
 import { desktop, type TokenCertificate, type TokenModule } from '../desktop/host';
 import { askText } from './AskText';
 
+/** The system's own store of Digital IDs, by name. */
+export const storeName = (store: 'keychain' | 'windows') => (store === 'keychain' ? msg('the macOS Keychain') : msg('the Windows certificate store'));
+
 // --- Signatures in the document ---------------------------------------------------------------
 
 interface SectionProps {
@@ -222,7 +225,7 @@ export function DigitalIdsDialog({ ids, onCreate, onImport, onExportCertificate,
                       {id.email ? ` <${id.email}>` : ''}
                     </div>
                     <div className="print-hint">
-                      {msg('{value}{value2} · valid to {toLocaleDateString}', { value: id.token ? msg('On {value} · ', { value: id.token.label || msg('a card') }) : '', value2: id.selfSigned ? msg('Self-signed') : msg('Issued by {issuer}', { issuer: id.issuer }), toLocaleDateString: new Date(id.notAfter).toLocaleDateString() })}
+                      {msg('{value}{value2} · valid to {toLocaleDateString}', { value: id.token ? (id.token.store ? msg('In {value} · ', { value: storeName(id.token.store) }) : msg('On {value} · ', { value: id.token.label || msg('a card') })) : '', value2: id.selfSigned ? msg('Self-signed') : msg('Issued by {issuer}', { issuer: id.issuer }), toLocaleDateString: new Date(id.notAfter).toLocaleDateString() })}
                     </div>
                     <div className="row">
                       <button className="btn small flat" disabled={busy} onClick={() => {
@@ -253,8 +256,8 @@ export function DigitalIdsDialog({ ids, onCreate, onImport, onExportCertificate,
                 {msg('Import .p12 / .pfx…')}
               </button>
               {cards && (
-                <button className="btn small" onClick={() => setMode('card')} title={msg('A certificate on a smart card or USB token. Its key stays on the card.')}>
-                  {msg('Add from smart card / token…')}
+                <button className="btn small" onClick={() => setMode('card')} title={msg('A certificate in this computer’s own store (the macOS Keychain or the Windows certificate store), or on a smart card or USB token. Its key stays where it is.')}>
+                  {msg('Add from this computer or a card…')}
                 </button>
               )}
             </div>
@@ -364,19 +367,28 @@ function CardPicker({ have, busy, onPick, onBack }: { have: DigitalIdRecord[]; b
   return (
     <>
       <p className="print-hint">{msg('Insert the card or token. Its key never leaves it: the card signs, with its PIN, each time.')}</p>
-      {modules && !modules.length && <p className="empty">{msg('No card drivers found on this computer. Install the card’s software (or OpenSC), or choose its PKCS#11 driver file.')}</p>}
+      <p className="print-hint">{msg('IDs in the macOS Keychain or the Windows certificate store are listed too. Their keys stay there, and the system may ask you to allow each signature.')}</p>
+      {modules && !modules.length && !list.length && <p className="empty">{msg('No card drivers found on this computer. Install the card’s software (or OpenSC), or choose its PKCS#11 driver file.')}</p>}
       {!found && !error && <p className="empty">{msg('Looking for cards…')}</p>}
-      {found && modules?.length ? (
+      {found && (modules?.length || list.length) ? (
         list.length ? (
           <ul className="id-list">
             {list.map((c) => (
               <li key={c.ref}>
                 <div>
-                  {keyed(msgParts('{b} on {value}', { b: <b>{c.label || msg('Certificate')}</b>, value: c.token || msg('a card') }))}
+                  {c.store
+                    ? keyed(msgParts('{b} in {value}', { b: <b>{c.label || msg('Certificate')}</b>, value: storeName(c.store) }))
+                    : keyed(msgParts('{b} on {value}', { b: <b>{c.label || msg('Certificate')}</b>, value: c.token || msg('a card') }))}
                 </div>
                 <div className="print-hint">
-                  {c.module}
-                  {c.pinPad ? ' ' + msg('· PIN on the reader') : ''}
+                  {c.store ? (
+                    msg('The system asks to allow it')
+                  ) : (
+                    <>
+                      {c.module}
+                      {c.pinPad ? ' ' + msg('· PIN on the reader') : ''}
+                    </>
+                  )}
                 </div>
                 <div className="row">
                   <button className="btn small flat" disabled={busy || mine.has(c.ref)} onClick={() => onPick(c)}>
@@ -618,6 +630,8 @@ export function SignDialog({ ids, pictures, fieldName, alreadySigned, activeCont
             </label>
             {remembered ? (
               <p className="print-hint">{msg('Unlocked: no password needed until the time-out in Preferences › Signature.')}</p>
+            ) : card?.store ? (
+              <p className="print-hint">{card.store === 'keychain' ? msg('The macOS Keychain may ask you to allow this signature.') : msg('Windows may ask you to allow this signature, or for the card’s PIN.')}</p>
             ) : card?.pinPad ? (
               <p className="print-hint">{msg('Enter the PIN on the card reader when it asks.')}</p>
             ) : (

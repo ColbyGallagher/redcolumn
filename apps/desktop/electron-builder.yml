@@ -33,6 +33,8 @@ files:
   # Search by meaning's model and runtime are an extra resource too (scripts/fetch-search-models.mjs).
   - "!dist/semantic/**"
   - "!dist/.semantic-cache/**"
+  # keychain-sign is an extra resource on macOS (below): a program, kept out of the asar.
+  - "!dist/keychain-sign"
 extraResources:
   - from: ../web/dist
     to: web
@@ -118,6 +120,10 @@ nsis:
 mac:
   target: dmg
   identity: '-'
+  # Signs with Digital IDs in the Keychain (src/osStore.ts, scripts/build-keychain-sign.mjs).
+  extraResources:
+    - from: dist/keychain-sign
+      to: keychain-sign
   # Hardened runtime is for notarization. With an ad-hoc signature it makes library validation
   # refuse Electron's frameworks (no Team ID), and the app fails to launch.
   hardenedRuntime: false

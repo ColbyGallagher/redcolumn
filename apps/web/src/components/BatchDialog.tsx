@@ -460,7 +460,11 @@ export function BatchDialog({ initial, files, sets, groups, selected, onRun, onC
                     </>
                   )}
                 </label>
-                {card?.pinPad && <p className="print-hint">{msg('Enter the PIN on the card reader for each file when it asks.')}</p>}
+                {card?.store ? (
+                  <p className="print-hint">{card.store === 'keychain' ? msg('The macOS Keychain may ask you to allow each file’s signature.') : msg('Windows may ask you to allow each file’s signature, or for the card’s PIN.')}</p>
+                ) : (
+                  card?.pinPad && <p className="print-hint">{msg('Enter the PIN on the card reader for each file when it asks.')}</p>
+                )}
                 <label className="row">
                   {keyed(msgParts('Reason{input}Location{input2}', { input: <input value={sign.reason} onChange={(e) => setSign({ ...sign, reason: e.target.value })} />, input2: <input value={sign.location} onChange={(e) => setSign({ ...sign, location: e.target.value })} /> }))}
                 </label>

@@ -262,6 +262,8 @@ export interface TokenCertificate {
   others: Uint8Array[];
   hasKey: boolean | null;
   pinPad: boolean;
+  /** An ID the operating system keeps (macOS Keychain, Windows certificate store); the system asks for what it needs. Absent in desktop apps from before. */
+  store?: 'keychain' | 'windows';
 }
 
 export interface DesktopTokens {
@@ -270,7 +272,7 @@ export interface DesktopTokens {
   addModule(): Promise<TokenModule | null>;
   removeModule(id: string): Promise<void>;
   certificates(): Promise<{ certificates: TokenCertificate[]; problems: { module: string; problem: string }[] }>;
-  /** The card signs `data` (hashed in the main process); `pin` is null on a reader with its own keypad. */
+  /** The card (or the system's store) signs `data` (hashed in the main process); `pin` is null on a reader with its own keypad and for the system's store. */
   sign(ref: string, hash: 'SHA-256' | 'SHA-384' | 'SHA-512', data: Uint8Array, pin: string | null): Promise<Uint8Array>;
 }
 

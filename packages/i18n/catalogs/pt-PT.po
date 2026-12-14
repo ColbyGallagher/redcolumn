@@ -5101,6 +5101,10 @@ msgid "Splits each file into parts, downloaded together as one ZIP file."
 msgstr "Divide cada ficheiro em partes, transferidas em conjunto num só ficheiro ZIP."
 
 #: apps/web/src/components/BatchDialog.tsx
+msgid "The macOS Keychain may ask you to allow each file’s signature."
+msgstr ""
+
+#: apps/web/src/components/BatchDialog.tsx
 msgid "Top left"
 msgstr "Em cima à esquerda"
 
@@ -5115,6 +5119,10 @@ msgstr "Converte o conteúdo vetorial de cada ficheiro em cinzento ou preto."
 #: apps/web/src/components/BatchDialog.tsx
 msgid "Width{input}pt"
 msgstr "Largura{input}pt"
+
+#: apps/web/src/components/BatchDialog.tsx
+msgid "Windows may ask you to allow each file’s signature, or for the card’s PIN."
+msgstr ""
 
 #: apps/web/src/components/BatchDialog.tsx
 msgid "Working… {count} of {count2}"
@@ -7267,8 +7275,8 @@ msgid "(time stamped by {value})"
 msgstr "(carimbo de data/hora de {value})"
 
 #: apps/web/src/components/DigitalSignatures.tsx
-msgid "A certificate on a smart card or USB token. Its key stays on the card."
-msgstr "Um certificado num cartão inteligente ou token USB. A chave permanece no cartão."
+msgid "A certificate in this computer’s own store (the macOS Keychain or the Windows certificate store), or on a smart card or USB token. Its key stays where it is."
+msgstr ""
 
 #: apps/web/src/components/DigitalSignatures.tsx
 msgid "A self-signed ID proves the document hasn’t changed since you signed it. People who check it can choose to trust your certificate (send it to them from here)."
@@ -7283,8 +7291,8 @@ msgid "Add LTV"
 msgstr "Adicionar LTV"
 
 #: apps/web/src/components/DigitalSignatures.tsx
-msgid "Add from smart card / token…"
-msgstr "Adicionar a partir de cartão inteligente / token…"
+msgid "Add from this computer or a card…"
+msgstr ""
 
 #: apps/web/src/components/DigitalSignatures.tsx
 msgid "Adding long-term validation…"
@@ -7366,6 +7374,10 @@ msgstr "Exportar certificado"
 msgid "Forget {name}"
 msgstr "Esquecer {name}"
 
+#: apps/web/src/components/DigitalSignatures.tsx
+msgid "IDs in the macOS Keychain or the Windows certificate store are listed too. Their keys stay there, and the system may ask you to allow each signature."
+msgstr ""
+
 #: apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx
 msgid "Import"
 msgstr "Importar"
@@ -7373,6 +7385,10 @@ msgstr "Importar"
 #: apps/web/src/components/DigitalSignatures.tsx
 msgid "Import .p12 / .pfx…"
 msgstr "Importar .p12 / .pfx…"
+
+#: apps/web/src/components/DigitalSignatures.tsx
+msgid "In {value} · "
+msgstr ""
 
 #: apps/web/src/components/DigitalSignatures.tsx
 msgid "Insert the card or token. Its key never leaves it: the card signs, with its PIN, each time."
@@ -7523,8 +7539,16 @@ msgid "Sign{value}"
 msgstr "Assinar{value}"
 
 #: apps/web/src/components/DigitalSignatures.tsx
+msgid "The macOS Keychain may ask you to allow this signature."
+msgstr ""
+
+#: apps/web/src/components/DigitalSignatures.tsx
 msgid "The passwords don’t match."
 msgstr "As palavras-passe não coincidem."
+
+#: apps/web/src/components/DigitalSignatures.tsx
+msgid "The system asks to allow it"
+msgstr ""
 
 #: apps/web/src/components/DigitalSignatures.tsx
 msgid "Time not given"
@@ -7575,6 +7599,10 @@ msgid "Where"
 msgstr "Onde"
 
 #: apps/web/src/components/DigitalSignatures.tsx
+msgid "Windows may ask you to allow this signature, or for the card’s PIN."
+msgstr ""
+
+#: apps/web/src/components/DigitalSignatures.tsx
 msgid "a card"
 msgstr "um cartão"
 
@@ -7595,6 +7623,14 @@ msgid "incomplete"
 msgstr "incompleto"
 
 #: apps/web/src/components/DigitalSignatures.tsx
+msgid "the Windows certificate store"
+msgstr ""
+
+#: apps/web/src/components/DigitalSignatures.tsx
+msgid "the macOS Keychain"
+msgstr ""
+
+#: apps/web/src/components/DigitalSignatures.tsx
 msgid "unknown issuer"
 msgstr "emissor desconhecido"
 
@@ -7605,6 +7641,10 @@ msgstr "não verificado"
 #: apps/web/src/components/DigitalSignatures.tsx
 msgid "{activeContent} Sign it only if you trust where it came from."
 msgstr "{activeContent} Assine-o apenas se confiar na origem."
+
+#: apps/web/src/components/DigitalSignatures.tsx
+msgid "{b} in {value}"
+msgstr ""
 
 #: apps/web/src/components/DigitalSignatures.tsx
 msgid "{b} on {value}"
@@ -11398,7 +11438,7 @@ msgstr "Modelos incorporados"
 msgid "Custom…"
 msgstr "Personalizado…"
 
-#: apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ShapeGeometry.tsx apps/web/src/components/SketchBar.tsx
+#: apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ShapeGeometry.tsx apps/web/src/components/SketchBar.tsx apps/web/src/components/ToolBar.tsx
 msgid "Height"
 msgstr "Altura"
 
@@ -15096,7 +15136,7 @@ msgstr ""
 msgid "Wall area"
 msgstr "Área de parede"
 
-#: apps/web/src/components/PropertiesPanel.tsx
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "Wall height: gives the wall area"
 msgstr "Altura da parede: dá a área da parede"
 
@@ -15913,6 +15953,10 @@ msgid "App"
 msgstr ""
 
 #: apps/web/src/components/Ribbon.tsx
+msgid "Area unit"
+msgstr ""
+
+#: apps/web/src/components/Ribbon.tsx
 msgid "Array"
 msgstr "Matriz"
 
@@ -16367,6 +16411,10 @@ msgstr "Unidades e escala"
 #: apps/web/src/components/Ribbon.tsx
 msgid "Views ▾"
 msgstr "Vistas ▾"
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "Volume unit"
+msgstr ""
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "Website"

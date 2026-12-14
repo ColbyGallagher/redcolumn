@@ -230,7 +230,7 @@ test.describe('signatures', () => {
     await app.cmd('tools.digitalIds');
     const ids = modal(app, 'Digital IDs');
     await ids.getByRole('button', { name: 'Back' }).click();
-    const add = ids.getByRole('button', { name: 'Add from smart card / token…' });
+    const add = ids.getByRole('button', { name: 'Add from this computer or a card…' });
     if (app.kind === 'web') {
       await expect(add).toHaveCount(0);
       return;

@@ -225,8 +225,10 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   const revuSettings = new RevuSettings(revuSettingsRoot());
   handle('revu:scan', () => revuSettings.scan());
   handle('revu:read', (id) => revuSettings.read(id));
-  // Smart cards and USB tokens (token.ts), run in the card service (token-host.ts) so a card
-  // waiting for its PIN never freezes the windows. Drivers are only ever picked here, in a native dialog.
+  // Smart cards and USB tokens (token.ts), and the IDs in the macOS Keychain or the Windows
+  // certificate store (osStore.ts), run in the card service (token-host.ts) so a card waiting for
+  // its PIN never freezes the windows. Drivers are only ever picked here, in a native dialog.
+  // keychain-sign (native/keychain-sign.swift) is an extra resource, built by scripts/build-keychain-sign.mjs.
   const tokens = new TokenClient(() => {
     const child = utilityProcess.fork(path.join(__dirname, 'token-host.js'), [], { serviceName: 'redcolumn card service' });
     return {
@@ -235,7 +237,7 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
       onExit: (listener) => void child.once('exit', listener),
       kill: () => void child.kill(),
     };
-  }, { storeFile: path.join(app.getPath('userData'), 'token-drivers.json') });
+  }, { storeFile: path.join(app.getPath('userData'), 'token-drivers.json'), keychainHelper: process.platform === 'darwin' ? path.join(app.isPackaged ? process.resourcesPath : __dirname, 'keychain-sign') : null });
   handle('token:modules', () => tokens.modules());
   handle('token:add-module', async () => {
     const options: Electron.OpenDialogOptions = {
