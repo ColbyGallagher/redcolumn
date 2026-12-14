@@ -45,7 +45,7 @@ const DECIMALS: Partial<Record<MeasureScale['unit'], number>> = { mm: 1, cm: 10,
 function measureDict(doc: PDFDocument, s: MeasureScale) {
   const nf = (u: string, c: number, d: number) => ({ Type: 'NumberFormat', U: PDFString.of(u), C: c, D: d });
   // Lengths show whole millimetres in mm and cm, centimetres in m, metres in km.
-  const d = 100;
+  const d = DECIMALS[s.unit] ?? 100;
   const x = s.feetInches ? [nf('ft', s.unitsPerPoint, 1), nf('in', 12, 16)] : [nf(s.unit, s.unitsPerPoint, d)];
   return doc.context.obj({
     Type: 'Measure',
