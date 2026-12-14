@@ -7,7 +7,8 @@ import { desktop } from '../../desktop/host';
 import { FolderDrive, isLocalFolderId } from '../drive/folder';
 import { newProjectKey, parseProjectKey, projectKey, rememberProjectKey, SealedDrive } from '../crypto/sealedDrive';
 import { isSharePointId, rememberSharePointLibrary, SharePointDrive, type SharePointLibrary } from '../drive/sharepoint';
-import { DropboxDrive, dropboxUser, isDropboxId, parseDropboxLink, signInWithDropbox } from '../drive/dropbox';
+import type { DropboxDrive } from '../drive/dropboxDrive';
+import { dropboxUser, isDropboxId, parseDropboxLink, signInWithDropbox } from '../drive/dropbox';
 import type { Person } from './model';
 
 /**
@@ -54,8 +55,15 @@ export async function openLocalProject(me: string): Promise<Project | null> {
 
 const opts: ProjectOptions = { authorize: async () => void (await signInWithMicrosoft()) };
 
-let sharedDropbox: DropboxDrive | null = null;
-const dropbox = (): DropboxDrive => (sharedDropbox ??= new DropboxDrive());
+/** The Dropbox drive, whose code loads with the first Dropbox Project. */
+let sharedDropbox: Promise<DropboxDrive> | null = null;
+const dropbox = (): Promise<DropboxDrive> => (sharedDropbox ??= import('../drive/dropboxDrive').then(
+    (m) => new m.DropboxDrive(),
+    (err: unknown) => {
+      sharedDropbox = null;
+      throw err;
+    },
+  ));
 const dropboxOpts: ProjectOptions = { authorize: async () => void (await signInWithDropbox()) };
 
 const open = new Map<string, { project: Project; off: () => void }>();
@@ -173,7 +181,7 @@ export async function createSharePointProject(name: string, me: string, library:
 export async function createDropboxProject(name: string, me: string, encrypt = false): Promise<Project> {
   await dropboxOpts.authorize();
   const key = encrypt ? newProjectKey() : null;
-  const project = await Project.create(driveFor(key, dropbox()), name, person(me, 'dropbox'), dropboxOpts);
+  const project = await Project.create(driveFor(key, await dropbox()), name, person(me, 'dropbox'), dropboxOpts);
   if (key) rememberProjectKey(project.id, key);
   track(project);
   setProjectView(project.id);
@@ -192,7 +200,7 @@ export async function openProject(idOrLink: string, me: string, interactive: boo
   // A Dropbox folder link: the Project ID is its shared folder's, which Dropbox tells a member.
   if (id.startsWith(DROPBOX_LINK)) {
     if (interactive) await dropboxOpts.authorize();
-    id = await dropbox().idFromLink(id.slice(DROPBOX_LINK.length));
+    id = await (await dropbox()).idFromLink(id.slice(DROPBOX_LINK.length));
   }
   // An encrypted Project's key comes after # in its link.
   const key = parseProjectKey(idOrLink);
@@ -209,7 +217,7 @@ export async function openProject(idOrLink: string, me: string, interactive: boo
     return project;
   }
   if (isDropboxId(id)) {
-    const project = await Project.open(driveFor(projectKey(id), dropbox()), id, person(me, 'dropbox'), { ...dropboxOpts, interactive });
+    const project = await Project.open(driveFor(projectKey(id), await dropbox()), id, person(me, 'dropbox'), { ...dropboxOpts, interactive });
     track(project);
     if (show) setProjectView(project.id);
     return project;

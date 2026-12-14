@@ -4,7 +4,8 @@ import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, beforeEach, test } from 'node:test';
 import { DriveAuthError, DriveForbiddenError } from './DriveApi';
-import { authorizeUrl, codeChallenge, DropboxAuth, DropboxDrive, DropboxError, newVerifier, parseDropboxLink, type DropboxTokens } from './dropbox';
+import { authorizeUrl, codeChallenge, DropboxAuth, newVerifier, parseDropboxLink } from './dropbox';
+import { DropboxDrive, DropboxError, type DropboxTokens } from './dropboxDrive';
 import { CheckedOutError, Project } from '../projects/Project';
 
 // ---- A stand-in for Dropbox's API and content servers, following their request and answer shapes ----

@@ -315,7 +315,7 @@ import { hostDocumentId } from './desktop/embedHost';
 import { createLeaveGuard, settleBeforeLeaving as settleLeaving } from './leaveApp';
 import { fileLocationToken, movedFiles, tokenOf } from './desktop/tokens';
 import { SessionFolderDrive } from './studio/drive/folder';
-import { parseRelayId, parseRelayInvite, RelayDrive, rememberRelay } from './studio/drive/relay';
+import { parseRelayId, parseRelayInvite, rememberRelay } from './studio/drive/relay';
 import { confirmAssistant } from './desktop/assistantConfirm';
 import { describeToolCall } from './desktop/actionText';
 import { installAssistant } from './desktop/installAssistant';
@@ -5761,7 +5761,7 @@ export function App() {
         }
         if (ref.backend === 'relay') {
           await checkRelayReachable(ref.id);
-          enterStudio(await DriveSession.join(new RelayDrive(), ref.id, authorRef.current, { authorize: noSignIn, onRemoved, interactive, pollMs: RELAY_POLL_MS }));
+          enterStudio(await DriveSession.join(new (await import('./studio/drive/relayDrive')).RelayDrive(), ref.id, authorRef.current, { authorize: noSignIn, onRemoved, interactive, pollMs: RELAY_POLL_MS }));
           setStudioInvite(null);
           return;
         }
@@ -5878,7 +5878,7 @@ export function App() {
           if (!req.relay) throw new Error(msg('Type the relay’s address.'));
           await checkRelayReachable(req.relay);
           // Always end to end: the relay keeps only what it cannot read. The link lets people in; the access list says what each may do.
-          const session = await DriveSession.create(new RelayDrive(req.relay), req.name, authorRef.current, permissions, {
+          const session = await DriveSession.create(new (await import('./studio/drive/relayDrive')).RelayDrive(req.relay), req.name, authorRef.current, permissions, {
             authorize: noSignIn,
             onRemoved,
             linkCanEdit: true,
