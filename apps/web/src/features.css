@@ -9648,7 +9648,7 @@ tr.hidden-markup td {
   margin-bottom: 12px;
 }
 
-/* Glean Chat panel (ChatPanel.tsx) */
+/* Chat panel (ChatPanel.tsx) */
 .chat-panel {
   display: flex;
   flex-direction: column;

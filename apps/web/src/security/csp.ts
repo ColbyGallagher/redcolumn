@@ -19,12 +19,31 @@ export interface CspOptions {
   timestampServers?: readonly string[];
   /** Relays for Live Sessions on another origin (VITE_RELAY_URLS): https, or http on this computer. */
   relays?: readonly string[];
+  /**
+   * Chat services the browser build calls itself with a key kept in the tab (src/chat/providers/):
+   * https, or http on this computer. The build passes CHAT_DEFAULT_HOSTS plus VITE_CHAT_HOSTS.
+   */
+  chatHosts?: readonly string[];
 }
+
+/**
+ * The chat services a browser build reaches by default: Claude, ChatGPT, OpenRouter, and Ollama
+ * and LM Studio on their usual ports on this computer. The desktop app calls them from its main
+ * process instead, so its policy needs none of these.
+ */
+export const CHAT_DEFAULT_HOSTS = ['https://api.anthropic.com', 'https://api.openai.com', 'https://openrouter.ai', 'http://localhost:11434', 'http://127.0.0.1:11434', 'http://localhost:1234', 'http://127.0.0.1:1234'];
 
 /** The origins of the configured relays, for `connect-src` (validated as review servers are, without ws:). */
 export function relayConnectSources(relays?: readonly string[]): string[] {
   return serverConnectSources(relays).filter((s) => s.startsWith('http'));
 }
+
+/**
+ * Whether a host name can go into a policy as itself. URL parsing lets `*`, `;`, quotes and `$`
+ * through in a host, which would widen the policy (`https://*`), add a directive, or break out of
+ * the <meta> it is written into; only letters, digits, dots and hyphens (or an IPv6 address) pass.
+ */
+const PLAIN_HOST = /^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*|\[[0-9a-f:.]+\])$/;
 
 /** The https origins of the configured time stamp servers, for `connect-src`. */
 export function timestampConnectSources(urls?: readonly string[]): string[] {
@@ -32,7 +51,7 @@ export function timestampConnectSources(urls?: readonly string[]): string[] {
   for (const raw of urls ?? []) {
     try {
       const url = new URL(raw.trim());
-      if (url.protocol === 'https:' && !url.username && !url.password) out.add(url.origin);
+      if (url.protocol === 'https:' && !url.username && !url.password && PLAIN_HOST.test(url.hostname)) out.add(url.origin);
     } catch {
       // Not an address: left out.
     }
@@ -60,7 +79,7 @@ export function serverConnectSources(servers?: readonly string[]): string[] {
     } catch {
       continue;
     }
-    if (parsed.username !== '' || parsed.password !== '') continue;
+    if (parsed.username !== '' || parsed.password !== '' || !PLAIN_HOST.test(parsed.hostname)) continue;
     if (parsed.protocol === 'https:') {
       // Allowed for any host.
     } else if (parsed.protocol === 'http:' && LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase())) {
@@ -105,7 +124,7 @@ function join(directives: [string, string[]][]): string {
 }
 
 /** The policy for the app itself (index.html). */
-export function appCsp({ microsoft, dropbox = false, servers, timestampServers, relays }: CspOptions): string {
+export function appCsp({ microsoft, dropbox = false, servers, timestampServers, relays, chatHosts }: CspOptions): string {
   const serverSources = serverConnectSources(servers);
   return join([
     ['default-src', ["'self'"]],
@@ -113,7 +132,7 @@ export function appCsp({ microsoft, dropbox = false, servers, timestampServers, 
     ['script-src', ["'self'", "'wasm-unsafe-eval'"]],
     // Tesseract starts its worker from a blob: URL it makes itself.
     ['worker-src', ["'self'", 'blob:']],
-    ['connect-src', ["'self'", ...LIBRARY_CONNECT, ...(microsoft ? MICROSOFT_CONNECT : []), ...(dropbox ? DROPBOX_CONNECT : []), ...serverSources, ...timestampConnectSources(timestampServers), ...relayConnectSources(relays)]],
+    ['connect-src', ["'self'", ...LIBRARY_CONNECT, ...(microsoft ? MICROSOFT_CONNECT : []), ...(dropbox ? DROPBOX_CONNECT : []), ...serverSources, ...timestampConnectSources(timestampServers), ...relayConnectSources(relays), ...relayConnectSources(chatHosts)]],
     ['frame-src', ["'none'"]],
     ['img-src', ["'self'", 'blob:', 'data:']],
     ['style-src', ["'self'"]],

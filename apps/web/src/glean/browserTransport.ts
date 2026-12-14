@@ -1,4 +1,4 @@
-import { GLEAN_API, gleanUploads } from '../../../desktop/src/gleanOrigin';
+import { GLEAN_API, gleanUploads } from '../../../desktop/src/glean/origin';
 import type { GleanPath, GleanTransport } from './glean';
 
 /**

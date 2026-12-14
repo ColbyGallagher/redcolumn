@@ -152,6 +152,9 @@ export const DEFAULT_LIMITS: StoreLimits = {
   maxFilesPerFolder: 20_000,
 };
 
+/** The most a file's properties may hold, as JSON. */
+export const MAX_PROPS_BYTES = 8 * 1024;
+
 /** A folder as one caller reaches it: through its write or read token. */
 export interface Access {
   folder: FolderRecord;
@@ -185,9 +188,14 @@ export class RelayStore {
     this.total += bytes;
   }
 
-  private serial<T>(folderId: string, job: () => Promise<T>): Promise<T> {
-    const run = (this.queues.get(folderId) ?? Promise.resolve()).then(job, job);
-    this.queues.set(folderId, run.catch(() => {}));
+  /** Runs after the folder's earlier changes; refused if one of them ended the session (a write then would bring it back on disk). */
+  private serial<T>(folder: FolderRecord, job: () => Promise<T>): Promise<T> {
+    const live = () => {
+      if (this.folders.get(folder.id) !== folder) throw new RelayError(404, 'No such session on this relay.');
+      return job();
+    };
+    const run = (this.queues.get(folder.id) ?? Promise.resolve()).then(live, live);
+    this.queues.set(folder.id, run.catch(() => {}));
     return run;
   }
 
@@ -236,7 +244,7 @@ export class RelayStore {
 
   async createFile(cap: string, keyHash: string | null, name: string, mimeType: string, properties: Record<string, string>, bytes: Uint8Array): Promise<FileRecord> {
     const folder = this.writable(cap, keyHash);
-    return this.serial(folder.id, async () => {
+    return this.serial(folder, async () => {
       if (folder.files.length >= this.limits.maxFilesPerFolder) throw new RelayError(507, 'This session holds as many files as the relay allows.');
       this.room(bytes.byteLength);
       const f: FileRecord = { id: newToken(), name: name.slice(0, 255), mimeType, version: 1, size: bytes.byteLength, createdTime: new Date().toISOString(), properties, owner: keyHash! };
@@ -258,7 +266,7 @@ export class RelayStore {
 
   async replace(cap: string, keyHash: string | null, fileId: string, bytes: Uint8Array): Promise<FileRecord> {
     const folder = this.writable(cap, keyHash);
-    return this.serial(folder.id, async () => {
+    return this.serial(folder, async () => {
       const f = this.file(folder, fileId);
       this.mayChange(folder, f, keyHash!);
       this.room(Math.max(0, bytes.byteLength - f.size));
@@ -273,10 +281,13 @@ export class RelayStore {
 
   async setProperties(cap: string, keyHash: string | null, fileId: string, properties: Record<string, string>): Promise<FileRecord> {
     const folder = this.writable(cap, keyHash);
-    return this.serial(folder.id, async () => {
+    return this.serial(folder, async () => {
       const f = this.file(folder, fileId);
       this.mayChange(folder, f, keyHash!);
-      f.properties = { ...f.properties, ...properties };
+      const merged = { ...f.properties, ...properties };
+      // Each change is small, but they add up: the whole set has the same limit.
+      if (JSON.stringify(merged).length > MAX_PROPS_BYTES) throw new RelayError(400, 'Too many properties.');
+      f.properties = merged;
       f.version++;
       await this.backing.saveFolder(folder);
       return f;
@@ -285,7 +296,7 @@ export class RelayStore {
 
   async deleteFile(cap: string, keyHash: string | null, fileId: string): Promise<void> {
     const folder = this.writable(cap, keyHash);
-    await this.serial(folder.id, async () => {
+    await this.serial(folder, async () => {
       const f = this.file(folder, fileId);
       this.mayChange(folder, f, keyHash!);
       folder.files = folder.files.filter((x) => x !== f);
@@ -299,7 +310,7 @@ export class RelayStore {
   async deleteFolder(cap: string, keyHash: string | null): Promise<FolderRecord> {
     const { folder } = this.open(cap);
     if (!keyHash || folder.owner !== keyHash) throw new RelayError(403, 'Only the host can end the session.');
-    return this.serial(folder.id, async () => {
+    return this.serial(folder, async () => {
       this.byCap.delete(folder.writeCap);
       this.byCap.delete(folder.readCap);
       this.folders.delete(folder.id);

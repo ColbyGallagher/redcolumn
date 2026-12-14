@@ -1,10 +1,8 @@
 import { msg } from '@nb/i18n';
 import { useState } from 'react';
-import type { GleanSignIn } from '../../chat/session';
-import type { GleanAccount } from '../../desktop/host';
+import type { ChatConnector } from '../../chat/connector';
+import type { ChatAccount } from '../../desktop/host';
 import { SparkIcon } from './ChatPane';
-
-export const INSTANCE_KEY = 'redcolumn.chat.gleanInstance';
 
 export function remembered(key: string): string {
   try {
@@ -22,28 +20,54 @@ export function remember(key: string, value: string) {
   }
 }
 
-/** Signing in to Glean: through the browser (desktop), or with a token kept out of the way until asked for. */
-export function SignInForm({ signIn, error, onError, onSignedIn }: { signIn: GleanSignIn; error: string | null; onError: (text: string | null) => void; onSignedIn: (a: GleanAccount) => void }) {
-  const [instance, setInstance] = useState(() => remembered(INSTANCE_KEY));
-  const [token, setToken] = useState('');
-  const [busy, setBusy] = useState<'browser' | 'token' | null>(null);
-  // In a browser a token is the only way in, so its field shows from the start.
-  const [useToken, setUseToken] = useState(!signIn.canBrowse);
-  const go = async (how: 'browser' | 'token') => {
-    setBusy(how);
+const fieldKey = (provider: string, field: string) => `redcolumn.chat.${provider}.${field}`;
+
+/**
+ * Signing in to a chat service: which service, then its form (an API key, an address, a token,
+ * or a button that signs in through the service in the system browser). Keys and tokens are never
+ * remembered by the page; addresses and model names are, for next time.
+ */
+export function SignInForm({
+  connectors,
+  connector,
+  onPick,
+  error,
+  onError,
+  onSignedIn,
+}: {
+  connectors: readonly ChatConnector[];
+  connector: ChatConnector;
+  onPick: (connector: ChatConnector) => void;
+  error: string | null;
+  onError: (text: string | null) => void;
+  onSignedIn: (a: ChatAccount) => void;
+}) {
+  const methods = connector.methods();
+  const [methodId, setMethodId] = useState(methods[0]?.id ?? '');
+  const method = methods.find((m) => m.id === methodId) ?? methods[0]!;
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  // What a field shows: what was typed now, or what was remembered from last time.
+  const value = (id: string, rememberIt?: boolean) => values[`${connector.id}.${id}`] ?? (rememberIt ? remembered(fieldKey(connector.id, id)) : '');
+  const set = (id: string, text: string) => setValues((v) => ({ ...v, [`${connector.id}.${id}`]: text }));
+  const filled = Object.fromEntries(method.fields.map((f) => [f.id, value(f.id, f.remember)]));
+  const ready = !busy && method.fields.every((f) => f.optional || filled[f.id]!.trim());
+  const go = async () => {
+    setBusy(true);
     onError(null);
     try {
-      const account = how === 'browser' ? await signIn.signIn(instance) : await signIn.useToken(instance, token);
-      remember(INSTANCE_KEY, instance.trim());
-      setToken('');
+      const account = await connector.signIn(method.id, filled);
+      for (const f of method.fields) if (f.remember && !f.secret) remember(fieldKey(connector.id, f.id), filled[f.id]!.trim());
+      // The key or token is gone from the form once it is handed over.
+      setValues((v) => Object.fromEntries(Object.entries(v).filter(([k]) => !method.fields.some((f) => f.secret && k === `${connector.id}.${f.id}`))));
       onSignedIn(account);
     } catch (err) {
       onError(err instanceof Error && err.message ? err.message : msg('Sign-in did not finish.'));
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   };
-  const ready = !!instance.trim() && !busy;
+  const other = methods.find((m) => m.id !== method.id && m.switchLabel);
   return (
     <div className="chat-panel chat-signin">
       <div className="chat-signin-card">
@@ -56,46 +80,61 @@ export function SignInForm({ signIn, error, onError, onSignedIn }: { signIn: Gle
           className="chat-signin-form"
           onSubmit={(e) => {
             e.preventDefault();
-            if (ready) void go(useToken ? 'token' : 'browser');
+            if (ready) void go();
           }}
         >
-          <label className="chat-field">
-            <span>{msg('Glean instance')}</span>
-            <input type="text" value={instance} placeholder={msg('acme, or acme-be.glean.com')} onChange={(e) => setInstance(e.target.value)} disabled={!!busy} spellCheck={false} autoComplete="off" />
-          </label>
-          {useToken && (
+          {connectors.length > 1 && (
             <label className="chat-field">
-              <span>{msg('Glean API token')}</span>
-              <input type="password" value={token} autoComplete="off" onChange={(e) => setToken(e.target.value)} disabled={!!busy} spellCheck={false} />
+              <span>{msg('Service')}</span>
+              <select
+                value={connector.id}
+                disabled={busy}
+                onChange={(e) => {
+                  const next = connectors.find((c) => c.id === e.target.value);
+                  if (next) {
+                    setMethodId(next.methods()[0]?.id ?? '');
+                    onPick(next);
+                  }
+                }}
+              >
+                {connectors.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
             </label>
           )}
+          {method.fields.map((f) => (
+            <label key={`${connector.id}.${f.id}`} className="chat-field">
+              <span>{f.label}</span>
+              <input
+                type={f.secret ? 'password' : 'text'}
+                value={value(f.id, f.remember)}
+                placeholder={f.placeholder ?? ''}
+                onChange={(e) => set(f.id, e.target.value)}
+                disabled={busy}
+                spellCheck={false}
+                autoComplete="off"
+              />
+            </label>
+          ))}
           {error && (
             <p className="chat-signin-error" role="alert">
               {error}
             </p>
           )}
-          {useToken ? (
-            <button type="submit" className="chat-cta" disabled={!ready || !token.trim()}>
-              {busy === 'token' ? <span className="chat-cta-spinner" aria-hidden="true" /> : null}
-              {msg('Sign in with token')}
-            </button>
-          ) : (
-            <button type="submit" className="chat-cta" disabled={!ready}>
-              {busy === 'browser' ? <span className="chat-cta-spinner" aria-hidden="true" /> : null}
-              {busy === 'browser' ? msg('Finish signing in in your browser…') : msg('Sign in with Glean')}
-            </button>
-          )}
+          <button type="submit" className="chat-cta" disabled={!ready}>
+            {busy ? <span className="chat-cta-spinner" aria-hidden="true" /> : null}
+            {busy && method.busy ? method.busy : method.submit}
+          </button>
         </form>
-        {signIn.canBrowse && (
-          <button type="button" className="chat-signin-switch" onClick={() => setUseToken((v) => !v)} disabled={!!busy}>
-            {useToken ? msg('Sign in with Glean instead') : msg('Use a token instead')}
+        {other && (
+          <button type="button" className="chat-signin-switch" onClick={() => setMethodId(other.id)} disabled={busy}>
+            {other.switchLabel}
           </button>
         )}
-        <p className="chat-signin-foot">
-          {signIn.canBrowse
-            ? msg('The sign-in is kept encrypted on this computer. Glean only sees what you ask and what its tools read from the open drawings.')
-            : msg('In a browser the token is kept only until this tab closes. Glean answers only its own websites, so this works through the desktop app or a proxy.')}
-        </p>
+        <p className="chat-signin-foot">{connector.note()}</p>
       </div>
     </div>
   );

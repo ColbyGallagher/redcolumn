@@ -1,10 +1,11 @@
-import type { GleanPath } from '../../../desktop/src/gleanOrigin';
-import { ChatAuthError, ChatBusyError, type ChatEvents, type ChatImage, type ChatModel, type ChatProvider, type ChatReply, type ChatSource, type ChatTurn } from './provider';
+import type { GleanPath } from '../../../desktop/src/glean/origin';
+import { safeHref } from '../chat/markdown';
+import { ChatAuthError, ChatBusyError, type ChatEvents, type ChatImage, type ChatModel, type ChatProvider, type ChatReply, type ChatSource, type ChatTurn } from '../chat/provider';
 
 /**
  * Glean's Chat API (POST /rest/api/v1/chat) and agent list (POST /api/agents/search, or the older
  * POST /rest/api/v1/agents/search), as Glean's client and platform OpenAPI specs describe them.
- * Glean has no field for tools a client provides, so the Chat panel's tool loop (toolLoop.ts)
+ * Glean has no field for tools a client provides, so the Chat panel's text tool loop (chat/textToolLoop.ts)
  * runs on top of this.
  */
 
@@ -102,8 +103,10 @@ export function foldResponse(reply: ChatReply, response: WireResponse, events: C
     if (type !== 'CONTENT') continue;
     for (const fragment of fragments) {
       const doc = fragment?.citation?.sourceDocument;
-      if (doc && typeof doc.url === 'string' && doc.url && !reply.sources.some((s) => s.url === doc.url)) {
-        reply.sources.push({ title: typeof doc.title === 'string' && doc.title ? doc.title : doc.url, url: doc.url });
+      // Sources open as links: web addresses only, as for links in the reply (no javascript: or file:).
+      const url = doc && typeof doc.url === 'string' ? safeHref(doc.url) : null;
+      if (url && !reply.sources.some((s) => s.url === url)) {
+        reply.sources.push({ title: typeof doc!.title === 'string' && doc!.title ? doc!.title : url, url });
       }
     }
     if (text) {
@@ -137,6 +140,8 @@ function errorOf(status: number, retryAfter: string | null, body: string): Error
 
 export class GleanProvider implements ChatProvider {
   readonly id = 'glean';
+  /** Glean's Chat API takes no tool definitions: the prompt-and-parse loop runs on top. */
+  readonly toolMode = 'text' as const;
   private transport: GleanTransport;
   private labels: GleanModelLabels;
   private maxAgents: () => number;

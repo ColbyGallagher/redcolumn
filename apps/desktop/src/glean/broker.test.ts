@@ -3,9 +3,9 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { startMockGlean } from '../../web/src/chat/mockGlean.ts';
+import { startMockGlean } from '../../../web/src/glean/mockGlean.ts';
 import { createServer } from 'node:http';
-import { GleanBroker, gleanOrigin } from './glean.ts';
+import { GleanBroker, gleanOrigin } from './broker.ts';
 
 test('gleanOrigin takes an instance name, a host or an https URL, and plain http only on this computer', () => {
   assert.equal(gleanOrigin('acme'), 'https://acme-be.glean.com');
@@ -258,5 +258,70 @@ test('a pasted token is checked on the Platform agent list, or the older one whe
       await glean.close();
       await fs.rm(dir, { recursive: true, force: true });
     }
+  }
+});
+
+/**
+ * A Glean whose refresh tokens work once (rotation): each renewal gives a new access token and a new
+ * refresh token, and only the newest access token is accepted.
+ */
+function rotatingGlean() {
+  let generation = 0;
+  let renewals = 0;
+  const fetchFake = (async (input: string | URL, init?: RequestInit) => {
+    if (String(input).endsWith('/token')) {
+      const form = new URLSearchParams(String(init?.body));
+      if (form.get('refresh_token') !== `refresh-${generation}`) return new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 });
+      generation++;
+      renewals++;
+      return new Response(JSON.stringify({ access_token: `access-${generation}`, refresh_token: `refresh-${generation}`, expires_in: 3600 }));
+    }
+    const ok = new Headers(init?.headers).get('authorization') === `Bearer access-${generation}`;
+    return new Response(ok ? 'ok' : 'expired', { status: ok ? 200 : 401 });
+  }) as typeof fetch;
+  return { fetchFake, renewals: () => renewals };
+}
+
+const expiredSignIn = (origin: string) =>
+  JSON.stringify({ origin, method: 'oauth', accessToken: 'access-0', refreshToken: 'refresh-0', expiresAt: 1, clientId: 'c', tokenEndpoint: `${origin}/token` });
+
+test('requests that find the token expired together renew it once, and all go through', async () => {
+  const glean = rotatingGlean();
+  const { b, file, dir } = await broker({ fetch: glean.fetchFake });
+  try {
+    await fs.writeFile(file, expiredSignIn('https://acme-be.glean.com'));
+    const answers = await Promise.all(['a', 'b', 'c'].map((id) => b.request(id, 'chat', { messages: [] }, () => undefined)));
+    assert.deepEqual(answers.map((a) => a.status), [200, 200, 200]);
+    assert.equal(glean.renewals(), 1);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('a renewal that finishes after Sign Out does not sign the person back in', async () => {
+  const glean = rotatingGlean();
+  let reached!: () => void;
+  const atTokenEndpoint = new Promise<void>((r) => (reached = r));
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  const slow = (async (input: string | URL, init?: RequestInit) => {
+    if (String(input).endsWith('/token')) {
+      reached();
+      await held;
+    }
+    return glean.fetchFake(input, init);
+  }) as typeof fetch;
+  const { b, file, dir } = await broker({ fetch: slow });
+  try {
+    await fs.writeFile(file, expiredSignIn('https://acme-be.glean.com'));
+    const pending = b.request('a', 'chat', { messages: [] }, () => undefined).catch(() => null);
+    await atTokenEndpoint;
+    await b.signOut();
+    release();
+    await pending;
+    assert.equal(await b.account(), null);
+    await assert.rejects(fs.stat(file));
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
   }
 });

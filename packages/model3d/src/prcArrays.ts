@@ -17,6 +17,9 @@ class LowFirstBits {
   constructor(bytes: Uint8Array) {
     this.bytes = bytes;
   }
+  remaining(): number {
+    return this.bytes.length * 8 - this.pos;
+  }
   bit(): number {
     const byte = this.bytes[this.pos >>> 3];
     if (byte === undefined) throw new Error('PRC Huffman data ends early');
@@ -34,6 +37,9 @@ class LowFirstBits {
 
 const signExtend = (v: number, bits: number) => (bits > 0 && v >= 2 ** (bits - 1) ? v - 2 ** bits : v);
 
+/** The most values a Huffman array whose codes take no bits may claim. */
+const MAX_HUFFMAN_VALUES = 1 << 24;
+
 /** Decodes a Huffman-coded array of `bitsPerValue`-bit values. */
 export function huffmanDecode(bytes: Uint8Array, bitsPerValue: number, signed: boolean): number[] {
   const r = new LowFirstBits(bytes);
@@ -48,12 +54,15 @@ export function huffmanDecode(bytes: Uint8Array, bitsPerValue: number, signed: b
     const raw = r.bits(bitsPerValue);
     const value = signed ? signExtend(raw, bitsPerValue) : raw;
     const length = r.bits(maxCodeLength);
-    const code = r.bits(length);
     if (length > 32) throw new Error('PRC Huffman code is too long');
+    const code = r.bits(length);
     byCode.set(length * 2 ** 32 + code, value);
     if (length > longest) longest = length;
   }
   const count = r.bits(32);
+  // Every value takes a code of at least one bit, except a lone leaf's code, which may take none.
+  const onlyLength = leafCount === 1 ? Math.floor([...byCode.keys()][0]! / 2 ** 32) : 1;
+  if (onlyLength === 0 ? count > MAX_HUFFMAN_VALUES : count * onlyLength > r.remaining()) throw new Error('PRC Huffman data has more values than bits');
   const out: number[] = [];
   for (let i = 0; i < count; i++) {
     let code = 0;
@@ -95,7 +104,7 @@ export function readValueArray(r: PrcBitReader, bitsPerValue: number, opts: { sh
   }
   const words = r.uint();
   if (words === 0) return [];
-  if (words * 32 > 1e9) throw new Error('PRC Huffman data is too large');
+  if (words * 32 > r.remaining()) throw new Error('PRC Huffman data runs past the end');
   const bytes = new Uint8Array(words * 4);
   for (let i = 0; i < bytes.length; i++) bytes[i] = r.char();
   const lastBits = r.uint();

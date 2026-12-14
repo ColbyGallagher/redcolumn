@@ -66,10 +66,11 @@ export function isBlockedAddress(address: string, allowPrivate = false): boolean
   const family = net.isIP(ip);
   if (family === 4) return check(ip, 'ipv4');
   if (family !== 6) return true;
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
+  // An IPv4 address inside IPv6: mapped (::ffff:), IPv4-compatible (::) or NAT64's (64:ff9b::), which reach that address.
+  const mapped = /^(?:::ffff:|::|64:ff9b::)(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
   if (mapped) return check(mapped[1]!, 'ipv4');
-  // URL writes a mapped address in hex (::ffff:7f00:1); turn it back into dotted form.
-  const hex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(ip);
+  // URL writes these in hex (::ffff:7f00:1); turn it back into dotted form.
+  const hex = /^(?:::ffff:|::|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(ip);
   if (hex) {
     const [a, b] = [parseInt(hex[1]!, 16), parseInt(hex[2]!, 16)];
     return check(`${a >> 8}.${a & 255}.${b >> 8}.${b & 255}`, 'ipv4');

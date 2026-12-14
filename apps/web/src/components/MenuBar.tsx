@@ -44,7 +44,7 @@ export const leftTitles = (): Record<LeftTab, string> => ({
   stitching: msg('Stitching'),
   geospatial: msg('Geospatial'),
   ai: msg('Compare'),
-  chat: msg('Glean Chat'),
+  chat: msg('Chat'),
   search: msg('Search'),
   forms: msg('Forms'),
   sets: msg('Sets'),

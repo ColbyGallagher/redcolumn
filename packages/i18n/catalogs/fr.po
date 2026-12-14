@@ -385,6 +385,10 @@ msgstr "Modification du champ"
 msgid "Changing the tab order"
 msgstr "Modification de l’ordre de tabulation"
 
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/components/StatusBar.tsx apps/web/src/components/chat/ChatPane.tsx
+msgid "Chat"
+msgstr "Discussion"
+
 #: apps/web/src/App.tsx apps/web/src/components/ReviewFindings.tsx apps/web/src/components/SheetScaleReview.tsx
 msgid "Check"
 msgstr "Vérifier"
@@ -988,10 +992,6 @@ msgstr "D’après les cartouches : {parts}. Annuler le rétablit."
 #: apps/web/src/App.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/MenuBar.tsx
 msgid "Geospatial"
 msgstr "Géospatial"
-
-#: apps/web/src/App.tsx apps/web/src/components/MenuBar.tsx
-msgid "Glean Chat"
-msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Go back to the version of {date}? Markups stay on their page numbers; the current version is kept as a revision."
@@ -3283,20 +3283,84 @@ msgstr "Pieds d’arpentage américains : 1 unité de dessin = 1 US survey ft"
 msgid "Yards: 1 drawing unit is 1 yd"
 msgstr "Yards : 1 unité de dessin = 1 yd"
 
-#: apps/web/src/chat/session.ts
-msgid "Glean could not be reached from the browser."
+#: apps/web/src/chat/providers/claude/connector.ts apps/web/src/chat/providers/openai/connector.ts
+msgid "API address (optional)"
 msgstr ""
 
-#: apps/web/src/chat/session.ts
-msgid "Glean did not accept that token."
+#: apps/web/src/chat/providers/claude/connector.ts
+msgid "Anthropic API key"
 msgstr ""
 
-#: apps/web/src/chat/session.ts
-msgid "Sign-in through Glean needs the desktop app."
+#: apps/web/src/chat/providers/claude/connector.ts
+msgid "Claude models"
 msgstr ""
 
-#: apps/web/src/chat/session.ts
-msgid "That is not a Glean instance name or address."
+#: apps/web/src/chat/providers/claude/connector.ts
+msgid "More models"
+msgstr ""
+
+#: apps/web/src/chat/providers/compatible/connector.ts
+msgid "API key (optional)"
+msgstr ""
+
+#: apps/web/src/chat/providers/compatible/connector.ts apps/web/src/components/ChatPanel.tsx
+msgid "Model"
+msgstr ""
+
+#: apps/web/src/chat/providers/compatible/connector.ts
+msgid "Models on this server"
+msgstr ""
+
+#: apps/web/src/chat/providers/compatible/connector.ts
+msgid "OpenAI-compatible server"
+msgstr ""
+
+#: apps/web/src/chat/providers/compatible/connector.ts apps/web/src/connect/ServersPrefs.tsx
+msgid "Server address"
+msgstr ""
+
+#: apps/web/src/chat/providers/keyConnector.ts apps/web/src/components/CertServicesPrefs.tsx apps/web/src/components/Ribbon.tsx apps/web/src/connect/ServersPrefs.tsx
+msgid "Connect"
+msgstr "Connecter"
+
+#: apps/web/src/chat/providers/keyConnector.ts
+msgid "In a browser the key is kept only in this tab’s memory, until it closes or reloads. Use the desktop app to keep it."
+msgstr ""
+
+#: apps/web/src/chat/providers/keyConnector.ts
+msgid "Paste your API key."
+msgstr ""
+
+#: apps/web/src/chat/providers/keyConnector.ts
+msgid "That is not an https address, or an http address on this computer."
+msgstr ""
+
+#: apps/web/src/chat/providers/keyConnector.ts
+msgid "That key is not valid."
+msgstr ""
+
+#: apps/web/src/chat/providers/keyConnector.ts
+msgid "The key is kept encrypted on this computer and is sent only to the address above. The service sees what you ask and what its tools read from the open drawings."
+msgstr ""
+
+#: apps/web/src/chat/providers/keyConnector.ts
+msgid "Type the server’s address."
+msgstr ""
+
+#: apps/web/src/chat/providers/keyConnector.ts
+msgid "{name} could not be reached at that address."
+msgstr ""
+
+#: apps/web/src/chat/providers/keyConnector.ts
+msgid "{name} did not accept that key."
+msgstr ""
+
+#: apps/web/src/chat/providers/openai/connector.ts
+msgid "OpenAI API key"
+msgstr ""
+
+#: apps/web/src/chat/providers/openai/connector.ts
+msgid "OpenAI models"
 msgstr ""
 
 #: apps/web/src/columns/formula.ts
@@ -3562,10 +3626,6 @@ msgstr "Parcourir la bibliothèque…"
 #: apps/web/src/commands/appCommands.ts
 msgid "Bulk Redact…"
 msgstr "Caviarder en lot…"
-
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/components/StatusBar.tsx apps/web/src/components/chat/ChatPane.tsx
-msgid "Chat"
-msgstr "Discussion"
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Check Spelling…"
@@ -4620,7 +4680,7 @@ msgstr "Ajuste l’image sélectionnée. Annuler la rétablit."
 msgid "Applies to the {count} selected pictures; the first is shown."
 msgstr "S’applique aux {count} images sélectionnées ; la première est affichée."
 
-#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/PunchReportDialog.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/PunchReportDialog.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/desktop/mainStrings.ts apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
 msgid "Cancel"
 msgstr "Annuler"
 
@@ -6482,10 +6542,6 @@ msgstr "● Prendre une photo"
 msgid "Configuration script"
 msgstr ""
 
-#: apps/web/src/components/CertServicesPrefs.tsx apps/web/src/components/Ribbon.tsx apps/web/src/connect/ServersPrefs.tsx
-msgid "Connect"
-msgstr "Connecter"
-
 #: apps/web/src/components/CertServicesPrefs.tsx
 msgid "Directly, without a proxy"
 msgstr ""
@@ -6551,27 +6607,11 @@ msgid "New colour for {c}"
 msgstr "Nouvelle couleur pour {c}"
 
 #: apps/web/src/components/ChatPanel.tsx
-msgid "Answers quickly; may be less thorough."
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
 msgid "Ask about the drawings, or tell me what to mark up"
 msgstr ""
 
-#: apps/web/src/components/ChatPanel.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
-msgid "Auto"
-msgstr "Auto"
-
 #: apps/web/src/components/ChatPanel.tsx
 msgid "Choose a model"
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
-msgid "Company and web (older)"
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
-msgid "Company knowledge (older)"
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
@@ -6583,51 +6623,11 @@ msgid "Count the doors on this page"
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
-msgid "Fast"
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
 msgid "Follow Edits"
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
 msgid "Following: the view goes to each change the assistant makes. Click to stay put."
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
-msgid "Glean asked for a tool in a form redcolumn could not read, twice, so nothing ran: {detail}"
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
-msgid "Glean asked to sign in again."
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
-msgid "Glean assistant"
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
-msgid "Glean could not answer."
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
-msgid "Glean is busy. Try again in a moment."
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
-msgid "Glean is busy. Try again in {seconds} s."
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
-msgid "Glean picks fast or thorough for each question."
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
-msgid "Glean’s older assistant, with company and web knowledge."
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
-msgid "Glean’s older assistant, with your company’s knowledge."
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
@@ -6640,14 +6640,6 @@ msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
 msgid "Markups {parts}"
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
-msgid "Model"
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
-msgid "Model only (older)"
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
@@ -6679,7 +6671,7 @@ msgid "Sources"
 msgstr "Sources"
 
 #: apps/web/src/components/ChatPanel.tsx
-msgid "Stopped after {count} rounds of tools. Send another message to let Glean continue."
+msgid "Stopped after {count} rounds of tools. Send another message to let {name} continue."
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
@@ -6690,16 +6682,8 @@ msgstr ""
 msgid "The assistant asks"
 msgstr ""
 
-#: apps/web/src/components/ChatPanel.tsx
-msgid "The language model alone, without company search."
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
+#: apps/web/src/components/ChatPanel.tsx apps/web/src/glean/connector.ts
 msgid "Thinking"
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
-msgid "Thinks longer for better answers."
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
@@ -6727,10 +6711,6 @@ msgid "What am I looking at?"
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
-msgid "Your agents"
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
 msgid "{count, plural, one {# markup kept your later edits} other {# markups kept your later edits}}"
 msgstr ""
 
@@ -6748,6 +6728,26 @@ msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
 msgid "{count} deleted"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "{name} asked for a tool in a form redcolumn could not read, twice, so nothing ran: {detail}"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "{name} asked to sign in again."
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "{name} could not answer."
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "{name} is busy. Try again in a moment."
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "{name} is busy. Try again in {seconds} s."
 msgstr ""
 
 #: apps/web/src/components/CloseOutDialog.tsx
@@ -6913,6 +6913,10 @@ msgstr "{count} colonne(s) de liste de réserves et statuts ajoutés. Enregistre
 #: apps/web/src/components/ColumnsDialog.tsx
 msgid "Another column has this name"
 msgstr "Une autre colonne porte ce nom"
+
+#: apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx apps/web/src/glean/connector.ts
+msgid "Auto"
+msgstr "Auto"
 
 #: apps/web/src/components/ColumnsDialog.tsx
 msgid "Average"
@@ -8498,7 +8502,8 @@ msgstr "Envoyé à la carte pour cette signature uniquement ; jamais enregistr�
 msgid "Show the signature"
 msgstr "Afficher la signature"
 
-#: apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/Ribbon.tsx
+#. a button that signs the document
+#: apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/Ribbon.tsx apps/web/src/desktop/mainStrings.ts
 msgid "Sign"
 msgstr "Signer"
 
@@ -22524,31 +22529,7 @@ msgid "Ask about the open drawings, measure, mark up and work out quantities. Ev
 msgstr ""
 
 #: apps/web/src/components/chat/SignIn.tsx
-msgid "Finish signing in in your browser…"
-msgstr ""
-
-#: apps/web/src/components/chat/SignIn.tsx
-msgid "Glean API token"
-msgstr ""
-
-#: apps/web/src/components/chat/SignIn.tsx
-msgid "Glean instance"
-msgstr ""
-
-#: apps/web/src/components/chat/SignIn.tsx
-msgid "In a browser the token is kept only until this tab closes. Glean answers only its own websites, so this works through the desktop app or a proxy."
-msgstr ""
-
-#: apps/web/src/components/chat/SignIn.tsx
-msgid "Sign in with Glean"
-msgstr ""
-
-#: apps/web/src/components/chat/SignIn.tsx
-msgid "Sign in with Glean instead"
-msgstr ""
-
-#: apps/web/src/components/chat/SignIn.tsx
-msgid "Sign in with token"
+msgid "Service"
 msgstr ""
 
 #: apps/web/src/components/chat/SignIn.tsx apps/web/src/desktop/mainStrings.ts
@@ -22556,19 +22537,7 @@ msgid "Sign-in did not finish."
 msgstr "La connexion n’a pas abouti."
 
 #: apps/web/src/components/chat/SignIn.tsx
-msgid "The sign-in is kept encrypted on this computer. Glean only sees what you ask and what its tools read from the open drawings."
-msgstr ""
-
-#: apps/web/src/components/chat/SignIn.tsx
-msgid "Use a token instead"
-msgstr ""
-
-#: apps/web/src/components/chat/SignIn.tsx
 msgid "Your drawing assistant"
-msgstr ""
-
-#: apps/web/src/components/chat/SignIn.tsx
-msgid "acme, or acme-be.glean.com"
 msgstr ""
 
 #: apps/web/src/components/sessions/AccessEditor.tsx
@@ -24156,10 +24125,6 @@ msgid "Review server connections are turned off on this computer."
 msgstr ""
 
 #: apps/web/src/connect/ServersPrefs.tsx
-msgid "Server address"
-msgstr ""
-
-#: apps/web/src/connect/ServersPrefs.tsx
 msgid "Signed out"
 msgstr ""
 
@@ -24364,6 +24329,10 @@ msgid "Add Files from Folder"
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
+msgid "Choose Sign only if you have just asked redcolumn to sign a document."
+msgstr "Choisissez Signer uniquement si vous venez de demander à redcolumn de signer un document."
+
+#: apps/web/src/desktop/mainStrings.ts
 msgid "Choose a shared folder for the Live Session"
 msgstr "Choisir un dossier partagé pour la session en direct"
 
@@ -24455,6 +24424,10 @@ msgstr ""
 #: apps/web/src/desktop/mainStrings.ts
 msgid "Save the filled-in register"
 msgstr "Enregistrer le registre rempli"
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Sign with your Digital ID from the Windows certificate store?"
+msgstr "Signer avec votre identifiant numérique du magasin de certificats Windows ?"
 
 #: apps/web/src/desktop/mainStrings.ts
 msgid "Sign-in complete."
@@ -24886,6 +24859,106 @@ msgstr ""
 
 #: apps/web/src/documents/zip.ts
 msgid "That file is not a zip archive."
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Answers quickly; may be less thorough."
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Company and web (older)"
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Company knowledge (older)"
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Fast"
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Finish signing in in your browser…"
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Glean API token"
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Glean assistant"
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Glean could not be reached from the browser."
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Glean did not accept that token."
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Glean instance"
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Glean picks fast or thorough for each question."
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Glean’s older assistant, with company and web knowledge."
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Glean’s older assistant, with your company’s knowledge."
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "In a browser the token is kept only until this tab closes. Glean answers only its own websites, so this works through the desktop app or a proxy."
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Model only (older)"
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Sign in with Glean"
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Sign in with Glean instead"
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Sign in with token"
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "That is not a Glean instance name or address."
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "The language model alone, without company search."
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "The sign-in is kept encrypted on this computer. Glean only sees what you ask and what its tools read from the open drawings."
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Thinks longer for better answers."
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Use a token instead"
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "Your agents"
+msgstr ""
+
+#: apps/web/src/glean/connector.ts
+msgid "acme, or acme-be.glean.com"
 msgstr ""
 
 #: apps/web/src/help/toolPreviews.ts

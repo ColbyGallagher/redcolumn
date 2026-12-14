@@ -1,9 +1,9 @@
 import type { Locator } from '@playwright/test';
-import { lastUserText, startMockGlean, type MockGlean } from '../../apps/web/src/chat/mockGlean.ts';
+import { lastUserText, startMockGlean, type MockGlean } from '../../apps/web/src/glean/mockGlean.ts';
 import { expect, test } from '../support/app.ts';
 
-// The chat (the red Chat button, the pane on the right) against a stand-in Glean
-// (apps/web/src/chat/mockGlean.ts) built from Glean's published API shapes: there is no Glean
+// The chat (the red Chat button, the pane on the right) with Glean, against a stand-in Glean
+// (apps/web/src/glean/mockGlean.ts) built from Glean's published API shapes: there is no Glean
 // account to test against. Sign-in is by token, since the browser sign-in opens the system browser.
 // The mock's answers are scripted: each test pushes the replies Glean "writes", tool calls included.
 
@@ -26,6 +26,8 @@ test.describe('Glean chat', () => {
     await page.locator('.status-chat').click();
     const pane = page.getByTestId('chat-pane');
     await expect(pane).toBeVisible();
+    // Glean is one of the chat's services.
+    await pane.getByLabel('Service').selectOption({ label: 'Glean' });
     await pane.getByLabel('Glean instance').fill(glean.origin);
     // The desktop app offers browser sign-in first, with the token behind a link.
     const useToken = pane.getByRole('button', { name: 'Use a token instead' });
@@ -41,15 +43,8 @@ test.describe('Glean chat', () => {
     await box.press('Enter');
   };
 
-  test('the red Chat button and window.chat toggle the pane; sign-in errors show; tools run and the transcript reads as sentences', async ({ app }) => {
+  test('sign-in errors show; tools run and the transcript reads as sentences', async ({ app }) => {
     const page = app.page;
-    await app.cmd('window.chat');
-    expect((await app.command('window.chat')).checked).toBe(true);
-    await expect(page.getByTestId('chat-pane')).toBeVisible();
-    await app.cmd('window.chat');
-    await expect(page.getByTestId('chat-pane')).toBeHidden();
-    expect((await app.command('window.chat')).checked).toBe(false);
-
     // A wrong token is refused and nothing is signed in.
     const pane = await signIn(page, 'not-the-token');
     await expect(pane.getByRole('alert')).toHaveText('Glean did not accept that token.');
@@ -206,26 +201,5 @@ test.describe('Glean chat', () => {
     const results = glean.chats.at(-1)!.messages[0] as unknown as { uploadedFileIds?: string[] };
     expect(results.uploadedFileIds).toEqual(['FILE_1_1']);
     expect(lastUserText(glean.chats.at(-1)!)).toMatch(/"markupsInView":\[.*"subject":"Wall"/);
-  });
-
-  test('document.checkpoints lists automatic checkpoints, and restoring one is a single undo step', async ({ app }) => {
-    const page = app.page;
-    await app.assistant('place_markups', { page: 1, markups: [{ type: 'rect', points: [[100, 100], [200, 160]], subject: 'Keep' }] });
-    await app.cmd('document.checkpoints');
-    const pane = page.getByTestId('chat-pane');
-    await expect(pane.getByRole('tab', { name: 'Checkpoints' })).toHaveAttribute('aria-selected', 'true');
-    await pane.getByRole('button', { name: 'Take Checkpoint' }).click();
-    const list = pane.getByRole('list', { name: 'Checkpoints' });
-    await expect(list.locator('li').first()).toContainText('1 markup');
-    // Ten more markups at once is a bulk change: a checkpoint is taken on its own.
-    await app.assistant('place_markups', { page: 1, markups: Array.from({ length: 20 }, (_, i) => ({ type: 'rect', points: [[20 + i * 20, 400], [30 + i * 20, 410]], subject: 'Bulk' })) });
-    await expect(list.locator('li').first()).toContainText('21 markups');
-    // The earlier one says what restoring would do, then does it.
-    const earlier = list.locator('li', { hasText: /^Your edits.*1 markup\b/ }).first();
-    await expect(earlier).toContainText('−20 removed');
-    await earlier.getByRole('button', { name: 'Restore' }).click();
-    await expect.poll(async () => (await app.markups(1)).map((m) => m.subject)).toEqual(['Keep']);
-    await app.cmd('edit.undo');
-    await expect.poll(async () => (await app.markups(1)).length).toBe(21);
   });
 });

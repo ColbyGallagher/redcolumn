@@ -1,10 +1,10 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { writeAtomic } from './atomic';
-import { listenForCode, SignInRefused } from './loopback';
-import { GLEAN_API, gleanOrigin, gleanUploads, isGleanPath, LOOPBACK, type GleanPath } from './gleanOrigin';
-import { pkcePair } from './pkce';
+import { writeAtomic } from '../atomic';
+import { listenForCode, SignInRefused } from '../loopback';
+import { GLEAN_API, gleanOrigin, gleanUploads, isGleanPath, LOOPBACK, type GleanPath } from './origin';
+import { pkcePair } from '../pkce';
 
 export { gleanOrigin, type GleanPath };
 
@@ -119,6 +119,7 @@ export class GleanBroker {
   private saved: Saved | null | undefined;
   private flow: { close: (reason?: Error) => void } | null = null;
   private requests = new Map<string, AbortController>();
+  private refreshing: Promise<Saved | null> | null = null;
 
   constructor(deps: GleanDeps) {
     this.deps = deps;
@@ -339,7 +340,19 @@ export class GleanBroker {
     }
   }
 
-  private async refresh(saved: Saved): Promise<Saved | null> {
+  /**
+   * Renews the access token. Calls that find it expired at the same time share one renewal: a
+   * refresh token is often good for one use only, so a second renewal with it would fail and sign
+   * the person out. A call holding a token another call has already replaced gets the new one.
+   */
+  private refresh(saved: Saved): Promise<Saved | null> {
+    const current = this.saved;
+    if (current && current !== saved && current.origin === saved.origin && current.accessToken !== saved.accessToken) return Promise.resolve(current);
+    this.refreshing ??= this.renew(saved).finally(() => (this.refreshing = null));
+    return this.refreshing;
+  }
+
+  private async renew(saved: Saved): Promise<Saved | null> {
     if (saved.method !== 'oauth' || !saved.refreshToken || !saved.clientId || !saved.tokenEndpoint) return null;
     try {
       const json = await readJson(
@@ -349,6 +362,8 @@ export class GleanBroker {
           body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: saved.refreshToken, client_id: saved.clientId }),
         }),
       );
+      // Signed out (or in again) while this was on its way: the answer is not kept.
+      if (this.saved !== saved) return null;
       const next = { ...saved, ...tokens(json, saved.refreshToken) };
       await this.store(next);
       return next;

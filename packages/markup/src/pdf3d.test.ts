@@ -43,6 +43,22 @@ test('3D annotations and rich media 3D assets are found, decoded, once each', as
   );
 });
 
+test('a 3D stream that decodes past the size limit is skipped, the others kept', async () => {
+  const doc = await PDFDocument.create();
+  const ctx = doc.context;
+  const page = doc.addPage([600, 400]);
+  // A PRC header and 200 000 zeros compress to a few hundred bytes.
+  const big = new Uint8Array(200_000);
+  big.set(PRC);
+  const bigStream = ctx.register(ctx.flateStream(big, { Subtype: 'PRC' }));
+  const smallStream = ctx.register(ctx.flateStream(U3D, { Subtype: 'U3D' }));
+  const annot = (name: string, stream: typeof bigStream) => ctx.register(ctx.obj({ Type: 'Annot', Subtype: '3D', Rect: [0, 0, 10, 10], T: PDFString.of(name), '3DD': stream }));
+  page.node.set(PDFName.of('Annots'), ctx.obj([annot('Big', bigStream), annot('Small', smallStream)]));
+  const bytes = await doc.save();
+  assert.deepEqual((await pdf3dContent(bytes, { maxStreamBytes: 100_000 })).map((c) => c.name), ['Small']);
+  assert.deepEqual((await pdf3dContent(bytes)).map((c) => [c.name, c.bytes.length]), [['Big', 200_000], ['Small', U3D.length]]);
+});
+
 test('a PDF without 3D content, and bytes that are not a PDF, give nothing', async () => {
   const doc = await PDFDocument.create();
   doc.addPage();

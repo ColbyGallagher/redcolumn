@@ -19,6 +19,7 @@ import { installNoMiddleClickPaste } from './middleClickPaste';
 import { startI18n } from './i18n/start';
 import { settings } from './settings/settings';
 import { App } from './App';
+import './glean/register'; // Glean in the Chat panel (src/glean/): delete this line and that folder to build without it.
 import './theme/themes.css';
 import './styles.css';
 import './features.css';

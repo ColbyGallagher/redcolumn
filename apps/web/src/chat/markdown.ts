@@ -43,8 +43,11 @@ const cells = (row: string) =>
     .split(/(?<!\\)\|/)
     .map((c) => c.trim().replace(/\\\|/g, '|'));
 
+/** Quotes and lists nested deeper than this read as plain text, so a reply cannot nest them until rendering fails. */
+const MAX_NESTING = 16;
+
 /** Parses a reply into blocks. `offset` is added to code blocks' `start` (their place in the text). */
-export function parseMarkdown(text: string, offset = 0): Block[] {
+export function parseMarkdown(text: string, offset = 0, depth = 0): Block[] {
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
   const starts: number[] = [];
   let pos = offset;
@@ -99,16 +102,16 @@ export function parseMarkdown(text: string, offset = 0): Block[] {
       i = j;
       continue;
     }
-    if (/^\s{0,3}>/.test(line)) {
+    if (/^\s{0,3}>/.test(line) && depth < MAX_NESTING) {
       flush();
       const body: string[] = [];
       while (i < lines.length && /^\s{0,3}>/.test(lines[i]!)) body.push(lines[i++]!.replace(/^\s{0,3}>\s?/, ''));
-      blocks.push({ t: 'quote', children: parseMarkdown(body.join('\n')) });
+      blocks.push({ t: 'quote', children: parseMarkdown(body.join('\n'), 0, depth + 1) });
       continue;
     }
     const bullet = BULLET.exec(line);
     const number = NUMBER.exec(line);
-    if (bullet || number) {
+    if ((bullet || number) && depth < MAX_NESTING) {
       flush();
       const ordered = !bullet;
       const indent = (bullet ?? number)![1]!.length;
@@ -132,7 +135,7 @@ export function parseMarkdown(text: string, offset = 0): Block[] {
         }
         break;
       }
-      blocks.push({ t: ordered ? 'ol' : 'ul', start: ordered ? Number(number![2]) : 1, items: items.map((item) => parseMarkdown(item.join('\n'))) });
+      blocks.push({ t: ordered ? 'ol' : 'ul', start: ordered ? Number(number![2]) : 1, items: items.map((item) => parseMarkdown(item.join('\n'), 0, depth + 1)) });
       i = j;
       continue;
     }

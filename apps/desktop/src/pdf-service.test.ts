@@ -14,6 +14,11 @@ test('the menu item is "Print to redcolumn", in the interface language, never wi
   assert.equal(pdfServiceName(() => 'Drucken: redcolumn/PDF'), 'Drucken- redcolumn-PDF');
 });
 
+test('a translation that is no usable file name gets the English name, never the folder above or a hidden file', () => {
+  for (const bad of ['..', '.', ' .. ', '.hidden', '', '   ', '\u0000', 'x'.repeat(300)]) assert.equal(pdfServiceName(() => bad), 'Print to redcolumn', JSON.stringify(bad));
+  assert.equal(pdfServiceName(() => 'Imprimer\u0000 vers redcolumn'), 'Imprimer vers redcolumn');
+});
+
 test('installing writes one executable script, leaves it alone the second time, and replaces a renamed one', async () => {
   const dir = tmp();
   const app = "/Applications/red column's.app";

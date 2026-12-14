@@ -70,6 +70,9 @@ export interface ShadingDescription {
 }
 
 /** A mesh being refined: x, y, z per position; shading ID then three position indices per face. */
+/** The most numbers a mesh's positions (three per position) or faces (four per face) may hold. */
+export const MAX_U3D_VALUES = 1 << 25;
+
 export interface ClodMesh {
   positions: number[];
   faces: number[];
@@ -181,6 +184,7 @@ export function readResolutionUpdates(r: BitReader, mesh: ClodMesh, decl: ClodDe
     const firstNewFace = mesh.faces.length / 4;
     const left = new DescendingSet();
     const right = new DescendingSet();
+    if (mesh.faces.length + 4 * newFaceCount > MAX_U3D_VALUES || mesh.positions.length + 3 > MAX_U3D_VALUES) throw new Error('U3D mesh is too large');
     for (let j = 0; j < newFaceCount; j++) {
       const shadingId = r.compressedU32(C.shadingId);
       const orientation = r.compressedU8(C.orientation);

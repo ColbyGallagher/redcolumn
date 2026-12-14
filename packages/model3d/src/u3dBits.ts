@@ -123,10 +123,18 @@ export class BitReader {
   private readonly data: Uint8Array;
   private readonly uncompressed: boolean;
 
+  /**
+   * Values left to read. Past its end the data reads as zeros, and a value from a context of one
+   * symbol takes no bits, so neither the end nor the bits bound a loop; this does. Real data takes
+   * far more than 1/64 of a bit per value.
+   */
+  private symbolsLeft: number;
+
   /** `uncompressed`: the file's "no compression" profile bit, under which compressed values are plain. */
   constructor(data: Uint8Array, uncompressed = false) {
     this.data = data;
     this.uncompressed = uncompressed;
+    this.symbolsLeft = 65536 + 64 * 8 * data.length;
   }
 
   private bit(at: number): number {
@@ -135,6 +143,8 @@ export class BitReader {
   }
 
   private readSymbol(context: number): number {
+    if (this.overrun()) throw new Error('U3D data ends early');
+    if (--this.symbolsLeft < 0) throw new Error('U3D data holds too many values');
     const position = this.pos;
     let code = this.bit(this.pos);
     this.pos += 1 + this.underflow;

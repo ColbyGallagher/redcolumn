@@ -16,7 +16,9 @@ export const PDF_SERVICE_MARKER = '# Written by redcolumn: Print to redcolumn';
 
 /** The file name: macOS shows it as the menu item, so it is in the interface language. */
 export function pdfServiceName(t: (english: string) => string): string {
-  return t('Print to redcolumn').replace(/[/:]/g, '-');
+  // The page sends the translation: one that is no usable file name (".." would be the folder above) gets the English.
+  const name = t('Print to redcolumn').replace(/[/:]/g, '-').replace(/[\u0000-\u001f\u007f]/g, '').trim();
+  return name && !name.startsWith('.') && name.length <= 200 ? name : 'Print to redcolumn';
 }
 
 /** The script. `$1` is the job title, `$3` the printed PDF; both may hold any character. */

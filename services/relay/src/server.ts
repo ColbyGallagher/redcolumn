@@ -1,7 +1,8 @@
 import fs from 'node:fs/promises';
 import http from 'node:http';
+import https from 'node:https';
 import path from 'node:path';
-import { hashKey, RelayError, RelayStore, type FileRecord, type FolderRecord } from './store.ts';
+import { hashKey, MAX_PROPS_BYTES, RelayError, RelayStore, type FileRecord, type FolderRecord } from './store.ts';
 
 /**
  * The redcolumn relay: a small HTTP server that carries Live Sessions for teams without a Microsoft
@@ -38,7 +39,6 @@ export interface RelayOptions {
 
 const API = '/relay/v1';
 const KEY = /^[\w-]{32,128}$/;
-const MAX_PROPS = 8 * 1024;
 const MAX_JSON = 64 * 1024;
 const MAX_LISTENERS_PER_FOLDER = 500;
 const MIME: Record<string, string> = {
@@ -113,13 +113,13 @@ function properties(value: unknown): Record<string, string> {
     if (k === '__proto__') continue;
     out[k] = v;
   }
-  if (JSON.stringify(out).length > MAX_PROPS) throw new RelayError(400, 'Too many properties.');
+  if (JSON.stringify(out).length > MAX_PROPS_BYTES) throw new RelayError(400, 'Too many properties.');
   return out;
 }
 
 function headerProps(raw: string | string[] | undefined): Record<string, string> {
   if (!raw || Array.isArray(raw)) return {};
-  if (raw.length > MAX_PROPS * 2) throw new RelayError(400, 'Too many properties.');
+  if (raw.length > MAX_PROPS_BYTES * 2) throw new RelayError(400, 'Too many properties.');
   try {
     return properties(JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')));
   } catch (err) {
@@ -255,7 +255,12 @@ export function createRelay(opts: RelayOptions): http.RequestListener & { close(
   const serveStatic = async (req: http.IncomingMessage, res: http.ServerResponse, pathname: string) => {
     const root = opts.webDir ? path.resolve(opts.webDir) : null;
     if (!root || (req.method !== 'GET' && req.method !== 'HEAD')) return send(res, 404, { error: 'Not found.' });
-    let rel = decodeURIComponent(pathname);
+    let rel: string;
+    try {
+      rel = decodeURIComponent(pathname);
+    } catch {
+      return send(res, 404, { error: 'Not found.' });
+    }
     if (rel.endsWith('/')) rel += 'index.html';
     const file = path.resolve(root, `.${rel}`);
     // Nothing outside the web app's folder.
@@ -315,18 +320,32 @@ export function createRelay(opts: RelayOptions): http.RequestListener & { close(
   });
 }
 
+/**
+ * How long a request may take to arrive, body included: long enough for the largest file on a slow
+ * uplink, short enough that a client trickling a body cannot hold a connection forever. Event
+ * streams are not affected (Node's request timeout ends once a request has arrived).
+ */
+export const DEFAULT_UPLOAD_TIMEOUT_MS = 15 * 60_000;
+
+/** The HTTP server for a relay (HTTPS with `tls`). */
+export function relayServer(listener: http.RequestListener, opts: { tls?: { cert: Buffer; key: Buffer }; uploadTimeoutMs?: number } = {}): http.Server {
+  const server = opts.tls ? https.createServer(opts.tls, listener) : http.createServer(listener);
+  server.requestTimeout = opts.uploadTimeoutMs ?? DEFAULT_UPLOAD_TIMEOUT_MS;
+  return server;
+}
+
 /** Starts a relay on a free loopback port, kept in memory: for tests and the e2e suite. */
-export async function startTestRelay(opts: Partial<Omit<RelayOptions, 'store'>> & { store?: RelayStore; port?: number } = {}): Promise<{ url: string; store: RelayStore; close(): Promise<void> }> {
+export async function startTestRelay(opts: Partial<Omit<RelayOptions, 'store'>> & { store?: RelayStore; port?: number } = {}): Promise<{ url: string; store: RelayStore; server: http.Server; close(): Promise<void> }> {
   const { memoryBacking } = await import('./store.ts');
   const store = opts.store ?? new RelayStore(memoryBacking());
   const relay = createRelay({ ...opts, store });
-  const server = http.createServer(relay);
-  server.requestTimeout = 0;
+  const server = relayServer(relay);
   await new Promise<void>((resolve) => server.listen(opts.port ?? 0, '127.0.0.1', resolve));
   const { port } = server.address() as { port: number };
   return {
     url: `http://127.0.0.1:${port}`,
     store,
+    server,
     close: () =>
       new Promise<void>((resolve) => {
         relay.close();

@@ -54,6 +54,21 @@ export class PrcBitReader {
     return this.pos;
   }
 
+  /** Bits left to read. */
+  remaining(): number {
+    return this.bytes.length * 8 - this.pos;
+  }
+
+  /**
+   * A count of items that each take at least `minBits` bits: an UnsignedInteger, refused when that
+   * many items cannot fit in what is left (so a bad count cannot size an allocation or a loop).
+   */
+  count(minBits = 1): number {
+    const n = this.uint();
+    if (n * minBits > this.remaining()) throw new Error('PRC count runs past the end');
+    return n;
+  }
+
   bit(): boolean {
     const byte = this.pos >>> 3;
     if (byte >= this.bytes.length) throw new Error('PRC data ends early');
@@ -110,7 +125,7 @@ export class PrcBitReader {
   string(): string {
     if (!this.bit()) return '';
     const length = this.uint();
-    if (length > this.bytes.length * 8 - this.pos) throw new Error('PRC string runs past the end');
+    if (length * 8 > this.remaining()) throw new Error('PRC string runs past the end');
     const out = new Uint8Array(length);
     for (let i = 0; i < length; i++) out[i] = this.char();
     return new TextDecoder().decode(out);

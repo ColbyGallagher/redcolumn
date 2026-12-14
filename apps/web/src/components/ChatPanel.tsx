@@ -2,20 +2,20 @@ import { msg } from '@nb/i18n';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { chatNeedsConfirm, type ChatConfirmPolicy } from '../chat/chatPolicy';
 import { evaluateCells, formatValue } from '../chat/equations';
-import { GleanProvider, type GleanAgentType } from '../chat/glean';
+import type { ChatConnector } from '../chat/connector';
 import type { ChatHost } from '../chat/host';
 import type { LinkTarget } from '../chat/linkify';
 import { mcpToolHost } from '../chat/mcpTools';
 import { mentionContext, type Mentionable } from '../chat/mentions';
 import { composeChanges, diffSnapshots, revertChanges, snapshot, type MarkupChange, type RevertReport, type Snapshot } from '../chat/messageUndo';
 import { ChatAuthError, ChatBusyError, type ChatModel, type ChatTurn } from '../chat/provider';
-import type { GleanSignIn } from '../chat/session';
+import { loadConnectors } from '../chat/registry';
 import { sheetCells } from '../chat/sheet';
 import { displayText, runChatTurn, type ChatEntry, type ToolCall } from '../chat/toolLoop';
 import { checkpointNow, setAssistantWorking } from '../chat/useAutoCheckpoints';
 import { settings } from '../settings/settings';
 import { describeToolCall, keyValues, MAX_DETAILS, type ActionText } from '../desktop/actionText';
-import type { GleanAccount } from '../desktop/host';
+import { desktop, type ChatAccount } from '../desktop/host';
 import { SparkIcon } from './chat/ChatPane';
 import { Composer } from './chat/Composer';
 import { MessageBody, MessageEnvContext, UserBody, type MessageEnv } from './chat/MessageBody';
@@ -25,7 +25,6 @@ import { remember, remembered, SignInForm } from './chat/SignIn';
 export type ChatRun = (method: string, args: Record<string, unknown>, confirm: (message: string) => Promise<boolean>) => Promise<unknown>;
 
 interface Props {
-  signIn: GleanSignIn;
   run: ChatRun;
   host: ChatHost;
   /** A command's menu label, for describing run_command. */
@@ -36,7 +35,9 @@ interface Props {
 
 type Describe = (name: string, args: Record<string, unknown>) => ActionText;
 
-const MODEL_KEY = 'redcolumn.chat.gleanModel';
+/** The service last signed in to, tried first next time. */
+const PROVIDER_KEY = 'redcolumn.chat.provider';
+const modelKey = (provider: string) => `redcolumn.chat.model.${provider}`;
 const FOLLOW_KEY = 'redcolumn.chat.follow';
 
 /**
@@ -50,67 +51,75 @@ const GUIDE = [
   '- For numbers the person may want to adjust, write live equations in a ```calc block, one per line (a name may not be a function name), like `total = area(subject:"5/8 GWB") * 1.1` then `waste = total * 0.08`. Quantity functions: area, length, perimeter, wallArea, volume, count, markups, cost, each with filters such as subject:"...", layer:"...", label:"...", page:"1-3", status:"...". Also sum, min, max, round, ceil, floor, abs, sqrt. They update as the markups change, and the person can edit them.',
 ].join('\n');
 
-const agentTypeLabel = (type: GleanAgentType): { label: string; description: string } => {
-  switch (type) {
-    case 'AUTO':
-      return { label: msg('Auto'), description: msg('Glean picks fast or thorough for each question.') };
-    case 'FAST':
-      return { label: msg('Fast'), description: msg('Answers quickly; may be less thorough.') };
-    case 'ADVANCED':
-      return { label: msg('Thinking'), description: msg('Thinks longer for better answers.') };
-    case 'DEFAULT':
-      return { label: msg('Company knowledge (older)'), description: msg('Glean’s older assistant, with your company’s knowledge.') };
-    case 'GPT':
-      return { label: msg('Model only (older)'), description: msg('The language model alone, without company search.') };
-    case 'UNIVERSAL':
-      return { label: msg('Company and web (older)'), description: msg('Glean’s older assistant, with company and web knowledge.') };
-  }
-};
-
-function errorText(err: unknown): string {
-  if (err instanceof ChatAuthError) return msg('Glean asked to sign in again.');
-  if (err instanceof ChatBusyError) return err.retryAfterSeconds ? msg('Glean is busy. Try again in {seconds} s.', { seconds: err.retryAfterSeconds }) : msg('Glean is busy. Try again in a moment.');
-  return err instanceof Error && err.message ? err.message : msg('Glean could not answer.');
+function errorText(err: unknown, name: string): string {
+  if (err instanceof ChatAuthError) return msg('{name} asked to sign in again.', { name });
+  if (err instanceof ChatBusyError) return err.retryAfterSeconds ? msg('{name} is busy. Try again in {seconds} s.', { name, seconds: err.retryAfterSeconds }) : msg('{name} is busy. Try again in a moment.', { name });
+  return err instanceof Error && err.message ? err.message : msg('{name} could not answer.', { name });
 }
 
-/** Glean, signed in or not: the sign-in, or the conversation. */
-export function ChatPanel({ signIn, run, host, commandLabel, policy }: Props) {
-  const [account, setAccount] = useState<GleanAccount | null | undefined>(undefined);
+/**
+ * The chat, for whichever service is signed in (Claude, ChatGPT, an OpenAI-compatible server, or
+ * one registered from its own folder): the sign-in, or the conversation. The tools, their
+ * dispatcher and the chat's policy are the same for every service.
+ */
+export function ChatPanel({ run, host, commandLabel, policy }: Props) {
+  const [connectors, setConnectors] = useState<ChatConnector[] | null>(null);
+  const [active, setActive] = useState<{ connector: ChatConnector; account: ChatAccount | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    signIn.account().then(
-      (a) => live && setAccount(a),
-      () => live && setAccount(null),
-    );
+    void (async () => {
+      const list = await loadConnectors({ desktop: desktop()?.chat ?? null });
+      // The service used last first, then any other already signed in.
+      const last = remembered(PROVIDER_KEY);
+      const order = [...list.filter((c) => c.id === last), ...list.filter((c) => c.id !== last)];
+      let found: { connector: ChatConnector; account: ChatAccount | null } | null = null;
+      for (const connector of order) {
+        const account = await connector.account().catch(() => null);
+        if (account) {
+          found = { connector, account };
+          break;
+        }
+      }
+      if (!live) return;
+      setConnectors(list);
+      setActive(found ?? (order[0] ? { connector: order[0], account: null } : null));
+    })();
     return () => {
       live = false;
     };
-  }, [signIn]);
-  if (account === undefined) return <div className="chat-panel" />;
-  if (!account)
+  }, []);
+  if (!connectors || !active) return <div className="chat-panel" />;
+  if (!active.account)
     return (
       <SignInForm
-        signIn={signIn}
+        connectors={connectors}
+        connector={active.connector}
+        onPick={(connector) => {
+          setError(null);
+          setActive({ connector, account: null });
+        }}
         error={error}
         onError={setError}
-        onSignedIn={(a) => {
+        onSignedIn={(account) => {
           setError(null);
-          setAccount(a);
+          remember(PROVIDER_KEY, active.connector.id);
+          setActive({ connector: active.connector, account });
         }}
       />
     );
   return (
     <Conversation
-      signIn={signIn}
-      account={account}
+      key={active.connector.id}
+      connector={active.connector}
+      account={active.account}
       run={run}
       host={host}
       commandLabel={commandLabel}
       policy={policy ?? 'undoable'}
       onSignedOut={(why) => {
         setError(why);
-        setAccount(null);
+        setActive({ connector: active.connector, account: null });
       }}
     />
   );
@@ -138,8 +147,9 @@ interface Pending {
   resolve: (ok: boolean) => void;
 }
 
-function Conversation({ signIn, account, run, host, commandLabel, policy, onSignedOut }: { signIn: GleanSignIn; account: GleanAccount; run: ChatRun; host: ChatHost; commandLabel: Props['commandLabel']; policy: ChatConfirmPolicy; onSignedOut: (why: string | null) => void }) {
-  const provider = useMemo(() => new GleanProvider(signIn.transport(), { agentType: agentTypeLabel }, { maxAgents: () => settings.get().chatMaxAgents }), [signIn, account]);
+function Conversation({ connector, account, run, host, commandLabel, policy, onSignedOut }: { connector: ChatConnector; account: ChatAccount; run: ChatRun; host: ChatHost; commandLabel: Props['commandLabel']; policy: ChatConfirmPolicy; onSignedOut: (why: string | null) => void }) {
+  const provider = useMemo(() => connector.provider(account), [connector, account]);
+  const name = connector.name;
   const [pending, setPending] = useState<Pending | null>(null);
   const [follow, setFollow] = useState(() => remembered(FOLLOW_KEY) !== '0');
   const followRef = useRef(follow);
@@ -190,7 +200,7 @@ function Conversation({ signIn, account, run, host, commandLabel, policy, onSign
   }, [run, host, policy, ask, commandLabel]);
   const describe: Describe = (name, args) => describeToolCall(name, args, { commandLabel, toolTitle: (n) => tools.title(n) });
   const [models, setModels] = useState<ChatModel[]>([]);
-  const [modelId, setModelId] = useState(() => remembered(MODEL_KEY) || 'AUTO');
+  const [modelId, setModelId] = useState(() => remembered(modelKey(connector.id)) || connector.defaultModel(account));
   const [rows, setRows] = useState<Row[]>([]);
   const [edits, setEdits] = useState<Map<number, TurnEdits>>(new Map());
   const [streaming, setStreaming] = useState<string | null>(null);
@@ -228,9 +238,13 @@ function Conversation({ signIn, account, run, host, commandLabel, policy, onSign
   useEffect(() => {
     const controller = new AbortController();
     provider.models(controller.signal).then(
-      (list) => setModels(list),
+      (list) => {
+        setModels(list);
+        // A model that is gone (or none picked yet): the service's default where it is listed, else the first.
+        setModelId((id) => (list.some((m) => m.id === id) || !list.length ? id : (list.find((m) => m.id === connector.defaultModel(account)) ?? list[0]!).id));
+      },
       (err: unknown) => {
-        if (err instanceof ChatAuthError) onSignedOut(errorText(err));
+        if (err instanceof ChatAuthError) onSignedOut(errorText(err, name));
       },
     );
     return () => controller.abort();
@@ -329,8 +343,8 @@ function Conversation({ signIn, account, run, host, commandLabel, policy, onSign
       });
     } catch (err) {
       if (!controller.signal.aborted) {
-        if (err instanceof ChatAuthError) onSignedOut(errorText(err));
-        else setError(errorText(err));
+        if (err instanceof ChatAuthError) onSignedOut(errorText(err, name));
+        else setError(errorText(err, name));
       }
     } finally {
       if (abort.current === controller) {
@@ -390,10 +404,7 @@ function Conversation({ signIn, account, run, host, commandLabel, policy, onSign
     // The AI hears about it with the next message, so it does not build on what is gone.
     setNotes((n) => [...n, direction === 'undo' ? '[The person undid the changes from one of your earlier replies.]' : '[The person redid the changes from one of your earlier replies.]']);
   };
-  const groups: { key: ChatModel['group']; label: string }[] = [
-    { key: 'modes', label: msg('Glean assistant') },
-    { key: 'agents', label: msg('Your agents') },
-  ];
+  const groups = connector.groups();
   const model = models.find((m) => m.id === modelId);
   const lastRowOfTurn = new Map<number, number>();
   rows.forEach((r, i) => lastRowOfTurn.set(r.turn, i));
@@ -412,7 +423,7 @@ function Conversation({ signIn, account, run, host, commandLabel, policy, onSign
             title={model?.description ?? ''}
             onChange={(e) => {
               setModelId(e.target.value);
-              remember(MODEL_KEY, e.target.value);
+              remember(modelKey(connector.id), e.target.value);
             }}
           >
             {!model && <option value="">{models.length ? msg('Choose a model') : msg('Loading…')}</option>}
@@ -455,10 +466,10 @@ function Conversation({ signIn, account, run, host, commandLabel, policy, onSign
             type="button"
             className="chat-icon-btn"
             aria-label={msg('Sign Out')}
-            title={msg('Sign out of {address}', { address: account.origin })}
+            title={msg('Sign out of {address}', { address: account.address })}
             onClick={() => {
               stop();
-              void signIn.signOut().then(() => onSignedOut(null));
+              void connector.signOut().then(() => onSignedOut(null));
             }}
           >
             <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
@@ -500,7 +511,7 @@ function Conversation({ signIn, account, run, host, commandLabel, policy, onSign
             const t = edits.get(row.turn);
             return (
               <div key={i} className="chat-row">
-                <Entry entry={row.entry} describe={describe} row={mi} spans={isMessage ? (sheet.spans.get(mi) ?? []) : []} mentions={row.mentions} />
+                <Entry entry={row.entry} name={name} describe={describe} row={mi} spans={isMessage ? (sheet.spans.get(mi) ?? []) : []} mentions={row.mentions} />
                 {t && lastRowOfTurn.get(row.turn) === i && <EditsBar edits={t} documents={host.documents()} onUndo={() => revert(row.turn, 'undo')} onRedo={() => revert(row.turn, 'redo')} />}
               </div>
             );
@@ -655,7 +666,7 @@ function ToolRow({ action, args, result, ok, className }: { action: ActionText; 
   );
 }
 
-function Entry({ entry, describe, row, spans, mentions }: { entry: ChatEntry; describe: Describe; row: number; spans: Parameters<typeof MessageBody>[0]['spans']; mentions?: Mentionable[] }) {
+function Entry({ entry, name, describe, row, spans, mentions }: { entry: ChatEntry; name: string; describe: Describe; row: number; spans: Parameters<typeof MessageBody>[0]['spans']; mentions?: Mentionable[] }) {
   switch (entry.kind) {
     case 'user':
       return (
@@ -690,6 +701,6 @@ function Entry({ entry, describe, row, spans, mentions }: { entry: ChatEntry; de
     case 'tool':
       return <ToolRow className={entry.ok ? 'ok' : 'failed'} action={describe(entry.name, entry.arguments)} args={entry.arguments} result={entry.text} ok={entry.ok} />;
     case 'notice':
-      return <p className="chat-status warn">{entry.code === 'stepLimit' ? msg('Stopped after {count} rounds of tools. Send another message to let Glean continue.', { count: Number(entry.detail) }) : msg('Glean asked for a tool in a form redcolumn could not read, twice, so nothing ran: {detail}', { detail: entry.detail })}</p>;
+      return <p className="chat-status warn">{entry.code === 'stepLimit' ? msg('Stopped after {count} rounds of tools. Send another message to let {name} continue.', { count: Number(entry.detail), name }) : msg('{name} asked for a tool in a form redcolumn could not read, twice, so nothing ran: {detail}', { detail: entry.detail, name })}</p>;
   }
 }

@@ -177,8 +177,8 @@ export interface RedcolumnDesktop {
   tokens?: DesktopTokens;
   microsoftAccount(clientId: string): Promise<{ email: string; name: string } | null>;
   signOut(provider: 'microsoft'): Promise<void>;
-  /** Glean sign-in and chat calls, made by the main process, which keeps the token (apps/desktop/src/glean.ts). */
-  glean?: DesktopGlean;
+  /** Chat services' sign-ins and calls, made by the main process, which keeps every key and token (apps/desktop/src/chat-providers/). */
+  chat?: DesktopChat;
   /** Whether the local assistant is listening, and the command an AI client should run. */
   assistantInfo(): Promise<AssistantInfo>;
   setAssistantEnabled(on: boolean): Promise<AssistantInfo>;
@@ -415,22 +415,27 @@ export interface DesktopStapler {
   onLaunch(cb: (batches: DesktopStaplerBatch[]) => void): () => void;
 }
 
-/** What the page learns about the Glean sign-in: never the token. */
-export interface GleanAccount {
-  origin: string;
-  method: 'token' | 'oauth';
+/** What the page learns about a chat service's sign-in: never the key or token. */
+export interface ChatAccount {
+  provider: string;
+  /** Where the calls go (shown with Sign Out). */
+  address: string;
+  method: string;
+  /** The model typed at sign-in, when the service asked for one. */
+  model?: string;
 }
 
-export interface DesktopGlean {
-  account(): Promise<GleanAccount | null>;
-  /** Checks and saves a token made in Glean. */
-  useToken(instance: string, token: string): Promise<GleanAccount>;
-  /** Signs in through Glean in the system browser. */
-  signIn(instance: string): Promise<GleanAccount>;
-  signOut(): Promise<void>;
-  /** POSTs to the call's path (GLEAN_API in apps/desktop/src/gleanOrigin.ts); the body streams to onChunk, then the status comes back (401 with no sign-in). */
-  request(id: string, path: 'chat' | 'agents' | 'agents/legacy' | 'files', body: unknown, onChunk: (text: string) => void): Promise<{ status: number; retryAfter: string | null }>;
-  cancel(id: string): void;
+/** The chat services the main process serves (apps/desktop/src/chat-providers/ipc.ts), each named by its id. */
+export interface DesktopChat {
+  account(provider: string): Promise<ChatAccount | null>;
+  /** Checks and saves what the sign-in form holds (a key, an address, a token); a refusal the page puts in words comes back as a code. */
+  connect(provider: string, values: Record<string, string>): Promise<ChatAccount | { error: string }>;
+  /** Signs in through the service in the system browser. */
+  browse(provider: string, values: Record<string, string>): Promise<ChatAccount>;
+  signOut(provider: string): Promise<void>;
+  /** One call from the service's table; the body streams to onChunk, then the status comes back (401 with no sign-in). */
+  request(provider: string, id: string, call: string, body: unknown, onChunk: (text: string) => void): Promise<{ status: number; retryAfter: string | null }>;
+  cancel(provider: string, id: string): void;
 }
 
 export interface AssistantInfo {

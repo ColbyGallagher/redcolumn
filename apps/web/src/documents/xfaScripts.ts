@@ -17,7 +17,7 @@
  */
 
 import { FcError, FormCalc, type FcHost, type FcValue } from './formCalc';
-import { HostFunction, HostObject, MISSING, Sandbox, ScriptError, parseScript, type Node } from './formSandbox';
+import { HostFunction, HostObject, MISSING, SCRIPT_STEPS, Sandbox, ScriptError, StepBudget, parseScript, type Node } from './formSandbox';
 import { languageGlobals, plainHost } from './formRuntime';
 import { allText, occurOf, sameName, valueText, xchild, type FormNode, type XfaForm } from './xfaForm';
 import type { XNode } from './xfaXml';
@@ -68,6 +68,10 @@ export class XfaScripts {
   private readonly parsed = new Map<string, Node[] | ScriptError>();
   private initializing = true;
   private readonly scriptObjects = new Map<string, string>();
+  /** Steps for the outermost script running and every script it starts (execCalculate, addInstance). */
+  private budget: StepBudget | null = null;
+  /** The scripts running now, by node and event: one that would start itself again is not run. */
+  private readonly running = new Map<FormNode, Set<string>>();
 
   constructor(readonly form: XfaForm) {
     this.current = form.root;
@@ -134,23 +138,39 @@ export class XfaScripts {
 
   /** Runs a script with `node` as `this` / `$`. `value` is its result (its last expression). */
   run(node: FormNode, event: string, s: XfaScript): { ok: boolean; value: unknown } {
+    const events = this.running.get(node) ?? new Set<string>();
+    if (events.has(event)) {
+      this.note(node, event, 'not run: it started itself again');
+      return { ok: false, value: undefined };
+    }
+    events.add(event);
+    this.running.set(node, events);
     const outer = this.current;
+    const top = !this.budget;
+    if (top) this.budget = new StepBudget(SCRIPT_STEPS);
     this.current = node;
     try {
-      if (s.language === 'formcalc') return { ok: true, value: new FormCalc(this.fcHost()).run(s.source) };
+      if (s.language === 'formcalc') return { ok: true, value: new FormCalc(this.fcHost(), undefined, this.budget).run(s.source) };
       const body = this.parse(this.withScriptObjects(s.source));
       if (body instanceof ScriptError) throw body;
+      const ignored = new Set(this.sandbox.ignored);
       this.sandbox.ignored.clear();
       try {
-        return { ok: true, value: this.sandbox.run(body, this.host(node)) };
+        return { ok: true, value: this.sandbox.run(body, this.host(node), this.budget) };
       } finally {
         for (const what of this.sandbox.ignored) this.note(node, event, `not run: ${what}`);
+        // A script started by another's host call leaves the outer one's list as it was.
+        this.sandbox.ignored.clear();
+        for (const what of ignored) this.sandbox.ignored.add(what);
       }
     } catch (e) {
       this.note(node, event, `stopped: ${e instanceof FcError || e instanceof ScriptError || e instanceof Error ? e.message : String(e)}`);
       return { ok: false, value: undefined };
     } finally {
       this.current = outer;
+      if (top) this.budget = null;
+      events.delete(event);
+      if (!events.size) this.running.delete(node);
     }
   }
 
@@ -171,7 +191,8 @@ export class XfaScripts {
   private withScriptObjects(src: string): string {
     let pre = '';
     for (const [name, code] of this.scriptObjects) {
-      if (!new RegExp(`\\b${name}\\s*\\.`).test(src)) continue;
+      // The name comes from the PDF: only a plain identifier is a script object a script can use.
+      if (!/^[A-Za-z_]\w*$/.test(name) || !new RegExp(`\\b${name}\\s*\\.`).test(src)) continue;
       const body = this.parse(code);
       if (body instanceof ScriptError) continue;
       const names = body.flatMap((n) => (n.k === 'var' ? n.decls.map(([d]) => d) : []));
@@ -344,6 +365,8 @@ export class XfaScripts {
     const occur = occurOf(tpl);
     const list = () => this.form.instancesOf(parent, tpl);
     const add = (at?: number): FormNode | null => {
+      // Adding looks through the parent's children: work that counts against the script's steps.
+      this.budget?.spend(1 + Math.floor(parent.children.length / 1000));
       const node = this.form.addInstance(parent, tpl, at);
       if (node && !this.initializing) for (const d of this.form.walk(node)) this.initialize(d);
       return node;

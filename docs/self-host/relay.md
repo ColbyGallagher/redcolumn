@@ -65,6 +65,7 @@ Each option can also be set in the environment.
 | `--origins` | `RELAY_ALLOWED_ORIGINS` | `*` | Other web app origins allowed to call the relay (CORS). |
 | `--max-file-mb` | `RELAY_MAX_FILE_MB` | `200` | Largest single file (a PDF). |
 | `--max-total-gb` | `RELAY_MAX_TOTAL_GB` | `20` | All sessions together. |
+| `--upload-timeout-min` | `RELAY_UPLOAD_TIMEOUT_MIN` | `15` | How long one upload may take to arrive; raise it for large files on a slow link. |
 
 ## Using a relay from another copy of the app
 
