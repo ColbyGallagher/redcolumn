@@ -23,7 +23,7 @@ import {
 import { updateWorkspace, useWorkspace, type MarkupListSettings } from '../workspace/profiles';
 import { askText } from './AskText';
 import { statusChoicesFor } from '../capture/punchUi';
-import { isAdditive, subtotalsOf } from '../columns/subtotals';
+import { averageText, combine, isAdditive, listColumnTotal, subtotalsOf } from '../columns/subtotals';
 import { settings as settingsStore, useSettings } from '../settings/settings';
 import { ContextMenu, type MenuEntry } from './ContextMenu';
 import { FilterBuilderDialog } from './FilterBuilderDialog';
@@ -545,19 +545,14 @@ export const MarkupList = memo(function MarkupList(props: Props) {
     }
     return out;
   }, [rows, scaleOf]);
-  // A rate (Unit Cost) is not summed: its total means nothing.
+  // Each number column as its Total setting says: summed, averaged, or left out (a rate such as Unit Cost).
   const sums = visible.filter((c) => c.custom && (c.custom.type === 'number' || c.custom.type === 'formula') && isAdditive(c));
-  const sumOf = (key: string, decimals?: number) => {
-    let s = 0;
-    let any = false;
-    for (const r of rows) {
-      const n = r.cells[key]?.num;
-      if (n != null && Number.isFinite(n)) {
-        s += n;
-        any = true;
-      }
-    }
-    return any ? formatNumber(s, decimals) : '';
+  const sumOf = (c: (typeof visible)[number]) => {
+    const total = listColumnTotal(c);
+    const value = combine(rows.map((r) => r.cells[c.key]?.num), total);
+    if (value === null) return '';
+    const text = formatNumber(value, c.custom?.decimals);
+    return total === 'average' ? averageText(text) : text;
   };
 
   /** Markups a list edit applies to: the whole selection when this row is part of one. */
@@ -1264,7 +1259,7 @@ export const MarkupList = memo(function MarkupList(props: Props) {
                 <tr>
                   {visible.map((c, i) => (
                     <td key={c.key} className={c.align === 'right' ? 'num' : ''}>
-                      {sums.includes(c) ? sumOf(c.key, (c.custom as CustomColumn).decimals) : i === 0 ? msg('Total') : ''}
+                      {sums.includes(c) ? sumOf(c) : i === 0 ? msg('Total') : ''}
                     </td>
                   ))}
                 </tr>

@@ -182,6 +182,35 @@ function runCompiled(js: string, values: Record<string, string>) {
   return rt.values;
 }
 
+test('the FormCalc User Reference examples: Max/Min skip text, Choose, Substr past the end', () => {
+  // FormCalc User Reference (Max, Min): text that is not a number is left out; a set of only text is 0.
+  assert.equal(run('Max("abc", 15, "Tony Blue")'), 15);
+  assert.equal(run('Min("abc", 15, "Tony Blue")'), 15);
+  assert.equal(run('Max("abc")'), 0);
+  assert.equal(run('Min("abc")'), 0);
+  assert.equal(run('Min(null)'), null);
+  // Choose: n rounds down; out of range gives ""; a null n gives null.
+  assert.equal(run('Choose(20/3, "A", "B", "C", "D", "E", "F", "G", "H")'), 'F');
+  assert.equal(run('Choose(9, "A", "B")'), '');
+  assert.equal(run('Choose(null, "A", "B")'), null);
+  // Substr: a start past the end is the last character; a start under 1 is the first.
+  assert.equal(run('Substr("21 Waterloo St.", 4, 5)'), 'Water');
+  assert.equal(run('Substr("ABC", 9, 2)'), 'C');
+  assert.equal(run('Substr("ABC", 0, 2)'), 'AB');
+  // Mod keeps the dividend's sign; Round(8.9897, "abc") is 9; Str's width and asterisks.
+  assert.equal(run('Mod(64, -3)'), 1);
+  assert.equal(run('Mod(-13, 3)'), -1);
+  assert.equal(run('Round(8.9897, "abc")'), 9);
+  assert.equal(run('Str(31.2345, 4, 2)'), '****');
+  assert.equal(run('Str(234.458, 4)'), ' 234');
+  // Unary minus of null is null; not null is true.
+  assert.equal(run('-(null)'), null);
+  assert.equal(run('not null'), 1);
+  // Compiled: Max over rows that hold text skips the text, the same way.
+  const js = compile('Min(Amount[*])', { Amount: 3 })!;
+  assert.equal(runCompiled(js, { Amount: 'abc', 'Amount[1]': '7', 'Amount[2]': '4' }).get('Total'), '4');
+});
+
 test('compiled to Acrobat JavaScript, a total recalculates the same way', () => {
   const js = compile('Sum(Amount[*]) * (1 + Rate)', { Amount: 3, Rate: 1 })!;
   assert.ok(js);

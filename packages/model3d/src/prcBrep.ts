@@ -5,10 +5,16 @@
  * model here; prcSurface.ts evaluates and tessellates it.
  *
  * Within a context every curve, surface and topological entity is stored once, where first
- * used; later uses give its identifier. Identifiers are taken here as the order in which the
- * entities of each kind (curves, surfaces, topology) were stored, counting from 0, an entity
- * being numbered when its storing begins. The standard does not spell this out; files that
- * number them otherwise read as missing entities, and their faces are counted as not drawn.
+ * used; later uses give its identifier (ISO 14739-1 7.9.22). The standard does not say how
+ * identifiers are given. They are taken here, as the open PRC readers nanoPRC and
+ * Caly.Rendering.Scene3D take them, as the order in which the entities of each kind
+ * (curves, surfaces, topology) were stored in the context, counting from 1, an entity being
+ * numbered when its storing begins and a null pointer taking no number. Files that number them
+ * otherwise read as missing entities, and their faces are counted as not drawn.
+ *
+ * The flag before each pointer is set when only the identifier follows. The draft standard's
+ * table says the reverse, but files are written this way (Asymptote's PRC writer clears it before
+ * the data) and read this way (prc-rs, nanoPRC).
  *
  * Bodies in the compressed B-rep form (PRC_TYPE_TOPO_BrepDataCompress) are not read: a context
  * that holds one stops there, and its bodies are counted as not drawn.
@@ -242,7 +248,7 @@ class Reader {
   // ---- Pointers -------------------------------------------------------------------------------
 
   ptrCurve(): Curve | null {
-    if (this.r.bit()) return this.curves[this.r.uint()] ?? null;
+    if (this.r.bit()) return this.curves[this.r.uint() - 1] ?? null;
     const type = this.r.uint();
     if (type === TOPO.root) return null;
     const slot = this.curves.length;
@@ -254,7 +260,7 @@ class Reader {
   }
 
   ptrSurface(): Surface | null {
-    if (this.r.bit()) return this.surfaces[this.r.uint()] ?? null;
+    if (this.r.bit()) return this.surfaces[this.r.uint() - 1] ?? null;
     const type = this.r.uint();
     if (type === TOPO.root) return null;
     const slot = this.surfaces.length;
@@ -266,7 +272,7 @@ class Reader {
   }
 
   ptrTopo<T>(): T | null {
-    if (this.r.bit()) return (this.topo[this.r.uint()] as T | undefined) ?? null;
+    if (this.r.bit()) return (this.topo[this.r.uint() - 1] as T | undefined) ?? null;
     const type = this.r.uint();
     if (type === TOPO.root) return null;
     const slot = this.topo.length;

@@ -2,7 +2,12 @@
  * Writes the exact geometry section of a PRC file (ISO 14739-1 sections 7.9 to 7.11) for the
  * reader's tests and fixtures: topological contexts of B-rep bodies, made of faces on analytic or
  * NURBS surfaces, bounded by loops of coedges with UV curves or 3D edges. Every entity is stored
- * where it is used (no shared references).
+ * where it is used, except a face or surface given as `{ sameAs: name }`: that one is written as
+ * the identifier of the face (or the face's surface) stored earlier in the context under that name.
+ *
+ * Identifiers follow ISO 14739-1 7.9.22 as other readers apply it: within a topological context,
+ * curves, surfaces and topological entities are each numbered from 1 in the order they are stored,
+ * an entity taking its number when its storing begins; a null pointer takes none.
  */
 import { PrcBitWriter } from '../src/prcBits.ts';
 import { CRV, SURF, TOPO } from '../src/prcBrep.ts';
@@ -37,7 +42,14 @@ export interface WCoEdge {
   edgeInterval?: [number, number];
 }
 
+/** The face (or its surface) stored earlier in the same context under this name. */
+export interface WSameAs {
+  sameAs: string;
+}
+
 export interface WFace {
+  /** A name to refer back to this face (and its surface) from later in the context. */
+  name?: string;
   surface: WSurface;
   loops?: WCoEdge[][];
   outer?: number;
@@ -46,8 +58,26 @@ export interface WFace {
   orientation?: number;
 }
 
+/** A face whose surface may be one stored earlier in the context. */
+export type WFaceOnSurface = Omit<WFace, 'surface'> & { surface: WSurface | WSameAs };
+
 export interface WBody {
-  faces: WFace[];
+  faces: (WFaceOnSurface | WSameAs)[];
+}
+
+/** The identifiers given so far in the current context, and the named faces' and surfaces' ones. */
+let ids = { curve: 0, surface: 0, topo: 0, faces: new Map<string, number>(), surfaces: new Map<string, number>() };
+
+/** Starts storing a topological entity here: its type, after the flag; it takes the next identifier. */
+function storeTopo(w: PrcBitWriter, type: number): number {
+  w.bit(0).uint(type);
+  return ++ids.topo;
+}
+
+/** Refers to an entity stored earlier by its identifier. */
+function refer(w: PrcBitWriter, id: number | undefined, what: string) {
+  if (id === undefined) throw new Error(`prcBrepWriter: nothing named ${what} was stored before`);
+  w.bit(1).uint(id);
 }
 
 function placement(w: PrcBitWriter, p: Placement | undefined) {
@@ -90,6 +120,7 @@ export function writeCurve(w: PrcBitWriter, c: WCurve | undefined) {
     w.uint(TOPO.root);
     return;
   }
+  ids.curve++;
   const type = c.kind === 'line' ? CRV.line : c.kind === 'circle' ? CRV.circle : c.kind === 'ellipse' ? CRV.ellipse : c.kind === 'nurbs' ? CRV.nurbs : CRV.polyLine;
   w.uint(type);
   noBase(w);
@@ -147,6 +178,7 @@ export function circle2d(centre: number[], r: number, clockwise = false): WCurve
 
 function writeSurface(w: PrcBitWriter, s: WSurface) {
   w.bit(0);
+  ids.surface++;
   const type = { plane: SURF.plane, cylinder: SURF.cylinder, sphere: SURF.sphere, cone: SURF.cone, torus: SURF.torus, nurbs: SURF.nurbs, extrusion: SURF.extrusion, revolution: SURF.revolution, blend01: SURF.blend01 }[s.kind];
   w.uint(type);
   noBase(w);
@@ -202,10 +234,10 @@ function writeSurface(w: PrcBitWriter, s: WSurface) {
 const nullTopo = (w: PrcBitWriter) => w.bit(0).uint(TOPO.root);
 
 function writeCoEdge(w: PrcBitWriter, ce: WCoEdge) {
-  w.bit(0).uint(TOPO.coEdge);
+  storeTopo(w, TOPO.coEdge);
   noBase(w);
   // The edge.
-  w.bit(0).uint(TOPO.edge);
+  storeTopo(w, TOPO.edge);
   noBase(w);
   writeCurve(w, ce.edge);
   w.bit(!!ce.edgeInterval);
@@ -217,17 +249,26 @@ function writeCoEdge(w: PrcBitWriter, ce: WCoEdge) {
   w.char(1).char(1);
 }
 
-function writeFace(w: PrcBitWriter, f: WFace) {
-  w.bit(0).uint(TOPO.face);
+function writeFace(w: PrcBitWriter, f: WFaceOnSurface | WSameAs) {
+  if ('sameAs' in f) {
+    refer(w, ids.faces.get(f.sameAs), f.sameAs);
+    return;
+  }
+  const id = storeTopo(w, TOPO.face);
   noBase(w);
-  writeSurface(w, f.surface);
+  if ('sameAs' in f.surface) refer(w, ids.surfaces.get(f.surface.sameAs), f.surface.sameAs);
+  else writeSurface(w, f.surface);
+  if (f.name) {
+    ids.faces.set(f.name, id);
+    ids.surfaces.set(f.name, 'sameAs' in f.surface ? ids.surfaces.get(f.surface.sameAs)! : ids.surface);
+  }
   w.bit(!!f.domain);
   if (f.domain) w.double(f.domain[0]).double(f.domain[2]).double(f.domain[1]).double(f.domain[3]);
   w.bit(0);
   const loops = f.loops ?? [];
   w.uint(loops.length).int(loops.length ? (f.outer ?? 0) : -1);
   for (const loop of loops) {
-    w.bit(0).uint(TOPO.loop);
+    storeTopo(w, TOPO.loop);
     noBase(w);
     w.char(1).uint(loop.length);
     for (const ce of loop) {
@@ -245,20 +286,21 @@ export function writeExactGeometry(w: PrcBitWriter, contexts: WBody[][]) {
     w.uint(0).bit(1); // no attributes, the current name
     w.char(0).double(0).double(1e-6).bit(0).bit(0);
     w.uint(bodies.length);
+    ids = { curve: 0, surface: 0, topo: 0, faces: new Map(), surfaces: new Map() };
     for (const body of bodies) {
       w.uint(TOPO.brepData);
       noBase(w);
       w.char(0);
       w.uint(1);
-      w.bit(0).uint(TOPO.connex);
+      storeTopo(w, TOPO.connex);
       noBase(w);
       w.uint(1);
-      w.bit(0).uint(TOPO.shell);
+      storeTopo(w, TOPO.shell);
       noBase(w);
       w.bit(0).uint(body.faces.length);
       for (const f of body.faces) {
         writeFace(w, f);
-        w.char(f.orientation ?? 1);
+        w.char(('orientation' in f ? f.orientation : undefined) ?? 1);
       }
     }
   }

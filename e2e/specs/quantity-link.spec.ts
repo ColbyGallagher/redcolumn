@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PDFDocument, PDFHexString } from 'pdf-lib';
 import { buildWorkbook } from '../../apps/web/src/sheetsync/xlsx.ts';
 import { findSheet, readWorkbook } from '../../apps/web/src/sheetsync/xlsxRead.ts';
 import { expect, test, type App } from '../support/app.ts';
@@ -232,4 +233,39 @@ test.describe('Quantity Link', () => {
     await dialog.getByRole('button', { name: 'Save Link' }).click();
     await expect(dialog.getByText('The workbook has no sheet named “Missing”.')).toBeVisible({ timeout: 15_000 });
   });
+});
+
+test.describe('Quantity Link finds its links by the PDF’s own /ID', () => {
+  /** A one-page PDF whose trailer /ID starts with `permanent` (hex). */
+  async function pdfWithId(permanent: string) {
+    const doc = await PDFDocument.create();
+    doc.addPage([612, 792]);
+    doc.context.trailerInfo.ID = doc.context.obj([PDFHexString.of(permanent), PDFHexString.of('0011')]);
+    return Buffer.from(await doc.save({ useObjectStreams: false }));
+  }
+  /** The estimate with a links sheet holding one row (`id`, `name`, `pdf`) that links Estimate!B3. */
+  const withRow = (id: string, name: string, pdf: string) =>
+    buildWorkbook([
+      { name: 'Estimate', table: [['Item', 'Qty', 'Rate'], ['5/8 GWB (sf)', 0, 2.5], ['Doors (ea)', 0, 400]] },
+      { name: '_redcolumn_qlinks', table: [['redcolumn Quantity Link definitions', '2'], [`id:${id}`, name, `pdf:${pdf}`, JSON.stringify([{ id: 'ql-1', title: '', target: { sheet: 'Estimate', cell: 'B3' }, filter: { subjects: ['Door'] }, total: 'count' }])]] },
+    ]);
+
+  for (const c of [
+    // Saved since with markups, and renamed: another hash and name, the same /ID. Found for certain.
+    { name: 'by /ID', row: ['some-other-hash', 'Old name.pdf', 'a1b2c3d4'], byName: false },
+    // Another /ID and other bytes, the same file name: found, and the dialog says it was by name only.
+    { name: 'by file name only, which the dialog says', row: ['some-other-hash', 'Sheet A101.pdf', 'ffee0099'], byName: true },
+  ] as const) {
+    test(`a workbook's links are found ${c.name}`, async ({ app }) => {
+      test.skip(app.kind === 'desktop', 'The matching is the same in the desktop app; the browser picker is quicker to stub');
+      await app.page.locator('input[type=file][accept*="pdf"]').first().setInputFiles({ name: 'Sheet A101.pdf', mimeType: 'application/pdf', buffer: await pdfWithId('a1b2c3d4') });
+      await expect.poll(async () => (await app.documents()).some((d) => d.active && d.name.startsWith('Sheet A101'))).toBe(true);
+      await stubWorkbookPicker(app, withRow(c.row[0], c.row[1], c.row[2]));
+      await app.cmd('takeoff.quantityLink');
+      const dialog = app.page.getByRole('dialog', { name: 'Quantity Link' });
+      await dialog.getByRole('button', { name: 'Choose Workbook…' }).click();
+      await expect(dialog.getByRole('button', { name: 'Remove link Estimate!B3' })).toBeVisible();
+      await expect(dialog.getByTestId('ql-matched-by-name')).toHaveCount(c.byName ? 1 : 0);
+    });
+  }
 });

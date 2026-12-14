@@ -110,6 +110,11 @@ export interface DocumentInfo {
   permissions: number;
   /** Digital signatures in the file. */
   signatures: number;
+  /**
+   * The first string of the trailer's /ID as hex: the permanent identifier, which stays the same
+   * when the file is updated (ISO 32000-1, 14.4). Empty when the file has none.
+   */
+  fileId: string;
 }
 
 export interface TileRequest {

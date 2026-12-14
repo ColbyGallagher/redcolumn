@@ -54,6 +54,25 @@ test.describe('estimating workflow', () => {
     const foot = app.page.locator('.markups tfoot tr');
     expect(await cellUnder(foot, 'Cost')).toBe('17.00');
     expect(await cellUnder(foot, 'Unit Cost')).toBe('');
+
+    // That came from the column's name, and the column editor says so; setting Total to Average shows the average.
+    await app.cmd('tools.columns');
+    const dialog = app.page.locator('.modal').filter({ has: app.page.locator('h3', { hasText: 'Markup Columns & Statuses' }) });
+    await dialog.locator('button.col-row', { hasText: 'Unit Cost' }).click();
+    const total = dialog.getByTestId('column-total');
+    await expect(total).toHaveValue('none');
+    await expect(dialog).toContainText('Chosen from the column’s name');
+    await total.selectOption('average');
+    await expect(dialog).not.toContainText('Chosen from the column’s name');
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    // (2 + 3 + 5) / 3 = 3.33 to the column's two decimals; Cost still sums.
+    await expect.poll(() => cellUnder(foot, 'Unit Cost')).toBe('Avg 3.33');
+    expect(await cellUnder(foot, 'Cost')).toBe('17.00');
+    // Doors: (2 + 3) / 2 = 2.50.
+    expect(await cellUnder(heading, 'Unit Cost')).toBe('Avg 2.50');
+    const saved = await app.page.evaluate(() => (window.__nb.tools.store as unknown as Store).columnSet().columns as { name: string; total?: string }[]);
+    expect(saved.map((c) => [c.name, c.total])).toEqual([['Unit Cost', 'average'], ['Cost', undefined]]);
   });
 
   test('Symbol Search counts take the armed count tool’s subject, and its box stays on screen with the side panel open', async ({ app }) => {

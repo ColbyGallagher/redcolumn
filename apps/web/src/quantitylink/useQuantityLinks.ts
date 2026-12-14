@@ -3,8 +3,13 @@ import { checkQuantityLinks, quantityTotal, type QuantityLinkDef, type QuantityR
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { recallHandle, rememberHandle } from '../storage/diskHandles';
 import { localExcel } from '../sheetsync/targets';
+<<<<<<< HEAD
 import type { LinkOutcome, LinkPlan } from './apply';
 import type { DocIdentity } from './workbookStore';
+=======
+import { findStoredLinksIn, planLinks, sha256Hex, type LinkOutcome } from './apply';
+import type { DocIdentity, MatchedBy } from './workbookStore';
+>>>>>>> outclass/guesses
 
 /**
  * Quantity Link for one document: its links (cells of a workbook, each with a filter and a total)
@@ -83,9 +88,16 @@ export interface QuantityLinkHost {
 }
 
 /** The saved links with those the workbook keeps for the document in their place, when it keeps some: the workbook is shared, this computer's copy is not. */
+<<<<<<< HEAD
 async function withStored(bytes: Uint8Array, base: SavedQuantityLinks, doc: DocIdentity): Promise<SavedQuantityLinks> {
   const stored = await (await apply()).storedLinksIn(bytes, doc).catch(() => null);
   return stored && JSON.stringify(stored) !== JSON.stringify(base.links) ? { ...base, links: stored } : base;
+=======
+async function withStored(bytes: Uint8Array, base: SavedQuantityLinks, doc: DocIdentity, found: (by: MatchedBy | null) => void): Promise<SavedQuantityLinks> {
+  const stored = await findStoredLinksIn(bytes, doc).catch(() => null);
+  found(stored?.by ?? null);
+  return stored && JSON.stringify(stored.links) !== JSON.stringify(base.links) ? { ...base, links: stored.links } : base;
+>>>>>>> outclass/guesses
 }
 
 /** A key of every link's total, so an unchanged set of totals is not written again. */
@@ -97,7 +109,7 @@ function totalsKey(links: readonly QuantityLinkDef[], records: readonly Quantity
  * `getRecords` gives the document's markups as records; it is called again when anything in
  * `version` changes, and only while it is needed (`open`, or links and a workbook to keep up to date).
  */
-export function useQuantityLinks(docKey: string | null, docId: string | null, open: boolean, getRecords: () => QuantityRecord[], version: readonly unknown[], host: QuantityLinkHost) {
+export function useQuantityLinks(docKey: string | null, docId: string | null, pdfId: string | null, open: boolean, getRecords: () => QuantityRecord[], version: readonly unknown[], host: QuantityLinkHost) {
   const [saved, setSaved] = useState<SavedQuantityLinks>(() => (docKey ? loadSaved(docKey) : { workbook: null, links: [] }));
   const needed = open || (saved.links.length > 0 && !!saved.workbook);
   // `version` holds what the records depend on; its length never changes.
@@ -110,7 +122,10 @@ export function useQuantityLinks(docKey: string | null, docId: string | null, op
   const running = useRef<Promise<void>>(Promise.resolve());
   // An update waiting behind the running one: further changes join it rather than queue more.
   const queued = useRef(false);
-  const doc: DocIdentity | null = docKey && docId ? { id: docId, name: docKey } : null;
+  const doc: DocIdentity | null = docKey && docId ? { id: docId, name: docKey, ...(pdfId ? { pdfId } : {}) } : null;
+  // The workbook's links were found only by this document's file name: shown, so a wrong match is noticed.
+  const [matchedByName, setMatchedByName] = useState(false);
+  const found = useCallback((by: MatchedBy | null) => setMatchedByName(by === 'name'), []);
   const latest = useRef({ saved, records, doc });
   latest.current = { saved, records, doc };
 
@@ -124,10 +139,11 @@ export function useQuantityLinks(docKey: string | null, docId: string | null, op
     setOutcomes(new Map());
     written.current = null;
     setReady(false);
+    setMatchedByName(false);
     const s = docKey ? session.get(docKey) : undefined;
     const take = async (bytes: Uint8Array) => {
-      const d = docKey && docId ? { id: docId, name: docKey } : null;
-      const got = d ? await withStored(bytes, next, d) : next;
+      const d = docKey && docId ? { id: docId, name: docKey, ...(pdfId ? { pdfId } : {}) } : null;
+      const got = d ? await withStored(bytes, next, d, found) : next;
       if (got !== next && docKey) {
         store(docKey, got);
         setSaved(got);
@@ -161,8 +177,19 @@ export function useQuantityLinks(docKey: string | null, docId: string | null, op
         live = false;
       };
     }
+    if (docKey && next.workbook?.kind === 'browser' && s) {
+      // This session's workbook, read again: the PDF's /ID can arrive after the workbook was chosen.
+      let live = true;
+      void (s.handle ? s.handle.getFile().then(async (f) => new Uint8Array(await f.arrayBuffer())) : Promise.resolve(s.bytes))
+        .then((bytes) => (live && bytes ? take(bytes) : undefined))
+        .catch(() => undefined)
+        .finally(() => live && setReady(true));
+      return () => {
+        live = false;
+      };
+    }
     setReady(true);
-  }, [docKey, docId]);
+  }, [docKey, docId, pdfId]);
 
   const change = useCallback(
     (next: SavedQuantityLinks) => {
@@ -257,7 +284,7 @@ export function useQuantityLinks(docKey: string | null, docId: string | null, op
         const picked = await excel.pickExisting();
         if (!picked) return;
         const next = { ...latest.current.saved, workbook: { kind: 'desktop' as const, id: picked.id, name: picked.name } };
-        change(doc ? await withStored(picked.bytes, next, doc) : next);
+        change(doc ? await withStored(picked.bytes, next, doc, found) : next);
       } else {
         const picker = (window as unknown as { showOpenFilePicker?: Picker }).showOpenFilePicker;
         if (picker) {
@@ -275,7 +302,7 @@ export function useQuantityLinks(docKey: string | null, docId: string | null, op
           setBrowserMode('handle');
           void rememberHandle(handleKey(docKey), h);
           const next = { ...latest.current.saved, workbook: { kind: 'browser' as const, name: h.name } };
-          change(doc ? await withStored(new Uint8Array(await (await h.getFile()).arrayBuffer()), next, doc) : next);
+          change(doc ? await withStored(new Uint8Array(await (await h.getFile()).arrayBuffer()), next, doc, found) : next);
         } else {
           const file = await host.pickFile(`.xlsx,${XLSX}`);
           if (!file) return;
@@ -283,14 +310,14 @@ export function useQuantityLinks(docKey: string | null, docId: string | null, op
           session.set(docKey, { bytes });
           setBrowserMode('bytes');
           const next = { ...latest.current.saved, workbook: { kind: 'browser' as const, name: file.name } };
-          change(doc ? await withStored(bytes, next, doc) : next);
+          change(doc ? await withStored(bytes, next, doc, found) : next);
         }
       }
       setStatus({ kind: 'idle' });
     } catch (err) {
       setStatus({ kind: 'error', message: err instanceof Error ? err.message : String(err) });
     }
-  }, [docKey, docId, change, host]);
+  }, [docKey, docId, pdfId, change, host, found]);
 
   const setLinks = useCallback((links: QuantityLinkDef[]) => change({ ...latest.current.saved, links }), [change]);
   const unlinkWorkbook = useCallback(() => {
@@ -310,5 +337,5 @@ export function useQuantityLinks(docKey: string | null, docId: string | null, op
     if (ready && autoKey && canWrite && autoKey !== written.current) void update(false);
   }, [ready, autoKey, canWrite, update]);
 
-  return { saved, records, status, outcomes, canWrite, downloadOnly: saved.workbook?.kind === 'browser' && browserMode === 'bytes', setLinks, chooseWorkbook, unlinkWorkbook, update };
+  return { saved, records, status, outcomes, matchedByName, canWrite, downloadOnly: saved.workbook?.kind === 'browser' && browserMode === 'bytes', setLinks, chooseWorkbook, unlinkWorkbook, update };
 }
