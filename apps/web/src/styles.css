@@ -1482,6 +1482,7 @@ select[size] {
   max-width: 130px;
 }
 
+
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -7806,4 +7807,12 @@ input.m3d-name:focus {
 .m3d-comments p {
   margin: 0 0 4px;
   white-space: pre-wrap;
+}
+
+/* The ribbon's page scale grows to show a calibrated scale's full reading, such as 1" = 7'-2 3/8". */
+.ribbon .scale select,
+.rb-props .prop-line > .field.scale > select {
+  width: auto;
+  min-width: 112px;
+  max-width: 190px;
 }
