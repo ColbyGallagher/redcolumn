@@ -308,6 +308,7 @@ import { fileLocationToken, movedFiles, tokenOf } from './desktop/tokens';
 import { SessionFolderDrive } from './studio/drive/folder';
 import { parseRelayId, parseRelayInvite, RelayDrive, rememberRelay } from './studio/drive/relay';
 import { confirmAssistant } from './desktop/assistantConfirm';
+import { describeToolCall } from './desktop/actionText';
 import { installAssistant } from './desktop/installAssistant';
 import { ChatPanel } from './components/ChatPanel';
 import { browserSignIn, desktopSignIn } from './chat/session';
@@ -7116,12 +7117,13 @@ export function App() {
     const env = assistantRuntime.current;
     return assistantCall(env.documents(), method, args, env);
   }, []);
+  const chatCommandLabel = useCallback((id: string) => commandsRef.current.get(id)?.label, []);
   const chatApprove = useCallback(
-    (tool: string, args: Record<string, unknown>) => {
-      const details = JSON.stringify(args);
-      return confirmAssistant(msg('Glean wants to use {tool} on the open drawing: {details}', { tool, details: details.length > 400 ? `${details.slice(0, 400)}…` : details }));
+    (tool: string, args: Record<string, unknown>, title: string | undefined) => {
+      const action = describeToolCall(tool, args, { commandLabel: chatCommandLabel, toolTitle: () => title });
+      return confirmAssistant(msg('Glean asks to: {action}', { action: action.summary }), action.details);
     },
-    [],
+    [chatCommandLabel],
   );
 
   // The Markups list's filter dims or hides what it leaves out, on the active pane's pages.
@@ -11408,7 +11410,7 @@ export function App() {
             onMessage={setNotice}
           />
         ) : tab === 'chat' ? (
-          <ChatPanel signIn={chatSignIn} run={chatRun} approve={chatApprove} />
+          <ChatPanel signIn={chatSignIn} run={chatRun} approve={chatApprove} commandLabel={chatCommandLabel} />
         ) : tab === 'geospatial' ? (
           <GeospatialPanel
             docKey={activeOpen?.file.hash ?? null}

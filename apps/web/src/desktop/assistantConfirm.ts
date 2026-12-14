@@ -6,6 +6,8 @@ const NEXT_PROMPT_DELAY_MS = 350;
 
 interface Prompt {
   message: string;
+  /** One line per item the action touches, listed under the message. */
+  details: readonly string[];
   resolve: (ok: boolean) => void;
   timer: ReturnType<typeof setTimeout> | null;
 }
@@ -41,10 +43,12 @@ function finish(ok: boolean) {
   }, NEXT_PROMPT_DELAY_MS);
 }
 
+const NO_DETAILS: readonly string[] = [];
+
 /** One confirmation at a time. A second destructive call waits until this dialog closes. */
-export function confirmAssistant(message: string): Promise<boolean> {
+export function confirmAssistant(message: string, details: readonly string[] = NO_DETAILS): Promise<boolean> {
   return new Promise((resolve) => {
-    waiting.push({ message, resolve, timer: null });
+    waiting.push({ message, details, resolve, timer: null });
     const was = showing;
     showNext();
     if (showing !== was) emit();
@@ -61,6 +65,11 @@ export function denyAssistant() {
 
 export function assistantPrompt(): string | null {
   return showing?.message ?? null;
+}
+
+/** The lines listed under the prompt showing now (the same array until it changes). */
+export function assistantPromptDetails(): readonly string[] {
+  return showing?.details ?? NO_DETAILS;
 }
 
 export function subscribeAssistantPrompt(listener: () => void): () => void {
