@@ -134,6 +134,8 @@ export interface WorkspaceState {
   lineSets: LineSet[];
   /** Markup scripts saved from Tools › Scripts (kept on this device, with the profile). */
   scripts?: SavedScript[];
+  /** Bulk sequences saved from Bulk › Sequences (read with readSavedSequences: older or edited profiles may hold anything). */
+  sequences?: unknown[];
   /** Imported Revu hatch sets (.bhx), offered in the Hatch pickers. */
   hatchSets: HatchSet[];
   /** Imported Revu bookmark templates, offered in the Bookmarks panel (the built-in one is always there). */
