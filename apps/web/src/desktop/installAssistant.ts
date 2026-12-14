@@ -6,7 +6,7 @@ export interface AssistantRuntime {
   documents: () => readonly AssistantDocument[];
   commands: () => ReadonlyMap<string, AssistantCommand>;
   toolsFor: (documentId: string) => AssistantTools | null;
-  confirm: (message: string) => Promise<boolean>;
+  confirm: (message: string, details?: readonly string[]) => Promise<boolean>;
 }
 
 /** Answers tool calls from the desktop main process. Does nothing in the browser. */

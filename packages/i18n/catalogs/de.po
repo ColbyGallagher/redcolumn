@@ -962,7 +962,7 @@ msgid "Glean Chat"
 msgstr ""
 
 #: apps/web/src/App.tsx
-msgid "Glean wants to use {tool} on the open drawing: {details}"
+msgid "Glean asks to: {action}"
 msgstr ""
 
 #: apps/web/src/App.tsx
@@ -1134,7 +1134,7 @@ msgstr "Überlagerung wird erstellt"
 msgid "Marked {count, plural, one {# match} other {# matches}} for redaction. Tools › Redaction › Apply Redactions removes them."
 msgstr "{count, plural, one {# Treffer} other {# Treffer}} zum Schwärzen markiert. Werkzeuge › Schwärzung › Schwärzungen anwenden entfernt sie."
 
-#: apps/web/src/App.tsx apps/web/src/components/GroupingReview.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SearchPanel.tsx
+#: apps/web/src/App.tsx apps/web/src/components/GroupingReview.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SearchPanel.tsx apps/web/src/desktop/actionText.ts
 msgid "Markup"
 msgstr "Markierung"
 
@@ -5148,6 +5148,10 @@ msgstr "Assistenten zulassen?"
 msgid "Deny"
 msgstr "Ablehnen"
 
+#: apps/web/src/components/AssistantConfirmDialog.tsx apps/web/src/components/ChatPanel.tsx apps/web/src/components/standardsWizard/CalloutStep.tsx apps/web/src/components/standardsWizard/ChainageStep.tsx
+msgid "and {count} more"
+msgstr "und {count} weitere"
+
 #: apps/web/src/components/BatchDialog.tsx apps/web/src/components/SequencesDialog.tsx
 msgid ", {count} failed"
 msgstr ", {count} fehlgeschlagen"
@@ -6419,7 +6423,15 @@ msgid "New Chat"
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
+msgid "Not done: {action}"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
 msgid "Or paste a Glean API token"
+msgstr ""
+
+#: apps/web/src/components/ChatPanel.tsx
+msgid "Result"
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
@@ -6463,14 +6475,6 @@ msgid "Use Token"
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
-msgid "Used {tool}"
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
-msgid "Using {tool}…"
-msgstr ""
-
-#: apps/web/src/components/ChatPanel.tsx
 msgid "Your agents"
 msgstr ""
 
@@ -6479,7 +6483,7 @@ msgid "your-company, or its Glean address"
 msgstr ""
 
 #: apps/web/src/components/ChatPanel.tsx
-msgid "{tool} did not run"
+msgid "{action}…"
 msgstr ""
 
 #: apps/web/src/components/CloseOutDialog.tsx
@@ -22190,10 +22194,6 @@ msgstr "Dieser Satz hat keine"
 msgid "Where to draw the {value} box on a sample drawing"
 msgstr "Wo der Rahmen für {value} auf einer Beispielzeichnung gezeichnet wird"
 
-#: apps/web/src/components/standardsWizard/CalloutStep.tsx apps/web/src/components/standardsWizard/ChainageStep.tsx
-msgid "and {count} more"
-msgstr "und {count} weitere"
-
 #: apps/web/src/components/standardsWizard/CalloutStep.tsx apps/web/src/components/standardsWizard/ChainageStep.tsx apps/web/src/components/standardsWizard/MatchLineStep.tsx
 msgid "no text"
 msgstr "kein Text"
@@ -23252,6 +23252,130 @@ msgstr ""
 
 #: apps/web/src/connect/authErrors.ts
 msgid "You are signed in with a different email address than this invitation."
+msgstr ""
+
+#: apps/web/src/desktop/actionText.ts
+msgid "Change markup {ref}: {changes}"
+msgstr ""
+
+#: apps/web/src/desktop/actionText.ts
+msgid "Change {count, plural, one {# markup} other {# markups}}: {changes}"
+msgstr ""
+
+#: apps/web/src/desktop/actionText.ts
+msgid "Delete {count, plural, one {# markup} other {# markups}}"
+msgstr ""
+
+#: apps/web/src/desktop/actionText.ts
+msgid "Draw 1 {kind} on {where}"
+msgstr ""
+
+#: apps/web/src/desktop/actionText.ts
+msgid "Draw 1 {kind} on {where} ({labels})"
+msgstr ""
+
+#: apps/web/src/desktop/actionText.ts
+msgid "Draw {count, plural, one {# markup} other {# markups}} on {where}"
+msgstr ""
+
+#: apps/web/src/desktop/actionText.ts
+msgid "Draw {count} × {kind} on {where}"
+msgstr ""
+
+#: apps/web/src/desktop/actionText.ts
+msgid "Edit markup {ref} ({parts})"
+msgstr ""
+
+#: apps/web/src/desktop/actionText.ts
+msgid "Edit {count, plural, one {# markup} other {# markups}}"
+msgstr ""
+
+#: apps/web/src/desktop/actionText.ts
+msgid "List the commands"
+msgstr ""
+
+#: apps/web/src/desktop/actionText.ts
+msgid "List the markups"
+msgstr ""
+
+#: apps/web/src/desktop/actionText.ts
+msgid "List the markups on page {page}"
+msgstr ""
+
+#: apps/web/src/desktop/actionText.ts
+msgid "List the open drawings"
+msgstr ""
+
+#: apps/web/src/desktop/actionText.ts
+msgid "List the tools"
+msgstr ""
+
+#: apps/web/src/desktop/actionText.ts
+msgid "Look at page {page}"
+msgstr ""
+
+#: apps/web/src/desktop/actionText.ts
+msgid "Look at the page on screen"
+msgstr ""
+
+#: apps/web/src/desktop/actionText.ts
+msgid "Look for tools about {query}"
+msgstr ""
+
+#: apps/web/src/desktop/actionText.ts
+msgid "Read the text on page {page}"
+msgstr ""
+
+#: apps/web/src/desktop/actionText.ts
+msgid "Read the text on the page on screen"
+msgstr ""
+
+#: apps/web/src/desktop/actionText.ts
+msgid "Run the command {command}"
+msgstr ""
+
+#: apps/web/src/desktop/actionText.ts
+msgid "Select {count, plural, one {# markup} other {# markups}}"
+msgstr ""
+
+#: apps/web/src/desktop/actionText.ts
+msgid "Take a picture of page {page}"
+msgstr ""
+
+#: apps/web/src/desktop/actionText.ts
+msgid "Take a picture of the page on screen"
+msgstr ""
+
+#: apps/web/src/desktop/actionText.ts
+msgid "comment: {value}"
+msgstr ""
+
+#: apps/web/src/desktop/actionText.ts
+msgid "status: {value}"
+msgstr ""
+
+#: apps/web/src/desktop/actionText.ts
+msgid "subject: {value}"
+msgstr ""
+
+#: apps/web/src/desktop/actionText.ts
+msgid "text: {value}"
+msgstr ""
+
+#: apps/web/src/desktop/actionText.ts
+msgid "the page on screen"
+msgstr ""
+
+#: apps/web/src/desktop/actionText.ts apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "{count, plural, one {# item} other {# items}}"
+msgstr ""
+
+#: apps/web/src/desktop/actionText.ts
+msgid "{count, plural, one {page {pages}} other {pages {pages}}}"
+msgstr ""
+
+#: apps/web/src/desktop/actionText.ts
+msgid "{kind} on page {page}"
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
@@ -26611,10 +26735,6 @@ msgstr ""
 
 #: apps/web/src/review/ProjectRegisterPanel.tsx
 msgid "Ticked"
-msgstr ""
-
-#: apps/web/src/review/ProjectRegisterPanel.tsx
-msgid "{count, plural, one {# item} other {# items}}"
 msgstr ""
 
 #: apps/web/src/review/ProjectRegisterPanel.tsx
