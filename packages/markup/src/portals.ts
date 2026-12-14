@@ -42,6 +42,7 @@ export const PORTAL_LOCAL_FIELDS: ReadonlySet<string> = new Set([
   'portalLink',
   'groupId',
   'capture',
+  'photos',
   'status',
   'statusHistory',
   'replies',
@@ -135,7 +136,7 @@ function applyPatch(m: Markup, patch: Record<string, unknown>, at: number): Mark
 /** A copy of `src` for another page of its portal: the same shared fields, its own review state. */
 export function mirrorCopy(src: Markup, pageIndex: number, id: string, link: PortalLink, at: number): Markup {
   const copy: Record<string, unknown> = structuredClone({ ...src });
-  for (const k of ['pdfAnnot', 'groupId', 'capture', 'statusHistory', 'replies', 'seq', 'checked', 'flagged']) delete copy[k];
+  for (const k of ['pdfAnnot', 'groupId', 'capture', 'photos', 'statusHistory', 'replies', 'seq', 'checked', 'flagged']) delete copy[k];
   return { ...(copy as unknown as Markup), id, pageIndex, portalLink: link, createdAt: at, modifiedAt: at };
 }
 

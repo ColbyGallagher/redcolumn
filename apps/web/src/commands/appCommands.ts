@@ -10,7 +10,7 @@ import type { CadTool } from '../markup/cadTools';
 import { cadToolName, flowShapeName } from '../i18n/names';
 import { MARKUP_TOOLS, MEASURE_TOOLS } from '../components/ToolBar';
 import type { ToolbarStyle } from '../workspace/profiles';
-import { FLOW_SHAPES, type FlowShapeKind, type Side } from '@nb/markup';
+import { FLOW_SHAPES, type FlowShapeKind, type PunchKind, type Side } from '@nb/markup';
 
 /** The CAD Modify tools' commands, in menu order. */
 export const CAD_COMMANDS: readonly [id: string, tool: CadTool][] = [
@@ -290,6 +290,19 @@ export interface CommandActions {
   connectorRoute: (route: 'elbow' | 'straight') => void;
   /** Runs a 3D view action on the model in front. */
   model3d: (action: ModelAction) => void;
+  /** Capture: picture files, or the camera's photos, added to the selected markup; or its photos shown large. */
+  addPhotos: () => void;
+  takePhoto: () => void;
+  viewPhotos: () => void;
+  /** Punch: arms a punch tool, which places the next numbered item (a flag or a callout). */
+  punchTool: (kind: PunchKind, shape: 'flag' | 'callout') => void;
+  /** Punch: adds the punch columns (Location, Trade, Assigned To, Due) and statuses the document lacks. */
+  punchColumns: () => void;
+  /** Steps the selected markups' status on (1) or back (-1) through the document's statuses. */
+  stepStatus: (by: 1 | -1) => void;
+  /** Punch: the Markups list shows the open items (of one trade). */
+  showOpenItems: () => void;
+  punchReport: () => void;
 }
 
 /** The state commands depend on. */
@@ -332,6 +345,8 @@ export interface CommandState {
   selectionCropped: boolean;
   /** Adjust Image has pictures selected to work on; Picture Colours has exactly one. */
   selectionPictures: number;
+  /** Photos on the one selected markup (Capture). */
+  selectionPhotos?: number;
   /** Whether a Modify tool can work on the selection (true when nothing is selected). */
   selectionFits: (tool: CadTool | 'offset') => boolean;
   canPaste: boolean;
@@ -682,6 +697,18 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('edit.cutContent', 'Edit', msg('Cut Content'), () => a.setTool('cutContent'), s.pagesEditable && s.editable && s.canSaveCopy, s.tool === 'cutContent'),
     cmd('edit.editText', 'Edit', msg('Edit Text'), () => a.setTool('editText'), s.pagesEditable && s.editable, s.tool === 'editText'),
     cmd('edit.selectText', 'Edit', msg('Select Text'), () => a.setTool('selectText'), doc, s.tool === 'selectText'),
+    cmd('capture.addPhotos', 'Tools', msg('Add Photos…'), a.addPhotos, s.selectionCount === 1 && s.editable),
+    cmd('capture.takePhoto', 'Tools', msg('Take Photo…'), a.takePhoto, s.selectionCount === 1 && s.editable),
+    cmd('capture.viewPhotos', 'Tools', msg('View Photos'), a.viewPhotos, s.selectionCount === 1 && !!s.selectionPhotos),
+    cmd('punch.item', 'Tools', msg('Punch Item'), () => a.punchTool('punch', 'flag'), doc && s.editable),
+    cmd('punch.callout', 'Tools', msg('Punch Callout'), () => a.punchTool('punch', 'callout'), doc && s.editable),
+    // translators: Request for Information, a question to the designer on a construction project
+    cmd('punch.rfi', 'Tools', msg('RFI'), () => a.punchTool('rfi', 'flag'), doc && s.editable),
+    cmd('punch.columns', 'Tools', msg('Add Punch Columns & Statuses'), a.punchColumns, doc && s.editable),
+    cmd('punch.nextStatus', 'Edit', msg('Next Status'), () => a.stepStatus(1), sel && s.editable),
+    cmd('punch.previousStatus', 'Edit', msg('Previous Status'), () => a.stepStatus(-1), sel && s.editable),
+    cmd('punch.showOpen', 'Tools', msg('Show Open Punch Items…'), a.showOpenItems, doc),
+    cmd('punch.report', 'Tools', msg('Punch Report…'), a.punchReport, doc && s.canSaveCopy),
     cmd('tools.columns', 'Tools', msg('Markup Columns & Statuses…'), a.manageColumns, doc),
     cmd('tools.assemblies', 'Tools', msg('Assemblies…'), a.manageAssemblies, doc),
     cmd('tools.library', 'Tools', msg('Browse Library…'), a.browseLibrary, true),

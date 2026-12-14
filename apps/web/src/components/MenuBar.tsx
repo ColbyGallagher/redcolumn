@@ -693,6 +693,23 @@ export function MenuBar({ commands, author, onAuthorChange, recents, profiles, a
               <Cmd id="tools.applyRedactions" />
               <Cmd id="tools.bulkRedact" />
             </Submenu>
+            <Submenu label={msg('Punch')}>
+              <Cmd id="punch.item" />
+              <Cmd id="punch.callout" />
+              <Cmd id="punch.rfi" />
+              <Sep />
+              <Cmd id="punch.nextStatus" />
+              <Cmd id="punch.previousStatus" />
+              <Cmd id="punch.showOpen" />
+              <Sep />
+              <Cmd id="punch.columns" />
+              <Cmd id="punch.report" />
+            </Submenu>
+            <Submenu label={msg('Capture')}>
+              <Cmd id="capture.addPhotos" />
+              <Cmd id="capture.takePhoto" />
+              <Cmd id="capture.viewPhotos" />
+            </Submenu>
             <Cmd id="tool.hyperlink" />
             <Cmd id="tool.attachment" />
             <Cmd id="tools.sound" />

@@ -16,6 +16,8 @@ export interface SummaryRow {
   cells: string[];
   /** Markup colour, shown as a swatch in the first column. */
   color?: string;
+  /** Capture photos (JPEG or PNG bytes), shown as a strip of small pictures under the row. */
+  photos?: { bytes: Uint8Array; kind: 'jpg' | 'png' }[];
 }
 
 export interface SummaryOptions {
@@ -33,6 +35,8 @@ const FONT_SIZE = 8;
 const LINE = 10;
 const PAD = 3;
 const HEADER_H = 18;
+/** A photo under a row: its box in points. */
+const PHOTO = { w: 96, h: 72 };
 
 function hex(color: string) {
   const n = parseInt(color.replace('#', '').padEnd(6, '0').slice(0, 6), 16);
@@ -115,10 +119,21 @@ export async function appendSummary(doc: PDFDocument, opts: SummaryOptions): Pro
     drawHeaderRow();
   };
 
+  // Photos that will not decode are left out rather than failing the summary.
+  const photosOf = await Promise.all(
+    opts.rows.map(async (row) =>
+      (await Promise.all((row.photos ?? []).map((p) => (p.kind === 'png' ? doc.embedPng(p.bytes) : doc.embedJpg(p.bytes)).catch(() => null)))).filter((x) => !!x),
+    ),
+  );
+  const perStrip = Math.max(1, Math.floor((usable - PAD) / (PHOTO.w + PAD)));
+
   newPage(true);
   opts.rows.forEach((row, r) => {
     const cellLines = row.cells.map((text, i) => wrap(font, safe(font, text), widths[i]! - PAD * 2 - (i === 0 && row.color ? 9 : 0), FONT_SIZE));
-    const h = Math.max(...cellLines.map((l) => l.length)) * LINE + PAD * 2;
+    const photos = photosOf[r]!;
+    const strips = Math.ceil(photos.length / perStrip);
+    const textH = Math.max(...cellLines.map((l) => l.length)) * LINE + PAD * 2;
+    const h = textH + strips * (PHOTO.h + PAD);
     if (y - h < MARGIN + 14) newPage(false);
     if (r % 2) page.drawRectangle({ x: MARGIN, y: y - h, width: usable, height: h, color: rgb(0.96, 0.97, 0.98) });
     let x = MARGIN;
@@ -133,6 +148,12 @@ export async function appendSummary(doc: PDFDocument, opts: SummaryOptions): Pro
         page.drawText(line, { x: lx, y: y - PAD - (li + 1) * LINE + 2.5, size: FONT_SIZE, font, color: rgb(0.1, 0.1, 0.12) });
       });
       x += widths[i]!;
+    });
+    photos.forEach((img, i) => {
+      const k = Math.min(PHOTO.w / img.width, PHOTO.h / img.height);
+      const col = i % perStrip;
+      const top = y - textH - Math.floor(i / perStrip) * (PHOTO.h + PAD);
+      page.drawImage(img, { x: MARGIN + PAD + col * (PHOTO.w + PAD), y: top - img.height * k, width: img.width * k, height: img.height * k });
     });
     page.drawLine({ start: { x: MARGIN, y: y - h }, end: { x: PAGE.w - MARGIN, y: y - h }, thickness: 0.5, color: border });
     y -= h;
