@@ -153,7 +153,8 @@ test.describe('Quantity Link', () => {
       if (app.kind === 'desktop') await app.answerOpenDialog(join(dir!, 'Estimate.xlsx'));
       await dialog.getByRole('button', { name: 'Choose Workbook…' }).click();
       await expect(dialog.getByTestId('ql-link')).toHaveCount(2);
-      await expect(dialog.getByTestId('ql-value')).toHaveText(['10', '200 ft²']);
+      // Area in the list's unit label (sf), not ft².
+      await expect(dialog.getByTestId('ql-value')).toHaveText(['10', '200 sf']);
     } finally {
       if (dir) rmSync(dir, { recursive: true, force: true });
     }
@@ -185,6 +186,36 @@ test.describe('Quantity Link', () => {
     file = await download;
     const c = await cells(async () => new Uint8Array(readFileSync((await file.path())!)));
     expect([c.doors, c.rate, c.sheets]).toEqual([3, 2.5, ['Estimate', 'Notes', '_redcolumn_qlinks']]);
+  });
+
+  test('at 1440 x 900 the link form is readable: units as the list names them, one name per total, inputs full height', async ({ app }) => {
+    test.skip(app.kind === 'desktop', 'Layout and labels are the same in the desktop app; the browser picker is quicker to stub');
+    await app.page.setViewportSize({ width: 1440, height: 900 });
+    // A custom number column called Cost, like the built-in total.
+    await app.page.evaluate(() => {
+      const store = window.__nb.tools.store as unknown as { columnSet(): { columns: unknown[]; statuses: unknown[] }; setColumnSet(s: object): void };
+      const set = store.columnSet();
+      store.setColumnSet({ ...set, columns: [...set.columns, { id: 'cost', name: 'Cost', type: 'number' }] });
+    });
+    await stubWorkbookPicker(app, estimate());
+    await app.cmd('takeoff.quantityLink');
+    const dialog = app.page.getByRole('dialog', { name: 'Quantity Link' });
+    await dialog.getByRole('button', { name: 'Choose Workbook…' }).click();
+    await dialog.getByRole('button', { name: 'Add Link…' }).click();
+    const total = dialog.getByRole('combobox', { name: 'Total', exact: true });
+    const names = await total.locator('option').allInnerTexts();
+    expect(names.filter((n) => n === 'Cost')).toHaveLength(1);
+    expect(names).toContain('Cost (custom column)');
+    await total.selectOption('area');
+    await dialog.getByRole('listbox', { name: 'Subject', exact: true }).selectOption(['5/8 GWB']);
+    // The room's area (about 200; the clicks land a hair off the corners) in sf, as the list shows it.
+    await expect(dialog.getByTestId('ql-preview')).toContainText(/^200(\.\d+)? sf from 1 markup/);
+    // Every text box and drop-down is at least as tall as the text it holds.
+    for (const field of [dialog.getByLabel('Cell or name'), total, dialog.getByLabel('Pages')]) {
+      const box = (await field.boundingBox())!;
+      const font = await field.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+      expect(box.height).toBeGreaterThanOrEqual(font * 1.5);
+    }
   });
 
   test('a page range that cannot be read is refused, and a link to a sheet the workbook lacks says so', async ({ app }) => {

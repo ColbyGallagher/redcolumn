@@ -1,4 +1,4 @@
-import { effectiveKind, areaUnitOf, DEFAULT_SCALE, volumeUnitOf } from '@nb/measure';
+import { effectiveKind, areaLabelOf, DEFAULT_SCALE, volumeLabelOf } from '@nb/measure';
 import { isMeasureKind, measureProps, spaceName, spacesContaining, type Assembly, type Markup } from '@nb/markup';
 import type { QuantityRecord } from '@nb/markup/quantityLink';
 import { markupQuantities } from '../assemblies/quantities';
@@ -45,7 +45,8 @@ export function quantityRecords(markups: readonly Markup[], ctx: CellContext, as
         spaces: spacesContaining(m, spaces).map(spaceName),
         page: m.pageIndex + 1,
         values,
-        units: { length: scale.unit, area: `${areaUnitOf(scale)}²`, volume: `${volumeUnitOf(scale)}³` },
+        // The labels the Markups list shows (sf, cy), so both name a unit the same way.
+        units: { length: scale.unit, area: areaLabelOf(scale), volume: volumeLabelOf(scale) },
       };
     });
 }
@@ -58,4 +59,15 @@ export function choices(records: readonly QuantityRecord[], pick: (r: QuantityRe
     for (const x of typeof v === 'string' ? [v] : v) if (x.trim() && !seen.has(x.trim().toLowerCase())) seen.set(x.trim().toLowerCase(), x.trim());
   }
   return [...seen.values()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+}
+
+/**
+ * The Total choices' names: the built-in totals, then the number columns, a column named like a
+ * built-in (a custom "Cost") told apart by `suffix` so the list never shows the same name twice.
+ */
+export function totalChoiceNames(builtIn: Readonly<Record<string, string>>, columns: readonly { key: string; label: string }[], suffix: (name: string) => string): Record<string, string> {
+  const out: Record<string, string> = { ...builtIn };
+  const taken = new Set(Object.values(builtIn).map((n) => n.trim().toLowerCase()));
+  for (const c of columns) out[c.key] = taken.has(c.label.trim().toLowerCase()) ? suffix(c.label) : c.label;
+  return out;
 }
