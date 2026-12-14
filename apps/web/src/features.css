@@ -9717,9 +9717,36 @@ tr.hidden-markup td {
 }
 
 .chat-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
   margin: 6px 0 0;
-  padding-inline-start: 16px;
+  padding: 0;
+  list-style: none;
   white-space: normal;
+}
+
+.chat-sources li {
+  max-width: 100%;
+}
+
+.chat-source {
+  display: inline-block;
+  max-width: 100%;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--muted);
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-source:hover {
+  color: inherit;
+  border-color: currentColor;
 }
 
 .chat-tool {
@@ -9738,13 +9765,34 @@ tr.hidden-markup td {
   border-inline-start-color: #d0573c;
 }
 
-.chat-tool pre {
+.chat-tool.running {
+  border-inline-start-color: #8b6cf0;
+}
+
+.chat-tool-lines {
   margin: 4px 0 0;
+  padding-inline-start: 16px;
   max-height: 160px;
   overflow: auto;
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-size: 11px;
+}
+
+.chat-tool-lines.result {
+  border-top: 1px solid var(--border);
+  padding-top: 4px;
+}
+
+.assistant-confirm-details {
+  margin: 0 0 12px;
+  padding-inline-start: 18px;
+  max-height: 200px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.assistant-confirm-details .more {
+  color: var(--muted);
 }
 
 .chat-status {

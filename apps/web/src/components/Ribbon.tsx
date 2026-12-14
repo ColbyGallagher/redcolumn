@@ -24,6 +24,8 @@ import { RibbonAssembly } from './RibbonAssembly';
 import { MARKUP_GROUPS, MARKUP_TOOLS, MarkupFields, MEASURE_GROUPS, MEASURE_TOOLS, StyleControls, toolTitle, type ToolBarProps, type UnitsScaleProps } from './ToolBar';
 import { SnapshotScaleInput, snapshotsOf } from './SnapshotScaleField';
 import { flowShapeName, lengthUnitName } from '../i18n/names';
+import { addCommand, arrangeSlots, emptyRibbon, groupKey, MY_COMMANDS_GROUP, removeCommand, setTabCommands, type RibbonLayout } from '../workspace/toolbarLayout';
+import type { RibbonTabGroups } from './CustomizeToolbarsDialog';
 
 /** A 16 × 16 line icon for a ribbon button, drawn in the text colour. */
 function ic(d: string, extra?: ReactNode): ReactNode {
@@ -309,6 +311,12 @@ Object.assign(ICONS, {
   'document.bulkInsertPages': MENU_ICONS.pageInsert,
   'file.combine': ic('M2 2h5v6H2zM9 2h5v6H9zM4.5 8v2.5h7V8M8 10.5V14M6 12l2 2 2-2'),
   'batch.link': ICONS['view.showLinks'],
+  // Three steps in a row, one after another.
+  'batch.sequences': ic('M1.5 5.5h3.5v5H1.5zM6.25 5.5h3.5v5h-3.5zM11 5.5h3.5v5H11z'),
+  // A page with a down arrow: each file saved as a copy.
+  'batch.download': ic('M3 1.5h7l3 3v10H3zM8 5.5v6M5.5 9L8 11.5 10.5 9'),
+  // A script page: lines of code with a run arrow.
+  'batch.script': ic('M3 1.5h7l3 3v10H3zM5 6h4M5 8.5h3', <path d="M8 10.5l3 1.75L8 14z" />),
   'batch.flatten': ICONS['document.flatten'],
   'batch.unflatten': ICONS['document.unflatten'],
   'batch.ocr': ICONS['document.ocr'],
@@ -562,6 +570,7 @@ const GROUP_ICONS: Record<string, ReactNode> = {
   Protect: ICONS['document.security'],
   Forms: ICONS['tools.formField'],
   'Combine & Compare': ICONS['file.combine'],
+  Sequences: ICONS['batch.sequences'],
   'Headers & Stamps': ICONS['batch.headerFooter'],
   Redact: ICONS['tools.bulkRedact'],
   Sign: ICONS['batch.sign'],
@@ -587,6 +596,17 @@ export interface RibbonProps {
   hiddenTabs?: readonly string[];
   /** A 3D model is in front: its storey plans and elevations, and how to open one (null: no model in front). */
   model3d?: { views: readonly ModelViewEntry[]; openView: string | null; run: (a: ModelAction) => void } | null;
+  /** The profile's arrangement of the ribbon: groups hidden or reordered, commands added to a tab. */
+  layout?: RibbonLayout;
+  /** Changes the arrangement (taking a command off My Commands from its right-click menu). */
+  onLayout?: (r: RibbonLayout) => void;
+  /** Opens Customize Toolbars. */
+  onCustomize?: () => void;
+  /** Customize Toolbars while it is open: drawn with this ribbon's tabs and their groups. */
+  customizeDialog?: ((tabs: RibbonTabGroups[]) => ReactNode) | null;
+  /** The Quick Access Toolbar's commands, and changing them from a ribbon button's right-click menu. */
+  quickAccess?: readonly string[];
+  onQuickAccess?: (list: string[]) => void;
 }
 
 type Size = 'large' | 'small';
@@ -747,8 +767,10 @@ function ToolBtn({ tool, size = 'small' }: { tool: Tool; size?: Size }) {
   );
 }
 
-/** The tab whose groups are being drawn: with a group's name it is the key Customize Ribbon stores. */
+/** The tab whose groups are being drawn: with a group's name it is the key Customize Toolbars stores. */
 const TabCtx = createContext<TabId>('home');
+/** The profile's ribbon arrangement, for the groups to know which are hidden. */
+const LayoutCtx = createContext<RibbonLayout>(emptyRibbon());
 
 /** Which groups on the active tab are currently collapsed into dropdown buttons, and which flyout is open. */
 interface CollapseContextValue {
@@ -842,17 +864,16 @@ function GroupFlyout({
   );
 }
 
-/** `id` is the group's English name, so the stored choice survives a change of interface language. */
-const groupKey = (tab: TabId, id: string) => `${tab}/${id}`;
 
 /** `id` is the English name (the key Customize Ribbon stores); `label` is shown. */
 function Group({ id, label, children, wide, hideLabel, icon, collapsible = true }: { id: string; label: string; children: ReactNode; wide?: boolean; hideLabel?: boolean; icon?: ReactNode; collapsible?: boolean }) {
   const tab = useContext(TabCtx);
-  const { hiddenRibbonGroups } = useSettings();
+  const { hidden } = useContext(LayoutCtx);
   const { collapsedGroups, openGroupId, setOpenGroupId } = useContext(CollapseCtx);
   const btnRef = useRef<HTMLButtonElement>(null);
 
-  if (hiddenRibbonGroups.includes(groupKey(tab, id))) return null;
+  // `id` is the group's English name, so the stored choice survives a change of interface language.
+  if (hidden.includes(groupKey(tab, id))) return null;
 
   const isCollapsed = collapsible && collapsedGroups.has(id);
   const isOpen = isCollapsed && openGroupId === id;
@@ -911,49 +932,16 @@ function groupNames(node: ReactNode): GroupName[] {
   });
 }
 
-/** Customize Ribbon: every tab's groups, each switched on or off. */
-function RibbonCustomizer({ tabs, onClose }: { tabs: { id: TabId; label: string; groups: GroupName[] }[]; onClose: () => void }) {
-  const { hiddenRibbonGroups } = useSettings();
-  const toggle = (key: string, on: boolean) =>
-    settings.set({ hiddenRibbonGroups: on ? hiddenRibbonGroups.filter((k) => k !== key) : [...hiddenRibbonGroups, key] });
-  return (
-    <div className="modal-backdrop" onMouseDown={onClose}>
-      <div
-        className="modal rb-customize"
-        role="dialog"
-        aria-label={msg('Customize Ribbon')}
-        onMouseDown={(e) => e.stopPropagation()}
-        onKeyDown={(e) => {
-          e.stopPropagation();
-          if (e.key === 'Escape') onClose();
-        }}
-      >
-        <h3>{msg('Customize Ribbon')}</h3>
-        <p>{msg('Tick the groups to show on each tab.')}</p>
-        <div className="rb-customize-list">
-          {tabs.map((t) => (
-            <fieldset key={t.id}>
-              <legend>{t.label}</legend>
-              {t.groups.map((g) => (
-                <label key={g.id} className="field">
-                  <input type="checkbox" checked={!hiddenRibbonGroups.includes(groupKey(t.id, g.id))} onChange={(e) => toggle(groupKey(t.id, g.id), e.target.checked)} />
-                  {g.label}
-                </label>
-              ))}
-            </fieldset>
-          ))}
-        </div>
-        <div className="actions">
-          <button type="button" className="btn" disabled={!hiddenRibbonGroups.length} onClick={() => settings.set({ hiddenRibbonGroups: [] })}>
-            {msg('Reset')}
-          </button>
-          <button type="button" className="btn primary" onClick={onClose} autoFocus>
-            {msg('Done')}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+/**
+ * A tab's content as the profile arranges it: its groups in the saved order, with My Commands (the
+ * commands added to the tab) as one more group. Anything that is not a group keeps its place.
+ */
+function arrangeTab(node: ReactNode, saved: readonly string[] | undefined, mine: ReactNode): ReactNode[] {
+  const flat = (n: ReactNode): ReactNode[] =>
+    Children.toArray(n).flatMap((child) => (isValidElement<{ children?: ReactNode }>(child) && child.type === Fragment ? flat(child.props.children) : [child]));
+  const items = [...flat(node), ...(mine ? [mine] : [])];
+  const idOf = (child: ReactNode) => (isValidElement<{ id?: string }>(child) && child.type === Group ? child.props.id : undefined);
+  return arrangeSlots(items.map((c) => idOf(c) ?? null), saved).map((i) => items[i]);
 }
 
 /** Diagram › Change Shape: turns the selected flowchart shapes into another shape. */
@@ -1313,7 +1301,8 @@ function UnitsScale({ scale, disabled, onPreset, onCustom, onUnitsChanged, onPre
  * Buttons come from the command table, so they disable themselves when what is selected cannot
  * take them (Explode with a text box selected, Fillet with a cloud).
  */
-export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displayMenu, hiddenTabs, model3d }: RibbonProps) {
+export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displayMenu, hiddenTabs, model3d, layout: layoutProp, onLayout, onCustomize, customizeDialog, quickAccess, onQuickAccess }: RibbonProps) {
+  const layout = layoutProp ?? emptyRibbon();
   const [baseTab, setBaseTab] = useState<TabId>(savedTab);
   // Whether the contextual tab is the one showing (picked, or switched to by a selection); it is never remembered, and gives way when it goes.
   const [follow, dispatch] = useReducer(followFormat, FOLLOW_START);
@@ -1322,14 +1311,12 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
   const [pressed, setPressed] = useState(false);
   // With the ribbon collapsed, the tab whose commands are dropped down (none: just the tabs).
   const [dropped, setDropped] = useState(false);
-  const [customizing, setCustomizing] = useState(false);
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   // The tabs sit in the menu bar's row, beside the redcolumn menu; without one they head the ribbon.
   const slot = useMenubarSlot();
-  const { hiddenRibbonGroups } = useSettings();
 
   /** Applicable Modify groups for the currently selected markup(s), shown on the contextual Markup Modify tab. */
   const markupModifyGroups = (() => {
@@ -1452,7 +1439,7 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
   const lastLayoutKeyRef = useRef<string>('');
   const cutoutCmd = commands.get('tool.cutout');
   const canCutout = !!cutoutCmd && !cutoutCmd.managed && cutoutCmd.enabled;
-  const layoutKey = `${tab}|${selectionKey}|${toolbar.styleType ?? ''}|${toolbar.textType ?? ''}|${toolbar.unitsScale ? 'u' : ''}|${canCutout ? 'c' : ''}|${hiddenRibbonGroups.join(',')}`;
+  const layoutKey = `${tab}|${selectionKey}|${toolbar.styleType ?? ''}|${toolbar.textType ?? ''}|${toolbar.unitsScale ? 'u' : ''}|${canCutout ? 'c' : ''}|${JSON.stringify(layout)}`;
 
   const recomputeCollapse = useCallback(() => {
     const bodyEl = bodyRef.current;
@@ -1574,6 +1561,20 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
         ))}
       </Group>
     ));
+
+  /** The commands added to a tab, as its My Commands group. */
+  const myCommands = (id: TabId): ReactNode => {
+    const ids = layout.added[id];
+    if (!ids?.length) return null;
+    return (
+      <Group key={MY_COMMANDS_GROUP} id={MY_COMMANDS_GROUP} label={msg('My Commands')}>
+        {ids.map((cmd) => (
+          <Cmd key={cmd} id={cmd} />
+        ))}
+      </Group>
+    );
+  };
+  const customizeTab = (id: TabId, list: string[]) => onLayout?.(setTabCommands(layout, id, list));
 
   const body = (id: TabId): ReactNode => {
     switch (id) {
@@ -2150,6 +2151,13 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
             <Group id="Sign" label={msg('Sign')}>
               <Cmd id="batch.sign" size="large" />
             </Group>
+            <Group id="Automate" label={msg('Automate')}>
+              <Cmd id="batch.sequences" size="large" />
+              <Stack>
+                <Cmd id="batch.script" />
+                <Cmd id="batch.download" />
+              </Stack>
+            </Group>
             <Group id="Output" label={msg('Output')}>
               <Stack>
                 <Cmd id="batch.summary" />
@@ -2311,7 +2319,7 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
       <span className="grow" />
       {slot && <div id={SEARCH_SLOT_ID} className="rb-search-slot" />}
       <div className="rb-display">
-        <button type="button" className="btn rb-display-btn" title={msg('Customize Ribbon: show or hide groups')} aria-label={msg('Customize Ribbon')} onClick={() => setCustomizing(true)}>
+        <button type="button" className="btn rb-display-btn" title={msg('Customize Toolbars: the Quick Access Toolbar and the ribbon’s groups and commands')} aria-label={msg('Customize Ribbon')} onClick={() => onCustomize?.()}>
           {ic('M2 4h12M2 8h12M2 12h12', <><circle cx="5" cy="4" r="1.6" fill="var(--panel)" /><circle cx="11" cy="8" r="1.6" fill="var(--panel)" /><circle cx="7" cy="12" r="1.6" fill="var(--panel)" /></>)}
         </button>
       </div>
@@ -2321,17 +2329,33 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
   return (
     <Ctx.Provider value={{ commands, toolbar, done }}>
     <TabCtx.Provider value={tab}>
+    <LayoutCtx.Provider value={layout}>
     <CollapseCtx.Provider value={{ collapsedGroups, openGroupId, setOpenGroupId }}>
     <div
       className={`ribbon${collapsed ? ' collapsed' : ''}${slot ? ' tabs-up' : ''}`}
       ref={root}
       onContextMenu={(e) => {
         e.preventDefault();
+        // A command's button: put it on the Quick Access Toolbar, or take it off.
+        const cmdId = (e.target as HTMLElement).closest<HTMLElement>('[data-ribbon-command]')?.dataset.ribbonCommand;
+        const onQat = !!cmdId && !!quickAccess?.includes(cmdId);
+        const cmdLabel = cmdId ? (commands.get(cmdId)?.label ?? cmdId).replace(/…$/, '') : '';
+        // A command in My Commands: take it off the tab.
+        const mine = cmdId && (e.target as HTMLElement).closest(`[data-ribbon-group="${MY_COMMANDS_GROUP}"]`) ? cmdId : null;
         setMenu({
           x: e.clientX,
           y: e.clientY,
           items: [
-            { label: msg('Customize Ribbon…'), onClick: () => setCustomizing(true) },
+            ...(cmdId && quickAccess && onQuickAccess
+              ? [
+                  onQat
+                    ? { label: msg('Remove {command} from the Quick Access Toolbar', { command: cmdLabel }), onClick: () => onQuickAccess(removeCommand(quickAccess, cmdId)) }
+                    : { label: msg('Add {command} to the Quick Access Toolbar', { command: cmdLabel }), onClick: () => onQuickAccess(addCommand(quickAccess, cmdId)) },
+                ]
+              : []),
+            ...(mine ? [{ label: msg('Remove {command} from My Commands', { command: cmdLabel }), onClick: () => customizeTab?.(tab, (layout.added[tab] ?? []).filter((x) => x !== mine)) }] : []),
+            ...(cmdId ? [{ sep: true as const }] : []),
+            { label: msg('Customize Toolbars…'), onClick: () => onCustomize?.() },
             { sep: true },
             { label: collapsed ? msg('Keep the Ribbon Open') : msg('Collapse the Ribbon'), onClick: () => onCollapsedChange(!collapsed) },
           ],
@@ -2341,7 +2365,7 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
       {slot ? createPortal(tabStrip, slot) : tabStrip}
       {showBody && (
         <div ref={bodyRef} className="rb-body" role="tabpanel" aria-label={tabs.find((t) => t.id === tab)!.label}>
-          {body(tab)}
+          {arrangeTab(body(tab), layout.order[tab], myCommands(tab))}
           <span className="grow" />
           {!collapsed && (
             <button type="button" className="rb-collapse" title={`${msg('Collapse the ribbon to its tabs')}${shortcutLabel('window.collapseRibbon') ? ` (${shortcutLabel('window.collapseRibbon')})` : ''}`} aria-label={msg('Collapse the ribbon')} onClick={() => onCollapsedChange(true)}>
@@ -2356,9 +2380,10 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
         </div>
       )}
       {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
-      {customizing && <RibbonCustomizer tabs={TABS.map((t) => ({ id: t.id, label: t.label, groups: groupNames(body(t.id)) }))} onClose={() => setCustomizing(false)} />}
+      {customizeDialog?.(TABS.map((t) => ({ id: t.id, label: t.label, groups: groupNames(body(t.id)) })))}
     </div>
     </CollapseCtx.Provider>
+    </LayoutCtx.Provider>
     </TabCtx.Provider>
     </Ctx.Provider>
   );

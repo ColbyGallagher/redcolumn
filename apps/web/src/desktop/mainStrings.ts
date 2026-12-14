@@ -36,5 +36,14 @@ export function mainProcessStrings(): Record<string, string> {
     'Combine Files in redcolumn': msg('Combine Files in redcolumn'),
     'Convert Files in redcolumn': msg('Convert Files in redcolumn'),
     'Open in redcolumn': msg('Open in redcolumn'),
+    // translators: an item in the Mac print dialog's PDF menu; it is a file name, so no / or :
+    'Print to redcolumn': msg('Print to redcolumn'),
+    'Word, Excel and PowerPoint files open in redcolumn once LibreOffice is installed.': msg('Word, Excel and PowerPoint files open in redcolumn once LibreOffice is installed.'),
+    'redcolumn uses LibreOffice (free) on this computer to turn them into PDFs. Nothing is uploaded. Install it, then open the file again.': msg(
+      'redcolumn uses LibreOffice (free) on this computer to turn them into PDFs. Nothing is uploaded. Install it, then open the file again.',
+    ),
+    'Get LibreOffice': msg('Get LibreOffice'),
+    'OK': msg('OK'),
+    'This file could not be converted to PDF': msg('This file could not be converted to PDF'),
   };
 }

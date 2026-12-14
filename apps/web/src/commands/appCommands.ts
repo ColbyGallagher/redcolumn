@@ -212,6 +212,8 @@ export interface CommandActions {
   /** What is still open on each sheet, and the revision each comment was raised on. */
   closeOut: () => void;
   revisions: () => void;
+  /** Opens each U3D or PRC model the PDF carries (3D annotations) in a 3D tab. */
+  open3dContent: () => void;
   overlay: () => void;
   deletePages: () => void;
   labelRegions: () => void;
@@ -273,6 +275,12 @@ export interface CommandActions {
   setToolbarStyle: (style: ToolbarStyle, collapsed?: boolean) => void;
   /** Puts the side panels, Markups list, ribbon, toolbar and split view back to their standard arrangement. */
   resetLayout: () => void;
+  /** Window › Arrange Panels: where each panel is docked, stacked or shown in its own window, from the keyboard. */
+  arrangePanels: () => void;
+  /** Window › Customize Toolbars: the Quick Access Toolbar's commands and the ribbon's groups and commands. */
+  customizeToolbars: () => void;
+  /** Shows or hides the Quick Access Toolbar. */
+  toggleQuickAccess: () => void;
   toggleLeft: () => void;
   /** Shows or hides the side panel of the panels docked on the right. */
   toggleRight: () => void;
@@ -380,6 +388,8 @@ export interface CommandState {
   toolbarStyle: ToolbarStyle;
   /** The ribbon shows only its tabs; a tab's commands drop down when clicked. */
   ribbonCollapsed: boolean;
+  /** The Quick Access Toolbar is shown. */
+  showQuickAccess: boolean;
   showLeft: boolean;
   /** The right-hand side panel is showing (some panels are docked on the right). */
   showRight: boolean;
@@ -654,6 +664,7 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('document.ocr', 'Document', msg('OCR…'), a.ocr, s.pagesEditable),
     cmd('document.slipSheet', 'Document', msg('Slip Sheet…'), a.slipSheet, s.pagesEditable),
     cmd('document.revisions', 'Document', msg('Revisions…'), a.revisions, doc),
+    cmd('document.open3d', 'Document', msg('Open 3D Content'), a.open3dContent, doc),
     cmd('document.closeOut', 'Document', msg('Close-out…'), a.closeOut, doc),
     ...BATCH_KINDS.map((k) => cmd(`batch.${k}`, 'Bulk', `${batchLabel(k)}…`, () => a.batch(k), s.libraryCount > 0)),
     cmd('batch.sequences', 'Bulk', msg('Sequences…'), a.sequences, s.libraryCount > 0),
@@ -758,6 +769,9 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('window.bottomPanel', 'Window', msg('Bottom Panel'), a.toggleBottom, true, s.showBottom),
     cmd('window.panels', 'Window', msg('Toggle Panels'), a.togglePanels),
     cmd('window.resetLayout', 'Window', msg('Reset Layout'), a.resetLayout),
+    cmd('window.arrangePanels', 'Window', msg('Arrange Panels…'), a.arrangePanels),
+    cmd('window.customizeToolbars', 'Window', msg('Customize Toolbars…'), a.customizeToolbars),
+    cmd('window.quickAccess', 'Window', msg('Quick Access Toolbar'), a.toggleQuickAccess, true, s.showQuickAccess),
     cmd('window.files', 'Window', msg('File Access'), () => a.focusPanel('files'), true, sidePanelOpen('files')),
     cmd('window.pages', 'Window', msg('Thumbnails'), () => a.focusPanel('pages'), true, sidePanelOpen('pages')),
     cmd('window.bookmarks', 'Window', msg('Bookmarks'), () => a.focusPanel('bookmarks'), true, sidePanelOpen('bookmarks')),

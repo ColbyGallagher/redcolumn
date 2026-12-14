@@ -181,6 +181,20 @@
     display: none;
   }
 
+  /* A phone swipes along the bar instead of folding it into More. */
+  .toolbar.tools .tools-row {
+    height: auto;
+    overflow: visible;
+  }
+
+  .toolbar.tools .tools-row [data-folded] {
+    visibility: visible;
+  }
+
+  .toolbar.tools .tools-more {
+    display: none;
+  }
+
   /* The redcolumn menu stays put while the ribbon tabs beside it scroll. */
   .brand-menu {
     position: sticky;
@@ -198,7 +212,8 @@
     padding: 4px 6px;
   }
 
-  .toolbar.tools > * {
+  .toolbar.tools > *,
+  .toolbar.tools .tools-row > * {
     flex: none;
   }
 
@@ -283,4 +298,102 @@
   .stats {
     display: none;
   }
+}
+
+/*
+ * Touch screens (phones and tablets on a punch walk): the controls around the drawing at least
+ * 44 px each way, and the field bar over the drawing (components/FieldBar.tsx).
+ */
+@media (pointer: coarse) {
+  /* Small ribbon buttons stack three to a group: the 36 px of other tool buttons would overflow it. */
+  .ribbon .rb-btn.small,
+  .ribbon .rb-stamp.small .btn.tool {
+    min-height: 0;
+  }
+
+  .menubar .rb-tab,
+  .doc-tab,
+  .doc-tab-add {
+    min-height: 44px;
+  }
+
+  .doc-tab .close {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .toolbar.tools .btn.tool {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .doc-tab-add {
+    min-width: 44px;
+  }
+
+  .pagenav {
+    height: 48px;
+  }
+
+  .pagenav .btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .rail {
+    overflow-y: auto;
+  }
+
+  .rail button {
+    flex: none;
+  }
+
+  .status-toggle {
+    min-height: 44px;
+  }
+}
+
+.field-bar {
+  position: absolute;
+  inset-inline: 0;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  z-index: 20;
+  display: flex;
+  gap: 4px;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  margin-inline: auto;
+  padding: 4px;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+}
+
+.field-btn {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 56px;
+  min-height: 52px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  touch-action: manipulation;
+}
+
+.field-btn:disabled {
+  opacity: 0.4;
+}
+
+.field-btn.active {
+  background: rgba(20, 163, 154, 0.35);
 }

@@ -106,3 +106,52 @@ test('Bluebeam Spaces go to FDF with the markups and come back on their page', a
   assert.deepEqual(space.points.map(([x, y]) => [Math.round(x), Math.round(y)]), markups[0]!.points);
   assert.deepEqual(back.markups.map((m) => m.type).sort(), ['line', 'space']);
 });
+
+test("replies to the document's markups attach to them, not in as notes of their own", async () => {
+  // A Revu reply (with its pop-up) to our cloud c1, a reply to that reply, and one to a markup
+  // imported here from Revu, which this document knows by its /NM (REVUNM).
+  const fdf = `%FDF-1.2
+1 0 obj<</FDF<</Annots[2 0 R 3 0 R 4 0 R 5 0 R]>>>>
+endobj
+2 0 obj<</Type/Annot/Subtype/Text/Name/Comment/T(Consultant)/NM(RA)/IRT(c1)/Rect[10 100 28 118]/Contents(Moved the door)/CreationDate(D:20260102030405Z)/Popup 3 0 R/Page 0/F 28>>
+endobj
+3 0 obj<</Type/Annot/Subtype/Popup/Parent 2 0 R/Rect[30 100 200 160]/Page 0>>
+endobj
+4 0 obj<</Type/Annot/Subtype/Text/Name/Comment/T(Consultant)/NM(RB)/IRT(RA)/Rect[10 100 28 118]/Contents(See sheet A2)/CreationDate(D:20260102040000Z)/Page 0/F 28>>
+endobj
+5 0 obj<</Type/Annot/Subtype/Text/Name/Comment/T(Consultant)/NM(RC)/IRT(REVUNM)/Rect[10 100 28 118]/Contents(Agreed)/CreationDate(D:20260103000000Z)/Page 0/F 28>>
+endobj
+trailer
+<</Root 1 0 R>>
+%%EOF
+`;
+  const ours = mk({ id: 'c1', type: 'cloud', points: [[10, 20], [110, 80]] });
+  const imported = mk({ id: 'pdf-0-3', type: 'rect', points: [[10, 20], [110, 80]], pdfAnnot: { index: 3, digest: '', id: 'pdf-0-3', nm: 'REVUNM' } });
+  const { markups, skipped } = await markupsFromFdf(new TextEncoder().encode(fdf), () => [1, 0, 0, -1, 0, 300], { existing: [ours, imported] });
+  assert.deepEqual(skipped, []);
+  // No reply becomes a note of its own.
+  assert.deepEqual(markups.map((m) => m.id).sort(), ['c1', 'pdf-0-3']);
+  assert.deepEqual(
+    markups.find((m) => m.id === 'c1')?.replies?.map((r) => [r.id, r.parentId ?? '', r.author, r.text, r.createdAt]),
+    [
+      ['RA', '', 'Consultant', 'Moved the door', Date.UTC(2026, 0, 2, 3, 4, 5)],
+      ['RB', 'RA', 'Consultant', 'See sheet A2', Date.UTC(2026, 0, 2, 4, 0, 0)],
+    ],
+  );
+  assert.deepEqual(markups.find((m) => m.id === 'pdf-0-3')?.replies?.map((r) => r.text), ['Agreed']);
+});
+
+test("another tool's markup goes by its /NM, which replies name it by", async () => {
+  const fdf = `%FDF-1.2
+1 0 obj<</FDF<</Annots[2 0 R]>>>>
+endobj
+2 0 obj<</Type/Annot/Subtype/Square/C[1 0 0]/T(Ann)/NM(REVUNM)/Rect[10 100 110 200]/Page 0/F 4>>
+endobj
+trailer
+<</Root 1 0 R>>
+%%EOF
+`;
+  const { markups } = await markupsFromFdf(new TextEncoder().encode(fdf), () => [1, 0, 0, -1, 0, 300]);
+  assert.equal(markups.length, 1);
+  assert.equal(markups[0]!.id, 'REVUNM');
+});

@@ -218,6 +218,26 @@ export function parseReply(text: string, tools: readonly ToolSpec[]): ParsedRepl
   return { prose: prose.replace(/\n{3,}/g, '\n\n').trim(), calls, errors };
 }
 
+/**
+ * Reply text as a person should see it: tool-call and tool-result blocks taken out, including one
+ * still arriving (an unclosed block, or the start of its fence at the very end of the text).
+ */
+export function displayText(text: string): string {
+  let out = text.replace(new RegExp(`${FENCE}[ \\t]*redcolumn-(?:tool|result)[^\\n]*\\n[\\s\\S]*?${FENCE}`, 'g'), '');
+  const open = out.search(new RegExp(`${FENCE}[ \\t]*redcolumn-(?:tool|result)`));
+  if (open >= 0) out = out.slice(0, open);
+  for (let k = Math.min(out.length, FENCE.length + RESULT_TAG.length); k > 0; k--) {
+    const tail = out.slice(-k);
+    // Backticks that would close an open code fence are that fence's end, not a tool block starting.
+    const fencesBefore = out.slice(0, -k).split(FENCE).length - 1;
+    if (tail.startsWith('`') && fencesBefore % 2 === 0 && (`${FENCE}${TOOL_TAG}`.startsWith(tail) || `${FENCE}${RESULT_TAG}`.startsWith(tail))) {
+      out = out.slice(0, -k);
+      break;
+    }
+  }
+  return out.replace(/\n{3,}/g, '\n\n').trim();
+}
+
 /** The instructions sent ahead of the person's first message. English: it is read by the AI. */
 export function toolPreamble(tools: readonly ToolSpec[]): string {
   const lines = tools.map((t) => `### ${t.name}\n${t.description}\nArguments (JSON Schema): ${JSON.stringify(t.inputSchema)}`);

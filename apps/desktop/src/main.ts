@@ -36,6 +36,10 @@ import { DesktopServers } from './servers';
 import { isSmokeRun, lockHeldMessage, smokeUserData } from './smoke';
 import { createUpdater } from './updater';
 import { quickActionsApp, refreshQuickActions } from './finder-actions';
+import { installPdfService } from './pdf-service';
+import { HotFolder } from './hot-folder';
+import { convertOfficeBeside, findSoffice, isOfficeFile, officeArguments, type OfficeResult } from './office';
+import { staplerArguments } from './pdf-args';
 import { blockedRequests, describePolicy, failedPolicy, loadPolicy, type ManagedPolicy } from './policy';
 import { MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, WindowStateStore, type SavedWindowState } from './window-state';
 
@@ -46,10 +50,45 @@ const focusedLaunches = () => (mainWindow ? windows.get(mainWindow.webContents)?
 /** Files named before any window exists wait here for the first one. */
 const waitingArgv: string[][] = [];
 const noteArgv = (argv: readonly string[]) => {
+  // Word, Excel and PowerPoint files open once LibreOffice has converted them to PDF.
+  if (!staplerArguments(argv)) {
+    const office = officeArguments(argv);
+    if (office.length) void openOfficeFiles(office);
+  }
   const queue = focusedLaunches();
   if (queue) queue.noteArgv(argv);
   else waitingArgv.push([...argv]);
 };
+/**
+ * Converts office files to PDFs beside them and opens those. Without LibreOffice it says where to
+ * get it; a conversion that fails says so, with LibreOffice's message.
+ */
+async function openOfficeFiles(files: readonly string[]) {
+  const soffice = findSoffice();
+  for (const file of files) {
+    const result = await convertOfficeBeside(file, soffice);
+    if (result.ok) noteArgv([result.pdf]);
+    else if (await officeFailed(file, result)) return;
+  }
+}
+
+/** Tells the person why an office file did not open. True when LibreOffice is missing (no use trying the rest). */
+async function officeFailed(file: string, result: Exclude<OfficeResult, { ok: true }>): Promise<boolean> {
+  if (result.reason === 'not-installed') {
+    const choice = await dialog.showMessageBox({
+      type: 'info',
+      message: t('Word, Excel and PowerPoint files open in redcolumn once LibreOffice is installed.'),
+      detail: t('redcolumn uses LibreOffice (free) on this computer to turn them into PDFs. Nothing is uploaded. Install it, then open the file again.'),
+      buttons: [t('Get LibreOffice'), t('OK')],
+      defaultId: 1,
+    });
+    if (choice.response === 0) void shell.openExternal('https://www.libreoffice.org/download/download-libreoffice/');
+    return true;
+  }
+  dialog.showErrorBox(t('This file could not be converted to PDF'), `${path.basename(file)}\n${result.detail ?? ''}`.trim());
+  return false;
+}
+
 /** Contents of documents moved between windows, until the receiving page collects them. */
 const transfers = new Map<string, Uint8Array>();
 /** The app window that last had focus: where dialogs and assistant calls go. */
@@ -584,10 +623,37 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     if (finderApp) void refreshQuickActions(app.getPath('home'), finderApp, t).catch((err) => console.warn('Finder Quick Actions:', err));
   };
   writeQuickActions();
+  // Print to redcolumn (the print dialog's PDF menu) for the installed Mac app, beside the Quick Actions.
+  const printedDir = path.join(app.getPath('documents'), 'redcolumn', 'Printed');
+  const writePdfService = () => {
+    if (finderApp) void installPdfService(path.join(app.getPath('home'), 'Library', 'PDF Services'), finderApp, printedDir, t).catch((err) => console.warn('PDF Services:', err));
+  };
+  writePdfService();
+  // The hot folder (Documents/redcolumn/Hot Folder): watched when the person has made it. Files saved
+  // there (by Microsoft Print to PDF, a plotter driver or a scanner) open here.
+  const hotDir = path.join(app.getPath('documents'), 'redcolumn', 'Hot Folder');
+  if (!smoke && process.env.RECOLUMN_E2E !== '1' && (await fs.stat(hotDir).then((s) => s.isDirectory()).catch(() => false))) {
+    const soffice = findSoffice();
+    const hot = new HotFolder({
+      dir: hotDir,
+      open: (file) => noteArgv([file]),
+      convert: async (file) => {
+        const result = await convertOfficeBeside(file, soffice);
+        if (result.ok) return result.pdf;
+        void officeFailed(file, result);
+        return null;
+      },
+    });
+    hot.start();
+    app.on('will-quit', () => hot.stop());
+  }
   // The page's translations of the text the main process shows (dialog titles and the like).
   ipcMain.on('ui:strings', (event, strings) => {
     if (!windows.get(event.sender) || !fromApp(event)) return;
-    if (setStrings(strings)) writeQuickActions();
+    if (setStrings(strings)) {
+      writeQuickActions();
+      writePdfService();
+    }
   });
   // Unsaved changes: the page says whether it has any; closing the window then asks the page first.
   ipcMain.on('window:unsaved', (event, on) => {
@@ -638,7 +704,10 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   app.on('web-contents-created', (_event, contents) => harden(contents));
   createWindow();
   // open-file from here on (Finder Open With on a running app): to the front window, or a new one if all were closed.
-  openFiles.start((filePath) => openIntoWindow(focusedLaunches, () => createWindow(), () => quitting, filePath));
+  openFiles.start((filePath) => {
+    if (isOfficeFile(filePath)) void openOfficeFiles([filePath]);
+    else openIntoWindow(focusedLaunches, () => createWindow(), () => quitting, filePath);
+  });
   noteArgv(process.argv);
   for (const argv of waitingArgv.splice(0)) focusedLaunches()?.noteArgv(argv);
   // A moment after launch, so the check never competes with the page loading.
