@@ -60,7 +60,7 @@ test.describe('estimating workflow', () => {
     await app.open('plan.pdf');
     if (!(await app.page.locator('.props-panel').first().isVisible())) await app.cmd('window.properties');
     // A Tool Library count armed: Duplex outlet, green.
-    await app.page.evaluate(() => window.__nb.tools.setTool('count', { id: 'outlet', subject: 'Duplex outlet', style: { stroke: '#16a34a', fill: null, width: 1, opacity: 1 } } as never));
+    await app.page.evaluate(() => (window.__nb.tools as unknown as { setTool(t: string, preset: object): void }).setTool('count', { id: 'outlet', subject: 'Duplex outlet', style: { stroke: '#16a34a', fill: null, width: 1, opacity: 1 } }));
     await app.tool('visualSearch');
     const [x, y] = PLAN.symbols[0]!;
     const k = PLAN.symbolRadius + 4;
