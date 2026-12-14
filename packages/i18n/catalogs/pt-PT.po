@@ -1934,7 +1934,7 @@ msgstr "Script aplicado: {count, plural, one {# marcação alterada} other {# ma
 msgid "Search"
 msgstr "Pesquisar"
 
-#: apps/web/src/App.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/PageNav.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/ToolBar.tsx
+#: apps/web/src/App.tsx apps/web/src/components/FieldBar.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/PageNav.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/ToolBar.tsx
 msgid "Select"
 msgstr "Selecionar"
 
@@ -2283,6 +2283,10 @@ msgid "That workbook is too large to import."
 msgstr "Esse livro é demasiado grande para importar."
 
 #: apps/web/src/App.tsx
+msgid "The 3D content could not be opened: {value}"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "The Markups list is open in its own window."
 msgstr "A lista de marcações está aberta na sua própria janela."
 
@@ -2397,6 +2401,10 @@ msgstr "O respondedor {via} não conhece este certificado."
 #: apps/web/src/App.tsx
 msgid "They become"
 msgstr "Passam a ser"
+
+#: apps/web/src/App.tsx
+msgid "This PDF has no 3D content."
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "This XFA form has standard fields already and can be filled in as it is. Convert it to pages laid out from its design anyway?"
@@ -2750,6 +2758,14 @@ msgstr "Ainda é possível ler {left} palavra(s) dentro das áreas"
 #: apps/web/src/App.tsx
 msgid "{mARKUP_LABELS} comment"
 msgstr "Comentário de {mARKUP_LABELS}"
+
+#: apps/web/src/App.tsx
+msgid "{name} 3D"
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "{name} 3D {number}"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "{name} cannot be made a valid PDF/A:\n\n{blocking}\n\nSave an archive copy anyway? It will not be marked as PDF/A."
@@ -3792,6 +3808,10 @@ msgid "Object Snap Tracking"
 msgstr "Rastreio de ajuste a objetos"
 
 #: apps/web/src/commands/appCommands.ts
+msgid "Open 3D Content"
+msgstr ""
+
+#: apps/web/src/commands/appCommands.ts
 msgid "Open an IFC model to draw it on sheets registered to the same map"
 msgstr "Abra um modelo IFC para o desenhar em folhas registadas no mesmo mapa"
 
@@ -4133,7 +4153,7 @@ msgstr "Alternar painéis"
 msgid "Tools Toolbar"
 msgstr "Barra de ferramentas Ferramentas"
 
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/ScriptsDialog.tsx
+#: apps/web/src/commands/appCommands.ts apps/web/src/components/FieldBar.tsx apps/web/src/components/ScriptsDialog.tsx
 msgid "Undo"
 msgstr "Anular"
 
@@ -5124,7 +5144,7 @@ msgstr "Entrada {name}"
 msgid "Inputs: {name}"
 msgstr "Entradas: {name}"
 
-#: apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/sessions/SessionDialogs.tsx
+#: apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/desktop/mainStrings.ts
 msgid "OK"
 msgstr ""
 
@@ -6218,7 +6238,7 @@ msgstr "Página {number}"
 msgid "Page {number}: adjust its corners"
 msgstr "Página {number}: ajuste os cantos"
 
-#: apps/web/src/components/CameraDialog.tsx
+#: apps/web/src/components/CameraDialog.tsx apps/web/src/components/FieldBar.tsx
 msgid "Photo"
 msgstr "Foto"
 
@@ -7122,7 +7142,7 @@ msgstr "Atualizar"
 msgid "Resolved (any status)"
 msgstr "Resolvido (qualquer estado)"
 
-#: apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/model3d/Issues.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/sheets/standardsWizard.ts
+#: apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/FieldBar.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/model3d/Issues.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/sheets/standardsWizard.ts
 msgid "Status"
 msgstr "Estado"
 
@@ -8733,6 +8753,14 @@ msgstr "{input}Mostrar colunas vazias"
 #: apps/web/src/components/ExportDialog.tsx
 msgid "{label} direction"
 msgstr "Direção de {label}"
+
+#: apps/web/src/components/FieldBar.tsx
+msgid "Field"
+msgstr ""
+
+#: apps/web/src/components/FieldBar.tsx apps/web/src/components/MenuBar.tsx
+msgid "Punch"
+msgstr ""
 
 #: apps/web/src/components/FilterBuilderDialog.tsx
 msgid "+ Add condition"
@@ -10402,6 +10430,10 @@ msgstr "Este documento não tem camadas. Adicione uma ou clique com o botão dir
 msgid "+ Group"
 msgstr "+ Grupo"
 
+#: apps/web/src/components/Library.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/Ribbon.tsx
+msgid "3D"
+msgstr ""
+
 #: apps/web/src/components/Library.tsx
 msgid "Add to Group"
 msgstr "Adicionar ao grupo"
@@ -11881,10 +11913,6 @@ msgid "Profiles"
 msgstr "Perfis"
 
 #: apps/web/src/components/MenuBar.tsx
-msgid "Punch"
-msgstr ""
-
-#: apps/web/src/components/MenuBar.tsx
 msgid "Report a Bug / Get Support"
 msgstr "Comunicar um erro / Obter apoio"
 
@@ -12729,10 +12757,6 @@ msgstr "(ainda não usado)"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "*_Rev#  (* the sheet, # its revision)"
 msgstr "*_Rev#  (* a folha, # a sua revisão)"
-
-#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/Ribbon.tsx
-msgid "3D"
-msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgctxt "3D mouse control"
@@ -23438,6 +23462,10 @@ msgstr "Desenhos DWG e DXF"
 msgid "Excel Workbook"
 msgstr "Livro do Excel"
 
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Get LibreOffice"
+msgstr ""
+
 #: apps/web/src/desktop/mainStrings.ts apps/web/src/storage/diskHandles.ts
 msgid "IFC models"
 msgstr "Modelos IFC"
@@ -23474,6 +23502,11 @@ msgstr "Controlador PKCS#11"
 msgid "Pictures"
 msgstr "Imagens"
 
+#. an item in the Mac print dialog's PDF menu; it is a file name, so no / or :
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Print to redcolumn"
+msgstr ""
+
 #: apps/web/src/desktop/mainStrings.ts
 msgid "Save the filled-in register"
 msgstr "Guardar o registo preenchido"
@@ -23483,8 +23516,20 @@ msgid "Sign-in complete."
 msgstr "Início de sessão concluído."
 
 #: apps/web/src/desktop/mainStrings.ts
+msgid "This file could not be converted to PDF"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Word, Excel and PowerPoint files open in redcolumn once LibreOffice is installed."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
 msgid "You can close this window and return to redcolumn."
 msgstr "Pode fechar esta janela e regressar ao redcolumn."
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "redcolumn uses LibreOffice (free) on this computer to turn them into PDFs. Nothing is uploaded. Install it, then open the file again."
+msgstr ""
 
 #: apps/web/src/documents/browserTsa.ts
 msgid "That time stamp server address is not valid"
@@ -26206,8 +26251,32 @@ msgid "View cube"
 msgstr "Cubo de vistas"
 
 #: apps/web/src/model3d/host.ts
+msgid "It has no surfaces to show."
+msgstr ""
+
+#: apps/web/src/model3d/host.ts
+msgid "It is not a U3D or PRC file."
+msgstr ""
+
+#: apps/web/src/model3d/host.ts
+msgid "PRC 3D content cannot be shown yet; only U3D can."
+msgstr ""
+
+#: apps/web/src/model3d/host.ts
 msgid "The 3D view is not ready yet."
 msgstr "A vista 3D ainda não está pronta."
+
+#: apps/web/src/model3d/host.ts
+msgid "{count} PRC bodies have exact surfaces only and are not shown."
+msgstr ""
+
+#: apps/web/src/model3d/host.ts
+msgid "{count} PRC bodies use compressed tessellation and are not shown."
+msgstr ""
+
+#: apps/web/src/model3d/host.ts
+msgid "{count} finer-detail points of the U3D mesh are not shown yet (only its base mesh)."
+msgstr ""
 
 #: apps/web/src/quantitylink/apply.ts
 msgid "Another link already writes {cell}."
@@ -27400,6 +27469,10 @@ msgstr "Os carimbos não foram guardados: o navegador não tem espaço para cari
 #: apps/web/src/stamps/imageStamps.ts
 msgid "{file}: the stamp “{name}” could not be read"
 msgstr "{file}: não foi possível ler o carimbo «{name}»"
+
+#: apps/web/src/storage/diskHandles.ts
+msgid "U3D and PRC 3D content"
+msgstr ""
 
 #: apps/web/src/storage/diskHandles.ts
 msgid "{name} could not be written."

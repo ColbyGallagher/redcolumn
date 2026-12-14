@@ -218,6 +218,7 @@ Page and whole-file work. (38 commands)
 | `document.overlay` | Overlay Pages… | Dialog |
 | `document.stitching` | Stitching… |  |
 | `document.geospatial` | Geospatial… | Dialog |
+| `document.open3d` | Open 3D Content |  |
 | `document.stitchToPage` | Stitch to New Page |  |
 | `document.labelRegions` | Page Labels from Region… | Allow, Dialog |
 | `document.scaleRegions` | Bulk Apply Page Scale… | Allow, Dialog |

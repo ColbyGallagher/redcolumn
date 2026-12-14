@@ -212,6 +212,8 @@ export interface CommandActions {
   /** What is still open on each sheet, and the revision each comment was raised on. */
   closeOut: () => void;
   revisions: () => void;
+  /** Opens each U3D or PRC model the PDF carries (3D annotations) in a 3D tab. */
+  open3dContent: () => void;
   overlay: () => void;
   deletePages: () => void;
   labelRegions: () => void;
@@ -654,6 +656,7 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('document.ocr', 'Document', msg('OCR…'), a.ocr, s.pagesEditable),
     cmd('document.slipSheet', 'Document', msg('Slip Sheet…'), a.slipSheet, s.pagesEditable),
     cmd('document.revisions', 'Document', msg('Revisions…'), a.revisions, doc),
+    cmd('document.open3d', 'Document', msg('Open 3D Content'), a.open3dContent, doc),
     cmd('document.closeOut', 'Document', msg('Close-out…'), a.closeOut, doc),
     ...BATCH_KINDS.map((k) => cmd(`batch.${k}`, 'Bulk', `${batchLabel(k)}…`, () => a.batch(k), s.libraryCount > 0)),
     cmd('batch.sequences', 'Bulk', msg('Sequences…'), a.sequences, s.libraryCount > 0),
