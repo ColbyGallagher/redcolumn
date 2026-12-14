@@ -423,7 +423,7 @@ const PAPER_POINTS: Record<PaperUnit, number> = { in: 72, mm: 72 / 25.4, cm: 72 
 /** A positive number, including an inch fraction such as `1/4` or `1 1/2`. */
 export function parseScaleNumber(text: string): number | null {
   const t = normalizeNumberText(text.trim());
-  if (/^\d*\.?\d+$/.test(t)) {
+  if (/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(t)) {
     const v = Number(t);
     return v > 0 ? v : null;
   }
