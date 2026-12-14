@@ -3,9 +3,9 @@
  * filters, sort, page scope, and the Output tab's include options.
  */
 
-import type { Markup, MarkupStatusDef, StatusChange } from '@nb/markup';
+import type { ColumnTotal, Markup, MarkupStatusDef, StatusChange } from '@nb/markup';
 import { cellsFor, compareCells, statusName, type Cell, type CellContext } from '../columns/listColumns';
-import { isRateColumn, unitOf } from '../columns/subtotals';
+import { averageText, columnTotal, combine, unitOf } from '../columns/subtotals';
 import { catalogColumns, describeColumn, includeMode, measureColumn, pagesInScope, readFilter, type BcfConfig, type PageScope, type SummaryColumnInfo } from './bcf';
 
 export interface SummarySource {
@@ -154,6 +154,8 @@ interface OutColumn {
   numeric?: boolean;
   /** A measurement column: totalled per unit, whatever its name. */
   measure?: boolean;
+  /** A number or calculation column's Total setting. */
+  total?: ColumnTotal;
 }
 
 function displayText(row: BuiltRow, resolved: Resolved, config: BcfConfig): { text: string; num: number | null; unit: string } {
@@ -195,7 +197,9 @@ function outputColumns(config: BcfConfig, resolved: Map<string, Resolved>, rows:
       if (!any) continue;
     }
     const measure = info.info.measure || measureColumn(info.key);
-    cols.push({ id: column.Key, label: column.Name || info.name, width: info.info.width, numeric: measure || info.info.custom?.type === 'number' || info.info.custom?.type === 'formula', ...(measure ? { measure: true } : {}), ...(info.info.align ? { align: info.info.align } : {}) });
+    const custom = info.info.custom;
+    const total = !measure && custom ? columnTotal(custom).total : undefined;
+    cols.push({ id: column.Key, label: column.Name || info.name, width: info.info.width, numeric: measure || custom?.type === 'number' || custom?.type === 'formula', ...(measure ? { measure: true } : {}), ...(total ? { total } : {}), ...(info.info.align ? { align: info.info.align } : {}) });
     if (config.IncludeUnits && measure) {
       // Just "Unit": the column beside it says what it is the unit of (a narrow header cut "Measurement Unit" to "Measurement").
       cols.push({ id: `${column.Key}\u0000unit`, label: 'Unit', width: 50 });
@@ -251,10 +255,10 @@ function project(config: BcfConfig, rows: readonly BuiltRow[], resolved: Map<str
   };
 }
 
-/** Numbers a total adds: measurements, and number and calculation columns that are not rates (Unit Cost). */
+/** Columns a total row fills: measurements, and number and calculation columns whose Total setting is not None. */
 function totalled(col: OutColumn): boolean {
   if (!col.numeric || col.id.startsWith('\u0000')) return false;
-  return col.measure || !isRateColumn(col.label);
+  return !!col.measure || (col.total !== undefined && col.total !== 'none');
 }
 
 /** The unit of a row's value in column `i`: its Unit column's text, or the unit at the end of the value. */
@@ -279,6 +283,7 @@ function sumRows(label: string, table: Table, indexes: number[], labelAt: number
   return [...byUnits].map(([key, rows]) => {
     const units = [...new Set(key.split('\u0000').filter(Boolean))];
     const name = byUnits.size > 1 && units.length ? `${label} (${units.join(', ')})` : label;
+    const values: (number | null)[] = table.columns.map(() => null);
     const texts = table.columns.map((col, i) => {
       if (i === labelAt) return name;
       if (col.id.endsWith('\u0000unit')) {
@@ -291,13 +296,15 @@ function sumRows(label: string, table: Table, indexes: number[], labelAt: number
       // As many decimals as the rows show, so the total reads like the values above it.
       // Feet and inches (10'-6") total in decimal feet, to two places.
       const decimals = Math.max(0, ...rows.map((r) => ((table.rows[r]!.texts[i] ?? '').includes("'") ? 2 : (/\d\.(\d+)/.exec(table.rows[r]!.texts[i] ?? '')?.[1]!.length ?? 0))));
-      const sum = (Math.round(nums.reduce((a, b) => a + b, 0) * 1e6) / 1e6).toFixed(Math.min(decimals, 6));
+      const value = combine(nums, col.total === 'average' ? 'average' : 'sum')!;
+      const sum = (Math.round(value * 1e6) / 1e6).toFixed(Math.min(decimals, 6));
+      values[i] = parseFloat(sum);
+      if (col.total === 'average') return averageText(sum);
       // Without a Unit column the value carries its unit, as the rows do.
       const unit = table.columns.some((c) => c.id === `${col.id}\u0000unit`) ? '' : key.split('\u0000')[i];
       return unit ? `${sum} ${unit}` : sum;
     });
-    const nums = texts.map((t, i) => (sums[i] && t !== '' ? parseFloat(t) : null));
-    return { texts, nums, color: '', total: true };
+    return { texts, nums: values, color: '', total: true };
   });
 }
 

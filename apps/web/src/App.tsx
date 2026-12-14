@@ -21,7 +21,6 @@ import { editorContext } from './markup/editorContext';
 import { cutoutBlocker, cutoutTargetOf } from './markup/cutoutTarget';
 import { parseRotationInput } from './markup/rotationInput';
 import { isMarkupTool, MarkupTools, toolLabel, type FormWidgetHit, type TableDraft, type Tool } from './markup/MarkupTools';
-import { ApplyStitchingDialog } from './components/ApplyStitchingDialog';
 import { applyStitching, stitchSourceSheets } from './documents/bulkStitch';
 import { useAssemblies, useEstimating, useResolvedAssemblies, useBookmarks, useColumnSet, useLinks, usePlaces, useViewports, useManualStitch, useMarkups, useScales, useSheets, useStitch, useToolsState, useGeoRegions } from './markup/hooks';
 import { adoptDetected, dragToShift, mergeStitch, moverLine, newMatchLine, lineProblem, nudgeToShift, pairOf, shiftLine, withViewportRegions } from './documents/stitching';
@@ -38,8 +37,6 @@ import { allows, canAddMarkups, policyOf, type RecordEntry } from './studio/prot
 import { myAccess, recordToCsv, type CollabSession, type StudioSnapshot } from './studio/types';
 import { Library } from './components/Library';
 import { MarkupList } from './components/MarkupList';
-import { SheetSyncDialog } from './components/SheetSyncDialog';
-import { QuantityLinkDialog } from './components/QuantityLinkDialog';
 import { ReportsDialog, type ReportRequest } from './components/ReportsDialog';
 import { ManualQuantityDialog, type ManualRequest } from './components/ManualQuantityDialog';
 import { toTable } from './sheetsync/table';
@@ -50,7 +47,6 @@ import { READ_LIMITS, readWorkbook, type ReadWorkbook } from './sheetsync/xlsxRe
 import { ImportExcelDialog } from './components/ImportExcelDialog';
 import { ExportRegisterDialog, RegisterTemplatesDialog, type RegisterScope } from './components/RegisterDialogs';
 import { checkClientFile, planFill } from './sheetsync/clientFile';
-import { fillCopy } from './sheetsync/fillCopy';
 import { checkMarkupLink, linkedFile, markupLinkUrl, parseMarkupQuery, stripMarkupQuery, type LinkBase, type MarkupLink } from './sheetsync/links';
 import { closeOut, closedComments, closedStatuses, isComment, raisedRevisions } from './sheetsync/closeOut';
 import { CloseOutDialog } from './components/CloseOutDialog';
@@ -71,10 +67,6 @@ import { rememberSessionKeys } from './studio/crypto/store';
 import { FirstUseHost, StepUpHost } from './components/StepUpDialog';
 import { TOOL_DRAG_TYPE, ToolChestPanel } from './components/ToolChest';
 import { SignaturesPanel } from './components/SignaturesPanel';
-import { ColumnsDialog } from './components/ColumnsDialog';
-import { AssembliesDialog } from './components/AssembliesDialog';
-import { ItemsDialog } from './components/ItemsDialog';
-import { ProductListsDialog } from './components/ProductListsDialog';
 import { TemplatesDialog } from './components/TemplatesDialog';
 import { addToLibrary, copyIntoDocument, documentFile, libraryFile } from './assemblies/estimatingLibrary';
 import { estimatingFromJson, estimatingToJson, mergeAssemblies, mergeEstimating, referencedRecords, resolveAssemblies, type TakeoffTemplate } from '@nb/markup';
@@ -83,7 +75,6 @@ import { CommentsTableDialog } from './components/CommentsTableDialog';
 import { commentRows, type CommentRow } from './studio/comments';
 import { LinkPreviews, type LinkPreviewWindow, type PreviewDrawing, type PreviewView } from './components/LinkPreview';
 import { ScriptsDialog } from './components/ScriptsDialog';
-import { TakeoffReview } from './components/TakeoffReview';
 import { SheetScaleReview } from './components/SheetScaleReview';
 import { isNotToScale, scaleReviewRows, type PageScan } from './measure/scaleReview';
 import { pageReadings } from './measure/scaleCheck';
@@ -94,8 +85,7 @@ import { toolLibrary } from './takeoff/toolLibrary';
 import type { MeasureDefaults } from './components/MeasurementsPanel';
 import { itemQuantities, rollup } from './assemblies/quantities';
 import { MarkupSummaryDialog, type SummaryExportRequest } from './components/ExportDialog';
-import { ProfilesDialog } from './components/ProfilesDialog';
-import { PreferencesDialog, type Category as PrefCategory } from './components/PreferencesDialog';
+import type { Category as PrefCategory } from './components/PreferencesDialog';
 import { scaleInDefaultUnits, settings, systemOf, useSettings, withDefaultUnits } from './settings/settings';
 import { buildRows, cellsFor, listColumns, resolveLayout, rowsToCsv, withThreads, type CellContext, type ListColumn, type ListRowData } from './columns/listColumns';
 import { clearLayout, DEFAULT_LAYOUT, fitWidths, loadLayout, saveLayout, serializeLayout } from './workspace/layoutState';
@@ -118,8 +108,7 @@ import { SpellCheckDialog } from './components/SpellCheckDialog';
 import { WhatsNewDialog } from './components/WhatsNewDialog';
 import { PublishDialog, type PublishRequest } from './components/PublishDialog';
 import { CameraDialog } from './components/CameraDialog';
-import { PhotoViewer } from './components/PhotoViewer';
-import { PunchReportDialog, type PunchReportRequest } from './components/PunchReportDialog';
+import type { PunchReportRequest } from './components/PunchReportDialog';
 import type { PhotoActions } from './components/MarkupPhotos';
 import { addPhotoFiles, addPhotos, flattenPhotosOf, pickPhotoFiles } from './capture/photoFiles';
 import { openItemsFilter, punchSnapshotRegion, statusChoicesFor, steppedStatuses } from './capture/punchUi';
@@ -136,7 +125,6 @@ import { BookmarksPanel, type ViewTarget } from './components/BookmarksPanel';
 import { HyperlinkDialog } from './components/HyperlinkDialog';
 import { TableDialog } from './components/TableDialog';
 import { TableCellEditor } from './components/TableCellEditor';
-import { PrintDialog } from './components/PrintDialog';
 import { SpacesPanel } from './components/SpacesPanel';
 import { SketchBar } from './components/SketchBar';
 import { CadBar } from './components/CadBar';
@@ -158,14 +146,12 @@ import { RevisionsDialog } from './components/RevisionsDialog';
 import { SetsPanel } from './components/SetsPanel';
 import { SecurityDialog } from './components/SecurityDialog';
 import { browserTsas, DigitalIdsDialog, DigitalSignaturesSection, SignDialog, type SignChoice } from './components/DigitalSignatures';
-import { digitalIds, type DigitalIdRecord } from './documents/digitalIds';
+import { digitalIds, type DigitalIdRecord } from './documents/digitalIdStore';
 import type { SignatureCheck } from './documents/pdfSign';
 import { FormsPanel, type NewFieldType } from './components/FormsPanel';
-import { FieldEditor } from './components/FieldEditor';
 import type { FieldChanges, FormField, FormModel } from './documents/forms';
 import { BatchDialog, BATCH_ENGLISH, batchLabel, type BatchCommand, type BatchKind, type BatchResult, type BatchSpec } from './components/BatchDialog';
-import { SequencesDialog } from './components/SequencesDialog';
-import { runSequence as runSequenceSteps, type Sequence, type SequenceLog } from './batch/sequence';
+import type { Sequence, SequenceLog } from './batch/sequence';
 import { drawingSets, type SetSheet, type SheetIndex } from './storage/sets';
 import { fileGroups } from './storage/fileGroups';
 import { CompareResultsPanel, type CompareResults, type CompareStop } from './components/CompareResultsPanel';
@@ -196,7 +182,6 @@ import { parsePageRange } from './sheets/regions';
 import { StatusBar } from './components/StatusBar';
 import { CommandPalette } from './components/CommandPalette';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
-import { RevuMigrationDialog } from './components/RevuMigrationDialog';
 import { FillStampDialog, StampsDialog } from './components/StampsDialog';
 import { exportStampLibrary } from './stamps/exportStamps';
 import { LineStylesDialog, MANAGE_LINE_STYLES_EVENT } from './components/LineStylesDialog';
@@ -268,8 +253,8 @@ import { PageNav } from './components/PageNav';
 import { PropertiesPanel } from './components/PropertiesPanel';
 import { SessionsPanel } from './components/SessionsPanel';
 import { PopOutWindow } from './components/PopOutWindow';
-import { ArrangePanelsDialog, type PanelChoice } from './components/ArrangePanelsDialog';
-import { CustomizeToolbarsDialog, type RibbonTabGroups } from './components/CustomizeToolbarsDialog';
+import type { PanelChoice } from './components/ArrangePanelsDialog';
+import type { RibbonTabGroups } from './components/CustomizeToolbarsDialog';
 import { QuickAccessBar } from './components/QuickAccessBar';
 import { quickAccessOf, removeCommand as removeQuickCommand, ribbonOf, type RibbonLayout } from './workspace/toolbarLayout';
 import { ProjectsPanel, type UploadProgress } from './components/ProjectsPanel';
@@ -315,14 +300,13 @@ import { hostDocumentId } from './desktop/embedHost';
 import { createLeaveGuard, settleBeforeLeaving as settleLeaving } from './leaveApp';
 import { fileLocationToken, movedFiles, tokenOf } from './desktop/tokens';
 import { SessionFolderDrive } from './studio/drive/folder';
-import { parseRelayId, parseRelayInvite, RelayDrive, rememberRelay } from './studio/drive/relay';
+import { parseRelayId, parseRelayInvite, rememberRelay } from './studio/drive/relay';
 import { confirmAssistant } from './desktop/assistantConfirm';
 import { describeToolCall } from './desktop/actionText';
 import { installAssistant } from './desktop/installAssistant';
-import { ChatPanel } from './components/ChatPanel';
 import { ChatPane, useChatPaneState } from './components/chat/ChatPane';
 import { ChatHighlights } from './components/chat/ChatHighlights';
-import { CheckpointsView } from './components/chat/CheckpointsView';
+import { lazyComponent, loadingPane } from './components/lazyComponent';
 import type { ChatDocument, ChatHost } from './chat/host';
 import type { Mentionable } from './chat/mentions';
 import { highlights } from './chat/highlights';
@@ -913,6 +897,29 @@ type DockSide = 'left' | 'right';
 const PANEL_DRAG_TYPE = 'application/x-rc-panel';
 
 /** Every panel's id in the rail's standard order: where the dock tree places a panel it has no place for. */
+// Features loaded the first time they are opened, to keep them out of the start-up bundle.
+const ChatPanel = lazyComponent(() => import('./components/ChatPanel').then((m) => m.ChatPanel), loadingPane);
+const CheckpointsView = lazyComponent(() => import('./components/chat/CheckpointsView').then((m) => m.CheckpointsView), loadingPane);
+const SequencesDialog = lazyComponent(() => import('./components/SequencesDialog').then((m) => m.SequencesDialog));
+const QuantityLinkDialog = lazyComponent(() => import('./components/QuantityLinkDialog').then((m) => m.QuantityLinkDialog));
+const PhotoViewer = lazyComponent(() => import('./components/PhotoViewer').then((m) => m.PhotoViewer));
+const PunchReportDialog = lazyComponent(() => import('./components/PunchReportDialog').then((m) => m.PunchReportDialog));
+const ArrangePanelsDialog = lazyComponent(() => import('./components/ArrangePanelsDialog').then((m) => m.ArrangePanelsDialog));
+// Fetched with the form (below) so a field edits at the first click.
+const FieldEditor = lazyComponent(() => import('./components/FieldEditor').then((m) => m.FieldEditor));
+const PreferencesDialog = lazyComponent(() => import('./components/PreferencesDialog').then((m) => m.PreferencesDialog));
+const AssembliesDialog = lazyComponent(() => import('./components/AssembliesDialog').then((m) => m.AssembliesDialog));
+const TakeoffReview = lazyComponent(() => import('./components/TakeoffReview').then((m) => m.TakeoffReview));
+const ColumnsDialog = lazyComponent(() => import('./components/ColumnsDialog').then((m) => m.ColumnsDialog));
+const ApplyStitchingDialog = lazyComponent(() => import('./components/ApplyStitchingDialog').then((m) => m.ApplyStitchingDialog));
+const SheetSyncDialog = lazyComponent(() => import('./components/SheetSyncDialog').then((m) => m.SheetSyncDialog));
+const ItemsDialog = lazyComponent(() => import('./components/ItemsDialog').then((m) => m.ItemsDialog));
+const ProductListsDialog = lazyComponent(() => import('./components/ProductListsDialog').then((m) => m.ProductListsDialog));
+const ProfilesDialog = lazyComponent(() => import('./components/ProfilesDialog').then((m) => m.ProfilesDialog));
+const PrintDialog = lazyComponent(() => import('./components/PrintDialog').then((m) => m.PrintDialog));
+const RevuMigrationDialog = lazyComponent(() => import('./components/RevuMigrationDialog').then((m) => m.RevuMigrationDialog));
+const CustomizeToolbarsDialog = lazyComponent(() => import('./components/CustomizeToolbarsDialog').then((m) => m.CustomizeToolbarsDialog));
+
 const RAIL_IDS = lazy((): readonly string[] => RAIL().map((r) => r.id));
 
 /** The profile's dock tree (workspace/dockLayout.ts): sides, stacks, the bottom dock and panels in their own windows. */
@@ -4787,7 +4794,7 @@ export function App() {
       try {
         const log = await runJob(
           msg('Sequence · {name}', { name: sequence.name }),
-          (ctx) => runSequenceSteps(sequence.steps, files, (command, ids, onResult, stepCtx) => bulkWork({ command, fileIds: ids, keepRevisions: sequence.keepRevisions }, onResult, stepCtx), ctx, onLog),
+          async (ctx) => (await import('./batch/sequence')).runSequence(sequence.steps, files, (command, ids, onResult, stepCtx) => bulkWork({ command, fileIds: ids, keepRevisions: sequence.keepRevisions }, onResult, stepCtx), ctx, onLog),
           { lane: HEAVY, signal },
         );
         if (log.cancelled) setNotice(msg('Sequence {name} cancelled; steps already done keep their changes.', { name: sequence.name }));
@@ -4823,6 +4830,7 @@ export function App() {
           // A form that can't be read shows as no form.
         }
         if (model.xfa?.kind === 'dynamic') setNotice(msg('This is a dynamic XFA form, which only Adobe Acrobat lays out. Tools › Convert XFA Form to Pages shows it as ordinary pages and fields.'));
+        if (model.fields.length) void FieldEditor.preload().catch(() => {});
         setFormModels((cur) => ({ ...cur, [hash]: model }));
         formReading.current.delete(hash);
       })();
@@ -5761,7 +5769,7 @@ export function App() {
         }
         if (ref.backend === 'relay') {
           await checkRelayReachable(ref.id);
-          enterStudio(await DriveSession.join(new RelayDrive(), ref.id, authorRef.current, { authorize: noSignIn, onRemoved, interactive, pollMs: RELAY_POLL_MS }));
+          enterStudio(await DriveSession.join(new (await import('./studio/drive/relayDrive')).RelayDrive(), ref.id, authorRef.current, { authorize: noSignIn, onRemoved, interactive, pollMs: RELAY_POLL_MS }));
           setStudioInvite(null);
           return;
         }
@@ -5878,7 +5886,7 @@ export function App() {
           if (!req.relay) throw new Error(msg('Type the relay’s address.'));
           await checkRelayReachable(req.relay);
           // Always end to end: the relay keeps only what it cannot read. The link lets people in; the access list says what each may do.
-          const session = await DriveSession.create(new RelayDrive(req.relay), req.name, authorRef.current, permissions, {
+          const session = await DriveSession.create(new (await import('./studio/drive/relayDrive')).RelayDrive(req.relay), req.name, authorRef.current, permissions, {
             authorize: noSignIn,
             onRemoved,
             linkCanEdit: true,
@@ -7839,9 +7847,24 @@ export function App() {
   const openSummaryExport = () => setSummaryOpen(true);
 
   // Quantity Link: cells of a workbook holding filtered takeoff totals, kept up to date as markups change.
+  // The PDF's own permanent /ID finds its links in the workbook after it was saved with changes.
+  const [activePdfId, setActivePdfId] = useState<{ doc: unknown; id: string } | null>(null);
+  const activeDoc = activeOpen?.doc;
+  useEffect(() => {
+    if (!activeDoc) return;
+    let live = true;
+    void activeDoc
+      .info()
+      .then((i) => live && setActivePdfId({ doc: activeDoc, id: i.fileId }))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [activeDoc]);
   const quantityLinks = useQuantityLinks(
     activeOpen?.file.name ?? null,
     activeOpen?.file.id ?? null,
+    (activePdfId?.doc === activeDoc && activePdfId?.id) || null,
     quantityLinkOpen,
     () => quantityRecords(markups, cellContext, takeoffAssemblies),
     // What the records depend on: the context is rebuilt every render.
@@ -8056,7 +8079,7 @@ export function App() {
           setError(plan.problem);
           return;
         }
-        const saved = excel.fill ? await excel.fill(template.clientFile.id, name, plan.fill) : await excel.saveCopy!(template.clientFile.id, name, await fillCopy(source, plan.fill));
+        const saved = excel.fill ? await excel.fill(template.clientFile.id, name, plan.fill) : await excel.saveCopy!(template.clientFile.id, name, await (await import('./sheetsync/fillCopy')).fillCopy(source, plan.fill));
         if (!saved) return;
         setNotice(msg('{name} saved: the register in a copy of {name2}.', { name: saved.name, name2: template.clientFile.name }));
       } catch (err) {
@@ -14932,6 +14955,7 @@ export function App() {
           records={quantityLinks.records}
           numberColumns={columnSet.columns.filter((c) => c.type === 'number' || c.type === 'formula').map((c) => ({ key: `custom:${c.id}` as const, label: c.name }))}
           canWrite={quantityLinks.canWrite}
+          matchedByName={quantityLinks.matchedByName}
           downloadOnly={quantityLinks.downloadOnly}
           onChooseWorkbook={() => void quantityLinks.chooseWorkbook()}
           onUnlinkWorkbook={quantityLinks.unlinkWorkbook}

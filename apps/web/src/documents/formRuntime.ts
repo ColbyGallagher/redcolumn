@@ -409,6 +409,11 @@ export class FormRuntime {
       ev().value = calculate({ op, fields: all }, (n) => this.values.get(n) ?? '');
     });
     const numberFormatFn = (args: unknown[]) => {
+      // Acrobat's AFNumber_Format shows a value that is not a number as blank (pdf.js's aform.js does the same).
+      if (makeNumber(ev().value) === null) {
+        ev().value = '';
+        return;
+      }
       const r = numberFormat(ev().value, num(args[0]), num(args[1]), num(args[2]), str(args[4] ?? ''), bool(args[5]));
       ev().value = r.text;
       if (r.red) ev().textColor = '#ff0000';

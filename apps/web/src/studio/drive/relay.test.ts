@@ -11,7 +11,8 @@ import { newIdentity, parseSecret } from '../crypto/keys';
 import type { HostKeys } from '../crypto/store';
 import { DriveForbiddenError } from './DriveApi';
 import { DriveSession } from './DriveSession';
-import { parseRelayId, parseRelayInvite, relayNeedsHttps, relayOrigin, relaySessionId, RelayDrive } from './relay';
+import { parseRelayId, parseRelayInvite, relayNeedsHttps, relayOrigin, relaySessionId } from './relay';
+import { RelayDrive } from './relayDrive';
 
 // Seat locks are per test here; Node's shared Web Locks would carry over between tests.
 Object.defineProperty(globalThis, 'navigator', { value: undefined, configurable: true, writable: true });

@@ -2,7 +2,6 @@ import { msg } from '@nb/i18n';
 import { desktop, type DesktopExcel, type ExcelLiveOptions } from '../desktop/host';
 import type { TableCell } from './table';
 import { buildWorkbook, uniqueNames, type SheetSpec } from './xlsx';
-import { WorkbookPatch } from './xlsxPatch';
 
 /** `excel-local`: a workbook on this computer, through the desktop app (the only kind there is). */
 export type SheetProvider = 'excel-local';
@@ -88,7 +87,7 @@ export async function writeLocal(excel: DesktopExcel, id: string, sheets: readon
   if (answer !== 'merge') return answer;
   const read = excel.read ? await excel.read(id) : null;
   if (read?.kind !== 'file') throw new Error(msg('The workbook could not be read, so your own sheets in it could not be kept. Try again.'));
-  const patch = await WorkbookPatch.open(read.bytes);
+  const patch = await (await import('./xlsxPatch')).WorkbookPatch.open(read.bytes);
   for (const [i, s] of sheets.entries()) await patch.replaceSheet(names[i]!, s.table, s.state);
   const again = await excel.write(id, patch.bytes(), table, extra.length ? extra : undefined, { ...live, merged: true });
   if (again === 'merge') throw new Error(msg('The workbook changed while it was being updated. It is tried again shortly.'));

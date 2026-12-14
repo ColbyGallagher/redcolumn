@@ -22,8 +22,21 @@ export function officeArguments(argv: readonly string[], exists: (filePath: stri
   return argv.filter((arg) => !arg.startsWith('-') && isOfficeFile(arg) && exists(arg));
 }
 
-/** Where LibreOffice's soffice usually is, most likely first; then each folder on PATH. */
-export function sofficeCandidates(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): string[] {
+/** The folders in `dir` (none when it cannot be read). */
+const foldersIn = (dir: string): string[] => {
+  try {
+    return fs.readdirSync(dir);
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * Where LibreOffice's soffice usually is, most likely first; then each folder on PATH. On Linux,
+ * LibreOffice's own .deb/.rpm packages install to a folder named with the version
+ * (/opt/libreoffice24.8/program/soffice), newest first here.
+ */
+export function sofficeCandidates(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, listDir: (dir: string) => string[] = foldersIn): string[] {
   const out: string[] = [];
   if (platform === 'darwin') {
     out.push('/Applications/LibreOffice.app/Contents/MacOS/soffice');
@@ -33,7 +46,14 @@ export function sofficeCandidates(platform: NodeJS.Platform, env: NodeJS.Process
       if (root) out.push(path.win32.join(root, 'LibreOffice', 'program', 'soffice.exe'));
     }
   } else {
-    out.push('/usr/bin/soffice', '/usr/bin/libreoffice', '/usr/local/bin/soffice', '/snap/bin/libreoffice', '/opt/libreoffice/program/soffice');
+    out.push('/usr/bin/soffice', '/usr/bin/libreoffice', '/usr/local/bin/soffice', '/snap/bin/libreoffice');
+    const version = (name: string) => name.slice('libreoffice'.length).split('.').map(Number);
+    const newestFirst = (a: string, b: string) => {
+      const [x, y] = [version(a), version(b)];
+      for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (y[i] ?? 0) - (x[i] ?? 0);
+      return 0;
+    };
+    for (const name of listDir('/opt').filter((n) => /^libreoffice[\d.]*$/.test(n)).sort(newestFirst)) out.push(`/opt/${name}/program/soffice`);
   }
   const exe = platform === 'win32' ? 'soffice.exe' : 'soffice';
   const pathApi = platform === 'win32' ? path.win32 : path.posix;

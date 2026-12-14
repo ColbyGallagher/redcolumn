@@ -277,3 +277,17 @@ test('a rate column such as Unit Cost is not totalled; an amount is', () => {
   const lines = buildSummary(config, [src])[0]!.text!.split('\r\n');
   assert.deepEqual(lines, ['Subject,Unit Cost,Cost', 'Door,,20']);
 });
+
+test("a column's Total setting decides its total, whatever its name", () => {
+  const cols: CustomColumn[] = [
+    { id: 'rate', name: 'Unit Cost', type: 'number', total: 'average' },
+    { id: 'cost', name: 'Cost', type: 'number', total: 'none' },
+    { id: 'waste', name: 'Waste %', type: 'number', total: 'sum' },
+  ];
+  const config: BcfConfig = { ...defaultBcf('t', defaultColumns(cols, 'f.pdf', ['subject', 'custom:rate', 'custom:cost', 'custom:waste'])), IncludeTotals: true, IncludeContent: false, FormatNumbers: false };
+  const src = source([markup({ id: 'a', subject: 'Door', fields: { rate: '4', cost: '8', waste: '1' } }), markup({ id: 'b', subject: 'Door', fields: { rate: '6', cost: '12', waste: '2' } })]);
+  src.ctx = { ...src.ctx, columns: cols };
+  const lines = buildSummary(config, [src])[0]!.text!.split('\r\n');
+  // Unit Cost: (4 + 6) / 2 = 5, an average; Cost: set to none; Waste %: 1 + 2 = 3, set to sum.
+  assert.deepEqual(lines, ['Subject,Unit Cost,Cost,Waste %', 'Door,Avg 5,,3']);
+});

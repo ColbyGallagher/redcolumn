@@ -16,6 +16,8 @@ interface Props {
   canWrite: boolean;
   /** A browser that cannot write files: updates are downloaded. */
   downloadOnly: boolean;
+  /** The workbook's links were found only by this document's file name (its /ID and contents differ). */
+  matchedByName?: boolean;
   onChooseWorkbook: () => void;
   onUnlinkWorkbook: () => void;
   onSetLinks: (links: QuantityLinkDef[]) => void;
@@ -77,7 +79,7 @@ function filterText(f: QuantityFilter, labels: ReturnType<typeof FILTERS>): stri
 }
 
 /** Quantity Link: cells of an Excel workbook that hold filtered takeoff totals, kept up to date as markups change. */
-export function QuantityLinkDialog({ saved, status, outcomes, records, numberColumns, canWrite, downloadOnly, onChooseWorkbook, onUnlinkWorkbook, onSetLinks, onUpdate, onClose }: Props) {
+export function QuantityLinkDialog({ saved, status, outcomes, records, numberColumns, canWrite, downloadOnly, matchedByName, onChooseWorkbook, onUnlinkWorkbook, onSetLinks, onUpdate, onClose }: Props) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const filters = FILTERS();
   const labels = totalLabels();
@@ -117,6 +119,11 @@ export function QuantityLinkDialog({ saved, status, outcomes, records, numberCol
           )}
         </div>
         {saved.workbook && downloadOnly && <p className="hint-text">{msg('This browser cannot write to files: Download Updated Workbook saves a copy with the cells filled in. Replace your workbook with it.')}</p>}
+        {saved.workbook && matchedByName && (
+          <p className="hint-text" role="status" data-testid="ql-matched-by-name">
+            {msg('These links were found in the workbook by this document’s file name only: its PDF ID and contents differ from the PDF they were made for (a new revision, or another drawing with the same name). Check they belong to this drawing.')}
+          </p>
+        )}
         {statusText(status) && (
           <p className={status.kind === 'error' ? 'form-error' : 'hint-text'} role={status.kind === 'error' ? 'alert' : 'status'}>
             {statusText(status)}

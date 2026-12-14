@@ -280,7 +280,8 @@ export class GleanBroker {
     if (!authorize || !tokenEndpoint) throw new Error('This Glean instance does not offer sign-in for apps. Paste a token instead.');
     if (!register) throw new Error('This Glean instance does not let apps register for sign-in. Paste a token instead.');
     const supported = Array.isArray(meta.scopes_supported) ? meta.scopes_supported.filter((s): s is string => typeof s === 'string') : null;
-    const scope = SCOPES.filter((s) => !supported || supported.includes(s)).join(' ');
+    // Instances list the scopes in lower case; Glean's docs write them in capitals. Ask in the instance's spelling.
+    const scope = SCOPES.map((s) => (supported ? supported.find((x) => x.toLowerCase() === s) : s)).filter((s): s is string => !!s).join(' ');
     const endpoints = { origin, authorize, tokenEndpoint, register, scope };
     const saved = await this.savedClient(origin, register);
     try {

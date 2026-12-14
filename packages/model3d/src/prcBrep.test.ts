@@ -218,3 +218,38 @@ test('a box of six trimmed planar faces (3D edges), placed by its occurrence, cl
   assert.ok(Math.abs(volume - 1) < 1e-6, `volume ${volume}`);
   for (const [x] of vertices(part)) assert.ok(x! >= 5 - 1e-6 && x! <= 6 + 1e-6);
 });
+
+test('a face and a surface stored once and reused by identifier, from a later body of the same context', () => {
+  // Body 1 stores face A (the unit square at z = 0) and face B (a plane at z = 5 over [0, 2] x [0, 2]).
+  // Body 2 reuses face A whole, and adds face C on B's surface over [0, 3] x [0, 1].
+  const bodies: WBody[] = [
+    {
+      faces: [
+        { name: 'A', surface: { kind: 'plane', domain: [0, 1, 0, 1] } },
+        { name: 'B', surface: { kind: 'plane', place: { translate: [0, 0, 5] }, domain: [0, 2, 0, 2] } },
+      ],
+    },
+    { faces: [{ sameAs: 'A' }, { surface: { sameAs: 'B' }, domain: [0, 3, 0, 1] }] },
+  ];
+  const s = parsePrc(
+    writePrc({
+      tessellations: [],
+      exact: [bodies],
+      parts: [{ name: 'Part', items: [{ kind: 'brep', name: 'First', exact: [0, 0] }, { kind: 'brep', name: 'Second', exact: [0, 1] }] }],
+      occurrences: [{ name: 'Solid', part: 0 }],
+      root: 0,
+    }),
+  );
+  assert.deepEqual(s.skipped, []);
+  const part = (name: string) => s.parts.find((p) => p.name === name)!;
+  // Body 1: A (area 1) and B (area 4).
+  assert.ok(near(area(part('First')), 1 + 4, 1e-6), `first ${area(part('First'))}`);
+  // Body 2: A again (area 1, at z = 0) and C (area 3, at z = 5). Identifiers off by one would give B for A, and no surface for C.
+  const second = part('Second');
+  assert.ok(near(area(second), 1 + 3, 1e-6), `second ${area(second)}`);
+  assert.deepEqual([...new Set(vertices(second).map((v) => v[2]))].sort(), [0, 5]);
+  for (const [x, y, z] of vertices(second)) {
+    const xMax = z === 0 ? 1 : 3;
+    assert.ok(x! >= -1e-9 && x! <= xMax + 1e-9 && y! >= -1e-9 && y! <= 1 + 1e-9, `vertex ${x}, ${y}, ${z}`);
+  }
+});
