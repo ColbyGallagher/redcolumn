@@ -38,6 +38,8 @@ export interface MockGleanOptions {
   clientManagement?: boolean;
   /** False: the instance takes no chat files (uploadchatfiles answers 403). */
   uploads?: boolean;
+  /** The discovery document's scopes_supported (a real instance lists lower-case names). */
+  scopesSupported?: string[];
 }
 
 export interface MockAgent {
@@ -133,7 +135,7 @@ export async function startMockGlean(options: MockGleanOptions = {}): Promise<Mo
         code_challenge_methods_supported: ['S256'],
         token_endpoint_auth_methods_supported: ['none'],
         grant_types_supported: ['authorization_code', 'refresh_token'],
-        scopes_supported: ['chat', 'search', 'agents', 'offline_access'],
+        scopes_supported: options.scopesSupported ?? ['chat', 'search', 'agents', 'offline_access'],
       });
     }
     const body = req.method === 'POST' ? await readBody(req) : '';
@@ -189,7 +191,13 @@ export async function startMockGlean(options: MockGleanOptions = {}): Promise<Mo
     const auth = req.headers.authorization ?? '';
     if (!auth.startsWith('Bearer ') || !tokens.has(auth.slice(7))) return json(res, 401, { message: 'Not authorized' });
     const named = (request: { name?: unknown }) => agents.filter((a) => a.name.toLowerCase().includes(typeof request.name === 'string' ? request.name.toLowerCase() : ''));
-    const withCapabilities = (a: MockAgent) => ({ ...a, capabilities: { 'ap.io.messages': true, 'ap.io.streaming': true } });
+    // Only chat-message agents take `messages` (Agent.capabilities['ap.io.messages']).
+    const withCapabilities = (a: MockAgent) => ({ ...a, capabilities: { 'ap.io.messages': (a.trigger?.type ?? 'CHAT_MESSAGE') === 'CHAT_MESSAGE', 'ap.io.streaming': true } });
+    // The Client API's Agent has no trigger or is_draft (SearchAgentsResponse).
+    const legacyAgent = (a: MockAgent) => {
+      const { trigger: _trigger, is_draft: _draft, ...rest } = withCapabilities(a);
+      return rest;
+    };
     if (url.pathname === '/api/agents/search' && req.method === 'POST' && options.platformAgents !== false) {
       // PlatformAgentsSearchResponse: a page of results (and the deprecated agents copy), with a cursor.
       const request = JSON.parse(body || '{}') as { name?: unknown; page_size?: unknown; cursor?: unknown };
@@ -204,7 +212,7 @@ export async function startMockGlean(options: MockGleanOptions = {}): Promise<Mo
     if (url.pathname === '/rest/api/v1/agents/search' && req.method === 'POST') {
       const request = JSON.parse(body || '{}') as { name?: unknown };
       state.agentRequests.push({ path: url.pathname, body: request });
-      return json(res, 200, { agents: named(request).map(withCapabilities) });
+      return json(res, 200, { agents: named(request).map(legacyAgent) });
     }
     if (url.pathname === '/rest/api/v1/uploadchatfiles' && req.method === 'POST') {
       // multipart/form-data with one `files` part per file (UploadChatFilesRequest).

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isRateColumn, subtotalsOf, subtotalText, sumByUnit, unitOf } from './subtotals.ts';
+import { columnTotal, combine, defaultTotal, isRateColumn, subtotalsOf, subtotalText, sumByUnit, unitOf } from './subtotals.ts';
 
 test('a group heading subtotals quantities and costs, not rates or text', () => {
   const columns = [
@@ -23,6 +23,39 @@ test('a group heading subtotals quantities and costs, not rates or text', () => 
 test('rates and factors are not summed; quantities and costs are', () => {
   for (const rate of ['Unit Cost', 'Rate', 'Cost per SF', 'Waste %', 'Waste Factor', 'Unit Price', '$/sf']) assert.equal(isRateColumn(rate), true, rate);
   for (const amount of ['Cost', 'Total Cost', 'Labor Hours', 'Qty', 'Extended Price', 'Count']) assert.equal(isRateColumn(amount), false, amount);
+});
+
+test("a column's Total setting wins over its name; without one the name rule is the starting point and says so", () => {
+  assert.deepEqual(columnTotal({ type: 'number', name: 'Unit Cost', total: 'sum' }), { total: 'sum', fromName: false });
+  assert.deepEqual(columnTotal({ type: 'formula', name: 'Cost', total: 'none' }), { total: 'none', fromName: false });
+  assert.deepEqual(columnTotal({ type: 'number', name: 'Unit Cost' }), { total: 'none', fromName: true });
+  assert.deepEqual(columnTotal({ type: 'number', name: 'Qty' }), { total: 'sum', fromName: true });
+  // Only numbers and calculations have totals.
+  assert.deepEqual(columnTotal({ type: 'text', name: 'Qty', total: 'sum' }), { total: 'none', fromName: false });
+  assert.equal(defaultTotal('number'), 'sum');
+  assert.equal(defaultTotal('formula'), 'sum');
+  assert.equal(defaultTotal('text'), undefined);
+});
+
+test('combine sums, averages, or shows nothing; blanks are left out', () => {
+  // 2 + 4 + 9 = 15; average over the three numbers (not the blank) is 5.
+  const nums = [2, null, 4, 9, undefined];
+  assert.equal(combine(nums, 'sum'), 15);
+  assert.equal(combine(nums, 'average'), 5);
+  assert.equal(combine(nums, 'none'), null);
+  assert.equal(combine([null], 'sum'), null);
+});
+
+test('group subtotals follow each column’s Total setting', () => {
+  const columns = [
+    { key: 'custom:rate', label: 'Unit Cost', custom: { type: 'number', decimals: 2, total: 'average' as const } },
+    { key: 'custom:cost', label: 'Cost', custom: { type: 'formula', decimals: 2, total: 'none' as const } },
+    { key: 'custom:waste', label: 'Waste %', custom: { type: 'number', decimals: 0, total: 'sum' as const } },
+  ];
+  const row = (rate: number, cost: number, waste: number) => ({ cells: { 'custom:rate': { text: '', num: rate }, 'custom:cost': { text: '', num: cost }, 'custom:waste': { text: '', num: waste } } });
+  // Rates 2.50 and 3.00 average 2.75; wastes 5 + 10 = 15.
+  const totals = subtotalsOf([row(2.5, 250, 5), row(3, 150, 10)], columns, (n, d) => n.toFixed(d ?? 0));
+  assert.deepEqual(totals, { 'custom:rate': 'Avg 2.75', 'custom:waste': '15' });
 });
 
 test('the unit is read from the end of a shown quantity', () => {

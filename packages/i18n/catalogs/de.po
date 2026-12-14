@@ -3439,6 +3439,10 @@ msgstr "Unbekannte Funktion {v}. Spaltennamen stehen in [eckigen Klammern]."
 msgid "Without its sign"
 msgstr "Ohne Vorzeichen"
 
+#: apps/web/src/columns/subtotals.ts
+msgid "Avg {value}"
+msgstr ""
+
 #: apps/web/src/commands/appCommands.ts
 msgid "3D Display & Scene"
 msgstr "3D-Anzeige & Szene"
@@ -6490,7 +6494,7 @@ msgstr ""
 msgid "In the browser, time stamps come only from {servers}. Use the desktop app for other time stamp servers, a proxy or your company’s network."
 msgstr ""
 
-#: apps/web/src/components/CertServicesPrefs.tsx apps/web/src/components/ChatPanel.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx
+#: apps/web/src/components/CertServicesPrefs.tsx apps/web/src/components/ChatPanel.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/lazyComponent.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx
 msgid "Loading…"
 msgstr "Wird geladen…"
 
@@ -6911,6 +6915,10 @@ msgid "Another column has this name"
 msgstr "Eine andere Spalte hat diesen Namen"
 
 #: apps/web/src/components/ColumnsDialog.tsx
+msgid "Average"
+msgstr ""
+
+#: apps/web/src/components/ColumnsDialog.tsx
 msgid "Bluebeam’s checkmark: ticked off, separate from the status."
 msgstr "Das Häkchen von Bluebeam: abgehakt, unabhängig vom Status."
 
@@ -6933,6 +6941,10 @@ msgstr "Speichern noch nicht möglich: {value}"
 #: apps/web/src/components/ColumnsDialog.tsx
 msgid "Choices"
 msgstr "Auswahlmöglichkeiten"
+
+#: apps/web/src/components/ColumnsDialog.tsx
+msgid "Chosen from the column’s name; pick one to set it."
+msgstr ""
 
 #: apps/web/src/components/ColumnsDialog.tsx
 msgid "Columns ({count})"
@@ -7038,6 +7050,10 @@ msgstr "Noch keine eigenen Spalten. Fügen Sie unten eine hinzu."
 msgid "No status"
 msgstr "Kein Status"
 
+#: apps/web/src/components/ColumnsDialog.tsx
+msgid "None (a rate, such as Unit Cost)"
+msgstr ""
+
 #: apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/MarkupList.tsx
 msgid "Required"
 msgstr "Erforderlich"
@@ -7083,6 +7099,10 @@ msgid "Statuses markups can be given in the list and Properties. Reviewers see t
 msgstr "Status, die Markierungen in der Liste und in den Eigenschaften erhalten können. Prüfer sehen die Farbe neben jeder Markierung."
 
 #: apps/web/src/components/ColumnsDialog.tsx
+msgid "Sum"
+msgstr ""
+
+#: apps/web/src/components/ColumnsDialog.tsx
 msgid "The Spaces the markup lies in."
 msgstr "Die Räume, in denen die Markierung liegt."
 
@@ -7125,6 +7145,10 @@ msgstr "Die Beschriftung oder Blattnummer der Seite."
 #: apps/web/src/components/ColumnsDialog.tsx
 msgid "This document is read-only; columns can be viewed and exported but not changed."
 msgstr "Dieses Dokument ist schreibgeschützt; Spalten können angezeigt und exportiert, aber nicht geändert werden."
+
+#: apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/model3d/Review.tsx apps/web/src/takeoff/reports.ts
+msgid "Total"
+msgstr "Gesamt"
 
 #: apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/takeoff/reports.ts
 msgid "Type"
@@ -11685,10 +11709,6 @@ msgstr "Mengenermittlung"
 #: apps/web/src/components/MarkupList.tsx
 msgid "Takeoff view: show the items of each measurement’s assembly, with their quantities, under it"
 msgstr ""
-
-#: apps/web/src/components/MarkupList.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/model3d/Review.tsx apps/web/src/takeoff/reports.ts
-msgid "Total"
-msgstr "Gesamt"
 
 #: apps/web/src/components/MarkupList.tsx
 msgid "Type text to match. !text excludes, =text is exact, >10 or <=5 compare numbers, (blank) finds empty cells."
@@ -16879,6 +16899,10 @@ msgstr ""
 
 #: apps/web/src/components/QuantityLinkDialog.tsx
 msgid "The cells also update by themselves as markups change"
+msgstr ""
+
+#: apps/web/src/components/QuantityLinkDialog.tsx
+msgid "These links were found in the workbook by this document’s file name only: its PDF ID and contents differ from the PDF they were made for (a new revision, or another drawing with the same name). Check they belong to this drawing."
 msgstr ""
 
 #: apps/web/src/components/QuantityLinkDialog.tsx
@@ -24468,6 +24492,18 @@ msgstr ""
 msgid "{host} sent too much"
 msgstr ""
 
+#: apps/web/src/documents/digitalIdStore.ts
+msgid "The browser did not allow saving on this device"
+msgstr "Der Browser hat das Speichern auf diesem Gerät nicht erlaubt"
+
+#: apps/web/src/documents/digitalIdStore.ts
+msgid "This is not a Digital IDs backup."
+msgstr "Dies ist keine Sicherung digitaler IDs."
+
+#: apps/web/src/documents/digitalIdStore.ts
+msgid "This is not a trusted identities backup."
+msgstr "Dies ist keine Sicherung vertrauenswürdiger Identitäten."
+
 #: apps/web/src/documents/digitalIds.ts
 msgid "The Digital ID has no certificate for its key"
 msgstr "Die digitale ID hat kein Zertifikat für ihren Schlüssel"
@@ -24477,20 +24513,8 @@ msgid "The Digital ID has no private key (or it is not an RSA key)"
 msgstr "Die digitale ID hat keinen privaten Schlüssel (oder er ist kein RSA-Schlüssel)"
 
 #: apps/web/src/documents/digitalIds.ts
-msgid "The browser did not allow saving on this device"
-msgstr "Der Browser hat das Speichern auf diesem Gerät nicht erlaubt"
-
-#: apps/web/src/documents/digitalIds.ts
 msgid "This Digital ID is on a card: sign with its PIN"
 msgstr "Diese digitale ID liegt auf einer Karte: Signieren Sie mit ihrer PIN"
-
-#: apps/web/src/documents/digitalIds.ts
-msgid "This is not a Digital IDs backup."
-msgstr "Dies ist keine Sicherung digitaler IDs."
-
-#: apps/web/src/documents/digitalIds.ts
-msgid "This is not a trusted identities backup."
-msgstr "Dies ist keine Sicherung vertrauenswürdiger Identitäten."
 
 #: apps/web/src/documents/digitalIds.ts
 msgid "Wrong password, or not a Digital ID file"
@@ -26529,7 +26553,7 @@ msgstr ""
 msgid "Snapshot of {title}"
 msgstr ""
 
-#: apps/web/src/model3d/Issues.tsx apps/web/src/studio/drive/dropbox.ts
+#: apps/web/src/model3d/Issues.tsx apps/web/src/studio/drive/dropboxDrive.ts
 msgid "Someone"
 msgstr ""
 
@@ -28516,55 +28540,7 @@ msgid "You do not have access to this session. Ask the host to add you."
 msgstr "Sie haben keinen Zugriff auf diese Sitzung. Bitten Sie den Gastgeber, Sie hinzuzufügen."
 
 #: apps/web/src/studio/drive/dropbox.ts
-msgid "A group"
-msgstr ""
-
-#: apps/web/src/studio/drive/dropbox.ts apps/web/src/studio/drive/onedrive.ts
-msgid "Anyone with the link"
-msgstr "Jeder mit dem Link"
-
-#: apps/web/src/studio/drive/dropbox.ts
 msgid "Dropbox Projects open in the browser version of redcolumn."
-msgstr ""
-
-#: apps/web/src/studio/drive/dropbox.ts
-msgid "Dropbox could not find what was needed to {what}."
-msgstr ""
-
-#: apps/web/src/studio/drive/dropbox.ts
-msgid "Dropbox could not share the Project folder."
-msgstr ""
-
-#: apps/web/src/studio/drive/dropbox.ts
-msgid "Dropbox could not {what} ({reason})."
-msgstr ""
-
-#: apps/web/src/studio/drive/dropbox.ts
-msgid "Dropbox could not {what}: the Dropbox is full."
-msgstr ""
-
-#: apps/web/src/studio/drive/dropbox.ts
-msgid "Dropbox could not {what}: the file changed in Dropbox since redcolumn last read it. Refresh and try again."
-msgstr ""
-
-#: apps/web/src/studio/drive/dropbox.ts
-msgid "Dropbox did not let redcolumn {what}: the Dropbox app is missing a permission. Whoever set up redcolumn needs to turn it on."
-msgstr ""
-
-#: apps/web/src/studio/drive/dropbox.ts
-msgid "Dropbox has not listed that file yet."
-msgstr ""
-
-#: apps/web/src/studio/drive/dropbox.ts
-msgid "Dropbox has not opened that folder yet."
-msgstr ""
-
-#: apps/web/src/studio/drive/dropbox.ts
-msgid "Dropbox has not read that file yet."
-msgstr ""
-
-#: apps/web/src/studio/drive/dropbox.ts
-msgid "Dropbox is busy. Try again in a minute."
 msgstr ""
 
 #: apps/web/src/studio/drive/dropbox.ts
@@ -28583,7 +28559,7 @@ msgstr ""
 msgid "Dropbox sign-in failed{value}"
 msgstr ""
 
-#: apps/web/src/studio/drive/dropbox.ts
+#: apps/web/src/studio/drive/dropbox.ts apps/web/src/studio/drive/dropboxDrive.ts
 msgid "Dropbox sign-in has expired."
 msgstr ""
 
@@ -28592,27 +28568,7 @@ msgid "Dropbox sign-in was closed."
 msgstr ""
 
 #: apps/web/src/studio/drive/dropbox.ts
-msgid "Dropbox took too long to share the Project folder. Try again."
-msgstr ""
-
-#: apps/web/src/studio/drive/dropbox.ts
-msgid "Members of the folder, with the link"
-msgstr ""
-
-#: apps/web/src/studio/drive/dropbox.ts
-msgid "Not allowed to {what} in Dropbox."
-msgstr ""
-
-#: apps/web/src/studio/drive/dropbox.ts
 msgid "Offline: could not sign in to Dropbox."
-msgstr ""
-
-#: apps/web/src/studio/drive/dropbox.ts apps/web/src/studio/drive/onedrive.ts apps/web/src/studio/drive/relay.ts
-msgid "Offline: could not {what}."
-msgstr "Offline: {what} nicht möglich."
-
-#: apps/web/src/studio/drive/dropbox.ts
-msgid "Share the Project folder in Dropbox first."
 msgstr ""
 
 #: apps/web/src/studio/drive/dropbox.ts
@@ -28627,19 +28583,87 @@ msgstr ""
 msgid "The Dropbox sign-in window was blocked. Allow pop-ups for this site, then try again."
 msgstr ""
 
-#: apps/web/src/studio/drive/dropbox.ts
+#: apps/web/src/studio/drive/dropboxDrive.ts
+msgid "A group"
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxDrive.ts apps/web/src/studio/drive/onedrive.ts
+msgid "Anyone with the link"
+msgstr "Jeder mit dem Link"
+
+#: apps/web/src/studio/drive/dropboxDrive.ts
+msgid "Dropbox could not find what was needed to {what}."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxDrive.ts
+msgid "Dropbox could not share the Project folder."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxDrive.ts
+msgid "Dropbox could not {what} ({reason})."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxDrive.ts
+msgid "Dropbox could not {what}: the Dropbox is full."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxDrive.ts
+msgid "Dropbox could not {what}: the file changed in Dropbox since redcolumn last read it. Refresh and try again."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxDrive.ts
+msgid "Dropbox did not let redcolumn {what}: the Dropbox app is missing a permission. Whoever set up redcolumn needs to turn it on."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxDrive.ts
+msgid "Dropbox has not listed that file yet."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxDrive.ts
+msgid "Dropbox has not opened that folder yet."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxDrive.ts
+msgid "Dropbox has not read that file yet."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxDrive.ts
+msgid "Dropbox is busy. Try again in a minute."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxDrive.ts
+msgid "Dropbox took too long to share the Project folder. Try again."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxDrive.ts
+msgid "Members of the folder, with the link"
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxDrive.ts
+msgid "Not allowed to {what} in Dropbox."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxDrive.ts apps/web/src/studio/drive/onedrive.ts apps/web/src/studio/drive/relayDrive.ts
+msgid "Offline: could not {what}."
+msgstr "Offline: {what} nicht möglich."
+
+#: apps/web/src/studio/drive/dropboxDrive.ts
+msgid "Share the Project folder in Dropbox first."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxDrive.ts
 msgid "This Project is in a Dropbox folder you have not been invited to. Ask its owner to invite you by email, then open the link again."
 msgstr ""
 
-#: apps/web/src/studio/drive/dropbox.ts
+#: apps/web/src/studio/drive/dropboxDrive.ts
 msgid "Your team, with the link"
 msgstr ""
 
-#: apps/web/src/studio/drive/dropbox.ts
+#: apps/web/src/studio/drive/dropboxDrive.ts
 msgid "redcolumn did not {what}: that address is not Dropbox."
 msgstr ""
 
-#: apps/web/src/studio/drive/dropbox.ts
+#: apps/web/src/studio/drive/dropboxDrive.ts
 msgid "redcolumn only deletes its own lock files."
 msgstr ""
 
@@ -28727,7 +28751,7 @@ msgstr "Die Microsoft-Anmeldung wurde geschlossen."
 msgid "Microsoft was not asked for more access."
 msgstr "Microsoft wurde nicht um mehr Zugriff gebeten."
 
-#: apps/web/src/studio/drive/onedrive.ts apps/web/src/studio/drive/relay.ts
+#: apps/web/src/studio/drive/onedrive.ts apps/web/src/studio/drive/relayDrive.ts
 msgid "Not allowed to {what}."
 msgstr "Nicht erlaubt: {what}."
 
@@ -28775,67 +28799,67 @@ msgstr "Ausstehende Sitzungsänderungen konnten nicht gelesen werden."
 msgid "Could not save pending session changes."
 msgstr "Ausstehende Sitzungsänderungen konnten nicht gespeichert werden."
 
-#: apps/web/src/studio/drive/relay.ts
+#: apps/web/src/studio/drive/relayDrive.ts
 msgid "A relay cannot send email. Copy the invite link and send it yourself."
 msgstr ""
 
-#: apps/web/src/studio/drive/relay.ts
+#: apps/web/src/studio/drive/relayDrive.ts
 msgid "Choose a relay to start the session on."
 msgstr ""
 
-#: apps/web/src/studio/drive/relay.ts
+#: apps/web/src/studio/drive/relayDrive.ts
 msgid "Could not {what}."
 msgstr ""
 
-#: apps/web/src/studio/drive/relay.ts
+#: apps/web/src/studio/drive/relayDrive.ts
 msgid "Only the host can make a view-only link."
 msgstr ""
 
-#: apps/web/src/studio/drive/relay.ts
+#: apps/web/src/studio/drive/relayDrive.ts
 msgid "That is not a relay address."
 msgstr ""
 
-#: apps/web/src/studio/drive/relay.ts
+#: apps/web/src/studio/drive/relayDrive.ts
 msgid "That is not a relay session."
 msgstr ""
 
-#: apps/web/src/studio/drive/relay.ts
+#: apps/web/src/studio/drive/relayDrive.ts
 msgid "The relay could not {what}{value}."
 msgstr ""
 
-#: apps/web/src/studio/drive/relay.ts
+#: apps/web/src/studio/drive/relayDrive.ts
 msgid "The relay has not listed that file yet."
 msgstr ""
 
-#: apps/web/src/studio/drive/relay.ts
+#: apps/web/src/studio/drive/relayDrive.ts
 msgid "delete a file"
 msgstr ""
 
-#: apps/web/src/studio/drive/relay.ts
+#: apps/web/src/studio/drive/relayDrive.ts
 msgid "download a session file"
 msgstr ""
 
-#: apps/web/src/studio/drive/relay.ts
+#: apps/web/src/studio/drive/relayDrive.ts
 msgid "read the session"
 msgstr ""
 
-#: apps/web/src/studio/drive/relay.ts
+#: apps/web/src/studio/drive/relayDrive.ts
 msgid "remove the session"
 msgstr ""
 
-#: apps/web/src/studio/drive/relay.ts
+#: apps/web/src/studio/drive/relayDrive.ts
 msgid "save your changes"
 msgstr ""
 
-#: apps/web/src/studio/drive/relay.ts
+#: apps/web/src/studio/drive/relayDrive.ts
 msgid "start the session"
 msgstr ""
 
-#: apps/web/src/studio/drive/relay.ts
+#: apps/web/src/studio/drive/relayDrive.ts
 msgid "update your status"
 msgstr ""
 
-#: apps/web/src/studio/drive/relay.ts
+#: apps/web/src/studio/drive/relayDrive.ts
 msgid "upload {name}"
 msgstr ""
 

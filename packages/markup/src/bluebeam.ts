@@ -497,6 +497,8 @@ export function importColumns(raw: readonly PdfDictValue[]): CustomColumn[] {
     if (def) col.defaultValue = type === 'checkmark' ? String(def.toLowerCase() === 'true') : def;
     const precision = num(c.Precision);
     if (precision !== null && (type === 'number' || type === 'formula')) col.decimals = precision;
+    const total = nameOf(c.NBTotal);
+    if ((type === 'number' || type === 'formula') && (total === 'sum' || total === 'average' || total === 'none')) col.total = total;
     const expr = str(c.Expression);
     if (type === 'formula' && expr) col.formula = expr;
     if (type === 'choice') col.options = arr(c.Items ?? c.Options ?? c.Choices).flatMap((o) => (typeof o === 'string' ? [o] : arr(o).filter((x): x is string => typeof x === 'string').slice(-1)));

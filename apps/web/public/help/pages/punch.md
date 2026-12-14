@@ -15,6 +15,8 @@ The first time a punch tool is used, the document gets the punch columns and sta
 - **Location**, **Trade** (a dropdown of trades), **Assigned To** and **Due** (a date) columns;
 - the statuses **Open**, **In Progress**, **Ready for Review** and **Closed**.
 
+Columns and statuses are matched by name, in any case: a column the document already has called **Location**, **Trade**, **Assigned To** (or **Assignee**) or **Due** (or **Due Date**) is used as it is, whatever its type, instead of adding another.
+
 Fill in the columns in the [Properties panel](#properties) under **Custom Columns**, or in the [Markups list](#markups-list). Add photos as in [Capture](#capture-photos).
 
 ## RFIs

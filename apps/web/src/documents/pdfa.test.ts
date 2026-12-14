@@ -101,6 +101,37 @@ test('a drawing in the standard fonts, not embedded, archives as PDF/A with them
   assert.deepEqual([at('H'), at(' ')], [722, 278]);
 });
 
+test('a standard font keeps its own encoding when embedded: none (StandardEncoding) and MacRoman read the same characters after', async () => {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([400, 200]);
+  const plain = await doc.embedFont(StandardFonts.Helvetica);
+  const mac = await doc.embedFont(StandardFonts.Helvetica);
+  page.drawText("IT'S", { x: 10, y: 150, font: plain });
+  page.drawText('CAFE', { x: 10, y: 100, font: mac });
+  const saved = await PDFDocument.load(await doc.save());
+  const fontDicts = () => [...saved.context.enumerateIndirectObjects()].map(([, o]) => o).filter((o): o is PDFDict => o instanceof PDFDict && o.get(PDFName.of('Type')) === PDFName.of('Font'));
+  const [a, b] = fontDicts();
+  // One font names no encoding (so it reads as StandardEncoding), the other MacRomanEncoding.
+  a!.delete(PDFName.of('Encoding'));
+  b!.set(PDFName.of('Encoding'), PDFName.of('MacRomanEncoding'));
+  const { bytes, blocking } = await archiveAsPdfA(await saved.save(), 'Test', { standardFont });
+  assertValidPdf(bytes, 'archiveAsPdfA standard and MacRoman encodings');
+  assert.deepEqual(blocking, []);
+  const out = await PDFDocument.load(bytes);
+  const fonts = [...out.context.enumerateIndirectObjects()].map(([, o]) => o).filter((o): o is PDFDict => o instanceof PDFDict && o.get(PDFName.of('Type')) === PDFName.of('Font'));
+  const width = (f: PDFDict, code: number) => (f.lookup(PDFName.of('Widths'), PDFArray).lookup(code - 32, PDFNumber) as PDFNumber).asNumber();
+  const standard = fonts.find((f) => f.lookup(PDFName.of('Encoding')) instanceof PDFDict)!;
+  const enc = standard.lookup(PDFName.of('Encoding'), PDFDict);
+  assert.equal(enc.get(PDFName.of('BaseEncoding')), PDFName.of('WinAnsiEncoding'));
+  // In StandardEncoding code 39 is quoteright (’), Helvetica width 222; WinAnsi's quotesingle (') is 191.
+  const diffs = enc.lookup(PDFName.of('Differences'), PDFArray).asArray().map((x) => (x instanceof PDFNumber ? x.asNumber() : x.toString()));
+  assert.deepEqual(diffs.slice(diffs.indexOf(39), diffs.indexOf(39) + 2), [39, '/quoteright']);
+  assert.equal(width(standard, 39), 222);
+  const macFont = fonts.find((f) => f.get(PDFName.of('Encoding')) === PDFName.of('MacRomanEncoding'))!;
+  // MacRoman's 0x8E is é (Helvetica 556); read as WinAnsi it would be Ž (611).
+  assert.equal(width(macFont, 0x8e), 556);
+});
+
 test('standard fonts stand for Arial, Times New Roman and Courier New too, but not Symbol', async () => {
   const { standardFontOf } = await import('./pdfa.ts');
   assert.deepEqual(

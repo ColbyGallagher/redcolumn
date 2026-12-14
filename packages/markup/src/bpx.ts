@@ -10,8 +10,8 @@ export interface BpxColumn {
   /** Whether the column is in the list at all (a column that is not added is not offered). */
   added: boolean;
   /**
-   * False for a column Revu lists in the display order without storing it under <Columns> (it does
-   * this for custom columns not set up yet). Such a column is kept in its place, not added and not
+   * False for a column Revu lists in the display order without storing it under <Columns> (seen in
+   * Revu's files; why is not documented, so nothing is assumed about it). Such a column is kept in its place, not added and not
    * shown, and written back the same way: in the order only.
    */
   stored?: false;

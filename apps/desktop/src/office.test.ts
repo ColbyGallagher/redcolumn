@@ -18,7 +18,10 @@ test('soffice is looked for where LibreOffice installs it, then on PATH', () => 
   assert.ok(sofficeCandidates('darwin', { PATH: '/opt/x:/usr/local/bin' }).includes('/opt/x/soffice'));
   assert.equal(sofficeCandidates('win32', { ProgramFiles: 'D:\\Apps' })[0], 'D:\\Apps\\LibreOffice\\program\\soffice.exe');
   assert.ok(sofficeCandidates('win32', { Path: 'E:\\lo;F:\\x' }).includes('E:\\lo\\soffice.exe'));
-  assert.ok(sofficeCandidates('linux', {}).includes('/usr/bin/soffice'));
+  assert.ok(sofficeCandidates('linux', {}, () => []).includes('/usr/bin/soffice'));
+  // LibreOffice's own Linux packages install to /opt/libreoffice<version>; the newest is tried first.
+  const opt = sofficeCandidates('linux', {}, (d) => (d === '/opt' ? ['libreoffice7.6', 'libreoffice24.8', 'libreoffice24.2', 'google'] : [])).filter((p) => p.startsWith('/opt/'));
+  assert.deepEqual(opt, ['/opt/libreoffice24.8/program/soffice', '/opt/libreoffice24.2/program/soffice', '/opt/libreoffice7.6/program/soffice']);
   assert.equal(findSoffice('linux', { PATH: '' }, () => false), null);
   assert.equal(findSoffice('linux', { PATH: '/x' }, (p) => p === '/x/soffice'), '/x/soffice');
 });

@@ -175,6 +175,26 @@ test('an instance without the Platform API falls back to the older agent list', 
   }
 });
 
+test('the older agent list leaves out agents that do not take messages', async () => {
+  // The Client API's Agent has no trigger; a form agent says so with capabilities['ap.io.messages'] false.
+  const glean = await startMockGlean({
+    platformAgents: false,
+    agents: [
+      { agent_id: 'old1', name: 'Chat Agent', trigger: { type: 'CHAT_MESSAGE' } },
+      { agent_id: 'old2', name: 'Form Agent', trigger: { type: 'INPUT_FORM' } },
+    ],
+  });
+  try {
+    const models = await new GleanProvider(browserTransport(glean.origin, 'test-token'), labels).models();
+    assert.deepEqual(
+      models.filter((m) => m.group === 'agents').map((m) => m.id),
+      ['agent:old1'],
+    );
+  } finally {
+    await glean.close();
+  }
+});
+
 test('a token Glean rejects on the agent list is a sign-in error', async () => {
   const glean = await startMockGlean();
   try {
