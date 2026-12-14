@@ -4869,6 +4869,28 @@ html.list-dragging * {
   flex-wrap: wrap;
 }
 
+.forms-panel .xfa-note {
+  margin: 6px 8px;
+}
+
+.forms-panel .xfa-note p {
+  margin: 0 0 6px;
+}
+
+.forms-panel .script-notes {
+  margin: 6px 8px;
+  font-size: 12px;
+}
+
+.forms-panel .script-notes ul {
+  margin: 4px 0 0;
+  padding-inline-start: 16px;
+}
+
+.forms-panel .script-notes code {
+  overflow-wrap: anywhere;
+}
+
 .forms-panel .form-fields {
   list-style: none;
   margin: 0;

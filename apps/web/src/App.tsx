@@ -4552,6 +4552,7 @@ export function App() {
         } catch {
           // A form that can't be read shows as no form.
         }
+        if (model.xfa?.kind === 'dynamic') setNotice(msg('This is a dynamic XFA form, which only Adobe Acrobat lays out. Tools › Convert XFA Form to Pages shows it as ordinary pages and fields.'));
         setFormModels((cur) => ({ ...cur, [hash]: model }));
         formReading.current.delete(hash);
       })();
@@ -4569,7 +4570,7 @@ export function App() {
       const locked = !!o && !!studioDocOf(o.file.id);
       c.tools.setFormWidgets(
         (model?.fields ?? []).flatMap((f) =>
-          f.type === 'button' && !f.action ? [] : f.widgets.map((w) => ({ name: f.name, pageIndex: w.pageIndex, rect: w.rect, ...(w.onValue !== undefined ? { onValue: w.onValue } : {}), readOnly: f.type === 'button' ? false : locked || f.readOnly || !!f.calculation })),
+          f.type === 'button' && !f.action ? [] : f.widgets.map((w) => ({ name: f.name, pageIndex: w.pageIndex, rect: w.rect, ...(w.onValue !== undefined ? { onValue: w.onValue } : {}), readOnly: f.type === 'button' ? false : locked || f.readOnly || !!f.calculation || !!f.scripts?.calculate })),
         ),
       );
     }
@@ -4612,7 +4613,12 @@ export function App() {
 
   const fillFields = useCallback(
     (fileId: string, values: Record<string, string>) =>
-      editForm(fileId, msg('Filling in the form'), async (bytes) => (await import('./documents/forms')).fillForm(bytes, values, { validate: true })),
+      editForm(fileId, msg('Filling in the form'), async (bytes) => {
+        const r = await (await import('./documents/forms')).fillForm(bytes, values, { validate: true });
+        // Messages the form's scripts showed (app.alert) while working out other fields.
+        if (r.alerts.length) setNotice(r.alerts.join(' '));
+        return r;
+      }),
     [editForm],
   );
 
@@ -9989,6 +9995,35 @@ export function App() {
           setNotice(msg('Created {count, plural, one {# field} other {# fields}}.', { count: specs.length }));
         }
       })().catch((err) => setError(msg('Finding fields failed: {value}', { value: err instanceof Error ? err.message : String(err) }))),
+    xfaToPages: () =>
+      void (async () => {
+        const cur = activeOpen;
+        if (!cur) return;
+        const xfa = formModels[cur.file.hash]?.xfa;
+        if (!xfa) {
+          setNotice(msg('This document is not an XFA form.'));
+          return;
+        }
+        if (xfa.kind === 'static' && !confirm(msg('This XFA form has standard fields already and can be filled in as it is. Convert it to pages laid out from its design anyway?'))) return;
+        const { xfaToPdf } = await import('./documents/xfa');
+        let made: { pages: number; fields: number } | null = null;
+        const ok = await editForm(
+          cur.file.id,
+          msg('Converting the XFA form'),
+          async (bytes) => {
+            const r = await xfaToPdf(bytes);
+            if (!r) throw new Error(msg('The XFA form has no design to lay out.'));
+            made = r;
+            return r.bytes;
+          },
+          msg('Converted from an XFA form'),
+        );
+        if (ok && made) {
+          const { pages, fields } = made;
+          showPanel('forms');
+          setNotice(msg('Converted the XFA form to {pages, plural, one {# page} other {# pages}} with {fields, plural, one {# field} other {# fields}}. Its scripts were not run.', { pages, fields }));
+        }
+      })().catch((err) => setError(msg('Converting the XFA form failed: {value}', { value: err instanceof Error ? err.message : String(err) }))),
     archivePdfA: () =>
       void (async () => {
         const cur = activeOpen;
@@ -11026,6 +11061,7 @@ export function App() {
                 else download(`${base} form data.csv`, new Blob(['\uFEFF' + toCsv(model.fields)], { type: 'text/csv' }));
               });
             }}
+            onXfaToPages={() => commandActions.xfaToPages()}
             onImport={(file) => {
               const model = activeOpen && formModels[activeOpen.file.hash];
               if (!model) return;
@@ -12984,6 +13020,7 @@ export function App() {
             <FieldEditor
               key={`${o.file.id}:${field.name}:${formFieldEdit.widget}`}
               field={field}
+              form={formModels[o.file.hash]!}
               widget={widget}
               viewer={c.viewer}
               onCancel={() => setFormFieldEdit(null)}

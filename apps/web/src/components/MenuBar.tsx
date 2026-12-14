@@ -686,6 +686,7 @@ export function MenuBar({ commands, author, onAuthorChange, recents, profiles, a
             <Submenu label={msg('Form')}>
               <Cmd id="tools.formField" label={msg('Draw Field')} />
               <Cmd id="tools.autoFields" />
+              <Cmd id="tools.xfaToPages" />
               <Cmd id="tools.forms" label={msg('Forms Panel')} />
             </Submenu>
             <Submenu label={msg('Redaction')}>
