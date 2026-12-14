@@ -86,6 +86,55 @@ interface Cell {
   xml: string;
 }
 
+/**
+ * True when every `<` in the XML starts a tag that ends, with its quotes closed, before the next `<`
+ * (comments and the declaration too), and start and end tags pair up. Read in one pass.
+ *
+ * The patterns in this file (CELL, ROW, formulas, merged cells, validations) look for an element's
+ * end from its start tag. On XML like this each look stops at its own element, so together they
+ * read the text a bounded number of times. On damaged XML (an end tag missing, a `<` inside a tag)
+ * each could start over from every tag and take quadratic time, so a part like that is refused
+ * before any of them runs. Excel, LibreOffice and this file all write XML that passes.
+ */
+export function tagsPaired(xml: string): boolean {
+  const open: string[] = [];
+  let i = 0;
+  for (;;) {
+    const lt = xml.indexOf('<', i);
+    if (lt < 0) return open.length === 0;
+    const next = xml.indexOf('<', lt + 1);
+    const before = (end: number) => end >= 0 && (next < 0 || end < next);
+    if (xml.startsWith('<!--', lt) || xml.startsWith('<?', lt)) {
+      const mark = xml[lt + 1] === '!' ? '-->' : '?>';
+      const end = xml.indexOf(mark, lt + 2);
+      if (!before(end)) return false;
+      i = end + mark.length;
+      continue;
+    }
+    let j = lt + 1;
+    let quote = '';
+    for (; j < xml.length && j !== next; j++) {
+      const ch = xml[j]!;
+      if (quote) {
+        if (ch === quote) quote = '';
+      } else if (ch === '"' || ch === "'") quote = ch;
+      else if (ch === '>') break;
+    }
+    if (xml[j] !== '>') return false;
+    const closing = xml[lt + 1] === '/';
+    let k = lt + (closing ? 2 : 1);
+    const nameStart = k;
+    while (k < j && !SPACE_OR_SLASH.test(xml[k]!)) k++;
+    const name = xml.slice(nameStart, k);
+    if (!name) return false;
+    if (closing) {
+      if (open.pop() !== name) return false;
+    } else if (xml[j - 1] !== '/') open.push(name);
+    i = j + 1;
+  }
+}
+const SPACE_OR_SLASH = /[\s/]/;
+
 const CELL = /<(?:\w+:)?c\b(?:[^>"']|"[^"]*"|'[^']*')*?(?:\/>|>[\s\S]*?<\/(?:\w+:)?c>)/g;
 const ROW = /<(?:\w+:)?row\b(?:[^>"']|"[^"]*"|'[^']*')*?(?:\/>|>[\s\S]*?<\/(?:\w+:)?row>)/g;
 
@@ -178,11 +227,14 @@ export class WorkbookPatch {
     if (this.removed.has(name)) return null;
     const changed = this.changed.get(name);
     if (changed !== undefined) return changed;
+    let xml: string | null;
     try {
-      return await this.read(name);
+      xml = await this.read(name);
     } catch (err) {
       throw new XlsxPatchError(err instanceof Error ? err.message : 'That file is not an Excel workbook (.xlsx).');
     }
+    if (xml !== null && !tagsPaired(xml)) throw new XlsxPatchError('This workbook has a damaged part, so it cannot be changed safely. Open it in Excel and save it again.');
+    return xml;
   }
 
   private async loadSheets() {
@@ -558,12 +610,17 @@ export class WorkbookPatch {
   }
 }
 
+/** Excel's limit on a formula is 8,192 characters; stored with function prefixes (`_xlfn.`) it can run a little longer. */
+export const MAX_FORMULA = 16_384;
+
 /**
  * A formula with its row numbers moved: each cell or range reference that `applies` (given its sheet
  * prefix, `Sheet1!` or `'My sheet'!`, or undefined for none) gets `shift` on its rows. Text in quotes
  * is left alone. Formulas are stored without the leading `=`.
  */
 export function shiftFormula(text: string, applies: (prefix: string | undefined) => boolean, shift: (row: number) => number): string {
+  // REF can try every position of a long word or quoted name again (quadratic): Excel keeps formulas far shorter than this.
+  if (text.length > MAX_FORMULA) throw new XlsxPatchError('This workbook has a formula longer than Excel allows, so its rows cannot be moved safely. Open it in Excel and save it again.');
   const REF = /((?:'(?:[^']|'')+'|[A-Za-z_][\w.]*)!)?(\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?)(?![\w(!])/g;
   return text
     .split(/("(?:[^"]|"")*")/)

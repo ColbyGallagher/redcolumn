@@ -332,3 +332,20 @@ for (const [file, app] of [
     assert.equal(fromExcelSerial(register.rows[3]![5] as number, book.date1904), Date.UTC(2026, 10, 20));
   });
 }
+
+test('attributes are read in one pass, past long runs of junk and quotes that never close', () => {
+  const open: Record<string, string>[] = [];
+  const attrsOf = (xml: string) => {
+    open.length = 0;
+    scanXml(xml, { open: (_n, a) => void open.push(a) });
+    return open[0];
+  };
+  assert.deepEqual(attrsOf(`<c r="A1" s = '2' t="s"/>`), { r: 'A1', s: '2', t: 's' });
+  assert.deepEqual(attrsOf(`<c x="a b='1'" y='&amp;'/>`), { x: "a b='1'", y: '&' });
+  // A pattern for this tried every character of the junk again (quadratic); the pairs after it are still found.
+  const junk = 'a'.repeat(200_000);
+  assert.deepEqual(attrsOf(`<c ${junk} r="A1" ${junk}/>`), { r: 'A1' });
+  assert.deepEqual(attrsOf(`<c ${'a='.repeat(100_000)} r="A1"/>`), { r: 'A1' });
+  // A value without quotes is not an attribute; the pairs around it still are.
+  assert.deepEqual(attrsOf(`<c r=A1 s="2" ${'u=v '.repeat(50_000)}t='n'/>`), { s: '2', t: 'n' });
+});

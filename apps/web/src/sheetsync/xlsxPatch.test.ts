@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { deflateRawSync } from 'node:zlib';
 import { buildWorkbook, crc32 } from './xlsx.ts';
 import { findSheet, readWorkbook, workbookParts } from './xlsxRead.ts';
-import { colLetters, colNumber, shiftFormula, WorkbookPatch, XlsxPatchError } from './xlsxPatch.ts';
+import { colLetters, colNumber, MAX_FORMULA, shiftFormula, tagsPaired, WorkbookPatch, XlsxPatchError } from './xlsxPatch.ts';
 import { fillCopy } from './fillCopy.ts';
 
 const enc = new TextEncoder();
@@ -270,4 +270,39 @@ test('a client’s register file is filled in without Excel: rows are added abov
 
 test('bytes that are not a workbook are refused in words', async () => {
   await assert.rejects(WorkbookPatch.open(enc.encode('not a zip at all, just some text that is long enough')), (e: unknown) => e instanceof XlsxPatchError);
+});
+
+// Long enough that the patterns run on damaged XML or formulas before (quadratic) would take minutes.
+const LONG = 200_000;
+
+test('a part is changed only when its tags pair up; one that does not is refused before any pattern reads it', async () => {
+  assert.ok(tagsPaired('<?xml version="1.0"?><!-- note --><a x="1 > 0"><b/><c r="A1"><v>1</v></c></a>'));
+  assert.ok(tagsPaired('<x:row r="1"><x:c r="A1"/></x:row >'));
+  for (const bad of ['<a><b></a>', '<a>', '<a x="1></a>', '<a <b></b></a>', '<a></b>', '<!-- < --><a/>', '<![CDATA[x]]><a/>', '<a/><']) assert.equal(tagsPaired(bad), false, bad);
+  // Cells that never end, and a quote that never closes, read in one pass.
+  assert.equal(tagsPaired('<sheetData><row r="1">' + '<c r="A1">'.repeat(LONG / 10)), false);
+  assert.equal(tagsPaired('<c ' + '<c a="'.repeat(LONG / 6)), false);
+
+  const parts = workbookParts(estimate());
+  for (const name of parts.names.filter((n) => n.endsWith('.xml') || n.endsWith('.rels'))) assert.ok(tagsPaired((await parts.text(name))!), name);
+
+  // The estimate with its Takeoff sheet's cells left open, as a damaged or crafted file could have them.
+  const zip = estimate();
+  const sheet = (await workbookParts(zip).text('xl/worksheets/sheet1.xml'))!.replace('</sheetData>', '<row r="9">' + '<c r="A9">'.repeat(LONG / 10) + '</row></sheetData>');
+  const all = workbookParts(zip);
+  const damaged = deflatedZip(await Promise.all(all.names.map(async (name) => ({ name, data: name === 'xl/worksheets/sheet1.xml' ? enc.encode(sheet) : enc.encode((await all.text(name)) ?? '') }))));
+  const patch = await WorkbookPatch.open(damaged);
+  await assert.rejects(patch.setCells('Takeoff', [{ cell: 'B4', value: 1 }]), (e: unknown) => e instanceof XlsxPatchError && /damaged part/.test(e.message));
+  // The other sheet is whole and can still be written.
+  await patch.setCells('Notes', [{ cell: 'B1', value: 2 }]);
+});
+
+test('formulas longer than Excel allows are refused rather than read by a pattern that is quadratic on them', () => {
+  const same = (r: number) => r + 1;
+  const here = () => true;
+  const long = 'A1+'.repeat(Math.floor((MAX_FORMULA - 2) / 3)) + 'A1';
+  assert.ok(long.length <= MAX_FORMULA);
+  assert.equal(shiftFormula(long, here, same), 'A2+'.repeat(Math.floor((MAX_FORMULA - 2) / 3)) + 'A2');
+  assert.throws(() => shiftFormula('a'.repeat(LONG), here, same), (e: unknown) => e instanceof XlsxPatchError && /longer than Excel allows/.test(e.message));
+  assert.throws(() => shiftFormula("'" + "''".repeat(LONG / 2), here, same), XlsxPatchError);
 });
