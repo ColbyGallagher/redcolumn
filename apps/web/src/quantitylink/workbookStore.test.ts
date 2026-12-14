@@ -8,7 +8,7 @@ import type { QuantityLinkDef, QuantityRecord } from '@nb/markup/quantityLink';
 import { buildWorkbook } from '../sheetsync/xlsx.ts';
 import { findSheet, readWorkbook, workbookParts } from '../sheetsync/xlsxRead.ts';
 import { planLinks, storedLinksIn } from './apply.ts';
-import { LINKS_SHEET, readStoredLinks, storedLinksTable } from './workbookStore.ts';
+import { findStoredLinks, LINKS_SHEET, readStoredLinks, storedLinksTable } from './workbookStore.ts';
 
 const estimate = () => buildWorkbook([{ name: 'Estimate', table: [['Item', 'Qty', 'Rate'], ['5/8 GWB', 0, 2.5]] }, { name: 'Notes', table: [['Prices valid 30 days']] }]);
 const records: QuantityRecord[] = [{ subject: '5/8 GWB', label: '', layer: '', color: '', author: '', status: '', spaces: [], page: 1, values: { area: 120 }, units: { area: 'ft²' } }];
@@ -47,6 +47,34 @@ test('unchanged definitions are not written again; another document’s row is k
   // Removing every link empties the row rather than leaving the old list to come back.
   const none = await planLinks(both.bytes, [], records, tower);
   assert.deepEqual(await storedLinksIn(none.bytes, tower), []);
+});
+
+test("a document's row is found by the PDF's /ID first, then its hash, then its file name (which is reported)", () => {
+  const towerWithId = { ...tower, pdfId: 'beef01' };
+  const table = storedLinksTable(undefined, towerWithId, [gwb])!;
+  // Row: id, file name, the /ID, then the JSON.
+  assert.deepEqual(table[1]!.slice(0, 3), ['id:a1b2c3', 'Tower A.pdf', 'pdf:beef01']);
+  // Saved since with markups: another hash, and renamed, but the same /ID.
+  assert.deepEqual(findStoredLinks(table, { id: 'saved-since', name: 'Tower A rev 2.pdf', pdfId: 'beef01' }), { links: [gwb], by: 'pdfId' });
+  // The same bytes on a computer that could not read the /ID: the hash.
+  assert.deepEqual(findStoredLinks(table, tower), { links: [gwb], by: 'hash' });
+  // Another /ID and other bytes: only the file name is left, and the caller is told.
+  assert.deepEqual(findStoredLinks(table, { id: 'other', name: 'tower a.pdf', pdfId: 'cafe02' }), { links: [gwb], by: 'name' });
+  assert.equal(findStoredLinks(table, { id: 'other', name: 'Podium.pdf', pdfId: 'cafe02' }), null);
+  // The /ID wins over the hash: the hash's row was first added from the same bytes, but this drawing's /ID is on another row.
+  const podium = { id: 'ffee', name: 'Podium.pdf', pdfId: 'cafe02' };
+  const both = storedLinksTable(table, podium, [plans])!;
+  assert.deepEqual(findStoredLinks(both, { id: 'a1b2c3', name: 'Tower A.pdf', pdfId: 'cafe02' }), { links: [plans], by: 'pdfId' });
+  // Two rows with one /ID (a file copied from another keeps its /ID): not told apart by it, so the hash decides.
+  const copied = [...table, ['id:twin', 'Tower B.pdf', 'pdf:beef01', JSON.stringify([plans])]];
+  assert.deepEqual(findStoredLinks(copied, { id: 'twin', name: 'Tower B.pdf', pdfId: 'beef01' }), { links: [plans], by: 'hash' });
+});
+
+test('rows written before the /ID was kept still read, and gain it when written again', () => {
+  const old = [['redcolumn Quantity Link definitions', '1'], ['id:a1b2c3', 'Tower A.pdf', JSON.stringify([gwb])]];
+  assert.deepEqual(findStoredLinks(old, { ...tower, pdfId: 'beef01' }), { links: [gwb], by: 'hash' });
+  const again = storedLinksTable(old, { ...tower, pdfId: 'beef01' }, [gwb])!;
+  assert.deepEqual(again[1], ['id:a1b2c3', 'Tower A.pdf', 'pdf:beef01', JSON.stringify([gwb])]);
 });
 
 test('long definitions are split across cells and joined again', () => {
