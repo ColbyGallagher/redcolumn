@@ -1,0 +1,34 @@
+import type { PdfDocument } from '@nb/pdf-core';
+import { toGray, type GrayImage, type ScanFillOptions } from '@nb/measure';
+
+/** Smart Fill preferences for scanned pages (Preferences › Tools › Smart Fill). */
+export interface ScanPrefs {
+  fillSpeckSize: number;
+  fillInkContrast: number;
+  fillInkLevels: number;
+}
+
+/** scanFill's speck size and ink threshold for a page read at `k` pixels per point. */
+export function scanFillPrefs(prefs: ScanPrefs, k: number): Pick<ScanFillOptions, 'minFeature' | 'ink'> {
+  return { minFeature: Math.round(prefs.fillSpeckSize * k), ink: { contrast: prefs.fillInkContrast / 100, levels: prefs.fillInkLevels } };
+}
+
+/** Pixels per point Smart Fill reads a scanned page at: `dpi`, at most `maxSide` pixels across (Preferences › Tools › Smart Fill). */
+export function scanScale(width: number, height: number, dpi = 150, maxSide = 2400): number {
+  return Math.min(dpi / 72, maxSide / Math.max(width, height, 1));
+}
+
+/** A page drawn in grey at `k` pixels per point, on white. */
+export async function pageGray(doc: Pick<PdfDocument, 'pages' | 'renderTile'>, pageIndex: number, k: number): Promise<GrayImage> {
+  const size = doc.pages[pageIndex]!;
+  const w = Math.ceil(size.width * k);
+  const h = Math.ceil(size.height * k);
+  const { bitmap } = await doc.renderTile(pageIndex, k, 0, 0, w, h);
+  const canvas = new OffscreenCanvas(w, h);
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  return toGray(ctx.getImageData(0, 0, w, h).data, w, h);
+}

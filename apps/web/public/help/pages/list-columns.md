@@ -36,7 +36,7 @@ Custom columns let you track anything: trade, cost code, due date, who is respon
 
 Fill in the new column by clicking its cells in the list, or in the [Properties panel](#properties) under **Custom Columns**.
 
-> **Tip:** Click **+ Punch list columns** to add Location, Trade, Due date, Assigned to and a Done tick, plus punch-list statuses, in one click.
+> **Tip:** Click **+ Punch list columns** to add Location, Trade, Assigned To and Due, plus the punch statuses (Open, In Progress, Ready for Review, Closed), in one click. See [Punch lists and RFIs](#punch).
 
 ## Use the same columns every time
 

@@ -4,10 +4,14 @@ import type { HatchSet } from './hatchSet';
 import type { LineSet } from './lineSet';
 import type { Markup, MarkupStyle, MarkupType } from './model';
 import { COUNT_STYLE_TO_PDF } from './countSymbol';
+import { InflateBudget, InflateLimitError, inflateBounded, MAX_INFLATED_BYTES } from './inflateBounded';
 import { countMarkerOutline } from './geometry';
 import { daFontName, isNamedFont } from './fonts';
 import type { LineEnding } from './style';
 import { parsePdfObject, type PdfDict, type PdfName, type PdfValue, type RevuToolSource, type ToolChestItem, type ToolSet } from './toolchest';
+import { PDFArray, PDFBool, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRef, PDFStream, PDFString, type PDFObject } from 'pdf-lib';
+import type { VectorPicture } from './model';
+import { base64ToBytes, multiply, userToShown, type Matrix as PictureMatrix } from './vectorPicture';
 
 /**
  * Writes Revu's settings files back out: .blx line style sets, .bhx hatch sets, .bpx markup-list
@@ -151,7 +155,7 @@ export async function writeBhx(set: { title: string; hatches: readonly HatchEntr
  */
 export function writeBpx(p: BpxProfile): string {
   const out = [HEAD, `<RevuProfile Version="1" Name="${esc(p.name)}">`, '  <Record Key="MarkupList">', '    <ActiveColumn>0</ActiveColumn>', '    <Columns>'];
-  for (const c of p.columns)
+  for (const c of p.columns.filter((c) => c.stored !== false))
     out.push(`      <Column Key="${esc(c.key)}">`, `        <Width>${Math.round(c.width)}</Width>`, `        <Visible>${bool(c.visible)}</Visible>`, `        <Added>${bool(c.added)}</Added>`, '      </Column>');
   out.push('    </Columns>', '    <DisplayOrder>', ...p.columns.map((c) => `      <Column Key="${esc(c.key)}" />`), '    </DisplayOrder>');
   if (p.customColumns.length) {
@@ -408,10 +412,6 @@ const latin1 = (b: Uint8Array) => {
 };
 const fromBase64 = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 
-async function inflate(bytes: Uint8Array): Promise<Uint8Array> {
-  const stream = new Blob([bytes as BlobPart]).stream().pipeThrough(new DecompressionStream('deflate'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
 
 /** A PDF stream object as text: its dictionary (with /Length) and its bytes. */
 const streamObject = (d: PdfDict, bytes: Uint8Array) => `${pdfText({ ...d, Length: bytes.length })}\nstream\n${latin1(bytes)}\nendstream`;
@@ -457,6 +457,9 @@ async function imageObjects(url: string): Promise<[string, string][] | null> {
   const colorType = bytes[25]!;
   const channels = ({ 0: 1, 2: 3, 4: 2, 6: 4 } as Record<number, number>)[colorType];
   if (depth !== 8 || !channels || bytes[28] !== 0) return null;
+  // Filtered rows (one filter byte each): the most the zlib stream may unpack to.
+  const rowsBytes = h * (w * channels + 1);
+  if (rowsBytes > MAX_INFLATED_BYTES) return null;
   const idat: Uint8Array[] = [];
   for (let i = 8; i + 8 <= bytes.length; ) {
     const len = view.getUint32(i);
@@ -464,7 +467,12 @@ async function imageObjects(url: string): Promise<[string, string][] | null> {
     i += 12 + len;
   }
   const { removePredictor } = await import('./pdfExtras');
-  const raw = removePredictor(await inflate(new Uint8Array(await new Blob(idat as BlobPart[]).arrayBuffer())), 15, w, channels);
+  const rows = await inflateBounded(new Uint8Array(await new Blob(idat as BlobPart[]).arrayBuffer()), { limit: rowsBytes }).catch((err: unknown) => {
+    if (err instanceof InflateLimitError) return null;
+    throw err;
+  });
+  if (!rows) return null;
+  const raw = removePredictor(rows, 15, w, channels);
   const colors = colorType === 0 || colorType === 4 ? 1 : 3;
   const hasAlpha = channels === 2 || channels === 4;
   const color = new Uint8Array(w * h * colors);
@@ -482,6 +490,98 @@ async function imageObjects(url: string): Promise<[string, string][] | null> {
   }
   out.unshift([id, streamObject(image, await deflate(color))]);
   return out;
+}
+
+/**
+ * A vector Snapshot (a one-page PDF) as a form XObject the size of its area, drawn as shown (its
+ * /Rotate and any flip applied), and every object the page reaches, each under its own id. The
+ * form comes first. Null when the PDF cannot be read.
+ */
+async function vectorObjects(v: VectorPicture): Promise<[string, string][] | null> {
+  let doc: PDFDocument;
+  try {
+    doc = await PDFDocument.load(base64ToBytes(v.pdf), { ignoreEncryption: true, updateMetadata: false });
+  } catch {
+    return null;
+  }
+  const page = doc.getPages()[0];
+  if (!page || !(v.width > 0) || !(v.height > 0)) return null;
+  const ctx = doc.context;
+  const out: [string, string][] = [];
+  const ids = new Map<string, string>();
+  let next = 0;
+  const newId = () => {
+    let n = next++;
+    let s = '';
+    do {
+      s = String.fromCharCode(65 + (n % 26)) + s;
+      n = Math.floor(n / 26);
+    } while (n);
+    return ('RCVEC' + s.padStart(11, 'A')).slice(0, 16);
+  };
+  // Each object once, its id taken before its contents so that cycles end.
+  const idOf = (ref: PDFRef): string => {
+    const known = ids.get(ref.tag);
+    if (known) return known;
+    const id = newId();
+    ids.set(ref.tag, id);
+    const obj = ctx.lookup(ref);
+    out.push([id, obj instanceof PDFStream ? streamObject(value(obj.dict) as PdfDict, obj.getContents()) : pdfText(obj ? value(obj) : null)]);
+    return id;
+  };
+  const value = (o: PDFObject | undefined): PdfValue => {
+    if (o instanceof PDFRef) return ptr(idOf(o));
+    if (o instanceof PDFNumber) return o.asNumber();
+    if (o instanceof PDFBool) return o.asBoolean();
+    if (o instanceof PDFName) return name(o.decodeText());
+    if (o instanceof PDFString || o instanceof PDFHexString) return latin1(o.asBytes());
+    if (o instanceof PDFArray) return o.asArray().map(value);
+    if (o instanceof PDFDict) {
+      const d: PdfDict = {};
+      // A stream's own length is written from its bytes.
+      for (const [k, x] of o.entries()) if (k.decodeText() !== 'Length') d[k.decodeText()] = value(x);
+      return d;
+    }
+    return null;
+  };
+  // The page's drawing as a form in its own user space.
+  const box = page.getCropBox();
+  const contents = page.node.Contents();
+  const streams = contents instanceof PDFArray ? contents.asArray().map((c) => ctx.lookup(c)) : [contents];
+  const parts: Uint8Array[] = [];
+  const budget = new InflateBudget();
+  for (const s of streams) {
+    if (!(s instanceof PDFStream)) continue;
+    const decoded = await decodedStream(s, budget);
+    if (!decoded) return null;
+    parts.push(decoded, latin1Bytes('\n'));
+  }
+  const body = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  parts.reduce((at, p) => (body.set(p, at), at + p.length), 0);
+  const resources = page.node.Resources();
+  const pageForm = newId();
+  out.push([pageForm, streamObject({ Type: name('XObject'), Subtype: name('Form'), BBox: [box.x, box.y, box.x + box.width, box.y + box.height], ...(resources ? { Resources: value(resources) } : {}), Filter: name('FlateDecode') }, await deflate(body))]);
+  // The area's form: the page turned to how it is shown (y up), then flipped as it was.
+  const { width: w, height: h } = v;
+  let place: PictureMatrix = multiply(userToShown({ l: box.x, b: box.y, r: box.x + box.width, t: box.y + box.height }, page.getRotation().angle), [1, 0, 0, -1, 0, h]);
+  if (v.flipX) place = multiply(place, [-1, 0, 0, 1, w, 0]);
+  if (v.flipY) place = multiply(place, [1, 0, 0, -1, 0, h]);
+  const ops = `q ${place.map((n) => fmt(+n.toFixed(6))).join(' ')} cm /Pg Do Q`;
+  const area = objId('SHOT');
+  out.unshift([area, streamObject({ Type: name('XObject'), Subtype: name('Form'), BBox: [0, 0, w, h], Resources: { XObject: { Pg: ptr(pageForm) } } }, latin1Bytes(ops))]);
+  return out;
+}
+
+/** A stream's bytes with its filters undone; null for a filter other than Flate. */
+async function decodedStream(s: PDFStream, budget: InflateBudget): Promise<Uint8Array | null> {
+  const f = s.dict.lookup(PDFName.of('Filter'));
+  const filters = f instanceof PDFArray ? f.asArray() : f ? [f] : [];
+  let bytes = s.getContents();
+  for (const x of filters) {
+    if (!(x instanceof PDFName) || x.decodeText() !== 'FlateDecode') return null;
+    bytes = await inflateBounded(bytes, { budget });
+  }
+  return bytes;
 }
 
 /** A stamp's wording as a form XObject: its lines in its colour, in a frame unless it has none. */
@@ -525,6 +625,11 @@ async function contentOf(it: Pick<ToolChestItem, 'type' | 'template' | 'subject'
         [file, streamObject({ Type: name('EmbeddedFile') }, fromBase64(m.attachment.data))],
       ],
     };
+  }
+  // A vector Snapshot as Revu stores one: a stamp whose appearance is the area's drawing.
+  if (it.type === 'image' && m.vector) {
+    const objects = await vectorObjects(m.vector);
+    if (objects) return { cls: 'AnnotationBRXStamp', dict: { ...base, Subtype: name('Stamp'), IT: name('StampSnapshot'), AP: { N: ptr(objects[0]![0]) } }, objects };
   }
   if (it.type === 'image' && m.image) {
     const objects = await imageObjects(m.image);

@@ -59,6 +59,38 @@ test('a reader with its own keypad gets no PIN from the app', async (t) => {
   assert.equal(calls[0]?.pin, null);
 });
 
+test('an ID in the system’s store keeps which store, signs a PAdES CMS with no PIN, and a refusal stops a Bulk Sign', async (t) => {
+  t.after(() => delete (globalThis as { window?: unknown }).window);
+  const { calls, chainDer } = await fakeCard();
+  const ref = JSON.stringify({ m: 'os:keychain', k: 'ab'.repeat(20) });
+  const record = await tokenDigitalId({ ref, label: 'Card Holder', token: '', pinPad: true, chainDer, store: 'keychain' });
+  assert.equal(record.token?.store, 'keychain');
+  assert.equal(record.p12, '', 'no key is kept here');
+  // The same CMS as a .p12 or a card gives: the store only makes the signature value.
+  const signed = await signPdf(await sample(), signerFor(record, null), { reason: 'Approved' });
+  assert.deepEqual(calls, [{ ref, hash: 'SHA-256', pin: null }]);
+  const [check] = await checkSignatures(signed);
+  assert.equal(check?.problem, null);
+  assert.equal(check?.intact, true);
+  assert.equal(check?.signer, 'Card Holder');
+  assert.equal(check?.format, 'pades');
+
+  let asked = 0;
+  (globalThis as { window?: unknown }).window = {
+    redcolumn: {
+      tokens: {
+        sign: async () => {
+          asked++;
+          throw new Error('Signing was cancelled.');
+        },
+      },
+    },
+  };
+  const signer = signerFor(record, null);
+  for (let k = 0; k < 2; k++) await assert.rejects(signPdf(await sample(), signer, {}), /cancelled/);
+  assert.equal(asked, 1);
+});
+
 test('once the card refuses the PIN, a Bulk Sign does not try it again (cards lock after a few)', async (t) => {
   t.after(() => delete (globalThis as { window?: unknown }).window);
   const { chainDer } = await fakeCard();

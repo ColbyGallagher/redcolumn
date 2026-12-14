@@ -2,7 +2,7 @@ import { msg, msgParts } from '@nb/i18n';
 import { lazy } from '../i18n/lazy';
 import { keyed } from '../i18n/keyed';
 import { useState } from 'react';
-import { INSTALLER_URL } from '../offline/install';
+import { RELEASES_URL } from '../offline/install';
 import type { SyncLink } from '../sheetsync/targets';
 import type { ExcelColumnOffer, SyncStatus } from '../sheetsync/useSheetSync';
 import type { SyncIssue } from '../sheetsync/liveSync';
@@ -12,9 +12,9 @@ interface Props {
   link: SyncLink | null;
   status: SyncStatus;
   rowCount: number;
-  /** Excel on this computer: the Windows desktop app only. */
+  /** Excel on this computer: the desktop app, where policy allows it. */
   localExcelAvailable: boolean;
-  /** Running in the desktop app (on a computer without Excel sync, such as a Mac). */
+  /** Running in the desktop app (where policy turned Excel sync off). */
   inDesktopApp: boolean;
   onConnectLocal: (title: string, quantities: boolean) => void;
   /** Turns the Quantities sheet on or off for the connected workbook. */
@@ -52,7 +52,7 @@ function statusText(s: SyncStatus): string {
   return msg('Waiting for the next change');
 }
 
-/** Keep the Markups list in an Excel workbook on this computer, updated as markups change (Windows desktop app). */
+/** Keep the Markups list in an Excel workbook on this computer, updated as markups change (desktop app). */
 const ISSUE = lazy((): Record<SyncIssue['kind'], string> => ({
   conflict: msg('Changed here and in Excel'),
   replyEdit: msg('An earlier reply was rewritten in Excel'),
@@ -227,20 +227,19 @@ export function SheetSyncDialog({ docName, link, status, rowCount, localExcelAva
           <>
             <p className="sheet-sync-note" role="note">
               {inDesktopApp ? (
-                <b>{msg('Sync to Excel works in the redcolumn desktop app on Windows, with Excel installed on the same computer.')}</b>
+                <b>{msg('Sync to Excel is turned off on this computer by your organisation’s settings.')}</b>
               ) : (
-                <b>{msg('Sync to Excel only works in the redcolumn desktop app for Windows. To use this feature, download the desktop app.')}</b>
+                <b>{msg('Sync to Excel works in the redcolumn desktop app for Windows, Mac and Linux. To use this feature, download the desktop app.')}</b>
               )}
             </p>
-            <p className="hint-text">{msg('It keeps the Markups list in an Excel workbook on your computer, updated as markups are added, edited or removed, even while the workbook is open in Excel.')}</p>
+            <p className="hint-text">{msg('It keeps the Markups list in an Excel workbook on your computer, updated as markups are added, edited or removed, even while the workbook is open in Excel (on Windows and Mac).')}</p>
             <div className="actions">
               <button className="btn" onClick={onClose}>
                 {msg('Close')}
               </button>
               {!inDesktopApp && (
-                // Straight to the Windows installer: Excel sync needs that build, whatever this computer is.
-                <a className="btn primary" href={INSTALLER_URL} onClick={onClose}>
-                  {msg('Download for Windows')}
+                <a className="btn primary" href={RELEASES_URL} onClick={onClose}>
+                  {msg('Download the desktop app')}
                 </a>
               )}
             </div>

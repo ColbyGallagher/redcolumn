@@ -1,7 +1,7 @@
 import { msg, msgParts } from '@nb/i18n';
 import { keyed } from '../i18n/keyed';
 import { useMemo, useState } from 'react';
-import { spaceName, spacesContaining, spaceTree, type Markup } from '@nb/markup';
+import { spaceName, spacesContaining, spaceTree, type Markup, safeColour } from '@nb/markup';
 import { formatArea, type Scale } from '@nb/measure';
 import { spaceArea } from '../measure/axisScale';
 import { InlineName } from './InlineName';
@@ -89,7 +89,7 @@ export function SpacesPanel({ markups, selected, pageLabel, scaleOf, editable, s
                   onClick={() => onSelect(s)}
                   onDoubleClick={() => editable && setRenaming(s.id)}
                 >
-                  <span className="swatch" style={{ background: s.style.fill ?? s.style.stroke }} />
+                  <span className="swatch" style={{ background: safeColour(s.style.fill ?? s.style.stroke, undefined) }} />
                   <span className="name">{spaceName(s)}</span>
                   <span className="num" title={msg('Markups in this Space')}>
                     {counts.get(s.id) ?? 0}

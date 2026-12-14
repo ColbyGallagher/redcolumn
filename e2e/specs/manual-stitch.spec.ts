@@ -76,7 +76,7 @@ test.describe('stitching by hand', () => {
     const end = onSheet(S.sheets[1]!, [1000, -150]);
     await app.drag(before as [number, number], [end[0] + 40, end[1] + 40]);
     await expect.poll(async () => (await manual(app)).lines[1]!.p1).not.toEqual(before);
-    await app.page.keyboard.press('Control+z');
+    await app.page.keyboard.press('ControlOrMeta+z');
     await expect.poll(async () => (await manual(app)).lines[1]!.p1).toEqual(before);
 
     expect((await app.command('document.stitchToPage')).enabled).toBe(true);

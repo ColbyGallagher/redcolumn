@@ -1,15 +1,19 @@
 import { spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 import { writeAtomic } from './atomic';
+import { gridsFromRead, macExcel, macIsOpenScript, macReadScript, macSetCellsScript, macWriteScript, type MacExcel, type MacSheetWrite } from './excelMac';
 
 /**
- * Sync to Excel on this computer (Windows only). The page sends the Markups table and the .xlsx it
- * builds from it. While the workbook is closed the file is replaced; while it is open in Excel the
- * file is locked, so the cells are written into the open workbook through Excel's COM interface
- * (a PowerShell script) and Excel saves it. The page sees opaque IDs, never paths.
+ * Sync to Excel on this computer. The page sends the Markups table and the .xlsx it builds from it.
+ * While the workbook is closed the file is replaced; while it is open in Excel the cells are written
+ * into the open workbook and Excel saves it: on Windows through Excel's COM interface (a PowerShell
+ * script; the file is locked while open), on a Mac through AppleScript (excelMac.ts; asked only
+ * when Excel is running). Without Excel (a Mac or Linux without it) only the file is written: a
+ * workbook the person added sheets to is merged by the page (`merge`) and sent back whole.
+ * The page sees opaque IDs, never paths.
  */
 
 export type Cell = string | number;
@@ -348,6 +352,9 @@ export function runPowerShell(script: string, input: string, timeoutMs = 30_000)
 
 const LOCKED = new Set(['EBUSY', 'EPERM', 'EACCES']);
 
+/** Larger than the workbook.xml of any real workbook (one line per sheet). */
+const MAX_WORKBOOK_XML = 16 * 1024 * 1024;
+
 /**
  * The sheet names in an .xlsx (from xl/workbook.xml), or null when the bytes are not a zip this can
  * read. Enough to tell a workbook the app wrote from one the person has added sheets to.
@@ -378,7 +385,8 @@ export function sheetNames(zip: Uint8Array): string[] | null {
       let xml = '';
       try {
         if (method === 0) xml = Buffer.from(raw).toString('utf8');
-        else if (method === 8) xml = inflateRawSync(raw).toString('utf8');
+        // workbook.xml is a few kilobytes: a far larger one is not inflated (the bytes may come from the page).
+        else if (method === 8) xml = inflateRawSync(raw, { maxOutputLength: MAX_WORKBOOK_XML }).toString('utf8');
       } catch {
         return null;
       }
@@ -397,6 +405,10 @@ export interface WorkbookDeps {
   run: (script: string, input: string) => Promise<string>;
   /** Whether another program (Excel) holds the file open for writing. */
   locked?: (filePath: string) => Promise<boolean>;
+  /** Which system's Excel to reach (tests set it); Windows when left out. */
+  platform?: NodeJS.Platform;
+  /** Excel on a Mac. */
+  mac?: MacExcel;
 }
 
 /** Excel holds a workbook it has open so nobody else can write it: opening it for writing fails. */
@@ -409,7 +421,23 @@ async function isLocked(filePath: string): Promise<boolean> {
   }
 }
 
-const defaultDeps: WorkbookDeps = { read: (p) => fs.readFile(p), write: (p, d) => writeAtomic(p, d), run: (s, i) => runPowerShell(s, i, 60_000), locked: isLocked };
+const defaultDeps: WorkbookDeps = { read: (p) => fs.readFile(p), write: (p, d) => writeAtomic(p, d), run: (s, i) => runPowerShell(s, i, 60_000), locked: isLocked, platform: process.platform, mac: macExcel };
+
+/** A fingerprint of a sheet's cells as a Mac read gives them: a write is refused when it no longer matches. */
+export function stampOf(rows: unknown): string {
+  return createHash('sha1').update(JSON.stringify(rows)).digest('hex').toUpperCase();
+}
+
+/** The sheets of a Mac read, or null when Excel does not have the workbook open. Throws on Excel's errors. */
+async function macRead(mac: MacExcel, filePath: string, sheets: readonly string[]): Promise<{ name: string; rows: (string | number | boolean | null)[][] }[] | null> {
+  const name = path.basename(filePath);
+  if (!(await mac.running())) return null;
+  const answer = await mac.run(macReadScript(filePath, name, sheets));
+  if (answer === 'not-open') return null;
+  if (answer === 'busy') throw new Error(`Excel is busy (a cell in ${name} may be being edited). It is tried again shortly.`);
+  if (!answer.startsWith('[')) throw new Error(`Excel could not read ${name}${answer.startsWith('error: ') ? `: ${answer.slice(7)}` : '.'}`);
+  return gridsFromRead(answer);
+}
 
 /** What a column of the sheet accepts: set on the open workbook, as a file written while closed has it. */
 export interface LiveValidation {
@@ -451,6 +479,8 @@ export interface LiveOptions {
   links?: { col: number; urls: string[] };
   /** The sheet has columns of the person's own: see `own` in apps/web/src/desktop/host.ts. Written through Excel, never by replacing the file. */
   own?: { oldCols: number; deleteRows: number[]; keptRows: number };
+  /** The page merged the sheets into the file it read (after a `merge` answer): the file is replaced when it keeps every sheet. */
+  merged?: boolean;
 }
 
 /** The options as the page sent them, or an error. A list's formula is a plain range on one of the workbook's own sheets, nothing else. */
@@ -458,7 +488,7 @@ export function checkLive(value: unknown): LiveOptions {
   if (value === undefined || value === null) return {};
   const bad = () => new Error('That table cannot be written to Excel.');
   if (typeof value !== 'object') throw bad();
-  const v = value as { stamp?: unknown; hideKey?: unknown; text?: unknown; validations?: unknown; hidden?: unknown; links?: unknown; own?: unknown; shading?: unknown };
+  const v = value as { stamp?: unknown; hideKey?: unknown; text?: unknown; merged?: unknown; validations?: unknown; hidden?: unknown; links?: unknown; own?: unknown; shading?: unknown };
   const EXCEL_ROWS = 1_048_576;
   const span = (x: unknown, max: number): [number, number] => {
     if (!Array.isArray(x) || x.length !== 2 || !x.every((n) => typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= max) || x[1] < x[0]) throw bad();
@@ -475,6 +505,7 @@ export function checkLive(value: unknown): LiveOptions {
   }
   if (v.hideKey === true) out.hideKey = true;
   if (v.text === true) out.text = true;
+  if (v.merged === true) out.merged = true;
   if (v.validations !== undefined) {
     if (!Array.isArray(v.validations) || v.validations.length > MAX_COLS) throw bad();
     out.validations = v.validations.map((x): LiveValidation => {
@@ -535,6 +566,13 @@ export async function readWorkbookNow(filePath: string, sheets: readonly string[
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { kind: 'none' };
   }
+  const platform = deps.platform ?? 'win32';
+  if (platform !== 'win32') {
+    // A Mac does not lock an open workbook: Excel is asked first, when it is running.
+    const grids = platform === 'darwin' ? await macRead(deps.mac ?? macExcel, filePath, sheets) : null;
+    if (grids) return { kind: 'live', stamp: stampOf(grids.find((g) => g.name === (sheets[0] ?? 'Markups'))?.rows ?? []), sheets: grids };
+    return bytes ? { kind: 'file', bytes } : { kind: 'none' };
+  }
   if (bytes && !(await (deps.locked ?? isLocked)(filePath))) return { kind: 'file', bytes };
   const answer = await deps.run(READ_SCRIPT, JSON.stringify({ path: filePath, name, sheet: sheets[0] ?? 'Markups', sheets }));
   if (answer === 'not-open') {
@@ -561,7 +599,9 @@ export async function readWorkbookNow(filePath: string, sheets: readonly string[
  * the cells are written into it. A workbook the person has added sheets to is always updated
  * through Excel, opened hidden when it is closed, so their sheets are kept.
  */
-export async function writeWorkbook(filePath: string, xlsx: Uint8Array, table: Table, sheet = 'Markups', deps: WorkbookDeps = defaultDeps, extra: readonly ExtraSheet[] = [], live: LiveOptions = {}): Promise<'file' | 'live' | 'changed'> {
+export async function writeWorkbook(filePath: string, xlsx: Uint8Array, table: Table, sheet = 'Markups', deps: WorkbookDeps = defaultDeps, extra: readonly ExtraSheet[] = [], live: LiveOptions = {}): Promise<'file' | 'live' | 'changed' | 'merge'> {
+  const platform = deps.platform ?? 'win32';
+  if (platform !== 'win32') return writeWithoutCom(filePath, xlsx, table, sheet, deps, extra, live, platform);
   const name = path.basename(filePath);
   let existing: Uint8Array | null | undefined;
   try {
@@ -607,6 +647,224 @@ export async function writeWorkbook(filePath: string, xlsx: Uint8Array, table: T
   if (answer === 'read-only') throw new Error(`${name} is read-only, or open in another program, so it cannot be updated. Close it there.`);
   if (answer === 'not-open') throw new Error(`${name} is open in another program, so it cannot be updated. Close it there.`);
   throw new Error(`Excel could not update ${name}${answer.startsWith('error: ') ? `: ${answer.slice(7)}` : '.'}`);
+}
+
+/** Whether `next` keeps every sheet of `existing` (Excel ignores case in sheet names). */
+function keepsSheets(existing: Uint8Array, next: Uint8Array): boolean {
+  const had = sheetNames(existing);
+  const has = sheetNames(next);
+  if (!had || !has) return false;
+  const now = new Set(has.map((n) => n.toLowerCase()));
+  return had.every((n) => now.has(n.toLowerCase()));
+}
+
+/**
+ * Sync to Excel on a Mac or Linux. While Excel (Mac) has the workbook open, the cells go into it
+ * through AppleScript. Otherwise the file is written: replaced when it holds only this app's sheets,
+ * or when the page sent it already merged (`live.merged`) and it keeps every sheet the file has.
+ * Anything else answers `merge`: the page reads the file, merges the sheets in and sends it again.
+ * A sheet with the person's own columns needs Excel to move them along; Excel opens it when installed.
+ */
+async function writeWithoutCom(filePath: string, xlsx: Uint8Array, table: Table, sheet: string, deps: WorkbookDeps, extra: readonly ExtraSheet[], live: LiveOptions, platform: NodeJS.Platform): Promise<'file' | 'live' | 'changed' | 'merge'> {
+  const name = path.basename(filePath);
+  const mac = platform === 'darwin' ? (deps.mac ?? macExcel) : null;
+  const sized = (t: Table) => t.reduce((n, row) => Math.max(n, row.length), 0);
+  const hidden = (n: string) => !!live.hidden?.includes(n);
+  // As on Windows: hidden sheets first (the main sheet's dropdowns point at them), then the main sheet, then the rest.
+  const targets: MacSheetWrite[] = [
+    ...extra.filter((e) => hidden(e.name)).map((e) => ({ sheet: e.name, cols: sized(e.table), rows: e.table.map((row) => row.map(live.text ? forceText : asText)), hidden: true })),
+    { sheet, cols: sized(table), rows: table.map((row) => row.map(live.text ? forceText : asText)) },
+    ...extra.filter((e) => !hidden(e.name)).map((e) => ({ sheet: e.name, cols: sized(e.table), rows: e.table.map((row) => row.map(asText)) })),
+  ];
+  const request = { targets, main: sheet, ...(live.own ? { own: { oldCols: live.own.oldCols, deleteRows: live.own.deleteRows } } : {}) };
+  const answered = (answer: string): boolean => {
+    if (answer === 'ok') return true;
+    if (answer === 'not-open') return false;
+    if (answer === 'busy') throw new Error(`Excel is busy (a cell in ${name} may be being edited). It is tried again shortly.`);
+    if (answer === 'read-only') throw new Error(`${name} is read-only, so it cannot be updated.`);
+    throw new Error(`Excel could not update ${name}${answer.startsWith('error: ') ? `: ${answer.slice(7)}` : '.'}`);
+  };
+  if (mac && (await mac.running())) {
+    if (live.stamp) {
+      // Someone typed in Excel since the read: nothing is written, and the page reads again.
+      const grids = await macRead(mac, filePath, [sheet]);
+      if (grids && stampOf(grids[0]?.rows ?? []) !== live.stamp) return 'changed';
+    }
+    if (answered(await mac.run(macWriteScript(filePath, name, request)))) return 'live';
+  }
+  let existing: Uint8Array | null;
+  try {
+    existing = await deps.read(filePath);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error(`${name} could not be read${err instanceof Error ? `: ${err.message}` : '.'}`);
+    existing = null;
+  }
+  if (live.own) {
+    if (mac && (await mac.installed()) && answered(await mac.run(macWriteScript(filePath, name, { ...request, openIfClosed: true })))) return 'live';
+    throw new Error(`${name} has columns of your own beside the table, and only Excel can move them along with it. Open ${name} in Excel, then sync again.`);
+  }
+  const names = existing ? sheetNames(existing) : null;
+  const mine = new Set([sheet, ...extra.map((e) => e.name)]);
+  const ours = existing === null || (names !== null && names.length > 0 && names.every((n) => mine.has(n)) && names.includes(sheet)) || (live.merged === true && keepsSheets(existing, xlsx));
+  if (!ours) return 'merge';
+  try {
+    await deps.write(filePath, xlsx);
+    return 'file';
+  } catch (err) {
+    throw new Error(`${name} could not be saved${err instanceof Error ? `: ${err.message}` : '.'}`);
+  }
+}
+
+// Quantity Link: single cells of a workbook the person made.
+
+/** One cell to set: a sheet of the workbook and an A1 address. */
+export interface CellWrite {
+  sheet: string;
+  cell: string;
+  value: number | string | null;
+  /** On a sheet of this app's own (`_redcolumn…`, the Quantity Link definitions): made very hidden, and added when missing. */
+  hidden?: boolean;
+}
+
+const MAX_CELL_WRITES = 5_000;
+
+/** The cells as the page sent them, or an error: plain addresses on sheets Excel can name, and plain values. */
+export function checkCells(value: unknown): CellWrite[] {
+  const bad = () => new Error('Those cells cannot be written to Excel.');
+  if (!Array.isArray(value) || value.length > MAX_CELL_WRITES) throw bad();
+  return value.map((c) => {
+    const { sheet, cell, value: v, hidden } = (c ?? {}) as { sheet?: unknown; cell?: unknown; value?: unknown; hidden?: unknown };
+    if (typeof sheet !== 'string' || !SHEET_NAME.test(sheet) || !sheet.trim()) throw bad();
+    if (typeof cell !== 'string' || !/^[A-Z]{1,3}[1-9]\d{0,6}$/.test(cell)) throw bad();
+    if (!(v === null || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.length <= MAX_CELL))) throw bad();
+    // Only this app's own sheets are ever added or hidden.
+    if (hidden !== undefined && (hidden !== true || !sheet.startsWith('_redcolumn'))) throw bad();
+    return { sheet, cell, value: typeof v === 'string' ? (asText(v) as string) : v, ...(hidden ? { hidden: true } : {}) };
+  });
+}
+
+/**
+ * Sets cells of the open workbook and saves it. Every cell is checked first: when one holds a
+ * formula nothing is written, and it prints "formula: Sheet!B4". Also ok, not-open, read-only,
+ * "no-sheet: <name>", busy or "error: <message>".
+ */
+export const SET_CELLS_SCRIPT = String.raw`
+$ErrorActionPreference = 'Stop'
+$book = $null
+$result = 'not-open'
+try {
+  Add-Type -AssemblyName System.Web.Extensions
+  $ser = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+  $in = $ser.DeserializeObject([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd().Trim())))
+  $xl = $null
+  try { $xl = [Runtime.InteropServices.Marshal]::GetActiveObject('Excel.Application') } catch { }
+  if ($xl) {
+    foreach ($b in $xl.Workbooks) { if ([string]::Equals($b.FullName, $in['path'], [StringComparison]::OrdinalIgnoreCase)) { $book = $b; break } }
+    if (-not $book) {
+      $named = @($xl.Workbooks | Where-Object { $_.FullName -match '^https?://' -and [string]::Equals($_.Name, $in['name'], [StringComparison]::OrdinalIgnoreCase) })
+      if ($named.Count -eq 1) { $book = $named[0] }
+    }
+  }
+  if ($book) {
+    if ($book.ReadOnly) { $result = 'read-only' }
+    else {
+      $result = 'ok'
+      $ranges = @()
+      foreach ($c in @($in['cells'])) {
+        $ws = $null
+        foreach ($s in $book.Worksheets) { if ($s.Name -eq $c['sheet']) { $ws = $s; break } }
+        # This app's own very hidden sheet (Quantity Link definitions) is added when missing.
+        if (-not $ws -and $c.ContainsKey('hidden') -and $c['hidden']) { $ws = $book.Worksheets.Add([Type]::Missing, $book.Worksheets.Item($book.Worksheets.Count)); $ws.Name = $c['sheet'] }
+        if (-not $ws) { $result = 'no-sheet: ' + $c['sheet']; break }
+        if ($c.ContainsKey('hidden') -and $c['hidden']) { $ws.Visible = 2 }
+        $rng = $ws.Range($c['cell'])
+        if ($rng.HasFormula) { $result = 'formula: ' + $c['sheet'] + '!' + $c['cell']; break }
+        $ranges += ,@($rng, $c['value'])
+      }
+      if ($result -eq 'ok') {
+        foreach ($r in $ranges) { $r[0].Value2 = $r[1] }
+        $book.Save()
+      }
+    }
+  }
+} catch {
+  $m = $_.Exception.Message
+  if ($m -match '0x8001010A|0x80010001') { $result = 'busy' } else { $result = 'error: ' + $m }
+}
+Write-Output $result
+`;
+
+/**
+ * Quantity Link: writes the cells into the workbook while Excel has it open (`live`). When it is
+ * not open nothing is written (`closed`): the page then writes the cells into the file itself and
+ * sends it back through `replaceWorkbook`.
+ */
+export async function setCellsNow(filePath: string, cells: readonly CellWrite[], deps: WorkbookDeps = defaultDeps): Promise<'live' | 'closed'> {
+  const name = path.basename(filePath);
+  const platform = deps.platform ?? 'win32';
+  let answer: string;
+  if (platform === 'win32') {
+    if (!(await (deps.locked ?? isLocked)(filePath))) return 'closed';
+    answer = await deps.run(SET_CELLS_SCRIPT, JSON.stringify({ path: filePath, name, cells }));
+  } else if (platform === 'darwin') {
+    const mac = deps.mac ?? macExcel;
+    if (!(await mac.running())) return 'closed';
+    answer = await mac.run(macSetCellsScript(filePath, name, cells));
+  } else return 'closed';
+  if (answer === 'ok') return 'live';
+  if (answer === 'not-open') return 'closed';
+  if (answer === 'busy') throw new Error(`Excel is busy (a cell in ${name} may be being edited). Try again in a moment.`);
+  if (answer === 'read-only') throw new Error(`${name} is read-only, so it cannot be updated.`);
+  if (answer.startsWith('formula: ')) throw new Error(`${answer.slice(9)} holds a formula, so nothing was written. Link a cell without one.`);
+  if (answer.startsWith('no-sheet: ')) throw new Error(`${name} has no sheet named “${answer.slice(10)}”.`);
+  throw new Error(`Excel could not update ${name}${answer.startsWith('error: ') ? `: ${answer.slice(7)}` : '.'}`);
+}
+
+/** A file's SHA-256 as hex: the page sends the one of the bytes it read, so a file changed since is never written over. */
+export function sha256(bytes: Uint8Array): string {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+/**
+ * Replaces the workbook with the bytes the page made from it. `changed`: the file is no longer the
+ * one the page read (`base`, its SHA-256). `open`: Excel has it open now, so the cells go there
+ * instead. The new bytes must be a workbook that keeps every sheet the file has.
+ */
+export async function replaceWorkbook(filePath: string, next: Uint8Array, base: string, deps: WorkbookDeps = defaultDeps): Promise<'file' | 'changed' | 'open'> {
+  const name = path.basename(filePath);
+  let current: Uint8Array;
+  try {
+    current = await deps.read(filePath);
+  } catch {
+    throw new Error(`${name} is no longer where it was. Choose it again.`);
+  }
+  if (sha256(current) !== base) return 'changed';
+  if (!keepsSheets(current, next)) throw new Error(`${name} could not be updated: the new copy is missing some of its sheets.`);
+  const platform = deps.platform ?? 'win32';
+  if (platform === 'win32' && (await (deps.locked ?? isLocked)(filePath))) return 'open';
+  if (platform === 'darwin') {
+    const mac = deps.mac ?? macExcel;
+    if ((await mac.running()) && (await mac.run(macIsOpenScript(filePath, name))) === 'open') return 'open';
+  }
+  try {
+    await deps.write(filePath, next);
+  } catch (err) {
+    if (LOCKED.has((err as NodeJS.ErrnoException).code ?? '')) return 'open';
+    throw new Error(`${name} could not be saved${err instanceof Error ? `: ${err.message}` : '.'}`);
+  }
+  return 'file';
+}
+
+/** A copy the page filled in itself (a comment register, where Excel cannot do it), saved where the person chose. */
+export async function saveCopy(source: string, dest: string, data: Uint8Array, write: (p: string, d: Uint8Array) => Promise<void> = writeAtomic): Promise<void> {
+  const name = path.basename(dest);
+  if (path.resolve(source) === path.resolve(dest)) throw new Error('Save the register under another name: the client’s blank file is kept as it is.');
+  if (!sheetNames(data)) throw new Error(`${name} could not be saved: that is not a workbook.`);
+  try {
+    await write(dest, data);
+  } catch (err) {
+    throw new Error(`${name} could not be saved${err instanceof Error ? `: ${err.message}` : '.'}`);
+  }
 }
 
 // A comment register in the client's own file.

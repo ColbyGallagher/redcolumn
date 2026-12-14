@@ -95,6 +95,8 @@ export interface PrintJobSettings {
   width: number;
   height: number;
   greyscale: boolean;
+  /** Two-sided printing; left out, the printer's own setting. */
+  duplex?: 'one-sided' | 'long-edge' | 'short-edge';
 }
 
 export interface RedcolumnDesktop {
@@ -134,7 +136,7 @@ export interface RedcolumnDesktop {
   /** With settings, prints straight to the named printer; without, the system's print dialog opens. */
   finishPrint(job: string, settings?: PrintJobSettings): Promise<void>;
   listPrinters(): Promise<PrinterList>;
-  /** Opens the printer's own settings window (Windows). */
+  /** Opens the printer's own settings: Printing Preferences on Windows, Printers & Scanners on a Mac. */
   printerProperties(name: string): Promise<void>;
   cancelPrint(job: string): Promise<void>;
   /** Checks now (Help › Check for Updates) and answers once the check is done. */
@@ -157,6 +159,10 @@ export interface RedcolumnDesktop {
   pkiFetch?(url: string, body?: Uint8Array, type?: string): Promise<Uint8Array>;
   /** The root CA certificates the desktop app knows (PEM, Mozilla's list as Node ships it). */
   pkiRoots?(): Promise<string[]>;
+  /** How certificate services are reached: proxy and company servers (apps/desktop/src/pki.ts, PkiNetwork). Absent in desktop apps from before. */
+  pkiNetwork?(): Promise<PkiNetwork>;
+  /** Checks and keeps the settings; rejects with the reason when they are not valid. */
+  setPkiNetwork?(settings: PkiNetwork): Promise<PkiNetwork>;
   /** Installed fonts (apps/desktop/src/fonts.ts): families with opaque ids per style, and a style's font file by id. */
   fonts?: {
     list(): Promise<{ family: string; styles: { id: string; style: string; bold: boolean; italic: boolean }[] }[]>;
@@ -171,6 +177,8 @@ export interface RedcolumnDesktop {
   tokens?: DesktopTokens;
   microsoftAccount(clientId: string): Promise<{ email: string; name: string } | null>;
   signOut(provider: 'microsoft'): Promise<void>;
+  /** Chat services' sign-ins and calls, made by the main process, which keeps every key and token (apps/desktop/src/chat-providers/). */
+  chat?: DesktopChat;
   /** Whether the local assistant is listening, and the command an AI client should run. */
   assistantInfo(): Promise<AssistantInfo>;
   setAssistantEnabled(on: boolean): Promise<AssistantInfo>;
@@ -189,6 +197,8 @@ export interface RedcolumnDesktop {
   systemLocale?: string;
   /** Gives the main process the interface language's text for its dialogs (desktop/mainStrings.ts). */
   setInterfaceStrings?(strings: Record<string, string>): void;
+  /** The hot folder's settle time and extra poll interval, in seconds (Preferences › Import/Export › Hot Folder). */
+  setHotFolderTiming?(timing: { settleSeconds: number; pollSeconds: number }): void;
   /** Colour of the title-bar buttons' symbols (Windows), so they contrast with the active theme. */
   setTitleBarSymbols?(color: string): void;
   /** Experimental (read through desktop/embedHost.ts, only with its setting on; asked on every render, so it must be quick): refuses a command an embedding host cannot allow (one that rewrites a document its own records are linked to); null leaves the command as it was. */
@@ -197,7 +207,7 @@ export interface RedcolumnDesktop {
   onCloseRequest?(cb: () => void): () => void;
   /** Closes the window (or quits, when quitting started it) after the page dealt with unsaved changes. */
   closeWindow?(): void;
-  /** Sync to Excel on this computer. Windows only: absent on a Mac (apps/desktop/src/excel.ts). */
+  /** Sync to Excel and Quantity Link on this computer (apps/desktop/src/excel.ts); absent where policy turns them off. */
   excel?: DesktopExcel;
   /** Review servers configured in the desktop app (apps/desktop/src/servers.ts). */
   servers?: DesktopServersBridge;
@@ -253,6 +263,13 @@ export interface TokenModule {
 }
 
 /** A certificate on an inserted card, and the key to sign with (`ref`, opaque to the page). */
+export interface PkiNetwork {
+  proxy: 'system' | 'direct' | 'fixed' | 'pac';
+  server: string;
+  pac: string;
+  internal: string[];
+}
+
 export interface TokenCertificate {
   ref: string;
   label: string;
@@ -262,6 +279,8 @@ export interface TokenCertificate {
   others: Uint8Array[];
   hasKey: boolean | null;
   pinPad: boolean;
+  /** An ID the operating system keeps (macOS Keychain, Windows certificate store); the system asks for what it needs. Absent in desktop apps from before. */
+  store?: 'keychain' | 'windows';
 }
 
 export interface DesktopTokens {
@@ -270,7 +289,7 @@ export interface DesktopTokens {
   addModule(): Promise<TokenModule | null>;
   removeModule(id: string): Promise<void>;
   certificates(): Promise<{ certificates: TokenCertificate[]; problems: { module: string; problem: string }[] }>;
-  /** The card signs `data` (hashed in the main process); `pin` is null on a reader with its own keypad. */
+  /** The card (or the system's store) signs `data` (hashed in the main process); `pin` is null on a reader with its own keypad and for the system's store. */
   sign(ref: string, hash: 'SHA-256' | 'SHA-384' | 'SHA-512', data: Uint8Array, pin: string | null): Promise<Uint8Array>;
 }
 
@@ -300,6 +319,8 @@ export interface ExcelLiveOptions {
    * Excel, so the person's formulas stay. Absent in desktop apps from before own columns were kept.
    */
   own?: { oldCols: number; deleteRows: number[]; keptRows: number };
+  /** The xlsx is the workbook as read, with the sheets merged in (after a `merge` answer): the file is replaced when it keeps every sheet. */
+  merged?: boolean;
 }
 
 export type ExcelRead = { kind: 'none' } | { kind: 'file'; bytes: Uint8Array } | { kind: 'live'; stamp: string; sheets: { name: string; rows: (string | number | boolean | null)[][] }[] };
@@ -339,8 +360,20 @@ export interface ExcelFill {
 export interface DesktopExcel {
   /** A Save dialog for the workbook; null when cancelled. */
   pick(suggestedName: string): Promise<{ id: string; name: string } | null>;
-  /** Replaces the file, or writes the cells into it while it is open in Excel (`live`). */
-  write(id: string, xlsx: Uint8Array, table: (string | number)[][], extra?: { name: string; table: (string | number)[][] }[], live?: ExcelLiveOptions): Promise<'file' | 'live' | 'changed'>;
+  /**
+   * Replaces the file, or writes the cells into it while it is open in Excel (`live`). `merge` (a Mac
+   * or Linux, the workbook closed, with sheets of the person's own): the page reads the file, merges
+   * the sheets into it and writes it again with `merged`.
+   */
+  write(id: string, xlsx: Uint8Array, table: (string | number)[][], extra?: { name: string; table: (string | number)[][] }[], live?: ExcelLiveOptions): Promise<'file' | 'live' | 'changed' | 'merge'>;
+  /** Quantity Link: an Open dialog for a workbook of the person's own; null when cancelled. Absent in desktop apps from before Quantity Link. */
+  pickExisting?(): Promise<{ id: string; name: string; bytes: Uint8Array } | null>;
+  /** Sets the cells in the workbook while Excel has it open (`live`); `closed` writes nothing. A `hidden` cell's sheet (named `_redcolumn…`) is made very hidden, and added when missing. */
+  setCells?(id: string, cells: { sheet: string; cell: string; value: number | string | null; hidden?: boolean }[]): Promise<'live' | 'closed'>;
+  /** Replaces the closed workbook with the page's copy of it. `base` is the SHA-256 (hex) of the bytes the copy was made from: `changed` when the file is no longer those bytes, `open` when Excel has opened it since. */
+  replace?(id: string, data: Uint8Array, base: string): Promise<'file' | 'changed' | 'open'>;
+  /** Without Excel through COM (a Mac, Linux): asks where to save the register the page filled in from the client's file; null when cancelled. */
+  saveCopy?(sourceId: string, suggestedName: string, data: Uint8Array): Promise<{ id: string; name: string } | null>;
   /**
    * What the workbook holds now, for a two-way sync: nothing yet, the saved file, or the cells of
    * the workbook open in Excel. Absent in desktop apps from before two-way sync.
@@ -380,6 +413,29 @@ export interface DesktopStapler {
   ): Promise<{ token: string; name: string }>;
   takeLaunch(): Promise<DesktopStaplerBatch[]>;
   onLaunch(cb: (batches: DesktopStaplerBatch[]) => void): () => void;
+}
+
+/** What the page learns about a chat service's sign-in: never the key or token. */
+export interface ChatAccount {
+  provider: string;
+  /** Where the calls go (shown with Sign Out). */
+  address: string;
+  method: string;
+  /** The model typed at sign-in, when the service asked for one. */
+  model?: string;
+}
+
+/** The chat services the main process serves (apps/desktop/src/chat-providers/ipc.ts), each named by its id. */
+export interface DesktopChat {
+  account(provider: string): Promise<ChatAccount | null>;
+  /** Checks and saves what the sign-in form holds (a key, an address, a token); a refusal the page puts in words comes back as a code. */
+  connect(provider: string, values: Record<string, string>): Promise<ChatAccount | { error: string }>;
+  /** Signs in through the service in the system browser. */
+  browse(provider: string, values: Record<string, string>): Promise<ChatAccount>;
+  signOut(provider: string): Promise<void>;
+  /** One call from the service's table; the body streams to onChunk, then the status comes back (401 with no sign-in). */
+  request(provider: string, id: string, call: string, body: unknown, onChunk: (text: string) => void): Promise<{ status: number; retryAfter: string | null }>;
+  cancel(provider: string, id: string): void;
 }
 
 export interface AssistantInfo {

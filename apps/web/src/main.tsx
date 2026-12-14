@@ -12,12 +12,14 @@ import { microsoftUser, signOutOfMicrosoft, staySignedInToMicrosoft } from './st
 import { addDomBusyChecks, busyReasons, setUpdateGate, UpdateGate } from './offline/updates';
 import { startProfileBackup } from './workspace/profileBackup';
 import { installTheme } from './theme/theme';
+import { installHotFolderTiming } from './desktop/hotFolderTiming';
 import { installDialogDrag } from './dialogDrag';
 import { installDialogFocus } from './dialogFocus';
 import { installNoMiddleClickPaste } from './middleClickPaste';
 import { startI18n } from './i18n/start';
 import { settings } from './settings/settings';
 import { App } from './App';
+import './glean/register'; // Glean in the Chat panel (src/glean/): delete this line and that folder to build without it.
 import './theme/themes.css';
 import './styles.css';
 import './features.css';
@@ -30,6 +32,7 @@ if (window.top !== window.self) {
 }
 
 installTheme();
+installHotFolderTiming(desktop());
 installLogCapture();
 logManagedPolicy();
 installDesktopBridge();

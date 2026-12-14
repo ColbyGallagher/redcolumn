@@ -4,23 +4,23 @@ import { lazy } from './i18n/lazy';
 import { ConnectView } from './connect/ConnectView';
 import { LOCAL_MODE_CONFIG, loadAppConfig, parseInviteToken, type AppConfig } from './connect/config';
 import { createDesktopServerFetch, loadDesktopServerConfig, onDesktopServerChanged } from './connect/desktopServer';
-import { useMemo, useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type ReactNode } from 'react';
+import { useMemo, useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { NEEDS_PASSWORD, PdfEngine, type OutlineItem, type PageOp, type PageRegion, type PdfDocument } from '@nb/pdf-core';
-import { IMPORT_VERSION, arrangeUnits, bytesToBase64, markupBounds, type VectorPicture, autoSizedPoints, pointInPolygon, canBeCountSymbol, canConnect, canOffset, bluebeamColumnId, markupDigest, canAutoSize, cropOf, canRoundCorners, defaultCornerRadius, markupColours, recolouredStyle, shapeBounds, symbolFromMarkups, textMeasurer } from '@nb/markup';
+import { IMPORT_VERSION, arrangeUnits, existingMarkupFor, bytesToBase64, markupBounds, type VectorPicture, autoSizedPoints, pointInPolygon, canBeCountSymbol, canConnect, canOffset, bluebeamColumnId, markupDigest, canAutoSize, cropOf, canRoundCorners, defaultCornerRadius, markupColours, recolouredStyle, shapeBounds, symbolFromMarkups, textMeasurer } from '@nb/markup';
 import { deleteTableColumn, deleteTableRow, insertTableColumn, insertTableRow, MAX_TABLE_LINES, tableCellAt, tableOf, type PageClip, type Point, type TableEdit, viewportRectFromCorners } from '@nb/markup';
 import { actionTarget, turnedTo, boundsOf, isAiDraft, measureKindOf, cloudRadius, DEFAULT_STYLES, drawMarkup, ROTATABLE, canCloud, canExplode, canJoin, canReverse, flattenBookmarks, insertBookmark, nameBookmarksByPage, formStamp, refillStamp, resolveStamp, stampAspect, stampColor, withFieldValues, type Bookmark, type LinkAction, type StampDef, isImageType, isMeasureKind, isTextType, MARKUP_LABELS, MarkupStore, DEFAULT_STATUSES, measureProps, moved, pageAfter, planPageOps, scaleOfMarkup, translated, viewportAt, type ColumnSet, type Markup, type StoredLink, type StoredMatchLine, type StoredStitchGroup } from '@nb/markup';
 import { DEFAULT_SCALE, formatLatLon, formatMeasure, geoAt, measureValue, METERS_PER_UNIT, parseScaleText, quantityOf, regionCrs, SnapIndex, type MeasureKind, type Scale } from '@nb/measure';
 import { EngineSupervisor } from './viewer/engineSupervisor';
 import { TileViewer, type PagePoint, type ViewerStats, type ViewState } from './viewer/TileViewer';
 import { TileDiagnostics } from './components/TileDiagnostics';
+import { perfOverlayOn } from './components/perfOverlay';
 import { SlowDrawingPrompt } from './components/SlowDrawingPrompt';
 import { hipValleySlope } from './markup/slopePicker';
 import { editorContext } from './markup/editorContext';
 import { cutoutBlocker, cutoutTargetOf } from './markup/cutoutTarget';
 import { parseRotationInput } from './markup/rotationInput';
 import { isMarkupTool, MarkupTools, toolLabel, type FormWidgetHit, type TableDraft, type Tool } from './markup/MarkupTools';
-import { ApplyStitchingDialog } from './components/ApplyStitchingDialog';
 import { applyStitching, stitchSourceSheets } from './documents/bulkStitch';
 import { useAssemblies, useEstimating, useResolvedAssemblies, useBookmarks, useColumnSet, useLinks, usePlaces, useViewports, useManualStitch, useMarkups, useScales, useSheets, useStitch, useToolsState, useGeoRegions } from './markup/hooks';
 import { adoptDetected, dragToShift, mergeStitch, moverLine, newMatchLine, lineProblem, nudgeToShift, pairOf, shiftLine, withViewportRegions } from './documents/stitching';
@@ -37,7 +37,6 @@ import { allows, canAddMarkups, policyOf, type RecordEntry } from './studio/prot
 import { myAccess, recordToCsv, type CollabSession, type StudioSnapshot } from './studio/types';
 import { Library } from './components/Library';
 import { MarkupList } from './components/MarkupList';
-import { SheetSyncDialog } from './components/SheetSyncDialog';
 import { ReportsDialog, type ReportRequest } from './components/ReportsDialog';
 import { ManualQuantityDialog, type ManualRequest } from './components/ManualQuantityDialog';
 import { toTable } from './sheetsync/table';
@@ -55,21 +54,19 @@ import { THUMB_PX, type RegisterThumb } from './sheetsync/register';
 import { exportRegisterWorkbook, exportTemplate, parseTemplateFile, starterTemplate, templateFileName, templateFor, wording, type RegisterTemplate, type RegisterValue } from './sheetsync/register';
 import type { SheetSpec } from './sheetsync/xlsx';
 import { isTwoWay, useSheetSync, type TwoWay } from './sheetsync/useSheetSync';
+import { quantityRecords } from './quantitylink/records';
+import { useQuantityLinks } from './quantitylink/useQuantityLinks';
 import type { ExcelCell } from './sheetsync/liveSync';
 import { NEW_REPLY, replyColumn, toSyncTable } from './sheetsync/keyed';
 import { NEW_REPLY_LABEL } from './sheetsync/importExcel';
 import { localExcel } from './sheetsync/targets';
-import { askText, AskTextHost } from './components/AskText';
+import { askConfirm, askText, AskTextHost } from './components/AskText';
 import { parseSecret } from './studio/crypto/keys';
 import { parseProjectKey, rememberProjectKey } from './studio/crypto/sealedDrive';
 import { rememberSessionKeys } from './studio/crypto/store';
 import { FirstUseHost, StepUpHost } from './components/StepUpDialog';
 import { TOOL_DRAG_TYPE, ToolChestPanel } from './components/ToolChest';
 import { SignaturesPanel } from './components/SignaturesPanel';
-import { ColumnsDialog } from './components/ColumnsDialog';
-import { AssembliesDialog } from './components/AssembliesDialog';
-import { ItemsDialog } from './components/ItemsDialog';
-import { ProductListsDialog } from './components/ProductListsDialog';
 import { TemplatesDialog } from './components/TemplatesDialog';
 import { addToLibrary, copyIntoDocument, documentFile, libraryFile } from './assemblies/estimatingLibrary';
 import { estimatingFromJson, estimatingToJson, mergeAssemblies, mergeEstimating, referencedRecords, resolveAssemblies, type TakeoffTemplate } from '@nb/markup';
@@ -78,7 +75,6 @@ import { CommentsTableDialog } from './components/CommentsTableDialog';
 import { commentRows, type CommentRow } from './studio/comments';
 import { LinkPreviews, type LinkPreviewWindow, type PreviewDrawing, type PreviewView } from './components/LinkPreview';
 import { ScriptsDialog } from './components/ScriptsDialog';
-import { TakeoffReview } from './components/TakeoffReview';
 import { SheetScaleReview } from './components/SheetScaleReview';
 import { isNotToScale, scaleReviewRows, type PageScan } from './measure/scaleReview';
 import { pageReadings } from './measure/scaleCheck';
@@ -89,13 +85,13 @@ import { toolLibrary } from './takeoff/toolLibrary';
 import type { MeasureDefaults } from './components/MeasurementsPanel';
 import { itemQuantities, rollup } from './assemblies/quantities';
 import { MarkupSummaryDialog, type SummaryExportRequest } from './components/ExportDialog';
-import { ProfilesDialog } from './components/ProfilesDialog';
-import { PreferencesDialog, type Category as PrefCategory } from './components/PreferencesDialog';
+import type { Category as PrefCategory } from './components/PreferencesDialog';
 import { scaleInDefaultUnits, settings, systemOf, useSettings, withDefaultUnits } from './settings/settings';
 import { buildRows, cellsFor, listColumns, resolveLayout, rowsToCsv, withThreads, type CellContext, type ListColumn, type ListRowData } from './columns/listColumns';
 import { clearLayout, DEFAULT_LAYOUT, fitWidths, loadLayout, saveLayout, serializeLayout } from './workspace/layoutState';
 import { LAYOUT_RESET_EVENT, SECTION_KEYS } from './workspace/layoutPrefs';
-import { addCountSymbol, addToToolSet, createToolSet, DEFAULT_TOOLBAR_TOOLS, profiles, RECENT_TOOLS_ID, rememberRecentTool, stampLibrary, updateWorkspace, useProfiles, useWorkspace, type ToolChestItem } from './workspace/profiles';
+import { addCountSymbol, addToToolSet, createToolSet, DEFAULT_TOOLBAR_TOOLS, dockOf, profiles, RECENT_TOOLS_ID, rememberRecentTool, RIGHT_BY_DEFAULT, stampLibrary, updateWorkspace, useProfiles, useWorkspace, withDock, type ToolChestItem, type ToolSet } from './workspace/profiles';
+import { belowStack, dockAllOn, findPanel, movePanel, panelWindowName, resetDock, resetOrder, resizeStack, setActive, setCollapsed, setFloating, shiftPanel, spotOf, STACK_SIZE, type DockLayout, type DockZone } from './workspace/dockLayout';
 import { documentDigest, signatures, type SavedSignature } from './signatures/signatures';
 import { TextEditor } from './components/TextEditor';
 import { hideFromRecents, setTemplate } from './storage/fileStore';
@@ -112,6 +108,12 @@ import { SpellCheckDialog } from './components/SpellCheckDialog';
 import { WhatsNewDialog } from './components/WhatsNewDialog';
 import { PublishDialog, type PublishRequest } from './components/PublishDialog';
 import { CameraDialog } from './components/CameraDialog';
+import type { PunchReportRequest } from './components/PunchReportDialog';
+import type { PhotoActions } from './components/MarkupPhotos';
+import { addPhotoFiles, addPhotos, flattenPhotosOf, pickPhotoFiles } from './capture/photoFiles';
+import { openItemsFilter, punchSnapshotRegion, statusChoicesFor, steppedStatuses } from './capture/punchUi';
+import { isClosedStatus, photoName, PUNCH_KINDS, punchCsv, punchKindOf, punchRows, punchTrades, withoutPhoto, withPhotoMarks, withPunchColumns, type MarkupPhoto, type PunchKind } from '@nb/markup';
+import type { PunchReportItem } from '@nb/markup/punchReport';
 import { ApplyRedactionsDialog, contrastOn, type RedactOptions } from './components/ApplyRedactionsDialog';
 import type { ExportOptions } from '@nb/markup/export';
 import type { PdfLayer } from './documents/layers';
@@ -123,7 +125,6 @@ import { BookmarksPanel, type ViewTarget } from './components/BookmarksPanel';
 import { HyperlinkDialog } from './components/HyperlinkDialog';
 import { TableDialog } from './components/TableDialog';
 import { TableCellEditor } from './components/TableCellEditor';
-import { PrintDialog } from './components/PrintDialog';
 import { SpacesPanel } from './components/SpacesPanel';
 import { SketchBar } from './components/SketchBar';
 import { CadBar } from './components/CadBar';
@@ -144,19 +145,19 @@ import { SlipSheetDialog, type SlipSheetSpec } from './components/SlipSheetDialo
 import { RevisionsDialog } from './components/RevisionsDialog';
 import { SetsPanel } from './components/SetsPanel';
 import { SecurityDialog } from './components/SecurityDialog';
-import { DigitalIdsDialog, DigitalSignaturesSection, SignDialog, type SignChoice } from './components/DigitalSignatures';
-import { digitalIds, type DigitalIdRecord } from './documents/digitalIds';
+import { browserTsas, DigitalIdsDialog, DigitalSignaturesSection, SignDialog, type SignChoice } from './components/DigitalSignatures';
+import { digitalIds, type DigitalIdRecord } from './documents/digitalIdStore';
 import type { SignatureCheck } from './documents/pdfSign';
 import { FormsPanel, type NewFieldType } from './components/FormsPanel';
-import { FieldEditor } from './components/FieldEditor';
 import type { FieldChanges, FormField, FormModel } from './documents/forms';
-import { BatchDialog, BATCH_ENGLISH, batchLabel, type BatchKind, type BatchResult, type BatchSpec } from './components/BatchDialog';
+import { BatchDialog, BATCH_ENGLISH, batchLabel, type BatchCommand, type BatchKind, type BatchResult, type BatchSpec } from './components/BatchDialog';
+import type { Sequence, SequenceLog } from './batch/sequence';
 import { drawingSets, type SetSheet, type SheetIndex } from './storage/sets';
 import { fileGroups } from './storage/fileGroups';
 import { CompareResultsPanel, type CompareResults, type CompareStop } from './components/CompareResultsPanel';
 import { JobsBar } from './components/JobsBar';
 import { ToolPreviewCard } from './components/ToolPreviewCard';
-import { isAbort, runJob, startJob, useJobRunning, type JobContext } from './jobs/jobs';
+import { HEAVY, isAbort, runJob, startJob, useJobRunning, type JobContext } from './jobs/jobs';
 import { VisualSearchPanel, type VisualSearchAction, type VisualSearchHit } from './components/VisualSearchPanel';
 import { isToolGroupLocked, lockToolGroup } from './components/toolbarDockStore';
 import { MARKUP_GROUPS, MARKUP_TOOLS, MEASURE_GROUPS, MEASURE_TOOLS, ToolBar, toolShortcut, type ToolBarProps, type ToolEntry, type ToolGroup } from './components/ToolBar';
@@ -170,7 +171,8 @@ import { ContextMenu, SEP, type ContextMenuState, type MenuEntry } from './compo
 import { CommentDialog } from './components/CommentDialog';
 import { DocTabStrip } from './components/DocTabStrip';
 import { MultiplyDialog } from './components/MultiplyDialog';
-import { anyLinked, PortalDialogHost, usePortalGuides, type PortalDialogState } from './takeoff/portalsUi';
+import { anyLinked, PortalDialogHost, portalToAlign, usePortalGuides, usePortalPeers, type PortalAlignState, type PortalDialogState, type PortalFile } from './takeoff/portalsUi';
+import { alignedByPoints, outlineOn, type Portal as MarkupPortal } from '@nb/markup';
 import { ChangeColoursDialog } from './components/ChangeColoursDialog';
 import { PictureColoursDialog } from './components/PictureColoursDialog';
 import { AdjustImageDialog } from './components/AdjustImageDialog';
@@ -180,7 +182,6 @@ import { parsePageRange } from './sheets/regions';
 import { StatusBar } from './components/StatusBar';
 import { CommandPalette } from './components/CommandPalette';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
-import { RevuMigrationDialog } from './components/RevuMigrationDialog';
 import { FillStampDialog, StampsDialog } from './components/StampsDialog';
 import { exportStampLibrary } from './stamps/exportStamps';
 import { LineStylesDialog, MANAGE_LINE_STYLES_EVENT } from './components/LineStylesDialog';
@@ -200,6 +201,7 @@ import type { CadFile } from './cad/convert';
 import { CAD_ACCEPT, isCadFile } from './cad/files';
 import { MODEL_ACCEPT, isModelFile } from './model3d/files';
 import { openModelView } from './model3d/host';
+import { FieldBar } from './components/FieldBar';
 import { ModelStage } from './model3d/ModelStage';
 import type { PlanView } from '@nb/model3d';
 import { planForSheet, samePlan, sheetForPlan } from './model3d/viewSync';
@@ -244,14 +246,17 @@ import { PagesPanel, resetThumbnails } from './components/PagesPanel';
 import { commandPages } from './commands/pageTargets';
 import { SearchPanel, type DocHit, type SearchMemory } from './components/SearchPanel';
 import { librarySource, openSource } from './search/sources';
-import { countsFromHits, type CountTool } from './search/countFromHits';
+import { countsFromHits, countToolFor, type CountTool } from './search/countFromHits';
 import { MenuBar, leftTitles, type BottomTab, type LeftTab } from './components/MenuBar';
 import { ModifyPanel } from './components/ModifyPanel';
 import { PageNav } from './components/PageNav';
 import { PropertiesPanel } from './components/PropertiesPanel';
 import { SessionsPanel } from './components/SessionsPanel';
-import { DesktopOnlyNotice } from './components/studio/DesktopOnlyNotice';
 import { PopOutWindow } from './components/PopOutWindow';
+import type { PanelChoice } from './components/ArrangePanelsDialog';
+import type { RibbonTabGroups } from './components/CustomizeToolbarsDialog';
+import { QuickAccessBar } from './components/QuickAccessBar';
+import { quickAccessOf, removeCommand as removeQuickCommand, ribbonOf, type RibbonLayout } from './workspace/toolbarLayout';
 import { ProjectsPanel, type UploadProgress } from './components/ProjectsPanel';
 import { ProjectsTab } from './review/ProjectsTab';
 import { heldDocuments } from './review/heldDocuments';
@@ -279,6 +284,7 @@ import { LinksPanel } from './components/LinksPanel';
 import { StandardsWizard } from './components/standardsWizard/StandardsWizard';
 import type { WizardStepId } from './sheets/standardsWizard';
 import { inked, type TaughtMark } from './sheets/marks';
+import { titlesFromRegion } from './sheets/titleRegion';
 import { forgetText, fromOtherTools, importPdfAnnotations, readGeoRegions, readPdfAnnotations, indexFromText, linkFromMarks, linkFromText, loadPageTexts, repairSquareImages, stitchFromText, type IndexProgress } from './sheets/indexer';
 import { requireOnline } from './offline/network';
 import { updateGate } from './offline/updates';
@@ -286,19 +292,31 @@ import { InstallDialog } from './components/InstallDialog';
 import { LibraryDialog } from './components/LibraryDialog';
 import { installPack } from './library/install';
 import { describeCounts } from './library/pack';
-import { droppedPdfs, forgetHandle, handleOf, hasFileLocation, pickFilesToOpen, primeFileLocations, recallHandle, rememberHandle, revealFileLocation, saveAsWithPicker, subscribeFileLocations, writeToHandle } from './storage/diskHandles';
+import { droppedPdfs, forgetHandle, handleOf, hasFileLocation, pickFilesToOpen, primeFileLocations, recallHandle, rememberHandle, revealFileLocation, sameFile, saveAsWithPicker, subscribeFileLocations, writeToHandle } from './storage/diskHandles';
+import { nameApartFrom } from './storage/exportName';
 import { desktop, type UpdateState } from './desktop/host';
 import { managedPolicy } from './desktop/policy';
 import { hostDocumentId } from './desktop/embedHost';
 import { createLeaveGuard, settleBeforeLeaving as settleLeaving } from './leaveApp';
 import { fileLocationToken, movedFiles, tokenOf } from './desktop/tokens';
 import { SessionFolderDrive } from './studio/drive/folder';
+import { parseRelayId, parseRelayInvite, rememberRelay } from './studio/drive/relay';
 import { confirmAssistant } from './desktop/assistantConfirm';
+import { describeToolCall } from './desktop/actionText';
 import { installAssistant } from './desktop/installAssistant';
+import { ChatPane, useChatPaneState } from './components/chat/ChatPane';
+import { ChatHighlights } from './components/chat/ChatHighlights';
+import { lazyComponent, loadingPane } from './components/lazyComponent';
+import type { ChatDocument, ChatHost } from './chat/host';
+import type { Mentionable } from './chat/mentions';
+import { highlights } from './chat/highlights';
+import { useAutoCheckpoints } from './chat/useAutoCheckpoints';
+import { contains, framed, union, type AssistantView } from './desktop/assistantView';
+import { quantityTotal } from '@nb/markup/quantityLink';
 import { AssistantConfirmDialog } from './components/AssistantConfirmDialog';
 import { UnsavedChangesDialog, askSaveChanges } from './components/UnsavedChangesDialog';
 import { setAssistantOn } from './desktop/assistantFlag';
-import { hasFacet, hasReplyFacet, hasYjs, isSynced, requireFileSteps, type AppDocument } from './review/facets';
+import { hasFacet, hasPortals, hasReplyFacet, hasYjs, isSynced, requireFileSteps, type AppDocument } from './review/facets';
 import { isTicked, mayChooseStatus, mayTick } from './review/statusUi';
 import { applyFacetPolicy, facetOfCommand, facetOfTool, hiddenRibbonTabs, panelUnavailable, toolsFor } from './review/facetUi';
 import { serverFileId, type RevisionTarget } from './review/documentsApi';
@@ -311,9 +329,21 @@ import { consumeLaunchFiles, parseLaunch, stripLaunchQuery, takeSharedFiles } fr
 import { addBusyCheck } from './offline/updates';
 import { runningJobs } from './jobs/jobs';
 import { pickSplitPartner, touchRecent } from './splitPartner';
+import { isTypingTarget } from './viewer/hostWindow';
 import { pdfOf, pdfTabs, type OpenFile, type OpenModel, type OpenTab } from './documents/openTabs';
 import { commonTabPrefix, formatTabLabel, reorderById, splitMiddleLabel, stripPdfExtension } from './documents/tabLabel';
 import { fontExport, markupsUseNamedFonts, missingFontsNotice, setFontNoticeSink, afterFontNotice } from './fonts/fontNotices';
+
+/** What the chat reads from the app (ChatPanel's host and the view tools), refreshed every render. */
+interface ChatLive {
+  documents(): ChatDocument[];
+  mentionables(): Mentionable[];
+  view: Pick<AssistantView, 'visible' | 'goTo'>;
+  viewer(): TileViewer | null;
+  go: ChatHost['go'];
+  quantity: ChatHost['quantity'];
+  showEdits: ChatHost['showEdits'];
+}
 
 interface Controllers {
   engine: PdfEngine;
@@ -322,6 +352,8 @@ interface Controllers {
 }
 
 /** What each open document looked like when it was opened or last saved, to tell if it has unsaved changes. */
+/** Context menus opened in the document's own window (New Window for This Document) are shown there. */
+const DOCUMENT_WINDOW = 'document-window';
 const savedState = new WeakMap<AppDocument, { edits: number; hash: string; undo?: number }>();
 /** File contents an open document's undo history can bring back, kept stored until it closes. */
 const heldContents = new WeakMap<AppDocument, string[]>();
@@ -569,9 +601,36 @@ function marksFor(store: AppDocument): TaughtMark[] {
   return [...profiles.active().state.taughtMarks, ...(standardOf(store)?.marks ?? [])];
 }
 
-function download(name: string, blob: Blob) {
+/** The Tool Library's count tools (not the Recent Tools), as Text and Symbol Search count with them. */
+const chestCountTools = (chests: readonly ToolSet[]): CountTool[] =>
+  chests
+    .filter((t) => t.id !== RECENT_TOOLS_ID)
+    .flatMap((t) => t.items)
+    .filter((i) => i.type === 'count')
+    .map((i): CountTool => ({ id: i.id, name: i.label || i.subject || 'Count', style: i.style, ...(i.subject ? { subject: i.subject } : {}), ...(i.label ? { label: i.label } : {}), ...(i.markups ? { markups: i.markups } : {}) }));
+
+/** How Quantity Link asks for a workbook and hands one back, in a browser without file writing. */
+const quantityLinkHost = { pickFile, download: (name: string, blob: Blob) => anchorDownload(name, blob) };
+
+/** The documents open in either pane, so an export never suggests (or silently replaces) one of them. */
+let openDocumentFiles: () => readonly { id: string; name: string }[] = () => [];
+
+/** Asks before an export is written over a document that is open; true to go ahead. */
+async function allowExportTarget(picked: FileSystemFileHandle): Promise<boolean> {
+  for (const file of openDocumentFiles()) {
+    const handle = await recallHandle(file.id);
+    if (handle && (await sameFile(handle, picked))) {
+      return window.confirm(msg('{name} is a drawing you have open. Saving this export there replaces the drawing and its markups with the export. Replace it?', { name: file.name }));
+    }
+  }
+  return true;
+}
+
+function download(suggested: string, blob: Blob) {
+  // Accepting the suggested name must never replace an open drawing: "plan.pdf" becomes "plan (copy).pdf".
+  const name = nameApartFrom(suggested, openDocumentFiles().map((f) => f.name), msg('copy'));
   // Browsers with the File System Access API show a Save As dialog; others download.
-  void saveAsWithPicker(name, blob.type, blob).then(
+  void saveAsWithPicker(name, blob.type, blob, allowExportTarget).then(
     (r) => {
       if (r === 'unsupported') anchorDownload(name, blob);
     },
@@ -724,6 +783,23 @@ function pageLabelFor(o: OpenFile | null, pageIndex: number): string {
   return sheet?.number ? `${sheet.number}${sheet.title ? ` ${sheet.title}` : ''}` : `Page ${pageIndex + 1}`;
 }
 
+/**
+ * Bookmark names for every page (Bookmarks › From labels): the page label, and for a sheet with a
+ * number but no title (a scan read by OCR after its sheets were found) the text where the other
+ * sheets print their title.
+ */
+async function bookmarkLabelsFor(o: OpenFile): Promise<string[]> {
+  const sheets = o.store.allSheets();
+  const count = o.doc.pages.length;
+  const titles = Array.from({ length: count }, (_, i) => sheets[i]?.title ?? null);
+  const missing = Array.from({ length: count }, (_, i) => !!sheets[i]?.number && !titles[i]);
+  const found = missing.some(Boolean) ? titlesFromRegion(await loadPageTexts(() => readFile(o.file.hash), o.store, () => {}), titles) : new Map<number, string>();
+  return Array.from({ length: count }, (_, i) => {
+    const title = missing[i] ? found.get(i) : undefined;
+    return title ? `${sheets[i]!.number} ${title}` : pageLabelFor(o, i);
+  });
+}
+
 /** The PDF's outline as bookmarks (entries without a destination here go to the first page). */
 function outlineBookmarks(items: readonly OutlineItem[]): Bookmark[] {
   return items.map((o) => ({ id: crypto.randomUUID(), title: o.title, pageIndex: o.pageIndex ?? 0, rect: o.rect, ...(o.zoom ? { zoom: o.zoom } : {}), children: outlineBookmarks(o.children) }));
@@ -763,10 +839,16 @@ function visibleView(viewer: TileViewer, canvas: HTMLCanvasElement | null): View
  * Certificate services (time stamp servers, OCSP responders, revocation lists), which the desktop
  * app reaches from its main process (apps/desktop/src/pki.ts). A browser cannot: the page's
  * security policy only allows its own site and Microsoft. The step then fails with that reason
- * and signing or validating carries on without it.
+ * and signing or validating carries on without it. The one exception: time stamp servers the
+ * browser build lists (VITE_TSA_URLS), which allow browsers (documents/browserTsa.ts).
  */
 async function pkiFetch(url: string, body?: Uint8Array, type?: string): Promise<Uint8Array> {
   const viaDesktop = desktop()?.pkiFetch;
+  if (!viaDesktop && body && type === 'application/timestamp-query' && browserTsas().length) {
+    requireOnline(msg('Time stamps and revocation checks'));
+    const { browserTimestampFetch } = await import('./documents/browserTsa');
+    return browserTimestampFetch(url, body, browserTsas());
+  }
   if (!viaDesktop) throw new Error(msg('Time stamps and revocation checks need the desktop app'));
   requireOnline(msg('Time stamps and revocation checks'));
   return viaDesktop(url, body, type);
@@ -804,15 +886,57 @@ async function withLtv(signed: Uint8Array): Promise<{ bytes: Uint8Array; note: s
 
 /** Tablets upright and phones, where side panels are drawers over the drawing (see offline.css). */
 const NARROW_QUERY = '(max-width: 1000px)';
-const narrowScreen = () => !!window.matchMedia?.(NARROW_QUERY).matches;
+let narrowMedia: MediaQueryList | null | undefined;
+/** Kept, not asked again: the app checks this on every render, and each new query costs a style lookup. */
+const narrowScreen = () => !!(narrowMedia ??= window.matchMedia?.(NARROW_QUERY) ?? null)?.matches;
 
 type DockSide = 'left' | 'right';
 
 /** Drag data of a side panel being moved (its rail button or title), so the drawing ignores it. */
 const PANEL_DRAG_TYPE = 'application/x-rc-panel';
 
+/** Every panel's id in the rail's standard order: where the dock tree places a panel it has no place for. */
+// Features loaded the first time they are opened, to keep them out of the start-up bundle.
+const ChatPanel = lazyComponent(() => import('./components/ChatPanel').then((m) => m.ChatPanel), loadingPane);
+const CheckpointsView = lazyComponent(() => import('./components/chat/CheckpointsView').then((m) => m.CheckpointsView), loadingPane);
+const SequencesDialog = lazyComponent(() => import('./components/SequencesDialog').then((m) => m.SequencesDialog));
+const QuantityLinkDialog = lazyComponent(() => import('./components/QuantityLinkDialog').then((m) => m.QuantityLinkDialog));
+const PhotoViewer = lazyComponent(() => import('./components/PhotoViewer').then((m) => m.PhotoViewer));
+const PunchReportDialog = lazyComponent(() => import('./components/PunchReportDialog').then((m) => m.PunchReportDialog));
+const ArrangePanelsDialog = lazyComponent(() => import('./components/ArrangePanelsDialog').then((m) => m.ArrangePanelsDialog));
+// Fetched with the form (below) so a field edits at the first click.
+const FieldEditor = lazyComponent(() => import('./components/FieldEditor').then((m) => m.FieldEditor));
+const PreferencesDialog = lazyComponent(() => import('./components/PreferencesDialog').then((m) => m.PreferencesDialog));
+const AssembliesDialog = lazyComponent(() => import('./components/AssembliesDialog').then((m) => m.AssembliesDialog));
+const TakeoffReview = lazyComponent(() => import('./components/TakeoffReview').then((m) => m.TakeoffReview));
+const ColumnsDialog = lazyComponent(() => import('./components/ColumnsDialog').then((m) => m.ColumnsDialog));
+const ApplyStitchingDialog = lazyComponent(() => import('./components/ApplyStitchingDialog').then((m) => m.ApplyStitchingDialog));
+const SheetSyncDialog = lazyComponent(() => import('./components/SheetSyncDialog').then((m) => m.SheetSyncDialog));
+const ItemsDialog = lazyComponent(() => import('./components/ItemsDialog').then((m) => m.ItemsDialog));
+const ProductListsDialog = lazyComponent(() => import('./components/ProductListsDialog').then((m) => m.ProductListsDialog));
+const ProfilesDialog = lazyComponent(() => import('./components/ProfilesDialog').then((m) => m.ProfilesDialog));
+const PrintDialog = lazyComponent(() => import('./components/PrintDialog').then((m) => m.PrintDialog));
+const RevuMigrationDialog = lazyComponent(() => import('./components/RevuMigrationDialog').then((m) => m.RevuMigrationDialog));
+const CustomizeToolbarsDialog = lazyComponent(() => import('./components/CustomizeToolbarsDialog').then((m) => m.CustomizeToolbarsDialog));
+
+const RAIL_IDS = lazy((): readonly string[] => RAIL().map((r) => r.id));
+
+/** The profile's dock tree (workspace/dockLayout.ts): sides, stacks, the bottom dock and panels in their own windows. */
+const currentDock = (): DockLayout => dockOf(profiles.active().state, RAIL_IDS());
+
 /** The side of the window a panel is docked on (the profile's choice). Narrow screens keep every panel in the left drawer. */
-const panelSide = (id: LeftTab): DockSide => (!narrowScreen() && profiles.active().state.rightPanels.includes(id) ? 'right' : 'left');
+const panelSide = (id: LeftTab): DockSide => (!narrowScreen() && findPanel(currentDock(), id)?.zone === 'right' ? 'right' : 'left');
+
+/**
+ * Whether a panel is on a side's rail: that side's main stack, not a stack below it or the bottom
+ * dock. Narrow screens show every side panel, stacked or not, on the left drawer's rail.
+ */
+const onRail = (id: LeftTab, side: DockSide): boolean => {
+  const place = findPanel(currentDock(), id);
+  if (!place || place.zone === 'bottom') return false;
+  if (narrowScreen()) return side === 'left';
+  return place.zone === side && place.stack === 0;
+};
 
 /** Whether a rail panel belongs to a mode: PDF panels show with a drawing in front, 3D panels with a model, shared ones with both. */
 const inMode = (scope: 'pdf' | '3d' | 'shared' | undefined, forModel: boolean) => scope === 'shared' || (scope === '3d') === forModel;
@@ -820,7 +944,7 @@ const inMode = (scope: 'pdf' | '3d' | 'shared' | undefined, forModel: boolean) =
 /** The first panel the profile docks on a side, which that side panel starts on. */
 const firstPanelOn = (side: DockSide, forModel = false): LeftTab | undefined => {
   const ws = profiles.active().state;
-  return RAIL().find(({ id, scope }) => inMode(scope, forModel) && panelSide(id) === side && !ws.hiddenPanels.includes(id) && (id !== 'markups' || ws.markupsDocked))?.id;
+  return RAIL().find(({ id, scope }) => inMode(scope, forModel) && onRail(id, side) && !ws.hiddenPanels.includes(id))?.id;
 };
 
 /** Progress within one of `count` steps of a job, as part of the whole. */
@@ -962,6 +1086,23 @@ const microsoftEmail = () => microsoftUser()?.email ?? null;
 const noSignIn = async () => {};
 /** Whether Live Sessions can live in a shared folder on this computer (the desktop app only). */
 const folderSessionsAvailable = () => !!desktop()?.folder;
+/** A relay announces each change, so its sessions poll only while that stream is down (Preferences › Advanced › Connections). */
+const relayPollMs = () => settings.get().relayPollSeconds * 1000;
+
+/**
+ * Checks a relay can carry a session from here: the page must be able to encrypt (https or this
+ * computer), and the desktop app only reaches addresses listed in Preferences › Servers.
+ */
+async function checkRelayReachable(sessionOrOrigin: string): Promise<void> {
+  const origin = parseRelayId(sessionOrOrigin)?.origin ?? sessionOrOrigin;
+  if (!globalThis.isSecureContext || !globalThis.crypto?.subtle) {
+    throw new Error(msg('This page is not on https, so it cannot encrypt a session. Open redcolumn from an https address (or on this computer) to use a relay.'));
+  }
+  const servers = desktop()?.servers;
+  if (servers && !(await servers.list()).servers.some((s) => s.origin === origin)) {
+    throw new Error(msg('The desktop app only connects to addresses you allow. Add {origin} in Preferences › Servers, reload, and try again.', { origin }));
+  }
+}
 
 /** A server document, by its status members (its class loads only when one is opened). */
 const isReviewDocument = (store: AppDocument): store is ReviewDocument => isSynced(store) && 'subscribeStatus' in store;
@@ -979,9 +1120,6 @@ function readOnlyReason(o: OpenFile, snaps: readonly StudioSnapshot[]): string {
   return 'Read-only: the session host has locked markups.';
 }
 
-function isTyping(target: EventTarget | null) {
-  return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement || (target instanceof HTMLElement && target.getAttribute('role') === 'combobox');
-}
 
 /** Opens the editor on the selected table cell at once, so keys typed right after the first reach it. */
 function startCellEdit(tools: MarkupTools, typed?: string): boolean {
@@ -1014,11 +1152,21 @@ const MAX_VECTOR_SNAPSHOT_BYTES = 8 * 1024 * 1024;
 
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const canvasBRef = useRef<HTMLCanvasElement>(null);
+  const canvasBRef = useRef<HTMLCanvasElement | null>(null);
+  /** The second pane's canvas as state: it is a new element when the pane moves to or from its own window. */
+  const [canvasB, setCanvasBState] = useState<HTMLCanvasElement | null>(null);
+  const setCanvasB = useCallback((el: HTMLCanvasElement | null) => {
+    canvasBRef.current = el;
+    setCanvasBState(el);
+  }, []);
+  /** The second pane's document and view while its viewer is replaced (the pane moved to or from its own window). */
+  const movedViewB = useRef<{ id: string; view: ViewState } | null>(null);
   const [ctl, setCtl] = useState<Controllers | null>(null);
   const [ctlB, setCtlB] = useState<{ viewer: TileViewer; tools: MarkupTools } | null>(null);
   /** The second pane's viewer and the problem pill's Retry, for the renderer supervisor. */
   const viewerBRef = useRef<TileViewer | null>(null);
+  /** The right pane's markup tools, for the end-to-end tests (as `viewerBRef` is for its viewer). */
+  const toolsBRef = useRef<MarkupTools | null>(null);
   const retryRef = useRef<(() => void | Promise<void>) | undefined>(undefined);
   const prefs = useSettings();
   // Preference changes apply to the open panes straight away (new panes read them on creation).
@@ -1168,14 +1316,14 @@ export function App() {
       const saved = JSON.parse(localStorage.getItem(`${keyPrefix}.${side}`) ?? 'null') as { tab?: string; open?: boolean } | null;
       // A tab of the other mode is not taken: a layout saved before the modes were split can hold a 3D panel.
       const entry = RAIL().find((r) => r.id === saved?.tab && inMode(r.scope, keyPrefix === 'nb.panel3d'));
-      const tab = entry && panelSide(entry.id) === side ? entry.id : null;
+      const tab = entry && onRail(entry.id, side) ? entry.id : null;
       return { tab, open: typeof saved?.open === 'boolean' ? saved.open : null };
     } catch {
       return { tab: null, open: null };
     }
   };
   const [saved] = useState(() => ({ left: readSavedPanel('left'), right: readSavedPanel('right') }));
-  const [leftTab, setLeftTab] = useState<LeftTab>(() => saved.left.tab ?? (panelSide('files') === 'left' ? 'files' : (firstPanelOn('left') ?? 'files')));
+  const [leftTab, setLeftTab] = useState<LeftTab>(() => saved.left.tab ?? (onRail('files', 'left') ? 'files' : (firstPanelOn('left') ?? 'files')));
   // On narrow screens the panel covers the drawing, so it starts closed whatever was saved.
   const [leftOpen, setLeftOpen] = useState(() => (narrowScreen() ? false : (saved.left.open ?? true)));
   // Panel widths and the Markups list's state, kept between launches (see workspace/layoutState.ts).
@@ -1232,12 +1380,15 @@ export function App() {
   const toggleToolbar = () => updateWorkspace((w) => ({ ...w, showToolbar: !w.showToolbar }));
   const [ctxMenu, setCtxMenu] = useState<ContextMenuState | null>(null);
   const closeCtxMenu = useCallback(() => setCtxMenu(null), []);
-  /** The Markups list is shown in its own window instead of the bottom dock. */
-  const [markupsPopped, setMarkupsPopped] = useState(false);
-  /** The open right-click menu belongs to the pop-out window. */
-  const [ctxInPopOut, setCtxInPopOut] = useState(false);
+  /** The profile's dock tree: where each panel is docked, stacked, or shown in its own window. */
+  const dock = dockOf(ws, RAIL_IDS());
+  const updateDock = (fn: (d: DockLayout) => DockLayout) => updateWorkspace((w) => withDock(w, fn(dockOf(w, RAIL_IDS()))));
+  /** The open right-click menu belongs to a pop-out window: the panel shown in it. */
+  const [ctxInPopOut, setCtxInPopOut] = useState<string | null>(null);
   /** A panel being dragged by its rail button or title: `over` is the panel it would drop beside, `side` the rail it would dock on. */
-  const [railDrag, setRailDrag] = useState<{ id: LeftTab; over: LeftTab | null; after: boolean; side: DockSide | null } | null>(null);
+  const [railDrag, setRailDrag] = useState<{ id: LeftTab; over: LeftTab | null; after: boolean; side: DockSide | null; below?: boolean; bottom?: boolean } | null>(null);
+  /** A stack being resized: its new share of the side, shown while dragging and saved when let go. */
+  const [stackSize, setStackSize] = useState<{ side: DockSide; index: number; size: number } | null>(null);
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [assembliesOpen, setAssembliesOpen] = useState(false);
   const [quantitiesOpen, setQuantitiesOpen] = useState(false);
@@ -1262,6 +1413,7 @@ export function App() {
   const [scaleReadings, setScaleReadings] = useState<{ file: string; pages: Record<number, PageScan>; done: boolean } | null>(null);
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
+  const [quantityLinkOpen, setQuantityLinkOpen] = useState(false);
   /** Import from Excel: the workbook being previewed, for which document, and the words mapped to choices so far. */
   const registerTemplates = ws.registerTemplates ?? NO_REGISTER_TEMPLATES;
   /** A link to a comment being followed: its document is opening, and the comment is gone to once its markups are there. */
@@ -1281,6 +1433,14 @@ export function App() {
   const manualPendingRef = useRef<ManualRequest | null>(null);
   const exportBusy = useJobRunning('export');
   const [profilesOpen, setProfilesOpen] = useState(false);
+  /** Window › Arrange Panels and Window › Customize Toolbars. */
+  const [arrangeOpen, setArrangeOpen] = useState(false);
+  const [toolbarsOpen, setToolbarsOpen] = useState(false);
+  /** The profile's Quick Access Toolbar and ribbon arrangement (workspace/toolbarLayout.ts). */
+  const quickAccess = quickAccessOf(ws.quickAccess);
+  const setQuickAccess = (list: string[]) => updateWorkspace((w) => ({ ...w, quickAccess: list }));
+  const ribbonLayout = ribbonOf(ws.ribbon, prefs.hiddenRibbonGroups);
+  const setRibbonLayout = (ribbon: RibbonLayout) => updateWorkspace((w) => ({ ...w, ribbon }));
   const [docDigest, setDocDigest] = useState<string | null>(null);
   // On a phone the Markups list is a drawer over the drawing, so it starts closed there.
   const [showBottom, setShowBottom] = useState(() => !window.matchMedia?.('(max-width: 720px)').matches && !profiles.active().state.markupsDocked && (savedLayout?.showBottom ?? true));
@@ -1364,7 +1524,7 @@ export function App() {
       }
     }
     window.dispatchEvent(new Event(LAYOUT_RESET_EVENT));
-    updateWorkspace((w) => ({ ...w, hiddenPanels: [], panelOrder: [], showToolbar: true, ribbonCollapsed: false }));
+    updateWorkspace((w) => withDock({ ...w, hiddenPanels: [], showToolbar: true, ribbonCollapsed: false }, resetDock(dockOf(w, RAIL_IDS()), RAIL_IDS(), RIGHT_BY_DEFAULT)));
     const docked = profiles.active().state.markupsDocked;
     showBottomForced.current = narrow || docked;
     setLeftWidth(DEFAULT_LAYOUT.leftWidth);
@@ -1377,7 +1537,7 @@ export function App() {
     // over the drawing, so they stay shut.
     const defaults = {
       pdf: {
-        leftTab: panelSide('files') === 'left' ? ('files' as const) : (firstPanelOn('left') ?? 'files'),
+        leftTab: onRail('files', 'left') ? ('files' as const) : (firstPanelOn('left') ?? 'files'),
         leftOpen: !narrow,
         rightTab: firstPanelOn('right') ?? 'properties',
         rightOpen: !narrow && !!firstPanelOn('right'),
@@ -1405,6 +1565,8 @@ export function App() {
   const [splitRatio, setSplitRatio] = useState(0.5);
   /** Split Horizontal: the second pane below the first rather than beside it. */
   const [splitHorizontal, setSplitHorizontal] = useState(false);
+  /** New Window for This Document: the second pane is shown in a window of its own instead of beside the first. */
+  const [splitWindow, setSplitWindow] = useState(false);
   /** Synchronised panes: both show the same page number ('document') or keep their page offset ('page'). */
   const [sync, setSync] = useState<'document' | 'page' | null>(null);
   /** Side-by-Side (two pages per row) and Show Cover Page, in both panes. */
@@ -1498,6 +1660,9 @@ export function App() {
   const [slipSheetOpen, setSlipSheetOpen] = useState(false);
   const [indexingSets, setIndexingSets] = useState(false);
   const [batchOpen, setBatchOpen] = useState<BatchKind | null>(null);
+  /** Options Bulk opens with (Tools › Scripts › Run on Files…). */
+  const [batchPreset, setBatchPreset] = useState<BatchCommand | undefined>(undefined);
+  const [sequencesOpen, setSequencesOpen] = useState(false);
   /** The revision of each session document open in a tab, to reload it when the host updates it. */
   const loadedVersions = useRef(new Map<string, number>());
   const [endFor, setEndFor] = useState<{ sessionId: string; authors: string[] } | null>(null);
@@ -1647,6 +1812,13 @@ export function App() {
   const [adjustImageFor, setAdjustImageFor] = useState<{ pane: Pane; ids: string[] } | null>(null);
   /** Right-click › Capture › View Capture: the picture shown. */
   const [captureView, setCaptureView] = useState<string | null>(null);
+  /** Capture › View Photos: the markup whose photos are shown large, and the photo in front. */
+  const [photoView, setPhotoView] = useState<{ store: AppDocument; id: string; photoId: string } | null>(null);
+  /** Capture › Take Photo: the markup the camera's photos go on. */
+  const [photoCamera, setPhotoCamera] = useState<{ store: AppDocument; id: string } | null>(null);
+  /** Tools › Punch › Punch Report… is open, and whether it is working. */
+  const [punchReportOpen, setPunchReportOpen] = useState(false);
+  const [punchBusy, setPunchBusy] = useState(false);
   /** File → New PDF, or Document → Insert → Blank Pages. */
   const [blankPdf, setBlankPdf] = useState<'new' | 'blank' | null>(null);
   const [combineOpen, setCombineOpen] = useState(false);
@@ -1674,6 +1846,11 @@ export function App() {
   const stitchRegionRef = useRef<(pane: Pane, pageIndex: number, points: Point[]) => void>(() => {});
   const portalDrawnRef = useRef<(pane: Pane, pageIndex: number, points: Point[]) => void>(() => {});
   const [portalDialog, setPortalDialog] = useState<PortalDialogState | null>(null);
+  /** Align Portal Page in progress: two points on the portal's page, then the same two on the page. */
+  const [portalAlign, setPortalAlign] = useState<PortalAlignState | null>(null);
+  const portalAlignRef = useRef<PortalAlignState | null>(null);
+  portalAlignRef.current = portalAlign;
+  const portalAlignPointsRef = useRef<(pane: Pane, pageIndex: number, p0: Point, p1: Point) => void>(() => {});
   const matchLineEditedRef = useRef<(pane: Pane, id: string, p0: Point, p1: Point) => boolean>(() => false);
   const stitchDragRef = useRef<(pane: Pane, delta: Point, done: boolean) => void>(() => {});
   /** The Geospatial panel's handlers for drags and picks on the page (null while it is closed). */
@@ -1685,7 +1862,13 @@ export function App() {
   const [searchFocus, setSearchFocus] = useState(0);
   /** Opens a side panel on whichever side of the window it is docked. */
   const showPanel = (tab: LeftTab) => {
-    if (panelSide(tab) === 'right') {
+    const place = findPanel(currentDock(), tab);
+    if (place?.zone === 'bottom') showBottomPanel(tab);
+    else if (place && place.stack > 0 && !narrowScreen()) {
+      // A panel in a stack below a side's main panel: its tab comes forward and the side opens.
+      updateWorkspace((w) => withDock(w, setActive(dockOf(w, RAIL_IDS()), tab)));
+      (place.zone === 'right' ? setRightOpen : setLeftOpen)(true);
+    } else if (panelSide(tab) === 'right') {
       setRightTab(tab);
       setRightOpen(true);
     } else {
@@ -1696,14 +1879,20 @@ export function App() {
   };
   /** Turns the side `tab` is docked on to it, unless that side is on a panel `keep` says to stay on. */
   const revealPanel = (tab: LeftTab, keep: (cur: LeftTab) => boolean, open = true) => {
+    const place = findPanel(currentDock(), tab);
+    if (place && (place.zone === 'bottom' || (place.stack > 0 && !narrowScreen()))) {
+      if (open) showPanel(tab);
+      return;
+    }
     const side = panelSide(tab);
-    (side === 'right' ? setRightTab : setLeftTab)((cur) => (keep(cur) && panelSide(cur) === side ? cur : tab));
+    (side === 'right' ? setRightTab : setLeftTab)((cur) => (keep(cur) && onRail(cur, side) ? cur : tab));
     if (open) (side === 'right' ? setRightOpen : setLeftOpen)(true);
   };
   const busyPages = useJobRunning('pages');
   const searchHits = useRef<SearchHit[]>([]);
   const indexing = useJobRunning('index');
   const indexAbort = useRef<AbortController | null>(null);
+  const indexRunning = useRef<{ fileId: string; abort: AbortController; done: Promise<void> } | null>(null);
   const openFileRef = useRef<HTMLInputElement>(null);
   const insertFileRef = useRef<HTMLInputElement>(null);
   const bulkInsertFileRef = useRef<HTMLInputElement>(null);
@@ -1825,10 +2014,11 @@ export function App() {
       onFollowLink: (link) => followLinkRef.current(link),
       defaultFields: () => defaultFieldsFor(front()?.store),
       onCreated: recordRecent,
-      onRegion: (_pageIndex, rect) => regionRef.current(rect),
+      onRegion: (pageIndex, rect) => regionRef.current({ ...rect, pageIndex }),
       onMatchLine: (pageIndex, p0, p1) => matchLineRef.current(pane, pageIndex, p0, p1),
       onStitchRegion: (pageIndex, points) => stitchRegionRef.current(pane, pageIndex, points),
       onPortalDrawn: (pageIndex, points) => portalDrawnRef.current(pane, pageIndex, points),
+      onPortalAlignPoints: (pageIndex, p0, p1) => portalAlignPointsRef.current(pane, pageIndex, p0, p1),
       onMatchLineEdited: (id, p0, p1) => matchLineEditedRef.current(pane, id, p0, p1),
       onStitchDrag: (delta, done) => stitchDragRef.current(pane, delta, done),
       onGeoMoved: (dx, dy) => geoHandlersRef.current?.moved(dx, dy),
@@ -1900,6 +2090,9 @@ export function App() {
           get viewerB() {
             return viewerBRef.current;
           },
+          get toolsB() {
+            return toolsBRef.current;
+          },
           tools,
           commands: () => commandsRef.current,
           assistant: (method: string, params: unknown) => {
@@ -1918,7 +2111,7 @@ export function App() {
 
   useEffect(() => {
     if (!split || !ctl) return;
-    const canvas = canvasBRef.current;
+    const canvas = canvasB;
     if (!canvas) return;
     const viewer = new TileViewer(canvas, setStatsB);
     const tools = createTools('b', viewer);
@@ -1926,17 +2119,22 @@ export function App() {
     setCtlB({ viewer, tools });
     viewer.setRetryHandler(retryRef.current ?? null);
     viewerBRef.current = viewer;
+    toolsBRef.current = tools;
     return () => {
+      const shown = openBRef.current;
+      movedViewB.current = shown ? { id: shown.file.id, view: viewer.getView() } : null;
       viewerBRef.current = null;
+      toolsBRef.current = null;
       tools.dispose();
       viewer.destroy();
       setCtlB(null);
     };
-  }, [split, ctl]);
+  }, [split, ctl, canvasB]);
 
   const ctlOf = (pane: Pane) => (pane === 'b' ? ctlB : ctl);
   const openRefOf = (pane: Pane) => (pane === 'b' ? openBRef : openRef);
   const tabsRefOf = (pane: Pane) => (pane === 'b' ? tabsBRef : tabsARef);
+  openDocumentFiles = () => [...tabsARef.current, ...tabsBRef.current].map((t) => t.file);
   const paneParts = (pane: Pane) => ({ c: ctlOf(pane), o: openRefOf(pane).current });
 
   /** The pane whose tab list holds a pane's documents: a mirrored right pane has no tabs, its document's tab is in the left pane. */
@@ -2014,6 +2212,7 @@ export function App() {
       c.tools.setHighlights([]);
       if (!packed) {
         c.tools.setStore(null);
+        c.tools.setScanSource(null);
         c.viewer.clearDocument();
         return;
       }
@@ -2023,6 +2222,7 @@ export function App() {
         return new SnapIndex(g.segments, undefined, g.curves, g.paper);
       });
       c.tools.setTextSource((pageIndex) => packed.doc.text(pageIndex));
+      c.tools.setScanSource(packed.doc);
       const view = savedViews.current.get(packed.file.id);
       // View rotation belongs to each document: one not shown before starts unrotated.
       c.viewer.setDocument(packed.doc, view?.rotation ?? 0);
@@ -2193,9 +2393,15 @@ export function App() {
    */
   const runIndexJob = useCallback(async (cur: OpenFile | null, job: (cur: OpenFile, signal: AbortSignal, report: (p: IndexProgress) => void) => Promise<void>) => {
     if (!cur) return;
-    indexAbort.current?.abort();
+    // A job already reading this same document (sheets and links again after its pages changed)
+    // finishes first; one for another document is stopped.
+    const running = indexRunning.current;
+    if (running && running.fileId === cur.file.id && !running.abort.signal.aborted) await running.done.catch(() => {});
+    else indexAbort.current?.abort();
     const abort = new AbortController();
     indexAbort.current = abort;
+    let finished = () => {};
+    indexRunning.current = { fileId: cur.file.id, abort, done: new Promise<void>((r) => (finished = r)) };
     const { signal, progress, end } = startJob(`Reading · ${cur.file.name}`, { kind: 'index' });
     signal.addEventListener('abort', () => abort.abort());
     try {
@@ -2204,7 +2410,9 @@ export function App() {
       if (!abort.signal.aborted) setError(err instanceof Error ? err.message : String(err));
     } finally {
       end();
+      finished();
       if (indexAbort.current === abort) indexAbort.current = null;
+      if (indexRunning.current?.abort === abort) indexRunning.current = null;
     }
   }, []);
 
@@ -2227,7 +2435,9 @@ export function App() {
         const standard = standardOf(cur.store);
         const stale = !!standard && cur.store.drawingStandard()?.hash !== standardHash(standard) && !cur.store.readOnly;
         if (stale) cur.store.setDrawingStandard({ id: standard.id, hash: standardHash(standard) });
-        if (stale || Object.keys(cur.store.allSheets()).length === 0) await indexFromText(await fresh(), cur.store, report, signal, standard ?? undefined);
+        // Pages with no sheet read yet (inserted, or added by Combine or Slip Sheet) read them too, and links with them.
+        const unread = cur.doc.pages.some((_, i) => !cur.store.allSheets()[i]);
+        if (stale || unread) await indexFromText(await fresh(), cur.store, report, signal, standard ?? undefined);
         // The rest fills facets a server document does not have; the PDF's own annotations stay as the page shows them.
         if (!hasFacet(cur.store, 'links')) return;
         if (!cur.store.annotationsImported()) {
@@ -2401,8 +2611,14 @@ export function App() {
   const detectSheetsOffline = useCallback(
     (doc: OpenFile | null = openRef.current) =>
       runIndexJob(doc, async (cur, signal, report) => {
-        await indexFromText(await readFile(cur.file.hash), cur.store, report, signal, standardOf(cur.store) ?? undefined);
+        const standard = standardOf(cur.store);
+        await indexFromText(await readFile(cur.file.hash), cur.store, report, signal, standard ?? undefined);
         await stitchFromText(() => readFile(cur.file.hash), cur.store, report, signal);
+        // New pages bring sheets other pages refer to (and references of their own): links are found again.
+        if (!hasFacet(cur.store, 'links')) return;
+        await linkFromText(() => readFile(cur.file.hash), cur.store, report, signal, standard ?? undefined);
+        const marks = marksFor(cur.store);
+        if (marks.length || cur.store.marksSearched().length) await linkFromMarks(() => readFile(cur.file.hash), cur.store, marks, report, signal, standard?.links);
       }),
     [runIndexJob],
   );
@@ -2810,6 +3026,15 @@ export function App() {
     }
     const mirror = pendingMirror.current;
     pendingMirror.current = false;
+    const moved = movedViewB.current;
+    movedViewB.current = null;
+    const shown = openBRef.current;
+    if (moved && shown && !stored && !moving && !mirror) {
+      // The pane moved to or from its own window: its new viewer shows the same document, where it was.
+      setFront('b', null);
+      showInPane('b', shown, mirrorRef.current);
+      if (moved.id === shown.file.id) ctlB.viewer.setView(moved.view);
+    }
     if (mirror && openRef.current) {
       // One document in both panes (one markup store, two views). Views start independent unless
       // Preferences › Document says to synchronise them; Synchronise in the View menu toggles it anytime.
@@ -2818,13 +3043,15 @@ export function App() {
       setSync(settings.get().syncSplitView ? 'document' : null);
       setActivePane('a');
     }
-  }, [ctlB, openStored, showInPane]);
+  }, [ctlB, openStored, showInPane, setFront]);
 
   useEffect(() => {
     if (!split) {
       mirrorRef.current = false;
       splitOrigin.current = null;
       pendingMirror.current = false;
+      movedViewB.current = null;
+      setSplitWindow(false);
     }
   }, [split]);
 
@@ -2901,6 +3128,7 @@ export function App() {
           return new SnapIndex(g.segments, undefined, g.curves, g.paper);
         });
         tools.setTextSource((pageIndex) => next.doc.text(pageIndex));
+        tools.setScanSource(next.doc);
         const view = viewer.getView();
         viewer.setDocument(next.doc);
         if (keep === 'view') viewer.setView(view);
@@ -3067,7 +3295,7 @@ export function App() {
           (was) => pageAfter(plan, was),
           pageOpsLabel(ops),
         );
-        // Inserted pages have no sheet information yet; the tab now holds the new file.
+        // Inserted pages have no sheet information yet, and links to and from them are new; the tab now holds the new file.
         if (ops.some((op) => op.type === 'insert')) void detectSheetsOffline(openRefOf(intoB ? 'b' : 'a').current);
       } catch (err) {
         setError(msg('Page operation failed: {value}', { value: err instanceof Error ? err.message : String(err) }));
@@ -3077,6 +3305,16 @@ export function App() {
     },
     [ctl, ctlB, detectSheetsOffline, swapDocument],
   );
+
+  /**
+   * The open tab of a document now: a job that waited its turn works on the contents as the jobs
+   * before it left them, not as they were when it was asked for.
+   */
+  const latestOpen = useCallback((cur: OpenFile): OpenFile => {
+    const tab = pdfTabs([...tabsARef.current, ...tabsBRef.current]).find((t) => t.file.id === cur.file.id);
+    if (!tab) throw new Error(msg('{name} was closed before its turn came.', { name: cur.file.name }));
+    return tab;
+  }, []);
 
   /** OCR as a job: each page is rendered, read by Tesseract, and the words added as invisible text. */
   /** OCR of pages of a document (open or not); resolves with how many words were found. */
@@ -3120,14 +3358,17 @@ export function App() {
         return;
       }
       try {
-        const count = await runJob(`OCR · ${cur.file.name}`, (ctx) => ocrDocument(cur, pages, dpi, ctx));
+        const count = await runJob(`OCR · ${cur.file.name}`, (ctx) => ocrDocument(latestOpen(cur), pages, dpi, ctx), { lane: HEAVY });
         setNotice(msg('OCR found {count, plural, one {# word} other {# words}} on {count2, plural, one {# page} other {# pages}}; they can now be searched and selected.', { count, count2: pages.length }));
+        // A scan's sheet number and references are text now: sheets and links are read again.
+        const tab = pdfTabs([...tabsARef.current, ...tabsBRef.current]).find((t) => t.file.id === cur.file.id);
+        if (count && tab) void detectSheetsOffline(tab);
       } catch (err) {
         if (isAbort(err)) setNotice(msg('OCR cancelled; the document was not changed.'));
         else setError(msg('OCR failed: {value}', { value: err instanceof Error ? err.message : String(err) }));
       }
     },
-    [ocrDocument],
+    [ocrDocument, latestOpen, detectSheetsOffline],
   );
 
 
@@ -3385,7 +3626,7 @@ export function App() {
               results.push(await compareFiles({ ...spec, oldId, newId, pairing: { kind: 'list', pairs } }, partOf(ctx, g, groups.length, name)));
             }
             return results;
-          });
+          }, { lane: HEAVY });
           const sheets = done.reduce((n, r) => n + r.pages.length, 0);
           const found = done.reduce((n, r) => n + r.pages.reduce((m, p) => m + p.differences.length, 0), 0);
           const crowded = done.reduce((n, r) => n + r.pages.filter((p) => p.found).length, 0);
@@ -3406,7 +3647,7 @@ export function App() {
         return;
       }
       try {
-        const results = await runJob('Compare Documents', (ctx) => compareFiles(spec, ctx));
+        const results = await runJob('Compare Documents', (ctx) => compareFiles(spec, ctx), { lane: HEAVY });
         setCompareResults(results);
         await sideBySideRef.current(results.oldId, results.newId);
       } catch (err) {
@@ -3489,7 +3730,7 @@ export function App() {
           );
           const base = (name: string) => name.replace(/\.pdf$/i, '');
           return { name: `Overlay - ${base(plan.newFile.name)} over ${base(plan.oldFile.name)}.pdf`, bytes, count: plan.pages.length };
-        });
+        }, { lane: HEAVY });
         await openCreated(made.name, made.bytes.slice().buffer);
         setNotice(msg('Overlaid {count, plural, one {# page} other {# pages}}: dark lines are in both revisions, coloured lines only in the revision drawn in that colour.', { count: made.count }));
       } catch (err) {
@@ -3694,20 +3935,21 @@ export function App() {
 
   /** `processDocument` as a job, so the longer ones show progress and can be cancelled before the file is changed. */
   const runProcess = useCallback(
-    async (cur: OpenFile, spec: Parameters<typeof processDocument>[2], revisionNote?: string): Promise<string | null> => {
+    async (cur: OpenFile, spec: Parameters<typeof processDocument>[2], revisionNote?: string, nested = false): Promise<string | null> => {
       if (studioDocOf(cur.file.id)) throw new Error(msg('A Live Session document is shared with others, so it cannot be changed here.'));
       const rewrites: Partial<Record<typeof spec.kind, string>> = { repair: 'Repair', reduce: msg('Reduce File Size'), colour: 'Colour Processing' };
       const rewriting = rewrites[spec.kind];
       if (rewriting && !(await rewriteSigned(cur.doc, rewriting))) return null;
       const title = { flatten: 'Flatten', unflatten: 'Unflatten', repair: 'Repair', reduce: msg('Reduce File Size'), colour: 'Colour Processing' }[spec.kind];
       try {
-        return await runJob(`${title} · ${cur.file.name}`, (ctx) => processDocument(ctx, cur, spec, revisionNote), { ...PAGES_JOB, cancellable: spec.kind === 'reduce' || spec.kind === 'colour' });
+        // Inside a bulk job it runs at once, on the document it is given; on its own it waits its turn.
+        return await runJob(`${title} · ${cur.file.name}`, (ctx) => processDocument(ctx, nested ? cur : latestOpen(cur), spec, revisionNote), { ...PAGES_JOB, cancellable: spec.kind === 'reduce' || spec.kind === 'colour', ...(nested ? {} : { lane: HEAVY }) });
       } catch (err) {
         if (!isAbort(err)) throw err;
         return msg('{title} cancelled; the document was not changed.', { title });
       }
     },
-    [processDocument],
+    [processDocument, latestOpen],
   );
 
   /** Extract, Split, Replace, Crop and Page Setup (Document menu). */
@@ -3766,15 +4008,17 @@ export function App() {
             const behind = spec.leaveClosed ? closedComments(before, replaced, closedStatuses(closeOutTemplateOf(cur.store))) : [];
 
             const moves = new Map<number, { scale: number; dx: number; dy: number }>();
-            if (spec.alignMarkups)
-              for (let k = 0; k < plan.replace.length; k++) {
-                cancelled();
-                const r = plan.replace[k]!;
-                progress(k, plan.replace.length, msg('Lining up {labelOf}', { labelOf: labelOf(r.incoming) }));
-                // A sheet reissued at another paper size is scaled to it as well.
-                const { transform: t } = await comparePages(cur.doc, opened[r.incoming.source]!.doc, { oldPage: r.target, newPage: r.incoming.page }, { ...DEFAULT_COMPARE, graphics: false, text: false, scaleToFit: true });
-                if (Math.hypot(t[4], t[5]) > 0.5 || Math.abs(t[0] - 1) > 0.001) moves.set(r.target, { scale: t[0], dx: t[4], dy: t[5] });
-              }
+            // A portal's linked pages are lined up either way: its copies must sit on the drawing.
+            const portalPages = new Set(hasPortals(cur.store) ? cur.store.portals().flatMap((p) => p.pages) : []);
+            for (let k = 0; k < plan.replace.length; k++) {
+              if (!spec.alignMarkups && !portalPages.has(plan.replace[k]!.target)) continue;
+              cancelled();
+              const r = plan.replace[k]!;
+              progress(k, plan.replace.length, msg('Lining up {labelOf}', { labelOf: labelOf(r.incoming) }));
+              // A sheet reissued at another paper size is scaled to it as well.
+              const { transform: t } = await comparePages(cur.doc, opened[r.incoming.source]!.doc, { oldPage: r.target, newPage: r.incoming.page }, { ...DEFAULT_COMPARE, graphics: false, text: false, scaleToFit: true });
+              if (Math.hypot(t[4], t[5]) > 0.5 || Math.abs(t[0] - 1) > 0.001) moves.set(r.target, { scale: t[0], dx: t[4], dy: t[5] });
+            }
             cancelled();
             progress(1, 1, 'Replacing sheets');
             let bytes: ArrayBuffer | Uint8Array = await readFile(cur.file.hash);
@@ -3807,7 +4051,8 @@ export function App() {
                 for (const [id, raisedRev] of raised) cur.store.update(id, { raisedRev });
                 cur.store.remove(behind.map((m) => m.id));
               });
-              cur.store.transformPages(moves);
+              if (spec.alignMarkups) cur.store.transformPages(moves);
+              else if (hasPortals(cur.store)) cur.store.realignPortalPages(moves);
               // The replaced sheets are the new revision now.
               cur.store.setDetectedSheets(plan.replace.flatMap((r) => (opened[r.incoming.source]!.sheets[r.incoming.page] ? [[r.target, opened[r.incoming.source]!.sheets[r.incoming.page]!] as [number, SheetInfo]] : [])));
               cur.store.setDetectedSheets(plan.add.flatMap((p, k) => (opened[p.source]!.sheets[p.page] ? [[first + k, opened[p.source]!.sheets[p.page]!] as [number, SheetInfo]] : [])));
@@ -3827,6 +4072,8 @@ export function App() {
         ].filter(Boolean);
         setNotice(plan.replace.length || plan.add.length ? msg('Slip Sheet {parts}. The set as it was is kept under Document › Revisions.', { parts: parts.join('; ') }) : msg('Slip Sheet found no matching sheets{value}.', { value: parts.length ? `: ${parts.join('; ')}` : '' }));
         void refreshLibrary();
+        // The new sheets' references (and those pointing at them) are found again.
+        if (plan.replace.length || plan.add.length) void redetectLinks(openRefOf(intoB ? 'b' : 'a').current);
       } catch (err) {
         if (isAbort(err)) setNotice(msg('Slip Sheet cancelled; the document was not changed.'));
         else setError(msg('Slip Sheet failed: {value}', { value: err instanceof Error ? err.message : String(err) }));
@@ -3834,7 +4081,7 @@ export function App() {
         job.end();
       }
     },
-    [ctl, swapDocument, refreshLibrary, registerTemplates, closeOutTemplate],
+    [ctl, swapDocument, refreshLibrary, registerTemplates, closeOutTemplate, redetectLinks],
   );
 
   /** Revisions: a kept version made the document's contents again (the current one is kept too). */
@@ -4104,404 +4351,463 @@ export function App() {
    * The Batch menu: a document command run over library files one at a time (open ones in their
    * tabs, the rest headless), reporting each file's result. Auto-Link Sheets works on the files together.
    */
-  const runBatch = useCallback(
-    async (spec: BatchSpec, onResult: (r: BatchResult) => void) => {
-      const label = batchLabel(spec.command.kind);
+  const bulkWork = useCallback(
+    async (spec: BatchSpec, onResult: (r: BatchResult) => void, ctx: JobContext) => {
       // Revision notes are kept in English: they are stored with the file, and stepLabel reads them back.
       const note = spec.keepRevisions ? `Before Bulk ${BATCH_ENGLISH[spec.command.kind]}` : undefined;
       const nameOf = (id: string) => library.find((f) => f.id === id)?.name ?? id;
       const fail = (fileId: string, err: unknown) => onResult({ fileId, name: nameOf(fileId), ok: false, message: err instanceof Error ? err.message : String(err) });
-      try {
-        await runJob(msg('Bulk {operation}', { operation: label }), async (ctx) => {
-          const { signal, progress } = ctx;
-          const cancelled = () => {
-            if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-          };
-          const command = spec.command;
-          if (command.kind === 'link') {
-            const { detectSheets } = await import('@nb/sheets');
-            const { crossFileLinks } = await import('./documents/batchLink');
-            const held: Awaited<ReturnType<typeof acquireDocument>>[] = [];
-            try {
-              const files = [];
-              for (let k = 0; k < spec.fileIds.length; k++) {
-                cancelled();
-                const id = spec.fileIds[k]!;
-                progress(k, spec.fileIds.length, `Reading ${nameOf(id)}`);
-                try {
-                  const h = await acquireDocument(id);
-                  held.push(h);
-                  const { doc, store, file } = h.open;
-                  const pages: PageText[] = [];
-                  for (let i = 0; i < doc.pages.length; i++) pages.push({ ...doc.pages[i]!, words: await doc.text(i) });
-                  let sheets = store.allSheets();
-                  if (!Object.keys(sheets).length && !store.readOnly) {
-                    store.setDetectedSheets(detectSheets(pages).map((info, i) => [i, info] as [number, SheetInfo]));
-                    sheets = store.allSheets();
-                  }
-                  files.push({ fileId: file.id, name: file.name, pages, numbers: pages.map((_, i) => sheets[i]?.number ?? null), store });
-                } catch (err) {
-                  fail(id, err);
-                }
-              }
-              progress(spec.fileIds.length, spec.fileIds.length, 'Finding references');
-              const links = crossFileLinks(files);
-              const now = Date.now();
-              for (const f of files) {
-                const mine = links.filter((l) => l.fileId === f.fileId);
-                if (f.store.readOnly) {
-                  onResult({ fileId: f.fileId, name: f.name, ok: false, message: 'Read-only here (a shared document someone else controls).' });
-                  continue;
-                }
-                // Links from an earlier run are replaced (older documents label them 'Batch Link').
-                f.store.remove(f.store.all().filter((m) => m.type === 'hyperlink' && (m.subject === 'Auto-Link Sheets' || m.subject === 'Batch Link')).map((m) => m.id));
-                for (const l of mine)
-                  f.store.add({
-                    id: crypto.randomUUID(),
-                    type: 'hyperlink',
-                    pageIndex: l.pageIndex,
-                    points: [
-                      [l.rect.x, l.rect.y],
-                      [l.rect.x + l.rect.w, l.rect.y + l.rect.h],
-                    ],
-                    style: { ...DEFAULT_STYLES.hyperlink },
-                    link: { kind: 'file', fileId: l.target.fileId, name: l.target.name, pageIndex: l.target.pageIndex, rect: l.target.rect, ...(l.target.label ? { label: l.target.label } : {}) },
-                    subject: 'Auto-Link Sheets',
-                    comment: l.label,
-                    status: 'none',
-                    author: authorRef.current,
-                    createdAt: now,
-                    modifiedAt: now,
-                  });
-                const targets = [...new Set(mine.map((l) => l.target.name))];
-                onResult({ fileId: f.fileId, name: f.name, ok: true, message: mine.length ? `${mine.length} link${mine.length === 1 ? '' : 's'} to ${targets.join(', ')}` : msg('No references to the other files') });
-              }
-            } finally {
-              for (const h of held) h.release();
-            }
-            return;
-          }
-
-          const csv: string[] = [];
-          const printed: Uint8Array[] = [];
-          // Markup Summary as XML or PDF: rows gathered across the files.
-          const xml: string[] = [];
-          const summaryRows: { cells: string[]; color?: string }[] = [];
-          let summaryCols: { key: string; label: string; width: number; align?: 'right' }[] = [];
-          // Split: every part of every file, zipped together at the end.
-          const splitParts: { name: string; data: Uint8Array }[] = [];
-          // Headers & Footers: Bates numbers carry on across the files.
-          let batesDone = 0;
-          // Sign & Seal: the ID is unlocked (and its password checked) before any file changes.
-          // An ID on a card is checked by the card at the first signature (its PIN is sent with each).
-          let signer: { id: import('./documents/digitalIds').UnlockedId | import('./documents/pdfSign').Signer; image?: Uint8Array } | null = null;
-          if (command.kind === 'sign') {
-            const record = digitalIds.list().find((r) => r.id === command.sign.idId);
-            if (!record) throw new Error(msg('That Digital ID is no longer on this device'));
-            const id = (await import('./documents/signers')).signerFor(record, command.sign.password);
-            if (!record.token) rememberPassword(record.id, command.sign.password);
-            const picture = command.sign.imageId ? signatures.get().find((x) => x.id === command.sign.imageId) : undefined;
-            signer = { id, ...(picture ? { image: new Uint8Array(await (await fetch(picture.image)).arrayBuffer()) } : {}) };
-          }
-          const stampDef = command.kind === 'stamp' ? stampLibrary(profiles.active().state).find((x) => x.id === command.stampId) : null;
-          if (command.kind === 'stamp' && !stampDef) throw new Error(msg('That stamp is no longer in the library'));
+      const { signal, progress } = ctx;
+      const cancelled = () => {
+        if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
+      };
+      const command = spec.command;
+      if (command.kind === 'link') {
+        const { detectSheets } = await import('@nb/sheets');
+        const { crossFileLinks } = await import('./documents/batchLink');
+        const held: Awaited<ReturnType<typeof acquireDocument>>[] = [];
+        try {
+          const files = [];
           for (let k = 0; k < spec.fileIds.length; k++) {
             cancelled();
             const id = spec.fileIds[k]!;
-            progress(k, spec.fileIds.length, nameOf(id));
-            let h: Awaited<ReturnType<typeof acquireDocument>>;
+            progress(k, spec.fileIds.length, `Reading ${nameOf(id)}`);
             try {
-              h = await acquireDocument(id);
+              const h = await acquireDocument(id);
+              held.push(h);
+              const { doc, store, file } = h.open;
+              const pages: PageText[] = [];
+              for (let i = 0; i < doc.pages.length; i++) pages.push({ ...doc.pages[i]!, words: await doc.text(i) });
+              let sheets = store.allSheets();
+              if (!Object.keys(sheets).length && !store.readOnly) {
+                store.setDetectedSheets(detectSheets(pages).map((info, i) => [i, info] as [number, SheetInfo]));
+                sheets = store.allSheets();
+              }
+              files.push({ fileId: file.id, name: file.name, pages, numbers: pages.map((_, i) => sheets[i]?.number ?? null), store });
             } catch (err) {
               fail(id, err);
+            }
+          }
+          progress(spec.fileIds.length, spec.fileIds.length, 'Finding references');
+          const links = crossFileLinks(files);
+          const now = Date.now();
+          for (const f of files) {
+            const mine = links.filter((l) => l.fileId === f.fileId);
+            if (f.store.readOnly) {
+              onResult({ fileId: f.fileId, name: f.name, ok: false, message: 'Read-only here (a shared document someone else controls).' });
               continue;
             }
-            const cur = h.open;
-            try {
-              if (command.kind !== 'summary' && command.kind !== 'print' && command.kind !== 'split' && studioDocOf(cur.file.id)) throw new Error(msg('A Live Session document is shared with others, so it cannot be changed here.'));
-              const allPages = cur.doc.pages.map((_, i) => i);
-              let message: string;
-              switch (command.kind) {
-                case 'summary': {
-                  const set = cur.store.columnSet();
-                  const scales = cur.store.allScales();
-                  const viewports = cur.store.allViewports();
-                  const all = cur.store.all();
-                  const ctxCells: CellContext = {
-                    scaleOf: (m) => scaleOfMarkup(m, scales[m.pageIndex] ?? DEFAULT_SCALE, viewports),
-                    sheets: cur.store.allSheets(),
-                    spaces: all.filter((m) => m.type === 'space'),
-                    statuses: set.statuses,
-                    columns: [],
-                  };
-                  const cols = listColumns([]);
-                  const rows = withThreads(buildRows(all, ctxCells, {}, null), ctxCells);
-                  const text = (r: (typeof rows)[number], key: string) => {
-                    if (key === '__id') return r.reply?.id ?? r.markup.id;
-                    if (key === '__parent') return r.reply?.parentId ?? '';
-                    const v = r.cells[key];
-                    let t = v?.error ? `#${v.error}` : (v?.text ?? '');
-                    if (key === 'subject' && r.reply) t = `${'> '.repeat(r.reply.depth)}${t}`;
-                    return t;
-                  };
-                  if (command.format === 'csv') {
-                    const lines = rowsToCsv(rows, cols, true).split('\r\n');
-                    const cell = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-                    if (!csv.length) csv.push(`File,${lines[0]}`);
-                    for (const line of lines.slice(1)) csv.push(`${cell(cur.file.name)},${line}`);
-                  } else if (command.format === 'xml') {
-                    const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-                    xml.push(`  <File name="${esc(cur.file.name)}" pages="${cur.doc.pages.length}">`);
-                    for (const r of rows) {
-                      const parent = r.reply?.parentId ?? '';
-                      xml.push(`    <Markup id="${esc(r.reply?.id ?? r.markup.id)}"${parent ? ` parent="${esc(parent)}"` : ''} type="${esc(r.reply ? 'reply' : r.markup.type)}" page="${r.markup.pageIndex + 1}">`);
-                      for (const c of cols) {
-                        const v = text(r, c.key);
-                        if (v) xml.push(`      <Column name="${esc(c.label)}">${esc(v)}</Column>`);
-                      }
-                      xml.push('    </Markup>');
-                    }
-                    xml.push('  </File>');
-                  } else {
-                    const rel = [
-                      { key: '__id', label: 'ID', width: 140 },
-                      { key: '__parent', label: msg('Parent'), width: 140 },
-                    ];
-                    summaryCols = [...rel, ...cols.map((c) => ({ key: c.key, label: c.label, width: c.defaultWidth, ...(c.align ? { align: c.align } : {}) }))];
-                    for (const r of rows) summaryRows.push({ cells: [cur.file.name, ...summaryCols.map((c) => text(r, c.key))], color: r.reply ? undefined : r.markup.style.stroke });
+            // Links from an earlier run are replaced (older documents label them 'Batch Link').
+            f.store.remove(f.store.all().filter((m) => m.type === 'hyperlink' && (m.subject === 'Auto-Link Sheets' || m.subject === 'Batch Link')).map((m) => m.id));
+            for (const l of mine)
+              f.store.add({
+                id: crypto.randomUUID(),
+                type: 'hyperlink',
+                pageIndex: l.pageIndex,
+                points: [
+                  [l.rect.x, l.rect.y],
+                  [l.rect.x + l.rect.w, l.rect.y + l.rect.h],
+                ],
+                style: { ...DEFAULT_STYLES.hyperlink },
+                link: { kind: 'file', fileId: l.target.fileId, name: l.target.name, pageIndex: l.target.pageIndex, rect: l.target.rect, ...(l.target.label ? { label: l.target.label } : {}) },
+                subject: 'Auto-Link Sheets',
+                comment: l.label,
+                status: 'none',
+                author: authorRef.current,
+                createdAt: now,
+                modifiedAt: now,
+              });
+            const targets = [...new Set(mine.map((l) => l.target.name))];
+            onResult({ fileId: f.fileId, name: f.name, ok: true, message: mine.length ? `${mine.length} link${mine.length === 1 ? '' : 's'} to ${targets.join(', ')}` : msg('No references to the other files') });
+          }
+        } finally {
+          for (const h of held) h.release();
+        }
+        // References within each open file are found again too, with the sheet numbers it has now.
+        for (const tab of pdfTabs([...tabsARef.current, ...tabsBRef.current]).filter((t, i, all) => spec.fileIds.includes(t.file.id) && all.findIndex((x) => x.file.id === t.file.id) === i)) void redetectLinks(tab);
+        return;
+      }
+
+      const csv: string[] = [];
+      const printed: Uint8Array[] = [];
+      // Markup Summary as XML or PDF: rows gathered across the files.
+      const xml: string[] = [];
+      const summaryRows: { cells: string[]; color?: string }[] = [];
+      let summaryCols: { key: string; label: string; width: number; align?: 'right' }[] = [];
+      // Split: every part of every file, zipped together at the end.
+      const splitParts: { name: string; data: Uint8Array }[] = [];
+      // Download Copies: each file with its markups, zipped together when there are several.
+      const copies: { name: string; data: Uint8Array }[] = [];
+      // Headers & Footers: Bates numbers carry on across the files.
+      let batesDone = 0;
+      // Sign & Seal: the ID is unlocked (and its password checked) before any file changes.
+      // An ID on a card is checked by the card at the first signature (its PIN is sent with each).
+      let signer: { id: import('./documents/digitalIds').UnlockedId | import('./documents/pdfSign').Signer; image?: Uint8Array } | null = null;
+      if (command.kind === 'sign') {
+        const record = digitalIds.list().find((r) => r.id === command.sign.idId);
+        if (!record) throw new Error(msg('That Digital ID is no longer on this device'));
+        const id = (await import('./documents/signers')).signerFor(record, command.sign.password);
+        if (!record.token) rememberPassword(record.id, command.sign.password);
+        const picture = command.sign.imageId ? signatures.get().find((x) => x.id === command.sign.imageId) : undefined;
+        signer = { id, ...(picture ? { image: new Uint8Array(await (await fetch(picture.image)).arrayBuffer()) } : {}) };
+      }
+      const stampDef = command.kind === 'stamp' ? stampLibrary(profiles.active().state).find((x) => x.id === command.stampId) : null;
+      if (command.kind === 'stamp' && !stampDef) throw new Error(msg('That stamp is no longer in the library'));
+      // Run Script: a script that cannot be read changes no file.
+      const script = command.kind === 'script' ? await import('./scripts/script').then(({ parseScript, runScript }) => ({ ...parseScript(command.source), runScript })) : null;
+      if (script?.errors.length) throw new Error(msg('Line {line}: {message}', { line: script.errors[0]!.line, message: script.errors[0]!.message }));
+      for (let k = 0; k < spec.fileIds.length; k++) {
+        cancelled();
+        const id = spec.fileIds[k]!;
+        progress(k, spec.fileIds.length, nameOf(id));
+        let h: Awaited<ReturnType<typeof acquireDocument>>;
+        try {
+          h = await acquireDocument(id);
+        } catch (err) {
+          fail(id, err);
+          continue;
+        }
+        const cur = h.open;
+        try {
+          if (command.kind !== 'summary' && command.kind !== 'print' && command.kind !== 'split' && command.kind !== 'download' && studioDocOf(cur.file.id)) throw new Error(msg('A Live Session document is shared with others, so it cannot be changed here.'));
+          const allPages = cur.doc.pages.map((_, i) => i);
+          let message: string;
+          switch (command.kind) {
+            case 'summary': {
+              const set = cur.store.columnSet();
+              const scales = cur.store.allScales();
+              const viewports = cur.store.allViewports();
+              const all = cur.store.all();
+              const ctxCells: CellContext = {
+                scaleOf: (m) => scaleOfMarkup(m, scales[m.pageIndex] ?? DEFAULT_SCALE, viewports),
+                sheets: cur.store.allSheets(),
+                spaces: all.filter((m) => m.type === 'space'),
+                statuses: set.statuses,
+                columns: [],
+              };
+              const cols = listColumns([]);
+              const rows = withThreads(buildRows(all, ctxCells, {}, null), ctxCells);
+              const text = (r: (typeof rows)[number], key: string) => {
+                if (key === '__id') return r.reply?.id ?? r.markup.id;
+                if (key === '__parent') return r.reply?.parentId ?? '';
+                const v = r.cells[key];
+                let t = v?.error ? `#${v.error}` : (v?.text ?? '');
+                if (key === 'subject' && r.reply) t = `${'> '.repeat(r.reply.depth)}${t}`;
+                return t;
+              };
+              if (command.format === 'csv') {
+                const lines = rowsToCsv(rows, cols, true).split('\r\n');
+                const cell = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+                if (!csv.length) csv.push(`File,${lines[0]}`);
+                for (const line of lines.slice(1)) csv.push(`${cell(cur.file.name)},${line}`);
+              } else if (command.format === 'xml') {
+                const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+                xml.push(`  <File name="${esc(cur.file.name)}" pages="${cur.doc.pages.length}">`);
+                for (const r of rows) {
+                  const parent = r.reply?.parentId ?? '';
+                  xml.push(`    <Markup id="${esc(r.reply?.id ?? r.markup.id)}"${parent ? ` parent="${esc(parent)}"` : ''} type="${esc(r.reply ? 'reply' : r.markup.type)}" page="${r.markup.pageIndex + 1}">`);
+                  for (const c of cols) {
+                    const v = text(r, c.key);
+                    if (v) xml.push(`      <Column name="${esc(c.label)}">${esc(v)}</Column>`);
                   }
-                  message = `${all.length} markup${all.length === 1 ? '' : 's'}`;
-                  break;
+                  xml.push('    </Markup>');
                 }
-                case 'print': {
-                  const { printablePdf } = await import('./documents/printPdf');
-                  const source = command.content === 'document' ? await readFile(cur.file.hash) : await annotatedBytes(cur);
-                  printed.push(await printablePdf(source, command.content, cur.doc.pages.map((_, i) => i), { thinLines: settings.get().thinLines }));
-                  message = `${cur.doc.pages.length} page${cur.doc.pages.length === 1 ? '' : 's'}`;
-                  break;
-                }
-                case 'ocr': {
-                  const texts = await Promise.all(cur.doc.pages.map((_, i) => cur.doc.text(i)));
-                  const pages = texts.flatMap((w, i) => (w.length ? [] : [i]));
-                  if (!pages.length) {
-                    message = msg('Every page already has text');
-                    break;
-                  }
-                  const count = await ocrDocument(cur, pages, command.dpi, { signal, progress: (d, t, st) => progress(k, spec.fileIds.length, `${nameOf(id)}: ${st ?? `${d}/${t}`}`) }, note);
-                  message = `${count} word${count === 1 ? '' : 's'} on ${pages.length} page${pages.length === 1 ? '' : 's'}`;
-                  break;
-                }
-                case 'stamp': {
-                  if (cur.store.readOnly) throw new Error('Read-only here (a shared document someone else controls).');
-                  const def = stampDef!;
-                  const pages = command.pages === 'all' ? allPages : [command.pages === 'first' ? 0 : allPages.length - 1];
-                  const now = Date.now();
-                  const margin = 36;
-                  for (const pageIndex of pages) {
-                    const size = cur.doc.pages[pageIndex]!;
-                    const content = resolveStamp(def, { user: authorRef.current, now: new Date(now), ...stampValuesFor(cur, pageIndex) });
-                    const w = Math.min(command.width, size.width - margin * 2);
-                    const h = w / stampAspect(content);
-                    const x = command.position === 'center' ? (size.width - w) / 2 : command.position.endsWith('Left') ? margin : size.width - margin - w;
-                    const y = command.position === 'center' ? (size.height - h) / 2 : command.position.startsWith('top') ? margin : size.height - margin - h;
-                    cur.store.add({
-                      id: crypto.randomUUID(),
-                      type: 'stamp',
-                      pageIndex,
-                      points: [
-                        [x, y],
-                        [x + w, y + h],
-                      ],
-                      style: { ...DEFAULT_STYLES.stamp, stroke: stampColor(def), width: 2 },
-                      stamp: content,
-                      subject: def.name,
-                      status: 'none',
-                      author: authorRef.current,
-                      createdAt: now,
-                      modifiedAt: now,
-                    });
-                  }
-                  message = `${def.name} on ${pages.length} page${pages.length === 1 ? '' : 's'}`;
-                  break;
-                }
-                case 'headerFooter': {
-                  const { addHeaderFooter } = await import('./documents/headerFooter');
-                  const date = new Date().toLocaleDateString();
-                  const spec = { ...command.spec, bates: { ...command.spec.bates, start: command.spec.bates.start + batesDone } };
-                  const bytes = await addHeaderFooter(await readFile(cur.file.hash), allPages, spec, (i) => ({ label: cur.store.allSheets()[i]?.number || String(i + 1), file: cur.file.name, date }));
-                  await commitDocument(cur, bytes.slice().buffer, undefined, note);
-                  batesDone += allPages.length;
-                  message = `${allPages.length} page${allPages.length === 1 ? '' : 's'}`;
-                  break;
-                }
-                case 'crop': {
-                  const tools = await import('./documents/pageTools');
-                  const crops = new Map<number, { x: number; y: number; w: number; h: number }>();
-                  for (const i of allPages) {
-                    const r = tools.marginRect(cur.doc.pages[i]!, command.margins);
-                    if (r) crops.set(i, r);
-                  }
-                  if (!crops.size) throw new Error(msg('Nothing would be left of the pages: use smaller margins.'));
-                  const { bytes, transforms } = await tools.cropPages(await readFile(cur.file.hash), crops);
-                  await commitDocument(cur, bytes.slice().buffer, () => cur.store.transformPages(transforms), note);
-                  message = `${crops.size} page${crops.size === 1 ? '' : 's'} cropped`;
-                  break;
-                }
-                case 'pageSetup': {
-                  const tools = await import('./documents/pageTools');
-                  // Landscape pages get the paper turned.
-                  const { width, height } = command.size;
-                  const wide = allPages.filter((i) => cur.doc.pages[i]!.width > cur.doc.pages[i]!.height);
-                  const tall = allPages.filter((i) => !wide.includes(i));
-                  let bytes: Uint8Array = new Uint8Array(await readFile(cur.file.hash));
-                  const transforms = new Map<number, { scale: number; dx: number; dy: number }>();
-                  for (const [pages, size] of [
-                    [tall, { width: Math.min(width, height), height: Math.max(width, height) }],
-                    [wide, { width: Math.max(width, height), height: Math.min(width, height) }],
-                  ] as const) {
-                    if (!pages.length) continue;
-                    const out = await tools.resizePages(bytes, pages, size, command.fit);
-                    bytes = out.bytes;
-                    for (const [k, v] of out.transforms) transforms.set(k, v);
-                  }
-                  await commitDocument(cur, bytes.slice().buffer, () => cur.store.transformPages(transforms), note);
-                  message = `${allPages.length} page${allPages.length === 1 ? '' : 's'} resized`;
-                  break;
-                }
-                case 'split': {
-                  const tools = await import('./documents/pageTools');
-                  const base = cur.file.name.replace(/\.pdf$/i, '');
-                  const folder = base.replace(/[\\/:*?"<>|]+/g, '-').trim();
-                  const parts = await tools.splitDocument(await annotatedBytes(cur), base, cur.store.bookmarks(), command);
-                  for (const p of parts) splitParts.push({ name: `${folder}/${p.name}`, data: p.data });
-                  message = `${parts.length} part${parts.length === 1 ? '' : 's'}`;
-                  break;
-                }
-                case 'sign': {
-                  const { signPdf } = await import('./documents/pdfSign');
-                  const c = command.sign;
-                  const pageIndex = c.page === 'first' ? 0 : allPages.length - 1;
-                  const size = cur.doc.pages[pageIndex]!;
-                  const w = Math.min(216, size.width - 72);
-                  const h = 72;
-                  const area =
-                    c.placement === 'invisible'
-                      ? undefined
-                      : { pageIndex, rect: { x: c.placement.endsWith('Left') ? 36 : size.width - 36 - w, y: c.placement.startsWith('top') ? 36 : size.height - 36 - h, w, h } };
-                  const original = new Uint8Array(await readFile(cur.file.hash));
-                  // Signed anyway (the batch was asked for), but said: scripts can change what a signed file shows.
-                  const active = await (await import('./documents/activeContent')).activeContentWarning(original);
-                  const signed = await signPdf(original, signer!.id, {
-                    ...(area ? { area } : {}),
-                    ...(c.reason ? { reason: c.reason } : {}),
-                    ...(c.location ? { location: c.location } : {}),
-                    ...(c.certify ? { certify: c.certify } : {}),
-                    ...(signer!.image ? { image: signer!.image } : {}),
-                    digest: settings.get().signatureAlgorithm,
-                    format: settings.get().signatureFormat,
-                    ...(c.timestampUrl ? { timestamp: async (value: Uint8Array) => (await import('./documents/pki')).fetchTimestamp(c.timestampUrl!, value, pkiFetch) } : {}),
-                  });
-                  const { bytes, note: ltvNote } = c.ltv ? await withLtv(signed) : { bytes: signed, note: null };
-                  await commitDocument(cur, bytes.slice().buffer, undefined, note);
-                  message = `Signed${c.certify ? ' and certified' : ''}${c.timestampUrl ? ', time stamped' : ''}${c.ltv && bytes !== signed ? ', LTV' : ''}${ltvNote ? `. ${ltvNote}` : ''}${active ? '. Warning: it has active content (JavaScript or Launch actions)' : ''}`;
-                  break;
-                }
-                case 'pageLabels': {
-                  // AutoMark: sheet numbers from the title blocks, then written as /PageLabels.
-                  let sheets = cur.store.allSheets();
-                  if (!Object.keys(sheets).length && !cur.store.readOnly) {
-                    const { detectSheets } = await import('@nb/sheets');
-                    const texts: PageText[] = [];
-                    for (let i = 0; i < cur.doc.pages.length; i++) texts.push({ ...cur.doc.pages[i]!, words: await cur.doc.text(i) });
-                    cur.store.setDetectedSheets(detectSheets(texts).map((info, i) => [i, info] as [number, SheetInfo]));
-                    sheets = cur.store.allSheets();
-                  }
-                  const labels = allPages.map((i) => sheets[i]?.number || null);
-                  const n = labels.filter(Boolean).length;
-                  if (!n) {
-                    message = msg('No sheet numbers found');
-                    break;
-                  }
-                  const [{ PDFDocument }, { writePageLabels }] = await Promise.all([import('pdf-lib'), import('@nb/markup/export')]);
-                  const pdf = await PDFDocument.load(await readFile(cur.file.hash), { updateMetadata: false });
-                  writePageLabels(pdf, labels);
-                  await commitDocument(cur, (await pdf.save()).slice().buffer, undefined, note);
-                  drawingSets.setIndex(cur.file.id, { pageCount: cur.doc.pages.length, sheets: cur.doc.pages.map((_, i) => (indexEntry(sheets[i]))) });
-                  message = `${n} of ${allPages.length} page${allPages.length === 1 ? '' : 's'} labelled (${labels.filter(Boolean).slice(0, 3).join(', ')}${n > 3 ? '…' : ''})`;
-                  break;
-                }
-                case 'removeHeaderFooter': {
-                  const { hasHeaderFooter, removeHeaderFooter } = await import('./documents/headerFooter');
-                  const bytes = await readFile(cur.file.hash);
-                  if (!(await hasHeaderFooter(bytes))) {
-                    message = msg('No headers or footers added here');
-                    break;
-                  }
-                  await commitDocument(cur, (await removeHeaderFooter(bytes)).slice().buffer, undefined, note);
-                  message = msg('Headers and footers removed');
-                  break;
-                }
-                case 'colour':
-                  message = (await runProcess(cur, { kind: 'colour', mode: command.mode, pages: cur.doc.pages.map((_, i) => i) }, note)) ?? 'Done';
-                  break;
-                case 'flatten':
-                  if (!cur.store.all().some((m) => m.type !== 'hyperlink')) {
-                    message = msg('No markups to flatten');
-                    break;
-                  }
-                  message = (await runProcess(cur, command, note)) ?? 'Done';
-                  break;
-                default:
-                  message = (await runProcess(cur, command, note)) ?? 'Done';
+                xml.push('  </File>');
+              } else {
+                const rel = [
+                  { key: '__id', label: 'ID', width: 140 },
+                  { key: '__parent', label: msg('Parent'), width: 140 },
+                ];
+                summaryCols = [...rel, ...cols.map((c) => ({ key: c.key, label: c.label, width: c.defaultWidth, ...(c.align ? { align: c.align } : {}) }))];
+                for (const r of rows) summaryRows.push({ cells: [cur.file.name, ...summaryCols.map((c) => text(r, c.key))], color: r.reply ? undefined : r.markup.style.stroke });
               }
-              onResult({ fileId: id, name: cur.file.name, ok: true, message });
-            } catch (err) {
-              if (isAbort(err)) throw err;
-              fail(id, err);
-            } finally {
-              h.release();
+              message = `${all.length} markup${all.length === 1 ? '' : 's'}`;
+              break;
             }
-          }
-          if (csv.length) download('Markup summary.csv', new Blob(['\uFEFF' + csv.join('\r\n')], { type: 'text/csv' }));
-          if (xml.length) download('Markup summary.xml', new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n<MarkupSummary created="${new Date().toISOString()}" author="${authorRef.current.replace(/[<>&"]/g, '')}">\n${xml.join('\n')}\n</MarkupSummary>\n`], { type: 'application/xml' }));
-          if (command.kind === 'summary' && command.format === 'pdf' && summaryCols.length) {
-            const { summaryPdf } = await import('@nb/markup/summary');
-            // Only columns some markup has a value in (File always).
-            const used = summaryCols.map((_, i) => summaryRows.some((r) => r.cells[i + 1]?.trim()));
-            summaryCols = summaryCols.filter((_, i) => used[i]);
-            for (const r of summaryRows) r.cells = [r.cells[0]!, ...r.cells.slice(1).filter((_, i) => used[i])];
-            const out = await summaryPdf({
-              title: msg('Markup Summary'),
-              subtitle: `${spec.fileIds.length} file${spec.fileIds.length === 1 ? '' : 's'} · ${summaryRows.length} row${summaryRows.length === 1 ? '' : 's'} · ${new Date().toLocaleString()} by ${authorRef.current}`,
-              columns: [{ label: msg('File'), width: 160 }, ...summaryCols.map(({ key: _, ...c }) => c)],
-              rows: summaryRows,
-            });
-            download('Markup summary.pdf', new Blob([out as BlobPart], { type: 'application/pdf' }));
-          }
-          if (splitParts.length) {
-            const { zipFiles } = await import('./documents/zip');
-            download('Split files.zip', new Blob([zipFiles(splitParts) as BlobPart], { type: 'application/zip' }));
-          }
-          if (printed.length) {
-            // One document, so one print dialog prints them all.
-            const [{ PDFDocument }, { printPdfBytes }] = await Promise.all([import('pdf-lib'), import('./documents/printPdf')]);
-            const all = await PDFDocument.create();
-            for (const bytes of printed) {
-              const part = await PDFDocument.load(bytes, { ignoreEncryption: true });
-              const copies = await all.copyPages(part, part.getPageIndices());
-              for (const page of copies) all.addPage(page);
-              copyLayers(part, all, part.getPages().map((page, i) => [page, copies[i]!]));
+            case 'print': {
+              const { printablePdf } = await import('./documents/printPdf');
+              const source = command.content === 'document' ? await readFile(cur.file.hash) : await annotatedBytes(cur);
+              printed.push(await printablePdf(source, command.content, cur.doc.pages.map((_, i) => i), { thinLines: settings.get().thinLines }));
+              message = `${cur.doc.pages.length} page${cur.doc.pages.length === 1 ? '' : 's'}`;
+              break;
             }
-            printPdfBytes(await all.save());
+            case 'ocr': {
+              const texts = await Promise.all(cur.doc.pages.map((_, i) => cur.doc.text(i)));
+              const pages = texts.flatMap((w, i) => (w.length ? [] : [i]));
+              if (!pages.length) {
+                message = msg('Every page already has text');
+                break;
+              }
+              const count = await ocrDocument(cur, pages, command.dpi, { signal, progress: (d, t, st) => progress(k, spec.fileIds.length, `${nameOf(id)}: ${st ?? `${d}/${t}`}`) }, note);
+              message = `${count} word${count === 1 ? '' : 's'} on ${pages.length} page${pages.length === 1 ? '' : 's'}`;
+              break;
+            }
+            case 'stamp': {
+              if (cur.store.readOnly) throw new Error('Read-only here (a shared document someone else controls).');
+              const def = stampDef!;
+              const pages = command.pages === 'all' ? allPages : [command.pages === 'first' ? 0 : allPages.length - 1];
+              const now = Date.now();
+              const margin = 36;
+              for (const pageIndex of pages) {
+                const size = cur.doc.pages[pageIndex]!;
+                const content = resolveStamp(def, { user: authorRef.current, now: new Date(now), ...stampValuesFor(cur, pageIndex) });
+                const w = Math.min(command.width, size.width - margin * 2);
+                const h = w / stampAspect(content);
+                const x = command.position === 'center' ? (size.width - w) / 2 : command.position.endsWith('Left') ? margin : size.width - margin - w;
+                const y = command.position === 'center' ? (size.height - h) / 2 : command.position.startsWith('top') ? margin : size.height - margin - h;
+                cur.store.add({
+                  id: crypto.randomUUID(),
+                  type: 'stamp',
+                  pageIndex,
+                  points: [
+                    [x, y],
+                    [x + w, y + h],
+                  ],
+                  style: { ...DEFAULT_STYLES.stamp, stroke: stampColor(def), width: 2 },
+                  stamp: content,
+                  subject: def.name,
+                  status: 'none',
+                  author: authorRef.current,
+                  createdAt: now,
+                  modifiedAt: now,
+                });
+              }
+              message = `${def.name} on ${pages.length} page${pages.length === 1 ? '' : 's'}`;
+              break;
+            }
+            case 'headerFooter': {
+              const { addHeaderFooter } = await import('./documents/headerFooter');
+              const date = new Date().toLocaleDateString();
+              const spec = { ...command.spec, bates: { ...command.spec.bates, start: command.spec.bates.start + batesDone } };
+              const bytes = await addHeaderFooter(await readFile(cur.file.hash), allPages, spec, (i) => ({ label: cur.store.allSheets()[i]?.number || String(i + 1), file: cur.file.name, date }));
+              await commitDocument(cur, bytes.slice().buffer, undefined, note);
+              batesDone += allPages.length;
+              message = `${allPages.length} page${allPages.length === 1 ? '' : 's'}`;
+              break;
+            }
+            case 'crop': {
+              const tools = await import('./documents/pageTools');
+              const crops = new Map<number, { x: number; y: number; w: number; h: number }>();
+              for (const i of allPages) {
+                const r = tools.marginRect(cur.doc.pages[i]!, command.margins);
+                if (r) crops.set(i, r);
+              }
+              if (!crops.size) throw new Error(msg('Nothing would be left of the pages: use smaller margins.'));
+              const { bytes, transforms } = await tools.cropPages(await readFile(cur.file.hash), crops);
+              await commitDocument(cur, bytes.slice().buffer, () => cur.store.transformPages(transforms), note);
+              message = `${crops.size} page${crops.size === 1 ? '' : 's'} cropped`;
+              break;
+            }
+            case 'pageSetup': {
+              const tools = await import('./documents/pageTools');
+              // Landscape pages get the paper turned.
+              const { width, height } = command.size;
+              const wide = allPages.filter((i) => cur.doc.pages[i]!.width > cur.doc.pages[i]!.height);
+              const tall = allPages.filter((i) => !wide.includes(i));
+              let bytes: Uint8Array = new Uint8Array(await readFile(cur.file.hash));
+              const transforms = new Map<number, { scale: number; dx: number; dy: number }>();
+              for (const [pages, size] of [
+                [tall, { width: Math.min(width, height), height: Math.max(width, height) }],
+                [wide, { width: Math.max(width, height), height: Math.min(width, height) }],
+              ] as const) {
+                if (!pages.length) continue;
+                const out = await tools.resizePages(bytes, pages, size, command.fit);
+                bytes = out.bytes;
+                for (const [k, v] of out.transforms) transforms.set(k, v);
+              }
+              await commitDocument(cur, bytes.slice().buffer, () => cur.store.transformPages(transforms), note);
+              message = `${allPages.length} page${allPages.length === 1 ? '' : 's'} resized`;
+              break;
+            }
+            case 'split': {
+              const tools = await import('./documents/pageTools');
+              const base = cur.file.name.replace(/\.pdf$/i, '');
+              const folder = base.replace(/[\\/:*?"<>|]+/g, '-').trim();
+              const parts = await tools.splitDocument(await annotatedBytes(cur), base, cur.store.bookmarks(), command);
+              for (const p of parts) splitParts.push({ name: `${folder}/${p.name}`, data: p.data });
+              message = `${parts.length} part${parts.length === 1 ? '' : 's'}`;
+              break;
+            }
+            case 'sign': {
+              const { signPdf } = await import('./documents/pdfSign');
+              const c = command.sign;
+              const pageIndex = c.page === 'first' ? 0 : allPages.length - 1;
+              const size = cur.doc.pages[pageIndex]!;
+              const w = Math.min(216, size.width - 72);
+              const h = 72;
+              const area =
+                c.placement === 'invisible'
+                  ? undefined
+                  : { pageIndex, rect: { x: c.placement.endsWith('Left') ? 36 : size.width - 36 - w, y: c.placement.startsWith('top') ? 36 : size.height - 36 - h, w, h } };
+              const original = new Uint8Array(await readFile(cur.file.hash));
+              // Signed anyway (the batch was asked for), but said: scripts can change what a signed file shows.
+              const active = await (await import('./documents/activeContent')).activeContentWarning(original);
+              const signed = await signPdf(original, signer!.id, {
+                ...(area ? { area } : {}),
+                ...(c.reason ? { reason: c.reason } : {}),
+                ...(c.location ? { location: c.location } : {}),
+                ...(c.certify ? { certify: c.certify } : {}),
+                ...(signer!.image ? { image: signer!.image } : {}),
+                digest: settings.get().signatureAlgorithm,
+                format: settings.get().signatureFormat,
+                ...(c.timestampUrl ? { timestamp: async (value: Uint8Array) => (await import('./documents/pki')).fetchTimestamp(c.timestampUrl!, value, pkiFetch) } : {}),
+              });
+              const { bytes, note: ltvNote } = c.ltv ? await withLtv(signed) : { bytes: signed, note: null };
+              await commitDocument(cur, bytes.slice().buffer, undefined, note);
+              message = `Signed${c.certify ? ' and certified' : ''}${c.timestampUrl ? ', time stamped' : ''}${c.ltv && bytes !== signed ? ', LTV' : ''}${ltvNote ? `. ${ltvNote}` : ''}${active ? '. Warning: it has active content (JavaScript or Launch actions)' : ''}`;
+              break;
+            }
+            case 'pageLabels': {
+              // AutoMark: sheet numbers from the title blocks, then written as /PageLabels.
+              let sheets = cur.store.allSheets();
+              if (!Object.keys(sheets).length && !cur.store.readOnly) {
+                const { detectSheets } = await import('@nb/sheets');
+                const texts: PageText[] = [];
+                for (let i = 0; i < cur.doc.pages.length; i++) texts.push({ ...cur.doc.pages[i]!, words: await cur.doc.text(i) });
+                cur.store.setDetectedSheets(detectSheets(texts).map((info, i) => [i, info] as [number, SheetInfo]));
+                sheets = cur.store.allSheets();
+              }
+              const labels = allPages.map((i) => sheets[i]?.number || null);
+              const n = labels.filter(Boolean).length;
+              if (!n) {
+                message = msg('No sheet numbers found');
+                break;
+              }
+              const [{ PDFDocument }, { writePageLabels }] = await Promise.all([import('pdf-lib'), import('@nb/markup/export')]);
+              const pdf = await PDFDocument.load(await readFile(cur.file.hash), { updateMetadata: false });
+              writePageLabels(pdf, labels);
+              await commitDocument(cur, (await pdf.save()).slice().buffer, undefined, note);
+              drawingSets.setIndex(cur.file.id, { pageCount: cur.doc.pages.length, sheets: cur.doc.pages.map((_, i) => (indexEntry(sheets[i]))) });
+              message = `${n} of ${allPages.length} page${allPages.length === 1 ? '' : 's'} labelled (${labels.filter(Boolean).slice(0, 3).join(', ')}${n > 3 ? '…' : ''})`;
+              break;
+            }
+            case 'removeHeaderFooter': {
+              const { hasHeaderFooter, removeHeaderFooter } = await import('./documents/headerFooter');
+              const bytes = await readFile(cur.file.hash);
+              if (!(await hasHeaderFooter(bytes))) {
+                message = msg('No headers or footers added here');
+                break;
+              }
+              await commitDocument(cur, (await removeHeaderFooter(bytes)).slice().buffer, undefined, note);
+              message = msg('Headers and footers removed');
+              break;
+            }
+            case 'colour':
+              message = (await runProcess(cur, { kind: 'colour', mode: command.mode, pages: cur.doc.pages.map((_, i) => i) }, note, true)) ?? 'Done';
+              break;
+            case 'script': {
+              if (cur.store.readOnly) throw new Error(msg('Read-only here (a shared document someone else controls).'));
+              const store = cur.store;
+              const set = store.columnSet();
+              const run = script!.runScript(script!.program, store.all(), { statuses: set.statuses, columns: set.columns, pageLabel: (p) => store.allSheets()[p]?.number || String(p + 1), mayEdit: (m) => store.mayEdit(m) });
+              if (run.changes.length) {
+                // One undo step for the whole script, as in Tools › Scripts.
+                store.checkpoint();
+                store.batch(() => run.changes.forEach((c) => store.update(c.id, c.patch)));
+              }
+              message = msg('{count, plural, one {# markup} other {# markups}} changed{value}', { count: run.changes.length, value: run.skipped.length ? msg(', {skipped} locked left alone', { skipped: run.skipped.length }) : '' });
+              break;
+            }
+            case 'download':
+              copies.push({ name: cur.file.name, data: await annotatedBytes(cur) });
+              message = msg('Saved with its markups');
+              break;
+            case 'flatten':
+              if (!cur.store.all().some((m) => m.type !== 'hyperlink')) {
+                message = msg('No markups to flatten');
+                break;
+              }
+              message = (await runProcess(cur, command, note, true)) ?? 'Done';
+              break;
+            default:
+              message = (await runProcess(cur, command, note, true)) ?? 'Done';
           }
+          onResult({ fileId: id, name: cur.file.name, ok: true, message });
+        } catch (err) {
+          if (isAbort(err)) throw err;
+          fail(id, err);
+        } finally {
+          h.release();
+        }
+      }
+      if (csv.length) download('Markup summary.csv', new Blob(['\uFEFF' + csv.join('\r\n')], { type: 'text/csv' }));
+      if (xml.length) download('Markup summary.xml', new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n<MarkupSummary created="${new Date().toISOString()}" author="${authorRef.current.replace(/[<>&"]/g, '')}">\n${xml.join('\n')}\n</MarkupSummary>\n`], { type: 'application/xml' }));
+      if (command.kind === 'summary' && command.format === 'pdf' && summaryCols.length) {
+        const { summaryPdf } = await import('@nb/markup/summary');
+        // Only columns some markup has a value in (File always).
+        const used = summaryCols.map((_, i) => summaryRows.some((r) => r.cells[i + 1]?.trim()));
+        summaryCols = summaryCols.filter((_, i) => used[i]);
+        for (const r of summaryRows) r.cells = [r.cells[0]!, ...r.cells.slice(1).filter((_, i) => used[i])];
+        const out = await summaryPdf({
+          title: msg('Markup Summary'),
+          subtitle: `${spec.fileIds.length} file${spec.fileIds.length === 1 ? '' : 's'} · ${summaryRows.length} row${summaryRows.length === 1 ? '' : 's'} · ${new Date().toLocaleString()} by ${authorRef.current}`,
+          columns: [{ label: msg('File'), width: 160 }, ...summaryCols.map(({ key: _, ...c }) => c)],
+          rows: summaryRows,
         });
+        download('Markup summary.pdf', new Blob([out as BlobPart], { type: 'application/pdf' }));
+      }
+      if (splitParts.length) {
+        const { zipFiles } = await import('./documents/zip');
+        download('Split files.zip', new Blob([zipFiles(splitParts) as BlobPart], { type: 'application/zip' }));
+      }
+      if (copies.length === 1) download(copies[0]!.name, new Blob([copies[0]!.data as BlobPart], { type: 'application/pdf' }));
+      else if (copies.length) {
+        const [{ zipFiles }, { uniqueEntryNames }] = await Promise.all([import('./documents/zip'), import('./batch/copies')]);
+        download('Copies.zip', new Blob([zipFiles(uniqueEntryNames(copies)) as BlobPart], { type: 'application/zip' }));
+      }
+      if (printed.length) {
+        // One document, so one print dialog prints them all.
+        const [{ PDFDocument }, { printPdfBytes }] = await Promise.all([import('pdf-lib'), import('./documents/printPdf')]);
+        const all = await PDFDocument.create();
+        for (const bytes of printed) {
+          const part = await PDFDocument.load(bytes, { ignoreEncryption: true });
+          const copies = await all.copyPages(part, part.getPageIndices());
+          for (const page of copies) all.addPage(page);
+          copyLayers(part, all, part.getPages().map((page, i) => [page, copies[i]!]));
+        }
+        printPdfBytes(await all.save());
+      }
+    },
+    [library, acquireDocument, runProcess, ocrDocument, commitDocument, redetectLinks],
+  );
+
+  /** One Bulk command as a job, after the long jobs before it. */
+  const runBatch = useCallback(
+    async (spec: BatchSpec, onResult: (r: BatchResult) => void) => {
+      const label = batchLabel(spec.command.kind);
+      try {
+        await runJob(msg('Bulk {operation}', { operation: label }), (ctx) => bulkWork(spec, onResult, ctx), { lane: HEAVY });
       } catch (err) {
         if (!isAbort(err)) setError(msg('Bulk {label} failed: {value}', { label, value: err instanceof Error ? err.message : String(err) }));
         else setNotice(msg('Bulk {label} cancelled; files already done keep their changes.', { label }));
       }
       void refreshLibrary();
     },
-    [library, acquireDocument, runProcess, ocrDocument, commitDocument, refreshLibrary],
+    [bulkWork, refreshLibrary],
+  );
+
+  /** Bulk › Sequences: the steps one after another as one job, each step a Bulk command on the files still going. */
+  const runSequence = useCallback(
+    async (sequence: Sequence, fileIds: string[], onLog: (log: SequenceLog) => void, signal: AbortSignal): Promise<SequenceLog | null> => {
+      const files = fileIds.map((id) => ({ id, name: library.find((f) => f.id === id)?.name ?? id }));
+      try {
+        const log = await runJob(
+          msg('Sequence · {name}', { name: sequence.name }),
+          async (ctx) => (await import('./batch/sequence')).runSequence(sequence.steps, files, (command, ids, onResult, stepCtx) => bulkWork({ command, fileIds: ids, keepRevisions: sequence.keepRevisions }, onResult, stepCtx), ctx, onLog),
+          { lane: HEAVY, signal },
+        );
+        if (log.cancelled) setNotice(msg('Sequence {name} cancelled; steps already done keep their changes.', { name: sequence.name }));
+        return log;
+      } catch (err) {
+        // Cancelled before its turn came: nothing was done.
+        if (isAbort(err)) setNotice(msg('Sequence {name} cancelled before it started.', { name: sequence.name }));
+        else setError(msg('Sequence {name} failed: {value}', { name: sequence.name, value: err instanceof Error ? err.message : String(err) }));
+        return null;
+      } finally {
+        void refreshLibrary();
+      }
+    },
+    [library, bulkWork, refreshLibrary],
   );
 
   // --- Forms ---------------------------------------------------------------------------------
@@ -4522,6 +4828,8 @@ export function App() {
         } catch {
           // A form that can't be read shows as no form.
         }
+        if (model.xfa?.kind === 'dynamic') setNotice(msg('This is a dynamic XFA form, which only Adobe Acrobat lays out. Tools › Convert XFA Form to Pages shows it as ordinary pages and fields.'));
+        if (model.fields.length) void FieldEditor.preload().catch(() => {});
         setFormModels((cur) => ({ ...cur, [hash]: model }));
         formReading.current.delete(hash);
       })();
@@ -4539,7 +4847,7 @@ export function App() {
       const locked = !!o && !!studioDocOf(o.file.id);
       c.tools.setFormWidgets(
         (model?.fields ?? []).flatMap((f) =>
-          f.type === 'button' && !f.action ? [] : f.widgets.map((w) => ({ name: f.name, pageIndex: w.pageIndex, rect: w.rect, ...(w.onValue !== undefined ? { onValue: w.onValue } : {}), readOnly: f.type === 'button' ? false : locked || f.readOnly || !!f.calculation })),
+          f.type === 'button' && !f.action ? [] : f.widgets.map((w) => ({ name: f.name, pageIndex: w.pageIndex, rect: w.rect, ...(w.onValue !== undefined ? { onValue: w.onValue } : {}), readOnly: f.type === 'button' ? false : locked || f.readOnly || !!f.calculation || !!f.scripts?.calculate })),
         ),
       );
     }
@@ -4582,7 +4890,12 @@ export function App() {
 
   const fillFields = useCallback(
     (fileId: string, values: Record<string, string>) =>
-      editForm(fileId, msg('Filling in the form'), async (bytes) => (await import('./documents/forms')).fillForm(bytes, values, { validate: true })),
+      editForm(fileId, msg('Filling in the form'), async (bytes) => {
+        const r = await (await import('./documents/forms')).fillForm(bytes, values, { validate: true });
+        // Messages the form's scripts showed (app.alert) while working out other fields.
+        if (r.alerts.length) setNotice(r.alerts.join(' '));
+        return r;
+      }),
     [editForm],
   );
 
@@ -5286,6 +5599,14 @@ export function App() {
     setActivePane('a');
   }, [setTabs, showInPane]);
 
+  /** The document's own window was closed (the split ends), or the browser would not open it (the view goes beside the first). */
+  const documentWindowClosedRef = useRef<(reason: 'closed' | 'blocked') => void>(() => {});
+  documentWindowClosedRef.current = (reason) => {
+    if (reason === 'closed') return unsplit();
+    setSplitWindow(false);
+    setNotice(msg('The browser blocked the new window, so the second view is shown beside the first. Allow pop-ups for this site to open it in its own window.'));
+  };
+
   // A server view takes the place of the left pane's document, so that nothing acts on one out of sight.
   useEffect(
     () =>
@@ -5445,6 +5766,12 @@ export function App() {
           enterStudio(await DriveSession.join(new SessionFolderDrive(), ref.id, authorRef.current, { authorize: noSignIn, onRemoved, interactive }));
           return;
         }
+        if (ref.backend === 'relay') {
+          await checkRelayReachable(ref.id);
+          enterStudio(await DriveSession.join(new (await import('./studio/drive/relayDrive')).RelayDrive(), ref.id, authorRef.current, { authorize: noSignIn, onRemoved, interactive, pollMs: relayPollMs() }));
+          setStudioInvite(null);
+          return;
+        }
         if (interactive) await signInWithMicrosoft();
         const join = () => DriveSession.join(oneDriveApi, ref.id, authorRef.current, { authorize: authorizeMicrosoft, onRemoved, interactive, email: microsoftEmail(), identify: microsoftEmail });
         let session: DriveSession;
@@ -5549,6 +5876,25 @@ export function App() {
             expiresAt: req.expiresAt,
             encrypt: false,
           });
+          holder.id = session.id;
+          enterStudio(session);
+          await addToStudio(session.id, req.documents);
+          return;
+        }
+        if (req.backend === 'relay') {
+          if (!req.relay) throw new Error(msg('Type the relay’s address.'));
+          await checkRelayReachable(req.relay);
+          // Always end to end: the relay keeps only what it cannot read. The link lets people in; the access list says what each may do.
+          const session = await DriveSession.create(new (await import('./studio/drive/relayDrive')).RelayDrive(req.relay), req.name, authorRef.current, permissions, {
+            authorize: noSignIn,
+            onRemoved,
+            linkCanEdit: true,
+            access: req.access,
+            expiresAt: req.expiresAt,
+            encrypt: true,
+            pollMs: relayPollMs(),
+          });
+          rememberRelay(req.relay);
           holder.id = session.id;
           enterStudio(session);
           await addToStudio(session.id, req.documents);
@@ -6035,16 +6381,19 @@ export function App() {
   }, []);
 
   // Rejoin the sessions this browser was in, or offer to join one from an invite link:
-  // `?onedrive=<share id>`, which waits for a click to sign in. Links to redcolumn server sessions
-  // (`?studio=`) and Google Drive sessions (`?gdrive=`) from older builds are dropped.
+  // `?onedrive=<share id>`, which waits for a click to sign in, or `?relay=<session id>` (a relay
+  // the team runs; no sign-in). Links to redcolumn server sessions (`?studio=`) and Google Drive
+  // sessions (`?gdrive=`) from older builds are dropped.
   useEffect(() => {
     if (!ctl) return;
     const params = new URLSearchParams(window.location.search);
+    const relayInvite = parseRelayInvite(params.get('relay') ?? '');
     const driveInvite = parseOneDriveInvite(params.get('onedrive') ?? '');
+    const invited: SessionRef | null = relayInvite ? { backend: 'relay', id: relayInvite } : driveInvite ? { backend: 'onedrive', id: driveInvite } : null;
     // An encrypted session's key comes after # (never sent to any server): keep it, and take it out of the address bar.
-    const secret = driveInvite ? parseSecret(window.location.hash) : null;
-    if (driveInvite && secret) {
-      rememberSessionKeys(driveInvite, secret);
+    const secret = invited ? parseSecret(window.location.hash) : null;
+    if (invited && secret) {
+      rememberSessionKeys(invited.id, secret);
       window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
     }
     const projectLink = idFromText(params.get('project') ?? '');
@@ -6062,23 +6411,25 @@ export function App() {
         showPanel('projects');
       }
     }
-    if (params.has('studio') || params.has('gdrive') || driveInvite) {
+    if (params.has('studio') || params.has('gdrive') || invited) {
       params.delete('studio');
       params.delete('gdrive');
       params.delete('onedrive');
+      params.delete('relay');
       const query = params.toString();
       window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
       showPanel('sessions');
     }
-    // Sessions only run in the desktop app: the web build neither rejoins them nor takes invites.
-    const current = desktop() ? currentSessions() : [];
+    // The web build takes part in relay sessions only; OneDrive and folder sessions run in the desktop app.
+    const onDesktop = !!desktop();
+    const current = currentSessions().filter((r) => onDesktop || r.backend === 'relay');
+    const invite = invited && (onDesktop || invited.backend === 'relay') ? invited : null;
     void (async () => {
       for (const ref of current) await joinStudio(ref, false);
-      if (!desktop()) return;
-      if (driveInvite && !current.some((r) => r.id === driveInvite)) setStudioInvite({ backend: 'onedrive', id: driveInvite });
-      else if (driveInvite) setFocusedSession(driveInvite);
+      if (invite && !current.some((r) => r.id === invite.id)) setStudioInvite(invite);
+      else if (invite) setFocusedSession(invite.id);
       // After rejoining several, start on the list rather than whichever joined last.
-      if (!driveInvite && current.length > 1) setFocusedSession(null);
+      if (!invite && current.length > 1) setFocusedSession(null);
     })();
     // Once, when the viewer is ready.
   }, [ctl]);
@@ -6119,7 +6470,8 @@ export function App() {
         const files = await takeSharedFiles().catch(() => []);
         if (files.length) return openNewFileRef.current(files, 'a');
         if (launch.url) {
-          const res = await fetch(launch.url).catch(() => null);
+          // A link from the address bar: fetched without this site's cookies, as any other site's would be.
+          const res = await fetch(launch.url, { credentials: 'omit' }).catch(() => null);
           const blob = res?.ok ? await res.blob() : null;
           if (blob && (blob.type === 'application/pdf' || /\.pdf($|\?)/i.test(launch.url))) return openNewFileRef.current([new File([blob], decodeURIComponent(new URL(launch.url).pathname.split('/').pop() || 'Shared.pdf'), { type: 'application/pdf' })], 'a');
           return setError(msg('Could not open the shared link {url}. Download the PDF and share the file instead.', { url: launch.url }));
@@ -6134,7 +6486,7 @@ export function App() {
     if (!ctl) return;
     let pasteFallback = 0;
     const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e.target)) return;
+      if (isTypingTarget(e.target)) return;
       const tools = activePaneRef.current === 'b' && ctlB ? ctlB.tools : ctl.tools;
       // Keys that mean something while clicking out a measurement or drawing.
       const measuring = tools.getState().measuring;
@@ -6168,8 +6520,9 @@ export function App() {
         // Nudging leaves the arrow keys alone unless the page itself has focus: a disabled nudge,
         // a key a widget already used (ribbon tabs, panels, dialogs), a focused control, or table cells.
         if (id?.startsWith('edit.nudge')) {
-          const t = e.target;
-          const onPage = t === document.body || t === document.documentElement || t instanceof HTMLCanvasElement;
+          // By tag rather than instanceof or identity, so the page in a document's own window counts too.
+          const tag = (e.target as { tagName?: string } | null)?.tagName;
+          const onPage = tag === 'BODY' || tag === 'HTML' || tag === 'CANVAS';
           if (!command.enabled || e.defaultPrevented || !onPage || tools.getState().tableCells) return;
         }
         if (command.enabled) command.run();
@@ -6178,7 +6531,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKey);
     const onPaste = (e: ClipboardEvent) => {
-      if (isTyping(e.target)) return;
+      if (isTypingTarget(e.target)) return;
       clearTimeout(pasteFallback);
       const data = e.clipboardData;
       const text = data?.getData('text/plain') ?? '';
@@ -6191,6 +6544,22 @@ export function App() {
       }
     };
     window.addEventListener('paste', onPaste);
+    // The second pane in a window of its own (New Window for This Document): keys pressed there,
+    // or the window coming to the front, make it the active pane, and shortcuts work on it.
+    const paneWindow = ctlB ? ctlB.viewer.hostWindow : window;
+    const toPaneB = () => {
+      activePaneRef.current = 'b';
+      setActivePane('b');
+    };
+    const onPaneKey = (e: KeyboardEvent) => {
+      if (activePaneRef.current !== 'b') flushSync(toPaneB);
+      onKey(e);
+    };
+    if (paneWindow !== window) {
+      paneWindow.addEventListener('keydown', onPaneKey);
+      paneWindow.addEventListener('paste', onPaste);
+      paneWindow.addEventListener('focus', toPaneB);
+    }
     const bindDbl = (canvas: HTMLCanvasElement, viewer: TileViewer, tools: MarkupTools, pane: Pane) => {
       const onDblClick = (e: MouseEvent) => {
         const page = viewer.pageNearClient(e.clientX, e.clientY);
@@ -6231,6 +6600,9 @@ export function App() {
     return () => {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('paste', onPaste);
+      paneWindow.removeEventListener('keydown', onPaneKey);
+      paneWindow.removeEventListener('paste', onPaste);
+      paneWindow.removeEventListener('focus', toPaneB);
       unA();
       unB();
     };
@@ -6926,6 +7298,17 @@ export function App() {
     list: () => profiles.active().state.drawingStandards,
     save: (standard) => updateWorkspace((w) => ({ ...w, drawingStandards: [...w.drawingStandards.filter((s) => s.id !== standard.id), standard] })),
   };
+  /** What the chat and the view tools read from the app, refreshed every render (set further down). */
+  const chatLive = useRef<ChatLive>(null!);
+  const chatListeners = useRef(new Set<() => void>());
+  const assistantView = useMemo<AssistantView>(
+    () => ({
+      visible: () => chatLive.current.view.visible(),
+      goTo: (documentId, pageIndex, region) => chatLive.current.view.goTo(documentId, pageIndex, region),
+      highlight: (documentId, pageIndex, regions, options) => highlights.add({ documentId, pageIndex, regions, kind: 'point', ms: options.seconds * 1000, ...(options.label ? { label: options.label } : {}) }),
+    }),
+    [],
+  );
   const assistantRuntime = useRef({
     documents: () => assistantHost.current(),
     commands: () => commandsRef.current,
@@ -6934,6 +7317,7 @@ export function App() {
     stitch: assistantStitching,
     revealComparison: undefined as (() => void) | undefined,
     standards: assistantStandards,
+    view: assistantView,
   });
   assistantRuntime.current = {
     documents: () => assistantHost.current(),
@@ -6943,8 +7327,45 @@ export function App() {
     stitch: assistantStitching,
     revealComparison: () => showPanel('ai'),
     standards: assistantStandards,
+    view: assistantView,
   };
   useEffect(() => installAssistant(() => assistantRuntime.current), []);
+  // The chat on the right, toggled by the red Chat button in the status bar.
+  const chatPane = useChatPaneState();
+  const [chatMounted, setChatMounted] = useState(chatPane.open);
+  useEffect(() => {
+    if (chatPane.open) setChatMounted(true);
+  }, [chatPane.open]);
+  // The chat runs the same tools through the same dispatcher; the chat decides what to ask (chatPolicy.ts).
+  const chatRun = useCallback((method: string, args: Record<string, unknown>, confirm: (message: string) => Promise<boolean>) => {
+    const env = assistantRuntime.current;
+    return assistantCall(env.documents(), method, args, { ...env, confirm });
+  }, []);
+  const chatCommandLabel = useCallback((id: string) => commandsRef.current.get(id)?.label, []);
+  const chatHost = useMemo<ChatHost>(
+    () => ({
+      documents: () => chatLive.current.documents(),
+      mentionables: () => chatLive.current.mentionables(),
+      subscribe: (listener) => {
+        chatListeners.current.add(listener);
+        return () => void chatListeners.current.delete(listener);
+      },
+      go: (documentId, target) => chatLive.current.go(documentId, target),
+      quantity: (filter, total) => chatLive.current.quantity(filter, total),
+      showEdits: (documentId, changes, follow) => chatLive.current.showEdits(documentId, changes, follow),
+    }),
+    [],
+  );
+  // Every open document's markups get automatic checkpoints, whoever edits them.
+  useAutoCheckpoints(pdfTabs([...tabsA, ...tabsB]).map((t) => ({ key: t.store.key, store: t.store })));
+  // The chat hears when documents open, close, turn pages or change their markups.
+  useEffect(() => {
+    const notify = () => chatListeners.current.forEach((l) => l());
+    notify();
+    const offs = pdfTabs([...tabsA, ...tabsB]).map((t) => t.store.subscribe(notify));
+    return () => offs.forEach((off) => off());
+  }, [tabsA, tabsB, activeOpen, pageIndex]);
+  const pdfLabels = useRef(new Map<string, (string | null)[]>());
 
   // The Markups list's filter dims or hides what it leaves out, on the active pane's pages.
   useEffect(() => {
@@ -7376,7 +7797,10 @@ export function App() {
         if (file.pdf) {
           const { summaryPdf } = await import('@nb/markup/summary');
           const append = req.config.AppendToCurrentPDF && req.config.ExportFormat === 2 && built.length === 1 && held.length === 1 ? await annotatedBytes(held[0]!.open) : undefined;
-          const out = await summaryPdf(file.pdf, append);
+          // Include Capture Media: each markup's photos, with their marks, under its row.
+          const withPhotos = file.pdf.rows.some((r) => r.markupId) ? await flattenPhotosOf(sources.flatMap((x) => x.markups.filter((m) => file.pdf!.rows.some((r) => r.markupId === m.id))), 600) : null;
+          const pdf = withPhotos ? { ...file.pdf, rows: file.pdf.rows.map((r) => (r.markupId ? { ...r, photos: (withPhotos.get(r.markupId) ?? []).map((bytes) => ({ bytes, kind: 'jpg' as const })) } : r)) } : file.pdf;
+          const out = await summaryPdf(pdf, append);
           blobs.push({ name: file.filename, blob: new Blob([out as BlobPart], { type: 'application/pdf' }) });
         } else if (file.text != null) {
           const body = file.mime === 'text/csv' ? `\uFEFF${file.text}` : file.text;
@@ -7416,6 +7840,145 @@ export function App() {
   const listFilters = Object.fromEntries(Object.entries(ws.list.filters).filter(([k]) => listKeys.has(k)));
   const listSort = ws.list.sort && listKeys.has(ws.list.sort.key) ? ws.list.sort : null;
   const openSummaryExport = () => setSummaryOpen(true);
+
+  // Quantity Link: cells of a workbook holding filtered takeoff totals, kept up to date as markups change.
+  // The PDF's own permanent /ID finds its links in the workbook after it was saved with changes.
+  const [activePdfId, setActivePdfId] = useState<{ doc: unknown; id: string } | null>(null);
+  const activeDoc = activeOpen?.doc;
+  useEffect(() => {
+    if (!activeDoc) return;
+    let live = true;
+    void activeDoc
+      .info()
+      .then((i) => live && setActivePdfId({ doc: activeDoc, id: i.fileId }))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [activeDoc]);
+  const quantityLinks = useQuantityLinks(
+    activeOpen?.file.name ?? null,
+    activeOpen?.file.id ?? null,
+    (activePdfId?.doc === activeDoc && activePdfId?.id) || null,
+    quantityLinkOpen,
+    () => quantityRecords(markups, cellContext, takeoffAssemblies),
+    // What the records depend on: the context is rebuilt every render.
+    [markups, scaleOf, sheets, columnSet, takeoffAssemblies],
+    quantityLinkHost,
+  );
+
+  // The chat's and the view tools' window on the app, current as of this render.
+  chatLive.current = {
+    documents: () => {
+      const pages = new Map(assistantHost.current().map((d) => [d.id, d.pageIndex]));
+      return pdfTabs([...tabsA, ...tabsB]).map((t): ChatDocument => {
+        let labels = pdfLabels.current.get(t.file.id);
+        if (!labels) {
+          // The PDF's own page labels, read once; numbers stand in until they arrive.
+          pdfLabels.current.set(t.file.id, (labels = []));
+          void t.doc
+            .pageLabels()
+            .then((l) => {
+              pdfLabels.current.set(t.file.id, l);
+              chatListeners.current.forEach((fn) => fn());
+            })
+            .catch(() => undefined);
+        }
+        return {
+          id: t.file.id,
+          key: t.store.key,
+          name: t.file.name,
+          active: t === activeOpen,
+          pageCount: t.doc.pages.length,
+          pageIndex: pages.get(t.file.id) ?? 0,
+          pageLabels: labels,
+          sheets: t.doc.pages.map((_, i) => t.store.allSheets()[i]?.number || null),
+          store: t.store,
+        };
+      });
+    },
+    mentionables: () => {
+      const out: Mentionable[] = [];
+      const files = pdfTabs([...tabsA, ...tabsB]);
+      for (const t of [...tabsA, ...tabsB]) if (t.kind === 'model' && !out.some((m) => m.key === t.file.id)) out.push({ kind: 'model', key: t.file.id, label: t.file.name, documentId: t.file.id });
+      for (const t of files) {
+        if (out.some((m) => m.key === t.file.id)) continue;
+        out.push({ kind: 'document', key: t.file.id, label: t.file.name, detail: msg('{count, plural, one {# page} other {# pages}}', { count: t.doc.pages.length }), documentId: t.file.id });
+        for (const [i, sheet] of Object.entries(t.store.allSheets())) {
+          if (sheet?.number) out.push({ kind: 'sheet', key: `${t.file.id}:sheet:${i}`, label: sheet.number, detail: sheet.title || t.file.name, documentId: t.file.id, pageIndex: Number(i) });
+        }
+        for (const m of t.store.all()) {
+          if (m.type === 'image') out.push({ kind: 'image', key: `markup:${m.id}`, label: m.subject || msg('Picture on page {page}', { page: m.pageIndex + 1 }), detail: t.file.name, documentId: t.file.id, pageIndex: m.pageIndex, markupId: m.id });
+          else if (m.attachment) out.push({ kind: 'attachment', key: `markup:${m.id}`, label: m.attachment.name, detail: t.file.name, documentId: t.file.id, pageIndex: m.pageIndex, markupId: m.id });
+        }
+      }
+      return out;
+    },
+    view: {
+      visible: () => {
+        const viewer = v;
+        if (!viewer || !activeOpen) return null;
+        const pageIndex = viewer.currentPageIndex;
+        const rect = viewer.visibleRect(pageIndex);
+        const size = viewer.pageSize(pageIndex);
+        // Nearly all of the page on screen counts as the whole page.
+        const whole = !rect || !size || rect.w * rect.h > 0.97 * size.width * size.height;
+        return { documentId: activeOpen.file.id, pageIndex, region: whole ? null : rect, zoom: viewer.currentZoom };
+      },
+      goTo: async (documentId, page, region) => {
+        if (chatLive.current.view.visible()?.documentId !== documentId) {
+          const inA = tabsA.find((t) => t.file.id === documentId);
+          const inB = tabsB.find((t) => t.file.id === documentId);
+          if (!inA && !inB) return false;
+          activateTab(inA ? 'a' : 'b', (inA ?? inB)!);
+          // Wait for the pane to show it (a few frames), then move the view.
+          for (let i = 0; i < 120 && chatLive.current.view.visible()?.documentId !== documentId; i++) await new Promise((r) => requestAnimationFrame(r));
+        }
+        const viewer = chatLive.current.viewer();
+        if (!viewer) return false;
+        if (region) viewer.zoomToRect(region, 1, page);
+        else if (viewer.currentPageIndex !== page) viewer.goToPage(page);
+        return true;
+      },
+    },
+    viewer: () => v ?? null,
+    go: (documentId, target) => {
+      const doc = chatLive.current.documents().find((d) => d.id === documentId);
+      if (!doc) return;
+      if (target.kind === 'markup') {
+        const m = doc.store.get(target.id);
+        if (!m) return;
+        const size = chatLive.current.viewer()?.pageSize(m.pageIndex);
+        void Promise.resolve(chatLive.current.view.goTo(documentId, m.pageIndex, size ? framed(boundsOf(m.points), size) : boundsOf(m.points))).then(() => {
+          activeTools?.select([m.id]);
+          highlights.add({ documentId, pageIndex: m.pageIndex, regions: [boundsOf(m.points)], kind: 'point', ms: 2500 });
+        });
+      } else void chatLive.current.view.goTo(documentId, target.kind === 'page' ? target.pageIndex : target.from, null);
+    },
+    // From the store itself, so a total asked for as markups change is never a render behind.
+    quantity: (filter, total) => quantityTotal(quantityRecords(activeOpen?.store.all() ?? [], cellContext, takeoffAssemblies), filter, total),
+    showEdits: (documentId, changes, follow) => {
+      const byPage = new Map<number, { added: PageRegion[]; changed: PageRegion[]; removed: PageRegion[] }>();
+      for (const c of changes) {
+        const m = c.after ?? c.before;
+        if (!m) continue;
+        const kind = !c.before ? 'added' : !c.after ? 'removed' : 'changed';
+        const page = byPage.get(m.pageIndex) ?? { added: [], changed: [], removed: [] };
+        page[kind].push(boundsOf(m.points));
+        byPage.set(m.pageIndex, page);
+      }
+      for (const [pageIndex, kinds] of byPage)
+        for (const kind of ['added', 'changed', 'removed'] as const) if (kinds[kind].length) highlights.add({ documentId, pageIndex, regions: kinds[kind], kind, ms: 2200 });
+      if (!follow || !byPage.size) return;
+      // Follow the edit: go to it unless it is already in view.
+      const [page, kinds] = [...byPage][0]!;
+      const all = union([...kinds.added, ...kinds.changed, ...kinds.removed]);
+      const now = chatLive.current.view.visible();
+      if (now && now.documentId === documentId && now.pageIndex === page && contains(now.region, all)) return;
+      const size = chatLive.current.viewer()?.pageSize(page);
+      void chatLive.current.view.goTo(documentId, page, size ? framed(all, size) : all);
+    },
+  };
 
   // Keep a spreadsheet in step with the Markups list, when this document has one connected.
   const sheetSync = useSheetSync(activeOpen?.file.name ?? null);
@@ -7502,15 +8065,16 @@ export function App() {
     const register = { rows: buildRows(listed.map((m) => (raised.has(m.id) ? { ...m, raisedRev: raised.get(m.id)! } : m)), cellContext, {}, null), columns: listColumns(columnSet.columns), statuses: columnSet.statuses, template, docId: activeOpen.file.id, exportedAt: new Date().toISOString(), values, linkOf };
     const name = `${activeOpen.file.name.replace(/\.pdf$/i, '')} ${template.name}`;
     const excel = localExcel();
-    if (fill && template.clientFile && excel?.readSource && excel.fill) {
-      // The client's own file: read it to place the rows, then Excel fills a copy in.
+    if (fill && template.clientFile && excel?.readSource && (excel.fill || excel.saveCopy)) {
+      // The client's own file: read it to place the rows, then Excel fills a copy in (Windows), or this page does (elsewhere).
       try {
-        const plan = planFill(await readWorkbook(await excel.readSource(template.clientFile.id)), register);
+        const source = await excel.readSource(template.clientFile.id);
+        const plan = planFill(await readWorkbook(source), register);
         if (!plan.ok) {
           setError(plan.problem);
           return;
         }
-        const saved = await excel.fill(template.clientFile.id, name, plan.fill);
+        const saved = excel.fill ? await excel.fill(template.clientFile.id, name, plan.fill) : await excel.saveCopy!(template.clientFile.id, name, await (await import('./sheetsync/fillCopy')).fillCopy(source, plan.fill));
         if (!saved) return;
         setNotice(msg('{name} saved: the register in a copy of {name2}.', { name: saved.name, name2: template.clientFile.name }));
       } catch (err) {
@@ -7854,16 +8418,30 @@ export function App() {
    * Split View. With other documents open, the most recently used one goes in the new pane. With only
    * one open, it is shown on both sides with the views synchronised.
    */
-  const startSplit = () => {
+  const startSplit = (sameDocument = false) => {
+    if (split && splitWindow) {
+      // The second view comes back from its own window to sit beside the first.
+      setSplitWindow(false);
+      return;
+    }
     const front = frontTabOf('a');
     if (split || !front) return;
     const tabs = tabsARef.current;
-    const partnerId = pickSplitPartner(tabs.map((t) => t.file.id), front.file.id, recentOpenIds.current);
+    // Split Same Document always shows the front document on both sides.
+    const partnerId = sameDocument && openRef.current ? null : pickSplitPartner(tabs.map((t) => t.file.id), front.file.id, recentOpenIds.current);
     const partner = tabs.find((t) => t.file.id === partnerId);
     if (partner) {
       pendingMove.current = partner;
       splitOrigin.current = { id: partner.file.id, index: tabs.indexOf(partner) };
     } else pendingMirror.current = true;
+    setSplit(true);
+  };
+
+  /** New Window for This Document: a second view of the front document, with its own page and zoom, in a window of its own. */
+  const startWindow = () => {
+    if (split || !openRef.current) return;
+    pendingMirror.current = true;
+    setSplitWindow(true);
     setSplit(true);
   };
 
@@ -8097,29 +8675,167 @@ export function App() {
    * Right-click › Capture: a picture of each markup with the drawing around it, kept with the markup
    * (the Markups list's Capture column). Small JPEGs, as they travel with the document.
    */
+  /** A picture of a markup and the drawing around it, its longer side at most `maxPx` pixels, on white. */
+  const snapshotOf = async (o: OpenFile, m: Markup, maxPx: number, around?: { x: number; y: number; w: number; h: number }): Promise<HTMLCanvasElement | null> => {
+    const b = shapeBounds(m);
+    const pad = Math.max(24, Math.max(b.w, b.h) * 0.25);
+    const region = await renderRegion(o, m.pageIndex, around ?? { x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 }, (w, h) => Math.min(3, maxPx / Math.max(w, h)));
+    if (!region) return null;
+    // JPEG has no transparency: paper white behind the drawing.
+    const flat = document.createElement('canvas');
+    flat.width = region.canvas.width;
+    flat.height = region.canvas.height;
+    const g = flat.getContext('2d')!;
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, flat.width, flat.height);
+    g.drawImage(region.canvas, 0, 0);
+    return flat;
+  };
+
   const captureMarkups = async (o: OpenFile, ms: readonly Markup[]) => {
     const store = o.store;
     const pictures: { id: string; capture: string }[] = [];
     for (const m of ms) {
       if (!store.mayEdit(m)) continue;
-      const b = shapeBounds(m);
-      const pad = Math.max(24, Math.max(b.w, b.h) * 0.25);
-      const region = await renderRegion(o, m.pageIndex, { x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 }, (w, h) => Math.min(3, 640 / Math.max(w, h)));
-      if (!region) continue;
-      // JPEG has no transparency: paper white behind the drawing.
-      const flat = document.createElement('canvas');
-      flat.width = region.canvas.width;
-      flat.height = region.canvas.height;
-      const g = flat.getContext('2d')!;
-      g.fillStyle = '#ffffff';
-      g.fillRect(0, 0, flat.width, flat.height);
-      g.drawImage(region.canvas, 0, 0);
+      const flat = await snapshotOf(o, m, 640);
+      if (!flat) continue;
       pictures.push({ id: m.id, capture: flat.toDataURL('image/jpeg', 0.8) });
     }
     if (!pictures.length) return;
     store.checkpoint();
     store.batch(() => pictures.forEach(({ id, capture }) => store.update(id, { capture })));
     setNotice(msg('Captured {count, plural, one {# markup} other {# markups}}. The Capture column in the Markups list shows {value}.', { count: pictures.length, value: pictures.length === 1 ? msg('it') : msg('them') }));
+  };
+
+  /** Capture: pictures added to a markup as photos, saying what was added and what could not be read. */
+  const addPhotoFilesTo = async (store: AppDocument, id: string, files: File[]) => {
+    const { added, skipped } = await addPhotoFiles(store, id, files, authorRef.current);
+    if (added) setNotice(msg('Added {count, plural, one {# photo} other {# photos}} to the markup.', { count: added }));
+    if (skipped) setError(msg('{count, plural, one {# file is} other {# files are}} not a picture that could be read.', { count: skipped }));
+  };
+  /** What the Properties panel's Photos section and the Markups list's Photos column do, on the document in front. */
+  const photoActions: PhotoActions = {
+    add: (id) => {
+      const store = activeOpen?.store;
+      if (store) void pickPhotoFiles().then((files) => (files.length ? addPhotoFilesTo(store, id, files) : undefined));
+    },
+    addFiles: (id, files) => {
+      if (activeOpen) void addPhotoFilesTo(activeOpen.store, id, files);
+    },
+    camera: (id) => {
+      if (activeOpen) setPhotoCamera({ store: activeOpen.store, id });
+    },
+    open: (id, photoId) => {
+      if (activeOpen) setPhotoView({ store: activeOpen.store, id, photoId });
+    },
+  };
+
+  /** Punch: adds the punch columns and statuses the document lacks; says what was added when asked. */
+  const ensurePunchColumns = (store: AppDocument, announce: boolean) => {
+    const { set, added } = withPunchColumns(store.columnSet(), () => crypto.randomUUID());
+    if (added.columns || added.statuses) store.setColumnSet(set);
+    if (announce) {
+      setNotice(
+        added.columns || added.statuses
+          ? msg('Added {columns, plural, one {# punch column} other {# punch columns}} and {statuses, plural, one {# status} other {# statuses}}.', { columns: added.columns, statuses: added.statuses })
+          : msg('The document has the punch columns and statuses already.'),
+      );
+    }
+  };
+
+  /** Punch: arms a punch tool. Each item it places is numbered, Open and in its Space's location. */
+  const armPunchTool = (kind: PunchKind, shape: 'flag' | 'callout') => {
+    const o = activeOpen;
+    if (!o || !activeTools || o.store.readOnly) return;
+    ensurePunchColumns(o.store, false);
+    const type = shape === 'flag' ? 'flagLabel' : 'callout';
+    const colour = kind === 'rfi' ? '#2563eb' : '#dc2626';
+    const look = toolsState.styles[type];
+    const style = type === 'flagLabel' ? { ...look, stroke: colour, fill: colour, fillOpacity: 1 } : { ...look, stroke: colour };
+    activeTools.setTool(type, { punch: kind, subject: PUNCH_KINDS[kind].subject, style, once: true });
+  };
+
+  /** Next / Previous Status: the selected markups step through the document's statuses. */
+  const stepSelectedStatus = (by: 1 | -1) => {
+    const store = activeOpen?.store;
+    if (!store) return;
+    const next = [...steppedStatuses(selectedMarkups, store.columnSet().statuses, by)].filter(([id, status]) => mayChooseStatus(store, [id], status));
+    if (!next.length) return;
+    store.checkpoint();
+    store.batch(() => next.forEach(([id, status]) => store.update(id, { status })));
+  };
+
+  /** Show Open Punch Items…: the Markups list keeps the open punch items, of the trade picked. */
+  const showOpenItems = async () => {
+    const store = activeOpen?.store;
+    if (!store) return;
+    const { columns } = store.columnSet();
+    const trades = punchTrades(store.all(), columns);
+    const trade = await askText(msg('Show Open Punch Items'), '', {
+      label: msg('Which trade?'),
+      confirm: msg('Show'),
+      choices: [{ value: '*', label: msg('All trades') }, ...trades.map((t) => ({ value: t, label: t }))],
+    });
+    if (trade === null) return;
+    updateWorkspace((w) => ({ ...w, list: { ...w.list, showFilterRow: true, advanced: null, filters: openItemsFilter(columns, 'punch', trade === '*' ? '' : trade) } }));
+    commandsRef.current.get('window.markups')?.run();
+  };
+
+  /** Punch Report: the items as a PDF of cards (number, status, trade, comment, snapshot, photos) or a CSV. */
+  const runPunchReport = async (req: PunchReportRequest) => {
+    const o = activeOpen;
+    if (!o) return;
+    setPunchBusy(true);
+    const job = startJob(msg('Punch report'), { kind: 'export', cancellable: false });
+    try {
+      const set = o.store.columnSet();
+      const sheets = o.store.allSheets();
+      const rows = punchRows(o.store.all(), { ...set, sheetLabel: (i) => sheets[i]?.number }, { kinds: req.kinds, openOnly: req.openOnly, trade: req.trade });
+      const stem = msg('{name} punch report', { name: o.file.name.replace(/\.pdf$/i, '') });
+      // Due dates are kept as yyyy-mm-dd; the report writes them the reader's way.
+      const formatDate = (iso: string) => {
+        const t = Date.parse(iso);
+        return Number.isNaN(t) ? iso : new Date(t).toLocaleDateString(undefined, { timeZone: 'UTC' });
+      };
+      if (req.format === 'csv') {
+        download(`${stem}.csv`, new Blob([`﻿${punchCsv(rows, formatDate)}`], { type: 'text/csv' }));
+      } else {
+        const items: PunchReportItem[] = [];
+        for (const r of rows) {
+          const m = o.store.get(r.id);
+          if (!m) continue;
+          // The room around the item, not just its flag.
+          const page = o.doc.pages[m.pageIndex];
+          const side = page ? Math.max(page.width, page.height) : Number.POSITIVE_INFINITY;
+          const prefs = settings.get();
+          const region = punchSnapshotRegion(shapeBounds(m), { w: side, h: side }, { zoom: prefs.punchSnapshotZoom, minWidth: prefs.punchSnapshotMinWidth });
+          const snap = req.snapshots ? await snapshotOf(o, m, 900, region) : null;
+          const snapBlob = snap ? await new Promise<Blob | null>((resolve) => snap.toBlob(resolve, 'image/jpeg', 0.85)) : null;
+          const photos = req.photos ? ((await flattenPhotosOf([m])).get(m.id) ?? []) : [];
+          items.push({
+            row: r,
+            statusColor: set.statuses.find((s) => s.id === m.status)?.color,
+            snapshot: snapBlob ? { bytes: new Uint8Array(await snapBlob.arrayBuffer()), kind: 'jpg' } : null,
+            photos: photos.map((bytes) => ({ bytes, kind: 'jpg' as const })),
+          });
+        }
+        const { punchReportPdf } = await import('@nb/markup/punchReport');
+        const open = rows.filter((r) => !isClosedStatus(r.status)).length;
+        const bytes = await punchReportPdf(items, {
+          title: msg('Punch Report'),
+          subtitle: `${o.file.name} - ${new Date().toLocaleDateString()}`,
+          formatDate,
+          notes: [msg('{count, plural, one {# item} other {# items}}, {open} not closed', { count: rows.length, open })],
+        });
+        download(`${stem}.pdf`, new Blob([bytes as BlobPart], { type: 'application/pdf' }));
+      }
+      setPunchReportOpen(false);
+    } catch (err) {
+      setError(msg('Punch report failed: {value}', { value: err instanceof Error ? err.message : String(err) }));
+    } finally {
+      setPunchBusy(false);
+      job.end();
+    }
   };
 
   /**
@@ -8138,7 +8854,12 @@ export function App() {
     const targets = ms.filter((m) => m.type !== 'hyperlink' && m.type !== 'space' && !m.locked && store.mayEdit(m));
     if (!targets.length) return;
     const n = `${targets.length} markup${targets.length === 1 ? '' : 's'}`;
-    if (!confirm(msg('Flatten {n} into the page? {value} part of the drawing and can no longer be edited. The file as it is now is kept as a revision.', { n, value: targets.length === 1 ? msg('It becomes') : msg('They become') }))) return;
+    const ok = await askConfirm(
+      msg('Flatten'),
+      msg('{count, plural, one {Flatten # markup into the page? It becomes part of the drawing and can no longer be edited.} other {Flatten # markups into the page? They become part of the drawing and can no longer be edited.}} The file as it is now is kept as a revision.', { count: targets.length }),
+      msg('Flatten'),
+    );
+    if (!ok) return;
     try {
       // The PDF's own annotations the targets stand for (with their replies and states) go too.
       const imported = store.importedAnnotations();
@@ -8418,6 +9139,10 @@ export function App() {
           },
           { label: msg('View Capture'), disabled: !one || !first.capture, onClick: () => setCaptureView(first.capture ?? null) },
           { label: msg('Remove Capture'), disabled: theirs || !ms.some((m) => m.capture), onClick: () => setAll(() => ({ capture: undefined })) },
+          SEP,
+          { label: msg('Add Photos…'), disabled: theirs || !one, onClick: () => void pickPhotoFiles().then((files) => (files.length ? addPhotoFilesTo(store, first.id, files) : undefined)) },
+          { label: msg('Take Photo…'), disabled: theirs || !one, onClick: () => setPhotoCamera({ store, id: first.id }) },
+          { label: msg('View Photos'), disabled: !one || !first.photos?.length, onClick: () => first.photos?.[0] && setPhotoView({ store, id: first.id, photoId: first.photos[0].id }) },
         ],
       },
       { label: msg('Flatten'), icon: MENU_ICONS.flatten, disabled: ro || !hasFacet(store, 'fileSteps') || allLocked || !!session || ms.every((m) => m.type === 'hyperlink' || m.type === 'space') || commandPolicy('document.flatten').disabledReason !== null, onClick: commandPolicy('document.flatten').run(() => void flattenSelected(pane, ms)) },
@@ -8467,7 +9192,8 @@ export function App() {
       {
         label: msg('Set Status'),
         disabled: ro,
-        items: store.columnSet().statuses.map((s) => ({
+        // Punch items get the punch statuses only, not the review set beside them.
+        items: statusChoicesFor(ms, store.columnSet().statuses).map((s) => ({
           label: s.id === 'none' ? msg('None') : s.name,
           checked: status === s.id,
           disabled: !mayChooseStatus(store, ids, s.id),
@@ -8873,8 +9599,6 @@ export function App() {
       SEP,
       sessionDoc
         ? { label: msg('Show in Session'), onClick: () => { showPanel('sessions'); setFocusedSession(sessionDoc.sessionId); } }
-        : !desktop()
-        ? { label: msg('Add to Session (desktop app only)'), disabled: true, onClick: () => {} }
         : {
             label: msg('Add to Session'),
             items: [
@@ -8958,7 +9682,7 @@ export function App() {
       const target = store[toKey];
       const pick = (side: DockSide, tab: LeftTab) => {
         const entry = RAIL().find((r) => r.id === tab);
-        if (entry && inMode(entry.scope, isModelActive) && panelSide(tab) === side && !ws.hiddenPanels.includes(tab)) return tab;
+        if (entry && inMode(entry.scope, isModelActive) && onRail(tab, side) && !ws.hiddenPanels.includes(tab)) return tab;
         return firstPanelOn(side, isModelActive) ?? tab;
       };
       setLeftTab(pick('left', target.leftTab));
@@ -8979,18 +9703,26 @@ export function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isModelActive, leftTab, leftOpen, rightTab, rightOpen]);
-  const orderedRail = RAIL().filter(({ id, scope }) => (id !== 'markups' || ws.markupsDocked) && inMode(scope, isModelActive)).sort((a, b) => {
-    const ia = ws.panelOrder.indexOf(a.id);
-    const ib = ws.panelOrder.indexOf(b.id);
-    return (ia < 0 ? RAIL().length + RAIL().indexOf(a) : ia) - (ib < 0 ? RAIL().length + RAIL().indexOf(b) : ib);
-  })
+  // The rails' order is the dock tree's: left side, right side, then the bottom dock.
+  const dockOrder = [...dock.left, ...dock.right, ...dock.bottom].flatMap((st) => st.tabs);
+  const orderedRail = RAIL().filter(({ id, scope }) => (id !== 'markups' || ws.markupsDocked) && inMode(scope, isModelActive)).sort((a, b) => dockOrder.indexOf(a.id) - dockOrder.indexOf(b.id))
     // A server's projects are not experimental, as Projects in shared folders still are.
     .map((item) => (item.id === 'projects' && projectsTabSections({ serverMode: appConfig.mode === 'server', desktop: !!desktop() }).server ? { ...item, experimental: false } : item));
 
   const visibleRail = orderedRail.filter(({ id }) => !ws.hiddenPanels.includes(id) && !panelUnavailable(id, activeOpen?.store));
-  const leftRail = visibleRail.filter(({ id }) => panelSide(id) === 'left');
-  const rightRail = visibleRail.filter(({ id }) => panelSide(id) === 'right');
-  const rightShown = rightOpen && rightRail.some(({ id }) => id === rightTab);
+  const leftRail = visibleRail.filter(({ id }) => onRail(id, 'left'));
+  const rightRail = visibleRail.filter(({ id }) => onRail(id, 'right'));
+  /** A panel that can show in the mode in front: on, and available for the document. */
+  const panelShowable = (id: string) => visibleRail.some((r) => r.id === id);
+  /** The stacks below a side's main panel, with the tabs each can show now. */
+  const stacksBelow = (side: DockSide) =>
+    narrowScreen()
+      ? []
+      : dock[side]
+          .map((stack, index) => ({ stack, index, tabs: stack.tabs.filter(panelShowable) as LeftTab[] }))
+          .filter(({ index, tabs }) => index > 0 && tabs.length > 0);
+  const rightHas = rightRail.length > 0 || stacksBelow('right').length > 0;
+  const rightShown = rightOpen && (rightRail.some(({ id }) => id === rightTab) || stacksBelow('right').length > 0);
   const stitchPanelShown = (leftOpen && leftTab === 'stitching') || (rightShown && rightTab === 'stitching');
   // Hand-placed match lines and regions show on the sheets while the Stitching panel is open.
   useEffect(() => {
@@ -9019,58 +9751,130 @@ export function App() {
     if (!railDrag || (e.target as HTMLElement).closest('[data-panel]')) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
-    if (railDrag.over || railDrag.side !== side) setRailDrag({ ...railDrag, over: null, after: false, side });
+    // Over the lower part of a side panel, the panel would start a stack below it.
+    const box = (e.currentTarget as HTMLElement).closest('aside.panel.side')?.getBoundingClientRect();
+    const below = !!box && !narrowScreen() && e.clientY > box.top + box.height * 0.7;
+    if (railDrag.over || railDrag.side !== side || !!railDrag.below !== below || railDrag.bottom) setRailDrag({ ...railDrag, over: null, after: false, side, below, bottom: false });
   };
   const dropOnSide = (e: ReactDragEvent, side: DockSide) => {
     if (!railDrag || (e.target as HTMLElement).closest('[data-panel]')) return;
     e.preventDefault();
-    if (panelSide(railDrag.id) !== side) dockPanel(railDrag.id, side);
+    if (railDrag.below) dockPanel(railDrag.id, side, undefined, false, 'new');
+    else if (!onRail(railDrag.id, side)) dockPanel(railDrag.id, side);
     setRailDrag(null);
   };
 
   /**
-   * Docks a panel on a side of the window, next to `target` on that side's rail (or at its end).
-   * A panel moved to the other side opens there.
+   * Docks a panel: on a side's rail next to `target` (or at its end), in a stack below a side's main
+   * panel (`stack`: an index, or 'new'), or in the bottom dock. The panel opens where it lands.
    */
-  const dockPanel = (id: LeftTab, side: DockSide, target?: LeftTab, after = false) => {
+  const dockPanel = (id: LeftTab, zone: DockZone, target?: LeftTab, after = false, stack: number | 'new' = 0) => {
     if (id === target) return;
-    // The Markups list comes from the bottom dock: it has no side yet, and the dock gives way to Links.
-    const fromBottom = id === 'markups' && !ws.markupsDocked;
-    const from = fromBottom ? null : panelSide(id);
-    if (fromBottom) {
-      setBottomTab('links');
-      setShowBottom(false);
+    const d = currentDock();
+    const from = findPanel(d, id);
+    let before: string | undefined;
+    if (target) {
+      const at = findPanel(d, target);
+      const tabs = at ? d[at.zone][at.stack]!.tabs.filter((x) => x !== id) : [];
+      before = after ? tabs[tabs.indexOf(target) + 1] : target;
+      if (at) stack = at.stack;
     }
-    const ids = orderedRail.map((r) => r.id).filter((x) => x !== id);
-    if (target) ids.splice(ids.indexOf(target) + (after ? 1 : 0), 0, id);
-    else ids.push(id);
-    updateWorkspace((w) => ({
-      ...w,
-      panelOrder: ids,
-      rightPanels: side === 'right' ? [...w.rightPanels.filter((x) => x !== id), id] : w.rightPanels.filter((x) => x !== id),
-      ...(id === 'markups' ? { markupsDocked: true } : {}),
-    }));
-    if (from === side) return;
-    if (side === 'right') {
-      if (leftTab === id) setLeftOpen(false);
+    updateDock((cur) => movePanel(cur, id, { zone, stack, ...(before ? { before } : {}) }));
+    // Leaving the bottom dock: it moves on to another tab, and closes with nothing left in it.
+    if (from?.zone === 'bottom' && zone !== 'bottom') {
+      const rest = d.bottom[0]!.tabs.filter((x) => x !== id) as LeftTab[];
+      if (!rest.length) {
+        setBottomTab('links');
+        setShowBottom(false);
+      } else if (bottomTab === id) setBottomTab(rest[0]!);
+    }
+    // Leaving a side's main panel: that side moves on to its next panel, or closes.
+    const leaving = from && from.zone !== 'bottom' && from.stack === 0 && (from.zone !== zone || stack !== 0) ? from.zone : null;
+    if (leaving) {
+      const next = (leaving === 'left' ? leftRail : rightRail).find((r) => r.id !== id)?.id;
+      if ((leaving === 'left' ? leftTab : rightTab) === id) {
+        if (next && zone === leaving) (leaving === 'left' ? setLeftTab : setRightTab)(next);
+        else (leaving === 'left' ? setLeftOpen : setRightOpen)(false);
+      }
+    }
+    if (zone === 'bottom') {
+      showBottomPanel(id);
+      return;
+    }
+    if (stack !== 0) {
+      (zone === 'right' ? setRightOpen : setLeftOpen)(true);
+      return;
+    }
+    if (from?.zone === zone && from.stack === 0) return;
+    if (zone === 'right') {
       setRightTab(id);
       setRightOpen(true);
     } else {
-      if (rightTab === id) setRightOpen(false);
       setLeftTab(id);
       setLeftOpen(true);
     }
   };
 
+  /** Window › Customize Toolbars, with the ribbon's tabs and groups when the ribbon is shown (it draws the dialog then). */
+  const customizeToolbars = (tabs: RibbonTabGroups[] | null) => (
+    <CustomizeToolbarsDialog
+      commands={commandMap}
+      quickAccess={quickAccess}
+      showQuickAccess={!ws.hideQuickAccess}
+      onQuickAccess={setQuickAccess}
+      onShowQuickAccess={(show) => updateWorkspace((w) => ({ ...w, hideQuickAccess: !show }))}
+      ribbon={tabs ? ribbonLayout : null}
+      ribbonTabs={tabs}
+      onRibbon={setRibbonLayout}
+      onClose={() => setToolbarsOpen(false)}
+    />
+  );
+
+  /** Arrange Panels: puts a panel where its list says (a dock spot, its own window, or hidden). */
+  const choosePanelPlace = (id: LeftTab, choice: PanelChoice) => {
+    if (choice === 'hidden') {
+      updateWorkspace((w) => ({ ...w, hiddenPanels: [...w.hiddenPanels.filter((x) => x !== id), id] }));
+      if (leftTab === id) setLeftOpen(false);
+      if (rightTab === id) setRightOpen(false);
+      return;
+    }
+    if (ws.hiddenPanels.includes(id)) updateWorkspace((w) => ({ ...w, hiddenPanels: w.hiddenPanels.filter((x) => x !== id) }));
+    if (choice === 'window') {
+      updateDock((d) => setFloating(d, id, true));
+      return;
+    }
+    if (currentDock().floating.includes(id)) updateDock((d) => setFloating(d, id, false));
+    if (spotOf(currentDock(), id) === choice) return;
+    if (choice === 'belowLeft' || choice === 'belowRight') {
+      const side = choice === 'belowLeft' ? 'left' : 'right';
+      dockPanel(id, side, undefined, false, belowStack(currentDock(), side));
+    }
+    else dockPanel(id, choice);
+  };
+
   /** Moves the Markups list back from a side panel to the bottom dock. */
-  const undockMarkups = () => {
-    if (!ws.markupsDocked) return;
-    updateWorkspace((w) => ({ ...w, markupsDocked: false, rightPanels: w.rightPanels.filter((x) => x !== 'markups') }));
-    if (leftTab === 'markups') setLeftOpen(false);
-    if (rightTab === 'markups') setRightOpen(false);
-    setBottomTab('markups');
-    setShowBottom(true);
-    setDockOpen(true);
+  const undockMarkups = () => dockPanel('markups', 'bottom');
+
+  /** Where a panel can go: each side, the bottom dock, a stack below either side's panel, or its own window (also how to move one from the keyboard). */
+  const moveMenu = (id: LeftTab): MenuEntry[] => {
+    const panel = leftTitles()[id];
+    const place = findPanel(dock, id);
+    const floating = dock.floating.includes(id);
+    const below = (side: DockSide) => place?.zone === side && place.stack > 0;
+    return [
+      ...(!narrowScreen()
+        ? [
+            { label: msg('Dock {panel} on the Left', { panel }), disabled: place?.zone === 'left' && place.stack === 0, onClick: () => dockPanel(id, 'left') },
+            { label: msg('Dock {panel} on the Right', { panel }), disabled: place?.zone === 'right' && place.stack === 0, onClick: () => dockPanel(id, 'right') },
+            { label: msg('Dock {panel} at the Bottom', { panel }), disabled: place?.zone === 'bottom', onClick: () => dockPanel(id, 'bottom') },
+            { label: msg('Stack {panel} Below the Left Panel', { panel }), disabled: below('left'), onClick: () => dockPanel(id, 'left', undefined, false, belowStack(dock, 'left')) },
+            { label: msg('Stack {panel} Below the Right Panel', { panel }), disabled: below('right'), onClick: () => dockPanel(id, 'right', undefined, false, belowStack(dock, 'right')) },
+          ]
+        : []),
+      floating
+        ? { label: msg('Put {panel} Back in the App', { panel }), onClick: () => updateDock((d) => setFloating(d, id, false)) }
+        : { label: msg('Open {panel} in Its Own Window', { panel }), onClick: () => updateDock((d) => setFloating(d, id, true)) },
+    ];
   };
 
   /** Right-click on the markup toolbar: add any tool to it as a button, or take one off. */
@@ -9126,14 +9930,7 @@ export function App() {
 
   /** Right-click on the panel rail: move the clicked panel to the other side, turn each panel on or off, or restore the default order. */
   const panelsMenu = (clicked?: LeftTab): MenuEntry[] => [
-    ...(clicked && !narrowScreen()
-      ? [
-          panelSide(clicked) === 'left'
-            ? { label: msg('Dock {panel} on the Right', { panel: leftTitles()[clicked]! }), onClick: () => dockPanel(clicked, 'right') }
-            : { label: msg('Dock {panel} on the Left', { panel: leftTitles()[clicked]! }), onClick: () => dockPanel(clicked, 'left') },
-          SEP,
-        ]
-      : []),
+    ...(clicked ? [...moveMenu(clicked), SEP] : []),
     ...orderedRail.map(({ id, title, experimental }): MenuEntry => ({
       label: experimental ? `${title} (Experimental)` : title,
       checked: !ws.hiddenPanels.includes(id),
@@ -9146,22 +9943,23 @@ export function App() {
       },
     })),
     SEP,
-    { label: msg('Reset Panel Order'), disabled: !ws.panelOrder.length, onClick: () => updateWorkspace((w) => ({ ...w, panelOrder: [] })) },
+    { label: msg('Reset Panel Order'), disabled: JSON.stringify(resetOrder(dock, RAIL_IDS())) === JSON.stringify(dock), onClick: () => updateDock((d) => resetOrder(d, RAIL_IDS())) },
     {
       label: msg('Dock All Panels on the Left'),
-      disabled: !ws.rightPanels.length,
+      disabled: !dock.right.some((st) => st.tabs.length) && dock.left.length < 2,
       onClick: () => {
-        updateWorkspace((w) => ({ ...w, rightPanels: [] }));
+        updateDock((d) => dockAllOn(d, 'left'));
         setRightOpen(false);
       },
     },
+    { label: msg('Arrange Panels…'), onClick: () => setArrangeOpen(true) },
   ];
 
   /** Right-click on the menu bar, toolbars, panel rail or status bar: which parts of the window show. */
   const layoutMenu = (): MenuEntry[] => [
     { label: msg('Markup Toolbar'), checked: showTools, onClick: toggleToolbar },
     { label: msg('Panels'), checked: leftOpen, onClick: () => setLeftOpen((s) => !s) },
-    ...(rightRail.length ? [{ label: msg('Right Panels'), checked: rightShown, onClick: () => commandActions.toggleRight() } as MenuEntry] : []),
+    ...(rightHas ? [{ label: msg('Right Panels'), checked: rightShown, onClick: () => commandActions.toggleRight() } as MenuEntry] : []),
     { label: msg('Markups List'), checked: bottomOpen, onClick: toggleBottom },
     { label: split ? msg('Unsplit') : msg('Split View'), shortcut: 'Ctrl+2', disabled: !split && !activeOpen, onClick: () => (split ? unsplit() : startSplit()) },
     SEP,
@@ -9518,6 +10316,62 @@ export function App() {
   };
   portalDrawnRef.current = (pane, pageIndex, points) => setPortalDialog({ pane, draft: { pageIndex, points } });
   usePortalGuides([[ctl, open?.store, open?.doc.pages.length], [ctlB, openB?.store, openB?.doc.pages.length]]);
+  // Portals across documents: every open PDF passes its mirrored items' changes to the others.
+  const portalFiles = useMemo<PortalFile[]>(() => [...pdfTabs(tabsA), ...pdfTabs(tabsB)].filter((t, i, all) => hasPortals(t.store) && all.findIndex((u) => u.store === t.store) === i), [tabsA, tabsB]);
+  usePortalPeers(portalFiles);
+  /** Shows the portal's outline on a page, whole (Align Portal Page picks points around it). */
+  const showPortalOn = (c: { viewer: TileViewer } | null | undefined, portal: MarkupPortal, page: number) => {
+    const pts = outlineOn(portal, page);
+    const xs = pts.map((p) => p[0]);
+    const ys = pts.map((p) => p[1]);
+    c?.viewer.zoomToRect({ x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) }, 1.3, page);
+  };
+  /** Align Portal Page: pick two points on the portal's page (shown first), then the same two on the page. */
+  const startPortalAlign = (pane: Pane, portalId: string, page: number) => {
+    const target = pane === 'b' ? openB : open;
+    const c = pane === 'b' ? ctlB : ctl;
+    const portal = target?.store.portals().find((p) => p.id === portalId);
+    if (!target || !c || !portal) return;
+    setPortalAlign({ pane, portalId, page });
+    showPortalOn(c, portal, portal.sourcePage);
+    c.tools.setTool('portalAlign');
+    setNotice(msg('Align Portal Page, step 1 of 2: click two points on page {source} that you can find on both sheets, such as two grid line crossings.', { source: portal.sourcePage + 1 }));
+  };
+  portalAlignPointsRef.current = (pane, pageIndex, p0, p1) => {
+    const st = portalAlignRef.current;
+    const target = pane === 'b' ? openB : open;
+    const c = pane === 'b' ? ctlB : ctl;
+    const portal = target?.store.portals().find((p) => p.id === st?.portalId);
+    if (!st || st.pane !== pane || !target || !c || !portal) return;
+    if (!st.onSource) {
+      if (pageIndex !== portal.sourcePage) {
+        setNotice(msg('Click the two points on page {source}, the portal page, first.', { source: portal.sourcePage + 1 }));
+        return;
+      }
+      setPortalAlign({ ...st, onSource: [p0, p1] });
+      showPortalOn(c, portal, st.page);
+      setNotice(msg('Align Portal Page, step 2 of 2: click the same two points, in the same order, on page {page}.', { page: st.page + 1 }));
+      return;
+    }
+    if (pageIndex !== st.page) {
+      setNotice(msg('Click the same two points on page {page}.', { page: st.page + 1 }));
+      return;
+    }
+    const next = alignedByPoints(portal, st.page, st.onSource, [p0, p1]);
+    setPortalAlign(null);
+    c.tools.setTool('select');
+    if (!next) {
+      setNotice(msg('The two points are too close together: pick points further apart.'));
+      return;
+    }
+    const r = target.store.setPortal(next);
+    setNotice(msg('Page {page} aligned: {count, plural, one {# copy} other {# copies}} moved to where the drawing sits.', { page: st.page + 1, count: r.moved }));
+  };
+  // Leaving the tool (Esc, another tool) ends Align Portal Page.
+  const alignToolNow = (portalAlign?.pane === 'b' ? toolsStateB : toolsStateA).tool;
+  useEffect(() => {
+    if (portalAlign && alignToolNow !== 'portalAlign') setPortalAlign(null);
+  }, [portalAlign, alignToolNow]);
   stitchRegionRef.current = (pane, pageIndex, points) => {
     const doc = pane === 'b' ? openB : open;
     if (!doc || doc.store.readOnly) return;
@@ -9541,7 +10395,7 @@ export function App() {
         pageIndex={idx}
         pageCount={count}
         disabled={!o || !count}
-        zoom={s?.zoom ?? 1}
+        zoomSource={viewer}
         fitMode={s?.fitMode ?? null}
         maxZoom={prefs.maxZoom}
         continuous={s?.mode === 'continuous'}
@@ -9555,7 +10409,7 @@ export function App() {
         onLayout={(columns, cover, continuous) => {
           setSpread({ columns, cover });
           viewer?.setSpread(columns, cover);
-          viewer?.setPageMode(continuous ? 'continuous' : 'single');
+          if (continuous !== undefined) viewer?.setPageMode(continuous ? 'continuous' : 'single');
         }}
         tool={toolsState.tool}
         onTool={(t) => (which === 'b' ? ctlB : ctl)?.tools.setTool(t)}
@@ -9798,17 +10652,50 @@ export function App() {
           setNotice(msg('Created {count, plural, one {# field} other {# fields}}.', { count: specs.length }));
         }
       })().catch((err) => setError(msg('Finding fields failed: {value}', { value: err instanceof Error ? err.message : String(err) }))),
+    xfaToPages: () =>
+      void (async () => {
+        const cur = activeOpen;
+        if (!cur) return;
+        const xfa = formModels[cur.file.hash]?.xfa;
+        if (!xfa) {
+          setNotice(msg('This document is not an XFA form.'));
+          return;
+        }
+        if (xfa.kind === 'static' && !confirm(msg('This XFA form has standard fields already and can be filled in as it is. Convert it to pages laid out from its design anyway?'))) return;
+        const { xfaToPdf } = await import('./documents/xfa');
+        let made = null as { pages: number; fields: number; messages: string[]; notes: unknown[]; invalid: { field: string; message: string }[] } | null;
+        const ok = await editForm(
+          cur.file.id,
+          msg('Converting the XFA form'),
+          async (bytes) => {
+            const r = await xfaToPdf(bytes);
+            if (!r) throw new Error(msg('The XFA form has no design to lay out.'));
+            made = r;
+            return r.bytes;
+          },
+          msg('Converted from an XFA form'),
+        );
+        if (ok && made) {
+          const { pages, fields, messages, notes, invalid } = made;
+          showPanel('forms');
+          const parts = [msg('Converted the XFA form to {pages, plural, one {# page} other {# pages}} with {fields, plural, one {# field} other {# fields}}.', { pages, fields })];
+          if (messages.length) parts.push(msg('The form says: {value}', { value: [...new Set(messages)].join(' / ') }));
+          if (invalid.length) parts.push(msg('Not valid: {value}', { value: invalid.map((i) => `${i.field}: ${i.message}`).join(' / ') }));
+          if (notes.length) parts.push(msg('{count, plural, one {# part} other {# parts}} of its scripts could not be run.', { count: notes.length }));
+          setNotice(parts.join(' '));
+        }
+      })().catch((err) => setError(msg('Converting the XFA form failed: {value}', { value: err instanceof Error ? err.message : String(err) }))),
     archivePdfA: () =>
       void (async () => {
         const cur = activeOpen;
         if (!cur || !(await rewriteSigned(cur.doc, msg('An archive copy (PDF/A)')))) return;
         const { archiveAsPdfA } = await import('./documents/pdfa');
-        const { embedFontFile } = await import('./documents/archiveFonts');
+        const { embedFontFile, standardFontFile } = await import('./documents/archiveFonts');
         const base = cur.file.name.replace(/\.pdf$/i, '');
         // Markup text carries its fonts (PDF/A does not allow the standard ones unembedded), and
         // hidden markups are left out: the archive shows what is shown.
         const markups = cur.store.all().filter((m) => !m.hidden);
-        const { bytes, changes, blocking } = await archiveAsPdfA(await annotatedBytes(cur, { markups, embedFont: embedFontFile }), base);
+        const { bytes, changes, blocking } = await archiveAsPdfA(await annotatedBytes(cur, { markups, embedFont: embedFontFile }), base, { standardFont: standardFontFile });
         const done = changes.length ? ` ${changes.join(' ')}` : '';
         if (!blocking.length) {
           download(`${base} (PDF-A).pdf`, new Blob([bytes as BlobPart], { type: 'application/pdf' }));
@@ -9907,7 +10794,7 @@ export function App() {
     spread: (columns, cover, continuous) => {
       setSpread({ columns, cover });
       v?.setSpread(columns, cover);
-      v?.setPageMode(continuous ? 'continuous' : 'single');
+      if (continuous !== undefined) v?.setPageMode(continuous ? 'continuous' : 'single');
     },
     splitHorizontal: () => {
       setSplitHorizontal(true);
@@ -9931,6 +10818,11 @@ export function App() {
       setSplitHorizontal(false);
       startSplit();
     },
+    splitSame: () => {
+      setSplitHorizontal(false);
+      startSplit(true);
+    },
+    newWindow: startWindow,
     unsplit,
     switchPanes: swapPanes,
     balance: () => setSplitRatio(0.5),
@@ -9983,9 +10875,25 @@ export function App() {
     },
     compare: () => setCompareOpen('compare'),
     semanticCompare: () => showPanel('ai'),
-    batch: (kind) => (kind === 'summary' ? setSummaryOpen(true) : setBatchOpen(kind)),
+    batch: (kind) => {
+      setBatchPreset(undefined);
+      if (kind === 'summary') setSummaryOpen(true);
+      else setBatchOpen(kind);
+    },
+    sequences: () => setSequencesOpen(true),
     security: () => setSecurityOpen(true),
     showPanel: (tab) => showPanel(tab),
+    toggleChat: () => {
+      if (chatPane.open) chatPane.setOpen(false);
+      else {
+        chatPane.setTab('chat');
+        chatPane.setOpen(true);
+      }
+    },
+    checkpoints: () => {
+      chatPane.setTab('checkpoints');
+      chatPane.setOpen(true);
+    },
     focusPanel: (id) => {
       if (id === 'markups' && ws.markupsDocked) showPanel('markups');
       else if (id === 'markups' || id === 'links') showBottomPanel(id);
@@ -9994,7 +10902,7 @@ export function App() {
     togglePanels: () => {
       const open = leftOpen || rightShown || bottomOpen;
       setLeftOpen(!open);
-      setRightOpen(!open && rightRail.length > 0);
+      setRightOpen(!open && rightHas);
       setShowBottom(!open);
       if (!open) setDockOpen(true);
     },
@@ -10047,6 +10955,7 @@ export function App() {
     slipSheet: () => setSlipSheetOpen(true),
     closeOut: () => setCloseOutOpen(true),
     revisions: () => activeOpen && setRevisionsOf(activeOpen.file.id),
+    open3dContent: () => activeOpen && void open3dContent(activeOpen),
     overlay: () => setCompareOpen('overlay'),
     ocr: () => {
       const cur = activeOpen;
@@ -10092,7 +11001,19 @@ export function App() {
     takeoffReview: () => setTakeoffReviewOpen(true),
     cutout: startCutoutFromSelection,
     syncExcel: () => setSyncOpen(true),
+    quantityLink: () => setQuantityLinkOpen(true),
+    updateQuantityLinks: () => {
+      if (!quantityLinks.saved.workbook || !quantityLinks.saved.links.length) {
+        setQuantityLinkOpen(true);
+        return;
+      }
+      void quantityLinks.update(true);
+    },
     portals: () => setPortalDialog({ pane: paneB ? 'b' : 'a' }),
+    alignPortalPage: () => {
+      const portal = activeOpen && portalToAlign(activeOpen.store.portals(), pageIndex);
+      if (portal) startPortalAlign(paneB ? 'b' : 'a', portal.id, pageIndex);
+    },
     breakPortalLink: () => {
       activeOpen?.store.breakPortalLinks(selectedMarkups.filter((m) => m.portalLink).map((m) => m.id));
       setNotice(msg('The selected markups are no longer mirrored: they are ordinary markups on their page now.'));
@@ -10115,8 +11036,16 @@ export function App() {
     toggleToolbar,
     setToolbarStyle: (toolbarStyle, collapsed) => updateWorkspace((w) => ({ ...w, toolbarStyle, showToolbar: true, ribbonCollapsed: collapsed ?? w.ribbonCollapsed })),
     resetLayout,
+    arrangePanels: () => setArrangeOpen(true),
+    customizeToolbars: () => setToolbarsOpen(true),
+    toggleQuickAccess: () => updateWorkspace((w) => ({ ...w, hideQuickAccess: !w.hideQuickAccess })),
     toggleLeft: () => setLeftOpen((s) => !s),
-    toggleRight: () => (rightShown ? setRightOpen(false) : showPanel(panelSide(rightTab) === 'right' ? rightTab : rightRail[0]!.id)),
+    toggleRight: () => {
+      if (rightShown) setRightOpen(false);
+      else if (onRail(rightTab, 'right')) showPanel(rightTab);
+      else if (rightRail[0]) showPanel(rightRail[0].id);
+      else setRightOpen(true);
+    },
     toggleBottom,
     commandPalette: () => setPaletteOpen(true),
     manageStamps: () => {
@@ -10137,6 +11066,41 @@ export function App() {
     },
     connectorRoute: (route) => activeTools?.setConnectorRoute(route),
     model3d: (action) => activeModel?.view.controls()?.run(action),
+    addPhotos: () => {
+      const m = selectedMarkups[0];
+      if (m) photoActions.add(m.id);
+    },
+    takePhoto: () => {
+      const m = selectedMarkups[0];
+      if (m) photoActions.camera(m.id);
+    },
+    viewPhotos: () => {
+      const m = selectedMarkups[0];
+      if (m?.photos?.[0]) photoActions.open(m.id, m.photos[0].id);
+    },
+    punchTool: armPunchTool,
+    punchColumns: () => activeOpen && ensurePunchColumns(activeOpen.store, true),
+    stepStatus: stepSelectedStatus,
+    showOpenItems: () => void showOpenItems(),
+    punchReport: () => setPunchReportOpen(true),
+  };
+  /** Document › Open 3D Content: each U3D or PRC model in the PDF's 3D annotations, in a 3D tab of its own. */
+  const open3dContent = async (o: OpenFile) => {
+    try {
+      const { pdf3dContent } = await import('@nb/markup/pdf3d');
+      const found = await pdf3dContent(await readFile(o.file.hash));
+      if (!found.length) {
+        setNotice(msg('This PDF has no 3D content.'));
+        return;
+      }
+      const base = o.file.name.replace(/\.pdf$/i, '');
+      for (const [i, content] of found.entries()) {
+        const name = found.length > 1 ? msg('{name} 3D {number}', { name: base, number: i + 1 }) : msg('{name} 3D', { name: base });
+        await openCreated(`${name}.${content.format.toLowerCase()}`, content.bytes.slice().buffer);
+      }
+    } catch (err) {
+      setError(msg('The 3D content could not be opened: {value}', { value: err instanceof Error ? err.message : String(err) }));
+    }
   };
   /** A new document that is a copy of a template document (its markups too), under `name`. */
   const copyTemplate = async (choice: StoredFile, name: string) => {
@@ -10242,7 +11206,7 @@ export function App() {
       }
       const file = await pickFile('.xfdf,.xml,application/vnd.adobe.xfdf,application/xml,text/xml');
       if (!file) return;
-      const found = markupsFromXfdf(await file.text(), (i) => (matrices[i] ? invertMatrix(matrices[i]) : null)).filter((m) => m.pageIndex < cur.doc.pages.length);
+      const found = markupsFromXfdf(await file.text(), (i) => (matrices[i] ? invertMatrix(matrices[i]) : null), cur.store.all()).filter((m) => m.pageIndex < cur.doc.pages.length);
       addImported(cur, found, file.name);
     } catch (err) {
       setError(msg('XFDF {dir} failed: {value}', { dir, value: err instanceof Error ? err.message : String(err) }));
@@ -10267,6 +11231,8 @@ export function App() {
       const sizes = (await PDFDocument.load(await readFile(cur.file.hash), { ignoreEncryption: true, updateMetadata: false })).getPages().map((p) => p.getSize());
       const { markups, skipped } = await markupsFromFdf(await file.arrayBuffer(), (i) => matrices[i] ?? null, {
         pageSize: (i) => sizes[i] ?? null,
+        // Replies to markups already here attach to them.
+        existing: cur.store.all(),
         // Stamps are only an appearance stream in an FDF; PDFium draws them from a PDF built around them.
         open: async (pdf) => {
           const doc = await ctl!.engine.open(pdf.slice().buffer);
@@ -10376,14 +11342,13 @@ export function App() {
             ...(m.groupId ? { groupId: groupIds.get(m.groupId) ?? groupIds.set(m.groupId, `bax-group-${nm ?? crypto.randomUUID()}`).get(m.groupId)! } : {}),
           };
           // One of the PDF's own markups, or one imported or made here before: updated in place.
-          const own = inj.same[m.pageIndex]?.[index];
-          const existing =
-            (own !== undefined ? store.all().find((x) => x.pageIndex === m.pageIndex && x.pdfAnnot?.index === own && !x.pdfAnnot.space) : undefined) ??
-            store.get(m.id) ??
-            (nm ? store.get(`bax-${nm}`) : undefined);
+          const existing = existingMarkupFor(store.all(), { id: m.id, pageIndex: m.pageIndex, nm, ownIndex: inj.same[m.pageIndex]?.[index] });
           if (existing) {
             const { id: _id, createdAt: _created, ...patch } = content;
-            const next = { ...patch, groupId: existing.groupId };
+            // Replies made here since the file was exported stay, beside the file's.
+            const fileReplies = new Set((patch.replies ?? []).map((r) => r.id));
+            const replies = [...(patch.replies ?? []), ...(existing.replies ?? []).filter((r) => !fileReplies.has(r.id))].sort((a, b) => a.createdAt - b.createdAt);
+            const next = { ...patch, ...(replies.length ? { replies } : {}), groupId: existing.groupId };
             // A markup the file has as it is here stays untouched (so saving leaves its annotation as it was).
             if (markupDigest({ ...existing, ...next }) === markupDigest(existing)) same++;
             else {
@@ -10429,56 +11394,62 @@ export function App() {
   const runPublish = async (req: PublishRequest) => {
     const cur = activeOpen;
     if (!cur) return;
-    const job = startJob(`${req.kind === 'pdf' ? 'Publish' : 'Page images'} · ${cur.file.name}`, { kind: 'publish', cancellable: false });
     const base = cur.file.name.replace(/\.pdf$/i, '');
+    // Page images can be many large renders: they wait their turn, show each page, and can be cancelled.
     try {
-      if (req.kind === 'pdf') {
-        const p = await import('./documents/process');
-        let bytes: Uint8Array = await annotatedBytes(cur);
-        if (req.flatten) bytes = (await p.flattenAnnotations(bytes, null)).bytes;
-        if (req.reduce) bytes = (await p.reduceFileSize(bytes, (jpeg) => recompressJpeg(jpeg, req.quality))).bytes;
-        else if (req.clean) {
-          const { PDFDocument } = await import('pdf-lib');
-          bytes = await (await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false })).save({ useObjectStreams: true });
+      await runJob(`${req.kind === 'pdf' ? 'Publish' : 'Page images'} · ${cur.file.name}`, async ({ signal, progress }) => {
+        if (req.kind === 'pdf') {
+          const p = await import('./documents/process');
+          let bytes: Uint8Array = await annotatedBytes(cur);
+          if (req.flatten) bytes = (await p.flattenAnnotations(bytes, null)).bytes;
+          if (req.reduce) bytes = (await p.reduceFileSize(bytes, (jpeg) => recompressJpeg(jpeg, req.quality))).bytes;
+          else if (req.clean) {
+            const { PDFDocument } = await import('pdf-lib');
+            bytes = await (await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false })).save({ useObjectStreams: true });
+          }
+          download(`${base} (published).pdf`, new Blob([bytes as BlobPart], { type: 'application/pdf' }));
+        } else {
+          const { renderPageImages, pageNumberLabel } = await import('./documents/pageImages');
+          const store = cur.store;
+          const legends = { all: () => store.all(), scaleFor: (p: number) => store.scaleFor(p), scaleOf: (m: Markup) => store.scaleOf(m) };
+          const { tiffCompression, multiPageTiff, imagePageNumber } = settings.get();
+          const images = await renderPageImages(cur.doc, req.pages, {
+            dpi: req.dpi,
+            format: req.format,
+            colour: req.colour,
+            tiff: { compression: tiffCompression, multiPage: multiPageTiff },
+            signal,
+            onPage: (done, total) => progress(done, total, msg('Page {number} of {count}', { number: done, count: total })),
+            ...(req.markups
+              ? {
+                  drawMarkups: (ctx: OffscreenCanvasRenderingContext2D, pageIndex: number, zoom: number) => {
+                    for (const m of store.forPage(pageIndex).sort((a, b) => a.createdAt - b.createdAt)) drawMarkup(ctx as unknown as CanvasRenderingContext2D, m, zoom, store.scaleOf(m), legends);
+                  },
+                }
+              : {}),
+          });
+          const ext = req.format === 'png' ? 'png' : req.format === 'tiff' ? 'tif' : 'jpg';
+          // Preferences › Images › Page Number: e.g. "Page 001", its digits replaced by the page number.
+          const label = (i: number) => {
+            const p = req.pages[i]!;
+            return (cur.store.allSheets()[p]?.number || pageNumberLabel(imagePageNumber, p + 1)).replace(/[\\/:*?"<>|]+/g, '_');
+          };
+          if (req.format === 'tiff' && multiPageTiff && req.pages.length > 1) download(`${base}.tif`, new Blob([images[0] as BlobPart], { type: 'image/tiff' }));
+          else if (images.length === 1) download(`${base} ${label(0)}.${ext}`, new Blob([images[0] as BlobPart], { type: `image/${req.format}` }));
+          else {
+            const { zipFiles } = await import('./documents/zip');
+            download(`${base} images.zip`, new Blob([zipFiles(images.map((data, i) => ({ name: `${base} ${label(i)}.${ext}`, data }))) as BlobPart], { type: 'application/zip' }));
+          }
         }
-        download(`${base} (published).pdf`, new Blob([bytes as BlobPart], { type: 'application/pdf' }));
-      } else {
-        const { renderPageImages, pageNumberLabel } = await import('./documents/pageImages');
-        const store = cur.store;
-        const legends = { all: () => store.all(), scaleFor: (p: number) => store.scaleFor(p), scaleOf: (m: Markup) => store.scaleOf(m) };
-        const { tiffCompression, multiPageTiff, imagePageNumber } = settings.get();
-        const images = await renderPageImages(cur.doc, req.pages, {
-          dpi: req.dpi,
-          format: req.format,
-          colour: req.colour,
-          tiff: { compression: tiffCompression, multiPage: multiPageTiff },
-          ...(req.markups
-            ? {
-                drawMarkups: (ctx: OffscreenCanvasRenderingContext2D, pageIndex: number, zoom: number) => {
-                  for (const m of store.forPage(pageIndex).sort((a, b) => a.createdAt - b.createdAt)) drawMarkup(ctx as unknown as CanvasRenderingContext2D, m, zoom, store.scaleOf(m), legends);
-                },
-              }
-            : {}),
-        });
-        const ext = req.format === 'png' ? 'png' : req.format === 'tiff' ? 'tif' : 'jpg';
-        // Preferences › Images › Page Number: e.g. "Page 001", its digits replaced by the page number.
-        const label = (i: number) => {
-          const p = req.pages[i]!;
-          return (cur.store.allSheets()[p]?.number || pageNumberLabel(imagePageNumber, p + 1)).replace(/[\\/:*?"<>|]+/g, '_');
-        };
-        if (req.format === 'tiff' && multiPageTiff && req.pages.length > 1) download(`${base}.tif`, new Blob([images[0] as BlobPart], { type: 'image/tiff' }));
-        else if (images.length === 1) download(`${base} ${label(0)}.${ext}`, new Blob([images[0] as BlobPart], { type: `image/${req.format}` }));
-        else {
-          const { zipFiles } = await import('./documents/zip');
-          download(`${base} images.zip`, new Blob([zipFiles(images.map((data, i) => ({ name: `${base} ${label(i)}.${ext}`, data }))) as BlobPart], { type: 'application/zip' }));
-        }
-      }
+      }, { kind: 'publish', lane: HEAVY, cancellable: req.kind !== 'pdf' });
       setPublishFor(null);
     } catch (err) {
+      if (isAbort(err)) {
+        setPublishFor(null);
+        return setNotice(msg('Export cancelled; nothing was saved.'));
+      }
       const error = err instanceof Error ? err.message : String(err);
       setError(req.kind === 'pdf' ? msg('Publish failed: {error}', { error }) : msg('Export failed: {error}', { error }));
-    } finally {
-      job.end();
     }
   };
 
@@ -10492,6 +11463,7 @@ export function App() {
     pageCount,
     pageIndex,
     libraryCount: library.length,
+    chatOpen: chatPane.open,
     templateCount: library.filter((f) => f.template).length,
     canSaveCopy: (() => {
       const d = studioDocOf(activeOpen?.file.id);
@@ -10505,6 +11477,7 @@ export function App() {
     selectionLocked: selectedMarkups.some((m) => m.locked),
     selectionGrouped: selectedMarkups.some((m) => m.groupId),
     selectionLinked: anyLinked(selectedMarkups),
+    portalAlignable: !!activeOpen && !!portalToAlign(activeOpen.store.portals(), pageIndex),
     selectionJoinable: selectedMarkups.filter(canJoin).length > 1,
     selectionExplodable: selectedMarkups.some(canExplode),
     selectionCloudable: selectedMarkups.some(canCloud),
@@ -10512,6 +11485,7 @@ export function App() {
     selectionAutoSizable: selectedMarkups.some(canAutoSize),
     selectionCroppable: selectedMarkups.filter((m) => m.type === 'image' && m.image && !m.locked).length === 1,
     selectionPictures: selectedMarkups.filter((m) => m.type === 'image' && m.image && !m.locked).length,
+    selectionPhotos: selectedMarkups.length === 1 ? (selectedMarkups[0]!.photos?.length ?? 0) : 0,
     selectionCropped: selectedMarkups.some((m) => m.type === 'image' && !m.locked && !!cropOf(m)),
     selectionFits: (tool) => (tool === 'offset' ? !selectedMarkups.length || selectedMarkups.some(canOffset) : cadToolFits(tool, selectedMarkups)),
     canPaste: clipboardCount > 0,
@@ -10520,6 +11494,7 @@ export function App() {
     canUndo: !!activeOpen && activeOpen.store.undoHistory().length > 0,
     split,
     splitHorizontal,
+    splitWindow,
     mirrored: mirrorRef.current,
     sync,
     columns: spread.columns,
@@ -10540,9 +11515,10 @@ export function App() {
     showToolbar: showTools,
     toolbarStyle: ws.toolbarStyle,
     ribbonCollapsed: ws.ribbonCollapsed,
+    showQuickAccess: !ws.hideQuickAccess,
     showLeft: leftOpen,
     showRight: rightShown,
-    hasRightPanels: rightRail.length > 0,
+    hasRightPanels: rightHas,
     showBottom: bottomOpen,
     tool: toolsState.tool,
     settings: prefs,
@@ -10640,41 +11616,9 @@ export function App() {
     );
   };
 
-  /** The side panel on one side of the window, showing the panel picked on that side's rail. */
-  const sidePanel = (side: DockSide) => {
-    const tab = side === 'left' ? leftTab : rightTab;
-    if (!(side === 'left' ? leftOpen : rightOpen) || panelSide(tab) !== side || panelUnavailable(tab, activeOpen?.store)) return null;
-    // Only panels belonging to the active mode (PDF vs 3D) render in the sidebar.
-    if (!(side === 'left' ? leftRail : rightRail).some((r) => r.id === tab)) return null;
-    const width = side === 'left' ? shownWidths.left : shownWidths.right;
-    const close = () => (side === 'left' ? setLeftOpen(false) : setRightOpen(false));
-    return (
-      <aside
-        className={`panel side ${side}${tab === 'sessions' || tab === 'projects' ? ' rc-chrome' : ''}${railDrag?.side === side && !railDrag.over ? ' drop-target' : ''}`}
-        style={{ width }}
-        onDragOver={(e) => dragOverSide(e, side)}
-        onDrop={(e) => dropOnSide(e, side)}
-      >
-        <h2
-          style={tab === 'layers' ? { display: 'none' } : undefined}
-          draggable
-          title={msg('Drag to the left or right side of the window to dock this panel there')}
-          onDragStart={(e) => startPanelDrag(e, tab)}
-          onDragEnd={() => setRailDrag(null)}
-        >
-          {leftTitles()[tab]}
-          {tab === 'markups' && (
-            <button className="drawer-popout" aria-label={msg('Dock the Markups list at the bottom')} title={msg('Dock at the bottom of the window')} draggable={false} onClick={undockMarkups}>
-              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                <path fill="none" stroke="currentColor" strokeWidth="1.5" d="M2 2.5h12v11H2zM2 10h12" />
-              </svg>
-            </button>
-          )}
-          <button className="drawer-close" aria-label={msg('Close the panel')} title={msg('Close')} draggable={false} onClick={close}>
-            ×
-          </button>
-        </h2>
-        {tab === 'search' ? (
+  /** A panel's content, wherever it is docked: a side, a stack below one, the bottom dock or its own window. */
+  const panelBody = (tab: LeftTab): ReactNode =>
+    tab === 'search' ? (
           <SearchPanel
             activeId={activeOpen?.file.id ?? null}
             activeKey={activeOpen ? `${activeOpen.file.id}:${activeOpen.file.hash}` : null}
@@ -10710,11 +11654,7 @@ export function App() {
                 : undefined
             }
             readOnly={activeReadOnly}
-            countTools={ws.toolChests
-              .filter((t) => t.id !== RECENT_TOOLS_ID)
-              .flatMap((t) => t.items)
-              .filter((i) => i.type === 'count')
-              .map((i): CountTool => ({ id: i.id, name: i.label || i.subject || 'Count', style: i.style, ...(i.subject ? { subject: i.subject } : {}), ...(i.label ? { label: i.label } : {}), ...(i.markups ? { markups: i.markups } : {}) }))}
+            countTools={chestCountTools(ws.toolChests)}
             onApplyCount={
               activeOpen
                 ? (found, tool) => {
@@ -10740,16 +11680,7 @@ export function App() {
             onOpen={(hit, sameDoc, file) => void openDocSearchHit(hit, sameDoc, file)}
           />
         ) : tab === 'markups' ? (
-          markupsPopped ? (
-            <div className="popout-note">
-              <p>{msg('The Markups list is open in its own window.')}</p>
-              <button type="button" className="btn small" onClick={() => setMarkupsPopped(false)}>
-                {msg('Bring it back')}
-              </button>
-            </div>
-          ) : (
-            <div className="dock-body">{markupList}</div>
-          )
+          <div className="dock-body">{markupList}</div>
         ) : tab === 'pages' ? (
           <PagesPanel
             doc={activeOpen?.doc ?? null}
@@ -10809,6 +11740,7 @@ export function App() {
                 else download(`${base} form data.csv`, new Blob(['\uFEFF' + toCsv(model.fields)], { type: 'text/csv' }));
               });
             }}
+            onXfaToPages={() => commandActions.xfaToPages()}
             onImport={(file) => {
               const model = activeOpen && formModels[activeOpen.file.hash];
               if (!model) return;
@@ -10854,6 +11786,7 @@ export function App() {
             toolsState={toolsState}
             readOnly={!activeOpen || activeReadOnly}
             cellContext={cellContext}
+            photoActions={photoActions}
           />
         ) : tab === 'modify' ? (
           <ModifyPanel commands={commandMap} selectionCount={toolsState.selected.size} />
@@ -10864,6 +11797,7 @@ export function App() {
             pageCount={pageCount}
             currentPage={pageIndex}
             pageLabel={(i) => pageLabelFor(activeOpen, i)}
+            bookmarkLabels={activeOpen ? () => bookmarkLabelsFor(activeOpen) : undefined}
             editable={!!activeOpen && !activeReadOnly}
             onBookmarks={(tree) => activeOpen?.store.setBookmarks(tree)}
             onPlaces={(list) => activeOpen?.store.setPlaces(list)}
@@ -10999,6 +11933,13 @@ export function App() {
             onSideBySide={(oldId, newId) => void showSideBySide(oldId, newId)}
             onMessage={setNotice}
           />
+        ) : tab === 'chat' ? (
+          <div className="chat-moved">
+            <p>{msg('The chat now opens on the right side of the window, from the red Chat button in the status bar.')}</p>
+            <button type="button" className="btn primary" onClick={() => commandActions.toggleChat()}>
+              {chatPane.open ? msg('Hide the Chat') : msg('Open the Chat')}
+            </button>
+          </div>
         ) : tab === 'geospatial' ? (
           <GeospatialPanel
             docKey={activeOpen?.file.hash ?? null}
@@ -11119,8 +12060,6 @@ export function App() {
           />
         ) : tab === 'flags' ? (
           <FlagsPanel markups={markups} statuses={columnSet.statuses} selected={toolsState.selected} onSelect={selectFromList} onAdd={activeOpen && !activeReadOnly ? () => activeTools?.setTool('flagLabel') : null} />
-        ) : tab === 'sessions' && !desktop() ? (
-          <DesktopOnlyNotice kind="sessions" />
         ) : tab === 'projects' ? (
           <ProjectsTab
             config={appConfig}
@@ -11322,7 +12261,188 @@ export function App() {
               onRemove={(f) => void removeFile(f).then(() => forgetHandle(f.id)).then(refreshLibrary)}
             />
           );
-        })()}
+        })();
+
+  /** What a dock shows in place of a panel that is open in its own window. */
+  const floatNote = (tab: LeftTab) => (
+    <div className="popout-note">
+      <p>{msg('{panel} is open in its own window.', { panel: leftTitles()[tab] })}</p>
+      <button type="button" className="btn small" onClick={() => updateDock((d) => setFloating(d, tab, false))}>
+        {msg('Bring it back')}
+      </button>
+    </div>
+  );
+
+  /** Opens a panel's Move menu under the button that asked for it (so it works from the keyboard too). */
+  const openMoveMenu = (e: ReactMouseEvent<HTMLElement>, id: LeftTab) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const r = e.currentTarget.getBoundingClientRect();
+    setCtxMenu({ x: r.left, y: r.bottom, items: moveMenu(id) });
+    const doc = e.currentTarget.ownerDocument;
+    requestAnimationFrame(() => doc.querySelector<HTMLElement>('.ctx-menu [role="menuitem"]:not(:disabled)')?.focus());
+  };
+
+  /** The button on a panel's title that opens its Move menu. */
+  const moveButton = (id: LeftTab) => (
+    <button type="button" className="drawer-popout panel-move" aria-label={msg('Move {panel}', { panel: leftTitles()[id] })} title={msg('Move this panel: dock it elsewhere, stack it, or open it in its own window')} aria-haspopup="menu" draggable={false} onClick={(e) => openMoveMenu(e, id)}>
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+        <path fill="none" stroke="currentColor" strokeWidth="1.5" d="M8 1.5v13M1.5 8h13M8 1.5 6 3.5M8 1.5l2 2M8 14.5l-2-2M8 14.5l2-2M1.5 8l2-2M1.5 8l2 2M14.5 8l-2-2M14.5 8l-2 2" />
+      </svg>
+    </button>
+  );
+
+  const onStackResize = (side: DockSide, index: number, e: ReactPointerEvent<HTMLElement>) => {
+    e.preventDefault();
+    const section = e.currentTarget.closest('.dock-stack')?.getBoundingClientRect();
+    const box = e.currentTarget.closest('aside.panel.side')?.getBoundingClientRect();
+    if (!section || !box || !box.height) return;
+    const win = e.currentTarget.ownerDocument.defaultView ?? window;
+    const sizeAt = (y: number) => Math.max(STACK_SIZE.min, Math.min(STACK_SIZE.max, (section.bottom - y) / box.height));
+    let last: number | null = null;
+    const move = (ev: PointerEvent) => {
+      last = sizeAt(ev.clientY);
+      setStackSize({ side, index, size: last });
+    };
+    const up = () => {
+      win.removeEventListener('pointermove', move);
+      win.removeEventListener('pointerup', up);
+      setStackSize(null);
+      if (last !== null) {
+        const size = last;
+        updateDock((d) => resizeStack(d, side, index, size));
+      }
+    };
+    win.addEventListener('pointermove', move);
+    win.addEventListener('pointerup', up);
+  };
+
+  /** A stack below a side's main panel: its own tabs, Move and collapse buttons, and the panel shown. */
+  const stackSection = (side: DockSide, { stack, index, tabs }: ReturnType<typeof stacksBelow>[number]) => {
+    const active = (stack.active && tabs.includes(stack.active as LeftTab) ? stack.active : tabs[0]!) as LeftTab;
+    const size = stackSize?.side === side && stackSize.index === index ? stackSize.size : (stack.size ?? STACK_SIZE.initial);
+    const collapsed = !!stack.collapsed;
+    const dropHere = railDrag && railDrag.id !== active ? { over: true } : null;
+    return (
+      <section
+        key={`stack-${index}`}
+        className={`dock-stack${collapsed ? ' collapsed' : ''}`}
+        style={collapsed ? undefined : { flexBasis: `${Math.round(size * 1000) / 10}%` }}
+        data-dock-stack={`${side}-${index}`}
+        aria-label={msg('Stacked panels')}
+      >
+        {!collapsed && (
+          <div
+            className="dock-stack-split"
+            role="separator"
+            tabIndex={0}
+            aria-orientation="horizontal"
+            aria-label={msg('Resize the stacked panels')}
+            aria-valuemin={Math.round(STACK_SIZE.min * 100)}
+            aria-valuemax={Math.round(STACK_SIZE.max * 100)}
+            aria-valuenow={Math.round(size * 100)}
+            onPointerDown={(e) => onStackResize(side, index, e)}
+            onKeyDown={(e) => {
+              if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+              e.preventDefault();
+              updateDock((d) => resizeStack(d, side, index, size + (e.key === 'ArrowUp' ? 0.05 : -0.05)));
+            }}
+          />
+        )}
+        <div
+          className="dock-stack-head"
+          onDragOver={(e) => {
+            if (!dropHere) return;
+            e.preventDefault();
+            e.stopPropagation();
+            e.dataTransfer.dropEffect = 'move';
+          }}
+          onDrop={(e) => {
+            if (!railDrag) return;
+            e.preventDefault();
+            e.stopPropagation();
+            dockPanel(railDrag.id, side, undefined, false, index);
+            setRailDrag(null);
+          }}
+        >
+          <div className="dock-stack-tabs" role="tablist" aria-label={msg('Stacked panels')}>
+            {tabs.map((id) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={id === active}
+                className={id === active ? 'active' : ''}
+                data-stack-tab={id}
+                draggable
+                onDragStart={(e) => startPanelDrag(e, id)}
+                onDragEnd={() => setRailDrag(null)}
+                onClick={() => updateDock((d) => setActive(d, id))}
+              >
+                {leftTitles()[id]}
+              </button>
+            ))}
+          </div>
+          {moveButton(active)}
+          <button
+            type="button"
+            className="drawer-popout"
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? msg('Expand the stacked panels') : msg('Collapse the stacked panels')}
+            title={collapsed ? msg('Expand') : msg('Collapse')}
+            onClick={() => updateDock((d) => setCollapsed(d, side, index, !collapsed))}
+          >
+            {collapsed ? '▸' : '▾'}
+          </button>
+        </div>
+        {!collapsed && <div className="dock-stack-body">{dock.floating.includes(active) ? floatNote(active) : panelBody(active)}</div>}
+      </section>
+    );
+  };
+
+  /** One side of the window: the panel picked on its rail, and any stacks below it. */
+  const sidePanel = (side: DockSide) => {
+    const tab = side === 'left' ? leftTab : rightTab;
+    if (!(side === 'left' ? leftOpen : rightOpen)) return null;
+    // Only panels on this side's rail and belonging to the active mode (PDF vs 3D) show as its main panel.
+    const mainShown = onRail(tab, side) && !panelUnavailable(tab, activeOpen?.store) && (side === 'left' ? leftRail : rightRail).some((r) => r.id === tab);
+    const below = stacksBelow(side);
+    if (!mainShown && !below.length) return null;
+    const width = side === 'left' ? shownWidths.left : shownWidths.right;
+    const close = () => (side === 'left' ? setLeftOpen(false) : setRightOpen(false));
+    const dropping = railDrag?.side === side && !railDrag.over;
+    return (
+      <aside
+        className={`panel side ${side}${mainShown && (tab === 'sessions' || tab === 'projects') ? ' rc-chrome' : ''}${dropping && !railDrag.below ? ' drop-target' : ''}${dropping && railDrag.below ? ' drop-below' : ''}${below.length ? ' stacked' : ''}`}
+        style={{ width }}
+        onDragOver={(e) => dragOverSide(e, side)}
+        onDrop={(e) => dropOnSide(e, side)}
+      >
+        {mainShown && (
+          <h2
+            style={tab === 'layers' ? { display: 'none' } : undefined}
+            draggable
+            data-panel-head={tab}
+            title={msg('Drag to a side of the window, the bottom dock, or below a panel to dock it there')}
+            onDragStart={(e) => startPanelDrag(e, tab)}
+            onDragEnd={() => setRailDrag(null)}
+          >
+            {leftTitles()[tab]}
+            {tab === 'markups' && (
+              <button className="drawer-popout" aria-label={msg('Dock the Markups list at the bottom')} title={msg('Dock at the bottom of the window')} draggable={false} onClick={undockMarkups}>
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                  <path fill="none" stroke="currentColor" strokeWidth="1.5" d="M2 2.5h12v11H2zM2 10h12" />
+                </svg>
+              </button>
+            )}
+            {moveButton(tab)}
+            <button className="drawer-close" aria-label={msg('Close the panel')} title={msg('Close')} draggable={false} onClick={close}>
+              ×
+            </button>
+          </h2>
+        )}
+        {mainShown && (dock.floating.includes(tab) ? floatNote(tab) : panelBody(tab))}
+        {below.map((b) => stackSection(side, b))}
         <div className="panel-split" role="separator" aria-orientation="vertical" aria-label={msg('Resize side panel')} title={msg('Drag to resize, click to collapse')} onPointerDown={(e) => onSideResize(side, e)} />
       </aside>
     );
@@ -11349,29 +12469,36 @@ export function App() {
       onFiltered={setListKept}
       allHidden={allMarkupsHidden}
       onToggleAllHidden={toggleAllMarkupsHidden}
+      onOpenPhotos={photoActions.open}
     />
   );
 
   // A document without sheet links has no Links tab to show.
   const linksTab = !panelUnavailable('links', activeOpen?.store);
-  const dockTab = linksTab ? bottomTab : 'markups';
+  // The bottom dock's tabs: the panels docked there (the Markups list's home), then Links.
+  const bottomPanels = dock.bottom[0]!.tabs.filter((id) => id === 'markups' || panelShowable(id)) as LeftTab[];
+  const bottomTabs: BottomTab[] = [...bottomPanels, ...(linksTab ? (['links'] as const) : [])];
+  const dockTab: BottomTab = bottomTabs.includes(bottomTab) ? bottomTab : (bottomTabs[0] ?? 'markups');
+  const dockPanelTab = dockTab === 'links' ? null : dockTab;
 
   // The Markups list sits beside the side panels, or spans the window below them.
-  const bottomDock = !dockOpen ? (
+  const bottomDock = !bottomTabs.length ? null : !dockOpen ? (
     <button type="button" className="dock-edge" aria-label={msg('Open the Markups list')} title={msg('Open the Markups list')} onClick={() => setDockOpen(true)} />
   ) : (
     <aside
-      className="bottom-dock"
+      className={`bottom-dock${railDrag && !railDrag.side && railDrag.bottom ? ' drop-target' : ''}`}
       style={{ height: dockHeight }}
       onDragOver={(e) => {
-        if (railDrag?.id !== 'markups') return;
+        if (!railDrag || narrowScreen()) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
+        if (!railDrag.bottom) setRailDrag({ ...railDrag, over: null, after: false, side: null, below: false, bottom: true });
       }}
       onDrop={(e) => {
-        if (railDrag?.id !== 'markups') return;
+        if (!railDrag) return;
         e.preventDefault();
-        undockMarkups();
+        const target = (e.target as HTMLElement).closest<HTMLElement>('[data-bottom-tab]')?.dataset.bottomTab as LeftTab | undefined;
+        dockPanel(railDrag.id, 'bottom', target && target !== railDrag.id && bottomPanels.includes(target) ? target : undefined);
         setRailDrag(null);
       }}
     >
@@ -11390,20 +12517,22 @@ export function App() {
           </svg>
         </button>
         <div className="dock-tablist" role="tablist">
-          {!ws.markupsDocked && (
+          {bottomPanels.map((id) => (
             <button
+              key={id}
               role="tab"
-              aria-selected={dockTab === 'markups'}
-              className={dockTab === 'markups' ? 'active' : ''}
-              title={msg('Drag to a side of the window to dock the Markups list there')}
+              aria-selected={dockTab === id}
+              className={dockTab === id ? 'active' : ''}
+              data-bottom-tab={id}
+              title={msg('Drag to a side of the window to dock {panel} there', { panel: leftTitles()[id] })}
               draggable
-              onDragStart={(e) => startPanelDrag(e, 'markups')}
+              onDragStart={(e) => startPanelDrag(e, id)}
               onDragEnd={() => setRailDrag(null)}
-              onClick={() => setBottomTab('markups')}
+              onClick={() => setBottomTab(id)}
             >
-              {msg('Markups')}
+              {leftTitles()[id]}
             </button>
-          )}
+          ))}
           {linksTab && (
             <button
               role="tab"
@@ -11415,8 +12544,15 @@ export function App() {
             </button>
           )}
         </div>
-        {dockTab === 'markups' && !markupsPopped && (
-          <button type="button" className="drawer-popout" aria-label={msg('Open the Markups list in its own window')} title={msg('Open in its own window')} onClick={() => setMarkupsPopped(true)}>
+        {dockPanelTab && moveButton(dockPanelTab)}
+        {dockPanelTab && !dock.floating.includes(dockPanelTab) && (
+          <button
+            type="button"
+            className="drawer-popout"
+            aria-label={dockPanelTab === 'markups' ? msg('Open the Markups list in its own window') : msg('Open {panel} in its own window', { panel: leftTitles()[dockPanelTab] })}
+            title={msg('Open in its own window')}
+            onClick={() => updateDock((d) => setFloating(d, dockPanelTab, true))}
+          >
             <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
               <path fill="none" stroke="currentColor" strokeWidth="1.5" d="M9 2h5v5M14 2 7.5 8.5M12 10v3.5a.5.5 0 0 1-.5.5h-9a.5.5 0 0 1-.5-.5v-9a.5.5 0 0 1 .5-.5H6" />
             </svg>
@@ -11444,33 +12580,182 @@ export function App() {
             onTeach={() => startSetup(undefined, 'sections')}
             onForget={(id) => forgetMark(id, activeOpen)}
           />
-        ) : markupsPopped ? (
-          <div className="popout-note">
-            <p>{msg('The Markups list is open in its own window.')}</p>
-            <button type="button" className="btn small" onClick={() => setMarkupsPopped(false)}>
-              {msg('Bring it back')}
-            </button>
-          </div>
-        ) : (
+        ) : dock.floating.includes(dockTab) ? (
+          floatNote(dockTab)
+        ) : dockTab === 'markups' ? (
           markupList
+        ) : (
+          <div className="dock-panel">{panelBody(dockTab)}</div>
         )}
       </div>
     </aside>
   );
 
+  /** The second pane: beside the first in a split, or in its own window (New Window for This Document). */
+  const paneBView = () => (
+    <div
+      className={`pane${activePane === 'b' ? ' active' : ''}`}
+      style={splitWindow ? undefined : { flex: 1 - splitRatio }}
+      onPointerDown={(e) => {
+        // A right- or middle-click on a tab leaves the active pane alone: the tab's menu acts on its own pane,
+        // and switching would drop the selection and move the tabs before the menu opens.
+        if (e.button !== 0 && (e.target as Element).closest('.doc-tabs')) return;
+        setActivePane('b');
+      }}
+    >
+      {docTabs('b')}
+      <main
+        className={`stage${dragOver && activePane === 'b' ? ' drag' : ''}`}
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes(PANEL_DRAG_TYPE)) return;
+          e.preventDefault();
+          if (e.dataTransfer.types.includes(TOOL_DRAG_TYPE)) {
+            e.dataTransfer.dropEffect = 'copy';
+            return;
+          }
+          setDragOver(true);
+          setActivePane('b');
+        }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={(e) => {
+          if (dropTool(e, 'b')) return;
+          e.preventDefault();
+          setDragOver(false);
+          const images = openB ? [...e.dataTransfer.files].filter((f) => isImageFile(f) && !isTiffFile(f)) : [];
+          if (images.length) dropImagesRef.current('b', images, e.clientX, e.clientY);
+          void droppedPdfs(e.dataTransfer).then((files) => {
+            if (files.length) void openNewFile(files, 'b');
+          });
+        }}
+      >
+        <canvas ref={setCanvasB} />
+        {modelB && <ModelStage view={modelB.view} />}
+        {!openB && !modelB && <div className="hint">{msg('Drop a PDF here or File → Open Recent')}</div>}
+        {openB?.store.readOnly && <div className="readonly-banner">{readOnlyReason(openB, snapshots)}</div>}
+        {openB && recoveredOnOpen.has(openB.file.id) && !recoveredKept.has(openB.file.id) && hasUnsavedChanges(openB) && (
+          <RecoveredMarkupsBar onKeep={() => { recoveredKept.add(openB.file.id); setSavedTick((n) => n + 1); }} onDiscard={() => void discardUnsavedChanges(openB)} />
+        )}
+        {openB && <CadReportBar fileId={openB.file.id} onConvertAgain={() => setCadAgain(openB.file.id)} />}
+        {ctlB && openB && toolsStateB.textSelection && (
+          <TextSelectionBar tools={ctlB.tools} length={toolsStateB.textSelection.text.length} readOnly={openB.store.readOnly} onCopy={() => copyMarkups('b')} />
+        )}
+      </main>
+      {pageNav('b')}
+    </div>
+  );
+
+  /** Editors drawn over the page being edited: in the active pane's window. */
+  const inlineEditors = () => (
+    <>
+      {editing && activeOpen && v && activeTools && (
+        <TextEditor key={editing.id} markup={editing} store={activeOpen.store} viewer={v} onDone={() => setEditingText(null)} />
+      )}
+      {editingCell && activeOpen && v && (() => {
+        const table = activeOpen.store.get(editingCell.id);
+        if (table?.type !== 'table') return null;
+        return (
+          <TableCellEditor
+            key={`${table.id}:${editingCell.row}:${editingCell.col}`}
+            markup={table}
+            row={editingCell.row}
+            col={editingCell.col}
+            typed={editingCell.text}
+            store={activeOpen.store}
+            viewer={v}
+            onDone={(to) => {
+              // The cell being left, or the one moved on to, stays the selected one.
+              activeTools?.selectTableCell(table.id, to ?? editingCell);
+              setEditingCell(to ? { id: table.id, ...to } : null);
+            }}
+          />
+        );
+      })()}
+    </>
+  );
+
+  /** New Window for This Document: the second pane in a window of its own (a portal, so it stays live with the app). */
+  const documentWindow = split && splitWindow && (
+    <PopOutWindow
+      name="redcolumn-document-view"
+      title={frontTabOf('b')?.file.name ?? msg('New Window for This Document')}
+      width={Math.min(1400, Math.round(window.screen.availWidth * 0.6))}
+      height={Math.min(1000, Math.round(window.screen.availHeight * 0.8))}
+      onClose={(reason) => documentWindowClosedRef.current(reason)}
+    >
+      <div className="app popout document-window" onContextMenuCapture={() => setCtxInPopOut(DOCUMENT_WINDOW)}>
+        <div className="panes">{paneBView()}</div>
+        {ctxMenu && ctxInPopOut === DOCUMENT_WINDOW && <ContextMenu menu={ctxMenu} onClose={closeCtxMenu} />}
+        {paneB && inlineEditors()}
+      </div>
+    </PopOutWindow>
+  );
+
+  /** Each floating panel in its own window (a portal, so it stays live with the app). */
+  const floatingWindows = dock.floating.map((id) => {
+    const panel = leftTitles()[id as LeftTab] ?? id;
+    return (
+      <PopOutWindow
+        key={id}
+        name={panelWindowName(id)}
+        title={panel}
+        onClose={(reason) => {
+          updateDock((d) => setFloating(d, id, false));
+          if (reason === 'blocked') setNotice(msg('The browser blocked the new window. Allow pop-ups for this site and try again.'));
+        }}
+      >
+        <div className="app popout" data-popout-panel={id} onContextMenuCapture={() => setCtxInPopOut(id)}>
+          <div className="bottom-dock popout-dock">
+            <div className="tabs">
+              <div className="dock-tablist" role="tablist">
+                <button role="tab" aria-selected="true" className="active">
+                  {panel}
+                </button>
+              </div>
+              <button
+                type="button"
+                className="drawer-popout"
+                title={msg('Put the panel back in the app')}
+                aria-label={id === 'markups' ? msg('Put the Markups list back in the app') : msg('Put {panel} back in the app', { panel })}
+                onClick={() => updateDock((d) => setFloating(d, id, false))}
+              >
+                ⇲
+              </button>
+            </div>
+            <div className="dock-body">{id === 'markups' ? markupList : panelBody(id as LeftTab)}</div>
+          </div>
+          {ctxMenu && ctxInPopOut === id && <ContextMenu menu={ctxMenu} onClose={closeCtxMenu} />}
+        </div>
+      </PopOutWindow>
+    );
+  });
+
   return (
     <div
       className={`app${fullScreen ? ' fullscreen' : ''}`}
-      onContextMenuCapture={() => setCtxInPopOut(false)}
+      onContextMenuCapture={() => setCtxInPopOut(null)}
       onContextMenu={(e) => {
         const target = e.target as HTMLElement;
         // Text fields keep the browser's own menu (spelling, copy and paste).
         if (target.closest('input, textarea, select, [contenteditable]')) return;
         // The ribbon's tabs sit in the menu bar's row; the ribbon shows its own menu for them.
         if (target.closest('.rb-tabs')) return;
+        const qat = target.closest<HTMLElement>('[data-qat-command]')?.dataset.qatCommand;
+        if (qat) {
+          const label = (commandMap.get(qat)?.label ?? qat).replace(/…$/, '');
+          showMenu(e, [
+            { label: msg('Remove {command} from the Quick Access Toolbar', { command: label }), onClick: () => setQuickAccess(removeQuickCommand(quickAccess, qat)) },
+            SEP,
+            { label: msg('Customize Toolbars…'), onClick: () => setToolbarsOpen(true) },
+          ]);
+          return;
+        }
         if (target.closest('.rail')) showMenu(e, panelsMenu(target.closest<HTMLElement>('[data-panel]')?.dataset.panel as LeftTab | undefined));
         else if (target.closest('.toolbar.tools, .tool-dock-inner')) showMenu(e, toolbarMenu(e));
-        else if (target.closest('.menubar, .toolbar,.statusbar, .doc-tabs, .tabs, .panel.side > h2')) showMenu(e, layoutMenu());
+        else if (target.closest('.panel.side > h2[data-panel-head], [data-stack-tab], [data-bottom-tab]')) {
+          const el = target.closest<HTMLElement>('[data-panel-head], [data-stack-tab], [data-bottom-tab]')!;
+          const id = (el.dataset.panelHead ?? el.dataset.stackTab ?? el.dataset.bottomTab) as LeftTab;
+          showMenu(e, [...moveMenu(id), SEP, ...layoutMenu()]);
+        } else if (target.closest('.menubar, .toolbar,.statusbar, .doc-tabs, .tabs, .panel.side > h2')) showMenu(e, layoutMenu());
         else if (!target.closest('.modal, .ctx-root, a')) e.preventDefault();
       }}
     >
@@ -11512,6 +12797,7 @@ export function App() {
         }}
       />
       <MenuBar
+        quickAccess={ws.hideQuickAccess ? null : <QuickAccessBar commands={commandMap} ids={quickAccess} onCustomize={() => setToolbarsOpen(true)} />}
         commands={commandMap}
         author={author}
         onAuthorChange={persistAuthor}
@@ -11610,12 +12896,19 @@ export function App() {
         };
         const displayMenu = <ToolbarDisplayMenu commands={commandMap} />;
         return ws.toolbarStyle === 'ribbon' ? (
-          <Ribbon commands={commandMap} hiddenTabs={hiddenRibbonTabs(activeOpen?.store)} toolbar={toolbarProps} collapsed={ws.ribbonCollapsed} onCollapsedChange={(ribbonCollapsed) => updateWorkspace((w) => ({ ...w, ribbonCollapsed }))} displayMenu={displayMenu} model3d={activeModel ? { views: model3dState?.views ?? [], openView: model3dState?.openView ?? null, run: (a) => activeModel.view.controls()?.run(a) } : null} />
+          <Ribbon
+            layout={ribbonLayout}
+            onLayout={setRibbonLayout}
+            onCustomize={() => setToolbarsOpen(true)}
+            customizeDialog={toolbarsOpen ? customizeToolbars : null}
+            quickAccess={quickAccess}
+            onQuickAccess={setQuickAccess}
+            commands={commandMap} hiddenTabs={hiddenRibbonTabs(activeOpen?.store)} toolbar={toolbarProps} collapsed={ws.ribbonCollapsed} onCollapsedChange={(ribbonCollapsed) => updateWorkspace((w) => ({ ...w, ribbonCollapsed }))} displayMenu={displayMenu} model3d={activeModel ? { views: model3dState?.views ?? [], openView: model3dState?.openView ?? null, run: (a) => activeModel.view.controls()?.run(a) } : null} />
         ) : (
           <ToolBar {...toolbarProps} toolbarMenu={displayMenu} />
         );
       })()}
-      {!split && docTabs('a')}
+      {!(split && !splitWindow) && docTabs('a')}
       <div className="body">
         {panelRail('left', leftRail)}
         {sidePanel('left')}
@@ -11623,13 +12916,18 @@ export function App() {
         <div id="rc-tool-dock-left" className="tool-dock" />
         <div className="workspace">
           <div id="rc-project-slot" className="rc-project-slot" />
-          <div className={`panes${split ? ' split' : ''}${split && splitHorizontal ? ' horizontal' : ''}`}>
+          <div className={`panes${split && !splitWindow ? ' split' : ''}${split && !splitWindow && splitHorizontal ? ' horizontal' : ''}`}>
             <div
               className={`pane${activePane === 'a' ? ' active' : ''}`}
-              style={split ? { flex: splitRatio } : undefined}
-              onPointerDown={() => setActivePane('a')}
+              style={split && !splitWindow ? { flex: splitRatio } : undefined}
+              onPointerDown={(e) => {
+                // A right- or middle-click on a tab leaves the active pane alone: the tab's menu acts on its own pane,
+                // and switching would drop the selection and move the tabs before the menu opens.
+                if (e.button !== 0 && (e.target as Element).closest('.doc-tabs')) return;
+                setActivePane('a');
+              }}
             >
-              {split && docTabs('a')}
+              {split && !splitWindow && docTabs('a')}
               <main
                 className={`stage${dragOver && activePane === 'a' ? ' drag' : ''}`}
                 onDragOver={(e) => {
@@ -11772,7 +13070,7 @@ export function App() {
                     {error}
                   </div>
                 )}
-                {import.meta.env.DEV && ctl && open && <TileDiagnostics viewer={ctl.viewer} />}
+                {import.meta.env.DEV && ctl && open && perfOverlayOn() && <TileDiagnostics viewer={ctl.viewer} />}
                 {ctl && open && <SlowDrawingPrompt viewer={ctl.viewer} doc={open.doc} fileId={open.file.id} />}
                 {open && <CadReportBar fileId={open.file.id} onConvertAgain={() => setCadAgain(open.file.id)} />}
                 {open && suggestion?.fileId === open.file.id && (
@@ -11805,10 +13103,11 @@ export function App() {
                     </div>
                   </div>
                 )}
+                {open && !activeModel && <FieldBar commands={commandMap} />}
               </main>
               {pageNav('a')}
             </div>
-            {split && (
+            {split && !splitWindow && (
               <>
                 <div
                   className={splitHorizontal ? 'split-h' : 'split-v'}
@@ -11817,50 +13116,7 @@ export function App() {
                   aria-label={msg('Resize split')}
                   onPointerDown={onSplitResize}
                 />
-                <div
-                  className={`pane${activePane === 'b' ? ' active' : ''}`}
-                  style={{ flex: 1 - splitRatio }}
-                  onPointerDown={() => setActivePane('b')}
-                >
-                  {docTabs('b')}
-                  <main
-                    className={`stage${dragOver && activePane === 'b' ? ' drag' : ''}`}
-                    onDragOver={(e) => {
-                      if (e.dataTransfer.types.includes(PANEL_DRAG_TYPE)) return;
-                      e.preventDefault();
-                      if (e.dataTransfer.types.includes(TOOL_DRAG_TYPE)) {
-                        e.dataTransfer.dropEffect = 'copy';
-                        return;
-                      }
-                      setDragOver(true);
-                      setActivePane('b');
-                    }}
-                    onDragLeave={() => setDragOver(false)}
-                    onDrop={(e) => {
-                      if (dropTool(e, 'b')) return;
-                      e.preventDefault();
-                      setDragOver(false);
-                      const images = openB ? [...e.dataTransfer.files].filter((f) => isImageFile(f) && !isTiffFile(f)) : [];
-                      if (images.length) dropImagesRef.current('b', images, e.clientX, e.clientY);
-                      void droppedPdfs(e.dataTransfer).then((files) => {
-                        if (files.length) void openNewFile(files, 'b');
-                      });
-                    }}
-                  >
-                    <canvas ref={canvasBRef} />
-                    {modelB && <ModelStage view={modelB.view} />}
-                    {!openB && !modelB && <div className="hint">{msg('Drop a PDF here or File → Open Recent')}</div>}
-                    {openB?.store.readOnly && <div className="readonly-banner">{readOnlyReason(openB, snapshots)}</div>}
-                    {openB && recoveredOnOpen.has(openB.file.id) && !recoveredKept.has(openB.file.id) && hasUnsavedChanges(openB) && (
-                      <RecoveredMarkupsBar onKeep={() => { recoveredKept.add(openB.file.id); setSavedTick((n) => n + 1); }} onDiscard={() => void discardUnsavedChanges(openB)} />
-                    )}
-                    {openB && <CadReportBar fileId={openB.file.id} onConvertAgain={() => setCadAgain(openB.file.id)} />}
-                    {ctlB && openB && toolsStateB.textSelection && (
-                      <TextSelectionBar tools={ctlB.tools} length={toolsStateB.textSelection.text.length} readOnly={openB.store.readOnly} onCopy={() => copyMarkups('b')} />
-                    )}
-                  </main>
-                  {pageNav('b')}
-                </div>
+                {paneBView()}
               </>
             )}
           </div>
@@ -12069,19 +13325,35 @@ export function App() {
                 const missed = labels.length - done;
                 setNotice(msg('Labelled {done, plural, one {# page} other {# pages}}{value}.', { done, value: missed ? msg('; {missed} had no text in the boxes and were left as they were', { missed }) : '' }));
                 setLabelMode(null);
+                // New sheet numbers are new link targets: references to them are found again.
+                if (target === 'number' && done) void redetectLinks(labelPaneParts.o);
               }}
             />
           )}
           {showBottom && !isModelActive && !dockFull && bottomDock}
         </div>
-        {rightRail.length > 0 && !rightShown && (
+        {rightHas && !rightShown && (
           <button type="button" className="panel-edge right" aria-label={msg('Open the right side panel')} title={msg('Open the right side panel')} onClick={() => commandActions.toggleRight()} />
         )}
         <div id="rc-tool-dock-right" className="tool-dock" />
         {sidePanel('right')}
-        {(rightRail.length > 0 || (railDrag && !narrowScreen())) && panelRail('right', rightRail)}
+        {(rightHas || (railDrag && !narrowScreen())) && panelRail('right', rightRail)}
+        {chatMounted && (
+          <div className="chat-pane-slot" hidden={!chatPane.open}>
+            <ChatPane
+              width={chatPane.width}
+              onWidth={chatPane.setWidth}
+              onClose={() => chatPane.setOpen(false)}
+              tab={chatPane.tab}
+              onTab={chatPane.setTab}
+              chat={<ChatPanel run={chatRun} host={chatHost} commandLabel={chatCommandLabel} policy={prefs.chatAskEveryChange ? 'everyChange' : 'undoable'} />}
+              checkpoints={<CheckpointsView doc={chatHost.documents().find((d) => d.active) ?? null} subscribe={chatHost.subscribe} onRestored={setNotice} />}
+            />
+          </div>
+        )}
       </div>
       {showBottom && !isModelActive && dockFull && bottomDock}
+      <ChatHighlights viewer={isModelActive ? null : (v ?? null)} documentId={activeOpen?.file.id ?? null} />
       <StatusBar
         viewer={v ?? null}
         rotation={(paneB ? statsB : stats)?.rotation ?? 0}
@@ -12099,6 +13371,8 @@ export function App() {
         }}
         disabled={!activeOpen}
         {...(split ? { sync, onSync: setSync } : {})}
+        chatOpen={chatPane.open}
+        onToggleChat={() => commandActions.toggleChat()}
       />
       {redactFor && (
         <ApplyRedactionsDialog
@@ -12389,6 +13663,60 @@ export function App() {
             />
           );
         })()}
+      {photoView &&
+        (() => {
+          const m = photoView.store.get(photoView.id);
+          if (!m?.photos?.length) return null;
+          const store = photoView.store;
+          return (
+            <PhotoViewer
+              photos={m.photos}
+              startId={photoView.photoId}
+              readOnly={store.readOnly || !store.mayEdit(m)}
+              onMarks={(photoId, marks) => {
+                const now = store.get(m.id);
+                if (!now) return;
+                store.checkpoint();
+                store.update(m.id, { photos: withPhotoMarks(now, photoId, marks) });
+              }}
+              onDelete={(photoId) => {
+                const now = store.get(m.id);
+                if (!now) return;
+                store.checkpoint();
+                store.update(m.id, { photos: withoutPhoto(now, photoId) });
+              }}
+              onClose={() => setPhotoView(null)}
+            />
+          );
+        })()}
+      {photoCamera && (
+        <CameraDialog
+          mode="photos"
+          onCancel={() => setPhotoCamera(null)}
+          onDone={() => setPhotoCamera(null)}
+          onPhotos={(shots) => {
+            const { store, id } = photoCamera;
+            setPhotoCamera(null);
+            const existing = [...(store.get(id)?.photos ?? [])];
+            const made: MarkupPhoto[] = [];
+            for (const shot of shots) {
+              const photo: MarkupPhoto = { id: crypto.randomUUID(), data: shot.data, name: photoName([...existing, ...made], 'jpg'), width: shot.width, height: shot.height, author: authorRef.current, addedAt: Date.now() };
+              made.push(photo);
+            }
+            addPhotos(store, id, made);
+            if (made.length) setNotice(msg('Added {count, plural, one {# photo} other {# photos}} to the markup.', { count: made.length }));
+          }}
+        />
+      )}
+      {punchReportOpen && activeOpen && (
+        <PunchReportDialog
+          trades={punchTrades(activeOpen.store.all(), activeOpen.store.columnSet().columns)}
+          counts={{ punch: activeOpen.store.all().filter((m) => punchKindOf(m) === 'punch').length, rfi: activeOpen.store.all().filter((m) => punchKindOf(m) === 'rfi').length }}
+          busy={punchBusy}
+          onRun={(req) => void runPunchReport(req)}
+          onClose={() => setPunchReportOpen(false)}
+        />
+      )}
       {captureView && (
         <div className="modal-backdrop" onMouseDown={() => setCaptureView(null)}>
           <div className="modal capture-view" onMouseDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === 'Escape' && setCaptureView(null)}>
@@ -12544,7 +13872,7 @@ export function App() {
               const anchors = roots.flatMap((pem) => certificatesIn(new TextEncoder().encode(pem)));
               chain = await completeChain(chain, pkiFetch, { pool: card.others, anchors });
             }
-            digitalIds.add(await tokenDigitalId({ ref: card.ref, label: card.label, token: card.token, pinPad: card.pinPad, chainDer: chain.certs.map((c) => c.der) }));
+            digitalIds.add(await tokenDigitalId({ ref: card.ref, label: card.label, token: card.token, pinPad: card.pinPad, chainDer: chain.certs.map((c) => c.der), ...(card.store ? { store: card.store } : {}) }));
             setIdList(digitalIds.list());
             setTrustedCerts(digitalIds.trusted());
           }}
@@ -12647,6 +13975,23 @@ export function App() {
           stamps={stampLibrary(ws)}
           ids={digitalIds.list()}
           pictures={signatures.get()}
+          scripts={ws.scripts ?? []}
+          {...(batchPreset ? { preset: batchPreset } : {})}
+        />
+      )}
+      {sequencesOpen && (
+        <SequencesDialog
+          files={pdfLibrary}
+          sets={drawingSets.get()}
+          groups={fileGroups.get()}
+          selected={activeOpen && !studioDocOf(activeOpen.file.id) ? [activeOpen.file.id] : []}
+          stamps={stampLibrary(ws)}
+          ids={digitalIds.list()}
+          pictures={signatures.get()}
+          scripts={ws.scripts ?? []}
+          onRun={runSequence}
+          onExport={(name, text) => download(name, new Blob([text], { type: 'application/json' }))}
+          onClose={() => setSequencesOpen(false)}
         />
       )}
       {slipSheetOpen && activeOpen && (
@@ -12709,6 +14054,7 @@ export function App() {
             <FieldEditor
               key={`${o.file.id}:${field.name}:${formFieldEdit.widget}`}
               field={field}
+              form={formModels[o.file.hash]!}
               widget={widget}
               viewer={c.viewer}
               onCancel={() => setFormFieldEdit(null)}
@@ -12823,46 +14169,57 @@ export function App() {
               pageCount={o.doc.pages.length}
               editable={!o.store.readOnly}
               onClose={close}
-              onSearch={async ({ allPages, rotations, scales, image }) => {
-                const { templateSegments, visualSearch, rasterSearch, toGray, crop } = await import('@nb/measure');
-                const source = (await o.doc.geometry(box.pageIndex)).segments;
-                const template = templateSegments(source, box.rect);
-                const pages = allPages ? o.doc.pages.map((_, i) => i) : [box.pageIndex];
-                const hits: VisualSearchHit[] = [];
-                if (!image && template.length >= 2) {
-                  for (const p of pages) {
-                    const segs = p === box.pageIndex ? source : (await o.doc.geometry(p)).segments;
-                    for (const match of visualSearch(segs, template, { rotations, scales })) hits.push({ pageIndex: p, match });
-                  }
-                } else {
-                  // A scanned sheet (or asked for): match the pixels, at 100 dpi.
-                  const k = 100 / 72;
-                  const gray = async (p: number) => {
-                    const size = o.doc.pages[p]!;
-                    const w = Math.ceil(size.width * k);
-                    const h = Math.ceil(size.height * k);
-                    const { bitmap } = await o.doc.renderTile(p, k, 0, 0, w, h);
-                    const canvas = new OffscreenCanvas(w, h);
-                    const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
-                    ctx.fillStyle = '#fff';
-                    ctx.fillRect(0, 0, w, h);
-                    ctx.drawImage(bitmap, 0, 0);
-                    bitmap.close();
-                    return toGray(ctx.getImageData(0, 0, w, h).data, w, h);
-                  };
-                  const first = await gray(box.pageIndex);
-                  const r = box.rect;
-                  const tpl = crop(first, Math.max(0, Math.round(r.x * k)), Math.max(0, Math.round(r.y * k)), Math.max(4, Math.round(r.w * k)), Math.max(4, Math.round(r.h * k)));
-                  for (const p of pages) {
-                    for (const m of rasterSearch(p === box.pageIndex ? first : await gray(p), tpl, { rotations })) {
-                      const rect = { x: m.x / k, y: m.y / k, w: m.w / k, h: m.h / k };
-                      hits.push({ pageIndex: p, image: true, match: { center: [rect.x + rect.w / 2, rect.y + rect.h / 2], rect, angle: m.turns * 90, score: m.score, scale: 1 } });
+              onSearch={({ allPages, rotations, scales, image }) =>
+                // On all pages it is a job: progress, and Cancel keeps the matches found so far.
+                runJob(
+                  `Symbol Search · ${o.file.name}`,
+                  async ({ signal, progress }) => {
+                    const { templateSegments, visualSearch, rasterSearch, toGray, crop } = await import('@nb/measure');
+                    const source = (await o.doc.geometry(box.pageIndex)).segments;
+                    const template = templateSegments(source, box.rect);
+                    const pages = allPages ? o.doc.pages.map((_, i) => i) : [box.pageIndex];
+                    const hits: VisualSearchHit[] = [];
+                    if (!image && template.length >= 2) {
+                      for (const [k, p] of pages.entries()) {
+                        if (signal.aborted) break;
+                        progress(k, pages.length, msg('Page {number} of {count}', { number: k + 1, count: pages.length }));
+                        const segs = p === box.pageIndex ? source : (await o.doc.geometry(p)).segments;
+                        for (const match of visualSearch(segs, template, { rotations, scales })) hits.push({ pageIndex: p, match });
+                      }
+                    } else {
+                      // A scanned sheet (or asked for): match the pixels, at 100 dpi.
+                      const k = 100 / 72;
+                      const gray = async (p: number) => {
+                        const size = o.doc.pages[p]!;
+                        const w = Math.ceil(size.width * k);
+                        const h = Math.ceil(size.height * k);
+                        const { bitmap } = await o.doc.renderTile(p, k, 0, 0, w, h);
+                        const canvas = new OffscreenCanvas(w, h);
+                        const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+                        ctx.fillStyle = '#fff';
+                        ctx.fillRect(0, 0, w, h);
+                        ctx.drawImage(bitmap, 0, 0);
+                        bitmap.close();
+                        return toGray(ctx.getImageData(0, 0, w, h).data, w, h);
+                      };
+                      const first = await gray(box.pageIndex);
+                      const r = box.rect;
+                      const tpl = crop(first, Math.max(0, Math.round(r.x * k)), Math.max(0, Math.round(r.y * k)), Math.max(4, Math.round(r.w * k)), Math.max(4, Math.round(r.h * k)));
+                      for (const [n, p] of pages.entries()) {
+                        if (signal.aborted) break;
+                        progress(n, pages.length, msg('Page {number} of {count}', { number: n + 1, count: pages.length }));
+                        for (const m of rasterSearch(p === box.pageIndex ? first : await gray(p), tpl, { rotations })) {
+                          const rect = { x: m.x / k, y: m.y / k, w: m.w / k, h: m.h / k };
+                          hits.push({ pageIndex: p, image: true, match: { center: [rect.x + rect.w / 2, rect.y + rect.h / 2], rect, angle: m.turns * 90, score: m.score, scale: 1 } });
+                        }
+                      }
                     }
-                  }
-                }
-                highlight(hits);
-                return hits;
-              }}
+                    highlight(hits);
+                    return hits;
+                  },
+                  { kind: 'symbolSearch', shown: allPages && o.doc.pages.length > 1 },
+                )
+              }
               onGo={(hit, i, all) => {
                 highlight(all, i);
                 const r = hit.match.rect;
@@ -12885,7 +14242,9 @@ export function App() {
                   return;
                 }
                 if (action === 'count') {
-                  made.push(...countsFromHits(hits.map((h) => ({ pageIndex: h.pageIndex, point: h.match.center })), { base, style: styles.count, subject: 'Symbol Search' }));
+                  // Made as the count tool that was armed (its subject, look, label and layer), not as "Symbol Search".
+                  const tool = countToolFor(c.tools.toolBeforeSearch(), chestCountTools(ws.toolChests), styles.count, c.tools.getState().defaults.count?.subject);
+                  made.push(...countsFromHits(hits.map((h) => ({ pageIndex: h.pageIndex, point: h.match.center })), { base, style: styles.count, subject: 'Symbol Search', tool }));
                 } else {
                   for (const h of hits) {
                     const r = h.match.rect;
@@ -13051,7 +14410,7 @@ export function App() {
           if (!store || !m) return null;
           return (
             <CommentDialog
-              title={msg('{mARKUP_LABELS} comment', { mARKUP_LABELS: MARKUP_LABELS[m.type] })}
+              title={punchKindOf(m) ? msg('{number}: what needs doing?', { number: m.text ?? '' }) : msg('{mARKUP_LABELS} comment', { mARKUP_LABELS: MARKUP_LABELS[m.type] })}
               initial={m.comment ?? ''}
               onClose={() => setCommentEdit(null)}
               onSave={(text) => {
@@ -13224,6 +14583,11 @@ export function App() {
             store.checkpoint();
             store.batch(() => changes.forEach((c) => store.update(c.id, c.patch)));
             setNotice(msg('Script applied: {count, plural, one {# markup} other {# markups}} changed. Undo takes it back.', { count: changes.length }));
+          }}
+          onRunOnFiles={(script) => {
+            setScriptsOpen(false);
+            setBatchPreset({ kind: 'script', name: script.name, source: script.source });
+            setBatchOpen('script');
           }}
           onClose={() => setScriptsOpen(false)}
         />
@@ -13399,6 +14763,9 @@ export function App() {
           busy={exportBusy}
           initialFilters={prefs.excludeFilteredOnExport ? listFilters : {}}
           initialSort={listSort}
+          visibleColumns={visibleListColumns.map((c) => c.key)}
+          remembered={ws.summaryChoices ?? null}
+          onRemember={(choices) => updateWorkspace((w) => ({ ...w, summaryChoices: choices }))}
           onExport={(req) => void runExport(req)}
           onDownload={download}
           onClose={() => setSummaryOpen(false)}
@@ -13492,7 +14859,7 @@ export function App() {
           initialId={templateFor(registerTemplates, activeOpen.store.drawingStandard()?.id)?.id}
           values={{ document: activeOpen.file.name.replace(/\.pdf$/i, ''), exportDate: new Date().toLocaleDateString('en-CA'), reviewer: author }}
           counts={{ comments: registerMarkups('comments').length, all: registerMarkups('all').length }}
-          canFill={!!localExcel()?.fill}
+          canFill={!!(localExcel()?.fill || localExcel()?.saveCopy)}
           onExport={exportRegister}
           onTemplates={(id) => setRegisterTemplatesOpen({ id })}
           onClose={() => setRegisterOpen(false)}
@@ -13540,9 +14907,12 @@ export function App() {
       {portalDialog && (portalDialog.pane === 'b' ? openB : open) && (
         <PortalDialogHost
           state={portalDialog}
-          store={(portalDialog.pane === 'b' ? openB : open)!.store}
+          self={(portalDialog.pane === 'b' ? openB : open)!}
+          files={portalFiles}
           pageCount={(portalDialog.pane === 'b' ? openB : open)!.doc.pages.length}
           pageLabel={(i) => (portalDialog.pane === 'b' ? sheetsB : sheetsA)[i]?.number || `Page ${i + 1}`}
+          pageLabelOf={(f, i) => (f as OpenFile).store.allSheets()[i]?.number || `Page ${i + 1}`}
+          onAlign={(portalId, page) => startPortalAlign(portalDialog.pane, portalId, page)}
           onClose={() => setPortalDialog(null)}
           onNotice={setNotice}
         />
@@ -13574,6 +14944,23 @@ export function App() {
           onClose={() => setSyncOpen(false)}
         />
       )}
+      {quantityLinkOpen && activeOpen && (
+        <QuantityLinkDialog
+          saved={quantityLinks.saved}
+          status={quantityLinks.status}
+          outcomes={quantityLinks.outcomes}
+          records={quantityLinks.records}
+          numberColumns={columnSet.columns.filter((c) => c.type === 'number' || c.type === 'formula').map((c) => ({ key: `custom:${c.id}` as const, label: c.name }))}
+          canWrite={quantityLinks.canWrite}
+          matchedByName={quantityLinks.matchedByName}
+          downloadOnly={quantityLinks.downloadOnly}
+          onChooseWorkbook={() => void quantityLinks.chooseWorkbook()}
+          onUnlinkWorkbook={quantityLinks.unlinkWorkbook}
+          onSetLinks={quantityLinks.setLinks}
+          onUpdate={() => void quantityLinks.update(true)}
+          onClose={() => setQuantityLinkOpen(false)}
+        />
+      )}
       {reportsOpen && activeOpen && (
         <ReportsDialog counts={reportCounts} pageLabel={activeOpen.store.allSheets()[pageIndex]?.number || `Page ${pageIndex + 1}`} busy={reportsBusy} error={reportsError} onExport={(req) => void runReports(req)} onClose={() => setReportsOpen(false)} />
       )}
@@ -13591,6 +14978,22 @@ export function App() {
         />
       )}
       {prefsOpen && <PreferencesDialog author={author} onAuthor={persistAuthor} onRestart={restartApp} initialCategory={prefsCategory?.category} initialTab={prefsCategory?.tab} initialQuery={prefsCategory?.query} onClose={() => setPrefsOpen(false)} />}
+      {toolbarsOpen && ws.toolbarStyle !== 'ribbon' && customizeToolbars(null)}
+      {arrangeOpen && (
+        <ArrangePanelsDialog
+          panels={RAIL()
+            .filter(({ id, scope }) => inMode(scope, isModelActive) && !panelUnavailable(id, activeOpen?.store))
+            .sort((a, b) => dockOrder.indexOf(a.id) - dockOrder.indexOf(b.id))
+            .map(({ id, title }) => ({ id, title, canHide: id !== 'files' && id !== 'markups' }))}
+          dock={dock}
+          hidden={ws.hiddenPanels}
+          wide={!narrowScreen()}
+          onChoose={(id, choice) => choosePanelPlace(id as LeftTab, choice)}
+          onShift={(id, delta) => updateDock((d) => shiftPanel(d, id, delta))}
+          onReset={() => updateWorkspace((w) => withDock({ ...w, hiddenPanels: [] }, resetDock(dockOf(w, RAIL_IDS()), RAIL_IDS(), RIGHT_BY_DEFAULT)))}
+          onClose={() => setArrangeOpen(false)}
+        />
+      )}
       {profilesOpen && (
         <ProfilesDialog
           documentColumns={activeOpen ? columnSet : null}
@@ -13601,61 +15004,14 @@ export function App() {
         />
       )}
       {ctxMenu && !ctxInPopOut && <ContextMenu menu={ctxMenu} onClose={closeCtxMenu} />}
-      {markupsPopped && (
-        <PopOutWindow
-          name="redcolumn-markups"
-          title={msg('Markups')}
-          onClose={(reason) => {
-            setMarkupsPopped(false);
-            if (reason === 'blocked') setNotice(msg('The browser blocked the new window. Allow pop-ups for this site and try again.'));
-          }}
-        >
-          <div className="app popout" onContextMenuCapture={() => setCtxInPopOut(true)}>
-            <div className="bottom-dock popout-dock">
-              <div className="tabs">
-                <div className="dock-tablist" role="tablist">
-                  <button role="tab" aria-selected="true" className="active">
-                    {msg('Markups')}
-                  </button>
-                </div>
-                <button type="button" className="drawer-popout" title={msg('Put the list back in the app')} aria-label={msg('Put the Markups list back in the app')} onClick={() => setMarkupsPopped(false)}>
-                  ⇲
-                </button>
-              </div>
-              <div className="dock-body">{markupList}</div>
-            </div>
-            {ctxMenu && ctxInPopOut && <ContextMenu menu={ctxMenu} onClose={closeCtxMenu} />}
-          </div>
-        </PopOutWindow>
-      )}
+      {floatingWindows}
+      {documentWindow}
       <AskTextHost />
       <AssistantConfirmDialog />
       <UnsavedChangesDialog />
       <StepUpHost />
       <FirstUseHost />
-      {editing && activeOpen && v && activeTools && (
-        <TextEditor key={editing.id} markup={editing} store={activeOpen.store} viewer={v} onDone={() => setEditingText(null)} />
-      )}
-      {editingCell && activeOpen && v && (() => {
-        const table = activeOpen.store.get(editingCell.id);
-        if (table?.type !== 'table') return null;
-        return (
-          <TableCellEditor
-            key={`${table.id}:${editingCell.row}:${editingCell.col}`}
-            markup={table}
-            row={editingCell.row}
-            col={editingCell.col}
-            typed={editingCell.text}
-            store={activeOpen.store}
-            viewer={v}
-            onDone={(to) => {
-              // The cell being left, or the one moved on to, stays the selected one.
-              activeTools?.selectTableCell(table.id, to ?? editingCell);
-              setEditingCell(to ? { id: table.id, ...to } : null);
-            }}
-          />
-        );
-      })()}
+      {!(paneB && splitWindow) && inlineEditors()}
     </div>
   );
 }
@@ -13861,6 +15217,17 @@ const RAIL = lazy((): { id: LeftTab; title: string; icon: ReactNode; experimenta
       <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
         <path fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" d="M1.5 2.5h4.5v11H1.5zM10 2.5h4.5v11H10z" />
         <path fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" d="M8 4.5v2M7 5.5h2M8 9.5v2M7 10.5h2" />
+      </svg>
+    ),
+  },
+  {
+    id: 'chat',
+    title: msg('Chat'),
+    scope: 'shared',
+    icon: (
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+        <path fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" d="M2 3h12v8H7l-3 2.5V11H2z" />
+        <path fill="currentColor" d="M5 6.3h1.4v1.4H5zM7.3 6.3h1.4v1.4H7.3zM9.6 6.3H11v1.4H9.6z" />
       </svg>
     ),
   },

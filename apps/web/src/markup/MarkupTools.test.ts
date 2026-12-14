@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { METERS_PER_UNIT, SnapIndex, measureValue, pathLengthArcs, polygonAreaArcs } from '@nb/measure';
-import { DEFAULT_STAMPS, DEFAULT_STYLES, MARKUP_TYPES, MarkupStore, TYPE_INFO, threadReplies, boundsOf, labelMoveKnob, rotatePoint, rotationCentre, type Assembly, type Markup, type MarkupType, type Point, type WordBox } from '@nb/markup';
+import { DEFAULT_STAMPS, DEFAULT_STYLES, MARKUP_TYPES, MarkupStore, stampAspect, TYPE_INFO, threadReplies, boundsOf, labelMoveKnob, rotatePoint, rotationCentre, type Assembly, type Markup, type MarkupType, type Point, type WordBox } from '@nb/markup';
 import type { TileViewer } from '../viewer/TileViewer';
 import { gridSpacingPoints, settings } from '../settings/settings';
 import { frameRect, groupFrame, groupHandles } from './groupBox';
@@ -191,6 +191,41 @@ test('measurements get the same arrow and text size at any zoom', async (t) => {
       assert.deepEqual([style.arcRadius, style.fontSize], [5, 11], `${type} at zoom ${zoom}`);
       await h.store.destroy();
     }
+  }
+});
+
+test('a dragged stamp fits inside the dragged box, keeping its shape', async () => {
+  for (const [to, label] of [
+    [[260, 300], 'a wide box'],
+    [[160, 400], 'a tall box'],
+  ] as [Point, string][]) {
+    const h = await setup();
+    h.tools.setTool('stamp');
+    drag(h.tools, [100, 200], to);
+    const m = h.store.all()[0]!;
+    const aspect = stampAspect(m.stamp!);
+    const b = boundsOf(m.points);
+    const [bw, bh] = [to[0] - 100, to[1] - 200];
+    // The largest box of the stamp's shape inside the dragged one, from where the drag began.
+    const w = Math.min(bw, bh * aspect);
+    assert.deepEqual([b.x, b.y], [100, 200], label);
+    assert.ok(Math.abs(b.w - w) < 1e-6 && Math.abs(b.h - w / aspect) < 1e-6, `${label}: ${JSON.stringify(b)}, expected ${w} × ${w / aspect}`);
+    assert.ok(b.w <= bw + 1e-6 && b.h <= bh + 1e-6, `${label}: inside the box`);
+    await h.store.destroy();
+  }
+});
+
+test('a stamp placed by a click near the edge stays on the page', async () => {
+  // The fake page is 612 × 792; a click puts a 200-wide stamp centred on it.
+  for (const at of [[600, 400], [5, 400], [300, 790], [300, 2]] as Point[]) {
+    const h = await setup();
+    h.tools.setTool('stamp');
+    click(h.tools, at);
+    const m = h.store.all()[0]!;
+    const b = boundsOf(m.points);
+    assert.ok(b.x >= 0 && b.y >= 0 && b.x + b.w <= 612 + 1e-6 && b.y + b.h <= 792 + 1e-6, `click at ${at}: ${JSON.stringify(b)}`);
+    assert.ok(Math.abs(b.w - 200) < 1e-6, 'its usual size, moved rather than shrunk');
+    await h.store.destroy();
   }
 });
 
@@ -1766,6 +1801,47 @@ test('a connector end dragged onto another shape drops the route set by hand', a
   const k = h.store.get('k')!;
   assert.equal(k.connect?.to?.id, 'c');
   assert.equal(k.connect?.bends, undefined);
+});
+
+test('Connect Shapes reads shapes in one column top to bottom, even when clicks left them a hair apart', async () => {
+  const h = await setup();
+  // A, then B to its right, then C under B: placed by clicks, so C's x is a hundred-thousandth off B's.
+  const shape = (id: string, x: number, y: number): Markup => ({ id, type: 'flowShape', flowShape: 'process', pageIndex: 0, points: [[x - 60, y - 30], [x + 60, y + 30]], style: { ...DEFAULT_STYLES.flowShape }, status: 'none', author: 'Tester', createdAt: 1, modifiedAt: 1 });
+  h.store.add(shape('a', 200, 200));
+  h.store.add(shape('b', 450.00002, 200));
+  h.store.add(shape('c', 450.00001, 400));
+  h.tools.setTool('select');
+  h.tools.select(['a', 'b', 'c']);
+  // Spread more across (250) than down (200): left to right, and B before C, the one beneath it.
+  assert.equal(h.tools.connectSelected(), 2);
+  const joins = h.store.all().filter((m) => m.type === 'connector').map((m) => `${m.connect?.from?.id}>${m.connect?.to?.id}`);
+  assert.deepEqual(joins.sort(), ['a>b', 'b>c']);
+});
+
+test('Connect Shapes: the In-Line Tolerance preference decides which shapes count as one column', async () => {
+  const shape = (id: string, x: number, y: number): Markup => ({ id, type: 'flowShape', flowShape: 'process', pageIndex: 0, points: [[x - 60, y - 30], [x + 60, y + 30]], style: { ...DEFAULT_STYLES.flowShape }, status: 'none', author: 'Tester', createdAt: 1, modifiedAt: 1 });
+  const joinsAt = async (tolerance: number) => {
+    settings.set({ connectInLineTolerance: tolerance });
+    const h = await setup();
+    // A on the left; B 3 points right of C, but above it. Spread across (253) beats spread down (200).
+    h.store.add(shape('a', 200, 200));
+    h.store.add(shape('b', 453, 200));
+    h.store.add(shape('c', 450, 400));
+    h.tools.setTool('select');
+    h.tools.select(['a', 'b', 'c']);
+    h.tools.connectSelected();
+    const joins = h.store.all().filter((m) => m.type === 'connector').map((m) => `${m.connect?.from?.id}>${m.connect?.to?.id}`);
+    await h.store.destroy();
+    return joins.sort();
+  };
+  try {
+    // 1 point: 3 apart is not in line, so left to right: A, C (x 450), B (x 453).
+    assert.deepEqual(await joinsAt(1), ['a>c', 'c>b']);
+    // 5 points: B and C are one column, read top to bottom: A, B, C.
+    assert.deepEqual(await joinsAt(5), ['a>b', 'b>c']);
+  } finally {
+    settings.set({ connectInLineTolerance: 1 });
+  }
 });
 
 test('Area, Volume and Perimeter: dragging makes a four-point rectangle in one motion and keeps the tool', async () => {

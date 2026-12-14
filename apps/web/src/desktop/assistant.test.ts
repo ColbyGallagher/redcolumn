@@ -262,10 +262,17 @@ test('update_markups changes many markups as one undo step, and checks them all 
 test('deleting asks first and does nothing when denied', async () => {
   const drawing = await doc('A-101.pdf', true);
   let asked = '';
+  let listed: readonly string[] = [];
   await assert.rejects(
-    () => assistantCall([drawing], 'delete_markups', { ids: ['door'] }, { confirm: async (message) => { asked = message; return false; } }),
+    () => assistantCall([drawing], 'delete_markups', { ids: ['door'] }, { confirm: async (message, details) => { asked = message; listed = details ?? []; return false; } }),
     /Not confirmed/,
   );
+  // The prompt lists what would go: the markup's number, kind and page, never JSON.
+  const door = drawing.store.get('door')!;
+  assert.equal(listed.length, 1);
+  assert.ok(listed[0]!.startsWith(door.seq !== undefined ? `#${door.seq} · ` : 'door · '), listed[0]);
+  assert.ok(listed[0]!.includes(`on page ${door.pageIndex + 1}`), listed[0]);
+  assert.doesNotMatch(listed[0]!, /[{}"]/);
   assert.match(asked, /markup 1/);
   assert.match(asked, /A-101\.pdf/);
   assert.ok(drawing.store.get('door'));

@@ -3,7 +3,7 @@
 // breaks as "\n" (the editor is `white-space: pre-wrap`); a trailing <br data-end> keeps a final
 // empty line visible. Offsets everywhere are UTF-16 code units into the plain text.
 
-import { cssFontFamily, normalizeSpans, styleRuns, type BaseTextStyle, type SpanStyle, type TextRun, type TextSpan } from '@nb/markup';
+import { cssFontFamily, normalizeSpans, safeColour, styleRuns, type BaseTextStyle, type SpanStyle, type TextRun, type TextSpan } from '@nb/markup';
 
 export interface RichState {
   text: string;
@@ -18,7 +18,7 @@ function applyRunStyle(el: HTMLElement, r: TextRun, base: BaseTextStyle) {
   el.style.fontWeight = r.bold ? 'bold' : 'normal';
   el.style.fontStyle = r.italic ? 'italic' : 'normal';
   el.style.textDecoration = [r.underline && 'underline', r.strikethrough && 'line-through'].filter(Boolean).join(' ') || 'none';
-  el.style.color = r.color;
+  el.style.color = safeColour(r.color, '');
   // Relative to the editor's own size, which follows the zoom.
   if (r.size !== undefined) el.style.fontSize = `${r.size / (base.size ?? 12)}em`;
   if (r.font !== undefined) el.style.fontFamily = cssFontFamily(r.font);

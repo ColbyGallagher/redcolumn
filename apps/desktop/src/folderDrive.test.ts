@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { FolderStore } from './folderDrive.ts';
+import { makeTempDir } from './safe.ts';
 
 const json = (v: unknown) => Buffer.from(JSON.stringify(v));
 const text = (b: Uint8Array) => Buffer.from(b).toString('utf8');
 
 async function setup() {
-  // The store keeps roots by their real path, and on Windows os.tmpdir() can be an 8.3 short
+  // The store keeps roots by their real path, and on Windows the temp folder can be an 8.3 short
   // name (C:\Users\RUNNER~1), so compare against the real path too.
-  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'rc-folder-')));
+  const dir = await fs.realpath(makeTempDir('rc-folder-'));
   const store = new FolderStore({}, 'me');
   const root = await store.addRoot(dir);
   return { dir, store, root };
@@ -50,7 +50,7 @@ test('paths cannot leave the chosen folder, and only lock files are deleted', as
   const escape = `${root}${Buffer.from('../outside.json').toString('base64url')}`;
   await assert.rejects(store.download(escape), /not allowed/);
   await assert.rejects(store.download('lf:unknown:'), /no longer chosen/);
-  const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'rc-outside-'));
+  const outside = makeTempDir('rc-outside-');
   await fs.writeFile(path.join(outside, 'secret.json'), '{}');
   await fs.symlink(outside, path.join(dir, 'link'), 'junction');
   await assert.rejects(store.list(`${root}${Buffer.from('link').toString('base64url')}`), /outside the chosen folder/);
@@ -60,6 +60,19 @@ test('paths cannot leave the chosen folder, and only lock files are deleted', as
   await store.remove(lock.id);
   await store.remove(lock.id);
   await assert.rejects(store.createFile(root, 'notes.exe', Buffer.from('x'), {}), /Only the files Projects and Live Sessions use/);
+});
+
+test('a link to a file outside the folder is neither listed nor read, even under an app file name', async (t) => {
+  const { dir, store, root } = await setup();
+  const outside = makeTempDir('rc-outside-');
+  await fs.writeFile(path.join(outside, 'secret.json'), json({ _nb: { nbRole: 'record' } }));
+  try {
+    await fs.symlink(path.join(outside, 'secret.json'), path.join(dir, 'rec-link.json'), 'file');
+  } catch {
+    return t.skip('this system does not let the test make a file link');
+  }
+  await store.createFile(root, 'rec-real.json', json({ entries: [] }), { nbRole: 'record' });
+  assert.deepEqual((await store.list(root)).map((f) => f.name), ['rec-real.json']);
 });
 
 test("sync clients' conflict copies and half-written files are not listed", async () => {
@@ -104,16 +117,26 @@ test('only a session folder this install made can be removed', async () => {
 
 /** Counts the files the store reads from disk while `fn` runs. */
 async function countingReads<T>(fn: () => Promise<T>): Promise<{ result: T; reads: number }> {
+  // Files are read by path (fs.readFile) or through an open handle (FileHandle.readFile): count both.
   const real = fs.readFile;
+  const probe = await fs.open(import.meta.filename, 'r');
+  const handleProto = Object.getPrototypeOf(probe) as { readFile: (...args: unknown[]) => Promise<unknown> };
+  await probe.close();
+  const realHandle = handleProto.readFile;
   let reads = 0;
   (fs as { readFile: unknown }).readFile = (...args: Parameters<typeof real>) => {
     reads++;
     return real(...args);
   };
+  handleProto.readFile = function (this: unknown, ...args: unknown[]) {
+    reads++;
+    return realHandle.apply(this, args);
+  };
   try {
     return { result: await fn(), reads };
   } finally {
     (fs as { readFile: unknown }).readFile = real;
+    handleProto.readFile = realHandle;
   }
 }
 

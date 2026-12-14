@@ -862,9 +862,33 @@
   font: inherit;
 }
 
+/* No markups yet: the message sits in the middle of the list's space, not against its edge. */
+.markups > .empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 0;
+  padding: 12px 16px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.markups > .empty p {
+  margin: 0;
+}
+
+.markups > .empty .empty-hint {
+  font-size: 12px;
+  opacity: 0.8;
+}
+
 .markups-scroll {
   flex: 1;
-  min-height: 0;
+  /* A few rows at least, however much the toolbar above wraps; past that the dock scrolls. */
+  min-height: 96px;
   overflow: auto;
 }
 
@@ -1256,6 +1280,13 @@
   flex-direction: column;
   gap: 4px;
   margin-bottom: 12px;
+}
+
+/* `.modal input { flex: 1 }` is for rows; in this column it would squash the box to its text's height. */
+.modal .col-field > input:not([type='checkbox']):not([type='radio']):not([type='color']),
+.col-field > select,
+.col-field > textarea {
+  flex: none;
 }
 
 .col-field > span:first-child {
@@ -3031,10 +3062,13 @@ html.list-dragging * {
   max-height: calc(100vh - 64px);
 }
 
-.modal.shortcuts-editor > input {
+/* The search box keeps its full height with room under the intro: the dialog is a column, where the
+   dialogs' usual flex: 1 for inputs (meant for a row) squashed it to a sliver. Matches that rule's
+   specificity to win over it. */
+.modal.shortcuts-editor > input:not([type='checkbox']):not([type='radio']):not([type='color']) {
   flex: none;
   width: 100%;
-  margin-top: 4px;
+  margin-top: 10px;
 }
 
 .shortcut-list {
@@ -3135,6 +3169,12 @@ html.list-dragging * {
   font-weight: 600;
   cursor: pointer;
   user-select: none;
+}
+
+.markups tr.group-row td.subtotal {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .markups tr.group-row .fold {
@@ -3864,7 +3904,8 @@ html.list-dragging * {
   height: 24px;
   place-items: center;
   padding: 0;
-  border: 1px dashed #7858a5;
+  border: 1px solid transparent;
+  border-radius: 4px;
   background: transparent;
   color: var(--text-strong);
   cursor: pointer;
@@ -3875,8 +3916,10 @@ html.list-dragging * {
   background: var(--tint);
 }
 
+/* The tool in hand: the app's accent, as on the ribbon and the Tool Library. */
 .ms-tool.on {
-  background: rgba(120, 88, 165, 0.35);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
 .ms-tool:disabled,
@@ -3903,7 +3946,7 @@ html.list-dragging * {
   width: 1px;
   height: 18px;
   margin: 0 4px;
-  background: #606d84;
+  background: var(--border);
 }
 
 .ms-twist {
@@ -4296,6 +4339,17 @@ html.list-dragging * {
   justify-content: space-between;
 }
 
+/* The buttons wrap inside the box rather than running out of it (and off the window). */
+.visual-search .vs-apply {
+  flex-wrap: wrap;
+  white-space: normal;
+}
+
+.visual-search {
+  max-width: calc(100vw - 32px);
+  box-sizing: border-box;
+}
+
 .visual-search .vs-nav span {
   flex: 1;
   text-align: center;
@@ -4397,8 +4451,17 @@ html.list-dragging * {
   width: 100%;
 }
 
-.jobs-bar .job-status {
+.jobs-bar .job-status,
+.jobs-bar .job-count {
   color: var(--muted);
+}
+
+.jobs-bar .job.queued {
+  opacity: 0.75;
+}
+
+.jobs-bar .jobs-cancel-all {
+  justify-self: end;
 }
 
 /* Compare Documents results: the same floating panel as Symbol Search */
@@ -4626,9 +4689,22 @@ html.list-dragging * {
   align-items: center;
 }
 
+/* Styled as the other panels' filter boxes (File Access, Tool Library), not the browser's default. */
 .sets-panel .sets-filter {
   flex: 1;
   min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.sets-panel .sets-filter:focus {
+  border-color: var(--accent);
+  outline: none;
 }
 
 .sets-panel .set-create,
@@ -4825,6 +4901,28 @@ html.list-dragging * {
 
 .forms-panel .sheet-actions.wrap {
   flex-wrap: wrap;
+}
+
+.forms-panel .xfa-note {
+  margin: 6px 8px;
+}
+
+.forms-panel .xfa-note p {
+  margin: 0 0 6px;
+}
+
+.forms-panel .script-notes {
+  margin: 6px 8px;
+  font-size: 12px;
+}
+
+.forms-panel .script-notes ul {
+  margin: 4px 0 0;
+  padding-inline-start: 16px;
+}
+
+.forms-panel .script-notes code {
+  overflow-wrap: anywhere;
 }
 
 .forms-panel .form-fields {
@@ -9548,4 +9646,186 @@ tr.hidden-markup td {
 .revu-migration progress {
   width: 100%;
   margin-bottom: 12px;
+}
+
+/* Chat panel (ChatPanel.tsx) */
+.chat-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  height: 100%;
+  min-height: 0;
+  box-sizing: border-box;
+}
+
+.chat-panel .chat-intro {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.chat-panel .field {
+  display: grid;
+  gap: 3px;
+}
+
+.chat-signin .chat-token {
+  display: grid;
+  gap: 6px;
+}
+
+.chat-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.chat-bar .chat-model {
+  flex: 1;
+  min-width: 120px;
+}
+
+.chat-list {
+  flex: 1;
+  min-height: 80px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chat-msg {
+  padding: 6px 8px;
+  border-radius: 6px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.chat-msg.user {
+  align-self: flex-end;
+  max-width: 90%;
+  background: var(--accent-soft, rgba(80, 130, 230, 0.15));
+}
+
+.chat-msg.assistant {
+  border: 1px solid var(--border);
+}
+
+.chat-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  white-space: normal;
+}
+
+.chat-sources li {
+  max-width: 100%;
+}
+
+.chat-source {
+  display: inline-block;
+  max-width: 100%;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--muted);
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-source:hover {
+  color: inherit;
+  border-color: currentColor;
+}
+
+.chat-tool {
+  border: 1px solid var(--border);
+  border-inline-start-width: 3px;
+  border-radius: 4px;
+  padding: 3px 6px;
+  color: var(--muted);
+}
+
+.chat-tool.ok {
+  border-inline-start-color: #3a9a5b;
+}
+
+.chat-tool.failed {
+  border-inline-start-color: #d0573c;
+}
+
+.chat-tool.running {
+  border-inline-start-color: #8b6cf0;
+}
+
+.chat-tool-lines {
+  margin: 4px 0 0;
+  padding-inline-start: 16px;
+  max-height: 160px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font-size: 11px;
+}
+
+.chat-tool-lines.result {
+  border-top: 1px solid var(--border);
+  padding-top: 4px;
+}
+
+.assistant-confirm-details {
+  margin: 0 0 12px;
+  padding-inline-start: 18px;
+  max-height: 200px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.assistant-confirm-details .more {
+  color: var(--muted);
+}
+
+.chat-status {
+  margin: 0;
+  color: var(--muted);
+  font-style: italic;
+}
+
+.chat-status.warn {
+  font-style: normal;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid #e0a030;
+  border-radius: 4px;
+}
+
+.chat-input {
+  display: flex;
+  gap: 6px;
+  align-items: flex-end;
+}
+
+.chat-input textarea {
+  flex: 1;
+  resize: vertical;
+  min-height: 40px;
+  font: inherit;
+}
+
+/* Calibrate: the length drawn on the sheet, then the scale it will make, as the real length is typed. */
+.modal .calibrate-result {
+  min-height: 1.4em;
+  margin: 6px 0 2px;
+  color: var(--muted);
+  font-size: 12px;
 }

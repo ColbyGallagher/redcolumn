@@ -231,6 +231,14 @@ export class DriveSession implements CollabSession {
   private dirty = false;
   private flushing: Promise<void> | null = null;
   private polling: Promise<void> | null = null;
+  /** Something changed while a read was under way: read again when it finishes. */
+  private stale = false;
+  /** Stops listening for changes (drives that announce them). */
+  private unwatch: (() => void) | null = null;
+  /** The drive's change stream is connected (a relay): changes arrive by it, so the folder is not polled. */
+  private streamOnline = false;
+  /** Wakes the poll loop waiting while the change stream is connected. */
+  private wakePoll: (() => void) | null = null;
   private timers = new Set<ReturnType<typeof setTimeout>>();
   private flushTimer: ReturnType<typeof setTimeout> | undefined;
   private presenceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -248,7 +256,8 @@ export class DriveSession implements CollabSession {
 
   private constructor(api: DriveApi, me: string, init: Init, opts: DriveSessionOptions) {
     this.api = api;
-    this.backend = api.backend ?? 'onedrive';
+    // Sessions run on OneDrive, a folder or a relay; Projects' other drives never carry one.
+    this.backend = (api.backend ?? 'onedrive') as Backend;
     this.opts = opts;
     this.folderId = init.folderId;
     this.manifestId = init.manifestId;
@@ -286,6 +295,16 @@ export class DriveSession implements CollabSession {
   }
 
   private startTimers() {
+    // A drive that announces changes (a relay) is read the moment one comes in, not only on the next poll.
+    this.unwatch =
+      this.api.watch?.(
+        this.folderId,
+        () => this.changed(),
+        (online) => {
+          this.streamOnline = online;
+          if (!online) this.wakePoll?.();
+        },
+      ) ?? null;
     if (this.opts.pollMs !== 0) {
       void this.pollLoop();
       this.every(HEARTBEAT_MS, () => void this.pushPresence());
@@ -348,6 +367,7 @@ export class DriveSession implements CollabSession {
     } catch (err) {
       if (err instanceof TypeError || err instanceof DriveAuthError) throw err;
       if (api.backend === 'folder') throw new Error(msg('Cannot read that session folder: {value}', { value: err instanceof Error ? err.message : String(err) }));
+      if (api.backend === 'relay') throw new Error(msg('Cannot open that session: {value}', { value: err instanceof Error ? err.message : String(err) }));
       throw new Error(msg('Cannot open that session folder. The host needs to share it with “Anyone with the link”.'));
     }
     const mf = files.find((f) => f.properties.nbRole === MANIFEST);
@@ -558,6 +578,12 @@ export class DriveSession implements CollabSession {
 
   private async pollLoop() {
     while (!this.destroyed) {
+      if (this.streamOnline) {
+        // Changes come by the stream; poll again only once it drops.
+        await new Promise<void>((r) => (this.wakePoll = r));
+        this.wakePoll = null;
+        continue;
+      }
       await this.poll();
       const visible = typeof document === 'undefined' || !document.hidden;
       await new Promise<void>((r) => this.later(visible ? (this.opts.pollMs ?? 3000) : 15_000, r));
@@ -568,6 +594,21 @@ export class DriveSession implements CollabSession {
   poll(prefetched?: DriveFile[]): Promise<void> {
     this.polling ??= this.readFolder(prefetched).finally(() => (this.polling = null));
     return this.polling;
+  }
+
+  /** The drive said the folder changed: read it now, or again once the read under way is done (it may have started before the change). */
+  private changed() {
+    if (this.destroyed || this.snap.removed) return;
+    if (!this.polling) {
+      void this.poll();
+      return;
+    }
+    if (this.stale) return;
+    this.stale = true;
+    void this.polling.then(() => {
+      this.stale = false;
+      void this.poll();
+    });
   }
 
   private async readFolder(prefetched?: DriveFile[]) {
@@ -630,6 +671,8 @@ export class DriveSession implements CollabSession {
 
   /** The session folder was removed (ended by the host): stop syncing and say so. */
   private folderGone() {
+    this.unwatch?.();
+    this.unwatch = null;
     this.set({ removed: true, status: 'offline', presence: [] });
     for (const a of this.attached.values()) this.applyRights(a.store);
     forgetCurrentSession(this.folderId);
@@ -1191,6 +1234,9 @@ export class DriveSession implements CollabSession {
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.unwatch?.();
+    this.unwatch = null;
+    this.wakePoll?.();
     for (const t of this.timers) clearTimeout(t);
     this.timers.clear();
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.onVisible);

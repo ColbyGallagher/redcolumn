@@ -112,6 +112,8 @@ contextBridge.exposeInMainWorld('redcolumn', {
   },
   pkiFetch: (url: string, body?: Uint8Array, type?: string) => call<Uint8Array>('pki:fetch', url, body, type),
   pkiRoots: () => call<string[]>('pki:roots'),
+  pkiNetwork: () => call('pki:network'),
+  setPkiNetwork: (settings: unknown) => call('pki:set-network', settings),
   fonts: {
     list: () => call('fonts:list'),
     read: async (id: string) => new Uint8Array(await call<Uint8Array>('fonts:read', id)),
@@ -139,6 +141,26 @@ contextBridge.exposeInMainWorld('redcolumn', {
     accessToken: (origin: string, forceRefresh?: boolean) => call('servers:access-token', origin, forceRefresh === true),
     reload: () => call('servers:reload'),
   },
+  // The Chat panel's services (chat-providers/ipc.ts): the main process keeps every key and token and
+  // makes each call. Chunks of a reply arrive tagged with the request's id until the call resolves with its status.
+  chat: {
+    account: (provider: string) => call('chat:account', provider),
+    connect: (provider: string, values: Record<string, string>) => call('chat:connect', provider, values),
+    browse: (provider: string, values: Record<string, string>) => call('chat:browse', provider, values),
+    signOut: (provider: string) => call('chat:sign-out', provider),
+    request: async (provider: string, id: string, path: string, body: unknown, onChunk: (text: string) => void) => {
+      const listener = (_event: unknown, from: unknown, text: unknown) => {
+        if (from === id && typeof text === 'string') onChunk(text);
+      };
+      ipcRenderer.on('chat:chunk', listener);
+      try {
+        return await call('chat:request', provider, id, path, body);
+      } finally {
+        unsubscribe('chat:chunk', listener as (...args: unknown[]) => void);
+      }
+    },
+    cancel: (provider: string, id: string) => ipcRenderer.send('chat:cancel', provider, id),
+  },
   assistantInfo: () => call('assistant:get'),
   setAssistantEnabled: (on: boolean) => call('assistant:set', on),
   onAssistantCall(cb: (call: { id: string; method: string; params: unknown }) => void) {
@@ -158,15 +180,18 @@ contextBridge.exposeInMainWorld('redcolumn', {
   // Translations of the text the main process shows, sent once the page has chosen its language.
   setInterfaceStrings: (strings: Record<string, string>) => ipcRenderer.send('ui:strings', strings),
   setTitleBarSymbols: (color: string) => ipcRenderer.send('window:theme-symbols', color),
+  // The hot folder's timing from Preferences (seconds); the main process keeps it within bounds.
+  setHotFolderTiming: (timing: { settleSeconds: number; pollSeconds: number }) => ipcRenderer.send('hotFolder:timing', { settleSeconds: Number(timing?.settleSeconds), pollSeconds: Number(timing?.pollSeconds) }),
   onCloseRequest(cb: () => void) {
     const listener = () => cb();
     ipcRenderer.on('window:close-request', listener);
     return () => unsubscribe('window:close-request', listener);
   },
   closeWindow: () => ipcRenderer.send('window:close'),
-  // Sync to Excel on this computer drives Excel through COM, so it exists on Windows only (and not
-  // where policy turns it off: the main process has no handlers for it then).
-  ...(process.platform === 'win32' && !info.policy.disableExcelSync
+  // Sync to Excel and Quantity Link on this computer (not where policy turns them off: the main
+  // process has no handlers then). Filling in a client's register file needs Excel through COM on
+  // Windows; elsewhere the page fills the copy in itself and it is saved (`saveCopy`).
+  ...(!info.policy.disableExcelSync
     ? {
         excel: {
           pick: (suggestedName: string) => call('excel:pick', suggestedName),
@@ -174,7 +199,12 @@ contextBridge.exposeInMainWorld('redcolumn', {
           read: (id: string) => call('excel:read', id),
           pickSource: () => call('excel:pick-source'),
           readSource: (id: string) => call('excel:read-source', id),
-          fill: (sourceId: string, suggestedName: string, fill: unknown) => call('excel:fill', sourceId, suggestedName, fill),
+          pickExisting: () => call('excel:pick-existing'),
+          setCells: (id: string, cells: unknown) => call('excel:set-cells', id, cells),
+          replace: (id: string, data: Uint8Array, base: string) => call('excel:replace', id, data, base),
+          ...(process.platform === 'win32'
+            ? { fill: (sourceId: string, suggestedName: string, fill: unknown) => call('excel:fill', sourceId, suggestedName, fill) }
+            : { saveCopy: (sourceId: string, suggestedName: string, data: Uint8Array) => call('excel:save-copy', sourceId, suggestedName, data) }),
           open: (id: string) => call('excel:open', id),
           show: (id: string) => call('excel:show', id),
         },

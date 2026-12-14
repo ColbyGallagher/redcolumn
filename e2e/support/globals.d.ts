@@ -18,12 +18,23 @@ interface NbCommand {
 interface Window {
   __nb: {
     /** The right pane's viewer, while the view is split. */
-    viewerB: { pageSize(pageIndex: number): { width: number; height: number } | null; currentPageIndex: number } | null;
+    viewerB: {
+      pageSize(pageIndex: number): { width: number; height: number } | null;
+      currentPageIndex: number;
+      pageToClient(p: [number, number], pageIndex: number): [number, number];
+      getView(): { pageIndex: number; zoom: number; mode: string; panX: number; panY: number };
+    } | null;
+    /** The right pane's markup tools, while the view is split. */
+    toolsB: {
+      setTool(tool: string): void;
+      getState(): { tool: string; selected: Set<string> };
+      store: { all(): NbMarkup[] };
+    } | null;
     viewer: {
       currentPageIndex: number;
       pageToClient(p: [number, number], pageIndex: number): [number, number];
       fit(): void;
-      zoomToRect(r: { x: number; y: number; w: number; h: number }, margin?: number): void;
+      zoomToRect(r: { x: number; y: number; w: number; h: number }, margin?: number, pageIndex?: number): void;
       goToPage(i: number): void;
       setPageMode(mode: 'single' | 'continuous'): void;
       zoomFor(pageIndex: number): number;

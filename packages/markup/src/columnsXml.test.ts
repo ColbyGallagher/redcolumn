@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bluebeamColumnsFromXml, importColumnsXml } from './columns.ts';
+import { bluebeamColumnsFromXml, columnsToXml, importColumnsXml } from './columns.ts';
 
 const choice = (index: number, name: string, order: number, values: string[], def?: string) =>
   `<BSIColumnItem Index="${index}" Subtype="Choice"><Name>${name}</Name><DisplayOrder>${order}</DisplayOrder>${def ? `<DefaultValue>${def}</DefaultValue>` : ''}<Deleted>False</Deleted><Format>Normal</Format><Precision>2</Precision><Items>${values.map((v, i) => `<Item Index="${i}"><Value>${v}</Value>${v === def ? '<Default>True</Default>' : ''}</Item>`).join('')}</Items><AllowCustom>False</AllowCustom></BSIColumnItem>`;
@@ -36,4 +36,21 @@ test('Bluebeam import skips deleted columns', () => {
   const cols = bluebeamColumnsFromXml(xml);
   assert.deepEqual(cols.map((c) => c.name), ['Photographed']);
   assert.equal(cols[0]!.defaultValue, 'true');
+});
+
+test('our own columns file reads back as it was written, choices, formula and statuses included', () => {
+  const set = {
+    columns: [
+      { id: 'c1', name: 'Trade <A&B>', type: 'choice' as const, required: true, defaultValue: 'Electrical', options: ['Electrical', 'Plumbing "wet"'] },
+      { id: 'c2', name: 'Cost', type: 'formula' as const, required: false, decimals: 2, total: 'sum' as const, formula: 'Qty * 2' },
+    ],
+    statuses: [
+      { id: 'none', name: 'None', color: '#9aa1a9' },
+      { id: 's1', name: 'Done', color: '#16a34a' },
+    ],
+  };
+  assert.deepEqual(importColumnsXml(columnsToXml(set)), set);
+  // Not well-formed, or not a columns file at all: refused in words.
+  assert.throws(() => importColumnsXml('<CustomColumns><Column></CustomColumns>'), /not a custom columns file/);
+  assert.throws(() => importColumnsXml('<html><script>x()</script></html>'), /not a custom columns file/);
 });

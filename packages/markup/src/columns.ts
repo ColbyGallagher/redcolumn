@@ -5,6 +5,7 @@
 
 import { bluebeamColumnId } from './bluebeam.ts';
 import { parseXml, type XmlElement } from './xml.ts';
+import { safeColour } from './colour.ts';
 
 export type ColumnType ='text' | 'multiline' | 'choice' | 'number' | 'date' | 'checkmark' | 'formula';
 
@@ -33,7 +34,17 @@ export interface CustomColumn {
   formula?: string;
   /** Decimal places for `number` and `formula` columns. */
   decimals?: number;
+  /**
+   * What the Markups list and summary show under a `number` or `formula` column: the sum, the
+   * average, or nothing (a rate such as Unit Cost). Unset on columns made before the setting existed.
+   */
+  total?: ColumnTotal;
 }
+
+/** How a number column is totalled. */
+export type ColumnTotal = 'sum' | 'average' | 'none';
+
+export const COLUMN_TOTALS: readonly ColumnTotal[] = ['sum', 'average', 'none'];
 
 export interface MarkupStatusDef {
   /** Stored on the markup; `none` means no status. */
@@ -76,6 +87,7 @@ export function columnsToXml(set: ColumnSet): string {
       `Required="${c.required ? 'true' : 'false'}"`,
       c.defaultValue ? `Default="${escapeXml(c.defaultValue)}"` : '',
       c.decimals !== undefined ? `Decimals="${c.decimals}"` : '',
+      c.total ? `Total="${c.total}"` : '',
     ].filter(Boolean);
     const children = [
       ...(c.options ?? []).map((o) => `    <Option>${escapeXml(o)}</Option>`),
@@ -149,7 +161,7 @@ export function bluebeamColumnsFromXml(xml: string): CustomColumn[] {
  * Reads a columns XML file: ours (columns and statuses) or Bluebeam's (columns only, `statuses` left
  * undefined so the caller keeps the statuses it has). Throws with a readable message on anything else.
  */
-export function importColumnsXml(xml: string, parser?: DOMParser): { columns: CustomColumn[]; statuses?: MarkupStatusDef[] } {
+export function importColumnsXml(xml: string): { columns: CustomColumn[]; statuses?: MarkupStatusDef[] } {
   if (/<BluebeamUserDefinedColumns[\s>/]/.test(xml)) {
     try {
       return { columns: bluebeamColumnsFromXml(xml) };
@@ -157,35 +169,54 @@ export function importColumnsXml(xml: string, parser?: DOMParser): { columns: Cu
       throw new Error(`Could not read this Bluebeam columns file: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
-  return columnsFromXml(xml, parser);
+  return columnsFromXml(xml);
 }
 
-/** Reads XML written by `columnsToXml`. Throws with a readable message on anything else. */
-export function columnsFromXml(xml: string, parser: DOMParser = new DOMParser()): ColumnSet {
-  const doc = parser.parseFromString(xml, 'application/xml');
-  const root = doc.documentElement;
-  if (!root || root.nodeName !== 'CustomColumns' || doc.getElementsByTagName('parsererror').length) {
+/** Every element named `name` under `el`, in document order. */
+function descendants(el: XmlElement, name: string, out: XmlElement[] = []): XmlElement[] {
+  for (const c of el.children) {
+    if (c.tagName === name) out.push(c);
+    descendants(c, name, out);
+  }
+  return out;
+}
+
+/**
+ * Reads XML written by `columnsToXml`. Throws with a readable message on anything else. Read with
+ * the package's own XML scanner: elements, attributes and text only, nothing is ever treated as HTML.
+ */
+export function columnsFromXml(xml: string): ColumnSet {
+  let root: XmlElement | null = null;
+  try {
+    root = parseXml(xml);
+  } catch {
+    // Not well-formed: said below.
+  }
+  if (!root || root.tagName !== 'CustomColumns') {
     throw new Error('This is not a custom columns file (expected a <CustomColumns> or Bluebeam <BluebeamUserDefinedColumns> XML document).');
   }
   const columns: CustomColumn[] = [];
-  for (const el of Array.from(root.getElementsByTagName('Column'))) {
-    const type = el.getAttribute('Type') as ColumnType;
-    const name = el.getAttribute('Name')?.trim();
+  for (const el of descendants(root, 'Column')) {
+    const a = el.attrs;
+    const type = a.Type as ColumnType;
+    const name = a.Name?.trim();
     if (!name || !TYPES.has(type)) continue;
-    const decimals = el.getAttribute('Decimals');
+    const decimals = a.Decimals;
+    const total = a.Total as ColumnTotal | undefined;
     columns.push({
-      id: el.getAttribute('Id') || crypto.randomUUID(),
+      id: a.Id || crypto.randomUUID(),
       name,
       type,
-      required: el.getAttribute('Required') === 'true',
-      ...(el.getAttribute('Default') ? { defaultValue: el.getAttribute('Default')! } : {}),
-      ...(decimals !== null && decimals !== '' ? { decimals: Number(decimals) } : {}),
-      ...(type === 'choice' ? { options: Array.from(el.getElementsByTagName('Option')).map((o) => o.textContent ?? '') } : {}),
-      ...(type === 'formula' ? { formula: el.getElementsByTagName('Formula')[0]?.textContent ?? '' } : {}),
+      required: a.Required === 'true',
+      ...(a.Default ? { defaultValue: a.Default } : {}),
+      ...(decimals !== undefined && decimals !== '' ? { decimals: Number(decimals) } : {}),
+      ...(total && COLUMN_TOTALS.includes(total) ? { total } : {}),
+      ...(type === 'choice' ? { options: descendants(el, 'Option').map((o) => o.textContent) } : {}),
+      ...(type === 'formula' ? { formula: descendants(el, 'Formula')[0]?.textContent ?? '' } : {}),
     });
   }
-  const statuses: MarkupStatusDef[] = Array.from(root.getElementsByTagName('Status'))
-    .map((el) => ({ id: el.getAttribute('Id') || crypto.randomUUID(), name: el.getAttribute('Name') ?? '', color: el.getAttribute('Color') || '#9aa1a9' }))
+  const statuses: MarkupStatusDef[] = descendants(root, 'Status')
+    .map((el) => ({ id: el.attrs.Id || crypto.randomUUID(), name: el.attrs.Name ?? '', color: safeColour(el.attrs.Color ?? null, '#9aa1a9') }))
     .filter((s) => s.name);
   if (!statuses.some((s) => s.id === 'none')) statuses.unshift(DEFAULT_STATUSES[0]!);
   return { columns, statuses };

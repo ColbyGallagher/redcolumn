@@ -8,11 +8,13 @@
   "exports": {
     ".": "./src/index.ts",
     "./controls": "./src/controls.ts",
+    "./pdf3d": "./src/pdf3d.ts",
     "./package.json": "./package.json"
   },
   "scripts": {
     "typecheck": "tsc -p .",
-    "test": "node --test --experimental-strip-types src/*.test.ts"
+    "test": "node --test --experimental-strip-types src/*.test.ts",
+    "fixtures": "node --experimental-strip-types test/make-3d-fixtures.ts"
   },
   "dependencies": {
     "@nb/measure": "workspace:*",

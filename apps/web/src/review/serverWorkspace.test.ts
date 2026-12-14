@@ -103,6 +103,9 @@ test('the Projects panel shows the server in server mode on both web and desktop
   assert.deepEqual(projectsTabSections({ serverMode: false, desktop: false }), { server: false, local: 'desktop-only' });
   assert.deepEqual(projectsTabSections({ serverMode: false, desktop: true }), { server: false, local: 'projects' });
   assert.deepEqual(projectsTabSections({ serverMode: true, desktop: true }), { server: true, local: 'projects' });
+  // In the browser, Projects in OneDrive or Dropbox once one is set up; a server's own projects still come alone.
+  assert.deepEqual(projectsTabSections({ serverMode: false, desktop: false, cloud: true }), { server: false, local: 'projects' });
+  assert.deepEqual(projectsTabSections({ serverMode: true, desktop: false, cloud: true }), { server: true, local: null });
 });
 
 test('admins and reviewers may add documents; viewers and non-members may not', () => {

@@ -1,9 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
-import type { FieldWidget, FormField } from '../documents/forms';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { FieldWidget, FormField, FormModel } from '../documents/forms';
+import { FormRuntime } from '../documents/formRuntime';
 import type { TileViewer } from '../viewer/TileViewer';
+import { useViewChange } from '../viewer/useViewChange';
 
 interface Props {
   field: FormField;
+  /** The whole form, for the field's keystroke script (which may read other fields). */
+  form: FormModel;
   widget: FieldWidget;
   viewer: TileViewer;
   onCommit: (value: string) => void;
@@ -14,8 +18,12 @@ interface Props {
  * Fills in a text or choice field in place, over its widget on the page. Enter (or leaving the
  * field) keeps the value; Escape cancels. Tab keeps it too and moves on (handled by the caller).
  */
-export function FieldEditor({ field, widget, viewer, onCommit, onCancel }: Props) {
+export function FieldEditor({ field, form, widget, viewer, onCommit, onCancel }: Props) {
+  // Placed over the drawing in screen pixels: follow the view as it pans and zooms.
+  useViewChange(viewer);
   const [value, setValue] = useState(field.value);
+  // The field's keystroke script (AFNumber_Keystroke and the like) decides what may be typed.
+  const runtime = useMemo(() => (field.scripts?.keystroke ? new FormRuntime(form.fields, form.calcOrder) : null), [form, field.scripts?.keystroke]);
   const done = useRef(false);
   const ref = useRef<HTMLInputElement & HTMLTextAreaElement & HTMLSelectElement>(null);
   useEffect(() => {
@@ -82,7 +90,11 @@ export function FieldEditor({ field, widget, viewer, onCommit, onCancel }: Props
     value,
     maxLength: field.maxLength ?? undefined,
     placeholder: field.tooltip || undefined,
-    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setValue(e.target.value),
+    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      const next = e.target.value;
+      if (runtime && !runtime.keystroke(field.name, value, next)) return;
+      setValue(next);
+    },
     onBlur: () => finish(value),
     onKeyDown: keys,
   };

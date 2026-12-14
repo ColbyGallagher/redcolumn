@@ -325,6 +325,34 @@ export interface Attachment {
   data: string;
 }
 
+/**
+ * A mark drawn on a markup's photo (Capture): a pen stroke, an arrow or a text note. Positions are
+ * fractions of the photo's width and height (0 to 1, y down), so they stay put at any size.
+ */
+export type PhotoMark =
+  | { kind: 'pen'; points: [number, number][]; color: string; width: number }
+  | { kind: 'arrow'; from: [number, number]; to: [number, number]; color: string; width: number }
+  | { kind: 'text'; at: [number, number]; text: string; color: string; size: number };
+
+/**
+ * A photo attached to a markup (Capture): a site photo of the place the markup points at. The
+ * picture is kept as taken; marks drawn on it are kept separately so they can be changed later.
+ */
+export interface MarkupPhoto {
+  id: string;
+  /** The picture: a JPEG or PNG data URL. */
+  data: string;
+  /** File name it came from, or one made up for a camera shot. */
+  name: string;
+  /** Pixel size of the picture. */
+  width: number;
+  height: number;
+  author: string;
+  /** When it was added (ms since 1970). */
+  addedAt: number;
+  marks?: PhotoMark[];
+}
+
 /** Id of one of the document's statuses (see `MarkupStatusDef`); `none` means no status. */
 export type MarkupStatus = string;
 
@@ -522,10 +550,10 @@ export interface Markup {
   /** Markups sharing a group id are selected, moved and deleted together. */
   groupId?: string;
   /**
-   * Portals (Experimental): this markup is one of the copies of a markup mirrored across a portal's
+   * Portals: this markup is one of the copies of a markup mirrored across a portal's
    * linked pages (see portals.ts); copies share `linkId` and are kept in sync.
    */
-  portalLink?: { portalId: string; linkId: string };
+  portalLink?: { portalId: string; linkId: string; clipped?: boolean };
   /** The markup layer it is on (Layers panel); exported as a PDF layer of that name. */
   layer?: string;
   /**
@@ -544,6 +572,8 @@ export interface Markup {
    * shown in the markups list's Capture column and in reports.
    */
   capture?: string;
+  /** Capture: site photos attached to the markup, in order (saved in the markup's own data). */
+  photos?: MarkupPhoto[];
   /** Clockwise rotation in degrees about the centre of the markup's box (box-shaped types). */
   rotation?: number;
   /**
@@ -559,6 +589,11 @@ export interface Markup {
    * comment still open on revision C was raised on.
    */
   raisedRev?: string;
+  /**
+   * Its pop-up note window, as other viewers show it (a PDF /Popup annotation, an XFDF <popup>):
+   * where the window sits, in page space, and whether it is open. Unset: none of its own.
+   */
+  popup?: MarkupPopup;
   /** Imported from the PDF: the annotation it stands for, which saving replaces in place. */
   pdfAnnot?: PdfAnnotLink;
   status: MarkupStatus;
@@ -567,6 +602,12 @@ export interface Markup {
   author: string;
   createdAt: number;
   modifiedAt: number;
+}
+
+/** A markup's pop-up note window: its box in page space (y down) and whether it is open. */
+export interface MarkupPopup {
+  rect: { x: number; y: number; w: number; h: number };
+  open: boolean;
 }
 
 /**
@@ -581,6 +622,8 @@ export interface PdfAnnotLink {
   digest: string;
   /** Id of the markup it was imported as: copies made later (other ids) are new markups. */
   id?: string;
+  /** The annotation's /NM when it differs from the id: replies from other tools name the markup by it. */
+  nm?: string;
   /** Several markups from one annotation (an ink with several strokes): which one this is. */
   part?: number;
   /** Annotations that belong to it (its popup, replies and review states), by /Annots index. */

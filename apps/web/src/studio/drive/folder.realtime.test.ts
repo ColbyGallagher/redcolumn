@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import * as Y from 'yjs';
+import { makeTempDir, removeTempDir } from '../../../../../scripts/lib/safe-node.mjs';
 import type { MarkupStore } from '@nb/markup';
 import { FolderStore } from '../../../../desktop/src/folderDrive';
 import type { DesktopFolders } from '../../desktop/host';
@@ -62,7 +62,7 @@ const pct = (xs: number[], p: number) => xs.slice().sort((a, b) => a - b)[Math.m
 const PDF = new TextEncoder().encode('%PDF-1.7').buffer as ArrayBuffer;
 
 test(`real timers: ${ATTENDEES} attendees, check every ${POLL_MS} ms, save ${FLUSH_MS} ms after an edit`, { timeout: 600_000 }, async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'nb-realtime-'));
+  const root = makeTempDir('nb-realtime-');
   const sessions: DriveSession[] = [];
   try {
     const opts = { pollMs: POLL_MS, flushMs: FLUSH_MS, authorize: async () => {}, onRemoved: () => {} };
@@ -124,6 +124,6 @@ test(`real timers: ${ATTENDEES} attendees, check every ${POLL_MS} ms, save ${FLU
     assert.equal(lags.length, expected, 'every markup reached every other attendee');
   } finally {
     for (const s of sessions) s.destroy();
-    await fs.rm(root, { recursive: true, force: true });
+    removeTempDir(root);
   }
 });

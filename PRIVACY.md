@@ -16,8 +16,10 @@ someone else runs their own copy, their policy applies to it.
 - **The local assistant stays on your computer.** The desktop app can let an AI client you already
   run read the open drawing. That is off until you turn it on, and the redcolumn project never
   sees it.
-- **Live Sessions and Projects use your own OneDrive.** When you share documents with others,
-  they go to Microsoft under your account, not to us.
+- **Live Sessions and Projects use storage you choose.** Your own OneDrive or a SharePoint
+  library (documents go to Microsoft under your account, not to us), Dropbox for Projects
+  (documents go to Dropbox under your account), a shared folder, or a relay your team runs itself.
+  The redcolumn project runs no relay.
 
 ## What stays on your device
 
@@ -51,11 +53,13 @@ browser type and the pages requested, and handle it under their own privacy poli
 
 ## Checking for updates (desktop app)
 
-In the desktop app, Help › Check for Updates (and only when you choose it) asks GitHub for the
-newest release of this project, `api.github.com/repos/ColbyGallagher/redcolumn/releases/latest`.
-GitHub receives your IP address and the request's standard headers, and handles them under its
-privacy policy. Nothing from your documents is sent. Nothing is downloaded until you open the
-release page and choose to.
+In the desktop app, Help › Check for Updates, and the installed app a few seconds after launch, ask
+GitHub for the newest release of this project (`api.github.com/repos/ColbyGallagher/redcolumn/releases/latest`,
+or that release's update file). GitHub receives your IP address and the request's standard headers, and
+handles them under its privacy policy. Nothing from your documents is sent. The installed Windows and Mac
+apps download a newer version from that GitHub release (on a Mac, the DMG named in `latest-mac.yml` or
+`latest-arm64-mac.yml`); elsewhere nothing is downloaded until you open the release page and choose to.
+An organisation can turn all of this off with the managed policy.
 
 ## The downloads page
 
@@ -116,6 +120,20 @@ sign in to Microsoft.
 
 Microsoft handles these files under its own terms and privacy policies.
 
+## Live Sessions on a relay
+
+A relay (services/relay) is a small server that whoever runs it (your team, not the redcolumn
+project) sets up. A session there is always end-to-end encrypted: the key is the part of the
+invite link after `#`, which the browser never sends to the relay.
+
+- **What the relay stores:** the session's files as ciphertext (documents, markups, chat, the
+  Record), plus file names, attendees' display names (and email, if you gave one), which page each
+  attendee is on and when they were last seen, and a hash of a random key your browser keeps for
+  that relay (so only your browser can change the files it made).
+- **What stays in your browser:** the session key, your relay key and your identity keys.
+- **Removing it:** the host's **End session** deletes the session from the relay; the relay's
+  operator can also delete its data folder.
+
 ## Spreadsheet sync
 
 If you turn on **Sync to Excel** in the Markups list (desktop app on Windows), redcolumn writes that
@@ -145,7 +163,36 @@ to Microsoft.
 - **Link sharing:** a new Project is shared by link so people can join from an invite link. The
   owner can turn the link off or make it view-only in the Projects panel.
 
+A Project can also be kept in a **SharePoint document library** your organization runs. It uses
+the same Microsoft sign-in and permissions; the folder is made in the library folder whose link you
+paste, the browser remembers that link (on this device only) to offer it again, and the
+organization's SharePoint sharing and retention rules apply.
+
 Microsoft handles these files under its own terms and privacy policy.
+
+## Projects (Dropbox)
+
+Projects can be kept in Dropbox, in the browser version, when the site is set up for it. Nothing
+goes to Dropbox until you choose a Dropbox Project and sign in.
+
+- **Where the files go:** a Project is a Dropbox shared folder, `/redcolumn/<name> (redcolumn
+  project)` in the owner's Dropbox, holding the same files as a OneDrive Project. Members invited
+  by the owner have it added to their own Dropbox. Your browser talks to Dropbox directly; nothing
+  passes through us.
+- **Sign-in:** you allow redcolumn in Dropbox's own window. The app is allowed to read and change
+  files in your Dropbox and their sharing, and to read your name and email (so others on the
+  Project see who did what). It uses that only on the Project folders it makes or that you open,
+  and on `/redcolumn`.
+- **Tokens:** the access token (it lasts four hours) and the refresh token are kept in this tab
+  only, so closing the tab signs you out, unless you choose to stay signed in in this browser. They
+  are sent only to Dropbox's API servers, never to us or anyone else. **Sign out of Dropbox**
+  revokes them at Dropbox and deletes them here. You can also withdraw the app's access in
+  Dropbox (Settings › Connected apps).
+- **What other people on the Project see:** as for OneDrive Projects, and Dropbox shows them your
+  Dropbox name and email as a member of the folder.
+- **Removing it:** delete the Project folder in Dropbox.
+
+Dropbox handles these files under its own terms and privacy policy.
 
 ## Optional features that contact other services
 

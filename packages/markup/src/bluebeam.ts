@@ -8,12 +8,14 @@ import { METERS_PER_UNIT, type LengthUnit, type Scale } from '@nb/measure';
 import type { ColumnType, CustomColumn, MarkupStatusDef } from './columns';
 import type { Assembly } from './assemblies';
 import type { Portal } from './portals';
+import { daOperands } from './daString.ts';
 import type { AiReviewData } from './aiReview';
 import type { Estimating } from './estimating';
 import type { Markup, MarkupStyle, Point, Rect } from './model';
 import { MAX_FONT_STRING, familyFromPdfName, findLengths, trimQuotesAndSpace, type FontFamily } from './fonts.ts';
 import type { LineEnding, TextAlign, VerticalAlign } from './style';
 import type { Viewport } from './viewports';
+import { escapeRegExp } from '@nb/sheets';
 
 /** Where our own copy of a markup rides in a PDF object; must match export.ts's. */
 export const APP_DATA_KEY = 'NBData';
@@ -199,7 +201,7 @@ const MAX_RC_STYLE_SCAN = 64 * 1024;
 
 /** The `style` attribute of the first `<tag>` in some XHTML that has one, or null. */
 function tagStyle(xhtml: string, tag: string): string | null {
-  const open = new RegExp(`<${tag}\\b([^>]*)>`, 'gi');
+  const open = new RegExp(`<${escapeRegExp(tag)}\\b([^>]*)>`, 'gi');
   for (let m = open.exec(xhtml); m; m = open.exec(xhtml)) {
     const style = /\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(m[1]!);
     if (style) return (style[1] ?? style[2] ?? '').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
@@ -264,11 +266,10 @@ export function cssColor(s: string): string | null {
 
 /** Text colour from a /DA string (`r g b rg`, `g g`, `c m y k k`). */
 export function daTextColor(da: string): string | null {
-  const rgb = /([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+rg/.exec(da);
-  if (rgb) return colorHex([Number(rgb[1]), Number(rgb[2]), Number(rgb[3])]);
-  const g = /([\d.]+)\s+g(?:\s|$)/.exec(da);
-  if (g) return colorHex([Number(g[1])]);
-  return null;
+  const rgb = daOperands(da, 'rg', 3);
+  if (rgb) return colorHex(rgb);
+  const g = daOperands(da, 'g', 1);
+  return g ? colorHex(g) : null;
 }
 
 /** PDF line ending names → ours; `filled` when the annotation has an interior colour. */
@@ -497,6 +498,8 @@ export function importColumns(raw: readonly PdfDictValue[]): CustomColumn[] {
     if (def) col.defaultValue = type === 'checkmark' ? String(def.toLowerCase() === 'true') : def;
     const precision = num(c.Precision);
     if (precision !== null && (type === 'number' || type === 'formula')) col.decimals = precision;
+    const total = nameOf(c.NBTotal);
+    if ((type === 'number' || type === 'formula') && (total === 'sum' || total === 'average' || total === 'none')) col.total = total;
     const expr = str(c.Expression);
     if (type === 'formula' && expr) col.formula = expr;
     if (type === 'choice') col.options = arr(c.Items ?? c.Options ?? c.Choices).flatMap((o) => (typeof o === 'string' ? [o] : arr(o).filter((x): x is string => typeof x === 'string').slice(-1)));

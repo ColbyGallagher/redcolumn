@@ -35,6 +35,10 @@
     "./bax": "./src/bax.ts",
     "./summary": "./src/summary.ts",
     "./report": "./src/report.ts",
+    "./quantityLink": "./src/quantityLink.ts",
+    "./punchReport": "./src/punchReport.ts",
+    "./pdf3d": "./src/pdf3d.ts",
+    "./inflate": "./src/inflateBounded.ts",
     "./test/qpdf": "./test/qpdf.ts"
   }
 }

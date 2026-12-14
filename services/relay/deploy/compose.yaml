@@ -1,0 +1,42 @@
+# The relay behind Caddy, which gives it https (browsers only encrypt sessions on https).
+#   RELAY_DOMAIN=relay.lan.internal docker compose up -d
+# Caddy's own certificate authority issues the certificate (`tls internal`): install its root on each
+# computer that joins (docs/self-host/relay.md). With a real domain, Caddyfile can use ACME instead.
+services:
+  relay:
+    build:
+      context: ../../..
+      dockerfile: services/relay/deploy/Dockerfile
+    image: ${RELAY_IMAGE:-redcolumn-relay:local}
+    restart: unless-stopped
+    environment:
+      RELAY_MAX_FILE_MB: ${RELAY_MAX_FILE_MB:-200}
+      RELAY_MAX_TOTAL_GB: ${RELAY_MAX_TOTAL_GB:-20}
+      RELAY_ALLOWED_ORIGINS: ${RELAY_ALLOWED_ORIGINS:-*}
+      RELAY_SESSION_BURST: ${RELAY_SESSION_BURST:-20}
+      RELAY_SESSIONS_PER_HOUR: ${RELAY_SESSIONS_PER_HOUR:-60}
+      RELAY_MAX_STREAMS: ${RELAY_MAX_STREAMS:-5000}
+      # Only Caddy reaches the relay, so it counts addresses from the X-Forwarded-For Caddy sets.
+      RELAY_TRUST_PROXY: "1"
+    volumes:
+      - relay-data:/data
+    expose:
+      - "8787"
+
+  caddy:
+    image: ${CADDY_IMAGE:-caddy:2-alpine}
+    restart: unless-stopped
+    depends_on:
+      - relay
+    ports:
+      - "443:443"
+      - "80:80"
+    environment:
+      RELAY_DOMAIN: ${RELAY_DOMAIN:?set RELAY_DOMAIN to the name people reach the relay by}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+
+volumes:
+  relay-data:
+  caddy-data:

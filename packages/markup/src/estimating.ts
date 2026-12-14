@@ -11,6 +11,7 @@
 import { mergeAssemblies, sanitizeAssemblies, type Assembly, type AssemblyItem } from './assemblies';
 import type { MarkupStyle } from './model';
 import type { Slope } from '@nb/measure';
+import { withSafeColours } from './colour';
 
 export type ItemCategory = 'material' | 'labor' | 'equipment' | 'subcontract' | 'other';
 
@@ -198,7 +199,7 @@ export function sanitizeTemplates(raw: unknown): TakeoffTemplate[] {
     const preset: TakeoffTemplate['preset'] = {
       ...(trimmed(p.subject) ? { subject: trimmed(p.subject) } : {}),
       ...(trimmed(p.layer) ? { layer: trimmed(p.layer) } : {}),
-      ...(isObj(p.style) && typeof p.style.stroke === 'string' && typeof p.style.width === 'number' ? { style: p.style as unknown as MarkupStyle } : {}),
+      ...(isObj(p.style) && typeof p.style.stroke === 'string' && typeof p.style.width === 'number' ? { style: withSafeColours(p.style as unknown as MarkupStyle) } : {}),
       ...(isObj(p.slope) && typeof p.slope.kind === 'string' ? { slope: p.slope as unknown as Slope } : {}),
       ...(depth !== null && depth > 0 ? { depth } : {}),
     };

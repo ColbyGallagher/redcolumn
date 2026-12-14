@@ -8,8 +8,55 @@
 export interface CspOptions {
   /** Microsoft sign-in and OneDrive are configured (VITE_MICROSOFT_CLIENT_ID). */
   microsoft: boolean;
+  /** Dropbox is configured (VITE_DROPBOX_APP_KEY); the browser build only (src/studio/drive/dropbox.ts). */
+  dropbox?: boolean;
   /** Configured redcolumn review server origins (desktop app). */
   servers?: readonly string[];
+  /**
+   * Time stamp servers the browser build may reach itself (VITE_TSA_URLS): https only, and only
+   * useful for one that allows browsers (CORS). The desktop app reaches them from its main process.
+   */
+  timestampServers?: readonly string[];
+  /** Relays for Live Sessions on another origin (VITE_RELAY_URLS): https, or http on this computer. */
+  relays?: readonly string[];
+  /**
+   * Chat services the browser build calls itself with a key kept in the tab (src/chat/providers/):
+   * https, or http on this computer. The build passes CHAT_DEFAULT_HOSTS plus VITE_CHAT_HOSTS.
+   */
+  chatHosts?: readonly string[];
+}
+
+/**
+ * The chat services a browser build reaches by default: Claude, ChatGPT, OpenRouter, and Ollama
+ * and LM Studio on their usual ports on this computer. The desktop app calls them from its main
+ * process instead, so its policy needs none of these.
+ */
+export const CHAT_DEFAULT_HOSTS = ['https://api.anthropic.com', 'https://api.openai.com', 'https://openrouter.ai', 'http://localhost:11434', 'http://127.0.0.1:11434', 'http://localhost:1234', 'http://127.0.0.1:1234'];
+
+/** The origins of the configured relays, for `connect-src` (validated as review servers are, without ws:). */
+export function relayConnectSources(relays?: readonly string[]): string[] {
+  return serverConnectSources(relays).filter((s) => s.startsWith('http'));
+}
+
+/**
+ * Whether a host name can go into a policy as itself. URL parsing lets `*`, `;`, quotes and `$`
+ * through in a host, which would widen the policy (`https://*`), add a directive, or break out of
+ * the <meta> it is written into; only letters, digits, dots and hyphens (or an IPv6 address) pass.
+ */
+const PLAIN_HOST = /^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*|\[[0-9a-f:.]+\])$/;
+
+/** The https origins of the configured time stamp servers, for `connect-src`. */
+export function timestampConnectSources(urls?: readonly string[]): string[] {
+  const out = new Set<string>();
+  for (const raw of urls ?? []) {
+    try {
+      const url = new URL(raw.trim());
+      if (url.protocol === 'https:' && !url.username && !url.password && PLAIN_HOST.test(url.hostname)) out.add(url.origin);
+    } catch {
+      // Not an address: left out.
+    }
+  }
+  return [...out];
 }
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -32,7 +79,7 @@ export function serverConnectSources(servers?: readonly string[]): string[] {
     } catch {
       continue;
     }
-    if (parsed.username !== '' || parsed.password !== '') continue;
+    if (parsed.username !== '' || parsed.password !== '' || !PLAIN_HOST.test(parsed.hostname)) continue;
     if (parsed.protocol === 'https:') {
       // Allowed for any host.
     } else if (parsed.protocol === 'http:' && LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase())) {
@@ -65,13 +112,19 @@ const MICROSOFT_CONNECT = [
   'https://my.microsoftpersonalcontent.com',
 ];
 
+/**
+ * Dropbox's API (with its token endpoint) and its content host. The sign-in page is opened in a
+ * window of its own and returns to dropbox-redirect.html, so it needs no entry here.
+ */
+const DROPBOX_CONNECT = ['https://api.dropboxapi.com', 'https://content.dropboxapi.com'];
+
 /** Directives in order, as `name value…`, joined with `; `. */
 function join(directives: [string, string[]][]): string {
   return directives.map(([name, values]) => [name, ...values].join(' ')).join('; ');
 }
 
 /** The policy for the app itself (index.html). */
-export function appCsp({ microsoft, servers }: CspOptions): string {
+export function appCsp({ microsoft, dropbox = false, servers, timestampServers, relays, chatHosts }: CspOptions): string {
   const serverSources = serverConnectSources(servers);
   return join([
     ['default-src', ["'self'"]],
@@ -79,7 +132,7 @@ export function appCsp({ microsoft, servers }: CspOptions): string {
     ['script-src', ["'self'", "'wasm-unsafe-eval'"]],
     // Tesseract starts its worker from a blob: URL it makes itself.
     ['worker-src', ["'self'", 'blob:']],
-    ['connect-src', ["'self'", ...LIBRARY_CONNECT, ...(microsoft ? MICROSOFT_CONNECT : []), ...serverSources]],
+    ['connect-src', ["'self'", ...LIBRARY_CONNECT, ...(microsoft ? MICROSOFT_CONNECT : []), ...(dropbox ? DROPBOX_CONNECT : []), ...serverSources, ...timestampConnectSources(timestampServers), ...relayConnectSources(relays), ...relayConnectSources(chatHosts)]],
     ['frame-src', ["'none'"]],
     ['img-src', ["'self'", 'blob:', 'data:']],
     ['style-src', ["'self'"]],
@@ -94,7 +147,7 @@ export function appCsp({ microsoft, servers }: CspOptions): string {
   ]);
 }
 
-/** The page Microsoft sign-in popups return to: it only hands the result back to the app. */
+/** The pages Microsoft and Dropbox sign-in windows return to: they only hand the result back to the app. */
 export function redirectCsp(): string {
   return join([
     ['default-src', ["'none'"]],

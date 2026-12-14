@@ -41,7 +41,8 @@ export interface DiffOptions {
  * the new page is `added`, only in the old page `removed`, and a box with both is `changed`.
  */
 export function diffMasks(a: Mask, b: Mask, options: DiffOptions = {}): Difference[] {
-  const [dx, dy] = options.offset ?? [0, 0];
+  // Whole pixels, as numbers: the offset only ever indexes the pixel arrays.
+  const [dx = 0, dy = 0] = (options.offset ?? [0, 0]).map((v) => Math.round(Number(v)) || 0);
   const proximity = options.proximity ?? 2;
   const cell = Math.max(2, Math.round(options.cell ?? 16));
   const minPixels = options.minPixels ?? 6;

@@ -421,7 +421,23 @@ async function documentInfo(docId: number): Promise<DocumentInfo> {
     securityRevision: m.FPDF_GetSecurityHandlerRevision(handle),
     permissions: m.FPDF_GetDocPermissions(handle) >>> 0,
     signatures: Math.max(0, m.FPDF_GetSignatureCount(handle)),
+    fileId: fileIdentifier(m, handle),
   };
+}
+
+/** The trailer's permanent /ID (FILEIDTYPE_PERMANENT = 0) as hex, or '' when the file has none. */
+function fileIdentifier(m: WrappedPdfiumModule, handle: number): string {
+  const { malloc, free } = m.pdfium.wasmExports;
+  // The length includes a trailing NUL; 0 when there is no /ID.
+  const needed = m.FPDF_GetFileIdentifier(handle, 0, 0, 0);
+  if (needed <= 1) return '';
+  const buf = malloc(needed);
+  try {
+    m.FPDF_GetFileIdentifier(handle, 0, buf, needed);
+    return [...m.pdfium.HEAPU8.subarray(buf, buf + needed - 1)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  } finally {
+    free(buf);
+  }
 }
 
 /**

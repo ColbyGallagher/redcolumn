@@ -45,6 +45,7 @@ const COMMANDS: Record<FacetName, readonly string[]> = {
     'tools.formField',
     'tools.forms',
     'tools.autoFields',
+    'tools.xfaToPages',
     'edit.eraseContent',
     'edit.cutContent',
     'edit.editText',
@@ -58,6 +59,8 @@ const COMMANDS: Record<FacetName, readonly string[]> = {
     'tools.quantities',
     'takeoff.manual',
     'takeoff.syncExcel',
+    'takeoff.quantityLink',
+    'takeoff.updateQuantityLinks',
     'takeoff.reports',
     'takeoff.hip',
     'takeoff.valley',
@@ -71,7 +74,7 @@ const COMMANDS: Record<FacetName, readonly string[]> = {
     'window.measurements',
   ],
   aiReview: ['tools.takeoffReview'],
-  portals: ['takeoff.definePortal', 'takeoff.portals', 'takeoff.breakPortalLink'],
+  portals: ['takeoff.definePortal', 'takeoff.portals', 'takeoff.breakPortalLink', 'takeoff.alignPortalPage'],
   links: [
     'document.addBookmark',
     'document.teachMark',
@@ -139,6 +142,7 @@ const OTHER_TOOL_FACETS = {
   stitchPolygon: 'stitch',
   stitchMove: 'stitch',
   portalPolygon: 'portals',
+  portalAlign: 'portals',
 } as const satisfies Record<Exclude<OtherTool, CadTool>, FacetName | null>;
 
 /**

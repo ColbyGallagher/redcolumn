@@ -2,10 +2,11 @@ import type { MarkupStore } from '@nb/markup';
 import { accessFor, type Access, type AccessPolicy, type Permissions, type RecordEntry, type SessionDocument, type SessionMeta } from './protocol';
 
 /**
- * Where a session lives: a folder in the host's OneDrive (through Microsoft Graph), or a folder on
- * this computer that everyone reaches through their own sync client or a file share.
+ * Where a session lives: a folder in the host's OneDrive (through Microsoft Graph), a folder on
+ * this computer that everyone reaches through their own sync client or a file share, or a
+ * redcolumn relay the team runs itself (services/relay).
  */
-export type Backend = 'onedrive' | 'folder';
+export type Backend = 'onedrive' | 'folder' | 'relay';
 
 export type ConnectionStatus = 'connecting' | 'online' | 'offline';
 

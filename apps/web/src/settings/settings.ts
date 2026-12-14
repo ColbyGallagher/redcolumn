@@ -233,6 +233,61 @@ export interface Settings {
   reuseTool: boolean;
   /** Hovering over a markup or Modify tool for a moment shows a short animation of how to use it. */
   toolPreviews: boolean;
+  /** The chat asks before every change the assistant makes, as the MCP server does. Off: changes show live with an Undo button, and only what cannot be undone asks. */
+  chatAskEveryChange: boolean;
+  // Interface › Chat (limits in TUNING_LIMITS)
+  /** Tool rounds per message sent: replies with tool calls before the chat stops and says so. */
+  chatMaxToolRounds: number;
+  /** Times a reply with malformed tool calls is sent back to be corrected before the chat gives up. */
+  chatReasks: number;
+  /** Most tool calls taken from one reply. */
+  chatMaxCallsPerReply: number;
+  /** A tool result longer than this many characters is cut. */
+  chatMaxResultChars: number;
+  /** Pictures from tool results passed on with one message (0: none). */
+  chatPicturesPerMessage: number;
+  /** Largest picture passed on, in megabytes. */
+  chatPictureMaxMb: number;
+  /** Most agents listed in the chat's model menu (read 100 at a time). */
+  chatMaxAgents: number;
+  /** Checkpoints: one after this many markups changed since the last. */
+  checkpointEditCount: number;
+  /** Checkpoints: one change of this many markups at once (an import, a paste) is taken at once. */
+  checkpointBulkCount: number;
+  /** Checkpoints: deleting this many markups at once is taken at once. */
+  checkpointDeleteCount: number;
+  /** Checkpoints kept per document; the oldest go first. */
+  checkpointMaxPerDocument: number;
+  /** Megabytes of checkpoints kept per document; the oldest go first. */
+  checkpointMaxMb: number;
+  /** Connect Shapes: shapes within this many points of a line count as in line (points). */
+  connectInLineTolerance: number;
+  // Tools › Smart Fill
+  /** Scanned pages: ink marks smaller than this each way (points) are not walls. */
+  fillSpeckSize: number;
+  /** Scanned pages are read at this resolution (dots per inch)... */
+  fillScanDpi: number;
+  /** ...but never more than this many pixels along the longer side. */
+  fillScanMaxSide: number;
+  /** Scanned pages: a pixel is ink when this much darker than its surroundings, in percent... */
+  fillInkContrast: number;
+  /** ...and by at least this many grey levels (of 255). */
+  fillInkLevels: number;
+  // Import/Export › Reports
+  /** Punch report snapshots show this many times the item's size... */
+  punchSnapshotZoom: number;
+  /** ...and at least this wide (points; the height is three quarters of it). */
+  punchSnapshotMinWidth: number;
+  // Import/Export › Hot Folder (desktop)
+  /** A file in the hot folder is taken once unchanged for this many seconds. */
+  hotFolderSettleSeconds: number;
+  /** Also look at the hot folder every this many seconds, for drives that report no changes (0: only on changes). */
+  hotFolderPollSeconds: number;
+  // Advanced › Connections
+  /** Live Sessions on a relay: while its change stream is down, look for changes every this many seconds. */
+  relayPollSeconds: number;
+  /** Minutes the Dropbox sign-in window waits before giving up. */
+  dropboxSignInMinutes: number;
   /** Eraser size, and whether it deletes whole markups (annotation eraser) rather than parts of strokes. */
   eraserSize: 'small' | 'medium' | 'large';
   eraserWhole: boolean;
@@ -240,6 +295,8 @@ export interface Settings {
    * Offset: the distance copies are made at, as typed in the page's units (empty: through the
    * clicked point), and how many copies each click makes.
    */
+  /** Smart Fill: openings up to this wide are closed, as typed: screen pixels (a number), or a length with a unit on a scaled page. Empty: automatic. */
+  fillGap: string;
   offsetDistance: string;
   offsetCount: number;
   /** Fillet radius and Chamfer distance as typed (empty: a sharp corner). */
@@ -557,8 +614,34 @@ export const DEFAULT_SETTINGS: Settings = {
   keepViewBetweenPages: true,
   reuseTool: true,
   toolPreviews: true,
+  chatAskEveryChange: false,
+  chatMaxToolRounds: 12,
+  chatReasks: 1,
+  chatMaxCallsPerReply: 8,
+  chatMaxResultChars: 30_000,
+  chatPicturesPerMessage: 4,
+  chatPictureMaxMb: 8,
+  chatMaxAgents: 1000,
+  checkpointEditCount: 10,
+  checkpointBulkCount: 20,
+  checkpointDeleteCount: 3,
+  checkpointMaxPerDocument: 60,
+  checkpointMaxMb: 25,
+  connectInLineTolerance: 1,
+  fillSpeckSize: 9,
+  fillScanDpi: 150,
+  fillScanMaxSide: 2400,
+  fillInkContrast: 15,
+  fillInkLevels: 16,
+  punchSnapshotZoom: 8,
+  punchSnapshotMinWidth: 360,
+  hotFolderSettleSeconds: 2,
+  hotFolderPollSeconds: 0,
+  relayPollSeconds: 10,
+  dropboxSignInMinutes: 10,
   eraserSize: 'medium',
   eraserWhole: false,
+  fillGap: '',
   offsetDistance: '',
   offsetCount: 1,
   filletRadius: '',
@@ -721,6 +804,56 @@ export const DEFAULT_SETTINGS: Settings = {
   model3dViewDistance: DEFAULT_DISPLAY_PREFS.viewDistance,
 };
 
+/**
+ * Smallest and largest values of the tuning numbers: Preferences offers only these, and a saved or
+ * imported value outside them is brought back within them. `whole` ones are rounded.
+ */
+export const TUNING_LIMITS = {
+  chatMaxToolRounds: { min: 1, max: 100, whole: true },
+  chatReasks: { min: 0, max: 5, whole: true },
+  chatMaxCallsPerReply: { min: 1, max: 50, whole: true },
+  chatMaxResultChars: { min: 1000, max: 500_000, whole: true },
+  // The desktop app takes at most 4 pictures of 8 MB in one upload.
+  chatPicturesPerMessage: { min: 0, max: 4, whole: true },
+  chatPictureMaxMb: { min: 1, max: 8, whole: false },
+  chatMaxAgents: { min: 100, max: 10_000, whole: true },
+  checkpointEditCount: { min: 1, max: 10_000, whole: true },
+  checkpointBulkCount: { min: 2, max: 100_000, whole: true },
+  checkpointDeleteCount: { min: 1, max: 10_000, whole: true },
+  checkpointMaxPerDocument: { min: 1, max: 1000, whole: true },
+  checkpointMaxMb: { min: 1, max: 1000, whole: false },
+  connectInLineTolerance: { min: 0, max: 72, whole: false },
+  fillSpeckSize: { min: 0, max: 144, whole: false },
+  fillScanDpi: { min: 36, max: 600, whole: true },
+  fillScanMaxSide: { min: 500, max: 10_000, whole: true },
+  fillInkContrast: { min: 1, max: 90, whole: false },
+  fillInkLevels: { min: 0, max: 255, whole: true },
+  punchSnapshotZoom: { min: 1, max: 50, whole: false },
+  punchSnapshotMinWidth: { min: 36, max: 2000, whole: false },
+  hotFolderSettleSeconds: { min: 1, max: 600, whole: false },
+  hotFolderPollSeconds: { min: 0, max: 3600, whole: false },
+  relayPollSeconds: { min: 2, max: 600, whole: false },
+  dropboxSignInMinutes: { min: 1, max: 60, whole: false },
+} as const satisfies Partial<Record<NumKeyOf<Settings>, { min: number; max: number; whole: boolean }>>;
+
+type NumKeyOf<T> = { [K in keyof T]: T[K] extends number ? K : never }[keyof T];
+export type TuningKey = keyof typeof TUNING_LIMITS;
+
+/** `value` for the tuning setting `key`, within its limits (the default when it is not a number). */
+export function clampTuning(key: TuningKey, value: unknown): number {
+  const { min, max, whole } = TUNING_LIMITS[key];
+  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_SETTINGS[key];
+  const v = Math.min(max, Math.max(min, value));
+  return whole ? Math.round(v) : v;
+}
+
+/** The settings with every tuning number within its limits. */
+function withinLimits<T extends Partial<Settings>>(s: T): T {
+  const out: Record<string, unknown> = { ...s };
+  for (const k of Object.keys(TUNING_LIMITS) as TuningKey[]) if (k in out) out[k] = clampTuning(k, out[k]);
+  return out as T;
+}
+
 /** Extracts the 3D navigation preferences from the app settings. */
 export function model3dNavPrefs(s: Settings): ModelNavPrefs {
   return {
@@ -762,7 +895,7 @@ function load(): Settings {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, unknown>;
     // Settings since removed are dropped, so they are not written back.
     const known = Object.entries(saved).filter(([k]) => k in DEFAULT_SETTINGS);
-    const loaded: Settings = { ...DEFAULT_SETTINGS, ...(Object.fromEntries(known) as Partial<Settings>) };
+    const loaded: Settings = withinLimits({ ...DEFAULT_SETTINGS, ...(Object.fromEntries(known) as Partial<Settings>) });
     // Grid spacing once had a unit of its own; it now follows the unit system.
     const oldUnit = saved.gridUnit as 'in' | 'cm' | 'mm' | 'pt' | undefined;
     if (oldUnit && typeof saved.gridSize === 'number') loaded.gridSize = roundGrid(saved.gridSize * { in: 25.4, cm: 10, mm: 1, pt: 25.4 / 72 }[oldUnit], loaded.unitSystem);
@@ -788,7 +921,7 @@ export const settings = {
     return () => listeners.delete(l);
   },
   set(patch: Partial<Settings>) {
-    current = { ...current, ...(patch.unitSystem ? switchUnitSystem(current, patch.unitSystem) : {}), ...patch };
+    current = { ...current, ...(patch.unitSystem ? switchUnitSystem(current, patch.unitSystem) : {}), ...withinLimits(patch) };
     applyDefaultScale(current);
     try {
       localStorage.setItem(KEY, JSON.stringify(current));
@@ -809,7 +942,7 @@ export const settings = {
       const d = defaults[k];
       if (d !== undefined && v !== null && typeof v === typeof d && Array.isArray(v) === Array.isArray(d)) out[k] = v;
     }
-    return out as Partial<Settings>;
+    return withinLimits(out as Partial<Settings>);
   },
 };
 

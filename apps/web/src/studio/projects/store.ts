@@ -6,6 +6,9 @@ import { forgetProject, rememberProject } from './local';
 import { desktop } from '../../desktop/host';
 import { FolderDrive, isLocalFolderId } from '../drive/folder';
 import { newProjectKey, parseProjectKey, projectKey, rememberProjectKey, SealedDrive } from '../crypto/sealedDrive';
+import { isSharePointId, rememberSharePointLibrary, SharePointDrive, type SharePointLibrary } from '../drive/sharepoint';
+import type { DropboxDrive } from '../drive/dropboxDrive';
+import { dropboxUser, isDropboxId, parseDropboxLink, signInWithDropbox } from '../drive/dropbox';
 import type { Person } from './model';
 
 /**
@@ -52,6 +55,17 @@ export async function openLocalProject(me: string): Promise<Project | null> {
 
 const opts: ProjectOptions = { authorize: async () => void (await signInWithMicrosoft()) };
 
+/** The Dropbox drive, whose code loads with the first Dropbox Project. */
+let sharedDropbox: Promise<DropboxDrive> | null = null;
+const dropbox = (): Promise<DropboxDrive> => (sharedDropbox ??= import('../drive/dropboxDrive').then(
+    (m) => new m.DropboxDrive(),
+    (err: unknown) => {
+      sharedDropbox = null;
+      throw err;
+    },
+  ));
+const dropboxOpts: ProjectOptions = { authorize: async () => void (await signInWithDropbox()) };
+
 const open = new Map<string, { project: Project; off: () => void }>();
 const listeners = new Set<() => void>();
 let version = 0;
@@ -63,11 +77,12 @@ function changed() {
 }
 
 /**
- * Who this person is on a Project: their Microsoft email, which everyone on it can recognise (the
- * app's own author name, often just "Me", only when the email is unknown).
+ * Who this person is on a Project: the email they signed in with (Microsoft's, or Dropbox's for a
+ * Dropbox Project), which everyone on it can recognise (the app's own author name, often just "Me",
+ * only when the email is unknown).
  */
-function person(name: string): Person {
-  const email = microsoftUser()?.email ?? null;
+function person(name: string, provider: 'microsoft' | 'dropbox' = 'microsoft'): Person {
+  const email = (provider === 'dropbox' ? dropboxUser()?.email : microsoftUser()?.email) ?? null;
   return { name: email ?? name, email };
 }
 
@@ -137,14 +152,56 @@ export async function createProject(name: string, me: string, encrypt = false): 
 }
 
 /**
+ * Makes a Project in a SharePoint document library folder (`library`, from its link), with the same
+ * Microsoft sign-in as OneDrive. Reaching a library can need more access than the person's own
+ * OneDrive; that is asked for, once or twice, and the same folder is carried on with.
+ */
+export async function createSharePointProject(name: string, me: string, library: SharePointLibrary, encrypt = false): Promise<Project> {
+  await opts.authorize();
+  const key = encrypt ? newProjectKey() : null;
+  const base = new SharePointDrive(library.id) as ProjectDrive;
+  const attempt = async (tries: number): Promise<Project> => {
+    try {
+      return await Project.create(driveFor(key, base), name, person(me), opts);
+    } catch (err) {
+      if (!(err instanceof DriveAuthError) || tries >= 2) throw err;
+      await signInWithMicrosoft();
+      return attempt(tries + 1);
+    }
+  };
+  const project = await attempt(0);
+  rememberSharePointLibrary(library);
+  if (key) rememberProjectKey(project.id, key);
+  track(project);
+  setProjectView(project.id);
+  return project;
+}
+
+/** Makes a Project in Dropbox (signing in first, in a window of its own). */
+export async function createDropboxProject(name: string, me: string, encrypt = false): Promise<Project> {
+  await dropboxOpts.authorize();
+  const key = encrypt ? newProjectKey() : null;
+  const project = await Project.create(driveFor(key, await dropbox()), name, person(me, 'dropbox'), dropboxOpts);
+  if (key) rememberProjectKey(project.id, key);
+  track(project);
+  setProjectView(project.id);
+  return project;
+}
+
+/**
  * Opens a Project by its ID, or by what someone pasted (this app's `?project=` link, a share ID,
  * or the OneDrive sharing link). With `interactive` (a click) it signs in, and again asks for more
  * access when opening someone else's folder needs it. `show` brings it up in the panel (by default
  * when opened by a click).
  */
 export async function openProject(idOrLink: string, me: string, interactive: boolean, show = interactive): Promise<Project> {
-  const id = idFromText(idOrLink);
-  if (!id) throw new Error(msg('That is not a Project link. Paste the link the owner sent, or the OneDrive link to the Project folder.'));
+  let id = idFromText(idOrLink);
+  if (!id) throw new Error(msg('That is not a Project link. Paste the link the owner sent, or the OneDrive, SharePoint or Dropbox link to the Project folder.'));
+  // A Dropbox folder link: the Project ID is its shared folder's, which Dropbox tells a member.
+  if (id.startsWith(DROPBOX_LINK)) {
+    if (interactive) await dropboxOpts.authorize();
+    id = await (await dropbox()).idFromLink(id.slice(DROPBOX_LINK.length));
+  }
   // An encrypted Project's key comes after # in its link.
   const key = parseProjectKey(idOrLink);
   if (key) rememberProjectKey(id, key);
@@ -155,6 +212,12 @@ export async function openProject(idOrLink: string, me: string, interactive: boo
   }
   if (isLocalFolderId(id)) {
     const project = await Project.open(driveFor(projectKey(id), new FolderDrive(id) as ProjectDrive), id, person(me), { ...localOpts, interactive });
+    track(project);
+    if (show) setProjectView(project.id);
+    return project;
+  }
+  if (isDropboxId(id)) {
+    const project = await Project.open(driveFor(projectKey(id), await dropbox()), id, person(me, 'dropbox'), { ...dropboxOpts, interactive });
     track(project);
     if (show) setProjectView(project.id);
     return project;
@@ -193,14 +256,34 @@ export function closeProject(id: string) {
   changed();
 }
 
+/** What `idFromText` puts before a Dropbox folder link, which `openProject` turns into the Project's ID. */
+const DROPBOX_LINK = 'dbxlink:';
+
+/** Whether opening this Project ID (from `idFromText`) signs in to Dropbox rather than Microsoft. */
+export const opensInDropbox = (id: string): boolean => isDropboxId(id) || id.startsWith(DROPBOX_LINK);
+
+/** Where a Project is kept, from its ID. */
+export function projectPlace(id: string): 'onedrive' | 'sharepoint' | 'dropbox' | 'folder' {
+  if (isLocalFolderId(id)) return 'folder';
+  if (isDropboxId(id)) return 'dropbox';
+  return isSharePointId(id) ? 'sharepoint' : 'onedrive';
+}
+
+/**
+ * The Project ID in what someone pasted: this app's `?project=` link, a Project ID, or the link to
+ * the Project folder in OneDrive, SharePoint or Dropbox (a Dropbox link comes back as `dbxlink:` and
+ * the link, for `openProject` to look up).
+ */
 export function idFromText(text: string): string | null {
   const t = text.trim();
-  if (/^lf:[\w-]+:[\w-]*$/.test(t)) return t;
+  if (/^lf:[\w-]+:[\w-]*$/.test(t) || isDropboxId(t)) return t;
   try {
     const param = new URL(t).searchParams.get('project');
-    if (param && /^u![\w-]{8,}$/.test(param)) return param;
+    if (param && (/^u![\w-]{8,}$/.test(param) || isDropboxId(param))) return param;
   } catch {
     // Not a link.
   }
+  const dropboxLink = parseDropboxLink(t);
+  if (dropboxLink) return `${DROPBOX_LINK}${dropboxLink}`;
   return parseOneDriveInvite(t);
 }

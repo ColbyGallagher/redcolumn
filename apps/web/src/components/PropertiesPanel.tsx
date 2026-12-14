@@ -53,6 +53,8 @@ import { canHaveCutout } from '../markup/cutoutTarget';
 import { isTicked, mayChooseStatus, mayTick, raisedBy } from '../review/statusUi';
 import { isCloudPlusSelection } from '../markup/selectionFormat';
 import { SnapshotScaleInput, snapshotsOf } from './SnapshotScaleField';
+import { MarkupPhotos, type PhotoActions } from './MarkupPhotos';
+import { statusChoicesFor } from '../capture/punchUi';
 
 interface Props {
   markups: Markup[];
@@ -64,6 +66,8 @@ interface Props {
   readOnly: boolean;
   /** The document's columns and statuses, with what cells need to work out values. */
   cellContext: CellContext;
+  /** Capture: adding and opening the selected markup's photos. */
+  photoActions?: PhotoActions;
 }
 
 /**
@@ -71,7 +75,7 @@ interface Props {
  * appearance option that applies to their type. With nothing selected and a drawing tool active,
  * it edits that tool's defaults instead.
  */
-export function PropertiesPanel({ markups, selected, store, scales, tools, toolsState, readOnly, cellContext }: Props) {
+export function PropertiesPanel({ markups, selected, store, scales, tools, toolsState, readOnly, cellContext, photoActions }: Props) {
   const chosen = markups.filter((m) => selected.has(m.id));
   const toolType = isMarkupTool(toolsState.tool) ? toolsState.tool : null;
 
@@ -245,7 +249,7 @@ export function PropertiesPanel({ markups, selected, store, scales, tools, tools
               store?.batch(() => ids.forEach((id) => store.update(id, { status: e.target.value })));
             }}
           >
-            {cellContext.statuses.map((s) => (
+            {statusChoicesFor(ids.map((id) => store?.get(id) ?? m), cellContext.statuses).map((s) => (
               <option key={s.id} value={s.id} disabled={!mayChooseStatus(store, ids, s.id)}>
                 {s.id === 'none' ? '—' : s.name}
               </option>
@@ -342,6 +346,7 @@ export function PropertiesPanel({ markups, selected, store, scales, tools, tools
           </dl>
         </Section>
       )}
+      {chosen.length === 1 && photoActions && <MarkupPhotos markup={m} readOnly={readOnly} actions={photoActions} />}
       {cellContext.columns.length > 0 && <CustomFields markup={m} ids={ids} store={store} readOnly={readOnly} cellContext={cellContext} />}
       {cellSel && tools && (
         <Section title={msg('Cells')}>
@@ -503,13 +508,16 @@ function CustomFields({ markup: m, ids, store, readOnly, cellContext }: { markup
           );
         } else if (c.type === 'checkmark') {
           control = <input type="checkbox" checked={raw === 'true'} disabled={readOnly} onChange={(e) => commit(e.target.checked ? 'true' : '')} />;
+        } else if (c.type === 'date') {
+          // Saved as soon as a whole date is picked: on blur alone, picking another markup lost it.
+          control = <input key={`${m.id}:${c.id}`} type="date" value={raw} disabled={readOnly} className={missing ? 'missing' : ''} onChange={(e) => commit(e.target.value)} />;
         } else if (c.type === 'multiline') {
           control = <textarea key={`${m.id}:${raw}`} rows={3} defaultValue={raw} disabled={readOnly} className={missing ? 'missing' : ''} onBlur={(e) => commit(e.target.value)} />;
         } else {
           control = (
             <input
               key={`${m.id}:${raw}`}
-              type={c.type === 'number' ? 'number' : c.type === 'date' ? 'date' : 'text'}
+              type={c.type === 'number' ? 'number' : 'text'}
               step="any"
               defaultValue={raw}
               disabled={readOnly}

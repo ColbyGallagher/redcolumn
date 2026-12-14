@@ -2,8 +2,11 @@
 # workflow attaches them to a GitHub release when a v* tag is pushed (see README). The app checks
 # the latest release at every launch. The installed Windows app downloads and installs the update
 # itself (electron-updater, from latest.yml and the .blockmap beside the installer; the arm64
-# installer reads latest-arm64.yml, see package:win-arm64); the Mac app
-# links to the release page, since Squirrel.Mac needs a Developer ID signature.
+# installer reads latest-arm64.yml, see package:win-arm64). Squirrel.Mac needs a Developer ID, so
+# the Mac app updates itself with its own updater (src/mac-update.ts): it reads latest-mac.yml (x64)
+# or latest-arm64-mac.yml (arm64, from the channel package:mac gives that run), downloads the DMG,
+# checks its SHA-512 against that file and swaps the app after it quits. Each DMG's run writes its
+# own file, so the release must carry both (with no file there it links to the release page).
 # The fixed file names keep releases/latest/download/redcolumn-Setup.exe, redcolumn-arm64.dmg and
 # redcolumn-x64.dmg stable download links.
 # publish only writes app-update.yml into the app (where electron-updater looks) and generates
@@ -33,6 +36,8 @@ files:
   # Search by meaning's model and runtime are an extra resource too (scripts/fetch-search-models.mjs).
   - "!dist/semantic/**"
   - "!dist/.semantic-cache/**"
+  # keychain-sign is an extra resource on macOS (below): a program, kept out of the asar.
+  - "!dist/keychain-sign"
 extraResources:
   - from: ../web/dist
     to: web
@@ -118,11 +123,31 @@ nsis:
 mac:
   target: dmg
   identity: '-'
+  # Signs with Digital IDs in the Keychain (src/osStore.ts, scripts/build-keychain-sign.mjs).
+  extraResources:
+    - from: dist/keychain-sign
+      to: keychain-sign
   # Hardened runtime is for notarization. With an ad-hoc signature it makes library validation
   # refuse Electron's frameworks (no Team ID), and the app fails to launch.
   hardenedRuntime: false
   icon: build/icon.icns
   category: public.app-category.productivity
+  # DWG and DXF have no system type, so the Finder Quick Actions (src/finder-actions.ts) could not
+  # name them; declaring the types here lets them show on drawings as well as PDFs and pictures.
+  extendInfo:
+    UTImportedTypeDeclarations:
+      - UTTypeIdentifier: com.autodesk.dwg
+        UTTypeDescription: DWG drawing
+        UTTypeConformsTo: [public.data]
+        UTTypeTagSpecification:
+          public.filename-extension: [dwg]
+          public.mime-type: [image/vnd.dwg]
+      - UTTypeIdentifier: com.autodesk.dxf
+        UTTypeDescription: DXF drawing
+        UTTypeConformsTo: [public.data]
+        UTTypeTagSpecification:
+          public.filename-extension: [dxf]
+          public.mime-type: [image/vnd.dxf]
 dmg:
   artifactName: redcolumn-${arch}.${ext}
 # The executable name is set because the package name (@nb/desktop) would otherwise become

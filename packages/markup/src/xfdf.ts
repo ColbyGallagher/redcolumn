@@ -1,9 +1,11 @@
 import { arcPoints } from './arc';
 import { applyMatrix, type Matrix } from './export';
 import { importAnnotations, type ImportableAnnotation } from './import';
+import { withSafeColours } from './colour';
 import { flatten, markupShape } from './geometry';
 import { boundsOf, isTextType, markupBounds, rotatePoint, rotationCentre, threadReplies, type Markup, type Point } from './model';
 import { markupLines } from './textSelect';
+import { attachReplies } from './replyAttach';
 import { lineEnds, type LineEnding } from './style';
 
 /**
@@ -174,7 +176,8 @@ export function markupsToXfdf(markups: readonly Markup[], matrixFor: (pageIndex:
     const attrText = Object.entries(all)
       .map(([k, v]) => `${k}="${esc(v)}"`)
       .join(' ');
-    const body = [...children, ...(text ? [`<contents>${esc(text)}</contents>`] : [])];
+    const popup = m.popup ? [`<popup page="${m.pageIndex}" flags="print,nozoom,norotate" open="${m.popup.open ? 'yes' : 'no'}" rect="${userBox(user, m.popup.rect).map(fmt).join(',')}"/>`] : [];
+    const body = [...children, ...(text ? [`<contents>${esc(text)}</contents>`] : []), ...popup];
     out.push(`<${tag} ${attrText}>${body.join('')}</${tag}>`);
     for (const { reply: r } of threadReplies(m.replies ?? [])) {
       out.push(`<text page="${m.pageIndex}" rect="${rect.map(fmt).join(',')}" name="${esc(r.id)}" title="${esc(r.author)}" date="${isoDate(r.createdAt)}" inreplyto="${esc(r.parentId ?? m.id)}" replyType="reply" flags="print,nozoom,norotate"><contents>${esc(r.text)}</contents></text>`);
@@ -182,6 +185,24 @@ export function markupsToXfdf(markups: readonly Markup[], matrixFor: (pageIndex:
   }
   out.push('</annots>', fileName ? `<f href="${esc(fileName)}"/>` : '', '</xfdf>');
   return out.filter(Boolean).join('\n');
+}
+
+/** A page-space box as [left, bottom, right, top] in user space. */
+function userBox(user: (p: Point) => Point, r: { x: number; y: number; w: number; h: number }): number[] {
+  const a = user([r.x, r.y]);
+  const b = user([r.x + r.w, r.y + r.h]);
+  return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+}
+
+/** A markup's `<popup>` (a direct child): its box in page space and whether it is open. */
+function popupOf(a: XmlNode, inv: Matrix | null): Markup['popup'] {
+  const p = a.children.find((c) => c.name === 'popup');
+  const n = (p?.attrs.rect ?? '').split(/[,\s]+/).filter(Boolean).map(Number);
+  if (!p || !inv || n.length !== 4 || n.some((v) => !Number.isFinite(v))) return undefined;
+  const c = [applyMatrix(inv, [n[0]!, n[1]!]), applyMatrix(inv, [n[2]!, n[3]!])];
+  const x = Math.min(c[0]![0], c[1]![0]);
+  const y = Math.min(c[0]![1], c[1]![1]);
+  return { rect: { x, y, w: Math.max(c[0]![0], c[1]![0]) - x, h: Math.max(c[0]![1], c[1]![1]) - y }, open: p.attrs.open === 'yes' || p.attrs.open === 'true' };
 }
 
 /** A parsed XML element: its name, attributes, text and children. */
@@ -197,26 +218,101 @@ const unesc = (s: string) =>
     e[0] === '#' ? String.fromCodePoint(e[1]?.toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)) : ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" } as Record<string, string>)[e.toLowerCase()]!,
   );
 
-/** A small XML reader: elements, attributes and text (enough for XFDF). */
+const NAME = /[\w:.-]+/y;
+
+/** The XML name at `at`, or ''. */
+function nameAt(xml: string, at: number): string {
+  NAME.lastIndex = at;
+  return NAME.exec(xml)?.[0] ?? '';
+}
+
+function skipSpace(xml: string, at: number): number {
+  while (at < xml.length && /\s/.test(xml[at]!)) at++;
+  return at;
+}
+
+/** A tag starting at `lt` (`<name a="1">`, `</name>`, `<name/>`), or null when it is not one. */
+function readTag(xml: string, lt: number, find: (needle: string, from: number) => number): { close: boolean; name: string; attrs: Record<string, string>; empty: boolean; end: number } | null {
+  let i = lt + 1;
+  const close = xml[i] === '/';
+  if (close) i++;
+  const name = nameAt(xml, i);
+  if (!name) return null;
+  i += name.length;
+  const attrs: Record<string, string> = {};
+  for (;;) {
+    const j = skipSpace(xml, i);
+    if (xml[j] === '>') return { close, name, attrs, empty: false, end: j + 1 };
+    if (xml.startsWith('/>', j)) return { close, name, attrs, empty: true, end: j + 2 };
+    // Each attribute follows a space: `name = "value"` or 'value'.
+    const key = j > i ? nameAt(xml, j) : '';
+    if (!key) return null;
+    let k = skipSpace(xml, j + key.length);
+    if (xml[k] !== '=') return null;
+    k = skipSpace(xml, k + 1);
+    const quote = xml[k];
+    if (quote !== '"' && quote !== "'") return null;
+    const endQuote = find(quote, k + 1);
+    if (endQuote < 0) return null;
+    attrs[key.toLowerCase()] = unesc(xml.slice(k + 1, endQuote));
+    i = endQuote + 1;
+  }
+}
+
+/**
+ * A small XML reader: elements, attributes and text (enough for XFDF). It walks the text once; a
+ * `<` that starts nothing it knows is skipped, and what follows is read as text.
+ */
 function parseXml(xml: string): XmlNode {
   const root: XmlNode = { name: '#root', attrs: {}, text: '', children: [] };
   const stack = [root];
-  const re = /<!\[CDATA\[([\s\S]*?)\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!DOCTYPE[^>]*>|<(\/?)([\w:.-]+)((?:\s+[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|([^<]+)/g;
-  for (const m of xml.matchAll(re)) {
+  // A marker not found once is not found from any later place either: never looked for again, so
+  // many unclosed sections cost one search, not one each.
+  const missing = new Set<string>();
+  const find = (needle: string, from: number) => {
+    if (missing.has(needle)) return -1;
+    const at = xml.indexOf(needle, from);
+    if (at < 0) missing.add(needle);
+    return at;
+  };
+  let i = 0;
+  while (i < xml.length) {
     const top = stack[stack.length - 1]!;
-    if (m[1] !== undefined) top.text += m[1];
-    else if (m[6] !== undefined) top.text += unesc(m[6]);
-    else if (m[3]) {
-      if (m[2]) {
-        if (stack.length > 1) stack.pop();
-        continue;
-      }
-      const attrs: Record<string, string> = {};
-      for (const a of (m[4] ?? '').matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) attrs[a[1]!.toLowerCase()] = unesc(a[2] ?? a[3] ?? '');
-      const node: XmlNode = { name: m[3].replace(/^.*:/, '').toLowerCase(), attrs, text: '', children: [] };
-      top.children.push(node);
-      if (!m[5]) stack.push(node);
+    const lt = xml.indexOf('<', i);
+    if (lt !== i) {
+      top.text += unesc(xml.slice(i, lt < 0 ? xml.length : lt));
+      if (lt < 0) break;
     }
+    // A section ends at its closing marker; one never closed is not a section.
+    const skipTo = (open: string, close: string) => {
+      if (!xml.startsWith(open, lt)) return -1;
+      const end = find(close, lt + open.length);
+      return end < 0 ? -1 : end + close.length;
+    };
+    const cdata = skipTo('<![CDATA[', ']]>');
+    if (cdata >= 0) {
+      top.text += xml.slice(lt + 9, cdata - 3);
+      i = cdata;
+      continue;
+    }
+    const other = Math.max(skipTo('<!--', '-->'), skipTo('<?', '?>'), skipTo('<!DOCTYPE', '>'));
+    if (other >= 0) {
+      i = other;
+      continue;
+    }
+    const tag = readTag(xml, lt, find);
+    if (!tag) {
+      i = lt + 1;
+      continue;
+    }
+    i = tag.end;
+    if (tag.close) {
+      if (stack.length > 1) stack.pop();
+      continue;
+    }
+    const node: XmlNode = { name: tag.name.replace(/^.*:/, '').toLowerCase(), attrs: tag.attrs, text: '', children: [] };
+    top.children.push(node);
+    if (!tag.empty) stack.push(node);
   }
   return root;
 }
@@ -252,9 +348,10 @@ const SUBTYPES: Record<string, string> = {
 /**
  * Markups from an XFDF document: annotations this app wrote come back exactly; others (from Acrobat,
  * Revu, ...) become the nearest markup type. `invertFor` maps PDF user space back to each page's
- * space (the inverse of `pageMatrix`). Replies attach to their markups.
+ * space (the inverse of `pageMatrix`). Replies attach to their markups, in the file or among
+ * `existing` (the document's): those come back as copies with the replies added.
  */
-export function markupsFromXfdf(xml: string, invertFor: (pageIndex: number) => Matrix | null): Markup[] {
+export function markupsFromXfdf(xml: string, invertFor: (pageIndex: number) => Matrix | null, existing: readonly Markup[] = []): Markup[] {
   const root = parseXml(xml);
   const annots = find(root, 'annots');
   if (!find(root, 'xfdf') && !annots) throw new Error('This is not an XFDF file (no <xfdf> or <annots>).');
@@ -274,7 +371,9 @@ export function markupsFromXfdf(xml: string, invertFor: (pageIndex: number) => M
     if (a.attrs['nb-data']) {
       try {
         const m = JSON.parse(unbase64(a.attrs['nb-data'])) as Markup;
-        out.push({ ...m, pageIndex, replies: [] });
+        // The <popup> element wins: another tool may have moved or opened it since.
+        const popup = popupOf(a, invertFor(pageIndex));
+        out.push({ ...m, style: withSafeColours(m.style), pageIndex, replies: [], ...(popup ? { popup } : {}) });
         return;
       } catch {
         // Fall through to a standard import.
@@ -318,10 +417,15 @@ export function markupsFromXfdf(xml: string, invertFor: (pageIndex: number) => M
       ink: (find(a, 'inklist')?.children ?? []).map((g) => pairs(g.text)),
       line: a.attrs.start && a.attrs.end ? [toPage(...(a.attrs.start.split(',').map(Number) as [number, number])), toPage(...(a.attrs.end.split(',').map(Number) as [number, number]))] : null,
       ...(quads.length ? { quads } : {}),
+      ...(a.name === 'fileattachment' ? { file: attachedFile(a) } : {}),
       link: null,
     };
-    for (const { pdfAnnot: _none, ...m } of importAnnotations(pageIndex, [annotation]).markups) {
-      out.push({ ...m, id: a.attrs.name || m.id, createdAt: date(a.attrs.creationdate ?? a.attrs.date), modifiedAt: date(a.attrs.date), ...(a.attrs.subject ? { subject: a.attrs.subject } : {}) });
+    const found = importAnnotations(pageIndex, [annotation]).markups;
+    // A stamp named by its icon (Approved, Draft, ...) has no appearance here: its wording is its name.
+    if (!found.length && subtype === 'Stamp') found.push(...iconStamp(a, rect, pageIndex));
+    for (const { pdfAnnot: _none, ...m } of found) {
+      const popup = popupOf(a, inv);
+      out.push({ ...m, id: a.attrs.name || m.id, createdAt: date(a.attrs.creationdate ?? a.attrs.date), modifiedAt: date(a.attrs.date), ...(a.attrs.subject ? { subject: a.attrs.subject } : {}), ...(popup ? { popup } : {}) });
     }
   });
   // A reply to a reply names that reply, which may itself be attached later in the file.
@@ -344,7 +448,58 @@ export function markupsFromXfdf(xml: string, invertFor: (pageIndex: number) => M
     if (later.length === pending.length) break;
     pending.splice(0, pending.length, ...later);
   }
-  return out.map((m) => (m.replies?.length ? m : (({ replies: _r, ...rest }) => rest)(m) as Markup));
+  // The rest answer markups the document already has (a consultant's replies to ours).
+  const { updated } = attachReplies(existing, pending.map((r) => ({ to: r.to, reply: { id: r.id, author: r.author, text: r.text, createdAt: r.at } })));
+  return [...out.map((m) => (m.replies?.length ? m : (({ replies: _r, ...rest }) => rest)(m) as Markup)), ...updated];
+}
+
+/**
+ * A `fileattachment`'s file from its `data` element (XFDF: hex or plain bytes). Null when there is
+ * none, or it is compressed (`filter`), which this synchronous reader does not undo.
+ */
+function attachedFile(a: XmlNode): { name: string; data: Uint8Array } | null {
+  const d = a.children.find((c) => c.name === 'data');
+  if (!d || d.attrs.filter) return null;
+  const body = d.text.replace(/\s+/g, '');
+  let data: Uint8Array;
+  if ((d.attrs.encoding ?? 'hex').toLowerCase() === 'hex') {
+    if (!/^(?:[0-9a-f]{2})*$/i.test(body)) return null;
+    data = Uint8Array.from(body.match(/../g) ?? [], (h) => parseInt(h, 16));
+  } else data = Uint8Array.from(d.text, (c) => c.charCodeAt(0) & 255);
+  return { name: a.attrs.file || 'attachment', data };
+}
+
+/**
+ * A standard stamp from its icon name (`NotApproved` reads NOT APPROVED), in a box the size of the
+ * stamp. XFDF turns a stamp counterclockwise and its rect holds the turned stamp; ours turns clockwise.
+ */
+function iconStamp(a: XmlNode, rect: { x: number; y: number; w: number; h: number }, pageIndex: number): Markup[] {
+  const icon = (a.attrs.icon ?? '').replace(/^S[BH](?=[A-Z])/, '');
+  const words = icon.replace(/([a-z])([A-Z])/g, '$1 $2').toUpperCase().trim() || (a.attrs.subject ?? 'STAMP').toUpperCase();
+  const turn = ((Math.round(Number(a.attrs.rotation ?? 0) / 90) % 4) + 4) % 4;
+  const [w, h] = turn % 2 ? [rect.h, rect.w] : [rect.w, rect.h];
+  const cx = rect.x + rect.w / 2;
+  const cy = rect.y + rect.h / 2;
+  const comment = find(a, 'contents')?.text ?? '';
+  return [
+    {
+      id: '',
+      type: 'stamp',
+      pageIndex,
+      points: [
+        [cx - w / 2, cy - h / 2],
+        [cx + w / 2, cy + h / 2],
+      ],
+      style: { stroke: a.attrs.color ?? '#ff0000', fill: null, width: 2, opacity: a.attrs.opacity ? Number(a.attrs.opacity) : 1 },
+      stamp: { lines: [words], frame: 'rounded' },
+      ...(turn ? { rotation: (360 - turn * 90) % 360 } : {}),
+      ...(comment ? { comment } : {}),
+      status: 'none',
+      author: a.attrs.title ?? '',
+      createdAt: 0,
+      modifiedAt: 0,
+    },
+  ];
 }
 
 /** The inverse of an affine matrix (page space ← user space), or null if it is singular. */

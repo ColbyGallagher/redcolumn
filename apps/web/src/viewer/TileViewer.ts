@@ -4,7 +4,9 @@ import { settings, steppedZoom } from '../settings/settings';
 import { deskColour } from '../theme/themes';
 import { applyAffine, composeAffine, IDENTITY, invertAffine, rotationAffine, type Affine } from './affine';
 import { fitWidthView } from './fitWidthView';
+import { hostWindowOf, pixelRatioOf } from './hostWindow';
 import { keepView, type KeepPlan } from './keepView';
+import { focusFollowsCentre } from './focusFollow';
 import { spreadRows } from './layout';
 import { axisAligned, backingSize, snapOffset, type DeviceSize } from './pixelGrid';
 import { settleWait, sharpCovers, sharpMatches, sharpRect, sharpWanted, type SharpImage } from './settleRender';
@@ -70,7 +72,6 @@ export interface ViewerStats {
   /** The page in focus: the displayed page, or in a stitched view the sheet at the centre. */
   pageIndex: number;
   pageCount: number;
-  zoom: number;
   mode: LayoutMode;
   /** View rotation in clockwise quarter turns. */
   rotation: number;
@@ -363,6 +364,9 @@ export class TileViewer {
   private quietView = false;
   private lastViewKey = '';
   private lastStatsKey = '';
+  /** The zoom last told to `onZoom` listeners (rounded as the stats are), and those listeners. */
+  private lastZoomKey = NaN;
+  private zoomListeners = new Set<() => void>();
   // Touch: fingers down, the two-finger gesture, a long press waiting to open the menu, and the
   // pen guard (palm rejection). Fingers left over from a pinch are ignored until all lift.
   private touches = new Map<number, Pt>();
@@ -379,7 +383,7 @@ export class TileViewer {
     private onStats: (s: ViewerStats) => void,
   ) {
     this.ctx = canvas.getContext('2d')!;
-    this.resizeObserver = new ResizeObserver(([entry]) => {
+    this.resizeObserver = new this.hostWindow.ResizeObserver(([entry]) => {
       const box = entry?.devicePixelContentBoxSize?.[0];
       this.deviceSize = box ? { width: box.inlineSize, height: box.blockSize } : null;
       this.resize();
@@ -404,10 +408,10 @@ export class TileViewer {
     canvas.addEventListener('contextmenu', this.onContextMenu);
     canvas.addEventListener('touchend', this.onTouchEnd, { passive: false });
     window.addEventListener('nb-theme', this.onTheme);
-    this.scrollTrack = document.createElement('div');
+    this.scrollTrack = canvas.ownerDocument.createElement('div');
     this.scrollTrack.className = 'viewer-vscroll';
     this.scrollTrack.hidden = true;
-    this.scrollThumb = document.createElement('div');
+    this.scrollThumb = canvas.ownerDocument.createElement('div');
     this.scrollThumb.className = 'viewer-vscroll-thumb';
     this.scrollTrack.append(this.scrollThumb);
     this.scrollTrack.addEventListener('pointerdown', this.onTrackDown);
@@ -418,6 +422,14 @@ export class TileViewer {
     this.scrollThumb.addEventListener('pointercancel', this.onThumbUp);
     canvas.parentElement?.append(this.scrollTrack);
     this.resize();
+  }
+
+  /**
+   * The window the canvas is shown in: the app's, or a second window for the same document. Its
+   * frames, display scaling and resize events are the ones that matter for this view.
+   */
+  get hostWindow(): Window & typeof globalThis {
+    return hostWindowOf(this.canvas, window as Window & typeof globalThis);
   }
 
   destroy() {
@@ -435,7 +447,7 @@ export class TileViewer {
     this.canvas.removeEventListener('touchend', this.onTouchEnd);
     this.endLongPress();
     this.stopAutoPan();
-    cancelAnimationFrame(this.frame);
+    this.hostWindow.cancelAnimationFrame(this.frame);
     this.scrollTrack.remove();
     this.clearTiles();
     this.loupe?.bitmap.close();
@@ -514,6 +526,11 @@ export class TileViewer {
     const rect = this.canvas.getBoundingClientRect();
     const [x, y] = this.pageToWorld(pageIndex, pt);
     return [rect.left + this.panX + x * this.zoom, rect.top + this.panY + y * this.zoom];
+  }
+
+  /** Where the viewer is on screen, in client coordinates. */
+  clientRect(): DOMRect {
+    return this.canvas.getBoundingClientRect();
   }
 
   /** The part of a page on screen, in its own space; null when none of it is. */
@@ -725,6 +742,15 @@ export class TileViewer {
     this.zoomBox = null;
     this.dynZoom = null;
     this.canvas.style.cursor = tool === 'zoomBox' ? 'zoom-in' : tool === 'dynamicZoom' ? 'ns-resize' : tool === 'pan' ? 'grab' : '';
+  }
+
+  /**
+   * Hears every change of zoom (to 0.1%). The zoom is not part of the stats the app re-renders
+   * on, so a zoom gesture re-renders only what shows the zoom, not the whole app, every frame.
+   */
+  onZoom(listener: () => void): () => void {
+    this.zoomListeners.add(listener);
+    return () => this.zoomListeners.delete(listener);
   }
 
   /** Calls `listener` after the view (page, zoom or pan) changes, except changes made by `setPageView`. */
@@ -1235,7 +1261,7 @@ export class TileViewer {
   /** Watches for the display scaling changing (the window moved to another screen), once per scaling. */
   private dprQuery() {
     this.dprMedia?.removeEventListener('change', this.onDprChange);
-    this.dprMedia = window.matchMedia?.(`(resolution: ${window.devicePixelRatio || 1}dppx)`) ?? null;
+    this.dprMedia = this.hostWindow.matchMedia?.(`(resolution: ${pixelRatioOf(this.hostWindow)}dppx)`) ?? null;
     this.dprMedia?.addEventListener('change', this.onDprChange);
   }
 
@@ -1245,7 +1271,7 @@ export class TileViewer {
   };
 
   private resize() {
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = pixelRatioOf(this.hostWindow);
     // The CSS size unrounded (clientWidth rounds), so the backing store matches the pixels covered.
     const rect = this.canvas.getBoundingClientRect();
     const { width: w, height: h } = backingSize(rect, dpr, this.deviceSize);
@@ -1270,7 +1296,7 @@ export class TileViewer {
         }
       }
     }
-    cancelAnimationFrame(this.frame);
+    this.hostWindow.cancelAnimationFrame(this.frame);
     this.draw();
   }
 
@@ -1284,19 +1310,19 @@ export class TileViewer {
   private onTheme = () => this.invalidate();
 
   invalidate() {
-    cancelAnimationFrame(this.frame);
-    this.frame = requestAnimationFrame(() => this.draw());
+    this.hostWindow.cancelAnimationFrame(this.frame);
+    this.frame = this.hostWindow.requestAnimationFrame(() => this.draw());
   }
 
   /** Device px per point, snapped to half-powers of two so tiles are reused across small zoom changes. */
   private levelScale(pxPerPoint: number): number {
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = pixelRatioOf(this.hostWindow);
     return 2 ** (Math.ceil(Math.log2(pxPerPoint * dpr) * 2) / 2);
   }
 
   private draw() {
     const { ctx, canvas } = this;
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = pixelRatioOf(this.hostWindow);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = deskColour();
     ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -1308,8 +1334,8 @@ export class TileViewer {
     const cw = canvas.clientWidth;
     const ch = canvas.clientHeight;
     this.clampScroll();
-    // With several pages on screen, the focused page follows the centre of the screen.
-    if (this.mode !== 'single') {
+    // With several pages on screen, the focused page follows the centre of the screen as it scrolls.
+    if (this.mode !== 'single' && focusFollowsCentre(this.worldBounds(), this.zoom, { width: cw, height: ch })) {
       const centre = this.pageAtWorld([(cw / 2 - this.panX) / this.zoom, (ch / 2 - this.panY) / this.zoom]);
       if (centre !== null) this.pageIndex = centre;
     }
@@ -1918,17 +1944,21 @@ export class TileViewer {
 
   /**
    * Reports the view to the app only when something it shows changed: this runs every frame, and
-   * each report re-renders the app.
+   * each report re-renders the app. A change of zoom alone goes to `onZoom` listeners instead.
    */
   private emitStats() {
     const pageCount = this.doc?.pages.length ?? 0;
-    const key = `${this.pageIndex}:${pageCount}:${Math.round(this.zoom * 1000)}:${this.mode}:${this.turns}:${this.fitMode}:${this.columns}:${this.cover}`;
+    const zoomKey = Math.round(this.zoom * 1000);
+    if (zoomKey !== this.lastZoomKey) {
+      this.lastZoomKey = zoomKey;
+      for (const l of this.zoomListeners) l();
+    }
+    const key = `${this.pageIndex}:${pageCount}:${this.mode}:${this.turns}:${this.fitMode}:${this.columns}:${this.cover}`;
     if (key === this.lastStatsKey) return;
     this.lastStatsKey = key;
     this.onStats({
       pageIndex: this.pageIndex,
       pageCount,
-      zoom: this.zoom,
       mode: this.mode,
       rotation: this.turns,
       fitMode: this.fitMode,
@@ -2266,13 +2296,13 @@ export class TileViewer {
     }
     if (!this.autoPanFrame) {
       this.autoPanAt = 0;
-      this.autoPanFrame = requestAnimationFrame(this.onAutoPanFrame);
+      this.autoPanFrame = this.hostWindow.requestAnimationFrame(this.onAutoPanFrame);
     }
   }
 
   private stopAutoPanLoop() {
     if (this.autoPanFrame) {
-      cancelAnimationFrame(this.autoPanFrame);
+      this.hostWindow.cancelAnimationFrame(this.autoPanFrame);
       this.autoPanFrame = 0;
     }
   }
@@ -2300,7 +2330,7 @@ export class TileViewer {
       this.overlay.pointerMove(e, this.clientToPage(e.clientX, e.clientY, this.gesturePage), this.gesturePage);
       this.invalidate();
     }
-    this.autoPanFrame = requestAnimationFrame(this.onAutoPanFrame);
+    this.autoPanFrame = this.hostWindow.requestAnimationFrame(this.onAutoPanFrame);
   };
 
   // --- Touch ---------------------------------------------------------------------------------

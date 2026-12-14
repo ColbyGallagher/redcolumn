@@ -60,7 +60,7 @@ test.describe('ribbon', () => {
     const jobs = (await app.page.evaluate(() => [...window.__nb.commands().keys()])).filter((id) => id.startsWith('batch.'));
     expect(jobs.length).toBeGreaterThan(10);
     const bulkGroupFor = (id: string) =>
-      id === 'batch.summary' || id === 'batch.print' ? 'Output' : id === 'batch.sign' ? 'Sign' : id.startsWith('batch.crop') || id.startsWith('batch.page') || id === 'batch.split' ? 'Pages' : null;
+      id === 'batch.summary' || id === 'batch.print' ? 'Output' : id === 'batch.sign' ? 'Sign' : id === 'batch.sequences' || id === 'batch.script' || id === 'batch.download' ? 'Automate' : id.startsWith('batch.crop') || id.startsWith('batch.page') || id === 'batch.split' ? 'Pages' : null;
     for (const id of jobs) {
       const g = bulkGroupFor(id);
       if (g) await ensureGroupOpen(app, g);
@@ -135,6 +135,21 @@ test.describe('ribbon', () => {
     await ensureGroupOpen(app, 'Convert');
     await button(app, 'edit.explode').click();
     await expect.poll(async () => (await app.markups()).filter((m) => m.type === 'line').length).toBe(5);
+  });
+
+  test('with both contextual tabs on a laptop-sized window, every tab name shows in full', async ({ app }) => {
+    await app.page.setViewportSize({ width: 1280, height: 720 });
+    await app.cmd('tool.rect');
+    await app.drag([300, 420], [420, 500]);
+    await app.tool('select');
+    const [rect] = await app.markups();
+    await select(app, [rect!.id]);
+    const tabs = ribbon(app).getByRole('tab');
+    await expect(tabs.filter({ hasText: 'Markup Modify' })).toHaveCount(1);
+    // A name cut to "…" is wider than its tab.
+    await expect
+      .poll(() => tabs.evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth + 0.5).map((el) => el.textContent)))
+      .toEqual([]);
   });
 
   test('contextual Markup Modify tab appears for selected markups and never overflows', async ({ app }) => {

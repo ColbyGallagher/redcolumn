@@ -1,11 +1,12 @@
 // The `app` fixture: a fresh redcolumn (a Chromium page on the dev server, or the Electron app with
 // its own profile folder) plus the driver in driver.ts. Specs use it the same way in both projects.
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { test as base, expect, _electron as electron, type Page } from '@playwright/test';
 import { PDFDocument } from 'pdf-lib';
 import { driver, type Driver } from './driver.ts';
+import { FAKE_MEDIA } from './media.ts';
+import { makeTempDir } from '../../scripts/lib/safe-node.mjs';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 
@@ -121,12 +122,12 @@ export const test = base.extend<{ app: App; settings: Record<string, unknown>; t
   app: async ({ page, settings, toolbar, policy }, use, testInfo) => {
     const errors: string[] = [];
     if (testInfo.project.name === 'desktop') {
-      const profile = mkdtempSync(join(tmpdir(), 'rc-e2e-'));
+      const profile = makeTempDir('rc-e2e-');
       const policyFile = policy ? join(profile, 'policy.json') : '';
       if (policy) writeFileSync(policyFile, JSON.stringify(policy));
       const electronApp = await electron.launch({
         cwd: join(ROOT, 'apps/desktop'),
-        args: ['.', `--user-data-dir=${profile}`],
+        args: ['.', `--user-data-dir=${profile}`, ...FAKE_MEDIA],
         // APPDATA too: the assistant's endpoint file lives there (apps/desktop/src/assistant/endpoint.ts),
         // outside the profile, and must not touch the real app's or another test's.
         env: { ...process.env, RECOLUMN_E2E: '1', ELECTRON_DEV: '', APPDATA: profile, XDG_CONFIG_HOME: profile, RECOLUMN_POLICY_FILE: policyFile },
@@ -179,7 +180,7 @@ export const test = base.extend<{ app: App; settings: Record<string, unknown>; t
           // Two printers that do not exist, so no test depends on the machine's own.
           ipcMain.handle('print:printers', () => ({ printers: [{ name: 'e2e-a', displayName: 'E2E Printer A' }, { name: 'e2e-b', displayName: 'E2E Printer B' }], defaultName: 'e2e-b', properties: false }));
           ipcMain.handle('print:properties', () => undefined);
-          ipcMain.handle('print:pdf', (_e, bytes: Uint8Array) => void jobs.push({ pdf: bytes, pages: 0, done: true }));
+          ipcMain.handle('print:pdf', (_e, bytes: Uint8Array, settings?: unknown) => void jobs.push({ pdf: bytes, pages: 0, done: true, settings }));
           ipcMain.handle('print:begin', () => {
             const id = `e2e-${pending.size + 1}`;
             const job = { pages: 0, done: false };

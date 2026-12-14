@@ -1,5 +1,8 @@
 import { msg } from '@nb/i18n';
 import forge from 'node-forge';
+import type { DigitalIdRecord } from './digitalIdStore';
+
+export { digitalIds, restoreIdBackup, type DigitalIdRecord, type IdBackup } from './digitalIdStore';
 
 /**
  * Digital IDs: a private key with its certificate, used to sign PDFs. They are made here
@@ -22,22 +25,6 @@ export interface CertificateInfo {
   der: Uint8Array;
 }
 
-export interface DigitalIdRecord {
-  id: string;
-  /** PKCS#12, base64, protected by the ID's password. Empty for an ID on a card. */
-  p12: string;
-  /** On a smart card or USB token: its key's reference (apps/desktop/src/token.ts) and the certificate chain (DER, base64). */
-  token?: { ref: string; label: string; pinPad: boolean; chain: string[] };
-  /** For lists, without unlocking. */
-  name: string;
-  email: string;
-  org: string;
-  issuer: string;
-  notAfter: number;
-  fingerprint: string;
-  selfSigned: boolean;
-  createdAt: number;
-}
 
 export interface UnlockedId {
   key: forge.pki.rsa.PrivateKey;
@@ -206,78 +193,13 @@ export function tokenChain(record: DigitalIdRecord): Uint8Array[] {
  * A Digital ID for a certificate on a card. The chain is completed from the other certificates
  * on the card where they issued it; the key stays on the card.
  */
-export async function tokenDigitalId(card: { ref: string; label: string; token: string; pinPad: boolean; chainDer: Uint8Array[] }): Promise<DigitalIdRecord> {
+export async function tokenDigitalId(card: { ref: string; label: string; token: string; pinPad: boolean; chainDer: Uint8Array[]; store?: 'keychain' | 'windows' }): Promise<DigitalIdRecord> {
   const info = await recordFor('', card.chainDer);
   return {
     id: crypto.randomUUID(),
     createdAt: Date.now(),
     ...info,
     name: info.name || card.label,
-    token: { ref: card.ref, label: card.token, pinPad: card.pinPad, chain: card.chainDer.map((c) => forge.util.encode64(toBinary(c))) },
+    token: { ref: card.ref, label: card.token, pinPad: card.pinPad, chain: card.chainDer.map((c) => forge.util.encode64(toBinary(c))), ...(card.store ? { store: card.store } : {}) },
   };
-}
-
-// --- Stored IDs and trusted certificates ---------------------------------------------------------
-
-const IDS_KEY = 'nb.digitalIds';
-const TRUST_KEY = 'nb.trustedCertificates';
-
-function read<T>(key: string, fallback: T): T {
-  try {
-    return (JSON.parse(localStorage.getItem(key) ?? 'null') as T) ?? fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function write(key: string, value: unknown) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    throw new Error(msg('The browser did not allow saving on this device'));
-  }
-}
-
-export const digitalIds = {
-  list: (): DigitalIdRecord[] => read<DigitalIdRecord[]>(IDS_KEY, []),
-  /** Replaces an ID with the same certificate of the same kind: a .p12 and the same certificate on a card are both kept. */
-  add(r: DigitalIdRecord) {
-    write(IDS_KEY, [...digitalIds.list().filter((x) => x.fingerprint !== r.fingerprint || !!x.token !== !!r.token), r]);
-  },
-  remove(id: string) {
-    write(IDS_KEY, digitalIds.list().filter((x) => x.id !== id));
-  },
-  /** Certificates trusted to identify signers (by SHA-256 fingerprint); your own IDs always are. */
-  trusted: (): string[] => [...new Set([...read<string[]>(TRUST_KEY, []), ...digitalIds.list().map((r) => r.fingerprint)])],
-  trust(fingerprint: string) {
-    write(TRUST_KEY, [...new Set([...read<string[]>(TRUST_KEY, []), fingerprint])]);
-  },
-  /** The certificates trusted by hand (not counting your own IDs), for backing up. */
-  trustedByHand: (): string[] => read<string[]>(TRUST_KEY, []),
-};
-
-/** A backup of this device's Digital IDs (each still locked by its own password) and trusted certificates. */
-export interface IdBackup {
-  app: 'RedColumn';
-  kind: 'digital-ids' | 'trusted-identities';
-  ids?: DigitalIdRecord[];
-  trusted?: string[];
-}
-
-/** Restores a backup into this device's IDs or trusted certificates; returns how many were added. */
-export function restoreIdBackup(json: string, kind: IdBackup['kind']): number {
-  const b = JSON.parse(json) as Partial<IdBackup>;
-  if (b.app !== 'RedColumn' || b.kind !== kind) throw new Error(kind === 'digital-ids' ? msg('This is not a Digital IDs backup.') : msg('This is not a trusted identities backup.'));
-  if (kind === 'digital-ids') {
-    // By certificate and kind, as digitalIds.add: a card ID for the same certificate does not stand in for its .p12.
-    const kindOf = (r: DigitalIdRecord) => `${r.fingerprint}\u0000${r.token ? 'card' : 'p12'}`;
-    const have = new Set(digitalIds.list().map(kindOf));
-    const add = (b.ids ?? []).filter((r) => r && typeof r.p12 === 'string' && typeof r.fingerprint === 'string' && !have.has(kindOf(r)));
-    for (const r of add) digitalIds.add(r);
-    return add.length;
-  }
-  const have = new Set(digitalIds.trustedByHand());
-  const add = (b.trusted ?? []).filter((f) => typeof f === 'string' && /^[0-9a-f:]+$/i.test(f) && !have.has(f));
-  for (const f of add) digitalIds.trust(f);
-  return add.length;
 }

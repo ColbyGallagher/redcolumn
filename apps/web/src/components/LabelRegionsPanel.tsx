@@ -2,7 +2,7 @@ import { msg, msgParts } from '@nb/i18n';
 import { keyed } from '../i18n/keyed';
 import { useState } from 'react';
 import type { PageText } from '@nb/sheets';
-import { labelFromRegions, numberedLabels, parsePageRange, textInRegion, type Region } from '../sheets/regions';
+import { labelFromRegions, numberedLabels, parsePageRange, regionsOnPage, textInRegion, type Region } from '../sheets/regions';
 import { rangeText } from '../measure/scalePresets';
 
 /** What the text names: the page's sheet number, its sheet title, or its bookmark. */
@@ -50,7 +50,9 @@ export function LabelRegionsPanel({ regions, drawing, pageCount, currentPage, te
   const [typed, setTyped] = useState(() => labelOf(pages[0] ?? currentPage, initialTarget));
   const [consecutive, setConsecutive] = useState(true);
   const words = texts?.[currentPage]?.words ?? [];
-  const preview = texts ? labelFromRegions(words, regions, separator) : null;
+  // Boxes drawn on another page, placed on this one relative to its page box.
+  const here = texts ? regionsOnPage(regions, texts, currentPage) : regions;
+  const preview = texts ? labelFromRegions(words, here, separator) : null;
   const label = typed.trim();
   const numbered = /\d\D*$/.test(label);
   const typedLabels = numberedLabels(pages, label, consecutive && pages.length > 1);
@@ -136,7 +138,7 @@ export function LabelRegionsPanel({ regions, drawing, pageCount, currentPage, te
               <li key={`${r.x},${r.y},${r.w},${r.h}`}>
                 <span className="lr-num">{i + 1}</span>
                 <span className="lr-text" title={msg('Text in this box on the current page')}>
-                  {texts ? textInRegion(words, r) || <i>{msg('no text on this page')}</i> : '…'}
+                  {texts ? textInRegion(words, here[i] ?? r) || <i>{msg('no text on this page')}</i> : '…'}
                 </span>
                 <button className="btn small flat" disabled={i === 0} onClick={() => move(i, -1)} title={msg('Move up')} aria-label={msg('Move up')}>
                   ↑
@@ -190,7 +192,7 @@ export function LabelRegionsPanel({ regions, drawing, pageCount, currentPage, te
         <button
           className="btn small primary"
           disabled={readOnly || !pages.length || (source === 'typed' ? !label : !texts || !regions.length)}
-          onClick={() => onApply(source === 'typed' ? typedLabels : pages.map((page) => ({ page, label: labelFromRegions(texts![page]?.words ?? [], regions, separator) })), target)}
+          onClick={() => onApply(source === 'typed' ? typedLabels : pages.map((page) => ({ page, label: labelFromRegions(texts![page]?.words ?? [], regionsOnPage(regions, texts!, page), separator) })), target)}
         >
           {msg('Apply to {count, plural, one {# page} other {# pages}}', { count: pages.length })}
         </button>

@@ -16,11 +16,22 @@ export interface Launch {
   error: boolean;
 }
 
+/** A shared link worth fetching: http or https, with no user name or password in it; else null. */
+function sharedUrl(text: string | null): string | null {
+  if (!text) return null;
+  try {
+    const u = new URL(text);
+    return (u.protocol === 'https:' || u.protocol === 'http:') && !u.username && !u.password ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Reads the launch query; `strip` then removes it so a reload does not repeat it. */
 export function parseLaunch(search: string): Launch {
   const q = new URLSearchParams(search);
   const a = q.get('action');
-  return { action: a === 'open' || a === 'new' || a === 'shared' ? a : null, url: q.get('url'), error: q.get('error') === '1' };
+  return { action: a === 'open' || a === 'new' || a === 'shared' ? a : null, url: sharedUrl(q.get('url')), error: q.get('error') === '1' };
 }
 
 export function stripLaunchQuery() {

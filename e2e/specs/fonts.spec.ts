@@ -11,6 +11,12 @@ const editor = (app: App) => app.page.locator('div.text-editor');
 const picker = (app: App) => app.page.locator('.font-picker-button').first();
 const options = (app: App) => app.page.locator('.font-picker-pop [role="option"]');
 
+/** Opens the font list. The one-row toolbar folds the font control behind More when it does not fit. */
+async function openPicker(app: App) {
+  await app.moreTools();
+  await picker(app).click();
+}
+
 type Store = { all(): { id: string; type: string; style: { fontFamily?: string } }[] };
 const textMarkup = (app: App) => app.page.evaluate(() => (window.__nb.tools.store as unknown as Store).all().find((m) => m.type === 'text')?.style.fontFamily ?? null);
 
@@ -20,9 +26,10 @@ async function selectedTextBox(app: App) {
   await app.drag([300, 450], [600, 600]);
   await expect(editor(app)).toBeVisible();
   await app.page.keyboard.type('Fonts');
-  await app.page.keyboard.press('Control+Enter');
+  await app.page.keyboard.press('ControlOrMeta+Enter');
   await expect(editor(app)).toHaveCount(0);
   await app.page.evaluate(() => window.__nb.tools.select((window.__nb.tools.store as unknown as Store).all().filter((m) => m.type === 'text').map((m) => m.id)));
+  await app.moreTools();
   await expect(picker(app)).toBeVisible();
 }
 
@@ -41,7 +48,7 @@ test.describe('font picker', () => {
 
   test('lists the standard fonts, filters by typing, and sets the standard font', async ({ app }) => {
     await selectedTextBox(app);
-    await picker(app).click();
+    await openPicker(app);
     await expect(options(app)).toHaveText(['Helvetica / Arial', 'Arial Narrow', 'Times New Roman', 'Courier New']);
     await app.page.getByLabel('Filter fonts').fill('cour');
     await expect(options(app)).toHaveText(['Courier New']);
@@ -54,7 +61,7 @@ test.describe('font picker', () => {
   test('a browser that cannot list fonts says so and keeps working', async ({ app }) => {
     await selectedTextBox(app);
     await app.page.evaluate(() => delete (window as unknown as { queryLocalFonts?: unknown }).queryLocalFonts);
-    await picker(app).click();
+    await openPicker(app);
     await expect(app.page.getByText('This browser can’t list installed fonts')).toBeVisible();
     await expect(app.page.getByRole('button', { name: 'Show installed fonts…' })).toHaveCount(0);
     await app.page.keyboard.press('Escape');
@@ -68,7 +75,7 @@ test.describe('font picker', () => {
         throw new DOMException('denied', 'NotAllowedError');
       };
     });
-    await picker(app).click();
+    await openPicker(app);
     await app.page.getByRole('button', { name: 'Show installed fonts…' }).click();
     await expect(options(app)).toHaveCount(4);
     expect(app.errors).toEqual([]);
@@ -77,7 +84,7 @@ test.describe('font picker', () => {
   test('an installed font is chosen, remembered, and embedded in the saved PDF', async ({ app }) => {
     await selectedTextBox(app);
     await installFakeFont(app);
-    await picker(app).click();
+    await openPicker(app);
     await app.page.getByRole('button', { name: 'Show installed fonts…' }).click();
     await expect(options(app).filter({ hasText: 'E2E Serif' })).toHaveCount(1);
     await options(app).filter({ hasText: 'E2E Serif' }).click();
@@ -85,7 +92,7 @@ test.describe('font picker', () => {
     await expect(picker(app)).toContainText('E2E Serif');
 
     // Next time it is listed under Recent (and not again under Installed).
-    await picker(app).click();
+    await openPicker(app);
     await expect(app.page.locator('.font-picker-group')).toHaveText(['Standard', 'Recent']);
     await app.page.keyboard.press('Escape');
 
@@ -104,7 +111,7 @@ test.describe('font picker', () => {
       const font = { family: 'E2E Locked', style: 'Regular', postscriptName: 'E2ELocked-Regular', blob: async () => new Blob([new Uint8Array(64)]) };
       (window as unknown as { queryLocalFonts: () => Promise<unknown[]> }).queryLocalFonts = async () => [font];
     });
-    await picker(app).click();
+    await openPicker(app);
     await app.page.getByRole('button', { name: 'Show installed fonts…' }).click();
     await options(app).filter({ hasText: 'E2E Locked' }).click();
     expect(await textMarkup(app)).toBe('E2E Locked');

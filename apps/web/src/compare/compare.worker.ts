@@ -37,6 +37,8 @@ const scaleBox = <T extends Box>(b: T, k: number): T => ({ ...b, x: b.x * k, y: 
 
 /** The work of Compare Documents for one pair of pages, off the main thread. */
 self.onmessage = (e: MessageEvent<CompareWorkRequest>) => {
+  // A dedicated worker hears only the page that started it (its messages carry no origin, or this one).
+  if (e.origin && e.origin !== self.location.origin) return;
   const { id, pixels, words, max } = e.data;
   try {
     let offset: [number, number] = [0, 0];

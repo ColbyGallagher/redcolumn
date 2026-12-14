@@ -24,6 +24,7 @@ export {
 } from './countSymbol';
 export { TYPE_INFO, type MarkupTypeInfo } from './types';
 export * from './style';
+export { isSafeColour, safeColour, withSafeColours } from './colour';
 export { lineArt, lineStyleFonts, lineStyleHasText, lineStyleReach, readLineStyle, styledParts, type ArtText, type CustomLine, type LineArt, type TextMeasure } from './lineStyle';
 export { documentLineStyles, parseBlx, setTitle, type LineSet } from './lineSet';
 export { DEFAULT_LINE_SETS } from './defaultLines';
@@ -35,6 +36,7 @@ export { parseBpx, type BpxColumn, type BpxCustomColumn, type BpxProfile } from 
 export * from './columns';
 export * from './assemblies';
 export * from './portals';
+export { applyTransform, canClip, clipMarkup, composeTransforms, invertTransform, isIdentity, transformScale, transformTurn, twoPointTransform, IDENTITY_TRANSFORM, type PortalTransform } from './portalGeometry';
 export * from './aiReview';
 export * from './aiGrouping';
 export * from './estimating';
@@ -100,6 +102,9 @@ export {
 } from './bookmarks';
 export { markupAnchor, scaleOfMarkup, viewportAt, viewportRectFromCorners, type Viewport } from './viewports';
 export { importGeoRegions, isGeoViewport, projectionOfWkt } from './geo';
+export * from './punch';
+export { attachReplies, existingMarkupFor, markupNamed, type LooseReply } from './replyAttach';
+export { arrowHead, drawPhotoMarks, fitPhotoSize, movePhoto, photoCount, photoName, sanitizePhoto, sanitizePhotoMark, sanitizePhotos, withoutPhoto, withPhotoMarks, withPhotos, type MarkCanvas } from './photos';
 export { isSpace, spaceName, spaceOf, spacePath, spacesContaining, spaceTree } from './spaces';
 export { legendRows, legendSymbol, type LegendRow } from './legend';
 export {
@@ -152,3 +157,5 @@ export type { Dropped } from './diagnostics';
 export { markupSnapPoints } from './snapPoints';
 export * from './cad';
 export { itemsFrom, splitCount, type CountSplit } from './countSplit';
+// Bounded decompression; loading it also caps pdf-lib's stream decoders (see inflateBounded.ts).
+export { InflateBudget, InflateLimitError, inflateBounded, MAX_INFLATED_BYTES, PDF_DECODE_LIMIT } from './inflateBounded';

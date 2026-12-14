@@ -42,6 +42,8 @@ import { familyFromPdfName } from './fonts';
 import { spansFromRichText } from './richText';
 import { baseTextStyle, type TextSpan } from './textSpans';
 import { scaleOfMarkup, type Viewport } from './viewports';
+import { sanitizePhotos } from './photos';
+import { withSafeColours } from './colour';
 
 /** What import needs from an existing PDF annotation (matches pdf-core's PdfAnnotation). */
 export interface ImportableAnnotation {
@@ -360,6 +362,12 @@ export function importAnnotations(
       const marked = latest((model) => model === 'Marked');
       if (marked) m.checked = marked.state === 'Marked';
     }
+    // Its pop-up window: where another viewer left it, and whether it was open.
+    const popupAt = t?.owned.find((i) => byIndex.get(i)?.subtype === 'Popup');
+    if (popupAt !== undefined) {
+      const p = byIndex.get(popupAt)!;
+      m.popup = { rect: { ...p.rect }, open: page?.annots[popupAt]?.Open === true };
+    }
     if (r) {
       const fields = extras ? importColumnData(r.BSIColumnData, extras.columns) : undefined;
       if (fields) m.fields = ours ? { ...m.fields, ...fields } : fields;
@@ -382,10 +390,12 @@ export function importAnnotations(
     // A picture taken of the original's appearance: while the markup still shows it, saving keeps
     // that appearance (vectors and all) rather than the picture.
     const picture = ours ? undefined : a.subtype === 'Stamp' || a.subtype === 'FileAttachment' ? m.image : m.style.countSymbol?.image;
+    const nm = r ? str(r.NM) : null;
     m.pdfAnnot = {
       index: a.index,
       digest: '',
       id: m.id,
+      ...(nm && nm !== m.id ? { nm } : {}),
       ...(part !== null ? { part } : {}),
       ...(t?.owned.length ? { owned: [...t.owned].sort((x, y) => x - y) } : {}),
       status: m.status,
@@ -409,8 +419,10 @@ export function importAnnotations(
         if (isMarkup(data)) {
           // Attachments keep their bytes in the embedded file only.
           const attachment = data.attachment && !data.attachment.data && a.file ? { ...data.attachment, data: toBase64(a.file.data) } : data.attachment;
-          const { pdfAnnot: _stale, ...rest } = data;
-          const m = finish({ ...rest, pageIndex, ...(attachment ? { attachment } : {}) }, a, r, null, true);
+          const { pdfAnnot: _stale, photos: rawPhotos, ...rest } = data;
+          // Capture photos: only well-formed pictures and marks come back.
+          const photos = sanitizePhotos(rawPhotos);
+          const m = finish({ ...rest, pageIndex, ...(attachment ? { attachment } : {}), ...(photos ? { photos } : {}) }, a, r, null, true);
           // Earlier versions gave every item of an edited count the count's data, each with its own
           // point only: they are one count.
           const perItem = m.type === 'count' && m.points.length === 1;
@@ -661,6 +673,8 @@ export function importAnnotations(
     }
   }
   // A markup whose text was changed elsewhere is saved afresh, so its appearance and our copy agree again.
+  // Colour text from the file goes into CSS and canvas styles: plain colours only.
+  for (const m of markups) m.style = withSafeColours(m.style);
   for (const m of markups) if (m.pdfAnnot) m.pdfAnnot.digest = redraw.has(m) ? '' : markupDigest(m);
   return {
     markups,

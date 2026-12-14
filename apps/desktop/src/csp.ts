@@ -21,6 +21,12 @@ const MICROSOFT_CONNECT = [
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
+/**
+ * Whether a host name can go into a policy as itself, as in the web app's csp.ts. URL parsing lets
+ * `*`, `;` and quotes through in a host, which would widen the policy (`https://*`) or add a directive.
+ */
+const PLAIN_HOST = /^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*|\[[0-9a-f:.]+\])$/;
+
 export function serverConnectSources(servers?: readonly string[]): string[] {
   if (!servers || servers.length === 0) return [];
   const out: string[] = [];
@@ -35,7 +41,7 @@ export function serverConnectSources(servers?: readonly string[]): string[] {
     } catch {
       continue;
     }
-    if (parsed.username !== '' || parsed.password !== '') continue;
+    if (parsed.username !== '' || parsed.password !== '' || !PLAIN_HOST.test(parsed.hostname)) continue;
     if (parsed.protocol === 'https:') {
       // Allowed for any host.
     } else if (parsed.protocol === 'http:' && LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase())) {

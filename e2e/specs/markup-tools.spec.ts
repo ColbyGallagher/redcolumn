@@ -19,7 +19,7 @@ function expectPoints(actual: [number, number][], expected: readonly Pt[]) {
 async function typeAndCommit(app: App, text: string) {
   await expect(app.page.locator('div.text-editor')).toBeVisible();
   await app.page.keyboard.type(text);
-  await app.page.keyboard.press('Control+Enter');
+  await app.page.keyboard.press('ControlOrMeta+Enter');
   await expect(app.page.locator('div.text-editor')).toHaveCount(0);
 }
 
@@ -98,6 +98,8 @@ test.describe('markup tools', () => {
     const type = app.page.getByRole('combobox', { name: 'Arrowheads' });
     const size = app.page.locator('input[aria-label="Arrow size"]');
     await app.tool('length');
+    // On the one-row toolbar the arrow controls are past the bar's end, in More.
+    await app.moreTools();
     await expect(type).toBeVisible();
     await expect(size).toBeVisible();
 
@@ -484,6 +486,7 @@ test.describe('markup tools', () => {
 
     // The pickers offer it, and open the manager from their last entry.
     await app.tool('line');
+    await app.moreTools();
     const picker = app.page.getByRole('combobox', { name: 'Line style' }).first();
     await picker.click();
     const list = app.page.getByRole('listbox', { name: 'Line styles' });
@@ -502,6 +505,8 @@ test.describe('markup tools', () => {
     const [m] = await app.raw();
     expect(m).toMatchObject({ style: { lineStyle: { name: 'E2E Gas', spec: [true, [0, 6, -3, ['G', 'Helvetica', 6, false, false, true]]] } } });
     // Escape closes without picking; the last entry opens the manager and leaves the pick as it was.
+    // (Drawing closed the More panel the picker is in.)
+    await app.moreTools();
     await picker.press('ArrowDown');
     await expect(list).toBeVisible();
     await app.page.keyboard.press('Escape');
@@ -519,6 +524,7 @@ test.describe('markup tools', () => {
     await app.tool('select');
     const edge = await app.at([400, A[1]]);
     await app.page.mouse.click(edge.x, edge.y);
+    await app.moreTools();
     // The pattern menu is a list box: a combobox with options.
     await app.page.getByRole('combobox', { name: 'Hatch pattern', exact: true }).first().click();
     await app.page.getByRole('option', { name: 'Horizontal' }).first().click();
@@ -576,6 +582,7 @@ test.describe('markup tools', () => {
     const highlight = app.page.getByRole('checkbox', { name: 'Highlight', exact: true });
 
     await select([line!.id]);
+    await app.moreTools();
     await expect(highlight).not.toBeChecked();
     await highlight.check();
     let ms = await app.raw();
@@ -608,6 +615,7 @@ test.describe('markup tools', () => {
     // Ribbon Blend mode and Highlight with Properties closed.
     await app.tool('select');
     await select([cloud1.id, callout1.id]);
+    await app.moreTools();
     const ribbonBlend = app.page.getByRole('combobox', { name: 'Blend mode', exact: true });
     const ribbonHighlight = app.page.getByRole('checkbox', { name: 'Highlight', exact: true });
     await expect(ribbonBlend).toHaveValue('normal');
@@ -648,6 +656,7 @@ test.describe('markup tools', () => {
 
   test('custom colors: dragging the native picker saves one color, and it survives a reload', async ({ app }) => {
     await app.tool('rect');
+    await app.moreTools();
     const fill = app.page.getByRole('button', { name: 'Fill color' });
     await fill.click();
     const menu = app.page.getByRole('dialog', { name: 'Fill color' });
@@ -666,6 +675,7 @@ test.describe('markup tools', () => {
     await app.page.reload();
     await app.open('plan.pdf');
     await app.tool('rect');
+    await app.moreTools();
     await app.page.getByRole('button', { name: 'Fill color' }).click();
     await expect(app.page.getByRole('dialog', { name: 'Fill color' }).getByRole('button', { name: 'Custom #334455' })).toBeVisible();
   });

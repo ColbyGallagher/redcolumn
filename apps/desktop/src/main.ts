@@ -10,9 +10,11 @@ import { endpointFile } from './assistant/endpoint';
 import { askPage, cancelAssistantCalls, takeAssistantResult } from './assistant/page';
 import { AssistantService } from './assistant/service';
 import { DesktopAuth } from './auth';
+import { installChatIpc } from './chat-providers/ipc';
+import './glean/register'; // Glean in the Chat panel (src/glean/): delete this line and that folder to build without it.
 import { GraphBroker, type GraphRequest } from './graph';
 import { FolderStore } from './folderDrive';
-import { checkFill, checkLive, checkSheets, checkTable, fillWorkbook, loadExcelLinks, readSource, readWorkbookNow, writeWorkbook } from './excel';
+import { checkCells, checkFill, checkLive, checkSheets, checkTable, fillWorkbook, loadExcelLinks, readSource, readWorkbookNow, replaceWorkbook, saveCopy, setCellsNow, writeWorkbook } from './excel';
 import { COMBINABLE_EXTENSIONS, PathAllowlist } from './allowlist';
 import { OutputDirAllowlist, scanStaplerFolder, statStaplerFiles, writeStaplerOutput, type StaplerOutputTarget } from './stapler';
 import { NATIVE_OPEN_SAVE, PRINT_MODE } from './capabilities';
@@ -24,7 +26,9 @@ import { fromApp, persistAllowlist, registerPathIpc, rememberDir, restoreAllowli
 import { SystemFonts, systemFontDirs } from './fonts';
 import { RevuSettings, revuSettingsRoot } from './revuSettings';
 import { revealFileByToken } from './reveal';
-import { pkiRequest } from './pki';
+import { DEFAULT_NETWORK, parsePkiNetwork, pkiRequest, proxyConfig, routedTransport, type PkiNetwork } from './pki';
+import { electronTransport } from './pki-net';
+import { writeAtomic } from './atomic';
 import { TokenClient } from './token-ipc';
 import { addImagePage, beginImagePrint, cancelImagePrint, finishImagePrint, listPrinters, printBytes, printPdfDirect, printerProperties } from './print';
 import { registerAppProtocol } from './protocol';
@@ -32,6 +36,12 @@ import { harden, installMenu, installPermissions } from './security';
 import { DesktopServers } from './servers';
 import { isSmokeRun, lockHeldMessage, smokeUserData } from './smoke';
 import { createUpdater } from './updater';
+import { quickActionsApp, refreshQuickActions } from './finder-actions';
+import { installPdfService } from './pdf-service';
+import { checkHotFolderTiming, HotFolder } from './hot-folder';
+import { convertOfficeBeside, findSoffice, isOfficeFile, officeArguments, type OfficeResult } from './office';
+import { staplerArguments } from './pdf-args';
+import { storeOfRef } from './osStore';
 import { blockedRequests, describePolicy, failedPolicy, loadPolicy, type ManagedPolicy } from './policy';
 import { MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, WindowStateStore, type SavedWindowState } from './window-state';
 
@@ -42,10 +52,45 @@ const focusedLaunches = () => (mainWindow ? windows.get(mainWindow.webContents)?
 /** Files named before any window exists wait here for the first one. */
 const waitingArgv: string[][] = [];
 const noteArgv = (argv: readonly string[]) => {
+  // Word, Excel and PowerPoint files open once LibreOffice has converted them to PDF.
+  if (!staplerArguments(argv)) {
+    const office = officeArguments(argv);
+    if (office.length) void openOfficeFiles(office);
+  }
   const queue = focusedLaunches();
   if (queue) queue.noteArgv(argv);
   else waitingArgv.push([...argv]);
 };
+/**
+ * Converts office files to PDFs beside them and opens those. Without LibreOffice it says where to
+ * get it; a conversion that fails says so, with LibreOffice's message.
+ */
+async function openOfficeFiles(files: readonly string[]) {
+  const soffice = findSoffice();
+  for (const file of files) {
+    const result = await convertOfficeBeside(file, soffice);
+    if (result.ok) noteArgv([result.pdf]);
+    else if (await officeFailed(file, result)) return;
+  }
+}
+
+/** Tells the person why an office file did not open. True when LibreOffice is missing (no use trying the rest). */
+async function officeFailed(file: string, result: Exclude<OfficeResult, { ok: true }>): Promise<boolean> {
+  if (result.reason === 'not-installed') {
+    const choice = await dialog.showMessageBox({
+      type: 'info',
+      message: t('Word, Excel and PowerPoint files open in redcolumn once LibreOffice is installed.'),
+      detail: t('redcolumn uses LibreOffice (free) on this computer to turn them into PDFs. Nothing is uploaded. Install it, then open the file again.'),
+      buttons: [t('Get LibreOffice'), t('OK')],
+      defaultId: 1,
+    });
+    if (choice.response === 0) void shell.openExternal('https://www.libreoffice.org/download/download-libreoffice/');
+    return true;
+  }
+  dialog.showErrorBox(t('This file could not be converted to PDF'), `${path.basename(file)}\n${result.detail ?? ''}`.trim());
+  return false;
+}
+
 /** Contents of documents moved between windows, until the receiving page collects them. */
 const transfers = new Map<string, Uint8Array>();
 /** The app window that last had focus: where dialogs and assistant calls go. */
@@ -213,8 +258,28 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     }
     return broker.request(request as GraphRequest);
   });
-  // Time stamp servers and revocation checks for digital signatures (pki.ts).
-  handle('pki:fetch', (url, body, type) => pkiRequest(url, body, type));
+  // Time stamp servers and revocation checks for digital signatures (pki.ts), through the proxy the
+  // system (or Preferences › Signature) names for each, in a session of their own that keeps nothing.
+  const pkiSession = session.fromPartition('redcolumn-pki');
+  const pkiNetworkFile = path.join(app.getPath('userData'), 'pki-network.json');
+  let pkiNetwork: PkiNetwork = DEFAULT_NETWORK;
+  try {
+    pkiNetwork = parsePkiNetwork(JSON.parse(await fs.readFile(pkiNetworkFile, 'utf8')));
+  } catch {
+    // None saved, or not valid any more: the system's settings.
+  }
+  await pkiSession.setProxy(proxyConfig(pkiNetwork)).catch(() => pkiSession.setProxy({ mode: 'system' }));
+  const pkiTransport = routedTransport({ internal: () => pkiNetwork.internal, resolveProxy: (url) => pkiSession.resolveProxy(url), proxied: electronTransport(pkiSession) });
+  handle('pki:fetch', (url, body, type) => pkiRequest(url, body, type, pkiTransport, pkiNetwork.internal));
+  handle('pki:network', () => pkiNetwork);
+  handle('pki:set-network', async (raw) => {
+    const next = parsePkiNetwork(raw);
+    await pkiSession.setProxy(proxyConfig(next));
+    await pkiSession.closeAllConnections();
+    pkiNetwork = next;
+    await writeAtomic(pkiNetworkFile, JSON.stringify(next));
+    return next;
+  });
   // The root CAs Node ships (Mozilla's list), so a card's chain can be checked up to a known root.
   handle('pki:roots', () => [...tls.rootCertificates]);
   // Installed fonts, for text set in the person's own choice of font: ids only, never paths (fonts.ts).
@@ -225,8 +290,10 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   const revuSettings = new RevuSettings(revuSettingsRoot());
   handle('revu:scan', () => revuSettings.scan());
   handle('revu:read', (id) => revuSettings.read(id));
-  // Smart cards and USB tokens (token.ts), run in the card service (token-host.ts) so a card
-  // waiting for its PIN never freezes the windows. Drivers are only ever picked here, in a native dialog.
+  // Smart cards and USB tokens (token.ts), and the IDs in the macOS Keychain or the Windows
+  // certificate store (osStore.ts), run in the card service (token-host.ts) so a card waiting for
+  // its PIN never freezes the windows. Drivers are only ever picked here, in a native dialog.
+  // keychain-sign (native/keychain-sign.swift) is an extra resource, built by scripts/build-keychain-sign.mjs.
   const tokens = new TokenClient(() => {
     const child = utilityProcess.fork(path.join(__dirname, 'token-host.js'), [], { serviceName: 'redcolumn card service' });
     return {
@@ -235,7 +302,7 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
       onExit: (listener) => void child.once('exit', listener),
       kill: () => void child.kill(),
     };
-  }, { storeFile: path.join(app.getPath('userData'), 'token-drivers.json') });
+  }, { storeFile: path.join(app.getPath('userData'), 'token-drivers.json'), keychainHelper: process.platform === 'darwin' ? path.join(app.isPackaged ? process.resourcesPath : __dirname, 'keychain-sign') : null });
   handle('token:modules', () => tokens.modules());
   handle('token:add-module', async () => {
     const options: Electron.OpenDialogOptions = {
@@ -254,7 +321,24 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     if (typeof id === 'string') return tokens.removeModule(id);
   });
   handle('token:certificates', () => tokens.certificates());
-  handle('token:sign', (ref, hash, data, pin) => tokens.sign(ref, hash, data, pin));
+  handle('token:sign', async (ref, hash, data, pin) => {
+    // Windows lets a program sign with an ID in its certificate store without asking anyone (unlike a
+    // card's PIN or the Keychain's own prompt), so the person says yes here, in a window the page cannot draw.
+    if (storeOfRef(ref) === 'windows') {
+      const options: Electron.MessageBoxOptions = {
+        type: 'question',
+        message: t('Sign with your Digital ID from the Windows certificate store?'),
+        detail: t('Choose Sign only if you have just asked redcolumn to sign a document.'),
+        buttons: [t('Sign'), t('Cancel')],
+        defaultId: 0,
+        cancelId: 1,
+      };
+      const win = mainWindow;
+      const choice = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
+      if (choice.response !== 0) throw new Error('Signing was cancelled.');
+    }
+    return tokens.sign(ref, hash, data, pin);
+  });
   handle('auth:microsoft-account', (clientId) => {
     if (policy.disableMicrosoftSignIn || typeof clientId !== 'string' || !clientId) return null;
     return auth.microsoftAccount(clientId);
@@ -361,9 +445,10 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     return writeStaplerOutput(allowlist, staplerOutputDirs, target, str(fileName), bytes(data));
   });
 
-  // Sync to Excel on this computer: Windows only, since it drives Excel through COM. The page gets IDs, never paths.
+  // Sync to Excel and Quantity Link on this computer. An open workbook is written through Excel (COM on Windows,
+  // AppleScript on a Mac); a closed one as a file, with no Excel needed. The page gets IDs, never paths.
   // Policy can turn it off: the channels are then never registered, and the preload leaves `excel` out.
-  if (process.platform === 'win32' && !policy.disableExcelSync) {
+  if (!policy.disableExcelSync) {
     const excelFile = path.join(app.getPath('userData'), 'excel-links.json');
     const excel = await loadExcelLinks(excelFile);
     handle('excel:pick', async (suggestedName) => {
@@ -394,20 +479,55 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
       return { id, name: path.basename(filePath), bytes: data };
     });
     handle('excel:read-source', (id) => readSource(excel.path(id)));
-    handle('excel:fill', async (sourceId, suggestedName, fill) => {
-      const source = excel.path(sourceId);
-      const request = checkFill(fill);
+    // Quantity Link: the person picks a workbook of their own; the page reads it, and its cells are set
+    // through Excel while it is open, or the page's updated copy replaces the file while it is closed.
+    handle('excel:pick-existing', async () => {
       const win = mainWindow;
-      const name = `${str(suggestedName).replace(/[\\/:*?"<>|]/g, ' ').trim() || 'Comment register'}.xlsx`;
-      const options = { title: t('Save the filled-in register'), defaultPath: path.join(path.dirname(source), name), filters: [{ name: t('Excel Workbook'), extensions: ['xlsx'] }] };
-      const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
-      if (result.canceled || !result.filePath) return null;
-      const filePath = /\.xlsx$/i.test(result.filePath) ? result.filePath : `${result.filePath}.xlsx`;
-      await fillWorkbook(source, filePath, request);
+      const options = { title: t('Choose the workbook to link'), properties: ['openFile' as const], filters: [{ name: t('Excel Workbook'), extensions: ['xlsx'] }] };
+      const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+      const filePath = result.filePaths[0];
+      if (result.canceled || !filePath || !/\.xlsx$/i.test(filePath)) return null;
+      const data = await readSource(filePath);
       const id = excel.add(filePath);
       await fs.writeFile(excelFile, JSON.stringify(excel.saved()));
-      return { id, name: path.basename(filePath) };
+      return { id, name: path.basename(filePath), bytes: data };
     });
+    handle('excel:set-cells', (id, cells) => setCellsNow(excel.path(id), checkCells(cells)));
+    handle('excel:replace', (id, data, base) => {
+      if (typeof base !== 'string' || !/^[0-9a-f]{64}$/.test(base)) throw new Error('That request is not allowed.');
+      return replaceWorkbook(excel.path(id), bytes(data), base);
+    });
+    // Without COM (a Mac, Linux), the page fills a copy of the client's register file in itself, and it is saved here.
+    if (process.platform !== 'win32')
+      handle('excel:save-copy', async (sourceId, suggestedName, data) => {
+        const source = excel.path(sourceId);
+        const filled = bytes(data);
+        const win = mainWindow;
+        const name = `${str(suggestedName).replace(/[\\/:*?"<>|]/g, ' ').trim() || 'Comment register'}.xlsx`;
+        const options = { title: t('Save the filled-in register'), defaultPath: path.join(path.dirname(source), name), filters: [{ name: t('Excel Workbook'), extensions: ['xlsx'] }] };
+        const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+        if (result.canceled || !result.filePath) return null;
+        const filePath = /\.xlsx$/i.test(result.filePath) ? result.filePath : `${result.filePath}.xlsx`;
+        await saveCopy(source, filePath, filled);
+        const id = excel.add(filePath);
+        await fs.writeFile(excelFile, JSON.stringify(excel.saved()));
+        return { id, name: path.basename(filePath) };
+      });
+    if (process.platform === 'win32')
+      handle('excel:fill', async (sourceId, suggestedName, fill) => {
+        const source = excel.path(sourceId);
+        const request = checkFill(fill);
+        const win = mainWindow;
+        const name = `${str(suggestedName).replace(/[\\/:*?"<>|]/g, ' ').trim() || 'Comment register'}.xlsx`;
+        const options = { title: t('Save the filled-in register'), defaultPath: path.join(path.dirname(source), name), filters: [{ name: t('Excel Workbook'), extensions: ['xlsx'] }] };
+        const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+        if (result.canceled || !result.filePath) return null;
+        const filePath = /\.xlsx$/i.test(result.filePath) ? result.filePath : `${result.filePath}.xlsx`;
+        await fillWorkbook(source, filePath, request);
+        const id = excel.add(filePath);
+        await fs.writeFile(excelFile, JSON.stringify(excel.saved()));
+        return { id, name: path.basename(filePath) };
+      });
     handle('excel:open', async (id) => {
       const failed = await shell.openPath(excel.path(id));
       if (failed) throw new Error(failed);
@@ -433,6 +553,21 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   handle('auth:sign-out', (provider) => {
     if (provider === 'microsoft') for (const broker of brokers.values()) broker.reset();
     if (provider === 'microsoft') return auth.signOut(provider);
+  });
+
+  // The Chat panel's services (chat-providers/): keys and tokens stay here, encrypted; the page asks for each call and gets the body streamed back.
+  // The Chat panel hands the AI the assistant's tools, so the policy that turns the assistant off turns the chat off too.
+  installChatIpc({
+    ipcMain,
+    fromAppWindow: (event) => windows.has(event.sender) && fromApp(event),
+    assistantOff: () => policy.disableAssistant,
+    turnedOff: () => managed('The AI assistant'),
+    context: {
+      userData: app.getPath('userData'),
+      encrypt: (text) => (safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(text) : null),
+      decrypt: (data) => safeStorage.decryptString(data),
+      openExternal: (url) => shell.openExternal(url),
+    },
   });
 
   // Review servers (servers.ts): refresh tokens stay encrypted in main process via safeStorage.
@@ -480,10 +615,51 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     quitting = true;
   });
 
+  // Finder Quick Actions (Combine, Convert, Open in redcolumn) for the installed Mac app: written now,
+  // and again in the interface language once the page has sent its translations.
+  const finderApp = smoke || process.env.RECOLUMN_E2E === '1' ? null : quickActionsApp({ platform: process.platform, packaged: app.isPackaged, execPath: process.execPath });
+  const writeQuickActions = () => {
+    if (finderApp) void refreshQuickActions(app.getPath('home'), finderApp, t).catch((err) => console.warn('Finder Quick Actions:', err));
+  };
+  writeQuickActions();
+  // Print to redcolumn (the print dialog's PDF menu) for the installed Mac app, beside the Quick Actions.
+  const printedDir = path.join(app.getPath('documents'), 'redcolumn', 'Printed');
+  const writePdfService = () => {
+    if (finderApp) void installPdfService(path.join(app.getPath('home'), 'Library', 'PDF Services'), finderApp, printedDir, t).catch((err) => console.warn('PDF Services:', err));
+  };
+  writePdfService();
+  // The hot folder (Documents/redcolumn/Hot Folder): watched when the person has made it. Files saved
+  // there (by Microsoft Print to PDF, a plotter driver or a scanner) open here.
+  const hotDir = path.join(app.getPath('documents'), 'redcolumn', 'Hot Folder');
+  let hot: HotFolder | null = null;
+  if (!smoke && process.env.RECOLUMN_E2E !== '1' && (await fs.stat(hotDir).then((s) => s.isDirectory()).catch(() => false))) {
+    const soffice = findSoffice();
+    hot = new HotFolder({
+      dir: hotDir,
+      open: (file) => noteArgv([file]),
+      convert: async (file) => {
+        const result = await convertOfficeBeside(file, soffice);
+        if (result.ok) return result.pdf;
+        void officeFailed(file, result);
+        return null;
+      },
+    });
+    hot.start();
+    app.on('will-quit', () => hot?.stop());
+  }
+  // The hot folder's settle time and poll interval (Preferences › Import/Export › Hot Folder), kept within bounds.
+  ipcMain.on('hotFolder:timing', (event, value) => {
+    if (!windows.get(event.sender) || !fromApp(event)) return;
+    const timing = checkHotFolderTiming(value);
+    if (timing) hot?.configure(timing);
+  });
   // The page's translations of the text the main process shows (dialog titles and the like).
   ipcMain.on('ui:strings', (event, strings) => {
     if (!windows.get(event.sender) || !fromApp(event)) return;
-    setStrings(strings);
+    if (setStrings(strings)) {
+      writeQuickActions();
+      writePdfService();
+    }
   });
   // Unsaved changes: the page says whether it has any; closing the window then asks the page first.
   ipcMain.on('window:unsaved', (event, on) => {
@@ -534,7 +710,10 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   app.on('web-contents-created', (_event, contents) => harden(contents));
   createWindow();
   // open-file from here on (Finder Open With on a running app): to the front window, or a new one if all were closed.
-  openFiles.start((filePath) => openIntoWindow(focusedLaunches, () => createWindow(), () => quitting, filePath));
+  openFiles.start((filePath) => {
+    if (isOfficeFile(filePath)) void openOfficeFiles([filePath]);
+    else openIntoWindow(focusedLaunches, () => createWindow(), () => quitting, filePath);
+  });
   noteArgv(process.argv);
   for (const argv of waitingArgv.splice(0)) focusedLaunches()?.noteArgv(argv);
   // A moment after launch, so the check never competes with the page loading.

@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { saveError, writeAtomic } from './atomic.ts';
+import { makeTempDir } from './safe.ts';
 
 test('an atomic write replaces the file and leaves no temp file', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'redcolumn-atomic-'));
+  const dir = makeTempDir('redcolumn-atomic-');
   const file = path.join(dir, 'A-101.pdf');
   await fs.writeFile(file, 'old');
   await writeAtomic(file, new TextEncoder().encode('new'));
@@ -16,7 +16,7 @@ test('an atomic write replaces the file and leaves no temp file', async () => {
 });
 
 test('a failed write leaves the original alone', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'redcolumn-atomic-'));
+  const dir = makeTempDir('redcolumn-atomic-');
   const file = path.join(dir, 'missing-folder', 'A-101.pdf');
   await assert.rejects(writeAtomic(file, 'x'));
   assert.deepEqual(await fs.readdir(dir), []);

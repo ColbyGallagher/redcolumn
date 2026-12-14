@@ -26,6 +26,7 @@ Settings marked with a small circle (○) are saved, imported and exported with 
 - **File Access** — how many documents {{File > Open Recent}} lists, and how far back.
 - **Markups List** — **Zoom Fit Markups when selected** (off, clicking a markup in the list only goes to its page), **Wrap Comment Text** (the list's own wrap setting), **Exclude Filtered Markups on Export** (CSV and Markup Summary exports leave out what the list's filters hide; off, they export every markup), what the page does with **Filtered Markups** (show, dim or hide them), and how faint dimmed ones are.
 - **Layers** — **Hide Child Layers when Hiding Parent Layers**, **Show Layers On Page Only** (the Layers panel lists only the layers the current page uses), and the **Dial**: **Isolate** shows one layer at a time, **Fade** draws the other markup layers faintly instead (a PDF's own layers can only be hidden).
+- **Chat** — limits for the [chat](#glean-chat) (**Tool Rounds per Message**, **Re-asks after a Bad Reply**, **Tool Calls per Reply**, **Longest Tool Result**, **Pictures per Message**, **Largest Picture**, **Most Agents Listed**) and when [checkpoints](#checkpoints) are taken and how many are kept. Rest the pointer on a setting to see what it does.
 - **Display** — **Page Colours** (**As printed**, **Dark Mode** or **Dimmer**; see [Dark pages](#display)), **Disable Line Weights**, **Keep View Between Pages**, **Show Rulers**, **Show Spaces** and **Show Hyperlink Areas** (outlines [sheet links](#links)).
 
 ![Preferences: Interface › Markups List](img/prefs-interface-markups-list.png)
@@ -40,6 +41,7 @@ Settings marked with a small circle (○) are saved, imported and exported with 
 - **Signature** — **Password Time-out** (minutes a Digital ID stays unlocked after you type its password; 0 asks every time), **Back Up…** and **Restore…** for your Digital IDs and the certificates you trust, the digest **Algorithm** new signatures use, their **Format** (**PAdES**, the European standard that Acrobat and eIDAS validators check, or the older **PKCS #7** for old readers), and **Restrict changes that invalidate digital signatures** (changes that would rewrite a signed document are refused).
 - **Eraser** — its size, and **Erase Whole Markups**. See [Eraser](#tool-eraser).
 - **Tool Library** — how clicking a saved tool works. See [Use the Tool Library](#tool-library).
+- **Smart Fill** — how [Smart Fill](#smart-fill) reads scanned pages: **Speck Size**, **Scan Resolution**, **Largest Scan**, **Ink Contrast** and **Ink Darkness**.
 
 ## Sets
 
@@ -56,6 +58,10 @@ How drawing [Sets](#sets) list their sheets.
 
 **Images** — the camera's **Photo Resolution** and **Camera Portrait Orientation** for {{File > Create > From Camera…}} (and **Scanned Colour Images as JPEG**, else they are kept losslessly), the **Video Resolution** of video notes ({{Tools > Video…}}), **Import Image Resolution** for pictures placed on a page, what **Image Drag/Drop Behaviour** does with pictures dropped on a page (attach the photo, place an image markup, or add a page), the colourspace and resolution of pictures made into PDFs, and for {{File > Export > Page Images…}} the starting colourspace and resolution, **TIFF Compression** (CCITT Group 4 is black and white), **Create Multi-Page TIFFs** and the **Page Number** pattern image files are named with (e.g. `Page 001`).
 
+**Reports** — the size of the drawing snapshot on each [punch report](#punch) card: **Snapshot Zoom** (times the item's size) and **Smallest Snapshot**.
+
+**Hot Folder** — **Settle Time** (a file in the [hot folder](#print-to-redcolumn) opens once unchanged this long) and **Also Look Every** (for a hot folder on a network drive that does not report changes; 0 looks only when the folder changes).
+
 ## Advanced
 
 ![Preferences: Advanced › Offline](img/prefs-advanced-offline.png)
@@ -65,6 +71,8 @@ How drawing [Sets](#sets) list their sheets.
 - Whether the app is saved for offline use on this device.
 - **Storage** — how much space your documents use, and **Keep on This Device**, which asks the browser not to clear your documents when space runs low (the desktop app is already kept).
 - **OCR languages** — download them now so [OCR](#ocr) works offline.
+
+**Connections** — **Relay Check Interval** (how often a [Live Session](#sessions-host) on a relay looks for changes while its connection to the relay is down; while it is up, changes arrive as they happen) and **Dropbox Sign-In Wait** (how long the Dropbox sign-in window is waited for).
 
 ## MCP
 

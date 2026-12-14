@@ -14,16 +14,19 @@ import {
   PDFArray,
   PDFNumber,
   StandardFonts,
-  decodePDFRawStream,
   PDFRawStream,
   rgb,
   type PDFField,
   type PDFForm,
   type PDFPage,
 } from 'pdf-lib';
+import { decodePdfStream } from '@nb/markup/inflate';
 import { applyMatrix, pageMatrix } from '@nb/markup/export';
 import { openForEdit } from './incremental';
-import { calculationScript, displayValue, formatScripts, parseCalculation, parseFormat, recalculate, type Calculation, type FieldFormat } from './formScripts';
+import { calculationScript, formatScripts, parseCalculation, parseFormat, type Calculation, type FieldFormat } from './formScripts';
+import { FormRuntime, type FieldScripts, type ScriptNote } from './formRuntime';
+import { scriptRegExp } from './formSandbox';
+import { detachXfa, finishXfa, xfaOf, type XfaInfo } from './xfa';
 
 /**
  * PDF forms (AcroForm): reading the fields and their widgets, filling them in, creating and
@@ -75,6 +78,8 @@ export interface FormField {
   validation: FieldValidation | null;
   /** Buttons: what clicking does (the widget's /A action). */
   action: ButtonAction | null;
+  /** The field's scripts (/AA C, F, K and V), run by FormRuntime. */
+  scripts: FieldScripts;
 }
 
 /** A button's action: open a web address, go to a page, reset the form, print, or submit the form's data. */
@@ -193,7 +198,7 @@ export function validateValue(f: Pick<FormField, 'validation'>, value: string): 
     return null;
   }
   try {
-    return new RegExp(v.pattern).test(value) ? null : v.message || 'That value is not accepted.';
+    return scriptRegExp(v.pattern, '').test(value) ? null : v.message || 'That value is not accepted.';
   } catch {
     return null;
   }
@@ -203,6 +208,10 @@ export interface FormModel {
   fields: FormField[];
   /** Calculation order (/CO). */
   calcOrder: string[];
+  /** What in the fields' scripts is not run (calls outside the form API we support, scripts that do not parse). */
+  scriptNotes?: ScriptNote[];
+  /** An XFA form (Adobe's XML forms), and whether it is static (with standard fields) or dynamic. */
+  xfa?: XfaInfo | null;
 }
 
 const TYPE_OF = (f: PDFField): FieldType =>
@@ -212,8 +221,8 @@ function textOf(obj: unknown): string {
   return obj instanceof PDFString || obj instanceof PDFHexString ? obj.decodeText() : '';
 }
 
-/** A field's action script (/AA /C calculate, /F format, /V validate), in a string or a stream. */
-function actionScript(field: PDFField, key: 'C' | 'F' | 'V'): string {
+/** A field's action script (/AA /C calculate, /F format, /K keystroke, /V validate), in a string or a stream. */
+function actionScript(field: PDFField, key: 'C' | 'F' | 'K' | 'V'): string {
   const aa = field.acroField.dict.lookupMaybe(PDFName.of('AA'), PDFDict);
   const action = aa?.lookupMaybe(PDFName.of(key), PDFDict);
   const js = action?.lookup(PDFName.of('JS'));
@@ -221,7 +230,7 @@ function actionScript(field: PDFField, key: 'C' | 'F' | 'V'): string {
   if (js instanceof PDFString || js instanceof PDFHexString) return js.decodeText();
   // A stream: decoded text.
   try {
-    if (js instanceof PDFRawStream) return new TextDecoder().decode(decodePDFRawStream(js).decode());
+    if (js instanceof PDFRawStream) return new TextDecoder().decode(decodePdfStream(js));
   } catch {
     // Unreadable script.
   }
@@ -265,6 +274,23 @@ function valueOf(f: PDFField): string {
   return '';
 }
 
+/**
+ * Opens a document to change its form. pdf-lib drops a form's XFA as soon as the form is touched;
+ * it is set aside first and, when saved, put back for a dynamic form (which is nothing without
+ * it) or left out of a static one (so Acrobat shows the values written into the standard fields).
+ */
+async function openForm(bytes: ArrayBuffer | Uint8Array) {
+  const { doc, save } = await openForEdit(bytes, { ignoreEncryption: true });
+  detachXfa(doc);
+  return {
+    doc,
+    save: () => {
+      finishXfa(doc);
+      return save();
+    },
+  };
+}
+
 export async function readForm(bytes: ArrayBuffer | Uint8Array): Promise<FormModel> {
   return modelOf(await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false }));
 }
@@ -272,13 +298,20 @@ export async function readForm(bytes: ArrayBuffer | Uint8Array): Promise<FormMod
 /** The form of a loaded document, as it is now (edits included). */
 function modelOf(doc: PDFDocument): FormModel {
   const acro = doc.catalog.lookupMaybe(PDFName.of('AcroForm'), PDFDict);
-  if (!acro) return { fields: [], calcOrder: [] };
+  detachXfa(doc);
+  const xfa = xfaOf(doc);
+  if (!acro) return { fields: [], calcOrder: [], scriptNotes: [], xfa };
   const form = doc.getForm();
   const pages = doc.getPages();
   const where = widgetPages(doc);
   const fields: FormField[] = [];
   for (const f of form.getFields()) {
     const type = TYPE_OF(f);
+    const scripts: FieldScripts = {};
+    for (const [key, event] of [['C', 'calculate'], ['F', 'format'], ['K', 'keystroke'], ['V', 'validate']] as const) {
+      const js = actionScript(f, key);
+      if (js.trim()) scripts[event] = js;
+    }
     const widgets: FieldWidget[] = [];
     // Radio buttons with /Opt name their states 0, 1…; the options list holds what each stands for.
     const radioOptions = f instanceof PDFRadioGroup && f.acroField.dict.has(PDFName.of('Opt')) ? f.getOptions() : null;
@@ -299,8 +332,8 @@ function modelOf(doc: PDFDocument): FormModel {
       required: f.isRequired(),
       multiline: f instanceof PDFTextField ? f.isMultiline() : false,
       maxLength: f instanceof PDFTextField ? (f.getMaxLength() ?? null) : null,
-      calculation: parseCalculation(actionScript(f, 'C')),
-      format: parseFormat(actionScript(f, 'F')),
+      calculation: parseCalculation(scripts.calculate ?? ''),
+      format: parseFormat(scripts.format ?? ''),
       widgets,
       defaultValue: (() => {
         const dv = f.acroField.dict.lookup(PDFName.of('DV'));
@@ -316,8 +349,9 @@ function modelOf(doc: PDFDocument): FormModel {
         const visibility: FieldVisibility = flags & 2 ? 'hidden' : flags & 32 ? 'printOnly' : flags & 4 ? 'visible' : 'noPrint';
         return { borderColor: bc?.length === 3 ? hexOf(bc) : null, backgroundColor: bg?.length === 3 ? hexOf(bg) : null, visibility };
       })(),
-      validation: parseValidation(actionScript(f, 'V')),
+      validation: parseValidation(scripts.validate ?? ''),
       action: type === 'button' ? (readAction(doc, f.acroField.getWidgets()[0]?.dict) ?? readAction(doc, f.acroField.dict)) : null,
+      scripts,
     });
   }
   const co = acro.lookupMaybe(PDFName.of('CO'), PDFArray);
@@ -326,34 +360,40 @@ function modelOf(doc: PDFDocument): FormModel {
     const hit = form.getFields().find((f) => f.acroField.dict === d);
     return hit ? [hit.getName()] : [];
   });
-  return { fields, calcOrder };
+  const scripted = fields.some((f) => Object.keys(f.scripts).length);
+  return { fields, calcOrder, scriptNotes: scripted ? new FormRuntime(fields, calcOrder).check() : [], xfa };
 }
 
 /**
- * Sets values (by field name), recalculates calculated fields, and regenerates appearances.
- * Returns the form as filled in, so it need not be read from the new file again. With `validate`,
- * values a field does not accept are refused (as other PDF readers do).
+ * Sets values (by field name), runs the calculate scripts, and regenerates appearances (formatted
+ * by the format scripts). Returns the form as filled in, so it need not be read from the new file
+ * again. With `validate`, each value goes through its field's keystroke and validate scripts as
+ * if typed, and one a field does not accept is refused (as other PDF readers do). `alerts` are
+ * the messages scripts showed with app.alert; `notes` what in them was not run.
  */
-export async function fillForm(bytes: ArrayBuffer | Uint8Array, values: Readonly<Record<string, string>>, { validate = false } = {}): Promise<{ bytes: Uint8Array; changed: string[]; model: FormModel }> {
-  const { doc, save } = await openForEdit(bytes, { ignoreEncryption: true });
+export async function fillForm(
+  bytes: ArrayBuffer | Uint8Array,
+  values: Readonly<Record<string, string>>,
+  { validate = false } = {},
+): Promise<{ bytes: Uint8Array; changed: string[]; model: FormModel; alerts: string[]; notes: ScriptNote[] }> {
+  const { doc, save } = await openForm(bytes);
   const form = doc.getForm();
   const model = modelOf(doc);
-  if (validate) {
-    for (const [name, value] of Object.entries(values)) {
-      const f = model.fields.find((x) => x.name === name);
-      const problem = f ? validateValue(f, value) : null;
-      if (problem) throw new Error(`${name}: ${problem}`);
-    }
+  const runtime = new FormRuntime(model.fields, model.calcOrder);
+  for (const [name, value] of Object.entries(values)) {
+    if (validate) {
+      const r = runtime.commit(name, value);
+      if (!r.ok) throw new Error(`${name}: ${r.message}`);
+      runtime.set(name, r.value);
+    } else runtime.set(name, value);
   }
-  const all = new Map(model.fields.map((f) => [f.name, f.value]));
-  for (const [k, v] of Object.entries(values)) all.set(k, v);
-  const calcs = new Map(model.fields.filter((f) => f.calculation).map((f) => [f.name, f.calculation!]));
-  const calculated = recalculate(model.calcOrder, calcs, all);
+  const calculated = runtime.recalculate();
   const changed = new Set([...Object.keys(values), ...calculated.keys()]);
-  const formats = new Map(model.fields.map((f) => [f.name, f.format]));
-  for (const name of changed) setValue(form, name, all.get(name) ?? '');
-  await writeAppearances(doc, form, [...changed], formats);
-  return { bytes: await save(), changed: [...changed], model: modelOf(doc) };
+  for (const name of changed) setValue(form, name, runtime.values.get(name) ?? '');
+  await writeAppearances(doc, form, [...changed], runtime);
+  // Read before saving, which puts a dynamic form's XFA back (pdf-lib would drop it again).
+  const filled = modelOf(doc);
+  return { bytes: await save(), changed: [...changed], model: filled, alerts: [...new Set(runtime.alerts)], notes: runtime.notes };
 }
 
 function setValue(form: PDFForm, name: string, value: string) {
@@ -379,21 +419,30 @@ function setValue(form: PDFForm, name: string, value: string) {
   }
 }
 
-/** Appearances for changed fields; formatted fields show their formatted value while keeping the raw one. */
-async function writeAppearances(doc: PDFDocument, form: PDFForm, names: string[], formats: ReadonlyMap<string, FieldFormat | null>) {
+/**
+ * Appearances for changed fields. A field with a format script shows what the script makes of its
+ * value (in red if it asks), while the value itself is kept as typed.
+ */
+async function writeAppearances(doc: PDFDocument, form: PDFForm, names: string[], runtime: FormRuntime) {
   const font = await doc.embedFont(StandardFonts.Helvetica);
   for (const name of names) {
     const f = form.getFieldMaybe(name);
     if (!f) continue;
     try {
-      const format = formats.get(name);
-      if (f instanceof PDFTextField && format) {
+      if (f instanceof PDFTextField) {
         const raw = f.getText() ?? '';
-        const shown = displayValue(raw, format);
-        if (shown !== raw) {
-          f.setText(shown);
+        const shown = runtime.format(name);
+        if (shown.text !== raw || shown.color) {
+          const da = f.acroField.dict.lookup(PDFName.of('DA'));
+          f.setText(shown.text);
+          if (shown.color) f.acroField.dict.set(PDFName.of('DA'), PDFString.of(withDa(textOf(da) || textOf(form.acroForm.dict.lookup(PDFName.of('DA'))), undefined, shown.color)));
           f.updateAppearances(font);
+          // The appearance has the formatted text (and colour); the field keeps its own value and look.
           f.acroField.setValue(PDFHexString.fromText(raw));
+          if (shown.color) {
+            if (da) f.acroField.dict.set(PDFName.of('DA'), da);
+            else f.acroField.dict.delete(PDFName.of('DA'));
+          }
           continue;
         }
       }
@@ -409,7 +458,7 @@ async function writeAppearances(doc: PDFDocument, form: PDFForm, names: string[]
 
 /** Clears every field (Reset Form) to its default value (/DV) or empty. */
 export async function resetForm(bytes: ArrayBuffer | Uint8Array): Promise<Uint8Array> {
-  const { doc, save } = await openForEdit(bytes, { ignoreEncryption: true });
+  const { doc, save } = await openForm(bytes);
   const form = doc.getForm();
   const model = await readForm(bytes);
   const values: Record<string, string> = {};
@@ -419,7 +468,9 @@ export async function resetForm(bytes: ArrayBuffer | Uint8Array): Promise<Uint8A
     values[f.getName()] = dv instanceof PDFName ? dv.decodeText() : textOf(dv);
   }
   for (const [name, v] of Object.entries(values)) setValue(form, name, v);
-  await writeAppearances(doc, form, Object.keys(values), new Map(model.fields.map((f) => [f.name, f.format])));
+  const runtime = new FormRuntime(model.fields, model.calcOrder);
+  for (const [name, v] of Object.entries(values)) runtime.set(name, v);
+  await writeAppearances(doc, form, Object.keys(values), runtime);
   return save();
 }
 
@@ -451,7 +502,7 @@ function userBox(page: PDFPage, r: Rect) {
 
 /** Creates fields with a widget each (a radio field adds a button to an existing group of the same name). */
 export async function createFields(bytes: ArrayBuffer | Uint8Array, specs: readonly NewField[]): Promise<Uint8Array> {
-  const { doc, save } = await openForEdit(bytes, { ignoreEncryption: true });
+  const { doc, save } = await openForm(bytes);
   const form = doc.getForm();
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const pages = doc.getPages();
@@ -534,7 +585,7 @@ export interface FieldChanges {
 
 /** Changes a field's properties (and recalculates if its calculation changed). */
 export async function updateField(bytes: ArrayBuffer | Uint8Array, name: string, c: FieldChanges): Promise<Uint8Array> {
-  const { doc, save } = await openForEdit(bytes, { ignoreEncryption: true });
+  const { doc, save } = await openForm(bytes);
   const form = doc.getForm();
   const f = form.getField(name);
   const dict = f.acroField.dict;
@@ -646,7 +697,7 @@ async function refreshField(bytes: Uint8Array, name: string): Promise<Uint8Array
 
 /** Deletes fields and their widgets. */
 export async function removeFields(bytes: ArrayBuffer | Uint8Array, names: readonly string[]): Promise<Uint8Array> {
-  const { doc, save } = await openForEdit(bytes, { ignoreEncryption: true });
+  const { doc, save } = await openForm(bytes);
   const form = doc.getForm();
   for (const n of names) {
     const f = form.getFieldMaybe(n);
@@ -668,7 +719,7 @@ export async function removeFields(bytes: ArrayBuffer | Uint8Array, names: reado
  * places after them), and pages tab in that order (/Tabs /S for structure… here the array order).
  */
 export async function setTabOrder(bytes: ArrayBuffer | Uint8Array, names: readonly string[]): Promise<Uint8Array> {
-  const { doc, save } = await openForEdit(bytes, { ignoreEncryption: true });
+  const { doc, save } = await openForm(bytes);
   const form = doc.getForm();
   const rank = new Map<PDFRef, number>();
   names.forEach((n, i) => {

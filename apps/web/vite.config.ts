@@ -6,7 +6,7 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA, type ManifestOptions } from 'vite-plugin-pwa';
 import { buildManifest } from './src/offline/manifest.ts';
-import { appCsp, redirectCsp } from './src/security/csp.ts';
+import { appCsp, CHAT_DEFAULT_HOSTS, redirectCsp } from './src/security/csp.ts';
 import { compileCatalog, parsePo } from '../../packages/i18n/src/po.ts';
 
 const require = createRequire(import.meta.url);
@@ -126,15 +126,21 @@ function poCatalogs(): Plugin {
  * build: the dev server needs inline scripts for hot reload. See src/security/csp.ts.
  */
 function securityMeta(): Plugin {
-  let options = { microsoft: false };
+  let options: { microsoft: boolean; dropbox: boolean; timestampServers: string[]; relays: string[]; chatHosts: string[] } = { microsoft: false, dropbox: false, timestampServers: [], relays: [], chatHosts: [] };
   return {
     name: 'security-meta',
     apply: 'build',
     configResolved(config) {
-      options = { microsoft: !!config.env.VITE_MICROSOFT_CLIENT_ID };
+      // VITE_TSA_URLS: time stamp servers (https, allowing browsers) the browser build may use (src/documents/browserTsa.ts).
+      // VITE_DROPBOX_APP_KEY: Projects in Dropbox (src/studio/drive/dropbox.ts).
+      // VITE_RELAY_URLS: relays for Live Sessions on another origin (src/studio/drive/relay.ts); a relay serving the app is 'self'.
+      // VITE_CHAT_HOSTS: more chat servers the Chat panel may call from the page (an OpenAI-compatible server); "none" allows none, not even the defaults.
+      const list = (v: unknown) => String(v ?? '').split(/[\s,]+/).filter(Boolean);
+      const chatHosts = config.env.VITE_CHAT_HOSTS === 'none' ? [] : [...CHAT_DEFAULT_HOSTS, ...list(config.env.VITE_CHAT_HOSTS)];
+      options = { microsoft: !!config.env.VITE_MICROSOFT_CLIENT_ID, dropbox: !!config.env.VITE_DROPBOX_APP_KEY, timestampServers: list(config.env.VITE_TSA_URLS), relays: list(config.env.VITE_RELAY_URLS), chatHosts };
     },
     transformIndexHtml(html, ctx) {
-      const csp = /msal-redirect\.html$/.test(ctx.filename) ? redirectCsp() : appCsp(options);
+      const csp = /(msal|dropbox)-redirect\.html$/.test(ctx.filename) ? redirectCsp() : appCsp(options);
       const tags = `<meta http-equiv="Content-Security-Policy" content="${csp}" />\n    <meta name="referrer" content="no-referrer" />\n    `;
       return html.replace(/(<meta charset="[^"]*" \/>\s*)/i, `$1${tags}`);
     },
@@ -201,7 +207,7 @@ export default defineConfig({
         // msal-redirect.html receives Microsoft sign-in results in its query string, which the
         // precache would not match; let it load from the network rather than fall back to the app.
         // The help, the landing page (/home), and server API/config endpoints are not client pages.
-        navigateFallbackDenylist: [/msal-redirect\.html/, /share-target/, /\/help\//, /\/home(\/|$)/, /\/downloads(\/|$)/, /^\/(api|auth|ws)(\/|$)/, /^\/(config\.json|healthz|readyz)$/],
+        navigateFallbackDenylist: [/msal-redirect\.html/, /dropbox-redirect\.html/, /share-target/, /\/help\//, /\/home(\/|$)/, /\/downloads(\/|$)/, /^\/(api|auth|ws)(\/|$)/, /^\/(config\.json|healthz|readyz)$/],
         runtimeCaching: [
           {
             // The cache name is shared with src/offline/ocrCache.ts, which fills it ahead of time.
@@ -246,6 +252,8 @@ export default defineConfig({
         main: fileURLToPath(new URL('index.html', import.meta.url)),
         // The page Microsoft sign-in popups return to (see src/studio/drive/onedrive.ts).
         'msal-redirect': fileURLToPath(new URL('msal-redirect.html', import.meta.url)),
+        // The page Dropbox sign-in windows return to (see src/studio/drive/dropbox.ts).
+        'dropbox-redirect': fileURLToPath(new URL('dropbox-redirect.html', import.meta.url)),
       },
       output: { chunkFileNames },
     },

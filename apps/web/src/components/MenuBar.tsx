@@ -24,39 +24,9 @@ const markupGroups = (): { label: string; tools: Tool[] }[] => [
   { label: msg('Other'), tools: ['image', 'legend', 'table', 'space'] },
 ];
 
-export type LeftTab =
-  | 'files'
-  | 'pages'
-  | 'bookmarks'
-  | 'toolchest'
-  | 'properties'
-  | 'modify'
-  | 'layers'
-  | 'measurements'
-  | 'spaces'
-  | 'signatures'
-  | 'flags'
-  | 'stitching'
-  | 'geospatial'
-  | 'ai'
-  | 'search'
-  | 'forms'
-  | 'sets'
-  | 'sessions'
-  | 'projects'
-  | 'markups'
-  | 'model3d'
-  | 'model3dViews'
-  | 'model3dSets'
-  | 'model3dIssues'
-  | 'model3dSheets'
-  | 'model3dReview'
-  | 'model3dProps'
-  | 'model3dDisplay';
-export type BottomTab = 'markups' | 'links';
-
-/** Every panel, in the order Profiles lists them. */
-export const LEFT_TABS: readonly LeftTab[] = ['files', 'pages', 'bookmarks', 'toolchest', 'properties', 'modify', 'layers', 'measurements', 'spaces', 'signatures', 'flags', 'stitching', 'geospatial', 'ai', 'search', 'forms', 'sets', 'sessions', 'projects', 'markups', 'model3d', 'model3dViews', 'model3dSets', 'model3dIssues', 'model3dSheets', 'model3dReview', 'model3dProps', 'model3dDisplay'];
+import type { BottomTab, LeftTab } from '../workspace/panels';
+export type { BottomTab, LeftTab } from '../workspace/panels';
+export { LEFT_TABS } from '../workspace/panels';
 
 /** Each panel's name as shown. */
 export const leftTitles = (): Record<LeftTab, string> => ({
@@ -74,6 +44,7 @@ export const leftTitles = (): Record<LeftTab, string> => ({
   stitching: msg('Stitching'),
   geospatial: msg('Geospatial'),
   ai: msg('Compare'),
+  chat: msg('Chat'),
   search: msg('Search'),
   forms: msg('Forms'),
   sets: msg('Sets'),
@@ -96,6 +67,8 @@ export interface RecentFile {
 }
 
 export interface MenuBarProps {
+  /** The Quick Access Toolbar, shown beside the menus (null: hidden). */
+  quickAccess?: ReactNode;
   /** Every command by id (see commands/appCommands.ts): labels, shortcuts, state and actions. */
   commands: ReadonlyMap<string, Command>;
   author: string;
@@ -228,7 +201,17 @@ function Submenu({ label, children }: { label: string; children: ReactNode }) {
   }, [pos]);
   return (
     <div className="menu-sub" ref={row} onMouseEnter={openFly} onMouseLeave={closeFly} onFocus={openFly} onBlur={closeFly}>
-      <div className={`menu-item has-sub${pos ? ' open' : ''}`} tabIndex={-1}>
+      {/* A tap opens it too: a finger gives no hover, and Safari does not focus the row on a tap. */}
+      <div
+        className={`menu-item has-sub${pos ? ' open' : ''}`}
+        tabIndex={-1}
+        onClick={() => {
+          if (pos) return;
+          clearTimeout(closeTimer.current);
+          clearTimeout(openTimer.current);
+          show();
+        }}
+      >
         <span className="check" />
         <span className="label">{label}</span>
         <span className="sc">▸</span>
@@ -272,7 +255,7 @@ export function updateButton(update: UpdateState | null | undefined): { label: s
  * and the toolbar (ribbon tabs or simplified row) shares the row. With Preferences › Interface ›
  * Display › Show Menu Bar on, the menus sit directly across the top bar and the toolbar sits below.
  */
-export function MenuBar({ commands, author, onAuthorChange, recents, profiles, activeProfileId, hiddenPanels, panels, stamps, update, on }: MenuBarProps) {
+export function MenuBar({ quickAccess, commands, author, onAuthorChange, recents, profiles, activeProfileId, hiddenPanels, panels, stamps, update, on }: MenuBarProps) {
   const [open, setOpen] = useState<'brand' | MenuId | null>(null);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const brand = useRef<HTMLDivElement>(null);
@@ -507,6 +490,8 @@ export function MenuBar({ commands, author, onAuthorChange, recents, profiles, a
             <Sep />
             <Cmd id="view.split" />
             <Cmd id="view.splitHorizontal" />
+            <Cmd id="view.splitSame" />
+            <Cmd id="view.newWindow" />
             <Cmd id="view.switchPanes" label={msgc('verb: swap the two panes', 'Switch')} />
             <Cmd id="view.balance" label={msgc('verb: make the two panes equal', 'Balance')} />
             <Cmd id="view.unsplit" />
@@ -580,6 +565,7 @@ export function MenuBar({ commands, author, onAuthorChange, recents, profiles, a
             <Cmd id="document.closeOut" />
             <Cmd id="document.stitching" />
             <Cmd id="document.geospatial" />
+            <Cmd id="document.open3d" />
             <Cmd id="document.stitchToPage" />
             <Cmd id="document.applyStitching" />
             <Cmd id="document.convertDrawingAgain" />
@@ -622,6 +608,10 @@ export function MenuBar({ commands, author, onAuthorChange, recents, profiles, a
             <Sep />
             <Cmd id="batch.summary" />
             <Cmd id="batch.print" />
+            <Cmd id="batch.download" />
+            <Sep />
+            <Cmd id="batch.script" />
+            <Cmd id="batch.sequences" />
           </>
         );
       case 'tools':
@@ -662,9 +652,12 @@ export function MenuBar({ commands, author, onAuthorChange, recents, profiles, a
               <Cmd id="takeoff.manual" />
               <Cmd id="takeoff.reports" />
               <Cmd id="takeoff.syncExcel" />
+              <Cmd id="takeoff.quantityLink" />
+              <Cmd id="takeoff.updateQuantityLinks" />
               <Cmd id="takeoff.definePortal" />
               <Cmd id="takeoff.portals" />
               <Cmd id="takeoff.breakPortalLink" />
+              <Cmd id="takeoff.alignPortalPage" />
               <Cmd id="takeoff.hip" />
               <Cmd id="takeoff.valley" />
             </Submenu>
@@ -682,12 +675,30 @@ export function MenuBar({ commands, author, onAuthorChange, recents, profiles, a
             <Submenu label={msg('Form')}>
               <Cmd id="tools.formField" label={msg('Draw Field')} />
               <Cmd id="tools.autoFields" />
+              <Cmd id="tools.xfaToPages" />
               <Cmd id="tools.forms" label={msg('Forms Panel')} />
             </Submenu>
             <Submenu label={msg('Redaction')}>
               <Cmd id="tool.redaction" label={msg('Mark for Redaction')} />
               <Cmd id="tools.applyRedactions" />
               <Cmd id="tools.bulkRedact" />
+            </Submenu>
+            <Submenu label={msg('Punch')}>
+              <Cmd id="punch.item" />
+              <Cmd id="punch.callout" />
+              <Cmd id="punch.rfi" />
+              <Sep />
+              <Cmd id="punch.nextStatus" />
+              <Cmd id="punch.previousStatus" />
+              <Cmd id="punch.showOpen" />
+              <Sep />
+              <Cmd id="punch.columns" />
+              <Cmd id="punch.report" />
+            </Submenu>
+            <Submenu label={msg('Capture')}>
+              <Cmd id="capture.addPhotos" />
+              <Cmd id="capture.takePhoto" />
+              <Cmd id="capture.viewPhotos" />
             </Submenu>
             <Cmd id="tool.hyperlink" />
             <Cmd id="tool.attachment" />
@@ -726,6 +737,9 @@ export function MenuBar({ commands, author, onAuthorChange, recents, profiles, a
             <Cmd id="window.bottomPanel" />
             <Cmd id="window.panels" />
             <Cmd id="window.resetLayout" />
+            <Cmd id="window.arrangePanels" />
+            <Cmd id="window.customizeToolbars" />
+            <Cmd id="window.quickAccess" />
             <Sep />
             <Submenu label={msg('Panels')}>
               <Cmd id="window.files" />
@@ -870,6 +884,7 @@ export function MenuBar({ commands, author, onAuthorChange, recents, profiles, a
               </div>
             ))}
           </div>
+          {quickAccess}
           <span className="grow" />
           {search}
           {feedbackEl}
@@ -924,6 +939,7 @@ export function MenuBar({ commands, author, onAuthorChange, recents, profiles, a
               </div>
             )}
           </div>
+          {quickAccess}
           <div id={MENUBAR_SLOT_ID} className="menubar-slot" />
           {searchSlot ? createPortal(search, searchSlot) : search}
           {feedbackEl}

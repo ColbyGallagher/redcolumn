@@ -112,11 +112,13 @@ export function bluebeamLabelLook(shape: Shape, r: PdfDictValue, toPage: (x: num
 }
 
 /** A formatted value's number, unit and the size of its last decimal place. */
-function parts(s: string) {
-  const m = /^(-?[\d,]*\.?\d+)(.*)$/.exec(s);
-  if (!m) return null;
-  const digits = m[1]!.replace(/,/g, '');
-  return { n: Number(digits), unit: m[2]!.trim(), step: 10 ** -(digits.split('.')[1]?.length ?? 0) };
+export function readingParts(s: string) {
+  // The number: digits and group commas, then a decimal part; it ends at its last digit.
+  let num = /^-?[\d,]*(?:\.\d+)?/.exec(s)![0];
+  while (num.endsWith(',')) num = num.slice(0, -1);
+  if (!/\d$/.test(num)) return null;
+  const digits = num.replace(/,/g, '');
+  return { n: Number(digits), unit: s.slice(num.length).trim(), step: 10 ** -(digits.split('.')[1]?.length ?? 0) };
 }
 
 /**
@@ -137,7 +139,7 @@ export function ownMeasureScale(m: Markup, r: PdfDictValue, scale: Scale): Scale
 
 /** Whether two readings are one value, give or take the last digit. */
 function sameReading(x: string, y: string): boolean {
-  const [a, b] = [parts(x), parts(y)];
+  const [a, b] = [readingParts(x), readingParts(y)];
   return x === y || (!!a && !!b && a.unit === b.unit && Math.abs(a.n - b.n) <= a.step * 1.001);
 }
 

@@ -23,7 +23,8 @@
 
   // ---------- Markdown ----------
 
-  const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  // Safe in text and in quoted attribute values alike.
+  const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
   // Everything shown goes through the `help` Trusted Types policy (the page's CSP refuses raw
   // strings), which refuses anything that could run script, so a slip in the Markdown below cannot.
@@ -33,7 +34,12 @@
     return html;
   };
   const policy = window.trustedTypes ? window.trustedTypes.createPolicy('help', { createHTML: checked }) : { createHTML: checked };
-  const html = (s) => policy.createHTML(s);
+  // The page's one HTML sink: the Markdown renderer below escapes text with esc(), and the policy
+  // checks every string again before it is shown.
+  const render = (el, s) => {
+    // unsafe-ok: only through the Trusted Types policy above, which refuses HTML that could run script
+    el.innerHTML = policy.createHTML(s);
+  };
 
   function href(target) {
     if (/^[a-z][a-z\d+.-]*:/i.test(target)) return /^(https?|mailto):/i.test(target) ? target : '#';
@@ -62,10 +68,10 @@
     );
     // {{File > Save As}} -> menu path
     text = text.replace(/\{\{([^}]+)\}\}/g, (_, path) => '<span class="menu-path">' + path.split(/\s*>\s*/).map(esc).join('<span class="sep">›</span>') + '</span>');
-    text = text.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, alt, src) => '<img src="' + src + '" alt="' + esc(alt) + '" loading="lazy">');
+    text = text.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, alt, src) => '<img src="' + esc(src) + '" alt="' + esc(alt) + '" loading="lazy">');
     text = text.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, target) => {
       const ext = /^https?:/.test(target);
-      return '<a href="' + href(target) + '"' + (ext ? ' target="_blank" rel="noopener"' : '') + '>' + label + '</a>';
+      return '<a href="' + esc(href(target)) + '"' + (ext ? ' target="_blank" rel="noopener"' : '') + '>' + label + '</a>';
     });
     text = text.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
     text = text.replace(/(^|[^*\w])\*([^*\s][^*]*)\*(?!\w)/g, '$1<em>$2</em>');
@@ -76,7 +82,7 @@
     const m = /^!\[([^\]]*)\]\(([^)\s]+)\)$/.exec(line.trim());
     if (!m) return null;
     const cap = m[1] ? '<figcaption>' + inline(m[1]) + '</figcaption>' : '';
-    return '<figure><img src="' + m[2] + '" alt="' + esc(m[1].replace(/[*_`]/g, '')) + '" loading="lazy">' + cap + '</figure>';
+    return '<figure><img src="' + esc(m[2]) + '" alt="' + esc(m[1].replace(/[*_`]/g, '')) + '" loading="lazy">' + cap + '</figure>';
   }
 
   /** Renders Markdown lines to HTML (block level). */
@@ -193,10 +199,24 @@
     return out.join('\n');
   }
 
+  /** Text with its tags taken out: each `<` up to the next `>`, or a lone `<` on its own. */
+  function stripTags(text) {
+    let out = '';
+    let i = 0;
+    while (i < text.length) {
+      const lt = text.indexOf('<', i);
+      if (lt < 0) return out + text.slice(i);
+      out += text.slice(i, lt);
+      const gt = text.indexOf('>', lt + 1);
+      i = gt < 0 ? lt + 1 : gt + 1;
+    }
+    return out;
+  }
+
   function slug(text) {
-    return text
+    return stripTags(text)
       .toLowerCase()
-      .replace(/<[^>]+>|[`*[\]{}]/g, '')
+      .replace(/[`*[\]{}]/g, '')
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '');
   }
@@ -230,15 +250,15 @@
     const content = $('#content');
     try {
       const md = await load(id);
-      content.innerHTML = html(blocks(md.replace(/\r/g, '').split('\n')));
+      render(content, blocks(md.replace(/\r/g, '').split('\n')));
     } catch {
-      content.innerHTML = html('<h1>' + esc(p.title) + '</h1><p class="missing">This page could not be loaded. If you are offline, open it once while online so it is saved for offline use.</p>');
+      render(content, '<h1>' + esc(p.title) + '</h1><p class="missing">This page could not be loaded. If you are offline, open it once while online so it is saved for offline use.</p>');
     }
     const i = pages.indexOf(p);
     const prev = pages[i - 1];
     const next = pages[i + 1];
-    $('#pager').innerHTML =
-      html((prev ? '<a class="prev" href="#' + prev.id + '"><small>← Previous</small>' + esc(prev.title) + '</a>' : '') +
+    render($('#pager'),
+      (prev ? '<a class="prev" href="#' + prev.id + '"><small>← Previous</small>' + esc(prev.title) + '</a>' : '') +
       (next ? '<a class="next" href="#' + next.id + '"><small>Next →</small>' + esc(next.title) + '</a>' : ''));
     markCurrent(id);
     const main = $('#main');
@@ -295,7 +315,7 @@
     saveOpen();
   }
 
-  $('#toc').innerHTML = html(renderToc(TOC, []));
+  render($('#toc'), renderToc(TOC, []));
   $('#toc').addEventListener('click', (e) => {
     const btn = e.target.closest('.group > button');
     if (btn) setOpen(btn.parentElement, !btn.parentElement.classList.contains('open'));
@@ -347,7 +367,7 @@
       hits.push({ p, score, snippet });
     }
     hits.sort((a, b) => b.score - a.score);
-    results.innerHTML = html(hits.length
+    render(results, hits.length
       ? hits
           .slice(0, 40)
           .map((h) => '<a class="hit" href="#' + h.p.id + '"><b>' + esc(h.p.title) + '</b><small>' + esc(h.snippet) + '</small></a>')

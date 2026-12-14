@@ -14,7 +14,8 @@ import { scaleOfMarkup, viewportAt, type Viewport } from './viewports';
 import { TYPE_INFO } from './types';
 import { unchangedSinceImport } from './digest';
 import { aiReviewEntries, aiReviewFromEntries, aiReviewKey, EMPTY_AI_REVIEW, remapAiOrigin, remapAiReview, sanitizeAiReview, type AiReviewChange, type AiReviewData, type AiReviewKind, type ReviewPassSettings } from './aiReview';
-import { orphanedLinks, planPortalSync, relinkPlan, remapPortals, sanitizePortals, type MarkupChange, type Portal } from './portals';
+import { orphanedLinks, peerChangesFor, planPeerChanges, planPortalSync, realignedPortals, relinkPlan, remapPortals, sanitizePortals, type MarkupChange, type Portal, type PortalPeerChange } from './portals';
+import type { PortalTransform } from './portalGeometry';
 
 /** Bumped when the importer reads other tools' markups differently: older documents refresh the ones not edited since. */
 export const IMPORT_VERSION = 3;
@@ -151,6 +152,8 @@ const NUMBERING = Symbol('numbering');
 const PORTAL = Symbol('portal');
 /** What an AI client adds through the assistant for a person to review: saved and synced, never undone by the person's Undo. */
 const AI = Symbol('ai');
+/** Copies following an edit made in another open document a portal links: saved, not undone here (that document's Undo does). */
+const PEER = Symbol('peer');
 const NO_PORTALS: Portal[] = [];
 
 /**
@@ -259,17 +262,21 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
     this.persistence = persist ? persistenceFactory(`nb-markups-${fileHash}`, this.doc) : null;
     this.doc.on('afterTransaction', (tr: Y.Transaction) => {
       // Edits made here, and undoing or redoing them (not loading, detection or other people's edits).
-      if (tr.changed.size && (tr.origin === LOCAL || tr.origin === PORTAL || tr.origin === AI || tr.origin === this.undoManager)) this.edits++;
+      if (tr.changed.size && (tr.origin === LOCAL || tr.origin === PORTAL || tr.origin === AI || tr.origin === PEER || tr.origin === this.undoManager)) this.edits++;
       // Portals: what this edit means for the other copies, worked out against the markups before it.
       const portalChanges = tr.origin === LOCAL && !this.fileStepping && this.portalSnapshot.length ? this.changedMarkups(tr) : null;
+      // Undoing or redoing here changes copies in the other documents a portal links, too.
+      const undone = tr.origin === this.undoManager && this.peerListeners.size && this.portalSnapshot.some((p) => p.peers?.length) ? this.changedMarkups(tr) : null;
       if (tr.changed.size) this.refresh(tr.changed);
       if (portalChanges?.length) this.syncPortals(portalChanges);
+      const outgoing = portalChanges ?? undone;
+      if (outgoing?.length && this.peerListeners.size) this.sendToPeers(outgoing);
       const seq = (this.meta.get('seq') as number | undefined) ?? 0;
       if (seq > this.seqHigh) this.seqHigh = seq;
       // Markups that arrive without an ID (stored before IDs, or from an older version in a Live
       // Session), or with one someone else handed out at the same time, are numbered once the
       // change has landed.
-      if (tr.changed.has(this.map as Y.AbstractType<any>) && tr.origin !== NUMBERING && tr.origin !== LOCAL && tr.origin !== PORTAL) this.scheduleNumbering();
+      if (tr.changed.has(this.map as Y.AbstractType<any>) && tr.origin !== NUMBERING && tr.origin !== LOCAL && tr.origin !== PORTAL && tr.origin !== PEER) this.scheduleNumbering();
     });
   }
 
@@ -302,6 +309,17 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
    */
   numberMarkups() {
     if (this.locked) return;
+    // Almost always every markup has an ID of its own: find that out without sorting them all.
+    const ids = new Set<number>();
+    let unsettled = false;
+    for (const m of this.map.values()) {
+      if (!m.seq || ids.has(m.seq)) {
+        unsettled = true;
+        break;
+      }
+      ids.add(m.seq);
+    }
+    if (!unsettled) return;
     const order = (a: Markup, b: Markup) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
     const taken = new Set<number>();
     const pending: Markup[] = [];
@@ -941,7 +959,9 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
         for (const [key, v] of keep) if (JSON.stringify(v) !== JSON.stringify(old.get(key))) this.aiReviewMap.set(key, structuredClone(v));
       }
       if (this.meta.has('portals')) {
-        const portals = remapPortals(this.portalSnapshot, to);
+        // Turns differ with the page's size, so pages are alike only with the same turn and size.
+        const turnKey = (page: number) => (plan.turns[page] ? `${plan.turns[page]}:${oldSizes[page]?.width}x${oldSizes[page]?.height}` : '');
+        const portals = remapPortals(this.portalSnapshot, to, { key: turnKey, point: turn });
         if (portals.length) this.meta.set('portals', portals);
         else this.meta.delete('portals');
         // A portal left with one page is gone: its copies are ordinary markups now.
@@ -1083,13 +1103,16 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
         this.outline.set('bookmarks', walk(this.bookmarkSnapshot));
       }
       if (this.outline.has('places')) this.outline.set('places', this.placeSnapshot.map((p) => ({ ...p, rect: rectOrNull(p.pageIndex, p.rect) })));
+      // A portal's drawing on those pages moved with them (its copies did, above).
+      if (this.portalSnapshot.some((p) => p.pages.some((i) => transforms.has(i)))) this.meta.set('portals', realignedPortals(this.portalSnapshot, new Map([...transforms].map(([i, t]) => [i, [t.scale, 0, 0, t.scale, t.dx, t.dy] as PortalTransform]))));
     }, DETECTION);
     this.forgetHistory();
   }
 
   /**
    * Forgets which of the PDF's own annotations were imported on these pages (their pages were
-   * replaced, so the old /Annots indices no longer apply), and the maps registered on them.
+   * replaced, so the old /Annots indices no longer apply), the maps registered on them, and the
+   * sheet information read from them.
    */
   forgetImported(pages: Iterable<number>) {
     if (this.locked) return;
@@ -1107,6 +1130,8 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
       if (this.meta.has('geo')) this.meta.set('geo', this.geoSnapshot.filter((g) => !replaced.has(g.pageIndex)));
       if (this.meta.has('geoEdited')) this.meta.set('geoEdited', this.geoEditedPages().filter((p) => !replaced.has(p)));
       this.meta.delete('geoChecked');
+      // Their sheet numbers were read from the old pages: read again (one a person typed stays).
+      for (const p of replaced) if (this.sheets.get(String(p)) && this.sheets.get(String(p))!.source !== 'manual') this.sheets.delete(String(p));
     }, DETECTION);
   }
 
@@ -1246,8 +1271,8 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
    * Adds a portal, or replaces the one with its id, as one undo step. Says what linking or
    * unlinking pages did: copies made, local markups adopted, copies unlinked.
    */
-  setPortal(portal: Portal): { copied: number; adopted: number; unlinked: number } {
-    const none = { copied: 0, adopted: 0, unlinked: 0 };
+  setPortal(portal: Portal): { copied: number; adopted: number; unlinked: number; moved: number } {
+    const none = { copied: 0, adopted: 0, unlinked: 0, moved: 0 };
     if (this.locked) return none;
     this.undoManager.stopCapturing();
     const was = this.portalSnapshot.find((p) => p.id === portal.id);
@@ -1259,10 +1284,11 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
       this.meta.set('portals', structuredClone([...list, portal]));
       let seq = this.lastSeq();
       for (const m of relinked.set) this.map.set(m.id, this.map.has(m.id) ? m : { ...m, seq: ++seq });
+      for (const id of relinked.remove) this.map.delete(id);
       if (seq > ((this.meta.get('seq') as number | undefined) ?? 0)) this.meta.set('seq', seq);
     }, PORTAL);
     this.undoManager.stopCapturing();
-    return { copied: relinked.copied, adopted: relinked.adopted, unlinked: relinked.unlinked };
+    return { copied: relinked.copied, adopted: relinked.adopted, unlinked: relinked.unlinked, moved: relinked.moved };
   }
 
   /** Inside a transaction: markups linked to a portal that is gone (or no longer links their page) lose the link. */
@@ -1294,6 +1320,56 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
       }
     }, PORTAL);
     this.undoManager.stopCapturing();
+  }
+
+  private peerListeners = new Set<(changes: PortalPeerChange[]) => void>();
+
+  /**
+   * Portals across documents: called with what each local edit (or Undo/Redo) did to items mirrored
+   * through a portal that links another document, for the app to pass to that document.
+   */
+  onPortalPeerChanges(listener: (changes: PortalPeerChange[]) => void): () => void {
+    this.peerListeners.add(listener);
+    return () => this.peerListeners.delete(listener);
+  }
+
+  private sendToPeers(changes: readonly MarkupChange[]) {
+    if (!this.portalSnapshot.some((p) => p.peers?.length)) return;
+    // As they are now, after the portal sync gave new markups their links.
+    const now = changes.map((c) => ({ ...(c.was ? { was: c.was } : {}), ...(c.now && this.map.get(c.now.id) ? { now: this.map.get(c.now.id)! } : {}) }));
+    const out = peerChangesFor(now, this.map.values(), this.portalSnapshot);
+    if (out.length) for (const l of this.peerListeners) l(out);
+  }
+
+  /** Copies follow changes made in another open document that a portal links (not an undo step here). */
+  applyPortalPeerChanges(changes: readonly PortalPeerChange[]) {
+    if (this.locked || !changes.length) return;
+    const plan = planPeerChanges(changes, this.map.values(), this.portalSnapshot, () => crypto.randomUUID(), Date.now(), (m) => this.mayEdit(m));
+    if (!plan.set.length && !plan.remove.length) return;
+    this.doc.transact(() => {
+      let seq = this.lastSeq();
+      for (const m of plan.set) this.map.set(m.id, this.map.has(m.id) ? m : { ...m, seq: ++seq });
+      if (seq > ((this.meta.get('seq') as number | undefined) ?? 0)) this.meta.set('seq', seq);
+      for (const id of plan.remove) this.map.delete(id);
+    }, PEER);
+  }
+
+  /**
+   * A linked page's drawing moved (Slip Sheet brought a revision plotted elsewhere): the portal's
+   * alignment for the page follows, and so do its copies there. Other markups stay where they are.
+   */
+  realignPortalPages(transforms: ReadonlyMap<number, { scale: number; dx: number; dy: number }>) {
+    if (this.locked || !transforms.size || !this.portalSnapshot.length) return;
+    const moves = new Map<number, PortalTransform>([...transforms].map(([p, t]) => [p, [t.scale, 0, 0, t.scale, t.dx, t.dy]]));
+    const linkedOn = new Map(this.portalSnapshot.map((p) => [p.id, new Set(p.pages)]));
+    this.doc.transact(() => {
+      for (const [id, m] of [...this.map.entries()]) {
+        const t = transforms.get(m.pageIndex);
+        if (!t || !m.portalLink || !linkedOn.get(m.portalLink.portalId)?.has(m.pageIndex)) continue;
+        this.map.set(id, { ...m, ...mapGeometry(m, ([x, y]) => [x * t.scale + t.dx, y * t.scale + t.dy]) });
+      }
+      this.meta.set('portals', realignedPortals(this.portalSnapshot, moves));
+    }, DETECTION);
   }
 
   /** The markups a local transaction added, changed or deleted, before and after. */
