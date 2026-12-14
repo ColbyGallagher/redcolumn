@@ -29,6 +29,7 @@ export function mainProcessStrings(): Record<string, string> {
     'Choose where the Excel workbook goes': msg('Choose where the Excel workbook goes'),
     'Choose the client’s register file': msg('Choose the client’s register file'),
     'Save the filled-in register': msg('Save the filled-in register'),
+    'Choose the workbook to link': msg('Choose the workbook to link'),
     'Sign-in did not finish.': msg('Sign-in did not finish.'),
     'Sign-in complete.': msg('Sign-in complete.'),
     'You can close this window and return to redcolumn.': msg('You can close this window and return to redcolumn.'),

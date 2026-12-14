@@ -42,7 +42,7 @@ Pictures make a workbook large to email. With more than 200 rows they are left o
 
 ## Use the client's own file
 
-Many clients require their own register file. In the Windows desktop app, with Excel installed, the export can fill in a copy of that file instead of making a workbook that looks like it. The copy keeps the file's title block, logos, merged headings and styles.
+Many clients require their own register file. In the desktop app, the export can fill in a copy of that file instead of making a workbook that looks like it. The copy keeps the file's title block, logos, merged headings and styles.
 
 1. Choose {{File > Export > Register Templates…}} and open the client's template.
 2. Beside **Client's file**, click **Choose…** and pick the client's blank register (.xlsx).

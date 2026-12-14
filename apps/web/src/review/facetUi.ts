@@ -58,6 +58,8 @@ const COMMANDS: Record<FacetName, readonly string[]> = {
     'tools.quantities',
     'takeoff.manual',
     'takeoff.syncExcel',
+    'takeoff.quantityLink',
+    'takeoff.updateQuantityLinks',
     'takeoff.reports',
     'takeoff.hip',
     'takeoff.valley',

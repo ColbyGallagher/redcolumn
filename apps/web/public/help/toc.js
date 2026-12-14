@@ -192,6 +192,7 @@ window.HELP_TOC = [
       { id: 'comment-register', title: 'Comment registers' },
       { id: 'close-out', title: 'Close out comments' },
       { id: 'sheet-sync', title: 'Keep the list in a spreadsheet' },
+      { id: 'quantity-link', title: 'Quantity Link: totals in Excel cells' },
       { id: 'scripts', title: 'Scripts: change many markups at once' },
     ],
   },

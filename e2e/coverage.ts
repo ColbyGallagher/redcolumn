@@ -251,6 +251,8 @@ export const COVERAGE: Record<string, Coverage> = {
   'model3d.walk': { spec: 'model3d' },
   'tab.reopenClosed': { spec: 'tabs' },
   'takeoff.syncExcel': { spec: 'takeoff-tab' },
+  'takeoff.quantityLink': { spec: 'quantity-link' },
+  'takeoff.updateQuantityLinks': { spec: 'quantity-link' },
   'tool.angle': { spec: 'measure' },
   'tool.arc': { spec: 'markup-tools' },
   'tool.arcLength': { spec: 'measure' },
