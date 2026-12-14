@@ -42,7 +42,9 @@ function span(knots: number[], p: number, n: number, t: number): number {
   let lo = p;
   let hi = n;
   let mid = (lo + hi) >> 1;
-  while (t < knots[mid]! || t >= knots[mid + 1]!) {
+  // Knots in order halve the range each time; out of order they could hold it still.
+  for (let guard = 0; t < knots[mid]! || t >= knots[mid + 1]!; guard++) {
+    if (guard > 64) throw new UnsupportedGeometry('knots out of order');
     if (t < knots[mid]!) hi = mid;
     else lo = mid;
     mid = (lo + hi) >> 1;
@@ -68,6 +70,70 @@ function basis(knots: number[], p: number, s: number, t: number): number[] {
     N[j] = saved;
   }
   return N;
+}
+
+// ---- What a curve or surface costs to evaluate ---------------------------------------------------
+
+/**
+ * Above this many basic evaluations per point a curve or surface is not drawn. Offset and ruled
+ * geometry evaluates what it is built on several times, so nesting them multiplies the work; and a
+ * NURBS degree is only a number in the file. Real geometry costs a few hundred at most.
+ */
+export const MAX_EVAL_COST = 5000;
+/** Above this many coedges, or traced boundary points, a face is not drawn. */
+export const MAX_FACE_COEDGES = 4096;
+export const MAX_FACE_POINTS = 20000;
+
+/** Knots enough for degree p over n control points, finite and in order. */
+function validKnots(knots: number[], p: number, n: number): boolean {
+  if (!Number.isInteger(p) || p < 0 || n < p + 1 || knots.length < n + p + 1) return false;
+  for (let i = 0; i < n + p + 1; i++) {
+    if (!Number.isFinite(knots[i]!) || (i > 0 && knots[i]! < knots[i - 1]!)) return false;
+  }
+  return true;
+}
+
+const costs = new WeakMap<object, number>();
+
+/** Basic evaluations per point of a curve or surface (Infinity: not drawable as stored). */
+export function evalCost(g: Curve | Surface | null | undefined, depth = 0): number {
+  if (!g) return 0;
+  const known = costs.get(g);
+  if (known !== undefined) return known;
+  if (depth > 256) return Infinity;
+  const c = (x: Curve | Surface | null | undefined) => evalCost(x, depth + 1);
+  let cost: number;
+  switch (g.kind) {
+    case 'nurbs':
+      if ('degree' in g) cost = validKnots(g.knots, g.degree, g.points.length) ? (g.degree + 1) ** 2 : Infinity;
+      else cost = g.points.length === g.nu * g.nv && validKnots(g.ku, g.du, g.nu) && validKnots(g.kv, g.dv, g.nv) ? (g.du + 1) * (g.dv + 1) + (g.du + 1) ** 2 + (g.dv + 1) ** 2 : Infinity;
+      break;
+    case 'composite':
+      cost = g.parts.length + Math.max(0, ...g.parts.map((p) => c(p.curve)));
+      break;
+    case 'onSurf':
+      cost = 1 + c(g.uv) + c(g.surface);
+      break;
+    case 'offset':
+      // A curve's offset evaluates it three times; a surface's five (the point and its normal).
+      cost = 'normal' in g ? 1 + 3 * c(g.base) : 1 + 5 * c(g.base);
+      break;
+    case 'extrusion':
+    case 'revolution':
+      cost = 1 + c(g.base);
+      break;
+    case 'ruled':
+      cost = 1 + c(g.first) + c(g.second);
+      break;
+    default:
+      cost = 1;
+  }
+  costs.set(g, cost);
+  return cost;
+}
+
+function checkCost(g: Curve | Surface | null | undefined) {
+  if (!(evalCost(g) <= MAX_EVAL_COST)) throw new UnsupportedGeometry('geometry too costly to evaluate');
 }
 
 // ---- Curves -------------------------------------------------------------------------------------
@@ -509,6 +575,16 @@ export interface FaceMesh {
 export function tessellateFace(face: Face, reversed: boolean, relativeTolerance = 0.002): FaceMesh {
   const s = face.surface;
   if (!s) throw new UnsupportedGeometry('face without a surface');
+  checkCost(s);
+  let coedges = 0;
+  for (const loop of face.loops) {
+    coedges += loop.coedges.length;
+    if (coedges > MAX_FACE_COEDGES) throw new UnsupportedGeometry('face with too many edges');
+    for (const ce of loop.coedges) {
+      checkCost(ce.uvCurve);
+      checkCost(ce.edge?.curve);
+    }
+  }
   const dom = face.domain ?? surfaceDomain(s);
   const bounded = [dom.uMin, dom.uMax, dom.vMin, dom.vMax].every((x) => Number.isFinite(x) && Math.abs(x) < 1e7);
   const centre: V2 = bounded ? [(dom.uMin + dom.uMax) / 2, (dom.vMin + dom.vMax) / 2] : [0, 0];
@@ -532,6 +608,7 @@ export function tessellateFace(face: Face, reversed: boolean, relativeTolerance 
   const diag = rough.length ? len(sub(hi, lo)) : 0;
   const tolerance = diag > 0 ? diag * relativeTolerance : 1e-6;
   let rings: V2[][] = face.loops.length ? trace(tolerance) : [];
+  if (rings.reduce((n, r) => n + r.length, 0) > MAX_FACE_POINTS) throw new UnsupportedGeometry('face boundary too detailed');
   const [pu, pv] = periods(s);
   if (!rings.length) {
     // No loops: the whole (bounded) domain.
