@@ -34,8 +34,8 @@ export class SharePointDrive extends OneDrive {
 /** Whether a sharing URL is a SharePoint site's (not someone's OneDrive for work, which lives on `-my.sharepoint.com`). */
 export function isSharePointUrl(url: string): boolean {
   try {
-    const host = new URL(url).hostname.toLowerCase();
-    return host.endsWith('.sharepoint.com') && !host.endsWith('-my.sharepoint.com');
+    const tenant = /^([a-z0-9-]+)\.sharepoint\.com$/.exec(new URL(url).hostname.toLowerCase())?.[1];
+    return !!tenant && !tenant.endsWith('-my');
   } catch {
     return false;
   }
