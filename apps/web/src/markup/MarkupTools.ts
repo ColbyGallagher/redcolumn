@@ -1583,7 +1583,9 @@ export class MarkupTools implements ViewerOverlay {
     const cs = shapes.map(centre);
     const spread = (i: 0 | 1) => Math.max(...cs.map((c) => c[i])) - Math.min(...cs.map((c) => c[i]));
     const [major, minor] = spread(1) >= spread(0) ? [1, 0] : [0, 1];
-    const ordered = [...shapes].sort((a, b) => centre(a)[major]! - centre(b)[major]! || centre(a)[minor]! - centre(b)[minor]!);
+    // Shapes in line to within a point (as clicks place them) count as in line, so the other axis decides.
+    const across = (a: Markup, b: Markup) => centre(a)[major]! - centre(b)[major]!;
+    const ordered = [...shapes].sort((a, b) => (Math.abs(across(a, b)) >= 1 ? across(a, b) : centre(a)[minor]! - centre(b)[minor]!));
     const joined = new Set(
       store
         .forPage(ordered[0]!.pageIndex)
