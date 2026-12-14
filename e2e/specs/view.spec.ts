@@ -26,6 +26,18 @@ test.describe('view', () => {
     expect((await app.view()).zoom).toBeGreaterThanOrEqual(fit - 1e-6);
   });
 
+  test('the zoom box under the drawing shows the zoom as it changes', async ({ app }) => {
+    const box = app.page.locator('.pagenav input.zoom');
+    await app.cmd('view.actualSize');
+    await expect(box).toHaveValue('100%');
+    // The default button zoom step (10) takes 100% to 120%.
+    await app.cmd('view.zoomIn');
+    await expect(box).toHaveValue('120%');
+    // A zoom straight on the viewer, as the wheel does: 120% doubled.
+    await app.page.evaluate(() => window.__nb.viewer.zoomBy(2));
+    await expect(box).toHaveValue('240%');
+  });
+
   test('fit width brings the page back across the view after zooming off centre (#493)', async ({ app }) => {
     // The page's sides on screen, by its two top corners.
     const sides = async () => [(await app.at([0, 0])).x, (await app.at([1224, 0])).x] as const;

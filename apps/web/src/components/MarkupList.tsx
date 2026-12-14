@@ -14,6 +14,7 @@ import {
   missingRequired,
   replyCells,
   resolveLayout,
+  type CellCache,
   type CellContext,
   type ColumnLayout,
   type ListColumn,
@@ -202,7 +203,15 @@ export const MarkupList = memo(function MarkupList(props: Props) {
   const settings = ws.list;
   // Spaces are regions markups belong to, listed on the Spaces panel rather than here.
   const markups = useMemo(() => commentListMarkups(allMarkups.filter((m) => m.type !== 'space')), [allMarkups]);
-  const spaces = useMemo(() => allMarkups.filter((m) => m.type === 'space'), [allMarkups]);
+  // Kept the same array while the Spaces are, so an edit to another markup leaves the cells' context (and their cache) as it was.
+  const spacesRef = useRef<Markup[]>([]);
+  const spaces = useMemo(() => {
+    const next = allMarkups.filter((m) => m.type === 'space');
+    const prev = spacesRef.current;
+    if (next.length === prev.length && next.every((m, i) => m === prev[i])) return prev;
+    spacesRef.current = next;
+    return next;
+  }, [allMarkups]);
   const [menu, setMenu] = useState<{ x: number; y: number; items: () => MenuEntry[] } | null>(null);
   /** The search box: markups whose content contains this text. */
   const [query, setQuery] = useState(() => kept.query);
@@ -244,7 +253,9 @@ export const MarkupList = memo(function MarkupList(props: Props) {
   const sort = settings.sort && all.some((c) => c.key === settings.sort!.key) ? settings.sort : null;
   const advanced = settings.advanced;
   const takeoff = !!settings.takeoff;
-  const filteredRows = useMemo(() => buildRows(markups, ctx, filters, sort, advanced), [markups, ctx, filters, sort, advanced]);
+  // Each markup's cells, kept until the context or the settings (units, number format) change.
+  const cellCache: CellCache = useMemo(() => new WeakMap(), [ctx, prefs]);
+  const filteredRows = useMemo(() => buildRows(markups, ctx, filters, sort, advanced, cellCache), [markups, ctx, filters, sort, advanced, cellCache]);
   const q = query.trim().toLowerCase();
   const rows = useMemo(() => (q ? filteredRows.filter((r) => searchText(r).includes(q)) : filteredRows), [filteredRows, q]);
   const groupBy = settings.groupBy && all.some((c) => c.key === settings.groupBy) ? settings.groupBy : null;
@@ -349,7 +360,6 @@ export const MarkupList = memo(function MarkupList(props: Props) {
     out[0] = 0;
     for (let i = 0; i < keys.length; i++) out[i + 1] = out[i]! + (wrap ? (heights.current.get(keys[i]!) ?? h) : h);
     return out;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [keys, wrap, h, measured]);
   /** The line at a distance from the top of the body. */
   const lineAt = (y: number) => {
@@ -414,7 +424,6 @@ export const MarkupList = memo(function MarkupList(props: Props) {
       bottom = rect.bottom - origin;
     }
     el.scrollTop = selectedRowScroll(el.scrollTop, el.clientHeight, head, foot, top, bottom, fromList);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedKey]);
 
   const saveLayout = (next: (ListColumn & ColumnLayout)[]) => editList((l) => ({ ...l, columns: next.map(({ key, width, hidden }) => ({ key, width, hidden })) }));
@@ -608,7 +617,6 @@ export const MarkupList = memo(function MarkupList(props: Props) {
     const cur = replyRef.current;
     if (cur && !selected.has(cur.markupId)) setActiveReply(null);
     // Only when the canvas selection changes, not when the reply row itself is chosen.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedKey]);
   useEffect(() => {
     if (!activeReply || readOnly) return;
