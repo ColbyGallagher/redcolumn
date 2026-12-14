@@ -23,6 +23,8 @@ Windows may warn that the publisher is unknown, because the installer is not sig
 
 The app is not signed, so macOS blocks it the first time. Open it once, then go to **System Settings** › **Privacy & Security** and choose **Open Anyway**.
 
+Once it has started from Applications, the Mac app also adds **Combine Files in redcolumn**, **Convert Files in redcolumn** and **Open in redcolumn** to Finder's **Quick Actions** (see [Stapler](#stapler)).
+
 The button is not shown once you are using the desktop app. Other systems are not supported yet.
 
 ## Working offline
@@ -34,4 +36,8 @@ The button is not shown once you are using the desktop app. Other systems are no
 
 ## Updates
 
-Choose {{Help > Check for Updates}}. If a newer version has been published, redcolumn offers to open its download page. On Windows, run the new installer over the old one. On a Mac, drag the new version into Applications and replace the old one. Your documents and markups are kept.
+redcolumn checks for a newer version each time it starts, or when you choose {{Help > Check for Updates}}. On Windows and on a Mac it downloads the update in the background (the button at the top shows **Downloading update** and how far it has got), checks that the download is complete and unchanged, and installs it when you close redcolumn. Click **Restart to update** to install it now; save your documents first.
+
+On a Mac the update replaces the app where it is, so redcolumn must be in a folder you can change, such as **Applications**. If it cannot update itself there (it was opened from the .dmg or from Downloads, or the download failed), the button says **Update to** and the version instead: click it to open the download page, then drag the new version into Applications and replace the old one.
+
+Your documents and markups are kept.
