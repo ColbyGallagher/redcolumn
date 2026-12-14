@@ -902,3 +902,63 @@ test('failed recovery does not replace the saved journal with an empty queue', a
   assert.equal(journal.pending().length, 0);
   again.destroy();
 });
+
+test('a session on a drive with a change stream (a relay) polls only while the stream is down, at its poll interval', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const doc = { hidden: false, addEventListener() {}, removeEventListener() {} };
+  Object.defineProperty(globalThis, 'document', { value: doc, configurable: true, writable: true });
+  class StreamDrive extends FakeDrive {
+    lists = 0;
+    online: ((on: boolean) => void) | null = null;
+    override async list(folderId: string) {
+      this.lists++;
+      return super.list(folderId);
+    }
+    watch(_folderId: string, _onChange: () => void, onOnline?: (online: boolean) => void) {
+      this.online = onOnline ?? null;
+      return () => {};
+    }
+  }
+  const drive = new FakeStore();
+  const hana = await DriveSession.create(new FakeDrive(drive, 'hana'), 'Level 2', 'Hana', { markup: true, addDocuments: true }, opts);
+  const api = new StreamDrive(drive, 'sam');
+  const sam = await DriveSession.join(api, hana.id, 'Sam', { ...opts, pollMs: 7000, interactive: true });
+  const settle = async () => {
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+  };
+  try {
+    await settle();
+    // The stream has not connected yet: the folder is read every 7 s.
+    const start = api.lists;
+    t.mock.timers.tick(7000);
+    await settle();
+    assert.equal(api.lists, start + 1, 'polled after one interval');
+    t.mock.timers.tick(6999);
+    await settle();
+    assert.equal(api.lists, start + 1, 'not before the next interval');
+    t.mock.timers.tick(1);
+    await settle();
+    assert.equal(api.lists, start + 2);
+    // Connected: no more polling, however long it stays up.
+    api.online!(true);
+    t.mock.timers.tick(7000);
+    await settle();
+    const whileOnline = api.lists;
+    for (let i = 0; i < 5; i++) {
+      t.mock.timers.tick(7000);
+      await settle();
+    }
+    assert.equal(api.lists, whileOnline, 'no polls while the stream is up');
+    // Dropped: polling starts again at once, then every 7 s.
+    api.online!(false);
+    await settle();
+    assert.equal(api.lists, whileOnline + 1, 'read as soon as the stream drops');
+    t.mock.timers.tick(7000);
+    await settle();
+    assert.equal(api.lists, whileOnline + 2);
+  } finally {
+    sam.destroy();
+    hana.destroy();
+    Object.defineProperty(globalThis, 'document', { value: undefined, configurable: true, writable: true });
+  }
+});

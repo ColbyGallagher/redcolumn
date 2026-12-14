@@ -2,6 +2,7 @@ import { msg } from '@nb/i18n';
 import { DriveAuthError, DriveForbiddenError, type DriveApi, type DriveFile, type DrivePermission, type DriveProps } from './DriveApi';
 import { desktop } from '../../desktop/host';
 import { requireOnline } from '../../offline/network';
+import { settings } from '../../settings/settings';
 import { logCloudAction } from './cloudLog';
 import { DROPBOX_SIGN_IN_CHANNEL, type DropboxRedirectAnswer } from './dropboxChannel';
 import { noteCloudActivity } from './idle';
@@ -275,13 +276,16 @@ export function setStaySignedInToDropbox(stay: boolean) {
   }
 }
 
-/** Waits for the sign-in window's answer with this `state` (other answers are ignored). */
-function redirectAnswer(state: string): { done: Promise<string>; stop: () => void } {
+/**
+ * Waits for the sign-in window's answer with this `state` (other answers are ignored), at most
+ * `waitMs` (Preferences › Advanced › Connections): a window closed without answering sends nothing,
+ * and the page cannot see it close (it is on Dropbox's site), so only a time limit ends the wait.
+ */
+export function redirectAnswer(state: string, waitMs = settings.get().dropboxSignInMinutes * 60_000): { done: Promise<string>; stop: () => void } {
   const channel = new BroadcastChannel(DROPBOX_SIGN_IN_CHANNEL);
   let stop = () => channel.close();
   const done = new Promise<string>((resolve, reject) => {
-    // A window closed without answering leaves nothing to wait for; give up after a long while.
-    const timer = setTimeout(() => reject(new DriveAuthError(msg('Dropbox sign-in was closed.'))), 10 * 60_000);
+    const timer = setTimeout(() => reject(new DriveAuthError(msg('Dropbox sign-in was closed.'))), waitMs);
     stop = () => {
       clearTimeout(timer);
       channel.close();

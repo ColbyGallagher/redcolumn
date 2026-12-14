@@ -1080,8 +1080,8 @@ const microsoftEmail = () => microsoftUser()?.email ?? null;
 const noSignIn = async () => {};
 /** Whether Live Sessions can live in a shared folder on this computer (the desktop app only). */
 const folderSessionsAvailable = () => !!desktop()?.folder;
-/** A relay announces each change, so its sessions poll only now and then, in case that stream drops. */
-const RELAY_POLL_MS = 10_000;
+/** A relay announces each change, so its sessions poll only while that stream is down (Preferences › Advanced › Connections). */
+const relayPollMs = () => settings.get().relayPollSeconds * 1000;
 
 /**
  * Checks a relay can carry a session from here: the page must be able to encrypt (https or this
@@ -5761,7 +5761,7 @@ export function App() {
         }
         if (ref.backend === 'relay') {
           await checkRelayReachable(ref.id);
-          enterStudio(await DriveSession.join(new RelayDrive(), ref.id, authorRef.current, { authorize: noSignIn, onRemoved, interactive, pollMs: RELAY_POLL_MS }));
+          enterStudio(await DriveSession.join(new RelayDrive(), ref.id, authorRef.current, { authorize: noSignIn, onRemoved, interactive, pollMs: relayPollMs() }));
           setStudioInvite(null);
           return;
         }
@@ -5885,7 +5885,7 @@ export function App() {
             access: req.access,
             expiresAt: req.expiresAt,
             encrypt: true,
-            pollMs: RELAY_POLL_MS,
+            pollMs: relayPollMs(),
           });
           rememberRelay(req.relay);
           holder.id = session.id;
