@@ -45,6 +45,22 @@ test('formats: number, currency, percent and date', () => {
   assert.equal(displayValue('2026-01-05', { kind: 'date', pattern: 'mmm d, yyyy' }), 'Jan 5, 2026');
 });
 
+test('formats: time, special and decimal-comma numbers read and write as Acrobat writes them', () => {
+  const time = parseFormat('AFTime_Format(1);')!;
+  assert.deepEqual(time, { kind: 'time', pattern: 'h:MM tt' });
+  assert.equal(displayValue('15:30', time), '3:30 pm');
+  assert.deepEqual(parseFormat(formatScripts(time).format), time);
+  const zip4 = parseFormat('AFSpecial_Format(1);')!;
+  assert.deepEqual(zip4, { kind: 'special', psf: 1 });
+  assert.equal(displayValue('123456789', zip4), '12345-6789');
+  assert.deepEqual(formatScripts(zip4), { format: 'AFSpecial_Format(1);', keystroke: 'AFSpecial_Keystroke(1);' });
+  // Separator style 2 ("1.234,56") keeps its style through a round trip.
+  const euro = parseFormat('AFNumber_Format(2, 2, 0, 0, " €", false);')!;
+  assert.deepEqual(euro, { kind: 'number', decimals: 2, separator: true, negativeParens: false, currency: ' €', currencyFirst: false, sepStyle: 2 });
+  assert.equal(displayValue('1234.5', euro), '1.234,50 €');
+  assert.match(formatScripts(euro).format, /^AFNumber_Format\(2, 2, 0, 0, " €", false\);$/);
+});
+
 test('recalculate settles totals of totals', () => {
   const calcs = new Map([
     ['total', { op: 'SUM' as const, fields: ['sub1', 'sub2'] }],
