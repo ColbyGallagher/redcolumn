@@ -409,7 +409,7 @@ test('store: linking a page that already has the item drawn by hand adopts it in
   store.add(rect('other', 2, 400, 400));
   store.checkpoint();
   const result = store.setPortal({ ...PORTAL, pages: [0, 1, 2] });
-  assert.deepEqual(result, { copied: 0, adopted: 1, unlinked: 0 });
+  assert.deepEqual(result, { copied: 0, adopted: 1, unlinked: 0, moved: 0 });
   assert.equal(store.all().length, 4);
   assert.equal(store.all().filter((m) => m.pageIndex === 2).length, 2);
   assert.equal(store.get('hand')!.portalLink?.linkId, store.get('a')!.portalLink?.linkId);

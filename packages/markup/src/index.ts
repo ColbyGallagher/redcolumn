@@ -35,6 +35,7 @@ export { parseBpx, type BpxColumn, type BpxCustomColumn, type BpxProfile } from 
 export * from './columns';
 export * from './assemblies';
 export * from './portals';
+export { applyTransform, canClip, clipMarkup, composeTransforms, invertTransform, isIdentity, transformScale, transformTurn, twoPointTransform, IDENTITY_TRANSFORM, type PortalTransform } from './portalGeometry';
 export * from './aiReview';
 export * from './aiGrouping';
 export * from './estimating';
