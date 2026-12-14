@@ -1,12 +1,16 @@
 import type { Markup } from '@nb/markup';
 import { useEffect } from 'react';
-import { AutoCheckpointPolicy, CheckpointStore, indexedDbBackend, type CheckpointBy, type EditKind } from './checkpoints';
+import { settings } from '../settings/settings';
+import { AutoCheckpointPolicy, CheckpointStore, indexedDbBackend, type CheckpointBy, type CheckpointThresholds } from './checkpoints';
 import { diffSnapshots, snapshot, type Snapshot } from './messageUndo';
 
 /** The app's checkpoints, kept in this browser profile (IndexedDB), shared by every document. */
 let shared: CheckpointStore | null = null;
 export function checkpointStore(): CheckpointStore {
-  return (shared ??= new CheckpointStore(indexedDbBackend()));
+  return (shared ??= new CheckpointStore(indexedDbBackend(), () => {
+    const s = settings.get();
+    return { maxPerDocument: s.checkpointMaxPerDocument, maxBytesPerDocument: s.checkpointMaxMb * 1024 * 1024 };
+  }));
 }
 
 interface Watched {
@@ -14,16 +18,16 @@ interface Watched {
   store: { all(): Markup[]; subscribe(listener: () => void): () => void; undoHistory(): { label: string; at: number }[] };
 }
 
-/** How often edits waiting for a checkpoint are looked at. The policy decides whether to take one. */
-const TICK_MS = 20_000;
-
-/** A change of this many markups at once is a bulk change (an import, a paste, Apply to All). */
-const BULK = 20;
+/** Preferences › Interface › Chat › Checkpoints, read at each change. */
+const thresholds = (): CheckpointThresholds => {
+  const s = settings.get();
+  return { editCount: s.checkpointEditCount, bulkCount: s.checkpointBulkCount, deleteCount: s.checkpointDeleteCount };
+};
 
 const policies = new Map<string, AutoCheckpointPolicy>();
 const policyFor = (key: string) => {
   let p = policies.get(key);
-  if (!p) policies.set(key, (p = new AutoCheckpointPolicy()));
+  if (!p) policies.set(key, (p = new AutoCheckpointPolicy(thresholds)));
   return p;
 };
 
@@ -36,14 +40,15 @@ export function setAssistantWorking(on: boolean) {
 /** Takes a checkpoint of a document now (the end of an assistant message, a restore). */
 export async function checkpointNow(key: string, markups: readonly Markup[], by: CheckpointBy, label: string) {
   const taken = await checkpointStore().capture(key, markups, by, label);
-  policyFor(key).taken(Date.now());
+  policyFor(key).taken();
   return taken;
 }
 
 /**
  * Automatic checkpoints of every open document's markups, whoever changes them: one when a
- * document is first seen, then after significant changes (a big delete, a bulk change, many edits)
- * and every couple of minutes while edits are waiting. Checkpoints the same as the last are skipped.
+ * document is first seen, then after significant changes (a big delete, a bulk change, many edits),
+ * and, with edits waiting, when the person stops: the window loses focus or is hidden, or the
+ * document closes. No timer. Checkpoints the same as the last are skipped.
  */
 export function useAutoCheckpoints(docs: readonly Watched[]) {
   const keys = docs.map((d) => d.key).join('\n');
@@ -51,7 +56,13 @@ export function useAutoCheckpoints(docs: readonly Watched[]) {
     const offs: (() => void)[] = [];
     const last = new Map<string, Snapshot>();
     const take = (d: Watched, by: CheckpointBy, label: string) => {
-      void checkpointNow(d.key, d.store.all(), by, label).catch(() => undefined);
+      let markups: Markup[];
+      try {
+        markups = d.store.all();
+      } catch {
+        return; // The document's store is already closed.
+      }
+      void checkpointNow(d.key, markups, by, label).catch(() => undefined);
     };
     for (const d of docs) {
       const policy = policyFor(d.key);
@@ -62,18 +73,27 @@ export function useAutoCheckpoints(docs: readonly Watched[]) {
           const now = snapshot(d.store);
           const changes = diffSnapshots(last.get(d.key) ?? new Map(), now);
           last.set(d.key, now);
-          const removed = changes.filter((c) => !c.after).length;
-          const kind: EditKind = changes.length >= BULK ? 'bulk' : removed >= 3 ? 'delete' : 'edit';
-          if (policy.noteEdit(changes.length, kind, Date.now()) === 'now' && !assistantWorking) take(d, 'you', d.store.undoHistory()[0]?.label ?? '');
+          const kind = policy.kindOf(changes.length, changes.filter((c) => !c.after).length);
+          if (policy.noteEdit(changes.length, kind) === 'now' && !assistantWorking) take(d, 'you', d.store.undoHistory()[0]?.label ?? '');
         }),
       );
     }
-    const timer = setInterval(() => {
-      for (const d of docs) if (!assistantWorking && policyFor(d.key).tick(Date.now())) take(d, 'you', d.store.undoHistory()[0]?.label ?? '');
-    }, TICK_MS);
+    const settle = () => {
+      for (const d of docs) if (!assistantWorking && policyFor(d.key).settle()) take(d, 'you', d.store.undoHistory()[0]?.label ?? '');
+    };
+    const onHidden = () => {
+      if (document.visibilityState === 'hidden') settle();
+    };
+    window.addEventListener('blur', settle);
+    window.addEventListener('pagehide', settle);
+    document.addEventListener('visibilitychange', onHidden);
     return () => {
-      clearInterval(timer);
+      window.removeEventListener('blur', settle);
+      window.removeEventListener('pagehide', settle);
+      document.removeEventListener('visibilitychange', onHidden);
       offs.forEach((off) => off());
+      // A document closing (or the set changing): its waiting edits are kept now.
+      settle();
     };
     // The documents by key: a re-render with the same documents keeps the subscriptions.
   }, [keys]);

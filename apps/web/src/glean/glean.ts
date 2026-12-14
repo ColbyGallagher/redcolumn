@@ -32,8 +32,16 @@ export type GleanAgentType = (typeof GLEAN_AGENT_TYPES)[number];
 /** Custom agents are picked with this prefix on their id, agent types with none. */
 const AGENT_PREFIX = 'agent:';
 
-/** Pages of 100 agents read for the model menu; more than this many agents are not listed. */
-const MAX_AGENT_PAGES = 10;
+/** Agents asked for in one request (the Platform API's page size). */
+const AGENT_PAGE_SIZE = 100;
+
+/** Agents read for the model menu unless told otherwise (Preferences › Interface › Chat). */
+export const DEFAULT_MAX_AGENTS = 1000;
+
+export interface GleanProviderOptions {
+  /** Most agents read for the model menu; read when the menu is filled. */
+  maxAgents?: () => number;
+}
 
 export interface GleanModelLabels {
   agentType: (type: GleanAgentType) => { label: string; description: string };
@@ -136,10 +144,12 @@ export class GleanProvider implements ChatProvider {
   readonly toolMode = 'text' as const;
   private transport: GleanTransport;
   private labels: GleanModelLabels;
+  private maxAgents: () => number;
 
-  constructor(transport: GleanTransport, labels: GleanModelLabels) {
+  constructor(transport: GleanTransport, labels: GleanModelLabels, options: GleanProviderOptions = {}) {
     this.transport = transport;
     this.labels = labels;
+    this.maxAgents = options.maxAgents ?? (() => DEFAULT_MAX_AGENTS);
   }
 
   /** The agent types, then the custom agents Glean lists for this person. */
@@ -187,9 +197,10 @@ export class GleanProvider implements ChatProvider {
    */
   private async platformAgents(signal?: AbortSignal): Promise<unknown[] | null> {
     const all: unknown[] = [];
+    const max = Math.max(1, this.maxAgents());
     let cursor: string | null = null;
-    for (let page = 0; page < MAX_AGENT_PAGES; page++) {
-      const { json } = await this.call('agents', { page_size: 100, ...(cursor ? { cursor } : {}) }, signal);
+    for (let page = 0; all.length < max; page++) {
+      const { json } = await this.call('agents', { page_size: Math.min(AGENT_PAGE_SIZE, max - all.length), ...(cursor ? { cursor } : {}) }, signal);
       if (!json) return page === 0 ? null : all;
       const list = Array.isArray(json.results) ? json.results : Array.isArray(json.agents) ? json.agents : null;
       if (!list) return page === 0 ? null : all;
@@ -197,7 +208,7 @@ export class GleanProvider implements ChatProvider {
       cursor = json.has_more === true && typeof json.next_cursor === 'string' && json.next_cursor ? json.next_cursor : null;
       if (!cursor) break;
     }
-    return all;
+    return all.slice(0, max);
   }
 
   /** The Client API's agent list (deprecated by Glean), for instances without the Platform API. */

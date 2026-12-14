@@ -13,6 +13,7 @@ import { loadConnectors } from '../chat/registry';
 import { sheetCells } from '../chat/sheet';
 import { displayText, runChatTurn, type ChatEntry, type ToolCall } from '../chat/toolLoop';
 import { checkpointNow, setAssistantWorking } from '../chat/useAutoCheckpoints';
+import { settings } from '../settings/settings';
 import { describeToolCall, keyValues, MAX_DETAILS, type ActionText } from '../desktop/actionText';
 import { desktop, type ChatAccount } from '../desktop/host';
 import { SparkIcon } from './chat/ChatPane';
@@ -301,7 +302,13 @@ function Conversation({ connector, account, run, host, commandLabel, policy, onS
     setAssistantWorking(true);
     setRows((list) => [...list, { entry: { kind: 'user', text }, turn, mentions: picked.filter((item) => text.includes(`@${item.label}`)) }]);
     try {
+      const prefs = settings.get();
       turns.current = await runChatTurn({
+        maxSteps: prefs.chatMaxToolRounds,
+        reasks: prefs.chatReasks,
+        maxCallsPerReply: prefs.chatMaxCallsPerReply,
+        maxResultChars: prefs.chatMaxResultChars,
+        pictures: { count: prefs.chatPicturesPerMessage, maxBytes: prefs.chatPictureMaxMb * 1024 * 1024 },
         provider,
         modelId,
         host: tools,

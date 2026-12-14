@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, beforeEach, test } from 'node:test';
 import { DriveAuthError, DriveForbiddenError } from './DriveApi';
-import { authorizeUrl, codeChallenge, DropboxAuth, newVerifier, parseDropboxLink } from './dropbox';
+import { authorizeUrl, codeChallenge, DropboxAuth, newVerifier, parseDropboxLink, redirectAnswer } from './dropbox';
 import { DropboxDrive, DropboxError, type DropboxTokens } from './dropboxDrive';
 import { CheckedOutError, Project } from '../projects/Project';
 
@@ -754,4 +754,19 @@ test('a Project on Dropbox: a member checks a file out, the owner sees the lock,
   const again = await Project.open(drive((await signedIn('dbid:hana')).auth), owner.id, { name: 'hana@example.com', email: 'hana@example.com' }, opts);
   assert.equal(again.level, 'owner');
   for (const p of [owner, member, again]) p.close();
+});
+
+test('the Dropbox sign-in wait (Preferences) is how long an unanswered sign-in window is waited for', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const answer = redirectAnswer('state-1', 3 * 60_000);
+  const seen: { error?: unknown } = {};
+  answer.done.catch((err) => (seen.error = err));
+  t.mock.timers.tick(3 * 60_000 - 1);
+  await Promise.resolve();
+  assert.ok(!('error' in seen), 'still waiting just before 3 minutes');
+  t.mock.timers.tick(1);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.ok(seen.error instanceof DriveAuthError, 'given up at 3 minutes');
+  answer.stop();
 });

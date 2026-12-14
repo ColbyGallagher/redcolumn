@@ -18,7 +18,7 @@ Files saved into the hot folder open in redcolumn on their own, while the app is
 1. In **Documents**, make a folder named **redcolumn**, and inside it a folder named **Hot Folder**.
 2. Start (or restart) redcolumn. It watches the folder from then on.
 
-Each file opens once it has finished being written. It is then moved into **Hot Folder › Imported** and opened from there, so markups you save go into that copy. Files redcolumn cannot open go to **Hot Folder › Not imported**.
+Each file opens once it has finished being written: redcolumn looks when the folder changes, and opens a file once it has not changed for 2 seconds (**Settle Time** in {{File > Preferences…}} › **Import/Export › Hot Folder**). A hot folder on a network drive that does not report changes needs **Also Look Every** set too. It is then moved into **Hot Folder › Imported** and opened from there, so markups you save go into that copy. Files redcolumn cannot open go to **Hot Folder › Not imported**.
 
 ### Print to the hot folder from any Windows program
 

@@ -235,6 +235,10 @@ export class DriveSession implements CollabSession {
   private stale = false;
   /** Stops listening for changes (drives that announce them). */
   private unwatch: (() => void) | null = null;
+  /** The drive's change stream is connected (a relay): changes arrive by it, so the folder is not polled. */
+  private streamOnline = false;
+  /** Wakes the poll loop waiting while the change stream is connected. */
+  private wakePoll: (() => void) | null = null;
   private timers = new Set<ReturnType<typeof setTimeout>>();
   private flushTimer: ReturnType<typeof setTimeout> | undefined;
   private presenceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -292,7 +296,15 @@ export class DriveSession implements CollabSession {
 
   private startTimers() {
     // A drive that announces changes (a relay) is read the moment one comes in, not only on the next poll.
-    this.unwatch = this.api.watch?.(this.folderId, () => this.changed()) ?? null;
+    this.unwatch =
+      this.api.watch?.(
+        this.folderId,
+        () => this.changed(),
+        (online) => {
+          this.streamOnline = online;
+          if (!online) this.wakePoll?.();
+        },
+      ) ?? null;
     if (this.opts.pollMs !== 0) {
       void this.pollLoop();
       this.every(HEARTBEAT_MS, () => void this.pushPresence());
@@ -566,6 +578,12 @@ export class DriveSession implements CollabSession {
 
   private async pollLoop() {
     while (!this.destroyed) {
+      if (this.streamOnline) {
+        // Changes come by the stream; poll again only once it drops.
+        await new Promise<void>((r) => (this.wakePoll = r));
+        this.wakePoll = null;
+        continue;
+      }
       await this.poll();
       const visible = typeof document === 'undefined' || !document.hidden;
       await new Promise<void>((r) => this.later(visible ? (this.opts.pollMs ?? 3000) : 15_000, r));
@@ -1218,6 +1236,7 @@ export class DriveSession implements CollabSession {
     this.destroyed = true;
     this.unwatch?.();
     this.unwatch = null;
+    this.wakePoll?.();
     for (const t of this.timers) clearTimeout(t);
     this.timers.clear();
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.onVisible);

@@ -7,9 +7,9 @@ Open them with {{Document > Checkpoints…}}, or with the **Checkpoints** tab at
 ## When a checkpoint is taken
 
 - When a document is opened.
-- After a big change: deleting three or more markups at once, or changing many at once, such as an import, a paste or Apply to All.
+- After a big change: deleting three or more markups at once, or changing 20 or more at once, such as an import, a paste or Apply to All.
 - After ten changed markups.
-- Every couple of minutes while there are changes that are not in a checkpoint yet.
+- When you stop, with changes that are not in a checkpoint yet: when you switch to another window, hide redcolumn, or close the document.
 - At the end of every chat answer that changed markups.
 - When you click **Take Checkpoint**.
 
@@ -31,3 +31,5 @@ Click **Restore**. The document's markups become the checkpoint's markups. Befor
 ## What checkpoints keep
 
 Checkpoints keep markups only, in this browser profile on this computer. They are not added to the PDF. Changes to the pages themselves are kept as [Revisions](#revisions) under {{Document > Revisions…}}. Each document keeps its newest 60 checkpoints, up to 25 MB. Older ones are deleted first.
+
+All these numbers can be changed in {{File > Preferences…}} under **Interface › Chat › Checkpoints**: **Checkpoint after Changes**, **Bulk Change**, **Big Delete**, **Checkpoints Kept per Document** and **Checkpoint Space per Document**.

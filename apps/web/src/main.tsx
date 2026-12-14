@@ -12,6 +12,7 @@ import { microsoftUser, signOutOfMicrosoft, staySignedInToMicrosoft } from './st
 import { addDomBusyChecks, busyReasons, setUpdateGate, UpdateGate } from './offline/updates';
 import { startProfileBackup } from './workspace/profileBackup';
 import { installTheme } from './theme/theme';
+import { installHotFolderTiming } from './desktop/hotFolderTiming';
 import { installDialogDrag } from './dialogDrag';
 import { installDialogFocus } from './dialogFocus';
 import { installNoMiddleClickPaste } from './middleClickPaste';
@@ -31,6 +32,7 @@ if (window.top !== window.self) {
 }
 
 installTheme();
+installHotFolderTiming(desktop());
 installLogCapture();
 logManagedPolicy();
 installDesktopBridge();

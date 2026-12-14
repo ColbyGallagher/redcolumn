@@ -1086,8 +1086,8 @@ const microsoftEmail = () => microsoftUser()?.email ?? null;
 const noSignIn = async () => {};
 /** Whether Live Sessions can live in a shared folder on this computer (the desktop app only). */
 const folderSessionsAvailable = () => !!desktop()?.folder;
-/** A relay announces each change, so its sessions poll only now and then, in case that stream drops. */
-const RELAY_POLL_MS = 10_000;
+/** A relay announces each change, so its sessions poll only while that stream is down (Preferences › Advanced › Connections). */
+const relayPollMs = () => settings.get().relayPollSeconds * 1000;
 
 /**
  * Checks a relay can carry a session from here: the page must be able to encrypt (https or this
@@ -5768,7 +5768,7 @@ export function App() {
         }
         if (ref.backend === 'relay') {
           await checkRelayReachable(ref.id);
-          enterStudio(await DriveSession.join(new (await import('./studio/drive/relayDrive')).RelayDrive(), ref.id, authorRef.current, { authorize: noSignIn, onRemoved, interactive, pollMs: RELAY_POLL_MS }));
+          enterStudio(await DriveSession.join(new (await import('./studio/drive/relayDrive')).RelayDrive(), ref.id, authorRef.current, { authorize: noSignIn, onRemoved, interactive, pollMs: relayPollMs() }));
           setStudioInvite(null);
           return;
         }
@@ -5892,7 +5892,7 @@ export function App() {
             access: req.access,
             expiresAt: req.expiresAt,
             encrypt: true,
-            pollMs: RELAY_POLL_MS,
+            pollMs: relayPollMs(),
           });
           rememberRelay(req.relay);
           holder.id = session.id;
@@ -8806,7 +8806,9 @@ export function App() {
           // The room around the item, not just its flag.
           const page = o.doc.pages[m.pageIndex];
           const side = page ? Math.max(page.width, page.height) : Number.POSITIVE_INFINITY;
-          const snap = req.snapshots ? await snapshotOf(o, m, 900, punchSnapshotRegion(shapeBounds(m), { w: side, h: side })) : null;
+          const prefs = settings.get();
+          const region = punchSnapshotRegion(shapeBounds(m), { w: side, h: side }, { zoom: prefs.punchSnapshotZoom, minWidth: prefs.punchSnapshotMinWidth });
+          const snap = req.snapshots ? await snapshotOf(o, m, 900, region) : null;
           const snapBlob = snap ? await new Promise<Blob | null>((resolve) => snap.toBlob(resolve, 'image/jpeg', 0.85)) : null;
           const photos = req.photos ? ((await flattenPhotosOf([m])).get(m.id) ?? []) : [];
           items.push({

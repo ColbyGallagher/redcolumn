@@ -385,7 +385,7 @@ msgstr "Modification du champ"
 msgid "Changing the tab order"
 msgstr "Modification de l’ordre de tabulation"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/components/StatusBar.tsx apps/web/src/components/chat/ChatPane.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/components/StatusBar.tsx apps/web/src/components/chat/ChatPane.tsx
 msgid "Chat"
 msgstr "Discussion"
 
@@ -7622,11 +7622,11 @@ msgstr "comparée et entourée de nuages"
 msgid "overlaid into one PDF"
 msgstr "superposée dans un seul PDF"
 
-#: apps/web/src/components/CompareDialog.tsx
+#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/PreferencesDialog.tsx
 msgid "pixels"
 msgstr "pixels"
 
-#: apps/web/src/components/CompareDialog.tsx
+#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/PreferencesDialog.tsx
 msgid "pt"
 msgstr "pt"
 
@@ -13102,8 +13102,44 @@ msgid "Pan"
 msgstr "Panoramique"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "A Live Session on a relay gets each change as it happens. While that connection is down, the session looks for changes this often instead."
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "A change of this many markups at once (an import, a paste, Apply to All) is kept as a checkpoint at once."
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "A checkpoint is taken once this many markups have changed since the last. Fewer changes are kept when you leave the window or close the document."
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "A file saved into the hot folder is opened once it has not changed for this long, so a file still being written is not opened half done."
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "A pixel is ink only when it is at least this many grey levels (of 255) darker than the paper around it, so paper texture is not ink."
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "A pixel is ink when it is this much darker than the paper around it. Lower finds fainter lines, and more noise."
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "A rectangular Snapshot keeps the drawing as lines, so it stays sharp when zoomed in and can be snapped to"
 msgstr "Un instantané rectangulaire conserve le dessin sous forme de lignes ; il reste net en zoom et peut servir d’accrochage"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "A reply whose tool calls cannot be used is sent back to be corrected this many times in a row before the chat gives up (0: never)."
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "A snapshot is never narrower than this, so a small flag still shows the room it is in. Its height is three quarters of its width."
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "A tool result longer than this is cut, so one long list does not fill the chat service’s memory."
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Absolute"
@@ -13154,6 +13190,10 @@ msgid "Advanced"
 msgstr "Avancé"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Agents read for the model menu, 100 at a time."
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Algorithm"
 msgstr "Algorithme"
 
@@ -13164,6 +13204,10 @@ msgstr "Alphanumérique croissant"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Alphanumeric Descending"
 msgstr "Alphanumérique décroissant"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Also Look Every"
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Alt + Left Mouse"
@@ -13200,6 +13244,10 @@ msgstr "Demander quand une feuille est lente à dessiner"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Assign to Categories by"
 msgstr "Affecter aux catégories selon"
+
+#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/StatusBar.tsx apps/web/src/components/chat/ChatPane.tsx apps/web/src/components/chat/CheckpointsView.tsx
+msgid "Assistant"
+msgstr "Assistant"
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Attach Photo"
@@ -13258,7 +13306,15 @@ msgid "Back Up…"
 msgstr "Sauvegarder…"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Big Delete"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Bring replies when pasting markups"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Bulk Change"
 msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
@@ -13286,6 +13342,22 @@ msgid "Chat: ask before the assistant changes markups"
 msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Checkpoint Space per Document"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Checkpoint after Changes"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/chat/ChatPane.tsx apps/web/src/components/chat/CheckpointsView.tsx
+msgid "Checkpoints"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Checkpoints Kept per Document"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Clicking a Saved Tool"
 msgstr "Clic sur un outil enregistré"
 
@@ -13300,6 +13372,14 @@ msgstr "Fermer sans enregistrer"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Confirm before Deleting Markups"
 msgstr "Confirmer avant de supprimer des marquages"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Connect Shapes: In-Line Tolerance"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Connections"
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Continuous Mode"
@@ -13373,6 +13453,10 @@ msgstr "Zoom par défaut"
 msgid "Degrees, Minutes, Seconds"
 msgstr "Degrés, minutes, secondes"
 
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Deleting this many markups at once is kept as a checkpoint at once."
+msgstr ""
+
 #: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ShapeGeometry.tsx
 msgid "Diameter"
 msgstr "Diamètre"
@@ -13408,6 +13492,14 @@ msgstr "Numéro de plan"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Draws with its style"
 msgstr "Dessine avec son style"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Dropbox Sign-In Wait"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Each item’s snapshot shows this many times the item’s size, so it shows where on the sheet the item is."
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Elide Common Prefix in Tabs"
@@ -13538,6 +13630,14 @@ msgid "Highlight Opacity"
 msgstr "Opacité du surlignage"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Hot Folder"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "How long to wait for the Dropbox sign-in window. A window closed without signing in sends no answer, so the wait ends only after this time."
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Image Drag/Drop Behaviour"
 msgstr "Comportement du glisser-déposer d’images"
 
@@ -13572,6 +13672,18 @@ msgstr "Importation/exportation"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Include Upper Case Words"
 msgstr "Inclure les mots en majuscules"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Ink Contrast"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Ink Darkness"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Ink marks smaller than this each way (text, specks, stipple) are not walls. Larger values ignore more; smaller ones keep thin short walls."
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Interface"
@@ -13614,6 +13726,14 @@ msgid "Language"
 msgstr "Langue"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Largest Picture"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Largest Scan"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Left Mouse"
 msgstr "Clic gauche"
 
@@ -13624,6 +13744,10 @@ msgstr "Laisser une application intégratrice définir les identifiants de docum
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Lines, ends and intersections in the PDF (hold Alt to bypass)"
 msgstr "Lignes, extrémités et intersections du PDF (maintenez Alt pour ignorer)"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Longest Tool Result"
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Low"
@@ -13672,6 +13796,14 @@ msgstr "Minutes"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Monochrome"
 msgstr "Monochrome"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "More tool calls than this in one reply are refused and the reply is sent back."
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Most Agents Listed"
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Mouse Controls"
@@ -13846,6 +13978,18 @@ msgid "Pick a PDF; it is added to your Library"
 msgstr "Choisissez un PDF ; il est ajouté à votre bibliothèque"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Pictures bigger than this are not passed on. The desktop app takes at most 8 MB."
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Pictures per Message"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Pictures that tools return (page views, snapshots) passed on with one message. The desktop app takes at most 4."
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Place several copies in a row; press Esc to stop"
 msgstr "Placer plusieurs copies à la suite ; appuyez sur Échap pour arrêter"
 
@@ -13886,8 +14030,16 @@ msgid "Previous Revisions"
 msgstr "Révisions précédentes"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Punch Report Snapshots"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Put every preference back to its default (press Save to keep)"
 msgstr "Rétablir toutes les préférences à leurs valeurs par défaut (appuyez sur Enregistrer pour conserver)"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Re-asks after a Bad Reply"
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Read it off each page automatically"
@@ -13910,6 +14062,10 @@ msgid "Relative"
 msgstr "Relatif"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Relay Check Interval"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Remove the selected row"
 msgstr "Supprimer la ligne sélectionnée"
 
@@ -13924,6 +14080,14 @@ msgstr "Supprimer le mot sélectionné"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Reopen Files from Last Session on Startup"
 msgstr "Rouvrir les fichiers de la dernière session au démarrage"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Replies that ask for tools before the chat stops and says so. Each round is one more request to the chat service."
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/Ribbon.tsx
+msgid "Reports"
+msgstr "Rapports"
 
 #: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx
 msgid "Reset to defaults"
@@ -14018,8 +14182,20 @@ msgid "Saved with your preferences; RedColumn does not use this yet."
 msgstr "Enregistré avec vos préférences ; RedColumn ne l’utilise pas encore."
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Scan Resolution"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Scanned Colour Images as JPEG"
 msgstr "Images couleur numérisées en JPEG"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Scanned Pages"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Scanned pages are read at this resolution to find rooms. Higher finds narrower gaps but takes longer."
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Scroll"
@@ -14036,6 +14212,14 @@ msgstr ""
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Set Options"
 msgstr "Définir les options"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Settle Time"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Shapes whose centres are less than this far apart across the row count as in one row or column, so Connect Shapes joins them in order along it (clicked shapes rarely line up exactly)."
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Sheet Name"
@@ -14130,6 +14314,10 @@ msgid "Sketch"
 msgstr "Croquis"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Smallest Snapshot"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Smooth Damping"
 msgstr "Amortissement fluide"
 
@@ -14186,6 +14374,10 @@ msgid "Snapshot Resolution"
 msgstr "Résolution des instantanés"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Snapshot Zoom"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Sort Order"
 msgstr "Ordre de tri"
 
@@ -14196,6 +14388,10 @@ msgstr "Trier les pages étiquetées par numéro de feuille"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Sorting"
 msgstr "Tri"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Speck Size"
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Speed & Feel"
@@ -14290,12 +14486,32 @@ msgid "The annotation eraser deletes any markup it touches, instead of rubbing o
 msgstr "La gomme d’annotation supprime tout marquage qu’elle touche, au lieu d’effacer des parties de traits de stylo"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "The hot folder is Documents › redcolumn › Hot Folder, in the desktop app."
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "The hot folder is looked at whenever it changes. Some network drives do not report changes: for a hot folder on one, set how often to look anyway (0: only when it changes)."
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "The middle of closed markups: rectangles, polygons and areas"
 msgstr "Le milieu des marquages fermés : rectangles, polygones et surfaces"
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "The new language and number format apply when redcolumn restarts."
 msgstr "La nouvelle langue et le nouveau format des nombres s’appliquent au redémarrage de redcolumn."
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "The oldest checkpoints go first once a document has more than this."
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "The oldest checkpoints go first once a document’s checkpoints take more than this. The newest is always kept."
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "The page read is never more than this many pixels along its longer side, so a large sheet stays quick."
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "The top, bottom, left and right of circles, arcs and ellipses"
@@ -14312,6 +14528,14 @@ msgstr "Ce navigateur"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "This is not a RedColumn preferences file."
 msgstr "Ce n’est pas un fichier de préférences RedColumn."
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Tool Calls per Reply"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Tool Rounds per Message"
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Touching a circle or arc from the point being drawn from"
@@ -14442,6 +14666,10 @@ msgid "Zooms toward the surface under the pointer, scaling speed by distance so 
 msgstr "Zoome vers la surface sous le pointeur en adaptant la vitesse à la distance afin de ralentir à l’approche et de ne jamais traverser les objets"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "characters"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "days (0: any time)"
 msgstr "jours (0 : à tout moment)"
 
@@ -14450,8 +14678,29 @@ msgid "in (set by Units)"
 msgstr "in (défini par Unités)"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "markups"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "minutes"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "mm (set by Units)"
 msgstr "mm (défini par Unités)"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "seconds"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "seconds (0: off)"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/i18n/names.ts
+msgctxt "tool"
+msgid "Smart Fill"
+msgstr "Remplissage intelligent"
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "{count, plural, one {# Digital ID} other {# Digital IDs}} added."
@@ -17160,10 +17409,6 @@ msgstr "Un seul fichier, un jeu de pages par rapport"
 #: apps/web/src/components/ReportsDialog.tsx
 msgid "One workbook, a sheet per report"
 msgstr "Un seul classeur, une feuille par rapport"
-
-#: apps/web/src/components/ReportsDialog.tsx apps/web/src/components/Ribbon.tsx
-msgid "Reports"
-msgstr "Rapports"
 
 #: apps/web/src/components/ReportsDialog.tsx
 msgid "Selected markups"
@@ -20441,10 +20686,6 @@ msgstr "Arc : cliquez sur un point de la courbe, puis sur l’extrémité de l�
 msgid "Arc: click the arc end"
 msgstr "Arc : cliquez sur l’extrémité de l’arc"
 
-#: apps/web/src/components/StatusBar.tsx apps/web/src/components/chat/ChatPane.tsx apps/web/src/components/chat/CheckpointsView.tsx
-msgid "Assistant"
-msgstr "Assistant"
-
 #: apps/web/src/components/StatusBar.tsx
 msgid "Chat with the assistant about your drawings"
 msgstr ""
@@ -22129,10 +22370,6 @@ msgstr "· Publiée le {releaseDate}"
 
 #: apps/web/src/components/chat/ChatPane.tsx
 msgid "Chat views"
-msgstr ""
-
-#: apps/web/src/components/chat/ChatPane.tsx apps/web/src/components/chat/CheckpointsView.tsx
-msgid "Checkpoints"
 msgstr ""
 
 #: apps/web/src/components/chat/ChatPane.tsx
@@ -25569,11 +25806,6 @@ msgstr "Sélectionner du texte"
 msgctxt "tool"
 msgid "Signature"
 msgstr "Signature"
-
-#: apps/web/src/i18n/names.ts
-msgctxt "tool"
-msgid "Smart Fill"
-msgstr "Remplissage intelligent"
 
 #: apps/web/src/i18n/names.ts
 msgctxt "tool"

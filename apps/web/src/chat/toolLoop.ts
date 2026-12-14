@@ -56,6 +56,14 @@ export interface LoopOptions {
   userText: string;
   /** Replies with tool calls allowed before the loop stops and says so. */
   maxSteps?: number;
+  /** Text tool loop: malformed replies sent back to be corrected, in a row, before it gives up. Default 1. */
+  reasks?: number;
+  /** Text tool loop: tool calls taken from one reply. Default MAX_CALLS_PER_REPLY. */
+  maxCallsPerReply?: number;
+  /** Tool results longer than this many characters are cut. Default MAX_RESULT_CHARS. */
+  maxResultChars?: number;
+  /** Pictures passed on per round of tools, and the largest (bytes). Default DEFAULT_PICTURES. */
+  pictures?: PictureLimits;
   /** More instructions for the AI (how this chat shows its answers). */
   guide?: string;
   events?: LoopEvents;
@@ -70,6 +78,18 @@ export const MAX_RESULT_CHARS = 30_000;
 
 /** Pictures passed on per round of tools. */
 export const MAX_PICTURES = 4;
+
+/** Pictures from tool results passed on per round: how many, and how big each may be (bytes). */
+export interface PictureLimits {
+  count: number;
+  maxBytes: number;
+}
+
+/** The desktop app's Glean upload takes at most 4 pictures of 8 MB (gleanOrigin.ts). */
+export const DEFAULT_PICTURES: PictureLimits = { count: MAX_PICTURES, maxBytes: 8 * 1024 * 1024 };
+
+/** Base64 is 4 characters for every 3 bytes. */
+export const pictureBytes = (img: { data: string }) => (img.data.length * 3) / 4;
 
 /** Who the AI is talking to, for every service. English: it is read by the AI. */
 export const INTRO = 'You are chatting inside redcolumn, a PDF markup and construction takeoff app, and can use its tools on the drawings the person has open.';
@@ -146,9 +166,9 @@ function typeMatches(type: unknown, value: unknown): boolean {
   }
 }
 
-/** A tool result cut to MAX_RESULT_CHARS, saying how much was cut. */
-export function cutResult(text: string): string {
-  return text.length > MAX_RESULT_CHARS ? `${text.slice(0, MAX_RESULT_CHARS)}\n[cut: ${text.length - MAX_RESULT_CHARS} more characters]` : text;
+/** A tool result cut to `max` characters (MAX_RESULT_CHARS unless set), saying how much was cut. */
+export function cutResult(text: string, max = MAX_RESULT_CHARS): string {
+  return text.length > max ? `${text.slice(0, max)}\n[cut: ${text.length - max} more characters]` : text;
 }
 
 /** Runs one tool, turning a throw (a denial, a failure) into a failed result. */
@@ -213,6 +233,7 @@ export async function runNativeTurn(options: LoopOptions & { quietUser?: boolean
     steps++;
     const results: NativeToolResult[] = [];
     let pictures = 0;
+    const limits = options.pictures ?? DEFAULT_PICTURES;
     for (const call of calls) {
       signal?.throwIfAborted();
       const tool = byName.get(call.name);
@@ -224,10 +245,11 @@ export async function runNativeTurn(options: LoopOptions & { quietUser?: boolean
         outcome = await runTool(host, call, signal);
         events.onEntry?.({ kind: 'tool', name: call.name, arguments: call.arguments, ok: outcome.ok, text: outcome.text });
       }
-      const images = provider.nativeImages ? (outcome.images ?? []).slice(0, Math.max(0, MAX_PICTURES - pictures)) : [];
+      const fitting = (outcome.images ?? []).filter((img) => pictureBytes(img) <= limits.maxBytes);
+      const images = provider.nativeImages ? fitting.slice(0, Math.max(0, limits.count - pictures)) : [];
       pictures += images.length;
-      const note = outcome.images?.length && !images.length ? '\n[A picture could not be passed on: this chat service takes no pictures. Use the text.]' : '';
-      results.push({ callId: call.id, name: call.name, ok: outcome.ok, text: cutResult(outcome.text) + note, ...(images.length ? { images } : {}) });
+      const note = !outcome.images?.length || images.length ? '' : provider.nativeImages ? '\n[The picture was not passed on (Preferences limit the number and size of pictures sent). Use the text.]' : '\n[A picture could not be passed on: this chat service takes no pictures. Use the text.]';
+      results.push({ callId: call.id, name: call.name, ok: outcome.ok, text: cutResult(outcome.text, options.maxResultChars) + note, ...(images.length ? { images } : {}) });
     }
     turns.push({ role: 'user', text: '', toolResults: results });
   }

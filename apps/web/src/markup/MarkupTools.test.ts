@@ -1818,6 +1818,32 @@ test('Connect Shapes reads shapes in one column top to bottom, even when clicks 
   assert.deepEqual(joins.sort(), ['a>b', 'b>c']);
 });
 
+test('Connect Shapes: the In-Line Tolerance preference decides which shapes count as one column', async () => {
+  const shape = (id: string, x: number, y: number): Markup => ({ id, type: 'flowShape', flowShape: 'process', pageIndex: 0, points: [[x - 60, y - 30], [x + 60, y + 30]], style: { ...DEFAULT_STYLES.flowShape }, status: 'none', author: 'Tester', createdAt: 1, modifiedAt: 1 });
+  const joinsAt = async (tolerance: number) => {
+    settings.set({ connectInLineTolerance: tolerance });
+    const h = await setup();
+    // A on the left; B 3 points right of C, but above it. Spread across (253) beats spread down (200).
+    h.store.add(shape('a', 200, 200));
+    h.store.add(shape('b', 453, 200));
+    h.store.add(shape('c', 450, 400));
+    h.tools.setTool('select');
+    h.tools.select(['a', 'b', 'c']);
+    h.tools.connectSelected();
+    const joins = h.store.all().filter((m) => m.type === 'connector').map((m) => `${m.connect?.from?.id}>${m.connect?.to?.id}`);
+    await h.store.destroy();
+    return joins.sort();
+  };
+  try {
+    // 1 point: 3 apart is not in line, so left to right: A, C (x 450), B (x 453).
+    assert.deepEqual(await joinsAt(1), ['a>c', 'c>b']);
+    // 5 points: B and C are one column, read top to bottom: A, B, C.
+    assert.deepEqual(await joinsAt(5), ['a>b', 'b>c']);
+  } finally {
+    settings.set({ connectInLineTolerance: 1 });
+  }
+});
+
 test('Area, Volume and Perimeter: dragging makes a four-point rectangle in one motion and keeps the tool', async () => {
   for (const type of ['area', 'volume', 'perimeter'] as const) {
     const h = await setup();

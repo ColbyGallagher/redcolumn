@@ -7,8 +7,8 @@ import { pdfArguments } from './pdf-args';
 /**
  * A hot folder: files saved or dropped into it open in redcolumn. It is how any program that can
  * print to a PDF file (Windows' "Microsoft Print to PDF", a CAD plotter's PDF driver, a scanner's
- * scan-to-folder) feeds the app. A file is taken once it has stopped growing: two looks in a row
- * see the same size and time. It is then moved into the Imported folder inside the hot folder and
+ * scan-to-folder) feeds the app. A file is taken once it has stopped growing: two looks in a row,
+ * the settle time apart, see the same size and time. It is then moved into the Imported folder inside the hot folder and
  * opened from there; a Word, Excel or PowerPoint file is first converted to a PDF beside it.
  * Anything the app cannot open goes to "Not imported", so the hot folder empties either way.
  */
@@ -57,8 +57,39 @@ export function freeName(dir: string, name: string, exists: (p: string) => boole
   return candidate;
 }
 
+/** When the folder is looked at (Preferences › Import/Export › Hot Folder). */
+export interface HotFolderTiming {
+  /** A file is taken once unchanged for this long (ms): looks after a change are this far apart. */
+  settleMs: number;
+  /** Also look this often (ms), for drives that report no changes; 0: only when the folder changes. */
+  pollMs: number;
+}
+
+export const DEFAULT_HOT_FOLDER_TIMING: HotFolderTiming = { settleMs: 2000, pollMs: 0 };
+
+/** Timing from the page, kept within bounds (seconds in, ms out); null when it is not timing. */
+export function checkHotFolderTiming(value: unknown): HotFolderTiming | null {
+  const { settleSeconds, pollSeconds } = (value ?? {}) as { settleSeconds?: unknown; pollSeconds?: unknown };
+  if (typeof settleSeconds !== 'number' || typeof pollSeconds !== 'number' || !Number.isFinite(settleSeconds) || !Number.isFinite(pollSeconds)) return null;
+  const settle = Math.min(600, Math.max(1, settleSeconds));
+  const poll = pollSeconds <= 0 ? 0 : Math.min(3600, Math.max(1, pollSeconds));
+  return { settleMs: settle * 1000, pollMs: poll * 1000 };
+}
+
+/** Watches a folder: calls `onChange` when something in it changes. Throws where the folder cannot be watched. */
+export type FolderWatch = (dir: string, onChange: () => void) => { close(): void };
+
+const nodeWatch: FolderWatch = (dir, onChange) => {
+  const watcher = fs.watch(dir, () => onChange());
+  watcher.on('error', () => undefined);
+  return watcher;
+};
+
 export interface HotFolderOptions {
   dir: string;
+  timing?: HotFolderTiming;
+  /** How the folder is watched; tests pass their own. */
+  watch?: FolderWatch;
   /** Opens a file in the app (a PDF, scan, drawing or model). */
   open: (filePath: string) => void;
   /** Converts an office file to a PDF; the PDF's path, or null when it could not be converted (the caller says why). */
@@ -69,12 +100,22 @@ export class HotFolder {
   private seen = new Map<string, string>();
   private busy = false;
   private again = false;
-  private watcher: fs.FSWatcher | null = null;
+  private watcher: { close(): void } | null = null;
   private poll: ReturnType<typeof setInterval> | null = null;
+  /** The one look waiting for the folder to settle; changes push it back rather than adding more. */
+  private settleTimer: ReturnType<typeof setTimeout> | null = null;
+  private running = false;
+  private timing: HotFolderTiming;
   private readonly opts: HotFolderOptions;
 
   constructor(opts: HotFolderOptions) {
     this.opts = opts;
+    this.timing = opts.timing ?? DEFAULT_HOT_FOLDER_TIMING;
+  }
+
+  /** Files seen at the last look that have not been taken yet (still being written, or held open). Empty files wait for a change. */
+  get waiting(): number {
+    return [...this.seen.values()].filter((stamp) => !stamp.startsWith('0:')).length;
   }
 
   /** Looks at the folder once and takes what has settled since the last look. Returns the paths it opened. */
@@ -128,24 +169,61 @@ export class HotFolder {
   }
 
   /**
-   * Watches the folder: a look whenever it changes, and one every `everyMs` besides, because a file
-   * counts as settled only when a later look finds it unchanged (and some network drives send no events).
+   * Watches the folder. A change arms one look the settle time later (further changes push it
+   * back), and while files are still waiting each look arms the next, so a file is taken once two
+   * looks the settle time apart find it unchanged. A quiet folder is not looked at. Where the
+   * folder cannot be watched, or Preferences ask for it (drives that send no changes), it is also
+   * looked at every poll interval.
    */
-  start(everyMs = 2000): void {
+  start(): void {
+    this.running = true;
     try {
-      this.watcher = fs.watch(this.opts.dir, () => void this.scan());
-      this.watcher.on('error', () => undefined);
+      this.watcher = (this.opts.watch ?? nodeWatch)(this.opts.dir, () => this.changed());
     } catch {
       this.watcher = null;
     }
-    this.poll = setInterval(() => void this.scan(), everyMs);
-    void this.scan();
+    this.startPoll();
+    void this.look();
+  }
+
+  /** New timing from Preferences: applies to the next look. */
+  configure(timing: HotFolderTiming): void {
+    this.timing = timing;
+    if (!this.running) return;
+    this.startPoll();
+    if (this.settleTimer) this.changed();
   }
 
   stop(): void {
+    this.running = false;
     this.watcher?.close();
     this.watcher = null;
     if (this.poll) clearInterval(this.poll);
     this.poll = null;
+    if (this.settleTimer) clearTimeout(this.settleTimer);
+    this.settleTimer = null;
+  }
+
+  private startPoll() {
+    if (this.poll) clearInterval(this.poll);
+    this.poll = null;
+    const every = this.timing.pollMs || (this.watcher ? 0 : this.timing.settleMs);
+    if (every > 0) this.poll = setInterval(() => void this.scan(), every);
+  }
+
+  /** The folder changed: look once it has been quiet for the settle time. */
+  private changed() {
+    if (!this.running) return;
+    if (this.settleTimer) clearTimeout(this.settleTimer);
+    this.settleTimer = setTimeout(() => {
+      this.settleTimer = null;
+      void this.look();
+    }, this.timing.settleMs);
+  }
+
+  /** A look; files still waiting get another look the settle time later. */
+  private async look() {
+    await this.scan();
+    if (this.running && this.waiting > 0 && !this.settleTimer) this.changed();
   }
 }

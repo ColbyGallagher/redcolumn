@@ -91,3 +91,21 @@ test('at the step limit the calls are answered as not run, so the conversation s
   const answered = turns.flatMap((t) => t.toolResults ?? []).map((r) => r.callId);
   assert.deepEqual(answered, calls);
 });
+
+test('Longest Tool Result and the picture limits from Preferences apply to services with tool calls of their own', async () => {
+  const call: ChatReply = { text: '', sources: [], toolCalls: [{ id: 'a', name: 'list_markups', arguments: {} }] };
+  // The host returns 10 characters and a 3-byte picture ('AAA=').
+  let { provider, sent } = scripted([{ ...call }], true);
+  await runChatTurn({ provider, modelId: 'm', host: host([]), turns: [], userText: 'Look', maxResultChars: 4, pictures: { count: 4, maxBytes: 3 } });
+  let result = sent[1]!.turns.at(-1)!.toolResults![0]!;
+  assert.equal(result.text, 'xxxx\n[cut: 6 more characters]');
+  assert.deepEqual(result.images, [{ mimeType: 'image/png', data: 'AAA=' }], '3 bytes fits a 3-byte limit');
+  ({ provider, sent } = scripted([{ ...call }], true));
+  await runChatTurn({ provider, modelId: 'm', host: host([]), turns: [], userText: 'Look', pictures: { count: 4, maxBytes: 2 } });
+  result = sent[1]!.turns.at(-1)!.toolResults![0]!;
+  assert.equal(result.images, undefined, 'too big for a 2-byte limit');
+  assert.match(result.text, /not passed on \(Preferences limit/);
+  ({ provider, sent } = scripted([{ ...call }], true));
+  await runChatTurn({ provider, modelId: 'm', host: host([]), turns: [], userText: 'Look', pictures: { count: 0, maxBytes: 1000 } });
+  assert.equal(sent[1]!.turns.at(-1)!.toolResults![0]!.images, undefined, 'none at a count of 0');
+});

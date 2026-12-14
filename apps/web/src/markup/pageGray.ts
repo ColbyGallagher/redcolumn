@@ -1,9 +1,21 @@
 import type { PdfDocument } from '@nb/pdf-core';
-import { toGray, type GrayImage } from '@nb/measure';
+import { toGray, type GrayImage, type ScanFillOptions } from '@nb/measure';
 
-/** Pixels per point Smart Fill reads a scanned page at: 150 dpi, at most 2400 pixels across. */
-export function scanScale(width: number, height: number): number {
-  return Math.min(150 / 72, 2400 / Math.max(width, height, 1));
+/** Smart Fill preferences for scanned pages (Preferences › Tools › Smart Fill). */
+export interface ScanPrefs {
+  fillSpeckSize: number;
+  fillInkContrast: number;
+  fillInkLevels: number;
+}
+
+/** scanFill's speck size and ink threshold for a page read at `k` pixels per point. */
+export function scanFillPrefs(prefs: ScanPrefs, k: number): Pick<ScanFillOptions, 'minFeature' | 'ink'> {
+  return { minFeature: Math.round(prefs.fillSpeckSize * k), ink: { contrast: prefs.fillInkContrast / 100, levels: prefs.fillInkLevels } };
+}
+
+/** Pixels per point Smart Fill reads a scanned page at: `dpi`, at most `maxSide` pixels across (Preferences › Tools › Smart Fill). */
+export function scanScale(width: number, height: number, dpi = 150, maxSide = 2400): number {
+  return Math.min(dpi / 72, maxSide / Math.max(width, height, 1));
 }
 
 /** A page drawn in grey at `k` pixels per point, on white. */

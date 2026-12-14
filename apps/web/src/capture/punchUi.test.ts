@@ -47,3 +47,13 @@ test('a punch snapshot shows the drawing around the item, not just the flag', ()
   // At the corner of the sheet the region stays on the page.
   assert.deepEqual(punchSnapshotRegion({ x: 2, y: 2, w: 20, h: 16 }, page), { x: 0, y: 0, w: 360, h: 270 });
 });
+
+test('the Snapshot Zoom and Smallest Snapshot preferences size the punch snapshot', () => {
+  const page = { w: 1224, h: 792 };
+  // The 60 x 30 pt callout at 4 times: 240 pt wide, under a 300 pt minimum, so 300 x 225.
+  assert.deepEqual(punchSnapshotRegion({ x: 300, y: 300, w: 60, h: 30 }, page, { zoom: 4, minWidth: 300 }), { x: 330 - 150, y: 315 - 112.5, w: 300, h: 225 });
+  // At 10 times: 600 x 450.
+  assert.deepEqual(punchSnapshotRegion({ x: 300, y: 300, w: 60, h: 30 }, page, { zoom: 10, minWidth: 300 }), { x: 330 - 300, y: 315 - 225, w: 600, h: 450 });
+  // The 20 x 16 pt flag with a 200 pt minimum: 8 x 16 x 4/3 = 170.7 is still under it, so 200 x 150.
+  assert.deepEqual(punchSnapshotRegion({ x: 600, y: 400, w: 20, h: 16 }, page, { zoom: 8, minWidth: 200 }), { x: 610 - 100, y: 408 - 75, w: 200, h: 150 });
+});

@@ -56,9 +56,10 @@ export interface DriveApi {
   removeFolder?(folderId: string): Promise<void>;
   /**
    * Calls `onChange` as soon as anything in a folder changes (drives that can say so, such as a
-   * relay), so a session reads it at once instead of at its next poll. Returns a stop function.
+   * relay), so a session reads it at once instead of at its next poll, and `onOnline` as the change
+   * stream connects (the session then stops polling) and drops (it polls again). Returns a stop function.
    */
-  watch?(folderId: string, onChange: () => void): () => void;
+  watch?(folderId: string, onChange: () => void, onOnline?: (online: boolean) => void): () => void;
   /** Who a folder is shared with, as the drive reports it (for those allowed to see). */
   listPermissions?(folderId: string): Promise<DrivePermission[]>;
   /** Changes what one of those people (or the link) may do. */

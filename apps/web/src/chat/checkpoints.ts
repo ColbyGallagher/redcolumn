@@ -134,14 +134,15 @@ function fingerprint(markups: readonly Markup[]): { digest: string; bytes: numbe
 
 export class CheckpointStore {
   private backend: CheckpointBackend;
-  private limits: CheckpointLimits;
+  private limits: () => CheckpointLimits;
   private now: () => number;
   private newId: () => string;
   private listeners = new Set<(docKey: string) => void>();
 
-  constructor(backend: CheckpointBackend, limits: Partial<CheckpointLimits> = {}, now: () => number = Date.now, newId: () => string = () => crypto.randomUUID()) {
+  /** `limits` may be a function, read at each capture, so a changed preference applies at once. */
+  constructor(backend: CheckpointBackend, limits: Partial<CheckpointLimits> | (() => CheckpointLimits) = {}, now: () => number = Date.now, newId: () => string = () => crypto.randomUUID()) {
     this.backend = backend;
-    this.limits = { ...DEFAULT_LIMITS, ...limits };
+    this.limits = typeof limits === 'function' ? limits : () => ({ ...DEFAULT_LIMITS, ...limits });
     this.now = now;
     this.newId = newId;
   }
@@ -162,7 +163,8 @@ export class CheckpointStore {
     const kept = [checkpoint, ...existing];
     const drop: string[] = [];
     let total = kept.reduce((n, c) => n + c.bytes, 0);
-    while (kept.length > 1 && (kept.length > this.limits.maxPerDocument || total > this.limits.maxBytesPerDocument)) {
+    const limits = this.limits();
+    while (kept.length > 1 && (kept.length > limits.maxPerDocument || total > limits.maxBytesPerDocument)) {
       const old = kept.pop()!;
       total -= old.bytes;
       drop.push(old.id);
@@ -232,37 +234,52 @@ export function restoreCheckpoint(store: UndoableStore, checkpoint: Pick<Checkpo
 
 export type EditKind = 'edit' | 'delete' | 'bulk' | 'assistant';
 
+/** How many changed markups make an automatic checkpoint (Preferences › Interface › Chat). */
+export interface CheckpointThresholds {
+  /** Markups changed since the last checkpoint. */
+  editCount: number;
+  /** Markups changed at once: a bulk change (an import, a paste, Apply to All). */
+  bulkCount: number;
+  /** Markups deleted at once. */
+  deleteCount: number;
+}
+
+export const DEFAULT_THRESHOLDS: CheckpointThresholds = { editCount: 10, bulkCount: 20, deleteCount: 3 };
+
 /**
- * When to take an automatic checkpoint. No timers inside: the app calls tick() from its own
- * interval and noteEdit() as the store changes, with the time.
+ * When to take an automatic checkpoint, by what changed rather than by the clock: at once after a
+ * bulk change, a big delete or an assistant message, after enough edits, and when the person stops
+ * (settle(): the window loses focus or the document closes) with edits waiting. No timers.
  */
 export class AutoCheckpointPolicy {
-  private everyMs: number;
-  private significant: number;
   private pending = 0;
-  private last: number | null = null;
+  private readonly thresholds: () => CheckpointThresholds;
 
-  constructor(opts: { everyMs?: number; significantChanges?: number } = {}) {
-    this.everyMs = opts.everyMs ?? 120_000;
-    this.significant = opts.significantChanges ?? 10;
+  constructor(thresholds: () => CheckpointThresholds = () => DEFAULT_THRESHOLDS) {
+    this.thresholds = thresholds;
+  }
+
+  /** What a store change was, from how many markups it changed and how many of those it removed. */
+  kindOf(changedMarkups: number, removed: number): EditKind {
+    const t = this.thresholds();
+    return changedMarkups >= t.bulkCount ? 'bulk' : removed >= t.deleteCount ? 'delete' : 'edit';
   }
 
   /** 'now' after a big delete, a bulk change, an assistant message, or enough edits; else 'later'. */
-  noteEdit(changedMarkups: number, kind: EditKind, now: number): 'now' | 'later' {
+  noteEdit(changedMarkups: number, kind: EditKind): 'now' | 'later' {
     if (changedMarkups <= 0 && kind !== 'assistant') return 'later';
+    const t = this.thresholds();
     this.pending += Math.max(0, changedMarkups);
-    this.last ??= now;
-    if (kind === 'bulk' || kind === 'assistant' || (kind === 'delete' && changedMarkups >= 3) || this.pending >= this.significant) return 'now';
+    if (kind === 'bulk' || kind === 'assistant' || (kind === 'delete' && changedMarkups >= t.deleteCount) || this.pending >= t.editCount) return 'now';
     return 'later';
   }
 
-  /** True when edits are waiting and everyMs has passed since the last checkpoint. */
-  tick(now: number): boolean {
-    return this.pending > 0 && this.last !== null && now - this.last >= this.everyMs;
+  /** The person stopped editing: true when edits are waiting for a checkpoint. */
+  settle(): boolean {
+    return this.pending > 0;
   }
 
-  taken(now: number): void {
+  taken(): void {
     this.pending = 0;
-    this.last = now;
   }
 }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { displayText, flattenTurns, MAX_CALLS_PER_REPLY, parseReply, toolPreamble, withPreamble } from './textToolLoop';
+import type { ChatImage, ChatProvider } from './provider';
+import { displayText, flattenTurns, MAX_CALLS_PER_REPLY, parseReply, passPictures, resultMessage, toolPreamble, withPreamble } from './textToolLoop';
 import { runChatTurn, schemaError, type ToolHost, type ToolSpec } from './toolLoop';
 
 const TOOLS: ToolSpec[] = [
@@ -114,4 +115,74 @@ test('native tool calls and results become the text loop blocks', () => {
     ['Hi', 'Looking.\n\n```redcolumn-tool\n{"name":"list_markups","arguments":{"page":2}}\n```', '```redcolumn-result\n{"name":"list_markups","ok":true}\n[]\n```'],
   );
   assert.ok(flat.every((t) => !t.toolCalls && !t.toolResults));
+});
+
+/** A text-tools chat service that gives `answers` in turn and keeps what it was sent and uploaded. */
+function textService(answers: string[]) {
+  const sent: string[] = [];
+  const uploaded: ChatImage[][] = [];
+  const provider: ChatProvider = {
+    id: 'scripted-text',
+    toolMode: 'text',
+    models: async () => [],
+    send: async (turns) => {
+      sent.push(turns.at(-1)!.text);
+      return { text: answers[sent.length - 1] ?? 'done', sources: [] };
+    },
+    upload: async (images) => {
+      uploaded.push([...images]);
+      return images.map((_, i) => `F${i + 1}`);
+    },
+  };
+  return { provider, sent, uploaded };
+}
+
+const quietHost = (log: string[]): ToolHost => ({
+  tools: async () => TOOLS,
+  run: async (name) => {
+    log.push(name);
+    return { ok: true, text: 'ok' };
+  },
+});
+
+test('Re-asks after a Bad Reply: 0 gives up at the first malformed reply, 2 sends it back twice', async () => {
+  const bad = block({ name: 'delete_markups', arguments: {} });
+  for (const [reasks, sends] of [[0, 1], [1, 2], [2, 3]] as const) {
+    const chat = textService([bad, bad, bad, 'never sent']);
+    const log: string[] = [];
+    await runChatTurn({ provider: chat.provider, modelId: 'm', host: quietHost(log), turns: [], userText: 'Delete', reasks });
+    assert.equal(chat.sent.length, sends, `reasks ${reasks}`);
+    assert.deepEqual(log, []);
+  }
+});
+
+test('Tool Calls per Reply: two calls in one reply are refused at 1 and run at 2', async () => {
+  const two = `${block({ name: 'list_markups', arguments: {} })}\n${block({ name: 'list_markups', arguments: { page: 2 } })}`;
+  assert.match(parseReply(two, TOOLS, 1).errors[0]!, /at most 1 tools/);
+  assert.deepEqual(parseReply(two, TOOLS, 2).errors, []);
+  const chat = textService([two, 'OK.']);
+  const log: string[] = [];
+  await runChatTurn({ provider: chat.provider, modelId: 'm', host: quietHost(log), turns: [], userText: 'List', maxCallsPerReply: 2 });
+  assert.equal(log.length, 2);
+});
+
+test('Longest Tool Result: a result over the limit is cut there and says how much was left out', () => {
+  const results = [{ call: { name: 'list_markups', arguments: {} }, outcome: { ok: true, text: 'abcdefghij' } }];
+  assert.match(resultMessage(results, 4), /\nabcd\n\[cut: 6 more characters\]\n/);
+  assert.match(resultMessage(results, 10), /\nabcdefghij\n```$/);
+});
+
+test('Pictures per Message and Largest Picture limit what is uploaded', async () => {
+  const picture = (bytes: number) => ({ mimeType: 'image/png' as const, data: Buffer.alloc(bytes, 1).toString('base64') });
+  const results = [{ call: { name: 'snap', arguments: {} }, outcome: { ok: true, text: '', images: [picture(300), picture(30), picture(30)] } }];
+  let chat = textService([]);
+  await passPictures(chat.provider, results, undefined, { count: 2, maxBytes: 1000 });
+  assert.deepEqual(chat.uploaded.map((u) => u.map((i) => i.name)), [['snap-1-1.png', 'snap-1-2.png']], 'the first two');
+  chat = textService([]);
+  await passPictures(chat.provider, results, undefined, { count: 4, maxBytes: 100 });
+  assert.deepEqual(chat.uploaded.map((u) => u.map((i) => i.name)), [['snap-1-2.png', 'snap-1-3.png']], 'the 300-byte one is too big');
+  chat = textService([]);
+  const none = await passPictures(chat.provider, results, undefined, { count: 0, maxBytes: 1000 });
+  assert.deepEqual(chat.uploaded, []);
+  assert.match(none.note, /not passed on/);
 });

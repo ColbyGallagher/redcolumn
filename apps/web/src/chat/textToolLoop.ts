@@ -1,5 +1,5 @@
 import type { ChatImage, ChatProvider, ChatTurn } from './provider';
-import { cutResult, DEFAULT_MAX_STEPS, INTRO, MAX_PICTURES, runTool, schemaError, type LoopOptions, type ToolCall, type ToolOutcome, type ToolSpec } from './toolLoop';
+import { cutResult, DEFAULT_MAX_STEPS, DEFAULT_PICTURES, INTRO, pictureBytes, runTool, schemaError, type LoopOptions, type PictureLimits, type ToolCall, type ToolOutcome, type ToolSpec } from './toolLoop';
 
 /**
  * redcolumn's tools for a chat service that cannot take tool definitions (Glean's Chat API has no
@@ -29,7 +29,7 @@ export interface ParsedReply {
 }
 
 /** Takes the tool blocks out of a reply and checks each against the tools' schemas. */
-export function parseReply(text: string, tools: readonly ToolSpec[]): ParsedReply {
+export function parseReply(text: string, tools: readonly ToolSpec[], maxCalls = MAX_CALLS_PER_REPLY): ParsedReply {
   const byName = new Map(tools.map((t) => [t.name, t]));
   const calls: ToolCall[] = [];
   const errors: string[] = [];
@@ -82,7 +82,7 @@ export function parseReply(text: string, tools: readonly ToolSpec[]): ParsedRepl
     calls.push({ name, arguments: args as Record<string, unknown> });
   }
   prose += text.slice(at);
-  if (!errors.length && calls.length > MAX_CALLS_PER_REPLY) errors.push(`Ask for at most ${MAX_CALLS_PER_REPLY} tools in one reply.`);
+  if (!errors.length && calls.length > maxCalls) errors.push(`Ask for at most ${maxCalls} tools in one reply.`);
   // A tag with no fence is an attempt the pattern above did not see.
   if (!calls.length && !errors.length && prose.includes(TOOL_TAG)) errors.push(`Put each tool call in a fenced block that starts with ${FENCE}${TOOL_TAG} on its own line.`);
   return { prose: prose.replace(/\n{3,}/g, '\n\n').trim(), calls, errors };
@@ -125,10 +125,10 @@ export function toolPreamble(tools: readonly ToolSpec[], guide = ''): string {
 }
 
 /** The tool results message sent back to the service. */
-export function resultMessage(results: readonly { call: ToolCall; outcome: ToolOutcome }[]): string {
+export function resultMessage(results: readonly { call: ToolCall; outcome: ToolOutcome }[], maxChars?: number): string {
   return results
     .map(({ call, outcome }) => {
-      const text = cutResult(outcome.text);
+      const text = cutResult(outcome.text, maxChars);
       return `${FENCE}${RESULT_TAG}\n${JSON.stringify({ name: call.name, ok: outcome.ok })}\n${text}\n${FENCE}`;
     })
     .join('\n\n');
@@ -165,7 +165,8 @@ export function flattenTurns(turns: readonly ChatTurn[]): ChatTurn[] {
 
 /**
  * Sends the person's message and runs the tools the replies ask for. Returns the conversation to
- * send next time (tool results included). One malformed reply gets one automatic re-ask.
+ * send next time (tool results included). A malformed reply is sent back to be corrected, up to
+ * `reasks` times in a row (one unless set).
  */
 export async function runTextTurn(options: LoopOptions & { quietUser?: boolean }): Promise<ChatTurn[]> {
   const { provider, modelId, host, userText, events = {}, signal } = options;
@@ -175,26 +176,27 @@ export async function runTextTurn(options: LoopOptions & { quietUser?: boolean }
   // Turns from tool calls of the service's own (before it turned out to refuse them) go as text.
   const turns: ChatTurn[] = [...flattenTurns(options.turns), { role: 'user', text: userText }];
   if (!options.quietUser) events.onEntry?.({ kind: 'user', text: userText });
-  let reasked = false;
+  const reasks = options.reasks ?? 1;
+  let reasked = 0;
   let steps = 0;
   for (;;) {
     signal?.throwIfAborted();
     events.onReplyStart?.();
     const reply = await provider.send(withPreamble(turns, preamble), modelId, { onText: events.onText, onStatus: events.onStatus }, signal);
     turns.push({ role: 'assistant', text: reply.text });
-    const parsed = parseReply(reply.text, tools);
+    const parsed = parseReply(reply.text, tools, options.maxCallsPerReply);
     if (parsed.prose || (!parsed.calls.length && !parsed.errors.length)) events.onEntry?.({ kind: 'assistant', text: parsed.prose, sources: reply.sources });
     if (parsed.errors.length) {
-      if (reasked) {
+      if (reasked >= reasks) {
         events.onEntry?.({ kind: 'notice', code: 'badToolCall', detail: parsed.errors.join(' ') });
         return turns;
       }
-      reasked = true;
+      reasked++;
       turns.push({ role: 'user', text: correctionMessage(parsed.errors) });
       continue;
     }
     if (!parsed.calls.length) return turns;
-    reasked = false;
+    reasked = 0;
     if (steps >= maxSteps) {
       events.onEntry?.({ kind: 'notice', code: 'stepLimit', detail: String(maxSteps) });
       return turns;
@@ -208,8 +210,8 @@ export async function runTextTurn(options: LoopOptions & { quietUser?: boolean }
       results.push({ call, outcome });
       events.onEntry?.({ kind: 'tool', name: call.name, arguments: call.arguments, ok: outcome.ok, text: outcome.text });
     }
-    const { fileIds, note } = await passPictures(provider, results, signal);
-    turns.push({ role: 'user', text: resultMessage(results) + note, ...(fileIds.length ? { fileIds } : {}) });
+    const { fileIds, note } = await passPictures(provider, results, signal, options.pictures);
+    turns.push({ role: 'user', text: resultMessage(results, options.maxResultChars) + note, ...(fileIds.length ? { fileIds } : {}) });
   }
 }
 
@@ -218,14 +220,16 @@ export async function runTextTurn(options: LoopOptions & { quietUser?: boolean }
  * pictures only as uploaded files named by the message (uploadchatfiles, then uploadedFileIds).
  * When the service takes none, or refuses them, the AI is told and works from the text instead.
  */
-export async function passPictures(provider: ChatProvider, results: readonly { call: ToolCall; outcome: ToolOutcome }[], signal?: AbortSignal): Promise<{ fileIds: string[]; note: string }> {
-  const images: ChatImage[] = results.flatMap(({ call, outcome }, i) =>
+export async function passPictures(provider: ChatProvider, results: readonly { call: ToolCall; outcome: ToolOutcome }[], signal?: AbortSignal, limits: PictureLimits = DEFAULT_PICTURES): Promise<{ fileIds: string[]; note: string }> {
+  const all: ChatImage[] = results.flatMap(({ call, outcome }, i) =>
     (outcome.images ?? []).map((img, k) => ({ name: `${call.name}-${i + 1}-${k + 1}.${img.mimeType === 'image/jpeg' ? 'jpg' : 'png'}`, mimeType: img.mimeType, data: img.data })),
   );
-  if (!images.length) return { fileIds: [], note: '' };
+  if (!all.length) return { fileIds: [], note: '' };
+  const images = all.filter((img) => pictureBytes(img) <= limits.maxBytes).slice(0, limits.count);
+  if (!images.length) return { fileIds: [], note: '\n\n[The pictures were not passed on (Preferences limit the number and size of pictures sent). Use the text in the results.]' };
   if (!provider.upload) return { fileIds: [], note: '\n\n[The pictures could not be passed on: this chat service takes no pictures. Use the text in the results.]' };
   try {
-    const fileIds = (await provider.upload(images.slice(0, MAX_PICTURES), signal)).slice(0, MAX_PICTURES);
+    const fileIds = (await provider.upload(images, signal)).slice(0, images.length);
     return { fileIds, note: `\n\n[${fileIds.length === 1 ? 'The picture is' : 'The pictures are'} attached to this message.]` };
   } catch (err) {
     signal?.throwIfAborted();

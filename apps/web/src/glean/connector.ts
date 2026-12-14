@@ -1,6 +1,7 @@
 import { msg } from '@nb/i18n';
 import { gleanOrigin } from '../../../desktop/src/glean/origin';
 import { desktopTransport, type ChatAccount, type ChatConnector, type ConnectorEnv, type SignInField } from '../chat/connector';
+import { settings } from '../settings/settings';
 import { browserTransport } from './browserTransport';
 import { GleanProvider, type GleanAgentType, type GleanTransport } from './glean';
 
@@ -84,7 +85,7 @@ export function gleanConnector(env: ConnectorEnv): ChatConnector {
     },
     provider: () => {
       const transport: GleanTransport = desktop ? (desktopTransport(desktop, ID) as GleanTransport) : (current?.transport ?? (async () => ({ status: 401, retryAfter: null })));
-      return new GleanProvider(transport, { agentType: agentTypeLabel });
+      return new GleanProvider(transport, { agentType: agentTypeLabel }, { maxAgents: () => settings.get().chatMaxAgents });
     },
     groups: () => [
       { key: 'modes', label: msg('Glean assistant') },

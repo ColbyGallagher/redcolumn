@@ -222,3 +222,17 @@ test('gap tolerance as typed: screen pixels or a real length on a scaled page', 
   assert.equal(gapToPoints(`3'`, 1, null), null, 'a real length needs a scale');
   assert.equal(gapToPoints('wide', 1, scale), null);
 });
+
+test('binarize: the ink contrast and grey levels decide whether a faint line is ink', () => {
+  // Paper at 200 with a one-pixel line at 176: 24 levels, about 12 % darker than the mean around it.
+  const w = 60;
+  const data = new Uint8ClampedArray(w * w).fill(200);
+  for (let y = 0; y < w; y++) data[y * w + 30] = 176;
+  const img = { width: w, height: w, data };
+  const at = 30 * w + 30;
+  // The mean of the 15 × 15 window holding the line: 200 - 24 / 15 = 198.4.
+  assert.equal(binarize(img)[at], 0, 'default 15 %: 176 is above 198.4 × 0.85 = 168.6, so paper');
+  assert.equal(binarize(img, undefined, { contrast: 0.1 })[at], 1, '10 %: 176 is below 198.4 × 0.9 = 178.6, and 22.4 levels ≥ 16');
+  assert.equal(binarize(img, undefined, { contrast: 0.1, levels: 30 })[at], 0, '22.4 levels is short of 30');
+  assert.equal(binarize(img, undefined, { contrast: 0.1 })[30 * w + 10], 0, 'the paper stays paper');
+});
