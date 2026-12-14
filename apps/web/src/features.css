@@ -862,6 +862,29 @@
   font: inherit;
 }
 
+/* No markups yet: the message sits in the middle of the list's space, not against its edge. */
+.markups > .empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 0;
+  padding: 12px 16px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.markups > .empty p {
+  margin: 0;
+}
+
+.markups > .empty .empty-hint {
+  font-size: 12px;
+  opacity: 0.8;
+}
+
 .markups-scroll {
   flex: 1;
   min-height: 0;

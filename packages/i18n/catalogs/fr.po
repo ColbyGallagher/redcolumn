@@ -10586,6 +10586,10 @@ msgid "On page{select}"
 msgstr "Sur la page{select}"
 
 #: apps/web/src/components/MarkupList.tsx
+msgid "Pick a markup or measurement tool, then draw on the page."
+msgstr ""
+
+#: apps/web/src/components/MarkupList.tsx
 msgid "Reply by {author}"
 msgstr "Réponse de {author}"
 
