@@ -122,6 +122,31 @@ test.describe('subject, label and layer in the Markup Format tab', () => {
     });
   }
 
+  test('a subject typed for the callout stays with it when the cloud is clicked before Enter', async ({ app }) => {
+    await app.tool('cloud');
+    await app.drag([150, 150], [250, 220]);
+    await app.tool('callout');
+    await app.drag([400, 400], [500, 440]);
+    await expect(app.page.locator('div.text-editor')).toBeVisible();
+    await app.page.keyboard.type('CHECK');
+    await app.page.keyboard.press('Control+Enter');
+    await expect(app.page.locator('div.text-editor')).toHaveCount(0);
+    await app.tool('select');
+    const all = await rows(app);
+    const cloud = all.find((m) => m.type === 'cloud')!;
+    const callout = all.find((m) => m.type === 'callout')!;
+    await select(app, [callout.id]);
+    await ribbon(app).getByRole('tab', { name: 'Markup Format' }).click();
+    const field = ribbon(app).getByRole('combobox', { name: 'Subject', exact: true });
+    await expect(field).toHaveValue('Callout');
+    await field.fill('Door note');
+    // Without Enter, the next click picks the cloud's outline on the page.
+    const edge = await app.at([200, 150]);
+    await app.page.mouse.click(edge.x, edge.y);
+    await expect.poll(async () => (await rows(app)).find((m) => m.id === callout.id)?.subject).toBe('Door note');
+    expect((await rows(app)).find((m) => m.id === cloud.id)?.subject).toBeUndefined();
+  });
+
   test('a Tool Chest tool is saved back with its edited subject', async ({ app }) => {
     const [id] = await drawRooms(app, 1);
     await select(app, [id!]);
