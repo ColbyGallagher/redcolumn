@@ -596,6 +596,61 @@ test.describe('3D models', () => {
     expect((await app.command('window.model3dDisplay')).checked).toBe(true);
   });
 
+  test('model3d.clearMeasurements removes the measurements, and model3d.closeView goes back to 3D from an elevation', async ({ app }) => {
+    type Session = {
+      state(): { tool: string; selected: number; measurements: number; openView: string | null; views: { id: string; kind: string }[] };
+      classes(): Promise<{ category: string; items: Record<string, number[]> }[]>;
+      run(a: unknown): void;
+      capture(name: string, profileId: null): Promise<{ camera: { target: number[] } }>;
+    };
+    const page = app.page;
+    await openModel(app);
+    await expect(view(app)).toHaveAttribute('data-state', 'ready', { timeout: 90_000 });
+    const session = <T,>(fn: (s: Session) => T) => page.evaluate((src) => new Function('s', `return (${src})(s)`)((document.querySelector('.model-view') as unknown as { session: Session }).session), fn.toString()) as Promise<T>;
+    expect((await app.command('model3d.clearMeasurements')).enabled).toBe(false);
+
+    // Looking down on one pavement segment framed in the middle of the view, a Measure Volume click
+    // there measures it.
+    await app.cmd('model3d.view.top');
+    await session(async (s) => {
+      const pavement = (await s.classes()).find((c) => c.category === 'IFCPAVEMENT')!;
+      const [modelId, ids] = Object.entries(pavement.items)[0]!;
+      s.run({ type: 'selectItems', items: { [modelId]: [ids[Math.floor(ids.length / 2)]] } });
+    });
+    await expect.poll(() => session((s) => s.state().selected)).toBe(1);
+    await app.cmd('model3d.fitSelection');
+    // Wait for the camera to settle on it.
+    let last = '';
+    await expect.poll(async () => {
+      const t = JSON.stringify((await session((s) => s.capture('e2e', null))).camera.target);
+      const still = t === last;
+      last = t;
+      return still;
+    }).toBe(true);
+    await app.cmd('model3d.measureVolume');
+    await expect.poll(() => session((s) => s.state().tool)).toBe('volume');
+    const box = (await view(app).locator('canvas').first().boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect.poll(() => session((s) => s.state().measurements)).toBe(1);
+    await expect.poll(async () => (await app.command('model3d.clearMeasurements')).enabled).toBe(true);
+    await app.cmd('model3d.clearMeasurements');
+    await expect.poll(() => session((s) => s.state().measurements)).toBe(0);
+    await expect.poll(async () => (await app.command('model3d.clearMeasurements')).enabled).toBe(false);
+
+    // An elevation (the model has no storeys, so no storey plans) opens from the 3D Views panel;
+    // Back to 3D closes it.
+    expect((await app.command('model3d.closeView')).enabled).toBe(false);
+    await expect.poll(() => session((s) => s.state().views.some((v) => v.kind === 'elevation'))).toBe(true);
+    const elevation = (await session((s) => s.state().views.find((v) => v.kind === 'elevation')!.id))!;
+    await app.cmd('window.model3dViews');
+    await page.getByRole('list', { name: 'Storeys and elevations' }).getByRole('button', { name: elevation }).click();
+    await expect.poll(() => session((s) => s.state().openView)).toBe(elevation);
+    await expect.poll(async () => (await app.command('model3d.closeView')).enabled).toBe(true);
+    await app.cmd('model3d.closeView');
+    await expect.poll(() => session((s) => s.state().openView)).toBe(null);
+    await expect.poll(async () => (await app.command('model3d.closeView')).enabled).toBe(false);
+  });
+
   test('working with PDFs never loads the 3D viewer', async ({ app }) => {
     const seen = watch3d(app);
     await app.open('plan.pdf');

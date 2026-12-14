@@ -202,6 +202,27 @@ export function driver(page: Page) {
         } else window.__nb.tools.setTool(t);
       }, tool);
       await expect.poll(() => page.evaluate(() => window.__nb.tools.getState().tool)).toBe(tool);
+      // A tool can bring its format row, which resizes the view and fits the page again a frame later.
+      await d.settle();
+    },
+    /**
+     * Waits until the page stops moving on screen: two frames in a row with the same transform. Layout
+     * that follows a command (a format row, a command bar) resizes the view a frame or two later, and
+     * points worked out before that would be clicked where the page used to be.
+     */
+    async settle() {
+      await page.evaluate(async () => {
+        const v = window.__nb.viewer;
+        const where = () => JSON.stringify([v.pageToClient([0, 0], v.currentPageIndex), v.pageToClient([1000, 1000], v.currentPageIndex)]);
+        let last = where();
+        // A bounded number of frames, not a time: a view that never settles fails on its own assertion.
+        for (let frame = 0, still = 0; still < 2 && frame < 600; frame++) {
+          await new Promise((r) => requestAnimationFrame(r));
+          const now = where();
+          still = now === last ? still + 1 : 0;
+          last = now;
+        }
+      });
     },
     toolState() {
       return page.evaluate(() => {
@@ -233,6 +254,7 @@ export function driver(page: Page) {
       );
     },
     async drag(from: Pt, to: Pt, steps = 10) {
+      await d.settle();
       const a = await d.at(from);
       const b = await d.at(to);
       await page.mouse.move(a.x, a.y);
@@ -243,6 +265,7 @@ export function driver(page: Page) {
     },
     /** Clicks page points in turn; `finish` then presses Enter or double-clicks the last point. */
     async clicks(points: readonly Pt[], finish?: 'enter' | 'dbl') {
+      await d.settle();
       for (const p of points) {
         const c = await d.at(p);
         await page.mouse.click(c.x, c.y);

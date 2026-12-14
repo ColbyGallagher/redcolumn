@@ -66,11 +66,13 @@ test.describe('with plan.pdf open', () => {
     await dialog.getByRole('button', { name: '+ Punch list columns' }).click();
     await dialog.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(dialog).toBeHidden();
-    const names = await app.page.evaluate(() =>
-      (window.__nb.tools.store as unknown as { columnSet(): { columns: { name: string }[] } }).columnSet().columns.map((c) => c.name),
+    const set = await app.page.evaluate(() =>
+      (window.__nb.tools.store as unknown as { columnSet(): { columns: { name: string }[]; statuses: { name: string }[] } }).columnSet(),
     );
-    // ColumnsDialog's punch list, in its order: where, which trade, who, when, and a Done checkmark.
-    expect(names).toEqual(['Location', 'Trade', 'Assigned To', 'Due', 'Done']);
+    // The punch list (packages/markup punch.ts): where, which trade, who and when. An item is done when
+    // its status is Closed, so the punch statuses follow the five default ones (columns.ts).
+    expect(set.columns.map((c) => c.name)).toEqual(['Location', 'Trade', 'Assigned To', 'Due']);
+    expect(set.statuses.map((s) => s.name)).toEqual(['None', 'Accepted', 'Rejected', 'Completed', 'Cancelled', 'Open', 'In Progress', 'Ready for Review', 'Closed']);
   });
 
   test('help.commands finds a command by name and runs it', async ({ app }) => {
