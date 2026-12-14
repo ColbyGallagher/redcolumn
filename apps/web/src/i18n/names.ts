@@ -126,6 +126,7 @@ export const otherToolName = cached<OtherTool>(() => ({
   stitchRegion: msgc('tool', 'Stitch Region'),
   stitchPolygon: msgc('tool', 'Stitch Region (Polygon)'),
   portalPolygon: msgc('tool', 'Define Portal'),
+  portalAlign: msgc('tool', 'Align Portal Page'),
   stitchMove: msgc('tool', 'Move Sheet'),
   pan: msgc('tool', 'Pan'),
   zoomBox: msgc('tool', 'Zoom'),

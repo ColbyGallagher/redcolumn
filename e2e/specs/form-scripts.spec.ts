@@ -5,12 +5,17 @@ import { PLAN } from '../support/driver.ts';
 // fixtures/permit-form.pdf: text fields with Acrobat form scripts (see PLAN.permitForm in make-fixtures.mjs).
 const F = (PLAN as unknown as { permitForm: { fields: Record<string, { x: number; y: number; w: number; h: number }> } }).permitForm.fields;
 const XFA = (PLAN as unknown as { xfaForm: { placeholder: string; fields: Record<string, string> } }).xfaForm;
+// fixtures/xfa-dynamic.pdf: a repeating table of fees, a FormCalc total, script-shown and -hidden sections.
+const DYN = (PLAN as unknown as { xfaDynamic: { rows: { item: string; fee: string }[]; total: string; newRow: { fee: string; value: string }; totalAfter: string; shown: string; hidden: string } }).xfaDynamic;
 
 /** The middle of a field's box on the page. */
 const centre = (name: string): [number, number] => [F[name]!.x + F[name]!.w / 2, F[name]!.y + F[name]!.h / 2];
 
 /** A field's value, as the Forms panel lists it. */
 const panelValue = (app: App, name: string) => app.page.locator('.forms-panel .form-fields li').filter({ has: app.page.locator('.field-name', { hasText: new RegExp(` ${name}$`) }) }).locator('input[type=text]');
+
+/** A field's row in the Forms panel, by its exact name (names may hold [ and ]). */
+const panelRow = (app: App, name: string) => app.page.locator('.forms-panel .form-fields li').filter({ has: app.page.locator('.field-name', { hasText: new RegExp(` ${name.replace(/[.[\]]/g, '\\$&')}$`) }) });
 
 /** Clicks a field on the page and types into it, as a person would; Enter keeps the value. */
 async function type(app: App, name: string, text: string) {
@@ -91,7 +96,7 @@ test.describe('XFA forms', () => {
     await app.cmd('tools.forms');
     await expect(app.page.locator('.forms-panel .xfa-note')).toContainText('This is a dynamic XFA form');
     await app.cmd('tools.xfaToPages');
-    await expect(app.notice()).toHaveText('Converted the XFA form to 1 page with 2 fields. Its scripts were not run.', { timeout: 20_000 });
+    await expect(app.notice()).toHaveText('Converted the XFA form to 1 page with 2 fields.', { timeout: 20_000 });
     await expect(app.page.locator('.forms-panel .field-name')).toHaveText(['Text permit.Applicant', 'Check Box permit.Approved']);
     await expect(panelValue(app, 'permit.Applicant')).toHaveValue(XFA.fields['permit.Applicant']!);
     await expect(app.page.locator('.forms-panel .form-fields li').filter({ hasText: 'permit.Approved' }).locator('input[type=checkbox]')).toBeChecked();
@@ -104,6 +109,36 @@ test.describe('XFA forms', () => {
     expect(doc.getPageCount()).toBe(1);
     expect(doc.catalog.has(PDFName.of('NeedsRendering'))).toBe(false);
     expect(doc.getForm().getFields().map((f) => f.getName())).toEqual(['permit.Applicant', 'permit.Approved']);
+    expect(app.errors).toEqual([]);
+  });
+
+  test('a dynamic XFA form with scripts: a row per data row plus one a script adds, a FormCalc total that keeps adding up, a section a script shows and one it hides', async ({ app }) => {
+    await app.open('xfa-dynamic.pdf');
+    await app.cmd('tools.forms');
+    await app.cmd('tools.xfaToPages');
+    // Commercial, 3 rows of Item and Fee, Total, and Owner: 1 + 6 + 1 + 1 = 9 fields. Tenant is in the hidden section.
+    await expect(app.notice()).toHaveText('Converted the XFA form to 1 page with 9 fields.', { timeout: 20_000 });
+    await expect(panelRow(app, 'fees.Items.Row.Item').locator('input[type=text]')).toHaveValue(DYN.rows[0]!.item);
+    await expect(panelRow(app, 'fees.Items.Row[1].Fee').locator('input[type=text]')).toHaveValue(DYN.rows[1]!.fee);
+    // The third row is the blank one the initialize script added.
+    await expect(panelRow(app, DYN.newRow.fee).locator('input[type=text]')).toHaveValue('');
+    const total = panelRow(app, 'fees.Total').locator('input[type=text]');
+    await expect(total).toHaveValue(DYN.total);
+    await expect(total).toBeDisabled();
+    // Shown: the Residential section (hidden in the template, shown by the script); hidden: Business.
+    await expect(panelRow(app, DYN.shown)).toHaveCount(1);
+    await expect(panelRow(app, DYN.hidden)).toHaveCount(0);
+    // Fill the new row: the total adds it.
+    const fee = panelRow(app, DYN.newRow.fee).locator('input[type=text]');
+    await fee.fill(DYN.newRow.value);
+    await fee.press('Enter');
+    await expect(total).toHaveValue(DYN.totalAfter);
+    const before = (await app.saved()).length;
+    await app.cmd('file.saveAs');
+    await expect.poll(async () => (await app.saved()).length, { timeout: 20_000 }).toBe(before + 1);
+    const doc = await PDFDocument.load((await app.saved()).at(-1)!.bytes);
+    expect(doc.getForm().getTextField('fees.Total').getText()).toBe(DYN.totalAfter);
+    expect(doc.getForm().getTextField(DYN.newRow.fee).getText()).toBe(DYN.newRow.value);
     expect(app.errors).toEqual([]);
   });
 });

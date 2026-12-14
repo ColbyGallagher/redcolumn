@@ -20,6 +20,10 @@
     "w": 200,
     "h": 100
   },
+  "shifted": [
+    24,
+    16
+  ],
   "symbols": [
     [
       700,
@@ -252,6 +256,28 @@
       "permit.Applicant": "Ada Builder",
       "permit.Approved": "Yes"
     }
+  },
+  "xfaDynamic": {
+    "placeholder": "Please wait... This form needs Adobe Acrobat.",
+    "rows": [
+      {
+        "item": "Plan review",
+        "fee": "150"
+      },
+      {
+        "item": "Inspection",
+        "fee": "75.25"
+      }
+    ],
+    "total": "225.25",
+    "newRow": {
+      "fee": "fees.Items.Row[2].Fee",
+      "value": "24.75"
+    },
+    "totalAfter": "250",
+    "shown": "fees.Residential.Owner",
+    "hidden": "fees.Business.Tenant",
+    "heading": "Permit Fee Schedule"
   },
   "rotated": {
     "pages": [

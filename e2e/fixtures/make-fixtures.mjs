@@ -24,6 +24,8 @@ const expected = {
   /** 100 pt is 10 feet. */
   calibration: { from: [100, 700], to: [200, 700], feet: 10 },
   room: { x: 300, y: 200, w: 200, h: 100 },
+  /** plan-shifted.pdf: sheet 1 of plan.pdf alone, plotted this far right and down. */
+  shifted: [24, 16],
   symbols: [
     [700, 200],
     [760, 200],
@@ -126,6 +128,28 @@ const expected = {
     fields: { 'permit.Applicant': 'Ada Builder', 'permit.Approved': 'Yes' },
   },
   /**
+   * xfa-dynamic.pdf: a dynamic XFA fee schedule with scripts. Its table of fees repeats one row per
+   * data row (two), and an initialize script (JavaScript) adds a blank third row; a FormCalc
+   * calculate script totals the Fee column; another initialize script shows the Residential section
+   * (hidden in the template) and hides the Business one, as the data says the permit is not
+   * commercial. A rich-text heading and a small logo image are drawn above.
+   */
+  xfaDynamic: {
+    placeholder: 'Please wait... This form needs Adobe Acrobat.',
+    rows: [
+      { item: 'Plan review', fee: '150' },
+      { item: 'Inspection', fee: '75.25' },
+    ],
+    // 150 + 75.25
+    total: '225.25',
+    newRow: { fee: 'fees.Items.Row[2].Fee', value: '24.75' },
+    // 150 + 75.25 + 24.75
+    totalAfter: '250',
+    shown: 'fees.Residential.Owner',
+    hidden: 'fees.Business.Tenant',
+    heading: 'Permit Fee Schedule',
+  },
+  /**
    * rotated.pdf: sheets turned by /Rotate, as CAD exports often are, with their text drawn so it
    * reads normally on screen. Positions are on the page as shown (top-left, y down).
    */
@@ -188,16 +212,17 @@ const expected = {
 };
 
 /** `rev` 1 adds a revision note to sheet 1, so it is a different file (for a second document, and compare). */
-async function plan(rev = 0) {
+async function plan(rev = 0, [sx, sy] = [0, 0], sheets = 3) {
   const doc = await PDFDocument.create();
-  doc.setTitle(rev ? `E2E plan rev ${rev}` : 'E2E plan');
+  doc.setTitle(sheets === 1 ? 'E2E plan shifted' : rev ? `E2E plan rev ${rev}` : 'E2E plan');
   doc.setProducer('redcolumn e2e fixtures');
   doc.setCreator('redcolumn e2e fixtures');
   doc.setCreationDate(new Date(0));
   doc.setModificationDate(new Date(0));
   const font = await doc.embedFont(StandardFonts.Helvetica);
-  const text = (page, s, x, y, size = 12) => page.drawText(s, { x, y: H - y, size, font, color: black });
-  const line = (page, [x0, y0], [x1, y1], thickness = 1) => page.drawLine({ start: { x: x0, y: H - y0 }, end: { x: x1, y: H - y1 }, thickness, color: black });
+  // Everything drawn `sx` right and `sy` down (plan-shifted.pdf: the plan plotted elsewhere on the sheet).
+  const text = (page, s, x, y, size = 12) => page.drawText(s, { x: x + sx, y: H - y - sy, size, font, color: black });
+  const line = (page, [x0, y0], [x1, y1], thickness = 1) => page.drawLine({ start: { x: x0 + sx, y: H - y0 - sy }, end: { x: x1 + sx, y: H - y1 - sy }, thickness, color: black });
 
   // Sheet 1: the plan.
   const p1 = doc.addPage([W, H]);
@@ -219,10 +244,12 @@ async function plan(rev = 0) {
   text(p1, 'DOOR 1', 320, 330);
   text(p1, 'DOOR 2', 420, 330);
   for (const [x, y] of expected.symbols) {
-    p1.drawCircle({ x, y: H - y, size: expected.symbolRadius, borderColor: black, borderWidth: 1 });
+    p1.drawCircle({ x: x + sx, y: H - y - sy, size: expected.symbolRadius, borderColor: black, borderWidth: 1 });
     line(p1, [x - 4, y], [x + 4, y]);
     line(p1, [x, y - 4], [x, y + 4]);
   }
+
+  if (sheets === 1) return doc.save({ useObjectStreams: false });
 
   // Sheet 2: a schedule.
   const p2 = doc.addPage([W, H]);
@@ -440,6 +467,63 @@ async function xfaForm() {
   </subform>
 </template>`;
   const datasets = `<xfa:datasets xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/"><xfa:data><permit><Applicant>Ada Builder</Applicant><Approved>1</Approved></permit></xfa:data></xfa:datasets>`;
+  const stream = (text) => doc.context.register(doc.context.flateStream(text));
+  doc.catalog.set(PDFName.of('AcroForm'), doc.context.obj({ Fields: [], XFA: [PDFString.of('template'), stream(template), PDFString.of('datasets'), stream(datasets)] }));
+  doc.catalog.set(PDFName.of('NeedsRendering'), doc.context.obj(true));
+  return doc.save({ useObjectStreams: false });
+}
+
+/** A dynamic XFA form with a repeating table, a FormCalc total and script-driven sections. */
+async function xfaDynamic() {
+  const doc = await PDFDocument.create();
+  doc.setTitle('E2E XFA dynamic form');
+  doc.setProducer('redcolumn e2e fixtures');
+  doc.setCreator('redcolumn e2e fixtures');
+  doc.setCreationDate(new Date(0));
+  doc.setModificationDate(new Date(0));
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const p = doc.addPage([612, 792]);
+  const x = expected.xfaDynamic;
+  p.drawText(x.placeholder, { x: 72, y: 700, size: 14, font, color: black });
+  // A 1 x 1 PNG, as a logo.
+  const logo = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==';
+  const decimal = (name, extra = '') => `<field name="${name}" h="20pt"${extra}><ui><numericEdit/></ui><value><decimal fracDigits="2"/></value></field>`;
+  const template = `<template xmlns="http://www.xfa.org/schema/xfa-template/3.3/">
+  <subform name="fees" layout="tb" locale="en_US">
+    <pageSet><pageArea name="Page1"><contentArea x="0.5in" y="0.5in" w="7.5in" h="10in"/><medium stock="letter" short="8.5in" long="11in"/></pageArea></pageSet>
+    <subform name="Top" layout="lr-tb" w="7.5in">
+      <draw name="Logo" w="0.5in" h="0.5in"><value><image contentType="image/png">${logo}</image></value></draw>
+      <draw name="Heading" w="7in" h="0.5in"><font size="16pt"/><value><exData contentType="text/html"><body xmlns="http://www.w3.org/1999/xhtml"><p><b>${x.heading}</b> <i>(fill in each fee)</i></p></body></exData></value></draw>
+    </subform>
+    <field name="Commercial" w="2in" h="16pt"><ui><checkButton/></ui><items><integer>1</integer><integer>0</integer></items><caption reserve="1.2in"><value><text>Commercial</text></value></caption></field>
+    <subform name="Items" layout="table" columnWidths="3in 1.5in">
+      <event activity="initialize"><script contentType="application/x-javascript">_Row.addInstance(1);</script></event>
+      <overflow leader="Header"/>
+      <subform name="Header" layout="row">
+        <draw name="H1" h="18pt"><font weight="bold"/><value><text>Item</text></value></draw>
+        <draw name="H2" h="18pt"><font weight="bold"/><value><text>Fee</text></value></draw>
+      </subform>
+      <subform name="Row" layout="row"><occur min="1" max="-1"/>
+        <field name="Item" h="20pt"><ui><textEdit/></ui></field>
+        ${decimal('Fee')}
+      </subform>
+    </subform>
+    ${decimal('Total', ' w="4.5in" access="readOnly"').replace('</field>', '<caption reserve="3in"><value><text>Total</text></value></caption><calculate><script contentType="application/x-formcalc">Sum(Items.Row[*].Fee)</script></calculate></field>')}
+    <subform name="Business" layout="tb">
+      <draw name="CNote" w="7.5in" h="16pt"><value><text>Commercial permits: tenant details</text></value></draw>
+      <field name="Tenant" w="4in" h="20pt"><ui><textEdit/></ui><caption reserve="1.2in"><value><text>Tenant</text></value></caption></field>
+    </subform>
+    <subform name="Residential" layout="tb" presence="hidden">
+      <draw name="RNote" w="7.5in" h="16pt"><value><text>Residential permits: owner details</text></value></draw>
+      <field name="Owner" w="4in" h="20pt"><ui><textEdit/></ui><caption reserve="1.2in"><value><text>Owner</text></value></caption></field>
+    </subform>
+    <event activity="initialize"><script contentType="application/x-javascript">var commercial = Commercial.rawValue == 1;
+Business.presence = commercial ? "visible" : "hidden";
+Residential.presence = commercial ? "hidden" : "visible";</script></event>
+  </subform>
+</template>`;
+  const rows = x.rows.map((r) => `<Row><Item>${r.item}</Item><Fee>${r.fee}</Fee></Row>`).join('');
+  const datasets = `<xfa:datasets xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/"><xfa:data><fees><Commercial>0</Commercial><Items>${rows}</Items></fees></xfa:data></xfa:datasets>`;
   const stream = (text) => doc.context.register(doc.context.flateStream(text));
   doc.catalog.set(PDFName.of('AcroForm'), doc.context.obj({ Fields: [], XFA: [PDFString.of('template'), stream(template), PDFString.of('datasets'), stream(datasets)] }));
   doc.catalog.set(PDFName.of('NeedsRendering'), doc.context.obj(true));
@@ -723,10 +807,12 @@ function png() {
 
 writeFileSync(join(here, 'plan.pdf'), await plan());
 writeFileSync(join(here, 'plan-rev1.pdf'), await plan(1));
+writeFileSync(join(here, 'plan-shifted.pdf'), await plan(0, expected.shifted, 1));
 writeFileSync(join(here, 'sheets.pdf'), await sheets());
 writeFileSync(join(here, 'forms.pdf'), await forms());
 writeFileSync(join(here, 'permit-form.pdf'), await permitForm());
 writeFileSync(join(here, 'xfa-form.pdf'), await xfaForm());
+writeFileSync(join(here, 'xfa-dynamic.pdf'), await xfaDynamic());
 writeFileSync(join(here, 'marks.pdf'), await marks());
 writeFileSync(join(here, 'chainage.pdf'), await chainage());
 writeFileSync(join(here, 'paper.pdf'), await paper());
@@ -739,4 +825,8 @@ writeFileSync(join(here, 'scan.pdf'), await scan());
 writeFileSync(join(here, 'picture.png'), png());
 writeFileSync(join(here, 'notes.txt'), 'Attached notes for the e2e tests.\n');
 writeFileSync(join(here, 'expected.json'), JSON.stringify(expected, null, 2) + '\n');
-console.log('wrote plan.pdf, plan-rev1.pdf, sheets.pdf, forms.pdf, permit-form.pdf, xfa-form.pdf, marks.pdf, chainage.pdf, paper.pdf, rotated.pdf, stitch.pdf, crowded.pdf, crowded-rev1.pdf, doors.pdf, scan.pdf, picture.png, notes.txt, expected.json');
+<<<<<<< HEAD
+console.log('wrote plan.pdf, plan-rev1.pdf, sheets.pdf, forms.pdf, permit-form.pdf, xfa-form.pdf, xfa-dynamic.pdf, marks.pdf, chainage.pdf, paper.pdf, rotated.pdf, stitch.pdf, crowded.pdf, crowded-rev1.pdf, doors.pdf, scan.pdf, picture.png, notes.txt, expected.json');
+=======
+console.log('wrote plan.pdf, plan-rev1.pdf, plan-shifted.pdf, sheets.pdf, forms.pdf, permit-form.pdf, xfa-form.pdf, marks.pdf, chainage.pdf, paper.pdf, rotated.pdf, stitch.pdf, crowded.pdf, crowded-rev1.pdf, doors.pdf, scan.pdf, picture.png, notes.txt, expected.json');
+>>>>>>> outclass/portals-2

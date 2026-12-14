@@ -390,36 +390,7 @@ export class FormRuntime {
     g.set('display', plainHost('display', { visible: 0, hidden: 1, noPrint: 2, noView: 3 }));
     g.set('color', plainHost('color', Object.fromEntries(Object.entries(COLORS).map(([k, v]) => [k, [...v]]))));
     g.set('console', plainHost('console', { println: new HostFunction('println', () => undefined), show: new HostFunction('show', () => undefined), clear: new HostFunction('clear', () => undefined) }));
-    g.set('Math', mathObject());
-    g.set('NaN', NaN);
-    g.set('Infinity', Infinity);
-
-    // --- The language's own functions ---
-    const numberFn = new HostFunction('Number', (args) => (args.length ? this.sandbox.toNum(args[0]) : 0));
-    g.set('Number', numberFn);
-    fn('String', (args) => (args.length ? str(args[0]) : ''));
-    fn('Boolean', (args) => truthy(args[0]));
-    fn('parseInt', (args) => parseInt(str(args[0]), args[1] === undefined ? undefined : num(args[1])));
-    fn('parseFloat', (args) => parseFloat(str(args[0])));
-    fn('isNaN', (args) => Number.isNaN(this.sandbox.toNum(args[0])));
-    fn('isFinite', (args) => Number.isFinite(this.sandbox.toNum(args[0])));
-    fn('Array', (args) => (args.length === 1 && typeof args[0] === 'number' ? new Array(Math.max(0, Math.min(100_000, args[0]))).fill(undefined) : [...args]));
-    fn('Object', () => scriptObject({}));
-    fn('Error', (args) => scriptObject({ name: 'Error', message: str(args[0]) }));
-    fn('RegExp', (args) => {
-      try {
-        return args[0] instanceof RegExp ? new RegExp(args[0].source, args[1] === undefined ? args[0].flags : str(args[1])) : new RegExp(str(args[0]), args[1] === undefined ? '' : str(args[1]));
-      } catch {
-        throw new ScriptError(`The regular expression "${str(args[0])}" is not valid.`);
-      }
-    });
-    fn('Date', (args, self) => {
-      if (self !== NEW) return new Date().toString();
-      if (!args.length) return new Date();
-      if (args.length === 1) return args[0] instanceof Date ? new Date(args[0].getTime()) : typeof args[0] === 'number' ? new Date(args[0]) : new Date(str(args[0]));
-      const [y, m, d = 1, h = 0, mi = 0, s = 0, ms = 0] = args.map((a) => this.sandbox.toNum(a));
-      return new Date(y!, m!, d, h, mi, s, ms);
-    });
+    languageGlobals(g, () => this.sandbox);
 
     // --- Acrobat's AF functions ---
     fn('AFMakeNumber', (args) => makeNumber(args[0]));
@@ -581,7 +552,45 @@ export class FormRuntime {
 }
 
 /** A host object with fixed properties (read-only to scripts). */
-function plainHost(name: string, props: Record<string, unknown>): HostObject {
+
+/** JavaScript's own globals for a sandbox: Math, Number, String, parseInt, Array, Date, RegExp and the like. */
+export function languageGlobals(g: Map<string, unknown>, sandbox: () => Sandbox): void {
+  const fn = (name: string, call: (args: unknown[], self: unknown) => unknown) => g.set(name, new HostFunction(name, (args, self) => call(args, self)));
+  const num = (v: unknown, d = 0) => makeNumber(v) ?? d;
+  const str = (v: unknown) => sandbox().toStr(v ?? '');
+    g.set('Math', mathObject());
+    g.set('NaN', NaN);
+    g.set('Infinity', Infinity);
+
+    // --- The language's own functions ---
+    const numberFn = new HostFunction('Number', (args) => (args.length ? sandbox().toNum(args[0]) : 0));
+    g.set('Number', numberFn);
+    fn('String', (args) => (args.length ? str(args[0]) : ''));
+    fn('Boolean', (args) => truthy(args[0]));
+    fn('parseInt', (args) => parseInt(str(args[0]), args[1] === undefined ? undefined : num(args[1])));
+    fn('parseFloat', (args) => parseFloat(str(args[0])));
+    fn('isNaN', (args) => Number.isNaN(sandbox().toNum(args[0])));
+    fn('isFinite', (args) => Number.isFinite(sandbox().toNum(args[0])));
+    fn('Array', (args) => (args.length === 1 && typeof args[0] === 'number' ? new Array(Math.max(0, Math.min(100_000, args[0]))).fill(undefined) : [...args]));
+    fn('Object', () => scriptObject({}));
+    fn('Error', (args) => scriptObject({ name: 'Error', message: str(args[0]) }));
+    fn('RegExp', (args) => {
+      try {
+        return args[0] instanceof RegExp ? new RegExp(args[0].source, args[1] === undefined ? args[0].flags : str(args[1])) : new RegExp(str(args[0]), args[1] === undefined ? '' : str(args[1]));
+      } catch {
+        throw new ScriptError(`The regular expression "${str(args[0])}" is not valid.`);
+      }
+    });
+    fn('Date', (args, self) => {
+      if (self !== NEW) return new Date().toString();
+      if (!args.length) return new Date();
+      if (args.length === 1) return args[0] instanceof Date ? new Date(args[0].getTime()) : typeof args[0] === 'number' ? new Date(args[0]) : new Date(str(args[0]));
+      const [y, m, d = 1, h = 0, mi = 0, s = 0, ms = 0] = args.map((a) => sandbox().toNum(a));
+      return new Date(y!, m!, d, h, mi, s, ms);
+    });
+}
+
+export function plainHost(name: string, props: Record<string, unknown>): HostObject {
   return new HostObject(
     name,
     (key) => (Object.hasOwn(props, key) ? props[key] : MISSING),

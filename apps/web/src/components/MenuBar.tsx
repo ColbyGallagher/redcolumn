@@ -657,6 +657,7 @@ export function MenuBar({ quickAccess, commands, author, onAuthorChange, recents
               <Cmd id="takeoff.definePortal" />
               <Cmd id="takeoff.portals" />
               <Cmd id="takeoff.breakPortalLink" />
+              <Cmd id="takeoff.alignPortalPage" />
               <Cmd id="takeoff.hip" />
               <Cmd id="takeoff.valley" />
             </Submenu>
