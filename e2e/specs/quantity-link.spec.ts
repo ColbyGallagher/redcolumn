@@ -142,6 +142,17 @@ test.describe('Quantity Link', () => {
       await addDoors(app, 'door-d', 4, 1);
       await expect.poll(async () => (await cells(read)).doors, { timeout: 15_000 }).toBe(10);
       await expect(dialog.getByTestId('ql-value').first()).toHaveText('10');
+
+      // The links travel in the workbook: on a computer that has none of them, linking it brings them back.
+      expect((await readWorkbook(await read())).sheets.find((s) => s.name === '_redcolumn_qlinks')?.state).toBe('veryHidden');
+      await dialog.getByRole('button', { name: 'Unlink' }).click();
+      await dialog.getByRole('button', { name: 'Remove link Estimate!B3' }).click();
+      await dialog.getByRole('button', { name: 'Remove link Estimate!B2' }).click();
+      await expect(dialog.getByTestId('ql-link')).toHaveCount(0);
+      if (app.kind === 'desktop') await app.answerOpenDialog(join(dir!, 'Estimate.xlsx'));
+      await dialog.getByRole('button', { name: 'Choose Workbook…' }).click();
+      await expect(dialog.getByTestId('ql-link')).toHaveCount(2);
+      await expect(dialog.getByTestId('ql-value')).toHaveText(['10', '200 ft²']);
     } finally {
       if (dir) rmSync(dir, { recursive: true, force: true });
     }

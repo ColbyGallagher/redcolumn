@@ -718,20 +718,24 @@ export interface CellWrite {
   sheet: string;
   cell: string;
   value: number | string | null;
+  /** On a sheet of this app's own (`_redcolumn…`, the Quantity Link definitions): made very hidden, and added when missing. */
+  hidden?: boolean;
 }
 
-const MAX_CELL_WRITES = 500;
+const MAX_CELL_WRITES = 5_000;
 
 /** The cells as the page sent them, or an error: plain addresses on sheets Excel can name, and plain values. */
 export function checkCells(value: unknown): CellWrite[] {
   const bad = () => new Error('Those cells cannot be written to Excel.');
   if (!Array.isArray(value) || value.length > MAX_CELL_WRITES) throw bad();
   return value.map((c) => {
-    const { sheet, cell, value: v } = (c ?? {}) as { sheet?: unknown; cell?: unknown; value?: unknown };
+    const { sheet, cell, value: v, hidden } = (c ?? {}) as { sheet?: unknown; cell?: unknown; value?: unknown; hidden?: unknown };
     if (typeof sheet !== 'string' || !SHEET_NAME.test(sheet) || !sheet.trim()) throw bad();
     if (typeof cell !== 'string' || !/^[A-Z]{1,3}[1-9]\d{0,6}$/.test(cell)) throw bad();
     if (!(v === null || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.length <= MAX_CELL))) throw bad();
-    return { sheet, cell, value: typeof v === 'string' ? (asText(v) as string) : v };
+    // Only this app's own sheets are ever added or hidden.
+    if (hidden !== undefined && (hidden !== true || !sheet.startsWith('_redcolumn'))) throw bad();
+    return { sheet, cell, value: typeof v === 'string' ? (asText(v) as string) : v, ...(hidden ? { hidden: true } : {}) };
   });
 }
 
@@ -765,7 +769,10 @@ try {
       foreach ($c in @($in['cells'])) {
         $ws = $null
         foreach ($s in $book.Worksheets) { if ($s.Name -eq $c['sheet']) { $ws = $s; break } }
+        # This app's own very hidden sheet (Quantity Link definitions) is added when missing.
+        if (-not $ws -and $c.ContainsKey('hidden') -and $c['hidden']) { $ws = $book.Worksheets.Add([Type]::Missing, $book.Worksheets.Item($book.Worksheets.Count)); $ws.Name = $c['sheet'] }
         if (-not $ws) { $result = 'no-sheet: ' + $c['sheet']; break }
+        if ($c.ContainsKey('hidden') -and $c['hidden']) { $ws.Visible = 2 }
         $rng = $ws.Range($c['cell'])
         if ($rng.HasFormula) { $result = 'formula: ' + $c['sheet'] + '!' + $c['cell']; break }
         $ranges += ,@($rng, $c['value'])

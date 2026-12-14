@@ -27,6 +27,6 @@ Totals are in each page's display units, as the Markups list shows them. A link 
 
 > **Note:** A cell that holds a formula is never written over: the window says which link points at one. Choose a cell without a formula, and use your own formulas in other cells to work with the total.
 
-> **Note:** Links are kept for the document on this computer (in the desktop app, or in this browser), as [Sync to Excel](#sheet-sync)'s workbook is.
+> **Links travel with the workbook.** The links are saved in the workbook itself, on a hidden sheet named **_redcolumn_qlinks**, with one row per drawing set. Anyone who opens the same drawings and links the same workbook gets the links back, on any computer. Leave that sheet in place. The drawings are recognised by the PDF's contents, or by its file name when the PDF has changed since; if two drawing sets share a file name, keep their links in different workbooks. While Excel has the workbook open, changed links are written into it there too.
 
 To keep the whole Markups list in a workbook instead, see [Keep the list in a spreadsheet](#sheet-sync).

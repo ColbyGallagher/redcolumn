@@ -1,13 +1,16 @@
 import { msg } from '@nb/i18n';
 import { quantityTotal, targetText, type QuantityLinkDef, type QuantityRecord } from '@nb/markup/quantityLink';
-import { WorkbookPatch, XlsxPatchError } from '../sheetsync/xlsxPatch';
+import { colLetters, WorkbookPatch, XlsxPatchError } from '../sheetsync/xlsxPatch';
+import { findSheet, readWorkbook } from '../sheetsync/xlsxRead';
+import { LINKS_SHEET, readStoredLinks, storedLinksTable, type DocIdentity } from './workbookStore';
 
 /** What became of one link at an update: the value written and where, or why its cell was left as it was. */
 export type LinkOutcome = { ok: true; value: number; unit: string; matched: number; where: string } | { ok: false; problem: string };
 
 /** The cells an update writes, the workbook with them written in, and each link's outcome. */
 export interface LinkPlan {
-  cells: { sheet: string; cell: string; value: number }[];
+  /** Cells to write; `hidden`: on the very hidden sheet of link definitions, made when missing. */
+  cells: { sheet: string; cell: string; value: number | string; hidden?: boolean }[];
   /** The workbook with every written cell in it (for a closed workbook). */
   bytes: Uint8Array;
   outcomes: Map<string, LinkOutcome>;
@@ -24,7 +27,7 @@ export function totalProblem(error: 'mixedUnits' | 'badPages', units?: readonly 
  * worked out, whose cell or name the workbook does not have, or whose cell holds a formula, is left
  * out: its cell keeps what it had, and its outcome says why.
  */
-export async function planLinks(bytes: Uint8Array, links: readonly QuantityLinkDef[], records: readonly QuantityRecord[]): Promise<LinkPlan> {
+export async function planLinks(bytes: Uint8Array, links: readonly QuantityLinkDef[], records: readonly QuantityRecord[], doc?: DocIdentity): Promise<LinkPlan> {
   const patch = await WorkbookPatch.open(bytes);
   const sheets = patch.sheetNames();
   const outcomes = new Map<string, LinkOutcome>();
@@ -72,7 +75,20 @@ export async function planLinks(bytes: Uint8Array, links: readonly QuantityLinkD
     cells.push({ sheet, cell: target.cell, value: total.value });
     outcomes.set(link.id, { ok: true, value: total.value, unit: total.unit, matched: total.matched, where: targetText({ sheet, cell: target.cell }) });
   }
+  // The definitions go into the workbook too, so they travel with it; written only when they changed.
+  if (doc) {
+    const table = storedLinksTable(findSheet(await readWorkbook(bytes), LINKS_SHEET)?.rows, doc, links);
+    if (table) {
+      await patch.replaceSheet(LINKS_SHEET, table, 'veryHidden');
+      table.forEach((row, r) => row.forEach((value, c) => cells.push({ sheet: LINKS_SHEET, cell: `${colLetters(c + 1)}${r + 1}`, value, hidden: true })));
+    }
+  }
   return { cells, bytes: cells.length ? patch.bytes() : bytes, outcomes };
+}
+
+/** The links a workbook keeps for the document, or null when it keeps none. */
+export async function storedLinksIn(bytes: Uint8Array, doc: DocIdentity): Promise<QuantityLinkDef[] | null> {
+  return readStoredLinks(findSheet(await readWorkbook(bytes), LINKS_SHEET)?.rows, doc);
 }
 
 /** The SHA-256 of bytes, as hex: tells the desktop app which file the update was made from. */

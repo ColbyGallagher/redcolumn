@@ -349,8 +349,8 @@ export interface DesktopExcel {
   write(id: string, xlsx: Uint8Array, table: (string | number)[][], extra?: { name: string; table: (string | number)[][] }[], live?: ExcelLiveOptions): Promise<'file' | 'live' | 'changed' | 'merge'>;
   /** Quantity Link: an Open dialog for a workbook of the person's own; null when cancelled. Absent in desktop apps from before Quantity Link. */
   pickExisting?(): Promise<{ id: string; name: string; bytes: Uint8Array } | null>;
-  /** Sets the cells in the workbook while Excel has it open (`live`); `closed` writes nothing. */
-  setCells?(id: string, cells: { sheet: string; cell: string; value: number | string | null }[]): Promise<'live' | 'closed'>;
+  /** Sets the cells in the workbook while Excel has it open (`live`); `closed` writes nothing. A `hidden` cell's sheet (named `_redcolumn…`) is made very hidden, and added when missing. */
+  setCells?(id: string, cells: { sheet: string; cell: string; value: number | string | null; hidden?: boolean }[]): Promise<'live' | 'closed'>;
   /** Replaces the closed workbook with the page's copy of it. `base` is the SHA-256 (hex) of the bytes the copy was made from: `changed` when the file is no longer those bytes, `open` when Excel has opened it since. */
   replace?(id: string, data: Uint8Array, base: string): Promise<'file' | 'changed' | 'open'>;
   /** Without Excel through COM (a Mac, Linux): asks where to save the register the page filled in from the client's file; null when cancelled. */

@@ -7428,6 +7428,7 @@ export function App() {
   // Quantity Link: cells of a workbook holding filtered takeoff totals, kept up to date as markups change.
   const quantityLinks = useQuantityLinks(
     activeOpen?.file.name ?? null,
+    activeOpen?.file.id ?? null,
     quantityLinkOpen,
     () => quantityRecords(markups, cellContext, takeoffAssemblies),
     // What the records depend on: the context is rebuilt every render.
