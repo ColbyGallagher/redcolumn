@@ -189,7 +189,8 @@ test.describe('portals: aligning, clipping, revisions and other documents', () =
 
     const [portal] = await portalsOf(app);
     const t = portal!.align!['1']!;
-    expect(t.map((v) => Math.round(v * 10) / 10)).toEqual([1, 0, 0, 1, 30, 20]);
+    // Clicks land within a fraction of a point, so the turn is near zero, not exactly zero.
+    expect(t.map((v) => Math.round(v * 10) / 10 + 0)).toEqual([1, 0, 0, 1, 30, 20]);
     const after = await raw(app);
     expect(closeTo(after.find((m) => m.pageIndex === 1)!.points, shiftedBy(src.points, 30, 20))).toBe(true);
     expect(after.find((m) => m.pageIndex === 2)!.points).toEqual(src.points);
