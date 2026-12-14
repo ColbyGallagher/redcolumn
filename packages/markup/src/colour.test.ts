@@ -95,12 +95,7 @@ test("this app's own markup data in XFDF has its colours checked too", () => {
 });
 
 test('a status colour from a columns file that is not a plain colour gets the default grey', () => {
-  // The two statuses as a DOM parser reads `<CustomColumns><Status .../><Status .../></CustomColumns>` (Node has no DOMParser).
-  const status = (attrs: Record<string, string>) => ({ getAttribute: (n: string) => attrs[n] ?? null });
-  const statuses = [status({ Id: 'a', Name: 'A', Color: 'url(https://example.com/s)' }), status({ Id: 'b', Name: 'B', Color: '#123456' })];
-  const root = { nodeName: 'CustomColumns', getElementsByTagName: (n: string) => (n === 'Status' ? statuses : []) };
-  const parser = { parseFromString: () => ({ documentElement: root, getElementsByTagName: () => [] }) } as unknown as DOMParser;
-  const set = importColumnsXml('<CustomColumns/>', parser);
+  const set = importColumnsXml('<CustomColumns><Status Id="a" Name="A" Color="url(https://example.com/s)"/><Status Id="b" Name="B" Color="#123456"/></CustomColumns>');
   assert.equal(set.statuses?.find((s) => s.id === 'a')?.color, '#9aa1a9');
   assert.equal(set.statuses?.find((s) => s.id === 'b')?.color, '#123456');
 });
