@@ -246,6 +246,29 @@ test.describe('text markups', () => {
     await commit(app);
   });
 
+  test('the open editor stays on its text box while the drawing zooms and pans', async ({ app }) => {
+    await textBox(app);
+    await app.page.keyboard.type('FOLLOW');
+    /** How far the editor's top-left corner is from the box's corner (300, 450) on screen. */
+    const offset = async () => {
+      const corner = await app.at([300, 450]);
+      const box = (await editor(app).boundingBox())!;
+      return Math.hypot(box.x - corner.x, box.y - corner.y);
+    };
+    await expect.poll(offset).toBeLessThan(2);
+    await app.page.evaluate(() => window.__nb.viewer.zoomBy(1.5));
+    await expect.poll(offset).toBeLessThan(2);
+    // Pan only: the page and zoom stay as they are.
+    await app.page.evaluate(() => {
+      const v = window.__nb.viewer as unknown as { getView(): { panX: number; panY: number }; setView(view: unknown): void };
+      const view = v.getView();
+      v.setView({ ...view, panX: view.panX - 120, panY: view.panY + 80 });
+    });
+    await expect.poll(offset).toBeLessThan(2);
+    await expect(editor(app)).toHaveText('FOLLOW');
+    await commit(app);
+  });
+
   test.afterEach(async ({ app }) => {
     expect(app.errors).toEqual([]);
   });
