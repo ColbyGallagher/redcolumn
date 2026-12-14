@@ -21,7 +21,7 @@ import { ColorMenu } from './ColorMenu';
 import { commonCapabilities, distinctIdentities, hasFormatDepth, identityOf, identityPatch, isCloudPlusSelection, isMixed, sameDepth, sharedDepth, sharedIdentity, styleMixed, toolDepth, toolIdentity, type IdentityField } from '../markup/selectionFormat';
 import { saveToolBack } from '../toolchest/saveBack';
 import { useMenubarSlot } from './menubarSlot';
-import { itemsThatFit } from './toolbarFold';
+import { foldWidths, itemsThatFit } from './toolbarFold';
 import type { TakeoffAssemblyProps } from './RibbonAssembly';
 import { takesAssembly } from '../assemblies/assemblyChoice';
 import { useAssemblyChoice } from './AssemblyInputs';
@@ -578,9 +578,11 @@ function useOneRowFold() {
       return rtl ? box.right - r.left : r.right - box.left;
     });
     // The More button's room (its width and the bar's gap): while it shows, the row is that much narrower.
+    // Widths as laid out, fractions included: the items' ends are fractional too.
     const gap = parseFloat(getComputedStyle(barRef.current!).columnGap) || 0;
-    const more = (moreRef.current?.offsetWidth ?? 32) + gap;
-    const n = itemsThatFit(ends, row.clientWidth + (moreRef.current ? more : 0), more);
+    const button = moreRef.current ? moreRef.current.getBoundingClientRect().width : null;
+    const { rowWidth, moreWidth } = foldWidths(box.width, button, gap, 32);
+    const n = itemsThatFit(ends, rowWidth, moreWidth);
     items.forEach((el, i) => el.toggleAttribute('data-folded', i >= n));
     const next = n < items.length ? n : null;
     if (next !== kept) setKept(next);
