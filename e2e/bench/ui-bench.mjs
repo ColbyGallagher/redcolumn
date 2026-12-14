@@ -150,8 +150,10 @@ const pct = (xs, p) => {
 };
 
 // Frames are drawn as fast as the page can make them, not at the display's rate (headless
-// Chromium has no display and would otherwise hand out frames every 50-130 ms).
-const browser = await chromium.launch({ args: ['--disable-gpu-vsync', '--disable-frame-rate-limit'] });
+// Chromium has no display and would otherwise hand out frames every 50-130 ms). On a Mac the page
+// draws with the GPU, as a person's browser does, instead of headless Chromium's software one.
+const gpu = process.platform === 'darwin' ? ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-gpu-rasterization'] : [];
+const browser = await chromium.launch({ args: ['--disable-gpu-vsync', '--disable-frame-rate-limit', ...gpu] });
 
 async function fresh() {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block', locale: 'en-US', timezoneId: 'UTC' });
@@ -209,6 +211,9 @@ async function seedMarkups(page, n, pages = 10) {
       const store = window.__nb.tools.store;
       const types = ['rect', 'ellipse', 'line', 'cloud', 'polyline'];
       const colors = ['#e11d48', '#2563eb', '#16a34a', '#d97706'];
+      // Every sheet at 1:100, as in a takeoff (a measurement on a sheet with no scale asks for one).
+      const count = window.__nb.viewer.pageSize ? Array.from({ length: 200 }, (_, i) => i).filter((i) => window.__nb.viewer.pageSize(i)) : [];
+      store.setScale(count, { metersPerPoint: (100 * 0.0254) / 72, unit: 'm', feetInches: false, precision: 2, label: '1:100' });
       const t0 = performance.now();
       store.batch(() => {
         for (let i = 0; i < n; i++) {
@@ -284,7 +289,10 @@ async function zoomGesture(ctx) {
       await pace(page);
     }
     const z1 = await page.evaluate(() => window.__nb.viewer.currentZoom);
-    if (!(z1 > z0 * 1.5)) console.warn(`  warning: the wheel did not zoom in (${z0} -> ${z1})`);
+    if (!(z1 > z0 * 1.5)) {
+      const under = await page.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return `${e?.tagName}.${e?.className}`; }, [c.x, c.y]);
+      console.warn(`  warning: the wheel did not zoom in (${z0} -> ${z1}); under the pointer: ${under}`);
+    }
     for (let i = 0; i < 30; i++) {
       await page.mouse.wheel(0, 12);
       await pace(page);
@@ -344,10 +352,13 @@ async function placeRect(ctx, k) {
       await pace(page);
     }
   });
-  const before = await page.evaluate(() => window.__nb.tools.store.all().length);
-  const placed = page.evaluate((before) => window.__bench.until(() => window.__nb.tools.store.all().length > before), before);
+  // Start watching before the button goes up, then wait for what the watcher saw.
+  await page.evaluate(() => {
+    const before = window.__nb.tools.store.all().length;
+    window.__bench.pending = window.__bench.until(() => window.__nb.tools.store.all().length > before);
+  });
   await page.mouse.up();
-  const upToPainted = await placed;
+  const upToPainted = await page.evaluate(() => window.__bench.pending);
   await setTool(page, 'select');
   return { drag, upToPainted };
 }
@@ -367,9 +378,21 @@ async function measureDrag(ctx) {
   });
   await page.mouse.up();
   await page.keyboard.press('Escape');
-  await page.evaluate(() => window.__nb.tools.store.checkpoint?.());
+  await closeModals(page);
   await setTool(page, 'select');
   return r;
+}
+
+/** Closes any dialog left open (a first measurement on a page with no scale offers to set one). */
+async function closeModals(page) {
+  if (process.env.BENCH_DEBUG && (await page.locator('.modal').count())) console.log(`  dialog: ${(await page.locator('.modal').last().innerText()).slice(0, 200)}`);
+  for (let i = 0; i < 4 && (await page.locator('.modal-backdrop').count()); i++) {
+    const btn = page.locator('.modal .actions button, .modal button').filter({ hasText: /^(Cancel|Close|Not now|Skip)$/ }).last();
+    if (await btn.count()) await btn.click({ timeout: 2000 }).catch(() => {});
+    else await page.keyboard.press('Escape');
+    await page.evaluate(() => window.__bench.frames_(3));
+  }
+  if (await page.locator('.modal-backdrop').count()) throw new Error(`A dialog stays open: ${await page.locator('.modal').last().innerText()}`);
 }
 
 async function timeCommand(page, id, test) {
