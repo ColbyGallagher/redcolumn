@@ -43,7 +43,7 @@ test('capture prunes the oldest beyond the count limit', async () => {
 
 test('capture prunes the oldest beyond the byte limit, but always keeps the newest', async () => {
   const c = clock();
-  const one = (await new CheckpointStore(memoryBackend()).capture('x', [rect('a')], 'you', ''))!.bytes;
+  const one = (await new CheckpointStore(memoryBackend()).capture('x', [rect('a', { subject: 'A' })], 'you', ''))!.bytes;
   // Room for two single-markup checkpoints, not three.
   const store = new CheckpointStore(memoryBackend(), { maxBytesPerDocument: one * 2 + 1 }, c.now, ids());
   for (const s of ['A', 'B', 'C']) {
