@@ -1934,7 +1934,7 @@ msgstr "Script appliqué : {count, plural, one {# marquage modifié} other {# m
 msgid "Search"
 msgstr "Rechercher"
 
-#: apps/web/src/App.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/PageNav.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/ToolBar.tsx
+#: apps/web/src/App.tsx apps/web/src/components/FieldBar.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/PageNav.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/ToolBar.tsx
 msgid "Select"
 msgstr "Sélectionner"
 
@@ -2283,6 +2283,10 @@ msgid "That workbook is too large to import."
 msgstr "Ce classeur est trop volumineux pour être importé."
 
 #: apps/web/src/App.tsx
+msgid "The 3D content could not be opened: {value}"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "The Markups list is open in its own window."
 msgstr "La liste des marquages est ouverte dans sa propre fenêtre."
 
@@ -2397,6 +2401,10 @@ msgstr "Le répondeur {via} ne connaît pas ce certificat."
 #: apps/web/src/App.tsx
 msgid "They become"
 msgstr "Ils deviennent"
+
+#: apps/web/src/App.tsx
+msgid "This PDF has no 3D content."
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "This XFA form has standard fields already and can be filled in as it is. Convert it to pages laid out from its design anyway?"
@@ -2750,6 +2758,14 @@ msgstr "{left} mot(s) peuvent encore être lus dans les zones"
 #: apps/web/src/App.tsx
 msgid "{mARKUP_LABELS} comment"
 msgstr "Commentaire {mARKUP_LABELS}"
+
+#: apps/web/src/App.tsx
+msgid "{name} 3D"
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "{name} 3D {number}"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "{name} cannot be made a valid PDF/A:\n\n{blocking}\n\nSave an archive copy anyway? It will not be marked as PDF/A."
@@ -3792,6 +3808,10 @@ msgid "Object Snap Tracking"
 msgstr "Suivi d’accrochage aux objets"
 
 #: apps/web/src/commands/appCommands.ts
+msgid "Open 3D Content"
+msgstr ""
+
+#: apps/web/src/commands/appCommands.ts
 msgid "Open an IFC model to draw it on sheets registered to the same map"
 msgstr ""
 
@@ -4133,7 +4153,7 @@ msgstr "Afficher/masquer les panneaux"
 msgid "Tools Toolbar"
 msgstr "Barre d’outils Outils"
 
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/ScriptsDialog.tsx
+#: apps/web/src/commands/appCommands.ts apps/web/src/components/FieldBar.tsx apps/web/src/components/ScriptsDialog.tsx
 msgid "Undo"
 msgstr "Annuler"
 
@@ -5124,7 +5144,7 @@ msgstr "Entrée {name}"
 msgid "Inputs: {name}"
 msgstr "Entrées : {name}"
 
-#: apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/sessions/SessionDialogs.tsx
+#: apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/desktop/mainStrings.ts
 msgid "OK"
 msgstr "OK"
 
@@ -6218,7 +6238,7 @@ msgstr "Page {number}"
 msgid "Page {number}: adjust its corners"
 msgstr "Page {number} : ajustez ses coins"
 
-#: apps/web/src/components/CameraDialog.tsx
+#: apps/web/src/components/CameraDialog.tsx apps/web/src/components/FieldBar.tsx
 msgid "Photo"
 msgstr "Photo"
 
@@ -7122,7 +7142,7 @@ msgstr "Actualiser"
 msgid "Resolved (any status)"
 msgstr "Résolu (tout statut)"
 
-#: apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/model3d/Issues.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/sheets/standardsWizard.ts
+#: apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/FieldBar.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/QuantityLinkDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/model3d/Issues.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/sheets/standardsWizard.ts
 msgid "Status"
 msgstr "Statut"
 
@@ -8733,6 +8753,14 @@ msgstr "{input}Afficher les colonnes vides"
 #: apps/web/src/components/ExportDialog.tsx
 msgid "{label} direction"
 msgstr "Sens de {label}"
+
+#: apps/web/src/components/FieldBar.tsx
+msgid "Field"
+msgstr ""
+
+#: apps/web/src/components/FieldBar.tsx apps/web/src/components/MenuBar.tsx
+msgid "Punch"
+msgstr ""
 
 #: apps/web/src/components/FilterBuilderDialog.tsx
 msgid "+ Add condition"
@@ -10402,6 +10430,10 @@ msgstr "Ce document n’a aucun calque. Ajoutez-en un, ou faites un clic droit s
 msgid "+ Group"
 msgstr "+ Groupe"
 
+#: apps/web/src/components/Library.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/Ribbon.tsx
+msgid "3D"
+msgstr "3D"
+
 #: apps/web/src/components/Library.tsx
 msgid "Add to Group"
 msgstr "Ajouter au groupe"
@@ -11881,10 +11913,6 @@ msgid "Profiles"
 msgstr "Profils"
 
 #: apps/web/src/components/MenuBar.tsx
-msgid "Punch"
-msgstr ""
-
-#: apps/web/src/components/MenuBar.tsx
 msgid "Report a Bug / Get Support"
 msgstr "Signaler un bogue / Obtenir de l’aide"
 
@@ -12729,10 +12757,6 @@ msgstr "(pas encore utilisé)"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "*_Rev#  (* the sheet, # its revision)"
 msgstr "*_Rev#  (* la feuille, # sa révision)"
-
-#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/Ribbon.tsx
-msgid "3D"
-msgstr "3D"
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgctxt "3D mouse control"
@@ -23438,6 +23462,10 @@ msgstr "Dessins DWG et DXF"
 msgid "Excel Workbook"
 msgstr "Classeur Excel"
 
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Get LibreOffice"
+msgstr ""
+
 #: apps/web/src/desktop/mainStrings.ts apps/web/src/storage/diskHandles.ts
 msgid "IFC models"
 msgstr ""
@@ -23474,6 +23502,11 @@ msgstr "Pilote PKCS#11"
 msgid "Pictures"
 msgstr "Images"
 
+#. an item in the Mac print dialog's PDF menu; it is a file name, so no / or :
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Print to redcolumn"
+msgstr ""
+
 #: apps/web/src/desktop/mainStrings.ts
 msgid "Save the filled-in register"
 msgstr "Enregistrer le registre rempli"
@@ -23483,8 +23516,20 @@ msgid "Sign-in complete."
 msgstr "Connexion terminée."
 
 #: apps/web/src/desktop/mainStrings.ts
+msgid "This file could not be converted to PDF"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Word, Excel and PowerPoint files open in redcolumn once LibreOffice is installed."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
 msgid "You can close this window and return to redcolumn."
 msgstr "Vous pouvez fermer cette fenêtre et revenir à redcolumn."
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "redcolumn uses LibreOffice (free) on this computer to turn them into PDFs. Nothing is uploaded. Install it, then open the file again."
+msgstr ""
 
 #: apps/web/src/documents/browserTsa.ts
 msgid "That time stamp server address is not valid"
@@ -26206,8 +26251,32 @@ msgid "View cube"
 msgstr ""
 
 #: apps/web/src/model3d/host.ts
+msgid "It has no surfaces to show."
+msgstr ""
+
+#: apps/web/src/model3d/host.ts
+msgid "It is not a U3D or PRC file."
+msgstr ""
+
+#: apps/web/src/model3d/host.ts
+msgid "PRC 3D content cannot be shown yet; only U3D can."
+msgstr ""
+
+#: apps/web/src/model3d/host.ts
 msgid "The 3D view is not ready yet."
 msgstr "La vue 3D n’est pas encore prête."
+
+#: apps/web/src/model3d/host.ts
+msgid "{count} PRC bodies have exact surfaces only and are not shown."
+msgstr ""
+
+#: apps/web/src/model3d/host.ts
+msgid "{count} PRC bodies use compressed tessellation and are not shown."
+msgstr ""
+
+#: apps/web/src/model3d/host.ts
+msgid "{count} finer-detail points of the U3D mesh are not shown yet (only its base mesh)."
+msgstr ""
 
 #: apps/web/src/quantitylink/apply.ts
 msgid "Another link already writes {cell}."
@@ -27399,6 +27468,10 @@ msgstr ""
 
 #: apps/web/src/stamps/imageStamps.ts
 msgid "{file}: the stamp “{name}” could not be read"
+msgstr ""
+
+#: apps/web/src/storage/diskHandles.ts
+msgid "U3D and PRC 3D content"
 msgstr ""
 
 #: apps/web/src/storage/diskHandles.ts
