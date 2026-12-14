@@ -16504,6 +16504,10 @@ msgid "Drawing scale for this page"
 msgstr "Zeichnungsmaßstab für diese Seite"
 
 #: apps/web/src/components/ScaleControl.tsx
+msgid "Drawing scale for this page, calibrated: {scale}"
+msgstr ""
+
+#: apps/web/src/components/ScaleControl.tsx
 msgid "Scale Not Set"
 msgstr "Maßstab nicht festgelegt"
 

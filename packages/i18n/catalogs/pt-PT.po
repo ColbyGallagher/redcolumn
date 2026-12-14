@@ -16504,6 +16504,10 @@ msgid "Drawing scale for this page"
 msgstr "Escala do desenho para esta página"
 
 #: apps/web/src/components/ScaleControl.tsx
+msgid "Drawing scale for this page, calibrated: {scale}"
+msgstr ""
+
+#: apps/web/src/components/ScaleControl.tsx
 msgid "Scale Not Set"
 msgstr "Escala não definida"
 
