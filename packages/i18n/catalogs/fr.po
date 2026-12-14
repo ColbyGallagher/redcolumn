@@ -13009,6 +13009,10 @@ msgid "Certificates you trust to identify signers are kept on this device"
 msgstr "Les certificats auxquels vous faites confiance pour identifier les signataires sont conservés sur cet appareil"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Chat: ask before the assistant changes markups"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Clicking a Saved Tool"
 msgstr "Clic sur un outil enregistré"
 
@@ -13455,6 +13459,10 @@ msgstr ""
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Object snap tracking follows every polar angle from acquired points, not only straight across and up and down"
 msgstr "Le suivi d’accrochage aux objets suit chaque angle polaire à partir des points acquis, et pas seulement à l’horizontale et à la verticale"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Off: changes show at once and each answer has an Undo button. Saving, exporting and page changes always ask."
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/StatusBar.tsx apps/web/src/review/syncText.ts
 msgid "Offline"

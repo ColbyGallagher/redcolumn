@@ -46,7 +46,7 @@ const GUIDE = [
   '- Write Markdown. Name places as "page 12", "pages 3-5", "sheet A-201" and markups as "markup #7" (their number): the chat turns these into links the person clicks.',
   '- Changes you make (placing, changing or deleting markups) happen at once, show live, and the person can undo all of one reply with one click. Saving, closing or exporting files, and changing pages, ask the person first.',
   '- Use go_to and highlight to show the person what you mean; use screenshot_view when they say "this", "here" or ask what they are looking at.',
-  '- For numbers the person may want to adjust, write live equations in a ```calc block, one per line, like `total = area(subject:"5/8 GWB") * 1.1` then `waste = total * 0.08`. Quantity functions: area, length, perimeter, wallArea, volume, count, markups, cost, each with filters such as subject:"...", layer:"...", label:"...", page:"1-3", status:"...". Also sum, min, max, round, ceil, floor, abs, sqrt. They update as the markups change, and the person can edit them.',
+  '- For numbers the person may want to adjust, write live equations in a ```calc block, one per line (a name may not be a function name), like `total = area(subject:"5/8 GWB") * 1.1` then `waste = total * 0.08`. Quantity functions: area, length, perimeter, wallArea, volume, count, markups, cost, each with filters such as subject:"...", layer:"...", label:"...", page:"1-3", status:"...". Also sum, min, max, round, ceil, floor, abs, sqrt. They update as the markups change, and the person can edit them.',
 ].join('\n');
 
 const agentTypeLabel = (type: GleanAgentType): { label: string; description: string } => {
@@ -119,6 +119,8 @@ export function ChatPanel({ signIn, run, host, commandLabel, policy }: Props) {
 interface Row {
   entry: ChatEntry;
   turn: number;
+  /** A person's message: the mentions picked for it, shown as chips. */
+  mentions?: Mentionable[];
 }
 
 /** What one message of the person's led the assistant to change, and whether it is undone. */
@@ -283,7 +285,7 @@ function Conversation({ signIn, account, run, host, commandLabel, policy, onSign
     stick.current = true;
     turnEdits.current = null;
     setAssistantWorking(true);
-    setRows((list) => [...list, { entry: { kind: 'user', text }, turn }]);
+    setRows((list) => [...list, { entry: { kind: 'user', text }, turn, mentions: picked.filter((item) => text.includes(`@${item.label}`)) }]);
     try {
       turns.current = await runChatTurn({
         provider,
@@ -491,7 +493,7 @@ function Conversation({ signIn, account, run, host, commandLabel, policy, onSign
             const t = edits.get(row.turn);
             return (
               <div key={i} className="chat-row">
-                <Entry entry={row.entry} describe={describe} row={mi} spans={isMessage ? (sheet.spans.get(mi) ?? []) : []} />
+                <Entry entry={row.entry} describe={describe} row={mi} spans={isMessage ? (sheet.spans.get(mi) ?? []) : []} mentions={row.mentions} />
                 {t && lastRowOfTurn.get(row.turn) === i && <EditsBar edits={t} documents={host.documents()} onUndo={() => revert(row.turn, 'undo')} onRedo={() => revert(row.turn, 'redo')} />}
               </div>
             );
@@ -646,12 +648,12 @@ function ToolRow({ action, args, result, ok, className }: { action: ActionText; 
   );
 }
 
-function Entry({ entry, describe, row, spans }: { entry: ChatEntry; describe: Describe; row: number; spans: Parameters<typeof MessageBody>[0]['spans'] }) {
+function Entry({ entry, describe, row, spans, mentions }: { entry: ChatEntry; describe: Describe; row: number; spans: Parameters<typeof MessageBody>[0]['spans']; mentions?: Mentionable[] }) {
   switch (entry.kind) {
     case 'user':
       return (
         <div className="chat-msg user">
-          <UserBody text={entry.text} row={row} spans={spans} />
+          <UserBody text={entry.text} row={row} spans={spans} mentions={mentions} />
         </div>
       );
     case 'assistant': {

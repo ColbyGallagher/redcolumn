@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { formatValue, parseCell, type EqError, type EqValue, type EquationSpan } from '../../chat/equations';
 import { linkify, type LinkContext, type LinkTarget } from '../../chat/linkify';
 import { parseMarkdown, type Block, type Inline } from '../../chat/markdown';
+import { mentionRanges, type Mentionable } from '../../chat/mentions';
 import { cellId } from '../../chat/sheet';
 
 /** What a message needs to render links and live equations. */
@@ -90,7 +91,7 @@ export function EquationCell({ id, original, block }: { id: string; original: st
   };
   const error = value && !value.ok ? eqErrorText(value.error) : null;
   return (
-    <span className={`chat-eq${block ? ' block' : ''}${error ? ' error' : ''}${pulse ? ' pulse' : ''}`} data-testid="chat-equation">
+    <span className={`chat-eq${block ? ' block' : ''}${error ? ' has-error' : ''}${pulse ? ' pulse' : ''}`} data-testid="chat-equation">
       {editing ? (
         <input
           className="chat-eq-input"
@@ -247,14 +248,28 @@ export function MessageBody({ text, row, spans }: { text: string; row: number; s
 }
 
 /** A person's message: their words with links, and their equation lines live. */
-export function UserBody({ text, row, spans }: { text: string; row: number; spans: readonly EquationSpan[] }) {
+export function UserBody({ text, row, spans, mentions = [] }: { text: string; row: number; spans: readonly EquationSpan[]; mentions?: readonly Mentionable[] }) {
   const parts: ReactNode[] = [];
+  // Plain runs keep their links; the mentions picked when it was sent show as chips.
+  const words = (chunk: string, offset: number, key: string) => {
+    let at = 0;
+    for (const r of mentionRanges(chunk, mentions)) {
+      if (r.start > at) parts.push(<Linked key={`${key}-${offset + at}`} text={chunk.slice(at, r.start)} />);
+      parts.push(
+        <span key={`${key}-m${offset + r.start}`} className={`chat-chip-sent ${r.item.kind}`} title={r.item.detail ?? undefined}>
+          {chunk.slice(r.start, r.end)}
+        </span>,
+      );
+      at = r.end;
+    }
+    if (at < chunk.length) parts.push(<Linked key={`${key}-${offset + at}`} text={chunk.slice(at)} />);
+  };
   let at = 0;
   spans.forEach((s, n) => {
-    if (s.start > at) parts.push(<Linked key={`t${n}`} text={text.slice(at, s.start).replace(/\n$/, '')} />);
+    if (s.start > at) words(text.slice(at, s.start).replace(/\n$/, ''), at, `t${n}`);
     parts.push(<EquationCell key={`e${n}`} id={cellId(row, n)} original={s.source} block />);
     at = s.end + 1;
   });
-  if (at < text.length) parts.push(<Linked key="end" text={text.slice(at)} />);
+  if (at < text.length) words(text.slice(at), at, 'end');
   return <div className="chat-user-text">{parts}</div>;
 }

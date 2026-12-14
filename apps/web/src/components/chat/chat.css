@@ -425,7 +425,30 @@
 }
 
 .chat-pane .chat-msg.assistant {
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--text);
+}
+
+.chat-chip-sent {
+  padding: 0 4px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+  font-weight: 600;
+}
+
+.chat-chip-sent.sheet {
+  background: color-mix(in srgb, var(--brand) 35%, transparent);
+}
+
+.chat-chip-sent.image,
+.chat-chip-sent.attachment {
+  background: color-mix(in srgb, #a78bfa 35%, transparent);
+}
+
+.chat-chip-sent.model {
+  background: color-mix(in srgb, #f59e0b 35%, transparent);
 }
 
 .chat-md > :first-child {
@@ -1176,7 +1199,7 @@
   background: color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
-.chat-eq.error .chat-eq-value {
+.chat-eq.has-error .chat-eq-value {
   background: color-mix(in srgb, var(--danger-bg) 60%, transparent);
   color: var(--danger-on);
 }

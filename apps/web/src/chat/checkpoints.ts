@@ -188,7 +188,7 @@ export interface CheckpointDiff {
 }
 
 function sameIgnoringStamp(a: Markup, b: Markup): boolean {
-  return deepEqual({ ...a, modifiedAt: 0 }, { ...b, modifiedAt: 0 });
+  return deepEqual({ ...a, modifiedAt: 0, seq: 0 }, { ...b, modifiedAt: 0, seq: 0 });
 }
 
 export function diffAgainst(checkpoint: readonly Markup[], current: readonly Markup[]): CheckpointDiff {
@@ -221,7 +221,7 @@ export function restoreCheckpoint(store: UndoableStore, checkpoint: Pick<Checkpo
       else if (!sameIgnoringStamp(c, m)) {
         // Fields the checkpoint lacks are cleared; the rest take its values.
         const patch: Record<string, unknown> = {};
-        for (const key of new Set([...Object.keys(c), ...Object.keys(m)])) if (key !== 'id' && key !== 'modifiedAt') patch[key] = (m as unknown as Record<string, unknown>)[key];
+        for (const key of new Set([...Object.keys(c), ...Object.keys(m)])) if (key !== 'id' && key !== 'modifiedAt' && key !== 'seq') patch[key] = (m as unknown as Record<string, unknown>)[key];
         store.update(m.id, patch as Partial<Omit<Markup, 'id'>>);
       }
     }

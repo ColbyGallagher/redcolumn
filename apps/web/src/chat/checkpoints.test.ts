@@ -75,6 +75,16 @@ test('diffAgainst counts what restoring would bring back, remove and change', ()
   assert.deepEqual(diffAgainst(now, now), { added: 0, removed: 0, changed: 0 });
 });
 
+test('a markup that came back with a new number is not "changed" (the store renumbers on add)', async () => {
+  const store = await MarkupStore.open(`cp-seq-${Math.random()}`, { persist: false });
+  store.add(rect('a'));
+  const then = store.all();
+  store.remove(['a']);
+  store.add(then[0]!);
+  assert.notEqual(store.get('a')!.seq, then[0]!.seq);
+  assert.deepEqual(diffAgainst(then, store.all()), { added: 0, removed: 0, changed: 0 });
+});
+
 test('restoreCheckpoint makes the markups the checkpoint’s, as one undo step', async () => {
   const store = await MarkupStore.open(`checkpoints-${Math.random()}`, { persist: false });
   store.add(rect('a'));

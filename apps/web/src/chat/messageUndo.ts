@@ -7,7 +7,7 @@ import type { Markup } from '@nb/markup';
  * them (`composeChanges`), and `revertChanges` applies the inverse (or, for Redo, the change
  * again) as one ordinary undo step, so Ctrl+Z takes back the Undo itself.
  *
- * Edge cases, field by field (top-level markup fields; `modifiedAt` is never compared or written,
+ * Edge cases, field by field (top-level markup fields; `modifiedAt` and `seq` are never compared or written,
  * the store stamps it):
  * - The person changed a field the message also changed: their value is kept, the markup is
  *   reported as `changedSince`, and the message's other fields on it are still reverted.
@@ -48,7 +48,8 @@ export interface RevertReport {
 }
 
 /** Fields the store writes on its own, never a conflict and never patched. */
-const IGNORED = new Set(['modifiedAt']);
+// The number in the Markups list (seq) is given again when a markup comes back, as with Edit › Undo.
+const IGNORED = new Set(['modifiedAt', 'seq']);
 
 /** Deep equality for JSON-like values, ignoring key order and keys whose value is undefined. */
 export function deepEqual(a: unknown, b: unknown): boolean {
