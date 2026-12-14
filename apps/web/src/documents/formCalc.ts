@@ -14,6 +14,7 @@
  */
 
 import type { StepBudget } from './formSandbox';
+import { jsLiteral } from './jsLiteral';
 
 export type FcValue = number | string | null;
 
@@ -991,7 +992,7 @@ class Compiler {
       case 'num':
         return String(n.v);
       case 'str':
-        return JSON.stringify(n.v);
+        return jsLiteral(n.v);
       case 'null':
         return 'null';
       case 'ref': {
