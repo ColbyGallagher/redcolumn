@@ -1,6 +1,8 @@
 import { DEFAULT_STYLES, measureProps, TYPE_INFO, type AiReviewFacet, type LinkFacet, type Markup, type MarkupDocument, type StitchFacet, type TakeoffFacet, type MarkupStyle, type MarkupType, type Point, type StoredStitchGroup } from '@nb/markup';
 import { editorContext } from '../markup/editorContext';
+import { markupLines } from './actionText';
 import { STITCH_METHODS, stitchCall } from './assistantStitch';
+import { VIEW_METHODS, viewCall, type AssistantView, type ViewMethod } from './assistantView';
 import { VIEWPORT_METHODS, viewportCall } from './assistantViewports';
 import { SYMBOL_METHODS, symbolCall, type SymbolMethod } from './assistantSymbols';
 import { requireScaleFor, SCALE_METHODS, scaleCall, type ScaleMethod } from './assistantScales';
@@ -98,12 +100,15 @@ export interface AssistantTools {
 export interface AssistantEnv {
   commands?: () => ReadonlyMap<string, AssistantCommand>;
   toolsFor?: (documentId: string) => AssistantTools | null;
-  confirm?: (message: string) => Promise<boolean>;
+  /** Asks the person to Allow an action; `details` lists what it touches, one line each. */
+  confirm?: (message: string, details?: readonly string[]) => Promise<boolean>;
   stitch?: AssistantStitching;
   /** Brings the AI panel into view, so a person sees a comparison the assistant started. */
   revealComparison?: () => void;
   /** The profile's drawing standards (get_drawing_standard, propose_standard_hints). */
   standards?: AssistantStandards;
+  /** The person's view: screenshot_view, go_to and highlight. */
+  view?: AssistantView;
 }
 
 /**
@@ -754,8 +759,8 @@ function markupsById(doc: AssistantDocument, ids: readonly string[]): Markup[] {
   });
 }
 
-export async function ask(env: AssistantEnv, message: string) {
-  const ok = env.confirm ? await env.confirm(message) : false;
+export async function ask(env: AssistantEnv, message: string, details?: readonly string[]) {
+  const ok = env.confirm ? await env.confirm(message, details) : false;
   if (!ok) throw new Error('Not confirmed.');
 }
 
@@ -770,7 +775,7 @@ async function deleteMarkups(docs: readonly AssistantDocument[], params: unknown
   if (found.some((m) => !doc.store.mayEdit(m))) throw new Error('That markup cannot be changed.');
   const labels = found.map((m) => (m.seq !== undefined ? String(m.seq) : m.id));
   const what = found.length === 1 ? `markup ${labels[0]}` : `${found.length} markups (${labels.join(', ')})`;
-  await ask(env, `Delete ${what} on ${doc.name}? You can still Undo in redcolumn.`);
+  await ask(env, `Delete ${what} on ${doc.name}? You can still Undo in redcolumn.`, markupLines(found));
   doc.store.checkpoint();
   doc.store.remove(ids);
   if (ids.some((id) => doc.store.get(id))) throw new Error('That markup cannot be changed.');
@@ -1242,6 +1247,7 @@ async function callTool(docs: readonly AssistantDocument[], method: string, para
   if (method === 'start_comparison') return startComparison(docs, params, env);
   if (method === 'get_comparison') return getComparison(params);
   if (method === 'report_document_changes') return reportDocumentChanges(params);
+  if ((VIEW_METHODS as readonly string[]).includes(method)) return viewCall(docs, method as ViewMethod, params, env);
   if ((STITCH_METHODS as readonly string[]).includes(method)) return stitchCall(docs, method, params, env);
   if ((VIEWPORT_METHODS as readonly string[]).includes(method)) return viewportCall(docs, method, params);
   if ((SYMBOL_METHODS as readonly string[]).includes(method)) return symbolCall(docs, method as SymbolMethod, params);

@@ -5,12 +5,12 @@ import { expect, test, type App } from '../support/app.ts';
 // runs, so it has the same effect. Keys are pressed for real; the command table is watched so the
 // commands are not actually run (Ctrl+W would close the document, Ctrl+P print...).
 
-/** A combo such as Ctrl+Shift+Plus as Playwright keys: Control+Shift+Equal. */
+/** A combo such as Ctrl+Shift+Plus as Playwright keys: ControlOrMeta+Shift+Equal (Cmd on a Mac). */
 function keys(combo: string) {
   const parts = combo.split('+');
   // "Ctrl+Shift++" is never written: the key is named Plus.
   const key = parts.pop()!;
-  const mods = parts.map((m) => ({ Ctrl: 'Control', Alt: 'Alt', Shift: 'Shift' })[m] ?? m);
+  const mods = parts.map((m) => ({ Ctrl: 'ControlOrMeta', Alt: 'Alt', Shift: 'Shift' })[m] ?? m);
   const named: Record<string, string> = { Plus: 'Equal', Minus: 'Minus', '[': 'BracketLeft', ']': 'BracketRight', Left: 'ArrowLeft', Right: 'ArrowRight', Up: 'ArrowUp', Down: 'ArrowDown' };
   const name = named[key] ?? (/^[A-Z]$/.test(key) ? `Key${key}` : /^\d$/.test(key) ? `Digit${key}` : key);
   return [...mods, name].join('+');

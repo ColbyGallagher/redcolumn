@@ -30,15 +30,44 @@ export function gleanOrigin(input: unknown): string | null {
 /**
  * The Glean calls the app makes, by name, and their paths on the instance: chat, the custom agents
  * from the Platform API (`/api/agents/search`), and the older Client API agent list it replaces
- * (deprecated 2026-08-25, removal 2027-04-15), kept for instances that predate the new one.
+ * (deprecated 2026-08-25, removal 2027-04-15), kept for instances that predate the new one, and
+ * uploading a picture for chat (multipart/form-data, `files`), which a chat message then names in
+ * `uploadedFileIds`.
  */
 export const GLEAN_API = {
   chat: '/rest/api/v1/chat',
   agents: '/api/agents/search',
   'agents/legacy': '/rest/api/v1/agents/search',
+  files: '/rest/api/v1/uploadchatfiles',
 } as const;
 export type GleanPath = keyof typeof GLEAN_API;
 
 export function isGleanPath(value: unknown): value is GleanPath {
   return typeof value === 'string' && Object.hasOwn(GLEAN_API, value);
+}
+
+/** A picture uploaded for chat: what the page sends for the `files` call, base64. */
+export interface GleanUpload {
+  name: string;
+  mimeType: string;
+  data: string;
+}
+
+/** Pictures only, at most this many per call and this big each (bytes, before base64). */
+export const MAX_UPLOADS = 4;
+export const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
+
+/** The uploads in a `files` request body, checked; null when it is not one. */
+export function gleanUploads(body: unknown): GleanUpload[] | null {
+  const files = body && typeof body === 'object' && !Array.isArray(body) ? (body as { files?: unknown }).files : null;
+  if (!Array.isArray(files) || !files.length || files.length > MAX_UPLOADS) return null;
+  const out: GleanUpload[] = [];
+  for (const f of files) {
+    const { name, mimeType, data } = (f ?? {}) as Record<string, unknown>;
+    if (typeof name !== 'string' || !/^[\w .-]{1,80}$/.test(name)) return null;
+    if (mimeType !== 'image/png' && mimeType !== 'image/jpeg') return null;
+    if (typeof data !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(data) || (data.length * 3) / 4 > MAX_UPLOAD_BYTES) return null;
+    out.push({ name, mimeType, data });
+  }
+  return out;
 }

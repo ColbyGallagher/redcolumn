@@ -25,9 +25,9 @@ In the desktop app, an AI client on your computer (Copilot, Claude, Codex or Cur
 
 ## Compact mode
 
-redcolumn exposes 50 tools by default. To keep your AI client's context smaller, tick **Compact tool list (fewer tokens)** in {{File > Preferences…}} › **MCP** (or pass `--compact` to the MCP command).
+redcolumn exposes 53 tools by default. To keep your AI client's context smaller, tick **Compact tool list (fewer tokens)** in {{File > Preferences…}} › **MCP** (or pass `--compact` to the MCP command).
 
-In compact mode, `tools/list` returns 10 everyday tools (`list_open_documents`, `get_page`, `get_page_image`, `get_page_text`, `list_markups`, `place_markups`, `update_markups`, `set_markups`, `list_commands`, `run_command`) plus two discovery tools:
+In compact mode, `tools/list` returns 13 everyday tools (`list_open_documents`, `get_page`, `get_page_image`, `get_page_text`, `list_markups`, `place_markups`, `update_markups`, `set_markups`, `list_commands`, `run_command`, `screenshot_view`, `go_to`, `highlight`) plus two discovery tools:
 
 - `tool_search` — lists all tools compactly (`name`, `title`, `annotations`) when called without `query`, or searches by keyword across tool names, titles, and descriptions to return full descriptions and input schemas.
 - `tool_call` — runs any redcolumn tool by `name` with its `arguments` object (clients can also call any tool directly by name).
@@ -41,6 +41,8 @@ In compact mode, `tools/list` returns 10 everyday tools (`list_open_documents`, 
 | `list_markups` | Lists markups, with filters and counts. | [List markups](#mcp-list-markups) |
 | `get_page_image` | A picture of a page or region. | [See and read a page](#mcp-page-view) |
 | `get_page_text` | The page's text, word by word. | [See and read a page](#mcp-page-view) |
+| `screenshot_view` | A picture of what the person has on screen, with the markups and words in view. | [See and read a page](#mcp-page-view) |
+| `go_to`, `highlight` | Show the person a page, sheet, markup or region, or outline it for a few seconds. | [See and read a page](#mcp-page-view) |
 | `place_markup`, `place_markups` | Draws markups. | [Draw markups](#mcp-draw) |
 | `update_markup`, `update_markups` | Changes points, text and style. | [Edit and delete markups](#mcp-edit) |
 | `set_markup`, `set_markups` | Sets status, comment, subject, columns. | [Edit and delete markups](#mcp-edit) |

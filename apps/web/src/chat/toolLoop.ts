@@ -1,4 +1,4 @@
-import type { ChatProvider, ChatSource, ChatTurn } from './provider';
+import type { ChatImage, ChatProvider, ChatSource, ChatTurn } from './provider';
 
 /**
  * redcolumn's tools for a chat service that cannot take tool definitions (Glean's Chat API has no
@@ -21,6 +21,8 @@ export interface ToolSpec {
 export interface ToolOutcome {
   ok: boolean;
   text: string;
+  /** Pictures the tool returned (screenshot_view, get_page_image), passed on where the service takes them. */
+  images?: { mimeType: string; data: string }[];
 }
 
 /** Lists the tools and runs one. `run` asks the person first where the MCP server would. */
@@ -61,6 +63,8 @@ export interface LoopOptions {
   userText: string;
   /** Replies with tool calls allowed before the loop stops and says so. */
   maxSteps?: number;
+  /** More instructions for the AI, put before the tool list (how this chat shows its answers). */
+  guide?: string;
   events?: LoopEvents;
   signal?: AbortSignal;
 }
@@ -218,14 +222,35 @@ export function parseReply(text: string, tools: readonly ToolSpec[]): ParsedRepl
   return { prose: prose.replace(/\n{3,}/g, '\n\n').trim(), calls, errors };
 }
 
+/**
+ * Reply text as a person should see it: tool-call and tool-result blocks taken out, including one
+ * still arriving (an unclosed block, or the start of its fence at the very end of the text).
+ */
+export function displayText(text: string): string {
+  let out = text.replace(new RegExp(`${FENCE}[ \\t]*redcolumn-(?:tool|result)[^\\n]*\\n[\\s\\S]*?${FENCE}`, 'g'), '');
+  const open = out.search(new RegExp(`${FENCE}[ \\t]*redcolumn-(?:tool|result)`));
+  if (open >= 0) out = out.slice(0, open);
+  for (let k = Math.min(out.length, FENCE.length + RESULT_TAG.length); k > 0; k--) {
+    const tail = out.slice(-k);
+    // Backticks that would close an open code fence are that fence's end, not a tool block starting.
+    const fencesBefore = out.slice(0, -k).split(FENCE).length - 1;
+    if (tail.startsWith('`') && fencesBefore % 2 === 0 && (`${FENCE}${TOOL_TAG}`.startsWith(tail) || `${FENCE}${RESULT_TAG}`.startsWith(tail))) {
+      out = out.slice(0, -k);
+      break;
+    }
+  }
+  return out.replace(/\n{3,}/g, '\n\n').trim();
+}
+
 /** The instructions sent ahead of the person's first message. English: it is read by the AI. */
-export function toolPreamble(tools: readonly ToolSpec[]): string {
+export function toolPreamble(tools: readonly ToolSpec[], guide = ''): string {
   const lines = tools.map((t) => `### ${t.name}\n${t.description}\nArguments (JSON Schema): ${JSON.stringify(t.inputSchema)}`);
   return [
     'You are chatting inside redcolumn, a PDF markup and construction takeoff app, and can use its tools on the drawings the person has open.',
     `To use a tool, reply with one or more blocks exactly like this, and write nothing after the last block:`,
     `${FENCE}${TOOL_TAG}\n{"name": "list_open_documents", "arguments": {}}\n${FENCE}`,
     `redcolumn runs them and answers with a ${FENCE}${RESULT_TAG} block for each, then you continue. Only use tool names listed below or found with tool_search, and arguments that match their schema. Tools that change a drawing wait for the person to Allow them; a refusal comes back as an error. When you need no tool, answer normally with no ${TOOL_TAG} block.`,
+    ...(guide ? [guide] : []),
     'Tools:',
     ...lines,
     '---',
@@ -262,7 +287,7 @@ export async function runChatTurn(options: LoopOptions): Promise<ChatTurn[]> {
   const { provider, modelId, host, userText, events = {}, signal } = options;
   const maxSteps = options.maxSteps ?? DEFAULT_MAX_STEPS;
   const tools = await host.tools();
-  const preamble = toolPreamble(tools);
+  const preamble = toolPreamble(tools, options.guide);
   const turns: ChatTurn[] = [...options.turns, { role: 'user', text: userText }];
   events.onEntry?.({ kind: 'user', text: userText });
   let reasked = false;
@@ -303,6 +328,27 @@ export async function runChatTurn(options: LoopOptions): Promise<ChatTurn[]> {
       results.push({ call, outcome });
       events.onEntry?.({ kind: 'tool', name: call.name, arguments: call.arguments, ok: outcome.ok, text: outcome.text });
     }
-    turns.push({ role: 'user', text: resultMessage(results) });
+    const { fileIds, note } = await passPictures(provider, results, signal);
+    turns.push({ role: 'user', text: resultMessage(results) + note, ...(fileIds.length ? { fileIds } : {}) });
+  }
+}
+
+/**
+ * Uploads the pictures tools returned, for the results message to carry. Glean's Chat API takes
+ * pictures only as uploaded files named by the message (uploadchatfiles, then uploadedFileIds).
+ * When the service takes none, or refuses them, the AI is told and works from the text instead.
+ */
+export async function passPictures(provider: ChatProvider, results: readonly { call: ToolCall; outcome: ToolOutcome }[], signal?: AbortSignal): Promise<{ fileIds: string[]; note: string }> {
+  const images: ChatImage[] = results.flatMap(({ call, outcome }, i) =>
+    (outcome.images ?? []).map((img, k) => ({ name: `${call.name}-${i + 1}-${k + 1}.${img.mimeType === 'image/jpeg' ? 'jpg' : 'png'}`, mimeType: img.mimeType, data: img.data })),
+  );
+  if (!images.length) return { fileIds: [], note: '' };
+  if (!provider.upload) return { fileIds: [], note: '\n\n[The pictures could not be passed on: this chat service takes no pictures. Use the text in the results.]' };
+  try {
+    const fileIds = (await provider.upload(images.slice(0, 4), signal)).slice(0, 4);
+    return { fileIds, note: `\n\n[${fileIds.length === 1 ? 'The picture is' : 'The pictures are'} attached to this message.]` };
+  } catch (err) {
+    signal?.throwIfAborted();
+    return { fileIds: [], note: `\n\n[The pictures could not be passed on (${err instanceof Error ? err.message : 'upload failed'}). Use the text in the results.]` };
   }
 }

@@ -100,6 +100,9 @@ test('initialize and tools/list answer even when the app is closed', async () =>
     'get_sheet_graph',
     'propose_sheet_links',
     'propose_standard_hints',
+    'screenshot_view',
+    'go_to',
+    'highlight',
   ]);
   const tool = (name: string) => list.result.tools.find((t) => t.name === name)!;
   assert.equal(tool('delete_markups').annotations.destructiveHint, true);
@@ -113,7 +116,8 @@ test('initialize and tools/list answer even when the app is closed', async () =>
 test('reads say they are read-only, and nothing else does', async () => {
   const list = JSON.parse((await handleMcpMessage(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }), async () => ({}))) ?? '') as { result: { tools: { name: string; annotations: { readOnlyHint: boolean; destructiveHint: boolean } }[] } };
   const reads = list.result.tools.filter((t) => t.annotations.readOnlyHint).map((t) => t.name);
-  assert.deepEqual(reads, ['list_open_documents', 'list_markups', 'list_commands', 'get_page', 'get_page_image', 'get_page_text', 'list_assemblies', 'list_takeoff_proposals', 'find_symbol_matches', 'list_count_proposals', 'list_grouping_columns', 'list_grouping_tools', 'get_review_packet', 'get_comparison', 'get_stitching', 'get_stitch_image', 'list_viewports', 'get_sheet_info', 'get_drawing_standard', 'list_sheet_links', 'get_sheet_graph']);
+  assert.deepEqual(reads, ['list_open_documents', 'list_markups', 'list_commands', 'get_page', 'get_page_image', 'get_page_text', 'list_assemblies', 'list_takeoff_proposals', 'find_symbol_matches', 'list_count_proposals', 'list_grouping_columns', 'list_grouping_tools', 'get_review_packet', 'get_comparison', 'get_stitching', 'get_stitch_image', 'list_viewports', 'get_sheet_info', 'get_drawing_standard', 'list_sheet_links', 'get_sheet_graph', 'screenshot_view', 'go_to', 'highlight']);
+  // go_to and highlight move and mark the person's view, not the document: they count as reads.
   // Only the tools that remove things, or run any command, are flagged destructive.
   const flagged = list.result.tools.filter((t) => t.annotations.destructiveHint).map((t) => t.name);
   assert.deepEqual(flagged, ['run_command', 'delete_markups', 'delete_match_lines']);
@@ -162,7 +166,7 @@ test('mcpLaunch appends --compact when requested and parseMcpCliArgs validates f
   assert.match(bad.error ?? '', /Unknown argument: --unknown/);
 });
 
-test('compact mode lists the 10 core tools plus tool_search and tool_call', async () => {
+test('compact mode lists the 13 core tools plus tool_search and tool_call', async () => {
   const res = JSON.parse(
     (await handleMcpMessage(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }), async () => ({}), { compact: true })) ?? '',
   ) as { result: { tools: { name: string; title: string; annotations: { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint?: boolean; openWorldHint: boolean } }[] } };

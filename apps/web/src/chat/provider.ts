@@ -7,6 +7,15 @@
 export interface ChatTurn {
   role: 'user' | 'assistant';
   text: string;
+  /** Pictures uploaded with this turn (a screenshot a tool took), by the service's file id. */
+  fileIds?: string[];
+}
+
+/** A picture to pass to the AI: base64 bytes and their type. */
+export interface ChatImage {
+  name: string;
+  mimeType: string;
+  data: string;
 }
 
 /** Something the person can pick in the model menu: an agent type, a custom agent, a model. */
@@ -41,6 +50,8 @@ export interface ChatProvider {
   models(signal?: AbortSignal): Promise<ChatModel[]>;
   /** Sends the whole conversation and streams the reply to `events`. */
   send(turns: readonly ChatTurn[], modelId: string, events: ChatEvents, signal?: AbortSignal): Promise<ChatReply>;
+  /** Uploads pictures for the next turn and returns their ids. Absent when the service takes none. */
+  upload?(images: readonly ChatImage[], signal?: AbortSignal): Promise<string[]>;
 }
 
 /** The service said the sign-in is missing or expired. */

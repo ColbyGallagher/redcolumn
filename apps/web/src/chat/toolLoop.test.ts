@@ -3,7 +3,7 @@ import test from 'node:test';
 import { browserTransport } from './browserTransport';
 import { GleanProvider } from './glean';
 import { lastUserText, startMockGlean } from './mockGlean';
-import { MAX_CALLS_PER_REPLY, parseReply, runChatTurn, schemaError, toolPreamble, withPreamble, type ChatEntry, type ToolHost, type ToolSpec } from './toolLoop';
+import { displayText, MAX_CALLS_PER_REPLY, parseReply, runChatTurn, schemaError, toolPreamble, withPreamble, type ChatEntry, type ToolHost, type ToolSpec } from './toolLoop';
 
 const TOOLS: ToolSpec[] = [
   {
@@ -193,4 +193,51 @@ test('stopping aborts the request in flight', async () => {
   await started;
   controller.abort();
   await assert.rejects(run, { name: 'AbortError' });
+});
+
+test('displayText hides tool blocks, finished, half-arrived, or only just started', () => {
+  const call = block({ name: 'list_markups', arguments: { page: 1 } });
+  assert.equal(displayText(`Let me look.\n\n${call}\n\nDone.`), 'Let me look.\n\nDone.');
+  // Streaming: the block has started but not closed.
+  assert.equal(displayText('Let me look.\n```redcolumn-tool\n{"name": "list_mar'), 'Let me look.');
+  // Streaming: only the start of the fence has arrived.
+  for (const tail of ['`', '``', '```', '```redcol', '```redcolumn-to']) assert.equal(displayText(`Checking.\n${tail}`), 'Checking.', tail);
+  // A result block echoed back by the service is hidden too; other code fences stay.
+  assert.equal(displayText('```redcolumn-result\n{"ok":true}\nx\n```\nOK'), 'OK');
+  assert.equal(displayText('Use:\n```js\nx()\n```'), 'Use:\n```js\nx()\n```');
+});
+
+const pictureHost: ToolHost = {
+  tools: async () => TOOLS,
+  run: async () => ({ ok: true, text: '{"page":1}\n[A picture was returned here.]', images: [{ mimeType: 'image/png', data: Buffer.from('PNGBYTES').toString('base64') }] }),
+};
+
+test('a picture a tool returns is uploaded to Glean and named by the results message', async () => {
+  const glean = await startMockGlean({ answers: [block({ name: 'list_markups', arguments: {} }), 'I see it.'] });
+  try {
+    await runChatTurn({ provider: new GleanProvider(browserTransport(glean.origin, 'test-token'), labels), modelId: 'AUTO', host: pictureHost, turns: [], userText: 'Look' });
+    assert.equal(glean.uploads.length, 1);
+    assert.deepEqual(
+      glean.uploads[0]!.map((f) => [f.name, f.type, f.bytes]),
+      [['list_markups-1-1.png', 'image/png', 'PNGBYTES'.length]],
+    );
+    // Most recent message first: the results message carries the uploaded file's id.
+    const results = glean.chats[1]!.messages[0] as { uploadedFileIds?: string[]; fragments: { text?: string }[] };
+    assert.deepEqual(results.uploadedFileIds, ['FILE_1_1']);
+    assert.match(results.fragments[0]!.text!, /\[The picture is attached to this message\.\]$/);
+  } finally {
+    await glean.close();
+  }
+});
+
+test('when Glean takes no pictures, the AI is told to use the text', async () => {
+  const glean = await startMockGlean({ uploads: false, answers: [block({ name: 'list_markups', arguments: {} }), 'OK.'] });
+  try {
+    await runChatTurn({ provider: new GleanProvider(browserTransport(glean.origin, 'test-token'), labels), modelId: 'AUTO', host: pictureHost, turns: [], userText: 'Look' });
+    const results = glean.chats[1]!.messages[0] as { uploadedFileIds?: string[]; fragments: { text?: string }[] };
+    assert.equal(results.uploadedFileIds, undefined);
+    assert.match(results.fragments[0]!.text!, /could not be passed on \(Glean answered 403: Chat files are turned off\)\. Use the text in the results\.\]$/);
+  } finally {
+    await glean.close();
+  }
 });

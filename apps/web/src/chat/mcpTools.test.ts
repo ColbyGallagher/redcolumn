@@ -5,17 +5,19 @@ import { DENIED, IMAGE_NOTE, mcpToolHost } from './mcpTools';
 function host(answer: boolean, result: unknown = { ok: true }) {
   const runs: { method: string; args: Record<string, unknown> }[] = [];
   const asked: string[] = [];
+  const titles: (string | undefined)[] = [];
   const tools = mcpToolHost({
     run: async (method, args) => {
       runs.push({ method, args });
       return result;
     },
-    approve: async (method) => {
+    approve: async (method, _args, title) => {
       asked.push(method);
+      titles.push(title);
       return answer;
     },
   });
-  return { tools, runs, asked };
+  return { tools, runs, asked, titles };
 }
 
 test('the chat gets the MCP server compact tool list, with tool_search and tool_call', async () => {
@@ -69,8 +71,17 @@ test('run_command asks unless the command is one the dispatcher asks about', asy
   assert.deepEqual(asked, ['run_command']);
 });
 
-test('a picture comes back as a note, since the chat cannot pass it on', async () => {
+test('a picture comes back as a note in the text, and as the picture for the chat to upload', async () => {
   const { tools } = host(true, { width: 10, image: { mimeType: 'image/png', data: 'AAAA' } });
   await tools.tools();
-  assert.deepEqual(await tools.run('get_page_image', {}), { ok: true, text: `{"width":10}\n${IMAGE_NOTE}` });
+  assert.deepEqual(await tools.run('get_page_image', {}), { ok: true, text: `{"width":10}\n${IMAGE_NOTE}`, images: [{ mimeType: 'image/png', data: 'AAAA' }] });
+});
+
+test("the prompt gets the tool's title, and the host names every tool", async () => {
+  const { tools, titles } = host(true);
+  await tools.tools();
+  await tools.run('tool_call', { name: 'propose_takeoff', arguments: {} });
+  assert.equal(typeof titles[0], 'string');
+  assert.ok(titles[0]!.length > 0);
+  assert.equal(tools.title('delete_markups'), 'Delete markups');
 });

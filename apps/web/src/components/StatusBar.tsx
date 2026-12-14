@@ -28,6 +28,9 @@ interface Props {
   geoRegions: () => readonly GeoRegion[];
   /** Snap to drawing content (the tools' own toggle). */
   snapContent: boolean;
+  /** The chat pane on the right: open or not, and the red button that toggles it. */
+  chatOpen?: boolean;
+  onToggleChat?: () => void;
   onSnapContent: (on: boolean) => void;
   disabled: boolean;
   /** Synchronised split panes (null: off; undefined: no split). */
@@ -82,7 +85,7 @@ function Toggle({
  * the page's scale) on the right. It follows the pointer itself so moving the mouse does not
  * re-render the rest of the app.
  */
-export function StatusBar({ viewer, rotation: turns, scaleFor, geoRegions, snapContent, onSnapContent, disabled, sync, onSync, onOpenSettings, tool, onSelectTool, arc, placingCallout }: Props) {
+export function StatusBar({ viewer, rotation: turns, scaleFor, geoRegions, snapContent, onSnapContent, disabled, sync, onSync, onOpenSettings, tool, onSelectTool, arc, placingCallout, chatOpen, onToggleChat }: Props) {
   const prefs = useSettings();
   const online = useOnline();
   const assistantOn = useSyncExternalStore(subscribeAssistant, assistantIsOn, () => false);
@@ -186,6 +189,21 @@ export function StatusBar({ viewer, rotation: turns, scaleFor, geoRegions, snapC
           <span className="status-coords" title={msg('Pointer position from the page\'s top-left corner, at the page scale')}>
             {onPage ? `X ${coord(cursor.point[0], 'x')}   Y ${coord(cursor.point[1], 'y')}` : ''}
           </span>
+        )}
+        {onToggleChat && (
+          <button
+            type="button"
+            className={`status-chat${chatOpen ? ' on' : ''}`}
+            aria-pressed={!!chatOpen}
+            aria-label={msg('Chat')}
+            title={chatOpen ? msg('Hide the chat') : msg('Chat with the assistant about your drawings')}
+            onClick={onToggleChat}
+          >
+            <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+              <path fill="currentColor" d="M8 1.2l1.5 3.9 3.9 1.5-3.9 1.5L8 12l-1.5-3.9-3.9-1.5 3.9-1.5zM13 10.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" />
+            </svg>
+            <span>{msg('Chat')}</span>
+          </button>
         )}
       </div>
       {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}

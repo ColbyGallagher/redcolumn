@@ -233,6 +233,8 @@ export interface Settings {
   reuseTool: boolean;
   /** Hovering over a markup or Modify tool for a moment shows a short animation of how to use it. */
   toolPreviews: boolean;
+  /** The chat asks before every change the assistant makes, as the MCP server does. Off: changes show live with an Undo button, and only what cannot be undone asks. */
+  chatAskEveryChange: boolean;
   /** Eraser size, and whether it deletes whole markups (annotation eraser) rather than parts of strokes. */
   eraserSize: 'small' | 'medium' | 'large';
   eraserWhole: boolean;
@@ -559,6 +561,7 @@ export const DEFAULT_SETTINGS: Settings = {
   keepViewBetweenPages: true,
   reuseTool: true,
   toolPreviews: true,
+  chatAskEveryChange: false,
   eraserSize: 'medium',
   eraserWhole: false,
   fillGap: '',

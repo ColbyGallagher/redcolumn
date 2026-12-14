@@ -309,6 +309,7 @@ window.HELP_TOC = [
       { id: 'profiles', title: 'Profiles' },
       { id: 'shortcuts', title: 'Keyboard shortcuts' },
       { id: 'panels', title: 'Arrange the panels' },
+      { id: 'toolbars', title: 'Customize the toolbars' },
       { id: 'deploy', title: 'Deploy to an organisation (for IT)' },
     ],
   },
@@ -321,6 +322,7 @@ window.HELP_TOC = [
           { id: 'mcp', title: 'Connect an AI client' },
           { id: 'mcp-models', title: 'Which AI model for which job' },
           { id: 'glean-chat', title: 'Chat with Glean' },
+          { id: 'checkpoints', title: 'Checkpoints' },
         ],
       },
       {

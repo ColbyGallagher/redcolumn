@@ -4,16 +4,17 @@ import { lazy } from './i18n/lazy';
 import { ConnectView } from './connect/ConnectView';
 import { LOCAL_MODE_CONFIG, loadAppConfig, parseInviteToken, type AppConfig } from './connect/config';
 import { createDesktopServerFetch, loadDesktopServerConfig, onDesktopServerChanged } from './connect/desktopServer';
-import { useMemo, useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type ReactNode } from 'react';
+import { useMemo, useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { NEEDS_PASSWORD, PdfEngine, type OutlineItem, type PageOp, type PageRegion, type PdfDocument } from '@nb/pdf-core';
-import { IMPORT_VERSION, arrangeUnits, bytesToBase64, markupBounds, type VectorPicture, autoSizedPoints, pointInPolygon, canBeCountSymbol, canConnect, canOffset, bluebeamColumnId, markupDigest, canAutoSize, cropOf, canRoundCorners, defaultCornerRadius, markupColours, recolouredStyle, shapeBounds, symbolFromMarkups, textMeasurer } from '@nb/markup';
+import { IMPORT_VERSION, arrangeUnits, existingMarkupFor, bytesToBase64, markupBounds, type VectorPicture, autoSizedPoints, pointInPolygon, canBeCountSymbol, canConnect, canOffset, bluebeamColumnId, markupDigest, canAutoSize, cropOf, canRoundCorners, defaultCornerRadius, markupColours, recolouredStyle, shapeBounds, symbolFromMarkups, textMeasurer } from '@nb/markup';
 import { deleteTableColumn, deleteTableRow, insertTableColumn, insertTableRow, MAX_TABLE_LINES, tableCellAt, tableOf, type PageClip, type Point, type TableEdit, viewportRectFromCorners } from '@nb/markup';
 import { actionTarget, turnedTo, boundsOf, isAiDraft, measureKindOf, cloudRadius, DEFAULT_STYLES, drawMarkup, ROTATABLE, canCloud, canExplode, canJoin, canReverse, flattenBookmarks, insertBookmark, nameBookmarksByPage, formStamp, refillStamp, resolveStamp, stampAspect, stampColor, withFieldValues, type Bookmark, type LinkAction, type StampDef, isImageType, isMeasureKind, isTextType, MARKUP_LABELS, MarkupStore, DEFAULT_STATUSES, measureProps, moved, pageAfter, planPageOps, scaleOfMarkup, translated, viewportAt, type ColumnSet, type Markup, type StoredLink, type StoredMatchLine, type StoredStitchGroup } from '@nb/markup';
 import { DEFAULT_SCALE, formatLatLon, formatMeasure, geoAt, measureValue, METERS_PER_UNIT, parseScaleText, quantityOf, regionCrs, SnapIndex, type MeasureKind, type Scale } from '@nb/measure';
 import { EngineSupervisor } from './viewer/engineSupervisor';
 import { TileViewer, type PagePoint, type ViewerStats, type ViewState } from './viewer/TileViewer';
 import { TileDiagnostics } from './components/TileDiagnostics';
+import { perfOverlayOn } from './components/perfOverlay';
 import { SlowDrawingPrompt } from './components/SlowDrawingPrompt';
 import { hipValleySlope } from './markup/slopePicker';
 import { editorContext } from './markup/editorContext';
@@ -63,7 +64,7 @@ import type { ExcelCell } from './sheetsync/liveSync';
 import { NEW_REPLY, replyColumn, toSyncTable } from './sheetsync/keyed';
 import { NEW_REPLY_LABEL } from './sheetsync/importExcel';
 import { localExcel } from './sheetsync/targets';
-import { askText, AskTextHost } from './components/AskText';
+import { askConfirm, askText, AskTextHost } from './components/AskText';
 import { parseSecret } from './studio/crypto/keys';
 import { parseProjectKey, rememberProjectKey } from './studio/crypto/sealedDrive';
 import { rememberSessionKeys } from './studio/crypto/store';
@@ -99,7 +100,8 @@ import { scaleInDefaultUnits, settings, systemOf, useSettings, withDefaultUnits 
 import { buildRows, cellsFor, listColumns, resolveLayout, rowsToCsv, withThreads, type CellContext, type ListColumn, type ListRowData } from './columns/listColumns';
 import { clearLayout, DEFAULT_LAYOUT, fitWidths, loadLayout, saveLayout, serializeLayout } from './workspace/layoutState';
 import { LAYOUT_RESET_EVENT, SECTION_KEYS } from './workspace/layoutPrefs';
-import { addCountSymbol, addToToolSet, createToolSet, DEFAULT_TOOLBAR_TOOLS, profiles, RECENT_TOOLS_ID, rememberRecentTool, stampLibrary, updateWorkspace, useProfiles, useWorkspace, type ToolChestItem } from './workspace/profiles';
+import { addCountSymbol, addToToolSet, createToolSet, DEFAULT_TOOLBAR_TOOLS, dockOf, profiles, RECENT_TOOLS_ID, rememberRecentTool, RIGHT_BY_DEFAULT, stampLibrary, updateWorkspace, useProfiles, useWorkspace, withDock, type ToolChestItem } from './workspace/profiles';
+import { belowStack, dockAllOn, findPanel, movePanel, panelWindowName, resetDock, resetOrder, resizeStack, setActive, setCollapsed, setFloating, shiftPanel, spotOf, STACK_SIZE, type DockLayout, type DockZone } from './workspace/dockLayout';
 import { documentDigest, signatures, type SavedSignature } from './signatures/signatures';
 import { TextEditor } from './components/TextEditor';
 import { hideFromRecents, setTemplate } from './storage/fileStore';
@@ -265,6 +267,10 @@ import { PageNav } from './components/PageNav';
 import { PropertiesPanel } from './components/PropertiesPanel';
 import { SessionsPanel } from './components/SessionsPanel';
 import { PopOutWindow } from './components/PopOutWindow';
+import { ArrangePanelsDialog, type PanelChoice } from './components/ArrangePanelsDialog';
+import { CustomizeToolbarsDialog, type RibbonTabGroups } from './components/CustomizeToolbarsDialog';
+import { QuickAccessBar } from './components/QuickAccessBar';
+import { quickAccessOf, removeCommand as removeQuickCommand, ribbonOf, type RibbonLayout } from './workspace/toolbarLayout';
 import { ProjectsPanel, type UploadProgress } from './components/ProjectsPanel';
 import { ProjectsTab } from './review/ProjectsTab';
 import { heldDocuments } from './review/heldDocuments';
@@ -292,6 +298,7 @@ import { LinksPanel } from './components/LinksPanel';
 import { StandardsWizard } from './components/standardsWizard/StandardsWizard';
 import type { WizardStepId } from './sheets/standardsWizard';
 import { inked, type TaughtMark } from './sheets/marks';
+import { titlesFromRegion } from './sheets/titleRegion';
 import { forgetText, fromOtherTools, importPdfAnnotations, readGeoRegions, readPdfAnnotations, indexFromText, linkFromMarks, linkFromText, loadPageTexts, repairSquareImages, stitchFromText, type IndexProgress } from './sheets/indexer';
 import { requireOnline } from './offline/network';
 import { updateGate } from './offline/updates';
@@ -308,8 +315,18 @@ import { fileLocationToken, movedFiles, tokenOf } from './desktop/tokens';
 import { SessionFolderDrive } from './studio/drive/folder';
 import { parseRelayId, parseRelayInvite, RelayDrive, rememberRelay } from './studio/drive/relay';
 import { confirmAssistant } from './desktop/assistantConfirm';
+import { describeToolCall } from './desktop/actionText';
 import { installAssistant } from './desktop/installAssistant';
 import { ChatPanel } from './components/ChatPanel';
+import { ChatPane, useChatPaneState } from './components/chat/ChatPane';
+import { ChatHighlights } from './components/chat/ChatHighlights';
+import { CheckpointsView } from './components/chat/CheckpointsView';
+import type { ChatDocument, ChatHost } from './chat/host';
+import type { Mentionable } from './chat/mentions';
+import { highlights } from './chat/highlights';
+import { useAutoCheckpoints } from './chat/useAutoCheckpoints';
+import { contains, framed, union, type AssistantView } from './desktop/assistantView';
+import { quantityTotal } from '@nb/markup/quantityLink';
 import { browserSignIn, desktopSignIn } from './chat/session';
 import { AssistantConfirmDialog } from './components/AssistantConfirmDialog';
 import { UnsavedChangesDialog, askSaveChanges } from './components/UnsavedChangesDialog';
@@ -327,9 +344,21 @@ import { consumeLaunchFiles, parseLaunch, stripLaunchQuery, takeSharedFiles } fr
 import { addBusyCheck } from './offline/updates';
 import { runningJobs } from './jobs/jobs';
 import { pickSplitPartner, touchRecent } from './splitPartner';
+import { isTypingTarget } from './viewer/hostWindow';
 import { pdfOf, pdfTabs, type OpenFile, type OpenModel, type OpenTab } from './documents/openTabs';
 import { commonTabPrefix, formatTabLabel, reorderById, splitMiddleLabel, stripPdfExtension } from './documents/tabLabel';
 import { fontExport, markupsUseNamedFonts, missingFontsNotice, setFontNoticeSink, afterFontNotice } from './fonts/fontNotices';
+
+/** What the chat reads from the app (ChatPanel's host and the view tools), refreshed every render. */
+interface ChatLive {
+  documents(): ChatDocument[];
+  mentionables(): Mentionable[];
+  view: Pick<AssistantView, 'visible' | 'goTo'>;
+  viewer(): TileViewer | null;
+  go: ChatHost['go'];
+  quantity: ChatHost['quantity'];
+  showEdits: ChatHost['showEdits'];
+}
 
 interface Controllers {
   engine: PdfEngine;
@@ -338,6 +367,8 @@ interface Controllers {
 }
 
 /** What each open document looked like when it was opened or last saved, to tell if it has unsaved changes. */
+/** Context menus opened in the document's own window (New Window for This Document) are shown there. */
+const DOCUMENT_WINDOW = 'document-window';
 const savedState = new WeakMap<AppDocument, { edits: number; hash: string; undo?: number }>();
 /** File contents an open document's undo history can bring back, kept stored until it closes. */
 const heldContents = new WeakMap<AppDocument, string[]>();
@@ -743,6 +774,23 @@ function pageLabelFor(o: OpenFile | null, pageIndex: number): string {
   return sheet?.number ? `${sheet.number}${sheet.title ? ` ${sheet.title}` : ''}` : `Page ${pageIndex + 1}`;
 }
 
+/**
+ * Bookmark names for every page (Bookmarks › From labels): the page label, and for a sheet with a
+ * number but no title (a scan read by OCR after its sheets were found) the text where the other
+ * sheets print their title.
+ */
+async function bookmarkLabelsFor(o: OpenFile): Promise<string[]> {
+  const sheets = o.store.allSheets();
+  const count = o.doc.pages.length;
+  const titles = Array.from({ length: count }, (_, i) => sheets[i]?.title ?? null);
+  const missing = Array.from({ length: count }, (_, i) => !!sheets[i]?.number && !titles[i]);
+  const found = missing.some(Boolean) ? titlesFromRegion(await loadPageTexts(() => readFile(o.file.hash), o.store, () => {}), titles) : new Map<number, string>();
+  return Array.from({ length: count }, (_, i) => {
+    const title = missing[i] ? found.get(i) : undefined;
+    return title ? `${sheets[i]!.number} ${title}` : pageLabelFor(o, i);
+  });
+}
+
 /** The PDF's outline as bookmarks (entries without a destination here go to the first page). */
 function outlineBookmarks(items: readonly OutlineItem[]): Bookmark[] {
   return items.map((o) => ({ id: crypto.randomUUID(), title: o.title, pageIndex: o.pageIndex ?? 0, rect: o.rect, ...(o.zoom ? { zoom: o.zoom } : {}), children: outlineBookmarks(o.children) }));
@@ -838,8 +886,25 @@ type DockSide = 'left' | 'right';
 /** Drag data of a side panel being moved (its rail button or title), so the drawing ignores it. */
 const PANEL_DRAG_TYPE = 'application/x-rc-panel';
 
+/** Every panel's id in the rail's standard order: where the dock tree places a panel it has no place for. */
+const RAIL_IDS = lazy((): readonly string[] => RAIL().map((r) => r.id));
+
+/** The profile's dock tree (workspace/dockLayout.ts): sides, stacks, the bottom dock and panels in their own windows. */
+const currentDock = (): DockLayout => dockOf(profiles.active().state, RAIL_IDS());
+
 /** The side of the window a panel is docked on (the profile's choice). Narrow screens keep every panel in the left drawer. */
-const panelSide = (id: LeftTab): DockSide => (!narrowScreen() && profiles.active().state.rightPanels.includes(id) ? 'right' : 'left');
+const panelSide = (id: LeftTab): DockSide => (!narrowScreen() && findPanel(currentDock(), id)?.zone === 'right' ? 'right' : 'left');
+
+/**
+ * Whether a panel is on a side's rail: that side's main stack, not a stack below it or the bottom
+ * dock. Narrow screens show every side panel, stacked or not, on the left drawer's rail.
+ */
+const onRail = (id: LeftTab, side: DockSide): boolean => {
+  const place = findPanel(currentDock(), id);
+  if (!place || place.zone === 'bottom') return false;
+  if (narrowScreen()) return side === 'left';
+  return place.zone === side && place.stack === 0;
+};
 
 /** Whether a rail panel belongs to a mode: PDF panels show with a drawing in front, 3D panels with a model, shared ones with both. */
 const inMode = (scope: 'pdf' | '3d' | 'shared' | undefined, forModel: boolean) => scope === 'shared' || (scope === '3d') === forModel;
@@ -847,7 +912,7 @@ const inMode = (scope: 'pdf' | '3d' | 'shared' | undefined, forModel: boolean) =
 /** The first panel the profile docks on a side, which that side panel starts on. */
 const firstPanelOn = (side: DockSide, forModel = false): LeftTab | undefined => {
   const ws = profiles.active().state;
-  return RAIL().find(({ id, scope }) => inMode(scope, forModel) && panelSide(id) === side && !ws.hiddenPanels.includes(id) && (id !== 'markups' || ws.markupsDocked))?.id;
+  return RAIL().find(({ id, scope }) => inMode(scope, forModel) && onRail(id, side) && !ws.hiddenPanels.includes(id))?.id;
 };
 
 /** Progress within one of `count` steps of a job, as part of the whole. */
@@ -1023,9 +1088,6 @@ function readOnlyReason(o: OpenFile, snaps: readonly StudioSnapshot[]): string {
   return 'Read-only: the session host has locked markups.';
 }
 
-function isTyping(target: EventTarget | null) {
-  return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement || (target instanceof HTMLElement && target.getAttribute('role') === 'combobox');
-}
 
 /** Opens the editor on the selected table cell at once, so keys typed right after the first reach it. */
 function startCellEdit(tools: MarkupTools, typed?: string): boolean {
@@ -1058,11 +1120,21 @@ const MAX_VECTOR_SNAPSHOT_BYTES = 8 * 1024 * 1024;
 
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const canvasBRef = useRef<HTMLCanvasElement>(null);
+  const canvasBRef = useRef<HTMLCanvasElement | null>(null);
+  /** The second pane's canvas as state: it is a new element when the pane moves to or from its own window. */
+  const [canvasB, setCanvasBState] = useState<HTMLCanvasElement | null>(null);
+  const setCanvasB = useCallback((el: HTMLCanvasElement | null) => {
+    canvasBRef.current = el;
+    setCanvasBState(el);
+  }, []);
+  /** The second pane's document and view while its viewer is replaced (the pane moved to or from its own window). */
+  const movedViewB = useRef<{ id: string; view: ViewState } | null>(null);
   const [ctl, setCtl] = useState<Controllers | null>(null);
   const [ctlB, setCtlB] = useState<{ viewer: TileViewer; tools: MarkupTools } | null>(null);
   /** The second pane's viewer and the problem pill's Retry, for the renderer supervisor. */
   const viewerBRef = useRef<TileViewer | null>(null);
+  /** The right pane's markup tools, for the end-to-end tests (as `viewerBRef` is for its viewer). */
+  const toolsBRef = useRef<MarkupTools | null>(null);
   const retryRef = useRef<(() => void | Promise<void>) | undefined>(undefined);
   const prefs = useSettings();
   // Preference changes apply to the open panes straight away (new panes read them on creation).
@@ -1212,14 +1284,14 @@ export function App() {
       const saved = JSON.parse(localStorage.getItem(`${keyPrefix}.${side}`) ?? 'null') as { tab?: string; open?: boolean } | null;
       // A tab of the other mode is not taken: a layout saved before the modes were split can hold a 3D panel.
       const entry = RAIL().find((r) => r.id === saved?.tab && inMode(r.scope, keyPrefix === 'nb.panel3d'));
-      const tab = entry && panelSide(entry.id) === side ? entry.id : null;
+      const tab = entry && onRail(entry.id, side) ? entry.id : null;
       return { tab, open: typeof saved?.open === 'boolean' ? saved.open : null };
     } catch {
       return { tab: null, open: null };
     }
   };
   const [saved] = useState(() => ({ left: readSavedPanel('left'), right: readSavedPanel('right') }));
-  const [leftTab, setLeftTab] = useState<LeftTab>(() => saved.left.tab ?? (panelSide('files') === 'left' ? 'files' : (firstPanelOn('left') ?? 'files')));
+  const [leftTab, setLeftTab] = useState<LeftTab>(() => saved.left.tab ?? (onRail('files', 'left') ? 'files' : (firstPanelOn('left') ?? 'files')));
   // On narrow screens the panel covers the drawing, so it starts closed whatever was saved.
   const [leftOpen, setLeftOpen] = useState(() => (narrowScreen() ? false : (saved.left.open ?? true)));
   // Panel widths and the Markups list's state, kept between launches (see workspace/layoutState.ts).
@@ -1276,12 +1348,15 @@ export function App() {
   const toggleToolbar = () => updateWorkspace((w) => ({ ...w, showToolbar: !w.showToolbar }));
   const [ctxMenu, setCtxMenu] = useState<ContextMenuState | null>(null);
   const closeCtxMenu = useCallback(() => setCtxMenu(null), []);
-  /** The Markups list is shown in its own window instead of the bottom dock. */
-  const [markupsPopped, setMarkupsPopped] = useState(false);
-  /** The open right-click menu belongs to the pop-out window. */
-  const [ctxInPopOut, setCtxInPopOut] = useState(false);
+  /** The profile's dock tree: where each panel is docked, stacked, or shown in its own window. */
+  const dock = dockOf(ws, RAIL_IDS());
+  const updateDock = (fn: (d: DockLayout) => DockLayout) => updateWorkspace((w) => withDock(w, fn(dockOf(w, RAIL_IDS()))));
+  /** The open right-click menu belongs to a pop-out window: the panel shown in it. */
+  const [ctxInPopOut, setCtxInPopOut] = useState<string | null>(null);
   /** A panel being dragged by its rail button or title: `over` is the panel it would drop beside, `side` the rail it would dock on. */
-  const [railDrag, setRailDrag] = useState<{ id: LeftTab; over: LeftTab | null; after: boolean; side: DockSide | null } | null>(null);
+  const [railDrag, setRailDrag] = useState<{ id: LeftTab; over: LeftTab | null; after: boolean; side: DockSide | null; below?: boolean; bottom?: boolean } | null>(null);
+  /** A stack being resized: its new share of the side, shown while dragging and saved when let go. */
+  const [stackSize, setStackSize] = useState<{ side: DockSide; index: number; size: number } | null>(null);
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [assembliesOpen, setAssembliesOpen] = useState(false);
   const [quantitiesOpen, setQuantitiesOpen] = useState(false);
@@ -1326,6 +1401,14 @@ export function App() {
   const manualPendingRef = useRef<ManualRequest | null>(null);
   const exportBusy = useJobRunning('export');
   const [profilesOpen, setProfilesOpen] = useState(false);
+  /** Window › Arrange Panels and Window › Customize Toolbars. */
+  const [arrangeOpen, setArrangeOpen] = useState(false);
+  const [toolbarsOpen, setToolbarsOpen] = useState(false);
+  /** The profile's Quick Access Toolbar and ribbon arrangement (workspace/toolbarLayout.ts). */
+  const quickAccess = quickAccessOf(ws.quickAccess);
+  const setQuickAccess = (list: string[]) => updateWorkspace((w) => ({ ...w, quickAccess: list }));
+  const ribbonLayout = ribbonOf(ws.ribbon, prefs.hiddenRibbonGroups);
+  const setRibbonLayout = (ribbon: RibbonLayout) => updateWorkspace((w) => ({ ...w, ribbon }));
   const [docDigest, setDocDigest] = useState<string | null>(null);
   // On a phone the Markups list is a drawer over the drawing, so it starts closed there.
   const [showBottom, setShowBottom] = useState(() => !window.matchMedia?.('(max-width: 720px)').matches && !profiles.active().state.markupsDocked && (savedLayout?.showBottom ?? true));
@@ -1409,7 +1492,7 @@ export function App() {
       }
     }
     window.dispatchEvent(new Event(LAYOUT_RESET_EVENT));
-    updateWorkspace((w) => ({ ...w, hiddenPanels: [], panelOrder: [], showToolbar: true, ribbonCollapsed: false }));
+    updateWorkspace((w) => withDock({ ...w, hiddenPanels: [], showToolbar: true, ribbonCollapsed: false }, resetDock(dockOf(w, RAIL_IDS()), RAIL_IDS(), RIGHT_BY_DEFAULT)));
     const docked = profiles.active().state.markupsDocked;
     showBottomForced.current = narrow || docked;
     setLeftWidth(DEFAULT_LAYOUT.leftWidth);
@@ -1422,7 +1505,7 @@ export function App() {
     // over the drawing, so they stay shut.
     const defaults = {
       pdf: {
-        leftTab: panelSide('files') === 'left' ? ('files' as const) : (firstPanelOn('left') ?? 'files'),
+        leftTab: onRail('files', 'left') ? ('files' as const) : (firstPanelOn('left') ?? 'files'),
         leftOpen: !narrow,
         rightTab: firstPanelOn('right') ?? 'properties',
         rightOpen: !narrow && !!firstPanelOn('right'),
@@ -1450,6 +1533,8 @@ export function App() {
   const [splitRatio, setSplitRatio] = useState(0.5);
   /** Split Horizontal: the second pane below the first rather than beside it. */
   const [splitHorizontal, setSplitHorizontal] = useState(false);
+  /** New Window for This Document: the second pane is shown in a window of its own instead of beside the first. */
+  const [splitWindow, setSplitWindow] = useState(false);
   /** Synchronised panes: both show the same page number ('document') or keep their page offset ('page'). */
   const [sync, setSync] = useState<'document' | 'page' | null>(null);
   /** Side-by-Side (two pages per row) and Show Cover Page, in both panes. */
@@ -1740,7 +1825,13 @@ export function App() {
   const [searchFocus, setSearchFocus] = useState(0);
   /** Opens a side panel on whichever side of the window it is docked. */
   const showPanel = (tab: LeftTab) => {
-    if (panelSide(tab) === 'right') {
+    const place = findPanel(currentDock(), tab);
+    if (place?.zone === 'bottom') showBottomPanel(tab);
+    else if (place && place.stack > 0 && !narrowScreen()) {
+      // A panel in a stack below a side's main panel: its tab comes forward and the side opens.
+      updateWorkspace((w) => withDock(w, setActive(dockOf(w, RAIL_IDS()), tab)));
+      (place.zone === 'right' ? setRightOpen : setLeftOpen)(true);
+    } else if (panelSide(tab) === 'right') {
       setRightTab(tab);
       setRightOpen(true);
     } else {
@@ -1751,14 +1842,20 @@ export function App() {
   };
   /** Turns the side `tab` is docked on to it, unless that side is on a panel `keep` says to stay on. */
   const revealPanel = (tab: LeftTab, keep: (cur: LeftTab) => boolean, open = true) => {
+    const place = findPanel(currentDock(), tab);
+    if (place && (place.zone === 'bottom' || (place.stack > 0 && !narrowScreen()))) {
+      if (open) showPanel(tab);
+      return;
+    }
     const side = panelSide(tab);
-    (side === 'right' ? setRightTab : setLeftTab)((cur) => (keep(cur) && panelSide(cur) === side ? cur : tab));
+    (side === 'right' ? setRightTab : setLeftTab)((cur) => (keep(cur) && onRail(cur, side) ? cur : tab));
     if (open) (side === 'right' ? setRightOpen : setLeftOpen)(true);
   };
   const busyPages = useJobRunning('pages');
   const searchHits = useRef<SearchHit[]>([]);
   const indexing = useJobRunning('index');
   const indexAbort = useRef<AbortController | null>(null);
+  const indexRunning = useRef<{ fileId: string; abort: AbortController; done: Promise<void> } | null>(null);
   const openFileRef = useRef<HTMLInputElement>(null);
   const insertFileRef = useRef<HTMLInputElement>(null);
   const bulkInsertFileRef = useRef<HTMLInputElement>(null);
@@ -1880,7 +1977,7 @@ export function App() {
       onFollowLink: (link) => followLinkRef.current(link),
       defaultFields: () => defaultFieldsFor(front()?.store),
       onCreated: recordRecent,
-      onRegion: (_pageIndex, rect) => regionRef.current(rect),
+      onRegion: (pageIndex, rect) => regionRef.current({ ...rect, pageIndex }),
       onMatchLine: (pageIndex, p0, p1) => matchLineRef.current(pane, pageIndex, p0, p1),
       onStitchRegion: (pageIndex, points) => stitchRegionRef.current(pane, pageIndex, points),
       onPortalDrawn: (pageIndex, points) => portalDrawnRef.current(pane, pageIndex, points),
@@ -1955,6 +2052,9 @@ export function App() {
           get viewerB() {
             return viewerBRef.current;
           },
+          get toolsB() {
+            return toolsBRef.current;
+          },
           tools,
           commands: () => commandsRef.current,
           assistant: (method: string, params: unknown) => {
@@ -1973,7 +2073,7 @@ export function App() {
 
   useEffect(() => {
     if (!split || !ctl) return;
-    const canvas = canvasBRef.current;
+    const canvas = canvasB;
     if (!canvas) return;
     const viewer = new TileViewer(canvas, setStatsB);
     const tools = createTools('b', viewer);
@@ -1981,13 +2081,17 @@ export function App() {
     setCtlB({ viewer, tools });
     viewer.setRetryHandler(retryRef.current ?? null);
     viewerBRef.current = viewer;
+    toolsBRef.current = tools;
     return () => {
+      const shown = openBRef.current;
+      movedViewB.current = shown ? { id: shown.file.id, view: viewer.getView() } : null;
       viewerBRef.current = null;
+      toolsBRef.current = null;
       tools.dispose();
       viewer.destroy();
       setCtlB(null);
     };
-  }, [split, ctl]);
+  }, [split, ctl, canvasB]);
 
   const ctlOf = (pane: Pane) => (pane === 'b' ? ctlB : ctl);
   const openRefOf = (pane: Pane) => (pane === 'b' ? openBRef : openRef);
@@ -2250,9 +2354,15 @@ export function App() {
    */
   const runIndexJob = useCallback(async (cur: OpenFile | null, job: (cur: OpenFile, signal: AbortSignal, report: (p: IndexProgress) => void) => Promise<void>) => {
     if (!cur) return;
-    indexAbort.current?.abort();
+    // A job already reading this same document (sheets and links again after its pages changed)
+    // finishes first; one for another document is stopped.
+    const running = indexRunning.current;
+    if (running && running.fileId === cur.file.id && !running.abort.signal.aborted) await running.done.catch(() => {});
+    else indexAbort.current?.abort();
     const abort = new AbortController();
     indexAbort.current = abort;
+    let finished = () => {};
+    indexRunning.current = { fileId: cur.file.id, abort, done: new Promise<void>((r) => (finished = r)) };
     const { signal, progress, end } = startJob(`Reading · ${cur.file.name}`, { kind: 'index' });
     signal.addEventListener('abort', () => abort.abort());
     try {
@@ -2261,7 +2371,9 @@ export function App() {
       if (!abort.signal.aborted) setError(err instanceof Error ? err.message : String(err));
     } finally {
       end();
+      finished();
       if (indexAbort.current === abort) indexAbort.current = null;
+      if (indexRunning.current?.abort === abort) indexRunning.current = null;
     }
   }, []);
 
@@ -2284,7 +2396,9 @@ export function App() {
         const standard = standardOf(cur.store);
         const stale = !!standard && cur.store.drawingStandard()?.hash !== standardHash(standard) && !cur.store.readOnly;
         if (stale) cur.store.setDrawingStandard({ id: standard.id, hash: standardHash(standard) });
-        if (stale || Object.keys(cur.store.allSheets()).length === 0) await indexFromText(await fresh(), cur.store, report, signal, standard ?? undefined);
+        // Pages with no sheet read yet (inserted, or added by Combine or Slip Sheet) read them too, and links with them.
+        const unread = cur.doc.pages.some((_, i) => !cur.store.allSheets()[i]);
+        if (stale || unread) await indexFromText(await fresh(), cur.store, report, signal, standard ?? undefined);
         // The rest fills facets a server document does not have; the PDF's own annotations stay as the page shows them.
         if (!hasFacet(cur.store, 'links')) return;
         if (!cur.store.annotationsImported()) {
@@ -2458,8 +2572,14 @@ export function App() {
   const detectSheetsOffline = useCallback(
     (doc: OpenFile | null = openRef.current) =>
       runIndexJob(doc, async (cur, signal, report) => {
-        await indexFromText(await readFile(cur.file.hash), cur.store, report, signal, standardOf(cur.store) ?? undefined);
+        const standard = standardOf(cur.store);
+        await indexFromText(await readFile(cur.file.hash), cur.store, report, signal, standard ?? undefined);
         await stitchFromText(() => readFile(cur.file.hash), cur.store, report, signal);
+        // New pages bring sheets other pages refer to (and references of their own): links are found again.
+        if (!hasFacet(cur.store, 'links')) return;
+        await linkFromText(() => readFile(cur.file.hash), cur.store, report, signal, standard ?? undefined);
+        const marks = marksFor(cur.store);
+        if (marks.length || cur.store.marksSearched().length) await linkFromMarks(() => readFile(cur.file.hash), cur.store, marks, report, signal, standard?.links);
       }),
     [runIndexJob],
   );
@@ -2867,6 +2987,15 @@ export function App() {
     }
     const mirror = pendingMirror.current;
     pendingMirror.current = false;
+    const moved = movedViewB.current;
+    movedViewB.current = null;
+    const shown = openBRef.current;
+    if (moved && shown && !stored && !moving && !mirror) {
+      // The pane moved to or from its own window: its new viewer shows the same document, where it was.
+      setFront('b', null);
+      showInPane('b', shown, mirrorRef.current);
+      if (moved.id === shown.file.id) ctlB.viewer.setView(moved.view);
+    }
     if (mirror && openRef.current) {
       // One document in both panes (one markup store, two views). Views start independent unless
       // Preferences › Document says to synchronise them; Synchronise in the View menu toggles it anytime.
@@ -2875,13 +3004,15 @@ export function App() {
       setSync(settings.get().syncSplitView ? 'document' : null);
       setActivePane('a');
     }
-  }, [ctlB, openStored, showInPane]);
+  }, [ctlB, openStored, showInPane, setFront]);
 
   useEffect(() => {
     if (!split) {
       mirrorRef.current = false;
       splitOrigin.current = null;
       pendingMirror.current = false;
+      movedViewB.current = null;
+      setSplitWindow(false);
     }
   }, [split]);
 
@@ -3125,7 +3256,7 @@ export function App() {
           (was) => pageAfter(plan, was),
           pageOpsLabel(ops),
         );
-        // Inserted pages have no sheet information yet; the tab now holds the new file.
+        // Inserted pages have no sheet information yet, and links to and from them are new; the tab now holds the new file.
         if (ops.some((op) => op.type === 'insert')) void detectSheetsOffline(openRefOf(intoB ? 'b' : 'a').current);
       } catch (err) {
         setError(msg('Page operation failed: {value}', { value: err instanceof Error ? err.message : String(err) }));
@@ -3190,12 +3321,15 @@ export function App() {
       try {
         const count = await runJob(`OCR · ${cur.file.name}`, (ctx) => ocrDocument(latestOpen(cur), pages, dpi, ctx), { lane: HEAVY });
         setNotice(msg('OCR found {count, plural, one {# word} other {# words}} on {count2, plural, one {# page} other {# pages}}; they can now be searched and selected.', { count, count2: pages.length }));
+        // A scan's sheet number and references are text now: sheets and links are read again.
+        const tab = pdfTabs([...tabsARef.current, ...tabsBRef.current]).find((t) => t.file.id === cur.file.id);
+        if (count && tab) void detectSheetsOffline(tab);
       } catch (err) {
         if (isAbort(err)) setNotice(msg('OCR cancelled; the document was not changed.'));
         else setError(msg('OCR failed: {value}', { value: err instanceof Error ? err.message : String(err) }));
       }
     },
-    [ocrDocument, latestOpen],
+    [ocrDocument, latestOpen, detectSheetsOffline],
   );
 
 
@@ -3896,6 +4030,8 @@ export function App() {
         ].filter(Boolean);
         setNotice(plan.replace.length || plan.add.length ? msg('Slip Sheet {parts}. The set as it was is kept under Document › Revisions.', { parts: parts.join('; ') }) : msg('Slip Sheet found no matching sheets{value}.', { value: parts.length ? `: ${parts.join('; ')}` : '' }));
         void refreshLibrary();
+        // The new sheets' references (and those pointing at them) are found again.
+        if (plan.replace.length || plan.add.length) void redetectLinks(openRefOf(intoB ? 'b' : 'a').current);
       } catch (err) {
         if (isAbort(err)) setNotice(msg('Slip Sheet cancelled; the document was not changed.'));
         else setError(msg('Slip Sheet failed: {value}', { value: err instanceof Error ? err.message : String(err) }));
@@ -3903,7 +4039,7 @@ export function App() {
         job.end();
       }
     },
-    [ctl, swapDocument, refreshLibrary, registerTemplates, closeOutTemplate],
+    [ctl, swapDocument, refreshLibrary, registerTemplates, closeOutTemplate, redetectLinks],
   );
 
   /** Revisions: a kept version made the document's contents again (the current one is kept too). */
@@ -4245,6 +4381,8 @@ export function App() {
         } finally {
           for (const h of held) h.release();
         }
+        // References within each open file are found again too, with the sheet numbers it has now.
+        for (const tab of pdfTabs([...tabsARef.current, ...tabsBRef.current]).filter((t, i, all) => spec.fileIds.includes(t.file.id) && all.findIndex((x) => x.file.id === t.file.id) === i)) void redetectLinks(tab);
         return;
       }
 
@@ -4588,7 +4726,7 @@ export function App() {
         printPdfBytes(await all.save());
       }
     },
-    [library, acquireDocument, runProcess, ocrDocument, commitDocument],
+    [library, acquireDocument, runProcess, ocrDocument, commitDocument, redetectLinks],
   );
 
   /** One Bulk command as a job, after the long jobs before it. */
@@ -5417,6 +5555,14 @@ export function App() {
     setSplit(false);
     setActivePane('a');
   }, [setTabs, showInPane]);
+
+  /** The document's own window was closed (the split ends), or the browser would not open it (the view goes beside the first). */
+  const documentWindowClosedRef = useRef<(reason: 'closed' | 'blocked') => void>(() => {});
+  documentWindowClosedRef.current = (reason) => {
+    if (reason === 'closed') return unsplit();
+    setSplitWindow(false);
+    setNotice(msg('The browser blocked the new window, so the second view is shown beside the first. Allow pop-ups for this site to open it in its own window.'));
+  };
 
   // A server view takes the place of the left pane's document, so that nothing acts on one out of sight.
   useEffect(
@@ -6296,7 +6442,7 @@ export function App() {
     if (!ctl) return;
     let pasteFallback = 0;
     const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e.target)) return;
+      if (isTypingTarget(e.target)) return;
       const tools = activePaneRef.current === 'b' && ctlB ? ctlB.tools : ctl.tools;
       // Keys that mean something while clicking out a measurement or drawing.
       const measuring = tools.getState().measuring;
@@ -6330,8 +6476,9 @@ export function App() {
         // Nudging leaves the arrow keys alone unless the page itself has focus: a disabled nudge,
         // a key a widget already used (ribbon tabs, panels, dialogs), a focused control, or table cells.
         if (id?.startsWith('edit.nudge')) {
-          const t = e.target;
-          const onPage = t === document.body || t === document.documentElement || t instanceof HTMLCanvasElement;
+          // By tag rather than instanceof or identity, so the page in a document's own window counts too.
+          const tag = (e.target as { tagName?: string } | null)?.tagName;
+          const onPage = tag === 'BODY' || tag === 'HTML' || tag === 'CANVAS';
           if (!command.enabled || e.defaultPrevented || !onPage || tools.getState().tableCells) return;
         }
         if (command.enabled) command.run();
@@ -6340,7 +6487,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKey);
     const onPaste = (e: ClipboardEvent) => {
-      if (isTyping(e.target)) return;
+      if (isTypingTarget(e.target)) return;
       clearTimeout(pasteFallback);
       const data = e.clipboardData;
       const text = data?.getData('text/plain') ?? '';
@@ -6353,6 +6500,22 @@ export function App() {
       }
     };
     window.addEventListener('paste', onPaste);
+    // The second pane in a window of its own (New Window for This Document): keys pressed there,
+    // or the window coming to the front, make it the active pane, and shortcuts work on it.
+    const paneWindow = ctlB ? ctlB.viewer.hostWindow : window;
+    const toPaneB = () => {
+      activePaneRef.current = 'b';
+      setActivePane('b');
+    };
+    const onPaneKey = (e: KeyboardEvent) => {
+      if (activePaneRef.current !== 'b') flushSync(toPaneB);
+      onKey(e);
+    };
+    if (paneWindow !== window) {
+      paneWindow.addEventListener('keydown', onPaneKey);
+      paneWindow.addEventListener('paste', onPaste);
+      paneWindow.addEventListener('focus', toPaneB);
+    }
     const bindDbl = (canvas: HTMLCanvasElement, viewer: TileViewer, tools: MarkupTools, pane: Pane) => {
       const onDblClick = (e: MouseEvent) => {
         const page = viewer.pageNearClient(e.clientX, e.clientY);
@@ -6393,6 +6556,9 @@ export function App() {
     return () => {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('paste', onPaste);
+      paneWindow.removeEventListener('keydown', onPaneKey);
+      paneWindow.removeEventListener('paste', onPaste);
+      paneWindow.removeEventListener('focus', toPaneB);
       unA();
       unB();
     };
@@ -7088,6 +7254,17 @@ export function App() {
     list: () => profiles.active().state.drawingStandards,
     save: (standard) => updateWorkspace((w) => ({ ...w, drawingStandards: [...w.drawingStandards.filter((s) => s.id !== standard.id), standard] })),
   };
+  /** What the chat and the view tools read from the app, refreshed every render (set further down). */
+  const chatLive = useRef<ChatLive>(null!);
+  const chatListeners = useRef(new Set<() => void>());
+  const assistantView = useMemo<AssistantView>(
+    () => ({
+      visible: () => chatLive.current.view.visible(),
+      goTo: (documentId, pageIndex, region) => chatLive.current.view.goTo(documentId, pageIndex, region),
+      highlight: (documentId, pageIndex, regions, options) => highlights.add({ documentId, pageIndex, regions, kind: 'point', ms: options.seconds * 1000, ...(options.label ? { label: options.label } : {}) }),
+    }),
+    [],
+  );
   const assistantRuntime = useRef({
     documents: () => assistantHost.current(),
     commands: () => commandsRef.current,
@@ -7096,6 +7273,7 @@ export function App() {
     stitch: assistantStitching,
     revealComparison: undefined as (() => void) | undefined,
     standards: assistantStandards,
+    view: assistantView,
   });
   assistantRuntime.current = {
     documents: () => assistantHost.current(),
@@ -7105,24 +7283,50 @@ export function App() {
     stitch: assistantStitching,
     revealComparison: () => showPanel('ai'),
     standards: assistantStandards,
+    view: assistantView,
   };
   useEffect(() => installAssistant(() => assistantRuntime.current), []);
+  // The chat on the right, toggled by the red Chat button in the status bar.
+  const chatPane = useChatPaneState();
+  const [chatMounted, setChatMounted] = useState(chatPane.open);
+  useEffect(() => {
+    if (chatPane.open) setChatMounted(true);
+  }, [chatPane.open]);
   // The Chat panel runs the same tools through the same dispatcher, asking before any change.
   const chatSignIn = useMemo(() => {
     const glean = desktop()?.glean;
     return glean ? desktopSignIn(glean) : browserSignIn();
   }, []);
-  const chatRun = useCallback((method: string, args: Record<string, unknown>) => {
+  // The chat runs the same tools through the same dispatcher; the chat decides what to ask (chatPolicy.ts).
+  const chatRun = useCallback((method: string, args: Record<string, unknown>, confirm: (message: string) => Promise<boolean>) => {
     const env = assistantRuntime.current;
-    return assistantCall(env.documents(), method, args, env);
+    return assistantCall(env.documents(), method, args, { ...env, confirm });
   }, []);
-  const chatApprove = useCallback(
-    (tool: string, args: Record<string, unknown>) => {
-      const details = JSON.stringify(args);
-      return confirmAssistant(msg('Glean wants to use {tool} on the open drawing: {details}', { tool, details: details.length > 400 ? `${details.slice(0, 400)}…` : details }));
-    },
+  const chatCommandLabel = useCallback((id: string) => commandsRef.current.get(id)?.label, []);
+  const chatHost = useMemo<ChatHost>(
+    () => ({
+      documents: () => chatLive.current.documents(),
+      mentionables: () => chatLive.current.mentionables(),
+      subscribe: (listener) => {
+        chatListeners.current.add(listener);
+        return () => void chatListeners.current.delete(listener);
+      },
+      go: (documentId, target) => chatLive.current.go(documentId, target),
+      quantity: (filter, total) => chatLive.current.quantity(filter, total),
+      showEdits: (documentId, changes, follow) => chatLive.current.showEdits(documentId, changes, follow),
+    }),
     [],
   );
+  // Every open document's markups get automatic checkpoints, whoever edits them.
+  useAutoCheckpoints(pdfTabs([...tabsA, ...tabsB]).map((t) => ({ key: t.store.key, store: t.store })));
+  // The chat hears when documents open, close, turn pages or change their markups.
+  useEffect(() => {
+    const notify = () => chatListeners.current.forEach((l) => l());
+    notify();
+    const offs = pdfTabs([...tabsA, ...tabsB]).map((t) => t.store.subscribe(notify));
+    return () => offs.forEach((off) => off());
+  }, [tabsA, tabsB, activeOpen, pageIndex]);
+  const pdfLabels = useRef(new Map<string, (string | null)[]>());
 
   // The Markups list's filter dims or hides what it leaves out, on the active pane's pages.
   useEffect(() => {
@@ -7609,6 +7813,119 @@ export function App() {
     quantityLinkHost,
   );
 
+  // The chat's and the view tools' window on the app, current as of this render.
+  chatLive.current = {
+    documents: () => {
+      const pages = new Map(assistantHost.current().map((d) => [d.id, d.pageIndex]));
+      return pdfTabs([...tabsA, ...tabsB]).map((t): ChatDocument => {
+        let labels = pdfLabels.current.get(t.file.id);
+        if (!labels) {
+          // The PDF's own page labels, read once; numbers stand in until they arrive.
+          pdfLabels.current.set(t.file.id, (labels = []));
+          void t.doc
+            .pageLabels()
+            .then((l) => {
+              pdfLabels.current.set(t.file.id, l);
+              chatListeners.current.forEach((fn) => fn());
+            })
+            .catch(() => undefined);
+        }
+        return {
+          id: t.file.id,
+          key: t.store.key,
+          name: t.file.name,
+          active: t === activeOpen,
+          pageCount: t.doc.pages.length,
+          pageIndex: pages.get(t.file.id) ?? 0,
+          pageLabels: labels,
+          sheets: t.doc.pages.map((_, i) => t.store.allSheets()[i]?.number || null),
+          store: t.store,
+        };
+      });
+    },
+    mentionables: () => {
+      const out: Mentionable[] = [];
+      const files = pdfTabs([...tabsA, ...tabsB]);
+      for (const t of [...tabsA, ...tabsB]) if (t.kind === 'model' && !out.some((m) => m.key === t.file.id)) out.push({ kind: 'model', key: t.file.id, label: t.file.name, documentId: t.file.id });
+      for (const t of files) {
+        if (out.some((m) => m.key === t.file.id)) continue;
+        out.push({ kind: 'document', key: t.file.id, label: t.file.name, detail: msg('{count, plural, one {# page} other {# pages}}', { count: t.doc.pages.length }), documentId: t.file.id });
+        for (const [i, sheet] of Object.entries(t.store.allSheets())) {
+          if (sheet?.number) out.push({ kind: 'sheet', key: `${t.file.id}:sheet:${i}`, label: sheet.number, detail: sheet.title || t.file.name, documentId: t.file.id, pageIndex: Number(i) });
+        }
+        for (const m of t.store.all()) {
+          if (m.type === 'image') out.push({ kind: 'image', key: `markup:${m.id}`, label: m.subject || msg('Picture on page {page}', { page: m.pageIndex + 1 }), detail: t.file.name, documentId: t.file.id, pageIndex: m.pageIndex, markupId: m.id });
+          else if (m.attachment) out.push({ kind: 'attachment', key: `markup:${m.id}`, label: m.attachment.name, detail: t.file.name, documentId: t.file.id, pageIndex: m.pageIndex, markupId: m.id });
+        }
+      }
+      return out;
+    },
+    view: {
+      visible: () => {
+        const viewer = v;
+        if (!viewer || !activeOpen) return null;
+        const pageIndex = viewer.currentPageIndex;
+        const rect = viewer.visibleRect(pageIndex);
+        const size = viewer.pageSize(pageIndex);
+        // Nearly all of the page on screen counts as the whole page.
+        const whole = !rect || !size || rect.w * rect.h > 0.97 * size.width * size.height;
+        return { documentId: activeOpen.file.id, pageIndex, region: whole ? null : rect, zoom: viewer.currentZoom };
+      },
+      goTo: async (documentId, page, region) => {
+        if (chatLive.current.view.visible()?.documentId !== documentId) {
+          const inA = tabsA.find((t) => t.file.id === documentId);
+          const inB = tabsB.find((t) => t.file.id === documentId);
+          if (!inA && !inB) return false;
+          activateTab(inA ? 'a' : 'b', (inA ?? inB)!);
+          // Wait for the pane to show it (a few frames), then move the view.
+          for (let i = 0; i < 120 && chatLive.current.view.visible()?.documentId !== documentId; i++) await new Promise((r) => requestAnimationFrame(r));
+        }
+        const viewer = chatLive.current.viewer();
+        if (!viewer) return false;
+        if (region) viewer.zoomToRect(region, 1, page);
+        else if (viewer.currentPageIndex !== page) viewer.goToPage(page);
+        return true;
+      },
+    },
+    viewer: () => v ?? null,
+    go: (documentId, target) => {
+      const doc = chatLive.current.documents().find((d) => d.id === documentId);
+      if (!doc) return;
+      if (target.kind === 'markup') {
+        const m = doc.store.get(target.id);
+        if (!m) return;
+        const size = chatLive.current.viewer()?.pageSize(m.pageIndex);
+        void Promise.resolve(chatLive.current.view.goTo(documentId, m.pageIndex, size ? framed(boundsOf(m.points), size) : boundsOf(m.points))).then(() => {
+          activeTools?.select([m.id]);
+          highlights.add({ documentId, pageIndex: m.pageIndex, regions: [boundsOf(m.points)], kind: 'point', ms: 2500 });
+        });
+      } else void chatLive.current.view.goTo(documentId, target.kind === 'page' ? target.pageIndex : target.from, null);
+    },
+    // From the store itself, so a total asked for as markups change is never a render behind.
+    quantity: (filter, total) => quantityTotal(quantityRecords(activeOpen?.store.all() ?? [], cellContext, takeoffAssemblies), filter, total),
+    showEdits: (documentId, changes, follow) => {
+      const byPage = new Map<number, { added: PageRegion[]; changed: PageRegion[]; removed: PageRegion[] }>();
+      for (const c of changes) {
+        const m = c.after ?? c.before;
+        if (!m) continue;
+        const kind = !c.before ? 'added' : !c.after ? 'removed' : 'changed';
+        const page = byPage.get(m.pageIndex) ?? { added: [], changed: [], removed: [] };
+        page[kind].push(boundsOf(m.points));
+        byPage.set(m.pageIndex, page);
+      }
+      for (const [pageIndex, kinds] of byPage)
+        for (const kind of ['added', 'changed', 'removed'] as const) if (kinds[kind].length) highlights.add({ documentId, pageIndex, regions: kinds[kind], kind, ms: 2200 });
+      if (!follow || !byPage.size) return;
+      // Follow the edit: go to it unless it is already in view.
+      const [page, kinds] = [...byPage][0]!;
+      const all = union([...kinds.added, ...kinds.changed, ...kinds.removed]);
+      const now = chatLive.current.view.visible();
+      if (now && now.documentId === documentId && now.pageIndex === page && contains(now.region, all)) return;
+      const size = chatLive.current.viewer()?.pageSize(page);
+      void chatLive.current.view.goTo(documentId, page, size ? framed(all, size) : all);
+    },
+  };
+
   // Keep a spreadsheet in step with the Markups list, when this document has one connected.
   const sheetSync = useSheetSync(activeOpen?.file.name ?? null);
   const syncTable = useMemo(
@@ -8047,16 +8364,30 @@ export function App() {
    * Split View. With other documents open, the most recently used one goes in the new pane. With only
    * one open, it is shown on both sides with the views synchronised.
    */
-  const startSplit = () => {
+  const startSplit = (sameDocument = false) => {
+    if (split && splitWindow) {
+      // The second view comes back from its own window to sit beside the first.
+      setSplitWindow(false);
+      return;
+    }
     const front = frontTabOf('a');
     if (split || !front) return;
     const tabs = tabsARef.current;
-    const partnerId = pickSplitPartner(tabs.map((t) => t.file.id), front.file.id, recentOpenIds.current);
+    // Split Same Document always shows the front document on both sides.
+    const partnerId = sameDocument && openRef.current ? null : pickSplitPartner(tabs.map((t) => t.file.id), front.file.id, recentOpenIds.current);
     const partner = tabs.find((t) => t.file.id === partnerId);
     if (partner) {
       pendingMove.current = partner;
       splitOrigin.current = { id: partner.file.id, index: tabs.indexOf(partner) };
     } else pendingMirror.current = true;
+    setSplit(true);
+  };
+
+  /** New Window for This Document: a second view of the front document, with its own page and zoom, in a window of its own. */
+  const startWindow = () => {
+    if (split || !openRef.current) return;
+    pendingMirror.current = true;
+    setSplitWindow(true);
     setSplit(true);
   };
 
@@ -8457,7 +8788,12 @@ export function App() {
     const targets = ms.filter((m) => m.type !== 'hyperlink' && m.type !== 'space' && !m.locked && store.mayEdit(m));
     if (!targets.length) return;
     const n = `${targets.length} markup${targets.length === 1 ? '' : 's'}`;
-    if (!confirm(msg('Flatten {n} into the page? {value} part of the drawing and can no longer be edited. The file as it is now is kept as a revision.', { n, value: targets.length === 1 ? msg('It becomes') : msg('They become') }))) return;
+    const ok = await askConfirm(
+      msg('Flatten'),
+      msg('{count, plural, one {Flatten # markup into the page? It becomes part of the drawing and can no longer be edited.} other {Flatten # markups into the page? They become part of the drawing and can no longer be edited.}} The file as it is now is kept as a revision.', { count: targets.length }),
+      msg('Flatten'),
+    );
+    if (!ok) return;
     try {
       // The PDF's own annotations the targets stand for (with their replies and states) go too.
       const imported = store.importedAnnotations();
@@ -9279,7 +9615,7 @@ export function App() {
       const target = store[toKey];
       const pick = (side: DockSide, tab: LeftTab) => {
         const entry = RAIL().find((r) => r.id === tab);
-        if (entry && inMode(entry.scope, isModelActive) && panelSide(tab) === side && !ws.hiddenPanels.includes(tab)) return tab;
+        if (entry && inMode(entry.scope, isModelActive) && onRail(tab, side) && !ws.hiddenPanels.includes(tab)) return tab;
         return firstPanelOn(side, isModelActive) ?? tab;
       };
       setLeftTab(pick('left', target.leftTab));
@@ -9300,18 +9636,26 @@ export function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isModelActive, leftTab, leftOpen, rightTab, rightOpen]);
-  const orderedRail = RAIL().filter(({ id, scope }) => (id !== 'markups' || ws.markupsDocked) && inMode(scope, isModelActive)).sort((a, b) => {
-    const ia = ws.panelOrder.indexOf(a.id);
-    const ib = ws.panelOrder.indexOf(b.id);
-    return (ia < 0 ? RAIL().length + RAIL().indexOf(a) : ia) - (ib < 0 ? RAIL().length + RAIL().indexOf(b) : ib);
-  })
+  // The rails' order is the dock tree's: left side, right side, then the bottom dock.
+  const dockOrder = [...dock.left, ...dock.right, ...dock.bottom].flatMap((st) => st.tabs);
+  const orderedRail = RAIL().filter(({ id, scope }) => (id !== 'markups' || ws.markupsDocked) && inMode(scope, isModelActive)).sort((a, b) => dockOrder.indexOf(a.id) - dockOrder.indexOf(b.id))
     // A server's projects are not experimental, as Projects in shared folders still are.
     .map((item) => (item.id === 'projects' && projectsTabSections({ serverMode: appConfig.mode === 'server', desktop: !!desktop() }).server ? { ...item, experimental: false } : item));
 
   const visibleRail = orderedRail.filter(({ id }) => !ws.hiddenPanels.includes(id) && !panelUnavailable(id, activeOpen?.store));
-  const leftRail = visibleRail.filter(({ id }) => panelSide(id) === 'left');
-  const rightRail = visibleRail.filter(({ id }) => panelSide(id) === 'right');
-  const rightShown = rightOpen && rightRail.some(({ id }) => id === rightTab);
+  const leftRail = visibleRail.filter(({ id }) => onRail(id, 'left'));
+  const rightRail = visibleRail.filter(({ id }) => onRail(id, 'right'));
+  /** A panel that can show in the mode in front: on, and available for the document. */
+  const panelShowable = (id: string) => visibleRail.some((r) => r.id === id);
+  /** The stacks below a side's main panel, with the tabs each can show now. */
+  const stacksBelow = (side: DockSide) =>
+    narrowScreen()
+      ? []
+      : dock[side]
+          .map((stack, index) => ({ stack, index, tabs: stack.tabs.filter(panelShowable) as LeftTab[] }))
+          .filter(({ index, tabs }) => index > 0 && tabs.length > 0);
+  const rightHas = rightRail.length > 0 || stacksBelow('right').length > 0;
+  const rightShown = rightOpen && (rightRail.some(({ id }) => id === rightTab) || stacksBelow('right').length > 0);
   const stitchPanelShown = (leftOpen && leftTab === 'stitching') || (rightShown && rightTab === 'stitching');
   // Hand-placed match lines and regions show on the sheets while the Stitching panel is open.
   useEffect(() => {
@@ -9340,58 +9684,130 @@ export function App() {
     if (!railDrag || (e.target as HTMLElement).closest('[data-panel]')) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
-    if (railDrag.over || railDrag.side !== side) setRailDrag({ ...railDrag, over: null, after: false, side });
+    // Over the lower part of a side panel, the panel would start a stack below it.
+    const box = (e.currentTarget as HTMLElement).closest('aside.panel.side')?.getBoundingClientRect();
+    const below = !!box && !narrowScreen() && e.clientY > box.top + box.height * 0.7;
+    if (railDrag.over || railDrag.side !== side || !!railDrag.below !== below || railDrag.bottom) setRailDrag({ ...railDrag, over: null, after: false, side, below, bottom: false });
   };
   const dropOnSide = (e: ReactDragEvent, side: DockSide) => {
     if (!railDrag || (e.target as HTMLElement).closest('[data-panel]')) return;
     e.preventDefault();
-    if (panelSide(railDrag.id) !== side) dockPanel(railDrag.id, side);
+    if (railDrag.below) dockPanel(railDrag.id, side, undefined, false, 'new');
+    else if (!onRail(railDrag.id, side)) dockPanel(railDrag.id, side);
     setRailDrag(null);
   };
 
   /**
-   * Docks a panel on a side of the window, next to `target` on that side's rail (or at its end).
-   * A panel moved to the other side opens there.
+   * Docks a panel: on a side's rail next to `target` (or at its end), in a stack below a side's main
+   * panel (`stack`: an index, or 'new'), or in the bottom dock. The panel opens where it lands.
    */
-  const dockPanel = (id: LeftTab, side: DockSide, target?: LeftTab, after = false) => {
+  const dockPanel = (id: LeftTab, zone: DockZone, target?: LeftTab, after = false, stack: number | 'new' = 0) => {
     if (id === target) return;
-    // The Markups list comes from the bottom dock: it has no side yet, and the dock gives way to Links.
-    const fromBottom = id === 'markups' && !ws.markupsDocked;
-    const from = fromBottom ? null : panelSide(id);
-    if (fromBottom) {
-      setBottomTab('links');
-      setShowBottom(false);
+    const d = currentDock();
+    const from = findPanel(d, id);
+    let before: string | undefined;
+    if (target) {
+      const at = findPanel(d, target);
+      const tabs = at ? d[at.zone][at.stack]!.tabs.filter((x) => x !== id) : [];
+      before = after ? tabs[tabs.indexOf(target) + 1] : target;
+      if (at) stack = at.stack;
     }
-    const ids = orderedRail.map((r) => r.id).filter((x) => x !== id);
-    if (target) ids.splice(ids.indexOf(target) + (after ? 1 : 0), 0, id);
-    else ids.push(id);
-    updateWorkspace((w) => ({
-      ...w,
-      panelOrder: ids,
-      rightPanels: side === 'right' ? [...w.rightPanels.filter((x) => x !== id), id] : w.rightPanels.filter((x) => x !== id),
-      ...(id === 'markups' ? { markupsDocked: true } : {}),
-    }));
-    if (from === side) return;
-    if (side === 'right') {
-      if (leftTab === id) setLeftOpen(false);
+    updateDock((cur) => movePanel(cur, id, { zone, stack, ...(before ? { before } : {}) }));
+    // Leaving the bottom dock: it moves on to another tab, and closes with nothing left in it.
+    if (from?.zone === 'bottom' && zone !== 'bottom') {
+      const rest = d.bottom[0]!.tabs.filter((x) => x !== id) as LeftTab[];
+      if (!rest.length) {
+        setBottomTab('links');
+        setShowBottom(false);
+      } else if (bottomTab === id) setBottomTab(rest[0]!);
+    }
+    // Leaving a side's main panel: that side moves on to its next panel, or closes.
+    const leaving = from && from.zone !== 'bottom' && from.stack === 0 && (from.zone !== zone || stack !== 0) ? from.zone : null;
+    if (leaving) {
+      const next = (leaving === 'left' ? leftRail : rightRail).find((r) => r.id !== id)?.id;
+      if ((leaving === 'left' ? leftTab : rightTab) === id) {
+        if (next && zone === leaving) (leaving === 'left' ? setLeftTab : setRightTab)(next);
+        else (leaving === 'left' ? setLeftOpen : setRightOpen)(false);
+      }
+    }
+    if (zone === 'bottom') {
+      showBottomPanel(id);
+      return;
+    }
+    if (stack !== 0) {
+      (zone === 'right' ? setRightOpen : setLeftOpen)(true);
+      return;
+    }
+    if (from?.zone === zone && from.stack === 0) return;
+    if (zone === 'right') {
       setRightTab(id);
       setRightOpen(true);
     } else {
-      if (rightTab === id) setRightOpen(false);
       setLeftTab(id);
       setLeftOpen(true);
     }
   };
 
+  /** Window › Customize Toolbars, with the ribbon's tabs and groups when the ribbon is shown (it draws the dialog then). */
+  const customizeToolbars = (tabs: RibbonTabGroups[] | null) => (
+    <CustomizeToolbarsDialog
+      commands={commandMap}
+      quickAccess={quickAccess}
+      showQuickAccess={!ws.hideQuickAccess}
+      onQuickAccess={setQuickAccess}
+      onShowQuickAccess={(show) => updateWorkspace((w) => ({ ...w, hideQuickAccess: !show }))}
+      ribbon={tabs ? ribbonLayout : null}
+      ribbonTabs={tabs}
+      onRibbon={setRibbonLayout}
+      onClose={() => setToolbarsOpen(false)}
+    />
+  );
+
+  /** Arrange Panels: puts a panel where its list says (a dock spot, its own window, or hidden). */
+  const choosePanelPlace = (id: LeftTab, choice: PanelChoice) => {
+    if (choice === 'hidden') {
+      updateWorkspace((w) => ({ ...w, hiddenPanels: [...w.hiddenPanels.filter((x) => x !== id), id] }));
+      if (leftTab === id) setLeftOpen(false);
+      if (rightTab === id) setRightOpen(false);
+      return;
+    }
+    if (ws.hiddenPanels.includes(id)) updateWorkspace((w) => ({ ...w, hiddenPanels: w.hiddenPanels.filter((x) => x !== id) }));
+    if (choice === 'window') {
+      updateDock((d) => setFloating(d, id, true));
+      return;
+    }
+    if (currentDock().floating.includes(id)) updateDock((d) => setFloating(d, id, false));
+    if (spotOf(currentDock(), id) === choice) return;
+    if (choice === 'belowLeft' || choice === 'belowRight') {
+      const side = choice === 'belowLeft' ? 'left' : 'right';
+      dockPanel(id, side, undefined, false, belowStack(currentDock(), side));
+    }
+    else dockPanel(id, choice);
+  };
+
   /** Moves the Markups list back from a side panel to the bottom dock. */
-  const undockMarkups = () => {
-    if (!ws.markupsDocked) return;
-    updateWorkspace((w) => ({ ...w, markupsDocked: false, rightPanels: w.rightPanels.filter((x) => x !== 'markups') }));
-    if (leftTab === 'markups') setLeftOpen(false);
-    if (rightTab === 'markups') setRightOpen(false);
-    setBottomTab('markups');
-    setShowBottom(true);
-    setDockOpen(true);
+  const undockMarkups = () => dockPanel('markups', 'bottom');
+
+  /** Where a panel can go: each side, the bottom dock, a stack below either side's panel, or its own window (also how to move one from the keyboard). */
+  const moveMenu = (id: LeftTab): MenuEntry[] => {
+    const panel = leftTitles()[id];
+    const place = findPanel(dock, id);
+    const floating = dock.floating.includes(id);
+    const below = (side: DockSide) => place?.zone === side && place.stack > 0;
+    return [
+      ...(!narrowScreen()
+        ? [
+            { label: msg('Dock {panel} on the Left', { panel }), disabled: place?.zone === 'left' && place.stack === 0, onClick: () => dockPanel(id, 'left') },
+            { label: msg('Dock {panel} on the Right', { panel }), disabled: place?.zone === 'right' && place.stack === 0, onClick: () => dockPanel(id, 'right') },
+            { label: msg('Dock {panel} at the Bottom', { panel }), disabled: place?.zone === 'bottom', onClick: () => dockPanel(id, 'bottom') },
+            { label: msg('Stack {panel} Below the Left Panel', { panel }), disabled: below('left'), onClick: () => dockPanel(id, 'left', undefined, false, belowStack(dock, 'left')) },
+            { label: msg('Stack {panel} Below the Right Panel', { panel }), disabled: below('right'), onClick: () => dockPanel(id, 'right', undefined, false, belowStack(dock, 'right')) },
+          ]
+        : []),
+      floating
+        ? { label: msg('Put {panel} Back in the App', { panel }), onClick: () => updateDock((d) => setFloating(d, id, false)) }
+        : { label: msg('Open {panel} in Its Own Window', { panel }), onClick: () => updateDock((d) => setFloating(d, id, true)) },
+    ];
   };
 
   /** Right-click on the markup toolbar: add any tool to it as a button, or take one off. */
@@ -9447,14 +9863,7 @@ export function App() {
 
   /** Right-click on the panel rail: move the clicked panel to the other side, turn each panel on or off, or restore the default order. */
   const panelsMenu = (clicked?: LeftTab): MenuEntry[] => [
-    ...(clicked && !narrowScreen()
-      ? [
-          panelSide(clicked) === 'left'
-            ? { label: msg('Dock {panel} on the Right', { panel: leftTitles()[clicked]! }), onClick: () => dockPanel(clicked, 'right') }
-            : { label: msg('Dock {panel} on the Left', { panel: leftTitles()[clicked]! }), onClick: () => dockPanel(clicked, 'left') },
-          SEP,
-        ]
-      : []),
+    ...(clicked ? [...moveMenu(clicked), SEP] : []),
     ...orderedRail.map(({ id, title, experimental }): MenuEntry => ({
       label: experimental ? `${title} (Experimental)` : title,
       checked: !ws.hiddenPanels.includes(id),
@@ -9467,22 +9876,23 @@ export function App() {
       },
     })),
     SEP,
-    { label: msg('Reset Panel Order'), disabled: !ws.panelOrder.length, onClick: () => updateWorkspace((w) => ({ ...w, panelOrder: [] })) },
+    { label: msg('Reset Panel Order'), disabled: JSON.stringify(resetOrder(dock, RAIL_IDS())) === JSON.stringify(dock), onClick: () => updateDock((d) => resetOrder(d, RAIL_IDS())) },
     {
       label: msg('Dock All Panels on the Left'),
-      disabled: !ws.rightPanels.length,
+      disabled: !dock.right.some((st) => st.tabs.length) && dock.left.length < 2,
       onClick: () => {
-        updateWorkspace((w) => ({ ...w, rightPanels: [] }));
+        updateDock((d) => dockAllOn(d, 'left'));
         setRightOpen(false);
       },
     },
+    { label: msg('Arrange Panels…'), onClick: () => setArrangeOpen(true) },
   ];
 
   /** Right-click on the menu bar, toolbars, panel rail or status bar: which parts of the window show. */
   const layoutMenu = (): MenuEntry[] => [
     { label: msg('Markup Toolbar'), checked: showTools, onClick: toggleToolbar },
     { label: msg('Panels'), checked: leftOpen, onClick: () => setLeftOpen((s) => !s) },
-    ...(rightRail.length ? [{ label: msg('Right Panels'), checked: rightShown, onClick: () => commandActions.toggleRight() } as MenuEntry] : []),
+    ...(rightHas ? [{ label: msg('Right Panels'), checked: rightShown, onClick: () => commandActions.toggleRight() } as MenuEntry] : []),
     { label: msg('Markups List'), checked: bottomOpen, onClick: toggleBottom },
     { label: split ? msg('Unsplit') : msg('Split View'), shortcut: 'Ctrl+2', disabled: !split && !activeOpen, onClick: () => (split ? unsplit() : startSplit()) },
     SEP,
@@ -10153,12 +10563,12 @@ export function App() {
         const cur = activeOpen;
         if (!cur || !(await rewriteSigned(cur.doc, msg('An archive copy (PDF/A)')))) return;
         const { archiveAsPdfA } = await import('./documents/pdfa');
-        const { embedFontFile } = await import('./documents/archiveFonts');
+        const { embedFontFile, standardFontFile } = await import('./documents/archiveFonts');
         const base = cur.file.name.replace(/\.pdf$/i, '');
         // Markup text carries its fonts (PDF/A does not allow the standard ones unembedded), and
         // hidden markups are left out: the archive shows what is shown.
         const markups = cur.store.all().filter((m) => !m.hidden);
-        const { bytes, changes, blocking } = await archiveAsPdfA(await annotatedBytes(cur, { markups, embedFont: embedFontFile }), base);
+        const { bytes, changes, blocking } = await archiveAsPdfA(await annotatedBytes(cur, { markups, embedFont: embedFontFile }), base, { standardFont: standardFontFile });
         const done = changes.length ? ` ${changes.join(' ')}` : '';
         if (!blocking.length) {
           download(`${base} (PDF-A).pdf`, new Blob([bytes as BlobPart], { type: 'application/pdf' }));
@@ -10281,6 +10691,11 @@ export function App() {
       setSplitHorizontal(false);
       startSplit();
     },
+    splitSame: () => {
+      setSplitHorizontal(false);
+      startSplit(true);
+    },
+    newWindow: startWindow,
     unsplit,
     switchPanes: swapPanes,
     balance: () => setSplitRatio(0.5),
@@ -10341,6 +10756,17 @@ export function App() {
     sequences: () => setSequencesOpen(true),
     security: () => setSecurityOpen(true),
     showPanel: (tab) => showPanel(tab),
+    toggleChat: () => {
+      if (chatPane.open) chatPane.setOpen(false);
+      else {
+        chatPane.setTab('chat');
+        chatPane.setOpen(true);
+      }
+    },
+    checkpoints: () => {
+      chatPane.setTab('checkpoints');
+      chatPane.setOpen(true);
+    },
     focusPanel: (id) => {
       if (id === 'markups' && ws.markupsDocked) showPanel('markups');
       else if (id === 'markups' || id === 'links') showBottomPanel(id);
@@ -10349,7 +10775,7 @@ export function App() {
     togglePanels: () => {
       const open = leftOpen || rightShown || bottomOpen;
       setLeftOpen(!open);
-      setRightOpen(!open && rightRail.length > 0);
+      setRightOpen(!open && rightHas);
       setShowBottom(!open);
       if (!open) setDockOpen(true);
     },
@@ -10479,8 +10905,16 @@ export function App() {
     toggleToolbar,
     setToolbarStyle: (toolbarStyle, collapsed) => updateWorkspace((w) => ({ ...w, toolbarStyle, showToolbar: true, ribbonCollapsed: collapsed ?? w.ribbonCollapsed })),
     resetLayout,
+    arrangePanels: () => setArrangeOpen(true),
+    customizeToolbars: () => setToolbarsOpen(true),
+    toggleQuickAccess: () => updateWorkspace((w) => ({ ...w, hideQuickAccess: !w.hideQuickAccess })),
     toggleLeft: () => setLeftOpen((s) => !s),
-    toggleRight: () => (rightShown ? setRightOpen(false) : showPanel(panelSide(rightTab) === 'right' ? rightTab : rightRail[0]!.id)),
+    toggleRight: () => {
+      if (rightShown) setRightOpen(false);
+      else if (onRail(rightTab, 'right')) showPanel(rightTab);
+      else if (rightRail[0]) showPanel(rightRail[0].id);
+      else setRightOpen(true);
+    },
     toggleBottom,
     commandPalette: () => setPaletteOpen(true),
     manageStamps: () => {
@@ -10641,7 +11075,7 @@ export function App() {
       }
       const file = await pickFile('.xfdf,.xml,application/vnd.adobe.xfdf,application/xml,text/xml');
       if (!file) return;
-      const found = markupsFromXfdf(await file.text(), (i) => (matrices[i] ? invertMatrix(matrices[i]) : null)).filter((m) => m.pageIndex < cur.doc.pages.length);
+      const found = markupsFromXfdf(await file.text(), (i) => (matrices[i] ? invertMatrix(matrices[i]) : null), cur.store.all()).filter((m) => m.pageIndex < cur.doc.pages.length);
       addImported(cur, found, file.name);
     } catch (err) {
       setError(msg('XFDF {dir} failed: {value}', { dir, value: err instanceof Error ? err.message : String(err) }));
@@ -10666,6 +11100,8 @@ export function App() {
       const sizes = (await PDFDocument.load(await readFile(cur.file.hash), { ignoreEncryption: true, updateMetadata: false })).getPages().map((p) => p.getSize());
       const { markups, skipped } = await markupsFromFdf(await file.arrayBuffer(), (i) => matrices[i] ?? null, {
         pageSize: (i) => sizes[i] ?? null,
+        // Replies to markups already here attach to them.
+        existing: cur.store.all(),
         // Stamps are only an appearance stream in an FDF; PDFium draws them from a PDF built around them.
         open: async (pdf) => {
           const doc = await ctl!.engine.open(pdf.slice().buffer);
@@ -10775,14 +11211,13 @@ export function App() {
             ...(m.groupId ? { groupId: groupIds.get(m.groupId) ?? groupIds.set(m.groupId, `bax-group-${nm ?? crypto.randomUUID()}`).get(m.groupId)! } : {}),
           };
           // One of the PDF's own markups, or one imported or made here before: updated in place.
-          const own = inj.same[m.pageIndex]?.[index];
-          const existing =
-            (own !== undefined ? store.all().find((x) => x.pageIndex === m.pageIndex && x.pdfAnnot?.index === own && !x.pdfAnnot.space) : undefined) ??
-            store.get(m.id) ??
-            (nm ? store.get(`bax-${nm}`) : undefined);
+          const existing = existingMarkupFor(store.all(), { id: m.id, pageIndex: m.pageIndex, nm, ownIndex: inj.same[m.pageIndex]?.[index] });
           if (existing) {
             const { id: _id, createdAt: _created, ...patch } = content;
-            const next = { ...patch, groupId: existing.groupId };
+            // Replies made here since the file was exported stay, beside the file's.
+            const fileReplies = new Set((patch.replies ?? []).map((r) => r.id));
+            const replies = [...(patch.replies ?? []), ...(existing.replies ?? []).filter((r) => !fileReplies.has(r.id))].sort((a, b) => a.createdAt - b.createdAt);
+            const next = { ...patch, ...(replies.length ? { replies } : {}), groupId: existing.groupId };
             // A markup the file has as it is here stays untouched (so saving leaves its annotation as it was).
             if (markupDigest({ ...existing, ...next }) === markupDigest(existing)) same++;
             else {
@@ -10897,6 +11332,7 @@ export function App() {
     pageCount,
     pageIndex,
     libraryCount: library.length,
+    chatOpen: chatPane.open,
     templateCount: library.filter((f) => f.template).length,
     canSaveCopy: (() => {
       const d = studioDocOf(activeOpen?.file.id);
@@ -10926,6 +11362,7 @@ export function App() {
     canUndo: !!activeOpen && activeOpen.store.undoHistory().length > 0,
     split,
     splitHorizontal,
+    splitWindow,
     mirrored: mirrorRef.current,
     sync,
     columns: spread.columns,
@@ -10946,9 +11383,10 @@ export function App() {
     showToolbar: showTools,
     toolbarStyle: ws.toolbarStyle,
     ribbonCollapsed: ws.ribbonCollapsed,
+    showQuickAccess: !ws.hideQuickAccess,
     showLeft: leftOpen,
     showRight: rightShown,
-    hasRightPanels: rightRail.length > 0,
+    hasRightPanels: rightHas,
     showBottom: bottomOpen,
     tool: toolsState.tool,
     settings: prefs,
@@ -11046,41 +11484,9 @@ export function App() {
     );
   };
 
-  /** The side panel on one side of the window, showing the panel picked on that side's rail. */
-  const sidePanel = (side: DockSide) => {
-    const tab = side === 'left' ? leftTab : rightTab;
-    if (!(side === 'left' ? leftOpen : rightOpen) || panelSide(tab) !== side || panelUnavailable(tab, activeOpen?.store)) return null;
-    // Only panels belonging to the active mode (PDF vs 3D) render in the sidebar.
-    if (!(side === 'left' ? leftRail : rightRail).some((r) => r.id === tab)) return null;
-    const width = side === 'left' ? shownWidths.left : shownWidths.right;
-    const close = () => (side === 'left' ? setLeftOpen(false) : setRightOpen(false));
-    return (
-      <aside
-        className={`panel side ${side}${tab === 'sessions' || tab === 'projects' ? ' rc-chrome' : ''}${railDrag?.side === side && !railDrag.over ? ' drop-target' : ''}`}
-        style={{ width }}
-        onDragOver={(e) => dragOverSide(e, side)}
-        onDrop={(e) => dropOnSide(e, side)}
-      >
-        <h2
-          style={tab === 'layers' ? { display: 'none' } : undefined}
-          draggable
-          title={msg('Drag to the left or right side of the window to dock this panel there')}
-          onDragStart={(e) => startPanelDrag(e, tab)}
-          onDragEnd={() => setRailDrag(null)}
-        >
-          {leftTitles()[tab]}
-          {tab === 'markups' && (
-            <button className="drawer-popout" aria-label={msg('Dock the Markups list at the bottom')} title={msg('Dock at the bottom of the window')} draggable={false} onClick={undockMarkups}>
-              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                <path fill="none" stroke="currentColor" strokeWidth="1.5" d="M2 2.5h12v11H2zM2 10h12" />
-              </svg>
-            </button>
-          )}
-          <button className="drawer-close" aria-label={msg('Close the panel')} title={msg('Close')} draggable={false} onClick={close}>
-            ×
-          </button>
-        </h2>
-        {tab === 'search' ? (
+  /** A panel's content, wherever it is docked: a side, a stack below one, the bottom dock or its own window. */
+  const panelBody = (tab: LeftTab): ReactNode =>
+    tab === 'search' ? (
           <SearchPanel
             activeId={activeOpen?.file.id ?? null}
             activeKey={activeOpen ? `${activeOpen.file.id}:${activeOpen.file.hash}` : null}
@@ -11146,16 +11552,7 @@ export function App() {
             onOpen={(hit, sameDoc, file) => void openDocSearchHit(hit, sameDoc, file)}
           />
         ) : tab === 'markups' ? (
-          markupsPopped ? (
-            <div className="popout-note">
-              <p>{msg('The Markups list is open in its own window.')}</p>
-              <button type="button" className="btn small" onClick={() => setMarkupsPopped(false)}>
-                {msg('Bring it back')}
-              </button>
-            </div>
-          ) : (
-            <div className="dock-body">{markupList}</div>
-          )
+          <div className="dock-body">{markupList}</div>
         ) : tab === 'pages' ? (
           <PagesPanel
             doc={activeOpen?.doc ?? null}
@@ -11272,6 +11669,7 @@ export function App() {
             pageCount={pageCount}
             currentPage={pageIndex}
             pageLabel={(i) => pageLabelFor(activeOpen, i)}
+            bookmarkLabels={activeOpen ? () => bookmarkLabelsFor(activeOpen) : undefined}
             editable={!!activeOpen && !activeReadOnly}
             onBookmarks={(tree) => activeOpen?.store.setBookmarks(tree)}
             onPlaces={(list) => activeOpen?.store.setPlaces(list)}
@@ -11408,7 +11806,12 @@ export function App() {
             onMessage={setNotice}
           />
         ) : tab === 'chat' ? (
-          <ChatPanel signIn={chatSignIn} run={chatRun} approve={chatApprove} />
+          <div className="chat-moved">
+            <p>{msg('The chat now opens on the right side of the window, from the red Chat button in the status bar.')}</p>
+            <button type="button" className="btn primary" onClick={() => commandActions.toggleChat()}>
+              {chatPane.open ? msg('Hide the Chat') : msg('Open the Chat')}
+            </button>
+          </div>
         ) : tab === 'geospatial' ? (
           <GeospatialPanel
             docKey={activeOpen?.file.hash ?? null}
@@ -11730,7 +12133,188 @@ export function App() {
               onRemove={(f) => void removeFile(f).then(() => forgetHandle(f.id)).then(refreshLibrary)}
             />
           );
-        })()}
+        })();
+
+  /** What a dock shows in place of a panel that is open in its own window. */
+  const floatNote = (tab: LeftTab) => (
+    <div className="popout-note">
+      <p>{msg('{panel} is open in its own window.', { panel: leftTitles()[tab] })}</p>
+      <button type="button" className="btn small" onClick={() => updateDock((d) => setFloating(d, tab, false))}>
+        {msg('Bring it back')}
+      </button>
+    </div>
+  );
+
+  /** Opens a panel's Move menu under the button that asked for it (so it works from the keyboard too). */
+  const openMoveMenu = (e: ReactMouseEvent<HTMLElement>, id: LeftTab) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const r = e.currentTarget.getBoundingClientRect();
+    setCtxMenu({ x: r.left, y: r.bottom, items: moveMenu(id) });
+    const doc = e.currentTarget.ownerDocument;
+    requestAnimationFrame(() => doc.querySelector<HTMLElement>('.ctx-menu [role="menuitem"]:not(:disabled)')?.focus());
+  };
+
+  /** The button on a panel's title that opens its Move menu. */
+  const moveButton = (id: LeftTab) => (
+    <button type="button" className="drawer-popout panel-move" aria-label={msg('Move {panel}', { panel: leftTitles()[id] })} title={msg('Move this panel: dock it elsewhere, stack it, or open it in its own window')} aria-haspopup="menu" draggable={false} onClick={(e) => openMoveMenu(e, id)}>
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+        <path fill="none" stroke="currentColor" strokeWidth="1.5" d="M8 1.5v13M1.5 8h13M8 1.5 6 3.5M8 1.5l2 2M8 14.5l-2-2M8 14.5l2-2M1.5 8l2-2M1.5 8l2 2M14.5 8l-2-2M14.5 8l-2 2" />
+      </svg>
+    </button>
+  );
+
+  const onStackResize = (side: DockSide, index: number, e: ReactPointerEvent<HTMLElement>) => {
+    e.preventDefault();
+    const section = e.currentTarget.closest('.dock-stack')?.getBoundingClientRect();
+    const box = e.currentTarget.closest('aside.panel.side')?.getBoundingClientRect();
+    if (!section || !box || !box.height) return;
+    const win = e.currentTarget.ownerDocument.defaultView ?? window;
+    const sizeAt = (y: number) => Math.max(STACK_SIZE.min, Math.min(STACK_SIZE.max, (section.bottom - y) / box.height));
+    let last: number | null = null;
+    const move = (ev: PointerEvent) => {
+      last = sizeAt(ev.clientY);
+      setStackSize({ side, index, size: last });
+    };
+    const up = () => {
+      win.removeEventListener('pointermove', move);
+      win.removeEventListener('pointerup', up);
+      setStackSize(null);
+      if (last !== null) {
+        const size = last;
+        updateDock((d) => resizeStack(d, side, index, size));
+      }
+    };
+    win.addEventListener('pointermove', move);
+    win.addEventListener('pointerup', up);
+  };
+
+  /** A stack below a side's main panel: its own tabs, Move and collapse buttons, and the panel shown. */
+  const stackSection = (side: DockSide, { stack, index, tabs }: ReturnType<typeof stacksBelow>[number]) => {
+    const active = (stack.active && tabs.includes(stack.active as LeftTab) ? stack.active : tabs[0]!) as LeftTab;
+    const size = stackSize?.side === side && stackSize.index === index ? stackSize.size : (stack.size ?? STACK_SIZE.initial);
+    const collapsed = !!stack.collapsed;
+    const dropHere = railDrag && railDrag.id !== active ? { over: true } : null;
+    return (
+      <section
+        key={`stack-${index}`}
+        className={`dock-stack${collapsed ? ' collapsed' : ''}`}
+        style={collapsed ? undefined : { flexBasis: `${Math.round(size * 1000) / 10}%` }}
+        data-dock-stack={`${side}-${index}`}
+        aria-label={msg('Stacked panels')}
+      >
+        {!collapsed && (
+          <div
+            className="dock-stack-split"
+            role="separator"
+            tabIndex={0}
+            aria-orientation="horizontal"
+            aria-label={msg('Resize the stacked panels')}
+            aria-valuemin={Math.round(STACK_SIZE.min * 100)}
+            aria-valuemax={Math.round(STACK_SIZE.max * 100)}
+            aria-valuenow={Math.round(size * 100)}
+            onPointerDown={(e) => onStackResize(side, index, e)}
+            onKeyDown={(e) => {
+              if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+              e.preventDefault();
+              updateDock((d) => resizeStack(d, side, index, size + (e.key === 'ArrowUp' ? 0.05 : -0.05)));
+            }}
+          />
+        )}
+        <div
+          className="dock-stack-head"
+          onDragOver={(e) => {
+            if (!dropHere) return;
+            e.preventDefault();
+            e.stopPropagation();
+            e.dataTransfer.dropEffect = 'move';
+          }}
+          onDrop={(e) => {
+            if (!railDrag) return;
+            e.preventDefault();
+            e.stopPropagation();
+            dockPanel(railDrag.id, side, undefined, false, index);
+            setRailDrag(null);
+          }}
+        >
+          <div className="dock-stack-tabs" role="tablist" aria-label={msg('Stacked panels')}>
+            {tabs.map((id) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={id === active}
+                className={id === active ? 'active' : ''}
+                data-stack-tab={id}
+                draggable
+                onDragStart={(e) => startPanelDrag(e, id)}
+                onDragEnd={() => setRailDrag(null)}
+                onClick={() => updateDock((d) => setActive(d, id))}
+              >
+                {leftTitles()[id]}
+              </button>
+            ))}
+          </div>
+          {moveButton(active)}
+          <button
+            type="button"
+            className="drawer-popout"
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? msg('Expand the stacked panels') : msg('Collapse the stacked panels')}
+            title={collapsed ? msg('Expand') : msg('Collapse')}
+            onClick={() => updateDock((d) => setCollapsed(d, side, index, !collapsed))}
+          >
+            {collapsed ? '▸' : '▾'}
+          </button>
+        </div>
+        {!collapsed && <div className="dock-stack-body">{dock.floating.includes(active) ? floatNote(active) : panelBody(active)}</div>}
+      </section>
+    );
+  };
+
+  /** One side of the window: the panel picked on its rail, and any stacks below it. */
+  const sidePanel = (side: DockSide) => {
+    const tab = side === 'left' ? leftTab : rightTab;
+    if (!(side === 'left' ? leftOpen : rightOpen)) return null;
+    // Only panels on this side's rail and belonging to the active mode (PDF vs 3D) show as its main panel.
+    const mainShown = onRail(tab, side) && !panelUnavailable(tab, activeOpen?.store) && (side === 'left' ? leftRail : rightRail).some((r) => r.id === tab);
+    const below = stacksBelow(side);
+    if (!mainShown && !below.length) return null;
+    const width = side === 'left' ? shownWidths.left : shownWidths.right;
+    const close = () => (side === 'left' ? setLeftOpen(false) : setRightOpen(false));
+    const dropping = railDrag?.side === side && !railDrag.over;
+    return (
+      <aside
+        className={`panel side ${side}${mainShown && (tab === 'sessions' || tab === 'projects') ? ' rc-chrome' : ''}${dropping && !railDrag.below ? ' drop-target' : ''}${dropping && railDrag.below ? ' drop-below' : ''}${below.length ? ' stacked' : ''}`}
+        style={{ width }}
+        onDragOver={(e) => dragOverSide(e, side)}
+        onDrop={(e) => dropOnSide(e, side)}
+      >
+        {mainShown && (
+          <h2
+            style={tab === 'layers' ? { display: 'none' } : undefined}
+            draggable
+            data-panel-head={tab}
+            title={msg('Drag to a side of the window, the bottom dock, or below a panel to dock it there')}
+            onDragStart={(e) => startPanelDrag(e, tab)}
+            onDragEnd={() => setRailDrag(null)}
+          >
+            {leftTitles()[tab]}
+            {tab === 'markups' && (
+              <button className="drawer-popout" aria-label={msg('Dock the Markups list at the bottom')} title={msg('Dock at the bottom of the window')} draggable={false} onClick={undockMarkups}>
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                  <path fill="none" stroke="currentColor" strokeWidth="1.5" d="M2 2.5h12v11H2zM2 10h12" />
+                </svg>
+              </button>
+            )}
+            {moveButton(tab)}
+            <button className="drawer-close" aria-label={msg('Close the panel')} title={msg('Close')} draggable={false} onClick={close}>
+              ×
+            </button>
+          </h2>
+        )}
+        {mainShown && (dock.floating.includes(tab) ? floatNote(tab) : panelBody(tab))}
+        {below.map((b) => stackSection(side, b))}
         <div className="panel-split" role="separator" aria-orientation="vertical" aria-label={msg('Resize side panel')} title={msg('Drag to resize, click to collapse')} onPointerDown={(e) => onSideResize(side, e)} />
       </aside>
     );
@@ -11763,24 +12347,30 @@ export function App() {
 
   // A document without sheet links has no Links tab to show.
   const linksTab = !panelUnavailable('links', activeOpen?.store);
-  const dockTab = linksTab ? bottomTab : 'markups';
+  // The bottom dock's tabs: the panels docked there (the Markups list's home), then Links.
+  const bottomPanels = dock.bottom[0]!.tabs.filter((id) => id === 'markups' || panelShowable(id)) as LeftTab[];
+  const bottomTabs: BottomTab[] = [...bottomPanels, ...(linksTab ? (['links'] as const) : [])];
+  const dockTab: BottomTab = bottomTabs.includes(bottomTab) ? bottomTab : (bottomTabs[0] ?? 'markups');
+  const dockPanelTab = dockTab === 'links' ? null : dockTab;
 
   // The Markups list sits beside the side panels, or spans the window below them.
-  const bottomDock = !dockOpen ? (
+  const bottomDock = !bottomTabs.length ? null : !dockOpen ? (
     <button type="button" className="dock-edge" aria-label={msg('Open the Markups list')} title={msg('Open the Markups list')} onClick={() => setDockOpen(true)} />
   ) : (
     <aside
-      className="bottom-dock"
+      className={`bottom-dock${railDrag && !railDrag.side && railDrag.bottom ? ' drop-target' : ''}`}
       style={{ height: dockHeight }}
       onDragOver={(e) => {
-        if (railDrag?.id !== 'markups') return;
+        if (!railDrag || narrowScreen()) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
+        if (!railDrag.bottom) setRailDrag({ ...railDrag, over: null, after: false, side: null, below: false, bottom: true });
       }}
       onDrop={(e) => {
-        if (railDrag?.id !== 'markups') return;
+        if (!railDrag) return;
         e.preventDefault();
-        undockMarkups();
+        const target = (e.target as HTMLElement).closest<HTMLElement>('[data-bottom-tab]')?.dataset.bottomTab as LeftTab | undefined;
+        dockPanel(railDrag.id, 'bottom', target && target !== railDrag.id && bottomPanels.includes(target) ? target : undefined);
         setRailDrag(null);
       }}
     >
@@ -11799,20 +12389,22 @@ export function App() {
           </svg>
         </button>
         <div className="dock-tablist" role="tablist">
-          {!ws.markupsDocked && (
+          {bottomPanels.map((id) => (
             <button
+              key={id}
               role="tab"
-              aria-selected={dockTab === 'markups'}
-              className={dockTab === 'markups' ? 'active' : ''}
-              title={msg('Drag to a side of the window to dock the Markups list there')}
+              aria-selected={dockTab === id}
+              className={dockTab === id ? 'active' : ''}
+              data-bottom-tab={id}
+              title={msg('Drag to a side of the window to dock {panel} there', { panel: leftTitles()[id] })}
               draggable
-              onDragStart={(e) => startPanelDrag(e, 'markups')}
+              onDragStart={(e) => startPanelDrag(e, id)}
               onDragEnd={() => setRailDrag(null)}
-              onClick={() => setBottomTab('markups')}
+              onClick={() => setBottomTab(id)}
             >
-              {msg('Markups')}
+              {leftTitles()[id]}
             </button>
-          )}
+          ))}
           {linksTab && (
             <button
               role="tab"
@@ -11824,8 +12416,15 @@ export function App() {
             </button>
           )}
         </div>
-        {dockTab === 'markups' && !markupsPopped && (
-          <button type="button" className="drawer-popout" aria-label={msg('Open the Markups list in its own window')} title={msg('Open in its own window')} onClick={() => setMarkupsPopped(true)}>
+        {dockPanelTab && moveButton(dockPanelTab)}
+        {dockPanelTab && !dock.floating.includes(dockPanelTab) && (
+          <button
+            type="button"
+            className="drawer-popout"
+            aria-label={dockPanelTab === 'markups' ? msg('Open the Markups list in its own window') : msg('Open {panel} in its own window', { panel: leftTitles()[dockPanelTab] })}
+            title={msg('Open in its own window')}
+            onClick={() => updateDock((d) => setFloating(d, dockPanelTab, true))}
+          >
             <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
               <path fill="none" stroke="currentColor" strokeWidth="1.5" d="M9 2h5v5M14 2 7.5 8.5M12 10v3.5a.5.5 0 0 1-.5.5h-9a.5.5 0 0 1-.5-.5v-9a.5.5 0 0 1 .5-.5H6" />
             </svg>
@@ -11853,33 +12452,182 @@ export function App() {
             onTeach={() => startSetup(undefined, 'sections')}
             onForget={(id) => forgetMark(id, activeOpen)}
           />
-        ) : markupsPopped ? (
-          <div className="popout-note">
-            <p>{msg('The Markups list is open in its own window.')}</p>
-            <button type="button" className="btn small" onClick={() => setMarkupsPopped(false)}>
-              {msg('Bring it back')}
-            </button>
-          </div>
-        ) : (
+        ) : dock.floating.includes(dockTab) ? (
+          floatNote(dockTab)
+        ) : dockTab === 'markups' ? (
           markupList
+        ) : (
+          <div className="dock-panel">{panelBody(dockTab)}</div>
         )}
       </div>
     </aside>
   );
 
+  /** The second pane: beside the first in a split, or in its own window (New Window for This Document). */
+  const paneBView = () => (
+    <div
+      className={`pane${activePane === 'b' ? ' active' : ''}`}
+      style={splitWindow ? undefined : { flex: 1 - splitRatio }}
+      onPointerDown={(e) => {
+        // A right- or middle-click on a tab leaves the active pane alone: the tab's menu acts on its own pane,
+        // and switching would drop the selection and move the tabs before the menu opens.
+        if (e.button !== 0 && (e.target as Element).closest('.doc-tabs')) return;
+        setActivePane('b');
+      }}
+    >
+      {docTabs('b')}
+      <main
+        className={`stage${dragOver && activePane === 'b' ? ' drag' : ''}`}
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes(PANEL_DRAG_TYPE)) return;
+          e.preventDefault();
+          if (e.dataTransfer.types.includes(TOOL_DRAG_TYPE)) {
+            e.dataTransfer.dropEffect = 'copy';
+            return;
+          }
+          setDragOver(true);
+          setActivePane('b');
+        }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={(e) => {
+          if (dropTool(e, 'b')) return;
+          e.preventDefault();
+          setDragOver(false);
+          const images = openB ? [...e.dataTransfer.files].filter((f) => isImageFile(f) && !isTiffFile(f)) : [];
+          if (images.length) dropImagesRef.current('b', images, e.clientX, e.clientY);
+          void droppedPdfs(e.dataTransfer).then((files) => {
+            if (files.length) void openNewFile(files, 'b');
+          });
+        }}
+      >
+        <canvas ref={setCanvasB} />
+        {modelB && <ModelStage view={modelB.view} />}
+        {!openB && !modelB && <div className="hint">{msg('Drop a PDF here or File → Open Recent')}</div>}
+        {openB?.store.readOnly && <div className="readonly-banner">{readOnlyReason(openB, snapshots)}</div>}
+        {openB && recoveredOnOpen.has(openB.file.id) && !recoveredKept.has(openB.file.id) && hasUnsavedChanges(openB) && (
+          <RecoveredMarkupsBar onKeep={() => { recoveredKept.add(openB.file.id); setSavedTick((n) => n + 1); }} onDiscard={() => void discardUnsavedChanges(openB)} />
+        )}
+        {openB && <CadReportBar fileId={openB.file.id} onConvertAgain={() => setCadAgain(openB.file.id)} />}
+        {ctlB && openB && toolsStateB.textSelection && (
+          <TextSelectionBar tools={ctlB.tools} length={toolsStateB.textSelection.text.length} readOnly={openB.store.readOnly} onCopy={() => copyMarkups('b')} />
+        )}
+      </main>
+      {pageNav('b')}
+    </div>
+  );
+
+  /** Editors drawn over the page being edited: in the active pane's window. */
+  const inlineEditors = () => (
+    <>
+      {editing && activeOpen && v && activeTools && (
+        <TextEditor key={editing.id} markup={editing} store={activeOpen.store} viewer={v} onDone={() => setEditingText(null)} />
+      )}
+      {editingCell && activeOpen && v && (() => {
+        const table = activeOpen.store.get(editingCell.id);
+        if (table?.type !== 'table') return null;
+        return (
+          <TableCellEditor
+            key={`${table.id}:${editingCell.row}:${editingCell.col}`}
+            markup={table}
+            row={editingCell.row}
+            col={editingCell.col}
+            typed={editingCell.text}
+            store={activeOpen.store}
+            viewer={v}
+            onDone={(to) => {
+              // The cell being left, or the one moved on to, stays the selected one.
+              activeTools?.selectTableCell(table.id, to ?? editingCell);
+              setEditingCell(to ? { id: table.id, ...to } : null);
+            }}
+          />
+        );
+      })()}
+    </>
+  );
+
+  /** New Window for This Document: the second pane in a window of its own (a portal, so it stays live with the app). */
+  const documentWindow = split && splitWindow && (
+    <PopOutWindow
+      name="redcolumn-document-view"
+      title={frontTabOf('b')?.file.name ?? msg('New Window for This Document')}
+      width={Math.min(1400, Math.round(window.screen.availWidth * 0.6))}
+      height={Math.min(1000, Math.round(window.screen.availHeight * 0.8))}
+      onClose={(reason) => documentWindowClosedRef.current(reason)}
+    >
+      <div className="app popout document-window" onContextMenuCapture={() => setCtxInPopOut(DOCUMENT_WINDOW)}>
+        <div className="panes">{paneBView()}</div>
+        {ctxMenu && ctxInPopOut === DOCUMENT_WINDOW && <ContextMenu menu={ctxMenu} onClose={closeCtxMenu} />}
+        {paneB && inlineEditors()}
+      </div>
+    </PopOutWindow>
+  );
+
+  /** Each floating panel in its own window (a portal, so it stays live with the app). */
+  const floatingWindows = dock.floating.map((id) => {
+    const panel = leftTitles()[id as LeftTab] ?? id;
+    return (
+      <PopOutWindow
+        key={id}
+        name={panelWindowName(id)}
+        title={panel}
+        onClose={(reason) => {
+          updateDock((d) => setFloating(d, id, false));
+          if (reason === 'blocked') setNotice(msg('The browser blocked the new window. Allow pop-ups for this site and try again.'));
+        }}
+      >
+        <div className="app popout" data-popout-panel={id} onContextMenuCapture={() => setCtxInPopOut(id)}>
+          <div className="bottom-dock popout-dock">
+            <div className="tabs">
+              <div className="dock-tablist" role="tablist">
+                <button role="tab" aria-selected="true" className="active">
+                  {panel}
+                </button>
+              </div>
+              <button
+                type="button"
+                className="drawer-popout"
+                title={msg('Put the panel back in the app')}
+                aria-label={id === 'markups' ? msg('Put the Markups list back in the app') : msg('Put {panel} back in the app', { panel })}
+                onClick={() => updateDock((d) => setFloating(d, id, false))}
+              >
+                ⇲
+              </button>
+            </div>
+            <div className="dock-body">{id === 'markups' ? markupList : panelBody(id as LeftTab)}</div>
+          </div>
+          {ctxMenu && ctxInPopOut === id && <ContextMenu menu={ctxMenu} onClose={closeCtxMenu} />}
+        </div>
+      </PopOutWindow>
+    );
+  });
+
   return (
     <div
       className={`app${fullScreen ? ' fullscreen' : ''}`}
-      onContextMenuCapture={() => setCtxInPopOut(false)}
+      onContextMenuCapture={() => setCtxInPopOut(null)}
       onContextMenu={(e) => {
         const target = e.target as HTMLElement;
         // Text fields keep the browser's own menu (spelling, copy and paste).
         if (target.closest('input, textarea, select, [contenteditable]')) return;
         // The ribbon's tabs sit in the menu bar's row; the ribbon shows its own menu for them.
         if (target.closest('.rb-tabs')) return;
+        const qat = target.closest<HTMLElement>('[data-qat-command]')?.dataset.qatCommand;
+        if (qat) {
+          const label = (commandMap.get(qat)?.label ?? qat).replace(/…$/, '');
+          showMenu(e, [
+            { label: msg('Remove {command} from the Quick Access Toolbar', { command: label }), onClick: () => setQuickAccess(removeQuickCommand(quickAccess, qat)) },
+            SEP,
+            { label: msg('Customize Toolbars…'), onClick: () => setToolbarsOpen(true) },
+          ]);
+          return;
+        }
         if (target.closest('.rail')) showMenu(e, panelsMenu(target.closest<HTMLElement>('[data-panel]')?.dataset.panel as LeftTab | undefined));
         else if (target.closest('.toolbar.tools, .tool-dock-inner')) showMenu(e, toolbarMenu(e));
-        else if (target.closest('.menubar, .toolbar,.statusbar, .doc-tabs, .tabs, .panel.side > h2')) showMenu(e, layoutMenu());
+        else if (target.closest('.panel.side > h2[data-panel-head], [data-stack-tab], [data-bottom-tab]')) {
+          const el = target.closest<HTMLElement>('[data-panel-head], [data-stack-tab], [data-bottom-tab]')!;
+          const id = (el.dataset.panelHead ?? el.dataset.stackTab ?? el.dataset.bottomTab) as LeftTab;
+          showMenu(e, [...moveMenu(id), SEP, ...layoutMenu()]);
+        } else if (target.closest('.menubar, .toolbar,.statusbar, .doc-tabs, .tabs, .panel.side > h2')) showMenu(e, layoutMenu());
         else if (!target.closest('.modal, .ctx-root, a')) e.preventDefault();
       }}
     >
@@ -11921,6 +12669,7 @@ export function App() {
         }}
       />
       <MenuBar
+        quickAccess={ws.hideQuickAccess ? null : <QuickAccessBar commands={commandMap} ids={quickAccess} onCustomize={() => setToolbarsOpen(true)} />}
         commands={commandMap}
         author={author}
         onAuthorChange={persistAuthor}
@@ -12019,12 +12768,19 @@ export function App() {
         };
         const displayMenu = <ToolbarDisplayMenu commands={commandMap} />;
         return ws.toolbarStyle === 'ribbon' ? (
-          <Ribbon commands={commandMap} hiddenTabs={hiddenRibbonTabs(activeOpen?.store)} toolbar={toolbarProps} collapsed={ws.ribbonCollapsed} onCollapsedChange={(ribbonCollapsed) => updateWorkspace((w) => ({ ...w, ribbonCollapsed }))} displayMenu={displayMenu} model3d={activeModel ? { views: model3dState?.views ?? [], openView: model3dState?.openView ?? null, run: (a) => activeModel.view.controls()?.run(a) } : null} />
+          <Ribbon
+            layout={ribbonLayout}
+            onLayout={setRibbonLayout}
+            onCustomize={() => setToolbarsOpen(true)}
+            customizeDialog={toolbarsOpen ? customizeToolbars : null}
+            quickAccess={quickAccess}
+            onQuickAccess={setQuickAccess}
+            commands={commandMap} hiddenTabs={hiddenRibbonTabs(activeOpen?.store)} toolbar={toolbarProps} collapsed={ws.ribbonCollapsed} onCollapsedChange={(ribbonCollapsed) => updateWorkspace((w) => ({ ...w, ribbonCollapsed }))} displayMenu={displayMenu} model3d={activeModel ? { views: model3dState?.views ?? [], openView: model3dState?.openView ?? null, run: (a) => activeModel.view.controls()?.run(a) } : null} />
         ) : (
           <ToolBar {...toolbarProps} toolbarMenu={displayMenu} />
         );
       })()}
-      {!split && docTabs('a')}
+      {!(split && !splitWindow) && docTabs('a')}
       <div className="body">
         {panelRail('left', leftRail)}
         {sidePanel('left')}
@@ -12032,10 +12788,10 @@ export function App() {
         <div id="rc-tool-dock-left" className="tool-dock" />
         <div className="workspace">
           <div id="rc-project-slot" className="rc-project-slot" />
-          <div className={`panes${split ? ' split' : ''}${split && splitHorizontal ? ' horizontal' : ''}`}>
+          <div className={`panes${split && !splitWindow ? ' split' : ''}${split && !splitWindow && splitHorizontal ? ' horizontal' : ''}`}>
             <div
               className={`pane${activePane === 'a' ? ' active' : ''}`}
-              style={split ? { flex: splitRatio } : undefined}
+              style={split && !splitWindow ? { flex: splitRatio } : undefined}
               onPointerDown={(e) => {
                 // A right- or middle-click on a tab leaves the active pane alone: the tab's menu acts on its own pane,
                 // and switching would drop the selection and move the tabs before the menu opens.
@@ -12043,7 +12799,7 @@ export function App() {
                 setActivePane('a');
               }}
             >
-              {split && docTabs('a')}
+              {split && !splitWindow && docTabs('a')}
               <main
                 className={`stage${dragOver && activePane === 'a' ? ' drag' : ''}`}
                 onDragOver={(e) => {
@@ -12186,7 +12942,7 @@ export function App() {
                     {error}
                   </div>
                 )}
-                {import.meta.env.DEV && ctl && open && <TileDiagnostics viewer={ctl.viewer} />}
+                {import.meta.env.DEV && ctl && open && perfOverlayOn() && <TileDiagnostics viewer={ctl.viewer} />}
                 {ctl && open && <SlowDrawingPrompt viewer={ctl.viewer} doc={open.doc} fileId={open.file.id} />}
                 {open && <CadReportBar fileId={open.file.id} onConvertAgain={() => setCadAgain(open.file.id)} />}
                 {open && suggestion?.fileId === open.file.id && (
@@ -12223,7 +12979,7 @@ export function App() {
               </main>
               {pageNav('a')}
             </div>
-            {split && (
+            {split && !splitWindow && (
               <>
                 <div
                   className={splitHorizontal ? 'split-h' : 'split-v'}
@@ -12232,55 +12988,7 @@ export function App() {
                   aria-label={msg('Resize split')}
                   onPointerDown={onSplitResize}
                 />
-                <div
-                  className={`pane${activePane === 'b' ? ' active' : ''}`}
-                  style={{ flex: 1 - splitRatio }}
-                  onPointerDown={(e) => {
-                // A right- or middle-click on a tab leaves the active pane alone: the tab's menu acts on its own pane,
-                // and switching would drop the selection and move the tabs before the menu opens.
-                if (e.button !== 0 && (e.target as Element).closest('.doc-tabs')) return;
-                setActivePane('b');
-              }}
-                >
-                  {docTabs('b')}
-                  <main
-                    className={`stage${dragOver && activePane === 'b' ? ' drag' : ''}`}
-                    onDragOver={(e) => {
-                      if (e.dataTransfer.types.includes(PANEL_DRAG_TYPE)) return;
-                      e.preventDefault();
-                      if (e.dataTransfer.types.includes(TOOL_DRAG_TYPE)) {
-                        e.dataTransfer.dropEffect = 'copy';
-                        return;
-                      }
-                      setDragOver(true);
-                      setActivePane('b');
-                    }}
-                    onDragLeave={() => setDragOver(false)}
-                    onDrop={(e) => {
-                      if (dropTool(e, 'b')) return;
-                      e.preventDefault();
-                      setDragOver(false);
-                      const images = openB ? [...e.dataTransfer.files].filter((f) => isImageFile(f) && !isTiffFile(f)) : [];
-                      if (images.length) dropImagesRef.current('b', images, e.clientX, e.clientY);
-                      void droppedPdfs(e.dataTransfer).then((files) => {
-                        if (files.length) void openNewFile(files, 'b');
-                      });
-                    }}
-                  >
-                    <canvas ref={canvasBRef} />
-                    {modelB && <ModelStage view={modelB.view} />}
-                    {!openB && !modelB && <div className="hint">{msg('Drop a PDF here or File → Open Recent')}</div>}
-                    {openB?.store.readOnly && <div className="readonly-banner">{readOnlyReason(openB, snapshots)}</div>}
-                    {openB && recoveredOnOpen.has(openB.file.id) && !recoveredKept.has(openB.file.id) && hasUnsavedChanges(openB) && (
-                      <RecoveredMarkupsBar onKeep={() => { recoveredKept.add(openB.file.id); setSavedTick((n) => n + 1); }} onDiscard={() => void discardUnsavedChanges(openB)} />
-                    )}
-                    {openB && <CadReportBar fileId={openB.file.id} onConvertAgain={() => setCadAgain(openB.file.id)} />}
-                    {ctlB && openB && toolsStateB.textSelection && (
-                      <TextSelectionBar tools={ctlB.tools} length={toolsStateB.textSelection.text.length} readOnly={openB.store.readOnly} onCopy={() => copyMarkups('b')} />
-                    )}
-                  </main>
-                  {pageNav('b')}
-                </div>
+                {paneBView()}
               </>
             )}
           </div>
@@ -12489,19 +13197,35 @@ export function App() {
                 const missed = labels.length - done;
                 setNotice(msg('Labelled {done, plural, one {# page} other {# pages}}{value}.', { done, value: missed ? msg('; {missed} had no text in the boxes and were left as they were', { missed }) : '' }));
                 setLabelMode(null);
+                // New sheet numbers are new link targets: references to them are found again.
+                if (target === 'number' && done) void redetectLinks(labelPaneParts.o);
               }}
             />
           )}
           {showBottom && !isModelActive && !dockFull && bottomDock}
         </div>
-        {rightRail.length > 0 && !rightShown && (
+        {rightHas && !rightShown && (
           <button type="button" className="panel-edge right" aria-label={msg('Open the right side panel')} title={msg('Open the right side panel')} onClick={() => commandActions.toggleRight()} />
         )}
         <div id="rc-tool-dock-right" className="tool-dock" />
         {sidePanel('right')}
-        {(rightRail.length > 0 || (railDrag && !narrowScreen())) && panelRail('right', rightRail)}
+        {(rightHas || (railDrag && !narrowScreen())) && panelRail('right', rightRail)}
+        {chatMounted && (
+          <div className="chat-pane-slot" hidden={!chatPane.open}>
+            <ChatPane
+              width={chatPane.width}
+              onWidth={chatPane.setWidth}
+              onClose={() => chatPane.setOpen(false)}
+              tab={chatPane.tab}
+              onTab={chatPane.setTab}
+              chat={<ChatPanel signIn={chatSignIn} run={chatRun} host={chatHost} commandLabel={chatCommandLabel} policy={prefs.chatAskEveryChange ? 'everyChange' : 'undoable'} />}
+              checkpoints={<CheckpointsView doc={chatHost.documents().find((d) => d.active) ?? null} subscribe={chatHost.subscribe} onRestored={setNotice} />}
+            />
+          </div>
+        )}
       </div>
       {showBottom && !isModelActive && dockFull && bottomDock}
+      <ChatHighlights viewer={isModelActive ? null : (v ?? null)} documentId={activeOpen?.file.id ?? null} />
       <StatusBar
         viewer={v ?? null}
         rotation={(paneB ? statsB : stats)?.rotation ?? 0}
@@ -12519,6 +13243,8 @@ export function App() {
         }}
         disabled={!activeOpen}
         {...(split ? { sync, onSync: setSync } : {})}
+        chatOpen={chatPane.open}
+        onToggleChat={() => commandActions.toggleChat()}
       />
       {redactFor && (
         <ApplyRedactionsDialog
@@ -14115,6 +14841,22 @@ export function App() {
         />
       )}
       {prefsOpen && <PreferencesDialog author={author} onAuthor={persistAuthor} onRestart={restartApp} initialCategory={prefsCategory?.category} initialTab={prefsCategory?.tab} initialQuery={prefsCategory?.query} onClose={() => setPrefsOpen(false)} />}
+      {toolbarsOpen && ws.toolbarStyle !== 'ribbon' && customizeToolbars(null)}
+      {arrangeOpen && (
+        <ArrangePanelsDialog
+          panels={RAIL()
+            .filter(({ id, scope }) => inMode(scope, isModelActive) && !panelUnavailable(id, activeOpen?.store))
+            .sort((a, b) => dockOrder.indexOf(a.id) - dockOrder.indexOf(b.id))
+            .map(({ id, title }) => ({ id, title, canHide: id !== 'files' && id !== 'markups' }))}
+          dock={dock}
+          hidden={ws.hiddenPanels}
+          wide={!narrowScreen()}
+          onChoose={(id, choice) => choosePanelPlace(id as LeftTab, choice)}
+          onShift={(id, delta) => updateDock((d) => shiftPanel(d, id, delta))}
+          onReset={() => updateWorkspace((w) => withDock({ ...w, hiddenPanels: [] }, resetDock(dockOf(w, RAIL_IDS()), RAIL_IDS(), RIGHT_BY_DEFAULT)))}
+          onClose={() => setArrangeOpen(false)}
+        />
+      )}
       {profilesOpen && (
         <ProfilesDialog
           documentColumns={activeOpen ? columnSet : null}
@@ -14125,61 +14867,14 @@ export function App() {
         />
       )}
       {ctxMenu && !ctxInPopOut && <ContextMenu menu={ctxMenu} onClose={closeCtxMenu} />}
-      {markupsPopped && (
-        <PopOutWindow
-          name="redcolumn-markups"
-          title={msg('Markups')}
-          onClose={(reason) => {
-            setMarkupsPopped(false);
-            if (reason === 'blocked') setNotice(msg('The browser blocked the new window. Allow pop-ups for this site and try again.'));
-          }}
-        >
-          <div className="app popout" onContextMenuCapture={() => setCtxInPopOut(true)}>
-            <div className="bottom-dock popout-dock">
-              <div className="tabs">
-                <div className="dock-tablist" role="tablist">
-                  <button role="tab" aria-selected="true" className="active">
-                    {msg('Markups')}
-                  </button>
-                </div>
-                <button type="button" className="drawer-popout" title={msg('Put the list back in the app')} aria-label={msg('Put the Markups list back in the app')} onClick={() => setMarkupsPopped(false)}>
-                  ⇲
-                </button>
-              </div>
-              <div className="dock-body">{markupList}</div>
-            </div>
-            {ctxMenu && ctxInPopOut && <ContextMenu menu={ctxMenu} onClose={closeCtxMenu} />}
-          </div>
-        </PopOutWindow>
-      )}
+      {floatingWindows}
+      {documentWindow}
       <AskTextHost />
       <AssistantConfirmDialog />
       <UnsavedChangesDialog />
       <StepUpHost />
       <FirstUseHost />
-      {editing && activeOpen && v && activeTools && (
-        <TextEditor key={editing.id} markup={editing} store={activeOpen.store} viewer={v} onDone={() => setEditingText(null)} />
-      )}
-      {editingCell && activeOpen && v && (() => {
-        const table = activeOpen.store.get(editingCell.id);
-        if (table?.type !== 'table') return null;
-        return (
-          <TableCellEditor
-            key={`${table.id}:${editingCell.row}:${editingCell.col}`}
-            markup={table}
-            row={editingCell.row}
-            col={editingCell.col}
-            typed={editingCell.text}
-            store={activeOpen.store}
-            viewer={v}
-            onDone={(to) => {
-              // The cell being left, or the one moved on to, stays the selected one.
-              activeTools?.selectTableCell(table.id, to ?? editingCell);
-              setEditingCell(to ? { id: table.id, ...to } : null);
-            }}
-          />
-        );
-      })()}
+      {!(paneB && splitWindow) && inlineEditors()}
     </div>
   );
 }

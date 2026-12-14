@@ -892,28 +892,36 @@ export class ModelSession implements ModelControls {
     const width = this.container.clientWidth;
     if (!this.gridToScene || !width || !(v.metresPerPixel > 0)) return;
     const camera = this.world.camera;
-    if (this.current.nav !== 'Plan') {
+    const entering = this.current.nav !== 'Plan';
+    if (entering) {
       this.stopWalk();
       await camera.projection.set('Orthographic');
       camera.set('Plan');
       this.navigation.syncCameraMode('Plan', 'Orthographic');
-      this.update({ nav: 'Plan', projection: 'Orthographic' });
     }
-    const cam = camera.three;
-    if (!(cam instanceof THREE.OrthographicCamera)) return;
-    const controls = camera.controls;
-    // The target keeps its height; the camera stands above it, a hair back from the heading so it keeps it.
-    const height = controls.getTarget(new THREE.Vector3()).applyMatrix4(this.gridToScene.clone().invert()).z;
-    const t = this.scenePoint(v.centre[0], v.centre[1], height);
-    const u = this.scenePoint(v.centre[0] + v.up[0], v.centre[1] + v.up[1], height).sub(t);
-    const unitsPerMetre = u.length();
-    if (!(unitsPerMetre > 0)) return;
-    u.normalize();
-    const d = Math.max(controls.distance, 50);
-    await Promise.all([
-      controls.setLookAt(t.x - u.x * d * 1e-4, t.y + d, t.z - u.z * d * 1e-4, t.x, t.y, t.z, false),
-      controls.zoomTo((cam.right - cam.left) / (width * v.metresPerPixel * unitsPerMetre), false),
-    ]);
+    try {
+      const cam = camera.three;
+      if (!(cam instanceof THREE.OrthographicCamera)) return;
+      const controls = camera.controls;
+      // The target keeps its height; the camera stands above it, a hair back from the heading so it keeps it.
+      const height = controls.getTarget(new THREE.Vector3()).applyMatrix4(this.gridToScene.clone().invert()).z;
+      const t = this.scenePoint(v.centre[0], v.centre[1], height);
+      const u = this.scenePoint(v.centre[0] + v.up[0], v.centre[1] + v.up[1], height).sub(t);
+      const unitsPerMetre = u.length();
+      if (!(unitsPerMetre > 0)) return;
+      u.normalize();
+      const d = Math.max(controls.distance, 50);
+      await Promise.all([
+        controls.setLookAt(t.x - u.x * d * 1e-4, t.y + d, t.z - u.z * d * 1e-4, t.x, t.y, t.z, false),
+        controls.zoomTo((cam.right - cam.left) / (width * v.metresPerPixel * unitsPerMetre), false),
+      ]);
+      // The camera only takes its new place on the next frame: apply it now, so planView() reads it.
+      controls.update(0);
+    } finally {
+      // Plan navigation is announced once the camera is there: told earlier, a synced sheet read the
+      // view before as the plan (an isometric view, a plan turned 45°) and moved to follow it.
+      if (entering) this.update({ nav: 'Plan', projection: 'Orthographic' });
+    }
   }
 
   private async lookAtPlace(c: PlaceCamera): Promise<void> {

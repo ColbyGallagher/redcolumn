@@ -770,14 +770,19 @@ export class MarkupTools implements ViewerOverlay {
       this.refreshSketch();
       for (const l of this.viewListeners) l();
     });
-    window.addEventListener('keydown', this.onModifierKey);
-    window.addEventListener('keyup', this.onModifierKey);
+    // Keys go to the window the page is shown in, which may be a second window for the document.
+    this.keyWindow = this.viewer.hostWindow ?? window;
+    trackModifiers(this.keyWindow);
+    this.keyWindow.addEventListener('keydown', this.onModifierKey);
+    this.keyWindow.addEventListener('keyup', this.onModifierKey);
   }
+
+  private keyWindow: Window;
 
   /** Drops the modifier-key listener. */
   dispose() {
-    window.removeEventListener('keydown', this.onModifierKey);
-    window.removeEventListener('keyup', this.onModifierKey);
+    this.keyWindow.removeEventListener('keydown', this.onModifierKey);
+    this.keyWindow.removeEventListener('keyup', this.onModifierKey);
   }
 
   /**
@@ -4281,7 +4286,8 @@ export class MarkupTools implements ViewerOverlay {
       } else if (m.type === 'signature' || m.type === 'image') {
         m.points = [m.points[0]!, keepAspect(m.points[0]!, toPoint(pt), this.state.preset?.aspect ?? 3)];
       } else if (m.type === 'stamp') {
-        m.points = [m.points[0]!, keepAspect(m.points[0]!, toPoint(pt), m.stamp ? stampAspect(m.stamp) : 3)];
+        // The stamp fits inside the dragged box, its own shape kept.
+        m.points = [m.points[0]!, fitAspect(m.points[0]!, toPoint(pt), m.stamp ? stampAspect(m.stamp) : 3)];
       } else if (m.type === 'callout') {
         // The arrow tip stays where the drag began; the box follows the pointer.
         m.points = calloutPoints(m.points[0]!, toPoint(pt), CALLOUT_BOX.w, CALLOUT_BOX.h, CALLOUT_LANDING_PX / this.viewer.zoomFor(this.page));
@@ -4958,7 +4964,7 @@ export class MarkupTools implements ViewerOverlay {
         ctx.strokeStyle = `rgba(234, 88, 12, ${Math.min(1, left / 600)})`;
         ctx.lineWidth = 3 * px;
         ctx.strokeRect(f.rect.x, f.rect.y, f.rect.w, f.rect.h);
-        requestAnimationFrame(() => this.viewer.invalidate());
+        this.viewer.invalidate();
       } else {
         this.flashing = null;
       }
@@ -5423,6 +5429,9 @@ export class MarkupTools implements ViewerOverlay {
         const w = STAMP_PX / zoom;
         const h = w / stampAspect(m.stamp);
         m.points = [[a[0] - w / 2, a[1] - h / 2], [a[0] + w / 2, a[1] + h / 2]];
+        // Near an edge it moves (and if need be shrinks) to stay on the page.
+        const size = this.viewer.pageSize(m.pageIndex);
+        if (size) m.points = boxOnPage(m.points as [Point, Point], size);
       }
     } else if (m.type === 'table') {
       // The rows and columns are asked for first; the table is placed once they are chosen.
@@ -6111,13 +6120,20 @@ function withCalloutLeader(m: Markup, tip: Point, landing: number): Partial<Mark
  * originating event, so track modifiers globally (Shift, Alt and Ctrl pressed while hovering count too).
  */
 const lastModifiers: Modifiers = { shiftKey: false, altKey: false, ctrlKey: false };
-for (const type of ['pointermove', 'keydown', 'keyup'] as const) {
-  window.addEventListener(type, (e) => {
-    lastModifiers.shiftKey = e.shiftKey;
-    lastModifiers.altKey = e.altKey;
-    lastModifiers.ctrlKey = e.ctrlKey || e.metaKey;
-  });
+const modifierWindows = new WeakSet<Window>();
+/** Records modifiers from a window's pointer and key events: the app's, and any second window a page is shown in. */
+function trackModifiers(win: Window) {
+  if (modifierWindows.has(win)) return;
+  modifierWindows.add(win);
+  for (const type of ['pointermove', 'keydown', 'keyup'] as const) {
+    win.addEventListener(type, (e) => {
+      lastModifiers.shiftKey = e.shiftKey;
+      lastModifiers.altKey = e.altKey;
+      lastModifiers.ctrlKey = e.ctrlKey || e.metaKey;
+    });
+  }
 }
+trackModifiers(window);
 
 /** A small speech bubble with the number of replies, at a markup's top-right corner. */
 function drawReplyIndicator(ctx: CanvasRenderingContext2D, m: Markup, zoom: number) {
@@ -6606,6 +6622,28 @@ function toPoint(pt: PagePoint): Point {
 }
 
 /** Second corner of a box from `a` toward `b` with width / height = `aspect`. */
+/** The far corner of the largest box of this aspect (width / height) inside the box from `a` to `b`. */
+function fitAspect(a: Point, b: Point, aspect: number): Point {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const w = Math.min(Math.abs(dx), Math.abs(dy) * aspect);
+  return [a[0] + Math.sign(dx || 1) * w, a[1] + Math.sign(dy || 1) * (w / aspect)];
+}
+
+/** A box moved onto the page, and shrunk about its middle (keeping its shape) first if it is larger than the page. */
+function boxOnPage([a, b]: [Point, Point], page: { width: number; height: number }): [Point, Point] {
+  let w = Math.abs(b[0] - a[0]);
+  let h = Math.abs(b[1] - a[1]);
+  const shrink = Math.min(1, page.width / (w || 1), page.height / (h || 1));
+  w *= shrink;
+  h *= shrink;
+  const cx = (a[0] + b[0]) / 2;
+  const cy = (a[1] + b[1]) / 2;
+  const x = Math.min(Math.max(cx - w / 2, 0), page.width - w);
+  const y = Math.min(Math.max(cy - h / 2, 0), page.height - h);
+  return [[x, y], [x + w, y + h]];
+}
+
 function keepAspect(a: Point, b: Point, aspect: number): Point {
   const dx = b[0] - a[0];
   const dy = b[1] - a[1];
