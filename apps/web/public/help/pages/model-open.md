@@ -17,6 +17,17 @@ The first time a model opens, redcolumn converts it so it can be drawn quickly; 
 
 > **Note:** Models stay on your device, like your PDFs. Nothing is uploaded.
 
+## 3D content in a PDF (U3D and PRC)
+
+Some PDFs exported from CAD carry a 3D model in a 3D annotation: the page shows a picture of it, and Acrobat or Revu turn it in 3D when you click it. To look at it here:
+
+1. Open the PDF.
+2. Choose {{Document > Open 3D Content}}.
+
+Each 3D model in the PDF opens in a tab of its own, with the same 3D ribbon tab as an IFC model, and is kept in your library as a `.u3d` or `.prc` file. You can also open a `.u3d` or `.prc` file directly with {{File > Open}}.
+
+What is shown: the parts, where they are placed and their colours. Not shown yet: textures, lights and the PDF's saved views and animations, and the finer levels of detail of a U3D mesh that only stores its coarsest level in full (the tab says so when that happens). For PRC files, only parts stored as triangles are shown; parts stored as exact surfaces only are listed as not shown.
+
 ## The 3D ribbon tab
 
 ![The 3D ribbon tab](img/model-ribbon.png)

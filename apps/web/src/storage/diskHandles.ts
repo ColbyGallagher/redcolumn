@@ -153,6 +153,7 @@ const PDF_TYPES: PickerOptions['types'] = [
   { get description() { return msg('DWG and DXF drawings'); }, accept: { 'image/vnd.dwg': ['.dwg'], 'image/vnd.dxf': ['.dxf'] } },
   // Opened in the 3D viewer (Experimental).
   { get description() { return msg('IFC models'); }, accept: { 'application/x-step': ['.ifc'] } },
+  { get description() { return msg('U3D and PRC 3D content'); }, accept: { 'model/u3d': ['.u3d'], 'model/prc': ['.prc'] } },
 ];
 
 /** Shows the system Open dialog; null if the browser has none (use the file input) or it was cancelled. */

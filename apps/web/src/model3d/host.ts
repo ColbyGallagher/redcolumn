@@ -9,6 +9,32 @@ import type { ModelView } from '../documents/openTabs';
 import type { StoredFile } from '../storage/fileStore';
 import { model3dDisplayPrefs, model3dNavPrefs, settings } from '../settings/settings';
 import { readFragments, writeFragments } from './fragCache';
+import { isMeshFile } from './files';
+import type { Skipped } from '@nb/model3d/pdf3d';
+
+/** What a PDF's 3D content left out, said plainly, or null when everything was drawn. */
+export function skippedText(skipped: readonly Skipped[]): string | null {
+  const parts = skipped.map((s) =>
+    s.kind === 'progressive'
+      ? msg('{count} finer-detail points of the U3D mesh are not shown yet (only its base mesh).', { count: s.count })
+      : s.kind === 'exact'
+        ? msg('{count} PRC bodies have exact surfaces only and are not shown.', { count: s.count })
+        : msg('{count} PRC bodies use compressed tessellation and are not shown.', { count: s.count }),
+  );
+  return parts.length ? parts.join(' ') : null;
+}
+
+/**
+ * The IFC the viewer loads for `file`: an IFC file as it is; a U3D or PRC file (a PDF's 3D content)
+ * read into meshes and written as IFC. `note` says what of it could not be shown.
+ */
+export async function modelIfc(file: Pick<StoredFile, 'name'>, bytes: ArrayBuffer): Promise<{ ifc: Uint8Array; note: string | null }> {
+  if (!isMeshFile(file)) return { ifc: new Uint8Array(bytes), note: null };
+  const { readMeshes, meshSceneToIfc } = await import('@nb/model3d/pdf3d');
+  const scene = readMeshes(new Uint8Array(bytes));
+  if (!scene.parts.length) throw new Error(skippedText(scene.skipped) ?? msg('It has no surfaces to show.'));
+  return { ifc: new TextEncoder().encode(meshSceneToIfc(scene, file.name.replace(/\.[^.]+$/, ''))), note: skippedText(scene.skipped) };
+}
 
 /** Where the viewer's worker and web-ifc's wasm are served (copied there by vite.config.ts). */
 export function modelAssets() {
@@ -72,7 +98,9 @@ export function openModelView(file: StoredFile, bytes: ArrayBuffer): ModelView {
     // Development and test builds: the session, for debugging and the end-to-end tests.
     if (import.meta.env.DEV || import.meta.env.VITE_E2E === '1') (element as unknown as { session: unknown }).session = session;
     apply();
-    const fragments = await session.loadIfc(new Uint8Array(bytes), file.id, {
+    const { ifc, note } = await modelIfc(file, bytes);
+    if (disposed) return;
+    const fragments = await session.loadIfc(ifc, file.id, {
       fragments: cached,
       name: file.name,
       signal: abort.signal,
@@ -80,9 +108,11 @@ export function openModelView(file: StoredFile, bytes: ArrayBuffer): ModelView {
     });
     if (!cached) void writeFragments(file.hash, fragments);
     element.dataset.state = 'ready';
-    status.hidden = true;
+    status.hidden = !note;
+    if (note) status.textContent = note;
     ready = true;
     emit();
+    if (isMeshFile(file)) return;
     // Where it lies on the map, read from the IFC apart from the viewer, so sheets can be shown in it.
     const geo = await modelGeoreference(file).catch(() => null);
     if (geo?.georeferenced && !disposed) session.run({ type: 'georeference', modelId: file.id, matrix: geo.matrix });
@@ -106,7 +136,9 @@ export function openModelView(file: StoredFile, bytes: ArrayBuffer): ModelView {
       if (disposed || !session) return;
       const existing = new Set(session.models().map((m) => m.id));
       const modelId = existing.has(extra.id) ? `${extra.id}#${++federateSeq}` : extra.id;
-      const fragments = await session.loadIfc(new Uint8Array(extraBytes), modelId, {
+      const { ifc } = await modelIfc(extra, extraBytes);
+      if (disposed || !session) return;
+      const fragments = await session.loadIfc(ifc, modelId, {
         fragments: cached,
         name: extra.name,
         fit: false,
@@ -114,7 +146,7 @@ export function openModelView(file: StoredFile, bytes: ArrayBuffer): ModelView {
         onProgress: (p) => onProgress?.(statusText(p.stage, p.fraction)),
       });
       if (!cached) void writeFragments(extra.hash, fragments);
-      const geo = await modelGeoreference(extra).catch(() => null);
+      const geo = isMeshFile(extra) ? null : await modelGeoreference(extra).catch(() => null);
       if (geo?.georeferenced && !disposed && session) {
         session.run({ type: 'georeference', modelId, matrix: geo.matrix });
       }

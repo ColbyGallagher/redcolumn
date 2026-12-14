@@ -10316,6 +10316,7 @@ export function App() {
     slipSheet: () => setSlipSheetOpen(true),
     closeOut: () => setCloseOutOpen(true),
     revisions: () => activeOpen && setRevisionsOf(activeOpen.file.id),
+    open3dContent: () => activeOpen && void open3dContent(activeOpen),
     overlay: () => setCompareOpen('overlay'),
     ocr: () => {
       const cur = activeOpen;
@@ -10431,6 +10432,24 @@ export function App() {
     stepStatus: stepSelectedStatus,
     showOpenItems: () => void showOpenItems(),
     punchReport: () => setPunchReportOpen(true),
+  };
+  /** Document › Open 3D Content: each U3D or PRC model in the PDF's 3D annotations, in a 3D tab of its own. */
+  const open3dContent = async (o: OpenFile) => {
+    try {
+      const { pdf3dContent } = await import('@nb/markup/pdf3d');
+      const found = await pdf3dContent(await readFile(o.file.hash));
+      if (!found.length) {
+        setNotice(msg('This PDF has no 3D content.'));
+        return;
+      }
+      const base = o.file.name.replace(/\.pdf$/i, '');
+      for (const [i, content] of found.entries()) {
+        const name = found.length > 1 ? msg('{name} 3D {number}', { name: base, number: i + 1 }) : msg('{name} 3D', { name: base });
+        await openCreated(`${name}.${content.format.toLowerCase()}`, content.bytes.slice().buffer);
+      }
+    } catch (err) {
+      setError(msg('The 3D content could not be opened: {value}', { value: err instanceof Error ? err.message : String(err) }));
+    }
   };
   /** A new document that is a copy of a template document (its markups too), under `name`. */
   const copyTemplate = async (choice: StoredFile, name: string) => {

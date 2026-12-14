@@ -582,6 +582,7 @@ export function MenuBar({ commands, author, onAuthorChange, recents, profiles, a
             <Cmd id="document.closeOut" />
             <Cmd id="document.stitching" />
             <Cmd id="document.geospatial" />
+            <Cmd id="document.open3d" />
             <Cmd id="document.stitchToPage" />
             <Cmd id="document.applyStitching" />
             <Cmd id="document.convertDrawingAgain" />
