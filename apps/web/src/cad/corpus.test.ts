@@ -62,7 +62,7 @@ const font = (n: string) => new Uint8Array(readFileSync(new URL(`Liberation${n}-
 const fonts = { sans: font('Sans'), serif: font('Serif'), mono: font('Mono') };
 
 // The app's PDFium worker, run in this process (as scripts/bench does).
-await import('../../../../scripts/bench/pdf-node.mjs');
+await import(new URL('../../../../scripts/bench/pdf-node.mjs', import.meta.url).href);
 interface PdfNode {
   open(bytes: Uint8Array): Promise<{ docId: number; pages: { width: number; height: number }[] }>;
   text(docId: number, page: number): Promise<{ text: string }[]>;
