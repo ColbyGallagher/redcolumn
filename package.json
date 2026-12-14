@@ -16,6 +16,7 @@
     "i18n:extract": "pnpm --filter @nb/i18n extract",
     "i18n:check": "pnpm --filter @nb/i18n check",
     "dev": "pnpm --filter @nb/web dev",
+    "relay": "pnpm --filter @nb/relay start",
     "build": "pnpm --filter @nb/web build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",

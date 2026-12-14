@@ -149,9 +149,11 @@ import {
   type FlowShapeKind,
   type Side,
 } from '@nb/markup';
-import { arcPoints, arcSplit, bulgeThrough, bulgeThroughPoint, smoothBulgesAt, dynamicFill, expandArcs, formatLength, measureLabel, METERS_PER_UNIT, parseLength, pageLengthFor, pathLength, pickVectorCandidates, realLengthAlong, SnapIndex, betterSnap, track, type ManualQuantity, type MeasureKind, type Slope, type Snap, type SnapKind, type Tracked, type TrackPathKind, type TrackPoint, type VectorPickCandidate, type VectorPickKind, type VectorPickResult } from '@nb/measure';
+import { arcPoints, arcSplit, bulgeThrough, bulgeThroughPoint, smoothBulgesAt, dynamicFill, scanFill, gapToPoints, type GrayImage, expandArcs, formatLength, measureLabel, METERS_PER_UNIT, parseLength, pageLengthFor, pathLength, pickVectorCandidates, realLengthAlong, SnapIndex, betterSnap, track, type ManualQuantity, type MeasureKind, type Slope, type Snap, type SnapKind, type Tracked, type TrackPathKind, type TrackPoint, type VectorPickCandidate, type VectorPickKind, type VectorPickResult } from '@nb/measure';
 import { vectorPictures } from './vectorPictures';
 import { hasReplyFacet } from '../review/facets';
+import { pageGray, scanScale } from './pageGray';
+import type { PdfDocument } from '@nb/pdf-core';
 import { gridSpacingPoints, settings } from '../settings/settings';
 import type { PagePoint, TileViewer, ViewerOverlay } from '../viewer/TileViewer';
 import { applyAffine, type Affine } from '../viewer/affine';
@@ -728,6 +730,9 @@ export class MarkupTools implements ViewerOverlay {
   private highlights: { pageIndex: number; rects: PageRect[] }[] = [];
   private activeHighlight = -1;
   private snapSource: ((pageIndex: number) => Promise<SnapIndex>) | null = null;
+  /** The document Smart Fill draws scanned pages from, and the last page it drew. */
+  private scanDoc: Pick<PdfDocument, 'pages' | 'renderTile'> | null = null;
+  private scanCache: { pageIndex: number; image: Promise<GrayImage> } | null = null;
   private textSource: ((pageIndex: number) => Promise<readonly WordBox[]>) | null = null;
   private pageWords = new Map<number, readonly WordBox[] | 'loading'>();
   private snapIndexes = new Map<number, SnapIndex | 'loading'>();
@@ -963,6 +968,13 @@ export class MarkupTools implements ViewerOverlay {
     this.snapIndexes.clear();
     this.pictureIndexes.clear();
     this.snapHit = null;
+    this.scanCache = null;
+  }
+
+  /** The document Smart Fill reads pixels from on scanned pages (no line work to follow). */
+  setScanSource(doc: Pick<PdfDocument, 'pages' | 'renderTile'> | null) {
+    this.scanDoc = doc;
+    this.scanCache = null;
   }
 
   /** Where page text comes from, for the text markup tools; resets cached words (new document). */
@@ -2754,7 +2766,26 @@ export class MarkupTools implements ViewerOverlay {
     // Vector Snapshots' line work bounds areas too.
     for (const pic of this.pictureIndexesFor(pageIndex)) walls.push(...pic.segments);
     const segments = walls.length ? Float32Array.from([...index.segments, ...walls]) : index.segments;
-    const polygon = dynamicFill(segments, at, { width: size.width, height: size.height })?.map(([x, y]): Point => [x, y]);
+    const curves = walls.length && index.curves ? Uint8Array.from([...index.curves, ...walls.map(() => 0)]) : index.curves;
+    // The gap tolerance: screen pixels, or a real length on a scaled page.
+    const gap = gapToPoints(settings.get().fillGap, this.viewer.zoomFor(pageIndex), store.isScaledAt(pageIndex, at) ? store.scaleAt(pageIndex, at) : null);
+    if (gap === null) return { error: msg('Smart Fill cannot read the gap size: type a number of screen pixels, or a length with a unit on a page with a scale.') };
+    let polygon: Point[] | null = dynamicFill(segments, at, { width: size.width, height: size.height, ...(gap !== undefined ? { gap } : {}), ...(curves ? { curves } : {}) })?.map(([x, y]): Point => [x, y]) ?? null;
+    // No line work around the point: read the page's pixels (a scanned drawing).
+    if (!polygon && this.scanDoc && this.scanDoc.pages[pageIndex]) {
+      const k = scanScale(size.width, size.height);
+      if (this.scanCache?.pageIndex !== pageIndex) this.scanCache = { pageIndex, image: pageGray(this.scanDoc, pageIndex, k) };
+      let image: GrayImage;
+      try {
+        image = await this.scanCache.image;
+      } catch {
+        this.scanCache = null;
+        return { error: msg('Could not read the drawing on this page.') };
+      }
+      // Marks smaller than 9 points (text, specks, stipple) are not walls.
+      const found = scanFill(image, [at[0] * k, at[1] * k], { gap: (gap ?? 1) * k, minFeature: Math.round(9 * k), segments: walls.map((v) => v * k) });
+      polygon = found?.map(([x, y]): Point => [x / k, y / k]) ?? null;
+    }
     if (!polygon) return { error: msg('No enclosed area there: click inside a closed outline, or draw a line to close the gap.') };
     const type = this.state.fillAs;
     const m = this.newMarkup(type, pageIndex, type === 'polylength' ? [...polygon, polygon[0]!] : polygon);
@@ -4250,7 +4281,8 @@ export class MarkupTools implements ViewerOverlay {
       } else if (m.type === 'signature' || m.type === 'image') {
         m.points = [m.points[0]!, keepAspect(m.points[0]!, toPoint(pt), this.state.preset?.aspect ?? 3)];
       } else if (m.type === 'stamp') {
-        m.points = [m.points[0]!, keepAspect(m.points[0]!, toPoint(pt), m.stamp ? stampAspect(m.stamp) : 3)];
+        // The stamp fits inside the dragged box, its own shape kept.
+        m.points = [m.points[0]!, fitAspect(m.points[0]!, toPoint(pt), m.stamp ? stampAspect(m.stamp) : 3)];
       } else if (m.type === 'callout') {
         // The arrow tip stays where the drag began; the box follows the pointer.
         m.points = calloutPoints(m.points[0]!, toPoint(pt), CALLOUT_BOX.w, CALLOUT_BOX.h, CALLOUT_LANDING_PX / this.viewer.zoomFor(this.page));
@@ -5392,6 +5424,9 @@ export class MarkupTools implements ViewerOverlay {
         const w = STAMP_PX / zoom;
         const h = w / stampAspect(m.stamp);
         m.points = [[a[0] - w / 2, a[1] - h / 2], [a[0] + w / 2, a[1] + h / 2]];
+        // Near an edge it moves (and if need be shrinks) to stay on the page.
+        const size = this.viewer.pageSize(m.pageIndex);
+        if (size) m.points = boxOnPage(m.points as [Point, Point], size);
       }
     } else if (m.type === 'table') {
       // The rows and columns are asked for first; the table is placed once they are chosen.
@@ -6575,6 +6610,28 @@ function toPoint(pt: PagePoint): Point {
 }
 
 /** Second corner of a box from `a` toward `b` with width / height = `aspect`. */
+/** The far corner of the largest box of this aspect (width / height) inside the box from `a` to `b`. */
+function fitAspect(a: Point, b: Point, aspect: number): Point {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const w = Math.min(Math.abs(dx), Math.abs(dy) * aspect);
+  return [a[0] + Math.sign(dx || 1) * w, a[1] + Math.sign(dy || 1) * (w / aspect)];
+}
+
+/** A box moved onto the page, and shrunk about its middle (keeping its shape) first if it is larger than the page. */
+function boxOnPage([a, b]: [Point, Point], page: { width: number; height: number }): [Point, Point] {
+  let w = Math.abs(b[0] - a[0]);
+  let h = Math.abs(b[1] - a[1]);
+  const shrink = Math.min(1, page.width / (w || 1), page.height / (h || 1));
+  w *= shrink;
+  h *= shrink;
+  const cx = (a[0] + b[0]) / 2;
+  const cy = (a[1] + b[1]) / 2;
+  const x = Math.min(Math.max(cx - w / 2, 0), page.width - w);
+  const y = Math.min(Math.max(cy - h / 2, 0), page.height - h);
+  return [[x, y], [x + w, y + h]];
+}
+
 function keepAspect(a: Point, b: Point, aspect: number): Point {
   const dx = b[0] - a[0];
   const dy = b[1] - a[1];

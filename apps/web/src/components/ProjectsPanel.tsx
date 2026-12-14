@@ -10,7 +10,9 @@ import type { Project } from '../studio/projects/Project';
 import { copyState, describeQueued, isUnreachable, noteText, projectQueue } from '../studio/projects/queue';
 import { desktop } from '../desktop/host';
 import { isLocalFolderId } from '../studio/drive/folder';
-import { closeProject, createLocalProject, createProject, localFoldersAvailable, openLocalProject, openProject, openProjects, projectById, projectView, projectsVersion, setProjectView, subscribeProjects } from '../studio/projects/store';
+import { closeProject, createDropboxProject, createLocalProject, createProject, createSharePointProject, idFromText, localFoldersAvailable, openLocalProject, openProject, openProjects, opensInDropbox, projectById, projectPlace, projectView, projectsVersion, setProjectView, subscribeProjects } from '../studio/projects/store';
+import { dropboxConfigured, dropboxFolderUrl, dropboxUser, signInWithDropbox, signOutOfDropbox, subscribeDropboxUser } from '../studio/drive/dropbox';
+import { libraryLabel, parseSharePointLibrary, sharePointLibraries, type SharePointLibrary } from '../studio/drive/sharepoint';
 import { askText } from './AskText';
 import { Dialog } from './sessions/SessionDialogs';
 import { StudioHelp } from './studio/StudioHelp';
@@ -20,7 +22,7 @@ import { offlineReason, useOnline } from '../offline/network';
 interface Props {
   /** The name markups are authored under; it is also who the Project knows you as. */
   me: string;
-  /** Whether this build has a Microsoft client ID (VITE_MICROSOFT_CLIENT_ID). */
+  /** Whether Projects may be kept in OneDrive and SharePoint (a Microsoft client ID, with sharing on). Dropbox is decided by its own app key. */
   oneDriveAvailable: boolean;
   /** A Project from an invite link, waiting for a click to open. */
   invite: string | null;
@@ -104,8 +106,64 @@ function useRun() {
   return { busy, error, setError, run };
 }
 
+/** Where a Project is kept, in words. */
+function placeName(id: string): string {
+  const place = projectPlace(id);
+  // i18n-ignore: product names
+  return place === 'folder' ? msg('A folder on this computer') : place === 'dropbox' ? 'Dropbox' : place === 'sharepoint' ? 'SharePoint' : 'OneDrive';
+}
+
+/**
+ * Signs in to Dropbox when not yet signed in, asking first where to keep the sign-in. False if the
+ * person cancels.
+ */
+async function ensureDropbox(): Promise<boolean> {
+  if (dropboxUser()) return true;
+  const keep = await askText(msg('Sign in to Dropbox'), 'tab', {
+    label: msg('Dropbox opens in a window of its own. Where should redcolumn keep the sign-in?'),
+    confirm: msg('Sign in'),
+    choices: [
+      { value: 'tab', label: msg('This tab only: signed out when the tab closes') },
+      { value: 'browser', label: msg('This browser: until you sign out of Dropbox') },
+    ],
+  });
+  if (!keep) return false;
+  await signInWithDropbox(keep === 'browser');
+  return true;
+}
+
+/** Asks which SharePoint library folder a new Project goes in: one used before here, or a pasted link. Null if cancelled. */
+async function chooseLibrary(): Promise<SharePointLibrary | null> {
+  const known = sharePointLibraries();
+  const OTHER = 'other';
+  const pick = known.length
+    ? await askText(msg('New project in SharePoint'), known[0]!.id, {
+        label: msg('Which library folder should the Project go in?'),
+        confirm: msg('Next'),
+        choices: [...known.map((l) => ({ value: l.id, label: libraryLabel(l) })), { value: OTHER, label: msg('Another library folder…') }],
+      })
+    : OTHER;
+  if (!pick) return null;
+  if (pick !== OTHER) return known.find((l) => l.id === pick) ?? null;
+  const link = await askText(msg('New project in SharePoint'), '', { label: msg('Paste the SharePoint link to the library folder the Project goes in (in SharePoint: the folder’s Copy link).'), confirm: msg('Next') });
+  return link?.trim() ? parseSharePointLibrary(link) : null;
+}
+
+/** Opens a Project from its ID or a pasted link, signing in to Dropbox first (with the choice of where to keep it) for a Dropbox one. */
+async function openFromPanel(text: string, me: string): Promise<void> {
+  const id = idFromText(text);
+  if (id && opensInDropbox(id) && !(await ensureDropbox())) return;
+  await openProject(text, me, true);
+}
+
+type Place = 'onedrive' | 'sharepoint' | 'dropbox' | 'local';
+
 function ProjectList({ me, oneDriveAvailable, invite, onDismissInvite, selectedId, showFiles, onShowFiles }: Props & { selectedId: string | null; showFiles: boolean; onShowFiles: () => void }) {
   const { busy, error, run } = useRun();
+  const signedInToDropbox = useSyncExternalStore(subscribeDropboxUser, dropboxUser);
+  const dropboxAvailable = dropboxConfigured();
+  /** Some cloud place for Projects is set up in this build. */
+  const cloudAvailable = oneDriveAvailable || dropboxAvailable;
   const online = useOnline();
   const open = openProjects();
   const known = knownProjects();
@@ -128,30 +186,49 @@ function ProjectList({ me, oneDriveAvailable, invite, onDismissInvite, selectedI
       if (sort === 'name') return dir * a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
       return dir * a.id.localeCompare(b.id);
     });
-  const blocked = busy || !online || !oneDriveAvailable;
-  const why = !oneDriveAvailable ? msg('OneDrive sharing is turned off.') : !online ? offlineReason(msg('Projects')) : undefined;
+  const blocked = busy || !online || !cloudAvailable;
+  const why = !cloudAvailable ? msg('OneDrive sharing is turned off.') : !online ? offlineReason(msg('Projects')) : undefined;
+  /** A cloud Project whose place is not set up in this build cannot be opened here. */
+  const unreachable = (id: string) => (projectPlace(id) === 'dropbox' ? !dropboxAvailable : projectPlace(id) !== 'folder' && !oneDriveAvailable);
+  const placeCount = (oneDriveAvailable ? 2 : 0) + (dropboxAvailable ? 1 : 0) + (localFoldersAvailable() ? 1 : 0);
 
-  /** `local`: a folder on this computer that a sync client shares, instead of OneDrive. */
-  const make = (local = false) =>
+  /** `place`: where the Project is kept; `local` is a folder on this computer that a sync client shares. */
+  const make = (place: Place = 'onedrive') =>
     run(async () => {
+      const local = place === 'local';
       const name = await askText(msg('New Project'), '', { label: msg('Project name'), confirm: msg('Next') });
       if (!name?.trim()) return;
+      // i18n-ignore: product names
+      const service = place === 'dropbox' ? 'Dropbox' : 'SharePoint';
       const kind = await askText(msg('New Project'), 'plain', {
         label: msg('Encrypt the Project end to end?'),
-        confirm: local ? msg('Choose folder…') : msg('Create'),
+        confirm: local ? msg('Choose folder…') : place === 'sharepoint' ? msg('Next') : msg('Create'),
         choices: [
-          { value: 'plain', label: local ? msg('Not encrypted: the PDFs also open in other apps') : msg('Not encrypted: the PDFs also open in OneDrive itself') },
-          { value: 'encrypted', label: local ? msg('Encrypted: the sync service stores only scrambled files. The key is in the Project link; PDFs open only in redcolumn, and a lost link cannot be recovered') : msg('Encrypted: OneDrive stores only scrambled files. The key is in the Project link; PDFs open only in redcolumn, and a lost link cannot be recovered') },
+          { value: 'plain', label: local ? msg('Not encrypted: the PDFs also open in other apps') : place === 'onedrive' ? msg('Not encrypted: the PDFs also open in OneDrive itself') : msg('Not encrypted: the PDFs also open in {service} itself', { service }) },
+          {
+            value: 'encrypted',
+            label: local
+              ? msg('Encrypted: the sync service stores only scrambled files. The key is in the Project link; PDFs open only in redcolumn, and a lost link cannot be recovered')
+              : place === 'onedrive'
+                ? msg('Encrypted: OneDrive stores only scrambled files. The key is in the Project link; PDFs open only in redcolumn, and a lost link cannot be recovered')
+                : msg('Encrypted: {service} stores only scrambled files. The key is in the Project link; PDFs open only in redcolumn, and a lost link cannot be recovered', { service }),
+          },
         ],
       });
       if (!kind) return;
-      if (local) await createLocalProject(name, me, kind === 'encrypted');
-      else await createProject(name, me, kind === 'encrypted');
+      const encrypt = kind === 'encrypted';
+      if (local) await createLocalProject(name, me, encrypt);
+      else if (place === 'sharepoint') {
+        const library = await chooseLibrary();
+        if (library) await createSharePointProject(name, me, library, encrypt);
+      } else if (place === 'dropbox') {
+        if (await ensureDropbox()) await createDropboxProject(name, me, encrypt);
+      } else await createProject(name, me, encrypt);
     });
   const join = () =>
     run(async () => {
-      const link = await askText(msg('Open a Project'), '', { label: msg('Paste the Project link or its OneDrive folder link'), confirm: msg('Open') });
-      if (link?.trim()) await openProject(link, me, true);
+      const link = await askText(msg('Open a Project'), '', { label: dropboxAvailable ? msg('Paste the Project link, or the OneDrive, SharePoint or Dropbox link to its folder') : msg('Paste the Project link or its OneDrive folder link'), confirm: msg('Open') });
+      if (link?.trim()) await openFromPanel(link, me);
     });
 
   return (
@@ -163,16 +240,22 @@ function ProjectList({ me, oneDriveAvailable, invite, onDismissInvite, selectedI
           <StudioMenu
             label={msg('New project')}
             items={[
+              // With more than one place, each "New project" says where the Project is kept.
               ...(oneDriveAvailable
                 ? [
-                    { label: msg('New project'), onClick: () => void make(), disabled: blocked },
-                    { label: msg('Open from link…'), onClick: () => void join(), disabled: blocked },
+                    { label: placeCount > 2 ? msg('New project in OneDrive') : msg('New project'), onClick: () => void make('onedrive'), disabled: blocked },
+                    { label: msg('New project in a SharePoint library…'), onClick: () => void make('sharepoint'), disabled: blocked },
                   ]
+                : []),
+              ...(dropboxAvailable ? [{ label: msg('New project in Dropbox'), onClick: () => void make('dropbox'), disabled: blocked }] : []),
+              ...(cloudAvailable ? [{ label: msg('Open from link…'), onClick: () => void join(), disabled: blocked }] : []),
+              ...(dropboxAvailable && signedInToDropbox
+                ? [{ label: msg('Sign out of Dropbox ({email})', { email: signedInToDropbox.email }), onClick: () => void run(() => signOutOfDropbox()), disabled: busy }]
                 : []),
               // A folder this computer syncs (OneDrive, Dropbox, a file server): no sign-in, works offline.
               ...(localFoldersAvailable()
                 ? [
-                    { label: msg('New project in a folder on this computer…'), onClick: () => void make(true), disabled: busy },
+                    { label: msg('New project in a folder on this computer…'), onClick: () => void make('local'), disabled: busy },
                     { label: msg('Open a project folder on this computer…'), onClick: () => void run(() => openLocalProject(me)), disabled: busy },
                   ]
                 : []),
@@ -195,10 +278,11 @@ function ProjectList({ me, oneDriveAvailable, invite, onDismissInvite, selectedI
         </p>
         <p>{msg('A project is a shared folder of PDFs for a team, such as all the drawings for one job. Everyone with access sees the same files and the same markups, and the project remembers every version of each file.')}</p>
         <h4>{msg('Where it lives')}</h4>
-        <p>{msg('Projects are stored in a OneDrive folder, or in a folder on your computer that a sync app (OneDrive, Dropbox or a company file server) shares. Either way, the files stay in storage you control.')}</p>
+        <p>{msg('Projects are stored in a OneDrive folder, a SharePoint library, Dropbox, or a folder on your computer that a sync app (OneDrive, Dropbox or a company file server) shares. Whichever you choose, the files stay in storage you control.')}</p>
         <h4>{msg('Accounts you need')}</h4>
         <ul>
-          <li>{msg('A Microsoft account (personal, work or school) for a OneDrive project. Opening a project link signs you in.')}</li>
+          <li>{msg('A Microsoft account (personal, work or school) for a OneDrive project, or a work or school account for a SharePoint one. Opening a project link signs you in.')}</li>
+          <li>{msg('A Dropbox account for a Dropbox project, in the browser version of redcolumn. The owner invites you by email; then the project link opens it.')}</li>
           <li>{msg('No account is needed for a project in a folder on your computer. The desktop app can open these. Your sync app does the sharing.')}</li>
           <li>{msg('The project owner decides who can edit and who can only view. OneDrive enforces this, so it cannot be bypassed from inside redcolumn.')}</li>
         </ul>
@@ -228,9 +312,9 @@ function ProjectList({ me, oneDriveAvailable, invite, onDismissInvite, selectedI
         {invite && (
           <div className="session-invite">
             <b>{msg('You\'re invited to a Project.')}</b>
-            <p>{msg('Opening it signs you in to Microsoft (a personal, work or school account).')}</p>
+            <p>{opensInDropbox(invite) ? msg('Opening it signs you in to Dropbox.') : msg('Opening it signs you in to Microsoft (a personal, work or school account).')}</p>
             <div className="row">
-              <button className="btn primary" disabled={blocked} onClick={() => void run(() => openProject(invite, me, true).then(onDismissInvite))}>
+              <button className="btn primary" disabled={blocked} onClick={() => void run(() => openFromPanel(invite, me).then(onDismissInvite))}>
                 {msg('Open Project')}
               </button>
               <button className="btn small flat" onClick={onDismissInvite}>
@@ -254,14 +338,14 @@ function ProjectList({ me, oneDriveAvailable, invite, onDismissInvite, selectedI
                   name={name}
                   id={r.id}
                   selected={r.id === selectedId}
-                  disabled={!!r.removed || (!r.open && (isLocalFolderId(r.id) ? busy : blocked))}
-                  title={r.open || isLocalFolderId(r.id) ? name : (why ?? name)}
+                  disabled={!!r.removed || (!r.open && (isLocalFolderId(r.id) ? busy : blocked || unreachable(r.id)))}
+                  title={r.open || isLocalFolderId(r.id) ? msg('{name} (in {place})', { name, place: placeName(r.id) }) : (why ?? msg('{name} (in {place})', { name, place: placeName(r.id) }))}
                   onClick={() => {
                     if (r.removed) return;
                     onShowFiles();
                     if (r.open) {
                       if (r.id !== selectedId) setProjectView(r.id);
-                    } else void run(() => openProject(r.id, me, true));
+                    } else void run(() => openFromPanel(r.id, me));
                   }}
                   trailing={
                     r.removed && !r.open ? (
@@ -384,6 +468,7 @@ function ProjectView({ project, me, localDocName, onOpenFile, onAddFiles, onAddC
           {msg('ID: {studioIdText}', { studioIdText: studioIdText(project.id) })}
         </span>
         <span className="meta">{msg('Owner: {owner}', { owner: snap.manifest.owner })}</span>
+        <span className="meta">{msg('Kept in: {place}', { place: placeName(project.id) })}</span>
         <span className="meta">{msg('Created: {date}', { date: new Date(snap.manifest.createdAt).toLocaleString() })}</span>
         <span className="meta">{msg('Upload status: {uploadStatus}', { uploadStatus })}</span>
         <span className="spacer" />
@@ -638,7 +723,8 @@ function ProjectView({ project, me, localDocName, onOpenFile, onAddFiles, onAddC
 function ManageProject({ project, online, bytes, me, onClose }: { project: Project; online: boolean; bytes: number; me: string; onClose: () => void }) {
   const { busy, error, run } = useRun();
   const snap = project.getSnapshot();
-  const url = urlFromShareId(project.id);
+  const place = projectPlace(project.id);
+  const url = place === 'dropbox' ? dropboxFolderUrl(project.id) : urlFromShareId(project.id);
   const owner = project.level === 'owner';
   const [tab, setTab] = useState<'general' | 'access' | 'permissions'>('general');
   const [name, setName] = useState(snap.manifest.name);
@@ -723,7 +809,7 @@ function ManageProject({ project, online, bytes, me, onClose }: { project: Proje
                 )}
                 {url && (
                   <a className="rc-set-link" href={url} target="_blank" rel="noreferrer">
-                    {msg('Open in OneDrive')}
+                    {place === 'dropbox' ? msg('Open in Dropbox') : place === 'sharepoint' ? msg('Open in SharePoint') : msg('Open in OneDrive')}
                   </a>
                 )}
               </div>
@@ -735,7 +821,7 @@ function ManageProject({ project, online, bytes, me, onClose }: { project: Proje
             <p className="hint">
               {project.level === 'owner' ? msg('You are the owner of this project.') : project.level === 'viewer' ? msg('You are a viewer of this project.') : msg('You are an editor of this project.')}{' '}
               {project.canWrite ? msg('You can add and change files.') : msg('You can open files, not change them.')}{' '}
-              {msg('OneDrive enforces this. Folder access follows the project folder.')}
+              {place === 'onedrive' ? msg('OneDrive enforces this. Folder access follows the project folder.') : msg('{place} enforces this. Folder access follows the project folder.', { place: placeName(project.id) })}
             </p>
           )}
           {error && (

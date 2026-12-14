@@ -20,6 +20,7 @@ export const PLAN = JSON.parse(readFileSync(join(FIXTURES, 'expected.json'), 'ut
   stitch: { page: { width: number; height: number }; sheets: { number: string; from: number; to: number; angle: number }[] };
   marks: { sheetNumbers: string[]; radius: number; callouts: { x: number; y: number; detail: string; sheet: string }[]; grid: { x: number; y: number; label: string }; title: { x: number; y: number; detail: string; text: string } };
   rotated: { pages: { rotate: number; text: string; x: number; y: number }[] };
+  rooms: { door: { x0: number; x1: number }; swing: number; letter: { x: number; y: number; w: number; h: number } };
   paper: { sheets: { number: string; title: string; scale: string; width: number; height: number; status: string; applied: string | null; checked: string; bar?: boolean; details?: { title: string; box: { x: number; y: number; w: number; h: number } }[] }[] };
 };
 
@@ -170,6 +171,11 @@ export function driver(page: Page) {
       await d.item(last).click();
     },
     modal: () => page.locator('.modal').last(),
+    /** Opens the one-row toolbar's More panel, where the controls that do not fit on the bar are; a no-op when everything fits. */
+    async moreTools() {
+      const more = page.getByRole('button', { name: 'More tools' });
+      if ((await more.count()) && (await more.getAttribute('aria-expanded')) !== 'true') await more.click();
+    },
     async closeModal() {
       for (let i = 0; i < 4 && (await page.locator('.modal-backdrop').count()); i++) {
         const btn = page.locator('.modal .actions button, .modal button').filter({ hasText: /^(Cancel|Close)$/ }).last();

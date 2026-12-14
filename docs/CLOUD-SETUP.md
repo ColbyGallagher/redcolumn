@@ -172,8 +172,9 @@ seats every few seconds, over Microsoft Graph, and merges them. Code: `apps/web/
    returns are pre-authorised and get no token.
 4. Put the **Application (client) ID** in `VITE_MICROSOFT_CLIENT_ID` (`apps/web/.env.local`
    locally, an Actions variable for GitHub Pages).
-5. OneDrive **sharing** (Projects and Live Sessions kept in OneDrive) is off by default. Set
-   `VITE_ENABLE_ONEDRIVE_SHARING=true` to turn it on. Folders on this computer (desktop app) work
+5. OneDrive **sharing** (Projects and Live Sessions kept in OneDrive) is on wherever the client ID
+   is set. Set `VITE_ENABLE_ONEDRIVE_SHARING=false` to turn it off. Relays
+   ([docs/self-host/relay.md](self-host/relay.md)) and folders on this computer (desktop app) work
    either way, and profile backup only needs the client ID.
 
 ## Markups to a spreadsheet
@@ -187,8 +188,9 @@ app instead.
 A Project is a shared folder of PDFs that everyone on it can open from the Projects panel, with
 check out and check in, a revision for every check-in, and a Project Record. It lives in the owner's
 OneDrive. There is no redcolumn server: each person's browser reads and writes the folder directly,
-and Microsoft holds the files. Projects use OneDrive only, and the same Microsoft app registration
-as Live Sessions (see the Entra setup above); nothing more needs setting up.
+and Microsoft holds the files. Projects in OneDrive use the same Microsoft app registration as
+Live Sessions (see the Entra setup above); nothing more needs setting up. Projects can also be kept
+in a [SharePoint library](#projects-in-a-sharepoint-library) or [Dropbox](#projects-in-dropbox).
 
 ### Projects panel
 
@@ -263,3 +265,70 @@ drive), with the OneDrive calls in `apps/web/src/studio/drive/onedrive.ts` and t
   disagree.
 - Microsoft's OneDrive and SharePoint sharing rules apply: a tenant that blocks external sharing
   cannot add people outside it.
+
+## Projects in a SharePoint library
+
+A Project can also live in a SharePoint document library, for a team that keeps its drawings
+there. It uses the same Microsoft sign-in and app registration as OneDrive (no Sites permission):
+the library folder is opened through its sharing link, which the access level for "files shared
+with you" (`Files.ReadWrite.All`) already reaches. It is offered wherever OneDrive Projects are
+(`VITE_MICROSOFT_CLIENT_ID` set and OneDrive sharing on).
+
+- **+ New › New project in a SharePoint library…** asks for the Project name, then for the library
+  folder: paste the folder's link from SharePoint (**Copy link**). The browser remembers the
+  folders chosen, so the next Project can go in the same one.
+- The Project folder is made inside that library folder and shared by a link for people in the
+  organization (an "anyone" link only if the tenant refuses that). Opening, inviting, check-out and
+  check-in work as for OneDrive.
+- A library is nobody's own drive, so the owner is whoever made the Project's `project.json`, as
+  SharePoint records it (its *created by*), compared with the signed-in email.
+- Code: `apps/web/src/studio/drive/sharepoint.ts` (a `SharePointDrive` on top of `OneDrive`).
+
+## Projects in Dropbox
+
+Projects can also be kept in Dropbox, in the browser version of redcolumn. The desktop app does not
+offer Dropbox: Dropbox returns its sign-in only to an https (or localhost) address, which the
+desktop app's pages do not have, and the desktop app's own security policy lets its pages reach
+Microsoft and no other cloud host.
+
+### Dropbox app setup (once, by whoever deploys the app)
+
+1. In the [Dropbox App Console](https://www.dropbox.com/developers/apps), **Create app**: *Scoped
+   access*, *Full Dropbox* (Projects shared with you are added to your Dropbox outside any app
+   folder, so an app folder cannot reach them). redcolumn itself only makes folders under
+   `/redcolumn` and only reads the Project folders it is given.
+2. **Permissions**: `account_info.read`, `files.metadata.read`, `files.metadata.write`,
+   `files.content.read`, `files.content.write`, `sharing.read`, `sharing.write`. Submit.
+3. **Settings › OAuth 2 › Redirect URIs**: this site's `dropbox-redirect.html`, such as
+   `https://example.github.io/redcolumn/dropbox-redirect.html`, and
+   `http://localhost:5173/dropbox-redirect.html` for `pnpm dev`. Leave *Allow public clients
+   (Implicit Grant & PKCE)* on.
+4. Put the **App key** in `VITE_DROPBOX_APP_KEY` (`apps/web/.env.local` locally, an Actions
+   variable for GitHub Pages). The app secret is not used and must not be put anywhere.
+
+The build then allows `https://api.dropboxapi.com` and `https://content.dropboxapi.com` in its
+Content-Security-Policy; without the key neither is allowed.
+
+### How it works
+
+- **Sign-in:** PKCE (OAuth 2 for public clients): the sign-in window goes to Dropbox, which sends it
+  back to `dropbox-redirect.html` with a one-time code; the page hands the code to the app's tab and
+  closes. The app trades it, with the verifier only it holds, for an access token (four hours) and
+  a refresh token. Both are kept in this tab (`sessionStorage`) unless the person chooses "this
+  browser" when signing in, are sent only to Dropbox's API and content hosts, and are revoked at
+  Dropbox on **Sign out of Dropbox**.
+- **A Project** is a folder `/redcolumn/<name> (redcolumn project)` made into a Dropbox shared
+  folder. Its ID is `dbx:` and the shared folder's ID, so the invite link is `?project=dbx:<id>`.
+  People are let in by the owner's email invitation (Dropbox's own); opening the link then adds
+  the folder to their Dropbox if it is not there yet. A link Dropbox makes for the folder is for
+  its members only, to open it in Dropbox.
+- **Files** are stored as for OneDrive (see *How it is stored* above). Dropbox has no custom file
+  properties, so JSON files carry theirs inside, and PDFs are recognised by name. A file's version
+  is its Dropbox `rev`; replacing a file names the rev it replaces, so a change made meanwhile
+  elsewhere is an error to retry, never a silent overwrite. Check-out claims are ordered by
+  Dropbox's upload time. Files over 150 MB go up through an upload session.
+- **Access:** owners see the folder's members, invitees and links under People, change them
+  between Can edit and Can view, and remove them. A viewer's write is refused by Dropbox, and the
+  app then offers no editing.
+- Code: `apps/web/src/studio/drive/dropbox.ts`, tested against a stand-in Dropbox server in
+  `dropbox.test.ts`.

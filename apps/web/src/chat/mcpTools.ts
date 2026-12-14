@@ -17,6 +17,12 @@ interface ToolAnnotations {
   readOnlyHint?: boolean;
 }
 
+/** The chat's tool host, which also knows each tool's title for describing a call to a person. */
+export interface McpToolHost extends ToolHost {
+  /** The tool's title from the MCP tool list, once tools() has loaded it. */
+  title(name: string): string | undefined;
+}
+
 /**
  * Methods whose dispatcher already asks before it changes anything, with its own wording
  * ("Delete 3 markups on Plan.pdf?"). Asking again first would be two prompts for one action.
@@ -42,7 +48,7 @@ export function contentText(result: unknown, imageNote: string): ToolOutcome {
 export interface McpToolHostOptions {
   run: AssistantRun;
   /** Asks the person to Allow a change; false when they deny or close the prompt. */
-  approve: (method: string, args: Record<string, unknown>) => Promise<boolean>;
+  approve: (method: string, args: Record<string, unknown>, title: string | undefined) => Promise<boolean>;
   /** Loads the MCP message handler. Tests pass it directly; the app imports it on first use. */
   handler?: () => Promise<McpHandler>;
 }
@@ -58,13 +64,14 @@ async function loadHandler(): Promise<McpHandler> {
   return module.handleMcpMessage as McpHandler;
 }
 
-export function mcpToolHost(options: McpToolHostOptions): ToolHost {
+export function mcpToolHost(options: McpToolHostOptions): McpToolHost {
   let handler: Promise<McpHandler> | null = null;
   let annotations: Map<string, ToolAnnotations> | null = null;
+  let titles = new Map<string, string>();
   let id = 0;
   const handle = () => (handler ??= (options.handler ?? loadHandler)());
   const gated = async (method: string, args: Record<string, unknown>) => {
-    if (needsApproval(method, args, annotations ?? new Map()) && !(await options.approve(method, args))) throw new Error(DENIED);
+    if (needsApproval(method, args, annotations ?? new Map()) && !(await options.approve(method, args, titles.get(method)))) throw new Error(DENIED);
     return options.run(method, args);
   };
   const rpc = async (method: string, params: unknown) => {
@@ -78,8 +85,9 @@ export function mcpToolHost(options: McpToolHostOptions): ToolHost {
       if (!annotations) {
         // Every tool's hints, so one found with tool_search and run through tool_call is gated too.
         const all = contentText(await rpc('tools/call', { name: 'tool_search', arguments: {} }), '');
-        const list = (JSON.parse(all.text) as { tools?: { name: string; annotations?: ToolAnnotations }[] }).tools ?? [];
+        const list = (JSON.parse(all.text) as { tools?: { name: string; title?: string; annotations?: ToolAnnotations }[] }).tools ?? [];
         annotations = new Map(list.map((t) => [t.name, t.annotations ?? {}]));
+        titles = new Map(list.filter((t) => typeof t.title === 'string').map((t) => [t.name, t.title!]));
       }
       const listed = (await rpc('tools/list', {})) as { tools?: ToolSpec[] };
       return (listed.tools ?? []).map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
@@ -87,5 +95,6 @@ export function mcpToolHost(options: McpToolHostOptions): ToolHost {
     async run(name, args) {
       return contentText(await rpc('tools/call', { name, arguments: args }), IMAGE_NOTE);
     },
+    title: (name) => titles.get(name),
   };
 }

@@ -60,7 +60,7 @@ test.describe('ribbon', () => {
     const jobs = (await app.page.evaluate(() => [...window.__nb.commands().keys()])).filter((id) => id.startsWith('batch.'));
     expect(jobs.length).toBeGreaterThan(10);
     const bulkGroupFor = (id: string) =>
-      id === 'batch.summary' || id === 'batch.print' || id === 'batch.download' ? 'Output' : id === 'batch.sign' ? 'Sign' : id === 'batch.sequences' || id === 'batch.script' ? 'Automate' : id.startsWith('batch.crop') || id.startsWith('batch.page') || id === 'batch.split' ? 'Pages' : null;
+      id === 'batch.summary' || id === 'batch.print' ? 'Output' : id === 'batch.sign' ? 'Sign' : id === 'batch.sequences' || id === 'batch.script' || id === 'batch.download' ? 'Automate' : id.startsWith('batch.crop') || id.startsWith('batch.page') || id === 'batch.split' ? 'Pages' : null;
     for (const id of jobs) {
       const g = bulkGroupFor(id);
       if (g) await ensureGroupOpen(app, g);
@@ -78,7 +78,7 @@ test.describe('ribbon', () => {
     expect((await app.command('tool.rect')).checked).toBe(true);
 
     // Ctrl+F1 folds the ribbon to its tabs; a tab drops its commands down until one is used.
-    await app.page.keyboard.press('ControlOrMeta+F1');
+    await app.page.keyboard.press('Control+F1');
     expect((await app.command('window.ribbonTabs')).checked).toBe(true);
     expect((await app.command('window.collapseRibbon')).checked).toBe(true);
     await expect(ribbon(app).locator('.rb-body')).toHaveCount(0);

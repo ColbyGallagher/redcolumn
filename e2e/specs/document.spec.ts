@@ -78,7 +78,7 @@ test.describe('document pages', () => {
     const thumbs = app.page.locator('.thumbs .thumb');
     await expect.poll(() => thumbs.count()).toBe(3);
     await thumbs.nth(0).click();
-    // Cmd+click on a Mac, where Ctrl+click is a right-click.
+    // Cmd on a Mac: there Control-click is a right-click.
     await thumbs.nth(2).click({ modifiers: ['ControlOrMeta'] });
     await app.cmd('document.rotatePages');
     await expectPages(app, [[H, W], [W, H], [H, W]]);
@@ -324,7 +324,7 @@ test.describe('document pages', () => {
     await app.tool('text');
     await app.drag([300, 450], [600, 520]);
     await app.page.keyboard.type('FLATTENED WORDS');
-    await app.page.keyboard.press('ControlOrMeta+Enter');
+    await app.page.keyboard.press('Control+Enter');
     await expect.poll(async () => (await app.markups()).map((m) => m.text)).toEqual(['FLATTENED WORDS']);
     // A markup is not page text.
     expect(await app.search('FLATTENED')).toEqual([]);
@@ -341,6 +341,38 @@ test.describe('document pages', () => {
     await expect(app.notice()).toHaveText('Recovered 1 markup.', { timeout: 20_000 });
     await expect.poll(async () => (await app.markups()).map((m) => m.text)).toEqual(['FLATTENED WORDS']);
     await expect.poll(() => app.search('FLATTENED')).toEqual([]);
+  });
+
+  test("right-click › Flatten asks in the app's own dialog, never the browser's", async ({ app }) => {
+    const browserDialogs: string[] = [];
+    app.page.on('dialog', (d) => browserDialogs.push(d.message()));
+    await app.tool('rect');
+    await app.drag([300, 450], [400, 520]);
+    await app.tool('select');
+    const [m] = await app.markups();
+    await app.page.evaluate((id) => window.__nb.tools.select([id]), m!.id);
+    const flatten = async () => {
+      // Where the edge is now: selecting the markup can change the toolbar, and with it the fitted view.
+      const settled = async () => {
+        const before = await app.at([300, 480]);
+        await app.page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        const after = await app.at([300, 480]);
+        return before.x === after.x && before.y === after.y;
+      };
+      await expect.poll(settled).toBe(true);
+      const edge = await app.at([300, 480]);
+      await app.page.mouse.click(edge.x, edge.y, { button: 'right' });
+      await app.page.getByRole('menuitem', { name: 'Flatten', exact: true }).click();
+      const dialog = app.page.getByRole('dialog', { name: 'Flatten' });
+      await expect(dialog).toContainText('Flatten 1 markup into the page?');
+      return dialog;
+    };
+    // Cancel leaves the markup as it was.
+    await (await flatten()).getByRole('button', { name: 'Cancel' }).click();
+    expect((await app.markups()).map((x) => x.id)).toEqual([m!.id]);
+    await (await flatten()).getByRole('button', { name: 'Flatten' }).click();
+    await expect.poll(async () => (await app.markups()).length, { timeout: 20_000 }).toBe(0);
+    expect(browserDialogs).toEqual([]);
   });
 
   test('document.reduceSize repacks the file and keeps its pages', async ({ app }) => {
@@ -396,9 +428,9 @@ test.describe('document pages', () => {
     await expect.poll(async () => (await app.markups(1)).length).toBe(1);
     await app.cmd('document.thumbnails');
     await app.page.locator('.thumbs .thumb').first().click();
-    await app.page.keyboard.press('ControlOrMeta+c');
+    await app.page.keyboard.press('Control+c');
     await expect(app.page.getByText(/^Page copied/)).toBeVisible();
-    await app.page.keyboard.press('ControlOrMeta+v');
+    await app.page.keyboard.press('Control+v');
     // The copy goes in after the page, and its markup with it; the markup was not pasted as a markup.
     await expectPages(app, [[W, H], [W, H], [W, H], [W, H]]);
     expect(await app.search('LEVEL 1 PLAN')).toEqual([1, 2]);
@@ -422,7 +454,7 @@ test.describe('document pages', () => {
     await app.cmd('edit.copy');
     await app.cmd('document.thumbnails');
     await app.page.locator('.thumbs .thumb').nth(1).click();
-    await app.page.keyboard.press('ControlOrMeta+v');
+    await app.page.keyboard.press('Control+v');
     await expect.poll(async () => (await app.markups()).length).toBe(2);
     expect(await pageCount(app)).toBe(3);
   });
@@ -443,9 +475,9 @@ test.describe('document pages', () => {
 
     await app.cmd('document.thumbnails');
     await app.page.locator('.thumbs .thumb').first().click();
-    await app.page.keyboard.press('ControlOrMeta+c');
+    await app.page.keyboard.press('Control+c');
     await expect(app.page.getByText(/^Page copied/)).toBeVisible();
-    await app.page.keyboard.press('ControlOrMeta+v');
+    await app.page.keyboard.press('Control+v');
     await expectPages(app, [[W, H], [W, H], [W, H], [W, H]]);
     await expect.poll(async () => (await app.markups()).map((m) => m.page)).toEqual([1, 2]);
     // The copy's PDF annotations are hidden behind its markups, as the original page's are.
