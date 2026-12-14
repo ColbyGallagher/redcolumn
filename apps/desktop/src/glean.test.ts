@@ -121,6 +121,21 @@ test('OAuth sign-in registers the app, uses PKCE through the loopback port, and 
   }
 });
 
+test('OAuth asks for the scopes in the spelling the instance lists them', async () => {
+  // Glean's docs write scopes in capitals (CHAT, AGENTS); an instance that lists them so is asked so.
+  const glean = await startMockGlean({ tokens: [], scopesSupported: ['SEARCH', 'CHAT', 'AGENTS'] });
+  const { b, dir, opened } = await broker();
+  try {
+    await b.signIn(glean.origin);
+    // offline_access is not offered there, so it is not asked for.
+    assert.equal(new URL(opened[0]!).searchParams.get('scope'), 'CHAT AGENTS');
+    assert.equal(glean.registered[0]!.scope, 'CHAT AGENTS');
+  } finally {
+    await glean.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('an instance without client registration says to paste a token', async () => {
   const meta = { authorization_endpoint: 'https://x/oauth/authorize', token_endpoint: 'https://x/oauth/token' };
   const { b, dir } = await broker({ fetch: (async () => new Response(JSON.stringify(meta), { status: 200 })) as typeof fetch });

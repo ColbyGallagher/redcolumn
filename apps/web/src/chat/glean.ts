@@ -24,7 +24,7 @@ export interface GleanResult {
  */
 export type GleanTransport = (path: GleanPath, body: unknown, onChunk: (text: string) => void, signal?: AbortSignal) => Promise<GleanResult>;
 
-/** Agent types `agentConfig.agent` takes. FAST, ADVANCED and AUTO replace DEFAULT and GPT, which Glean is retiring. */
+/** Agent types `agentConfig.agent` takes. FAST, ADVANCED and AUTO replace DEFAULT, GPT and UNIVERSAL, which Glean is retiring. */
 export const GLEAN_AGENT_TYPES = ['AUTO', 'FAST', 'ADVANCED', 'DEFAULT', 'GPT', 'UNIVERSAL'] as const;
 export type GleanAgentType = (typeof GLEAN_AGENT_TYPES)[number];
 
@@ -144,10 +144,12 @@ export class GleanProvider implements ChatProvider {
     const agents = (await this.platformAgents(signal)) ?? (await this.legacyAgents(signal)) ?? [];
     const custom: ChatModel[] = [];
     const seen = new Set<string>();
-    for (const agent of agents as { agent_id?: unknown; name?: unknown; description?: unknown; is_draft?: unknown; trigger?: { type?: unknown } }[]) {
+    for (const agent of agents as { agent_id?: unknown; name?: unknown; description?: unknown; is_draft?: unknown; trigger?: { type?: unknown }; capabilities?: Record<string, unknown> }[]) {
       if (typeof agent?.agent_id !== 'string' || !agent.agent_id || typeof agent.name !== 'string' || seen.has(agent.agent_id)) continue;
-      // Chat runs only published agents whose trigger is a chat message (ChatRequest.agentId).
+      // Chat runs only published agents whose trigger is a chat message (ChatRequest.agentId). The
+      // older list has no trigger: there an agent that does not take messages is a form agent.
       if (agent.is_draft === true || (agent.trigger && agent.trigger.type !== 'CHAT_MESSAGE')) continue;
+      if (agent.capabilities?.['ap.io.messages'] === false) continue;
       seen.add(agent.agent_id);
       custom.push({ id: AGENT_PREFIX + agent.agent_id, label: agent.name, group: 'agents', ...(typeof agent.description === 'string' && agent.description ? { description: agent.description } : {}) });
     }
