@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { deflateSync } from 'node:zlib';
 import { FACETESS, faceTriangles, faceVertexCount, MAX_PLACEMENTS, parsePrc, PRC, readPrcStructures } from './prc.ts';
 import { PrcBitReader, PrcBitWriter } from './prcBits.ts';
+import { huffmanDecode, readValueArray } from './prcArrays.ts';
 import { CUBE_COORDINATES, CUBE_FACES, writePrc, type WriteOptions } from '../test/prcWriter.ts';
 
 const cube = (extra: Partial<WriteOptions> = {}): WriteOptions => ({
@@ -118,4 +119,27 @@ test('an occurrence tree that names the same sons over and over is cut off at th
   assert.ok(scene.parts.length <= MAX_PLACEMENTS, `${scene.parts.length} parts`);
   assert.ok(scene.parts.length > 0);
   assert.ok(scene.problems.some((p) => /too many placed occurrences/.test(p)));
+});
+
+/** Bits from the low bit of each byte up, as the PRC Huffman payload packs them. */
+function lowFirstBytes(fields: [value: number, bits: number][]): Uint8Array {
+  const bits: number[] = [];
+  for (const [value, n] of fields) for (let i = 0; i < n; i++) bits.push(Math.floor(value / 2 ** i) % 2);
+  const out = new Uint8Array(Math.ceil(bits.length / 8));
+  bits.forEach((b, i) => (out[i >> 3]! |= b << (i & 7)));
+  return out;
+}
+
+test('a Huffman array of one zero-bit code that claims tens of millions of values is refused', () => {
+  // One leaf (value 3, code length 0), then a count of twenty million.
+  const bytes = lowFirstBytes([[1, 3], [1, 8], [3, 2], [0, 1], [20_000_000, 32]]);
+  assert.throws(() => huffmanDecode(bytes, 2, false), /more values than bits/);
+  // A handful is read as it is.
+  assert.deepEqual(huffmanDecode(lowFirstBytes([[1, 3], [1, 8], [3, 2], [0, 1], [4, 32]]), 2, false), [3, 3, 3, 3]);
+});
+
+test('a Huffman array that claims more words than the data holds is refused before they are read', () => {
+  // Compressed, then thirty million words: nearly a gigabit, of which the data has none.
+  const r = new PrcBitReader(new PrcBitWriter().bit(1).uint(30_000_000).finish());
+  assert.throws(() => readValueArray(r, 8), /runs past the end/);
 });
