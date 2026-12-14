@@ -4,7 +4,7 @@ import { keyed } from '../i18n/keyed';
 import { useMemo, useRef, useState } from 'react';
 import { COLUMN_TYPES, importColumnsXml, MARKUP_LABELS, columnsToXml, withPunchColumns, type ColumnSet, type ColumnType, type CustomColumn, type Markup, type MarkupStatusDef } from '@nb/markup';
 import { FUNCTION_NAMES, parseFormula } from '../columns/formula';
-import { BUILT_IN_COLUMNS, cellsFor, customKey, listColumns, newColumnName, resolveLayout, type CellContext } from '../columns/listColumns';
+import { BUILT_IN_COLUMNS, cellsFor, FORMULA_ALIASES, customKey, listColumns, newColumnName, resolveLayout, type CellContext } from '../columns/listColumns';
 import type { MarkupListSettings } from '../workspace/profiles';
 
 interface Props {
@@ -54,7 +54,7 @@ function formulaError(c: CustomColumn, all: readonly CustomColumn[]): string | n
   } catch (err) {
     return err instanceof Error ? err.message : String(err);
   }
-  const names = new Set([...BUILT_IN_COLUMNS.map((b) => b.label.toLowerCase()), 'comment', 'color', ...all.map((x) => x.name.trim().toLowerCase())]);
+  const names = new Set([...BUILT_IN_COLUMNS.map((b) => b.label.toLowerCase()), 'comment', 'color', ...Object.keys(FORMULA_ALIASES), ...all.map((x) => x.name.trim().toLowerCase())]);
   const missing = [...c.formula.matchAll(/\[([^\]]*)\]/g)].map((m) => m[1]!.trim()).find((n) => !names.has(n.toLowerCase()));
   return missing !== undefined ? msg('No column named [{missing}]', { missing }) : null;
 }
