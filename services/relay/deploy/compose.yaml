@@ -13,6 +13,10 @@ services:
       RELAY_MAX_FILE_MB: ${RELAY_MAX_FILE_MB:-200}
       RELAY_MAX_TOTAL_GB: ${RELAY_MAX_TOTAL_GB:-20}
       RELAY_ALLOWED_ORIGINS: ${RELAY_ALLOWED_ORIGINS:-*}
+      RELAY_SESSION_BURST: ${RELAY_SESSION_BURST:-20}
+      RELAY_SESSIONS_PER_HOUR: ${RELAY_SESSIONS_PER_HOUR:-60}
+      # Only Caddy reaches the relay, so it counts addresses from the X-Forwarded-For Caddy sets.
+      RELAY_TRUST_PROXY: "1"
     volumes:
       - relay-data:/data
     expose:

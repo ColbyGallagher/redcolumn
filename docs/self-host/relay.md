@@ -66,6 +66,9 @@ Each option can also be set in the environment.
 | `--max-file-mb` | `RELAY_MAX_FILE_MB` | `200` | Largest single file (a PDF). |
 | `--max-total-gb` | `RELAY_MAX_TOTAL_GB` | `20` | All sessions together. |
 | `--upload-timeout-min` | `RELAY_UPLOAD_TIMEOUT_MIN` | `15` | How long one upload may take to arrive; raise it for large files on a slow link. |
+| `--session-burst` | `RELAY_SESSION_BURST` | `20` | Sessions one address may start at once; `0` turns the limit off. |
+| `--sessions-per-hour` | `RELAY_SESSIONS_PER_HOUR` | `60` | How fast that allowance comes back (one start every minute by default). |
+| `--trust-proxy` | `RELAY_TRUST_PROXY=1` | off | The relay is reachable only through a proxy (as in the compose file): count addresses from the last entry of `X-Forwarded-For`. Leave it off when clients reach the relay directly, or they could pick their own address. |
 
 ## Using a relay from another copy of the app
 
@@ -83,5 +86,10 @@ Each option can also be set in the environment.
 - Session and file IDs are 128-bit random values; a wrong one gets the same 404 as a deleted session.
 - The relay never serves stored files as web pages (`application/octet-stream`, `nosniff`).
 - Logs name what happened (a session made or removed, errors), never a link or file.
-- There is no rate limiting beyond the size limits; put it behind your firewall or a proxy that limits
-  requests if it is reachable from the internet.
+- Starting sessions is rate limited per address (a token bucket: `--session-burst` at once, then
+  `--sessions-per-hour`); past it the relay answers 429 with `Retry-After`. IPv6 addresses count by
+  their /64. Up to 10,000 addresses are remembered; past that the least recently seen is forgotten.
+  Without `--trust-proxy` the address is the connection's, so behind a proxy that is not trusted
+  every request counts against the proxy. Other requests (files, event streams) are limited only by
+  the size limits; put the relay behind your firewall or a proxy that limits requests if it is
+  reachable from the internet.

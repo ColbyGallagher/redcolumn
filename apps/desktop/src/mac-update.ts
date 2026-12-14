@@ -17,6 +17,41 @@ import { isNewer } from './version';
  */
 
 export const RELEASES = 'https://github.com/ColbyGallagher/redcolumn/releases';
+/**
+ * Where updates may come from: the release pages of this repository on github.com, and the hosts
+ * GitHub sends release downloads on to. A redirect anywhere else is refused, so a hijacked
+ * redirect cannot hand the app an update file and DMG from another server.
+ */
+const RELEASE_PATH = `${new URL(RELEASES).pathname}/`;
+export const RELEASE_ASSET_HOSTS: readonly string[] = ['release-assets.githubusercontent.com', 'objects.githubusercontent.com'];
+const MAX_REDIRECTS = 5;
+
+/** Whether an update may be fetched from `url`: https, no login or port, this repository's releases or GitHub's download hosts. */
+export function isReleaseUrl(url: URL): boolean {
+  if (url.protocol !== 'https:' || url.username || url.password || url.port) return false;
+  if (url.hostname === 'github.com') return url.pathname.startsWith(RELEASE_PATH);
+  return RELEASE_ASSET_HOSTS.includes(url.hostname);
+}
+
+/**
+ * Fetches a release file, following redirects only to release addresses (isReleaseUrl). Also gives
+ * the version of the release a redirect named (…/releases/download/v1.2.3/…), or null.
+ */
+export async function fetchRelease(fetchFn: typeof fetch, url: string, init: RequestInit = {}): Promise<{ res: Response; tag: string | null }> {
+  let at = new URL(url);
+  let tag: string | null = null;
+  for (let hop = 0; ; hop++) {
+    if (!isReleaseUrl(at)) throw new Error('The update was sent somewhere other than the GitHub release.');
+    if (at.hostname === 'github.com') tag = new RegExp(`^${RELEASE_PATH}download/v(\\d+\\.\\d+\\.\\d+)/`).exec(at.pathname)?.[1] ?? tag;
+    const res = await fetchFn(at.href, { ...init, redirect: 'manual' });
+    if (![301, 302, 303, 307, 308].includes(res.status)) return { res, tag };
+    const location = res.headers.get('location');
+    await res.body?.cancel().catch(() => undefined);
+    if (!location || hop >= MAX_REDIRECTS) throw new Error('The update could not be downloaded (too many redirects).');
+    at = new URL(location, at);
+  }
+}
+
 /** The bundle's name in the DMG (productName in electron-builder.yml). */
 export const BUNDLE_NAME = 'redcolumn.app';
 
@@ -296,10 +331,12 @@ export class MacUpdater extends EventEmitter {
   }
 
   private async readInfo(): Promise<UpdateInfo> {
-    const res = await (this.opts.fetch ?? fetch)(`${RELEASES}/latest/download/${macUpdateFile(this.opts.arch)}`, { signal: AbortSignal.timeout(15_000) });
+    const { res, tag } = await fetchRelease(this.opts.fetch ?? fetch, `${RELEASES}/latest/download/${macUpdateFile(this.opts.arch)}`, { signal: AbortSignal.timeout(15_000) });
     if (!res.ok) throw new Error(`The release has no update file (${res.status}).`);
     const info = parseUpdateInfo(await res.text());
     if (!info) throw new Error('The update file could not be read.');
+    // The update file must be the one of the release it came from, not an older or other one.
+    if (tag && tag !== info.version) throw new Error('The update file does not belong to its release.');
     return info;
   }
 
@@ -321,7 +358,7 @@ export class MacUpdater extends EventEmitter {
       if (!have) {
         await this.removeOldDownloads(file.url);
         const partial = `${dmg}.part`;
-        const res = await (this.opts.fetch ?? fetch)(downloadUrl(version, file.url), { signal: controller.signal });
+        const { res } = await fetchRelease(this.opts.fetch ?? fetch, downloadUrl(version, file.url), { signal: controller.signal });
         if (!res.ok || !res.body) throw new Error(`The download failed (${res.status}).`);
         const total = Number(res.headers.get('content-length')) || file.size || 0;
         let received = 0;
