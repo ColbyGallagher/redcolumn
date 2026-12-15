@@ -114,6 +114,7 @@ import {
   transformMarkup,
   itemsFrom,
   markerSize,
+  removeCountItems,
   splitCount,
   type Affine as MarkupAffine,
   type Rect,
@@ -1331,6 +1332,19 @@ export class MarkupTools implements ViewerOverlay {
   /** Split Count by Selected: the picked items become a new count; the rest stay. */
   splitCountBySelected(id: string): boolean {
     return this.splitCountItems(id, this.countItemsOf(id));
+  }
+
+  /** Delete Selected from Count: takes the items at `indices` out; the rest stay one markup, renumbered. */
+  deleteCountItems(id: string, indices: readonly number[]): boolean {
+    const store = this.store;
+    const m = store?.get(id);
+    if (!store || !m || !this.canSplitCount(id)) return false;
+    const points = removeCountItems(m, indices);
+    if (!points) return false;
+    store.checkpoint();
+    store.update(id, { points, modifiedAt: Date.now() });
+    this.setState({ countItems: null });
+    return true;
   }
 
   private splitCountItems(id: string, indices: readonly number[]): boolean {
