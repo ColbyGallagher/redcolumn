@@ -1,5 +1,7 @@
 import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, PDFRef, StandardFonts, type PDFFont, type PDFObject } from 'pdf-lib';
-import { arr, dict, nameOf, num, PdfName, refNum, str, type PdfDictValue, type PdfExtras, type PdfPageExtras, type UnreadRecord, type PdfValue } from './bluebeam';
+import type { ImportFacet } from './document';
+import type { ImportedExtras } from './store';
+import { importViewports, arr, dict, nameOf, num, PdfName, refNum, str, type PdfDictValue, type PdfExtras, type PdfPageExtras, type UnreadRecord, type PdfValue } from './bluebeam';
 import { toPdfValue } from './pdfValue';
 import { PATTERN_TILE, readPatternTile } from './bluebeamHatch';
 import { readAppearance, type Matrix } from './measureAppearance';
@@ -114,7 +116,8 @@ export async function readPdfExtras(bytes: ArrayBuffer | Uint8Array): Promise<Pd
       if (entry === undefined) return undefined;
       const text = str(value(entry, key, 0));
       if (text === null) throw new Error(`/${key} is not text`);
-      return read(text);
+      // An empty record is no record.
+      return text.trim() ? read(text) : undefined;
     } catch {
       unreadRecords.push(name);
       return undefined;
@@ -457,4 +460,26 @@ export async function encodePng(width: number, height: number, rgba: Uint8Array)
     at += p.length;
   }
   return out;
+}
+
+/**
+ * For a document imported before this app could read the file's own records (assemblies, catalogue,
+ * review list, page scales): reads them now and brings in what the document lacks, once. Saving such
+ * a document unread would delete the file's copies. A file that cannot be read at all is left as it is.
+ */
+export async function restoreFileRecords(bytes: ArrayBuffer | Uint8Array, store: Pick<ImportFacet, 'restoreRecords' | 'recordsChecked'>): Promise<void> {
+  if (!store.restoreRecords || store.recordsChecked?.()) return;
+  const raw = await readPdfExtras(bytes).catch(() => null);
+  if (!raw) return;
+  const extras: ImportedExtras = { scales: {}, viewports: [], pageCount: raw.pages.length, unreadRecords: raw.unreadRecords ?? [] };
+  raw.pages.forEach((page, i) => {
+    const found = importViewports(i, page);
+    if (found.scale) extras.scales![i] = found.scale;
+    extras.viewports!.push(...found.viewports);
+  });
+  if (raw.assemblies?.length) extras.assemblies = raw.assemblies;
+  if (raw.estimating) extras.estimating = raw.estimating;
+  if (raw.portals?.length) extras.portals = raw.portals;
+  if (raw.aiReview) extras.aiReview = raw.aiReview;
+  store.restoreRecords(extras);
 }

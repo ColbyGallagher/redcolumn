@@ -235,6 +235,10 @@ export interface ImportFacet {
   annotationsImported(): boolean;
   /** Records the file holds that could not be read when it was opened; saving leaves them as the file has them. */
   unreadRecords?(): UnreadRecord[];
+  /** True once the file's own records and page scales were read into the document (false for one imported before they could be read). */
+  recordsChecked?(): boolean;
+  /** Brings in the records and scales an earlier import missed. */
+  restoreRecords?(extras: ImportedExtras): void;
   /** Which version of the importer read this document's own markups. */
   importVersion(): number;
   /** Reads other tools' markups again with a newer importer; those edited since stay. */

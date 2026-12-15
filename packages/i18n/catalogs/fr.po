@@ -109,10 +109,6 @@ msgstr "Une nouvelle version de redcolumn est prête. Elle {when} quand vous aur
 msgid "A protected copy"
 msgstr "Une copie protégée"
 
-#: apps/web/src/App.tsx
-msgid "AI review proposals"
-msgstr ""
-
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
 msgid "Actual Size"
 msgstr "Taille réelle"
@@ -252,6 +248,10 @@ msgstr "Arc (3 points)"
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts
 msgid "Auto-size Text Box"
 msgstr "Ajuster automatiquement la zone de texte"
+
+#: apps/web/src/App.tsx
+msgid "Autosave is paused for {name}: it holds {what} that redcolumn could not read. Save asks before writing the file."
+msgstr ""
 
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx
 msgid "Bookmarks"
@@ -2443,17 +2443,9 @@ msgstr "Zoom arrière"
 msgid "and certified"
 msgstr "et certifié"
 
-#: apps/web/src/App.tsx apps/web/src/components/AssembliesDialog.tsx
-msgid "assemblies"
-msgstr "ouvrages"
-
 #: apps/web/src/App.tsx
 msgid "assembly and "
 msgstr "ouvrage et "
-
-#: apps/web/src/App.tsx
-msgid "catalogue items, product lists and takeoff templates"
-msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "copied {copied, plural, one {# markup} other {# markups}} to the new {count, plural, one {revision} other {revisions}}"
@@ -2494,10 +2486,6 @@ msgstr "mesure"
 #: apps/web/src/App.tsx
 msgid "on this computer"
 msgstr "sur cet ordinateur"
-
-#: apps/web/src/App.tsx
-msgid "portals"
-msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "redacted"
@@ -2641,6 +2629,10 @@ msgstr "{name} ne contient aucun marquage pour ce document{value}."
 
 #: apps/web/src/App.tsx
 msgid "{name} holds {what} that redcolumn could not read, so they are not loaded and any scale or measurement that depends on them may be wrong.\n\nSaving keeps them in the file exactly as they are, but changes you make to them in this session will not be saved. Save anyway?"
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "{name} holds {what} that redcolumn could not read. They are not loaded, so quantities that depend on them may be wrong. Saving keeps them in the file as they are."
 msgstr ""
 
 #: apps/web/src/App.tsx
@@ -4707,6 +4699,10 @@ msgstr "addition, soustraction, multiplication, division, puissance ; les paren
 #: apps/web/src/components/AssembliesDialog.tsx
 msgid "and {count, plural, one {# item} other {# items}}, {count2} product {count3, plural, one {list} other {lists}} and {count4, plural, one {# template} other {# templates}} (added to the document now)"
 msgstr "et {count, plural, one {# article} other {# articles}}, {count2} {count3, plural, one {liste de produits} other {listes de produits}} et {count4, plural, one {# modèle} other {# modèles}} (ajoutés maintenant au document)"
+
+#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/documents/unreadRecords.ts
+msgid "assemblies"
+msgstr "ouvrages"
 
 #: apps/web/src/components/AssembliesDialog.tsx
 msgid "assembly items"
@@ -22724,6 +22720,18 @@ msgstr ""
 
 #: apps/web/src/documents/tiffOpen.ts
 msgid "{name} uses an uncompressed mode of fax compression, which redcolumn cannot open."
+msgstr ""
+
+#: apps/web/src/documents/unreadRecords.ts
+msgid "AI review proposals"
+msgstr ""
+
+#: apps/web/src/documents/unreadRecords.ts
+msgid "catalogue items, product lists and takeoff templates"
+msgstr ""
+
+#: apps/web/src/documents/unreadRecords.ts
+msgid "portals"
 msgstr ""
 
 #: apps/web/src/documents/zip.ts

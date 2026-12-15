@@ -144,7 +144,7 @@ export { BOX_OPPOSITE, dimensionText, drawMarkup, drawSelection, type LegendSour
 export { importAnnotations, isCustomNoteIcon, type ImportableAnnotation, type ImportResult } from './import';
 export { markupDigest, unchangedSinceImport } from './digest';
 export { autoSizedPoints, canAutoSize, canRoundCorners, defaultCornerRadius, markupColours, recolouredStyle } from './edits';
-export { bluebeamColumnId, importColumns, importStatuses, statusIdOf, type PdfExtras, type UnreadRecord } from './bluebeam';
+export { bluebeamColumnId, importColumns, importStatuses, importViewports, statusIdOf, type PdfExtras, type UnreadRecord } from './bluebeam';
 export { pageAfter, planPageOps, rotatePagePoint, type PageOperation, type PagePlan } from './pages';
 export { parseBtx, parsePdfObject, pdfColor, toolStyle, toolType, type RevuToolSource, type ToolChestItem, type ToolSet } from './toolchest';
 export { BTX_TYPES, writeBhx, writeBlx, writeBpx, writeBtx } from './revuWrite';

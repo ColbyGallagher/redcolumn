@@ -81,7 +81,7 @@ export interface ImportedExtras {
   assemblies?: Assembly[];
   /** Catalog items, product lists and takeoff templates the file was saved with, merged likewise. */
   estimating?: Partial<Estimating>;
-  /** Records of this app's own the file holds but that could not be read; kept as the file has them (see `unreadRecords`). */
+  /** Records of this app's own the file holds but that could not be read; kept as the file has them (see `unreadRecords`). Set (even to none) when the file's records were read; it replaces the earlier answer. */
   unreadRecords?: UnreadRecord[];
   /** Statuses its review states use, added where the document lacks them. */
   statuses?: MarkupStatusDef[];
@@ -769,6 +769,43 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
     return Array.isArray(kept) ? kept.filter((k): k is UnreadRecord => k === 'assemblies' || k === 'estimating' || k === 'portals' || k === 'aiReview') : [];
   }
 
+  /** What the last reading of the file found unreadable: replaces the earlier answer; undefined (the file's records were not read) leaves it. */
+  private setUnreadRecords(found: readonly UnreadRecord[] | undefined) {
+    if (!found) return;
+    if (found.length) this.meta.set('unreadRecords', [...found]);
+    else this.meta.delete('unreadRecords');
+  }
+
+  /**
+   * True once the file's own records (assemblies, catalogue, review list, portals) and page scales
+   * were read into this document. A document imported by 0.2.0 on a file whose records it could not
+   * read never was: it holds none of them, and saving it would delete the file's own copies.
+   */
+  recordsChecked(): boolean {
+    return this.meta.get('recordsChecked') === true;
+  }
+
+  /**
+   * Brings in what a file holds that an earlier import missed (see `recordsChecked`): its assemblies,
+   * catalogue and review list are merged as on import, and a page scale or viewport is added only
+   * where the document has none. Not an undo step.
+   */
+  restoreRecords(extras: ImportedExtras) {
+    if (this.locked) return;
+    this.doc.transact(() => {
+      for (const [page, scale] of Object.entries(extras.scales ?? {})) if (!this.scales.has(page)) this.scales.set(page, scale);
+      for (const v of extras.viewports ?? []) if (!this.viewports.has(v.id)) this.viewports.set(v.id, v);
+      if (extras.assemblies?.length) this.meta.set('assemblies', mergeAssemblies(this.assemblies(), extras.assemblies));
+      if (extras.estimating) this.writeEstimating(mergeEstimating(this.estimating(), extras.estimating));
+      if (extras.pageCount !== undefined) this.pageCount = extras.pageCount;
+      if (extras.portals?.length && !this.meta.has('portals')) this.meta.set('portals', sanitizePortals(extras.portals, this.pageCount));
+      if (extras.aiReview && !this.aiReviewMap.size) this.applyAiReview({ ...sanitizeAiReview(extras.aiReview, this.pageCount) });
+      if (extras.aiReview?.reviewPass?.enabled && !this.meta.has('reviewPass')) this.meta.set('reviewPass', { enabled: true });
+      this.setUnreadRecords(extras.unreadRecords);
+      this.meta.set('recordsChecked', true);
+    }, DETECTION);
+  }
+
   /** Which version of the importer read this document's own markups (0 before versions were kept). */
   importVersion(): number {
     return (this.meta.get('importVersion') as number | undefined) ?? 0;
@@ -875,7 +912,8 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
         this.meta.set('geo', [...extras.geo.filter((r) => !edited.has(r.pageIndex)), ...this.geoSnapshot.filter((r) => edited.has(r.pageIndex))]);
         this.meta.set('geoChecked', true);
       }
-      if (extras.unreadRecords?.length) this.meta.set('unreadRecords', extras.unreadRecords);
+      this.setUnreadRecords(extras.unreadRecords);
+      this.meta.set('recordsChecked', true);
       this.meta.set('annotationsImported', true);
       this.meta.set('importVersion', IMPORT_VERSION);
     }, DETECTION);

@@ -328,7 +328,7 @@ export async function readPdfAnnotations(bytes: ArrayBuffer, store: MarkupDocume
     if (raw?.portals?.length) extras.portals = raw.portals;
     if (raw?.aiReview) extras.aiReview = raw.aiReview;
     // Records the file holds but this app could not read: saving leaves them in the file as they are.
-    if (raw?.unreadRecords?.length) extras.unreadRecords = raw.unreadRecords;
+    if (raw) extras.unreadRecords = raw.unreadRecords ?? [];
     extras.pageCount = doc.pages.length;
     // Custom status sets' states (with their colours), then any other states markups were set to.
     const sets = importStatuses(raw?.statusDefs ?? []);
@@ -349,6 +349,12 @@ export async function readGeoRegions(bytes: ArrayBuffer, store: MarkupDocument &
   const { readPdfExtras } = await import('@nb/markup/pdfExtras');
   const raw = await readPdfExtras(bytes).catch(() => null);
   store.setGeoRegions(raw ? raw.pages.flatMap((p, i) => importGeoRegions(i, p)) : []);
+}
+
+/** Brings in the file's own records and scales for a document imported before they could be read (see `restoreFileRecords` in @nb/markup/pdfExtras). */
+export async function restoreFileRecords(bytes: ArrayBuffer, store: MarkupDocument & ImportFacet): Promise<void> {
+  if (!store.restoreRecords || store.recordsChecked?.()) return;
+  await (await import('@nb/markup/pdfExtras')).restoreFileRecords(bytes, store);
 }
 
 /** True when this image markup's embedded photo was already decoded from the file. */

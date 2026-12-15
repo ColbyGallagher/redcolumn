@@ -279,7 +279,7 @@ import { LinksPanel } from './components/LinksPanel';
 import { StandardsWizard } from './components/standardsWizard/StandardsWizard';
 import type { WizardStepId } from './sheets/standardsWizard';
 import { inked, type TaughtMark } from './sheets/marks';
-import { forgetText, fromOtherTools, importPdfAnnotations, readGeoRegions, readPdfAnnotations, indexFromText, linkFromMarks, linkFromText, loadPageTexts, repairSquareImages, stitchFromText, type IndexProgress } from './sheets/indexer';
+import { forgetText, fromOtherTools, importPdfAnnotations, readGeoRegions, readPdfAnnotations, restoreFileRecords, indexFromText, linkFromMarks, linkFromText, loadPageTexts, repairSquareImages, stitchFromText, type IndexProgress } from './sheets/indexer';
 import { requireOnline } from './offline/network';
 import { updateGate } from './offline/updates';
 import { InstallDialog } from './components/InstallDialog';
@@ -294,6 +294,7 @@ import { createLeaveGuard, settleBeforeLeaving as settleLeaving } from './leaveA
 import { fileLocationToken, movedFiles, tokenOf } from './desktop/tokens';
 import { SessionFolderDrive } from './studio/drive/folder';
 import { confirmAssistant } from './desktop/assistantConfirm';
+import { unreadRecordsEnglish, unreadRecordsText } from './documents/unreadRecords';
 import { installAssistant } from './desktop/installAssistant';
 import { AssistantConfirmDialog } from './components/AssistantConfirmDialog';
 import { UnsavedChangesDialog, askSaveChanges } from './components/UnsavedChangesDialog';
@@ -1084,6 +1085,8 @@ export function App() {
   const tabsARef = useRef<OpenTab[]>([]);
   /** Documents an autosave is writing right now, so one is never written twice at once. */
   const autosaving = useRef(new Set<string>());
+  /** Files whose unreadable records the person was told about this session (opening, or autosave pausing). */
+  const unreadNoticed = useRef(new Set<string>());
   const [tabsB, setTabsB] = useState<OpenTab[]>([]);
   const tabsBRef = useRef<OpenTab[]>([]);
   /** The server's overview and project views, which have tabs in the left pane (review/serverViews.ts). */
@@ -2251,6 +2254,14 @@ export function App() {
           if (!cur.store.linksDetected()) await linkFromText(fresh, cur.store, report, signal, standard ?? undefined);
         } else if (!cur.store.linksDetected()) {
           await linkFromText(fresh, cur.store, report, signal, standard ?? undefined);
+        }
+        // A document imported before the file's records could be read: bring them in, once.
+        if (cur.store.annotationsImported() && !cur.store.recordsChecked?.()) await restoreFileRecords(await fresh(), cur.store);
+        // A record the file holds that could not be read: say so now, not only when saving.
+        const unread = cur.store.unreadRecords?.() ?? [];
+        if (unread.length && !unreadNoticed.current.has(cur.file.id)) {
+          unreadNoticed.current.add(cur.file.id);
+          setNotice(msg('{name} holds {what} that redcolumn could not read. They are not loaded, so quantities that depend on them may be wrong. Saving keeps them in the file as they are.', { name: cur.file.name, what: unreadRecordsText(unread) }));
         }
         // Markups other tools made, read by an older importer: read again those not edited since.
         if (!cur.store.readOnly && cur.store.annotationsImported() && cur.store.importVersion() < IMPORT_VERSION) {
@@ -4886,14 +4897,23 @@ export function App() {
     };
     // Records in the file that could not be read are not in this session. Saving leaves them in the file as they are,
     // but changes made to them here would be lost, so a person says so first; autosave waits for them.
+    // A document imported before the file's records could be read holds none of them: read them in first, or saving would delete the file's own copies.
+    if (cur.store.annotationsImported() && !cur.store.recordsChecked?.()) await restoreFileRecords(await readFile(cur.file.hash), cur.store).catch(() => {});
     const unread = cur.store.unreadRecords?.() ?? [];
     if (unread.length) {
-      if (silent) return false;
+      if (silent) {
+        // Autosave never asks, so it waits; say so once rather than leave the document quietly unsaved.
+        if (!unreadNoticed.current.has(cur.file.id)) {
+          unreadNoticed.current.add(cur.file.id);
+          setNotice(msg('Autosave is paused for {name}: it holds {what} that redcolumn could not read. Save asks before writing the file.', { name: cur.file.name, what: unreadRecordsText(unread) }));
+        }
+        return false;
+      }
       // After an await, so the assistant's Allow (which answers the confirms of the command it runs) cannot answer this one.
       await Promise.resolve();
-      const what = unread.map((k) => (k === 'assemblies' ? msg('assemblies') : k === 'estimating' ? msg('catalogue items, product lists and takeoff templates') : k === 'portals' ? msg('portals') : msg('AI review proposals'))).join(', ');
+      const what = unreadRecordsText(unread);
       if (!confirm(msg('{name} holds {what} that redcolumn could not read, so they are not loaded and any scale or measurement that depends on them may be wrong.\n\nSaving keeps them in the file exactly as they are, but changes you make to them in this session will not be saved. Save anyway?', { name: cur.file.name, what }))) {
-        outcome(false, `The file holds ${what} that could not be read, and saving was declined.`);
+        outcome(false, `The file holds ${unreadRecordsEnglish(unread)} that could not be read, and saving was declined.`);
         return false;
       }
     }
@@ -4918,7 +4938,9 @@ export function App() {
       }
       const picked = await saveAsWithPicker(cur.file.name.endsWith('.pdf') ? cur.file.name : `${cur.file.name}.pdf`, 'application/pdf', blob);
       if (picked === 'unsupported') {
-        anchorDownload(cur.file.name.replace(/\.pdf$/i, '') + ' (markups).pdf', blob);
+        const downloaded = cur.file.name.replace(/\.pdf$/i, '') + ' (markups).pdf';
+        anchorDownload(downloaded, blob);
+        outcome(true, 'Downloaded: this browser cannot save over the original.', downloaded);
         return true;
       }
       if (!picked) {

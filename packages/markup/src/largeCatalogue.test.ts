@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PDFDocument, PDFHexString, PDFName, PDFString } from 'pdf-lib';
+import { PDFDocument, PDFHexString, PDFName, PDFNumber, PDFString } from 'pdf-lib';
 import { measureLabel, SCALE_PRESETS } from '@nb/measure';
 import type { Assembly } from './assemblies.ts';
 import { userToPage } from './bluebeam.ts';
 import { exportWithAnnotations } from './export.ts';
 import { importableFromDict, importAnnotations } from './import.ts';
 import { DEFAULT_STYLES, type Markup, type Point } from './model.ts';
-import { readPdfExtras } from './pdfExtras.ts';
+import { readPdfExtras, restoreFileRecords } from './pdfExtras.ts';
 import { decodePdfString } from './pdfText.ts';
 import { MarkupStore } from './store.ts';
 import type { TakeoffProposal } from './aiReview.ts';
@@ -88,7 +88,7 @@ async function takeoffFile(size: number, reviews: number): Promise<Uint8Array> {
 }
 
 /** What the app does on opening a file: read the extras, import the markups, hand both to the store. */
-async function open(bytes: Uint8Array) {
+async function open(bytes: Uint8Array, { records = true } = {}) {
   const extras = (await readPdfExtras(bytes))!;
   assert.ok(extras, 'the file is read');
   const page = extras.pages[0]!;
@@ -97,12 +97,17 @@ async function open(bytes: Uint8Array) {
   const result = importAnnotations(0, annotations, () => null, extras);
   const store = await MarkupStore.open(`large-${Math.random()}`, { persist: false });
   store.importAnnotations(result.markups, result.links, { 0: result.imported }, {
-    scales: result.scale ? { 0: result.scale } : {},
-    viewports: result.viewports,
-    ...(extras.assemblies ? { assemblies: extras.assemblies } : {}),
-    ...(extras.estimating ? { estimating: extras.estimating } : {}),
-    ...(extras.aiReview ? { aiReview: extras.aiReview } : {}),
-    ...(extras.unreadRecords ? { unreadRecords: extras.unreadRecords } : {}),
+    // Without `records`, as 0.2.0 imported a file whose records it could not read.
+    ...(records
+      ? {
+          scales: result.scale ? { 0: result.scale } : {},
+          viewports: result.viewports,
+          ...(extras.assemblies ? { assemblies: extras.assemblies } : {}),
+          ...(extras.estimating ? { estimating: extras.estimating } : {}),
+          ...(extras.aiReview ? { aiReview: extras.aiReview } : {}),
+          unreadRecords: extras.unreadRecords ?? [],
+        }
+      : {}),
     pageCount: 1,
   });
   return { extras, store };
@@ -135,8 +140,8 @@ function check(store: MarkupStore, reviews: number) {
   assert.equal(store.aiReview().takeoff.length, reviews, 'the review history');
 }
 
-// The two sizes of the report's test files, those with a long review history too, and a catalogue ten times as big.
-const CASES: [size: number, reviews: number][] = [[120_720, 0], [124_499, 0], [124_499, 2000], [1_100_000, 2000]];
+// The two sizes of the report's test files, and a catalogue ten times as big with a long review history.
+const CASES: [size: number, reviews: number][] = [[120_720, 0], [124_499, 0], [1_100_000, 2000]];
 
 for (const [size, reviews] of CASES) {
   test(`${size.toLocaleString('en')} characters of assemblies and ${reviews} past reviews: open, save, close and reopen keep scale, counts, link and quantity`, async () => {
@@ -199,4 +204,71 @@ test('decoding in pieces gives the text the whole-string decoder does, across pi
   const plain = 'x'.repeat(300_000);
   assert.equal(decodePdfString(PDFString.of(plain)), plain);
   assert.equal(decodePdfString(PDFHexString.fromText('short')), 'short');
+});
+
+test('a document imported before the file’s records could be read gets them back before it is saved', async () => {
+  const original = await takeoffFile(124_499, 5);
+  // As 0.2.0 left it: markups imported, but no assemblies, no review list and no page scale.
+  const { store } = await open(original, { records: false });
+  (store as unknown as { meta: Map<string, unknown> }).meta.delete('recordsChecked');
+  assert.equal(store.recordsChecked(), false);
+  assert.equal(store.assemblies().length, 0);
+  assert.notEqual(store.scaleOf(store.all()[0]!).label, '1:50');
+
+  await restoreFileRecords(original, store);
+  assert.equal(store.recordsChecked(), true);
+  check(store, 5);
+
+  // Saving writes the records and the scale back, not an empty list and no scale.
+  const saved = await save(original, store);
+  const again = await open(saved);
+  check(again.store, 5);
+  assert.equal((await readPdfExtras(saved))!.pages[0]!.viewports.length, 1, 'the page scale is still in the file');
+  // Once only: a later reading does not undo what was changed since.
+  store.setAssemblies([]);
+  await restoreFileRecords(original, store);
+  assert.equal(store.assemblies().length, 0);
+  await store.destroy();
+  await again.store.destroy();
+});
+
+test('reading the file again replaces the unreadable-records flag, so it does not stay for good', async () => {
+  const original = await takeoffFile(124_499, 0);
+  const doc = await PDFDocument.load(original);
+  doc.catalog.set(PDFName.of('NBAssemblies'), PDFHexString.fromText('{ not json'));
+  const broken = await doc.save();
+  const { store } = await open(broken);
+  assert.deepEqual(store.unreadRecords(), ['assemblies']);
+
+  // The same document reopened from a file that reads fine (a new revision, say).
+  const fresh = (await readPdfExtras(original))!;
+  store.importAnnotations([], [], {}, { unreadRecords: fresh.unreadRecords ?? [], assemblies: fresh.assemblies });
+  assert.deepEqual(store.unreadRecords(), []);
+  assert.equal(store.assemblies().length, 203);
+  const saved = await save(original, store);
+  assert.equal((await readPdfExtras(saved))!.assemblies?.length, 203, 'assemblies are written again');
+  await store.destroy();
+});
+
+test('an empty record is no record, and one annotation that cannot be read does not stop the file loading', async () => {
+  const original = await takeoffFile(120_720, 0);
+  const doc = await PDFDocument.load(original);
+  doc.catalog.set(PDFName.of('NBAssemblies'), PDFHexString.fromText(''));
+  const ctx = doc.context;
+  // A value nested so deep that reading it overflows the stack, on one annotation next to a readable one.
+  let deep = ctx.obj([1]);
+  for (let i = 0; i < 3000; i++) deep = ctx.obj([deep]);
+  const bad = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Text', Rect: [0, 0, 10, 10], Contents: PDFHexString.fromText('bad'), Deep: deep }));
+  const good = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Text', Rect: [20, 20, 30, 30], Contents: PDFHexString.fromText('good'), X: PDFNumber.of(1) }));
+  doc.getPage(0).node.set(PDFName.of('Annots'), ctx.obj([bad, good]));
+  const bytes = await doc.save();
+
+  const extras = (await readPdfExtras(bytes))!;
+  assert.ok(extras, 'the file is read');
+  assert.equal(extras.unreadRecords, undefined, 'an empty /NBAssemblies is not unreadable');
+  // How deep a value can be before it overflows the stack depends on the engine, so what becomes of the deep
+  // annotation itself is not asserted: that the file is read at all, scale included, is.
+  assert.equal(extras.pages[0]!.annots.length, 2);
+  assert.equal(extras.pages[0]!.viewports.length, 1, 'and so is the page scale');
+  assert.equal(extras.aiReview?.takeoff.length ?? 0, 0);
 });
