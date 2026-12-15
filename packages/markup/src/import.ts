@@ -634,8 +634,10 @@ export function importAnnotations(
       }
       return [...votes].sort((a, b) => b[1] - a[1])[0]?.[0] as Scale['unit'] | undefined;
     };
-    const areaUnit = common('areaUnit');
-    const volumeUnit = common('volumeUnit');
+    // With no measurements at this scale, the page scale's own /Measure says (m² beside mm lengths
+    // stays m², not the lengths' mm²).
+    const areaUnit = common('areaUnit') ?? vp.scale.areaUnit;
+    const volumeUnit = common('volumeUnit') ?? vp.scale.volumeUnit ?? vp.scale.areaUnit;
     const s: Scale = { ...vp.scale };
     delete s.areaUnit;
     delete s.volumeUnit;

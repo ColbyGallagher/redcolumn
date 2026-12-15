@@ -388,3 +388,38 @@ test('a drawing standard is recorded per document, and choosing another clears w
   );
   await store.destroy();
 });
+
+test('page and viewport scales are shown in the preferred length unit, without changing what is stored', async () => {
+  const { setPreferredLengthUnit } = await import('@nb/measure');
+  const store = await storeWith(0);
+  // A 1:100 page measured in metres (as a file from another program might say), precision 2.
+  const metres = { metersPerPoint: (0.0254 / 72) * 100, unit: 'm' as const, feetInches: false, precision: 2, label: '1:100' };
+  const feet = { metersPerPoint: 3.048 / 100, unit: 'ft' as const, feetInches: true, precision: 16, label: 'Calibrated' };
+  store.setScale([0], metres);
+  store.setScale([1], feet);
+  store.setViewport({ id: 'v', pageIndex: 0, name: 'Detail', rect: { x: 0, y: 0, w: 50, h: 50 }, scale: metres });
+  try {
+    setPreferredLengthUnit('mm');
+    // Same size, lengths in mm, mm's own precision (whole millimetres).
+    assert.deepEqual(store.scaleFor(0), { ...metres, unit: 'mm', precision: 0 });
+    assert.equal(store.allScales()[0]!.unit, 'mm');
+    assert.equal(store.scaleAt(0, [10, 10]).unit, 'mm');
+    assert.equal(store.scaleOf({ pageIndex: 0, points: [[10, 10]] }).unit, 'mm');
+    assert.equal(store.allViewports()[0]!.scale.unit, 'mm');
+    // Stable while nothing changes, so React skips what reads it.
+    assert.equal(store.allScales(), store.allScales());
+    assert.equal(store.scaleFor(0), store.scaleFor(0));
+    // A page in the other unit system keeps its own.
+    assert.equal(store.scaleFor(1), store.allScales()[1]);
+    assert.equal(store.scaleFor(1).unit, 'ft');
+    // The preference changes: shown at once in the new unit.
+    setPreferredLengthUnit('cm');
+    assert.equal(store.scaleFor(0).unit, 'cm');
+    // With no preference, the stored scale as it is.
+    setPreferredLengthUnit(null);
+    assert.deepEqual(store.scaleFor(0), metres);
+  } finally {
+    setPreferredLengthUnit(null);
+    await store.destroy();
+  }
+});

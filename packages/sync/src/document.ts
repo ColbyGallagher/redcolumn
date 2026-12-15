@@ -2,7 +2,7 @@ import type { ColumnSet, EditorContext, EditRule, Markup, MarkupDocument, Point,
 import { DEFAULT_STATUSES } from '@nb/markup/columns';
 import { planAdd, planRemove, planUpdate, type AddPlan } from '@nb/markup/editing';
 import { scaleOfMarkup, viewportAt } from '@nb/markup/viewports';
-import { DEFAULT_SCALE, type Scale } from '@nb/measure';
+import { DEFAULT_SCALE, inPreferredLengthUnit, scalesInPreferredLengthUnit, withScalesInPreferredLengthUnit, type Scale } from '@nb/measure';
 import {
   applyBatch,
   applyOp,
@@ -1169,15 +1169,17 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
   // ---- DocumentSetup ----------------------------------------------------------------------
 
   scaleFor(pageIndex: number): Scale {
-    return this.scaleSnapshot[pageIndex] ?? DEFAULT_SCALE;
+    const own = this.scaleSnapshot[pageIndex];
+    // Lengths in the preferred unit (Preferences › Units); what is stored is unchanged.
+    return own ? inPreferredLengthUnit(own) : DEFAULT_SCALE;
   }
 
   scaleAt(pageIndex: number, p: Point): Scale {
-    return viewportAt(this.viewportSnapshot, pageIndex, p)?.scale ?? this.scaleFor(pageIndex);
+    return viewportAt(this.allViewports(), pageIndex, p)?.scale ?? this.scaleFor(pageIndex);
   }
 
   scaleOf(m: Pick<Markup, 'points' | 'pageIndex'>): Scale {
-    return scaleOfMarkup(m, this.scaleFor(m.pageIndex), this.viewportSnapshot);
+    return scaleOfMarkup(m, this.scaleFor(m.pageIndex), this.allViewports());
   }
 
   hasScale(pageIndex: number): boolean {
@@ -1191,7 +1193,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
   }
 
   allScales(): Readonly<Record<number, Scale>> {
-    return this.scaleSnapshot;
+    return scalesInPreferredLengthUnit(this.scaleSnapshot);
   }
 
   setScale(pageIndexes: Iterable<number>, scale: Scale): void {
@@ -1225,7 +1227,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
   }
 
   allViewports(): Viewport[] {
-    return this.viewportSnapshot;
+    return withScalesInPreferredLengthUnit(this.viewportSnapshot);
   }
 
   setViewport(v: Viewport): void {

@@ -1,6 +1,6 @@
 import * as Y from 'yjs';
 import { IndexeddbPersistence } from 'y-indexeddb';
-import { DEFAULT_SCALE, type GeoRegion, type Scale } from '@nb/measure';
+import { DEFAULT_SCALE, inPreferredLengthUnit, scalesInPreferredLengthUnit, withScalesInPreferredLengthUnit, type GeoRegion, type Scale } from '@nb/measure';
 import { SOURCE_RANK, type DetectedLink, type SheetInfo } from '@nb/sheets';
 import { DEFAULT_STATUSES, type ColumnSet, type CustomColumn, type MarkupStatusDef } from './columns';
 import { mergeAssemblies, sanitizeAssemblies, type Assembly } from './assemblies';
@@ -431,17 +431,19 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
 
   /** The page's scale, or the 1:1 default when none has been set. */
   scaleFor(pageIndex: number): Scale {
-    return this.scaleSnapshot[pageIndex] ?? DEFAULT_SCALE;
+    const own = this.scaleSnapshot[pageIndex];
+    // Lengths in the preferred unit (Preferences › Units); what is stored is unchanged.
+    return own ? inPreferredLengthUnit(own) : DEFAULT_SCALE;
   }
 
   /** The scale at a point: its viewport's, else the page's. */
   scaleAt(pageIndex: number, p: Point): Scale {
-    return viewportAt(this.viewportSnapshot, pageIndex, p)?.scale ?? this.scaleFor(pageIndex);
+    return viewportAt(this.allViewports(), pageIndex, p)?.scale ?? this.scaleFor(pageIndex);
   }
 
   /** The scale a markup is measured at: its viewport's, else its page's. */
   scaleOf(m: Pick<Markup, 'points' | 'pageIndex'>): Scale {
-    return scaleOfMarkup(m, this.scaleFor(m.pageIndex), this.viewportSnapshot);
+    return scaleOfMarkup(m, this.scaleFor(m.pageIndex), this.allViewports());
   }
 
   /** The file's map registrations (geospatial PDFs), stable until the next change. */
@@ -495,7 +497,7 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
 
   /** Every viewport (stable until the next change). */
   allViewports(): Viewport[] {
-    return this.viewportSnapshot;
+    return withScalesInPreferredLengthUnit(this.viewportSnapshot);
   }
 
   setViewport(v: Viewport) {
@@ -523,7 +525,7 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
 
   /** Stable object until the next change (safe for React's useSyncExternalStore). */
   allScales(): Readonly<Record<number, Scale>> {
-    return this.scaleSnapshot;
+    return scalesInPreferredLengthUnit(this.scaleSnapshot);
   }
 
   setScale(pageIndexes: Iterable<number>, scale: Scale) {
