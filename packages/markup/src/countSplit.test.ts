@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { itemsFrom, splitCount } from './countSplit.ts';
+import { itemsFrom, removeCountItems, splitCount } from './countSplit.ts';
 import { DEFAULT_STYLES, type Markup, type Point } from './model.ts';
 
 const pts = (n: number): Point[] => Array.from({ length: n }, (_, i) => [i * 10, i * 5]);
@@ -81,4 +81,24 @@ test('repeated indices count once', () => {
   const r = splitCount(count(4), [1, 1, 1], 'n', 1)!;
   assert.equal(r.moved.points.length, 1);
   assert.equal(r.keep.length, 3);
+});
+
+test('removing item 5 of 12 leaves 11 points, the others in order', () => {
+  const m = count(12);
+  const left = removeCountItems(m, [4])!;
+  assert.equal(left.length, 11);
+  assert.deepEqual(left[3], [30, 15]);
+  assert.deepEqual(left[4], [50, 25]);
+  assert.equal(m.points.length, 12);
+});
+
+test('removing several items (items 2 and 4 of 5) keeps the rest in order', () => {
+  assert.deepEqual(removeCountItems(count(5), [3, 1, 1]), [[0, 0], [20, 10], [40, 20]]);
+});
+
+test('removing is refused for every item, no real item, or a non-count', () => {
+  assert.equal(removeCountItems(count(1), [0]), null);
+  assert.equal(removeCountItems(count(3), [0, 1, 2]), null);
+  assert.equal(removeCountItems(count(3), [3, -1]), null);
+  assert.equal(removeCountItems({ ...count(3), type: 'rect' }, [0]), null);
 });
