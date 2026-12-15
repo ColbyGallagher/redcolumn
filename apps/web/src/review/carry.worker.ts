@@ -20,6 +20,8 @@ export type CarryWorkResult = { results: PlacementSuggestion[]; error?: undefine
 
 /** Aligning two large sheets takes seconds, so it runs off the main thread. One request per worker. */
 self.onmessage = (e: MessageEvent<CarryWorkRequest>) => {
+  // A dedicated worker hears only the page that started it, whose messages carry an empty origin.
+  if (e.origin && e.origin !== self.location.origin) return;
   const { old, cur, page, comments } = e.data;
   try {
     const results = alignComments(
