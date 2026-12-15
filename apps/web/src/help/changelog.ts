@@ -11,6 +11,18 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
+    version: '0.2.1',
+    date: '2026-12-15',
+    items: [
+      'Bluebeam imports match Bluebeam more closely: clouds, callouts, cubic curves, rich text, custom notes, measurements, hatch fills, images, dashes and line styles',
+      'Revu tool sets keep layers, styles and group parts, and import hatch patterns and snapshots',
+      'Cloud+ markups open in Revu 20; PDF layers are kept when pages are combined, inserted, extracted, split or replaced',
+      'Height field in Markup Format for polylengths; Set as Default saves subject, label, layer and assembly',
+      'Colour, bold and italic for bookmarks; a downloads page and a Help ribbon tab',
+      'Vector PDFs print directly on desktop instead of as low-resolution images',
+    ],
+  },
+  {
     version: '0.2.0',
     date: '2026-12-09',
     items: [
