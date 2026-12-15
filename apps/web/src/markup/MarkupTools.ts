@@ -38,7 +38,10 @@ import {
   nearestPointOnCloud,
   reattachCloudLeader,
   snapCalloutKnee,
+  bulgeToCubic,
   CLICK_SHAPES,
+  curveHandles,
+  type CubicCurve,
   DEFAULT_STYLES,
   drawMarkup,
   drawSelection,
@@ -57,6 +60,7 @@ import {
   isMeasureKind,
   isTextType,
   lineRects,
+  markupLabel,
   markupLines,
   TYPE_INFO,
   multiplyOffsets,
@@ -87,6 +91,7 @@ import {
   type Point,
   type SignatureInfo,
   type StampDef,
+  type TakeoffFacet,
   wordAt,
   type WordBox,
   type StoredLink,
@@ -95,6 +100,7 @@ import {
   dimensionLine,
   labelHandles,
   labelMoveKnob,
+  segmentCount,
   segmentLabels,
   markupSnapPoints,
   rotateHandle,
@@ -103,7 +109,12 @@ import {
   rotationCentre,
   calloutLeadersKept,
   turnedTo,
+  turnedPoints,
+  TURNED_BY_POINTS,
   transformMarkup,
+  itemsFrom,
+  markerSize,
+  splitCount,
   type Affine as MarkupAffine,
   type Rect,
   type Attachment,
@@ -147,6 +158,7 @@ import type { PagePoint, TileViewer, ViewerOverlay } from '../viewer/TileViewer'
 import { applyAffine, type Affine } from '../viewer/affine';
 import { drawGroupBox, groupAffine, groupFrame, groupHandleAt, onGroupOutline, type GroupFrame, type GroupHandle } from './groupBox';
 import { toolFieldsPatch, type ToolFields } from './selectionFormat';
+import { hasFacet } from '../review/facets';
 import { markupName, cadToolName, otherToolName } from '../i18n/names';
 import { cadClick, cadPickTarget, cadPreview, cadPrompt, isCadTool, type CadChanges, type CadContext, type CadPick, type CadTool } from './cadTools';
 
@@ -159,19 +171,19 @@ type CadSession = { tool: CadTool; pageIndex: number; picks: CadPick[]; hover: P
  * markups inside a free-form outline; `painter` (Format Painter) copies one markup's look onto
  * the markups clicked next.
  */
-export type Tool = 'select' | MarkupType | 'calibrate' | 'labelRegion' | 'lasso' | 'painter' | 'cloudPlus' | 'eraser' | 'offset' | 'cutout' | 'viewport' | 'dynamicFill' | 'pickLine' | 'visualSearch' | 'cropArea' | 'cropImage' | 'eraseContent' | 'selectText' | 'editText' | 'formField' | 'pan' | 'zoomBox' | 'dynamicZoom' | 'snapshot' | 'cutContent' | 'scaleLength' | 'matchLine' | 'stitchRegion' | 'stitchPolygon' | 'stitchMove' | 'portalPolygon' | CadTool;
+export type Tool = 'select' | MarkupType | 'calibrate' | 'labelRegion' | 'lasso' | 'painter' | 'cloudPlus' | 'eraser' | 'offset' | 'cutout' | 'viewport' | 'dynamicFill' | 'pickLine' | 'visualSearch' | 'cropArea' | 'cropImage' | 'eraseContent' | 'selectText' | 'editText' | 'formField' | 'pan' | 'zoomBox' | 'dynamicZoom' | 'snapshot' | 'cutContent' | 'scaleLength' | 'matchLine' | 'stitchRegion' | 'stitchPolygon' | 'stitchMove' | 'portalPolygon' | 'printWindow' | CadTool;
 
 /** Tools that draw a markup (not select, calibrate, a label region, lasso or format painter). */
 export const isMarkupTool = (t: Tool): t is MarkupType => !OTHER_TOOLS.has(t) && !isCadTool(t);
 
 /** Tools that do not draw a markup, apart from the CAD tools (their names: `otherToolName`). */
 export type OtherTool = Exclude<Tool, MarkupType | CadTool>;
-const OTHER_TOOLS: ReadonlySet<string> = new Set(Object.keys({ select: true, calibrate: true, labelRegion: true, lasso: true, painter: true, cloudPlus: true, eraser: true, offset: true, cutout: true, viewport: true, dynamicFill: true, pickLine: true, visualSearch: true, cropArea: true, cropImage: true, eraseContent: true, selectText: true, editText: true, formField: true, snapshot: true, cutContent: true, scaleLength: true, matchLine: true, stitchRegion: true, stitchPolygon: true, portalPolygon: true, stitchMove: true, pan: true, zoomBox: true, dynamicZoom: true } satisfies Record<OtherTool, true>));
+const OTHER_TOOLS: ReadonlySet<string> = new Set(Object.keys({ select: true, calibrate: true, labelRegion: true, lasso: true, painter: true, cloudPlus: true, eraser: true, offset: true, cutout: true, viewport: true, dynamicFill: true, pickLine: true, visualSearch: true, cropArea: true, cropImage: true, eraseContent: true, selectText: true, editText: true, formField: true, snapshot: true, cutContent: true, scaleLength: true, matchLine: true, stitchRegion: true, stitchPolygon: true, portalPolygon: true, stitchMove: true, pan: true, zoomBox: true, dynamicZoom: true, printWindow: true } satisfies Record<OtherTool, true>));
 
 /** Region tools that also take a polygon: press-and-drag is a box, clicking corners outlines a polygon. Only Snapshot's box snaps; the corners of an outline snap for all. */
 const POLYGON_REGION_TOOLS: ReadonlySet<Tool> = new Set<Tool>(['snapshot', 'eraseContent', 'cutContent']);
 /** Tools that pick out an area of the page (drawn as a plain box, snapped only for Snapshot). */
-const REGION_TOOLS: ReadonlySet<Tool> = new Set<Tool>(['labelRegion', 'viewport', 'visualSearch', 'cropArea', 'cropImage', 'eraseContent', 'formField', 'snapshot', 'cutContent', 'stitchRegion']);
+const REGION_TOOLS: ReadonlySet<Tool> = new Set<Tool>(['labelRegion', 'viewport', 'visualSearch', 'cropArea', 'cropImage', 'eraseContent', 'formField', 'snapshot', 'cutContent', 'stitchRegion', 'printWindow']);
 
 /** A portal (Experimental) as outlined on its linked pages. */
 export interface PortalGuide {
@@ -243,6 +255,9 @@ function snapKinds(): Set<SnapKind> {
 const CLOUD_ARC_PX = 8;
 /** On-screen size of count markers / dimension ticks, and of measurement labels, at creation. */
 const MARKER_PX = 5;
+/** A new measurement's marker (its arrows are twice this) and text, in page points whatever the zoom, so they all match. */
+const MEASURE_MARKER_PT = 5;
+const MEASURE_TEXT_PT = 11;
 const LABEL_PX = 11;
 /** Default size of a text box placed with a click instead of a drag. */
 const TEXT_BOX = { w: 160, h: 40 };
@@ -330,9 +345,11 @@ type Gesture =
   | { kind: 'calloutPlace'; markup: Markup; tip: Point; down: Point; placing?: boolean; cloud?: Markup }
   /** Adding a leader to an existing callout: the new arrow tip follows the pointer until clicked. */
   | { kind: 'calloutLeader'; id: string; tip: Point | null }
-  | { kind: 'handle'; id: string; index: number; point: Point; linkedIndices?: number[]; calloutSnap?: Point | null }
+  | { kind: 'handle'; id: string; index: number; point: Point; linkedIndices?: number[]; calloutSnap?: Point | null; pick?: 'set' | 'toggle' | 'range' }
   /** Alt-dragging a segment's midpoint knob of a measurement: the segment curves through the pointer. */
   | { kind: 'bend'; id: string; segment: number; bulge: number; hole?: number }
+  /** Dragging one cubic Bézier control handle (`end` 0 = outgoing from segment start, 1 = incoming to segment end). */
+  | { kind: 'curveHandle'; id: string; segment: number; end: 0 | 1; point: Point; hole?: number }
   /** Dragging a middle segment of an elbow connector across (to `to`, a y or an x), as Visio's segment handles do. */
   | { kind: 'segment'; id: string; route: ManualRoute; mid: number; runs: 'h' | 'v'; to: number; start: Point }
   /** Turning a selected markup by its rotate handle; `angle` in degrees. */
@@ -427,10 +444,20 @@ export interface ToolPreset {
   sequence?: { start: number; increment: number };
 }
 
+/** Per-tool metadata saved by "Set as Default" alongside the tool's style. */
+export interface ToolDefaults {
+  subject?: string;
+  label?: string;
+  layer?: string;
+  assemblyId?: string;
+  assemblyInputs?: Record<string, number>;
+}
+
 export interface ToolsState {
   tool: Tool;
   selected: ReadonlySet<string>;
   styles: Readonly<Record<MarkupType, MarkupStyle>>;
+  defaults: Readonly<Partial<Record<MarkupType, ToolDefaults>>>;
   snap: boolean;
   /** A click-by-click measurement is in progress. */
   measuring: boolean;
@@ -456,6 +483,8 @@ export interface ToolsState {
   sketch: SketchState | null;
   /** The cells selected in the one selected table, if any. */
   tableCells: TableSelection | null;
+  /** The items (0-based, in click order) picked in the one selected count, for Split Count by Selected. */
+  countItems: { id: string; indices: readonly number[] } | null;
   /** A CAD Modify tool (Trim, Fillet, Mirror...): the points picked so far, and why the last click did nothing. */
   cad: { picks: number; error: string | null } | null;
   /** The shape the Flowchart Shape tool draws (Diagram tab). */
@@ -601,6 +630,8 @@ export interface MarkupToolsOptions {
   onCutContent?: (pageIndex: number, rect: PageRect, points?: Point[]) => void;
   /** The user drew the area to copy as a picture (the `snapshot` tool). */
   onSnapshot?: (pageIndex: number, rect: PageRect) => void;
+  /** The user dragged out the area to print (File › Print, Select window). */
+  onPrintWindow?: (pageIndex: number, rect: PageRect) => void;
   /** The user outlined the area to copy as a picture, corner by corner (the `snapshot` tool, clicking point by point). */
   onSnapshotPolygon?: (pageIndex: number, points: Point[]) => void;
   /** The Stamp tool was chosen without a stamp: the one to use (e.g. the last used). */
@@ -668,7 +699,7 @@ export class MarkupTools implements ViewerOverlay {
   private viewListeners = new Set<() => void>();
   /** Markup layers drawn faintly (the Layers Dial in Fade mode). */
   private fadedLayers: ReadonlySet<string> = new Set();
-  private state: ToolsState = { tool: 'select', selected: new Set(), styles: loadToolStyles(), snap: settings.get().snapToGeometry, measuring: false, arc: 'off', showLinks: settings.get().showHyperlinks, preset: null, toolFields: {}, painterSource: null, fillAs: 'area', pickAs: 'line', pickMode: 'single', sketch: null, tableCells: null, cad: null, flowShape: 'process', connectorRoute: 'elbow', textSelection: null, activeLayer: null };
+  private state: ToolsState = { tool: 'select', selected: new Set(), styles: loadToolStyles(), defaults: loadToolDefaults(), snap: settings.get().snapToGeometry, measuring: false, arc: 'off', showLinks: settings.get().showHyperlinks, preset: null, toolFields: {}, painterSource: null, fillAs: 'area', pickAs: 'line', pickMode: 'single', sketch: null, tableCells: null, countItems: null, cad: null, flowShape: 'process', connectorRoute: 'elbow', textSelection: null, activeLayer: null };
   /** Pick Line hover candidate and active Tab-cycle index. */
   private vectorPick: { pageIndex: number; at: Point; result: VectorPickResult; index: number } | null = null;
   /** Last pointer position while Pick Line is waiting for a page's snap index to load. */
@@ -688,6 +719,8 @@ export class MarkupTools implements ViewerOverlay {
   /** The markups the pointer is over that the tool's next click would pick (highlighted so it is clear what a click takes). */
   private pickIds: string[] = [];
   private hoveredLink: string | null = null;
+  /** The markup Shift+Space picked: while it stays selected, the pointer takes it over those above it. */
+  private cycled: string | null = null;
   /** The markup whose comment pop-up shows (after the pointer rests on it for a moment). */
   private popup: { id: string; timer: ReturnType<typeof setTimeout> | null; shown: boolean } | null = null;
   private regions: readonly PageRect[] = [];
@@ -784,9 +817,13 @@ export class MarkupTools implements ViewerOverlay {
       this.pickIds = [];
     }
     this.state = { ...this.state, ...patch };
+    if (this.cycled && !this.state.selected.has(this.cycled)) this.cycled = null;
     // Cells stay selected only while their table is the one thing selected.
     const cells = this.state.tableCells;
     if (cells && (this.state.selected.size !== 1 || !this.state.selected.has(cells.id) || this.state.tool !== 'select')) this.state = { ...this.state, tableCells: null };
+    // Picked items stay only while their count is the one thing selected, in Select mode.
+    const items = this.state.countItems;
+    if (items && (this.state.selected.size !== 1 || !this.state.selected.has(items.id) || this.state.tool !== 'select')) this.state = { ...this.state, countItems: null };
     for (const l of this.listeners) l();
     this.viewer.invalidate();
   }
@@ -986,7 +1023,6 @@ export class MarkupTools implements ViewerOverlay {
     const preset = this.state.preset?.type === 'highlighter' ? this.state.preset : null;
     const look = preset?.style ?? this.state.styles.highlighter;
     markup.style = { ...markup.style, stroke: look.stroke, opacity: look.opacity };
-    if (preset?.subject) markup.subject = preset.subject;
     return markup;
   }
 
@@ -1249,6 +1285,96 @@ export class MarkupTools implements ViewerOverlay {
     const mates = store.all().filter((x) => x.groupId === m.groupId && x.pageIndex === m.pageIndex);
     if (mates.length < 2 || isCloudPlus(mates)) return null;
     return { ids: mates.map((x) => x.id), frame: groupFrame(mates.map((x) => this.previewOf(x)), this.groupAngle(m.groupId, mates)) };
+  }
+
+  /** The picked items of a count (0-based), still inside it. */
+  countItemsOf(id: string): number[] {
+    const picked = this.state.countItems;
+    const n = this.store?.get(id)?.points.length ?? 0;
+    return picked?.id === id ? picked.indices.filter((i) => i < n) : [];
+  }
+
+  /** The item of count `id` under `at` (0-based), or -1. */
+  countItemAt(id: string, at: Point): number {
+    const m = this.store?.get(id);
+    if (m?.type !== 'count') return -1;
+    const tol = this.hitPx / this.viewer.zoomFor(m.pageIndex);
+    return m.points.findIndex(([x, y]) => Math.abs(x - at[0]) <= tol && Math.abs(y - at[1]) <= tol);
+  }
+
+  /** Picks an item of a count: just it, toggled in or out of the picked ones, or everything from the last picked to it. */
+  pickCountItem(id: string, index: number, how: 'set' | 'toggle' | 'range' = 'set') {
+    const m = this.store?.get(id);
+    if (m?.type !== 'count' || index < 0 || index >= m.points.length) return;
+    const now = this.countItemsOf(id);
+    let next: number[];
+    if (how === 'toggle') next = now.includes(index) ? now.filter((i) => i !== index) : [...now, index];
+    else if (how === 'range' && now.length) {
+      const [a, b] = [Math.min(now.at(-1)!, index), Math.max(now.at(-1)!, index)];
+      next = [...new Set([...now, ...Array.from({ length: b - a + 1 }, (_, i) => a + i)])];
+    } else next = [index];
+    this.setState({ countItems: next.length ? { id, indices: next.sort((x, y) => x - y) } : null });
+  }
+
+  /** Whether the count may be split here: one the user can edit. */
+  canSplitCount(id: string): boolean {
+    const m = this.store?.get(id);
+    return m?.type === 'count' && !this.store!.readOnly && !this.frozen(m);
+  }
+
+  /** Split Count from Here: item `index` and the ones after it become a new count; the earlier ones stay. */
+  splitCountFrom(id: string, index: number): boolean {
+    const m = this.store?.get(id);
+    return !!m && this.splitCountItems(id, itemsFrom(m, index));
+  }
+
+  /** Split Count by Selected: the picked items become a new count; the rest stay. */
+  splitCountBySelected(id: string): boolean {
+    return this.splitCountItems(id, this.countItemsOf(id));
+  }
+
+  private splitCountItems(id: string, indices: readonly number[]): boolean {
+    const store = this.store;
+    const m = store?.get(id);
+    if (!store || !m || !this.canSplitCount(id)) return false;
+    const now = Date.now();
+    const split = splitCount(m, indices, crypto.randomUUID(), now);
+    if (!split) return false;
+    store.checkpoint();
+    store.batch(() => {
+      store.update(id, { points: split.keep, modifiedAt: now });
+      store.add({ ...split.moved, status: 'none', author: this.options.author() });
+    });
+    this.select([split.moved.id]);
+    return true;
+  }
+
+  /** The 1, 2, 3... beside each item of a selected count, and a ring on the picked ones. */
+  private drawCountNumbers(ctx: CanvasRenderingContext2D, m: Markup, zoom: number) {
+    const px = 1 / zoom;
+    const r = markerSize(m);
+    const picked = new Set(this.state.selected.has(m.id) ? this.countItemsOf(m.id) : []);
+    ctx.save();
+    ctx.font = `600 ${11 * px}px sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'bottom';
+    ctx.lineJoin = 'round';
+    m.points.forEach(([x, y], i) => {
+      if (picked.has(i)) {
+        ctx.beginPath();
+        ctx.arc(x, y, r + 3 * px, 0, Math.PI * 2);
+        ctx.strokeStyle = '#2563eb';
+        ctx.lineWidth = 2 * px;
+        ctx.stroke();
+      }
+      const label = String(i + 1);
+      ctx.lineWidth = 3 * px;
+      ctx.strokeStyle = '#ffffff';
+      ctx.strokeText(label, x + r, y - r);
+      ctx.fillStyle = picked.has(i) ? '#2563eb' : '#111827';
+      ctx.fillText(label, x + r, y - r);
+    });
+    ctx.restore();
   }
 
   /**
@@ -1576,6 +1702,30 @@ export class MarkupTools implements ViewerOverlay {
   selectOnly(ids: Iterable<string>) {
     this.stylePreview = null;
     this.setState({ selected: new Set(ids) });
+  }
+
+  /**
+   * Shift+Space: selects the next markup down among those stacked under the pointer, starting with
+   * the top one and wrapping round. A group counts as one markup.
+   */
+  selectNextUnderPointer(): boolean {
+    const at = this.lastPointer;
+    const { tool } = this.state;
+    if (!at || this.gesture || (tool !== 'select' && tool !== 'pan' && tool !== 'selectText')) return false;
+    this.page = at.pageIndex;
+    const seen = new Set<string>();
+    const stack = this.hitsAt(at.at).filter((m) => {
+      const key = m.groupId ?? m.id;
+      return !seen.has(key) && !!seen.add(key);
+    });
+    if (!stack.length) return false;
+    // Where the selection is in the stack now (-1: nothing here is selected, so start at the top).
+    const current = stack.findIndex((m) => this.state.selected.has(m.id));
+    const next = stack[(current + 1) % stack.length]!;
+    this.select([next.id]);
+    this.cycled = next.id;
+    this.viewer.refreshPointerCursor();
+    return true;
   }
 
   /** Whether these tools are editing this drawing (the one on screen in their pane). */
@@ -1963,6 +2113,42 @@ export class MarkupTools implements ViewerOverlay {
     saveToolStyles(this.state.styles);
   }
 
+  /**
+   * Saves a markup's style and metadata (subject, label, layer, and for measurements its assembly)
+   * as the default for new markups of its tool, without touching existing markups.
+   */
+  setDefaultFromMarkup(m: Pick<Markup, 'type' | 'style' | 'subject' | 'label' | 'text' | 'layer' | 'assemblyId' | 'assemblyInputs'>) {
+    this.setDefaultStyle(m.type, { ...m.style });
+    const key = defaultTypeFor(m.type);
+    const subject = (m.subject ?? '').trim() || undefined;
+    const label = markupLabel(m) || undefined;
+    const layer = m.layer || undefined;
+    const assemblyId = isMeasureKind(m.type) && m.type !== 'angle' && m.type !== 'manual' && m.assemblyId ? m.assemblyId : undefined;
+    const assemblyInputs = assemblyId && m.assemblyInputs && Object.keys(m.assemblyInputs).length ? { ...m.assemblyInputs } : undefined;
+    const meta: ToolDefaults = {
+      ...(subject ? { subject } : {}),
+      ...(label ? { label } : {}),
+      ...(layer ? { layer } : {}),
+      ...(assemblyId ? { assemblyId } : {}),
+      ...(assemblyInputs ? { assemblyInputs } : {}),
+    };
+    const next = { ...this.state.defaults };
+    if (Object.keys(meta).length) next[key] = meta;
+    else delete next[key];
+    this.setState({ defaults: next });
+    saveToolDefaults(next);
+  }
+
+  /** Clears any saved default metadata (subject, label, layer, assembly) for `type`. */
+  clearDefaultMetadata(type: MarkupType) {
+    const key = defaultTypeFor(type);
+    if (!(key in this.state.defaults)) return;
+    const next = { ...this.state.defaults };
+    delete next[key];
+    this.setState({ defaults: next });
+    saveToolDefaults(next);
+  }
+
   /** Applies a style change to specific markups (of any type). Rapid changes merge into one undo step. */
   applyStyle(ids: Iterable<string>, patch: Partial<MarkupStyle>) {
     this.stylePreview = null;
@@ -2003,12 +2189,9 @@ export class MarkupTools implements ViewerOverlay {
     return s ? tableCellStyle(s.markup, s.range.row, s.range.col) : null;
   }
 
-  /** Topmost markup at a point on a page (for right-click menus). */
+  /** The markup a click at a point on a page would take (for right-click menus). */
   markupAt(pt: PagePoint, pageIndex: number): Markup | undefined {
-    const tol = this.hitPx / this.viewer.zoomFor(pageIndex);
-    return this.pageMarkups(pageIndex)
-      .reverse()
-      .find((m) => hitTest(m, pt as Point, tol));
+    return this.hitAt(pt as Point, pageIndex);
   }
 
   /** Copies of the selected markups, for the clipboard. */
@@ -2418,9 +2601,14 @@ export class MarkupTools implements ViewerOverlay {
     if (done.type === 'space') this.options.onSpaceDrawn?.(done.id);
   }
 
-  /** Edits the Subject, Label or Layer the active tool gives its next markups (the command carries on). */
+  /** Edits the Subject, Label, Layer, slope or depth the active tool gives its next markups (the command carries on). */
   setToolFields(patch: ToolFields) {
     this.setState({ toolFields: { ...(this.state.toolFields ?? {}), ...patch } });
+    const g = this.gesture;
+    if (g?.kind === 'multi' && !g.calibrate && !g.resume) {
+      Object.assign(g.markup, toolFieldsPatch(g.markup, patch));
+      this.viewer.invalidate();
+    }
   }
 
   setFillAs(fillAs: FillType) {
@@ -2738,6 +2926,7 @@ export class MarkupTools implements ViewerOverlay {
         if (editable.has(m.id) && this.reroutable(m)) this.drawSegmentHandles(ctx, shown, zoom);
         if (this.state.tableCells?.id === m.id) this.drawTableCells(ctx, shown, this.state.tableCells, zoom);
       }
+      if (m.type === 'count' && this.state.tool === 'select' && (this.state.selected.has(m.id) || settings.get().showCountNumbers === 'always')) this.drawCountNumbers(ctx, shown, zoom);
     }
     const drag = this.gesture;
     if (drag?.kind === 'move' && drag.copy && (drag.dx || drag.dy)) {
@@ -3780,7 +3969,7 @@ export class MarkupTools implements ViewerOverlay {
       }
       const segment = movable && !e.altKey && !e.shiftKey ? segmentLabels(m).findIndex(({ at }) => Math.hypot(at[0] - p[0], at[1] - p[1]) <= tol) : -1;
       if (m && segment >= 0) {
-        const own = m.style.segmentLabelShifts?.length === m.points.length - 1 ? m.style.segmentLabelShifts[segment] : null;
+        const own = m.style.segmentLabelShifts?.length === segmentCount(m) ? m.style.segmentLabelShifts[segment] : null;
         const from: [number, number] = own ? [own[0], own[1]] : [0, 0];
         this.setGesture({ kind: 'labelShift', id: m.id, segment, start: p, from, shift: from });
         return true;
@@ -3788,6 +3977,11 @@ export class MarkupTools implements ViewerOverlay {
       const knob = m ? rotateHandle(m, zoom) : null;
       if (m && knob && Math.hypot(knob.at[0] - p[0], knob.at[1] - p[1]) <= tol * 1.5 && !this.store.readOnly) {
         this.setGesture({ kind: 'rotate', id: m.id, angle: m.rotation ?? 0 });
+        return true;
+      }
+      const ch = m && !this.frozen(m) ? curveHandles(m).find((c) => Math.hypot(c.at[0] - p[0], c.at[1] - p[1]) <= tol * 1.2) : undefined;
+      if (m && ch) {
+        this.setGesture({ kind: 'curveHandle', id: m.id, segment: ch.segment, end: ch.end, point: ch.at, ...(ch.hole !== undefined ? { hole: ch.hole } : {}) });
         return true;
       }
       const index = m && !this.frozen(m) ? handlePositions(m).findIndex(([x, y]) => Math.abs(x - p[0]) <= tol && Math.abs(y - p[1]) <= tol) : -1;
@@ -3820,7 +4014,9 @@ export class MarkupTools implements ViewerOverlay {
         }
         const linkedIndices =
           m.type === 'callout' && isCalloutKnee(index) && !e.altKey ? calloutStackedKnees(m.points, index, Math.max(0.5, 2 / zoom)) : undefined;
-        this.setGesture({ kind: 'handle', id: m.id, index, point: p, ...(linkedIndices && linkedIndices.length > 1 ? { linkedIndices } : {}) });
+        // A press on a counted item that does not move it picks the item (Ctrl toggles it, Shift extends to it).
+        const pick = m.type === 'count' ? (e.ctrlKey || e.metaKey ? 'toggle' : e.shiftKey ? 'range' : 'set') : undefined;
+        this.setGesture({ kind: 'handle', id: m.id, index, point: p, ...(pick ? { pick } : {}), ...(linkedIndices && linkedIndices.length > 1 ? { linkedIndices } : {}) });
         return true;
       }
       // Shift-click on a measurement's segment adds a vertex there (a curved segment splits into two arcs of the same curve).
@@ -3889,6 +4085,8 @@ export class MarkupTools implements ViewerOverlay {
       return true;
     }
 
+    // Shift-click adds or removes by stacking order, not what Shift+Space picked.
+    if (e.shiftKey) this.cycled = null;
     const hit = this.hitAt(p);
     if (!hit) {
       const widget = e.shiftKey ? undefined : this.formAt(p);
@@ -4090,6 +4288,8 @@ export class MarkupTools implements ViewerOverlay {
         const bulge = bulgeThrough(a, b, toPoint(pt));
         g.bulge = Math.abs(bulge) < 0.02 ? 0 : Math.max(-2.4, Math.min(2.4, bulge));
       }
+    } else if (g.kind === 'curveHandle') {
+      g.point = toPoint(pt);
     } else if (g.kind === 'move' || g.kind === 'calloutBox') {
       const p = toPoint(pt);
       g.dx = p[0] - g.start[0];
@@ -4401,7 +4601,10 @@ export class MarkupTools implements ViewerOverlay {
       }
     } else if (g.kind === 'handle') {
       const m = this.store.get(g.id);
-      if (m?.type === 'connector') {
+      const from = m?.points[g.index];
+      if (m && g.pick && from && Math.hypot(g.point[0] - from[0], g.point[1] - from[1]) * this.viewer.zoomFor(m.pageIndex) < 3) {
+        this.pickCountItem(m.id, g.index, g.pick);
+      } else if (m?.type === 'connector') {
         const next = this.connectorEndMoved(m, g.index, g.point);
         this.store.update(g.id, { points: next.points, connect: next.connect });
       } else if (m) {
@@ -4418,13 +4621,17 @@ export class MarkupTools implements ViewerOverlay {
     } else if (g.kind === 'bend') {
       const m = this.store.get(g.id);
       if (m) this.store.update(g.id, withRingBulge(m, g.segment, g.bulge, g.hole));
+    } else if (g.kind === 'curveHandle') {
+      const m = this.store.get(g.id);
+      if (m) this.store.update(g.id, withCurveHandle(m, g.segment, g.end, g.point, g.hole));
     } else if (g.kind === 'segment') {
       const m = this.store.get(g.id);
       if (m) this.setBends(m, moveSegment(g.route, g.mid, g.to, g.start));
     } else if (g.kind === 'rotate') {
       const m = this.store.get(g.id);
       if (m) {
-        const patch = turnedTo(m, g.angle);
+        // A three-point arc is left unturned, its points turned instead.
+        const patch = TURNED_BY_POINTS.has(m.type) ? turnedPoints(m, g.angle) : turnedTo(m, g.angle);
         const partner = m.type === 'cloud' || m.type === 'polygonCloud' ? this.cloudPlusPartner(m) : null;
         if (partner && !this.frozen(partner)) {
           const landing = CALLOUT_LANDING_PX / this.viewer.zoomFor(m.pageIndex);
@@ -4758,22 +4965,35 @@ export class MarkupTools implements ViewerOverlay {
 
   private newMarkup(type: MarkupType, pageIndex: number, points: Point[]): Markup {
     const zoom = this.viewer.zoomFor(this.page);
-    const preset = this.state.preset?.type === type ? this.state.preset : null;
-    const style = { ...(preset?.style ?? this.state.styles[type]) };
-    // Size decorations for the current zoom so they look consistent on screen when drawn.
+    const preset = this.state.preset?.type === type || (type === 'textHighlight' && this.state.preset?.type === 'highlighter') ? this.state.preset : null;
+    const style = type === 'textHighlight' ? { ...this.state.styles.textHighlight } : { ...(preset?.style ?? this.state.styles[type]) };
+    const toolDef = !preset ? this.state.defaults[defaultTypeFor(type)] : undefined;
+    // Size decorations for the current zoom so they look consistent on screen when drawn
+    // (measurements keep one size on the page instead).
     // Sizes the user set explicitly in the tool's defaults are kept as they are.
     if (preset?.stamp) style.stroke = stampColor(preset.stamp);
     if (type === 'cloud' || type === 'polygonCloud') style.arcRadius ??= CLOUD_ARC_PX / zoom;
     if (type === 'legend' || type === 'table') style.fontSize ??= Math.max(2, Math.round(LABEL_PX / zoom));
     if (type === 'space') style.fontSize ??= Math.max(2, Math.round((LABEL_PX * 1.4) / zoom));
     if (isMeasureKind(type)) {
-      style.arcRadius ??= MARKER_PX / zoom;
-      style.fontSize ??= Math.max(2, Math.round(LABEL_PX / zoom));
+      // Count markers have no arrows or label and stay sized for the screen.
+      style.arcRadius ??= type === 'count' ? MARKER_PX / zoom : MEASURE_MARKER_PT;
+      style.fontSize ??= MEASURE_TEXT_PT;
     }
     const now = Date.now();
     const fields = this.options.defaultFields?.();
     const drawnDefaults = isMeasureKind(type) && type !== 'manual' && !preset?.template ? this.options.measureDefaults?.() : undefined;
     const typed = type === 'manual' ? this.options.manualQuantity?.() : null;
+    const toolAsmId =
+      toolDef?.assemblyId &&
+      isMeasureKind(type) &&
+      type !== 'angle' &&
+      type !== 'manual' &&
+      this.store &&
+      hasFacet(this.store, 'takeoff') &&
+      (this.store as Partial<TakeoffFacet>).assemblies?.().some((a) => a.id === toolDef.assemblyId)
+        ? toolDef.assemblyId
+        : undefined;
     const markup: Markup = {
       id: crypto.randomUUID(),
       type,
@@ -4784,13 +5004,13 @@ export class MarkupTools implements ViewerOverlay {
       author: this.options.author(),
       createdAt: now,
       modifiedAt: now,
-      ...(preset?.subject ? { subject: preset.subject } : drawnDefaults?.subject ? { subject: drawnDefaults.subject } : preset?.stamp ? { subject: preset.stamp.name } : {}),
+      ...(preset?.subject ? { subject: preset.subject } : drawnDefaults?.subject ? { subject: drawnDefaults.subject } : preset?.stamp ? { subject: preset.stamp.name } : toolDef?.subject ? { subject: toolDef.subject } : {}),
       ...(drawnDefaults?.label ? { text: drawnDefaults.label } : {}),
       ...(typed ? { manual: typed.manual, subject: typed.subject || 'Manual', ...(typed.assemblyId ? { assemblyId: typed.assemblyId } : {}) } : {}),
+      ...(toolAsmId ? { assemblyId: toolAsmId, ...(toolDef?.assemblyInputs ? { assemblyInputs: { ...toolDef.assemblyInputs } } : {}) } : {}),
       ...(drawnDefaults?.assemblyId && type !== 'angle' ? { assemblyId: drawnDefaults.assemblyId, ...(drawnDefaults.assemblyInputs ? { assemblyInputs: { ...drawnDefaults.assemblyInputs } } : {}) } : {}),
-      // A takeoff template's assembly and depth win over the panel's defaults.
+      // A takeoff template's assembly wins over the panel's defaults (its depth goes through toolFieldsFor).
       ...(preset?.assemblyId && isMeasureKind(type) && type !== 'angle' ? { assemblyId: preset.assemblyId, ...(preset.assemblyInputs ? { assemblyInputs: { ...preset.assemblyInputs } } : {}) } : {}),
-      ...(preset?.depth && isMeasureKind(type) && type !== 'angle' ? { depth: preset.depth } : {}),
       ...(preset?.comment && !isTextType(type) && !isMeasureKind(type) ? { comment: preset.comment } : {}),
       ...(preset?.image ? { image: preset.image } : {}),
       ...(preset?.attachment ? { attachment: preset.attachment } : {}),
@@ -4800,14 +5020,23 @@ export class MarkupTools implements ViewerOverlay {
       ...(type === 'flowShape' ? { flowShape: this.state.flowShape } : {}),
       ...(type === 'connector' ? { connect: { route: this.state.connectorRoute } } : {}),
     };
+    if (drawnDefaults?.assemblyId && type !== 'angle' && !drawnDefaults.assemblyInputs && !preset?.assemblyId) delete markup.assemblyInputs;
     if (preset?.assemblyId && !preset.assemblyInputs) delete markup.assemblyInputs;
     return Object.assign(markup, this.toolFieldsFor(markup, preset));
   }
 
-  /** The Subject, Label, Layer and slope the active tool gives a markup it places: the active layer, the armed preset's, then the ribbon's edits. */
-  private toolFieldsFor(m: Pick<Markup, 'type'>, preset: Pick<ToolPreset, 'label' | 'layer' | 'slope'> | null | undefined): Partial<Markup> {
-    const layer = this.state.activeLayer ?? preset?.layer;
-    return toolFieldsPatch(m, { ...(preset?.label ? { label: preset.label } : {}), ...(layer ? { layer } : {}), ...(preset?.slope ? { slope: preset.slope } : {}), ...(this.state.toolFields ?? {}) });
+  /** The Subject, Label, Layer, slope and depth the active tool gives a markup it places: the active layer, the armed preset's (or saved tool defaults), then the ribbon's edits. */
+  private toolFieldsFor(m: Pick<Markup, 'type' | 'text' | 'label'>, preset: Pick<ToolPreset, 'label' | 'layer' | 'slope' | 'depth'> | null | undefined): Partial<Markup> {
+    const toolDef = !preset ? this.state.defaults[defaultTypeFor(m.type)] : undefined;
+    const layer = this.state.activeLayer ?? preset?.layer ?? toolDef?.layer;
+    const label = preset?.label ?? (!markupLabel(m) ? toolDef?.label : undefined);
+    return toolFieldsPatch(m, {
+      ...(label ? { label } : {}),
+      ...(layer ? { layer } : {}),
+      ...(preset?.slope ? { slope: preset.slope } : {}),
+      ...(preset?.depth ? { depth: preset.depth } : {}),
+      ...(this.state.toolFields ?? {}),
+    });
   }
 
   /**
@@ -5161,6 +5390,9 @@ export class MarkupTools implements ViewerOverlay {
         this.setState({ tool: 'select' });
       } else if (this.state.tool === 'snapshot') {
         this.options.onSnapshot?.(m.pageIndex, b);
+        this.setState({ tool: 'select' });
+      } else if (this.state.tool === 'printWindow') {
+        this.options.onPrintWindow?.(m.pageIndex, b);
         this.setState({ tool: 'select' });
       } else if (this.state.tool === 'stitchRegion') {
         // The tool stays on, for the next sheet.
@@ -5748,11 +5980,19 @@ export class MarkupTools implements ViewerOverlay {
     return stretched ? copies.map((c) => c.map(back)) : copies;
   }
 
-  private hitAt(p: Point): Markup | undefined {
-    const tol = this.hitPx / this.viewer.zoomFor(this.page);
-    return this.pageMarkups(this.page)
+  private hitAt(p: Point, pageIndex = this.page): Markup | undefined {
+    const hits = this.hitsAt(p, pageIndex);
+    const { tool } = this.state;
+    const selects = tool === 'select' || tool === 'pan' || tool === 'selectText';
+    return (selects ? hits.find((m) => m.id === this.cycled) : undefined) ?? hits[0];
+  }
+
+  /** Every markup under `p` on the current page, topmost first. */
+  private hitsAt(p: Point, pageIndex = this.page): Markup[] {
+    const tol = this.hitPx / this.viewer.zoomFor(pageIndex);
+    return this.pageMarkups(pageIndex)
       .reverse()
-      .find((m) => hitTest(m, p, tol));
+      .filter((m) => hitTest(m, p, tol));
   }
 
   /** The partner markup of a Cloud+ pair (a cloud's callout, or a callout's cloud), or null. */
@@ -5810,6 +6050,7 @@ export class MarkupTools implements ViewerOverlay {
         : { ...m, ...handlePatch(m, g.index, g.point, CALLOUT_LANDING_PX / this.viewer.zoomFor(m.pageIndex), g.linkedIndices) };
     }
     if (g?.kind === 'bend' && g.id === m.id) return { ...m, ...withRingBulge(m, g.segment, g.bulge, g.hole) };
+    if (g?.kind === 'curveHandle' && g.id === m.id) return { ...m, ...withCurveHandle(m, g.segment, g.end, g.point, g.hole) };
     if (g?.kind === 'segment' && g.id === m.id) return this.withBends(m, moveSegment(g.route, g.mid, g.to, g.start));
     if (g?.kind === 'rotate' && g.id === m.id) return { ...m, ...turnedTo(m, g.angle) };
     if (g?.kind === 'groupXform' && g.ids.includes(m.id)) return { ...m, ...transformMarkup(m, g.t) };
@@ -5975,8 +6216,8 @@ function drawArcMarker(ctx: CanvasRenderingContext2D, at: Point, zoom: number, p
   ctx.restore();
 }
 
-/** Measurements whose segments can curve. */
-const ARC_TYPES: ReadonlySet<MarkupType> = new Set<MarkupType>(['polylength', 'area', 'perimeter', 'volume']);
+/** Click-drawn paths and outlines whose segments can curve (Ctrl-drag, Alt-drag, Convert to Arc). */
+const ARC_TYPES: ReadonlySet<MarkupType> = new Set<MarkupType>(['polyline', 'polygon', 'polygonCloud', 'polylength', 'area', 'perimeter', 'volume']);
 
 /** Drops the bulges of segments that are gone (one fewer than the points, unless `segments` says otherwise); all straight is none at all. */
 function trimBulges(m: Markup, segments = m.points.length - 1) {
@@ -6021,7 +6262,16 @@ function withHoleBulgeList(m: Markup, hole: number, bulges: number[]): Partial<M
 
 /** A markup's `bulges` or `holeBulges` patch with one segment's bulge changed. */
 function withRingBulge(m: Markup, segment: number, bulge: number, hole?: number): Partial<Markup> {
-  if (hole === undefined) return { bulges: withBulge(m, segment, bulge) };
+  if (hole === undefined) {
+    const patch: Partial<Markup> = { bulges: withBulge(m, segment, bulge) };
+    if (m.curves?.length && m.points.length >= 2) {
+      const p = m.points[segment]!;
+      const q = m.points[(segment + 1) % m.points.length]!;
+      const curves = m.curves.map((c, i): CubicCurve | null => (i === segment ? (bulge ? bulgeToCubic(p, q, bulge) : null) : c));
+      patch.curves = curves.some(Boolean) ? curves : undefined;
+    }
+    return patch;
+  }
   const ring = m.holes?.[hole];
   if (!ring?.length) return {};
   const cur = m.holeBulges?.[hole];
@@ -6145,14 +6395,84 @@ function midpoints(m: Markup): { index: number; at: Point; hole?: number }[] {
   return out;
 }
 
+/** A markup's `curves` or `holeCurves` patch with one cubic Bézier control handle moved to `point`. */
+function withCurveHandle(m: Markup, segment: number, end: 0 | 1, point: Point, hole?: number): Partial<Markup> {
+  const updateList = (
+    pts: readonly Point[],
+    list: readonly (CubicCurve | null)[] | null | undefined,
+    bulges: readonly number[] | null | undefined,
+    closed: boolean,
+  ): (CubicCurve | null)[] => {
+    const segs = closed ? pts.length : pts.length - 1;
+    return Array.from({ length: segs }, (_, i): CubicCurve | null => {
+      const p = pts[i]!;
+      const q = pts[(i + 1) % pts.length]!;
+      const cur = list?.[i] ?? (bulges?.[i] ? bulgeToCubic(p, q, bulges[i]!) : null);
+      if (i !== segment) return cur;
+      const next: CubicCurve = cur ? [cur[0], cur[1]] : [p, q];
+      next[end] = point;
+      return next;
+    });
+  };
+  if (hole !== undefined) {
+    const ring = m.holes?.[hole];
+    if (!ring?.length) return {};
+    const next = updateList(ring, m.holeCurves?.[hole], m.holeBulges?.[hole], true);
+    const holeCurves = (m.holes ?? []).map((_, i) => (i === hole ? next : (m.holeCurves?.[i] ?? null)));
+    return { holeCurves };
+  }
+  const closed = m.type !== 'polyline' && m.type !== 'polylength' && m.type !== 'connector';
+  const curves = updateList(m.points, m.curves, m.bulges, closed);
+  const seg = curves[segment];
+  // Keep `bulges` roughly synced when present so live measurement readouts update while dragging.
+  let bulgesPatch: Partial<Markup> = {};
+  if (m.bulges && seg && m.points.length >= 2) {
+    const p = m.points[segment]!;
+    const q = m.points[(segment + 1) % m.points.length]!;
+    const mid: Point = [
+      (p[0] + 3 * seg[0][0] + 3 * seg[1][0] + q[0]) / 8,
+      (p[1] + 3 * seg[0][1] + 3 * seg[1][1] + q[1]) / 8,
+    ];
+    bulgesPatch = { bulges: withBulge(m, segment, bulgeThrough(p, q, mid)) };
+  }
+  return { curves, ...bulgesPatch };
+}
+
 /** Patch for dragging handle `index` to `point`: updates `holes` for cutout grips, `points` otherwise. */
 function handlePatch(m: Markup, index: number, point: Point, defaultLanding = CALLOUT_LANDING_PX, linkedIndices?: readonly number[]): Partial<Markup> {
   const hv = holeVertexAt(m, index);
   if (hv && m.holes?.[hv.hole]) {
+    const oldPt = m.holes[hv.hole]![hv.vertex];
     const holes = m.holes.map((h, i) => (i === hv.hole ? h.map((q, j) => (j === hv.vertex ? point : q)) : h));
-    return { holes };
+    const hc = m.holeCurves?.[hv.hole];
+    if (!hc?.some(Boolean) || !oldPt) return { holes };
+    const [dx, dy] = [point[0] - oldPt[0], point[1] - oldPt[1]];
+    const n = m.holes[hv.hole]!.length;
+    const shifted = hc.map((c, seg): CubicCurve | null => {
+      if (!c) return null;
+      let [c1, c2] = c;
+      if (seg === hv.vertex) c1 = [c1[0] + dx, c1[1] + dy];
+      if ((seg + 1) % n === hv.vertex) c2 = [c2[0] + dx, c2[1] + dy];
+      return [c1, c2];
+    });
+    const holeCurves = m.holes.map((_, i) => (i === hv.hole ? shifted : (m.holeCurves?.[i] ?? null)));
+    return { holes, holeCurves };
   }
-  return { points: handleEdit(m, index, point, defaultLanding, linkedIndices) };
+  const points = handleEdit(m, index, point, defaultLanding, linkedIndices);
+  if (m.curves?.some(Boolean) && index < m.points.length && m.points[index]) {
+    const [dx, dy] = [point[0] - m.points[index]![0], point[1] - m.points[index]![1]];
+    const n = m.points.length;
+    const closed = m.type !== 'polyline' && m.type !== 'polylength' && m.type !== 'connector';
+    const curves = m.curves.map((c, seg): CubicCurve | null => {
+      if (!c) return null;
+      let [c1, c2] = c;
+      if (seg === index) c1 = [c1[0] + dx, c1[1] + dy];
+      if ((closed ? (seg + 1) % n : seg + 1) === index) c2 = [c2[0] + dx, c2[1] + dy];
+      return [c1, c2];
+    });
+    return { points, curves };
+  }
+  return { points };
 }
 
 /**
@@ -6323,7 +6643,7 @@ function labelShifted(m: Markup, segment: number | undefined, shift: [number, nu
   const { labelShift: _s, segmentLabelShifts: _ss, ...rest } = m.style;
   const moved = !!(shift[0] || shift[1]);
   if (segment === undefined) return { ...rest, ...(moved ? { labelShift: shift } : {}), ...(m.style.segmentLabelShifts ? { segmentLabelShifts: m.style.segmentLabelShifts } : {}) };
-  const segments = Array.from({ length: m.points.length - 1 }, (_, i) => (i === segment ? (moved ? shift : null) : (m.style.segmentLabelShifts?.[i] ?? null)));
+  const segments = Array.from({ length: segmentCount(m) }, (_, i) => (i === segment ? (moved ? shift : null) : (m.style.segmentLabelShifts?.[i] ?? null)));
   return { ...rest, ...(m.style.labelShift ? { labelShift: m.style.labelShift } : {}), ...(segments.some(Boolean) ? { segmentLabelShifts: segments } : {}) };
 }
 
@@ -6380,6 +6700,10 @@ function constrain(type: MarkupType, a: Point, b: Point): Point {
 }
 
 const TOOL_STYLES_KEY = 'nb-tool-styles';
+const TOOL_DEFAULTS_KEY = 'nb-tool-defaults';
+
+/** A text highlight shares the Highlight tool's defaults. */
+const defaultTypeFor = (type: MarkupType): MarkupType => (type === 'textHighlight' ? 'highlighter' : type);
 
 /** Tool defaults the user customized, remembered per browser. */
 function loadToolStyles(): Record<MarkupType, MarkupStyle> {
@@ -6399,6 +6723,46 @@ function loadToolStyles(): Record<MarkupType, MarkupStyle> {
 function saveToolStyles(styles: Readonly<Record<MarkupType, MarkupStyle>>) {
   try {
     localStorage.setItem(TOOL_STYLES_KEY, JSON.stringify(styles));
+  } catch {
+    // Not persisted; the defaults still apply for this session.
+  }
+}
+
+/** Per-tool metadata defaults (subject, label, layer, assembly) remembered per browser. */
+function loadToolDefaults(): Partial<Record<MarkupType, ToolDefaults>> {
+  const out: Partial<Record<MarkupType, ToolDefaults>> = {};
+  try {
+    const saved = JSON.parse(localStorage.getItem(TOOL_DEFAULTS_KEY) ?? '{}') as Record<string, unknown>;
+    if (!saved || typeof saved !== 'object') return out;
+    for (const type of Object.keys(DEFAULT_STYLES) as MarkupType[]) {
+      const raw = saved[type];
+      if (!raw || typeof raw !== 'object') continue;
+      const r = raw as Record<string, unknown>;
+      const meta: ToolDefaults = {};
+      if (typeof r.subject === 'string' && r.subject.trim()) meta.subject = r.subject.trim();
+      if (typeof r.label === 'string' && r.label.trim()) meta.label = r.label.trim();
+      if (typeof r.layer === 'string' && r.layer) meta.layer = r.layer;
+      if (typeof r.assemblyId === 'string' && r.assemblyId) {
+        meta.assemblyId = r.assemblyId;
+        if (r.assemblyInputs && typeof r.assemblyInputs === 'object') {
+          const inputs: Record<string, number> = {};
+          for (const [k, v] of Object.entries(r.assemblyInputs as Record<string, unknown>)) {
+            if (typeof v === 'number' && Number.isFinite(v)) inputs[k] = v;
+          }
+          if (Object.keys(inputs).length) meta.assemblyInputs = inputs;
+        }
+      }
+      if (Object.keys(meta).length) out[type] = meta;
+    }
+  } catch {
+    // Storage unavailable or corrupt: empty defaults.
+  }
+  return out;
+}
+
+function saveToolDefaults(defaults: Readonly<Partial<Record<MarkupType, ToolDefaults>>>) {
+  try {
+    localStorage.setItem(TOOL_DEFAULTS_KEY, JSON.stringify(defaults));
   } catch {
     // Not persisted; the defaults still apply for this session.
   }

@@ -161,7 +161,7 @@ async function bluebeamShapes() {
   const cloud = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Polygon', IT: 'PolygonCloud', BE: { S: 'C', I: 2 }, C: [1, 0, 0], NM: text('CLOUD'), Vertices: [10, 10, 60, 10, 80, 50, 10, 40], Rect: [0, 0, 90, 60] }));
   const arc = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Circle', IT: 'CircleArc', C: [1, 0, 0], NM: text('ARC'), Angle1: 90, Angle2: 180, RD: [0, 0, 0, 0], Rect: [100, 100, 200, 140] }));
   const item = (nm: string, x: number) => ({ Type: 'Annot', Subtype: 'Polygon', IT: 'PolygonCount', CountStyle: 'Checkmark', IC: [1, 0, 0], C: [1, 0, 0], NM: text(nm), NumCounts: 2, Contents: text('2'), Vertices: [x - 9, 200, x - 7, 202, x - 3, 197, x + 7, 207, x + 9, 205, x - 3, 193], Rect: [x - 10, 190, x + 10, 210] });
-  const count1 = ctx.register(ctx.obj({ ...item('C1', 250), GroupNesting: [text('Count'), text('/C1'), text('/C2')] }));
+  const count1 = ctx.register(ctx.obj({ ...item('C1', 250), GroupNesting: [PDFString.of('Count Measurement'), PDFName.of('C1'), PDFName.of('C2')] }));
   const count2 = ctx.register(ctx.obj({ ...item('C2', 280), IRT: count1, RT: 'Group' }));
   const marked = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Text', IRT: count1, StateModel: text('Marked'), State: text('Marked'), NM: text('M1'), F: 30, Rect: [0, 0, 0, 0] }));
   const flag = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'FreeText', Subj: text('Flag'), Flag: ctx.obj({ Type: 'Flag' }), C: [0.5, 0.1, 0.15], FillOpacity: 0.6, DS: text('font: Helvetica 8pt; color:#FFFFFF'), Contents: text('FLAG'), NM: text('FLAG'), RD: [14.5, 5.5, 5.5, 5.5], Rect: [10, 300, 170, 330] }));
@@ -191,7 +191,8 @@ test("Bluebeam's polygon clouds, elliptical arcs, counts, checkmarks, flags and 
   assert.equal(of('polygonCloud')[0]?.style.arcRadius, 6);
   const arc = of('ellipticalArc')[0]!;
   assert.deepEqual(arc.arcAngles?.map(Math.round), [90, 180]);
-  assert.deepEqual(arc.points, [[100, 260], [200, 300]]);
+  // Its line (width 1) runs half a point inside /Rect less /RD.
+  assert.deepEqual(arc.points, [[100.5, 260.5], [199.5, 299.5]]);
   // Two count items are one count of two, ticked.
   const count = of('count');
   assert.equal(count.length, 1);
@@ -231,7 +232,8 @@ test('edited Bluebeam counts keep one annotation per item, and checkmark changes
   assert.ok(items.every((d) => d.lookup(PDFName.of('NumCounts'), PDFNumber).asNumber() === 3 && str(d, 'Contents') === '3'));
   assert.deepEqual(items.slice(0, 2).map((d) => str(d, 'NM')), ['C1', 'C2']);
   assert.ok(items[2]!.has(PDFName.of('IRT')));
-  assert.deepEqual(items[0]!.lookup(PDFName.of('GroupNesting'), PDFArray).asArray().map((v) => (v as PDFHexString | PDFString).decodeText()), ['Count', '/C1', '/C2', `/${str(items[2]!, 'NM')}`]);
+  // Revu's title kept; the two items and the new third (its /NM) listed as names, as Revu lists them.
+  assert.equal(items[0]!.get(PDFName.of('GroupNesting'))?.toString(), `[ (Count Measurement) /C1 /C2 ${PDFName.of(str(items[2]!, 'NM')!)} ]`);
   assert.ok(after.some((d) => str(d, 'StateModel') === 'Marked' && str(d, 'State') === 'Unmarked'));
   const arc = after.find((d) => str(d, 'NM') === 'ARC')!;
   assert.equal(arc.lookup(PDFName.of('Subtype'), PDFName).decodeText(), 'Circle');
@@ -490,14 +492,14 @@ test('#459: on a sheet turned 90°, Bluebeam turned rectangles keep their turn a
   const size = (m: Markup) => [Math.abs(m.points[1]![0] - m.points[0]![0]), Math.abs(m.points[1]![1] - m.points[0]![1])].map(round);
   const centre = (m: Markup) => [(m.points[0]![0] + m.points[1]![0]) / 2, (m.points[0]![1] + m.points[1]![1]) / 2].map(round);
 
-  // Rectangles: the box before turning (its /BBox less /RD), turned by /Rotation plus the sheet's 90°,
+  // Rectangles: the box before turning (its /BBox less /RD and half the line, as the appearance draws it), turned by /Rotation plus the sheet's 90°,
   // which is the turn the appearance's /Matrix draws on the shown sheet.
   assert.equal(m60!.type, 'rect');
   assert.equal(m60!.rotation, 150);
-  assert.deepEqual(size(m60!), [65.4, 104]);
+  assert.deepEqual(size(m60!), [63.4, 102]);
   assert.deepEqual(centre(m60!), [817.5, 490.5]);
   assert.equal(m330!.rotation, 60);
-  assert.deepEqual(size(m330!), [65.4, 104]);
+  assert.deepEqual(size(m330!), [63.4, 102]);
 
   // Text boxes: Revu already set them upright on the sheet, so the sheet's turn does not add again.
   assert.equal(m45!.type, 'text');
@@ -559,7 +561,7 @@ test('#459: text Revu turned with its sheet (no /Rotate of its own) reads the wa
   assert.deepEqual(flagCentre(f90!), [518.5, 438.7]);
   assert.equal(e90!.type, 'ellipse');
   assert.equal(e90!.rotation, 120);
-  assert.deepEqual(size(e90!), [59, 59]);
+  assert.deepEqual(size(e90!), [58, 58]);
 
   const [t180, w180, f180] = await build(180);
   assert.equal(t180!.rotation, 180);

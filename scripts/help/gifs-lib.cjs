@@ -1,7 +1,7 @@
 // Shared set-up and moves for the tool demo GIFs (scripts/help/gifs/*.cjs): the ribbon layout,
 // the panels folded away so the drawing fills the view, and the sample plan zoomed on one room.
-const VIEWPORT = { width: 1280, height: 720 };
-// The Markup tab is wider than the Modify tab: its Insert and Tables groups need the extra room.
+const VIEWPORT = { width: 1600, height: 780 };
+// Wide enough that the ribbon shows every group in full (a narrower window folds groups into dropdowns).
 const WIDE = { width: 1600, height: 780 };
 // The whole window is recorded: the ribbon spans its full width.
 const OPTIONS = {};
@@ -80,8 +80,32 @@ async function ribbon(h, rec, tab, command) {
   const { page } = h;
   const tabBtn = page.locator(`[data-ribbon-tab=${tab}]`);
   if ((await tabBtn.getAttribute('aria-selected')) !== 'true') await rec.click(tabBtn);
-  await rec.click(page.locator(`[data-ribbon-command="${command}"]`));
+  const direct = page.locator(`[data-ribbon-command="${command}"]`).first();
+  if (await direct.isVisible().catch(() => false)) return rec.click(direct);
+  // Some Modify commands live in a drop-down button: open it, then pick the item.
+  const via = DROPDOWN_ITEMS[command];
+  if (!via) return rec.click(direct);
+  await rec.click(page.locator('.rb-body button.rb-btn', { hasText: new RegExp(`^\\s*${via[0]}`) }).first());
+  await rec.hold(250);
+  await rec.click(
+    page
+      .locator(`.ctx-menu button, .ctx-menu [role=menuitem], [data-ribbon-command="${command}"]`)
+      .filter({ hasText: via[1] })
+      .first(),
+  );
 }
+
+/** Modify-tab commands that sit in a drop-down: the button that opens it, and the item's label. */
+const DROPDOWN_ITEMS = {
+  'edit.flipHorizontal': ['Flip', 'Flip Horizontal'],
+  'edit.flipVertical': ['Flip', 'Flip Vertical'],
+  'edit.arrayPolar': ['Array', 'Polar Array'],
+  'edit.arrayPath': ['Array', 'Path Array'],
+  'edit.bringToFront': ['Arrange', 'Bring to Front'],
+  'edit.bringForward': ['Arrange', 'Bring Forward'],
+  'edit.sendBackward': ['Arrange', 'Send Backward'],
+  'edit.sendToBack': ['Arrange', 'Send to Back'],
+};
 
 /** Recorded: opens the Markup tab and clicks a tool's button. */
 async function markupTool(h, rec, tool) {
@@ -94,7 +118,20 @@ async function markupTool(h, rec, tool) {
 /** Recorded: opens a menu from the menu bar and follows `path`, hovering submenus and clicking the last item. */
 async function menuPath(h, rec, title, ...path) {
   const { page } = h;
-  await rec.click(page.locator('.menubar .menu-title', { hasText: new RegExp(`^${title}$`) }));
+  const top = page.locator('.menubar .menu-title', { hasText: new RegExp(`^${title}$`) });
+  if (await top.count()) await rec.click(top);
+  else {
+    // The top bar is one row: the menus are submenus of the redcolumn mark's menu.
+    await rec.click(page.locator('.menubar .brand-mark'));
+    await rec.hold(200);
+    const sub = page
+      .locator('.brand-drop .menu-sub > .menu-item')
+      .filter({ has: page.locator('.label', { hasText: new RegExp(`^${title}$`) }) })
+      .first();
+    const c = await rec.centre(sub);
+    await rec.move(c.x, c.y);
+    await page.waitForTimeout(400);
+  }
   await rec.hold(200);
   for (const label of path.slice(0, -1)) {
     const c = await rec.centre(h.item(label));

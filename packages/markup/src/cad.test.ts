@@ -33,6 +33,7 @@ import {
 } from './cad.ts';
 import { bulgeThrough } from '@nb/measure';
 import { DEFAULT_STYLES, rotatePoint, rotationCentre, type Markup, type MarkupType, type Point } from './model.ts';
+import { ellipticalArcPoints } from './geometry.ts';
 
 function markup(type: MarkupType, points: Point[], extra: Partial<Markup> = {}): Markup {
   return { id: type, type, pageIndex: 0, points, style: { ...DEFAULT_STYLES[type] }, status: 'none', author: '', createdAt: 0, modifiedAt: 0, ...extra };
@@ -336,4 +337,29 @@ test('scale grows about a base point; reverse turns a path round with its ending
   const pl = reversedMarkup(markup('polylength', [[0, 0], [10, 0], [20, 0]], { bulges: [0.2, 0] }));
   assert.deepEqual(pl.bulges, [0, -0.2]);
   assert.ok(canReverse(markup('line', [[0, 0], [1, 1]])) && !canReverse(markup('rect', [[0, 0], [1, 1]])));
+});
+
+test('rotate and mirror turn an elliptical arc as drawn, its ends going where the transform sends them', () => {
+  // A 20 x 10 ellipse about (10, 5), from east (20, 5) counter-clockwise on paper to north (10, 0).
+  const arc = markup('ellipticalArc', [[0, 0], [20, 10]], { arcAngles: [0, 90], style: { ...DEFAULT_STYLES.ellipticalArc, startCap: 'none', endCap: 'openArrow' } });
+  const ends = (m: Markup): Point[] => {
+    const path = ellipticalArcPoints(m);
+    return [path[0]!, path[path.length - 1]!].map((p) => rotatePoint(p, rotationCentre(m), m.rotation ?? 0));
+  };
+  const moved = (t: ReturnType<typeof rotationAbout>) => ({ ...arc, ...transformMarkup(arc, t) });
+
+  // Turned 30° clockwise about (100, 0): the same box about the moved centre, turned 30°.
+  const t = rotationAbout([100, 0], 30);
+  const turned = moved(t);
+  assert.equal(turned.rotation, 30);
+  assert.deepEqual(turned.arcAngles, [0, 90]);
+  assert.ok(nearPts(ends(turned), [applyAffine(t, [20, 5]), applyAffine(t, [10, 0])]), `${ends(turned)}`);
+
+  // Mirrored across x = 0: it runs from the mirrored north end to the mirrored east one, so the
+  // endings swap with it.
+  const mirror = mirrorAcross([0, 0], [0, 10]);
+  const mirrored = moved(mirror);
+  assert.ok(nearPts(ends(mirrored), [[-10, 0], [-20, 5]]), `${ends(mirrored)}`);
+  assert.equal(mirrored.style.startCap, 'openArrow');
+  assert.equal(mirrored.style.endCap, 'none');
 });

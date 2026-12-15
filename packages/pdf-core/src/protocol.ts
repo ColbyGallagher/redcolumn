@@ -126,6 +126,8 @@ export interface TileRequest {
   thinLines?: boolean;
   /** Leaves unpainted page area transparent instead of white (Snapshot). */
   transparent?: boolean;
+  /** Renders with PDFium's FPDF_PRINTING flag (print-mode strokes/annotations instead of screen anti-aliasing). */
+  printing?: boolean;
   /**
    * Draws from the optimised render copy where it passed its check (on screen only: printing,
    * export, OCR and compare always draw the original).

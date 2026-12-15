@@ -354,7 +354,7 @@ module.exports = async function (h) {
 
   await h.menu('Tools');
   await h.mark([h.item('File Attachment'), h.item('Sound…'), h.item('Hyperlink')], { numbers: false });
-  await h.shot('menu-tools-other', { around: ['.menu-drop'], pad: 12 });
+  await h.shot('menu-tools-other', { around: ['.menu-drop', '.menu-flyout'], pad: 12 });
   await h.closeMenus();
   await h.choose(() => h.tool('attachment'), 'specification.txt');
   await h.clickAt(...P(50, 36));
@@ -368,7 +368,7 @@ module.exports = async function (h) {
 
   await h.menu('Edit');
   await h.mark(h.item('Snapshot'), { numbers: false });
-  await h.shot('pick-snapshot', { around: ['.menu-drop'], pad: 12 });
+  await h.shot('pick-snapshot', { around: ['.menu-drop', '.menu-flyout'], pad: 12 });
   await h.closeMenus();
   await h.tool('snapshot');
   {

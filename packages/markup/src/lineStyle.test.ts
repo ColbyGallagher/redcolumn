@@ -37,12 +37,13 @@ test('a style scales with the line width, and text runs along the line upright',
 
 test('a symbol takes its width along the line and is drawn at its origin', () => {
   const art = lineArt(path(0, 60), ZIGZAG, 1, measure)!;
-  // 14 per repeat: four whole zigzags fit in 60.
-  assert.equal(art.stroke.filter((c) => c[0] === 'M').length, 4);
+  // 14 per repeat: four whole zigzags fit in 60, and a plain line finishes the last 4.
+  assert.equal(art.stroke.filter((c) => c[0] === 'M').length, 5);
+  assert.deepEqual(art.stroke.slice(-2), [['M', 56, 100], ['L', 60, 100]]);
   const first = art.stroke.slice(0, 4);
   assert.deepEqual(first[0], ['M', 0, 100]);
-  // Symbol y points up the page: (-3, -4) is below the line, which is y larger in page space.
-  assert.deepEqual(first[1]!.slice(1).map((n) => Math.round(Number(n))), [4, 104]);
+  // Symbol y is to the right of the line: on one drawn rightwards, y = -4 is above it (smaller page y).
+  assert.deepEqual(first[1]!.slice(1).map((n) => Math.round(Number(n))), [4, 96]);
 });
 
 test('curves in a symbol become curves, and a filled symbol is filled', () => {
@@ -55,7 +56,8 @@ test('curves in a symbol become curves, and a filled symbol is filled', () => {
 
 test('lines with no components are parallel solid lines at their offsets', () => {
   const art = lineArt(path(0, 50), DOUBLE, 1, measure)!;
-  assert.deepEqual(art.stroke.filter((c) => c[0] === 'M').map((c) => c[2]), [103, 97]);
+  // A positive offset is to the right of the line: below one drawn rightwards.
+  assert.deepEqual(art.stroke.filter((c) => c[0] === 'M').map((c) => c[2]), [97, 103]);
   const road = lineArt(path(0, 50), ROAD, 1, measure)!;
   // The centre line dashes 3 on, 3 off; the outer two are solid.
   assert.equal(road.stroke.filter((c) => c[0] === 'M').length, 2 + 9);

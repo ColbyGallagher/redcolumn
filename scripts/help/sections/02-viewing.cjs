@@ -29,9 +29,14 @@ module.exports = async function (h) {
   await h.tool('select');
   await page.keyboard.press('Control+9');
 
-  // Pages.
+  // Pages. A wide window, so that no page-strip button folds into the ⌃ menu.
+  const vp0 = page.viewportSize();
+  await page.setViewportSize({ width: 2200, height: vp0.height });
+  await h.wait(500);
   await h.mark([nav('Previous view'), { t: nav('First page'), at: 'bl' }, nav('Previous page'), { t: '.pagenav .page-field input', at: 'bl' }, nav('Next page'), { t: nav('Last page'), at: 'bl' }, nav('Next view')]);
   await h.shot('nav-pages', { around: ['.pagenav-center'], pad: 30 });
+  await page.setViewportSize(vp0);
+  await h.wait(500);
   await h.panel('Thumbnails');
   await h.mark(page.locator('.panel.left .thumb').nth(1));
   await h.shot('thumbs-go', { around: ['.panel.left'], pad: 0 });
@@ -41,8 +46,12 @@ module.exports = async function (h) {
   await h.mark([h.item('Single Page'), h.item('Continuous Pages'), h.item('Side-by-Side'), h.item('Continuous Side-by-Side'), h.item('Show Cover Page in Side-by-Side')], { numbers: false });
   await h.shot('view-menu-layout', { around: [h.item('Single Page'), h.item('Rotate View')], pad: 30, minWidth: 340 });
   await h.closeMenus();
-  await h.mark(page.locator('.pagenav button', { hasText: /Single|Continuous/ }));
+  await page.setViewportSize({ width: 2200, height: vp0.height });
+  await h.wait(500);
+  await h.mark(['Single Page', 'Continuous Pages', 'Side-by-Side', 'Continuous Side-by-Side'].map((t) => nav(t).first()));
   await h.shot('nav-continuous', { around: ['.pagenav-side.left'], pad: 30 });
+  await page.setViewportSize(vp0);
+  await h.wait(500);
   await page.keyboard.press('Control+6');
   await h.wait(500);
   await page.keyboard.press('Control+9');
@@ -63,7 +72,7 @@ module.exports = async function (h) {
   await h.wait(400);
 
   // Split.
-  await h.choose(() => page.keyboard.press('Control+2'), 'sample-plans-rev1.pdf');
+  await h.maybeChoose(() => page.keyboard.press('Control+2'), 'sample-plans-rev1.pdf');
   await h.wait(1500);
   await h.shot('split-view');
   await h.mark(page.locator('.statusbar button', { hasText: /^Sync$/ }));

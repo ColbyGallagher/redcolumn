@@ -29,6 +29,7 @@ import { markupTypeIcon } from './ToolBar';
 import { hasReplyFacet } from '../review/facets';
 import { isTicked, mayChooseStatus, mayTick, temporaryId } from '../review/statusUi';
 import { selectedRowScroll } from './markupListScroll';
+import { takeoffRows, type TakeoffRow } from '../assemblies/takeoffRows';
 
 interface Props {
   markups: Markup[];
@@ -100,7 +101,9 @@ type Line =
   | { kind: 'markup'; row: ListRowData; nested?: boolean }
   /** A group of markups (Group in the ribbon): its members follow, nested under it, as in Bluebeam. */
   | { kind: 'cluster'; groupId: string; rows: ListRowData[] }
-  | { kind: 'reply'; m: Markup; reply: Reply; depth: number; children: boolean };
+  | { kind: 'reply'; m: Markup; reply: Reply; depth: number; children: boolean }
+  /** An item of a measurement's assembly, in the takeoff view. */
+  | { kind: 'item'; m: Markup; item: TakeoffRow };
 
 /**
  * A comment cell. Wrapped, it shows the whole comment and the row grows to fit; unwrapped it is one
@@ -157,7 +160,7 @@ function CommentCell({ value, disabled, wrap, onSave }: { value: string; disable
 }
 
 /** A list line's React key, also used to keep its measured height. */
-const lineKey = (l: Line) => (l.kind === 'group' ? `group:${l.label}` : l.kind === 'cluster' ? `cluster:${l.groupId}` : l.kind === 'reply' ? `${l.m.id}:${l.reply.id}` : l.row.markup.id);
+const lineKey = (l: Line) => (l.kind === 'group' ? `group:${l.label}` : l.kind === 'cluster' ? `cluster:${l.groupId}` : l.kind === 'reply' ? `${l.m.id}:${l.reply.id}` : l.kind === 'item' ? `${l.m.id}:item:${l.item.id}` : l.row.markup.id);
 
 /**
  * What the list is showing beyond the profile's settings. There is one list, and it is remounted when the
@@ -221,6 +224,7 @@ export const MarkupList = memo(function MarkupList(props: Props) {
   }, [settings.filters, all]);
   const sort = settings.sort && all.some((c) => c.key === settings.sort!.key) ? settings.sort : null;
   const advanced = settings.advanced;
+  const takeoff = !!settings.takeoff;
   const filteredRows = useMemo(() => buildRows(markups, ctx, filters, sort, advanced), [markups, ctx, filters, sort, advanced]);
   const q = query.trim().toLowerCase();
   const rows = useMemo(() => (q ? filteredRows.filter((r) => searchText(r).includes(q)) : filteredRows), [filteredRows, q]);
@@ -244,6 +248,7 @@ export const MarkupList = memo(function MarkupList(props: Props) {
         const threaded = threadReplies(row.markup.replies ?? []);
         const childOf = new Set(threaded.flatMap(({ reply }) => (reply.parentId ? [reply.parentId] : [])));
         out.push({ kind: 'markup', row, ...(nested ? { nested } : {}) });
+        if (takeoff) for (const item of takeoffRows(row.markup, assemblies, ctx)) out.push({ kind: 'item', m: row.markup, item });
         if (!threaded.length || closed.has(`m:${row.markup.id}`)) return;
         let skipBelow = 0;
         for (const { reply, depth } of threaded) {
@@ -274,7 +279,7 @@ export const MarkupList = memo(function MarkupList(props: Props) {
       }
     }
     return out;
-  }, [groups, groupBy, folded, closed]);
+  }, [groups, groupBy, folded, closed, takeoff, assemblies, ctx]);
 
   // Unwrapped, every row is one fixed height (see the list's CSS), measured from the first markup
   // row. Wrapped, rows grow with their comments: each rendered row's height is measured and kept,
@@ -396,6 +401,14 @@ export const MarkupList = memo(function MarkupList(props: Props) {
   const saveLayout = (next: (ListColumn & ColumnLayout)[]) => editList((l) => ({ ...l, columns: next.map(({ key, width, hidden }) => ({ key, width, hidden })) }));
   const setHidden = (key: string, hidden: boolean) => saveLayout(layout.map((c) => (c.key === key ? { ...c, hidden } : c)));
   const setFilter = (key: string, value: string) => editList((l) => ({ ...l, filters: { ...l.filters, [key]: value } }));
+
+  /** Turning the takeoff view on shows the Measurement column, where the item quantities are. */
+  const toggleTakeoff = () =>
+    editList((l) => {
+      if (l.takeoff) return { ...l, takeoff: false };
+      const columns = layout.map(({ key, width, hidden }) => ({ key, width, hidden: key === 'measurement' ? false : hidden }));
+      return { ...l, takeoff: true, columns };
+    });
 
   const sortBy = (key: string, dir?: 'asc' | 'desc' | null) =>
     editList((l) => {
@@ -887,6 +900,9 @@ export const MarkupList = memo(function MarkupList(props: Props) {
             {msg('Manage Columns…')}
           </button>
         )}
+        <button className={`btn small flat${takeoff ? ' active' : ''}`} aria-pressed={takeoff} onClick={toggleTakeoff} title={msg('Takeoff view: show the items of each measurement’s assembly, with their quantities, under it')}>
+          {msg('Takeoff')}
+        </button>
         <button className="btn small" onClick={() => onExport(rows, visible)} title={msg('Markup Summary…')}>
           {msg('Export…')}
         </button>
@@ -1041,6 +1057,29 @@ export const MarkupList = memo(function MarkupList(props: Props) {
                         const shared = c.key === 'page' || c.key === 'sheet' ? cells[c.key]?.text : '';
                         return <td key={c.key} className={c.align === 'right' ? 'num' : ''}>{shared}</td>;
                       })}
+                    </tr>
+                  );
+                }
+                if (line.kind === 'item') {
+                  const { m, item } = line;
+                  const text = item.error ? `⚠ ${item.error}` : item.quantity;
+                  return (
+                    <tr
+                      key={`${m.id}:item:${item.id}`}
+                      data-key={`${m.id}:item:${item.id}`}
+                      className={`item-row${selected.has(m.id) ? ' selected' : ''}`}
+                      title={item.set ? msg('{name}: {text} (set by hand)', { name: item.name, text }) : `${item.name}: ${text}`}
+                      onMouseDown={(e) => onRowPointer(m.id, e, false)}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        onRowMenu(m, e.clientX, e.clientY);
+                      }}
+                    >
+                      {visible.map((c) => (
+                        <td key={c.key} className={c.align === 'right' ? 'num' : ''}>
+                          {c.key === treeKey ? <span className="item-name">{item.name}</span> : c.key === 'measurement' ? text : ''}
+                        </td>
+                      ))}
                     </tr>
                   );
                 }

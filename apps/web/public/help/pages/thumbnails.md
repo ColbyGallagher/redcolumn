@@ -19,11 +19,12 @@ Click a page that is the same size as the one you are on and the view stays at t
 1. **Rotate anticlockwise** the selected pages.
 2. **Rotate clockwise** the selected pages.
 3. **Delete** the selected pages.
-4. **Extract** the selected pages to a new PDF.
+4. **Page Label** — set the sheet number of the selected pages. See [Page labels](#page-labels).
 5. **Insert PDF…** — insert another PDF's pages after the selection.
 6. **Scale** — set the scale of the selected pages. See [Set the scale](#scale).
-7. **Label** — the sheet number of the selected page. See [Page labels](#page-labels).
-8. **Thumbnail size** — drag to make the pictures bigger or smaller. The thumbnails fill the panel in as many columns as fit, so widening the panel or choosing a smaller size shows more pages at once.
+7. **Thumbnail size** — drag to make the pictures bigger or smaller. The thumbnails fill the panel in as many columns as fit, so widening the panel or choosing a smaller size shows more pages at once.
+
+To pull the selected pages out into a new PDF, use [Extract Pages](#page-delete-extract) on the Document menu.
 
 ## Select pages
 

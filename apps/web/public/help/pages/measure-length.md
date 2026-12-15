@@ -16,7 +16,7 @@ The length is written on the line, and listed in the [Markups list](#markups-lis
 
 ## Change how it looks
 
-On the toolbar, **Arrows** sets the ends of the line (arrows, ticks or none). In the [Properties panel](#properties) you can set an **Offset** to draw it like a dimension line, away from what it measures.
+On the toolbar, **Arrows** sets the ends of the line (arrows, ticks or none) and **Size** how big they are. A **Dimension** markup has the same two settings. Arrows and text keep one size on the page, whatever your zoom when you draw. In the [Properties panel](#properties) you can set an **Offset** to draw it like a dimension line, away from what it measures.
 
 ## Move or turn the text
 

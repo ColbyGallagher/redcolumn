@@ -113,6 +113,7 @@ export interface CommandActions {
   join: () => void;
   explode: () => void;
   selectSimilar: () => void;
+  selectNextUnderPointer: () => void;
   toCloud: () => void;
   reverse: () => void;
   group: () => void;
@@ -270,7 +271,7 @@ export interface CommandActions {
   toggleBottom: () => void;
   commandPalette: () => void;
   install: () => void;
-  help: (what: 'docs' | 'whatsNew' | 'logs' | 'suggest' | 'sponsor' | 'support' | 'community' | 'updates') => void;
+  help: (what: 'docs' | 'whatsNew' | 'logs' | 'suggest' | 'sponsor' | 'support' | 'community' | 'updates' | 'home' | 'downloads') => void;
   manageStamps: () => void;
   /** Saves the profile's own stamps as a stamp library file. */
   exportStamps: () => void;
@@ -501,6 +502,7 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('edit.reverse', 'Edit', msg('Reverse'), a.reverse, s.selectionReversible && s.editable),
     cmd('edit.toCloud', 'Edit', msg('Convert to Cloud'), a.toCloud, s.selectionCloudable && s.editable),
     cmd('edit.selectSimilar', 'Edit', msg('Select Similar'), a.selectSimilar, sel),
+    cmd('edit.selectNextUnderPointer', 'Edit', msg('Select Next Markup Under Pointer'), a.selectNextUnderPointer, doc),
     cmd('edit.delete', 'Edit', msg('Delete'), a.deleteSelection, sel && s.editable),
     cmd('edit.hide', 'Edit', msg('Hide'), a.hideSelection, sel && s.editable),
     cmd('edit.showHidden', 'Edit', msg('Show Hidden Markups'), a.showHidden, s.hiddenCount > 0 && s.editable),
@@ -752,6 +754,8 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('help.sponsor', 'Help', msg('Sponsor'), () => a.help('sponsor')),
     cmd('help.community', 'Help', msg('redcolumn Community'), () => a.help('community')),
     cmd('help.logs', 'Help', msg('Send Log Files'), () => a.help('logs')),
+    cmd('help.home', 'Help', msg('redcolumn Home Page'), () => a.help('home')),
+    cmd('help.downloads', 'Help', msg('Downloads Page'), () => a.help('downloads')),
     ...model3dCommands(a.model3d, s.model3d ?? null),
   ].map(applyCommandPolicy);
 }

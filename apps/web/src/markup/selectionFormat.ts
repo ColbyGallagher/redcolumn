@@ -42,15 +42,22 @@ export function styleMixed<K extends keyof MarkupStyle>(markups: readonly Pick<M
 /** Whether two depths (metres; unset is 0) are one: 3 ft and 36 in differ only in the last float digit. */
 export const sameDepth = (a: number | undefined, b: number | undefined): boolean => Math.abs((a ?? 0) - (b ?? 0)) <= 1e-9;
 
+/** Whether a markup type gets the Depth / Height box in the Markup Format tab. */
+export function hasFormatDepth(type: string): type is 'volume' | 'polylength' {
+  return type === 'volume' || type === 'polylength';
+}
+
 /**
- * The depth (metres) a selection of volumes shares: null unless every markup is a volume, so the
- * Depth field only shows where it applies to all of them. `meters` is undefined when they have no
+ * The depth (metres) a selection of volumes or polylengths shares: null unless every markup is
+ * the same depth-bearing type (all volumes, or all polylengths), so the Depth / Height field only
+ * shows where it applies to all of them with one meaning. `meters` is undefined when they have no
  * depth, or disagree (mixed).
  */
 export function sharedDepth(markups: readonly Pick<Markup, 'type' | 'depth'>[]): { meters: number | undefined; mixed: boolean } | null {
-  if (!markups.length || markups.some((m) => m.type !== 'volume')) return null;
-  const mixed = markups.some((m) => !sameDepth(m.depth, markups[0]!.depth));
-  return { meters: mixed ? undefined : markups[0]!.depth || undefined, mixed };
+  const first = markups[0];
+  if (!first || !hasFormatDepth(first.type) || markups.some((m) => m.type !== first.type)) return null;
+  const mixed = markups.some((m) => !sameDepth(m.depth, first.depth));
+  return { meters: mixed ? undefined : first.depth || undefined, mixed };
 }
 
 /** Whether a selection consists solely of Cloud+ parts (clouds and callouts, at least one of each). */
@@ -121,9 +128,10 @@ export const IDENTITY_FIELDS: readonly IdentityField[] = ['subject', 'label', 'l
 
 /**
  * What the active tool stamps on the markups it places; a field left out keeps the tool's own.
- * `slope` (from the Takeoff tab's Slope group) goes on the measurements it applies to; null clears it.
+ * `slope` (from the Takeoff tab's Slope group) and `depth` (Depth / Height in Markup Format) go on
+ * the measurements they apply to; null clears them.
  */
-export type ToolFields = Partial<Record<IdentityField, string>> & { slope?: Slope | null };
+export type ToolFields = Partial<Record<IdentityField, string>> & { slope?: Slope | null; depth?: number | null };
 
 type Identified = Pick<Markup, 'type' | 'text' | 'label' | 'subject' | 'layer'>;
 
@@ -157,12 +165,25 @@ export function toolIdentity(base: Partial<Record<IdentityField, string>> | unde
   return edits?.[field] ?? base?.[field] ?? '';
 }
 
+/** What a tool shows for Depth / Height: its edit if it has one (null clears), else the armed preset's. */
+export function toolDepth(base: number | undefined, edits: ToolFields | undefined): number | undefined {
+  if (edits && 'depth' in edits) return edits.depth || undefined;
+  return base || undefined;
+}
+
 /** The change that stamps the tool's edited fields on a markup it is placing (nothing for fields not edited). */
 export function toolFieldsPatch(m: Pick<Markup, 'type'>, edits: ToolFields | undefined): Partial<Markup> {
   let patch: Partial<Markup> = {};
   for (const f of IDENTITY_FIELDS) if (edits && f in edits) patch = { ...patch, ...identityPatch(m, f, edits[f] ?? '') };
   if (edits && 'slope' in edits) patch = { ...patch, ...slopePatch(m, edits.slope ?? null) };
+  if (edits && 'depth' in edits) patch = { ...patch, ...depthPatch(m, edits.depth ?? null) };
   return patch;
+}
+
+/** The change that gives a measurement a depth / height (nothing for markups it does not apply to; null clears it). */
+export function depthPatch(m: Pick<Markup, 'type'>, depth: number | null): Partial<Markup> {
+  if (!isMeasureKind(m.type) || m.type === 'angle') return {};
+  return { depth: depth && depth > 0 ? depth : undefined };
 }
 
 /** The change that gives a measurement a slope (nothing for markups it does not apply to; null clears it). */

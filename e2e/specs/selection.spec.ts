@@ -22,6 +22,27 @@ async function seed(app: App) {
 
 const selected = async (app: App) => (await app.toolState()).selected.sort();
 
+test('Shift+Space picks the markup underneath the one on top', async ({ app }) => {
+  await app.open('plan.pdf');
+  // Two lines over each other: the pointer is on both at their crossing.
+  await app.tool('line');
+  await app.drag([300, 250], [500, 250]);
+  await app.tool('line');
+  await app.drag([400, 150], [400, 350]);
+  await app.tool('select');
+  await app.page.keyboard.press('Escape');
+  const [under, over] = (await app.markups()).map((m) => m.id);
+  const at = await app.at([400, 250]);
+  await app.page.mouse.move(at.x, at.y);
+  await app.page.keyboard.press('Shift+Space');
+  expect(await selected(app)).toEqual([over]);
+  await app.page.keyboard.press('Shift+Space');
+  expect(await selected(app)).toEqual([under]);
+  // The command behind the shortcut carries on round the stack.
+  await app.cmd('edit.selectNextUnderPointer');
+  expect(await selected(app)).toEqual([over]);
+});
+
 test.describe('window and crossing selection', () => {
   test.beforeEach(async ({ app }) => {
     await app.open('plan.pdf');

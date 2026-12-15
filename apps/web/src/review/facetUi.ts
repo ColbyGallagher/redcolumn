@@ -117,6 +117,7 @@ const OTHER_TOOL_FACETS = {
   pan: null,
   zoomBox: null,
   dynamicZoom: null,
+  printWindow: null,
   snapshot: null,
   /** Crops a picture markup, not the page. */
   cropImage: null,

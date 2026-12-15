@@ -8,7 +8,7 @@ test('the 3D libraries are pinned exactly', () => {
     '@thatopen/components': '3.6.0',
     '@thatopen/components-front': '3.6.1',
     '@thatopen/fragments': '3.6.1',
-    'web-ifc': '0.0.80',
+    'web-ifc': '0.0.81',
   })) {
     assert.equal(pkg.dependencies[name], version, name);
   }

@@ -68,7 +68,9 @@ test('matching the user’s languages', () => {
   const all = [...LOCALES, de, ptBR];
   assert.equal(matchLocale(['de-AT', 'en'], all), 'de');
   assert.equal(matchLocale(['es-ES', 'de'], all), 'de');
-  assert.equal(matchLocale(['pt-PT'], all), 'pt-BR');
+  assert.equal(matchLocale(['pt-PT'], all), 'pt-PT', 'registered exactly');
+  assert.equal(matchLocale(['pt-BR'], all), 'pt-BR');
+  assert.equal(matchLocale(['pt-AO'], all), 'pt-PT', 'another region of a language takes the first registered one');
   assert.equal(matchLocale(['ja'], all), 'en');
   assert.equal(matchLocale(['ar'], all), 'en', 'pseudo-locales never match by language');
   assert.equal(matchLocale(['en-XA'], all), 'en-XA');

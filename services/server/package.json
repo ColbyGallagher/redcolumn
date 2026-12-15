@@ -16,7 +16,7 @@
     "test": "node --test --test-concurrency=1 --experimental-strip-types src/*.test.ts"
   },
   "dependencies": {
-    "@fastify/rate-limit": "11.2.2",
+    "@fastify/rate-limit": "11.3.0",
     "@nb/ops": "workspace:*",
     "@nb/pdf-core": "workspace:*",
     "@nb/policy": "workspace:*",
@@ -25,13 +25,13 @@
     "kysely": "0.29.9",
     "pg": "8.23.1",
     "pino": "10.4.0",
-    "ws": "8.23.0"
+    "ws": "8.23.1"
   },
   "devDependencies": {
     "@nb/sync": "workspace:*",
-    "@types/node": "^26.6.1",
+    "@types/node": "^26.6.11",
     "@types/pg": "8.23.1",
     "@types/ws": "8.18.2",
-    "typescript": "5.9.3"
+    "typescript": "7.0.2"
   }
 }

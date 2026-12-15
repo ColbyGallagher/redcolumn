@@ -14,11 +14,13 @@ import {
   remapBookmarks,
   removeBookmark,
   shiftBookmark,
+  styleBookmark,
   type Bookmark,
 } from './bookmarks.ts';
 import { exportWithAnnotations } from './export.ts';
 import { importAnnotations } from './import.ts';
 import { DEFAULT_STYLES, type Markup } from './model.ts';
+import { assertValidPdf } from '../test/qpdf.ts';
 
 const bm = (id: string, pageIndex = 0, children: Bookmark[] = []): Bookmark => ({ id, title: id.toUpperCase(), pageIndex, rect: null, children });
 const shape = (tree: readonly Bookmark[]) => flattenBookmarks(tree).map(({ bookmark, depth }) => `${'.'.repeat(depth)}${bookmark.id}`).join(' ');
@@ -155,6 +157,38 @@ test('bookmarks with actions export them in the outline', async () => {
   assert.equal(first.get(PDFName.of('Dest')), undefined);
   const second = first.lookup(PDFName.of('Next'), PDFDict).lookup(PDFName.of('A'), PDFDict);
   assert.equal(second.get(PDFName.of('S')), PDFName.of('GoToR'));
+});
+
+test('styleBookmark sets a colour and type style, and unsetting them drops the keys', () => {
+  let tree = [bm('a', 0, [bm('b')])];
+  tree = styleBookmark(tree, 'b', { color: '#dc2626', bold: true });
+  assert.deepEqual(tree[0]!.children[0], { ...bm('b'), color: '#dc2626', bold: true });
+  assert.equal(tree[0]!.color, undefined, 'only the bookmark asked for changes');
+  tree = styleBookmark(tree, 'b', { color: undefined, bold: false, italic: true });
+  assert.deepEqual(tree[0]!.children[0], { ...bm('b'), italic: true });
+  assert.ok(!('color' in tree[0]!.children[0]!) && !('bold' in tree[0]!.children[0]!));
+});
+
+test('bookmark colours and styles export as /C and /F on the outline items', async () => {
+  const doc = await PDFDocument.create();
+  doc.addPage([200, 100]);
+  const bytes = await exportWithAnnotations((await doc.save()).buffer as ArrayBuffer, [], {
+    bookmarks: [
+      { ...bm('red'), color: '#ff0000', bold: true },
+      { ...bm('blue'), color: '#0000ff', italic: true },
+      { ...bm('both'), bold: true, italic: true },
+      bm('plain'),
+    ],
+  });
+  assertValidPdf(bytes, 'coloured bookmarks');
+  const out = await PDFDocument.load(bytes);
+  const items: PDFDict[] = [];
+  for (let d: PDFDict | undefined = out.catalog.lookup(PDFName.of('Outlines'), PDFDict).lookup(PDFName.of('First'), PDFDict); d; d = d.lookupMaybe(PDFName.of('Next'), PDFDict)) items.push(d);
+  const color = (d: PDFDict) => d.lookupMaybe(PDFName.of('C'), PDFArray)?.asArray().map((n) => (n as PDFNumber).asNumber());
+  const flags = (d: PDFDict) => d.lookupMaybe(PDFName.of('F'), PDFNumber)?.asNumber();
+  // #ff0000 is (1, 0, 0) in DeviceRGB; bold is bit 2 (2), italic bit 1 (1).
+  assert.deepEqual(items.map(color), [[1, 0, 0], [0, 0, 1], undefined, undefined]);
+  assert.deepEqual(items.map(flags), [2, 1, 3, undefined]);
 });
 
 test('nameBookmarksByPage makes a bookmark per page, in page order, and skips empty titles', () => {

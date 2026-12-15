@@ -3,7 +3,7 @@
 // breaks as "\n" (the editor is `white-space: pre-wrap`); a trailing <br data-end> keeps a final
 // empty line visible. Offsets everywhere are UTF-16 code units into the plain text.
 
-import { normalizeSpans, styleRuns, type BaseTextStyle, type SpanStyle, type TextSpan } from '@nb/markup';
+import { cssFontFamily, normalizeSpans, styleRuns, type BaseTextStyle, type SpanStyle, type TextRun, type TextSpan } from '@nb/markup';
 
 export interface RichState {
   text: string;
@@ -13,12 +13,15 @@ export interface RichState {
 }
 
 /** The inline CSS of one run, every property explicit so a run can switch a markup-wide style off. */
-function applyRunStyle(el: HTMLElement, r: { bold: boolean; italic: boolean; underline: boolean; strikethrough: boolean; color: string }) {
+function applyRunStyle(el: HTMLElement, r: TextRun, base: BaseTextStyle) {
   // CSSOM assignments, not a style attribute: the desktop CSP (style-src 'self') blocks the latter.
   el.style.fontWeight = r.bold ? 'bold' : 'normal';
   el.style.fontStyle = r.italic ? 'italic' : 'normal';
   el.style.textDecoration = [r.underline && 'underline', r.strikethrough && 'line-through'].filter(Boolean).join(' ') || 'none';
   el.style.color = r.color;
+  // Relative to the editor's own size, which follows the zoom.
+  if (r.size !== undefined) el.style.fontSize = `${r.size / (base.size ?? 12)}em`;
+  if (r.font !== undefined) el.style.fontFamily = cssFontFamily(r.font);
 }
 
 /** Fills `root` with the text as runs (replacing what it had). */
@@ -31,7 +34,9 @@ export function renderRuns(root: HTMLElement, text: string, spans: readonly Text
     el.dataset.u = r.underline ? '1' : '0';
     el.dataset.s = r.strikethrough ? '1' : '0';
     el.dataset.c = r.color;
-    applyRunStyle(el, r);
+    if (r.size !== undefined) el.dataset.z = String(r.size);
+    if (r.font !== undefined) el.dataset.f = r.font;
+    applyRunStyle(el, r, base);
     el.textContent = r.text;
     root.appendChild(el);
   }
@@ -45,8 +50,11 @@ interface Walk {
   spans: TextSpan[];
 }
 
+/** A run's style with every flag and the colour resolved; size and font only where it has its own. */
+type Resolved = Required<Omit<SpanStyle, 'size' | 'font'>> & Pick<SpanStyle, 'size' | 'font'>;
+
 /** The resolved style of an element: its own data attributes over its parent's. */
-function styleOf(el: Element, parent: Required<SpanStyle>): Required<SpanStyle> {
+function styleOf(el: Element, parent: Resolved): Resolved {
   const d = (el as HTMLElement).dataset;
   if (!d) return parent;
   return {
@@ -55,14 +63,16 @@ function styleOf(el: Element, parent: Required<SpanStyle>): Required<SpanStyle> 
     underline: d.u !== undefined ? d.u === '1' : parent.underline,
     strikethrough: d.s !== undefined ? d.s === '1' : parent.strikethrough,
     color: d.c ?? parent.color,
+    size: d.z !== undefined ? Number(d.z) : parent.size,
+    font: d.f ?? parent.font,
   };
 }
 
 /** Reads a node (and what it holds) into plain text and the spans where it differs from `base`. */
-function walk(node: Node, base: BaseTextStyle, startStyle?: Required<SpanStyle>): Walk {
-  const own: Required<SpanStyle> = { bold: !!base.bold, italic: !!base.italic, underline: !!base.underline, strikethrough: !!base.strikethrough, color: base.color.toLowerCase() };
+function walk(node: Node, base: BaseTextStyle, startStyle?: Resolved): Walk {
+  const own: Resolved = { bold: !!base.bold, italic: !!base.italic, underline: !!base.underline, strikethrough: !!base.strikethrough, color: base.color.toLowerCase() };
   const out: Walk = { text: '', spans: [] };
-  const add = (s: string, st: Required<SpanStyle>) => {
+  const add = (s: string, st: Resolved) => {
     if (!s) return;
     const diff: SpanStyle = {};
     if (st.bold !== own.bold) diff.bold = st.bold;
@@ -70,10 +80,12 @@ function walk(node: Node, base: BaseTextStyle, startStyle?: Required<SpanStyle>)
     if (st.underline !== own.underline) diff.underline = st.underline;
     if (st.strikethrough !== own.strikethrough) diff.strikethrough = st.strikethrough;
     if (st.color.toLowerCase() !== own.color) diff.color = st.color;
+    if (st.size !== undefined) diff.size = st.size;
+    if (st.font !== undefined) diff.font = st.font;
     if (Object.keys(diff).length) out.spans.push({ start: out.text.length, end: out.text.length + s.length, style: diff });
     out.text += s;
   };
-  const visit = (n: Node, st: Required<SpanStyle>) => {
+  const visit = (n: Node, st: Resolved) => {
     if (n.nodeType === Node.TEXT_NODE) {
       add((n as Text).data.replace(/\r\n?/g, '\n').replace(/​/g, ''), st);
       return;

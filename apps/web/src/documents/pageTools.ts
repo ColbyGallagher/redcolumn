@@ -1,5 +1,6 @@
-import { PDFDocument, type PDFPage } from 'pdf-lib';
+import { PDFDocument, PDFName, type PDFPage } from 'pdf-lib';
 import { applyMatrix, pageMatrix } from '@nb/markup/export';
+import { copyLayers } from './importedLayers';
 import { openForEdit } from './incremental';
 
 /** A rectangle in page space: points, origin at the top-left of the displayed (rotated) page. */
@@ -37,6 +38,7 @@ export async function replacePages(target: ArrayBuffer | Uint8Array, source: Arr
     doc.removePage(at);
     doc.insertPage(at, copies[i]!);
   });
+  copyLayers(src, doc, sourcePages.map((p, i) => [src.getPage(p), copies[i]!]));
   return save();
 }
 
@@ -44,7 +46,9 @@ export async function replacePages(target: ArrayBuffer | Uint8Array, source: Arr
 export async function appendPages(target: ArrayBuffer | Uint8Array, source: ArrayBuffer | Uint8Array, sourcePages: readonly number[]): Promise<Uint8Array> {
   const { doc, save } = await openForEdit(target);
   const src = await PDFDocument.load(source, { ignoreEncryption: true });
-  for (const page of await doc.copyPages(src, [...sourcePages])) doc.addPage(page);
+  const copies = await doc.copyPages(src, [...sourcePages]);
+  for (const page of copies) doc.addPage(page);
+  copyLayers(src, doc, sourcePages.map((p, i) => [src.getPage(p), copies[i]!]));
   return save();
 }
 
@@ -118,7 +122,9 @@ export async function splitPdf(bytes: ArrayBuffer | Uint8Array, parts: readonly 
   const out: Uint8Array[] = [];
   for (const pages of parts) {
     const doc = await PDFDocument.create();
-    for (const p of await doc.copyPages(src, [...pages])) doc.addPage(p);
+    const copies = await doc.copyPages(src, [...pages]);
+    for (const p of copies) doc.addPage(p);
+    copyLayers(src, doc, pages.map((p, i) => [src.getPage(p), copies[i]!]));
     out.push(await doc.save());
   }
   return out;
@@ -172,6 +178,9 @@ export async function splitPdfBySize(bytes: ArrayBuffer | Uint8Array, maxBytes: 
     parts.push(saved);
     ranges.push(pages);
   }
+  // Parts grow a page at a time, which would list each layer once per page: a layered file's parts
+  // are written again, their pages copied together.
+  if (src.catalog.has(PDFName.of('OCProperties'))) return { parts: await splitPdf(bytes, ranges), ranges };
   return { parts, ranges };
 }
 

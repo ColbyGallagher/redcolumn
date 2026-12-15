@@ -11,6 +11,7 @@ reference_data/cad-corpus/
 scripts/help/failed-*.png
 e2e/test-results/
 e2e/playwright-report/
+e2e/visual-report/
 apps/web/dist-e2e/
 media/tool-gifs/
 

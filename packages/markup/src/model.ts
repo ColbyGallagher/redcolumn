@@ -1,4 +1,4 @@
-import { effectiveKind, expandArcs, isMeasureKind, type ManualQuantity, type MeasureKind, type MeasureProps, type Slope } from '@nb/measure';
+import { effectiveKind, expandArcs, isMeasureKind, type ManualQuantity, type MeasureKind, type MeasureProps, type Scale, type Slope } from '@nb/measure';
 import { arcPoints } from './arc.ts';
 import { TYPE_INFO } from './types.ts';
 import type { StampContent } from './stamp';
@@ -11,6 +11,19 @@ import { lineEnds, type BlendMode, type FontFamily, type LineDash, type LineEndi
 
 /** Point in page space: PDF points, origin at the top-left of the displayed (rotated) page, y down. */
 export type Point = [x: number, y: number];
+
+/** Cubic Bézier control points `[c1, c2]` for one segment from `points[i]` to `points[i + 1]`, in page space. */
+export type CubicCurve = [Point, Point];
+
+/** One draggable cubic Bézier control handle on a curved markup. */
+export interface CurveHandle {
+  segment: number;
+  /** 0 = outgoing handle attached to segment start vertex; 1 = incoming handle attached to segment end vertex. */
+  end: 0 | 1;
+  anchor: Point;
+  at: Point;
+  hole?: number;
+}
 
 export type MarkupType =
   | 'line'
@@ -211,6 +224,11 @@ export interface MarkupStyle {
   arcRadius?: number;
   /** Clouds: arcs bulge inward rather than outward. */
   cloudInside?: boolean;
+  /**
+   * Clouds: Bluebeam's scallops, evenly spaced round the whole outline, each running a little past
+   * the next to leave a hook. Set on clouds imported from Bluebeam; `arcRadius` is the arcs' radius.
+   */
+  cloudHooks?: boolean;
   /** Clouds: draw the outline with a straight line style instead of cloud bubbles. */
   noCloud?: boolean;
   /** Rectangles, polygons and polylines: corners rounded to this radius in points (Round All Corners). */
@@ -272,8 +290,19 @@ export interface MarkupStyle {
    * points toward the end point. Past an end, the dimension line runs on out to it.
    */
   labelOffset?: number;
-  /** Length and Dimension: the text's turn in degrees, clockwise, from where it would sit. */
+  /**
+   * Length and Dimension: the text's turn in degrees, clockwise, from where it would sit. Other
+   * imported measurements keep their label's turn here too.
+   */
   labelRotation?: number;
+  /**
+   * The label runs along the measured line (a path's: its last segment, and each segment's label
+   * along its own), reading whichever way is nearer this angle in degrees, clockwise. Set on
+   * measurements imported from Bluebeam.
+   */
+  labelAlong?: number;
+  /** Length and Dimension: the line breaks around the text, which sits on it (as Bluebeam draws them). */
+  labelInline?: boolean;
   /**
    * Other measurements: how far their label (the total) has been dragged from where it would sit, in
    * page points (by the knob under it).
@@ -415,8 +444,15 @@ export interface Markup {
   holes?: Point[][];
   /** Cutouts' curved edges: per cutout, its bulges (as `bulges`), or null where it is all straight. */
   holeBulges?: (number[] | null)[];
+  /** Cutouts' cubic Bézier edges: per cutout, its `curves`, or null where straight. */
+  holeCurves?: ((CubicCurve | null)[] | null)[];
   /** Measurements: depth or height in meters (volume for areas, wall area for lengths). */
   depth?: number;
+  /**
+   * An imported measurement's own scale, where the page's would read differently: it applies while
+   * the page has no scale, or has this one in other units (see `scaleOfMarkup`).
+   */
+  measureScale?: Scale;
   /** Measurements: the document assembly (see `Assembly`) whose quantities it stands for. */
   assemblyId?: string;
   /** Measurements: per assembly item id, a quantity (before waste) set by hand instead of the item's formula. */
@@ -433,6 +469,8 @@ export interface Markup {
   manual?: ManualQuantity;
   /** Polylength, area, perimeter and volume: curved segments (per segment, its bulge; see @nb/measure's arcSegment). */
   bulges?: number[];
+  /** Cubic Bézier segments (e.g. Bluebeam /Curves): per segment, `[c1, c2]` in page space, or null when straight. */
+  curves?: (CubicCurve | null)[];
   /** Hyperlinks: where clicking the markup goes. */
   link?: LinkAction;
   /** Legends: which markups they list, those on their own page or in the whole document. */
@@ -508,6 +546,11 @@ export interface Markup {
   capture?: string;
   /** Clockwise rotation in degrees about the centre of the markup's box (box-shaped types). */
   rotation?: number;
+  /**
+   * Count markups: how far each marker is turned about its own point, in degrees clockwise (a
+   * Bluebeam check mark that turned with its sheet). `rotation` would swing the points themselves.
+   */
+  markerRotation?: number;
   /** File Attachment markups: the embedded file. */
   attachment?: Attachment;
   /**
@@ -555,6 +598,11 @@ export interface PdfAnnotLink {
   image?: string;
   /** A Bluebeam Space (/BSISpaces entry) rather than an annotation. */
   space?: boolean;
+  /**
+   * A measurement whose value the file writes a little differently than we format it: `saved` is
+   * shown for as long as the geometry and scale still give `computed`.
+   */
+  shownValue?: { computed: string; saved: string };
 }
 
 /**
@@ -701,29 +749,48 @@ export function circleOf(m: Pick<Markup, 'type' | 'points'>): { cx: number; cy: 
   return null;
 }
 
-/** A markup's geometry: its points and any cutouts. */
-export type Geometry = Pick<Markup, 'points' | 'holes' | 'bulges'>;
+/** A markup's geometry: its points, cutouts and any cubic curve handles. */
+export type Geometry = Pick<Markup, 'points' | 'holes' | 'bulges' | 'curves' | 'holeCurves'>;
 
 /**
  * A measurement's dragged labels (`labelShift`, `segmentLabelShifts`) passed through `f`, the turn,
  * mirror or scale of the markup they belong to; null when none has been dragged.
  */
-export function labelShiftsMapped(style: MarkupStyle, f: (v: [number, number]) => [number, number]): Pick<MarkupStyle, 'labelShift' | 'segmentLabelShifts'> | null {
-  if (!style.labelShift && !style.segmentLabelShifts) return null;
+export function labelShiftsMapped(style: MarkupStyle, f: (v: [number, number]) => [number, number]): Pick<MarkupStyle, 'labelShift' | 'segmentLabelShifts' | 'labelAlong'> | null {
+  const along = style.labelAlong;
+  if (!style.labelShift && !style.segmentLabelShifts && along === undefined) return null;
   // (+ 0 turns a negative zero into zero.)
   const g = (v: [number, number]): [number, number] => {
     const [x, y] = f(v);
     return [x + 0, y + 0];
   };
+  // A mirror leaves the reading direction alone: text is never mirrored, and turning the direction
+  // would stand it on its head.
+  const [x0, x1] = [f([1, 0]), f([0, 1])];
+  const mirrored = x0[0] * x1[1] - x0[1] * x1[0] < 0;
   return {
     ...(style.labelShift ? { labelShift: g(style.labelShift) } : {}),
     ...(style.segmentLabelShifts ? { segmentLabelShifts: style.segmentLabelShifts.map((v) => (v ? g(v) : null)) } : {}),
+    ...(along === undefined || mirrored ? {} : { labelAlong: directionOf(g([Math.cos((along * Math.PI) / 180), Math.sin((along * Math.PI) / 180)])) }),
   };
 }
 
-/** The markup's points and cutouts passed through `f` (a move, flip or rotation). */
+const directionOf = ([x, y]: [number, number]) => Math.round((Math.atan2(y, x) * 18000) / Math.PI) / 100 + 0;
+
+/** The markup's points, cutouts and cubic curve handles passed through `f` (a move, flip or rotation). */
 export function mapGeometry(m: Geometry, f: (p: Point) => Point): Geometry {
-  return m.holes ? { points: m.points.map(f), holes: m.holes.map((h) => h.map(f)) } : { points: m.points.map(f) };
+  const mapCurveList = (list: (CubicCurve | null)[]) => list.map((c): CubicCurve | null => (c ? [f(c[0]), f(c[1])] : null));
+  return {
+    points: m.points.map(f),
+    ...(m.holes ? { holes: m.holes.map((h) => h.map(f)) } : {}),
+    ...(m.curves ? { curves: mapCurveList(m.curves) } : {}),
+    ...(m.holeCurves ? { holeCurves: m.holeCurves.map((h) => (h ? mapCurveList(h) : null)) } : {}),
+  };
+}
+
+/** How many segments a measurement's path has: an area's or volume's closes back to its start. */
+export function segmentCount(m: Pick<Markup, 'type' | 'points'>): number {
+  return m.type === 'area' || m.type === 'volume' ? m.points.length : m.points.length - 1;
 }
 
 /** What a markup's measurement depends on besides its points. */
@@ -741,13 +808,26 @@ export function markupBounds(m: Markup): Rect {
   return boundsOf(corners);
 }
 
-/** Types that can be turned to any angle (Rotate): box-shaped markups. */
-export const ROTATABLE: ReadonlySet<MarkupType> = new Set<MarkupType>(['rect', 'ellipse', 'cloud', 'text', 'typewriter', 'image', 'signature', 'stamp', 'flagLabel', 'flowShape', 'callout', 'legend']);
+/** Types that can be turned to any angle (Rotate): box-shaped markups, and an elliptical arc (its ellipse's box). */
+export const ROTATABLE: ReadonlySet<MarkupType> = new Set<MarkupType>(['rect', 'ellipse', 'ellipticalArc', 'cloud', 'text', 'typewriter', 'image', 'signature', 'stamp', 'flagLabel', 'flowShape', 'callout', 'legend']);
 
 /** The point a markup turns about: the centre of its box. */
 export function rotationCentre(m: Pick<Markup, 'type' | 'points'>): Point {
   const b = contentBox(m);
   return [b.x + b.w / 2, b.y + b.h / 2];
+}
+
+/**
+ * Types the rotate grip turns by moving their points (a three-point arc is its points, with no box to
+ * turn): `turnedPoints` gives them where the grip leaves them, unturned.
+ */
+export const TURNED_BY_POINTS: ReadonlySet<MarkupType> = new Set<MarkupType>(['arc']);
+
+/** A markup's points turned `degrees` clockwise about its middle, as the rotate grip leaves a `TURNED_BY_POINTS` type. */
+export function turnedPoints(m: Pick<Markup, 'type' | 'points'>, degrees: number): Pick<Markup, 'points' | 'rotation'> {
+  const c = rotationCentre(m);
+  const tidy = (v: number) => Math.round(v * 1e6) / 1e6 + 0;
+  return { points: m.points.map((p) => rotatePoint(p, c, degrees)).map(([x, y]) => [tidy(x), tidy(y)] as Point), rotation: undefined };
 }
 
 /** `p` turned `degrees` clockwise (page space is y down) about `c`. */
@@ -794,10 +874,93 @@ export function unrotate(m: Markup, p: Point): Point {
   return m.rotation ? rotatePoint(p, rotationCentre(m), -m.rotation) : p;
 }
 
-/** The points of a markup's outline, with curved measurement segments traced along their arcs. */
-export function outlinePoints(m: Pick<Markup, 'type' | 'points' | 'bulges'>): Point[] {
+/** Samples a path with cubic Bézier segments into a polyline (for bounds, measurements and hit testing). */
+export function expandCurves(points: readonly Point[], curves: readonly (CubicCurve | null)[], closed = false, steps = 16): Point[] {
+  const n = points.length;
+  if (n < 2) return [...points];
+  const segs = closed ? n : n - 1;
+  const out: Point[] = [];
+  for (let i = 0; i < segs; i++) {
+    const p = points[i]!;
+    const q = points[(i + 1) % n]!;
+    const c = curves[i];
+    if (i === 0) out.push(p);
+    if (!c) {
+      if (!closed || i < segs - 1) out.push(q);
+      continue;
+    }
+    const [c1, c2] = c;
+    const end = closed && i === segs - 1 ? steps - 1 : steps;
+    for (let k = 1; k <= end; k++) {
+      const t = k / steps;
+      const mt = 1 - t;
+      out.push([
+        mt ** 3 * p[0] + 3 * mt * mt * t * c1[0] + 3 * mt * t * t * c2[0] + t ** 3 * q[0],
+        mt ** 3 * p[1] + 3 * mt * mt * t * c1[1] + 3 * mt * t * t * c2[1] + t ** 3 * q[1],
+      ]);
+    }
+  }
+  return out;
+}
+
+/** Cubic Bézier control points `[c1, c2]` matching a circular arc from `a` to `b` with `bulge`. */
+export function bulgeToCubic(a: Point, b: Point, bulge: number): CubicCurve {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const chord = Math.hypot(dx, dy);
+  if (!(chord > 0) || Math.abs(bulge) < 1e-6) return [a, b];
+  const ux = dx / chord;
+  const uy = dy / chord;
+  const nx = uy;
+  const ny = -ux;
+  const half = 2 * Math.atan(bulge);
+  const sinH = Math.sin(half);
+  const cosH = Math.cos(half);
+  const radius = chord / (2 * Math.abs(sinH));
+  const h = (4 / 3) * Math.tan(Math.abs(half) / 2) * radius;
+  const t0x = ux * cosH + nx * sinH;
+  const t0y = uy * cosH + ny * sinH;
+  const t1x = ux * cosH - nx * sinH;
+  const t1y = uy * cosH - ny * sinH;
+  return [
+    [a[0] + t0x * h, a[1] + t0y * h],
+    [b[0] - t1x * h, b[1] - t1y * h],
+  ];
+}
+
+/** Draggable cubic Bézier control handles of a markup (in page space), from `curves` or `bulges`. */
+export function curveHandles(m: Pick<Markup, 'type' | 'points' | 'curves' | 'bulges' | 'holes' | 'holeCurves' | 'holeBulges'>): CurveHandle[] {
+  const out: CurveHandle[] = [];
+  const collect = (
+    pts: readonly Point[],
+    curves: readonly (CubicCurve | null)[] | null | undefined,
+    bulges: readonly number[] | null | undefined,
+    closed: boolean,
+    hole?: number,
+  ) => {
+    if (pts.length < 2 || (!curves?.some(Boolean) && !bulges?.some(Boolean))) return;
+    const segs = closed ? pts.length : pts.length - 1;
+    for (let i = 0; i < segs; i++) {
+      const p = pts[i]!;
+      const q = pts[(i + 1) % pts.length]!;
+      const c = curves?.[i] ?? (bulges?.[i] ? bulgeToCubic(p, q, bulges[i]!) : null);
+      if (!c) continue;
+      if (Math.hypot(c[0][0] - p[0], c[0][1] - p[1]) > 0.5) out.push({ segment: i, end: 0, anchor: p, at: c[0], ...(hole !== undefined ? { hole } : {}) });
+      if (Math.hypot(c[1][0] - q[0], c[1][1] - q[1]) > 0.5) out.push({ segment: i, end: 1, anchor: q, at: c[1], ...(hole !== undefined ? { hole } : {}) });
+    }
+  };
+  const closed = m.type !== 'polyline' && m.type !== 'polylength' && m.type !== 'connector';
+  collect(m.points, m.curves, m.bulges, closed);
+  m.holes?.forEach((h, i) => collect(h, m.holeCurves?.[i], m.holeBulges?.[i], true, i));
+  return out;
+}
+
+/** The points of a markup's outline, with curved segments traced along their cubic curves or arcs. */
+export function outlinePoints(m: Pick<Markup, 'type' | 'points' | 'bulges' | 'curves'>): Point[] {
+  const closed = m.type !== 'polyline' && m.type !== 'polylength' && m.type !== 'connector';
+  if (m.curves?.some(Boolean)) return expandCurves(m.points, m.curves, closed);
   if (!m.bulges?.some(Boolean)) return m.points;
-  return expandArcs(m.points, m.bulges, m.type !== 'polylength');
+  return expandArcs(m.points, m.bulges, closed);
 }
 
 /**
@@ -829,7 +992,9 @@ function unrotatedBounds(m: Markup): Rect {
     (m.type === 'cloud' || m.type === 'polygonCloud' ? cloudReach(m) : 0) +
     (isMeasureKind(m.type) ? markerSize(m) * (m.type === 'angle' ? 3 : 1) : 0) +
     (m.type === 'length' || m.type === 'dimension' ? Math.abs(m.style.leader ?? 0) : 0);
-  const out = { x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 };
+  let out = { x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 };
+  const tips = miterTips(m);
+  if (tips.length) out = boundsOf([[out.x, out.y], [out.x + out.w, out.y + out.h], ...tips]);
   // Text slid past an end takes the dimension line out with it.
   const line = dimensionLine(m);
   if (!line) return out;
@@ -863,10 +1028,36 @@ export function markerSize(m: Markup): number {
   return m.style.arcRadius ?? Math.max(3, m.style.width * 3);
 }
 
-/** Length of a line ending (arrowhead length, tick length, circle diameter), in points. */
+/**
+ * The size of a line ending in points: the length of an arrowhead's sides. As in Revu it is nine
+ * line widths, and the other endings are in proportion (see `lineEnding`).
+ */
 export function capSize(m: Markup): number {
-  const base = isMeasureKind(m.type) ? markerSize(m) * 2 : Math.max(6, m.style.width * 4);
-  return base * (m.style.capScale ?? 1);
+  return (m.style.width || 1) * 9 * (m.style.capScale ?? 1);
+}
+
+/** PDF's usual limit on how far a pointed corner reaches, as a multiple of the line width: sharper ones are cut off. */
+export const MITER_LIMIT = 10;
+
+/** The outer points of a path's pointed corners, which reach past half the line width. */
+function miterTips(m: Markup): Point[] {
+  const closed = m.type === 'polygon' || m.type === 'area' || m.type === 'perimeter' || m.type === 'volume' || m.type === 'space';
+  if (!closed && m.type !== 'polyline' && m.type !== 'polylength' && m.type !== 'connector' && m.type !== 'angle') return [];
+  const n = m.points.length;
+  return m.points.flatMap((p, i): Point[] => {
+    if (!closed && (i === 0 || i === n - 1)) return [];
+    const [u, v] = [m.points[(i - 1 + n) % n]!, m.points[(i + 1) % n]!].map((q) => {
+      const d = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+      return [(q[0] - p[0]) / d, (q[1] - p[1]) / d] as const;
+    }) as [readonly [number, number], readonly [number, number]];
+    // One over the sine of half the corner's angle.
+    const ratio = 1 / Math.sqrt(Math.max((1 - u[0] * v[0] - u[1] * v[1]) / 2, 1e-12));
+    const [sx, sy] = [u[0] + v[0], u[1] + v[1]];
+    const s = Math.hypot(sx, sy);
+    if (ratio > MITER_LIMIT || s < 1e-9) return [];
+    const reach = (m.style.width / 2) * ratio;
+    return [[p[0] - (sx / s) * reach, p[1] - (sy / s) * reach]];
+  });
 }
 
 /** Radius of the arcs along a cloud's edge. */
@@ -880,6 +1071,23 @@ export function cloudBumps(len: number, radius: number): { n: number; r: number 
   return { n, r: len / n / 2 };
 }
 
+/** A hooked scallop's radius as a share of the distance to the next one's centre. */
+const HOOKED_RADIUS_PER_SPACING = 0.6;
+
+/**
+ * How a hooked cloud's outline is shared out: the number of scallops, the distance along the outline
+ * between their centres (stretched so they fit it exactly, round the corners) and their radius.
+ */
+export function hookedCloudSpacing(corners: readonly Point[], radius: number): { n: number; spacing: number; r: number } {
+  const perimeter = corners.reduce((sum, p, i) => {
+    const q = corners[(i + 1) % corners.length]!;
+    return sum + Math.hypot(q[0] - p[0], q[1] - p[1]);
+  }, 0);
+  const n = Math.max(3, Math.round(perimeter / (radius / HOOKED_RADIUS_PER_SPACING)));
+  const spacing = perimeter / n;
+  return { n, spacing, r: spacing * HOOKED_RADIUS_PER_SPACING };
+}
+
 /**
  * How far a cloud's bumps stand out from its outline. Bumps stretch to fit their edge, so a short
  * edge's single bump can be up to half again the nominal radius: padding by the nominal radius
@@ -889,6 +1097,7 @@ export function cloudReach(m: Markup): number {
   if (m.style.noCloud) return 0;
   const radius = cloudRadius(m);
   const pts = m.type === 'cloud' ? cloudCorners(m.points) : m.points;
+  if (m.style.cloudHooks) return hookedCloudSpacing(pts, radius).r;
   let reach = radius;
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i]!;

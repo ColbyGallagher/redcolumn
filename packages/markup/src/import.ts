@@ -1,9 +1,11 @@
 import { sanitizeAiOrigin } from './aiReview';
 import { isLinkKind, type DetectedLink, type LinkKind } from '@nb/sheets';
-import { bulgeThrough, type Scale } from '@nb/measure';
-import { DEFAULT_STYLES, flagTip, labelPatch, isTextType, MARKUP_TYPES, rotatePoint, type Markup, type MarkupStyle, type MarkupType, type Point, type Reply } from './model';
-import { COUNT_STYLE_FROM_PDF } from './countSymbol';
+import { bulgeThrough, DEFAULT_SCALE, METERS_PER_UNIT, type Scale } from '@nb/measure';
+import { DEFAULT_STYLES, flagTip, labelPatch, isTextType, MARKUP_TYPES, rotatePoint, type CubicCurve, type Markup, type MarkupStyle, type MarkupType, type Point, type Reply } from './model';
+import { COUNT_STYLE_FROM_PDF, isCustomCount } from './countSymbol';
+import { countMarkerTurn } from './geometry';
 import {
+  APP_DATA_KEY,
   arr,
   cleanText,
   colorHex,
@@ -24,18 +26,22 @@ import {
   refNum,
   statusIdOf,
   str,
+  unitOf,
   userToPage,
   type PdfDictValue,
   type PdfExtras,
+  type PdfValue,
 } from './bluebeam';
 import { markupDigest } from './digest';
 import { readBsiLegend } from './bsiLegend';
+import { bluebeamLabelLook, ownMeasureScale, savedValueText } from './measureLook';
 import { readLineStyle } from './lineStyle';
-import { blendModeOfPdf, effectiveBlendMode, type LineDash } from './style';
+import { blendModeOfPdf, effectiveBlendMode, styleCapabilities, type LineDash } from './style';
+import { importHatch } from './bluebeamHatch';
 import { familyFromPdfName } from './fonts';
 import { spansFromRichText } from './richText';
 import { baseTextStyle, type TextSpan } from './textSpans';
-import type { Viewport } from './viewports';
+import { scaleOfMarkup, type Viewport } from './viewports';
 
 /** What import needs from an existing PDF annotation (matches pdf-core's PdfAnnotation). */
 export interface ImportableAnnotation {
@@ -78,6 +84,49 @@ export interface ImportableAnnotation {
   picture?: string;
 }
 
+/**
+ * An annotation dictionary as the importer's view of a PDF annotation (page space, y down), for
+ * annotations read without PDFium: FDF files and Revu tool sets. `objectNumber` is its object in
+ * the file, 0 for none.
+ */
+export function importableFromDict(index: number, r: PdfDictValue, toPage: (x: number, y: number) => [number, number], objectNumber = 0): ImportableAnnotation {
+  const box = nums(r.Rect);
+  const corners = box.length >= 4 ? [toPage(box[0]!, box[1]!), toPage(box[2]!, box[3]!)] : null;
+  const rect = corners
+    ? { x: Math.min(corners[0]![0], corners[1]![0]), y: Math.min(corners[0]![1], corners[1]![1]), w: Math.abs(corners[1]![0] - corners[0]![0]), h: Math.abs(corners[1]![1] - corners[0]![1]) }
+    : { x: 0, y: 0, w: 0, h: 0 };
+  const subtype = nameOf(r.Subtype) ?? 'Unknown';
+  const line = nums(r.L);
+  const quadPoints = nums(r.QuadPoints);
+  const quads: [number, number][][] = [];
+  for (let i = 0; i + 7 < quadPoints.length; i += 8) quads.push(pagePoints(quadPoints.slice(i, i + 8), toPage) as [number, number][]);
+  const border = dict(r.BS);
+  return {
+    index,
+    subtype,
+    rect,
+    color: colorHex(r.C),
+    interior: colorHex(r.IC),
+    opacity: num(r.CA) ?? 1,
+    borderWidth: num(border?.W) ?? nums(r.Border)[2] ?? 1,
+    contents: str(r.Contents) ?? '',
+    author: str(r.T) ?? '',
+    intent: nameOf(r.IT) ?? '',
+    cloudy: dict(r.BE) !== null,
+    multiply: nameOf(r.BM) === 'Multiply',
+    blend: nameOf(r.BM) ?? undefined,
+    objectNumber,
+    da: str(r.DA) ?? '',
+    appData: str(r[APP_DATA_KEY]) ?? '',
+    flags: num(r.F) ?? 0,
+    vertices: subtype === 'Polygon' || subtype === 'PolyLine' ? (pagePoints(nums(r.Vertices), toPage) as [number, number][]) : [],
+    ink: subtype === 'Ink' ? arr(r.InkList).map((g) => pagePoints(nums(g), toPage) as [number, number][]) : [],
+    line: subtype === 'Line' && line.length >= 4 ? [toPage(line[0]!, line[1]!), toPage(line[2]!, line[3]!)] : null,
+    ...(quads.length ? { quads } : {}),
+    link: null,
+  };
+}
+
 export interface ImportResult {
   markups: Markup[];
   links: DetectedLink[];
@@ -91,9 +140,17 @@ export interface ImportResult {
   statuses?: { name: string; model: string }[];
 }
 
+/** Whether a PDF Text (Note) annotation uses a custom icon (/Name other than Note/Comment). */
+export function isCustomNoteIcon(raw: PdfDictValue | null | undefined): boolean {
+  const name = nameOf(raw?.Name);
+  return !!name && name !== 'Note' && name !== 'Comment';
+}
+
 /** Annotation flags: Invisible, Hidden, NoView. Such annotations are never shown. */
 const NOT_SHOWN = 1 | 2 | 32;
 const LOCKED = 128;
+/** The radius of Bluebeam's cloud arcs in points per unit of /BE /I (0.1 inch = 7.2 pt spacing × 0.6). */
+const REVU_CLOUD_RADIUS = 4.32;
 
 /**
  * The font name and size a /DA string sets with its `Tf` operator (`/Helv 12 Tf`), found by
@@ -182,6 +239,9 @@ export function importAnnotations(
   const now = Date.now();
   /** Count markups by the group their items' annotations share. */
   const counts = new Map<string, Markup>();
+  /** Counts we wrote, by ID, and the annotations of their items after the one holding the data. */
+  const ourCounts = new Map<string, { markup: Markup; perItem: boolean }>();
+  const countItems = new Map<string, number[]>();
   const page = extras?.pages[pageIndex] ?? null;
   const toPage = page ? userToPage(page.matrix) : null;
 
@@ -319,6 +379,9 @@ export function importAnnotations(
         if (modified ?? created) m.modifiedAt = (modified ?? created)!;
       }
     }
+    // A picture taken of the original's appearance: while the markup still shows it, saving keeps
+    // that appearance (vectors and all) rather than the picture.
+    const picture = ours ? undefined : a.subtype === 'Stamp' || a.subtype === 'FileAttachment' ? m.image : m.style.countSymbol?.image;
     m.pdfAnnot = {
       index: a.index,
       digest: '',
@@ -327,7 +390,7 @@ export function importAnnotations(
       ...(t?.owned.length ? { owned: [...t.owned].sort((x, y) => x - y) } : {}),
       status: m.status,
       ...(m.checked !== undefined ? { checked: m.checked } : {}),
-      ...(m.image && !ours && (a.subtype === 'Stamp' || a.subtype === 'FileAttachment') ? { image: markupDigest({ image: m.image } as Markup) } : {}),
+      ...(picture ? { image: markupDigest({ image: picture } as Markup) } : {}),
     };
     return m;
   };
@@ -348,6 +411,17 @@ export function importAnnotations(
           const attachment = data.attachment && !data.attachment.data && a.file ? { ...data.attachment, data: toBase64(a.file.data) } : data.attachment;
           const { pdfAnnot: _stale, ...rest } = data;
           const m = finish({ ...rest, pageIndex, ...(attachment ? { attachment } : {}) }, a, r, null, true);
+          // Earlier versions gave every item of an edited count the count's data, each with its own
+          // point only: they are one count.
+          const perItem = m.type === 'count' && m.points.length === 1;
+          const same = perItem ? ourCounts.get(m.id) : undefined;
+          if (same?.perItem) {
+            same.markup.points = [...same.markup.points, m.points[0]!];
+            joinCountItem(same.markup, m, a.index);
+            imported.push(a.index);
+            continue;
+          }
+          if (m.type === 'count') ourCounts.set(m.id, { markup: m, perItem });
           // An AI draft's record is checked like anything else read from a file.
           if (m.ai !== undefined) {
             const ai = sanitizeAiOrigin(m.ai);
@@ -367,8 +441,10 @@ export function importAnnotations(
           imported.push(a.index);
           continue;
         }
-        // A reply we exported: its markup carries it already.
+        // A reply we exported, or a count's further item: its markup carries it already.
         if (data && typeof data === 'object' && 'replyTo' in data) {
+          const id = (data as { replyTo: unknown }).replyTo;
+          if (a.subtype === 'Polygon' && typeof id === 'string') countItems.set(id, [...(countItems.get(id) ?? []), a.index]);
           imported.push(a.index);
           continue;
         }
@@ -427,8 +503,22 @@ export function importAnnotations(
         opacity: a.opacity,
         ...f.style,
       };
+      if (r && toPage && styleCapabilities(f.type).hatch) {
+        // The pattern lies in user space, so it turns with the sheet. A shape with its own turn
+        // counts the sheet's in `rotation`, which turns the hatch too.
+        const ownTurn = f.extra?.rotation !== undefined || ((a.subtype === 'Square' || a.subtype === 'Circle') && (num(r.Rotation) ?? 0) % 360 !== 0);
+        const origin = toPage(0, 0);
+        const hatch = importHatch(r, (x, y) => {
+          if (ownTurn) return [x, -y];
+          const p = toPage(x, y);
+          return [p[0] - origin[0], p[1] - origin[1]];
+        });
+        const fillOpacity = num(r.FillOpacity);
+        if (hatch) Object.assign(style, hatch, fillOpacity !== null && fillOpacity < 1 ? { fillOpacity } : {});
+      }
+      if (r && toPage) Object.assign(style, bluebeamLabelLook({ type: f.type, points: f.points, style, extra: f.extra }, r, toPage));
       // Any other blend than the type's own default is the markup's choice.
-      const blend = blendModeOfPdf((r && nameOf(r.BM)) || a.blend);
+      const blend = blendModeOfPdf((r && (nameOf(r.BM) ?? nameOf(r.APBlendMode))) || a.blend);
       if (blend && blend !== effectiveBlendMode({ type: f.type, style })) style.blendMode = blend;
       if (!r) {
         if (f.type === 'note') {
@@ -471,6 +561,7 @@ export function importAnnotations(
         ...(textual ? { text: f.text ?? contents } : comment ? { comment } : {}),
         ...(textual && isTextType(f.type) ? richSpans(r, a, f.text ?? contents, style) : {}),
         ...(f.extra ?? {}),
+        ...(r && f.measure ? depthOf(r) : {}),
         ...(f.type === 'attachment' && a.file ? { attachment: { name: a.file.name, mime: mimeOf(a.file.name), size: a.file.data.length, data: toBase64(a.file.data) } } : {}),
         status: 'none',
         author: a.author || 'Imported',
@@ -478,14 +569,14 @@ export function importAnnotations(
         modifiedAt: now,
       };
       const done = finish(m, a, r, found.length > 1 ? k : null, false);
+      const shownValue = r ? savedValueText(done, r) : null;
+      if (shownValue && done.pdfAnnot) done.pdfAnnot.shownValue = shownValue;
       // Bluebeam writes a count as one annotation per item, grouped: they become one count markup.
       const group = done.type === 'count' && done.points.length === 1 ? done.groupId : undefined;
       const into = group ? counts.get(group) : undefined;
       if (into?.pdfAnnot) {
         into.points.push(done.points[0]!);
-        into.pdfAnnot.members!.push(a.index);
-        if (done.pdfAnnot?.owned) into.pdfAnnot.owned = [...(into.pdfAnnot.owned ?? []), ...done.pdfAnnot.owned];
-        if (done.replies) into.replies = [...(into.replies ?? []), ...done.replies];
+        joinCountItem(into, done, a.index);
         return;
       }
       if (group && done.pdfAnnot) {
@@ -508,6 +599,13 @@ export function importAnnotations(
     }
   }
 
+  // The annotations of a count's further items are saved with it, and with their replies and states.
+  for (const [id, indices] of countItems) {
+    const count = ourCounts.get(id)?.markup;
+    if (!count) continue;
+    for (const index of indices) joinCountItem(count, { pdfAnnot: { index, digest: '', owned: threads.get(index)?.owned } }, index);
+  }
+
   // Popups, replies and states of annotations left as they are (stamps, form fields) stay too.
   const represented = new Set(markups.flatMap((m) => (m.pdfAnnot ? [m.pdfAnnot.index, ...(m.pdfAnnot.members ?? [])] : [])));
   // A group left with one markup (a count's items, merged) is no group.
@@ -520,9 +618,6 @@ export function importAnnotations(
   }
   // Bluebeam Spaces live on the page, not in /Annots.
   if (page) markups.push(...importSpaces(pageIndex, page, now));
-  // A markup whose text was changed elsewhere is saved afresh, so its appearance and our copy agree again.
-  for (const m of markups) if (m.pdfAnnot) m.pdfAnnot.digest = redraw.has(m) ? '' : markupDigest(m);
-
   const vp = page ? importViewports(pageIndex, page) : null;
   if (vp?.scale && page) {
     // Bluebeam shows areas and volumes in the units its measurements' own /Measure says (e.g. m²
@@ -558,6 +653,15 @@ export function importAnnotations(
     }
     vp.scale = s;
   }
+  if (page) {
+    for (const m of markups) {
+      const r = m.pdfAnnot && !m.pdfAnnot.space ? page.annots[m.pdfAnnot.index] : null;
+      const own = r && ownMeasureScale(m, r, scaleOfMarkup(m, vp?.scale ?? DEFAULT_SCALE, vp?.viewports ?? []));
+      if (own) m.measureScale = own;
+    }
+  }
+  // A markup whose text was changed elsewhere is saved afresh, so its appearance and our copy agree again.
+  for (const m of markups) if (m.pdfAnnot) m.pdfAnnot.digest = redraw.has(m) ? '' : markupDigest(m);
   return {
     markups,
     links,
@@ -566,6 +670,24 @@ export function importAnnotations(
     ...(vp?.viewports.length ? { viewports: vp.viewports } : {}),
     ...(statuses.size ? { statuses: [...statuses].map(([name, model]) => ({ name, model })) } : {}),
   };
+}
+
+/** Bluebeam's /Depth, in the unit its /DepthUnit names, as a measurement's depth in meters. */
+function depthOf(r: PdfDictValue): { depth?: number } {
+  const depth = num(r.Depth);
+  const unit = unitOf(str(dict(arr(r.DepthUnit)[0])?.U));
+  return depth && depth > 0 && unit ? { depth: depth * METERS_PER_UNIT[unit] } : {};
+}
+
+/** Adds the annotation at `index` to a count as one of its items, with what that annotation owns. */
+function joinCountItem(count: Markup, item: Pick<Markup, 'pdfAnnot' | 'replies'>, index: number) {
+  const link = count.pdfAnnot!;
+  link.members = [...(link.members ?? [link.index]), index];
+  const owned = item.pdfAnnot?.owned;
+  if (owned?.length) link.owned = [...(link.owned ?? []), ...owned];
+  const have = new Set((count.replies ?? []).map((r) => r.id));
+  const replies = (item.replies ?? []).filter((r) => !have.has(r.id));
+  if (replies.length) count.replies = [...(count.replies ?? []), ...replies];
 }
 
 interface Found {
@@ -664,6 +786,26 @@ function distanceToBox(p: Point, [a, b]: Point[]): number {
 }
 
 /**
+ * A Bluebeam callout's leaders in user space, each from its arrow tip to the box. /CL is one; /CLEx
+ * holds further arrow tips, which share its knee unless /BsiCLAux gives every leader whole (then
+ * /CL may pair one leader's tip with another's knee).
+ */
+function calloutPaths(r: PdfDictValue): Point[][] {
+  const pairs = (v: PdfValue | undefined): Point[] => {
+    const n = nums(v);
+    return Array.from({ length: Math.floor(n.length / 2) }, (_, i): Point => [n[2 * i]!, n[2 * i + 1]!]);
+  };
+  const cl = pairs(r.CL);
+  const extra = pairs(r.CLEx);
+  if (cl.length < 2 || !extra.length) return [cl];
+  const whole = Array.isArray(r.BsiCLAux) ? r.BsiCLAux.map(pairs).filter((p) => p.length >= 2) : [];
+  const tips = [cl[0]!, ...extra];
+  // Another tool may move the tips and leave /BsiCLAux behind.
+  const current = whole.length === tips.length && tips.every((t) => whole.some((p) => Math.hypot(p[0]![0] - t[0], p[0]![1] - t[1]) < 0.1));
+  return current ? whole : [cl, ...extra.map((t) => [t, ...cl.slice(1)])];
+}
+
+/**
  * Markup shapes from an annotation's raw dictionary: every geometric and stylistic detail other
  * tools (Bluebeam Revu in particular) record, in page space.
  */
@@ -721,6 +863,9 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
       [Math.max(p[0], q[0]), Math.max(p[1], q[1])],
     ];
   };
+  // A Square or Circle's /Rect less /RD is the outer edge of its border, and Revu draws the middle
+  // of the line half its width further in. (Without /RD, `innerBox` and `turnedBox` take that half.)
+  const borderMiddle = rd.length === 4 ? rd.map((v) => v + width / 2) : rd;
   // Bluebeam's turned box: /Rotation is clockwise degrees, /Rect the turned box's bounds, and the
   // appearance's /BBox the box before turning (about the same centre). Both lie in user space, so
   // the box turns with the sheet too. Text reads along user x turned by the annotation's own
@@ -758,6 +903,31 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
     const c = toPage((rect[0]! + rect[2]!) / 2, (rect[1]! + rect[3]!) / 2);
     return { points: [[c[0] - w / 2, c[1] - h / 2], [c[0] + w / 2, c[1] + h / 2]], rotation };
   };
+  /**
+   * An image without /Rotation can still be drawn a quarter turn round: it turned with its sheet, or
+   * was placed on a turned one. Only its appearance's matrix says which way up the picture is (the
+   * user-space directions of its right and top, `APImageAxes`).
+   */
+  const quarterTurnedImage = (): { points: Point[]; rotation: number } | null => {
+    const axes = nums(r.APImageAxes);
+    if (axes.length !== 4 || (num(r.Rotation) ?? 0) % 360 !== 0) return null;
+    const o = toPage(0, 0);
+    const right = toPage(axes[0]!, axes[1]!);
+    const top = toPage(axes[2]!, axes[3]!);
+    const [rx, ry] = [right[0] - o[0], right[1] - o[1]];
+    const [tx, ty] = [top[0] - o[0], top[1] - o[1]];
+    const degrees = (Math.atan2(ry, rx) * 180) / Math.PI;
+    const quarter = Math.round(degrees / 90);
+    // Not mirrored or sheared (page y runs down, so the top is a quarter turn anticlockwise of right).
+    const square = rx * ty - ry * tx < 0 && Math.abs(rx * tx + ry * ty) < 0.01 * Math.hypot(rx, ry) * Math.hypot(tx, ty);
+    const rotation = (((quarter % 4) + 4) % 4) * 90;
+    if (!square || Math.abs(degrees - quarter * 90) > 0.5 || !rotation) return null;
+    const [p, q] = innerBox() as [Point, Point];
+    const c: Point = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+    // On its side the picture's width runs down the page.
+    const [w, h] = rotation % 180 ? [q[1] - p[1], q[0] - p[0]] : [q[0] - p[0], q[1] - p[1]];
+    return { points: [[c[0] - w / 2, c[1] - h / 2], [c[0] + w / 2, c[1] + h / 2]], rotation };
+  };
   const labelStyle: Partial<MarkupStyle> = {
     ...(textStyle.fontSize ? { fontSize: textStyle.fontSize } : {}),
     ...(textStyle.fontFamily ? { fontFamily: textStyle.fontFamily } : {}),
@@ -789,6 +959,12 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
       const straight = c1 === p && c2 === q;
       return { p, q, c1, c2, straight };
     });
+  };
+  /** Exact cubic Bézier control pairs `[c1, c2]` for curved segments (null where straight). */
+  const cubicCurves = (curves: number[], pts: Point[], closed: boolean): (CubicCurve | null)[] | undefined => {
+    if (!curves.length) return undefined;
+    const out = segmentCurve(curves, pts, closed).map(({ c1, c2, straight }): CubicCurve | null => (straight ? null : [c1, c2]));
+    return out.some(Boolean) ? out : undefined;
   };
   /** Bulges for a path's curved segments (each Bézier read as the circular arc through its middle). */
   const bulges = (curves: number[], pts: Point[], closed: boolean): number[] | undefined => {
@@ -831,15 +1007,43 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
         return { points: [[centre[0] - w / 2, centre[1] - h / 2], [centre[0] + w / 2, centre[1] + h / 2]], centre, rotation };
       };
       if (intent === 'FreeTextCallout') {
-        const cl = pagePoints(nums(r.CL), toPage);
-        if (cl.length >= 2) {
+        // Each leader from its arrow tip to the box, in user space.
+        let leaders = calloutPaths(r);
+        if (leaders[0]!.length >= 2) {
           const ending = lineEndingOf(nameOf(r.LE), true);
+          const userEnd = leaders[0]![leaders[0]!.length - 1]!;
+          // Revu's own turn (/Rotation): /CL and /RD describe the callout before it, inside the
+          // appearance's /BBox, and the appearance's /Matrix turns all of it about the middle of /Rect.
+          const spun = (() => {
+            const [a, b] = nums(r.APMatrix);
+            const bbox = nums(r.APBBox);
+            const degrees = num(r.Rotation) ?? 0;
+            if (a === undefined || b === undefined || bbox.length !== 4 || rect.length !== 4 || degrees % 360 === 0) return null;
+            // An appearance drawn already turned has an unturned /Matrix, and /CL as the page shows it.
+            if (Math.abs(a - 1) < 1e-4 && Math.abs(b) < 1e-4) return null;
+            const inset = (i: number[]): Point[] => {
+              const [l, t, rr, bt] = i.length === 4 ? i : [0, 0, 0, 0];
+              return [[bbox[0]! + l!, bbox[1]! + bt!], [bbox[2]! - rr!, bbox[3]! - t!]];
+            };
+            const [plain, flipped] = [inset(rd), inset(rd.length === 4 ? [rd[0]!, rd[3]!, rd[2]!, rd[1]!] : rd)];
+            const [lo, hi] = distanceToEdge(userEnd, flipped) <= distanceToEdge(userEnd, plain) ? flipped : plain;
+            // Clockwise in user space (y up).
+            const spin = (p: Point) => rotatePoint(p, [(rect[0]! + rect[2]!) / 2, (rect[1]! + rect[3]!) / 2], -degrees);
+            const centre = toPage(...spin([(lo![0] + hi![0]) / 2, (lo![1] + hi![1]) / 2]));
+            const { rotation, own } = boxTurn(true);
+            const [bw, bh] = [hi![0] - lo![0], hi![1] - lo![1]];
+            const [w, h] = own % 180 ? [bh, bw] : [bw, bh];
+            const points: Point[] = [[centre[0] - w / 2, centre[1] - h / 2], [centre[0] + w / 2, centre[1] + h / 2]];
+            leaders = leaders.map((l) => l.map(spin));
+            return { points, centre, rotation };
+          })();
+          const paged = leaders.map((l) => l.map((p) => toPage(...p)));
           // Bluebeam writes /RD's second and fourth insets the other way up from the PDF
           // specification's wording (bottom, then top); its leader ends at the box, so the reading
           // that puts the box beside the leader's end is the one meant.
-          if (rd.length === 4 && Math.abs(rd[1]! - rd[3]!) > 0.5) {
+          if (!spun && rd.length === 4 && Math.abs(rd[1]! - rd[3]!) > 0.5) {
             const flipped = innerBox([rd[0]!, rd[3]!, rd[2]!, rd[1]!]);
-            const end = cl[cl.length - 1]!;
+            const end = paged[0]![paged[0]!.length - 1]!;
             // The leader ends on the box's edge (the turned box's, when turned): the reading it lies nearer
             // to is the one meant (a tie, as when the end sits inside both, goes to Bluebeam's own way up).
             const gap = (b: Point[]) => {
@@ -851,23 +1055,26 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
           // A callout without a border still draws its leader (Bluebeam: at one point); its box keeps its fill.
           // A turned callout's points are kept in its box's own frame: the box before the turn about
           // its middle, and the leader turned back with it (so its tip stays where Revu drew it).
-          const turned = turnedCallout(box);
-          const lead = turned ? cl.map((p) => rotatePoint(p, turned.centre, -turned.rotation)) : cl;
+          const turned = spun ?? turnedCallout(box);
           if (turned) box = turned.points;
           // A three-point leader (tip, knee, end): the model lands its last stretch square on the box
           // edge the end touches, so level the knee with the end to keep the end where it was drawn.
-          let knee = lead[1]!;
-          if (lead.length >= 3) {
-            const end = lead[lead.length - 1]!;
-            const [lo, hi] = [box[0]!, box[1]!];
-            const eps = 0.5;
-            const inY = end[1] >= lo[1] - eps && end[1] <= hi[1] + eps;
-            const inX = end[0] >= lo[0] - eps && end[0] <= hi[0] + eps;
-            if (inY && (Math.abs(end[0] - lo[0]) <= eps || Math.abs(end[0] - hi[0]) <= eps)) knee = [knee[0], end[1]];
-            else if (inX && (Math.abs(end[1] - lo[1]) <= eps || Math.abs(end[1] - hi[1]) <= eps)) knee = [end[0], knee[1]];
-          }
+          const [first, ...others] = paged.map((path): [Point, Point] => {
+            const lead = turned ? path.map((p) => rotatePoint(p, turned.centre, -turned.rotation)) : path;
+            let knee = lead[1]!;
+            if (lead.length >= 3) {
+              const end = lead[lead.length - 1]!;
+              const [lo, hi] = [box[0]!, box[1]!];
+              const eps = 0.5;
+              const inY = end[1] >= lo[1] - eps && end[1] <= hi[1] + eps;
+              const inX = end[0] >= lo[0] - eps && end[0] <= hi[0] + eps;
+              if (inY && (Math.abs(end[0] - lo[0]) <= eps || Math.abs(end[0] - hi[0]) <= eps)) knee = [knee[0], end[1]];
+              else if (inX && (Math.abs(end[1] - lo[1]) <= eps || Math.abs(end[1] - hi[1]) <= eps)) knee = [end[0], knee[1]];
+            }
+            return [lead[0]!, knee];
+          });
           const leader = width > 0 ? {} : { width: 1, ...(color ? { borderless: true } : { noBox: true }) };
-          return [{ type: 'callout', points: [lead[0]!, knee, box[0]!, box[1]!], filled: true, style: { ...style, ...leader, startCap: ending, endCap: 'none' }, ...(turned ? { extra: { rotation: turned.rotation } } : {}) }];
+          return [{ type: 'callout', points: [...first!, box[0]!, box[1]!, ...others.flat()], filled: true, style: { ...style, ...leader, startCap: ending, endCap: 'none' }, ...(turned?.rotation ? { extra: { rotation: turned.rotation } } : {}) }];
         }
       }
       if (intent === 'FreeTextTypeWriter') {
@@ -927,7 +1134,7 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
       })();
       if (intent === 'LineDimension' && measured) return [{ type: 'length', points, filled: false, measure: true, style: { ...base, ...caps, ...labelStyle, ...leader } }];
       if (intent === 'LineDimension') return [{ type: 'dimension', points, filled: false, style: { ...base, ...caps, ...labelStyle, ...leader } }];
-      return [{ type: intent === 'LineArrow' ? 'arrow' : 'line', points, filled: false, style: { ...base, ...caps } }];
+      return [{ type: intent === 'LineArrow' ? 'arrow' : 'line', points, filled: false, style: { ...base, ...fill, ...caps } }];
     }
     case 'Square': {
       const embedded = extras.images.get(refNum(r.Image) ?? -1);
@@ -936,31 +1143,74 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
       if (intent === 'SquareImage' || embedded) {
         // The embedded photo sits inside the border. A snapshot of the appearance already includes it.
         // A snapshot pictures the turned appearance in its bounds, so only the embedded photo turns.
-        const turned = embedded ? turnedBox(rd) : null;
+        const turned = embedded ? (turnedBox(rd) ?? quarterTurnedImage()) : null;
         const points: Point[] = turned ? turned.points : embedded ? innerBox() : [[a.rect.x, a.rect.y], [a.rect.x + a.rect.w, a.rect.y + a.rect.h]];
         const extra = { ...(image ? { image } : {}), ...(turned?.rotation ? { rotation: turned.rotation } : {}) };
-        return [{ type: 'image', points, filled: false, style: { ...base, fill: null, ...(embedded ? {} : { width: 0 }) }, ...(Object.keys(extra).length ? { extra } : {}) }];
+        // The appearance's picture is already as faded as the annotation: fading it again would double it.
+        return [{ type: 'image', points, filled: false, style: { ...base, fill: null, ...(embedded ? {} : { width: 0, ...(shot ? { opacity: 1 } : {}) }) }, ...(Object.keys(extra).length ? { extra } : {}) }];
       }
-      const turned = turnedBox(rd);
+      const turned = turnedBox(borderMiddle);
       if (turned) return [{ type: 'rect', points: turned.points, filled: true, style: { ...base, ...fill }, ...(turned.rotation ? { extra: { rotation: turned.rotation } } : {}) }];
-      return [{ type: 'rect', points: innerBox(), filled: true, style: { ...base, ...fill } }];
+      return [{ type: 'rect', points: innerBox(borderMiddle), filled: true, style: { ...base, ...fill } }];
     }
     case 'Circle': {
-      const [p, q] = innerBox() as [Point, Point];
+      /**
+       * Bluebeam's turned arc (/Rotation, clockwise degrees): the ellipse is the box before turning
+       * (the appearance's /BBox) less /RD, about the middle of /Rect, turned; the arc runs from
+       * /Angle1 to /Angle2 on it. Ours keeps the box before turning and the turn, with the angles
+       * measured on that box.
+       */
+      const arcTurned = (): Found | null => {
+        const turned = turnedBox(borderMiddle);
+        const ab = nums(r.APBBox);
+        if (!turned || ab.length !== 4 || rect.length !== 4) return null;
+        const [l, t, rr, bt] = borderMiddle.length === 4 ? borderMiddle : [width / 2, width / 2, width / 2, width / 2];
+        const urx = (Math.abs(ab[2]! - ab[0]!) - l! - rr!) / 2;
+        const ury = (Math.abs(ab[3]! - ab[1]!) - t! - bt!) / 2;
+        const ucx = (rect[0]! + rect[2]!) / 2;
+        const ucy = (rect[1]! + rect[3]!) / 2;
+        const th = (-(num(r.Rotation) ?? 0) * Math.PI) / 180;
+        // A point on the turned ellipse, on the page. Bluebeam's /Angle1 and /Angle2 are polar angles
+        // from the centre, so convert to parametric angle on the ellipse (urx, ury).
+        const on = (deg: number): Point => {
+          const rad = (deg * Math.PI) / 180;
+          const a = Math.atan2(urx * Math.sin(rad), ury * Math.cos(rad));
+          const x = urx * Math.cos(a);
+          const y = ury * Math.sin(a);
+          return toPage(ucx + x * Math.cos(th) - y * Math.sin(th), ucy + x * Math.sin(th) + y * Math.cos(th));
+        };
+        // Its angle on our box before the turn, counter-clockwise from east as on paper.
+        const [p0, p1] = turned.points as [Point, Point];
+        const c: Point = [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2];
+        const hx = Math.abs(p1[0] - p0[0]) / 2 || 1;
+        const hy = Math.abs(p1[1] - p0[1]) / 2 || 1;
+        const angle = (deg: number) => {
+          const u = rotatePoint(on(deg), c, -turned.rotation);
+          return ((((Math.atan2(-(u[1] - c[1]) / hy, (u[0] - c[0]) / hx) * 180) / Math.PI) % 360) + 360) % 360;
+        };
+        const arcAngles: [number, number] = [angle(num(r.Angle1) ?? 0), angle(num(r.Angle2) ?? 360)];
+        return { type: 'ellipticalArc', points: turned.points, filled: false, style: { ...base, ...caps }, extra: { arcAngles, ...(turned.rotation ? { rotation: turned.rotation } : {}) } };
+      };
+      // A diameter measures the whole of /Rect less /RD, so it keeps that box.
+      const [p, q] = innerBox(intent === 'CircleDimension' ? rd : borderMiddle) as [Point, Point];
       const cx = (p[0] + q[0]) / 2;
       const cy = (p[1] + q[1]) / 2;
       if (intent === 'CircleArc') {
-        // Bluebeam's arc: part of the ellipse in Rect less /RD, from /Angle1 to /Angle2 (in user
+        const turnedArc = arcTurned();
+        if (turnedArc) return [turnedArc];
+        // Bluebeam's arc: part of the ellipse inside Rect less /RD, from /Angle1 to /Angle2 (in user
         // space). Each angle's point on the ellipse gives the same angle on the page's ellipse.
         const box = rect.length === 4 ? rect : null;
-        const [l, t, rr, bt] = rd.length === 4 ? rd : [0, 0, 0, 0];
+        const [l, t, rr, bt] = borderMiddle.length === 4 ? borderMiddle : [width / 2, width / 2, width / 2, width / 2];
         const angles = ([num(r.Angle1) ?? 0, num(r.Angle2) ?? 360] as const).map((deg) => {
           if (!box) return deg;
           const ucx = (box[0]! + l! + box[2]! - rr!) / 2;
           const ucy = (box[1]! + bt! + box[3]! - t!) / 2;
           const urx = (box[2]! - rr! - box[0]! - l!) / 2;
           const ury = (box[3]! - t! - box[1]! - bt!) / 2;
-          const u = toPage(ucx + urx * Math.cos((deg * Math.PI) / 180), ucy + ury * Math.sin((deg * Math.PI) / 180));
+          const rad = (deg * Math.PI) / 180;
+          const param = Math.atan2(urx * Math.sin(rad), ury * Math.cos(rad));
+          const u = toPage(ucx + urx * Math.cos(param), ucy + ury * Math.sin(param));
           const prx = (q[0] - p[0]) / 2 || 1;
           const pry = (q[1] - p[1]) / 2 || 1;
           return ((((Math.atan2(-(u[1] - cy) / pry, (u[0] - cx) / prx) * 180) / Math.PI) % 360) + 360) % 360;
@@ -971,7 +1221,7 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
         const radius = (q[0] - p[0] + q[1] - p[1]) / 4;
         return [{ type: 'diameter', points: [[cx - radius, cy], [cx + radius, cy]], filled: false, measure: true, style: { ...base, ...fill, ...labelStyle } }];
       }
-      const turned = turnedBox(rd);
+      const turned = turnedBox(borderMiddle);
       if (turned) return [{ type: 'ellipse', points: turned.points, filled: true, style: { ...base, ...fill }, ...(turned.rotation ? { extra: { rotation: turned.rotation } } : {}) }];
       return [{ type: 'ellipse', points: [p, q], filled: true, style: { ...base, ...fill } }];
     }
@@ -982,47 +1232,75 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
         const centre: Point = [(b[0]![0] + b[1]![0]) / 2, (b[0]![1] + b[1]![1]) / 2];
         const r0 = Math.max(b[1]![0] - b[0]![0], b[1]![1] - b[0]![1]) / 2;
         const shape = COUNT_STYLE_FROM_PDF[nameOf(r.CountStyle) ?? ''] ?? 'circle';
+        // The vertices say which way up the marker is: one that turned with its sheet has no other record of it.
+        const markerRotation = countMarkerTurn(shape, verts);
+        const picture = isCustomCount(r) ? extras.appearances?.get(`${pageIndex}:${a.index}`) : undefined;
+        if (picture && a.rect.w > 0 && a.rect.h > 0) {
+          const countSymbol = { id: `pdf-count-${pageIndex}-${a.index}`, name: str(r.Subj) || 'Custom Symbol', image: picture, aspect: Math.round((a.rect.w / a.rect.h) * 1000) / 1000 };
+          return [{ type: 'count', points: [centre], filled: true, measure: true, style: { ...base, opacity: 1, fill: interior ?? color, arcRadius: Math.max(a.rect.w, a.rect.h) / 2, countSymbol, showLabel: false, ...labelStyle } }];
+        }
         // Bluebeam shows each count item's marker without a label.
-        return [{ type: 'count', points: [centre], filled: true, measure: true, style: { ...base, fill: interior ?? color, arcRadius: r0 || undefined, countShape: shape, showLabel: false, ...labelStyle } }];
+        return [{ type: 'count', points: [centre], filled: true, measure: true, style: { ...base, fill: interior ?? color, arcRadius: r0 || undefined, countShape: shape, showLabel: false, ...labelStyle }, ...(markerRotation ? { extra: { markerRotation } } : {}) }];
       }
       if (intent === 'PolygonRadius' && verts.length >= 2) {
         // Bluebeam: [a point on the circle, the centre, the arc's other end].
         return [{ type: 'radius', points: [verts[1]!, verts[0]!, ...(verts[2] ? [verts[2]] : [])], filled: false, measure: true, style: { ...base, ...labelStyle } }];
       }
       if (verts.length < 3) return [];
-      const b = bounds(verts);
-      const boxed = verts.length === 4 && verts.every(([x, y]) => (Math.abs(x - b[0]![0]) < 0.5 || Math.abs(x - b[1]![0]) < 0.5) && (Math.abs(y - b[0]![1]) < 0.5 || Math.abs(y - b[1]![1]) < 0.5));
+      const cloudy = a.cloudy || !!dict(r.BE) || intent === 'PolygonCloud';
+      // Bluebeam keeps a turned polygon or cloud's vertices as they were before the turn: /Rotation
+      // (clockwise degrees) turns them about the middle of /Rect. Only seen on shapes, not measurements.
+      const turn = !measured && rect.length === 4 ? (num(r.Rotation) ?? 0) % 360 : 0;
+      const middle = turn ? toPage((rect[0]! + rect[2]!) / 2, (rect[1]! + rect[3]!) / 2) : null;
+      const outline = middle ? verts.map((p) => rotatePoint(p, middle, turn)) : verts;
+      const b = bounds(outline);
+      const boxed = outline.length === 4 && outline.every(([x, y]) => (Math.abs(x - b[0]![0]) < 0.5 || Math.abs(x - b[1]![0]) < 0.5) && (Math.abs(y - b[0]![1]) < 0.5 || Math.abs(y - b[1]![1]) < 0.5));
       // A rectangular cloud is our box cloud; any other outline is a polygon cloud.
-      if (a.cloudy || dict(r.BE) || intent === 'PolygonCloud') {
+      if (cloudy) {
         const be = dict(r.BE);
         const beStyle = nameOf(be?.S);
         const intensity = num(be?.I);
-        const noCloud = beStyle === 'S' || (be !== null && intensity === 0);
-        const style = noCloud ? { ...base, ...fill, noCloud: true } : { ...base, ...fill, arcRadius: Math.max(3, (intensity ?? 1) * 3) };
-        return [boxed ? { type: 'cloud', points: b, filled: true, style } : { type: 'polygonCloud', points: verts, filled: true, style }];
+        // Without a border effect the edges are straight, whatever the intent says.
+        const noCloud = be ? beStyle === 'S' || intensity === 0 : !a.cloudy;
+        // Bluebeam's own clouds, told by its 16-letter annotation names, are drawn as it draws them.
+        const hooked = !noCloud && beStyle === 'C' && /^[A-Z]{16}$/.test(str(r.NM) ?? '');
+        const arcRadius = hooked ? Math.round((intensity ?? 1) * REVU_CLOUD_RADIUS * 100) / 100 : Math.max(3, (intensity ?? 1) * 3);
+        const style = noCloud ? { ...base, ...fill, noCloud: true } : { ...base, ...fill, arcRadius, ...(hooked ? { cloudHooks: true } : {}), ...(be?.Invert === true ? { cloudInside: true } : {}) };
+        // Its scallops are counted from the first vertex, so a box keeps that corner first.
+        const opposite = outline.find(([x, y]) => Math.abs(x - outline[0]![0]) >= 0.5 && Math.abs(y - outline[0]![1]) >= 0.5);
+        const corners = hooked && opposite ? [outline[0]!, opposite] : b;
+        return [boxed ? { type: 'cloud', points: corners, filled: true, style } : { type: 'polygonCloud', points: outline, filled: true, style }];
       }
       const curves = nums(r.Curves);
       const cutouts = arr(r.Cutouts).map((h, i) => ({ points: pagePoints(nums(h), toPage), curves: nums(arr(r.CutoutsCurves)[i]) })).filter((h) => h.points.length > 2);
       const holes = cutouts.map((h) => h.points);
       const holeBulges = cutouts.map((h) => bulges(h.curves, h.points, true) ?? null);
+      const holeCurves = cutouts.map((h) => cubicCurves(h.curves, h.points, true) ?? null);
+      const polyCurves = cubicCurves(curves, verts, true);
+      const turnedCurves = polyCurves && middle ? polyCurves.map((c): CubicCurve | null => (c ? [rotatePoint(c[0], middle, turn), rotatePoint(c[1], middle, turn)] : null)) : polyCurves;
       const geometry: Partial<Markup> = {
         ...(holes.length ? { holes } : {}),
         ...(holeBulges.some(Boolean) ? { holeBulges } : {}),
+        ...(holeCurves.some(Boolean) ? { holeCurves } : {}),
         ...(bulges(curves, verts, true) ? { bulges: bulges(curves, verts, true)! } : {}),
+        ...(polyCurves ? { curves: polyCurves } : {}),
       };
       const areaLike = intent === 'PolygonDimension' || (measured && /SketchToScale$/.test(intent));
       if (intent === 'PolygonVolume') return [{ type: 'volume', points: verts, filled: true, measure: true, style: { ...base, ...fill, ...labelStyle }, extra: geometry }];
       if (areaLike) return [{ type: 'area', points: verts, filled: true, measure: true, style: { ...base, ...fill, ...labelStyle }, extra: geometry }];
-      return [{ type: 'polygon', points: verts, filled: true, style: { ...base, ...fill }, ...(geometry.bulges ? { extra: { bulges: geometry.bulges } } : {}) }];
+      return [{ type: 'polygon', points: outline, filled: true, style: { ...base, ...fill }, ...(geometry.bulges || turnedCurves ? { extra: { ...(geometry.bulges ? { bulges: geometry.bulges } : {}), ...(turnedCurves ? { curves: turnedCurves } : {}) } } : {}) }];
     }
     case 'PolyLine': {
       if (verts.length < 2) return [];
       if (intent === 'PolyLineAngle' && verts.length >= 3) return [{ type: 'angle', points: verts.slice(0, 3), filled: false, measure: true, style: { ...base, ...labelStyle } }];
+      const rawCurves = nums(r.Curves);
+      const b = bulges(rawCurves, verts, false);
+      const c = cubicCurves(rawCurves, verts, false);
+      const curveExtra = b || c ? { extra: { ...(b ? { bulges: b } : {}), ...(c ? { curves: c } : {}) } } : {};
       if (intent === 'PolyLineDimension' || (measured && /SketchToScale$/.test(intent))) {
-        const b = bulges(nums(r.Curves), verts, false);
-        return [{ type: 'polylength', points: verts, filled: false, measure: true, style: { ...base, ...caps, ...labelStyle }, ...(b ? { extra: { bulges: b } } : {}) }];
+        return [{ type: 'polylength', points: verts, filled: false, measure: true, style: { ...base, ...caps, ...labelStyle }, ...curveExtra }];
       }
-      return [{ type: 'polyline', points: verts, filled: false, style: { ...base, ...caps } }];
+      return [{ type: 'polyline', points: verts, filled: false, style: { ...base, ...fill, ...caps }, ...curveExtra }];
     }
     case 'Stamp': {
       // A Bluebeam legend: a live legend listing the kinds of markup its keys name.
@@ -1043,16 +1321,18 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
       const image = extras.appearances?.get(`${pageIndex}:${a.index}`);
       if (!image) return [];
       const [p, q] = innerBox();
-      return [{ type: 'image', points: [p!, q!], filled: false, style: { stroke: color ?? '#000000', fill: null, width: 0, opacity: a.opacity }, extra: { image } }];
+      return [{ type: 'image', points: [p!, q!], filled: false, style: { stroke: color ?? '#000000', fill: null, width: 0, opacity: 1 }, extra: { image } }];
     }
     case 'FileAttachment': {
       // Another tool's attachment (Bluebeam's file icon and name): its own appearance, as a picture.
       const image = extras.appearances?.get(`${pageIndex}:${a.index}`);
       const box: Point[] = [[a.rect.x, a.rect.y], [a.rect.x + a.rect.w, a.rect.y + a.rect.h]];
-      return [{ type: 'attachment', points: box, filled: true, ...(image ? { style: { fill: null, width: 0 }, extra: { image } } : {}) }];
+      return [{ type: 'attachment', points: box, filled: true, ...(image ? { style: { fill: null, width: 0, opacity: 1 }, extra: { image } } : {}) }];
     }
     case 'Text': {
       const [p, q] = innerBox();
+      const shot = isCustomNoteIcon(r) ? extras.appearances?.get(`${pageIndex}:${a.index}`) : undefined;
+      if (shot) return [{ type: 'note', points: [p!, q!], filled: true, style: { fill: color ?? '#fde047', stroke: '#a16207', width: 0 }, extra: { image: shot } }];
       return [{ type: 'note', points: [p!, q!], filled: true, style: { fill: color ?? '#fde047', stroke: '#a16207', width: 0.75 } }];
     }
     default:

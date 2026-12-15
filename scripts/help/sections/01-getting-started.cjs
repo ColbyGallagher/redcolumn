@@ -9,7 +9,7 @@ module.exports = async function (h) {
 
   await h.menu('File');
   await h.mark(h.item('Open…'));
-  await h.shot('file-open', { around: ['.menu-drop'], pad: 16 });
+  await h.shot('file-open', { around: ['.menu-drop', '.menu-flyout'], pad: 16 });
   await h.closeMenus();
 
   await h.open('sample-plans.pdf');
@@ -28,7 +28,7 @@ module.exports = async function (h) {
   // Save.
   await h.menu('File');
   await h.mark([h.item('Save'), h.item('Save As…')], { numbers: false });
-  await h.shot('file-save', { around: ['.menu-drop'], pad: 16 });
+  await h.shot('file-save', { around: ['.menu-drop', '.menu-flyout'], pad: 16 });
   await h.closeMenus();
   await h.mark('.doc-tab.active');
   await h.shot('tab-unsaved', { around: ['.doc-tab.active'], pad: 16, minWidth: 360 });

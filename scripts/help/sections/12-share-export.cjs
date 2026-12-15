@@ -20,7 +20,7 @@ module.exports = async function (h) {
   await h.closeMenus();
   await h.menu('File');
   await h.mark([h.item('Publish…'), h.item('Share / Email…'), h.item('Print…')], { numbers: false });
-  await h.shot('menu-file-share', { around: ['.menu-drop'], pad: 12 });
+  await h.shot('menu-file-share', { around: ['.menu-drop', '.menu-flyout'], pad: 12 });
   await h.closeMenus();
 };
 module.exports.viewport = { width: 1440, height: 1000 };

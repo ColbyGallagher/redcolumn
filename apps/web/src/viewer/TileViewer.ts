@@ -516,6 +516,21 @@ export class TileViewer {
     return [rect.left + this.panX + x * this.zoom, rect.top + this.panY + y * this.zoom];
   }
 
+  /** The part of a page on screen, in its own space; null when none of it is. */
+  visibleRect(pageIndex = this.pageIndex): { x: number; y: number; w: number; h: number } | null {
+    const size = this.doc?.pages[pageIndex];
+    if (!size) return null;
+    const r = this.canvas.getBoundingClientRect();
+    const corners = [[r.left, r.top], [r.right, r.top], [r.right, r.bottom], [r.left, r.bottom]].map(([x, y]) => this.clientToPage(x!, y!, pageIndex));
+    const xs = corners.map((c) => c[0]);
+    const ys = corners.map((c) => c[1]);
+    const x = Math.max(0, Math.min(...xs));
+    const y = Math.max(0, Math.min(...ys));
+    const w = Math.min(size.width, Math.max(...xs)) - x;
+    const h = Math.min(size.height, Math.max(...ys)) - y;
+    return w > 0 && h > 0 ? { x, y, w, h } : null;
+  }
+
   /** The sheet whose visible (clipped) area contains a world point. */
   private pageAtWorld(pt: PagePoint): number | null {
     if (this.mode === 'single' && this.placements.length < 2) return this.pageIndex;

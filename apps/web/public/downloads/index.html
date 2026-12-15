@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src https://api.github.com; manifest-src 'self'; base-uri 'none'; form-action 'none'" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Download redcolumn for Windows, macOS and Linux</title>
+    <meta name="description" content="Download the latest redcolumn for Windows, macOS or Linux. Free PDF markup, measurement and takeoff for AEC. No account, no data capture." />
+    <meta name="color-scheme" content="light dark" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Download redcolumn" />
+    <meta property="og:description" content="The latest redcolumn for Windows, macOS and Linux. Free, with no account and no data capture." />
+    <meta property="og:image" content="/screenshots/wide.png" />
+    <link rel="icon" href="/icon-192.png" type="image/png" />
+    <link rel="stylesheet" href="/home/home.css" />
+    <link rel="stylesheet" href="/downloads/downloads.css" />
+    <script src="/downloads/downloads.js" defer></script>
+  </head>
+  <body>
+    <header class="top">
+      <a class="brand" href="/home/"><img src="/icon-192.png" alt="" width="28" height="28" />redcolumn</a>
+      <nav aria-label="Main">
+        <a href="/home/">Home</a>
+        <a href="/downloads" aria-current="page">Downloads</a>
+        <a href="/help/">Help</a>
+        <a class="btn small" href="/">Use in web app</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero dl-hero">
+        <div class="wrap">
+          <h1>Download redcolumn</h1>
+          <p class="lead">Free for Windows, macOS and Linux. No account, no cost and no data capture. Your files never leave your computer.</p>
+          <div class="cta">
+            <a class="btn primary big" id="dl-main" href="https://github.com/ColbyGallagher/redcolumn/releases/latest">Download the latest release</a>
+            <a class="btn" href="/">Use in web app instead</a>
+          </div>
+          <p class="small muted" id="dl-meta">Latest version: <span id="dl-version">checking…</span></p>
+          <p class="small muted" id="dl-mobile" hidden>redcolumn's desktop app is for Windows, macOS and Linux computers. On this device, use the web app.</p>
+        </div>
+      </section>
+
+      <section class="wrap" aria-labelledby="all-dl">
+        <h2 id="all-dl">All downloads</h2>
+        <p class="sub">Every file here is the newest release, straight from GitHub.</p>
+        <div class="os-grid" id="os-grid">
+          <article class="os" data-os="windows">
+            <span class="badge" hidden>Recommended for your computer</span>
+            <h3>Windows</h3>
+            <p class="small muted">Windows 10 or later. The installer updates itself.</p>
+            <ul class="files">
+              <li data-asset="redcolumn-Setup.exe" data-arch="x64">
+                <a class="btn primary" href="https://github.com/ColbyGallagher/redcolumn/releases/latest/download/redcolumn-Setup.exe">Windows (64-bit)</a>
+                <span class="size small muted"></span>
+              </li>
+              <li data-asset="redcolumn-Setup-arm64.exe" data-arch="arm64">
+                <a class="btn" href="https://github.com/ColbyGallagher/redcolumn/releases/latest/download/redcolumn-Setup-arm64.exe">Windows on Arm</a>
+                <span class="size small muted"></span>
+              </li>
+            </ul>
+            <p class="small muted">Snapdragon and other Arm PCs need the Arm installer. If you are not sure, choose 64-bit.</p>
+          </article>
+
+          <article class="os" data-os="macos">
+            <span class="badge" hidden>Recommended for your computer</span>
+            <h3>macOS</h3>
+            <p class="small muted">Disk image (.dmg). Drag redcolumn to Applications.</p>
+            <ul class="files">
+              <li data-asset="redcolumn-arm64.dmg" data-arch="arm64">
+                <a class="btn primary" href="https://github.com/ColbyGallagher/redcolumn/releases/latest/download/redcolumn-arm64.dmg">Apple Silicon (M1 and later)</a>
+                <span class="size small muted"></span>
+              </li>
+              <li data-asset="redcolumn-x64.dmg" data-arch="x64">
+                <a class="btn" href="https://github.com/ColbyGallagher/redcolumn/releases/latest/download/redcolumn-x64.dmg">Intel Mac</a>
+                <span class="size small muted"></span>
+              </li>
+            </ul>
+            <p class="small muted">Not sure? Apple menu &gt; About This Mac shows "Chip" (Apple) or "Processor" (Intel). The app is not notarised, so on first launch right-click it and choose Open.</p>
+          </article>
+
+          <article class="os" data-os="linux">
+            <span class="badge" hidden>Recommended for your computer</span>
+            <h3>Linux</h3>
+            <p class="small muted">AppImage for 64-bit Linux. Runs on most distributions.</p>
+            <ul class="files">
+              <li data-asset="redcolumn-x86_64.AppImage" data-arch="x64">
+                <a class="btn primary" href="https://github.com/ColbyGallagher/redcolumn/releases/latest/download/redcolumn-x86_64.AppImage">Linux (AppImage)</a>
+                <span class="size small muted"></span>
+              </li>
+            </ul>
+            <p class="small muted">Make it executable (<code>chmod +x</code>) and run it. It tells you when a new version is out.</p>
+          </article>
+        </div>
+        <p class="small muted" id="dl-links">
+          <a href="https://github.com/ColbyGallagher/redcolumn/releases/latest" id="dl-notes">Release notes</a> ·
+          <a href="https://github.com/ColbyGallagher/redcolumn/releases">Older versions</a> ·
+          <a href="https://github.com/ColbyGallagher/redcolumn/blob/master/PRIVACY.md">Privacy</a>
+        </p>
+      </section>
+
+      <section class="wrap choose">
+        <h2>Prefer not to install?</h2>
+        <p>The web app does the same job in your browser, works offline once loaded, and keeps your files on your device.</p>
+        <a class="btn" href="/">Use in web app</a>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <div class="wrap">
+        <p class="small muted">
+          <a href="/home/">Home</a> ·
+          <a href="/help/">Help</a> ·
+          <a href="https://github.com/ColbyGallagher/redcolumn">GitHub</a> ·
+          <a href="https://github.com/ColbyGallagher/redcolumn/issues/new">Report a problem</a> ·
+          <a href="https://github.com/sponsors/ColbyGallagher">Sponsor</a> ·
+          <a href="https://github.com/ColbyGallagher/redcolumn/blob/master/LICENSE">Licence</a>
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>

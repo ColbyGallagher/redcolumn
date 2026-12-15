@@ -59,6 +59,30 @@ pnpm --filter @nb/e2e exec playwright test --project=web --headed --debug scale
 - **Commands wait for a render.** `app.cmd(id)` waits until the app re-renders, so a command's `checked` and `enabled` are current when you read them.
 - **Expected values are worked out by hand** from the fixture geometry. Never paste in whatever the app prints. If a value changes, check the arithmetic before you update the test.
 
+## Bluebeam visual check
+
+Do Bluebeam markups look the same in redcolumn as in Bluebeam? Chrome's PDF viewer stands in for Bluebeam, because both draw the appearance saved in the file, while redcolumn draws its own version from the annotation's values.
+
+```bash
+pnpm visual:bluebeam
+```
+
+It needs Google Chrome installed, as well as Playwright's Chromium, and takes one to two minutes. It runs in the release workflow (`.github/workflows/release.yml`, on a version tag or a manual run) and the installers are only built if it passes. It does **not** run on pull requests: run it yourself after changing how markups are imported or drawn.
+
+`visual/fixture.ts` writes a PDF of Bluebeam-style markups (hatches, revision clouds, measurements, count ticks, images, text and shapes) on four pages turned 0°, 90°, 180° and 270°. It writes the dictionaries and appearance streams by hand and must not use `@nb/markup`, or redcolumn would be compared with itself. Each markup is cropped from both viewers and fails when ink is missing, extra, or much heavier or lighter, or when redcolumn did not import it. The failure names the markup and page, and `e2e/visual-report/index.html` shows every pair side by side (in CI, the `bluebeam-visual-report` artifact).
+
+A difference that is meant to be there goes in `visual/accepted.ts`, for that markup only, with the reason. Don't raise the limits for everything.
+
+What it does not catch: offsets of about 1.5 pt or less, small changes of size or line width, a character or two of wrong text, where a hatch's tiles start (the fixture's page size makes both viewers agree), anything that goes wrong on save or export, the desktop shell, and kinds of markup the fixture doesn't have (stamps, callouts, notes, line styles and others).
+
+To compare a real drawing on your own machine, never committing it or its report:
+
+```bash
+BLUEBEAM_VISUAL_PDF=/path/to/drawing.pdf pnpm visual:bluebeam
+```
+
+Expect some failures there: overlapping markups and Bluebeam features redcolumn draws differently show up too. Read the report rather than the count.
+
 ## Coverage
 
 `coverage.ts` lists every command id. Each entry is one of:

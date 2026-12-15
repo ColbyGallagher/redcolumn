@@ -59,43 +59,49 @@ module.exports = async function (h) {
   await h.shot('edit-menu-select', { around: [h.item('Pan'), h.item('Find Text')], pad: 20, minWidth: 320 });
   await h.closeMenus();
 
-  // Style controls for a selected cloud.
-  await selectAt(51, 40);
-  // The ribbon's Properties group holds the style controls.
-  const tb = '.rb-props';
+  // Style controls: the ribbon's Markup Format tab comes forward with a tool (or a selection).
+  const rb = '.rb-body';
+  const fieldWith = (text) => page.locator(`${rb} label.field`, { hasText: text }).first();
+  const button = (text) => page.locator(`${rb} button`, { hasText: text }).first();
+  await h.tool('cloud');
+  await h.wait(500);
   await h.mark([
-    `${tb} input[type=color]`,
-    { t: page.locator(`${tb} label.field`, { hasText: 'Fill' }), at: 'bl' },
-    page.locator(`${tb} [title="Line width"]`).first(),
-    { t: page.locator(`${tb} label[title="Line style"]`), at: 'bl' },
-    page.locator(`${tb} [title="Opacity"]`).first(),
-    { t: page.locator(`${tb} label.field`, { hasText: 'Bubbles' }), at: 'bl' },
+    button(/^\s*Line\b/),
+    { t: button(/^\s*Fill\b/), at: 'bl' },
+    fieldWith('Width'),
+    { t: page.locator(`${rb} label[title="Line style"]`).first(), at: 'bl' },
+    fieldWith('Opacity'),
+    { t: fieldWith('Bubbles'), at: 'bl' },
   ]);
-  await h.shot('toolbar-style', { around: [`${tb} input[type=color]`, page.locator(`${tb} label.field`, { hasText: 'Bubbles' })], pad: 26 });
+  await h.shot('toolbar-style', { around: ['.ribbon'], pad: 0 });
+  await h.tool('select');
+  await selectAt(41, 33);
 
   // Properties panel.
   await h.panel('Properties');
   await h.shot('properties-panel', { around: ['.panel.left'], pad: 0 });
 
   // Right-click menu.
-  const cc = await h.at(...P(51, 40));
+  const cc = await h.at(...P(9.6, 40));
   await page.mouse.click(cc.x, cc.y, { button: 'right' });
   await h.wait(300);
   await h.shot('markup-menu', { around: ['[role=menu]'], pad: 12 });
   const sub = async (label) => {
-    await page.locator('[role=menu] [role=menuitem]').filter({ hasText: new RegExp(`^\\W*${label}`) }).first().hover();
+    // A submenu this menu no longer has is skipped, and its shot with it (the old picture stays).
+    const ok = await page.locator('[role=menu] [role=menuitem]').filter({ hasText: new RegExp(`^\\W*${label}`) }).first().hover({ timeout: 4000 }).then(() => true, () => false);
     await h.wait(300);
+    return ok;
   };
-  await sub('Order');
-  await h.shot('markup-menu-order', { around: ['[role=menu]'], pad: 12 });
-  await sub('Alignment');
-  await h.shot('markup-menu-align', { around: ['[role=menu]'], pad: 12 });
-  await sub('Set Status');
-  await h.shot('markup-menu-status', { around: ['[role=menu]'], pad: 12 });
-  await sub('Layer');
-  await h.shot('markup-menu-layer', { around: ['[role=menu]'], pad: 12 });
-  await sub('Rotate');
-  await h.shot('markup-menu-rotate', { around: ['[role=menu]'], pad: 12 });
+  if (await sub('Order'))
+    await h.shot('markup-menu-order', { around: ['[role=menu]'], pad: 12 });
+  if (await sub('Alignment'))
+    await h.shot('markup-menu-align', { around: ['[role=menu]'], pad: 12 });
+  if (await sub('Set Status'))
+    await h.shot('markup-menu-status', { around: ['[role=menu]'], pad: 12 });
+  if (await sub('Layer'))
+    await h.shot('markup-menu-layer', { around: ['[role=menu]'], pad: 12 });
+  if (await sub('Rotate'))
+    await h.shot('markup-menu-rotate', { around: ['[role=menu]'], pad: 12 });
   await page.keyboard.press('Escape');
   await h.wait(200);
 
@@ -167,7 +173,7 @@ module.exports = async function (h) {
   await selectAt(51, 40);
   await h.menu('Edit');
   await h.mark(h.item('Format Painter'), { numbers: false });
-  await h.shot('edit-menu-painter', { around: ['.menu-drop'], pad: 12 });
+  await h.shot('edit-menu-painter', { around: ['.menu-drop', '.menu-flyout'], pad: 12 });
   await h.closeMenus();
 
   // Change colours.
@@ -180,13 +186,14 @@ module.exports = async function (h) {
 
   // Text formatting controls.
   await h.tool('text');
+  await h.wait(500);
   await h.mark([
-    page.locator(`${tb} label.field`, { hasText: /^Box$/ }),
-    { t: page.locator(`${tb} label.field`, { hasText: /^Border$/ }), at: 'bl' },
-    page.locator(`${tb} select.font-family`),
-    { t: page.locator(`${tb} input.font-size`), at: 'bl' },
+    fieldWith('Border'),
+    page.locator(`${rb} select.font-family, ${rb} .font-family`).first(),
+    { t: page.locator(`${rb} label[title="Font size (pt)"]`).first(), at: 'bl' },
+    page.locator(`${rb} [aria-label="Text style"]`).first(),
   ]);
-  await h.shot('toolbar-text', { around: [`${tb} input[type=color]`, page.locator(`${tb} input.font-size`)], pad: 26 });
+  await h.shot('toolbar-text', { around: ['.ribbon'], pad: 0 });
   await h.tool('select');
   await selectAt(10.2, 24);
   await h.panel('Properties');

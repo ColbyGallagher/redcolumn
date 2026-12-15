@@ -1,0 +1,154 @@
+english,portuguese,note
+Accepted,Aceite,markup status
+Add,Adicionar,
+Align,Alinhar,
+Angle,Ângulo,
+Annotation,Anotação,PDF annotation in general; a redcolumn markup is Marcação
+Arc,Arco,
+Area,Área,measurement
+Arrow,Seta,
+Assembly,Composição,takeoff assembly: a reusable set of items priced together
+Attachment,Anexo,
+Author,Autor,markup list column
+Batch,Lote,batch processing (processamento em lote)
+Bookmark,Marcador,
+Calibrate,Calibrar,set a drawing's scale from a known length
+Callout,Legenda,text box with a leader line
+Cancel,Cancelar,button
+Cancelled,Cancelado,markup status
+Chainage,Quilometragem,distance along a road alignment; a single value is Ponto quilométrico
+Check box,Caixa de verificação,
+Clear,Limpar,
+Close,Fechar,
+Cloud,Nuvem,revision cloud markup
+Column,Coluna,
+Comment,Comentário,
+Compare Documents,Comparar documentos,
+Completed,Concluído,markup status
+Copy,Copiar,
+Count,Contagem,count markup / count measurement; a number of things is Número
+Crop,Recortar,
+Cut,Cortar,clipboard; earthworks cut is Escavação
+Cut and fill,Escavação e aterro,earthworks
+Dash,Traço,line dash pattern
+Delete,Eliminar,
+Depth,Profundidade,
+Desktop app,Aplicação de ambiente de trabalho,
+Dimension,Cota,
+Document,Documento,also the ribbon tab
+Drawing,Desenho,a sheet of a drawing set
+Drawing set,Conjunto de desenhos,
+Drawing standard,Norma de desenho,
+Edit,Editar,
+Ellipse,Elipse,
+Eraser,Borracha,
+Estimate,Orçamento,
+Estimating,Orçamentação,
+Export,Exportar,
+Fill,Preenchimento,
+Fill color,Cor de preenchimento,
+Flatten,Nivelar,
+Folder,Pasta,
+Font,Tipo de letra,
+Font size,Tamanho do tipo de letra,
+Form field,Campo de formulário,
+Formula,Fórmula,
+Grid,Grelha,
+Hatch,Hachura,
+Height,Altura,
+Help,Ajuda,
+Highlight,Realçar,markup tool
+Home,Início,ribbon tab
+Hyperlink,Hiperligação,
+Image,Imagem,
+Import,Importar,
+Insert,Inserir,pages or objects
+Item,Artigo,takeoff/estimating line item
+Layer,Camada,
+Layout,Esquema,
+Legend,Legenda,
+Length,Comprimento,
+Line,Linha,
+Line style,Estilo de linha,
+Line width,Espessura da linha,
+Live Session,Sessão em direto,shared real-time review
+Markup,Marcação,a redcolumn annotation; plural Marcações
+Markups list,Lista de marcações,
+Match line,Linha de junção,
+Measure,Medir,verb; a measurement is Medição
+Measurement,Medição,
+Modify,Modificar,ribbon tab
+Note,Nota,
+OCR,Reconhecimento de texto (OCR),
+Opacity,Opacidade,
+Open,Abrir,
+Overlay,Sobrepor,compare by overlaying
+Page,Página,
+Panel,Painel,side panel
+Paste,Colar,clipboard
+Pen,Caneta,
+Perimeter,Perímetro,
+Plan,Planta,
+Polygon,Polígono,
+Polyline,Polilinha,
+Preferences,Preferências,
+Print,Imprimir,
+Project,Projeto,
+Properties,Propriedades,
+Quantity,Quantidade,
+Rectangle,Retângulo,
+Redact,Ocultar,black out content permanently (Ocultar definitivamente)
+Redaction,Ocultação,
+Redo,Refazer,
+Rejected,Rejeitado,markup status
+Rename,Mudar o nome,
+Replace,Substituir,
+Report,Relatório,
+Restart,Reiniciar,
+Revision,Revisão,
+Ribbon,Friso,
+Rotate,Rodar,
+Save,Guardar,
+Save As,Guardar como,
+Scale,Escala,drawing scale
+Search,Pesquisar,
+Select,Selecionar,
+Selection,Seleção,
+Settings,Definições,
+Sheet,Folha,
+Signature,Assinatura,digital signature; a handwritten one is Assinatura manuscrita
+Slope,Inclinação,
+Snap,Ajuste,snapping to geometry
+Space,Espaço,named area on a plan
+Spell check,Verificação ortográfica,
+Stamp,Carimbo,
+Status,Estado,
+Status bar,Barra de estado,
+Stitch,Unir,joining sheets into one view
+Studio,Studio,keep as name
+Subject,Assunto,markup list column (data value stays English)
+Symbol,Símbolo,
+Tab,Separador,ribbon tab
+Takeoff,Medições,also the ribbon tab
+Template,Modelo,
+Text box,Caixa de texto,
+Thumbnails,Miniaturas,
+Title block,Legenda do desenho,
+Tool,Ferramenta,
+Tool Chest,Caixa de ferramentas,
+Toolbar,Barra de ferramentas,
+Tools,Ferramentas,menu
+Total,Total,
+Undo,Anular,
+Unit,Unidade,
+Unit price,Preço unitário,
+Vertex,Vértice,
+View,Ver,menu and ribbon tab
+Viewport,Janela de vista,
+Volume,Volume,
+Width,Largura,
+Window,Janela,menu
+Zoom,Zoom,
+File,Ficheiro,menu
+Address,"Impessoal, infinitivo","buttons and commands use the infinitive (Guardar); avoid você and tu; European Portuguese spelling (Acordo Ortográfico de 1990, as used in Portugal)"
+Ctrl,Ctrl,keyboard keys stay as printed in the app's shortcut lists

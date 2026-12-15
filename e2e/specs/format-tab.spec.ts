@@ -149,6 +149,49 @@ test.describe('markup format tab follows the selection', () => {
     await expect(ribbon(app).getByLabel('Subject', { exact: true })).toBeVisible();
     await expect(field).toHaveCount(0);
   });
+
+  test('polylength Height in Markup Format sets depth while drawing and on selected polylengths', async ({ app }) => {
+    const field = ribbon(app).getByRole('textbox', { name: 'Height', exact: true });
+    const depths = (ids: string[]) =>
+      app.page.evaluate((ids) => {
+        const store = window.__nb.tools.store as unknown as { get(id: string): { depth?: number } };
+        return ids.map((id) => Math.round((store.get(id).depth ?? 0) * 1e4) / 1e4);
+      }, ids);
+
+    await app.tool('polylength');
+    await expect(field).toBeVisible();
+    await field.fill(`9'-0"`);
+    await field.press('Enter');
+    await expect(field).toHaveValue(`9'-0"`);
+
+    await app.clicks([[r.x, r.y], [r.x + 80, r.y], [r.x + 80, r.y + 40]], 'enter');
+    const first = (await app.markups()).at(-1)!;
+    await app.clicks([[r.x, r.y + 80], [r.x + 80, r.y + 80], [r.x + 80, r.y + 120]], 'enter');
+    const second = (await app.markups()).at(-1)!;
+    await app.tool('select');
+    const ids = [first.id, second.id];
+    await expect.poll(() => depths(ids)).toEqual([2.7432, 2.7432]);
+
+    await select(app, [first.id]);
+    await expect(field).toHaveValue(`9'-0"`);
+    await field.fill(`10'-0"`);
+    await field.press('Enter');
+    await expect.poll(() => depths(ids)).toEqual([3.048, 2.7432]);
+
+    await select(app, ids);
+    await expect(field).toHaveValue('');
+    await expect(field).toHaveAttribute('placeholder', 'Mixed');
+    await field.focus();
+    await field.blur();
+    expect(await depths(ids)).toEqual([3.048, 2.7432]);
+
+    await field.fill('8');
+    await field.press('Enter');
+    await expect.poll(() => depths(ids)).toEqual([2.4384, 2.4384]);
+    await expect(field).toHaveValue(`8'-0"`);
+    await app.cmd('edit.undo');
+    await expect.poll(() => depths(ids)).toEqual([3.048, 2.7432]);
+  });
 });
 
 // The Units & Scale group sits in the Markup Format tab while measuring: the units (Preferences ›
@@ -234,5 +277,52 @@ test.describe('markup format tab: units and scale', () => {
       const s = await pageScale(app);
       return { unit: s.unit, precision: s.precision, feetInches: s.feetInches };
     }).toEqual({ unit: 'm', precision: 2, feetInches: false });
+  });
+
+  test('areas show the Area unit in place of Length, and changing it sets the preference', async ({ app }) => {
+    await app.tool('area');
+    const group = ribbon(app).getByRole('group', { name: 'Units & Scale' });
+    await expect(group).toBeVisible();
+    // Imperial by default: areas in square feet.
+    await expect(group.getByLabel('Area unit')).toHaveValue('ft');
+    await expect(group.getByLabel('Length unit')).toHaveCount(0);
+
+    await group.getByLabel('Units', { exact: true }).selectOption('metric');
+    await expect(group.getByLabel('Area unit')).toHaveValue('m');
+    await group.getByLabel('Area unit').selectOption('mm');
+    const prefs = () => app.page.evaluate(() => JSON.parse(localStorage.getItem('nb.settings') ?? '{}').areaUnit);
+    await expect.poll(prefs).toBe('mm');
+    await expect.poll(() => app.page.evaluate(() => (window.__nb.tools.store as unknown as { scaleFor(p: number): { areaUnit?: string } }).scaleFor(0).areaUnit)).toBe('mm');
+
+    // A length measurement, and a mix of lengths and areas, keep the Length list.
+    const area = await draw(app, 'area', [[r.x, r.y], [r.x + 100, r.y], [r.x + 100, r.y + 100]], 'dbl');
+    const line = await draw(app, 'length', [[r.x, r.y + 150], [r.x + 100, r.y + 150]]);
+    await select(app, [line.id]);
+    await expect(group.getByLabel('Length unit')).toBeVisible();
+    await select(app, [line.id, area.id]);
+    await expect(group.getByLabel('Length unit')).toBeVisible();
+    await select(app, [area.id]);
+    await expect(group.getByLabel('Area unit')).toHaveValue('mm');
+  });
+
+  test('volumes show the Volume unit in place of Length, and changing it sets the preference', async ({ app }) => {
+    await app.tool('volume');
+    const group = ribbon(app).getByRole('group', { name: 'Units & Scale' });
+    await expect(group).toBeVisible();
+    // Imperial by default: volumes in cubic feet.
+    await expect(group.getByLabel('Volume unit')).toHaveValue('ft');
+    await expect(group.getByLabel('Length unit')).toHaveCount(0);
+    await expect(group.getByLabel('Area unit')).toHaveCount(0);
+
+    await group.getByLabel('Units', { exact: true }).selectOption('metric');
+    await expect(group.getByLabel('Volume unit')).toHaveValue('m');
+    await group.getByLabel('Volume unit').selectOption('cm');
+    const prefs = () => app.page.evaluate(() => JSON.parse(localStorage.getItem('nb.settings') ?? '{}').volumeUnit);
+    await expect.poll(prefs).toBe('cm');
+    await expect.poll(() => app.page.evaluate(() => (window.__nb.tools.store as unknown as { scaleFor(p: number): { volumeUnit?: string } }).scaleFor(0).volumeUnit)).toBe('cm');
+
+    // The area tool still shows Area.
+    await app.tool('area');
+    await expect(group.getByLabel('Area unit')).toBeVisible();
   });
 });

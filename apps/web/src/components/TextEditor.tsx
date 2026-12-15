@@ -1,6 +1,6 @@
 import { msg } from '@nb/i18n';
 import { useLayoutEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { applySpanStyle, autoFormatList, autoSizedPoints, backspaceList, baseTextStyle, contentBox, continueList, cssFont, layoutRuns, normalizeSpans, rangeHasFlag, shiftList, shiftSpans, textBlockShift, textLineHeight, textPadding, textColor, toggleList, toggleSpanFlag, type ListKind, type Markup, type MarkupDocument, type Point, type SpanFlag, type StyledMeasure, type TextEdit, type TextSpan } from '@nb/markup';
+import { applySpanStyle, autoFormatList, autoSizedPoints, backspaceList, baseTextStyle, contentBox, continueList, cssFont, layoutRuns, lineSize, normalizeSpans, rangeHasFlag, shiftList, shiftSpans, styleRuns, textBlockShift, textLineHeight, textMeasurer, textPadding, textColor, toggleList, toggleSpanFlag, type ListKind, type Markup, type MarkupDocument, type Point, type SpanFlag, type StyledMeasure, type TextEdit, type TextSpan } from '@nb/markup';
 import { readDom, readSelection, renderRuns, setSelection, type RichState } from './richEditorDom';
 import { settings, useSettings } from '../settings/settings';
 import type { TileViewer } from '../viewer/TileViewer';
@@ -16,18 +16,8 @@ interface Props {
 
 /** Widths of text in the markup's font at its size, in a given weight and slant (for text with styled parts). */
 function styledMeasurer(m: Markup): { plain: (s: string) => number; styled: StyledMeasure } {
-  const ctx = document.createElement('canvas').getContext('2d')!;
-  const size = m.style.fontSize ?? 12;
-  return {
-    plain: (s) => {
-      ctx.font = cssFont(m.style, size);
-      return ctx.measureText(s).width;
-    },
-    styled: (s, bold, italic) => {
-      ctx.font = cssFont({ ...m.style, bold, italic }, size);
-      return ctx.measureText(s).width;
-    },
-  };
+  const styled = textMeasurer(document.createElement('canvas').getContext('2d')!, m.style);
+  return { plain: (s) => styled(s, !!m.style.bold, !!m.style.italic), styled };
 }
 
 /** Preferences › Markup › Auto-size Text Box and Call-out Markups: the box fitted to the new text. */
@@ -43,9 +33,13 @@ function typewriterBox(m: Markup, text: string, spans: TextSpan[]): [Point, Poin
   const size = m.style.fontSize ?? 12;
   const { plain, styled } = styledMeasurer(m);
   const lines = text.split('\n');
-  const widths = spans.length ? layoutRuns(text, spans, baseTextStyle(m), 1e9, styled).map((l) => l.width) : lines.map(plain);
+  const base = baseTextStyle(m);
+  const laid = spans.length ? layoutRuns(text, spans, base, 1e9, styled) : null;
+  const widths = laid ? laid.map((l) => l.width) : lines.map(plain);
+  const runs = styleRuns(text, spans, base);
+  const sizes = laid ? laid.map((l) => lineSize(runs, l.start, l.end, size)) : lines.map(() => size);
   const w = Math.max(...widths, size) + textPadding(m.style) * 2;
-  const h = lines.length * size * textLineHeight(m.style) + textPadding(m.style) * 2;
+  const h = sizes.reduce((sum, s) => sum + s * textLineHeight(m.style), 0) + textPadding(m.style) * 2;
   const x = Math.min(m.points[0]![0], m.points[1]![0]);
   const y = Math.min(m.points[0]![1], m.points[1]![1]);
   return [

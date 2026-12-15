@@ -3,7 +3,7 @@ import { expandArcs } from '@nb/measure';
 import { calloutLanding, calloutLeaders } from './callout';
 import { markupLines } from './textSelect';
 import { wrapParagraph } from './textLists';
-import { boundsOf, flowBar, flowRim, flowSlant, type FlowShapeKind, type Rect, outlinePoints, rotatePoint, rotationCentre, capSize, circleOf, cloudRadius, cloudBumps, cloudCorners, mapGeometry, type Geometry, contentBox, manualBox, dimensionLine, flagTip, markerSize, markupBounds, unrotate, type CountShape, type Markup, type Point } from './model';
+import { boundsOf, expandCurves, flowBar, flowRim, flowSlant, type CubicCurve, type FlowShapeKind, type Rect, outlinePoints, rotatePoint, rotationCentre, capSize, circleOf, cloudRadius, cloudBumps, cloudCorners, hookedCloudSpacing, mapGeometry, type Geometry, contentBox, manualBox, dimensionLine, flagTip, markerSize, markupBounds, unrotate, type CountShape, type Markup, type Point } from './model';
 import { TYPE_INFO } from './types';
 import { resolveHatch, type HatchSpec } from './hatches';
 import { lineEnds, type LineEnding } from './style';
@@ -31,6 +31,23 @@ export interface ShapePart {
   evenOdd?: boolean;
   /** A custom line style laid out along a stroke (see `styledParts`): strokes and fills in the line color, and text. */
   art?: LineArt;
+  /** The path is a curve drawn as short straight pieces, so a line style finds no corners along it. */
+  smooth?: boolean;
+}
+
+/**
+ * How Revu ends and joins a markup's lines: ends cut off flat and corners run out to a point, except
+ * that freehand ink and squiggles are rounded and a cloud's arcs meet roundly.
+ */
+export function strokeEnds(type: Markup['type']): { cap: 'butt' | 'round'; join: 'miter' | 'round' } {
+  if (type === 'pen' || type === 'highlighter' || type === 'squiggly') return { cap: 'round', join: 'round' };
+  return { cap: 'butt', join: type === 'cloud' || type === 'polygonCloud' ? 'round' : 'miter' };
+}
+
+/** Whether a preset line style has dots: zero-length dashes, which only round line ends show. */
+export function hasDots({ dashArray, dash }: Markup['style']): boolean {
+  if (dashArray) return dashArray.some((length, i) => i % 2 === 0 && length === 0);
+  return dash === 'dotted' || dash === 'dashDot' || dash === 'dashDotDot';
 }
 
 /** Cubic Bézier constant for approximating a quarter circle. */
@@ -54,7 +71,8 @@ export function markupShape(m: Markup): ShapePart[] {
     if (outline.stroke) parts.splice(0, 1, { ...outline, stroke: false }, hatch, { ...outline, fill: null });
     else parts.splice(1, 0, hatch);
   }
-  return parts;
+  const curve = m.type === 'arc' || m.type === 'ellipticalArc' || !!m.bulges?.some(Boolean) || !!m.curves?.some(Boolean);
+  return curve && m.style.lineStyle ? parts.map((p) => (p.decoration ? p : { ...p, smooth: true })) : parts;
 }
 
 function isClosed(m: Markup): boolean {
@@ -73,7 +91,9 @@ function baseShape(m: Markup): ShapePart[] {
     case 'arrow':
       return withEnds(m, points.slice(0, 2));
     case 'polyline':
-      return withEnds(m, points);
+      return m.curves?.some(Boolean)
+        ? withEnds(m, points, m.curves)
+        : withEnds(m, m.bulges?.some(Boolean) ? expandArcs(points, m.bulges) : points);
     case 'arc':
       return withEnds(m, arcPoints(points));
     case 'ellipticalArc':
@@ -96,14 +116,19 @@ function baseShape(m: Markup): ShapePart[] {
     case 'signature': {
       const b = boundsOf(points);
       const r = m.type === 'rect' ? Math.min(style.cornerRadius ?? 0, b.w / 2, b.h / 2) : 0;
-      const path: PathCmd[] = r > 0 ? roundedRect(b, r) : [['M', b.x, b.y], ['L', b.x + b.w, b.y], ['L', b.x + b.w, b.y + b.h], ['L', b.x, b.y + b.h], ['Z']];
+      // A rectangle starts at its bottom-left corner and runs along the bottom first, as Revu draws
+      // it, so its dashes and line style fall in the same places.
+      const path: PathCmd[] = r > 0 ? roundedRect(b, r) : m.type === 'rect' ? [['M', b.x, b.y + b.h], ['L', b.x + b.w, b.y + b.h], ['L', b.x + b.w, b.y], ['L', b.x, b.y], ['Z']] : rectPath(b);
       const boxless = style.noBox && m.type === 'text';
       // Without a border the fill still draws.
       return [{ path, stroke: !boxless && !(style.borderless && m.type === 'text') && (m.type === 'rect' || style.width > 0), fill: style.fill }];
     }
-    case 'polygon':
+    case 'polygon': {
+      if (m.curves?.some(Boolean) && points.length > 2) return [{ path: curvedPath(points, m.curves, true), stroke: true, fill: style.fill }];
+      if (m.bulges?.some(Boolean) && points.length > 2) return [{ path: [...polyline(expandArcs(points, m.bulges, true)), ['Z']], stroke: true, fill: style.fill }];
       if (style.cornerRadius && points.length > 2) return [{ path: roundedPolyline(points, style.cornerRadius, true), stroke: true, fill: style.fill }];
       return [{ path: points.length > 2 ? [...polyline(points), ['Z']] : polyline(points), stroke: true, fill: style.fill }];
+    }
     case 'callout': {
       if (points.length < 4) return withEnds(m, points.slice(0, 2));
       const box = contentBox(m);
@@ -115,6 +140,7 @@ function baseShape(m: Markup): ShapePart[] {
       return [{ path: rect, stroke: style.width > 0 && !style.noBox && !style.borderless, fill: style.fill }, ...leaders];
     }
     case 'note':
+      if (m.image) return [{ path: rectPath(boundsOf(points)), stroke: false, fill: null }];
       return notePath(boundsOf(points), style.fill);
     case 'dimension':
       return offsetLine(m, points[0]!, points[points.length - 1]!);
@@ -173,37 +199,57 @@ function baseShape(m: Markup): ShapePart[] {
       return markupLines(points).map((r) => ({ path: textLine(kind, r), stroke: true, fill: null }));
     }
     case 'ellipse':
-      return [{ path: ellipsePath(boundsOf(points)), stroke: true, fill: style.fill }];
+      return [{ path: ellipseFromBottom(boundsOf(points)), stroke: true, fill: style.fill }];
     case 'cloud':
-      return [{ path: style.noCloud ? rectPath(boundsOf(points)) : cloudPath(boundsOf(points), cloudRadius(m), !!style.cloudInside), stroke: true, fill: style.fill }];
-    case 'polygonCloud':
+      return [{ path: style.noCloud ? rectPath(boundsOf(points)) : style.cloudHooks ? hookedCloudPath(fromCorner(cloudCorners(points), points[0]!), cloudRadius(m), !!style.cloudInside) : cloudPath(boundsOf(points), cloudRadius(m), !!style.cloudInside), stroke: true, fill: style.fill }];
+    case 'polygonCloud': {
+      const closed = points.length > 2;
+      const pts = m.curves?.some(Boolean)
+        ? expandCurves(points, m.curves, closed)
+        : m.bulges?.some(Boolean)
+          ? expandArcs(points, m.bulges, closed)
+          : points;
       return [
         {
-          path: points.length > 2 ? (style.noCloud ? [...polyline(points), ['Z']] : cloudPolygonPath(points, cloudRadius(m), !!style.cloudInside)) : polyline(points),
+          path: closed ? (style.noCloud ? [...polyline(pts), ['Z']] : (style.cloudHooks ? hookedCloudPath : cloudPolygonPath)(pts, cloudRadius(m), !!style.cloudInside)) : polyline(pts),
           stroke: true,
-          fill: points.length > 2 ? style.fill : null,
+          fill: closed ? style.fill : null,
         },
       ];
+    }
     case 'pen':
     case 'highlighter':
       return [{ path: polyline(points), stroke: true, fill: null }];
     case 'polylength':
-      return withEnds(m, m.bulges?.some(Boolean) ? expandArcs(points, m.bulges) : points);
+      return m.curves?.some(Boolean)
+        ? withEnds(m, points, m.curves)
+        : withEnds(m, m.bulges?.some(Boolean) ? expandArcs(points, m.bulges) : points);
     case 'length':
       return offsetLine(m, points[0]!, points[points.length - 1]!);
     case 'area':
     case 'perimeter':
     case 'volume':
     case 'space': {
-      const edge = m.type !== 'space' && m.bulges?.some(Boolean) && points.length > 2 ? expandArcs(points, m.bulges, true) : points;
-      const outline: PathCmd[] = edge.length > 2 ? [...polyline(edge), ['Z']] : polyline(edge);
-      // Cutouts, with any curved edges traced along their arcs.
-      const holes = (m.holes ?? []).map((h, i) => {
-        const b = m.holeBulges?.[i];
-        return b && b.length === h.length && b.some(Boolean) ? expandArcs(h, b, true) : h;
-      }).filter((h) => h.length > 2);
-      if (!holes.length) return [{ path: outline, stroke: true, fill: style.fill }];
-      return [{ path: [...outline, ...holes.flatMap((h): PathCmd[] => [...polyline(h), ['Z']])], stroke: true, fill: style.fill, evenOdd: true }];
+      const outline: PathCmd[] =
+        m.type !== 'space' && m.curves?.some(Boolean) && points.length > 2
+          ? curvedPath(points, m.curves, true)
+          : (() => {
+              const edge = m.type !== 'space' && m.bulges?.some(Boolean) && points.length > 2 ? expandArcs(points, m.bulges, true) : points;
+              return edge.length > 2 ? [...polyline(edge), ['Z']] : polyline(edge);
+            })();
+      // Cutouts, with any curved edges traced along their cubic curves or arcs.
+      const holePaths = (m.holes ?? [])
+        .map((h, i): PathCmd[] | null => {
+          if (h.length <= 2) return null;
+          const hc = m.holeCurves?.[i];
+          if (hc?.some(Boolean)) return curvedPath(h, hc, true);
+          const b = m.holeBulges?.[i];
+          const pts = b && b.length === h.length && b.some(Boolean) ? expandArcs(h, b, true) : h;
+          return [...polyline(pts), ['Z']];
+        })
+        .filter((p): p is PathCmd[] => p !== null);
+      if (!holePaths.length) return [{ path: outline, stroke: true, fill: style.fill }];
+      return [{ path: [...outline, ...holePaths.flat()], stroke: true, fill: style.fill, evenOdd: true }];
     }
     case 'diameter':
     case 'radius': {
@@ -233,7 +279,7 @@ function baseShape(m: Markup): ShapePart[] {
       const shape = style.countShape ?? 'circle';
       return points.map(([x, y]) => {
         if (shape === 'circle') return { path: ellipsePath({ x: x - r, y: y - r, w: r * 2, h: r * 2 }), stroke: true, fill: style.fill };
-        const outline = countMarkerOutline(shape, x, y, r);
+        const outline = countMarkerOutline(shape, x, y, r, m.markerRotation);
         // A check or cross is a solid glyph: filled with the fill colour, else the line colour.
         const solid = shape === 'check' || shape === 'cross';
         return { path: [...polyline(outline), ['Z']] as PathCmd[], stroke: !solid || style.width > 0, fill: solid ? (style.fill ?? style.stroke) : style.fill };
@@ -327,16 +373,42 @@ const COUNT_SHAPES: Record<Exclude<CountShape, 'circle'>, Point[]> = {
   check: [[-1, 0.02], [-0.774, -0.206], [-0.272, 0.297], [0.773, -0.748], [1, -0.523], [-0.271, 0.749]],
   square: [[-1, -1], [1, -1], [1, 1], [-1, 1]],
   diamond: [[0, -1], [1, 0], [0, 1], [-1, 0]],
-  triangle: [[0, -1], [0.866, 0.5], [-0.866, 0.5]],
+  triangle: [[0, -0.866], [1, 0.866], [-1, 0.866]],
   cross: [[-1, -0.7], [-0.7, -1], [0, -0.3], [0.7, -1], [1, -0.7], [0.3, 0], [1, 0.7], [0.7, 1], [0, 0.3], [-0.7, 1], [-1, 0.7], [-0.3, 0]],
 };
 
-/** Polygon outline of a count marker centred on (cx, cy) with radius `r` (page space, y down). */
-export function countMarkerOutline(shape: CountShape, cx: number, cy: number, r: number): Point[] {
-  if (shape === 'circle') {
-    return Array.from({ length: 24 }, (_, i) => [cx + Math.cos((i / 24) * 2 * Math.PI) * r, cy + Math.sin((i / 24) * 2 * Math.PI) * r] as Point);
+/** Polygon outline of a count marker centred on (cx, cy) with radius `r` (page space, y down), turned `turn` degrees clockwise. */
+export function countMarkerOutline(shape: CountShape, cx: number, cy: number, r: number, turn = 0): Point[] {
+  const outline: Point[] =
+    shape === 'circle'
+      ? Array.from({ length: 24 }, (_, i) => [cx + Math.cos((i / 24) * 2 * Math.PI) * r, cy + Math.sin((i / 24) * 2 * Math.PI) * r] as Point)
+      : COUNT_SHAPES[shape].map(([u, v]) => [cx + u * r, cy + v * r]);
+  return turn ? outline.map((p) => rotatePoint(p, [cx, cy], turn)) : outline;
+}
+
+/**
+ * The quarter turn (degrees clockwise) at which a marker of this shape has these vertices (page
+ * space). 0 when it is upright, looks the same turned, or is not our outline at any quarter turn.
+ */
+export function countMarkerTurn(shape: CountShape, vertices: readonly Point[]): number {
+  if (shape === 'circle' || vertices.length < 3) return 0;
+  // Both outlines about the middle of their bounds, in half their longer side.
+  const unit = (pts: readonly Point[]): Point[] => {
+    const b = boundsOf([...pts]);
+    const half = Math.max(b.w, b.h) / 2 || 1;
+    return pts.map(([x, y]) => [(x - b.x - b.w / 2) / half, (y - b.y - b.h / 2) / half]);
+  };
+  const found = unit(vertices);
+  // The furthest any vertex of one outline is from the other's nearest.
+  const gap = (a: Point[], b: Point[]) => Math.max(...a.map((p) => Math.min(...b.map((q) => Math.hypot(p[0] - q[0], p[1] - q[1])))));
+  let best = { turn: 0, error: 0.1 };
+  for (const turn of [0, 90, 180, 270]) {
+    const ours = unit(countMarkerOutline(shape, 0, 0, 1, turn));
+    const error = Math.max(gap(found, ours), gap(ours, found));
+    // A later turn must be clearly closer, so a symmetric shape stays upright.
+    if (error < best.error - 1e-3) best = { turn, error };
   }
-  return COUNT_SHAPES[shape].map(([u, v]) => [cx + u * r, cy + v * r]);
+  return best.turn;
 }
 
 /** Direction from `c` to `p` in degrees counter-clockwise from east, as on paper (page y runs down). */
@@ -452,8 +524,24 @@ export function resizedBox(m: Pick<Markup, 'type' | 'points' | 'rotation'>, widt
   return points.map(([x, y]): Point => [x + dx, y + dy]);
 }
 
+/** Exact cubic Bézier path for a polyline or polygon with optional per-segment `[c1, c2]` handles. */
+function curvedPath(points: readonly Point[], curves: readonly (CubicCurve | null)[], closed: boolean): PathCmd[] {
+  const n = points.length;
+  if (n === 0) return [];
+  const path: PathCmd[] = [['M', points[0]![0], points[0]![1]]];
+  const segs = closed ? n : n - 1;
+  for (let i = 0; i < segs; i++) {
+    const q = points[(i + 1) % n]!;
+    const c = curves[i];
+    if (c) path.push(['C', c[0][0], c[0][1], c[1][0], c[1][1], q[0], q[1]]);
+    else path.push(['L', q[0], q[1]]);
+  }
+  if (closed && n > 2) path.push(['Z']);
+  return path;
+}
+
 /** An open path with the markup's line endings; the shaft is trimmed so it ends at each ending's base. */
-function withEnds(m: Markup, pts: readonly Point[]): ShapePart[] {
+function withEnds(m: Markup, pts: readonly Point[], curves?: readonly (CubicCurve | null)[]): ShapePart[] {
   if (pts.length < 2) return [{ path: polyline(pts), stroke: true, fill: null }];
   const [startCap, endCap] = lineEnds(m);
   const size = capSize(m);
@@ -464,15 +552,20 @@ function withEnds(m: Markup, pts: readonly Point[]): ShapePart[] {
     const dx = tip[0] - from[0];
     const dy = tip[1] - from[1];
     const d = Math.hypot(dx, dy) || 1;
-    const cap = lineEnding(kind, tip, [dx / d, dy / d], size, m.style.stroke);
+    const cap = lineEnding(kind, tip, [dx / d, dy / d], size, m.style.fill ?? m.style.stroke);
     parts.push(...cap.parts);
     // Never trim a segment away entirely (short lines with big endings).
     return Math.min(cap.trim, d * (n === 2 ? 0.45 : 0.9));
   };
-  const trimStart = end(pts[0]!, pts[1]!, startCap);
-  const trimEnd = end(pts[n - 1]!, pts[n - 2]!, endCap);
-  moveToward(shaft[0]!, pts[1]!, trimStart);
-  moveToward(shaft[n - 1]!, pts[n - 2]!, trimEnd);
+  const firstCurve = curves?.[0];
+  const startRef = firstCurve && Math.hypot(firstCurve[0][0] - pts[0]![0], firstCurve[0][1] - pts[0]![1]) > 1e-4 ? firstCurve[0] : pts[1]!;
+  const lastCurve = curves?.[n - 2];
+  const endRef = lastCurve && Math.hypot(lastCurve[1][0] - pts[n - 1]![0], lastCurve[1][1] - pts[n - 1]![1]) > 1e-4 ? lastCurve[1] : pts[n - 2]!;
+  const trimStart = end(pts[0]!, startRef, startCap);
+  const trimEnd = end(pts[n - 1]!, endRef, endCap);
+  moveToward(shaft[0]!, startRef, trimStart);
+  moveToward(shaft[n - 1]!, endRef, trimEnd);
+  if (curves?.some(Boolean)) return [{ path: curvedPath(shaft, curves, false), stroke: true, fill: null }, ...parts];
   const rounded = m.type === 'polyline' && m.style.cornerRadius && n > 2;
   return [{ path: rounded ? roundedPolyline(shaft, m.style.cornerRadius!, false) : polyline(shaft), stroke: true, fill: null }, ...parts];
 }
@@ -485,45 +578,50 @@ function moveToward(p: Point, target: Point, dist: number) {
 }
 
 /**
- * One line ending at `tip`, pointing along unit vector `u`, `size` points long. `trim` is how far
- * the line itself stops short of the tip so it does not poke through the ending.
+ * One line ending at `tip`, pointing along unit vector `u`, in Revu's proportions for `size` (the
+ * length of an arrowhead's sides, which are 30° off the line). `trim` is how far the line itself
+ * stops short of the tip so it does not show inside a hollow ending.
  */
 function lineEnding(kind: LineEnding, tip: Point, [ux, uy]: [number, number], size: number, color: string): { parts: ShapePart[]; trim: number } {
   const at = (along: number, across: number): Point => [tip[0] + ux * along - uy * across, tip[1] + uy * along + ux * across];
   const shape = (pts: Point[], filled: boolean): ShapePart => ({ path: [...polyline(pts), ['Z']], stroke: true, fill: filled ? color : null, decoration: true });
-  const half = size * 0.45;
+  const back = size * Math.cos(Math.PI / 6);
+  const half = size / 2;
+  // How far a circle, square, diamond or butt reaches from the line's end.
+  const r = size / 3;
   switch (kind) {
     case 'none':
       return { parts: [], trim: 0 };
     case 'openArrow':
-      return { parts: [{ path: polyline([at(-size, half), tip, at(-size, -half)]), stroke: true, fill: null, decoration: true }], trim: 0 };
+      return { parts: [{ path: polyline([at(-back, half), tip, at(-back, -half)]), stroke: true, fill: null, decoration: true }], trim: 0 };
     case 'closedArrow':
-      return { parts: [shape([tip, at(-size, half), at(-size, -half)], false)], trim: size };
+      return { parts: [shape([tip, at(-back, half), at(-back, -half)], false)], trim: back };
     case 'filledArrow':
-      // Unstroked so the point stays sharp however thick the line is.
-      return { parts: [{ ...shape([tip, at(-size, half), at(-size, -half)], true), stroke: false }], trim: size };
+      // The line runs on under it, and its outline carries the point just past the line's end.
+      return { parts: [shape([tip, at(-back, half), at(-back, -half)], true)], trim: 0 };
+    // Reversed: the point stays on the line's end and the arrow opens out beyond it.
+    case 'reverseOpenArrow':
+      return { parts: [{ path: polyline([at(back, half), tip, at(back, -half)]), stroke: true, fill: null, decoration: true }], trim: 0 };
+    case 'reverseClosedArrow':
+      return { parts: [shape([tip, at(back, half), at(back, -half)], false)], trim: 0 };
+    case 'filledReverseArrow':
+      return { parts: [shape([tip, at(back, half), at(back, -half)], true)], trim: 0 };
     case 'circle':
     case 'filledCircle': {
-      const r = size * 0.3;
       const path = ellipsePath({ x: tip[0] - r, y: tip[1] - r, w: r * 2, h: r * 2 });
       return { parts: [{ path, stroke: true, fill: kind === 'filledCircle' ? color : null, decoration: true }], trim: kind === 'circle' ? r : 0 };
     }
     case 'square':
-    case 'filledSquare': {
-      const s = size * 0.3;
-      return { parts: [shape([at(-s, -s), at(-s, s), at(s, s), at(s, -s)], kind === 'filledSquare')], trim: kind === 'square' ? s : 0 };
-    }
+    case 'filledSquare':
+      return { parts: [shape([at(-r, -r), at(-r, r), at(r, r), at(r, -r)], kind === 'filledSquare')], trim: kind === 'square' ? r : 0 };
     case 'diamond':
-    case 'filledDiamond': {
-      const s = size * 0.4;
-      return { parts: [shape([at(-s, 0), at(0, s), at(s, 0), at(0, -s)], kind === 'filledDiamond')], trim: kind === 'diamond' ? s : 0 };
-    }
+    case 'filledDiamond':
+      return { parts: [shape([at(-r, 0), at(0, r), at(r, 0), at(0, -r)], kind === 'filledDiamond')], trim: kind === 'diamond' ? r : 0 };
     case 'tick':
-      return { parts: [{ path: polyline([at(0, -size / 2), at(0, size / 2)]), stroke: true, fill: null, decoration: true }], trim: 0 };
-    case 'slash': {
-      const k = size / 2 / Math.SQRT2;
-      return { parts: [{ path: polyline([at(-k, -k), at(k, k)]), stroke: true, fill: null, decoration: true }], trim: 0 };
-    }
+      return { parts: [{ path: polyline([at(0, -r), at(0, r)]), stroke: true, fill: null, decoration: true }], trim: 0 };
+    case 'slash':
+      // At 45°, leaning like "/" on a line running right.
+      return { parts: [{ path: polyline([at(-half, half), at(half, -half)]), stroke: true, fill: null, decoration: true }], trim: 0 };
   }
 }
 
@@ -686,6 +784,24 @@ function ellipsePath(b: { x: number; y: number; w: number; h: number }): PathCmd
   ];
 }
 
+/** An ellipse starting at its bottom and running right first, where Revu starts its dashes. */
+function ellipseFromBottom(b: { x: number; y: number; w: number; h: number }): PathCmd[] {
+  const rx = b.w / 2;
+  const ry = b.h / 2;
+  const cx = b.x + rx;
+  const cy = b.y + ry;
+  const ox = rx * KAPPA;
+  const oy = ry * KAPPA;
+  return [
+    ['M', cx, cy + ry],
+    ['C', cx + ox, cy + ry, cx + rx, cy + oy, cx + rx, cy],
+    ['C', cx + rx, cy - oy, cx + ox, cy - ry, cx, cy - ry],
+    ['C', cx - ox, cy - ry, cx - rx, cy - oy, cx - rx, cy],
+    ['C', cx - rx, cy + oy, cx - ox, cy + ry, cx, cy + ry],
+    ['Z'],
+  ];
+}
+
 /** Revision cloud: each edge of the box is split into semicircular bumps bulging outward. */
 function cloudPath(b: { x: number; y: number; w: number; h: number }, radius: number, inside = false): PathCmd[] {
   return cloudPolygonPath(cloudCorners([[b.x, b.y], [b.x + b.w, b.y + b.h]]), radius, inside);
@@ -727,6 +843,78 @@ function cloudPolygonPath(corners: readonly Point[], radius: number, inside = fa
   }
   path.push(['Z']);
   return path;
+}
+
+/** A box's corners, starting from the one at `first` (where a hooked cloud's scallops are counted from). */
+function fromCorner(corners: Point[], first: Point): Point[] {
+  const i = Math.max(0, corners.findIndex(([x, y]) => Math.abs(x - first[0]) < 1e-6 && Math.abs(y - first[1]) < 1e-6));
+  return [...corners.slice(i), ...corners.slice(0, i)];
+}
+
+/** How far a hooked scallop runs past the point where the next one starts, before doubling back. */
+const HOOK = (21.2 * Math.PI) / 180;
+
+/**
+ * Bluebeam's revision cloud: circles centred at equal steps round the outline, starting at the first
+ * corner. Going clockwise on screen, each is drawn from where it crosses the circle before to where
+ * it crosses the circle after, then on into that circle and back, which leaves the hook.
+ */
+function hookedCloudPath(corners: readonly Point[], radius: number, inside = false): PathCmd[] {
+  // With y down, a positive shoelace sum is clockwise on screen. Going the other way round puts
+  // the arcs on the inside.
+  const twice = corners.reduce((sum, p, i) => {
+    const q = corners[(i + 1) % corners.length]!;
+    return sum + p[0] * q[1] - q[0] * p[1];
+  }, 0);
+  const loop = twice >= 0 !== inside ? [...corners] : [corners[0]!, ...corners.slice(1).reverse()];
+  const { n, spacing, r } = hookedCloudSpacing(loop, radius);
+  if (!(spacing > 0)) return polyline(loop);
+  const centres: Point[] = [];
+  let edge = 0;
+  let before = 0;
+  for (let k = 0; k < n; k++) {
+    const at = k * spacing;
+    let p = loop[edge]!;
+    let q = loop[(edge + 1) % loop.length]!;
+    let len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    while (at > before + len && edge < loop.length - 1) {
+      before += len;
+      edge++;
+      p = loop[edge]!;
+      q = loop[(edge + 1) % loop.length]!;
+      len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    }
+    const t = len ? (at - before) / len : 0;
+    centres.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
+  }
+  const path: PathCmd[] = [];
+  for (let k = 0; k < n; k++) {
+    const c = centres[k]!;
+    // The direction to a neighbour's centre, and the angle from it to where the two circles cross.
+    const toward = (o: Point) => ({ angle: Math.atan2(o[1] - c[1], o[0] - c[0]), half: Math.acos(Math.min(1, Math.hypot(o[0] - c[0], o[1] - c[1]) / (2 * r))) });
+    const prev = toward(centres[(k + n - 1) % n]!);
+    const next = toward(centres[(k + 1) % n]!);
+    const from = prev.angle + prev.half;
+    const turn = (next.angle - prev.angle + 4 * Math.PI) % (2 * Math.PI);
+    // Negative in a sharp inward corner, where the neighbours overlap past each other.
+    const sweep = turn - prev.half - next.half;
+    if (k === 0) path.push(['M', c[0] + r * Math.cos(from), c[1] + r * Math.sin(from)]);
+    path.push(...arcCurves(c, r, from, sweep + HOOK), ...arcCurves(c, r, from + sweep + HOOK, -HOOK));
+  }
+  path.push(['Z']);
+  return path;
+}
+
+/** A circular arc as Bézier curves of at most a quarter turn each, from the current point. */
+function arcCurves([cx, cy]: Point, r: number, from: number, sweep: number): PathCmd[] {
+  const n = Math.max(1, Math.ceil(Math.abs(sweep) / (Math.PI / 2) - 1e-9));
+  const step = sweep / n;
+  const k = (4 / 3) * Math.tan(step / 4) * r;
+  return Array.from({ length: n }, (_, i): PathCmd => {
+    const a = from + step * i;
+    const b = a + step;
+    return ['C', cx + r * Math.cos(a) - k * Math.sin(a), cy + r * Math.sin(a) + k * Math.cos(a), cx + r * Math.cos(b) + k * Math.sin(b), cy + r * Math.sin(b) - k * Math.cos(b), cx + r * Math.cos(b), cy + r * Math.sin(b)];
+  });
 }
 
 /** Flattens a path into polylines (one per subpath) for hit testing. */

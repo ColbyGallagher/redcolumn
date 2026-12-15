@@ -36,8 +36,8 @@ test('a count is one Polygon per item, grouped, each saying the total, as Bluebe
     assert.equal(d.lookup(PDFName.of('Vertices'), PDFArray).size(), 12, 'a checkmark has six vertices');
   }
   const [lead, ...others] = dicts;
-  const nesting = lead!.lookup(PDFName.of('GroupNesting'), PDFArray).asArray().map((o) => (o instanceof PDFString ? o.decodeText() : (o as PDFHexString).decodeText()));
-  assert.deepEqual(nesting, ['Count Measurement', '/cnt', '/cnt~1', '/cnt~2']);
+  // As Revu writes a count's group: the title as a plain string, then each item's /NM as a name.
+  assert.equal(lead!.get(PDFName.of('GroupNesting'))?.toString(), '[ (Count Measurement) /cnt /cnt~1 /cnt~2 ]');
   for (const d of others) {
     assert.ok(d.has(PDFName.of('IRT')));
     assert.equal(name(d, 'RT'), '/Group');

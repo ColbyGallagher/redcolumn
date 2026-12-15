@@ -1,6 +1,9 @@
-import { PDFArray, PDFDict, PDFDocument, PDFName, StandardFonts, rgb } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFName, StandardFonts, degrees, rgb, type PDFEmbeddedPage, type PDFPage } from 'pdf-lib';
+import { applyMatrix, pageMatrix } from '@nb/markup/export';
 import { desktop } from '../desktop/host';
-import { flattenAnnotations } from './process';
+import type { Sheet } from './printLayout';
+import { flattenAnnotations, recolourJpeg, recolourPages } from './process';
+import { addTagged, keepContentAsIs } from './taggedContent';
 
 /** What File › Print puts on paper: the drawing with markups, the drawing alone, or markups alone. */
 export type PrintContent = 'all' | 'document' | 'markups';
@@ -24,71 +27,17 @@ export function parsePageRange(text: string, count: number): number[] | null {
   return [...pages].sort((a, b) => a - b);
 }
 
+export interface PrintOptions {
+  /** Disable Line Weights: the drawing's lines print thin and solid; markups keep theirs. */
+  thinLines?: boolean;
+  /** Last page first. */
+  reverse?: boolean;
+}
+
 /**
  * A PDF to print. `bytes` is the document with its markups written as annotations (for `all` and
  * `markups`), or the original file (for `document`). Only `pages` are kept.
  */
-/** Paper sizes for tiling, in points (portrait). */
-export const PAPER_SIZES: Record<string, [number, number]> = {
-  Letter: [612, 792],
-  Legal: [612, 1008],
-  Tabloid: [792, 1224],
-  A4: [595, 842],
-  A3: [842, 1191],
-};
-
-export interface PrintOptions {
-  /** Last page first. */
-  reverse?: boolean;
-  /** Disable Line Weights: the drawing's lines print thin and solid; markups keep theirs. */
-  thinLines?: boolean;
-  /**
-   * Tile Large Pages: pages bigger than this paper are split across several sheets, overlapping
-   * by `overlap` points, each labelled with its place in the grid.
-   */
-  tile?: { width: number; height: number; overlap: number } | null;
-}
-
-/**
- * Splits pages larger than the paper into tiles. Markups are flattened first (tiles are drawn from
- * the page's content), then each large page becomes a grid of paper-sized pages.
- */
-async function tilePages(bytes: Uint8Array, tile: NonNullable<PrintOptions['tile']>): Promise<Uint8Array> {
-  const flat = (await flattenAnnotations(bytes, null)).bytes;
-  const src = await PDFDocument.load(flat, { updateMetadata: false });
-  const out = await PDFDocument.create();
-  const font = await out.embedFont(StandardFonts.Helvetica);
-  for (const [i, page] of src.getPages().entries()) {
-    const { width: W, height: H } = page.getSize();
-    const [pw0, ph0] = [tile.width, tile.height];
-    // Paper turned to match the page.
-    const [pw, ph] = W > H === pw0 > ph0 ? [pw0, ph0] : [ph0, pw0];
-    // A page with nothing drawn on it still needs a content stream to embed.
-    if (!page.node.Contents()) page.node.set(PDFName.of('Contents'), src.context.register(src.context.flateStream('')));
-    const embedded = await out.embedPage(page);
-    if (W <= pw + 0.5 && H <= ph + 0.5) {
-      out.addPage([W, H]).drawPage(embedded);
-      continue;
-    }
-    const o = Math.min(tile.overlap, pw / 4, ph / 4);
-    const cols = Math.max(1, Math.ceil((W - o) / (pw - o)));
-    const rows = Math.max(1, Math.ceil((H - o) / (ph - o)));
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const sheet = out.addPage([pw, ph]);
-        // Tile (row r from the top, column c from the left) shows the page shifted under the paper.
-        const x = c * (pw - o);
-        const yTop = r * (ph - o);
-        sheet.drawPage(embedded, { x: -x, y: -(H - yTop - ph) });
-        const label = `Page ${i + 1} · tile ${String.fromCharCode(65 + r)}${c + 1} of ${rows}×${cols}`;
-        sheet.drawRectangle({ x: 4, y: 4, width: font.widthOfTextAtSize(label, 7) + 6, height: 11, color: rgb(1, 1, 1), opacity: 0.8 });
-        sheet.drawText(label, { x: 7, y: 7, size: 7, font, color: rgb(0.3, 0.3, 0.3) });
-      }
-    }
-  }
-  return out.save();
-}
-
 export async function printablePdf(bytes: ArrayBuffer | Uint8Array, content: PrintContent, pages: readonly number[], options: PrintOptions = {}): Promise<Uint8Array> {
   const doc = await PDFDocument.load(bytes, { updateMetadata: false });
   const all = doc.getPages();
@@ -107,7 +56,6 @@ export async function printablePdf(bytes: ArrayBuffer | Uint8Array, content: Pri
       page.node.set(PDFName.of('Contents'), doc.context.register(doc.context.flateStream('')));
     }
   }
-  // Before tiling, which flattens markups into the content: theirs keep their weights.
   if (options.thinLines && content !== 'markups') {
     const { hairlinePages } = await import('./hairlines');
     await hairlinePages(doc, pages.flatMap((i) => all[i] ?? []));
@@ -123,8 +71,79 @@ export async function printablePdf(bytes: ArrayBuffer | Uint8Array, content: Pri
       doc.insertPage(0, page);
     }
   }
-  const saved = await doc.save();
-  return options.tile ? tilePages(saved, options.tile) : saved;
+  return doc.save();
+}
+
+export interface SheetOptions {
+  thinLines?: boolean;
+  /** Fades the drawing so the markups stand out. */
+  dim?: boolean;
+  greyscale?: boolean;
+}
+
+/** How much white goes over a dimmed drawing. */
+const DIM = 0.6;
+
+function dimPage(doc: PDFDocument, page: PDFPage) {
+  keepContentAsIs(page);
+  const resources = page.node.normalizedEntries().Resources;
+  const states = resources.lookupMaybe(PDFName.of('ExtGState'), PDFDict) ?? doc.context.obj({});
+  states.set(PDFName.of('NBDim'), doc.context.obj({ Type: 'ExtGState', ca: DIM }));
+  resources.set(PDFName.of('ExtGState'), states);
+  const { x, y, width, height } = page.getCropBox();
+  addTagged(doc, page, 'NBDim', `q /NBDim gs 1 g ${x} ${y} ${width} ${height} re f Q`);
+}
+
+/**
+ * The sheets as a PDF, one page per sheet of paper. Markups and form fields are drawn into the
+ * pages first, because placing a page on a sheet carries only its content across.
+ */
+export async function sheetsPdf(bytes: ArrayBuffer | Uint8Array, content: PrintContent, sheets: readonly Sheet[], options: SheetOptions = {}): Promise<Uint8Array> {
+  const pages = [...new Set(sheets.flatMap((s) => s.items.map((i) => i.page)))].sort((a, b) => a - b);
+  let prepared = await printablePdf(bytes, content, pages, { thinLines: options.thinLines });
+  if (options.dim && content !== 'markups') {
+    const doc = await PDFDocument.load(prepared, { updateMetadata: false });
+    for (const page of doc.getPages()) dimPage(doc, page);
+    prepared = await doc.save();
+  }
+  prepared = (await flattenAnnotations(prepared, null, undefined, true)).bytes;
+  if (options.greyscale) prepared = await recolourPages(prepared, pages.map((_, i) => i), 'grayscale', recolourJpeg);
+
+  const src = await PDFDocument.load(prepared, { updateMetadata: false });
+  const out = await PDFDocument.create();
+  const font = sheets.some((s) => s.label) ? await out.embedFont(StandardFonts.Helvetica) : null;
+  const embedded = new Map<string, PDFEmbeddedPage>();
+  for (const sheet of sheets) {
+    const paper = out.addPage([sheet.width, sheet.height]);
+    for (const item of sheet.items) {
+      const page = src.getPage(pages.indexOf(item.page));
+      const { x, y, w, h } = item.rect;
+      const key = `${item.page} ${x} ${y} ${w} ${h}`;
+      let form = embedded.get(key);
+      if (!form) {
+        // A page with nothing drawn on it still needs a content stream to embed.
+        if (!page.node.Contents()) page.node.set(PDFName.of('Contents'), src.context.register(src.context.flateStream('')));
+        const m = pageMatrix(page);
+        const [x0, y0] = applyMatrix(m, [x, y]);
+        const [x1, y1] = applyMatrix(m, [x + w, y + h]);
+        form = await out.embedPage(page, { left: Math.min(x0, x1), bottom: Math.min(y0, y1), right: Math.max(x0, x1), top: Math.max(y0, y1) });
+        embedded.set(key, form);
+      }
+      const turns = (((page.getRotation().angle / 90 + item.turns) % 4) + 4) % 4;
+      const [bw, bh] = item.turns % 2 ? [h, w] : [w, h];
+      const [W, H] = [bw * item.scale, bh * item.scale];
+      const X = item.x;
+      const Y = sheet.height - item.y - H;
+      // drawPage turns about the placed corner, so the corner moves round with the turn.
+      const [cx, cy] = [[X, Y], [X, Y + H], [X + W, Y + H], [X + W, Y]][turns]!;
+      paper.drawPage(form, { x: cx!, y: cy!, xScale: item.scale, yScale: item.scale, rotate: degrees(-90 * turns) });
+    }
+    if (sheet.label && font) {
+      paper.drawRectangle({ x: 4, y: 4, width: font.widthOfTextAtSize(sheet.label, 7) + 6, height: 11, color: rgb(1, 1, 1), opacity: 0.8 });
+      paper.drawText(sheet.label, { x: 7, y: 7, size: 7, font, color: rgb(0.3, 0.3, 0.3) });
+    }
+  }
+  return out.save();
 }
 
 /**

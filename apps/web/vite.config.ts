@@ -84,7 +84,7 @@ function chunkFileNames(chunk: { moduleIds?: readonly string[] }) {
 /** Spell checking's dictionaries (Hunspell files from npm), served at spell/en-US.aff, spell/fr-FR.dic and so on. */
 function spellAssets(): Plugin {
   const files: Record<string, string> = {};
-  for (const [code, pkg] of [['en-US', 'dictionary-en'], ['en-GB', 'dictionary-en-gb'], ['en-AU', 'dictionary-en-au'], ['de-DE', 'dictionary-de'], ['fr-FR', 'dictionary-fr']]) {
+  for (const [code, pkg] of [['en-US', 'dictionary-en'], ['en-GB', 'dictionary-en-gb'], ['en-AU', 'dictionary-en-au'], ['de-DE', 'dictionary-de'], ['fr-FR', 'dictionary-fr'], ['pt-PT', 'dictionary-pt-pt']]) {
     const dir = dirname(require.resolve(pkg!));
     files[`${code}.aff`] = `${dir}/index.aff`;
     files[`${code}.dic`] = `${dir}/index.dic`;
@@ -152,7 +152,7 @@ function landingPage(): Plugin {
     configureServer(server) {
       server.middlewares.use((req, _res, next) => {
         const [path, query = ''] = (req.url ?? '').split('?');
-        const page = path === '/home' || path === '/home/' ? '/home/index.html' : path === '/help' || path === '/help/' ? '/help/index.html' : null;
+        const page = path === '/home' || path === '/home/' ? '/home/index.html' : path === '/downloads' || path === '/downloads/' ? '/downloads/index.html' : path === '/help' || path === '/help/' ? '/help/index.html' : null;
         if (page) req.url = `${page}${query ? `?${query}` : ''}`;
         next();
       });
@@ -201,7 +201,7 @@ export default defineConfig({
         // msal-redirect.html receives Microsoft sign-in results in its query string, which the
         // precache would not match; let it load from the network rather than fall back to the app.
         // The help, the landing page (/home), and server API/config endpoints are not client pages.
-        navigateFallbackDenylist: [/msal-redirect\.html/, /share-target/, /\/help\//, /\/home(\/|$)/, /^\/(api|auth|ws)(\/|$)/, /^\/(config\.json|healthz|readyz)$/],
+        navigateFallbackDenylist: [/msal-redirect\.html/, /share-target/, /\/help\//, /\/home(\/|$)/, /\/downloads(\/|$)/, /^\/(api|auth|ws)(\/|$)/, /^\/(config\.json|healthz|readyz)$/],
         runtimeCaching: [
           {
             // The cache name is shared with src/offline/ocrCache.ts, which fills it ahead of time.

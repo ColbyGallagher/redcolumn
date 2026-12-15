@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TYPE_INFO, type MarkupType } from '@nb/markup';
-import { commonCapabilities, FOLLOW_START, followFormat, isCloudPlusSelection, isMixed, sharedDepth, styleMixed, type FormatFollow } from './selectionFormat.ts';
+import { commonCapabilities, depthPatch, FOLLOW_START, followFormat, hasFormatDepth, isCloudPlusSelection, isMixed, sharedDepth, styleMixed, toolDepth, toolFieldsPatch, type FormatFollow } from './selectionFormat.ts';
 
 test('a mixed selection shares only the fields every type has', () => {
   // An area and a count both fill and label with a font; only the area hatches and dashes.
@@ -132,4 +132,30 @@ test('the Depth field is for selections of volumes only, and reads Mixed where t
   assert.deepEqual(sharedDepth([volume(2), volume()]), { meters: undefined, mixed: true });
   // 3 ft and 36 in come to metres a last float digit apart: still one depth.
   assert.equal(sharedDepth([volume(3 * 0.3048), volume(36 * 0.0254)])!.mixed, false);
+});
+
+test('polylength selections share Height, and mixing volume with polylength hides the field', () => {
+  const poly = (depth?: number) => ({ type: 'polylength' as const, depth });
+  assert.deepEqual(sharedDepth([poly(2.7), poly(2.7)]), { meters: 2.7, mixed: false });
+  assert.deepEqual(sharedDepth([poly(), poly()]), { meters: undefined, mixed: false });
+  assert.deepEqual(sharedDepth([poly(2.7), poly()]), { meters: undefined, mixed: true });
+  assert.equal(sharedDepth([poly(3 * 0.3048), poly(36 * 0.0254)])!.mixed, false);
+  assert.equal(sharedDepth([poly(2), { type: 'volume' as const, depth: 2 }]), null);
+  assert.equal(sharedDepth([poly(2), { type: 'area' as const, depth: 2 }]), null);
+  assert.equal(hasFormatDepth('polylength'), true);
+  assert.equal(hasFormatDepth('volume'), true);
+  assert.equal(hasFormatDepth('area'), false);
+});
+
+test('toolDepth and depthPatch stamp and clear depth on measurements', () => {
+  assert.equal(toolDepth(2.4, undefined), 2.4);
+  assert.equal(toolDepth(2.4, {}), 2.4);
+  assert.equal(toolDepth(2.4, { depth: 3 }), 3);
+  assert.equal(toolDepth(2.4, { depth: null }), undefined);
+  assert.deepEqual(depthPatch({ type: 'polylength' }, 2.7), { depth: 2.7 });
+  assert.deepEqual(depthPatch({ type: 'polylength' }, null), { depth: undefined });
+  assert.deepEqual(depthPatch({ type: 'angle' }, 2.7), {});
+  assert.deepEqual(depthPatch({ type: 'rect' }, 2.7), {});
+  assert.deepEqual(toolFieldsPatch({ type: 'polylength' }, { depth: 2.7 }), { depth: 2.7 });
+  assert.deepEqual(toolFieldsPatch({ type: 'polylength' }, { depth: null }), { depth: undefined });
 });

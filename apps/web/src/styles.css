@@ -6539,6 +6539,11 @@ select[size] {
 
 /* Teach Links: a mark and what it points to, boxed in turn. */
 
+/* The row for the picture's see-through parts: a checkerboard, as in the previews. */
+.change-colour-row .swatch.see-through {
+  background: repeating-conic-gradient(#ccc 0 25%, #fff 0 50%) 0 0 / 8px 8px;
+}
+
 /* Change Colours on a picture: the picture now beside how it will look, on a checkerboard so see-through shows. */
 .modal.picture-colours {
   width: min(1040px, calc(100vw - 32px));

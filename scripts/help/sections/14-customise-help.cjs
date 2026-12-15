@@ -15,7 +15,7 @@ module.exports = async function (h) {
     ['Sets', 'Categories'],
     ['Advanced', 'Offline'],
   ];
-  const exactly = (s) => new RegExp(`^${s.replace(/[&/]/g, '\\$&')}$`);
+  const exactly = (s) => new RegExp(`^${s.replace(/[\\^$.*+?()[\]{}|&/]/g, '\\$&')}$`);
   const slug = (s) => s.toLowerCase().replace(/[^a-z]+/g, '-');
   for (const [category, tab] of sections) {
     await page.locator('.prefs-nav [role=tab]', { hasText: exactly(category) }).click();
@@ -46,9 +46,9 @@ module.exports = async function (h) {
   await h.shot('rail-menu', { around: ['[role=menu]'], pad: 12 });
   await page.keyboard.press('Escape');
   await h.menu('Window');
-  await h.shot('menu-window', { around: ['.menu-drop'], pad: 12 });
+  await h.shot('menu-window', { around: ['.menu-drop', '.menu-flyout'], pad: 12 });
   await h.menu('Help');
-  await h.shot('menu-help', { around: ['.menu-drop'], pad: 12 });
+  await h.shot('menu-help', { around: ['.menu-drop', '.menu-flyout'], pad: 12 });
   await h.closeMenus();
   await h.run('Help', "Learn What's New");
   await h.wait(500);

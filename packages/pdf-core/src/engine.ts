@@ -387,7 +387,7 @@ export class PdfDocument {
    * Renders a device-pixel region of a page at `scale` device pixels per PDF point. Aborting
    * `signal` stops it (it then rejects with RENDER_CANCELLED).
    */
-  renderTile(pageIndex: number, scale: number, x: number, y: number, width: number, height: number, options: { thinLines?: boolean; transparent?: boolean; copy?: boolean; priority?: number; signal?: AbortSignal } = {}) {
+  renderTile(pageIndex: number, scale: number, x: number, y: number, width: number, height: number, options: { thinLines?: boolean; transparent?: boolean; printing?: boolean; copy?: boolean; priority?: number; signal?: AbortSignal } = {}) {
     const { signal, ...rest } = options;
     return this.engine.renderTile({ docId: this.id, pageIndex, scale, x, y, width, height, ...rest }, signal);
   }

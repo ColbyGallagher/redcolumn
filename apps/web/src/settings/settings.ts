@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { ThemeChoice } from '../theme/themes';
+import type { PrintSetup } from '../documents/printLayout';
 import { DEFAULT_SCALE, SCALE_PRESETS, UNIT_PRECISION, type LengthUnit, type Scale } from '@nb/measure';
 import {
   clampViewDistance,
@@ -177,6 +178,8 @@ export interface Settings {
   snapToGeometry: boolean;
   /** Hyperlink areas are outlined when a document opens. */
   showHyperlinks: boolean;
+  /** Numbers beside each item of a count: only on the selected count, or on every count (Select tool). */
+  showCountNumbers: 'selected' | 'always';
   /** Clicking a sheet link shows the sheet or detail in a preview beside the plan, or jumps to it. */
   linkClick: 'preview' | 'jump';
   /** Tool Library tools saved from a markup place an exact copy of it, or draw new markups in its style. */
@@ -222,6 +225,8 @@ export interface Settings {
   pageFilter: 'none' | 'dark' | 'dim';
   /** Disable Line Weights: PDF lines drawn as hairlines. */
   thinLines: boolean;
+  /** The Print window's saved presets (Save as preset). */
+  printPresets: { name: string; setup: PrintSetup }[];
   /** Keep View Between Pages: a plain page change keeps the zoom and the part of the sheet in view. */
   keepViewBetweenPages: boolean;
   /** Keep the tool active after placing a markup (status bar Reuse). */
@@ -370,7 +375,7 @@ export interface Settings {
   /** Check Spelling also checks words in capitals (often abbreviations on drawings). */
   spellUpperCase: boolean;
   /** Dictionary Check Spelling uses. */
-  dictionary: 'en-AU' | 'en-GB' | 'en-US' | 'de-DE' | 'fr-FR';
+  dictionary: 'en-AU' | 'en-GB' | 'en-US' | 'de-DE' | 'fr-FR' | 'pt-PT';
   // Interface › Markups List
   /** Selecting a markup in the list zooms to fit it (otherwise the view only goes to its page). */
   zoomFitSelected: boolean;
@@ -526,6 +531,7 @@ export const DEFAULT_SETTINGS: Settings = {
   buttonZoomStep: 10,
   snapToGeometry: true,
   showHyperlinks: true,
+  showCountNumbers: 'selected',
   linkClick: 'preview',
   toolChestMode: 'copy',
   toolChestSticky: false,
@@ -547,6 +553,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sketchEllipse: 'ellipse',
   pageFilter: 'none',
   thinLines: false,
+  printPresets: [],
   keepViewBetweenPages: true,
   reuseTool: true,
   toolPreviews: true,

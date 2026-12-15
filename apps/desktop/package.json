@@ -1,6 +1,6 @@
 {
   "name": "@nb/desktop",
-  "version": "0.1.25",
+  "version": "0.2.0",
   "private": true,
   "license": "Apache-2.0",
   "description": "PDF markup and takeoff for construction drawings",
@@ -17,14 +17,14 @@
     "package:linux": "pnpm --filter @nb/web build && tsc -p . && node scripts/fetch-assistant-node.mjs --arch=x64 && node scripts/fetch-search-models.mjs && electron-builder --linux --x64 --publish never"
   },
   "devDependencies": {
-    "@types/node": "^22.15.0",
-    "electron": "^44.7.0",
-    "electron-builder": "^26.15.3",
+    "@types/node": "^26.6.11",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
     "onnxruntime-web": "1.31.1",
-    "typescript": "5.9.3"
+    "typescript": "7.0.2"
   },
   "dependencies": {
-    "electron-updater": "^6.8.9",
+    "electron-updater": "^6.8.11",
     "pkcs11js": "2.1.7"
   }
 }

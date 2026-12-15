@@ -96,6 +96,8 @@ export interface MarkupListSettings {
   statusDetails?: boolean;
   /** An icon for the markup's type (cloud, arrow...) beside its subject. */
   typeIcons?: boolean;
+  /** Takeoff view: each measurement with an assembly is followed by a row for each of the assembly's items and its quantity. */
+  takeoff?: boolean;
 }
 
 export interface WorkspaceState {

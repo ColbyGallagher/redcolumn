@@ -1,0 +1,83 @@
+/* The downloads page: extends /home/home.css. */
+.dl-hero {
+  text-align: center;
+  padding-bottom: 16px;
+}
+.dl-hero .cta {
+  justify-content: center;
+}
+.btn.big {
+  padding: 16px 30px;
+  font-size: 1.15rem;
+}
+.top nav a[aria-current='page'] {
+  font-weight: 700;
+}
+
+.os-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 20px;
+  margin: 24px 0 16px;
+}
+.os {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 22px;
+}
+.os h3 {
+  font-size: 1.4rem;
+  margin-bottom: 0.2em;
+}
+.os p {
+  margin: 0 0 10px;
+}
+.os.mine {
+  order: -1;
+  border: 2px solid var(--accent);
+  box-shadow: var(--shadow);
+}
+.badge {
+  align-self: flex-start;
+  margin-bottom: 10px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.files {
+  list-style: none;
+  margin: 10px 0 12px;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.files li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+.files .btn {
+  flex: 1 1 200px;
+  text-align: center;
+}
+.files .size {
+  min-width: 4.5em;
+}
+.files li.mine-file .btn {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+}
+section.choose {
+  text-align: center;
+}

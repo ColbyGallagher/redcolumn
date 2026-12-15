@@ -16,14 +16,18 @@ export interface ColourSwap {
  */
 export interface PictureColours {
   swaps: ColourSwap[];
+  /** A colour (#rrggbb) put behind the see-through parts of the picture; unset leaves them be. */
+  background?: string;
 }
 
 /**
  * Builds the colour-swap mode from the picture's main colours and the user's chosen replacements
- * (a hex colour, or `null` for see-through). Returns `null` when nothing has changed.
+ * (a hex colour, or `null` for see-through), and the colour chosen for the see-through parts, if
+ * any. Returns `null` when nothing has changed.
  */
-export function pictureColoursMode(colours: readonly string[], next: Readonly<Record<string, string | null>>): PictureColours | null {
+export function pictureColoursMode(colours: readonly string[], next: Readonly<Record<string, string | null>>, background: string | null = null): PictureColours | null {
   const swaps: ColourSwap[] = colours.map((from) => ({ from, to: next[from] === undefined ? from : next[from] }));
+  if (background) return { swaps, background };
   return swaps.some((s) => s.to !== s.from) ? { swaps } : null;
 }
 
@@ -61,12 +65,26 @@ export function dominantColours(data: Uint8ClampedArray, max = 8): { hex: string
     .map((q) => ({ hex: hexOfRgb(...q.rgb), share: q.n / Math.max(1, total) }));
 }
 
-/** Recolours RGBA pixels in place. Transparent pixels keep their transparency. */
+/**
+ * Recolours RGBA pixels in place. Transparent pixels keep their transparency, unless there is a
+ * background colour: then every pixel that was see-through, wholly or partly (a soft edge), is
+ * laid over it. A colour made see-through here stays see-through where it was solid.
+ */
 export function recolourPixels(data: Uint8ClampedArray, mode: PictureColours): void {
   const swaps = mode.swaps.map((w) => ({ from: rgbOfHex(w.from), to: w.to ? rgbOfHex(w.to) : null, same: w.to?.toLowerCase() === w.from.toLowerCase() }));
-  if (swaps.every((w) => w.same)) return;
+  const behind = mode.background ? rgbOfHex(mode.background) : null;
+  if (!behind && swaps.every((w) => w.same)) return;
+  const layOver = (i: number) => {
+    const a = data[i + 3]! / 255;
+    for (let c = 0; c < 3; c++) data[i + c] = data[i + c]! * a + behind![c]! * (1 - a);
+    data[i + 3] = 255;
+  };
   for (let i = 0; i < data.length; i += 4) {
-    if (data[i + 3] === 0) continue;
+    const fill = behind !== null && data[i + 3]! < 255;
+    if (data[i + 3] === 0) {
+      if (fill) layOver(i);
+      continue;
+    }
     const r = data[i]!;
     const g = data[i + 1]!;
     const b = data[i + 2]!;
@@ -79,13 +97,15 @@ export function recolourPixels(data: Uint8ClampedArray, mode: PictureColours): v
         bestD = d;
       }
     }
-    if (best.same) continue;
-    if (!best.to) data[i + 3] = 0;
-    else {
-      data[i] = r + best.to[0] - best.from[0];
-      data[i + 1] = g + best.to[1] - best.from[1];
-      data[i + 2] = b + best.to[2] - best.from[2];
+    if (!best.same) {
+      if (!best.to) data[i + 3] = 0;
+      else {
+        data[i] = r + best.to[0] - best.from[0];
+        data[i + 1] = g + best.to[1] - best.from[1];
+        data[i + 2] = b + best.to[2] - best.from[2];
+      }
     }
+    if (fill) layOver(i);
   }
 }
 

@@ -3,7 +3,7 @@ const { demo } = require('../gifs-lib.cjs');
 
 // The Align group sits at the right end of the ribbon, so this one needs a wider window.
 module.exports = demo('align-left', {
-  viewport: { width: 1560, height: 760 },
+  viewport: { width: 1700, height: 780 },
   async setup(d) {
     await d.rect([12, 14], [18, 18]);
     await d.rect([18, 20], [28, 24]);

@@ -52,8 +52,12 @@ Select a bookmark, then use the small buttons:
 | ← / → | Move out of its parent / nest under the one above |
 | 🔗 | Change where it goes: a page, a Place, a web page or another document |
 | ⌖ | Point it at the current view |
+| **Color** | Colour the bookmark's text; **Default color** takes it off |
+| **B** / *I* | Make the bookmark's text bold or italic |
 
 Click a bookmark to go to it.
+
+Colours, bold and italic are saved in the PDF's bookmarks, so Revu, Acrobat and other readers show them too.
 
 ## File sheets under a template
 

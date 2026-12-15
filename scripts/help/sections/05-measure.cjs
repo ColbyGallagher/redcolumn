@@ -102,8 +102,11 @@ module.exports = async function (h) {
   // Smart Fill.
   await pick('Smart Fill', 'pick-dynamicFill');
   await h.tool('dynamicFill');
-  await h.mark(page.locator('.rb-props label.field', { hasText: 'Fill as' }));
-  await h.shot('smart-fill-toolbar', { around: [page.locator('.rb-props label.field', { hasText: 'Fill as' })], pad: 40, minWidth: 300 });
+  // The style controls sit on the ribbon's Format tab, which comes with a selection or a tool.
+  await page.locator('[data-ribbon-tab=format]').click({ timeout: 3000 }).catch(() => {});
+  await h.wait(400);
+  await h.mark(page.locator('label.field', { hasText: 'Fill as' }).first());
+  await h.shot('smart-fill-toolbar', { around: [page.locator('label.field', { hasText: 'Fill as' }).first()], pad: 40, minWidth: 300 });
   await h.clickAt(...P(15, 38));
   await h.wait(1500);
   await h.clickAt(...P(50, 30));

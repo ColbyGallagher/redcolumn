@@ -44,6 +44,7 @@ const NOTES = {
   'dictionary-en-gb': 'The British English Hunspell dictionary, derived from SCOWL (wordlist.sourceforge.net). Its copyright notices are below.',
   'dictionary-de': 'The German Hunspell dictionary (igerman98, by Björn Jacke), licensed GPL-2.0 or GPL-3.0. redcolumn ships it unmodified as separate data files (spell/de-DE.aff and spell/de-DE.dic) that the spell checker reads; its source is at https://www.j3e.de/ispell/igerman98/. Its licence is below.',
   'dictionary-fr': 'The French Hunspell dictionary (Dicollecte, by Olivier R.), licensed MPL-2.0. redcolumn ships it unmodified as separate data files (spell/fr-FR.aff and spell/fr-FR.dic) that the spell checker reads; its source is at https://grammalecte.net/. Its licence is below.',
+  'dictionary-pt-pt': 'The European Portuguese Hunspell dictionary (by José João Almeida, Rui Vilela and Alberto Simões, Universidade do Minho), offered under GPL-2.0, LGPL-2.1 or MPL-1.1; redcolumn uses it under MPL-1.1. redcolumn ships it unmodified as separate data files (spell/pt-PT.aff and spell/pt-PT.dic) that the spell checker reads; its source is at http://natura.di.uminho.pt/. Its licence is below.',
   'dictionary-en-au': 'The Australian English Hunspell dictionary, derived from SCOWL (wordlist.sourceforge.net). Its copyright notices are below.',
 };
 for (const lang of ['deu', 'eng', 'fra', 'ita', 'nld', 'por', 'spa'])

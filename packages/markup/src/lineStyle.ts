@@ -8,12 +8,18 @@ import type { PathCmd, ShapePart } from './geometry';
  * back to Bluebeam unchanged, and lay it out from that when drawing.
  *
  * `/LineStyle` is `[scaleWithLineWidth, line, line, ...]`. Each line is `[offset, component, ...]`,
- * repeating along the markup's path, `offset` points to the left of its direction:
+ * repeating along the markup's path, `offset` points to the right of its direction:
  *  - a positive number is a dash that long, a negative one a gap;
  *  - `[text, font, size, bold, italic, upright]` is text, centred on the line;
  *  - `[left, right, scale, fill, type, x, y, ...]` is a symbol: it takes `left + right` along the line,
  *    its origin `left` in, and its points follow (type 0 starts a path, 1 is a line to, 2 is one of the
- *    three points of a Bézier curve), with y up.
+ *    three points of a Bézier curve), with y to the right of the line (down, on one drawn rightwards).
+ *
+ * The pattern is laid out as Revu lays it: once along the whole path from its first point, dashes
+ * turning its corners. Text that would run over a corner is left out, and tried again its own width
+ * further on. A symbol keeps its place there, turned the way the path heads where the symbol ends. One
+ * with its origin at its start is drawn even if the path ends part way through it; any other that does
+ * not fit is left out, and where it is a piece of the line itself a plain line finishes the path.
  */
 export interface CustomLine {
   name: string;
@@ -111,6 +117,8 @@ export interface LineArt {
   stroke: PathCmd[];
   fill: PathCmd[];
   texts: ArtText[];
+  /** Some strokes are zero-length dashes, which only round line ends show. */
+  dots?: boolean;
 }
 
 /** How wide text is, in points, for the layout to leave room for it. */
@@ -125,24 +133,51 @@ interface Run {
   /** Distance along the run to each point. */
   at: number[];
   length: number;
+  /** Distances along the run to its corners, in order. */
+  corners: number[];
 }
 
-/** A path as runs of straight pieces (curves flattened), closed ones ending where they began. */
-function runsOf(path: PathCmd[]): Run[] {
-  const lists: Pt[][] = [];
+/**
+ * A path as runs of straight pieces (curves flattened), closed ones ending where they began. A corner
+ * is where two path commands meet at an angle; a `smooth` path is a curve drawn as short pieces, so
+ * only a sharp turn counts.
+ */
+function runsOf(path: PathCmd[], smooth: boolean): Run[] {
+  const lists: { pts: Pt[]; corners: number[] }[] = [];
   let cur: Pt[] = [];
+  let corners: number[] = [];
+  /** The direction the path is heading at its last point, in radians. */
+  let heading: number | null = null;
   const flush = () => {
-    if (cur.length > 1) lists.push(cur);
+    if (cur.length > 1) lists.push({ pts: cur, corners });
     cur = [];
+    corners = [];
+    heading = null;
+  };
+  const sharp = ((smooth ? 30 : 1) * Math.PI) / 180;
+  /** Marks a corner if a command leaving through `via` (the first that is not where it starts) turns the path. */
+  const turn = (via: Pt[], end: Pt[]) => {
+    const from = cur[cur.length - 1];
+    if (!from) return;
+    const leaving = via.find((p) => Math.hypot(p[0] - from[0], p[1] - from[1]) > 1e-6);
+    if (!leaving) return;
+    const out = Math.atan2(leaving[1] - from[1], leaving[0] - from[0]);
+    if (heading !== null && Math.abs(Math.atan2(Math.sin(out - heading), Math.cos(out - heading))) > sharp) corners.push(cur.length - 1);
+    const last = end[end.length - 1]!;
+    const before = [from, ...end].reverse().find((p) => Math.hypot(last[0] - p[0], last[1] - p[1]) > 1e-6)!;
+    heading = Math.atan2(last[1] - before[1], last[0] - before[0]);
   };
   for (const c of path) {
     if (c[0] === 'M') {
       flush();
       cur = [[c[1], c[2]]];
     } else if (c[0] === 'L') {
+      turn([[c[1], c[2]]], [[c[1], c[2]]]);
       cur.push([c[1], c[2]]);
     } else if (c[0] === 'C') {
       const [x0, y0] = cur[cur.length - 1] ?? [c[5], c[6]];
+      const control: Pt[] = [[c[1], c[2]], [c[3], c[4]], [c[5], c[6]]];
+      turn(control, control);
       const n = Math.max(4, Math.min(32, Math.ceil((Math.hypot(c[1] - x0, c[2] - y0) + Math.hypot(c[3] - c[1], c[4] - c[2]) + Math.hypot(c[5] - c[3], c[6] - c[4])) / 3)));
       for (let i = 1; i <= n; i++) {
         const t = i / n;
@@ -150,15 +185,35 @@ function runsOf(path: PathCmd[]): Run[] {
         cur.push([u * u * u * x0 + 3 * u * u * t * c[1] + 3 * u * t * t * c[3] + t * t * t * c[5], u * u * u * y0 + 3 * u * u * t * c[2] + 3 * u * t * t * c[4] + t * t * t * c[6]]);
       }
     } else if (cur.length) {
+      turn([cur[0]!], [cur[0]!]);
       cur.push(cur[0]!);
     }
   }
   flush();
-  return lists.map((pts) => {
+  return lists.map(({ pts, corners }) => {
     const at = [0];
     for (let i = 1; i < pts.length; i++) at.push(at[i - 1]! + Math.hypot(pts[i]![0] - pts[i - 1]![0], pts[i]![1] - pts[i - 1]![1]));
-    return { pts, at, length: at[at.length - 1]! };
+    return { pts, at, length: at[at.length - 1]!, corners: corners.map((i) => at[i]!) };
   });
+}
+
+/**
+ * Where something `w` long goes, from `s` on: skipped along by its own width until it no longer runs
+ * over a corner. Null if the run ends first.
+ */
+function placeFor(run: Run, s: number, w: number): number | null {
+  while (s < run.length - 1e-6) {
+    const corner = run.corners.find((c) => c > s + 1e-4) ?? run.length;
+    if (s + w <= corner + 1e-6) return s;
+    s += w;
+  }
+  return null;
+}
+
+/** Whether a symbol's path starts on the line where its slot does and ends on it where the slot ends. */
+function isPieceOfLine({ left, right, path }: { left: number; right: number; path: Cmd[] }): boolean {
+  const on = (c: Cmd, x: number) => Math.abs(c[c.length - 2] as number - x) < 1e-6 && Math.abs(c[c.length - 1] as number) < 1e-6;
+  return on(path[0]!, -left) && on(path[path.length - 1]!, right);
 }
 
 /** The point at distance `s` along a run, and the unit tangent there. */
@@ -173,10 +228,10 @@ function sample(run: Run, s: number): { p: Pt; t: Pt } {
   return { p: [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], t: [(b[0] - a[0]) / seg, (b[1] - a[1]) / seg] };
 }
 
-/** The part of a run between two distances, moved `offset` to the left of its direction. */
+/** The part of a run between two distances, moved `offset` to the right of its direction. */
 function slice(run: Run, s0: number, s1: number, offset: number): Pt[] {
   const out: Pt[] = [];
-  const shift = (p: Pt, t: Pt): Pt => [p[0] + t[1] * offset, p[1] - t[0] * offset];
+  const shift = (p: Pt, t: Pt): Pt => [p[0] - t[1] * offset, p[1] + t[0] * offset];
   const first = sample(run, s0);
   out.push(shift(first.p, first.t));
   for (let i = 1; i < run.pts.length; i++) {
@@ -195,15 +250,16 @@ function slice(run: Run, s0: number, s1: number, offset: number): Pt[] {
 const polyline = (pts: Pt[]): PathCmd[] => pts.map(([x, y], i) => (i ? (['L', x, y] as PathCmd) : (['M', x, y] as PathCmd)));
 
 /**
- * `path` drawn in a custom line style at line width `width`. `measure` sizes the style's text.
+ * `path` drawn in a custom line style at line width `width`. `measure` sizes the style's text;
+ * `smooth` says the path is a curve drawn as short straight pieces (see `ShapePart.smooth`).
  * Nothing is returned for a style that cannot be read, which then draws as a plain line.
  */
-export function lineArt(path: PathCmd[], style: CustomLine, width: number, measure: TextMeasure): LineArt | null {
+export function lineArt(path: PathCmd[], style: CustomLine, width: number, measure: TextMeasure, smooth = false): LineArt | null {
   const pattern = compile(style);
   if (!pattern) return null;
   const k = pattern.scaled ? Math.max(width, 0.25) : 1;
   const art: LineArt = { stroke: [], fill: [], texts: [] };
-  for (const run of runsOf(path)) {
+  for (const run of runsOf(path, smooth)) {
     for (const line of pattern.lines) {
       const offset = line.offset * k;
       if (!line.parts.length) {
@@ -216,6 +272,7 @@ export function lineArt(path: PathCmd[], style: CustomLine, width: number, measu
         for (const c of line.parts) {
           if (s >= run.length - 1e-6) break;
           if (c.kind === 'dash') {
+            if (!c.width) art.dots = true;
             const end = Math.min(s + c.width * k, run.length);
             art.stroke.push(...polyline(slice(run, s, end, offset)));
             s = end;
@@ -225,34 +282,41 @@ export function lineArt(path: PathCmd[], style: CustomLine, width: number, measu
             const size = c.size * k;
             const family = fontFamilyOf(c.font);
             const w = measure(c.text, family, c.bold, c.italic, size);
-            if (s + w <= run.length + 1e-6) {
-              const { p, t } = sample(run, s + w / 2);
-              let angle = Math.atan2(t[1], t[0]);
-              // Upright text turns over rather than reading upside down on lines drawn leftwards.
-              if (c.upright && Math.abs(angle) > Math.PI / 2) angle += angle > 0 ? -Math.PI : Math.PI;
-              art.texts.push({ text: c.text, x: p[0] + t[1] * offset, y: p[1] - t[0] * offset, angle, size, font: family, bold: c.bold, italic: c.italic });
+            const at = placeFor(run, s, w);
+            if (at === null) {
+              s = run.length;
+              continue;
             }
-            s += w;
+            const { p, t } = sample(run, at + w / 2);
+            let angle = Math.atan2(t[1], t[0]);
+            // Upright text turns over rather than reading upside down; on a vertical line it reads upwards.
+            if (c.upright && (angle > Math.PI / 2 - 1e-3 || angle < -Math.PI / 2 - 1e-3)) angle += angle > 0 ? -Math.PI : Math.PI;
+            art.texts.push({ text: c.text, x: p[0] - t[1] * offset, y: p[1] + t[0] * offset, angle, size, font: family, bold: c.bold, italic: c.italic });
+            s = at + w;
           } else {
             const sc = c.scale * k;
             const w = (c.left + c.right) * sc;
-            if (s + w <= run.length + 1e-6) {
-              const { p, t } = sample(run, s + c.left * sc);
-              // Symbol space has x along the line and y to its left (up, as the pattern is authored).
-              const at = (x: number, y: number): Pt => [p[0] + t[0] * x * sc + t[1] * (y * sc + offset), p[1] + t[1] * x * sc - t[0] * (y * sc + offset)];
-              const cmds: PathCmd[] = c.path.map((m) => {
-                if (m[0] === 'C') {
-                  const a = at(m[1], m[2]);
-                  const b = at(m[3], m[4]);
-                  const e = at(m[5], m[6]);
-                  return ['C', a[0], a[1], b[0], b[1], e[0], e[1]];
-                }
-                const q = at(m[1], m[2]);
-                return [m[0], q[0], q[1]];
-              });
-              art.stroke.push(...cmds);
-              if (c.fill) art.fill.push(...cmds, ['Z']);
+            if (c.left > 0 && s + w > run.length + 1e-6) {
+              if (isPieceOfLine(c)) art.stroke.push(...polyline(slice(run, s, run.length, offset)));
+              s = run.length;
+              continue;
             }
+            const { p } = sample(run, s + c.left * sc);
+            const { t } = sample(run, Math.min(s + w, run.length));
+            // Symbol space has x along the line and y to its right.
+            const at = (x: number, y: number): Pt => [p[0] + t[0] * x * sc - t[1] * (y * sc + offset), p[1] + t[1] * x * sc + t[0] * (y * sc + offset)];
+            const cmds: PathCmd[] = c.path.map((m) => {
+              if (m[0] === 'C') {
+                const a = at(m[1], m[2]);
+                const b = at(m[3], m[4]);
+                const e = at(m[5], m[6]);
+                return ['C', a[0], a[1], b[0], b[1], e[0], e[1]];
+              }
+              const q = at(m[1], m[2]);
+              return [m[0], q[0], q[1]];
+            });
+            art.stroke.push(...cmds);
+            if (c.fill) art.fill.push(...cmds, ['Z']);
             s += w;
           }
         }
@@ -310,7 +374,7 @@ export function styledParts(parts: ShapePart[], style: CustomLine | undefined, w
   if (!style) return parts;
   return parts.flatMap((part): ShapePart[] => {
     if (!part.stroke || part.decoration || part.hatch || !part.path.length) return [part];
-    const art = lineArt(part.path, style, width, measure);
+    const art = lineArt(part.path, style, width, measure, part.smooth);
     if (!art) return [part];
     return [...(part.fill ? [{ ...part, stroke: false }] : []), { path: [], stroke: false, fill: null, art }];
   });

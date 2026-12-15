@@ -7,10 +7,10 @@ import { createDesktopServerFetch, loadDesktopServerConfig, onDesktopServerChang
 import { useMemo, useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { NEEDS_PASSWORD, PdfEngine, type OutlineItem, type PageOp, type PageRegion, type PdfDocument } from '@nb/pdf-core';
-import { IMPORT_VERSION, arrangeUnits, bytesToBase64, markupBounds, type VectorPicture, autoSizedPoints, pointInPolygon, canBeCountSymbol, canConnect, canOffset, bluebeamColumnId, markupDigest, canAutoSize, cropOf, canRoundCorners, cssFont, defaultCornerRadius, markupColours, recolouredStyle, shapeBounds, symbolFromMarkups } from '@nb/markup';
+import { IMPORT_VERSION, arrangeUnits, bytesToBase64, markupBounds, type VectorPicture, autoSizedPoints, pointInPolygon, canBeCountSymbol, canConnect, canOffset, bluebeamColumnId, markupDigest, canAutoSize, cropOf, canRoundCorners, defaultCornerRadius, markupColours, recolouredStyle, shapeBounds, symbolFromMarkups, textMeasurer } from '@nb/markup';
 import { deleteTableColumn, deleteTableRow, insertTableColumn, insertTableRow, MAX_TABLE_LINES, tableCellAt, tableOf, type PageClip, type Point, type TableEdit, viewportRectFromCorners } from '@nb/markup';
-import { actionTarget, turnedTo, boundsOf, isAiDraft, measureKindOf, cloudRadius, DEFAULT_STYLES, drawMarkup, ROTATABLE, canCloud, canExplode, canJoin, canReverse, flattenBookmarks, insertBookmark, nameBookmarksByPage, formStamp, refillStamp, resolveStamp, stampAspect, stampColor, withFieldValues, type Bookmark, type LinkAction, type StampDef, isImageType, isMeasureKind, isTextType, MARKUP_LABELS, MarkupStore, DEFAULT_STATUSES, measureProps, moved, planPageOps, scaleOfMarkup, translated, viewportAt, type ColumnSet, type Markup, type StoredLink, type StoredMatchLine, type StoredStitchGroup } from '@nb/markup';
-import { DEFAULT_SCALE, formatLatLon, formatMeasure, geoAt, measureValue, METERS_PER_UNIT, parseScaleText, regionCrs, SnapIndex, type MeasureKind, type Scale } from '@nb/measure';
+import { actionTarget, turnedTo, boundsOf, isAiDraft, measureKindOf, cloudRadius, DEFAULT_STYLES, drawMarkup, ROTATABLE, canCloud, canExplode, canJoin, canReverse, flattenBookmarks, insertBookmark, nameBookmarksByPage, formStamp, refillStamp, resolveStamp, stampAspect, stampColor, withFieldValues, type Bookmark, type LinkAction, type StampDef, isImageType, isMeasureKind, isTextType, MARKUP_LABELS, MarkupStore, DEFAULT_STATUSES, measureProps, moved, pageAfter, planPageOps, scaleOfMarkup, translated, viewportAt, type ColumnSet, type Markup, type StoredLink, type StoredMatchLine, type StoredStitchGroup } from '@nb/markup';
+import { DEFAULT_SCALE, formatLatLon, formatMeasure, geoAt, measureValue, METERS_PER_UNIT, parseScaleText, quantityOf, regionCrs, SnapIndex, type MeasureKind, type Scale } from '@nb/measure';
 import { EngineSupervisor } from './viewer/engineSupervisor';
 import { TileViewer, type PagePoint, type ViewerStats, type ViewState } from './viewer/TileViewer';
 import { TileDiagnostics } from './components/TileDiagnostics';
@@ -117,7 +117,7 @@ import type { ExportOptions } from '@nb/markup/export';
 import type { PdfLayer } from './documents/layers';
 import { markupLayersOfHiddenPdf } from './documents/layerMarkups';
 import { logFile } from './help/logs';
-import { PROJECT_URL } from './help/whatsNew';
+import { PROJECT_URL, SITE_URL } from './help/whatsNew';
 import { APP_VERSION } from './version';
 import { BookmarksPanel, type ViewTarget } from './components/BookmarksPanel';
 import { HyperlinkDialog } from './components/HyperlinkDialog';
@@ -161,6 +161,7 @@ import { VisualSearchPanel, type VisualSearchAction, type VisualSearchHit } from
 import { isToolGroupLocked, lockToolGroup } from './components/toolbarDockStore';
 import { MARKUP_GROUPS, MARKUP_TOOLS, MEASURE_GROUPS, MEASURE_TOOLS, ToolBar, toolShortcut, type ToolBarProps, type ToolEntry, type ToolGroup } from './components/ToolBar';
 import { Ribbon, ToolbarDisplayMenu } from './components/Ribbon';
+import { copyLayers, keepExtractedLayers, keepInsertedLayers } from './documents/importedLayers';
 import { buildCommands, type Command, type CommandActions } from './commands/appCommands';
 import { commandPolicy } from './commands/commandPolicy';
 import { comboOf, formatCombo, keyMap } from './commands/keys';
@@ -241,6 +242,7 @@ import { SetScaleDialog } from './components/SetScaleDialog';
 import { ScaleRequiredDialog } from './components/ScaleRequiredDialog';
 import { ScaleControl } from './components/ScaleControl';
 import { PagesPanel, resetThumbnails } from './components/PagesPanel';
+import { commandPages } from './commands/pageTargets';
 import { SearchPanel, type DocHit, type SearchMemory } from './components/SearchPanel';
 import { librarySource, openSource } from './search/sources';
 import { countsFromHits, type CountTool } from './search/countFromHits';
@@ -843,29 +845,6 @@ function pairsFor(
   if (pairing.kind === 'one') return [fit(pairing)];
   if (pairing.kind === 'list') return pairing.pairs.filter((p) => p.oldPage < o.doc.pages.length && p.newPage < n.doc.pages.length);
   return pairPages(labels(o), labels(n), pairing.kind === 'sheet');
-}
-
-/** A JPEG picture made grey, or black and white, through a canvas. */
-async function recolourJpeg(jpeg: Uint8Array, mode: 'grayscale' | 'black'): Promise<Uint8Array | null> {
-  try {
-    const bitmap = await createImageBitmap(new Blob([jpeg as BlobPart], { type: 'image/jpeg' }));
-    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-    const ctx = canvas.getContext('2d')!;
-    ctx.drawImage(bitmap, 0, 0);
-    bitmap.close();
-    const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const d = img.data;
-    for (let i = 0; i < d.length; i += 4) {
-      let v = 0.299 * d[i]! + 0.587 * d[i + 1]! + 0.114 * d[i + 2]!;
-      if (mode === 'black') v = v > 242 ? 255 : 0;
-      d[i] = d[i + 1] = d[i + 2] = v;
-    }
-    ctx.putImageData(img, 0, 0);
-    const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.9 });
-    return new Uint8Array(await blob.arrayBuffer());
-  } catch {
-    return null;
-  }
 }
 
 async function recompressJpeg(jpeg: Uint8Array, quality: number): Promise<Uint8Array | null> {
@@ -1495,6 +1474,16 @@ export function App() {
   const [activePane, setActivePane] = useState<'a' | 'b'>('a');
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [printOpen, setPrintOpen] = useState(false);
+  /** The tools Print's Select window is being dragged with; the Print window hides until it is done. */
+  const [printPicking, setPrintPicking] = useState<MarkupTools | null>(null);
+  const [printWindow, setPrintWindow] = useState<{ pane: Pane; pageIndex: number; rect: { x: number; y: number; w: number; h: number } } | null>(null);
+  // Dragging the box, Esc or another tool all end the pick.
+  useEffect(() => {
+    const stop = printPicking?.subscribe(() => {
+      if (printPicking.getState().tool !== 'printWindow') setPrintPicking(null);
+    });
+    return () => void stop?.();
+  }, [printPicking]);
   const [headerFooter, setHeaderFooter] = useState<{ mode: 'headerFooter' | 'number'; hasExisting: boolean } | null>(null);
   const [processKind, setProcessKind] = useState<ProcessKind | null>(null);
   /** OCR dialog, with the pages that have no text. */
@@ -1859,6 +1848,7 @@ export function App() {
       onOpenAttachment: openAttachment,
       onEditLabel: (id) => editLabelRef.current(pane, id),
       onSnapshot: (pageIndex, rect) => snapshotRef.current(pane, pageIndex, rect),
+      onPrintWindow: (pageIndex, rect) => setPrintWindow({ pane, pageIndex, rect }),
       onSnapshotPolygon: (pageIndex, points) => snapshotRef.current(pane, pageIndex, polygonBox(points), true, points),
       onCutContent: (pageIndex, rect, points) => {
         // The copy is made before the content is erased.
@@ -2624,7 +2614,16 @@ export function App() {
           }
           const [first, ...rest] = parts;
           if (!first) continue;
-          const combined = rest.length ? await ctl.engine.editPdf(first, rest.map((_, i) => ({ type: 'insert' as const, source: i, at: Number.MAX_SAFE_INTEGER })), rest) : first;
+          let combined = first;
+          if (rest.length) {
+            const ops = rest.map((_, i) => ({ type: 'insert' as const, source: i, at: Number.MAX_SAFE_INTEGER }));
+            // Copies for the layer lists: the engine takes the buffers it is given.
+            const others = rest.map((b) => b.slice(0));
+            const probe = await ctl.engine.open(first.slice(0));
+            const firstCount = probe.pages.length;
+            void probe.close();
+            combined = await keepInsertedLayers(await ctl.engine.editPdf(first, ops, rest), firstCount, ops, others);
+          }
           let handle: FileSystemFileHandle | undefined;
           let outputName = item.outputName;
           if (host?.stapler && item.outputFolder.kind !== 'tabs') {
@@ -3061,7 +3060,8 @@ export function App() {
           insertCounts.push(probe.pages.length);
           void probe.close();
         }
-        const edited = await ctl.engine.editPdf(await readFile(cur.file.hash), ops, inserts);
+        const others = inserts.map((b) => b.slice(0));
+        const edited = await keepInsertedLayers(await ctl.engine.editPdf(await readFile(cur.file.hash), ops, inserts), oldSizes.length, ops, others);
         const plan = planPageOps(oldSizes.length, ops, insertCounts);
         await swapDocument(
           cur,
@@ -3071,7 +3071,7 @@ export function App() {
             cur.store.remapPages(plan, oldSizes);
             attach?.(cur.store);
           },
-          (was) => plan.oldToNew[was] ?? 0,
+          (was) => pageAfter(plan, was),
           pageOpsLabel(ops),
         );
         // Inserted pages have no sheet information yet; the tab now holds the new file.
@@ -3686,7 +3686,7 @@ export function App() {
           return msg('Reduced from {mb} to {mb2}{value}.', { mb: mb(before), mb2: mb(bytes.length), value: images ? ' ' + msg('({images, plural, one {# picture} other {# pictures}} recompressed)', { images }) : '' });
         }
         case 'colour': {
-          const bytes = await p.recolourPages(await readFile(cur.file.hash), spec.pages, spec.mode, recolourJpeg, (done, total, phase) => {
+          const bytes = await p.recolourPages(await readFile(cur.file.hash), spec.pages, spec.mode, p.recolourJpeg, (done, total, phase) => {
             stopped();
             progress(done, total, phase === 'pages' ? `Page ${spec.pages[done]! + 1} (${done + 1} of ${total})` : msg('Picture {number} of {total}', { number: done + 1, total }));
           });
@@ -3795,7 +3795,12 @@ export function App() {
                   reps.map((r) => r.incoming.page),
                 );
             }
-            for (const p of plan.add) bytes = await tools.appendPages(bytes, opened[p.source]!.bytes, [p.page]);
+            // Pages of one file are appended together, so its layers are listed once.
+            for (let from = 0, to = 0; from < plan.add.length; from = to) {
+              const { source } = plan.add[from]!;
+              while (to < plan.add.length && plan.add[to]!.source === source) to++;
+              bytes = await tools.appendPages(bytes, opened[source]!.bytes, plan.add.slice(from, to).map((p) => p.page));
+            }
             const replacedLabels = plan.replace.map((r) => labelOf(r.incoming));
             const note = `Before Slip Sheet: ${[...replacedLabels, ...plan.add.map(labelOf)].slice(0, 6).join(', ')}${plan.replace.length + plan.add.length > 6 ? '…' : ''}`;
             // The revision kept is the stored file, which has no markups in it. Comments left behind are
@@ -4490,7 +4495,9 @@ export function App() {
             const all = await PDFDocument.create();
             for (const bytes of printed) {
               const part = await PDFDocument.load(bytes, { ignoreEncryption: true });
-              for (const page of await all.copyPages(part, part.getPageIndices())) all.addPage(page);
+              const copies = await all.copyPages(part, part.getPageIndices());
+              for (const page of copies) all.addPage(page);
+              copyLayers(part, all, part.getPages().map((page, i) => [page, copies[i]!]));
             }
             printPdfBytes(await all.save());
           }
@@ -4832,7 +4839,8 @@ export function App() {
     if (!cur || !ctl) return;
     const job = startJob(`Extract · ${cur.file.name}`, PAGES_JOB);
     try {
-      const out = await ctl.engine.extractPages(await readFile(cur.file.hash), pages);
+      const whole = await readFile(cur.file.hash);
+      const out = await keepExtractedLayers(whole.slice(0), await ctl.engine.extractPages(whole, pages), pages);
       const label = pages.length === 1 ? `page ${pages[0]! + 1}` : `${pages.length} pages`;
       download(`${cur.file.name.replace(/\.pdf$/i, '')} (${label}).pdf`, new Blob([out], { type: 'application/pdf' }));
     } catch (err) {
@@ -7782,7 +7790,9 @@ export function App() {
     download(activeOpen.file.name.replace(/\.pdf$/i, '') + ' markups.csv', new Blob(['\uFEFF' + csv], { type: 'text/csv' }));
   };
 
-  const currentPageOps = () => [v?.currentPageIndex ?? pageIndex];
+  /** The thumbnails selected in the Pages panel (empty while it is closed); page commands act on them. */
+  const thumbSelectionRef = useRef<number[]>([]);
+  const currentPageOps = () => commandPages(thumbSelectionRef.current, v?.currentPageIndex ?? pageIndex);
 
   /** Dragging the Markups list's top edge resizes it; clicking the edge without dragging collapses it. */
   const onDockSplit = (e: { preventDefault(): void; clientY: number; button: number }) => {
@@ -8070,9 +8080,9 @@ export function App() {
     if (!g) return;
     const sized = ms.flatMap((m) => {
       if (m.locked || !store.mayEdit(m)) return [];
-      // As text boxes draw it: the font at its size in points.
-      g.font = cssFont(m.style, m.style.fontSize ?? 12);
-      const points = autoSizedPoints(m, (t) => g.measureText(t).width);
+      // As text boxes draw it.
+      const measure = textMeasurer(g, m.style);
+      const points = autoSizedPoints(m, (t) => measure(t, !!m.style.bold, !!m.style.italic));
       return points ? [{ id: m.id, points }] : [];
     });
     if (!sized.length) return;
@@ -8281,6 +8291,21 @@ export function App() {
       ...(one && first.type === 'table' ? tableItems(first) : []),
       // A count or an open line carries on from where it stopped (a line from the end nearest the click).
       ...(one && c.tools.canResumeMarkup(first.id) ? [{ label: msg('Resume'), disabled: ro || theirs || !!first.locked, onClick: () => c.tools.resume(first.id, at) } as MenuEntry] : []),
+      // A count's items are numbered while it is selected: split it where the pointer is, or by the items picked.
+      ...(one && first.type === 'count' && c.tools.getState().tool === 'select'
+        ? (() => {
+            const off = ro || theirs || !!first.locked;
+            const hit = at ? c.tools.countItemAt(first.id, at) : -1;
+            // Right-clicking an item outside the picked ones picks it.
+            if (hit >= 0 && !c.tools.countItemsOf(first.id).includes(hit)) c.tools.pickCountItem(first.id, hit);
+            const picked = c.tools.countItemsOf(first.id);
+            const from = hit >= 0 ? hit : picked.length === 1 ? picked[0]! : -1;
+            return [
+              { label: msg('Split Count from Here'), disabled: off || from < 1, onClick: () => c.tools.splitCountFrom(first.id, from) },
+              { label: msg('Split Count by Selected'), disabled: off || !picked.length || picked.length >= first.points.length, onClick: () => c.tools.splitCountBySelected(first.id) },
+            ] as MenuEntry[];
+          })()
+        : []),
       ...(one && !isTextType(first.type) ? [{ label: first.comment ? msg('Edit Comment…') : msg('Add Comment…'), disabled: ro || theirs, onClick: () => setCommentEdit({ pane, id: first.id }) }] : []),
       ...(ms.every((m) => ROTATABLE.has(m.type))
         ? [
@@ -8533,7 +8558,7 @@ export function App() {
         : []),
       ...(one && templateable(first) ? [{ label: msg('Save as Template…'), disabled: ro, onClick: () => void saveAsTemplate(first) }] : []),
       SEP,
-      { label: msg('Set as Default'), disabled: !one, onClick: () => c.tools.setDefaultStyle(first.type, first.style) },
+      { label: msg('Set as Default'), disabled: !one, onClick: () => c.tools.setDefaultFromMarkup(first) },
       {
         label: msg('Apply to Pages…'),
         disabled: ro || allLocked || pageCount < 2,
@@ -9159,7 +9184,8 @@ export function App() {
     if (!cur || !ctl || !pages.length || !hasFacet(cur.store, 'fileSteps')) return false;
     try {
       const clips = cur.store.copyPages(pages);
-      pageClipboard.current = { bytes: await ctl.engine.extractPages(await readFile(cur.file.hash), pages), clips };
+      const whole = await readFile(cur.file.hash);
+      pageClipboard.current = { bytes: await keepExtractedLayers(whole.slice(0), await ctl.engine.extractPages(whole, pages), pages), clips };
       setNotice(msg('{value} copied. Paste ({combo}) inserts {value2} after the selected page.', { value: pages.length === 1 ? msg('Page') : msg('{count} pages', { count: pages.length }), combo: formatCombo('Ctrl+V'), value2: pages.length === 1 ? msg('it') : msg('them') }));
       return true;
     } catch (err) {
@@ -9812,6 +9838,8 @@ export function App() {
       else if (what === 'support') open('/issues/new?labels=bug&title=Problem%3A%20');
       else if (what === 'suggest') open('/issues/new?labels=enhancement&title=Suggestion%3A%20');
       else if (what === 'sponsor') window.open('https://github.com/sponsors/ColbyGallagher', '_blank', 'noopener');
+      else if (what === 'home') window.open(`${SITE_URL}/home`, '_blank', 'noopener');
+      else if (what === 'downloads') window.open(`${SITE_URL}/downloads`, '_blank', 'noopener');
       else if (what === 'whatsNew') setWhatsNewOpen(true);
       else if (what === 'logs') download(`redcolumn log ${new Date().toISOString().slice(0, 10)}.txt`, logFile());
       else if (what === 'updates') {
@@ -9861,6 +9889,7 @@ export function App() {
     },
     explode: () => void activeTools?.explodeSelected(),
     selectSimilar: () => void activeTools?.selectSimilar(),
+    selectNextUnderPointer: () => void activeTools?.selectNextUnderPointer(),
     toCloud: () => void activeTools?.convertToCloud(),
     reverse: () => void activeTools?.reverseSelected(),
     group: () => activeTools?.group(),
@@ -10050,7 +10079,9 @@ export function App() {
     },
     deletePages: () => {
       const pages = currentPageOps();
-      if (!confirm(msg('Delete page {page}? Markups on it are deleted too.', { page: pages[0]! + 1 }))) return;
+      if (!confirm(pages.length === 1
+        ? msg('Delete page {page}? Markups on it are deleted too.', { page: pages[0]! + 1 })
+        : msg('Delete {count} pages? Markups on them are deleted too.', { count: pages.length }))) return;
       showPanel('pages');
       void applyPageOps([{ type: 'delete', pages }]);
     },
@@ -10750,6 +10781,7 @@ export function App() {
             onThumbMenu={(e, pages, rename) => showMenu(e, thumbMenu(pages, rename))}
             onCopyPages={(pages) => void copyPages(pages)}
             onPastePages={pastePages}
+            onSelectionChange={(pages) => void (thumbSelectionRef.current = pages)}
           />
         ) : tab === 'forms' ? (
           <FormsPanel
@@ -11537,12 +11569,20 @@ export function App() {
           textType,
           textMarkupStyle: selectedText?.type === 'table' && toolsState.tableCells?.id === selectedText.id ? (activeTools?.selectedCellStyle() ?? selectedText.style) : selectedText?.style,
           enabled: !!activeOpen && !activeReadOnly,
+          pageScale: activeOpen?.store.scaleFor(pageIndex) ?? null,
           // Units & Scale shows while measuring: a measure tool is active, or measurements are selected.
           unitsScale:
             activeOpen && hasFacet(activeOpen.store, 'setup') && (MEASURE_TOOLS.some((t) => t.tool === toolsState.tool) || selectedMarkups.some((m) => isMeasureKind(m.type)))
               ? {
                   scale: scales[pageIndex] ?? null,
                   disabled: activeReadOnly,
+                  // The area or volume tool, or only area (or only volume) measurements selected: the group offers that unit.
+                  quantity: ((): 'length' | 'area' | 'volume' => {
+                    if (MEASURE_TOOLS.some((t) => t.tool === toolsState.tool)) return toolsState.tool === 'area' || toolsState.tool === 'volume' ? toolsState.tool : 'length';
+                    const kinds = new Set(selectedMarkups.filter((m) => isMeasureKind(m.type)).map((m) => quantityOf(m.type as MeasureKind, measureProps(m))));
+                    const [only] = kinds;
+                    return kinds.size === 1 && (only === 'area' || only === 'volume') ? only : 'length';
+                  })(),
                   onPreset: (scale) => activeOpen.store.setScale([pageIndex], withDefaultUnits(scale)),
                   onCustom: () => {
                     setCustomScalePage(pageIndex);
@@ -12754,17 +12794,30 @@ export function App() {
       )}
       {printOpen && activeOpen && (
         <PrintDialog
-          pageCount={activeOpen.doc.pages.length}
+          pages={activeOpen.doc.pages}
           currentPage={pageIndex}
-          onCancel={() => setPrintOpen(false)}
-          filtering={!!listKept}
-          onPrint={async (content, pages, options) => {
-            const { printablePdf, printPdfBytes } = await import('./documents/printPdf');
-            // Markups the list's filter leaves out print faint, if asked.
-            const markups = options.dimFiltered && listKept ? activeOpen.store.all().map((m) => (listKept.has(m.id) ? m : { ...m, style: { ...m.style, opacity: m.style.opacity * 0.25 } })) : undefined;
-            const source = content === 'document' ? await readFile(activeOpen.file.hash) : await annotatedBytes(activeOpen, markups ? { markups } : {});
-            printPdfBytes(await printablePdf(source, content, pages, { ...options, thinLines: settings.get().thinLines }));
+          onClose={() => {
+            printPicking?.setTool('select');
             setPrintOpen(false);
+            setPrintWindow(null);
+          }}
+          key={activeOpen.file.hash}
+          hidden={!!printPicking}
+          view={(paneB ? ctlB : ctl)?.viewer.visibleRect(pageIndex) ?? null}
+          selection={printWindow && printWindow.pane === (paneB && (openB || modelB) ? 'b' : 'a') ? printWindow : null}
+          onSelectWindow={() => {
+            if (!activeTools) return;
+            setPrintWindow(null);
+            activeTools.setTool('printWindow');
+            setPrintPicking(activeTools);
+          }}
+          filtering={!!listKept}
+          thinLines={settings.get().thinLines}
+          source={async (content, dimFiltered) => {
+            if (content === 'document') return readFile(activeOpen.file.hash);
+            // Markups the list's filter leaves out print faint, if asked.
+            const markups = dimFiltered && listKept ? activeOpen.store.all().map((m) => (listKept.has(m.id) ? m : { ...m, style: { ...m.style, opacity: m.style.opacity * 0.25 } })) : undefined;
+            return annotatedBytes(activeOpen, markups ? { markups } : {});
           }}
         />
       )}

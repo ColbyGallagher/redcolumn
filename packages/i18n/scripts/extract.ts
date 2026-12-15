@@ -12,10 +12,11 @@
 import { readdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
+import * as ts from 'typescript/unstable/ast';
 import { argNames, parseIcu } from '../src/icu.ts';
 import { translatedLocales } from '../src/locales.ts';
 import { messageKey, parsePo, poHeader, writePo, type PoEntry } from '../src/po.ts';
+import { parseSource } from './parse-source.ts';
 
 export interface Extracted {
   id: string;
@@ -33,7 +34,7 @@ function literal(node: ts.Expression | undefined): string | undefined {
 
 /** The messages in one source file, and problems with them. */
 export function extractFromSource(ref: string, text: string): { messages: Extracted[]; errors: string[] } {
-  const source = ts.createSourceFile(ref, text, ts.ScriptTarget.Latest, true, ref.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const source = parseSource(ref, text);
   const lines = text.split(/\r?\n/);
   const messages: Extracted[] = [];
   const errors: string[] = [];
@@ -55,7 +56,7 @@ export function extractFromSource(ref: string, text: string): { messages: Extrac
         messages.push({ id, ...(context !== undefined ? { context } : {}), ...(above ? { note: above } : {}), ref });
       }
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(source);
   return { messages, errors };
