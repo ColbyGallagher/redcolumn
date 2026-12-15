@@ -465,12 +465,13 @@ export async function encodePng(width: number, height: number, rgba: Uint8Array)
 /**
  * For a document imported before this app could read the file's own records (assemblies, catalogue,
  * review list, page scales): reads them now and brings in what the document lacks, once. Saving such
- * a document unread would delete the file's copies. A file that cannot be read at all is left as it is.
+ * a document unread would delete the file's copies. Only a kind of record the document has none of comes
+ * back (see `restoreRecords`). False when the file could not be read at all: the document is left unchecked.
  */
-export async function restoreFileRecords(bytes: ArrayBuffer | Uint8Array, store: Pick<ImportFacet, 'restoreRecords' | 'recordsChecked'>): Promise<void> {
-  if (!store.restoreRecords || store.recordsChecked?.()) return;
+export async function restoreFileRecords(bytes: ArrayBuffer | Uint8Array, store: Pick<ImportFacet, 'restoreRecords' | 'recordsChecked'>): Promise<boolean> {
+  if (!store.restoreRecords || store.recordsChecked?.()) return true;
   const raw = await readPdfExtras(bytes).catch(() => null);
-  if (!raw) return;
+  if (!raw) return false;
   const extras: ImportedExtras = { scales: {}, viewports: [], pageCount: raw.pages.length, unreadRecords: raw.unreadRecords ?? [] };
   raw.pages.forEach((page, i) => {
     const found = importViewports(i, page);
@@ -482,4 +483,5 @@ export async function restoreFileRecords(bytes: ArrayBuffer | Uint8Array, store:
   if (raw.portals?.length) extras.portals = raw.portals;
   if (raw.aiReview) extras.aiReview = raw.aiReview;
   store.restoreRecords(extras);
+  return true;
 }

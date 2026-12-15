@@ -232,6 +232,43 @@ test('a document imported before the file’s records could be read gets them ba
   await again.store.destroy();
 });
 
+test('the re-read puts back only a kind of record the document has none of: renames, deletions and changes since stay', async () => {
+  const detail = (id: string, x: number) => ({ id, pageIndex: 0, name: id, rect: { x, y: 50, w: 100, h: 100 }, scale: SCALE_PRESETS.find((q) => q.label === '1:20')!.scale });
+  const original = await exportWithAnnotations(await blank(), [mark()], {
+    scaleFor: () => scale,
+    pageScales: { 0: scale },
+    viewports: [detail('vp-a', 50), detail('vp-b', 300)],
+    assemblies: assemblies(120_720),
+  });
+  // A healthy document that predates the flag, then edited.
+  const { store } = await open(original);
+  (store as unknown as { meta: Map<string, unknown> }).meta.delete('recordsChecked');
+  assert.equal(store.assemblies().length, 203);
+  assert.equal(store.allViewports().length, 2);
+  const list = store.assemblies().filter((a) => a.id !== 'asm-2').map((a) => (a.id === 'asm-1' ? { ...a, name: 'Renamed since' } : a));
+  store.setAssemblies(list);
+  store.setScale([0], SCALE_PRESETS.find((q) => q.label === '1:100')!.scale);
+  store.removeViewport(store.allViewports()[0]!.id);
+  const kept = store.allViewports().map((v) => v.id);
+
+  assert.equal(await restoreFileRecords(original, store), true);
+  assert.equal(store.recordsChecked(), true);
+  assert.equal(store.assemblies().length, 202, 'a deleted assembly stays deleted');
+  assert.equal(store.assemblies().find((a) => a.id === 'asm-1')!.name, 'Renamed since', 'a rename is not undone');
+  assert.equal(store.assemblies().some((a) => a.id === 'asm-2'), false);
+  assert.equal(store.allScales()[0]!.label, '1:100', 'a changed page scale is not put back');
+  assert.deepEqual(store.allViewports().map((v) => v.id), kept, 'a removed viewport is not put back');
+  await store.destroy();
+});
+
+test('a file that cannot be read at all leaves the document unchecked', async () => {
+  const { store } = await open(await takeoffFile(120_720, 0), { records: false });
+  (store as unknown as { meta: Map<string, unknown> }).meta.delete('recordsChecked');
+  assert.equal(await restoreFileRecords(new Uint8Array([1, 2, 3]), store), false);
+  assert.equal(store.recordsChecked(), false);
+  await store.destroy();
+});
+
 test('reading the file again replaces the unreadable-records flag, so it does not stay for good', async () => {
   const original = await takeoffFile(124_499, 0);
   const doc = await PDFDocument.load(original);
@@ -271,4 +308,8 @@ test('an empty record is no record, and one annotation that cannot be read does 
   assert.equal(extras.pages[0]!.annots.length, 2);
   assert.equal(extras.pages[0]!.viewports.length, 1, 'and so is the page scale');
   assert.equal(extras.aiReview?.takeoff.length ?? 0, 0);
+  // Saving leaves both annotations in the file, the one that could not be read included.
+  const saved = await exportWithAnnotations(bytes.slice().buffer as ArrayBuffer, [], {});
+  const annots = (await PDFDocument.load(saved)).getPage(0).node.Annots()!.asArray();
+  assert.equal(annots.length, 2);
 });

@@ -253,6 +253,10 @@ msgstr "Ajustar automaticamente a caixa de texto"
 msgid "Autosave is paused for {name}: it holds {what} that redcolumn could not read. Save asks before writing the file."
 msgstr ""
 
+#: apps/web/src/App.tsx
+msgid "Autosave is paused for {name}: redcolumn could not check it for the assemblies and page scales it holds. Save asks before writing the file."
+msgstr ""
+
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx
 msgid "Bookmarks"
 msgstr "Marcadores"
@@ -2490,6 +2494,10 @@ msgstr "neste computador"
 #: apps/web/src/App.tsx
 msgid "redacted"
 msgstr "ocultado"
+
+#: apps/web/src/App.tsx
+msgid "redcolumn could not check {name} for the assemblies and page scales it already holds. If it holds any, saving now would delete them.\n\nSave anyway?"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "redcolumn {aPP_VERSION}: PDF markup and takeoff for construction drawings."

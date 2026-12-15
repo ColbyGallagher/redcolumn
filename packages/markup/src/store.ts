@@ -786,17 +786,21 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
   }
 
   /**
-   * Brings in what a file holds that an earlier import missed (see `recordsChecked`): its assemblies,
-   * catalogue and review list are merged as on import, and a page scale or viewport is added only
-   * where the document has none. Not an undo step.
+   * Brings in what a file holds that an earlier import missed (see `recordsChecked`). A kind of record
+   * comes back only where the document has none of that kind (the state a failed read left): never
+   * replaced by id, and nothing the person deleted or changed since is put back. Page scales and
+   * viewports are each one kind, the catalogue's items, product lists and templates three. Not an undo step.
    */
   restoreRecords(extras: ImportedExtras) {
     if (this.locked) return;
     this.doc.transact(() => {
-      for (const [page, scale] of Object.entries(extras.scales ?? {})) if (!this.scales.has(page)) this.scales.set(page, scale);
-      for (const v of extras.viewports ?? []) if (!this.viewports.has(v.id)) this.viewports.set(v.id, v);
-      if (extras.assemblies?.length) this.meta.set('assemblies', mergeAssemblies(this.assemblies(), extras.assemblies));
-      if (extras.estimating) this.writeEstimating(mergeEstimating(this.estimating(), extras.estimating));
+      if (!this.scales.size) for (const [page, scale] of Object.entries(extras.scales ?? {})) this.scales.set(page, scale);
+      if (!this.viewports.size) for (const v of extras.viewports ?? []) this.viewports.set(v.id, v);
+      if (extras.assemblies?.length && !this.assemblies().length) this.meta.set('assemblies', structuredClone(extras.assemblies));
+      const have = this.estimating();
+      const patch: Partial<Estimating> = {};
+      for (const key of ['items', 'productLists', 'templates'] as const) if (!have[key].length && extras.estimating?.[key]?.length) (patch as Record<string, unknown>)[key] = extras.estimating[key];
+      this.writeEstimating(patch);
       if (extras.pageCount !== undefined) this.pageCount = extras.pageCount;
       if (extras.portals?.length && !this.meta.has('portals')) this.meta.set('portals', sanitizePortals(extras.portals, this.pageCount));
       if (extras.aiReview && !this.aiReviewMap.size) this.applyAiReview({ ...sanitizeAiReview(extras.aiReview, this.pageCount) });

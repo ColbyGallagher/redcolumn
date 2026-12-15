@@ -1085,8 +1085,11 @@ export function App() {
   const tabsARef = useRef<OpenTab[]>([]);
   /** Documents an autosave is writing right now, so one is never written twice at once. */
   const autosaving = useRef(new Set<string>());
-  /** Files whose unreadable records the person was told about this session (opening, or autosave pausing). */
+  /** Files whose unreadable records the person was told about on opening this session. */
   const unreadNoticed = useRef(new Set<string>());
+  /** Files whose autosave pausing was announced, and those whose own records could not be read in (not tried again by autosave). */
+  const pausedNoticed = useRef(new Set<string>());
+  const recordsUnchecked = useRef(new Set<string>());
   const [tabsB, setTabsB] = useState<OpenTab[]>([]);
   const tabsBRef = useRef<OpenTab[]>([]);
   /** The server's overview and project views, which have tabs in the left pane (review/serverViews.ts). */
@@ -2256,7 +2259,7 @@ export function App() {
           await linkFromText(fresh, cur.store, report, signal, standard ?? undefined);
         }
         // A document imported before the file's records could be read: bring them in, once.
-        if (cur.store.annotationsImported() && !cur.store.recordsChecked?.()) await restoreFileRecords(await fresh(), cur.store);
+        if (cur.store.annotationsImported() && !cur.store.recordsChecked?.() && !(await restoreFileRecords(await fresh(), cur.store))) recordsUnchecked.current.add(cur.file.id);
         // A record the file holds that could not be read: say so now, not only when saving.
         const unread = cur.store.unreadRecords?.() ?? [];
         if (unread.length && !unreadNoticed.current.has(cur.file.id)) {
@@ -4898,13 +4901,42 @@ export function App() {
     // Records in the file that could not be read are not in this session. Saving leaves them in the file as they are,
     // but changes made to them here would be lost, so a person says so first; autosave waits for them.
     // A document imported before the file's records could be read holds none of them: read them in first, or saving would delete the file's own copies.
-    if (cur.store.annotationsImported() && !cur.store.recordsChecked?.()) await restoreFileRecords(await readFile(cur.file.hash), cur.store).catch(() => {});
+    if (cur.store.annotationsImported() && !cur.store.recordsChecked?.()) {
+      // Autosave does not read the whole file again after a failed attempt.
+      let checked = false;
+      if (!(silent && recordsUnchecked.current.has(cur.file.id))) {
+        checked = await (async () => {
+          try {
+            return await restoreFileRecords(await readFile(cur.file.hash), cur.store);
+          } catch {
+            return false;
+          }
+        })();
+        if (!checked) recordsUnchecked.current.add(cur.file.id);
+      }
+      // Unchecked, the document may lack assemblies and scales the file holds, and saving would delete them.
+      if (!checked) {
+        if (silent) {
+          if (!pausedNoticed.current.has(cur.file.id)) {
+            pausedNoticed.current.add(cur.file.id);
+            setNotice(msg('Autosave is paused for {name}: redcolumn could not check it for the assemblies and page scales it holds. Save asks before writing the file.', { name: cur.file.name }));
+          }
+          return false;
+        }
+        // After an await, so the assistant's Allow cannot answer this one.
+        await Promise.resolve();
+        if (!confirm(msg('redcolumn could not check {name} for the assemblies and page scales it already holds. If it holds any, saving now would delete them.\n\nSave anyway?', { name: cur.file.name }))) {
+          outcome(false, "The file's own records could not be checked first, and saving was declined.");
+          return false;
+        }
+      }
+    }
     const unread = cur.store.unreadRecords?.() ?? [];
     if (unread.length) {
       if (silent) {
         // Autosave never asks, so it waits; say so once rather than leave the document quietly unsaved.
-        if (!unreadNoticed.current.has(cur.file.id)) {
-          unreadNoticed.current.add(cur.file.id);
+        if (!pausedNoticed.current.has(cur.file.id)) {
+          pausedNoticed.current.add(cur.file.id);
           setNotice(msg('Autosave is paused for {name}: it holds {what} that redcolumn could not read. Save asks before writing the file.', { name: cur.file.name, what: unreadRecordsText(unread) }));
         }
         return false;

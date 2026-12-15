@@ -352,9 +352,9 @@ export async function readGeoRegions(bytes: ArrayBuffer, store: MarkupDocument &
 }
 
 /** Brings in the file's own records and scales for a document imported before they could be read (see `restoreFileRecords` in @nb/markup/pdfExtras). */
-export async function restoreFileRecords(bytes: ArrayBuffer, store: MarkupDocument & ImportFacet): Promise<void> {
-  if (!store.restoreRecords || store.recordsChecked?.()) return;
-  await (await import('@nb/markup/pdfExtras')).restoreFileRecords(bytes, store);
+export async function restoreFileRecords(bytes: ArrayBuffer, store: MarkupDocument & ImportFacet): Promise<boolean> {
+  if (!store.restoreRecords || store.recordsChecked?.()) return true;
+  return (await import('@nb/markup/pdfExtras')).restoreFileRecords(bytes, store);
 }
 
 /** True when this image markup's embedded photo was already decoded from the file. */
