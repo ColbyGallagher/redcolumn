@@ -69,9 +69,11 @@ import { SignaturesPanel } from './components/SignaturesPanel';
 import { ColumnsDialog } from './components/ColumnsDialog';
 import { AssembliesDialog } from './components/AssembliesDialog';
 import { ItemsDialog } from './components/ItemsDialog';
+import { SyncItemNumbersDialog } from './components/SyncItemNumbersDialog';
+import { applyItemNumbers } from './assemblies/itemNumberSync';
 import { ProductListsDialog } from './components/ProductListsDialog';
 import { TemplatesDialog } from './components/TemplatesDialog';
-import { addToLibrary, copyIntoDocument, documentFile, libraryFile } from './assemblies/estimatingLibrary';
+import { addToLibrary, copyIntoDocument, documentFile, libraryFile, loadEstimatingLibrary, writeEstimatingLibrary } from './assemblies/estimatingLibrary';
 import { estimatingFromJson, estimatingToJson, mergeAssemblies, mergeEstimating, referencedRecords, resolveAssemblies, type TakeoffTemplate } from '@nb/markup';
 import { QuantitiesDialog } from './components/QuantitiesDialog';
 import { CommentsTableDialog } from './components/CommentsTableDialog';
@@ -298,7 +300,7 @@ import { installAssistant } from './desktop/installAssistant';
 import { AssistantConfirmDialog } from './components/AssistantConfirmDialog';
 import { UnsavedChangesDialog, askSaveChanges } from './components/UnsavedChangesDialog';
 import { setAssistantOn } from './desktop/assistantFlag';
-import { hasFacet, hasReplyFacet, hasYjs, isSynced, requireFileSteps, type AppDocument } from './review/facets';
+import { hasFacet, hasReplyFacet, hasTakeoff, hasYjs, isSynced, requireFileSteps, type AppDocument } from './review/facets';
 import { isTicked, mayChooseStatus, mayTick } from './review/statusUi';
 import { applyFacetPolicy, facetOfCommand, facetOfTool, hiddenRibbonTabs, panelUnavailable, toolsFor } from './review/facetUi';
 import { serverFileId, type RevisionTarget } from './review/documentsApi';
@@ -1242,6 +1244,7 @@ export function App() {
   const [assembliesOpen, setAssembliesOpen] = useState(false);
   const [quantitiesOpen, setQuantitiesOpen] = useState(false);
   const [itemsOpen, setItemsOpen] = useState(false);
+  const [syncItemNosOpen, setSyncItemNosOpen] = useState(false);
   const [productListsOpen, setProductListsOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   /** The Comments table, for a Project or a Live Session; hidden while one of its rows is open. */
@@ -10105,6 +10108,7 @@ export function App() {
     hipValley: (kind) => activeTools?.setTool('polylength', { subject: kind === 'hip' ? 'Hip' : 'Valley', slope: hipValleySlope(kind) }),
     manualQuantity: () => setManualOpen(true),
     manageItems: () => setItemsOpen(true),
+    syncItemNumbers: () => setSyncItemNosOpen(true),
     manageProductLists: () => setProductListsOpen(true),
     manageTemplates: () => setTemplatesOpen(true),
     saveTemplate: () => {
@@ -13312,6 +13316,29 @@ export function App() {
             setProductListsOpen(true);
           }}
           onClose={() => setItemsOpen(false)}
+        />
+      )}
+      {syncItemNosOpen && activeOpen && (
+        <SyncItemNumbersDialog
+          library={loadEstimatingLibrary().items}
+          documents={pdfTabs([...tabsA, ...tabsB])
+            .flatMap((t) => (hasTakeoff(t.store) ? [{ id: t.file.id, label: t.file.name, items: t.store.estimating().items, readOnly: t.store.readOnly }] : []))}
+          activeId={activeOpen.file.id}
+          onApply={(changes) => {
+            const lib = loadEstimatingLibrary();
+            const libItems = applyItemNumbers(lib.items, 'library', changes);
+            let ok = libItems === lib.items || writeEstimatingLibrary({ ...lib, items: libItems });
+            for (const t of pdfTabs([...tabsA, ...tabsB])) {
+              if (!hasTakeoff(t.store) || t.store.readOnly) continue;
+              const items = applyItemNumbers(t.store.estimating().items, t.file.id, changes);
+              if (items === t.store.estimating().items) continue;
+              t.store.checkpoint();
+              t.store.setEstimating({ items });
+            }
+            setSyncItemNosOpen(false);
+            setNotice(ok ? msg('{count, plural, one {Updated # item number.} other {Updated # item numbers.}}', { count: changes.length }) : msg('This browser would not keep the library (private window or storage full).'));
+          }}
+          onClose={() => setSyncItemNosOpen(false)}
         />
       )}
       {productListsOpen && activeOpen && (

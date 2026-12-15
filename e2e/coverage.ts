@@ -309,6 +309,7 @@ export const COVERAGE: Record<string, Coverage> = {
   'tools.applyRedactions': { spec: 'forms-sign-stamps' },
   'takeoff.items': { spec: 'estimating' },
   'takeoff.manual': { spec: 'manual-quantity' },
+  'takeoff.syncItemNumbers': { spec: 'estimating' },
   'takeoff.productLists': { spec: 'estimating' },
   'takeoff.saveTemplate': { spec: 'estimating' },
   'takeoff.reports': { spec: 'takeoff-reports' },

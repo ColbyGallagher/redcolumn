@@ -191,6 +191,37 @@ test.describe('estimating', () => {
     expect(templates.map((t) => t.tool)).toEqual(['length']);
   });
 
+  test('takeoff.syncItemNumbers fills a blank item number from the library, and sorting and exporting use the item number', async ({ app }) => {
+    const { page } = app;
+    await app.cmd('takeoff.items');
+    const items = page.getByRole('dialog', { name: 'Items' });
+    for (const [name, no] of [['Zinc flashing', 'B-10'], ['Anchor bolt', 'B-2'], ['Mortar', '']] as const) {
+      await items.getByRole('button', { name: '+ Item' }).click();
+      const row = items.locator('tbody tr').last();
+      await row.getByLabel('Item name').fill(name);
+      if (no) await row.getByLabel('Item number').fill(no);
+    }
+    // Sort by item number: B-2 before B-10, the blank last.
+    await items.getByRole('button', { name: 'Sort by item no.' }).click();
+    await expect(items.locator('tbody tr').nth(0).getByLabel('Item name')).toHaveValue('Anchor bolt');
+    await expect(items.locator('tbody tr').nth(1).getByLabel('Item name')).toHaveValue('Zinc flashing');
+    await expect(items.locator('tbody tr').nth(2).getByLabel('Item name')).toHaveValue('Mortar');
+    // Keep them in the library, then blank Anchor bolt's number in the document.
+    await items.getByRole('button', { name: 'Save to Library' }).click();
+    await items.locator('tbody tr').nth(0).getByLabel('Item number').fill('');
+    await items.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(items).toBeHidden();
+
+    await app.cmd('takeoff.syncItemNumbers');
+    const sync = page.getByRole('dialog', { name: 'Sync Item Numbers' });
+    await expect(sync.getByRole('table', { name: 'Item numbers to fill' }).locator('tbody tr')).toHaveCount(1);
+    await expect(sync.getByRole('table', { name: 'Item numbers to fill' })).toContainText('B-2');
+    await sync.getByRole('button', { name: 'Apply 1 change' }).click();
+    await expect(sync).toBeHidden();
+    const nos = await page.evaluate(() => (window.__nb.tools as unknown as { store: { estimating(): { items: { name: string; itemNo?: string }[] } } }).store.estimating().items.map((i) => `${i.name}=${i.itemNo ?? ''}`));
+    expect(nos).toEqual(['Anchor bolt=B-2', 'Zinc flashing=B-10', 'Mortar=']);
+  });
+
   test('sort alphabetically and drag-and-drop reorder items, assemblies, assembly items, and product lists', async ({ app }) => {
     const { page } = app;
 
