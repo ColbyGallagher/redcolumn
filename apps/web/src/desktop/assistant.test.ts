@@ -303,6 +303,32 @@ test('a denied command does not run, and a disabled one is refused', async () =>
   }
 });
 
+test('Save reports the file, whether it was written, and why not', async () => {
+  const drawing = await doc('A-101.pdf', true);
+  const outcomes = [{ document: 'A-101.pdf', saved: true }, { document: 'A-101.pdf', saved: false, reason: 'The file could not be written to.' }];
+  const save: AssistantCommand = { id: 'file.save', label: 'Save', category: 'File', enabled: true, run: async () => outcomes.shift() };
+  const commands = () => new Map<string, AssistantCommand>([['file.save', save]]);
+  const confirm = async () => true;
+  assert.deepEqual(await assistantCall([drawing], 'run_command', { id: 'file.save' }, { commands, confirm }), { ok: true, id: 'file.save', document: 'A-101.pdf', saved: true });
+  assert.deepEqual(await assistantCall([drawing], 'run_command', { id: 'file.save' }, { commands, confirm }), { ok: false, id: 'file.save', document: 'A-101.pdf', saved: false, reason: 'The file could not be written to.' });
+  // A declined Allow says what to do, not just that it was not confirmed.
+  await assert.rejects(() => assistantCall([drawing], 'run_command', { id: 'file.save' }, { commands, confirm: async () => false }), /Not confirmed: the Allow prompt in redcolumn.*bring the redcolumn window to the front/);
+});
+
+test('a question the command asks after it has started is not answered by Allow', async () => {
+  const drawing = await doc('A-101.pdf', true);
+  const host = globalThis as { confirm?: (message?: string) => boolean };
+  host.confirm = () => false;
+  let asked: boolean | undefined;
+  const save: AssistantCommand = { id: 'file.save', label: 'Save', category: 'File', enabled: true, run: async () => { await Promise.resolve(); asked = host.confirm?.('Save anyway?'); } };
+  try {
+    await assistantCall([drawing], 'run_command', { id: 'file.save' }, { commands: () => new Map([['file.save', save]]), confirm: async () => true });
+    assert.equal(asked, false);
+  } finally {
+    delete host.confirm;
+  }
+});
+
 test('a dialog command starts in the app and does not ask', async () => {
   let ran = false;
   const commands = () => new Map<string, AssistantCommand>([['file.open', { id: 'file.open', label: 'Open…', category: 'File', enabled: true, run: () => { ran = true; } }]]);

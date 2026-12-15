@@ -1,0 +1,202 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { PDFDocument, PDFHexString, PDFName, PDFString } from 'pdf-lib';
+import { measureLabel, SCALE_PRESETS } from '@nb/measure';
+import type { Assembly } from './assemblies.ts';
+import { userToPage } from './bluebeam.ts';
+import { exportWithAnnotations } from './export.ts';
+import { importableFromDict, importAnnotations } from './import.ts';
+import { DEFAULT_STYLES, type Markup, type Point } from './model.ts';
+import { readPdfExtras } from './pdfExtras.ts';
+import { decodePdfString } from './pdfText.ts';
+import { MarkupStore } from './store.ts';
+import type { TakeoffProposal } from './aiReview.ts';
+
+/**
+ * A takeoff PDF whose /NBAssemblies grows past what pdf-lib can decode in one piece (about 125,000
+ * characters in V8): opening it used to lose the assemblies and, with them, every scale the file
+ * records, so a measurement drew at 1:1 without any message (#740, part B).
+ */
+
+const scale = SCALE_PRESETS.find((p) => p.label === '1:50')!.scale;
+
+/** A staircase of 1,230 steps of half a point each: 615 points long, so 615 / 72 × 0.0254 × 50 = 10.85 m at 1:50. */
+const staircase: Point[] = Array.from({ length: 1231 }, (_, i) => [10 + 0.5 * Math.ceil(i / 2), 10 + 0.5 * Math.floor(i / 2)]);
+const EXPECTED_LENGTH = '10.85 m';
+
+/** 203 assemblies with 650 items between them, whose JSON is exactly `size` characters (the padding is in the names). */
+function assemblies(size: number): Assembly[] {
+  const make = (pad: number): Assembly[] =>
+    Array.from({ length: 203 }, (_, a) => ({
+      id: `asm-${a}`,
+      name: `Assembly ${a}${'x'.repeat(a === 0 ? 0 : pad)}`,
+      variables: [{ name: 'Spacing', value: 0.4 }],
+      items: Array.from({ length: a < 41 ? 4 : 3 }, (_, i) => ({ id: `it-${a}-${i}`, name: `Item ${a}.${i}`, unit: 'ea', formula: '[Length] / [Spacing] + 1' })),
+    }));
+  const base = JSON.stringify(make(0)).length;
+  const pad = Math.floor((size - base) / 202);
+  const list = make(pad);
+  // The rest goes into the first name, so the size is exact.
+  list[0]!.name += 'x'.repeat(size - JSON.stringify(list).length);
+  assert.equal(JSON.stringify(list).length, size);
+  assert.equal(list.reduce((n, a) => n + a.items.length, 0), 650);
+  return list;
+}
+
+/** A long review history: proposals the person has decided on, each with its reasoning. */
+function history(count: number): TakeoffProposal[] {
+  return Array.from({ length: count }, (_, i) => ({
+    id: `p${i}`,
+    markupId: 'mark',
+    assemblyId: 'asm-0',
+    reasoning: `The legend on sheet ${i % 40} shows this run as the first assembly, which agrees with the notes beside it. `.repeat(2),
+    source: 'Claude',
+    createdAt: 1000 + i,
+    ...(i % 2 ? { rejected: { by: 'Hana', at: 2000 + i } } : {}),
+  }));
+}
+
+const mark = (): Markup => ({
+  id: 'mark',
+  seq: 1,
+  type: 'polylength',
+  pageIndex: 0,
+  points: staircase,
+  subject: 'Kerb',
+  assemblyId: 'asm-0',
+  style: { ...DEFAULT_STYLES.polylength },
+  status: 'none',
+  author: 'me',
+  createdAt: 1,
+  modifiedAt: 1,
+});
+
+async function blank(): Promise<ArrayBuffer> {
+  const doc = await PDFDocument.create();
+  doc.addPage([612, 792]);
+  return (await doc.save()).slice().buffer as ArrayBuffer;
+}
+
+/** A saved takeoff: the mark linked to the first assembly, a 1:50 page scale, the catalogue and the review history. */
+async function takeoffFile(size: number, reviews: number): Promise<Uint8Array> {
+  return exportWithAnnotations(await blank(), [mark()], {
+    scaleFor: () => scale,
+    pageScales: { 0: scale },
+    assemblies: assemblies(size),
+    aiReview: { takeoff: history(reviews), counts: [], rejected: [], columns: [], findings: [] },
+  });
+}
+
+/** What the app does on opening a file: read the extras, import the markups, hand both to the store. */
+async function open(bytes: Uint8Array) {
+  const extras = (await readPdfExtras(bytes))!;
+  assert.ok(extras, 'the file is read');
+  const page = extras.pages[0]!;
+  const toPage = userToPage(page.matrix);
+  const annotations = page.annots.flatMap((a, i) => (a ? [importableFromDict(i, a, toPage, page.objectNumbers[i])] : []));
+  const result = importAnnotations(0, annotations, () => null, extras);
+  const store = await MarkupStore.open(`large-${Math.random()}`, { persist: false });
+  store.importAnnotations(result.markups, result.links, { 0: result.imported }, {
+    scales: result.scale ? { 0: result.scale } : {},
+    viewports: result.viewports,
+    ...(extras.assemblies ? { assemblies: extras.assemblies } : {}),
+    ...(extras.estimating ? { estimating: extras.estimating } : {}),
+    ...(extras.aiReview ? { aiReview: extras.aiReview } : {}),
+    ...(extras.unreadRecords ? { unreadRecords: extras.unreadRecords } : {}),
+    pageCount: 1,
+  });
+  return { extras, store };
+}
+
+/** What the app writes on Save. */
+function save(original: Uint8Array, store: MarkupStore): Promise<Uint8Array> {
+  return exportWithAnnotations(original.slice().buffer as ArrayBuffer, store.all(), {
+    scaleFor: (i) => store.scaleFor(i),
+    pageScales: store.allScales(),
+    viewports: store.allViewports(),
+    imported: store.importedAnnotations(),
+    assemblies: store.assemblies(),
+    estimating: store.estimating(),
+    aiReview: store.aiReviewForSave(),
+    unreadRecords: store.unreadRecords(),
+  });
+}
+
+/** The scale, counts, the mark's link and its calculated quantity, as a person would see them. */
+function check(store: MarkupStore, reviews: number) {
+  const found = store.all().filter((m) => m.type === 'polylength');
+  assert.equal(found.length, 1, 'the mark is there');
+  const m = found[0]!;
+  assert.equal(store.scaleOf(m).label, '1:50', 'the stored scale, not 1:1');
+  assert.equal(measureLabel('polylength', m.points, store.scaleOf(m)), EXPECTED_LENGTH);
+  assert.equal(store.assemblies().length, 203);
+  assert.equal(store.assemblies().reduce((n, a) => n + a.items.length, 0), 650);
+  assert.equal(m.assemblyId, 'asm-0', 'the mark is still linked to the first assembly');
+  assert.equal(store.aiReview().takeoff.length, reviews, 'the review history');
+}
+
+// The two sizes of the report's test files, those with a long review history too, and a catalogue ten times as big.
+const CASES: [size: number, reviews: number][] = [[120_720, 0], [124_499, 0], [124_499, 2000], [1_100_000, 2000]];
+
+for (const [size, reviews] of CASES) {
+  test(`${size.toLocaleString('en')} characters of assemblies and ${reviews} past reviews: open, save, close and reopen keep scale, counts, link and quantity`, async () => {
+    const original = await takeoffFile(size, reviews);
+    const text = (await PDFDocument.load(original)).catalog.lookup(PDFName.of('NBAssemblies'), PDFHexString);
+    assert.equal(decodePdfString(text).length, size, 'the catalogue is as long as the case says');
+
+    const first = await open(original);
+    assert.equal(first.extras.unreadRecords, undefined);
+    check(first.store, reviews);
+    const saved = await save(original, first.store);
+    await first.store.destroy();
+
+    // Close and reopen from what was saved, twice over.
+    const second = await open(saved);
+    assert.equal(second.extras.unreadRecords, undefined);
+    check(second.store, reviews);
+    const again = await save(saved, second.store);
+    await second.store.destroy();
+    const third = await open(again);
+    check(third.store, reviews);
+    assert.deepEqual(third.store.assemblies(), assemblies(size).map((a) => ({ ...a })), 'every assembly is as it was written');
+    await third.store.destroy();
+  });
+}
+
+test('a catalogue that cannot be read does not take the scale with it, and saving keeps the file’s own copy', async () => {
+  const original = await takeoffFile(124_499, 10);
+  const doc = await PDFDocument.load(original);
+  // Damaged JSON: the file's own record, which this app cannot make anything of.
+  const damaged = JSON.stringify(assemblies(124_499)).slice(0, 100_000);
+  doc.catalog.set(PDFName.of('NBAssemblies'), PDFHexString.fromText(damaged));
+  const broken = await doc.save();
+
+  const { extras, store } = await open(broken);
+  assert.deepEqual(extras.unreadRecords, ['assemblies']);
+  assert.deepEqual(store.unreadRecords(), ['assemblies']);
+  assert.equal(store.assemblies().length, 0);
+  const m = store.all().find((x) => x.type === 'polylength')!;
+  assert.equal(store.scaleOf(m).label, '1:50', 'the page scale is read on its own');
+  assert.equal(measureLabel('polylength', m.points, store.scaleOf(m)), EXPECTED_LENGTH);
+
+  // Saving writes the (empty) assemblies the store has, unless it knows the file's are unread.
+  const saved = await save(broken, store);
+  const after = (await PDFDocument.load(saved)).catalog.lookupMaybe(PDFName.of('NBAssemblies'), PDFString, PDFHexString);
+  assert.ok(after, 'the record is still in the file');
+  assert.equal(decodePdfString(after), damaged, 'and is exactly what the file had');
+  assert.equal(store.aiReview().takeoff.length, 10, 'what could be read still loads');
+  await store.destroy();
+});
+
+test('decoding in pieces gives the text the whole-string decoder does, across piece boundaries', () => {
+  // An astral character straddling every possible piece boundary, in UTF-16 with a byte order mark.
+  for (const lead of [16382, 16383, 16384, 16385, 40000]) {
+    const s = `${'a'.repeat(lead)}😀${'é'.repeat(30000)}😀z`;
+    const hex = PDFHexString.fromText(s);
+    assert.equal(decodePdfString(hex), s);
+  }
+  // PDFDocEncoding, one byte a character, well past the length pdf-lib can decode at once.
+  const plain = 'x'.repeat(300_000);
+  assert.equal(decodePdfString(PDFString.of(plain)), plain);
+  assert.equal(decodePdfString(PDFHexString.fromText('short')), 'short');
+});

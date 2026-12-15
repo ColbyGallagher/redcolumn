@@ -907,6 +907,8 @@ async function annotatedBytes(
     estimating: cur.store.estimating(),
     portals: cur.store.portals(),
     aiReview: cur.store.aiReviewForSave(),
+    // Records the file holds that could not be read when it was opened are not rewritten.
+    unreadRecords: cur.store.unreadRecords?.() ?? [],
     places: cur.store.places(),
     // Sheet numbers become the PDF's page labels, so other readers show them too.
     pageLabels: cur.doc.pages.map((_, i) => cur.store.allSheets()[i]?.number || null),
@@ -4848,17 +4850,25 @@ export function App() {
    * (asking once for permission). Documents with no file on disk, and Save As, ask where to put it.
    */
   const [savedTick, setSavedTick] = useState(0);
+  // How the last Save ended, for the assistant (MCP `run_command` reports it): the file, whether it was written, and why not.
+  const saveOutcome = useRef<{ document: string; saved: boolean; reason?: string } | null>(null);
   const saveDocument = useCallback(async (saveAs: boolean, target?: { pane: Pane; t: OpenFile }, silent = false): Promise<boolean> => {
     const intoB = target ? target.pane === 'b' : activePaneRef.current === 'b';
     const cur = target?.t ?? (intoB ? openBRef.current : openRef.current);
     if (!cur) return false;
     const pane: Pane = intoB ? 'b' : 'a';
+    const outcome = (saved: boolean, reason?: string, document = cur.file.name) => {
+      if (!silent) saveOutcome.current = { document, saved, ...(reason ? { reason } : {}) };
+    };
+    outcome(false, 'The save did not finish.');
     if (isSynced(cur.store) && !saveAs) {
       if (!silent) setNotice(msg('Changes are saved on the server as you make them.'));
+      outcome(true, 'Changes are saved on the server as you make them.');
       return false;
     }
     // Marks the document saved and gives its tab the name of the file it was saved to.
     const saved = async (fileName: string) => {
+      outcome(true, undefined, fileName);
       markSaved(cur);
       let now = cur;
       if (fileName !== cur.file.name) {
@@ -4874,6 +4884,19 @@ export function App() {
       setSavedTick((n) => n + 1);
       if (!silent) setNotice((current) => afterFontNotice(current, `Saved ${fileName}.`));
     };
+    // Records in the file that could not be read are not in this session. Saving leaves them in the file as they are,
+    // but changes made to them here would be lost, so a person says so first; autosave waits for them.
+    const unread = cur.store.unreadRecords?.() ?? [];
+    if (unread.length) {
+      if (silent) return false;
+      // After an await, so the assistant's Allow (which answers the confirms of the command it runs) cannot answer this one.
+      await Promise.resolve();
+      const what = unread.map((k) => (k === 'assemblies' ? msg('assemblies') : k === 'estimating' ? msg('catalogue items, product lists and takeoff templates') : k === 'portals' ? msg('portals') : msg('AI review proposals'))).join(', ');
+      if (!confirm(msg('{name} holds {what} that redcolumn could not read, so they are not loaded and any scale or measurement that depends on them may be wrong.\n\nSaving keeps them in the file exactly as they are, but changes you make to them in this session will not be saved. Save anyway?', { name: cur.file.name, what }))) {
+        outcome(false, `The file holds ${what} that could not be read, and saving was declined.`);
+        return false;
+      }
+    }
     try {
       // Autosave never asks where to save or downloads: it writes only to a file already chosen.
       const known = silent ? await recallHandle(cur.file.id) : null;
@@ -4890,6 +4913,7 @@ export function App() {
           return true;
         }
         if (!silent) setError(msg('{name} was not saved: the browser did not allow writing to it.', { name: handle.name }));
+        outcome(false, 'The file could not be written to.', handle.name);
         return false;
       }
       const picked = await saveAsWithPicker(cur.file.name.endsWith('.pdf') ? cur.file.name : `${cur.file.name}.pdf`, 'application/pdf', blob);
@@ -4897,13 +4921,17 @@ export function App() {
         anchorDownload(cur.file.name.replace(/\.pdf$/i, '') + ' (markups).pdf', blob);
         return true;
       }
-      if (!picked) return false;
+      if (!picked) {
+        outcome(false, 'No file was chosen.');
+        return false;
+      }
       await rememberHandle(cur.file.id, picked);
       await saved(picked.name);
       return true;
     } catch (err) {
       // Autosave retries after the next edit; a document that cannot be saved quietly stays unsaved.
       if (!silent) setError(msg('Save failed: {value}', { value: err instanceof Error ? err.message : String(err) }));
+      outcome(false, err instanceof Error ? err.message : String(err));
       return false;
     }
   }, [replaceTab, setFront, refreshLibrary]);
@@ -9714,7 +9742,8 @@ export function App() {
     importMarkupsFromPdf: () => void importMarkupsFromPdf(),
     exportBax: () => void exportMarkupsBax(),
     importBax: () => void importMarkupsBax(),
-    save: () => void saveDocument(false),
+    // Returns where it ended up, so the assistant's run_command can say whether the file was written.
+    save: () => saveDocument(false).then(() => saveOutcome.current),
     saveAs: () => void saveDocument(true),
     exportCsv: () => {
       // Preferences › Markups List › Exclude Filtered Markups on Export: else every markup is exported.

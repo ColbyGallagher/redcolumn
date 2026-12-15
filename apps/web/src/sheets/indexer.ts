@@ -327,6 +327,8 @@ export async function readPdfAnnotations(bytes: ArrayBuffer, store: MarkupDocume
     if (raw?.estimating) extras.estimating = raw.estimating;
     if (raw?.portals?.length) extras.portals = raw.portals;
     if (raw?.aiReview) extras.aiReview = raw.aiReview;
+    // Records the file holds but this app could not read: saving leaves them in the file as they are.
+    if (raw?.unreadRecords?.length) extras.unreadRecords = raw.unreadRecords;
     extras.pageCount = doc.pages.length;
     // Custom status sets' states (with their colours), then any other states markups were set to.
     const sets = importStatuses(raw?.statusDefs ?? []);

@@ -19,6 +19,7 @@ import { orphanedLinks, planPortalSync, relinkPlan, remapPortals, sanitizePortal
 /** Bumped when the importer reads other tools' markups differently: older documents refresh the ones not edited since. */
 export const IMPORT_VERSION = 3;
 import { relinkCopies } from './flowchart';
+import type { UnreadRecord } from './bluebeam';
 import type { AiReviewFacet, EditorContext, FileStepFacet, GeoFacet, ImportFacet, LinkFacet, MarkupDocument, PortalFacet, StitchFacet, TakeoffFacet, UndoResult, YjsFacet } from './document';
 
 /**
@@ -80,6 +81,8 @@ export interface ImportedExtras {
   assemblies?: Assembly[];
   /** Catalog items, product lists and takeoff templates the file was saved with, merged likewise. */
   estimating?: Partial<Estimating>;
+  /** Records of this app's own the file holds but that could not be read; kept as the file has them (see `unreadRecords`). */
+  unreadRecords?: UnreadRecord[];
   /** Statuses its review states use, added where the document lacks them. */
   statuses?: MarkupStatusDef[];
   /** Bluebeam Spaces brought in (by page, /BSISpaces index). */
@@ -757,6 +760,15 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
     return this.meta.get('annotationsImported') === true;
   }
 
+  /**
+   * Records the file holds that this app could not read when it was opened (damaged, or past what the
+   * reader handles). They are not in the document, so saving must leave the file's own copy as it is.
+   */
+  unreadRecords(): UnreadRecord[] {
+    const kept = this.meta.get('unreadRecords');
+    return Array.isArray(kept) ? kept.filter((k): k is UnreadRecord => k === 'assemblies' || k === 'estimating' || k === 'portals' || k === 'aiReview') : [];
+  }
+
   /** Which version of the importer read this document's own markups (0 before versions were kept). */
   importVersion(): number {
     return (this.meta.get('importVersion') as number | undefined) ?? 0;
@@ -863,6 +875,7 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
         this.meta.set('geo', [...extras.geo.filter((r) => !edited.has(r.pageIndex)), ...this.geoSnapshot.filter((r) => edited.has(r.pageIndex))]);
         this.meta.set('geoChecked', true);
       }
+      if (extras.unreadRecords?.length) this.meta.set('unreadRecords', extras.unreadRecords);
       this.meta.set('annotationsImported', true);
       this.meta.set('importVersion', IMPORT_VERSION);
     }, DETECTION);
