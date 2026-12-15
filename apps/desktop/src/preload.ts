@@ -52,6 +52,7 @@ contextBridge.exposeInMainWorld('redcolumn', {
   writeToken: (token: string, data: Uint8Array) => call('paths:write', token, data),
   showInFolder: (token: string) => call('paths:show', token),
   revealFile: (token: string) => call<boolean>('file:reveal', token),
+  copyFilePath: (token: string) => call<boolean>('file:copy-path', token),
   tokenExists: (token: string) => call('paths:exists', token),
   forgetToken: (token: string) => call('paths:forget', token),
   takeLaunchFiles: () => call('launch:take'),

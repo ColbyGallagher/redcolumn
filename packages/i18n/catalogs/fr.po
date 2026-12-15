@@ -477,6 +477,10 @@ msgstr "Copier les coordonnées"
 msgid "Copy File Name"
 msgstr "Copier le nom du fichier"
 
+#: apps/web/src/App.tsx
+msgid "Copy File Path"
+msgstr ""
+
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts
 msgid "Copy Page to Snapshot"
 msgstr "Copier la page dans l’instantané"
@@ -500,6 +504,10 @@ msgstr "Impossible de rechercher des mises à jour (hors ligne ?)."
 #: apps/web/src/App.tsx
 msgid "Could not close the window: {error}"
 msgstr "Impossible de fermer la fenêtre : {error}"
+
+#: apps/web/src/App.tsx apps/web/src/components/TakeoffReview.tsx
+msgid "Could not copy to the clipboard."
+msgstr "Impossible de copier dans le presse-papiers."
 
 #: apps/web/src/App.tsx
 msgid "Could not load the new revision of {name}: {value}"
@@ -19399,10 +19407,6 @@ msgstr "Copier l’invite du réviseur"
 #: apps/web/src/components/TakeoffReview.tsx
 msgid "Copy the reviewer's instructions, to paste into a new conversation with your AI client"
 msgstr "Copier les instructions du réviseur, à coller dans une nouvelle conversation avec votre client IA"
-
-#: apps/web/src/components/TakeoffReview.tsx
-msgid "Could not copy to the clipboard."
-msgstr "Impossible de copier dans le presse-papiers."
 
 #: apps/web/src/components/TakeoffReview.tsx apps/web/src/components/ToolBar.tsx apps/web/src/components/VisualSearchPanel.tsx apps/web/src/model3d/Review.tsx
 msgid "Count"

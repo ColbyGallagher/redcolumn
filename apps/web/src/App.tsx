@@ -286,7 +286,7 @@ import { InstallDialog } from './components/InstallDialog';
 import { LibraryDialog } from './components/LibraryDialog';
 import { installPack } from './library/install';
 import { describeCounts } from './library/pack';
-import { droppedPdfs, forgetHandle, handleOf, hasFileLocation, pickFilesToOpen, primeFileLocations, recallHandle, rememberHandle, revealFileLocation, saveAsWithPicker, subscribeFileLocations, writeToHandle } from './storage/diskHandles';
+import { copyFileLocation, droppedPdfs, forgetHandle, handleOf, hasFileLocation, pickFilesToOpen, primeFileLocations, recallHandle, rememberHandle, revealFileLocation, saveAsWithPicker, subscribeFileLocations, writeToHandle } from './storage/diskHandles';
 import { desktop, type UpdateState } from './desktop/host';
 import { managedPolicy } from './desktop/policy';
 import { hostDocumentId } from './desktop/embedHost';
@@ -8261,6 +8261,15 @@ export function App() {
       { label: msg('Multiply…'), icon: MENU_ICONS.multiply, shortcut: shortcutLabel('edit.multiply'), disabled: ro || allLocked, onClick: () => setMultiplyFor(pane) },
       { label: msg('Format Painter'), icon: MENU_ICONS.painter, shortcut: shortcutLabel('edit.formatPainter'), disabled: ro || !one, onClick: () => c.tools.setTool('painter') },
       { label: msg('Delete'), icon: MENU_ICONS.delete, shortcut: 'Del', disabled: ro || allLocked, onClick: () => c.tools.deleteSelected() },
+      // Directly under Delete: take the picked items (or the one under the pointer) out of a selected count.
+      ...(one && first.type === 'count' && c.tools.getState().tool === 'select'
+        ? (() => {
+            const hit = at ? c.tools.countItemAt(first.id, at) : -1;
+            const picked = c.tools.countItemsOf(first.id);
+            const items = picked.length ? picked : hit >= 0 ? [hit] : [];
+            return [{ label: msg('Delete Selected from Count'), disabled: ro || theirs || !!first.locked || !items.length || items.length >= first.points.length, onClick: () => c.tools.deleteCountItems(first.id, items) }] as MenuEntry[];
+          })()
+        : []),
       SEP,
       { label: msg('Round All Corners'), checked: allRound, disabled: ro || !roundable.some((m) => !m.locked && store.mayEdit(m)), onClick: () => roundCorners(store, ms, !allRound) },
       ...(ms.some((m) => m.type === 'image' && m.image)
@@ -8892,6 +8901,17 @@ export function App() {
           : { label: msg('Open in OneDrive'), disabled: !snap?.folderUrl, onClick: () => snap?.folderUrl && window.open(snap.folderUrl, '_blank', 'noopener') }
         : { label: msg('Show in File Access'), onClick: () => { showPanel('files'); setRevealFile({ id: t.file.id, token: Date.now() }); } },
       { label: msg('Copy File Name'), onClick: () => void navigator.clipboard?.writeText(t.file.name) },
+      ...(desktop()?.copyFilePath && locationTick >= 0 && hasFileLocation(t.file.id)
+        ? [{
+            label: msg('Copy File Path'),
+            onClick: () => void copyFileLocation(t.file.id).then(
+              (ok) => {
+                if (!ok) setError(msg('That file is not in a folder on this computer. It may have been moved, renamed or deleted.'));
+              },
+              () => setError(msg('Could not copy to the clipboard.')),
+            ),
+          }]
+        : []),
       SEP,
       {
         label: pane === 'a' ? (split ? msg('Move to Right Pane') : msg('Open in Split View')) : msg('Move to Left Pane'),

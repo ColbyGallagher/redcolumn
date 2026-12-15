@@ -28,3 +28,15 @@ export function splitCount(m: Markup, indices: Iterable<number>, id: string, now
     moved: { ...structuredClone(m), id, points: take(true), groupId: undefined, replies: undefined, createdAt: now, modifiedAt: now },
   };
 }
+
+/**
+ * The points left after taking the items at `indices` (0-based) out of a count, in click order so
+ * the rest renumber from 1. Null when `m` is not a count, no listed item exists, or every item
+ * would go (deleting the whole count covers that).
+ */
+export function removeCountItems(m: Markup, indices: Iterable<number>): Point[] | null {
+  if (m.type !== 'count') return null;
+  const gone = new Set([...indices].filter((i) => Number.isInteger(i) && i >= 0 && i < m.points.length));
+  if (gone.size === 0 || gone.size === m.points.length) return null;
+  return m.points.filter((_, i) => !gone.has(i)).map((p): Point => [p[0], p[1]]);
+}
