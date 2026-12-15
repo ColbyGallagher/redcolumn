@@ -24,6 +24,8 @@ Items are the cost lines your assemblies price from: the materials, labour, equi
 
 Use **Category** at the top to show one kind of item at a time.
 
+Click **Sort by item no.** to put the items in item number order (click again for the reverse). Numbers sort the way people read them, so `A-2` comes before `A-10`, and items with no number go last. Click **Export CSV…** to save the list, item number first, as a file Excel opens.
+
 ## Use an item in an assembly
 
 In {{Tools > Takeoff > Assemblies…}}, pick the item under **Catalog** on an assembly's item row. The row then takes the item's name, unit, unit cost, waste and rounding: they show greyed in the row's boxes. Type into a box to set that value for this assembly only; clear it to go back to the item's.

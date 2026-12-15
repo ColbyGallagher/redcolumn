@@ -3,7 +3,8 @@ import { useMemo, useState } from 'react';
 import { ITEM_CATEGORIES, listCost, recordLabel, type Item, type ItemCategory, type ProductList } from '@nb/markup';
 import { formatNumber } from '../columns/listColumns';
 import { addToLibrary, loadEstimatingLibrary } from '../assemblies/estimatingLibrary';
-import { reorderById, sortAlphabetically } from '../assemblies/ordering';
+import { itemsCsv } from '../assemblies/itemsExport';
+import { nextItemNoDirection, reorderById, sortAlphabetically, sortByItemNo } from '../assemblies/ordering';
 import { DragHandle, SortButton, useDragReorder } from './ReorderControls';
 
 interface Props {
@@ -15,6 +16,8 @@ interface Props {
   /** Saves the items; `lists` are product lists brought in from the library with them. */
   onSave: (items: Item[], lists: ProductList[]) => void;
   onManageLists: () => void;
+  /** Saves the items as a CSV file; the text has no byte order mark yet. */
+  onExportCsv: (csv: string) => void;
   onClose: () => void;
 }
 
@@ -57,7 +60,7 @@ function NumberCell({ value, label, onChange, width = 70, placeholder }: { value
  * subcontracts and the rest), which assembly items link to for their name, unit, cost, waste and
  * rounding. An item can take its cost and price from a product list record.
  */
-export function ItemsDialog({ initial, productLists, readOnly, usage, onSave, onManageLists, onClose }: Props) {
+export function ItemsDialog({ initial, productLists, readOnly, usage, onSave, onManageLists, onExportCsv, onClose }: Props) {
   const [items, setItems] = useState<Item[]>(() => structuredClone([...initial]));
   const [lists, setLists] = useState<ProductList[]>(() => [...productLists]);
   const [filter, setFilter] = useState<ItemCategory | ''>('');
@@ -109,6 +112,38 @@ export function ItemsDialog({ initial, productLists, readOnly, usage, onSave, on
           </label>
           <span className="grow" />
           <SortButton items={items} getName={(i) => i.name} disabled={readOnly} noun={msg('items')} onSort={(dir) => setItems((l) => sortAlphabetically(l, (i) => i.name, dir))} />
+          <button
+            type="button"
+            className="btn small"
+            disabled={readOnly || items.length < 2}
+            title={msg('Sort items by item number')}
+            onClick={() => setItems((l) => sortByItemNo(l, (i) => i.itemNo, nextItemNoDirection(l, (i) => i.itemNo)))}
+          >
+            {msg('Sort by item no.')}
+          </button>
+          <button
+            type="button"
+            className="btn small"
+            disabled={!items.length}
+            title={msg('Save these items, with their item numbers, as a CSV file')}
+            onClick={() =>
+              onExportCsv(
+                itemsCsv(items, lists, {
+                  itemNo: msg('Item No'),
+                  name: msg('Name'),
+                  sku: msg('SKU'),
+                  description: msg('Description'),
+                  category: msg('Category'),
+                  unit: msg('Unit'),
+                  unitCost: msg('Unit Cost'),
+                  unitPrice: msg('Unit Price'),
+                  waste: msg('Waste %'),
+                }),
+              )
+            }
+          >
+            {msg('Export CSV…')}
+          </button>
           <button type="button" className="btn small" disabled={readOnly} onClick={() => setItems((l) => [...l, newItem(filter || 'material', l)])}>
             {msg('+ Item')}
           </button>

@@ -13306,6 +13306,7 @@ export function App() {
             activeOpen.store.setEstimating({ items, ...(lists.length ? { productLists: [...estimating.productLists, ...lists] } : {}) });
             setItemsOpen(false);
           }}
+          onExportCsv={(csv) => download(`${activeOpen.file.name.replace(/\.pdf$/i, '')} items.csv`, new Blob(['﻿' + csv], { type: 'text/csv' }))}
           onManageLists={() => {
             setItemsOpen(false);
             setProductListsOpen(true);
