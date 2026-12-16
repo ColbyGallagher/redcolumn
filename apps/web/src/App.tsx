@@ -164,7 +164,7 @@ import { Ribbon, ToolbarDisplayMenu } from './components/Ribbon';
 import { copyLayers, keepExtractedLayers, keepInsertedLayers } from './documents/importedLayers';
 import { buildCommands, type Command, type CommandActions } from './commands/appCommands';
 import { commandPolicy } from './commands/commandPolicy';
-import { comboOf, formatCombo, keyMap } from './commands/keys';
+import { commandForCombo, comboOf, formatCombo, keyMap } from './commands/keys';
 import { shortcutLabel } from './commands/shortcuts';
 import { ContextMenu, SEP, type ContextMenuState, type MenuEntry } from './components/ContextMenu';
 import { CommentDialog } from './components/CommentDialog';
@@ -6155,7 +6155,7 @@ export function App() {
         // Everything else runs a command through the active profile's shortcuts.
         const combo = comboOf(e);
         const all = commandsRef.current;
-        const id = combo ? keyMap([...all.keys()], profiles.active().state.shortcuts).get(combo) : undefined;
+        const id = commandForCombo(keyMap([...all.keys()], profiles.active().state.shortcuts), combo);
         const command = id ? all.get(id) : undefined;
         if (!command) return;
         // Paste arrives as the browser's paste event instead, which carries the system clipboard;
