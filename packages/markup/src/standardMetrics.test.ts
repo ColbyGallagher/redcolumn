@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PDFDocument, PDFName, PDFRawStream, decodePDFRawStream } from 'pdf-lib';
+import { PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
+import { decodePdfStream } from './inflateBounded.ts';
 import { exportWithAnnotations } from './export.ts';
 import { DEFAULT_STYLES, type Markup, type MarkupStyle } from './model.ts';
 import { drawMarkup, textMeasurer } from './render.ts';
@@ -53,7 +54,7 @@ async function savedLines(m: Markup): Promise<string[]> {
   const out = await PDFDocument.load(await exportWithAnnotations((await doc.save()).buffer as ArrayBuffer, [m]));
   const streams = out.context
     .enumerateIndirectObjects()
-    .flatMap(([, o]) => (o instanceof PDFRawStream && o.dict.get(PDFName.of('Subtype')) === PDFName.of('Form') ? [Buffer.from(decodePDFRawStream(o).decode()).toString('latin1')] : []))
+    .flatMap(([, o]) => (o instanceof PDFRawStream && o.dict.get(PDFName.of('Subtype')) === PDFName.of('Form') ? [Buffer.from(decodePdfStream(o)).toString('latin1')] : []))
     .join('\n');
   return [...streams.matchAll(/<([0-9A-F]+)> Tj/g)].map((x) => Buffer.from(x[1]!, 'hex').toString('latin1'));
 }

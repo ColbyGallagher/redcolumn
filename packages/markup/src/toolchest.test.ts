@@ -163,7 +163,7 @@ function pngRows(dataUrl: string): { width: number; height: number; raw: Buffer 
     i += 12 + len;
     if (type === 'IEND') break;
   }
-  return { width, height, raw: inflateSync(Buffer.concat(idats)) };
+  return { width, height, raw: inflateSync(Buffer.concat(idats), { maxOutputLength: 64 * 1024 * 1024 }) };
 }
 
 test('stamps, images, snapshots and file attachments import with their contents', async () => {

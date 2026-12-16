@@ -9,16 +9,16 @@
  */
 import { PDFArray, PDFBool, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNull, PDFNumber, PDFObject, PDFObjectParser, PDFRef, PDFStream, PDFString } from 'pdf-lib';
 import { parsePdfDate } from './bluebeam';
+import { InflateBudget, inflateBounded } from './inflateBounded';
 import { parseXml, type XmlElement } from './xml';
 
 // ---- Bytes --------------------------------------------------------------------------------------
 
-async function pipe(bytes: Uint8Array, through: CompressionStream | DecompressionStream): Promise<Uint8Array> {
+async function pipe(bytes: Uint8Array, through: CompressionStream): Promise<Uint8Array> {
   const stream = new Blob([bytes as BlobPart]).stream().pipeThrough(through);
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 const deflate = (bytes: Uint8Array) => pipe(bytes, new CompressionStream('deflate'));
-const inflate = (bytes: Uint8Array) => pipe(bytes, new DecompressionStream('deflate'));
 
 const toHex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 function fromHex(hex: string): Uint8Array {
@@ -389,14 +389,19 @@ export interface BaxMarkup {
   popup: BaxMarkup | null;
 }
 
+/** Everything a .bax unpacks to, markups and resources together: a few kilobytes of Deflate can expand a thousandfold. */
+export const MAX_BAX_BYTES = 256 * 1024 * 1024;
+
 export interface BaxFile {
   pages: { index: number; label: string; markups: BaxMarkup[] }[];
   /** GlobalResources: object bytes by Revu id. */
   resources: Map<string, Uint8Array>;
 }
 
-/** Reads a .bax file. Throws when it is not one. */
-export async function parseBax(xml: string): Promise<BaxFile> {
+/** Reads a .bax file. Throws when it is not one, or when its compressed parts unpack past `maxBytes` together. */
+export async function parseBax(xml: string, maxBytes = MAX_BAX_BYTES): Promise<BaxFile> {
+  const budget = new InflateBudget(maxBytes);
+  const inflate = (bytes: Uint8Array) => inflateBounded(bytes, { budget });
   let root: XmlElement;
   try {
     root = parseXml(xml.replace(/^﻿/, ''));

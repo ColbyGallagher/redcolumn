@@ -348,6 +348,9 @@ export function runPowerShell(script: string, input: string, timeoutMs = 30_000)
 
 const LOCKED = new Set(['EBUSY', 'EPERM', 'EACCES']);
 
+/** Larger than the workbook.xml of any real workbook (one line per sheet). */
+const MAX_WORKBOOK_XML = 16 * 1024 * 1024;
+
 /**
  * The sheet names in an .xlsx (from xl/workbook.xml), or null when the bytes are not a zip this can
  * read. Enough to tell a workbook the app wrote from one the person has added sheets to.
@@ -378,7 +381,8 @@ export function sheetNames(zip: Uint8Array): string[] | null {
       let xml = '';
       try {
         if (method === 0) xml = Buffer.from(raw).toString('utf8');
-        else if (method === 8) xml = inflateRawSync(raw).toString('utf8');
+        // workbook.xml is a few kilobytes: a far larger one is not inflated (the bytes may come from the page).
+        else if (method === 8) xml = inflateRawSync(raw, { maxOutputLength: MAX_WORKBOOK_XML }).toString('utf8');
       } catch {
         return null;
       }
