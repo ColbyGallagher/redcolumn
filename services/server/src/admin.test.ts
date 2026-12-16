@@ -28,6 +28,7 @@ import { authenticateLocalUser, createLocalUser, createSession, lookupSession } 
 import { runCli } from './cli.ts';
 import { createDb, type DbHandle } from './db.ts';
 import { runMigrations } from './migrate.ts';
+import { escapeRegExp } from '../../../scripts/lib/safe-node.mjs';
 
 const execFileAsync = promisify(execFile);
 const DEPLOY_DIR = fileURLToPath(new URL('../deploy', import.meta.url));
@@ -51,7 +52,7 @@ describe('admin CLI argument validation', () => {
     assert.equal(await runCli(['--help'], makeCliIo(lines)), 0);
     const help = lines.stdout.join('\n');
     for (const cmd of ['migrate', 'create-admin', 'reset-password', 'reset-mfa', 'backup', 'restore', 'verify']) {
-      assert.match(help, new RegExp(`\\b${cmd}\\b`));
+      assert.match(help, new RegExp(`\\b${escapeRegExp(cmd)}\\b`));
     }
     assert.doesNotMatch(help, /--password </);
   });

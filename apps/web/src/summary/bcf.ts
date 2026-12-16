@@ -40,6 +40,7 @@
  */
 
 import type { ColumnType, CustomColumn } from '@nb/markup';
+import { escapeRegExp } from '@nb/i18n';
 
 export const BCF_VERSION = 3;
 
@@ -673,7 +674,7 @@ export function parseBatchFile(xml: string): BatchFileEntry[] {
   return docs.map((d) => {
     const attrs = d[1] ?? '';
     const attr = (name: string) => {
-      const m = new RegExp(`${name}="([^"]*)"`, 'i').exec(attrs);
+      const m = new RegExp(`${escapeRegExp(name)}="([^"]*)"`, 'i').exec(attrs);
       return xmlUnesc(m?.[1] ?? '');
     };
     return { filename: attr('Filename'), scope: scopeFromBatch(attr('PageRangeFlags'), attr('RangeType'), attr('SelectedPages')) };
