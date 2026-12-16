@@ -7,8 +7,7 @@ import {
   type KeyObject,
 } from 'node:crypto';
 import { createServer, type Server as HttpServer } from 'node:http';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { buildServer, type ServerInstance } from './app.ts';
@@ -28,6 +27,7 @@ import {
   unsealOidcState,
 } from './oidc.ts';
 import { OIDC_NO_PASSWORD_SENTINEL } from './oidcRoutes.ts';
+import { makeTempDir } from '../../../scripts/lib/safe-node.mjs';
 
 const DATABASE_URL = process.env.DATABASE_URL?.trim();
 if (!DATABASE_URL && process.env.REQUIRE_POSTGRES_TESTS === '1') {
@@ -472,7 +472,7 @@ describe('OIDC Postgres integration', { skip: !DATABASE_URL }, () => {
   };
 
   before(async () => {
-    blobDir = await mkdtemp(join(tmpdir(), 'rc-oidc-test-'));
+    blobDir = makeTempDir('rc-oidc-test-');
     dbHandle = createDb(DATABASE_URL!);
     await runMigrations(dbHandle.pool);
 
