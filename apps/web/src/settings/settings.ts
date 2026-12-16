@@ -316,6 +316,10 @@ export interface Settings {
   pageLayout: 'auto' | 'single' | 'continuous' | 'sideBySide' | 'continuousSideBySide';
   /** Initial zoom when a document is first shown: Auto fits the page in single/side-by-side and fits the width in continuous. */
   pageZoom: 'auto' | 'fitPage' | 'fitWidth' | 'actualSize';
+  /** Preset size (a PAGE_SIZES id) the New PDF window starts on. */
+  newPdfSize: string;
+  /** The New PDF window starts on Landscape. */
+  newPdfLandscape: boolean;
   /** Show the first page alone on the right (as a book cover) when opening in Side-by-Side layout. */
   coverPage: boolean;
   /** Highest zoom the view allows, in percent. */
@@ -600,6 +604,8 @@ export const DEFAULT_SETTINGS: Settings = {
   autosave: false,
   pageLayout: 'auto',
   pageZoom: 'auto',
+  newPdfSize: 'letter',
+  newPdfLandscape: false,
   coverPage: false,
   maxZoom: 6400,
   syncSplitView: false,

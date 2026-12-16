@@ -34,3 +34,8 @@ export function presetFor(width: number, height: number): PageSizePreset | undef
   const [a, b] = [Math.min(width, height), Math.max(width, height)];
   return PAGE_SIZES.find((p) => Math.abs(p.width - a) < 0.5 && Math.abs(p.height - b) < 0.5);
 }
+
+/** The preset a stored default names, or Letter when it names none (a size since removed, a hand-edited value). */
+export function defaultPreset(id: string): PageSizePreset {
+  return PAGE_SIZES.find((p) => p.id === id) ?? PAGE_SIZES[0]!;
+}
