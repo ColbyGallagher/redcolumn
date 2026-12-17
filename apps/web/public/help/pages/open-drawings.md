@@ -2,7 +2,7 @@
 
 redcolumn opens CAD drawings (DWG and DXF) by turning them into a PDF. You can then mark up, measure and do takeoffs on it like any other PDF. You don't need a separate converter, and the drawing never leaves your computer.
 
-> **Note:** This is **Experimental**. Check a known length before you rely on measurements from a converted drawing.
+Measurements use the drawing's own units and each viewport's scale. Only what shows through a viewport is on the page, so the measure tools can't snap to parts of the model hidden outside it.
 
 ## Open a drawing
 
@@ -39,6 +39,7 @@ You might see:
 - **… leader arrowheads not drawn (style unavailable).** A leader line in the drawing should have an arrowhead, but its dimension style couldn't be read, so only the line is drawn. This happens with DWG files. The same drawing saved as DXF draws the arrowheads. Custom arrowhead shapes are never guessed at, so they're left out too.
 - **Plot style table … was not supplied.** The drawing's page setup uses a plot style table (a `.ctb` file) that sets each colour's printed colour and line thickness. Without it, lines print in their drawn colours and weights. Add it with **Convert Again**.
 - **… not a standard scale** or **a dimension … measures …** The viewport's scale may not be what it looks like. [Calibrate](#calibrate) before measuring.
+- **Units … assumed** (or you were asked to pick them). The drawing doesn't say what it's drawn in, so measurements are only as right as that choice. Check a known length, and use **Convert Again** with other units if it's off.
 
 Click **Close** to hide the bar.
 
@@ -46,7 +47,7 @@ Click **Close** to hide the bar.
 
 ## Convert again with other options
 
-1. Click **Convert Again…** on the bar, or choose {{Document > Convert Drawing Again… (Experimental)}}.
+1. Click **Convert Again…** on the bar, or choose {{Document > Convert Drawing Again…}}.
 
    ![The Convert Again dialog](img/drawing-convert-again.png)
 2. Choose what you want:
