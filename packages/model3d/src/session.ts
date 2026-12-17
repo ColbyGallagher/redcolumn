@@ -430,7 +430,7 @@ export class ModelSession implements ModelControls {
         return this.update({ measurements: 0 });
       case 'modelVisible': {
         const model = this.fragments.list.get(a.modelId);
-        if (!model) return;
+        if (!model || this.work.isRetiring(a.modelId)) return;
         model.object.visible = a.visible;
         await this.fragments.core.update(true);
         return this.update({ modelsVersion: this.current.modelsVersion + 1 });
@@ -539,9 +539,18 @@ export class ModelSession implements ModelControls {
 
   /** Removes a federated model from the view and disposes its GPU/worker resources. */
   private async removeModel(modelId: string): Promise<void> {
-    if (modelId === this.compareId || this.work.isRetiring(modelId)) return;
+    if (modelId === this.compareId || this.work.isRetiring(modelId) || this.removing.has(modelId)) return;
     const model = this.fragments.list.get(modelId);
     if (!model) return;
+    this.removing.add(modelId);
+    try {
+      await this.removeLoadedModel(modelId, model);
+    } finally {
+      this.removing.delete(modelId);
+    }
+  }
+
+  private async removeLoadedModel(modelId: string, model: FragmentsModel): Promise<void> {
     if (this.compared?.mine === model) await this.endCompare();
     if (this.highlighter?.selection.select?.[modelId]?.size) await this.highlighter.clear('select');
     if (this.hidden) delete this.hidden[modelId];
@@ -556,10 +565,13 @@ export class ModelSession implements ModelControls {
       heights: this.gridToScene ? this.computeHeights() : null,
       hidden: !!this.hidden && Object.values(this.hidden).some((s) => s.size),
     });
-    void this.makeViews().catch(() => {});
+    void this.work.track(this.makeViews()).catch(() => {});
   }
 
   /** Takes a model out of the view now, and frees it once nothing in flight may still ask the worker about it. */
+  /** Federated models being removed: a second removal of the same model while the first is under way does nothing. */
+  private readonly removing = new Set<string>();
+
   private retireModel(model: FragmentsModel): void {
     model.object.visible = false;
     model.object.removeFromParent();
@@ -705,7 +717,7 @@ export class ModelSession implements ModelControls {
 
   /** Shows every element again, at full strength and in its own colours (a colour profile goes too). */
   private async showAll(): Promise<void> {
-    for (const model of this.fragments.list.values()) {
+    for (const [, model] of this.loaded()) {
       await model.resetOpacity(undefined);
       await model.resetColor(undefined);
     }
@@ -756,6 +768,11 @@ export class ModelSession implements ModelControls {
   }
 
   /** The models opened in the view (not another revision loaded to compare with, nor one on its way out). */
+  /** Every loaded model except those on their way out (the comparison model included). */
+  private loaded(): [string, FragmentsModel][] {
+    return [...this.fragments.list].filter(([id]) => !this.work.isRetiring(id));
+  }
+
   private own(): [string, FragmentsModel][] {
     return [...this.fragments.list].filter(([id]) => id !== this.compareId && !this.work.isRetiring(id));
   }
@@ -949,28 +966,28 @@ export class ModelSession implements ModelControls {
       camera.set('Plan');
       this.navigation.syncCameraMode('Plan', 'Orthographic');
     }
-    try {
-      const cam = camera.three;
-      if (!(cam instanceof THREE.OrthographicCamera)) return;
-      const controls = camera.controls;
-      // The target keeps its height; the camera stands above it, a hair back from the heading so it keeps it.
-      const height = controls.getTarget(new THREE.Vector3()).applyMatrix4(this.gridToScene.clone().invert()).z;
-      const t = this.scenePoint(v.centre[0], v.centre[1], height);
-      const u = this.scenePoint(v.centre[0] + v.up[0], v.centre[1] + v.up[1], height).sub(t);
-      const unitsPerMetre = u.length();
-      if (!(unitsPerMetre > 0)) return;
-      u.normalize();
-      const d = Math.max(controls.distance, 50);
-      await Promise.all([
-        controls.setLookAt(t.x - u.x * d * 1e-4, t.y + d, t.z - u.z * d * 1e-4, t.x, t.y, t.z, false),
-        controls.zoomTo((cam.right - cam.left) / (width * v.metresPerPixel * unitsPerMetre), false),
-      ]);
-      // The camera only takes its new place on the next frame: apply it now, so planView() reads it.
-      controls.update(0);
-    } finally {
-      // Plan navigation is announced once the camera is there: told earlier, a synced sheet read the
-      // view before as the plan (an isometric view, a plan turned 45°) and moved to follow it.
-      if (entering) this.update({ nav: 'Plan', projection: 'Orthographic' });
+    const cam = camera.three;
+    if (!(cam instanceof THREE.OrthographicCamera)) return;
+    const controls = camera.controls;
+    // The target keeps its height; the camera stands above it, a hair back from the heading so it keeps it.
+    const height = controls.getTarget(new THREE.Vector3()).applyMatrix4(this.gridToScene.clone().invert()).z;
+    const t = this.scenePoint(v.centre[0], v.centre[1], height);
+    const u = this.scenePoint(v.centre[0] + v.up[0], v.centre[1] + v.up[1], height).sub(t);
+    const unitsPerMetre = u.length();
+    if (!(unitsPerMetre > 0)) return;
+    u.normalize();
+    const d = Math.max(controls.distance, 50);
+    await Promise.all([
+      controls.setLookAt(t.x - u.x * d * 1e-4, t.y + d, t.z - u.z * d * 1e-4, t.x, t.y, t.z, false),
+      controls.zoomTo((cam.right - cam.left) / (width * v.metresPerPixel * unitsPerMetre), false),
+    ]);
+    // The camera only takes its new place on the next frame: apply it now, so planView() reads it.
+    controls.update(0);
+    // Plan navigation is announced once the camera is there: told earlier, a synced sheet read the
+    // view before as the plan (an isometric view, a plan turned 45°) and moved to follow it. Only when the
+    // move completed (an early return or a throw above skips it), in a session that is still open.
+    if (entering && !this.disposed && camera.three instanceof THREE.OrthographicCamera) {
+      this.update({ nav: 'Plan', projection: 'Orthographic' });
     }
   }
 
@@ -1354,7 +1371,7 @@ export class ModelSession implements ModelControls {
       if (model && show.length) await model.setVisible(show, true);
     }
     this.profileHidden = {};
-    for (const model of this.fragments.list.values()) {
+    for (const [, model] of this.loaded()) {
       await model.resetColor(undefined);
       await model.resetOpacity(undefined);
     }
@@ -1418,14 +1435,14 @@ export class ModelSession implements ModelControls {
 
   private async invisibleItems(): Promise<OBC.ModelIdMap> {
     const map: OBC.ModelIdMap = {};
-    for (const [id, model] of this.fragments.list) map[id] = new Set(await model.getItemsByVisibility(false));
+    for (const [id, model] of this.loaded()) map[id] = new Set(await model.getItemsByVisibility(false));
     return map;
   }
 
   /** Hidden elements are either gone or, with Ghost on, shown faintly for context. */
   private async showHidden(): Promise<void> {
     const hidden = this.hidden;
-    for (const [id, model] of this.fragments.list) {
+    for (const [id, model] of this.loaded()) {
       const ids = [...(hidden?.[id] ?? [])];
       if (!ids.length) continue;
       if (this.current.ghost) {
@@ -1651,6 +1668,9 @@ export class ModelSession implements ModelControls {
     if (this.disposed) throw new DOMException('The view was closed.', 'AbortError');
     options.onProgress?.({ stage: 'load', fraction: 0 });
     // The worker takes the buffer it is given, so keep our own copy to return.
+    // An older model under this id may still be on its way out: it must be gone before the id is taken again.
+    await this.work.whenRetired(modelId);
+    if (this.disposed) throw new DOMException('The view was closed.', 'AbortError');
     const model = await this.fragments.core.load(frags.slice(), { modelId, camera: this.world.camera.three });
     if (this.disposed) throw new DOMException('The view was closed.', 'AbortError');
     const [cx = 0, cy = 0, cz = 0] = await model.getCoordinates();

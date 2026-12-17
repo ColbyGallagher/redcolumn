@@ -48,25 +48,6 @@ test('a model retired while a query on it is still waiting for the worker is fre
   assert.equal(retirement.isRetiring('compare:1'), false);
 });
 
-test('work started while a model waits to be freed is waited for too', async () => {
-  const worker = new FakeWorker();
-  worker.models.add('compare:1');
-  const retirement = new ModelRetirement();
-  const first = gate();
-  const second = gate();
-  const one = retirement.track(first.wait.then(() => worker.ask('compare:1')));
-  const freed = retirement.retire('compare:1', (id) => worker.free(id));
-  // A second query starts before the first settles; it may have taken the model too.
-  const two = retirement.track(second.wait.then(() => worker.ask('compare:1')));
-  first.open();
-  await one;
-  second.open();
-  await two;
-  await freed;
-  assert.deepEqual(worker.errors, []);
-  assert.equal(worker.models.has('compare:1'), false);
-});
-
 test('with nothing in flight a retired model is freed at once, and failed work does not hold it', async () => {
   const worker = new FakeWorker();
   worker.models.add('a');
@@ -78,4 +59,53 @@ test('with nothing in flight a retired model is freed at once, and failed work d
   await assert.rejects(failing, /the action failed/);
   await retirement.retire('b', (id) => worker.free(id));
   assert.equal(worker.models.has('b'), false);
+});
+
+test('a model id is not loaded again while its retirement is pending: waiting for it lets the new model survive', async () => {
+  const worker = new FakeWorker();
+  worker.models.add('x');
+  const retirement = new ModelRetirement();
+  const slow = gate();
+  retirement.track(slow.wait);
+  const freed = retirement.retire('x', (id) => worker.free(id));
+  // A re-add under the same id waits for the old model to be gone before it loads.
+  const reload = retirement.whenRetired('x').then(() => worker.models.add('x'));
+  slow.open();
+  await reload;
+  await freed;
+  assert.equal(worker.models.has('x'), true, 'the newly loaded model is not freed by the older retirement');
+  assert.equal(retirement.isRetiring('x'), false);
+});
+
+test('concurrent retire() calls for one id free the model once', async () => {
+  let frees = 0;
+  const retirement = new ModelRetirement();
+  const slow = gate();
+  retirement.track(slow.wait);
+  const free = async () => void frees++;
+  const a = retirement.retire('x', free);
+  const b = retirement.retire('x', free);
+  assert.equal(a, b);
+  slow.open();
+  await Promise.all([a, b]);
+  assert.equal(frees, 1);
+});
+
+test('work that never settles and starts after retire() does not hold the model back', async () => {
+  const worker = new FakeWorker();
+  worker.models.add('x');
+  const retirement = new ModelRetirement();
+  const first = gate();
+  retirement.track(first.wait);
+  const freed = retirement.retire('x', (id) => worker.free(id));
+  retirement.track(new Promise<void>(() => {})); // started later, never settles
+  first.open();
+  await freed;
+  assert.equal(worker.models.has('x'), false);
+});
+
+test('a model whose free() failed stays hidden', async () => {
+  const retirement = new ModelRetirement();
+  await assert.rejects(retirement.retire('x', async () => { throw new Error('boom'); }), /boom/);
+  assert.equal(retirement.isRetiring('x'), true);
 });
