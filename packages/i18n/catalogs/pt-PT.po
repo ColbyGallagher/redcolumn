@@ -11993,6 +11993,10 @@ msgid "Pan"
 msgstr "Mover"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "A column beside the page: press ` or 1 to 0 to use its tools"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "A rectangular Snapshot keeps the drawing as lines, so it stays sharp when zoomed in and can be snapped to"
 msgstr "Um instantâneo retangular mantém o desenho como linhas, pelo que permanece nítido ao ampliar e permite ajuste"
 
@@ -13011,6 +13015,10 @@ msgstr "Mostrar uma pequena animação ao passar sobre uma ferramenta"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Show preview of PDF"
 msgstr "Mostrar pré-visualização do PDF"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Show the Quick Tools Column"
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Side by Side"
@@ -15324,6 +15332,26 @@ msgstr "· {errors} não puderam ser calculadas (verifique as fórmulas)"
 msgid "✎ set by hand{value}"
 msgstr "✎ definido manualmente{value}"
 
+#: apps/web/src/components/QuickToolsColumn.tsx
+msgid "Drag a tool here from the Tool Library, then press {key}"
+msgstr ""
+
+#: apps/web/src/components/QuickToolsColumn.tsx apps/web/src/components/Ribbon.tsx
+msgid "Quick Tools"
+msgstr "Ferramentas rápidas"
+
+#: apps/web/src/components/QuickToolsColumn.tsx
+msgid "Remove from Quick Tools"
+msgstr ""
+
+#: apps/web/src/components/QuickToolsColumn.tsx
+msgid "Remove {name} from Quick Tools"
+msgstr ""
+
+#: apps/web/src/components/QuickToolsColumn.tsx
+msgid "{name}: press {key}. Drag to reorder."
+msgstr ""
+
 #: apps/web/src/components/RecoveredMarkupsBar.tsx
 msgid "Keep"
 msgstr "Manter"
@@ -15929,6 +15957,10 @@ msgid "3D view"
 msgstr "Vista 3D"
 
 #: apps/web/src/components/Ribbon.tsx
+msgid "A column of tools beside the page: press ` or 1 to 0 to use them"
+msgstr ""
+
+#: apps/web/src/components/Ribbon.tsx
 msgid "AI Compare"
 msgstr "Comparação por IA"
 
@@ -15967,6 +15999,10 @@ msgstr "Vista posterior"
 #: apps/web/src/components/Ribbon.tsx
 msgid "Below"
 msgstr "Abaixo"
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "Beside the page"
+msgstr ""
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "Bottom North-East"
@@ -16233,10 +16269,6 @@ msgid "Protect"
 msgstr "Proteger"
 
 #: apps/web/src/components/Ribbon.tsx
-msgid "Quick Tools"
-msgstr "Ferramentas rápidas"
-
-#: apps/web/src/components/Ribbon.tsx
 msgid "Redact"
 msgstr "Ocultar"
 
@@ -16365,8 +16397,8 @@ msgid "This model has no storeys or elevations to open"
 msgstr "Este modelo não tem pisos nem alçados para abrir"
 
 #: apps/web/src/components/Ribbon.tsx
-msgid "Tick the groups to show on each tab."
-msgstr "Assinale os grupos a mostrar em cada separador."
+msgid "Tick the groups to show on each tab, and whether the Quick Tools column shows beside the page."
+msgstr ""
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "Toolbar display options"
@@ -20283,6 +20315,10 @@ msgid "Detail View"
 msgstr "Vista de detalhe"
 
 #: apps/web/src/components/ToolChest.tsx
+msgid "Drag tools here. The first eleven run from the keys ` 1 2 3 4 5 6 7 8 9 0."
+msgstr ""
+
+#: apps/web/src/components/ToolChest.tsx
 msgid "Draw with Style"
 msgstr "Desenhar com estilo"
 
@@ -20329,6 +20365,10 @@ msgstr "Importe conjuntos de ferramentas (Bluebeam® Revu® .btx, ou redcolumn .
 #: apps/web/src/components/ToolChest.tsx
 msgid "Imported libraries"
 msgstr "Bibliotecas importadas"
+
+#: apps/web/src/components/ToolChest.tsx
+msgid "Key {key}"
+msgstr ""
 
 #: apps/web/src/components/ToolChest.tsx
 msgid "Move to Tool Set"

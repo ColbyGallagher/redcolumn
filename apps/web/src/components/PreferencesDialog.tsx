@@ -750,6 +750,7 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
           ['copy', msg('Places an exact copy')],
           ['style', msg('Draws with its style')],
         ])}
+        <C>{check('quickToolsColumn', msg('Show the Quick Tools Column'), { title: msg('A column beside the page: press ` or 1 to 0 to use its tools') })}</C>
         <C>{check('toolChestSticky', msg('Keep the Tool Active after Placing'), { title: msg('Place several copies in a row; press Esc to stop') })}</C>
         <C>
           <span className="pref-note">{msg('Dragging a tool onto the page always places a copy. Right-click a tool to choose Place Copy or Draw with Style for that tool; it keeps the choice.')}</span>

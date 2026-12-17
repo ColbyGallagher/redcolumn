@@ -65,6 +65,7 @@ import { parseProjectKey, rememberProjectKey } from './studio/crypto/sealedDrive
 import { rememberSessionKeys } from './studio/crypto/store';
 import { FirstUseHost, StepUpHost } from './components/StepUpDialog';
 import { TOOL_DRAG_TYPE, ToolChestPanel } from './components/ToolChest';
+import { QuickToolsColumn } from './components/QuickToolsColumn';
 import { SignaturesPanel } from './components/SignaturesPanel';
 import { ColumnsDialog } from './components/ColumnsDialog';
 import { AssembliesDialog } from './components/AssembliesDialog';
@@ -95,7 +96,8 @@ import { scaleInDefaultUnits, settings, systemOf, useSettings, withDefaultUnits 
 import { buildRows, cellsFor, listColumns, resolveLayout, rowsToCsv, withThreads, type CellContext, type ListColumn, type ListRowData } from './columns/listColumns';
 import { clearLayout, DEFAULT_LAYOUT, fitWidths, loadLayout, saveLayout, serializeLayout } from './workspace/layoutState';
 import { LAYOUT_RESET_EVENT, SECTION_KEYS } from './workspace/layoutPrefs';
-import { addCountSymbol, addToToolSet, createToolSet, DEFAULT_TOOLBAR_TOOLS, profiles, RECENT_TOOLS_ID, rememberRecentTool, stampLibrary, updateWorkspace, useProfiles, useWorkspace, type ToolChestItem } from './workspace/profiles';
+import { addCountSymbol, addToToolSet, createToolSet, DEFAULT_TOOLBAR_TOOLS, profiles, QUICK_KEYS, QUICK_TOOLS_ID, RECENT_TOOLS_ID, rememberRecentTool, stampLibrary, updateWorkspace, useProfiles, useWorkspace, type ToolChestItem } from './workspace/profiles';
+import { quickLayout } from './workspace/quickSlots';
 import { documentDigest, signatures, type SavedSignature } from './signatures/signatures';
 import { TextEditor } from './components/TextEditor';
 import { hideFromRecents, setTemplate } from './storage/fileStore';
@@ -979,6 +981,14 @@ function readOnlyReason(o: OpenFile, snaps: readonly StudioSnapshot[]): string {
   return 'Read-only: the session host has locked markups.';
 }
 
+/** The Quick Tools slot a bare ` or digit key press runs, or -1: no modifiers, and by physical key so Shift layouts still work. */
+function quickSlot(e: KeyboardEvent): number {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.isComposing) return -1;
+  const digit = /^(?:Digit|Numpad)(\d)$/.exec(e.code);
+  const key = e.code === 'Backquote' ? '`' : digit ? digit[1]! : '';
+  return QUICK_KEYS.indexOf(key);
+}
+
 function isTyping(target: EventTarget | null) {
   return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement || (target instanceof HTMLElement && target.getAttribute('role') === 'combobox');
 }
@@ -1560,6 +1570,8 @@ export function App() {
   const [stampsCreating, setStampsCreating] = useState(false);
   /** The current commands by id, for the keyboard handler (rebuilt every render). */
   const commandsRef = useRef<ReadonlyMap<string, Command>>(new Map());
+  /** The current Tool Library tool runner and whether it may run, for the Quick Tools keys. */
+  const useToolItemRef = useRef<(item: ToolChestItem) => void>(() => {});
   const [prefsOpen, setPrefsOpen] = useState(false);
   const [prefsCategory, setPrefsCategory] = useState<{ category: PrefCategory; tab?: string; query?: string } | undefined>();
   useEffect(() => {
@@ -6160,7 +6172,16 @@ export function App() {
         const all = commandsRef.current;
         const id = commandForCombo(keyMap([...all.keys()], profiles.active().state.shortcuts), combo);
         const command = id ? all.get(id) : undefined;
-        if (!command) return;
+        if (!command) {
+          // No command on the key: a bare ` or digit runs that slot of the Quick Tools set.
+          const slot = quickSlot(e);
+          const quickItems = slot < 0 ? undefined : profiles.active().state.toolChests.find((t) => t.id === QUICK_TOOLS_ID)?.items;
+          const item = quickItems ? quickLayout(quickItems).slots[slot] : undefined;
+          if (!item || e.repeat) return;
+          useToolItemRef.current(item);
+          e.preventDefault();
+          return;
+        }
         // Paste arrives as the browser's paste event instead, which carries the system clipboard;
         // browsers that send none outside text fields get the app's own paste shortly after.
         if (id === 'edit.paste') {
@@ -7324,6 +7345,9 @@ export function App() {
       ...(stamp ? { stamp } : {}),
       ...(carried?.attachment ? { attachment: carried.attachment } : {}),
     });
+  };
+  useToolItemRef.current = (item) => {
+    if (activeOpen && !activeReadOnly) useToolItem(item);
   };
 
   /** Takeoff totals as text lines for the summary. */
@@ -12097,6 +12121,7 @@ export function App() {
           )}
           {showBottom && !isModelActive && !dockFull && bottomDock}
         </div>
+        {prefs.quickToolsColumn && activeOpen && <QuickToolsColumn enabled={!activeReadOnly} presetId={toolsState.preset?.id ?? null} onUse={useToolItem} />}
         {rightRail.length > 0 && !rightShown && (
           <button type="button" className="panel-edge right" aria-label={msg('Open the right side panel')} title={msg('Open the right side panel')} onClick={() => commandActions.toggleRight()} />
         )}
