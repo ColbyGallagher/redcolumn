@@ -7,7 +7,7 @@
 // The directories are builds made with `VITE_E2E=1 vite build --outDir <dir>` (relative to
 // apps/web), for example the build of the commit before a change and the one after it.
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { loadavg } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -65,4 +65,5 @@ for (const k of keys) {
   lines.push(`| ${k} | ${f(ma)} (${f(Math.min(...va))}–${f(Math.max(...va))}) | ${f(mb)} (${f(Math.min(...vb))}–${f(Math.max(...vb))}) | ${change} |`);
 }
 console.log(lines.join('\n'));
+if (out) mkdirSync(dirname(out), { recursive: true });
 if (out) writeFileSync(out, `${lines.join('\n')}\n`);

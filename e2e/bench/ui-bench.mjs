@@ -16,7 +16,8 @@
 //    switch): from the action until the frame showing its result has been drawn. `search.big`
 //    searches minutes after opening, `search.afterOpen` as soon as the set is open.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
@@ -35,25 +36,34 @@ const OUT = opt('out', null);
 const ONLY = opt('only', null)?.split(',');
 const BIG = join(here, 'out', 'big-plans.pdf');
 const SMALL = join(here, '..', 'fixtures', 'plan.pdf');
-// npx is a .cmd file on Windows, which spawn only runs through a shell.
-const SHELL = process.platform === 'win32';
+// Vite's own JS entry, run with this Node: no shell (a .cmd shim needs one on Windows, which
+// mangles paths with spaces and warns DEP0190) and no wrapper process between us and the server.
+const viteRequire = createRequire(join(web, 'package.json'));
+const VITE = join(dirname(viteRequire.resolve('vite/package.json')), 'bin', 'vite.js');
 const DIST = opt('dist', 'dist-bench');
 
-if (!existsSync(BIG)) spawnSync(process.execPath, [join(here, 'make-big-plans.mjs')], { stdio: 'inherit' });
+if (!existsSync(BIG)) {
+  const made = spawnSync(process.execPath, [join(here, 'make-big-plans.mjs')], { stdio: 'inherit' });
+  if (made.status !== 0) process.exit(made.status ?? 1);
+}
 if (!args.includes('--no-build')) {
   console.log('Building the web app (VITE_E2E=1) ...');
-  const r = spawnSync('npx', ['vite', 'build', '--outDir', DIST, '--emptyOutDir', '--logLevel', 'warn'], { cwd: web, stdio: 'inherit', env: { ...process.env, VITE_E2E: '1' }, shell: SHELL });
+  const r = spawnSync(process.execPath, [VITE, 'build', '--outDir', DIST, '--emptyOutDir', '--logLevel', 'warn'], { cwd: web, stdio: 'inherit', env: { ...process.env, VITE_E2E: '1' } });
   if (r.status !== 0) process.exit(r.status ?? 1);
 }
 
-const server = spawn('npx', ['vite', 'preview', '--outDir', DIST, '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], { cwd: web, stdio: 'ignore', detached: true, shell: SHELL });
+const server = spawn(process.execPath, [VITE, 'preview', '--outDir', DIST, '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], { cwd: web, stdio: 'ignore', detached: process.platform !== 'win32' });
+// Stops the server and anything it started: its process group on POSIX, its process tree on Windows.
 const stopServer = () => {
   try {
-    process.kill(-server.pid);
+    if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(server.pid), '/t', '/f'], { stdio: 'ignore' });
+    else process.kill(-server.pid);
   } catch {}
 };
+// 'exit' also runs after an uncaught error; a signal has to be turned into an exit to reach it.
 process.on('exit', stopServer);
 process.on('SIGINT', () => process.exit(130));
+process.on('SIGTERM', () => process.exit(143));
 const URL = `http://127.0.0.1:${PORT}/`;
 for (let i = 0; ; i++) {
   try {
@@ -610,5 +620,6 @@ stopServer();
 const summary = Object.fromEntries(Object.entries(results).map(([k, v]) => [k, median(v)]));
 const width = Math.max(...Object.keys(summary).map((k) => k.length));
 for (const [k, v] of Object.entries(summary)) console.log(`${k.padEnd(width)}  ${v.toFixed(1).padStart(10)}`);
+if (OUT) mkdirSync(dirname(OUT), { recursive: true });
 if (OUT) writeFileSync(OUT, JSON.stringify({ when: new Date().toISOString(), runs: RUNS, summary, results }, null, 2));
 process.exit(0);
