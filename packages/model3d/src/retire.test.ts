@@ -109,3 +109,33 @@ test('a model whose free() failed stays hidden', async () => {
   await assert.rejects(retirement.retire('x', async () => { throw new Error('boom'); }), /boom/);
   assert.equal(retirement.isRetiring('x'), true);
 });
+
+test('a failed free keeps the id hidden until a new model has loaded under it', async () => {
+  const retirement = new ModelRetirement();
+  await assert.rejects(retirement.retire('x', async () => { throw new Error('worker gone'); }), /worker gone/);
+  assert.equal(retirement.isRetiring('x'), true);
+  // Re-adding the id: waiting for the retirement must not by itself un-hide the old model (the load may still fail).
+  await retirement.whenRetired('x');
+  assert.equal(retirement.isRetiring('x'), true);
+  // The load succeeded: the id belongs to the new model.
+  retirement.clearFailed('x');
+  assert.equal(retirement.isRetiring('x'), false);
+});
+
+test('whenRetired waits for a retirement started while it was waiting', async () => {
+  const retirement = new ModelRetirement();
+  const first = gate();
+  const second = gate();
+  const firstRetirement = retirement.retire('x', () => first.wait);
+  // As soon as the first retirement is over, a new one starts; a caller waiting on the first must wait for that one too.
+  const a = firstRetirement.then(() => void retirement.retire('x', () => second.wait));
+  let bDone = false;
+  const b = retirement.whenRetired('x').then(() => (bDone = true));
+  first.open();
+  await a;
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(bDone, false);
+  second.open();
+  await b;
+  assert.equal(bDone, true);
+});

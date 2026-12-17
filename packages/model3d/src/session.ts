@@ -542,12 +542,10 @@ export class ModelSession implements ModelControls {
     if (modelId === this.compareId || this.work.isRetiring(modelId) || this.removing.has(modelId)) return;
     const model = this.fragments.list.get(modelId);
     if (!model) return;
-    this.removing.add(modelId);
-    try {
-      await this.removeLoadedModel(modelId, model);
-    } finally {
-      this.removing.delete(modelId);
-    }
+    // Recorded before the first await inside, so a load of the same id started meanwhile waits for it (loadIfc).
+    const removal = this.removeLoadedModel(modelId, model).finally(() => this.removing.delete(modelId));
+    this.removing.set(modelId, removal);
+    await removal;
   }
 
   private async removeLoadedModel(modelId: string, model: FragmentsModel): Promise<void> {
@@ -557,7 +555,7 @@ export class ModelSession implements ModelControls {
     delete this.profileHidden[modelId];
     this.names.delete(modelId);
     this.elementCounts.delete(modelId);
-    this.retireModel(model);
+    const retired = this.retireModel(model);
     await this.fragments.core.update(true);
     if (!this.own().length) this.baseCoords = null;
     this.update({
@@ -565,17 +563,23 @@ export class ModelSession implements ModelControls {
       heights: this.gridToScene ? this.computeHeights() : null,
       hidden: !!this.hidden && Object.values(this.hidden).some((s) => s.size),
     });
-    void this.work.track(this.makeViews()).catch(() => {});
+    // The views are rebuilt once the model is freed: awaiting that here would wait for this tracked work itself.
+    void retired.then(() => {
+      if (!this.disposed) void this.work.track(this.makeViews()).catch(() => {});
+    });
   }
 
-  /** Takes a model out of the view now, and frees it once nothing in flight may still ask the worker about it. */
-  /** Federated models being removed: a second removal of the same model while the first is under way does nothing. */
-  private readonly removing = new Set<string>();
+  /** Federated models being removed, by id: a second removal does nothing, and a load of the same id waits for the first. */
+  private readonly removing = new Map<string, Promise<void>>();
 
-  private retireModel(model: FragmentsModel): void {
+  /**
+   * Takes a model out of the view now, and frees it once nothing in flight may still ask the worker about it.
+   * The returned promise settles when it is freed (never rejects).
+   */
+  private retireModel(model: FragmentsModel): Promise<void> {
     model.object.visible = false;
     model.object.removeFromParent();
-    void this.work
+    return this.work
       .retire(model.modelId, async (id) => {
         if (!this.disposed) await this.fragments.core.disposeModel(id);
       })
@@ -767,12 +771,12 @@ export class ModelSession implements ModelControls {
     return this.work.track(this.quantitiesUntracked(groupBy, scope));
   }
 
-  /** The models opened in the view (not another revision loaded to compare with, nor one on its way out). */
   /** Every loaded model except those on their way out (the comparison model included). */
   private loaded(): [string, FragmentsModel][] {
     return [...this.fragments.list].filter(([id]) => !this.work.isRetiring(id));
   }
 
+  /** The models opened in the view (not another revision loaded to compare with, nor one on its way out). */
   private own(): [string, FragmentsModel][] {
     return [...this.fragments.list].filter(([id]) => id !== this.compareId && !this.work.isRetiring(id));
   }
@@ -1669,9 +1673,13 @@ export class ModelSession implements ModelControls {
     options.onProgress?.({ stage: 'load', fraction: 0 });
     // The worker takes the buffer it is given, so keep our own copy to return.
     // An older model under this id may still be on its way out: it must be gone before the id is taken again.
+    // A removal of the model under this id that is still under way has not started retiring it yet: wait for that first.
+    await this.removing.get(modelId)?.catch(() => {});
     await this.work.whenRetired(modelId);
     if (this.disposed) throw new DOMException('The view was closed.', 'AbortError');
     const model = await this.fragments.core.load(frags.slice(), { modelId, camera: this.world.camera.three });
+    // Only now is the id really taken again: a failed free of the older model must not hide the new one.
+    this.work.clearFailed(modelId);
     if (this.disposed) throw new DOMException('The view was closed.', 'AbortError');
     const [cx = 0, cy = 0, cz = 0] = await model.getCoordinates();
     if (this.baseCoords === null) {
@@ -1689,7 +1697,7 @@ export class ModelSession implements ModelControls {
     if (options.fit ?? wasEmpty) await this.fitAll();
     this.setupSelection();
     // Storey plans and elevations follow; the model is usable while they are made.
-    void this.makeViews().catch((err: unknown) => console.warn('3D view: no storey plans or elevations:', err));
+    void this.work.track(this.makeViews()).catch((err: unknown) => console.warn('3D view: no storey plans or elevations:', err));
     return frags;
   }
 
