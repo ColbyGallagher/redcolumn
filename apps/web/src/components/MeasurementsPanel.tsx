@@ -813,7 +813,8 @@ function ScaleSelect({
       aria-label={ariaLabel}
       disabled={disabled}
       onChange={(e) => {
-        const preset = SCALE_PRESETS.find((p) => p.label === e.target.value) ?? saved.find((x) => x.label === e.target.value);
+        // A saved scale wins over a preset of the same name: only the saved one is listed.
+        const preset = saved.find((x) => x.label === e.target.value) ?? SCALE_PRESETS.find((p) => p.label === e.target.value);
         const next = preset && 'scale' in preset ? preset.scale : undefined;
         if (next) onPick(next);
       }}
@@ -824,7 +825,8 @@ function ScaleSelect({
           {s.label}
         </option>
       ))}
-      {SCALE_PRESETS.filter((p) => SCALE_GROUPS[system].includes(p.group) || p.label === label).map((p) => (
+      {/* A scale saved under a preset’s name is listed once (two options with one label would also share a React key). */}
+      {SCALE_PRESETS.filter((p) => (SCALE_GROUPS[system].includes(p.group) || p.label === label) && !saved.some((s) => s.label === p.label)).map((p) => (
         <option key={p.label} value={p.label}>
           {p.label}
         </option>
