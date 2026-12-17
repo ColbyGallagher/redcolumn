@@ -57,6 +57,24 @@ test('undefined geometry entries in placement.patch are ignored', () => {
   assert.equal(after.placements.p1!.geometry.rotation, 90);
 });
 
+test('a placement that was not found has no shape until someone gives it one', () => {
+  const { state } = withMarkup();
+  const create = (over: object) =>
+    op('placement.create', 'p2', { markupId: 'm1', revisionId: 'revB', pageId: 'page7', geometry: { points: [] }, method: 'aligned', confidence: 0.2, state: 'not_found', reason: 'content-missing', ...over } as never);
+  // A reason belongs only to a placement that was not found.
+  assert.equal(rejected(applyOp(state, create({ state: 'suggested' }), ctx())).code, 'invalid');
+  const s = applyAll(state, [create({})]);
+  assert.equal(s.placements.p2!.reason, 'content-missing');
+  // Confirming it without saying where it is would confirm nothing.
+  assert.equal(rejected(applyOp(s, op('placement.patch', 'p2', { placed: { state: 'confirmed' } }, { basedOn: { state: 0 } }), ctx())).code, 'invalid');
+  const byHand = applyAll(s, [
+    op('placement.patch', 'p2', { geometry: { points: [[1, 2], [3, 4]] }, placed: { method: 'manual', confidence: null, state: 'confirmed' } }, { basedOn: { geometry: 0, state: 0 } }),
+  ]);
+  assert.equal(byHand.placements.p2!.state, 'confirmed');
+  assert.equal('reason' in byHand.placements.p2!, false);
+  assert.deepEqual(byHand.placements.p1, state.placements.p1);
+});
+
 test('a markup sits once on each revision: two concurrent moves cannot both land', () => {
   const { state } = withMarkup();
   const moveTo = (newId: string, pageId: string) => [
@@ -79,4 +97,17 @@ test('a markup sits once on each revision: two concurrent moves cannot both land
   assert.equal(back.placements.p1!.deleted, false);
   const other = applyAll(back, [place('p4')]);
   assert.equal(other.placements.p4!.revisionId, 'revB');
+});
+
+test('a person can say a position is wrong, which records why and takes its shape away', () => {
+  const { state } = withMarkup();
+  const s = applyAll(state, [place('p2')]);
+  // A reason cannot be put on a position that stays.
+  const stays = op('placement.patch', 'p2', { placed: { reason: 'marked-not-here' } }, { basedOn: { state: 0 } });
+  assert.equal(rejected(applyOp(s, stays, ctx())).code, 'invalid');
+  const notHere = op('placement.patch', 'p2', { geometry: { points: [] }, placed: { method: 'manual', confidence: null, state: 'not_found', reason: 'marked-not-here' } }, { basedOn: { geometry: 0, state: 0 } });
+  const after = applyAll(s, [notHere]);
+  const p = after.placements.p2!;
+  assert.deepEqual([p.state, p.reason, p.confidence, p.geometry.points], ['not_found', 'marked-not-here', null, []]);
+  assert.deepEqual(after.placements.p1, state.placements.p1);
 });

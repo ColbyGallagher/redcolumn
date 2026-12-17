@@ -50,6 +50,7 @@ export function reducePlacement(state: OpsState, op: PlacementOp, ctx: ApplyCont
     const bad = notGeometry(geometry);
     if (bad) return invalid(`"${bad}" is not part of a placement's shape`);
     if (!Array.isArray(geometry.points)) return invalid('A placement needs points');
+    if (rest.reason !== undefined && rest.state !== 'not_found') return invalid('Only a placement that was not found has a reason');
     const other = livePlacement(state, markupId, rest.revisionId, op.entityId);
     if (other) return reject({ code: 'conflict', conflicts: [{ kind: 'placement', id: other.id, groups: ['deleted'] }] });
     return done({ ...created(op, ctx), ...rest, geometry });
@@ -81,12 +82,22 @@ export function reducePlacement(state: OpsState, op: PlacementOp, ctx: ApplyCont
 
   const stale = staleGroups(record, groups, op.basedOn);
   if (stale.length) return reject({ code: 'conflict', conflicts: [{ kind: 'placement', id: record.id, groups: stale }] });
-  return done({
+  if (placed?.reason !== undefined && (placed.state ?? record.state) !== 'not_found') {
+    return invalid('Only a placement that was not found has a reason');
+  }
+  const next: Placement = {
     ...record,
     geometry: geometry ? patched(record.geometry, geometry) : record.geometry,
     method: placed?.method ?? record.method,
     confidence: placed?.confidence === undefined ? record.confidence : placed.confidence,
     state: placed?.state ?? record.state,
+    ...(placed?.reason ? { reason: placed.reason } : {}),
     ...bumped(record, groups, op, ctx.now),
-  });
+  };
+  if (next.state !== 'not_found') {
+    // A placement that was never found has no shape; it cannot be shown until it is given one.
+    if (record.state === 'not_found' && !next.geometry.points.length) return invalid('A placement needs points');
+    delete next.reason;
+  }
+  return done(next);
 }

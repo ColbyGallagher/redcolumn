@@ -1,5 +1,5 @@
 import type { Markup, MarkupType } from '@nb/markup';
-import type { ItemRef, PlacementMethod, PlacementState, ResponseKind } from './entities.ts';
+import type { ItemRef, PlacementMethod, PlacementState, PlacementUnfoundReason, ResponseKind } from './entities.ts';
 import type { ContentKey, GeometryKey, MarkupContent, MarkupGeometry } from './fieldGroups.ts';
 
 /**
@@ -54,11 +54,19 @@ export interface PlacementCreate {
   method: PlacementMethod;
   confidence: number | null;
   state: PlacementState;
+  /** Only with state `not_found`. */
+  reason?: PlacementUnfoundReason;
 }
 export interface PlacementPatch {
   geometry?: MarkupGeometryPatch;
   /** Group `state`. */
-  placed?: { method?: PlacementMethod; confidence?: number | null; state?: PlacementState };
+  placed?: {
+    method?: PlacementMethod;
+    confidence?: number | null;
+    state?: PlacementState;
+    /** Only when the placement is, or becomes, `not_found`. */
+    reason?: PlacementUnfoundReason;
+  };
 }
 
 export interface IssueCreate {

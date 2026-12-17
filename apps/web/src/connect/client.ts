@@ -91,6 +91,35 @@ export interface CreateProjectInviteResponse {
   inviteUrl: string;
 }
 
+/** Two-factor state of the signed-in account. `available` is false when the server has no key for it. */
+export interface TotpStatus {
+  enabled: boolean;
+  remainingRecoveryCodes: number;
+  available: boolean;
+}
+
+/** What an authenticator app needs to be set up, before the first code has been confirmed. */
+export interface TotpEnrollment {
+  /** The key as base32 text, for typing in by hand. */
+  secret: string;
+  /** The `otpauth://` link behind the QR code. */
+  otpauthUri: string;
+  issuer: string;
+  account: string;
+}
+
+/** One place the account is signed in: a browser, or a desktop app on a device. */
+export interface AccountSession {
+  id: string;
+  kind: 'web' | 'desktop';
+  createdAt: string;
+  lastSeenAt: string;
+  expiresAt: string;
+  /** The browser's user agent for the web, the device name for desktop. */
+  userAgent: string | null;
+  isCurrent: boolean;
+}
+
 export class ServerClientError extends Error {
   readonly status: number;
   readonly code: string;
@@ -103,6 +132,20 @@ export class ServerClientError extends Error {
   }
 }
 
+/**
+ * The password was right but the account has two-factor on: the sign-in is finished with
+ * `verifyMfa` and a code from the person's authenticator app (or a recovery code).
+ */
+export class MfaRequiredError extends ServerClientError {
+  readonly challengeToken: string;
+
+  constructor(challengeToken: string) {
+    super(200, 'mfa_required');
+    this.name = 'MfaRequiredError';
+    this.challengeToken = challengeToken;
+  }
+}
+
 /** Names who a request is made for; the server refuses it when the cookie is someone else's. */
 export const EXPECTED_USER_HEADER = 'x-redcolumn-user';
 
@@ -110,8 +153,20 @@ type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<
 
 export interface ServerClient {
   me(): Promise<ServerUser | null>;
+  /** Throws `MfaRequiredError` when the account needs a second step. */
   login(email: string, password: string): Promise<ServerUser>;
+  /** The second step of a sign-in: an authenticator code or a recovery code. */
+  verifyMfa(challengeToken: string, code: string): Promise<ServerUser>;
   logout(): Promise<void>;
+  totpStatus(): Promise<TotpStatus>;
+  totpSetup(password: string): Promise<TotpEnrollment>;
+  /** Turns two-factor on; returns the recovery codes, which are shown once. */
+  totpConfirm(code: string): Promise<string[]>;
+  totpDisable(password: string, code: string): Promise<void>;
+  listAccountSessions(): Promise<AccountSession[]>;
+  revokeAccountSession(sessionId: string): Promise<void>;
+  /** Signs out every browser and desktop device, this one included. */
+  revokeAllAccountSessions(): Promise<void>;
   previewInvite(token: string): Promise<InvitePreview>;
   acceptInvite(token: string, input?: { email?: string; name?: string; password?: string }): Promise<ServerUser>;
   listSessions(): Promise<ServerSessionsResponse>;
@@ -180,11 +235,71 @@ export function createServerClient(fetchImpl: FetchLike = fetch): ServerClient {
     },
 
     async login(email: string, password: string): Promise<ServerUser> {
-      const data = await requestJson<{ user: ServerUser }>('/auth/login', {
+      const data = await requestJson<{ user?: ServerUser; mfaRequired?: boolean; challengeToken?: string }>(
+        '/auth/login',
+        {
+          method: 'POST',
+          body: JSON.stringify({ email, password }),
+        },
+      );
+      if (data.mfaRequired && typeof data.challengeToken === 'string') {
+        throw new MfaRequiredError(data.challengeToken);
+      }
+      if (!data.user) throw new ServerClientError(200, 'invalid_response');
+      return data.user;
+    },
+
+    async verifyMfa(challengeToken: string, code: string): Promise<ServerUser> {
+      const data = await requestJson<{ user: ServerUser }>('/api/auth/totp/verify', {
         method: 'POST',
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ challengeToken, code }),
       });
       return data.user;
+    },
+
+    async totpStatus(): Promise<TotpStatus> {
+      return requestJson<TotpStatus>('/api/auth/totp/status', { method: 'GET', cache: 'no-store' });
+    },
+
+    async totpSetup(password: string): Promise<TotpEnrollment> {
+      return requestJson<TotpEnrollment>('/api/auth/totp/setup', {
+        method: 'POST',
+        body: JSON.stringify({ password }),
+      });
+    },
+
+    async totpConfirm(code: string): Promise<string[]> {
+      const data = await requestJson<{ recoveryCodes: string[] }>('/api/auth/totp/confirm', {
+        method: 'POST',
+        body: JSON.stringify({ code }),
+      });
+      return data.recoveryCodes;
+    },
+
+    async totpDisable(password: string, code: string): Promise<void> {
+      await requestJson<{ enabled: boolean }>('/api/auth/totp/disable', {
+        method: 'POST',
+        body: JSON.stringify({ password, code }),
+      });
+    },
+
+    async listAccountSessions(): Promise<AccountSession[]> {
+      const data = await requestJson<{ sessions: AccountSession[] }>('/api/auth/sessions', {
+        method: 'GET',
+        cache: 'no-store',
+      });
+      return data.sessions;
+    },
+
+    async revokeAccountSession(sessionId: string): Promise<void> {
+      await requestJson<{ ok: boolean }>(`/api/auth/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' });
+    },
+
+    async revokeAllAccountSessions(): Promise<void> {
+      await requestJson<{ ok: boolean }>('/api/auth/sessions/revoke-all', {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
     },
 
     async logout(): Promise<void> {

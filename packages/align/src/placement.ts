@@ -31,6 +31,10 @@ export interface PlacementOptions {
   minWindow?: number;
   /** Text matching tolerance (points) when checking nearby words. Default 4. */
   wordTolerance?: number;
+  /** Margin (points) around the comment's own bounds for the check that what it sits on survives. Default 3. */
+  tightPadding?: number;
+  /** Least share of the old ink inside those tight bounds that must still be there. Default 0.3. */
+  minTightRecall?: number;
 }
 
 export const DEFAULT_PLACEMENT_OPTIONS: Required<PlacementOptions> = {
@@ -39,7 +43,12 @@ export const DEFAULT_PLACEMENT_OPTIONS: Required<PlacementOptions> = {
   localPadding: 24,
   minWindow: 48,
   wordTolerance: 4,
+  tightPadding: 3,
+  minTightRecall: 0.3,
 };
+
+/** Fewer old ink pixels than this inside the tight bounds say too little to judge by. */
+const MIN_TIGHT_INK = 20;
 
 export type PlacementNoReason =
   | 'empty-geometry'
@@ -258,6 +267,20 @@ export function suggestPlacement(
   }
 
   const confidence = Math.max(0, Math.min(1, Math.sqrt(pageConfidence * Math.max(0, localScore))));
+
+  // The wider window above is easily filled by unchanged surroundings, so a small thing removed
+  // from inside an unchanged room would pass it. Look at the comment's own bounds as well.
+  const tightPadding = options.tightPadding ?? DEFAULT_PLACEMENT_OPTIONS.tightPadding;
+  const minTightRecall = options.minTightRecall ?? DEFAULT_PLACEMENT_OPTIONS.minTightRecall;
+  const tight = overlapMetricsFromDilated(evidence.warpedOld, evidence.newMask, evidence.dilatedOld, evidence.dilatedNew, {
+    x: (bounds.x - tightPadding) * evidence.scale,
+    y: (bounds.y - tightPadding) * evidence.scale,
+    w: (bounds.w + tightPadding * 2) * evidence.scale,
+    h: (bounds.h + tightPadding * 2) * evidence.scale,
+  });
+  if (tight.oldInk >= MIN_TIGHT_INK && tight.recall < minTightRecall) {
+    return { kind: 'none', reason: 'content-missing', confidence: Math.min(confidence, tight.recall), pageConfidence, local };
+  }
 
   if (confidence < minConfidence) {
     return {
