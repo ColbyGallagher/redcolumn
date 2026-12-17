@@ -5,11 +5,18 @@ export interface LooseReply {
   /** The name it answers: a markup's id or /NM, or another reply's id. */
   to: string;
   reply: Reply;
+  /** The page the reply is on, which is its markup's page: an /NM is only unique per page. */
+  pageIndex?: number;
 }
 
-/** Whether a markup goes by this name: its id, or the /NM of the annotation it was imported from. */
+/** Whether a markup goes by this name: its id, the /NM of the annotation it was imported from, or the id a BAX import gives it (`bax-<NM>`). */
 export function markupNamed(m: Markup, name: string): boolean {
-  return m.id === name || m.pdfAnnot?.nm === name;
+  return m.id === name || m.pdfAnnot?.nm === name || m.id === `bax-${name}`;
+}
+
+/** The markup going by this name, preferring one on `pageIndex` (names repeat across pages), else the first. */
+function markupGoingBy(all: readonly Markup[], name: string, pageIndex?: number): Markup | undefined {
+  return (pageIndex === undefined ? undefined : all.find((m) => m.pageIndex === pageIndex && markupNamed(m, name))) ?? all.find((m) => markupNamed(m, name));
 }
 
 /**
@@ -22,7 +29,7 @@ export function existingMarkupFor(all: readonly Markup[], found: { id: string; p
   return (
     (ownIndex !== undefined ? all.find((x) => x.pageIndex === pageIndex && x.pdfAnnot?.index === ownIndex && !x.pdfAnnot.space) : undefined) ??
     all.find((x) => x.id === id) ??
-    (nm ? all.find((x) => markupNamed(x, nm) || x.id === `bax-${nm}`) : undefined)
+    (nm ? markupGoingBy(all, nm, pageIndex) : undefined)
   );
 }
 
@@ -39,7 +46,7 @@ export function attachReplies(existing: readonly Markup[], loose: readonly Loose
   while (pending.length) {
     const later: LooseReply[] = [];
     for (const r of pending) {
-      const direct = existing.find((m) => markupNamed(m, r.to));
+      const direct = markupGoingBy(existing, r.to, r.pageIndex);
       const viaReply = direct ? undefined : existing.find((m) => current(m).replies?.some((x) => x.id === r.to));
       const target = direct ?? viaReply;
       if (!target) {
@@ -55,4 +62,24 @@ export function attachReplies(existing: readonly Markup[], loose: readonly Loose
     pending = later;
   }
   return { updated: [...changed.values()], unattached: pending };
+}
+
+/**
+ * Puts the markups `attachReplies` returned among those read from the same file, so each id is
+ * returned once: replies added to a markup the file also has join that entry (already there by id,
+ * they are not added again) instead of coming back as a second copy that overwrites it.
+ */
+export function mergeAttached(read: Markup[], updated: readonly Markup[]): Markup[] {
+  const out = [...read];
+  for (const u of updated) {
+    const at = out.findIndex((m) => m.id === u.id);
+    if (at < 0) {
+      out.push(u);
+      continue;
+    }
+    const have = out[at]!;
+    const fresh = (u.replies ?? []).filter((r) => !have.replies?.some((x) => x.id === r.id));
+    if (fresh.length) out[at] = { ...have, replies: [...(have.replies ?? []), ...fresh] };
+  }
+  return out;
 }

@@ -62,3 +62,36 @@ test('a reply that comes before the reply it answers still finds it', () => {
   // The document's markup itself is not changed: a copy comes back.
   assert.equal(cloud.replies, undefined);
 });
+
+test('replies that answer themselves or each other stay unattached and the search ends', () => {
+  const cloud = mk({ id: 'c1', type: 'cloud', points: [[0, 0], [10, 10]] });
+  const { updated, unattached } = attachReplies(
+    [cloud],
+    [
+      { to: 'self', reply: { id: 'self', author: 'A', text: 's', createdAt: 1 } },
+      { to: 'y', reply: { id: 'x', author: 'A', text: 'x', createdAt: 2 } },
+      { to: 'x', reply: { id: 'y', author: 'A', text: 'y', createdAt: 3 } },
+    ],
+  );
+  assert.deepEqual(updated, []);
+  assert.deepEqual(unattached.map((r) => r.reply.id).sort(), ['self', 'x', 'y']);
+});
+
+test('a reply goes to the markup on its own page when several pages share an /NM', () => {
+  const p0 = mk({ id: 'a', type: 'rect', points: [[0, 0], [10, 10]], pageIndex: 0, pdfAnnot: { index: 0, digest: '', id: 'a', nm: 'SAME' } });
+  const p1 = mk({ id: 'b', type: 'rect', points: [[0, 0], [10, 10]], pageIndex: 1, pdfAnnot: { index: 0, digest: '', id: 'b', nm: 'SAME' } });
+  const onPage1 = attachReplies([p0, p1], [{ to: 'SAME', pageIndex: 1, reply: { id: 'r1', author: 'A', text: 't', createdAt: 1 } }]);
+  assert.deepEqual(onPage1.updated.map((m) => m.id), ['b']);
+  // With no page given, or none matching there, the first match answers as before.
+  const noPage = attachReplies([p0, p1], [{ to: 'SAME', reply: { id: 'r2', author: 'A', text: 't', createdAt: 1 } }]);
+  assert.deepEqual(noPage.updated.map((m) => m.id), ['a']);
+  const elsewhere = attachReplies([p0, p1], [{ to: 'SAME', pageIndex: 5, reply: { id: 'r3', author: 'A', text: 't', createdAt: 1 } }]);
+  assert.deepEqual(elsewhere.updated.map((m) => m.id), ['a']);
+});
+
+test('a reply naming the /NM of a markup imported from a BAX file finds it by its bax- id', () => {
+  const fromBax = mk({ id: 'bax-OTHER', type: 'line', points: [[0, 0], [10, 10]] });
+  const { updated, unattached } = attachReplies([fromBax], [{ to: 'OTHER', reply: { id: 'r1', author: 'A', text: 't', createdAt: 1 } }]);
+  assert.deepEqual(updated.map((m) => m.id), ['bax-OTHER']);
+  assert.deepEqual(unattached, []);
+});

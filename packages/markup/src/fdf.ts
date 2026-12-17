@@ -24,7 +24,7 @@ import type { Matrix } from './export';
 import { importAnnotations, importableFromDict, type ImportableAnnotation } from './import';
 import type { Markup } from './model';
 import { encodePng, imageDataUrl } from './pdfExtras';
-import { attachReplies, type LooseReply } from './replyAttach';
+import { attachReplies, mergeAttached, type LooseReply } from './replyAttach';
 import { toPdfValue } from './pdfValue';
 
 /**
@@ -219,7 +219,9 @@ export async function markupsFromFdf(bytes: Uint8Array | ArrayBuffer, matrixFor:
     });
   });
   const { updated, unattached } = attachReplies(options.existing ?? [], loose);
-  markups.push(...updated);
+  const merged = mergeAttached(markups, updated);
+  markups.length = 0;
+  markups.push(...merged);
   for (const r of unattached) skipped.push(`a reply by ${r.reply.author || 'someone'} to "${r.to}", a markup neither the file nor the document has`);
   return { markups, fileName, skipped };
 }
@@ -231,9 +233,10 @@ function looseReplies(annots: readonly FdfAnnot[]): { loose: LooseReply[]; rest:
   const byRef = new Map(annots.map((a) => [a.ref, a]));
   // A reply to a loose reply is loose too; follow the chain up.
   const looseRoot = (a: FdfAnnot): boolean => {
-    for (let at: FdfAnnot | undefined = a, n = 0; at && n < 32 && isReply(at); n++) {
+    const seen = new Set<FdfAnnot>();
+    for (let at: FdfAnnot | undefined = a; at && isReply(at) && !seen.has(at); at = byRef.get(refNum(at.raw.IRT) ?? -1)) {
       if (at.irtElsewhere) return true;
-      at = byRef.get(refNum(at.raw.IRT) ?? -1);
+      seen.add(at);
     }
     return false;
   };
@@ -242,7 +245,7 @@ function looseReplies(annots: readonly FdfAnnot[]): { loose: LooseReply[]; rest:
   const loose = [...out].map((a) => {
     const parent = byRef.get(refNum(a.raw.IRT) ?? -1);
     const at = parsePdfDate(str(a.raw.CreationDate)) ?? parsePdfDate(str(a.raw.M)) ?? Date.now();
-    return { to: a.irtElsewhere ?? str(parent?.raw.NM) ?? '', reply: { id: str(a.raw.NM) || crypto.randomUUID(), author: str(a.raw.T) ?? '', text: cleanText(str(a.raw.Contents) ?? ''), createdAt: at } };
+    return { to: a.irtElsewhere ?? str(parent?.raw.NM) ?? '', pageIndex: a.page, reply: { id: str(a.raw.NM) || crypto.randomUUID(), author: str(a.raw.T) ?? '', text: cleanText(str(a.raw.Contents) ?? ''), createdAt: at } };
   });
   const rest = annots.filter((a) => !out.has(a) && !(nameOf(a.raw.Subtype) === 'Popup' && refs.has(refNum(a.raw.Parent) ?? -1)));
   return { loose, rest };

@@ -104,3 +104,15 @@ test('importing the same replies twice does not add them twice', () => {
   assert.deepEqual(once?.replies?.map((r) => r.id), ['rA']);
   assert.deepEqual(markupsFromXfdf(xml, () => invertMatrix(matrix), [once!]), []);
 });
+
+test('a markup and a reply to its local-only reply come back as one markup holding both replies', () => {
+  const xml = `<xfdf xmlns="http://ns.adobe.com/xfdf/"><annots>
+<square page="0" rect="10,200,110,280" color="#FF0000" name="c1" title="Ann"/>
+<text page="0" rect="0,0,20,20" inreplyto="c1" name="rA" title="Consultant"><contents>Moved the door</contents></text>
+<text page="0" rect="0,0,20,20" inreplyto="r0" name="rB" title="Consultant"><contents>Agreed</contents></text>
+</annots></xfdf>`;
+  const ours = mk({ id: 'c1', type: 'rect', points: [[10, 20], [110, 80]], replies: [{ id: 'r0', author: 'Ann', text: 'Please check', createdAt: 500 }] });
+  const back = markupsFromXfdf(xml, () => invertMatrix(matrix), [ours]);
+  assert.equal(back.filter((m) => m.id === 'c1').length, 1, 'each markup id is returned once');
+  assert.deepEqual(back.find((m) => m.id === 'c1')?.replies?.map((r) => [r.id, r.parentId ?? '']), [['rA', ''], ['r0', ''], ['rB', 'r0']], "the file's reply, then the document's own reply with the one that answers it");
+});
