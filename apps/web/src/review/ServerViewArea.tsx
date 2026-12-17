@@ -22,6 +22,7 @@ export interface ServerViewAreaProps {
   tabbedFileIds: readonly string[];
   openLocalDocuments?: readonly OpenLocalDocument[];
   onOpenRevision: (target: RevisionTarget) => Promise<void> | void;
+  onMakeDerivedRevision?: (target: RevisionTarget) => Promise<void>;
   registerTemplates?: readonly RegisterTemplate[];
   workspace?: ServerWorkspace;
 }
@@ -37,7 +38,7 @@ const keepPageKeys = (e: KeyboardEvent) => {
  * The overview or a project's view, where documents are otherwise shown. It takes the focus as it
  * appears, so the keyboard carries on from here.
  */
-export function ServerViewArea({ config, view, tabbedFileIds, openLocalDocuments = [], onOpenRevision, registerTemplates = [], workspace = serverWorkspace }: ServerViewAreaProps) {
+export function ServerViewArea({ config, view, tabbedFileIds, openLocalDocuments = [], onOpenRevision, onMakeDerivedRevision, registerTemplates = [], workspace = serverWorkspace }: ServerViewAreaProps) {
   const { phase, user, list } = useServerWorkspace(workspace);
   const headingId = useId();
   const area = useRef<HTMLElement>(null);
@@ -65,6 +66,7 @@ export function ServerViewArea({ config, view, tabbedFileIds, openLocalDocuments
               tabbedFileIds={tabbedFileIds}
               openLocalDocuments={openLocalDocuments}
               onOpenRevision={onOpenRevision}
+              onMakeDerivedRevision={onMakeDerivedRevision}
               registerTemplates={registerTemplates}
               headingId={headingId}
             />

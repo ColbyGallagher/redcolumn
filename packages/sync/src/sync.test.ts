@@ -722,3 +722,194 @@ test('rebase keeps an operation already sent when it no longer applies locally; 
   assert.equal(sent.rejected.length, 0);
   assert.equal(sent.viewState.markups.m1!.deleted, true, 'but left out of the view');
 });
+
+test('moving a suggested position on a newer revision confirms it by hand, and undo makes it a suggestion again', async () => {
+  const server = new FakeSyncServer();
+  const { doc: first, transport } = await openClient(server, ANN);
+  first.add(makeMarkup('m1', { text: 'Check the lintel' }));
+  const original = Object.values(server.state.placements)[0]!;
+  // What carrying the comment to the next revision writes.
+  transport.send([
+    {
+      opId: 'carry-1',
+      schemaVersion: PROTOCOL_VERSION,
+      streamId: 'doc-1',
+      type: 'placement.create',
+      entityId: 'carried',
+      payload: { markupId: 'm1', revisionId: 'rev-2', pageId: 'page-b101', geometry: { points: [[14, 11], [114, 71]] }, method: 'aligned', confidence: 0.9, state: 'suggested' },
+    },
+  ]);
+  const { doc: second } = await openClient(server, BEN, { revisionId: 'rev-2', pages: ['page-b101'] });
+  assert.deepEqual(second.get('m1')?.points, [[14, 11], [114, 71]]);
+  assert.deepEqual([...second.suggestedPlacements()], ['m1']);
+  // The revision it was raised on has nothing to confirm.
+  assert.deepEqual([...first.suggestedPlacements()], []);
+
+  second.update('m1', { points: [[20, 30], [120, 90]] });
+  const moved = server.state.placements.carried!;
+  assert.deepEqual([moved.method, moved.state, moved.confidence], ['manual', 'confirmed', null]);
+  assert.deepEqual(moved.geometry.points, [[20, 30], [120, 90]]);
+  assert.deepEqual([...second.suggestedPlacements()], []);
+  assert.deepEqual(server.state.placements[original.id], original);
+
+  assert.equal((await second.undo()).ok, true);
+  const back = server.state.placements.carried!;
+  assert.deepEqual([back.method, back.state, back.confidence], ['aligned', 'suggested', 0.9]);
+  assert.deepEqual(back.geometry.points, [[14, 11], [114, 71]]);
+
+  // Moving the original keeps it the original, and leaves the carried one where it is.
+  first.update('m1', { points: [[0, 0], [100, 60]] });
+  assert.equal(server.state.placements[original.id]!.method, 'original');
+  assert.deepEqual(server.state.placements.carried!.geometry.points, [[14, 11], [114, 71]]);
+
+  await Promise.all([first.destroy(), second.destroy()]);
+});
+
+test('unconfirmed placements are those suggested or not found on the revision in front', async () => {
+  const server = new FakeSyncServer();
+  const { doc: first, transport } = await openClient(server, ANN);
+  for (const id of ['m1', 'm2', 'm3']) first.add(makeMarkup(id));
+  const carry = (markupId: string, state: 'suggested' | 'not_found' | 'confirmed'): Operation => ({
+    opId: `carry-${markupId}`,
+    schemaVersion: PROTOCOL_VERSION,
+    streamId: 'doc-1',
+    type: 'placement.create',
+    entityId: `carried-${markupId}`,
+    payload: {
+      markupId,
+      revisionId: 'rev-2',
+      pageId: 'page-b101',
+      geometry: { points: state === 'not_found' ? [] : [[14, 11], [114, 71]] },
+      method: 'aligned',
+      confidence: 0.9,
+      state,
+    },
+  });
+  // One send is one batch, so each comment is carried in its own.
+  for (const op of [carry('m1', 'suggested'), carry('m2', 'not_found'), carry('m3', 'confirmed')]) transport.send([op]);
+  const { doc: second } = await openClient(server, BEN, { revisionId: 'rev-2', pages: ['page-b101'] });
+  assert.deepEqual([...second.unconfirmedPlacements()].sort(), ['m1', 'm2']);
+  assert.deepEqual([...first.unconfirmedPlacements()], []);
+  await Promise.all([first.destroy(), second.destroy()]);
+});
+
+test('deleting a carried position removes it from that revision only, and never the comment', async () => {
+  const server = new FakeSyncServer();
+  const { doc: first, transport } = await openClient(server, ANN);
+  for (const id of ['m1', 'm2']) first.add(makeMarkup(id, { text: 'Check the lintel' }));
+  const originals = structuredClone(server.state.placements);
+  for (const [markupId, state] of [['m1', 'suggested'], ['m2', 'confirmed']] as const) {
+    transport.send([
+      {
+        opId: `carry-${markupId}`,
+        schemaVersion: PROTOCOL_VERSION,
+        streamId: 'doc-1',
+        type: 'placement.create',
+        entityId: `carried-${markupId}`,
+        payload: { markupId, revisionId: 'rev-2', pageId: 'page-b101', geometry: { points: [[14, 11], [114, 71]] }, method: 'aligned', confidence: 0.9, state },
+      },
+    ]);
+  }
+  // A second person, so the two clients make different ids.
+  const { doc: second } = await openClient(server, BEN, { revisionId: 'rev-2', pages: ['page-b101'] });
+
+  second.remove(['m1', 'm2']);
+  assert.deepEqual(second.all(), []);
+  assert.equal(second.sync.inbox.length, 0);
+  assert.deepEqual([server.state.markups.m1!.deleted, server.state.markups.m2!.deleted], [false, false]);
+  assert.deepEqual([server.state.placements['carried-m1']!.deleted, server.state.placements['carried-m2']!.deleted], [true, true]);
+  for (const [id, original] of Object.entries(originals)) assert.deepEqual(server.state.placements[id], original);
+  assert.deepEqual(first.all().map((m) => m.id).sort(), ['m1', 'm2']);
+
+  assert.equal((await second.undo()).ok, true);
+  assert.deepEqual(second.all().map((m) => m.id).sort(), ['m1', 'm2']);
+  assert.equal((await second.redo()).ok, true);
+  assert.deepEqual(second.all(), []);
+  assert.deepEqual([server.state.markups.m1!.deleted, server.state.markups.m2!.deleted], [false, false]);
+
+  // Where it was raised, deleting it still deletes the comment.
+  first.remove(['m1']);
+  assert.equal(server.state.markups.m1!.deleted, true);
+
+  await Promise.all([first.destroy(), second.destroy()]);
+});
+
+test('changing only the arcs of a carried shape confirms it', async () => {
+  const server = new FakeSyncServer();
+  const { doc: first, transport } = await openClient(server, ANN);
+  first.add(makeShape('wall', 'polylength', [[0, 0], [100, 0]], { bulges: [0] }));
+  first.add(makeShape('slab', 'area', [[0, 0], [100, 0], [100, 100]], { holes: [[[60, 20], [80, 20], [80, 40]]] }));
+  first.add(makeShape('swing', 'ellipticalArc', [[200, 200], [260, 240]], { arcAngles: [0, 180] }));
+  const ids = ['wall', 'slab', 'swing'];
+  for (const id of ids) {
+    const { geometry } = Object.values(server.state.placements).find((p) => p.markupId === id)!;
+    transport.send([
+      {
+        opId: `carry-${id}`,
+        schemaVersion: PROTOCOL_VERSION,
+        streamId: 'doc-1',
+        type: 'placement.create',
+        entityId: `carried-${id}`,
+        payload: { markupId: id, revisionId: 'rev-2', pageId: 'page-b101', geometry: structuredClone(geometry), method: 'aligned', confidence: 0.9, state: 'suggested' },
+      },
+    ]);
+  }
+  const { doc: second } = await openClient(server, BEN, { revisionId: 'rev-2', pages: ['page-b101'] });
+  const unconfirmed = () => [...second.unconfirmedPlacements()].sort();
+  assert.deepEqual(unconfirmed(), ['slab', 'swing', 'wall']);
+
+  second.update('wall', { bulges: [0.25] });
+  assert.deepEqual(unconfirmed(), ['slab', 'swing']);
+  second.update('slab', { holeBulges: [[0.25, 0, 0]] });
+  assert.deepEqual(unconfirmed(), ['swing']);
+  second.update('swing', { arcAngles: [0, 90] });
+  assert.deepEqual(unconfirmed(), []);
+  assert.equal(second.sync.inbox.length, 0);
+
+  await Promise.all([first.destroy(), second.destroy()]);
+});
+
+test('only a person moving or reshaping a carried position confirms it', async () => {
+  const server = new FakeSyncServer();
+  const { doc: first, transport } = await openClient(server, ANN);
+  first.add(makeShape('slab', 'volume', [[0, 0], [100, 0], [100, 100]], { depth: 1 }));
+  first.add(makeMarkup('note', { type: 'text', text: 'Short' }));
+  first.add(makeMarkup('box', { points: [[200, 200], [260, 240]] }));
+  first.add(makeShape('link', 'connector', [[260, 220], [400, 220]], { connect: { from: { id: 'box', side: 'right' } } }));
+  for (const id of ['slab', 'note', 'box', 'link']) {
+    const { geometry } = Object.values(server.state.placements).find((p) => p.markupId === id)!;
+    transport.send([
+      {
+        opId: `carry-${id}`,
+        schemaVersion: PROTOCOL_VERSION,
+        streamId: 'doc-1',
+        type: 'placement.create',
+        entityId: `carried-${id}`,
+        payload: { markupId: id, revisionId: 'rev-2', pageId: 'page-b101', geometry: structuredClone(geometry), method: 'aligned', confidence: 0.9, state: 'suggested' },
+      },
+    ]);
+  }
+  const { doc: second } = await openClient(server, BEN, { revisionId: 'rev-2', pages: ['page-b101'] });
+  const unconfirmed = () => [...second.unconfirmedPlacements()].sort();
+
+  // A new depth is not a new position.
+  second.update('slab', { depth: 2 });
+  assert.equal(server.state.placements['carried-slab']!.geometry.depth, 2);
+  // Nor is a text box growing to fit what was typed into it.
+  second.update('note', { text: 'A much longer note', points: [[10, 20], [210, 80]] });
+  assert.deepEqual(server.state.placements['carried-note']!.geometry.points, [[10, 20], [210, 80]]);
+  assert.deepEqual(unconfirmed(), ['box', 'link', 'note', 'slab']);
+
+  // Moving the box confirms it. The connector that follows it was moved by nobody.
+  const linkBefore = server.state.placements['carried-link']!.geometry.points;
+  second.update('box', { points: [[200, 300], [260, 340]] });
+  assert.notDeepEqual(server.state.placements['carried-link']!.geometry.points, linkBefore);
+  assert.deepEqual(unconfirmed(), ['link', 'note', 'slab']);
+
+  second.update('note', { rotation: 15 });
+  second.update('slab', { holes: [[[60, 20], [80, 20], [80, 40]]] });
+  assert.deepEqual(unconfirmed(), ['link']);
+  assert.equal(second.sync.inbox.length, 0);
+
+  await Promise.all([first.destroy(), second.destroy()]);
+});

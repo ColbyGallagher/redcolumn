@@ -1,0 +1,145 @@
+import { msg } from '@nb/i18n';
+import { defaultFetch, getJson, responseError, type FetchLike } from './documentsApi.ts';
+import type { ProcessPresetId, ProcessSettings, ProjectRole } from './processApi.ts';
+
+export type AccessGainReason = 'added_to_lane' | 'party_visibility_widened' | 'role_upgraded';
+export type AccessLossReason = 'removed_from_lane' | 'party_visibility_narrowed' | 'role_downgraded';
+
+export interface AccessGain {
+  userId?: string;
+  partyId?: string;
+  groupId?: string;
+  displayName: string;
+  laneId: string;
+  laneName: string;
+  reason: AccessGainReason;
+  existingSharedItemCount: number;
+}
+
+export interface AccessLoss {
+  userId?: string;
+  partyId?: string;
+  groupId?: string;
+  displayName: string;
+  laneId: string;
+  laneName: string;
+  reason: AccessLossReason;
+}
+
+export interface AccessChangePreview {
+  hasAccessChanges: boolean;
+  gains: AccessGain[];
+  losses: AccessLoss[];
+  draftVisibilityWidenedLanes?: { laneId: string; laneName: string }[];
+  confirmationToken: string;
+}
+
+export interface LaneJoinNotice {
+  id: string;
+  scopeId: string;
+  laneId: string;
+  laneName: string;
+  userId: string;
+  displayName: string;
+  createdAt: string;
+}
+
+export type MemberChangeAction =
+  | { action: 'update_role'; role: ProjectRole }
+  | { action: 'remove' };
+
+async function postJson<T>(path: string, body: unknown, fetchImpl: FetchLike): Promise<T> {
+  const res = await fetchImpl(path, {
+    method: 'POST',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    headers: { accept: 'application/json', 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (res.ok) return (await res.json()) as T;
+  throw await responseError(res);
+}
+
+export function previewProcessAccess(
+  projectId: string,
+  input: { settings: ProcessSettings } | { preset: ProcessPresetId },
+  scopeId?: string,
+  fetchImpl: FetchLike = defaultFetch,
+): Promise<AccessChangePreview> {
+  return postJson<AccessChangePreview>(
+    `/api/projects/${encodeURIComponent(projectId)}/process/access-preview`,
+    { ...input, ...(scopeId ? { scopeId } : {}) },
+    fetchImpl,
+  );
+}
+
+export function previewMemberAccess(
+  projectId: string,
+  userId: string,
+  action: MemberChangeAction,
+  fetchImpl: FetchLike = defaultFetch,
+): Promise<AccessChangePreview> {
+  return postJson<AccessChangePreview>(
+    `/api/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(userId)}/access-preview`,
+    action,
+    fetchImpl,
+  );
+}
+
+export async function listLaneNotices(
+  projectId: string,
+  fetchImpl: FetchLike = defaultFetch,
+): Promise<LaneJoinNotice[]> {
+  const data = await getJson<{ notices: LaneJoinNotice[] }>(
+    `/api/projects/${encodeURIComponent(projectId)}/lane-notices`,
+    fetchImpl,
+  );
+  return Array.isArray(data.notices) ? data.notices : [];
+}
+
+/** Whether a preview requires explicit user confirmation before applying the change. */
+export function needsAccessConfirmation(preview: AccessChangePreview): boolean {
+  return preview.hasAccessChanges;
+}
+
+export function formatGainSummary(gain: AccessGain): string {
+  switch (gain.reason) {
+    case 'added_to_lane':
+      if (gain.existingSharedItemCount > 0) {
+        return msg(
+          '{name} joins {side} ({count, plural, one {# existing shared item becomes visible} other {# existing shared items become visible}})',
+          { name: gain.displayName, side: gain.laneName, count: gain.existingSharedItemCount },
+        );
+      }
+      return msg('{name} joins {side}', { name: gain.displayName, side: gain.laneName });
+    case 'party_visibility_widened':
+      if (gain.existingSharedItemCount > 0) {
+        return msg(
+          '{name} sees more firms on {side} ({count, plural, one {# existing shared item becomes visible} other {# existing shared items become visible}})',
+          { name: gain.displayName, side: gain.laneName, count: gain.existingSharedItemCount },
+        );
+      }
+      return msg('{name} sees more firms on {side}', { name: gain.displayName, side: gain.laneName });
+    case 'role_upgraded':
+      return msg('{name} gains {capability}', { name: gain.displayName, capability: gain.laneName });
+  }
+}
+
+export function formatLossSummary(loss: AccessLoss): string {
+  switch (loss.reason) {
+    case 'removed_from_lane':
+      return msg('{name} loses access to {side}', { name: loss.displayName, side: loss.laneName });
+    case 'party_visibility_narrowed':
+      return msg('{name} sees fewer firms on {side}', { name: loss.displayName, side: loss.laneName });
+    case 'role_downgraded':
+      return msg('{name} loses {capability}', { name: loss.displayName, capability: loss.laneName });
+  }
+}
+
+export function formatDraftVisibilityWidened(laneName: string): string {
+  return msg('New drafts on {side} will be shared with the whole side by default', { side: laneName });
+}
+
+export function formatLaneJoinNotice(notice: Pick<LaneJoinNotice, 'displayName' | 'laneName'>): string {
+  return msg('{name} joined your side ({side})', { name: notice.displayName, side: notice.laneName });
+}
