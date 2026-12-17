@@ -76,3 +76,12 @@ test('a caller whose signal is already aborted gets its reason without starting 
   await assert.rejects(reads.run('doc', 0, r.start, () => {}, stop.signal), /gone/);
   assert.equal(r.starts(), 0);
 });
+
+test("a read that finishes normally is not sent a stop signal afterwards", async () => {
+  const reads = new SharedReads<string, number>();
+  const r = slowRead();
+  const a = reads.run("doc", 0, r.start, () => {});
+  r.finish("text");
+  assert.equal(await a, "text");
+  assert.equal(r.signal().aborted, false);
+});

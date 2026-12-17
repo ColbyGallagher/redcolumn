@@ -6,7 +6,7 @@
  * alone.
  */
 export class SharedReads<T, P> {
-  private reads = new Map<string, { version: number; result: Promise<T>; listeners: Set<(p: P) => void>; users: number; stop: AbortController }>();
+  private reads = new Map<string, { version: number; result: Promise<T>; listeners: Set<(p: P) => void>; users: number; stop: AbortController; settled: boolean }>();
 
   /**
    * The result of `start` for `key`, shared with any read of the same key and `version` already
@@ -22,9 +22,10 @@ export class SharedReads<T, P> {
       const result = start(stop.signal, (p) => {
         for (const l of listeners) l(p);
       });
-      const started = { version, result, listeners, users: 0, stop };
+      const started = { version, result, listeners, users: 0, stop, settled: false };
       this.reads.set(key, started);
       const done = () => {
+        started.settled = true;
         if (this.reads.get(key) === started) this.reads.delete(key);
       };
       result.then(done, done);
@@ -41,7 +42,8 @@ export class SharedReads<T, P> {
       if (--shared.users > 0) return;
       // Nobody waits for it any more: a later caller starts afresh rather than join a stopped read.
       if (this.reads.get(key) === shared) this.reads.delete(key);
-      shared.stop.abort(signal?.reason);
+      // A read that has already finished needs no stop signal: only stop one still under way.
+      if (!shared.settled) shared.stop.abort(signal?.reason);
     };
     try {
       if (!signal) return await shared.result;
