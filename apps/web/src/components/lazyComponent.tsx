@@ -12,11 +12,12 @@ export function lazyComponent<P extends object>(load: () => Promise<ComponentTyp
   const { preload, attempt, loaded } = createLoader(load);
   function Loaded(props: P) {
     const [Component, setComponent] = useState<ComponentType<P> | null>(() => loaded());
-    // No dependency list: if the fetch failed (offline, a new version deployed), the next render
-    // tries again, and meanwhile the dialog shows nothing instead of taking the whole app down.
+    // One attempt each time the dialog mounts: if the fetch failed (offline, a new version
+    // deployed), it shows nothing instead of taking the whole app down, and opening it again
+    // (a new mount) tries again. Not on every render, which would retry on each unrelated update.
     useEffect(() => {
       if (!Component) void attempt().then((c) => c && setComponent(() => c));
-    });
+    }, [Component]);
     return Component ? <Component {...props} /> : <>{fallback()}</>;
   }
   return Object.assign(Loaded, { preload });

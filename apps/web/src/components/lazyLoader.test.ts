@@ -48,19 +48,3 @@ test('attempt resolves null on failure instead of rejecting, and a later attempt
   }
   assert.equal(await loader.attempt(), 'mod');
 });
-
-test('attempt resolves null on failure instead of rejecting, and a later attempt retries', async () => {
-  let calls = 0;
-  const loader = createLoader(async () => {
-    if (++calls === 1) throw new Error('offline');
-    return 'mod';
-  });
-  const log = console.error;
-  console.error = () => {};
-  try {
-    assert.equal(await loader.attempt(), null);
-  } finally {
-    console.error = log;
-  }
-  assert.equal(await loader.attempt(), 'mod');
-});
