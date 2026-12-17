@@ -20,7 +20,7 @@ async function selectedTextBox(app: App) {
   await app.drag([300, 450], [600, 600]);
   await expect(editor(app)).toBeVisible();
   await app.page.keyboard.type('Fonts');
-  await app.page.keyboard.press('Control+Enter');
+  await app.page.keyboard.press('ControlOrMeta+Enter');
   await expect(editor(app)).toHaveCount(0);
   await app.page.evaluate(() => window.__nb.tools.select((window.__nb.tools.store as unknown as Store).all().filter((m) => m.type === 'text').map((m) => m.id)));
   await expect(picker(app)).toBeVisible();
