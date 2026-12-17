@@ -9671,7 +9671,7 @@ export function App() {
         onLayout={(columns, cover, continuous) => {
           setSpread({ columns, cover });
           viewer?.setSpread(columns, cover);
-          viewer?.setPageMode(continuous ? 'continuous' : 'single');
+          if (continuous !== undefined) viewer?.setPageMode(continuous ? 'continuous' : 'single');
         }}
         tool={toolsState.tool}
         onTool={(t) => (which === 'b' ? ctlB : ctl)?.tools.setTool(t)}
@@ -10023,7 +10023,7 @@ export function App() {
     spread: (columns, cover, continuous) => {
       setSpread({ columns, cover });
       v?.setSpread(columns, cover);
-      v?.setPageMode(continuous ? 'continuous' : 'single');
+      if (continuous !== undefined) v?.setPageMode(continuous ? 'continuous' : 'single');
     },
     splitHorizontal: () => {
       setSplitHorizontal(true);
