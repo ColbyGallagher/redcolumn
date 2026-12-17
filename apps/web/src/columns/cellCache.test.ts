@@ -163,7 +163,6 @@ test('an unchanged context costs nothing: cells are worked out once per markup, 
   worked = 0;
   buildRows(edited, { ...ctx }, {}, null, null, cache);
   assert.equal(worked, 2000);
-  console.log(`cell cache: 5 rebuilds of 2000 rows = ${uncached} cell computations uncached, 2000 cached; one edit = 1`);
 });
 
 test('a temporary ID that changes also updates formula cells that read [ID]', () => {
