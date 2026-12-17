@@ -2,7 +2,8 @@ import type { Issue, LaneStatus, MarkupRecord, Placement, Response as OpsRespons
 import { sql, type Kysely } from 'kysely';
 import type { Database } from './db.ts';
 import { loadProjectStatuses, resolveProjectAccess } from './documentAccess.ts';
-import { statusEventFromRow } from './issueRows.ts';
+import { issueTempLabel, statusEventFromRow } from './issueRows.ts';
+import { computeIssueSharedState, type IssueStatusReleaseRow } from './laneStatus.ts';
 import { readAsUser } from './syncFeed.ts';
 
 /*
@@ -21,18 +22,37 @@ export interface ProjectRegisterReply {
   kind: 'reply' | 'formal' | 'note';
 }
 
+export interface ProjectRegisterStatusEvent {
+  id: string;
+  from: string | null;
+  to: string;
+  actorId: string;
+  actorName: string;
+  at: number;
+  note: string | null;
+}
+
 export interface ProjectRegisterEntry {
   markupId: string;
   issueId: string | null;
   issueNumber: number | null;
+  /** `Draft-XXXX` for an issue that has no number yet; `null` for a numbered issue or a markup without one. */
+  issueTempLabel: string | null;
   statusId: string;
+  sharedStatus: string | null;
+  statusDivergesFromShared: boolean;
+  pendingStatusEventId: string | null;
   checked: boolean;
   documentId: string;
   documentNumber: string;
   documentTitle: string;
   discipline: string | null;
+  /** The newest revision the markup is placed on, where the page and sheet below are. */
   revisionId: string;
   revisionLabel: string;
+  /** The revision of the markup's original placement: where the comment was raised. */
+  revisionRaisedOnId: string;
+  revisionRaisedOnLabel: string;
   pageIndex: number;
   sheetNumber: string;
   markupType: string;
@@ -46,9 +66,17 @@ export interface ProjectRegisterEntry {
   createdAt: number;
   modifiedAt: number;
   replies: ProjectRegisterReply[];
+  statusHistory: ProjectRegisterStatusEvent[];
   closedById: string | null;
   closedByName: string | null;
   closedAt: number | null;
+  /**
+   * The revision named by the closing status event shown in `closedBy`/`closedAt`: the one the
+   * person closing it was checking. Null while open, or when that event records no revision (data
+   * imported or written before revisions were recorded) or names a revision the reader cannot see.
+   */
+  revisionCheckedId: string | null;
+  revisionCheckedLabel: string | null;
 }
 
 export interface ProjectRegisterDocument {
@@ -107,10 +135,18 @@ export interface RegisterBuildInput {
   names: ReadonlyMap<string, string>;
   markups: readonly { documentId: string; record: MarkupRecord }[];
   placements: readonly Placement[];
+  /**
+   * More placements, earlier versions and soft-deleted ones included, used only to find the revision
+   * each markup was raised on, so deleting its original placement does not move it. Never listed or
+   * shown. Every one must be a version the register's reader may see.
+   */
+  raisedOnPlacements?: readonly Placement[];
   issues: readonly Issue[];
   issueLinks: readonly { issueId: string; markupId: string }[];
   laneStatuses: ReadonlyMap<string, LaneStatus>;
   statusEvents: readonly StatusEvent[];
+  releases?: readonly IssueStatusReleaseRow[];
+  isSingleLaneScope?: boolean;
   responses: readonly OpsResponse[];
   generatedAt: string;
 }
@@ -165,7 +201,8 @@ export function buildProjectRegister(input: RegisterBuildInput): ProjectRegister
     });
   }
 
-  // Pick the newest revision's live placement per markup.
+  // Pick the newest revision's live placement per markup. A position only suggested on a newer
+  // revision does not count until someone confirms it, so carrying comments changes no register.
   const bestPlacementByMarkup = new Map<string, { placement: Placement; revision: RegisterBuildRevision; pageIndex: number; sheetNumber: string }>();
   for (const placement of input.placements) {
     if (placement.deleted || placement.state === 'not_found') continue;
@@ -173,13 +210,29 @@ export function buildProjectRegister(input: RegisterBuildInput): ProjectRegister
     const pageInfo = pageInfoById.get(placement.pageId);
     if (!rev || !pageInfo || pageInfo.revisionId !== rev.id) continue;
     const prev = bestPlacementByMarkup.get(placement.markupId);
-    if (!prev || rev.order > prev.revision.order) {
+    const confirmed = placement.state === 'confirmed';
+    const prevConfirmed = prev?.placement.state === 'confirmed';
+    if (!prev || (confirmed && !prevConfirmed) || (confirmed === prevConfirmed && rev.order > prev.revision.order)) {
       bestPlacementByMarkup.set(placement.markupId, {
         placement,
         revision: rev,
         pageIndex: pageInfo.pageIndex,
         sheetNumber: pageInfo.sheetNumber,
       });
+    }
+  }
+
+  // Where each markup was raised: its original placement, else its placement on the oldest revision.
+  // Placing a comment on a newer revision, or deleting a placement, never changes this, so issued
+  // registers stay accurate.
+  const raisedOnByMarkup = new Map<string, { revision: RegisterBuildRevision; original: boolean }>();
+  for (const placement of [...input.placements, ...(input.raisedOnPlacements ?? [])]) {
+    const rev = revById.get(placement.revisionId);
+    if (!rev) continue;
+    const original = placement.method === 'original';
+    const prev = raisedOnByMarkup.get(placement.markupId);
+    if (!prev || (original && !prev.original) || (original === prev.original && rev.order < prev.revision.order)) {
+      raisedOnByMarkup.set(placement.markupId, { revision: rev, original });
     }
   }
 
@@ -217,14 +270,17 @@ export function buildProjectRegister(input: RegisterBuildInput): ProjectRegister
     bucket.set(resp.parent.id, list);
   }
 
-  // Status events in the active lane, indexed by issueId.
+  // Status events visible to the caller, indexed by issueId.
   const eventsByIssue = new Map<string, StatusEvent[]>();
   for (const ev of input.statusEvents) {
-    if (ev.laneId !== input.laneId) continue;
     const list = eventsByIssue.get(ev.issueId) ?? [];
     list.push(ev);
     eventsByIssue.set(ev.issueId, list);
   }
+
+  const releases = input.releases ?? [];
+  const isSingleLaneScope = input.isSingleLaneScope ?? false;
+  const defaultOpenStatus = input.statuses.find((s) => s.category === 'open')?.id ?? null;
 
   const entries: ProjectRegisterEntry[] = [];
   for (const { documentId, record } of input.markups) {
@@ -237,6 +293,17 @@ export function buildProjectRegister(input: RegisterBuildInput): ProjectRegister
     const laneStatus = issue ? input.laneStatuses.get(issue.id) : undefined;
     const statusId = laneStatus?.status ?? 'none';
     const statusDef = statusById.get(statusId);
+    const shared = issue
+      ? computeIssueSharedState({
+          issueId: issue.id,
+          callerLaneIds: [input.laneId],
+          isSingleLaneScope,
+          localStatus: laneStatus?.status ?? null,
+          statusEvents: eventsByIssue.get(issue.id) ?? [],
+          releases,
+          defaultOpenStatus,
+        })
+      : { sharedStatus: null, statusDivergesFromShared: false, pendingStatusEventId: null };
 
     const rawReplies = [
       ...(responsesByMarkup.get(record.id) ?? []),
@@ -253,11 +320,25 @@ export function buildProjectRegister(input: RegisterBuildInput): ProjectRegister
       kind: r.kind,
     }));
 
+    const issueEvents = issue
+      ? [...(eventsByIssue.get(issue.id) ?? [])].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id))
+      : [];
+    const statusHistory: ProjectRegisterStatusEvent[] = issueEvents.map((ev) => ({
+      id: ev.id,
+      from: ev.from,
+      to: ev.to,
+      actorId: ev.actor.userId,
+      actorName: resolveName(input.names, ev.actor.userId),
+      at: ev.at,
+      note: ev.note,
+    }));
+
     let closedById: string | null = null;
     let closedByName: string | null = null;
     let closedAt: number | null = null;
+    let revisionChecked: RegisterBuildRevision | null = null;
     if (issue && statusDef?.category === 'closed') {
-      const evs = [...(eventsByIssue.get(issue.id) ?? [])].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+      const evs = issueEvents;
       let closeEvent: StatusEvent | undefined = laneStatus?.eventId
         ? evs.find((e) => e.id === laneStatus.eventId)
         : undefined;
@@ -273,6 +354,8 @@ export function buildProjectRegister(input: RegisterBuildInput): ProjectRegister
         closedById = closeEvent.actor.userId;
         closedByName = resolveName(input.names, closeEvent.actor.userId);
         closedAt = closeEvent.at;
+        // Only from the event shown, which the reader may see; never from one they may not.
+        revisionChecked = (closeEvent.revisionSeenId && revById.get(closeEvent.revisionSeenId)) || null;
       }
     }
 
@@ -281,7 +364,11 @@ export function buildProjectRegister(input: RegisterBuildInput): ProjectRegister
       markupId: record.id,
       issueId: issue?.id ?? null,
       issueNumber: issue?.number ?? null,
+      issueTempLabel: issue && issue.number === null ? issueTempLabel(issue.id) : null,
       statusId,
+      sharedStatus: shared.sharedStatus,
+      statusDivergesFromShared: shared.statusDivergesFromShared,
+      pendingStatusEventId: shared.pendingStatusEventId,
       checked: !!issue?.checked,
       documentId: doc.id,
       documentNumber: doc.number,
@@ -289,6 +376,8 @@ export function buildProjectRegister(input: RegisterBuildInput): ProjectRegister
       discipline: doc.discipline,
       revisionId: placed.revision.id,
       revisionLabel: placed.revision.label,
+      revisionRaisedOnId: (raisedOnByMarkup.get(record.id)?.revision ?? placed.revision).id,
+      revisionRaisedOnLabel: (raisedOnByMarkup.get(record.id)?.revision ?? placed.revision).label,
       pageIndex: placed.pageIndex,
       sheetNumber: placed.sheetNumber,
       markupType: record.type,
@@ -302,9 +391,12 @@ export function buildProjectRegister(input: RegisterBuildInput): ProjectRegister
       createdAt: record.createdAt,
       modifiedAt: Math.max(record.modifiedAt, placed.placement.modifiedAt),
       replies,
+      statusHistory,
       closedById,
       closedByName,
       closedAt,
+      revisionCheckedId: revisionChecked?.id ?? null,
+      revisionCheckedLabel: revisionChecked?.label ?? null,
     });
   }
 
@@ -363,6 +455,12 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
       if (!project) return null;
 
       const statuses = await loadProjectStatuses(trx, projectId);
+      const scopeLaneCountRow = await trx
+        .selectFrom('lanes')
+        .select(sql<string>`count(*)`.as('count'))
+        .where('scope_id', '=', access.scopeId)
+        .executeTakeFirst();
+      const isSingleLaneScope = Number(scopeLaneCountRow?.count ?? 1) <= 1;
 
       const docRows = await trx
         .selectFrom('documents')
@@ -415,6 +513,18 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
             .where('deleted', '=', false)
             .execute()
         : [];
+      // Every placement version the reader may see, only for where each markup was raised: that must
+      // not move when the original placement is deleted. `placements` cannot say, since its rows are
+      // readable only at their current rev, and a deletion is a rev no other lane is ever sent.
+      const placementVersionRows = visibleMarkupIds.length
+        ? await trx
+            .selectFrom('item_versions')
+            .select('record_json')
+            .where('project_id', '=', projectId)
+            .where('item_kind', '=', 'placement')
+            .where(sql<boolean>`record_json->>'markupId' = ANY(${visibleMarkupIds}::text[])`)
+            .execute()
+        : [];
 
       const linkRows = visibleMarkupIds.length
         ? await trx
@@ -446,12 +556,28 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
             .execute()
         : [];
 
+      // Under RLS (`status_events_read`), this returns only the caller's visible own-lane events
+      // and status events released to the caller's lane.
       const statusEventRows = visibleIssueIds.length
         ? await trx
             .selectFrom('status_events')
             .selectAll()
             .where(sql<boolean>`issue_id = ANY(${visibleIssueIds}::text[])`)
-            .where('origin_lane_id', '=', access.laneId)
+            .execute()
+        : [];
+
+      const visibleStatusEventIds = statusEventRows.map((e) => e.id);
+      const releaseItemIds = [...visibleIssueIds, ...visibleStatusEventIds];
+      const releaseRows = releaseItemIds.length
+        ? await trx
+            .selectFrom('releases')
+            .select(['id', 'item_kind', 'item_id', 'from_lane_id', 'to_lane_id', 'released_at'])
+            .where('project_id', '=', projectId)
+            .where('withdrawn_at', 'is', null)
+            .where('item_kind', 'in', ['issue', 'statusEvent'])
+            .where(sql<boolean>`item_id = ANY(${releaseItemIds}::text[])`)
+            .orderBy('released_at', 'asc')
+            .orderBy('id', 'asc')
             .execute()
         : [];
 
@@ -479,10 +605,13 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
         pageRows,
         markupRows,
         placementRows,
+        placementVersionRows,
         linkRows,
         issueRows,
         laneRows,
         statusEventRows,
+        releaseRows,
+        isSingleLaneScope,
         responseRows,
       };
     });
@@ -541,6 +670,17 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
     sheetNumber: p.sheet_number,
   }));
 
+  const releases: IssueStatusReleaseRow[] = raw.releaseRows
+    .filter((r): r is typeof r & { item_kind: 'issue' | 'statusEvent' } => r.item_kind === 'issue' || r.item_kind === 'statusEvent')
+    .map((r) => ({
+      id: r.id,
+      itemKind: r.item_kind,
+      itemId: r.item_id,
+      fromLaneId: r.from_lane_id,
+      toLaneId: r.to_lane_id,
+      releasedAt: r.released_at.getTime(),
+    }));
+
   const register = buildProjectRegister({
     project: raw.project,
     laneId: raw.access.laneId,
@@ -551,10 +691,13 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
     names,
     markups,
     placements: raw.placementRows.map((r) => r.record_json as Placement),
+    raisedOnPlacements: raw.placementVersionRows.map((r) => r.record_json as Placement),
     issues,
     issueLinks: raw.linkRows.map((l) => ({ issueId: l.issue_id, markupId: l.markup_id })),
     laneStatuses,
     statusEvents,
+    releases,
+    isSingleLaneScope: raw.isSingleLaneScope,
     responses,
     generatedAt: new Date().toISOString(),
   });

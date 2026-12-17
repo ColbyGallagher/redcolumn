@@ -2,6 +2,7 @@
 import { pathToFileURL } from 'node:url';
 import { runBackup, runRestore, runVerify } from './admin.ts';
 import { createLocalUser, resetLocalUserPassword } from './auth.ts';
+import { resetUserMfa } from './totpStore.ts';
 import { createDb } from './db.ts';
 import { checkMigrations, runMigrations } from './migrate.ts';
 
@@ -100,6 +101,9 @@ function usage(): string {
     '    --email <email>         User email address (required)',
     '    --password-stdin        Read the new password from stdin',
     '                            (or set REDCOLUMN_ADMIN_PASSWORD)',
+    '  reset-mfa               Turn off two-factor sign-in for a user who lost their authenticator and',
+    '                          recovery codes, and lift any sign-in lockout',
+    '    --email <email>         User email address (required)',
     '  backup                  Back up database (pg_dump -Fc), blobs, and manifest.json',
     '    --out <dir>             Output directory (must be empty or not exist)',
     '    --blob-dir <dir>        Blob directory (defaults to BLOB_DIR)',
@@ -112,7 +116,7 @@ function usage(): string {
   ].join('\n');
 }
 
-const KNOWN_COMMANDS = new Set(['migrate', 'create-admin', 'reset-password', 'backup', 'restore', 'verify']);
+const KNOWN_COMMANDS = new Set(['migrate', 'create-admin', 'reset-password', 'reset-mfa', 'backup', 'restore', 'verify']);
 
 export async function runCli(argv: readonly string[], io: CliIo = DEFAULT_IO): Promise<number> {
   const [command, ...rest] = argv;
@@ -148,6 +152,11 @@ export async function runCli(argv: readonly string[], io: CliIo = DEFAULT_IO): P
     }
     if (!email) {
       io.stderr('Error: --email and a new password (--password-stdin or REDCOLUMN_ADMIN_PASSWORD) are required');
+      return 1;
+    }
+  } else if (command === 'reset-mfa') {
+    if (!getStringFlag(flags, 'email')?.trim()) {
+      io.stderr('Error: --email is required');
       return 1;
     }
   } else if (command === 'backup') {
@@ -230,6 +239,21 @@ export async function runCli(argv: readonly string[], io: CliIo = DEFAULT_IO): P
       const result = await resetLocalUserPassword(db, email, secret.password);
       io.stdout(
         `Updated password for ${result.user.email} (${result.user.id}) and revoked ${result.revokedSessions} active session(s)`,
+      );
+      return 0;
+    }
+
+    if (command === 'reset-mfa') {
+      const email = getStringFlag(flags, 'email')!.trim();
+      const result = await resetUserMfa(db, email);
+      if (!result) {
+        io.stderr(`Error: User not found: ${email}`);
+        return 1;
+      }
+      io.stdout(
+        result.hadTotp
+          ? `Turned off two-factor sign-in for ${result.email} (${result.userId})`
+          : `Two-factor sign-in was not on for ${result.email} (${result.userId}); sign-in lockout cleared`,
       );
       return 0;
     }

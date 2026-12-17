@@ -9,7 +9,7 @@ const FLAT_TAG = 'NBFlatten';
 /** Markups flattened one selection at a time: kept by Unflatten, which brings back only a whole-document flatten. */
 const KEPT_TAG = 'NBFlattenKept';
 /** Catalog key holding the flattened markups' data, for Unflatten (Allow Markup Recovery). */
-const RECOVERY_KEY = 'NBFlattened';
+export const RECOVERY_KEY = 'NBFlattened';
 /** Annotation flags: Hidden, NoView. */
 const NOT_SHOWN = 2 | 32;
 /** Annotations that stay interactive rather than being burned in. */

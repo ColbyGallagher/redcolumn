@@ -2,6 +2,12 @@ export interface LocalModeConfig {
   mode: 'local';
 }
 
+export interface AuthProviderInfo {
+  id: string;
+  kind: 'oidc';
+  name: string;
+}
+
 export interface ServerModeConfig {
   mode: 'server';
   origin: string;
@@ -9,6 +15,7 @@ export interface ServerModeConfig {
   auth: {
     local: boolean;
   };
+  authProviders?: AuthProviderInfo[];
 }
 
 export type AppConfig = LocalModeConfig | ServerModeConfig;
@@ -27,6 +34,36 @@ function browserStorage(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> |
 }
 
 type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+
+function parseAuthProviders(raw: unknown): AuthProviderInfo[] {
+  if (!Array.isArray(raw)) return [];
+  const providers: AuthProviderInfo[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const rec = entry as Record<string, unknown>;
+    if (
+      typeof rec.id === 'string' &&
+      rec.id.trim() !== '' &&
+      rec.kind === 'oidc' &&
+      typeof rec.name === 'string' &&
+      rec.name.trim() !== ''
+    ) {
+      providers.push({ id: rec.id.trim(), kind: 'oidc', name: rec.name.trim() });
+    }
+  }
+  return providers;
+}
+
+function toServerModeConfig(data: ServerModeConfig & { authProviders?: unknown }): ServerModeConfig {
+  const authProviders = parseAuthProviders(data.authProviders);
+  return {
+    mode: 'server',
+    origin: data.origin,
+    version: data.version,
+    auth: { local: data.auth.local },
+    ...(authProviders.length > 0 ? { authProviders } : {}),
+  };
+}
 
 function isServerModeConfig(value: unknown): value is ServerModeConfig {
   if (!value || typeof value !== 'object') return false;
@@ -56,7 +93,7 @@ export async function loadAppConfig(fetchImpl: FetchLike = fetch, storage: Pick<
     try {
       const text = storage?.getItem(REMEMBERED_CONFIG);
       const data: unknown = text ? JSON.parse(text) : null;
-      return isServerModeConfig(data) ? { mode: 'server', origin: data.origin, version: data.version, auth: { local: data.auth.local } } : LOCAL_MODE_CONFIG;
+      return isServerModeConfig(data) ? toServerModeConfig(data) : LOCAL_MODE_CONFIG;
     } catch {
       return LOCAL_MODE_CONFIG;
     }
@@ -96,12 +133,7 @@ export async function loadAppConfig(fetchImpl: FetchLike = fetch, storage: Pick<
       remember(null);
       return LOCAL_MODE_CONFIG;
     }
-    const config: ServerModeConfig = {
-      mode: 'server',
-      origin: data.origin,
-      version: data.version,
-      auth: { local: data.auth.local },
-    };
+    const config = toServerModeConfig(data);
     remember(config);
     return config;
   } catch {
@@ -170,4 +202,41 @@ export function clearInviteFromUrl(): void {
   } catch {
     // Ignore history restrictions in sandboxed environments.
   }
+}
+
+const SAFE_OIDC_ERROR_RE = /^[a-z0-9_]{1,64}$/;
+
+/** Extracts an `?oidcError=...` query parameter returned by `/auth/oidc/callback`. */
+export function parseOidcError(locationLike: { search: string }): string | null {
+  const search = locationLike.search ?? '';
+  if (!search) return null;
+  try {
+    const raw = new URLSearchParams(search).get('oidcError')?.trim();
+    return raw && SAFE_OIDC_ERROR_RE.test(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Removes `?oidcError=...` from the browser URL without reloading. */
+export function clearOidcErrorFromUrl(): void {
+  if (typeof window === 'undefined' || !window.history?.replaceState) return;
+  try {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has('oidcError')) return;
+    url.searchParams.delete('oidcError');
+    window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+  } catch {
+    // Ignore history restrictions in sandboxed environments.
+  }
+}
+
+/** Builds a safe `/auth/oidc/start` URL carrying an optional relative `returnTo` path. */
+export function buildOidcStartUrl(returnTo?: string): string {
+  const safe =
+    typeof returnTo === 'string' && returnTo.startsWith('/') && !returnTo.startsWith('//')
+      ? returnTo
+      : '/';
+  if (safe === '/') return '/auth/oidc/start';
+  return `/auth/oidc/start?returnTo=${encodeURIComponent(safe)}`;
 }

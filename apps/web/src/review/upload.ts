@@ -2,7 +2,8 @@ import { ServerClientError } from '../connect/client.ts';
 import { defaultFetch, getJson, responseError, type FetchLike } from './documentsApi.ts';
 
 /**
- * Sends a PDF to a project in chunks, as a new document with revision 1. A dropped connection is
+ * Sends a PDF to a project in chunks, as a new document with revision 1 or as a new revision of
+ * one of its documents. A dropped connection is
  * retried from the last byte the server has; after giving up, calling again with the same
  * {@link UploadAttempt} carries on where it stopped.
  */
@@ -12,10 +13,40 @@ export interface UploadAttempt {
   sha256?: string;
   uploadId?: string;
   chunkSize?: number;
+  /** The sheet numbers read from the file, so carrying on does not read it again. */
+  sheetSuggestions?: readonly SheetSuggestion[];
 }
+
+/** A new revision of an existing document, rather than a new document. */
+export interface NewRevision {
+  documentId: string;
+  revisionLabel: string;
+  /** Set for a derived revision: the revision whose file this one was made from. */
+  derivedFrom?: { revisionId: string; summary?: string };
+}
+
+/** A sheet number read on one page (0-based), sent so the server can propose sheet matches. */
+export interface SheetSuggestion {
+  pageIndex: number;
+  sheetNumber: string;
+  title: string | null;
+}
+
+/** Reads the sheet numbers on a PDF's pages. */
+export type SheetReader = (file: Blob, signal?: AbortSignal) => Promise<readonly SheetSuggestion[]>;
+
+/** The app's reader, loaded when first needed so that nothing else loads a PDF engine. */
+export const readSheetsOfFile: SheetReader = async (file, signal) =>
+  (await import('./sheetSuggestions.ts')).readSheetSuggestions(file, signal);
 
 export interface UploadOptions {
   attempt?: UploadAttempt;
+  revision?: NewRevision;
+  sheetSuggestions?: readonly SheetSuggestion[];
+  /** Used when `sheetSuggestions` is not given. A file it cannot read is sent with none. */
+  readSheetSuggestions?: SheetReader;
+  /** Stops the upload while its sheet numbers are being read. */
+  signal?: AbortSignal;
   onProgress?: (sentBytes: number, totalBytes: number) => void;
   fetchImpl?: FetchLike;
   /** Failures in a row before giving up. */
@@ -42,6 +73,9 @@ export async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+/** Whether trying again could work: another try would send the same revision label. */
+export const mayResumeUpload = (err: unknown): boolean => !(err instanceof ServerClientError && err.code === 'revision_label_conflict');
+
 /** Worth trying again: the request never got an answer, or the server could not deal with it just then. */
 const transient = (err: unknown): boolean => !(err instanceof ServerClientError) || err.status >= 500 || err.status === 429;
 
@@ -60,6 +94,16 @@ export async function uploadPdf(projectId: string, file: Blob & { name: string }
   };
 
   attempt.sha256 ??= await sha256Hex(await file.arrayBuffer());
+  if (!options.sheetSuggestions && options.readSheetSuggestions && !attempt.sheetSuggestions) {
+    try {
+      attempt.sheetSuggestions = await options.readSheetSuggestions(file, options.signal);
+    } catch {
+      options.signal?.throwIfAborted();
+      attempt.sheetSuggestions = [];
+    }
+    options.signal?.throwIfAborted();
+  }
+  const sheetSuggestions = options.sheetSuggestions ?? attempt.sheetSuggestions;
 
   let offset = 0;
   let failures = 0;
@@ -94,7 +138,16 @@ export async function uploadPdf(projectId: string, file: Blob & { name: string }
             filename: file.name,
             totalBytes: total,
             expectedSha256: attempt.sha256,
-            documentTitle: file.name,
+            ...(options.revision
+              ? { documentId: options.revision.documentId, revisionLabel: options.revision.revisionLabel }
+              : { documentTitle: file.name }),
+            ...(options.revision?.derivedFrom
+              ? {
+                  derivedFromRevisionId: options.revision.derivedFrom.revisionId,
+                  ...(options.revision.derivedFrom.summary ? { derivedSummary: options.revision.derivedFrom.summary } : {}),
+                }
+              : {}),
+            ...(sheetSuggestions?.length ? { sheetSuggestions } : {}),
           }),
         });
         attempt.uploadId = String(created.uploadId);

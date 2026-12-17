@@ -3,10 +3,13 @@ import type { Kysely } from 'kysely';
 import { extractSessionToken, lookupSession, type UserProfile } from './auth.ts';
 import type { ServerConfig } from './config.ts';
 import type { Database } from './db.ts';
+import { previewMemberAccess, type MemberChangeAction } from './accessPreview.ts';
+import { callerOf, canManageProcess } from './processStore.ts';
 import {
   createProject,
   createProjectInvite,
   getProjectForMember,
+  isProjectRole,
   listProjectMembers,
   removeProjectMember,
   revokeProjectInvite,
@@ -152,6 +155,51 @@ export function registerProjectRoutes(
         return reply.code(result.status).send({ error: result.code });
       }
       return reply.code(200).send({ ok: true, inviteId: result.inviteId });
+    },
+  );
+
+  app.post<{
+    Params: { projectId: string; userId: string };
+    Body: { action?: unknown; role?: unknown };
+  }>(
+    '/api/projects/:projectId/members/:userId/access-preview',
+    async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const user = await authenticateRequest(request, reply, db, config);
+      if (!user) return;
+
+      const caller = await callerOf(db, request.params.projectId, user.id);
+      if (!caller) {
+        return reply.code(404).send({ error: 'not_found' });
+      }
+      if (!canManageProcess(caller.role)) {
+        return reply.code(403).send({ error: 'forbidden' });
+      }
+
+      const rawAction = request.body?.action;
+      let action: MemberChangeAction;
+      if (rawAction === 'remove') {
+        action = { action: 'remove' };
+      } else if (rawAction === 'update_role') {
+        if (!isProjectRole(request.body?.role)) {
+          return reply.code(400).send({ error: 'invalid_role' });
+        }
+        action = { action: 'update_role', role: request.body.role };
+      } else {
+        return reply.code(400).send({ error: 'invalid_request' });
+      }
+
+      const result = await previewMemberAccess(
+        db,
+        request.params.projectId,
+        user.id,
+        request.params.userId,
+        action,
+      );
+      if (!result.ok) {
+        return reply.code(result.status).send({ error: result.code });
+      }
+      return reply.code(200).send(result.preview);
     },
   );
 
