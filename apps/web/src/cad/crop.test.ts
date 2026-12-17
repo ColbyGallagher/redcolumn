@@ -116,3 +116,29 @@ test('hatch pattern lines are cut too, and a hatch outside is dropped', () => {
     ['L', 100, 10],
   ]);
 });
+
+// A curve is kept when any part of it is inside; these cases once lost it because the control hull
+// never crossed the boundary, or only touched it at the curve's own end.
+test('a curve through a small viewport inside its control hull is kept', () => {
+  // Quarter circle of radius 200 (kappa 0.5523): its midpoint (141.4, 141.4) is in this 3 x 3 viewport,
+  // which sits between the hull's c1-c2 side and the diagonals, so no hull segment meets the viewport.
+  const k = 200 * 0.5522847498;
+  const viewport = polyPath([[140, 140], [143, 140], [143, 143], [140, 143]], true);
+  const out = strokes(cropToBoundary([stroke([['M', 200, 0], ['C', 200, k, k, 200, 0, 200]])], viewport));
+  assert.ok(out.length > 0, 'the curve through the viewport was dropped');
+  const box = pathBox(out.flatMap((s) => s.d));
+  assert.ok(box.x0 < 143 && box.x1 > 140 && box.y0 < 143 && box.y1 > 140, `kept ${JSON.stringify(box)}`);
+});
+
+test('a curve that starts on the top or right edge and heads inward is kept', () => {
+  // The second segment leaves the viewport, so the whole stroke is not inside it.
+  for (const [start, c1, c2, end] of [
+    [[75, 50], [70, 30], [80, 20], [75, 10]],
+    [[100, 25], [80, 30], [70, 20], [60, 25]],
+  ] as const) {
+    const d: Cmd[] = [['M', start[0], start[1]], ['C', c1[0], c1[1], c2[0], c2[1], end[0], end[1]], ['L', 300, 300]];
+    const out = strokes(cropToBoundary([stroke(d)], rect));
+    const curves = out.flatMap((s) => s.d).filter((c) => c[0] === 'C');
+    assert.ok(curves.length > 0, `curve from ${start} was dropped`);
+  }
+});

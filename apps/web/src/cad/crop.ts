@@ -228,14 +228,25 @@ function bezPieces(c: Bez, b: Bounds, depth: number): [Bez, boolean][] {
     [c[1], c[3]],
     [c[0], c[3]],
   ];
-  const crosses = hull.some(([p, q]) => b.edges.some(([e0, e1]) => crossAt(p, q, e0, e1) !== null));
+  const crosses = hull.some(([p, q]) => b.edges.some(([e0, e1]) => crossAt(p, q, e0, e1) !== null)) || b.ring.some((v) => inHull(v, c));
   if (!crosses) {
-    // The control hull does not meet the boundary: the curve is all on one side of it.
-    return [[c, pointIn(c[0], b.ring)]];
+    // The control hull neither meets the boundary nor holds a corner of it: the curve is all on one side.
+    // A curve that only touches the boundary at an end (c[0] on an edge) is judged by its middle, not c[0].
+    return [[c, pointIn(halve(c)[0][3], b.ring)]];
   }
   if (depth >= CURVE_DEPTH) return [[c, true]];
   const [l, r] = halve(c);
   return [...bezPieces(l, b, depth + 1), ...bezPieces(r, b, depth + 1)];
+}
+
+/** Whether a point is in the convex hull of the four control points (the union of its four triangles). */
+function inHull(p: P, c: Bez): boolean {
+  const side = (a: P, q: P) => (q[0] - a[0]) * (p[1] - a[1]) - (q[1] - a[1]) * (p[0] - a[0]);
+  const tri = (a: P, q: P, r: P) => {
+    const s = [side(a, q), side(q, r), side(r, a)];
+    return s.every((v) => v >= 0) || s.every((v) => v <= 0);
+  };
+  return tri(c[0], c[1], c[2]) || tri(c[0], c[1], c[3]) || tri(c[0], c[2], c[3]) || tri(c[1], c[2], c[3]);
 }
 
 function halve([p0, p1, p2, p3]: Bez): [Bez, Bez] {

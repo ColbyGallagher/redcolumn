@@ -366,6 +366,3 @@ Two things were wrong when measuring a converted drawing:
   what shows through them (`crop.ts`); dashed lines that are cut keep their dash phase.
 - Metric lengths showed two decimals in every unit (12,345.00 mm). They now show whole
   millimetres in mm and cm drawings and centimetres in metre drawings.
-
-DWG and DXF no longer carry the Experimental label.
-
