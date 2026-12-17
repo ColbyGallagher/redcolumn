@@ -1,8 +1,10 @@
 import { msg } from '@nb/i18n';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { ServerClientError, type ServerProjectSummary } from '../connect/client';
 import { DocIcon } from '../components/studio/chrome';
 import { exportServerRevisionAnnotatedPdf } from './annotatedPdfExport';
+import { CarryPanel } from './CarryPanel';
+import { isDerivedDraftId, mayDerive } from './derivedDrafts';
 import { serverFileId, type DocumentSummary, type RevisionSummary, type RevisionTarget } from './documentsApi';
 import {
   importLocalPdfToProject,
@@ -11,6 +13,9 @@ import {
   type OpenLocalDocument,
 } from './localImport';
 import { isUnreachable, mayAddDocuments, type ServerWorkspace } from './serverWorkspace';
+import { nextRevisionLabel } from './sheetMatch';
+import { SheetMatchPanel } from './SheetMatchPanel';
+import { mayResumeUpload, readSheetsOfFile, type SheetSuggestion } from './upload';
 import { useServerWorkspace } from './useServerWorkspace';
 import './review.css';
 
@@ -22,6 +27,10 @@ export interface ProjectDocumentsPanelProps {
   /** Currently open local documents that can be imported with their live markups. */
   openLocalDocuments?: readonly OpenLocalDocument[];
   onOpenRevision: (target: RevisionTarget) => Promise<void> | void;
+  /** Called after a revision's sheets are confirmed here. */
+  onSheetsConfirmed?: () => void;
+  /** Opens a working copy of a revision, from which a new one can be issued. Offered to project and server admins. */
+  onMakeDerivedRevision?: (target: RevisionTarget) => Promise<void>;
 }
 
 /** How often the list is read again while the server is still reading a PDF. */
@@ -34,6 +43,10 @@ function describeDocumentsError(err: unknown): string {
         return msg('Your session has expired. Please sign in again.');
       case 'document_number_conflict':
         return msg('This project already has a document with that file name.');
+      case 'revision_label_conflict':
+        return msg('This document already has a revision with that label.');
+      case 'invalid_revision_label':
+        return msg('Give the revision a label of up to 64 characters.');
       case 'invalid_total_bytes':
         return msg('The file is empty or larger than the server accepts.');
       case 'hash_mismatch':
@@ -56,6 +69,9 @@ function describeDocumentsError(err: unknown): string {
 
 interface RevisionRowProps {
   revision: RevisionSummary;
+  documentNumber: string;
+  /** Its sheets are shown below it. */
+  sheetsOpen: boolean;
   /** This revision has a document tab. */
   tabbed: boolean;
   opening: boolean;
@@ -63,9 +79,38 @@ interface RevisionRowProps {
   offline: boolean;
   onOpen: () => void;
   onExportAnnotatedPdf: () => void;
+  /** Shows which sheets the revision's pages continue; only for a document's later revisions. */
+  onSheets: (() => void) | null;
+  /** The open comments of earlier revisions are shown below it. */
+  commentsOpen: boolean;
+  /** Shows where the open comments of earlier revisions stand on this one; only for a later revision. */
+  onComments: (() => void) | null;
+  /** Starts a derived revision from this one; only for project and server admins. */
+  onDerive: (() => void) | null;
 }
 
-function RevisionRow({ revision, tabbed, opening, exporting, offline, onOpen, onExportAnnotatedPdf }: RevisionRowProps) {
+/** Where a derived revision came from, in a sentence. */
+function derivedText({ label, by }: NonNullable<RevisionSummary['derivedFrom']>): string {
+  return by
+    ? msg('Derived from revision {label} by {name}', { label, name: by })
+    : msg('Derived from revision {label}', { label });
+}
+
+function RevisionRow({
+  revision,
+  documentNumber,
+  sheetsOpen,
+  tabbed,
+  opening,
+  exporting,
+  offline,
+  onOpen,
+  onExportAnnotatedPdf,
+  onSheets,
+  commentsOpen,
+  onComments,
+  onDerive,
+}: RevisionRowProps) {
   const label = msg('Revision {label}', { label: revision.label });
   return (
     <li className={tabbed ? 'review-revision is-open' : 'review-revision'}>
@@ -82,10 +127,55 @@ function RevisionRow({ revision, tabbed, opening, exporting, offline, onOpen, on
         {revision.processingStatus === 'failed' && (
           <span className="connect-item-meta">{msg('The server could not read this PDF.')}</span>
         )}
+        {revision.processingStatus === 'ready' && revision.sheetMatch === 'proposed' && (
+          <span className="connect-item-meta">{msg('Sheets not confirmed')}</span>
+        )}
         {tabbed && <span className="connect-item-meta review-revision-tabbed">{msg('Open in a tab')}</span>}
+        {revision.derivedFrom && (
+          <span className="connect-item-meta review-revision-derived">
+            {derivedText(revision.derivedFrom)}
+            {revision.derivedFrom.summary && <span className="review-revision-summary">{revision.derivedFrom.summary}</span>}
+          </span>
+        )}
       </span>
       {revision.processingStatus === 'ready' && (
         <span className="review-revision-actions">
+          {onSheets && (
+            <button
+              type="button"
+              className="btn small"
+              disabled={offline}
+              aria-label={msg('Sheets… ({number}, revision {label})', { number: documentNumber, label: revision.label })}
+              aria-expanded={sheetsOpen}
+              onClick={onSheets}
+            >
+              {msg('Sheets…')}
+            </button>
+          )}
+          {onComments && (
+            <button
+              type="button"
+              className="btn small"
+              disabled={offline}
+              aria-label={msg('Open comments… ({number}, revision {label})', { number: documentNumber, label: revision.label })}
+              aria-expanded={commentsOpen}
+              onClick={onComments}
+            >
+              {msg('Open comments…')}
+            </button>
+          )}
+          {onDerive && (
+            <button
+              type="button"
+              className="btn small"
+              disabled={offline}
+              aria-label={msg('Make a derived revision… ({number}, revision {label})', { number: documentNumber, label: revision.label })}
+              title={msg('Change a copy of this file and issue it as a new revision')}
+              onClick={onDerive}
+            >
+              {msg('Derive…')}
+            </button>
+          )}
           <button
             type="button"
             className="btn small"
@@ -134,10 +224,14 @@ export function ProjectDocumentsPanel({
   workspace,
   project,
   tabbedFileIds,
-  openLocalDocuments = [],
+  openLocalDocuments: openDocuments = [],
   onOpenRevision,
+  onSheetsConfirmed,
+  onMakeDerivedRevision,
 }: ProjectDocumentsPanelProps) {
-  const { refreshes, uploads, uploaded, opening, offline } = useServerWorkspace(workspace);
+  // An unissued draft is issued from its own tab, not imported as a new document.
+  const openLocalDocuments = openDocuments.filter((d) => !isDerivedDraftId(d.id));
+  const { refreshes, uploads, uploaded, opening, offline, user } = useServerWorkspace(workspace);
   const upload = uploads[project.id];
   const finished = uploaded[project.id] ?? 0;
   const [documents, setDocuments] = useState<DocumentSummary[] | null>(() => workspace.cachedDocuments(project.id));
@@ -146,20 +240,30 @@ export function ProjectDocumentsPanel({
   const [importing, setImporting] = useState<ActiveImport | null>(null);
   const [importSummary, setImportSummary] = useState<{ name: string; result: LocalImportResult } | null>(null);
   const [selectedLocalId, setSelectedLocalId] = useState<string>('');
+  /** The revision whose sheets are shown. */
+  const [matching, setMatching] = useState<string | null>(null);
+  /** The revision whose carried comments are shown. */
+  const [carrying, setCarrying] = useState<string | null>(null);
+  /** The document a new revision is being added to, with the label it will take. */
+  const [adding, setAdding] = useState<{ documentId: string; label: string } | null>(null);
+  const [readingSheets, setReadingSheets] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const revisionInput = useRef<HTMLInputElement>(null);
   const importInput = useRef<HTMLInputElement>(null);
   const importAbort = useRef<AbortController | null>(null);
+  const sheetsAbort = useRef<AbortController | null>(null);
   const mounted = useRef(true);
   /** The newest read asked for: an earlier one that answers late is dropped. */
   const reading = useRef(0);
   const canAdd = mayAddDocuments(project.role);
-  const busy = !!upload?.busy || !!importing;
+  const busy = !!upload?.busy || !!importing || readingSheets;
 
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
       importAbort.current?.abort();
+      sheetsAbort.current?.abort();
     };
   }, []);
 
@@ -195,6 +299,18 @@ export function ProjectDocumentsPanel({
   }, [processing, documents, load]);
 
   const open = (target: RevisionTarget) => void workspace.openOnce(serverFileId(target), () => onOpenRevision(target));
+
+  const derive = async (target: RevisionTarget) => {
+    setError(null);
+    try {
+      await onMakeDerivedRevision?.(target);
+    } catch (err) {
+      if (!mounted.current) return;
+      if (err instanceof ServerClientError && err.status === 403) setError(msg('Only a project admin can issue a derived revision.'));
+      else if (err instanceof ServerClientError || isUnreachable(err)) setError(describeDocumentsError(err));
+      else setError(msg('Could not open the document: {value}', { value: err instanceof Error ? err.message : String(err) }));
+    }
+  };
 
   const runImport = async (file: Blob & { name: string }, preloaded?: readonly import('@nb/markup').Markup[]) => {
     importAbort.current?.abort();
@@ -253,6 +369,27 @@ export function ProjectDocumentsPanel({
           : msg('Could not read the open PDF.'),
       );
     }
+  };
+
+  /** Sends `file` as the next revision of the document being added to, with the sheet numbers read from it. */
+  const addRevision = async (file: File) => {
+    if (!adding || !adding.label.trim()) return;
+    const revision = { documentId: adding.documentId, revisionLabel: adding.label.trim() };
+    setError(null);
+    setReadingSheets(true);
+    const controller = new AbortController();
+    sheetsAbort.current = controller;
+    let sheetSuggestions: readonly SheetSuggestion[] = [];
+    try {
+      sheetSuggestions = await readSheetsOfFile(file, controller.signal);
+    } catch {
+      // Sent with none; or cancelled, which is seen below.
+    }
+    // Cancelled, or the view has gone: nothing is sent.
+    if (controller.signal.aborted) return;
+    setReadingSheets(false);
+    setAdding(null);
+    void workspace.addRevision(project.id, file, { ...revision, sheetSuggestions });
   };
 
   const activeLocalDoc =
@@ -364,7 +501,26 @@ export function ProjectDocumentsPanel({
               if (file) void runImport(file);
             }}
           />
+          <input
+            ref={revisionInput}
+            type="file"
+            accept="application/pdf,.pdf"
+            hidden
+            data-testid="add-revision-input"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (file) void addRevision(file);
+            }}
+          />
         </>
+      )}
+
+      {readingSheets && (
+        <div className="review-upload" role="status" aria-live="polite">
+          <span>{msg('Reading sheet numbers…')}</span>
+          <progress />
+        </div>
       )}
 
       {importing && (
@@ -426,7 +582,19 @@ export function ProjectDocumentsPanel({
         </div>
       )}
 
-      {upload && (
+      {upload?.readingSheets && (
+        <div className="review-upload" role="status" aria-live="polite">
+          <span>{msg('Reading sheet numbers…')}</span>
+          <progress />
+          <div className="connect-actions">
+            <button type="button" className="btn small" onClick={() => workspace.cancelUpload(project.id)}>
+              {msg('Cancel')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {upload && !upload.readingSheets && (
         <div className="review-upload">
           <span>{msg('Uploading {name}', { name: upload.file.name })}</span>
           <progress max={upload.file.size} value={upload.sent} />
@@ -436,9 +604,11 @@ export function ProjectDocumentsPanel({
                 {describeDocumentsError(upload.error)}
               </div>
               <div className="connect-actions">
-                <button type="button" className="btn small primary" onClick={() => void workspace.resumeUpload(project.id)}>
-                  {msg('Resume upload')}
-                </button>
+                {mayResumeUpload(upload.error) && (
+                  <button type="button" className="btn small primary" onClick={() => void workspace.resumeUpload(project.id)}>
+                    {msg('Resume upload')}
+                  </button>
+                )}
                 <button type="button" className="btn small" onClick={() => workspace.cancelUpload(project.id)}>
                   {msg('Cancel')}
                 </button>
@@ -470,23 +640,109 @@ export function ProjectDocumentsPanel({
                 <span className="connect-item-meta server-document-number">{document.number}</span>
               )}
               <ul className="review-revisions">
-                {document.revisions.map((revision) => {
+                {document.revisions.map((revision, index) => {
                   const target = { projectId: project.id, documentId: document.id, revisionId: revision.id };
                   const fileId = serverFileId(target);
                   return (
-                    <RevisionRow
-                      key={revision.id}
-                      revision={revision}
-                      tabbed={tabbedFileIds.includes(fileId)}
-                      opening={opening.includes(fileId)}
-                      exporting={exportingId === fileId}
-                      offline={!!offline}
-                      onOpen={() => open(target)}
-                      onExportAnnotatedPdf={() => void exportAnnotatedPdf(target)}
-                    />
+                    <Fragment key={revision.id}>
+                      <RevisionRow
+                        revision={revision}
+                        documentNumber={document.number}
+                        sheetsOpen={matching === revision.id}
+                        tabbed={tabbedFileIds.includes(fileId)}
+                        opening={opening.includes(fileId)}
+                        exporting={exportingId === fileId}
+                        offline={!!offline}
+                        onOpen={() => open(target)}
+                        onDerive={onMakeDerivedRevision && mayDerive(project.role, user) ? () => void derive(target) : null}
+                        onExportAnnotatedPdf={() => void exportAnnotatedPdf(target)}
+                        onSheets={
+                          revision.sheetMatch
+                            ? () => setMatching((cur) => (cur === revision.id ? null : revision.id))
+                            : null
+                        }
+                        commentsOpen={carrying === revision.id}
+                        onComments={index > 0 ? () => setCarrying((cur) => (cur === revision.id ? null : revision.id)) : null}
+                      />
+                      {matching === revision.id && (
+                        <li className="review-sheet-match-item">
+                          <SheetMatchPanel
+                            target={target}
+                            getFetch={() => workspace.authenticatedFetch()}
+                            onConfirmed={() => {
+                              void load();
+                              onSheetsConfirmed?.();
+                            }}
+                            onClose={() => setMatching(null)}
+                          />
+                        </li>
+                      )}
+                      {carrying === revision.id && (
+                        <li className="review-sheet-match-item">
+                          <CarryPanel
+                            // Read afresh once the revision's sheets are confirmed: they say which page each comment goes to.
+                            key={revision.sheetMatch ?? ''}
+                            target={target}
+                            revisionLabel={revision.label}
+                            getFetch={() => workspace.authenticatedFetch()}
+                            onShow={open}
+                            onClose={() => setCarrying(null)}
+                          />
+                        </li>
+                      )}
+                    </Fragment>
                   );
                 })}
               </ul>
+              {canAdd && adding?.documentId !== document.id && (
+                <div className="review-add-revision">
+                  <button
+                    type="button"
+                    className="btn small"
+                    disabled={busy || !!offline}
+                    aria-label={msg('Add revision… ({number})', { number: document.number })}
+                    onClick={() =>
+                      setAdding({ documentId: document.id, label: nextRevisionLabel(document.revisions.map((r) => r.label)) })
+                    }
+                  >
+                    {msg('Add revision…')}
+                  </button>
+                </div>
+              )}
+              {canAdd && adding?.documentId === document.id && (
+                <div className="review-add-revision">
+                  <label>
+                    {msg('Revision label')}
+                    <input
+                      className="review-select"
+                      value={adding.label}
+                      maxLength={64}
+                      disabled={busy}
+                      onChange={(e) => setAdding({ documentId: document.id, label: e.target.value })}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="btn small primary"
+                    disabled={busy || !!offline || !adding.label.trim()}
+                    onClick={() => revisionInput.current?.click()}
+                  >
+                    {msg('Choose PDF…')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn small"
+                    disabled={busy && !readingSheets}
+                    onClick={() => {
+                      sheetsAbort.current?.abort();
+                      setReadingSheets(false);
+                      setAdding(null);
+                    }}
+                  >
+                    {msg('Cancel')}
+                  </button>
+                </div>
+              )}
             </li>
           ))}
         </ul>

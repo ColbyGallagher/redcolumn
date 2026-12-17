@@ -6,8 +6,9 @@
 //   3. E2E_SERVER_URL=http://127.0.0.1:3000 E2E_SERVER_EMAIL=... E2E_SERVER_PASSWORD=... \
 //        pnpm --filter @nb/e2e exec playwright test --project=web specs/server
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { expect, test, type Browser, type BrowserContext, type Page, type WebSocketRoute } from '@playwright/test';
-import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { PDFDict, PDFDocument, PDFName, StandardFonts } from 'pdf-lib';
 
 const SERVER = process.env.E2E_SERVER_URL?.replace(/\/$/, '');
 const EMAIL = process.env.E2E_SERVER_EMAIL ?? '';
@@ -264,4 +265,236 @@ test('two people work on one server document', async ({ browser }, info) => {
   expect(errors, errors.join('\n')).toEqual([]);
   await ada.context().close();
   await ben.context().close();
+});
+
+/** One sheet numbered S-501 in its title block. `note` makes each revision's file differ. */
+async function numberedSheetPdf(note: string): Promise<Buffer> {
+  const pdf = await PDFDocument.create();
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  const page = pdf.addPage([842, 595]);
+  page.drawRectangle({ x: 30, y: 30, width: 782, height: 535, borderWidth: 1, opacity: 0 });
+  page.drawText(note, { x: 60, y: 520, size: 12, font });
+  page.drawText('SLAB PLAN', { x: 660, y: 90, size: 14, font });
+  page.drawText('DRAWING NO.', { x: 660, y: 65, size: 8, font });
+  page.drawText('S-501', { x: 660, y: 42, size: 20, font });
+  return Buffer.from(await pdf.save());
+}
+
+test('a new revision is matched to the first one by sheet number and confirmed', async ({ browser }, info) => {
+  test.skip(!SERVER, 'E2E_SERVER_URL is not set');
+  test.setTimeout(120_000);
+  const errors: string[] = [];
+  const project = `Ferry Terminal ${randomUUID().slice(0, 6)}`;
+
+  const ada = await newPerson(browser, errors, 'admin');
+  await ada.goto(`${SERVER}/`);
+  await ada.getByLabel('Email').fill(EMAIL);
+  await ada.getByLabel('Password').fill(PASSWORD);
+  await ada.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await ada.getByRole('button', { name: 'New project' }).click();
+  await ada.getByLabel('Project name').fill(project);
+  await ada.getByRole('button', { name: 'Create project' }).click();
+  await openProjectDocuments(ada, project);
+
+  const documents = documentsList(ada);
+  await ada.getByTestId('add-pdf-input').setInputFiles({ name: 'S-501 slab.pdf', mimeType: 'application/pdf', buffer: await numberedSheetPdf('First issue') });
+  await expect(documents.getByRole('button', { name: 'Open' })).toBeVisible({ timeout: 30_000 });
+
+  await documents.getByRole('button', { name: /^Add revision… \(/ }).click();
+  await expect(documents.getByLabel('Revision label')).toHaveValue('2');
+  await ada.getByTestId('add-revision-input').setInputFiles({ name: 'S-501 slab rev 2.pdf', mimeType: 'application/pdf', buffer: await numberedSheetPdf('Second issue') });
+
+  const sheets = documents.getByRole('button', { name: /^Sheets… \(.*, revision 2\)$/ });
+  await expect(sheets).toBeVisible({ timeout: 30_000 });
+  await expect(documents.getByText('Sheets not confirmed')).toBeVisible();
+  await expect(sheets).toHaveAttribute('aria-expanded', 'false');
+  await sheets.click();
+  await expect(sheets).toHaveAttribute('aria-expanded', 'true');
+
+  const match = documents.getByRole('region', { name: 'Sheets of this revision' });
+  await expect(match.getByRole('row').filter({ hasText: 'S-501' })).toContainText('Same sheet number');
+  await ada.screenshot({ path: info.outputPath('sheet-match-proposed.png') });
+  await match.getByRole('button', { name: 'Confirm sheets' }).click();
+  await expect(match).toContainText('These pages were matched to sheets when the revision was confirmed.');
+  await expect(documents.getByText('Sheets not confirmed')).toHaveCount(0);
+  await ada.screenshot({ path: info.outputPath('sheet-match-confirmed.png') });
+
+  expect(errors, errors.join('\n')).toEqual([]);
+  await ada.context().close();
+});
+
+/** How many rectangles the copy that File > Save As writes of the open revision has on its page. */
+async function savedRectangles(page: Page): Promise<number> {
+  // Without the native picker the copy is a download, which Playwright can read.
+  await page.evaluate(() => Reflect.deleteProperty(window, 'showSaveFilePicker'));
+  const download = page.waitForEvent('download');
+  await page.evaluate(() => window.__nb.commands().get('file.saveAs')!.run());
+  const pdf = await PDFDocument.load(await readFile(await (await download).path()));
+  const annots = pdf.getPage(0).node.Annots();
+  return Array.from({ length: annots?.size() ?? 0 }, (_, i) => annots!.lookup(i, PDFDict)).filter((a) => a.get(PDFName.of('Subtype')) === PDFName.of('Square')).length;
+}
+
+/** How many rectangles File > Export > Markups as XFDF writes for the open revision. */
+async function exportedXfdfRectangles(page: Page): Promise<number> {
+  await page.evaluate(() => Reflect.deleteProperty(window, 'showSaveFilePicker'));
+  const download = page.waitForEvent('download');
+  await page.evaluate(() => window.__nb.commands().get('file.exportXfdf')!.run());
+  const xml = await readFile(await (await download).path(), 'utf8');
+  return xml.match(/<square /g)?.length ?? 0;
+}
+
+/** A small plan with enough on it to line two issues up, drawn `dx`, `dy` points from where the first has it. */
+async function planPdf(note: string, dx: number, dy: number, withOffice = true): Promise<Buffer> {
+  const pdf = await PDFDocument.create();
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  const page = pdf.addPage([842, 595]);
+  const box = (x: number, y: number, width: number, height: number) => page.drawRectangle({ x: x + dx, y: y + dy, width, height, borderWidth: 2, opacity: 0 });
+  const label = (text: string, x: number, y: number, size = 12) => page.drawText(text, { x: x + dx, y: y + dy, size, font });
+  box(40, 40, 760, 515);
+  box(90, 330, 250, 170);
+  box(150, 380, 90, 60);
+  if (withOffice) {
+    box(420, 300, 180, 210);
+    box(470, 350, 60, 90);
+    label('OFFICE', 435, 485);
+  }
+  box(100, 100, 380, 150);
+  box(220, 140, 110, 70);
+  label('LOBBY', 105, 475);
+  label('PLANT ROOM', 115, 225);
+  label('STORE', 360, 120);
+  label(note, 60, 535);
+  label('SLAB PLAN', 660, 100, 14);
+  label('DRAWING NO.', 660, 75, 8);
+  label('S-601', 660, 52, 20);
+  return Buffer.from(await pdf.save());
+}
+
+test('open comments are carried to a new revision: one suggested and confirmed, one placed by hand', async ({ browser }, info) => {
+  test.skip(!SERVER, 'E2E_SERVER_URL is not set');
+  test.setTimeout(120_000);
+  const errors: string[] = [];
+  const project = `Canal Lofts ${randomUUID().slice(0, 6)}`;
+
+  const ada = await newPerson(browser, errors, 'admin');
+  await ada.goto(`${SERVER}/`);
+  await ada.getByLabel('Email').fill(EMAIL);
+  await ada.getByLabel('Password').fill(PASSWORD);
+  await ada.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await ada.getByRole('button', { name: 'New project' }).click();
+  await ada.getByLabel('Project name').fill(project);
+  await ada.getByRole('button', { name: 'Create project' }).click();
+  await openProjectDocuments(ada, project);
+
+  const documents = documentsList(ada);
+  await ada.getByTestId('add-pdf-input').setInputFiles({ name: 'S-601 slab.pdf', mimeType: 'application/pdf', buffer: await planPdf('First issue', 0, 0) });
+  await expect(documents.getByRole('button', { name: 'Open' })).toBeVisible({ timeout: 30_000 });
+  await openFirstRevision(ada);
+  await ada.evaluate(() => window.__nb.tools.setTool('rect'));
+  await dragOnPage(ada, [0.3, 0.3], [0.5, 0.5]);
+  await expect.poll(async () => (await markups(ada)).length).toBe(1);
+  const [original] = await markups(ada);
+  // A second comment, closely round the fitting in the office, which the next issue takes out. The
+  // fitting is at PDF x 470..530, y 350..440; page y counts down from 595, so 155..245.
+  await ada.evaluate((id) => {
+    // The shared test typings do not list `add`.
+    const store = window.__nb.tools.store as typeof window.__nb.tools.store & { add(markup: object): void };
+    store.update(id, { comment: 'Lobby opening' });
+    store.add({ ...store.all()[0], id: crypto.randomUUID(), comment: 'Office fitting', points: [[466, 151], [534, 249]] });
+  }, original!.id);
+  await expect.poll(async () => (await markups(ada)).length).toBe(2);
+  await expect(ada.locator('.sync-status[data-sync-state="synced"]')).toBeVisible();
+
+  await openProjectDocuments(ada, project);
+  await documents.getByRole('button', { name: /^Add revision… \(/ }).click();
+  await ada.getByTestId('add-revision-input').setInputFiles({ name: 'S-601 slab rev 2.pdf', mimeType: 'application/pdf', buffer: await planPdf('Second issue', 18, -12, false) });
+  const sheets = documents.getByRole('button', { name: /^Sheets… \(.*, revision 2\)$/ });
+  await expect(sheets).toBeVisible({ timeout: 30_000 });
+  await sheets.click();
+  const match = documents.getByRole('region', { name: 'Sheets of this revision' });
+  await match.getByRole('button', { name: 'Confirm sheets' }).click();
+  await expect(documents.getByText('Sheets not confirmed')).toHaveCount(0);
+
+  await documents.getByRole('button', { name: /^Open comments… \(.*, revision 2\)$/ }).click();
+  const carried = documents.getByRole('region', { name: 'Open comments on revision 2' });
+  const notPlaced = carried.getByRole('list', { name: 'Not placed' });
+  await expect(notPlaced.getByRole('listitem')).toHaveText([/Not looked for yet/, /Not looked for yet/]);
+  await carried.getByRole('button', { name: 'Find 2 positions' }).click();
+  const toCheck = carried.getByRole('list', { name: 'To check' });
+  await expect(toCheck.getByRole('listitem')).toContainText('Suggested position', { timeout: 60_000 });
+  // The one whose fitting has gone is not guessed at: it is listed, with the reason.
+  await expect(notPlaced.getByRole('listitem')).toHaveCount(1);
+  await expect(notPlaced.getByRole('listitem')).toContainText('Office fitting');
+  await expect(notPlaced.getByRole('listitem')).toContainText('No correct position');
+  await ada.screenshot({ path: info.outputPath('carry-suggested.png') });
+
+  // On the drawing the suggestion is the same markup, moved as far as the drawing moved.
+  await toCheck.getByRole('button', { name: 'Show: Lobby opening' }).click();
+  await expect(ada.locator('.sync-status[data-sync-state="synced"]')).toBeVisible();
+  await expect.poll(async () => (await markups(ada)).map((m) => m.id)).toEqual([original!.id]);
+  const [moved] = await markups(ada);
+  // PDF y counts up and page y counts down, so 12 points down the sheet is +12 here.
+  expect(Math.abs(moved!.points[0]![0] - original!.points[0]![0] - 18)).toBeLessThan(2);
+  expect(Math.abs(moved!.points[0]![1] - original!.points[0]![1] - 12)).toBeLessThan(2);
+  await ada.screenshot({ path: info.outputPath('carry-on-drawing.png') });
+  // It is only a suggestion, so neither a saved copy nor an XFDF export has it.
+  expect(await savedRectangles(ada)).toBe(0);
+  expect(await exportedXfdfRectangles(ada)).toBe(0);
+
+  /** Back to the project view, with the revision's open comments showing. */
+  const reopenPanel = async () => {
+    await openProjectDocuments(ada, project);
+    const toggle = documents.getByRole('button', { name: /^Open comments… \(.*, revision 2\)$/ });
+    if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+  };
+  await reopenPanel();
+  await toCheck.getByRole('button', { name: 'Confirm: Lobby opening' }).click();
+  await expect(carried.getByRole('list', { name: 'Confirmed' }).getByRole('listitem')).toHaveCount(1);
+  await expect(toCheck).toHaveCount(0);
+
+  // Placing the other by hand puts it in the middle of the page, still to be checked.
+  await notPlaced.getByRole('button', { name: 'Place by hand: Office fitting' }).click();
+  await expect(ada.locator('.sync-status[data-sync-state="synced"]')).toBeVisible();
+  await expect.poll(async () => (await markups(ada)).length).toBe(2);
+  const fitting = async () => (await markups(ada)).find((m) => m.comment === 'Office fitting')!;
+  // 68 x 98 points centred on the 842 x 595 page: its first corner is at (421 - 34, 297.5 - 49).
+  expect((await fitting()).points[0]).toEqual([387, 248.5]);
+  // Dragging it by its left edge, 60 right and 40 down, confirms it where it is dropped.
+  await ada.evaluate(() => window.__nb.tools.setTool('select'));
+  const client = (x: number, y: number) => ada.evaluate(([x, y]) => window.__nb.viewer.pageToClient([x!, y!], 0), [x, y]);
+  const [fromX, fromY] = await client(387, 273);
+  const [toX, toY] = await client(447, 313);
+  await ada.keyboard.down('Alt'); // no snapping
+  await ada.mouse.move(fromX!, fromY!);
+  await ada.mouse.down();
+  await ada.mouse.move(toX!, toY!, { steps: 8 });
+  await ada.mouse.up();
+  await ada.keyboard.up('Alt');
+  await expect.poll(async () => Math.abs((await fitting()).points[0]![0] - 447)).toBeLessThan(2);
+  expect(Math.abs((await fitting()).points[0]![1] - 288.5)).toBeLessThan(2);
+  await expect(ada.locator('.sync-status[data-sync-state="synced"]')).toBeVisible();
+
+  await reopenPanel();
+  await expect(carried.getByRole('list', { name: 'Confirmed' }).getByRole('listitem')).toHaveCount(2);
+  await expect(notPlaced).toHaveCount(0);
+  await expect(toCheck).toHaveCount(0);
+  await ada.screenshot({ path: info.outputPath('carry-confirmed.png') });
+  await carried.getByRole('list', { name: 'Confirmed' }).getByRole('button', { name: 'Show: Lobby opening' }).click();
+  await expect.poll(async () => (await markups(ada)).length).toBe(2);
+  expect(await savedRectangles(ada)).toBe(2);
+  expect(await exportedXfdfRectangles(ada)).toBe(2);
+
+  // A mistaken confirmation is taken back with "Not here": the comment is listed again, and kept.
+  await reopenPanel();
+  await carried.getByRole('button', { name: 'Not here: Office fitting' }).click();
+  await expect(notPlaced.getByRole('listitem')).toContainText('Office fitting');
+  await expect(notPlaced.getByRole('listitem')).toContainText('Marked as not here by a person');
+  await expect(carried.getByRole('list', { name: 'Confirmed' }).getByRole('listitem')).toHaveCount(1);
+  await ada.screenshot({ path: info.outputPath('carry-not-here.png') });
+  await carried.getByRole('list', { name: 'Confirmed' }).getByRole('button', { name: 'Show: Lobby opening' }).click();
+  await expect.poll(async () => (await markups(ada)).map((m) => m.id)).toEqual([original!.id]);
+  expect(await savedRectangles(ada)).toBe(1);
+
+  expect(errors, errors.join('\n')).toEqual([]);
+  await ada.context().close();
 });
