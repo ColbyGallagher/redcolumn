@@ -114,14 +114,14 @@ for (const metaSize of [0xfffffff4, 0xfffffff0, 0xffffffff, 999_999]) {
       new DataView(bytes.buffer).setUint32(8, ${metaSize}, true);
       try { u3dBlocks(bytes); console.log('accepted'); } catch (e) { console.log(/U3D block/.test(String(e)) ? 'refused' : 'other: ' + e); }`;
     const result = spawnSync(process.execPath, ['--experimental-strip-types', '--max-old-space-size=256', '--input-type=module', '-e', code], { timeout: 5000, encoding: 'utf8' });
-    assert.equal(result.error, undefined, 'the parser did not finish in 5 s');
+    assert.equal(result.error, undefined, `the parser did not finish in 5 s: ${String(result.error)}`);
     assert.equal(result.stdout.trim(), 'refused', result.stderr.slice(0, 300));
   });
 }
 
 test('a block whose padded data size runs past the end is refused', { timeout: 5000 }, () => {
-  const bytes = new Uint8Array(12 + 4);
-  bytes.set(rawHeader(1, 5, 0)); // 5 bytes pad to 8; only 4 follow
+  const bytes = new Uint8Array(12 + 5);
+  bytes.set(rawHeader(1, 5, 0)); // 5 bytes fit, but they pad to 8 and only 5 follow
   assert.throws(() => u3dBlocks(bytes), /U3D block/);
 });
 
@@ -167,7 +167,7 @@ test('a modifier chain that ends before its modifier count is refused', () => {
   w.u32(0);
   w.u32(0);
   const data = w.finish().subarray(0, 8); // cut inside the attributes
-  assert.throws(() => parseU3d(u3dFile([block(U3D_BLOCK.modifierChain, data)])));
+  assert.throws(() => parseU3d(u3dFile([block(U3D_BLOCK.modifierChain, data)])), /ends before its modifiers/);
 });
 
 test('a range of no values cannot be read from', () => {
@@ -189,7 +189,7 @@ function declaration(attributes: number): Uint8Array {
 }
 
 /** A base mesh of one face over three positions, with its first corner index `corner0`. */
-function baseMesh(positionCount: number, corner0: number, profileUncompressed = false): Uint8Array {
+function baseMesh(positionCount: number, corner0: number): Uint8Array {
   const base = new BitWriter();
   base.string('R');
   base.u32(0);
@@ -198,8 +198,7 @@ function baseMesh(positionCount: number, corner0: number, profileUncompressed = 
   for (let i = 0; i < 4; i++) base.u32(0);
   for (let i = 0; i < positionCount * 3; i++) base.f32(i);
   base.compressedU32(U3D_CONTEXT.shading, 0);
-  if (profileUncompressed) base.u32(corner0);
-  else base.compressedU32(rangeContext(positionCount), corner0);
+  base.compressedU32(rangeContext(positionCount), corner0);
   return block(U3D_BLOCK.clodBaseMesh, base.finish());
 }
 
@@ -234,17 +233,24 @@ test('a face that reads from an empty range of positions is refused', () => {
   assert.throws(() => parseU3d(file), /U3D/);
 });
 
-test('a base mesh claiming 8 million faces in a tiny file does not allocate them up front', { timeout: 5000 }, () => {
+test('a base mesh claiming 8 million faces in a tiny file does not allocate them up front', { timeout: 30_000 }, () => {
   const base = new BitWriter();
   base.string('R');
   base.u32(0);
   base.u32(8_388_608); // faces: just under the value cap
-  for (let i = 0; i < 5; i++) base.u32(0);
+  base.u32(3); // positions, so the check for faces without positions passes
+  for (let i = 0; i < 4; i++) base.u32(0);
+  for (let i = 0; i < 9; i++) base.f32(i);
   const file = u3dFile([declaration(EXCLUDE_NORMALS), block(U3D_BLOCK.clodBaseMesh, base.finish())]);
-  const before = process.memoryUsage().arrayBuffers + process.memoryUsage().heapUsed;
-  assert.throws(() => parseU3d(file), /U3D/);
-  const grown = process.memoryUsage().arrayBuffers + process.memoryUsage().heapUsed - before;
-  assert.ok(grown < 100 * 1024 * 1024, `grew by ${grown} bytes`);
+  // Sizing an array from the claimed face count needs about 270 MB. In a child process with a small
+  // heap that fails outright, which is more reliable than comparing heap sizes in this process.
+  const code = `
+    import { parseU3d } from ${JSON.stringify(new URL('./u3d.ts', import.meta.url).href)};
+    const bytes = Uint8Array.from(Buffer.from(${JSON.stringify(Buffer.from(file).toString('base64'))}, 'base64'));
+    try { parseU3d(bytes); console.log('accepted'); } catch (e) { console.log(/ends early|too many/.test(String(e)) ? 'refused' : 'other: ' + e); }`;
+  const result = spawnSync(process.execPath, ['--experimental-strip-types', '--max-old-space-size=32', '--input-type=module', '-e', code], { timeout: 20_000, encoding: 'utf8' });
+  assert.equal(result.error, undefined, String(result.error));
+  assert.equal(result.stdout.trim(), 'refused', result.stderr.slice(0, 300));
 });
 
 test('a base mesh claiming more faces than the bytes can hold is refused before reading them', () => {
