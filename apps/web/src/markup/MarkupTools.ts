@@ -679,6 +679,9 @@ function clickSpec(tool: Tool): { min: number; fixed?: number; closes?: boolean 
   return (isMarkupTool(tool) && CLICK_SHAPES[tool]) || null;
 }
 
+/** Shapes whose centres are less than this many points apart across the joining direction count as in line. */
+const CONNECT_IN_LINE_TOLERANCE = 1;
+
 /**
  * Viewer overlay implementing CAD-style markup and measurement tools. Committed markups
  * live in the MarkupStore; in-progress gestures are kept local and written once when finished,
@@ -1598,7 +1601,16 @@ export class MarkupTools implements ViewerOverlay {
     const cs = shapes.map(centre);
     const spread = (i: 0 | 1) => Math.max(...cs.map((c) => c[i])) - Math.min(...cs.map((c) => c[i]));
     const [major, minor] = spread(1) >= spread(0) ? [1, 0] : [0, 1];
-    const ordered = [...shapes].sort((a, b) => centre(a)[major]! - centre(b)[major]! || centre(a)[minor]! - centre(b)[minor]!);
+    // Shapes in line to within a point (as clicks place them) count as in line, so the other axis decides.
+    // Grouping from each group's first shape keeps that a consistent order; comparing pairs would not be.
+    const byMajor = [...shapes].sort((a, b) => centre(a)[major]! - centre(b)[major]!);
+    const ordered: Markup[] = [];
+    for (let i = 0; i < byMajor.length; ) {
+      let j = i + 1;
+      while (j < byMajor.length && centre(byMajor[j]!)[major]! - centre(byMajor[i]!)[major]! < CONNECT_IN_LINE_TOLERANCE) j++;
+      ordered.push(...byMajor.slice(i, j).sort((a, b) => centre(a)[minor]! - centre(b)[minor]!));
+      i = j;
+    }
     const joined = new Set(
       store
         .forPage(ordered[0]!.pageIndex)
