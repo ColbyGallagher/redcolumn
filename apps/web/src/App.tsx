@@ -2318,10 +2318,10 @@ export function App() {
         // A document imported before the file's records could be read: bring them in, once.
         if (cur.store.annotationsImported() && !cur.store.recordsChecked?.() && !(await restoreFileRecords(await fresh(), cur.store))) recordsUnchecked.current.add(cur.file.id);
         // A record the file holds that could not be read: say so now, not only when saving.
-        const unread = cur.store.unreadRecords?.() ?? [];
-        if (unread.length && !unreadNoticed.current.has(cur.file.id)) {
+        const unreadRecords = cur.store.unreadRecords?.() ?? [];
+        if (unreadRecords.length && !unreadNoticed.current.has(cur.file.id)) {
           unreadNoticed.current.add(cur.file.id);
-          setNotice(msg('{name} holds {what} that redcolumn could not read. They are not loaded, so quantities that depend on them may be wrong. Saving keeps them in the file as they are.', { name: cur.file.name, what: unreadRecordsText(unread) }));
+          setNotice(msg('{name} holds {what} that redcolumn could not read. They are not loaded, so quantities that depend on them may be wrong. Saving keeps them in the file as they are.', { name: cur.file.name, what: unreadRecordsText(unreadRecords) }));
         }
         // Markups other tools made, read by an older importer: read again those not edited since.
         if (!cur.store.readOnly && cur.store.annotationsImported() && cur.store.importVersion() < IMPORT_VERSION) {
