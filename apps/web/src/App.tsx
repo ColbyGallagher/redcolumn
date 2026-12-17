@@ -59,7 +59,7 @@ import type { ExcelCell } from './sheetsync/liveSync';
 import { NEW_REPLY, replyColumn, toSyncTable } from './sheetsync/keyed';
 import { NEW_REPLY_LABEL } from './sheetsync/importExcel';
 import { localExcel } from './sheetsync/targets';
-import { askText, AskTextHost } from './components/AskText';
+import { askConfirm, askText, AskTextHost } from './components/AskText';
 import { parseSecret } from './studio/crypto/keys';
 import { parseProjectKey, rememberProjectKey } from './studio/crypto/sealedDrive';
 import { rememberSessionKeys } from './studio/crypto/store';
@@ -8141,7 +8141,12 @@ export function App() {
     const targets = ms.filter((m) => m.type !== 'hyperlink' && m.type !== 'space' && !m.locked && store.mayEdit(m));
     if (!targets.length) return;
     const n = `${targets.length} markup${targets.length === 1 ? '' : 's'}`;
-    if (!confirm(msg('Flatten {n} into the page? {value} part of the drawing and can no longer be edited. The file as it is now is kept as a revision.', { n, value: targets.length === 1 ? msg('It becomes') : msg('They become') }))) return;
+    const ok = await askConfirm(
+      msg('Flatten'),
+      msg('{count, plural, one {Flatten # markup into the page? It becomes part of the drawing and can no longer be edited.} other {Flatten # markups into the page? They become part of the drawing and can no longer be edited.}} The file as it is now is kept as a revision.', { count: targets.length }),
+      msg('Flatten'),
+    );
+    if (!ok) return;
     try {
       // The PDF's own annotations the targets stand for (with their replies and states) go too.
       const imported = store.importedAnnotations();
