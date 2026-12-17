@@ -172,7 +172,7 @@ export const COVERAGE: Record<string, Coverage> = {
   'file.exportCsv': 'todo',
   'file.exportFdf': 'todo',
   'file.exportImages': 'todo',
-  'file.exportSummary': 'todo',
+  'file.exportSummary': { spec: 'export-names' },
   'file.exportRegister': { spec: 'register' },
   'file.exportXfdf': 'todo',
   'file.exportXlsx': { spec: 'excel-round-trip' },
