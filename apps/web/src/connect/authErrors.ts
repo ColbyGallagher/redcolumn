@@ -15,6 +15,18 @@ export function describeAuthError(err: unknown): string {
         return msg('Enter both your email address and password.');
       case 'rate_limited':
         return msg('Too many attempts. Please wait a moment and try again.');
+      case 'invalid_code':
+        return msg('That code was not accepted. Check the code and try again.');
+      case 'invalid_challenge':
+        return msg('Your sign-in expired. Enter your email address and password again.');
+      case 'totp_unavailable':
+        return msg('Two-factor sign-in is not available on this server. Ask an administrator.');
+      case 'totp_already_enabled':
+        return msg('Two-factor authentication is already turned on.');
+      case 'totp_not_started':
+        return msg('Start setting up two-factor authentication again to get a new key.');
+      case 'unauthenticated':
+        return msg('You are no longer signed in. Sign in again to continue.');
       case 'invite_not_found':
         return msg('This invitation link is invalid or no longer available.');
       case 'invite_expired':
@@ -42,4 +54,31 @@ export function describeAuthError(err: unknown): string {
     }
   }
   return msg('Could not reach the server. Check your connection and try again.');
+}
+
+/** Human-readable message for an `?oidcError=...` query parameter returned by `/auth/oidc/callback`. */
+export function describeOidcError(code: string): string {
+  switch (code) {
+    case 'no_account':
+      return msg('No account was found for your single sign-on email. Ask an administrator to invite you.');
+    case 'account_disabled':
+      return msg('This account has been disabled. Ask an administrator for help.');
+    case 'email_unverified':
+      return msg('Your identity provider did not verify your email address, so single sign-on could not link your account.');
+    case 'link_blocked':
+      return msg('This account cannot be linked automatically. Sign in with your password instead.');
+    case 'totp_required':
+      return msg('This account uses two-factor authentication. Sign in with your email address and password instead.');
+    case 'access_denied':
+      return msg('Single sign-on was cancelled.');
+    case 'invalid_state':
+      return msg('Your single sign-on session expired. Try signing in again.');
+    case 'provider_unavailable':
+      return msg('Single sign-on is temporarily unavailable. Try again or sign in with your password.');
+    case 'token_exchange_failed':
+    case 'invalid_token':
+      return msg('Single sign-on could not be verified. Try again or ask an administrator.');
+    default:
+      return msg('Single sign-on failed. Try again or sign in with your password.');
+  }
 }

@@ -63,6 +63,8 @@ const documentFirst = <T extends { type: string }>(items: readonly T[]): T[] => 
 
 /** The status an issue is raised with when the document was given no project statuses. */
 const FALLBACK_STATUS = 'open';
+/** The fields a person changes by moving or reshaping a markup, which confirms a position carried to a newer revision. */
+const PLACING_KEYS: readonly string[] = ['points', 'holes', 'rotation', 'bulges', 'holeBulges', 'arcAngles'];
 /** An issue's title is taken from what its markup says, no longer than this. */
 const MAX_ISSUE_TITLE = 200;
 
@@ -81,6 +83,7 @@ function summarizeOps(ops: readonly Operation[]): ChangeSummary {
   if (types.has('markup.create')) return { kind: 'add', count: count('markup.create') };
   if (types.has('markup.delete')) return { kind: 'delete', count: count('markup.delete') };
   if (types.has('markup.restore')) return { kind: 'restore', count: count('markup.restore') };
+  if (types.has('placement.delete') && !types.has('placement.create')) return { kind: 'delete', count: count('placement.delete') };
   if (types.has('placement.patch') && !types.has('markup.patch')) return { kind: 'move', count: count('placement.patch') };
   if (types.has('markup.patch')) return { kind: 'edit', count: count('markup.patch') };
   if (types.has('issue.patch')) return { kind: 'check' };
@@ -641,7 +644,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
         if (!draft.label) draft.label = this.changeLabel({ kind: 'add', count: 1 });
       } else {
         const before = this.projectedMap.get(primary.id);
-        if (before) this.emitDiffIntoDraft(draft, before, primary, this.changeLabel({ kind: 'replace' }));
+        if (before) this.emitDiffIntoDraft(draft, before, primary, this.changeLabel({ kind: 'replace' }), true);
       }
 
       for (const followed of plan.put.slice(1)) {
@@ -672,10 +675,13 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
           mayEdit: (m) => this.mayEdit(m),
           hasConnectors: this.hasConnectors,
         });
+        // New text with new points is the box refitted to it, which says nothing about where it belongs.
+        const placing = !('text' in rest) && [...PLACING_KEYS, 'pageIndex'].some((key) => key in rest);
         for (let i = 0; i < plan.put.length; i++) {
           const next = plan.put[i]!;
           const prev = i === 0 ? before : this.projectedMap.get(next.id);
-          if (prev) this.emitDiffIntoDraft(draft, prev, next, i === 0 ? this.changeLabel({ kind: 'edit', count: 1 }) : null);
+          // Only the first is the person's change; the rest are connectors following it.
+          if (prev) this.emitDiffIntoDraft(draft, prev, next, i === 0 ? this.changeLabel({ kind: 'edit', count: 1 }) : null, i === 0 && placing);
         }
       }
       // As on a file on this device, whoever may change the document may set these on any markup.
@@ -956,6 +962,10 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
         const deleteOps: UndoOpSpec[] = [];
         let placeRestore: UndoOpSpec | null = null;
 
+        // A position carried to this revision is only where the comment was put here. Deleting it
+        // takes the comment off this revision and leaves it, and its other places, as they are.
+        const carried = !!placement && !placement.deleted && placement.method !== 'original';
+
         if (placement && !placement.deleted) {
           const prevPlaceDelOp = versionOf(placement, 'deleted').op;
           const placeDelOpId = this.newId();
@@ -978,6 +988,14 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
           const spec = { entityId: placement.id, payload: {}, groups: ['deleted'], sourceOpId: placeDelOpId };
           deleteOps.push({ ...spec, type: 'placement.delete' });
           placeRestore = { ...spec, type: 'placement.restore' };
+        }
+
+        if (carried) {
+          this.applyDraftOps(draft, ops);
+          draft.inverse.unshift(placeRestore!);
+          draft.forward.push(...deleteOps);
+          draft.forwardChecks.push({ kind: 'placement', entityId: placement.id, group: 'deleted' });
+          continue;
         }
 
         const prevMarkupDelOp = versionOf(markupRec, 'deleted').op;
@@ -1451,7 +1469,8 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     draft.checks.push(check);
   }
 
-  private emitDiffIntoDraft(draft: PendingBatchDraft, before: Markup, after: Markup, label: string | null): void {
+  /** `placing` says the change is a person's own, so moving or reshaping the markup settles its position. */
+  private emitDiffIntoDraft(draft: PendingBatchDraft, before: Markup, after: Markup, label: string | null, placing = false): void {
     const diff = diffMarkup(before, after);
     const now = this.clock();
     const ops: Operation[] = [];
@@ -1516,6 +1535,13 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
 
     // 2. Placement change (either cross-page move or same-page geometry patch).
     const oldPlacement = this.placementByMarkup.get(before.id);
+    // A person moving a position carried to a newer revision (suggested or already confirmed) has
+    // placed it themselves. The placement a comment was raised with stays `original`.
+    const moved = placing && (diff.pageChanged || PLACING_KEYS.some((key) => key in diff.geometryPatch));
+    const byHand: Pick<Placement, 'method' | 'confidence' | 'state'> | null =
+      moved && oldPlacement && oldPlacement.method !== 'original' && (oldPlacement.method !== 'manual' || oldPlacement.state !== 'confirmed')
+        ? { method: 'manual', confidence: null, state: 'confirmed' }
+        : null;
     if (diff.pageChanged && oldPlacement && !oldPlacement.deleted) {
       const nextPageId = this.requirePageId(after.pageIndex);
       const { geometry: nextGeometry } = splitMarkup(after);
@@ -1545,9 +1571,9 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
             revisionId: this.revisionId,
             pageId: nextPageId,
             geometry: nextGeometry,
-            method: oldPlacement.method,
-            confidence: oldPlacement.confidence,
-            state: oldPlacement.state,
+            method: byHand?.method ?? oldPlacement.method,
+            confidence: byHand ? byHand.confidence : oldPlacement.confidence,
+            state: byHand?.state ?? oldPlacement.state,
           },
           clientTime: now,
         },
@@ -1584,14 +1610,16 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
       const confPlace = own(this.confirmed.placements, oldPlacement.id);
       const preOpId = versionOf(oldPlacement, 'geometry').op;
       const opId = this.newId();
-      const payload = { geometry: diff.geometryPatch };
+      const payload = { geometry: diff.geometryPatch, ...(byHand ? { placed: byHand } : {}) };
+      const groups = byHand ? ['geometry', 'state'] : ['geometry'];
+      const preStateOpId = versionOf(oldPlacement, 'state').op;
       ops.push({
         opId,
         schemaVersion: PROTOCOL_VERSION,
         streamId: this.streamId,
         type: 'placement.patch',
         entityId: oldPlacement.id,
-        basedOn: { geometry: baseForGroup(confPlace, oldPlacement, 'geometry') },
+        basedOn: Object.fromEntries(groups.map((g) => [g, baseForGroup(confPlace, oldPlacement, g)])),
         payload,
         clientTime: now,
       });
@@ -1603,21 +1631,27 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
         expectedOpId: opId,
         preOpId,
       });
+      if (byHand) {
+        this.recordGroupCheck(draft, { kind: 'placement', entityId: oldPlacement.id, group: 'state', expectedOpId: opId, preOpId: preStateOpId });
+      }
       draft.inverse.unshift({
         type: 'placement.patch',
         entityId: oldPlacement.id,
-        payload: { geometry: diff.inverseGeometryPatch },
-        groups: ['geometry'],
+        payload: {
+          geometry: diff.inverseGeometryPatch,
+          ...(byHand ? { placed: { method: oldPlacement.method, confidence: oldPlacement.confidence, state: oldPlacement.state } } : {}),
+        },
+        groups,
         sourceOpId: opId,
       });
       draft.forward.push({
         type: 'placement.patch',
         entityId: oldPlacement.id,
         payload: structuredClone(payload) as Record<string, unknown>,
-        groups: ['geometry'],
+        groups,
         sourceOpId: opId,
       });
-      draft.forwardChecks.push({ kind: 'placement', entityId: oldPlacement.id, group: 'geometry' });
+      for (const group of groups) draft.forwardChecks.push({ kind: 'placement', entityId: oldPlacement.id, group });
     }
 
     if (!ops.length) return;
@@ -2480,6 +2514,23 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
       for (const id of d.step.sourceOpIds) if (rejectedOpIds.has(id)) d.refusedSourceOpIds.add(id);
     }
     this.undoStack = this.undoStack.flatMap((step) => remainingStep(step, rejectedOpIds) ?? []);
+  }
+
+  /** The markups shown here at a position carried from an earlier revision that nobody has confirmed. */
+  suggestedPlacements(): ReadonlySet<string> {
+    return new Set([...this.placementByMarkup].filter(([, p]) => p.state === 'suggested').map(([markupId]) => markupId));
+  }
+
+  /**
+   * The markups whose position on this revision nobody has confirmed: those suggested, and those
+   * recorded as not found here. Anything that writes the document out as fact leaves them out.
+   */
+  unconfirmedPlacements(): ReadonlySet<string> {
+    return new Set(
+      Object.values(this.view.placements)
+        .filter((p) => !p.deleted && p.revisionId === this.revisionId && p.state !== 'confirmed')
+        .map((p) => p.markupId),
+    );
   }
 
   private refreshProjection(): void {

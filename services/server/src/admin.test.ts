@@ -50,7 +50,7 @@ describe('admin CLI argument validation', () => {
     const lines = { stdout: [] as string[], stderr: [] as string[] };
     assert.equal(await runCli(['--help'], makeCliIo(lines)), 0);
     const help = lines.stdout.join('\n');
-    for (const cmd of ['migrate', 'create-admin', 'reset-password', 'backup', 'restore', 'verify']) {
+    for (const cmd of ['migrate', 'create-admin', 'reset-password', 'reset-mfa', 'backup', 'restore', 'verify']) {
       assert.match(help, new RegExp(`\\b${cmd}\\b`));
     }
     assert.doesNotMatch(help, /--password </);
@@ -529,7 +529,7 @@ describe('admin lifecycle integration (Postgres)', { skip: !DATABASE_URL }, () =
     });
 
     assert.equal(manifest.version, 1);
-    assert.equal(manifest.schemaVersion, '0007');
+    assert.equal(manifest.schemaVersion, '0012');
     assert.equal(manifest.blobs.length, 1);
     assert.equal(manifest.blobs[0]!.path, storageKey);
     assert.equal(manifest.blobs[0]!.sha256, pdfSha);

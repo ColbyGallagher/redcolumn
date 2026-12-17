@@ -3,6 +3,7 @@ import { DEFAULT_STATUSES } from '@nb/policy';
 import type { Kysely, Transaction } from 'kysely';
 import type { UserProfile } from './auth.ts';
 import type { Database, ProjectRole } from './db.ts';
+import { appendProjectAuditEvent, loadUserLanesInProject } from './accessPreview.ts';
 import { DEFAULT_CLOSING } from './documentAccess.ts';
 import { createInvite, isValidEmail } from './invites.ts';
 import { lockProject } from './projectLock.ts';
@@ -585,6 +586,24 @@ export async function updateProjectMemberRole(
       .where('id', '=', targetUserId)
       .executeTakeFirstOrThrow();
 
+    if (target.role !== nextRole) {
+      await appendProjectAuditEvent(trx, {
+        projectId,
+        actorId,
+        opType: 'access.changed',
+        entityId: targetUserId,
+        payload: {
+          type: 'access.changed',
+          action: 'update_role',
+          userId: targetUserId,
+          displayName: userRow.name,
+          previousRole: target.role,
+          nextRole,
+        },
+        now,
+      });
+    }
+
     return {
       ok: true,
       member: {
@@ -620,11 +639,12 @@ export async function removeProjectMember(
       return { ok: false, status: 409, code: 'last_admin' };
     }
 
-    const { email_lower: targetEmail } = await trx
+    const { email_lower: targetEmail, name: targetName } = await trx
       .selectFrom('users')
-      .select('email_lower')
+      .select(['email_lower', 'name'])
       .where('id', '=', targetUserId)
       .executeTakeFirstOrThrow();
+    const removedLanes = await loadUserLanesInProject(trx, projectId, targetUserId);
     await revokePendingInvites(trx, projectId, { createdBy: targetUserId, sentTo: targetEmail }, now);
 
     await trx
@@ -652,6 +672,22 @@ export async function removeProjectMember(
         )
         .execute();
     }
+
+    await appendProjectAuditEvent(trx, {
+      projectId,
+      actorId,
+      opType: 'access.changed',
+      entityId: targetUserId,
+      payload: {
+        type: 'access.changed',
+        action: 'remove',
+        userId: targetUserId,
+        displayName: targetName,
+        previousRole: target.role,
+        removedLaneIds: removedLanes.map((l) => l.laneId),
+      },
+      now,
+    });
 
     return { ok: true, userId: targetUserId };
   });
