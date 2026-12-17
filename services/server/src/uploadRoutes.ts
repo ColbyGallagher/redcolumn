@@ -36,6 +36,7 @@ const MAX_FILENAME_LENGTH = 255;
 const MAX_DOC_NUMBER_LENGTH = 128;
 const MAX_DOC_TITLE_LENGTH = 255;
 const MAX_REVISION_LABEL_LENGTH = 64;
+const MAX_DERIVED_SUMMARY_LENGTH = 500;
 const CONTENT_RANGE_RE = /^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i;
 
 function parseChunkOffset(request: FastifyRequest): { ok: true; offset: number } | { ok: false; error: string } {
@@ -88,6 +89,9 @@ function getPgErrorInfo(err: unknown): { code?: string; constraint?: string } {
 /** The project roles that may add documents and revisions. A viewer changes nothing. */
 const UPLOADER_ROLES: ReadonlySet<ProjectRole> = new Set<ProjectRole>(['project_admin', 'reviewer']);
 
+/** The project roles that control documents, who alone may issue a derived revision. */
+const DOCUMENT_CONTROL_ROLES: ReadonlySet<ProjectRole> = new Set<ProjectRole>(['project_admin']);
+
 /** The user may no longer upload, found while committing an upload. */
 class UploadForbiddenError extends Error {}
 
@@ -101,6 +105,7 @@ async function mayUpload(
   session: SessionInfo,
   projectId: string,
   lock = false,
+  roles: ReadonlySet<ProjectRole> = UPLOADER_ROLES,
 ): Promise<boolean> {
   if (session.user.isAdmin) return true;
   let query = db
@@ -110,7 +115,7 @@ async function mayUpload(
     .where('user_id', '=', session.user.id);
   if (lock) query = query.forShare();
   const membership = await query.executeTakeFirst();
-  return !!membership && membership.state === 'active' && UPLOADER_ROLES.has(membership.role);
+  return !!membership && membership.state === 'active' && roles.has(membership.role);
 }
 
 /**
@@ -221,6 +226,8 @@ export async function registerUploadRoutes(
       discipline?: unknown;
       revisionLabel?: unknown;
       sheetSuggestions?: unknown;
+      derivedFromRevisionId?: unknown;
+      derivedSummary?: unknown;
     };
   }>('/api/projects/:projectId/uploads', async (request, reply) => {
     const { projectId } = request.params;
@@ -252,6 +259,12 @@ export async function registerUploadRoutes(
       expectedSha256 = validateSha256(typeof body.expectedSha256 === 'string' ? body.expectedSha256.trim().toLowerCase() : '');
     } catch {
       return reply.code(400).send({ error: 'invalid_sha256' });
+    }
+
+    // Refused by role before anything is looked up, so the answer says nothing about what exists.
+    const derived = body.derivedFromRevisionId !== undefined && body.derivedFromRevisionId !== null;
+    if (derived && !(await mayUpload(db, session, projectId, false, DOCUMENT_CONTROL_ROLES))) {
+      return reply.code(403).send({ error: 'forbidden' });
     }
 
     let documentId: string | null = null;
@@ -303,6 +316,48 @@ export async function registerUploadRoutes(
       revisionLabel = body.revisionLabel.trim();
     }
 
+    // A derived revision is made from a revision of the same document that the server has read.
+    // One of another document or project is the same 404 as one that does not exist.
+    let derivedFromRevisionId: string | null = null;
+    let derivedSummary: string | null = null;
+    if (derived) {
+      if (typeof body.derivedFromRevisionId !== 'string' || !body.derivedFromRevisionId.trim() || !documentId) {
+        return reply.code(400).send({ error: 'invalid_derived_from' });
+      }
+      const source = await db
+        .selectFrom('revisions')
+        .select(['id', 'processing_status'])
+        .where('id', '=', body.derivedFromRevisionId.trim())
+        .where('document_id', '=', documentId)
+        .executeTakeFirst();
+      if (!source) {
+        return reply.code(404).send({ error: 'revision_not_found' });
+      }
+      if (source.processing_status !== 'ready') {
+        return reply.code(409).send({ error: 'revision_not_ready' });
+      }
+      derivedFromRevisionId = source.id;
+    }
+    if (body.derivedSummary !== undefined && body.derivedSummary !== null) {
+      if (!derived || typeof body.derivedSummary !== 'string' || body.derivedSummary.trim().length > MAX_DERIVED_SUMMARY_LENGTH || body.derivedSummary.includes('\0')) {
+        return reply.code(400).send({ error: 'invalid_derived_summary' });
+      }
+      derivedSummary = body.derivedSummary.trim() || null;
+    }
+
+    // Said before any bytes are sent. Completing the upload checks again, for one made meanwhile.
+    if (documentId) {
+      const taken = await db
+        .selectFrom('revisions')
+        .select('id')
+        .where('document_id', '=', documentId)
+        .where('label', '=', revisionLabel)
+        .executeTakeFirst();
+      if (taken) {
+        return reply.code(409).send({ error: 'revision_label_conflict' });
+      }
+    }
+
     const parsedSuggestions = parseSheetSuggestions(body.sheetSuggestions);
     if (!parsedSuggestions.ok) {
       return reply.code(400).send({ error: 'invalid_sheet_suggestions', detail: parsedSuggestions.error });
@@ -332,6 +387,8 @@ export async function registerUploadRoutes(
           state: 'uploading',
           revision_id: null,
           error_message: null,
+          derived_from_revision_id: derivedFromRevisionId,
+          derived_summary: derivedSummary,
         })
         .execute();
     } catch (err) {
@@ -675,7 +732,8 @@ export async function registerUploadRoutes(
         try {
           await db.transaction().execute(async (trx) => {
             // Checking a large file takes a while: the role may have changed since the request came in.
-            if (!(await mayUpload(trx, session, projectId, true))) throw new UploadForbiddenError();
+            const roles = claimed.derived_from_revision_id ? DOCUMENT_CONTROL_ROLES : UPLOADER_ROLES;
+            if (!(await mayUpload(trx, session, projectId, true, roles))) throw new UploadForbiddenError();
             if (!documentId) {
               documentId = randomUUID();
               const docNumber = claimed.document_number ?? deriveDocumentNumber(claimed.filename, documentId);
@@ -717,6 +775,8 @@ export async function registerUploadRoutes(
                 processing_error: null,
                 issued_by: session.user.id,
                 issued_at: new Date(),
+                derived_from_revision_id: claimed.derived_from_revision_id,
+                derived_summary: claimed.derived_summary,
               })
               .execute();
 

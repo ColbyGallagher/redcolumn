@@ -225,6 +225,7 @@ import { CadConvertDialog } from './components/CadConvertDialog';
 import { CadReportBar } from './components/CadReportBar';
 import { setDocumentInfo, type EditableInfo } from './documents/docInfo';
 import { assertCertificationAllowsMarkups, assertKeepsSignatures, hasSignature } from './documents/signedBytes';
+import { structureOptions } from './documents/structureOptions';
 import { rememberPassword } from './documents/idPasswords';
 import { LabelRegionsPanel } from './components/LabelRegionsPanel';
 import { exportStandard, parseStandardFile, standardFileName, standardHash, standardOfProject, withDefaults, type DrawingStandard } from './sheets/standards';
@@ -257,6 +258,8 @@ import { ProjectsTab } from './review/ProjectsTab';
 import { heldDocuments } from './review/heldDocuments';
 import { serverWorkspace } from './review/serverWorkspace';
 import { ServerViewArea } from './review/ServerViewArea';
+import { DerivedDraftBar } from './review/DerivedDraftBar';
+import { isDerivedDraftId, onDraftDeleted } from './review/derivedDrafts';
 import { ServerViewTabs } from './review/ServerViewTabs';
 import { viewTitle } from './review/serverText';
 import { afterViewGone, frontView, NO_SERVER_VIEWS, OVERVIEW, tabAfterClosing, tabAlong, viewKey, type PaneTab } from './review/serverViews';
@@ -300,6 +303,7 @@ import { UnsavedChangesDialog, askSaveChanges } from './components/UnsavedChange
 import { setAssistantOn } from './desktop/assistantFlag';
 import { hasFacet, hasReplyFacet, hasYjs, isSynced, requireFileSteps, type AppDocument } from './review/facets';
 import { isTicked, mayChooseStatus, mayTick } from './review/statusUi';
+import { exportableMarkups, openCommentsLeftOut } from './review/exportableMarkups';
 import { applyFacetPolicy, facetOfCommand, facetOfTool, hiddenRibbonTabs, panelUnavailable, toolsFor } from './review/facetUi';
 import { serverFileId, type RevisionTarget } from './review/documentsApi';
 import type { ReviewDocument } from './review/ReviewDocument';
@@ -876,8 +880,8 @@ async function annotatedBytes(
   let exportColumns = cur.store.columnSet().columns;
   let exportStatuses = cur.store.columnSet().statuses;
   if (isReviewDocument(cur.store)) {
-    const { projectMarkupsForPdfExport } = await import('./review/annotatedPdfExport');
-    const projected = projectMarkupsForPdfExport(rawMarkups, {
+    const { confirmedMarkups, projectMarkupsForPdfExport } = await import('./review/annotatedPdfExport');
+    const projected = projectMarkupsForPdfExport(confirmedMarkups(rawMarkups, cur.store), {
       statuses: exportStatuses,
       extraColumns: exportColumns,
     });
@@ -894,24 +898,14 @@ async function annotatedBytes(
     ...(appending ? { open: async (b: ArrayBuffer) => (await import('./documents/incremental')).openAppending(b) } : {}),
     // Greek and Cyrillic text would be question marks in the standard fonts: the Liberation fonts show it, and an installed font shows CJK.
     fallbackFont: async (doc, name, text) => (await import('./documents/archiveFonts')).embedFontForText(doc, name, text),
-    scaleFor: (i) => cur.store.scaleFor(i),
-    viewports: cur.store.allViewports(),
-    links: options.links === false ? [] : cur.store.allLinks(),
-    imported: cur.store.importedAnnotations(),
-    importedSpaces: cur.store.importedSpaces(),
-    pageScales: cur.store.allScales(),
-    geo: cur.store.editedGeo(),
+    ...structureOptions(cur.store, cur.doc.pages.length),
+    ...(options.links === false ? { links: [] } : {}),
     columns: exportColumns,
     statuses: exportStatuses,
     assemblies: cur.store.assemblies(),
     estimating: cur.store.estimating(),
     portals: cur.store.portals(),
     aiReview: cur.store.aiReviewForSave(),
-    places: cur.store.places(),
-    // Sheet numbers become the PDF's page labels, so other readers show them too.
-    pageLabels: cur.doc.pages.map((_, i) => cur.store.allSheets()[i]?.number || null),
-    // Until the file's own outline has been read in, leave it as it is.
-    ...(cur.store.outlineImported() ? { bookmarks: cur.store.bookmarks() } : {}),
   });
   fonts.done();
   return out;
@@ -2184,6 +2178,19 @@ export function App() {
       }
     },
     [openStored, ctl, ctlB],
+  );
+
+  /** Opens a working copy of a server revision, a local document a new revision is issued from. */
+  const openDerivedDraft = useCallback(
+    async (target: RevisionTarget) => {
+      const asker = serverWorkspace.userId;
+      if (asker === null) return;
+      const { createWorkingCopy } = await import('./review/derivedWorkingCopy');
+      const copy = await createWorkingCopy(target, asker);
+      await openStored(copy.file, copy.bytes, 'a');
+      void refreshLibrary();
+    },
+    [openStored, refreshLibrary],
   );
 
   /**
@@ -4229,7 +4236,7 @@ export function App() {
                   const set = cur.store.columnSet();
                   const scales = cur.store.allScales();
                   const viewports = cur.store.allViewports();
-                  const all = cur.store.all();
+                  const all = exportableMarkups(cur.store, cur.store.all());
                   const ctxCells: CellContext = {
                     scaleOf: (m) => scaleOfMarkup(m, scales[m.pageIndex] ?? DEFAULT_SCALE, viewports),
                     sheets: cur.store.allSheets(),
@@ -5016,6 +5023,9 @@ export function App() {
     },
     [setTabs, showInPane, ctl, ctlB, retireServerDocument],
   );
+
+  // A derived revision's working copy deleted from this device closes wherever it is open.
+  useEffect(() => onDraftDeleted((id) => (['a', 'b'] as const).forEach((pane) => closeTab(pane, id, false))), [closeTab]);
 
   /** The server documents open here, made by the person signed in, that have changes not sent or refused, and whether any is kept in this window only. */
   const unsentServerChanges = useCallback(() => {
@@ -6477,8 +6487,8 @@ export function App() {
     g.scale(scale, scale);
     g.translate(-x0, -y0);
     const store = o.store;
-    const legends = { all: () => store.all(), scaleFor: (p: number) => store.scaleFor(p), scaleOf: (m: Markup) => store.scaleOf(m) };
-    if (withMarkups) for (const m of store.forPage(pageIndex).sort((a, b) => a.createdAt - b.createdAt)) drawMarkup(g, m, scale, store.scaleOf(m), legends);
+    const legends = { all: () => exportableMarkups(store, store.all()), scaleFor: (p: number) => store.scaleFor(p), scaleOf: (m: Markup) => store.scaleOf(m) };
+    if (withMarkups) for (const m of exportableMarkups(store, store.forPage(pageIndex)).sort((a, b) => a.createdAt - b.createdAt)) drawMarkup(g, m, scale, store.scaleOf(m), legends);
     return { canvas, x0, y0, w, h, scale, originPx: [Math.floor(x0 * scale), Math.floor(y0 * scale)] as Point };
   };
 
@@ -6582,8 +6592,8 @@ export function App() {
       const g = c.getContext('2d')!;
       g.scale(scale, scale);
       g.translate(-x0, -y0);
-      const legends = { all: () => store.all(), scaleFor: (p: number) => store.scaleFor(p), scaleOf: (m: Markup) => store.scaleOf(m) };
-      for (const m of store.forPage(pageIndex).sort((a, b) => a.createdAt - b.createdAt)) drawMarkup(g, m, scale, store.scaleOf(m), legends);
+      const legends = { all: () => exportableMarkups(store, store.all()), scaleFor: (p: number) => store.scaleFor(p), scaleOf: (m: Markup) => store.scaleOf(m) };
+      for (const m of exportableMarkups(store, store.forPage(pageIndex)).sort((a, b) => a.createdAt - b.createdAt)) drawMarkup(g, m, scale, store.scaleOf(m), legends);
       overlay = c.toDataURL('image/png');
     }
     return { pdf: bytesToBase64(new Uint8Array(bytes)), width: w, height: h, ...(overlay ? { overlay } : {}) };
@@ -7352,7 +7362,7 @@ export function App() {
         held.push(h);
         const cur = h.open;
         const set = cur.store.columnSet();
-        const all = cur.store.all();
+        const all = exportableMarkups(cur.store, cur.store.all());
         const scales = cur.store.allScales();
         const viewports = cur.store.allViewports();
         sources.push({
@@ -7423,7 +7433,7 @@ export function App() {
   // Keep a spreadsheet in step with the Markups list, when this document has one connected.
   const sheetSync = useSheetSync(activeOpen?.file.name ?? null);
   const syncTable = useMemo(
-    () => (sheetSync.link || syncOpen ? toTable(withThreads(buildRows(markups.filter((m) => m.type !== 'space'), cellContext, listFilters, listSort, ws.list.advanced), cellContext), visibleListColumns) : null),
+    () => (sheetSync.link || syncOpen ? toTable(withThreads(buildRows(exportableMarkups(activeOpen?.store, markups).filter((m) => m.type !== 'space'), cellContext, listFilters, listSort, ws.list.advanced), cellContext), visibleListColumns) : null),
     // The context and layout are rebuilt every render; these are what they depend on.
     [sheetSync.link, syncOpen, markups, scaleOf, sheets, columnSet, ws.list],
   );
@@ -7438,7 +7448,7 @@ export function App() {
   );
   const saveRegisterTemplate = (t: RegisterTemplate) => updateWorkspace((w) => ({ ...w, registerTemplates: [...(w.registerTemplates ?? []).filter((x) => x.id !== t.id), t] }));
   /** The markups a register lists: those that say something (a comment, text, or a reply), or every markup. Spaces are never comments. */
-  const registerMarkups = (scope: RegisterScope) => markups.filter((m) => m.type !== 'space' && (scope === 'all' || isComment(m)));
+  const registerMarkups = (scope: RegisterScope) => exportableMarkups(activeOpen?.store, markups).filter((m) => m.type !== 'space' && (scope === 'all' || isComment(m)));
   /** The register template that says what closed means for this document: the one picked in Close-out, else the client's. */
   const closeOutTemplateOf = (store: AppDocument) => (closeOutTemplate === null ? templateFor(registerTemplates, store.drawingStandard()?.id) : registerTemplates.find((t) => t.id === closeOutTemplate));
   // A followed link: once its document is in front and has its markups, go to the comment.
@@ -7536,7 +7546,7 @@ export function App() {
     if (!activeOpen) return;
     // Preferences › Markups List › Exclude Filtered Markups on Export, as for the CSV.
     const only = prefs.excludeFilteredOnExport;
-    const rows = withThreads(buildRows(markups, cellContext, only ? listFilters : {}, listSort, only ? ws.list.advanced : null), cellContext);
+    const rows = withThreads(buildRows(exportableMarkups(activeOpen.store, markups), cellContext, only ? listFilters : {}, listSort, only ? ws.list.advanced : null), cellContext);
     const bytes = exportListWorkbook({ rows, columns: visibleListColumns, statuses: columnSet.statuses, docId: activeOpen.file.id, exportedAt: new Date().toISOString() });
     download(activeOpen.file.name.replace(/\.pdf$/i, '') + ' markups.xlsx', new Blob([bytes as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
   };
@@ -7564,7 +7574,7 @@ export function App() {
     // A column taken from Excel stays the person's own there: it is not written as one of the table's.
     const fromExcel = new Set((sheetSync.link?.excelColumns ?? []).map((c) => c.key));
     const columns = (JSON.parse(syncColumnKeys) as string[]).flatMap((k) => (fromExcel.has(k) ? [] : (all.get(k) ?? [])));
-    const table = toSyncTable(withThreads(buildRows(markups.filter((m) => m.type !== 'space'), cellContext, {}, null), cellContext), columns, { statuses: columnSet.statuses, replyColumns: [replyColumn(NEW_REPLY, NEW_REPLY_LABEL)] });
+    const table = toSyncTable(withThreads(buildRows(exportableMarkups(activeOpen?.store, markups).filter((m) => m.type !== 'space'), cellContext, {}, null), cellContext), columns, { statuses: columnSet.statuses, replyColumns: [replyColumn(NEW_REPLY, NEW_REPLY_LABEL)] });
     // The sheet shows which cells are taken back: none in a document that cannot be changed, and only
     // the status, checkmark and replies of someone else's markup.
     const store = activeOpen?.store;
@@ -7585,7 +7595,7 @@ export function App() {
   const quantitiesSheet = async () => {
     const { buildReport, reportPageLabel } = await import('./takeoff/reports');
     const { reportSheet } = await import('./takeoff/reportFiles');
-    const table = buildReport('byItem', { markups, assemblies: takeoffAssemblies, items: estimating.items, ctx: cellContext, pageLabel: reportPageLabel(sheets) });
+    const table = buildReport('byItem', { markups: exportableMarkups(activeOpen?.store, markups), assemblies: takeoffAssemblies, items: estimating.items, ctx: cellContext, pageLabel: reportPageLabel(sheets) });
     return { ...reportSheet(table), name: 'Quantities' };
   };
   const [syncExtras, setSyncExtras] = useState<SheetSpec[]>([]);
@@ -7672,7 +7682,7 @@ export function App() {
       const { buildReports, scopeMarkups, scopeLabel, scaleNote, reportPageLabel } = await import('./takeoff/reports');
       const { reportsXlsx, reportCsv, reportFileName } = await import('./takeoff/reportFiles');
       const listIds = new Set(buildRows(markups.filter((m) => m.type !== 'space'), cellContext, listFilters, listSort, ws.list.advanced).map((r) => r.markup.id));
-      const scoped = scopeMarkups(markups, req.scope, { pageIndex, selected: toolsState.selected, listIds });
+      const scoped = scopeMarkups(exportableMarkups(cur.store, markups), req.scope, { pageIndex, selected: toolsState.selected, listIds });
       const pageLabel = reportPageLabel(cur.store.allSheets());
       const tables = buildReports(req.reports, { markups: scoped, assemblies: takeoffAssemblies, items: estimating.items, ctx: cellContext, pageLabel });
       const base = cur.file.name.replace(/\.pdf$/i, '');
@@ -7705,7 +7715,7 @@ export function App() {
   /** What each report scope covers, for the dialog (measurements only: the reports ignore other markups). */
   const reportCounts = useMemo(() => {
     if (!reportsOpen) return { all: 0, page: 0, selection: 0, list: 0 };
-    const measured = markups.filter((m) => isMeasureKind(m.type));
+    const measured = exportableMarkups(activeOpen?.store, markups).filter((m) => isMeasureKind(m.type));
     const listIds = new Set(buildRows(markups.filter((m) => m.type !== 'space'), cellContext, listFilters, listSort, ws.list.advanced).map((r) => r.markup.id));
     return { all: measured.length, page: measured.filter((m) => m.pageIndex === pageIndex).length, selection: measured.filter((m) => toolsState.selected.has(m.id)).length, list: measured.filter((m) => listIds.has(m.id)).length };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -9742,7 +9752,7 @@ export function App() {
     exportCsv: () => {
       // Preferences › Markups List › Exclude Filtered Markups on Export: else every markup is exported.
       const only = prefs.excludeFilteredOnExport;
-      downloadCsv(rowsToCsv(withThreads(buildRows(markups, cellContext, only ? listFilters : {}, listSort, only ? ws.list.advanced : null), cellContext), visibleListColumns, true));
+      downloadCsv(rowsToCsv(withThreads(buildRows(exportableMarkups(activeOpen?.store, markups), cellContext, only ? listFilters : {}, listSort, only ? ws.list.advanced : null), cellContext), visibleListColumns, true));
     },
     exportXlsx: exportMarkupsXlsx,
     exportRegister: () => setRegisterOpen(true),
@@ -10259,7 +10269,7 @@ export function App() {
     try {
       const matrices = await pageMatrices(cur);
       if (dir === 'export') {
-        const xml = markupsToXfdf(cur.store.all(), (i) => matrices[i] ?? [1, 0, 0, -1, 0, 0], cur.file.name);
+        const xml = markupsToXfdf(exportableMarkups(cur.store, cur.store.all()), (i) => matrices[i] ?? [1, 0, 0, -1, 0, 0], cur.file.name);
         download(cur.file.name.replace(/\.pdf$/i, '') + '.xfdf', new Blob([xml], { type: 'application/vnd.adobe.xfdf' }));
         return;
       }
@@ -10468,7 +10478,7 @@ export function App() {
       } else {
         const { renderPageImages, pageNumberLabel } = await import('./documents/pageImages');
         const store = cur.store;
-        const legends = { all: () => store.all(), scaleFor: (p: number) => store.scaleFor(p), scaleOf: (m: Markup) => store.scaleOf(m) };
+        const legends = { all: () => exportableMarkups(store, store.all()), scaleFor: (p: number) => store.scaleFor(p), scaleOf: (m: Markup) => store.scaleOf(m) };
         const { tiffCompression, multiPageTiff, imagePageNumber } = settings.get();
         const images = await renderPageImages(cur.doc, req.pages, {
           dpi: req.dpi,
@@ -10478,7 +10488,7 @@ export function App() {
           ...(req.markups
             ? {
                 drawMarkups: (ctx: OffscreenCanvasRenderingContext2D, pageIndex: number, zoom: number) => {
-                  for (const m of store.forPage(pageIndex).sort((a, b) => a.createdAt - b.createdAt)) drawMarkup(ctx as unknown as CanvasRenderingContext2D, m, zoom, store.scaleOf(m), legends);
+                  for (const m of exportableMarkups(store, store.forPage(pageIndex)).sort((a, b) => a.createdAt - b.createdAt)) drawMarkup(ctx as unknown as CanvasRenderingContext2D, m, zoom, store.scaleOf(m), legends);
                 },
               }
             : {}),
@@ -11725,6 +11735,7 @@ export function App() {
                         ).values(),
                       )}
                       onOpenRevision={openServerRevision}
+                      onMakeDerivedRevision={openDerivedDraft}
                       registerTemplates={registerTemplates}
                     />
                   ) : appConfig.mode === 'server' ? (
@@ -11778,6 +11789,9 @@ export function App() {
                       }
                     }}
                   />
+                )}
+                {activeOpen && isDerivedDraftId(activeOpen.file.id) && (
+                  <DerivedDraftBar key={activeOpen.file.id} file={activeOpen.file} store={activeOpen.store} onIssued={setNotice} />
                 )}
                 {open && recoveredOnOpen.has(open.file.id) && !recoveredKept.has(open.file.id) && hasUnsavedChanges(open) && (
                   <RecoveredMarkupsBar onKeep={() => { recoveredKept.add(open.file.id); setSavedTick((n) => n + 1); }} onDiscard={() => void discardUnsavedChanges(open)} />
@@ -13306,7 +13320,7 @@ export function App() {
       )}
       {quantitiesOpen && activeOpen && (
         <QuantitiesDialog
-          markups={markups}
+          markups={exportableMarkups(activeOpen.store, markups)}
           assemblies={takeoffAssemblies}
           ctx={cellContext}
           pageLabel={(i) => pageLabelFor(activeOpen, i)}
@@ -13495,7 +13509,8 @@ export function App() {
       {closeOutOpen && activeOpen && (
         <CloseOutDialog
           docName={activeOpen.file.name}
-          sheets={closeOut(markups, sheets, closedStatuses(closeOutTemplateOf(activeOpen.store)), columnSet.statuses)}
+          sheets={closeOut(exportableMarkups(activeOpen.store, markups), sheets, closedStatuses(closeOutTemplateOf(activeOpen.store)), columnSet.statuses)}
+          openNotListed={openCommentsLeftOut(activeOpen.store, markups, closedStatuses(closeOutTemplateOf(activeOpen.store)))}
           templates={registerTemplates.map((t) => ({ id: t.id, name: t.name }))}
           templateId={closeOutTemplateOf(activeOpen.store)?.id ?? ''}
           onTemplate={setCloseOutTemplate}

@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import {
+  emptyState,
   kindOf,
+  PROTOCOL_VERSION,
   type Actor,
   type AnyOperation,
   type Issue,
@@ -33,6 +35,7 @@ import {
 import type { StatusRules } from '@nb/sync';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import type { Database, ProjectRole } from './db.ts';
+import { withoutPlacementApproval } from './placementApproval.ts';
 
 /*
  * Who may use a project's streams, and what each accepted change makes visible.
@@ -129,7 +132,7 @@ export async function resolveProjectAccess(db: Db, userId: string, projectId: st
     .selectFrom('projects')
     .innerJoin('project_members', 'project_members.project_id', 'projects.id')
     .innerJoin('users', 'users.id', 'project_members.user_id')
-    .select(['projects.id as project_id', 'project_members.role as role'])
+    .select(['projects.id as project_id', 'project_members.role as role', 'project_members.party_id as party_id'])
     .where('projects.id', '=', projectId)
     .where('projects.archived_at', 'is', null)
     .where('project_members.user_id', '=', userId)
@@ -141,7 +144,6 @@ export async function resolveProjectAccess(db: Db, userId: string, projectId: st
   const lane = await db
     .selectFrom('scopes')
     .innerJoin('lanes', 'lanes.scope_id', 'scopes.id')
-    .innerJoin('lane_members', 'lane_members.lane_id', 'lanes.id')
     .select([
       'scopes.id as scope_id',
       'scopes.kind as scope_kind',
@@ -158,8 +160,33 @@ export async function resolveProjectAccess(db: Db, userId: string, projectId: st
       'lanes.default_draft_visibility as lane_draft_visibility',
     ])
     .where('scopes.project_id', '=', member.project_id)
-    .where('lane_members.subject_kind', '=', 'user')
-    .where('lane_members.subject_id', '=', userId)
+    .where((eb) =>
+      eb.exists(
+        eb
+          .selectFrom('lane_members as lm')
+          .select(sql`1`.as('one'))
+          .whereRef('lm.lane_id', '=', 'lanes.id')
+          .where((wb) => {
+            const conds = [
+              wb.and([wb('lm.subject_kind', '=', 'user'), wb('lm.subject_id', '=', userId)]),
+              wb.and([
+                wb('lm.subject_kind', '=', 'group'),
+                wb.exists(
+                  wb
+                    .selectFrom('group_members as gm')
+                    .select(sql`1`.as('one'))
+                    .whereRef('gm.group_id', '=', 'lm.subject_id')
+                    .where('gm.user_id', '=', userId),
+                ),
+              ]),
+            ];
+            if (member.party_id) {
+              conds.push(wb.and([wb('lm.subject_kind', '=', 'party'), wb('lm.subject_id', '=', member.party_id)]));
+            }
+            return wb.or(conds);
+          }),
+      ),
+    )
     .orderBy('scopes.created_at', 'asc')
     .orderBy('scopes.id', 'asc')
     .orderBy('lanes.position', 'asc')
@@ -242,6 +269,10 @@ export interface StoredItemRow {
   originLaneId: string;
   draftVisibility: DraftVisibility;
   released: boolean;
+  /** True when the item was released to the actor's lane from another lane. */
+  releasedToActorLane?: boolean;
+  /** True when the record is locked against changes. */
+  locked?: boolean;
 }
 
 /** The sharing state of the items an operation touches, by id. */
@@ -279,18 +310,36 @@ export async function loadMarkupRows(db: Db, markupIds: readonly string[]): Prom
   return out;
 }
 
-/** The same for issues, which keep no sharing state of their own: they follow the scope's rules. */
+/** The same for issues, including whether an issue from another lane has been released to the actor's lane. */
 export async function loadIssueRows(db: Db, access: ProjectAccess, issueIds: readonly string[]): Promise<Map<string, StoredItemRow>> {
   const out = new Map<string, StoredItemRow>();
   if (!issueIds.length) return out;
-  const rows = await db
-    .selectFrom('issues')
-    .select(['id', 'origin_lane_id'])
-    .where('project_id', '=', access.projectId)
-    .where('id', 'in', [...issueIds])
-    .execute();
+  const [rows, releaseRows] = await Promise.all([
+    db
+      .selectFrom('issues')
+      .select(['id', 'origin_lane_id'])
+      .where('project_id', '=', access.projectId)
+      .where('id', 'in', [...issueIds])
+      .execute(),
+    db
+      .selectFrom('releases')
+      .select('item_id')
+      .distinct()
+      .where('project_id', '=', access.projectId)
+      .where('item_kind', '=', 'issue')
+      .where('item_id', 'in', [...issueIds])
+      .where('to_lane_id', '=', access.laneId)
+      .where('withdrawn_at', 'is', null)
+      .execute(),
+  ]);
+  const releasedToActor = new Set(releaseRows.map((r) => r.item_id));
   for (const row of rows) {
-    out.set(row.id, { originLaneId: row.origin_lane_id, draftVisibility: access.draftVisibility, released: access.autoRelease });
+    out.set(row.id, {
+      originLaneId: row.origin_lane_id,
+      draftVisibility: access.draftVisibility,
+      released: access.autoRelease,
+      ...(releasedToActor.has(row.id) ? { releasedToActorLane: true } : {}),
+    });
   }
   return out;
 }
@@ -346,6 +395,17 @@ interface ItemSource {
 }
 
 function metaFor(access: ProjectAccess, item: ItemSource, row: StoredItemRow): ItemMeta {
+  const releasesByLane: Record<string, ItemMeta['releasesByLane'][string]> = {};
+  if (row.released) {
+    releasesByLane[row.originLaneId] = [
+      { releaseId: 'current', rev: item.rev, fromLaneId: row.originLaneId, gateId: null, at: item.modifiedAt, by: item.owner },
+    ];
+  }
+  if (row.releasedToActorLane && access.laneId !== row.originLaneId) {
+    releasesByLane[access.laneId] = [
+      { releaseId: 'received', rev: item.rev, fromLaneId: row.originLaneId, gateId: null, at: item.modifiedAt, by: item.owner },
+    ];
+  }
   return {
     kind: item.kind,
     id: item.id,
@@ -356,16 +416,11 @@ function metaFor(access: ProjectAccess, item: ItemSource, row: StoredItemRow): I
     draftVisibility: row.draftVisibility,
     checkingState: row.released ? 'released' : 'draft',
     assignedCheckers: [],
-    releasesByLane: row.released
-      ? {
-          [row.originLaneId]: [
-            { releaseId: 'current', rev: item.rev, fromLaneId: row.originLaneId, gateId: null, at: item.modifiedAt, by: item.owner },
-          ],
-        }
-      : {},
+    releasesByLane,
     latestRev: item.rev,
     documentId: item.documentId,
     history: [],
+    ...(row.locked ? { locked: true } : {}),
   };
 }
 
@@ -466,6 +521,58 @@ export function authorizeStreamOp(
   return decision;
 }
 
+/** Whether any of these items has a record lock, as the review store keeps them in a project's settings. */
+async function hasRecordLock(db: Db, projectId: string, scopeId: string, keys: readonly string[]): Promise<boolean> {
+  const row = await db.selectFrom('projects').select('settings_json').where('id', '=', projectId).executeTakeFirst();
+  const settings = row?.settings_json as { scopes?: Record<string, { state?: { meta?: Record<string, { locked?: boolean }> } }> } | null | undefined;
+  const meta = settings?.scopes?.[scopeId]?.state?.meta;
+  return keys.some((key) => meta?.[key]?.locked === true);
+}
+
+/**
+ * Whether this member could change a stored placement right now, asked before work that is only
+ * worth doing if the result can be saved. A lock on the markup or on the placement counts.
+ */
+export async function authorizePlacementChange(
+  db: Db,
+  userId: string,
+  target: { documentId: string; markupId: string; placementId: string },
+): Promise<{ ok: true } | { ok: false; reason: PolicyDenyReason }> {
+  const { documentId, markupId, placementId } = target;
+  const missing = { ok: false, reason: { code: 'not_found', kind: 'placement', id: placementId } } as const;
+  const access = await resolveDocumentAccess(db, userId, documentId);
+  if (!access) return missing;
+  const markup = await db.selectFrom('markups').select('record_json').where('stream_id', '=', documentId).where('id', '=', markupId).executeTakeFirst();
+  const placement = await db
+    .selectFrom('placements')
+    .select('record_json')
+    .where('stream_id', '=', documentId)
+    .where('markup_id', '=', markupId)
+    .where('id', '=', placementId)
+    .executeTakeFirst();
+  if (!markup || !placement) return missing;
+  const record = markup.record_json as MarkupRecord;
+  const rows = { ...emptyItemRows(), markups: await loadMarkupRows(db, [markupId]) };
+  const row = rows.markups.get(markupId);
+  if (row && (await hasRecordLock(db, access.projectId, record.scopeId, [itemKey('markup', markupId), itemKey('placement', placementId)]))) {
+    rows.markups.set(markupId, { ...row, locked: true });
+  }
+  const op: Operation = {
+    opId: randomUUID(),
+    schemaVersion: PROTOCOL_VERSION,
+    streamId: documentId,
+    type: 'placement.patch',
+    entityId: placementId,
+    payload: { placed: { state: 'suggested' } },
+  };
+  const state: OpsState = {
+    ...emptyState(),
+    markups: { [markupId]: record },
+    placements: { [placementId]: withoutPlacementApproval(placement.record_json as Placement) },
+  };
+  return authorizeStreamOp(access, await loadProjectStatuses(db, access.projectId), op, state, rows, () => documentId);
+}
+
 /** What this member may do with statuses and ticks, for the interface to show. */
 export function statusRules(access: ProjectAccess): StatusRules {
   const writes = access.role !== 'viewer' && access.sessionState !== 'locked' && access.sessionState !== 'closed';
@@ -550,7 +657,8 @@ export function versionAfter(
     case 'statusEvent': {
       const event = own(state.statusEvents, op.entityId);
       const issue = event && own(state.issues, event.issueId);
-      return event && issue ? version(event, statusEventSource(event, issue, documentOf), rows.issues.get(issue.id)) : null;
+      // A status event originates in the actor's lane, never the issue's origin lane.
+      return event && issue ? version(event, statusEventSource(event, issue, documentOf), newItemRow(access)) : null;
     }
     case 'response': {
       const response = own(state.responses, op.entityId);
@@ -668,15 +776,31 @@ export async function findForeignPage(
   return creates.find((c) => !known.has(`${c.revisionId}:${c.pageId}`))?.index ?? null;
 }
 
-/** For each revision that status changes say was checked, the document it is a revision of. */
+/**
+ * For each revision that status changes say was checked, the document it is a revision of. Only a
+ * revision that finished processing counts: one still processing, or failed, cannot have been open
+ * in the viewer.
+ */
 export async function revisionsSeen(db: Db, ops: readonly Operation[]): Promise<Map<string, string>> {
   const ids = ops.flatMap((op) => (op.type === 'status.transition' && op.payload.revisionSeenId ? [op.payload.revisionSeenId] : []));
   if (!ids.length) return new Map();
-  const rows = await db.selectFrom('revisions').select(['id', 'document_id']).where('id', 'in', [...new Set(ids)]).execute();
+  const rows = await db
+    .selectFrom('revisions')
+    .select(['id', 'document_id'])
+    .where('id', 'in', [...new Set(ids)])
+    .where('processing_status', '=', 'ready')
+    .execute();
   return new Map(rows.map((r) => [r.id, r.document_id]));
 }
 
-/** Whether a status change names a checked revision that is not of the document its issue is about. */
+/**
+ * Whether a status change names a checked revision that is not of the document its issue is about.
+ * An issue's markups are all on one document of the actor's project, and whoever may change the
+ * issue's status may open every revision of that document, so this also keeps out revisions of other
+ * documents and projects. Every such refusal gives the same answer as a revision that does not exist.
+ * A change that names no revision passes here; a closing one is refused when applied, since closing
+ * needs the revision that was checked.
+ */
 export function namesForeignRevision(
   op: Operation,
   state: OpsState,

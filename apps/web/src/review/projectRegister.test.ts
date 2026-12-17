@@ -103,6 +103,10 @@ function sampleRegister(): ProjectRegisterData {
       closedById: 'u-sam',
       closedByName: 'Sam Lead',
       closedAt: Date.UTC(2026, 4, 13, 12, 0, 0),
+      revisionRaisedOnId: 'rev-2a',
+      revisionRaisedOnLabel: 'A',
+      revisionCheckedId: 'rev-2b',
+      revisionCheckedLabel: 'B',
     },
     {
       markupId: 'm-3',
@@ -225,20 +229,29 @@ test('exportProjectRegisterXlsx exports through default and custom RegisterTempl
   assert.equal(header[0], 'Item No');
   assert.equal(header[1], 'Document');
   assert.equal(header[2], 'Rev');
-  assert.equal(header[5], 'Comment');
-  assert.equal(header[13], 'Closed by');
-  // Row 5 -> m-1
+  // The revision a comment was raised on sits beside the current one; the one checked closes the row.
+  assert.equal(header[3], 'Revision raised on');
+  assert.equal(header[6], 'Comment');
+  assert.equal(header[14], 'Closed by');
+  assert.equal(header[16], 'Revision checked');
+  // Row 5 -> m-1: open, from an older server without the new fields, so raised on is its only revision.
   assert.equal(sheet[5]![0], 1);
   assert.equal(sheet[5]![1], 'KR-C-101 — General Arrangement');
-  assert.equal(sheet[5]![5], 'Kerb line clashes with pit lid');
-  assert.equal(sheet[5]![10], 'Pit moved 300mm east');
-  assert.equal(sheet[5]![11], 'Priya Designer');
-  // Row 6 -> m-2 (closed)
+  assert.equal(sheet[5]![2], 'A');
+  assert.equal(sheet[5]![3], 'A');
+  assert.equal(sheet[5]![6], 'Kerb line clashes with pit lid');
+  assert.equal(sheet[5]![11], 'Pit moved 300mm east');
+  assert.equal(sheet[5]![12], 'Priya Designer');
+  assert.equal(sheet[5]![16] ?? '', '');
+  // Row 6 -> m-2 (closed): placed now on rev B, raised on rev A, checked on rev B.
   assert.equal(sheet[6]![0], 2);
-  assert.equal(sheet[6]![8], 'Closed');
-  assert.equal(sheet[6]![12], 'Verified on Rev B');
-  assert.equal(sheet[6]![13], 'Sam Lead');
-  assert.equal(sheet[6]![14], '2026-05-13');
+  assert.equal(sheet[6]![2], 'B');
+  assert.equal(sheet[6]![3], 'A');
+  assert.equal(sheet[6]![9], 'Closed');
+  assert.equal(sheet[6]![13], 'Verified on Rev B');
+  assert.equal(sheet[6]![14], 'Sam Lead');
+  assert.equal(sheet[6]![15], '2026-05-13');
+  assert.equal(sheet[6]![16], 'B');
 
   // Custom client RegisterTemplate (e.g. starterTemplate with custom status wording)
   const statuses = projectStatusDefs(reg.statuses);

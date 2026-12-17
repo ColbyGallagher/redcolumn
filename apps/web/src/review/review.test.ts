@@ -17,7 +17,7 @@ import { HeldDocuments } from './heldDocuments.ts';
 import { MissingFacetError, ReviewDocument, type ReviewTransport } from './ReviewDocument.ts';
 import { isTicked, mayChooseStatus, mayTick, raisedBy, temporaryId } from './statusUi.ts';
 import { canRetry } from './syncText.ts';
-import { uploadPdf } from './upload.ts';
+import { mayResumeUpload, uploadPdf } from './upload.ts';
 import { claimWindowSlot, MAX_WINDOW_SLOTS, sendLeftoverChanges, slotKey, type LockManagerLike } from './windowSlots.ts';
 
 const FACETS: FacetName[] = ['takeoff', 'aiReview', 'portals', 'links', 'stitch', 'geo', 'import', 'fileSteps', 'yjs', 'setup'];
@@ -538,7 +538,7 @@ test('a markup has no issue until a status is set, and shows a temporary ID unti
 
   // This server gives no numbers, as when the change was made offline.
   const label = temporaryId(doc, 'm1')!;
-  assert.match(label, /^Temp [0-9A-Z]{1,4}$/);
+  assert.match(label, /^Draft-[0-9A-Z]{4}$/);
   const cells = cellsFor(doc.get('m1')!, { scaleOf: (m) => doc.scaleOf(m), sheets: {}, statuses: doc.columnSet().statuses, columns: [], idLabel: (m) => temporaryId(doc, m.id) });
   assert.equal(cells.seq!.text, label);
   assert.equal(cells.status!.text, 'Actioned');
@@ -1160,6 +1160,84 @@ test('an upload resumes from what the server has after the connection drops', as
   assert.equal(api.created(), 1);
   assert.ok(api.calls.includes('GET /u1'), 'asked the server how far it got');
   assert.equal(progress.at(-1), 10);
+});
+
+test('a new revision names its document and label, and sends the sheet numbers read', async () => {
+  const api = uploadServer();
+  const bodies: Record<string, unknown>[] = [];
+  const fetchImpl = async (url: string, init: RequestInit = {}) => {
+    if (url.endsWith('/uploads') && init.method === 'POST') bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    return api.fetchImpl(url, init);
+  };
+  const sheetSuggestions = [{ pageIndex: 0, sheetNumber: 'S-101', title: 'Ground floor' }];
+  await uploadPdf('p1', pdfFile(), { fetchImpl, wait: async () => {}, revision: { documentId: 'd1', revisionLabel: 'B' }, sheetSuggestions });
+  assert.equal(bodies.length, 1);
+  assert.equal(bodies[0]!.documentId, 'd1');
+  assert.equal(bodies[0]!.revisionLabel, 'B');
+  assert.deepEqual(bodies[0]!.sheetSuggestions, sheetSuggestions);
+  // The document keeps its own title.
+  assert.equal('documentTitle' in bodies[0]!, false);
+
+  // A new document sends none of these.
+  await uploadPdf('p1', pdfFile(), { fetchImpl, wait: async () => {} });
+  assert.equal(bodies[1]!.documentTitle, 'S-101.pdf');
+  assert.equal('documentId' in bodies[1]!, false);
+  assert.equal('sheetSuggestions' in bodies[1]!, false);
+});
+
+test('sheet numbers are read once for an upload, and sent again if it has to start over', async () => {
+  const api = uploadServer({ failChunks: new Set([1]) });
+  const bodies: Record<string, unknown>[] = [];
+  let lost = false;
+  const fetchImpl = async (url: string, init: RequestInit = {}) => {
+    if (url.endsWith('/uploads') && init.method === 'POST') bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    // The server no longer has the first upload.
+    if (lost && url.endsWith('/u1')) return new Response(JSON.stringify({ error: 'upload_not_found' }), { status: 404 });
+    return api.fetchImpl(url, init);
+  };
+  let reads = 0;
+  const read = async () => {
+    reads += 1;
+    return [{ pageIndex: 0, sheetNumber: 'S-101', title: null }];
+  };
+  const attempt = {};
+  await assert.rejects(uploadPdf('p1', pdfFile(), { fetchImpl, wait: async () => {}, attempt, maxRetries: 0, readSheetSuggestions: read }), TypeError);
+  lost = true;
+  await uploadPdf('p1', pdfFile(), { fetchImpl, wait: async () => {}, attempt, readSheetSuggestions: read });
+  assert.equal(reads, 1);
+  assert.deepEqual(bodies.map((b) => b.sheetSuggestions), [await read(), await read()]);
+});
+
+test('a PDF whose sheet numbers cannot be read is uploaded without them', async () => {
+  const api = uploadServer();
+  const bodies: Record<string, unknown>[] = [];
+  const fetchImpl = async (url: string, init: RequestInit = {}) => {
+    if (url.endsWith('/uploads') && init.method === 'POST') bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    return api.fetchImpl(url, init);
+  };
+  await uploadPdf('p1', pdfFile(), { fetchImpl, wait: async () => {}, readSheetSuggestions: async () => Promise.reject(new Error('damaged')) });
+  assert.equal(bodies.length, 1);
+  assert.equal('sheetSuggestions' in bodies[0]!, false);
+});
+
+test('an upload cancelled while its sheet numbers are read sends nothing', async () => {
+  const api = uploadServer();
+  const abort = new AbortController();
+  const read = async () => {
+    abort.abort();
+    return [];
+  };
+  await assert.rejects(
+    uploadPdf('p1', pdfFile(), { fetchImpl: api.fetchImpl, wait: async () => {}, signal: abort.signal, readSheetSuggestions: read }),
+    { name: 'AbortError' },
+  );
+  assert.deepEqual(api.calls, []);
+});
+
+test('a revision label the document already has is not offered again', () => {
+  assert.equal(mayResumeUpload(new ServerClientError(409, 'revision_label_conflict')), false);
+  assert.equal(mayResumeUpload(new ServerClientError(503, 'unavailable')), true);
+  assert.equal(mayResumeUpload(new TypeError('network error')), true);
 });
 
 test('an upload that gave up carries on with the same attempt', async () => {

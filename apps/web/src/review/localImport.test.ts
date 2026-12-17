@@ -695,6 +695,19 @@ test('planLocalImport handles self-referencing reply parentId without invalid in
   assert.equal(responses[0]!.inReplyTo, null);
 });
 
+test('importLocalPdfToProject sends the sheet numbers read from the PDF when it creates the upload', async () => {
+  const file = Object.assign(new Blob([await blankPdfBytes(1)], { type: 'application/pdf' }), { name: 'SitePlan.pdf' });
+  const sheets = [{ pageIndex: 0, sheetNumber: 'S-101', title: 'Ground floor' }];
+  let body: Record<string, unknown> | null = null;
+  const fetchImpl = async (_input: string, init?: RequestInit): Promise<Response> => {
+    body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    // Refused, as nothing after the request that creates the upload matters here.
+    return new Response(JSON.stringify({ error: 'invalid_total_bytes' }), { status: 400 });
+  };
+  await assert.rejects(importLocalPdfToProject('proj-1', file, { markups: [], fetchImpl, readSheetSuggestions: async () => sheets }));
+  assert.deepEqual(body!.sheetSuggestions, sheets);
+});
+
 test('importLocalPdfToProject aborts polling cleanly when AbortSignal fires', async () => {
   const pdfBuffer = await blankPdfBytes(1);
   const file = Object.assign(new Blob([pdfBuffer], { type: 'application/pdf' }), { name: 'AbortTest.pdf' });

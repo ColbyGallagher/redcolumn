@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { describeOidcError } from './authErrors.ts';
 import { createServerClient, ServerClientError } from './client.ts';
-import { LOCAL_MODE_CONFIG, loadAppConfig, parseInviteToken } from './config.ts';
+import {
+  buildOidcStartUrl,
+  LOCAL_MODE_CONFIG,
+  loadAppConfig,
+  parseInviteToken,
+  parseOidcError,
+} from './config.ts';
 
 function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -413,5 +420,52 @@ describe('loadAppConfig remembered flag', () => {
     await loadAppConfig(async () => new Response('Server Error', { status: 500 }), storage);
     await loadAppConfig(async () => jsonResponse({ mode: 'local' }), storage);
     assert.deepEqual(await loadAppConfig(down, storage), LOCAL_MODE_CONFIG);
+  });
+});
+
+describe('OIDC client config and error helpers', () => {
+  it('parses valid authProviders from /config.json and ignores malformed entries', async () => {
+    const cfg = await loadAppConfig(async () =>
+      jsonResponse({
+        mode: 'server',
+        origin: 'https://review.northbridge.example',
+        version: '0.1.0',
+        auth: { local: true },
+        authProviders: [
+          { id: 'oidc-default', kind: 'oidc', name: 'Northbridge SSO' },
+          { id: '', kind: 'oidc', name: 'Missing id' },
+          { id: 'bad-kind', kind: 'saml', name: 'Unsupported' },
+        ],
+      }),
+    );
+
+    assert.deepEqual(cfg, {
+      mode: 'server',
+      origin: 'https://review.northbridge.example',
+      version: '0.1.0',
+      auth: { local: true },
+      authProviders: [{ id: 'oidc-default', kind: 'oidc', name: 'Northbridge SSO' }],
+    });
+  });
+
+  it('extracts safe oidcError query params, builds safe start URLs, and maps error codes', () => {
+    assert.equal(parseOidcError({ search: '?oidcError=no_account' }), 'no_account');
+    assert.equal(parseOidcError({ search: '?oidcError=email_unverified&foo=1' }), 'email_unverified');
+    assert.equal(parseOidcError({ search: '?oidcError=../../bad' }), null);
+    assert.equal(parseOidcError({ search: '' }), null);
+
+    assert.equal(buildOidcStartUrl('/'), '/auth/oidc/start');
+    assert.equal(buildOidcStartUrl('/projects/p-1'), '/auth/oidc/start?returnTo=%2Fprojects%2Fp-1');
+    assert.equal(buildOidcStartUrl('https://evil.example'), '/auth/oidc/start');
+    assert.equal(buildOidcStartUrl('//evil.example'), '/auth/oidc/start');
+
+    assert.match(describeOidcError('no_account'), /No account/i);
+    assert.match(describeOidcError('email_unverified'), /verify your email/i);
+    assert.match(describeOidcError('account_disabled'), /disabled/i);
+    assert.match(describeOidcError('link_blocked'), /cannot be linked/i);
+    assert.match(describeOidcError('totp_required'), /two-factor/i);
+    assert.match(describeOidcError('access_denied'), /cancelled/i);
+    assert.match(describeOidcError('invalid_state'), /expired/i);
+    assert.match(describeOidcError('unknown_code'), /failed/i);
   });
 });
