@@ -113,6 +113,12 @@ export async function revealFileLocation(id: string): Promise<boolean> {
   return host.revealFile ? host.revealFile(token) : host.showInFolder(token);
 }
 
+/** Puts the full path of the document's file on the clipboard. False when it has none or the file is gone. */
+export async function copyFileLocation(id: string): Promise<boolean> {
+  const token = byDocument.get(id);
+  return token ? (await desktop()?.copyFilePath?.(token)) ?? false : false;
+}
+
 function concat(chunks: Uint8Array[]): Uint8Array {
   if (chunks.length === 1) return chunks[0]!;
   const out = new Uint8Array(chunks.reduce((n, c) => n + c.byteLength, 0));

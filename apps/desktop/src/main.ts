@@ -1,6 +1,6 @@
 import { setStrings, t } from './i18n';
 import { randomUUID } from 'node:crypto';
-import { app, BrowserWindow, dialog, ipcMain, safeStorage, screen, session, shell, utilityProcess } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, safeStorage, screen, session, shell, utilityProcess } from 'electron';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -23,7 +23,7 @@ import { LINK_SCHEME } from './links';
 import { fromApp, persistAllowlist, registerPathIpc, rememberDir, restoreAllowlist, restoreLastDir, startDir } from './paths';
 import { SystemFonts, systemFontDirs } from './fonts';
 import { RevuSettings, revuSettingsRoot } from './revuSettings';
-import { revealFileByToken } from './reveal';
+import { copyPathByToken, revealFileByToken } from './reveal';
 import { pkiRequest } from './pki';
 import { TokenClient } from './token-ipc';
 import { addImagePage, beginImagePrint, cancelImagePrint, finishImagePrint, listPrinters, printBytes, printPdfDirect, printerProperties } from './print';
@@ -144,6 +144,10 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   ipcMain.handle('file:reveal', async (event, token: unknown): Promise<boolean> => {
     if (!windows.has(event.sender) || !fromApp(event)) return false;
     return revealFileByToken(allowlist, token, (resolvedPath) => shell.showItemInFolder(resolvedPath));
+  });
+  ipcMain.handle('file:copy-path', async (event, token: unknown): Promise<boolean> => {
+    if (!windows.has(event.sender) || !fromApp(event)) return false;
+    return copyPathByToken(allowlist, token, (resolvedPath) => clipboard.writeText(resolvedPath));
   });
   // Every handler below answers the app's own page only: not help windows, not blob previews.
   const handle = (channel: string, fn: (...args: unknown[]) => unknown) => {

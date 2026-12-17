@@ -114,6 +114,7 @@ import {
   transformMarkup,
   itemsFrom,
   markerSize,
+  removeCountItems,
   splitCount,
   type Affine as MarkupAffine,
   type Rect,
@@ -1331,6 +1332,19 @@ export class MarkupTools implements ViewerOverlay {
   /** Split Count by Selected: the picked items become a new count; the rest stay. */
   splitCountBySelected(id: string): boolean {
     return this.splitCountItems(id, this.countItemsOf(id));
+  }
+
+  /** Delete Selected from Count: takes the items at `indices` out; the rest stay one markup, renumbered. */
+  deleteCountItems(id: string, indices: readonly number[]): boolean {
+    const store = this.store;
+    const m = store?.get(id);
+    if (!store || !m || !this.canSplitCount(id)) return false;
+    const points = removeCountItems(m, indices);
+    if (!points) return false;
+    store.checkpoint();
+    store.update(id, { points, modifiedAt: Date.now() });
+    this.setState({ countItems: null });
+    return true;
   }
 
   private splitCountItems(id: string, indices: readonly number[]): boolean {
@@ -2968,6 +2982,7 @@ export class MarkupTools implements ViewerOverlay {
     if (popup?.pageIndex === pageIndex && popup.comment?.trim()) drawPopup(ctx, popup, zoom);
     this.drawFormWidgets(ctx, pageIndex);
     this.drawLinks(ctx, pageIndex, zoom);
+    this.drawSuggested(ctx, pageIndex, zoom);
     this.drawRegions(ctx, zoom);
     this.drawStitchGuides(ctx, pageIndex, zoom);
     this.drawPortals(ctx, pageIndex, zoom);
@@ -4898,6 +4913,24 @@ export class MarkupTools implements ViewerOverlay {
 
   private linkAt([x, y]: Point): StoredLink | undefined {
     return this.pageLinks(this.page).find((l) => x >= l.rect.x && x <= l.rect.x + l.rect.w && y >= l.rect.y && y <= l.rect.y + l.rect.h);
+  }
+
+  /** A dashed amber box round each markup whose position was carried from an earlier revision and not confirmed. */
+  private drawSuggested(ctx: CanvasRenderingContext2D, pageIndex: number, zoom: number) {
+    // Only a server document carries positions between revisions.
+    const ids = (this.store as { suggestedPlacements?: () => ReadonlySet<string> } | null)?.suggestedPlacements?.();
+    if (!ids?.size) return;
+    const px = 1 / zoom;
+    ctx.save();
+    ctx.strokeStyle = '#d97706';
+    ctx.lineWidth = 2 * px;
+    ctx.setLineDash([6 * px, 4 * px]);
+    for (const m of this.pageMarkups(pageIndex)) {
+      if (!ids.has(m.id)) continue;
+      const b = boundsOf(m.points);
+      ctx.strokeRect(b.x - 6 * px, b.y - 6 * px, b.w + 12 * px, b.h + 12 * px);
+    }
+    ctx.restore();
   }
 
   /** Link areas as light boxes (dashed when awaiting review), plus the post-navigation flash. */

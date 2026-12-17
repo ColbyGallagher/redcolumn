@@ -84,6 +84,27 @@ async function file() {
     ),
     // 9: another program's area, with none of Bluebeam's keys.
     add({ Subtype: 'Polygon', IT: 'PolygonDimension', Measure: measure, Vertices: [220, 220, 280, 220, 280, 280], Contents: text('89,606.00 sq mm') }, '220 220 m 280 220 l 280 280 l s'),
+    // 10: a polylength with a label line above its total, each line its own text, and no segment values drawn.
+    measured(
+      { Subtype: 'PolyLine', IT: 'PolyLineDimension', Vertices: [320, 20, 380, 20, 380, 60], Contents: text('Run A\r1,128.89 mm') },
+      `320 20 m 380 20 l 380 60 l S ${label(line('Run A', 350, 40))} ${label(line('1,128.89 mm', 350, 28))}`,
+    ),
+    // 11: a polylength whose Show Segment Values is off, though its appearance draws them.
+    measured(
+      { Subtype: 'PolyLine', IT: 'PolyLineDimension', Vertices: [320, 80, 380, 80, 380, 120], Segments: false, Contents: text('1,128.89 mm') },
+      `320 80 m 380 80 l 380 120 l S ${label(line('1,128.89 mm', 350, 100))} ${label(line('423.33 mm', 350, 88))} ${label(line('282.22 mm', 390, 100))}`,
+    ),
+    // 12: the same with Show Segment Values on.
+    measured(
+      { Subtype: 'PolyLine', IT: 'PolyLineDimension', Vertices: [320, 140, 380, 140, 380, 180], Segments: true, Contents: text('1,128.89 mm') },
+      `320 140 m 380 140 l 380 180 l S ${label(line('1,128.89 mm', 350, 160))} ${label(line('423.33 mm', 350, 148))} ${label(line('282.22 mm', 390, 160))}`,
+    ),
+    // 13: Show Caption with no value ticked (/MeasurementTypes 128), Segments off, no /Contents: only the line is drawn.
+    measured({ Subtype: 'PolyLine', IT: 'PolyLineDimension', Vertices: [320, 200, 380, 200, 380, 240], MeasurementTypes: 128, Segments: false }, '320 200 m 380 200 l 380 240 l S'),
+    // 14: a length with no value ticked, its appearance drawing only the line.
+    measured({ Subtype: 'Line', IT: 'LineDimension', L: [320, 260, 380, 260], MeasurementTypes: 128 }, '320 260 m 380 260 l S'),
+    // 15: a length with its caption off (/Cap false), though its appearance draws the value.
+    measured({ Subtype: 'Line', IT: 'LineDimension', L: [320, 300, 380, 300], Cap: false, Contents: text('423.33 mm') }, `320 300 m 380 300 l S ${label(line('423.33 mm', 350, 306))}`),
   ];
   page.node.set(PDFName.of('Annots'), ctx.obj(refs));
   return { bytes: await doc.save(), refs, width };
@@ -93,7 +114,7 @@ async function imported() {
   const { bytes, refs, width } = await file();
   const extras = (await readPdfExtras(bytes))!;
   const base = { rect: { x: 0, y: 0, w: 400, h: 400 }, color: '#ff0000', interior: null, opacity: 1, borderWidth: 1, contents: '', author: 'Pat', intent: '', cloudy: false, da: '', appData: '', flags: 4, vertices: [], ink: [], line: null, link: null };
-  const subtypes = ['Line', 'Polygon', 'PolyLine', 'PolyLine', 'Polygon', 'PolyLine', 'Polygon', 'Polygon', 'Line', 'Polygon'];
+  const subtypes = ['Line', 'Polygon', 'PolyLine', 'PolyLine', 'Polygon', 'PolyLine', 'Polygon', 'Polygon', 'Line', 'Polygon', 'PolyLine', 'PolyLine', 'PolyLine', 'PolyLine', 'Line', 'Line'];
   const annots: ImportableAnnotation[] = refs.map((ref, index) => ({ ...base, index, objectNumber: ref.objectNumber, subtype: subtypes[index]! }));
   const { markups } = importAnnotations(0, annots, () => null, extras);
   // The scale as the file's /Measure gives it.
@@ -168,6 +189,33 @@ test('a perimeter shows only its total; a polylength also its segments, where th
   near(measurementLabel(at(3), scale)!.at, [280, 240]);
 });
 
+test("a polylength's label line is not a segment value", async () => {
+  const { at, scale } = await imported();
+  assert.equal(at(10).style.showSegmentLabels, false);
+  assert.deepEqual(segmentLabels(at(10), scale), []);
+  // The total still shows.
+  assert.equal(measurementLabel(at(10), scale)!.text, '705.56 mm');
+});
+
+test("a polylength's Show Segment Values switch is honoured, on or off", async () => {
+  const { at, scale } = await imported();
+  assert.deepEqual(segmentLabels(at(11), scale), []);
+  // The total still shows.
+  assert.equal(measurementLabel(at(11), scale)!.text, '705.56 mm');
+  assert.deepEqual(segmentLabels(at(12), scale).map((s) => s.text), ['423.33 mm', '282.22 mm']);
+});
+
+test('a measurement whose Show Caption ticks no value, or whose caption is off, shows no label', async () => {
+  const { at, scale } = await imported();
+  for (const i of [13, 14, 15]) {
+    assert.equal(at(i).style.showLabel, false, `annotation ${i}`);
+    assert.equal(measurementLabel(at(i), scale), null, `annotation ${i}`);
+    assert.deepEqual(segmentLabels(at(i), scale), [], `annotation ${i}`);
+  }
+  // Revu's own defaults still show theirs.
+  for (const i of [0, 1, 2, 3, 5, 6, 7]) assert.notEqual(at(i).style.showLabel, false, `annotation ${i}`);
+});
+
 test('a Sketch to Scale shape shows no label', async () => {
   const { at, scale } = await imported();
   assert.equal(measurementLabel(at(4), scale), null);
@@ -206,7 +254,7 @@ test('an imported Dimension has its text in the line', async () => {
 test('saving keeps untouched measurements exactly, and redraws an edited one the same way', async () => {
   const { bytes, markups } = await imported();
   const edited = markups.map((m) => (m.pdfAnnot?.index === 0 ? { ...m, points: [[100, 300], [280, 300]] as [number, number][] } : m));
-  const out = await exportWithAnnotations(bytes.slice().buffer as ArrayBuffer, edited, { imported: { 0: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] } });
+  const out = await exportWithAnnotations(bytes.slice().buffer as ArrayBuffer, edited, { imported: { 0: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] } });
   assertValidPdf(out, 'edited Bluebeam measurement');
   const dicts = async (b: Uint8Array) => {
     const doc = await PDFDocument.load(b);

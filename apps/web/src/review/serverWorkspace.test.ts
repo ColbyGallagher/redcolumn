@@ -557,6 +557,25 @@ test('an upload that gave up is resumed with the same attempt, or cancelled', as
   assert.equal(workspace.getSnapshot().uploaded.p1, undefined);
 });
 
+test('a new revision that gave up is resumed as the same revision', async () => {
+  const { calls, upload } = handUpload();
+  const { workspace } = await signedIn(ADA, upload);
+  const revision = { documentId: 'd1', revisionLabel: '2', sheetSuggestions: [{ pageIndex: 0, sheetNumber: 'S-101', title: null }] };
+  const first = workspace.addRevision('p1', drawing(), revision);
+  assert.deepEqual(calls[0]!.options.revision, { documentId: 'd1', revisionLabel: '2' });
+  assert.deepEqual(calls[0]!.options.sheetSuggestions, revision.sheetSuggestions);
+  calls[0]!.fail(new ServerClientError(503, 'unavailable'));
+  await first;
+
+  const second = workspace.resumeUpload('p1');
+  assert.equal(calls[1]!.options.attempt, calls[0]!.options.attempt);
+  assert.deepEqual(calls[1]!.options.revision, { documentId: 'd1', revisionLabel: '2' });
+  assert.deepEqual(calls[1]!.options.sheetSuggestions, revision.sheetSuggestions);
+  calls[1]!.done();
+  await second;
+  assert.equal(workspace.getSnapshot().uploaded.p1, 1);
+});
+
 test('a document asked for twice while it opens is opened once', async () => {
   const workspace = new ServerWorkspace(fakeServer().fetch);
   let runs = 0;
@@ -636,6 +655,83 @@ async function uploadingAs(who: ServerUser) {
   await settled();
   return { ...api, workspace };
 }
+
+/** A workspace that reads sheet numbers with `read`, and the bodies that created its uploads. */
+async function uploadingSheets(read: () => Promise<{ pageIndex: number; sheetNumber: string; title: null }[]>) {
+  const api = uploadingServer();
+  api.server.user = ADA;
+  const bodies: Record<string, unknown>[] = [];
+  const workspace = new ServerWorkspace(
+    (path, init) => {
+      if (path.endsWith('/uploads') && init?.method === 'POST') bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+      return api.server.fetch(path, init);
+    },
+    undefined,
+    null,
+    null,
+    null,
+    read,
+  );
+  await workspace.activate();
+  await settled();
+  return { ...api, workspace, bodies };
+}
+
+test('a new document is sent with the sheet numbers read from it', async () => {
+  const sheets = [{ pageIndex: 0, sheetNumber: 'S-102', title: null }];
+  const { workspace, bodies } = await uploadingSheets(async () => sheets);
+  await workspace.addPdf('p1', drawing());
+  assert.equal(bodies.length, 1);
+  assert.deepEqual(bodies[0]!.sheetSuggestions, sheets);
+  assert.equal(workspace.getSnapshot().uploaded.p1, 1);
+});
+
+test('a new document resumed after its session ended keeps the sheet numbers, without reading again', async () => {
+  let reads = 0;
+  const { server, workspace, bodies } = await uploadingSheets(async () => {
+    reads += 1;
+    return [{ pageIndex: 0, sheetNumber: 'S-102', title: null }];
+  });
+  // The session ends before the upload is created.
+  server.user = null;
+  await workspace.addPdf('p1', drawing());
+  server.user = ADA;
+  workspace.signedIn(ADA);
+  await workspace.resumeUpload('p1');
+  assert.equal(reads, 1);
+  assert.deepEqual(bodies.at(-1)!.sheetSuggestions, [{ pageIndex: 0, sheetNumber: 'S-102', title: null }]);
+  assert.equal(workspace.getSnapshot().uploaded.p1, 1);
+});
+
+test('cancelling while the sheet numbers are read stops the read and sends nothing', async () => {
+  let signal: AbortSignal | undefined;
+  let finish!: () => void;
+  const api = uploadingServer();
+  api.server.user = ADA;
+  const workspace = new ServerWorkspace(
+    (path, init) => api.server.fetch(path, init),
+    undefined,
+    null,
+    null,
+    null,
+    (_file, given) => {
+      signal = given;
+      return new Promise((resolve) => (finish = () => resolve([])));
+    },
+  );
+  await workspace.activate();
+  await settled();
+  const sending = workspace.addPdf('p1', drawing());
+  await until(() => !!signal);
+  // Said while it lasts, so it can be shown and cancelled.
+  assert.equal(workspace.getSnapshot().uploads.p1?.readingSheets, true);
+  workspace.cancelUpload('p1');
+  assert.equal(signal!.aborted, true);
+  assert.equal(workspace.getSnapshot().uploads.p1, undefined);
+  finish();
+  await sending;
+  assert.deepEqual(api.sent, []);
+});
 
 test('an upload still being prepared when someone else signs in is never sent', async () => {
   const { server, workspace, sent } = await uploadingAs(ADA);

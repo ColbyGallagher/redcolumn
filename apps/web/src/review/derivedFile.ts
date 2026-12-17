@@ -1,0 +1,122 @@
+import { msg } from '@nb/i18n';
+import { exportWithAnnotations, type ExportOptions } from '@nb/markup/export';
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRef, PDFStream, type PDFContext, type PDFObject } from 'pdf-lib';
+import { openAppending } from '../documents/incremental.ts';
+import { RECOVERY_KEY } from '../documents/process.ts';
+import { hasSignature } from '../documents/signedBytes.ts';
+import { issueInputs, type DraftContents } from './derivedDrafts.ts';
+import { outlineMatches, pageLabelsOfFile } from './fileStructure.ts';
+
+export type { DraftContents } from './derivedDrafts.ts';
+
+/** Issuing the working copy would invalidate its digital signature. */
+export class SignedDraftError extends Error {
+  constructor() {
+    super(msg('This drawing is digitally signed, and issuing your changes would break the signature. It can only be issued unchanged: remove the changes, then issue it.'));
+    this.name = 'SignedDraftError';
+  }
+}
+
+/** Drops every object nothing in the file points to any more, such as a removed annotation. */
+function dropUnreferenced(context: PDFContext): void {
+  const reached = new Set<PDFRef>();
+  const queue: (PDFObject | undefined)[] = Object.values(context.trailerInfo) as (PDFObject | undefined)[];
+  while (queue.length) {
+    const next = queue.pop();
+    if (next instanceof PDFRef) {
+      if (reached.has(next)) continue;
+      reached.add(next);
+      queue.push(context.lookup(next));
+    } else if (next instanceof PDFDict) queue.push(...next.values());
+    else if (next instanceof PDFArray) queue.push(...next.asArray());
+    else if (next instanceof PDFStream) queue.push(next.dict);
+  }
+  for (const [ref] of context.enumerateIndirectObjects()) if (!reached.has(ref)) context.delete(ref);
+}
+
+/**
+ * Whether a page number the person typed, or cleared, is not what the file's page labels say. A
+ * page without one is labelled with its position, or not at all.
+ */
+function labelsDiffer(doc: PDFDocument, sheets: ReturnType<DraftContents['allSheets']>): boolean {
+  const labels = pageLabelsOfFile(doc);
+  return labels.some((label, i) => {
+    const sheet = sheets[i];
+    if (sheet?.source !== 'manual') return false;
+    const typed = sheet.number?.trim();
+    return typed ? label?.trim() !== typed : label !== null && label !== String(i + 1);
+  });
+}
+
+/**
+ * Whether the working copy has anything to write into its file that the file does not already
+ * say. Asked of a signed file, which can only be issued byte for byte.
+ */
+async function hasChangesToWrite(stored: ArrayBuffer, doc: PDFDocument, contents: DraftContents, fonts: Pick<ExportOptions, 'fallbackFont'>): Promise<boolean> {
+  const { own, options } = issueInputs(contents, doc.getPageCount());
+  // What Unflatten reads must not be sent, and cannot be taken out of a signed file: an appended
+  // change would leave the earlier bytes where they are.
+  if (doc.catalog.has(PDFName.of(RECOVERY_KEY)) || new TextDecoder('latin1').decode(stored).includes(`/${RECOVERY_KEY}`)) return true;
+  if (options.places.length) return true;
+  if (labelsDiffer(doc, contents.allSheets())) return true;
+  if (options.bookmarks && !outlineMatches(doc, options.bookmarks)) return true;
+
+  // The file's page-to-page links are the store's links; the rest of its annotations are markups.
+  const marked = new Set(own.map((m) => `${m.pageIndex}:${m.pdfAnnot!.index}`));
+  const fileLinks = new Set<string>();
+  const annotations: Record<number, number[]> = {};
+  for (const [page, indices] of Object.entries(options.imported)) {
+    const annots = doc.getPages()[Number(page)]?.node.Annots();
+    annotations[Number(page)] = indices.filter((i) => {
+      const isLink = annots && i < annots.size() && annots.lookupMaybe(i, PDFDict)?.get(PDFName.of('Subtype')) === PDFName.of('Link');
+      if (!isLink || marked.has(`${page}:${i}`)) return true;
+      fileLinks.add(`pdf-${page}-${i}`);
+      return false;
+    });
+  }
+  const kept = new Set(options.links.filter((l) => l.status === 'accepted').map((l) => l.id));
+  if (kept.size !== fileLinks.size || [...fileLinks].some((id) => !kept.has(id))) return true;
+
+  // Appending writes nothing when nothing differs from what the file has.
+  const appended = await exportWithAnnotations(stored, own, {
+    ...fonts,
+    scaleFor: options.scaleFor,
+    viewports: options.viewports,
+    pageScales: options.pageScales,
+    geo: options.geo,
+    imported: annotations,
+    importedSpaces: options.importedSpaces,
+    columns: options.columns,
+    statuses: options.statuses,
+    open: openAppending,
+  });
+  return appended.length !== stored.byteLength;
+}
+
+/**
+ * The file a working copy issues: its PDF as the file tools left it, with the file's own
+ * annotations, links, scales, bookmarks and page labels as they now are in the working copy.
+ * Markups added on this device are not written. Nothing is carried that the pages no longer use:
+ * objects left over from what was removed, and the copy of flattened markups kept for Unflatten.
+ *
+ * A signed file is issued exactly as it is, or not at all (`SignedDraftError`).
+ */
+export async function derivedFileBytes(
+  stored: ArrayBuffer,
+  contents: DraftContents,
+  fonts: Pick<ExportOptions, 'fallbackFont'> = {},
+): Promise<Uint8Array> {
+  const source = await PDFDocument.load(stored, { updateMetadata: false });
+  if (hasSignature(new Uint8Array(stored))) {
+    if (await hasChangesToWrite(stored, source, contents, fonts)) throw new SignedDraftError();
+    return new Uint8Array(stored);
+  }
+  const { own, options } = issueInputs(contents, source.getPageCount());
+  const bytes = await exportWithAnnotations(stored, own, { ...fonts, ...options });
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+  doc.catalog.delete(PDFName.of(RECOVERY_KEY));
+  // Anything waiting to be written is given its place before what is unused is dropped.
+  await doc.flush();
+  dropUnreferenced(doc.context);
+  return doc.save();
+}

@@ -8,6 +8,8 @@
 2. Leave **Start from** on **Blank pages**. Choose the **Page size** (Letter, A4, ARCH D…, or **Custom…** to type a width and height in inches or millimetres), **Portrait** or **Landscape**, and how many **Pages**.
 3. Click **Create**.
 
+To start every new PDF on the same size, tick **Set as default size/orientation** before you click **Create** (it applies to the preset sizes, not **Custom…**), or set **Default Size for New PDFs** and **New PDFs Start in Landscape** under the **Document** tab in Preferences.
+
 The new PDF opens in a tab. Mark it up like any other document, and [save](#save) it.
 
 ## From a built-in template

@@ -59,7 +59,7 @@ import type { ExcelCell } from './sheetsync/liveSync';
 import { NEW_REPLY, replyColumn, toSyncTable } from './sheetsync/keyed';
 import { NEW_REPLY_LABEL } from './sheetsync/importExcel';
 import { localExcel } from './sheetsync/targets';
-import { askText, AskTextHost } from './components/AskText';
+import { askConfirm, askText, AskTextHost } from './components/AskText';
 import { parseSecret } from './studio/crypto/keys';
 import { parseProjectKey, rememberProjectKey } from './studio/crypto/sealedDrive';
 import { rememberSessionKeys } from './studio/crypto/store';
@@ -167,7 +167,7 @@ import { Ribbon, ToolbarDisplayMenu } from './components/Ribbon';
 import { copyLayers, keepExtractedLayers, keepInsertedLayers } from './documents/importedLayers';
 import { buildCommands, type Command, type CommandActions } from './commands/appCommands';
 import { commandPolicy } from './commands/commandPolicy';
-import { comboOf, formatCombo, keyMap } from './commands/keys';
+import { commandForCombo, comboOf, formatCombo, keyMap } from './commands/keys';
 import { shortcutLabel } from './commands/shortcuts';
 import { ContextMenu, SEP, type ContextMenuState, type MenuEntry } from './components/ContextMenu';
 import { CommentDialog } from './components/CommentDialog';
@@ -228,6 +228,7 @@ import { CadConvertDialog } from './components/CadConvertDialog';
 import { CadReportBar } from './components/CadReportBar';
 import { setDocumentInfo, type EditableInfo } from './documents/docInfo';
 import { assertCertificationAllowsMarkups, assertKeepsSignatures, hasSignature } from './documents/signedBytes';
+import { structureOptions } from './documents/structureOptions';
 import { rememberPassword } from './documents/idPasswords';
 import { LabelRegionsPanel } from './components/LabelRegionsPanel';
 import { exportStandard, parseStandardFile, standardFileName, standardHash, standardOfProject, withDefaults, type DrawingStandard } from './sheets/standards';
@@ -260,6 +261,8 @@ import { ProjectsTab } from './review/ProjectsTab';
 import { heldDocuments } from './review/heldDocuments';
 import { serverWorkspace } from './review/serverWorkspace';
 import { ServerViewArea } from './review/ServerViewArea';
+import { DerivedDraftBar } from './review/DerivedDraftBar';
+import { isDerivedDraftId, onDraftDeleted } from './review/derivedDrafts';
 import { ServerViewTabs } from './review/ServerViewTabs';
 import { viewTitle } from './review/serverText';
 import { afterViewGone, frontView, NO_SERVER_VIEWS, OVERVIEW, tabAfterClosing, tabAlong, viewKey, type PaneTab } from './review/serverViews';
@@ -282,6 +285,7 @@ import { LinksPanel } from './components/LinksPanel';
 import { StandardsWizard } from './components/standardsWizard/StandardsWizard';
 import type { WizardStepId } from './sheets/standardsWizard';
 import { inked, type TaughtMark } from './sheets/marks';
+import { titlesFromRegion } from './sheets/titleRegion';
 import { forgetText, fromOtherTools, importPdfAnnotations, readGeoRegions, readPdfAnnotations, indexFromText, linkFromMarks, linkFromText, loadPageTexts, repairSquareImages, stitchFromText, type IndexProgress } from './sheets/indexer';
 import { requireOnline } from './offline/network';
 import { updateGate } from './offline/updates';
@@ -289,7 +293,8 @@ import { InstallDialog } from './components/InstallDialog';
 import { LibraryDialog } from './components/LibraryDialog';
 import { installPack } from './library/install';
 import { describeCounts } from './library/pack';
-import { droppedPdfs, forgetHandle, handleOf, hasFileLocation, pickFilesToOpen, primeFileLocations, recallHandle, rememberHandle, revealFileLocation, saveAsWithPicker, subscribeFileLocations, writeToHandle } from './storage/diskHandles';
+import { copyFileLocation, droppedPdfs, forgetHandle, handleOf, hasFileLocation, pickFilesToOpen, primeFileLocations, recallHandle, rememberHandle, revealFileLocation, sameFile, saveAsWithPicker, subscribeFileLocations, writeToHandle } from './storage/diskHandles';
+import { nameApartFrom } from './storage/exportName';
 import { desktop, type UpdateState } from './desktop/host';
 import { managedPolicy } from './desktop/policy';
 import { hostDocumentId } from './desktop/embedHost';
@@ -303,6 +308,7 @@ import { UnsavedChangesDialog, askSaveChanges } from './components/UnsavedChange
 import { setAssistantOn } from './desktop/assistantFlag';
 import { hasFacet, hasReplyFacet, hasTakeoff, hasYjs, isSynced, requireFileSteps, type AppDocument } from './review/facets';
 import { isTicked, mayChooseStatus, mayTick } from './review/statusUi';
+import { exportableMarkups, openCommentsLeftOut } from './review/exportableMarkups';
 import { applyFacetPolicy, facetOfCommand, facetOfTool, hiddenRibbonTabs, panelUnavailable, toolsFor } from './review/facetUi';
 import { serverFileId, type RevisionTarget } from './review/documentsApi';
 import type { ReviewDocument } from './review/ReviewDocument';
@@ -572,9 +578,25 @@ function marksFor(store: AppDocument): TaughtMark[] {
   return [...profiles.active().state.taughtMarks, ...(standardOf(store)?.marks ?? [])];
 }
 
-function download(name: string, blob: Blob) {
+/** The documents open in either pane, so an export never suggests (or silently replaces) one of them. */
+let openDocumentFiles: () => readonly { id: string; name: string }[] = () => [];
+
+/** Asks before an export is written over a document that is open; true to go ahead. */
+async function allowExportTarget(picked: FileSystemFileHandle): Promise<boolean> {
+  for (const file of openDocumentFiles()) {
+    const handle = await recallHandle(file.id);
+    if (handle && (await sameFile(handle, picked))) {
+      return window.confirm(msg('{name} is a drawing you have open. Saving this export there replaces the drawing and its markups with the export. Replace it?', { name: file.name }));
+    }
+  }
+  return true;
+}
+
+function download(suggested: string, blob: Blob) {
+  // Accepting the suggested name must never replace an open drawing: "plan.pdf" becomes "plan (copy).pdf".
+  const name = nameApartFrom(suggested, openDocumentFiles().map((f) => f.name), msg('copy'));
   // Browsers with the File System Access API show a Save As dialog; others download.
-  void saveAsWithPicker(name, blob.type, blob).then(
+  void saveAsWithPicker(name, blob.type, blob, allowExportTarget).then(
     (r) => {
       if (r === 'unsupported') anchorDownload(name, blob);
     },
@@ -725,6 +747,23 @@ function revisionStamp(t: number): string {
 function pageLabelFor(o: OpenFile | null, pageIndex: number): string {
   const sheet = o?.store.allSheets()[pageIndex];
   return sheet?.number ? `${sheet.number}${sheet.title ? ` ${sheet.title}` : ''}` : `Page ${pageIndex + 1}`;
+}
+
+/**
+ * Bookmark names for every page (Bookmarks › From labels): the page label, and for a sheet with a
+ * number but no title (a scan read by OCR after its sheets were found) the text where the other
+ * sheets print their title.
+ */
+async function bookmarkLabelsFor(o: OpenFile): Promise<string[]> {
+  const sheets = o.store.allSheets();
+  const count = o.doc.pages.length;
+  const titles = Array.from({ length: count }, (_, i) => sheets[i]?.title ?? null);
+  const missing = Array.from({ length: count }, (_, i) => !!sheets[i]?.number && !titles[i]);
+  const found = missing.some(Boolean) ? titlesFromRegion(await loadPageTexts(() => readFile(o.file.hash), o.store, () => {}), titles) : new Map<number, string>();
+  return Array.from({ length: count }, (_, i) => {
+    const title = missing[i] ? found.get(i) : undefined;
+    return title ? `${sheets[i]!.number} ${title}` : pageLabelFor(o, i);
+  });
 }
 
 /** The PDF's outline as bookmarks (entries without a destination here go to the first page). */
@@ -879,8 +918,8 @@ async function annotatedBytes(
   let exportColumns = cur.store.columnSet().columns;
   let exportStatuses = cur.store.columnSet().statuses;
   if (isReviewDocument(cur.store)) {
-    const { projectMarkupsForPdfExport } = await import('./review/annotatedPdfExport');
-    const projected = projectMarkupsForPdfExport(rawMarkups, {
+    const { confirmedMarkups, projectMarkupsForPdfExport } = await import('./review/annotatedPdfExport');
+    const projected = projectMarkupsForPdfExport(confirmedMarkups(rawMarkups, cur.store), {
       statuses: exportStatuses,
       extraColumns: exportColumns,
     });
@@ -897,24 +936,14 @@ async function annotatedBytes(
     ...(appending ? { open: async (b: ArrayBuffer) => (await import('./documents/incremental')).openAppending(b) } : {}),
     // Greek and Cyrillic text would be question marks in the standard fonts: the Liberation fonts show it, and an installed font shows CJK.
     fallbackFont: async (doc, name, text) => (await import('./documents/archiveFonts')).embedFontForText(doc, name, text),
-    scaleFor: (i) => cur.store.scaleFor(i),
-    viewports: cur.store.allViewports(),
-    links: options.links === false ? [] : cur.store.allLinks(),
-    imported: cur.store.importedAnnotations(),
-    importedSpaces: cur.store.importedSpaces(),
-    pageScales: cur.store.allScales(),
-    geo: cur.store.editedGeo(),
+    ...structureOptions(cur.store, cur.doc.pages.length),
+    ...(options.links === false ? { links: [] } : {}),
     columns: exportColumns,
     statuses: exportStatuses,
     assemblies: cur.store.assemblies(),
     estimating: cur.store.estimating(),
     portals: cur.store.portals(),
     aiReview: cur.store.aiReviewForSave(),
-    places: cur.store.places(),
-    // Sheet numbers become the PDF's page labels, so other readers show them too.
-    pageLabels: cur.doc.pages.map((_, i) => cur.store.allSheets()[i]?.number || null),
-    // Until the file's own outline has been read in, leave it as it is.
-    ...(cur.store.outlineImported() ? { bookmarks: cur.store.bookmarks() } : {}),
   });
   fonts.done();
   return out;
@@ -1708,6 +1737,7 @@ export function App() {
   const searchHits = useRef<SearchHit[]>([]);
   const indexing = useJobRunning('index');
   const indexAbort = useRef<AbortController | null>(null);
+  const indexRunning = useRef<{ fileId: string; abort: AbortController; done: Promise<void> } | null>(null);
   const openFileRef = useRef<HTMLInputElement>(null);
   const insertFileRef = useRef<HTMLInputElement>(null);
   const bulkInsertFileRef = useRef<HTMLInputElement>(null);
@@ -1829,7 +1859,7 @@ export function App() {
       onFollowLink: (link) => followLinkRef.current(link),
       defaultFields: () => defaultFieldsFor(front()?.store),
       onCreated: recordRecent,
-      onRegion: (_pageIndex, rect) => regionRef.current(rect),
+      onRegion: (pageIndex, rect) => regionRef.current({ ...rect, pageIndex }),
       onMatchLine: (pageIndex, p0, p1) => matchLineRef.current(pane, pageIndex, p0, p1),
       onStitchRegion: (pageIndex, points) => stitchRegionRef.current(pane, pageIndex, points),
       onPortalDrawn: (pageIndex, points) => portalDrawnRef.current(pane, pageIndex, points),
@@ -1941,6 +1971,7 @@ export function App() {
   const ctlOf = (pane: Pane) => (pane === 'b' ? ctlB : ctl);
   const openRefOf = (pane: Pane) => (pane === 'b' ? openBRef : openRef);
   const tabsRefOf = (pane: Pane) => (pane === 'b' ? tabsBRef : tabsARef);
+  openDocumentFiles = () => [...tabsARef.current, ...tabsBRef.current].map((t) => t.file);
   const paneParts = (pane: Pane) => ({ c: ctlOf(pane), o: openRefOf(pane).current });
 
   /** The pane whose tab list holds a pane's documents: a mirrored right pane has no tabs, its document's tab is in the left pane. */
@@ -2190,6 +2221,19 @@ export function App() {
     [openStored, ctl, ctlB],
   );
 
+  /** Opens a working copy of a server revision, a local document a new revision is issued from. */
+  const openDerivedDraft = useCallback(
+    async (target: RevisionTarget) => {
+      const asker = serverWorkspace.userId;
+      if (asker === null) return;
+      const { createWorkingCopy } = await import('./review/derivedWorkingCopy');
+      const copy = await createWorkingCopy(target, asker);
+      await openStored(copy.file, copy.bytes, 'a');
+      void refreshLibrary();
+    },
+    [openStored, refreshLibrary],
+  );
+
   /**
    * Runs a background indexing job with progress and cancellation (from the jobs bar, or by
    * another document coming to the front). Jobs read the file from device storage themselves,
@@ -2197,9 +2241,18 @@ export function App() {
    */
   const runIndexJob = useCallback(async (cur: OpenFile | null, job: (cur: OpenFile, signal: AbortSignal, report: (p: IndexProgress) => void) => Promise<void>) => {
     if (!cur) return;
+    // A job already reading this same document (sheets and links again after its pages changed)
+    // finishes first; one for another document is stopped.
+    // Re-checked after every wait: another job for this document may have queued first, or
+    // another document may have taken over meanwhile (then it is stopped below). Only one job runs.
+    for (let running = indexRunning.current; running && running.fileId === cur.file.id && !running.abort.signal.aborted; running = indexRunning.current) {
+      await running.done.catch(() => {});
+    }
     indexAbort.current?.abort();
     const abort = new AbortController();
     indexAbort.current = abort;
+    let finished = () => {};
+    indexRunning.current = { fileId: cur.file.id, abort, done: new Promise<void>((r) => (finished = r)) };
     const { signal, progress, end } = startJob(`Reading · ${cur.file.name}`, { kind: 'index' });
     signal.addEventListener('abort', () => abort.abort());
     try {
@@ -2208,7 +2261,9 @@ export function App() {
       if (!abort.signal.aborted) setError(err instanceof Error ? err.message : String(err));
     } finally {
       end();
+      finished();
       if (indexAbort.current === abort) indexAbort.current = null;
+      if (indexRunning.current?.abort === abort) indexRunning.current = null;
     }
   }, []);
 
@@ -2231,7 +2286,9 @@ export function App() {
         const standard = standardOf(cur.store);
         const stale = !!standard && cur.store.drawingStandard()?.hash !== standardHash(standard) && !cur.store.readOnly;
         if (stale) cur.store.setDrawingStandard({ id: standard.id, hash: standardHash(standard) });
-        if (stale || Object.keys(cur.store.allSheets()).length === 0) await indexFromText(await fresh(), cur.store, report, signal, standard ?? undefined);
+        // Pages with no sheet read yet (inserted, or added by Combine or Slip Sheet) read them too, and links with them.
+        const unread = cur.doc.pages.some((_, i) => !cur.store.allSheets()[i]);
+        if (stale || unread) await indexFromText(await fresh(), cur.store, report, signal, standard ?? undefined);
         // The rest fills facets a server document does not have; the PDF's own annotations stay as the page shows them.
         if (!hasFacet(cur.store, 'links')) return;
         if (!cur.store.annotationsImported()) {
@@ -2358,7 +2415,8 @@ export function App() {
       const viewer = useB ? ctlB.viewer : ctl?.viewer;
       const tools = useB ? ctlB.tools : ctl?.tools;
       if (!viewer || !tools) return;
-      const zoomToHit = settings.get().zoomToSearchResults;
+      const centre = settings.get().centreSearchResults;
+      const zoomToHit = settings.get().zoomToSearchResults && centre;
       if (!hit.rects.length) {
         viewer.goToPage(hit.pageIndex, !zoomToHit);
       } else {
@@ -2369,8 +2427,10 @@ export function App() {
           viewer.goToPage(hit.pageIndex);
           // Enough context to read the match in its surroundings.
           viewer.zoomToRect({ x: rect.x - 150, y: rect.y - 100, w: rect.w + 300, h: rect.h + 200 }, 1, hit.pageIndex);
-        } else {
+        } else if (centre) {
           viewer.panToRect(rect, hit.pageIndex);
+        } else {
+          viewer.revealRect(rect, hit.pageIndex);
         }
       }
       tools.setHighlights(searchHits.current, searchHits.current.indexOf(hit));
@@ -2405,8 +2465,14 @@ export function App() {
   const detectSheetsOffline = useCallback(
     (doc: OpenFile | null = openRef.current) =>
       runIndexJob(doc, async (cur, signal, report) => {
-        await indexFromText(await readFile(cur.file.hash), cur.store, report, signal, standardOf(cur.store) ?? undefined);
+        const standard = standardOf(cur.store);
+        await indexFromText(await readFile(cur.file.hash), cur.store, report, signal, standard ?? undefined);
         await stitchFromText(() => readFile(cur.file.hash), cur.store, report, signal);
+        // New pages bring sheets other pages refer to (and references of their own): links are found again.
+        if (!hasFacet(cur.store, 'links')) return;
+        await linkFromText(() => readFile(cur.file.hash), cur.store, report, signal, standard ?? undefined);
+        const marks = marksFor(cur.store);
+        if (marks.length || cur.store.marksSearched().length) await linkFromMarks(() => readFile(cur.file.hash), cur.store, marks, report, signal, standard?.links);
       }),
     [runIndexJob],
   );
@@ -3071,7 +3137,7 @@ export function App() {
           (was) => pageAfter(plan, was),
           pageOpsLabel(ops),
         );
-        // Inserted pages have no sheet information yet; the tab now holds the new file.
+        // Inserted pages have no sheet information yet, and links to and from them are new; the tab now holds the new file.
         if (ops.some((op) => op.type === 'insert')) void detectSheetsOffline(openRefOf(intoB ? 'b' : 'a').current);
       } catch (err) {
         setError(msg('Page operation failed: {value}', { value: err instanceof Error ? err.message : String(err) }));
@@ -3126,12 +3192,15 @@ export function App() {
       try {
         const count = await runJob(`OCR · ${cur.file.name}`, (ctx) => ocrDocument(cur, pages, dpi, ctx));
         setNotice(msg('OCR found {count, plural, one {# word} other {# words}} on {count2, plural, one {# page} other {# pages}}; they can now be searched and selected.', { count, count2: pages.length }));
+        // A scan's sheet number and references are text now: sheets and links are read again.
+        const tab = pdfTabs([...tabsARef.current, ...tabsBRef.current]).find((t) => t.file.id === cur.file.id);
+        if (count && tab) void detectSheetsOffline(tab);
       } catch (err) {
         if (isAbort(err)) setNotice(msg('OCR cancelled; the document was not changed.'));
         else setError(msg('OCR failed: {value}', { value: err instanceof Error ? err.message : String(err) }));
       }
     },
-    [ocrDocument],
+    [ocrDocument, detectSheetsOffline],
   );
 
 
@@ -3831,6 +3900,8 @@ export function App() {
         ].filter(Boolean);
         setNotice(plan.replace.length || plan.add.length ? msg('Slip Sheet {parts}. The set as it was is kept under Document › Revisions.', { parts: parts.join('; ') }) : msg('Slip Sheet found no matching sheets{value}.', { value: parts.length ? `: ${parts.join('; ')}` : '' }));
         void refreshLibrary();
+        // The new sheets' references (and those pointing at them) are found again.
+        if (plan.replace.length || plan.add.length) void redetectLinks(openRefOf(intoB ? 'b' : 'a').current);
       } catch (err) {
         if (isAbort(err)) setNotice(msg('Slip Sheet cancelled; the document was not changed.'));
         else setError(msg('Slip Sheet failed: {value}', { value: err instanceof Error ? err.message : String(err) }));
@@ -3838,7 +3909,7 @@ export function App() {
         job.end();
       }
     },
-    [ctl, swapDocument, refreshLibrary, registerTemplates, closeOutTemplate],
+    [ctl, swapDocument, refreshLibrary, registerTemplates, closeOutTemplate, redetectLinks],
   );
 
   /** Revisions: a kept version made the document's contents again (the current one is kept too). */
@@ -4183,6 +4254,12 @@ export function App() {
             } finally {
               for (const h of held) h.release();
             }
+            // References within each open file are found again too, with the sheet numbers it has now.
+            // One after another: a job for a second document would stop the first.
+            const openTabs = pdfTabs([...tabsARef.current, ...tabsBRef.current]).filter((t, i, all) => spec.fileIds.includes(t.file.id) && all.findIndex((x) => x.file.id === t.file.id) === i);
+            void (async () => {
+              for (const tab of openTabs) await redetectLinks(tab);
+            })();
             return;
           }
 
@@ -4230,7 +4307,7 @@ export function App() {
                   const set = cur.store.columnSet();
                   const scales = cur.store.allScales();
                   const viewports = cur.store.allViewports();
-                  const all = cur.store.all();
+                  const all = exportableMarkups(cur.store, cur.store.all());
                   const ctxCells: CellContext = {
                     scaleOf: (m) => scaleOfMarkup(m, scales[m.pageIndex] ?? DEFAULT_SCALE, viewports),
                     sheets: cur.store.allSheets(),
@@ -4505,7 +4582,7 @@ export function App() {
       }
       void refreshLibrary();
     },
-    [library, acquireDocument, runProcess, ocrDocument, commitDocument, refreshLibrary],
+    [library, acquireDocument, runProcess, ocrDocument, commitDocument, refreshLibrary, redetectLinks],
   );
 
   // --- Forms ---------------------------------------------------------------------------------
@@ -5017,6 +5094,9 @@ export function App() {
     },
     [setTabs, showInPane, ctl, ctlB, retireServerDocument],
   );
+
+  // A derived revision's working copy deleted from this device closes wherever it is open.
+  useEffect(() => onDraftDeleted((id) => (['a', 'b'] as const).forEach((pane) => closeTab(pane, id, false))), [closeTab]);
 
   /** The server documents open here, made by the person signed in, that have changes not sent or refused, and whether any is kept in this window only. */
   const unsentServerChanges = useCallback(() => {
@@ -6159,7 +6239,7 @@ export function App() {
         // Everything else runs a command through the active profile's shortcuts.
         const combo = comboOf(e);
         const all = commandsRef.current;
-        const id = combo ? keyMap([...all.keys()], profiles.active().state.shortcuts).get(combo) : undefined;
+        const id = commandForCombo(keyMap([...all.keys()], profiles.active().state.shortcuts), combo);
         const command = id ? all.get(id) : undefined;
         if (!command) return;
         // Paste arrives as the browser's paste event instead, which carries the system clipboard;
@@ -6478,8 +6558,8 @@ export function App() {
     g.scale(scale, scale);
     g.translate(-x0, -y0);
     const store = o.store;
-    const legends = { all: () => store.all(), scaleFor: (p: number) => store.scaleFor(p), scaleOf: (m: Markup) => store.scaleOf(m) };
-    if (withMarkups) for (const m of store.forPage(pageIndex).sort((a, b) => a.createdAt - b.createdAt)) drawMarkup(g, m, scale, store.scaleOf(m), legends);
+    const legends = { all: () => exportableMarkups(store, store.all()), scaleFor: (p: number) => store.scaleFor(p), scaleOf: (m: Markup) => store.scaleOf(m) };
+    if (withMarkups) for (const m of exportableMarkups(store, store.forPage(pageIndex)).sort((a, b) => a.createdAt - b.createdAt)) drawMarkup(g, m, scale, store.scaleOf(m), legends);
     return { canvas, x0, y0, w, h, scale, originPx: [Math.floor(x0 * scale), Math.floor(y0 * scale)] as Point };
   };
 
@@ -6583,8 +6663,8 @@ export function App() {
       const g = c.getContext('2d')!;
       g.scale(scale, scale);
       g.translate(-x0, -y0);
-      const legends = { all: () => store.all(), scaleFor: (p: number) => store.scaleFor(p), scaleOf: (m: Markup) => store.scaleOf(m) };
-      for (const m of store.forPage(pageIndex).sort((a, b) => a.createdAt - b.createdAt)) drawMarkup(g, m, scale, store.scaleOf(m), legends);
+      const legends = { all: () => exportableMarkups(store, store.all()), scaleFor: (p: number) => store.scaleFor(p), scaleOf: (m: Markup) => store.scaleOf(m) };
+      for (const m of exportableMarkups(store, store.forPage(pageIndex)).sort((a, b) => a.createdAt - b.createdAt)) drawMarkup(g, m, scale, store.scaleOf(m), legends);
       overlay = c.toDataURL('image/png');
     }
     return { pdf: bytesToBase64(new Uint8Array(bytes)), width: w, height: h, ...(overlay ? { overlay } : {}) };
@@ -7353,7 +7433,7 @@ export function App() {
         held.push(h);
         const cur = h.open;
         const set = cur.store.columnSet();
-        const all = cur.store.all();
+        const all = exportableMarkups(cur.store, cur.store.all());
         const scales = cur.store.allScales();
         const viewports = cur.store.allViewports();
         sources.push({
@@ -7424,7 +7504,7 @@ export function App() {
   // Keep a spreadsheet in step with the Markups list, when this document has one connected.
   const sheetSync = useSheetSync(activeOpen?.file.name ?? null);
   const syncTable = useMemo(
-    () => (sheetSync.link || syncOpen ? toTable(withThreads(buildRows(markups.filter((m) => m.type !== 'space'), cellContext, listFilters, listSort, ws.list.advanced), cellContext), visibleListColumns) : null),
+    () => (sheetSync.link || syncOpen ? toTable(withThreads(buildRows(exportableMarkups(activeOpen?.store, markups).filter((m) => m.type !== 'space'), cellContext, listFilters, listSort, ws.list.advanced), cellContext), visibleListColumns) : null),
     // The context and layout are rebuilt every render; these are what they depend on.
     [sheetSync.link, syncOpen, markups, scaleOf, sheets, columnSet, ws.list],
   );
@@ -7439,7 +7519,7 @@ export function App() {
   );
   const saveRegisterTemplate = (t: RegisterTemplate) => updateWorkspace((w) => ({ ...w, registerTemplates: [...(w.registerTemplates ?? []).filter((x) => x.id !== t.id), t] }));
   /** The markups a register lists: those that say something (a comment, text, or a reply), or every markup. Spaces are never comments. */
-  const registerMarkups = (scope: RegisterScope) => markups.filter((m) => m.type !== 'space' && (scope === 'all' || isComment(m)));
+  const registerMarkups = (scope: RegisterScope) => exportableMarkups(activeOpen?.store, markups).filter((m) => m.type !== 'space' && (scope === 'all' || isComment(m)));
   /** The register template that says what closed means for this document: the one picked in Close-out, else the client's. */
   const closeOutTemplateOf = (store: AppDocument) => (closeOutTemplate === null ? templateFor(registerTemplates, store.drawingStandard()?.id) : registerTemplates.find((t) => t.id === closeOutTemplate));
   // A followed link: once its document is in front and has its markups, go to the comment.
@@ -7537,7 +7617,7 @@ export function App() {
     if (!activeOpen) return;
     // Preferences › Markups List › Exclude Filtered Markups on Export, as for the CSV.
     const only = prefs.excludeFilteredOnExport;
-    const rows = withThreads(buildRows(markups, cellContext, only ? listFilters : {}, listSort, only ? ws.list.advanced : null), cellContext);
+    const rows = withThreads(buildRows(exportableMarkups(activeOpen.store, markups), cellContext, only ? listFilters : {}, listSort, only ? ws.list.advanced : null), cellContext);
     const bytes = exportListWorkbook({ rows, columns: visibleListColumns, statuses: columnSet.statuses, docId: activeOpen.file.id, exportedAt: new Date().toISOString() });
     download(activeOpen.file.name.replace(/\.pdf$/i, '') + ' markups.xlsx', new Blob([bytes as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
   };
@@ -7565,7 +7645,7 @@ export function App() {
     // A column taken from Excel stays the person's own there: it is not written as one of the table's.
     const fromExcel = new Set((sheetSync.link?.excelColumns ?? []).map((c) => c.key));
     const columns = (JSON.parse(syncColumnKeys) as string[]).flatMap((k) => (fromExcel.has(k) ? [] : (all.get(k) ?? [])));
-    const table = toSyncTable(withThreads(buildRows(markups.filter((m) => m.type !== 'space'), cellContext, {}, null), cellContext), columns, { statuses: columnSet.statuses, replyColumns: [replyColumn(NEW_REPLY, NEW_REPLY_LABEL)] });
+    const table = toSyncTable(withThreads(buildRows(exportableMarkups(activeOpen?.store, markups).filter((m) => m.type !== 'space'), cellContext, {}, null), cellContext), columns, { statuses: columnSet.statuses, replyColumns: [replyColumn(NEW_REPLY, NEW_REPLY_LABEL)] });
     // The sheet shows which cells are taken back: none in a document that cannot be changed, and only
     // the status, checkmark and replies of someone else's markup.
     const store = activeOpen?.store;
@@ -7586,7 +7666,7 @@ export function App() {
   const quantitiesSheet = async () => {
     const { buildReport, reportPageLabel } = await import('./takeoff/reports');
     const { reportSheet } = await import('./takeoff/reportFiles');
-    const table = buildReport('byItem', { markups, assemblies: takeoffAssemblies, items: estimating.items, ctx: cellContext, pageLabel: reportPageLabel(sheets) });
+    const table = buildReport('byItem', { markups: exportableMarkups(activeOpen?.store, markups), assemblies: takeoffAssemblies, items: estimating.items, ctx: cellContext, pageLabel: reportPageLabel(sheets) });
     return { ...reportSheet(table), name: 'Quantities' };
   };
   const [syncExtras, setSyncExtras] = useState<SheetSpec[]>([]);
@@ -7673,7 +7753,7 @@ export function App() {
       const { buildReports, scopeMarkups, scopeLabel, scaleNote, reportPageLabel } = await import('./takeoff/reports');
       const { reportsXlsx, reportCsv, reportFileName } = await import('./takeoff/reportFiles');
       const listIds = new Set(buildRows(markups.filter((m) => m.type !== 'space'), cellContext, listFilters, listSort, ws.list.advanced).map((r) => r.markup.id));
-      const scoped = scopeMarkups(markups, req.scope, { pageIndex, selected: toolsState.selected, listIds });
+      const scoped = scopeMarkups(exportableMarkups(cur.store, markups), req.scope, { pageIndex, selected: toolsState.selected, listIds });
       const pageLabel = reportPageLabel(cur.store.allSheets());
       const tables = buildReports(req.reports, { markups: scoped, assemblies: takeoffAssemblies, items: estimating.items, ctx: cellContext, pageLabel });
       const base = cur.file.name.replace(/\.pdf$/i, '');
@@ -7706,7 +7786,7 @@ export function App() {
   /** What each report scope covers, for the dialog (measurements only: the reports ignore other markups). */
   const reportCounts = useMemo(() => {
     if (!reportsOpen) return { all: 0, page: 0, selection: 0, list: 0 };
-    const measured = markups.filter((m) => isMeasureKind(m.type));
+    const measured = exportableMarkups(activeOpen?.store, markups).filter((m) => isMeasureKind(m.type));
     const listIds = new Set(buildRows(markups.filter((m) => m.type !== 'space'), cellContext, listFilters, listSort, ws.list.advanced).map((r) => r.markup.id));
     return { all: measured.length, page: measured.filter((m) => m.pageIndex === pageIndex).length, selection: measured.filter((m) => toolsState.selected.has(m.id)).length, list: measured.filter((m) => listIds.has(m.id)).length };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -8142,7 +8222,12 @@ export function App() {
     const targets = ms.filter((m) => m.type !== 'hyperlink' && m.type !== 'space' && !m.locked && store.mayEdit(m));
     if (!targets.length) return;
     const n = `${targets.length} markup${targets.length === 1 ? '' : 's'}`;
-    if (!confirm(msg('Flatten {n} into the page? {value} part of the drawing and can no longer be edited. The file as it is now is kept as a revision.', { n, value: targets.length === 1 ? msg('It becomes') : msg('They become') }))) return;
+    const ok = await askConfirm(
+      msg('Flatten'),
+      msg('{count, plural, one {Flatten # markup into the page? It becomes part of the drawing and can no longer be edited.} other {Flatten # markups into the page? They become part of the drawing and can no longer be edited.}} The file as it is now is kept as a revision.', { count: targets.length }),
+      msg('Flatten'),
+    );
+    if (!ok) return;
     try {
       // The PDF's own annotations the targets stand for (with their replies and states) go too.
       const imported = store.importedAnnotations();
@@ -8265,6 +8350,15 @@ export function App() {
       { label: msg('Multiply…'), icon: MENU_ICONS.multiply, shortcut: shortcutLabel('edit.multiply'), disabled: ro || allLocked, onClick: () => setMultiplyFor(pane) },
       { label: msg('Format Painter'), icon: MENU_ICONS.painter, shortcut: shortcutLabel('edit.formatPainter'), disabled: ro || !one, onClick: () => c.tools.setTool('painter') },
       { label: msg('Delete'), icon: MENU_ICONS.delete, shortcut: 'Del', disabled: ro || allLocked, onClick: () => c.tools.deleteSelected() },
+      // Directly under Delete: take the picked items (or the one under the pointer) out of a selected count.
+      ...(one && first.type === 'count' && c.tools.getState().tool === 'select'
+        ? (() => {
+            const hit = at ? c.tools.countItemAt(first.id, at) : -1;
+            const picked = c.tools.countItemsOf(first.id);
+            const items = picked.length ? picked : hit >= 0 ? [hit] : [];
+            return [{ label: msg('Delete Selected from Count'), disabled: ro || theirs || !!first.locked || !items.length || items.length >= first.points.length, onClick: () => c.tools.deleteCountItems(first.id, items) }] as MenuEntry[];
+          })()
+        : []),
       SEP,
       { label: msg('Round All Corners'), checked: allRound, disabled: ro || !roundable.some((m) => !m.locked && store.mayEdit(m)), onClick: () => roundCorners(store, ms, !allRound) },
       ...(ms.some((m) => m.type === 'image' && m.image)
@@ -8896,6 +8990,17 @@ export function App() {
           : { label: msg('Open in OneDrive'), disabled: !snap?.folderUrl, onClick: () => snap?.folderUrl && window.open(snap.folderUrl, '_blank', 'noopener') }
         : { label: msg('Show in File Access'), onClick: () => { showPanel('files'); setRevealFile({ id: t.file.id, token: Date.now() }); } },
       { label: msg('Copy File Name'), onClick: () => void navigator.clipboard?.writeText(t.file.name) },
+      ...(desktop()?.copyFilePath && locationTick >= 0 && hasFileLocation(t.file.id)
+        ? [{
+            label: msg('Copy File Path'),
+            onClick: () => void copyFileLocation(t.file.id).then(
+              (ok) => {
+                if (!ok) setError(msg('That file is not in a folder on this computer. It may have been moved, renamed or deleted.'));
+              },
+              () => setError(msg('Could not copy to the clipboard.')),
+            ),
+          }]
+        : []),
       SEP,
       {
         label: pane === 'a' ? (split ? msg('Move to Right Pane') : msg('Open in Split View')) : msg('Move to Left Pane'),
@@ -9559,7 +9664,7 @@ export function App() {
         onLayout={(columns, cover, continuous) => {
           setSpread({ columns, cover });
           viewer?.setSpread(columns, cover);
-          viewer?.setPageMode(continuous ? 'continuous' : 'single');
+          if (continuous !== undefined) viewer?.setPageMode(continuous ? 'continuous' : 'single');
         }}
         tool={toolsState.tool}
         onTool={(t) => (which === 'b' ? ctlB : ctl)?.tools.setTool(t)}
@@ -9723,7 +9828,7 @@ export function App() {
     exportCsv: () => {
       // Preferences › Markups List › Exclude Filtered Markups on Export: else every markup is exported.
       const only = prefs.excludeFilteredOnExport;
-      downloadCsv(rowsToCsv(withThreads(buildRows(markups, cellContext, only ? listFilters : {}, listSort, only ? ws.list.advanced : null), cellContext), visibleListColumns, true));
+      downloadCsv(rowsToCsv(withThreads(buildRows(exportableMarkups(activeOpen?.store, markups), cellContext, only ? listFilters : {}, listSort, only ? ws.list.advanced : null), cellContext), visibleListColumns, true));
     },
     exportXlsx: exportMarkupsXlsx,
     exportRegister: () => setRegisterOpen(true),
@@ -9807,12 +9912,12 @@ export function App() {
         const cur = activeOpen;
         if (!cur || !(await rewriteSigned(cur.doc, msg('An archive copy (PDF/A)')))) return;
         const { archiveAsPdfA } = await import('./documents/pdfa');
-        const { embedFontFile } = await import('./documents/archiveFonts');
+        const { embedFontFile, standardFontFile } = await import('./documents/archiveFonts');
         const base = cur.file.name.replace(/\.pdf$/i, '');
         // Markup text carries its fonts (PDF/A does not allow the standard ones unembedded), and
         // hidden markups are left out: the archive shows what is shown.
         const markups = cur.store.all().filter((m) => !m.hidden);
-        const { bytes, changes, blocking } = await archiveAsPdfA(await annotatedBytes(cur, { markups, embedFont: embedFontFile }), base);
+        const { bytes, changes, blocking } = await archiveAsPdfA(await annotatedBytes(cur, { markups, embedFont: embedFontFile }), base, { standardFont: standardFontFile });
         const done = changes.length ? ` ${changes.join(' ')}` : '';
         if (!blocking.length) {
           download(`${base} (PDF-A).pdf`, new Blob([bytes as BlobPart], { type: 'application/pdf' }));
@@ -9911,7 +10016,7 @@ export function App() {
     spread: (columns, cover, continuous) => {
       setSpread({ columns, cover });
       v?.setSpread(columns, cover);
-      v?.setPageMode(continuous ? 'continuous' : 'single');
+      if (continuous !== undefined) v?.setPageMode(continuous ? 'continuous' : 'single');
     },
     splitHorizontal: () => {
       setSplitHorizontal(true);
@@ -10241,7 +10346,7 @@ export function App() {
     try {
       const matrices = await pageMatrices(cur);
       if (dir === 'export') {
-        const xml = markupsToXfdf(cur.store.all(), (i) => matrices[i] ?? [1, 0, 0, -1, 0, 0], cur.file.name);
+        const xml = markupsToXfdf(exportableMarkups(cur.store, cur.store.all()), (i) => matrices[i] ?? [1, 0, 0, -1, 0, 0], cur.file.name);
         download(cur.file.name.replace(/\.pdf$/i, '') + '.xfdf', new Blob([xml], { type: 'application/vnd.adobe.xfdf' }));
         return;
       }
@@ -10450,7 +10555,7 @@ export function App() {
       } else {
         const { renderPageImages, pageNumberLabel } = await import('./documents/pageImages');
         const store = cur.store;
-        const legends = { all: () => store.all(), scaleFor: (p: number) => store.scaleFor(p), scaleOf: (m: Markup) => store.scaleOf(m) };
+        const legends = { all: () => exportableMarkups(store, store.all()), scaleFor: (p: number) => store.scaleFor(p), scaleOf: (m: Markup) => store.scaleOf(m) };
         const { tiffCompression, multiPageTiff, imagePageNumber } = settings.get();
         const images = await renderPageImages(cur.doc, req.pages, {
           dpi: req.dpi,
@@ -10460,7 +10565,7 @@ export function App() {
           ...(req.markups
             ? {
                 drawMarkups: (ctx: OffscreenCanvasRenderingContext2D, pageIndex: number, zoom: number) => {
-                  for (const m of store.forPage(pageIndex).sort((a, b) => a.createdAt - b.createdAt)) drawMarkup(ctx as unknown as CanvasRenderingContext2D, m, zoom, store.scaleOf(m), legends);
+                  for (const m of exportableMarkups(store, store.forPage(pageIndex)).sort((a, b) => a.createdAt - b.createdAt)) drawMarkup(ctx as unknown as CanvasRenderingContext2D, m, zoom, store.scaleOf(m), legends);
                 },
               }
             : {}),
@@ -10869,6 +10974,7 @@ export function App() {
             pageCount={pageCount}
             currentPage={pageIndex}
             pageLabel={(i) => pageLabelFor(activeOpen, i)}
+            bookmarkLabels={activeOpen ? () => bookmarkLabelsFor(activeOpen) : undefined}
             editable={!!activeOpen && !activeReadOnly}
             onBookmarks={(tree) => activeOpen?.store.setBookmarks(tree)}
             onPlaces={(list) => activeOpen?.store.setPlaces(list)}
@@ -11707,6 +11813,7 @@ export function App() {
                         ).values(),
                       )}
                       onOpenRevision={openServerRevision}
+                      onMakeDerivedRevision={openDerivedDraft}
                       registerTemplates={registerTemplates}
                     />
                   ) : appConfig.mode === 'server' ? (
@@ -11760,6 +11867,9 @@ export function App() {
                       }
                     }}
                   />
+                )}
+                {activeOpen && isDerivedDraftId(activeOpen.file.id) && (
+                  <DerivedDraftBar key={activeOpen.file.id} file={activeOpen.file} store={activeOpen.store} onIssued={setNotice} />
                 )}
                 {open && recoveredOnOpen.has(open.file.id) && !recoveredKept.has(open.file.id) && hasUnsavedChanges(open) && (
                   <RecoveredMarkupsBar onKeep={() => { recoveredKept.add(open.file.id); setSavedTick((n) => n + 1); }} onDiscard={() => void discardUnsavedChanges(open)} />
@@ -12074,6 +12184,8 @@ export function App() {
                 const missed = labels.length - done;
                 setNotice(msg('Labelled {done, plural, one {# page} other {# pages}}{value}.', { done, value: missed ? msg('; {missed} had no text in the boxes and were left as they were', { missed }) : '' }));
                 setLabelMode(null);
+                // New sheet numbers are new link targets: references to them are found again.
+                if (target === 'number' && done) void redetectLinks(labelPaneParts.o);
               }}
             />
           )}
@@ -13288,7 +13400,7 @@ export function App() {
       )}
       {quantitiesOpen && activeOpen && (
         <QuantitiesDialog
-          markups={markups}
+          markups={exportableMarkups(activeOpen.store, markups)}
           assemblies={takeoffAssemblies}
           ctx={cellContext}
           pageLabel={(i) => pageLabelFor(activeOpen, i)}
@@ -13428,6 +13540,9 @@ export function App() {
           busy={exportBusy}
           initialFilters={prefs.excludeFilteredOnExport ? listFilters : {}}
           initialSort={listSort}
+          visibleColumns={visibleListColumns.map((c) => c.key)}
+          remembered={ws.summaryChoices ?? null}
+          onRemember={(choices) => updateWorkspace((w) => ({ ...w, summaryChoices: choices }))}
           onExport={(req) => void runExport(req)}
           onDownload={download}
           onClose={() => setSummaryOpen(false)}
@@ -13501,7 +13616,8 @@ export function App() {
       {closeOutOpen && activeOpen && (
         <CloseOutDialog
           docName={activeOpen.file.name}
-          sheets={closeOut(markups, sheets, closedStatuses(closeOutTemplateOf(activeOpen.store)), columnSet.statuses)}
+          sheets={closeOut(exportableMarkups(activeOpen.store, markups), sheets, closedStatuses(closeOutTemplateOf(activeOpen.store)), columnSet.statuses)}
+          openNotListed={openCommentsLeftOut(activeOpen.store, markups, closedStatuses(closeOutTemplateOf(activeOpen.store)))}
           templates={registerTemplates.map((t) => ({ id: t.id, name: t.name }))}
           templateId={closeOutTemplateOf(activeOpen.store)?.id ?? ''}
           onTemplate={setCloseOutTemplate}
