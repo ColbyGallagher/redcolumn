@@ -117,6 +117,57 @@ test.describe('view', () => {
     await expect(nav.locator('button[title^="Fit width"]')).toHaveAttribute('aria-pressed', 'true');
   });
 
+  test('the zoom box follows wheel, buttons, fit and a typed value, and the text editor stays on its box', async ({ app }) => {
+    const nav = app.page.locator('.pagenav');
+    const box = nav.locator('input.zoom');
+    const shown = async () => Number.parseFloat(await box.inputValue());
+    const live = async () => Math.round((await app.view()).zoom * 100);
+
+    await app.cmd('view.actualSize');
+    await expect(box).toHaveValue('100%');
+    // Wheel zoom (ctrl+wheel over the drawing) changes the viewer's zoom every frame; the box tracks it.
+    const c = await app.at([300, 300]);
+    await app.page.mouse.move(c.x, c.y);
+    await app.page.keyboard.down('Control');
+    await app.page.mouse.wheel(0, -300);
+    await app.page.keyboard.up('Control');
+    await expect.poll(live).toBeGreaterThan(100);
+    await expect.poll(shown).toBe(await live());
+    // Buttons, then fit: the box shows what the viewer has.
+    await app.cmd('view.actualSize');
+    await app.cmd('view.zoomIn');
+    await expect(box).toHaveValue('120%');
+    await app.cmd('view.fitPage');
+    await expect.poll(shown).toBe(await live());
+    // A typed value reaches the viewer and comes back to the box.
+    await box.fill('250');
+    await box.press('Enter');
+    await expect.poll(live).toBe(250);
+    await expect(box).toHaveValue('250%');
+    // A zoom in the viewer alone (no app command) still reaches the box.
+    await app.page.evaluate(() => window.__nb.viewer.zoomBy(2, 0, 0));
+    await expect(box).toHaveValue('500%');
+
+    // A text editor open over the drawing stays on the page point it was opened on while zooming.
+    await app.cmd('view.actualSize');
+    await app.tool('text');
+    await app.drag([300, 450], [600, 600]);
+    const editor = app.page.locator('div.text-editor');
+    await expect(editor).toBeVisible();
+    const start = (await editor.boundingBox())!;
+    const anchor = await app.page.evaluate((p) => window.__nb.viewer.clientToPage(p.x, p.y), { x: start.x, y: start.y });
+    for (const factor of [1.5, 0.5]) {
+      await app.page.evaluate((k) => window.__nb.viewer.zoomBy(k, 0, 0), factor);
+      await expect
+        .poll(async () => {
+          const now = (await editor.boundingBox())!;
+          const want = await app.page.evaluate((p) => window.__nb.viewer.pageToClient(p as [number, number]), anchor);
+          return Math.max(Math.abs(now.x - want[0]), Math.abs(now.y - want[1]));
+        })
+        .toBeLessThan(1.5);
+    }
+  });
+
   test('rotate view turns the view, not the document', async ({ app }) => {
     await app.cmd('view.rotateClockwise');
     expect((await app.view()).rotation).toBe(1);

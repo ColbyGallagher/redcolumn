@@ -1,6 +1,13 @@
 import { msg } from '@nb/i18n';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { FitMode } from '../viewer/TileViewer';
+
+export interface ZoomSource {
+  readonly currentZoom: number;
+  onZoom(listener: () => void): () => void;
+}
+
+const noZoomSource = () => () => {};
 
 const ZOOM_PRESETS = [6400, 3200, 2400, 1600, 800, 400, 200, 150, 125, 100, 75, 50, 25, 12.5] as const;
 
@@ -13,7 +20,13 @@ interface Props {
   onNext: () => void;
   onLast: () => void;
   onGoTo: (pageIndex: number) => void;
-  zoom: number;
+  /** The zoom shown (1 = 100%), when it is not read from `zoomSource`. */
+  zoom?: number;
+  /**
+   * Where the zoom is read from, as it changes (the viewer): this strip then re-renders on its own
+   * during a zoom, without the app re-rendering it every frame.
+   */
+  zoomSource?: ZoomSource | null;
   /** Active sticky fit mode, for highlighting Fit Page / Fit Width in the strip and zoom menu. */
   fitMode?: FitMode;
   /** Highest zoom percentage offered in the zoom presets menu (default 6400). */
@@ -90,7 +103,11 @@ function overflowing(el: HTMLElement) {
  * the middle, and the sheet, page size and scale on the right. When the pane is too narrow for all
  * of it, the least used controls fold into a ⌃ menu at the right-hand end instead of overlapping.
  */
-export function PageNav(p: Props) {
+export function PageNav(props: Props) {
+  const source = props.zoomSource;
+  const subscribe = useCallback((l: () => void) => (source ? source.onZoom(l) : noZoomSource()), [source]);
+  const zoom = useSyncExternalStore(subscribe, () => (source ? source.currentZoom : (props.zoom ?? 1)));
+  const p = { ...props, zoom };
   const { pageIndex, pageCount, disabled } = p;
   const [draft, setDraft] = useState(String(pageIndex + 1));
   useEffect(() => setDraft(pageCount ? String(pageIndex + 1) : ''), [pageIndex, pageCount]);

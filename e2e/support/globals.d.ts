@@ -21,7 +21,8 @@ interface Window {
     viewerB: { pageSize(pageIndex: number): { width: number; height: number } | null; currentPageIndex: number } | null;
     viewer: {
       currentPageIndex: number;
-      pageToClient(p: [number, number], pageIndex: number): [number, number];
+      pageToClient(p: [number, number], pageIndex?: number): [number, number];
+      clientToPage(x: number, y: number, pageIndex?: number): [number, number];
       fit(): void;
       zoomToRect(r: { x: number; y: number; w: number; h: number }, margin?: number): void;
       goToPage(i: number): void;
