@@ -63,6 +63,8 @@ test('a calibrated scale reads as feet and inches to the nearest 1/16"', () => {
 });
 
 test('a readable scale carries a rounded-up inch into the feet and keeps whole inches plain', () => {
+  // 2 ft less 1/384 ft is 1 ft 11 31/32 in, which rounds up to 12 in: it carries into 2'-0".
+  assert.equal(readableScaleEquation(calibratedScale(72, 2 - 1 / 384, 'ft')), `1" = 2'-0"`);
   // 1" of paper is 6 in: no feet part.
   assert.equal(readableScaleEquation(calibratedScale(72, 6, 'in')), '1" = 6"');
   // 1" of paper is 100 ft exactly.
@@ -429,4 +431,9 @@ test('a scale kept in fractions shows lengths in other units with the default de
   assert.equal(formatLength(3.048, { ...base, unit: 'mm' }), '3,048 mm');
   assert.equal(formatLength(3048, { ...base, unit: 'km' }), '3.048 km');
   assert.equal(formatLength(3.048, { ...base, unit: 'm' }), '3.05 m');
+});
+
+test('a very small imperial scale is not shown as 0"', () => {
+  // 1" of paper is 20000 ft: too small for a 1/16" paper length, so it reads with a whole inch of paper.
+  assert.equal(readableScaleEquation(calibratedScale(72, 20000, 'ft')), `1" = 20000'-0"`);
 });

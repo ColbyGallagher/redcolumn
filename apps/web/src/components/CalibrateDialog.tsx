@@ -3,7 +3,7 @@ import { keyed } from '../i18n/keyed';
 import { useState } from 'react';
 import { unitsFor, useSettings } from '../settings/settings';
 import { formatFractionalInches, parseLength, readableScaleEquation, typedLengthUnit, type LengthUnit, type Scale } from '@nb/measure';
-import { calibrateFromLine, calibrationLength, hasSeparateY } from '../measure/axisScale';
+import { calibrateFromLine, calibrationLength, hasSeparateY, scaleOnAxis } from '../measure/axisScale';
 
 const UNITS: LengthUnit[] = ['ft', 'in', 'yd', 'mi', 'm', 'cm', 'mm', 'km'];
 
@@ -98,7 +98,7 @@ export function CalibrateDialog({ delta, current, pageCount, defaultAllPages, vi
         </div>
         <p className="calibrate-result" aria-live="polite">
           {outcome && !('error' in outcome)
-            ? msg('Scale: {scale}', { scale: readableScaleEquation(outcome.scale) })
+            ? msg('Scale: {scale}', { scale: readableScaleEquation(scaleOnAxis(outcome.scale, separate ? axis : 'both')) })
             : paperLength && msg('The line is {length} long on the sheet.', { length: paperLength })}
         </p>
         {pageCount > 1 && !viewportName && (

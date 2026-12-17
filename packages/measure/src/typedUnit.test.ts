@@ -35,4 +35,6 @@ test('text far longer than a typed length is not read as one', () => {
 test('a scale number is digits with an optional decimal part, or a decimal part alone', () => {
   assert.deepEqual(['12', '1.5', '.25', '1/4', '1 1/2'].map(parseScaleNumber), [12, 1.5, 0.25, 0.25, 1.5]);
   assert.deepEqual(['5.', '.', '1.2.3', '0', ''].map(parseScaleNumber), [null, null, null, null, null]);
+  // A long run of digits then a bad character is rejected without quadratic backtracking.
+  assert.equal(parseScaleNumber('0'.repeat(100000) + '!'), null);
 });

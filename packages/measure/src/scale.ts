@@ -339,6 +339,7 @@ export function parseLength(text: string, unit: LengthUnit): number | null {
  * where metric units are the default.
  */
 export function typedLengthUnit(text: string): LengthUnit | null {
+  if (text.length > MAX_TYPED_LENGTH) return null;
   if (parseLength(text, 'm') === null) return null;
   const t = normalizeNumberText(text.trim())
     .toLowerCase()
@@ -422,7 +423,7 @@ const PAPER_POINTS: Record<PaperUnit, number> = { in: 72, mm: 72 / 25.4, cm: 72 
 /** A positive number, including an inch fraction such as `1/4` or `1 1/2`. */
 export function parseScaleNumber(text: string): number | null {
   const t = normalizeNumberText(text.trim());
-  if (/^\d*\.?\d+$/.test(t)) {
+  if (/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(t)) {
     const v = Number(t);
     return v > 0 ? v : null;
   }
@@ -489,7 +490,7 @@ export function scaleParts(scale: Scale): { paper: number; paperUnit: PaperUnit;
   if (scale.unit === 'ft' || scale.unit === 'in') {
     const paperIn = METERS_PER_UNIT[scale.unit] / (scale.metersPerPoint * PAPER_POINTS.in);
     const sixteenths = paperIn * 16;
-    if (paperIn > 0 && paperIn <= 1 && Math.abs(sixteenths - Math.round(sixteenths)) < 1e-3) {
+    if (paperIn > 0 && paperIn <= 1 && Math.round(sixteenths) > 0 && Math.abs(sixteenths - Math.round(sixteenths)) < 1e-3) {
       return { paper: Math.round(sixteenths) / 16, paperUnit: 'in', real: 1, realUnit: scale.unit };
     }
     if (paperIn > 0 && paperIn < 1) return { paper: 1, paperUnit: 'in', real: 1 / paperIn, realUnit: scale.unit };
