@@ -9660,7 +9660,7 @@ export function App() {
         onLayout={(columns, cover, continuous) => {
           setSpread({ columns, cover });
           viewer?.setSpread(columns, cover);
-          viewer?.setPageMode(continuous ? 'continuous' : 'single');
+          if (continuous !== undefined) viewer?.setPageMode(continuous ? 'continuous' : 'single');
         }}
         tool={toolsState.tool}
         onTool={(t) => (which === 'b' ? ctlB : ctl)?.tools.setTool(t)}
@@ -9908,12 +9908,12 @@ export function App() {
         const cur = activeOpen;
         if (!cur || !(await rewriteSigned(cur.doc, msg('An archive copy (PDF/A)')))) return;
         const { archiveAsPdfA } = await import('./documents/pdfa');
-        const { embedFontFile } = await import('./documents/archiveFonts');
+        const { embedFontFile, standardFontFile } = await import('./documents/archiveFonts');
         const base = cur.file.name.replace(/\.pdf$/i, '');
         // Markup text carries its fonts (PDF/A does not allow the standard ones unembedded), and
         // hidden markups are left out: the archive shows what is shown.
         const markups = cur.store.all().filter((m) => !m.hidden);
-        const { bytes, changes, blocking } = await archiveAsPdfA(await annotatedBytes(cur, { markups, embedFont: embedFontFile }), base);
+        const { bytes, changes, blocking } = await archiveAsPdfA(await annotatedBytes(cur, { markups, embedFont: embedFontFile }), base, { standardFont: standardFontFile });
         const done = changes.length ? ` ${changes.join(' ')}` : '';
         if (!blocking.length) {
           download(`${base} (PDF-A).pdf`, new Blob([bytes as BlobPart], { type: 'application/pdf' }));
@@ -10012,7 +10012,7 @@ export function App() {
     spread: (columns, cover, continuous) => {
       setSpread({ columns, cover });
       v?.setSpread(columns, cover);
-      v?.setPageMode(continuous ? 'continuous' : 'single');
+      if (continuous !== undefined) v?.setPageMode(continuous ? 'continuous' : 'single');
     },
     splitHorizontal: () => {
       setSplitHorizontal(true);

@@ -12,7 +12,6 @@
   "document.colour",
   "document.copyPageSnapshot",
   "document.ocr",
-  "document.pdfa",
   "document.revisions",
   "document.security",
   "file.about",
