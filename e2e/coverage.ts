@@ -168,19 +168,11 @@ export const COVERAGE: Record<string, Coverage> = {
   'file.closeAll': { spec: 'document-output' },
   'file.combine': { spec: 'combine' },
   'file.stapler': { spec: 'combine' },
-<<<<<<< HEAD
   'file.exportBax': { spec: 'file-roundtrip' },
   'file.exportCsv': { spec: 'file-roundtrip' },
   'file.exportFdf': { spec: 'file-roundtrip' },
   'file.exportImages': { spec: 'file-roundtrip' },
-  'file.exportSummary': { spec: 'file-roundtrip' },
-=======
-  'file.exportBax': 'todo',
-  'file.exportCsv': 'todo',
-  'file.exportFdf': 'todo',
-  'file.exportImages': 'todo',
   'file.exportSummary': { spec: 'export-names' },
->>>>>>> origin/master
   'file.exportRegister': { spec: 'register' },
   'file.exportXfdf': { spec: 'file-roundtrip' },
   'file.exportXlsx': { spec: 'excel-round-trip' },
