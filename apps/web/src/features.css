@@ -3064,7 +3064,7 @@ html.list-dragging * {
 .modal.shortcuts-editor > input:not([type='checkbox']):not([type='radio']):not([type='color']) {
   flex: none;
   width: 100%;
-  margin-top: 10px;
+  margin-block-start: 10px;
 }
 
 .shortcut-list {
