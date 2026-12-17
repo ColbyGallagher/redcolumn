@@ -3893,6 +3893,8 @@ html.list-dragging * {
   width: 26px;
   height: 24px;
   place-items: center;
+  font-size: 14px;
+  line-height: 1;
   padding: 0;
   border: 1px solid transparent;
   border-radius: 4px;
