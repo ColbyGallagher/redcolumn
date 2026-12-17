@@ -909,7 +909,7 @@ function groupNames(node: ReactNode): GroupName[] {
 
 /** Customize Ribbon: every tab's groups, each switched on or off. */
 function RibbonCustomizer({ tabs, onClose }: { tabs: { id: TabId; label: string; groups: GroupName[] }[]; onClose: () => void }) {
-  const { hiddenRibbonGroups } = useSettings();
+  const { hiddenRibbonGroups, quickToolsColumn } = useSettings();
   const toggle = (key: string, on: boolean) =>
     settings.set({ hiddenRibbonGroups: on ? hiddenRibbonGroups.filter((k) => k !== key) : [...hiddenRibbonGroups, key] });
   return (
@@ -925,7 +925,7 @@ function RibbonCustomizer({ tabs, onClose }: { tabs: { id: TabId; label: string;
         }}
       >
         <h3>{msg('Customize Ribbon')}</h3>
-        <p>{msg('Tick the groups to show on each tab.')}</p>
+        <p>{msg('Tick the groups to show on each tab, and whether the Quick Tools column shows beside the page.')}</p>
         <div className="rb-customize-list">
           {tabs.map((t) => (
             <fieldset key={t.id}>
@@ -938,9 +938,16 @@ function RibbonCustomizer({ tabs, onClose }: { tabs: { id: TabId; label: string;
               ))}
             </fieldset>
           ))}
+          <fieldset>
+            <legend>{msg('Beside the page')}</legend>
+            <label className="field" title={msg('A column of tools beside the page: press ` or 1 to 0 to use them')}>
+              <input type="checkbox" checked={quickToolsColumn} onChange={(e) => settings.set({ quickToolsColumn: e.target.checked })} />
+              {msg('Quick Tools')}
+            </label>
+          </fieldset>
         </div>
         <div className="actions">
-          <button type="button" className="btn" disabled={!hiddenRibbonGroups.length} onClick={() => settings.set({ hiddenRibbonGroups: [] })}>
+          <button type="button" className="btn" disabled={!hiddenRibbonGroups.length && quickToolsColumn} onClick={() => settings.set({ hiddenRibbonGroups: [], quickToolsColumn: true })}>
             {msg('Reset')}
           </button>
           <button type="button" className="btn primary" onClick={onClose} autoFocus>

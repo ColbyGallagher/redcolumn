@@ -186,6 +186,8 @@ export interface Settings {
   toolChestMode: 'copy' | 'style';
   /** After placing a Tool Library copy, keep the tool armed to place more (Esc to stop). */
   toolChestSticky: boolean;
+  /** The Quick Tools column beside the page (keys ` and 1 to 0 run its tools). */
+  quickToolsColumn: boolean;
   /** Ask before deleting markups with the Delete key. */
   confirmDelete: boolean;
   /** Pressing Ctrl+Z / Undo while drawing a polyline, polygon or measurement removes the last placed point instead of undoing the previous markup. */
@@ -541,6 +543,7 @@ export const DEFAULT_SETTINGS: Settings = {
   linkClick: 'preview',
   toolChestMode: 'copy',
   toolChestSticky: false,
+  quickToolsColumn: true,
   confirmDelete: false,
   undoRemovesLastPoint: true,
   importShxText: false,
