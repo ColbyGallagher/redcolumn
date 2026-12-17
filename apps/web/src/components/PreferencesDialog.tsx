@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { PAGE_SIZES } from '../documents/pageSizes';
 import { categoriesToXml, parseCategoriesXml } from '@nb/markup';
 import { AREA_LABELS, VOLUME_LABELS, type LengthUnit } from '@nb/measure';
 import { MOUSE_BINDINGS, type MouseBinding } from '@nb/model3d/controls';
@@ -487,6 +488,8 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
           ['fitWidth', msg('Fit Width')],
           ['actualSize', msg('Actual Size')],
         ])}
+        {select('newPdfSize', msg('Default Size for New PDFs'), PAGE_SIZES.map((p) => [p.id, p.label]))}
+        <C>{check('newPdfLandscape', msg('New PDFs Start in Landscape'))}</C>
         <C>{check('coverPage', msg('Show Cover Page in Side-by-Side'))}</C>
         {num('maxZoom', msg('Maximum Zoom'), { min: 400, max: 12800, step: 100, unit: '%' })}
         <C>{check('syncSplitView', msg('Synchronise Panes When Splitting a Single Document'))}</C>

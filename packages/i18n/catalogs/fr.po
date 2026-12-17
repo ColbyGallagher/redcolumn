@@ -11451,6 +11451,10 @@ msgid "Save Open PDF as Template"
 msgstr "Enregistrer le PDF ouvert comme modèle"
 
 #: apps/web/src/components/NewPdfDialog.tsx
+msgid "Set as default size/orientation"
+msgstr ""
+
+#: apps/web/src/components/NewPdfDialog.tsx
 msgid "Start from"
 msgstr "Partir de"
 
@@ -12253,6 +12257,10 @@ msgid "Default Image Encoding"
 msgstr "Encodage d’image par défaut"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Default Size for New PDFs"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Default Template"
 msgstr "Modèle par défaut"
 
@@ -12575,6 +12583,10 @@ msgstr "Jamais"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "New Category"
 msgstr "Nouvelle catégorie"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "New PDFs Start in Landscape"
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "New Page"
