@@ -1,7 +1,7 @@
 /**
  * A page view can live in a window other than the app's own: a second window for the same document
  * (a portal), whose elements belong to that window's document. These helpers find that window and
- * read it without `instanceof`, which fails across windows (each has its own HTMLElement).
+ * read its display scaling.
  */
 
 interface HostedNode<W> {

@@ -380,6 +380,7 @@ export class TileViewer {
     private canvas: HTMLCanvasElement,
     private onStats: (s: ViewerStats) => void,
   ) {
+    this.hostWindow = hostWindowOf(canvas, window as Window & typeof globalThis);
     this.ctx = canvas.getContext('2d')!;
     this.resizeObserver = new this.hostWindow.ResizeObserver(([entry]) => {
       const box = entry?.devicePixelContentBoxSize?.[0];
@@ -424,11 +425,12 @@ export class TileViewer {
 
   /**
    * The window the canvas is shown in: the app's, or a second window for the same document. Its
-   * frames, display scaling and resize events are the ones that matter for this view.
+   * frames, display scaling and resize events are the ones that matter for this view. Read once at
+   * construction, like the resize observer, the display-scaling listener and MarkupTools' key
+   * listeners: a TileViewer lives in one window and is recreated when its pane moves to another, so a
+   * frame is always cancelled on the window that scheduled it.
    */
-  get hostWindow(): Window & typeof globalThis {
-    return hostWindowOf(this.canvas, window as Window & typeof globalThis);
-  }
+  readonly hostWindow: Window & typeof globalThis;
 
   destroy() {
     clearTimeout(this.settleTimer);
@@ -445,7 +447,7 @@ export class TileViewer {
     this.canvas.removeEventListener('touchend', this.onTouchEnd);
     this.endLongPress();
     this.stopAutoPan();
-    this.hostWindow.cancelAnimationFrame(this.frame);
+    this.cancelFrame();
     this.scrollTrack.remove();
     this.clearTiles();
     this.loupe?.bitmap.close();
@@ -1303,7 +1305,7 @@ export class TileViewer {
         }
       }
     }
-    this.hostWindow.cancelAnimationFrame(this.frame);
+    this.cancelFrame();
     this.draw();
   }
 
@@ -1317,8 +1319,16 @@ export class TileViewer {
   private onTheme = () => this.invalidate();
 
   invalidate() {
-    this.hostWindow.cancelAnimationFrame(this.frame);
-    this.frame = this.hostWindow.requestAnimationFrame(() => this.draw());
+    this.cancelFrame();
+    this.frame = this.hostWindow.requestAnimationFrame(() => {
+      this.frame = 0;
+      this.draw();
+    });
+  }
+
+  private cancelFrame() {
+    if (this.frame) this.hostWindow.cancelAnimationFrame(this.frame);
+    this.frame = 0;
   }
 
   /** Device px per point, snapped to half-powers of two so tiles are reused across small zoom changes. */

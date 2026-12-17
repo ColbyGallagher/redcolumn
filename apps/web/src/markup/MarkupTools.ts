@@ -768,6 +768,7 @@ export class MarkupTools implements ViewerOverlay {
       for (const l of this.viewListeners) l();
     });
     // Keys go to the window the page is shown in, which may be a second window for the document.
+    // A MarkupTools lives in one window, like its viewer: it is recreated, not rebound, when a pane moves.
     this.keyWindow = this.viewer.hostWindow ?? window;
     trackModifiers(this.keyWindow);
     this.keyWindow.addEventListener('keydown', this.onModifierKey);
