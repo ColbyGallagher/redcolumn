@@ -47,6 +47,12 @@ export async function embedFontFile(doc: PDFDocument, name: StandardFonts): Prom
   return doc.embedFont(await fontFile(file));
 }
 
+/** The Liberation file for a standard font named as PDFs name it (`Helvetica-Bold`, `Times-Roman`), or null for one without (Symbol). */
+export async function standardFontFile(name: string): Promise<Uint8Array | null> {
+  const file = FILES[name as StandardFonts];
+  return file ? new Uint8Array(await fontFile(file)) : null;
+}
+
 /** Embeds the font file where it can be loaded, else names the standard font (offline, before the file is cached). */
 export async function embedFontOrStandard(doc: PDFDocument, name: StandardFonts): Promise<PDFFont> {
   try {

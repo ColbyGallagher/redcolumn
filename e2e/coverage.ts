@@ -64,7 +64,7 @@ export const COVERAGE: Record<string, Coverage> = {
   'document.overlay': { spec: 'compare-stitch' },
   'document.semanticCompare': { spec: 'compare-stitch' },
   'document.pageSetup': { spec: 'document' },
-  'document.pdfa': 'todo',
+  'document.pdfa': { spec: 'pdfa' },
   'document.properties': { spec: 'document' },
   'document.reduceSize': { spec: 'document' },
   'document.repair': { spec: 'document' },
