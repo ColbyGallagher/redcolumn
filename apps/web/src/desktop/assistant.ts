@@ -68,7 +68,8 @@ export interface AssistantCommand {
   category: string;
   enabled: boolean;
   checked?: boolean;
-  run: () => void;
+  /** May return a promise of how it ended (Save does), which `run_command` waits for and reports. */
+  run: () => unknown;
   /** Removed by the organisation's policy: not listed, and refused like any disabled command. */
   managed?: true;
 }
@@ -755,7 +756,7 @@ function markupsById(doc: AssistantDocument, ids: readonly string[]): Markup[] {
 
 export async function ask(env: AssistantEnv, message: string) {
   const ok = env.confirm ? await env.confirm(message) : false;
-  if (!ok) throw new Error('Not confirmed.');
+  if (!ok) throw new Error("Not confirmed: the Allow prompt in redcolumn was declined or not answered in time. Ask the person to bring the redcolumn window to the front, answer Allow, and try again. Nothing was changed.");
 }
 
 async function deleteMarkups(docs: readonly AssistantDocument[], params: unknown, env: AssistantEnv) {
@@ -955,12 +956,12 @@ function commandNeedsYou(command: AssistantCommand): boolean {
 }
 
 /** While a command runs, its own confirm is already answered by Allow. A confirm after an await still appears. */
-function acceptConfirms(run: () => void) {
+function acceptConfirms<T>(run: () => T): T {
   const host = globalThis as { confirm?: (message?: string) => boolean };
   const previous = host.confirm;
   host.confirm = () => true;
   try {
-    run();
+    return run();
   } finally {
     if (previous) host.confirm = previous;
     else delete host.confirm;
@@ -970,6 +971,13 @@ function acceptConfirms(run: () => void) {
 function activeName(docs: readonly AssistantDocument[]): string | undefined {
   const open = assistantDocuments(docs);
   return (open.find((doc) => doc.active) ?? open[0])?.name;
+}
+
+/** How a Save ended, if that is what a command returned. */
+function saveOutcomeOf(outcome: unknown): { document: string; saved: boolean; reason?: string } | null {
+  const o = outcome as { document?: unknown; saved?: unknown; reason?: unknown } | null;
+  if (!o || typeof o !== 'object' || typeof o.document !== 'string' || typeof o.saved !== 'boolean') return null;
+  return { document: o.document, saved: o.saved, ...(typeof o.reason === 'string' ? { reason: o.reason } : {}) };
 }
 
 async function runCommand(docs: readonly AssistantDocument[], params: unknown, env: AssistantEnv) {
@@ -985,8 +993,11 @@ async function runCommand(docs: readonly AssistantDocument[], params: unknown, e
     const name = activeName(docs);
     await ask(env, name ? `Allow the assistant to ${action} on ${name}?` : `Allow the assistant to ${action}?`);
   }
-  acceptConfirms(() => command.run());
+  const outcome = await acceptConfirms(() => command.run());
   if (commandNeedsYou(command)) return { started: true, needsYou: true };
+  // Save says how it ended: the file, whether it was written, and why not.
+  const saved = saveOutcomeOf(outcome);
+  if (saved) return { ok: saved.saved, id: command.id, ...saved };
   return { ok: true, id: command.id };
 }
 

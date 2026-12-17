@@ -3,6 +3,7 @@ import type { GeoRegion, Scale } from '@nb/measure';
 import type { DetectedLink, SheetInfo } from '@nb/sheets';
 import type { AiReviewChange, AiReviewData, ReviewPassSettings } from './aiReview';
 import type { Assembly } from './assemblies';
+import type { UnreadRecord } from './bluebeam';
 import type { Bookmark, Place } from './bookmarks';
 import type { ColumnSet } from './columns';
 import type { Estimating } from './estimating';
@@ -232,6 +233,12 @@ export interface GeoFacet {
 /** Reading the PDF's own annotations into markups, and what was read. */
 export interface ImportFacet {
   annotationsImported(): boolean;
+  /** Records the file holds that could not be read when it was opened; saving leaves them as the file has them. */
+  unreadRecords?(): UnreadRecord[];
+  /** True once the file's own records and page scales were read into the document (false for one imported before they could be read). */
+  recordsChecked?(): boolean;
+  /** Brings in the records and scales an earlier import missed. */
+  restoreRecords?(extras: ImportedExtras): void;
   /** Which version of the importer read this document's own markups. */
   importVersion(): number;
   /** Reads other tools' markups again with a newer importer; those edited since stay. */

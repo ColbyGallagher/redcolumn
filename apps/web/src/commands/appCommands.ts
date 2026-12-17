@@ -74,7 +74,8 @@ export interface CommandActions {
   /** Bluebeam's markup file (.bax): every markup out, or a reviewer's markups in. */
   exportBax: () => void;
   importBax: () => void;
-  save: () => void;
+  /** May return how the save ended, which the assistant reports (see `run_command`). */
+  save: () => unknown;
   saveAs: () => void;
   exportCsv: () => void;
   /** The Markups list as an .xlsx that can be edited in Excel and imported again. */

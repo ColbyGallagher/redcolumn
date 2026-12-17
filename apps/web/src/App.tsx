@@ -283,7 +283,7 @@ import { StandardsWizard } from './components/standardsWizard/StandardsWizard';
 import type { WizardStepId } from './sheets/standardsWizard';
 import { inked, type TaughtMark } from './sheets/marks';
 import { titlesFromRegion } from './sheets/titleRegion';
-import { forgetText, fromOtherTools, importPdfAnnotations, readGeoRegions, readPdfAnnotations, indexFromText, linkFromMarks, linkFromText, loadPageTexts, repairSquareImages, stitchFromText, type IndexProgress } from './sheets/indexer';
+import { forgetText, fromOtherTools, importPdfAnnotations, readGeoRegions, readPdfAnnotations, restoreFileRecords, indexFromText, linkFromMarks, linkFromText, loadPageTexts, repairSquareImages, stitchFromText, type IndexProgress } from './sheets/indexer';
 import { requireOnline } from './offline/network';
 import { updateGate } from './offline/updates';
 import { InstallDialog } from './components/InstallDialog';
@@ -299,6 +299,7 @@ import { createLeaveGuard, settleBeforeLeaving as settleLeaving } from './leaveA
 import { fileLocationToken, movedFiles, tokenOf } from './desktop/tokens';
 import { SessionFolderDrive } from './studio/drive/folder';
 import { confirmAssistant } from './desktop/assistantConfirm';
+import { unreadRecordsEnglish, unreadRecordsText } from './documents/unreadRecords';
 import { installAssistant } from './desktop/installAssistant';
 import { AssistantConfirmDialog } from './components/AssistantConfirmDialog';
 import { UnsavedChangesDialog, askSaveChanges } from './components/UnsavedChangesDialog';
@@ -941,6 +942,8 @@ async function annotatedBytes(
     estimating: cur.store.estimating(),
     portals: cur.store.portals(),
     aiReview: cur.store.aiReviewForSave(),
+    // Records the file holds that could not be read when it was opened are not rewritten.
+    unreadRecords: cur.store.unreadRecords?.() ?? [],
   });
   fonts.done();
   return out;
@@ -1111,6 +1114,11 @@ export function App() {
   const tabsARef = useRef<OpenTab[]>([]);
   /** Documents an autosave is writing right now, so one is never written twice at once. */
   const autosaving = useRef(new Set<string>());
+  /** Files whose unreadable records the person was told about on opening this session. */
+  const unreadNoticed = useRef(new Set<string>());
+  /** Files whose autosave pausing was announced, and those whose own records could not be read in (not tried again by autosave). */
+  const pausedNoticed = useRef(new Set<string>());
+  const recordsUnchecked = useRef(new Set<string>());
   const [tabsB, setTabsB] = useState<OpenTab[]>([]);
   const tabsBRef = useRef<OpenTab[]>([]);
   /** The server's overview and project views, which have tabs in the left pane (review/serverViews.ts). */
@@ -2306,6 +2314,14 @@ export function App() {
           if (!cur.store.linksDetected()) await linkFromText(fresh, cur.store, report, signal, standard ?? undefined);
         } else if (!cur.store.linksDetected()) {
           await linkFromText(fresh, cur.store, report, signal, standard ?? undefined);
+        }
+        // A document imported before the file's records could be read: bring them in, once.
+        if (cur.store.annotationsImported() && !cur.store.recordsChecked?.() && !(await restoreFileRecords(await fresh(), cur.store))) recordsUnchecked.current.add(cur.file.id);
+        // A record the file holds that could not be read: say so now, not only when saving.
+        const unreadRecords = cur.store.unreadRecords?.() ?? [];
+        if (unreadRecords.length && !unreadNoticed.current.has(cur.file.id)) {
+          unreadNoticed.current.add(cur.file.id);
+          setNotice(msg('{name} holds {what} that redcolumn could not read. They are not loaded, so quantities that depend on them may be wrong. Saving keeps them in the file as they are.', { name: cur.file.name, what: unreadRecordsText(unreadRecords) }));
         }
         // Markups other tools made, read by an older importer: read again those not edited since.
         if (!cur.store.readOnly && cur.store.annotationsImported() && cur.store.importVersion() < IMPORT_VERSION) {
@@ -4925,17 +4941,25 @@ export function App() {
    * (asking once for permission). Documents with no file on disk, and Save As, ask where to put it.
    */
   const [savedTick, setSavedTick] = useState(0);
+  // How the last Save ended, for the assistant (MCP `run_command` reports it): the file, whether it was written, and why not.
+  const saveOutcome = useRef<{ document: string; saved: boolean; reason?: string } | null>(null);
   const saveDocument = useCallback(async (saveAs: boolean, target?: { pane: Pane; t: OpenFile }, silent = false): Promise<boolean> => {
     const intoB = target ? target.pane === 'b' : activePaneRef.current === 'b';
     const cur = target?.t ?? (intoB ? openBRef.current : openRef.current);
     if (!cur) return false;
     const pane: Pane = intoB ? 'b' : 'a';
+    const outcome = (saved: boolean, reason?: string, document = cur.file.name) => {
+      if (!silent) saveOutcome.current = { document, saved, ...(reason ? { reason } : {}) };
+    };
+    outcome(false, 'The save did not finish.');
     if (isSynced(cur.store) && !saveAs) {
       if (!silent) setNotice(msg('Changes are saved on the server as you make them.'));
+      outcome(true, 'Changes are saved on the server as you make them.');
       return false;
     }
     // Marks the document saved and gives its tab the name of the file it was saved to.
     const saved = async (fileName: string) => {
+      outcome(true, undefined, fileName);
       markSaved(cur);
       let now = cur;
       if (fileName !== cur.file.name) {
@@ -4951,6 +4975,57 @@ export function App() {
       setSavedTick((n) => n + 1);
       if (!silent) setNotice((current) => afterFontNotice(current, `Saved ${fileName}.`));
     };
+    // Records in the file that could not be read are not in this session. Saving leaves them in the file as they are,
+    // but changes made to them here would be lost, so a person says so first; autosave waits for them.
+    // A document imported before the file's records could be read holds none of them: read them in first, or saving would delete the file's own copies.
+    if (cur.store.annotationsImported() && !cur.store.recordsChecked?.()) {
+      // Autosave does not read the whole file again after a failed attempt.
+      let checked = false;
+      if (!(silent && recordsUnchecked.current.has(cur.file.id))) {
+        checked = await (async () => {
+          try {
+            return await restoreFileRecords(await readFile(cur.file.hash), cur.store);
+          } catch {
+            return false;
+          }
+        })();
+        if (!checked) recordsUnchecked.current.add(cur.file.id);
+      }
+      // Unchecked, the document may lack assemblies and scales the file holds, and saving would delete them.
+      if (!checked) {
+        if (silent) {
+          if (!pausedNoticed.current.has(cur.file.id)) {
+            pausedNoticed.current.add(cur.file.id);
+            setNotice(msg('Autosave is paused for {name}: redcolumn could not check it for the assemblies and page scales it holds. Save asks before writing the file.', { name: cur.file.name }));
+          }
+          return false;
+        }
+        // After an await, so the assistant's Allow cannot answer this one.
+        await Promise.resolve();
+        if (!confirm(msg('redcolumn could not check {name} for the assemblies and page scales it already holds. If it holds any, saving now would delete them.\n\nSave anyway?', { name: cur.file.name }))) {
+          outcome(false, "The file's own records could not be checked first, and saving was declined.");
+          return false;
+        }
+      }
+    }
+    const unread = cur.store.unreadRecords?.() ?? [];
+    if (unread.length) {
+      if (silent) {
+        // Autosave never asks, so it waits; say so once rather than leave the document quietly unsaved.
+        if (!pausedNoticed.current.has(cur.file.id)) {
+          pausedNoticed.current.add(cur.file.id);
+          setNotice(msg('Autosave is paused for {name}: it holds {what} that redcolumn could not read. Save asks before writing the file.', { name: cur.file.name, what: unreadRecordsText(unread) }));
+        }
+        return false;
+      }
+      // After an await, so the assistant's Allow (which answers the confirms of the command it runs) cannot answer this one.
+      await Promise.resolve();
+      const what = unreadRecordsText(unread);
+      if (!confirm(msg('{name} holds {what} that redcolumn could not read, so they are not loaded and any scale or measurement that depends on them may be wrong.\n\nSaving keeps them in the file exactly as they are, but changes you make to them in this session will not be saved. Save anyway?', { name: cur.file.name, what }))) {
+        outcome(false, `The file holds ${unreadRecordsEnglish(unread)} that could not be read, and saving was declined.`);
+        return false;
+      }
+    }
     try {
       // Autosave never asks where to save or downloads: it writes only to a file already chosen.
       const known = silent ? await recallHandle(cur.file.id) : null;
@@ -4967,20 +5042,27 @@ export function App() {
           return true;
         }
         if (!silent) setError(msg('{name} was not saved: the browser did not allow writing to it.', { name: handle.name }));
+        outcome(false, 'The file could not be written to.', handle.name);
         return false;
       }
       const picked = await saveAsWithPicker(cur.file.name.endsWith('.pdf') ? cur.file.name : `${cur.file.name}.pdf`, 'application/pdf', blob);
       if (picked === 'unsupported') {
-        anchorDownload(cur.file.name.replace(/\.pdf$/i, '') + ' (markups).pdf', blob);
+        const downloaded = cur.file.name.replace(/\.pdf$/i, '') + ' (markups).pdf';
+        anchorDownload(downloaded, blob);
+        outcome(true, 'Downloaded: this browser cannot save over the original.', downloaded);
         return true;
       }
-      if (!picked) return false;
+      if (!picked) {
+        outcome(false, 'No file was chosen.');
+        return false;
+      }
       await rememberHandle(cur.file.id, picked);
       await saved(picked.name);
       return true;
     } catch (err) {
       // Autosave retries after the next edit; a document that cannot be saved quietly stays unsaved.
       if (!silent) setError(msg('Save failed: {value}', { value: err instanceof Error ? err.message : String(err) }));
+      outcome(false, err instanceof Error ? err.message : String(err));
       return false;
     }
   }, [replaceTab, setFront, refreshLibrary]);
@@ -9819,7 +9901,8 @@ export function App() {
     importMarkupsFromPdf: () => void importMarkupsFromPdf(),
     exportBax: () => void exportMarkupsBax(),
     importBax: () => void importMarkupsBax(),
-    save: () => void saveDocument(false),
+    // Returns where it ended up, so the assistant's run_command can say whether the file was written.
+    save: () => saveDocument(false).then(() => saveOutcome.current),
     saveAs: () => void saveDocument(true),
     exportCsv: () => {
       // Preferences › Markups List › Exclude Filtered Markups on Export: else every markup is exported.

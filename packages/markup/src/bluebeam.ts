@@ -59,6 +59,9 @@ export interface PdfPageExtras {
   spaces: PdfDictValue[];
 }
 
+/** One of this app's own records in a PDF's catalog that could not be read; the file still holds it. */
+export type UnreadRecord = 'assemblies' | 'estimating' | 'portals' | 'aiReview';
+
 export interface PdfExtras {
   pages: PdfPageExtras[];
   /** Optional content group (layer) names by object number. */
@@ -77,6 +80,8 @@ export interface PdfExtras {
   portals?: Portal[];
   /** AI proposals waiting for review, as saved by this app (/NBAIReview). */
   aiReview?: AiReviewData;
+  /** Records in the file that could not be read (damaged, or too large for the reader). The file still holds them; saving must not drop them. */
+  unreadRecords?: UnreadRecord[];
   /** Other tools' stamps drawn to pictures (PNG data URLs), by `pageIndex:annotIndex`. */
   appearances?: Map<string, string>;
 }

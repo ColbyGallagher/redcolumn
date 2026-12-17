@@ -1,5 +1,7 @@
 import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, PDFRef, StandardFonts, type PDFFont, type PDFObject } from 'pdf-lib';
-import { arr, dict, nameOf, num, PdfName, refNum, str, type PdfDictValue, type PdfExtras, type PdfPageExtras, type PdfValue } from './bluebeam';
+import type { ImportFacet } from './document';
+import type { ImportedExtras } from './store';
+import { importViewports, arr, dict, nameOf, num, PdfName, refNum, str, type PdfDictValue, type PdfExtras, type PdfPageExtras, type UnreadRecord, type PdfValue } from './bluebeam';
 import { toPdfValue } from './pdfValue';
 import { PATTERN_TILE, readPatternTile } from './bluebeamHatch';
 import { readAppearance, type Matrix } from './measureAppearance';
@@ -29,7 +31,14 @@ export async function readPdfExtras(bytes: ArrayBuffer | Uint8Array): Promise<Pd
   const ctx = doc.context;
 
   const value = (obj: PDFObject | undefined, key: string | null, depth: number): PdfValue => toPdfValue(ctx, obj, key, depth);
-  const dictValue = (obj: PDFObject | undefined): PdfDictValue | null => dict(value(obj, null, 0));
+  // One annotation that cannot be read (a value too deep or too large) leaves the rest of the file readable.
+  const dictValue = (obj: PDFObject | undefined): PdfDictValue | null => {
+    try {
+      return dict(value(obj, null, 0));
+    } catch {
+      return null;
+    }
+  };
 
   // Measures the text a measurement's appearance draws (Revu's is Helvetica).
   let helvetica: PDFFont | null = null;
@@ -98,11 +107,38 @@ export async function readPdfExtras(bytes: ArrayBuffer | Uint8Array): Promise<Pd
 
   const columns = arr(value(doc.catalog.get(PDFName.of('BSIAnnotColumns')), 'BSIAnnotColumns', 0)).flatMap((c) => (dict(c) ? [dict(c)!] : []));
   const statusDefs = arr(value(doc.catalog.get(PDFName.of('BSIStatus')), 'BSIStatus', 0)).flatMap((c) => (dict(c) ? [dict(c)!] : []));
-  const assemblies = readAssemblies(str(value(doc.catalog.get(PDFName.of(ASSEMBLIES_KEY)), ASSEMBLIES_KEY, 0)));
-  const estimating = readEstimating(str(value(doc.catalog.get(PDFName.of(ESTIMATING_KEY)), ESTIMATING_KEY, 0)));
-  const portals = readPortals(str(value(doc.catalog.get(PDFName.of(PORTALS_KEY)), PORTALS_KEY, 0)), pages.length);
-  const aiReview = readAiReview(str(value(doc.catalog.get(PDFName.of(AI_REVIEW_KEY)), AI_REVIEW_KEY, 0)), pages.length);
-  return { pages, ocgNames, columns, statusDefs, images, ...(assemblies.length ? { assemblies } : {}), ...(estimating ? { estimating } : {}), ...(portals.length ? { portals } : {}), ...(aiReview ? { aiReview } : {}) };
+  // Each record of this app's own is read on its own: one too large or damaged to read must not take the
+  // scales, viewports and the others with it. Those it could not read are named, so the app can keep them as they are.
+  const unreadRecords: UnreadRecord[] = [];
+  const record = <T>(name: UnreadRecord, key: string, read: (json: string) => T): T | undefined => {
+    try {
+      const entry = doc.catalog.get(PDFName.of(key));
+      if (entry === undefined) return undefined;
+      const text = str(value(entry, key, 0));
+      if (text === null) throw new Error(`/${key} is not text`);
+      // An empty record is no record.
+      return text.trim() ? read(text) : undefined;
+    } catch {
+      unreadRecords.push(name);
+      return undefined;
+    }
+  };
+  const assemblies = record('assemblies', ASSEMBLIES_KEY, readAssemblies) ?? [];
+  const estimating = record('estimating', ESTIMATING_KEY, readEstimating) ?? null;
+  const portals = record('portals', PORTALS_KEY, (json) => readPortals(json, pages.length)) ?? [];
+  const aiReview = record('aiReview', AI_REVIEW_KEY, (json) => readAiReview(json, pages.length)) ?? null;
+  return {
+    pages,
+    ocgNames,
+    columns,
+    statusDefs,
+    images,
+    ...(assemblies.length ? { assemblies } : {}),
+    ...(estimating ? { estimating } : {}),
+    ...(portals.length ? { portals } : {}),
+    ...(aiReview ? { aiReview } : {}),
+    ...(unreadRecords.length ? { unreadRecords } : {}),
+  };
 }
 
 /** Non-normal /BM name from an annotation's normal appearance /Resources/ExtGState, if any. */
@@ -224,42 +260,24 @@ function apNumbers(ctx: PDFDocument['context'], entry: PDFObject, key: string, l
   }
 }
 
-function readEstimating(json: string | null): Estimating | null {
-  if (!json) return null;
-  try {
-    const out = sanitizeEstimating(JSON.parse(json));
-    return out.items.length || out.productLists.length || out.templates.length ? out : null;
-  } catch {
-    return null;
-  }
+// These throw on JSON that does not parse: `readPdfExtras` then lists the record as unread, not as empty.
+
+function readEstimating(json: string): Estimating | null {
+  const out = sanitizeEstimating(JSON.parse(json));
+  return out.items.length || out.productLists.length || out.templates.length ? out : null;
 }
 
-function readAiReview(json: string | null, pageCount: number): AiReviewData | null {
-  if (!json) return null;
-  try {
-    const out = sanitizeAiReview(JSON.parse(json), pageCount);
-    return isEmptyAiReview(out) ? null : out;
-  } catch {
-    return null;
-  }
+function readAiReview(json: string, pageCount: number): AiReviewData | null {
+  const out = sanitizeAiReview(JSON.parse(json), pageCount);
+  return isEmptyAiReview(out) ? null : out;
 }
 
-function readPortals(json: string | null, pageCount: number): Portal[] {
-  if (!json) return [];
-  try {
-    return sanitizePortals(JSON.parse(json), pageCount);
-  } catch {
-    return [];
-  }
+function readPortals(json: string, pageCount: number): Portal[] {
+  return sanitizePortals(JSON.parse(json), pageCount);
 }
 
-function readAssemblies(json: string | null): Assembly[] {
-  if (!json) return [];
-  try {
-    return sanitizeAssemblies(JSON.parse(json));
-  } catch {
-    return [];
-  }
+function readAssemblies(json: string): Assembly[] {
+  return sanitizeAssemblies(JSON.parse(json));
 }
 
 /** An image XObject as a PNG (or, for JPEG data, JPEG) data URL; null if it cannot be decoded here. */
@@ -442,4 +460,28 @@ export async function encodePng(width: number, height: number, rgba: Uint8Array)
     at += p.length;
   }
   return out;
+}
+
+/**
+ * For a document imported before this app could read the file's own records (assemblies, catalogue,
+ * review list, page scales): reads them now and brings in what the document lacks, once. Saving such
+ * a document unread would delete the file's copies. Only what the document lacks comes back (see
+ * `restoreRecords`). False when the file could not be read or the document stayed unchecked (e.g. locked).
+ */
+export async function restoreFileRecords(bytes: ArrayBuffer | Uint8Array, store: Pick<ImportFacet, 'restoreRecords' | 'recordsChecked'>): Promise<boolean> {
+  if (!store.restoreRecords || store.recordsChecked?.()) return true;
+  const raw = await readPdfExtras(bytes).catch(() => null);
+  if (!raw) return false;
+  const extras: ImportedExtras = { scales: {}, viewports: [], pageCount: raw.pages.length, unreadRecords: raw.unreadRecords ?? [] };
+  raw.pages.forEach((page, i) => {
+    const found = importViewports(i, page);
+    if (found.scale) extras.scales![i] = found.scale;
+    extras.viewports!.push(...found.viewports);
+  });
+  if (raw.assemblies?.length) extras.assemblies = raw.assemblies;
+  if (raw.estimating) extras.estimating = raw.estimating;
+  if (raw.portals?.length) extras.portals = raw.portals;
+  if (raw.aiReview) extras.aiReview = raw.aiReview;
+  store.restoreRecords(extras);
+  return store.recordsChecked?.() ?? true;
 }

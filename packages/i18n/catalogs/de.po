@@ -249,6 +249,14 @@ msgstr "Bogen (3 Punkte)"
 msgid "Auto-size Text Box"
 msgstr "Textfeldgröße automatisch anpassen"
 
+#: apps/web/src/App.tsx
+msgid "Autosave is paused for {name}: it holds {what} that redcolumn could not read. Save asks before writing the file."
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "Autosave is paused for {name}: redcolumn could not check it for the assemblies and page scales it holds. Save asks before writing the file."
+msgstr ""
+
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx
 msgid "Bookmarks"
 msgstr "Lesezeichen"
@@ -2014,7 +2022,7 @@ msgstr "Signiert von {name}{value}. Die Version vor dem Signieren wird unter Dok
 msgid "Signing failed: {value}"
 msgstr "Signieren fehlgeschlagen: {value}"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
 msgid "Single Page"
 msgstr "Einzelseite"
 
@@ -2492,6 +2500,10 @@ msgid "redacted"
 msgstr "geschwärzt"
 
 #: apps/web/src/App.tsx
+msgid "redcolumn could not check {name} for the assemblies and page scales it already holds. If it holds any, saving now would delete them.\n\nSave anyway?"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "redcolumn {aPP_VERSION}: PDF markup and takeoff for construction drawings."
 msgstr "redcolumn {aPP_VERSION}: PDF-Markierung und Mengenermittlung für Bauzeichnungen."
 
@@ -2630,6 +2642,14 @@ msgstr "{name} konnte nicht gespeichert werden."
 #: apps/web/src/App.tsx
 msgid "{name} has no markups for this document{value}."
 msgstr "{name} hat keine Markierungen für dieses Dokument{value}."
+
+#: apps/web/src/App.tsx
+msgid "{name} holds {what} that redcolumn could not read, so they are not loaded and any scale or measurement that depends on them may be wrong.\n\nSaving keeps them in the file exactly as they are, but changes you make to them in this session will not be saved. Save anyway?"
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "{name} holds {what} that redcolumn could not read. They are not loaded, so quantities that depend on them may be wrong. Saving keeps them in the file as they are."
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "{name} is a drawing you have open. Saving this export there replaces the drawing and its markups with the export. Replace it?"
@@ -3183,14 +3203,6 @@ msgstr "Dokumente vergleichen…"
 msgid "Connect Shapes"
 msgstr "Formen verbinden"
 
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx
-msgid "Continuous Pages"
-msgstr "Fortlaufende Seiten"
-
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/Ribbon.tsx
-msgid "Continuous Side-by-Side"
-msgstr "Fortlaufend nebeneinander"
-
 #: apps/web/src/commands/appCommands.ts
 msgid "Convert Drawing Again… (Experimental)"
 msgstr "Zeichnung erneut umwandeln… (experimentell)"
@@ -3692,10 +3704,6 @@ msgstr "Zeichnungsstandard einrichten…"
 msgid "Share / Email…"
 msgstr "Teilen / E-Mail…"
 
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
-msgid "Show Cover Page in Side-by-Side"
-msgstr "Deckblatt in Nebeneinander anzeigen"
-
 #: apps/web/src/commands/appCommands.ts apps/web/src/components/PreferencesDialog.tsx
 msgid "Show Grid"
 msgstr "Raster anzeigen"
@@ -3707,10 +3715,6 @@ msgstr "Ausgeblendete Markierungen anzeigen"
 #: apps/web/src/commands/appCommands.ts
 msgid "Show Links"
 msgstr "Links anzeigen"
-
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx
-msgid "Side-by-Side"
-msgstr "Nebeneinander"
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Sign with Digital ID…"
@@ -3859,6 +3863,22 @@ msgstr "redcolumn-Community"
 #: apps/web/src/commands/appCommands.ts
 msgid "redcolumn Home Page"
 msgstr ""
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx
+msgid "Continuous Pages"
+msgstr "Fortlaufende Seiten"
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/Ribbon.tsx
+msgid "Continuous Side-by-Side"
+msgstr "Fortlaufend nebeneinander"
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
+msgid "Show Cover Page in Side-by-Side"
+msgstr "Deckblatt in Nebeneinander anzeigen"
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx
+msgid "Side-by-Side"
+msgstr "Nebeneinander"
 
 #: apps/web/src/components/AccessPrefs.tsx
 msgid "Access in use:"
@@ -4700,7 +4720,7 @@ msgstr "addieren, subtrahieren, multiplizieren, dividieren, potenzieren; Klammer
 msgid "and {count, plural, one {# item} other {# items}}, {count2} product {count3, plural, one {list} other {lists}} and {count4, plural, one {# template} other {# templates}} (added to the document now)"
 msgstr "und {count, plural, one {# Position} other {# Positionen}}, {count2} {count3, plural, one {Produktliste} other {Produktlisten}} und {count4, plural, one {# Vorlage} other {# Vorlagen}} (jetzt zum Dokument hinzugefügt)"
 
-#: apps/web/src/components/AssembliesDialog.tsx
+#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/documents/unreadRecords.ts
 msgid "assemblies"
 msgstr ""
 
@@ -23000,6 +23020,18 @@ msgstr ""
 
 #: apps/web/src/documents/tiffOpen.ts
 msgid "{name} uses an uncompressed mode of fax compression, which redcolumn cannot open."
+msgstr ""
+
+#: apps/web/src/documents/unreadRecords.ts
+msgid "AI review proposals"
+msgstr ""
+
+#: apps/web/src/documents/unreadRecords.ts
+msgid "catalogue items, product lists and takeoff templates"
+msgstr ""
+
+#: apps/web/src/documents/unreadRecords.ts
+msgid "portals"
 msgstr ""
 
 #: apps/web/src/documents/zip.ts

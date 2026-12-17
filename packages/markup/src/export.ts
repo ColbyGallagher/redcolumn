@@ -23,7 +23,7 @@ import { daFontName, fontKeyword, fontPermissions, isNamedFont, isTrueTypeOutlin
 import type { StoredLink } from './store';
 import type { Bookmark, Place } from './bookmarks';
 import { scaleOfMarkup, type Viewport } from './viewports';
-import { importViewports } from './bluebeam';
+import { importViewports, type UnreadRecord } from './bluebeam';
 import { isGeoViewport } from './geo';
 import type { CustomColumn, MarkupStatusDef } from './columns';
 import type { Assembly } from './assemblies';
@@ -34,6 +34,7 @@ import { markupDigest, unchangedSinceImport } from './digest';
 import { bsiLegendValue } from './bsiLegend';
 import { defaultSubject } from './bluebeamTypes';
 import { toPdfDict } from './pdfValue';
+import { decodePdfString } from './pdfText';
 import { importHatch, PATTERN_TILE, readPatternTile } from './bluebeamHatch';
 import { imageFrame } from './imageCrop';
 import { base64ToBytes, hasVector, multiply, pictureMatrix, userToShown, type Matrix as PictureMatrix } from './vectorPicture';
@@ -2232,6 +2233,12 @@ function writeGroups(doc: PDFDocument, made: ReadonlyMap<Markup, { dict: PDFDict
   }
 }
 
+/** A catalog entry's text, or undefined when it is not a string (decoded in pieces: these records can be megabytes). */
+function catalogText(doc: PDFDocument, key: PDFName): string | undefined {
+  const v = doc.catalog.lookupMaybe(key, PDFString, PDFHexString);
+  return v ? decodePdfString(v) : undefined;
+}
+
 /** The document's assemblies as JSON in the catalog (other tools ignore the key); none removes it. */
 function writeAssemblies(doc: PDFDocument, assemblies: readonly Assembly[]) {
   const key = PDFName.of(ASSEMBLIES_KEY);
@@ -2240,7 +2247,7 @@ function writeAssemblies(doc: PDFDocument, assemblies: readonly Assembly[]) {
     return;
   }
   const json = JSON.stringify(assemblies);
-  if (doc.catalog.lookupMaybe(key, PDFString, PDFHexString)?.decodeText() !== json) doc.catalog.set(key, pdfText(json));
+  if (catalogText(doc, key) !== json) doc.catalog.set(key, pdfText(json));
 }
 
 /** The document's portals as JSON in the catalog (other tools ignore the key); none removes it. */
@@ -2251,7 +2258,7 @@ function writePortals(doc: PDFDocument, portals: readonly Portal[]) {
     return;
   }
   const json = JSON.stringify(portals);
-  if (doc.catalog.lookupMaybe(key, PDFString, PDFHexString)?.decodeText() !== json) doc.catalog.set(key, pdfText(json));
+  if (catalogText(doc, key) !== json) doc.catalog.set(key, pdfText(json));
 }
 
 /** AI proposals waiting for review as JSON in the catalog (other tools ignore the key); none removes it. */
@@ -2262,7 +2269,7 @@ function writeAiReview(doc: PDFDocument, review: AiReviewData) {
     return;
   }
   const json = JSON.stringify(review);
-  if (doc.catalog.lookupMaybe(key, PDFString, PDFHexString)?.decodeText() !== json) doc.catalog.set(key, pdfText(json));
+  if (catalogText(doc, key) !== json) doc.catalog.set(key, pdfText(json));
 }
 
 /** The document's items, product lists and templates as JSON in the catalog; none of any removes it. */
@@ -2273,7 +2280,7 @@ function writeEstimating(doc: PDFDocument, est: Estimating) {
     return;
   }
   const json = JSON.stringify({ items: est.items, productLists: est.productLists, templates: est.templates });
-  if (doc.catalog.lookupMaybe(key, PDFString, PDFHexString)?.decodeText() !== json) doc.catalog.set(key, pdfText(json));
+  if (catalogText(doc, key) !== json) doc.catalog.set(key, pdfText(json));
 }
 
 /** A new Space in its page's /BSISpaces, the entry Bluebeam's Spaces panel lists. */
@@ -2437,6 +2444,12 @@ export interface ExportOptions {
   estimating?: Estimating;
   /** The document's portals (Experimental), kept in /NBPortals; unset leaves the file's own. Their copies are ordinary annotations on each page. */
   portals?: readonly Portal[];
+  /**
+   * Records of this app's own the file holds but that could not be read when it was opened (see
+   * `PdfExtras.unreadRecords`). They are never rewritten, whatever `assemblies`, `estimating`,
+   * `portals` or `aiReview` say, so the file's own copy survives the save.
+   */
+  unreadRecords?: readonly UnreadRecord[];
   /** AI proposals waiting for review, kept in /NBAIReview; unset leaves the file's own. */
   aiReview?: AiReviewData;
   /**
@@ -2626,10 +2639,11 @@ export async function exportWithAnnotations(original: ArrayBuffer, markups: read
   if (options.bookmarks) writeOutline(doc, pages, options.bookmarks, placeNames);
   if (options.pageLabels?.some((l) => l)) writePageLabels(doc, options.pageLabels);
   const columns = writeColumns(doc, options.columns ?? [], markups.some((m) => m.fields && Object.keys(m.fields).length));
-  if (options.assemblies) writeAssemblies(doc, options.assemblies);
-  if (options.estimating) writeEstimating(doc, options.estimating);
-  if (options.portals) writePortals(doc, options.portals);
-  if (options.aiReview) writeAiReview(doc, options.aiReview);
+  const unread = new Set<UnreadRecord>(options.unreadRecords);
+  if (options.assemblies && !unread.has('assemblies')) writeAssemblies(doc, options.assemblies);
+  if (options.estimating && !unread.has('estimating')) writeEstimating(doc, options.estimating);
+  if (options.portals && !unread.has('portals')) writePortals(doc, options.portals);
+  if (options.aiReview && !unread.has('aiReview')) writeAiReview(doc, options.aiReview);
   if (options.pageScales || options.viewports?.length || (options.geo && Object.keys(options.geo).length)) {
     pages.forEach((page, i) => writeViewports(doc, page, i, options.pageScales?.[i] ?? null, (options.viewports ?? []).filter((v) => v.pageIndex === i), options.geo?.[i] ?? null));
   }

@@ -19,6 +19,7 @@ import { orphanedLinks, planPortalSync, relinkPlan, remapPortals, sanitizePortal
 /** Bumped when the importer reads other tools' markups differently: older documents refresh the ones not edited since. */
 export const IMPORT_VERSION = 4;
 import { relinkCopies } from './flowchart';
+import type { UnreadRecord } from './bluebeam';
 import type { AiReviewFacet, EditorContext, FileStepFacet, GeoFacet, ImportFacet, LinkFacet, MarkupDocument, PortalFacet, StitchFacet, TakeoffFacet, UndoResult, YjsFacet } from './document';
 
 /**
@@ -80,6 +81,8 @@ export interface ImportedExtras {
   assemblies?: Assembly[];
   /** Catalog items, product lists and takeoff templates the file was saved with, merged likewise. */
   estimating?: Partial<Estimating>;
+  /** Records of this app's own the file holds but that could not be read; kept as the file has them (see `unreadRecords`). Set (even to none) when the file's records were read; it replaces the earlier answer. */
+  unreadRecords?: UnreadRecord[];
   /** Statuses its review states use, added where the document lacks them. */
   statuses?: MarkupStatusDef[];
   /** Bluebeam Spaces brought in (by page, /BSISpaces index). */
@@ -757,6 +760,59 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
     return this.meta.get('annotationsImported') === true;
   }
 
+  /**
+   * Records the file holds that this app could not read when it was opened (damaged, or past what the
+   * reader handles). They are not in the document, so saving must leave the file's own copy as it is.
+   */
+  unreadRecords(): UnreadRecord[] {
+    const kept = this.meta.get('unreadRecords');
+    return Array.isArray(kept) ? kept.filter((k): k is UnreadRecord => k === 'assemblies' || k === 'estimating' || k === 'portals' || k === 'aiReview') : [];
+  }
+
+  /** What the last reading of the file found unreadable: replaces the earlier answer; undefined (the file's records were not read) leaves it. */
+  private setUnreadRecords(found: readonly UnreadRecord[] | undefined) {
+    if (!found) return;
+    if (found.length) this.meta.set('unreadRecords', [...found]);
+    else this.meta.delete('unreadRecords');
+  }
+
+  /**
+   * True once the file's own records (assemblies, catalogue, review list, portals) and page scales
+   * were read into this document. A document imported by 0.2.0 on a file whose records it could not
+   * read never was: it holds none of them, and saving it would delete the file's own copies.
+   */
+  recordsChecked(): boolean {
+    return this.meta.get('recordsChecked') === true;
+  }
+
+  /**
+   * Brings in what a file holds that an earlier import missed (see `recordsChecked`). Each kind comes
+   * back only where the document has none of it (the state a failed read left): never replaced by id,
+   * and nothing the person deleted or changed since is put back. Page scales and viewports are checked
+   * per page (bringing back a page's scale or viewports only when that page has none), assemblies only
+   * when none were ever stored, and the catalogue's items, product lists and templates each on their own.
+   * Not an undo step.
+   */
+  restoreRecords(extras: ImportedExtras) {
+    if (this.locked) return;
+    this.doc.transact(() => {
+      for (const [page, scale] of Object.entries(extras.scales ?? {})) if (!this.scales.has(page)) this.scales.set(page, scale);
+      const viewportPages = new Set([...this.viewports.values()].map((v) => v.pageIndex));
+      for (const v of extras.viewports ?? []) if (!viewportPages.has(v.pageIndex)) this.viewports.set(v.id, v);
+      if (extras.assemblies?.length && !this.meta.has('assemblies')) this.meta.set('assemblies', structuredClone(extras.assemblies));
+      const have = this.estimating();
+      const patch: Partial<Estimating> = {};
+      for (const key of ['items', 'productLists', 'templates'] as const) if (!have[key].length && extras.estimating?.[key]?.length) (patch as Record<string, unknown>)[key] = extras.estimating[key];
+      this.writeEstimating(patch);
+      if (extras.pageCount !== undefined) this.pageCount = extras.pageCount;
+      if (extras.portals?.length && !this.meta.has('portals')) this.meta.set('portals', sanitizePortals(extras.portals, this.pageCount));
+      if (extras.aiReview && !this.aiReviewMap.size) this.applyAiReview({ ...sanitizeAiReview(extras.aiReview, this.pageCount) });
+      if (extras.aiReview?.reviewPass?.enabled && !this.meta.has('reviewPass')) this.meta.set('reviewPass', { enabled: true });
+      this.setUnreadRecords(extras.unreadRecords);
+      this.meta.set('recordsChecked', true);
+    }, DETECTION);
+  }
+
   /** Which version of the importer read this document's own markups (0 before versions were kept). */
   importVersion(): number {
     return (this.meta.get('importVersion') as number | undefined) ?? 0;
@@ -863,6 +919,8 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
         this.meta.set('geo', [...extras.geo.filter((r) => !edited.has(r.pageIndex)), ...this.geoSnapshot.filter((r) => edited.has(r.pageIndex))]);
         this.meta.set('geoChecked', true);
       }
+      this.setUnreadRecords(extras.unreadRecords);
+      this.meta.set('recordsChecked', true);
       this.meta.set('annotationsImported', true);
       this.meta.set('importVersion', IMPORT_VERSION);
     }, DETECTION);

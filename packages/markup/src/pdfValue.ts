@@ -1,4 +1,5 @@
 import { PDFArray, PDFBool, PDFDict, PDFHexString, PDFName, PDFNull, PDFNumber, PDFRef, PDFStream, PDFString, type PDFContext, type PDFObject } from 'pdf-lib';
+import { decodePdfString } from './pdfText';
 import { dict, PdfName, PdfRefNum, type PdfDictValue, type PdfValue } from './bluebeam';
 
 /** Keys whose referenced objects are kept as references: other annotations, pages, streams. */
@@ -16,7 +17,7 @@ export function toPdfValue(ctx: PDFContext, obj: PDFObject | undefined, key: str
   if (obj instanceof PDFNumber) return obj.asNumber();
   if (obj instanceof PDFBool) return obj.asBoolean();
   if (obj instanceof PDFName) return new PdfName(obj.decodeText());
-  if (obj instanceof PDFString || obj instanceof PDFHexString) return obj.decodeText();
+  if (obj instanceof PDFString || obj instanceof PDFHexString) return decodePdfString(obj);
   if (obj instanceof PDFArray) return obj.asArray().map((x) => toPdfValue(ctx, x, key, depth + 1));
   if (obj instanceof PDFDict) {
     const out: Record<string, PdfValue> = {};
