@@ -1,0 +1,314 @@
+// The database side of two-factor sign-in: enrollment, second-factor checks, and the short-lived
+// challenges that sit between a correct password and a session.
+import { randomUUID } from 'node:crypto';
+import type { Kysely } from 'kysely';
+import { generateSessionToken, hashSessionToken } from './auth.ts';
+import type { Database } from './db.ts';
+import { clearFailedLogins, isLockedNow, recordFailedLogin, type LockoutPolicy } from './lockout.ts';
+import {
+  base32Encode,
+  buildOtpauthUri,
+  decryptTotpSecret,
+  encryptTotpSecret,
+  generateRecoveryCodes,
+  generateTotpSecret,
+  hashRecoveryCode,
+  looksLikeTotpCode,
+  verifyRecoveryCode,
+  verifyTotp,
+  type TotpKeys,
+} from './totp.ts';
+
+/** How long a correct password leaves the second step open. */
+export const MFA_CHALLENGE_TTL_MS = 5 * 60 * 1000;
+/** Wrong codes one challenge takes before it is burned and the password is needed again. */
+export const MFA_CHALLENGE_MAX_ATTEMPTS = 5;
+
+export const TOTP_ISSUER = 'redcolumn';
+
+export interface TotpStatus {
+  enabled: boolean;
+  remainingRecoveryCodes: number;
+}
+
+export async function isTotpEnabled(db: Kysely<Database>, userId: string): Promise<boolean> {
+  const row = await db
+    .selectFrom('user_totp')
+    .select('user_id')
+    .where('user_id', '=', userId)
+    .where('enabled_at', 'is not', null)
+    .executeTakeFirst();
+  return row !== undefined;
+}
+
+export async function getTotpStatus(db: Kysely<Database>, userId: string): Promise<TotpStatus> {
+  if (!(await isTotpEnabled(db, userId))) return { enabled: false, remainingRecoveryCodes: 0 };
+  const row = await db
+    .selectFrom('user_recovery_codes')
+    .select((eb) => eb.fn.countAll<string>().as('remaining'))
+    .where('user_id', '=', userId)
+    .where('used_at', 'is', null)
+    .executeTakeFirst();
+  return { enabled: true, remainingRecoveryCodes: Number(row?.remaining ?? 0) };
+}
+
+export type BeginEnrollmentResult =
+  | { ok: true; secret: string; otpauthUri: string; issuer: string; account: string }
+  | { ok: false; error: 'totp_already_enabled' };
+
+/** Starts (or restarts) enrollment with a fresh secret. Two-factor is not on until it is confirmed. */
+export async function beginTotpEnrollment(
+  db: Kysely<Database>,
+  keys: TotpKeys,
+  user: { id: string; email: string },
+): Promise<BeginEnrollmentResult> {
+  const secret = generateTotpSecret();
+  const ciphertext = encryptTotpSecret(keys, user.id, secret);
+  const saved = await db
+    .insertInto('user_totp')
+    .values({ user_id: user.id, secret_ciphertext: ciphertext, enabled_at: null, last_used_step: 0 })
+    .onConflict((oc) =>
+      oc
+        .column('user_id')
+        .doUpdateSet({ secret_ciphertext: ciphertext, last_used_step: 0, created_at: new Date() })
+        .where('user_totp.enabled_at', 'is', null),
+    )
+    .returning('user_id')
+    .executeTakeFirst();
+  if (!saved) return { ok: false, error: 'totp_already_enabled' };
+  return {
+    ok: true,
+    secret: base32Encode(secret),
+    otpauthUri: buildOtpauthUri({ issuer: TOTP_ISSUER, account: user.email, secret }),
+    issuer: TOTP_ISSUER,
+    account: user.email,
+  };
+}
+
+export type ConfirmEnrollmentResult =
+  | { ok: true; recoveryCodes: string[] }
+  | { ok: false; error: 'totp_not_started' | 'invalid_code' };
+
+/** Turns two-factor on once the person has shown their app produces a valid code. */
+export async function confirmTotpEnrollment(
+  db: Kysely<Database>,
+  keys: TotpKeys,
+  userId: string,
+  code: string,
+  now: Date = new Date(),
+): Promise<ConfirmEnrollmentResult> {
+  return db.transaction().execute(async (trx): Promise<ConfirmEnrollmentResult> => {
+    const row = await trx
+      .selectFrom('user_totp')
+      .select(['secret_ciphertext', 'enabled_at'])
+      .where('user_id', '=', userId)
+      .forUpdate()
+      .executeTakeFirst();
+    if (!row || row.enabled_at !== null) return { ok: false, error: 'totp_not_started' };
+    const secret = decryptTotpSecret(keys, userId, row.secret_ciphertext);
+    if (!secret) return { ok: false, error: 'totp_not_started' };
+    const verified = verifyTotp(secret, code, now.getTime(), 0);
+    if (!verified.ok) return { ok: false, error: 'invalid_code' };
+
+    await trx
+      .updateTable('user_totp')
+      .set({ enabled_at: now, last_used_step: verified.step })
+      .where('user_id', '=', userId)
+      .execute();
+    const recoveryCodes = generateRecoveryCodes();
+    await trx.deleteFrom('user_recovery_codes').where('user_id', '=', userId).execute();
+    await trx
+      .insertInto('user_recovery_codes')
+      .values(
+        recoveryCodes.map((code) => ({
+          id: randomUUID(),
+          user_id: userId,
+          code_hash: hashRecoveryCode(keys, code),
+          used_at: null,
+        })),
+      )
+      .execute();
+    return { ok: true, recoveryCodes };
+  });
+}
+
+/** Removes two-factor, its recovery codes and any challenge still open. */
+export async function disableTotp(db: Kysely<Database>, userId: string): Promise<void> {
+  await db.transaction().execute(async (trx) => {
+    await trx.deleteFrom('user_totp').where('user_id', '=', userId).execute();
+    await trx.deleteFrom('user_recovery_codes').where('user_id', '=', userId).execute();
+    await trx.deleteFrom('totp_challenges').where('user_id', '=', userId).execute();
+  });
+}
+
+/**
+ * Accepts one authenticator code or one recovery code, spending it. Each is single-use even
+ * when two requests carry it at once: the spend is a compare-and-set in the database.
+ */
+export async function redeemSecondFactor(
+  db: Kysely<Database>,
+  keys: TotpKeys,
+  userId: string,
+  code: string,
+  now: Date = new Date(),
+): Promise<boolean> {
+  if (looksLikeTotpCode(code)) {
+    const row = await db
+      .selectFrom('user_totp')
+      .select(['secret_ciphertext', 'last_used_step'])
+      .where('user_id', '=', userId)
+      .where('enabled_at', 'is not', null)
+      .executeTakeFirst();
+    if (!row) return false;
+    const secret = decryptTotpSecret(keys, userId, row.secret_ciphertext);
+    if (!secret) return false;
+    const verified = verifyTotp(secret, code, now.getTime(), row.last_used_step);
+    if (!verified.ok) return false;
+    const spent = await db
+      .updateTable('user_totp')
+      .set({ last_used_step: verified.step })
+      .where('user_id', '=', userId)
+      .where('last_used_step', '<', verified.step)
+      .returning('user_id')
+      .executeTakeFirst();
+    return spent !== undefined;
+  }
+
+  if (!(await isTotpEnabled(db, userId))) return false;
+  const codes = await db
+    .selectFrom('user_recovery_codes')
+    .select(['id', 'code_hash'])
+    .where('user_id', '=', userId)
+    .where('used_at', 'is', null)
+    .execute();
+  // Every stored code is checked, so the time taken does not say which one matched.
+  const matches = codes.filter((stored) => verifyRecoveryCode(keys, code, stored.code_hash));
+  const match = matches[0];
+  if (!match) return false;
+  const spent = await db
+    .updateTable('user_recovery_codes')
+    .set({ used_at: now })
+    .where('id', '=', match.id)
+    .where('used_at', 'is', null)
+    .returning('id')
+    .executeTakeFirst();
+  return spent !== undefined;
+}
+
+export async function createMfaChallenge(
+  db: Kysely<Database>,
+  userId: string,
+  now: Date = new Date(),
+): Promise<{ token: string; expiresAt: Date }> {
+  const token = generateSessionToken();
+  const expiresAt = new Date(now.getTime() + MFA_CHALLENGE_TTL_MS);
+  await db
+    .insertInto('totp_challenges')
+    .values({ id: randomUUID(), token_hash: hashSessionToken(token), user_id: userId, expires_at: expiresAt })
+    .execute();
+  // Spent and expired challenges are of no use to anyone; a day later they are dropped.
+  await db
+    .deleteFrom('totp_challenges')
+    .where('expires_at', '<', new Date(now.getTime() - 24 * 60 * 60 * 1000))
+    .execute();
+  return { token, expiresAt };
+}
+
+export type MfaVerification =
+  | { ok: true; userId: string }
+  | { ok: false; reason: 'invalid_challenge' | 'invalid_code' };
+
+/**
+ * Finishes the second step of a sign-in: the challenge must be open, the account not locked or
+ * disabled, and the code right. A wrong code counts against the challenge (burned after
+ * MFA_CHALLENGE_MAX_ATTEMPTS) and against the account's lockout. On success the challenge is spent
+ * and the account's failure count cleared; the caller then creates the session.
+ */
+export async function verifyMfaChallenge(
+  db: Kysely<Database>,
+  keys: TotpKeys,
+  policy: LockoutPolicy,
+  token: string,
+  code: string,
+  now: Date = new Date(),
+): Promise<MfaVerification> {
+  if (!token || !code) return { ok: false, reason: 'invalid_challenge' };
+  const challenge = await db
+    .selectFrom('totp_challenges')
+    .innerJoin('users', 'users.id', 'totp_challenges.user_id')
+    .select([
+      'totp_challenges.id as id',
+      'totp_challenges.user_id as user_id',
+      'totp_challenges.attempts as attempts',
+      'users.disabled_at as disabled_at',
+      'users.locked_until as locked_until',
+    ])
+    .where('totp_challenges.token_hash', '=', hashSessionToken(token))
+    .where('totp_challenges.consumed_at', 'is', null)
+    .where('totp_challenges.expires_at', '>', now)
+    .executeTakeFirst();
+  if (!challenge || challenge.disabled_at !== null || challenge.attempts >= MFA_CHALLENGE_MAX_ATTEMPTS) {
+    return { ok: false, reason: 'invalid_challenge' };
+  }
+  // A locked account answers as a wrong code does, without looking at the code.
+  if (isLockedNow(challenge.locked_until, now)) return { ok: false, reason: 'invalid_code' };
+
+  // Reserve one attempt atomically before checking the code so concurrent guesses cannot exceed
+  // MFA_CHALLENGE_MAX_ATTEMPTS.
+  const reserved = await db
+    .updateTable('totp_challenges')
+    .set((eb) => ({ attempts: eb('attempts', '+', 1) }))
+    .where('id', '=', challenge.id)
+    .where('consumed_at', 'is', null)
+    .where('expires_at', '>', now)
+    .where('attempts', '<', MFA_CHALLENGE_MAX_ATTEMPTS)
+    .returning('attempts')
+    .executeTakeFirst();
+  if (!reserved) return { ok: false, reason: 'invalid_challenge' };
+
+  const accepted = await redeemSecondFactor(db, keys, challenge.user_id, code, now);
+  if (!accepted) {
+    if (reserved.attempts >= MFA_CHALLENGE_MAX_ATTEMPTS) {
+      await db
+        .updateTable('totp_challenges')
+        .set({ consumed_at: now })
+        .where('id', '=', challenge.id)
+        .where('consumed_at', 'is', null)
+        .execute();
+    }
+    await recordFailedLogin(db, challenge.user_id, policy, now);
+    return { ok: false, reason: 'invalid_code' };
+  }
+
+  const spent = await db
+    .updateTable('totp_challenges')
+    .set({ consumed_at: now })
+    .where('id', '=', challenge.id)
+    .where('consumed_at', 'is', null)
+    .returning('id')
+    .executeTakeFirst();
+  if (!spent) return { ok: false, reason: 'invalid_challenge' };
+  await clearFailedLogins(db, challenge.user_id);
+  return { ok: true, userId: challenge.user_id };
+}
+
+/**
+ * For someone who has lost both their authenticator and their recovery codes: an administrator
+ * (through `redcolumn-admin reset-mfa`) turns their two-factor off and lifts any lockout.
+ * Returns null when no account has that email.
+ */
+export async function resetUserMfa(
+  db: Kysely<Database>,
+  email: string,
+): Promise<{ userId: string; email: string; hadTotp: boolean } | null> {
+  const user = await db
+    .selectFrom('users')
+    .select(['id', 'email'])
+    .where('email_lower', '=', email.trim().toLowerCase())
+    .executeTakeFirst();
+  if (!user) return null;
+  const hadTotp = await isTotpEnabled(db, user.id);
+  await disableTotp(db, user.id);
+  await clearFailedLogins(db, user.id);
+  return { userId: user.id, email: user.email, hadTotp };
+}

@@ -65,9 +65,14 @@ export function SignInPrompt({ config, workspace, focusButton = false }: SignInP
           {signingIn ? msg('Waiting for browser sign-in…') : msg('Sign in in browser')}
         </button>
       ) : (
-        config.auth.local &&
+        (config.auth.local || (config.authProviders?.length ?? 0) > 0) &&
         (signingIn ? (
-          <SignInForm workspace={workspace} autoFocus />
+          <SignInForm
+            workspace={workspace}
+            authProviders={config.authProviders}
+            localAuth={config.auth.local}
+            autoFocus
+          />
         ) : (
           <button ref={button} type="button" className="btn primary" onClick={() => setSigningIn(true)}>
             {msg('Sign in')}

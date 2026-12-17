@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyOp } from './apply.ts';
 import { applyAll, ctx, op, rejected, STYLE, withIssue } from './fixtures.ts';
+import { issueTempCode } from './issue.ts';
 import { emptyState } from './state.ts';
 
 test('a new issue has no number yet and starts with its status in the creator’s lane only', () => {
@@ -66,4 +67,11 @@ test('a deleted issue takes no edits, links or status changes', () => {
   assert.equal(rejected(applyOp(s, op('issue.link', 'i1', { markupId: 'm9' }), ctx())).code, 'deleted');
   assert.equal(rejected(applyOp(s, op('status.transition', 'e1', { issueId: 'i1', from: 'open', to: 'answered' }), ctx())).code, 'deleted');
   assert.equal(applyAll(s, [op('issue.restore', 'i1', {})]).issues.i1!.deleted, false);
+});
+
+test("an issue's temporary code is four upper-case characters of its id, the same each time", () => {
+  assert.equal(issueTempCode('3f9a1c2e-0000-4000-8000-000000000000'), '3F9A');
+  assert.equal(issueTempCode('3f9a1c2e-0000-4000-8000-000000000000'), '3F9A');
+  assert.equal(issueTempCode('iss-12'), 'ISS1');
+  assert.equal(issueTempCode('a'), 'A000');
 });

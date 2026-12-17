@@ -29,6 +29,8 @@ services:
     environment:
       HOST: 0.0.0.0
       PORT: 3000
+      # One proxy hop: Caddy, below. The server's port is not published, so nothing else reaches it.
+      TRUST_PROXY: ${TRUST_PROXY:-1}
       BLOB_DIR: ${BLOB_DIR:-/var/lib/redcolumn/blobs}
       DATABASE_URL: ${DATABASE_URL:-postgres://${POSTGRES_USER:-redcolumn}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-redcolumn}}
     volumes:

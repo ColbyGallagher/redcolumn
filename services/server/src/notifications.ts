@@ -1,6 +1,14 @@
 import { randomUUID } from 'node:crypto';
 
-export type NotificationKind = 'release' | 'return';
+export type NotificationKind =
+  | 'release'
+  | 'return'
+  | 'lane_join'
+  | 'item_submitted'
+  | 'item_returned'
+  | 'item_released'
+  | 'checker_edited'
+  | 'checker_deleted';
 
 export interface NotificationMessage {
   id: string;
