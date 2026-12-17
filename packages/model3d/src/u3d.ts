@@ -50,14 +50,20 @@ export function u3dBlocks(bytes: Uint8Array, start = 0, end = bytes.length): U3d
     const dataSize = view.getUint32(at + 4, true);
     const metaSize = view.getUint32(at + 8, true);
     const dataStart = at + 12;
-    if (dataStart + dataSize > end) throw new Error('U3D block runs past the end of the file');
+    // Both parts are padded, and both must fit: sizes are untrusted 32-bit values.
+    const metaStart = dataStart + pad4(dataSize);
+    if (metaStart > end || metaStart + pad4(metaSize) > end) throw new Error('U3D block runs past the end of the file');
     out.push({ type, data: bytes.subarray(dataStart, dataStart + dataSize) });
-    at = dataStart + pad4(dataSize) + pad4(metaSize);
+    at = metaStart + pad4(metaSize);
   }
   return out;
 }
 
-const pad4 = (n: number) => (n + 3) & ~3;
+/** Rounds up to a multiple of 4 without a signed 32-bit wrap: sizes can be up to 2^32 - 1. */
+const pad4 = (n: number) => n + ((4 - (n % 4)) % 4);
+
+/** The most modifier chains inside one another. */
+const MAX_CHAIN_DEPTH = 16;
 
 interface ParentLink {
   name: string;
@@ -114,7 +120,7 @@ function readParents(r: BitReader): ParentLink[] {
   return parents;
 }
 
-function readBlock(file: U3dFile, block: U3dBlock): void {
+function readBlock(file: U3dFile, block: U3dBlock, depth = 0): void {
   const r = new BitReader(block.data, file.uncompressed);
   switch (block.type) {
     case U3D_BLOCK.modifierChain: {
@@ -123,9 +129,11 @@ function readBlock(file: U3dFile, block: U3dBlock): void {
       const attributes = r.u32();
       if (attributes & 1) for (let i = 0; i < 4; i++) r.f32();
       if (attributes & 2) for (let i = 0; i < 6; i++) r.f32();
+      if (depth >= MAX_CHAIN_DEPTH) throw new Error('U3D modifier chains are nested too deep');
       const countAt = pad4(r.byteOffset());
+      if (countAt + 4 > block.data.length) throw new Error('U3D modifier chain ends before its modifiers');
       const nested = block.data.subarray(countAt + 4);
-      for (const inner of u3dBlocks(nested)) readBlock(file, inner);
+      for (const inner of u3dBlocks(nested)) readBlock(file, inner, depth + 1);
       return;
     }
     case U3D_BLOCK.groupNode:
@@ -178,18 +186,26 @@ function readBlock(file: U3dFile, block: U3dBlock): void {
       if (positionCount * 3 > MAX_U3D_VALUES || faceCount * 4 > MAX_U3D_VALUES) throw new Error('U3D mesh is too large');
       const positions: number[] = [];
       for (let i = 0; i < positionCount * 3; i++) positions.push(r.f32());
+      // An index is below its count, so a face needs a position; counts of 0 are only for the rest.
+      if (faceCount > 0 && positionCount === 0) throw new Error('U3D mesh has faces but no positions');
+      const index = (count: number) => {
+        const v = r.compressedU32(rangeContext(count));
+        if (v >= count) throw new Error('U3D index is out of range');
+        return v;
+      };
       for (let i = 0; i < normalCount * 3 + diffuseCount * 4 + specularCount * 4 + textureCount * 4; i++) r.f32();
-      const faces = new Array<number>(faceCount * 4).fill(0);
+      // Grown as faces are read, not sized from the file's claim: a few bytes can claim millions.
+      const faces: number[] = [];
       for (let f = 0; f < faceCount; f++) {
         const shadingId = r.compressedU32(U3D_CONTEXT.shading);
         const shading = decl.shading[shadingId] ?? { attributes: 0, textureLayers: 0 };
-        faces[f * 4] = shadingId;
+        faces.push(shadingId);
         for (let corner = 0; corner < 3; corner++) {
-          faces[f * 4 + 1 + corner] = r.compressedU32(rangeContext(positionCount));
-          if (!(decl.attributes & EXCLUDE_NORMALS)) r.compressedU32(rangeContext(normalCount));
-          if (shading.attributes & 1) r.compressedU32(rangeContext(diffuseCount));
-          if (shading.attributes & 2) r.compressedU32(rangeContext(specularCount));
-          for (let t = 0; t < shading.textureLayers; t++) r.compressedU32(rangeContext(textureCount));
+          faces.push(index(positionCount));
+          if (!(decl.attributes & EXCLUDE_NORMALS)) index(normalCount);
+          if (shading.attributes & 1) index(diffuseCount);
+          if (shading.attributes & 2) index(specularCount);
+          for (let t = 0; t < shading.textureLayers; t++) index(textureCount);
         }
       }
       file.meshes.set(name, { positions, faces });
@@ -260,6 +276,9 @@ function readBlock(file: U3dFile, block: U3dBlock): void {
   }
 }
 
+/** The most position and index values in the placed copies of a whole scene. */
+export const MAX_U3D_SCENE_VALUES = 1 << 26;
+
 /** The most placements of one node: parents that each have several parents multiply them. */
 export const MAX_U3D_PLACEMENTS = 10_000;
 
@@ -275,6 +294,7 @@ export function worldMatrices(nodes: Map<string, U3dNode>, name: string, memo = 
   if (node.parents.length === 0) return [IDENTITY];
   const out: Matrix4[] = [];
   for (const parent of node.parents) {
+    if (out.length >= MAX_U3D_PLACEMENTS) break;
     const above = parent.name === '' || !nodes.has(parent.name) ? [IDENTITY] : worldMatrices(nodes, parent.name, memo, depth + 1);
     for (const m of above) {
       if (out.length >= MAX_U3D_PLACEMENTS) break;
@@ -302,7 +322,7 @@ export function isU3d(bytes: Uint8Array): boolean {
 }
 
 /** The triangles of every visible model node, placed and coloured. */
-export function parseU3d(bytes: Uint8Array): MeshScene {
+export function parseU3d(bytes: Uint8Array, maxSceneValues = MAX_U3D_SCENE_VALUES): MeshScene {
   if (!isU3d(bytes)) throw new Error('Not a U3D file');
   const blocks = u3dBlocks(bytes);
   const head = blocks[0]!;
@@ -329,6 +349,8 @@ export function parseU3d(bytes: Uint8Array): MeshScene {
   const parts: MeshPart[] = [];
   const skipped: Skipped[] = [];
   let progressive = 0;
+  let sceneValues = 0;
+  const memo = new Map<string, Matrix4[]>();
   for (const [nodeName, node] of file.nodes) {
     if (!node.resource || !node.visible) continue;
     const mesh = file.meshes.get(node.resource);
@@ -341,7 +363,10 @@ export function parseU3d(bytes: Uint8Array): MeshScene {
       list.push(mesh.faces[f + 1]!, mesh.faces[f + 2]!, mesh.faces[f + 3]!);
       byShading.set(mesh.faces[f]!, list);
     }
-    const placements = worldMatrices(file.nodes, nodeName);
+    const placements = worldMatrices(file.nodes, nodeName, memo);
+    // Each placement copies the whole mesh: count it before the copies are made.
+    sceneValues += placements.length * (mesh.positions.length + (mesh.faces.length / 4) * 3);
+    if (sceneValues > maxSceneValues) throw new Error('U3D scene is too large');
     placements.forEach((m, i) => {
       const positions = transformPositions(Float32Array.from(mesh.positions), m);
       for (const [shadingId, indices] of byShading) {

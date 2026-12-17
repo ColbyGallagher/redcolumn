@@ -138,7 +138,7 @@ export class BitReader {
   }
 
   private bit(at: number): number {
-    const byte = this.data[at >> 3];
+    const byte = this.data[Math.floor(at / 8)];
     return byte === undefined ? 0 : (byte >> (at & 7)) & 1;
   }
 
@@ -154,6 +154,8 @@ export class BitReader {
     this.pos = position;
 
     const total = this.ctx.totalFrequency(context);
+    // A static range of no values has nothing to decode (and would divide by zero below).
+    if (!(total > 0)) throw new Error('U3D value has an empty range');
     const range = this.high + 1 - this.low;
     const codeCumFreq = Math.floor((total * (1 + code - this.low) - 1) / range);
     const value = this.ctx.symbolFromFrequency(context, codeCumFreq);

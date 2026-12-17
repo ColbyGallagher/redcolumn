@@ -162,6 +162,8 @@ export function readResolutionUpdates(r: BitReader, mesh: ClodMesh, decl: ClodDe
   for (let current = start; current < end; current++) {
     // The split position: a static range of the current position count ("cZero", read plain, when there is none).
     const split = current === 0 ? r.compressedU32(0) : r.compressedU32(rangeContext(current));
+    // With no positions yet there is nothing to split: the writers put 0 there. Past that, below the count so far.
+    if (split >= Math.max(current, 1)) throw new Error('U3D split position is out of range');
     const splitFaces = adjacency.faces(split);
     const around = positionsOf(mesh, splitFaces);
     around.remove(split);
@@ -193,6 +195,7 @@ export function readResolutionUpdates(r: BitReader, mesh: ClodMesh, decl: ClodDe
       if (thirdType === THIRD_INDEX.local) third = around.get(r.compressedU32(C.local3rdPosition));
       else {
         third = r.compressedU32(rangeContext(current));
+        if (third >= current) throw new Error('U3D third position is out of range');
         around.add(third);
       }
       if (orientation === ORIENTATION.left) {
@@ -237,6 +240,7 @@ export function readResolutionUpdates(r: BitReader, mesh: ClodMesh, decl: ClodDe
         if (keepChange < 0 || r.compressedU8(keepChange) !== UPDATE.change) continue;
         // Change type, then the index in the context for that type (new, local or global).
         const type = r.compressedU8(keepChange + 1);
+        if (type !== UPDATE.new && type !== UPDATE.local && type !== UPDATE.global) throw new Error('U3D update kind is not new, local or global');
         r.compressedU32(keepChange + 1 + type);
       }
     }
