@@ -260,6 +260,9 @@ test.describe('view', () => {
     await app.cmd('view.sideBySide');
     await app.cmd('view.coverPage');
     await expect.poll(async () => (await app.command('view.coverPage')).checked).toBe(true);
+    // The cover goes on in the layout just chosen (it used to fall back to Continuous when run within a frame).
+    await expect.poll(async () => (await app.command('view.sideBySide')).checked).toBe(true);
+    expect((await app.view()).mode).toBe('single');
     await app.page.evaluate(() => window.__nb.viewer.zoomBy(3));
     await app.cmd('view.nextPage');
     await expect.poll(() => page(app)).toBe(2);

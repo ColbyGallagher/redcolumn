@@ -4,6 +4,7 @@ import { settings, steppedZoom } from '../settings/settings';
 import { deskColour } from '../theme/themes';
 import { applyAffine, composeAffine, IDENTITY, invertAffine, rotationAffine, type Affine } from './affine';
 import { fitWidthView } from './fitWidthView';
+import { focusFollowsCentre } from './focusFollow';
 import { keepView, type KeepPlan } from './keepView';
 import { revealPan } from './revealPan';
 import { spreadRows } from './layout';
@@ -1332,8 +1333,8 @@ export class TileViewer {
     const cw = canvas.clientWidth;
     const ch = canvas.clientHeight;
     this.clampScroll();
-    // With several pages on screen, the focused page follows the centre of the screen.
-    if (this.mode !== 'single') {
+    // With several pages on screen, the focused page follows the centre of the screen as it scrolls.
+    if (this.mode !== 'single' && focusFollowsCentre(this.worldBounds(), this.zoom, { width: cw, height: ch })) {
       const centre = this.pageAtWorld([(cw / 2 - this.panX) / this.zoom, (ch / 2 - this.panY) / this.zoom]);
       if (centre !== null) this.pageIndex = centre;
     }
