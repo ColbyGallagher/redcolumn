@@ -1616,6 +1616,8 @@ function turnedWithPage(moved: Markup, was: Markup, quarterTurns: number): Marku
   if (!quarterTurns) return moved;
   const turned = (degrees = 0) => (degrees + quarterTurns * 90) % 360 || undefined;
   if (was.type === 'count') return { ...moved, markerRotation: turned(was.markerRotation) };
+  // A turned three-point arc's rotate grip turns with it.
+  if (was.type === 'arc' && was.pointsTurn) return { ...moved, pointsTurn: turned(was.pointsTurn) };
   if (was.type !== 'image' || moved.points.length !== 2) return moved;
   // The box keeps its own width and height about its new middle; its rotation carries the turn.
   const [a, b] = was.points as [Point, Point];

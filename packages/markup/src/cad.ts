@@ -4,7 +4,7 @@
 import { arcPoints as arcSegmentPoints, bulgeThrough } from '@nb/measure';
 import { flatten, markupShape } from './geometry';
 import type { Axis } from './arrange';
-import { boundsOf, labelShiftsMapped, outlinePoints, rotatePoint, rotationCentre, ROTATABLE, isImageType, isTextType, type Markup, type MarkupType, type Point, type Rect } from './model';
+import { boundsOf, labelShiftsMapped, outlinePoints, rotatePoint, rotationCentre, ROTATABLE, TURNED_BY_POINTS, isImageType, isTextType, type Markup, type MarkupType, type Point, type Rect } from './model';
 import { TYPE_INFO } from './types';
 
 type Pt = readonly [number, number];
@@ -678,6 +678,11 @@ export function transformMarkup(m: Markup, t: Affine): Partial<Markup> {
     if (Math.abs(rot) > 1e-6 || m.rotation) out.rotation = rot || undefined;
   } else {
     out.points = m.points.map(f);
+    // A turned three-point arc's frame turns with it, as a box's turn does, so its rotate grip stays above it.
+    if (TURNED_BY_POINTS.has(m.type)) {
+      const turn = boxTurn({ rotation: m.pointsTurn }, t);
+      if (Math.abs(turn) > 1e-6 || m.pointsTurn) out.pointsTurn = turn || undefined;
+    }
     if (m.holes) out.holes = m.holes.map((h) => h.map(f));
     if (flip && m.bulges) out.bulges = m.bulges.map((b) => -b);
     if (flip && m.holeBulges) out.holeBulges = m.holeBulges.map((h) => h?.map((b) => -b) ?? null);

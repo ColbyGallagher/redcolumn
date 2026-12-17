@@ -58,6 +58,7 @@ export const MARKUP_FIELD_GROUPS = {
   curves: 'geometry',
   rotation: 'geometry',
   markerRotation: 'geometry',
+  pointsTurn: 'geometry',
   depth: 'geometry',
   connect: 'geometry',
 

@@ -3989,7 +3989,7 @@ export class MarkupTools implements ViewerOverlay {
       }
       const knob = m ? rotateHandle(m, zoom) : null;
       if (m && knob && Math.hypot(knob.at[0] - p[0], knob.at[1] - p[1]) <= tol * 1.5 && !this.store.readOnly) {
-        this.setGesture({ kind: 'rotate', id: m.id, angle: m.rotation ?? 0 });
+        this.setGesture({ kind: 'rotate', id: m.id, angle: (TURNED_BY_POINTS.has(m.type) ? m.pointsTurn : m.rotation) ?? 0 });
         return true;
       }
       const ch = m && !this.frozen(m) ? curveHandles(m).find((c) => Math.hypot(c.at[0] - p[0], c.at[1] - p[1]) <= tol * 1.2) : undefined;
@@ -6047,7 +6047,7 @@ export class MarkupTools implements ViewerOverlay {
     if (g?.kind === 'bend' && g.id === m.id) return { ...m, ...withRingBulge(m, g.segment, g.bulge, g.hole) };
     if (g?.kind === 'curveHandle' && g.id === m.id) return { ...m, ...withCurveHandle(m, g.segment, g.end, g.point, g.hole) };
     if (g?.kind === 'segment' && g.id === m.id) return this.withBends(m, moveSegment(g.route, g.mid, g.to, g.start));
-    if (g?.kind === 'rotate' && g.id === m.id) return { ...m, ...turnedTo(m, g.angle) };
+    if (g?.kind === 'rotate' && g.id === m.id) return { ...m, ...(TURNED_BY_POINTS.has(m.type) ? turnedPoints(m, g.angle) : turnedTo(m, g.angle)) };
     if (g?.kind === 'groupXform' && g.ids.includes(m.id)) return { ...m, ...transformMarkup(m, g.t) };
     if (g?.kind === 'scaleRef' && g.ids.includes(m.id)) {
       const factor = scaleFactor(g);
