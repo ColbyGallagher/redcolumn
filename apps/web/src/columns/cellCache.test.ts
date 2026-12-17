@@ -133,8 +133,8 @@ test('sheets, statuses, columns, formulas, Spaces and assemblies of a new contex
   assert.equal(shown(a, { ...base, assemblies: as('Footing') }, cache, 'assembly'), 'Footing');
 
   const space = (name: string) => markup('sp', name, { type: 'space', points: [[0, 0], [100, 0], [100, 100], [0, 100]] });
-  const inSpace = shown(a, { ...base, spaces: [space('Lobby')] }, cache, 'space');
-  assert.notEqual(shown(a, { ...base, spaces: [space('Atrium')] }, cache, 'space'), inSpace);
+  assert.equal(shown(a, { ...base, spaces: [space('Lobby')] }, cache, 'space'), 'Lobby');
+  assert.equal(shown(a, { ...base, spaces: [space('Atrium')] }, cache, 'space'), 'Atrium');
 });
 
 test('an unchanged context costs nothing: cells are worked out once per markup, not once per rebuild', () => {
@@ -164,4 +164,20 @@ test('an unchanged context costs nothing: cells are worked out once per markup, 
   buildRows(edited, { ...ctx }, {}, null, null, cache);
   assert.equal(worked, 2000);
   console.log(`cell cache: 5 rebuilds of 2000 rows = ${uncached} cell computations uncached, 2000 cached; one edit = 1`);
+});
+
+test('a temporary ID that changes also updates formula cells that read [ID]', () => {
+  let label = 'T1';
+  const ctx: CellContext = {
+    ...context(() => label),
+    columns: [{ id: 'f', name: 'Tag', type: 'formula', formula: 'CONCAT("M-", [ID])' } as CustomColumn],
+  };
+  const cache: CellCache = new WeakMap();
+  const a = markup('a', 'Door');
+  assert.equal(cachedCells(a, ctx, cache)['custom:f']!.text, 'M-T1');
+  label = 'T2';
+  const cells = cachedCells(a, ctx, cache);
+  assert.equal(cells.seq!.text, 'T2');
+  assert.equal(cells['custom:f']!.text, 'M-T2');
+  assert.deepEqual(cells, cellsFor(a, ctx));
 });

@@ -502,7 +502,8 @@ export function cachedCells(m: Markup, ctx: CellContext, cache?: CellCache): Rec
     // A temporary ID (a live session's, until the server numbers the markup) can change while the markup does not.
     const label = ctx.idLabel(m) ?? '';
     if (cells.seq?.text !== label) {
-      cells = { ...cells, seq: cell(label, null) };
+      // Formula columns can read [ID], so work every cell out again.
+      cells = cellsFor(m, ctx);
       cache.set(m, { ctx, cells });
     }
   }
