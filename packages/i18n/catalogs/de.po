@@ -618,6 +618,10 @@ msgid "Delete Row {number}"
 msgstr "Zeile {number} löschen"
 
 #: apps/web/src/App.tsx
+msgid "Delete Selected from Count"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Delete page {page}? Markups on it are deleted too."
 msgstr "Seite {page} löschen? Markierungen darauf werden ebenfalls gelöscht."
 
@@ -11406,7 +11410,7 @@ msgstr "Integrierte Vorlagen"
 msgid "Custom…"
 msgstr "Benutzerdefiniert…"
 
-#: apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ShapeGeometry.tsx apps/web/src/components/SketchBar.tsx
+#: apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ShapeGeometry.tsx apps/web/src/components/SketchBar.tsx apps/web/src/components/ToolBar.tsx
 msgid "Height"
 msgstr "Höhe"
 
@@ -12155,6 +12159,14 @@ msgstr "Kamera im Hochformat"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Categories"
 msgstr "Kategorien"
+
+#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/SearchPanel.tsx
+msgid "Centre on Search Results"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/SearchPanel.tsx
+msgid "Centre the view on a search result when clicking it (off only moves the view when the match is out of sight, and does not zoom)"
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Centres of circles and arcs, in the drawing and in markups"
@@ -15104,7 +15116,7 @@ msgstr "Vertikal"
 msgid "Wall area"
 msgstr "Wandfläche"
 
-#: apps/web/src/components/PropertiesPanel.tsx
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "Wall height: gives the wall area"
 msgstr "Wandhöhe: ergibt die Wandfläche"
 
@@ -15921,6 +15933,10 @@ msgid "App"
 msgstr ""
 
 #: apps/web/src/components/Ribbon.tsx
+msgid "Area unit"
+msgstr ""
+
+#: apps/web/src/components/Ribbon.tsx
 msgid "Array"
 msgstr "Reihe"
 
@@ -16375,6 +16391,10 @@ msgstr "Einheiten und Maßstab"
 #: apps/web/src/components/Ribbon.tsx
 msgid "Views ▾"
 msgstr "Ansichten ▾"
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "Volume unit"
+msgstr ""
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "Website"
