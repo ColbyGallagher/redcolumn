@@ -882,10 +882,6 @@ msgid "Flatten failed: {value}"
 msgstr "Falha ao nivelar: {value}"
 
 #: apps/web/src/App.tsx
-msgid "Flatten {n} into the page? {value} part of the drawing and can no longer be edited. The file as it is now is kept as a revision."
-msgstr "Nivelar {n} na página? {value} passam a fazer parte do desenho e já não podem ser editados. O ficheiro tal como está agora é mantido como revisão."
-
-#: apps/web/src/App.tsx
 msgid "Flattened {count, plural, one {# markup} other {# markups}} into the page. File › Revisions has the file as it was."
 msgstr "{count, plural, one {Nivelada # marcação} other {Niveladas # marcações}} na página. Ficheiro › Revisões tem o ficheiro como estava."
 
@@ -1008,10 +1004,6 @@ msgstr "Inserir linha abaixo"
 #: apps/web/src/App.tsx apps/web/src/components/MenuBar.tsx apps/web/src/model3d/Issues.tsx
 msgid "Issues"
 msgstr "Problemas"
-
-#: apps/web/src/App.tsx
-msgid "It becomes"
-msgstr "Passa a ser"
 
 #: apps/web/src/App.tsx
 msgid "It is no longer checked out to you. Check it out again, then retry."
@@ -2299,10 +2291,6 @@ msgid "The {via} responder does not know this certificate."
 msgstr "O respondedor {via} não conhece este certificado."
 
 #: apps/web/src/App.tsx
-msgid "They become"
-msgstr "Passam a ser"
-
-#: apps/web/src/App.tsx
 msgid "This file has no flattened markups to recover."
 msgstr "Este ficheiro não tem marcações niveladas para recuperar."
 
@@ -2460,6 +2448,10 @@ msgid "copied {copied, plural, one {# markup} other {# markups}} to the new {cou
 msgstr "{copied, plural, one {copiada # marcação} other {copiadas # marcações}} para {count, plural, one {a nova revisão} other {as novas revisões}}"
 
 #: apps/web/src/App.tsx
+msgid "copy"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "erased"
 msgstr "apagado"
 
@@ -2580,6 +2572,10 @@ msgid "{count, plural, one {# annotation} other {# annotations}} in {name} could
 msgstr "{count, plural, one {Não foi possível importar # anotação} other {Não foi possível importar # anotações}} em {name}: {slice}{value}"
 
 #: apps/web/src/App.tsx
+msgid "{count, plural, one {Flatten # markup into the page? It becomes part of the drawing and can no longer be edited.} other {Flatten # markups into the page? They become part of the drawing and can no longer be edited.}} The file as it is now is kept as a revision."
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "{count} blank pages"
 msgstr "{count} páginas em branco"
 
@@ -2634,6 +2630,10 @@ msgstr "Não foi possível guardar {name}."
 #: apps/web/src/App.tsx
 msgid "{name} has no markups for this document{value}."
 msgstr "{name} não tem marcações para este documento{value}."
+
+#: apps/web/src/App.tsx
+msgid "{name} is a drawing you have open. Saving this export there replaces the drawing and its markups with the export. Replace it?"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "{name} is no longer in the library"
