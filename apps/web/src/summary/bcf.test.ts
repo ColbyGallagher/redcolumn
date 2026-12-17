@@ -7,13 +7,16 @@ import type { SheetInfo } from '@nb/sheets';
 import type { CellContext } from '../columns/listColumns.ts';
 import {
   applyIncludeMode,
+  choicesToRemember,
   defaultBcf,
+  defaultColumns,
   filterFromValues,
   includeMode,
   parseBatchFile,
   parseBcf,
   parsePageSpec,
   readFilter,
+  rememberedChoices,
   serializeBatchFile,
   serializeBcf,
   type BcfConfig,
@@ -210,4 +213,27 @@ test('page scope, unformatted numbers and totals-only change the CSV', () => {
   assert.match(withId, /ID,Parent,Subject/);
   assert.match(withId, /\r\n,,Line,/);
   assert.doesNotMatch(withId, /\r\n5,/);
+});
+
+test('the report starts with the Markups list\'s visible columns ticked, in the list\'s order', () => {
+  const columns = defaultColumns([], 'plan.pdf', ['subject', 'measurement', 'wallArea', 'seq']);
+  const ticked = columns.filter((c) => !c.FilterOnly).map((c) => c.Key);
+  // ID (seq) is not a summary column; the other three are, in the list's order.
+  assert.deepEqual(ticked, ['Subject', 'Measurement', 'WallArea']);
+  // The other built-ins are still offered, unticked.
+  assert.ok(columns.some((c) => c.Key === 'Author' && c.FilterOnly));
+  // Without a list, every built-in starts ticked, as before.
+  assert.ok(defaultColumns([], 'plan.pdf').every((c) => !c.FilterOnly));
+});
+
+test('the last export\'s choices come back with the new title and without filters', () => {
+  const config = defaultBcf('plan - Markup Summary', defaultColumns([], 'plan.pdf', ['subject', 'measurement']));
+  const chosen: BcfConfig = { ...config, ExportFormat: 2, Columns: config.Columns.map((c) => (c.Key === 'Subject' ? { ...c, FilterOnly: true, Filter: filterFromValues(['Door']) } : c)) };
+  const back = rememberedChoices(choicesToRemember(chosen), 'other - Markup Summary')!;
+  assert.equal(back.Title, 'other - Markup Summary');
+  assert.equal(back.ExportFormat, 2);
+  assert.deepEqual(back.Columns.filter((c) => !c.FilterOnly).map((c) => c.Key), ['Measurement']);
+  assert.equal(back.Columns.find((c) => c.Key === 'Subject')!.Filter, undefined);
+  assert.equal(rememberedChoices(null, 't'), null);
+  assert.equal(rememberedChoices('not json', 't'), null);
 });
