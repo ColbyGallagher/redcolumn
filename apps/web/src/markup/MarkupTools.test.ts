@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { METERS_PER_UNIT, SnapIndex, measureValue, pathLengthArcs, polygonAreaArcs } from '@nb/measure';
-import { DEFAULT_STAMPS, DEFAULT_STYLES, MARKUP_TYPES, MarkupStore, stampAspect, TYPE_INFO, threadReplies, boundsOf, labelMoveKnob, rotatePoint, rotationCentre, type Assembly, type Markup, type MarkupType, type Point, type WordBox } from '@nb/markup';
+import { DEFAULT_STAMPS, DEFAULT_STYLES, MARKUP_TYPES, MarkupStore, TYPE_INFO, threadReplies, boundsOf, labelMoveKnob, rotatePoint, rotationCentre, type Assembly, type Markup, type MarkupType, type Point, type WordBox } from '@nb/markup';
 import type { TileViewer } from '../viewer/TileViewer';
 import { gridSpacingPoints, settings } from '../settings/settings';
 import { frameRect, groupFrame, groupHandles } from './groupBox';
@@ -194,39 +194,76 @@ test('measurements get the same arrow and text size at any zoom', async (t) => {
   }
 });
 
+/** A stamp with a fixed picture shape, so its width / height is exactly `aspect` whatever the locale or date. */
+const fixedStamp = (aspect: number) => ({ id: 'fixed', name: 'Seal', lines: ['Seal'], color: '#000000', frame: 'none' as const, art: { image: PNG, aspect, texts: [] } });
+
+/** Draws a stamp of the given shape from `from` to `to` and returns its box as [x, y, w, h]. */
+async function dragStamp(aspect: number, from: Point, to: Point): Promise<number[]> {
+  const h = await setup({ defaultStamp: () => fixedStamp(aspect) });
+  h.tools.setTool('stamp');
+  drag(h.tools, from, to);
+  const b = boundsOf(h.store.all()[0]!.points);
+  await h.store.destroy();
+  return [b.x, b.y, b.w, b.h];
+}
+
+function near(actual: number[], expected: number[], label: string) {
+  assert.ok(actual.length === expected.length && actual.every((v, i) => Math.abs(v - expected[i]!) < 1e-6), `${label}: got ${actual}, expected ${expected}`);
+}
+
 test('a dragged stamp fits inside the dragged box, keeping its shape', async () => {
-  for (const [to, label] of [
-    [[260, 300], 'a wide box'],
-    [[160, 400], 'a tall box'],
-  ] as [Point, string][]) {
-    const h = await setup();
+  // A stamp twice as wide as it is tall. Expected boxes are worked out by hand: the largest 2:1 box inside the dragged one, from where the drag began.
+  // (A drag along one axis only gives a zero-size box, so it is treated as a click, as in the drawing tools generally.)
+  near(await dragStamp(2, [100, 200], [260, 300]), [100, 200, 160, 80], 'width-limited: 160 × 100 box holds 160 × 80');
+  near(await dragStamp(2, [100, 200], [260, 250]), [100, 200, 100, 50], 'height-limited: 160 × 50 box holds 100 × 50');
+  near(await dragStamp(2, [300, 400], [240, 300]), [240, 370, 60, 30], 'up and left, width-limited: 60 × 100 box holds 60 × 30');
+  near(await dragStamp(2, [300, 400], [140, 350]), [200, 350, 100, 50], 'up and left, height-limited: 160 × 50 box holds 100 × 50');
+  near(await dragStamp(2, [300, 200], [140, 250]), [200, 200, 100, 50], 'left and down, height-limited');
+  // A stamp twice as tall as it is wide.
+  near(await dragStamp(0.5, [100, 200], [260, 300]), [100, 200, 50, 100], 'tall stamp, height-limited: 160 × 100 box holds 50 × 100');
+  near(await dragStamp(0.5, [100, 200], [140, 400]), [100, 200, 40, 80], 'tall stamp, width-limited: 40 × 200 box holds 40 × 80');
+});
+
+test('a stamp placed by a click stays on the page', async () => {
+  // The fake page is 612 × 792, at zoom 1 a click puts a 200-wide stamp (200 × 100 here) centred on it, moved in from the edge if needed.
+  const cases: [Point, number[]][] = [
+    [[300, 400], [200, 350, 200, 100]],
+    [[600, 400], [412, 350, 200, 100]],
+    [[5, 400], [0, 350, 200, 100]],
+    [[300, 790], [200, 692, 200, 100]],
+    [[300, 2], [200, 0, 200, 100]],
+  ];
+  for (const [at, expected] of cases) {
+    const h = await setup({ defaultStamp: () => fixedStamp(2) });
     h.tools.setTool('stamp');
-    drag(h.tools, [100, 200], to);
-    const m = h.store.all()[0]!;
-    const aspect = stampAspect(m.stamp!);
-    const b = boundsOf(m.points);
-    const [bw, bh] = [to[0] - 100, to[1] - 200];
-    // The largest box of the stamp's shape inside the dragged one, from where the drag began.
-    const w = Math.min(bw, bh * aspect);
-    assert.deepEqual([b.x, b.y], [100, 200], label);
-    assert.ok(Math.abs(b.w - w) < 1e-6 && Math.abs(b.h - w / aspect) < 1e-6, `${label}: ${JSON.stringify(b)}, expected ${w} × ${w / aspect}`);
-    assert.ok(b.w <= bw + 1e-6 && b.h <= bh + 1e-6, `${label}: inside the box`);
+    click(h.tools, at);
+    const b = boundsOf(h.store.all()[0]!.points);
+    near([b.x, b.y, b.w, b.h], expected, `click at ${at}`);
     await h.store.destroy();
   }
 });
 
-test('a stamp placed by a click near the edge stays on the page', async () => {
-  // The fake page is 612 × 792; a click puts a 200-wide stamp centred on it.
-  for (const at of [[600, 400], [5, 400], [300, 790], [300, 2]] as Point[]) {
-    const h = await setup();
-    h.tools.setTool('stamp');
-    click(h.tools, at);
-    const m = h.store.all()[0]!;
-    const b = boundsOf(m.points);
-    assert.ok(b.x >= 0 && b.y >= 0 && b.x + b.w <= 612 + 1e-6 && b.y + b.h <= 792 + 1e-6, `click at ${at}: ${JSON.stringify(b)}`);
-    assert.ok(Math.abs(b.w - 200) < 1e-6, 'its usual size, moved rather than shrunk');
-    await h.store.destroy();
-  }
+test('a stamp placed by a click that is larger than the page shrinks to fit, keeping its shape', async (t) => {
+  const original = viewer.zoomFor;
+  t.after(() => void (viewer.zoomFor = original));
+  // Zoomed out to 0.1 the usual 200 px stamp is 2000 page points wide.
+  viewer.zoomFor = () => 0.1;
+  // 2:1 stamp, 2000 × 1000: the page width (612) is the tighter limit, so it scales by 612 / 2000 to 612 × 306,
+  // centred on the click (300, 400) vertically, and pushed in from the left edge.
+  let h = await setup({ defaultStamp: () => fixedStamp(2) });
+  h.tools.setTool('stamp');
+  click(h.tools, [300, 400]);
+  let b = boundsOf(h.store.all()[0]!.points);
+  near([b.x, b.y, b.w, b.h], [0, 247, 612, 306], 'wide stamp limited by page width');
+  await h.store.destroy();
+  // 1:2 stamp, 2000 × 4000: the page height (792) is the tighter limit, so it scales by 792 / 4000 to 396 × 792,
+  // centred on x = 300, filling the page vertically.
+  h = await setup({ defaultStamp: () => fixedStamp(0.5) });
+  h.tools.setTool('stamp');
+  click(h.tools, [300, 400]);
+  b = boundsOf(h.store.all()[0]!.points);
+  near([b.x, b.y, b.w, b.h], [102, 0, 396, 792], 'tall stamp limited by page height');
+  await h.store.destroy();
 });
 
 test('a tiny drag or stray click does not leave an empty shape', async () => {
