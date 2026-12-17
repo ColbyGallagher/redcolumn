@@ -8,7 +8,7 @@ const fonts = Object.fromEntries(['sans', 'serif', 'mono'].map((key, i) => [key,
   new Uint8Array(readFileSync(new URL(`../../public/fonts/Liberation${['Sans', 'Serif', 'Mono'][i]}-Regular.ttf`, import.meta.url))),
 ])) as Record<'sans' | 'serif' | 'mono', Uint8Array>;
 
-type Unit = 'mm' | 'cm' | 'm' | 'km' | 'in';
+type Unit = 'mm' | 'cm' | 'm' | 'km' | 'in' | 'ft';
 
 async function written(unit: Unit, feetInches = false, prims: unknown[] = []) {
   const pageScale = { label: '1:1', ratio: 1, standard: true, unit, feetInches, unitsPerPoint: 1 };
@@ -40,7 +40,7 @@ test('metric lengths show whole mm in mm and cm drawings, whole cm in metres, wh
 });
 
 test('feet and inches keep whole feet and sixteenths of an inch', async () => {
-  const f = await formats('in', true);
+  const f = await formats('ft', true);
   assert.deepEqual(f.x.map((n) => n.d), [1, 16]);
   assert.deepEqual(f.x.map((n) => n.c), [1, 12]);
 });

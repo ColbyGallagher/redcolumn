@@ -142,3 +142,31 @@ test('a curve that starts on the top or right edge and heads inward is kept', ()
     assert.ok(curves.length > 0, `curve from ${start} was dropped`);
   }
 });
+
+// A degenerate (collinear or zero-length) curve has a flat control hull; it must not count as holding
+// every point of its supporting line, or of the plane.
+const notch = polyPath([[0, 0], [100, 0], [100, 50], [50, 50], [50, 100], [0, 100]], true);
+
+test('a collinear curve outside the notch of an L-shaped viewport is dropped', () => {
+  const out = cropToBoundary([stroke([['M', 60, 60], ['C', 70, 70, 80, 80, 90, 90]])], notch);
+  assert.deepEqual(strokes(out), []);
+});
+
+test('a zero-length curve outside the notch is dropped', () => {
+  const out = cropToBoundary([stroke([['M', 75, 75], ['C', 75, 75, 75, 75, 75, 75]])], notch);
+  assert.deepEqual(strokes(out), []);
+});
+
+test('a curve with two coincident control points outside the notch is dropped', () => {
+  const out = cropToBoundary([stroke([['M', 60, 60], ['C', 60, 60, 80, 80, 90, 70]])], notch);
+  assert.deepEqual(strokes(out), []);
+});
+
+test('a zero-length curve inside a stroke that leaves the viewport is not subdivided', () => {
+  const [s] = strokes(cropToBoundary([stroke([['M', 50, 25], ['C', 50, 25, 50, 25, 50, 25], ['L', 200, 25]])], rect));
+  assert.deepEqual(s!.d, [
+    ['M', 50, 25],
+    ['C', 50, 25, 50, 25, 50, 25],
+    ['L', 100, 25],
+  ]);
+});

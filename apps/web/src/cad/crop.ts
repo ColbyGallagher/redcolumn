@@ -220,6 +220,8 @@ function bezPieces(c: Bez, b: Bounds, depth: number): [Bez, boolean][] {
     box.y1 = Math.max(box.y1, p[1]);
   }
   if (!overlaps(box, b.box)) return [[c, false]];
+  // A curve of no extent is a point: nothing to subdivide.
+  if (box.x0 === box.x1 && box.y0 === box.y1) return [[c, pointIn(c[0], b.ring)]];
   const hull: [P, P][] = [
     [c[0], c[1]],
     [c[1], c[2]],
@@ -243,6 +245,11 @@ function bezPieces(c: Bez, b: Bounds, depth: number): [Bez, boolean][] {
 function inHull(p: P, c: Bez): boolean {
   const side = (a: P, q: P) => (q[0] - a[0]) * (p[1] - a[1]) - (q[1] - a[1]) * (p[0] - a[0]);
   const tri = (a: P, q: P, r: P) => {
+    // A flat triangle holds only the points of its own box, not the whole line through it.
+    if (
+      p[0] < Math.min(a[0], q[0], r[0]) || p[0] > Math.max(a[0], q[0], r[0]) ||
+      p[1] < Math.min(a[1], q[1], r[1]) || p[1] > Math.max(a[1], q[1], r[1])
+    ) return false;
     const s = [side(a, q), side(q, r), side(r, a)];
     return s.every((v) => v >= 0) || s.every((v) => v <= 0);
   };
