@@ -21,6 +21,7 @@ import { ColorMenu } from './ColorMenu';
 import { commonCapabilities, distinctIdentities, hasFormatDepth, identityOf, identityPatch, isCloudPlusSelection, isMixed, sameDepth, sharedDepth, sharedIdentity, styleMixed, toolDepth, toolIdentity, type IdentityField } from '../markup/selectionFormat';
 import { saveToolBack } from '../toolchest/saveBack';
 import { useMenubarSlot } from './menubarSlot';
+import { distinctTools } from './toolList';
 import type { TakeoffAssemblyProps } from './RibbonAssembly';
 import { takesAssembly } from '../assemblies/assemblyChoice';
 import { useAssemblyChoice } from './AssemblyInputs';
@@ -202,6 +203,8 @@ export const MEASURE_GROUPS: ToolGroup[] = [
 
 export const MARKUP_TOOLS: ToolEntry[] = MARKUP_GROUPS.flatMap((g) => g.tools);
 export const MEASURE_TOOLS: ToolEntry[] = MEASURE_GROUPS.flatMap((g) => g.tools);
+/** Every markup and measure tool once (Pick Line is in both toolbars). */
+export const ALL_TOOLS: ToolEntry[] = distinctTools([...MARKUP_TOOLS, ...MEASURE_TOOLS]);
 
 const TOOL_HINTS = lazy((): Partial<Record<Tool, string>> => ({
   polyline: msg('click points; double-click or Enter to finish'),
