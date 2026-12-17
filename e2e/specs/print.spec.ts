@@ -55,8 +55,11 @@ test('Esc leaves Select window, and Current view prints one sheet', async ({ app
   const d = dialog(app);
   await d.getByRole('button', { name: 'Select window' }).click();
   await expect(d).toBeHidden();
+  // Keys go to the page while it is hidden, not to the button that was pressed.
+  expect(await app.page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]'))).toBe(false);
   await app.page.keyboard.press('Escape');
   await expect(d).toBeVisible();
+  await expect(d.getByRole('button', { name: 'Select window' })).toBeFocused();
   await d.getByRole('radio', { name: 'Current view' }).check();
   await expect(sheetCount(app)).toHaveText('Sheet 1 of 1');
 });
