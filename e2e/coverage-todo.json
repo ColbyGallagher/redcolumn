@@ -21,7 +21,6 @@
   "file.exportCsv",
   "file.exportFdf",
   "file.exportImages",
-  "file.exportSummary",
   "file.exportXfdf",
   "file.importBax",
   "file.importFdf",
