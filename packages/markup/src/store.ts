@@ -786,17 +786,20 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
   }
 
   /**
-   * Brings in what a file holds that an earlier import missed (see `recordsChecked`). A kind of record
-   * comes back only where the document has none of that kind (the state a failed read left): never
-   * replaced by id, and nothing the person deleted or changed since is put back. Page scales and
-   * viewports are each one kind, the catalogue's items, product lists and templates three. Not an undo step.
+   * Brings in what a file holds that an earlier import missed (see `recordsChecked`). Each kind comes
+   * back only where the document has none of it (the state a failed read left): never replaced by id,
+   * and nothing the person deleted or changed since is put back. Page scales and viewports are checked
+   * per page (bringing back a page's scale or viewports only when that page has none), assemblies only
+   * when none were ever stored, and the catalogue's items, product lists and templates each on their own.
+   * Not an undo step.
    */
   restoreRecords(extras: ImportedExtras) {
     if (this.locked) return;
     this.doc.transact(() => {
-      if (!this.scales.size) for (const [page, scale] of Object.entries(extras.scales ?? {})) this.scales.set(page, scale);
-      if (!this.viewports.size) for (const v of extras.viewports ?? []) this.viewports.set(v.id, v);
-      if (extras.assemblies?.length && !this.assemblies().length) this.meta.set('assemblies', structuredClone(extras.assemblies));
+      for (const [page, scale] of Object.entries(extras.scales ?? {})) if (!this.scales.has(page)) this.scales.set(page, scale);
+      const viewportPages = new Set([...this.viewports.values()].map((v) => v.pageIndex));
+      for (const v of extras.viewports ?? []) if (!viewportPages.has(v.pageIndex)) this.viewports.set(v.id, v);
+      if (extras.assemblies?.length && !this.meta.has('assemblies')) this.meta.set('assemblies', structuredClone(extras.assemblies));
       const have = this.estimating();
       const patch: Partial<Estimating> = {};
       for (const key of ['items', 'productLists', 'templates'] as const) if (!have[key].length && extras.estimating?.[key]?.length) (patch as Record<string, unknown>)[key] = extras.estimating[key];

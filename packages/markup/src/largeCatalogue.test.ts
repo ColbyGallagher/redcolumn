@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PDFDocument, PDFHexString, PDFName, PDFNumber, PDFString } from 'pdf-lib';
-import { measureLabel, SCALE_PRESETS } from '@nb/measure';
+import { measureLabel, SCALE_PRESETS, type Scale } from '@nb/measure';
+import type { DetectedLink } from '@nb/sheets';
 import type { Assembly } from './assemblies.ts';
 import { userToPage } from './bluebeam.ts';
 import { exportWithAnnotations } from './export.ts';
@@ -11,6 +12,7 @@ import { readPdfExtras, restoreFileRecords } from './pdfExtras.ts';
 import { decodePdfString } from './pdfText.ts';
 import { MarkupStore } from './store.ts';
 import type { TakeoffProposal } from './aiReview.ts';
+import type { Viewport } from './viewports.ts';
 
 /**
  * A takeoff PDF whose /NBAssemblies grows past what pdf-lib can decode in one piece (about 125,000
@@ -71,9 +73,9 @@ const mark = (): Markup => ({
   modifiedAt: 1,
 });
 
-async function blank(): Promise<ArrayBuffer> {
+async function blank(pages = 1): Promise<ArrayBuffer> {
   const doc = await PDFDocument.create();
-  doc.addPage([612, 792]);
+  for (let i = 0; i < pages; i++) doc.addPage([612, 792]);
   return (await doc.save()).slice().buffer as ArrayBuffer;
 }
 
@@ -91,24 +93,35 @@ async function takeoffFile(size: number, reviews: number): Promise<Uint8Array> {
 async function open(bytes: Uint8Array, { records = true } = {}) {
   const extras = (await readPdfExtras(bytes))!;
   assert.ok(extras, 'the file is read');
-  const page = extras.pages[0]!;
-  const toPage = userToPage(page.matrix);
-  const annotations = page.annots.flatMap((a, i) => (a ? [importableFromDict(i, a, toPage, page.objectNumbers[i])] : []));
-  const result = importAnnotations(0, annotations, () => null, extras);
+  const markups: Markup[] = [];
+  const links: DetectedLink[] = [];
+  const imported: Record<number, number[]> = {};
+  const scales: Record<number, Scale> = {};
+  const viewports: Viewport[] = [];
+  extras.pages.forEach((page, p) => {
+    const toPage = userToPage(page.matrix);
+    const annotations = page.annots.flatMap((a, i) => (a ? [importableFromDict(i, a, toPage, page.objectNumbers[i])] : []));
+    const result = importAnnotations(p, annotations, () => null, extras);
+    markups.push(...result.markups);
+    links.push(...result.links);
+    imported[p] = result.imported;
+    if (result.scale) scales[p] = result.scale;
+    if (result.viewports) viewports.push(...result.viewports);
+  });
   const store = await MarkupStore.open(`large-${Math.random()}`, { persist: false });
-  store.importAnnotations(result.markups, result.links, { 0: result.imported }, {
+  store.importAnnotations(markups, links, imported, {
     // Without `records`, as 0.2.0 imported a file whose records it could not read.
     ...(records
       ? {
-          scales: result.scale ? { 0: result.scale } : {},
-          viewports: result.viewports,
+          scales,
+          viewports,
           ...(extras.assemblies ? { assemblies: extras.assemblies } : {}),
           ...(extras.estimating ? { estimating: extras.estimating } : {}),
           ...(extras.aiReview ? { aiReview: extras.aiReview } : {}),
           unreadRecords: extras.unreadRecords ?? [],
         }
       : {}),
-    pageCount: 1,
+    pageCount: extras.pages.length,
   });
   return { extras, store };
 }
@@ -312,4 +325,88 @@ test('an empty record is no record, and one annotation that cannot be read does 
   const saved = await exportWithAnnotations(bytes.slice().buffer as ArrayBuffer, [], {});
   const annots = (await PDFDocument.load(saved)).getPage(0).node.Annots()!.asArray();
   assert.equal(annots.length, 2);
+});
+
+test('the re-read restores page scales per page when another page was re-set since import', async () => {
+  const scale100 = SCALE_PRESETS.find((q) => q.label === '1:100')!.scale;
+  const original = await exportWithAnnotations(await blank(2), [], {
+    scaleFor: () => scale,
+    pageScales: { 0: scale, 1: scale },
+  });
+  // Imported without scales (0.2.0 state), then the user re-set page 1 to 1:100.
+  const { store } = await open(original, { records: false });
+  (store as unknown as { meta: Map<string, unknown> }).meta.delete('recordsChecked');
+  store.setScale([1], scale100);
+
+  assert.equal(await restoreFileRecords(original, store), true);
+  assert.equal(store.allScales()[0]?.label, '1:50', 'untouched page 0 gets the file scale back');
+  assert.equal(store.allScales()[1]?.label, '1:100', 'page 1 keeps the scale set since import');
+
+  const saved = await save(original, store);
+  const savedExtras = (await readPdfExtras(saved))!;
+  assert.equal(savedExtras.pages[0]!.viewports.length, 1, 'page 0 still has its /VP in the saved file');
+  assert.equal(savedExtras.pages[1]!.viewports.length, 1, 'page 1 still has its /VP in the saved file');
+  const again = await open(saved);
+  assert.equal(again.store.allScales()[0]?.label, '1:50', 'saved file keeps page 0 at 1:50');
+  assert.equal(again.store.allScales()[1]?.label, '1:100', 'saved file keeps page 1 at 1:100');
+  await store.destroy();
+  await again.store.destroy();
+});
+
+test('the re-read restores viewports per page without touching a page that already has one', async () => {
+  const scale20 = SCALE_PRESETS.find((q) => q.label === '1:20')!.scale;
+  const scale100 = SCALE_PRESETS.find((q) => q.label === '1:100')!.scale;
+  const detail = (id: string, pageIndex: number, x: number, s: Scale): Viewport => ({ id, pageIndex, name: id, rect: { x, y: 50, w: 100, h: 100 }, scale: s });
+  const original = await exportWithAnnotations(await blank(2), [], {
+    scaleFor: () => scale,
+    pageScales: { 0: scale, 1: scale },
+    viewports: [detail('vp-p0-a', 0, 50, scale20), detail('vp-p0-b', 0, 250, scale20), detail('vp-p1-file', 1, 50, scale20)],
+  });
+  // Imported without viewports (0.2.0 state), then the user added a viewport on page 1.
+  const { store } = await open(original, { records: false });
+  (store as unknown as { meta: Map<string, unknown> }).meta.delete('recordsChecked');
+  store.setViewport(detail('vp-p1-user', 1, 300, scale100));
+
+  assert.equal(await restoreFileRecords(original, store), true);
+  const p0Names = store.allViewports().filter((v) => v.pageIndex === 0).map((v) => v.name).sort();
+  const p1Names = store.allViewports().filter((v) => v.pageIndex === 1).map((v) => v.name);
+  assert.deepEqual(p0Names, ['vp-p0-a', 'vp-p0-b'], 'untouched page 0 gets all of its file viewports back');
+  assert.deepEqual(p1Names, ['vp-p1-user'], 'page 1 keeps only the viewport added since import');
+
+  const saved = await save(original, store);
+  const again = await open(saved);
+  assert.deepEqual(again.store.allViewports().filter((v) => v.pageIndex === 0).map((v) => v.name).sort(), ['vp-p0-a', 'vp-p0-b']);
+  assert.deepEqual(again.store.allViewports().filter((v) => v.pageIndex === 1).map((v) => v.name), ['vp-p1-user']);
+  await store.destroy();
+  await again.store.destroy();
+});
+
+test('the re-read does not restore assemblies when the user deleted every one of them', async () => {
+  const original = await takeoffFile(120_720, 0);
+  const { store } = await open(original);
+  (store as unknown as { meta: Map<string, unknown> }).meta.delete('recordsChecked');
+  assert.equal(store.assemblies().length, 203);
+
+  store.setAssemblies([]);
+  assert.equal(await restoreFileRecords(original, store), true);
+  assert.equal(store.recordsChecked(), true);
+  assert.equal(store.assemblies().length, 0, 'clearing all assemblies stays cleared');
+  await store.destroy();
+});
+
+test('a locked store reports not-checked from restoreFileRecords', async () => {
+  const original = await takeoffFile(120_720, 0);
+  const { store } = await open(original, { records: false });
+  (store as unknown as { meta: Map<string, unknown> }).meta.delete('recordsChecked');
+  store.setReadOnly(true);
+
+  assert.equal(await restoreFileRecords(original, store), false, 'locked store cannot apply restored records');
+  assert.equal(store.recordsChecked(), false);
+  assert.equal(store.assemblies().length, 0);
+
+  store.setReadOnly(false);
+  assert.equal(await restoreFileRecords(original, store), true);
+  assert.equal(store.recordsChecked(), true);
+  assert.equal(store.assemblies().length, 203);
+  await store.destroy();
 });
