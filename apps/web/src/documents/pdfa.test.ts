@@ -177,3 +177,48 @@ test('markups exported with their fonts embedded archive as valid PDF/A, without
   const plain = await archiveAsPdfA(await exportWithAnnotations((await doc.save()).buffer as ArrayBuffer, markups), 'Test');
   assert.ok(plain.blocking.some((b) => /Helvetica/.test(b)));
 });
+
+test('an unembedded CID font stays blocking: only simple fonts are replaced by standard fonts', async () => {
+  const doc = await PDFDocument.create();
+  doc.addPage([200, 200]);
+  const cid = doc.context.register(doc.context.obj({ Type: 'Font', Subtype: 'CIDFontType2', BaseFont: 'ArialMT', CIDSystemInfo: { Registry: 'Adobe', Ordering: 'Identity', Supplement: 0 } }));
+  doc.context.register(doc.context.obj({ Type: 'Font', Subtype: 'Type0', BaseFont: 'ArialMT', Encoding: 'Identity-H', DescendantFonts: [cid] }));
+  const { bytes, blocking } = await archiveAsPdfA(await doc.save(), 'Test', { standardFont });
+  assert.ok(blocking.some((b) => /does not embed: ArialMT/.test(b)), blocking.join(' '));
+  assert.equal(await pdfaPart(bytes), null);
+  const out = await PDFDocument.load(bytes);
+  const subtypes = [...out.context.enumerateIndirectObjects()].map(([, o]) => o).filter((o): o is PDFDict => o instanceof PDFDict && o.get(PDFName.of('Type')) === PDFName.of('Font')).map((f) => f.get(PDFName.of('Subtype'))?.toString());
+  assert.deepEqual(subtypes.sort(), ['/CIDFontType2', '/Type0']);
+});
+
+test('names for faces the Liberation fonts do not match (narrow, black, light, ...) have no standard font', async () => {
+  const { standardFontOf } = await import('./pdfa.ts');
+  assert.deepEqual(
+    ['Helvetica-Narrow', 'Helvetica-Narrow-Bold', 'Arial-Black', 'Arial,Narrow', 'Helvetica-Light', 'Helvetica-Condensed', 'Times-Semibold', 'Courier-Light'].map(standardFontOf),
+    [null, null, null, null, null, null, null, null],
+  );
+});
+
+test('a standard font with an encoding that cannot be placed (MacExpertEncoding) is not embedded', async () => {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([200, 200]);
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  page.drawText('Hello', { font });
+  const saved = await PDFDocument.load(await doc.save());
+  for (const [, o] of saved.context.enumerateIndirectObjects()) if (o instanceof PDFDict && o.get(PDFName.of('Type')) === PDFName.of('Font')) o.set(PDFName.of('Encoding'), PDFName.of('MacExpertEncoding'));
+  const { blocking } = await archiveAsPdfA(await saved.save(), 'Test', { standardFont });
+  assert.ok(blocking.some((b) => /does not embed: Helvetica/.test(b)), blocking.join(' '));
+});
+
+test('fonts sharing a standard font share one embedded font file', async () => {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([200, 200]);
+  page.drawText('A', { font: await doc.embedFont(StandardFonts.Helvetica) });
+  page.drawText('B', { font: await doc.embedFont(StandardFonts.Helvetica) });
+  const { bytes, blocking } = await archiveAsPdfA(await doc.save(), 'Test', { standardFont });
+  assert.deepEqual(blocking, []);
+  const out = await PDFDocument.load(bytes);
+  const files = new Set<string>();
+  for (const [, o] of out.context.enumerateIndirectObjects()) if (o instanceof PDFDict && o.get(PDFName.of('FontFile2'))) files.add(o.get(PDFName.of('FontFile2'))!.toString());
+  assert.equal(files.size, 1);
+});

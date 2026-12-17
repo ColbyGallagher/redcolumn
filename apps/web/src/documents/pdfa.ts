@@ -1,4 +1,5 @@
 import fontkit from '@pdf-lib/fontkit';
+import { msg } from '@nb/i18n';
 import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFStream, PDFString, type PDFObject } from 'pdf-lib';
 
 export interface PdfAResult {
@@ -21,6 +22,8 @@ export function standardFontOf(baseFont: string): string | null {
   const name = baseFont.replace(/^[A-Z]{6}\+/, '');
   const m = /^(Helvetica|Arial(?:MT)?|Times(?:-Roman|NewRoman(?:PS)?(?:MT)?)?|Courier(?:New(?:PS)?(?:MT)?)?)(?:$|[-,])(.*)$/i.exec(name);
   if (!m) return null;
+  // Other styles (Narrow, Black, Light, Condensed, ...) have widths the Liberation fonts do not match.
+  if (!/^(?:(?:Roman|Regular|Normal|Bold|Italic|Oblique|MT|PS|Std)[-,]?)*$/i.test(m[2] ?? '')) return null;
   const family = /^helv|^arial/i.test(m[1]!) ? 'Helvetica' : /^times/i.test(m[1]!) ? 'Times' : 'Courier';
   const { bold, italic } = styleOf(m[2] ?? '');
   if (family === 'Times') return bold && italic ? 'Times-BoldItalic' : bold ? 'Times-Bold' : italic ? 'Times-Italic' : 'Times-Roman';
@@ -66,7 +69,7 @@ function glyphChar(name: string): number | null {
  * quotes at 39 and 96, ...). False if the file cannot be read, or the encoding names a glyph this
  * cannot place.
  */
-function embedStandardFont(doc: PDFDocument, font: PDFDict, file: Uint8Array): boolean {
+function embedStandardFont(doc: PDFDocument, font: PDFDict, file: Uint8Array, programs: Map<string, PDFRef>, standard: string): boolean {
   type Glyph = { advanceWidth: number };
   type Face = { unitsPerEm: number; postscriptName: string; italicAngle: number; ascent: number; descent: number; capHeight: number; bbox: { minX: number; minY: number; maxX: number; maxY: number }; glyphForCodePoint(cp: number): Glyph; hasGlyphForCodePoint(cp: number): boolean; post?: { isFixedPitch?: number } };
   let face: Face;
@@ -80,6 +83,8 @@ function embedStandardFont(doc: PDFDocument, font: PDFDict, file: Uint8Array): b
   // The encoding as it reads now: its base (none means StandardEncoding) and its Differences.
   const enc = font.lookup(PDFName.of('Encoding'));
   const baseName = enc instanceof PDFDict ? enc.lookup(PDFName.of('BaseEncoding')) : enc;
+  // Another named encoding (MacExpertEncoding, ...) cannot be placed here.
+  if (baseName !== undefined && baseName !== PDFName.of('MacRomanEncoding') && baseName !== PDFName.of('WinAnsiEncoding') && baseName !== PDFName.of('StandardEncoding')) return false;
   const base = baseName === PDFName.of('MacRomanEncoding') ? 'MacRomanEncoding' : baseName === PDFName.of('WinAnsiEncoding') ? 'WinAnsiEncoding' : 'StandardEncoding';
   const differences = new Map<number, string>();
   if (base === 'StandardEncoding') for (const [code, [n]] of Object.entries(STANDARD_ENCODING)) differences.set(Number(code), n);
@@ -104,7 +109,12 @@ function embedStandardFont(doc: PDFDocument, font: PDFDict, file: Uint8Array): b
   const italic = face.italicAngle !== 0;
   // Non-symbolic (32), plus fixed pitch (1), serif (2) and italic (64).
   const flags = 32 | (face.post?.isFixedPitch ? 1 : 0) | (/serif/i.test(name) ? 2 : 0) | (italic ? 64 : 0);
-  const program = ctx.flateStream(file, { Length1: file.length });
+  // One font file per standard font, shared by every font dictionary naming it.
+  let program = programs.get(standard);
+  if (!program) {
+    program = ctx.register(ctx.flateStream(file, { Length1: file.length }));
+    programs.set(standard, program);
+  }
   const descriptor = ctx.obj({
     Type: 'FontDescriptor',
     FontName: name,
@@ -115,7 +125,7 @@ function embedStandardFont(doc: PDFDocument, font: PDFDict, file: Uint8Array): b
     Descent: em(face.descent),
     CapHeight: em(face.capHeight),
     StemV: /bold/i.test(name) ? 120 : 80,
-    FontFile2: ctx.register(program),
+    FontFile2: program,
   });
   font.set(PDFName.of('Subtype'), PDFName.of('TrueType'));
   font.set(PDFName.of('BaseFont'), PDFName.of(name));
@@ -256,20 +266,23 @@ export async function archiveAsPdfA(
   const ocrOnly = invisibleTextFonts(doc);
   const unembedded = new Set<string>();
   let substituted = 0;
+  const programs = new Map<string, PDFRef>();
   for (const [ref, obj] of ctx.enumerateIndirectObjects()) {
     if (!(obj instanceof PDFDict) || obj.get(PDFName.of('Type')) !== PDFName.of('Font')) continue;
     const sub = obj.get(PDFName.of('Subtype'))?.toString();
     if (sub === '/Type3' || sub === '/Type0' || ocrOnly.has(ref)) continue;
+    // Standard fonts stand in for simple fonts only; a CID font keeps blocking.
+    const simple = sub === '/Type1' || sub === '/TrueType' || sub === '/MMType1';
     const fd = obj.lookupMaybe(PDFName.of('FontDescriptor'), PDFDict);
     const embedded = fd && (fd.has(PDFName.of('FontFile')) || fd.has(PDFName.of('FontFile2')) || fd.has(PDFName.of('FontFile3')));
     if (embedded) continue;
     const name = obj.get(PDFName.of('BaseFont'))?.toString().slice(1) ?? 'unnamed';
-    const standard = standardFontOf(name);
+    const standard = simple ? standardFontOf(name) : null;
     const file = standard && options.standardFont ? await options.standardFont(standard).catch(() => null) : null;
-    if (file && embedStandardFont(doc, obj, file)) substituted++;
+    if (file && embedStandardFont(doc, obj, file, programs, standard!)) substituted++;
     else unembedded.add(name);
   }
-  if (substituted) changes.push(`Embedded ${substituted} standard font${substituted === 1 ? '' : 's'} (Helvetica, Times, Courier) as the Liberation fonts, which have the same widths.`);
+  if (substituted) changes.push(msg('Embedded {count, plural, one {# standard font} other {# standard fonts}} (Helvetica, Times, Courier) as the Liberation fonts, which have the same widths.', { count: substituted }));
   if (unembedded.size)
     blocking.push(`The drawing uses fonts it does not embed: ${[...unembedded].sort().join(', ')}. Re-create the PDF from its source (e.g. plot it again from CAD) with fonts embedded.`);
   if (scripts) changes.push(`Removed ${scripts} script or launch action${scripts === 1 ? '' : 's'}.`);
