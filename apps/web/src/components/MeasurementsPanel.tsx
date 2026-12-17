@@ -790,41 +790,49 @@ function AssemblyPicker({
   );
 }
 
-/** A scale picked from the saved ones and the presets, shown by its label. */
+/** A scale picked from the saved ones and the presets, shown by the one it matches. */
 function ScaleSelect({
-  label,
+  scale,
   ariaLabel,
   disabled,
   saved,
   system,
   onPick,
 }: {
-  label: string;
+  scale: Scale;
   ariaLabel: string;
   disabled: boolean;
   saved: readonly { label: string; scale: Scale }[];
   system: UnitSystem;
   onPick: (scale: Scale) => void;
 }) {
-  const known = SCALE_PRESETS.some((p) => p.label === label) || saved.some((s) => s.label === label);
+  // Saved options carry a `saved:` value, so a saved scale and a preset of the same name stay two choices.
+  const savedHit = saved.find((s) => closeScale(s.scale, scale));
+  const presetHit = SCALE_PRESETS.find((p) => closeScale(p.scale, scale));
+  const value = savedHit ? `saved:${savedHit.label}` : (presetHit?.label ?? '');
   return (
     <select
-      value={known ? label : ''}
+      value={value}
       aria-label={ariaLabel}
       disabled={disabled}
       onChange={(e) => {
-        const preset = SCALE_PRESETS.find((p) => p.label === e.target.value) ?? saved.find((x) => x.label === e.target.value);
-        const next = preset && 'scale' in preset ? preset.scale : undefined;
+        const v = e.target.value;
+        const next = v.startsWith('saved:') ? saved.find((s) => `saved:${s.label}` === v)?.scale : SCALE_PRESETS.find((p) => p.label === v)?.scale;
         if (next) onPick(next);
       }}
     >
-      {!known && <option value="">{label}</option>}
-      {saved.map((s) => (
-        <option key={s.label} value={s.label}>
-          {s.label}
-        </option>
-      ))}
-      {SCALE_PRESETS.filter((p) => SCALE_GROUPS[system].includes(p.group) || p.label === label).map((p) => (
+      {!value && <option value="">{scale.label}</option>}
+      {saved.length > 0 && (
+        <optgroup label={msg('Saved')}>
+          {saved.map((s) => (
+            <option key={s.label} value={`saved:${s.label}`}>
+              {s.label}
+            </option>
+          ))}
+        </optgroup>
+      )}
+      {/* A preset a saved scale of the same name and ratio already stands for is listed once. */}
+      {SCALE_PRESETS.filter((p) => (SCALE_GROUPS[system].includes(p.group) || p === presetHit) && !saved.some((s) => s.label === p.label && closeScale(s.scale, p.scale))).map((p) => (
         <option key={p.label} value={p.label}>
           {p.label}
         </option>
@@ -878,7 +886,7 @@ function Viewports({
               onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
             />
             <ScaleSelect
-              label={v.scale.label}
+              scale={v.scale}
               ariaLabel={v.scale.yMetersPerPoint != null ? msg('Viewport X scale') : msg('Viewport scale')}
               disabled={!actions}
               saved={saved}
@@ -891,7 +899,7 @@ function Viewports({
             </label>
             {v.scale.yMetersPerPoint != null && (
               <ScaleSelect
-                label={yScaleLabel(v.scale) ?? v.scale.label}
+                scale={{ ...v.scale, metersPerPoint: v.scale.yMetersPerPoint, label: yScaleLabel(v.scale) ?? v.scale.label }}
                 ariaLabel={msg('Viewport Y scale')}
                 disabled={!actions}
                 saved={saved}
