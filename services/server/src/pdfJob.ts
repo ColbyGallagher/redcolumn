@@ -9,7 +9,7 @@ import {
   type PdfByteSource,
   type PdfPageMetadata,
 } from '@nb/pdf-core/inspect';
-import type { Kysely } from 'kysely';
+import { sql, type Kysely } from 'kysely';
 import type { Logger } from 'pino';
 import type { BlobStore } from './blobStore.ts';
 import type { Database } from './schema.ts';
@@ -266,7 +266,9 @@ function truncateError(err: unknown): string {
  * Server-side PDF page-reading job:
  * 1. Marks revision as `processing`.
  * 2. Reads authoritative page count, dimensions, and rotation with `@nb/pdf-core` (PDFium).
- * 3. Persists `pages` rows and links validated client-suggested `sheets` rows in a transaction.
+ * 3. Persists `pages` rows in a transaction. On a document's first revision it links them to
+ *    validated client-suggested `sheets` rows; on a later one it keeps the suggestions for a
+ *    person to confirm a match (`revision_sheet_matches`).
  * 4. Finalizes revision `page_count` and `processing_status` (`ready` or `failed`).
  */
 export async function runPdfInspectJob(deps: PdfJobDeps, payload: PdfInspectJobPayload): Promise<void> {
@@ -302,7 +304,35 @@ export async function runPdfInspectJob(deps: PdfJobDeps, payload: PdfInspectJobP
     await db.transaction().execute(async (trx) => {
       const sheetIdByNumber = new Map<string, string>();
 
-      for (const suggestion of suggestionByPage.values()) {
+      // One job at a time decides, for each document, whether its revision is the first.
+      // Confirming a match takes a lock on the same row that this one waits for.
+      await trx.selectFrom('documents').select('id').where('id', '=', payload.documentId).forNoKeyUpdate().executeTakeFirst();
+
+      // A later revision's pages wait for a person to confirm which sheets they continue
+      // (`sheetMatchRoutes.ts`); only a document's first revision links them as it is read.
+      // It is later when a revision made before it has not failed to be read.
+      const earlier = await trx
+        .selectFrom('revisions as other')
+        .innerJoin('revisions as mine', (join) => join.on('mine.id', '=', payload.revisionId))
+        .select('other.id')
+        .where('other.document_id', '=', payload.documentId)
+        .where('other.processing_status', '<>', 'failed')
+        // Compared in the database, which keeps more of the time than a Date does.
+        .where(sql<boolean>`(other.created_at, other.id) < (mine.created_at, mine.id)`)
+        .limit(1)
+        .executeTakeFirst();
+      if (earlier) {
+        await trx
+          .insertInto('revision_sheet_matches')
+          .values({
+            revision_id: payload.revisionId,
+            document_id: payload.documentId,
+            detected_json: JSON.stringify([...suggestionByPage.values()]),
+          })
+          .execute();
+      }
+
+      for (const suggestion of earlier ? [] : suggestionByPage.values()) {
         if (sheetIdByNumber.has(suggestion.sheetNumber)) continue;
 
         const sheetId = randomUUID();

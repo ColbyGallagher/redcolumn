@@ -4,6 +4,16 @@ import { bumped, created, invalid, own, reject, setDeleted, staleDeletion, stale
 
 type IssueOp = OperationOf<'issue.create' | 'issue.patch' | 'issue.link' | 'issue.unlink' | 'issue.delete' | 'issue.restore' | 'issue.number'>;
 
+/**
+ * The short code of an issue's temporary label, `Draft-<code>`, shown until the issue first crosses
+ * a wall and is given its project number. It is worked out from the issue's id alone, so every side
+ * that can see the draft shows the same one, and it takes no number from the project's run.
+ */
+export function issueTempCode(id: string): string {
+  const alnum = id.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  return (alnum + '0000').slice(0, 4);
+}
+
 export const statusDef = (statuses: readonly StatusDef[] | undefined, id: string): StatusDef | undefined => statuses?.find((s) => s.id === id);
 
 /**

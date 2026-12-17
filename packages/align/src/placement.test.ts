@@ -318,3 +318,21 @@ test('suggestPlacement does not double-rotate box markups under a 90-degree rota
     [190, 90],
   ]);
 });
+
+test('a small thing removed from inside unchanged walls is not suggested a position', () => {
+  const oldMask = miniPlan();
+  const newMask = miniPlan();
+  // Erase the 40 x 25 fixture inside Room A; the room's own walls stay.
+  for (let y = 65; y < 90; y++) for (let x = 65; x < 105; x++) newMask.data[y * newMask.width + x] = 0;
+  const alignment = alignPages({ oldSize: { width: 400, height: 300 }, newSize: { width: 400, height: 300 }, oldMask, newMask, scale: 1 }, { retainEvidence: true });
+  assert.deepEqual(alignment.offset, [0, 0]);
+
+  // The comment is drawn closely round the fixture: x 63..107, y 63..92.
+  const comment: CommentGeometry = { points: [[63, 63], [107, 92]] };
+  const result = suggestPlacement(alignment, comment);
+  assert.equal(result.kind, 'none');
+  assert.equal(result.kind === 'none' && result.reason, 'content-missing');
+
+  // With the check turned off the surrounding walls carry it, which is the error it prevents.
+  assert.equal(suggestPlacement(alignment, comment, { minTightRecall: 0 }).kind, 'suggested');
+});
