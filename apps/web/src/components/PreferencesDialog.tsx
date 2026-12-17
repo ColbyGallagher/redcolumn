@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { PAGE_SIZES } from '../documents/pageSizes';
 import { categoriesToXml, parseCategoriesXml } from '@nb/markup';
 import { AREA_LABELS, VOLUME_LABELS, type LengthUnit } from '@nb/measure';
 import { MOUSE_BINDINGS, type MouseBinding } from '@nb/model3d/controls';
@@ -487,6 +488,8 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
           ['fitWidth', msg('Fit Width')],
           ['actualSize', msg('Actual Size')],
         ])}
+        {select('newPdfSize', msg('Default Size for New PDFs'), PAGE_SIZES.map((p) => [p.id, p.label]))}
+        <C>{check('newPdfLandscape', msg('New PDFs Start in Landscape'))}</C>
         <C>{check('coverPage', msg('Show Cover Page in Side-by-Side'))}</C>
         {num('maxZoom', msg('Maximum Zoom'), { min: 400, max: 12800, step: 100, unit: '%' })}
         <C>{check('syncSplitView', msg('Synchronise Panes When Splitting a Single Document'))}</C>
@@ -539,6 +542,7 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
         <C>{check('invertWheelZoom', msg('Reverse Mouse Wheel when Zooming'))}</C>
         {num('wheelSensitivity', msg('Sensitivity'), { min: 1, max: 10 })}
         <C>{check('zoomToSearchResults', msg('Zoom to Search Results'), { title: msg('Zoom in on a search result when clicking it (off keeps your current zoom)') })}</C>
+        <C>{check('centreSearchResults', msg('Centre on Search Results'), { title: msg('Centre the view on a search result when clicking it (off only moves the view when the match is out of sight, and does not zoom)') })}</C>
         {head(msg('Zoom Steps'))}
         {num('ctrlWheelZoomStep', msg('Ctrl + Wheel'), { min: 1, max: 50, unit: '%' })}
         {num('wheelZoomStep', msg('Wheel'), { min: 1, max: 50, unit: '%' })}

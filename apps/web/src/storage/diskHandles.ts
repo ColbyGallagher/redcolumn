@@ -11,9 +11,9 @@ import { isTokenRecord } from '../desktop/record';
 import { isCadFile } from '../cad/files';
 import { isTiffFile } from '../documents/tiffFile';
 import { isModelFile } from '../model3d/files';
-import { hasFileLocation, mimeFor, noteLocation, ownedBytes, revealFileLocation, subscribeFileLocations, toBytes, tokenHandle, tokenOf } from '../desktop/tokens';
+import { copyFileLocation, hasFileLocation, mimeFor, noteLocation, ownedBytes, revealFileLocation, subscribeFileLocations, toBytes, tokenHandle, tokenOf } from '../desktop/tokens';
 
-export { hasFileLocation, revealFileLocation, subscribeFileLocations };
+export { copyFileLocation, hasFileLocation, revealFileLocation, subscribeFileLocations };
 
 type Mode = 'read' | 'readwrite';
 interface PermissionHandle extends FileSystemFileHandle {

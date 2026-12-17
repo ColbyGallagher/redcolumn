@@ -288,6 +288,18 @@ export function keyMap(ids: readonly string[], overrides: KeyOverrides): Map<str
 }
 
 /**
+ * The command a combo runs. Backspace falls back to the Delete shortcut (`Shift+Backspace` to
+ * `Shift+Delete`): a Mac's Delete key sends Backspace and only fn+Delete sends Delete. A shortcut
+ * the user set on Backspace itself still wins.
+ */
+export function commandForCombo(map: ReadonlyMap<string, string>, combo: string | null): string | undefined {
+  if (!combo) return undefined;
+  const own = map.get(combo);
+  if (own || !combo.endsWith('Backspace')) return own;
+  return map.get(combo.slice(0, -'Backspace'.length) + 'Delete');
+}
+
+/**
  * Overrides that give `id` the shortcut `combo`, taking it away from any other command that had
  * it (so one key never runs two commands).
  */

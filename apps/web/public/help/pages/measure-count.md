@@ -26,6 +26,7 @@ Select a count with the Select tool and each item is numbered 1, 2, 3 in the ord
 - Click an item to pick it. Hold [[Ctrl]] and click to add or remove items, or hold [[Shift]] and click to pick a run of them. Drag an item to move it as usual.
 - Right-click an item and choose **Split Count from Here**. The items before it stay in the count, and it and every item after it become a second count.
 - Pick some items, right-click and choose **Split Count by Selected**. The picked items become a new count and the rest stay, each renumbered from 1.
+- Pick items (Ctrl-click adds more), right-click and choose **Delete Selected from Count** to remove just those items. The rest stay one count, renumbered from 1, and one Undo puts them back. It is greyed out when every item is picked; use **Delete** for that.
 
 The new count looks the same and has the same subject, so takeoff totals still add up. Undo puts the count back as one.
 

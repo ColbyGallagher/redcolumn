@@ -477,6 +477,10 @@ msgstr "Copier les coordonnées"
 msgid "Copy File Name"
 msgstr "Copier le nom du fichier"
 
+#: apps/web/src/App.tsx
+msgid "Copy File Path"
+msgstr ""
+
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts
 msgid "Copy Page to Snapshot"
 msgstr "Copier la page dans l’instantané"
@@ -500,6 +504,10 @@ msgstr "Impossible de rechercher des mises à jour (hors ligne ?)."
 #: apps/web/src/App.tsx
 msgid "Could not close the window: {error}"
 msgstr "Impossible de fermer la fenêtre : {error}"
+
+#: apps/web/src/App.tsx apps/web/src/components/TakeoffReview.tsx
+msgid "Could not copy to the clipboard."
+msgstr "Impossible de copier dans le presse-papiers."
 
 #: apps/web/src/App.tsx
 msgid "Could not load the new revision of {name}: {value}"
@@ -608,6 +616,10 @@ msgstr "Supprimer la page…"
 #: apps/web/src/App.tsx
 msgid "Delete Row {number}"
 msgstr "Supprimer la ligne {number}"
+
+#: apps/web/src/App.tsx
+msgid "Delete Selected from Count"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Delete page {page}? Markups on it are deleted too."
@@ -11443,6 +11455,10 @@ msgid "Save Open PDF as Template"
 msgstr "Enregistrer le PDF ouvert comme modèle"
 
 #: apps/web/src/components/NewPdfDialog.tsx
+msgid "Set as default size/orientation"
+msgstr ""
+
+#: apps/web/src/components/NewPdfDialog.tsx
 msgid "Start from"
 msgstr "Partir de"
 
@@ -12152,6 +12168,14 @@ msgstr "Orientation portrait de l’appareil photo"
 msgid "Categories"
 msgstr "Catégories"
 
+#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/SearchPanel.tsx
+msgid "Centre on Search Results"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/SearchPanel.tsx
+msgid "Centre the view on a search result when clicking it (off only moves the view when the match is out of sight, and does not zoom)"
+msgstr ""
+
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Centres of circles and arcs, in the drawing and in markups"
 msgstr "Centres des cercles et des arcs, dans le dessin et dans les marquages"
@@ -12235,6 +12259,10 @@ msgstr "Degrés décimaux"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Default Image Encoding"
 msgstr "Encodage d’image par défaut"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Default Size for New PDFs"
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Default Template"
@@ -12559,6 +12587,10 @@ msgstr "Jamais"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "New Category"
 msgstr "Nouvelle catégorie"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "New PDFs Start in Landscape"
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "New Page"
@@ -19411,10 +19443,6 @@ msgstr "Copier l’invite du réviseur"
 #: apps/web/src/components/TakeoffReview.tsx
 msgid "Copy the reviewer's instructions, to paste into a new conversation with your AI client"
 msgstr "Copier les instructions du réviseur, à coller dans une nouvelle conversation avec votre client IA"
-
-#: apps/web/src/components/TakeoffReview.tsx
-msgid "Could not copy to the clipboard."
-msgstr "Impossible de copier dans le presse-papiers."
 
 #: apps/web/src/components/TakeoffReview.tsx apps/web/src/components/ToolBar.tsx apps/web/src/components/VisualSearchPanel.tsx apps/web/src/model3d/Review.tsx
 msgid "Count"
