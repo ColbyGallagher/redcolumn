@@ -1,5 +1,7 @@
 import { expect, test, type App } from '../support/app.ts';
 
+const MODEL = '../../docs/demo-sets/kestrel-road-revA.ifc';
+
 // Two views of one open document: Split Same Document (two panes in the app's window).
 
 /** Page points of the rectangle drawn in these tests (inside plan.pdf's first page). */
@@ -84,5 +86,23 @@ test.describe('two views of one document', () => {
     await app.cmd('view.unsplit');
     await expect(app.page.locator('main.stage canvas')).toHaveCount(1);
     expect(await app.documents()).toHaveLength(2);
+  });
+
+  test('a mirrored pane ends when the left pane moves to a 3D model, rather than keeping the old PDF', async ({ app }) => {
+    await app.open('plan.pdf');
+    await app.page.locator('input[type=file][accept*="ifc"]').first().setInputFiles(app.fixture(MODEL));
+    await expect(app.page.locator('.model-view')).toHaveAttribute('data-state', 'ready', { timeout: 90_000 });
+    await app.page.locator('.doc-tab', { hasText: 'plan' }).click();
+    await app.cmd('view.splitSame');
+    await expect(app.page.locator('main.stage canvas')).toHaveCount(2, { timeout: 15_000 });
+    expect((await app.command('view.unsplit')).enabled).toBe(true);
+
+    await app.page.locator('.doc-tab', { hasText: 'kestrel-road-revA.ifc' }).first().click();
+    await expect(app.page.locator('.model-view')).toHaveCount(1);
+    // The right pane does not go on showing the PDF the left pane has left: the split ends.
+    await expect.poll(async () => (await app.command('view.unsplit')).enabled).toBe(false);
+    await expect.poll(() => app.page.evaluate(() => !!window.__nb.viewerB)).toBe(false);
+    // The PDF stays open in its tab (documents() lists PDFs, not the model).
+    expect((await app.documents()).map((d) => d.name)).toEqual(['plan.pdf']);
   });
 });

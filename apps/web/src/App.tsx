@@ -2035,6 +2035,12 @@ export function App() {
       if (cur && c && !mirrored) savedViews.current.set(cur.file.id, c.viewer.getView());
       // Mirroring shows the left pane's PDF on the right too; a model is not mirrored.
       if (pane === 'a' && mirrorRef.current && packed && ctlB) showInPane('b', packed, true);
+      // A model cannot be mirrored, and the right pane would keep a PDF the left one has left: the mirror and the split end.
+      else if (pane === 'a' && mirrorRef.current && model) {
+        showInPane('b', null);
+        setSplit(false);
+        setActivePane('a');
+      }
       setFrontModel(pane, model);
       setFront(pane, packed);
       if (pane === 'a') {
@@ -7946,7 +7952,7 @@ export function App() {
     if (split || !front) return;
     const tabs = tabsARef.current;
     // Split Same Document always shows the front document on both sides.
-    const partnerId = sameDocument ? null : pickSplitPartner(tabs.map((t) => t.file.id), front.file.id, recentOpenIds.current);
+    const partnerId = sameDocument && openRef.current ? null : pickSplitPartner(tabs.map((t) => t.file.id), front.file.id, recentOpenIds.current);
     const partner = tabs.find((t) => t.file.id === partnerId);
     if (partner) {
       pendingMove.current = partner;
@@ -11948,11 +11954,11 @@ export function App() {
                   className={`pane${activePane === 'b' ? ' active' : ''}`}
                   style={{ flex: 1 - splitRatio }}
                   onPointerDown={(e) => {
-                // A right- or middle-click on a tab leaves the active pane alone: the tab's menu acts on its own pane,
-                // and switching would drop the selection and move the tabs before the menu opens.
-                if (e.button !== 0 && (e.target as Element).closest('.doc-tabs')) return;
-                setActivePane('b');
-              }}
+                    // A right- or middle-click on a tab leaves the active pane alone: the tab's menu acts on its own pane,
+                    // and switching would drop the selection and move the tabs before the menu opens.
+                    if (e.button !== 0 && (e.target as Element).closest('.doc-tabs')) return;
+                    setActivePane('b');
+                  }}
                 >
                   {docTabs('b')}
                   <main
