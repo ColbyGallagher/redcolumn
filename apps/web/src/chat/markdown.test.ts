@@ -129,3 +129,91 @@ test('emphasis nested without end stops nesting at 16 levels', () => {
   }
   assert.ok(depth <= 16, `nested ${depth} deep`);
 });
+
+test('backtick runs: a code span closes only on a run of the same length', () => {
+  assert.deepEqual(parseInline('``a``` b'), [{ t: 'text', text: '``a``` b' }]);
+  assert.deepEqual(parseInline('``a``` b``'), [{ t: 'code', text: 'a``` b' }]);
+  assert.deepEqual(parseInline('`a`` b` c'), [{ t: 'code', text: 'a`` b' }, { t: 'text', text: ' c' }]);
+  assert.deepEqual(parseInline('``x`` and `y`'), [
+    { t: 'code', text: 'x' },
+    { t: 'text', text: ' and ' },
+    { t: 'code', text: 'y' },
+  ]);
+});
+
+test('descending unclosed backtick runs are read in linear time', () => {
+  const text = Array.from({ length: 400 }, (_, i) => '`'.repeat(400 - i) + 'a').join('');
+  const started = performance.now();
+  const out = parseInline(text);
+  assert.ok(performance.now() - started < 500, 'took too long');
+  assert.equal(out.length, 1);
+  assert.equal(out[0]!.t, 'text');
+});
+
+test('table cells in a wide table are all parsed from depth 0', () => {
+  const n = 18;
+  const row = (f: (i: number) => string) => `| ${Array.from({ length: n }, (_, i) => f(i)).join(' | ')} |`;
+  const md = [row((i) => `**c${i}**`), row(() => '---'), row((i) => `**d${i}**`)].join('\n');
+  const table = parseMarkdown(md)[0] as { t: string; head: { t: string }[][]; rows: { t: string }[][][] };
+  assert.equal(table.t, 'table');
+  assert.equal(table.head.length, n);
+  for (let i = 0; i < n; i++) {
+    assert.equal(table.head[i]![0]!.t, 'strong', `head ${i}`);
+    assert.equal(table.rows[0]![i]![0]!.t, 'strong', `row ${i}`);
+  }
+});
+
+test('bare web addresses are found in any letter case; other schemes are not', () => {
+  assert.deepEqual(parseInline('HTTPS://example.com'), [
+    { t: 'link', href: 'HTTPS://example.com', children: [{ t: 'text', text: 'HTTPS://example.com' }] },
+  ]);
+  assert.deepEqual(parseInline('JAVASCRIPT:alert(1)'), [{ t: 'text', text: 'JAVASCRIPT:alert(1)' }]);
+  assert.deepEqual(parseInline('Hdata://x'), [{ t: 'text', text: 'Hdata://x' }]);
+});
+
+test('safeHref refuses every scheme but http, https and mailto', () => {
+  for (const bad of ['data:text/html,<b>', 'vbscript:msgbox', '//evil.example/a', 'JavaScript:alert(1)', 'JaVaScRiPt:1', 'java\tscript:1', '\u0000javascript:1', '\u0001https://a.example', 'ftp://a.example']) {
+    assert.equal(safeHref(bad), null, JSON.stringify(bad));
+  }
+  assert.equal(safeHref('  HTTPS://a.example/x \n'), 'HTTPS://a.example/x');
+  assert.equal(safeHref('MAILTO:a@example.com'), 'MAILTO:a@example.com');
+  assert.deepEqual(parseInline('[x](data:text/html,hi)'), [{ t: 'text', text: 'x' }]);
+});
+
+test('raw HTML stays text', () => {
+  assert.deepEqual(parseMarkdown('<script>alert(1)</script>'), [{ t: 'p', children: [{ t: 'text', text: '<script>alert(1)</script>' }] }]);
+  assert.deepEqual(parseInline('<img src=x onerror=alert(1)>'), [{ t: 'text', text: '<img src=x onerror=alert(1)>' }]);
+});
+
+test('lists nested without end stop nesting at 16 levels', () => {
+  const text = Array.from({ length: 40 }, (_, i) => `${'  '.repeat(i)}- item${i}`).join('\n');
+  let depth = 0;
+  const walk = (blocks: Block[]) => {
+    for (const b of blocks) {
+      if (b.t === 'ul' || b.t === 'ol') {
+        depth++;
+        for (const item of b.items) walk(item);
+      }
+    }
+  };
+  assert.doesNotThrow(() => walk(parseMarkdown(text)));
+  assert.ok(depth <= 17 + 1, `depth ${depth}`);
+});
+
+test('code start indexes the original text, also with CRLF line ends', () => {
+  const text = 'Hi\r\n```\r\nabc\r\n```\r\n';
+  const code = parseMarkdown(text)[1] as { t: string; text: string; start: number };
+  assert.equal(code.t, 'code');
+  assert.equal(text.slice(code.start, code.start + code.text.length), 'abc');
+  const mixed = 'a\r\nb\n```\r\nx\r\ny\r\n```';
+  const c2 = parseMarkdown(mixed)[1] as { text: string; start: number };
+  assert.equal(c2.text, 'x\ny');
+  assert.equal(mixed.slice(c2.start, c2.start + 1), 'x');
+});
+
+test('a heading keeps a # that is part of its last word', () => {
+  const h = (s: string) => (parseMarkdown(s)[0] as { children: { text: string }[] }).children[0]!.text;
+  assert.equal(h('# C#'), 'C#');
+  assert.equal(h('## Intro ##'), 'Intro');
+  assert.equal(h('## Intro##'), 'Intro##');
+});

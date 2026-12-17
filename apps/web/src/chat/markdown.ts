@@ -46,7 +46,8 @@ function headingOf(line: string): { level: number; text: string } | null {
   let text = line.slice(m[0].length).trimEnd();
   let end = text.length;
   while (end > 0 && text[end - 1] === '#') end--;
-  text = text.slice(0, end).trimEnd();
+  // Closing #s count only after a space (or when they are the whole text): "# C#" is the heading "C#".
+  if (end === 0 || /\s/.test(text[end - 1]!)) text = text.slice(0, end).trimEnd();
   return { level: m[1]!.length, text };
 }
 const HEADING_START = /^(#{1,6})\s+/;
@@ -73,12 +74,15 @@ const MAX_NESTING = 16;
 
 /** Parses a reply into blocks. `offset` is added to code blocks' `start` (their place in the text). */
 export function parseMarkdown(text: string, offset = 0, depth = 0): Block[] {
-  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  // Lines and their places in the original text, whatever the line ends (\n, \r\n or \r) were.
+  const lines: string[] = [];
   const starts: number[] = [];
   let pos = offset;
-  for (const l of lines) {
+  for (const m of text.matchAll(/([^\r\n]*)(\r\n?|\n|$)/g)) {
+    lines.push(m[1]!);
     starts.push(pos);
-    pos += l.length + 1;
+    pos += m[0].length;
+    if (!m[2]) break; // the last line has no line end after it
   }
   const blocks: Block[] = [];
   let i = 0;
@@ -119,10 +123,10 @@ export function parseMarkdown(text: string, offset = 0, depth = 0): Block[] {
     }
     if (line.includes('|') && i + 1 < lines.length && isTableSeparator(lines[i + 1]!) && lines[i + 1]!.includes('-')) {
       flush();
-      const head = cells(line).map(parseInline);
+      const head = cells(line).map((c) => parseInline(c));
       const rows: Inline[][][] = [];
       let j = i + 2;
-      while (j < lines.length && lines[j]!.includes('|') && lines[j]!.trim()) rows.push(cells(lines[j++]!).map(parseInline));
+      while (j < lines.length && lines[j]!.includes('|') && lines[j]!.trim()) rows.push(cells(lines[j++]!).map((c) => parseInline(c)));
       blocks.push({ t: 'table', head, rows });
       i = j;
       continue;
@@ -171,7 +175,7 @@ export function parseMarkdown(text: string, offset = 0, depth = 0): Block[] {
   return blocks;
 }
 
-const URL_RE = /^https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"\]]/;
+const URL_RE = /^https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"\]]/i;
 
 /**
  * Searches forward in one text for the first position that passes a test, remembering the last
@@ -198,11 +202,39 @@ function forwardSearch(text: string): (key: string, from: number, hit: (k: numbe
 
 const SPACE = /\s/;
 
+/**
+ * Where each length of backtick run starts in a text, found in one pass. A code span closes on a run
+ * of exactly the opening length, so the result asks for the first run of a length at or after a
+ * place. Asks only move forward, so each length keeps a cursor and the whole scan stays linear.
+ */
+function backtickRuns(text: string): (length: number, from: number) => number {
+  const runs = new Map<number, { at: number[]; cursor: number }>();
+  for (let k = 0; k < text.length; ) {
+    if (text[k] !== '`') {
+      k++;
+      continue;
+    }
+    let e = k;
+    while (text[e] === '`') e++;
+    const entry = runs.get(e - k) ?? { at: [], cursor: 0 };
+    entry.at.push(k);
+    runs.set(e - k, entry);
+    k = e;
+  }
+  return (length, from) => {
+    const entry = runs.get(length);
+    if (!entry) return -1;
+    while (entry.cursor < entry.at.length && entry.at[entry.cursor]! < from) entry.cursor++;
+    return entry.at[entry.cursor] ?? -1;
+  };
+}
+
 /** Parses inline Markdown. Unclosed markers stay as text; markers nested deeper than MAX_NESTING stay text too. */
 export function parseInline(text: string, depth = 0): Inline[] {
   if (depth >= MAX_NESTING) return text ? [{ t: 'text', text }] : [];
   const out: Inline[] = [];
   const find = forwardSearch(text);
+  let nextRun: ReturnType<typeof backtickRuns> | undefined;
   const inner = (from: number, to: number) => parseInline(text.slice(from, to), depth + 1);
   let buf = '';
   const flush = () => {
@@ -221,7 +253,7 @@ export function parseInline(text: string, depth = 0): Inline[] {
       let n = i;
       while (text[n] === '`') n++;
       const ticks = text.slice(i, n);
-      const end = find(ticks, n, (k) => text.startsWith(ticks, k));
+      const end = (nextRun ??= backtickRuns(text))(ticks.length, n);
       // An unclosed run of backticks is text as a whole (as in CommonMark), not tried again from each of its backticks.
       if (end < 0) {
         buf += ticks;
