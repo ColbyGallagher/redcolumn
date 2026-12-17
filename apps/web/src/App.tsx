@@ -1,4 +1,4 @@
-  import { msg, msgParts } from '@nb/i18n';
+import { msg, msgParts } from '@nb/i18n';
 import { keyed } from './i18n/keyed';
 import { lazy } from './i18n/lazy';
 import { ConnectView } from './connect/ConnectView';
@@ -3784,7 +3784,8 @@ export function App() {
         // Inside a bulk job it runs at once, on the document it is given; on its own it waits its turn.
         return await runJob(`${title} · ${cur.file.name}`, (ctx) => processDocument(ctx, nested ? cur : latestOpen(cur), spec, revisionNote), { ...PAGES_JOB, cancellable: spec.kind === 'reduce' || spec.kind === 'colour', ...(nested ? {} : { lane: HEAVY }), ...(outer ? { signal: outer } : {}) });
       } catch (err) {
-        if (!isAbort(err)) throw err;
+        // A cancel of the bulk job around this step must reach the bulk job, not end here.
+        if (!isAbort(err) || outer?.aborted) throw err;
         return msg('{title} cancelled; the document was not changed.', { title });
       }
     },
