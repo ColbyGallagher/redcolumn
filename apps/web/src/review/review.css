@@ -413,8 +413,28 @@
 
 .server-sessions li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+
+/* A session's newer revisions, on their own lines under its name. */
+.scope-revisions {
+  flex-basis: 100%;
+}
+
+.server-sessions .scope-revision-notice {
+  justify-content: space-between;
+  margin-block-start: 4px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.scope-revision-notice > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .review-revisions {
@@ -823,4 +843,871 @@
 
 .review-import-summary p {
   margin: 0;
+}
+
+/* Review process settings (Project > Process) */
+.process-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.process-fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.process-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.process-section h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.process-section h4 {
+  margin: 8px 0 0;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.process-section p {
+  margin: 0;
+}
+
+.process-presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 8px;
+}
+
+.process-preset {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  cursor: pointer;
+}
+
+.process-preset.is-active {
+  border-color: var(--accent);
+}
+
+.process-preset input {
+  align-self: flex-start;
+}
+
+.process-preset-title {
+  font-weight: 600;
+}
+
+.process-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.process-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.process-person {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.process-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.process-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.process-new-route {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.process-advanced > summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.process-advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-block-start: 8px;
+}
+
+.process-status {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  position: sticky;
+  inset-block-end: 0;
+  padding-block: 8px;
+  background: var(--panel);
+}
+
+.process-banner {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-inline-start-width: 4px;
+  border-radius: 6px;
+}
+
+.process-banner ul {
+  margin: 4px 0 0;
+  padding-inline-start: 20px;
+}
+
+.process-banner.is-error {
+  border-color: var(--danger-text);
+}
+
+.process-banner.is-warning {
+  border-color: var(--warn-text);
+}
+
+.process-ok {
+  margin: 0;
+  color: var(--muted);
+}
+
+.process-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.process-viewas ul {
+  margin: 4px 0;
+  padding-inline-start: 20px;
+}
+
+.process-sample {
+  color: var(--muted);
+}
+
+.process-sample.is-seen {
+  color: var(--text);
+}
+
+/* Checking and release workflow controls in the project register and preview dialog. */
+.release-workflow-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+.release-workflow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.release-offline-notice,
+.release-workflow-notice {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.release-return-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+.release-select-col {
+  inline-size: 28px;
+  text-align: center;
+}
+
+.release-checking-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+}
+
+.release-return-note {
+  max-inline-size: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--warn-text, var(--muted));
+}
+
+.release-row-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.release-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.release-dialog-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.release-dialog-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.release-dialog-targets {
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.release-dialog-targets legend {
+  font-size: 12px;
+  padding-inline: 4px;
+}
+
+.release-dialog-target-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.release-dialog-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block-end: 8px;
+}
+
+.release-dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--border);
+}
+
+.release-pill-ready,
+.release-state-approved,
+.release-state-released {
+  border-color: var(--accent);
+}
+
+.release-pill-blocked,
+.release-state-returned {
+  border-color: var(--warn-text, var(--border));
+}
+
+/* Access change confirmation dialog */
+.access-confirm-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-block-start: 8px;
+}
+
+.access-confirm-body p {
+  margin: 0;
+}
+
+.access-confirm-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.access-confirm-section h4 {
+  margin: 0;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.access-confirm-list {
+  margin: 0;
+  padding-inline-start: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.access-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-block-start: 4px;
+}
+
+/* Lane-scoped join notices ("X joined your side") */
+.lane-notices {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lane-notice-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 6px;
+  padding-inline: 10px;
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid var(--accent);
+  border-radius: 6px;
+  background: var(--panel);
+  font-size: 12px;
+}
+
+/* A checker's edit or delete before release, and what the author is told about it. */
+.checker-dialog-body {
+  max-inline-size: 640px;
+}
+
+.checker-delete-quote {
+  margin: 0;
+  padding: 8px 12px;
+  border-inline-start: 3px solid var(--warn-text, var(--border));
+  background: var(--bg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.checker-row-actions {
+  margin-block-start: 2px;
+}
+
+.checker-change-note {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.checker-badge {
+  border-color: var(--warn-text, var(--border));
+}
+
+.checker-removed {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+.checker-removed h4 {
+  margin: 0;
+  font-size: 12px;
+}
+
+.checker-removed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.checker-removed-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.checker-removed-title {
+  max-inline-size: 360px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-decoration: line-through;
+}
+
+.checker-removed-note {
+  max-inline-size: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.checker-history-section h4 {
+  margin: 0 0 6px;
+  font-size: 12px;
+}
+
+.checker-history {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.checker-history-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.checker-history-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.checker-history-label {
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+.checker-history-text,
+.checker-history-note {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+.checker-history-original {
+  padding-inline-start: 8px;
+  border-inline-start: 3px solid var(--border);
+  color: var(--muted);
+}
+
+.checker-history-changed {
+  padding-inline-start: 8px;
+  border-inline-start: 3px solid var(--accent);
+}
+
+/* Per-lane status and shared-state indicator in the register table */
+.lane-status-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.lane-status-shared {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  font-size: 11px;
+}
+
+.lane-status-share-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.lane-status-share-btn:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.lane-status-share-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* In-app notifications popover */
+.notifications-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.notifications-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.notifications-badge {
+  min-inline-size: 20px;
+  text-align: center;
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.notifications-panel {
+  position: absolute;
+  inset-block-start: calc(100% + 6px);
+  inset-inline-end: 0;
+  z-index: 40;
+  inline-size: min(360px, 90vw);
+  max-block-size: 420px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-block: 10px;
+  padding-inline: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+}
+
+.notifications-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.notifications-panel-head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.notifications-error,
+.notifications-empty {
+  margin: 0;
+  font-size: 12px;
+}
+
+.notifications-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.notifications-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-block: 8px;
+  padding-inline: 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  font-size: 12px;
+}
+
+.notifications-item.is-unread {
+  border-inline-start: 3px solid var(--accent);
+}
+
+.notifications-item-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.notifications-item-time {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.notifications-item-title {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.notifications-item-body {
+  margin: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.notifications-item-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* Audience-limited export preview dialog */
+.audience-export-format {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.audience-export-hint {
+  margin: 0;
+  font-size: 12px;
+}
+
+.audience-export-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.audience-export-counts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.audience-export-count-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.audience-export-count-label {
+  min-inline-size: 72px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.audience-export-pill-withheld {
+  border-color: #d97706;
+  color: #b45309;
+  background: color-mix(in srgb, #d97706 12%, transparent);
+}
+
+.audience-export-samples h4 {
+  margin: 0 0 6px;
+  font-size: 12px;
+}
+
+/* Adding a revision to a document, and matching its pages to the document's sheets. */
+.review-add-revision {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-inline-start: 19px;
+}
+
+.review-add-revision label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+}
+
+.review-sheet-match-item {
+  padding-inline-start: 19px;
+}
+
+.review-sheet-match {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.review-sheet-match-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.review-sheet-match-table th,
+.review-sheet-match-table td {
+  padding-block: 4px;
+  padding-inline: 4px;
+  text-align: start;
+  vertical-align: top;
+  border-block-end: 1px solid var(--border);
+}
+
+.review-sheet-match-table tr.has-problem td {
+  background: var(--surface-active);
+}
+
+.review-sheet-match-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.review-sheet-match-missing ul {
+  margin: 4px 0 0;
+  padding-inline-start: 18px;
+}
+
+/* Open comments carried to a new revision */
+.review-carry {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.review-carry-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.review-carry h4,
+.review-carry h5 {
+  margin: 0;
+  font-size: 12px;
+}
+
+.review-carry-head h4 {
+  flex: 1;
+}
+
+.review-carry ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.review-carry-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-block: 4px;
+  padding-inline-start: 8px;
+  border-inline-start: 3px solid var(--border);
+}
+
+.review-carry-item.is-suggested {
+  border-inline-start: 3px dashed #d97706;
+}
+
+.review-carry-name {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.review-carry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+/* The strip that says a document is an unissued draft of a server revision. */
+.derived-draft-bar {
+  position: absolute;
+  top: 12px;
+  inset-inline-start: 12px;
+  z-index: 5;
+  max-width: min(420px, calc(100% - 24px));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid #d99a00;
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.18);
+}
+
+.derived-draft-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.derived-draft-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.review-revision-derived {
+  display: block;
+}
+
+.review-revision-summary {
+  display: block;
+  overflow-wrap: anywhere;
 }

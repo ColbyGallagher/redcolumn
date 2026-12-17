@@ -1372,25 +1372,42 @@ describe('document uploads & PDF inspection (Postgres 17)', { skip: !DATABASE_UR
     ).json()) as { state: string };
     assert.equal(dupDocStatus.state, 'failed');
 
-    // Duplicate revisionLabel on an existing documentId must return 409 and mark upload failed.
-    const dupRevStart = await fetch(`${baseUrl}/api/projects/${projectId}/uploads`, {
+    const startRevision = (revisionLabel: string) =>
+      fetch(`${baseUrl}/api/projects/${projectId}/uploads`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie, origin: baseUrl },
+        body: JSON.stringify({
+          filename: 'dup-rev.pdf',
+          totalBytes: pdf.byteLength,
+          expectedSha256: sha256,
+          documentId: bodyA.documentId,
+          revisionLabel,
+        }),
+      });
+    // A revisionLabel the document already has is refused before any bytes are sent.
+    const taken = await startRevision('1');
+    assert.equal(taken.status, 409);
+    assert.deepEqual(await taken.json(), { error: 'revision_label_conflict' });
+
+    // Duplicate revisionLabel made while an upload is under way must return 409 and mark it failed.
+    const sendRevision = async () => {
+      const started = await startRevision('2');
+      assert.equal(started.status, 201);
+      const { uploadId } = (await started.json()) as { uploadId: string };
+      await fetch(`${baseUrl}/api/projects/${projectId}/uploads/${uploadId}/chunks`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/octet-stream', 'x-upload-offset': '0', cookie, origin: baseUrl },
+        body: toBody(pdf),
+      });
+      return uploadId;
+    };
+    const firstRevUploadId = await sendRevision();
+    const dupRevUploadId = await sendRevision();
+    const firstRevComplete = await fetch(`${baseUrl}/api/projects/${projectId}/uploads/${firstRevUploadId}/complete`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', cookie, origin: baseUrl },
-      body: JSON.stringify({
-        filename: 'dup-rev.pdf',
-        totalBytes: pdf.byteLength,
-        expectedSha256: sha256,
-        documentId: bodyA.documentId,
-        revisionLabel: '1',
-      }),
+      headers: { cookie, origin: baseUrl },
     });
-    assert.equal(dupRevStart.status, 201);
-    const { uploadId: dupRevUploadId } = (await dupRevStart.json()) as { uploadId: string };
-    await fetch(`${baseUrl}/api/projects/${projectId}/uploads/${dupRevUploadId}/chunks`, {
-      method: 'PUT',
-      headers: { 'content-type': 'application/octet-stream', 'x-upload-offset': '0', cookie, origin: baseUrl },
-      body: toBody(pdf),
-    });
+    assert.equal(firstRevComplete.status, 201);
     const dupRevComplete = await fetch(`${baseUrl}/api/projects/${projectId}/uploads/${dupRevUploadId}/complete`, {
       method: 'POST',
       headers: { cookie, origin: baseUrl },

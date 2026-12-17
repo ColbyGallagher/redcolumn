@@ -2982,6 +2982,7 @@ export class MarkupTools implements ViewerOverlay {
     if (popup?.pageIndex === pageIndex && popup.comment?.trim()) drawPopup(ctx, popup, zoom);
     this.drawFormWidgets(ctx, pageIndex);
     this.drawLinks(ctx, pageIndex, zoom);
+    this.drawSuggested(ctx, pageIndex, zoom);
     this.drawRegions(ctx, zoom);
     this.drawStitchGuides(ctx, pageIndex, zoom);
     this.drawPortals(ctx, pageIndex, zoom);
@@ -4912,6 +4913,24 @@ export class MarkupTools implements ViewerOverlay {
 
   private linkAt([x, y]: Point): StoredLink | undefined {
     return this.pageLinks(this.page).find((l) => x >= l.rect.x && x <= l.rect.x + l.rect.w && y >= l.rect.y && y <= l.rect.y + l.rect.h);
+  }
+
+  /** A dashed amber box round each markup whose position was carried from an earlier revision and not confirmed. */
+  private drawSuggested(ctx: CanvasRenderingContext2D, pageIndex: number, zoom: number) {
+    // Only a server document carries positions between revisions.
+    const ids = (this.store as { suggestedPlacements?: () => ReadonlySet<string> } | null)?.suggestedPlacements?.();
+    if (!ids?.size) return;
+    const px = 1 / zoom;
+    ctx.save();
+    ctx.strokeStyle = '#d97706';
+    ctx.lineWidth = 2 * px;
+    ctx.setLineDash([6 * px, 4 * px]);
+    for (const m of this.pageMarkups(pageIndex)) {
+      if (!ids.has(m.id)) continue;
+      const b = boundsOf(m.points);
+      ctx.strokeRect(b.x - 6 * px, b.y - 6 * px, b.w + 12 * px, b.h + 12 * px);
+    }
+    ctx.restore();
   }
 
   /** Link areas as light boxes (dashed when awaiting review), plus the post-navigation flash. */
