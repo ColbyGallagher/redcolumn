@@ -282,3 +282,61 @@ test('listeners hear every change, and stop when unsubscribed', async () => {
   q.start('b').end();
   assert.equal(heard, 3);
 });
+
+test('an outside signal is let go of when the job ends, however it ends', async () => {
+  const q = new JobQueue();
+  const long = new AbortController();
+  let added = 0;
+  let removed = 0;
+  const add = long.signal.addEventListener.bind(long.signal);
+  const remove = long.signal.removeEventListener.bind(long.signal);
+  long.signal.addEventListener = ((...a: Parameters<typeof add>) => (added++, add(...a))) as typeof add;
+  long.signal.removeEventListener = ((...a: Parameters<typeof remove>) => (removed++, remove(...a))) as typeof remove;
+  await q.run('a', async () => 1, { signal: long.signal });
+  await assert.rejects(q.run('b', async () => { throw new Error('x'); }, { signal: long.signal }));
+  assert.equal(added, 2);
+  assert.equal(removed, 2);
+  // Aborting later reaches no finished job.
+  long.abort();
+  assert.deepEqual(q.list(), []);
+});
+
+test('work that cannot stop part-way can be cancelled while it waits, not once it runs', async () => {
+  const q = new JobQueue();
+  const gate = deferred();
+  const first = q.run('first', () => gate.promise, { lane: 'heavy' });
+  let ran = false;
+  const waiting = q.run('Publish', async () => { ran = true; }, { lane: 'heavy', cancellable: false });
+  const second = q.run('Publish 2', async () => 'done', { lane: 'heavy', cancellable: false });
+  assert.equal(typeof q.list()[1]!.cancel, 'function');
+  q.list()[1]!.cancel!();
+  await assert.rejects(waiting, (err) => isAbort(err));
+  assert.equal(ran, false);
+  gate.resolve();
+  await first;
+  await settle();
+  assert.equal(await second, 'done');
+  // Once running it has no Cancel.
+  const hold = deferred();
+  const running = q.run('Publish 3', () => hold.promise, { lane: 'heavy', cancellable: false });
+  assert.equal(q.list()[0]!.state, 'running');
+  assert.equal(q.list()[0]!.cancel, null);
+  hold.resolve();
+  await running;
+});
+
+test('a job that waited and cannot stop part-way loses its Cancel when it starts', async () => {
+  const q = new JobQueue();
+  const gate = deferred();
+  const first = q.run('first', () => gate.promise, { lane: 'heavy' });
+  const hold = deferred();
+  const second = q.run('Publish', () => hold.promise, { lane: 'heavy', cancellable: false });
+  assert.equal(typeof q.list()[1]!.cancel, 'function');
+  gate.resolve();
+  await first;
+  await settle();
+  assert.equal(q.list()[0]!.state, 'running');
+  assert.equal(q.list()[0]!.cancel, null);
+  hold.resolve();
+  await second;
+});

@@ -1,4 +1,4 @@
-import { msg, msgParts } from '@nb/i18n';
+  import { msg, msgParts } from '@nb/i18n';
 import { keyed } from './i18n/keyed';
 import { lazy } from './i18n/lazy';
 import { ConnectView } from './connect/ConnectView';
@@ -156,7 +156,7 @@ import { fileGroups } from './storage/fileGroups';
 import { CompareResultsPanel, type CompareResults, type CompareStop } from './components/CompareResultsPanel';
 import { JobsBar } from './components/JobsBar';
 import { ToolPreviewCard } from './components/ToolPreviewCard';
-import { HEAVY, isAbort, runJob, startJob, useJobRunning, type JobContext } from './jobs/jobs';
+import { HEAVY, isAbort, runJob, startJob, useJobRunning, useJobWaiting, type JobContext } from './jobs/jobs';
 import { VisualSearchPanel, type VisualSearchAction, type VisualSearchHit } from './components/VisualSearchPanel';
 import { isToolGroupLocked, lockToolGroup } from './components/toolbarDockStore';
 import { MARKUP_GROUPS, MARKUP_TOOLS, MEASURE_GROUPS, MEASURE_TOOLS, ToolBar, toolShortcut, type ToolBarProps, type ToolEntry, type ToolGroup } from './components/ToolBar';
@@ -1458,6 +1458,7 @@ export function App() {
   const [activeLayers, setActiveLayers] = useState<Record<string, string | null>>({});
   const [publishFor, setPublishFor] = useState<'pdf' | 'images' | null>(null);
   const publishing = useJobRunning('publish');
+  const publishQueued = useJobWaiting('publish');
   const [locationTick, setLocationTick] = useState(0);
   useEffect(() => subscribeFileLocations(() => setLocationTick((n) => n + 1)), []);
   useEffect(() => {
@@ -3464,7 +3465,7 @@ export function App() {
               results.push(await compareFiles({ ...spec, oldId, newId, pairing: { kind: 'list', pairs } }, partOf(ctx, g, groups.length, name)));
             }
             return results;
-          });
+          }, { lane: HEAVY });
           const sheets = done.reduce((n, r) => n + r.pages.length, 0);
           const found = done.reduce((n, r) => n + r.pages.reduce((m, p) => m + p.differences.length, 0), 0);
           const crowded = done.reduce((n, r) => n + r.pages.filter((p) => p.found).length, 0);
@@ -3773,7 +3774,7 @@ export function App() {
 
   /** `processDocument` as a job, so the longer ones show progress and can be cancelled before the file is changed. */
   const runProcess = useCallback(
-    async (cur: OpenFile, spec: Parameters<typeof processDocument>[2], revisionNote?: string, nested = false): Promise<string | null> => {
+    async (cur: OpenFile, spec: Parameters<typeof processDocument>[2], revisionNote?: string, nested = false, outer?: AbortSignal): Promise<string | null> => {
       if (studioDocOf(cur.file.id)) throw new Error(msg('A Live Session document is shared with others, so it cannot be changed here.'));
       const rewrites: Partial<Record<typeof spec.kind, string>> = { repair: 'Repair', reduce: msg('Reduce File Size'), colour: 'Colour Processing' };
       const rewriting = rewrites[spec.kind];
@@ -3781,7 +3782,7 @@ export function App() {
       const title = { flatten: 'Flatten', unflatten: 'Unflatten', repair: 'Repair', reduce: msg('Reduce File Size'), colour: 'Colour Processing' }[spec.kind];
       try {
         // Inside a bulk job it runs at once, on the document it is given; on its own it waits its turn.
-        return await runJob(`${title} · ${cur.file.name}`, (ctx) => processDocument(ctx, nested ? cur : latestOpen(cur), spec, revisionNote), { ...PAGES_JOB, cancellable: spec.kind === 'reduce' || spec.kind === 'colour', ...(nested ? {} : { lane: HEAVY }) });
+        return await runJob(`${title} · ${cur.file.name}`, (ctx) => processDocument(ctx, nested ? cur : latestOpen(cur), spec, revisionNote), { ...PAGES_JOB, cancellable: spec.kind === 'reduce' || spec.kind === 'colour', ...(nested ? {} : { lane: HEAVY }), ...(outer ? { signal: outer } : {}) });
       } catch (err) {
         if (!isAbort(err)) throw err;
         return msg('{title} cancelled; the document was not changed.', { title });
@@ -4530,17 +4531,17 @@ export function App() {
                   break;
                 }
                 case 'colour':
-                  message = (await runProcess(cur, { kind: 'colour', mode: command.mode, pages: cur.doc.pages.map((_, i) => i) }, note, true)) ?? 'Done';
+                  message = (await runProcess(cur, { kind: 'colour', mode: command.mode, pages: cur.doc.pages.map((_, i) => i) }, note, true, signal)) ?? 'Done';
                   break;
                 case 'flatten':
                   if (!cur.store.all().some((m) => m.type !== 'hyperlink')) {
                     message = msg('No markups to flatten');
                     break;
                   }
-                  message = (await runProcess(cur, command, note, true)) ?? 'Done';
+                  message = (await runProcess(cur, command, note, true, signal)) ?? 'Done';
                   break;
                 default:
-                  message = (await runProcess(cur, command, note, true)) ?? 'Done';
+                  message = (await runProcess(cur, command, note, true, signal)) ?? 'Done';
               }
               onResult({ fileId: id, name: cur.file.name, ok: true, message });
             } catch (err) {
@@ -10549,9 +10550,11 @@ export function App() {
     // Page images can be many large renders: they wait their turn, show each page, and can be cancelled.
     try {
       await runJob(`${req.kind === 'pdf' ? 'Publish' : 'Page images'} · ${cur.file.name}`, async ({ signal, progress }) => {
+        // The document may have been swapped or closed while this waited its turn (this throws if it was closed).
+        const open = latestOpen(cur);
         if (req.kind === 'pdf') {
           const p = await import('./documents/process');
-          let bytes: Uint8Array = await annotatedBytes(cur);
+          let bytes: Uint8Array = await annotatedBytes(open);
           if (req.flatten) bytes = (await p.flattenAnnotations(bytes, null)).bytes;
           if (req.reduce) bytes = (await p.reduceFileSize(bytes, (jpeg) => recompressJpeg(jpeg, req.quality))).bytes;
           else if (req.clean) {
@@ -10561,16 +10564,16 @@ export function App() {
           download(`${base} (published).pdf`, new Blob([bytes as BlobPart], { type: 'application/pdf' }));
         } else {
           const { renderPageImages, pageNumberLabel } = await import('./documents/pageImages');
-          const store = cur.store;
+          const store = open.store;
           const legends = { all: () => exportableMarkups(store, store.all()), scaleFor: (p: number) => store.scaleFor(p), scaleOf: (m: Markup) => store.scaleOf(m) };
           const { tiffCompression, multiPageTiff, imagePageNumber } = settings.get();
-          const images = await renderPageImages(cur.doc, req.pages, {
+          const images = await renderPageImages(open.doc, req.pages, {
             dpi: req.dpi,
             format: req.format,
             colour: req.colour,
             tiff: { compression: tiffCompression, multiPage: multiPageTiff },
-          signal,
-          onPage: (done, total) => progress(done, total, msg('Page {number} of {count}', { number: done, count: total })),
+            signal,
+            onPage: (done, total) => progress(done, total, msg('Page {number} of {count}', { number: done, count: total })),
             ...(req.markups
               ? {
                   drawMarkups: (ctx: OffscreenCanvasRenderingContext2D, pageIndex: number, zoom: number) => {
@@ -10583,7 +10586,7 @@ export function App() {
           // Preferences › Images › Page Number: e.g. "Page 001", its digits replaced by the page number.
           const label = (i: number) => {
             const p = req.pages[i]!;
-            return (cur.store.allSheets()[p]?.number || pageNumberLabel(imagePageNumber, p + 1)).replace(/[\\/:*?"<>|]+/g, '_');
+            return (open.store.allSheets()[p]?.number || pageNumberLabel(imagePageNumber, p + 1)).replace(/[\\/:*?"<>|]+/g, '_');
           };
           if (req.format === 'tiff' && multiPageTiff && req.pages.length > 1) download(`${base}.tif`, new Blob([images[0] as BlobPart], { type: 'image/tiff' }));
           else if (images.length === 1) download(`${base} ${label(0)}.${ext}`, new Blob([images[0] as BlobPart], { type: `image/${req.format}` }));
@@ -12266,7 +12269,7 @@ export function App() {
         />
       )}
       {publishFor && activeOpen && (
-        <PublishDialog mode={publishFor} pageCount={activeOpen.doc.pages.length} currentPage={pageIndex} busy={publishing} onRun={(req) => void runPublish(req)} onClose={() => setPublishFor(null)} />
+        <PublishDialog mode={publishFor} pageCount={activeOpen.doc.pages.length} currentPage={pageIndex} busy={publishing || publishQueued} onRun={(req) => void runPublish(req)} onClose={() => setPublishFor(null)} />
       )}
       {whatsNewOpen && <WhatsNewDialog onClose={() => setWhatsNewOpen(false)} />}
       <LinkPreviews
@@ -12957,48 +12960,48 @@ export function App() {
                 runJob(
                   `Symbol Search · ${o.file.name}`,
                   async ({ signal, progress }) => {
-                        const { templateSegments, visualSearch, rasterSearch, toGray, crop } = await import('@nb/measure');
-                        const source = (await o.doc.geometry(box.pageIndex)).segments;
-                        const template = templateSegments(source, box.rect);
-                        const pages = allPages ? o.doc.pages.map((_, i) => i) : [box.pageIndex];
-                        const hits: VisualSearchHit[] = [];
-                        if (!image && template.length >= 2) {
-                          for (const [k, p] of pages.entries()) {
-                            if (signal.aborted) break;
-                            progress(k, pages.length, msg('Page {number} of {count}', { number: k + 1, count: pages.length }));
-                            const segs = p === box.pageIndex ? source : (await o.doc.geometry(p)).segments;
-                            for (const match of visualSearch(segs, template, { rotations, scales })) hits.push({ pageIndex: p, match });
-                          }
-                        } else {
-                          // A scanned sheet (or asked for): match the pixels, at 100 dpi.
-                          const k = 100 / 72;
-                          const gray = async (p: number) => {
-                            const size = o.doc.pages[p]!;
-                            const w = Math.ceil(size.width * k);
-                            const h = Math.ceil(size.height * k);
-                            const { bitmap } = await o.doc.renderTile(p, k, 0, 0, w, h);
-                            const canvas = new OffscreenCanvas(w, h);
-                            const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
-                            ctx.fillStyle = '#fff';
-                            ctx.fillRect(0, 0, w, h);
-                            ctx.drawImage(bitmap, 0, 0);
-                            bitmap.close();
-                            return toGray(ctx.getImageData(0, 0, w, h).data, w, h);
-                          };
-                          const first = await gray(box.pageIndex);
-                          const r = box.rect;
-                          const tpl = crop(first, Math.max(0, Math.round(r.x * k)), Math.max(0, Math.round(r.y * k)), Math.max(4, Math.round(r.w * k)), Math.max(4, Math.round(r.h * k)));
-                          for (const [n, p] of pages.entries()) {
-                            if (signal.aborted) break;
-                            progress(n, pages.length, msg('Page {number} of {count}', { number: n + 1, count: pages.length }));
-                            for (const m of rasterSearch(p === box.pageIndex ? first : await gray(p), tpl, { rotations })) {
-                              const rect = { x: m.x / k, y: m.y / k, w: m.w / k, h: m.h / k };
-                              hits.push({ pageIndex: p, image: true, match: { center: [rect.x + rect.w / 2, rect.y + rect.h / 2], rect, angle: m.turns * 90, score: m.score, scale: 1 } });
-                            }
-                          }
+                    const { templateSegments, visualSearch, rasterSearch, toGray, crop } = await import('@nb/measure');
+                    const source = (await o.doc.geometry(box.pageIndex)).segments;
+                    const template = templateSegments(source, box.rect);
+                    const pages = allPages ? o.doc.pages.map((_, i) => i) : [box.pageIndex];
+                    const hits: VisualSearchHit[] = [];
+                    if (!image && template.length >= 2) {
+                      for (const [k, p] of pages.entries()) {
+                        if (signal.aborted) break;
+                        progress(k, pages.length, msg('Page {number} of {count}', { number: k + 1, count: pages.length }));
+                        const segs = p === box.pageIndex ? source : (await o.doc.geometry(p)).segments;
+                        for (const match of visualSearch(segs, template, { rotations, scales })) hits.push({ pageIndex: p, match });
+                      }
+                    } else {
+                      // A scanned sheet (or asked for): match the pixels, at 100 dpi.
+                      const k = 100 / 72;
+                      const gray = async (p: number) => {
+                        const size = o.doc.pages[p]!;
+                        const w = Math.ceil(size.width * k);
+                        const h = Math.ceil(size.height * k);
+                        const { bitmap } = await o.doc.renderTile(p, k, 0, 0, w, h);
+                        const canvas = new OffscreenCanvas(w, h);
+                        const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+                        ctx.fillStyle = '#fff';
+                        ctx.fillRect(0, 0, w, h);
+                        ctx.drawImage(bitmap, 0, 0);
+                        bitmap.close();
+                        return toGray(ctx.getImageData(0, 0, w, h).data, w, h);
+                      };
+                      const first = await gray(box.pageIndex);
+                      const r = box.rect;
+                      const tpl = crop(first, Math.max(0, Math.round(r.x * k)), Math.max(0, Math.round(r.y * k)), Math.max(4, Math.round(r.w * k)), Math.max(4, Math.round(r.h * k)));
+                      for (const [n, p] of pages.entries()) {
+                        if (signal.aborted) break;
+                        progress(n, pages.length, msg('Page {number} of {count}', { number: n + 1, count: pages.length }));
+                        for (const m of rasterSearch(p === box.pageIndex ? first : await gray(p), tpl, { rotations })) {
+                          const rect = { x: m.x / k, y: m.y / k, w: m.w / k, h: m.h / k };
+                          hits.push({ pageIndex: p, image: true, match: { center: [rect.x + rect.w / 2, rect.y + rect.h / 2], rect, angle: m.turns * 90, score: m.score, scale: 1 } });
                         }
-                        highlight(hits);
-                        return hits;
+                      }
+                    }
+                    highlight(hits);
+                    return hits;
                   },
                   { kind: 'symbolSearch', shown: allPages && o.doc.pages.length > 1 },
                 )

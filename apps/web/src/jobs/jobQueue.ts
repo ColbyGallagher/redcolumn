@@ -100,7 +100,12 @@ export class JobQueue {
     this.emit();
   }
 
+  /** Removes the listener on a job's outside signal once the job is over. */
+  private unlisten = new Map<number, () => void>();
+
   private remove(id: number) {
+    this.unlisten.get(id)?.();
+    this.unlisten.delete(id);
     if (!this.jobs.some((j) => j.id === id)) return;
     this.jobs = this.jobs.filter((j) => j.id !== id);
     this.emit();
@@ -119,10 +124,12 @@ export class JobQueue {
       status: queued ? msg('Waiting…') : msg('Starting…'),
       startedAt: queued ? null : this.now(),
       eta: null,
-      cancel: cancellable
+      // Work that cannot stop part-way can still be cancelled while it waits: its work has not begun.
+      cancel: cancellable || queued
         ? () => {
             const cur = this.jobs.find((j) => j.id === id);
             if (!cur || abort.signal.aborted) return;
+            if (!cancellable && cur.state !== 'queued') return;
             abort.abort();
             if (cur.state === 'queued') this.remove(id);
             else this.update(id, { state: 'cancelling', status: msg('Cancelling…'), eta: null });
@@ -133,7 +140,11 @@ export class JobQueue {
     this.jobs.push(job);
     this.emit();
     if (signal?.aborted) job.cancel?.();
-    else signal?.addEventListener('abort', () => job.cancel?.(), { once: true });
+    else if (signal) {
+      const onAbort = () => job.cancel?.();
+      signal.addEventListener('abort', onAbort, { once: true });
+      this.unlisten.set(id, () => signal.removeEventListener('abort', onAbort));
+    }
     return job;
   }
 
@@ -173,7 +184,7 @@ export class JobQueue {
             void before.then(go, go);
           });
           if (abort.signal.aborted) throw abortError();
-          this.update(job.id, { state: 'running', status: msg('Starting…'), startedAt: this.now() });
+          this.update(job.id, { state: 'running', status: msg('Starting…'), startedAt: this.now(), ...(options.cancellable === false ? { cancel: null } : {}) });
         }
         return await work(this.context(job.id, abort.signal));
       } finally {

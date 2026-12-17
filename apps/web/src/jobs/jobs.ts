@@ -29,6 +29,11 @@ export function useJobs(): readonly Job[] {
   return useSyncExternalStore(queue.subscribe, queue.list);
 }
 
+/** Whether a job of this kind is waiting its turn (not yet running). */
+export function useJobWaiting(kind: string): boolean {
+  return useSyncExternalStore(queue.subscribe, () => queue.list().some((j) => j.kind === kind && j.state === 'queued'));
+}
+
 /** Whether a job of this kind is running (not just waiting its turn). */
 export function useJobRunning(kind: string): boolean {
   return useSyncExternalStore(queue.subscribe, () => queue.list().some((j) => j.kind === kind && j.state !== 'queued'));
