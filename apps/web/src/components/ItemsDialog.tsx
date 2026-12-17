@@ -1,8 +1,12 @@
 import { msg } from '@nb/i18n';
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ITEM_CATEGORIES, listCost, recordLabel, type Item, type ItemCategory, type ProductList } from '@nb/markup';
 import { formatNumber } from '../columns/listColumns';
 import { addToLibrary, loadEstimatingLibrary } from '../assemblies/estimatingLibrary';
+import { DEFAULT_COLUMN_WIDTHS, ITEM_COLUMNS, resizeColumn, type ItemColumnKey, type ItemColumnWidths } from '../assemblies/itemColumns';
+import { activeFilterCount, matchesFilter, NO_FILTER, unitsInUse, type ItemFilter } from '../assemblies/itemFilter';
+import { editedLists, linkProductList } from '../assemblies/itemLists';
+import { DEFAULT_UNITS } from '../assemblies/itemUnits';
 import { itemsCsv } from '../assemblies/itemsExport';
 import { nextItemNoDirection, reorderById, sortAlphabetically, sortByItemNo } from '../assemblies/ordering';
 import { DragHandle, SortButton, useDragReorder } from './ReorderControls';
@@ -13,7 +17,7 @@ interface Props {
   readOnly: boolean;
   /** Assembly items linked to each catalog item, so deleting one in use says so. */
   usage: Readonly<Record<string, number>>;
-  /** Saves the items; `lists` are product lists brought in from the library with them. */
+  /** Saves the items; `lists` are the product lists added or changed with them (from the library, or given a record to link to). */
   onSave: (items: Item[], lists: ProductList[]) => void;
   onManageLists: () => void;
   /** Saves the items as a CSV file; the text has no byte order mark yet. */
@@ -35,7 +39,7 @@ function num(text: string): number | undefined | null {
   return Number.isFinite(n) ? n : null;
 }
 
-function NumberCell({ value, label, onChange, width = 70, placeholder }: { value: number | undefined; label: string; onChange: (n: number | undefined) => void; width?: number; placeholder?: string }) {
+function NumberCell({ value, label, onChange, width = '100%', placeholder }: { value: number | undefined; label: string; onChange: (n: number | undefined) => void; width?: number | string; placeholder?: string }) {
   const [text, setText] = useState(value === undefined ? '' : String(value));
   const [bad, setBad] = useState(false);
   return (
@@ -43,13 +47,62 @@ function NumberCell({ value, label, onChange, width = 70, placeholder }: { value
       aria-label={label}
       value={text}
       placeholder={placeholder}
-      style={{ width }}
+      style={{ width, boxSizing: 'border-box' }}
       aria-invalid={bad}
       onChange={(e) => {
         setText(e.target.value);
         const n = num(e.target.value);
         setBad(n === null);
         if (n !== null) onChange(n);
+      }}
+    />
+  );
+}
+
+/** A description box that wraps its text and grows with it, so a long description shows in full. */
+function GrowTextarea({ value, label, disabled, width, onChange }: { value: string; label: string; disabled: boolean; width: number; onChange: (v: string) => void }) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [value, width]);
+  return <textarea ref={ref} className="est-desc" rows={1} aria-label={label} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} />;
+}
+
+/** The drag handle on a column heading's edge; the arrow keys resize it too. */
+function ResizeHandle({ label, onResize }: { label: string; onResize: (delta: number) => void }) {
+  return (
+    <span
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={label}
+      tabIndex={0}
+      className="est-resize"
+      onPointerDown={(e) => {
+        e.preventDefault();
+        const el = e.currentTarget;
+        el.setPointerCapture(e.pointerId);
+        let last = e.clientX;
+        const move = (m: PointerEvent) => {
+          onResize(m.clientX - last);
+          last = m.clientX;
+        };
+        const up = () => {
+          el.removeEventListener('pointermove', move);
+          el.removeEventListener('pointerup', up);
+          el.removeEventListener('pointercancel', up);
+        };
+        el.addEventListener('pointermove', move);
+        el.addEventListener('pointerup', up);
+        el.addEventListener('pointercancel', up);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          e.preventDefault();
+          onResize(e.key === 'ArrowRight' ? 10 : -10);
+        }
       }}
     />
   );
@@ -63,10 +116,21 @@ function NumberCell({ value, label, onChange, width = 70, placeholder }: { value
 export function ItemsDialog({ initial, productLists, readOnly, usage, onSave, onManageLists, onExportCsv, onClose }: Props) {
   const [items, setItems] = useState<Item[]>(() => structuredClone([...initial]));
   const [lists, setLists] = useState<ProductList[]>(() => [...productLists]);
-  const [filter, setFilter] = useState<ItemCategory | ''>('');
+  const [filter, setFilter] = useState<ItemFilter>(NO_FILTER);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [widths, setWidths] = useState<ItemColumnWidths>(DEFAULT_COLUMN_WIDTHS);
   const [message, setMessage] = useState('');
   const [library, setLibrary] = useState(loadEstimatingLibrary);
-  const shown = items.filter((i) => !filter || i.category === filter);
+  const shown = items.filter((i) => matchesFilter(i, filter));
+  const filters = activeFilterCount(filter);
+  const unitOptions = useMemo(() => unitsInUse(items), [items]);
+  const sized = (key: ItemColumnKey) => (delta: number) => setWidths((w) => resizeColumn(w, key, delta));
+  const heading = (key: ItemColumnKey, label: string, title?: string) => (
+    <th title={title}>
+      {label}
+      {key !== 'drag' && key !== 'remove' && <ResizeHandle label={msg('Resize the {column} column', { column: label })} onResize={sized(key)} />}
+    </th>
+  );
   const itemDrag = useDragReorder(
     shown.map((i) => i.id),
     readOnly,
@@ -99,17 +163,14 @@ export function ItemsDialog({ initial, productLists, readOnly, usage, onSave, on
         </p>
         {readOnly && <p className="columns-readonly">{msg('This document is read-only; items can be viewed but not changed.')}</p>}
         <div className="row est-toolbar">
-          <label>
-            {msg('Category')}{' '}
-            <select aria-label={msg('Category filter')} value={filter} onChange={(e) => setFilter(e.target.value as ItemCategory | '')}>
-              <option value="">{msg('All')}</option>
-              {ITEM_CATEGORIES.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <button type="button" className={filters ? 'btn small active' : 'btn small'} aria-expanded={filterOpen} aria-controls="items-filter" title={msg('Choose which items are listed')} onClick={() => setFilterOpen((o) => !o)}>
+            {filters ? msg('Filter ({count})', { count: filters }) : msg('Filter')}
+          </button>
+          {filters > 0 && (
+            <button type="button" className="btn small" onClick={() => setFilter(NO_FILTER)}>
+              {msg('Clear filters')}
+            </button>
+          )}
           <span className="grow" />
           <SortButton items={items} getName={(i) => i.name} disabled={readOnly} noun={msg('items')} onSort={(dir) => setItems((l) => sortAlphabetically(l, (i) => i.name, dir))} />
           <button
@@ -144,7 +205,7 @@ export function ItemsDialog({ initial, productLists, readOnly, usage, onSave, on
           >
             {msg('Export CSV…')}
           </button>
-          <button type="button" className="btn small" disabled={readOnly} onClick={() => setItems((l) => [...l, newItem(filter || 'material', l)])}>
+          <button type="button" className="btn small" disabled={readOnly} onClick={() => setItems((l) => [...l, newItem(filter.category || 'material', l)])}>
             {msg('+ Item')}
           </button>
           {fromLibrary.length > 0 && (
@@ -174,22 +235,69 @@ export function ItemsDialog({ initial, productLists, readOnly, usage, onSave, on
             {msg('Product Lists…')}
           </button>
         </div>
+        {filterOpen && (
+          <div className="row est-toolbar est-filter" id="items-filter" role="group" aria-label={msg('Item filters')}>
+            <label>
+              {msg('Category')}{' '}
+              <select aria-label={msg('Category filter')} value={filter.category} onChange={(e) => setFilter((f) => ({ ...f, category: e.target.value as ItemCategory | '' }))}>
+                <option value="">{msg('All')}</option>
+                {ITEM_CATEGORIES.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {msg('Unit')}{' '}
+              <select aria-label={msg('Unit filter')} value={filter.unit} onChange={(e) => setFilter((f) => ({ ...f, unit: e.target.value }))}>
+                <option value="">{msg('All')}</option>
+                {unitOptions.map((u) => (
+                  <option key={u} value={u}>
+                    {u}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {msg('Item no.')}{' '}
+              <select aria-label={msg('Item number filter')} value={filter.itemNo} onChange={(e) => setFilter((f) => ({ ...f, itemNo: e.target.value as ItemFilter['itemNo'] }))}>
+                <option value="any">{msg('Any')}</option>
+                <option value="has">{msg('Has a number')}</option>
+                <option value="missing">{msg('Missing a number')}</option>
+              </select>
+            </label>
+            <button type="button" className="btn small" disabled={!filters} onClick={() => setFilter(NO_FILTER)}>
+              {msg('Clear filters')}
+            </button>
+          </div>
+        )}
+        <datalist id="items-units">
+          {DEFAULT_UNITS.map((u) => (
+            <option key={u} value={u} />
+          ))}
+        </datalist>
         <div className="est-grid">
-          <table className="asm-table est-table">
+          <table className="asm-table est-table est-resizable" style={{ width: ITEM_COLUMNS.reduce((n, c) => n + widths[c.key], 0) }}>
+            <colgroup>
+              {ITEM_COLUMNS.map((c) => (
+                <col key={c.key} style={{ width: widths[c.key] }} />
+              ))}
+            </colgroup>
             <thead>
               <tr>
                 <th className="drag-col" />
-                <th>{msg('Item no.')}</th>
-                <th>{msg('Name')}</th>
-                <th>{msg('Category')}</th>
-                <th>{msg('Unit')}</th>
-                <th>{msg('Unit cost')}</th>
-                <th>{msg('Unit price')}</th>
-                <th>{msg('Waste %')}</th>
-                <th title={msg('Round quantities up, to a whole number or a multiple you set')}>{msg('Round up')}</th>
-                <th>{msg('SKU')}</th>
-                <th>{msg('Description')}</th>
-                <th>{msg('Product list')}</th>
+                {heading('itemNo', msg('Item no.'))}
+                {heading('name', msg('Name'))}
+                {heading('category', msg('Category'))}
+                {heading('unit', msg('Unit'))}
+                {heading('unitCost', msg('Unit cost'))}
+                {heading('unitPrice', msg('Unit price'))}
+                {heading('waste', msg('Waste %'))}
+                {heading('roundUp', msg('Round up'), msg('Round quantities up, to a whole number or a multiple you set'))}
+                {heading('sku', msg('SKU'))}
+                {heading('description', msg('Description'))}
+                {heading('productList', msg('Product list'))}
                 <th />
               </tr>
             </thead>
@@ -204,13 +312,13 @@ export function ItemsDialog({ initial, productLists, readOnly, usage, onSave, on
                       <DragHandle disabled={readOnly} label={msg('Drag to reorder {name}', { name: i.name || msg('item') })} onDragStart={(e) => itemDrag.start(i.id, e)} onDragEnd={itemDrag.end} />
                     </td>
                     <td>
-                      <input aria-label={msg('Item number')} value={i.itemNo ?? ''} disabled={readOnly} style={{ width: 70 }} onChange={(e) => patch(i.id, { itemNo: e.target.value || undefined })} />
+                      <input aria-label={msg('Item number')} value={i.itemNo ?? ''} disabled={readOnly} style={{ width: '100%', boxSizing: 'border-box' }} onChange={(e) => patch(i.id, { itemNo: e.target.value || undefined })} />
                     </td>
                     <td>
-                      <input aria-label={msg('Item name')} value={i.name} disabled={readOnly} aria-invalid={!!err} title={err} style={{ width: 150 }} onChange={(e) => patch(i.id, { name: e.target.value })} />
+                      <input aria-label={msg('Item name')} value={i.name} disabled={readOnly} aria-invalid={!!err} title={err} style={{ width: '100%', boxSizing: 'border-box' }} onChange={(e) => patch(i.id, { name: e.target.value })} />
                     </td>
                     <td>
-                      <select aria-label={msg('Item category')} value={i.category} disabled={readOnly} onChange={(e) => patch(i.id, { category: e.target.value as ItemCategory })}>
+                      <select aria-label={msg('Item category')} value={i.category} disabled={readOnly} style={{ width: '100%' }} onChange={(e) => patch(i.id, { category: e.target.value as ItemCategory })}>
                         {ITEM_CATEGORIES.map((c) => (
                           <option key={c.value} value={c.value}>
                             {c.label}
@@ -219,7 +327,7 @@ export function ItemsDialog({ initial, productLists, readOnly, usage, onSave, on
                       </select>
                     </td>
                     <td>
-                      <input aria-label={msg('Item unit')} value={i.unit} disabled={readOnly} style={{ width: 54 }} onChange={(e) => patch(i.id, { unit: e.target.value })} />
+                      <input aria-label={msg('Item unit')} list="items-units" value={i.unit} disabled={readOnly} style={{ width: '100%', boxSizing: 'border-box' }} onChange={(e) => patch(i.id, { unit: e.target.value })} />
                     </td>
                     <td>
                       {i.listRef && priced.unitCost !== undefined && priced.unitCost !== i.unitCost ? (
@@ -240,7 +348,7 @@ export function ItemsDialog({ initial, productLists, readOnly, usage, onSave, on
                       )}
                     </td>
                     <td>
-                      <NumberCell label={msg('Item waste percent')} value={i.waste} placeholder="0" width={50} onChange={(n) => patch(i.id, { waste: n || undefined })} />
+                      <NumberCell label={msg('Item waste percent')} value={i.waste} placeholder="0" onChange={(n) => patch(i.id, { waste: n || undefined })} />
                     </td>
                     <td>
                       <div className="asm-round">
@@ -255,10 +363,10 @@ export function ItemsDialog({ initial, productLists, readOnly, usage, onSave, on
                       </div>
                     </td>
                     <td>
-                      <input aria-label={msg('Item SKU')} value={i.sku ?? ''} disabled={readOnly} style={{ width: 80 }} onChange={(e) => patch(i.id, { sku: e.target.value || undefined })} />
+                      <input aria-label={msg('Item SKU')} value={i.sku ?? ''} disabled={readOnly} style={{ width: '100%', boxSizing: 'border-box' }} onChange={(e) => patch(i.id, { sku: e.target.value || undefined })} />
                     </td>
                     <td>
-                      <input aria-label={msg('Item description')} value={i.description ?? ''} disabled={readOnly} style={{ width: 160 }} onChange={(e) => patch(i.id, { description: e.target.value || undefined })} />
+                      <GrowTextarea label={msg('Item description')} value={i.description ?? ''} disabled={readOnly} width={widths.description} onChange={(v) => patch(i.id, { description: v || undefined })} />
                     </td>
                     <td>
                       <select
@@ -266,8 +374,9 @@ export function ItemsDialog({ initial, productLists, readOnly, usage, onSave, on
                         value={i.listRef?.listId ?? ''}
                         disabled={readOnly || !lists.length}
                         onChange={(e) => {
-                          const l = lists.find((x) => x.id === e.target.value);
-                          patch(i.id, { listRef: l?.records[0] ? { listId: l.id, recordId: l.records[0].id } : undefined });
+                          const linked = linkProductList(lists, e.target.value);
+                          if (linked.lists !== lists) setLists([...linked.lists]);
+                          patch(i.id, { listRef: linked.listRef });
                         }}
                       >
                         <option value="">{lists.length ? msg('None') : msg('No lists yet')}</option>
@@ -278,7 +387,7 @@ export function ItemsDialog({ initial, productLists, readOnly, usage, onSave, on
                         ))}
                       </select>
                       {list && (
-                        <select aria-label={msg('Item product record')} value={i.listRef!.recordId} disabled={readOnly} style={{ maxWidth: 160 }} onChange={(e) => patch(i.id, { listRef: { listId: list.id, recordId: e.target.value } })}>
+                        <select aria-label={msg('Item product record')} value={i.listRef!.recordId} disabled={readOnly} style={{ maxWidth: '100%' }} onChange={(e) => patch(i.id, { listRef: { listId: list.id, recordId: e.target.value } })}>
                           {list.records.map((r) => (
                             <option key={r.id} value={r.id}>
                               {recordLabel(list, r)}
@@ -299,7 +408,7 @@ export function ItemsDialog({ initial, productLists, readOnly, usage, onSave, on
               {!shown.length && (
                 <tr>
                   <td colSpan={13} className="empty">
-                    {items.length ? msg('No items in this category.') : msg('No items yet. Add one, or bring them in with Assemblies › Import.')}
+                    {items.length ? msg('No items match the filter.') : msg('No items yet. Add one, or bring them in with Assemblies › Import.')}
                   </td>
                 </tr>
               )}
@@ -327,7 +436,7 @@ export function ItemsDialog({ initial, productLists, readOnly, usage, onSave, on
             {readOnly ? msg('Close') : msg('Cancel')}
           </button>
           {!readOnly && (
-            <button type="button" className="btn primary" disabled={!valid} title={valid ? undefined : msg('Fix the problems shown in red first')} onClick={() => onSave(items.map((i) => ({ ...i, name: i.name.trim(), unit: i.unit.trim() })), lists.filter((l) => !productLists.some((x) => x.id === l.id)))}>
+            <button type="button" className="btn primary" disabled={!valid} title={valid ? undefined : msg('Fix the problems shown in red first')} onClick={() => onSave(items.map((i) => ({ ...i, name: i.name.trim(), unit: i.unit.trim() })), editedLists(productLists, lists))}>
               {msg('Save')}
             </button>
           )}

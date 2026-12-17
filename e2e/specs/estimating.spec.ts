@@ -191,6 +191,79 @@ test.describe('estimating', () => {
     expect(templates.map((t) => t.tool)).toEqual(['length']);
   });
 
+  test('an item keeps the product list picked for it, even a new list with no records yet', async ({ app }) => {
+    const { page } = app;
+    await app.cmd('takeoff.productLists');
+    const lists = page.getByRole('dialog', { name: 'Product Lists' });
+    await lists.getByRole('button', { name: '+ New', exact: true }).click();
+    await lists.getByRole('button', { name: 'Save', exact: true }).click();
+    await app.cmd('takeoff.items');
+    const items = page.getByRole('dialog', { name: 'Items' });
+    await items.getByRole('button', { name: '+ Item' }).click();
+    const row = items.locator('tbody tr').first();
+    await row.getByLabel('Item name').fill('Bolts');
+    await row.getByLabel('Item product list').selectOption({ label: 'New list' });
+    await expect(row.getByLabel('Item product list')).not.toHaveValue('');
+    await items.getByRole('button', { name: 'Save', exact: true }).click();
+    const saved = await page.evaluate(() => (window.__nb.tools as unknown as { store: { estimating(): { items: { listRef?: { listId: string } }[]; productLists: { id: string; name: string; records: unknown[] }[] } } }).store.estimating());
+    expect(saved.items[0]!.listRef?.listId).toBe(saved.productLists[0]!.id);
+    await app.cmd('takeoff.items');
+    await expect(page.getByRole('dialog', { name: 'Items' }).locator('tbody tr').first().getByLabel('Item product list')).not.toHaveValue('');
+  });
+
+  test('the Items list filters, suggests units, resizes its columns and wraps descriptions', async ({ app }) => {
+    const { page } = app;
+    await app.cmd('takeoff.items');
+    const items = page.getByRole('dialog', { name: 'Items' });
+    await items.getByRole('button', { name: '+ Item' }).click();
+    const first = items.locator('tbody tr').first();
+    await first.getByLabel('Item name').fill('Plasterboard');
+    await first.getByLabel('Item number').fill('P-1');
+    // The unit offers common units, and takes any other text.
+    expect(await page.locator('#items-units option').count()).toBeGreaterThan(30);
+    await first.getByLabel('Item unit', { exact: true }).fill('m²');
+    await items.getByRole('button', { name: '+ Item' }).click();
+    const second = items.locator('tbody tr').nth(1);
+    await second.getByLabel('Item name').fill('Site labour');
+    await second.getByLabel('Item category').selectOption({ label: 'Labour' });
+    await second.getByLabel('Item unit', { exact: true }).fill('crew-shift');
+    await expect(second.getByLabel('Item unit', { exact: true })).toHaveValue('crew-shift');
+
+    // Filters: the button shows how many apply, and Clear brings everything back.
+    await items.getByRole('button', { name: 'Filter', exact: true }).click();
+    await items.getByLabel('Category filter').selectOption({ label: 'Labour' });
+    await expect(items.locator('tbody tr')).toHaveCount(1);
+    await expect(items.getByRole('button', { name: 'Filter (1)' })).toBeVisible();
+    await items.getByLabel('Category filter').selectOption({ label: 'All' });
+    await items.getByLabel('Unit filter').selectOption({ label: 'm²' });
+    await expect(items.locator('tbody tr')).toHaveCount(1);
+    await items.getByLabel('Unit filter').selectOption({ label: 'All' });
+    await items.getByLabel('Item number filter').selectOption({ label: 'Missing a number' });
+    await expect(items.locator('tbody tr').first().getByLabel('Item name')).toHaveValue('Site labour');
+    await items.getByRole('button', { name: 'Clear filters' }).first().click();
+    await expect(items.locator('tbody tr')).toHaveCount(2);
+    await expect(items.getByRole('button', { name: 'Filter', exact: true })).toBeVisible();
+
+    // A column resizes from its heading (arrow keys here), and never below its minimum.
+    const col = items.locator('colgroup col').nth(10);
+    const before = (await col.boundingBox())!.width;
+    await items.getByRole('separator', { name: 'Resize the Description column' }).focus();
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(async () => (await col.boundingBox())!.width).toBeGreaterThan(before + 5);
+    for (let n = 0; n < 40; n++) await page.keyboard.press('ArrowLeft');
+    await expect.poll(async () => Math.round((await col.boundingBox())!.width)).toBe(100);
+
+    // A long description wraps and the row grows to show it.
+    const box = first.getByLabel('Item description');
+    const short = (await box.boundingBox())!.height;
+    await box.fill('Fire-rated plasterboard, 13 mm, tapered edge, for walls and ceilings in corridors and stairwells\nSecond line');
+    await expect.poll(async () => (await box.boundingBox())!.height).toBeGreaterThan(short + 20);
+    await items.getByRole('button', { name: 'Save', exact: true }).click();
+    const saved = await page.evaluate(() => (window.__nb.tools as unknown as { store: { estimating(): { items: { name: string; unit: string; description?: string }[] } } }).store.estimating().items);
+    expect(saved.map((i) => i.unit)).toEqual(['m²', 'crew-shift']);
+    expect(saved[0]!.description).toContain('Second line');
+  });
+
   test('takeoff.syncItemNumbers fills a blank item number from the library, and sorting and exporting use the item number', async ({ app }) => {
     const { page } = app;
     await app.cmd('takeoff.items');

@@ -71,6 +71,7 @@ import { AssembliesDialog } from './components/AssembliesDialog';
 import { ItemsDialog } from './components/ItemsDialog';
 import { SyncItemNumbersDialog } from './components/SyncItemNumbersDialog';
 import { applyItemNumbers } from './assemblies/itemNumberSync';
+import { mergeEditedLists } from './assemblies/itemLists';
 import { ProductListsDialog } from './components/ProductListsDialog';
 import { TemplatesDialog } from './components/TemplatesDialog';
 import { addToLibrary, copyIntoDocument, documentFile, libraryFile, loadEstimatingLibrary, writeEstimatingLibrary } from './assemblies/estimatingLibrary';
@@ -13307,7 +13308,7 @@ export function App() {
           readOnly={activeReadOnly}
           usage={Object.fromEntries(Object.entries(Object.groupBy(assemblies.flatMap((a) => a.items.flatMap((i) => (i.itemId ? [i.itemId] : []))), (id) => id)).map(([id, l]) => [id, l?.length ?? 0]))}
           onSave={(items, lists) => {
-            activeOpen.store.setEstimating({ items, ...(lists.length ? { productLists: [...estimating.productLists, ...lists] } : {}) });
+            activeOpen.store.setEstimating({ items, ...(lists.length ? { productLists: mergeEditedLists(estimating.productLists, lists) } : {}) });
             setItemsOpen(false);
           }}
           onExportCsv={(csv) => download(`${activeOpen.file.name.replace(/\.pdf$/i, '')} items.csv`, new Blob(['﻿' + csv], { type: 'text/csv' }))}
