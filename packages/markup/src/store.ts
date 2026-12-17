@@ -1089,7 +1089,8 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
 
   /**
    * Forgets which of the PDF's own annotations were imported on these pages (their pages were
-   * replaced, so the old /Annots indices no longer apply), and the maps registered on them.
+   * replaced, so the old /Annots indices no longer apply), the maps registered on them, and the
+   * sheet information read from them.
    */
   forgetImported(pages: Iterable<number>) {
     if (this.locked) return;
@@ -1107,6 +1108,8 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
       if (this.meta.has('geo')) this.meta.set('geo', this.geoSnapshot.filter((g) => !replaced.has(g.pageIndex)));
       if (this.meta.has('geoEdited')) this.meta.set('geoEdited', this.geoEditedPages().filter((p) => !replaced.has(p)));
       this.meta.delete('geoChecked');
+      // Their sheet numbers were read from the old pages: read again (one a person typed stays).
+      for (const p of replaced) if (this.sheets.get(String(p)) && this.sheets.get(String(p))!.source !== 'manual') this.sheets.delete(String(p));
     }, DETECTION);
   }
 

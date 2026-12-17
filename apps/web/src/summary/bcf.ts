@@ -518,11 +518,40 @@ export function catalogColumns(custom: readonly CustomColumn[], fileName: string
   return [...BUILTIN.map(builtinInfo), ...customs, ...EXTRA.map(builtinInfo)];
 }
 
-/** Default columns: the built-ins Revu shows first, then this document's custom columns. */
-export function defaultColumns(custom: readonly CustomColumn[], fileName: string): BcfColumn[] {
+/**
+ * Default columns: the built-ins Revu shows first, then this document's custom columns. Given the
+ * Markups list's visible columns (keys, in order), those are the ticked ones, in the list's order,
+ * so a report starts out showing what the list shows (Measurement, Wall Area...); the other
+ * built-ins follow unticked.
+ */
+export function defaultColumns(custom: readonly CustomColumn[], fileName: string, visible?: readonly string[]): BcfColumn[] {
   const catalog = catalogColumns(custom, fileName);
   const keys = new Set([...BUILTIN.map((b) => b.key), ...custom.map((c) => customKey(c.id))]);
-  return catalog.filter((c) => keys.has(c.key)).map((c) => columnFromInfo(c, true));
+  const base = catalog.filter((c) => keys.has(c.key));
+  if (!visible?.length) return base.map((c) => columnFromInfo(c, true));
+  const shown = visible.map((k) => catalog.find((c) => c.key === k)).filter((c): c is SummaryColumnInfo => !!c);
+  if (!shown.length) return base.map((c) => columnFromInfo(c, true));
+  const ticked = new Set(shown.map((c) => c.key));
+  return [...shown.map((c) => columnFromInfo(c, true)), ...base.filter((c) => !ticked.has(c.key)).map((c) => columnFromInfo(c, false))];
+}
+
+/**
+ * The choices to bring back next time the dialog opens: everything but the title (named after the
+ * drawing) and the filters (they follow the Markups list's filters each time).
+ */
+export function choicesToRemember(config: BcfConfig): string {
+  return serializeBcf({ ...config, Title: '', Columns: config.Columns.map(({ Filter: _, ...c }) => c) });
+}
+
+/** A remembered config with this report's title, or null when there is none (or it is unreadable). */
+export function rememberedChoices(text: string | null | undefined, title: string): BcfConfig | null {
+  if (!text) return null;
+  try {
+    const config = parseBcf(text);
+    return config.Columns.length ? { ...config, Title: title } : null;
+  } catch {
+    return null;
+  }
 }
 
 export function columnFromInfo(info: SummaryColumnInfo, checked: boolean): BcfColumn {
