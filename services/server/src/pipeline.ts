@@ -27,6 +27,7 @@ import { sql, type Kysely, type Transaction } from 'kysely';
 import type { Broadcaster, StreamEvent } from './broadcaster.ts';
 import type { Database } from './db.ts';
 import { statusEventFromRow } from './issueRows.ts';
+import { withoutPlacementApproval } from './placementApproval.ts';
 import {
   addsSecondPlacement,
   authorizeStreamOp,
@@ -350,6 +351,49 @@ async function guardStream(
   };
 }
 
+/**
+ * The items among a write's restores that a checker deleted before release, as `<op type>:<id>`.
+ * A checker's delete carries a `checkerDeleted` marker on the stored record (see `checkerActions`);
+ * restoring such an item is refused whether or not the restore names `basedOn`, so its author cannot
+ * undo a checker's decision. Only rows of the stream being written to are read.
+ */
+async function checkerDeletedTargets(
+  trx: Transaction<Database>,
+  projectId: string,
+  ops: readonly Operation[],
+): Promise<Set<string>> {
+  const found = new Set<string>();
+  const ids = (type: Operation['type']) => [...new Set(ops.filter((op) => op.type === type).map((op) => op.entityId))];
+  const marker = sql<unknown>`record_json -> 'checkerDeleted'`.as('marker');
+
+  const issueIds = ids('issue.restore');
+  if (issueIds.length > 0) {
+    const rows = await trx.selectFrom('issues').select(['id', marker]).where('project_id', '=', projectId).where('id', 'in', issueIds).execute();
+    for (const row of rows) if (row.marker != null) found.add(`issue.restore:${row.id}`);
+  }
+  const responseIds = ids('response.restore');
+  if (responseIds.length > 0) {
+    const rows = await trx
+      .selectFrom('responses')
+      .select(['id', marker])
+      .where('project_id', '=', projectId)
+      .where('id', 'in', responseIds)
+      .execute();
+    for (const row of rows) if (row.marker != null) found.add(`response.restore:${row.id}`);
+  }
+  const markupIds = ids('markup.restore');
+  if (markupIds.length > 0) {
+    const rows = await trx
+      .selectFrom('markups')
+      .select(['id', marker])
+      .where('stream_id', 'in', [...new Set(ops.map((op) => op.streamId))])
+      .where('id', 'in', markupIds)
+      .execute();
+    for (const row of rows) if (row.marker != null) found.add(`markup.restore:${row.id}`);
+  }
+  return found;
+}
+
 type Evaluation =
   | { ok: true; versions: (ItemVersion | null)[] }
   | { ok: false; index: number; rejection: PipelineRejection };
@@ -370,6 +414,7 @@ async function evaluateWrite(
   const documentOf = documentsOf(write);
   const foreignPage = write.documentId ? await findForeignPage(trx, write.documentId, ops) : null;
   const revisions = await revisionsSeen(trx, ops);
+  const checkerDeleted = await checkerDeletedTargets(trx, access.projectId, ops);
   const versions: (ItemVersion | null)[] = [];
   let next = state;
   for (const [index, op] of ops.entries()) {
@@ -388,6 +433,10 @@ async function evaluateWrite(
         rejection = { code: 'invalid', message: reason.detail };
       }
       return { ok: false, index, rejection };
+    }
+    // Asked after permission, so only someone who may see the item hears why it stays deleted.
+    if (checkerDeleted.has(`${op.type}:${op.entityId}`)) {
+      return { ok: false, index, rejection: { code: 'forbidden', message: 'checker_deleted' } };
     }
     const linkProblem = issueLinkProblem(op, next, documentOf);
     if (linkProblem) return { ok: false, index, rejection: linkProblem };
@@ -538,7 +587,7 @@ async function appendEvents(
 }
 
 /** One stream a write locks. */
-interface StreamLock {
+export interface StreamLock {
   id: string;
   kind: StreamKind;
 }
@@ -569,7 +618,7 @@ async function streamsToLock(trx: Transaction<Database>, streamId: string, ops: 
  * Locks every stream of one write, always in id order, so two writes that share streams wait for
  * each other instead of deadlocking.
  */
-async function lockStreams(trx: Transaction<Database>, streams: readonly StreamLock[]): Promise<Map<string, number>> {
+export async function lockStreams(trx: Transaction<Database>, streams: readonly StreamLock[]): Promise<Map<string, number>> {
   const uniqueSorted = [...new Map(streams.map((s) => [s.id, s])).values()].sort((a, b) => (a.id < b.id ? -1 : 1));
   for (const { id, kind } of uniqueSorted) {
     await trx
@@ -621,7 +670,7 @@ async function loadDocumentState(
       .where('id', 'in', [...placementIds])
       .execute();
     for (const row of rows) {
-      placements[row.id] = row.record_json as Placement;
+      placements[row.id] = withoutPlacementApproval(row.record_json as Placement);
       markupIds.add(row.markup_id);
     }
   }
@@ -642,7 +691,7 @@ async function loadDocumentState(
       .where('markup_id', 'in', [...placedMarkups])
       .execute();
     for (const row of rows) {
-      placements[row.id] = row.record_json as Placement;
+      placements[row.id] = withoutPlacementApproval(row.record_json as Placement);
     }
   }
 
@@ -1006,6 +1055,8 @@ async function persistChanges(
     } else if (change.kind === 'placement') {
       const record = state.placements[change.id];
       if (!record) continue;
+      // The column has no 'ai' value; the record keeps the exact method.
+      const method = record.method === 'ai' ? 'suggested' : record.method;
       const result = await trx
         .insertInto('placements')
         .values({
@@ -1020,8 +1071,7 @@ async function persistChanges(
           scope_id: write ? (state.markups[record.markupId]?.scopeId ?? null) : null,
           origin_lane_id: write?.rows.markups.get(record.markupId)?.originLaneId ?? null,
           owner_party_id: state.markups[record.markupId]?.owner.partyId ?? null,
-          // The column has no 'ai' value; the record keeps the exact method.
-          method: record.method === 'ai' ? 'suggested' : record.method,
+          method,
           client_time: asDate(record.clientTime),
           updated_at: nowDate,
         })
@@ -1032,6 +1082,7 @@ async function persistChanges(
               rev: record.rev,
               deleted: record.deleted,
               record_json: sql`${JSON.stringify(record)}::jsonb`,
+              method,
               updated_at: nowDate,
             })
             .where('placements.stream_id', '=', streamId),

@@ -8,7 +8,15 @@ export type DocumentSetSubjectKind = SubjectKind | 'lane';
 export type DraftSubjectKind = 'user' | 'group';
 export type DraftVisibility = 'private' | 'lane';
 export type AccessKind = 'internal' | 'released';
-export type CheckingState = 'draft' | 'submitted' | 'returned' | 'released' | 'withdrawn' | 'stopped';
+export type CheckingState = 'draft' | 'submitted' | 'approved' | 'returned' | 'released' | 'withdrawn' | 'stopped';
+export type ReleaseBatchStatus = 'queued' | 'running' | 'completed' | 'failed';
+export type UserNotificationKind =
+  | 'item_submitted'
+  | 'item_returned'
+  | 'item_released'
+  | 'checker_edited'
+  | 'checker_deleted'
+  | 'lane_join';
 export type ProjectRole = 'project_admin' | 'reviewer' | 'viewer';
 export type ReviewItemKind = 'markup' | 'placement' | 'issue' | 'response' | 'statusEvent';
 export type TakeoffItemKind = 'scale' | 'viewport' | 'assembly' | 'catalogItem' | 'productList' | 'takeoffTemplate';
@@ -33,6 +41,9 @@ export interface UsersTable {
   role: 'user' | 'admin';
   is_admin: boolean;
   disabled_at: Date | null;
+  failed_login_attempts: Generated<number>;
+  last_failed_login_at: Date | null;
+  locked_until: Date | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }
@@ -42,10 +53,39 @@ export interface SessionsTable {
   user_id: string;
   token_hash: string;
   refresh_family_id: string | null;
+  user_agent: string | null;
+  ip_address: string | null;
   created_at: Generated<Date>;
   expires_at: Date;
   revoked_at: Date | null;
   last_seen_at: Generated<Date>;
+}
+
+export interface UserTotpTable {
+  user_id: string;
+  secret_ciphertext: string;
+  /** Null while an enrollment has been started but not confirmed. */
+  enabled_at: Date | null;
+  last_used_step: Generated<number>;
+  created_at: Generated<Date>;
+}
+
+export interface UserRecoveryCodesTable {
+  id: string;
+  user_id: string;
+  code_hash: string;
+  used_at: Date | null;
+  created_at: Generated<Date>;
+}
+
+export interface TotpChallengesTable {
+  id: string;
+  token_hash: string;
+  user_id: string;
+  attempts: Generated<number>;
+  created_at: Generated<Date>;
+  expires_at: Date;
+  consumed_at: Date | null;
 }
 
 export interface DesktopAuthCodesTable {
@@ -108,6 +148,10 @@ export interface MarkupsTable {
   origin_lane_id: string | null;
   draft_visibility: Generated<DraftVisibility>;
   checking_state: Generated<CheckingState>;
+  approved_rev: number | null;
+  return_note: string | null;
+  checked_by_gate_id: string | null;
+  checking_lane_id: string | null;
   client_time: Date | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
@@ -262,6 +306,9 @@ export interface RevisionsTable {
   issued_by: string | null;
   issued_at: Date | null;
   created_at: Generated<Date>;
+  /** The revision this one's file was made from, for a derived revision. */
+  derived_from_revision_id: Generated<string | null>;
+  derived_summary: Generated<string | null>;
 }
 
 export interface DocumentUploadsTable {
@@ -284,6 +331,9 @@ export interface DocumentUploadsTable {
   error_message: string | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
+  /** Set when the upload is a derived revision. */
+  derived_from_revision_id: Generated<string | null>;
+  derived_summary: Generated<string | null>;
 }
 
 export interface SheetsTable {
@@ -301,6 +351,19 @@ export interface PagesTable {
   width: number;
   height: number;
   rotation: Generated<0 | 90 | 180 | 270>;
+}
+
+export type RevisionSheetMatchState = 'proposed' | 'confirmed';
+
+/** A later revision's pages waiting for, or given, a person's match to the document's sheets. */
+export interface RevisionSheetMatchesTable {
+  revision_id: string;
+  document_id: string;
+  detected_json: Generated<unknown>;
+  state: Generated<RevisionSheetMatchState>;
+  confirmed_by: string | null;
+  confirmed_at: Date | null;
+  created_at: Generated<Date>;
 }
 
 export interface DocumentSetsTable {
@@ -434,6 +497,12 @@ export interface IssuesTable {
   deleted: Generated<boolean>;
   ticked: Generated<boolean>;
   record_json: unknown;
+  draft_visibility: Generated<DraftVisibility>;
+  checking_state: Generated<CheckingState>;
+  approved_rev: number | null;
+  return_note: string | null;
+  checked_by_gate_id: string | null;
+  checking_lane_id: string | null;
   client_time: Date | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
@@ -460,6 +529,12 @@ export interface ResponsesTable {
   rev: number;
   deleted: Generated<boolean>;
   record_json: unknown;
+  draft_visibility: Generated<DraftVisibility>;
+  checking_state: Generated<CheckingState>;
+  approved_rev: number | null;
+  return_note: string | null;
+  checked_by_gate_id: string | null;
+  checking_lane_id: string | null;
   client_time: Date | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
@@ -524,6 +599,20 @@ export interface ReleasesTable {
   released_at: Generated<Date>;
   withdrawn_at: Date | null;
   withdrawn_by: string | null;
+}
+
+export interface ReleaseBatchesTable {
+  id: string;
+  project_id: string;
+  scope_id: string;
+  gate_id: string | null;
+  actor_user_id: string;
+  target_lane_ids: string[];
+  status: Generated<ReleaseBatchStatus>;
+  request_hash: string;
+  results_json: Generated<unknown>;
+  created_at: Generated<Date>;
+  completed_at: Date | null;
 }
 
 export interface ItemAccessTable {
@@ -600,6 +689,21 @@ export interface TakeoffTemplatesTable extends LaneOwnedRecord {
   name: string;
 }
 
+export interface UserNotificationsTable {
+  id: string;
+  recipient_user_id: string;
+  project_id: string;
+  scope_id: string | null;
+  lane_id: string | null;
+  kind: UserNotificationKind;
+  item_kind: string | null;
+  item_id: string | null;
+  title: string;
+  body: string;
+  read_at: Date | null;
+  created_at: Generated<Date>;
+}
+
 export interface InvitesTable {
   id: string;
   token_hash: string;
@@ -622,6 +726,9 @@ export interface Database {
   schema_migrations: SchemaMigrationsTable;
   users: UsersTable;
   sessions: SessionsTable;
+  user_totp: UserTotpTable;
+  user_recovery_codes: UserRecoveryCodesTable;
+  totp_challenges: TotpChallengesTable;
   desktop_auth_codes: DesktopAuthCodesTable;
   desktop_refresh_tokens: DesktopRefreshTokensTable;
   invites: InvitesTable;
@@ -645,6 +752,7 @@ export interface Database {
   document_uploads: DocumentUploadsTable;
   sheets: SheetsTable;
   pages: PagesTable;
+  revision_sheet_matches: RevisionSheetMatchesTable;
   document_sets: DocumentSetsTable;
   document_set_members: DocumentSetMembersTable;
   document_set_documents: DocumentSetDocumentsTable;
@@ -665,6 +773,8 @@ export interface Database {
   issue_lane_state: IssueLaneStateTable;
   item_versions: ItemVersionsTable;
   releases: ReleasesTable;
+  release_batches: ReleaseBatchesTable;
+  user_notifications: UserNotificationsTable;
   item_access: ItemAccessTable;
   item_draft_access: ItemDraftAccessTable;
   assets: AssetsTable;

@@ -40,7 +40,7 @@ const READER_DENIED_TABLES = [
   'users', 'sessions', 'desktop_auth_codes', 'desktop_refresh_tokens', 'invites', 'identities', 'identity_providers', 'workspace_members', 'project_members',
   'groups', 'group_members', 'lane_members', 'party_visibility', 'item_access', 'item_draft_access',
   'documents', 'revisions', 'document_uploads', 'sheets', 'pages', 'document_sets', 'document_set_members', 'document_set_documents',
-  'projects', 'lanes', 'scopes', 'gates', 'gate_checkers',
+  'projects', 'lanes', 'scopes', 'gates', 'gate_checkers', 'release_batches', 'user_notifications', 'revision_sheet_matches',
 ] as const;
 
 describe('schema v1 (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_URL is not set' : false }, () => {
@@ -138,13 +138,18 @@ describe('schema v1 (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_URL is not
       '0005_document_uploads.sql',
       '0006_access_checks_once_per_query.sql',
       '0007_desktop_auth.sql',
+      '0008_auth_hardening.sql',
+      '0009_release_batches.sql',
+      '0010_notifications.sql',
+      '0011_revision_sheet_matches.sql',
+      '0012_derived_revisions.sql',
     ]);
     const second = await runMigrations(pool);
     assert.deepEqual(second.appliedNow, []);
 
     const status = await checkMigrations(pool);
     assert.deepEqual(status, {
-      applied: ['0001_skeleton.sql', '0002_schema_v1.sql', '0003_invites.sql', '0004_project_roles.sql', '0005_document_uploads.sql', '0006_access_checks_once_per_query.sql', '0007_desktop_auth.sql'],
+      applied: ['0001_skeleton.sql', '0002_schema_v1.sql', '0003_invites.sql', '0004_project_roles.sql', '0005_document_uploads.sql', '0006_access_checks_once_per_query.sql', '0007_desktop_auth.sql', '0008_auth_hardening.sql', '0009_release_batches.sql', '0010_notifications.sql', '0011_revision_sheet_matches.sql', '0012_derived_revisions.sql'],
       pending: [],
       mismatched: [],
       unknown: [],
@@ -202,7 +207,7 @@ describe('schema v1 (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_URL is not
         INSERT INTO invites (id, token_hash, email, email_lower, project_id, expires_at)
         VALUES ('pending', 'h', 'new@northbridge.example', 'new@northbridge.example', 'with-admins', NOW())`);
 
-      assert.deepEqual((await runMigrations(old)).appliedNow, ['0004_project_roles.sql', '0005_document_uploads.sql', '0006_access_checks_once_per_query.sql', '0007_desktop_auth.sql']);
+      assert.deepEqual((await runMigrations(old)).appliedNow, ['0004_project_roles.sql', '0005_document_uploads.sql', '0006_access_checks_once_per_query.sql', '0007_desktop_auth.sql', '0008_auth_hardening.sql', '0009_release_batches.sql', '0010_notifications.sql', '0011_revision_sheet_matches.sql', '0012_derived_revisions.sql']);
 
       const admins = await old.query<{ k: string }>(
         `SELECT project_id || '/' || user_id AS k FROM project_members WHERE role = 'project_admin' ORDER BY 1`,

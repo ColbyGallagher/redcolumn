@@ -151,4 +151,4 @@ export { BTX_TYPES, writeBhx, writeBlx, writeBpx, writeBtx } from './revuWrite';
 export type { Dropped } from './diagnostics';
 export { markupSnapPoints } from './snapPoints';
 export * from './cad';
-export { itemsFrom, splitCount, type CountSplit } from './countSplit';
+export { itemsFrom, removeCountItems, splitCount, type CountSplit } from './countSplit';

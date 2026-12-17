@@ -1,16 +1,20 @@
 import { msg } from '@nb/i18n';
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Dialog } from '../components/sessions/SessionDialogs';
 import type { ServerUser } from '../connect/client';
 import type { ServerModeConfig } from '../connect/config';
 import '../connect/connect.css';
 import type { RegisterTemplate } from '../sheetsync/register';
+import { formatLaneJoinNotice, listLaneNotices, type LaneJoinNotice } from './accessPreview';
 import type { RevisionTarget } from './documentsApi';
 import type { OpenLocalDocument } from './localImport';
+import { NotificationsPopover } from './NotificationsPopover';
+import { ProcessSettingsPanel } from './ProcessSettingsPanel';
 import { ProjectDocumentsPanel } from './ProjectDocumentsPanel';
 import { ProjectMembersPanel, projectRoleLabel } from './ProjectMembersPanel';
 import { ProjectRegisterPanel } from './ProjectRegisterPanel';
+import { ScopeRevisionsPanel } from './ScopeRevisionsPanel';
 import { describeListError, sessionStateLabel, viewTitle } from './serverText';
 import { OVERVIEW, projectView } from './serverViews';
 import type { ServerWorkspace } from './serverWorkspace';
@@ -29,6 +33,8 @@ export interface ProjectHomeProps {
   openLocalDocuments?: readonly OpenLocalDocument[];
   /** Opens a server document's revision in the viewer. */
   onOpenRevision: (target: RevisionTarget) => Promise<void> | void;
+  /** Opens a working copy of a revision, from which a new one can be issued. */
+  onMakeDerivedRevision?: (target: RevisionTarget) => Promise<void>;
   /** User-saved register templates for Excel register export. */
   registerTemplates?: readonly RegisterTemplate[];
   /** The id for the view's heading, which names it. */
@@ -36,19 +42,54 @@ export interface ProjectHomeProps {
 }
 
 /** One project's home in the main area: its documents and revisions, live register, review sessions and members. */
-export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds, openLocalDocuments = [], onOpenRevision, registerTemplates = [], headingId }: ProjectHomeProps) {
-  const { list, listing, listError, offline } = useServerWorkspace(workspace);
+export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds, openLocalDocuments = [], onOpenRevision, onMakeDerivedRevision, registerTemplates = [], headingId }: ProjectHomeProps) {
+  const { list, listing, listError, offline, refreshes, uploaded } = useServerWorkspace(workspace);
   const [membersOpen, setMembersOpen] = useState(false);
   const [accessError, setAccessError] = useState<string | null>(null);
-  const [section, setSection] = useState<'documents' | 'register'>('documents');
+  const [section, setSection] = useState<'documents' | 'register' | 'process'>('documents');
+  const [laneNotices, setLaneNotices] = useState<LaneJoinNotice[]>([]);
+  const [dismissedNoticeIds, setDismissedNoticeIds] = useState<Set<string>>(() => new Set());
+  const [notifRefreshKey, setNotifRefreshKey] = useState(0);
+  const [sheetsConfirmed, setSheetsConfirmed] = useState(0);
   const found = list?.projects.find((p) => p.id === projectId);
   // A server admin is listed projects they are not on; those have no documents or member pages.
   const project = found?.role ? found : null;
   const sessions = list?.sessions.filter((s) => s.projectId === projectId) ?? [];
   const about = project ? [project.number, project.description].filter(Boolean).join(' · ') : '';
+
+  const activeProjectId = project?.id ?? null;
+
+  const loadLaneNotices = useCallback(async (isCancelled?: () => boolean) => {
+    if (!activeProjectId || offline) {
+      setLaneNotices([]);
+      return;
+    }
+    try {
+      const notices = await listLaneNotices(activeProjectId);
+      if (!isCancelled?.()) {
+        setLaneNotices(notices);
+      }
+    } catch {
+      // Non-blocking: ignore transient errors fetching optional lane join notices.
+    }
+  }, [activeProjectId, offline]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLaneNotices([]);
+    void loadLaneNotices(() => cancelled);
+    return () => {
+      cancelled = true;
+    };
+  }, [loadLaneNotices]);
+
+  const visibleLaneNotices = laneNotices.filter((n) => !dismissedNoticeIds.has(n.id));
+
   const refresh = () => {
     setAccessError(null);
     void workspace.refreshAll();
+    void loadLaneNotices();
+    setNotifRefreshKey((k) => k + 1);
   };
 
   return (
@@ -79,6 +120,7 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
               {msg('Members')}
             </button>
           )}
+          <NotificationsPopover offline={!!offline} refreshKey={notifRefreshKey} />
           <button type="button" className="btn" onClick={refresh}>
             {msg('Refresh')}
           </button>
@@ -107,6 +149,29 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
         )
       ) : (
         <>
+          {visibleLaneNotices.length > 0 && (
+            <ul className="lane-notices" aria-label={msg('Side membership notices')}>
+              {visibleLaneNotices.map((notice) => (
+                <li key={notice.id} className="lane-notice-item">
+                  <span>{formatLaneJoinNotice(notice)}</span>
+                  <button
+                    type="button"
+                    className="btn small flat"
+                    aria-label={msg('Dismiss notice')}
+                    onClick={() =>
+                      setDismissedNoticeIds((prev) => {
+                        const next = new Set(prev);
+                        next.add(notice.id);
+                        return next;
+                      })
+                    }
+                  >
+                    {msg('Dismiss')}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
           <div className="server-project-tabs" role="tablist" aria-label={msg('Project sections')}>
             <button
               type="button"
@@ -126,8 +191,22 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
             >
               {msg('Register')}
             </button>
+            <button
+              type="button"
+              role="tab"
+              className={section === 'process' ? 'server-project-tab is-active' : 'server-project-tab'}
+              aria-selected={section === 'process'}
+              onClick={() => setSection('process')}
+            >
+              {msg('Process')}
+            </button>
           </div>
-          {section === 'register' ? (
+          {section === 'process' ? (
+            <section className="server-view-section">
+              <h2>{msg('Review process')}</h2>
+              <ProcessSettingsPanel key={project.id} projectId={project.id} />
+            </section>
+          ) : section === 'register' ? (
             <section className="server-view-section">
               <h2>{msg('Comment register')}</h2>
               <ProjectRegisterPanel
@@ -148,6 +227,8 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
                   tabbedFileIds={tabbedFileIds}
                   openLocalDocuments={openLocalDocuments}
                   onOpenRevision={onOpenRevision}
+                  onSheetsConfirmed={() => setSheetsConfirmed((n) => n + 1)}
+                  onMakeDerivedRevision={onMakeDerivedRevision}
                 />
               </section>
               <section className="server-view-section server-sessions">
@@ -162,6 +243,14 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
                           {s.name}
                         </span>
                         <span className="connect-pill">{sessionStateLabel(s.state)}</span>
+                        <ScopeRevisionsPanel
+                          projectId={project.id}
+                          scopeId={s.id}
+                          open={s.state === null || s.state === 'open'}
+                          getFetch={() => workspace.authenticatedFetch()}
+                          offline={!!offline}
+                          changes={`${refreshes}:${uploaded[project.id] ?? 0}:${sheetsConfirmed}`}
+                        />
                       </li>
                     ))}
                   </ul>

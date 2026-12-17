@@ -39,6 +39,12 @@ export function bluebeamLabelLook(shape: Shape, r: PdfDictValue, toPage: (x: num
   const look: Partial<MarkupStyle> = { bold: font.bold ?? false, labelBackground: null };
   // No /LE: Bluebeam draws a diameter or radius as a bare line.
   if ((type === 'diameter' || type === 'radius') && r.LE === undefined) Object.assign(look, { startCap: 'none', endCap: 'none' });
+  // Show Caption's choices are /MeasurementTypes bits over 128, so 128 alone ticks no value; /Cap false
+  // turns the caption off. Either way no label shows (but 128 with Show Segment Values on keeps showing).
+  if (r.Cap === false || (r.MeasurementTypes === 128 && r.Segments !== true)) look.showLabel = false;
+  // A polylength's own Show Segment Values switch.
+  const ownSegments = type === 'polylength' && typeof r.Segments === 'boolean' ? r.Segments : undefined;
+  if (ownSegments === false) look.showSegmentLabels = false;
   const draw = dict(r.APDraw);
   if (!draw) return look;
   const texts = arr(draw.Texts).map((t) => {
@@ -69,7 +75,8 @@ export function bluebeamLabelLook(shape: Shape, r: PdfDictValue, toPage: (x: num
   // No caption flag and no text drawn (Sketch to Scale): Bluebeam shows no label.
   if (!texts.length) return r.Cap === true ? look : { ...look, showLabel: false };
 
-  const value = (str(r.Contents) ?? '').split(/\r\n?|\n/).at(-1)!.trim();
+  const captionLines = (str(r.Contents) ?? '').split(/\r\n?|\n/).map((l) => l.trim());
+  const value = captionLines.at(-1)!;
   const main = texts.find((t) => value && t.text.endsWith(value)) ?? texts[0]!;
   const last = points.length - 1;
   const [from, to] = type === 'polylength' ? [points[last - 1]!, points[last]!] : type === 'radius' ? [points[0]!, points[last]!] : [points[0]!, points[1]!];
@@ -95,10 +102,12 @@ export function bluebeamLabelLook(shape: Shape, r: PdfDictValue, toPage: (x: num
   // An area or volume shows its sides' lengths only where Bluebeam's own switch is on.
   const sided = (type === 'area' || type === 'volume') && r.Segments === true;
   if ((type === 'polylength' && points.length > 2) || sided) {
-    const segments = texts.filter((t) => t !== main);
+    // The caption's other lines (a label, a subject) are not segment values.
+    const labels = captionLines.slice(0, -1).filter(Boolean);
+    const segments = texts.filter((t) => t !== main && !labels.includes(t.text.trim()));
     const count = sided ? points.length : last;
     if (sided && segments.length) look.showSegmentLabels = true;
-    if (!segments.length) look.showSegmentLabels = false;
+    if (!segments.length || ownSegments === false) look.showSegmentLabels = false;
     else if (segments.length === count) {
       look.segmentLabelShifts = segments.map((t, i) => {
         const [a, b] = [points[i]!, points[(i + 1) % points.length]!];

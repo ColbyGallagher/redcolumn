@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { ServerProjectSummary } from '../connect/client';
 import '../connect/connect.css';
 import { CreateProjectForm } from './CreateProjectForm';
+import { NotificationsPopover } from './NotificationsPopover';
 import { movedFocus, readEach, SUMMARY_READS_AT_ONCE, summarizeDocuments, type ProjectSummary } from './projectSummaries';
 import { projectRoleLabel } from './ProjectMembersPanel';
 import { describeListError } from './serverText';
@@ -63,7 +64,7 @@ function ProjectFacts({ summary }: { summary: ProjectSummary | null | undefined 
 
 /** All the signed-in person's projects, in the main area. */
 export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverviewProps) {
-  const { list, listing, listError, offline } = useServerWorkspace(workspace);
+  const { list, listing, listError, offline, refreshes } = useServerWorkspace(workspace);
   const [creating, setCreating] = useState(false);
   const cards = useRef<HTMLUListElement>(null);
   const projects = list?.projects ?? [];
@@ -111,6 +112,7 @@ export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverv
       <header className="server-view-header">
         <h1 id={headingId}>{msg('Projects')}</h1>
         <div className="server-view-actions">
+          <NotificationsPopover offline={!!offline} refreshKey={refreshes} />
           <button type="button" className="btn primary" aria-expanded={creating} disabled={!!offline} onClick={() => setCreating((v) => !v)}>
             {msg('New project')}
           </button>

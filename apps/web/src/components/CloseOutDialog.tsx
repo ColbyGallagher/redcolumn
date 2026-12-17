@@ -6,6 +6,8 @@ interface Props {
   docName: string;
   /** The comments by sheet, counted by `templateId`'s closed statuses. */
   sheets: readonly CloseOutSheet[];
+  /** Open comments missing from `sheets` because their position on this revision is not confirmed. */
+  openNotListed: number;
   /** Register templates: the client's says which statuses are closed. */
   templates: readonly { id: string; name: string }[];
   templateId: string;
@@ -17,7 +19,7 @@ interface Props {
 }
 
 /** Document › Close-out: what is still open on each sheet, and the revision each comment was raised on. */
-export function CloseOutDialog({ docName, sheets, templates, templateId, onTemplate, onOpen, onExportCsv, onClose }: Props) {
+export function CloseOutDialog({ docName, sheets, openNotListed, templates, templateId, onTemplate, onOpen, onExportCsv, onClose }: Props) {
   const [show, setShow] = useState<'open' | 'all'>('open');
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set());
   const shown = useMemo(() => sheets.map((s) => ({ ...s, comments: show === 'open' ? s.comments.filter((c) => !c.closed) : s.comments })).filter((s) => show === 'all' || s.open > 0), [sheets, show]);
@@ -63,6 +65,11 @@ export function CloseOutDialog({ docName, sheets, templates, templateId, onTempl
             {msg('{open} open, {closed} closed on {count, plural, one {# sheet} other {# sheets}}', { open, closed, count: sheets.length })}
           </span>
         </div>
+        {openNotListed > 0 && (
+          <p className="hint-text" role="note">
+            {msg('{count, plural, one {# open comment is not listed: its position on this revision is not confirmed.} other {# open comments are not listed: their position on this revision is not confirmed.}}', { count: openNotListed })}
+          </p>
+        )}
         <div className="qty-scroll">
           <table className="qty-table close-out-table">
             <thead>
@@ -106,7 +113,7 @@ export function CloseOutDialog({ docName, sheets, templates, templateId, onTempl
               ))}
             </tbody>
           </table>
-          {!shown.length && <p className="empty">{sheets.length ? msg('Every comment is closed.') : msg('This document has no comments yet.')}</p>}
+          {!shown.length && !openNotListed && <p className="empty">{sheets.length ? msg('Every comment is closed.') : msg('This document has no comments yet.')}</p>}
         </div>
         <div className="actions">
           <button type="button" className="btn small" disabled={!shown.length} onClick={() => onExportCsv(closeOutCsv(shown))}>
