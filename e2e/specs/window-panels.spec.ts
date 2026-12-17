@@ -56,10 +56,12 @@ test.describe('window menu', () => {
     await app.cmd('window.markups');
     await expect.poll(() => checked(app, 'window.markups')).toBe(true);
     expect(await checked(app, 'window.links')).toBe(false);
+    await expect(app.page.locator('.bottom-dock [role="tab"][aria-selected="true"]')).toHaveText(/Markups/);
     await app.cmd('window.links');
     await expect.poll(() => checked(app, 'window.links')).toBe(true);
     expect(await checked(app, 'window.markups')).toBe(false);
     expect(await checked(app, 'window.bottomPanel')).toBe(true);
+    await expect(app.page.locator('.bottom-dock [role="tab"][aria-selected="true"]')).toHaveText(/Links/);
   });
 
   test('window.leftPanel, window.rightPanel and window.bottomPanel show and hide their side', async ({ app }) => {
@@ -87,10 +89,14 @@ test.describe('window menu', () => {
     await expect(right.locator('h2', { hasText: /^Search/ })).toBeVisible();
 
     const bottom = await checked(app, 'window.bottomPanel');
+    const dock = app.page.locator('.bottom-dock');
+    await expect(dock).toHaveCount(bottom ? 1 : 0);
     await app.cmd('window.bottomPanel');
     await expect.poll(() => checked(app, 'window.bottomPanel')).toBe(!bottom);
+    await expect(dock).toHaveCount(bottom ? 0 : 1);
     await app.cmd('window.bottomPanel');
     await expect.poll(() => checked(app, 'window.bottomPanel')).toBe(bottom);
+    await expect(dock).toHaveCount(bottom ? 1 : 0);
   });
 
   test('window.panels hides every panel, then shows them again', async ({ app }) => {

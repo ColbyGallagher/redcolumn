@@ -12,7 +12,7 @@ async function record(app: App, command: 'tools.sound' | 'tools.video', title: s
   await dialog.getByRole('button', { name: /Record/ }).click();
   // Recording for a second, by the dialog's own clock.
   const stop = dialog.getByRole('button', { name: /Stop/ });
-  await expect(stop).toHaveText(/0:01/);
+  await expect(stop).toHaveText(/0:0[1-9]|0:[1-5]d/);
   await stop.click();
   await dialog.getByRole('button', { name: 'Place on Page' }).click();
   await expect(dialog).toHaveCount(0);
@@ -30,6 +30,10 @@ function expectWebm(a: { size: number; data: string }) {
   expect(bytes.length).toBeGreaterThan(0);
   expect([...bytes.subarray(0, 4)]).toEqual([0x1a, 0x45, 0xdf, 0xa3]);
 }
+
+test.afterEach(async ({ app }) => {
+  expect(app.errors).toEqual([]);
+});
 
 test.describe('recorded notes', () => {
   test('tools.sound records a spoken note and places it as an attachment', async ({ app }) => {

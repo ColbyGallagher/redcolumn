@@ -16,6 +16,10 @@ async function menuAt(app: App, p: [number, number]): Promise<'markup' | 'page'>
   return which;
 }
 
+test.afterEach(async ({ app }) => {
+  expect(app.errors).toEqual([]);
+});
+
 test.describe('right-click on a shape outline', () => {
   test.beforeEach(async ({ app }) => {
     await app.open('plan.pdf');

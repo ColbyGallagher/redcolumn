@@ -69,11 +69,14 @@ test.describe('with plan.pdf open', () => {
 
   test('help.logs saves the log file', async ({ app }) => {
     const before = (await app.saved()).length;
+    const day = () => new Date().toISOString().slice(0, 10);
+    const dayBefore = day();
     await app.cmd('help.logs');
     await expect.poll(async () => (await app.saved()).length, { timeout: 20_000 }).toBe(before + 1);
     const file = (await app.saved()).at(-1)!;
     // Named for today (the tests run in UTC).
-    expect(file.name).toBe(`redcolumn log ${new Date().toISOString().slice(0, 10)}.txt`);
+    // (Either day, if the run crossed midnight.)
+    expect([`redcolumn log ${dayBefore}.txt`, `redcolumn log ${day()}.txt`]).toContain(file.name);
     expect(file.bytes.length).toBeGreaterThan(0);
   });
 

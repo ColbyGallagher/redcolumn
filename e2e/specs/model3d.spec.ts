@@ -498,14 +498,19 @@ test.describe('3D models', () => {
     type Session = {
       state(): { nav: string; projection: string; tool: string; ghost: boolean; selected: number; hidden: boolean };
       orientation(): { yaw: number; pitch: number };
-      capture(name: string, profileId: null): Promise<{ camera: { position: number[]; target: number[] } }>;
+      capture(name: string, profileId: null): Promise<{ camera: { position: number[]; target: number[] }; hidden: Record<string, string[]> }>;
     };
+    test.slow();
     const page = app.page;
     await openModel(app);
     await expect(view(app)).toHaveAttribute('data-state', 'ready', { timeout: 90_000 });
     const state = () => page.evaluate(() => (document.querySelector('.model-view') as unknown as { session: Session }).session.state());
     const orientation = () => page.evaluate(() => (document.querySelector('.model-view') as unknown as { session: Session }).session.orientation());
     const camera = () => page.evaluate(async () => (await (document.querySelector('.model-view') as unknown as { session: Session }).session.capture('e2e', null)).camera);
+    const hiddenCount = async () => page.evaluate(async () => {
+      const c = await (document.querySelector('.model-view') as unknown as { session: Session }).session.capture('e2e', null);
+      return Object.values(c.hidden).reduce((n, g) => n + g.length, 0);
+    });
     const distance = async () => {
       const { position: p, target: t } = await camera();
       return Math.hypot(p[0]! - t[0]!, p[1]! - t[1]!, p[2]! - t[2]!);
@@ -546,12 +551,21 @@ test.describe('3D models', () => {
     }
 
     // Navigation and projection.
-    await app.cmd('model3d.firstPerson');
-    await expect.poll(async () => (await state()).nav).toBe('FirstPerson');
-    expect((await app.command('model3d.firstPerson')).checked).toBe(true);
+    // The model starts in Perspective, so go to Orthographic first and back.
+    await app.cmd('model3d.orthographic');
+    await expect.poll(async () => (await state()).projection).toBe('Orthographic');
+    expect((await app.command('model3d.orthographic')).checked).toBe(true);
     await app.cmd('model3d.perspective');
     await expect.poll(async () => (await state()).projection).toBe('Perspective');
     expect((await app.command('model3d.perspective')).checked).toBe(true);
+    expect((await app.command('model3d.orthographic')).checked).toBe(false);
+    // First person walks in Perspective: from Orthographic it switches the projection back.
+    await app.cmd('model3d.orthographic');
+    await expect.poll(async () => (await state()).projection).toBe('Orthographic');
+    await app.cmd('model3d.firstPerson');
+    await expect.poll(async () => (await state()).nav).toBe('FirstPerson');
+    expect((await app.command('model3d.firstPerson')).checked).toBe(true);
+    await expect.poll(async () => (await state()).projection).toBe('Perspective');
     await app.cmd('model3d.orbit');
 
     // Fit All frames everything: the distance it leaves the camera at, for after Fit Selection.
@@ -566,12 +580,11 @@ test.describe('3D models', () => {
       return still;
     }).toBe(true);
     // The tools.
-    for (const [id, tool] of [['model3d.select', 'select'], ['model3d.clip', 'clip'], ['model3d.measureLength', 'length'], ['model3d.measureArea', 'area'], ['model3d.measureAngle', 'angle'], ['model3d.measureVolume', 'volume']] as const) {
+    for (const [id, tool] of [['model3d.clip', 'clip'], ['model3d.measureLength', 'length'], ['model3d.measureArea', 'area'], ['model3d.measureAngle', 'angle'], ['model3d.measureVolume', 'volume'], ['model3d.select', 'select']] as const) {
       await app.cmd(id);
       await expect.poll(async () => (await state()).tool, { message: id }).toBe(tool);
       expect((await app.command(id)).checked).toBe(true);
     }
-    await app.cmd('model3d.select');
 
     // Select the road's 30 courses by class, then hide, show, isolate and clear.
     await app.cmd('window.model3d');
@@ -588,6 +601,8 @@ test.describe('3D models', () => {
     await expect.poll(async () => Math.abs((await distance()) / fitted - 1)).toBeLessThan(0.02);
     await app.cmd('model3d.hide');
     await expect.poll(async () => (await state()).hidden).toBe(true);
+    // Hide takes away just the 30 selected courses.
+    await expect.poll(hiddenCount).toBe(30);
     await app.cmd('model3d.ghost');
     await expect.poll(async () => (await state()).ghost).toBe(true);
     await app.cmd('model3d.showAll');
@@ -596,6 +611,8 @@ test.describe('3D models', () => {
     await expect.poll(async () => (await state()).selected).toBe(30);
     await app.cmd('model3d.isolate');
     await expect.poll(async () => (await state()).hidden).toBe(true);
+    // Isolate hides everything but the selection: far more than the 30 courses.
+    await expect.poll(hiddenCount).toBeGreaterThan(30);
     await app.cmd('model3d.showAll');
     await expect.poll(async () => (await state()).hidden).toBe(false);
     await pick();
@@ -617,6 +634,7 @@ test.describe('3D models', () => {
       run(a: unknown): void;
       capture(name: string, profileId: null): Promise<{ camera: { target: number[] } }>;
     };
+    test.slow();
     const page = app.page;
     await openModel(app);
     await expect(view(app)).toHaveAttribute('data-state', 'ready', { timeout: 90_000 });

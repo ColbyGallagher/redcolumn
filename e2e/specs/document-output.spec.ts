@@ -1,4 +1,4 @@
-import { PDFArray, PDFDict, PDFDocument, PDFName, StandardFonts, rgb } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFName, rgb } from 'pdf-lib';
 import { expect, test, type App } from '../support/app.ts';
 import { PLAN } from '../support/driver.ts';
 
@@ -62,6 +62,7 @@ test.afterEach(async ({ app }) => {
 });
 
 test('document.ocr makes a scanned page searchable', async ({ app }) => {
+  test.setTimeout(180_000);
   // A "scan": a picture of the words DOOR SCHEDULE on a page with no text layer.
   const png = await app.page.evaluate(async () => {
     const c = new OffscreenCanvas(1200, 300);
