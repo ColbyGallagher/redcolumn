@@ -31,7 +31,11 @@ interface Window {
       getView(): { pageIndex: number; zoom: number; mode: string; panX: number; panY: number };
       pageSize(pageIndex: number): { width: number; height: number } | null;
       zoomBy(factor: number, x?: number, y?: number): void;
-      pageView(): { pageIndex: number; zoom: number; rotation: number };
+      pageView(): { pageIndex: number; centre: [number, number]; zoom: number; rotation: number };
+      setPageView(view: { pageIndex: number; centre: [number, number]; zoom: number; rotation: number }): void;
+      readonly currentZoom: number;
+      setStitch(layout: { pageIndex: number; toWorld: number[]; clips: unknown[] }[] | null, focusPage?: number): void;
+      updateStitch(layout: { pageIndex: number; toWorld: number[]; clips: unknown[] }[]): boolean;
     };
     tools: {
       setTool(tool: string): void;

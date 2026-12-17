@@ -366,6 +366,7 @@ export class TileViewer {
   /** The zoom last told to `onZoom` listeners (rounded as the stats are), and those listeners. */
   private lastZoomKey = NaN;
   private zoomListeners = new Set<() => void>();
+  private followListeners = new Set<() => void>();
   // Touch: fingers down, the two-finger gesture, a long press waiting to open the menu, and the
   // pen guard (palm rejection). Fingers left over from a pinch are ignored until all lift.
   private touches = new Map<number, Pt>();
@@ -443,6 +444,8 @@ export class TileViewer {
     this.clearTiles();
     this.loupe?.bitmap.close();
     this.loupe = null;
+    this.zoomListeners.clear();
+    this.followListeners.clear();
   }
 
   setOverlay(overlay: ViewerOverlay | null) {
@@ -743,6 +746,15 @@ export class TileViewer {
   onViewChange(listener: () => void): () => void {
     this.viewListeners.add(listener);
     return () => this.viewListeners.delete(listener);
+  }
+
+  /**
+   * Like `onViewChange`, but also after changes made by `setPageView`: for boxes drawn over the page
+   * that must move with the view whoever moved it (the editors), not for mirroring the view.
+   */
+  onViewFollow(listener: () => void): () => void {
+    this.followListeners.add(listener);
+    return () => this.followListeners.delete(listener);
   }
 
   /** The focused page, the page point at the centre of the view and the zoom, for synchronising panes. */
@@ -1577,6 +1589,7 @@ export class TileViewer {
     if (viewKey !== this.lastViewKey) {
       this.lastViewKey = viewKey;
       if (!this.quietView) for (const l of this.viewListeners) l();
+      for (const l of this.followListeners) l();
     }
     this.quietView = false;
   }
@@ -1957,7 +1970,8 @@ export class TileViewer {
    */
   private emitStats() {
     const pageCount = this.doc?.pages.length ?? 0;
-    const zoomKey = Math.round(this.zoom * 1000);
+    // The zoom shown is the focused page's (placement scale included), which can move without `this.zoom`.
+    const zoomKey = Math.round(this.currentZoom * 1000);
     if (zoomKey !== this.lastZoomKey) {
       this.lastZoomKey = zoomKey;
       for (const l of this.zoomListeners) l();
