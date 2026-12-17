@@ -1,4 +1,5 @@
 import { msg } from '@nb/i18n';
+import { createLoader } from './lazyLoader';
 import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
 
 /**
@@ -8,24 +9,14 @@ import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
  * `preload()`), it renders straight away, so a feature opened a second time never flickers.
  */
 export function lazyComponent<P extends object>(load: () => Promise<ComponentType<P>>, fallback: () => ReactNode = () => null): ComponentType<P> & { preload(): Promise<ComponentType<P>> } {
-  let loaded: ComponentType<P> | null = null;
-  let loading: Promise<ComponentType<P>> | null = null;
-  const preload = () =>
-    (loading ??= load().then(
-      (c) => (loaded = c),
-      (err: unknown) => {
-        // A failed fetch (offline, a new version deployed) is tried again next time.
-        loading = null;
-        throw err;
-      },
-    ));
+  const { preload, attempt, loaded } = createLoader(load);
   function Loaded(props: P) {
-    const [Component, setComponent] = useState<ComponentType<P> | null>(() => loaded);
-    const [error, setError] = useState<unknown>(null);
+    const [Component, setComponent] = useState<ComponentType<P> | null>(() => loaded());
+    // No dependency list: if the fetch failed (offline, a new version deployed), the next render
+    // tries again, and meanwhile the dialog shows nothing instead of taking the whole app down.
     useEffect(() => {
-      if (!Component) preload().then((c) => setComponent(() => c), setError);
-    }, [Component]);
-    if (error) throw error;
+      if (!Component) void attempt().then((c) => c && setComponent(() => c));
+    });
     return Component ? <Component {...props} /> : <>{fallback()}</>;
   }
   return Object.assign(Loaded, { preload });

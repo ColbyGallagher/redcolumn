@@ -4603,6 +4603,7 @@ export function App() {
         } catch {
           // A form that can't be read shows as no form.
         }
+        if (model.fields.length) void FieldEditor.preload().catch(() => {});
         setFormModels((cur) => ({ ...cur, [hash]: model }));
         formReading.current.delete(hash);
       })();
