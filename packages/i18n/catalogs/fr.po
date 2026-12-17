@@ -2460,6 +2460,10 @@ msgid "copied {copied, plural, one {# markup} other {# markups}} to the new {cou
 msgstr "{copied, plural, one {# marquage copié} other {# marquages copiés}} vers {count, plural, one {la nouvelle révision} other {les nouvelles révisions}}"
 
 #: apps/web/src/App.tsx
+msgid "copy"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "erased"
 msgstr "effacé"
 
@@ -2634,6 +2638,10 @@ msgstr "{name} n’a pas pu être enregistré."
 #: apps/web/src/App.tsx
 msgid "{name} has no markups for this document{value}."
 msgstr "{name} ne contient aucun marquage pour ce document{value}."
+
+#: apps/web/src/App.tsx
+msgid "{name} is a drawing you have open. Saving this export there replaces the drawing and its markups with the export. Replace it?"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "{name} is no longer in the library"

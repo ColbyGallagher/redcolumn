@@ -6,6 +6,7 @@ import { matchesFilter, type CellContext } from '../columns/listColumns';
 import {
   applyIncludeMode,
   catalogColumns,
+  choicesToRemember,
   columnFromInfo,
   defaultBcf,
   defaultColumns,
@@ -18,6 +19,7 @@ import {
   parseBatchFile,
   parseBcf,
   readFilter,
+  rememberedChoices,
   serializeBatchFile,
   serializeBcf,
   type BcfColumn,
@@ -26,6 +28,7 @@ import {
   type SummaryColumnInfo,
 } from '../summary/bcf';
 import { columnHasValues, distinctValues, statusSample } from '../summary/exportSummary';
+import { summaryTitleFor } from '../storage/exportName';
 
 export interface SummaryFileInput {
   id: string;
@@ -69,6 +72,11 @@ interface Props {
   /** Markups-list filters to seed the Filter tab (Bluebeam starts from those). */
   initialFilters: Readonly<Record<string, string>>;
   initialSort: { key: string; dir: 'asc' | 'desc' } | null;
+  /** The Markups list's visible columns (keys, in order): ticked to start with when nothing is remembered. */
+  visibleColumns?: readonly string[];
+  /** The choices made at the last export (choicesToRemember), brought back when the dialog opens. */
+  remembered?: string | null;
+  onRemember?: (choices: string) => void;
   onExport: (req: SummaryExportRequest) => void;
   onDownload: (name: string, blob: Blob) => void;
   onClose: () => void;
@@ -127,16 +135,19 @@ function resizedSummaryBox(origin: DialogBox, dx: number, dy: number): DialogBox
   };
 }
 
-const titleOf = (name: string) => name.replace(/\.pdf$/i, '') || 'Markup summary';
+// The report's own name, never the drawing's: saving "plan.pdf" next to plan.pdf would replace the drawing.
+const titleOf = (name: string) => summaryTitleFor(name, msg('Markup Summary'));
 
 /**
  * Bluebeam's Markup Summary: files and page ranges, then Columns, Filter and Sort, and Output.
  * Save Config / Load Config is the .bcf. Save… / Load… is the file list.
  */
 export function MarkupSummaryDialog(props: Props) {
-  const { docName, activeFile, currentPage, markups, ctx, customColumns, openFiles, library, busy, initialFilters, initialSort, onExport, onDownload, onClose } = props;
+  const { docName, activeFile, currentPage, markups, ctx, customColumns, openFiles, library, busy, initialFilters, initialSort, visibleColumns, remembered, onRemember, onExport, onDownload, onClose } = props;
   const catalog = useMemo(() => catalogColumns(customColumns, activeFile?.name || docName || 'document.pdf'), [customColumns, activeFile?.name, docName]);
-  const [config, setConfig] = useState<BcfConfig>(() => seed(defaultBcf(titleOf(docName), defaultColumns(customColumns, activeFile?.name || docName || 'document.pdf')), catalog, initialFilters, initialSort, markups, ctx));
+  const [config, setConfig] = useState<BcfConfig>(() =>
+    seed(rememberedChoices(remembered, titleOf(docName)) ?? defaultBcf(titleOf(docName), defaultColumns(customColumns, activeFile?.name || docName || 'document.pdf', visibleColumns)), catalog, initialFilters, initialSort, markups, ctx),
+  );
   const [files, setFiles] = useState<FileRow[]>(() => (activeFile ? [{ id: activeFile.id, name: activeFile.name, pageCount: activeFile.pageCount, scope: { kind: 'all' } }] : []));
   const [picked, setPicked] = useState(0);
   const [tab, setTab] = useState<Tab>('columns');
@@ -264,7 +275,7 @@ export function MarkupSummaryDialog(props: Props) {
 
   const saveBatch = () => {
     const xml = serializeBatchFile(files.map((f) => ({ filename: f.name, scope: f.scope })));
-    onDownload(`${titleOf(docName) || 'files'} batch.xml`, new Blob([xml], { type: 'application/xml' }));
+    onDownload(`${docName.replace(/\.pdf$/i, '') || 'files'} batch.xml`, new Blob([xml], { type: 'application/xml' }));
   };
 
   const loadBatchText = (text: string) => {
@@ -663,7 +674,10 @@ export function MarkupSummaryDialog(props: Props) {
           </button>
         </div>
         <div className="actions">
-          <button type="button" className="btn primary" disabled={!canOk} onClick={() => onExport({ config, files: exportable.map((f) => ({ id: f.id, name: f.name, scope: f.scope })), directory: folder.current })}>
+          <button type="button" className="btn primary" disabled={!canOk} onClick={() => {
+              onRemember?.(choicesToRemember(config));
+              onExport({ config, files: exportable.map((f) => ({ id: f.id, name: f.name, scope: f.scope })), directory: folder.current });
+            }}>
             {busy ? msg('Working…') : msg('OK')}
           </button>
           <button type="button" className="btn" onClick={onClose}>
