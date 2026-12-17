@@ -1209,6 +1209,52 @@ function Cluster({ id, label, kind, show = true, children }: { id?: string; labe
   );
 }
 
+/**
+ * A Subject or Label field. It remembers which markups were selected when it was typed in, and
+ * commits to them on Enter, on blur, or when the selection changes under it (a click on another
+ * markup), so a half-typed edit is never lost nor moved to the markup clicked next.
+ */
+type IdentityTarget =
+  | { kind: 'markups'; ids: readonly string[]; store: NonNullable<ToolBarProps['selection']>['store'] }
+  | { kind: 'tool'; tool: string; presetId: string | undefined };
+
+function IdentityInput({ list, name, value, mixed, disabled, targets, onCommit }: { list?: string; name: string; value: string; mixed: boolean; disabled: boolean; targets: IdentityTarget; onCommit: (value: string, targets: IdentityTarget) => void }) {
+  const typedFor = useRef<{ targets: IdentityTarget; value: string } | null>(null);
+  const commitRef = useRef(onCommit);
+  commitRef.current = onCommit;
+  const flush = () => {
+    const t = typedFor.current;
+    typedFor.current = null;
+    if (t) commitRef.current(t.value, t.targets);
+  };
+  // Unmounted with an edit still open: the selection moved on (this field is keyed on it).
+  useEffect(() => () => flush(), []);
+  return (
+    <input
+      className="ident"
+      type="text"
+      list={list}
+      aria-label={name}
+      defaultValue={value}
+      placeholder={mixed ? msg('Mixed') : undefined}
+      disabled={disabled}
+      onChange={(e) => {
+        typedFor.current = { targets: typedFor.current ? typedFor.current.targets : targets, value: e.currentTarget.value };
+      }}
+      onBlur={flush}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur();
+        // Escape drops the draft; the ribbon may unmount right after, and that must not commit it.
+        if (e.key === 'Escape') {
+          typedFor.current = null;
+          e.currentTarget.value = value;
+          e.currentTarget.blur();
+        }
+      }}
+    />
+  );
+}
+
 const NEW_LAYER = '\u0000new-layer';
 const MIXED = '\u0000mixed';
 
@@ -1255,22 +1301,32 @@ export function MarkupFields({ tools, state, markups, selection, enabled, pageSc
     const names = sel.markups.map((m) => shownOf(m, f));
     return names.every((n) => n === names[0]) ? { value: names[0] ?? '', mixed: false } : { value: '', mixed: true };
   };
-  const commit = (f: IdentityField, value: string) => {
+  /**
+   * Sets a field on the markups that were selected when it was typed in (`ids`), or on the running
+   * tool (null). A field commits when it loses focus, which can be after a click has picked another
+   * markup: the edit still goes where it was typed.
+   */
+  const commit = (f: IdentityField, value: string, typedFor: IdentityTarget) => {
     if (!enabled) return;
-    if (!sel) {
+    if (typedFor.kind === 'tool') {
+      // The tool changed before the edit was committed: the draft belongs to the old tool, not the new one.
+      const now = tools.getState();
+      if (now.tool !== typedFor.tool || now.preset?.id !== typedFor.presetId) return;
       if (value !== toolIdentity(base, edits, f)) tools.setToolFields({ [f]: value });
       return;
     }
-    const targets = sel.markups.map((m) => sel.store.get(m.id) ?? m).filter((m) => !m.locked && sel.store.mayEdit(m));
+    const { ids, store } = typedFor;
+    const targets = ids.map((id) => store.get(id)).filter((m): m is Markup => !!m && !m.locked && store.mayEdit(m));
     // A field commits on Enter and again on blur: the repeat changes nothing and must not make a second undo step.
     const next = f === 'layer' ? value : value.trim();
     if (!targets.length || targets.every((m) => shownOf(m, f) === next)) return;
-    sel.store.checkpoint();
-    sel.store.batch(() => {
-      for (const m of targets) sel.store.update(m.id, identityPatch(m, f, value));
+    store.checkpoint();
+    store.batch(() => {
+      for (const m of targets) store.update(m.id, identityPatch(m, f, value));
     });
   };
-  const idKey = sel ? sel.markups.map((m) => m.id).join(',') : `tool:${state.tool}`;
+  const identityTarget: IdentityTarget = sel ? { kind: 'markups', ids: sel.markups.map((m) => m.id), store: sel.store } : { kind: 'tool', tool: state.tool, presetId: preset?.id };
+  const idKey = sel ? sel.markups.map((m) => m.id).join(',') : `tool:${state.tool}:${preset?.id ?? ''}`;
   const depthType = sel ? sel.markups[0]!.type : state.tool;
   const depth = sel
     ? sharedDepth(sel.markups)
@@ -1318,19 +1374,15 @@ export function MarkupFields({ tools, state, markups, selection, enabled, pageSc
   const text = (f: IdentityField, title: string, name: string, current: { value: string; mixed: boolean }, list?: string) => (
     <label className="field" title={title}>
       {name}
-      <input
+      <IdentityInput
         key={`${idKey}:${f}:${current.mixed ? 'mixed' : current.value}`}
-        className="ident"
-        type="text"
         list={list}
-        aria-label={name}
-        defaultValue={current.value}
-        placeholder={current.mixed ? msg('Mixed') : undefined}
+        name={name}
+        value={current.value}
+        mixed={current.mixed}
         disabled={!enabled}
-        onBlur={(e) => commit(f, e.currentTarget.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') e.currentTarget.blur();
-        }}
+        targets={identityTarget}
+        onCommit={(value, ids) => commit(f, value, ids)}
       />
     </label>
   );
@@ -1356,8 +1408,8 @@ export function MarkupFields({ tools, state, markups, selection, enabled, pageSc
           disabled={!enabled}
           onChange={(e) => {
             const v = e.target.value;
-            if (v === NEW_LAYER) void askLayer?.().then((name) => name && commit('layer', name.trim()));
-            else commit('layer', v);
+            if (v === NEW_LAYER) void askLayer?.().then((name) => name && commit('layer', name.trim(), identityTarget));
+            else commit('layer', v, identityTarget);
           }}
         >
           {layer.mixed && (
