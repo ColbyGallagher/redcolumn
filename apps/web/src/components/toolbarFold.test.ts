@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { foldWidths, itemsThatFit } from './toolbarFold.ts';
+import { foldWidths, inlineStartOffset, itemsThatFit } from './toolbarFold.ts';
 
 test('everything stays when the last item ends inside the row', () => {
   assert.equal(itemsThatFit([40, 90, 150], 150, 30), 3);
@@ -44,4 +44,13 @@ test('a More button hidden by CSS takes no room, so the fold does not flip back 
   assert.deepEqual(hidden, { rowWidth: 100, moreWidth: 0 });
   assert.ok(itemsThatFit(ends, without.rowWidth, without.moreWidth) < ends.length);
   assert.ok(itemsThatFit(ends, hidden.rowWidth, hidden.moreWidth) < ends.length);
+});
+
+test('the open panel lines up with the row\'s inline-start edge in both directions', () => {
+  // A 400-wide bar whose row starts 30 in from the left and is 300 wide, so it ends 70 short of the right.
+  assert.equal(inlineStartOffset(false, 400, 30, 300), 30);
+  // Right to left: the row's start is its right edge, 70 in from the bar's right (inset-inline-start counts from there).
+  assert.equal(inlineStartOffset(true, 400, 30, 300), 70);
+  // A row that fills the bar sits at 0 either way.
+  assert.equal(inlineStartOffset(true, 400, 0, 400), 0);
 });

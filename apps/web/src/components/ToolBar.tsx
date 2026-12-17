@@ -21,7 +21,7 @@ import { ColorMenu } from './ColorMenu';
 import { commonCapabilities, distinctIdentities, hasFormatDepth, identityOf, identityPatch, isCloudPlusSelection, isMixed, sameDepth, sharedDepth, sharedIdentity, styleMixed, toolDepth, toolIdentity, type IdentityField } from '../markup/selectionFormat';
 import { saveToolBack } from '../toolchest/saveBack';
 import { useMenubarSlot } from './menubarSlot';
-import { foldWidths, itemsThatFit } from './toolbarFold';
+import { foldWidths, inlineStartOffset, itemsThatFit } from './toolbarFold';
 import type { TakeoffAssemblyProps } from './RibbonAssembly';
 import { takesAssembly } from '../assemblies/assemblyChoice';
 import { useAssemblyChoice } from './AssemblyInputs';
@@ -585,7 +585,9 @@ function useOneRowFold() {
     const row = rowRef.current;
     if (moreOpen || !row) return setMoreOpen(null);
     setOpenHeight(barRef.current?.offsetHeight ?? null);
-    setMoreOpen({ top: row.offsetTop, insetInlineStart: row.offsetLeft, width: row.offsetWidth });
+    const rtl = getComputedStyle(row).direction === 'rtl';
+    const bar = barRef.current ?? row.parentElement!;
+    setMoreOpen({ top: row.offsetTop, insetInlineStart: inlineStartOffset(rtl, bar.clientWidth, row.offsetLeft, row.offsetWidth), width: row.offsetWidth });
   };
   // Closes on a click outside the bar, or Escape.
   useEffect(() => {

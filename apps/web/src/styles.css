@@ -2560,6 +2560,12 @@ select[size] {
   margin: 0 2px;
 }
 
+/* The search shrinks to its icon here, so the slot around it gives back any width a wider rule set it. */
+.menubar .rb-tabs[data-fit='tight'] .rb-search-slot,
+.menubar .rb-tabs[data-fit='tight'] .rb-search-slot:focus-within {
+  flex-basis: auto;
+}
+
 .menubar .rb-tabs[data-fit='tight'] .menu-search input {
   width: 28px;
   padding: 0;

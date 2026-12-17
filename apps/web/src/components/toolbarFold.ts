@@ -25,3 +25,12 @@ export function foldWidths(rowWidth: number, button: number | null, gap: number,
   if (button === 0) return { rowWidth, moreWidth: 0 };
   return { rowWidth: rowWidth + button + gap, moreWidth: button + gap };
 }
+
+/**
+ * Where the open More panel starts, as `inset-inline-start` from the bar's inline-start edge. The row's
+ * `offsetLeft` is measured from the physical left; right to left the inline start is the right edge, so
+ * the distance is what is left of the bar's width once the row's left offset and its own width are taken.
+ */
+export function inlineStartOffset(rtl: boolean, barWidth: number, rowLeft: number, rowWidth: number): number {
+  return rtl ? barWidth - rowLeft - rowWidth : rowLeft;
+}

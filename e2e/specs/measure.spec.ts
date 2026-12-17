@@ -168,6 +168,7 @@ test.describe('measure tools', () => {
     await app.moreTools();
     await expect(app.page.getByRole('combobox', { name: 'Select' })).toHaveValue('chain');
     await app.lessTools();
+    await app.page.mouse.move(wall2.x, wall2.y);
     await app.page.mouse.click(wall2.x, wall2.y);
     await expect.poll(async () => (await app.markups()).length).toBe(2);
     const second = (await app.markups())[1]!;
