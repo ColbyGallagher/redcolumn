@@ -401,7 +401,11 @@ test.describe('markup tools', () => {
     await app.page.getByText('Change Colours…', { exact: true }).click();
     const dialog = app.page.locator('.modal').filter({ hasText: 'Each colour the picture mostly uses' });
     await expect(dialog.getByLabel('New colour for #ff0000')).toBeVisible();
-    await dialog.getByLabel('New colour for #ff0000').fill('#0000ff');
+    // The swatch opens the colour menu; a typed hex applies like any other colour.
+    await dialog.getByLabel('New colour for #ff0000').click();
+    const menu = app.page.getByRole('dialog', { name: 'New colour for #ff0000' });
+    await menu.getByLabel('New colour for #ff0000: hex').fill('#0000ff');
+    await menu.getByLabel('New colour for #ff0000: hex').press('Enter');
     // The preview shows the new colour while the current picture keeps the old one.
     const centre = (label: string) =>
       dialog.getByLabel(label).evaluate((el) => {
@@ -535,7 +539,7 @@ test.describe('markup tools', () => {
     [m] = await app.raw();
     expect(m).toMatchObject({ style: { hatchColor: '#123456' } });
     await app.page.getByRole('button', { name: 'Hatch color' }).click();
-    await expect(menu.getByRole('button', { name: 'Custom #123456' })).toBeVisible();
+    await expect(menu.getByRole('button', { name: 'Recent #123456' })).toBeVisible();
 
     // "Same as line" clears it.
     await menu.getByRole('button', { name: 'Same as line' }).click();
@@ -646,13 +650,13 @@ test.describe('markup tools', () => {
     expect(ms.find((m) => m.id === cloud1.id)!.style).not.toHaveProperty('blendMode');
   });
 
-  test('custom colors: dragging the native picker saves one color, and it survives a reload', async ({ app }) => {
+  test('custom colors: dragging the native picker adds one recent color, and it survives a reload', async ({ app }) => {
     await app.tool('rect');
     const fill = app.page.getByRole('button', { name: 'Fill color' });
     await fill.click();
     const menu = app.page.getByRole('dialog', { name: 'Fill color' });
     // The picker fires `input` all through a drag and `change` once when it is committed.
-    await menu.getByLabel('Fill color: more colors').evaluate((el: HTMLInputElement) => {
+    await menu.getByLabel('Fill color: more colours').evaluate((el: HTMLInputElement) => {
       const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
       for (const v of ['#111111', '#222222', '#334455']) {
         set.call(el, v);
@@ -660,14 +664,14 @@ test.describe('markup tools', () => {
       }
       el.dispatchEvent(new Event('change', { bubbles: true }));
     });
-    await expect(menu.getByRole('button', { name: /^Custom #/ })).toHaveCount(1);
-    await expect(menu.getByRole('button', { name: 'Custom #334455' })).toBeVisible();
+    await expect(menu.getByRole('button', { name: /^Recent #/ })).toHaveCount(1);
+    await expect(menu.getByRole('button', { name: 'Recent #334455' })).toBeVisible();
 
     await app.page.reload();
     await app.open('plan.pdf');
     await app.tool('rect');
     await app.page.getByRole('button', { name: 'Fill color' }).click();
-    await expect(app.page.getByRole('dialog', { name: 'Fill color' }).getByRole('button', { name: 'Custom #334455' })).toBeVisible();
+    await expect(app.page.getByRole('dialog', { name: 'Fill color' }).getByRole('button', { name: 'Recent #334455' })).toBeVisible();
   });
 
   test.afterEach(async ({ app }) => {

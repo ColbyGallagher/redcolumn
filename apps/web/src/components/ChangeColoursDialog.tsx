@@ -1,4 +1,5 @@
 import { msg } from '@nb/i18n';
+import { ColorField } from './ColorMenu';
 import { useState } from 'react';
 
 interface Props {
@@ -37,12 +38,11 @@ export function ChangeColoursDialog({ colours, onApply, onCancel }: Props) {
               <span className="change-colour-arrow" aria-hidden="true">
                 →
               </span>
-              <input
-                type="color"
+              <ColorField
                 aria-label={msg('New colour for {c}', { c })}
                 value={next[c] ?? c}
                 autoFocus={i === 0}
-                onChange={(e) => setNext((n) => ({ ...n, [c]: e.target.value }))}
+                onChange={(picked) => setNext((n) => ({ ...n, [c]: picked }))}
               />
               <code>{(next[c] ?? c).toUpperCase()}</code>
             </div>

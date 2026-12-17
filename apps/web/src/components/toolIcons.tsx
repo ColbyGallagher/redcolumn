@@ -133,4 +133,11 @@ export const STYLE_ICONS = {
       <path d="M13.5 1.5v2M12.6 2.4l.9-.9.9.9" strokeWidth="1" />
     </>,
   ),
+  // A capital A, for the colour of the text.
+  textColor: icon(
+    <>
+      <path d="M3 14 8 2.5 13 14" />
+      <path d="M4.9 10h6.2" />
+    </>,
+  ),
 };
