@@ -2899,6 +2899,14 @@ msgstr "Pieds d’arpentage américains : 1 unité de dessin = 1 US survey ft"
 msgid "Yards: 1 drawing unit is 1 yd"
 msgstr "Yards : 1 unité de dessin = 1 yd"
 
+#: apps/web/src/columns/fieldLinks.ts
+msgid "Choose at least one markup to link to."
+msgstr ""
+
+#: apps/web/src/columns/fieldLinks.ts
+msgid "This link would make the field depend on itself."
+msgstr ""
+
 #: apps/web/src/columns/formula.ts
 msgid "A column name is missing its closing ]"
 msgstr "Il manque le ] fermant à un nom de colonne"
@@ -4092,7 +4100,7 @@ msgstr "Ajuste l’image sélectionnée. Annuler la rétablit."
 msgid "Applies to the {count} selected pictures; the first is shown."
 msgstr "S’applique aux {count} images sélectionnées ; la première est affichée."
 
-#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/review/AccessChangeConfirmDialog.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/signOutDrafts.ts apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkFieldDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/review/AccessChangeConfirmDialog.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/signOutDrafts.ts apps/web/src/takeoff/PortalDialog.tsx
 msgid "Cancel"
 msgstr "Annuler"
 
@@ -8482,7 +8490,7 @@ msgstr "{input}déc."
 msgid "({fmt} before waste and rounding)"
 msgstr "({fmt} avant pertes et arrondi)"
 
-#: apps/web/src/components/FormulaBuilder.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/review/ReleasePreviewDialog.tsx
+#: apps/web/src/components/FormulaBuilder.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/review/ReleasePreviewDialog.tsx
 msgid "Done"
 msgstr "Terminé"
 
@@ -10230,6 +10238,74 @@ msgstr "{input} Adapter à l’épaisseur de ligne"
 msgid "{lineWidth} pt"
 msgstr "{lineWidth} pt"
 
+#: apps/web/src/components/LinkFieldDialog.tsx
+msgid "Link"
+msgstr ""
+
+#: apps/web/src/components/LinkFieldDialog.tsx
+msgid "Link to Markups"
+msgstr ""
+
+#: apps/web/src/components/LinkFieldDialog.tsx
+msgid "Link “{column}” to markups"
+msgstr ""
+
+#: apps/web/src/components/LinkFieldDialog.tsx
+msgid "No other markup has a measurement or number to link to."
+msgstr ""
+
+#: apps/web/src/components/LinkFieldDialog.tsx
+msgid "Search by ID, subject or measurement"
+msgstr ""
+
+#: apps/web/src/components/LinkFieldDialog.tsx apps/web/src/components/MarkupList.tsx
+msgid "Search markups"
+msgstr "Rechercher des marquages"
+
+#: apps/web/src/components/LinkFieldDialog.tsx
+msgid "The field shows the total of the values you tick, and follows them as they change. If a linked markup is deleted, its link is removed."
+msgstr ""
+
+#: apps/web/src/components/LinkFieldDialog.tsx
+msgid "Total: {total}"
+msgstr ""
+
+#: apps/web/src/components/LinkFieldDialog.tsx
+msgid "Value of {name}"
+msgstr ""
+
+#: apps/web/src/components/LinkFieldDialog.tsx
+msgid "{id} {name} (page {page})"
+msgstr ""
+
+#: apps/web/src/components/LinkFieldDialog.tsx
+msgid "{label}: {value}"
+msgstr ""
+
+#: apps/web/src/components/LinkPickBar.tsx
+msgid "Choose Values…"
+msgstr ""
+
+#: apps/web/src/components/LinkPickBar.tsx
+msgid "Choose which value of each markup is taken, or pick from a list"
+msgstr ""
+
+#: apps/web/src/components/LinkPickBar.tsx
+msgid "Linking to markups"
+msgstr ""
+
+#: apps/web/src/components/LinkPickBar.tsx
+msgid "Linking “{column}” of {name}: click markups on the drawing to add or remove them. Other pages work too."
+msgstr ""
+
+#: apps/web/src/components/LinkPickBar.tsx
+msgid "That markup has no measurement or number to link to."
+msgstr ""
+
+#: apps/web/src/components/LinkPickBar.tsx
+msgid "{count, plural, =0 {No markups picked} one {# markup, total {total}} other {# markups, total {total}}}"
+msgstr ""
+
 #: apps/web/src/components/LinkPreview.tsx
 msgid "Close (Esc)"
 msgstr "Fermer (Échap)"
@@ -10515,6 +10591,14 @@ msgid "Keep this list in an Excel workbook, updated as markups change"
 msgstr "Conserver cette liste dans un classeur Excel, mis à jour au fil des modifications des marquages"
 
 #: apps/web/src/components/MarkupList.tsx
+msgid "Link broken: open Properties to restore it or keep this value"
+msgstr ""
+
+#: apps/web/src/components/MarkupList.tsx
+msgid "Linked to other markups: edit the link in Properties"
+msgstr ""
+
+#: apps/web/src/components/MarkupList.tsx
 msgid "Manage Columns…"
 msgstr "Gérer les colonnes…"
 
@@ -10573,10 +10657,6 @@ msgstr "Filtres enregistrés"
 #: apps/web/src/components/MarkupList.tsx
 msgid "Saved filters are kept in your profile and listed in the filter menu."
 msgstr "Les filtres enregistrés sont conservés dans votre profil et listés dans le menu des filtres."
-
-#: apps/web/src/components/MarkupList.tsx
-msgid "Search markups"
-msgstr "Rechercher des marquages"
 
 #: apps/web/src/components/MarkupList.tsx
 msgid "Show All"
@@ -14556,6 +14636,10 @@ msgstr "{b} Ils ne sont jamais envoyés à un serveur ou à une base de données
 msgid "{count} waiting to send"
 msgstr "{count} en attente d’envoi"
 
+#: apps/web/src/components/PropertiesPanel.tsx
+msgid "(deleted)"
+msgstr ""
+
 #: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "50 is half the pattern, 200 is twice. 100 is a quarter inch."
 msgstr "50 correspond à la moitié du motif, 200 au double. 100 correspond à un quart de pouce."
@@ -14567,6 +14651,10 @@ msgstr "Une marque de révision, distincte du statut (la coche de Bluebeam)"
 #: apps/web/src/components/PropertiesPanel.tsx
 msgid "Add cutout"
 msgstr "Ajouter une découpe"
+
+#: apps/web/src/components/PropertiesPanel.tsx
+msgid "Add or remove linked markups by clicking them on the drawing"
+msgstr ""
 
 #: apps/web/src/components/PropertiesPanel.tsx
 msgid "Add the run the rise is over: until then the area stays flat."
@@ -14740,6 +14828,10 @@ msgstr "Tracez un polygone à l’intérieur de la surface pour le soustraire"
 msgid "Draw an outline around the text box (its fill draws either way)"
 msgstr "Tracer un contour autour de la zone de texte (son remplissage est tracé dans les deux cas)"
 
+#: apps/web/src/components/PropertiesPanel.tsx
+msgid "Edit Link…"
+msgstr ""
+
 #: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/standardsWizard/CalloutStep.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/sheets/standardsWizard.ts apps/web/src/sheets/teachLinks.ts
 msgid "Elevations"
 msgstr "Élévations"
@@ -14792,6 +14884,10 @@ msgstr "De"
 msgid "From level"
 msgstr "Du niveau"
 
+#: apps/web/src/components/PropertiesPanel.tsx
+msgid "Go back to the total of the linked markups"
+msgstr ""
+
 #: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx
 msgid "Grade %"
 msgstr "Pente %"
@@ -14823,6 +14919,14 @@ msgstr "Comment le marquage se mélange à ce qui se trouve dessous"
 #: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "Justified"
 msgstr "Justifié"
+
+#: apps/web/src/components/PropertiesPanel.tsx
+msgid "Keep Value"
+msgstr ""
+
+#: apps/web/src/components/PropertiesPanel.tsx
+msgid "Keep this value and stop following the linked markups"
+msgstr ""
 
 #: apps/web/src/components/PropertiesPanel.tsx
 msgid "Label background"
@@ -14867,6 +14971,18 @@ msgstr "Aligner la sélection le long de ses limites combinées"
 #: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "Line width"
 msgstr "Épaisseur de ligne"
+
+#: apps/web/src/components/PropertiesPanel.tsx
+msgid "Link this field to other markups’ values: click them on the drawing"
+msgstr ""
+
+#: apps/web/src/components/PropertiesPanel.tsx
+msgid "Link {column} to markups"
+msgstr ""
+
+#: apps/web/src/components/PropertiesPanel.tsx
+msgid "Linked to: {names}"
+msgstr ""
 
 #: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "Make the fill and hatch see-through, so the drawing underneath shows through"
@@ -14943,6 +15059,10 @@ msgstr "Supprimer {count, plural, one {# découpe} other {# découpes}}"
 #: apps/web/src/components/PropertiesPanel.tsx
 msgid "Reset style"
 msgstr "Réinitialiser le style"
+
+#: apps/web/src/components/PropertiesPanel.tsx
+msgid "Restore Link"
+msgstr ""
 
 #: apps/web/src/components/PropertiesPanel.tsx
 msgid "Restore each markup's default appearance"
@@ -15117,6 +15237,10 @@ msgid "Underline"
 msgstr "Souligné"
 
 #: apps/web/src/components/PropertiesPanel.tsx
+msgid "Unlink"
+msgstr ""
+
+#: apps/web/src/components/PropertiesPanel.tsx
 msgid "Use this style for new {kind} markups"
 msgstr "Utiliser ce style pour les nouveaux marquages {kind}"
 
@@ -15157,6 +15281,10 @@ msgid "{count} selected · changes apply to all."
 msgstr "{count} sélectionnés · les modifications s’appliquent à tous."
 
 #: apps/web/src/components/PropertiesPanel.tsx
+msgid "{id} {name}: {value}"
+msgstr ""
+
+#: apps/web/src/components/PropertiesPanel.tsx
 msgid "{rows, plural, one {# row} other {# rows}} by {columns, plural, one {# column} other {# columns}}: font settings below apply to just these cells."
 msgstr "{rows, plural, one {# ligne} other {# lignes}} sur {columns, plural, one {# colonne} other {# colonnes}} : les paramètres de police ci-dessous ne s’appliquent qu’à ces cellules."
 
@@ -15175,6 +15303,14 @@ msgstr "⇳ Vertical"
 #: apps/web/src/components/PropertiesPanel.tsx
 msgid "⇹ Horizontal"
 msgstr "⇹ Horizontal"
+
+#: apps/web/src/components/PropertiesPanel.tsx
+msgid "⚠ Link broken: the value was changed in another program."
+msgstr ""
+
+#: apps/web/src/components/PropertiesPanel.tsx
+msgid "⚠ Link broken: {count, plural, one {a linked markup is} other {# linked markups are}} missing."
+msgstr ""
 
 #: apps/web/src/components/PropertiesPanel.tsx
 msgid "⥮ Vertical"
