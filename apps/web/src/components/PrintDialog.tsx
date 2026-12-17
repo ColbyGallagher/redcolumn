@@ -1,5 +1,5 @@
 import { msg } from '@nb/i18n';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { arrangements, DEFAULT_SETUP, defaultColumns, layoutSheets, PAPER_SIZES, PER_SHEET, type PrintSetup, type PrintSource, type Rect, type Scaling, type Sheet } from '../documents/printLayout';
 import { parsePageRange, printPdfBytes, sheetsPdf } from '../documents/printPdf';
 import { desktop, type PrinterList } from '../desktop/host';
@@ -65,6 +65,21 @@ export function PrintDialog({ pages, currentPage, view, selection, onSelectWindo
   useEffect(() => {
     if (selection) setWhich('window');
   }, [selection]);
+
+  // Hiding for Select window must not leave the keys with the button just pressed (Esc would close
+  // Print instead of ending the pick); back again, the focus returns to it.
+  const form = useRef<HTMLFormElement>(null);
+  const hiddenFocus = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const focused = document.activeElement;
+    if (hidden && focused instanceof HTMLElement && form.current?.contains(focused)) {
+      hiddenFocus.current = focused;
+      focused.blur();
+    } else if (!hidden && hiddenFocus.current) {
+      if (hiddenFocus.current.isConnected) hiddenFocus.current.focus();
+      hiddenFocus.current = null;
+    }
+  }, [hidden]);
 
   // A browser cannot list printers; the desktop app can.
   const host = desktop();
@@ -136,11 +151,14 @@ export function PrintDialog({ pages, currentPage, view, selection, onSelectWindo
   return (
     <div className="modal-backdrop" style={hidden ? { display: 'none' } : undefined} onMouseDown={onClose}>
       <form
+        ref={form}
         className="modal print-dialog"
         role="dialog"
         aria-label={msg('Print')}
         onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
+          // Hidden, its keys are the page's: Esc ends Select window and brings it back.
+          if (hidden) return;
           e.stopPropagation();
           if (e.key === 'Escape') onClose();
         }}
