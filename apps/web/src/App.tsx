@@ -2203,9 +2203,12 @@ export function App() {
     if (!cur) return;
     // A job already reading this same document (sheets and links again after its pages changed)
     // finishes first; one for another document is stopped.
-    const running = indexRunning.current;
-    if (running && running.fileId === cur.file.id && !running.abort.signal.aborted) await running.done.catch(() => {});
-    else indexAbort.current?.abort();
+    // Re-checked after every wait: another job for this document may have queued first, or
+    // another document may have taken over meanwhile (then it is stopped below). Only one job runs.
+    for (let running = indexRunning.current; running && running.fileId === cur.file.id && !running.abort.signal.aborted; running = indexRunning.current) {
+      await running.done.catch(() => {});
+    }
+    indexAbort.current?.abort();
     const abort = new AbortController();
     indexAbort.current = abort;
     let finished = () => {};
@@ -4212,7 +4215,11 @@ export function App() {
               for (const h of held) h.release();
             }
             // References within each open file are found again too, with the sheet numbers it has now.
-            for (const tab of pdfTabs([...tabsARef.current, ...tabsBRef.current]).filter((t, i, all) => spec.fileIds.includes(t.file.id) && all.findIndex((x) => x.file.id === t.file.id) === i)) void redetectLinks(tab);
+            // One after another: a job for a second document would stop the first.
+            const openTabs = pdfTabs([...tabsARef.current, ...tabsBRef.current]).filter((t, i, all) => spec.fileIds.includes(t.file.id) && all.findIndex((x) => x.file.id === t.file.id) === i);
+            void (async () => {
+              for (const tab of openTabs) await redetectLinks(tab);
+            })();
             return;
           }
 
@@ -4535,7 +4542,7 @@ export function App() {
       }
       void refreshLibrary();
     },
-    [library, acquireDocument, runProcess, ocrDocument, commitDocument, refreshLibrary],
+    [library, acquireDocument, runProcess, ocrDocument, commitDocument, refreshLibrary, redetectLinks],
   );
 
   // --- Forms ---------------------------------------------------------------------------------
