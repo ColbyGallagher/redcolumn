@@ -67,3 +67,40 @@ test("other tools' XFDF annotations become markups in page space", () => {
   assert.equal(ln!.type, 'line');
   assert.deepEqual(ln!.points, [[20, 10], [220, 10]]);
 });
+
+test('replies to markups already in the document attach to them, though the XFDF has only the replies', () => {
+  // A consultant's XFDF: a reply to our cloud c1, a reply to that reply, and a reply to an imported
+  // markup known here by its /NM (REVUNM) rather than its id.
+  const xml = `<xfdf xmlns="http://ns.adobe.com/xfdf/"><annots>
+<text page="0" rect="0,0,20,20" inreplyto="c1" name="rA" title="Consultant" date="D:20260102030405Z"><contents>Moved the door</contents></text>
+<text page="0" rect="0,0,20,20" inreplyto="rA" name="rB" title="Consultant" date="D:20260102040000Z"><contents>See sheet A2</contents></text>
+<text page="0" rect="0,0,20,20" inreplyto="REVUNM" name="rC" title="Consultant" date="D:20260103000000Z"><contents>Agreed</contents></text>
+<text page="0" rect="0,0,20,20" inreplyto="nowhere" name="rD" title="Consultant"><contents>Lost</contents></text>
+</annots></xfdf>`;
+  const ours = mk({ id: 'c1', type: 'cloud', points: [[10, 20], [110, 80]], replies: [{ id: 'r0', author: 'Ann', text: 'Please check', createdAt: 500 }] });
+  const imported = mk({ id: 'pdf-0-3', type: 'rect', points: [[10, 20], [110, 80]], pdfAnnot: { index: 3, digest: '', id: 'pdf-0-3', nm: 'REVUNM' } });
+  const back = markupsFromXfdf(xml, () => invertMatrix(matrix), [ours, imported]);
+  const cloud = back.find((m) => m.id === 'c1');
+  assert.ok(cloud, 'the cloud comes back with the replies added');
+  assert.deepEqual(
+    cloud.replies?.map((r) => [r.id, r.parentId ?? '', r.text, r.author, r.createdAt]),
+    [
+      ['r0', '', 'Please check', 'Ann', 500],
+      ['rA', '', 'Moved the door', 'Consultant', Date.UTC(2026, 0, 2, 3, 4, 5)],
+      ['rB', 'rA', 'See sheet A2', 'Consultant', Date.UTC(2026, 0, 2, 4, 0, 0)],
+    ],
+  );
+  assert.deepEqual(back.find((m) => m.id === 'pdf-0-3')?.replies?.map((r) => r.id), ['rC']);
+  // A reply whose markup is nowhere is not made into anything.
+  assert.equal(back.length, 2);
+});
+
+test('importing the same replies twice does not add them twice', () => {
+  const xml = `<xfdf xmlns="http://ns.adobe.com/xfdf/"><annots>
+<text page="0" rect="0,0,20,20" inreplyto="c1" name="rA" title="Consultant"><contents>Moved the door</contents></text>
+</annots></xfdf>`;
+  const ours = mk({ id: 'c1', type: 'cloud', points: [[10, 20], [110, 80]] });
+  const [once] = markupsFromXfdf(xml, () => invertMatrix(matrix), [ours]);
+  assert.deepEqual(once?.replies?.map((r) => r.id), ['rA']);
+  assert.deepEqual(markupsFromXfdf(xml, () => invertMatrix(matrix), [once!]), []);
+});

@@ -4,6 +4,7 @@ import { importAnnotations, type ImportableAnnotation } from './import';
 import { flatten, markupShape } from './geometry';
 import { boundsOf, isTextType, markupBounds, rotatePoint, rotationCentre, threadReplies, type Markup, type Point } from './model';
 import { markupLines } from './textSelect';
+import { attachReplies } from './replyAttach';
 import { lineEnds, type LineEnding } from './style';
 
 /**
@@ -252,9 +253,10 @@ const SUBTYPES: Record<string, string> = {
 /**
  * Markups from an XFDF document: annotations this app wrote come back exactly; others (from Acrobat,
  * Revu, ...) become the nearest markup type. `invertFor` maps PDF user space back to each page's
- * space (the inverse of `pageMatrix`). Replies attach to their markups.
+ * space (the inverse of `pageMatrix`). Replies attach to their markups, in the file or among
+ * `existing` (the document's): those come back as copies with the replies added.
  */
-export function markupsFromXfdf(xml: string, invertFor: (pageIndex: number) => Matrix | null): Markup[] {
+export function markupsFromXfdf(xml: string, invertFor: (pageIndex: number) => Matrix | null, existing: readonly Markup[] = []): Markup[] {
   const root = parseXml(xml);
   const annots = find(root, 'annots');
   if (!find(root, 'xfdf') && !annots) throw new Error('This is not an XFDF file (no <xfdf> or <annots>).');
@@ -344,7 +346,9 @@ export function markupsFromXfdf(xml: string, invertFor: (pageIndex: number) => M
     if (later.length === pending.length) break;
     pending.splice(0, pending.length, ...later);
   }
-  return out.map((m) => (m.replies?.length ? m : (({ replies: _r, ...rest }) => rest)(m) as Markup));
+  // The rest answer markups the document already has (a consultant's replies to ours).
+  const { updated } = attachReplies(existing, pending.map((r) => ({ to: r.to, reply: { id: r.id, author: r.author, text: r.text, createdAt: r.at } })));
+  return [...out.map((m) => (m.replies?.length ? m : (({ replies: _r, ...rest }) => rest)(m) as Markup)), ...updated];
 }
 
 /** The inverse of an affine matrix (page space ← user space), or null if it is singular. */

@@ -7,7 +7,7 @@ import { createDesktopServerFetch, loadDesktopServerConfig, onDesktopServerChang
 import { useMemo, useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { NEEDS_PASSWORD, PdfEngine, type OutlineItem, type PageOp, type PageRegion, type PdfDocument } from '@nb/pdf-core';
-import { IMPORT_VERSION, arrangeUnits, bytesToBase64, markupBounds, type VectorPicture, autoSizedPoints, pointInPolygon, canBeCountSymbol, canConnect, canOffset, bluebeamColumnId, markupDigest, canAutoSize, cropOf, canRoundCorners, defaultCornerRadius, markupColours, recolouredStyle, shapeBounds, symbolFromMarkups, textMeasurer } from '@nb/markup';
+import { IMPORT_VERSION, arrangeUnits, existingMarkupFor, bytesToBase64, markupBounds, type VectorPicture, autoSizedPoints, pointInPolygon, canBeCountSymbol, canConnect, canOffset, bluebeamColumnId, markupDigest, canAutoSize, cropOf, canRoundCorners, defaultCornerRadius, markupColours, recolouredStyle, shapeBounds, symbolFromMarkups, textMeasurer } from '@nb/markup';
 import { deleteTableColumn, deleteTableRow, insertTableColumn, insertTableRow, MAX_TABLE_LINES, tableCellAt, tableOf, type PageClip, type Point, type TableEdit, viewportRectFromCorners } from '@nb/markup';
 import { actionTarget, turnedTo, boundsOf, isAiDraft, measureKindOf, cloudRadius, DEFAULT_STYLES, drawMarkup, ROTATABLE, canCloud, canExplode, canJoin, canReverse, flattenBookmarks, insertBookmark, nameBookmarksByPage, formStamp, refillStamp, resolveStamp, stampAspect, stampColor, withFieldValues, type Bookmark, type LinkAction, type StampDef, isImageType, isMeasureKind, isTextType, MARKUP_LABELS, MarkupStore, DEFAULT_STATUSES, measureProps, moved, pageAfter, planPageOps, scaleOfMarkup, translated, viewportAt, type ColumnSet, type Markup, type StoredLink, type StoredMatchLine, type StoredStitchGroup } from '@nb/markup';
 import { DEFAULT_SCALE, formatLatLon, formatMeasure, geoAt, measureValue, METERS_PER_UNIT, parseScaleText, quantityOf, regionCrs, SnapIndex, type MeasureKind, type Scale } from '@nb/measure';
@@ -10347,7 +10347,7 @@ export function App() {
       }
       const file = await pickFile('.xfdf,.xml,application/vnd.adobe.xfdf,application/xml,text/xml');
       if (!file) return;
-      const found = markupsFromXfdf(await file.text(), (i) => (matrices[i] ? invertMatrix(matrices[i]) : null)).filter((m) => m.pageIndex < cur.doc.pages.length);
+      const found = markupsFromXfdf(await file.text(), (i) => (matrices[i] ? invertMatrix(matrices[i]) : null), cur.store.all()).filter((m) => m.pageIndex < cur.doc.pages.length);
       addImported(cur, found, file.name);
     } catch (err) {
       setError(msg('XFDF {dir} failed: {value}', { dir, value: err instanceof Error ? err.message : String(err) }));
@@ -10372,6 +10372,8 @@ export function App() {
       const sizes = (await PDFDocument.load(await readFile(cur.file.hash), { ignoreEncryption: true, updateMetadata: false })).getPages().map((p) => p.getSize());
       const { markups, skipped } = await markupsFromFdf(await file.arrayBuffer(), (i) => matrices[i] ?? null, {
         pageSize: (i) => sizes[i] ?? null,
+        // Replies to markups already here attach to them.
+        existing: cur.store.all(),
         // Stamps are only an appearance stream in an FDF; PDFium draws them from a PDF built around them.
         open: async (pdf) => {
           const doc = await ctl!.engine.open(pdf.slice().buffer);
@@ -10481,14 +10483,13 @@ export function App() {
             ...(m.groupId ? { groupId: groupIds.get(m.groupId) ?? groupIds.set(m.groupId, `bax-group-${nm ?? crypto.randomUUID()}`).get(m.groupId)! } : {}),
           };
           // One of the PDF's own markups, or one imported or made here before: updated in place.
-          const own = inj.same[m.pageIndex]?.[index];
-          const existing =
-            (own !== undefined ? store.all().find((x) => x.pageIndex === m.pageIndex && x.pdfAnnot?.index === own && !x.pdfAnnot.space) : undefined) ??
-            store.get(m.id) ??
-            (nm ? store.get(`bax-${nm}`) : undefined);
+          const existing = existingMarkupFor(store.all(), { id: m.id, pageIndex: m.pageIndex, nm, ownIndex: inj.same[m.pageIndex]?.[index] });
           if (existing) {
             const { id: _id, createdAt: _created, ...patch } = content;
-            const next = { ...patch, groupId: existing.groupId };
+            // Replies made here since the file was exported stay, beside the file's.
+            const fileReplies = new Set((patch.replies ?? []).map((r) => r.id));
+            const replies = [...(patch.replies ?? []), ...(existing.replies ?? []).filter((r) => !fileReplies.has(r.id))].sort((a, b) => a.createdAt - b.createdAt);
+            const next = { ...patch, ...(replies.length ? { replies } : {}), groupId: existing.groupId };
             // A markup the file has as it is here stays untouched (so saving leaves its annotation as it was).
             if (markupDigest({ ...existing, ...next }) === markupDigest(existing)) same++;
             else {
