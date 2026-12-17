@@ -12821,6 +12821,7 @@ export function App() {
             <FieldEditor
               key={`${o.file.id}:${field.name}:${formFieldEdit.widget}`}
               field={field}
+              form={formModels[o.file.hash]!}
               widget={widget}
               viewer={c.viewer}
               onCancel={() => setFormFieldEdit(null)}

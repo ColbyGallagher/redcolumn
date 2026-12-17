@@ -2014,7 +2014,7 @@ msgstr "Assinado por {name}{value}. A versão anterior à assinatura é mantida 
 msgid "Signing failed: {value}"
 msgstr "Falha na assinatura: {value}"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
 msgid "Single Page"
 msgstr "Página única"
 
@@ -3183,14 +3183,6 @@ msgstr "Comparar documentos…"
 msgid "Connect Shapes"
 msgstr "Ligar formas"
 
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx
-msgid "Continuous Pages"
-msgstr "Páginas contínuas"
-
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/Ribbon.tsx
-msgid "Continuous Side-by-Side"
-msgstr "Lado a lado contínuo"
-
 #: apps/web/src/commands/appCommands.ts
 msgid "Convert Drawing Again… (Experimental)"
 msgstr "Converter desenho novamente… (Experimental)"
@@ -3692,10 +3684,6 @@ msgstr "Configurar norma de desenho…"
 msgid "Share / Email…"
 msgstr "Partilhar / enviar por e-mail…"
 
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
-msgid "Show Cover Page in Side-by-Side"
-msgstr "Mostrar capa em lado a lado"
-
 #: apps/web/src/commands/appCommands.ts apps/web/src/components/PreferencesDialog.tsx
 msgid "Show Grid"
 msgstr "Mostrar grelha"
@@ -3707,10 +3695,6 @@ msgstr "Mostrar marcações ocultas"
 #: apps/web/src/commands/appCommands.ts
 msgid "Show Links"
 msgstr "Mostrar ligações"
-
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx
-msgid "Side-by-Side"
-msgstr "Lado a lado"
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Sign with Digital ID…"
@@ -3859,6 +3843,22 @@ msgstr "Comunidade redcolumn"
 #: apps/web/src/commands/appCommands.ts
 msgid "redcolumn Home Page"
 msgstr ""
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx
+msgid "Continuous Pages"
+msgstr "Páginas contínuas"
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/Ribbon.tsx
+msgid "Continuous Side-by-Side"
+msgstr "Lado a lado contínuo"
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
+msgid "Show Cover Page in Side-by-Side"
+msgstr "Mostrar capa em lado a lado"
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx
+msgid "Side-by-Side"
+msgstr "Lado a lado"
 
 #: apps/web/src/components/AccessPrefs.tsx
 msgid "Access in use:"
@@ -8323,6 +8323,10 @@ msgid "Hidden"
 msgstr "Oculto"
 
 #: apps/web/src/components/FormsPanel.tsx
+msgid "Keystroke"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
 msgid "Later in the tab order"
 msgstr "Mais tarde na ordem dos separadores"
 
@@ -8371,6 +8375,10 @@ msgid "Pattern{select}"
 msgstr "Padrão{select}"
 
 #: apps/web/src/components/FormsPanel.tsx
+msgid "Phone number"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
 msgid "Printed only"
 msgstr "Apenas impresso"
 
@@ -8403,6 +8411,14 @@ msgid "Size{input}"
 msgstr "Tamanho{input}"
 
 #: apps/web/src/components/FormsPanel.tsx
+msgid "Social security number"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
+msgid "Special (zip code, phone, SSN)"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
 msgid "Submit the form data"
 msgstr "Enviar os dados do formulário"
 
@@ -8431,6 +8447,10 @@ msgid "This document has no form fields. Choose a type and draw a field on the p
 msgstr "Este documento não tem campos de formulário. Escolha um tipo e desenhe um campo na página."
 
 #: apps/web/src/components/FormsPanel.tsx
+msgid "Time"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
 msgid "Tooltip{input}"
 msgstr "Dica{input}"
 
@@ -8451,8 +8471,20 @@ msgid "When clicked"
 msgstr "Ao clicar"
 
 #: apps/web/src/components/FormsPanel.tsx
+msgid "Zip code"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
+msgid "Zip code + 4"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
 msgid "to{input}"
 msgstr "até{input}"
+
+#: apps/web/src/components/FormsPanel.tsx
+msgid "{count, plural, one {# part of the form's scripts is not run} other {# parts of the form's scripts are not run}}"
+msgstr ""
 
 #: apps/web/src/components/FormsPanel.tsx
 msgid "{count, plural, one {# required field} other {# required fields}} still empty: {names}"
