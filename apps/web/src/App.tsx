@@ -59,7 +59,7 @@ import type { ExcelCell } from './sheetsync/liveSync';
 import { NEW_REPLY, replyColumn, toSyncTable } from './sheetsync/keyed';
 import { NEW_REPLY_LABEL } from './sheetsync/importExcel';
 import { localExcel } from './sheetsync/targets';
-import { askText, AskTextHost } from './components/AskText';
+import { askConfirm, askText, AskTextHost } from './components/AskText';
 import { parseSecret } from './studio/crypto/keys';
 import { parseProjectKey, rememberProjectKey } from './studio/crypto/sealedDrive';
 import { rememberSessionKeys } from './studio/crypto/store';
@@ -282,6 +282,7 @@ import { LinksPanel } from './components/LinksPanel';
 import { StandardsWizard } from './components/standardsWizard/StandardsWizard';
 import type { WizardStepId } from './sheets/standardsWizard';
 import { inked, type TaughtMark } from './sheets/marks';
+import { titlesFromRegion } from './sheets/titleRegion';
 import { forgetText, fromOtherTools, importPdfAnnotations, readGeoRegions, readPdfAnnotations, indexFromText, linkFromMarks, linkFromText, loadPageTexts, repairSquareImages, stitchFromText, type IndexProgress } from './sheets/indexer';
 import { requireOnline } from './offline/network';
 import { updateGate } from './offline/updates';
@@ -289,7 +290,8 @@ import { InstallDialog } from './components/InstallDialog';
 import { LibraryDialog } from './components/LibraryDialog';
 import { installPack } from './library/install';
 import { describeCounts } from './library/pack';
-import { copyFileLocation, droppedPdfs, forgetHandle, handleOf, hasFileLocation, pickFilesToOpen, primeFileLocations, recallHandle, rememberHandle, revealFileLocation, saveAsWithPicker, subscribeFileLocations, writeToHandle } from './storage/diskHandles';
+import { copyFileLocation, droppedPdfs, forgetHandle, handleOf, hasFileLocation, pickFilesToOpen, primeFileLocations, recallHandle, rememberHandle, revealFileLocation, sameFile, saveAsWithPicker, subscribeFileLocations, writeToHandle } from './storage/diskHandles';
+import { nameApartFrom } from './storage/exportName';
 import { desktop, type UpdateState } from './desktop/host';
 import { managedPolicy } from './desktop/policy';
 import { hostDocumentId } from './desktop/embedHost';
@@ -573,9 +575,25 @@ function marksFor(store: AppDocument): TaughtMark[] {
   return [...profiles.active().state.taughtMarks, ...(standardOf(store)?.marks ?? [])];
 }
 
-function download(name: string, blob: Blob) {
+/** The documents open in either pane, so an export never suggests (or silently replaces) one of them. */
+let openDocumentFiles: () => readonly { id: string; name: string }[] = () => [];
+
+/** Asks before an export is written over a document that is open; true to go ahead. */
+async function allowExportTarget(picked: FileSystemFileHandle): Promise<boolean> {
+  for (const file of openDocumentFiles()) {
+    const handle = await recallHandle(file.id);
+    if (handle && (await sameFile(handle, picked))) {
+      return window.confirm(msg('{name} is a drawing you have open. Saving this export there replaces the drawing and its markups with the export. Replace it?', { name: file.name }));
+    }
+  }
+  return true;
+}
+
+function download(suggested: string, blob: Blob) {
+  // Accepting the suggested name must never replace an open drawing: "plan.pdf" becomes "plan (copy).pdf".
+  const name = nameApartFrom(suggested, openDocumentFiles().map((f) => f.name), msg('copy'));
   // Browsers with the File System Access API show a Save As dialog; others download.
-  void saveAsWithPicker(name, blob.type, blob).then(
+  void saveAsWithPicker(name, blob.type, blob, allowExportTarget).then(
     (r) => {
       if (r === 'unsupported') anchorDownload(name, blob);
     },
@@ -726,6 +744,23 @@ function revisionStamp(t: number): string {
 function pageLabelFor(o: OpenFile | null, pageIndex: number): string {
   const sheet = o?.store.allSheets()[pageIndex];
   return sheet?.number ? `${sheet.number}${sheet.title ? ` ${sheet.title}` : ''}` : `Page ${pageIndex + 1}`;
+}
+
+/**
+ * Bookmark names for every page (Bookmarks › From labels): the page label, and for a sheet with a
+ * number but no title (a scan read by OCR after its sheets were found) the text where the other
+ * sheets print their title.
+ */
+async function bookmarkLabelsFor(o: OpenFile): Promise<string[]> {
+  const sheets = o.store.allSheets();
+  const count = o.doc.pages.length;
+  const titles = Array.from({ length: count }, (_, i) => sheets[i]?.title ?? null);
+  const missing = Array.from({ length: count }, (_, i) => !!sheets[i]?.number && !titles[i]);
+  const found = missing.some(Boolean) ? titlesFromRegion(await loadPageTexts(() => readFile(o.file.hash), o.store, () => {}), titles) : new Map<number, string>();
+  return Array.from({ length: count }, (_, i) => {
+    const title = missing[i] ? found.get(i) : undefined;
+    return title ? `${sheets[i]!.number} ${title}` : pageLabelFor(o, i);
+  });
 }
 
 /** The PDF's outline as bookmarks (entries without a destination here go to the first page). */
@@ -1820,7 +1855,7 @@ export function App() {
       onFollowLink: (link) => followLinkRef.current(link),
       defaultFields: () => defaultFieldsFor(front()?.store),
       onCreated: recordRecent,
-      onRegion: (_pageIndex, rect) => regionRef.current(rect),
+      onRegion: (pageIndex, rect) => regionRef.current({ ...rect, pageIndex }),
       onMatchLine: (pageIndex, p0, p1) => matchLineRef.current(pane, pageIndex, p0, p1),
       onStitchRegion: (pageIndex, points) => stitchRegionRef.current(pane, pageIndex, points),
       onPortalDrawn: (pageIndex, points) => portalDrawnRef.current(pane, pageIndex, points),
@@ -1932,6 +1967,7 @@ export function App() {
   const ctlOf = (pane: Pane) => (pane === 'b' ? ctlB : ctl);
   const openRefOf = (pane: Pane) => (pane === 'b' ? openBRef : openRef);
   const tabsRefOf = (pane: Pane) => (pane === 'b' ? tabsBRef : tabsARef);
+  openDocumentFiles = () => [...tabsARef.current, ...tabsBRef.current].map((t) => t.file);
   const paneParts = (pane: Pane) => ({ c: ctlOf(pane), o: openRefOf(pane).current });
 
   /** The pane whose tab list holds a pane's documents: a mirrored right pane has no tabs, its document's tab is in the left pane. */
@@ -8182,7 +8218,12 @@ export function App() {
     const targets = ms.filter((m) => m.type !== 'hyperlink' && m.type !== 'space' && !m.locked && store.mayEdit(m));
     if (!targets.length) return;
     const n = `${targets.length} markup${targets.length === 1 ? '' : 's'}`;
-    if (!confirm(msg('Flatten {n} into the page? {value} part of the drawing and can no longer be edited. The file as it is now is kept as a revision.', { n, value: targets.length === 1 ? msg('It becomes') : msg('They become') }))) return;
+    const ok = await askConfirm(
+      msg('Flatten'),
+      msg('{count, plural, one {Flatten # markup into the page? It becomes part of the drawing and can no longer be edited.} other {Flatten # markups into the page? They become part of the drawing and can no longer be edited.}} The file as it is now is kept as a revision.', { count: targets.length }),
+      msg('Flatten'),
+    );
+    if (!ok) return;
     try {
       // The PDF's own annotations the targets stand for (with their replies and states) go too.
       const imported = store.importedAnnotations();
@@ -10928,6 +10969,7 @@ export function App() {
             pageCount={pageCount}
             currentPage={pageIndex}
             pageLabel={(i) => pageLabelFor(activeOpen, i)}
+            bookmarkLabels={activeOpen ? () => bookmarkLabelsFor(activeOpen) : undefined}
             editable={!!activeOpen && !activeReadOnly}
             onBookmarks={(tree) => activeOpen?.store.setBookmarks(tree)}
             onPlaces={(list) => activeOpen?.store.setPlaces(list)}
@@ -13469,6 +13511,9 @@ export function App() {
           busy={exportBusy}
           initialFilters={prefs.excludeFilteredOnExport ? listFilters : {}}
           initialSort={listSort}
+          visibleColumns={visibleListColumns.map((c) => c.key)}
+          remembered={ws.summaryChoices ?? null}
+          onRemember={(choices) => updateWorkspace((w) => ({ ...w, summaryChoices: choices }))}
           onExport={(req) => void runExport(req)}
           onDownload={download}
           onClose={() => setSummaryOpen(false)}

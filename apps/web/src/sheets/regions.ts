@@ -1,7 +1,24 @@
-import { textInRegion, type Region, type Word } from '@nb/sheets';
+import { pageTurn, regionOnPage, textInRegion, type Region, type Word } from '@nb/sheets';
 import { parseScaleText, type Scale } from '@nb/measure';
 
 export { textInRegion, type Region } from '@nb/sheets';
+
+/** A page's size and words, as read for the region panels. */
+type RegionPage = { width: number; height: number; words: readonly Word[] } | null | undefined;
+
+/**
+ * The boxes as they fall on `page`: each drawn on another page moves to the same place relative to
+ * this page's box (scaled by page size, turned with a page turned a quarter).
+ */
+export function regionsOnPage(regions: readonly Region[], texts: readonly RegionPage[], page: number): Region[] {
+  const to = texts[page];
+  if (!to) return [...regions];
+  return regions.map((r) => {
+    const from = r.pageIndex !== undefined ? texts[r.pageIndex] : undefined;
+    if (!from || r.pageIndex === page) return r;
+    return regionOnPage(r, { width: from.width, height: from.height, turn: pageTurn(from.words) }, { width: to.width, height: to.height, turn: pageTurn(to.words) });
+  });
+}
 
 /** A page label from several boxes: each box's text, joined by `separator`, skipping empty ones. */
 export function labelFromRegions(words: readonly Word[], regions: readonly Region[], separator: string): string {
