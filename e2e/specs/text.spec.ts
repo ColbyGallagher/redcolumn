@@ -231,6 +231,8 @@ test.describe('text markups', () => {
 
   test('a middle-aligned box edits with its text centred, as it renders', async ({ app }) => {
     await app.tool('text');
+    // On the one-row toolbar the alignment buttons are past the bar's end, in More.
+    await app.moreTools();
     await app.page.getByRole('button', { name: 'Align middle' }).click();
     await app.drag([300, 450], [600, 600]);
     await expect(editor(app)).toBeVisible();

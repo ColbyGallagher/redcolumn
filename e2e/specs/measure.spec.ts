@@ -156,12 +156,18 @@ test.describe('measure tools', () => {
     // Switch Pick Line to Length, hover the top wall, press Tab to select the connected room chain,
     // and click: promotes Length -> Polylength measuring the full 60'-0" room perimeter.
     await app.tool('pickLine');
+    // The one-row toolbar folds Pick Line's options behind More when they do not fit (folded, they are
+    // hidden from the accessibility tree too).
+    await app.moreTools();
     await app.page.getByRole('combobox', { name: 'Create as' }).selectOption('length');
+    await app.lessTools();
     // Re-read client coordinates after selecting Length (its Arrows/Text controls can wrap the toolbar).
     const wall2 = await app.at([r.x + r.w / 2, r.y]);
     await app.page.mouse.move(wall2.x, wall2.y);
     await app.page.keyboard.press('Tab');
+    await app.moreTools();
     await expect(app.page.getByRole('combobox', { name: 'Select' })).toHaveValue('chain');
+    await app.lessTools();
     await app.page.mouse.click(wall2.x, wall2.y);
     await expect.poll(async () => (await app.markups()).length).toBe(2);
     const second = (await app.markups())[1]!;
