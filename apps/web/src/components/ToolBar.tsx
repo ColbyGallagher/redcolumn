@@ -1214,10 +1214,12 @@ function Cluster({ id, label, kind, show = true, children }: { id?: string; labe
  * commits to them on Enter, on blur, or when the selection changes under it (a click on another
  * markup), so a half-typed edit is never lost nor moved to the markup clicked next.
  */
-type IdentityTarget = { ids: readonly string[]; store: NonNullable<ToolBarProps['selection']>['store'] };
+type IdentityTarget =
+  | { kind: 'markups'; ids: readonly string[]; store: NonNullable<ToolBarProps['selection']>['store'] }
+  | { kind: 'tool'; tool: string; presetId: string | undefined };
 
-function IdentityInput({ list, name, value, mixed, disabled, targets, onCommit }: { list?: string; name: string; value: string; mixed: boolean; disabled: boolean; targets: IdentityTarget | null; onCommit: (value: string, targets: IdentityTarget | null) => void }) {
-  const typedFor = useRef<{ targets: IdentityTarget | null; value: string } | null>(null);
+function IdentityInput({ list, name, value, mixed, disabled, targets, onCommit }: { list?: string; name: string; value: string; mixed: boolean; disabled: boolean; targets: IdentityTarget; onCommit: (value: string, targets: IdentityTarget) => void }) {
+  const typedFor = useRef<{ targets: IdentityTarget; value: string } | null>(null);
   const commitRef = useRef(onCommit);
   commitRef.current = onCommit;
   const flush = () => {
@@ -1237,11 +1239,17 @@ function IdentityInput({ list, name, value, mixed, disabled, targets, onCommit }
       placeholder={mixed ? msg('Mixed') : undefined}
       disabled={disabled}
       onChange={(e) => {
-        typedFor.current = { targets: typedFor.current?.targets ?? targets, value: e.currentTarget.value };
+        typedFor.current = { targets: typedFor.current ? typedFor.current.targets : targets, value: e.currentTarget.value };
       }}
       onBlur={flush}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') e.currentTarget.blur();
+        if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur();
+        // Escape drops the draft; the ribbon may unmount right after, and that must not commit it.
+        if (e.key === 'Escape') {
+          typedFor.current = null;
+          e.currentTarget.value = value;
+          e.currentTarget.blur();
+        }
       }}
     />
   );
@@ -1298,9 +1306,12 @@ export function MarkupFields({ tools, state, markups, selection, enabled, pageSc
    * tool (null). A field commits when it loses focus, which can be after a click has picked another
    * markup: the edit still goes where it was typed.
    */
-  const commit = (f: IdentityField, value: string, typedFor: IdentityTarget | null) => {
+  const commit = (f: IdentityField, value: string, typedFor: IdentityTarget) => {
     if (!enabled) return;
-    if (!typedFor) {
+    if (typedFor.kind === 'tool') {
+      // The tool changed before the edit was committed: the draft belongs to the old tool, not the new one.
+      const now = tools.getState();
+      if (now.tool !== typedFor.tool || now.preset?.id !== typedFor.presetId) return;
       if (value !== toolIdentity(base, edits, f)) tools.setToolFields({ [f]: value });
       return;
     }
@@ -1314,8 +1325,8 @@ export function MarkupFields({ tools, state, markups, selection, enabled, pageSc
       for (const m of targets) store.update(m.id, identityPatch(m, f, value));
     });
   };
-  const selectedIds: IdentityTarget | null = sel ? { ids: sel.markups.map((m) => m.id), store: sel.store } : null;
-  const idKey = sel ? sel.markups.map((m) => m.id).join(',') : `tool:${state.tool}`;
+  const identityTarget: IdentityTarget = sel ? { kind: 'markups', ids: sel.markups.map((m) => m.id), store: sel.store } : { kind: 'tool', tool: state.tool, presetId: preset?.id };
+  const idKey = sel ? sel.markups.map((m) => m.id).join(',') : `tool:${state.tool}:${preset?.id ?? ''}`;
   const depthType = sel ? sel.markups[0]!.type : state.tool;
   const depth = sel
     ? sharedDepth(sel.markups)
@@ -1370,7 +1381,7 @@ export function MarkupFields({ tools, state, markups, selection, enabled, pageSc
         value={current.value}
         mixed={current.mixed}
         disabled={!enabled}
-        targets={selectedIds}
+        targets={identityTarget}
         onCommit={(value, ids) => commit(f, value, ids)}
       />
     </label>
@@ -1397,8 +1408,8 @@ export function MarkupFields({ tools, state, markups, selection, enabled, pageSc
           disabled={!enabled}
           onChange={(e) => {
             const v = e.target.value;
-            if (v === NEW_LAYER) void askLayer?.().then((name) => name && commit('layer', name.trim(), selectedIds));
-            else commit('layer', v, selectedIds);
+            if (v === NEW_LAYER) void askLayer?.().then((name) => name && commit('layer', name.trim(), identityTarget));
+            else commit('layer', v, identityTarget);
           }}
         >
           {layer.mixed && (
