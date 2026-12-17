@@ -33,6 +33,7 @@ Choose where to look from the list under the search box:
 - **Case Sensitive** — finds *Wall* but not *WALL*.
 - **Whole Words Only** — finds *A-201* but not *A-2011*.
 - **Zoom to Search Results** — zooms in on each match when you click it; turn it off to keep your current zoom (also in {{File > Preferences… > General > Navigation}}).
+- **Centre on Search Results** — centres the view on each match when you click it; turn it off and the view moves only when the match is out of sight (and does not zoom), so the page stays where you put it (also in {{File > Preferences… > General > Navigation}}). Your choice is remembered.
 
 ## Redact what you found
 
