@@ -282,6 +282,7 @@ import { LinksPanel } from './components/LinksPanel';
 import { StandardsWizard } from './components/standardsWizard/StandardsWizard';
 import type { WizardStepId } from './sheets/standardsWizard';
 import { inked, type TaughtMark } from './sheets/marks';
+import { titlesFromRegion } from './sheets/titleRegion';
 import { forgetText, fromOtherTools, importPdfAnnotations, readGeoRegions, readPdfAnnotations, indexFromText, linkFromMarks, linkFromText, loadPageTexts, repairSquareImages, stitchFromText, type IndexProgress } from './sheets/indexer';
 import { requireOnline } from './offline/network';
 import { updateGate } from './offline/updates';
@@ -726,6 +727,23 @@ function revisionStamp(t: number): string {
 function pageLabelFor(o: OpenFile | null, pageIndex: number): string {
   const sheet = o?.store.allSheets()[pageIndex];
   return sheet?.number ? `${sheet.number}${sheet.title ? ` ${sheet.title}` : ''}` : `Page ${pageIndex + 1}`;
+}
+
+/**
+ * Bookmark names for every page (Bookmarks › From labels): the page label, and for a sheet with a
+ * number but no title (a scan read by OCR after its sheets were found) the text where the other
+ * sheets print their title.
+ */
+async function bookmarkLabelsFor(o: OpenFile): Promise<string[]> {
+  const sheets = o.store.allSheets();
+  const count = o.doc.pages.length;
+  const titles = Array.from({ length: count }, (_, i) => sheets[i]?.title ?? null);
+  const missing = Array.from({ length: count }, (_, i) => !!sheets[i]?.number && !titles[i]);
+  const found = missing.some(Boolean) ? titlesFromRegion(await loadPageTexts(() => readFile(o.file.hash), o.store, () => {}), titles) : new Map<number, string>();
+  return Array.from({ length: count }, (_, i) => {
+    const title = missing[i] ? found.get(i) : undefined;
+    return title ? `${sheets[i]!.number} ${title}` : pageLabelFor(o, i);
+  });
 }
 
 /** The PDF's outline as bookmarks (entries without a destination here go to the first page). */
@@ -1819,7 +1837,7 @@ export function App() {
       onFollowLink: (link) => followLinkRef.current(link),
       defaultFields: () => defaultFieldsFor(front()?.store),
       onCreated: recordRecent,
-      onRegion: (_pageIndex, rect) => regionRef.current(rect),
+      onRegion: (pageIndex, rect) => regionRef.current({ ...rect, pageIndex }),
       onMatchLine: (pageIndex, p0, p1) => matchLineRef.current(pane, pageIndex, p0, p1),
       onStitchRegion: (pageIndex, points) => stitchRegionRef.current(pane, pageIndex, points),
       onPortalDrawn: (pageIndex, points) => portalDrawnRef.current(pane, pageIndex, points),
@@ -10897,6 +10915,7 @@ export function App() {
             pageCount={pageCount}
             currentPage={pageIndex}
             pageLabel={(i) => pageLabelFor(activeOpen, i)}
+            bookmarkLabels={activeOpen ? () => bookmarkLabelsFor(activeOpen) : undefined}
             editable={!!activeOpen && !activeReadOnly}
             onBookmarks={(tree) => activeOpen?.store.setBookmarks(tree)}
             onPlaces={(list) => activeOpen?.store.setPlaces(list)}
