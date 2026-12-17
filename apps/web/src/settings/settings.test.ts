@@ -134,6 +134,11 @@ test('zoomToSearchResults defaults to true and parses from exported preferences'
   assert.deepEqual(settings.parse(JSON.stringify({ settings: { zoomToSearchResults: false } })), { zoomToSearchResults: false });
 });
 
+test('centreSearchResults defaults to true and parses from exported preferences', () => {
+  assert.equal(DEFAULT_SETTINGS.centreSearchResults, true);
+  assert.deepEqual(settings.parse(JSON.stringify({ settings: { centreSearchResults: false } })), { centreSearchResults: false });
+});
+
 test('pickboxCursor defaults to false and parses from exported preferences', () => {
   assert.equal(DEFAULT_SETTINGS.pickboxCursor, false);
   assert.deepEqual(settings.parse(JSON.stringify({ settings: { pickboxCursor: true } })), { pickboxCursor: true });

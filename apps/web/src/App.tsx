@@ -164,7 +164,7 @@ import { Ribbon, ToolbarDisplayMenu } from './components/Ribbon';
 import { copyLayers, keepExtractedLayers, keepInsertedLayers } from './documents/importedLayers';
 import { buildCommands, type Command, type CommandActions } from './commands/appCommands';
 import { commandPolicy } from './commands/commandPolicy';
-import { comboOf, formatCombo, keyMap } from './commands/keys';
+import { commandForCombo, comboOf, formatCombo, keyMap } from './commands/keys';
 import { shortcutLabel } from './commands/shortcuts';
 import { ContextMenu, SEP, type ContextMenuState, type MenuEntry } from './components/ContextMenu';
 import { CommentDialog } from './components/CommentDialog';
@@ -2354,7 +2354,8 @@ export function App() {
       const viewer = useB ? ctlB.viewer : ctl?.viewer;
       const tools = useB ? ctlB.tools : ctl?.tools;
       if (!viewer || !tools) return;
-      const zoomToHit = settings.get().zoomToSearchResults;
+      const centre = settings.get().centreSearchResults;
+      const zoomToHit = settings.get().zoomToSearchResults && centre;
       if (!hit.rects.length) {
         viewer.goToPage(hit.pageIndex, !zoomToHit);
       } else {
@@ -2365,8 +2366,10 @@ export function App() {
           viewer.goToPage(hit.pageIndex);
           // Enough context to read the match in its surroundings.
           viewer.zoomToRect({ x: rect.x - 150, y: rect.y - 100, w: rect.w + 300, h: rect.h + 200 }, 1, hit.pageIndex);
-        } else {
+        } else if (centre) {
           viewer.panToRect(rect, hit.pageIndex);
+        } else {
+          viewer.revealRect(rect, hit.pageIndex);
         }
       }
       tools.setHighlights(searchHits.current, searchHits.current.indexOf(hit));
@@ -6155,7 +6158,7 @@ export function App() {
         // Everything else runs a command through the active profile's shortcuts.
         const combo = comboOf(e);
         const all = commandsRef.current;
-        const id = combo ? keyMap([...all.keys()], profiles.active().state.shortcuts).get(combo) : undefined;
+        const id = commandForCombo(keyMap([...all.keys()], profiles.active().state.shortcuts), combo);
         const command = id ? all.get(id) : undefined;
         if (!command) return;
         // Paste arrives as the browser's paste event instead, which carries the system clipboard;

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { assignKey, comboOf, DEFAULT_KEYS, formatCombo, keyMap, platformKeys, keysFor, removeKey, resetKeys } from './keys.ts';
+import { assignKey, commandForCombo, comboOf, DEFAULT_KEYS, formatCombo, keyMap, platformKeys, keysFor, removeKey, resetKeys } from './keys.ts';
 
 const ev = (key: string, mods: { ctrl?: boolean; shift?: boolean; alt?: boolean; meta?: boolean; code?: string } = {}) => ({
   key,
@@ -63,4 +63,17 @@ test('assigning a shortcut takes it from the command that had it', () => {
   const removed = removeKey(next, 'tool.arrow', 'A');
   assert.deepEqual(keysFor('tool.arrow', removed), ['L']);
   assert.deepEqual(keysFor('tool.arrow', resetKeys(removed, 'tool.arrow')), ['A']);
+});
+
+test('Backspace runs what Delete runs, unless Backspace has a command of its own', () => {
+  const map = keyMap(['edit.delete', 'edit.cut'], {});
+  // A Mac's Delete key sends Backspace; fn+Delete sends Delete.
+  assert.equal(commandForCombo(map, comboOf(ev('Backspace'))), 'edit.delete');
+  assert.equal(commandForCombo(map, comboOf(ev('Delete'))), 'edit.delete');
+  assert.equal(commandForCombo(map, comboOf(ev('Backspace', { shift: true }))), 'edit.cut');
+  assert.equal(commandForCombo(map, comboOf(ev('Backspace', { meta: true }))), undefined);
+  // A user's own Backspace shortcut wins.
+  const own = keyMap(['edit.delete', 'edit.undo'], { 'edit.undo': ['Backspace'] });
+  assert.equal(commandForCombo(own, 'Backspace'), 'edit.undo');
+  assert.equal(commandForCombo(map, null), undefined);
 });

@@ -316,6 +316,10 @@ export interface Settings {
   pageLayout: 'auto' | 'single' | 'continuous' | 'sideBySide' | 'continuousSideBySide';
   /** Initial zoom when a document is first shown: Auto fits the page in single/side-by-side and fits the width in continuous. */
   pageZoom: 'auto' | 'fitPage' | 'fitWidth' | 'actualSize';
+  /** Preset size (a PAGE_SIZES id) the New PDF window starts on. */
+  newPdfSize: string;
+  /** The New PDF window starts on Landscape. */
+  newPdfLandscape: boolean;
   /** Show the first page alone on the right (as a book cover) when opening in Side-by-Side layout. */
   coverPage: boolean;
   /** Highest zoom the view allows, in percent. */
@@ -335,6 +339,8 @@ export interface Settings {
   wheelSensitivity: number;
   /** Clicking a search result zooms in on it (otherwise the view moves to it at the current zoom). */
   zoomToSearchResults: boolean;
+  /** Clicking a search result centres the match in the view. Off: the view only moves when the match is out of sight (and never zooms). */
+  centreSearchResults: boolean;
   // General › Grid & Snap
   /** Snap to Content: nearest point on straight lines. */
   snapLines: boolean;
@@ -600,6 +606,8 @@ export const DEFAULT_SETTINGS: Settings = {
   autosave: false,
   pageLayout: 'auto',
   pageZoom: 'auto',
+  newPdfSize: 'letter',
+  newPdfLandscape: false,
   coverPage: false,
   maxZoom: 6400,
   syncSplitView: false,
@@ -608,6 +616,7 @@ export const DEFAULT_SETTINGS: Settings = {
   continuousWheel: 'scroll',
   wheelSensitivity: 4,
   zoomToSearchResults: true,
+  centreSearchResults: true,
   snapLines: true,
   snapCurves: true,
   snapMidpoints: true,

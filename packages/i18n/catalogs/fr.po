@@ -618,6 +618,10 @@ msgid "Delete Row {number}"
 msgstr "Supprimer la ligne {number}"
 
 #: apps/web/src/App.tsx
+msgid "Delete Selected from Count"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Delete page {page}? Markups on it are deleted too."
 msgstr "Supprimer la page {page} ? Les marquages qu’elle contient sont également supprimés."
 
@@ -11406,7 +11410,7 @@ msgstr "Modèles intégrés"
 msgid "Custom…"
 msgstr "Personnalisé…"
 
-#: apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ShapeGeometry.tsx apps/web/src/components/SketchBar.tsx
+#: apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ShapeGeometry.tsx apps/web/src/components/SketchBar.tsx apps/web/src/components/ToolBar.tsx
 msgid "Height"
 msgstr "Hauteur"
 
@@ -11445,6 +11449,10 @@ msgstr "Comme la page {number} ({value2})"
 #: apps/web/src/components/NewPdfDialog.tsx
 msgid "Save Open PDF as Template"
 msgstr "Enregistrer le PDF ouvert comme modèle"
+
+#: apps/web/src/components/NewPdfDialog.tsx
+msgid "Set as default size/orientation"
+msgstr ""
 
 #: apps/web/src/components/NewPdfDialog.tsx
 msgid "Start from"
@@ -12156,6 +12164,14 @@ msgstr "Orientation portrait de l’appareil photo"
 msgid "Categories"
 msgstr "Catégories"
 
+#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/SearchPanel.tsx
+msgid "Centre on Search Results"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/SearchPanel.tsx
+msgid "Centre the view on a search result when clicking it (off only moves the view when the match is out of sight, and does not zoom)"
+msgstr ""
+
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Centres of circles and arcs, in the drawing and in markups"
 msgstr "Centres des cercles et des arcs, dans le dessin et dans les marquages"
@@ -12239,6 +12255,10 @@ msgstr "Degrés décimaux"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Default Image Encoding"
 msgstr "Encodage d’image par défaut"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Default Size for New PDFs"
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Default Template"
@@ -12563,6 +12583,10 @@ msgstr "Jamais"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "New Category"
 msgstr "Nouvelle catégorie"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "New PDFs Start in Landscape"
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "New Page"
@@ -15104,7 +15128,7 @@ msgstr "Vertical"
 msgid "Wall area"
 msgstr "Surface de mur"
 
-#: apps/web/src/components/PropertiesPanel.tsx
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "Wall height: gives the wall area"
 msgstr "Hauteur de mur : donne la surface de mur"
 
@@ -15921,6 +15945,10 @@ msgid "App"
 msgstr ""
 
 #: apps/web/src/components/Ribbon.tsx
+msgid "Area unit"
+msgstr ""
+
+#: apps/web/src/components/Ribbon.tsx
 msgid "Array"
 msgstr "Matrice"
 
@@ -16375,6 +16403,10 @@ msgstr "Unités et échelle"
 #: apps/web/src/components/Ribbon.tsx
 msgid "Views ▾"
 msgstr "Vues ▾"
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "Volume unit"
+msgstr ""
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "Website"
