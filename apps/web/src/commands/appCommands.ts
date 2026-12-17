@@ -2,6 +2,7 @@ import { msg } from '@nb/i18n';
 import { BATCH_KINDS, batchLabel, type BatchKind } from '../components/BatchDialog';
 import type { ModelAction, ModelState } from '@nb/model3d';
 import { model3dCommands } from './model3dCommands';
+import { layoutCommands } from './layoutCommands';
 import { desktop } from '../desktop/host';
 import { applyCommandPolicy } from './commandPolicy';
 import type { Settings } from '../settings/settings';
@@ -131,7 +132,8 @@ export interface CommandActions {
   zoomOut: () => void;
   singlePage: () => void;
   continuous: () => void;
-  spread: (columns: 1 | 2, cover: boolean, continuous: boolean) => void;
+  /** Side-by-side and cover page; `continuous` sets the page mode, left out it keeps the mode the view is in now. */
+  spread: (columns: 1 | 2, cover: boolean, continuous?: boolean) => void;
   splitHorizontal: () => void;
   sync: (mode: 'document' | 'page' | null) => void;
   magnifier: () => void;
@@ -554,11 +556,7 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('view.actualSize', 'View', msg('Actual Size'), a.actualSize, doc),
     cmd('view.zoomIn', 'View', msg('Zoom In'), a.zoomIn, doc),
     cmd('view.zoomOut', 'View', msg('Zoom Out'), a.zoomOut, doc),
-    cmd('view.singlePage', 'View', msg('Single Page'), () => (s.columns === 2 ? a.spread(1, s.cover, false) : a.singlePage()), doc, doc && !s.continuous && !s.stitched && s.columns === 1),
-    cmd('view.continuous', 'View', msg('Continuous Pages'), () => (s.columns === 2 ? a.spread(1, s.cover, true) : a.continuous()), doc, s.continuous && s.columns === 1),
-    cmd('view.sideBySide', 'View', msg('Side-by-Side'), () => a.spread(2, s.cover, false), doc, doc && !s.continuous && !s.stitched && s.columns === 2),
-    cmd('view.continuousSideBySide', 'View', msg('Continuous Side-by-Side'), () => a.spread(2, s.cover, true), doc, s.continuous && s.columns === 2),
-    cmd('view.coverPage', 'View', msg('Show Cover Page in Side-by-Side'), () => a.spread(s.columns, !s.cover, s.continuous), doc, s.cover),
+    ...layoutCommands(a, s),
     cmd('view.rotateClockwise', 'View', msg('Rotate View Clockwise'), () => a.rotateView(1), doc),
     cmd('view.rotateCounterclockwise', 'View', msg('Rotate View Counterclockwise'), () => a.rotateView(-1), doc),
     cmd('view.split', 'View', msg('Split Vertical'), s.split && !s.splitHorizontal ? a.unsplit : a.split, doc || unsplitsView, s.split && !s.splitHorizontal),
