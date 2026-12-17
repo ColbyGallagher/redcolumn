@@ -91,6 +91,90 @@ test.describe('subject, label and layer in the Markup Format tab', () => {
     expect(await app.toolState()).toMatchObject({ tool: 'area' });
   });
 
+  for (const how of ['list', 'page'] as const) {
+    test(`the subject goes to the callout picked from the ${how}, not to the cloud drawn before it`, async ({ app }) => {
+      await app.tool('cloud');
+      await app.drag([150, 150], [250, 220]);
+      await app.tool('callout');
+      await app.drag([400, 400], [500, 440]);
+      await expect(app.page.locator('div.text-editor')).toBeVisible();
+      await app.page.keyboard.type('CHECK');
+      await app.page.keyboard.press('Control+Enter');
+      await expect(app.page.locator('div.text-editor')).toHaveCount(0);
+      await app.tool('select');
+      const all = await rows(app);
+      const cloud = all.find((m) => m.type === 'cloud')!;
+      const callout = all.find((m) => m.type === 'callout')!;
+      // The cloud was selected before; now the callout is.
+      await select(app, [cloud.id]);
+      if (how === 'list') {
+        if (!(await app.page.locator('.markups-scroll').isVisible())) await app.cmd('window.markups');
+        await app.page.locator(`.markups tbody tr[data-id="${callout.id}"]`).click();
+      } else {
+        await select(app, []);
+        const box = await app.at([450, 420]);
+        await app.page.mouse.click(box.x, box.y);
+      }
+      await ribbon(app).getByRole('tab', { name: 'Markup Format' }).click();
+      await commit(app, 'Subject', 'Door note');
+      await expect.poll(async () => (await rows(app)).find((m) => m.id === callout.id)?.subject).toBe('Door note');
+      expect((await rows(app)).find((m) => m.id === cloud.id)?.subject).toBeUndefined();
+    });
+  }
+
+  for (const [name, role] of [['Subject', 'combobox'], ['Label', 'textbox']] as const) {
+    test(`a ${name.toLowerCase()} typed for the callout stays with it when the cloud is clicked before Enter`, async ({ app }) => {
+      await app.tool('cloud');
+      await app.drag([150, 150], [250, 220]);
+      await app.tool('callout');
+      await app.drag([400, 400], [500, 440]);
+      await expect(app.page.locator('div.text-editor')).toBeVisible();
+      await app.page.keyboard.type('CHECK');
+      await app.page.keyboard.press('Control+Enter');
+      await expect(app.page.locator('div.text-editor')).toHaveCount(0);
+      await app.tool('select');
+      const all = await rows(app);
+      const cloud = all.find((m) => m.type === 'cloud')!;
+      const callout = all.find((m) => m.type === 'callout')!;
+      await select(app, [callout.id]);
+      await ribbon(app).getByRole('tab', { name: 'Markup Format' }).click();
+      const field = ribbon(app).getByRole(role, { name, exact: true });
+      if (name === 'Subject') await expect(field).toHaveValue('Callout');
+      await field.fill('Door note');
+      // Without Enter, the next click picks the cloud's outline on the page.
+      const edge = await app.at([200, 150]);
+      await app.page.mouse.click(edge.x, edge.y);
+      await expect.poll(async () => (await app.toolState()).selected).toEqual([cloud.id]);
+      const key = name === 'Subject' ? 'subject' : 'label';
+      await expect.poll(async () => (await rows(app)).find((m) => m.id === callout.id)?.[key]).toBe('Door note');
+      expect((await rows(app)).find((m) => m.id === cloud.id)?.[key]).toBeUndefined();
+    });
+  }
+
+  test('Escape drops a half-typed subject instead of committing it', async ({ app }) => {
+    const [id] = await drawRooms(app, 1);
+    await select(app, [id!]);
+    await ribbon(app).getByRole('tab', { name: 'Markup Format' }).click();
+    const field = ribbon(app).getByRole('combobox', { name: 'Subject', exact: true });
+    const before = await field.inputValue();
+    await field.fill('Never saved');
+    await field.press('Escape');
+    await expect(field).toHaveValue(before);
+    await app.page.mouse.click(10, 10);
+    expect((await rows(app)).find((m) => m.id === id)?.subject).toBeUndefined();
+  });
+
+  test('a subject typed for one drawing tool does not move to the tool picked next', async ({ app }) => {
+    await app.tool('area');
+    await ribbon(app).getByRole('tab', { name: 'Markup Format' }).click();
+    await ribbon(app).getByRole('combobox', { name: 'Subject', exact: true }).fill('Floor Finish');
+    // Switching tools before Enter: the half-typed edit must not land on the cloud tool.
+    await app.tool('cloud');
+    const fields = await app.page.evaluate(() => (window.__nb.tools.getState() as unknown as { tool: string; toolFields?: Record<string, unknown> }));
+    expect(fields.tool).toBe('cloud');
+    expect(fields.toolFields?.subject).toBeUndefined();
+  });
+
   test('a Tool Chest tool is saved back with its edited subject', async ({ app }) => {
     const [id] = await drawRooms(app, 1);
     await select(app, [id!]);
