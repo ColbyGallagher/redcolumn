@@ -12164,6 +12164,14 @@ msgstr "Orientação vertical da câmara"
 msgid "Categories"
 msgstr "Categorias"
 
+#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/SearchPanel.tsx
+msgid "Centre on Search Results"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/SearchPanel.tsx
+msgid "Centre the view on a search result when clicking it (off only moves the view when the match is out of sight, and does not zoom)"
+msgstr ""
+
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Centres of circles and arcs, in the drawing and in markups"
 msgstr "Centros de círculos e arcos, no desenho e nas marcações"

@@ -12164,6 +12164,14 @@ msgstr "Orientation portrait de l’appareil photo"
 msgid "Categories"
 msgstr "Catégories"
 
+#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/SearchPanel.tsx
+msgid "Centre on Search Results"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/SearchPanel.tsx
+msgid "Centre the view on a search result when clicking it (off only moves the view when the match is out of sight, and does not zoom)"
+msgstr ""
+
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Centres of circles and arcs, in the drawing and in markups"
 msgstr "Centres des cercles et des arcs, dans le dessin et dans les marquages"

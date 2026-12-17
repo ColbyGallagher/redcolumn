@@ -5,6 +5,7 @@ import { deskColour } from '../theme/themes';
 import { applyAffine, composeAffine, IDENTITY, invertAffine, rotationAffine, type Affine } from './affine';
 import { fitWidthView } from './fitWidthView';
 import { keepView, type KeepPlan } from './keepView';
+import { revealPan } from './revealPan';
 import { spreadRows } from './layout';
 import { axisAligned, backingSize, snapOffset, type DeviceSize } from './pixelGrid';
 import { settleWait, sharpCovers, sharpMatches, sharpRect, sharpWanted, type SharpImage } from './settleRender';
@@ -1083,6 +1084,29 @@ export class TileViewer {
   }
 
   /** Shows a rect in a page's space without changing the current zoom. */
+  /** Brings a page rectangle into view without recentring it: the view does not move when the rectangle is already visible. */
+  revealRect(r: { x: number; y: number; w: number; h: number }, pageIndex = this.pageIndex) {
+    if (!this.doc) return;
+    const index = Math.max(0, Math.min(this.doc.pages.length - 1, pageIndex));
+    const savedZoom = this.zoom;
+    if (this.mode !== 'stitch' && !this.placementOf(index)) this.showPages(index);
+    this.pageIndex = index;
+    this.zoom = savedZoom;
+    const corners = [
+      [r.x, r.y],
+      [r.x + r.w, r.y],
+      [r.x + r.w, r.y + r.h],
+      [r.x, r.y + r.h],
+    ].map((c) => this.pageToWorld(index, c as PagePoint));
+    const xs = corners.map((c) => c[0]);
+    const ys = corners.map((c) => c[1]);
+    const { clientWidth: cw, clientHeight: ch } = this.canvas;
+    const pan = revealPan({ x: this.panX, y: this.panY }, this.zoom, { w: cw, h: ch }, { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) });
+    this.panX = pan.x;
+    this.panY = pan.y;
+    this.invalidate();
+  }
+
   panToRect(r: { x: number; y: number; w: number; h: number }, pageIndex = this.pageIndex) {
     if (!this.doc) return;
     const index = Math.max(0, Math.min(this.doc.pages.length - 1, pageIndex));
