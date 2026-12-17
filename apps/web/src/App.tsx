@@ -2354,7 +2354,8 @@ export function App() {
       const viewer = useB ? ctlB.viewer : ctl?.viewer;
       const tools = useB ? ctlB.tools : ctl?.tools;
       if (!viewer || !tools) return;
-      const zoomToHit = settings.get().zoomToSearchResults;
+      const centre = settings.get().centreSearchResults;
+      const zoomToHit = settings.get().zoomToSearchResults && centre;
       if (!hit.rects.length) {
         viewer.goToPage(hit.pageIndex, !zoomToHit);
       } else {
@@ -2365,8 +2366,10 @@ export function App() {
           viewer.goToPage(hit.pageIndex);
           // Enough context to read the match in its surroundings.
           viewer.zoomToRect({ x: rect.x - 150, y: rect.y - 100, w: rect.w + 300, h: rect.h + 200 }, 1, hit.pageIndex);
-        } else {
+        } else if (centre) {
           viewer.panToRect(rect, hit.pageIndex);
+        } else {
+          viewer.revealRect(rect, hit.pageIndex);
         }
       }
       tools.setHighlights(searchHits.current, searchHits.current.indexOf(hit));

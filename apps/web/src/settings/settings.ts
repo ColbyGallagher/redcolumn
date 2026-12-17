@@ -335,6 +335,8 @@ export interface Settings {
   wheelSensitivity: number;
   /** Clicking a search result zooms in on it (otherwise the view moves to it at the current zoom). */
   zoomToSearchResults: boolean;
+  /** Clicking a search result centres the match in the view. Off: the view only moves when the match is out of sight (and never zooms). */
+  centreSearchResults: boolean;
   // General › Grid & Snap
   /** Snap to Content: nearest point on straight lines. */
   snapLines: boolean;
@@ -608,6 +610,7 @@ export const DEFAULT_SETTINGS: Settings = {
   continuousWheel: 'scroll',
   wheelSensitivity: 4,
   zoomToSearchResults: true,
+  centreSearchResults: true,
   snapLines: true,
   snapCurves: true,
   snapMidpoints: true,
