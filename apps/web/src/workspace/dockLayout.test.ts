@@ -242,3 +242,36 @@ test('window names are lower-case letters and hyphens, one per panel', () => {
   assert.equal(panelWindowName('model3dProps'), 'redcolumn-panel-model-three-d-props');
   assert.equal(panelWindowName('markups'), 'redcolumn-panel-markups');
 });
+
+test('moving an unknown panel returns the layout unchanged and does not add it', () => {
+  const d = start();
+  const snapshot = structuredClone(d);
+  assert.equal(movePanel(d, 'ghost', { zone: 'left' }), d);
+  assert.equal(movePanel(d, 'ghost', { zone: 'right', stack: 'new' }), d);
+  assert.equal(moveToSpot(d, 'ghost', 'bottom'), d);
+  assert.equal(moveToSpot(d, 'ghost', 'belowLeft'), d);
+  assert.deepEqual(d, snapshot);
+});
+
+test('a normal move leaves the layout it started from untouched', () => {
+  const d = start();
+  const snapshot = structuredClone(d);
+  const next = movePanel(d, 'pages', { zone: 'right', stack: 0 });
+  assert.notEqual(next, d);
+  assert.deepEqual(d, snapshot);
+  assert.deepEqual(moveToSpot(d, 'files', 'bottom').bottom[0]!.tabs, ['markups', 'files']);
+  assert.deepEqual(d, snapshot);
+});
+
+test('moving the only tab of a lower stack onto its own stack changes nothing', () => {
+  let d = start();
+  d = movePanel(d, 'bookmarks', { zone: 'left', stack: 'new' });
+  d = movePanel(d, 'properties', { zone: 'left', stack: 'new' });
+  assert.deepEqual(d.left.map((s) => s.tabs.length), [3, 1, 1]);
+  const before = structuredClone(d);
+  const same = movePanel(d, 'properties', { zone: 'left', stack: 2 });
+  assert.equal(same, d);
+  assert.deepEqual(same, before);
+  const mid = movePanel(d, 'bookmarks', { zone: 'left', stack: 1 });
+  assert.deepEqual(mid, before);
+});

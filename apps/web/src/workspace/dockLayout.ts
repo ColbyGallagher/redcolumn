@@ -153,9 +153,13 @@ function take(d: DockLayout, id: string): DockLayout {
 export function movePanel(d: DockLayout, id: string, to: DockTarget): DockLayout {
   if (to.before === id) return d;
   const from = findPanel(d, id);
+  // An unknown panel is not added, and `d` is never changed in place (callers may cache it).
+  if (!from) return d;
+  // The only tab of a lower stack moved onto that same stack is already there.
+  if (to.zone === from.zone && to.stack === from.stack && from.stack > 0 && d[from.zone][from.stack]!.tabs.length === 1) return d;
   let target = to.stack;
   // Leaving a stack below the main panel empty removes it, so a later stack moves up one.
-  if (from && typeof target === 'number' && from.zone === to.zone && from.stack > 0 && from.stack < target && d[from.zone][from.stack]!.tabs.length === 1) target -= 1;
+  if (typeof target === 'number' && from.zone === to.zone && from.stack > 0 && from.stack < target && d[from.zone][from.stack]!.tabs.length === 1) target -= 1;
   const next = take(d, id);
   const stacks = next[to.zone];
   let index: number;

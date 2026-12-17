@@ -129,3 +129,16 @@ test('a dock tree is saved with the profile and keeps the older fields in step',
   assert.deepEqual(d.right[1]!.tabs, ['markups']);
   assert.deepEqual(d.floating, ['pages']);
 });
+
+test('a malformed saved dock tree falls back to the older fields', async () => {
+  const { dockOf } = await import('./profiles.ts');
+  const known = ['files', 'pages', 'properties', 'markups'];
+  for (const bad of [{ version: 2 }, 'bad']) {
+    profiles.create('Bad dock', 'default');
+    profiles.update((s) => ({ ...s, panelOrder: ['pages', 'files'], rightPanels: ['properties'], markupsDocked: false, dock: bad as never }));
+    const d = dockOf(profiles.active().state, known);
+    assert.deepEqual(d.left[0]!.tabs, ['pages', 'files']);
+    assert.deepEqual(d.right[0]!.tabs, ['properties']);
+    assert.deepEqual(d.bottom[0]!.tabs, ['markups']);
+  }
+});
