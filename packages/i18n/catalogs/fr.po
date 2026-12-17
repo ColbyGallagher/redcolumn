@@ -5682,7 +5682,7 @@ msgstr "Comme tracé"
 msgid "Black"
 msgstr "Noir"
 
-#: apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/model3d/DisplayPanel.tsx apps/web/src/model3d/Model3dPanel.tsx
+#: apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/ColorMenu.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/model3d/DisplayPanel.tsx apps/web/src/model3d/Model3dPanel.tsx
 msgid "Colour"
 msgstr "Couleur"
 
@@ -5982,33 +5982,49 @@ msgstr "{count, plural, one {# réponse} other {# réponses}}"
 msgid "{open} open, {closed} closed on {count, plural, one {# sheet} other {# sheets}}"
 msgstr "{open} ouverts, {closed} clos sur {count, plural, one {# feuille} other {# feuilles}}"
 
-#: apps/web/src/components/ColorMenu.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CountSymbolSelect.tsx apps/web/src/components/LineStyleSelect.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/review/processSettings.ts
-msgid "Custom"
-msgstr "Personnalisé"
-
 #: apps/web/src/components/ColorMenu.tsx
-msgid "Custom {colour}"
-msgstr "{colour} personnalisé"
+msgid "Empty: drag a recent colour here to save it"
+msgstr ""
 
 #: apps/web/src/components/ColorMenu.tsx apps/web/src/components/CountSymbolSelect.tsx apps/web/src/components/LineStyleSelect.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SnapshotScaleField.tsx apps/web/src/components/ToolBar.tsx
 msgid "Mixed"
 msgstr "Mixte"
 
 #: apps/web/src/components/ColorMenu.tsx
-msgid "More colors…"
-msgstr "Autres couleurs…"
+msgid "More colours…"
+msgstr ""
 
 #: apps/web/src/components/ColorMenu.tsx
-msgid "{colour} (right-click or press Delete to remove)"
-msgstr "{colour} (clic droit ou touche Suppr pour retirer)"
+msgid "Recent colours"
+msgstr ""
+
+#: apps/web/src/components/ColorMenu.tsx
+msgid "Recent {colour}"
+msgstr ""
+
+#: apps/web/src/components/ColorMenu.tsx
+msgid "Saved colours"
+msgstr ""
+
+#: apps/web/src/components/ColorMenu.tsx
+msgid "Saved {colour}"
+msgstr ""
+
+#: apps/web/src/components/ColorMenu.tsx
+msgid "{colour} (drag to move, right-click or press Delete to remove)"
+msgstr ""
+
+#: apps/web/src/components/ColorMenu.tsx
+msgid "{colour}: recent. Drag it into a saved slot to keep it."
+msgstr ""
 
 #: apps/web/src/components/ColorMenu.tsx
 msgid "{label}: hex"
 msgstr "{label} : hexadécimal"
 
 #: apps/web/src/components/ColorMenu.tsx
-msgid "{label}: more colors"
-msgstr "{label} : autres couleurs"
+msgid "{label}: more colours"
+msgstr ""
 
 #: apps/web/src/components/ColorMenu.tsx
 msgid "{name} (mixed)"
@@ -6085,6 +6101,10 @@ msgstr "Choix"
 #: apps/web/src/components/ColumnsDialog.tsx
 msgid "Columns ({count})"
 msgstr "Colonnes ({count})"
+
+#: apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CountSymbolSelect.tsx apps/web/src/components/LineStyleSelect.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/review/processSettings.ts
+msgid "Custom"
+msgstr "Personnalisé"
 
 #: apps/web/src/components/ColumnsDialog.tsx
 msgid "Custom columns"
@@ -8406,7 +8426,7 @@ msgstr "Taille{input}"
 msgid "Submit the form data"
 msgstr "Envoyer les données du formulaire"
 
-#: apps/web/src/components/FormsPanel.tsx
+#: apps/web/src/components/FormsPanel.tsx apps/web/src/components/TextEditor.tsx apps/web/src/components/ToolBar.tsx
 msgid "Text colour"
 msgstr "Couleur du texte"
 
@@ -19741,6 +19761,10 @@ msgid "Lettered list"
 msgstr "Liste alphabétique"
 
 #: apps/web/src/components/TextEditor.tsx
+msgid "More text colours: the palette, recent and saved colours, any colour"
+msgstr ""
+
+#: apps/web/src/components/TextEditor.tsx
 msgid "Numbered list (Ctrl+Shift+7)"
 msgstr "Liste numérotée (Ctrl+Maj+7)"
 
@@ -20071,6 +20095,10 @@ msgstr "Couleur de remplissage de la zone de texte"
 #: apps/web/src/components/ToolBar.tsx
 msgid "Text box fill color: the background of the text box"
 msgstr "Couleur de remplissage de la zone de texte : l’arrière-plan de la zone de texte"
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Text colour: any colour, or the same as the line"
+msgstr ""
 
 #: apps/web/src/components/ToolBar.tsx
 msgid "Text style"
