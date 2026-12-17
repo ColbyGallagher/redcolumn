@@ -342,6 +342,38 @@ test.describe('document pages', () => {
     await expect.poll(() => app.search('FLATTENED')).toEqual([]);
   });
 
+  test("right-click › Flatten asks in the app's own dialog, never the browser's", async ({ app }) => {
+    const browserDialogs: string[] = [];
+    app.page.on('dialog', (d) => browserDialogs.push(d.message()));
+    await app.tool('rect');
+    await app.drag([300, 450], [400, 520]);
+    await app.tool('select');
+    const [m] = await app.markups();
+    await app.page.evaluate((id) => window.__nb.tools.select([id]), m!.id);
+    const flatten = async () => {
+      // Where the edge is now: selecting the markup can change the toolbar, and with it the fitted view.
+      const settled = async () => {
+        const before = await app.at([300, 480]);
+        await app.page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        const after = await app.at([300, 480]);
+        return before.x === after.x && before.y === after.y;
+      };
+      await expect.poll(settled).toBe(true);
+      const edge = await app.at([300, 480]);
+      await app.page.mouse.click(edge.x, edge.y, { button: 'right' });
+      await app.page.getByRole('menuitem', { name: 'Flatten', exact: true }).click();
+      const dialog = app.page.getByRole('dialog', { name: 'Flatten' });
+      await expect(dialog).toContainText('Flatten 1 markup into the page?');
+      return dialog;
+    };
+    // Cancel leaves the markup as it was.
+    await (await flatten()).getByRole('button', { name: 'Cancel' }).click();
+    expect((await app.markups()).map((x) => x.id)).toEqual([m!.id]);
+    await (await flatten()).getByRole('button', { name: 'Flatten' }).click();
+    await expect.poll(async () => (await app.markups()).length, { timeout: 20_000 }).toBe(0);
+    expect(browserDialogs).toEqual([]);
+  });
+
   test('document.reduceSize repacks the file and keeps its pages', async ({ app }) => {
     await app.cmd('document.reduceSize');
     await modal(app, 'Reduce File Size').locator('button[type=submit]').click();
