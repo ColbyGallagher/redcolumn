@@ -22794,6 +22794,10 @@ msgstr "Le certificat de {subjectName} est révoqué"
 msgid "{subjectName}’s certificate is unknown to its CA"
 msgstr "Le certificat de {subjectName} est inconnu de son autorité de certification"
 
+#: apps/web/src/documents/pdfa.ts
+msgid "Embedded {count, plural, one {# standard font} other {# standard fonts}} (Helvetica, Times, Courier) as the Liberation fonts, which have the same widths."
+msgstr ""
+
 #: apps/web/src/documents/pki.ts
 msgid "(status {code})"
 msgstr "(statut {code})"
