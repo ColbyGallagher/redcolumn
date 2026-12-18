@@ -43,7 +43,7 @@ export const hashKey = (key: string) => createHash('sha256').update(key).digest(
 
 /** Where blobs and folder records live: memory (tests, `--memory`) or a data directory. */
 export interface Backing {
-  load(): Promise<{ folder: FolderRecord; bytes: number }[]>;
+  load(): Promise<FolderRecord[]>;
   saveFolder(folder: FolderRecord): Promise<void>;
   deleteFolder(folderId: string): Promise<void>;
   readBlob(folderId: string, fileId: string): Promise<Uint8Array | null>;
@@ -86,18 +86,22 @@ export function diskBacking(dir: string): Backing {
   };
   const atomic = async (file: string, bytes: Uint8Array | string) => {
     const tmp = `${file}.${randomBytes(6).toString('hex')}.tmp`;
-    await fs.writeFile(tmp, bytes);
-    await fs.rename(tmp, file);
+    try {
+      await fs.writeFile(tmp, bytes);
+      await fs.rename(tmp, file);
+    } catch (err) {
+      await fs.rm(tmp, { force: true }).catch(() => {});
+      throw err;
+    }
   };
   return {
     async load() {
       await fs.mkdir(dir, { recursive: true });
-      const out: { folder: FolderRecord; bytes: number }[] = [];
+      const out: FolderRecord[] = [];
       for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
         if (!entry.isDirectory() || !TOKEN.test(entry.name)) continue;
         try {
-          const folder = JSON.parse(await fs.readFile(path.join(dir, entry.name, 'folder.json'), 'utf8')) as FolderRecord;
-          out.push({ folder, bytes: folder.files.reduce((n, f) => n + f.size, 0) });
+          out.push(JSON.parse(await fs.readFile(path.join(dir, entry.name, 'folder.json'), 'utf8')) as FolderRecord);
         } catch {
           // A folder whose record was never finished: skipped (its blobs stay for an operator to look at).
         }
@@ -139,10 +143,18 @@ export class RelayError extends Error {
 export interface StoreLimits {
   /** Largest single file. */
   maxFileBytes: number;
-  /** All files of all folders together. */
+  /** All files of all folders together, their metadata included (see `metaBytes`). */
   maxTotalBytes: number;
   maxFolders: number;
   maxFilesPerFolder: number;
+  /** One folder's files and their metadata together. */
+  maxBytesPerFolder: number;
+  /** One folder's metadata alone: it is held in memory and rewritten in full to folder.json on every change. */
+  maxMetaBytesPerFolder: number;
+  /** A folder nobody has reached for this long (milliseconds) is ended by `sweep`; 0 keeps folders for ever. */
+  sessionTtlMs: number;
+  /** Changes one folder may have waiting (each can hold a whole upload in memory); past it a change is refused as busy. */
+  maxQueuedPerFolder: number;
 }
 
 export const DEFAULT_LIMITS: StoreLimits = {
@@ -150,10 +162,40 @@ export const DEFAULT_LIMITS: StoreLimits = {
   maxTotalBytes: 20 * 1024 * 1024 * 1024,
   maxFolders: 10_000,
   maxFilesPerFolder: 20_000,
+  maxBytesPerFolder: 1024 * 1024 * 1024,
+  maxMetaBytesPerFolder: 8 * 1024 * 1024,
+  sessionTtlMs: 30 * 24 * 3600 * 1000,
+  maxQueuedPerFolder: 64,
 };
 
-/** The most a file's properties may hold, as JSON. */
+/** The most a file's properties may hold, as UTF-8 JSON. */
 export const MAX_PROPS_BYTES = 8 * 1024;
+export const MAX_NAME_LENGTH = 255;
+export const MAX_MIME_LENGTH = 255;
+/** What a file's record costs besides its name, type and properties (ids, owner, times, JSON punctuation). */
+export const FILE_OVERHEAD_BYTES = 256;
+
+/** What a file's record weighs, which counts toward the limits like its bytes do, so empty files are not free. */
+export function metaBytes(f: Pick<FileRecord, 'name' | 'mimeType' | 'properties'>): number {
+  return FILE_OVERHEAD_BYTES + Buffer.byteLength(f.name) + Buffer.byteLength(f.mimeType) + Buffer.byteLength(JSON.stringify(f.properties));
+}
+
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/** A plain copy of caller-supplied properties: string values only, prototype-polluting keys dropped. */
+export function cleanProperties(input: unknown): Record<string, string> {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new RelayError(400, 'Properties must be an object of strings.');
+  const out: Record<string, string> = {};
+  for (const key of Object.keys(input)) {
+    if (FORBIDDEN_KEYS.has(key)) continue;
+    const value = (input as Record<string, unknown>)[key];
+    if (typeof value !== 'string') throw new RelayError(400, 'Properties must be an object of strings.');
+    out[key] = value;
+  }
+  return out;
+}
+
+const propsTooBig = (props: Record<string, string>) => Buffer.byteLength(JSON.stringify(props), 'utf8') > MAX_PROPS_BYTES;
 
 /** A folder as one caller reaches it: through its write or read token. */
 export interface Access {
@@ -161,23 +203,33 @@ export interface Access {
   canWrite: boolean;
 }
 
+export interface StoreOptions {
+  /** The clock, in milliseconds (tests pass their own). */
+  now?: () => number;
+}
+
 export class RelayStore {
   private folders = new Map<string, FolderRecord>();
   private byCap = new Map<string, Access>();
+  /** Files and metadata of each folder, in bytes. */
   private sizes = new Map<string, number>();
+  /** When each folder was last reached. */
+  private touched = new Map<string, number>();
   private total = 0;
-  /** Each folder's changes run one after another, so its record is never written from two states. */
-  private queues = new Map<string, Promise<unknown>>();
+  /** Each folder's changes run one after another, so its record is never written from two states. An entry exists only while changes are waiting or running. */
+  private queues = new Map<string, { tail: Promise<unknown>; pending: number }>();
   private readonly backing: Backing;
+  private readonly now: () => number;
   readonly limits: StoreLimits;
 
-  constructor(backing: Backing, limits: Partial<StoreLimits> = {}) {
+  constructor(backing: Backing, limits: Partial<StoreLimits> = {}, options: StoreOptions = {}) {
     this.backing = backing;
     this.limits = { ...DEFAULT_LIMITS, ...limits };
+    this.now = options.now ?? Date.now;
   }
 
   async load() {
-    for (const { folder, bytes } of await this.backing.load()) this.index(folder, bytes);
+    for (const folder of await this.backing.load()) this.index(folder, folder.files.reduce((n, f) => n + f.size + metaBytes(f), 0));
   }
 
   private index(folder: FolderRecord, bytes: number) {
@@ -185,17 +237,38 @@ export class RelayStore {
     this.byCap.set(folder.writeCap, { folder, canWrite: true });
     this.byCap.set(folder.readCap, { folder, canWrite: false });
     this.sizes.set(folder.id, bytes);
+    this.touched.set(folder.id, this.now());
     this.total += bytes;
   }
 
-  /** Runs after the folder's earlier changes; refused if one of them ended the session (a write then would bring it back on disk). */
-  private serial<T>(folder: FolderRecord, job: () => Promise<T>): Promise<T> {
+  private unindex(folder: FolderRecord) {
+    this.byCap.delete(folder.writeCap);
+    this.byCap.delete(folder.readCap);
+    this.folders.delete(folder.id);
+    this.touched.delete(folder.id);
+    this.total -= this.sizes.get(folder.id) ?? 0;
+    this.sizes.delete(folder.id);
+  }
+
+  /**
+   * Runs after the folder's earlier changes; refused if one of them ended the session (a write then would bring it back on disk).
+   * At most `maxQueuedPerFolder` changes wait per folder (`urgent` ones, which end the session, are exempt): each can hold an upload in memory.
+   */
+  private serial<T>(folder: FolderRecord, job: () => Promise<T>, urgent = false): Promise<T> {
+    const queue = this.queues.get(folder.id) ?? { tail: Promise.resolve(), pending: 0 };
+    if (queue.pending >= this.limits.maxQueuedPerFolder && !urgent) return Promise.reject(new RelayError(503, 'This session is busy: try again in a moment.'));
     const live = () => {
       if (this.folders.get(folder.id) !== folder) throw new RelayError(404, 'No such session on this relay.');
       return job();
     };
-    const run = (this.queues.get(folder.id) ?? Promise.resolve()).then(live, live);
-    this.queues.set(folder.id, run.catch(() => {}));
+    queue.pending++;
+    this.queues.set(folder.id, queue);
+    const run = queue.tail.then(live, live);
+    // Registered before the caller's own continuation, so the entry is gone when the caller sees the result.
+    const settled = () => {
+      if (--queue.pending === 0 && this.queues.get(folder.id) === queue) this.queues.delete(folder.id);
+    };
+    queue.tail = run.then(settled, settled);
     return run;
   }
 
@@ -203,9 +276,11 @@ export class RelayStore {
   open(cap: string): Access {
     const access = TOKEN.test(cap) ? this.byCap.get(cap) : undefined;
     if (!access) throw new RelayError(404, 'No such session on this relay.');
+    this.touched.set(access.folder.id, this.now());
     return access;
   }
 
+  // Keys are SHA-256 hashes of high-entropy browser keys, so comparing them with !== is fine: there is no secret to recover from timing.
   private writable(cap: string, keyHash: string | null): FolderRecord {
     const { folder, canWrite } = this.open(cap);
     if (!keyHash) throw new RelayError(401, 'Writes need a client key.');
@@ -224,10 +299,18 @@ export class RelayStore {
     if (f.owner !== keyHash && folder.owner !== keyHash) throw new RelayError(403, 'Only the attendee who made this file can change it.');
   }
 
-  /** `size` is the whole file, `more` what it adds to the relay (a replacement adds only the growth). */
-  private room(size: number, more: number) {
-    if (size > this.limits.maxFileBytes) throw new RelayError(413, 'That file is larger than this relay accepts.');
+  /**
+   * `fileBytes` is the size of the file's content (it must be within the single-file limit), `more` what the change
+   * adds to the relay and to this folder, content and metadata together; `moreMeta` what it adds to the folder's metadata.
+   */
+  private room(folder: FolderRecord, fileBytes: number, more: number, moreMeta = 0) {
+    if (fileBytes > this.limits.maxFileBytes) throw new RelayError(413, 'That file is larger than this relay accepts.');
+    if (more <= 0) return;
     if (this.total + more > this.limits.maxTotalBytes) throw new RelayError(507, 'The relay is out of space.');
+    if ((this.sizes.get(folder.id) ?? 0) + more > this.limits.maxBytesPerFolder) throw new RelayError(507, 'This session is out of space.');
+    if (moreMeta > 0 && folder.files.reduce((n, f) => n + metaBytes(f), 0) + moreMeta > this.limits.maxMetaBytesPerFolder) {
+      throw new RelayError(507, 'This session holds as much file information as the relay allows.');
+    }
   }
 
   private grow(folderId: string, delta: number) {
@@ -236,23 +319,45 @@ export class RelayStore {
   }
 
   async createFolder(name: string, keyHash: string): Promise<FolderRecord> {
+    if (!keyHash || typeof keyHash !== 'string') throw new RelayError(400, 'A session needs a client key.');
     if (this.folders.size >= this.limits.maxFolders) throw new RelayError(507, 'This relay holds as many sessions as it allows.');
-    const folder: FolderRecord = { id: newToken(), name: name.slice(0, 200), owner: keyHash, writeCap: newToken(), readCap: newToken(), createdTime: new Date().toISOString(), files: [] };
-    await this.backing.saveFolder(folder);
+    const folder: FolderRecord = { id: newToken(), name: name.slice(0, 200), owner: keyHash, writeCap: newToken(), readCap: newToken(), createdTime: new Date(this.now()).toISOString(), files: [] };
+    // The slot is taken before the first await, so concurrent calls cannot all pass the check above. Nobody knows the tokens yet.
     this.index(folder, 0);
+    try {
+      await this.backing.saveFolder(folder);
+    } catch (err) {
+      this.unindex(folder);
+      throw err;
+    }
     return folder;
   }
 
   async createFile(cap: string, keyHash: string | null, name: string, mimeType: string, properties: Record<string, string>, bytes: Uint8Array): Promise<FileRecord> {
     const folder = this.writable(cap, keyHash);
+    const props = cleanProperties(properties);
+    if (propsTooBig(props)) throw new RelayError(400, 'Too many properties.');
     return this.serial(folder, async () => {
       if (folder.files.length >= this.limits.maxFilesPerFolder) throw new RelayError(507, 'This session holds as many files as the relay allows.');
-      this.room(bytes.byteLength, bytes.byteLength);
-      const f: FileRecord = { id: newToken(), name: name.slice(0, 255), mimeType, version: 1, size: bytes.byteLength, createdTime: new Date().toISOString(), properties, owner: keyHash! };
-      await this.backing.writeBlob(folder.id, f.id, bytes);
-      folder.files.push(f);
-      this.grow(folder.id, f.size);
-      await this.backing.saveFolder(folder);
+      const f: FileRecord = { id: newToken(), name: name.slice(0, MAX_NAME_LENGTH), mimeType: mimeType.slice(0, MAX_MIME_LENGTH), version: 1, size: bytes.byteLength, createdTime: new Date(this.now()).toISOString(), properties: props, owner: keyHash! };
+      const meta = metaBytes(f);
+      this.room(folder, f.size, f.size + meta, meta);
+      // The room is taken now, so other folders' changes cannot also claim it while this one waits on the disk.
+      this.grow(folder.id, f.size + meta);
+      try {
+        await this.backing.writeBlob(folder.id, f.id, bytes);
+        folder.files.push(f);
+        try {
+          await this.backing.saveFolder(folder);
+        } catch (err) {
+          folder.files.pop();
+          await this.backing.deleteBlob(folder.id, f.id).catch(() => {});
+          throw err;
+        }
+      } catch (err) {
+        this.grow(folder.id, -(f.size + meta));
+        throw err;
+      }
       return f;
     });
   }
@@ -270,27 +375,58 @@ export class RelayStore {
     return this.serial(folder, async () => {
       const f = this.file(folder, fileId);
       this.mayChange(folder, f, keyHash!);
-      this.room(bytes.byteLength, Math.max(0, bytes.byteLength - f.size));
-      await this.backing.writeBlob(folder.id, f.id, bytes);
-      this.grow(folder.id, bytes.byteLength - f.size);
+      const delta = bytes.byteLength - f.size;
+      this.room(folder, bytes.byteLength, delta);
+      const before = { size: f.size, version: f.version };
       f.size = bytes.byteLength;
       f.version++;
-      await this.backing.saveFolder(folder);
+      this.grow(folder.id, delta);
+      const undo = () => {
+        f.size = before.size;
+        f.version = before.version;
+        this.grow(folder.id, -delta);
+      };
+      // The record goes first: if it cannot be saved the old bytes are still there, untouched.
+      try {
+        await this.backing.saveFolder(folder);
+      } catch (err) {
+        undo();
+        throw err;
+      }
+      try {
+        await this.backing.writeBlob(folder.id, f.id, bytes);
+      } catch (err) {
+        undo();
+        await this.backing.saveFolder(folder).catch(() => {});
+        throw err;
+      }
       return f;
     });
   }
 
   async setProperties(cap: string, keyHash: string | null, fileId: string, properties: Record<string, string>): Promise<FileRecord> {
     const folder = this.writable(cap, keyHash);
+    const added = cleanProperties(properties);
     return this.serial(folder, async () => {
       const f = this.file(folder, fileId);
       this.mayChange(folder, f, keyHash!);
-      const merged = { ...f.properties, ...properties };
+      const merged = { ...f.properties, ...added };
       // Each change is small, but they add up: the whole set has the same limit.
-      if (JSON.stringify(merged).length > MAX_PROPS_BYTES) throw new RelayError(400, 'Too many properties.');
+      if (propsTooBig(merged)) throw new RelayError(400, 'Too many properties.');
+      const delta = Buffer.byteLength(JSON.stringify(merged)) - Buffer.byteLength(JSON.stringify(f.properties));
+      this.room(folder, f.size, delta, delta);
+      const before = { properties: f.properties, version: f.version };
       f.properties = merged;
       f.version++;
-      await this.backing.saveFolder(folder);
+      this.grow(folder.id, delta);
+      try {
+        await this.backing.saveFolder(folder);
+      } catch (err) {
+        f.properties = before.properties;
+        f.version = before.version;
+        this.grow(folder.id, -delta);
+        throw err;
+      }
       return f;
     });
   }
@@ -300,10 +436,17 @@ export class RelayStore {
     await this.serial(folder, async () => {
       const f = this.file(folder, fileId);
       this.mayChange(folder, f, keyHash!);
-      folder.files = folder.files.filter((x) => x !== f);
-      await this.backing.saveFolder(folder);
-      await this.backing.deleteBlob(folder.id, f.id);
-      this.grow(folder.id, -f.size);
+      const files = folder.files;
+      folder.files = files.filter((x) => x !== f);
+      try {
+        await this.backing.saveFolder(folder);
+      } catch (err) {
+        folder.files = files;
+        throw err;
+      }
+      this.grow(folder.id, -(f.size + metaBytes(f)));
+      // The record is gone; a blob that cannot be removed now is only wasted disk.
+      await this.backing.deleteBlob(folder.id, f.id).catch(() => {});
     });
   }
 
@@ -311,15 +454,36 @@ export class RelayStore {
   async deleteFolder(cap: string, keyHash: string | null): Promise<FolderRecord> {
     const { folder } = this.open(cap);
     if (!keyHash || folder.owner !== keyHash) throw new RelayError(403, 'Only the host can end the session.');
-    return this.serial(folder, async () => {
-      this.byCap.delete(folder.writeCap);
-      this.byCap.delete(folder.readCap);
-      this.folders.delete(folder.id);
-      this.total -= this.sizes.get(folder.id) ?? 0;
-      this.sizes.delete(folder.id);
-      await this.backing.deleteFolder(folder.id);
-      return folder;
-    });
+    return this.serial(folder, () => this.remove(folder), true);
+  }
+
+  private async remove(folder: FolderRecord): Promise<FolderRecord> {
+    this.unindex(folder);
+    await this.backing.deleteFolder(folder.id);
+    return folder;
+  }
+
+  /** Ends the folders nobody has reached for `sessionTtlMs`; returns how many. Run it now and then (the server does, on a timer). */
+  async sweep(): Promise<number> {
+    const ttl = this.limits.sessionTtlMs;
+    if (!(ttl > 0)) return 0;
+    let ended = 0;
+    for (const [id, at] of [...this.touched]) {
+      const folder = this.folders.get(id);
+      if (!folder || this.now() - at < ttl) continue;
+      const gone = await this.serial(
+        folder,
+        async () => {
+          // Reached while it waited: keep it.
+          if (this.now() - (this.touched.get(id) ?? 0) < ttl) return false;
+          await this.remove(folder);
+          return true;
+        },
+        true,
+      ).catch(() => false);
+      if (gone) ended++;
+    }
+    return ended;
   }
 
   get folderCount() {
@@ -328,5 +492,10 @@ export class RelayStore {
 
   get totalBytes() {
     return this.total;
+  }
+
+  /** Folders with changes waiting or running (for tests and monitoring: it must fall back to 0). */
+  get queueCount() {
+    return this.queues.size;
   }
 }

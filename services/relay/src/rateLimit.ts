@@ -29,8 +29,11 @@ export class SessionRateLimiter {
   private readonly now: () => number;
 
   constructor(opts: SessionRateOptions) {
-    this.burst = Math.max(0, opts.burst);
-    this.perHour = Math.max(0, opts.perHour);
+    // A NaN or a fraction of a start would silently turn the limit off or refuse everyone for ever.
+    if (!Number.isFinite(opts.burst) || opts.burst < 0 || (opts.burst > 0 && opts.burst < 1)) throw new RangeError('burst must be 0 (no limit) or a number of starts, 1 or more');
+    if (!Number.isFinite(opts.perHour) || opts.perHour < 0) throw new RangeError('perHour must be 0 or more');
+    this.burst = opts.burst;
+    this.perHour = opts.perHour;
     this.maxClients = Math.max(1, opts.maxClients ?? DEFAULT_MAX_CLIENTS);
     this.now = opts.now ?? Date.now;
   }
@@ -71,17 +74,31 @@ export function clientAddress(req: http.IncomingMessage, trustProxy = false): st
     const last = (Array.isArray(fwd) ? fwd.join(',') : (fwd ?? '')).split(',').map((s) => s.trim()).filter(Boolean).pop();
     if (last && net.isIP(last)) addr = last;
   }
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(addr);
-  if (mapped) return mapped[1]!;
-  if (net.isIPv6(addr)) return `${expandIPv6(addr).slice(0, 4).join(':')}::/64`;
-  return addr;
+  if (!net.isIPv6(addr)) return addr;
+  const groups = expandIPv6(addr);
+  // IPv4 carried in IPv6 (::ffff:a.b.c.d, however it is spelled) is that IPv4 address.
+  if (groups.slice(0, 5).every((g) => g === '0') && groups[5] === 'ffff') {
+    const hi = parseInt(groups[6]!, 16);
+    const lo = parseInt(groups[7]!, 16);
+    return `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+  }
+  return `${groups.slice(0, 4).join(':')}::/64`;
 }
 
-/** The eight groups of an IPv6 address, `::` filled in. */
+/** The eight groups of an IPv6 address (zone dropped), `::` filled in and a trailing dotted IPv4 turned into its two groups. */
 function expandIPv6(addr: string): string[] {
   const [head, tail] = addr.split('%')[0]!.toLowerCase().split('::') as [string, string | undefined];
-  const a = head ? head.split(':') : [];
-  const b = tail ? tail.split(':') : [];
+  const groupsOf = (part: string | undefined) => {
+    const out = part ? part.split(':') : [];
+    const last = out[out.length - 1];
+    if (last?.includes('.')) {
+      const [a, b, c, d] = last.split('.').map(Number) as [number, number, number, number];
+      out.splice(-1, 1, ((a << 8) | b).toString(16), ((c << 8) | d).toString(16));
+    }
+    return out;
+  };
+  const a = groupsOf(head);
+  const b = groupsOf(tail);
   const fill = tail === undefined ? [] : Array(Math.max(0, 8 - a.length - b.length)).fill('0');
   return [...a, ...fill, ...b].map((g) => g.replace(/^0+(?=.)/, ''));
 }
