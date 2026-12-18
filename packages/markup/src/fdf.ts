@@ -88,22 +88,26 @@ async function parseFdf(bytes: Uint8Array): Promise<{ ctx: PDFContext; fileName:
   }
   // Bluebeam Spaces are not annotations: this app writes each page's /BSISpaces under /NBSpaces.
   const spaces = new Map<number, PdfDictValue[]>();
-  for (const e of ctx.lookupMaybe(fdf.get(PDFName.of(SPACES_KEY)), PDFArray)?.asArray() ?? []) {
+  // A wrong-typed /NBSpaces, entry, /Page or /Spaces is ignored; it never stops the annotations importing.
+  const rawSpaces = ctx.lookup(fdf.get(PDFName.of(SPACES_KEY)));
+  for (const e of rawSpaces instanceof PDFArray ? rawSpaces.asArray() : []) {
     const entry = dict(toPdfValue(ctx, e));
     const page = num(entry?.Page);
-    if (!entry || page === null || page < 0) continue;
+    if (!entry || page === null || !Number.isInteger(page) || page < 0 || page > MAX_SPACE_PAGE) continue;
     const list = spaces.get(page) ?? [];
     for (const s of arr(entry.Spaces)) {
       const d = dict(s);
       if (d) list.push(d);
     }
-    spaces.set(page, list);
+    if (list.length) spaces.set(page, list);
   }
   return { ctx, fileName, annots, images, spaces };
 }
 
 /** The FDF key holding the pages' Bluebeam Spaces: [<</Page n /Spaces [...the page's /BSISpaces]>> ...]. */
 const SPACES_KEY = 'NBSpaces';
+/** The highest page index a Space may name: no real drawing set comes near it, and a larger one only inflates the page loop. */
+const MAX_SPACE_PAGE = 20000;
 
 function fdfFileName(ctx: PDFContext, fdf: PDFDict): string {
   const f = ctx.lookup(fdf.get(PDFName.of('F')));
@@ -193,7 +197,8 @@ function base64(bytes: Uint8Array): string {
  */
 export async function markupsFromFdf(bytes: Uint8Array | ArrayBuffer, matrixFor: (pageIndex: number) => Matrix | null, options: FdfOptions = {}): Promise<FdfImport> {
   const { ctx, fileName, annots, images, spaces } = await parseFdf(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
-  const pageCount = Math.max(annots.reduce((n, a) => Math.max(n, a.page + 1), 0), ...[...spaces.keys()].map((p) => p + 1));
+  let pageCount = annots.reduce((n, a) => Math.max(n, a.page + 1), 0);
+  for (const p of spaces.keys()) pageCount = Math.max(pageCount, p + 1);
   const pages: PdfPageExtras[] = [];
   const lists: FdfAnnot[][] = [];
   for (let i = 0; i < pageCount; i++) {
@@ -208,8 +213,11 @@ export async function markupsFromFdf(bytes: Uint8Array | ArrayBuffer, matrixFor:
   lists.forEach((list, pageIndex) => {
     const matrix = matrixFor(pageIndex);
     if (!matrix) {
-      const n = list.length + (spaces.get(pageIndex)?.length ?? 0);
-      if (n) skipped.push(`page ${pageIndex + 1}: the document has no such page (${n} annotation${n === 1 ? '' : 's'} or Spaces)`);
+      const counts = [
+        list.length ? `${list.length} annotation${list.length === 1 ? '' : 's'}` : '',
+        spaces.get(pageIndex)?.length ? `${spaces.get(pageIndex)!.length} Space${spaces.get(pageIndex)!.length === 1 ? '' : 's'}` : '',
+      ].filter(Boolean);
+      if (counts.length) skipped.push(`page ${pageIndex + 1}: the document has no such page (${counts.join(', ')})`);
       return;
     }
     const toPage = userToPage(matrix as PageMatrix) as (x: number, y: number) => [number, number];
@@ -253,8 +261,13 @@ export async function fdfFromPdf(pdf: Uint8Array | ArrayBuffer, fileName = ''): 
   const annots: PDFRef[] = [];
   const spaces: PDFObject[] = [];
   doc.getPages().forEach((page, pageIndex) => {
-    const pageSpaces = page.node.lookupMaybe(PDFName.of('BSISpaces'), PDFArray);
-    if (pageSpaces?.size()) spaces.push(ctx.obj({ Page: pageIndex, Spaces: pageSpaces }));
+    // A wrong-typed /BSISpaces is left out rather than failing the export.
+    const rawSpaces = ctx.lookup(page.node.get(PDFName.of('BSISpaces')));
+    if (rawSpaces instanceof PDFArray && rawSpaces.size()) {
+      // Like annotations, a Space must not point back at its page, or the page tree would travel with it.
+      for (const s of rawSpaces.asArray()) ctx.lookupMaybe(s, PDFDict)?.delete(PDFName.of('P'));
+      spaces.push(ctx.obj({ Page: pageIndex, Spaces: rawSpaces }));
+    }
     for (const entry of page.node.Annots()?.asArray() ?? []) {
       const a = ctx.lookupMaybe(entry, PDFDict);
       if (!(entry instanceof PDFRef) || !a) continue;
