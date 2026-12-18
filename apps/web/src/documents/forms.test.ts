@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PDFDocument, PDFName, PDFDict, PDFArray, PDFRawStream, PDFRef, degrees } from 'pdf-lib';
+import { PDFDocument, PDFName, PDFDict, PDFArray, PDFHexString, PDFRawStream, PDFRef, PDFString, degrees } from 'pdf-lib';
 import { decodePdfStream } from '@nb/markup/inflate';
 import { createFields, fillForm, fromCsv, fromXfdf, readForm, removeFields, resetForm, setTabOrder, toCsv, toXfdf, uniqueName, updateField } from './forms.ts';
 
@@ -68,7 +68,7 @@ test('filling sets values, calculates totals and formats them', async () => {
   assert.equal(v.Paid!.value, 'Yes');
   assert.equal(v.Colour!.value, 'Blue');
   // The returned form is the one the new file reads back as.
-  assert.deepEqual(filled.model, { fields, calcOrder });
+  assert.deepEqual(filled.model, await readForm(filled.bytes));
   // The appearance shows the formatted value.
   const doc = await PDFDocument.load(filled.bytes);
   const total = doc.getForm().getTextField('Total');
@@ -143,6 +143,17 @@ test('appearance, visibility, default value and validation round-trip, and valid
   assert.equal(validateValue(f, 'a101'), 'Use a sheet number like A-101');
 });
 
+test("a field's pattern that repeats a repeat is not run, so a PDF cannot freeze the page", async () => {
+  const { validateValue } = await import('./forms.ts');
+  // (a+)+ takes exponential time on a long run of a's followed by another letter; it is refused
+  // unrun, so even a value it would reject is accepted. The same check without the nesting still runs.
+  // Put together from pieces, so this file holds no such pattern itself: the field's is ^(a+)+$.
+  const nest = (inner: string, outer: string) => `(${inner})${outer}`;
+  const f = { validation: { kind: 'pattern' as const, pattern: `^${nest('a+', '+')}$`, message: 'Only a' } };
+  assert.equal(validateValue(f, 'b'), null);
+  assert.equal(validateValue({ validation: { ...f.validation, pattern: '^a+$' } }, 'b'), 'Only a');
+});
+
 test('button actions are written to the widgets and read back', async () => {
   let bytes = await createFields(await blank(), [{ type: 'button', name: 'Go', pageIndex: 0, rect: box(50, 40, 60, 20) }]);
   assert.equal((await readForm(bytes)).fields[0]!.action, null);
@@ -152,4 +163,94 @@ test('button actions are written to the widgets and read back', async () => {
   }
   bytes = await updateField(bytes, 'Go', { action: null });
   assert.equal((await readForm(bytes)).fields[0]!.action, null);
+});
+
+/** Text fields with scripts in their /AA, as Acrobat writes them (C calculate, F format, K keystroke, V validate). */
+async function scripted(fields: Record<string, { C?: string; F?: string; K?: string; V?: string }>, order: string[] = []) {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([600, 400]);
+  const form = doc.getForm();
+  Object.entries(fields).forEach(([name, aa], i) => {
+    const f = form.createTextField(name);
+    f.addToPage(page, { x: 50, y: 350 - i * 30, width: 150, height: 20 });
+    const actions = Object.fromEntries(Object.entries(aa).map(([k, js]) => [k, doc.context.obj({ S: 'JavaScript', JS: PDFHexString.fromText(js!) })]));
+    if (Object.keys(actions).length) f.acroField.dict.set(PDFName.of('AA'), doc.context.obj(actions));
+  });
+  form.acroForm.dict.set(PDFName.of('CO'), doc.context.obj(order.map((n) => form.getField(n).ref)));
+  return doc.save();
+}
+
+/** The text drawn in a text field's appearance (hex strings decoded). */
+async function shown(bytes: Uint8Array, name: string) {
+  const doc = await PDFDocument.load(bytes);
+  const ap = doc.getForm().getTextField(name).acroField.getWidgets()[0]!.getNormalAppearance();
+  const content = new TextDecoder('latin1').decode(decodePdfStream(doc.context.lookup(ap as PDFRef) as PDFRawStream));
+  return [...content.matchAll(/<([0-9a-fA-F]+)>\s*Tj/g)].map((m) => m[1]!.match(/../g)!.map((h) => String.fromCharCode(parseInt(h, 16))).join('')).join(' ');
+}
+
+test("filling runs the form's scripts: custom calculations, formats, keystrokes and validation", async () => {
+  const bytes = await scripted(
+    {
+      Qty: { K: 'AFNumber_Keystroke(0, 0, 0, 0, "", true);' },
+      Rate: { K: 'AFNumber_Keystroke(2, 0, 0, 0, "", true);' },
+      Total: { C: 'event.value = this.getField("Qty").value * this.getField("Rate").value;', F: 'AFNumber_Format(2, 0, 0, 0, "$", true);' },
+      Phone: { K: 'AFSpecial_Keystroke(2);', F: 'AFSpecial_Format(2);' },
+      Storeys: { V: 'if (event.value > 4) { app.alert("Four storeys at most on this permit."); event.rc = false; }' },
+      Balance: { F: 'AFNumber_Format(2, 0, 3, 0, "", true);' },
+    },
+    ['Total'],
+  );
+  const model = await readForm(bytes);
+  assert.deepEqual(model.fields.find((f) => f.name === 'Total')!.scripts, { calculate: 'event.value = this.getField("Qty").value * this.getField("Rate").value;', format: 'AFNumber_Format(2, 0, 0, 0, "$", true);' });
+  assert.deepEqual(model.scriptNotes, []);
+  // 12 × 37.5 = 450, shown as $450.00; the phone number laid out; the values themselves kept as typed.
+  const filled = await fillForm(bytes, { Qty: '12', Rate: '37.5', Phone: '5551234567' }, { validate: true });
+  assert.deepEqual(filled.changed.sort(), ['Phone', 'Qty', 'Rate', 'Total']);
+  const v = Object.fromEntries(filled.model.fields.map((f) => [f.name, f.value]));
+  assert.deepEqual([v.Total, v.Phone], ['450', '5551234567']);
+  assert.equal(await shown(filled.bytes, 'Total'), '$450.00');
+  assert.equal(await shown(filled.bytes, 'Phone'), '(555) 123-4567');
+  // Refused: not a number; too few digits for a phone number; the validate script's own message.
+  await assert.rejects(fillForm(bytes, { Qty: 'twelve' }, { validate: true }), /^Error: Qty: The value entered does not match the format of the field \[ Qty \]$/);
+  await assert.rejects(fillForm(bytes, { Phone: '12345' }, { validate: true }), /Phone: The value entered does not match/);
+  await assert.rejects(fillForm(bytes, { Storeys: '6' }, { validate: true }), /^Error: Storeys: Four storeys at most on this permit\.$/);
+  // Red negatives: the appearance is red, the field's own text colour is left as it was.
+  const red = await fillForm(bytes, { Balance: '-20' });
+  const doc = await PDFDocument.load(red.bytes);
+  const balance = doc.getForm().getTextField('Balance');
+  const ap = decodePdfStream(doc.context.lookup(balance.acroField.getWidgets()[0]!.getNormalAppearance() as PDFRef) as PDFRawStream);
+  assert.match(new TextDecoder('latin1').decode(ap), /1 0 0 rg/);
+  assert.equal(await shown(red.bytes, 'Balance'), '(20.00)');
+  assert.doesNotMatch(balance.acroField.getDefaultAppearance() ?? '', /1 0 0 rg/);
+});
+
+test('script calls outside the supported form API are listed, and alerts from calculations come back', async () => {
+  const bytes = await scripted({ A: {}, B: { C: 'event.value = getField("A").value + 1; if (event.value > 10) app.alert("Over ten"); this.submitForm("https://example.com");' } }, ['B']);
+  assert.deepEqual((await readForm(bytes)).scriptNotes, [{ field: 'B', event: 'calculate', text: 'not run: this.submitForm()' }]);
+  const filled = await fillForm(bytes, { A: '20' });
+  // A's value reads as the number 20: 20 + 1 = 21, over ten.
+  assert.equal(filled.model.fields.find((f) => f.name === 'B')!.value, '21');
+  assert.deepEqual(filled.alerts, ['Over ten']);
+  assert.deepEqual(filled.notes.map((n) => n.text), ['not run: this.submitForm()']);
+});
+
+test('a format that cannot be drawn leaves the field with its own value and look', async () => {
+  // The arrow is not in the font's alphabet, so the appearance cannot be made; the field must not keep the shown text or the red.
+  const bytes = await scripted({ Mark: { F: 'event.value = "\u2192 " + event.value; event.target.textColor = color.red;' } });
+  const filled = await fillForm(bytes, { Mark: '5' });
+  const field = (await PDFDocument.load(filled.bytes)).getForm().getTextField('Mark');
+  assert.equal(field.getText(), '5');
+  assert.doesNotMatch(field.acroField.getDefaultAppearance() ?? '', /1 0 0 rg/);
+});
+
+test('a field whose default appearance is a reference keeps the reference after a coloured format', async () => {
+  const bytes = await scripted({ Red: { F: 'event.target.textColor = color.red;' } });
+  const doc = await PDFDocument.load(bytes);
+  const dict = doc.getForm().getTextField('Red').acroField.dict;
+  const ref = doc.context.register(PDFString.of('/Helv 0 Tf 0 g'));
+  dict.set(PDFName.of('DA'), ref);
+  const filled = await fillForm(await doc.save(), { Red: '5' });
+  const after = (await PDFDocument.load(filled.bytes)).getForm().getTextField('Red').acroField.dict.get(PDFName.of('DA'));
+  // get, not lookup: the entry is still a reference to the same text, not a copy of it.
+  assert.ok(after instanceof PDFRef, 'the /DA entry became a direct value');
 });
