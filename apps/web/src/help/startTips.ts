@@ -46,6 +46,8 @@ export interface Tip {
 }
 
 const IMAGE = /^!\[([^\]]*)\]\(([^)\s]+)\)$/;
+/** A Markdown table's header rule: |---|:---:|. */
+const TABLE_RULE = /^\|(\s*:?-+:?\s*\|)+$/;
 
 /** The title, intro, first numbered list and a picture from a help page's Markdown. */
 export function parseTip(md: string): Tip | null {
@@ -77,7 +79,8 @@ export function parseTip(md: string): Tip | null {
   const steps: TipStep[] = [];
   let image: Tip['image'];
   let started = false;
-  for (const raw of lines) {
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i]!;
     const l = raw.trim();
     const num = /^\d+\.\s+(.*)$/.exec(raw);
     if (num) {
@@ -91,7 +94,14 @@ export function parseTip(md: string): Tip | null {
     if (!/^\s/.test(raw)) break;
     const pic = IMAGE.exec(l);
     if (pic) image = { alt: pic[1]!, src: pic[2]! };
-    else if (/^[-*]\s+/.test(l)) steps[steps.length - 1]!.sub.push(l.replace(/^[-*]\s+/, ''));
+    else if (l.startsWith('|')) {
+      // A table under a step: each body row becomes a choice ("**Option** — what it does"); the
+      // header row (the one above the |---| line) and the |---| line itself are left out.
+      const next = lines[i + 1]?.trim() ?? '';
+      if (TABLE_RULE.test(l) || TABLE_RULE.test(next)) continue;
+      const cells = l.replace(/^\||\|$/g, '').split('|').map((c) => c.trim()).filter(Boolean);
+      if (cells.length) steps[steps.length - 1]!.sub.push(cells.join(' — '));
+    } else if (/^[-*]\s+/.test(l)) steps[steps.length - 1]!.sub.push(l.replace(/^[-*]\s+/, ''));
     else if (!l.startsWith('>')) steps[steps.length - 1]!.text += ' ' + l;
   }
   if (!steps.length) return null;
