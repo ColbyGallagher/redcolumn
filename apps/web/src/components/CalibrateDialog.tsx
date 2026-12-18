@@ -1,9 +1,9 @@
-import { msg, msgParts } from '@nb/i18n';
+import { formatTrimmed, msg, msgParts } from '@nb/i18n';
 import { keyed } from '../i18n/keyed';
 import { useState } from 'react';
 import { unitsFor, useSettings } from '../settings/settings';
-import { parseLength, type LengthUnit, type Scale } from '@nb/measure';
-import { calibrateFromLine, calibrationLength, hasSeparateY } from '../measure/axisScale';
+import { formatFractionalInches, parseLength, readableScaleEquation, typedLengthUnit, type LengthUnit, type Scale } from '@nb/measure';
+import { calibrateFromLine, calibrationLength, hasSeparateY, scaleOnAxis } from '../measure/axisScale';
 
 const UNITS: LengthUnit[] = ['ft', 'in', 'yd', 'mi', 'm', 'cm', 'mm', 'km'];
 
@@ -33,6 +33,9 @@ export function CalibrateDialog({ delta, current, pageCount, defaultAllPages, vi
   const [axis, setAxis] = useState<'x' | 'y'>(Math.abs(delta[1]) > Math.abs(delta[0]) ? 'y' : 'x');
   const outcome = value === null ? null : calibrateFromLine(current, separate ? axis : 'both', delta, value, unit);
   const lineError = separate && 'error' in calibrationLength(delta, axis) ? (calibrationLength(delta, axis) as { error: string }).error : null;
+  // What was drawn and what it will make, so the scale can be checked before it is set.
+  const drawn = calibrationLength(delta, separate ? axis : 'both');
+  const paperLength = 'error' in drawn ? null : system === 'metric' ? `${formatTrimmed((drawn.points / 72) * 25.4, 1)} mm` : formatFractionalInches(drawn.points / 72);
 
   const submit = () => {
     if (!outcome || 'error' in outcome) return;
@@ -72,20 +75,32 @@ export function CalibrateDialog({ delta, current, pageCount, defaultAllPages, vi
         )}
         <div className="row">
           <input
+            aria-label={msg('Real length')}
             autoFocus
             value={text}
             placeholder={unit === 'ft' || unit === 'in' ? msg('e.g. 25 or 25\'-6"') : msg('e.g. 12.5, 300mm or 25\'-6"')}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              setText(e.target.value);
+              // A length typed with its unit (10'-0" in a metric profile) is taken in that unit.
+              const typed = typedLengthUnit(e.target.value);
+              if (typed) setUnit(typed);
+            }}
             aria-invalid={text !== '' && value === null}
           />
-          <select value={unit} onChange={(e) => setUnit(e.target.value as LengthUnit)}>
-            {unitsFor(system, UNITS, unit).map((u) => (
+          <select aria-label={msg('Unit')} value={unit} onChange={(e) => setUnit(e.target.value as LengthUnit)}>
+            {/* The unit system's units first, then the others: a drawing in feet can be calibrated in a metric profile. */}
+            {[...unitsFor(system, UNITS, unit), ...UNITS.filter((u) => !unitsFor(system, UNITS, unit).includes(u))].map((u) => (
               <option key={u} value={u}>
                 {u}
               </option>
             ))}
           </select>
         </div>
+        <p className="calibrate-result" aria-live="polite">
+          {outcome && !('error' in outcome)
+            ? msg('Scale: {scale}', { scale: readableScaleEquation(scaleOnAxis(outcome.scale, separate ? axis : 'both')) })
+            : paperLength && msg('The line is {length} long on the sheet.', { length: paperLength })}
+        </p>
         {pageCount > 1 && !viewportName && (
           <label className="check">
             {keyed(msgParts('{input}Apply to all {pageCount} pages', { input: <input type="checkbox" checked={allPages} onChange={(e) => setAllPages(e.target.checked)} />, pageCount }))}

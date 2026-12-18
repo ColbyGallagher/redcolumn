@@ -282,6 +282,7 @@ import { LinksPanel } from './components/LinksPanel';
 import { StandardsWizard } from './components/standardsWizard/StandardsWizard';
 import type { WizardStepId } from './sheets/standardsWizard';
 import { inked, type TaughtMark } from './sheets/marks';
+import { titlesFromRegion } from './sheets/titleRegion';
 import { forgetText, fromOtherTools, importPdfAnnotations, readGeoRegions, readPdfAnnotations, indexFromText, linkFromMarks, linkFromText, loadPageTexts, repairSquareImages, stitchFromText, type IndexProgress } from './sheets/indexer';
 import { requireOnline } from './offline/network';
 import { updateGate } from './offline/updates';
@@ -743,6 +744,23 @@ function revisionStamp(t: number): string {
 function pageLabelFor(o: OpenFile | null, pageIndex: number): string {
   const sheet = o?.store.allSheets()[pageIndex];
   return sheet?.number ? `${sheet.number}${sheet.title ? ` ${sheet.title}` : ''}` : `Page ${pageIndex + 1}`;
+}
+
+/**
+ * Bookmark names for every page (Bookmarks › From labels): the page label, and for a sheet with a
+ * number but no title (a scan read by OCR after its sheets were found) the text where the other
+ * sheets print their title.
+ */
+async function bookmarkLabelsFor(o: OpenFile): Promise<string[]> {
+  const sheets = o.store.allSheets();
+  const count = o.doc.pages.length;
+  const titles = Array.from({ length: count }, (_, i) => sheets[i]?.title ?? null);
+  const missing = Array.from({ length: count }, (_, i) => !!sheets[i]?.number && !titles[i]);
+  const found = missing.some(Boolean) ? titlesFromRegion(await loadPageTexts(() => readFile(o.file.hash), o.store, () => {}), titles) : new Map<number, string>();
+  return Array.from({ length: count }, (_, i) => {
+    const title = missing[i] ? found.get(i) : undefined;
+    return title ? `${sheets[i]!.number} ${title}` : pageLabelFor(o, i);
+  });
 }
 
 /** The PDF's outline as bookmarks (entries without a destination here go to the first page). */
@@ -1715,6 +1733,7 @@ export function App() {
   const searchHits = useRef<SearchHit[]>([]);
   const indexing = useJobRunning('index');
   const indexAbort = useRef<AbortController | null>(null);
+  const indexRunning = useRef<{ fileId: string; abort: AbortController; done: Promise<void> } | null>(null);
   const openFileRef = useRef<HTMLInputElement>(null);
   const insertFileRef = useRef<HTMLInputElement>(null);
   const bulkInsertFileRef = useRef<HTMLInputElement>(null);
@@ -1836,7 +1855,7 @@ export function App() {
       onFollowLink: (link) => followLinkRef.current(link),
       defaultFields: () => defaultFieldsFor(front()?.store),
       onCreated: recordRecent,
-      onRegion: (_pageIndex, rect) => regionRef.current(rect),
+      onRegion: (pageIndex, rect) => regionRef.current({ ...rect, pageIndex }),
       onMatchLine: (pageIndex, p0, p1) => matchLineRef.current(pane, pageIndex, p0, p1),
       onStitchRegion: (pageIndex, points) => stitchRegionRef.current(pane, pageIndex, points),
       onPortalDrawn: (pageIndex, points) => portalDrawnRef.current(pane, pageIndex, points),
@@ -2218,9 +2237,18 @@ export function App() {
    */
   const runIndexJob = useCallback(async (cur: OpenFile | null, job: (cur: OpenFile, signal: AbortSignal, report: (p: IndexProgress) => void) => Promise<void>) => {
     if (!cur) return;
+    // A job already reading this same document (sheets and links again after its pages changed)
+    // finishes first; one for another document is stopped.
+    // Re-checked after every wait: another job for this document may have queued first, or
+    // another document may have taken over meanwhile (then it is stopped below). Only one job runs.
+    for (let running = indexRunning.current; running && running.fileId === cur.file.id && !running.abort.signal.aborted; running = indexRunning.current) {
+      await running.done.catch(() => {});
+    }
     indexAbort.current?.abort();
     const abort = new AbortController();
     indexAbort.current = abort;
+    let finished = () => {};
+    indexRunning.current = { fileId: cur.file.id, abort, done: new Promise<void>((r) => (finished = r)) };
     const { signal, progress, end } = startJob(`Reading · ${cur.file.name}`, { kind: 'index' });
     signal.addEventListener('abort', () => abort.abort());
     try {
@@ -2229,7 +2257,9 @@ export function App() {
       if (!abort.signal.aborted) setError(err instanceof Error ? err.message : String(err));
     } finally {
       end();
+      finished();
       if (indexAbort.current === abort) indexAbort.current = null;
+      if (indexRunning.current?.abort === abort) indexRunning.current = null;
     }
   }, []);
 
@@ -2252,7 +2282,9 @@ export function App() {
         const standard = standardOf(cur.store);
         const stale = !!standard && cur.store.drawingStandard()?.hash !== standardHash(standard) && !cur.store.readOnly;
         if (stale) cur.store.setDrawingStandard({ id: standard.id, hash: standardHash(standard) });
-        if (stale || Object.keys(cur.store.allSheets()).length === 0) await indexFromText(await fresh(), cur.store, report, signal, standard ?? undefined);
+        // Pages with no sheet read yet (inserted, or added by Combine or Slip Sheet) read them too, and links with them.
+        const unread = cur.doc.pages.some((_, i) => !cur.store.allSheets()[i]);
+        if (stale || unread) await indexFromText(await fresh(), cur.store, report, signal, standard ?? undefined);
         // The rest fills facets a server document does not have; the PDF's own annotations stay as the page shows them.
         if (!hasFacet(cur.store, 'links')) return;
         if (!cur.store.annotationsImported()) {
@@ -2429,8 +2461,14 @@ export function App() {
   const detectSheetsOffline = useCallback(
     (doc: OpenFile | null = openRef.current) =>
       runIndexJob(doc, async (cur, signal, report) => {
-        await indexFromText(await readFile(cur.file.hash), cur.store, report, signal, standardOf(cur.store) ?? undefined);
+        const standard = standardOf(cur.store);
+        await indexFromText(await readFile(cur.file.hash), cur.store, report, signal, standard ?? undefined);
         await stitchFromText(() => readFile(cur.file.hash), cur.store, report, signal);
+        // New pages bring sheets other pages refer to (and references of their own): links are found again.
+        if (!hasFacet(cur.store, 'links')) return;
+        await linkFromText(() => readFile(cur.file.hash), cur.store, report, signal, standard ?? undefined);
+        const marks = marksFor(cur.store);
+        if (marks.length || cur.store.marksSearched().length) await linkFromMarks(() => readFile(cur.file.hash), cur.store, marks, report, signal, standard?.links);
       }),
     [runIndexJob],
   );
@@ -3095,7 +3133,7 @@ export function App() {
           (was) => pageAfter(plan, was),
           pageOpsLabel(ops),
         );
-        // Inserted pages have no sheet information yet; the tab now holds the new file.
+        // Inserted pages have no sheet information yet, and links to and from them are new; the tab now holds the new file.
         if (ops.some((op) => op.type === 'insert')) void detectSheetsOffline(openRefOf(intoB ? 'b' : 'a').current);
       } catch (err) {
         setError(msg('Page operation failed: {value}', { value: err instanceof Error ? err.message : String(err) }));
@@ -3150,12 +3188,15 @@ export function App() {
       try {
         const count = await runJob(`OCR · ${cur.file.name}`, (ctx) => ocrDocument(cur, pages, dpi, ctx));
         setNotice(msg('OCR found {count, plural, one {# word} other {# words}} on {count2, plural, one {# page} other {# pages}}; they can now be searched and selected.', { count, count2: pages.length }));
+        // A scan's sheet number and references are text now: sheets and links are read again.
+        const tab = pdfTabs([...tabsARef.current, ...tabsBRef.current]).find((t) => t.file.id === cur.file.id);
+        if (count && tab) void detectSheetsOffline(tab);
       } catch (err) {
         if (isAbort(err)) setNotice(msg('OCR cancelled; the document was not changed.'));
         else setError(msg('OCR failed: {value}', { value: err instanceof Error ? err.message : String(err) }));
       }
     },
-    [ocrDocument],
+    [ocrDocument, detectSheetsOffline],
   );
 
 
@@ -3855,6 +3896,8 @@ export function App() {
         ].filter(Boolean);
         setNotice(plan.replace.length || plan.add.length ? msg('Slip Sheet {parts}. The set as it was is kept under Document › Revisions.', { parts: parts.join('; ') }) : msg('Slip Sheet found no matching sheets{value}.', { value: parts.length ? `: ${parts.join('; ')}` : '' }));
         void refreshLibrary();
+        // The new sheets' references (and those pointing at them) are found again.
+        if (plan.replace.length || plan.add.length) void redetectLinks(openRefOf(intoB ? 'b' : 'a').current);
       } catch (err) {
         if (isAbort(err)) setNotice(msg('Slip Sheet cancelled; the document was not changed.'));
         else setError(msg('Slip Sheet failed: {value}', { value: err instanceof Error ? err.message : String(err) }));
@@ -3862,7 +3905,7 @@ export function App() {
         job.end();
       }
     },
-    [ctl, swapDocument, refreshLibrary, registerTemplates, closeOutTemplate],
+    [ctl, swapDocument, refreshLibrary, registerTemplates, closeOutTemplate, redetectLinks],
   );
 
   /** Revisions: a kept version made the document's contents again (the current one is kept too). */
@@ -4207,6 +4250,12 @@ export function App() {
             } finally {
               for (const h of held) h.release();
             }
+            // References within each open file are found again too, with the sheet numbers it has now.
+            // One after another: a job for a second document would stop the first.
+            const openTabs = pdfTabs([...tabsARef.current, ...tabsBRef.current]).filter((t, i, all) => spec.fileIds.includes(t.file.id) && all.findIndex((x) => x.file.id === t.file.id) === i);
+            void (async () => {
+              for (const tab of openTabs) await redetectLinks(tab);
+            })();
             return;
           }
 
@@ -4529,7 +4578,7 @@ export function App() {
       }
       void refreshLibrary();
     },
-    [library, acquireDocument, runProcess, ocrDocument, commitDocument, refreshLibrary],
+    [library, acquireDocument, runProcess, ocrDocument, commitDocument, refreshLibrary, redetectLinks],
   );
 
   // --- Forms ---------------------------------------------------------------------------------
@@ -9611,7 +9660,7 @@ export function App() {
         onLayout={(columns, cover, continuous) => {
           setSpread({ columns, cover });
           viewer?.setSpread(columns, cover);
-          viewer?.setPageMode(continuous ? 'continuous' : 'single');
+          if (continuous !== undefined) viewer?.setPageMode(continuous ? 'continuous' : 'single');
         }}
         tool={toolsState.tool}
         onTool={(t) => (which === 'b' ? ctlB : ctl)?.tools.setTool(t)}
@@ -9859,12 +9908,12 @@ export function App() {
         const cur = activeOpen;
         if (!cur || !(await rewriteSigned(cur.doc, msg('An archive copy (PDF/A)')))) return;
         const { archiveAsPdfA } = await import('./documents/pdfa');
-        const { embedFontFile } = await import('./documents/archiveFonts');
+        const { embedFontFile, standardFontFile } = await import('./documents/archiveFonts');
         const base = cur.file.name.replace(/\.pdf$/i, '');
         // Markup text carries its fonts (PDF/A does not allow the standard ones unembedded), and
         // hidden markups are left out: the archive shows what is shown.
         const markups = cur.store.all().filter((m) => !m.hidden);
-        const { bytes, changes, blocking } = await archiveAsPdfA(await annotatedBytes(cur, { markups, embedFont: embedFontFile }), base);
+        const { bytes, changes, blocking } = await archiveAsPdfA(await annotatedBytes(cur, { markups, embedFont: embedFontFile }), base, { standardFont: standardFontFile });
         const done = changes.length ? ` ${changes.join(' ')}` : '';
         if (!blocking.length) {
           download(`${base} (PDF-A).pdf`, new Blob([bytes as BlobPart], { type: 'application/pdf' }));
@@ -9963,7 +10012,7 @@ export function App() {
     spread: (columns, cover, continuous) => {
       setSpread({ columns, cover });
       v?.setSpread(columns, cover);
-      v?.setPageMode(continuous ? 'continuous' : 'single');
+      if (continuous !== undefined) v?.setPageMode(continuous ? 'continuous' : 'single');
     },
     splitHorizontal: () => {
       setSplitHorizontal(true);
@@ -10920,6 +10969,7 @@ export function App() {
             pageCount={pageCount}
             currentPage={pageIndex}
             pageLabel={(i) => pageLabelFor(activeOpen, i)}
+            bookmarkLabels={activeOpen ? () => bookmarkLabelsFor(activeOpen) : undefined}
             editable={!!activeOpen && !activeReadOnly}
             onBookmarks={(tree) => activeOpen?.store.setBookmarks(tree)}
             onPlaces={(list) => activeOpen?.store.setPlaces(list)}
@@ -12129,6 +12179,8 @@ export function App() {
                 const missed = labels.length - done;
                 setNotice(msg('Labelled {done, plural, one {# page} other {# pages}}{value}.', { done, value: missed ? msg('; {missed} had no text in the boxes and were left as they were', { missed }) : '' }));
                 setLabelMode(null);
+                // New sheet numbers are new link targets: references to them are found again.
+                if (target === 'number' && done) void redetectLinks(labelPaneParts.o);
               }}
             />
           )}
