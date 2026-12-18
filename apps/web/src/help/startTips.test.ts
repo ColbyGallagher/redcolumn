@@ -52,6 +52,27 @@ between two revisions.
   assert.equal(tip.note, 'Turn on **Align** for scans.');
 });
 
+test('a table under a step becomes its choices, without the header or the |---| rule', () => {
+  const tip = parseTip(`# Find symbols
+
+1. Drag a box.
+2. The panel opens.
+
+   | Option | Use it to |
+   |---|:--:|
+   | **All pages** | search every page |
+   | **Rotated** | find turned copies |
+
+3. Click **Count**.
+`)!;
+  assert.deepEqual(
+    tip.steps.map((s) => s.text),
+    ['Drag a box.', 'The panel opens.', 'Click **Count**.'],
+  );
+  assert.deepEqual(tip.steps[1]!.sub, ['**All pages** — search every page', '**Rotated** — find turned copies']);
+  for (const id of TIP_PAGES) for (const s of parseTip(page(id))!.steps) assert.ok(!s.text.includes('|'), `${id}: table left in a step`);
+});
+
 test('pages without a numbered list give no tip', () => {
   assert.equal(parseTip('# Glossary\n\nWords.\n\n- A\n- B\n'), null);
   assert.equal(parseTip('No title'), null);

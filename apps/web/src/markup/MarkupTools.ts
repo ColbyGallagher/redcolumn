@@ -679,6 +679,9 @@ function clickSpec(tool: Tool): { min: number; fixed?: number; closes?: boolean 
   return (isMarkupTool(tool) && CLICK_SHAPES[tool]) || null;
 }
 
+/** Shapes whose centres are less than this many points apart across the joining direction count as in line. */
+const CONNECT_IN_LINE_TOLERANCE = 1;
+
 /**
  * Viewer overlay implementing CAD-style markup and measurement tools. Committed markups
  * live in the MarkupStore; in-progress gestures are kept local and written once when finished,
@@ -1598,7 +1601,16 @@ export class MarkupTools implements ViewerOverlay {
     const cs = shapes.map(centre);
     const spread = (i: 0 | 1) => Math.max(...cs.map((c) => c[i])) - Math.min(...cs.map((c) => c[i]));
     const [major, minor] = spread(1) >= spread(0) ? [1, 0] : [0, 1];
-    const ordered = [...shapes].sort((a, b) => centre(a)[major]! - centre(b)[major]! || centre(a)[minor]! - centre(b)[minor]!);
+    // Shapes in line to within a point (as clicks place them) count as in line, so the other axis decides.
+    // Grouping from each group's first shape keeps that a consistent order; comparing pairs would not be.
+    const byMajor = [...shapes].sort((a, b) => centre(a)[major]! - centre(b)[major]!);
+    const ordered: Markup[] = [];
+    for (let i = 0; i < byMajor.length; ) {
+      let j = i + 1;
+      while (j < byMajor.length && centre(byMajor[j]!)[major]! - centre(byMajor[i]!)[major]! < CONNECT_IN_LINE_TOLERANCE) j++;
+      ordered.push(...byMajor.slice(i, j).sort((a, b) => centre(a)[minor]! - centre(b)[minor]!));
+      i = j;
+    }
     const joined = new Set(
       store
         .forPage(ordered[0]!.pageIndex)
@@ -4269,7 +4281,8 @@ export class MarkupTools implements ViewerOverlay {
       } else if (m.type === 'signature' || m.type === 'image') {
         m.points = [m.points[0]!, keepAspect(m.points[0]!, toPoint(pt), this.state.preset?.aspect ?? 3)];
       } else if (m.type === 'stamp') {
-        m.points = [m.points[0]!, keepAspect(m.points[0]!, toPoint(pt), m.stamp ? stampAspect(m.stamp) : 3)];
+        // The stamp fits inside the dragged box, its own shape kept.
+        m.points = [m.points[0]!, fitAspect(m.points[0]!, toPoint(pt), m.stamp ? stampAspect(m.stamp) : 3)];
       } else if (m.type === 'callout') {
         // The arrow tip stays where the drag began; the box follows the pointer.
         m.points = calloutPoints(m.points[0]!, toPoint(pt), CALLOUT_BOX.w, CALLOUT_BOX.h, CALLOUT_LANDING_PX / this.viewer.zoomFor(this.page));
@@ -5434,6 +5447,9 @@ export class MarkupTools implements ViewerOverlay {
         const w = STAMP_PX / zoom;
         const h = w / stampAspect(m.stamp);
         m.points = [[a[0] - w / 2, a[1] - h / 2], [a[0] + w / 2, a[1] + h / 2]];
+        // Near an edge it moves (and if need be shrinks) to stay on the page.
+        const size = this.viewer.pageSize(m.pageIndex);
+        if (size) m.points = boxOnPage(m.points as [Point, Point], size);
       }
     } else if (m.type === 'table') {
       // The rows and columns are asked for first; the table is placed once they are chosen.
@@ -6690,6 +6706,28 @@ function labelStyled(m: Markup, g: Extract<Gesture, { kind: 'label' | 'labelRota
 
 function toPoint(pt: PagePoint): Point {
   return [pt[0], pt[1]];
+}
+
+/** The far corner of the largest box of this aspect (width / height) inside the box from `a` to `b`. */
+function fitAspect(a: Point, b: Point, aspect: number): Point {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const w = Math.min(Math.abs(dx), Math.abs(dy) * aspect);
+  return [a[0] + Math.sign(dx || 1) * w, a[1] + Math.sign(dy || 1) * (w / aspect)];
+}
+
+/** A box moved onto the page, and shrunk about its middle (keeping its shape) first if it is larger than the page. */
+function boxOnPage([a, b]: [Point, Point], page: { width: number; height: number }): [Point, Point] {
+  let w = Math.abs(b[0] - a[0]);
+  let h = Math.abs(b[1] - a[1]);
+  const shrink = Math.min(1, page.width / (w || 1), page.height / (h || 1));
+  w *= shrink;
+  h *= shrink;
+  const cx = (a[0] + b[0]) / 2;
+  const cy = (a[1] + b[1]) / 2;
+  const x = Math.min(Math.max(cx - w / 2, 0), page.width - w);
+  const y = Math.min(Math.max(cy - h / 2, 0), page.height - h);
+  return [[x, y], [x + w, y + h]];
 }
 
 /** Second corner of a box from `a` toward `b` with width / height = `aspect`. */
