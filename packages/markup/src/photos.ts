@@ -30,6 +30,9 @@ export const MAX_MARK_SIZE = 1000;
  * Most picture data kept across all the photos of one markup (characters). The data is saved in the
  * markup's /NBData as UTF-16 hex text, four times its length in the file, and held again in memory
  * when read, so one markup cannot be made to carry more than about 96 MB of file.
+ *
+ * Part B (attaching photos) must enforce this, or warn, when a photo is added: reading drops what
+ * does not fit (first come, first kept), so a markup over it would silently lose photos on reopen.
  */
 export const MAX_TOTAL_PHOTO_DATA = 24_000_000;
 
@@ -77,7 +80,8 @@ export function sanitizePhoto(v: unknown): MarkupPhoto | null {
   if (typeof p.id !== 'string' || !p.id || p.id.length > MAX_PHOTO_ID || typeof p.data !== 'string' || p.data.length > MAX_PHOTO_DATA || !side(p.width) || !side(p.height) || !photoDataOk(p.data)) return null;
   const marks = Array.isArray(p.marks) ? p.marks.slice(0, MAX_PHOTO_MARKS).map(sanitizePhotoMark).filter((x): x is PhotoMark => !!x) : [];
   // Cut first, then test for blank: a long run of spaces must not slip through.
-  const name = typeof p.name === 'string' && cut(p.name).trim() ? cut(p.name) : 'Photo';
+  const rawName = typeof p.name === 'string' ? cut(p.name) : '';
+  const name = rawName.trim() ? rawName : 'Photo';
   return {
     id: p.id,
     data: p.data,
@@ -101,10 +105,12 @@ export function sanitizePhotos(v: unknown): MarkupPhoto[] | undefined {
     // A repeated id is skipped before its picture is looked at.
     const id = raw && typeof raw === 'object' ? (raw as { id?: unknown }).id : undefined;
     if (typeof id === 'string' && seen.has(id)) continue;
+    // One that would take the markup over its total is dropped, by its length alone, before its
+    // picture is scanned; a smaller one after it may still fit.
+    const data = raw && typeof raw === 'object' ? (raw as { data?: unknown }).data : undefined;
+    if (typeof data !== 'string' || total + data.length > MAX_TOTAL_PHOTO_DATA) continue;
     const p = sanitizePhoto(raw);
     if (!p) continue;
-    // One that would take the markup over its total is dropped; a smaller one after it may still fit.
-    if (total + p.data.length > MAX_TOTAL_PHOTO_DATA) continue;
     total += p.data.length;
     seen.add(p.id);
     out.push(p);

@@ -193,6 +193,26 @@ test('one markup holds a bounded total of photo data', () => {
   assert.deepEqual(kept?.map((p) => p.id), ['a', 'b', 'd']);
 });
 
+test('entries after the total is reached are refused without their picture being scanned', () => {
+  const payload = Math.floor((MAX_PHOTO_DATA - 'data:image/png;base64,'.length) / 4) * 4 - 20;
+  const data = `data:image/png;base64,${'A'.repeat(payload)}`;
+  const reads = new Map<string, number>();
+  const spy = (id: string) => ({
+    ...photo(id),
+    get data() {
+      reads.set(id, (reads.get(id) ?? 0) + 1);
+      return data;
+    },
+  });
+  // a and b fill the total; the next ten each have a picture that is too big for what is left.
+  const rest = Array.from({ length: 10 }, (_, i) => spy(`x${i}`));
+  const kept = sanitizePhotos([photo('a', { data }), photo('b', { data }), ...rest]);
+  assert.deepEqual(kept?.map((p) => p.id), ['a', 'b']);
+  // Each is read once, for its length; none is scanned.
+  for (const [id, n] of reads) assert.equal(n, 1, id);
+  assert.equal(reads.size, 10);
+});
+
 test('a data URL that is not a real picture is refused', () => {
   assert.equal(sanitizePhotos([{ ...photo('svg'), data: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=' }]), undefined);
   assert.equal(sanitizePhotos([{ ...photo('amp'), data: `${PNG}"onload="x` }]), undefined);

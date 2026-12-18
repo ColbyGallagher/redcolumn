@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRef, PDFString } from 'pdf-lib';
-import { exportWithAnnotations, type Matrix } from './export.ts';
+import { exportWithAnnotations, pageMatrix, type Matrix } from './export.ts';
+import { fdfFromPdf, markupsFromFdf } from './fdf.ts';
 import { importAnnotations, type ImportableAnnotation } from './import.ts';
 import { importSpaces, type PdfPageExtras } from './bluebeam.ts';
 import { readPdfExtras } from './pdfExtras.ts';
@@ -64,6 +65,19 @@ test('a PDF annotation: photos in NBData are checked as they are read', () => {
   const m = base({ id: 'c1', type: 'cloud', points: [[20, 20], [80, 60]], photos: hostile() as MarkupPhoto[] });
   const a: ImportableAnnotation = { index: 0, subtype: 'Square', rect: { x: 0, y: 0, w: 10, h: 10 }, color: '#ff0000', interior: null, opacity: 1, borderWidth: 1, contents: '', author: 'Other', intent: '', cloudy: false, da: '', appData: JSON.stringify(m), flags: 4, vertices: [], ink: [], line: null, link: null };
   assert.deepEqual(importAnnotations(0, [a]).markups[0]!.photos, cleaned());
+});
+
+test('FDF: photos in a file are checked as they are read', async () => {
+  const blank = await PDFDocument.create();
+  blank.addPage([400, 300]);
+  const bytes = await blank.save();
+  const copy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  const m = base({ id: 'c1', type: 'cloud', points: [[10, 20], [110, 80]], photos: hostile() as MarkupPhoto[] });
+  const pdf = await exportWithAnnotations(copy, [m]);
+  const matrix = pageMatrix((await PDFDocument.load(pdf)).getPages()[0]!);
+  const back = await markupsFromFdf(await fdfFromPdf(pdf, 'plan.pdf'), () => matrix);
+  assert.equal(back.markups.length, 1);
+  assert.deepEqual(back.markups[0]!.photos, cleaned());
 });
 
 // ---- Round trips through a saved PDF -------------------------------------------------------------
