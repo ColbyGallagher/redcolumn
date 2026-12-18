@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { PROTOCOL_VERSION, type Operation } from '@nb/ops';
@@ -13,6 +12,7 @@ import { createDb, createPool, type DbHandle } from './db.ts';
 import { runMigrations } from './migrate.ts';
 import { ensureReaderRole } from './syncFeed.ts';
 import { blankPdf, createDocumentFixture, type DocumentFixture } from './testSupport.ts';
+import { makeTempDir } from '../../../scripts/lib/safe-node.mjs';
 
 const DATABASE_URL = process.env.DATABASE_URL?.trim();
 if (!DATABASE_URL && process.env.REQUIRE_POSTGRES_TESTS === '1') {
@@ -49,7 +49,7 @@ describe('adding a newer revision to a review or session (Postgres 17)', { skip:
     dbHandle = createDb(url.toString());
     await runMigrations(dbHandle.pool);
     await ensureReaderRole(dbHandle.pool);
-    blobDir = await mkdtemp(join(tmpdir(), 'rc-scope-revisions-'));
+    blobDir = makeTempDir('rc-scope-revisions-');
     const config = loadConfig({
       DATABASE_URL: url.toString(),
       HOST: '127.0.0.1',
