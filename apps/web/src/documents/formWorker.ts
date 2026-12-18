@@ -93,5 +93,9 @@ export function handleFormMessage(data: FormWorkerMessage, post: (reply: FormWor
 
 // In a worker: answer messages. (Imported on the page, `self` is the window and this does nothing.)
 if (typeof WorkerGlobalScope !== 'undefined' && typeof self !== 'undefined' && self instanceof WorkerGlobalScope) {
-  self.onmessage = (e: MessageEvent<FormWorkerMessage>) => handleFormMessage(e.data, (m) => self.postMessage(m));
+  self.onmessage = (e: MessageEvent<FormWorkerMessage>) => {
+    // Only the page that started this worker can post to it, and its messages carry no origin: one from any other origin is ignored.
+    if (e.origin && e.origin !== self.location.origin) return;
+    handleFormMessage(e.data, (m) => self.postMessage(m));
+  };
 }

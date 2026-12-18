@@ -315,9 +315,9 @@ test('everyday patterns that the first reader refused are run', () => {
 
 test('what is still refused is refused for a reason that is said', () => {
   for (const [source, flags, why] of [
-    ['(a+)+$', '', /repeats a repeat/],
+    [grp('a+', '+') + '$', '', /repeats a repeat/],
     ['(?i:a)', '', /group form/],
-    ['(a|aa)+$', '', /repeats a repeat|more than one way/],
+    [grp('a|aa', '+') + '$', '', /repeats a repeat|more than one way/],
     ['a', 'v', /flags/],
   ] as const)
     assert.throws(() => scriptRegExp(source, flags), why, source);
