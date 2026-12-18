@@ -1,4 +1,5 @@
-import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFStream, type PDFContext } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFStream, type PDFContext } from 'pdf-lib';
+import { InflateLimitError, decodePdfStream, inflateBounded, pdfDecodeLimit } from '@nb/markup/inflate';
 import { saveIncremental, snapshot, type Snapshot } from '../incremental';
 import { optimizeContent, parseStrokeForm, placements, type OptimizeStats, type StrokeForm } from './content';
 import { canRescale, rescalable, rescale, rescaledSize, type Rescalable } from './images';
@@ -38,19 +39,19 @@ type Rewrite = { target: { page: number } | { form: PDFRef }; bytes: Uint8Array 
 
 const N = (s: string) => PDFName.of(s);
 
-/** Decodes a stream: native inflate for plain Flate (fast), pdf-lib for anything else. */
+/** Decodes a stream: native inflate for plain Flate (fast), pdf-lib for anything else; both stop at pdfDecodeLimit(). */
 export async function decode(stream: PDFRawStream): Promise<Uint8Array> {
   const filter = stream.dict.lookup(N('Filter'));
   const name = filter instanceof PDFArray && filter.size() === 1 ? filter.lookup(0) : filter;
   if (name === N('FlateDecode') && !stream.dict.has(N('DecodeParms'))) {
     try {
-      const out = new Blob([stream.contents as BlobPart]).stream().pipeThrough(new DecompressionStream('deflate'));
-      return new Uint8Array(await new Response(out).arrayBuffer());
-    } catch {
+      return await inflateBounded(stream.contents, { limit: pdfDecodeLimit() });
+    } catch (err) {
+      if (err instanceof InflateLimitError) throw err;
       // A damaged stream: pdf-lib's inflate reads as much as it can, as PDFium does.
     }
   }
-  return decodePDFRawStream(stream).decode();
+  return decodePdfStream(stream);
 }
 
 export async function deflate(bytes: Uint8Array): Promise<Uint8Array> {

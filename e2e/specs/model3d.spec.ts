@@ -1,4 +1,5 @@
 import { expect, openRibbonGroup, test, type App } from '../support/app.ts';
+import type { JSHandle, Page } from '@playwright/test';
 
 // The 3D viewer (issue #191): an IFC file opens in a document tab and draws in 3D. The model is the
 // synthetic Kestrel Road IFC (scripts/roadset/ifc.mjs), kept with the demo sets.
@@ -6,6 +7,19 @@ const MODEL = '../../docs/demo-sets/kestrel-road-revA.ifc';
 
 /** plan.pdf's first page registered to MGA zone 56 around the Kestrel Road model (about 1:1300, north up). */
 const PLAN_REGION = {"id":"geo-e2e","pageIndex":0,"name":"Plan","bounds":[[40,60],[572,60],[572,732],[40,732]],"points":[{"at":[40,60],"lat":-33.89454238322232,"lon":151.03445250976299},{"at":[40,396],"lat":-33.90004896332057,"lon":151.03432611648154},{"at":[40,732],"lat":-33.905555538072605,"lon":151.03419968886823},{"at":[306,60],"lat":-33.894625704223095,"lon":151.039680094709},{"at":[306,396],"lat":-33.900132301522234,"lon":151.0395540370585},{"at":[306,732],"lat":-33.90563889347734,"lon":151.0394279451672},{"at":[572,60],"lat":-33.89470880359133,"lon":151.04490770110934},{"at":[572,396],"lat":-33.90021541804564,"lon":151.04478197909535},{"at":[572,732],"lat":-33.90572202715807,"lon":151.04465622293165}],"projection":{"kind":"transverseMercator","lon0":153,"ellipsoid":{"a":6378137,"f":0.003352810681182319}},"crs":"GDA2020 / MGA zone 56","epsg":7856};
+
+/**
+ * Runs `fn` in the page with the object `find` returns (the viewer's session). Playwright sends both
+ * functions as code and `fn` gets the live object through a handle, so no source is rebuilt from text.
+ */
+async function inSession<S, T>(page: Page, find: () => S, fn: (s: S) => T): Promise<T> {
+  const handle = (await page.evaluateHandle(find)) as unknown as JSHandle<unknown>;
+  try {
+    return (await handle.evaluate(fn as (s: unknown) => T)) as T;
+  } finally {
+    await handle.dispose();
+  }
+}
 
 const openModel = (app: App) => app.page.locator('input[type=file][accept*="ifc"]').first().setInputFiles(app.fixture(MODEL));
 const view = (app: App) => app.page.locator('.model-view');
@@ -188,7 +202,7 @@ test.describe('3D models', () => {
       world: { renderer: { three: { info: { render: { frame: number } } } } };
       run(a: unknown): void;
     };
-    const session = <T,>(fn: (s: Session) => T) => page.evaluate((src) => new Function('s', `return (${src})(s)`)((document.querySelector('.model-view') as unknown as { session: Session }).session), fn.toString()) as Promise<T>;
+    const session = <T,>(fn: (s: Session) => T) => inSession<Session, T>(page, () => (document.querySelector('.model-view') as unknown as { session: Session }).session, fn);
     await expect.poll(() => session((s) => s.state().georeferenced)).toBe(true);
     // The road's levels, about 10 to 16 m AHD.
     const [lo, hi] = (await session((s) => s.state().heights))!;
@@ -224,11 +238,14 @@ test.describe('3D models', () => {
     };
     // Kept from the first call: the view leaves the page while a PDF is in front.
     const session = <T,>(fn: (s: Session) => T) =>
-      page.evaluate((src) => {
-        const w = window as unknown as { __m3d?: Session };
-        w.__m3d ??= (document.querySelector('.model-view') as unknown as { session: Session }).session;
-        return new Function('s', `return (${src})(s)`)(w.__m3d);
-      }, fn.toString()) as Promise<T>;
+      inSession<Session, T>(
+        page,
+        () => {
+          const w = window as unknown as { __m3d?: Session };
+          return (w.__m3d ??= (document.querySelector('.model-view') as unknown as { session: Session }).session);
+        },
+        fn,
+      );
     await expect.poll(() => session((s) => s.state().georeferenced)).toBe(true);
 
     // Model to drawing: a pavement segment in the middle of the road lies on the plan.
@@ -277,11 +294,14 @@ test.describe('3D models', () => {
     type Plan = { centre: [number, number]; metresPerPixel: number; up: [number, number] };
     type Session = { state(): { georeferenced: boolean; nav: string }; planView(): Plan | null; run(a: unknown): void };
     const session = <T,>(fn: (s: Session) => T) =>
-      page.evaluate((src) => {
-        const w = window as unknown as { __m3d?: Session };
-        w.__m3d ??= (document.querySelector('.model-view') as unknown as { session: Session }).session;
-        return new Function('s', `return (${src})(s)`)(w.__m3d);
-      }, fn.toString()) as Promise<T>;
+      inSession<Session, T>(
+        page,
+        () => {
+          const w = window as unknown as { __m3d?: Session };
+          return (w.__m3d ??= (document.querySelector('.model-view') as unknown as { session: Session }).session);
+        },
+        fn,
+      );
     await expect.poll(() => session((s) => s.state().georeferenced)).toBe(true);
     // The model in the right pane, the plan in the left.
     await page.locator('.doc-tab', { hasText: 'kestrel-road-revA.ifc' }).click({ button: 'right' });
@@ -332,7 +352,7 @@ test.describe('3D models', () => {
       classes(): Promise<{ category: string; items: Record<string, number[]> }[]>;
       run(a: unknown): void;
     };
-    const session = <T,>(fn: (s: Session) => T) => page.evaluate((src) => new Function('s', `return (${src})(s)`)((document.querySelector('.model-view') as unknown as { session: Session }).session), fn.toString()) as Promise<T>;
+    const session = <T,>(fn: (s: Session) => T) => inSession<Session, T>(page, () => (document.querySelector('.model-view') as unknown as { session: Session }).session, fn);
     await expect.poll(() => session((s) => s.state().georeferenced)).toBe(true);
     await session(async (s) => {
       const pavement = (await s.classes()).find((c) => c.category === 'IFCPAVEMENT')!;
@@ -428,7 +448,7 @@ test.describe('3D models', () => {
         miniMapArea(): { left: number; top: number; size: number } | null;
         orientation(): { yaw: number; pitch: number };
       };
-      const session = <T,>(fn: (s: Session) => T) => page.evaluate((src) => new Function('s', `return (${src})(s)`)((document.querySelector('.model-view') as unknown as { session: Session }).session), fn.toString()) as Promise<T>;
+      const session = <T,>(fn: (s: Session) => T) => inSession<Session, T>(page, () => (document.querySelector('.model-view') as unknown as { session: Session }).session, fn);
       await expect.poll(() => session((s) => s.state().georeferenced)).toBe(true);
       const canvas = view(app).locator('canvas').first();
 

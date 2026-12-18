@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decodePDFRawStream, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFString } from 'pdf-lib';
+import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFString } from 'pdf-lib';
+import { decodePdfStream } from './inflateBounded.ts';
 import { exportWithAnnotations } from './export.ts';
 import { importAnnotations, type ImportableAnnotation } from './import.ts';
 import { DEFAULT_STYLES, type Markup } from './model.ts';
@@ -187,7 +188,7 @@ test('a picture stamp with fields saves its filled-in text in its appearance and
   assert.equal(annot.get(PDFName.of('Subtype'))?.toString(), '/Stamp');
   // Other viewers draw its appearance: the text in it is the filled-in text.
   const ap = out.context.lookup(annot.lookup(PDFName.of('AP'), PDFDict).get(PDFName.of('N'))) as PDFRawStream;
-  const ops = new TextDecoder('latin1').decode(decodePDFRawStream(ap).decode());
+  const ops = new TextDecoder('latin1').decode(decodePdfStream(ap));
   const shown = [...ops.matchAll(/<([0-9A-Fa-f]+)>\s*Tj/g)].map((x) => Buffer.from(x[1]!, 'hex').toString('latin1'));
   assert.deepEqual(shown, ['Checked by Jane Doe', 'Approved', values.now.toLocaleDateString()]);
   assert.match(annot.lookup(PDFName.of('Contents'), PDFString, PDFHexString).decodeText(), /^Checked by Jane Doe\nApproved/);
