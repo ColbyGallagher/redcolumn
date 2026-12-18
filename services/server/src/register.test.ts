@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test, { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 import {
@@ -23,6 +22,7 @@ import { runMigrations } from './migrate.ts';
 import { buildProjectRegister, type ProjectRegisterData } from './register.ts';
 import { ensureReaderRole } from './syncFeed.ts';
 import { createDocumentFixture } from './testSupport.ts';
+import { makeTempDir } from '../../../scripts/lib/safe-node.mjs';
 
 const DATABASE_URL = process.env.DATABASE_URL?.trim();
 if (!DATABASE_URL && process.env.REQUIRE_POSTGRES_TESTS === '1') {
@@ -854,7 +854,7 @@ describe('project register & snapshot routes (Postgres 17)', { skip: !DATABASE_U
     dbHandle = createDb(DATABASE_URL!);
     await runMigrations(dbHandle.pool);
     await ensureReaderRole(dbHandle.pool);
-    blobDir = await mkdtemp(join(tmpdir(), 'rc-register-blobs-'));
+    blobDir = makeTempDir('rc-register-blobs-');
   });
 
   after(async () => {

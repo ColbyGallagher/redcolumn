@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -28,6 +27,7 @@ import { authenticateLocalUser, createLocalUser, createSession, lookupSession } 
 import { runCli } from './cli.ts';
 import { createDb, type DbHandle } from './db.ts';
 import { runMigrations } from './migrate.ts';
+import { makeTempDir, escapeRegExp } from '../../../scripts/lib/safe-node.mjs';
 
 const execFileAsync = promisify(execFile);
 const DEPLOY_DIR = fileURLToPath(new URL('../deploy', import.meta.url));
@@ -51,7 +51,7 @@ describe('admin CLI argument validation', () => {
     assert.equal(await runCli(['--help'], makeCliIo(lines)), 0);
     const help = lines.stdout.join('\n');
     for (const cmd of ['migrate', 'create-admin', 'reset-password', 'reset-mfa', 'backup', 'restore', 'verify']) {
-      assert.match(help, new RegExp(`\\b${cmd}\\b`));
+      assert.match(help, new RegExp(`\\b${escapeRegExp(cmd)}\\b`));
     }
     assert.doesNotMatch(help, /--password </);
   });
@@ -88,7 +88,7 @@ describe('admin CLI argument validation', () => {
     assert.match(missingFrom.stderr.join('\n'), /--from/);
 
     const missingYes = { stdout: [] as string[], stderr: [] as string[] };
-    assert.equal(await runCli(['restore', '--from', '/tmp/fictional-backup'], makeCliIo(missingYes)), 1);
+    assert.equal(await runCli(['restore', '--from', '/fictional/backup'], makeCliIo(missingYes)), 1);
     assert.match(missingYes.stderr.join('\n'), /--yes/);
   });
 });
@@ -97,7 +97,7 @@ describe('backup manifest and checksum verification', () => {
   let workDir: string;
 
   before(async () => {
-    workDir = await mkdtemp(join(tmpdir(), 'rc-admin-unit-'));
+    workDir = makeTempDir('rc-admin-unit-');
   });
 
   after(async () => {
@@ -337,7 +337,7 @@ describe('admin lifecycle integration (Postgres)', { skip: !DATABASE_URL }, () =
   before(async () => {
     handle = createDb(DATABASE_URL!);
     await runMigrations(handle.pool);
-    tempRoot = await mkdtemp(join(tmpdir(), 'rc-admin-pg-'));
+    tempRoot = makeTempDir('rc-admin-pg-');
   });
 
   after(async () => {

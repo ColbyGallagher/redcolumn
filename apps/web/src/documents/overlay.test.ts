@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PDFDocument, PDFName, PDFRawStream, PDFDict, decodePDFRawStream, rgb, degrees } from 'pdf-lib';
+import { PDFDocument, PDFName, PDFRawStream, PDFDict, rgb, degrees } from 'pdf-lib';
+import { decodePdfStream } from '@nb/markup/inflate';
 import { overlayPages, rgbOf } from './overlay.ts';
 
 async function source(color: [number, number, number], rotate = 0) {
@@ -12,7 +13,7 @@ async function source(color: [number, number, number], rotate = 0) {
   return doc.save();
 }
 
-const text = (s: PDFRawStream) => new TextDecoder().decode(decodePDFRawStream(s).decode());
+const text = (s: PDFRawStream) => new TextDecoder().decode(decodePdfStream(s));
 
 test('rgbOf reads hex colours', () => {
   assert.deepEqual(rgbOf('#ff0000'), [1, 0, 0]);
