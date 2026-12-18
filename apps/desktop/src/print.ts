@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PRINT_MODE, type PrintMode } from './capabilities';
-import { defaultPrinterCommand, jobSettings, lpArgs, parseDefaultPrinter, printOptions } from './printOptions';
+import { cupsEnv, defaultPrinterCommand, jobSettings, lpArgs, macPrinterSettingsUrl, parseDefaultPrinter, parseLpstatPrinters, printOptions } from './printOptions';
 import { printPdfWindows } from './printWindows';
 
 /** Hidden print windows show only images this process wrote, so scripts are off. */
@@ -84,28 +84,46 @@ export async function addImagePage(id: string, bytes: Uint8Array, type: string, 
   job.pages.push({ file, width, height });
 }
 
+/** Runs a CUPS command in the C locale (its output is parsed) and gives its output, or null. */
+function cups(command: string, args: string[]): Promise<string | null> {
+  return new Promise((resolve) => execFile(command, args, { windowsHide: true, timeout: 5000, env: cupsEnv(process.env) }, (err, stdout) => resolve(err ? null : stdout)));
+}
+
 async function printerNames(): Promise<{ name: string; displayName: string }[]> {
   const win = BrowserWindow.getAllWindows().find((w) => !w.isDestroyed());
   const list = (await win?.webContents.getPrintersAsync()) ?? [];
-  return list.map((p) => ({ name: p.name, displayName: p.displayName || p.name }));
+  if (list.length || process.platform === 'win32') return list.map((p) => ({ name: p.name, displayName: p.displayName || p.name }));
+  // macOS and Linux: Chromium found none (or there is no window); ask CUPS, as lp prints to its queues.
+  return parseLpstatPrinters((await cups('lpstat', ['-p'])) ?? '').map((p) => ({ name: p.name, displayName: p.name }));
 }
 
-function defaultPrinter(): Promise<string | null> {
+async function defaultPrinter(): Promise<string | null> {
   const [command, args] = defaultPrinterCommand(process.platform);
+  if (process.platform !== 'win32') {
+    const out = await cups(command, args);
+    return out === null ? null : parseDefaultPrinter(process.platform, out);
+  }
   return new Promise((resolve) => execFile(command, args, { windowsHide: true, timeout: 5000 }, (err, stdout) => resolve(err ? null : parseDefaultPrinter(process.platform, stdout))));
 }
 
 /** The computer's printers, the default one, and whether their own settings window can be opened. */
 export async function listPrinters() {
   const [printers, fallback] = await Promise.all([printerNames(), defaultPrinter()]);
-  return { printers, defaultName: fallback, properties: process.platform === 'win32' };
+  return { printers, defaultName: fallback, properties: process.platform === 'win32' || process.platform === 'darwin' };
 }
 
-/** Windows' Printing Preferences for one of the listed printers. */
+/**
+ * A listed printer's own settings: Windows' Printing Preferences for that printer, or on a Mac
+ * Printers & Scanners in System Settings, where the printer is chosen for its options and queue.
+ */
 export async function printerProperties(name: string): Promise<void> {
-  if (process.platform !== 'win32' || !(await printerNames()).some((p) => p.name === name)) throw new Error('That printer is not available.');
+  const supported = process.platform === 'win32' || process.platform === 'darwin';
+  if (!supported || !(await printerNames()).some((p) => p.name === name)) throw new Error('That printer is not available.');
   // An argument list, no shell: the printer's name is never read as a command.
-  const child = spawn('rundll32.exe', ['printui.dll,PrintUIEntry', '/e', '/n', name], { detached: true, stdio: 'ignore' });
+  const child =
+    process.platform === 'darwin'
+      ? spawn('open', [macPrinterSettingsUrl(os.release())], { detached: true, stdio: 'ignore' })
+      : spawn('rundll32.exe', ['printui.dll,PrintUIEntry', '/e', '/n', name], { detached: true, stdio: 'ignore' });
   await new Promise<void>((resolve, reject) => {
     child.once('error', reject);
     child.once('spawn', resolve);
