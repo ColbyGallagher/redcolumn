@@ -153,6 +153,46 @@ test.describe('document pages', () => {
     await expectPages(app, [[W, H], [500, 500], [300, 300], [W, H], [W, H]]);
   });
 
+  /** Drops files from outside the app on `selector`, as dragging them from the file manager does. */
+  const dropFiles = async (app: App, selector: string, index: number, files: { name: string; buffer: Buffer }[]) => {
+    await app.page.evaluate(
+      ({ selector, index, files }) => {
+        const target = document.querySelectorAll(selector)[index]!;
+        const dt = new DataTransfer();
+        for (const f of files) dt.items.add(new File([new Uint8Array(f.bytes)], f.name, { type: 'application/pdf' }));
+        const r = target.getBoundingClientRect();
+        // High in the target: the first half of a thumbnail, which drops before it.
+        const at = { clientX: r.x + r.width / 2, clientY: r.y + 4, dataTransfer: dt, bubbles: true, cancelable: true };
+        target.dispatchEvent(new DragEvent('dragenter', at));
+        target.dispatchEvent(new DragEvent('dragover', at));
+        target.dispatchEvent(new DragEvent('drop', at));
+      },
+      { selector, index, files: files.map((f) => ({ name: f.name, bytes: [...f.buffer] })) },
+    );
+  };
+  /** A one-page PDF, side × side points, told apart from the plan's sheets by its size. */
+  const square = async (name: string, side: number) => {
+    const pdf = await PDFDocument.create();
+    pdf.addPage([side, side]);
+    return { name, buffer: Buffer.from(await pdf.save()) };
+  };
+
+  test('PDFs dropped on a thumbnail go in before that page, in the order dropped', async ({ app }) => {
+    await app.cmd('document.thumbnails');
+    await expect.poll(() => app.page.locator('.thumbs .thumb').count()).toBe(3);
+    await dropFiles(app, '.thumbs .thumb', 1, [await square('small.pdf', 300), await square('large.pdf', 500)]);
+    // Before page 2: page 1, small, large, then the old pages 2 and 3.
+    await expectPages(app, [[W, H], [300, 300], [500, 500], [W, H], [W, H]]);
+    expect(await app.search('DOOR SCHEDULE')).toEqual([4]);
+  });
+
+  test('a PDF dropped below the last thumbnail is appended', async ({ app }) => {
+    await app.cmd('document.thumbnails');
+    await expect.poll(() => app.page.locator('.thumbs .thumb').count()).toBe(3);
+    await dropFiles(app, '.thumbs', 0, [await square('small.pdf', 300)]);
+    await expectPages(app, [[W, H], [W, H], [W, H], [300, 300]]);
+  });
+
   // fixtures/plan.pdf's sheets by their titles: [LEVEL 1 PLAN, DOOR SCHEDULE, GENERAL NOTES] → their page numbers.
   const sheetOrder = async (app: App) => [(await app.search('LEVEL 1 PLAN'))[0], (await app.search('DOOR SCHEDULE'))[0], (await app.search('GENERAL NOTES'))[0]];
   /**

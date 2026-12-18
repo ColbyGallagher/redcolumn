@@ -9,6 +9,8 @@ import { OverflowMenu } from './OverflowMenu';
 import { DeletePagesDialog } from './DeletePagesDialog';
 import { SetScaleDialog } from './SetScaleDialog';
 import { hasFacet } from '../review/facets';
+import { isImageFile } from '../documents/imagePdf';
+import { isCadFile } from '../cad/files';
 import { edgeScrollStep, sideBySide, thumbDropIndex } from '../documents/thumbDrop';
 
 /** Thumbnail width in CSS px. The slider moves between these; 150 is the default. */
@@ -371,6 +373,13 @@ interface Props {
   onGoTo: (pageIndex: number) => void;
   /** Applies page operations to the document (and everything attached to its pages). */
   onPageOps: (ops: PageOp[], inserts?: ArrayBuffer[]) => void;
+  /** Files dropped on the thumbnails: their pages go in at page index `at` (the page count: at the end). */
+  onInsertFiles: (files: File[], at: number) => void;
+  /**
+   * Whether dropped files can go in now. Like Insert Pages, a drop waits only for page operations
+   * already running, not for the search index (`busy`), which can take minutes on a large set.
+   */
+  canInsertFiles: boolean;
   onSetScale: (pages: number[], scale: Scale) => void;
   onSetLabel: (pages: number[], label: string) => void;
   /** Starts the Calibrate tool; null when the document cannot take a scale. */
@@ -405,7 +414,7 @@ function scrollerOf(el: HTMLElement | null): HTMLElement | null {
 }
 
 /** Page thumbnails with selection, reordering by drag, and page operations. */
-export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy, onGoTo, onPageOps, onSetScale, onSetLabel, onCalibrate, onBulkScales, onPageLabels, onThumbMenu, onCopyPages, onPastePages, onSelectionChange }: Props) {
+export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy, onGoTo, onPageOps, onInsertFiles, canInsertFiles, onSetScale, onSetLabel, onCalibrate, onBulkScales, onPageLabels, onThumbMenu, onCopyPages, onPastePages, onSelectionChange }: Props) {
   const [selected, setSelected] = useState<number[]>([]);
   const byPage = usePagedMarkups(store, view);
   const [anchor, setAnchor] = useState(0);
@@ -510,6 +519,26 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
   };
 
   const deletePages = () => setDeleteOpen(true);
+
+  // Files from outside (PDFs, and the drawings and pictures Insert Pages takes) insert their pages
+  // where they are dropped; thumbnails dragged within the panel move.
+  const pagesEditable = !store || hasFacet(store, 'fileSteps');
+  const filesDragged = (e: React.DragEvent) => e.dataTransfer.types.includes('Files');
+  const insertable = (f: File) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name) || isCadFile(f) || isImageFile(f);
+  const dragFilesOver = (e: React.DragEvent, at: number, thumb: number) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const accepted = pagesEditable && canInsertFiles;
+    e.dataTransfer.dropEffect = accepted ? 'copy' : 'none';
+    setDropAt(accepted ? { at, thumb } : null);
+  };
+  const dropFiles = (e: React.DragEvent, at: number) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDropAt(null);
+    const files = [...e.dataTransfer.files].filter(insertable);
+    if (files.length && pagesEditable && canInsertFiles) onInsertFiles(files, at);
+  };
 
   /** The page index a drag over thumbnail `i` would drop at: before it or after it, by the half the pointer is in. */
   const dropIndexOver = (e: React.DragEvent, i: number) => {
@@ -637,11 +666,12 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
         onDragLeave={() => setDropAt(null)}
         onDrop={(e) => {
           // Dropped below the last page.
+          if (filesDragged(e)) return dropFiles(e, count);
           e.preventDefault();
           if (dropAt === null) moveTo(count);
           setDropAt(null);
         }}
-        onDragOver={(e) => e.preventDefault()}
+        onDragOver={(e) => (filesDragged(e) ? dragFilesOver(e, count, count - 1) : e.preventDefault())}
       >
         {doc.pages.map((_, i) => (
           <Thumbnail
@@ -676,10 +706,12 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
               setDropAt(null);
             }}
             onDragOver={(e) => {
+              if (filesDragged(e)) return dragFilesOver(e, dropIndexOver(e, i), i);
               e.preventDefault();
               setDropAt({ at: dropIndexOver(e, i), thumb: i });
             }}
             onDrop={(e) => {
+              if (filesDragged(e)) return dropFiles(e, dropIndexOver(e, i));
               e.preventDefault();
               e.stopPropagation();
               setDropAt(null);
