@@ -1,6 +1,6 @@
 import { expect, test, type App } from '../support/app.ts';
 
-const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+import { escapeRegExp } from '../../scripts/lib/safe-node.mjs';
 
 // The Window menu: each panel command brings its panel up (with its title) and is ticked while it
 // shows; the side, bottom and toolbar commands show and hide their part of the window.
