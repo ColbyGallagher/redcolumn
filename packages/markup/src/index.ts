@@ -100,6 +100,7 @@ export {
 } from './bookmarks';
 export { markupAnchor, scaleOfMarkup, viewportAt, viewportRectFromCorners, type Viewport } from './viewports';
 export { importGeoRegions, isGeoViewport, projectionOfWkt } from './geo';
+export { attachReplies, existingMarkupFor, markupNamed, type LooseReply } from './replyAttach';
 export { isSpace, spaceName, spaceOf, spacePath, spacesContaining, spaceTree } from './spaces';
 export { legendRows, legendSymbol, type LegendRow } from './legend';
 export {

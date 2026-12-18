@@ -4,6 +4,7 @@ import { importAnnotations, type ImportableAnnotation } from './import';
 import { flatten, markupShape } from './geometry';
 import { boundsOf, isTextType, markupBounds, rotatePoint, rotationCentre, threadReplies, type Markup, type Point } from './model';
 import { markupLines } from './textSelect';
+import { attachReplies, mergeAttached } from './replyAttach';
 import { lineEnds, type LineEnding } from './style';
 
 /**
@@ -252,14 +253,15 @@ const SUBTYPES: Record<string, string> = {
 /**
  * Markups from an XFDF document: annotations this app wrote come back exactly; others (from Acrobat,
  * Revu, ...) become the nearest markup type. `invertFor` maps PDF user space back to each page's
- * space (the inverse of `pageMatrix`). Replies attach to their markups.
+ * space (the inverse of `pageMatrix`). Replies attach to their markups, in the file or among
+ * `existing` (the document's): those come back as copies with the replies added.
  */
-export function markupsFromXfdf(xml: string, invertFor: (pageIndex: number) => Matrix | null): Markup[] {
+export function markupsFromXfdf(xml: string, invertFor: (pageIndex: number) => Matrix | null, existing: readonly Markup[] = []): Markup[] {
   const root = parseXml(xml);
   const annots = find(root, 'annots');
   if (!find(root, 'xfdf') && !annots) throw new Error('This is not an XFDF file (no <xfdf> or <annots>).');
   const out: Markup[] = [];
-  const replies: { to: string; id: string; author: string; text: string; at: number }[] = [];
+  const replies: { to: string; id: string; author: string; text: string; at: number; page: number }[] = [];
   const date = (s: string | undefined) => {
     const m = /D:(\d{4})(\d{2})(\d{2})(\d{2})?(\d{2})?(\d{2})?/.exec(s ?? '');
     return m ? Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +(m[4] ?? 0), +(m[5] ?? 0), +(m[6] ?? 0)) : Date.now();
@@ -268,7 +270,7 @@ export function markupsFromXfdf(xml: string, invertFor: (pageIndex: number) => M
     const pageIndex = Number(a.attrs.page ?? 0);
     const contents = find(a, 'contents')?.text ?? a.text.trim();
     if (a.attrs.inreplyto) {
-      replies.push({ to: a.attrs.inreplyto, id: a.attrs.name || crypto.randomUUID(), author: a.attrs.title ?? '', text: contents, at: date(a.attrs.date) });
+      replies.push({ to: a.attrs.inreplyto, id: a.attrs.name || crypto.randomUUID(), author: a.attrs.title ?? '', text: contents, at: date(a.attrs.date), page: pageIndex });
       return;
     }
     if (a.attrs['nb-data']) {
@@ -344,7 +346,9 @@ export function markupsFromXfdf(xml: string, invertFor: (pageIndex: number) => M
     if (later.length === pending.length) break;
     pending.splice(0, pending.length, ...later);
   }
-  return out.map((m) => (m.replies?.length ? m : (({ replies: _r, ...rest }) => rest)(m) as Markup));
+  // The rest answer markups the document already has (a consultant's replies to ours).
+  const { updated } = attachReplies(existing, pending.map((r) => ({ to: r.to, pageIndex: r.page, reply: { id: r.id, author: r.author, text: r.text, createdAt: r.at } })));
+  return mergeAttached(out, updated).map((m) => (m.replies?.length ? m : (({ replies: _r, ...rest }) => rest)(m) as Markup));
 }
 
 /** The inverse of an affine matrix (page space ← user space), or null if it is singular. */
