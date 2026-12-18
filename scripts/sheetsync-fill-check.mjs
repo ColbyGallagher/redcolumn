@@ -7,8 +7,7 @@
 // Windows with Excel installed. Nothing opens on screen.
 //   node --experimental-transform-types --no-warnings --import ./apps/web/test/resolve-ts.mjs scripts/sheetsync-fill-check.mjs
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { checkFill, fillWorkbook, runPowerShell } from '../apps/desktop/src/excel.ts';
 import { checkClientFile, planFill } from '../apps/web/src/sheetsync/clientFile.ts';
@@ -18,8 +17,9 @@ import { readWorkbook } from '../apps/web/src/sheetsync/xlsxRead.ts';
 import { buildRows, listColumns, withThreads } from '../apps/web/src/columns/listColumns.ts';
 import { DEFAULT_STATUSES } from '../packages/markup/src/index.ts';
 import { DEFAULT_SCALE } from '../packages/measure/src/index.ts';
+import { makeTempDir } from './lib/safe-node.mjs';
 
-const dir = mkdtempSync(path.join(tmpdir(), 'sheetsync-fill-'));
+const dir = makeTempDir('sheetsync-fill-');
 const blank = path.join(dir, 'KR client register.xlsx');
 const out = path.join(dir, 'KR-C-101 register.xlsx');
 

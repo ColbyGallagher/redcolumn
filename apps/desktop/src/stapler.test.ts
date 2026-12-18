@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { PathAllowlist } from './allowlist.ts';
 import { OutputDirAllowlist, safePdfOutputPath, scanStaplerFolder, StaplerBatcher, writeStaplerOutput } from './stapler.ts';
+import { makeTempDir } from './safe.ts';
 
 test('OutputDirAllowlist hands out stable opaque tokens per directory', () => {
   const dirs = new OutputDirAllowlist('win32');
@@ -17,7 +17,7 @@ test('OutputDirAllowlist hands out stable opaque tokens per directory', () => {
 });
 
 test('safePdfOutputPath strips traversal and enforces .pdf', () => {
-  const dir = path.resolve(os.tmpdir(), 'stapler-test-dir');
+  const dir = path.resolve('/files/stapler-test-dir');
   assert.equal(safePdfOutputPath(dir, 'Combined'), path.join(dir, 'Combined.pdf'));
   assert.equal(safePdfOutputPath(dir, '..\\..\\evil.pdf'), path.join(dir, 'evil.pdf'));
   assert.equal(safePdfOutputPath(dir, '../../evil.pdf'), path.join(dir, 'evil.pdf'));
@@ -25,7 +25,7 @@ test('safePdfOutputPath strips traversal and enforces .pdf', () => {
 });
 
 test('scanStaplerFolder filters extensions and respects includeSubfolders', async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'redcolumn-stapler-scan-'));
+  const root = makeTempDir('redcolumn-stapler-scan-');
   try {
     await fs.writeFile(path.join(root, 'A-101.pdf'), '%PDF-1.4');
     await fs.writeFile(path.join(root, 'notes.txt'), 'ignore');
@@ -53,8 +53,8 @@ test('scanStaplerFolder filters extensions and respects includeSubfolders', asyn
 });
 
 test('writeStaplerOutput writes into source folder or picked folder and allowlists output', async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'redcolumn-stapler-out-'));
-  const custom = await fs.mkdtemp(path.join(os.tmpdir(), 'redcolumn-stapler-custom-'));
+  const root = makeTempDir('redcolumn-stapler-out-');
+  const custom = makeTempDir('redcolumn-stapler-custom-');
   try {
     const srcFile = path.join(root, 'input.png');
     await fs.writeFile(srcFile, 'img');

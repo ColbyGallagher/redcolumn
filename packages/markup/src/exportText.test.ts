@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFString, decodePDFRawStream } from 'pdf-lib';
+import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFString } from 'pdf-lib';
+import { decodePdfStream } from './inflateBounded.ts';
 import { exportWithAnnotations } from './export.ts';
 import { DEFAULT_STYLES, type Markup } from './model.ts';
 
@@ -11,7 +12,7 @@ async function appearanceText(m: Markup): Promise<string> {
   const out = await PDFDocument.load(await exportWithAnnotations(original.buffer as ArrayBuffer, [m]));
   return out.context
     .enumerateIndirectObjects()
-    .flatMap(([, o]) => (o instanceof PDFRawStream && o.dict.get(PDFName.of('Subtype')) === PDFName.of('Form') ? [Buffer.from(decodePDFRawStream(o).decode()).toString('latin1')] : []))
+    .flatMap(([, o]) => (o instanceof PDFRawStream && o.dict.get(PDFName.of('Subtype')) === PDFName.of('Form') ? [Buffer.from(decodePdfStream(o)).toString('latin1')] : []))
     .join('\n');
 }
 

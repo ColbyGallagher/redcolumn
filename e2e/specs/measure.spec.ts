@@ -1,5 +1,6 @@
 import { expect, test } from '../support/app.ts';
 import { PLAN, type Pt } from '../support/driver.ts';
+import { escapeRegExp } from '../../scripts/lib/safe-node.mjs';
 
 // Each measuring tool on plan.pdf calibrated at 100 pt = 10 ft. Every expected value is worked out
 // from the geometry by hand, not copied from the app's output.
@@ -348,7 +349,7 @@ test.describe('assemblies', () => {
 
     await app.cmd('tools.quantities');
     const totals = page.getByRole('dialog', { name: 'Takeoff quantities' });
-    const row = (item: string) => totals.locator('tbody tr', { has: page.locator('td', { hasText: new RegExp(`^${item}`) }) });
+    const row = (item: string) => totals.locator('tbody tr', { has: page.locator('td', { hasText: new RegExp(`^${escapeRegExp(item)}`) }) });
     // 20 ft / 1.333 + 1 = 16 studs, +10% = 17.6: 18.
     await expect(row('Studs').locator('td').nth(5)).toHaveText('18');
     // 20 ft x 9 ft x 2 sides / 32 sf = 11.25 sheets, +10% = 12.375: 13.

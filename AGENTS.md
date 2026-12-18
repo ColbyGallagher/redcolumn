@@ -42,9 +42,10 @@ pnpm typecheck
 pnpm test                # every package's unit tests (node --test)
 pnpm check:tests         # every *.test.* file is reached by some package's test script
 pnpm check:e2e-coverage  # no new 'todo' commands in e2e/coverage.ts
+pnpm check:unsafe        # no temp-folder, regex, HTML, shell, eval or unbounded-inflate patterns
 pnpm build && pnpm check:bundle
 pnpm e2e:web             # Playwright, web (see e2e/README.md for first-run setup)
-pnpm verify:fast         # client-data + both check:* guards + typecheck + test
+pnpm verify:fast         # client-data + the check:* guards + typecheck + test
 pnpm verify              # everything, including both e2e projects
 ```
 
@@ -71,6 +72,21 @@ quotes (unquoted, the Linux shell does not recurse).
   `apps/web/public/help/pages`, in bold (`**Stapler…**`) or as a menu path (`{{File > Stapler…}}`), and
   every page is listed in `toc.js`. `pnpm check:help-coverage` fails on a new command with no help text.
   `scripts/help-coverage-baseline.json` lists the commands documented before this check and only shrinks.
+
+- **Unsafe patterns.** `pnpm check:unsafe` (`scripts/check-unsafe.mjs`) fails on code that has caused
+  security bugs; use the safe helper instead:
+
+  | Instead of | Use |
+  |---|---|
+  | `os.tmpdir()`, a `'/tmp/...'` path | `makeTempDir(prefix)` / `removeTempDir(dir)`: `scripts/lib/safe-node.mjs` (scripts, e2e, Node tests), `apps/desktop/src/safe.ts` (desktop) |
+  | `new RegExp(` built from a value | `escapeRegExp()` around every interpolated part: `@nb/i18n` (web, measure), `@nb/sheets` (sheets, stitch, markup), or the two files above |
+  | `innerHTML =`, `outerHTML =`, `srcdoc =`, `insertAdjacentHTML`, `dangerouslySetInnerHTML`, `document.write` | DOM nodes (`textContent`, `createElement`) or React elements |
+  | `child_process` `exec`/`execSync`, a `shell:` option | `execFile`/`spawn` with an argument array; for pnpm/npx on Windows, `run`/`start` in `scripts/lib/cli.mjs` |
+  | `eval()`, `new Function()` | nothing: never run code built from text (in tests, pass functions through a Playwright handle) |
+  | zlib inflate/gunzip without `maxOutputLength`, `DecompressionStream`, pdf-lib's `decodePDFRawStream`, fflate, pako | `inflateBounded()` / `decodePdfStream()` from `@nb/markup/inflate` |
+
+  A use that is safe for a reason the check cannot see is marked on its line or the line above with
+  `// unsafe-ok: <why>`. The reason is required and printed on every run; keep these rare.
 
 ## When a test is required
 

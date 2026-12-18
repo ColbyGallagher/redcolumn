@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { isSmokeRun, lockHeldMessage, smokeUserData } from './smoke.ts';
+import { makeTempDir } from './safe.ts';
 
 test('only RECOLUMN_SMOKE=1 is a smoke run', () => {
   assert.equal(isSmokeRun({ RECOLUMN_SMOKE: '1' }), true);
@@ -13,7 +13,7 @@ test('only RECOLUMN_SMOKE=1 is a smoke run', () => {
 });
 
 test('each smoke run gets its own empty user-data folder', (t) => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'smoke-test-'));
+  const tmp = makeTempDir('smoke-test-');
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   const a = smokeUserData(tmp);
   const b = smokeUserData(tmp);
