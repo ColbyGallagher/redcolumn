@@ -8,7 +8,7 @@
  */
 
 import { HostFunction, HostObject, MISSING, NEW, Sandbox, SCRIPT_STEPS, ScriptError, StepBudget, parseScript, propOf, scriptObject, scriptRegExp, truthy, type Node } from './formSandbox';
-import { DATE_FORMATS, TIME_FORMATS, dateFormat, dateProblem, makeNumber, maskKeystroke, numberFormat, numberKeystroke, parseDateEx, percentFormat, printd, printf, printx, rangeProblem, specialFormat, specialKeystroke } from './afFormat';
+import { DATE_FORMATS, TIME_FORMATS, dateFormat, dateProblem, makeNumber, maskKeystroke, numberFormat, numberKeystroke, parseDateEx, percentFormat, printd, printf, printfSize, printx, rangeProblem, specialFormat, specialKeystroke } from './afFormat';
 import { calculate, numberValue, type CalcOp } from './formScripts';
 
 export interface FieldScripts {
@@ -349,7 +349,7 @@ export class FormRuntime {
   }
 
   private docObject(): HostObject {
-    const getField = new HostFunction('getField', (args) => this.fieldObject(String(args[0] ?? '')));
+    const getField = new HostFunction('getField', (args) => this.fieldObject(this.sandbox.toStr(args[0] ?? '')));
     return new HostObject(
       'Doc',
       (key) => {
@@ -511,7 +511,8 @@ export class FormRuntime {
         if (!e) return false;
         switch (key) {
           case 'value':
-            e.value = v;
+            // A list becomes its text now, so the script cannot change it into something huge after it is set.
+            e.value = Array.isArray(v) ? this.sandbox.toStr(v) : v;
             return true;
           case 'change':
             e.change = this.sandbox.toStr(v ?? '');
@@ -551,9 +552,26 @@ export class FormRuntime {
   private utilObject(): HostObject {
     const str = (v: unknown) => this.sandbox.toStr(v ?? '');
     return plainHost('util', {
-      printf: new HostFunction('printf', (args) => printf(str(args[0]), args.slice(1))),
-      printd: new HostFunction('printd', (args) => (args[1] instanceof Date ? printd(typeof args[0] === 'number' ? args[0] : str(args[0]), args[1]) : '')),
-      printx: new HostFunction('printx', (args) => printx(str(args[0]), str(args[1]))),
+      // Each is counted (from the size its text can have) before it is made.
+      printf: new HostFunction('printf', (args) => {
+        const format = str(args[0]);
+        const rest = args.slice(1).map((a) => (Array.isArray(a) ? str(a) : a));
+        this.sandbox.charge(printfSize(format, rest));
+        return printf(format, rest);
+      }),
+      printd: new HostFunction('printd', (args) => {
+        if (!(args[1] instanceof Date)) return '';
+        const format = typeof args[0] === 'number' ? args[0] : str(args[0]);
+        // A format's words grow to at most three times their length ("mmmm" is "September").
+        this.sandbox.charge(typeof format === 'string' ? format.length * 3 + 64 : 64);
+        return printd(format, args[1]);
+      }),
+      printx: new HostFunction('printx', (args) => {
+        const mask = str(args[0]);
+        const value = str(args[1]);
+        this.sandbox.charge(mask.length + value.length);
+        return printx(mask, value);
+      }),
       scand: new HostFunction('scand', (args) => parseDateEx(str(args[1]), str(args[0]))),
     });
   }
@@ -579,7 +597,13 @@ export function languageGlobals(g: Map<string, unknown>, sandbox: () => Sandbox)
     fn('parseFloat', (args) => parseFloat(str(args[0])));
     fn('isNaN', (args) => Number.isNaN(sandbox().toNum(args[0])));
     fn('isFinite', (args) => Number.isFinite(sandbox().toNum(args[0])));
-    fn('Array', (args) => (args.length === 1 && typeof args[0] === 'number' ? new Array(Math.max(0, Math.min(100_000, args[0]))).fill(undefined) : [...args]));
+    fn('Array', (args) => {
+      if (args.length !== 1 || typeof args[0] !== 'number') return [...args];
+      // The size is counted before the list is made.
+      const size = Math.max(0, Math.min(100_000, Number.isNaN(args[0]) ? 0 : Math.floor(args[0])));
+      sandbox().charge(size);
+      return new Array(size).fill(undefined);
+    });
     fn('Object', () => scriptObject({}));
     fn('Error', (args) => scriptObject({ name: 'Error', message: str(args[0]) }));
     fn('RegExp', (args) =>

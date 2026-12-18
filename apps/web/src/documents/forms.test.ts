@@ -232,3 +232,12 @@ test('script calls outside the supported form API are listed, and alerts from ca
   assert.deepEqual(filled.alerts, ['Over ten']);
   assert.deepEqual(filled.notes.map((n) => n.text), ['not run: this.submitForm()']);
 });
+
+test('a format that cannot be drawn leaves the field with its own value and look', async () => {
+  // The arrow is not in the font's alphabet, so the appearance cannot be made; the field must not keep the shown text or the red.
+  const bytes = await scripted({ Mark: { F: 'event.value = "\u2192 " + event.value; event.target.textColor = color.red;' } });
+  const filled = await fillForm(bytes, { Mark: '5' });
+  const field = (await PDFDocument.load(filled.bytes)).getForm().getTextField('Mark');
+  assert.equal(field.getText(), '5');
+  assert.doesNotMatch(field.acroField.getDefaultAppearance() ?? '', /1 0 0 rg/);
+});

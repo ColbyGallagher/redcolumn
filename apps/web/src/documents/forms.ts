@@ -25,7 +25,7 @@ import { applyMatrix, pageMatrix } from '@nb/markup/export';
 import { openForEdit } from './incremental';
 import { calculationScript, formatScripts, parseCalculation, parseFormat, type Calculation, type FieldFormat } from './formScripts';
 import { FormRuntime, type FieldScripts, type ScriptNote } from './formRuntime';
-import { scriptRegExp } from './formSandbox';
+import { checkRegExpInput, scriptRegExp } from './formSandbox';
 
 /**
  * PDF forms (AcroForm): reading the fields and their widgets, filling them in, creating and
@@ -197,7 +197,9 @@ export function validateValue(f: Pick<FormField, 'validation'>, value: string): 
     return null;
   }
   try {
-    return scriptRegExp(v.pattern, '').test(value) ? null : v.message || 'That value is not accepted.';
+    const re = scriptRegExp(v.pattern, '');
+    checkRegExpInput(re, value);
+    return re.test(value) ? null : v.message || 'That value is not accepted.';
   } catch {
     return null;
   }
@@ -411,14 +413,18 @@ async function writeAppearances(doc: PDFDocument, form: PDFForm, names: string[]
         const shown = runtime.format(name);
         if (shown.text !== raw || shown.color) {
           const da = f.acroField.dict.lookup(PDFName.of('DA'));
-          f.setText(shown.text);
-          if (shown.color) f.acroField.dict.set(PDFName.of('DA'), PDFString.of(withDa(textOf(da) || textOf(form.acroForm.dict.lookup(PDFName.of('DA'))), undefined, shown.color)));
-          f.updateAppearances(font);
-          // The appearance has the formatted text (and colour); the field keeps its own value and look.
-          f.acroField.setValue(PDFHexString.fromText(raw));
-          if (shown.color) {
-            if (da) f.acroField.dict.set(PDFName.of('DA'), da);
-            else f.acroField.dict.delete(PDFName.of('DA'));
+          try {
+            f.setText(shown.text);
+            if (shown.color) f.acroField.dict.set(PDFName.of('DA'), PDFString.of(withDa(textOf(da) || textOf(form.acroForm.dict.lookup(PDFName.of('DA'))), undefined, shown.color)));
+            f.updateAppearances(font);
+          } finally {
+            // The appearance has the formatted text (and colour); the field keeps its own value and look,
+            // also when the appearance could not be made (text the font cannot draw).
+            f.acroField.setValue(PDFHexString.fromText(raw));
+            if (shown.color) {
+              if (da) f.acroField.dict.set(PDFName.of('DA'), da);
+              else f.acroField.dict.delete(PDFName.of('DA'));
+            }
           }
           continue;
         }

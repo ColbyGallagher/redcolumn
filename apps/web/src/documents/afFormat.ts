@@ -399,6 +399,23 @@ export function rangeProblem(value: unknown, greater: boolean, min: number, less
 /** The longest text util.printf makes (the cap scripts' own strings have): a width of a billion is refused. */
 const PRINTF_MAX = 10_000_000;
 
+/**
+ * An upper bound on how long util.printf's text will be, worked out from the format and arguments without
+ * making it, so the host can count it before it is made.
+ */
+export function printfSize(format: string, args: unknown[]): number {
+  let size = format.length;
+  let next = 0;
+  for (const m of String(format).matchAll(/%(,\d)?([-+ 0#]*)(\d+)?(?:\.(\d+))?([dfsx%])/g)) {
+    if (m[5] === '%') continue;
+    const arg = args[next++];
+    const width = Number(m[3] ?? 0);
+    const body = m[5] === 's' ? String(arg ?? '').length : 400;
+    size += Math.max(width, body);
+  }
+  return size;
+}
+
 export function printf(format: string, args: unknown[]): string {
   let next = 0;
   let length = 0;
