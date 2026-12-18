@@ -2014,7 +2014,7 @@ msgstr "Signé par {name}{value}. La version précédant la signature est conser
 msgid "Signing failed: {value}"
 msgstr "La signature a échoué : {value}"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
 msgid "Single Page"
 msgstr "Page unique"
 
@@ -3183,14 +3183,6 @@ msgstr "Comparer les documents…"
 msgid "Connect Shapes"
 msgstr "Connecter les formes"
 
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx
-msgid "Continuous Pages"
-msgstr "Pages en continu"
-
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/Ribbon.tsx
-msgid "Continuous Side-by-Side"
-msgstr "Côte à côte en continu"
-
 #: apps/web/src/commands/appCommands.ts
 msgid "Convert Drawing Again… (Experimental)"
 msgstr "Reconvertir le dessin… (expérimental)"
@@ -3692,10 +3684,6 @@ msgstr "Configurer la norme de dessin…"
 msgid "Share / Email…"
 msgstr "Partager / envoyer par e-mail…"
 
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
-msgid "Show Cover Page in Side-by-Side"
-msgstr "Afficher la page de couverture en côte à côte"
-
 #: apps/web/src/commands/appCommands.ts apps/web/src/components/PreferencesDialog.tsx
 msgid "Show Grid"
 msgstr "Afficher la grille"
@@ -3707,10 +3695,6 @@ msgstr "Afficher les marquages masqués"
 #: apps/web/src/commands/appCommands.ts
 msgid "Show Links"
 msgstr "Afficher les liens"
-
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx
-msgid "Side-by-Side"
-msgstr "Côte à côte"
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Sign with Digital ID…"
@@ -3859,6 +3843,22 @@ msgstr "Communauté redcolumn"
 #: apps/web/src/commands/appCommands.ts
 msgid "redcolumn Home Page"
 msgstr ""
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx
+msgid "Continuous Pages"
+msgstr "Pages en continu"
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/Ribbon.tsx
+msgid "Continuous Side-by-Side"
+msgstr "Côte à côte en continu"
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
+msgid "Show Cover Page in Side-by-Side"
+msgstr "Afficher la page de couverture en côte à côte"
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx
+msgid "Side-by-Side"
+msgstr "Côte à côte"
 
 #: apps/web/src/components/AccessPrefs.tsx
 msgid "Access in use:"
@@ -13433,6 +13433,14 @@ msgid "Fit to paper"
 msgstr ""
 
 #: apps/web/src/components/PrintDialog.tsx
+msgid "Flip on long edge"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "Flip on short edge"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
 msgid "Landscape"
 msgstr ""
 
@@ -13443,6 +13451,10 @@ msgstr ""
 #: apps/web/src/components/PrintDialog.tsx
 msgid "Next sheet"
 msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/connect/AccountSecurityPanel.tsx
+msgid "Off"
+msgstr "Désactivé"
 
 #: apps/web/src/components/PrintDialog.tsx
 msgid "Page scaling"
@@ -13474,6 +13486,10 @@ msgstr ""
 
 #: apps/web/src/components/PrintDialog.tsx
 msgid "Printer"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "Printer setting"
 msgstr ""
 
 #: apps/web/src/components/PrintDialog.tsx
@@ -13514,6 +13530,10 @@ msgstr ""
 
 #: apps/web/src/components/PrintDialog.tsx
 msgid "Tile large pages"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "Two-sided"
 msgstr ""
 
 #: apps/web/src/components/PrintDialog.tsx
@@ -20449,10 +20469,6 @@ msgstr "Nom {input}"
 #: apps/web/src/components/ToolLibraryReview.tsx
 msgid "No grouping tools yet. Your AI client can propose one (propose_grouping_tool), such as “doors by fire rating”."
 msgstr "Aucun outil de regroupement pour l’instant. Votre client IA peut en proposer un (propose_grouping_tool), par exemple « portes par résistance au feu »."
-
-#: apps/web/src/components/ToolLibraryReview.tsx apps/web/src/connect/AccountSecurityPanel.tsx
-msgid "Off"
-msgstr "Désactivé"
 
 #: apps/web/src/components/ToolLibraryReview.tsx
 msgid "Propose this tool's grouping for the document on screen"
