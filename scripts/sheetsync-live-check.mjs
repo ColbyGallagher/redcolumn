@@ -5,15 +5,14 @@
 // Windows with Excel installed. Excel opens on screen for a few seconds.
 //   node --experimental-transform-types --no-warnings --import ./apps/web/test/resolve-ts.mjs scripts/sheetsync-live-check.mjs
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { readWorkbookNow, runPowerShell, writeWorkbook } from '../apps/desktop/src/excel.ts';
 import { NEW_REPLY, replyColumn } from '../apps/web/src/sheetsync/keyed.ts';
 import { bookFromRead, liveOptions, planCycle } from '../apps/web/src/sheetsync/liveSync.ts';
 import { HIDDEN_SHEET, buildWorkbook } from '../apps/web/src/sheetsync/xlsx.ts';
+import { makeTempDir } from './lib/safe-node.mjs';
 
-const file = path.join(mkdtempSync(path.join(tmpdir(), 'sheetsync-live-')), 'live.xlsx');
+const file = path.join(makeTempDir('sheetsync-live-'), 'live.xlsx');
 const SHEETS = ['Markups', HIDDEN_SHEET];
 const columns = [
   { key: 'seq', label: 'ID', edit: 'locked', kind: 'text' },
