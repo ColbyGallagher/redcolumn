@@ -29,7 +29,8 @@ interface Props {
   onFitWidth: () => void;
   onActualSize?: () => void;
   /** Switches page layout (single, continuous, side-by-side, continuous side-by-side, cover page). Absent in single-page-only views. */
-  onLayout?: (columns: 1 | 2, cover: boolean, continuous: boolean) => void;
+  /** `continuous` left out keeps the page mode the view is in now. */
+  onLayout?: (columns: 1 | 2, cover: boolean, continuous?: boolean) => void;
   /** The active tool, and a switch to pan (Shift+V), select (V) or select text (Shift+T). */
   tool?: string;
   onTool?: (tool: 'pan' | 'select' | 'selectText') => void;
@@ -376,7 +377,7 @@ export function PageNav(p: Props) {
                 type="button"
                 className={`btn flat pagenav-layout-btn${cover ? ' active' : ''}`}
                 disabled={disabled}
-                onClick={() => p.onLayout?.(2, !cover, p.continuous)}
+                onClick={() => p.onLayout?.(2, !cover)}
                 title={msg('Show Cover Page in Side-by-Side')}
                 aria-label={msg('Show Cover Page in Side-by-Side')}
                 aria-pressed={cover}
@@ -495,7 +496,7 @@ export function PageNav(p: Props) {
                     {item(msg('Continuous Pages'), () => p.onLayout?.(1, cover, true), disabled, 'Ctrl+5', p.continuous && cols === 1)}
                     {item(msg('Side-by-Side'), () => p.onLayout?.(2, cover, false), disabled, 'Ctrl+6', !p.continuous && cols === 2)}
                     {item(msg('Continuous Side-by-Side'), () => p.onLayout?.(2, cover, true), disabled, 'Ctrl+7', p.continuous && cols === 2)}
-                    {cols === 2 && item(msg('Show Cover Page in Side-by-Side'), () => p.onLayout?.(2, !cover, p.continuous), disabled, undefined, cover)}
+                    {cols === 2 && item(msg('Show Cover Page in Side-by-Side'), () => p.onLayout?.(2, !cover), disabled, undefined, cover)}
                   </>
                 )}
                 {hidden.has('tools') && p.onTool && (

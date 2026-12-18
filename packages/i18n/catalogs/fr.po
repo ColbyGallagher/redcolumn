@@ -882,10 +882,6 @@ msgid "Flatten failed: {value}"
 msgstr "L’aplatissement a échoué : {value}"
 
 #: apps/web/src/App.tsx
-msgid "Flatten {n} into the page? {value} part of the drawing and can no longer be edited. The file as it is now is kept as a revision."
-msgstr "Aplatir {n} dans la page ? {value} fera partie du dessin et ne pourra plus être modifié. Le fichier tel qu’il est actuellement est conservé comme révision."
-
-#: apps/web/src/App.tsx
 msgid "Flattened {count, plural, one {# markup} other {# markups}} into the page. File › Revisions has the file as it was."
 msgstr "{count, plural, one {# marquage aplati} other {# marquages aplatis}} dans la page. Fichier › Révisions contient le fichier tel qu’il était."
 
@@ -1008,10 +1004,6 @@ msgstr "Insérer une ligne en dessous"
 #: apps/web/src/App.tsx apps/web/src/components/MenuBar.tsx apps/web/src/model3d/Issues.tsx
 msgid "Issues"
 msgstr "Problèmes"
-
-#: apps/web/src/App.tsx
-msgid "It becomes"
-msgstr "Il devient"
 
 #: apps/web/src/App.tsx
 msgid "It is no longer checked out to you. Check it out again, then retry."
@@ -2299,10 +2291,6 @@ msgid "The {via} responder does not know this certificate."
 msgstr "Le répondeur {via} ne connaît pas ce certificat."
 
 #: apps/web/src/App.tsx
-msgid "They become"
-msgstr "Ils deviennent"
-
-#: apps/web/src/App.tsx
 msgid "This file has no flattened markups to recover."
 msgstr "Ce fichier ne contient aucun marquage aplati à récupérer."
 
@@ -2460,6 +2448,10 @@ msgid "copied {copied, plural, one {# markup} other {# markups}} to the new {cou
 msgstr "{copied, plural, one {# marquage copié} other {# marquages copiés}} vers {count, plural, one {la nouvelle révision} other {les nouvelles révisions}}"
 
 #: apps/web/src/App.tsx
+msgid "copy"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "erased"
 msgstr "effacé"
 
@@ -2580,6 +2572,10 @@ msgid "{count, plural, one {# annotation} other {# annotations}} in {name} could
 msgstr "{count, plural, one {# annotation de {name} n’a pas pu être importée} other {# annotations de {name} n’ont pas pu être importées}} : {slice}{value}"
 
 #: apps/web/src/App.tsx
+msgid "{count, plural, one {Flatten # markup into the page? It becomes part of the drawing and can no longer be edited.} other {Flatten # markups into the page? They become part of the drawing and can no longer be edited.}} The file as it is now is kept as a revision."
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "{count} blank pages"
 msgstr "{count} pages vierges"
 
@@ -2634,6 +2630,10 @@ msgstr "{name} n’a pas pu être enregistré."
 #: apps/web/src/App.tsx
 msgid "{name} has no markups for this document{value}."
 msgstr "{name} ne contient aucun marquage pour ce document{value}."
+
+#: apps/web/src/App.tsx
+msgid "{name} is a drawing you have open. Saving this export there replaces the drawing and its markups with the export. Replace it?"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "{name} is no longer in the library"
@@ -3858,6 +3858,61 @@ msgstr "Communauté redcolumn"
 
 #: apps/web/src/commands/appCommands.ts
 msgid "redcolumn Home Page"
+msgstr ""
+
+#. words people may type to find New PDF, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "blank create"
+msgstr ""
+
+#. words people may type to find the Length tool, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "distance measure"
+msgstr ""
+
+#. words people may type to find Keyboard Shortcuts, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "keys hotkeys keyboard"
+msgstr ""
+
+#. words people may type to find Combine, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "merge join"
+msgstr ""
+
+#. words people may type to find Print, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "plot"
+msgstr ""
+
+#. words people may type to find Calibrate, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "scale set scale calibration"
+msgstr ""
+
+#. words people may type to find Find Text, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "search"
+msgstr ""
+
+#. words people may type to find Preferences, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "settings options"
+msgstr ""
+
+#. words people may type to find the Area tool, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "square footage measure"
+msgstr ""
+
+#. words people may type to find the Count tool, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "tally quantity"
+msgstr ""
+
+#. words people may type to find Rotate Pages, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "turn"
 msgstr ""
 
 #: apps/web/src/components/AccessPrefs.tsx
@@ -10557,6 +10612,10 @@ msgstr "Aucun marquage ne correspond au filtre."
 #: apps/web/src/components/MarkupList.tsx
 msgid "On page{select}"
 msgstr "Sur la page{select}"
+
+#: apps/web/src/components/MarkupList.tsx
+msgid "Pick a markup or measurement tool, then draw on the page."
+msgstr ""
 
 #: apps/web/src/components/MarkupList.tsx
 msgid "Reply by {author}"
@@ -22805,6 +22864,10 @@ msgstr "Le certificat de {subjectName} est révoqué"
 #: apps/web/src/documents/pdfSign.ts
 msgid "{subjectName}’s certificate is unknown to its CA"
 msgstr "Le certificat de {subjectName} est inconnu de son autorité de certification"
+
+#: apps/web/src/documents/pdfa.ts
+msgid "Embedded {count, plural, one {# standard font} other {# standard fonts}} (Helvetica, Times, Courier) as the Liberation fonts, which have the same widths."
+msgstr ""
 
 #: apps/web/src/documents/pki.ts
 msgid "(status {code})"
