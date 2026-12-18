@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FieldWidget, FormField, FormModel } from '../documents/forms';
 import { runFormScripts, toRuntimeFields } from '../documents/formScriptRunner';
+import { KeystrokeFilter } from '../documents/keystrokeFilter';
 import type { TileViewer } from '../viewer/TileViewer';
 
 interface Props {
@@ -22,9 +23,12 @@ export function FieldEditor({ field, form, widget, viewer, onCommit, onCancel }:
   // The field's keystroke script (AFNumber_Keystroke and the like) decides what may be typed.
   // The script runs in the script worker, so a keystroke is shown at once and taken back if the script refuses it.
   const hasKeystroke = !!field.scripts?.keystroke;
-  const accepted = useRef(field.value);
-  const epoch = useRef(0);
-  const checking = useRef<Promise<void>>(Promise.resolve());
+  const filter = useRef<KeystrokeFilter | null>(null);
+  filter.current ??= new KeystrokeFilter(
+    field.value,
+    async (before, after) => (await runFormScripts({ op: 'keystroke', fields: toRuntimeFields(form.fields), calcOrder: form.calcOrder, skip: [], name: field.name, before, after })).ok,
+    (text) => setValue(text),
+  );
   const done = useRef(false);
   const ref = useRef<HTMLInputElement & HTMLTextAreaElement & HTMLSelectElement>(null);
   useEffect(() => {
@@ -48,12 +52,17 @@ export function FieldEditor({ field, form, widget, viewer, onCommit, onCancel }:
     if (keep && v !== field.value) onCommit(v);
     else onCancel();
   };
+  /** Done with typed text: once the keystroke script has answered for all of it, what it accepted. */
+  const finishTyped = () => {
+    if (!hasKeystroke) finish(value);
+    else void filter.current!.whenSettled().then((text) => finish(text));
+  };
   const keys = (e: React.KeyboardEvent) => {
     e.stopPropagation();
     if (e.key === 'Escape') finish(field.value, false);
     else if (e.key === 'Enter' && !(field.multiline && !e.ctrlKey)) {
       e.preventDefault();
-      finish(value);
+      finishTyped();
     }
   };
 
@@ -95,25 +104,10 @@ export function FieldEditor({ field, form, widget, viewer, onCommit, onCancel }:
       const next = e.target.value;
       setValue(next);
       if (!hasKeystroke) return;
-      const round = epoch.current;
-      checking.current = checking.current.then(async () => {
-        // A change after one that was refused was typed on text that has been put back: not asked about.
-        if (round !== epoch.current) return;
-        const before = accepted.current;
-        let ok = true;
-        try {
-          ok = (await runFormScripts({ op: 'keystroke', fields: toRuntimeFields(form.fields), calcOrder: form.calcOrder, skip: [], name: field.name, before, after: next })).ok;
-        } catch {
-          // Scripts that cannot be run do not stop typing.
-        }
-        if (ok) accepted.current = next;
-        else {
-          epoch.current++;
-          setValue(accepted.current);
-        }
-      });
+      // A change the script refuses is taken out of the box once it has answered; what was typed after it stays.
+      filter.current!.type(next);
     },
-    onBlur: () => finish(value),
+    onBlur: finishTyped,
     onKeyDown: keys,
   };
   return field.multiline ? <textarea ref={ref} {...common} /> : <input ref={ref} {...common} />;
