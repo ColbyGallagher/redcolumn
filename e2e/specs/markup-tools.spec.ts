@@ -1,4 +1,4 @@
-import { expect, test, type App } from '../support/app.ts';
+import { expect, ONE_ROW, test, type App } from '../support/app.ts';
 import type { Pt } from '../support/driver.ts';
 
 // Every markup tool on the toolbar (MARKUP_GROUPS in apps/web/src/components/ToolBar.tsx): draw it
@@ -55,6 +55,8 @@ const CLICK: { tool: string; clicks: readonly Pt[]; finish?: 'enter'; points: re
 ];
 
 test.describe('markup tools', () => {
+  // The specs below reach controls the one-row toolbar folds into More (app.moreTools()), so it is on.
+  test.use({ settings: ONE_ROW });
   test.beforeEach(async ({ app }) => {
     await app.open('plan.pdf');
   });

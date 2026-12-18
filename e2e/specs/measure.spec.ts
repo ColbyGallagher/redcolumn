@@ -1,4 +1,4 @@
-import { expect, test } from '../support/app.ts';
+import { expect, ONE_ROW, test } from '../support/app.ts';
 import { PLAN, type Pt } from '../support/driver.ts';
 
 // Each measuring tool on plan.pdf calibrated at 100 pt = 10 ft. Every expected value is worked out
@@ -26,6 +26,8 @@ const CASES: { tool: string; points: readonly Pt[]; finish?: 'enter' | 'dbl'; ex
 ];
 
 test.describe('measure tools', () => {
+  // The specs below reach controls the one-row toolbar folds into More (app.moreTools()), so it is on.
+  test.use({ settings: ONE_ROW });
   test.beforeEach(async ({ app }) => {
     await app.open('plan.pdf');
     await app.calibrate();

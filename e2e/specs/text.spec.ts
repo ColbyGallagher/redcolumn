@@ -1,4 +1,4 @@
-import { expect, test, type App } from '../support/app.ts';
+import { expect, ONE_ROW, test, type App } from '../support/app.ts';
 import { PLAN } from '../support/driver.ts';
 
 const editor = (app: App) => app.page.locator('div.text-editor');
@@ -18,6 +18,8 @@ async function commit(app: App) {
 const textOf = async (app: App) => (await app.markups())[0]!.text;
 
 test.describe('text markups', () => {
+  // The specs below reach controls the one-row toolbar folds into More (app.moreTools()), so it is on.
+  test.use({ settings: ONE_ROW });
   test.beforeEach(async ({ app }) => {
     await app.open('plan.pdf');
   });

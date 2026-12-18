@@ -1514,10 +1514,16 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
 
   // Tabs narrow their padding before any name is cut to "…" (as Office's tabs do): the closest fit
   // without truncation wins, and only when even the tightest is not enough do names shorten.
+  // Only with Preferences › Keep the Toolbar on One Row; otherwise the tabs keep their usual spacing.
+  const { toolbarOneRow } = useSettings();
   const tabNames = tabs.map((t) => t.label).join('\n');
   useLayoutEffect(() => {
     const strip = tabsRef.current;
     if (!strip) return;
+    if (!toolbarOneRow) {
+      delete strip.dataset.fit;
+      return;
+    }
     const fit = () => {
       // While the search is being typed in it is wider for a moment; fit again when it is left.
       if (strip.querySelector(':focus-within > input')) return;
@@ -1543,7 +1549,7 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
       ro.disconnect();
       strip.removeEventListener('focusout', refit);
     };
-  }, [tabNames, slot]);
+  }, [tabNames, slot, toolbarOneRow]);
 
   const properties = (
     <StyleControls

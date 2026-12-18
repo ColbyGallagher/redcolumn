@@ -16,6 +16,7 @@ import { StampMenu } from './StampsDialog';
 import { STYLE_ICONS, TOOL_ICONS } from './toolIcons';
 import { shortcutLabel } from '../commands/shortcuts';
 import { useWorkspace } from '../workspace/profiles';
+import { useSettings } from '../settings/settings';
 import { useFloatingPopup } from './useFloatingPopup';
 import { ColorMenu } from './ColorMenu';
 import { commonCapabilities, distinctIdentities, hasFormatDepth, identityOf, identityPatch, isCloudPlusSelection, isMixed, sameDepth, sharedDepth, sharedIdentity, styleMixed, toolDepth, toolIdentity, type IdentityField } from '../markup/selectionFormat';
@@ -375,7 +376,8 @@ export function ToolBar({ tools, state, styleType, textType, textMarkupStyle, ma
   };
   const toolsPick = (tool: Tool) => tools.setTool(tool);
   const slot = useMenubarSlot();
-  const { barRef, rowRef, moreRef, kept, moreOpen, toggleMore, barStyle } = useOneRowFold();
+  const { toolbarOneRow } = useSettings();
+  const { barRef, rowRef, moreRef, kept, moreOpen, toggleMore, barStyle } = useOneRowFold(toolbarOneRow);
   const leftHost = useDockHost('left');
   const rightHost = useDockHost('right');
   const layout = useSyncExternalStore(subscribeDockLayout, getDockLayout);
@@ -485,9 +487,19 @@ export function ToolBar({ tools, state, styleType, textType, textMarkupStyle, ma
       host,
     );
   };
-  const row = (
-    <div ref={barRef} style={barStyle} className={`toolbar tools${dragging && over?.dock === 'top' && !over.id ? ' drop-here' : ''}`} {...dockProps('top')}>
+  // One row: the controls sit in a row that folds what does not fit; otherwise they are the bar's own children and the bar wraps.
+  const rowOf = (items: ReactNode) =>
+    toolbarOneRow ? (
       <div ref={rowRef} className={`tools-row${moreOpen ? ' expanded' : ''}`} style={moreOpen ?? undefined} data-kept={kept ?? undefined}>
+        {items}
+      </div>
+    ) : (
+      items
+    );
+  const row = (
+    <div ref={barRef} style={barStyle} className={`toolbar tools${toolbarOneRow ? ' one-row' : ''}${dragging && over?.dock === 'top' && !over.id ? ' drop-here' : ''}`} {...dockProps('top')}>
+      {rowOf(
+      <>
       {groupsAt('top')}
       <StyleControls tools={tools} state={state} styleType={styleType} textType={textType} textMarkupStyle={textMarkupStyle} markups={markups} selectedStyle={selectedStyle} cloudBubble={cloudBubble} geometry={geometry} selection={selection} enabled={enabled} />
       <span className="sep" />
@@ -500,8 +512,9 @@ export function ToolBar({ tools, state, styleType, textType, textMarkupStyle, ma
       <button className="btn" disabled={!state.selected.size} onClick={() => tools.deleteSelected()} title={msg('Delete (Del)')}>
         🗑
       </button>
-      </div>
-      {kept !== null && (
+      </>,
+      )}
+      {toolbarOneRow && kept !== null && (
         <button
           ref={moreRef}
           type="button"
@@ -514,7 +527,16 @@ export function ToolBar({ tools, state, styleType, textType, textMarkupStyle, ma
           ⋯
         </button>
       )}
-      {toolbarMenu}
+      {toolbarOneRow ? (
+        toolbarMenu
+      ) : (
+        toolbarMenu && (
+          <>
+            <span className="grow" />
+            {toolbarMenu}
+          </>
+        )
+      )}
     </div>
   );
   // In the menu bar's row, beside the redcolumn menu; without one, under it.
@@ -532,7 +554,7 @@ export function ToolBar({ tools, state, styleType, textType, textMarkupStyle, ma
  * style controls). What does not fit is hidden and shown by the More button, which drops the whole
  * bar open over the page without moving it.
  */
-function useOneRowFold() {
+function useOneRowFold(enabled: boolean) {
   const barRef = useRef<HTMLDivElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
@@ -544,7 +566,7 @@ function useOneRowFold() {
 
   const measure = () => {
     const row = rowRef.current;
-    if (!row || moreOpen) return;
+    if (!enabled || !row || moreOpen) return;
     // The row's items as laid out: a cluster with no box of its own (display: contents) is its controls,
     // so a long cluster folds control by control rather than all at once.
     const items: Element[] = [];
@@ -575,7 +597,7 @@ function useOneRowFold() {
   useLayoutEffect(measure);
   useEffect(() => {
     const bar = barRef.current;
-    if (!bar || typeof ResizeObserver === 'undefined') return;
+    if (!enabled || !bar || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => measure());
     ro.observe(bar);
     return () => ro.disconnect();

@@ -1,5 +1,5 @@
 import { PDFDict, PDFDocument, PDFName } from 'pdf-lib';
-import { expect, test, type App } from '../support/app.ts';
+import { expect, ONE_ROW, test, type App } from '../support/app.ts';
 
 // The font picker for text markups, and installed fonts embedded into saved PDFs. The browser's Local
 // Font Access API is stubbed in the page with a Liberation Serif font served by the app, standing in
@@ -42,6 +42,8 @@ async function installFakeFont(app: App) {
 }
 
 test.describe('font picker', () => {
+  // The specs below reach controls the one-row toolbar folds into More (app.moreTools()), so it is on.
+  test.use({ settings: ONE_ROW });
   test.beforeEach(async ({ app }) => {
     await app.open('plan.pdf');
   });
