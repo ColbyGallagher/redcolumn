@@ -5,7 +5,8 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRawStream } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRawStream } from 'pdf-lib';
+import { decodePdfStream } from './inflateBounded.ts';
 import { exportWithAnnotations } from './export.ts';
 import { importAnnotations } from './import.ts';
 import { markupShape } from './geometry.ts';
@@ -90,7 +91,7 @@ async function saved(markups: Markup[]) {
     const dict = annots.lookup(i, PDFDict);
     const nums = (key: string) => dict.lookup(PDFName.of(key), PDFArray).asArray().map((n) => (n as PDFNumber).asNumber());
     const ap = dict.lookup(PDFName.of('AP'), PDFDict).lookup(PDFName.of('N')) as PDFRawStream;
-    return { dict, nums, content: Buffer.from(decodePDFRawStream(ap).decode()).toString('latin1') };
+    return { dict, nums, content: Buffer.from(decodePdfStream(ap)).toString('latin1') };
   });
 }
 

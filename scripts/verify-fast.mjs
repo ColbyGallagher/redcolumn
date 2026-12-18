@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The quick merge check: client-data guard, typecheck and unit tests. No build and no end-to-end
+// The quick merge check: client-data guard, the check:* guards (including unsafe patterns), typecheck and unit tests. No build and no end-to-end
 // tests (pnpm verify runs those too).
 //
 //   pnpm verify:fast                 stop at the first failure
@@ -12,6 +12,7 @@ const steps = [
   ['Test files are run', 'pnpm', ['check:tests']],
   ['No new untested commands', 'pnpm', ['check:e2e-coverage']],
   ['Every command is in the help', 'pnpm', ['check:help-coverage']],
+  ['No unsafe patterns', 'pnpm', ['check:unsafe']],
   ['Typecheck', 'pnpm', ['typecheck']],
   ['Unit tests', 'pnpm', ['test']],
 ];

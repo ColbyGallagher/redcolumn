@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decodePDFRawStream, degrees, PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, PDFStream } from 'pdf-lib';
+import { degrees, PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, PDFStream } from 'pdf-lib';
+import { decodePdfStream } from '@nb/markup/inflate';
 import { parsePageRange, printablePdf, sheetsPdf } from './printPdf.ts';
 
 test('page ranges: lists, spans and open ends, in order without repeats', () => {
@@ -69,7 +70,7 @@ test('Disable Line Weights prints content lines thin and solid, forms and graphi
   const bytes = await src.save();
 
   const out = await PDFDocument.load(await printablePdf(bytes, 'all', [0], { thinLines: true }));
-  const text = (s: unknown) => Buffer.from(decodePDFRawStream(s as PDFRawStream).decode()).toString('latin1');
+  const text = (s: unknown) => Buffer.from(decodePdfStream(s as PDFRawStream)).toString('latin1');
   assert.equal(text(out.getPage(0).node.Contents()).replace(/\s+/g, ' ').trim(),'0 w q /G gs 0 w [] 0 d (3 w) Tj /F Do Q');
   const resources = out.getPage(0).node.Resources()!;
   assert.equal(text(resources.lookup(PDFName.of('XObject'), PDFDict).lookup(PDFName.of('F'))), '0 w [] 0 d 0 0 m 9 9 l S');
@@ -94,7 +95,7 @@ test('sheets: the placed page keeps form fields and turns a rotated page the rig
   const form = forms.lookup(forms.keys()[0]!) as PDFRawStream;
   const inner = form.dict.lookup(PDFName.of('Resources'), PDFDict).lookup(PDFName.of('XObject'), PDFDict);
   assert.equal(inner.keys().length, 1, 'the field is drawn into the placed page');
-  const content = (out.getPage(0).node.Contents() as PDFArray).asArray().map((ref) => Buffer.from(decodePDFRawStream(out.context.lookup(ref) as PDFRawStream).decode()).toString('latin1')).join(' ');
+  const content = (out.getPage(0).node.Contents() as PDFArray).asArray().map((ref) => Buffer.from(decodePdfStream(out.context.lookup(ref) as PDFRawStream)).toString('latin1')).join(' ');
   // A quarter turn clockwise about the top left corner of the placed box: (10, 400 - 20).
   assert.match(content, /1 0 0 1 10 380 cm/);
 });
@@ -106,5 +107,5 @@ test('sheets: dimming whites over the drawing before the markups are drawn', asy
   const out = await PDFDocument.load(await sheetsPdf(await src.save(), 'all', [sheet], { dim: true }));
   const forms = out.getPage(0).node.Resources()!.lookup(PDFName.of('XObject'), PDFDict);
   const form = forms.lookup(forms.keys()[0]!) as PDFRawStream;
-  assert.match(Buffer.from(decodePDFRawStream(form).decode()).toString('latin1'), /\/NBDim gs 1 g 0 0 100 100 re f/);
+  assert.match(Buffer.from(decodePdfStream(form)).toString('latin1'), /\/NBDim gs 1 g 0 0 100 100 re f/);
 });

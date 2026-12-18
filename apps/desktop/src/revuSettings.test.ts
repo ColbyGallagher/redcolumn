@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { isBookmarkXml, revuCandidate, RevuSettings, revuSettingsRoot } from './revuSettings.ts';
+import { makeTempDir } from './safe.ts';
 
 async function folder(files: Record<string, string>) {
-  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'rc-revu-')));
+  const dir = await fs.realpath(makeTempDir('rc-revu-'));
   for (const [name, text] of Object.entries(files)) {
     const target = path.join(dir, name);
     await fs.mkdir(path.dirname(target), { recursive: true });
@@ -102,5 +102,5 @@ test('a version folder that is a junction or link to elsewhere is still listed',
 
 test('no root folder, or one that is missing, lists nothing', async () => {
   assert.deepEqual(await new RevuSettings(null).scan(), []);
-  assert.deepEqual(await new RevuSettings(path.join(os.tmpdir(), 'rc-revu-missing-' + Date.now())).scan(), []);
+  assert.deepEqual(await new RevuSettings(path.join(makeTempDir('rc-revu-'), 'missing')).scan(), []);
 });
