@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calibratedScale, formatArea, formatFeetInches, formatLength, formatScaleNumber, parseLength, parseScaleNumber, parseScaleText, parseTypedScale, SCALE_PRESETS, scaleFromParts, scaleParts, yScaleLabel } from './scale.ts';
+import { calibratedScale, readableScaleEquation, formatArea, formatFeetInches, formatLength, formatScaleNumber, parseLength, parseScaleNumber, parseScaleText, parseTypedScale, SCALE_PRESETS, scaleFromParts, scaleParts, yScaleLabel } from './scale.ts';
 import { angleAt, arcPoints, arcSegment, arcSplit, bulgeThrough, bulgeThroughPoint, smoothBulgesAt, expandArcs, labelAnchor, measureLabel, measureValue, pathLengthArcs, polygonArea, polygonAreaArcs, toDisplayQuantity } from './measure.ts';
 import { betterSnap, SnapIndex } from './snap.ts';
 
@@ -51,6 +51,26 @@ test('calibration: a 200pt line that is 25 ft', () => {
   const s = calibratedScale(200, 25, 'ft');
   assert.equal(measureLabel('length', [[0, 0], [400, 0]], s), `50'-0"`);
   assert.equal(measureLabel('area', [[0, 0], [200, 0], [200, 200], [0, 200]], s), '625.00 sf');
+});
+
+test('a calibrated scale reads as feet and inches to the nearest 1/16"', () => {
+  // 100 pt is 10 ft, so 1" (72 pt) is 7.2 ft = 7 ft 2.4 in, and 2.4 in rounds to 2 6/16 = 2 3/8.
+  assert.equal(readableScaleEquation(calibratedScale(100, 10, 'ft')), `1" = 7'-2 3/8"`);
+  // 288 pt is 1 ft, so 4" of paper is 1 ft.
+  assert.equal(readableScaleEquation(calibratedScale(288, 1, 'ft')), `4" = 1'-0"`);
+  // Metric stays a ratio: 10 mm of paper (72 / 2.54 pt) is 1 m, so 1 mm = 100 mm.
+  assert.equal(readableScaleEquation(calibratedScale(72 / 2.54, 1, 'm')), '1 mm = 100 mm');
+});
+
+test('a readable scale carries a rounded-up inch into the feet and keeps whole inches plain', () => {
+  // 2 ft less 1/384 ft is 1 ft 11 31/32 in, which rounds up to 12 in: it carries into 2'-0".
+  assert.equal(readableScaleEquation(calibratedScale(72, 2 - 1 / 384, 'ft')), `1" = 2'-0"`);
+  // 1" of paper is 6 in: no feet part.
+  assert.equal(readableScaleEquation(calibratedScale(72, 6, 'in')), '1" = 6"');
+  // 1" of paper is 100 ft exactly.
+  assert.equal(readableScaleEquation(calibratedScale(72, 100, 'ft')), `1" = 100'-0"`);
+  // 36 pt is 1 ft, so 1/2" of paper is 1 ft.
+  assert.equal(readableScaleEquation(calibratedScale(36, 1, 'ft')), `1/2" = 1'-0"`);
 });
 
 test('calibration rejects zero-length input', () => {
@@ -411,4 +431,9 @@ test('a scale kept in fractions shows lengths in other units with the default de
   assert.equal(formatLength(3.048, { ...base, unit: 'mm' }), '3,048 mm');
   assert.equal(formatLength(3048, { ...base, unit: 'km' }), '3.048 km');
   assert.equal(formatLength(3.048, { ...base, unit: 'm' }), '3.05 m');
+});
+
+test('a very small imperial scale is not shown as 0"', () => {
+  // 1" of paper is 20000 ft: too small for a 1/16" paper length, so it reads with a whole inch of paper.
+  assert.equal(readableScaleEquation(calibratedScale(72, 20000, 'ft')), `1" = 20000'-0"`);
 });

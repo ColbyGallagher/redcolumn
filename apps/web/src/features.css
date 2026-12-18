@@ -1703,6 +1703,14 @@
   flex-wrap: wrap;
 }
 
+/* Calibrate: the length drawn on the sheet, then the scale it will make, as the real length is typed. */
+.modal .calibrate-result {
+  min-height: 1.4em;
+  margin: 6px 0 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 /* --- Properties extras --- */
 
 .props-panel textarea {
