@@ -27,11 +27,29 @@ export function composeTransforms(outer: readonly number[], inner: readonly numb
   return [a * a2 + c * b2, b * a2 + d * b2, a * c2 + c * d2, b * c2 + d * d2, a * e2 + c * f2 + e, b * e2 + d * f2 + f];
 }
 
-/** The transform that undoes `t`; null when `t` is not finite or flattens the page (no inverse). */
+/**
+ * The smallest length scale a portal transform may have. A sheet ratio of 1:5000 drawn on a 1:1
+ * sheet is 2e-4, so this leaves a margin of 200; below it the page collapses to a point and the
+ * inverse cannot be told from float noise.
+ */
+export const MIN_TRANSFORM_SCALE = 1e-6;
+
+/**
+ * Whether a transform can place and unplace things: every entry finite, a finite scale (a matrix
+ * of 1e200s is finite but its determinant overflows) and a scale of at least MIN_TRANSFORM_SCALE.
+ * One rule for twoPointTransform, invertTransform and transformMarkup.
+ */
+export function usableTransform(t: readonly number[]): boolean {
+  if (t.length < 6 || !t.every(Number.isFinite)) return false;
+  const k = transformScale(t);
+  return Number.isFinite(k) && k >= MIN_TRANSFORM_SCALE;
+}
+
+/** The transform that undoes `t`; null when `t` is not usable (see usableTransform): no inverse. */
 export function invertTransform(t: readonly number[]): PortalTransform | null {
+  if (!usableTransform(t)) return null;
   const [a, b, c, d, e, f] = t as PortalTransform;
   const det = a * d - b * c;
-  if (!Number.isFinite(det) || Math.abs(det) < 1e-12) return null;
   const inv: PortalTransform = [d / det, -b / det, -c / det, a / det, (c * f - d * e) / det, (b * e - a * f) / det];
   return inv.every(Number.isFinite) ? inv : null;
 }
@@ -48,8 +66,9 @@ export function transformTurn(t: readonly number[]): number {
 
 /**
  * The move, turn and uniform scale that takes two reference points to two others (the same two
- * features picked on each sheet). Null when either pair is one point twice, or
- * when a coordinate is not finite or the result would not be (a scale past the float range).
+ * features picked on each sheet). Null when either pair is one point twice, a coordinate is not
+ * finite, or the result is not usable (see usableTransform: a scale past the float range or under
+ * MIN_TRANSFORM_SCALE).
  */
 export function twoPointTransform(from: readonly [Point, Point], to: readonly [Point, Point]): PortalTransform | null {
   const [p1, p2] = from;
@@ -61,7 +80,7 @@ export function twoPointTransform(from: readonly [Point, Point], to: readonly [P
   const qy = q2[1] - q1[1];
   const den = px * px + py * py;
   const qden = qx * qx + qy * qy;
-  if (!Number.isFinite(den) || !Number.isFinite(qden) || den < 1e-12 || qden < 1e-12) return null;
+  if (!Number.isFinite(den) || !Number.isFinite(qden) || den === 0 || qden === 0) return null;
   // As complex numbers: z' = k·z + m, k = (q2 − q1) / (p2 − p1).
   const kr = (qx * px + qy * py) / den;
   const ki = (qy * px - qx * py) / den;
@@ -69,7 +88,7 @@ export function twoPointTransform(from: readonly [Point, Point], to: readonly [P
   const f = q1[1] - (ki * p1[0] + kr * p1[1]);
   // `+ 0` turns a negative zero into 0.
   const out: PortalTransform = [kr + 0, ki + 0, 0 - ki, kr + 0, e + 0, f + 0];
-  return out.every(Number.isFinite) ? out : null;
+  return usableTransform(out) ? out : null;
 }
 
 /** Box-shaped types: their two corners make an upright box, so a turn goes into `rotation`. */
@@ -83,11 +102,12 @@ export const PATH_LIKE: ReadonlySet<string> = new Set([
 /**
  * The markup moved, turned and scaled by `t` (its points and cutouts; a box's turn goes into its
  * rotation; a scale of its own is adjusted so it measures the same). Style is left as it is.
+ * Null when the transform is not usable (see usableTransform): the caller must not keep the
+ * markup, which would sit in the source page's coordinates on the target page.
  */
-export function transformMarkup(m: Markup, t: readonly number[]): Markup {
+export function transformMarkup(m: Markup, t: readonly number[]): Markup | null {
+  if (!usableTransform(t)) return null;
   if (isIdentity(t)) return m;
-  // A transform that is not finite or flattens the page cannot place anything: leave the markup alone.
-  if (!t.every(Number.isFinite) || !(transformScale(t) > 1e-9)) return m;
   const f = (p: Point) => applyTransform(t, p);
   const turn = transformTurn(t);
   const k = transformScale(t);
@@ -106,6 +126,7 @@ export function transformMarkup(m: Markup, t: readonly number[]): Markup {
   } else next.points = m.points.map(f);
   if (m.holes) next.holes = m.holes.map((h) => h.map(f));
   // Cubic control points move like any other point (kept here so this module needs no runtime import).
+  // Invariant: canClip refuses a markup with curves, so curves are only ever moved here, never cut.
   const mapCurves = (list: readonly (CubicCurve | null)[]) => list.map((c): CubicCurve | null => (c ? [f(c[0]), f(c[1])] : null));
   if (m.curves) next.curves = mapCurves(m.curves);
   if (m.holeCurves) next.holeCurves = m.holeCurves.map((h) => (h ? mapCurves(h) : null));
@@ -348,10 +369,11 @@ export function clipPolygon(subject: readonly Point[], outline: readonly Point[]
       if (!Number.isFinite(p[0]) || !Number.isFinite(p[1])) return [];
       span = Math.max(span, Math.abs(p[0]), Math.abs(p[1]));
     }
-  if (!Number.isFinite(span * 1e-8) || !Number.isFinite(span * span)) return [];
+  // Crossing tests multiply two edge vectors (each up to 2·span), so keep 8·span² in range.
+  if (!Number.isFinite(8 * span * span)) return [];
   const rings = clipPolygonChecked(subject, outline, span);
-  // Never hand back a ring with a point that is not a number (an overflow inside the clip).
-  return rings.filter((r) => r.every((p) => Number.isFinite(p[0]) && Number.isFinite(p[1])));
+  // Never hand back a point that is not a number (an overflow inside the clip): give nothing at all.
+  return rings.every((r) => r.every((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]))) ? rings : [];
 }
 
 function clipPolygonChecked(subject: readonly Point[], outline: readonly Point[], span: number): Point[][] {
@@ -439,3 +461,4 @@ export function clipMarkup(m: Pick<Markup, 'type' | 'points'> & Partial<Pick<Mar
     }
   return pieces;
 }
+

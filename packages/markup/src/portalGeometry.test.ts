@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_STYLES, type Markup, type Point } from './model.ts';
-import { applyTransform, canClip, clipMarkup, clipPath, clipPolygon, composeTransforms, invertTransform, isIdentity, polygonArea, transformMarkup, transformScale, transformTurn, twoPointTransform } from './portalGeometry.ts';
+import { applyTransform, canClip, clipMarkup, clipPath, clipPolygon, composeTransforms, invertTransform, isIdentity, polygonArea, transformMarkup, transformScale, transformTurn, twoPointTransform, usableTransform, MIN_TRANSFORM_SCALE } from './portalGeometry.ts';
 
 const near = (a: number, b: number, tol = 1e-6) => assert.ok(Math.abs(a - b) <= tol, `${a} is not ${b}`);
 const nearPt = (a: Point, b: Point, tol = 1e-6) => {
@@ -43,13 +43,13 @@ test('two reference points: twice the size and a quarter turn', () => {
 test('a moved markup keeps its measurement: an own scale is divided by how much it grew', () => {
   const t = twoPointTransform([[0, 0], [100, 0]], [[0, 0], [90, 0]])!;
   const m = mk('length', [[0, 0], [100, 0]], { measureScale: { metersPerPoint: 0.009, unit: 'm' } as Markup['measureScale'] });
-  const moved = transformMarkup(m, t);
+  const moved = transformMarkup(m, t)!;
   nearPt(moved.points[1]!, [90, 0]);
   // 100 pt × 0.009 = 0.9 m before; 90 pt × 0.01 = 0.9 m after.
   near(moved.measureScale!.metersPerPoint, 0.01);
   // A box turned a quarter, (x, y) → (−y, x), keeps its upright corners about its moved middle
   // ((10, 5) → (−5, 10)) and takes the turn as its rotation.
-  const turned = transformMarkup(mk('rect', [[0, 0], [20, 10]]), twoPointTransform([[0, 0], [10, 0]], [[0, 0], [0, 10]])!);
+  const turned = transformMarkup(mk('rect', [[0, 0], [20, 10]]), twoPointTransform([[0, 0], [10, 0]], [[0, 0], [0, 10]])!)!;
   nearPt(turned.points[0]!, [-15, 5]);
   nearPt(turned.points[1]!, [5, 15]);
   assert.equal(turned.rotation, 90);
@@ -92,7 +92,7 @@ test('an area sharing the outline\'s corner and edges is kept whole (corners on 
   assert.equal(rings.length, 1);
   near(Math.abs(polygonArea(rings[0]!)), 10000, 1e-3);
   for (const p of rings[0]!) assert.ok([100, 200].includes(p[0]) && [100, 200].includes(p[1]), `corner ${p} put back`);
-  // Half over the edge (no corner on it; the sides cross it): 150 → 300 is 50 deep, 100 wide = 5000 inside.
+  // Half over the edge (no corner on it; the sides cross it): 250 → 300 is 50 deep, 100 wide = 5000 inside.
   const half = clipPolygon([[150, 250], [250, 250], [250, 350], [150, 350]], SQUARE);
   near(Math.abs(polygonArea(half[0]!)), 5000, 1e-3);
 });
@@ -159,24 +159,57 @@ test('invertTransform: singular and infinite transforms have no inverse (null)',
   nearPt(applyTransform(invertTransform([2, 0, 0, 2, 10, 10])!, [14, 14]), [2, 2]);
 });
 
-test('transformMarkup: a transform that cannot be applied leaves the markup alone', () => {
+test('transformMarkup: a transform that cannot be applied gives null, never the markup in the wrong place', () => {
   const m = mk('length', [[0, 0], [100, 0]], { measureScale: { metersPerPoint: 0.5, unit: 'm' } as Markup['measureScale'] });
-  for (const t of [[0, 0, 0, 0, 0, 0], [NaN, 0, 0, 1, 0, 0], [Infinity, 0, 0, Infinity, 0, 0]]) {
-    const out = transformMarkup(m, t);
-    assert.deepEqual(out.points, [[0, 0], [100, 0]]);
-    assert.equal(out.measureScale!.metersPerPoint, 0.5);
-  }
+  const unusable = [
+    [0, 0, 0, 0, 0, 0],
+    [NaN, 0, 0, 1, 0, 0],
+    [Infinity, 0, 0, Infinity, 0, 0],
+    [1e200, 0, 0, 1e200, 0, 0], // finite entries, but the scale (1e200 * 1e200) overflows
+    [0, 1e200, -1e200, 0, 0, 0],
+    [1e-8, 0, 0, 1e-8, 0, 0], // flattens the sheet
+  ];
+  for (const t of unusable) assert.equal(transformMarkup(m, t), null, String(t));
+  // The usable path is unchanged, and the identity returns the markup itself.
+  assert.equal(transformMarkup(m, [1, 0, 0, 1, 0, 0]), m);
+  assert.deepEqual(transformMarkup(m, [2, 0, 0, 2, 5, 0])!.points, [[5, 0], [205, 0]]);
+});
+
+test('one usability rule for twoPointTransform, invertTransform and transformMarkup', () => {
+  // 1:5000 drawn on a 1:1 sheet: k = 2e-4, well above the minimum.
+  const small = twoPointTransform([[0, 0], [1000, 0]], [[0, 0], [0.2, 0]])!;
+  assert.ok(small);
+  near(transformScale(small), 2e-4);
+  assert.ok(invertTransform(small));
+  assert.ok(transformMarkup(mk('line', [[0, 0], [1000, 0]]), small));
+  assert.ok(usableTransform(small));
+  // k = 1e-7 is below MIN_TRANSFORM_SCALE: all three refuse it.
+  assert.ok(MIN_TRANSFORM_SCALE > 1e-7 && MIN_TRANSFORM_SCALE < 2e-4);
+  assert.equal(twoPointTransform([[0, 0], [1000, 0]], [[0, 0], [1e-4, 0]]), null);
+  const tiny: number[] = [1e-7, 0, 0, 1e-7, 0, 0];
+  assert.equal(usableTransform(tiny), false);
+  assert.equal(invertTransform(tiny), null);
+  assert.equal(transformMarkup(mk('line', [[0, 0], [1000, 0]]), tiny), null);
+  // The same rule at the other end, and for non-finite entries.
+  assert.equal(usableTransform([1e200, 0, 0, 1e200, 0, 0]), false);
+  assert.equal(invertTransform([1e200, 0, 0, 1e200, 0, 0]), null);
+  assert.equal(usableTransform([1, 0, 0, 1, NaN, 0]), false);
 });
 
 test('transformMarkup moves cubic curves and cutout curves with the points', () => {
   const m = mk('polyline', [[0, 0], [10, 0]], { curves: [[[2, 5], [8, 5]], null] });
-  const moved = transformMarkup(m, [1, 0, 0, 1, 100, 200]);
+  const moved = transformMarkup(m, [1, 0, 0, 1, 100, 200])!;
   assert.deepEqual(moved.points, [[100, 200], [110, 200]]);
   assert.deepEqual(moved.curves, [[[102, 205], [108, 205]], null]);
   const area = mk('area', [[0, 0], [10, 0], [10, 10]], { holes: [[[1, 1], [2, 1], [2, 2]]], holeCurves: [[[[1, 2], [2, 3]], null, null], null] });
-  const turned = transformMarkup(area, [0, 1, -1, 0, 0, 0]); // (x, y) → (−y, x)
+  const turned = transformMarkup(area, [0, 1, -1, 0, 0, 0])!; // (x, y) → (−y, x)
   assert.deepEqual(turned.holeCurves, [[[[-2, 1], [-3, 2]], null, null], null]);
   assert.deepEqual(turned.holes, [[[-1, 1], [-1, 2], [-2, 2]]]);
+});
+
+test('clipPolygon: coordinates near the float limit give no rings, not infinite ones', () => {
+  const big = 1e154; // 8 * big² overflows inside the clip
+  assert.deepEqual(clipPolygon([[0, 0], [big, 0], [big, big], [0, big]], [[big / 2, big / 4], [2 * big, big / 4], [2 * big, 3 * big / 4], [big / 2, 3 * big / 4]]), []);
 });
 
 test('canClip: curved sides of any kind, including cutouts, stop a cut', () => {
@@ -250,7 +283,7 @@ test('clipPolygon: non-finite coordinates give no rings, never NaN ones', () => 
   assert.deepEqual(clipPolygon([[150, 150], [Infinity, 150], [250, 250]], SQUARE), []);
   assert.deepEqual(clipPolygon([[150, 150], [250, 150], [250, 250]], [[0, 0], [NaN, 0], [100, 100]]), []);
   // A span past the float range.
-  assert.deepEqual(clipPolygon([[0, 0], [Number.MAX_VALUE, 0], [0, Number.MAX_VALUE]], SQUARE).filter((r) => r.some((p) => !Number.isFinite(p[0]) || !Number.isFinite(p[1]))), []);
+  assert.deepEqual(clipPolygon([[0, 0], [Number.MAX_VALUE, 0], [0, Number.MAX_VALUE]], SQUARE), []);
 });
 
 test('clipPolygon: 100,000 vertices does not overflow the stack', () => {
