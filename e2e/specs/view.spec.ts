@@ -168,8 +168,30 @@ test.describe('view', () => {
     }
   });
 
+  test('the zoom box has its whole text selected once it is focused, even when it is selected in the same step', async ({ app }) => {
+    const box = app.page.locator('.pagenav input.zoom');
+    await app.cmd('view.actualSize');
+    await expect(box).toHaveValue('100%');
+    // Focus and select in one go (as a script, or Playwright's fill, does): the box then changes what it
+    // shows (100% becomes 100 to edit), which must not leave the selection collapsed, or typing appends.
+    const selected = await box.evaluate(async (el: HTMLInputElement) => {
+      el.focus();
+      el.select();
+      // Once the box has rendered what it shows while edited, but before the next frame.
+      await new Promise<void>((r) => queueMicrotask(() => queueMicrotask(r)));
+      return el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0);
+    });
+    expect(selected).toBe('100');
+    await box.press('Escape');
+  });
+
   test('the zoom box follows a stitched sheet rescaled in place', async ({ app }) => {
     await app.open('stitch.pdf');
+    // The app lays out the sheets it detects when its analysis of the file lands, replacing any layout
+    // set before then (the stitched view follows re-stitching). Set ours once that has happened.
+    await expect
+      .poll(() => app.page.evaluate(() => (window.__nb.tools.store as unknown as { stitchGroups(): unknown[] }).stitchGroups().length), { timeout: 60_000 })
+      .toBe(1);
     const box = app.page.locator('.pagenav input.zoom');
     const layout = (scale: number) => [
       { pageIndex: 0, toWorld: [scale, 0, 0, scale, 0, 0], clips: [] },

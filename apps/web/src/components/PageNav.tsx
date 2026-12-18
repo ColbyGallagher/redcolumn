@@ -122,6 +122,15 @@ export function PageNav(props: Props) {
     p.onGoTo(n - 1);
   };
   const [zoomDraft, setZoomDraft] = useState<string | null>(null);
+  const zoomInput = useRef<HTMLInputElement>(null);
+  const zoomEditing = useRef(false);
+  // Focusing the box swaps what it shows (100% becomes 100) to be edited. Select all of that once it is
+  // drawn: swapping the text drops any selection made before it, and what is typed would be added to it.
+  useLayoutEffect(() => {
+    const editing = zoomDraft !== null;
+    if (editing && !zoomEditing.current) zoomInput.current?.select();
+    zoomEditing.current = editing;
+  }, [zoomDraft]);
   const commitZoom = () => {
     const n = Number.parseFloat((zoomDraft ?? '').replace('%', ''));
     setZoomDraft(null);
@@ -225,15 +234,13 @@ export function PageNav(props: Props) {
             </button>
             <div className="pagenav-zoom" ref={zoomMenuRef}>
               <input
+                ref={zoomInput}
                 className="zoom"
                 aria-label={msg('Zoom')}
                 title={msg('Zoom: type a percentage and press Enter')}
                 disabled={disabled || !p.onZoomTo}
                 value={zoomDraft ?? (pageCount ? `${Math.round(p.zoom * 100)}%` : '–')}
-                onFocus={(e) => {
-                  setZoomDraft(String(Math.round(p.zoom * 100)));
-                  requestAnimationFrame(() => e.target.select());
-                }}
+                onFocus={() => setZoomDraft(String(Math.round(p.zoom * 100)))}
                 onChange={(e) => setZoomDraft(e.target.value)}
                 onBlur={commitZoom}
                 onKeyDown={(e) => {
