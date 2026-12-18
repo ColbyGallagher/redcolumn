@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { createReadStream, createWriteStream, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, createReadStream, createWriteStream, mkdirSync, openSync, readSync, rmSync, writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
@@ -14,6 +14,18 @@ import { isNewer } from './version';
  * checks the DMG's SHA-512 against that file and, once the app has quit, a small shell script
  * copies the new app over the old one and opens it again. Anything that goes wrong leaves the
  * person with the release page, as before.
+ *
+ * DO NOT ENABLE THIS FOR RELEASES YET: .github/workflows/release.yml must keep not uploading
+ * latest-mac.yml / latest-arm64-mac.yml. What the checks here do and do not prove:
+ *  - The update file and the DMG come from the same GitHub release, so the SHA-512 protects
+ *    against a corrupted or truncated download, not against a compromised origin: whoever can
+ *    publish or alter a release can publish a matching checksum.
+ *  - The app is signed ad hoc (identity '-' in electron-builder.yml), so there is no publisher
+ *    identity to check. `codesign --verify` in the install script only shows that the new bundle's
+ *    seal is intact (a damaged one cannot replace a working app); it does not show who made it.
+ *  - Self-update must not be turned on in release.yml until the app is signed with a Developer ID
+ *    and notarised, and the install script also checks the new app against a pinned designated
+ *    requirement (codesign --verify -R=...), or an out-of-band signature over the update file exists.
  */
 
 export const RELEASES = 'https://github.com/ColbyGallagher/redcolumn/releases';
@@ -24,9 +36,16 @@ export const RELEASES = 'https://github.com/ColbyGallagher/redcolumn/releases';
  */
 const RELEASE_PATH = `${new URL(RELEASES).pathname}/`;
 export const RELEASE_ASSET_HOSTS: readonly string[] = ['release-assets.githubusercontent.com', 'objects.githubusercontent.com'];
+const DOWNLOAD_PATH = `${RELEASE_PATH}download/`;
 const MAX_REDIRECTS = 5;
 /** A disk image larger than this is refused while it downloads, whatever the update file says. */
 const MAX_DMG_BYTES = 2 * 1024 ** 3;
+/** The update file is a few hundred bytes; anything larger than this is not one. */
+export const MAX_FEED_BYTES = 64 * 1024;
+/** A download that sends nothing for this long is given up on. */
+const IDLE_MS = 60_000;
+/** The install script finds the system's tools here and nowhere else. */
+const SYSTEM_PATH = '/usr/bin:/bin:/usr/sbin:/sbin';
 
 /** Whether an update may be fetched from `url`: https, no login or port, this repository's releases or GitHub's download hosts. */
 export function isReleaseUrl(url: URL): boolean {
@@ -44,7 +63,8 @@ export async function fetchRelease(fetchFn: typeof fetch, url: string, init: Req
   let tag: string | null = null;
   for (let hop = 0; ; hop++) {
     if (!isReleaseUrl(at)) throw new Error('The update was sent somewhere other than the GitHub release.');
-    if (at.hostname === 'github.com') tag = /^v(\d+\.\d+\.\d+)\//.exec(at.pathname.slice(`${RELEASE_PATH}download/`.length))?.[1] ?? tag;
+    // Only …/releases/download/vX.Y.Z/… names a release; any other path under releases/ does not.
+    if (at.hostname === 'github.com' && at.pathname.startsWith(DOWNLOAD_PATH)) tag = /^v(\d+\.\d+\.\d+)\//.exec(at.pathname.slice(DOWNLOAD_PATH.length))?.[1] ?? tag;
     const res = await fetchFn(at.href, { ...init, redirect: 'manual' });
     if (![301, 302, 303, 307, 308].includes(res.status)) return { res, tag };
     const location = res.headers.get('location');
@@ -78,6 +98,9 @@ export interface UpdateInfo {
   files: UpdateFile[];
 }
 
+/** The only keys read from a file entry: any other key (a __proto__ or constructor too) is ignored. */
+const FILE_KEYS: readonly string[] = ['url', 'sha512', 'size'];
+
 const unquote = (value: string) => {
   const v = value.trim();
   return v.length >= 2 && ((v.startsWith("'") && v.endsWith("'")) || (v.startsWith('"') && v.endsWith('"'))) ? v.slice(1, -1) : v;
@@ -89,6 +112,7 @@ const unquote = (value: string) => {
  * `files`); anything else is skipped. Null when there is no version.
  */
 export function parseUpdateInfo(text: string): UpdateInfo | null {
+  if (text.length > MAX_FEED_BYTES) return null;
   let version = '';
   const raw: Record<string, string>[] = [];
   let inFiles = false;
@@ -105,12 +129,13 @@ export function parseUpdateInfo(text: string): UpdateInfo | null {
     if (!inFiles) continue;
     const item = /^\s+-\s+([A-Za-z0-9_]+):\s*(.*)$/.exec(line);
     if (item) {
-      current = { [item[1]!]: unquote(item[2]!) };
+      current = {};
+      if (FILE_KEYS.includes(item[1]!)) current[item[1]!] = unquote(item[2]!);
       raw.push(current);
       continue;
     }
     const field = /^\s+([A-Za-z0-9_]+):\s*(.*)$/.exec(line);
-    if (field && current) current[field[1]!] = unquote(field[2]!);
+    if (field && current && FILE_KEYS.includes(field[1]!)) current[field[1]!] = unquote(field[2]!);
   }
   // The version goes into a download address and a file name: only a plain x.y.z is accepted.
   if (!/^\d+\.\d+\.\d+$/.test(version)) return null;
@@ -139,7 +164,7 @@ export function pickDmg(info: UpdateInfo, arch: string): UpdateFile | null {
 
 /** Where a release file is downloaded from. Only plain versions are accepted. */
 export function downloadUrl(version: string, file: string): string {
-  if (!/^\d+\.\d+\.\d+$/.test(version) || !/^[A-Za-z0-9._-]+$/.test(file)) throw new Error('That update cannot be downloaded.');
+  if (!/^\d+\.\d+\.\d+$/.test(version) || !/^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(file) || file.includes('..')) throw new Error('That update cannot be downloaded.');
   return `${RELEASES}/download/v${version}/${file}`;
 }
 
@@ -151,10 +176,60 @@ export async function fileSha512(file: string): Promise<string> {
 
 /** Whether the file's SHA-512 is `expected` (base64). */
 export async function verifySha512(file: string, expected: string): Promise<boolean> {
+  return sameDigest(await fileSha512(file), expected);
+}
+
+/** Whether two SHA-512 digests (base64) are the same; `expected` must be well formed. */
+function sameDigest(actualBase64: string, expected: string): boolean {
   if (!SHA512_BASE64.test(expected)) return false;
   const want = Buffer.from(expected, 'base64');
-  const actual = Buffer.from(await fileSha512(file), 'base64');
+  const actual = Buffer.from(actualBase64, 'base64');
   return actual.length === want.length && timingSafeEqual(actual, want);
+}
+
+/** The SHA-512 (base64) of a file, read synchronously: the quit handler cannot wait. */
+function fileSha512Sync(file: string): string {
+  const hash = createHash('sha512');
+  const fd = openSync(file, 'r');
+  try {
+    const buffer = Buffer.allocUnsafe(1024 * 1024);
+    for (let n = readSync(fd, buffer, 0, buffer.length, null); n > 0; n = readSync(fd, buffer, 0, buffer.length, null)) hash.update(buffer.subarray(0, n));
+  } finally {
+    closeSync(fd);
+  }
+  return hash.digest('base64');
+}
+
+/**
+ * The body of a response as text, refusing one longer than `max` bytes: by its Content-Length
+ * before reading, and by counting while it streams (so a missing or false length does not help).
+ */
+export async function readCapped(res: Response, max: number): Promise<string> {
+  const tooLarge = () => new Error('The update file is too large.');
+  if (Number(res.headers.get('content-length')) > max) {
+    await res.body?.cancel().catch(() => undefined);
+    throw tooLarge();
+  }
+  if (!res.body) return '';
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    received += value.length;
+    if (received > max) {
+      await reader.cancel().catch(() => undefined);
+      throw tooLarge();
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+/** The environment the install script runs with: a fixed PATH (never the caller's), and TMPDIR. */
+export function installEnv(env: Record<string, string | undefined> = process.env): Record<string, string> {
+  return { PATH: SYSTEM_PATH, ...(env.TMPDIR ? { TMPDIR: env.TMPDIR } : {}) };
 }
 
 /** The .app bundle an executable runs from (…/redcolumn.app/Contents/MacOS/redcolumn), or null. */
@@ -194,14 +269,15 @@ export interface InstallScript {
 
 /**
  * The script that installs the update after the app quits: wait for the process to exit, mount the
- * DMG read-only, copy the new bundle next to the old one, clear quarantine, swap the two with
- * renames (the old one comes back if the swap fails), and open it again. The text is fixed: the
+ * DMG read-only, copy the new bundle next to the old one, check its code signature is intact, swap
+ * the two with renames (the old one comes back if the swap fails), and open it again. The text is fixed: the
  * values reach it as arguments (installArgs), never as part of the script, so no path or version
  * can be read as shell code.
  */
 export const INSTALL_SCRIPT = `#!/bin/sh
 # Installs a downloaded redcolumn update once the app has quit (apps/desktop/src/mac-update.ts).
-# Arguments: process id, disk image, installed app, failure note, version, relaunch (1 or 0).
+# Arguments: process id, disk image, installed app, failure note, version, relaunch (1 or 0), and
+# optionally how many seconds to wait for the app to quit (default 60).
 PID=$1
 DMG=$2
 APP=$3
@@ -217,19 +293,34 @@ fail() {
   if [ "$RELAUNCH" = 1 ] && [ -d "$APP" ]; then open "$APP"; fi
   exit 1
 }
-while kill -0 "$PID" 2>/dev/null; do sleep 1; done
+# Wait for the app to quit, but not for ever: if it has not quit by then (the quit was cancelled
+# or hangs) leave everything as it is rather than swap the app under a running person later.
+LIMIT=\${7:-60}
+WAITED=0
+while kill -0 "$PID" 2>/dev/null; do
+  if [ "$WAITED" -ge "$LIMIT" ]; then exit 0; fi
+  sleep 1
+  WAITED=$((WAITED + 1))
+done
 MNT=$(mktemp -d "\${TMPDIR:-/tmp}/redcolumn-update.XXXXXX") || fail 'mount'
-hdiutil attach -nobrowse -noautoopen -readonly -mountpoint "$MNT" "$DMG" >/dev/null 2>&1 || fail 'mount'
+hdiutil attach -nobrowse -noautoopen -readonly -mountpoint "$MNT" "$DMG" </dev/null >/dev/null 2>&1 || fail 'mount'
 NEW="$MNT/${BUNDLE_NAME}"
-[ -d "$NEW" ] || fail 'find the app in the disk image'
+# A real folder only: a symlink in the image could point anywhere.
+{ [ -d "$NEW" ] && [ ! -L "$NEW" ]; } || fail 'find the app in the disk image'
 DIR=$(dirname "$APP")
 STAGE="$DIR/.redcolumn-update-$$.app"
+OLD="$DIR/.redcolumn-old-$$.app"
+# Nothing left by an earlier run (ditto would merge into it, mv would move into it).
+rm -rf "$STAGE" "$OLD"
 ditto "$NEW" "$STAGE" || fail 'copy'
 hdiutil detach "$MNT" -quiet >/dev/null 2>&1 || hdiutil detach "$MNT" -quiet -force >/dev/null 2>&1
 rmdir "$MNT" 2>/dev/null
 MNT=''
-xattr -dr com.apple.quarantine "$STAGE" 2>/dev/null
-OLD="$DIR/.redcolumn-old-$$.app"
+# The new app's code-signature seal must be intact before it replaces the working one (the old app
+# stays in place if not). This catches a damaged bundle; it does not show who made it: the app is
+# signed ad hoc, and the checksum only proves the download is the one the release published.
+# Quarantine is left as macOS set it: the download is written by this app, so it has none to clear.
+codesign --verify --deep --strict "$STAGE" >/dev/null 2>&1 || fail 'verify the signature'
 mv "$APP" "$OLD" || fail 'move the old version aside'
 if ! mv "$STAGE" "$APP"; then
   mv "$OLD" "$APP"
@@ -262,6 +353,8 @@ export interface MacUpdaterOptions {
   runScript?: (script: string, args: string[]) => void;
   /** The most a download may be (default 2 GiB). */
   maxBytes?: number;
+  /** How long a download may send nothing before it is given up on (default 60 s). */
+  idleMs?: number;
   /** Quits the app (Restart to update). */
   quit: () => void;
 }
@@ -269,6 +362,8 @@ export interface MacUpdaterOptions {
 interface Ready {
   version: string;
   dmg: string;
+  /** The checksum the disk image was verified against, checked again just before it is mounted. */
+  sha512: string;
   app: string;
 }
 
@@ -330,21 +425,50 @@ export class MacUpdater extends EventEmitter {
   private startScript(relaunch: boolean): boolean {
     const ready = this.ready;
     if (!ready || this.scriptStarted) return false;
-    const file = path.join(this.opts.dir, 'install.sh');
-    const args = installArgs({ pid: this.opts.pid, dmg: ready.dmg, app: ready.app, failedFile: this.failedFile, version: ready.version, relaunch });
-    writeFileSync(file, INSTALL_SCRIPT, { mode: 0o700 });
-    (this.opts.runScript ?? runDetached)(file, args);
+    try {
+      // The disk image sat on disk since it was checked: check it again, right before it is mounted.
+      let intact = false;
+      try {
+        intact = sameDigest(fileSha512Sync(ready.dmg), ready.sha512);
+      } catch {
+        // Gone or unreadable: not intact.
+      }
+      if (!intact) {
+        this.ready = null;
+        rmSync(ready.dmg, { force: true });
+        throw new Error('The download does not match its checksum.');
+      }
+      const file = path.join(this.opts.dir, 'install.sh');
+      const args = installArgs({ pid: this.opts.pid, dmg: ready.dmg, app: ready.app, failedFile: this.failedFile, version: ready.version, relaunch });
+      this.privateDir();
+      writeFileSync(file, INSTALL_SCRIPT, { mode: 0o700 });
+      (this.opts.runScript ?? runDetached)(file, args);
+    } catch (err) {
+      // Quitting must not throw: the person keeps the app they have, and UpdateService offers the release page.
+      this.emit('error', err instanceof Error ? err : new Error(String(err)));
+      return false;
+    }
     this.scriptStarted = true;
     return true;
   }
 
+  /** The folder the DMG and script are kept in: made if it is missing, and private to the user. */
+  private privateDir() {
+    mkdirSync(this.opts.dir, { recursive: true, mode: 0o700 });
+    chmodSync(this.opts.dir, 0o700);
+  }
+
   private async readInfo(): Promise<UpdateInfo> {
     const { res, tag } = await fetchRelease(this.opts.fetch ?? fetch, `${RELEASES}/latest/download/${macUpdateFile(this.opts.arch)}`, { signal: AbortSignal.timeout(15_000) });
-    if (!res.ok) throw new Error(`The release has no update file (${res.status}).`);
-    const info = parseUpdateInfo(await res.text());
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => undefined);
+      throw new Error(`The release has no update file (${res.status}).`);
+    }
+    const info = parseUpdateInfo(await readCapped(res, MAX_FEED_BYTES));
     if (!info) throw new Error('The update file could not be read.');
-    // The update file must be the one of the release it came from, not an older or other one.
-    if (tag && tag !== info.version) throw new Error('The update file does not belong to its release.');
+    // The update file must be the one of the release it came from, not an older or other one:
+    // the redirects must have named that release (…/releases/download/vX.Y.Z/…), and it must match.
+    if (tag !== info.version) throw new Error('The update file does not belong to its release.');
     return info;
   }
 
@@ -359,44 +483,33 @@ export class MacUpdater extends EventEmitter {
   private download(version: string, file: UpdateFile, app: string): CheckResult {
     const controller = new AbortController();
     const dmg = path.join(this.opts.dir, file.url);
+    const max = this.opts.maxBytes ?? MAX_DMG_BYTES;
+    const tooBig = () => new Error('The download is larger than any update.');
+    // A download that sends nothing for a while (a stalled connection) is given up on.
+    let stalled = false;
+    let idle: NodeJS.Timeout | undefined;
+    const touch = () => {
+      clearTimeout(idle);
+      idle = setTimeout(() => {
+        stalled = true;
+        controller.abort();
+      }, this.opts.idleMs ?? IDLE_MS);
+    };
     const promise = (async () => {
-      await fs.mkdir(this.opts.dir, { recursive: true });
-      // An earlier launch may have downloaded it already.
-      const have = await verifySha512(dmg, file.sha512).catch(() => false);
-      if (!have) {
-        await this.removeOldDownloads(file.url);
-        const partial = `${dmg}.part`;
-        const { res } = await fetchRelease(this.opts.fetch ?? fetch, downloadUrl(version, file.url), { signal: controller.signal });
-        if (!res.ok || !res.body) throw new Error(`The download failed (${res.status}).`);
-        const total = Number(res.headers.get('content-length')) || file.size || 0;
-        let received = 0;
-        let shown = -1;
-        const progress = new Transform({
-          transform: (chunk: Buffer, _enc, done) => {
-            received += chunk.length;
-            if (received > (this.opts.maxBytes ?? MAX_DMG_BYTES)) return done(new Error('The download is larger than any update.'));
-            const percent = total ? Math.min(100, Math.floor((received / total) * 100)) : 0;
-            if (percent !== shown) {
-              shown = percent;
-              this.emit('download-progress', { percent });
-            }
-            done(null, chunk);
-          },
-        });
-        try {
-          await pipeline(Readable.fromWeb(res.body as import('node:stream/web').ReadableStream<Uint8Array>), progress, createWriteStream(partial), { signal: controller.signal });
-        } catch (err) {
-          await fs.rm(partial, { force: true });
-          throw err;
-        }
-        if (!(await verifySha512(partial, file.sha512))) {
-          await fs.rm(partial, { force: true });
-          throw new Error('The download does not match its checksum.');
-        }
-        await fs.rename(partial, dmg);
+      try {
+        this.privateDir();
+        // Refused up front when the update file already says it is too big, before anything is asked for.
+        if (file.size && file.size > max) throw tooBig();
+        // An earlier launch may have downloaded it already.
+        const have = await verifySha512(dmg, file.sha512).catch(() => false);
+        if (!have) await this.fetchDmg(version, file, dmg, max, controller, touch, tooBig);
+        this.ready = { version, dmg, app, sha512: file.sha512 };
+        this.emit('update-downloaded', { version });
+      } catch (err) {
+        throw stalled ? new Error('The download stalled.') : err;
+      } finally {
+        clearTimeout(idle);
       }
-      this.ready = { version, dmg, app };
-      this.emit('update-downloaded', { version });
     })();
     const result: CheckResult = { cancellationToken: { cancel: () => controller.abort() }, downloadPromise: promise };
     const running = { result };
@@ -405,7 +518,7 @@ export class MacUpdater extends EventEmitter {
       () => undefined,
       (err: unknown) => {
         // A cancelled download is UpdateService starting over, not a failure to report.
-        if (!controller.signal.aborted) this.emit('error', err instanceof Error ? err : new Error(String(err)));
+        if (!controller.signal.aborted || stalled) this.emit('error', err instanceof Error ? err : new Error(String(err)));
       },
     ).finally(() => {
       if (this.running === running) this.running = null;
@@ -413,14 +526,60 @@ export class MacUpdater extends EventEmitter {
     return result;
   }
 
+  /** Downloads the DMG to a partial file nobody else can predict, checks it, and renames it into place. */
+  private async fetchDmg(version: string, file: UpdateFile, dmg: string, max: number, controller: AbortController, touch: () => void, tooBig: () => Error) {
+    await this.removeOldDownloads(file.url);
+    // A random name, created exclusively (flag 'wx'): never an existing file or a link someone left.
+    const partial = `${dmg}.${randomBytes(6).toString('hex')}.part`;
+    touch();
+    const { res } = await fetchRelease(this.opts.fetch ?? fetch, downloadUrl(version, file.url), { signal: controller.signal });
+    if (!res.ok || !res.body) {
+      await res.body?.cancel().catch(() => undefined);
+      throw new Error(`The download failed (${res.status}).`);
+    }
+    // Too big by its own Content-Length: refused before a byte is read.
+    const declared = Number(res.headers.get('content-length')) || 0;
+    if (declared > max) {
+      await res.body.cancel().catch(() => undefined);
+      throw tooBig();
+    }
+    const total = declared || file.size || 0;
+    let received = 0;
+    let shown = -1;
+    const progress = new Transform({
+      transform: (chunk: Buffer, _enc, done) => {
+        touch();
+        received += chunk.length;
+        if (received > max) return done(tooBig());
+        const percent = total ? Math.min(100, Math.floor((received / total) * 100)) : 0;
+        if (percent !== shown) {
+          shown = percent;
+          this.emit('download-progress', { percent });
+        }
+        done(null, chunk);
+      },
+    });
+    try {
+      await pipeline(Readable.fromWeb(res.body as import('node:stream/web').ReadableStream<Uint8Array>), progress, createWriteStream(partial, { flags: 'wx', mode: 0o600 }), { signal: controller.signal });
+    } catch (err) {
+      await fs.rm(partial, { force: true });
+      throw err;
+    }
+    if (!(await verifySha512(partial, file.sha512))) {
+      await fs.rm(partial, { force: true });
+      throw new Error('The download does not match its checksum.');
+    }
+    await fs.rename(partial, dmg);
+  }
+
   private async removeOldDownloads(keep: string) {
     const names = await fs.readdir(this.opts.dir).catch(() => [] as string[]);
-    await Promise.all(names.filter((n) => /\.dmg(\.part)?$/i.test(n) && n !== keep).map((n) => fs.rm(path.join(this.opts.dir, n), { force: true })));
+    await Promise.all(names.filter((n) => /\.dmg(\.([0-9a-f]+\.)?part)?$/i.test(n) && n !== keep).map((n) => fs.rm(path.join(this.opts.dir, n), { force: true })));
   }
 }
 
 function runDetached(script: string, args: string[]) {
-  const child = spawn('/bin/sh', [script, ...args], { detached: true, stdio: 'ignore' });
+  const child = spawn('/bin/sh', [script, ...args], { detached: true, stdio: 'ignore', env: installEnv() });
   child.on('error', () => undefined);
   child.unref();
 }

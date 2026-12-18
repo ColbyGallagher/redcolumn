@@ -42,6 +42,7 @@ On a Mac the update replaces the app where it is, so redcolumn must be in a fold
 
 - the update comes from this project's release page on GitHub (`github.com/ColbyGallagher/redcolumn/releases`) over https, and from no other address: a redirect to any host other than GitHub's own download servers is refused;
 - the version is newer than the one you have (an older release is never installed), and is the version of the release it was downloaded from;
-- the downloaded disk image matches the SHA-512 checksum in that release's update file.
+- the downloaded disk image matches the SHA-512 checksum in that release's update file, and still does when redcolumn is about to install it;
+- the new app's code signature is intact before it replaces the old one, so a damaged copy never replaces a working app.
 
-The checksum comes from the same release as the disk image, so it proves the download is complete and unchanged on the way, not who made it: anyone who can publish a release on that GitHub project can publish an update. That is the same trust as downloading the app from the release page yourself. If you need more, your IT department can turn automatic updates off with the `disableAutoUpdate` policy ([Deploy to an organisation](#deploy)) and install releases it has checked.
+The checksum comes from the same release as the disk image, so it proves the download is complete and unchanged on the way, not who made it: anyone who can publish a release on that GitHub project can publish an update. The signature check likewise only shows the new app is undamaged, because the app is signed ad hoc and not with a Developer ID. That is the same trust as downloading the app from the release page yourself. redcolumn does not clear the macOS quarantine mark from the new app. If you need more, your IT department can turn automatic updates off with the `disableAutoUpdate` policy ([Deploy to an organisation](#deploy)) and install releases it has checked.
