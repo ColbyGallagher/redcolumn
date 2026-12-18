@@ -1840,6 +1840,40 @@ test('a connector end dragged onto another shape drops the route set by hand', a
   assert.equal(k.connect?.bends, undefined);
 });
 
+test('Connect Shapes reads shapes in one column top to bottom, even when clicks left them a hair apart', async () => {
+  const h = await setup();
+  // A, then B to its right, then C under B: placed by clicks, so C's x is a hundred-thousandth off B's.
+  const shape = (id: string, x: number, y: number): Markup => ({ id, type: 'flowShape', flowShape: 'process', pageIndex: 0, points: [[x - 60, y - 30], [x + 60, y + 30]], style: { ...DEFAULT_STYLES.flowShape }, status: 'none', author: 'Tester', createdAt: 1, modifiedAt: 1 });
+  h.store.add(shape('a', 200, 200));
+  h.store.add(shape('b', 450.00002, 200));
+  h.store.add(shape('c', 450.00001, 400));
+  h.tools.setTool('select');
+  h.tools.select(['a', 'b', 'c']);
+  // Spread more across (250) than down (200): left to right, and B before C, the one beneath it.
+  assert.equal(h.tools.connectSelected(), 2);
+  const joins = h.store.all().filter((m) => m.type === 'connector').map((m) => `${m.connect?.from?.id}>${m.connect?.to?.id}`);
+  assert.deepEqual(joins.sort(), ['a>b', 'b>c']);
+});
+
+test('Connect Shapes: shapes less than a point apart are in line, a point apart or more are not', async () => {
+  const shape = (id: string, x: number, y: number): Markup => ({ id, type: 'flowShape', flowShape: 'process', pageIndex: 0, points: [[x - 60, y - 30], [x + 60, y + 30]], style: { ...DEFAULT_STYLES.flowShape }, status: 'none', author: 'Tester', createdAt: 1, modifiedAt: 1 });
+  const joins = async (dy: number) => {
+    const h = await setup();
+    // Spread down (300) beats spread across (50), so rows run top to bottom and x breaks ties in a row.
+    h.store.add(shape('a', 100, 100));
+    h.store.add(shape('b', 50, 100 + dy));
+    h.store.add(shape('c', 100, 400));
+    h.tools.setTool('select');
+    h.tools.select(['a', 'b', 'c']);
+    h.tools.connectSelected();
+    return h.store.all().filter((m) => m.type === 'connector').map((m) => `${m.connect?.from?.id}>${m.connect?.to?.id}`).sort();
+  };
+  // b is 0.5 below a: in line, so the left one (b) comes first.
+  assert.deepEqual(await joins(0.5), ['a>c', 'b>a']);
+  // b is a full point below a: a real row apart, so a is first.
+  assert.deepEqual(await joins(1), ['a>b', 'b>c']);
+});
+
 test('Area, Volume and Perimeter: dragging makes a four-point rectangle in one motion and keeps the tool', async () => {
   for (const type of ['area', 'volume', 'perimeter'] as const) {
     const h = await setup();
