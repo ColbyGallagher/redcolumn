@@ -186,7 +186,7 @@ beforeEach(() => {
 const library = () => parseSharePointLibrary(LIBRARY_URL);
 /** The scopes each token request asked for, in order. */
 let asked: string[][] = [];
-const as = (who: 'hana' | 'sam') => ({ token: async (scopes: string[]) => (asked.push(scopes), `tok-${who}`), options: { graph: base, email: () => PEOPLE[`tok-${who}`]!.email } });
+const as = (who: 'hana' | 'sam') => ({ token: async (scopes: string[]) => (asked.push(scopes), `tok-${who}`), options: { sharing: true, graph: base, email: () => PEOPLE[`tok-${who}`]!.email } });
 const sharePoint = (who: 'hana' | 'sam') => new SharePointDrive(library().id, as(who).token, as(who).options);
 /** The drive used to open a Project by its link (the same one OneDrive Projects use). */
 const opener = (who: 'hana' | 'sam') => new OneDrive(as(who).token, as(who).options);

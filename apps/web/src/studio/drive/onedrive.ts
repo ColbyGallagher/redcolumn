@@ -28,11 +28,13 @@ export const oneDriveConfigured = !!CLIENT_ID && !managedPolicy().disableMicroso
 export const microsoftSignInManagedOff = !!CLIENT_ID && managedPolicy().disableMicrosoftSignIn;
 
 /**
- * Whether Projects and Live Sessions may be kept in OneDrive and shared through it: on wherever
- * Microsoft sign-in is set up, unless the build opts out with VITE_ENABLE_ONEDRIVE_SHARING=false.
- * Folders on this computer work either way. Profile backup only needs `oneDriveConfigured`.
+ * Whether Projects and Live Sessions may be kept in OneDrive and shared through it. Off unless the
+ * build sets VITE_ENABLE_ONEDRIVE_SHARING=true; folders on this computer work either way. Profile
+ * backup only needs `oneDriveConfigured`. This is the one place sharing is switched on: the screens
+ * that offer it read it, and `OneDrive` itself refuses every sharing call (links, invitations,
+ * permissions) while it is off, so nothing reaches Graph's sharing endpoints by another route.
  */
-export const oneDriveSharingEnabled = oneDriveConfigured && import.meta.env.VITE_ENABLE_ONEDRIVE_SHARING !== 'false';
+export const oneDriveSharingEnabled = oneDriveConfigured && import.meta.env.VITE_ENABLE_ONEDRIVE_SHARING === 'true';
 
 /**
  * Least access first, stepping up only for sharing or opening someone else's folder, and only for
@@ -64,6 +66,8 @@ let msal: Promise<IPublicClientApplication> | null = null;
 export interface OneDriveTestOptions {
   graph?: string;
   email?: () => string | null;
+  /** Whether sharing calls are allowed; `oneDriveSharingEnabled` unless a test says otherwise. */
+  sharing?: boolean;
 }
 
 /** Whether the Microsoft sign-in is kept on this device across visits (off unless the person chose it). */
@@ -539,6 +543,8 @@ export class OneDrive implements DriveApi {
   private graph: string;
   /** The signed-in person's email (lower case), for drives that are nobody's own (a SharePoint library). */
   protected email: () => string | null;
+  /** Whether sharing calls may be made at all (see `oneDriveSharingEnabled`). */
+  private sharing: boolean;
 
   /** `token` stands in for Microsoft sign-in in tests, as `options` do for Graph and the account. */
   constructor(token?: (scopes: string[]) => Promise<string>, options: OneDriveTestOptions = {}) {
@@ -546,6 +552,7 @@ export class OneDrive implements DriveApi {
     this.brokered = !token;
     this.graph = token && options.graph ? options.graph : GRAPH;
     this.email = options.email ?? (() => microsoftUser()?.email ?? null);
+    this.sharing = options.sharing ?? oneDriveSharingEnabled;
   }
 
   /** One Graph call made by the desktop app's main process (apps/desktop/src/graph.ts). */
@@ -586,6 +593,8 @@ export class OneDrive implements DriveApi {
    * it is, never answered with wider access.
    */
   private async fetch(url: string, init: RequestInit, what: string): Promise<Response> {
+    // Sharing is off unless the build turned it on: no link, invitation or permission call is made, and nothing is asked of Microsoft.
+    if (!this.sharing && isSharingCall(url)) throw new Error(msg('OneDrive sharing is switched off, so redcolumn did not {what}.', { what }));
     // Absolute URLs (such as `@odata.nextLink`) come back from Graph; anything elsewhere never gets the token.
     if (/^[a-z][a-z\d+.-]*:/i.test(url) && !isGraphUrl(url) && !(this.graph !== GRAPH && url.startsWith(`${this.graph}/`))) throw new Error(msg('OneDrive gave an unexpected address, so redcolumn did not {what}.', { what }));
     const kind = await this.kindOf(url);

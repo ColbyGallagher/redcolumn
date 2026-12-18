@@ -6,6 +6,10 @@
  * - only https://graph.microsoft.com/v1.0 is ever sent the token (3.6);
  * - a call asks for the app folder alone, unless it manages sharing (the person's OneDrive) or
  *   reaches into someone else's drive or a sharing link (also files shared with them) (3.4, 3.5);
+ * - a sharing call (link, invitation, permissions) must have exactly the shape the app makes, with
+ *   plain drive and item IDs: anything escaped or odd in it is refused. In a drive that is not the
+ *   person's own (a SharePoint library) it may use the wider access that reaches it; in their own
+ *   drive it never does;
  * - only the app's own lock files, and session folders in the person's own app folder, are deleted,
  *   plus link and sharing permissions (4.3).
  *
@@ -62,7 +66,38 @@ function graphPath(url: string): string | null {
   }
 }
 
-const isSharingPath = (path: string) => /\/(createLink|invite)$/.test(path) || /\/permissions(\/[^/]+)?$/.test(path);
+const isSharingPath = (path: string) => /\/(createLink|invite)$/i.test(path) || /\/permissions(\/[^/]+)?$/i.test(path);
+
+/** A drive or item ID as Graph writes it (letters, digits, `!`, `_`, `-`): no dots, escapes, slashes or colons. */
+const ID = /^[A-Za-z0-9!_-]{1,128}$/;
+/** A permission ID: the same, plus the `=` padding some carry. */
+const PERMISSION_ID = /^[A-Za-z0-9!_=-]{1,256}$/;
+/** The methods the app uses on each kind of sharing call. */
+const SHARING_METHODS: Record<string, readonly string[]> = { createlink: ['POST'], invite: ['POST'], permissions: ['GET'], permission: ['PATCH', 'DELETE'] };
+
+/**
+ * The drive and kind of a sharing call, read from the address as sent (not as decoded), or null when
+ * it is not exactly one the app makes: `/drives/{drive}/items/{item}/createLink | invite | permissions
+ * [/{id}]`, with at most a `$select` list of field names after it, and no fragment.
+ */
+export function sharingCall(url: string): { drive: string; kind: string } | null {
+  // Checked as sent: the URL parser would quietly rewrite dot segments and backslashes, so they are refused outright.
+  if (url.includes('\\') || /\/\.{1,2}(\/|$|[?#])/.test(url)) return null;
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  if (u.hash || (u.search && !/^\?\$select=[A-Za-z0-9,]{1,300}$/.test(u.search))) return null;
+  const m = /^\/v1\.0\/drives\/([^/]+)\/items\/([^/]+)\/(createLink|invite|permissions)(?:\/([^/]+))?$/i.exec(u.pathname);
+  if (!m) return null;
+  const [, drive, item, verb, permission] = m as unknown as [string, string, string, string, string | undefined];
+  if (!ID.test(drive) || !ID.test(item)) return null;
+  const word = verb.toLowerCase();
+  if (permission !== undefined && (word !== 'permissions' || !PERMISSION_ID.test(permission))) return null;
+  return { drive, kind: permission !== undefined ? 'permission' : word };
+}
 
 export class GraphBroker {
   private own: Promise<{ driveId: string; rootId: string }> | null = null;
@@ -86,7 +121,10 @@ export class GraphBroker {
     if (!METHODS.has(method)) return refuse(400, 'That request is not allowed.');
     const level = Number.isInteger(req.level) && req.level >= 0 && req.level < ACCESS_LEVELS.length ? req.level : -1;
     if (level < 0) return refuse(400, 'That access level is not known.');
-    const most = await this.mostFor(path);
+    // Anything that looks like a sharing call (by its decoded path) must pass the strict check on the address as sent.
+    const sharing = isSharingPath(path) ? sharingCall(req.url) : null;
+    if (isSharingPath(path) && (!sharing || !SHARING_METHODS[sharing.kind]!.includes(method))) return refuse(400, 'That sharing request is not allowed.');
+    const most = await this.mostFor(path, sharing?.drive);
     if (level > most) return refuse(403, 'That call does not need more than the app folder.');
     if (method === 'DELETE') {
       const why = await this.deleteRefusal(path, level);
@@ -114,10 +152,16 @@ export class GraphBroker {
   }
 
   /** The widest level a call to this path may use. */
-  private async mostFor(path: string): Promise<number> {
+  private async mostFor(path: string, sharingDrive?: string): Promise<number> {
     if (path.startsWith('/shares/')) return 2;
+    const drive = sharingDrive ?? /^\/drives\/([^/]+)\//.exec(path)?.[1];
+    if (sharingDrive) {
+      // Sharing in the person's own drive needs only their OneDrive; in another (a SharePoint library) the access that reaches it.
+      // When the own drive cannot be learned, the narrower answer stands.
+      const own = await this.ownDrive().catch(() => null);
+      return own && drive!.toLowerCase() !== own.driveId.toLowerCase() ? 2 : 1;
+    }
     if (isSharingPath(path)) return 1;
-    const drive = /^\/drives\/([^/]+)\//.exec(path)?.[1];
     if (!drive) return 0;
     const own = await this.ownDrive().catch(() => null);
     return own && drive.toLowerCase() !== own.driveId.toLowerCase() ? 2 : 0;

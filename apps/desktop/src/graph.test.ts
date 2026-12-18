@@ -76,3 +76,86 @@ test('file content follows the download redirect without the token', async () =>
   assert.equal(text(r.body), 'pdf bytes');
   assert.equal(calls.at(-1)!.auth, null);
 });
+
+/** The calls the app makes to manage sharing, on a drive and item. */
+const sharing = (drive: string, item = 'it1') => ({
+  link: { url: `${G}/drives/${drive}/items/${item}/createLink`, method: 'POST' },
+  invite: { url: `${G}/drives/${drive}/items/${item}/invite`, method: 'POST' },
+  list: { url: `${G}/drives/${drive}/items/${item}/permissions?$select=id,roles,grantedToV2,link`, method: 'GET' },
+  change: { url: `${G}/drives/${drive}/items/${item}/permissions/aB1-_=`, method: 'PATCH' },
+  remove: { url: `${G}/drives/${drive}/items/${item}/permissions/aB1-_=`, method: 'DELETE' },
+});
+const LIBRARY = 'b!Zr4-_Library01';
+
+test('sharing in a drive that is not the person\'s own may use the wider access, and only there', async () => {
+  const { broker, calls } = fakeGraph();
+  for (const [name, c] of Object.entries(sharing(LIBRARY))) {
+    const r = await broker.request(req(c.url, { method: c.method, level: 1 }));
+    assert.equal(r.status, 200, `${name} at level 1`);
+  }
+  // The test token source has no level-2 token without a sign-in: reaching it proves the level was allowed.
+  for (const [name, c] of Object.entries(sharing(LIBRARY))) {
+    const r = await broker.request(req(c.url, { method: c.method, level: 2 }));
+    assert.equal(r.authNeeded, true, `${name} at level 2 is allowed, and asks for a sign-in`);
+  }
+  assert.ok(calls.every((c) => !c.url.includes('evil')));
+  // In the person's own drive sharing stays at the OneDrive level.
+  for (const [name, c] of Object.entries(sharing('d1'))) {
+    assert.equal((await broker.request(req(c.url, { method: c.method, level: 2 }))).status, 403, `${name} in the own drive is capped`);
+    assert.equal((await broker.request(req(c.url, { method: c.method, level: 1 }))).status, 200, name);
+  }
+});
+
+test('sharing in another drive stays capped when the own drive cannot be learned', async () => {
+  const broker = new GraphBroker(async (s) => `T:${s[0]}`, async () => new Response('{}', { status: 500 }));
+  const c = sharing(LIBRARY).link;
+  assert.equal((await broker.request(req(c.url, { method: c.method, level: 2 }))).status, 403);
+});
+
+test('sharing calls with odd drive, item or permission IDs, queries or methods are refused', async () => {
+  const { broker, calls } = fakeGraph();
+  const long = 'a'.repeat(129);
+  const bad: [string, string, string][] = [
+    ['dot segments', `${G}/drives/${LIBRARY}/items/../items/it1/createLink`, 'POST'],
+    ['encoded dots', `${G}/drives/%2e%2e/items/it1/createLink`, 'POST'],
+    ['encoded slash in drive', `${G}/drives/a%2fb/items/it1/createLink`, 'POST'],
+    ['encoded slash in item', `${G}/drives/${LIBRARY}/items/x%2f..%2f..%2fme/invite`, 'POST'],
+    ['encoded ../ in item', `${G}/drives/${LIBRARY}/items/..%2f..%2fusers/permissions`, 'GET'],
+    ['encoded question mark', `${G}/drives/${LIBRARY}/items/it1%3fx=1/createLink`, 'POST'],
+    ['encoded hash', `${G}/drives/${LIBRARY}/items/it1%23/createLink`, 'POST'],
+    ['query on a link', `${G}/drives/${LIBRARY}/items/it1/createLink?x=1`, 'POST'],
+    ['query other than $select', `${G}/drives/${LIBRARY}/items/it1/permissions?$expand=children`, 'GET'],
+    ['injected select', `${G}/drives/${LIBRARY}/items/it1/permissions?$select=id&$top=1`, 'GET'],
+    ['fragment', `${G}/drives/${LIBRARY}/items/it1/createLink#x`, 'POST'],
+    ['backslash', `${G}/drives/${LIBRARY}\\evil/items/it1/createLink`, 'POST'],
+    ['encoded backslash', `${G}/drives/${LIBRARY}%5cevil/items/it1/createLink`, 'POST'],
+    ['colon path', `${G}/drives/${LIBRARY}/items/root:/folder:/invite`, 'POST'],
+    ['dot in item', `${G}/drives/${LIBRARY}/items/it.1/invite`, 'POST'],
+    ['long drive', `${G}/drives/${long}/items/it1/createLink`, 'POST'],
+    ['long item', `${G}/drives/${LIBRARY}/items/${long}/invite`, 'POST'],
+    ['long permission', `${G}/drives/${LIBRARY}/items/it1/permissions/${'p'.repeat(257)}`, 'DELETE'],
+    ['empty item', `${G}/drives/${LIBRARY}/items//createLink`, 'POST'],
+    ['odd case still checked', `${G}/drives/${LIBRARY}/items/a%2fb/CREATELINK`, 'POST'],
+    ['permission with a second segment', `${G}/drives/${LIBRARY}/items/it1/permissions/p1/x/permissions`, 'GET'],
+    ['link by GET', `${G}/drives/${LIBRARY}/items/it1/createLink`, 'GET'],
+    ['invite by DELETE', `${G}/drives/${LIBRARY}/items/it1/invite`, 'DELETE'],
+    ['list by POST', `${G}/drives/${LIBRARY}/items/it1/permissions`, 'POST'],
+    ['sharing under /shares', `${G}/shares/u!abc/driveItem/permissions`, 'GET'],
+  ];
+  for (const [name, url, method] of bad) {
+    for (const level of [1, 2]) {
+      const r = await broker.request(req(url, { method, level }));
+      assert.equal(r.status, 400, `${name} (level ${level})`);
+      assert.match(text(r.body), /sharing request is not allowed/);
+    }
+  }
+  assert.equal(calls.length, 0, 'nothing was sent to Graph');
+});
+
+test('wider access is not given to Graph endpoints that are not sharing calls on another drive', async () => {
+  const { broker } = fakeGraph();
+  assert.equal((await broker.request(req(`${G}/me/drive/root/children`, { level: 2 }))).status, 403);
+  assert.equal((await broker.request(req(`${G}/sites/root`, { level: 2 }))).status, 403);
+  assert.equal((await broker.request(req(`${G}/me`, { level: 1 }))).status, 403);
+  assert.equal((await broker.request(req(`${G}/drives/d1/items/doc/versions`, { level: 2 }))).status, 403, 'own drive, not sharing');
+});
