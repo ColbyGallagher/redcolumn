@@ -3,6 +3,7 @@ import type { FieldWidget, FormField, FormModel } from '../documents/forms';
 import { runFormScripts, toRuntimeFields } from '../documents/formScriptRunner';
 import { KeystrokeFilter } from '../documents/keystrokeFilter';
 import type { TileViewer } from '../viewer/TileViewer';
+import { useViewChange } from '../viewer/useViewChange';
 
 interface Props {
   field: FormField;
@@ -19,6 +20,8 @@ interface Props {
  * field) keeps the value; Escape cancels. Tab keeps it too and moves on (handled by the caller).
  */
 export function FieldEditor({ field, form, widget, viewer, onCommit, onCancel }: Props) {
+  // Placed over the drawing in screen pixels: follow the view as it pans and zooms.
+  useViewChange(viewer);
   const [value, setValue] = useState(field.value);
   // The field's keystroke script (AFNumber_Keystroke and the like) decides what may be typed.
   // The script runs in the script worker, so a keystroke is shown at once and taken back if the script refuses it.
