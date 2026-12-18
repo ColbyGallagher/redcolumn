@@ -42,4 +42,4 @@ If your connection drops, keep working. The panel says **Offline**, and your mar
 - [Host a session](#sessions-host)
 - [Join a session](#sessions-join)
 
-> **Note:** OneDrive sessions and Projects are switched off unless the site sets `VITE_ENABLE_ONEDRIVE_SHARING=true` (see `docs/CLOUD-SETUP.md`). Without it, use a shared folder on your computer in the desktop app.
+> **Note:** OneDrive sessions and Projects need a site with Microsoft sign-in set up (see `docs/CLOUD-SETUP.md`); a site can turn them off with `VITE_ENABLE_ONEDRIVE_SHARING=false`. Otherwise, use a shared folder on your computer in the desktop app.
