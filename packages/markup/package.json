@@ -35,6 +35,7 @@
     "./bax": "./src/bax.ts",
     "./summary": "./src/summary.ts",
     "./report": "./src/report.ts",
+    "./inflate": "./src/inflateBounded.ts",
     "./test/qpdf": "./test/qpdf.ts"
   }
 }

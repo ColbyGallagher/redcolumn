@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { OpenFileRouter, openIntoWindow } from './open-file.ts';
+import { makeTempDir } from './safe.ts';
 
 const accepts = () => true;
 
@@ -72,7 +72,7 @@ test('unsupported files are dropped with a warning', () => {
 });
 
 test('the default rule takes an existing pdf and drops a missing or other file', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openfile-'));
+  const dir = makeTempDir('openfile-');
   const pdf = path.join(dir, 'a.pdf');
   const txt = path.join(dir, 'a.txt');
   fs.writeFileSync(pdf, '%PDF-1.4');

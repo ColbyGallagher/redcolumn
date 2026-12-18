@@ -145,6 +145,61 @@ test('markups stored before IDs are numbered in the order they were made', async
   await store.destroy();
 });
 
+/** Counts the transactions that change the markups from now on (a numbering pass would be one). */
+function countMarkupTransactions(store: MarkupStore) {
+  const seen = { n: 0 };
+  store.doc.on('afterTransaction', (tr: Y.Transaction) => {
+    if (tr.changed.has(store.map as Y.AbstractType<any>)) seen.n++;
+  });
+  return seen;
+}
+
+test('markups that all have their own ID are left alone, in any order, through undo and redo', async () => {
+  const store = await MarkupStore.open('settled', { persist: false });
+  const seen = countMarkupTransactions(store);
+  // IDs 5, 2, 9 are unique but do not follow the order the markups were made in (10, 20, 30... reversed).
+  store.resetMarkups([
+    { ...rect('x', 0), seq: 5, createdAt: 10 },
+    { ...rect('y', 20), seq: 2, createdAt: 20 },
+    { ...rect('z', 40), seq: 9, createdAt: 30 },
+  ]);
+  await settle();
+  // Only the reset itself changed the markups: no renumbering pass followed it.
+  assert.equal(seen.n, 1);
+  assert.deepEqual(seqs(store), { x: 5, y: 2, z: 9 });
+  // Adding one, then undoing and redoing it, is one change each; none is followed by a numbering pass.
+  store.add({ ...rect('w', 60), createdAt: 40 });
+  store.checkpoint();
+  await settle();
+  const added = store.get('w')!.seq;
+  assert.equal(seen.n, 2);
+  assert.deepEqual(store.undo(), { ok: true });
+  await settle();
+  assert.equal(seen.n, 3);
+  assert.deepEqual(seqs(store), { x: 5, y: 2, z: 9 });
+  assert.deepEqual(store.redo(), { ok: true });
+  await settle();
+  assert.equal(seen.n, 4);
+  assert.deepEqual(seqs(store), { x: 5, y: 2, z: 9, w: added });
+  await store.destroy();
+});
+
+test('a markup without an ID after settled ones is numbered, however it is missing', async () => {
+  for (const missing of [undefined, 0]) {
+    const store = await MarkupStore.open('mixed', { persist: false });
+    // 3 and 1 are settled; "late" has none (or 0) and sits after them in the order they were made.
+    store.resetMarkups([
+      { ...rect('a', 0), seq: 3, createdAt: 10 },
+      { ...rect('b', 20), seq: 1, createdAt: 20 },
+      { ...rect('late', 40), seq: missing, createdAt: 30 },
+    ]);
+    await settle();
+    // It takes the next ID after the highest (3); the settled ones keep theirs.
+    assert.deepEqual(seqs(store), { a: 3, b: 1, late: 4 });
+    await store.destroy();
+  }
+});
+
 test('two people adding a markup at once settle on different IDs', async () => {
   const [one, two] = await Promise.all([MarkupStore.open('s1', { persist: false }), MarkupStore.open('s2', { persist: false })]);
   const sync = () => {

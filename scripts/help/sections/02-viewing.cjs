@@ -1,4 +1,5 @@
 // Viewing & Navigating: zoom, page navigation, layouts, rotation, split, stitch and display aids.
+const { escapeRegExp } = require('../../lib/safe-node.mjs');
 module.exports = async function (h) {
   const { page } = h;
   const nav = (title) => page.locator(`.pagenav button[title^="${title}"]`);
@@ -94,7 +95,7 @@ module.exports = async function (h) {
   await page.mouse.move(c.x, c.y);
   await h.wait(500);
   await h.shot('view-aids', { around: ['main.stage'], pad: 0 });
-  await h.mark([...['Grid', 'Snap Grid', 'Rulers', 'Crosshair'].map((t) => page.locator('.statusbar button', { hasText: new RegExp(`^${t}$`) }))]);
+  await h.mark([...['Grid', 'Snap Grid', 'Rulers', 'Crosshair'].map((t) => page.locator('.statusbar button', { hasText: new RegExp(`^${escapeRegExp(t)}$`) }))]);
   await h.shot('status-view-aids', { around: ['.statusbar .status-group:not(.right)'], pad: 20 });
   await page.locator('.statusbar button', { hasText: /^Crosshair$/ }).click();
   await page.keyboard.press('Control+r');

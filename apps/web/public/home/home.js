@@ -20,10 +20,17 @@
   if (note) {
     var links = [];
     if (target.alt) {
-      for (var j = 0; j < target.alt.length; j++) links.push('<a href="' + base + target.alt[j][1] + '">' + target.alt[j][0] + '</a>');
+      for (var j = 0; j < target.alt.length; j++) links.push([base + target.alt[j][1], target.alt[j][0]]);
     }
-    links.push('<a href="/downloads">All downloads</a>');
-    note.innerHTML = links.join(' · ');
+    links.push(['/downloads', 'All downloads']);
+    note.textContent = '';
+    for (var k = 0; k < links.length; k++) {
+      if (k) note.appendChild(document.createTextNode(' · '));
+      var a = document.createElement('a');
+      a.href = links[k][0];
+      a.textContent = links[k][1];
+      note.appendChild(a);
+    }
   }
 })();
 

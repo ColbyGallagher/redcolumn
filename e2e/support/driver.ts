@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { expect, type Page } from '@playwright/test';
+import { escapeRegExp } from '../../scripts/lib/safe-node.mjs';
 
 const FIXTURES = resolve(import.meta.dirname, '../fixtures');
 
@@ -52,7 +53,6 @@ export interface CommandInfo {
   checked?: boolean;
 }
 
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export function driver(page: Page) {
   const d = {
@@ -151,7 +151,7 @@ export function driver(page: Page) {
       for (const s of [title, ...subs]) {
         await page
           .locator('.menu-sub > .menu-item')
-          .filter({ has: page.locator('.label', { hasText: new RegExp(`^${escape(s)}$`) }) })
+          .filter({ has: page.locator('.label', { hasText: new RegExp(`^${escapeRegExp(s)}$`) }) })
           .last()
           .hover();
       }
@@ -160,7 +160,7 @@ export function driver(page: Page) {
     item(label: string) {
       return page
         .locator('.menu-drop .menu-item, .menu-flyout .menu-item')
-        .filter({ has: page.locator('.label', { hasText: new RegExp(`^${escape(label)}$`) }) })
+        .filter({ has: page.locator('.label', { hasText: new RegExp(`^${escapeRegExp(label)}$`) }) })
         .last();
     },
     /** Clicks a menu item: menuPath('Tools', 'Measure', 'Length'). */
@@ -180,7 +180,7 @@ export function driver(page: Page) {
     },
     /** Opens a side panel by its rail button title. */
     async panel(title: string) {
-      const btn = page.locator('.rail button').filter({ hasText: new RegExp(`^\\s*${escape(title)}`) }).first();
+      const btn = page.locator('.rail button').filter({ hasText: new RegExp(`^\\s*${escapeRegExp(title)}`) }).first();
       const open = (await btn.getAttribute('class'))?.includes('active');
       if (!open) await btn.click();
     },

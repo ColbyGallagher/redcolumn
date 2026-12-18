@@ -9,12 +9,12 @@
 //
 // The app runs with its own temporary profile, so your installed redcolumn can stay open (a
 // running copy would otherwise make the smoke run quit early and look like a pass). The build goes
-// to a short temp folder because long paths break Windows packaging.
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+// to a short folder at the drive's root on Windows, because long paths break Windows packaging.
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { c, flag, fmtSeconds, root, show } from './lib/cli.mjs';
+import { makeTempDir } from './lib/safe-node.mjs';
 
 const args = process.argv.slice(2);
 const skipBuild = flag(args, '--skip-build');
@@ -23,8 +23,9 @@ const timeoutMs = Number(flag(args, '--timeout', true) ?? 90) * 1000;
 const desktop = join(root, 'apps', 'desktop');
 const platform = process.platform;
 const arch = process.arch === 'arm64' ? 'arm64' : 'x64';
-// A fixed folder (not a fresh one each run) so --skip-build can find the last build.
-const outDir = join(platform === 'win32' ? (process.env.SystemDrive ? `${process.env.SystemDrive}\\` : 'C:\\') : tmpdir(), 'rc-smoke-build');
+// A fixed folder (not a fresh one each run) so --skip-build can find the last build. Not in the
+// shared temp folder: another user could put a program there for --skip-build to launch.
+const outDir = platform === 'win32' ? join(process.env.SystemDrive ? `${process.env.SystemDrive}\\` : 'C:\\', 'rc-smoke-build') : join(desktop, 'release', 'smoke');
 
 const exe =
   platform === 'win32'
@@ -61,7 +62,7 @@ if (!existsSync(exe)) {
   process.exit(1);
 }
 
-const profile = mkdtempSync(join(tmpdir(), 'rc-smoke-profile-'));
+const profile = makeTempDir('rc-smoke-profile-');
 mkdirSync(join(profile, 'ud'), { recursive: true });
 console.log(c.cyan('\n▶ Launch in smoke mode'));
 console.log(c.dim(exe));
