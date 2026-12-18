@@ -1,4 +1,4 @@
-import type { Markup, Point } from './model';
+import type { CubicCurve, Markup, Point } from './model';
 
 /**
  * Portal geometry: where a portal's drawing sits on each linked page (a similarity transform from
@@ -27,11 +27,13 @@ export function composeTransforms(outer: readonly number[], inner: readonly numb
   return [a * a2 + c * b2, b * a2 + d * b2, a * c2 + c * d2, b * c2 + d * d2, a * e2 + c * f2 + e, b * e2 + d * f2 + f];
 }
 
-export function invertTransform(t: readonly number[]): PortalTransform {
+/** The transform that undoes `t`; null when `t` is not finite or flattens the page (no inverse). */
+export function invertTransform(t: readonly number[]): PortalTransform | null {
   const [a, b, c, d, e, f] = t as PortalTransform;
   const det = a * d - b * c;
-  if (!det) return [...IDENTITY_TRANSFORM];
-  return [d / det, -b / det, -c / det, a / det, (c * f - d * e) / det, (b * e - a * f) / det];
+  if (!Number.isFinite(det) || Math.abs(det) < 1e-12) return null;
+  const inv: PortalTransform = [d / det, -b / det, -c / det, a / det, (c * f - d * e) / det, (b * e - a * f) / det];
+  return inv.every(Number.isFinite) ? inv : null;
 }
 
 /** How much the transform scales lengths (a similarity scales every direction alike). */
@@ -46,23 +48,28 @@ export function transformTurn(t: readonly number[]): number {
 
 /**
  * The move, turn and uniform scale that takes two reference points to two others (the same two
- * features picked on each sheet). Null when either pair is one point twice.
+ * features picked on each sheet). Null when either pair is one point twice, or
+ * when a coordinate is not finite or the result would not be (a scale past the float range).
  */
 export function twoPointTransform(from: readonly [Point, Point], to: readonly [Point, Point]): PortalTransform | null {
   const [p1, p2] = from;
   const [q1, q2] = to;
+  if (![...p1, ...p2, ...q1, ...q2].every(Number.isFinite)) return null;
   const px = p2[0] - p1[0];
   const py = p2[1] - p1[1];
   const qx = q2[0] - q1[0];
   const qy = q2[1] - q1[1];
   const den = px * px + py * py;
-  if (den < 1e-12 || qx * qx + qy * qy < 1e-12) return null;
+  const qden = qx * qx + qy * qy;
+  if (!Number.isFinite(den) || !Number.isFinite(qden) || den < 1e-12 || qden < 1e-12) return null;
   // As complex numbers: z' = k·z + m, k = (q2 − q1) / (p2 − p1).
   const kr = (qx * px + qy * py) / den;
   const ki = (qy * px - qx * py) / den;
   const e = q1[0] - (kr * p1[0] - ki * p1[1]);
   const f = q1[1] - (ki * p1[0] + kr * p1[1]);
-  return [kr, ki, -ki, kr, e, f];
+  // `+ 0` turns a negative zero into 0.
+  const out: PortalTransform = [kr + 0, ki + 0, 0 - ki, kr + 0, e + 0, f + 0];
+  return out.every(Number.isFinite) ? out : null;
 }
 
 /** Box-shaped types: their two corners make an upright box, so a turn goes into `rotation`. */
@@ -79,6 +86,8 @@ export const PATH_LIKE: ReadonlySet<string> = new Set([
  */
 export function transformMarkup(m: Markup, t: readonly number[]): Markup {
   if (isIdentity(t)) return m;
+  // A transform that is not finite or flattens the page cannot place anything: leave the markup alone.
+  if (!t.every(Number.isFinite) || !(transformScale(t) > 1e-9)) return m;
   const f = (p: Point) => applyTransform(t, p);
   const turn = transformTurn(t);
   const k = transformScale(t);
@@ -96,6 +105,10 @@ export function transformMarkup(m: Markup, t: readonly number[]): Markup {
     if (next.rotation === undefined) delete next.rotation;
   } else next.points = m.points.map(f);
   if (m.holes) next.holes = m.holes.map((h) => h.map(f));
+  // Cubic control points move like any other point (kept here so this module needs no runtime import).
+  const mapCurves = (list: readonly (CubicCurve | null)[]) => list.map((c): CubicCurve | null => (c ? [f(c[0]), f(c[1])] : null));
+  if (m.curves) next.curves = mapCurves(m.curves);
+  if (m.holeCurves) next.holeCurves = m.holeCurves.map((h) => (h ? mapCurves(h) : null));
   if (m.measureScale && Math.abs(k - 1) > 1e-12) {
     const s = m.measureScale;
     next.measureScale = { ...s, metersPerPoint: s.metersPerPoint / k, ...(s.yMetersPerPoint !== undefined ? { yMetersPerPoint: s.yMetersPerPoint / k } : {}) };
@@ -115,8 +128,9 @@ const CLIP_AS_AREA: ReadonlySet<string> = new Set(['polygon', 'area', 'volume', 
  * straight sides. Boxes, text, arcs and curved sides cannot (they would no longer be the same kind
  * of markup), so those stay on their own page.
  */
-export function canClip(m: Pick<Markup, 'type' | 'bulges' | 'holeBulges'>): boolean {
+export function canClip(m: Pick<Markup, 'type'> & Partial<Pick<Markup, 'bulges' | 'holeBulges' | 'curves' | 'holeCurves'>>): boolean {
   if (m.bulges?.some(Boolean) || m.holeBulges?.some((h) => h?.some(Boolean))) return false;
+  if (m.curves?.some(Boolean) || m.holeCurves?.some((h) => h?.some(Boolean))) return false;
   return CLIP_AS_PATH.has(m.type) || CLIP_AS_AREA.has(m.type) || m.type === 'count';
 }
 
@@ -162,6 +176,8 @@ function crossings(a: Point, b: Point, poly: readonly Point[]): number[] {
  * counts as inside. Each piece has two points or more.
  */
 export function clipPath(points: readonly Point[], outline: readonly Point[]): Point[][] {
+  // An outline of fewer than 3 points encloses nothing (as in clipPolygon), so nothing is inside it.
+  if (outline.length < 3) return [];
   const pieces: Point[][] = [];
   let cur: Point[] | null = null;
   const lerp = (a: Point, b: Point, t: number): Point => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
@@ -325,8 +341,20 @@ function greinerHormann(subject: readonly Point[], clip: readonly Point[], eps: 
  */
 export function clipPolygon(subject: readonly Point[], outline: readonly Point[]): Point[][] {
   if (subject.length < 3 || outline.length < 3) return [];
-  const all = [...subject, ...outline];
-  const span = Math.max(1, ...all.map((p) => Math.abs(p[0])), ...all.map((p) => Math.abs(p[1])));
+  // A loop, not Math.max(...): a spread of a hundred thousand points overflows the stack.
+  let span = 1;
+  for (const poly of [subject, outline])
+    for (const p of poly) {
+      if (!Number.isFinite(p[0]) || !Number.isFinite(p[1])) return [];
+      span = Math.max(span, Math.abs(p[0]), Math.abs(p[1]));
+    }
+  if (!Number.isFinite(span * 1e-8) || !Number.isFinite(span * span)) return [];
+  const rings = clipPolygonChecked(subject, outline, span);
+  // Never hand back a ring with a point that is not a number (an overflow inside the clip).
+  return rings.filter((r) => r.every((p) => Number.isFinite(p[0]) && Number.isFinite(p[1])));
+}
+
+function clipPolygonChecked(subject: readonly Point[], outline: readonly Point[], span: number): Point[][] {
   const eps = span * 1e-12;
   const nudges: Point[] = [[0, 0], [1, 0.618], [-0.707, 1], [0.31, -1], [-1, -0.4], [0.9, 0.9]];
   for (const [nx, ny] of nudges) {
@@ -391,9 +419,10 @@ export interface ClipPiece {
  * runs inside, areas into the parts inside (their cutouts cut too), counts keep the items inside.
  * Null when the markup cannot be cut (see `canClip`); empty when nothing of it is inside.
  */
-export function clipMarkup(m: Pick<Markup, 'type' | 'points' | 'holes' | 'bulges' | 'holeBulges'>, outline: readonly Point[]): ClipPiece[] | null {
+export function clipMarkup(m: Pick<Markup, 'type' | 'points'> & Partial<Pick<Markup, 'holes' | 'bulges' | 'holeBulges' | 'curves' | 'holeCurves'>>, outline: readonly Point[]): ClipPiece[] | null {
   if (!canClip(m)) return null;
   if (m.type === 'count') {
+    if (outline.length < 3) return [];
     const kept = m.points.filter((p) => inside(p, outline) || onBoundary(p, outline));
     return kept.length ? [{ points: kept }] : [];
   }
@@ -404,7 +433,8 @@ export function clipMarkup(m: Pick<Markup, 'type' | 'points' | 'holes' | 'bulges
   for (const hole of m.holes)
     for (const h of clipPolygon(hole, outline)) {
       const at = interiorPoint(h);
-      const home = pieces.find((p) => inside(at, p.points)) ?? pieces[0];
+      // A cutout beside every piece belongs to none of them: dropped, not given to the first.
+      const home = pieces.find((p) => inside(at, p.points));
       if (home) (home.holes ??= []).push(h);
     }
   return pieces;
