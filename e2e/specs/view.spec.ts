@@ -250,7 +250,7 @@ test.describe('view', () => {
 
   test('rotate view (Ctrl+Shift+Plus) turns only the document in front', async ({ app }) => {
     await app.open('plan-rev1.pdf');
-    await app.page.keyboard.press('Control+Shift+Equal');
+    await app.page.keyboard.press('ControlOrMeta+Shift+Equal');
     await expect.poll(async () => (await app.view()).rotation).toBe(1);
     const tabs = app.page.getByRole('tablist', { name: 'Documents', exact: true }).getByRole('tab');
     // The other open document is not turned with it.
