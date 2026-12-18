@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FieldWidget, FormField, FormModel } from '../documents/forms';
-import { FormRuntime } from '../documents/formRuntime';
+import { runFormScripts, toRuntimeFields } from '../documents/formScriptRunner';
 import type { TileViewer } from '../viewer/TileViewer';
 
 interface Props {
@@ -20,7 +20,11 @@ interface Props {
 export function FieldEditor({ field, form, widget, viewer, onCommit, onCancel }: Props) {
   const [value, setValue] = useState(field.value);
   // The field's keystroke script (AFNumber_Keystroke and the like) decides what may be typed.
-  const runtime = useMemo(() => (field.scripts?.keystroke ? new FormRuntime(form.fields, form.calcOrder) : null), [form, field.scripts?.keystroke]);
+  // The script runs in the script worker, so a keystroke is shown at once and taken back if the script refuses it.
+  const hasKeystroke = !!field.scripts?.keystroke;
+  const accepted = useRef(field.value);
+  const epoch = useRef(0);
+  const checking = useRef<Promise<void>>(Promise.resolve());
   const done = useRef(false);
   const ref = useRef<HTMLInputElement & HTMLTextAreaElement & HTMLSelectElement>(null);
   useEffect(() => {
@@ -89,8 +93,25 @@ export function FieldEditor({ field, form, widget, viewer, onCommit, onCancel }:
     placeholder: field.tooltip || undefined,
     onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       const next = e.target.value;
-      if (runtime && !runtime.keystroke(field.name, value, next)) return;
       setValue(next);
+      if (!hasKeystroke) return;
+      const round = epoch.current;
+      checking.current = checking.current.then(async () => {
+        // A change after one that was refused was typed on text that has been put back: not asked about.
+        if (round !== epoch.current) return;
+        const before = accepted.current;
+        let ok = true;
+        try {
+          ok = (await runFormScripts({ op: 'keystroke', fields: toRuntimeFields(form.fields), calcOrder: form.calcOrder, skip: [], name: field.name, before, after: next })).ok;
+        } catch {
+          // Scripts that cannot be run do not stop typing.
+        }
+        if (ok) accepted.current = next;
+        else {
+          epoch.current++;
+          setValue(accepted.current);
+        }
+      });
     },
     onBlur: () => finish(value),
     onKeyDown: keys,

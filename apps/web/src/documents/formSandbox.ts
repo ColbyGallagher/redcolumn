@@ -3,7 +3,9 @@
  * own JavaScript (no eval, no Function, no worker running script text): it parses the script and
  * walks the tree itself. A script sees only the values and host objects given to it, nothing of the
  * page, and every step is counted, so a loop that never ends is stopped. Names a script uses that
- * the host does not provide are not run; they are reported (`ignored`).
+ * the host does not provide are not run; they are reported (`ignored`). The interpreter itself runs
+ * inside a Web Worker that is ended when one script takes too long (formScriptRunner.ts): steps do not
+ * bound a regular expression, which the browser's engine runs and nothing can interrupt from inside.
  *
  * It covers the JavaScript that form scripts are written in: var/let/const, functions, if, for,
  * for-in, while, do, switch, try, the usual operators, strings, numbers, arrays, objects, regular
@@ -524,11 +526,13 @@ class Parser {
 
   private binary(min: number): Node {
     let left = this.unary();
-    for (;;) {
+    for (let terms = 0; ; terms++) {
       const t = this.tok;
       if (t.t !== 'punc' && t.t !== 'name') return left;
       const prec = Object.hasOwn(BINARY, t.v) ? BINARY[t.v]! : 0;
       if (!prec || prec < min || (this.noIn && t.v === 'in')) return left;
+      // 1+1+1+… nests to the left: the tree is as deep as the line is long.
+      if (terms >= MAX_CHAIN) this.fail('The script is nested too deeply');
       this.i++;
       // ** groups to the right; the rest to the left.
       const right = this.nest(() => this.binary(t.v === '**' ? prec : prec + 1));
@@ -564,7 +568,9 @@ class Parser {
   }
 
   private callOrMember(e: Node, calls: boolean): Node {
-    for (;;) {
+    for (let links = 0; ; links++) {
+      // a.b.c.d… and a[0][0]… nest to the left too.
+      if (links > MAX_CHAIN) this.fail('The script is nested too deeply');
       if (this.eat('.')) {
         const t = this.tok;
         if (t.t !== 'name') this.fail('Expected a property name');
@@ -656,7 +662,7 @@ class Parser {
       case 'function':
         return this.functionRest(this.tok.t === 'name' ? this.name() : '');
       case 'new': {
-        const callee = this.callOrMember(this.primary(), false);
+        const callee = this.callOrMember(this.nest(() => this.primary()), false);
         return { k: 'new', callee, args: this.is('(') ? this.args() : [] };
       }
     }
@@ -667,7 +673,13 @@ class Parser {
 
 /** Parses a script; throws ScriptError for a syntax error or something the interpreter does not cover. */
 export function parseScript(src: string): Node[] {
-  return new Parser(tokenize(src)).program();
+  try {
+    return new Parser(tokenize(src)).program();
+  } catch (e) {
+    // Text nested so deeply that the reader itself ran out of room.
+    if (e instanceof RangeError) throw new ScriptError('The script is nested too deeply');
+    throw e;
+  }
 }
 
 // --- Running ----------------------------------------------------------------------------------
@@ -676,6 +688,8 @@ export function parseScript(src: string): Node[] {
 const MAX_DEPTH = 150;
 /** The deepest nesting of brackets, blocks and operators a script's text may have. */
 const MAX_NESTING = 200;
+/** The longest run of operators or member steps in a row (1+1+1…, a.b.c…): each makes the tree one level deeper to the left. */
+const MAX_CHAIN = 500;
 const BREAK = { k: 'break' } as const;
 const CONTINUE = { k: 'continue' } as const;
 type Completion = typeof BREAK | typeof CONTINUE | { k: 'return'; value: unknown } | null;
@@ -695,6 +709,8 @@ const MAX_ITEMS = 100_000;
 const MAX_ALLOC = 20_000_000;
 /** Characters or list items one step covers: work on long strings and lists counts as many steps. */
 const WORK_PER_STEP = 1000;
+/** Strings up to this long made by + are not counted. */
+const JOIN_FREE = 256;
 
 /**
  * Steps shared by several runs, so a script whose host calls run other scripts (a calculate script and
@@ -716,47 +732,82 @@ const REPEAT_MAX = 100;
 const REGEX_REPEATS_MAX = 6;
 /** About how many steps the engine may take on a text: a pattern with k open-ended repeats can take length^(k+1) of them. */
 const REGEX_WORK = 2e8;
+/** The most "bits of choice" a pattern may have: each optional part, each choice that can match the same text two ways, and each count range adds some; the engine may try 2^bits ways. */
+const REGEX_BITS_MAX = 16;
+/** Only these flags are run (v and any other are refused). */
+const REGEX_FLAGS = /^[dgimsuy]*$/;
 
-/** A group while a pattern is read: what it holds that makes a repeat of it risky. */
-interface PatternGroup {
-  /** Holds a repeat that can match a varying number of times (including ?). */
-  variable: boolean;
-  /** Holds one that can match many different numbers of times (not just ?). */
-  hard: boolean;
-  /** Its choices (a|b) could match the same text in more than one way, or a group inside has such choices. */
-  ambiguous: boolean;
-  /** This group's own choices could match the same text in more than one way. */
-  own: boolean;
-  /** Choices (| seen). */
-  choices: boolean;
-  /** At the start of a choice, no atom read yet. */
-  fresh: boolean;
-  /** First characters of the choices read so far. */
-  firsts: Set<string>;
+/** One choice (the part between | signs) of a group while a pattern is read. */
+interface PatternChoice {
+  started: boolean;
+  /** The first character it must match (folded for /i), or null when that is not one fixed character. */
+  first: string | null;
+  /** All of it when it is plain characters only, else null. */
+  text: string | null;
 }
 
-const newGroup = (): PatternGroup => ({ variable: false, hard: false, ambiguous: false, own: false, choices: false, fresh: true, firsts: new Set() });
+/** A group while a pattern is read. */
+interface PatternGroup {
+  /** About log2 of the number of ways its repeats and choices can split a text. */
+  bits: number;
+  /** Open-ended repeats in it (and ranges like {1,3}), counted once for each time it can repeat. */
+  reps: number;
+  /** Holds a repeat that matches a varying number of times (including ?). */
+  varying: boolean;
+  /** A group (not a plain atom) is inside. */
+  hasGroup: boolean;
+  /** A | was seen. */
+  bar: boolean;
+  done: PatternChoice[];
+  cur: PatternChoice;
+  /** The atoms directly in it, for telling whether a repeat of it ends where each round ends. */
+  atoms: { src: string; lit: string | null; quantified: boolean; variable: boolean }[];
+}
+
+const newChoice = (): PatternChoice => ({ started: false, first: null, text: '' });
+const newGroup = (): PatternGroup => ({ bits: 0, reps: 0, varying: false, hasGroup: false, bar: false, done: [], cur: newChoice(), atoms: [] });
 
 interface PatternInfo {
   /** Why the pattern is refused; null when it may run. */
   problem: string | null;
   /** How many characters of text it may be run on. */
   inputMax: number;
+  /** The text length is raised to this, times `factor`, to count the work of a run. */
+  exponent: number;
+  factor: number;
+}
+
+/** Whether one pattern atom (a character, escape or class) matches the character `ch`; true when unsure. */
+function atomMatches(atom: string, ch: string, flags: string): boolean {
+  if (/^\\[1-9k]/.test(atom)) return true;
+  try {
+    // unsafe-ok: a single character, escape or class, run on one character: cannot take long
+    return new RegExp(`^(?:${atom})$`, flags.replace(/[gy]/g, '')).test(ch);
+  } catch {
+    return true;
+  }
 }
 
 /**
  * A conservative reading of a pattern's source, for the shapes that take exponential or very long
- * polynomial time on a short text: a repeated group holding a repeat that varies ((a+)+, (a{1,2}){20},
- * (.*a){20}), a repeated group of choices that can match the same text ((a|aa)+, (a|a)*), repeats
- * counting past REPEAT_MAX, and too many open-ended repeats. The engine cannot be interrupted once it
- * runs, so these are refused before it does, and what is left is run only on text short enough for
- * it (see `inputMax`). Patterns the page itself writes are small; this errs towards refusing.
+ * polynomial time on a short text. It counts "bits": every optional part, every count range, every
+ * choice that can match the same text two ways ((a|aa)); repeating a group multiplies its bits, and
+ * the pattern is refused past REGEX_BITS_MAX. A group repeated without end that holds a repeat or
+ * overlapping choices ((a+)+, (a|aa)*) is refused unless each round ends in a character the round's
+ * own parts cannot match ((\d{1,3},)*), so every round has one place to end. Modifier groups ((?i:...)),
+ * other group forms and flags other than dgimsuy are refused. What is left is run only on text short
+ * enough for its repeats and bits (see `inputMax`), and its work is counted from them.
+ *
+ * This is the first line of defence only: a pattern it lets through can still be slow, so scripts run in
+ * a Worker that is stopped when one takes too long (formWorker.ts).
  */
 function readPattern(src: string, flags: string): PatternInfo {
-  const refuse = (problem: string): PatternInfo => ({ problem, inputMax: 0 });
+  const refuse = (problem: string): PatternInfo => ({ problem, inputMax: 0, exponent: 1, factor: 1 });
   if (src.length > PATTERN_MAX) return refuse(`is longer than ${PATTERN_MAX} characters`);
+  if (!REGEX_FLAGS.test(flags)) return refuse('has flags that are not supported');
+  const fold = flags.includes('i');
+  const canon = (c: string) => (fold ? c.toUpperCase().toLowerCase() : c);
   const groups: PatternGroup[] = [newGroup()];
-  let repeats = 0;
   /** The quantifier at i: its counts and where it ends, or null when there is none (a `{` that is no count is a plain character). */
   const quantifier = (i: number): { min: number; max: number; end: number } | null => {
     const c = src[i];
@@ -778,29 +829,35 @@ function readPattern(src: string, flags: string): PatternInfo {
     if (src[end] === '?') end++;
     return { min, max, end };
   };
-  /** Counts a quantifier into the open group; false if its counts are past REPEAT_MAX. */
-  const counted = (g: PatternGroup, q: { min: number; max: number } | null): boolean => {
-    if (!q) return true;
-    if (q.min > REPEAT_MAX || (q.max !== Infinity && q.max > REPEAT_MAX)) return false;
-    if (q.max === Infinity || (q.max > 1 && q.min !== q.max)) repeats++;
-    if (q.min !== q.max) {
-      g.variable = true;
-      if (q.max > 1) g.hard = true;
-    }
-    return true;
-  };
   const tooMany = () => refuse(`repeats more than ${REPEAT_MAX} times`);
-  /** A choice ended (by | or the end of its group): an empty one could match the same text as any other. */
+  const overCounted = (q: { min: number; max: number } | null) => !!q && (q.min > REPEAT_MAX || (q.max !== Infinity && q.max > REPEAT_MAX));
+  /** The bits a count range adds: log2 of how many counts it allows. */
+  const rangeBits = (q: { min: number; max: number }) => (q.max === Infinity || q.min === q.max ? 0 : Math.ceil(Math.log2(q.max - q.min + 1)));
+  /** A choice ended (by | or the end of its group). */
   const endChoice = (g: PatternGroup) => {
-    if (g.fresh && g.choices) g.own = true;
+    g.done.push(g.cur.started ? g.cur : { started: true, first: null, text: '' });
+    g.cur = newChoice();
   };
-  /** The first atom of a choice: a plain character that must be there tells the choices apart. */
-  const first = (g: PatternGroup, literal: string | null, q: { min: number } | null) => {
-    if (!g.fresh) return;
-    g.fresh = false;
-    if (literal === null || (q && q.min === 0)) g.own = true;
-    else if (g.firsts.has(literal.toLowerCase())) g.own = true;
-    else g.firsts.add(literal.toLowerCase());
+  /** Choices that could match the same text in more than one way: one is the start of another, or they start alike. */
+  const overlapping = (g: PatternGroup): boolean => {
+    for (let a = 0; a < g.done.length; a++) {
+      for (let b = a + 1; b < g.done.length; b++) {
+        const x = g.done[a]!;
+        const y = g.done[b]!;
+        if (x.text !== null && y.text !== null) {
+          if (x.text.startsWith(y.text) || y.text.startsWith(x.text)) return true;
+        } else if (x.first === null || y.first === null || x.first === y.first) return true;
+      }
+    }
+    return false;
+  };
+  /** Each round of a group ends in one fixed character that nothing else in the round can match, with one varying part at most. */
+  const delimited = (g: PatternGroup): boolean => {
+    if (g.hasGroup || g.bar || g.atoms.length < 2) return false;
+    const last = g.atoms[g.atoms.length - 1]!;
+    if (last.lit === null || last.quantified) return false;
+    if (g.atoms.filter((a) => a.variable).length > 1) return false;
+    return g.atoms.slice(0, -1).every((a) => !atomMatches(a.src, last.lit!, flags));
   };
   let i = 0;
   while (i < src.length) {
@@ -808,33 +865,40 @@ function readPattern(src: string, flags: string): PatternInfo {
     const c = src[i]!;
     if (c === '|') {
       endChoice(g);
-      g.choices = true;
-      g.fresh = true;
+      g.bar = true;
       i++;
     } else if (c === '(') {
-      first(g, null, null);
+      g.cur.started = true;
+      g.cur.first = null;
+      g.cur.text = null;
       i++;
       if (src[i] === '?') {
-        if (src[i + 1] === '<' && src[i + 2] !== '=' && src[i + 2] !== '!') i = src.indexOf('>', i) + 1 || src.length;
-        else i += src[i + 1] === '<' ? 3 : 2;
+        const after = src.slice(i + 1, i + 3);
+        if (after[0] === ':' || after[0] === '=' || after[0] === '!') i += 2;
+        else if (after === '<=' || after === '<!') i += 3;
+        else if (after[0] === '<' && /^<[A-Za-z_$][\w$]*>/.test(src.slice(i + 1))) i = src.indexOf('>', i) + 1;
+        else return refuse('uses a group form that is not supported');
       }
       groups.push(newGroup());
     } else if (c === ')') {
       if (groups.length === 1) return refuse('is not valid');
       endChoice(g);
+      const own = g.bar && overlapping(g);
       groups.pop();
       const parent = groups[groups.length - 1]!;
       const q = quantifier(i + 1);
-      const own = g.choices && g.own;
-      if (q && q.max > 1) {
-        if (own || g.ambiguous) return refuse('repeats a choice that can match the same text in more than one way and could take too long');
-        // A group repeated with a varying repeat inside is the exponential shape; a lone optional part repeated a few times is not.
-        if (g.variable && (g.hard || q.max === Infinity || q.max > 4)) return refuse('repeats a repeat and could take too long');
-      }
-      if (!counted(parent, q)) return tooMany();
-      parent.variable ||= g.variable;
-      parent.hard ||= g.hard;
-      parent.ambiguous ||= own || g.ambiguous;
+      if (overCounted(q)) return tooMany();
+      const open = !!q && q.max === Infinity;
+      const rounds = open && (g.varying || g.reps > 0 || own);
+      if (rounds && !delimited(g)) return refuse('repeats a repeat or choices that can match the same text in more than one way and could take too long');
+      const times = q && q.max !== Infinity ? Math.max(1, q.max) : 1;
+      const bits = (g.bits + (own ? 1 : 0)) * times + (q ? rangeBits(q) : 0);
+      if (bits > REGEX_BITS_MAX) return refuse('could take too long (it can match a text in too many ways)');
+      parent.bits += bits;
+      // Each round of a delimited group ends in one place, so the rounds cost one repeat between them, whatever is inside.
+      parent.reps += (rounds ? 0 : g.reps * times) + (q && (open || (q.max > 1 && q.min !== q.max)) ? 1 : 0);
+      parent.varying ||= g.varying || (!!q && q.min !== q.max);
+      parent.hasGroup = true;
       i = q ? q.end : i + 1;
     } else {
       let literal: string | null = null;
@@ -853,47 +917,78 @@ function readPattern(src: string, flags: string): PatternInfo {
         continue;
       } else if (c !== '.') literal = c;
       const q = quantifier(end);
-      first(g, literal, q);
-      if (!counted(g, q)) return tooMany();
+      if (overCounted(q)) return tooMany();
+      if (!g.cur.started) {
+        g.cur.started = true;
+        g.cur.first = literal !== null && !(q && q.min === 0) ? canon(literal) : null;
+      }
+      if (g.cur.text !== null) g.cur.text = literal !== null && !q ? g.cur.text + canon(literal) : null;
+      const variable = !!q && q.min !== q.max;
+      if (q && variable) {
+        g.varying = true;
+        g.bits += rangeBits(q);
+      }
+      if (q && (q.max === Infinity || (q.max > 1 && variable))) g.reps++;
+      g.atoms.push({ src: src.slice(i, end), lit: literal !== null && literal.length === 1 ? literal : null, quantified: !!q, variable });
       i = q ? q.end : end;
     }
   }
   const top = groups[0]!;
   if (groups.length > 1) return refuse('is not valid');
   endChoice(top);
-  if (repeats > REGEX_REPEATS_MAX) return refuse(`has more than ${REGEX_REPEATS_MAX} repeats and could take too long`);
+  const bits = top.bits + (top.bar && overlapping(top) ? 1 : 0);
+  if (bits > REGEX_BITS_MAX) return refuse('could take too long (it can match a text in too many ways)');
+  if (top.reps > REGEX_REPEATS_MAX) return refuse(`has more than ${REGEX_REPEATS_MAX} repeats and could take too long`);
   // Anchored at the start, a pattern tries one place; otherwise it tries each, one more factor of the text's length.
-  const anchored = src.startsWith('^') && !top.choices && !flags.includes('m');
-  const exponent = repeats + (anchored ? 0 : 1);
-  return { problem: null, inputMax: repeats === 0 ? MAX_STRING : Math.min(MAX_STRING, Math.max(100, Math.floor(REGEX_WORK ** (1 / exponent)))) };
+  const anchored = src.startsWith('^') && !top.bar && !flags.includes('m');
+  const exponent = Math.max(1, top.reps + (anchored ? 0 : 1));
+  const factor = 2 ** bits;
+  return { problem: null, exponent, factor, inputMax: Math.min(MAX_STRING, Math.floor((REGEX_WORK / factor) ** (1 / exponent))) };
 }
 
-/** How much text each pattern a script made may be run on (see readPattern). */
-const inputMaxOf = new WeakMap<RegExp, number>();
+/** What readPattern found, kept for each regular expression a script made. */
+const infoOf = new WeakMap<RegExp, PatternInfo>();
+/** readPattern's answers for the sources seen lately (a regular expression written in a loop is read once). */
+const readCache = new Map<string, PatternInfo>();
 
 /**
- * A regular expression a script asks for. Refused when the pattern is long, counts past 100, repeats a
- * repeat, or repeats choices that overlap, such as (a+)+, (x*)*, (.*a){20} or (a|aa)+: since such patterns can
+ * A regular expression a script asks for. Refused when the pattern is long, counts past 100, can match in too many
+ * ways, or repeats a repeat or overlapping choices such as (a+)+, (x*)*, (.*a){20} or (a|aa)+: since such patterns can
  * take exponential time on a short string and the engine cannot be stopped once it starts, they would freeze the page.
- * Run what is left through `checkRegExpInput`, which keeps long text away from patterns with many repeats.
+ * The pattern is read before it is compiled, so a huge one never reaches the engine. Run what is left through
+ * `checkRegExpInput`, which keeps long text away from patterns with many repeats.
  */
 export function scriptRegExp(source: string, flags: string): RegExp {
+  const key = `${flags}/${source}`;
+  let info = source.length > PATTERN_MAX ? undefined : readCache.get(key);
+  if (!info) {
+    info = readPattern(source, flags);
+    if (source.length <= PATTERN_MAX) {
+      if (readCache.size > 500) readCache.clear();
+      readCache.set(key, info);
+    }
+  }
+  if (info.problem) throw new ScriptError(`The regular expression /${source.slice(0, 80)}/ ${info.problem}, so it is not run.`);
   let re: RegExp;
   try {
-    // unsafe-ok: this is the guard: a pattern a PDF's script asks for, refused below if readPattern() finds a risky shape
+    // unsafe-ok: this is the guard: a pattern a PDF's script asks for, compiled only once readPattern() has passed it
     re = new RegExp(source, flags);
   } catch {
     throw new ScriptError(`The regular expression /${source.slice(0, 80)}/ is not valid.`);
   }
-  const info = readPattern(source, flags);
-  if (info.problem) throw new ScriptError(`The regular expression /${source.slice(0, 80)}/ ${info.problem}, so it is not run.`);
-  inputMaxOf.set(re, info.inputMax);
+  infoOf.set(re, info);
   return re;
 }
 
 /** Refuses text too long for the pattern to be run on safely; the pattern comes from scriptRegExp. */
 export function checkRegExpInput(re: RegExp, text: string): void {
-  if (text.length > (inputMaxOf.get(re) ?? 1000)) throw new ScriptError('The text is too long for this regular expression to be run on it, so the script was stopped.');
+  if (text.length > (infoOf.get(re)?.inputMax ?? 1000)) throw new ScriptError('The text is too long for this regular expression to be run on it, so the script was stopped.');
+}
+
+/** The work of running the pattern on `length` characters, in characters (counted as steps by the sandbox). */
+export function regExpWork(re: RegExp, length: number): number {
+  const info = infoOf.get(re);
+  return info ? Math.min(REGEX_WORK, length ** info.exponent * info.factor) : length;
 }
 
 
@@ -903,6 +998,8 @@ export const SCRIPT_STEPS = 200_000;
 export interface SandboxOptions {
   /** Steps (expressions and statements) a run may take before it is stopped. */
   maxSteps?: number;
+  /** Milliseconds a run may take on the clock (checked between steps; a worker's timeout covers what is not). */
+  maxMs?: number;
 }
 
 /**
@@ -924,12 +1021,16 @@ export class Sandbox {
   private shared: StepBudget | null = null;
   private completion: unknown = undefined;
   private readonly maxSteps: number;
+  private readonly maxMs: number | null;
+  /** When the outermost run in progress must be done (the clock time), or null for no limit. */
+  private deadline: number | null = null;
 
   constructor(
     private readonly globals: ReadonlyMap<string, unknown>,
     opts: SandboxOptions = {},
   ) {
     this.maxSteps = opts.maxSteps ?? SCRIPT_STEPS;
+    this.maxMs = opts.maxMs ?? null;
   }
 
   /**
@@ -949,6 +1050,7 @@ export class Sandbox {
       this.allocated = 0;
       this.depth = 0;
       this.shared = budget;
+      this.deadline = this.maxMs === null ? null : Date.now() + this.maxMs;
     }
     this.base = this.depth;
     this.completion = undefined;
@@ -962,7 +1064,9 @@ export class Sandbox {
       return this.completion;
     } catch (e) {
       if (e instanceof Thrown) throw new ScriptError(`The script stopped with an error: ${this.toStr(e.value instanceof ScriptObject ? (e.value.props.get('message') ?? 'Error') : e.value)}`);
-      if (e instanceof TypeError || e instanceof RangeError) throw new ScriptError(e.message);
+      // The engine's own refusals: too much text or too many items made at once, or the script's tree too deep to walk.
+      if (e instanceof RangeError) throw new ScriptError(/length/i.test(e.message) ? 'The script used too much memory and was stopped.' : 'The script is nested too deeply and was stopped.');
+      if (e instanceof TypeError) throw new ScriptError(e.message);
       throw e;
     } finally {
       this.running--;
@@ -982,6 +1086,8 @@ export class Sandbox {
     this.steps += n;
     if (this.steps > this.maxSteps) throw new ScriptError('The script ran too long and was stopped.');
     this.shared?.spend(n);
+    // Steps are not time: the clock is read now and then too (a run of steps that each take long).
+    if (this.deadline !== null && (this.steps & 1023) < n && Date.now() > this.deadline) throw new ScriptError('The script took too long and was stopped.');
   }
 
   /** Counts the work of handling `size` characters or items, and refuses a string or list over the caps. */
@@ -1383,9 +1489,19 @@ export class Sandbox {
     if (FORBIDDEN.has(key)) throw new ScriptError(`The property "${key}" is not allowed.`);
     if (obj instanceof ScriptObject) obj.props.set(key, value);
     else if (Array.isArray(obj)) {
-      if (key === 'length') obj.length = Math.max(0, Math.min(100_000, Math.floor(this.toNum(value))));
-      else if (/^\d+$/.test(key) && Number(key) < 100_000) obj[Number(key)] = value;
-      else this.ignored.add(`${describe(target.obj)}.${key} =`);
+      // A list that grows is counted before it does (a hole costs as much as an item), and refused past the cap.
+      const grow = (to: number) => {
+        if (!(to <= MAX_ITEMS)) throw new ScriptError('The script made a list too long to keep and was stopped.');
+        if (to > obj.length) this.charge(to - obj.length);
+      };
+      if (key === 'length') {
+        const to = Math.max(0, Math.floor(this.toNum(value)) || 0);
+        grow(to);
+        obj.length = to;
+      } else if (/^\d+$/.test(key)) {
+        grow(Number(key) + 1);
+        obj[Number(key)] = value;
+      } else this.ignored.add(`${describe(target.obj)}.${key} =`);
     } else if (obj instanceof HostObject) {
       if (Array.isArray(value)) this.checkList(value);
       if (!obj.set(key, value)) this.ignored.add(`${obj.name}.${key} =`);
@@ -1455,7 +1571,13 @@ export class Sandbox {
         });
     } else if (obj instanceof ScriptFunction || obj instanceof HostFunction) {
       if (key === 'call') return method(key, (args) => this.invoke(obj, args.slice(1), args[0], label));
-      if (key === 'apply') return method(key, (args) => this.invoke(obj, Array.isArray(args[1]) ? args[1] : [], args[0], label));
+      if (key === 'apply')
+        return method(key, (args) => {
+          // The list is spread into the call's arguments: each one is counted as made.
+          const list = Array.isArray(args[1]) ? args[1] : [];
+          this.charge(list.length);
+          return this.invoke(obj, list, args[0], label);
+        });
       if (key === 'name') return obj.name;
       if (key === 'length') return obj instanceof ScriptFunction ? obj.params.length : 0;
     }
@@ -1483,6 +1605,7 @@ export class Sandbox {
     {
       const scope = new Scope(fn.scope);
       fn.params.forEach((p, i) => scope.vars.set(p, args[i]));
+      this.alloc(args.length);
       scope.vars.set('arguments', [...args]);
       this.hoist(fn.body, scope);
       const c = this.execList(fn.body, scope, self);
@@ -1494,7 +1617,7 @@ export class Sandbox {
   private regExpInput(re: RegExp, value: unknown): string {
     const text = typeof value === 'string' ? value : this.toStr(value);
     checkRegExpInput(re, text);
-    this.work(text.length);
+    this.work(regExpWork(re, text.length));
     return text;
   }
 
@@ -1528,9 +1651,9 @@ export class Sandbox {
             return text;
           });
         }
-        // $&, $` and $' put the text (or the match) in again, as often as they appear.
+        // $&, $`, $', $1 to $99 and $<name> put the match, the text around it or a group of it in again, each as long as the text at most.
         let again = 0;
-        for (let at = text.indexOf('$'); at >= 0; at = text.indexOf('$', at + 1)) if ('&`\''.includes(text[at + 1] ?? ' ')) again++;
+        for (let at = text.indexOf('$'); at >= 0; at = text.indexOf('$', at + 1)) if (/[&`'0-9<]/.test(text[at + 1] ?? ' ')) again++;
         if (matches * (text.length + again * s.length) + s.length > MAX_STRING) throw new ScriptError('The script made a string too long to keep and was stopped.');
         return s.replace(pattern, text);
       }
@@ -1567,7 +1690,6 @@ export class Sandbox {
       case 'repeat': {
         const count = Math.max(0, Math.min(10_000, num(0, 0)!));
         if (s.length * count > MAX_STRING) throw new ScriptError('The script made a string too long to keep and was stopped.');
-        this.alloc(s.length * count);
         return s.repeat(count);
       }
       case 'padStart':
@@ -1595,16 +1717,16 @@ export class Sandbox {
   private arrayMethod(a: unknown[], key: string): HostFunction | null {
     const fnArg = (f: unknown) => (x: unknown, i: number) => this.invoke(f, [x, i, a], undefined, key);
     const impl: Record<string, (args: unknown[]) => unknown> = {
-      push: (args) => a.push(...args),
+      push: (args) => (this.growBy(a, args.length), a.push(...args)),
       pop: () => a.pop(),
       shift: () => a.shift(),
-      unshift: (args) => a.unshift(...args),
+      unshift: (args) => (this.growBy(a, args.length), a.unshift(...args)),
       join: (args) => this.joinList(a, args[0] === undefined ? ',' : this.toStr(args[0])),
       indexOf: (args) => a.indexOf(args[0]),
       lastIndexOf: (args) => a.lastIndexOf(args[0]),
       includes: (args) => a.includes(args[0]),
       slice: (args) => a.slice(args[0] === undefined ? undefined : this.toNum(args[0]), args[1] === undefined ? undefined : this.toNum(args[1])),
-      splice: (args) => a.splice(this.toNum(args[0]), args[1] === undefined ? a.length : this.toNum(args[1]), ...args.slice(2)),
+      splice: (args) => (this.growBy(a, Math.max(0, args.length - 2)), a.splice(this.toNum(args[0]), args[1] === undefined ? a.length : this.toNum(args[1]), ...args.slice(2))),
       concat: (args) => {
         // The size of the result is worked out first.
         let total = a.length;
@@ -1629,10 +1751,16 @@ export class Sandbox {
           const r = f(args);
           // The list itself may have grown (push, unshift, splice), or a new one been made (concat, map).
           this.sized(a);
-          if (Array.isArray(r) && r !== a) this.alloc(r.length);
+          if ((Array.isArray(r) && r !== a) || typeof r === 'string') this.alloc(r.length);
           return this.sized(r);
         })
       : null;
+  }
+
+  /** Counts `n` items about to be added to a list, refused when it would pass the cap (before they are made). */
+  private growBy(a: unknown[], n: number) {
+    if (!(a.length + n <= MAX_ITEMS)) throw new ScriptError('The script made a list too long to keep and was stopped.');
+    this.alloc(n);
   }
 
   binary(op: string, a: unknown, b: unknown): unknown {
@@ -1643,7 +1771,10 @@ export class Sandbox {
         if (typeof pa === 'string' || typeof pb === 'string') {
           const sa = this.toStr(pa);
           const sb = this.toStr(pb);
-          if (sa.length + sb.length > MAX_STRING) throw new ScriptError('The script made a string too long to keep and was stopped.');
+          const length = sa.length + sb.length;
+          if (length > MAX_STRING) throw new ScriptError('The script made a string too long to keep and was stopped.');
+          // A long string made by joining two is counted: it is kept as long as the script holds it, and copied when read in full.
+          if (length > JOIN_FREE) this.charge(length);
           return sa + sb;
         }
         return this.toNum(pa) + this.toNum(pb);

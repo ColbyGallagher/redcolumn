@@ -108,11 +108,30 @@ function storedValue(v: unknown, sandbox: Sandbox): string {
   return sandbox.toStr(v);
 }
 
+/** The most app.alert messages kept, and the most characters in all of them (the rest are dropped): they are shown to the user in one notice. */
+export const ALERTS_MAX = 20;
+export const ALERTS_CHARS = 10_000;
+
+export interface RuntimeOptions {
+  /** Scripts not to run, as `scriptKey(field, event)`: ones that took too long before. */
+  skip?: ReadonlySet<string>;
+  /** Told just before each script runs, so a caller can time them. */
+  onScript?: (field: string, event: ScriptEvent) => void;
+  /** Milliseconds one script may take on the clock (see Sandbox). */
+  maxMs?: number;
+}
+
+/** Names one script of one field, for `RuntimeOptions.skip`. */
+export const scriptKey = (field: string, event: ScriptEvent) => `${event}\u0000${field}`;
+
+export const TOO_LONG = 'The script took too long and was stopped.';
+
 export class FormRuntime {
   readonly values = new Map<string, string>();
   readonly notes: ScriptNote[] = [];
-  /** app.alert messages, in order. */
+  /** app.alert messages, in order (at most ALERTS_MAX of them, ALERTS_CHARS characters in all). */
   readonly alerts: string[] = [];
+  private alertChars = 0;
   private readonly fields = new Map<string, RuntimeField>();
   private readonly parsed = new Map<string, Node[] | ScriptError>();
   private readonly sandbox: Sandbox;
@@ -123,13 +142,22 @@ export class FormRuntime {
   constructor(
     fields: readonly RuntimeField[],
     private readonly calcOrder: readonly string[] = [],
+    private readonly opts: RuntimeOptions = {},
   ) {
     for (const f of fields) {
       this.fields.set(f.name, f);
       this.values.set(f.name, f.value);
     }
     this.doc = this.docObject();
-    this.sandbox = new Sandbox(this.globals());
+    this.sandbox = new Sandbox(this.globals(), { maxMs: opts.maxMs });
+  }
+
+  /** Keeps an app.alert message, unless there are enough already; long ones are cut to what is left. */
+  private addAlert(text: string) {
+    if (this.alerts.length >= ALERTS_MAX || this.alertChars >= ALERTS_CHARS) return;
+    const kept = text.slice(0, ALERTS_CHARS - this.alertChars);
+    this.alertChars += kept.length;
+    this.alerts.push(kept);
   }
 
   /** Sets a value (no scripts run). */
@@ -234,6 +262,7 @@ export class FormRuntime {
     this.values.clear();
     for (const [k, v] of saved) this.values.set(k, v);
     this.alerts.length = 0;
+    this.alertChars = 0;
     return this.notes;
   }
 
@@ -256,6 +285,11 @@ export class FormRuntime {
       this.note(field, event, `not run: ${body.message}`);
       return false;
     }
+    if (this.opts.skip?.has(scriptKey(field, event))) {
+      this.note(field, event, `stopped: ${TOO_LONG}`);
+      return false;
+    }
+    this.opts.onScript?.(field, event);
     const outer = this.ev;
     this.ev = ev;
     this.sandbox.ignored.clear();
@@ -381,7 +415,7 @@ export class FormRuntime {
     const ev = () => this.ev!;
     const name = () => this.ev?.target ?? '';
     const refuse = (message: string | null) => {
-      if (message) this.alerts.push(message);
+      if (message) this.addAlert(message);
       ev().rc = false;
     };
     const formatError = () => `The value entered does not match the format of the field [ ${name()} ]`;
@@ -534,7 +568,7 @@ export class FormRuntime {
     const alert = new HostFunction('alert', (args) => {
       const a = args[0];
       const text = propOf(a, 'cMsg') ?? a;
-      this.alerts.push(this.sandbox.toStr(text ?? ''));
+      this.addAlert(this.sandbox.toStr(text ?? ''));
       return 1;
     });
     return plainHost('app', {
@@ -598,7 +632,11 @@ export function languageGlobals(g: Map<string, unknown>, sandbox: () => Sandbox)
     fn('isNaN', (args) => Number.isNaN(sandbox().toNum(args[0])));
     fn('isFinite', (args) => Number.isFinite(sandbox().toNum(args[0])));
     fn('Array', (args) => {
-      if (args.length !== 1 || typeof args[0] !== 'number') return [...args];
+      if (args.length !== 1 || typeof args[0] !== 'number') {
+        // Array.apply(null, list) and Array(a, b, c) copy their arguments into a new list: counted before they are.
+        sandbox().charge(args.length);
+        return [...args];
+      }
       // The size is counted before the list is made.
       const size = Math.max(0, Math.min(100_000, Number.isNaN(args[0]) ? 0 : Math.floor(args[0])));
       sandbox().charge(size);

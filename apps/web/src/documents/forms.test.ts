@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PDFDocument, PDFName, PDFDict, PDFArray, PDFHexString, PDFRawStream, PDFRef, decodePDFRawStream, degrees } from 'pdf-lib';
+import { PDFDocument, PDFName, PDFDict, PDFArray, PDFHexString, PDFRawStream, PDFRef, PDFString, decodePDFRawStream, degrees } from 'pdf-lib';
 import { createFields, fillForm, fromCsv, fromXfdf, readForm, removeFields, resetForm, setTabOrder, toCsv, toXfdf, uniqueName, updateField } from './forms.ts';
 
 async function blank(rotate = 0) {
@@ -240,4 +240,16 @@ test('a format that cannot be drawn leaves the field with its own value and look
   const field = (await PDFDocument.load(filled.bytes)).getForm().getTextField('Mark');
   assert.equal(field.getText(), '5');
   assert.doesNotMatch(field.acroField.getDefaultAppearance() ?? '', /1 0 0 rg/);
+});
+
+test('a field whose default appearance is a reference keeps the reference after a coloured format', async () => {
+  const bytes = await scripted({ Red: { F: 'event.target.textColor = color.red;' } });
+  const doc = await PDFDocument.load(bytes);
+  const dict = doc.getForm().getTextField('Red').acroField.dict;
+  const ref = doc.context.register(PDFString.of('/Helv 0 Tf 0 g'));
+  dict.set(PDFName.of('DA'), ref);
+  const filled = await fillForm(await doc.save(), { Red: '5' });
+  const after = (await PDFDocument.load(filled.bytes)).getForm().getTextField('Red').acroField.dict.get(PDFName.of('DA'));
+  // get, not lookup: the entry is still a reference to the same text, not a copy of it.
+  assert.ok(after instanceof PDFRef, 'the /DA entry became a direct value');
 });

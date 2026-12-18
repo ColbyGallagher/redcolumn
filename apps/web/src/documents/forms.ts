@@ -24,7 +24,8 @@ import {
 import { applyMatrix, pageMatrix } from '@nb/markup/export';
 import { openForEdit } from './incremental';
 import { calculationScript, formatScripts, parseCalculation, parseFormat, type Calculation, type FieldFormat } from './formScripts';
-import { FormRuntime, type FieldScripts, type ScriptNote } from './formRuntime';
+import { TOO_LONG, type FieldScripts, type RuntimeField, type ScriptNote } from './formRuntime';
+import { runFormScripts, toRuntimeFields } from './formScriptRunner';
 import { checkRegExpInput, scriptRegExp } from './formSandbox';
 
 /**
@@ -274,7 +275,21 @@ function valueOf(f: PDFField): string {
 }
 
 export async function readForm(bytes: ArrayBuffer | Uint8Array): Promise<FormModel> {
-  return modelOf(await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false }));
+  return withScriptNotes(modelOf(await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false })));
+}
+
+/** The form's fields as the script runner takes them. */
+const runtimeFields = (model: FormModel): RuntimeField[] => toRuntimeFields(model.fields);
+
+/** The model with what in its scripts is not run (found by running them once, in the script worker). */
+async function withScriptNotes(model: FormModel): Promise<FormModel> {
+  if (!model.fields.some((f) => Object.keys(f.scripts).length)) return model;
+  try {
+    return { ...model, scriptNotes: (await runFormScripts({ op: 'check', fields: runtimeFields(model), calcOrder: model.calcOrder, skip: [] })).notes };
+  } catch {
+    // The scripts as a whole could not be run (a worker that would not start, or no script that could be left out): none of them runs.
+    return { ...model, scriptNotes: [{ field: '', event: 'calculate', text: `stopped: ${TOO_LONG}` }] };
+  }
 }
 
 /** The form of a loaded document, as it is now (edits included). */
@@ -340,8 +355,7 @@ function modelOf(doc: PDFDocument): FormModel {
     const hit = form.getFields().find((f) => f.acroField.dict === d);
     return hit ? [hit.getName()] : [];
   });
-  const scripted = fields.some((f) => Object.keys(f.scripts).length);
-  return { fields, calcOrder, scriptNotes: scripted ? new FormRuntime(fields, calcOrder).check() : [] };
+  return { fields, calcOrder, scriptNotes: [] };
 }
 
 /**
@@ -359,20 +373,13 @@ export async function fillForm(
   const { doc, save } = await openForEdit(bytes, { ignoreEncryption: true });
   const form = doc.getForm();
   const model = modelOf(doc);
-  const runtime = new FormRuntime(model.fields, model.calcOrder);
-  for (const [name, value] of Object.entries(values)) {
-    if (validate) {
-      const r = runtime.commit(name, value);
-      if (!r.ok) throw new Error(`${name}: ${r.message}`);
-      runtime.set(name, r.value);
-    } else runtime.set(name, value);
-  }
-  const calculated = runtime.recalculate();
-  const changed = new Set([...Object.keys(values), ...calculated.keys()]);
-  for (const name of changed) setValue(form, name, runtime.values.get(name) ?? '');
-  await writeAppearances(doc, form, [...changed], runtime);
-  const filled = modelOf(doc);
-  return { bytes: await save(), changed: [...changed], model: filled, alerts: [...new Set(runtime.alerts)], notes: runtime.notes };
+  // The scripts run in the script worker (see formScriptRunner.ts): values in, what changed and how it is shown out.
+  const ran = await runFormScripts({ op: 'fill', fields: runtimeFields(model), calcOrder: model.calcOrder, skip: [], values: Object.entries(values), validate, recalc: true });
+  if (ran.refused) throw new Error(ran.refused);
+  for (const [name, value] of ran.values) setValue(form, name, value);
+  await writeAppearances(doc, form, ran.changed, new Map(ran.formats));
+  const filled = await withScriptNotes(modelOf(doc));
+  return { bytes: await save(), changed: ran.changed, model: filled, alerts: ran.alerts, notes: ran.notes };
 }
 
 function setValue(form: PDFForm, name: string, value: string) {
@@ -402,7 +409,7 @@ function setValue(form: PDFForm, name: string, value: string) {
  * Appearances for changed fields. A field with a format script shows what the script makes of its
  * value (in red if it asks), while the value itself is kept as typed.
  */
-async function writeAppearances(doc: PDFDocument, form: PDFForm, names: string[], runtime: FormRuntime) {
+async function writeAppearances(doc: PDFDocument, form: PDFForm, names: string[], formats: ReadonlyMap<string, { text: string; color: string | null }>) {
   const font = await doc.embedFont(StandardFonts.Helvetica);
   for (const name of names) {
     const f = form.getFieldMaybe(name);
@@ -410,12 +417,13 @@ async function writeAppearances(doc: PDFDocument, form: PDFForm, names: string[]
     try {
       if (f instanceof PDFTextField) {
         const raw = f.getText() ?? '';
-        const shown = runtime.format(name);
+        const shown = formats.get(name) ?? { text: raw, color: null };
         if (shown.text !== raw || shown.color) {
-          const da = f.acroField.dict.lookup(PDFName.of('DA'));
+          // The entry itself (get, not lookup), so a /DA that is a reference is put back as one.
+          const da = f.acroField.dict.get(PDFName.of('DA'));
           try {
             f.setText(shown.text);
-            if (shown.color) f.acroField.dict.set(PDFName.of('DA'), PDFString.of(withDa(textOf(da) || textOf(form.acroForm.dict.lookup(PDFName.of('DA'))), undefined, shown.color)));
+            if (shown.color) f.acroField.dict.set(PDFName.of('DA'), PDFString.of(withDa(textOf(f.acroField.dict.lookup(PDFName.of('DA'))) || textOf(form.acroForm.dict.lookup(PDFName.of('DA'))), undefined, shown.color)));
             f.updateAppearances(font);
           } finally {
             // The appearance has the formatted text (and colour); the field keeps its own value and look,
@@ -451,9 +459,9 @@ export async function resetForm(bytes: ArrayBuffer | Uint8Array): Promise<Uint8A
     values[f.getName()] = dv instanceof PDFName ? dv.decodeText() : textOf(dv);
   }
   for (const [name, v] of Object.entries(values)) setValue(form, name, v);
-  const runtime = new FormRuntime(model.fields, model.calcOrder);
-  for (const [name, v] of Object.entries(values)) runtime.set(name, v);
-  await writeAppearances(doc, form, Object.keys(values), runtime);
+  // No scripts calculate on a reset, but each field is shown as its format script makes it.
+  const ran = await runFormScripts({ op: 'fill', fields: runtimeFields(model), calcOrder: model.calcOrder, skip: [], values: Object.entries(values), validate: false, recalc: false });
+  await writeAppearances(doc, form, Object.keys(values), new Map(ran.formats));
   return save();
 }
 
