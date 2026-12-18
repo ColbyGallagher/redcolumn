@@ -78,3 +78,11 @@ test('a burst that is not a number, negative or between 0 and 1 is refused when 
   assert.doesNotThrow(() => new SessionRateLimiter({ burst: 0, perHour: 0 }));
   assert.doesNotThrow(() => new SessionRateLimiter({ burst: 1, perHour: 1 }));
 });
+
+test('maxClients that is not a number or below 1 is refused when the limiter is made', () => {
+  for (const maxClients of [NaN, Infinity, 0, -3, 0.5]) {
+    assert.throws(() => new SessionRateLimiter({ burst: 1, perHour: 1, maxClients }), /maxClients/, String(maxClients));
+  }
+  assert.doesNotThrow(() => new SessionRateLimiter({ burst: 1, perHour: 1, maxClients: 1 }));
+  assert.doesNotThrow(() => new SessionRateLimiter({ burst: 1, perHour: 1 }));
+});

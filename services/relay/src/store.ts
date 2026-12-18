@@ -176,9 +176,22 @@ export const MAX_MIME_LENGTH = 255;
 export const FILE_OVERHEAD_BYTES = 256;
 
 /** What a file's record weighs, which counts toward the limits like its bytes do, so empty files are not free. */
-export function metaBytes(f: Pick<FileRecord, 'name' | 'mimeType' | 'properties'>): number {
-  return FILE_OVERHEAD_BYTES + Buffer.byteLength(f.name) + Buffer.byteLength(f.mimeType) + Buffer.byteLength(JSON.stringify(f.properties));
+export function metaBytes(f: Pick<FileRecord, 'name' | 'mimeType' | 'properties'> & Partial<Pick<FileRecord, 'owner'>>): number {
+  return FILE_OVERHEAD_BYTES + jsonBytes(f.name) + jsonBytes(f.mimeType) + (f.owner ? jsonBytes(f.owner) : 0) + Buffer.byteLength(JSON.stringify(f.properties));
 }
+
+/** A string's size inside folder.json: escaped as JSON writes it (a control character takes 6 bytes), without its quotes. */
+const jsonBytes = (s: string) => Buffer.byteLength(JSON.stringify(s)) - 2;
+
+/** The first `max` UTF-16 units of `s`, never ending in half of a surrogate pair. */
+export function cut(s: string, max: number): string {
+  const t = s.slice(0, max);
+  const last = t.charCodeAt(t.length - 1);
+  return s.length > max && last >= 0xd800 && last <= 0xdbff ? t.slice(0, -1) : t;
+}
+
+/** A client key hash is a SHA-256 digest (43 characters); anything much longer is not one. */
+export const MAX_KEY_HASH_LENGTH = 128;
 
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
@@ -215,6 +228,8 @@ export class RelayStore {
   private sizes = new Map<string, number>();
   /** When each folder was last reached. */
   private touched = new Map<string, number>();
+  /** Folders being ended by their owner, so a repeated request shares the first one instead of queueing again. */
+  private ending = new Map<string, Promise<FolderRecord>>();
   private total = 0;
   /** Each folder's changes run one after another, so its record is never written from two states. An entry exists only while changes are waiting or running. */
   private queues = new Map<string, { tail: Promise<unknown>; pending: number }>();
@@ -229,15 +244,19 @@ export class RelayStore {
   }
 
   async load() {
-    for (const folder of await this.backing.load()) this.index(folder, folder.files.reduce((n, f) => n + f.size + metaBytes(f), 0));
+    for (const folder of await this.backing.load()) {
+      // A restart is not a visit: an idle folder keeps the age it had, or restarts more often than the TTL would keep it for ever.
+      const created = Date.parse(folder.createdTime);
+      this.index(folder, folder.files.reduce((n, f) => n + f.size + metaBytes(f), 0), Number.isFinite(created) ? Math.min(created, this.now()) : this.now());
+    }
   }
 
-  private index(folder: FolderRecord, bytes: number) {
+  private index(folder: FolderRecord, bytes: number, touchedAt = this.now()) {
     this.folders.set(folder.id, folder);
     this.byCap.set(folder.writeCap, { folder, canWrite: true });
     this.byCap.set(folder.readCap, { folder, canWrite: false });
     this.sizes.set(folder.id, bytes);
-    this.touched.set(folder.id, this.now());
+    this.touched.set(folder.id, touchedAt);
     this.total += bytes;
   }
 
@@ -284,6 +303,7 @@ export class RelayStore {
   private writable(cap: string, keyHash: string | null): FolderRecord {
     const { folder, canWrite } = this.open(cap);
     if (!keyHash) throw new RelayError(401, 'Writes need a client key.');
+    if (keyHash.length > MAX_KEY_HASH_LENGTH) throw new RelayError(400, 'That client key is not valid.');
     if (!canWrite && folder.owner !== keyHash) throw new RelayError(403, 'This link can only view the session.');
     return folder;
   }
@@ -319,27 +339,38 @@ export class RelayStore {
   }
 
   async createFolder(name: string, keyHash: string): Promise<FolderRecord> {
-    if (!keyHash || typeof keyHash !== 'string') throw new RelayError(400, 'A session needs a client key.');
+    if (!keyHash || typeof keyHash !== 'string' || keyHash.length > MAX_KEY_HASH_LENGTH) throw new RelayError(400, 'A session needs a client key.');
     if (this.folders.size >= this.limits.maxFolders) throw new RelayError(507, 'This relay holds as many sessions as it allows.');
-    const folder: FolderRecord = { id: newToken(), name: name.slice(0, 200), owner: keyHash, writeCap: newToken(), readCap: newToken(), createdTime: new Date(this.now()).toISOString(), files: [] };
+    const folder: FolderRecord = { id: newToken(), name: cut(name, 200), owner: keyHash, writeCap: newToken(), readCap: newToken(), createdTime: new Date(this.now()).toISOString(), files: [] };
     // The slot is taken before the first await, so concurrent calls cannot all pass the check above. Nobody knows the tokens yet.
     this.index(folder, 0);
-    try {
-      await this.backing.saveFolder(folder);
-    } catch (err) {
-      this.unindex(folder);
-      throw err;
-    }
-    return folder;
+    // Saved in the folder's own queue, so a sweep cannot end it half-written and leave its directory behind.
+    return this.serial(
+      folder,
+      async () => {
+        try {
+          await this.backing.saveFolder(folder);
+        } catch (err) {
+          this.unindex(folder);
+          throw err;
+        }
+        // Being made is being reached: a slow save must not use up the session's time.
+        this.touched.set(folder.id, this.now());
+        return folder;
+      },
+      true,
+    );
   }
 
   async createFile(cap: string, keyHash: string | null, name: string, mimeType: string, properties: Record<string, string>, bytes: Uint8Array): Promise<FileRecord> {
     const folder = this.writable(cap, keyHash);
     const props = cleanProperties(properties);
     if (propsTooBig(props)) throw new RelayError(400, 'Too many properties.');
+    // Before queueing: an oversized upload must not hold a queue slot (and its buffer) while earlier changes finish.
+    this.room(folder, bytes.byteLength, 0);
     return this.serial(folder, async () => {
       if (folder.files.length >= this.limits.maxFilesPerFolder) throw new RelayError(507, 'This session holds as many files as the relay allows.');
-      const f: FileRecord = { id: newToken(), name: name.slice(0, MAX_NAME_LENGTH), mimeType: mimeType.slice(0, MAX_MIME_LENGTH), version: 1, size: bytes.byteLength, createdTime: new Date(this.now()).toISOString(), properties: props, owner: keyHash! };
+      const f: FileRecord = { id: newToken(), name: cut(name, MAX_NAME_LENGTH), mimeType: cut(mimeType, MAX_MIME_LENGTH), version: 1, size: bytes.byteLength, createdTime: new Date(this.now()).toISOString(), properties: props, owner: keyHash! };
       const meta = metaBytes(f);
       this.room(folder, f.size, f.size + meta, meta);
       // The room is taken now, so other folders' changes cannot also claim it while this one waits on the disk.
@@ -372,6 +403,7 @@ export class RelayStore {
 
   async replace(cap: string, keyHash: string | null, fileId: string, bytes: Uint8Array): Promise<FileRecord> {
     const folder = this.writable(cap, keyHash);
+    this.room(folder, bytes.byteLength, 0);
     return this.serial(folder, async () => {
       const f = this.file(folder, fileId);
       this.mayChange(folder, f, keyHash!);
@@ -454,7 +486,14 @@ export class RelayStore {
   async deleteFolder(cap: string, keyHash: string | null): Promise<FolderRecord> {
     const { folder } = this.open(cap);
     if (!keyHash || folder.owner !== keyHash) throw new RelayError(403, 'Only the host can end the session.');
-    return this.serial(folder, () => this.remove(folder), true);
+    // A second request while the first is running is the same request: it shares its result instead of queueing another change.
+    const running = this.ending.get(folder.id);
+    if (running) return running;
+    const ended = this.serial(folder, () => this.remove(folder), true).finally(() => {
+      if (this.ending.get(folder.id) === ended) this.ending.delete(folder.id);
+    });
+    this.ending.set(folder.id, ended);
+    return ended;
   }
 
   private async remove(folder: FolderRecord): Promise<FolderRecord> {

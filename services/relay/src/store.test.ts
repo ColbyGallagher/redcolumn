@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { type Backing, diskBacking, FILE_OVERHEAD_BYTES, hashKey, MAX_PROPS_BYTES, memoryBacking, newToken, RelayError, RelayStore, TOKEN } from './store.ts';
+import { type Backing, diskBacking, FILE_OVERHEAD_BYTES, hashKey, MAX_PROPS_BYTES, memoryBacking, metaBytes, newToken, RelayError, RelayStore, TOKEN } from './store.ts';
 
 const HOST = hashKey('h'.repeat(40));
 const GUEST = hashKey('g'.repeat(40));
@@ -11,8 +11,11 @@ const OTHER = hashKey('o'.repeat(40));
 const BIN = 'application/octet-stream';
 const bytes = (...n: number[]) => new Uint8Array(n);
 
-/** What a file costs the relay, worked out from its parts: bytes, plus a fixed overhead, name, type and properties as JSON. */
-const cost = (name: string, props: Record<string, string>, size: number) => size + FILE_OVERHEAD_BYTES + Buffer.byteLength(name) + BIN.length + Buffer.byteLength(JSON.stringify(props));
+/** What a file costs the relay, worked out from its parts: bytes, plus a fixed overhead, name, type, owner key hash and properties as JSON. */
+const cost = (name: string, props: Record<string, string>, size: number) => size + FILE_OVERHEAD_BYTES + Buffer.byteLength(name) + BIN.length + HOST.length + Buffer.byteLength(JSON.stringify(props));
+
+/** A half of a surrogate pair with no partner. */
+const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
 
 const status = (code: number) => (err: unknown) => err instanceof RelayError && err.status === code;
 
@@ -84,9 +87,9 @@ test('only the host may end a session, and it is gone for every link', async () 
 });
 
 test('limits: file size, total size, files per session, sessions', async () => {
-  // A one-letter file with no properties costs 283 bytes besides its content, so room for two of them and 15 bytes is 581.
+  // A one-letter file with no properties costs 326 bytes besides its content (its owner's 43-character key hash included), so room for two of them and 15 bytes is 667.
   const record = cost('a', {}, 0);
-  assert.equal(record, 283);
+  assert.equal(record, 326);
   const store = new RelayStore(memoryBacking(), { maxFileBytes: 10, maxTotalBytes: 2 * record + 15, maxFolders: 2 });
   const { writeCap } = await store.createFolder('s', HOST);
   await assert.rejects(store.createFile(writeCap, HOST, 'big', BIN, {}, new Uint8Array(11)), status(413));
@@ -456,11 +459,120 @@ test('a session has a bounded queue: past it a change is refused as busy, and th
 });
 
 test('a session cannot hold more file information than its metadata cap, however empty its files are', async () => {
-  // Each empty file with no properties weighs 283 bytes of record: three fit in 900, the fourth does not.
-  const store = new RelayStore(memoryBacking(), { maxMetaBytesPerFolder: 900 });
+  // Each empty file with no properties weighs 326 bytes of record: three fit in 1100, the fourth does not.
+  const store = new RelayStore(memoryBacking(), { maxMetaBytesPerFolder: 1100 });
   const { writeCap } = await store.createFolder('s', HOST);
   for (const n of 'abc') await store.createFile(writeCap, HOST, n, BIN, {}, new Uint8Array(0));
   await assert.rejects(store.createFile(writeCap, HOST, 'd', BIN, {}, new Uint8Array(0)), status(507));
   assert.equal(store.open(writeCap).folder.files.length, 3);
-  assert.equal(store.totalBytes, 3 * 283);
+  assert.equal(store.totalBytes, 3 * 326);
+});
+
+test('ending a session twice while the first end is running shares it: no second change queues behind a slow write', async () => {
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  const inner = memoryBacking();
+  const store = new RelayStore({ ...inner, writeBlob: async (f, id, b) => (await held, inner.writeBlob(f, id, b)) }, { maxQueuedPerFolder: 2 });
+  const { writeCap } = await store.createFolder('s', HOST);
+  const slow = store.createFile(writeCap, HOST, 'f', BIN, {}, bytes(1));
+  const ends = Array.from({ length: 50 }, () => store.deleteFolder(writeCap, HOST));
+  // One write running plus one end queued: the other 49 ends joined the first.
+  assert.equal(store.queueCount, 1);
+  release();
+  await slow;
+  const results = await Promise.all(ends);
+  assert.equal(new Set(results.map((r) => r.id)).size, 1);
+  assert.equal(store.folderCount, 0);
+  assert.equal(store.queueCount, 0);
+  await assert.rejects(store.deleteFolder(writeCap, HOST), status(404));
+});
+
+test('a reloaded session keeps its age: restarting the relay does not give idle sessions a new life', async () => {
+  const dir = await tempDir();
+  try {
+    let now = Date.parse('2030-01-01T00:00:00Z');
+    const first = new RelayStore(diskBacking(dir), { sessionTtlMs: 1000 }, { now: () => now });
+    const old = await first.createFolder('old', HOST);
+    now += 5000;
+    const second = new RelayStore(diskBacking(dir), { sessionTtlMs: 1000 }, { now: () => now });
+    await second.load();
+    assert.equal(second.folderCount, 1);
+    assert.equal(await second.sweep(), 1);
+    assert.throws(() => second.open(old.writeCap), status(404));
+    // A session younger than the TTL survives a reload and a sweep.
+    const young = await first.createFolder('young', HOST);
+    const third = new RelayStore(diskBacking(dir), { sessionTtlMs: 1000 }, { now: () => now + 500 });
+    await third.load();
+    assert.equal(await third.sweep(), 0);
+    assert.equal(third.open(young.readCap).folder.id, young.id);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('names and types are measured as JSON writes them, escapes included', async () => {
+  const store = new RelayStore(memoryBacking());
+  const { writeCap } = await store.createFolder('s', HOST);
+  // 255 NUL characters are 1 byte each raw, but \u0000 (6 bytes) in folder.json.
+  const nul = '\0'.repeat(255);
+  const f = await store.createFile(writeCap, HOST, nul, nul, {}, bytes(1));
+  assert.equal(f.name.length, 255);
+  const onDisk = Buffer.byteLength(JSON.stringify({ name: f.name, mimeType: f.mimeType }));
+  const expected = FILE_OVERHEAD_BYTES + 2 * 255 * 6 + HOST.length + 2;
+  assert.equal(store.totalBytes, 1 + expected);
+  assert.ok(onDisk >= 2 * 255 * 6);
+});
+
+test('cutting a name never leaves half of a surrogate pair', async () => {
+  const store = new RelayStore(memoryBacking());
+  const { writeCap } = await store.createFolder('s', HOST);
+  // 254 letters then an emoji (two UTF-16 units): a cut at 255 would keep only its first half.
+  const name = 'a'.repeat(254) + '\u{1F600}';
+  const f = await store.createFile(writeCap, HOST, name, name, {}, bytes(1));
+  assert.equal(f.name, 'a'.repeat(254));
+  assert.equal(f.mimeType, 'a'.repeat(254));
+  assert.equal(LONE_SURROGATE.test(f.name), false);
+  // An emoji that fits whole is kept.
+  const fits = await store.createFile(writeCap, HOST, 'a'.repeat(253) + '\u{1F600}', BIN, {}, bytes(1));
+  assert.equal(fits.name.length, 255);
+  const folder = await store.createFolder('b'.repeat(199) + '\u{1F600}', HOST);
+  assert.equal(LONE_SURROGATE.test(folder.name), false);
+});
+
+test('an oversized file fails with 413 at once, without waiting behind earlier changes or holding a queue slot', async () => {
+  const inner = memoryBacking();
+  // A write that never finishes keeps the folder's queue busy for ever.
+  const store = new RelayStore({ ...inner, writeBlob: () => new Promise(() => {}) }, { maxFileBytes: 10 });
+  const { writeCap } = await store.createFolder('s', HOST);
+  void store.createFile(writeCap, HOST, 'f', BIN, {}, bytes(1));
+  await assert.rejects(store.createFile(writeCap, HOST, 'big', BIN, {}, new Uint8Array(11)), status(413));
+  const ok = new RelayStore(memoryBacking(), { maxFileBytes: 10 });
+  const folder = await ok.createFolder('s', HOST);
+  const made = await ok.createFile(folder.writeCap, HOST, 'f', BIN, {}, bytes(1));
+  await assert.rejects(ok.replace(folder.writeCap, HOST, made.id, new Uint8Array(11)), status(413));
+  assert.equal(ok.totalBytes, cost('f', {}, 1));
+});
+
+test('an overlong client key is refused, and a key hash counts toward the record', async () => {
+  const store = new RelayStore(memoryBacking());
+  await assert.rejects(store.createFolder('s', 'k'.repeat(129)), status(400));
+  const { writeCap } = await store.createFolder('s', HOST);
+  await assert.rejects(store.createFile(writeCap, 'k'.repeat(129), 'x', BIN, {}, bytes(1)), status(400));
+  const f = await store.createFile(writeCap, HOST, 'x', BIN, {}, bytes(1));
+  assert.equal(metaBytes(f), FILE_OVERHEAD_BYTES + 1 + BIN.length + HOST.length + 2);
+});
+
+test('a session whose record is still being saved is not ended by a sweep half-written', async () => {
+  let now = 1_000_000;
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  const inner = memoryBacking();
+  const store = new RelayStore({ ...inner, saveFolder: () => held }, { sessionTtlMs: 100 }, { now: () => now });
+  const pending = store.createFolder('slow', HOST);
+  now += 500;
+  const sweeping = store.sweep();
+  release();
+  const folder = await pending;
+  assert.equal(await sweeping, 0);
+  assert.equal(store.open(folder.writeCap).folder.id, folder.id);
 });

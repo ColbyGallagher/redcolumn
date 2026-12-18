@@ -32,6 +32,7 @@ export class SessionRateLimiter {
     // A NaN or a fraction of a start would silently turn the limit off or refuse everyone for ever.
     if (!Number.isFinite(opts.burst) || opts.burst < 0 || (opts.burst > 0 && opts.burst < 1)) throw new RangeError('burst must be 0 (no limit) or a number of starts, 1 or more');
     if (!Number.isFinite(opts.perHour) || opts.perHour < 0) throw new RangeError('perHour must be 0 or more');
+    if (opts.maxClients !== undefined && (!Number.isFinite(opts.maxClients) || opts.maxClients < 1)) throw new RangeError('maxClients must be 1 or more');
     this.burst = opts.burst;
     this.perHour = opts.perHour;
     this.maxClients = Math.max(1, opts.maxClients ?? DEFAULT_MAX_CLIENTS);
