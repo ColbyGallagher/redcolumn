@@ -1,3 +1,4 @@
+import { escapeRegExp } from './escapeRegExp.ts';
 import { disciplineFor, isDrawingNumberShape, normalizeSheetNumber } from './detect.ts';
 import type { ChainageHints } from './chainage.ts';
 import type { LinkHints } from './links.ts';
@@ -99,18 +100,15 @@ export function templateRegex(template: string): RegExp {
   const t = template.trim().toUpperCase();
   for (let i = 0; i < t.length; i++) {
     const ch = t[i]!;
-    if (ch === '\\' && i + 1 < t.length) src += escape(t[++i]!);
+    if (ch === '\\' && i + 1 < t.length) src += escapeRegExp(t[++i]!);
     else if (ch === '#') src += '\\d';
     else if (ch === '@') src += '[A-Z]';
     else if (ch === '?') src += '[A-Z0-9]';
     else if (ch === '*') src += '[A-Z0-9]+';
-    else src += escape(ch);
+    else src += escapeRegExp(ch);
   }
+  // unsafe-ok: src is fixed wildcard patterns plus template characters through escapeRegExp
   return new RegExp(`^${src}$`);
-}
-
-function escape(ch: string): string {
-  return /[\\^$.*+?()[\]{}|/-]/.test(ch) ? `\\${ch}` : ch;
 }
 
 /**

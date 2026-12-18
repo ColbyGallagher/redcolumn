@@ -15,6 +15,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { escapeRegExp } from './lib/safe-node.mjs';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -36,7 +37,6 @@ export function helpName(label) {
   return label.replace(/\s*\(Experimental\)\s*$/, '').replace(/[….]+$/, '').trim();
 }
 
-const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
  * True when `pages` (Markdown) names the command by its label: in bold, as one of several in a bold
@@ -44,7 +44,7 @@ const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  */
 export function isDocumented(label, pages) {
   const name = helpName(label).toLowerCase();
-  const menu = new RegExp(String.raw`>\s*${escape(name)}(?:…|\.\.\.)?\s*\}\}`, 'i');
+  const menu = new RegExp(String.raw`>\s*${escapeRegExp(name)}(?:…|\.\.\.)?\s*\}\}`, 'i');
   if (menu.test(pages)) return true;
   for (const m of pages.matchAll(/\*\*([^*\n]+)\*\*/g)) {
     for (const part of m[1].split(/\s+\/\s+|,\s*/)) if (helpName(part).toLowerCase() === name) return true;
