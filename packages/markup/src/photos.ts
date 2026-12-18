@@ -22,14 +22,34 @@ export const MAX_PEN_POINTS = 5000;
 /** Longest photo name, author or text mark kept (characters). */
 export const MAX_PHOTO_TEXT = 1000;
 
+/** Longest photo id kept (characters). */
+export const MAX_PHOTO_ID = 100;
+/** Largest mark width or text size kept, in thousandths of the photo's longer side. */
+export const MAX_MARK_SIZE = 1000;
+/**
+ * Most picture data kept across all the photos of one markup (characters). The data is saved in the
+ * markup's /NBData as UTF-16 hex text, four times its length in the file, and held again in memory
+ * when read, so one markup cannot be made to carry more than about 96 MB of file.
+ */
+export const MAX_TOTAL_PHOTO_DATA = 24_000_000;
+
 /** A photo's picture as stored: a base64 JPEG or PNG data URL. */
-const PHOTO_DATA = /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/]+=*$/;
+const PHOTO_HEAD = /^data:image\/(?:jpeg|png);base64,/;
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+/** Whether a data URL is a JPEG or PNG in well formed base64: whole groups of four, padding only at the end. */
+function photoDataOk(data: string): boolean {
+  const head = PHOTO_HEAD.exec(data);
+  if (!head) return false;
+  const n = data.length - head[0].length;
+  return n > 0 && n % 4 === 0 && BASE64.test(data.slice(head[0].length));
+}
 
 const isPoint = (v: unknown): v is [number, number] => Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
 const point = (p: [number, number]): [number, number] => [clamp01(p[0]), clamp01(p[1])];
-const colorOk = (c: unknown): c is string => typeof c === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(c);
+const colorOk = (c: unknown): c is string => typeof c === 'string' && /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(c);
 const positive = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0;
+const markSize = (n: unknown): n is number => positive(n) && n <= MAX_MARK_SIZE;
 const side = (n: unknown): n is number => positive(n) && n <= MAX_PHOTO_SIDE;
 const cut = (s: string) => s.slice(0, MAX_PHOTO_TEXT);
 
@@ -38,11 +58,14 @@ export function sanitizePhotoMark(v: unknown): PhotoMark | null {
   if (!v || typeof v !== 'object') return null;
   const m = v as Record<string, unknown>;
   if (!colorOk(m.color)) return null;
-  if (m.kind === 'pen' && Array.isArray(m.points) && m.points.length && m.points.length <= MAX_PEN_POINTS && m.points.every(isPoint) && positive(m.width)) {
+  if (m.kind === 'pen' && Array.isArray(m.points) && m.points.length && m.points.length <= MAX_PEN_POINTS && m.points.every(isPoint) && markSize(m.width)) {
     return { kind: 'pen', points: (m.points as [number, number][]).map(point), color: m.color, width: m.width };
   }
-  if (m.kind === 'arrow' && isPoint(m.from) && isPoint(m.to) && positive(m.width)) return { kind: 'arrow', from: point(m.from), to: point(m.to), color: m.color, width: m.width };
-  if (m.kind === 'text' && isPoint(m.at) && typeof m.text === 'string' && m.text.trim() && positive(m.size)) return { kind: 'text', at: point(m.at), text: cut(m.text), color: m.color, size: m.size };
+  if (m.kind === 'arrow' && isPoint(m.from) && isPoint(m.to) && markSize(m.width)) return { kind: 'arrow', from: point(m.from), to: point(m.to), color: m.color, width: m.width };
+  if (m.kind === 'text' && isPoint(m.at) && typeof m.text === 'string' && markSize(m.size)) {
+    const text = cut(m.text);
+    if (text.trim()) return { kind: 'text', at: point(m.at), text, color: m.color, size: m.size };
+  }
   return null;
 }
 
@@ -50,12 +73,15 @@ export function sanitizePhotoMark(v: unknown): PhotoMark | null {
 export function sanitizePhoto(v: unknown): MarkupPhoto | null {
   if (!v || typeof v !== 'object') return null;
   const p = v as Record<string, unknown>;
-  if (typeof p.id !== 'string' || !p.id || typeof p.data !== 'string' || p.data.length > MAX_PHOTO_DATA || !PHOTO_DATA.test(p.data) || !side(p.width) || !side(p.height)) return null;
+  // Cheap checks first: the picture's length is read before anything looks inside it.
+  if (typeof p.id !== 'string' || !p.id || p.id.length > MAX_PHOTO_ID || typeof p.data !== 'string' || p.data.length > MAX_PHOTO_DATA || !side(p.width) || !side(p.height) || !photoDataOk(p.data)) return null;
   const marks = Array.isArray(p.marks) ? p.marks.slice(0, MAX_PHOTO_MARKS).map(sanitizePhotoMark).filter((x): x is PhotoMark => !!x) : [];
+  // Cut first, then test for blank: a long run of spaces must not slip through.
+  const name = typeof p.name === 'string' && cut(p.name).trim() ? cut(p.name) : 'Photo';
   return {
     id: p.id,
     data: p.data,
-    name: typeof p.name === 'string' && p.name.trim() ? cut(p.name) : 'Photo',
+    name,
     width: p.width,
     height: p.height,
     author: typeof p.author === 'string' ? cut(p.author) : '',
@@ -69,10 +95,17 @@ export function sanitizePhotos(v: unknown): MarkupPhoto[] | undefined {
   if (!Array.isArray(v)) return undefined;
   const seen = new Set<string>();
   const out: MarkupPhoto[] = [];
+  let total = 0;
   for (const raw of v) {
     if (out.length >= MAX_PHOTOS) break;
+    // A repeated id is skipped before its picture is looked at.
+    const id = raw && typeof raw === 'object' ? (raw as { id?: unknown }).id : undefined;
+    if (typeof id === 'string' && seen.has(id)) continue;
     const p = sanitizePhoto(raw);
-    if (!p || seen.has(p.id)) continue;
+    if (!p) continue;
+    // One that would take the markup over its total is dropped; a smaller one after it may still fit.
+    if (total + p.data.length > MAX_TOTAL_PHOTO_DATA) continue;
+    total += p.data.length;
     seen.add(p.id);
     out.push(p);
   }

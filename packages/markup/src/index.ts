@@ -100,7 +100,7 @@ export {
 } from './bookmarks';
 export { markupAnchor, scaleOfMarkup, viewportAt, viewportRectFromCorners, type Viewport } from './viewports';
 export { importGeoRegions, isGeoViewport, projectionOfWkt } from './geo';
-export { arrowHead, drawPhotoMarks, fitPhotoSize, movePhoto, photoCount, photoName, sanitizePhoto, sanitizePhotoMark, sanitizePhotos, withoutPhoto, withPhotoMarks, withPhotos, type MarkCanvas } from './photos';
+export { arrowHead, drawPhotoMarks, fitPhotoSize, MAX_MARK_SIZE, MAX_PEN_POINTS, MAX_PHOTO_DATA, MAX_PHOTO_ID, MAX_PHOTO_MARKS, MAX_PHOTO_SIDE, MAX_PHOTO_TEXT, MAX_PHOTOS, MAX_TOTAL_PHOTO_DATA, movePhoto, photoCount, photoName, sanitizePhoto, sanitizePhotoMark, sanitizePhotos, withoutPhoto, withPhotoMarks, withPhotos, type MarkCanvas } from './photos';
 export { isSpace, spaceName, spaceOf, spacePath, spacesContaining, spaceTree } from './spaces';
 export { legendRows, legendSymbol, type LegendRow } from './legend';
 export {

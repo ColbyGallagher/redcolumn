@@ -5,7 +5,7 @@ import { exportWithAnnotations } from './export.ts';
 import { importAnnotations, type ImportableAnnotation } from './import.ts';
 import { DEFAULT_STYLES, type Markup, type MarkupPhoto, type PhotoMark } from './model.ts';
 import { arrowHead, drawPhotoMarks, fitPhotoSize, movePhoto, photoName, sanitizePhotos, withoutPhoto, withPhotoMarks, withPhotos, type MarkCanvas } from './photos.ts';
-import { MAX_PEN_POINTS, MAX_PHOTO_DATA, MAX_PHOTO_MARKS, MAX_PHOTO_SIDE, MAX_PHOTO_TEXT, MAX_PHOTOS } from './photos.ts';
+import { MAX_MARK_SIZE, MAX_PEN_POINTS, MAX_PHOTO_DATA, MAX_PHOTO_ID, MAX_TOTAL_PHOTO_DATA, MAX_PHOTO_MARKS, MAX_PHOTO_SIDE, MAX_PHOTO_TEXT, MAX_PHOTOS } from './photos.ts';
 import { assertValidPdf } from '../test/qpdf.ts';
 
 /** A 1 x 1 PNG. */
@@ -85,15 +85,21 @@ test('marks are drawn at the photo size, an arrow with its head at the tip', () 
 });
 
 test('a file cannot make a markup carry unbounded photo data', () => {
-  // A picture over the size cap is dropped; one just under it is kept.
+  // A picture over the size cap is dropped; one just under it is kept. Base64 comes in fours, so the
+  // payloads are the longest and the shortest multiples of 4 either side of the cap.
+  const prefix = 'data:image/png;base64,'.length;
   const big = (n: number) => `data:image/png;base64,${'A'.repeat(n)}`;
-  assert.equal(sanitizePhotos([{ ...photo('huge'), data: big(MAX_PHOTO_DATA + 1) }]), undefined);
-  assert.equal(sanitizePhotos([{ ...photo('fits'), data: big(MAX_PHOTO_DATA - 'data:image/png;base64,'.length) }])?.length, 1);
+  const fits = Math.floor((MAX_PHOTO_DATA - prefix) / 4) * 4;
+  const over = fits + 4;
+  assert.ok(big(fits).length <= MAX_PHOTO_DATA && big(over).length > MAX_PHOTO_DATA);
+  assert.equal(sanitizePhotos([{ ...photo('huge'), data: big(over) }]), undefined);
+  assert.equal(sanitizePhotos([{ ...photo('fits'), data: big(fits) }])?.length, 1);
   // Only the first MAX_PHOTOS photos are kept.
   const many = Array.from({ length: MAX_PHOTOS + 5 }, (_, i) => photo(`p${i}`));
   assert.equal(sanitizePhotos(many)?.length, MAX_PHOTOS);
   // Absurd pixel sizes, marks, stroke points and text are refused or trimmed.
   assert.equal(sanitizePhotos([photo('wide', { width: MAX_PHOTO_SIDE + 1 })]), undefined);
+  assert.equal(sanitizePhotos([photo('edge', { width: MAX_PHOTO_SIDE, height: MAX_PHOTO_SIDE })])?.length, 1);
   const marks = Array.from({ length: MAX_PHOTO_MARKS + 3 }, () => ({ kind: 'text', at: [0.5, 0.5], text: 'x', color: '#000', size: 10 }));
   assert.equal(sanitizePhotos([{ ...photo('m'), marks }])![0]!.marks!.length, MAX_PHOTO_MARKS);
   const stroke = { kind: 'pen', points: Array.from({ length: MAX_PEN_POINTS + 1 }, () => [0.1, 0.1]), color: '#000', width: 2 };
@@ -101,6 +107,90 @@ test('a file cannot make a markup carry unbounded photo data', () => {
   const text = sanitizePhotos([{ ...photo('t'), name: 'n'.repeat(5000), marks: [{ kind: 'text', at: [0, 0], text: 'w'.repeat(5000), color: '#000', size: 10 }] }])![0]!;
   assert.equal(text.name.length, MAX_PHOTO_TEXT);
   assert.equal((text.marks![0] as { text: string }).text.length, MAX_PHOTO_TEXT);
+});
+
+test('base64 must be well formed: length a multiple of 4, padding only at the end and at most two', () => {
+  const ok = (payload: string) => sanitizePhotos([{ ...photo('x'), data: `data:image/png;base64,${payload}` }])?.length === 1;
+  assert.equal(ok('AAAA'), true);
+  assert.equal(ok('AAA='), true);
+  assert.equal(ok('AA=='), true);
+  assert.equal(ok('A'), false, '1 mod 4');
+  assert.equal(ok('AA'), false, '2 mod 4');
+  assert.equal(ok('AAAAA'), false, '1 mod 4');
+  assert.equal(ok('A==='), false, 'three padding characters');
+  assert.equal(ok('A======='), false, 'seven');
+  assert.equal(ok('AA=A'), false, 'padding in the middle');
+  assert.equal(ok('===='), false, 'only padding');
+});
+
+test('a photo id is capped, and the length caps apply before trimming', () => {
+  assert.equal(sanitizePhotos([photo('i'.repeat(MAX_PHOTO_ID))])?.length, 1);
+  assert.equal(sanitizePhotos([photo('i'.repeat(MAX_PHOTO_ID + 1))]), undefined);
+  // 1500 spaces then a letter: cut to 1000 spaces, which is blank.
+  const padded = ' '.repeat(1500) + 'x';
+  assert.equal(sanitizePhotos([photo('n', { name: padded })])![0]!.name, 'Photo');
+  const mark = { kind: 'text', at: [0, 0], text: padded, color: '#000', size: 10 };
+  assert.equal(sanitizePhotos([{ ...photo('t'), marks: [mark] }])![0]!.marks, undefined, 'a blank text mark is dropped');
+});
+
+test('a duplicate id is skipped before its picture is looked at', () => {
+  let reads = 0;
+  const dup = { id: 'a', get data() { reads++; return PNG; }, name: 'x', width: 1, height: 1, author: '', addedAt: 0 };
+  assert.equal(sanitizePhotos([photo('a'), dup, photo('b')])?.length, 2);
+  assert.equal(reads, 0);
+});
+
+test('mark widths and sizes have an upper bound', () => {
+  const marks = (v: number): unknown[] => [
+    { kind: 'pen', points: [[0, 0], [1, 1]], color: '#000', width: v },
+    { kind: 'arrow', from: [0, 0], to: [1, 1], color: '#000', width: v },
+    { kind: 'text', at: [0, 0], text: 'x', color: '#000', size: v },
+  ];
+  const count = (v: number) => sanitizePhotos([{ ...photo('m'), marks: marks(v) }])?.[0]?.marks?.length ?? 0;
+  assert.equal(count(MAX_MARK_SIZE), 3);
+  assert.equal(count(MAX_MARK_SIZE + 1), 0);
+  assert.equal(count(1e308), 0);
+});
+
+test('NaN, infinity, zero and negative numbers are refused', () => {
+  for (const bad of [Number.NaN, Infinity, -Infinity, 0, -1]) {
+    assert.equal(sanitizePhotos([photo('w', { width: bad })]), undefined, `width ${bad}`);
+    assert.equal(sanitizePhotos([photo('h', { height: bad })]), undefined, `height ${bad}`);
+    const marks = [
+      { kind: 'pen', points: [[0, 0]], color: '#000', width: bad },
+      { kind: 'arrow', from: [0, 0], to: [1, 1], color: '#000', width: bad },
+      { kind: 'text', at: [0, 0], text: 'x', color: '#000', size: bad },
+    ];
+    assert.equal(sanitizePhotos([{ ...photo('m'), marks }])![0]!.marks, undefined, `mark size ${bad}`);
+  }
+  for (const bad of [Number.NaN, Infinity, -Infinity]) {
+    const marks = [
+      { kind: 'pen', points: [[0, bad]], color: '#000', width: 2 },
+      { kind: 'arrow', from: [bad, 0], to: [1, 1], color: '#000', width: 2 },
+      { kind: 'text', at: [0, bad], text: 'x', color: '#000', size: 10 },
+    ];
+    assert.equal(sanitizePhotos([{ ...photo('p'), marks }])![0]!.marks, undefined, `point ${bad}`);
+  }
+  // A time that is not a number becomes 0.
+  assert.equal(sanitizePhotos([photo('t', { addedAt: Number.NaN })])![0]!.addedAt, 0);
+});
+
+test('colours are 3, 4, 6 or 8 hex digits', () => {
+  const ok = (color: string) => !!sanitizePhotos([{ ...photo('c'), marks: [{ kind: 'pen', points: [[0, 0]], color, width: 2 }] }])![0]!.marks;
+  for (const c of ['#abc', '#abcd', '#aabbcc', '#aabbccdd']) assert.equal(ok(c), true, c);
+  for (const c of ['#ab', '#abcde', '#aabbccd', '#aabbccddee', 'red', '#ggg']) assert.equal(ok(c), false, c);
+});
+
+test('one markup holds a bounded total of photo data', () => {
+  const payload = Math.floor((MAX_PHOTO_DATA - 'data:image/png;base64,'.length) / 4) * 4 - 20;
+  const data = `data:image/png;base64,${'A'.repeat(payload)}`;
+  const small = 'data:image/png;base64,AAAA';
+  // Each is 11 999 978 characters: two (23 999 956) fit under the total, a third would not; 44 are left.
+  assert.ok(data.length * 2 <= MAX_TOTAL_PHOTO_DATA && data.length * 3 > MAX_TOTAL_PHOTO_DATA);
+  assert.ok(data.length * 2 + small.length <= MAX_TOTAL_PHOTO_DATA);
+  const kept = sanitizePhotos([photo('a', { data }), photo('b', { data }), photo('c', { data }), photo('d', { data: small })]);
+  // The one that would go over is dropped; a small one after it still fits.
+  assert.deepEqual(kept?.map((p) => p.id), ['a', 'b', 'd']);
 });
 
 test('a data URL that is not a real picture is refused', () => {
