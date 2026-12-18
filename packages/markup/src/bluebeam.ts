@@ -14,7 +14,7 @@ import type { Markup, MarkupStyle, Point, Rect } from './model';
 import { MAX_FONT_STRING, familyFromPdfName, findLengths, trimQuotesAndSpace, type FontFamily } from './fonts.ts';
 import type { LineEnding, TextAlign, VerticalAlign } from './style';
 import type { Viewport } from './viewports';
-import { sanitizePhotos } from './photos';
+import { sanitizePhotos } from './photos.ts';
 
 /** Where our own copy of a markup rides in a PDF object; must match export.ts's. */
 export const APP_DATA_KEY = 'NBData';
