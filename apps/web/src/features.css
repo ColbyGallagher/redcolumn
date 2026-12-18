@@ -862,6 +862,29 @@
   font: inherit;
 }
 
+/* No markups yet: the message sits in the middle of the list's space, not against its edge. */
+.markups > .empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 0;
+  padding: 12px 16px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.markups > .empty p {
+  margin: 0;
+}
+
+.markups > .empty .empty-hint {
+  font-size: 12px;
+  opacity: 0.8;
+}
+
 .markups-scroll {
   flex: 1;
   min-height: 0;
@@ -1678,6 +1701,14 @@
 
 .modal .row.wrap {
   flex-wrap: wrap;
+}
+
+/* Calibrate: the length drawn on the sheet, then the scale it will make, as the real length is typed. */
+.modal .calibrate-result {
+  min-height: 1.4em;
+  margin: 6px 0 2px;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 /* --- Properties extras --- */
@@ -3035,10 +3066,13 @@ html.list-dragging * {
   max-height: calc(100vh - 64px);
 }
 
-.modal.shortcuts-editor > input {
+/* The search box keeps its full height with room under the intro: the dialog is a column, where the
+   dialogs' usual flex: 1 for inputs (meant for a row) squashed it to a sliver. Matches that rule's
+   specificity to win over it. */
+.modal.shortcuts-editor > input:not([type='checkbox']):not([type='radio']):not([type='color']) {
   flex: none;
   width: 100%;
-  margin-top: 4px;
+  margin-block-start: 10px;
 }
 
 .shortcut-list {
@@ -3867,8 +3901,11 @@ html.list-dragging * {
   width: 26px;
   height: 24px;
   place-items: center;
+  font-size: 14px;
+  line-height: 1;
   padding: 0;
-  border: 1px dashed #7858a5;
+  border: 1px solid transparent;
+  border-radius: 4px;
   background: transparent;
   color: var(--text-strong);
   cursor: pointer;
@@ -3879,8 +3916,10 @@ html.list-dragging * {
   background: var(--tint);
 }
 
+/* The tool in hand: the app's accent, as on the ribbon and the Tool Library. */
 .ms-tool.on {
-  background: rgba(120, 88, 165, 0.35);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
 .ms-tool:disabled,
@@ -3907,7 +3946,7 @@ html.list-dragging * {
   width: 1px;
   height: 18px;
   margin: 0 4px;
-  background: #606d84;
+  background: var(--border);
 }
 
 .ms-twist {
@@ -4630,9 +4669,22 @@ html.list-dragging * {
   align-items: center;
 }
 
+/* Styled as the other panels' filter boxes (File Access, Tool Library), not the browser's default. */
 .sets-panel .sets-filter {
   flex: 1;
   min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.sets-panel .sets-filter:focus {
+  border-color: var(--accent);
+  outline: none;
 }
 
 .sets-panel .set-create,
