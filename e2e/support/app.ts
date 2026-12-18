@@ -42,6 +42,9 @@ export interface Saved {
 /** Imperial feet unless a spec asks otherwise (test.use({ settings: ... })). */
 export const IMPERIAL = { unitSystem: 'imperial', lengthUnit: 'ft', areaUnit: 'ft', volumeUnit: 'ft' };
 
+/** Imperial feet with Preferences › Keep the Toolbar on One Row on (off by default): controls that do not fit fold into More. */
+export const ONE_ROW = { ...IMPERIAL, toolbarOneRow: true };
+
 /** Same first-run state everywhere: a fixed author and known settings (apps/web/src/settings/settings.ts). */
 function seed({ settings, toolbar }: { settings: Record<string, unknown>; toolbar: string }) {
   try {
