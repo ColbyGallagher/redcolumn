@@ -1,4 +1,4 @@
-import { msg, msgParts } from '@nb/i18n';
+import { escapeRegExp, msg, msgParts } from '@nb/i18n';
 import { keyed } from '../i18n/keyed';
 import { useEffect, useMemo, useState } from 'react';
 import { isTextType, MARKUP_LABELS, type Markup, type MarkupDocument } from '@nb/markup';
@@ -115,7 +115,7 @@ export function SpellCheckDialog({ store, markups, doc, readOnly, onShowMarkup, 
     if (!issue || issue.where.kind !== 'markup' || !replacement) return;
     store.checkpoint();
     const swap = (text: string, index: number | null) =>
-      index === null ? text.replace(new RegExp(`(?<![\\p{L}])${issue.word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}])`, 'gu'), replacement) : text.slice(0, index) + replacement + text.slice(index + issue.word.length);
+      index === null ? text.replace(new RegExp(`(?<![\\p{L}])${escapeRegExp(issue.word)}(?![\\p{L}])`, 'gu'), replacement) : text.slice(0, index) + replacement + text.slice(index + issue.word.length);
     const targets = all ? markups : markups.filter((m) => m.id === (issue.where as { id: string }).id);
     for (const m of targets) {
       if (m.locked && !all) continue;
