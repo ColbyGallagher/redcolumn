@@ -1,11 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-<<<<<<< HEAD
-import { PDFDocument, PDFName, PDFDict, PDFArray, PDFHexString, PDFRawStream, PDFRef, PDFString, decodePDFRawStream, degrees } from 'pdf-lib';
-=======
-import { PDFDocument, PDFName, PDFDict, PDFArray, PDFRawStream, PDFRef, degrees } from 'pdf-lib';
+import { PDFDocument, PDFName, PDFDict, PDFArray, PDFHexString, PDFRawStream, PDFRef, PDFString, degrees } from 'pdf-lib';
 import { decodePdfStream } from '@nb/markup/inflate';
->>>>>>> origin/master
 import { createFields, fillForm, fromCsv, fromXfdf, readForm, removeFields, resetForm, setTabOrder, toCsv, toXfdf, uniqueName, updateField } from './forms.ts';
 
 async function blank(rotate = 0) {
@@ -188,7 +184,7 @@ async function scripted(fields: Record<string, { C?: string; F?: string; K?: str
 async function shown(bytes: Uint8Array, name: string) {
   const doc = await PDFDocument.load(bytes);
   const ap = doc.getForm().getTextField(name).acroField.getWidgets()[0]!.getNormalAppearance();
-  const content = new TextDecoder('latin1').decode(decodePDFRawStream(doc.context.lookup(ap as PDFRef) as PDFRawStream).decode());
+  const content = new TextDecoder('latin1').decode(decodePdfStream(doc.context.lookup(ap as PDFRef) as PDFRawStream));
   return [...content.matchAll(/<([0-9a-fA-F]+)>\s*Tj/g)].map((m) => m[1]!.match(/../g)!.map((h) => String.fromCharCode(parseInt(h, 16))).join('')).join(' ');
 }
 
@@ -222,7 +218,7 @@ test("filling runs the form's scripts: custom calculations, formats, keystrokes 
   const red = await fillForm(bytes, { Balance: '-20' });
   const doc = await PDFDocument.load(red.bytes);
   const balance = doc.getForm().getTextField('Balance');
-  const ap = decodePDFRawStream(doc.context.lookup(balance.acroField.getWidgets()[0]!.getNormalAppearance() as PDFRef) as PDFRawStream).decode();
+  const ap = decodePdfStream(doc.context.lookup(balance.acroField.getWidgets()[0]!.getNormalAppearance() as PDFRef) as PDFRawStream);
   assert.match(new TextDecoder('latin1').decode(ap), /1 0 0 rg/);
   assert.equal(await shown(red.bytes, 'Balance'), '(20.00)');
   assert.doesNotMatch(balance.acroField.getDefaultAppearance() ?? '', /1 0 0 rg/);

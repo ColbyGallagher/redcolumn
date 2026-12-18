@@ -1,4 +1,5 @@
-import { PDFDocument, PDFRawStream, PDFRef, decodePDFRawStream } from 'pdf-lib';
+import { PDFDocument, PDFRawStream, PDFRef } from 'pdf-lib';
+import { decodePdfStream } from '../../packages/markup/src/inflateBounded.ts';
 import { expect, test, type App } from '../support/app.ts';
 import { PLAN } from '../support/driver.ts';
 
@@ -27,7 +28,7 @@ async function type(app: App, name: string, text: string) {
 async function drawn(bytes: Uint8Array, name: string) {
   const doc = await PDFDocument.load(bytes);
   const ap = doc.getForm().getTextField(name).acroField.getWidgets()[0]!.getNormalAppearance();
-  const content = new TextDecoder('latin1').decode(decodePDFRawStream(doc.context.lookup(ap as PDFRef) as PDFRawStream).decode());
+  const content = new TextDecoder('latin1').decode(decodePdfStream(doc.context.lookup(ap as PDFRef) as PDFRawStream));
   return [...content.matchAll(/<([0-9a-fA-F]+)>\s*Tj/g)].map((m) => Buffer.from(m[1]!, 'hex').toString('latin1')).join(' ');
 }
 
