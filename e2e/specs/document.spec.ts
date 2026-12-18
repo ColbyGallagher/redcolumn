@@ -79,7 +79,7 @@ test.describe('document pages', () => {
     const thumbs = app.page.locator('.thumbs .thumb');
     await expect.poll(() => thumbs.count()).toBe(3);
     await thumbs.nth(0).click();
-    await thumbs.nth(2).click({ modifiers: ['Control'] });
+    await thumbs.nth(2).click({ modifiers: ['ControlOrMeta'] });
     await app.cmd('document.rotatePages');
     await expectPages(app, [[H, W], [W, H], [H, W]]);
     expect((await pdfPages((await saveAs(app)).bytes)).map((p) => p.rotation)).toEqual([90, 0, 90]);

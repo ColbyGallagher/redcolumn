@@ -19,7 +19,7 @@ function expectPoints(actual: [number, number][], expected: readonly Pt[]) {
 async function typeAndCommit(app: App, text: string) {
   await expect(app.page.locator('div.text-editor')).toBeVisible();
   await app.page.keyboard.type(text);
-  await app.page.keyboard.press('Control+Enter');
+  await app.page.keyboard.press('ControlOrMeta+Enter');
   await expect(app.page.locator('div.text-editor')).toHaveCount(0);
 }
 
