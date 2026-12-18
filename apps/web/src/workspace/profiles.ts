@@ -148,6 +148,8 @@ export interface WorkspaceState {
   customColors?: string[];
   /** Custom Count tool symbols saved by the user (vector markups or pictures). */
   countSymbols?: CountSymbol[];
+  /** The Markup Summary's choices (columns, sort, output) at its last export, as a .bcf without title or filters. */
+  summaryChoices?: string;
 }
 
 export type ToolbarStyle = 'simplified' | 'ribbon';
