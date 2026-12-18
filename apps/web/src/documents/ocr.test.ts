@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decodePDFRawStream, PDFArray, PDFDocument, PDFRawStream } from 'pdf-lib';
+import { PDFArray, PDFDocument, PDFRawStream } from 'pdf-lib';
+import { decodePdfStream } from '@nb/markup/inflate';
 import { addTextLayer } from './ocr.ts';
 
 const streams = (doc: PDFDocument) => {
   const c = doc.getPage(0).node.Contents();
   const list = c instanceof PDFArray ? c.asArray().map((r) => doc.context.lookup(r)) : [c];
-  return list.map((s) => new TextDecoder().decode(decodePDFRawStream(s as PDFRawStream).decode()));
+  return list.map((s) => new TextDecoder().decode(decodePdfStream(s as PDFRawStream)));
 };
 
 test('OCR text goes in as an invisible, replaceable layer, stretched to each word', async () => {

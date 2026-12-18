@@ -39,7 +39,7 @@ Run it first on a new machine, or when something refuses to start.
 
 ### `pnpm verify:fast`
 
-The quick check, a minute or two: the client-data guard, the test-file and command-coverage checks, the type check and the unit tests. It
+The quick check, a minute or two: the client-data guard, the test-file, command-coverage and unsafe-pattern checks, the type check and the unit tests. It
 does not build the app or run the end-to-end tests.
 
 - It stops at the first failure. Add `--keep-going` to run every step and see everything that
@@ -246,6 +246,7 @@ pull request undoes it. If something goes wrong after `tag`, do not approve the 
 | `pnpm typecheck` | Checks the types in every package |
 | `pnpm test` | Runs every package's unit tests |
 | `pnpm check:client-data` | Checks all tracked files for client drawings and project names (the commit hook and CI run this too) |
+| `pnpm check:unsafe` | Fails on code that has caused security bugs (temp folders, regexes built from values, HTML sinks, shell commands, eval, unbounded decompression); AGENTS.md lists the safe helper for each, and `// unsafe-ok: <why>` marks a reviewed exception |
 | `pnpm e2e:fixtures` | Regenerates the PDFs the e2e tests use |
 | `pnpm cad:corpus` | Runs the CAD import over your local drawings and writes a report (local only) |
 | `node scripts/third-party-notices.mjs` | Regenerates `THIRD_PARTY_NOTICES.md` after changing dependencies |
