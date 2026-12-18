@@ -1,5 +1,6 @@
 import { PDFDocument, PDFRawStream, PDFRef } from 'pdf-lib';
 import { decodePdfStream } from '../../packages/markup/src/inflateBounded.ts';
+import { escapeRegExp } from '../../scripts/lib/safe-node.mjs';
 import { expect, test, type App } from '../support/app.ts';
 import { PLAN } from '../support/driver.ts';
 
@@ -8,8 +9,6 @@ const F = (PLAN as unknown as { permitForm: { fields: Record<string, { x: number
 
 /** The middle of a field's box on the page. */
 const centre = (name: string): [number, number] => [F[name]!.x + F[name]!.w / 2, F[name]!.y + F[name]!.h / 2];
-
-const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** A field's value, as the Forms panel lists it. */
 const panelValue = (app: App, name: string) => app.page.locator('.forms-panel .form-fields li').filter({ has: app.page.locator('.field-name', { hasText: new RegExp(` ${escapeRegExp(name)}$`) }) }).locator('input[type=text]');

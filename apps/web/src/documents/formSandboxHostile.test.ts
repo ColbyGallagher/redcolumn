@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { escapeRegExp } from '@nb/i18n';
 import { HostFunction, Sandbox, ScriptError, foldChar, parseScript, scriptRegExp } from './formSandbox.ts';
 import { FormRuntime } from './formRuntime.ts';
 
@@ -305,7 +306,7 @@ test('foldChar gives one representative to every character /iu treats as the sam
     const partners = new Set([c.toLowerCase(), c.toUpperCase(), c.toUpperCase().toLowerCase(), c.toLowerCase().toUpperCase()]);
     for (const p of partners) {
       if ([...p].length !== 1 || p === c) continue;
-      const re = new RegExp('^[' + c.replace(/[\]\\^-]/g, '\\$&') + ']$', 'iu');
+      const re = new RegExp(`^(?:${escapeRegExp(c)})$`, 'iu');
       if (re.test(p) && foldChar(c) !== foldChar(p)) bad.push(code.toString(16) + '/' + p.codePointAt(0)!.toString(16));
     }
   }
