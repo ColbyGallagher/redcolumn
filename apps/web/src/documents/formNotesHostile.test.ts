@@ -8,6 +8,7 @@ import { FormRuntime, NOTES_CHARS, NOTES_MAX } from './formRuntime.ts';
  * The notes a request reports (what the scripts did not do, and why) are built from text a script makes, and a
  * document's scripts run when it is opened. However much text a script makes, the notes stay small. Each case
  * runs in a process with a 256 MB heap and a time limit: on the code before the cap they ran out of memory (exit 134).
+ * The peak-memory bound is loose (macOS runners start a larger process); the heap limit is what the old code broke.
  */
 const CHILD = fileURLToPath(new URL('./formNotesChild.ts', import.meta.url));
 
@@ -48,7 +49,7 @@ async function assertSmall(name: string, script: string, fields: number, clone: 
   assert.ok(!('failed' in r), `${name}: ${'failed' in r ? r.failed : ''}`);
   assert.ok(r.count <= NOTES_MAX, `${name}: ${r.count} notes`);
   assert.ok(r.chars <= NOTES_CHARS + 5000, `${name}: ${r.chars} characters of notes`);
-  assert.ok(r.rssMb < 200, `${name} grew the process to ${r.rssMb} MB`);
+  assert.ok(r.rssMb < 400, `${name} grew the process to ${r.rssMb} MB`);
   return r;
 }
 
