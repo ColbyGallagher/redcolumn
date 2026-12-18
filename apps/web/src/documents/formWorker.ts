@@ -7,7 +7,11 @@
  * when there is no Worker) and, in a worker, the message loop.
  */
 
-import { FormRuntime, type RuntimeField, type ScriptEvent, type ScriptNote } from './formRuntime';
+import { FormRuntime, TOO_MUCH_DATA, TOTAL_VALUE_CHARS, type RuntimeField, type ScriptEvent, type ScriptNote } from './formRuntime';
+
+/** The most fields, and the most characters (values and how they are shown), one `fill` sends back to the page. */
+export const RESULT_FIELDS_MAX = 50_000;
+export const RESULT_CHARS_MAX = TOTAL_VALUE_CHARS;
 
 /** What every job needs: the form, and the scripts not to run (ones that took too long). */
 interface Job {
@@ -61,15 +65,25 @@ export function runFormJob(req: FormRequest, onScript: (field: string, event: Sc
         } else rt.set(name, value);
       }
       const calculated = req.recalc ? rt.recalculate() : new Map<string, string>();
-      const changed = [...new Set([...req.values.map(([n]) => n), ...calculated.keys()])];
-      return {
-        refused: null,
-        changed,
-        values: changed.map((n) => [n, rt.values.get(n) ?? '']),
-        formats: changed.map((n) => [n, rt.format(n)]),
-        alerts: [...new Set(rt.alerts)],
-        notes: rt.notes,
-      };
+      const all = [...new Set([...req.values.map(([n]) => n), ...calculated.keys()])];
+      // What goes back to the page has a limit of its own, over the values and their formats together.
+      const changed: string[] = [];
+      const values: [string, string][] = [];
+      const formats: [string, { text: string; color: string | null }][] = [];
+      let chars = 0;
+      for (const n of all) {
+        const v = rt.values.get(n) ?? '';
+        const f = rt.format(n);
+        if (changed.length >= RESULT_FIELDS_MAX || chars + v.length + f.text.length > RESULT_CHARS_MAX) {
+          rt.notes.push({ field: n, event: 'calculate', text: `stopped: ${TOO_MUCH_DATA}` });
+          continue;
+        }
+        chars += v.length + f.text.length;
+        changed.push(n);
+        values.push([n, v]);
+        formats.push([n, f]);
+      }
+      return { refused: null, changed, values, formats, alerts: [...new Set(rt.alerts)], notes: rt.notes };
     }
   }
 }

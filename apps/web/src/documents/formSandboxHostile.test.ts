@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { HostFunction, Sandbox, ScriptError, parseScript, scriptRegExp } from './formSandbox.ts';
+import { HostFunction, Sandbox, ScriptError, foldChar, parseScript, scriptRegExp } from './formSandbox.ts';
 import { FormRuntime } from './formRuntime.ts';
 
 /**
@@ -208,9 +208,9 @@ interface ChildResult {
 }
 
 /** Runs a script in a child process: what it reports, or why it had to be given up on. */
-function inChild(script: string, limitMs = 15_000): Promise<ChildResult | { failed: string }> {
+function inChild(script: string, limitMs = 15_000, fields = 0, heapMb = 512): Promise<(ChildResult & { chars?: number; fieldsBack?: number }) | { failed: string }> {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, ['--max-old-space-size=512', ...process.execArgv, CHILD], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [`--max-old-space-size=${heapMb}`, ...process.execArgv, CHILD], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, HOSTILE_FIELDS: String(fields) } });
     let out = '';
     const timer = setTimeout(() => {
       child.kill('SIGKILL');
@@ -286,6 +286,50 @@ test('a pattern that is slow on a short text is charged for it, so looping it is
     'a+a+a+a+b on 99 characters, 10 times': 'var r = /a+a+a+a+b/; var s = "a".repeat(99); for (var i = 0; i < 10; i++) r.test(s);',
     'a?a?...a{30} in a loop': 'var r = new RegExp("a?".repeat(12) + "a{12}"); for (var i = 0; i < 100000; i++) r.test("a".repeat(12));',
   });
+});
+
+test('choices that overlap k ways are charged for all k, and ß and ẞ are the same letter under /iu', async () => {
+  await assertAllStopped({
+    '(a|aa|aaa|aaaa){16}b': 'new RegExp("^(?:a|aa|aaa|aaaa){16}b").test("a".repeat(40));',
+    'eight-way (a|aa|...){16}b': 'new RegExp("^(?:a|aa|aaa|aaaa|aaaaa|aaaaaa|aaaaaaa|aaaaaaaa){16}b").test("a".repeat(60));',
+    'ß and ẞ under /iu': 'new RegExp("(\u1e9e|\u00df)+$", "iu").test("\u00df".repeat(28) + "!");',
+    'ẞ and ß under /i': 'new RegExp("(\u00df|\u1e9e)+$", "i").test("\u1e9e".repeat(28) + "!");',
+  });
+});
+
+test('foldChar gives one representative to every character /iu treats as the same (all of the BMP)', () => {
+  const bad: string[] = [];
+  for (let code = 0; code < 0x10000; code++) {
+    if (code >= 0xd800 && code <= 0xdfff) continue;
+    const c = String.fromCharCode(code);
+    const partners = new Set([c.toLowerCase(), c.toUpperCase(), c.toUpperCase().toLowerCase(), c.toLowerCase().toUpperCase()]);
+    for (const p of partners) {
+      if ([...p].length !== 1 || p === c) continue;
+      const re = new RegExp('^[' + c.replace(/[\]\\^-]/g, '\\$&') + ']$', 'iu');
+      if (re.test(p) && foldChar(c) !== foldChar(p)) bad.push(code.toString(16) + '/' + p.codePointAt(0)!.toString(16));
+    }
+  }
+  assert.deepEqual(bad, []);
+  assert.equal(foldChar('ẞ'), foldChar('ß'));
+});
+
+test('many fields that each make a huge value cannot add up to the memory of the worker: 60 x 10M characters', async () => {
+  const r = await inChild('event.value = big("a", 10000000);', 20_000, 60, 256);
+  assert.ok(!('failed' in r), 'failed' in r ? r.failed : '');
+  const ok = r as ChildResult & { chars: number; fieldsBack: number };
+  assert.ok(ok.notes.some((n) => /too much|more field data/.test(n)), JSON.stringify(ok.notes));
+  assert.ok(ok.chars <= 16_000_000, `sent back ${ok.chars} characters`);
+  assert.ok(ok.rssMb < 230, `grew to ${ok.rssMb} MB`);
+});
+
+test('values that are each allowed but together pass the total are cut off at the total', async () => {
+  // 40 fields x 800,000 characters is 32 million: 20 fit in the 16 million stored, and a value and its display together count against 16 million sent back, so 10 come back.
+  const r = await inChild('event.value = big("b", 800000);', 20_000, 40, 256);
+  assert.ok(!('failed' in r), 'failed' in r ? r.failed : '');
+  const ok = r as ChildResult & { chars: number; fieldsBack: number };
+  assert.equal(ok.fieldsBack, 10);
+  assert.ok(ok.chars <= 16_000_000);
+  assert.ok(ok.notes.some((n) => /more field data/.test(n)));
 });
 
 test('a pattern longer than the cap is refused before it is compiled', () => {

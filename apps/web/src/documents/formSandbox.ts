@@ -777,6 +777,16 @@ interface PatternInfo {
   factor: number;
 }
 
+/**
+ * A character as `/iu` compares it: one representative for every character the engine treats as equal. Upper case
+ * then lower case, except where upper case makes two letters (`ß` is `SS`): then lower case, so `ß` and `ẞ` (U+1E9E)
+ * meet, as do `ſ` and `s`, and the Kelvin sign and `k`.
+ */
+export function foldChar(c: string): string {
+  const u = c.toUpperCase();
+  return u.length === 1 ? u.toLowerCase() : c.toLowerCase();
+}
+
 /** Whether one pattern atom (a character, escape or class) matches the character `ch`; true when unsure. */
 function atomMatches(atom: string, ch: string, flags: string): boolean {
   if (/^\\[1-9k]/.test(atom)) return true;
@@ -806,7 +816,7 @@ function readPattern(src: string, flags: string): PatternInfo {
   if (src.length > PATTERN_MAX) return refuse(`is longer than ${PATTERN_MAX} characters`);
   if (!REGEX_FLAGS.test(flags)) return refuse('has flags that are not supported');
   const fold = flags.includes('i');
-  const canon = (c: string) => (fold ? c.toUpperCase().toLowerCase() : c);
+  const canon = (c: string) => (fold ? foldChar(c) : c);
   const groups: PatternGroup[] = [newGroup()];
   /** The quantifier at i: its counts and where it ends, or null when there is none (a `{` that is no count is a plain character). */
   const quantifier = (i: number): { min: number; max: number; end: number } | null => {
@@ -838,6 +848,8 @@ function readPattern(src: string, flags: string): PatternInfo {
     g.done.push(g.cur.started ? g.cur : { started: true, first: null, text: '' });
     g.cur = newChoice();
   };
+  /** The bits of ways to match a group's own choices can add up to: log2 of how many there are, when any of them overlap (at least 1). */
+  const choiceBits = (g: PatternGroup): number => (g.bar && overlapping(g) ? Math.max(1, Math.ceil(Math.log2(g.done.length))) : 0);
   /** Choices that could match the same text in more than one way: one is the start of another, or they start alike. */
   const overlapping = (g: PatternGroup): boolean => {
     for (let a = 0; a < g.done.length; a++) {
@@ -883,7 +895,8 @@ function readPattern(src: string, flags: string): PatternInfo {
     } else if (c === ')') {
       if (groups.length === 1) return refuse('is not valid');
       endChoice(g);
-      const own = g.bar && overlapping(g);
+      const ownBits = choiceBits(g);
+      const own = ownBits > 0;
       groups.pop();
       const parent = groups[groups.length - 1]!;
       const q = quantifier(i + 1);
@@ -892,7 +905,7 @@ function readPattern(src: string, flags: string): PatternInfo {
       const rounds = open && (g.varying || g.reps > 0 || own);
       if (rounds && !delimited(g)) return refuse('repeats a repeat or choices that can match the same text in more than one way and could take too long');
       const times = q && q.max !== Infinity ? Math.max(1, q.max) : 1;
-      const bits = (g.bits + (own ? 1 : 0)) * times + (q ? rangeBits(q) : 0);
+      const bits = (g.bits + ownBits) * times + (q ? rangeBits(q) : 0);
       if (bits > REGEX_BITS_MAX) return refuse('could take too long (it can match a text in too many ways)');
       parent.bits += bits;
       // Each round of a delimited group ends in one place, so the rounds cost one repeat between them, whatever is inside.
@@ -936,7 +949,7 @@ function readPattern(src: string, flags: string): PatternInfo {
   const top = groups[0]!;
   if (groups.length > 1) return refuse('is not valid');
   endChoice(top);
-  const bits = top.bits + (top.bar && overlapping(top) ? 1 : 0);
+  const bits = top.bits + choiceBits(top);
   if (bits > REGEX_BITS_MAX) return refuse('could take too long (it can match a text in too many ways)');
   if (top.reps > REGEX_REPEATS_MAX) return refuse(`has more than ${REGEX_REPEATS_MAX} repeats and could take too long`);
   // Anchored at the start, a pattern tries one place; otherwise it tries each, one more factor of the text's length.

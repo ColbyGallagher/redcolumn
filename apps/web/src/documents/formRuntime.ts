@@ -112,6 +112,11 @@ function storedValue(v: unknown, sandbox: Sandbox): string {
 export const ALERTS_MAX = 20;
 export const ALERTS_CHARS = 10_000;
 
+/** The longest value a script may leave in one field, and the most characters in all the values of one request (the script that would pass either is stopped, not stored). */
+export const VALUE_CHARS = 1_000_000;
+export const TOTAL_VALUE_CHARS = 16_000_000;
+export const TOO_MUCH_DATA = 'The script made more field data than is allowed and was stopped.';
+
 export interface RuntimeOptions {
   /** Scripts not to run, as `scriptKey(field, event)`: ones that took too long before. */
   skip?: ReadonlySet<string>;
@@ -132,6 +137,10 @@ export class FormRuntime {
   /** app.alert messages, in order (at most ALERTS_MAX of them, ALERTS_CHARS characters in all). */
   readonly alerts: string[] = [];
   private alertChars = 0;
+  /** The characters in all of `values`. */
+  private valueChars = 0;
+  /** The characters in all the texts `format` has returned. */
+  private formatChars = 0;
   private readonly fields = new Map<string, RuntimeField>();
   private readonly parsed = new Map<string, Node[] | ScriptError>();
   private readonly sandbox: Sandbox;
@@ -147,6 +156,7 @@ export class FormRuntime {
     for (const f of fields) {
       this.fields.set(f.name, f);
       this.values.set(f.name, f.value);
+      this.valueChars += f.value.length;
     }
     this.doc = this.docObject();
     this.sandbox = new Sandbox(this.globals(), { maxMs: opts.maxMs });
@@ -162,7 +172,16 @@ export class FormRuntime {
 
   /** Sets a value (no scripts run). */
   set(name: string, value: string) {
+    this.valueChars += value.length - (this.values.get(name)?.length ?? 0);
     this.values.set(name, value);
+  }
+
+  /** Stores a value, or throws when it is too long or the values of the request would pass their total. */
+  private store(name: string, value: string) {
+    const old = this.values.get(name)?.length ?? 0;
+    if (value.length > VALUE_CHARS || this.valueChars - old + value.length > TOTAL_VALUE_CHARS) throw new ScriptError(TOO_MUCH_DATA);
+    this.values.set(name, value);
+    this.valueChars += value.length - old;
   }
 
   /**
@@ -226,7 +245,12 @@ export class FormRuntime {
         if (!this.run(name, 'calculate', f.scripts.calculate!, ev, budget) || !ev.rc) continue;
         const next = storedValue(ev.value, this.sandbox);
         if (next !== current) {
-          this.values.set(name, next);
+          try {
+            this.store(name, next);
+          } catch {
+            this.note(name, 'calculate', `stopped: ${TOO_MUCH_DATA}`);
+            continue;
+          }
           changed.set(name, next);
           any = true;
         }
@@ -243,7 +267,13 @@ export class FormRuntime {
     if (!src) return { text: raw, color: null };
     const ev = this.event('Format', name, raw, {});
     if (!this.run(name, 'format', src, ev)) return { text: raw, color: null };
-    return { text: storedValue(ev.value, this.sandbox), color: ev.textColor };
+    const text = storedValue(ev.value, this.sandbox);
+    if (text.length > VALUE_CHARS || this.formatChars + text.length > TOTAL_VALUE_CHARS) {
+      this.note(name, 'format', `stopped: ${TOO_MUCH_DATA}`);
+      return { text: raw, color: null };
+    }
+    this.formatChars += text.length;
+    return { text, color: ev.textColor };
   }
 
   /**
@@ -260,7 +290,11 @@ export class FormRuntime {
       if (f.scripts.format) this.run(f.name, 'format', f.scripts.format, this.event('Format', f.name, v, {}));
     }
     this.values.clear();
-    for (const [k, v] of saved) this.values.set(k, v);
+    this.valueChars = 0;
+    for (const [k, v] of saved) {
+      this.values.set(k, v);
+      this.valueChars += v.length;
+    }
     this.alerts.length = 0;
     this.alertChars = 0;
     return this.notes;
@@ -368,7 +402,7 @@ export class FormRuntime {
       },
       (key, v) => {
         if (key === 'value' && f) {
-          this.values.set(name, storedValue(v, this.sandbox));
+          this.store(name, storedValue(v, this.sandbox));
           return true;
         }
         if (key === 'textColor' && this.ev?.target === name && this.ev.name === 'Format') {

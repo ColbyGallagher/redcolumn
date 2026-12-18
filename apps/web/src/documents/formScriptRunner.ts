@@ -25,6 +25,8 @@ export interface WorkerLike {
   terminate(): void;
   onmessage: ((e: { data: FormWorkerReply }) => void) | null;
   onerror: ((e: unknown) => void) | null;
+  /** A message could not be read (for a Web Worker, `messageerror`). */
+  onmessageerror?: ((e: unknown) => void) | null;
 }
 
 let factory: (() => WorkerLike) | null | undefined;
@@ -45,7 +47,12 @@ let worker: WorkerLike | null = null;
 let queue: Promise<unknown> = Promise.resolve();
 let nextId = 1;
 
-function endWorker() {
+/** Ends the worker (when `w` is given, only if it is still the current one: a late timer must not end a newer worker). */
+function endWorker(w?: WorkerLike) {
+  if (w && worker !== w) {
+    w.terminate();
+    return;
+  }
   worker?.terminate();
   worker = null;
 }
@@ -72,13 +79,14 @@ function once(req: FormRequest): Promise<Outcome> {
       clearTimeout(timer);
       w.onmessage = null;
       w.onerror = null;
+      w.onmessageerror = null;
       resolve(outcome);
     };
     // The clock restarts as each script starts, so it is one script's time that is limited.
     const arm = (ms: number) => {
       clearTimeout(timer);
       timer = setTimeout(() => {
-        endWorker();
+        endWorker(w);
         finish({ kind: 'timeout', field: last?.field ?? null, event: last?.event ?? null });
       }, ms);
     };
@@ -91,12 +99,20 @@ function once(req: FormRequest): Promise<Outcome> {
       } else if (m.type === 'done') finish({ kind: 'done', result: m.result });
       else finish({ kind: 'error', message: m.message });
     };
-    w.onerror = () => {
-      endWorker();
+    const fail = () => {
+      endWorker(w);
       finish({ kind: 'error', message: 'The form script worker failed.' });
     };
+    w.onerror = fail;
+    w.onmessageerror = fail;
     arm(fresh ? limits.startMs : limits.scriptMs);
-    w.postMessage({ id, req });
+    try {
+      w.postMessage({ id, req });
+    } catch (e) {
+      // The request could not be sent: the timer is cleared, and the worker is replaced.
+      endWorker(w);
+      finish({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
+    }
   });
 }
 

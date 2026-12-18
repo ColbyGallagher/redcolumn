@@ -84,3 +84,77 @@ test('with no scripts at all nothing is sent to a worker', async () => {
   const out = await runFormScripts({ op: 'fill', fields: [field('A', {})], calcOrder: [], skip: [], values: [['A', 'x']], validate: false, recalc: true });
   assert.deepEqual(out.values, [['A', 'x']]);
 });
+
+/** A worker made by hand: `onPost` says what it does with a request (throw, answer, or stay silent). */
+function fakeWorker(onPost: (self: WorkerLike, m: { id: number }) => void, log: { terminated: number }): WorkerLike {
+  const w: WorkerLike = {
+    postMessage: (m) => onPost(w, m),
+    terminate: () => void log.terminated++,
+    onmessage: null,
+    onerror: null,
+    onmessageerror: null,
+  };
+  return w;
+}
+
+test('a request that cannot be sent clears its timer and does not end the worker of the next request', async () => {
+  const before = { ...limits };
+  limits.startMs = 150;
+  limits.scriptMs = 2000;
+  try {
+    const a = { terminated: 0 };
+    const b = { terminated: 0 };
+    const made: WorkerLike[] = [];
+    setFormWorkerFactory(() => {
+      const w = made.length === 0
+        ? fakeWorker(() => {
+            throw new DOMException('could not be cloned', 'DataCloneError');
+          }, a)
+        : fakeWorker((self, m) => {
+            // The worker that is made next starts a script at once, then takes longer than the first one's timer.
+            setTimeout(() => self.onmessage?.({ data: { id: m.id, type: 'script', field: 'F', event: 'calculate' } }), 10);
+            setTimeout(() => self.onmessage?.({ data: { id: m.id, type: 'done', result: { notes: [] } } }), 400);
+          }, b);
+      made.push(w);
+      return w;
+    });
+    const fields = [field('F', { calculate: '1' })];
+    await assert.rejects(runFormScripts({ op: 'check', fields, calcOrder: [], skip: [] }), /could not be cloned/);
+    assert.equal(a.terminated, 1);
+    // Old code: the first request's timer stayed armed and, 150 ms in, ended whichever worker was current: this one.
+    const out = await runFormScripts({ op: 'check', fields, calcOrder: [], skip: [] });
+    assert.deepEqual(out.notes, []);
+    assert.equal(b.terminated, 0);
+    assert.equal(made.length, 2);
+  } finally {
+    Object.assign(limits, before);
+  }
+});
+
+test('a message that cannot be read fails the request and the worker is replaced', async () => {
+  const log = { terminated: 0 };
+  let made = 0;
+  setFormWorkerFactory(() => {
+    made++;
+    return fakeWorker((self, m) => {
+      if (made === 1) setTimeout(() => self.onmessageerror?.(new Error('bad message')), 5);
+      else setTimeout(() => self.onmessage?.({ data: { id: m.id, type: 'done', result: { notes: [] } } }), 5);
+    }, log);
+  });
+  const fields = [field('F', { calculate: '1' })];
+  await assert.rejects(runFormScripts({ op: 'check', fields, calcOrder: [], skip: [] }), /worker failed/);
+  assert.equal(log.terminated, 1);
+  assert.deepEqual((await runFormScripts({ op: 'check', fields, calcOrder: [], skip: [] })).notes, []);
+  assert.equal(made, 2);
+});
+
+test('without a worker the request runs in place under the same readers and caps', async () => {
+  setFormWorkerFactory(null);
+  const fields = [field('F', { calculate: 'event.value = "a".repeat(10000).repeat(110);' }), field('G', { calculate: 'event.value = /^(?:a|aa|aaa|aaaa){16}b/.test("a".repeat(40));' })];
+  const t0 = Date.now();
+  const out = await runFormScripts({ op: 'fill', fields, calcOrder: [], skip: [], values: [], validate: false, recalc: true });
+  assert.ok(Date.now() - t0 < 1000);
+  assert.deepEqual(out.values, []);
+  assert.ok(out.notes.some((n) => n.field === 'F' && /more field data/.test(n.text)), JSON.stringify(out.notes));
+  assert.ok(out.notes.some((n) => n.field === 'G' && /too long|too many ways/.test(n.text)), JSON.stringify(out.notes));
+});

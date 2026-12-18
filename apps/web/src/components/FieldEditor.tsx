@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FieldWidget, FormField, FormModel } from '../documents/forms';
 import { runFormScripts, toRuntimeFields } from '../documents/formScriptRunner';
 import { KeystrokeFilter } from '../documents/keystrokeFilter';
@@ -27,10 +27,26 @@ export function FieldEditor({ field, form, widget, viewer, onCommit, onCancel }:
   filter.current ??= new KeystrokeFilter(
     field.value,
     async (before, after) => (await runFormScripts({ op: 'keystroke', fields: toRuntimeFields(form.fields), calcOrder: form.calcOrder, skip: [], name: field.name, before, after })).ok,
-    (text) => setValue(text),
+    (text, caret) => {
+      // An input composing text (an IME) is left alone: the next change is replayed once it ends.
+      if (composing.current) return;
+      const el = ref.current;
+      // The caret goes where it was in the text, less what was taken out in front of it.
+      if (el && el.selectionStart != null && el.selectionEnd != null) restore.current = [caret(el.selectionStart), caret(el.selectionEnd)];
+      setValue(text);
+    },
   );
   const done = useRef(false);
   const ref = useRef<HTMLInputElement & HTMLTextAreaElement & HTMLSelectElement>(null);
+  /** Whether an IME is composing text in the box. */
+  const composing = useRef(false);
+  /** The selection to put back once the box shows the text the keystroke script accepted. */
+  const restore = useRef<[number, number] | null>(null);
+  useLayoutEffect(() => {
+    const sel = restore.current;
+    restore.current = null;
+    if (sel && ref.current && ref.current.value === value) ref.current.setSelectionRange(sel[0], sel[1]);
+  }, [value]);
   useEffect(() => {
     ref.current?.focus();
     if (ref.current && 'select' in ref.current && field.type === 'text') ref.current.select();
@@ -104,8 +120,18 @@ export function FieldEditor({ field, form, widget, viewer, onCommit, onCancel }:
       const next = e.target.value;
       setValue(next);
       if (!hasKeystroke) return;
+      // While an IME composes, nothing is sent to the script and nothing is taken out of the box.
+      if ((e.nativeEvent as InputEvent).isComposing || composing.current) return;
       // A change the script refuses is taken out of the box once it has answered; what was typed after it stays.
       filter.current!.type(next);
+    },
+    onCompositionStart: () => {
+      composing.current = true;
+    },
+    onCompositionEnd: (e: React.CompositionEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      composing.current = false;
+      // What was composed is one change, now that it is done.
+      if (hasKeystroke) filter.current!.type(e.currentTarget.value);
     },
     onBlur: finishTyped,
     onKeyDown: keys,
