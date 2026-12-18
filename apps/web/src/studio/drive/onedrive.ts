@@ -30,7 +30,9 @@ export const microsoftSignInManagedOff = !!CLIENT_ID && managedPolicy().disableM
 /**
  * Whether Projects and Live Sessions may be kept in OneDrive and shared through it. Off unless the
  * build sets VITE_ENABLE_ONEDRIVE_SHARING=true; folders on this computer work either way. Profile
- * backup only needs `oneDriveConfigured`.
+ * backup only needs `oneDriveConfigured`. This is the one place sharing is switched on: the screens
+ * that offer it read it, and `OneDrive` itself refuses every sharing call (links, invitations,
+ * permissions) while it is off, so nothing reaches Graph's sharing endpoints by another route.
  */
 export const oneDriveSharingEnabled = oneDriveConfigured && import.meta.env.VITE_ENABLE_ONEDRIVE_SHARING === 'true';
 
@@ -59,6 +61,14 @@ const REMOVABLE = /^lock-[^/\\]+\.json$/i;
 const SESSION_MANIFEST = 'session.json';
 
 let msal: Promise<IPublicClientApplication> | null = null;
+
+/** What tests put in place of Microsoft: a stand-in Graph server (used only with a test token) and the signed-in email. */
+export interface OneDriveTestOptions {
+  graph?: string;
+  email?: () => string | null;
+  /** Whether sharing calls are allowed; `oneDriveSharingEnabled` unless a test says otherwise. */
+  sharing?: boolean;
+}
 
 /** Whether the Microsoft sign-in is kept on this device across visits (off unless the person chose it). */
 export function staySignedInToMicrosoft(): boolean {
@@ -404,8 +414,9 @@ export function isGraphUrl(url: string): boolean {
 
 /** Graph calls that manage sharing, which need access to the person's own OneDrive. */
 function isSharingCall(url: string): boolean {
-  const path = url.split('?')[0]!;
-  return /\/(createLink|invite)$/.test(path) || /\/permissions(\/[^/]+)?$/.test(path);
+  // Graph reads paths without regard to letter case, ignores a trailing slash and the `microsoft.graph.` prefix on an action; the query and fragment are not part of the path.
+  const path = url.split('#')[0]!.split('?')[0]!.toLowerCase().replace(/\/+$/, '').replace(/\/microsoft\.graph\./g, '/');
+  return /\/(createlink|invite)$/.test(path) || /\/permissions(\/[^/]+)?$/.test(path) || /\/permissions\(/.test(path) || /\/permissions\/[^/]+\/grant$/.test(path);
 }
 
 /** A sharing URL as the ID Graph's /shares endpoint takes (`u!` plus unpadded base64url). */
@@ -511,29 +522,39 @@ async function failure(res: Response, what: string): Promise<Error> {
 export class OneDrive implements DriveApi {
   readonly backend = 'onedrive' as const;
   /** Share IDs to the folder they open. */
-  private folders = new Map<string, { driveId: string; itemId: string }>();
+  protected folders = new Map<string, { driveId: string; itemId: string }>();
   /** The drive each file seen so far lives in. */
-  private drives = new Map<string, string>();
+  protected drives = new Map<string, string>();
   /** The name of each file listed in or added to a session or Project folder, so deletes can be limited to app files. */
   private names = new Map<string, string>();
   /** Folder names as the app knows them (by item or share ID), for the activity list. */
-  private folderNames = new Map<string, string>();
+  protected folderNames = new Map<string, string>();
   /** Last known content and properties of JSON files, by item ID. */
   private json = new Map<string, { version: string; body: Record<string, unknown>; props: DriveProps }>();
   /** Writes to one file run one after another, so each starts from the last. */
   private writes = new Map<string, Promise<unknown>>();
   private myDrive: Promise<NonNullable<GraphItem['parentReference']>> | null = null;
   /** Session folders created but not yet shared, by name. */
-  private unshared = new Map<string, string>();
+  protected unshared = new Map<string, string>();
   private token: (scopes: string[]) => Promise<string>;
 
   /** On the desktop app, Graph calls go through the main process, which holds the token. */
   private brokered: boolean;
+  /** Graph's address: always Microsoft's, except for a test's stand-in server. */
+  private graph: string;
+  /** The signed-in person's email (lower case), for drives that are nobody's own (a SharePoint library). */
+  protected email: () => string | null;
+  /** Whether sharing calls may be made at all (see `oneDriveSharingEnabled`). */
+  private sharing: boolean;
 
-  /** `token` stands in for Microsoft sign-in in tests. */
-  constructor(token?: (scopes: string[]) => Promise<string>) {
+  /** `token` stands in for Microsoft sign-in in tests, as `options` do for Graph and the account. */
+  constructor(token?: (scopes: string[]) => Promise<string>, options: OneDriveTestOptions = {}) {
     this.token = token ?? silentToken;
     this.brokered = !token;
+    this.graph = token && options.graph ? options.graph : GRAPH;
+    this.email = options.email ?? (() => microsoftUser()?.email ?? null);
+    // The test switch only counts with a test's stand-in token: the real sign-in always follows the build's setting.
+    this.sharing = token && options.sharing !== undefined ? options.sharing : oneDriveSharingEnabled;
   }
 
   /** One Graph call made by the desktop app's main process (apps/desktop/src/graph.ts). */
@@ -556,10 +577,14 @@ export class OneDrive implements DriveApi {
     return urlFromShareId(folderId) ?? 'https://onedrive.live.com/';
   }
 
-  /** What a Graph call reaches, for the access it asks for. */
+  /**
+   * What a Graph call reaches, for the access it asks for. Sharing settings in a drive that is not
+   * the person's own (a SharePoint library) need the access that reaches it, as any other call there.
+   */
   private async kindOf(url: string): Promise<AccessKind> {
-    if (isSharingCall(url)) return 'share';
-    return (await this.isShared(url)) ? 'shared' : 'own';
+    const shared = await this.isShared(url);
+    if (isSharingCall(url)) return shared ? 'shared' : 'share';
+    return shared ? 'shared' : 'own';
   }
 
   /**
@@ -570,8 +595,10 @@ export class OneDrive implements DriveApi {
    * it is, never answered with wider access.
    */
   private async fetch(url: string, init: RequestInit, what: string): Promise<Response> {
+    // Sharing is off unless the build turned it on: no link, invitation or permission call is made, and nothing is asked of Microsoft.
+    if (isSharingCall(url)) this.requireSharing(what);
     // Absolute URLs (such as `@odata.nextLink`) come back from Graph; anything elsewhere never gets the token.
-    if (/^[a-z][a-z\d+.-]*:/i.test(url) && !isGraphUrl(url)) throw new Error(msg('OneDrive gave an unexpected address, so redcolumn did not {what}.', { what }));
+    if (/^[a-z][a-z\d+.-]*:/i.test(url) && !isGraphUrl(url) && !(this.graph !== GRAPH && url.startsWith(`${this.graph}/`))) throw new Error(msg('OneDrive gave an unexpected address, so redcolumn did not {what}.', { what }));
     const kind = await this.kindOf(url);
     let level = levelFor(kind);
     for (;;) {
@@ -579,13 +606,13 @@ export class OneDrive implements DriveApi {
       const host = this.brokered ? desktop() : null;
       if (host && CLIENT_ID) {
         noteCloudActivity();
-        res = await this.viaMainProcess(host, url.startsWith('/') ? `${GRAPH}${url}` : url, init, level, what);
+        res = await this.viaMainProcess(host, url.startsWith('/') ? `${this.graph}${url}` : url, init, level, what);
       } else {
         const token = await this.token(ACCESS_LEVELS[level]!);
         const headers = new Headers(init.headers);
         headers.set('authorization', `Bearer ${token}`);
         try {
-          res = await fetch(url.startsWith('/') ? `${GRAPH}${url}` : url, { cache: 'no-store', ...init, headers });
+          res = await fetch(url.startsWith('/') ? `${this.graph}${url}` : url, { cache: 'no-store', ...init, headers });
         } catch {
           throw new TypeError(msg('Offline: could not {what}.', { what }));
         }
@@ -635,7 +662,7 @@ export class OneDrive implements DriveApi {
     return this.myDrive;
   }
 
-  private async resolve(folderId: string): Promise<{ driveId: string; itemId: string }> {
+  protected async resolve(folderId: string): Promise<{ driveId: string; itemId: string }> {
     const known = this.folders.get(folderId);
     if (known) return known;
     if (!folderId.startsWith('u!')) {
@@ -741,8 +768,13 @@ export class OneDrive implements DriveApi {
     if (pending) return pending;
     // Reading the app folder first makes OneDrive create it; POSTing to its path alone can 400 ("invalidRequest") on personal accounts.
     const root = (await (await this.fetch('/me/drive/special/approot?$select=id,parentReference', {}, 'open the app folder')).json()) as GraphItem;
+    return this.createFolderIn({ driveId: root.parentReference?.driveId ?? '', itemId: root.id }, name);
+  }
+
+  /** Makes a folder inside `parent` (OneDrive gives it a free name if the name is taken). */
+  protected async createFolderIn(parent: { driveId: string; itemId: string }, name: string): Promise<string> {
     const res = await this.fetch(
-      `/drives/${root.parentReference?.driveId ?? ''}/items/${root.id}/children`,
+      `/drives/${parent.driveId}/items/${parent.itemId}/children`,
       { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: folderName(name), folder: {}, '@microsoft.graph.conflictBehavior': 'rename' }) },
       'create the session folder',
     );
@@ -874,9 +906,9 @@ export class OneDrive implements DriveApi {
    * Microsoft 365 on personal accounts) and left off where it does not.
    */
   async shareWithLink(fileId: string, role: 'reader' | 'writer', options: LinkOptions = {}): Promise<string> {
+    this.requireSharing('share the session folder by link');
     const type = role === 'writer' ? 'edit' : 'view';
-    const business = await this.myDriveRef().then((r) => r.driveType === 'business', () => false);
-    const scopes = business ? ['organization', 'anonymous'] : ['anonymous', 'organization'];
+    const scopes = await this.linkScopes();
     const expirationDateTime = options.expires ? new Date(options.expires).toISOString() : undefined;
     const create = (scope: string, expires?: string) =>
       this.fetch(
@@ -910,8 +942,20 @@ export class OneDrive implements DriveApi {
     return shareId;
   }
 
+  /** Refuses a sharing method while sharing is off, before it looks anything up or asks for a sign-in. */
+  private requireSharing(what: string): void {
+    if (!this.sharing) throw new Error(msg('OneDrive sharing is switched off, so redcolumn did not {what}.', { what }));
+  }
+
+  /** Which kinds of link to try, in order: people in the organization first on work and school accounts. */
+  protected async linkScopes(): Promise<string[]> {
+    const business = await this.myDriveRef().then((r) => r.driveType === 'business', () => false);
+    return business ? ['organization', 'anonymous'] : ['anonymous', 'organization'];
+  }
+
   /** Invites someone by email. Without a role they may only read, so a missing role fails safe. */
   async shareWithUser(fileId: string, email: string, message: string, role: 'reader' | 'writer' = 'reader'): Promise<void> {
+    this.requireSharing(`invite ${email}`);
     const { driveId, itemId } = await this.resolve(fileId);
     await this.fetch(
       `/drives/${driveId}/items/${itemId}/invite`,
@@ -927,6 +971,7 @@ export class OneDrive implements DriveApi {
 
   /** Who the folder is shared with. Only people who can manage its sharing may ask. */
   async listPermissions(folderId: string): Promise<DrivePermission[]> {
+    this.requireSharing('see who the folder is shared with');
     const { driveId, itemId } = await this.resolve(folderId);
     // Only the fields the app shows (docs/SECURITY-HARDENING.md, 4.4).
     const res = await this.fetch(`/drives/${driveId}/items/${itemId}/permissions?$select=id,roles,grantedToV2,grantedToIdentitiesV2,grantedTo,invitation,link,inheritedFrom`, {}, 'see who the folder is shared with');
@@ -956,6 +1001,7 @@ export class OneDrive implements DriveApi {
   }
 
   async setPermissionRole(folderId: string, permissionId: string, role: 'reader' | 'writer'): Promise<void> {
+    this.requireSharing('change who can edit the folder');
     const { driveId, itemId } = await this.resolve(folderId);
     await this.fetch(
       `/drives/${driveId}/items/${itemId}/permissions/${permissionId}`,
@@ -966,6 +1012,7 @@ export class OneDrive implements DriveApi {
   }
 
   async removePermission(folderId: string, permissionId: string): Promise<void> {
+    this.requireSharing('stop sharing the folder');
     const { driveId, itemId } = await this.resolve(folderId);
     await this.fetch(`/drives/${driveId}/items/${itemId}/permissions/${permissionId}`, { method: 'DELETE' }, 'stop sharing the folder');
     logCloudAction('onedrive', 'stop sharing', this.label(folderId));
@@ -1020,9 +1067,27 @@ export class OneDrive implements DriveApi {
     }
   }
 
-  /** The host owns the session folder, so the manifest sits in their own drive. */
+  /**
+   * The host owns the session folder, so the manifest sits in their own drive. A SharePoint document
+   * library is nobody's own drive: there the owner is whoever made the file, as SharePoint records it.
+   */
   async ownedByMe(fileId: string): Promise<boolean> {
-    const mine = await this.myDriveId();
-    return (this.drives.get(fileId) ?? '').toLowerCase() === mine.toLowerCase();
+    const driveId = this.drives.get(fileId) ?? '';
+    let mine: string | null = null;
+    let lookupError: unknown;
+    try {
+      mine = await this.myDriveId();
+    } catch (err) {
+      lookupError = err;
+    }
+    // An unknown drive ('') never matches an own drive whose ID Graph left out.
+    if (mine !== null && driveId !== '' && driveId.toLowerCase() === mine.toLowerCase()) return true;
+    const me = this.email()?.trim().toLowerCase();
+    if (!me || !driveId) {
+      if (lookupError !== undefined) throw lookupError;
+      return false;
+    }
+    const item = (await (await this.fetch(`/drives/${driveId}/items/${fileId}?$select=id,createdBy,parentReference`, {}, 'check who made the Project')).json()) as GraphItem;
+    return item.parentReference?.driveType === 'documentLibrary' && item.createdBy?.user?.email?.trim().toLowerCase() === me;
   }
 }

@@ -2014,7 +2014,7 @@ msgstr "Signé par {name}{value}. La version précédant la signature est conser
 msgid "Signing failed: {value}"
 msgstr "La signature a échoué : {value}"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
 msgid "Single Page"
 msgstr "Page unique"
 
@@ -3183,14 +3183,6 @@ msgstr "Comparer les documents…"
 msgid "Connect Shapes"
 msgstr "Connecter les formes"
 
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx
-msgid "Continuous Pages"
-msgstr "Pages en continu"
-
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/Ribbon.tsx
-msgid "Continuous Side-by-Side"
-msgstr "Côte à côte en continu"
-
 #: apps/web/src/commands/appCommands.ts
 msgid "Convert Drawing Again… (Experimental)"
 msgstr "Reconvertir le dessin… (expérimental)"
@@ -3692,10 +3684,6 @@ msgstr "Configurer la norme de dessin…"
 msgid "Share / Email…"
 msgstr "Partager / envoyer par e-mail…"
 
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
-msgid "Show Cover Page in Side-by-Side"
-msgstr "Afficher la page de couverture en côte à côte"
-
 #: apps/web/src/commands/appCommands.ts apps/web/src/components/PreferencesDialog.tsx
 msgid "Show Grid"
 msgstr "Afficher la grille"
@@ -3707,10 +3695,6 @@ msgstr "Afficher les marquages masqués"
 #: apps/web/src/commands/appCommands.ts
 msgid "Show Links"
 msgstr "Afficher les liens"
-
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx
-msgid "Side-by-Side"
-msgstr "Côte à côte"
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Sign with Digital ID…"
@@ -3859,6 +3843,22 @@ msgstr "Communauté redcolumn"
 #: apps/web/src/commands/appCommands.ts
 msgid "redcolumn Home Page"
 msgstr ""
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx
+msgid "Continuous Pages"
+msgstr "Pages en continu"
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/Ribbon.tsx
+msgid "Continuous Side-by-Side"
+msgstr "Côte à côte en continu"
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
+msgid "Show Cover Page in Side-by-Side"
+msgstr "Afficher la page de couverture en côte à côte"
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx
+msgid "Side-by-Side"
+msgstr "Côte à côte"
 
 #. words people may type to find New PDF, separated by spaces (not shown).
 #: apps/web/src/commands/searchKeywords.ts
@@ -28497,6 +28497,10 @@ msgid "OneDrive gave an unexpected address, so redcolumn did not {what}."
 msgstr "OneDrive a fourni une adresse inattendue ; redcolumn n’a donc pas pu {what}."
 
 #: apps/web/src/studio/drive/onedrive.ts
+msgid "OneDrive sharing is switched off, so redcolumn did not {what}."
+msgstr ""
+
+#: apps/web/src/studio/drive/onedrive.ts
 msgid "People with the link"
 msgstr "Personnes disposant du lien"
 
@@ -28523,6 +28527,10 @@ msgstr "Impossible de lire les modifications de session en attente."
 #: apps/web/src/studio/drive/pending.ts
 msgid "Could not save pending session changes."
 msgstr "Impossible d’enregistrer les modifications de session en attente."
+
+#: apps/web/src/studio/drive/sharepoint.ts
+msgid "That is not a SharePoint link. Open the library folder in SharePoint, choose Copy link, and paste that link."
+msgstr ""
 
 #: apps/web/src/studio/projects/Project.ts
 msgid "A folder cannot be moved into itself."

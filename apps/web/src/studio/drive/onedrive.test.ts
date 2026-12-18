@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 import { DriveAuthError } from './DriveApi';
-import { dropMicrosoftStepUps, microsoftAccess, OneDrive } from './onedrive';
+import { dropMicrosoftStepUps, microsoftAccess, OneDrive, oneDriveSharingEnabled } from './onedrive';
 
 interface Item {
   id: string;
@@ -113,7 +113,7 @@ const json = (value: unknown) => new Blob([JSON.stringify(value)], { type: 'appl
 const text = (item: Item | undefined) => new TextDecoder().decode(item?.body);
 
 test('a document never replaces another of the same name', async () => {
-  const od = new OneDrive(token);
+  const od = new OneDrive(token, { sharing: true });
   const folder = await od.createFolder('L2 (redcolumn session)');
   const first = await od.createFile(folder, 'A-101.pdf', 'application/pdf', pdf('rev A'), {});
   const second = await od.createFile(folder, 'a-101.PDF', 'application/pdf', pdf('rev B'), {});
@@ -125,7 +125,7 @@ test('a document never replaces another of the same name', async () => {
 });
 
 test('a document is always named .pdf, so others recognise it', async () => {
-  const od = new OneDrive(token);
+  const od = new OneDrive(token, { sharing: true });
   const folder = await od.createFolder('L2 (redcolumn session)');
   const file = await od.createFile(folder, 'Level 2 plan', 'application/pdf', pdf(''), {});
   assert.equal(file.name, 'Level 2 plan.pdf');
@@ -133,7 +133,7 @@ test('a document is always named .pdf, so others recognise it', async () => {
 });
 
 test('a new revision of a PDF goes up as it is', async () => {
-  const od = new OneDrive(token);
+  const od = new OneDrive(token, { sharing: true });
   const folder = await od.createFolder('L2 (redcolumn session)');
   const file = await od.createFile(folder, 'A-101.pdf', 'application/pdf', pdf('rev A'), {});
   const version = await od.updateContent(file.id, pdf('rev B'));
@@ -145,7 +145,7 @@ test('a new revision of a PDF goes up as it is', async () => {
 });
 
 test('binary files round-trip unchanged', async () => {
-  const od = new OneDrive(token);
+  const od = new OneDrive(token, { sharing: true });
   const folder = await od.createFolder('L2 (redcolumn session)');
   const bytes = new Uint8Array([0, 1, 2, 250, 255]);
   const file = await od.createFile(folder, 'seat.room.nbdelta', 'application/octet-stream', new Blob([bytes]), {});
@@ -154,19 +154,19 @@ test('binary files round-trip unchanged', async () => {
 });
 
 test('JSON files keep the properties stored inside them, and are not written unread', async () => {
-  const od = new OneDrive(token);
+  const od = new OneDrive(token, { sharing: true });
   const folder = await od.createFolder('L2 (redcolumn session)');
   const file = await od.createFile(folder, 'session.json', 'application/json', json({ name: 'L2' }), { nbRole: 'manifest' });
   await od.updateContent(file.id, json({ name: 'Level 2' }));
   assert.deepEqual(JSON.parse(text(graph.items.get(file.id))), { name: 'Level 2', _nb: { nbRole: 'manifest' } });
 
-  const elsewhere = new OneDrive(token);
+  const elsewhere = new OneDrive(token, { sharing: true });
   await assert.rejects(elsewhere.updateContent(file.id, json({ name: 'oops' })), /not read/);
   assert.deepEqual(JSON.parse(text(graph.items.get(file.id))), { name: 'Level 2', _nb: { nbRole: 'manifest' } }, 'its role is not lost');
 });
 
 test('who the folder is shared with is listed, changed and removed', async () => {
-  const od = new OneDrive(token);
+  const od = new OneDrive(token, { sharing: true });
   const folder = await od.createFolder('Tower (redcolumn project)');
   const people = await od.listPermissions(folder);
   assert.deepEqual(
@@ -185,7 +185,7 @@ test('who the folder is shared with is listed, changed and removed', async () =>
 });
 
 test('the token goes only to Microsoft Graph, including the next page of a listing', async () => {
-  const od = new OneDrive(token);
+  const od = new OneDrive(token, { sharing: true });
   const folder = await od.createFolder('L2 (redcolumn session)');
   const sent: string[] = [];
   const inner = graph.fetch;
@@ -201,7 +201,7 @@ test('the token goes only to Microsoft Graph, including the next page of a listi
 });
 
 test('only lock files the adapter has seen can be deleted', async () => {
-  const od = new OneDrive(token);
+  const od = new OneDrive(token, { sharing: true });
   const folder = await od.createFolder('Tower (redcolumn project)');
   const manifest = await od.createFile(folder, 'project.json', 'application/json', json({ name: 'Tower' }), { nbRole: 'manifest' });
   const lock = await od.createFile(folder, 'lock-f1-abc.json', 'application/json', json({ by: 'Hana' }), { nbRole: 'lock' });
@@ -214,7 +214,7 @@ test('only lock files the adapter has seen can be deleted', async () => {
 });
 
 test('an invite without a role is read-only', async () => {
-  const od = new OneDrive(token);
+  const od = new OneDrive(token, { sharing: true });
   const folder = await od.createFolder('Tower (redcolumn project)');
   const bodies: string[] = [];
   const inner = graph.fetch;
@@ -238,7 +238,7 @@ test('a refusal outside sharing is reported, not answered with wider access', as
     if (scopes[0] !== 'Files.ReadWrite.AppFolder') throw new DriveAuthError('Microsoft sign-in has expired.');
     return 'token';
   };
-  const od = new OneDrive(appFolderOnly);
+  const od = new OneDrive(appFolderOnly, { sharing: true });
   const folder = await od.createFolder('L2 (redcolumn session)');
   const file = await od.createFile(folder, 'A-101.pdf', 'application/pdf', pdf('rev A'), {});
   const inner = graph.fetch;
@@ -256,10 +256,13 @@ test('a refusal outside sharing is reported, not answered with wider access', as
 
 test('a step up applies only to the calls that needed it', async () => {
   const asked: string[] = [];
-  const od = new OneDrive(async (scopes) => {
-    asked.push(scopes[0]!);
-    return scopes[0]!;
-  });
+  const od = new OneDrive(
+    async (scopes) => {
+      asked.push(scopes[0]!);
+      return scopes[0]!;
+    },
+    { sharing: true },
+  );
   const folder = await od.createFolder('L2 (redcolumn session)');
   const inner = graph.fetch;
   const seen: { path: string; token: string }[] = [];
@@ -280,7 +283,7 @@ test('a step up applies only to the calls that needed it', async () => {
 });
 
 test('only a session folder in the app folder can be removed', async () => {
-  const od = new OneDrive(token);
+  const od = new OneDrive(token, { sharing: true });
   const folder = await od.createFolder('L2 (redcolumn session)');
   let parent = 'elsewhere';
   let hasManifest = false;
@@ -306,7 +309,7 @@ test('only a session folder in the app folder can be removed', async () => {
 });
 
 test('links: view by default, organization first on work accounts, expiry where accepted', async () => {
-  const od = new OneDrive(token);
+  const od = new OneDrive(token, { sharing: true });
   const asked: { type: string; scope: string; expirationDateTime?: string }[] = [];
   const inner = graph.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
@@ -331,7 +334,7 @@ test('links: view by default, organization first on work accounts, expiry where 
 });
 
 test('ending a session takes its links off before deleting the folder', async () => {
-  const od = new OneDrive(token);
+  const od = new OneDrive(token, { sharing: true });
   const folder = await od.createFolder('L2 (redcolumn session)');
   const order: string[] = [];
   const inner = graph.fetch;
@@ -348,4 +351,108 @@ test('ending a session takes its links off before deleting the folder', async ()
   }) as typeof fetch;
   await od.removeFolder(folder);
   assert.deepEqual(order, ['folder/permissions/l', 'folder']);
+});
+
+const sharingCalls = () => graph.calls.filter((c) => /\/(createLink|invite)$|\/permissions(\/|$)/.test(c.path));
+
+test('OneDrive sharing is off by default: the switch is off and no screen offers it', () => {
+  // Every screen that offers OneDrive sharing reads this one value (App.tsx, SessionsPanel.tsx).
+  assert.equal(oneDriveSharingEnabled, false);
+});
+
+test('with sharing off, no sharing request is made and no sign-in is asked for', async () => {
+  const asked: string[] = [];
+  const od = new OneDrive(async (scopes) => {
+    asked.push(scopes[0]!);
+    return 'token';
+  });
+  const folder = await od.createFolder('L2 (redcolumn session)');
+  const before = asked.length;
+  const calls = graph.calls.length;
+  const attempts = [
+    () => od.shareWithLink(folder, 'reader'),
+    () => od.shareWithLink(folder, 'writer', { expires: Date.UTC(2030, 0, 1) }),
+    () => od.shareWithUser(folder, 'sam@x.com', 'Hello', 'writer'),
+    () => od.listPermissions(folder),
+    () => od.setPermissionRole(folder, 'u', 'reader'),
+    () => od.removePermission(folder, 'u'),
+  ];
+  for (const attempt of attempts) await assert.rejects(attempt, /sharing is switched off/);
+  assert.deepEqual(sharingCalls(), [], 'nothing reached a sharing endpoint');
+  assert.equal(asked.length, before, 'no step up to wider access was asked for');
+  assert.ok(graph.calls.slice(calls).every((c) => !/createLink|invite|permissions/.test(c.path)));
+});
+
+test('with sharing switched on, the same calls reach OneDrive', async () => {
+  const od = new OneDrive(token, { sharing: true });
+  const folder = await od.createFolder('L2 (redcolumn session)');
+  const inner = graph.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
+    const path = new URL(String(input)).pathname;
+    if (path.endsWith('/createLink')) return Response.json({ link: { webUrl: 'https://1drv.ms/f/s!abc' } });
+    if (path.endsWith('/invite')) return Response.json({ value: [] });
+    return inner(input, init);
+  }) as typeof fetch;
+  const seen: string[] = [];
+  const outer = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => (seen.push(new URL(String(input)).pathname.replace(/^.*\/items\/[^/]+/, '')), outer(input, init))) as typeof fetch;
+  await od.shareWithLink(folder, 'reader');
+  await od.shareWithUser(folder, 'sam@x.com', 'Hello', 'reader');
+  assert.ok((await od.listPermissions(folder)).length > 0);
+  await od.setPermissionRole(folder, 'u', 'reader');
+  await od.removePermission(folder, 'u');
+  const sharing = seen.filter((p) => /^\/(createLink|invite|permissions)/.test(p));
+  assert.deepEqual(sharing, ['/createLink', '/invite', '/permissions', '/permissions/u', '/permissions/u']);
+});
+
+test('with sharing off, every sharing method refuses before any lookup, request or sign-in', async () => {
+  const asked: string[] = [];
+  // A fresh adapter that has seen nothing: a share ID would need redeeming, and a link would need the own drive.
+  const od = new OneDrive(async (scopes) => {
+    asked.push(scopes[0]!);
+    return 'token';
+  });
+  const attempts = [
+    () => od.shareWithUser('u!aHR0cHM6Ly9leGFtcGxl', 'sam@x.com', 'Hello', 'writer'),
+    () => od.listPermissions('u!aHR0cHM6Ly9leGFtcGxl'),
+    () => od.setPermissionRole('u!aHR0cHM6Ly9leGFtcGxl', 'u', 'reader'),
+    () => od.removePermission('u!aHR0cHM6Ly9leGFtcGxl', 'u'),
+    () => od.shareWithLink('i1', 'reader'),
+    () => od.shareWithLink('i1', 'writer', { expires: Date.UTC(2030, 0, 1) }),
+  ];
+  for (const attempt of attempts) await assert.rejects(attempt, /sharing is switched off/);
+  assert.deepEqual(graph.calls, [], 'no Graph request of any kind');
+  assert.deepEqual(asked, [], 'no token or scope step-up was asked for');
+});
+
+test('the sharing switch of a test cannot be used without a stand-in token', async () => {
+  // Without a token the adapter signs in for real; its `sharing` option must be ignored there.
+  const od = new OneDrive(undefined, { sharing: true });
+  await assert.rejects(() => od.listPermissions('i1'), /sharing is switched off/);
+  assert.deepEqual(graph.calls, []);
+});
+
+test('sharing calls are recognised however Graph would read the path', async () => {
+  const od = new OneDrive(token);
+  const fetchOf = od as unknown as { fetch(url: string, init: RequestInit, what: string): Promise<Response> };
+  for (const path of [
+    '/drives/d1/items/i1/createLink',
+    '/drives/d1/items/i1/CreateLink',
+    '/drives/d1/items/i1/createLink/',
+    '/drives/d1/items/i1/createLink?$select=id',
+    '/drives/d1/items/i1/createLink#frag',
+    '/drives/d1/items/i1/microsoft.graph.createLink',
+    '/drives/d1/items/i1/INVITE',
+    '/drives/d1/items/i1/Permissions',
+    '/drives/d1/items/i1/permissions/',
+    "/drives/d1/items/i1/permissions('u')",
+    '/drives/d1/items/i1/permissions/u/grant',
+    '/drives/d1/items/i1/PERMISSIONS/u?x=1',
+  ]) {
+    await assert.rejects(() => fetchOf.fetch(path, { method: 'POST' }, 'share'), /sharing is switched off/, path);
+  }
+  assert.deepEqual(graph.calls, [], 'none of them was sent');
+  // A call that is not a sharing call is still made.
+  await fetchOf.fetch('/me/drive/special/approot?$select=id,parentReference', {}, 'open the app folder');
+  assert.equal(graph.calls.length, 1);
 });
