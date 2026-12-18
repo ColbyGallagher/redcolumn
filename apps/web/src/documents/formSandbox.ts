@@ -1022,6 +1022,10 @@ export interface SandboxOptions {
 export class Sandbox {
   /** Names and properties a script used that the host does not have; each listed once. */
   readonly ignored = new Set<string>();
+  /** Lists something the host does not have: cut short, and at most IGNORED_MAX of them (a script cannot make this grow without end). */
+  private ignore(what: string) {
+    if (this.ignored.size < IGNORED_MAX) this.ignored.add(clip(what));
+  }
   private steps = 0;
   /** Characters and list items made so far by this run (see charge). */
   private allocated = 0;
@@ -1076,10 +1080,10 @@ export class Sandbox {
       if (c && c.k !== 'return') throw new ScriptError(`"${c.k}" outside a loop.`);
       return this.completion;
     } catch (e) {
-      if (e instanceof Thrown) throw new ScriptError(`The script stopped with an error: ${this.toStr(e.value instanceof ScriptObject ? (e.value.props.get('message') ?? 'Error') : e.value)}`);
+      if (e instanceof Thrown) throw new ScriptError(`The script stopped with an error: ${clip(this.toStr(e.value instanceof ScriptObject ? (e.value.props.get('message') ?? 'Error') : e.value))}`);
       // The engine's own refusals: too much text or too many items made at once, or the script's tree too deep to walk.
       if (e instanceof RangeError) throw new ScriptError(/length/i.test(e.message) ? 'The script used too much memory and was stopped.' : 'The script is nested too deeply and was stopped.');
-      if (e instanceof TypeError) throw new ScriptError(e.message);
+      if (e instanceof TypeError) throw new ScriptError(clip(e.message));
       throw e;
     } finally {
       this.running--;
@@ -1354,7 +1358,7 @@ export class Sandbox {
     if (s) s.vars.set(name, value);
     else if (this.globals.has(name)) {
       // Host globals are fixed; an undeclared name becomes the script's own top-level variable.
-      this.ignored.add(`${name} =`);
+      this.ignore(`${name} =`);
     } else {
       let top = scope;
       while (top.parent) top = top.parent;
@@ -1377,7 +1381,7 @@ export class Sandbox {
       case 'id': {
         const v = this.lookupName(n.name, scope);
         if (v === MISSING) {
-          this.ignored.add(n.name);
+          this.ignore(n.name);
           return undefined;
         }
         return v;
@@ -1414,7 +1418,7 @@ export class Sandbox {
         const args = n.args.map((a) => this.eval(a, scope, self));
         if (fn === undefined || fn === null) {
           // Not something the host provides: not run, reported.
-          this.ignored.add(`${label}()`);
+          this.ignore(`${label}()`);
           return undefined;
         }
         return this.invoke(fn, args, target, label);
@@ -1429,7 +1433,7 @@ export class Sandbox {
           const r = this.invoke(ctor, args, o, label);
           return r instanceof ScriptObject ? r : o;
         }
-        this.ignored.add(`new ${label}()`);
+        this.ignore(`new ${label}()`);
         return undefined;
       }
       case 'unary': {
@@ -1499,7 +1503,7 @@ export class Sandbox {
     if (target.k !== 'member') throw new ScriptError('Cannot assign to this.');
     const obj = this.eval(target.obj, scope, self);
     const key = this.toStr(target.computed ? this.eval(target.prop, scope, self) : (target.prop as { v: string }).v);
-    if (FORBIDDEN.has(key)) throw new ScriptError(`The property "${key}" is not allowed.`);
+    if (FORBIDDEN.has(key)) throw new ScriptError(`The property "${clip(key)}" is not allowed.`);
     if (obj instanceof ScriptObject) obj.props.set(key, value);
     else if (Array.isArray(obj)) {
       // A list that grows is counted before it does (a hole costs as much as an item), and refused past the cap.
@@ -1514,20 +1518,20 @@ export class Sandbox {
       } else if (/^\d+$/.test(key)) {
         grow(Number(key) + 1);
         obj[Number(key)] = value;
-      } else this.ignored.add(`${describe(target.obj)}.${key} =`);
+      } else this.ignore(`${describe(target.obj)}.${key} =`);
     } else if (obj instanceof HostObject) {
       if (Array.isArray(value)) this.checkList(value);
-      if (!obj.set(key, value)) this.ignored.add(`${obj.name}.${key} =`);
+      if (!obj.set(key, value)) this.ignore(`${obj.name}.${key} =`);
     } else if (obj instanceof RegExp && key === 'lastIndex') obj.lastIndex = this.toNum(value);
-    else if (obj === undefined || obj === null) throw new TypeError(`Cannot set "${key}" of ${String(obj)} (${describe(target.obj)}).`);
-    else this.ignored.add(`${describe(target.obj)}.${key} =`);
+    else if (obj === undefined || obj === null) throw new TypeError(`Cannot set "${clip(key)}" of ${String(obj)} (${describe(target.obj)}).`);
+    else this.ignore(`${describe(target.obj)}.${key} =`);
   }
 
   /** A property of a value, through the allowed lists only: never the real objects' prototypes. */
   getMember(obj: unknown, rawKey: unknown, label: string, forCall = false): unknown {
     const key = typeof rawKey === 'number' ? String(rawKey) : this.toStr(rawKey);
     if (FORBIDDEN.has(key)) throw new ScriptError(`The property "${key}" is not allowed.`);
-    if (obj === undefined || obj === null) throw new TypeError(`Cannot read "${key}" of ${String(obj)} (${label}).`);
+    if (obj === undefined || obj === null) throw new TypeError(`Cannot read "${clip(key)}" of ${String(obj)} (${label}).`);
     const method = (name: string, impl: (args: unknown[]) => unknown) => new HostFunction(name, (args) => impl(args));
     if (typeof obj === 'string') {
       if (key === 'length') return obj.length;
@@ -1568,7 +1572,7 @@ export class Sandbox {
       const v = obj.get(key);
       if (v !== MISSING) return v;
       // A call is reported where it is made, as the script wrote it.
-      if (!forCall) this.ignored.add(`${label}.${key}`);
+      if (!forCall) this.ignore(`${label}.${key}`);
       return undefined;
     } else if (obj instanceof RegExp) {
       if (REGEXP_PROPS.has(key)) return obj[key as 'source'];
@@ -1595,7 +1599,7 @@ export class Sandbox {
       if (key === 'length') return obj instanceof ScriptFunction ? obj.params.length : 0;
     }
     if (forCall) return undefined;
-    this.ignored.add(`${label}.${key}`);
+    this.ignore(`${label}.${key}`);
     return undefined;
   }
 
@@ -1958,6 +1962,16 @@ export function propOf(v: unknown, key: string): unknown {
 }
 
 /** How an expression reads in a report: `app.alert`, `this.getField`, `util.printf`. */
+/** The most characters of script text that go into a message. */
+export const MESSAGE_CHARS = 200;
+/** At most this many things the host does not have are listed for one run. */
+const IGNORED_MAX = 100;
+
+/** Text a script made, cut short for a message: a script may make a string of millions of characters. */
+export function clip(text: string): string {
+  return text.length > MESSAGE_CHARS ? `${text.slice(0, MESSAGE_CHARS)}…` : text;
+}
+
 function describe(n: Node): string {
   switch (n.k) {
     case 'id':

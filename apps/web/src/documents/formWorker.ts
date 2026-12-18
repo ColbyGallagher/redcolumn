@@ -75,7 +75,7 @@ export function runFormJob(req: FormRequest, onScript: (field: string, event: Sc
         const v = rt.values.get(n) ?? '';
         const f = rt.format(n);
         if (changed.length >= RESULT_FIELDS_MAX || chars + v.length + f.text.length > RESULT_CHARS_MAX) {
-          rt.notes.push({ field: n, event: 'calculate', text: `stopped: ${TOO_MUCH_DATA}` });
+          rt.note(n, 'calculate', `stopped: ${TOO_MUCH_DATA}`);
           continue;
         }
         chars += v.length + f.text.length;

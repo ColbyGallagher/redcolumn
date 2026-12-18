@@ -7,7 +7,7 @@
  * (sending mail, opening pages, changing other fields' look) is not run and is reported in `notes`.
  */
 
-import { HostFunction, HostObject, MISSING, NEW, Sandbox, SCRIPT_STEPS, ScriptError, StepBudget, parseScript, propOf, scriptObject, scriptRegExp, truthy, type Node } from './formSandbox';
+import { HostFunction, HostObject, MISSING, MESSAGE_CHARS, NEW, Sandbox, SCRIPT_STEPS, ScriptError, StepBudget, parseScript, propOf, scriptObject, scriptRegExp, truthy, type Node } from './formSandbox';
 import { DATE_FORMATS, TIME_FORMATS, dateFormat, dateProblem, makeNumber, maskKeystroke, numberFormat, numberKeystroke, parseDateEx, percentFormat, printd, printf, printfSize, printx, rangeProblem, specialFormat, specialKeystroke } from './afFormat';
 import { calculate, numberValue, type CalcOp } from './formScripts';
 
@@ -111,6 +111,9 @@ function storedValue(v: unknown, sandbox: Sandbox): string {
 /** The most app.alert messages kept, and the most characters in all of them (the rest are dropped): they are shown to the user in one notice. */
 export const ALERTS_MAX = 20;
 export const ALERTS_CHARS = 10_000;
+/** What one request may report about scripts: this many notes, this many characters in all (then a last one says how many more). */
+export const NOTES_MAX = 100;
+export const NOTES_CHARS = 20_000;
 
 /** The longest value a script may leave in one field, and the most characters in all the values of one request (the script that would pass either is stopped, not stored). */
 export const VALUE_CHARS = 1_000_000;
@@ -129,11 +132,17 @@ export interface RuntimeOptions {
 /** Names one script of one field, for `RuntimeOptions.skip`. */
 export const scriptKey = (field: string, event: ScriptEvent) => `${event}\u0000${field}`;
 
+const clipMessage = (t: string) => (t.length > MESSAGE_CHARS + 40 ? `${t.slice(0, MESSAGE_CHARS + 40)}…` : t);
+
 export const TOO_LONG = 'The script took too long and was stopped.';
 
 export class FormRuntime {
   readonly values = new Map<string, string>();
+  /** What the scripts did not do (at most NOTES_MAX, NOTES_CHARS characters in all, and a last one that counts the rest). Add through note(). */
   readonly notes: ScriptNote[] = [];
+  private noteChars = 0;
+  private notesLeftOut = 0;
+  private noteMore: ScriptNote | null = null;
   /** app.alert messages, in order (at most ALERTS_MAX of them, ALERTS_CHARS characters in all). */
   readonly alerts: string[] = [];
   private alertChars = 0;
@@ -339,8 +348,20 @@ export class FormRuntime {
     }
   }
 
-  private note(field: string, event: ScriptEvent, text: string) {
-    if (!this.notes.some((n) => n.field === field && n.event === event && n.text === text)) this.notes.push({ field, event, text });
+  /** Adds a note. Every note goes through here: its text is cut short, and past the caps the rest are only counted. */
+  note(field: string, event: ScriptEvent, text: string) {
+    field = clipMessage(field);
+    text = clipMessage(text);
+    if (this.notes.some((n) => n.field === field && n.event === event && n.text === text)) return;
+    if (this.notesLeftOut === 0 && this.notes.length < NOTES_MAX - 1 && this.noteChars + text.length <= NOTES_CHARS) {
+      this.notes.push({ field, event, text });
+      this.noteChars += text.length;
+      return;
+    }
+    this.notesLeftOut++;
+    const more = `... ${this.notesLeftOut} more`;
+    if (this.noteMore) this.noteMore.text = more;
+    else this.notes.push((this.noteMore = { field: '', event, text: more }));
   }
 
   /** The value with the event's change spliced in (AFMergeChange). */

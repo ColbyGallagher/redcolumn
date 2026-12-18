@@ -7,15 +7,19 @@
  * "123.5", and deleting a refused letter before the answer arrives deletes that letter and nothing else).
  */
 
-/** A change to a text: `remove` characters at `start` became `add`. */
+/** A change to a text: `remove` characters at `start` became `add`. Characters are code points, never halves of a surrogate pair. */
 export interface Edit {
   start: number;
   remove: number;
   add: string;
 }
 
-/** The change that made `prev` into `next`: what they do not share at the start and the end. */
+/** The change that made `prev` into `next`: what they do not share at the start and the end, in code points. */
 export function diffEdit(prev: string, next: string): Edit {
+  return diffPoints([...prev], [...next]);
+}
+
+function diffPoints(prev: string[], next: string[]): Edit {
   let start = 0;
   while (start < prev.length && start < next.length && prev[start] === next[start]) start++;
   let endPrev = prev.length;
@@ -24,7 +28,7 @@ export function diffEdit(prev: string, next: string): Edit {
     endPrev--;
     endNext--;
   }
-  return { start, remove: endPrev - start, add: next.slice(start, endNext) };
+  return { start, remove: endPrev - start, add: next.slice(start, endNext).join('') };
 }
 
 /** One character the box has held. */
@@ -57,12 +61,15 @@ export class KeystrokeFilter {
   /**
    * `ask(before, after)` says whether the script accepts the change of `before` into `after`; `settle(text,
    * caret)` puts `text` in the box when every change has been answered and the box shows something else, and
-   * `caret(offset)` says where an offset in the text the box showed lands in `text`.
+   * `caret(offset)` says where an offset in the text the box showed lands in `text`. `settle` returns false
+   * when the box cannot take the text now (an IME is composing): the filter then still counts the box as showing
+   * what it showed, and settles once the next `type` has been answered (the editor calls it with the box's
+   * text when the composition ends, even if that text is unchanged).
    */
   constructor(
     initial: string,
     private readonly ask: (before: string, after: string) => Promise<boolean>,
-    private readonly settle: (text: string, caret: (offset: number) => number) => void,
+    private readonly settle: (text: string, caret: (offset: number) => number) => unknown,
   ) {
     this.accepted = initial;
     this.shown = initial;
@@ -89,10 +96,9 @@ export class KeystrokeFilter {
 
   /** The box now shows `next`. */
   type(next: string): void {
-    const edit = diffEdit(this.shown, next);
-    // diffEdit counts UTF-16 units; the items are code points, so map the unit offsets to item offsets.
-    const start = [...this.shown.slice(0, edit.start)].length;
-    const remove = [...this.shown.slice(edit.start, edit.start + edit.remove)].length;
+    // Code points throughout: a change never starts or ends inside a surrogate pair.
+    const edit = diffPoints([...this.shown], [...next]);
+    const { start, remove } = edit;
     this.shown = next;
     const visible = this.items.filter((i) => !i.deleted);
     const removed = visible.slice(start, start + remove);
@@ -140,8 +146,9 @@ export class KeystrokeFilter {
           const kept = items.slice(0, last + 1).filter((i) => i.accepted && !i.gone).map((i) => i.ch).join('');
           return kept.length;
         };
+        // The box takes the text now, or later: until it has, the filter's idea of what the box shows stays.
+        if (this.settle(final, caret) === false) return;
         this.shown = final;
-        this.settle(final, caret);
       }
       this.items = KeystrokeFilter.fresh(final);
     }

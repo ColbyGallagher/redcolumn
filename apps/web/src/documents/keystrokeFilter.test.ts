@@ -129,29 +129,113 @@ function seeded(seed: number) {
   };
 }
 
-test('property: typing, deleting and delayed answers settle on the user edits minus exactly the refused characters', async () => {
-  const rand = seeded(20260101);
+/** A script that accepts everything. */
+const everything = async () => true;
+const LONE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+/** Types `from` then edits it into `to` in one change, and returns what the box settles on. */
+async function edit(from: string, to: string, ask: (b: string, a: string) => Promise<boolean> = everything) {
+  let box = to;
+  const f = new KeystrokeFilter(from, ask, (t) => (box = t));
+  f.type(to);
+  await f.whenSettled();
+  return { box, accepted: f.accepted };
+}
+
+test('a change never splits a surrogate pair: emoji that share a high surrogate', async () => {
+  assert.deepEqual(diffEdit('😀', '😁'), { start: 0, remove: 1, add: '😁' });
+  assert.deepEqual(diffEdit('😀😁', '😁'), { start: 0, remove: 1, add: '' });
+  assert.deepEqual(diffEdit('😀', '😁😀'), { start: 0, remove: 0, add: '😁' });
+  // A script that accepts everything leaves the box as the user made it.
+  assert.deepEqual(await edit('😀', '😁'), { box: '😁', accepted: '😁' });
+  assert.deepEqual(await edit('😀😁', '😁'), { box: '😁', accepted: '😁' });
+  assert.deepEqual(await edit('😀', '😁😀'), { box: '😁😀', accepted: '😁😀' });
+});
+
+test('a refused emoji is taken out whole, and the one beside it stays', async () => {
+  const noDevil: (b: string, a: string) => Promise<boolean> = async (_b, a) => !a.includes('😈');
+  assert.deepEqual(await edit('😀', '😀😈', noDevil), { box: '😀', accepted: '😀' });
+  assert.deepEqual(await edit('😀', '😈😀', noDevil), { box: '😀', accepted: '😀' });
+  // 😀 and 😈 share their high surrogate: replacing one by the other and being refused puts the first back.
+  assert.deepEqual(await edit('😀', '😈', noDevil), { box: '😀', accepted: '😀' });
+});
+
+test('a combining mark is its own character: refusing only the mark keeps its base, refusing a pair removes both', async () => {
+  const noGrave: (b: string, a: string) => Promise<boolean> = async (_b, a) => !a.includes('\u0300');
+  // e + a refused mark: the mark goes, the e stays.
+  assert.deepEqual(await edit('e', 'e\u0300', noGrave), { box: 'e', accepted: 'e' });
+  // e with an accepted acute accent, the user swaps it for a refused grave one: the acute accent comes back.
+  assert.deepEqual(await edit('e\u0301', 'e\u0300', noGrave), { box: 'e\u0301', accepted: 'e\u0301' });
+  // A base and its mark typed in one change (a paste) are refused together.
+  assert.deepEqual(await edit('x', 'xe\u0300', noGrave), { box: 'x', accepted: 'x' });
+});
+
+test('an IME composing while a refusal settles: the settle waits, then the composed text is replayed on it', async () => {
+  const applied: string[] = [];
+  let composing = false;
+  let box = '12';
+  const f = new KeystrokeFilter('12', numeric, (text) => {
+    if (composing) return false;
+    applied.push(text);
+    box = text;
+    return true;
+  });
+  box = '12a';
+  f.type(box); // "a" typed, the answer is still on its way
+  composing = true; // the IME starts
+  await f.whenSettled(); // the refusal arrives while it composes: the box cannot take it
+  assert.deepEqual(applied, [], 'nothing was put in the box during the composition');
+  assert.equal(box, '12a');
+  box = '12a3'; // the IME commits "3"
+  composing = false;
+  f.type(box); // compositionend types what the box holds
+  await f.whenSettled();
+  assert.deepEqual(applied, ['123'], 'the refused "a" goes and the valid "3" stays');
+  assert.equal(f.accepted, '123');
+});
+
+test('a settle that waits is applied at the end of the composition even when the box text did not change', async () => {
+  const applied: string[] = [];
+  let composing = true;
+  const f = new KeystrokeFilter('12', numeric, (text) => {
+    if (composing) return false;
+    applied.push(text);
+    return true;
+  });
+  f.type('12a');
+  await f.whenSettled();
+  assert.deepEqual(applied, []);
+  composing = false;
+  f.type('12a'); // compositionend with the text as it was
+  await f.whenSettled();
+  assert.deepEqual(applied, ['12']);
+});
+
+// The alphabets of the property test: what the user may type, and what the script refuses.
+const GOOD = ['0', '1', '7', '9', '😀', '😁', '🇦', '\u00e9', '\u00df', '\u0301', '\u4e00'];
+const BAD = ['a', 'x', '😈', '🇧', 'ж', '\u0300', 'ü'];
+const REFUSES = (after: string) => ![...after].some((c) => BAD.includes(c));
+
+async function property(seed: number, runs: number) {
+  const rand = seeded(seed);
   const int = (n: number) => Math.floor(rand() * n);
-  for (let run = 0; run < 400; run++) {
-    // The oracle: every character the user has typed and not deleted, and whether the script will refuse it
-    // (a letter: the script accepts digits only). Pastes are all digits or all letters.
-    let items = [...String(int(1000))].map((ch) => ({ ch, bad: false }));
+  for (let run = 0; run < runs; run++) {
+    // The oracle: every character the user has typed and not deleted, and whether the script refuses it.
+    let items = Array.from({ length: int(4) }, () => ({ ch: GOOD[int(GOOD.length)]!, bad: false }));
     const text = () => items.map((i) => i.ch).join('');
     let box = text();
     let gate: (() => void) | null = null;
-    let release!: () => void;
-    const ask = (before: string, after: string) =>
+    const ask = (_before: string, after: string) =>
       new Promise<boolean>((resolve) => {
-        void before;
-        const answer = () => resolve(/^\d*$/.test(after));
         // Each answer waits until the test lets it in.
-        release = () => ((gate = null), answer());
-        gate = release;
+        gate = () => ((gate = null), resolve(REFUSES(after)));
       });
+    const where = `seed ${seed} run ${run}`;
     const f = new KeystrokeFilter(box, ask, (settled) => {
       // Every character still waiting has been answered: the refused ones go.
       items = items.filter((i) => !i.bad);
-      assert.equal(settled, text(), `run ${run}: the settled text`);
+      assert.equal(settled, text(), `${where}: the settled text`);
+      assert.ok(!LONE.test(settled), `${where}: a lone surrogate in the settled text`);
       box = settled;
     });
     const tick = async () => {
@@ -162,27 +246,35 @@ test('property: typing, deleting and delayed answers settle on the user edits mi
     const ops = 4 + int(14);
     for (let n = 0; n < ops; n++) {
       const kind = rand();
-      if (kind < 0.55 || items.length === 0) {
+      if (kind < 0.45 || items.length === 0) {
         const bad = rand() < 0.4;
         const len = rand() < 0.8 ? 1 : 2 + int(2);
-        const chars = Array.from({ length: len }, () => (bad ? 'abx'[int(3)]! : String(int(10)))).join('');
-        const at = int(items.length + 1);
-        items.splice(at, 0, ...[...chars].map((ch) => ({ ch, bad })));
-      } else {
+        const pool = bad ? BAD : GOOD;
+        const chars = Array.from({ length: len }, () => pool[int(pool.length)]!);
+        items.splice(int(items.length + 1), 0, ...chars.map((ch) => ({ ch, bad })));
+      } else if (kind < 0.8) {
         const at = int(items.length);
         items.splice(at, 1 + int(Math.min(3, items.length - at)));
+      } else {
+        // A selection replaced by typing (one change): what is typed is acceptable.
+        const at = int(items.length);
+        items.splice(at, 1 + int(Math.min(3, items.length - at)), ...Array.from({ length: 1 + int(2) }, () => ({ ch: GOOD[int(GOOD.length)]!, bad: false })));
       }
       box = text();
       f.type(box);
       if (rand() < 0.5) await tick();
     }
-    // Let every answer in.
     let done = false;
     void f.whenSettled().then(() => (done = true));
     for (let k = 0; k < 200 && !done; k++) await tick();
-    assert.ok(done, `run ${run}: did not settle`);
+    assert.ok(done, `${where}: did not settle`);
     const want = items.filter((i) => !i.bad).map((i) => i.ch).join('');
-    assert.equal(f.accepted, want, `run ${run}: accepted`);
-    assert.equal(box, want, `run ${run}: what the box shows`);
+    assert.equal(f.accepted, want, `${where}: accepted`);
+    assert.equal(box, want, `${where}: what the box shows`);
+    assert.ok(!LONE.test(box), `${where}: a lone surrogate in the box`);
   }
+}
+
+test('property: typing, deleting and delayed answers settle on the user edits minus exactly the refused characters (emoji, combining marks, non-ASCII)', async () => {
+  for (const seed of [20260101, 1, 2, 3, 42, 1337, 987654321, 0xdeadbeef, 7, 99, 2024, 31337]) await property(seed, 150);
 });

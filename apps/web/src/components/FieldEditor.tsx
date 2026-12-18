@@ -28,12 +28,14 @@ export function FieldEditor({ field, form, widget, viewer, onCommit, onCancel }:
     field.value,
     async (before, after) => (await runFormScripts({ op: 'keystroke', fields: toRuntimeFields(form.fields), calcOrder: form.calcOrder, skip: [], name: field.name, before, after })).ok,
     (text, caret) => {
-      // An input composing text (an IME) is left alone: the next change is replayed once it ends.
-      if (composing.current) return;
+      // An input composing text (an IME) is left alone: the filter keeps the text it settles on, and settles
+      // again when the composition ends (onCompositionEnd types what the box then holds).
+      if (composing.current) return false;
       const el = ref.current;
       // The caret goes where it was in the text, less what was taken out in front of it.
       if (el && el.selectionStart != null && el.selectionEnd != null) restore.current = [caret(el.selectionStart), caret(el.selectionEnd)];
       setValue(text);
+      return true;
     },
   );
   const done = useRef(false);
@@ -130,7 +132,8 @@ export function FieldEditor({ field, form, widget, viewer, onCommit, onCancel }:
     },
     onCompositionEnd: (e: React.CompositionEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       composing.current = false;
-      // What was composed is one change, now that it is done.
+      // What was composed is one change, now that it is done. A refusal that arrived during the composition is
+      // applied now too, and the composed text is replayed on top of it, so refused letters go and valid ones stay.
       if (hasKeystroke) filter.current!.type(e.currentTarget.value);
     },
     onBlur: finishTyped,
