@@ -318,9 +318,13 @@ export function markupsFromXfdf(xml: string, invertFor: (pageIndex: number) => M
       ink: (find(a, 'inklist')?.children ?? []).map((g) => pairs(g.text)),
       line: a.attrs.start && a.attrs.end ? [toPage(...(a.attrs.start.split(',').map(Number) as [number, number])), toPage(...(a.attrs.end.split(',').map(Number) as [number, number]))] : null,
       ...(quads.length ? { quads } : {}),
+      ...(a.name === 'fileattachment' ? { file: attachedFile(a) } : {}),
       link: null,
     };
-    for (const { pdfAnnot: _none, ...m } of importAnnotations(pageIndex, [annotation]).markups) {
+    const found = importAnnotations(pageIndex, [annotation]).markups;
+    // A stamp named by its icon (Approved, Draft, ...) has no appearance here: its wording is its name.
+    if (!found.length && subtype === 'Stamp') found.push(...iconStamp(a, rect, pageIndex));
+    for (const { pdfAnnot: _none, ...m } of found) {
       out.push({ ...m, id: a.attrs.name || m.id, createdAt: date(a.attrs.creationdate ?? a.attrs.date), modifiedAt: date(a.attrs.date), ...(a.attrs.subject ? { subject: a.attrs.subject } : {}) });
     }
   });
@@ -345,6 +349,55 @@ export function markupsFromXfdf(xml: string, invertFor: (pageIndex: number) => M
     pending.splice(0, pending.length, ...later);
   }
   return out.map((m) => (m.replies?.length ? m : (({ replies: _r, ...rest }) => rest)(m) as Markup));
+}
+
+/**
+ * A `fileattachment`'s file from its `data` element (XFDF: hex or plain bytes). Null when there is
+ * none, or it is compressed (`filter`), which this synchronous reader does not undo.
+ */
+function attachedFile(a: XmlNode): { name: string; data: Uint8Array } | null {
+  const d = a.children.find((c) => c.name === 'data');
+  if (!d || d.attrs.filter) return null;
+  const body = d.text.replace(/\s+/g, '');
+  let data: Uint8Array;
+  if ((d.attrs.encoding ?? 'hex').toLowerCase() === 'hex') {
+    if (!/^(?:[0-9a-f]{2})*$/i.test(body)) return null;
+    data = Uint8Array.from(body.match(/../g) ?? [], (h) => parseInt(h, 16));
+  } else data = Uint8Array.from(d.text, (c) => c.charCodeAt(0) & 255);
+  return { name: a.attrs.file || 'attachment', data };
+}
+
+/**
+ * A standard stamp from its icon name (`NotApproved` reads NOT APPROVED), in a box the size of the
+ * stamp. XFDF turns a stamp counterclockwise and its rect holds the turned stamp; ours turns clockwise.
+ */
+function iconStamp(a: XmlNode, rect: { x: number; y: number; w: number; h: number }, pageIndex: number): Markup[] {
+  const icon = (a.attrs.icon ?? '').replace(/^S[BH](?=[A-Z])/, '');
+  const words = icon.replace(/([a-z])([A-Z])/g, '$1 $2').toUpperCase().trim() || (a.attrs.subject ?? 'STAMP').toUpperCase();
+  const turn = ((Math.round(Number(a.attrs.rotation ?? 0) / 90) % 4) + 4) % 4;
+  const [w, h] = turn % 2 ? [rect.h, rect.w] : [rect.w, rect.h];
+  const cx = rect.x + rect.w / 2;
+  const cy = rect.y + rect.h / 2;
+  const comment = find(a, 'contents')?.text ?? '';
+  return [
+    {
+      id: '',
+      type: 'stamp',
+      pageIndex,
+      points: [
+        [cx - w / 2, cy - h / 2],
+        [cx + w / 2, cy + h / 2],
+      ],
+      style: { stroke: a.attrs.color ?? '#ff0000', fill: null, width: 2, opacity: a.attrs.opacity ? Number(a.attrs.opacity) : 1 },
+      stamp: { lines: [words], frame: 'rounded' },
+      ...(turn ? { rotation: (360 - turn * 90) % 360 } : {}),
+      ...(comment ? { comment } : {}),
+      status: 'none',
+      author: a.attrs.title ?? '',
+      createdAt: 0,
+      modifiedAt: 0,
+    },
+  ];
 }
 
 /** The inverse of an affine matrix (page space ← user space), or null if it is singular. */
