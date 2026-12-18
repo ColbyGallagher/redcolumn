@@ -364,7 +364,7 @@ export function importAnnotations(
     const popupAt = t?.owned.find((i) => byIndex.get(i)?.subtype === 'Popup');
     if (popupAt !== undefined) {
       const p = byIndex.get(popupAt)!;
-      m.popup = { rect: { ...p.rect }, open: page?.annots[popupAt]?.Open === true };
+      m.popup = { rect: { ...p.rect }, open: rawOf(p)?.Open === true };
     }
     if (r) {
       const fields = extras ? importColumnData(r.BSIColumnData, extras.columns) : undefined;
