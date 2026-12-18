@@ -13,6 +13,7 @@
     "check:tests": "node scripts/check-test-files.mjs",
     "check:e2e-coverage": "node scripts/check-e2e-coverage.mjs",
     "check:help-coverage": "node scripts/check-help-coverage.mjs",
+    "check:unsafe": "node scripts/check-unsafe.mjs",
     "i18n:extract": "pnpm --filter @nb/i18n extract",
     "i18n:check": "pnpm --filter @nb/i18n check",
     "dev": "pnpm --filter @nb/web dev",
@@ -43,6 +44,8 @@
   },
   "devDependencies": {
     "gifenc": "^1.0.3",
-    "pngjs": "^7.0.0"
+    "pngjs": "^7.0.0",
+    "tree-sitter-typescript": "0.23.2",
+    "web-tree-sitter": "0.27.2"
   }
 }

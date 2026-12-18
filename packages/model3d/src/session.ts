@@ -841,6 +841,7 @@ export class ModelSession implements ModelControls {
     const categories = [...new Set((await model.getItemsWithGeometryCategories()).filter((c): c is string => !!c))];
     if (!categories.length) return {};
     // IFC class names are letters, digits and underscores, so they need no escaping.
+    // unsafe-ok: c is checked against ^\w+$ just before, so it holds no character special in a pattern
     return model.getItemsOfCategories(categories.filter((c) => /^\w+$/.test(c)).map((c) => new RegExp(`^${c}$`)));
   }
 

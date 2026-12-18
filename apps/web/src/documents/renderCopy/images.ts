@@ -1,4 +1,5 @@
-import { decodePDFRawStream, PDFArray, PDFDict, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFStream, type PDFContext } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFStream, type PDFContext } from 'pdf-lib';
+import { decodePdfStream } from '@nb/markup/inflate';
 
 /**
  * Pictures far sharper than the page shows them (a 24-megapixel photo placed three inches wide, a
@@ -84,7 +85,7 @@ export async function rescale(ref: PDFRef, img: Rescalable, size: { width: numbe
   if (img.format === 'jpeg') {
     source = await createImageBitmap(new Blob([old.contents as BlobPart], { type: 'image/jpeg' }), resize);
   } else {
-    const raw = decodePDFRawStream(old).decode();
+    const raw = decodePdfStream(old);
     if (raw.length < img.width * img.height * img.channels) throw new Error('The picture has fewer pixels than its size says');
     const rgba = new Uint8ClampedArray(img.width * img.height * 4);
     for (let i = 0, j = 0; i < rgba.length; i += 4, j += img.channels) {

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, decodePDFRawStream } from 'pdf-lib';
+import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream } from 'pdf-lib';
+import { decodePdfStream } from './inflateBounded.ts';
 import { exportWithAnnotations } from './export.ts';
 import { markupShape } from './geometry.ts';
 import { DEFAULT_STYLES, type Markup, type Point } from './model.ts';
@@ -122,7 +123,7 @@ test('cell fonts, sizes and colours are in the saved PDF, and the formats come b
   const dict = context.lookup(page.node.Annots()!.get(0), PDFDict);
   const ap = context.lookup(dict.get(PDFName.of('AP')), PDFDict);
   const stream = context.lookup(ap.get(PDFName.of('N'))) as PDFRawStream;
-  const content = new TextDecoder('latin1').decode(decodePDFRawStream(stream).decode());
+  const content = new TextDecoder('latin1').decode(decodePdfStream(stream));
   assert.match(content, /\/F1 20 Tf/, 'the second cell has a font of its own');
   assert.match(content, /1 0 0 rg/, 'and a colour');
   const fonts = context.lookup(context.lookup(stream.dict.get(PDFName.of('Resources')), PDFDict).get(PDFName.of('Font')), PDFDict);

@@ -7,6 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { escapeRegExp } from '../../../scripts/lib/safe-node.mjs';
 
 const SERVER = process.env.E2E_SERVER_URL?.replace(/\/$/, '');
 const EMAIL = process.env.E2E_SERVER_EMAIL ?? '';
@@ -128,7 +129,7 @@ const history = (page: Page, id: string) => row(page, id).locator('.status-histo
 const tickBox = (page: Page, id: string) => row(page, id).getByRole('checkbox', { name: 'Checkmark' });
 
 const menuItem = (page: Page, label: string): Locator =>
-  page.locator('.ctx-menu .menu-item').filter({ has: page.locator('.label', { hasText: new RegExp(`^${label}$`) }) }).first();
+  page.locator('.ctx-menu .menu-item').filter({ has: page.locator('.label', { hasText: new RegExp(`^${escapeRegExp(label)}$`) }) }).first();
 
 async function rowMenu(page: Page, id: string): Promise<void> {
   await idCell(page, id).click({ button: 'right' });
