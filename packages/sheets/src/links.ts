@@ -1,3 +1,4 @@
+import { escapeRegExp } from './escapeRegExp.ts';
 import { scoreEvidence, type EvidenceKey } from './confidence.ts';
 import { isDrawingNumberShape } from './detect.ts';
 import { templateRegex } from './standard.ts';
@@ -55,7 +56,7 @@ export interface DetectedLink {
 }
 
 /** Civil sets letter sections AA, BB, CC: the same letter twice, never two different letters (TO, OF). */
-const DOUBLED = Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ', (c) => c + c).join('|');
+const DOUBLED = 'AA|BB|CC|DD|EE|FF|GG|HH|II|JJ|KK|LL|MM|NN|OO|PP|QQ|RR|SS|TT|UU|VV|WW|XX|YY|ZZ';
 /**
  * Detail/section identifiers in callout bubbles and titles: 3, 12, 3A, A, B2, AA; section titles
  * repeat theirs (A-A, 1-1). Shared with taught marks, so both read the same identifiers.
@@ -230,9 +231,8 @@ function wordsPattern(words: readonly string[]): RegExp | null {
   const parts = words
     .map((w) => w.trim().toUpperCase())
     .filter(Boolean)
-    .sort((a, b) => b.length - a.length)
-    .map((w) => w.split(/\s+/).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s?'));
-  return parts.length ? new RegExp(`\\b(?:${parts.join('|')})\\b`) : null;
+    .sort((a, b) => b.length - a.length);
+  return parts.length ? new RegExp(`\\b(?:${parts.map((w) => w.split(/\s+/).map(escapeRegExp).join('\\s?')).join('|')})\\b`) : null;
 }
 
 /**

@@ -1,5 +1,6 @@
 // Shared set-up and moves for the tool demo GIFs (scripts/help/gifs/*.cjs): the ribbon layout,
 // the panels folded away so the drawing fills the view, and the sample plan zoomed on one room.
+const { escapeRegExp } = require('../lib/safe-node.mjs');
 const VIEWPORT = { width: 1600, height: 780 };
 // Wide enough that the ribbon shows every group in full (a narrower window folds groups into dropdowns).
 const WIDE = { width: 1600, height: 780 };
@@ -85,7 +86,7 @@ async function ribbon(h, rec, tab, command) {
   // Some Modify commands live in a drop-down button: open it, then pick the item.
   const via = DROPDOWN_ITEMS[command];
   if (!via) return rec.click(direct);
-  await rec.click(page.locator('.rb-body button.rb-btn', { hasText: new RegExp(`^\\s*${via[0]}`) }).first());
+  await rec.click(page.locator('.rb-body button.rb-btn', { hasText: new RegExp(`^\\s*${escapeRegExp(via[0])}`) }).first());
   await rec.hold(250);
   await rec.click(
     page
@@ -118,7 +119,7 @@ async function markupTool(h, rec, tool) {
 /** Recorded: opens a menu from the menu bar and follows `path`, hovering submenus and clicking the last item. */
 async function menuPath(h, rec, title, ...path) {
   const { page } = h;
-  const top = page.locator('.menubar .menu-title', { hasText: new RegExp(`^${title}$`) });
+  const top = page.locator('.menubar .menu-title', { hasText: new RegExp(`^${escapeRegExp(title)}$`) });
   if (await top.count()) await rec.click(top);
   else {
     // The top bar is one row: the menus are submenus of the redcolumn mark's menu.
@@ -126,7 +127,7 @@ async function menuPath(h, rec, title, ...path) {
     await rec.hold(200);
     const sub = page
       .locator('.brand-drop .menu-sub > .menu-item')
-      .filter({ has: page.locator('.label', { hasText: new RegExp(`^${title}$`) }) })
+      .filter({ has: page.locator('.label', { hasText: new RegExp(`^${escapeRegExp(title)}$`) }) })
       .first();
     const c = await rec.centre(sub);
     await rec.move(c.x, c.y);
