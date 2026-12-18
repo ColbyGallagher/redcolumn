@@ -1,6 +1,8 @@
 import { app } from 'electron';
 import { autoUpdater } from 'electron-updater';
-import { UpdateService, canSelfUpdate, updateChannel, type NativeUpdater } from './update-service';
+import path from 'node:path';
+import { MacUpdater } from './mac-update';
+import { UpdateService, canSelfUpdate, canSelfUpdateMac, updateChannel, type NativeUpdater } from './update-service';
 
 /** The repository whose releases carry the installer. */
 const RELEASES_API = 'https://api.github.com/repos/ColbyGallagher/redcolumn/releases/latest';
@@ -29,9 +31,10 @@ async function fetchLatest(): Promise<{ tag: string; url: string } | null> {
 /**
  * The installed Windows app updates itself: electron-updater reads latest.yml from the newest
  * GitHub release, downloads the installer in the background, checks its SHA-512 against that file
- * and runs it when the app quits (or when the person restarts into it). Anywhere else (the Mac
- * app, which is not signed with a Developer ID, and a build run from source) the person is told
- * and opens the release page.
+ * and runs it when the app quits (or when the person restarts into it). The Mac app is not signed
+ * with a Developer ID, so Squirrel.Mac cannot update it; it uses MacUpdater (mac-update.ts) instead,
+ * which falls back to the release page whenever it cannot install. A build run from source only
+ * tells the person, who opens the release page.
  *
  * Windows on Arm updates itself from latest-arm64.yml instead (see updateChannel). The NSIS
  * updater does not look at the architecture, so it must never read latest.yml: that describes the
@@ -51,6 +54,23 @@ function nativeUpdater(): NativeUpdater | null {
   return autoUpdater;
 }
 
+/** The Mac's own updater, kept in the app's data folder (the DMG, the install script, a failure note). */
+function macUpdater(): MacUpdater | null {
+  if (!canSelfUpdateMac({ packaged: app.isPackaged, platform: process.platform, arch: process.arch })) return null;
+  const updater = new MacUpdater({
+    current: app.getVersion(),
+    arch: process.arch,
+    execPath: process.execPath,
+    pid: process.pid,
+    dir: path.join(app.getPath('userData'), 'pending-update'),
+    quit: () => app.quit(),
+  });
+  // An update downloaded but not restarted into is installed once the app has quit.
+  app.on('will-quit', () => updater.installOnQuit());
+  return updater;
+}
+
 export function createUpdater(hasUnsavedChanges: () => boolean): UpdateService {
-  return new UpdateService({ current: app.getVersion(), native: nativeUpdater(), fetchLatest, hasUnsavedChanges });
+  const mac = macUpdater();
+  return new UpdateService({ current: app.getVersion(), native: mac ?? nativeUpdater(), releasePageOnError: mac !== null, fetchLatest, hasUnsavedChanges });
 }

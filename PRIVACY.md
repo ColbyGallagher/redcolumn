@@ -51,11 +51,12 @@ browser type and the pages requested, and handle it under their own privacy poli
 
 ## Checking for updates (desktop app)
 
-In the desktop app, Help › Check for Updates (and only when you choose it) asks GitHub for the
-newest release of this project, `api.github.com/repos/ColbyGallagher/redcolumn/releases/latest`.
-GitHub receives your IP address and the request's standard headers, and handles them under its
-privacy policy. Nothing from your documents is sent. Nothing is downloaded until you open the
-release page and choose to.
+In the desktop app, Help › Check for Updates (and the installed app, a few seconds after launch) asks
+GitHub for the newest release of this project (`api.github.com/repos/ColbyGallagher/redcolumn/releases/latest`,
+or that release's update file). GitHub receives your IP address and the request's standard headers, and
+handles them under its privacy policy. Nothing from your documents is sent. The installed Windows and Mac
+apps download a newer version from that GitHub release (on a Mac, the DMG named in `latest-mac.yml` or
+`latest-arm64-mac.yml`); elsewhere nothing is downloaded until you open the release page and choose to.
 
 ## The downloads page
 
