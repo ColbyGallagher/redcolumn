@@ -197,7 +197,7 @@ export const COVERAGE: Record<string, Coverage> = {
   'file.saveAs': { spec: 'document' },
   'file.share': { spec: 'file-roundtrip' },
   'file.shortcuts': { spec: 'app-commands' },
-  'help.commands': { spec: 'app-commands' },
+  'help.commands': { spec: 'command-palette' },
   'help.community': { skip: 'opens an external site' },
   'help.docs': { spec: 'app-commands' },
   'help.downloads': { skip: 'opens an external site' },

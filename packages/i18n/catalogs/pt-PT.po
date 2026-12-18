@@ -3860,6 +3860,61 @@ msgstr "Comunidade redcolumn"
 msgid "redcolumn Home Page"
 msgstr ""
 
+#. words people may type to find New PDF, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "blank create"
+msgstr ""
+
+#. words people may type to find the Length tool, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "distance measure"
+msgstr ""
+
+#. words people may type to find Keyboard Shortcuts, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "keys hotkeys keyboard"
+msgstr ""
+
+#. words people may type to find Combine, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "merge join"
+msgstr ""
+
+#. words people may type to find Print, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "plot"
+msgstr ""
+
+#. words people may type to find Calibrate, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "scale set scale calibration"
+msgstr ""
+
+#. words people may type to find Find Text, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "search"
+msgstr ""
+
+#. words people may type to find Preferences, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "settings options"
+msgstr ""
+
+#. words people may type to find the Area tool, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "square footage measure"
+msgstr ""
+
+#. words people may type to find the Count tool, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "tally quantity"
+msgstr ""
+
+#. words people may type to find Rotate Pages, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "turn"
+msgstr ""
+
 #: apps/web/src/components/AccessPrefs.tsx
 msgid "Access in use:"
 msgstr "Acesso em uso:"
@@ -4628,7 +4683,7 @@ msgstr "Este navegador não guardou As minhas composições (janela privada ou a
 msgid "This document is read-only; assemblies can be viewed and exported but not changed."
 msgstr "Este documento é só de leitura; as composições podem ser vistas e exportadas, mas não alteradas."
 
-#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/takeoff/reports.ts
+#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/takeoff/reports.ts
 msgid "Unit"
 msgstr "Unidade"
 
@@ -5787,8 +5842,20 @@ msgid "How long is the {value} extent of the line you drew in reality?"
 msgstr "Qual é o comprimento real da extensão {value} da linha que desenhou?"
 
 #: apps/web/src/components/CalibrateDialog.tsx
+msgid "Real length"
+msgstr ""
+
+#: apps/web/src/components/CalibrateDialog.tsx
+msgid "Scale: {scale}"
+msgstr ""
+
+#: apps/web/src/components/CalibrateDialog.tsx
 msgid "Set scale"
 msgstr "Definir escala"
+
+#: apps/web/src/components/CalibrateDialog.tsx
+msgid "The line is {length} long on the sheet."
+msgstr ""
 
 #: apps/web/src/components/CalibrateDialog.tsx
 msgid "e.g. 12.5, 300mm or 25'-6\""
@@ -10545,6 +10612,10 @@ msgstr "Nenhuma marcação corresponde ao filtro."
 #: apps/web/src/components/MarkupList.tsx
 msgid "On page{select}"
 msgstr "Na página{select}"
+
+#: apps/web/src/components/MarkupList.tsx
+msgid "Pick a markup or measurement tool, then draw on the page."
+msgstr ""
 
 #: apps/web/src/components/MarkupList.tsx
 msgid "Reply by {author}"
@@ -16479,6 +16550,10 @@ msgstr "{assembly}: {count, plural, =0 {sem variáveis} one {# variável} other 
 #: apps/web/src/components/ScaleControl.tsx
 msgid "Drawing scale for this page"
 msgstr "Escala do desenho para esta página"
+
+#: apps/web/src/components/ScaleControl.tsx
+msgid "Drawing scale for this page, calibrated: {scale}"
+msgstr ""
 
 #: apps/web/src/components/ScaleControl.tsx
 msgid "Scale Not Set"
