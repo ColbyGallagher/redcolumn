@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { testPatterns, unrunTestFiles, unsafeGlobs } from './check-test-files.mjs';
+import { escapeRegExp } from './lib/safe-node.mjs';
 
 test('reads the file globs out of a test script', () => {
   assert.deepEqual(
@@ -16,9 +17,9 @@ test('reads the file globs out of a test script', () => {
 // A stand-in for fs.globSync: one level for `*`, any depth for `**`.
 const FILES = ['packages/a/src/x.test.ts', 'packages/a/src/deep/y.test.ts', 'packages/b/src/z.test.ts'];
 function expand(dir, pattern) {
-  // Escape every regex character except `*`, then turn `**/` and `*` into their patterns.
-  const escaped = `${dir}/${pattern}`.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(`^${escaped.replace(/\*\*\//g, '(?:.+/)?').replace(/\*/g, '[^/]*')}$`);
+  // `**/` is any number of folders, `*` any name within one; everything else is literal.
+  const glob = `${dir}/${pattern}`;
+  const re = new RegExp(`^${glob.split('**/').map((part) => part.split('*').map(escapeRegExp).join('[^/]*')).join('(?:.+/)?')}$`);
   return FILES.filter((f) => re.test(f));
 }
 

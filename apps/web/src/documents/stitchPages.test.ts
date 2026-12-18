@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PDFArray, PDFDocument, PDFName, PDFRawStream, PDFDict, decodePDFRawStream, rgb } from 'pdf-lib';
+import { PDFArray, PDFDocument, PDFName, PDFRawStream, PDFDict, rgb } from 'pdf-lib';
+import { decodePdfStream } from '@nb/markup/inflate';
 import { DEFAULT_STYLES, type Markup, type StoredManualStitch, type StoredStitchGroup } from '@nb/markup';
 import { stitchToPage, stitchedMarkups } from './stitchPages.ts';
 import { adoptDetected, autoPair, dragToShift, lineProblem, mergeStitch, moverLine, newMatchLine, nudgeToShift, pairLines, shiftLine, withViewportRegions } from './stitching.ts';
@@ -20,7 +21,7 @@ async function sheets() {
 const contentText = (doc: PDFDocument, pageIndex: number) => {
   const c = doc.getPage(pageIndex).node.Contents();
   const streams = c instanceof PDFArray ? c.asArray().map((r) => doc.context.lookup(r) as PDFRawStream) : [c as PDFRawStream];
-  return streams.map((s) => new TextDecoder().decode(decodePDFRawStream(s).decode())).join('\n');
+  return streams.map((s) => new TextDecoder().decode(decodePdfStream(s))).join('\n');
 };
 
 /** Sheet 1 at x 0–300, sheet 2 placed to its right from its own x 100 on (same scale). */

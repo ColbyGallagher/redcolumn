@@ -232,6 +232,7 @@ class Parser {
       if (t?.t !== 'regex') throw new ParseError('matches needs a /pattern/');
       this.i++;
       try {
+        // unsafe-ok: a /pattern/ the user typed into their own script, meant as a regular expression
         return { kind: 'cmp', field, op, value: new RegExp(t.v, t.flags) };
       } catch {
         throw new ParseError(`/${t.v}/ is not a valid pattern`);

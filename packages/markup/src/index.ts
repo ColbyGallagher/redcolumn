@@ -152,3 +152,5 @@ export type { Dropped } from './diagnostics';
 export { markupSnapPoints } from './snapPoints';
 export * from './cad';
 export { itemsFrom, removeCountItems, splitCount, type CountSplit } from './countSplit';
+// Bounded decompression; loading it also caps pdf-lib's stream decoders (see inflateBounded.ts).
+export { InflateBudget, InflateLimitError, inflateBounded, MAX_INFLATED_BYTES, PDF_DECODE_LIMIT } from './inflateBounded';
