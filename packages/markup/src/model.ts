@@ -559,6 +559,11 @@ export interface Markup {
    * comment still open on revision C was raised on.
    */
   raisedRev?: string;
+  /**
+   * Its pop-up note window, as other viewers show it (a PDF /Popup annotation, an XFDF <popup>):
+   * where the window sits, in page space, and whether it is open. Unset: none of its own.
+   */
+  popup?: MarkupPopup;
   /** Imported from the PDF: the annotation it stands for, which saving replaces in place. */
   pdfAnnot?: PdfAnnotLink;
   status: MarkupStatus;
@@ -567,6 +572,12 @@ export interface Markup {
   author: string;
   createdAt: number;
   modifiedAt: number;
+}
+
+/** A markup's pop-up note window: its box in page space (y down) and whether it is open. */
+export interface MarkupPopup {
+  rect: { x: number; y: number; w: number; h: number };
+  open: boolean;
 }
 
 /**

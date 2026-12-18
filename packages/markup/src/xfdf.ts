@@ -174,7 +174,8 @@ export function markupsToXfdf(markups: readonly Markup[], matrixFor: (pageIndex:
     const attrText = Object.entries(all)
       .map(([k, v]) => `${k}="${esc(v)}"`)
       .join(' ');
-    const body = [...children, ...(text ? [`<contents>${esc(text)}</contents>`] : [])];
+    const popup = m.popup ? [`<popup page="${m.pageIndex}" flags="print,nozoom,norotate" open="${m.popup.open ? 'yes' : 'no'}" rect="${userBox(user, m.popup.rect).map(fmt).join(',')}"/>`] : [];
+    const body = [...children, ...(text ? [`<contents>${esc(text)}</contents>`] : []), ...popup];
     out.push(`<${tag} ${attrText}>${body.join('')}</${tag}>`);
     for (const { reply: r } of threadReplies(m.replies ?? [])) {
       out.push(`<text page="${m.pageIndex}" rect="${rect.map(fmt).join(',')}" name="${esc(r.id)}" title="${esc(r.author)}" date="${isoDate(r.createdAt)}" inreplyto="${esc(r.parentId ?? m.id)}" replyType="reply" flags="print,nozoom,norotate"><contents>${esc(r.text)}</contents></text>`);
@@ -182,6 +183,24 @@ export function markupsToXfdf(markups: readonly Markup[], matrixFor: (pageIndex:
   }
   out.push('</annots>', fileName ? `<f href="${esc(fileName)}"/>` : '', '</xfdf>');
   return out.filter(Boolean).join('\n');
+}
+
+/** A page-space box as [left, bottom, right, top] in user space. */
+function userBox(user: (p: Point) => Point, r: { x: number; y: number; w: number; h: number }): number[] {
+  const a = user([r.x, r.y]);
+  const b = user([r.x + r.w, r.y + r.h]);
+  return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+}
+
+/** A markup's `<popup>` (a direct child): its box in page space and whether it is open. */
+function popupOf(a: XmlNode, inv: Matrix | null): Markup['popup'] {
+  const p = a.children.find((c) => c.name === 'popup');
+  const n = (p?.attrs.rect ?? '').split(/[,\s]+/).filter(Boolean).map(Number);
+  if (!p || !inv || n.length !== 4 || n.some((v) => !Number.isFinite(v))) return undefined;
+  const c = [applyMatrix(inv, [n[0]!, n[1]!]), applyMatrix(inv, [n[2]!, n[3]!])];
+  const x = Math.min(c[0]![0], c[1]![0]);
+  const y = Math.min(c[0]![1], c[1]![1]);
+  return { rect: { x, y, w: Math.max(c[0]![0], c[1]![0]) - x, h: Math.max(c[0]![1], c[1]![1]) - y }, open: p.attrs.open === 'yes' || p.attrs.open === 'true' };
 }
 
 /** A parsed XML element: its name, attributes, text and children. */
@@ -274,7 +293,9 @@ export function markupsFromXfdf(xml: string, invertFor: (pageIndex: number) => M
     if (a.attrs['nb-data']) {
       try {
         const m = JSON.parse(unbase64(a.attrs['nb-data'])) as Markup;
-        out.push({ ...m, pageIndex, replies: [] });
+        // The <popup> element wins: another tool may have moved or opened it since.
+        const popup = popupOf(a, invertFor(pageIndex));
+        out.push({ ...m, pageIndex, replies: [], ...(popup ? { popup } : {}) });
         return;
       } catch {
         // Fall through to a standard import.
@@ -321,7 +342,8 @@ export function markupsFromXfdf(xml: string, invertFor: (pageIndex: number) => M
       link: null,
     };
     for (const { pdfAnnot: _none, ...m } of importAnnotations(pageIndex, [annotation]).markups) {
-      out.push({ ...m, id: a.attrs.name || m.id, createdAt: date(a.attrs.creationdate ?? a.attrs.date), modifiedAt: date(a.attrs.date), ...(a.attrs.subject ? { subject: a.attrs.subject } : {}) });
+      const popup = popupOf(a, inv);
+      out.push({ ...m, id: a.attrs.name || m.id, createdAt: date(a.attrs.creationdate ?? a.attrs.date), modifiedAt: date(a.attrs.date), ...(a.attrs.subject ? { subject: a.attrs.subject } : {}), ...(popup ? { popup } : {}) });
     }
   });
   // A reply to a reply names that reply, which may itself be attached later in the file.
