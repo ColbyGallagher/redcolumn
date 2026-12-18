@@ -252,7 +252,7 @@ export function SetsPanel({ library, current, onOpenSheet, onIndex, indexing, on
         >
           {msg('New Set…')}
         </button>
-        <input className="sets-filter" type="search" placeholder={msg('Filter sheets')} value={filter} onChange={(e) => setFilter(e.target.value)} onKeyDown={(e) => e.stopPropagation()} />
+        <input className="sets-filter" type="search" placeholder={msg('Filter sheets')} aria-label={msg('Filter sheets')} value={filter} onChange={(e) => setFilter(e.target.value)} onKeyDown={(e) => e.stopPropagation()} />
       </div>
       {creating && (
         <form
