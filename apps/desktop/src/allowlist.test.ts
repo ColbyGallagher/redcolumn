@@ -40,24 +40,24 @@ test('restored entries keep absolute paths and well-formed tokens', () => {
 
 test('only files the app opens can be registered from a drop', () => {
   assert.equal(isOpenable('C:\\drawings\\A-101.PDF'), true);
-  assert.equal(isOpenable('/tmp/photo.jpeg'), true);
+  assert.equal(isOpenable('/home/me/photo.jpeg'), true);
   assert.equal(isOpenable('C:\\Windows\\System32\\cmd.exe'), false);
   assert.equal(isOpenable('C:\\Users\\me\\.ssh\\id_rsa'), false);
 });
 
 test('drawings open but are never written', () => {
   assert.equal(isOpenable('C:\\drawings\\site.DWG'), true);
-  assert.equal(isOpenable('/tmp/survey.dxf'), true);
+  assert.equal(isOpenable('/home/me/survey.dxf'), true);
   assert.equal(isWritable('C:\\drawings\\site.DWG'), false);
-  assert.equal(isWritable('/tmp/survey.dxf'), false);
+  assert.equal(isWritable('/home/me/survey.dxf'), false);
   assert.equal(isWritable('C:\\drawings\\site.pdf'), true);
 });
 
 test('TIFF scans open, in any case, and stay writable so Page Images can export a .tif', () => {
   assert.equal(isOpenable('C:\scans\A-101.tif'), true);
-  assert.equal(isOpenable('/tmp/old-plan.TIFF'), true);
-  assert.equal(isOpenable('/tmp/old-plan.tiff'), true);
-  assert.equal(isOpenable('/tmp/old-plan.tif.exe'), false);
+  assert.equal(isOpenable('/home/me/old-plan.TIFF'), true);
+  assert.equal(isOpenable('/home/me/old-plan.tiff'), true);
+  assert.equal(isOpenable('/home/me/old-plan.tif.exe'), false);
   assert.equal(isWritable('C:\exports\page-1.tif'), true);
-  assert.equal(isWritable('/tmp/pages.TIFF'), true);
+  assert.equal(isWritable('/home/me/pages.TIFF'), true);
 });

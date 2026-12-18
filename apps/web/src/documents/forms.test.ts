@@ -1,6 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+<<<<<<< HEAD
 import { PDFDocument, PDFName, PDFDict, PDFArray, PDFHexString, PDFRawStream, PDFRef, PDFString, decodePDFRawStream, degrees } from 'pdf-lib';
+=======
+import { PDFDocument, PDFName, PDFDict, PDFArray, PDFRawStream, PDFRef, degrees } from 'pdf-lib';
+import { decodePdfStream } from '@nb/markup/inflate';
+>>>>>>> origin/master
 import { createFields, fillForm, fromCsv, fromXfdf, readForm, removeFields, resetForm, setTabOrder, toCsv, toXfdf, uniqueName, updateField } from './forms.ts';
 
 async function blank(rotate = 0) {
@@ -73,7 +78,7 @@ test('filling sets values, calculates totals and formats them', async () => {
   const total = doc.getForm().getTextField('Total');
   const ap = total.acroField.getWidgets()[0]!.getNormalAppearance();
   const stream = doc.context.lookup(ap as PDFRef) as PDFRawStream;
-  const text = new TextDecoder('latin1').decode(decodePDFRawStream(stream).decode());
+  const text = new TextDecoder('latin1').decode(decodePdfStream(stream));
   const hex = [...'$3,750.00'].map((c) => c.charCodeAt(0).toString(16).padStart(2, '0')).join('');
   assert.ok(text.toLowerCase().includes(hex), 'the appearance draws $3,750.00');
   // Reset goes back to empty (and the total with it).

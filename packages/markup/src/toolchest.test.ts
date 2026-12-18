@@ -60,6 +60,18 @@ ${item('Plain', 'Bluebeam.PDF.Annotations.AnnotationSquare', '<</Subtype/Square/
   assert.equal(plain!.style.stroke, '#000000', 'CMYK black, uncompressed raw');
 });
 
+test('a tool subject unwraps CDATA, and a long unterminated CDATA run is fast', async () => {
+  const dict = '<</Subtype/Line/LE[/None/OpenArrow]/C[0 0 0]>>';
+  const subjectOf = async (text: string) => {
+    const xml = `<BluebeamRevuToolSet Version="1"><Title>T</Title><ToolChestItem Version="1"><Name>n</Name><Type>Bluebeam.PDF.Annotations.AnnotationArrow</Type><Raw>${hexZ(dict)}</Raw><Subject>${text}</Subject></ToolChestItem></BluebeamRevuToolSet>`;
+    return (await parseBtx(xml)).items[0]!.subject;
+  };
+  assert.equal(await subjectOf('<![CDATA[A & B]]> and <![CDATA[C]]>'), 'A & B and C');
+  const started = Date.now();
+  await subjectOf('<![CDATA['.repeat(200000) + 'a');
+  assert.ok(Date.now() - started < 2000, 'an unterminated CDATA run must not take long');
+});
+
 test('files that are not tool sets are refused', async () => {
   await assert.rejects(parseBtx('<html></html>'), /not a \.btx tool set/);
 });
@@ -163,7 +175,7 @@ function pngRows(dataUrl: string): { width: number; height: number; raw: Buffer 
     i += 12 + len;
     if (type === 'IEND') break;
   }
-  return { width, height, raw: inflateSync(Buffer.concat(idats)) };
+  return { width, height, raw: inflateSync(Buffer.concat(idats), { maxOutputLength: 64 * 1024 * 1024 }) };
 }
 
 test('stamps, images, snapshots and file attachments import with their contents', async () => {

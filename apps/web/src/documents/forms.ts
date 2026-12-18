@@ -21,6 +21,7 @@ import {
   type PDFForm,
   type PDFPage,
 } from 'pdf-lib';
+import { decodePdfStream } from '@nb/markup/inflate';
 import { applyMatrix, pageMatrix } from '@nb/markup/export';
 import { openForEdit } from './incremental';
 import { calculationScript, formatScripts, parseCalculation, parseFormat, type Calculation, type FieldFormat } from './formScripts';
@@ -230,7 +231,7 @@ function actionScript(field: PDFField, key: 'C' | 'F' | 'K' | 'V'): string {
   if (js instanceof PDFString || js instanceof PDFHexString) return js.decodeText();
   // A stream: decoded text.
   try {
-    if (js instanceof PDFRawStream) return new TextDecoder().decode(decodePDFRawStream(js).decode());
+    if (js instanceof PDFRawStream) return new TextDecoder().decode(decodePdfStream(js));
   } catch {
     // Unreadable script.
   }
