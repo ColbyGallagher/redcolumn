@@ -39,3 +39,8 @@ export function calibrateFromLine(current: Scale | null | undefined, axis: Calib
 export function spaceArea(points: readonly (readonly [number, number])[], scale: Scale): number {
   return measureValue('area', points as [number, number][], scale.metersPerPoint, {}, scale.yMetersPerPoint);
 }
+
+/** The scale to read out for a calibrated `axis`: the Y scale for Y on a page with a separate one, else the scale as is. */
+export function scaleOnAxis(scale: Scale, axis: CalibrateAxis): Scale {
+  return axis === 'y' && scale.yMetersPerPoint ? { ...scale, metersPerPoint: scale.yMetersPerPoint } : scale;
+}

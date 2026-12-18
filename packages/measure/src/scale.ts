@@ -346,6 +346,9 @@ const UNIT_WORDS: [RegExp, LengthUnit][] = [
   [/^(?:km|kilomet(?:er|re)s?)$/, 'km'],
 ];
 
+/** Longer than any length a person types (`1,234,567 ft 11 15/16 in` is 24); the patterns below are not run on more. */
+const MAX_TYPED_LENGTH = 100;
+
 /**
  * One part of a typed length: a number (`2`, `2.5`, `.5`, `1/2`, `2 1/2`, `2-1/2`) and an optional
  * unit mark or word, after an optional `-` or space joining it to the part before.
@@ -361,6 +364,7 @@ const LENGTH_PART = /\s*-?\s*(?:(\d+)\s*\/\s*(\d+)|(\d*\.?\d+)(?:(?:\s+|\s*-\s*)
  * Returns null when the text is not a positive length.
  */
 export function parseLength(text: string, unit: LengthUnit): number | null {
+  if (text.length > MAX_TYPED_LENGTH) return null;
   // Numbers in the chosen format first: digit groups dropped (1,250 or 1.250 is one number) and a
   // decimal comma read as a point. Before the quote marks, so a Swiss 1’250 is not feet.
   const t = normalizeNumberText(text.trim())
@@ -397,6 +401,29 @@ export function parseLength(text: string, unit: LengthUnit): number | null {
     total += convertLength(part.value, from, unit);
   }
   return total > 0 ? total : null;
+}
+
+/**
+ * The unit a typed length names first (`10'-0"` is feet, `450mm` millimetres), or null when it
+ * names none (a plain `25`) or is not a length. So a length typed in feet can be taken in feet even
+ * where metric units are the default.
+ */
+export function typedLengthUnit(text: string): LengthUnit | null {
+  if (text.length > MAX_TYPED_LENGTH) return null;
+  if (parseLength(text, 'm') === null) return null;
+  const t = normalizeNumberText(text.trim())
+    .toLowerCase()
+    .replace(/[“”″]/g, '"')
+    .replace(/[‘’′]/g, "'");
+  LENGTH_PART.lastIndex = 0;
+  while (LENGTH_PART.lastIndex < t.length) {
+    const at = LENGTH_PART.lastIndex;
+    const m = LENGTH_PART.exec(t);
+    if (!m || LENGTH_PART.lastIndex === at) return null;
+    const mark = m[6];
+    if (mark) return UNIT_WORDS.find(([re]) => re.test(mark.replace(/\.$/, '')))?.[1] ?? null;
+  }
+  return null;
 }
 
 function parseInches(text: string): number | null {
@@ -466,7 +493,7 @@ const PAPER_POINTS: Record<PaperUnit, number> = { in: 72, mm: 72 / 25.4, cm: 72 
 /** A positive number, including an inch fraction such as `1/4` or `1 1/2`. */
 export function parseScaleNumber(text: string): number | null {
   const t = normalizeNumberText(text.trim());
-  if (/^\d*\.?\d+$/.test(t)) {
+  if (/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(t)) {
     const v = Number(t);
     return v > 0 ? v : null;
   }
@@ -533,7 +560,7 @@ export function scaleParts(scale: Scale): { paper: number; paperUnit: PaperUnit;
   if (scale.unit === 'ft' || scale.unit === 'in') {
     const paperIn = METERS_PER_UNIT[scale.unit] / (scale.metersPerPoint * PAPER_POINTS.in);
     const sixteenths = paperIn * 16;
-    if (paperIn > 0 && paperIn <= 1 && Math.abs(sixteenths - Math.round(sixteenths)) < 1e-3) {
+    if (paperIn > 0 && paperIn <= 1 && Math.round(sixteenths) > 0 && Math.abs(sixteenths - Math.round(sixteenths)) < 1e-3) {
       return { paper: Math.round(sixteenths) / 16, paperUnit: 'in', real: 1, realUnit: scale.unit };
     }
     if (paperIn > 0 && paperIn < 1) return { paper: 1, paperUnit: 'in', real: 1 / paperIn, realUnit: scale.unit };
@@ -553,6 +580,18 @@ export function scaleParts(scale: Scale): { paper: number; paperUnit: PaperUnit;
 export function scaleEquation(scale: Scale): string {
   const p = scaleParts(scale);
   return scalePartsLabel(p.paper, p.paperUnit, p.real, p.realUnit);
+}
+
+/**
+ * A scale's equation for reading at a glance, such as `1" = 7'-2 3/8"` for a calibrated scale that
+ * works out to 1 inch = 7.2 ft: imperial lengths in feet and inches to the nearest 1/16", other
+ * units as in scaleEquation.
+ */
+export function readableScaleEquation(scale: Scale): string {
+  const p = scaleParts(scale);
+  if (p.paperUnit !== 'in' || (p.realUnit !== 'ft' && p.realUnit !== 'in')) return scaleEquation(scale);
+  const real = p.realUnit === 'ft' ? formatFeetInches(p.real) : formatFractionalInches(p.real);
+  return `${formatScaleNumber(p.paper)}" = ${real}`;
 }
 
 /**
