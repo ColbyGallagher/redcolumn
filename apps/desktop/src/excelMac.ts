@@ -108,7 +108,11 @@ end sheetNamed
 
 `;
 
-/** AppleScript lines that write the other control characters (U+0001-U+001F, not tab or a line break) as JSON \u00XX escapes. */
+/**
+ * AppleScript lines that write the other control characters (U+0001-U+001F, not tab or a line break) as JSON \u00XX escapes.
+ * U+0000 is left out: an Excel cell cannot hold it (a workbook file forbids it), and a NUL as a text item delimiter
+ * cannot be tried without a Mac, where a failure would break every text value. `gridsFromRead` drops it instead.
+ */
 const CONTROL_ESCAPES = Array.from({ length: 31 }, (_, i) => i + 1)
   .filter((n) => n !== 9 && n !== 10 && n !== 13)
   .map((n) => `  set t to my replaceText(t, character id ${n}, "\\\\u${n.toString(16).padStart(4, '0')}")`)
@@ -262,9 +266,9 @@ export function macWriteScript(path: string, name: string, req: MacWriteRequest)
   lines.push('  end if');
   lines.push('end tell');
   for (const t of req.targets) {
-    // 0 columns is an empty table (no rows): there is nothing to write.
+    // 0 columns is an empty table (no rows, or only empty rows): there is nothing to write.
     wholeIndex(t.cols, EXCEL_COLS, 0);
-    if (t.cols === 0 && t.rows.length) throw new Error(BAD_VALUE);
+    if (t.cols === 0 && t.rows.some((r) => r.length > 0)) throw new Error(BAD_VALUE);
     const own = t.sheet === req.main ? req.own : undefined;
     lines.push(`set ws to my sheetNamed(wb, ${asString(t.sheet)}, true)`);
     lines.push('tell application "Microsoft Excel"');
@@ -340,13 +344,27 @@ export function runProcess(command: string, args: readonly string[], input: stri
     let bytes = 0;
     let failure: Error | null = null;
     let killTimer: NodeJS.Timeout | undefined;
+    let settled = false;
+    const timer = setTimeout(() => stop(new Error('Excel did not answer in time.')), timeoutMs);
+    const settle = (finish: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      clearTimeout(killTimer);
+      finish();
+    };
     const stop = (e: Error) => {
       if (failure) return;
       failure = e;
+      clearTimeout(timer);
       child.kill('SIGTERM');
       killTimer = setTimeout(() => child.kill('SIGKILL'), graceMs);
+      killTimer.unref();
+      // A grandchild may hold the pipes open, so 'close' might never come: stop reading, and answer when the program has exited.
+      child.stdout.destroy();
+      child.stderr.destroy();
+      child.stdin.destroy();
     };
-    const timer = setTimeout(() => stop(new Error('Excel did not answer in time.')), timeoutMs);
     const take = (add: (d: string) => void) => (d: string) => {
       bytes += Buffer.byteLength(d);
       if (bytes > maxBytes) stop(new Error('Excel returned too much to read.'));
@@ -356,18 +374,18 @@ export function runProcess(command: string, args: readonly string[], input: stri
     child.stderr.setEncoding('utf8').on('data', take((d) => (err += d)));
     // The program stopped reading its input (it exited early): its exit code and stderr say why.
     child.stdin.on('error', () => {});
-    child.on('error', (e) => {
-      clearTimeout(timer);
-      clearTimeout(killTimer);
-      reject(failure ?? e);
+    child.on('error', (e) => settle(() => reject(failure ?? e)));
+    // After a stop the answer is the failure, so 'exit' is enough ('close' may never come); otherwise wait for 'close', which follows the last output.
+    child.on('exit', () => {
+      if (failure) settle(() => reject(failure));
     });
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      clearTimeout(killTimer);
-      if (failure) reject(failure);
-      else if (code === 0) resolve(out.trim());
-      else reject(new Error(err.trim() || 'AppleScript could not run.'));
-    });
+    child.on('close', (code) =>
+      settle(() => {
+        if (failure) reject(failure);
+        else if (code === 0) resolve(out.trim());
+        else reject(new Error(err.trim() || 'AppleScript could not run.'));
+      }),
+    );
     child.stdin.end(input, 'utf8');
   });
 }
@@ -403,7 +421,8 @@ export const macExcel: MacExcel = { running: excelRunning, installed: excelInsta
 
 /** The used ranges a read script printed, as each sheet's rows from A1 (blank cells null). */
 export function gridsFromRead(answer: string): { name: string; rows: (string | number | boolean | null)[][] }[] {
-  const parsed = JSON.parse(answer) as { name?: unknown; row?: unknown; col?: unknown; values?: unknown }[];
+  // A NUL is never valid inside the JSON the read script prints; dropping it keeps one odd cell from failing the whole read.
+  const parsed = JSON.parse(answer.replaceAll('\u0000', '')) as { name?: unknown; row?: unknown; col?: unknown; values?: unknown }[];
   if (!Array.isArray(parsed)) throw new Error('Excel gave an answer that could not be read.');
   return parsed.map((s) => {
     const row0 = typeof s.row === 'number' && s.row >= 1 ? s.row : 1;

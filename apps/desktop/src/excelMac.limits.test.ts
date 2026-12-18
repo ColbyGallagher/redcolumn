@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { asNumber, colLetters, EXCEL_COLS, EXCEL_ROWS, JSON_HANDLERS, macIsOpenScript, macSetCellsScript, macWriteScript, runProcess } from './excelMac.ts';
+import { asNumber, gridsFromRead, colLetters, EXCEL_COLS, EXCEL_ROWS, JSON_HANDLERS, macIsOpenScript, macSetCellsScript, macWriteScript, runProcess } from './excelMac.ts';
 
 const PATH = '/Users/someone/Estimates/Takeoff.xlsx';
 
@@ -55,7 +55,7 @@ test('infinite numbers are refused like NaN', () => {
   assert.throws(() => asNumber(-Infinity), /cannot be written/);
 });
 
-test('the JSON text handler escapes every control character, so a cell with U+000B or U+0007 still parses', () => {
+test('the JSON text handler escapes the control characters U+0001-U+001F, so a cell with U+000B or U+0007 still parses', () => {
   for (let n = 1; n < 32; n++) {
     if (n === 9 || n === 10 || n === 13) continue;
     const hex = n.toString(16).padStart(4, '0');
@@ -99,4 +99,36 @@ test('a hung process is stopped, with SIGKILL when it ignores SIGTERM', async ()
   const stubborn = "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)";
   await assert.rejects(runProcess(node, ['-e', stubborn], '', { timeoutMs: 1000, graceMs: 200 }), /did not answer/);
   assert.ok(Date.now() - t0 < 5000);
+});
+
+test('a table of empty rows has no columns and is written, but cells with no columns are refused', () => {
+  assert.doesNotThrow(() => one({ cols: 0, rows: [[]] }));
+  assert.doesNotThrow(() => one({ cols: 0, rows: [[], []] }));
+  assert.throws(() => one({ cols: 0, rows: [['a']] }), /cannot be written/);
+  assert.throws(() => one({ cols: 0, rows: [[], ['a']] }), /cannot be written/);
+});
+
+// A detached grandchild keeps the pipes open after the child is killed, so `close` alone would never come.
+const withGrandchild = `require("child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 10000)"], { stdio: "inherit", detached: true }).unref(); setInterval(() => {}, 1000)`;
+const hangGuard = <T>(p: Promise<T>) => Promise.race([p, new Promise<never>((_, no) => setTimeout(() => no(new Error("runProcess is still waiting")), 4000).unref())]);
+const timers = () => process.getActiveResourcesInfo().filter((r) => r === "Timeout").length;
+
+test("a timed-out process whose pipes a grandchild keeps open is still rejected, and no timer is left pending", async () => {
+  const before = timers();
+  await assert.rejects(hangGuard(runProcess(node, ["-e", withGrandchild], "", { timeoutMs: 300, graceMs: 200 })), /did not answer/);
+  assert.equal(timers(), before);
+});
+
+test("output over the cap with a grandchild holding the pipes is rejected at once, and the long timeout is cleared", async () => {
+  const flood = `${withGrandchild.replace("setInterval(() => {}, 1000)", "")} setTimeout(() => process.stdout.write("x".repeat(5000)), 400); setInterval(() => {}, 1000)`;
+  const before = timers();
+  await assert.rejects(hangGuard(runProcess(node, ["-e", flood], "", { maxBytes: 1000, timeoutMs: 150_000, graceMs: 60_000 })), /too much/);
+  assert.equal(timers(), before);
+});
+
+test('a NUL in what Excel printed is dropped, so one odd cell does not fail the whole read', () => {
+  // The JSON handler cannot escape U+0000 (see CONTROL_ESCAPES), so the reader drops it.
+  const answer = '[{"name":"S","row":1,"col":1,"values":[["a\u0000b","c"]]}]';
+  assert.throws(() => JSON.parse(answer), SyntaxError);
+  assert.deepEqual(gridsFromRead(answer), [{ name: 'S', rows: [['ab', 'c']] }]);
 });
