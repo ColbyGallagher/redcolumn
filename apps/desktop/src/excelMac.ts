@@ -13,6 +13,10 @@ import fs from 'node:fs/promises';
 
 const BAD_VALUE = 'That value cannot be written to Excel.';
 
+/** Excel's last row (1,048,576) and last column (XFD, 16,384). */
+export const EXCEL_ROWS = 1_048_576;
+export const EXCEL_COLS = 16_384;
+
 /** A value as an AppleScript string literal. Control characters other than tab and line breaks are dropped. */
 export function asString(s: string): string {
   const body = s
@@ -27,7 +31,7 @@ export function asString(s: string): string {
 
 /** A finite number as an AppleScript literal: `12`, `-0.5`, `1.0E-7` (AppleScript's own way of writing an exponent). */
 export function asNumber(n: number): string {
-  if (!Number.isFinite(n)) throw new Error('That value cannot be written to Excel.');
+  if (!Number.isFinite(n)) throw new Error(BAD_VALUE);
   if (Object.is(n, -0)) return '0';
   const plain = String(n);
   if (!/e/i.test(plain)) return plain;
@@ -46,15 +50,22 @@ export function colLetters(n: number): string {
   return s;
 }
 
-/** A whole number from 1 to Excel's last row or column count, else an error: it goes into the script as text. */
-function wholeIndex(n: number): number {
-  if (!Number.isInteger(n) || n < 1 || n > 1_048_576) throw new Error(BAD_VALUE);
+/** A whole number from `min` to `max`, else an error: it goes into the script as text. */
+function wholeIndex(n: number, max: number, min = 1): number {
+  if (!Number.isInteger(n) || n < min || n > max) throw new Error(BAD_VALUE);
   return n;
 }
 
-/** A single cell such as B4, else an error: it goes into the script as text. */
+function colNumber(letters: string): number {
+  let n = 0;
+  for (const ch of letters) n = n * 26 + ch.charCodeAt(0) - 64;
+  return n;
+}
+
+/** A single cell such as B4 inside Excel's grid, else an error: it goes into the script as text. */
 function cellAddress(cell: string): string {
-  if (typeof cell !== 'string' || !/^[A-Z]{1,3}[1-9][0-9]{0,6}$/.test(cell)) throw new Error(BAD_VALUE);
+  const m = typeof cell === 'string' ? /^([A-Z]{1,3})([1-9][0-9]{0,6})$/.exec(cell) : null;
+  if (!m || colNumber(m[1]!) > EXCEL_COLS || Number(m[2]) > EXCEL_ROWS) throw new Error(BAD_VALUE);
   return cell;
 }
 
@@ -97,6 +108,12 @@ end sheetNamed
 
 `;
 
+/** AppleScript lines that write the other control characters (U+0001-U+001F, not tab or a line break) as JSON \u00XX escapes. */
+const CONTROL_ESCAPES = Array.from({ length: 31 }, (_, i) => i + 1)
+  .filter((n) => n !== 9 && n !== 10 && n !== 13)
+  .map((n) => `  set t to my replaceText(t, character id ${n}, "\\\\u${n.toString(16).padStart(4, '0')}")`)
+  .join('\n');
+
 /** Plain AppleScript that needs no Excel: text replacement, and values as JSON (tests run these through osascript). */
 export const JSON_HANDLERS = String.raw`
 on replaceText(t, a, b)
@@ -133,6 +150,7 @@ on js(v)
   set t to my replaceText(t, return, "\\r")
   set t to my replaceText(t, linefeed, "\\n")
   set t to my replaceText(t, tab, "\\t")
+${CONTROL_ESCAPES}
   return "\"" & t & "\""
 end js
 `;
@@ -244,15 +262,17 @@ export function macWriteScript(path: string, name: string, req: MacWriteRequest)
   lines.push('  end if');
   lines.push('end tell');
   for (const t of req.targets) {
-    wholeIndex(t.cols);
+    // 0 columns is an empty table (no rows): there is nothing to write.
+    wholeIndex(t.cols, EXCEL_COLS, 0);
+    if (t.cols === 0 && t.rows.length) throw new Error(BAD_VALUE);
     const own = t.sheet === req.main ? req.own : undefined;
     lines.push(`set ws to my sheetNamed(wb, ${asString(t.sheet)}, true)`);
     lines.push('tell application "Microsoft Excel"');
     const body: string[] = [];
     if (own) {
-      wholeIndex(own.oldCols);
+      wholeIndex(own.oldCols, EXCEL_COLS);
       // Rows of gone markups go whole, highest first; the table widens or narrows at its right edge, so the person's columns move along.
-      for (const d of own.deleteRows) body.push(`delete range "${wholeIndex(d)}:${wholeIndex(d)}" of ws shift shift up`);
+      for (const d of own.deleteRows) body.push(`delete range "${wholeIndex(d, EXCEL_ROWS)}:${wholeIndex(d, EXCEL_ROWS)}" of ws shift shift up`);
       if (t.cols > own.oldCols) body.push(`insert into range "${colLetters(own.oldCols + 1)}:${colLetters(t.cols)}" of ws shift shift to right`);
       else if (t.cols < own.oldCols) body.push(`delete range "${colLetters(t.cols + 1)}:${colLetters(own.oldCols)}" of ws shift shift to left`);
       if (t.cols >= 1) body.push(`clear contents of range "A:${colLetters(t.cols)}" of ws`);
@@ -296,29 +316,65 @@ export function macSetCellsScript(path: string, name: string, cells: readonly { 
   return wrap(path, name, indent(lines));
 }
 
-/** Runs an AppleScript (given on stdin, never on the command line) and returns what it printed. */
-export function runAppleScript(script: string, timeoutMs = 150_000): Promise<string> {
+/** Most that a script may print, stdout and stderr together. */
+const MAX_OUTPUT_BYTES = 32 * 1024 * 1024;
+
+export interface RunOptions {
+  timeoutMs?: number;
+  maxBytes?: number;
+  /** After a timeout's SIGTERM, how long before SIGKILL. */
+  graceMs?: number;
+}
+
+/**
+ * Runs a program (no shell) with `input` on stdin and returns its trimmed stdout. The output is capped
+ * and read to the end (`close`); a program that stops reading its input, or hangs, cannot raise an
+ * unhandled error or stay alive.
+ */
+export function runProcess(command: string, args: readonly string[], input: string, opts: RunOptions = {}): Promise<string> {
+  const { timeoutMs = 150_000, maxBytes = MAX_OUTPUT_BYTES, graceMs = 3000 } = opts;
   return new Promise((resolve, reject) => {
-    const child = spawn('osascript', ['-'], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'] });
     let out = '';
     let err = '';
-    const timer = setTimeout(() => {
-      child.kill();
-      reject(new Error('Excel did not answer in time.'));
-    }, timeoutMs);
-    child.stdout.setEncoding('utf8').on('data', (d: string) => (out += d));
-    child.stderr.setEncoding('utf8').on('data', (d: string) => (err += d));
+    let bytes = 0;
+    let failure: Error | null = null;
+    let killTimer: NodeJS.Timeout | undefined;
+    const stop = (e: Error) => {
+      if (failure) return;
+      failure = e;
+      child.kill('SIGTERM');
+      killTimer = setTimeout(() => child.kill('SIGKILL'), graceMs);
+    };
+    const timer = setTimeout(() => stop(new Error('Excel did not answer in time.')), timeoutMs);
+    const take = (add: (d: string) => void) => (d: string) => {
+      bytes += Buffer.byteLength(d);
+      if (bytes > maxBytes) stop(new Error('Excel returned too much to read.'));
+      else if (!failure) add(d);
+    };
+    child.stdout.setEncoding('utf8').on('data', take((d) => (out += d)));
+    child.stderr.setEncoding('utf8').on('data', take((d) => (err += d)));
+    // The program stopped reading its input (it exited early): its exit code and stderr say why.
+    child.stdin.on('error', () => {});
     child.on('error', (e) => {
       clearTimeout(timer);
-      reject(e);
+      clearTimeout(killTimer);
+      reject(failure ?? e);
     });
-    child.on('exit', (code) => {
+    child.on('close', (code) => {
       clearTimeout(timer);
-      if (code === 0) resolve(out.trim());
+      clearTimeout(killTimer);
+      if (failure) reject(failure);
+      else if (code === 0) resolve(out.trim());
       else reject(new Error(err.trim() || 'AppleScript could not run.'));
     });
-    child.stdin.end(script, 'utf8');
+    child.stdin.end(input, 'utf8');
   });
+}
+
+/** Runs an AppleScript (given on stdin, never on the command line) and returns what it printed. */
+export function runAppleScript(script: string, timeoutMs = 150_000): Promise<string> {
+  return runProcess('osascript', ['-'], script, { timeoutMs });
 }
 
 /** Whether Excel is running. Checked first, so a script never starts Excel (or asks where it is) just to look. */
