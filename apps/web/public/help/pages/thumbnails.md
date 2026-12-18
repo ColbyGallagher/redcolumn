@@ -33,12 +33,15 @@ To pull the selected pages out into a new PDF, use [Extract Pages](#page-delete-
 | Select one page (and go to it) | Click it. |
 | Add pages one at a time | Hold [[Ctrl]] and click. |
 | Select a run of pages | Click the first, hold [[Shift]] and click the last. |
+| Select every page | Click a page, then press [[Ctrl+A]]. |
 
 ![Two pages selected](img/thumbnails-selected.png)
 
 ## Reorder pages
 
-Drag a page (or a selection of pages) up or down and drop it where it should go.
+Drag a page (or a selection of pages) and drop it on the page it should go next to. Drop it on the first half of that page to put it before, or on the second half to put it after: the top and bottom halves when the pages are in one column, the left and right halves when they sit side by side. A line shows where it will go.
+
+To reach a page that is out of view, hold the dragged page near the top or bottom of the panel and the thumbnails scroll.
 
 ## The Document menu
 

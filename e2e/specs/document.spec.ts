@@ -153,6 +153,94 @@ test.describe('document pages', () => {
     await expectPages(app, [[W, H], [500, 500], [300, 300], [W, H], [W, H]]);
   });
 
+  // fixtures/plan.pdf's sheets by their titles: [LEVEL 1 PLAN, DOOR SCHEDULE, GENERAL NOTES] → their page numbers.
+  const sheetOrder = async (app: App) => [(await app.search('LEVEL 1 PLAN'))[0], (await app.search('DOOR SCHEDULE'))[0], (await app.search('GENERAL NOTES'))[0]];
+  /**
+   * Drags thumbnail `from` onto thumbnail `to`, `fraction` of the way across and down it: near its
+   * start (0.2) or its end (0.8) whether the thumbnails stack in one column or sit side by side.
+   */
+  const dragThumb = async (app: App, from: number, to: number, fraction: number) => {
+    await app.cmd('document.thumbnails');
+    const thumbs = app.page.locator('.thumbs .thumb');
+    await expect.poll(() => thumbs.count()).toBe(3);
+    const box = (await thumbs.nth(to).boundingBox())!;
+    await thumbs.nth(from).dragTo(thumbs.nth(to), { targetPosition: { x: box.width * fraction, y: box.height * fraction } });
+  };
+
+  test('a page dropped on the second half of a thumbnail goes after that page', async ({ app }) => {
+    // Page 1 onto the end of page 2: the plan becomes page 2 and the schedule page 1.
+    await dragThumb(app, 0, 1, 0.8);
+    await expect.poll(() => sheetOrder(app), { timeout: 20_000 }).toEqual([2, 1, 3]);
+  });
+
+  test('a page dropped on the first half of a thumbnail goes before that page', async ({ app }) => {
+    // Page 3 onto the start of page 1: the notes become page 1, the others move down one.
+    await dragThumb(app, 2, 0, 0.2);
+    await expect.poll(() => sheetOrder(app), { timeout: 20_000 }).toEqual([2, 3, 1]);
+  });
+
+  test('dragging a page near the bottom of the thumbnails scrolls them, and it drops out of the first view', async ({ app }) => {
+    // 3 + 12 pages: more than the panel shows at once.
+    await app.cmd('document.thumbnails');
+    const thumbs = app.page.locator('.thumbs .thumb');
+    await expect.poll(() => thumbs.count()).toBe(3);
+    const pdf = await PDFDocument.create();
+    for (let k = 0; k < 12; k++) pdf.addPage([300, 300]);
+    const chooser = app.page.waitForEvent('filechooser');
+    await app.cmd('document.insertPages');
+    await (await chooser).setFiles({ name: 'many.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await pdf.save()) });
+    await expect.poll(() => thumbs.count(), { timeout: 20_000 }).toBe(15);
+    // The list that scrolls: the nearest scrolling element around the panel.
+    const list = () =>
+      app.page.evaluate(() => {
+        for (let p: HTMLElement | null = document.querySelector('.pages-panel'); p; p = p.parentElement) {
+          const o = getComputedStyle(p).overflowY;
+          if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight) {
+            const r = p.getBoundingClientRect();
+            return { top: r.top, bottom: r.bottom, x: r.left + r.width / 2, scrollTop: p.scrollTop };
+          }
+        }
+        return null;
+      });
+    const before = (await list())!;
+    expect(before.scrollTop).toBe(0);
+    // Page 13 starts out of view, below the list's visible bottom.
+    expect((await thumbs.nth(12).boundingBox())!.y).toBeGreaterThan(before.bottom);
+    // Pick up page 1 and hold it 30 px inside the bottom edge, nudging it so the drag keeps reporting.
+    // Chromium scrolls a list by itself only within 20 px of its edge (its autoscroll belt), which
+    // is hard to hit, so this is past that and inside the panel's own 48 px band.
+    const first = (await thumbs.nth(0).boundingBox())!;
+    await app.page.mouse.move(first.x + first.width / 2, first.y + first.height / 2);
+    await app.page.mouse.down();
+    await app.page.mouse.move(first.x + first.width / 2, first.y + first.height / 2 + 20, { steps: 4 });
+    for (let k = 0; k < 30; k++) {
+      await app.page.mouse.move(before.x + (k % 2), before.bottom - 30);
+      await app.page.waitForTimeout(50);
+    }
+    const after = (await list())!;
+    expect(after.scrollTop).toBeGreaterThan(0);
+    // Drop it on a page that was out of view, now scrolled into it.
+    const target = (await thumbs.nth(12).boundingBox())!;
+    expect(target.y).toBeGreaterThan(after.top);
+    expect(target.y + target.height).toBeLessThan(after.bottom);
+    await app.page.mouse.move(target.x + target.width * 0.2, target.y + target.height * 0.2, { steps: 4 });
+    await app.page.mouse.up();
+    // Page 1 goes before page 13: everything up to it moves up one, so it becomes page 12.
+    await expect.poll(async () => (await app.search('LEVEL 1 PLAN'))[0], { timeout: 20_000 }).toBe(12);
+  });
+
+  test('Ctrl+A in the thumbnails selects every page', async ({ app }) => {
+    await app.cmd('document.thumbnails');
+    const thumbs = app.page.locator('.thumbs .thumb');
+    await expect.poll(() => thumbs.count()).toBe(3);
+    await thumbs.nth(1).click();
+    await app.page.keyboard.press('Control+a');
+    await expect(app.page.locator('.thumbs .thumb.selected')).toHaveCount(3);
+    // Rotate acts on the selection: every page turns.
+    await app.cmd('document.rotatePages');
+    await expectPages(app, [[H, W], [H, W], [H, W]]);
+  });
+
   test('document.insertBlank adds pages the size of the current one', async ({ app }) => {
     await app.cmd('document.insertBlank');
     const dialog = modal(app, 'Insert Blank Pages');
