@@ -30,7 +30,7 @@ export const microsoftSignInManagedOff = !!CLIENT_ID && managedPolicy().disableM
 /**
  * Whether Projects and Live Sessions may be kept in OneDrive and shared through it: on wherever
  * Microsoft sign-in is set up, unless the build opts out with VITE_ENABLE_ONEDRIVE_SHARING=false.
- * Folders on this computer and relays work either way. Profile backup only needs `oneDriveConfigured`.
+ * Folders on this computer work either way. Profile backup only needs `oneDriveConfigured`.
  */
 export const oneDriveSharingEnabled = oneDriveConfigured && import.meta.env.VITE_ENABLE_ONEDRIVE_SHARING !== 'false';
 
@@ -1052,14 +1052,21 @@ export class OneDrive implements DriveApi {
    */
   async ownedByMe(fileId: string): Promise<boolean> {
     const driveId = this.drives.get(fileId) ?? '';
-    const mine = await this.myDriveId().catch(() => null);
-    if (mine !== null && driveId.toLowerCase() === mine.toLowerCase()) return true;
-    const me = this.email()?.toLowerCase();
+    let mine: string | null = null;
+    let lookupError: unknown;
+    try {
+      mine = await this.myDriveId();
+    } catch (err) {
+      lookupError = err;
+    }
+    // An unknown drive ('') never matches an own drive whose ID Graph left out.
+    if (mine !== null && driveId !== '' && driveId.toLowerCase() === mine.toLowerCase()) return true;
+    const me = this.email()?.trim().toLowerCase();
     if (!me || !driveId) {
-      if (mine === null) await this.myDriveId();
+      if (lookupError !== undefined) throw lookupError;
       return false;
     }
     const item = (await (await this.fetch(`/drives/${driveId}/items/${fileId}?$select=id,createdBy,parentReference`, {}, 'check who made the Project')).json()) as GraphItem;
-    return item.parentReference?.driveType === 'documentLibrary' && item.createdBy?.user?.email?.toLowerCase() === me;
+    return item.parentReference?.driveType === 'documentLibrary' && item.createdBy?.user?.email?.trim().toLowerCase() === me;
   }
 }

@@ -2,8 +2,15 @@ import assert from 'node:assert/strict';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, beforeEach, test } from 'node:test';
+
+const store = new Map<string, string>();
+(globalThis as { localStorage?: unknown }).localStorage = {
+  getItem: (k: string) => store.get(k) ?? null,
+  setItem: (k: string, v: string) => void store.set(k, v),
+  removeItem: (k: string) => void store.delete(k),
+};
 import { dropMicrosoftStepUps, OneDrive, parseOneDriveInvite, shareIdFromUrl, urlFromShareId } from './onedrive';
-import { isSharePointId, isSharePointUrl, parseSharePointLibrary, SharePointDrive } from './sharepoint';
+import { isSharePointId, isSharePointUrl, libraryLabel, parseSharePointLibrary, rememberSharePointLibrary, SharePointDrive, sharePointLibraries } from './sharepoint';
 import { CheckedOutError, Project } from '../projects/Project';
 
 // ---- A stand-in for Microsoft Graph: two people's OneDrives and one SharePoint document library ----
@@ -35,6 +42,8 @@ class FakeGraph {
   /** Link scopes Graph refuses (as a tenant that turned them off would). */
   refuseScopes = new Set<string>();
   invites: { item: string; email: string; roles: string[] }[] = [];
+  /** Make the signed-in person's own-drive lookup fail, or answer without a drive ID. */
+  approot: 'ok' | 'fail' | 'no-drive' = 'ok';
   private n = 0;
 
   constructor() {
@@ -68,6 +77,8 @@ class FakeGraph {
     const body = raw.byteLength && method !== 'PUT' ? (JSON.parse(raw.toString()) as Record<string, unknown>) : undefined;
     this.calls.push({ method, path, body, who });
     const notFound = { status: 404, body: { error: { code: 'itemNotFound', message: 'The resource could not be found.' } } };
+    if (method === 'GET' && path === '/me/drive/special/approot' && this.approot === 'fail') return { status: 403, body: { error: { code: 'accessDenied', message: 'no' } } };
+    if (method === 'GET' && path === '/me/drive/special/approot' && this.approot === 'no-drive') return { status: 200, body: { id: 'x', name: 'redcolumn', folder: {} } };
     if (method === 'GET' && path === '/me/drive/special/approot') return { status: 200, body: this.json(this.items.get(`${me.drive}-approot`)!) };
     let m = /^\/shares\/(u![\w-]+)\/driveItem$/.exec(path);
     if (m) {
@@ -168,10 +179,14 @@ after(() => new Promise<void>((resolve) => server.close(() => resolve())));
 beforeEach(() => {
   dropMicrosoftStepUps();
   graph = new FakeGraph();
+  asked = [];
+  store.clear();
 });
 
 const library = () => parseSharePointLibrary(LIBRARY_URL);
-const as = (who: 'hana' | 'sam') => ({ token: async () => `tok-${who}`, options: { graph: base, email: () => PEOPLE[`tok-${who}`]!.email } });
+/** The scopes each token request asked for, in order. */
+let asked: string[][] = [];
+const as = (who: 'hana' | 'sam') => ({ token: async (scopes: string[]) => (asked.push(scopes), `tok-${who}`), options: { graph: base, email: () => PEOPLE[`tok-${who}`]!.email } });
 const sharePoint = (who: 'hana' | 'sam') => new SharePointDrive(library().id, as(who).token, as(who).options);
 /** The drive used to open a Project by its link (the same one OneDrive Projects use). */
 const opener = (who: 'hana' | 'sam') => new OneDrive(as(who).token, as(who).options);
@@ -213,6 +228,10 @@ test('where organization links are turned off, an anyone link is tried next', as
   const scopes = graph.calls.filter((c) => c.path.endsWith('/createLink')).map((c) => (c.body as { scope: string }).scope);
   assert.deepEqual([...new Set(scopes)], ['organization', 'anonymous']);
   assert.equal(scopes.at(-1), 'anonymous');
+  // The first sharing call asks for the app-folder access only; the refusal steps up to level 2 (Files.ReadWrite.All), and nothing wider.
+  assert.deepEqual(asked[0], ['Files.ReadWrite.AppFolder']);
+  assert.ok(asked.some((s) => s.some((x) => /Files.ReadWrite.All$/.test(x))), JSON.stringify(asked));
+  assert.ok(asked.every((s) => s.every((x) => !/Sites./.test(x))), JSON.stringify(asked));
 });
 
 test('in a library, whoever made the manifest owns the Project', async () => {
@@ -272,4 +291,57 @@ test('documents in a library are never deleted, only lock files', async () => {
   const doc = await sp.createFile(id, 'A.pdf', 'application/pdf', pdf('a'), {});
   await assert.rejects(sp.remove(doc.id), /only deletes its own lock files/);
   assert.ok(graph.items.has(doc.id));
+});
+
+test('only an https SharePoint link without embedded credentials names a library', () => {
+  for (const bad of ['http://contoso.sharepoint.com/:f:/s/Jobs/E', 'ftp://contoso.sharepoint.com/s/Jobs', 'https://user:pw@contoso.sharepoint.com/:f:/s/Jobs/E', 'https://user@contoso.sharepoint.com/:f:/s/Jobs/E']) {
+    assert.equal(isSharePointUrl(bad), false, bad);
+    assert.throws(() => parseSharePointLibrary(bad), /not a SharePoint link/, bad);
+  }
+});
+
+test('a ?onedrive= parameter on a SharePoint link cannot name a share outside SharePoint', () => {
+  const elsewhere = shareIdFromUrl('https://contoso-my.sharepoint.com/:f:/g/personal/hana/Eabc');
+  const link = `https://contoso.sharepoint.com/?onedrive=${elsewhere}`;
+  const parsed = parseSharePointLibrary(link);
+  assert.equal(isSharePointId(parsed.id), true);
+  assert.equal(parsed.id, shareIdFromUrl(link));
+  assert.notEqual(parsed.id, elsewhere);
+});
+
+test('ownership: an unknown drive never matches an empty own drive, and a failing lookup is made once', async () => {
+  graph.approot = 'no-drive';
+  assert.equal(await opener('hana').ownedByMe('unknown-file'), false);
+  graph.approot = 'fail';
+  graph.calls.length = 0;
+  const noEmail = new OneDrive(as('hana').token, { graph: base, email: () => null });
+  await assert.rejects(noEmail.ownedByMe('unknown-file'));
+  assert.equal(graph.calls.filter((c) => c.path === '/me/drive/special/approot').length, 1);
+});
+
+test('ownership in a library ignores the case of the creator’s address', async () => {
+  const sp = sharePoint('hana');
+  const id = await sp.shareWithLink(await sp.createFolder('P'), 'reader');
+  const mf = await sp.createFile(id, 'manifest.json', 'application/json', new Blob(['{}'], { type: 'application/json' }), { nbRole: 'manifest' });
+  graph.items.get(mf.id)!.createdBy = 'Hana@Contoso.Example';
+  const hana = new OneDrive(as('hana').token, { graph: base, email: () => 'HANA@contoso.example' });
+  await hana.list(id);
+  assert.equal(await hana.ownedByMe(mf.id), true);
+});
+
+test('remembered libraries: most recent first, no repeats, damaged storage ignored, label from the link', () => {
+  assert.deepEqual(sharePointLibraries(), []);
+  const a = parseSharePointLibrary(LIBRARY_URL);
+  const b = parseSharePointLibrary('https://contoso.sharepoint.com/:f:/s/Other/Ex');
+  rememberSharePointLibrary(a);
+  rememberSharePointLibrary(b);
+  rememberSharePointLibrary(a);
+  assert.deepEqual(sharePointLibraries(), [a, b]);
+  for (const raw of ['{"id":"u!x"}', '"text"', '7', '[null,{"id":1,"url":"u"},{"id":"u!ok","url":"https://contoso.sharepoint.com/"}]']) {
+    store.set('nb.sharepoint.libraries', raw);
+    assert.doesNotThrow(() => sharePointLibraries(), raw);
+  }
+  assert.deepEqual(sharePointLibraries(), [{ id: 'u!ok', url: 'https://contoso.sharepoint.com/' }]);
+  assert.equal(libraryLabel(a), 'contoso / Jobs / EjobsFolder');
+  assert.equal(libraryLabel({ id: 'u!x', url: 'not a url' }), 'not a url');
 });

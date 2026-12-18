@@ -1,6 +1,6 @@
 import { msg } from '@nb/i18n';
 import { readLocal, writeLocal } from '../local';
-import { OneDrive, parseOneDriveInvite, shareIdFromUrl, urlFromShareId, type OneDriveTestOptions } from './onedrive';
+import { OneDrive, shareIdFromUrl, urlFromShareId, type OneDriveTestOptions } from './onedrive';
 
 /**
  * Projects in a SharePoint document library, over the same Microsoft sign-in and Graph calls as
@@ -34,7 +34,9 @@ export class SharePointDrive extends OneDrive {
 /** Whether a sharing URL is a SharePoint site's (not someone's OneDrive for work, which lives on `-my.sharepoint.com`). */
 export function isSharePointUrl(url: string): boolean {
   try {
-    const tenant = /^([a-z0-9-]+)\.sharepoint\.com$/.exec(new URL(url).hostname.toLowerCase())?.[1];
+    const u = new URL(url);
+    if (u.protocol !== 'https:' || u.username || u.password) return false;
+    const tenant = /^([a-z0-9-]+)\.sharepoint\.com$/.exec(u.hostname.toLowerCase())?.[1];
     return !!tenant && !tenant.endsWith('-my');
   } catch {
     return false;
@@ -58,7 +60,10 @@ export interface SharePointLibrary {
 const LIBRARIES = 'nb.sharepoint.libraries';
 
 /** The library folders chosen in this browser, most recent first. */
-export const sharePointLibraries = (): SharePointLibrary[] => readLocal<SharePointLibrary[]>(LIBRARIES, []).filter((l) => l && typeof l.id === 'string' && typeof l.url === 'string');
+export function sharePointLibraries(): SharePointLibrary[] {
+  const saved = readLocal<unknown>(LIBRARIES, []);
+  return Array.isArray(saved) ? (saved as SharePointLibrary[]).filter((l) => l && typeof l.id === 'string' && typeof l.url === 'string') : [];
+}
 
 /** Remembers a library folder, so "New project in SharePoint" offers it again. */
 export function rememberSharePointLibrary(library: SharePointLibrary) {
@@ -71,8 +76,9 @@ export function rememberSharePointLibrary(library: SharePointLibrary) {
  */
 export function parseSharePointLibrary(text: string): SharePointLibrary {
   const url = text.trim();
-  if (!isSharePointUrl(url)) throw new Error(msg('That is not a SharePoint link. Open the library folder in SharePoint, choose Copy link, and paste that link.'));
-  const id = parseOneDriveInvite(url) ?? shareIdFromUrl(url);
+  // The share ID comes from the link itself, never from a `?onedrive=` parameter that could name another host.
+  const id = isSharePointUrl(url) ? shareIdFromUrl(url) : '';
+  if (!isSharePointId(id)) throw new Error(msg('That is not a SharePoint link. Open the library folder in SharePoint, choose Copy link, and paste that link.'));
   return { id, url };
 }
 
