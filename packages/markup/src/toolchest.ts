@@ -216,9 +216,22 @@ function decodeText(raw: string): string {
 // --- .btx files ------------------------------------------------------------------------------
 
 const XML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+/** Replace each CDATA section with its content. A scan, not a lazy regex that can backtrack. */
+function stripCdata(s: string): string {
+  let out = '';
+  let from = 0;
+  for (;;) {
+    const start = s.indexOf('<![CDATA[', from);
+    if (start < 0) break;
+    const end = s.indexOf(']]>', start + 9);
+    if (end < 0) break;
+    out += s.slice(from, start) + s.slice(start + 9, end);
+    from = end + 3;
+  }
+  return out + s.slice(from);
+}
 const unxml = (s: string) =>
-  s
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+  stripCdata(s)
     .replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e: string) =>
       e[0] === '#' ? String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : (XML_ENTITIES[e] ?? m),
     )
