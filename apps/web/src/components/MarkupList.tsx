@@ -14,6 +14,7 @@ import {
   missingRequired,
   replyCells,
   resolveLayout,
+  type CellCache,
   type CellContext,
   type ColumnLayout,
   type ListColumn,
@@ -183,7 +184,15 @@ export const MarkupList = memo(function MarkupList(props: Props) {
   const settings = ws.list;
   // Spaces are regions markups belong to, listed on the Spaces panel rather than here.
   const markups = useMemo(() => commentListMarkups(allMarkups.filter((m) => m.type !== 'space')), [allMarkups]);
-  const spaces = useMemo(() => allMarkups.filter((m) => m.type === 'space'), [allMarkups]);
+  // Kept the same array while the Spaces are, so an edit to another markup leaves the cells' context (and their cache) as it was.
+  const spacesRef = useRef<Markup[]>([]);
+  const spaces = useMemo(() => {
+    const next = allMarkups.filter((m) => m.type === 'space');
+    const prev = spacesRef.current;
+    if (next.length === prev.length && next.every((m, i) => m === prev[i])) return prev;
+    spacesRef.current = next;
+    return next;
+  }, [allMarkups]);
   const [menu, setMenu] = useState<{ x: number; y: number; items: () => MenuEntry[] } | null>(null);
   /** The search box: markups whose content contains this text. */
   const [query, setQuery] = useState(() => kept.query);
@@ -225,7 +234,9 @@ export const MarkupList = memo(function MarkupList(props: Props) {
   const sort = settings.sort && all.some((c) => c.key === settings.sort!.key) ? settings.sort : null;
   const advanced = settings.advanced;
   const takeoff = !!settings.takeoff;
-  const filteredRows = useMemo(() => buildRows(markups, ctx, filters, sort, advanced), [markups, ctx, filters, sort, advanced]);
+  // Each markup's cells, kept until the context or the settings change.
+  const cellCache: CellCache = useMemo(() => new WeakMap(), [ctx, prefs]);
+  const filteredRows = useMemo(() => buildRows(markups, ctx, filters, sort, advanced, cellCache), [markups, ctx, filters, sort, advanced, cellCache]);
   const q = query.trim().toLowerCase();
   const rows = useMemo(() => (q ? filteredRows.filter((r) => searchText(r).includes(q)) : filteredRows), [filteredRows, q]);
   const groupBy = settings.groupBy && all.some((c) => c.key === settings.groupBy) ? settings.groupBy : null;
@@ -918,7 +929,10 @@ export const MarkupList = memo(function MarkupList(props: Props) {
         )}
       </div>
       {markups.length === 0 ? (
-        <p className="empty">{msg('Markups and measurements you draw appear here.')}</p>
+        <div className="empty">
+          <p>{msg('Markups and measurements you draw appear here.')}</p>
+          <p className="empty-hint">{msg('Pick a markup or measurement tool, then draw on the page.')}</p>
+        </div>
       ) : (
         <div className="markups-scroll" ref={scroller} onScroll={windowed ? () => track.current() : undefined}>
           <table className={wrap ? 'wrapped' : undefined} style={{ width: visible.reduce((s, c) => s + c.width, 0), ...(rowH && !wrap ? { '--list-row-h': `${rowH}px` } : {}) }}>
