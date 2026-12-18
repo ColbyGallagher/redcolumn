@@ -162,6 +162,7 @@ import { toolFieldsPatch, type ToolFields } from './selectionFormat';
 import { hasFacet } from '../review/facets';
 import { markupName, cadToolName, otherToolName } from '../i18n/names';
 import { cadClick, cadPickTarget, cadPreview, cadPrompt, isCadTool, type CadChanges, type CadContext, type CadPick, type CadTool } from './cadTools';
+import { pickAsForOrigin, type PickOrigin } from './pickLineOrigin';
 
 /** A CAD Modify tool in use: its page, the points picked so far, and where the pointer is. */
 type CadSession = { tool: CadTool; pageIndex: number; picks: CadPick[]; hover: Point | null; shift: boolean };
@@ -703,6 +704,8 @@ export class MarkupTools implements ViewerOverlay {
   private viewListeners = new Set<() => void>();
   /** Markup layers drawn faintly (the Layers Dial in Fade mode). */
   private fadedLayers: ReadonlySet<string> = new Set();
+  /** The user picked "Create as" themselves, so the tab Pick Line starts from no longer changes it. */
+  private pickAsChosen = false;
   private state: ToolsState = { tool: 'select', selected: new Set(), styles: loadToolStyles(), defaults: loadToolDefaults(), snap: settings.get().snapToGeometry, measuring: false, arc: 'off', showLinks: settings.get().showHyperlinks, preset: null, toolFields: {}, painterSource: null, fillAs: 'area', pickAs: 'line', pickMode: 'single', sketch: null, tableCells: null, countItems: null, cad: null, flowShape: 'process', connectorRoute: 'elbow', textSelection: null, activeLayer: null };
   /** Pick Line hover candidate and active Tab-cycle index. */
   private vectorPick: { pageIndex: number; at: Point; result: VectorPickResult; index: number } | null = null;
@@ -2643,7 +2646,16 @@ export class MarkupTools implements ViewerOverlay {
 
   /** Sets the markup/measurement type Pick Line creates on click. */
   setPickAs(pickAs: PickLineType) {
+    this.pickAsChosen = true;
     this.setState({ pickAs });
+    this.viewer.invalidate();
+  }
+
+  /** Pick Line was started from the Markup tab or a measuring tab: its default "Create as" follows, unless the user chose one. */
+  setPickOrigin(origin: PickOrigin) {
+    if (this.pickAsChosen) return;
+    const pickAs = pickAsForOrigin(origin, this.state.pickAs);
+    if (pickAs !== this.state.pickAs) this.setState({ pickAs });
     this.viewer.invalidate();
   }
 
