@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PDFDict, PDFDocument, PDFName, PDFRawStream, PDFStream, decodePDFRawStream, degrees } from 'pdf-lib';
+import { PDFDict, PDFDocument, PDFName, PDFRawStream, PDFStream, degrees } from 'pdf-lib';
+import { decodePdfStream } from './inflateBounded.ts';
 import { exportWithAnnotations } from './export.ts';
 import { DEFAULT_STYLES, type Markup, type VectorPicture } from './model.ts';
 import { base64ToBytes, bytesToBase64, mirrorVector, pictureMatrix, pictureSegments, userToShown, type Matrix } from './vectorPicture.ts';
@@ -92,7 +93,7 @@ async function appearanceOf(m: Markup): Promise<{ ops: string; xobjects: PDFDict
   const annot = out.context.lookup(annots.get(0), PDFDict);
   const ap = annot.lookup(PDFName.of('AP'), PDFDict);
   const n = ap.lookup(PDFName.of('N'), PDFStream) as PDFRawStream;
-  const ops = new TextDecoder().decode(decodePDFRawStream(n).decode());
+  const ops = new TextDecoder().decode(decodePdfStream(n));
   const xobjects = n.dict.lookup(PDFName.of('Resources'), PDFDict).lookup(PDFName.of('XObject'), PDFDict);
   return { ops, xobjects };
 }

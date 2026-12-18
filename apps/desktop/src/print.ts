@@ -1,24 +1,28 @@
 import { BrowserWindow, type WebContentsPrintOptions } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PRINT_MODE, type PrintMode } from './capabilities';
 import { defaultPrinterCommand, jobSettings, lpArgs, parseDefaultPrinter, printOptions } from './printOptions';
 import { printPdfWindows } from './printWindows';
+import { makeTempDir } from './safe';
 
 /** Hidden print windows show only images this process wrote, so scripts are off. */
 
+/** Writes the bytes to a file in a new private folder (see removeTemp). */
 async function writeTemp(bytes: Uint8Array, ext: string): Promise<string> {
-  const file = path.join(os.tmpdir(), `redcolumn-${Date.now()}-${Math.random().toString(16).slice(2)}.${ext}`);
-  await fs.writeFile(file, bytes);
+  const file = path.join(makeTempDir('redcolumn-'), `redcolumn.${ext}`);
+  await fs.writeFile(file, bytes, { mode: 0o600 });
   return file;
 }
 
+/** Deletes a file from writeTemp and its folder. */
+const removeTemp = (file: string) => fs.rm(path.dirname(file), { recursive: true, force: true }).catch(() => undefined);
+
 /** The system print verb hands the file to another program, which may take a while to open it. */
 function forget(file: string) {
-  setTimeout(() => void fs.unlink(file).catch(() => undefined), 10 * 60_000);
+  setTimeout(() => void removeTemp(file), 10 * 60_000);
 }
 
 /** Prints a PDF the Chromium viewer loaded. Often blank: the plugin does not paint headless. */
@@ -65,7 +69,7 @@ const MAX_PAGE_BYTES = 256 * 1024 * 1024;
 
 /** Starts a print of drawn pages. Pages arrive one at a time so the window never holds them all. */
 export async function beginImagePrint(): Promise<string> {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'redcolumn-print-'));
+  const dir = makeTempDir('redcolumn-print-');
   const id = path.basename(dir);
   // A job the window never finishes is cleaned up anyway.
   const timer = setTimeout(() => void endJob(id), 30 * 60_000);
@@ -206,6 +210,6 @@ export async function printPdfDirect(bytes: Uint8Array, settings: unknown): Prom
       child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(stderr.trim() || 'The system print command failed'))));
     });
   } finally {
-    await fs.unlink(file).catch(() => undefined);
+    await removeTemp(file);
   }
 }

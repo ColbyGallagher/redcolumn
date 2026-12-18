@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { deflateRawSync } from 'node:zlib';
 import { HIDDEN_SHEET, buildWorkbook, excelSerial, fromExcelSerial, listRange, protectionHash, zipStore } from './xlsx.ts';
 import { READ_LIMITS, XlsxReadError, findSheet, isDateFormat, readWorkbook, scanXml } from './xlsxRead.ts';
+import { escapeRegExp } from '@nb/i18n';
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -138,8 +139,8 @@ test('protection locks everything but the data cells of the unlocked columns', (
   const sheet = p.get('xl/worksheets/sheet1.xml')!;
   const styles = p.get('xl/styles.xml')!;
   const xfs = [...styles.match(/<cellXfs[^>]*>(.*)<\/cellXfs>/)![1]!.matchAll(/<xf [^>]*?(?:\/>|>.*?<\/xf>)/g)].map((m) => m[0]);
-  const styleOf = (ref: string) => xfs[Number(sheet.match(new RegExp(`<c r="${ref}"(?: s="(\\d+)")?`))![1] ?? 0)]!;
-  assert.match(sheet, new RegExp(`<sheetProtection password="${protectionHash('kestrel')}" sheet="1"[^>]* autoFilter="0"/>`));
+  const styleOf = (ref: string) => xfs[Number(sheet.match(new RegExp(`<c r="${escapeRegExp(ref)}"(?: s="(\\d+)")?`))![1] ?? 0)]!;
+  assert.match(sheet, new RegExp(`<sheetProtection password="${escapeRegExp(protectionHash('kestrel'))}" sheet="1"[^>]* autoFilter="0"/>`));
   assert.match(sheet, /<col min="1" max="1" width="\d+" hidden="1"/);
   assert.ok(!styleOf('B2').includes('locked="0"'), 'the comment stays locked');
   assert.match(styleOf('B2'), /wrapText="1"/);

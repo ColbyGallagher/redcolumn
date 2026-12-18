@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PDFArray, PDFDocument, PDFHexString, PDFName, PDFRawStream, StandardFonts, decodePDFRawStream } from 'pdf-lib';
+import { PDFArray, PDFDocument, PDFHexString, PDFName, PDFRawStream, StandardFonts } from 'pdf-lib';
+import { decodePdfStream } from '@nb/markup/inflate';
 import { ALL_ALLOWED, checkPassword, decryptBytes, encryptPdf, fileKeyFor, permissionBits, permissionsFromBits, readSecurity } from './security.ts';
 
 async function sample() {
@@ -47,7 +48,7 @@ test('streams and strings are encrypted and decrypt back', async () => {
   const c = doc.getPage(0).node.lookup(PDFName.of('Contents'));
   const contents = (c instanceof PDFArray ? c.lookup(0) : c) as PDFRawStream;
   const decrypted = await decryptBytes(key, contents.getContents());
-  const inflated = new TextDecoder().decode(decodePDFRawStream(PDFRawStream.of(contents.dict, decrypted)).decode());
+  const inflated = new TextDecoder().decode(decodePdfStream(PDFRawStream.of(contents.dict, decrypted)));
   assert.match(inflated, /Tj/);
   // The title (an /Info string) too.
   const info = doc.context.lookup(doc.context.trailerInfo.Info!) as unknown as { get(k: PDFName): PDFHexString };
