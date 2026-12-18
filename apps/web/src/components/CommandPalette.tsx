@@ -3,21 +3,26 @@ import { useMemo, useRef, useState } from 'react';
 import { categoryName } from '../i18n/names';
 import type { Command } from '../commands/appCommands';
 import { shortcutLabel } from '../commands/shortcuts';
+import { commandKeywords } from '../commands/searchKeywords';
 
 interface Props {
   commands: readonly Command[];
   onClose: () => void;
 }
 
-/** How well a command matches the query: every word must appear; earlier and label matches rank first. */
+/**
+ * How well a command matches the query: every word must appear; earlier and label matches rank
+ * first, then its other search words (commandKeywords: "scale" finds Calibrate).
+ */
 export function score(c: Pick<Command, 'label' | 'category' | 'id'>, words: string[]): number {
   const label = c.label.toLowerCase();
-  const hay = `${label} ${c.category.toLowerCase()} ${categoryName(c.category).toLowerCase()} ${c.id.toLowerCase()}`;
+  const keywords = commandKeywords(c.id).toLowerCase();
+  const hay = `${label} ${keywords} ${c.category.toLowerCase()} ${categoryName(c.category).toLowerCase()} ${c.id.toLowerCase()}`;
   let total = 0;
   for (const w of words) {
     const at = hay.indexOf(w);
     if (at < 0) return -1;
-    total += label.startsWith(w) ? 0 : label.includes(` ${w}`) ? 1 : at < label.length ? 2 : 3;
+    total += label.startsWith(w) ? 0 : label.includes(` ${w}`) ? 1 : at <= label.length + keywords.length ? 2 : 3;
   }
   return total;
 }
