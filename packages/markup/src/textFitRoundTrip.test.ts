@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFRef, StandardFonts, decodePDFRawStream } from 'pdf-lib';
+import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFRef, StandardFonts } from 'pdf-lib';
+import { decodePdfStream } from './inflateBounded.ts';
 import { autoSizedPoints } from './edits.ts';
 import { exportWithAnnotations } from './export.ts';
 import { daFont, importAnnotations } from './import.ts';
@@ -77,7 +78,7 @@ test('a middle-aligned box is drawn with its baseline at the layout offset', asy
   const style = { ...DEFAULT_STYLES.text, fontSize: 12, verticalAlign: 'middle' as const };
   const m = mk('text', [[20, 20], [220, 120]], { text: 'ONE', style });
   const doc = await PDFDocument.load(await exported(m));
-  const streams = doc.context.enumerateIndirectObjects().flatMap(([, o]) => (o instanceof PDFRawStream && o.dict.get(PDFName.of('Subtype')) === PDFName.of('Form') ? [Buffer.from(decodePDFRawStream(o).decode()).toString('latin1')] : []));
+  const streams = doc.context.enumerateIndirectObjects().flatMap(([, o]) => (o instanceof PDFRawStream && o.dict.get(PDFName.of('Subtype')) === PDFName.of('Form') ? [Buffer.from(decodePdfStream(o)).toString('latin1')] : []));
   const tm = streams.join('\n').match(/1 0 0 -1 ([-\d.]+) ([-\d.]+) Tm/);
   assert.ok(tm);
   // Page space, y down. Box 20..120, 12pt sans: cap-top to baseline is 8.616 tall, centred in the 100pt box (top 63.136), baseline 0.931 em below the line top.

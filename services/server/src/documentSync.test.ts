@@ -1,8 +1,7 @@
 // Two real clients (`SyncDocument` over `WsSyncTransport`) against the real server and Postgres.
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 import { PROTOCOL_VERSION, type Operation } from '@nb/ops';
@@ -20,6 +19,7 @@ import { HISTORY_PAGE } from './history.ts';
 import { CursorSealer, ensureReaderRole, MAX_CATCH_UP_EVENTS, MAX_CATCH_UP_SCAN, READER_ROLE, readFeed, type FeedPosition } from './syncFeed.ts';
 import { MAX_UNREPORTED_EVENTS } from './syncHub.ts';
 import { addMember, blankPdf, createDocumentFixture, FrameInbox, type DocumentFixture } from './testSupport.ts';
+import { makeTempDir } from '../../../scripts/lib/safe-node.mjs';
 
 const DATABASE_URL = process.env.DATABASE_URL?.trim();
 if (!DATABASE_URL && process.env.REQUIRE_POSTGRES_TESTS === '1') {
@@ -85,7 +85,7 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
     dbHandle = createDb(DATABASE_URL!);
     await runMigrations(dbHandle.pool);
     await ensureReaderRole(dbHandle.pool);
-    blobDir = await mkdtemp(join(tmpdir(), 'rc-sync-blobs-'));
+    blobDir = makeTempDir('rc-sync-blobs-');
   });
 
   after(async () => {
