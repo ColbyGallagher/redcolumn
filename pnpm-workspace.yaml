@@ -14,6 +14,10 @@ allowBuilds:
   protobufjs: false
   # Its install script only prints a funding message.
   tesseract.js: false
+  # scripts/check-unsafe.mjs uses only the grammar's prebuilt .wasm files (with web-tree-sitter), never
+  # the native Node bindings these install scripts would compile.
+  tree-sitter-javascript: false
+  tree-sitter-typescript: false
 
 # `pnpm audit` exceptions, each with why it does not reach the app (docs/SECURITY-HARDENING.md, 2.5).
 auditConfig:

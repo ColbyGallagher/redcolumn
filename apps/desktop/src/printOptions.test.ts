@@ -29,7 +29,7 @@ test('the default printer is read from the system', () => {
 });
 
 test('CUPS lp arguments pass printer, copies, media size, greyscale and separator', () => {
-  assert.deepEqual(lpArgs(good, '/tmp/sheet.pdf'), [
+  assert.deepEqual(lpArgs(good, '/files/sheet.pdf'), [
     '-d',
     'Office',
     '-n',
@@ -43,9 +43,9 @@ test('CUPS lp arguments pass printer, copies, media size, greyscale and separato
     '-o',
     'print-color-mode=monochrome',
     '--',
-    '/tmp/sheet.pdf',
+    '/files/sheet.pdf',
   ]);
-  assert.deepEqual(lpArgs({ deviceName: 'Plotter', copies: 1, width: 1000, height: 1500, greyscale: false }, '/tmp/-weird.pdf'), [
+  assert.deepEqual(lpArgs({ deviceName: 'Plotter', copies: 1, width: 1000, height: 1500, greyscale: false }, '/files/-weird.pdf'), [
     '-d',
     'Plotter',
     '-n',
@@ -55,7 +55,7 @@ test('CUPS lp arguments pass printer, copies, media size, greyscale and separato
     '-o',
     'media=Custom.1000x1500pt',
     '--',
-    '/tmp/-weird.pdf',
+    '/files/-weird.pdf',
   ]);
 });
 

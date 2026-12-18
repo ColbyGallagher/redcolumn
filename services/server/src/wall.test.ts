@@ -17,6 +17,7 @@ import { runMigrations } from './migrate.ts';
 import { InMemoryNotificationSink } from './notifications.ts';
 import { ReviewStore, type SeedProjectFixture } from './reviewStore.ts';
 import { RLS_TABLES } from './schema.ts';
+import { escapeRegExp } from '../../../scripts/lib/safe-node.mjs';
 
 // Architecture checks (no database required) + hostile-client wall proof against Postgres 17.
 
@@ -35,18 +36,18 @@ describe('wall architecture and cursor primitives', () => {
     for (const table of RLS_TABLES) {
       assert.match(
         sqlText,
-        new RegExp(`ALTER\\s+TABLE\\s+${table}\\s+ENABLE\\s+ROW\\s+LEVEL\\s+SECURITY;`, 'i'),
-        `${table} must enable RLS`,
+        new RegExp(`ALTER\\s+TABLE\\s+${escapeRegExp(table)}\\s+ENABLE\\s+ROW\\s+LEVEL\\s+SECURITY;`, 'i'),
+        `${escapeRegExp(table)} must enable RLS`,
       );
       assert.match(
         sqlText,
-        new RegExp(`ALTER\\s+TABLE\\s+${table}\\s+FORCE\\s+ROW\\s+LEVEL\\s+SECURITY;`, 'i'),
-        `${table} must force RLS`,
+        new RegExp(`ALTER\\s+TABLE\\s+${escapeRegExp(table)}\\s+FORCE\\s+ROW\\s+LEVEL\\s+SECURITY;`, 'i'),
+        `${escapeRegExp(table)} must force RLS`,
       );
       assert.match(
         sqlText,
-        new RegExp(`CREATE\\s+POLICY\\s+\\w+\\s+ON\\s+${table}\\s+FOR\\s+SELECT`, 'i'),
-        `${table} must define a SELECT RLS policy`,
+        new RegExp(`CREATE\\s+POLICY\\s+\\w+\\s+ON\\s+${escapeRegExp(table)}\\s+FOR\\s+SELECT`, 'i'),
+        `${escapeRegExp(table)} must define a SELECT RLS policy`,
       );
     }
   });
