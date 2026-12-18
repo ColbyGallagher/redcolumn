@@ -291,8 +291,8 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
   const hit = (text: string) => !!q && text.toLowerCase().includes(q);
 
   /** A label on the left of a row. */
-  const L = (text: string, k?: keyof Settings) => (
-    <span className={`pref-l${hit(text) ? ' pref-match' : ''}`} title={k && STORED.has(k) ? storedTip() : undefined}>
+  const L = (text: string, k?: keyof Settings, title?: string) => (
+    <span className={`pref-l${hit(text) ? ' pref-match' : ''}`} title={k && STORED.has(k) ? storedTip() : title}>
       {label(text)}
       {k && STORED.has(k) && <span className="pref-stored" aria-label={msg('(not used yet)')} />}
     </span>
@@ -323,7 +323,7 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
 
   const num = (k: NumKey, text: string, o: { min: number; max: number; step?: number; unit?: string; disabled?: boolean; title?: string }) => (
     <Row>
-      <span title={o.title}>{L(text, k)}</span>
+      {L(text, k, o.title)}
       <span className={`pref-spin${o.disabled ? ' disabled' : ''}`} title={o.title}>
         <input
           type="number"
