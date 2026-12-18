@@ -110,8 +110,8 @@ test('Bluebeam Spaces go to FDF with the markups and come back on their page', a
 // ---- Spaces: untrusted and unusual input ------------------------------------------------------------
 
 /** A saved PDF with one Space on page 2 (index 1), as the FDF text and the Space dictionary inside it. */
-async function spaceFdf(): Promise<{ text: string; space: string; matrices: Matrix[]; pdf: Uint8Array }> {
-  const { pdf, matrices } = await saved([mk({ id: 's1', type: 'space', pageIndex: 1, subject: 'Room 101', points: [[10, 10], [110, 10], [110, 60], [10, 60]] })]);
+async function spaceFdf(subject = 'Room 101'): Promise<{ text: string; space: string; matrices: Matrix[]; pdf: Uint8Array }> {
+  const { pdf, matrices } = await saved([mk({ id: 's1', type: 'space', pageIndex: 1, subject, points: [[10, 10], [110, 10], [110, 60], [10, 60]] })]);
   const text = new TextDecoder('latin1').decode(await fdfFromPdf(pdf));
   const space = /\/Spaces \[ (<<[\s\S]*>>) \]\n>> \]/.exec(text)?.[1];
   assert.ok(space, 'the exported FDF holds the Space');
@@ -155,11 +155,26 @@ test('a wrong-typed /BSISpaces does not stop the export', async () => {
   assert.match(text, /\/Subtype \/Line/);
 });
 
-test('a wrong-typed /NBSpaces is ignored, not fatal', async () => {
+test('a wrong-typed /NBSpaces is ignored, not fatal, and the annotations still import', async () => {
+  const { pdf, matrices } = await saved([mk({ id: 'l1', type: 'line', points: [[20, 200], [180, 240]] })]);
+  const fdf = new TextDecoder('latin1').decode(await fdfFromPdf(pdf));
+  assert.doesNotMatch(fdf, /NBSpaces/);
   for (const bad of ['(bad)', '42', '<</Page 0>>', '/Name']) {
-    const back = await markupsFromFdf(fdfWithSpaces(bad), () => [1, 0, 0, 1, 0, 0]);
-    assert.deepEqual(back.markups, [], bad);
+    const text = fdf.replace('/Annots [', `/NBSpaces ${bad}\n/Annots [`);
+    assert.match(text, /NBSpaces/);
+    const back = await markupsFromFdf(new TextEncoder().encode(text), (i) => matrices[i] ?? null);
+    assert.deepEqual(back.markups.map((m) => m.type), ['line'], bad);
     assert.deepEqual(back.skipped, [], bad);
+  }
+});
+
+test('a non-dictionary element in /BSISpaces does not stop the export', async () => {
+  const { pdf } = await saved([mk({ id: 'l1', type: 'line', points: [[20, 200], [180, 240]] })]);
+  for (const bad of [PDFNumber.of(42), PDFName.of('X')]) {
+    const doc = await PDFDocument.load(pdf);
+    doc.getPage(0).node.set(PDFName.of('BSISpaces'), doc.context.obj([bad]));
+    const text = new TextDecoder('latin1').decode(await fdfFromPdf(await doc.save()));
+    assert.match(text, /\/Subtype \/Line/);
   }
 });
 
@@ -179,6 +194,10 @@ test('the skipped note counts annotations and Spaces separately, singular and pl
   assert.deepEqual(await note(0), ['page 2: the document has no such page (1 Space)']);
   assert.deepEqual(await note(1), ['page 2: the document has no such page (1 annotation, 1 Space)']);
   assert.deepEqual(await note(2), ['page 2: the document has no such page (2 annotations, 1 Space)']);
+  const twoSpaces = text.replace(/(\/Spaces \[ )(<<[\s\S]*>>)( \]\n>> \])/, '$1$2 $2$3');
+  const plural = (annots: number) => markupsFromFdf(new TextEncoder().encode(twoSpaces.replace('/Annots [ ]', `/Annots [ ${some(annots)} ]`)), (i) => (i === 0 ? ([1, 0, 0, 1, 0, 0] as Matrix) : null));
+  assert.deepEqual((await plural(0)).skipped, ['page 2: the document has no such page (2 Spaces)']);
+  assert.deepEqual((await plural(1)).skipped, ['page 2: the document has no such page (1 annotation, 2 Spaces)']);
   const onlyAnnots = new TextEncoder().encode(`%FDF-1.2\n1 0 obj\n<</FDF<</Annots [ ${some(1)} ]>>>>\nendobj\ntrailer\n<</Root 1 0 R>>\n%%EOF\n`);
   assert.deepEqual((await markupsFromFdf(onlyAnnots, () => null)).skipped, ['page 2: the document has no such page (1 annotation)']);
 });
@@ -193,7 +212,6 @@ test('Spaces with a bad /Page, a bad entry or a bad /Spaces are dropped without 
   const entries = [
     `<</Page -1 /Spaces [${space}]>>`,
     `<</Page 0.5 /Spaces [${space}]>>`,
-    `<</Page 1000000000 /Spaces [${space}]>>`,
     `<</Page 4000000 /Spaces []>>`,
     `<</Page 1 /Spaces (not an array)>>`,
     `<</Page 1 /Spaces [42 (x) [] ]>>`,
@@ -208,6 +226,28 @@ test('Spaces with a bad /Page, a bad entry or a bad /Spaces are dropped without 
   assert.ok(Math.max(...asked) < 100, 'no page past the real ones is visited');
 });
 
+test('a Space on a page that does not exist, however far away, is reported without walking the pages in between', async () => {
+  const { space, matrices } = await spaceFdf();
+  for (const far of [20000, 20001, 1000000000]) {
+    let calls = 0;
+    const matrixFor = (i: number) => {
+      calls++;
+      return matrices[i] ?? null;
+    };
+    const back = await markupsFromFdf(fdfWithSpaces(`[ <</Page ${far} /Spaces [${space}]>> <</Page 1 /Spaces [${space}]>> ]`), matrixFor);
+    assert.deepEqual(back.markups.map((m) => [m.type, m.pageIndex]), [['space', 1]], String(far));
+    assert.deepEqual(back.skipped, [`page ${far + 1}: the document has no such page (1 Space)`], String(far));
+    assert.ok(calls < 20, `${calls} matrixFor calls for /Page ${far}`);
+  }
+});
+
+test('Spaces past the real pages are reported in page order, and real pages still import', async () => {
+  const { space, matrices } = await spaceFdf();
+  const back = await markupsFromFdf(fdfWithSpaces(`[ <</Page 90 /Spaces [${space} ${space}]>> <</Page 1 /Spaces [${space}]>> <</Page 30 /Spaces [${space}]>> ]`), (i) => matrices[i] ?? null);
+  assert.equal(back.markups.length, 1);
+  assert.deepEqual(back.skipped, ['page 31: the document has no such page (1 Space)', 'page 91: the document has no such page (2 Spaces)']);
+});
+
 test('Spaces on many distinct pages cannot overflow the stack', async () => {
   const { space } = await spaceFdf();
   const entries = Array.from({ length: 5000 }, (_, i) => `<</Page ${i} /Spaces [${space}]>>`).join(' ');
@@ -216,8 +256,9 @@ test('Spaces on many distinct pages cannot overflow the stack', async () => {
 });
 
 test('two /NBSpaces entries for one page both come back', async () => {
-  const { space, matrices } = await spaceFdf();
-  const second = space.replace('/Room 101', '/Room 102');
+  const { space, matrices } = await spaceFdf('Room 101');
+  const { space: second } = await spaceFdf('Room 102');
+  assert.notEqual(space, second);
   const back = await markupsFromFdf(fdfWithSpaces(`[ <</Page 1 /Spaces [${space}]>> <</Page 1 /Spaces [${second}]>> ]`), (i) => matrices[i] ?? null);
-  assert.equal(back.markups.filter((m) => m.type === 'space' && m.pageIndex === 1).length, 2);
+  assert.deepEqual(back.markups.filter((m) => m.type === 'space' && m.pageIndex === 1).map((m) => m.subject).sort(), ['Room 101', 'Room 102']);
 });

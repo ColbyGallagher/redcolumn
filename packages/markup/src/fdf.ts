@@ -93,7 +93,7 @@ async function parseFdf(bytes: Uint8Array): Promise<{ ctx: PDFContext; fileName:
   for (const e of rawSpaces instanceof PDFArray ? rawSpaces.asArray() : []) {
     const entry = dict(toPdfValue(ctx, e));
     const page = num(entry?.Page);
-    if (!entry || page === null || !Number.isInteger(page) || page < 0 || page > MAX_SPACE_PAGE) continue;
+    if (!entry || page === null || !Number.isSafeInteger(page) || page < 0) continue;
     const list = spaces.get(page) ?? [];
     for (const s of arr(entry.Spaces)) {
       const d = dict(s);
@@ -106,8 +106,6 @@ async function parseFdf(bytes: Uint8Array): Promise<{ ctx: PDFContext; fileName:
 
 /** The FDF key holding the pages' Bluebeam Spaces: [<</Page n /Spaces [...the page's /BSISpaces]>> ...]. */
 const SPACES_KEY = 'NBSpaces';
-/** The highest page index a Space may name: no real drawing set comes near it, and a larger one only inflates the page loop. */
-const MAX_SPACE_PAGE = 20000;
 
 function fdfFileName(ctx: PDFContext, fdf: PDFDict): string {
   const f = ctx.lookup(fdf.get(PDFName.of('F')));
@@ -198,7 +196,13 @@ function base64(bytes: Uint8Array): string {
 export async function markupsFromFdf(bytes: Uint8Array | ArrayBuffer, matrixFor: (pageIndex: number) => Matrix | null, options: FdfOptions = {}): Promise<FdfImport> {
   const { ctx, fileName, annots, images, spaces } = await parseFdf(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
   let pageCount = annots.reduce((n, a) => Math.max(n, a.page + 1), 0);
-  for (const p of spaces.keys()) pageCount = Math.max(pageCount, p + 1);
+  // A Space belongs on a page the document has. One that names a page it lacks is reported below and never
+  // grows the page list, so a far-off /Page costs one lookup, not a walk over every page before it.
+  const lostSpaces: [number, number][] = [];
+  for (const [p, list] of spaces) {
+    if (matrixFor(p)) pageCount = Math.max(pageCount, p + 1);
+    else lostSpaces.push([p, list.length]);
+  }
   const pages: PdfPageExtras[] = [];
   const lists: FdfAnnot[][] = [];
   for (let i = 0; i < pageCount; i++) {
@@ -231,6 +235,9 @@ export async function markupsFromFdf(bytes: Uint8Array | ArrayBuffer, matrixFor:
       skipped.push(`page ${pageIndex + 1}: ${subtype}${str(a.raw.Subj) ? ` "${str(a.raw.Subj)}"` : ''} has no markup equivalent`);
     });
   });
+  for (const [p, n] of lostSpaces.filter(([p]) => p >= lists.length).sort((a, b) => a[0] - b[0])) {
+    skipped.push(`page ${p + 1}: the document has no such page (${n} Space${n === 1 ? '' : 's'})`);
+  }
   return { markups, fileName, skipped };
 }
 
@@ -265,7 +272,10 @@ export async function fdfFromPdf(pdf: Uint8Array | ArrayBuffer, fileName = ''): 
     const rawSpaces = ctx.lookup(page.node.get(PDFName.of('BSISpaces')));
     if (rawSpaces instanceof PDFArray && rawSpaces.size()) {
       // Like annotations, a Space must not point back at its page, or the page tree would travel with it.
-      for (const s of rawSpaces.asArray()) ctx.lookupMaybe(s, PDFDict)?.delete(PDFName.of('P'));
+      for (const s of rawSpaces.asArray()) {
+        const d = ctx.lookup(s);
+        if (d instanceof PDFDict) d.delete(PDFName.of('P'));
+      }
       spaces.push(ctx.obj({ Page: pageIndex, Spaces: rawSpaces }));
     }
     for (const entry of page.node.Annots()?.asArray() ?? []) {
