@@ -17,6 +17,7 @@ import { TileDiagnostics } from './components/TileDiagnostics';
 import { SlowDrawingPrompt } from './components/SlowDrawingPrompt';
 import { hipValleySlope } from './markup/slopePicker';
 import { editorContext } from './markup/editorContext';
+import { markupsFromJson } from './markup/readMarkupJson';
 import { cutoutBlocker, cutoutTargetOf } from './markup/cutoutTarget';
 import { parseRotationInput } from './markup/rotationInput';
 import { isMarkupTool, MarkupTools, toolLabel, type FormWidgetHit, type TableDraft, type Tool } from './markup/MarkupTools';
@@ -3723,7 +3724,7 @@ export function App() {
         case 'unflatten': {
           const { bytes, recovery } = await p.unflatten(await readFile(cur.file.hash));
           if (recovery === null) return msg('This file has no flattened markups to recover.');
-          const markups = JSON.parse(recovery) as Markup[];
+          const markups = markupsFromJson(recovery);
           const kept = cur.store.all().filter((m) => !markups.some((r) => r.id === m.id));
           await commitDocument(cur, bytes.slice().buffer, () => cur.store.resetMarkups([...kept, ...markups]), revisionNote);
           return msg('Recovered {count, plural, one {# markup} other {# markups}}.', { count: markups.length });
@@ -4071,7 +4072,7 @@ export function App() {
                 if (prefs.setUnflatten) {
                   const { unflatten } = await import('./documents/process');
                   const { recovery } = await unflatten(await readFile(a.open.file.hash));
-                  const flattened = recovery ? (JSON.parse(recovery) as Markup[]).filter((m) => m.pageIndex === earlier.page && !source.some((s) => s.id === m.id)) : [];
+                  const flattened = recovery ? markupsFromJson(recovery).filter((m) => m.pageIndex === earlier.page && !source.some((s) => s.id === m.id)) : [];
                   source = [...source, ...flattened];
                 }
                 source = source.filter((m) => m.type !== 'hyperlink' && !(m.type === 'stamp' && m.subject === 'Superseded'));

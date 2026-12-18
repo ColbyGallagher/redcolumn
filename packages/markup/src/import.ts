@@ -40,6 +40,7 @@ import { blendModeOfPdf, effectiveBlendMode, styleCapabilities, type LineDash } 
 import { importHatch } from './bluebeamHatch';
 import { familyFromPdfName } from './fonts';
 import { spansFromRichText } from './richText';
+import { sanitizePhotos } from './photos';
 import { baseTextStyle, type TextSpan } from './textSpans';
 import { scaleOfMarkup, type Viewport } from './viewports';
 
@@ -409,8 +410,10 @@ export function importAnnotations(
         if (isMarkup(data)) {
           // Attachments keep their bytes in the embedded file only.
           const attachment = data.attachment && !data.attachment.data && a.file ? { ...data.attachment, data: toBase64(a.file.data) } : data.attachment;
-          const { pdfAnnot: _stale, ...rest } = data;
-          const m = finish({ ...rest, pageIndex, ...(attachment ? { attachment } : {}) }, a, r, null, true);
+          const { pdfAnnot: _stale, photos: rawPhotos, ...rest } = data;
+          // Capture photos: only well-formed pictures and marks come back.
+          const photos = sanitizePhotos(rawPhotos);
+          const m = finish({ ...rest, pageIndex, ...(attachment ? { attachment } : {}), ...(photos ? { photos } : {}) }, a, r, null, true);
           // Earlier versions gave every item of an edited count the count's data, each with its own
           // point only: they are one count.
           const perItem = m.type === 'count' && m.points.length === 1;

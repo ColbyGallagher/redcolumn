@@ -14,6 +14,7 @@ import type { Markup, MarkupStyle, Point, Rect } from './model';
 import { MAX_FONT_STRING, familyFromPdfName, findLengths, trimQuotesAndSpace, type FontFamily } from './fonts.ts';
 import type { LineEnding, TextAlign, VerticalAlign } from './style';
 import type { Viewport } from './viewports';
+import { sanitizePhotos } from './photos.ts';
 
 /** Where our own copy of a markup rides in a PDF object; must match export.ts's. */
 export const APP_DATA_KEY = 'NBData';
@@ -437,7 +438,8 @@ export function importSpaces(pageIndex: number, page: PdfPageExtras, now: number
     } catch {
       // Bluebeam's own Space.
     }
-    const { pdfAnnot: _stale, style: ourStyle, ...rest } = ours;
+    const { pdfAnnot: _stale, style: ourStyle, photos: rawPhotos, ...rest } = ours;
+    const photos = sanitizePhotos(rawPhotos);
     // Our colours stay unless Bluebeam's colour is no longer the one we wrote.
     const sameColor = !!ourStyle && (ourStyle.fill ?? ourStyle.stroke) === color;
     // The name we wrote for a Space with none stays none.
@@ -450,6 +452,7 @@ export function importSpaces(pageIndex: number, page: PdfPageExtras, now: number
       createdAt: now,
       modifiedAt: now,
       ...rest,
+      ...(photos ? { photos } : {}),
       id: rest.id ?? `pdf-space-${pageIndex}-${i}`,
       type: 'space',
       pageIndex,
