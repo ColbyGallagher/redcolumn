@@ -770,14 +770,20 @@ export class MarkupTools implements ViewerOverlay {
       this.refreshSketch();
       for (const l of this.viewListeners) l();
     });
-    window.addEventListener('keydown', this.onModifierKey);
-    window.addEventListener('keyup', this.onModifierKey);
+    // Keys go to the window the page is shown in, which may be a second window for the document.
+    // A MarkupTools lives in one window, like its viewer: it is recreated, not rebound, when a pane moves.
+    this.keyWindow = this.viewer.hostWindow ?? window;
+    trackModifiers(this.keyWindow);
+    this.keyWindow.addEventListener('keydown', this.onModifierKey);
+    this.keyWindow.addEventListener('keyup', this.onModifierKey);
   }
+
+  private keyWindow: Window;
 
   /** Drops the modifier-key listener. */
   dispose() {
-    window.removeEventListener('keydown', this.onModifierKey);
-    window.removeEventListener('keyup', this.onModifierKey);
+    this.keyWindow.removeEventListener('keydown', this.onModifierKey);
+    this.keyWindow.removeEventListener('keyup', this.onModifierKey);
   }
 
   /**
@@ -4982,7 +4988,7 @@ export class MarkupTools implements ViewerOverlay {
         ctx.strokeStyle = `rgba(234, 88, 12, ${Math.min(1, left / 600)})`;
         ctx.lineWidth = 3 * px;
         ctx.strokeRect(f.rect.x, f.rect.y, f.rect.w, f.rect.h);
-        requestAnimationFrame(() => this.viewer.invalidate());
+        this.viewer.invalidate();
       } else {
         this.flashing = null;
       }
@@ -6135,13 +6141,20 @@ function withCalloutLeader(m: Markup, tip: Point, landing: number): Partial<Mark
  * originating event, so track modifiers globally (Shift, Alt and Ctrl pressed while hovering count too).
  */
 const lastModifiers: Modifiers = { shiftKey: false, altKey: false, ctrlKey: false };
-for (const type of ['pointermove', 'keydown', 'keyup'] as const) {
-  window.addEventListener(type, (e) => {
-    lastModifiers.shiftKey = e.shiftKey;
-    lastModifiers.altKey = e.altKey;
-    lastModifiers.ctrlKey = e.ctrlKey || e.metaKey;
-  });
+const modifierWindows = new WeakSet<Window>();
+/** Records modifiers from a window's pointer and key events: the app's, and any second window a page is shown in. */
+function trackModifiers(win: Window) {
+  if (modifierWindows.has(win)) return;
+  modifierWindows.add(win);
+  for (const type of ['pointermove', 'keydown', 'keyup'] as const) {
+    win.addEventListener(type, (e) => {
+      lastModifiers.shiftKey = e.shiftKey;
+      lastModifiers.altKey = e.altKey;
+      lastModifiers.ctrlKey = e.ctrlKey || e.metaKey;
+    });
+  }
 }
+trackModifiers(window);
 
 /** A small speech bubble with the number of replies, at a markup's top-right corner. */
 function drawReplyIndicator(ctx: CanvasRenderingContext2D, m: Markup, zoom: number) {
