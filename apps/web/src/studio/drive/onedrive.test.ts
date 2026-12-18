@@ -404,3 +404,55 @@ test('with sharing switched on, the same calls reach OneDrive', async () => {
   const sharing = seen.filter((p) => /^\/(createLink|invite|permissions)/.test(p));
   assert.deepEqual(sharing, ['/createLink', '/invite', '/permissions', '/permissions/u', '/permissions/u']);
 });
+
+test('with sharing off, every sharing method refuses before any lookup, request or sign-in', async () => {
+  const asked: string[] = [];
+  // A fresh adapter that has seen nothing: a share ID would need redeeming, and a link would need the own drive.
+  const od = new OneDrive(async (scopes) => {
+    asked.push(scopes[0]!);
+    return 'token';
+  });
+  const attempts = [
+    () => od.shareWithUser('u!aHR0cHM6Ly9leGFtcGxl', 'sam@x.com', 'Hello', 'writer'),
+    () => od.listPermissions('u!aHR0cHM6Ly9leGFtcGxl'),
+    () => od.setPermissionRole('u!aHR0cHM6Ly9leGFtcGxl', 'u', 'reader'),
+    () => od.removePermission('u!aHR0cHM6Ly9leGFtcGxl', 'u'),
+    () => od.shareWithLink('i1', 'reader'),
+    () => od.shareWithLink('i1', 'writer', { expires: Date.UTC(2030, 0, 1) }),
+  ];
+  for (const attempt of attempts) await assert.rejects(attempt, /sharing is switched off/);
+  assert.deepEqual(graph.calls, [], 'no Graph request of any kind');
+  assert.deepEqual(asked, [], 'no token or scope step-up was asked for');
+});
+
+test('the sharing switch of a test cannot be used without a stand-in token', async () => {
+  // Without a token the adapter signs in for real; its `sharing` option must be ignored there.
+  const od = new OneDrive(undefined, { sharing: true });
+  await assert.rejects(() => od.listPermissions('i1'), /sharing is switched off/);
+  assert.deepEqual(graph.calls, []);
+});
+
+test('sharing calls are recognised however Graph would read the path', async () => {
+  const od = new OneDrive(token);
+  const fetchOf = od as unknown as { fetch(url: string, init: RequestInit, what: string): Promise<Response> };
+  for (const path of [
+    '/drives/d1/items/i1/createLink',
+    '/drives/d1/items/i1/CreateLink',
+    '/drives/d1/items/i1/createLink/',
+    '/drives/d1/items/i1/createLink?$select=id',
+    '/drives/d1/items/i1/createLink#frag',
+    '/drives/d1/items/i1/microsoft.graph.createLink',
+    '/drives/d1/items/i1/INVITE',
+    '/drives/d1/items/i1/Permissions',
+    '/drives/d1/items/i1/permissions/',
+    "/drives/d1/items/i1/permissions('u')",
+    '/drives/d1/items/i1/permissions/u/grant',
+    '/drives/d1/items/i1/PERMISSIONS/u?x=1',
+  ]) {
+    await assert.rejects(() => fetchOf.fetch(path, { method: 'POST' }, 'share'), /sharing is switched off/, path);
+  }
+  assert.deepEqual(graph.calls, [], 'none of them was sent');
+  // A call that is not a sharing call is still made.
+  await fetchOf.fetch('/me/drive/special/approot?$select=id,parentReference', {}, 'open the app folder');
+  assert.equal(graph.calls.length, 1);
+});
