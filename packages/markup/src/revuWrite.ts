@@ -566,14 +566,28 @@ async function vectorObjects(v: VectorPicture): Promise<[string, string][] | nul
   return out;
 }
 
-/** A stream's bytes with its filters undone; null for a filter other than Flate. */
+/** Most compressed bytes, and filters in a chain, that a picture's content stream may have. */
+const MAX_STREAM_BYTES = 8 * 1024 * 1024;
+const MAX_FILTERS = 4;
+
+/**
+ * A stream's bytes with its filters undone; null for a filter other than Flate, a predictor, a
+ * stream too large or too deeply filtered to read safely, or one that does not inflate.
+ */
 async function decodedStream(s: PDFStream): Promise<Uint8Array | null> {
   const f = s.dict.lookup(PDFName.of('Filter'));
   const filters = f instanceof PDFArray ? f.asArray() : f ? [f] : [];
+  if (filters.length > MAX_FILTERS || s.dict.has(PDFName.of('DecodeParms')) || s.dict.has(PDFName.of('DP'))) return null;
   let bytes = s.getContents();
+  // TODO: switch to inflateBounded once #803 lands
+  if (filters.length && bytes.length > MAX_STREAM_BYTES) return null;
   for (const x of filters) {
     if (!(x instanceof PDFName) || x.decodeText() !== 'FlateDecode') return null;
-    bytes = await inflate(bytes);
+    try {
+      bytes = await inflate(bytes);
+    } catch {
+      return null;
+    }
   }
   return bytes;
 }

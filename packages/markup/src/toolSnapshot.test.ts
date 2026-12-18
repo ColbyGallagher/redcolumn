@@ -148,7 +148,7 @@ test('a Snapshot taken on a turned, flipped page is written to .btx as it is sho
     id: 't',
     name: 'Picture',
     subject: 'Picture',
-    revuType: 'Bluebeam.PDF.Annotations.AnnotationBRXStamp',
+    revuType: '',
     type: 'image',
     style: base,
     template: [{ id: '', type: 'image', pageIndex: 0, points: [[0, 0], [10, 20]], style: base, status: 'none', author: '', createdAt: 0, modifiedAt: 0, vector: { pdf, width: 10, height: 20, ...(flipX ? { flipX } : {}) } }],
@@ -160,5 +160,47 @@ test('a Snapshot taken on a turned, flipped page is written to .btx as it is sho
     const at = await strokeMatrix(m.vector.pdf);
     const got = [apply(at, [0, 0]), apply(at, [20, 10])].map((p) => p.map((n) => Math.round(n * 1e6) / 1e6 + 0));
     assert.deepEqual(got, ends, `flipped: ${flip}`);
+  }
+});
+
+/** A one-page PDF whose only content stream is `bytes` with the given /Filter and optional /DecodeParms. */
+async function pictureWithContents(bytes: Uint8Array, filter: string | string[], parms?: Record<string, number>): Promise<string> {
+  const src = await PDFDocument.create();
+  const page = src.addPage([20, 10]);
+  const ctx = src.context;
+  const dict = ctx.obj({ Filter: Array.isArray(filter) ? filter.map((f) => PDFName.of(f)) : PDFName.of(filter), ...(parms ? { DecodeParms: parms } : {}) });
+  page.node.set(PDFName.of('Contents'), ctx.register(PDFRawStream.of(dict as PDFDict, bytes)));
+  return Buffer.from(await src.save()).toString('base64');
+}
+
+const pictureTool = (id: string, pdf: string): ToolChestItem => ({
+  id,
+  name: id,
+  subject: id,
+  revuType: '',
+  type: 'image',
+  style: base,
+  template: [{ id: '', type: 'image', pageIndex: 0, points: [[0, 0], [20, 10]], style: base, status: 'none', author: '', createdAt: 0, modifiedAt: 0, vector: { pdf, width: 20, height: 10 } }],
+});
+
+test('a vector picture whose content stream cannot be read drops only that tool from .btx', async () => {
+  const goodPdf = await (async () => {
+    const d = await PDFDocument.create();
+    d.addPage([20, 10]);
+    return Buffer.from(await d.save()).toString('base64');
+  })();
+  const flate = deflateSync(Buffer.from('0 0 m 20 10 l S'));
+  const cases: [string, string][] = [
+    ['corrupt', await pictureWithContents(Uint8Array.of(1, 2, 3, 4), 'FlateDecode')],
+    ['unsupported filter', await pictureWithContents(flate, 'LZWDecode')],
+    ['predictor', await pictureWithContents(flate, 'FlateDecode', { Predictor: 12, Columns: 4 })],
+    ['long chain', await pictureWithContents(flate, Array(5).fill('FlateDecode'))],
+  ];
+  for (const [label, pdf] of cases) {
+    const dropped: Dropped[] = [];
+    const btx = await writeBtx({ title: 'T', items: [pictureTool('Bad', pdf), pictureTool('Good', goodPdf)] }, dropped);
+    const back = await parseBtx(btx, defaults);
+    assert.deepEqual(back.items.map((i) => i.name), ['Good'], label);
+    assert.equal(dropped.length, 1, label);
   }
 });

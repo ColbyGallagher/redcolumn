@@ -55,6 +55,8 @@ export function layoutFromBpx(p: BpxProfile, newId: () => string): BpxImport {
   const skipped: string[] = [];
   const seen = new Map<string, ColumnLayout>();
   for (const c of p.columns) {
+    // Listed in the display order only: Revu stores no definition for it.
+    if (c.stored === false) continue;
     const hidden = !(c.visible && c.added);
     const width = Math.min(600, Math.max(30, Math.round(c.width)));
     const userDefined = /^UserDefined(\d+)$/.exec(c.key);
