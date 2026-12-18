@@ -72,7 +72,6 @@ export interface ViewerStats {
   /** The page in focus: the displayed page, or in a stitched view the sheet at the centre. */
   pageIndex: number;
   pageCount: number;
-  zoom: number;
   mode: LayoutMode;
   /** View rotation in clockwise quarter turns. */
   rotation: number;
@@ -365,6 +364,10 @@ export class TileViewer {
   private quietView = false;
   private lastViewKey = '';
   private lastStatsKey = '';
+  /** The zoom last told to `onZoom` listeners (rounded as the stats are), and those listeners. */
+  private lastZoomKey = NaN;
+  private zoomListeners = new Set<() => void>();
+  private followListeners = new Set<() => void>();
   // Touch: fingers down, the two-finger gesture, a long press waiting to open the menu, and the
   // pen guard (palm rejection). Fingers left over from a pinch are ignored until all lift.
   private touches = new Map<number, Pt>();
@@ -442,6 +445,8 @@ export class TileViewer {
     this.clearTiles();
     this.loupe?.bitmap.close();
     this.loupe = null;
+    this.zoomListeners.clear();
+    this.followListeners.clear();
   }
 
   setOverlay(overlay: ViewerOverlay | null) {
@@ -729,10 +734,28 @@ export class TileViewer {
     this.canvas.style.cursor = tool === 'zoomBox' ? 'zoom-in' : tool === 'dynamicZoom' ? 'ns-resize' : tool === 'pan' ? 'grab' : '';
   }
 
+  /**
+   * Hears every change of zoom (to 0.1%). The zoom is not part of the stats the app re-renders
+   * on, so a zoom gesture re-renders only what shows the zoom, not the whole app, every frame.
+   */
+  onZoom(listener: () => void): () => void {
+    this.zoomListeners.add(listener);
+    return () => this.zoomListeners.delete(listener);
+  }
+
   /** Calls `listener` after the view (page, zoom or pan) changes, except changes made by `setPageView`. */
   onViewChange(listener: () => void): () => void {
     this.viewListeners.add(listener);
     return () => this.viewListeners.delete(listener);
+  }
+
+  /**
+   * Like `onViewChange`, but also after changes made by `setPageView`: for boxes drawn over the page
+   * that must move with the view whoever moved it (the editors), not for mirroring the view.
+   */
+  onViewFollow(listener: () => void): () => void {
+    this.followListeners.add(listener);
+    return () => this.followListeners.delete(listener);
   }
 
   /** The focused page, the page point at the centre of the view and the zoom, for synchronising panes. */
@@ -1567,6 +1590,7 @@ export class TileViewer {
     if (viewKey !== this.lastViewKey) {
       this.lastViewKey = viewKey;
       if (!this.quietView) for (const l of this.viewListeners) l();
+      for (const l of this.followListeners) l();
     }
     this.quietView = false;
   }
@@ -1943,17 +1967,22 @@ export class TileViewer {
 
   /**
    * Reports the view to the app only when something it shows changed: this runs every frame, and
-   * each report re-renders the app.
+   * each report re-renders the app. A change of zoom alone goes to `onZoom` listeners instead.
    */
   private emitStats() {
     const pageCount = this.doc?.pages.length ?? 0;
-    const key = `${this.pageIndex}:${pageCount}:${Math.round(this.zoom * 1000)}:${this.mode}:${this.turns}:${this.fitMode}:${this.columns}:${this.cover}`;
+    // The zoom shown is the focused page's (placement scale included), which can move without `this.zoom`.
+    const zoomKey = Math.round(this.currentZoom * 1000);
+    if (zoomKey !== this.lastZoomKey) {
+      this.lastZoomKey = zoomKey;
+      for (const l of this.zoomListeners) l();
+    }
+    const key = `${this.pageIndex}:${pageCount}:${this.mode}:${this.turns}:${this.fitMode}:${this.columns}:${this.cover}`;
     if (key === this.lastStatsKey) return;
     this.lastStatsKey = key;
     this.onStats({
       pageIndex: this.pageIndex,
       pageCount,
-      zoom: this.zoom,
       mode: this.mode,
       rotation: this.turns,
       fitMode: this.fitMode,
