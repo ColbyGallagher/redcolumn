@@ -1,4 +1,4 @@
-import { expect, openRibbonGroup, test, type App } from '../support/app.ts';
+import { expect, ONE_ROW, openRibbonGroup, test, type App } from '../support/app.ts';
 
 // The top toolbar as a ribbon, which is how the app starts (Window › Toolbar Display): its tabs,
 // the Modify tab's buttons following the selection, collapsing to the tabs, and over to the
@@ -135,6 +135,26 @@ test.describe('ribbon', () => {
     await ensureGroupOpen(app, 'Convert');
     await button(app, 'edit.explode').click();
     await expect.poll(async () => (await app.markups()).filter((m) => m.type === 'line').length).toBe(5);
+  });
+
+  // The tabs narrow before a name is cut only with Preferences › Keep the Toolbar on One Row.
+  test.describe('one-row tabs', () => {
+    test.use({ settings: ONE_ROW });
+
+    test('with both contextual tabs on a laptop-sized window, every tab name shows in full', async ({ app }) => {
+      await app.page.setViewportSize({ width: 1280, height: 720 });
+      await app.cmd('tool.rect');
+      await app.drag([300, 420], [420, 500]);
+      await app.tool('select');
+      const [rect] = await app.markups();
+      await select(app, [rect!.id]);
+      const tabs = ribbon(app).getByRole('tab');
+      await expect(tabs.filter({ hasText: 'Markup Modify' })).toHaveCount(1);
+      // A name cut to "…" is wider than its tab.
+      await expect
+        .poll(() => tabs.evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth + 0.5).map((el) => el.textContent)))
+        .toEqual([]);
+    });
   });
 
   test('contextual Markup Modify tab appears for selected markups and never overflows', async ({ app }) => {

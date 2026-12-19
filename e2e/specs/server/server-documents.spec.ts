@@ -246,11 +246,11 @@ test('two people work on one server document', async ({ browser }, info) => {
   await expect(ada.locator('.sync-status[data-sync-state="synced"]')).toBeVisible();
 
   // A local file opened in the same app keeps every command.
-  await ben.keyboard.press('Control+w');
+  await ben.keyboard.press('ControlOrMeta+w');
   await expect(ben.locator('.sync-status')).toHaveCount(0);
   // The project's view took the closed drawing's place; closing it leaves the start screen.
   await expect(documentsList(ben)).toBeVisible();
-  await ben.keyboard.press('Control+w');
+  await ben.keyboard.press('ControlOrMeta+w');
   const chooser = ben.waitForEvent('filechooser');
   await ben.getByRole('button', { name: 'Open a local file', exact: true }).click();
   await (await chooser).setFiles({ name: 'site-notes.pdf', mimeType: 'application/pdf', buffer: await drawingPdf() });

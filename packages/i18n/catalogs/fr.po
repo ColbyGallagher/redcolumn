@@ -20060,6 +20060,14 @@ msgid "Marker shape or custom symbol"
 msgstr "Forme du marqueur ou symbole personnalisé"
 
 #: apps/web/src/components/ToolBar.tsx
+msgid "More tools"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "More tools: the ones that do not fit on the bar"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
 msgid "New layer…"
 msgstr "Nouveau calque…"
 
