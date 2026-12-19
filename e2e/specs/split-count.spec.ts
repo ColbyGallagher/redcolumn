@@ -13,7 +13,7 @@ test.describe('split a count', () => {
     await app.tool('select');
   });
 
-  const click = async (app: App, at: Pt, modifier?: 'Control') => {
+  const click = async (app: App, at: Pt, modifier?: 'ControlOrMeta') => {
     const c = await app.at(at);
     if (modifier) await app.page.keyboard.down(modifier);
     await app.page.mouse.click(c.x, c.y);
@@ -49,7 +49,7 @@ test.describe('split a count', () => {
   test('Split Count by Selected moves items 2 and 4 to a new count', async ({ app }) => {
     await click(app, PLAN.symbols[0]!);
     await click(app, PLAN.symbols[1]!);
-    await click(app, PLAN.symbols[3]!, 'Control');
+    await click(app, PLAN.symbols[3]!, 'ControlOrMeta');
     await rightClick(app, PLAN.symbols[3]!);
     await app.page.getByText('Split Count by Selected', { exact: true }).click();
     const counts = (await app.markups()).filter((m) => m.type === 'count');
@@ -62,7 +62,7 @@ test.describe('split a count', () => {
     // The first click selects the count, the second picks item 1, Ctrl-clicks add the rest.
     await click(app, PLAN.symbols[0]!);
     await click(app, PLAN.symbols[0]!);
-    for (const at of PLAN.symbols.slice(1)) await click(app, at, 'Control');
+    for (const at of PLAN.symbols.slice(1)) await click(app, at, 'ControlOrMeta');
     await rightClick(app, PLAN.symbols[4]!);
     await expect(app.page.getByText('Split Count by Selected', { exact: true })).toBeDisabled();
   });

@@ -143,3 +143,19 @@ test('pickboxCursor defaults to false and parses from exported preferences', () 
   assert.equal(DEFAULT_SETTINGS.pickboxCursor, false);
   assert.deepEqual(settings.parse(JSON.stringify({ settings: { pickboxCursor: true } })), { pickboxCursor: true });
 });
+
+test('the toolbar keeps its wrapping layout unless One Row is switched on', () => {
+  assert.equal(DEFAULT_SETTINGS.toolbarOneRow, false);
+  assert.equal(settings.get().toolbarOneRow, false);
+  settings.set({ toolbarOneRow: true });
+  assert.equal(settings.get().toolbarOneRow, true);
+  assert.equal(JSON.parse(store.get('nb.settings')!).toolbarOneRow, true);
+  settings.set({ toolbarOneRow: false });
+  assert.equal(settings.get().toolbarOneRow, false);
+});
+
+test('an imported toolbarOneRow is kept only when it is a boolean', () => {
+  assert.deepEqual(settings.parse(JSON.stringify({ settings: { toolbarOneRow: true } })), { toolbarOneRow: true });
+  assert.deepEqual(settings.parse(JSON.stringify({ settings: { toolbarOneRow: 'yes' } })), {});
+  assert.deepEqual(settings.parse(JSON.stringify({ settings: { toolbarOneRow: 1 } })), {});
+});

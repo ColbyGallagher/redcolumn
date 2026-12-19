@@ -355,6 +355,8 @@ const TABS: { id: TabId; label: string }[] = [
 ];
 
 const TAB_KEY = 'rc.ribbonTab';
+/** The tab strip's spacing, roomiest first (data-fit on .rb-tabs, styles.css). */
+const TAB_FIT_LEVELS = ['roomy', 'compact', 'tight'] as const;
 
 function savedTab(): TabId {
   try {
@@ -1509,6 +1511,45 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
     ro.observe(bodyRef.current);
     return () => ro.disconnect();
   }, [showBody, recomputeCollapse]);
+
+  // Tabs narrow their padding before any name is cut to "…" (as Office's tabs do): the closest fit
+  // without truncation wins, and only when even the tightest is not enough do names shorten.
+  // Only with Preferences › Keep the Toolbar on One Row; otherwise the tabs keep their usual spacing.
+  const { toolbarOneRow } = useSettings();
+  const tabNames = tabs.map((t) => t.label).join('\n');
+  useLayoutEffect(() => {
+    const strip = tabsRef.current;
+    if (!strip) return;
+    if (!toolbarOneRow) {
+      delete strip.dataset.fit;
+      return;
+    }
+    const fit = () => {
+      // While the search is being typed in it is wider for a moment; fit again when it is left.
+      if (strip.querySelector(':focus-within > input')) return;
+      const tabEls = [...strip.querySelectorAll<HTMLElement>('.rb-tab')];
+      // No animation while trying each spacing, so each is measured as it ends up.
+      strip.dataset.fitting = '';
+      for (const level of TAB_FIT_LEVELS) {
+        strip.dataset.fit = level;
+        if (!tabEls.some((el) => el.scrollWidth > el.clientWidth + 0.5)) break;
+      }
+      delete strip.dataset.fitting;
+    };
+    fit();
+    const refit = () => requestAnimationFrame(fit);
+    strip.addEventListener('focusout', refit);
+    if (typeof ResizeObserver === 'undefined') return () => strip.removeEventListener('focusout', refit);
+    // The strip, and what shares it: the search arrives later (a portal) and widens as it is used.
+    // Only the end of a fit is seen by the observer, so a fit that changes nothing does not refit.
+    const ro = new ResizeObserver(fit);
+    ro.observe(strip);
+    for (const el of strip.children) ro.observe(el);
+    return () => {
+      ro.disconnect();
+      strip.removeEventListener('focusout', refit);
+    };
+  }, [tabNames, slot, toolbarOneRow]);
 
   const properties = (
     <StyleControls
