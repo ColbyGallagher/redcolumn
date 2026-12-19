@@ -1,4 +1,5 @@
 import { defineConfig } from '@playwright/test';
+import { FAKE_MEDIA } from './support/media.ts';
 
 /** Its own port, so a dev server from another checkout (on 5173) is never tested by mistake. */
 const PORT = Number(process.env.E2E_PORT ?? 5179);
@@ -31,7 +32,7 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   projects: [
-    { name: 'web', use: { browserName: 'chromium' } },
+    { name: 'web', use: { browserName: 'chromium', launchOptions: { args: FAKE_MEDIA } } },
     // One Electron app per test, each with its own profile folder; fewer workers keep the machine responsive.
     { name: 'desktop', workers: 2 },
   ],
