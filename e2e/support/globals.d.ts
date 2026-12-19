@@ -18,7 +18,17 @@ interface NbCommand {
 interface Window {
   __nb: {
     /** The right pane's viewer, while the view is split. */
-    viewerB: { pageSize(pageIndex: number): { width: number; height: number } | null; currentPageIndex: number } | null;
+    viewerB: {
+      pageSize(pageIndex: number): { width: number; height: number } | null;
+      currentPageIndex: number;
+      pageToClient(p: [number, number], pageIndex: number): [number, number];
+    } | null;
+    /** The right pane's markup tools, while the view is split. */
+    toolsB: {
+      setTool(tool: string): void;
+      getState(): { tool: string; selected: Set<string> };
+      store: { all(): NbMarkup[] };
+    } | null;
     viewer: {
       currentPageIndex: number;
       pageToClient(p: [number, number], pageIndex?: number): [number, number];
