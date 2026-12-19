@@ -510,6 +510,10 @@ msgid "Could not copy to the clipboard."
 msgstr "Kopieren in die Zwischenablage nicht möglich."
 
 #: apps/web/src/App.tsx
+msgid "Could not insert the dropped files: {value}"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Could not load the new revision of {name}: {value}"
 msgstr "Die neue Revision von {name} konnte nicht geladen werden: {value}"
 
