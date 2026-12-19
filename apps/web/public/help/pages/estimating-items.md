@@ -12,17 +12,25 @@ Items are the cost lines your assemblies price from: the materials, labour, equi
    | **Item no.** | Your own item or cost code. |
    | **Name** | What the totals call it. Two items cannot share a name. |
    | **Category** | Material, Labour, Equipment, Subcontract or Other. |
-   | **Unit** | What it is counted in: `ea`, `sheets`, `lf`, `m²`, `hr`. |
+   | **Unit** | What it is counted in. Pick one from the list (`m`, `m²`, `m³`, `lm`, `each`, `no.`, `set`, `hr`, `day`, `kg`, `t`, `L` and more) or type your own. |
    | **Unit cost** | What one unit costs you. |
    | **Unit price** | What you sell one unit for. |
    | **Waste %** | An allowance added before rounding. |
    | **Round up** | Tick for things bought whole. Type a number beside it to round up to the nearest multiple of it instead: `10` for pipe sold in 10 ft lengths. Tick **each** to round every measurement up before they are added up, for lengths whose offcuts cannot be joined. |
-   | **SKU**, **Description** | Your supplier's code, and a note. |
+   | **SKU**, **Description** | Your supplier's code, and a note. A long description wraps and the row grows to show it. |
    | **Product list** | A price list record the cost and price come from (see below). |
+
+Drag the edge of a column heading to make the column wider or narrower (or focus it and press the left and right arrow keys).
 
 3. Click **Save**. Items are saved in the PDF with the document.
 
-Use **Category** at the top to show one kind of item at a time.
+Click **Filter** to show only some items: by **Category**, **Unit**, or whether the item has an **Item no.** The button shows how many filters apply, and **Clear filters** shows everything again.
+
+Click **Sort by item no.** to put the items in item number order (click again for the reverse). Numbers sort the way people read them, so `A-2` comes before `A-10`, and items with no number go last. Click **Export CSV…** to save the list, item number first, as a file Excel opens.
+
+## Sync item numbers
+
+Choose {{Tools > Takeoff > Sync Item Numbers…}} to keep item numbers the same in the library and in your open documents. Tick the documents to include. The dialog finds the same item in each place, by item first, then by name, description, unit and category, and lists the blank item numbers it would fill from the number the others carry. Items whose numbers differ are listed as conflicts and are left alone unless you pick a number for them. Click **Apply** to make the changes. Only item numbers change: costs, formulas, product list links and assembly links stay as they are.
 
 ## Use an item in an assembly
 

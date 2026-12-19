@@ -255,6 +255,8 @@ export interface CommandActions {
   manualQuantity: () => void;
   /** Takeoff › Items: the catalog of cost lines assemblies price from. */
   manageItems: () => void;
+  /** Takeoff › Sync Item Numbers: fills blank item numbers between the library and open documents. */
+  syncItemNumbers: () => void;
   /** Takeoff › Product Lists: price lists catalog items link to. */
   manageProductLists: () => void;
   /** Takeoff › Templates › Manage Templates: rename, delete, import and export takeoff templates. */
@@ -692,6 +694,7 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('takeoff.valley', 'Tools', msg('Valley Length'), () => a.hipValley('valley'), doc && s.editable, s.tool === 'polylength' && s.hipValley === 'valley'),
     cmd('tools.takeoffReview', 'Tools', msg('Review AI Takeoff…'), a.takeoffReview, doc),
     cmd('takeoff.items', 'Tools', msg('Items…'), a.manageItems, doc),
+    cmd('takeoff.syncItemNumbers', 'Tools', msg('Sync Item Numbers…'), a.syncItemNumbers, doc),
     cmd('takeoff.productLists', 'Tools', msg('Product Lists…'), a.manageProductLists, doc),
     cmd('takeoff.templates', 'Tools', msg('Takeoff Templates…'), a.manageTemplates, doc),
     cmd('takeoff.saveTemplate', 'Tools', msg('Save as Template…'), a.saveTemplate, doc && s.canSaveTemplate),
