@@ -295,7 +295,7 @@ test('a one-team internal check: statuses, ticks, closing and numbers', async ({
   for (const page of [manager, designer]) await expect(tickBox(page, c1)).toBeChecked();
   await expectComments([manager, designer], { [c1]: [1, 'open', true], [c2]: [2, 'open', false] });
   // The tick is undone and redone like an edit, and the status stays.
-  await designer.keyboard.press('Control+z');
+  await designer.keyboard.press('ControlOrMeta+z');
   await expect(tickBox(manager, c1)).not.toBeChecked();
   await expect(statusSelect(manager, c1)).toHaveValue('open');
   await tickBox(designer, c1).check();
@@ -326,7 +326,7 @@ test('a one-team internal check: statuses, ticks, closing and numbers', async ({
     .toEqual([['closed', asDesigner.revisionId]]);
 
   // Undo does not take a status back, and says so.
-  await manager.keyboard.press('Control+z');
+  await manager.keyboard.press('ControlOrMeta+z');
   await expect(manager.locator('.sync-problem')).toContainText('A status change cannot be undone');
   await expect(statusSelect(manager, c1)).toHaveValue('closed');
   await expect(synced(manager)).toBeVisible();
