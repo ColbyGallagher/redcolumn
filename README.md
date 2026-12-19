@@ -483,7 +483,12 @@ The AppImage does not install anything, so deleting the file removes the app.
   it downloads in the background and shows **Restart to update**. It never restarts over unsaved work,
   and otherwise installs the update when you close the app. The arm64 installer updates itself the same
   way, from its own update file (`latest-arm64.yml`), so it stays on the native build.
-- **Mac and Linux:** the app shows **Update to x.y.z** when a new release exists. That button opens the
+- **Mac:** the same, without Squirrel.Mac (which needs a Developer ID): the app reads its update file
+  (`latest-mac.yml`, or `latest-arm64-mac.yml` on Apple Silicon), downloads the DMG, checks its SHA-512
+  against that file and, once the app has quit, swaps the new app in and clears its quarantine. When it
+  cannot (the app runs from the DMG or from Downloads, its folder is read-only, or the release has no
+  update file) it falls back to **Update to x.y.z**, which opens the release page.
+- **Linux:** the app shows **Update to x.y.z** when a new release exists. That button opens the
   release page, and you download the new version and replace the old one. Your documents and markups are kept.
 - You can check at any time with **Help › Check for Updates**. That asks GitHub for the latest release
   and sends nothing from your documents. See [PRIVACY.md](PRIVACY.md#checking-for-updates-desktop-app).

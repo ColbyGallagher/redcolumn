@@ -34,4 +34,15 @@ The button is not shown once you are using the desktop app. Other systems are no
 
 ## Updates
 
-Choose {{Help > Check for Updates}}. If a newer version has been published, redcolumn offers to open its download page. On Windows, run the new installer over the old one. On a Mac, drag the new version into Applications and replace the old one. Your documents and markups are kept.
+redcolumn checks for a newer version each time it starts, or when you choose {{Help > Check for Updates}}. On Windows and on a Mac it downloads the update in the background (the button at the top shows **Downloading update** and how far it has got), checks that the download is complete and unchanged, and installs it when you close redcolumn. Click **Restart to update** to install it now; save your documents first.
+
+On a Mac the update replaces the app where it is, so redcolumn must be in a folder you can change, such as **Applications**. If it cannot update itself there (it was opened from the .dmg or from Downloads, or the download failed), the button says **Update to** and the version instead: click it to open the download page, then drag the new version into Applications and replace the old one.
+
+**What a Mac update trusts.** The Mac app is not signed with an Apple Developer ID, so macOS cannot vouch for an update. redcolumn checks instead that:
+
+- the update comes from this project's release page on GitHub (`github.com/ColbyGallagher/redcolumn/releases`) over https, and from no other address: a redirect to any host other than GitHub's own download servers is refused;
+- the version is newer than the one you have (an older release is never installed), and is the version of the release it was downloaded from;
+- the downloaded disk image matches the SHA-512 checksum in that release's update file, and still does when redcolumn is about to install it;
+- the new app's code signature is intact before it replaces the old one, so a damaged copy never replaces a working app.
+
+The checksum comes from the same release as the disk image, so it proves the download is complete and unchanged on the way, not who made it: anyone who can publish a release on that GitHub project can publish an update. The signature check likewise only shows the new app is undamaged, because the app is signed ad hoc and not with a Developer ID. That is the same trust as downloading the app from the release page yourself. redcolumn does not clear the macOS quarantine mark from the new app. If you need more, your IT department can turn automatic updates off with the `disableAutoUpdate` policy ([Deploy to an organisation](#deploy)) and install releases it has checked.
