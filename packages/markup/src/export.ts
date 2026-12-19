@@ -2,7 +2,7 @@ import { PDFArray, PDFBool, PDFContext, PDFDict, PDFDocument, PDFEmbeddedPage, P
 
 // pdf-lib does not export its literal dictionary type; recover it from a non-overloaded signature.
 type LiteralObject = NonNullable<Parameters<PDFContext['flateStream']>[1]>;
-import { areaLabelOf, areaUnitOf, DEFAULT_SCALE, expandArcs, METERS_PER_UNIT, volumeLabelOf, volumeUnitOf, type GeoRegion, type Scale } from '@nb/measure';
+import { areaLabelOf, areaUnitOf, DEFAULT_SCALE, expandArcs, formatScaleNumber, METERS_PER_UNIT, scaleParts, volumeLabelOf, volumeUnitOf, type GeoRegion, type Scale } from '@nb/measure';
 import { countMarkerOutline, flatten, hasDots, markupShape, strokeEnds, type PathCmd } from './geometry';
 import { COUNT_STYLE_FROM_PDF, COUNT_STYLE_TO_PDF, COUNT_SYMBOL_REF, countSymbolImageBox, countSymbolKey, type CountSymbol } from './countSymbol';
 import { connectorLabel } from './flowchart';
@@ -468,7 +468,7 @@ function measureDict(scale: Scale): LiteralObject {
   return {
     Type: 'Measure',
     Subtype: 'RL',
-    R: PDFString.of(scale.label),
+    R: PDFString.of(revuScaleText(scale)),
     X: [format(scale.unit, unitsPerPoint)],
     // A separate vertical scale: /Y gives the units per point up the page when it is not /X's.
     ...(separateY ? { Y: [format(scale.unit, scale.yMetersPerPoint! / METERS_PER_UNIT[scale.unit])] } : {}),
@@ -476,6 +476,48 @@ function measureDict(scale: Scale): LiteralObject {
     A: [format(areaLabelOf(scale), (METERS_PER_UNIT[scale.unit] / METERS_PER_UNIT[areaUnitOf(scale)]) ** 2)],
     V: [format(volumeLabelOf(scale), (METERS_PER_UNIT[scale.unit] / METERS_PER_UNIT[volumeUnitOf(scale)]) ** 3)],
     T: [{ Type: 'NumberFormat', U: PDFHexString.fromText('°'), C: 1, D: 10 ** (scale.anglePrecision ?? 1) }],
+    // Bluebeam's own key, in every /Measure it writes: one point of paper in /X's unit. Without it
+    // Revu does not take the page as scaled, asks for a scale, and recalculates our measurements.
+    TargetUnitConversion: PAPER_POINT_M / METERS_PER_UNIT[scale.unit],
+  };
+}
+
+/**
+ * The scale as Revu writes /R: paper = real, with units ("1 mm = 100 mm", "1 cm = 1 m"). Revu reads
+ * the page's scale from it; a label like "1:100" or "Calibrated" leaves the page unscaled there.
+ * A label already in that form (the imperial presets, `1/4" = 1'-0"`) is kept.
+ */
+function revuScaleText(scale: Scale): string {
+  if (scale.label.includes('=')) return scale.label;
+  const p = scaleParts(scale);
+  return `${formatScaleNumber(p.paper)} ${p.paperUnit} = ${formatScaleNumber(p.real)} ${p.realUnit}`;
+}
+
+/** One PDF point of paper, in metres. */
+const PAPER_POINT_M = 0.0254 / 72;
+
+/**
+ * Bluebeam's /MeasurementTypes, as it writes them on its own measurements (counts write their own).
+ * A perimeter is left out: Revu's is a polyline (130), ours a polygon, which it would read as an area.
+ */
+const REVU_MEASUREMENT_TYPES: Partial<Record<MarkupType, number>> = { length: 130, polylength: 130, area: 129, volume: 132, radius: 130, diameter: 384, angle: 1152 };
+
+/**
+ * A measurement's caption as Bluebeam keeps it: /Cap shows the value, /DS its font and colour. When
+ * Revu redraws the measurement (as it does once the page's scale is set there) it draws only these.
+ */
+function revuCaption(m: Markup): LiteralObject {
+  const size = m.style.fontSize ?? 10;
+  return { Cap: m.style.showLabel !== false, DS: pdfText(`font: Helvetica ${fmt(size)}pt; text-align:center; color:${textColor(m.style).toUpperCase()}`) };
+}
+
+
+/** A volume's depth as Bluebeam keeps it (/Depth in /DepthUnit, here the scale's length unit), so Revu recalculates it right. */
+function revuDepth(m: Markup, scale: Scale): LiteralObject {
+  if (m.type !== 'volume' || !(m.depth && m.depth > 0)) return {};
+  return {
+    Depth: m.depth / METERS_PER_UNIT[scale.unit],
+    DepthUnit: [{ Type: 'NumberFormat', U: PDFString.of(scale.unit), C: scale.metersPerPoint / METERS_PER_UNIT[scale.unit], D: 100 }],
   };
 }
 
@@ -1355,7 +1397,7 @@ function annotationDict(ctx: Ctx, source: Markup): PDFDict {
       break;
     }
     case 'length':
-      specific = { Subtype: 'Line', L: flat(user.slice(0, 2)), LE: le, IT: 'LineDimension', Measure: measureDict(ctx.scale), ...leaderLength(m, matrix) };
+      specific = { Subtype: 'Line', L: flat(user.slice(0, 2)), LE: le, IT: 'LineDimension', Measure: measureDict(ctx.scale), MeasurementTypes: REVU_MEASUREMENT_TYPES.length!, ...revuCaption(m), ...leaderLength(m, matrix) };
       break;
     case 'dimension':
       // Bluebeam's unscaled dimension is a line dimension without a /Measure.
@@ -1391,6 +1433,8 @@ function annotationDict(ctx: Ctx, source: Markup): PDFDict {
         Measure: measureDict(ctx.scale),
         // Revu tells a polylength from a perimeter by its rise and drop.
         ...(m.type === 'polylength' ? { IT: 'PolyLineDimension', LE: le, RiseDrop: 0 } : { IT: 'PolyLineAngle' }),
+        MeasurementTypes: REVU_MEASUREMENT_TYPES[m.type]!,
+        ...revuCaption(m),
       };
       break;
     case 'area':
@@ -1402,6 +1446,9 @@ function annotationDict(ctx: Ctx, source: Markup): PDFDict {
         Vertices: flat(curved(true)),
         IT: m.type === 'volume' ? 'PolygonVolume' : 'PolygonDimension',
         Measure: measureDict(ctx.scale),
+        ...(REVU_MEASUREMENT_TYPES[m.type] ? { MeasurementTypes: REVU_MEASUREMENT_TYPES[m.type] } : {}),
+        ...revuCaption(m),
+        ...revuDepth(m, ctx.scale),
         // Cutouts as Bluebeam records them, so it measures them too.
         ...(holes.length ? { Cutouts: holes.map((h) => flat(h.map((p) => apply(matrix, p)))) } : {}),
         // Curved cutout edges as Bluebeam's Bézier handles.
@@ -1421,14 +1468,14 @@ function annotationDict(ctx: Ctx, source: Markup): PDFDict {
       break;
     case 'diameter':
       // Other tools see the circle; ours come back as the measurement from NBData.
-      specific = { Subtype: 'Circle', RD: rd, Measure: measureDict(ctx.scale), IT: 'CircleDimension' };
+      specific = { Subtype: 'Circle', RD: rd, Measure: measureDict(ctx.scale), IT: 'CircleDimension', MeasurementTypes: REVU_MEASUREMENT_TYPES.diameter!, ...revuCaption(m) };
       break;
     case 'radius': {
       // Bluebeam's radius is a three-vertex polygon: a point on the circle, the centre, the arc's end
       // (the same point again for a whole circle). Its handles sit on those, not on a box.
       const [centre, edge, end] = user as [Point, Point, Point | undefined];
       const arcEnd = end ?? edge;
-      specific = { Subtype: 'Polygon', Vertices: flat([edge, centre, arcEnd]), IT: 'PolygonRadius', Measure: measureDict(ctx.scale) };
+      specific = { Subtype: 'Polygon', Vertices: flat([edge, centre, arcEnd]), IT: 'PolygonRadius', Measure: measureDict(ctx.scale), MeasurementTypes: REVU_MEASUREMENT_TYPES.radius!, ...revuCaption(m) };
       break;
     }
     case 'arcLength':
