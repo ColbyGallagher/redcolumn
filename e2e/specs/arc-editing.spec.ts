@@ -12,8 +12,8 @@ async function shape(app: App) {
   return m!;
 }
 
-/** Clicks a page point with a modifier held. */
-async function modClick(app: App, p: Pt, key: 'Control' | 'Shift' | 'Alt') {
+/** Clicks a page point with a modifier held. ControlOrMeta is Cmd on a Mac, where Ctrl+click is a right-click. */
+async function modClick(app: App, p: Pt, key: 'ControlOrMeta' | 'Shift' | 'Alt') {
   const c = await app.at(p);
   await app.page.keyboard.down(key);
   await app.page.mouse.click(c.x, c.y);
@@ -33,12 +33,12 @@ test.describe('arc editing keys', () => {
   });
 
   test('Ctrl-click smooths a vertex and makes it a corner again', async ({ app }) => {
-    await modClick(app, P, 'Control');
+    await modClick(app, P, 'ControlOrMeta');
     const smooth = await shape(app);
     expect(smooth.points).toHaveLength(3);
     expect(smooth.bulges?.[0]).toBeTruthy();
     expect(smooth.bulges?.[1]).toBeTruthy();
-    await modClick(app, P, 'Control');
+    await modClick(app, P, 'ControlOrMeta');
     expect((await shape(app)).bulges ?? []).toEqual([]);
   });
 
