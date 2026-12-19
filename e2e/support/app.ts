@@ -5,6 +5,7 @@ import { basename, join, resolve } from 'node:path';
 import { test as base, expect, _electron as electron, type Page } from '@playwright/test';
 import { PDFDocument } from 'pdf-lib';
 import { driver, type Driver } from './driver.ts';
+import { FAKE_MEDIA } from './media.ts';
 import { makeTempDir } from '../../scripts/lib/safe-node.mjs';
 
 const ROOT = resolve(import.meta.dirname, '../..');
@@ -41,6 +42,9 @@ export interface Saved {
 
 /** Imperial feet unless a spec asks otherwise (test.use({ settings: ... })). */
 export const IMPERIAL = { unitSystem: 'imperial', lengthUnit: 'ft', areaUnit: 'ft', volumeUnit: 'ft' };
+
+/** Imperial feet with Preferences › Keep the Toolbar on One Row on (off by default): controls that do not fit fold into More. */
+export const ONE_ROW = { ...IMPERIAL, toolbarOneRow: true };
 
 /** Same first-run state everywhere: a fixed author and known settings (apps/web/src/settings/settings.ts). */
 function seed({ settings, toolbar }: { settings: Record<string, unknown>; toolbar: string }) {
@@ -126,7 +130,7 @@ export const test = base.extend<{ app: App; settings: Record<string, unknown>; t
       if (policy) writeFileSync(policyFile, JSON.stringify(policy));
       const electronApp = await electron.launch({
         cwd: join(ROOT, 'apps/desktop'),
-        args: ['.', `--user-data-dir=${profile}`],
+        args: ['.', `--user-data-dir=${profile}`, ...FAKE_MEDIA],
         // APPDATA too: the assistant's endpoint file lives there (apps/desktop/src/assistant/endpoint.ts),
         // outside the profile, and must not touch the real app's or another test's.
         env: { ...process.env, RECOLUMN_E2E: '1', ELECTRON_DEV: '', APPDATA: profile, XDG_CONFIG_HOME: profile, RECOLUMN_POLICY_FILE: policyFile },

@@ -222,6 +222,59 @@ body,
   box-shadow: inset 0 1px 0 var(--tint-faint);
 }
 
+/* Preferences › Keep the Toolbar on One Row: the bar's items sit in one row that never wraps. What does
+   not fit is hidden (ToolBar.tsx marks it data-folded) and the More button drops the whole row open over
+   the page, so the bar never changes height. The row clips only across, so menus can still open below it.
+   Without the preference none of this applies: the bar wraps, and .tools-row and .tools-more do not exist. */
+.toolbar.tools.one-row {
+  flex-wrap: nowrap;
+  position: relative;
+}
+
+.toolbar.tools .tools-row {
+  display: flex;
+  flex: 1;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  /* As tall as the tallest control (a field), so a selection's style controls never make it taller. */
+  height: 32px;
+  min-width: 0;
+  overflow-x: clip;
+}
+
+.toolbar.tools .tools-row > * {
+  flex: none;
+}
+
+.toolbar.tools .tools-row [data-folded] {
+  visibility: hidden;
+}
+
+.toolbar.tools .tools-row.expanded {
+  position: absolute;
+  z-index: 45;
+  flex-wrap: wrap;
+  height: auto;
+  row-gap: 4px;
+  padding-block-end: 6px;
+  overflow: visible;
+  border-block-end: 1px solid var(--border);
+  border-radius: 0 0 6px 6px;
+  background: var(--panel);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.35);
+}
+
+.toolbar.tools .tools-row.expanded [data-folded] {
+  visibility: visible;
+}
+
+/* At the row's end, and still there while the row is lifted out over the page. */
+.toolbar.tools .tools-more {
+  flex: none;
+  margin-inline-start: auto;
+}
+
 /* Ribbon-style tool buttons: flat until hovered, rounded, with a teal pill when active. */
 .toolbar.tools .btn.tool,
 .tool-dock-inner .btn.tool {
@@ -2502,6 +2555,70 @@ select[size] {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* A crowded strip (Ribbon.tsx sets data-fit) narrows the tabs' padding before cutting their names. */
+.menubar .rb-tabs[data-fitting] * {
+  transition: none !important;
+}
+
+.menubar .rb-tabs[data-fit='compact'] .rb-tab {
+  padding-inline: 8px;
+}
+
+.menubar .rb-tabs[data-fit='tight'] {
+  gap: 0;
+}
+
+.menubar .rb-tabs[data-fit='tight'] .rb-tab {
+  padding-inline: 5px;
+}
+
+.menubar .rb-tabs:is([data-fit='compact'], [data-fit='tight']) .rb-tab.contextual {
+  margin-inline-start: 4px;
+}
+
+/* Tight: the search shrinks to its magnifier and Feedback drops its word, as in a narrow window (below). */
+.menubar:has(.rb-tabs[data-fit='tight']) .feedback-label {
+  display: none;
+}
+
+.menubar .rb-tabs[data-fit='tight'] .menu-search,
+.menubar .rb-tabs[data-fit='tight'] .menu-search:focus-within {
+  flex: 0 0 28px;
+  height: 24px;
+  margin: 0 2px;
+}
+
+/* The search shrinks to its icon here, so the slot around it gives back any width a wider rule set it. */
+.menubar .rb-tabs[data-fit='tight'] .rb-search-slot,
+.menubar .rb-tabs[data-fit='tight'] .rb-search-slot:focus-within {
+  flex-basis: auto;
+}
+
+.menubar .rb-tabs[data-fit='tight'] .menu-search input {
+  width: 28px;
+  padding: 0;
+  cursor: pointer;
+}
+
+.menubar .rb-tabs[data-fit='tight'] .menu-search input::placeholder {
+  color: transparent;
+}
+
+.menubar .rb-tabs[data-fit='tight'] .menu-search input:focus {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  z-index: 60;
+  width: 260px;
+  padding-block: 0;
+  padding-inline: 26px 8px;
+  cursor: text;
+}
+
+.menubar .rb-tabs[data-fit='tight'] .menu-search input:focus::placeholder {
+  color: var(--muted);
 }
 
 /* The selected tab covers the menu bar's bottom edge, so it runs into the commands below. */
