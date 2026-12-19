@@ -34,3 +34,30 @@ test('the rotate grip turns a three-point arc by turning its points', async ({ a
     expect(p[1]).toBeCloseTo(want[i]![1], 3);
   });
 });
+
+test('after a turn the rotate grip stays where it was let go, and turns the arc on from there', async ({ app }) => {
+  await app.open('plan.pdf');
+  await app.tool('arc');
+  await app.clicks([A, P, B]);
+  const [arc] = (await app.raw()) as unknown as { id: string }[];
+  await app.tool('select');
+  await app.page.evaluate((i) => (window.__nb.tools as unknown as { select(ids: string[]): void }).select([i]), arc!.id);
+  await app.page.waitForTimeout(150);
+  const { zoom } = await app.view();
+  // A quarter turn clockwise, as above.
+  await app.drag([C[0], P[1] - 18 / zoom], [C[0] + 100, C[1]]);
+  await app.page.waitForTimeout(150);
+
+  // The grip turned with the arc: from 18 pixels above its top, (0, -25 - 18/zoom) from the middle, to
+  // (25 + 18/zoom, 0), due east of it. Dragged from there round to due south: half a turn in all.
+  await app.drag([C[0] + 25 + 18 / zoom, C[1]], [C[0], C[1] + 100]);
+
+  const [turned] = (await app.raw()) as unknown as { type: string; points: Pt[]; rotation?: number }[];
+  expect(turned!.rotation ?? 0).toBe(0);
+  // Half a turn about the middle (400, 425) sends (x, y) to (800 - x, 850 - y).
+  const want: Pt[] = [[500, 400], [400, 450], [300, 400]];
+  turned!.points.forEach((p, i) => {
+    expect(p[0]).toBeCloseTo(want[i]![0], 3);
+    expect(p[1]).toBeCloseTo(want[i]![1], 3);
+  });
+});

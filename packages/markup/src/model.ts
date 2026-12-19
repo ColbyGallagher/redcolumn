@@ -551,6 +551,12 @@ export interface Markup {
    * Bluebeam check mark that turned with its sheet). `rotation` would swing the points themselves.
    */
   markerRotation?: number;
+  /**
+   * Three-point arcs: how far the rotate grip has turned the arc, in degrees clockwise. Its points are
+   * stored turned, as drawn; this only keeps the grip and selection box where the turn left them (it is
+   * the frame `rotationCentre` and `rotateHandle` measure the arc in).
+   */
+  pointsTurn?: number;
   /** File Attachment markups: the embedded file. */
   attachment?: Attachment;
   /**
@@ -811,23 +817,45 @@ export function markupBounds(m: Markup): Rect {
 /** Types that can be turned to any angle (Rotate): box-shaped markups, and an elliptical arc (its ellipse's box). */
 export const ROTATABLE: ReadonlySet<MarkupType> = new Set<MarkupType>(['rect', 'ellipse', 'ellipticalArc', 'cloud', 'text', 'typewriter', 'image', 'signature', 'stamp', 'flagLabel', 'flowShape', 'callout', 'legend']);
 
-/** The point a markup turns about: the centre of its box. */
-export function rotationCentre(m: Pick<Markup, 'type' | 'points'>): Point {
+/**
+ * The point a markup turns about: the centre of its box. A turned three-point arc's box is its points'
+ * box in its own turned frame (`pointsTurn`), so turning it again keeps the same middle.
+ */
+export function rotationCentre(m: Pick<Markup, 'type' | 'points'> & Partial<Pick<Markup, 'pointsTurn'>>): Point {
+  const turn = TURNED_BY_POINTS.has(m.type) ? (m.pointsTurn ?? 0) : 0;
+  if (turn) {
+    const origin: Point = [0, 0];
+    const b = boundsOf(m.points.map((p) => rotatePoint(p, origin, -turn)));
+    return rotatePoint([b.x + b.w / 2, b.y + b.h / 2], origin, turn);
+  }
   const b = contentBox(m);
   return [b.x + b.w / 2, b.y + b.h / 2];
 }
 
 /**
  * Types the rotate grip turns by moving their points (a three-point arc is its points, with no box to
- * turn): `turnedPoints` gives them where the grip leaves them, unturned.
+ * turn): `turnedPoints` gives them where the grip leaves them, unturned, with the turn kept in `pointsTurn`.
  */
 export const TURNED_BY_POINTS: ReadonlySet<MarkupType> = new Set<MarkupType>(['arc']);
 
-/** A markup's points turned `degrees` clockwise about its middle, as the rotate grip leaves a `TURNED_BY_POINTS` type. */
-export function turnedPoints(m: Pick<Markup, 'type' | 'points'>, degrees: number): Pick<Markup, 'points' | 'rotation'> {
+/**
+ * A `TURNED_BY_POINTS` markup as the rotate grip leaves it at `degrees` clockwise: its points turned
+ * about its middle from its present turn (`pointsTurn`) to `degrees`, which it keeps as its new turn.
+ */
+export function turnedPoints(m: Pick<Markup, 'type' | 'points' | 'pointsTurn'>, degrees: number): Pick<Markup, 'points' | 'rotation' | 'pointsTurn'> {
   const c = rotationCentre(m);
   const tidy = (v: number) => Math.round(v * 1e6) / 1e6 + 0;
-  return { points: m.points.map((p) => rotatePoint(p, c, degrees)).map(([x, y]) => [tidy(x), tidy(y)] as Point), rotation: undefined };
+  const by = degrees - (m.pointsTurn ?? 0);
+  const turn = tidy((((degrees % 360) + 360) % 360));
+  return { points: m.points.map((p) => rotatePoint(p, c, by)).map(([x, y]) => [tidy(x), tidy(y)] as Point), rotation: undefined, pointsTurn: turn || undefined };
+}
+
+/** A `TURNED_BY_POINTS` markup's points in its own frame: turned back by its `pointsTurn` about its middle. */
+export function pointsInOwnFrame(m: Pick<Markup, 'type' | 'points' | 'pointsTurn'>): Point[] {
+  const turn = TURNED_BY_POINTS.has(m.type) ? (m.pointsTurn ?? 0) : 0;
+  if (!turn) return [...m.points];
+  const c = rotationCentre(m);
+  return m.points.map((p) => rotatePoint(p, c, -turn));
 }
 
 /** `p` turned `degrees` clockwise (page space is y down) about `c`. */
