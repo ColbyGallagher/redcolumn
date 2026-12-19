@@ -402,6 +402,30 @@ export interface SignatureInfo {
   reason?: string;
 }
 
+/** One markup a linked field takes a value from, and which of its values. */
+export interface FieldLinkSource {
+  /** The other markup's id. */
+  id: string;
+  /** Which value: a markup list column's key, such as `measurement`, `length`, `area` or `custom:<column id>`. */
+  key: string;
+  /** For a custom column's value, the column's name: a file read again names its columns by name. */
+  column?: string;
+}
+
+/** A custom column field linked to other markups: it shows the total of their values. */
+export interface FieldLink {
+  /** The linked field's column name: a file read again names its columns by name. */
+  column?: string;
+  sources: FieldLinkSource[];
+  /**
+   * The value last written to the field from the link. A field that no longer holds it was
+   * changed elsewhere (in another PDF program), not by a linked markup.
+   */
+  value: string;
+  /** The field was changed elsewhere: it is not updated until the link is restored or dropped. */
+  broken?: true;
+}
+
 export interface Markup {
   id: string;
   /**
@@ -498,6 +522,11 @@ export interface Markup {
   label?: string;
   /** Values of the document's custom columns, keyed by column id. */
   fields?: Record<string, string>;
+  /**
+   * Custom column values worked out from other markups, keyed by column id (see `fieldLinks.ts`).
+   * The value itself stays in `fields`, so exports and other programs read a plain value.
+   */
+  fieldLinks?: Record<string, FieldLink>;
   /** Image drawn in the markup's box (images, signatures, other tools' attachments): a PNG or JPEG data URL. */
   image?: string;
   /**

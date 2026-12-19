@@ -260,6 +260,7 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
     this.doc.on('afterTransaction', (tr: Y.Transaction) => {
       // Edits made here, and undoing or redoing them (not loading, detection or other people's edits).
       if (tr.changed.size && (tr.origin === LOCAL || tr.origin === PORTAL || tr.origin === AI || tr.origin === this.undoManager)) this.edits++;
+      if (tr.changed.has(this.map as Y.AbstractType<any>)) this.lastEditOwn = tr.origin === LOCAL || tr.origin === PORTAL;
       // Portals: what this edit means for the other copies, worked out against the markups before it.
       const portalChanges = tr.origin === LOCAL && !this.fileStepping && this.portalSnapshot.length ? this.changedMarkups(tr) : null;
       if (tr.changed.size) this.refresh(tr.changed);
@@ -1456,6 +1457,8 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
     if (!plan.remove.length) return;
     this.doc.transact(() => {
       for (const id of plan.remove) this.map.delete(id);
+      // Fields that were linked to the removed markups.
+      for (const m of plan.put) this.map.set(m.id, m);
     }, LOCAL);
   }
 
@@ -1466,6 +1469,28 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
   batch(fn: () => void) {
     if (this.locked) return;
     this.doc.transact(fn, LOCAL);
+  }
+
+  /** Whether the latest change to the markups was this person's own edit (not an undo, or someone else's). */
+  private lastEditOwn = false;
+
+  /**
+   * Runs edits that follow the change just made to the markups (custom column fields linked to
+   * other markups' values). After this person's own edit they join its undo step, so Undo takes
+   * both back together. After an undo or anyone else's change they are not undoable, as `follow`.
+   */
+  followLatest(fn: () => void) {
+    if (this.locked) return;
+    if (!this.lastEditOwn || this.undoManager.undoStack.length === 0) {
+      this.doc.transact(fn, DETECTION);
+      return;
+    }
+    // A change captured now joins the last undo step; afterwards capturing goes on as it was (a
+    // drag still in progress keeps adding to its step, a step the app ended stays ended).
+    const before = this.undoManager.lastChange;
+    this.undoManager.lastChange = Date.now();
+    this.doc.transact(fn, LOCAL);
+    this.undoManager.lastChange = before;
   }
 
   /**
