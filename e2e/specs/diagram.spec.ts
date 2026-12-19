@@ -27,7 +27,7 @@ const box = (m: Raw) => {
 async function typeAndCommit(app: App, text: string) {
   await expect(app.page.locator('div.text-editor')).toBeVisible();
   await app.page.keyboard.type(text);
-  await app.page.keyboard.press('Control+Enter');
+  await app.page.keyboard.press('ControlOrMeta+Enter');
   await expect(app.page.locator('div.text-editor')).toHaveCount(0);
   // The new shape is selected, which switches the ribbon to Markup Format.
   await app.page.locator('.rb-tabs').getByRole('tab', { name: 'Diagram' }).click();
@@ -86,6 +86,83 @@ test.describe('diagram', () => {
       const [p, q] = [moved[i - 1]!, moved[i]!];
       expect(Math.abs(p[0] - q[0]) < 1e-6 || Math.abs(p[1] - q[1]) < 1e-6, `piece ${i} is square`).toBe(true);
     }
+  });
+
+  test('each flowchart shape is placed at its usual size, centred on the click', async ({ app }) => {
+    // Sizes from FLOW_SHAPES (packages/markup/src/flowchart.ts), one shape a column apart.
+    const shapes: [string, string, number, number][] = [
+      ['diagram.circle', 'circle', 50, 50],
+      ['diagram.database', 'database', 90, 80],
+      ['diagram.decision', 'decision', 130, 80],
+      ['diagram.document', 'document', 120, 70],
+      ['diagram.manualInput', 'manualInput', 120, 60],
+      ['diagram.predefined', 'predefined', 130, 60],
+      ['diagram.preparation', 'preparation', 130, 60],
+    ];
+    for (const [i, [id, kind, w, h]] of shapes.entries()) {
+      const at: Pt = [100 + i * 150, 600];
+      await button(app, id).click();
+      expect((await app.command(id)).checked).toBe(true);
+      await app.clicks([at]);
+      await typeAndCommit(app, kind);
+      const made = (await raw(app)).find((m) => m.text === kind)!;
+      expect(made).toMatchObject({ type: 'flowShape', flowShape: kind });
+      expect(box(made)).toEqual({ x: at[0] - w / 2, y: at[1] - h / 2, w, h });
+    }
+  });
+
+  test('Add Step Above and Add Step Left put a joined Process step 40 pt away', async ({ app }) => {
+    await button(app, 'diagram.terminator').click();
+    await app.clicks([[300, 400]]);
+    await typeAndCommit(app, 'Start');
+    const [start] = await raw(app);
+    // Start / End is 120 x 50, centred on (300, 400): x 240..360, y 375..425.
+    expect(box(start!)).toEqual({ x: 240, y: 375, w: 120, h: 50 });
+
+    // Above: a 120 x 60 Process whose bottom is 40 pt over Start's top (375 - 40 = 335).
+    await select(app, [start!.id]);
+    await button(app, 'diagram.addAbove').click();
+    await typeAndCommit(app, 'Before');
+    let all = await raw(app);
+    const above = all.find((m) => m.text === 'Before')!;
+    expect(above).toMatchObject({ type: 'flowShape', flowShape: 'process' });
+    expect(box(above)).toEqual({ x: 240, y: 275, w: 120, h: 60 });
+    const up = all.find((m) => m.type === 'connector' && m.connect?.to?.id === above.id)!;
+    expect(up.connect).toMatchObject({ from: { id: start!.id } });
+    expect(pts(up)).toEqual([[300, 375], [300, 335]]);
+
+    // Left: its right edge 40 pt from Start's left (240 - 40 = 200), level with Start's middle (y 400).
+    await select(app, [start!.id]);
+    await button(app, 'diagram.addLeft').click();
+    await typeAndCommit(app, 'Aside');
+    all = await raw(app);
+    const left = all.find((m) => m.text === 'Aside')!;
+    expect(box(left)).toEqual({ x: 80, y: 370, w: 120, h: 60 });
+    const side = all.find((m) => m.type === 'connector' && m.connect?.to?.id === left.id)!;
+    expect(pts(side)).toEqual([[240, 400], [200, 400]]);
+  });
+
+  test('diagram.elbow makes new connectors bend at right angles', async ({ app }) => {
+    await app.cmd('diagram.straight');
+    expect((await app.command('diagram.elbow')).checked).toBe(false);
+    await app.cmd('diagram.elbow');
+    expect((await app.command('diagram.elbow')).checked).toBe(true);
+    expect((await app.command('diagram.straight')).checked).toBe(false);
+    // Two steps, the second down and to the right, joined by Connect Shapes.
+    await button(app, 'diagram.process').click();
+    await app.clicks([[300, 150]]);
+    await typeAndCommit(app, 'A');
+    await button(app, 'diagram.process').click();
+    await app.clicks([[600, 400]]);
+    await typeAndCommit(app, 'B');
+    const [a, b] = await raw(app);
+    await select(app, [a!.id, b!.id]);
+    await button(app, 'diagram.connect').click();
+    const link = (await raw(app)).find((m) => m.type === 'connector')!;
+    expect(link.connect?.route).toBe('elbow');
+    const p = link.points;
+    expect(p.length).toBeGreaterThan(2);
+    for (let i = 1; i < p.length; i++) expect(Math.abs(p[i]![0] - p[i - 1]![0]) < 1e-6 || Math.abs(p[i]![1] - p[i - 1]![1]) < 1e-6, `piece ${i} is square`).toBe(true);
   });
 
   test('connector tool glues to the shapes it is dragged between, and Connect joins a selection', async ({ app }) => {
@@ -154,9 +231,10 @@ test.describe('diagram', () => {
     // Ctrl+double-click on the first segment adds a bend (two more segments).
     await select(app, [c.id]);
     const first = await app.at([(c.points[0]![0] + c.points[1]![0]) / 2, c.points[0]![1]]);
-    await app.page.keyboard.down('Control');
+    // Cmd on a Mac, where Ctrl+click is a right-click; the app takes either.
+    await app.page.keyboard.down('ControlOrMeta');
     await app.page.mouse.dblclick(first.x, first.y);
-    await app.page.keyboard.up('Control');
+    await app.page.keyboard.up('ControlOrMeta');
     await expect.poll(async () => ((await raw(app)).find((m) => m.type === 'connector')!.connect as { bends?: { mids: number[] } }).bends?.mids.length).toBe(3);
     // Reset Route (right-click) routes it automatically again.
     await app.page.evaluate((id) => window.__nb.tools.setRouteOf(id, 'reset'), c.id);
