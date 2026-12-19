@@ -28,6 +28,18 @@ test.describe('Snapshot scale', () => {
     await app.open('plan.pdf');
   });
 
+  test('document.copyPageSnapshot copies the whole page, which pastes at its full size', async ({ app }) => {
+    await app.cmd('document.copyPageSnapshot');
+    await expect.poll(async () => (await app.command('edit.paste')).enabled).toBe(true);
+    await app.cmd('edit.paste');
+    await expect.poll(async () => (await picture(app))?.id).toBeTruthy();
+    const pasted = await picture(app);
+    // plan.pdf's pages are 1224 x 792 pt, pasted at 100%.
+    expect(pasted.snapshotSize?.width).toBeCloseTo(1224, 1);
+    expect(pasted.snapshotSize?.height).toBeCloseTo(792, 1);
+    close(size(pasted), [1224, 792]);
+  });
+
   test('the Properties panel shows a pasted Snapshot at 100%, and 50 halves it about its middle as one undo step', async ({ app }) => {
     const pasted = await pasteSnapshot(app);
     expect(pasted.snapshotSize?.width).toBeCloseTo(240, 1);
