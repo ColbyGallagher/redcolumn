@@ -21,15 +21,15 @@
     "@nb/pdf-core": "workspace:*",
     "@nb/policy": "workspace:*",
     "@node-rs/argon2": "2.2.2",
-    "fastify": "5.12.8",
+    "fastify": "5.12.10",
     "kysely": "0.29.9",
     "pg": "8.23.1",
     "pino": "10.4.0",
-    "ws": "8.23.1"
+    "ws": "8.23.3"
   },
   "devDependencies": {
     "@nb/sync": "workspace:*",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/pg": "8.23.1",
     "@types/ws": "8.18.2",
     "typescript": "7.0.2"
