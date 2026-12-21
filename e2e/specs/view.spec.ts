@@ -117,6 +117,124 @@ test.describe('view', () => {
     await expect(nav.locator('button[title^="Fit width"]')).toHaveAttribute('aria-pressed', 'true');
   });
 
+  test('the zoom box follows wheel, buttons, fit and a typed value, and the text editor stays on its box', async ({ app }) => {
+    const nav = app.page.locator('.pagenav');
+    const box = nav.locator('input.zoom');
+    const shown = async () => Number.parseFloat(await box.inputValue());
+    const live = async () => Math.round((await app.view()).zoom * 100);
+
+    await app.cmd('view.actualSize');
+    await expect(box).toHaveValue('100%');
+    // Wheel zoom (ctrl+wheel over the drawing) changes the viewer's zoom every frame; the box tracks it.
+    const c = await app.at([300, 300]);
+    await app.page.mouse.move(c.x, c.y);
+    await app.page.keyboard.down('Control');
+    await app.page.mouse.wheel(0, -300);
+    await app.page.keyboard.up('Control');
+    await expect.poll(live).toBeGreaterThan(100);
+    await expect.poll(async () => (await shown()) === (await live())).toBe(true);
+    // Buttons, then fit: the box shows what the viewer has.
+    await app.cmd('view.actualSize');
+    await app.cmd('view.zoomIn');
+    await expect(box).toHaveValue('120%');
+    await app.cmd('view.fitPage');
+    await expect.poll(async () => (await shown()) === (await live())).toBe(true);
+    // A typed value reaches the viewer and comes back to the box.
+    await box.fill('250');
+    await box.press('Enter');
+    await expect.poll(live).toBe(250);
+    await expect(box).toHaveValue('250%');
+    // A zoom in the viewer alone (no app command) still reaches the box.
+    await app.page.evaluate(() => window.__nb.viewer.zoomBy(2, 0, 0));
+    await expect(box).toHaveValue('500%');
+
+    // A text editor open over the drawing stays on the page point it was opened on while zooming.
+    await app.cmd('view.actualSize');
+    await app.tool('text');
+    await app.drag([300, 450], [600, 600]);
+    const editor = app.page.locator('div.text-editor');
+    await expect(editor).toBeVisible();
+    const start = (await editor.boundingBox())!;
+    const anchor = await app.page.evaluate((p) => window.__nb.viewer.clientToPage(p.x, p.y), { x: start.x, y: start.y });
+    for (const factor of [1.5, 0.5]) {
+      await app.page.evaluate((k) => window.__nb.viewer.zoomBy(k, 0, 0), factor);
+      await expect
+        .poll(async () => {
+          const now = (await editor.boundingBox())!;
+          const want = await app.page.evaluate((p) => window.__nb.viewer.pageToClient(p as [number, number]), anchor);
+          return Math.max(Math.abs(now.x - want[0]), Math.abs(now.y - want[1]));
+        })
+        .toBeLessThan(1.5);
+    }
+  });
+
+  test('the zoom box has its whole text selected once it is focused, even when it is selected in the same step', async ({ app }) => {
+    const box = app.page.locator('.pagenav input.zoom');
+    await app.cmd('view.actualSize');
+    await expect(box).toHaveValue('100%');
+    // Focus and select in one go (as a script, or Playwright's fill, does): the box then changes what it
+    // shows (100% becomes 100 to edit), which must not leave the selection collapsed, or typing appends.
+    const selected = await box.evaluate(async (el: HTMLInputElement) => {
+      el.focus();
+      el.select();
+      // Once the box has rendered what it shows while edited, but before the next frame.
+      await new Promise<void>((r) => queueMicrotask(() => queueMicrotask(r)));
+      return el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0);
+    });
+    expect(selected).toBe('100');
+    await box.press('Escape');
+  });
+
+  test('the zoom box follows a stitched sheet rescaled in place', async ({ app }) => {
+    await app.open('stitch.pdf');
+    // The app lays out the sheets it detects when its analysis of the file lands, replacing any layout
+    // set before then (the stitched view follows re-stitching). Set ours once that has happened.
+    await expect
+      .poll(() => app.page.evaluate(() => (window.__nb.tools.store as unknown as { stitchGroups(): unknown[] }).stitchGroups().length), { timeout: 60_000 })
+      .toBe(1);
+    const box = app.page.locator('.pagenav input.zoom');
+    const layout = (scale: number) => [
+      { pageIndex: 0, toWorld: [scale, 0, 0, scale, 0, 0], clips: [] },
+      { pageIndex: 1, toWorld: [1, 0, 0, 1, 1000, 0], clips: [] },
+    ];
+    await app.page.evaluate((l) => window.__nb.viewer.setStitch(l, 0), layout(2));
+    const shown = async () => Number.parseFloat(await box.inputValue());
+    const live = () => app.page.evaluate(() => Math.round(window.__nb.viewer.currentZoom * 100));
+    await expect.poll(async () => (await shown()) === (await live())).toBe(true);
+    const before = await live();
+    // Laying the set out again with another scale changes the zoom shown, though the viewer's own zoom stays.
+    await app.page.evaluate((l) => window.__nb.viewer.updateStitch(l), layout(0.5));
+    await expect.poll(live).not.toBe(before);
+    await expect.poll(async () => (await shown()) === (await live())).toBe(true);
+  });
+
+  test('a text editor follows a view set by setPageView (a synced pane, the 3D view)', async ({ app }) => {
+    await app.cmd('view.actualSize');
+    await app.tool('text');
+    await app.drag([300, 450], [600, 600]);
+    const editor = app.page.locator('div.text-editor');
+    await expect(editor).toBeVisible();
+    const start = (await editor.boundingBox())!;
+    const anchor = await app.page.evaluate((p) => window.__nb.viewer.clientToPage(p.x, p.y), { x: start.x, y: start.y });
+    const offAnchor = () =>
+      app.page.evaluate(async (a) => {
+        const el = document.querySelector('div.text-editor')!.getBoundingClientRect();
+        const want = window.__nb.viewer.pageToClient(a as [number, number]);
+        return Math.max(Math.abs(el.x - want[0]), Math.abs(el.y - want[1]));
+      }, anchor);
+    // Zoom, then pan, each only through setPageView, which tells no onViewChange listener.
+    await app.page.evaluate(() => {
+      const v = window.__nb.viewer.pageView();
+      window.__nb.viewer.setPageView({ ...v, zoom: v.zoom * 1.5 });
+    });
+    await expect.poll(offAnchor).toBeLessThan(1.5);
+    await app.page.evaluate(() => {
+      const v = window.__nb.viewer.pageView();
+      window.__nb.viewer.setPageView({ ...v, centre: [v.centre[0] + 40, v.centre[1] + 25] });
+    });
+    await expect.poll(offAnchor).toBeLessThan(1.5);
+  });
+
   test('rotate view turns the view, not the document', async ({ app }) => {
     await app.cmd('view.rotateClockwise');
     expect((await app.view()).rotation).toBe(1);
@@ -132,7 +250,7 @@ test.describe('view', () => {
 
   test('rotate view (Ctrl+Shift+Plus) turns only the document in front', async ({ app }) => {
     await app.open('plan-rev1.pdf');
-    await app.page.keyboard.press('Control+Shift+Equal');
+    await app.page.keyboard.press('ControlOrMeta+Shift+Equal');
     await expect.poll(async () => (await app.view()).rotation).toBe(1);
     const tabs = app.page.getByRole('tablist', { name: 'Documents', exact: true }).getByRole('tab');
     // The other open document is not turned with it.

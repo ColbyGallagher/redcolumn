@@ -7,6 +7,7 @@ import { isOpenChange, patchesFor } from './apply.ts';
 import { exportListWorkbook, planImport } from './importExcel.ts';
 import { onByDefault } from './merge.ts';
 import { buildWorkbook, type SheetSpec } from './xlsx.ts';
+import { escapeRegExp } from '@nb/i18n';
 import { readWorkbook, type ReadWorkbook } from './xlsxRead.ts';
 import { zipStore } from './xlsx.ts';
 
@@ -62,9 +63,9 @@ async function edited(bytes: Uint8Array, cells: Record<string, string>): Promise
     let xml = new TextDecoder().decode(part.data);
     for (const [ref, cell] of Object.entries(cells)) {
       const before = xml;
-      xml = xml.replace(new RegExp(`<c r="${ref}"[^>]*?(/>|>.*?</c>)`), cell);
+      xml = xml.replace(new RegExp(`<c r="${escapeRegExp(ref)}"[^>]*?(/>|>.*?</c>)`), cell);
       // A blank cell is not in the file: typing in it adds one to its row.
-      if (xml === before) xml = xml.replace(new RegExp(`(<row r="${ref.replace(/\D/g, '')}">.*?)</row>`), `$1${cell}</row>`);
+      if (xml === before) xml = xml.replace(new RegExp(`(<row r="${escapeRegExp(ref.replace(/\D/g, ''))}">.*?)</row>`), `$1${cell}</row>`);
       assert.notEqual(xml, before, `row of ${ref} is in the sheet`);
     }
     return { name: part.name, data: new TextEncoder().encode(xml) };

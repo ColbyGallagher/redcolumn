@@ -74,6 +74,7 @@ test('toTable puts numbers in as numbers and keeps measurement text', () => {
 });
 
 import { LocalExcelTarget, SyncStoppedError } from './targets.ts';
+import { escapeRegExp } from '@nb/i18n';
 test('LocalExcelTarget sends the .xlsx and the table to the desktop app', async () => {
   const sent: { id: string; size: number; table: unknown }[] = [];
   const excel = {
@@ -154,7 +155,7 @@ test('shaded cells and checks that refuse or explain: their fills, and checks on
   const xfs = [...cellXfs.matchAll(/<xf numFmtId="\d+" fontId="\d+" fillId="(\d+)"/g)].map((m) => Number(m[1]));
   const sheet = parts.get('xl/worksheets/sheet1.xml')!;
   const fillOf = (ref: string) => {
-    const s = new RegExp('<c r="' + ref + '"(?: s="(\\d+)")?').exec(sheet);
+    const s = new RegExp('<c r="' + escapeRegExp(ref) + '"(?: s="(\\d+)")?').exec(sheet);
     assert.ok(s, ref);
     return xfs[Number(s[1] ?? 0)];
   };

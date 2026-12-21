@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { FolderStore } from './folderDrive.ts';
+import { makeTempDir } from './safe.ts';
 
 const json = (v: unknown) => Buffer.from(JSON.stringify(v));
 const text = (b: Uint8Array) => Buffer.from(b).toString('utf8');
@@ -11,7 +12,7 @@ const text = (b: Uint8Array) => Buffer.from(b).toString('utf8');
 async function setup() {
   // The store keeps roots by their real path, and on Windows os.tmpdir() can be an 8.3 short
   // name (C:\Users\RUNNER~1), so compare against the real path too.
-  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'rc-folder-')));
+  const dir = await fs.realpath(makeTempDir('rc-folder-'));
   const store = new FolderStore({}, 'me');
   const root = await store.addRoot(dir);
   return { dir, store, root };
@@ -50,7 +51,7 @@ test('paths cannot leave the chosen folder, and only lock files are deleted', as
   const escape = `${root}${Buffer.from('../outside.json').toString('base64url')}`;
   await assert.rejects(store.download(escape), /not allowed/);
   await assert.rejects(store.download('lf:unknown:'), /no longer chosen/);
-  const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'rc-outside-'));
+  const outside = makeTempDir('rc-outside-');
   await fs.writeFile(path.join(outside, 'secret.json'), '{}');
   await fs.symlink(outside, path.join(dir, 'link'), 'junction');
   await assert.rejects(store.list(`${root}${Buffer.from('link').toString('base64url')}`), /outside the chosen folder/);

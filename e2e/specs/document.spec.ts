@@ -2,6 +2,7 @@ import { expect, test, type App } from '../support/app.ts';
 import { PLAN } from '../support/driver.ts';
 import { boxInSetup, openSetup, setupStep, startStandard } from '../support/setup.ts';
 import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFString } from 'pdf-lib';
+import { escapeRegExp } from '../../scripts/lib/safe-node.mjs';
 import { pdfInfo, pdfPages, unzip } from '../support/files.ts';
 
 // Document menu commands on fixtures/plan.pdf: three 1224 x 792 pt sheets (17 x 11 in, landscape).
@@ -78,7 +79,7 @@ test.describe('document pages', () => {
     const thumbs = app.page.locator('.thumbs .thumb');
     await expect.poll(() => thumbs.count()).toBe(3);
     await thumbs.nth(0).click();
-    await thumbs.nth(2).click({ modifiers: ['Control'] });
+    await thumbs.nth(2).click({ modifiers: ['ControlOrMeta'] });
     await app.cmd('document.rotatePages');
     await expectPages(app, [[H, W], [W, H], [H, W]]);
     expect((await pdfPages((await saveAs(app)).bytes)).map((p) => p.rotation)).toEqual([90, 0, 90]);
@@ -530,7 +531,7 @@ test.describe('document pages', () => {
     const box = (await thumbs.boundingBox())!;
     await thumbs.click({ button: 'right', position: { x: 4, y: box.height - 4 } });
     const menu = app.page.locator('.ctx-menu').first();
-    const item = (label: string) => menu.locator('.menu-item').filter({ has: app.page.locator('.label', { hasText: new RegExp(`^${label}$`) }) });
+    const item = (label: string) => menu.locator('.menu-item').filter({ has: app.page.locator('.label', { hasText: new RegExp(`^${escapeRegExp(label)}$`) }) });
     for (const label of ['Cut Pages', 'Copy Pages', 'Delete Pages…', 'Rotate Pages', 'Rename Page Label', 'Extract Pages…']) await expect(item(label)).toBeDisabled();
     for (const label of ['Insert Blank Page…', 'Insert Pages…', 'Number Pages…']) await expect(item(label)).toBeEnabled();
     await app.page.keyboard.press('Escape');

@@ -33,7 +33,12 @@
     return html;
   };
   const policy = window.trustedTypes ? window.trustedTypes.createPolicy('help', { createHTML: checked }) : { createHTML: checked };
-  const html = (s) => policy.createHTML(s);
+  // The page's one HTML sink: the Markdown renderer below escapes text with esc(), and the policy
+  // checks every string again before it is shown.
+  const render = (el, s) => {
+    // unsafe-ok: only through the Trusted Types policy above, which refuses HTML that could run script
+    el.innerHTML = policy.createHTML(s);
+  };
 
   function href(target) {
     if (/^[a-z][a-z\d+.-]*:/i.test(target)) return /^(https?|mailto):/i.test(target) ? target : '#';
@@ -230,15 +235,15 @@
     const content = $('#content');
     try {
       const md = await load(id);
-      content.innerHTML = html(blocks(md.replace(/\r/g, '').split('\n')));
+      render(content, blocks(md.replace(/\r/g, '').split('\n')));
     } catch {
-      content.innerHTML = html('<h1>' + esc(p.title) + '</h1><p class="missing">This page could not be loaded. If you are offline, open it once while online so it is saved for offline use.</p>');
+      render(content, '<h1>' + esc(p.title) + '</h1><p class="missing">This page could not be loaded. If you are offline, open it once while online so it is saved for offline use.</p>');
     }
     const i = pages.indexOf(p);
     const prev = pages[i - 1];
     const next = pages[i + 1];
-    $('#pager').innerHTML =
-      html((prev ? '<a class="prev" href="#' + prev.id + '"><small>← Previous</small>' + esc(prev.title) + '</a>' : '') +
+    render($('#pager'),
+      (prev ? '<a class="prev" href="#' + prev.id + '"><small>← Previous</small>' + esc(prev.title) + '</a>' : '') +
       (next ? '<a class="next" href="#' + next.id + '"><small>Next →</small>' + esc(next.title) + '</a>' : ''));
     markCurrent(id);
     const main = $('#main');
@@ -295,7 +300,7 @@
     saveOpen();
   }
 
-  $('#toc').innerHTML = html(renderToc(TOC, []));
+  render($('#toc'), renderToc(TOC, []));
   $('#toc').addEventListener('click', (e) => {
     const btn = e.target.closest('.group > button');
     if (btn) setOpen(btn.parentElement, !btn.parentElement.classList.contains('open'));
@@ -347,7 +352,7 @@
       hits.push({ p, score, snippet });
     }
     hits.sort((a, b) => b.score - a.score);
-    results.innerHTML = html(hits.length
+    render(results, hits.length
       ? hits
           .slice(0, 40)
           .map((h) => '<a class="hit" href="#' + h.p.id + '"><b>' + esc(h.p.title) + '</b><small>' + esc(h.snippet) + '</small></a>')
