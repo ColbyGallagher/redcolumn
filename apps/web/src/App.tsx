@@ -150,6 +150,7 @@ import { digitalIds, type DigitalIdRecord } from './documents/digitalIds';
 import type { SignatureCheck } from './documents/pdfSign';
 import { FormsPanel, type NewFieldType } from './components/FormsPanel';
 import { FieldEditor } from './components/FieldEditor';
+import { closeEdit } from './documents/fieldEditCommit';
 import type { FieldChanges, FormField, FormModel } from './documents/forms';
 import { BatchDialog, BATCH_ENGLISH, batchLabel, type BatchKind, type BatchResult, type BatchSpec } from './components/BatchDialog';
 import { drawingSets, type SetSheet, type SheetIndex } from './storage/sets';
@@ -1047,6 +1048,8 @@ const MAX_VECTOR_SNAPSHOT_BYTES = 8 * 1024 * 1024;
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const canvasBRef = useRef<HTMLCanvasElement>(null);
+  /** The right pane's markup tools, for the end-to-end tests (as `viewerBRef` is for its viewer). */
+  const toolsBRef = useRef<MarkupTools | null>(null);
   const [ctl, setCtl] = useState<Controllers | null>(null);
   const [ctlB, setCtlB] = useState<{ viewer: TileViewer; tools: MarkupTools } | null>(null);
   /** The second pane's viewer and the problem pill's Retry, for the renderer supervisor. */
@@ -1934,6 +1937,9 @@ export function App() {
           get viewerB() {
             return viewerBRef.current;
           },
+          get toolsB() {
+            return toolsBRef.current;
+          },
           tools,
           commands: () => commandsRef.current,
           assistant: (method: string, params: unknown) => {
@@ -1960,8 +1966,10 @@ export function App() {
     setCtlB({ viewer, tools });
     viewer.setRetryHandler(retryRef.current ?? null);
     viewerBRef.current = viewer;
+    toolsBRef.current = tools;
     return () => {
       viewerBRef.current = null;
+      toolsBRef.current = null;
       tools.dispose();
       viewer.destroy();
       setCtlB(null);
@@ -2032,6 +2040,12 @@ export function App() {
       if (cur && c && !mirrored) savedViews.current.set(cur.file.id, c.viewer.getView());
       // Mirroring shows the left pane's PDF on the right too; a model is not mirrored.
       if (pane === 'a' && mirrorRef.current && packed && ctlB) showInPane('b', packed, true);
+      // A model cannot be mirrored, and the right pane would keep a PDF the left one has left: the mirror and the split end.
+      else if (pane === 'a' && mirrorRef.current && model) {
+        showInPane('b', null);
+        setSplit(false);
+        setActivePane('a');
+      }
       setFrontModel(pane, model);
       setFront(pane, packed);
       if (pane === 'a') {
@@ -4675,7 +4689,12 @@ export function App() {
 
   const fillFields = useCallback(
     (fileId: string, values: Record<string, string>) =>
-      editForm(fileId, msg('Filling in the form'), async (bytes) => (await import('./documents/forms')).fillForm(bytes, values, { validate: true })),
+      editForm(fileId, msg('Filling in the form'), async (bytes) => {
+        const r = await (await import('./documents/forms')).fillForm(bytes, values, { validate: true });
+        // What a script said with app.alert (shown as plain text).
+        if (r.alerts.length) setNotice(r.alerts.join(' '));
+        return r;
+      }),
     [editForm],
   );
 
@@ -7950,11 +7969,12 @@ export function App() {
    * Split View. With other documents open, the most recently used one goes in the new pane. With only
    * one open, it is shown on both sides with the views synchronised.
    */
-  const startSplit = () => {
+  const startSplit = (sameDocument = false) => {
     const front = frontTabOf('a');
     if (split || !front) return;
     const tabs = tabsARef.current;
-    const partnerId = pickSplitPartner(tabs.map((t) => t.file.id), front.file.id, recentOpenIds.current);
+    // Split Same Document always shows the front document on both sides.
+    const partnerId = sameDocument && openRef.current ? null : pickSplitPartner(tabs.map((t) => t.file.id), front.file.id, recentOpenIds.current);
     const partner = tabs.find((t) => t.file.id === partnerId);
     if (partner) {
       pendingMove.current = partner;
@@ -10052,6 +10072,10 @@ export function App() {
       setSplitHorizontal(false);
       startSplit();
     },
+    splitSame: () => {
+      setSplitHorizontal(false);
+      startSplit(true);
+    },
     unsplit,
     switchPanes: swapPanes,
     balance: () => setSplitRatio(0.5),
@@ -11757,7 +11781,12 @@ export function App() {
             <div
               className={`pane${activePane === 'a' ? ' active' : ''}`}
               style={split ? { flex: splitRatio } : undefined}
-              onPointerDown={() => setActivePane('a')}
+              onPointerDown={(e) => {
+                // A right- or middle-click on a tab leaves the active pane alone: the tab's menu acts on its own pane,
+                // and switching would drop the selection and move the tabs before the menu opens.
+                if (e.button !== 0 && (e.target as Element).closest('.doc-tabs')) return;
+                setActivePane('a');
+              }}
             >
               {split && docTabs('a')}
               <main
@@ -11954,7 +11983,12 @@ export function App() {
                 <div
                   className={`pane${activePane === 'b' ? ' active' : ''}`}
                   style={{ flex: 1 - splitRatio }}
-                  onPointerDown={() => setActivePane('b')}
+                  onPointerDown={(e) => {
+                    // A right- or middle-click on a tab leaves the active pane alone: the tab's menu acts on its own pane,
+                    // and switching would drop the selection and move the tabs before the menu opens.
+                    if (e.button !== 0 && (e.target as Element).closest('.doc-tabs')) return;
+                    setActivePane('b');
+                  }}
                 >
                   {docTabs('b')}
                   <main
@@ -12841,15 +12875,18 @@ export function App() {
           const field = o ? formModels[o.file.hash]?.fields.find((f) => f.name === formFieldEdit.name) : undefined;
           const widget = field?.widgets[formFieldEdit.widget];
           if (!o || !c || !field || !widget) return null;
+          const edit = formFieldEdit;
           return (
             <FieldEditor
               key={`${o.file.id}:${field.name}:${formFieldEdit.widget}`}
               field={field}
+              form={formModels[o.file.hash]!}
               widget={widget}
               viewer={c.viewer}
-              onCancel={() => setFormFieldEdit(null)}
+              // A late reply from this editor must not close the editor of another field opened since.
+              onCancel={() => setFormFieldEdit((cur) => closeEdit(cur, edit))}
               onCommit={(value) => {
-                setFormFieldEdit(null);
+                setFormFieldEdit((cur) => closeEdit(cur, edit));
                 void fillFields(o.file.id, { [field.name]: value });
               }}
             />

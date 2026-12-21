@@ -477,6 +477,7 @@ export function MenuBar({ commands, author, onAuthorChange, recents, profiles, a
             <Sep />
             <Cmd id="view.split" />
             <Cmd id="view.splitHorizontal" />
+            <Cmd id="view.splitSame" />
             <Cmd id="view.switchPanes" label={msgc('verb: swap the two panes', 'Switch')} />
             <Cmd id="view.balance" label={msgc('verb: make the two panes equal', 'Balance')} />
             <Cmd id="view.unsplit" />
