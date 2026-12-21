@@ -169,7 +169,9 @@ class Parser {
   }
   private fail(why: string): never {
     const t = this.tok;
-    throw new FcError(`${why} at character ${t.at + 1}${t.t === 'eof' ? ' (end of script)' : ` ("${t.v}")`}.`);
+    // A token can be a string of any length: show only its start.
+    const shown = String(t.v);
+    throw new FcError(`${why} at character ${t.at + 1}${t.t === 'eof' ? ' (end of script)' : ` ("${shown.length > 40 ? `${shown.slice(0, 40)}...` : shown}")`}.`);
   }
   private name(): string {
     const t = this.tok;
@@ -403,13 +405,12 @@ export function parseFormCalc(src: string): FcNode[] {
 /** Text that is a number. The alternatives cannot overlap, so a long run of digits that is not one fails in linear time. */
 const NUMERIC = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 
-/** Text without the white space at both ends, in time linear in its length (a regex for trailing white space is not). */
+/**
+ * Text without the white space at both ends, in time linear in its length (a regex for trailing
+ * white space is not). trim() removes exactly the characters that the \s of a regex matches.
+ */
 function trimEnds(s: string, start = true, end = true): string {
-  let a = 0;
-  let b = s.length;
-  if (start) while (a < b && /\s/.test(s[a]!)) a++;
-  if (end) while (b > a && /\s/.test(s[b - 1]!)) b--;
-  return s.slice(a, b);
+  return start ? (end ? s.trim() : s.trimStart()) : end ? s.trimEnd() : s;
 }
 
 /** A number read from a value: null and text that is not a number count as 0. */
@@ -572,11 +573,14 @@ const BUILTINS: Record<string, (a: FcValue[]) => FcValue> = {
     const find = fcString(a[1] ?? null);
     const to = fcString(a[2] ?? null);
     if (find === '') return s;
-    // Count the matches first, so a result too long to keep is refused before it is made.
-    let n = 0;
-    for (let at = s.indexOf(find); at >= 0; at = s.indexOf(find, at + find.length)) n++;
-    fcLength(s.length + n * (to.length - find.length));
-    return s.split(find).join(to);
+    // Only a longer replacement can make the text longer: count the matches first, so a result too long to keep is refused before it is made.
+    if (to.length > find.length) {
+      let n = 0;
+      for (let at = s.indexOf(find); at >= 0; at = s.indexOf(find, at + find.length)) n++;
+      fcLength(s.length + n * (to.length - find.length));
+    }
+    // A function gives the new text as it is ($& and $$ in it mean nothing), and no array of pieces is made.
+    return s.replaceAll(find, () => to);
   },
   at: (a) => {
     if (a[0] === null || a[1] === null) return null;
@@ -696,8 +700,18 @@ export class FormCalc {
   }
 
   private value(v: Val): FcValue {
-    if (!isObjs(v)) return v;
-    return v.objects.length ? this.host.value(v.objects[0]) : null;
+    return this.charged(isObjs(v) ? (v.objects.length ? this.host.value(v.objects[0]) : null) : v);
+  }
+
+  /**
+   * A value a script is about to use. Text is read in full wherever it is used (trimmed, searched,
+   * compared, read as a number), so it costs a step for every thousand characters: a loop over
+   * a 10-million-character string stops after a few passes, however short the answers are.
+   * Every built-in's arguments (and every operator's operands) come through here.
+   */
+  private charged(v: FcValue): FcValue {
+    if (typeof v === 'string' && v.length >= 1000) this.tick(Math.floor(v.length / 1000));
+    return v;
   }
 
   private findVar(name: string, scopes: Map<string, FcValue>[]): Map<string, FcValue> | null {
@@ -726,7 +740,8 @@ export class FormCalc {
         const c = this.host.child(o, p.name, idx, !!p.deep);
         if (c) {
           isChild = true;
-          kids.push(...c);
+          // A loop, not push(...c): spreading many thousands of children overflows the stack.
+          for (const k of c) kids.push(k);
         }
       }
       if (isChild || !cur.objects.length) cur = { objects: kids };
@@ -740,8 +755,8 @@ export class FormCalc {
     const out: FcValue[] = [];
     for (const a of args) {
       const v = this.eval(a, scopes);
-      if (isObjs(v)) for (const o of v.objects) out.push(this.host.value(o));
-      else out.push(v);
+      if (isObjs(v)) for (const o of v.objects) out.push(this.charged(this.host.value(o)));
+      else out.push(this.charged(v));
     }
     return out;
   }
@@ -773,7 +788,7 @@ export class FormCalc {
       case 'assign': {
         const v = this.value(this.eval(n.value, scopes));
         const parts = (n.target as { parts: RefPart[] }).parts;
-        if (parts.length === 1 && parts[0]!.index === null) {
+        if (parts.length === 1 && parts[0]!.index === null && !parts[0]!.deep) {
           const s = this.findVar(parts[0]!.name, scopes);
           if (s) {
             s.set(parts[0]!.name, v);
@@ -807,7 +822,10 @@ export class FormCalc {
         // Own entries only: "constructor" and the like are not functions a script can call.
         const f = Object.hasOwn(BUILTINS, lower) ? BUILTINS[lower] : undefined;
         if (!f) throw new FcError(`The function "${n.name}" is not supported.`);
+        // The arguments are charged by the length of their text as they are read (spread and value),
+        // before the function scans them. Replace finds and copies, which costs several times a plain scan.
         const args = AGGREGATES.has(lower) ? this.spread(n.args, scopes) : n.args.map((a) => this.value(this.eval(a, scopes)));
+        if (lower === 'replace' && typeof args[0] === 'string') this.tick(Math.floor((args[0].length * 3) / 1000));
         const out = f(args);
         if (typeof out === 'string') {
           if (out.length > FC_MAX_STRING) throw new FcError('The script made a string too long to keep and was stopped.');
@@ -841,7 +859,8 @@ export class FormCalc {
         const from = fcNumber(this.value(this.eval(n.from, scopes)));
         const to = fcNumber(this.value(this.eval(n.to, scopes)));
         const step = n.step ? fcNumber(this.value(this.eval(n.step, scopes))) : 1;
-        if (step <= 0) throw new FcError('A for loop\'s step must be more than 0.');
+        // Not "step <= 0": a step that is not a number is neither more nor less than 0, and must fail too.
+        if (!(step > 0)) throw new FcError('A for loop\'s step must be more than 0.');
         const inner = new Map<string, FcValue>();
         const all = [...scopes, inner];
         let last: FcValue = null;
@@ -952,7 +971,7 @@ const PRELUDE: Record<string, [string, string[]]> = {
 };
 
 /** The value FormCalc would store: a number with no float noise (0.1 + 0.2 is 0.3). */
-const STORE = 'function __st(v){if(v===null||v===undefined)return "";if(typeof v=="number")return Number(v.toFixed(11));return v;}';
+const STORE = 'function __st(v){if(v===null||v===undefined)return "";if(typeof v=="number"){if(!isFinite(v))return "";return Number(v.toFixed(11));}return v;}';
 
 class Compiler {
   readonly used = new Set<string>();
@@ -1002,7 +1021,8 @@ class Compiler {
         const step = `__sp${this.tmp++}`;
         this.vars.add(to);
         this.vars.add(step);
-        return `${to}=__n(${this.expr(n.to)});${step}=${n.step ? `__n(${this.expr(n.step)})` : '1'};for(${v}=__n(${this.expr(n.from)});${v}${n.down ? '>=' : '<='}${to};${v}${n.down ? '-' : '+'}=${step}){${this.stmts(n.body, target)}}`;
+        // A step that is not more than 0 (or not a number) never ends the loop: stop, as the interpreter does.
+        return `${to}=__n(${this.expr(n.to)});${step}=${n.step ? `__n(${this.expr(n.step)})` : '1'};if(!(${step}>0))throw "A for loop's step must be more than 0.";for(${v}=__n(${this.expr(n.from)});${v}${n.down ? '>=' : '<='}${to};${v}${n.down ? '-' : '+'}=${step}){${this.stmts(n.body, target)}}`;
       }
       case 'foreach': {
         const v = this.var(n.name);
@@ -1023,7 +1043,8 @@ class Compiler {
       case 'assign': {
         const value = this.expr(n.value);
         const parts = (n.target as { parts: RefPart[] }).parts;
-        if (parts.length === 1 && parts[0]!.index === null && this.vars.has(`v_${parts[0]!.name}`)) return `${target}=v_${parts[0]!.name}=${value};`;
+        const local = this.local(parts);
+        if (local) return `${target}=${local}=${value};`;
         const ref = this.resolveStatic(this.staticParts(parts));
         if (!ref?.write) this.fail();
         return `__v=${value};${ref.write}${target}=__v;`;
@@ -1044,10 +1065,19 @@ class Compiler {
     return v;
   }
 
+  /**
+   * The JavaScript variable a reference names when it is a local variable: a name alone, as the
+   * interpreter's resolve() has it (a[0], a[*] and ..a are the form's, even where a local a exists).
+   */
+  private local(parts: RefPart[]): string | null {
+    const p = parts[0]!;
+    return parts.length === 1 && p.index === null && !p.deep && this.vars.has(`v_${p.name}`) ? `v_${p.name}` : null;
+  }
+
   /** A list of values for an aggregate: references spread. */
   private list(args: FcNode[]): string {
     const parts = args.map((a) => {
-      if (a.k === 'ref' && !(a.parts.length === 1 && this.vars.has(`v_${a.parts[0]!.name}`))) {
+      if (a.k === 'ref' && !this.local(a.parts)) {
         const r = this.resolveStatic(this.staticParts(a.parts));
         if (!r) this.fail();
         return `[${r.read.join(',')}]`;
@@ -1066,7 +1096,8 @@ class Compiler {
       case 'null':
         return 'null';
       case 'ref': {
-        if (n.parts.length === 1 && n.parts[0]!.index === null && this.vars.has(`v_${n.parts[0]!.name}`)) return `v_${n.parts[0]!.name}`;
+        const local = this.local(n.parts);
+        if (local) return local;
         const r = this.resolveStatic(this.staticParts(n.parts));
         if (!r) this.fail();
         return r.read[0] ?? 'null';
@@ -1075,7 +1106,9 @@ class Compiler {
         const a = this.expr(n.a);
         if (n.op === 'not') {
           this.use('__t');
-          return `((${a})===null||!__t(${a})?1:0)`;
+          // The operand is written once (writing it twice doubles the code at every nested not, and runs it twice).
+          // __t(null) is false, so a null operand gives 1 here, as it does in the interpreter.
+          return `(__t(${a})?0:1)`;
         }
         this.use('__n');
         const t = `__u${this.tmp++}`;
@@ -1106,7 +1139,8 @@ class Compiler {
       }
       case 'call': {
         const lower = n.name.toLowerCase();
-        if (!PRELUDE[lower]) this.fail();
+        // Only the built-ins: not the helpers the output uses (__n, __tr...), nor names an object has ("constructor").
+        if (!Object.hasOwn(PRELUDE, lower) || lower.startsWith('__')) this.fail();
         this.use(lower);
         return `__f_${lower}(${AGGREGATES.has(lower) ? this.list(n.args) : `[${n.args.map((a) => this.expr(a)).join(',')}]`})`;
       }

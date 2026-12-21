@@ -173,11 +173,17 @@ function compile(src: string, fields: Record<string, number>) {
 }
 
 /** Runs compiled JavaScript as a calculate script, with the field values given. */
-function runCompiled(js: string, values: Record<string, string>) {
+function runCompiledRaw(js: string, values: Record<string, string>) {
   const reader = 'function __fv(n){var f=getField(n);if(!f)return null;var v=f.value;return v===""?null:v;}\n';
   const fields = [...Object.entries(values).map(([name, value]) => ({ name, type: 'text', value, scripts: {} })), { name: 'Total', type: 'text', value: '', scripts: { calculate: reader + js } }];
   const rt = new FormRuntime(fields);
   rt.recalculate();
+  return rt;
+}
+
+/** Runs compiled JavaScript as a calculate script that must run cleanly: the field values after it. */
+function runCompiled(js: string, values: Record<string, string>) {
+  const rt = runCompiledRaw(js, values);
   assert.deepEqual(rt.notes, []);
   return rt.values;
 }
@@ -323,5 +329,160 @@ test('a name that is not a JavaScript name is not compiled', () => {
 
 test('compiled helpers trim without a quadratic regular expression', () => {
   const code = compileFormCalc('Sum(A[*])', (parts) => ({ read: [`this.getField("${parts[0]!.name}").value`], write: null }))!;
-  assert.ok(!code.includes('\s+$'));
+  // The helpers trim with a loop over single characters; no pattern ends in a run of white space (a quadratic backtracker).
+  assert.ok(code.includes('/\\s/.test('));
+  assert.ok(!code.includes('\\s+$'));
+  assert.ok(!code.includes('\\s*$'));
+  // The number pattern is anchored with alternatives that cannot overlap: it is in the helper, once, as written.
+  assert.ok(code.includes('/^[+-]?(\\d+(\\.\\d*)?|\\.\\d+)([eE][+-]?\\d+)?$/.test('));
+});
+
+// --- Review fixes: compiled output grows linearly, built-ins that scan are charged, edge cases --------
+
+/** A script run as interpreted and as compiled gives the same value (compared as text, as a field stores it). */
+function agrees(src: string, values: Record<string, FcValue | FcValue[]> = {}, counts: Record<string, number> = {}) {
+  const js = compile(src, counts);
+  assert.ok(js, `compiles: ${src}`);
+  const fields: Record<string, string> = {};
+  for (const [name, v] of Object.entries(values)) {
+    (Array.isArray(v) ? v : [v]).forEach((x, i) => {
+      fields[i ? `${name}[${i}]` : name] = x === null ? '' : String(x);
+    });
+  }
+  const compiled = runCompiled(js, fields).get('Total');
+  const interpreted = run(src, values);
+  assert.equal(compiled, interpreted === null ? '' : fcString(interpreted), src);
+}
+
+test('compiled output grows in step with the script: no operand is written twice', () => {
+  // Each construct nested n deep: twice the depth must be at most about twice the code, not its square (or 2^n).
+  const nest = (open: string, close: string) => (n: number) => open.repeat(n) + '1' + close.repeat(n);
+  const shapes: Record<string, (n: number) => string> = {
+    not: nest('not ', ''),
+    'not()': nest('not (', ')'),
+    minus: nest('-', ''),
+    plus: nest('+', ''),
+    add: nest('1 + (', ')'),
+    equal: nest('1 == (', ')'),
+    notEqual: nest('1 <> (', ')'),
+    less: nest('1 < (', ')'),
+    and: nest('1 and (', ')'),
+    or: nest('0 or (', ')'),
+    call: nest('Abs(', ')'),
+    list: nest('Sum(1, ', ')'),
+    conditional: nest('if (', ') then 1 else 0 endif'),
+    branch: nest('if (1) then ', ' endif'),
+    loop: nest('for i = 1 upto 1 do ', ' endfor'),
+  };
+  for (const [name, make] of Object.entries(shapes)) {
+    const a = compile(make(12), {})!;
+    const b = compile(make(24), {})!;
+    assert.ok(a && b, name);
+    assert.ok(b.length < a.length * 3, `${name}: ${a.length} → ${b.length}`);
+  }
+  // The script the review found: 22 nested nots made 100 MB of JavaScript.
+  const code = compile('not '.repeat(22) + '1', {})!;
+  assert.ok(code.length < 10_000, `${code.length} characters`);
+  assert.equal(compile('not '.repeat(60) + '1', {})!.length < 20_000, true);
+});
+
+test('not looks at its operand once, as compiled and as run, and gives the same answers', () => {
+  const effect = 'var x = 0\nvar y = not (if (1) then x = x + 1 0 endif)\nx';
+  assert.equal(run(effect), 1);
+  assert.equal(runCompiled(compile(effect, {})!, {}).get('Total'), '1');
+  agrees('not 0');
+  agrees('not 5');
+  agrees('not null');
+  agrees('not "abc"');
+  agrees('not not 3');
+  agrees('not (1 > 2)');
+  agrees('not (null)');
+});
+
+test('long text given to a built-in costs steps in proportion to its length', () => {
+  const stops = (src: string) => timed(() => assert.throws(() => run(src), (e: unknown) => e instanceof FcError && /too long/.test(e.message), src));
+  // Space(10 million) alone is 10,000 steps; each pass over it adds as many again, so a loop cannot go on.
+  for (const call of ['Ltrim(s)', 'Rtrim(s)', 'Replace(s, " ", "")', 'At(s, "x")', 'HasValue(s)', 'Lower(s)', 'Upper(s)', 'Stuff(s, 1, 1, "")', 'Len(Concat(s, ""))']) {
+    const ms = stops(`var s = Space(10000000)\nfor i = 1 upto 10000 do ${call} endfor`);
+    assert.ok(ms < 2000, `${call} took ${ms} ms`);
+  }
+  // Text of a normal size is not slowed: a thousand passes over 500 characters is 0 extra steps.
+  assert.equal(run('var s = Space(500) var n = 0 for i = 1 upto 1000 do n = n + Len(Ltrim(s)) endfor n'), 0);
+});
+
+test('Replace does not expand $ in the new text and gives the same text for any size of match', () => {
+  assert.equal(run('Replace("a-b", "-", "$&$$$1")'), 'a$&$$$1b');
+  assert.equal(run('Replace("aaa", "a", "bb")'), 'bbbbbb');
+  assert.equal(run('Replace("xyz", "y", "")'), 'xz');
+});
+
+test('only built-ins are compiled as functions: not the helpers the output uses, nor names an object has', () => {
+  for (const name of ['__n', '__tr', '__s', '__ar', '__eq', '__cmp', '__t', '__nn', '__round', '__ex']) assert.equal(compileFormCalc(`${name}(1)`, () => null), null, name);
+  for (const name of ['constructor', 'toString', 'hasOwnProperty', '__proto__']) assert.equal(compileFormCalc(`${name}()`, () => null), null, name);
+  // A real built-in still compiles.
+  assert.ok(compileFormCalc('Abs(1)', () => null));
+});
+
+test('a reference with several names over many children does not overflow the stack', () => {
+  const rows = Array.from({ length: 200_000 }, (_, i) => i);
+  assert.equal(run('Max(Form.A[*])', { Form: null, 'Form.A': rows }), 199_999);
+  assert.equal(run('Sum(Form.A[*])', { Form: null, 'Form.A': rows }), (199_999 * 200_000) / 2);
+});
+
+test('a for loop needs a step above 0, run or compiled (not 0, below 0 or not a number)', () => {
+  for (const step of ['0', '-1', 'Mod(1e309, 2)']) {
+    assert.throws(() => run(`for i = 0 upto 10 step ${step} do 1 endfor`), (e: unknown) => e instanceof FcError && /step/.test(e.message), step);
+    assert.throws(() => run(`for i = 10 downto 0 step ${step} do 1 endfor`), FcError, step);
+  }
+  // Compiled: nothing is stored, and the run says why instead of looping until it is cut off.
+  for (const step of ['0', '-1', 'Rate']) {
+    const js = compile(`for i = 1 upto 10 step ${step} do 1 endfor`, { Rate: 1 })!;
+    assert.ok(js, step);
+    const rt = runCompiledRaw(js, { Rate: step === 'Rate' ? 'x' : '0' });
+    assert.equal(rt.values.get('Total'), '', step);
+    assert.ok(rt.notes.some((n) => /step/.test(n.text)), `${step}: ${JSON.stringify(rt.notes)}`);
+  }
+  // A good step still counts: 1 + 3 + 5 + 7 + 9.
+  agrees('var s = 0 for i = 1 upto 10 step 2 do s = s + i endfor s');
+});
+
+test('a value that is not a finite number is stored as empty text, as in the interpreter', () => {
+  const js = compile('1e308 * 10', {})!;
+  assert.equal(runCompiled(js, {}).get('Total'), '');
+  // The form runtime turns a stray Infinity into text itself, so ask the store helper what it returns.
+  const store = js.split('\n').find((line) => line.startsWith('function __st'))!;
+  assert.ok(store);
+  const probe = (v: string) => runCompiled(`${store}\nvar r=__st(${v});event.value=(r===""?"EMPTY":typeof r+":"+r);`, {}).get('Total');
+  assert.equal(probe('1e309'), 'EMPTY');
+  assert.equal(probe('-1e309'), 'EMPTY');
+  assert.equal(probe('0.1+0.2'), 'number:0.3');
+  assert.equal(runCompiled(compile('1e309', {})!, {}).get('Total'), '');
+  assert.equal(runCompiled(compile('Sum(1e308, 1e308)', {})!, {}).get('Total'), '');
+  assert.equal(runCompiled(compile('7 / 2', {})!, {}).get('Total'), '3.5');
+});
+
+test('a local variable hides a field only when the name stands alone, as the interpreter has it', () => {
+  // The interpreter spreads a[*] over the fields even when a local a exists.
+  agrees('var a = 1\nSum(a[*])', { a: [10, 20] }, { a: 2 });
+  agrees('var a = 1\na', { a: [10, 20] }, { a: 2 });
+  agrees('var a = 1\na[1] + a', { a: [10, 20] }, { a: 2 });
+  // ..a is never the local.
+  assert.equal(runCompiled(compile('var a = 5\n..a + 1', { a: 1 })!, { a: '10' }).get('Total'), '11');
+  // Assigning to a local does not touch the field.
+  agrees('var a = 1\na = a + 1\na', { a: [10, 20] }, { a: 2 });
+});
+
+test('a syntax error names the token, cut short when it is long', () => {
+  const long = 'x'.repeat(199_000);
+  try {
+    parseFormCalc(`for "${long}"`);
+    assert.fail('should throw');
+  } catch (e) {
+    assert.ok(e instanceof FcError);
+    assert.ok(e.message.length < 300, `${e.message.length} characters`);
+  }
+  // A string token that is long and unexpected: the error shows only the start of it.
+  assert.throws(() => parseFormCalc(`Sum(1 "${long}")`), (e: unknown) => e instanceof FcError && e.message.length < 300);
+  // A short token is shown whole.
+  assert.throws(() => parseFormCalc('1 + )'), /\("\)"\)/);
 });
