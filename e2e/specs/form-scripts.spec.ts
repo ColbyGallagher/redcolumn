@@ -80,6 +80,25 @@ test.describe('form scripts', () => {
     await expect(panelValue(app, 'Phone')).toHaveValue('555-123-4567');
   });
 
+  test('Enter during an IME composition only confirms it, and leaving the field keeps the composed text', async ({ app }) => {
+    const editor = await type(app, 'Qty', '');
+    // Chromium's CDP cannot drive an IME here, so the composition events are dispatched by hand, in the order a browser sends them.
+    await editor.evaluate((el: HTMLInputElement) => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+      set.call(el, '42');
+      el.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true, data: '42' }));
+      // The IME's own Enter: keyCode 229, isComposing.
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: true, bubbles: true, cancelable: true }));
+    });
+    // Not committed: the editor is still there and shows the composition.
+    await expect(editor).toBeVisible();
+    await expect(editor).toHaveValue('42');
+    // Leaving the field before compositionend keeps what was composed.
+    await editor.evaluate((el: HTMLInputElement) => el.blur());
+    await expect(panelValue(app, 'Qty')).toHaveValue('42');
+  });
+
   test.afterEach(async ({ app }) => {
     expect(app.errors).toEqual([]);
   });

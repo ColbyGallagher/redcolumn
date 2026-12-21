@@ -286,7 +286,7 @@ class Parser {
   }
   private fail(why: string): never {
     const t = this.tok;
-    throw new ScriptError(`${why} at character ${t.at + 1}${t.t === 'eof' ? ' (end of script)' : ` ("${t.t === 're' ? '/' + t.v + '/' : String(t.v)}")`}.`);
+    throw new ScriptError(`${why} at character ${t.at + 1}${t.t === 'eof' ? ' (end of script)' : ` ("${t.t === 're' ? '/' + clip(t.v) + '/' : clip(String(t.v))}")`}.`);
   }
   private name(): string {
     const t = this.tok;

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FieldWidget, FormField, FormModel } from '../documents/forms';
 import { runFormScripts, toRuntimeFields } from '../documents/formScriptRunner';
+import { keyAction, settleTyped } from '../documents/fieldEditCommit';
 import { KeystrokeFilter } from '../documents/keystrokeFilter';
 import type { TileViewer } from '../viewer/TileViewer';
 import { useViewChange } from '../viewer/useViewChange';
@@ -76,12 +77,15 @@ export function FieldEditor({ field, form, widget, viewer, onCommit, onCancel }:
   /** Done with typed text: once the keystroke script has answered for all of it, what it accepted. */
   const finishTyped = () => {
     if (!hasKeystroke) finish(value);
-    else void filter.current!.whenSettled().then((text) => finish(text));
+    // Composed text still in the box counts as typed (settleTyped), so Enter or leaving the field never drops it.
+    else void settleTyped(filter.current!, composing, ref.current?.value).then((text) => finish(text));
   };
   const keys = (e: React.KeyboardEvent) => {
     e.stopPropagation();
-    if (e.key === 'Escape') finish(field.value, false);
-    else if (e.key === 'Enter' && !(field.multiline && !e.ctrlKey)) {
+    // While an IME composes, its own Enter/Escape/Tab belong to it: Enter confirms the composition and nothing is committed.
+    const action = keyAction({ key: e.key, ctrlKey: e.ctrlKey, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode }, composing.current, !!field.multiline);
+    if (action === 'cancel') finish(field.value, false);
+    else if (action === 'commit') {
       e.preventDefault();
       finishTyped();
     }
