@@ -12348,6 +12348,10 @@ msgid "Continuous Side by Side"
 msgstr "Lado a lado contínuo"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Controls that do not fit on the toolbar fold into a More button instead of wrapping onto a second row, so selecting a markup never moves the page down. The ribbon's tabs also narrow before their names are cut."
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Copy Highlighted Text into Markup Comment"
 msgstr "Copiar o texto realçado para o comentário da marcação"
 
@@ -12642,6 +12646,10 @@ msgstr "Manter instantâneos vetoriais"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Keep the Tool Active after Placing"
 msgstr "Manter a ferramenta ativa após colocar"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Keep the Toolbar on One Row"
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "LZW"
@@ -28472,6 +28480,66 @@ msgstr "Só pode ver esta sessão."
 msgid "You do not have access to this session. Ask the host to add you."
 msgstr "Não tem acesso a esta sessão. Peça ao anfitrião que o adicione."
 
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox Projects open in the browser version of redcolumn."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox is not set up for this site."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox sign-in cannot return to this address."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox sign-in failed ({status})."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox sign-in failed."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox sign-in failed: {reason}"
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox sign-in has expired."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox sign-in was closed."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Sign in to Dropbox to open Dropbox Projects."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Signing in to Dropbox"
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "The Dropbox sign-in window was blocked. Allow pop-ups for this site, then try again."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxHttp.ts
+msgid "Dropbox did not answer in time: could not {what}."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxHttp.ts
+msgid "Dropbox sent an answer redcolumn could not read."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxHttp.ts
+msgid "Dropbox sent an answer that is too large."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxHttp.ts apps/web/src/studio/drive/onedrive.ts
+msgid "Offline: could not {what}."
+msgstr "Offline: não foi possível {what}."
+
 #: apps/web/src/studio/drive/folder.ts
 msgid "Choose a folder for the session first."
 msgstr "Escolha primeiro uma pasta para a sessão."
@@ -28563,10 +28631,6 @@ msgstr "Não foi pedido à Microsoft mais acesso."
 #: apps/web/src/studio/drive/onedrive.ts
 msgid "Not allowed to {what}."
 msgstr "Sem permissão para {what}."
-
-#: apps/web/src/studio/drive/onedrive.ts
-msgid "Offline: could not {what}."
-msgstr "Offline: não foi possível {what}."
 
 #: apps/web/src/studio/drive/onedrive.ts
 msgid "OneDrive could not {what}: the file is open in Excel, so it is locked. Close it and the update is saved."
