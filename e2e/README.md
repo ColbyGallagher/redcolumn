@@ -54,6 +54,8 @@ pnpm --filter @nb/e2e exec playwright test --project=web --headed --debug scale
   - `app.saved()` returns every file the app saved (Save As, Extract, Split, exports). On the web a stand-in for the browser's Save As picker keeps them; on the desktop the save dialog is answered with a folder in the test's profile.
   - `app.printed()` returns each print job's page count. Nothing reaches a printer: the web app's print frame is never added, and the desktop's print channels are replaced.
   - `support/files.ts` reads saved PDFs (pdf-lib) and zips back.
+- **Microphone and camera are fake.** Chromium and Electron start with fake media devices (`support/media.ts`: a beep and a test pattern, the permission prompt answered), so Tools › Sound and Video record unattended.
+- **Ctrl or Cmd.** Press shortcuts and modifier-clicks with `ControlOrMeta`: on a Mac, Ctrl+click is a right-click and Ctrl+A or Ctrl+Home move the cursor, so a Mac user's shortcut is Cmd.
 - **Isolation.** Each web test gets a new browser context. Each desktop test gets its own Electron process, profile folder and `APPDATA`, so it never touches your installed app's data. Teardown force-quits the app, so "Save changes?" prompts can't block it.
 - **Settings.** Tests start in imperial feet. A spec can change this with `test.use({ settings: { unitSystem: 'metric', ... } })`.
 - **Commands wait for a render.** `app.cmd(id)` waits until the app re-renders, so a command's `checked` and `enabled` are current when you read them.

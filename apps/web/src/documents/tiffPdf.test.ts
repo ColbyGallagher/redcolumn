@@ -11,6 +11,9 @@ import { decodeTiffPage, readTiff, TiffFormatError, TiffUnsupportedError } from 
 const FIXTURES = new URL('../../test/fixtures/tiff/', import.meta.url);
 const fixture = (name: string) => new Uint8Array(readFileSync(new URL(name, FIXTURES)));
 
+/** The test pictures are tiny; the limit only keeps a broken encoder from filling memory. */
+const inflated = (bytes: Uint8Array) => inflateSync(bytes, { maxOutputLength: 64 << 20 });
+
 const load = (pdf: Uint8Array) => PDFDocument.load(pdf);
 
 /** The page's one image XObject: its dictionary and stored (still filtered) bytes. */
@@ -104,7 +107,7 @@ test('a bilevel page that is not passed through is stored as 1-bit Flate with bl
     // Sample 0 shows as 1 (white) and sample 1 as 0 (black).
     assert.deepEqual((img.d.lookup(PDFName.of('Decode'), PDFArray).asArray() as PDFNumber[]).map((n) => n.asNumber()), [1, 0]);
     // Rows are padded to whole bytes: row 0 is 1000000001 then zeros, row 1 is all white.
-    assert.deepEqual([...inflateSync(img.bytes)], [0x80, 0x40, 0, 0]);
+    assert.deepEqual([...inflated(img.bytes)], [0x80, 0x40, 0, 0]);
   }
 });
 
@@ -112,15 +115,15 @@ test('greyscale and colour pages are stored as 8-bit Flate, WhiteIsZero greys re
   const g = buildTiff([grey(2, 2, [0, 255, 100, 7], { 262: [1] })]);
   const gi = imageOf((await load(await tiffToPdf(g))).getPage(0));
   assert.deepEqual([gi.name('ColorSpace'), gi.name('Filter'), gi.num('BitsPerComponent')], ['/DeviceGray', '/FlateDecode', 8]);
-  assert.deepEqual([...inflateSync(gi.bytes)], [0, 255, 100, 7]);
+  assert.deepEqual([...inflated(gi.bytes)], [0, 255, 100, 7]);
 
   const w = buildTiff([grey(2, 1, [0, 255], { 262: [0] })]);
-  assert.deepEqual([...inflateSync(imageOf((await load(await tiffToPdf(w))).getPage(0)).bytes)], [255, 0]);
+  assert.deepEqual([...inflated(imageOf((await load(await tiffToPdf(w))).getPage(0)).bytes)], [255, 0]);
 
   const rgb = buildTiff([grey(2, 1, [255, 0, 0, 0, 0, 255], { 262: [2], 277: [3], 258: [8, 8, 8] })]);
   const ri = imageOf((await load(await tiffToPdf(rgb))).getPage(0));
   assert.deepEqual([ri.name('ColorSpace'), ri.name('Filter'), ri.num('BitsPerComponent')], ['/DeviceRGB', '/FlateDecode', 8]);
-  assert.deepEqual([...inflateSync(ri.bytes)], [255, 0, 0, 0, 0, 255]);
+  assert.deepEqual([...inflated(ri.bytes)], [255, 0, 0, 0, 0, 255]);
 });
 
 test('pages written by the exporter (LZW colour, Group 4 black and white) convert', async () => {
@@ -131,7 +134,7 @@ test('pages written by the exporter (LZW colour, Group 4 black and white) conver
   };
   const colour = encodeTiff([px(3, 2, (x, y) => [x * 100, y * 200, 50])], { compression: 'lzw', colour: 'colour', dpi: 300 });
   const ci = imageOf((await load(await tiffToPdf(colour))).getPage(0));
-  assert.deepEqual([...inflateSync(ci.bytes)], [0, 0, 50, 100, 0, 50, 200, 0, 50, 0, 200, 50, 100, 200, 50, 200, 200, 50]);
+  assert.deepEqual([...inflated(ci.bytes)], [0, 0, 50, 100, 0, 50, 200, 0, 50, 0, 200, 50, 100, 200, 50, 200, 200, 50]);
   const g4 = encodeTiff([px(400, 200, (x) => (x % 2 ? [0, 0, 0] : [255, 255, 255])), px(8, 8, () => [255, 255, 255])], { compression: 'ccittG4', colour: 'mono', dpi: 200 });
   const doc = await load(await tiffToPdf(g4));
   assert.equal(doc.getPageCount(), 2);
@@ -198,7 +201,7 @@ test('a two-page, many-strip Group 4 scan from libtiff converts at 200 dpi', asy
   const img = imageOf(doc.getPage(1));
   assert.deepEqual([img.name('Filter'), img.num('BitsPerComponent')], ['/FlateDecode', 1]);
   const expected = (await decodeTiffPage(tiff.pages[1]!)).data;
-  assert.deepEqual([...inflateSync(img.bytes)], [...expected]);
+  assert.deepEqual([...inflated(img.bytes)], [...expected]);
   // The 4-pixel border starts 20 pixels in: the corner is white, and pixel row 21 is black across (1000 pixels is 125 bytes a row).
   assert.equal(expected[0], 0);
   assert.equal(expected[21 * 125 + 12], 0xff);
@@ -210,7 +213,7 @@ test('LZW colour with a predictor and PackBits greyscale scans from libtiff conv
   assert.deepEqual(colour.getPage(0).getSize(), { width: 144, height: 96 });
   const ci = imageOf(colour.getPage(0));
   assert.equal(ci.name('ColorSpace'), '/DeviceRGB');
-  const raw = inflateSync(ci.bytes);
+  const raw = inflated(ci.bytes);
   assert.equal(raw.length, 300 * 200 * 3);
   // The gradient: red rises with x, green with y; the red block is drawn at (40..140, 40..100).
   assert.deepEqual([...raw.subarray(0, 3)], [0, 0, 128]);
@@ -225,7 +228,7 @@ test('LZW colour with a predictor and PackBits greyscale scans from libtiff conv
   assert.equal(Math.abs(size.width - 57.6) < 1e-9 && Math.abs(size.height - 38.4) < 1e-9, true);
   const gi = imageOf(g.getPage(0));
   assert.equal(gi.name('ColorSpace'), '/DeviceGray');
-  const gr = inflateSync(gi.bytes);
+  const gr = inflated(gi.bytes);
   assert.equal(gr[(30 * 240) + 30], 0);
   assert.equal(gr[(0 * 240) + 239], 255);
 });

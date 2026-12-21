@@ -63,3 +63,24 @@ export function countsFromHits(hits: readonly CountHit[], o: CountOptions): Mark
     ...(label ? { label } : {}),
   }));
 }
+
+/** What Symbol Search needs to know of the tool that was armed when it started. */
+export interface ArmedTool {
+  tool: string;
+  preset: { id?: string; subject?: string; label?: string; style?: MarkupStyle } | null;
+}
+
+/**
+ * The count tool Symbol Search makes its counts with: the Tool Library count that was armed (all its
+ * properties), a count preset's subject and look, or the Count tool's own default subject. Null when
+ * no count tool was armed, and the counts are Symbol Search's own.
+ */
+export function countToolFor(armed: ArmedTool | null, chest: readonly CountTool[], style: MarkupStyle, countSubject?: string): CountTool | null {
+  if (!armed || armed.tool !== 'count') return null;
+  const p = armed.preset;
+  const saved = p?.id ? chest.find((t) => t.id === p.id) : undefined;
+  if (saved) return saved;
+  const subject = p?.subject || countSubject;
+  if (!subject) return null;
+  return { id: p?.id ?? 'count', name: subject, style: p?.style ?? style, subject, ...(p?.label ? { label: p.label } : {}) };
+}

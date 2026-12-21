@@ -5,8 +5,7 @@
 // Windows with Excel installed. Nothing opens on screen.
 //   node --experimental-transform-types --no-warnings --import ./apps/web/test/resolve-ts.mjs scripts/sheetsync-pictures-check.mjs
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { runPowerShell } from '../apps/desktop/src/excel.ts';
 import { buildRows, listColumns, withThreads } from '../apps/web/src/columns/listColumns.ts';
@@ -16,8 +15,9 @@ import { THUMB_KEY, exportRegisterWorkbook, starterTemplate } from '../apps/web/
 import { readWorkbook } from '../apps/web/src/sheetsync/xlsxRead.ts';
 import { DEFAULT_STATUSES } from '../packages/markup/src/index.ts';
 import { DEFAULT_SCALE } from '../packages/measure/src/index.ts';
+import { makeTempDir } from './lib/safe-node.mjs';
 
-const file = path.join(mkdtempSync(path.join(tmpdir(), 'sheetsync-pictures-')), 'KR-C-101 register.xlsx');
+const file = path.join(makeTempDir('sheetsync-pictures-'), 'KR-C-101 register.xlsx');
 const quote = (p) => `'${p.replace(/'/g, "''")}'`;
 const ps = (body) => runPowerShell(`$ErrorActionPreference = 'Stop'\n${body}`, '', 120_000);
 
