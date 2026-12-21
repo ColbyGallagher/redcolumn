@@ -213,11 +213,12 @@ async function stage(input: string, dest: string, maxBytes: number): Promise<voi
 
 /** The PDF in `file` when it is a plain, non-empty PDF of a size taken, else null. */
 async function validPdf(file: string): Promise<boolean> {
-  const stat = await fsp.lstat(file).catch(() => null);
-  if (!stat || !stat.isFile() || stat.isSymbolicLink() || stat.size < 8 || stat.size > MAX_CONVERTED_PDF_BYTES) return false;
-  const handle = await fsp.open(file, 'r').catch(() => null);
+  // Opened first, never through a link, and judged from the open handle: nothing can change between the check and the read.
+  const handle = await fsp.open(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0)).catch(() => null);
   if (!handle) return false;
   try {
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.size < 8 || stat.size > MAX_CONVERTED_PDF_BYTES) return false;
     const head = Buffer.alloc(5);
     await handle.read(head, 0, 5, 0);
     return head.toString('latin1') === '%PDF-';
