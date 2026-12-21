@@ -185,6 +185,7 @@ import { StaplerDialog } from './components/StaplerDialog';
 import { buildStaplerJobs, sourceTokenForOutput, type StaplerJob, type StaplerSource } from './documents/stapler';
 import { tokenHandle } from './desktop/tokens';
 import { BulkInsertDialog, type BulkInsertWhere } from './components/BulkInsertDialog';
+import { insertFileOps } from './documents/insertFiles';
 import { DocumentPropertiesDialog } from './components/DocumentPropertiesDialog';
 import { IMAGE_ACCEPT, imageToPdf, isImageFile, isTiffFile } from './documents/imagePdf';
 import { pdfNameFor, type CadOptions } from './cad/client';
@@ -6903,14 +6904,25 @@ export function App() {
     setBulkInsertFiles(null);
     if (!open || !files.length) return;
     try {
-      const sources: ArrayBuffer[] = [];
-      for (const file of files) sources.push(isCadFile(file) ? (await convertFile(file)).pdf : isImageFile(file) ? await imageToPdf(file) : await unlockBytes(await file.arrayBuffer(), file.name));
       const at = where === 'start' ? 0 : where === 'after' ? (v?.currentPageIndex ?? pageIndex) + 1 : Number.MAX_SAFE_INTEGER;
-      // Appending lands each file past the last; at a fixed position the files go in back to front so they end up in order.
-      const ops = sources.map((_, i) => ({ type: 'insert' as const, source: i, at }));
-      await applyPageOps(where === 'end' ? ops : ops.reverse(), sources);
+      await insertDocumentFiles(files, at);
     } catch (err) {
       setError(msg('Bulk insert failed: {value}', { value: err instanceof Error ? err.message : String(err) }));
+    }
+  };
+  /** Every file's pages go into the current document at page index `at` (past the last: appended), in the listed order. */
+  const insertDocumentFiles = async (files: File[], at: number) => {
+    const sources: ArrayBuffer[] = [];
+    for (const file of files) sources.push(isCadFile(file) ? (await convertFile(file)).pdf : isImageFile(file) ? await imageToPdf(file) : await unlockBytes(await file.arrayBuffer(), file.name));
+    await applyPageOps(insertFileOps(sources.length, at), sources);
+  };
+  /** Files dropped on the page thumbnails: their pages go in at the drop point. */
+  const dropDocumentFiles = async (files: File[], at: number) => {
+    if (!open || !files.length) return;
+    try {
+      await insertDocumentFiles(files, at);
+    } catch (err) {
+      setError(msg('Could not insert the dropped files: {value}', { value: err instanceof Error ? err.message : String(err) }));
     }
   };
   const activeTools = paneB && ctlB ? ctlB.tools : ctl?.tools;
@@ -10920,6 +10932,8 @@ export function App() {
             busy={busyPages || indexing}
             onGoTo={(i) => v?.changePage(i)}
             onPageOps={(ops, inserts) => void applyPageOps(ops, inserts)}
+            onInsertFiles={(files, at) => void dropDocumentFiles(files, at)}
+            canInsertFiles={!!activeOpen && !busyPages}
             onSetScale={(pages, scale) => activeOpen?.store.setScale(pages, withDefaultUnits(scale))}
             onCalibrate={activeOpen && !activeReadOnly ? () => activeTools?.setTool('calibrate') : null}
             onSetLabel={(pages, label) => {
