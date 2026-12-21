@@ -16,6 +16,8 @@ export interface SummaryRow {
   cells: string[];
   /** Markup colour, shown as a swatch in the first column. */
   color?: string;
+  /** A total: bold, with a rule above, its numbers under the columns they add up. */
+  total?: boolean;
 }
 
 export interface SummaryOptions {
@@ -85,18 +87,20 @@ export async function appendSummary(doc: PDFDocument, opts: SummaryOptions): Pro
   let page: PDFPage;
   let y = 0;
 
+  // Headers wrap rather than being cut to their first line ("Measurement Unit" read "Measurement").
+  const headerLines = opts.columns.map((c, i) => wrap(bold, safe(bold, c.label), widths[i]! - PAD * 2, FONT_SIZE));
+  const headerH = Math.max(HEADER_H, Math.max(1, ...headerLines.map((l) => l.length)) * LINE + 8);
   const drawHeaderRow = () => {
-    page.drawRectangle({ x: MARGIN, y: y - HEADER_H, width: usable, height: HEADER_H, color: rgb(0.16, 0.2, 0.28) });
+    page.drawRectangle({ x: MARGIN, y: y - headerH, width: usable, height: headerH, color: rgb(0.16, 0.2, 0.28) });
     let x = MARGIN;
     opts.columns.forEach((c, i) => {
-      const label = safe(bold, c.label);
-      const lines = wrap(bold, label, widths[i]! - PAD * 2, FONT_SIZE);
-      const text = lines[0] ?? '';
-      const tw = bold.widthOfTextAtSize(text, FONT_SIZE);
-      page.drawText(text, { x: c.align === 'right' ? x + widths[i]! - PAD - tw : x + PAD, y: y - HEADER_H + 6, size: FONT_SIZE, font: bold, color: rgb(1, 1, 1) });
+      headerLines[i]!.forEach((text, li) => {
+        const tw = bold.widthOfTextAtSize(text, FONT_SIZE);
+        page.drawText(text, { x: c.align === 'right' ? x + widths[i]! - PAD - tw : x + PAD, y: y - 4 - (li + 1) * LINE + 2.5, size: FONT_SIZE, font: bold, color: rgb(1, 1, 1) });
+      });
       x += widths[i]!;
     });
-    y -= HEADER_H;
+    y -= headerH;
   };
 
   const newPage = (withTitle: boolean) => {
@@ -117,10 +121,14 @@ export async function appendSummary(doc: PDFDocument, opts: SummaryOptions): Pro
 
   newPage(true);
   opts.rows.forEach((row, r) => {
-    const cellLines = row.cells.map((text, i) => wrap(font, safe(font, text), widths[i]! - PAD * 2 - (i === 0 && row.color ? 9 : 0), FONT_SIZE));
+    const face = row.total ? bold : font;
+    const cellLines = row.cells.map((text, i) => wrap(face, safe(face, text), widths[i]! - PAD * 2 - (i === 0 && row.color ? 9 : 0), FONT_SIZE));
     const h = Math.max(...cellLines.map((l) => l.length)) * LINE + PAD * 2;
     if (y - h < MARGIN + 14) newPage(false);
-    if (r % 2) page.drawRectangle({ x: MARGIN, y: y - h, width: usable, height: h, color: rgb(0.96, 0.97, 0.98) });
+    if (row.total) {
+      page.drawRectangle({ x: MARGIN, y: y - h, width: usable, height: h, color: rgb(0.91, 0.93, 0.96) });
+      page.drawLine({ start: { x: MARGIN, y }, end: { x: PAGE.w - MARGIN, y }, thickness: 1, color: rgb(0.16, 0.2, 0.28) });
+    } else if (r % 2) page.drawRectangle({ x: MARGIN, y: y - h, width: usable, height: h, color: rgb(0.96, 0.97, 0.98) });
     let x = MARGIN;
     cellLines.forEach((lines, i) => {
       let tx = x + PAD;
@@ -129,8 +137,8 @@ export async function appendSummary(doc: PDFDocument, opts: SummaryOptions): Pro
         tx += 9;
       }
       lines.forEach((line, li) => {
-        const lx = opts.columns[i]?.align === 'right' ? x + widths[i]! - PAD - font.widthOfTextAtSize(line, FONT_SIZE) : tx;
-        page.drawText(line, { x: lx, y: y - PAD - (li + 1) * LINE + 2.5, size: FONT_SIZE, font, color: rgb(0.1, 0.1, 0.12) });
+        const lx = opts.columns[i]?.align === 'right' ? x + widths[i]! - PAD - face.widthOfTextAtSize(line, FONT_SIZE) : tx;
+        page.drawText(line, { x: lx, y: y - PAD - (li + 1) * LINE + 2.5, size: FONT_SIZE, font: face, color: rgb(0.1, 0.1, 0.12) });
       });
       x += widths[i]!;
     });

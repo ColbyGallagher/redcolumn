@@ -202,6 +202,9 @@ function slopeCells(m: Markup, scale: Scale, props: ReturnType<typeof measurePro
   };
 }
 
+/** Names a formula may use besides the columns': [Quantity] and [Qty] are the measurement's value, as in the Calculation hint. A column of their own by that name wins. */
+export const FORMULA_ALIASES: Readonly<Record<string, string>> = { quantity: 'measurement', qty: 'measurement' };
+
 /** Every column's cell for one markup, calculation columns included. */
 export function cellsFor(m: Markup, ctx: CellContext): Record<string, Cell> {
   const scale = ctx.scaleOf(m) ?? DEFAULT_SCALE;
@@ -271,6 +274,7 @@ export function cellsFor(m: Markup, ctx: CellContext): Record<string, Cell> {
   for (const b of BUILT_IN_COLUMNS) byName.set(b.label.toLowerCase(), b.key);
   byName.set('comment', 'comment');
   byName.set('color', 'color');
+  for (const [alias, key] of Object.entries(FORMULA_ALIASES)) byName.set(alias, key);
   for (const c of ctx.columns) byName.set(c.name.trim().toLowerCase(), customKey(c.id));
   const visiting = new Set<string>();
   const computeFormula = (c: CustomColumn): Cell => {

@@ -237,3 +237,57 @@ test('the last export\'s choices come back with the new title and without filter
   assert.equal(rememberedChoices(null, 't'), null);
   assert.equal(rememberedChoices('not json', 't'), null);
 });
+
+test('totals are rows under their columns, one per unit, and the unit column is headed Unit', () => {
+  const base = defaultBcf('t', defaultColumns([], 'f.pdf', ['subject', 'measurement']));
+  const config: BcfConfig = { ...base, ExportFormat: 2, IncludeContent: true, IncludeTotals: true, IncludeUnits: true, Sorts: [{ Item1: 'Subject', Item2: true }] };
+  // Two 10 pt lines (lengths) and a 10 x 10 pt area: feet and square feet must not be added together.
+  const area = markup({ id: 'c', subject: 'Floor', type: 'area', points: [[0, 0], [10, 0], [10, 10], [0, 10]] });
+  const [file] = buildSummary(config, [source([markup({ id: 'a', subject: 'Wall', type: 'length' }), markup({ id: 'b', subject: 'Wall', type: 'length' }), area])]);
+  const pdf = file!.pdf!;
+  assert.deepEqual(pdf.columns.map((c) => c.label), ['Subject', 'Measurement', 'Unit']);
+  assert.deepEqual(pdf.totals, []);
+  const rows = pdf.rows.filter((r) => !r.total);
+  const totals = pdf.rows.filter((r) => r.total);
+  const lengthUnit = rows.find((r) => r.cells[0] === 'Wall')!.cells[2]!;
+  const areaUnit = rows.find((r) => r.cells[0] === 'Floor')!.cells[2]!;
+  assert.notEqual(lengthUnit, areaUnit);
+  const wall = Number(rows.find((r) => r.cells[0] === 'Wall')!.cells[1]);
+  const floor = Number(rows.find((r) => r.cells[0] === 'Floor')!.cells[1]);
+  // A total per subject, then a grand total for each unit.
+  assert.deepEqual(
+    totals.map((r) => r.cells),
+    [
+      ['Floor total', String(floor), areaUnit],
+      ['Wall total', String(wall * 2), lengthUnit],
+      [`Grand Total (${areaUnit})`, String(floor), areaUnit],
+      [`Grand Total (${lengthUnit})`, String(wall * 2), lengthUnit],
+    ],
+  );
+});
+
+test('a rate column such as Unit Cost is not totalled; an amount is', () => {
+  const cols: CustomColumn[] = [
+    { id: 'rate', name: 'Unit Cost', type: 'number' },
+    { id: 'cost', name: 'Cost', type: 'number' },
+  ];
+  const config: BcfConfig = { ...defaultBcf('t', defaultColumns(cols, 'f.pdf', ['subject', 'custom:rate', 'custom:cost'])), IncludeTotals: true, IncludeContent: false, FormatNumbers: false };
+  const src = source([markup({ id: 'a', subject: 'Door', fields: { rate: '4', cost: '8' } }), markup({ id: 'b', subject: 'Door', fields: { rate: '6', cost: '12' } })]);
+  src.ctx = { ...src.ctx, columns: cols };
+  const lines = buildSummary(config, [src])[0]!.text!.split('\r\n');
+  assert.deepEqual(lines, ['Subject,Unit Cost,Cost', 'Door,,20']);
+});
+
+test("a column's Total setting decides its total, whatever its name", () => {
+  const cols: CustomColumn[] = [
+    { id: 'rate', name: 'Unit Cost', type: 'number', total: 'average' },
+    { id: 'cost', name: 'Cost', type: 'number', total: 'none' },
+    { id: 'waste', name: 'Waste %', type: 'number', total: 'sum' },
+  ];
+  const config: BcfConfig = { ...defaultBcf('t', defaultColumns(cols, 'f.pdf', ['subject', 'custom:rate', 'custom:cost', 'custom:waste'])), IncludeTotals: true, IncludeContent: false, FormatNumbers: false };
+  const src = source([markup({ id: 'a', subject: 'Door', fields: { rate: '4', cost: '8', waste: '1' } }), markup({ id: 'b', subject: 'Door', fields: { rate: '6', cost: '12', waste: '2' } })]);
+  src.ctx = { ...src.ctx, columns: cols };
+  const lines = buildSummary(config, [src])[0]!.text!.split('\r\n');
+  // Unit Cost: (4 + 6) / 2 = 5, an average; Cost: set to none; Waste %: 1 + 2 = 3, set to sum.
+  assert.deepEqual(lines, ['Subject,Unit Cost,Cost,Waste %', 'Door,Avg 5,,3']);
+});
