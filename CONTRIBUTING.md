@@ -43,7 +43,8 @@ agreement), never pasted in.
 
 - One change per PR, scoped to its issue. No unrelated refactors or formatting.
 - Follow the rules in AGENTS.md: tests for bug fixes and new behaviour, interface text through
-  `msg()`, no client data.
+  `msg()`, no client data, and the safe helpers for temp folders, regexes built from values, HTML,
+  processes and decompression (`pnpm check:unsafe`).
 - Run `pnpm verify:fast` before you push, and `pnpm e2e:web` for anything the user can see.
 - Use Node 24 (`.nvmrc`). Node 26 cannot run the web app's unit tests.
 
@@ -59,7 +60,7 @@ for review: you are responsible for every line in it.
 
 ## What happens next
 
-- CI runs on every PR (`.github/workflows/ci.yml`): client-data guard, typecheck, unit tests,
+- CI runs on every PR (`.github/workflows/ci.yml`): client-data guard, unsafe-pattern check, typecheck, unit tests,
   build, bundle guard, dependency audit, desktop security scan, Windows, Mac and Linux packaging,
   and the web end-to-end suite. Fork PRs run with read-only permissions and no secrets.
 - The Vercel preview shows **Authorization required to deploy** on PRs from forks until the

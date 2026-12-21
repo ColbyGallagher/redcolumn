@@ -130,4 +130,19 @@ test('settings.set and settings.parse hold tuning numbers within their limits', 
   assert.equal(settings.get().connectInLineTolerance, TUNING_LIMITS.connectInLineTolerance.min);
   assert.equal(settings.parse(JSON.stringify({ settings: { connectInLineTolerance: 500 } })).connectInLineTolerance, TUNING_LIMITS.connectInLineTolerance.max);
   settings.set({ connectInLineTolerance: DEFAULT_SETTINGS.connectInLineTolerance });
+});\n
+test('the toolbar keeps its wrapping layout unless One Row is switched on', () => {
+  assert.equal(DEFAULT_SETTINGS.toolbarOneRow, false);
+  assert.equal(settings.get().toolbarOneRow, false);
+  settings.set({ toolbarOneRow: true });
+  assert.equal(settings.get().toolbarOneRow, true);
+  assert.equal(JSON.parse(store.get('nb.settings')!).toolbarOneRow, true);
+  settings.set({ toolbarOneRow: false });
+  assert.equal(settings.get().toolbarOneRow, false);
+});
+
+test('an imported toolbarOneRow is kept only when it is a boolean', () => {
+  assert.deepEqual(settings.parse(JSON.stringify({ settings: { toolbarOneRow: true } })), { toolbarOneRow: true });
+  assert.deepEqual(settings.parse(JSON.stringify({ settings: { toolbarOneRow: 'yes' } })), {});
+  assert.deepEqual(settings.parse(JSON.stringify({ settings: { toolbarOneRow: 1 } })), {});
 });

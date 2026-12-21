@@ -10,8 +10,7 @@
 // A fixture counts only for what it contains. Anything the run cannot check is shown as Not run,
 // never as a pass.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFString } from 'pdf-lib';
@@ -32,6 +31,7 @@ import type { Markup, MarkupStyle, MarkupType } from '../../src/model.ts';
 import type { Dropped } from '../../src/diagnostics.ts';
 import { DEFAULT_SCALE } from '../../../measure/src/index.ts';
 import { renderMatrix, type Cell, type FixtureRecord, type Results, type Table } from './matrix.ts';
+import { makeTempDir } from '../../../../scripts/lib/safe-node.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(here, '../../../..');
@@ -368,7 +368,7 @@ async function pdfRun(file: string, bytes: Uint8Array): Promise<PdfRun> {
   const cached = pdfRuns.get(file);
   if (cached) return cached;
   const p = await pipeline(bytes);
-  const dir = mkdtempSync(join(tmpdir(), 'redcolumn-compat-'));
+  const dir = makeTempDir('redcolumn-compat-');
   const rt = join(dir, 'roundtrip.pdf');
   const ed = join(dir, 'edited.pdf');
   writeFileSync(rt, p.roundtrip);
@@ -680,7 +680,7 @@ async function main() {
     }
   }
 
-  const outDir = existsSync(COMPAT_DIR) ? COMPAT_DIR : join(tmpdir(), 'redcolumn-compat');
+  const outDir = existsSync(COMPAT_DIR) ? COMPAT_DIR : makeTempDir('redcolumn-compat-');
   mkdirSync(outDir, { recursive: true });
   writeFileSync(join(outDir, 'compat-results.json'), JSON.stringify(results, null, 1) + '\n');
   const docPath = join(REPO, 'docs', 'compatibility.md');

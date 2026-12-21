@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { faceBytes, SystemFonts, systemFontDirs } from './fonts.ts';
+import { makeTempDir } from './safe.ts';
 
 // Liberation fonts (SIL Open Font License) ship with the web app.
 const FONTS = path.resolve(import.meta.dirname, '../../web/public/fonts');
 
 async function folder(files: Record<string, string | Buffer>) {
-  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'rc-fonts-')));
+  const dir = await fs.realpath(makeTempDir('rc-fonts-'));
   for (const [name, source] of Object.entries(files)) {
     const target = path.join(dir, name);
     await fs.mkdir(path.dirname(target), { recursive: true });

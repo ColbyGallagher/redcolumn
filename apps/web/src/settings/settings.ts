@@ -206,6 +206,8 @@ export interface Settings {
   showRulers: boolean;
   /** Keep File, Edit, View and the other menus across the top bar instead of under the redcolumn button. */
   showMenuBar: boolean;
+  /** Keep the tool bar on one row: controls that do not fit fold into a More button, and the ribbon's tabs narrow before names are cut. Off lets the bar wrap. */
+  toolbarOneRow: boolean;
   /** Full-screen crosshair cursor (View → Full-Screen Crosshair). */
   crosshair: boolean;
   /** CAD-style pickbox crosshair cursor in Select mode and when using tools that snap. */
@@ -553,6 +555,7 @@ export const DEFAULT_SETTINGS: Settings = {
   gridSize: 5,
   showRulers: false,
   showMenuBar: false,
+  toolbarOneRow: false,
   crosshair: false,
   pickboxCursor: false,
   geoFormat: 'decimal',

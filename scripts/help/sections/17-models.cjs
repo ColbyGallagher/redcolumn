@@ -18,14 +18,15 @@ module.exports = async function (h) {
       if (!c?.enabled) throw new Error(`Command ${id} is not available`);
       c.run();
     }, id);
-  const session = (fn, arg) =>
-    page.evaluate(
-      ([src, arg]) => {
-        window.__m3d ??= document.querySelector('.model-view').session;
-        return new Function('s', 'arg', `return (${src})(s, arg)`)(window.__m3d, arg);
-      },
-      [fn.toString(), arg],
-    );
+  // fn(session, arg) runs in the page with the live session object, through a handle.
+  const session = async (fn, arg) => {
+    const handle = await page.evaluateHandle(() => (window.__m3d ??= document.querySelector('.model-view').session));
+    try {
+      return await handle.evaluate(fn, arg);
+    } finally {
+      await handle.dispose();
+    }
+  };
   const ready = () => page.waitForSelector('.model-view[data-state="ready"]', { timeout: 120_000 });
   // The ribbon, by command (the launcher's menu steps are skipped: see the viewport below).
   await page.waitForFunction(() => window.__nb?.commands);

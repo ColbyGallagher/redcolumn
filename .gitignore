@@ -25,3 +25,7 @@ media/tool-gifs/
 *.stb
 !apps/web/test/fixtures/cad/**
 .client-data.local
+
+# UI benchmark output (pnpm bench:ui)
+e2e/bench/out/
+apps/web/dist-bench/
