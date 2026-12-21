@@ -4,7 +4,7 @@ import { Children, createContext, useContext, useEffect, useId, useLayoutEffect,
 import { createPortal } from 'react-dom';
 import { BLEND_MODES, effectiveBlendMode, HATCH_PATTERNS, isMeasureKind, TEXT_PADDING, lineEnds, MARKUP_LABELS, resolveHatch, styleCapabilities, type BlendMode, type FontFamily, type HatchPattern, type HatchSpec, type LineEnding, type Markup, type MarkupDocument, type MarkupStyle, type MarkupType, type StampDef, type StoredHatch, type TakeoffTemplate, type TextAlign, type VerticalAlign } from '@nb/markup';
 import { ALIGN_ICONS, LineSpacing, NumberField, VALIGN_ICONS } from './PropertiesPanel';
-import { formatLength, METERS_PER_UNIT, parseLength, type Scale, type VectorPickKind } from '@nb/measure';
+import { formatLength, isPixelGap, METERS_PER_UNIT, parseLength, type Scale, type VectorPickKind } from '@nb/measure';
 import { FILL_TYPES, isMarkupTool, PICK_LINE_TYPES, toolLabel, type FillType, type MarkupTools, type PickLineType, type Tool, type ToolsState } from '../markup/MarkupTools';
 import { ComboField, FONT_SIZES } from './ComboField';
 import { LineStyleSelect } from './LineStyleSelect';
@@ -371,7 +371,7 @@ function useDockHost(side: 'left' | 'right') {
 function FillGapField({ enabled }: { enabled: boolean }) {
   const { fillGap } = useSettings();
   const t = fillGap.trim();
-  const bad = !!t && !/^d+(?:[.,]d+)?s*(?:px)?$/i.test(t) && parseLength(t, 'ft') === null;
+  const bad = !!t && !isPixelGap(t) && parseLength(t, 'ft') === null;
   return (
     <label className="field" title={msg('Openings up to this wide are closed, like door openings, and door swings that size are ignored. A number is screen pixels; a length with a unit (3 ft 6 in, 900 mm) is real size on a page with a scale. Empty: only lines that stop just short of each other.')}>
       {msg('Close gaps up to')}

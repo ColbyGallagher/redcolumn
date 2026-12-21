@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { binarize, doorSwings, dynamicFill, fillGrid, gapToPoints, MAX_SCAN_PIXELS, removeSmallMarks, scanFill } from './fill.ts';
+import { binarize, doorSwings, drawSegments, dynamicFill, fillGrid, gapToPoints, isPixelGap, MAX_SCAN_PIXELS, removeSmallMarks, scanFill } from './fill.ts';
 import { polygonArea } from './measure.ts';
 import type { Scale } from './scale.ts';
 
@@ -309,4 +309,48 @@ test('removeSmallMarks: all-black and all-white grids', () => {
   const one = new Uint8Array([1]);
   removeSmallMarks(one, 1, 1, 12);
   assert.equal(one[0], 0, 'a 1 × 1 grid holding a speck');
+});
+
+test('isPixelGap: the screen-pixel forms gapToPoints reads, and only those', () => {
+  for (const ok of ['12', '12 px', '20px', '1.5', '1,5 PX', ' 7 ']) assert.equal(isPixelGap(ok), true, ok);
+  for (const bad of ['', 'd', 'ddpx', '12 pt', '3 ft', '-4', 'px', '1.', '12px 3']) assert.equal(isPixelGap(bad), false, bad);
+  // The toolbar's check and the parser agree: a value that is screen pixels is read as such.
+  for (const t of ['12', '12 px', '1,5px']) assert.equal(typeof gapToPoints(t, 1, null), 'number', t);
+  assert.equal(gapToPoints('ddpx', 1, null), null);
+});
+
+test('drawSegments (via dynamicFill): non-finite and huge segments neither hang nor spoil the fill', () => {
+  const room = [10, 10, 90, 10, 90, 10, 90, 90, 90, 90, 10, 90, 10, 90, 10, 10];
+  const stray = [0, 0, Infinity, 0, NaN, 5, 10, 5, -Infinity, -Infinity, Infinity, Infinity, -1e12, -10, 1e12, -10, 500, -1e12, 500, 1e12];
+  const start = Date.now();
+  const poly = dynamicFill([...room, ...stray], [50, 50], { width: 100, height: 100, cell: 1, gap: 0 });
+  assert.ok(Date.now() - start < 2000, 'finished quickly');
+  assert.ok(poly, 'the room is still filled');
+});
+
+test('drawSegments: a long off-page segment is clipped to the grid', () => {
+  const wall = new Uint8Array(10 * 10);
+  const start = Date.now();
+  // Horizontal line at y = 5 far past both sides of the 10-wide grid.
+  drawSegments(wall, 10, 10, [-1e12, 5, 1e12, 5], 1, null);
+  assert.ok(Date.now() - start < 1000);
+  for (let x = 0; x < 10; x++) assert.equal(wall[5 * 10 + x], 1, `x ${x}`);
+  assert.equal(wall.reduce((a, b) => a + b, 0), 10);
+  drawSegments(wall, 10, 10, [0, 0, Infinity, 0, NaN, 1, 2, 2], 1, null);
+  assert.equal(wall.reduce((a, b) => a + b, 0), 10, 'non-finite segments draw nothing');
+});
+
+test('dynamicFill: a NaN cell size is rejected before any grid is made', () => {
+  assert.equal(dynamicFill([0, 0, 10, 0], [5, 5], { width: 10, height: 10, cell: Number.NaN }), null);
+});
+
+test('fillGrid: a gap wider than the Uint16 chamfer can hold leaves nothing, as a gap wider than the grid does', () => {
+  // 70 000 × 100 cells (7 M, within MAX_SCAN_PIXELS), walled all round: any gap over 100 cells is wider than it.
+  const cols = 70_000;
+  const rows = 100;
+  const wall = new Uint8Array(cols * rows);
+  for (let x = 0; x < cols; x++) wall[x] = wall[(rows - 1) * cols + x] = 1;
+  for (let y = 0; y < rows; y++) wall[y * cols] = wall[y * cols + cols - 1] = 1;
+  assert.equal(fillGrid(wall, cols, rows, 35_000, 50, 60_000, 1), null);
+  assert.ok(fillGrid(wall, cols, rows, 35_000, 50, 10, 1), 'a small gap fills the room');
 });

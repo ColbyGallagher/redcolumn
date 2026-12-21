@@ -530,6 +530,13 @@ interface SketchAnchor {
 }
 
 /** Markups Smart Fill can make from a region. */
+/** Smart Fill's curve flags for the page's line work plus markup walls (`wallNumbers` coordinates, 4 per segment): one flag per segment, the walls' not curves. */
+export function curveFlagsWith(curves: Uint8Array, wallNumbers: number): Uint8Array {
+  const out = new Uint8Array(curves.length + wallNumbers / 4);
+  out.set(curves);
+  return out;
+}
+
 export const FILL_TYPES = ['area', 'perimeter', 'volume', 'polygon', 'space', 'polylength'] as const;
 export type FillType = (typeof FILL_TYPES)[number];
 
@@ -2806,11 +2813,7 @@ export class MarkupTools implements ViewerOverlay {
     for (const pic of this.pictureIndexesFor(pageIndex)) walls.push(...pic.segments);
     const segments = walls.length ? Float32Array.from([...index.segments, ...walls]) : index.segments;
     // One flag per segment: the markups' walls (4 numbers each) are not curves.
-    let curves = index.curves;
-    if (walls.length && curves) {
-      curves = new Uint8Array(curves.length + walls.length / 4);
-      curves.set(index.curves!);
-    }
+    const curves = index.curves && walls.length ? curveFlagsWith(index.curves, walls.length) : index.curves;
     // The gap tolerance: screen pixels, or a real length on a scaled page.
     const gap = gapToPoints(settings.get().fillGap, this.viewer.zoomFor(pageIndex), store.isScaledAt(pageIndex, at) ? store.scaleAt(pageIndex, at) : null);
     if (gap === null) return { error: msg('Smart Fill cannot read the gap size: type a number of screen pixels, or a length with a unit on a page with a scale.') };

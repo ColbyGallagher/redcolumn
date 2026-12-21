@@ -47,7 +47,7 @@ export function dynamicFill(segments: ArrayLike<number>, at: Pt, options: FillOp
   const gap = options.gap ?? cell * 1.5;
   const cols = Math.ceil(width / cell);
   const rows = Math.ceil(height / cell);
-  if (cols < 3 || rows < 3 || cols * rows > MAX_SCAN_PIXELS) return null;
+  if (!(cols >= 3) || !(rows >= 3) || !(cols * rows <= MAX_SCAN_PIXELS)) return null;
   const wall = new Uint8Array(cols * rows);
   const skip = options.curves ? doorSwings(segments, options.curves, gap) : null;
   drawSegments(wall, cols, rows, segments, 1 / cell, skip);
@@ -182,13 +182,37 @@ export function removeSmallMarks(wall: Uint8Array, cols: number, rows: number, m
 }
 
 /** Marks the cells each segment passes through; `scale` maps segment units to cells. */
-function drawSegments(wall: Uint8Array, cols: number, rows: number, segments: ArrayLike<number>, scale: number, skip: Set<number> | null): void {
+export function drawSegments(wall: Uint8Array, cols: number, rows: number, segments: ArrayLike<number>, scale: number, skip: Set<number> | null): void {
   for (let i = 0; i + 3 < segments.length; i += 4) {
     if (skip?.has(i / 4)) continue;
-    const x1 = segments[i]! * scale;
-    const y1 = segments[i + 1]! * scale;
-    const x2 = segments[i + 2]! * scale;
-    const y2 = segments[i + 3]! * scale;
+    let x1 = segments[i]! * scale;
+    let y1 = segments[i + 1]! * scale;
+    let x2 = segments[i + 2]! * scale;
+    let y2 = segments[i + 3]! * scale;
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    // A malformed segment (NaN, Infinity) draws nothing.
+    if (!Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(x1) || !Number.isFinite(y1)) continue;
+    // Clip to the grid first (Liang-Barsky), so a huge off-page segment costs no more than a page-wide one.
+    let t0 = 0;
+    let t1 = 1;
+    let inside = true;
+    for (const [p, q] of [[-dx, x1], [dx, cols - x1], [-dy, y1], [dy, rows - y1]] as const) {
+      if (p === 0) {
+        if (q < 0) inside = false;
+      } else {
+        const r = q / p;
+        if (p < 0) t0 = Math.max(t0, r);
+        else t1 = Math.min(t1, r);
+      }
+    }
+    if (!inside || t0 > t1) continue;
+    if (t0 > 0 || t1 < 1) {
+      x2 = x1 + dx * t1;
+      y2 = y1 + dy * t1;
+      x1 += dx * t0;
+      y1 += dy * t0;
+    }
     const steps = Math.max(1, Math.ceil(Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1)) * 2));
     for (let s = 0; s <= steps; s++) {
       const t = s / steps;
@@ -253,7 +277,9 @@ export function fillGrid(wall: Uint8Array, cols: number, rows: number, sx: numbe
   const n = cols * rows;
   if (!(n > 0) || n > MAX_SCAN_PIXELS || !Number.isInteger(sx) || !Number.isInteger(sy)) return null;
   if (sx < 0 || sy < 0 || sx >= cols || sy >= rows || wall[sy * cols + sx]) return null;
-  // Chamfer (3-4) distances are in thirds of a cell; a gap wider than the grid is no wider than it.
+  // Chamfer (3-4) distances are in thirds of a cell; a gap wider than the grid is no wider than it. They are
+  // held in 16 bits, so on a grid over 43 000 cells long the far distance saturates at 65 535; but such a grid
+  // is under 230 cells across, and a gap that wide leaves no pocket anyway: grown over everything is right.
   const r3 = Math.min(Math.max(0, Number.isFinite(gap) ? gap : 0), Math.max(cols, rows)) / 2 * 3;
   const grown = new Uint8Array(n);
   if (r3 >= 1.5) {
@@ -417,6 +443,13 @@ function outline(filled: Uint8Array, cols: number, rows: number, cell: number, t
   return simple.length >= 3 ? simple : null;
 }
 
+const PIXEL_GAP = /^(\d+(?:[.,]\d+)?)\s*(?:px)?$/i;
+
+/** Whether `text` is a gap size in screen pixels (a bare number, or one followed by `px`); the toolbar checks with this. */
+export function isPixelGap(text: string): boolean {
+  return PIXEL_GAP.test(text.trim());
+}
+
 /**
  * Smart Fill's gap tolerance as typed, in page points: a bare number or `px` is screen pixels at
  * `zoom` (screen pixels per point); a length with a unit (3'6", 900 mm) is real size on the page's
@@ -425,7 +458,7 @@ function outline(filled: Uint8Array, cols: number, rows: number, cell: number, t
 export function gapToPoints(text: string, zoom: number, scale: Scale | null): number | undefined | null {
   const t = text.trim();
   if (!t) return undefined;
-  const px = /^(\d+(?:[.,]\d+)?)\s*(?:px)?$/i.exec(t);
+  const px = PIXEL_GAP.exec(t);
   if (px) {
     const v = Number(px[1]!.replace(',', '.'));
     return zoom > 0 ? v / zoom : null;

@@ -68,6 +68,16 @@ test.describe('Smart Fill gap size', () => {
     await app.moreTools();
     await gap.fill('wide');
     await expect(gap).toHaveAttribute('aria-invalid', 'true');
+    // Screen pixels, with or without the unit, are valid; so a letter that looks like one is not.
+    for (const ok of ['12', '12 px', '20px']) {
+      await gap.fill(ok);
+      await expect(gap).not.toHaveAttribute('aria-invalid', 'true');
+    }
+    for (const bad of ['d', 'ddpx']) {
+      await gap.fill(bad);
+      await expect(gap).toHaveAttribute('aria-invalid', 'true');
+    }
+    await gap.fill('wide');
     await app.lessTools();
     await app.clicks([centre]);
     await expect(app.notice()).toContainText('cannot read the gap size');
