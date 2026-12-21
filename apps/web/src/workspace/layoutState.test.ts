@@ -71,3 +71,9 @@ test('storage that refuses reads and writes never throws', () => {
   assert.doesNotThrow(() => saveLayout(DEFAULT_LAYOUT));
   assert.doesNotThrow(() => clearLayout());
 });
+
+test('the bottom dock may be left on a panel docked there; an unknown tab falls back', () => {
+  assert.equal(parseLayout(JSON.stringify({ bottomTab: 'measurements' })).bottomTab, 'measurements');
+  assert.equal(parseLayout(JSON.stringify({ bottomTab: 'links' })).bottomTab, 'links');
+  assert.equal(parseLayout(JSON.stringify({ bottomTab: 'nothing' })).bottomTab, 'markups');
+});

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRawStream, PDFString, decodePDFRawStream } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRawStream, PDFString } from 'pdf-lib';
+import { decodePdfStream } from './inflateBounded.ts';
 import { exportWithAnnotations } from './export.ts';
 import { markupShape } from './geometry.ts';
 import { HATCH_PATTERNS, hatchDraw, resolveHatch } from './hatches.ts';
@@ -151,7 +152,7 @@ test('a dot hatch pattern is drawn with curves, not the PostScript arc operator 
   const out = await PDFDocument.load(await exportWithAnnotations(original.buffer as ArrayBuffer, [m]));
   const streams = out.context
     .enumerateIndirectObjects()
-    .flatMap(([, o]) => (o instanceof PDFRawStream && o.dict.get(PDFName.of('PatternType')) ? [Buffer.from(decodePDFRawStream(o).decode()).toString('latin1')] : []));
+    .flatMap(([, o]) => (o instanceof PDFRawStream && o.dict.get(PDFName.of('PatternType')) ? [Buffer.from(decodePdfStream(o)).toString('latin1')] : []));
   assert.equal(streams.length, 2, "the appearance's pattern and the annotation's own");
   for (const text of streams) {
     assert.doesNotMatch(text, /\barc\b/);
@@ -172,7 +173,7 @@ test('a hatched shape carries Bluebeam\'s hatch keys: a coloured pattern, its na
   assert.deepEqual(annot.lookup(PDFName.of('PatternColor'), PDFArray).asArray().map((n) => (n as PDFNumber).asNumber()), [0, 0, 1]);
   const pattern = annot.lookup(PDFName.of('Pattern')) as PDFRawStream;
   assert.equal((pattern.dict.get(PDFName.of('PaintType')) as PDFNumber).asNumber(), 1, 'a coloured pattern, as Bluebeam writes');
-  const text = Buffer.from(decodePDFRawStream(pattern).decode()).toString('latin1');
+  const text = Buffer.from(decodePdfStream(pattern)).toString('latin1');
   assert.match(text, /0 0 1 RG/);
   // An unhatched shape has none of these.
   const plain = await PDFDocument.load(await exportWithAnnotations(original.buffer as ArrayBuffer, [{ ...m, id: 'p', style: { ...m.style, hatch: undefined } }]));

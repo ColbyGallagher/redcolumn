@@ -790,6 +790,10 @@ msgid "Export Pages"
 msgstr "Exportar páginas"
 
 #: apps/web/src/App.tsx
+msgid "Export cancelled; nothing was saved."
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Export failed: {error}"
 msgstr "Falha ao exportar: {error}"
 
@@ -1439,6 +1443,10 @@ msgid "Page operation failed: {value}"
 msgstr "Falha na operação de página: {value}"
 
 #: apps/web/src/App.tsx
+msgid "Page {number} of {count}"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Page {number}: reading text ({number2} of {count})"
 msgstr "Página {number}: a ler texto ({number2} de {count})"
 
@@ -2014,7 +2022,7 @@ msgstr "Assinado por {name}{value}. A versão anterior à assinatura é mantida 
 msgid "Signing failed: {value}"
 msgstr "Falha na assinatura: {value}"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
 msgid "Single Page"
 msgstr "Página única"
 
@@ -2672,6 +2680,10 @@ msgid "{name} saved: the register in a copy of {name2}."
 msgstr "{name} guardado: o registo numa cópia de {name2}."
 
 #: apps/web/src/App.tsx
+msgid "{name} was closed before its turn came."
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "{name} was not opened: it needs its password."
 msgstr "{name} não foi aberto: requer palavra-passe."
 
@@ -3183,14 +3195,6 @@ msgstr "Comparar documentos…"
 msgid "Connect Shapes"
 msgstr "Ligar formas"
 
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx
-msgid "Continuous Pages"
-msgstr "Páginas contínuas"
-
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/Ribbon.tsx
-msgid "Continuous Side-by-Side"
-msgstr "Lado a lado contínuo"
-
 #: apps/web/src/commands/appCommands.ts
 msgid "Convert Drawing Again… (Experimental)"
 msgstr "Converter desenho novamente… (Experimental)"
@@ -3692,10 +3696,6 @@ msgstr "Configurar norma de desenho…"
 msgid "Share / Email…"
 msgstr "Partilhar / enviar por e-mail…"
 
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
-msgid "Show Cover Page in Side-by-Side"
-msgstr "Mostrar capa em lado a lado"
-
 #: apps/web/src/commands/appCommands.ts apps/web/src/components/PreferencesDialog.tsx
 msgid "Show Grid"
 msgstr "Mostrar grelha"
@@ -3707,10 +3707,6 @@ msgstr "Mostrar marcações ocultas"
 #: apps/web/src/commands/appCommands.ts
 msgid "Show Links"
 msgstr "Mostrar ligações"
-
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx
-msgid "Side-by-Side"
-msgstr "Lado a lado"
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Sign with Digital ID…"
@@ -3751,6 +3747,10 @@ msgstr "Dividir documento…"
 #: apps/web/src/commands/appCommands.ts
 msgid "Split Horizontal"
 msgstr "Dividir na horizontal"
+
+#: apps/web/src/commands/appCommands.ts
+msgid "Split Same Document"
+msgstr ""
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Split Vertical"
@@ -3858,6 +3858,77 @@ msgstr "Comunidade redcolumn"
 
 #: apps/web/src/commands/appCommands.ts
 msgid "redcolumn Home Page"
+msgstr ""
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx
+msgid "Continuous Pages"
+msgstr "Páginas contínuas"
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/Ribbon.tsx
+msgid "Continuous Side-by-Side"
+msgstr "Lado a lado contínuo"
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
+msgid "Show Cover Page in Side-by-Side"
+msgstr "Mostrar capa em lado a lado"
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx
+msgid "Side-by-Side"
+msgstr "Lado a lado"
+
+#. words people may type to find New PDF, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "blank create"
+msgstr ""
+
+#. words people may type to find the Length tool, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "distance measure"
+msgstr ""
+
+#. words people may type to find Keyboard Shortcuts, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "keys hotkeys keyboard"
+msgstr ""
+
+#. words people may type to find Combine, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "merge join"
+msgstr ""
+
+#. words people may type to find Print, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "plot"
+msgstr ""
+
+#. words people may type to find Calibrate, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "scale set scale calibration"
+msgstr ""
+
+#. words people may type to find Find Text, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "search"
+msgstr ""
+
+#. words people may type to find Preferences, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "settings options"
+msgstr ""
+
+#. words people may type to find the Area tool, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "square footage measure"
+msgstr ""
+
+#. words people may type to find the Count tool, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "tally quantity"
+msgstr ""
+
+#. words people may type to find Rotate Pages, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "turn"
 msgstr ""
 
 #: apps/web/src/components/AccessPrefs.tsx
@@ -4628,7 +4699,7 @@ msgstr "Este navegador não guardou As minhas composições (janela privada ou a
 msgid "This document is read-only; assemblies can be viewed and exported but not changed."
 msgstr "Este documento é só de leitura; as composições podem ser vistas e exportadas, mas não alteradas."
 
-#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/takeoff/reports.ts
+#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/takeoff/reports.ts
 msgid "Unit"
 msgstr "Unidade"
 
@@ -5787,8 +5858,20 @@ msgid "How long is the {value} extent of the line you drew in reality?"
 msgstr "Qual é o comprimento real da extensão {value} da linha que desenhou?"
 
 #: apps/web/src/components/CalibrateDialog.tsx
+msgid "Real length"
+msgstr ""
+
+#: apps/web/src/components/CalibrateDialog.tsx
+msgid "Scale: {scale}"
+msgstr ""
+
+#: apps/web/src/components/CalibrateDialog.tsx
 msgid "Set scale"
 msgstr "Definir escala"
+
+#: apps/web/src/components/CalibrateDialog.tsx
+msgid "The line is {length} long on the sheet."
+msgstr ""
 
 #: apps/web/src/components/CalibrateDialog.tsx
 msgid "e.g. 12.5, 300mm or 25'-6\""
@@ -6634,7 +6717,7 @@ msgstr "Alinhar"
 msgid "Lines that moved less than this are not a change"
 msgstr "As linhas que se moveram menos do que isto não são uma alteração"
 
-#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/NotificationsPopover.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/SheetMatchPanel.tsx
+#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/lazyComponent.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/NotificationsPopover.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/SheetMatchPanel.tsx
 msgid "Loading…"
 msgstr "A carregar…"
 
@@ -8323,6 +8406,10 @@ msgid "Hidden"
 msgstr "Oculto"
 
 #: apps/web/src/components/FormsPanel.tsx
+msgid "Keystroke"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
 msgid "Later in the tab order"
 msgstr "Mais tarde na ordem dos separadores"
 
@@ -8371,6 +8458,10 @@ msgid "Pattern{select}"
 msgstr "Padrão{select}"
 
 #: apps/web/src/components/FormsPanel.tsx
+msgid "Phone number"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
 msgid "Printed only"
 msgstr "Apenas impresso"
 
@@ -8403,6 +8494,14 @@ msgid "Size{input}"
 msgstr "Tamanho{input}"
 
 #: apps/web/src/components/FormsPanel.tsx
+msgid "Social security number"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
+msgid "Special (zip code, phone, SSN)"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
 msgid "Submit the form data"
 msgstr "Enviar os dados do formulário"
 
@@ -8431,6 +8530,10 @@ msgid "This document has no form fields. Choose a type and draw a field on the p
 msgstr "Este documento não tem campos de formulário. Escolha um tipo e desenhe um campo na página."
 
 #: apps/web/src/components/FormsPanel.tsx
+msgid "Time"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
 msgid "Tooltip{input}"
 msgstr "Dica{input}"
 
@@ -8451,8 +8554,20 @@ msgid "When clicked"
 msgstr "Ao clicar"
 
 #: apps/web/src/components/FormsPanel.tsx
+msgid "Zip code"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
+msgid "Zip code + 4"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
 msgid "to{input}"
 msgstr "até{input}"
+
+#: apps/web/src/components/FormsPanel.tsx
+msgid "{count, plural, one {# part of the form's scripts is not run} other {# parts of the form's scripts are not run}}"
+msgstr ""
 
 #: apps/web/src/components/FormsPanel.tsx
 msgid "{count, plural, one {# required field} other {# required fields}} still empty: {names}"
@@ -9421,6 +9536,22 @@ msgstr "a lista de produtos"
 #: apps/web/src/components/ItemsDialog.tsx
 msgid "{used} assembly {used2, plural, one {item uses} other {items use}} “{name}”. Delete it anyway? They keep their own fields but lose the item’s defaults."
 msgstr "{used} {used2, plural, one {artigo de composição usa} other {artigos de composição usam}} “{name}”. Eliminar mesmo assim? Mantêm os seus próprios campos, mas perdem as predefinições do artigo."
+
+#: apps/web/src/components/JobsBar.tsx
+msgid "Cancel all ({count})"
+msgstr ""
+
+#: apps/web/src/components/JobsBar.tsx
+msgid "Cancel {label}"
+msgstr ""
+
+#: apps/web/src/components/JobsBar.tsx
+msgid "Jobs"
+msgstr ""
+
+#: apps/web/src/components/JobsBar.tsx apps/web/src/components/SlowDrawingPrompt.tsx
+msgid "{done} of {total}"
+msgstr "{done} de {total}"
 
 #: apps/web/src/components/LabelRegionsPanel.tsx
 msgid "A-101 Floor plan"
@@ -10545,6 +10676,10 @@ msgstr "Nenhuma marcação corresponde ao filtro."
 #: apps/web/src/components/MarkupList.tsx
 msgid "On page{select}"
 msgstr "Na página{select}"
+
+#: apps/web/src/components/MarkupList.tsx
+msgid "Pick a markup or measurement tool, then draw on the page."
+msgstr ""
 
 #: apps/web/src/components/MarkupList.tsx
 msgid "Reply by {author}"
@@ -16481,6 +16616,10 @@ msgid "Drawing scale for this page"
 msgstr "Escala do desenho para esta página"
 
 #: apps/web/src/components/ScaleControl.tsx
+msgid "Drawing scale for this page, calibrated: {scale}"
+msgstr ""
+
+#: apps/web/src/components/ScaleControl.tsx
 msgid "Scale Not Set"
 msgstr "Escala não definida"
 
@@ -18389,10 +18528,6 @@ msgid "is"
 msgstr "é"
 
 #: apps/web/src/components/SlowDrawingPrompt.tsx
-msgid "{done} of {total}"
-msgstr "{done} de {total}"
-
-#: apps/web/src/components/SlowDrawingPrompt.tsx
 msgid "{n} {failed, plural, one {sheet} other {sheets}} came out different and {value} drawn as before."
 msgstr "{n} {failed, plural, one {folha ficou diferente e} other {folhas ficaram diferentes e}} {value} desenhadas como antes."
 
@@ -19981,6 +20116,14 @@ msgid "Marker shape or custom symbol"
 msgstr "Forma do marcador ou símbolo personalizado"
 
 #: apps/web/src/components/ToolBar.tsx
+msgid "More tools"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "More tools: the ones that do not fit on the bar"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
 msgid "New layer…"
 msgstr "Nova camada…"
 
@@ -20954,7 +21097,7 @@ msgstr "Nome da sessão{input}"
 msgid "Start a New Session"
 msgstr "Iniciar uma nova sessão"
 
-#: apps/web/src/components/sessions/SessionDialogs.tsx
+#: apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/jobs/jobQueue.ts
 msgid "Starting…"
 msgstr "A iniciar…"
 
@@ -22622,6 +22765,18 @@ msgstr "O início de sessão não foi concluído."
 msgid "You can close this window and return to redcolumn."
 msgstr "Pode fechar esta janela e regressar ao redcolumn."
 
+#: apps/web/src/documents/digitalIdStore.ts
+msgid "The browser did not allow saving on this device"
+msgstr "O navegador não permitiu guardar neste dispositivo"
+
+#: apps/web/src/documents/digitalIdStore.ts
+msgid "This is not a Digital IDs backup."
+msgstr "Isto não é uma cópia de segurança de identidades digitais."
+
+#: apps/web/src/documents/digitalIdStore.ts
+msgid "This is not a trusted identities backup."
+msgstr "Isto não é uma cópia de segurança de identidades confiáveis."
+
 #: apps/web/src/documents/digitalIds.ts
 msgid "The Digital ID has no certificate for its key"
 msgstr "A identidade digital não tem certificado para a sua chave"
@@ -22631,20 +22786,8 @@ msgid "The Digital ID has no private key (or it is not an RSA key)"
 msgstr "A identidade digital não tem chave privada (ou não é uma chave RSA)"
 
 #: apps/web/src/documents/digitalIds.ts
-msgid "The browser did not allow saving on this device"
-msgstr "O navegador não permitiu guardar neste dispositivo"
-
-#: apps/web/src/documents/digitalIds.ts
 msgid "This Digital ID is on a card: sign with its PIN"
 msgstr "Esta identidade digital está num cartão: assine com o respetivo PIN"
-
-#: apps/web/src/documents/digitalIds.ts
-msgid "This is not a Digital IDs backup."
-msgstr "Isto não é uma cópia de segurança de identidades digitais."
-
-#: apps/web/src/documents/digitalIds.ts
-msgid "This is not a trusted identities backup."
-msgstr "Isto não é uma cópia de segurança de identidades confiáveis."
 
 #: apps/web/src/documents/digitalIds.ts
 msgid "Wrong password, or not a Digital ID file"
@@ -23956,6 +24099,26 @@ msgstr ""
 #: apps/web/src/i18n/names.ts
 msgctxt "tool"
 msgid "Zoom"
+msgstr ""
+
+#: apps/web/src/jobs/jobQueue.ts
+msgid "Cancelling…"
+msgstr ""
+
+#: apps/web/src/jobs/jobQueue.ts
+msgid "Waiting…"
+msgstr ""
+
+#: apps/web/src/jobs/jobQueue.ts
+msgid "about {count} h {count2} min left"
+msgstr ""
+
+#: apps/web/src/jobs/jobQueue.ts
+msgid "about {count} min left"
+msgstr ""
+
+#: apps/web/src/jobs/jobQueue.ts
+msgid "about {count} s left"
 msgstr ""
 
 #: apps/web/src/library/catalog.ts

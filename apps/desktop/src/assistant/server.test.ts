@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { callAssistant, requestAssistant } from './client.ts';
@@ -8,6 +7,7 @@ import { newToken, writeEndpoint } from './endpoint.ts';
 import { OFFLINE } from './message.ts';
 import { listenForAssistant } from './server.ts';
 import { AssistantService } from './service.ts';
+import { makeTempDir } from '../safe.ts';
 
 test('the listener accepts the launch token and refuses any other', async () => {
   const token = newToken();
@@ -22,7 +22,7 @@ test('the listener accepts the launch token and refuses any other', async () => 
 });
 
 test('turning the assistant on writes a dialable endpoint, and quitting drops the port', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'redcolumn-assistant-'));
+  const dir = makeTempDir('redcolumn-assistant-');
   const file = path.join(dir, 'assistant.json');
   const service = new AssistantService(file, async () => ({ documents: [] }));
   try {
@@ -42,7 +42,7 @@ test('turning the assistant on writes a dialable endpoint, and quitting drops th
 });
 
 test('a remembered switch starts listening again', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'redcolumn-assistant-'));
+  const dir = makeTempDir('redcolumn-assistant-');
   const file = path.join(dir, 'assistant.json');
   writeEndpoint(file, { enabled: true });
   const service = new AssistantService(file, async (method) => method);

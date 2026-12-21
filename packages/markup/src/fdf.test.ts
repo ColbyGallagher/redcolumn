@@ -89,3 +89,95 @@ test('a file that is not an FDF is refused', async () => {
   await assert.rejects(() => markupsFromFdf(new TextEncoder().encode('%PDF-1.7\n'), () => null), /not an FDF/);
   await assert.rejects(() => markupsFromFdf(new TextEncoder().encode('%FDF-1.2\n1 0 obj<<>>endobj\ntrailer\n<</Root 1 0 R>>\n'), () => null), /no \/FDF/);
 });
+
+test("replies to the document's markups attach to them, not in as notes of their own", async () => {
+  // A Revu reply (with its pop-up) to our cloud c1, a reply to that reply, and one to a markup
+  // imported here from Revu, which this document knows by its /NM (REVUNM).
+  const fdf = `%FDF-1.2
+1 0 obj<</FDF<</Annots[2 0 R 3 0 R 4 0 R 5 0 R]>>>>
+endobj
+2 0 obj<</Type/Annot/Subtype/Text/Name/Comment/T(Consultant)/NM(RA)/IRT(c1)/Rect[10 100 28 118]/Contents(Moved the door)/CreationDate(D:20260102030405Z)/Popup 3 0 R/Page 0/F 28>>
+endobj
+3 0 obj<</Type/Annot/Subtype/Popup/Parent 2 0 R/Rect[30 100 200 160]/Page 0>>
+endobj
+4 0 obj<</Type/Annot/Subtype/Text/Name/Comment/T(Consultant)/NM(RB)/IRT(RA)/Rect[10 100 28 118]/Contents(See sheet A2)/CreationDate(D:20260102040000Z)/Page 0/F 28>>
+endobj
+5 0 obj<</Type/Annot/Subtype/Text/Name/Comment/T(Consultant)/NM(RC)/IRT(REVUNM)/Rect[10 100 28 118]/Contents(Agreed)/CreationDate(D:20260103000000Z)/Page 0/F 28>>
+endobj
+trailer
+<</Root 1 0 R>>
+%%EOF
+`;
+  const ours = mk({ id: 'c1', type: 'cloud', points: [[10, 20], [110, 80]] });
+  const imported = mk({ id: 'pdf-0-3', type: 'rect', points: [[10, 20], [110, 80]], pdfAnnot: { index: 3, digest: '', id: 'pdf-0-3', nm: 'REVUNM' } });
+  const { markups, skipped } = await markupsFromFdf(new TextEncoder().encode(fdf), () => [1, 0, 0, -1, 0, 300], { existing: [ours, imported] });
+  assert.deepEqual(skipped, []);
+  // No reply becomes a note of its own.
+  assert.deepEqual(markups.map((m) => m.id).sort(), ['c1', 'pdf-0-3']);
+  assert.deepEqual(
+    markups.find((m) => m.id === 'c1')?.replies?.map((r) => [r.id, r.parentId ?? '', r.author, r.text, r.createdAt]),
+    [
+      ['RA', '', 'Consultant', 'Moved the door', Date.UTC(2026, 0, 2, 3, 4, 5)],
+      ['RB', 'RA', 'Consultant', 'See sheet A2', Date.UTC(2026, 0, 2, 4, 0, 0)],
+    ],
+  );
+  assert.deepEqual(markups.find((m) => m.id === 'pdf-0-3')?.replies?.map((r) => r.text), ['Agreed']);
+});
+
+test("another tool's markup goes by its /NM, which replies name it by", async () => {
+  const fdf = `%FDF-1.2
+1 0 obj<</FDF<</Annots[2 0 R]>>>>
+endobj
+2 0 obj<</Type/Annot/Subtype/Square/C[1 0 0]/T(Ann)/NM(REVUNM)/Rect[10 100 110 200]/Page 0/F 4>>
+endobj
+trailer
+<</Root 1 0 R>>
+%%EOF
+`;
+  const { markups } = await markupsFromFdf(new TextEncoder().encode(fdf), () => [1, 0, 0, -1, 0, 300]);
+  assert.equal(markups.length, 1);
+  assert.equal(markups[0]!.id, 'REVUNM');
+});
+
+/** An FDF whose replies `R1..Rn` form one chain on the document's markup c1: R1 answers c1, Rk answers R(k-1). */
+function replyChainFdf(n: number): string {
+  const refs = Array.from({ length: n }, (_, i) => `${i + 2} 0 R`).join(' ');
+  const objs = Array.from({ length: n }, (_, i) => `${i + 2} 0 obj<</Type/Annot/Subtype/Text/Name/Comment/T(Consultant)/NM(R${i + 1})/IRT(${i === 0 ? 'c1' : `R${i}`})/Rect[10 100 28 118]/Contents(Reply ${i + 1})/Page 0/F 28>>\nendobj`).join('\n');
+  return `%FDF-1.2\n1 0 obj<</FDF<</Annots[${refs}]>>>>\nendobj\n${objs}\ntrailer\n<</Root 1 0 R>>\n%%EOF\n`;
+}
+
+test('a chain of replies deeper than 32 all attach to the document markup', async () => {
+  const ours = mk({ id: 'c1', type: 'cloud', points: [[10, 20], [110, 80]] });
+  const { markups, skipped } = await markupsFromFdf(new TextEncoder().encode(replyChainFdf(40)), () => [1, 0, 0, -1, 0, 300], { existing: [ours] });
+  assert.deepEqual(skipped, []);
+  assert.deepEqual(markups.map((m) => m.id), ['c1'], 'no reply is left over as a note of its own');
+  assert.equal(markups[0]!.replies?.length, 40);
+});
+
+test('replies that answer themselves or each other are read without hanging, as notes of their own', async () => {
+  const fdf = `%FDF-1.2
+1 0 obj<</FDF<</Annots[2 0 R 3 0 R 4 0 R]>>>>
+endobj
+2 0 obj<</Type/Annot/Subtype/Text/Name/Comment/NM(S)/IRT 2 0 R/Rect[10 100 28 118]/Contents(Self)/Page 0/F 28>>
+endobj
+3 0 obj<</Type/Annot/Subtype/Text/Name/Comment/NM(X)/IRT 4 0 R/Rect[10 100 28 118]/Contents(X)/Page 0/F 28>>
+endobj
+4 0 obj<</Type/Annot/Subtype/Text/Name/Comment/NM(Y)/IRT 3 0 R/Rect[10 100 28 118]/Contents(Y)/Page 0/F 28>>
+endobj
+trailer
+<</Root 1 0 R>>
+%%EOF
+`;
+  const { markups } = await markupsFromFdf(new TextEncoder().encode(fdf), () => [1, 0, 0, -1, 0, 300], { existing: [] });
+  assert.equal(markups.length, 3);
+});
+
+test('reading the same FDF replies again adds nothing', async () => {
+  const bytes = new TextEncoder().encode(replyChainFdf(3));
+  const ours = mk({ id: 'c1', type: 'cloud', points: [[10, 20], [110, 80]] });
+  const first = await markupsFromFdf(bytes, () => [1, 0, 0, -1, 0, 300], { existing: [ours] });
+  assert.equal(first.markups[0]!.replies?.length, 3);
+  const again = await markupsFromFdf(bytes, () => [1, 0, 0, -1, 0, 300], { existing: first.markups });
+  assert.deepEqual(again.markups, []);
+  assert.deepEqual(again.skipped, []);
+});

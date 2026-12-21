@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { label, SvgOverlay, type ScreenPoint } from './overlay.ts';
+import { label, SvgOverlay, svgEl, type ScreenPoint } from './overlay.ts';
 
 export type MeasureKind = 'length' | 'area' | 'angle' | 'volume';
 
@@ -283,22 +283,28 @@ export class MeasureController {
     if (!live && !this.dirty) return;
     this.dirty = false;
     const o = this.overlay;
-    let out = '';
+    const out: SVGElement[] = [];
     const line = (runs: string[], colour: string, dash = '') => {
-      for (const r of runs)
-        out += `<polyline points="${r}" fill="none" stroke="rgba(0,0,0,0.6)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/><polyline points="${r}" fill="none" stroke="${colour}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"${dash ? ` stroke-dasharray="${dash}"` : ''}/>`;
+      const round = { fill: 'none', 'stroke-linejoin': 'round', 'stroke-linecap': 'round' };
+      for (const r of runs) {
+        out.push(svgEl('polyline', { points: r, ...round, stroke: 'rgba(0,0,0,0.6)', 'stroke-width': 4 }));
+        out.push(svgEl('polyline', { points: r, ...round, stroke: colour, 'stroke-width': 2, ...(dash ? { 'stroke-dasharray': dash } : {}) }));
+      }
     };
     const dot = (p: THREE.Vector3, colour: string) => {
       const s = o.project(p);
-      if (s) out += `<circle cx="${s[0].toFixed(1)}" cy="${s[1].toFixed(1)}" r="3.5" fill="${colour}" stroke="#000" stroke-width="1.2"/>`;
+      if (s) out.push(svgEl('circle', { cx: s[0].toFixed(1), cy: s[1].toFixed(1), r: 3.5, fill: colour, stroke: '#000', 'stroke-width': 1.2 }));
     };
     const tag = (p: THREE.Vector3, text: string, colour = '#ffffff') => {
       const s = o.project(p);
-      if (s) out += label([s[0], s[1] - 12], text, colour);
+      if (s) out.push(label([s[0], s[1] - 12], text, colour));
     };
     const fill = (pts: THREE.Vector3[], colour: string) => {
       const s = pts.map((p) => o.project(p));
-      if (s.length >= 3 && s.every(Boolean)) out += `<polygon points="${(s as ScreenPoint[]).map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')}" fill="${colour}" fill-opacity="0.18" stroke="none"/>`;
+      if (s.length >= 3 && s.every(Boolean)) {
+        const points = (s as ScreenPoint[]).map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+        out.push(svgEl('polygon', { points, fill: colour, 'fill-opacity': 0.18, stroke: 'none' }));
+      }
     };
     const drawAngle = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, colour: string, value: number) => {
       line(o.polyline([a, b, c]), colour);
@@ -364,12 +370,17 @@ export class MeasureController {
       if (s) {
         const [x, y] = s;
         const k = this.hover.kind;
-        if (k === 'vertex') out += `<rect x="${(x - 6).toFixed(1)}" y="${(y - 6).toFixed(1)}" width="12" height="12" fill="none" stroke="#000" stroke-width="3.5"/><rect x="${(x - 6).toFixed(1)}" y="${(y - 6).toFixed(1)}" width="12" height="12" fill="none" stroke="#40c057" stroke-width="2"/>`;
-        else if (k === 'edge') out += `<path d="M${x} ${y - 7}L${x + 7} ${y}L${x} ${y + 7}L${x - 7} ${y}Z" fill="none" stroke="#000" stroke-width="3.5"/><path d="M${x} ${y - 7}L${x + 7} ${y}L${x} ${y + 7}L${x - 7} ${y}Z" fill="none" stroke="#22b8cf" stroke-width="2"/>`;
-        else out += `<circle cx="${x}" cy="${y}" r="5" fill="none" stroke="#000" stroke-width="3.5"/><circle cx="${x}" cy="${y}" r="5" fill="none" stroke="${PREVIEW}" stroke-width="2"/>`;
+        // A dark halo under the coloured mark, so it reads over any model.
+        const mark = (colour: string, width: number) =>
+          k === 'vertex'
+            ? svgEl('rect', { x: (x - 6).toFixed(1), y: (y - 6).toFixed(1), width: 12, height: 12, fill: 'none', stroke: colour, 'stroke-width': width })
+            : k === 'edge'
+              ? svgEl('path', { d: `M${x} ${y - 7}L${x + 7} ${y}L${x} ${y + 7}L${x - 7} ${y}Z`, fill: 'none', stroke: colour, 'stroke-width': width })
+              : svgEl('circle', { cx: x, cy: y, r: 5, fill: 'none', stroke: colour, 'stroke-width': width });
+        out.push(mark('#000', 3.5), mark(k === 'vertex' ? '#40c057' : k === 'edge' ? '#22b8cf' : PREVIEW, 2));
       }
     }
-    this.overlay.svg.innerHTML = out;
+    this.overlay.svg.replaceChildren(...out);
   }
 
   private listen(target: EventTarget, type: string, fn: (e: Event) => void): void {

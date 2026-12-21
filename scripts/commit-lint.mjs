@@ -16,6 +16,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { c, out, root, run, tryOut } from './lib/cli.mjs';
+import { escapeRegExp } from './lib/safe-node.mjs';
 
 const base = process.argv[2] ?? (tryOut('git', ['rev-parse', '--verify', 'origin/master']) ? 'origin/master' : 'master');
 const mergeBase = tryOut('git', ['merge-base', base, 'HEAD']);
@@ -54,7 +55,7 @@ const words = existsSync(localFile)
   ? readFileSync(localFile, 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'))
   : [];
 if (words.length) {
-  const re = new RegExp(`\\b(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\\b`, 'i');
+  const re = new RegExp(`\\b(${words.map(escapeRegExp).join('|')})\\b`, 'i');
   for (const cm of commits) {
     const hit = re.exec(`${cm.subject}\n${cm.body}`);
     if (hit) problems.push(`${cm.short} "${cm.subject}": message contains a blocked word (see .commit-lint.local).`);
