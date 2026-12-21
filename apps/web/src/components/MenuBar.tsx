@@ -24,39 +24,9 @@ const markupGroups = (): { label: string; tools: Tool[] }[] => [
   { label: msg('Other'), tools: ['image', 'legend', 'table', 'space'] },
 ];
 
-export type LeftTab =
-  | 'files'
-  | 'pages'
-  | 'bookmarks'
-  | 'toolchest'
-  | 'properties'
-  | 'modify'
-  | 'layers'
-  | 'measurements'
-  | 'spaces'
-  | 'signatures'
-  | 'flags'
-  | 'stitching'
-  | 'geospatial'
-  | 'ai'
-  | 'search'
-  | 'forms'
-  | 'sets'
-  | 'sessions'
-  | 'projects'
-  | 'markups'
-  | 'model3d'
-  | 'model3dViews'
-  | 'model3dSets'
-  | 'model3dIssues'
-  | 'model3dSheets'
-  | 'model3dReview'
-  | 'model3dProps'
-  | 'model3dDisplay';
-export type BottomTab = 'markups' | 'links';
-
-/** Every panel, in the order Profiles lists them. */
-export const LEFT_TABS: readonly LeftTab[] = ['files', 'pages', 'bookmarks', 'toolchest', 'properties', 'modify', 'layers', 'measurements', 'spaces', 'signatures', 'flags', 'stitching', 'geospatial', 'ai', 'search', 'forms', 'sets', 'sessions', 'projects', 'markups', 'model3d', 'model3dViews', 'model3dSets', 'model3dIssues', 'model3dSheets', 'model3dReview', 'model3dProps', 'model3dDisplay'];
+import type { BottomTab, LeftTab } from '../workspace/panels';
+export type { BottomTab, LeftTab } from '../workspace/panels';
+export { LEFT_TABS } from '../workspace/panels';
 
 /** Each panel's name as shown. */
 export const leftTitles = (): Record<LeftTab, string> => ({

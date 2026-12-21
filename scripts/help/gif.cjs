@@ -16,6 +16,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { PNG } = require('pngjs');
 const { GIFEncoder, quantize, applyPalette } = require('gifenc');
+const { makeTempDir } = require('../lib/safe-node.mjs');
 
 const ROOT = path.resolve(__dirname, '../..');
 const OUT = process.env.GIF_OUT || path.join(ROOT, 'apps/web/public/help/gif');
@@ -256,7 +257,7 @@ function recorder(page, { clip, scale = 1, glide = 7, frameMs = 55 } = {}) {
       const os = require('node:os');
       const ffmpeg = process.env.FFMPEG || findFfmpeg();
       const merged = dedupe(frames);
-      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'clip-'));
+      const tmp = makeTempDir('clip-');
       const list = [];
       merged.forEach((f, i) => {
         const png = new PNG({ width: f.w, height: f.h });

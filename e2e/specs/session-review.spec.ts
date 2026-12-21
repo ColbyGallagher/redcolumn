@@ -1,9 +1,9 @@
 import { test, expect, _electron as electron, type ElectronApplication } from '@playwright/test';
-import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readdirSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import { driver } from '../support/driver';
+import { makeTempDir } from '../../scripts/lib/safe-node.mjs';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 
@@ -12,7 +12,7 @@ const ROOT = resolve(import.meta.dirname, '../..');
 test('review recovers pending activity after termination and archives safely before removal', async ({}, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop', 'Folder Sessions need the desktop app.');
   test.setTimeout(240_000);
-  const temp = mkdtempSync(join(tmpdir(), 'redcolumn-review-'));
+  const temp = makeTempDir('redcolumn-review-');
   const shared = join(temp, 'shared');
   mkdirSync(shared);
   const exports = join(temp, 'exports');

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { WebSocket } from 'ws';
@@ -20,6 +19,7 @@ import {
 } from './desktopAuth.ts';
 import { runMigrations } from './migrate.ts';
 import { extractWsBearerToken, WS_DESKTOP_SUBPROTOCOL } from './ws.ts';
+import { makeTempDir } from '../../../scripts/lib/safe-node.mjs';
 
 const DATABASE_URL = process.env.DATABASE_URL?.trim();
 if (!DATABASE_URL && process.env.REQUIRE_POSTGRES_TESTS === '1') {
@@ -100,7 +100,7 @@ describe('desktopAuth Postgres integration', { skip: !DATABASE_URL }, () => {
   let blobDir: string;
 
   before(async () => {
-    blobDir = await mkdtemp(join(tmpdir(), 'rc-desktop-auth-'));
+    blobDir = makeTempDir('rc-desktop-auth-');
     dbHandle = createDb(DATABASE_URL!);
     await runMigrations(dbHandle.pool);
     const config: ServerConfig = loadConfig({
