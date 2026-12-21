@@ -176,7 +176,8 @@ export function markupsToXfdf(markups: readonly Markup[], matrixFor: (pageIndex:
     const attrText = Object.entries(all)
       .map(([k, v]) => `${k}="${esc(v)}"`)
       .join(' ');
-    const body = [...children, ...(text ? [`<contents>${esc(text)}</contents>`] : [])];
+    const popup = m.popup ? [`<popup page="${m.pageIndex}" flags="print,nozoom,norotate" open="${m.popup.open ? 'yes' : 'no'}" rect="${userBox(user, m.popup.rect).map(fmt).join(',')}"/>`] : [];
+    const body = [...children, ...(text ? [`<contents>${esc(text)}</contents>`] : []), ...popup];
     out.push(`<${tag} ${attrText}>${body.join('')}</${tag}>`);
     for (const { reply: r } of threadReplies(m.replies ?? [])) {
       out.push(`<text page="${m.pageIndex}" rect="${rect.map(fmt).join(',')}" name="${esc(r.id)}" title="${esc(r.author)}" date="${isoDate(r.createdAt)}" inreplyto="${esc(r.parentId ?? m.id)}" replyType="reply" flags="print,nozoom,norotate"><contents>${esc(r.text)}</contents></text>`);
@@ -184,6 +185,24 @@ export function markupsToXfdf(markups: readonly Markup[], matrixFor: (pageIndex:
   }
   out.push('</annots>', fileName ? `<f href="${esc(fileName)}"/>` : '', '</xfdf>');
   return out.filter(Boolean).join('\n');
+}
+
+/** A page-space box as [left, bottom, right, top] in user space. */
+function userBox(user: (p: Point) => Point, r: { x: number; y: number; w: number; h: number }): number[] {
+  const a = user([r.x, r.y]);
+  const b = user([r.x + r.w, r.y + r.h]);
+  return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+}
+
+/** A markup's `<popup>` (a direct child): its box in page space and whether it is open. */
+function popupOf(a: XmlNode, inv: Matrix | null): Markup['popup'] {
+  const p = a.children.find((c) => c.name === 'popup');
+  const n = (p?.attrs.rect ?? '').split(/[,\s]+/).filter(Boolean).map(Number);
+  if (!p || !inv || n.length !== 4 || n.some((v) => !Number.isFinite(v))) return undefined;
+  const c = [applyMatrix(inv, [n[0]!, n[1]!]), applyMatrix(inv, [n[2]!, n[3]!])];
+  const x = Math.min(c[0]![0], c[1]![0]);
+  const y = Math.min(c[0]![1], c[1]![1]);
+  return { rect: { x, y, w: Math.max(c[0]![0], c[1]![0]) - x, h: Math.max(c[0]![1], c[1]![1]) - y }, open: p.attrs.open === 'yes' || p.attrs.open === 'true' };
 }
 
 /** A parsed XML element: its name, attributes, text and children. */
@@ -272,7 +291,9 @@ export function markupsFromXfdf(xml: string, invertFor: (pageIndex: number) => M
     if (a.attrs['nb-data']) {
       try {
         const m = JSON.parse(unbase64(a.attrs['nb-data'])) as Markup;
-        out.push({ ...m, pageIndex, replies: [] });
+        // The <popup> element wins: another tool may have moved or opened it since.
+        const popup = popupOf(a, invertFor(pageIndex));
+        out.push({ ...m, pageIndex, replies: [], ...(popup ? { popup } : {}) });
         return;
       } catch {
         // Fall through to a standard import.
@@ -316,10 +337,15 @@ export function markupsFromXfdf(xml: string, invertFor: (pageIndex: number) => M
       ink: (find(a, 'inklist')?.children ?? []).map((g) => pairs(g.text)),
       line: a.attrs.start && a.attrs.end ? [toPage(...(a.attrs.start.split(',').map(Number) as [number, number])), toPage(...(a.attrs.end.split(',').map(Number) as [number, number]))] : null,
       ...(quads.length ? { quads } : {}),
+      ...(a.name === 'fileattachment' ? { file: attachedFile(a) } : {}),
       link: null,
     };
-    for (const { pdfAnnot: _none, ...m } of importAnnotations(pageIndex, [annotation]).markups) {
-      out.push({ ...m, id: a.attrs.name || m.id, createdAt: date(a.attrs.creationdate ?? a.attrs.date), modifiedAt: date(a.attrs.date), ...(a.attrs.subject ? { subject: a.attrs.subject } : {}) });
+    const found = importAnnotations(pageIndex, [annotation]).markups;
+    // A stamp named by its icon (Approved, Draft, ...) has no appearance here: its wording is its name.
+    if (!found.length && subtype === 'Stamp') found.push(...iconStamp(a, rect, pageIndex, index));
+    for (const { pdfAnnot: _none, ...m } of found) {
+      const popup = popupOf(a, inv);
+      out.push({ ...m, id: a.attrs.name || m.id, createdAt: date(a.attrs.creationdate ?? a.attrs.date), modifiedAt: date(a.attrs.date), ...(a.attrs.subject ? { subject: a.attrs.subject } : {}), ...(popup ? { popup } : {}) });
     }
   });
   // A reply to a reply names that reply, which may itself be attached later in the file.
@@ -345,6 +371,85 @@ export function markupsFromXfdf(xml: string, invertFor: (pageIndex: number) => M
   // The rest answer markups the document already has (a consultant's replies to ours).
   const { updated } = attachReplies(existing, pending.map((r) => ({ to: r.to, pageIndex: r.page, reply: { id: r.id, author: r.author, text: r.text, createdAt: r.at } })));
   return mergeAttached(out, updated).map((m) => (m.replies?.length ? m : (({ replies: _r, ...rest }) => rest)(m) as Markup));
+}
+
+/** The most bytes of an attached file read from an XFDF file; larger ones are left out. */
+const MAX_ATTACHMENT_BYTES = 24 * 1024 * 1024;
+
+/** The value of a hex digit's character code, or -1 if it is not one. */
+function hexDigit(c: number): number {
+  if (c >= 48 && c <= 57) return c - 48;
+  if (c >= 65 && c <= 70) return c - 55;
+  if (c >= 97 && c <= 102) return c - 87;
+  return -1;
+}
+
+/** An opacity attribute as a number from 0 to 1; 1 when absent or not a number. */
+function opacityOf(s: string | undefined): number {
+  const n = s ? Number(s) : 1;
+  return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 1;
+}
+
+/**
+ * A `fileattachment`'s file from its `data` element (XFDF: hex or plain bytes). Null when there is
+ * none, or it is compressed (`filter`), which this synchronous reader does not undo.
+ */
+function attachedFile(a: XmlNode): { name: string; data: Uint8Array } | null {
+  const d = a.children.find((c) => c.name === 'data');
+  if (!d || d.attrs.filter) return null;
+  const encoding = (d.attrs.encoding ?? 'hex').toLowerCase();
+  let data: Uint8Array;
+  if (encoding === 'hex') {
+    // Two characters a byte: refuse an oversized body before copying or allocating anything for it.
+    if (d.text.length > MAX_ATTACHMENT_BYTES * 2) return null;
+    const body = d.text.replace(/\s+/g, '');
+    if (body.length % 2) return null;
+    data = new Uint8Array(body.length / 2);
+    for (let i = 0; i < data.length; i++) {
+      const hi = hexDigit(body.charCodeAt(i * 2));
+      const lo = hexDigit(body.charCodeAt(i * 2 + 1));
+      if (hi < 0 || lo < 0) return null;
+      data[i] = hi * 16 + lo;
+    }
+  } else if (encoding === 'raw' || encoding === 'ascii') {
+    if (d.text.length > MAX_ATTACHMENT_BYTES) return null;
+    data = Uint8Array.from(d.text, (c) => c.charCodeAt(0) & 255);
+  } else return null;
+  return { name: a.attrs.file || 'attachment', data };
+}
+
+/**
+ * A standard stamp from its icon name (`NotApproved` reads NOT APPROVED), in a box the size of the
+ * stamp. XFDF turns a stamp counterclockwise and its rect holds the turned stamp; ours turns clockwise.
+ */
+function iconStamp(a: XmlNode, rect: { x: number; y: number; w: number; h: number }, pageIndex: number, index: number): Markup[] {
+  const icon = (a.attrs.icon ?? '').replace(/^S[BH](?=[A-Z])/, '');
+  const words = icon.replace(/([a-z])([A-Z])/g, '$1 $2').toUpperCase().trim() || (a.attrs.subject ?? 'STAMP').toUpperCase();
+  const degrees = Number(a.attrs.rotation ?? 0);
+  const turn = ((Math.round(Number.isFinite(degrees) ? degrees / 90 : 0) % 4) + 4) % 4;
+  const [w, h] = turn % 2 ? [rect.h, rect.w] : [rect.w, rect.h];
+  const cx = rect.x + rect.w / 2;
+  const cy = rect.y + rect.h / 2;
+  const comment = find(a, 'contents')?.text ?? '';
+  return [
+    {
+      id: `pdf-${pageIndex}-${index}`,
+      type: 'stamp',
+      pageIndex,
+      points: [
+        [cx - w / 2, cy - h / 2],
+        [cx + w / 2, cy + h / 2],
+      ],
+      style: { stroke: a.attrs.color ?? '#ff0000', fill: null, width: 2, opacity: opacityOf(a.attrs.opacity) },
+      stamp: { lines: [words], frame: 'rounded' },
+      ...(turn ? { rotation: (360 - turn * 90) % 360 } : {}),
+      ...(comment ? { comment } : {}),
+      status: 'none',
+      author: a.attrs.title ?? '',
+      createdAt: 0,
+      modifiedAt: 0,
+    },
+  ];
 }
 
 /** The inverse of an affine matrix (page space ← user space), or null if it is singular. */
