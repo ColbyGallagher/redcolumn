@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deflateRawSync } from 'node:zlib';
 import { buildWorkbook, crc32 } from './xlsx.ts';
-import { findSheet, readWorkbook, workbookParts } from './xlsxRead.ts';
-import { colLetters, colNumber, MAX_FORMULA, shiftFormula, tagsPaired, WorkbookPatch, XlsxPatchError } from './xlsxPatch.ts';
+import { findSheet, readWorkbook, scanXml, workbookParts } from './xlsxRead.ts';
+import { colLetters, colNumber, MAX_FORMULA, shiftFormula, splitRef, tagsPaired, WorkbookPatch, XlsxPatchError } from './xlsxPatch.ts';
 
 const enc = new TextEncoder();
 
@@ -295,4 +295,106 @@ test('formulas longer than Excel allows are refused rather than read by a patter
   assert.equal(shiftFormula(long, here, same), 'A2+'.repeat(Math.floor((MAX_FORMULA - 2) / 3)) + 'A2');
   assert.throws(() => shiftFormula('a'.repeat(LONG), here, same), (e: unknown) => e instanceof XlsxPatchError && /longer than Excel allows/.test(e.message));
   assert.throws(() => shiftFormula("'" + "''".repeat(LONG / 2), here, same), XlsxPatchError);
+});
+
+/** The estimate with its Takeoff sheet's XML swapped for `sheet`. */
+async function withTakeoff(sheet: string): Promise<Uint8Array> {
+  const zip = estimate();
+  const all = workbookParts(zip);
+  return deflatedZip(await Promise.all(all.names.map(async (name) => ({ name, data: name === 'xl/worksheets/sheet1.xml' ? enc.encode(sheet) : enc.encode((await all.text(name)) ?? '') }))));
+}
+
+const sheetXml = (inner: string) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet ${NS}>${inner}</worksheet>`;
+
+test('sheet names, formulas and sheet-name references holding $ patterns are written as they are', async () => {
+  const patch = await WorkbookPatch.open(estimate());
+  const names = ['Cost $& Tax', "Q1 $'26", 'Budget $$', 'A $` B'];
+  for (const name of names) await patch.replaceSheet(name, [['X']]);
+  const book = await readWorkbook(patch.bytes());
+  assert.deepEqual(book.sheets.map((s) => s.name), ['Takeoff', 'Notes', ...names]);
+
+  // A second check appended to a sheet that already has one: the list's sheet name keeps its $ patterns.
+  const open = await WorkbookPatch.open(await withTakeoff(sheetXml('<sheetData/><dataValidations count="1"><dataValidation type="list" sqref="A1"><formula1>"a,b"</formula1></dataValidation></dataValidations>')));
+  await open.addValidation('Takeoff', 2, 1, 5, 'list', "'Cost $& Tax'!$A$1:$A$2");
+  const xml = (await workbookParts(open.bytes()).text('xl/worksheets/sheet1.xml'))!;
+  assert.match(xml, /<formula1>'Cost \$&amp; Tax'!\$A\$1:\$A\$2<\/formula1>/);
+  assert.equal(xml.match(/<dataValidation\b/g)!.length, 2);
+  assert.match(xml, /<dataValidations count="2">/);
+});
+
+test('an unchanged part whose zip header points outside the file is refused, not copied short', async () => {
+  const zip = estimate();
+  const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+  const eocd = zip.length - 22;
+  const find = (name: string) => {
+    let p = view.getUint32(eocd + 16, true);
+    for (let i = 0; i < view.getUint16(eocd + 10, true); i++) {
+      const len = view.getUint16(p + 28, true);
+      if (new TextDecoder().decode(zip.subarray(p + 46, p + 46 + len)) === name) return p;
+      p += 46 + len + view.getUint16(p + 30, true) + view.getUint16(p + 32, true);
+    }
+    throw new Error(name);
+  };
+  const long = new Uint8Array(zip);
+  new DataView(long.buffer).setUint32(find('xl/media/image1.png') + 20, 0x00ffffff, true);
+  const a = await WorkbookPatch.open(long);
+  await a.setCells('Takeoff', [{ cell: 'B4', value: 1 }]);
+  assert.throws(() => a.bytes(), (e: unknown) => e instanceof XlsxPatchError);
+  const off = new Uint8Array(zip);
+  new DataView(off.buffer).setUint32(find('xl/media/image1.png') + 42, zip.length - 4, true);
+  const b = await WorkbookPatch.open(off);
+  await b.setCells('Takeoff', [{ cell: 'B4', value: 1 }]);
+  assert.throws(() => b.bytes(), (e: unknown) => e instanceof XlsxPatchError);
+});
+
+test('hasValidation reads whole-column and whole-row ranges', async () => {
+  const dv = (sqref: string) => `<dataValidation type="list" sqref="${sqref}"><formula1>"a,b"</formula1></dataValidation>`;
+  const patch = await WorkbookPatch.open(await withTakeoff(sheetXml(`<sheetData/><dataValidations count="3">${dv('C:C')}${dv('7:8')}${dv('E2:F3 $H$1')}</dataValidations>`)));
+  assert.equal(await patch.hasValidation('Takeoff', 40, 3), true);
+  assert.equal(await patch.hasValidation('Takeoff', 40, 4), false);
+  assert.equal(await patch.hasValidation('Takeoff', 8, 20), true);
+  assert.equal(await patch.hasValidation('Takeoff', 9, 20), false);
+  assert.equal(await patch.hasValidation('Takeoff', 3, 6), true);
+  assert.equal(await patch.hasValidation('Takeoff', 1, 8), true);
+  assert.equal(await patch.hasValidation('Takeoff', 4, 6), false);
+});
+
+test('a cell address needs a row of 1 or more', async () => {
+  assert.deepEqual(splitRef('$B$4'), { col: 2, row: 4 });
+  assert.throws(() => splitRef('A0'), XlsxPatchError);
+  const patch = await WorkbookPatch.open(estimate());
+  await assert.rejects(patch.setCells('Takeoff', [{ cell: 'A0', value: 1 }]), XlsxPatchError);
+});
+
+test('attributes are read in one pass: a start tag of junk takes no longer than its length', async () => {
+  const junk = '<sheet ' + 'a'.repeat(40_000) + '/>';
+  assert.ok(tagsPaired(junk));
+  const started = performance.now();
+  const names: string[] = [];
+  scanXml(junk, { open: (n) => names.push(n) });
+  const patch = await WorkbookPatch.open(await withTakeoff(sheetXml(`<sheetData><row r="1" ${'a'.repeat(40_000)}/></sheetData>`)));
+  await patch.setCells('Takeoff', [{ cell: 'A1', value: 1 }]);
+  assert.deepEqual(names, ['sheet']);
+  assert.ok(performance.now() - started < 500, `took ${performance.now() - started} ms`);
+});
+
+test('merged areas, cell formats, checks, tables and column runs', async () => {
+  const patch = await WorkbookPatch.open(
+    await withTakeoff(sheetXml('<cols><col min="2" max="6" width="12" customWidth="1"/></cols><sheetData><row r="2"><c r="B2" s="7"><v>1</v></c></row></sheetData><mergeCells count="1"><mergeCell ref="B2:C3"/></mergeCells>')),
+  );
+  assert.deepEqual(await patch.mergedOrigin('Takeoff', 3, 3), { row: 2, col: 2 });
+  assert.deepEqual(await patch.mergedOrigin('Takeoff', 4, 3), { row: 4, col: 3 });
+  assert.equal(await patch.cellStyle('Takeoff', 2, 2), '7');
+  assert.equal(await patch.cellStyle('Takeoff', 2, 3), null);
+
+  // Hiding column D (4) splits the run B:F into B:C, D and E:F, in order, the width kept.
+  await patch.hideColumn('Takeoff', 4);
+  const xml = (await workbookParts(patch.bytes()).text('xl/worksheets/sheet1.xml'))!;
+  const cols = [...xml.matchAll(/<col\b[^>]*\/>/g)].map((m) => m[0]);
+  assert.equal(cols.length, 3);
+  assert.deepEqual(cols.map((c) => [/min="(\d+)"/.exec(c)![1], /max="(\d+)"/.exec(c)![1], /hidden="1"/.test(c)]), [['2', '3', false], ['4', '4', true], ['5', '6', false]]);
+  assert.ok(cols.every((c) => /width="12"/.test(c)));
+
+  const table = await WorkbookPatch.open(await withTakeoff(sheetXml('<sheetData/><tableParts count="1"><tablePart r:id="rId1"/></tableParts>')));
+  await assert.rejects(table.insertRows('Takeoff', 2, 1, 1), (e: unknown) => e instanceof XlsxPatchError && /Excel table/.test(e.message));
 });

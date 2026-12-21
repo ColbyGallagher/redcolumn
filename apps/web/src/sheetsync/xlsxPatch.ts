@@ -49,7 +49,16 @@ export function colLetters(n: number): string {
 export function splitRef(ref: string): { col: number; row: number } {
   const m = /^\$?([A-Za-z]{1,3})\$?(\d+)$/.exec(ref);
   if (!m) throw new XlsxPatchError(`“${ref}” is not a cell address.`);
-  return { col: colNumber(m[1]!), row: Number(m[2]) };
+  const row = Number(m[2]);
+  if (row < 1) throw new XlsxPatchError(`“${ref}” is not a cell address.`);
+  return { col: colNumber(m[1]!), row };
+}
+
+/** One end of a range: a cell, or for a whole-column (C:C) or whole-row (1:5) range only the part it names. */
+function rangeEnd(ref: string): { col?: number; row?: number } {
+  if (/^\$?[A-Za-z]{1,3}$/.test(ref)) return { col: colNumber(ref.replace('$', '')) };
+  if (/^\$?\d+$/.test(ref)) return { row: Number(ref.replace('$', '')) };
+  return splitRef(ref);
 }
 
 /** The attributes of one start tag. */
@@ -454,7 +463,7 @@ export class WorkbookPatch {
     if (!done) next.push(`<${p}col min="${col}" max="${col}" width="9.140625" hidden="1" customWidth="1"/>`);
     next.sort((x, y) => Number(attrsOf(x).min) - Number(attrsOf(y).min));
     const block = `<${p}cols>${next.join('')}</${p}cols>`;
-    this.changed.set(entry.part, cols ? xml.replace(cols[0], block) : xml.replace(/<(?:\w+:)?sheetData\b/, (m) => `${block}${m}`));
+    this.changed.set(entry.part, cols ? xml.replace(cols[0], () => block) : xml.replace(/<(?:\w+:)?sheetData\b/, (m) => `${block}${m}`));
   }
 
   /** Whether a data check already covers the cell. */
@@ -463,9 +472,9 @@ export class WorkbookPatch {
     for (const m of xml.matchAll(/<(?:\w+:)?dataValidation\b[^>]*\bsqref="([^"]+)"/g)) {
       for (const range of m[1]!.split(/\s+/)) {
         const [a, b = a] = range.split(':');
-        const s = splitRef(a!);
-        const e = splitRef(b!);
-        if (row >= s.row && row <= e.row && col >= s.col && col <= e.col) return true;
+        const s = rangeEnd(a!);
+        const e = rangeEnd(b!);
+        if (row >= (s.row ?? 1) && row <= (e.row ?? Infinity) && col >= (s.col ?? 1) && col <= (e.col ?? Infinity)) return true;
       }
     }
     return false;
@@ -486,7 +495,7 @@ export class WorkbookPatch {
     if (existing) {
       const n = (existing[2]!.match(/<(?:\w+:)?dataValidation\b/g) ?? []).length + 1;
       const open = setAttr(`<${p}dataValidations${existing[1]}>`, 'count', String(n));
-      this.changed.set(entry.part, xml.replace(existing[0], `${open}${existing[2]}${rule}</${p}dataValidations>`));
+      this.changed.set(entry.part, xml.replace(existing[0], () => `${open}${existing[2]}${rule}</${p}dataValidations>`));
       return;
     }
     // In the place the format gives it: after these elements, before the rest.
@@ -561,9 +570,9 @@ export class WorkbookPatch {
     const sheetTag = `<${pfx}sheet name="${esc(name)}" sheetId="${sheetId + 1}"${ns} ${rPrefix ?? 'r'}:id="${rid}"/>`;
     const closeSheets = new RegExp(`</${escapeRegExp(pfx)}sheets>`);
     if (!closeSheets.test(workbook)) throw new XlsxPatchError('That file is not an Excel workbook (.xlsx).');
-    this.changed.set('xl/workbook.xml', workbook.replace(closeSheets, `${sheetTag}</${pfx}sheets>`));
-    this.changed.set(relsName, rels.replace(/<\/Relationships>\s*$/, `<Relationship Id="${rid}" Type="${WORKSHEET_TYPE}" Target="/${part}"/></Relationships>`));
-    this.changed.set('[Content_Types].xml', types.replace(/<\/Types>\s*$/, `<Override PartName="/${part}" ContentType="${WORKSHEET_CT}"/></Types>`));
+    this.changed.set('xl/workbook.xml', workbook.replace(closeSheets, () => `${sheetTag}</${pfx}sheets>`));
+    this.changed.set(relsName, rels.replace(/<\/Relationships>\s*$/, () => `<Relationship Id="${rid}" Type="${WORKSHEET_TYPE}" Target="/${part}"/></Relationships>`));
+    this.changed.set('[Content_Types].xml', types.replace(/<\/Types>\s*$/, () => `<Override PartName="/${part}" ContentType="${WORKSHEET_CT}"/></Types>`));
     this.changed.set(part, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${NS_REL}"><sheetData/></worksheet>`);
     this.sheets.push({ name, part });
   }
@@ -577,10 +586,10 @@ export class WorkbookPatch {
     let workbook = (await this.text('xl/workbook.xml'))!;
     const pfx = /<(\w+:)?workbook\b/.exec(workbook)?.[1] ?? '';
     const calc = /<(?:\w+:)?calcPr\b(?:[^>"']|"[^"]*"|'[^']*')*\/?>/.exec(workbook);
-    if (calc) workbook = workbook.replace(calc[0], setAttr(calc[0], 'fullCalcOnLoad', '1'));
+    if (calc) workbook = workbook.replace(calc[0], () => setAttr(calc[0], 'fullCalcOnLoad', '1'));
     else {
       const after = [`</${pfx}definedNames>`, `</${pfx}externalReferences>`, `</${pfx}functionGroups>`, `</${pfx}sheets>`].find((t) => workbook.includes(t));
-      if (after) workbook = workbook.replace(after, `${after}<${pfx}calcPr fullCalcOnLoad="1"/>`);
+      if (after) workbook = workbook.replace(after, () => `${after}<${pfx}calcPr fullCalcOnLoad="1"/>`);
     }
     this.changed.set('xl/workbook.xml', workbook);
     if (this.entries.has('xl/calcChain.xml') && !this.removed.has('xl/calcChain.xml')) {
@@ -604,7 +613,9 @@ export class WorkbookPatch {
         files.push({ name: enc.encode(name), method: 0, crc: crc32(data), packed: data.length, size: data.length, data });
         continue;
       }
+      if (e.local + 30 > this.zip.length) throw new XlsxPatchError('That file is not an Excel workbook (.xlsx).');
       const start = e.local + 30 + view.getUint16(e.local + 26, true) + view.getUint16(e.local + 28, true);
+      if (start + e.packed > this.zip.length) throw new XlsxPatchError('That file is not an Excel workbook (.xlsx).');
       files.push({ name: enc.encode(name), method: e.method, crc: e.crc, packed: e.packed, size: e.size, data: this.zip.subarray(start, start + e.packed) });
     }
     for (const [name, text] of this.changed) {
@@ -663,7 +674,7 @@ function rewriteSheetData(xml: string, edit: (rows: Row[], prefix: string) => Ro
     .join('');
   let out = xml.slice(0, m.index) + `<${p}sheetData>${body}</${p}sheetData>` + xml.slice(m.index + m[0].length);
   // The used range Excel reads first; a wrong one is repaired by Excel, so keep it right.
-  if (last) out = out.replace(/<(?:\w+:)?dimension\b[^>]*\/>/, `<${p}dimension ref="A1:${colLetters(maxCol)}${last}"/>`);
+  if (last) out = out.replace(/<(?:\w+:)?dimension\b[^>]*\/>/, () => `<${p}dimension ref="A1:${colLetters(maxCol)}${last}"/>`);
   return out;
 }
 
