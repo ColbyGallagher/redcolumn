@@ -1619,6 +1619,29 @@ function placeReplies(doc: PDFDocument, markupRef: PDFRef, m: Markup, known: Map
   return made;
 }
 
+/**
+ * A markup's pop-up window: the one it already owns gets the markup's place and open state, or a
+ * new /Popup annotation is made (returned, for the page's /Annots). Without `popup` nothing changes.
+ */
+function writePopup(doc: PDFDocument, matrix: Matrix, m: Markup, parentRef: PDFRef, parent: PDFDict, owned: readonly PDFObject[]): PDFRef | null {
+  if (!m.popup) return null;
+  const rect = userRect(matrix, m.popup.rect);
+  const existing = owned.find((o) => {
+    const d = doc.context.lookup(o);
+    return d instanceof PDFDict && nameValue(d, 'Subtype') === 'Popup';
+  });
+  const dict = existing ? doc.context.lookup(existing) : null;
+  if (dict instanceof PDFDict) {
+    dict.set(PDFName.of('Rect'), doc.context.obj(rect));
+    dict.set(PDFName.of('Open'), doc.context.obj(m.popup.open));
+    return null;
+  }
+  // Print, NoZoom and NoRotate, as Acrobat and Revu write their pop-ups.
+  const ref = doc.context.register(doc.context.obj({ Type: 'Annot', Subtype: 'Popup', Rect: rect, Parent: parentRef, Open: m.popup.open, F: 28 }));
+  parent.set(PDFName.of('Popup'), ref);
+  return ref;
+}
+
 /** Page-space rect → [left, bottom, right, top] in the page's user space. */
 function userRect(matrix: Matrix, r: { x: number; y: number; w: number; h: number }): [number, number, number, number] {
   const a = apply(matrix, [r.x, r.y]);
@@ -2729,6 +2752,8 @@ export async function exportWithAnnotations(original: ArrayBuffer, markups: read
           replies.delete(id);
         }
         added.push(...placeReplies(doc, parentRef, main, known));
+        const pop = writePopup(doc, ctx.matrix, main, parentRef, merged, (main.pdfAnnot!.owned ?? []).map((i) => annots.get(i)));
+        if (pop) added.push(pop);
         statesToWrite(main, true, statuses).forEach((s, n) => added.push(doc.context.register(stateDict(doc, parentRef, main, s.state, s.model, s.change, n))));
         if (!!main.checked !== !!main.pdfAnnot!.checked) added.push(doc.context.register(stateDict(doc, parentRef, main, main.checked ? 'Marked' : 'Unmarked', 'Marked')));
         if (items) {
@@ -2807,6 +2832,8 @@ export async function exportWithAnnotations(original: ArrayBuffer, markups: read
       const ref = doc.context.register(dict);
       page.node.addAnnot(ref);
       made.set(m, { dict, ref });
+      const pop = writePopup(doc, ctx.matrix, m, ref, dict, []);
+      if (pop) page.node.addAnnot(pop);
       if (m.type === 'count' && items.length > 1) {
         const others = items.slice(1).map((item) => {
           const d = build(item);
