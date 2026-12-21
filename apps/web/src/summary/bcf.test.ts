@@ -353,3 +353,44 @@ test('a group of 100,000 rows is totalled in a single pass without throwing', ()
   assert.deepEqual(rows.map((r) => r.texts), [['Wall', '150000.00']]);
   assert.ok(performance.now() - t0 < 1000, `took ${performance.now() - t0} ms`);
 });
+
+test('a total reads each column in the locale its cells were written in (measurements: number locale; numbers: only with FormatNumbers)', async () => {
+  const { setNumberLocale, numberLocale } = await import('@nb/i18n');
+  const mk = (measure: boolean, rows: [string, number][]): Table => ({
+    columns: [
+      { id: 'Subject', label: 'Subject', width: 100 },
+      { id: 'Q', label: 'Q', width: 50, numeric: true, ...(measure ? { measure: true } : { total: 'sum' as const }) },
+    ],
+    rows: rows.map(([t, n]) => ({ texts: ['Wall', t], nums: [null, n], color: '' })),
+  });
+  const total = (table: Table, formatNumbers: boolean) => sumRows('Wall', table, table.rows.map((_, i) => i), 0, formatNumbers ? numberLocale() : null)[0]!.texts[1];
+  try {
+    setNumberLocale('de-DE');
+    // Measurements are in de-DE even with FormatNumbers off: "1,500 m" has three decimals (it was read as 0: 2.75 → 3 m).
+    assert.equal(total(mk(true, [['1,500 m', 1.5], ['1,250 m', 1.25]]), false), '2.750 m');
+    // "1.500 mm" is a digit group, 0 decimals (it was read as 3: 1750.000 mm).
+    assert.equal(total(mk(true, [['1.500 mm', 1500], ['250 mm', 250]]), false), '1750 mm');
+    assert.equal(total(mk(true, [['1,500 m', 1.5], ['1,250 m', 1.25]]), true), '2,750 m');
+    assert.equal(total(mk(true, [['1.500 mm', 1500], ['250 mm', 250]]), true), '1750 mm');
+    // A number column with FormatNumbers off is plain: "1.5" and "1.25" have 1 and 2 decimals, point as the mark.
+    assert.equal(total(mk(false, [['1.5', 1.5], ['1.25', 1.25]]), false), '2.75');
+    assert.equal(total(mk(false, [['1,50', 1.5], ['1,25', 1.25]]), true), '2,75');
+    setNumberLocale('en-US');
+    assert.equal(total(mk(true, [['1,500 m', 1500], ['1,250 m', 1250]]), false), '2750 m');
+    assert.equal(total(mk(false, [['1.5', 1.5], ['1.25', 1.25]]), true), '2.75');
+  } finally {
+    setNumberLocale('en-US');
+  }
+});
+
+test('a cell without a number does not set the decimals of a total', () => {
+  const table: Table = {
+    columns: [
+      { id: 'Subject', label: 'Subject', width: 100 },
+      { id: 'Q', label: 'Q', width: 50, numeric: true, total: 'sum' },
+    ],
+    rows: [['10', 10], ['20', 20], ['v1.2345', null]].map(([t, n]) => ({ texts: ['Wall', t as string], nums: [null, n as number | null], color: '' })),
+  };
+  // 10 + 20 = 30 with no decimals; "v1.2345" is not a number (it made 30.0000).
+  assert.deepEqual(sumRows('Wall', table, [0, 1, 2], 0, 'en-US').map((r) => r.texts), [['Wall', '30']]);
+});

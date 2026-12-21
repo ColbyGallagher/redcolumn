@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { columnTotal, combine, decimalsOf, defaultTotal, totalForType, isRateColumn, maxDecimals, splitQuantity, subtotalsOf, subtotalText, sumByUnit, unitOf } from './subtotals.ts';
+import { setNumberLocale } from '@nb/i18n';
+import { cellDecimals, cellTextLocale, columnTotal, combine, decimalsOf, defaultTotal, totalForType, isRateColumn, maxDecimals, splitQuantity, subtotalsOf, subtotalText, sumByUnit, unitOf } from './subtotals.ts';
 
 test('a group heading subtotals quantities and costs, not rates or text', () => {
   const columns = [
@@ -145,4 +146,86 @@ test('changing a column to a type that is not totalled clears its Total setting'
   assert.equal(totalForType('number', 'average'), 'average');
   assert.equal(totalForType('formula', undefined), 'sum');
   assert.equal(totalForType('number', 'none'), 'none');
+});
+
+test('decimals are read through every locale’s digit-group marks, apostrophes included', () => {
+  const NB = '\u00a0';
+  const NNB = '\u202f';
+  const table: [string, string, number][] = [
+    // Swiss: either apostrophe groups, the point is the decimal (it read 1'234.56 as 0 decimals).
+    ["1'234.56 m", 'de-CH', 2],
+    ['1\u2019234.56 m', 'de-CH', 2],
+    ["1'234'567 m", 'de-CH', 0],
+    ["2'000 m", 'de-CH', 0],
+    // Indian lakh grouping.
+    ['1,00,000 sf', 'en-IN', 0],
+    ['1,00,000.5 sf', 'en-IN', 1],
+    ['12,345 sf', 'en-IN', 0],
+    // French: no-break and narrow no-break spaces group, the comma is decimal.
+    [`1${NB}234 m`, 'fr-FR', 0],
+    [`1${NB}234,56 m`, 'fr-FR', 2],
+    [`1${NNB}234,5 m`, 'fr-FR', 1],
+    [`1${NNB}234${NNB}567 m`, 'fr-FR', 0],
+    // German and Spanish: the point groups, the comma is decimal.
+    ['1.234,5 m', 'de-DE', 1],
+    ['1.234 m', 'de-DE', 0],
+    ['1.234,5 m', 'es-ES', 1],
+    // English.
+    ['1,234.5 m', 'en-US', 1],
+    ['1,234 m', 'en-US', 0],
+  ];
+  for (const [text, locale, want] of table) assert.equal(decimalsOf(text, locale), want, `${text} in ${locale}`);
+});
+
+test('a subtotal keeps the decimals its rows show, in every number locale', () => {
+  const NB = '\u00a0';
+  const NNB = '\u202f';
+  const columns = [{ key: 'measurement', label: 'Measurement' }];
+  const total = (rows: [string, number][]) => subtotalsOf(rows.map(([text, num]) => ({ cells: { measurement: { text, num } } })), columns, (n, d) => n.toFixed(d ?? 0)).measurement;
+  // [locale, rows, the total worked out by hand]
+  const table: [string, [string, number][], string][] = [
+    ['de-CH', [["1'234.56 m", 1234.56], ["2'000.25 m", 2000.25]], '3234.81 m'], // it gave 3235 m
+    ['de-CH', [['1\u2019234.56 m', 1234.56], ['2\u2019000.25 m', 2000.25]], '3234.81 m'],
+    ['en-IN', [['1,00,000.5 m', 100000.5], ['2,00,000.25 m', 200000.25]], '300000.75 m'],
+    ['en-IN', [['1,00,000 m', 100000], ['2,00,000 m', 200000]], '300000 m'],
+    ['fr-FR', [[`1${NNB}234,5 m`, 1234.5], [`2${NNB}000,25 m`, 2000.25]], '3234.75 m'],
+    ['fr-FR', [[`1${NB}500 m`, 1500], [`2${NB}500 m`, 2500]], '4000 m'],
+    ['de-DE', [['1.234,5 m', 1234.5], ['1,25 m', 1.25]], '1235.75 m'],
+    ['es-ES', [['1.234,5 m', 1234.5], ['1,25 m', 1.25]], '1235.75 m'],
+    ['en-US', [['1,234.5 m', 1234.5], ['0.25 m', 0.25]], '1234.75 m'],
+  ];
+  try {
+    for (const [locale, rows, want] of table) {
+      setNumberLocale(locale);
+      assert.equal(total(rows), want, `${locale}: ${rows.map((r) => r[0]).join(' + ')}`);
+    }
+  } finally {
+    setNumberLocale('en-US');
+  }
+});
+
+test('the decimals shown come only from cells with a finite value', () => {
+  // The unparsed cell "v1.2345" has no number, so it is not read (it made 10 + 20 show 30.0000).
+  const cells = [
+    { text: '10', num: 10 },
+    { text: '20', num: 20 },
+    { text: 'v1.2345', num: null },
+    { text: '9.99999', num: NaN },
+  ];
+  assert.equal(cellDecimals(cells, 'en-US'), 0);
+  assert.equal(cellDecimals([...cells, { text: '0.5', num: 0.5 }], 'en-US'), 1);
+  const columns = [{ key: 'measurement', label: 'Measurement' }];
+  assert.deepEqual(subtotalsOf(cells.map((c) => ({ cells: { measurement: c } })), columns, (n, d) => n.toFixed(d ?? 0)), { measurement: '30' });
+});
+
+test('cells are read in the locale that wrote them: measurements always the number locale, numbers only with FormatNumbers', () => {
+  try {
+    setNumberLocale('de-DE');
+    assert.equal(cellTextLocale(true, true), 'de-DE');
+    assert.equal(cellTextLocale(true, false), 'de-DE');
+    assert.equal(cellTextLocale(false, true), 'de-DE');
+    assert.equal(cellTextLocale(false, false), 'en-US');
+  } finally {
+    setNumberLocale('en-US');
+  }
 });

@@ -91,9 +91,10 @@ export function splitQuantity(text: string): { value: string; unit: string } {
 export function decimalsOf(text: string, locale = numberLocale()): number {
   if (isFeetInches(text)) return 2;
   // A number: digits joined by . or , (any amount), or by spaces in groups of three (not "5 1/2").
-  const token = /\d+(?:[.,]\d+|[   ]\d{3}(?![\d/]))*/.exec(text)?.[0];
+  // Group marks: spaces (plain, no-break, narrow no-break) and the Swiss apostrophes.
+  const token = /\d+(?:[.,]\d+|[ \u00a0\u202f'\u2019]\d{3}(?![\d/]))*/.exec(text)?.[0];
   if (!token) return 0;
-  const t = token.replace(/[   ]/g, '');
+  const t = token.replace(/[ \u00a0\u202f'\u2019]/g, '');
   const marks = t.match(/[.,]/g) ?? [];
   if (!marks.length) return 0;
   const last = Math.max(t.lastIndexOf('.'), t.lastIndexOf(','));
@@ -112,6 +113,21 @@ export function decimalsOf(text: string, locale = numberLocale()): number {
 export function maxDecimals(texts: Iterable<string>, locale = numberLocale()): number {
   let max = 0;
   for (const t of texts) max = Math.max(max, decimalsOf(t, locale));
+  return max;
+}
+
+/**
+ * The locale a shown cell's text was written in. Measurements are always written in the number
+ * locale; a number or calculation column is too, unless FormatNumbers is off (plain `String()`
+ * numbers, always a point). One rule for the Markups list and the Markup Summary, so they read
+ * the same text the same way.
+ */
+export const cellTextLocale = (measure: boolean, formatNumbers: boolean): string => (measure || formatNumbers ? numberLocale() : 'en-US');
+
+/** The most decimals shown by cells that have a finite value (an unparsed cell such as `v1.2345` is not read). */
+export function cellDecimals(cells: readonly { text: string; num: number | null | undefined }[], locale = numberLocale()): number {
+  let max = 0;
+  for (const c of cells) if (c.num != null && Number.isFinite(c.num)) max = Math.max(max, decimalsOf(c.text, locale));
   return max;
 }
 
@@ -161,7 +177,7 @@ export function subtotalsOf(rows: readonly { cells: Readonly<Record<string, Show
     if (!isAdditive(c)) continue;
     const cells = rows.map((r) => r.cells[c.key]).filter((x): x is ShownCell => !!x);
     // Custom columns use their own decimals (and have no unit); quantities as many decimals as their values show.
-    const decimals = c.custom ? c.custom.decimals : maxDecimals(cells.map((x) => x.text));
+    const decimals = c.custom ? c.custom.decimals : cellDecimals(cells, cellTextLocale(true, true));
     const average = listColumnTotal(c) === 'average' ? combine(cells.map((x) => x.num), 'average') : null;
     const text = average !== null ? averageText(format(average, decimals)) : subtotalText(c.custom ? cells.map((x) => ({ text: '', num: x.num })) : cells, (n) => format(n, decimals));
     if (text) out[c.key] = text;

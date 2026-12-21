@@ -6,7 +6,7 @@
 import type { ColumnTotal, Markup, MarkupStatusDef, StatusChange } from '@nb/markup';
 import { cellsFor, compareCells, statusName, type Cell, type CellContext } from '../columns/listColumns';
 import { formatFixed, numberLocale } from '@nb/i18n';
-import { averageText, columnTotal, combine, maxDecimals, splitQuantity, unitOf } from '../columns/subtotals';
+import { averageText, columnTotal, cellDecimals, cellTextLocale, combine, splitQuantity, unitOf } from '../columns/subtotals';
 import { catalogColumns, describeColumn, includeMode, measureColumn, pagesInScope, readFilter, type BcfConfig, type PageScope, type SummaryColumnInfo } from './bcf';
 
 export interface SummarySource {
@@ -301,7 +301,7 @@ export function sumRows(label: string, table: Table, indexes: number[], labelAt:
       // Nothing finite to total (NaN, Infinity), or a total too large to show: blank, not 0.
       if (value === null || !Number.isFinite(value)) return '';
       // As many decimals as the rows show (read as the numbers are written), so the total reads like the values above it.
-      const decimals = maxDecimals(rows.map((r) => table.rows[r]!.texts[i] ?? ''), locale ?? 'en-US');
+      const decimals = cellDecimals(rows.map((r) => ({ text: table.rows[r]!.texts[i] ?? '', num: table.rows[r]!.nums[i] })), cellTextLocale(!!col.measure, locale !== null));
       const digits = Math.min(decimals, 6);
       const plain = (Math.round(value * 1e6) / 1e6).toFixed(digits);
       values[i] = parseFloat(plain);
