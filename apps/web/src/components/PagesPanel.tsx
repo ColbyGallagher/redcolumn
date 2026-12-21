@@ -9,6 +9,9 @@ import { OverflowMenu } from './OverflowMenu';
 import { DeletePagesDialog } from './DeletePagesDialog';
 import { SetScaleDialog } from './SetScaleDialog';
 import { hasFacet } from '../review/facets';
+import { isImageFile } from '../documents/imagePdf';
+import { isCadFile } from '../cad/files';
+import { edgeScrollStep, sideBySide, thumbDropIndex } from '../documents/thumbDrop';
 
 /** Thumbnail width in CSS px. The slider moves between these; 150 is the default. */
 const THUMB_MIN = 64;
@@ -201,8 +204,11 @@ interface ThumbProps {
   active: boolean;
   selected: boolean;
   dropBefore: boolean;
+  /** A drop after this page: the line shows after it. */
+  dropAfter: boolean;
   onClick: (e: React.MouseEvent) => void;
   onDragStart: (e: React.DragEvent) => void;
+  onDragEnd: () => void;
   onDragOver: (e: React.DragEvent) => void;
   onDrop: (e: React.DragEvent) => void;
   onRename: (sheet: string) => void;
@@ -211,7 +217,7 @@ interface ThumbProps {
   renameTick: number;
 }
 
-function Thumbnail({ doc, store, markups, page, thumbW, renderW, label, sheet, scale, yScale, editable, active, selected, dropBefore, onClick, onDragStart, onDragOver, onDrop, onRename, onContextMenu, renameTick }: ThumbProps) {
+function Thumbnail({ doc, store, markups, page, thumbW, renderW, label, sheet, scale, yScale, editable, active, selected, dropBefore, dropAfter, onClick, onDragStart, onDragEnd, onDragOver, onDrop, onRename, onContextMenu, renameTick }: ThumbProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [editing, setEditing] = useState(false);
   /** The rendered page, kept so markup edits redraw without rendering the page again. */
@@ -299,12 +305,13 @@ function Thumbnail({ doc, store, markups, page, thumbW, renderW, label, sheet, s
 
   return (
     <button
-      className={`thumb${active ? ' active' : ''}${selected ? ' selected' : ''}${dropBefore ? ' drop-before' : ''}`}
+      className={`thumb${active ? ' active' : ''}${selected ? ' selected' : ''}${dropBefore ? ' drop-before' : ''}${dropAfter ? ' drop-after' : ''}`}
       onClick={onClick}
       onContextMenu={editing ? undefined : onContextMenu}
       title={editable ? msg('{label} — double-click the label to rename', { label }) : label}
       draggable={!editing}
       onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
       onDragOver={onDragOver}
       onDrop={onDrop}
     >
@@ -366,6 +373,13 @@ interface Props {
   onGoTo: (pageIndex: number) => void;
   /** Applies page operations to the document (and everything attached to its pages). */
   onPageOps: (ops: PageOp[], inserts?: ArrayBuffer[]) => void;
+  /** Files dropped on the thumbnails: their pages go in at page index `at` (the page count: at the end). */
+  onInsertFiles: (files: File[], at: number) => void;
+  /**
+   * Whether dropped files can go in now. Like Insert Pages, a drop waits only for page operations
+   * already running, not for the search index (`busy`), which can take minutes on a large set.
+   */
+  canInsertFiles: boolean;
   onSetScale: (pages: number[], scale: Scale) => void;
   onSetLabel: (pages: number[], label: string) => void;
   /** Starts the Calibrate tool; null when the document cannot take a scale. */
@@ -390,18 +404,34 @@ interface Props {
   onSelectionChange: (pages: number[]) => void;
 }
 
+/** The nearest element around `el` that scrolls up and down and has something to scroll. */
+function scrollerOf(el: HTMLElement | null): HTMLElement | null {
+  for (let p = el; p; p = p.parentElement) {
+    const overflow = getComputedStyle(p).overflowY;
+    if ((overflow === 'auto' || overflow === 'scroll') && p.scrollHeight > p.clientHeight) return p;
+  }
+  return null;
+}
+
 /** Page thumbnails with selection, reordering by drag, and page operations. */
-export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy, onGoTo, onPageOps, onSetScale, onSetLabel, onCalibrate, onBulkScales, onPageLabels, onThumbMenu, onCopyPages, onPastePages, onSelectionChange }: Props) {
+export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy, onGoTo, onPageOps, onInsertFiles, canInsertFiles, onSetScale, onSetLabel, onCalibrate, onBulkScales, onPageLabels, onThumbMenu, onCopyPages, onPastePages, onSelectionChange }: Props) {
   const [selected, setSelected] = useState<number[]>([]);
   const byPage = usePagedMarkups(store, view);
   const [anchor, setAnchor] = useState(0);
-  const [dropAt, setDropAt] = useState<number | null>(null);
+  /**
+   * Where a drag would drop: page index `at`, and the thumbnail that shows the line (`thumb`, on
+   * its "before" side when `at` is its page, on its "after" side when `at` is the next one).
+   */
+  const [dropAt, setDropAt] = useState<{ at: number; thumb: number } | null>(null);
   const [thumbW, setThumbW] = useState(storedThumbWidth);
   /** Bitmap width. Follows the slider after a short pause so dragging does not re-render every pixel. */
   const [renderW, setRenderW] = useState(thumbW);
   /** Pages being dragged, captured at drag start (selection state may not have updated yet). */
   const dragging = useRef<number[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  /** Scrolling while something is dragged near the list's top or bottom: where the pointer was, and when. */
+  const edgeScroll = useRef<{ y: number; at: number; frame: number } | null>(null);
   // Below this width the page buttons no longer fit on one row: they collapse into a menu.
   const head = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);
@@ -435,6 +465,12 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
     const timeout = window.setTimeout(() => setRenderW(thumbW), 150);
     return () => window.clearTimeout(timeout);
   }, [thumbW, renderW]);
+
+  const stopEdgeScroll = () => {
+    if (edgeScroll.current) cancelAnimationFrame(edgeScroll.current.frame);
+    edgeScroll.current = null;
+  };
+  useEffect(() => stopEdgeScroll, []);
 
   if (!doc) return <p className="empty">{msg('No document open.')}</p>;
   const count = doc.pages.length;
@@ -476,12 +512,63 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
     if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || (e.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"]')) return;
     const key = e.key.toLowerCase();
     if (key === 'c') onCopyPages(chosen);
+    else if (key === 'a') setSelected(Array.from({ length: count }, (_, i) => i));
     else if (key !== 'v' || busy || !onPastePages(chosen.at(-1)! + 1)) return;
     e.preventDefault();
     e.stopPropagation();
   };
 
   const deletePages = () => setDeleteOpen(true);
+
+  // Files from outside (PDFs, and the drawings and pictures Insert Pages takes) insert their pages
+  // where they are dropped; thumbnails dragged within the panel move.
+  const pagesEditable = !store || hasFacet(store, 'fileSteps');
+  const filesDragged = (e: React.DragEvent) => e.dataTransfer.types.includes('Files');
+  const insertable = (f: File) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name) || isCadFile(f) || isImageFile(f);
+  const dragFilesOver = (e: React.DragEvent, at: number, thumb: number) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const accepted = pagesEditable && canInsertFiles;
+    e.dataTransfer.dropEffect = accepted ? 'copy' : 'none';
+    setDropAt(accepted ? { at, thumb } : null);
+  };
+  const dropFiles = (e: React.DragEvent, at: number) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDropAt(null);
+    const files = [...e.dataTransfer.files].filter(insertable);
+    if (files.length && pagesEditable && canInsertFiles) onInsertFiles(files, at);
+  };
+
+  /** The page index a drag over thumbnail `i` would drop at: before it or after it, by the half the pointer is in. */
+  const dropIndexOver = (e: React.DragEvent, i: number) => {
+    const el = e.currentTarget as HTMLElement;
+    const box = el.getBoundingClientRect();
+    const neighbour = (el.nextElementSibling ?? el.previousElementSibling)?.getBoundingClientRect();
+    return thumbDropIndex(i, box, e.clientX, e.clientY, { sideBySide: sideBySide(box, neighbour), rtl: getComputedStyle(el).direction === 'rtl' });
+  };
+
+  // A drag near the top or bottom of the list scrolls it, so a page can go somewhere out of view.
+  // Browsers do not do this for a scrolling panel on their own. Each dragover notes the pointer; a
+  // frame loop scrolls until the drag ends, leaves the panel, or (as a safety net) goes quiet.
+  const dragScroll = (e: React.DragEvent) => {
+    const now = performance.now();
+    if (edgeScroll.current) {
+      edgeScroll.current.y = e.clientY;
+      edgeScroll.current.at = now;
+      return;
+    }
+    const tick = () => {
+      const state = edgeScroll.current;
+      const list = scrollerOf(panelRef.current);
+      if (!state || !list || performance.now() - state.at > 1000) return stopEdgeScroll();
+      const box = list.getBoundingClientRect();
+      const step = edgeScrollStep(state.y, box.top, box.bottom);
+      if (step) list.scrollTop += step;
+      state.frame = requestAnimationFrame(tick);
+    };
+    edgeScroll.current = { y: e.clientY, at: now, frame: requestAnimationFrame(tick) };
+  };
 
   const moveTo = (before: number) => {
     const pages = dragging.current;
@@ -493,7 +580,17 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
   };
 
   return (
-    <div className="pages-panel">
+    <div
+      className="pages-panel"
+      ref={panelRef}
+      onDragOverCapture={dragScroll}
+      onDropCapture={stopEdgeScroll}
+      onDragEndCapture={stopEdgeScroll}
+      onDragLeave={(e) => {
+        // Out of the panel altogether (null: out of the window), not just from one thumbnail to the next.
+        if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) stopEdgeScroll();
+      }}
+    >
       <div className={`pages-head${narrow ? ' narrow' : ''}`} ref={head}>
         {/* A document whose pages or scales cannot be changed has no buttons for it. */}
         {(!store || hasFacet(store, 'fileSteps')) && (
@@ -569,11 +666,12 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
         onDragLeave={() => setDropAt(null)}
         onDrop={(e) => {
           // Dropped below the last page.
+          if (filesDragged(e)) return dropFiles(e, count);
           e.preventDefault();
           if (dropAt === null) moveTo(count);
           setDropAt(null);
         }}
-        onDragOver={(e) => e.preventDefault()}
+        onDragOver={(e) => (filesDragged(e) ? dragFilesOver(e, count, count - 1) : e.preventDefault())}
       >
         {doc.pages.map((_, i) => (
           <Thumbnail
@@ -592,7 +690,8 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
             onRename={(v) => onSetLabel([i], v)}
             active={i === currentPage}
             selected={selected.includes(i)}
-            dropBefore={dropAt === i}
+            dropBefore={dropAt?.thumb === i && dropAt.at === i}
+            dropAfter={dropAt?.thumb === i && dropAt.at === i + 1}
             onClick={(e) => click(i, e)}
             onContextMenu={(e) => menu(i, e)}
             renameTick={rename?.page === i ? rename.tick : 0}
@@ -602,15 +701,21 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
               e.dataTransfer.effectAllowed = 'move';
               e.dataTransfer.setData('text/plain', String(i));
             }}
+            onDragEnd={() => {
+              dragging.current = [];
+              setDropAt(null);
+            }}
             onDragOver={(e) => {
+              if (filesDragged(e)) return dragFilesOver(e, dropIndexOver(e, i), i);
               e.preventDefault();
-              setDropAt(i);
+              setDropAt({ at: dropIndexOver(e, i), thumb: i });
             }}
             onDrop={(e) => {
+              if (filesDragged(e)) return dropFiles(e, dropIndexOver(e, i));
               e.preventDefault();
               e.stopPropagation();
               setDropAt(null);
-              moveTo(i);
+              moveTo(dropIndexOver(e, i));
             }}
           />
         ))}

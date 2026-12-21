@@ -14,7 +14,7 @@ The **Diagram** tab draws flowcharts on the page: steps, decisions and the conne
 ## Connect shapes
 
 - Choose the **Connector** tool and drag from one shape to another. The line follows the shapes when you move them.
-- Select shapes and click **Connect Shapes** to join them in order, top to bottom or left to right.
+- Select shapes and click **Connect Shapes** to join them in order, top to bottom or left to right. Shapes less than 1 pt out of line count as in line; change this with **Connect Shapes: In-Line Tolerance** in {{File > Preferences…}} › **Tools › Markup**.
 - **Elbow Connectors** draws right-angled lines. **Straight Connectors** draws direct ones.
 
 ## Add the next step quickly

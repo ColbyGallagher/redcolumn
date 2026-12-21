@@ -37,6 +37,7 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
 
 const viewer = {
   zoomFor: () => 1,
+  isPlaced: () => true,
   invalidate() {},
   setNavTool() {},
   mapPoint: (_from: number, _to: number, p: Point) => p,
@@ -639,6 +640,130 @@ test('nudgeScreen turns screen steps into page space by zoom, rotation, page and
     settings.set({ snapToGrid: prefs.snapToGrid });
   }
   await h.store.destroy();
+});
+
+test('a selected line hanging over a page edge is adjusted from the part on the next page', async () => {
+  const h = await setup();
+  await drawWith(h, 'line');
+  const [a] = h.store.all();
+  // Page 0 is 792 tall: the line runs from y 700 on it to y 850, 58 below its edge, which is 58 down page 1.
+  h.store.update(a!.id, { points: [[100, 700], [100, 850]] });
+  h.tools.setTool('select');
+  h.tools.select([a!.id]);
+  const v = viewer as unknown as { mapPoint: (from: number, to: number, p: Point) => Point };
+  const was = v.mapPoint;
+  const onPage = (t: Tools, kind: 'down' | 'move' | 'up', p: Point) =>
+    kind === 'down' ? t.pointerDown(pointer(), p, 1) : kind === 'move' ? t.pointerMove(pointer(), p, 1) : t.pointerUp(pointer({ buttons: 0 }), p, 1);
+  try {
+    // Page 1 starts where page 0 ends: a point at y on page 1 is y + 792 on page 0, and the reverse.
+    v.mapPoint = (from, to, p) => (from === to ? p : from === 1 ? [p[0], p[1] + 792] : [p[0], p[1] - 792]);
+    // The end handle, seen on page 1, drags the end.
+    onPage(h.tools, 'down', [100, 58]);
+    onPage(h.tools, 'move', [140, 108]);
+    onPage(h.tools, 'up', [140, 108]);
+    assert.deepEqual(h.store.get(a!.id)?.points, [[100, 700], [140, 900]], 'the end moved to page 0 point (140, 900)');
+    // The stroke on page 1 (page 0 y 800) moves the whole line.
+    onPage(h.tools, 'down', [120, 8]);
+    onPage(h.tools, 'move', [150, 8]);
+    onPage(h.tools, 'up', [150, 8]);
+    assert.deepEqual(h.store.get(a!.id)?.points, [[130, 700], [170, 900]], 'the whole line moved 30 right');
+    // A page that is not laid out with page 0 (single-page view) never routes to it.
+    const vp = viewer as unknown as { isPlaced: (i: number) => boolean };
+    vp.isPlaced = (i) => i !== 0;
+    onPage(h.tools, 'down', [150, 8]);
+    onPage(h.tools, 'move', [180, 8]);
+    onPage(h.tools, 'up', [180, 8]);
+    vp.isPlaced = () => true;
+    assert.deepEqual(h.store.get(a!.id)?.points, [[130, 700], [170, 900]], 'an unplaced page leaves it alone');
+    // A press nowhere near it on page 1 still starts nothing on the line.
+    onPage(h.tools, 'down', [500, 400]);
+    onPage(h.tools, 'up', [500, 400]);
+    assert.deepEqual(h.store.get(a!.id)?.points, [[130, 700], [170, 900]], 'empty page 1 leaves it alone');
+  } finally {
+    v.mapPoint = was;
+  }
+  await h.store.destroy();
+});
+
+/** Runs `body` with page 1 laid out straight under page 0 (792 tall), as in a continuous view. */
+async function withOverhang(body: (h: Harness, a: Markup, onPage: (kind: 'down' | 'move' | 'up', p: Point) => void) => Promise<void> | void) {
+  const h = await setup();
+  await drawWith(h, 'line');
+  const [a] = h.store.all();
+  h.store.update(a!.id, { points: [[100, 700], [100, 850]] });
+  h.tools.setTool('select');
+  h.tools.select([a!.id]);
+  const v = viewer as unknown as { mapPoint: (from: number, to: number, p: Point) => Point };
+  const was = v.mapPoint;
+  v.mapPoint = (from, to, p) => (from === to ? p : from === 1 ? [p[0], p[1] + 816] : [p[0], p[1] - 816]);
+  const onPage = (kind: 'down' | 'move' | 'up', p: Point) =>
+    kind === 'down' ? h.tools.pointerDown(pointer(), p, 1) : kind === 'move' ? h.tools.pointerMove(pointer(), p, 1) : h.tools.pointerUp(pointer({ buttons: 0 }), p, 1);
+  try {
+    await body(h, a!, onPage);
+  } finally {
+    v.mapPoint = was;
+    await h.store.destroy();
+  }
+}
+
+test('a press on the overhang picks a markup drawn on the next page over the selected line', async () => {
+  await withOverhang((h, a, onPage) => {
+    // Page 1 starts 24 below page 0's edge, so the line crosses page 1 at x 100 from y -24 down to y 34.
+    onPage('down', [100, 10]);
+    onPage('move', [130, 10]);
+    onPage('up', [130, 10]);
+    assert.deepEqual(h.store.get(a.id)?.points, [[130, 700], [130, 850]], 'with nothing on page 1 the stroke moves the line');
+  });
+  await withOverhang(async (h, a, onPage) => {
+    // A line of its own on page 1, over the spot where the overhang crosses it.
+    await drawWith(h, 'line');
+    const b = h.store.all().find((m) => m.id !== a.id)!;
+    h.store.update(b.id, { pageIndex: 1, points: [[80, 10], [120, 10]] });
+    h.tools.setTool('select');
+    h.tools.select([a.id]);
+    onPage('down', [100, 10]);
+    onPage('move', [130, 40]);
+    onPage('up', [130, 40]);
+    assert.deepEqual(h.store.get(a.id)?.points, [[100, 700], [100, 850]], 'the selected line stayed put');
+  });
+});
+
+test('a locked line, and a press with the line not laid out with it, are not taken onto its page', async () => {
+  await withOverhang((h, a, onPage) => {
+    h.store.update(a.id, { locked: true });
+    onPage('down', [100, 10]);
+    onPage('move', [130, 10]);
+    onPage('up', [130, 10]);
+    assert.deepEqual(h.store.get(a.id)?.points, [[100, 700], [100, 850]], 'locked');
+  });
+});
+
+test('Escape in an overhang drag lets go of it, and the next gesture starts fresh', async () => {
+  await withOverhang((h, a, onPage) => {
+    onPage('down', [100, 10]);
+    onPage('move', [130, 10]);
+    h.tools.cancel();
+    onPage('move', [160, 10]);
+    onPage('up', [160, 10]);
+    assert.deepEqual(h.store.get(a.id)?.points, [[100, 700], [100, 850]], 'cancelled drag restores the line and later moves do nothing');
+    assert.equal((h.tools as unknown as { overhang: unknown }).overhang, null);
+  });
+});
+
+test('two selected lines hanging over a page edge move together from the next page, and the cursor shows it', async () => {
+  await withOverhang(async (h, a, onPage) => {
+    await drawWith(h, 'line');
+    const b = h.store.all().find((m) => m.id !== a.id)!;
+    h.store.update(b.id, { points: [[200, 700], [200, 850]] });
+    h.tools.setTool('select');
+    h.tools.select([a.id, b.id]);
+    assert.equal(h.tools.hover([200, 10], 1), 'move', 'hovering the overhang shows the move cursor');
+    onPage('down', [200, 10]);
+    onPage('move', [220, 10]);
+    onPage('up', [220, 10]);
+    assert.deepEqual(h.store.get(a.id)?.points, [[120, 700], [120, 850]]);
+    assert.deepEqual(h.store.get(b.id)?.points, [[220, 700], [220, 850]]);
+  });
 });
 
 test('nudgeScreen gives each page its own offset', async () => {
@@ -3096,4 +3221,50 @@ test('Shift+Space steps down through the markups stacked under the pointer', asy
   const grouped = [0, 1, 2].map(() => (tools.selectNextUnderPointer(), selected().sort()));
   const both = [middle!, top!].sort();
   assert.deepEqual(grouped, [both, [bottom], both]);
+});
+
+test('Connect Shapes: rows do not chain, so a shape a point or more past the first starts a new row', async () => {
+  const shape = (id: string, x: number, y: number): Markup => ({ id, type: 'flowShape', flowShape: 'process', pageIndex: 0, points: [[x - 60, y - 30], [x + 60, y + 30]], style: { ...DEFAULT_STYLES.flowShape }, status: 'none', author: 'Tester', createdAt: 1, modifiedAt: 1 });
+  const h = await setup();
+  // Rows run top to bottom (spread down 301.2 beats across 100). Centres 100, 100.6 and 101.2 down:
+  // b is 0.6 from a (same row, left of a comes first), c is 1.2 from a but only 0.6 from b.
+  // Chaining through b would put all three in one row, ordered by x: c, b, a.
+  h.store.add(shape('a', 300, 100));
+  h.store.add(shape('b', 200, 100.6));
+  h.store.add(shape('c', 100, 101.2));
+  h.store.add(shape('d', 200, 401.2));
+  h.tools.setTool('select');
+  h.tools.select(['a', 'b', 'c', 'd']);
+  h.tools.connectSelected();
+  const joins = h.store.all().filter((m) => m.type === 'connector').map((m) => `${m.connect?.from?.id}>${m.connect?.to?.id}`).sort();
+  // First row {b, a} left to right, then c (a new row), then d.
+  assert.deepEqual(joins, ['a>c', 'b>a', 'c>d']);
+});
+
+test('Connect Shapes: a tolerance of 0 still groups shapes that are exactly in line', async () => {
+  const shape = (id: string, x: number, y: number): Markup => ({ id, type: 'flowShape', flowShape: 'process', pageIndex: 0, points: [[x - 60, y - 30], [x + 60, y + 30]], style: { ...DEFAULT_STYLES.flowShape }, status: 'none', author: 'Tester', createdAt: 1, modifiedAt: 1 });
+  const before = settings.get().connectInLineTolerance;
+  try {
+    const joins = async (tolerance: number, dy: number) => {
+      settings.set({ connectInLineTolerance: tolerance });
+      const h = await setup();
+      h.store.add(shape('a', 100, 100));
+      h.store.add(shape('b', 50, 100 + dy));
+      h.store.add(shape('c', 100, 400));
+      h.tools.setTool('select');
+      h.tools.select(['a', 'b', 'c']);
+      h.tools.connectSelected();
+      return h.store.all().filter((m) => m.type === 'connector').map((m) => `${m.connect?.from?.id}>${m.connect?.to?.id}`).sort();
+    };
+    // Exactly level: one row, the left one (b) first.
+    assert.deepEqual(await joins(0, 0), ['a>c', 'b>a']);
+    // A hair apart is a different row at 0, and the same row at the default.
+    assert.deepEqual(await joins(0, 0.5), ['a>b', 'b>c']);
+    assert.deepEqual(await joins(1, 0.5), ['a>c', 'b>a']);
+    // A larger tolerance joins rows that are further apart: 3 pt apart is one row at 5, two at 1.
+    assert.deepEqual(await joins(5, 3), ['a>c', 'b>a']);
+    assert.deepEqual(await joins(1, 3), ['a>b', 'b>c']);
+  } finally {
+    settings.set({ connectInLineTolerance: before });
+  }
 });
