@@ -589,6 +589,10 @@ msgstr "La création du PDF a échoué : {value}"
 msgid "Crop Image"
 msgstr "Recadrer l’image"
 
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/Ribbon.tsx
+msgid "Customize Toolbars…"
+msgstr ""
+
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts
 msgid "Cut"
 msgstr "Couper"
@@ -945,7 +949,7 @@ msgstr "En-têtes et pieds de page supprimés"
 msgid "Hide"
 msgstr "Masquer"
 
-#: apps/web/src/App.tsx
+#: apps/web/src/App.tsx apps/web/src/components/CustomizeToolbarsDialog.tsx
 msgid "Hide Group"
 msgstr "Masquer le groupe"
 
@@ -1613,6 +1617,10 @@ msgstr "Retirer des récents"
 #: apps/web/src/App.tsx apps/web/src/review/derivedDrafts.ts
 msgid "Remove header and footer"
 msgstr "Supprimer l’en-tête et le pied de page"
+
+#: apps/web/src/App.tsx apps/web/src/components/Ribbon.tsx
+msgid "Remove {command} from the Quick Access Toolbar"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Remove {toolLabel} from Toolbar"
@@ -3579,6 +3587,10 @@ msgstr "Listes de produits…"
 msgid "Publish…"
 msgstr "Publier…"
 
+#: apps/web/src/commands/appCommands.ts apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/QuickAccessBar.tsx
+msgid "Quick Access Toolbar"
+msgstr ""
+
 #: apps/web/src/commands/appCommands.ts
 msgid "Redo"
 msgstr "Rétablir"
@@ -3628,7 +3640,7 @@ msgstr "Examiner les échelles des feuilles…"
 msgid "Revisions…"
 msgstr "Révisions…"
 
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/Ribbon.tsx
+#: apps/web/src/commands/appCommands.ts apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/Ribbon.tsx
 msgid "Ribbon"
 msgstr "Ruban"
 
@@ -4179,7 +4191,7 @@ msgstr "Rendre le blanc transparent"
 msgid "Preview"
 msgstr "Aperçu"
 
-#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/FormsPanel.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/components/StitchPanel.tsx
+#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/FormsPanel.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/components/StitchPanel.tsx
 msgid "Reset"
 msgstr "Réinitialiser"
 
@@ -4619,7 +4631,7 @@ msgstr "Formule de quantité"
 msgid "Read {code} as: length × height (the measurement’s depth if it has one, else the Wall Height variable) × 2 sides ÷ the area of one board."
 msgstr "Lisez {code} ainsi : longueur × hauteur (la profondeur de la mesure si elle en a une, sinon la variable Hauteur de mur) × 2 faces ÷ la surface d’une plaque."
 
-#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/ModifyPanel.tsx apps/web/src/components/OfflinePrefs.tsx apps/web/src/components/ReorderList.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/ProjectMembersPanel.tsx
+#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/ModifyPanel.tsx apps/web/src/components/OfflinePrefs.tsx apps/web/src/components/ReorderList.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Remove"
 msgstr "Retirer"
 
@@ -7309,6 +7321,106 @@ msgstr "{input}{swatch}Comptage par défaut"
 msgid "{total} checked {total2, plural, one {result} other {results}} become a count with the symbol at the centre of each match."
 msgstr "{total} {total2, plural, one {résultat coché devient} other {résultats cochés deviennent}} un comptage avec le symbole au centre de chaque correspondance."
 
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx
+msgid "Add to My Commands"
+msgstr ""
+
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx
+msgid "Add to Quick Access"
+msgstr ""
+
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx
+msgid "Commands"
+msgstr ""
+
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx
+msgid "Customize Toolbars"
+msgstr ""
+
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/FormulaBuilder.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/review/ReleasePreviewDialog.tsx
+msgid "Done"
+msgstr "Terminé"
+
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx
+msgid "Find a command"
+msgstr ""
+
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx
+msgid "Groups on this tab"
+msgstr ""
+
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx
+msgid "Kept with the profile: switching profile brings its own toolbars."
+msgstr ""
+
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/Library.tsx apps/web/src/components/ToolChest.tsx
+msgid "Move Down"
+msgstr "Descendre"
+
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx
+msgid "Move Left"
+msgstr ""
+
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx
+msgid "Move Right"
+msgstr ""
+
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/Library.tsx apps/web/src/components/ToolChest.tsx
+msgid "Move Up"
+msgstr "Monter"
+
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx
+msgid "Move the group left"
+msgstr ""
+
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx
+msgid "Move the group right"
+msgstr ""
+
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/Ribbon.tsx
+msgid "My Commands"
+msgstr ""
+
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx
+msgid "My Commands on this tab"
+msgstr ""
+
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx
+msgid "Quick Access Toolbar commands"
+msgstr ""
+
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx
+msgid "Reset Quick Access"
+msgstr ""
+
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx
+msgid "Reset Ribbon"
+msgstr ""
+
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx
+msgid "Show Group"
+msgstr ""
+
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx
+msgid "Show the Quick Access Toolbar"
+msgstr ""
+
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx
+msgid "Tab"
+msgstr ""
+
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx
+msgid "The ribbon’s groups are arranged here while the ribbon is shown (Window › Toolbar Display)."
+msgstr ""
+
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx
+msgid "Type part of its name"
+msgstr ""
+
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx
+msgid "{group} (hidden)"
+msgstr ""
+
 #: apps/web/src/components/DeletePagesDialog.tsx
 msgid "A document needs at least one page: leave one out."
 msgstr "Un document doit comporter au moins une page : n’en supprimez pas une."
@@ -8596,10 +8708,6 @@ msgstr "{input}déc."
 #: apps/web/src/components/FormulaBuilder.tsx
 msgid "({fmt} before waste and rounding)"
 msgstr "({fmt} avant pertes et arrondi)"
-
-#: apps/web/src/components/FormulaBuilder.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/review/ReleasePreviewDialog.tsx
-msgid "Done"
-msgstr "Terminé"
 
 #: apps/web/src/components/FormulaBuilder.tsx
 msgid "For"
@@ -9896,14 +10004,6 @@ msgstr ""
 #: apps/web/src/components/Library.tsx
 msgid "More…"
 msgstr "Plus…"
-
-#: apps/web/src/components/Library.tsx apps/web/src/components/ToolChest.tsx
-msgid "Move Down"
-msgstr "Descendre"
-
-#: apps/web/src/components/Library.tsx apps/web/src/components/ToolChest.tsx
-msgid "Move Up"
-msgstr "Monter"
 
 #: apps/web/src/components/Library.tsx
 msgid "Move to Group"
@@ -12344,6 +12444,10 @@ msgid "Continuous Side by Side"
 msgstr "Côte à côte en continu"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Controls that do not fit on the toolbar fold into a More button instead of wrapping onto a second row, so selecting a markup never moves the page down. The ribbon's tabs also narrow before their names are cut."
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Copy Highlighted Text into Markup Comment"
 msgstr "Copier le texte surligné dans le commentaire du marquage"
 
@@ -12638,6 +12742,10 @@ msgstr "Conserver les instantanés en vectoriel"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Keep the Tool Active after Placing"
 msgstr "Garder l’outil actif après le placement"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Keep the Toolbar on One Row"
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "LZW"
@@ -15463,6 +15571,14 @@ msgstr "· {errors} n’ont pas pu être calculées (vérifiez les formules)"
 msgid "✎ set by hand{value}"
 msgstr "✎ défini manuellement{value}"
 
+#: apps/web/src/components/QuickAccessBar.tsx
+msgid "Customize Quick Access Toolbar"
+msgstr ""
+
+#: apps/web/src/components/QuickAccessBar.tsx
+msgid "{command} (Quick Access Toolbar)"
+msgstr ""
+
 #: apps/web/src/components/RecoveredMarkupsBar.tsx
 msgid "Keep"
 msgstr "Conserver"
@@ -16080,6 +16196,10 @@ msgid "Add Step"
 msgstr "Ajouter une étape"
 
 #: apps/web/src/components/Ribbon.tsx
+msgid "Add {command} to the Quick Access Toolbar"
+msgstr ""
+
+#: apps/web/src/components/Ribbon.tsx
 msgid "App"
 msgstr ""
 
@@ -16196,12 +16316,8 @@ msgid "Customize Ribbon"
 msgstr "Personnaliser le ruban"
 
 #: apps/web/src/components/Ribbon.tsx
-msgid "Customize Ribbon: show or hide groups"
-msgstr "Personnaliser le ruban : afficher ou masquer des groupes"
-
-#: apps/web/src/components/Ribbon.tsx
-msgid "Customize Ribbon…"
-msgstr "Personnaliser le ruban…"
+msgid "Customize Toolbars: the Quick Access Toolbar and the ribbon’s groups and commands"
+msgstr ""
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "Dark Pages"
@@ -16388,6 +16504,10 @@ msgid "Reference"
 msgstr "Référence"
 
 #: apps/web/src/components/Ribbon.tsx
+msgid "Remove {command} from My Commands"
+msgstr ""
+
+#: apps/web/src/components/Ribbon.tsx
 msgid "Report a Bug"
 msgstr ""
 
@@ -16502,10 +16622,6 @@ msgstr "Lignes fines"
 #: apps/web/src/components/Ribbon.tsx
 msgid "This model has no storeys or elevations to open"
 msgstr ""
-
-#: apps/web/src/components/Ribbon.tsx
-msgid "Tick the groups to show on each tab."
-msgstr "Cochez les groupes à afficher sur chaque onglet."
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "Toolbar display options"
