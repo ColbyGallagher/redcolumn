@@ -3,7 +3,6 @@ import { execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { promisify } from 'node:util';
@@ -30,6 +29,7 @@ import { createDb, type DbHandle } from './db.ts';
 import { checkMigrations, DEFAULT_MIGRATIONS_DIR, listMigrationFiles, runMigrations } from './migrate.ts';
 import { ensureReaderRole, READER_ROLE } from './syncFeed.ts';
 import { blankPdf, FrameInbox } from './testSupport.ts';
+import { makeTempDir } from '../../../scripts/lib/safe-node.mjs';
 
 const execFileAsync = promisify(execFile);
 const DATABASE_URL = process.env.DATABASE_URL?.trim();
@@ -238,7 +238,7 @@ describe('backup, restore, and schema upgrade lifecycle (Postgres 17)', { skip: 
     if (typeof tools === 'string' && process.env.CI) {
       throw new Error(`CI requires pg_dump and pg_restore for backup/restore tests: ${tools}`);
     }
-    tempRoot = await mkdtemp(join(tmpdir(), 'rc-backup-upgrade-'));
+    tempRoot = makeTempDir('rc-backup-upgrade-');
   });
 
   after(async () => {

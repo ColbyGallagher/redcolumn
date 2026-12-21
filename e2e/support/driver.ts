@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { expect, type Page } from '@playwright/test';
+import { escapeRegExp } from '../../scripts/lib/safe-node.mjs';
 
 const FIXTURES = resolve(import.meta.dirname, '../fixtures');
 
@@ -30,6 +31,8 @@ export type Pt = readonly [number, number];
 /** A markup as the assistant's list_markups reports it (pages are 1-based). */
 export interface MarkupInfo {
   id: string;
+  /** The markup's number in the Markups list. */
+  seq?: number;
   type: string;
   page: number;
   points: [number, number][];
@@ -52,7 +55,6 @@ export interface CommandInfo {
   checked?: boolean;
 }
 
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export function driver(page: Page) {
   const d = {
@@ -151,7 +153,7 @@ export function driver(page: Page) {
       for (const s of [title, ...subs]) {
         await page
           .locator('.menu-sub > .menu-item')
-          .filter({ has: page.locator('.label', { hasText: new RegExp(`^${escape(s)}$`) }) })
+          .filter({ has: page.locator('.label', { hasText: new RegExp(`^${escapeRegExp(s)}$`) }) })
           .last()
           .hover();
       }
@@ -160,7 +162,7 @@ export function driver(page: Page) {
     item(label: string) {
       return page
         .locator('.menu-drop .menu-item, .menu-flyout .menu-item')
-        .filter({ has: page.locator('.label', { hasText: new RegExp(`^${escape(label)}$`) }) })
+        .filter({ has: page.locator('.label', { hasText: new RegExp(`^${escapeRegExp(label)}$`) }) })
         .last();
     },
     /** Clicks a menu item: menuPath('Tools', 'Measure', 'Length'). */
@@ -170,6 +172,16 @@ export function driver(page: Page) {
       await d.item(last).click();
     },
     modal: () => page.locator('.modal').last(),
+    /** Opens the one-row toolbar's More panel, where the controls that do not fit on the bar are; a no-op when everything fits. */
+    async moreTools() {
+      const more = page.getByRole('button', { name: 'More tools' });
+      if ((await more.count()) && (await more.getAttribute('aria-expanded')) !== 'true') await more.click();
+    },
+    /** Closes the More panel again, so it no longer lies over the page; a no-op when it is closed. */
+    async lessTools() {
+      const more = page.getByRole('button', { name: 'More tools' });
+      if ((await more.count()) && (await more.getAttribute('aria-expanded')) === 'true') await more.click();
+    },
     async closeModal() {
       for (let i = 0; i < 4 && (await page.locator('.modal-backdrop').count()); i++) {
         const btn = page.locator('.modal .actions button, .modal button').filter({ hasText: /^(Cancel|Close)$/ }).last();
@@ -180,7 +192,7 @@ export function driver(page: Page) {
     },
     /** Opens a side panel by its rail button title. */
     async panel(title: string) {
-      const btn = page.locator('.rail button').filter({ hasText: new RegExp(`^\\s*${escape(title)}`) }).first();
+      const btn = page.locator('.rail button').filter({ hasText: new RegExp(`^\\s*${escapeRegExp(title)}`) }).first();
       const open = (await btn.getAttribute('class'))?.includes('active');
       if (!open) await btn.click();
     },
@@ -196,6 +208,27 @@ export function driver(page: Page) {
         } else window.__nb.tools.setTool(t);
       }, tool);
       await expect.poll(() => page.evaluate(() => window.__nb.tools.getState().tool)).toBe(tool);
+      // A tool can bring its format row, which resizes the view and fits the page again a frame later.
+      await d.settle();
+    },
+    /**
+     * Waits until the page stops moving on screen: two frames in a row with the same transform. Layout
+     * that follows a command (a format row, a command bar) resizes the view a frame or two later, and
+     * points worked out before that would be clicked where the page used to be.
+     */
+    async settle() {
+      await page.evaluate(async () => {
+        const v = window.__nb.viewer;
+        const where = () => JSON.stringify([v.pageToClient([0, 0], v.currentPageIndex), v.pageToClient([1000, 1000], v.currentPageIndex)]);
+        let last = where();
+        // A bounded number of frames, not a time: a view that never settles fails on its own assertion.
+        for (let frame = 0, still = 0; still < 2 && frame < 600; frame++) {
+          await new Promise((r) => requestAnimationFrame(r));
+          const now = where();
+          still = now === last ? still + 1 : 0;
+          last = now;
+        }
+      });
     },
     toolState() {
       return page.evaluate(() => {
@@ -227,6 +260,7 @@ export function driver(page: Page) {
       );
     },
     async drag(from: Pt, to: Pt, steps = 10) {
+      await d.settle();
       const a = await d.at(from);
       const b = await d.at(to);
       await page.mouse.move(a.x, a.y);
@@ -237,6 +271,7 @@ export function driver(page: Page) {
     },
     /** Clicks page points in turn; `finish` then presses Enter or double-clicks the last point. */
     async clicks(points: readonly Pt[], finish?: 'enter' | 'dbl') {
+      await d.settle();
       for (const p of points) {
         const c = await d.at(p);
         await page.mouse.click(c.x, c.y);

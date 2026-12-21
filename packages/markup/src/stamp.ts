@@ -1,4 +1,5 @@
 import type { Rect } from './model';
+import { escapeRegExp } from '@nb/sheets';
 
 /** Text laid over a stamp's artwork. Positions are fractions of the stamp's box (y down). */
 export interface StampArtText {
@@ -187,8 +188,7 @@ function fillFields(s: string, v: StampValues): string {
     .replace(/\{yyyy\}/gi, String(v.now.getFullYear()));
 }
 
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const fieldToken = (f: Pick<StampField, 'label'>) => new RegExp(`\\{${escapeRe(f.label.trim())}\\}`, 'gi');
+const fieldToken = (f: Pick<StampField, 'label'>) => new RegExp(`\\{${escapeRegExp(f.label.trim())}\\}`, 'gi');
 
 /**
  * Text fields' values with {User} and the date fields filled in now, for showing them before the
@@ -316,7 +316,7 @@ export function formStamp(content: StampContent): Pick<StampDef, 'lines' | 'fram
 /** Text with a field's `{Label}` taken out (the field was removed), spaces closed up. */
 export function removeFieldToken(text: string, label: string): string {
   if (!label.trim() || !fieldToken({ label }).test(text)) return text;
-  const token = `\\{${escapeRe(label.trim())}\\}`;
+  const token = `\\{${escapeRegExp(label.trim())}\\}`;
   // One space next to the token goes with it; the rest of the text is left as it was.
   return text.replace(new RegExp(` ${token}(?= |$)|^${token} ?|${token}`, 'gi'), '');
 }

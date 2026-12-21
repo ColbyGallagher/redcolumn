@@ -4,6 +4,7 @@ import { applySpanStyle, autoFormatList, autoSizedPoints, backspaceList, baseTex
 import { readDom, readSelection, renderRuns, setSelection, type RichState } from './richEditorDom';
 import { settings, useSettings } from '../settings/settings';
 import type { TileViewer } from '../viewer/TileViewer';
+import { useViewChange } from '../viewer/useViewChange';
 
 const MIN_EDIT_FONT_PX = 13;
 
@@ -86,6 +87,8 @@ function editorBackground(m: Markup): string | undefined {
 
 /** In-place editor positioned over a text box markup. Commits on blur, Esc or Ctrl+Enter. */
 export function TextEditor({ markup, store, viewer, onDone }: Props) {
+  // Placed over the drawing in screen pixels: follow the view as it pans and zooms.
+  useViewChange(viewer);
   const ref = useRef<HTMLDivElement>(null);
   const { spellCheck } = useSettings();
   /** The markup's own style as it is while editing (Ctrl+B with nothing selected changes it for the whole markup). */
