@@ -8406,6 +8406,10 @@ msgid "Hidden"
 msgstr "Ausgeblendet"
 
 #: apps/web/src/components/FormsPanel.tsx
+msgid "Keystroke"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
 msgid "Later in the tab order"
 msgstr "Später in der Tab-Reihenfolge"
 
@@ -8454,6 +8458,10 @@ msgid "Pattern{select}"
 msgstr "Muster{select}"
 
 #: apps/web/src/components/FormsPanel.tsx
+msgid "Phone number"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
 msgid "Printed only"
 msgstr "Nur gedruckt"
 
@@ -8486,6 +8494,14 @@ msgid "Size{input}"
 msgstr "Größe{input}"
 
 #: apps/web/src/components/FormsPanel.tsx
+msgid "Social security number"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
+msgid "Special (zip code, phone, SSN)"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
 msgid "Submit the form data"
 msgstr "Formulardaten senden"
 
@@ -8514,6 +8530,10 @@ msgid "This document has no form fields. Choose a type and draw a field on the p
 msgstr "Dieses Dokument hat keine Formularfelder. Wählen Sie einen Typ und zeichnen Sie ein Feld auf die Seite."
 
 #: apps/web/src/components/FormsPanel.tsx
+msgid "Time"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
 msgid "Tooltip{input}"
 msgstr "QuickInfo{input}"
 
@@ -8534,8 +8554,20 @@ msgid "When clicked"
 msgstr "Beim Klicken"
 
 #: apps/web/src/components/FormsPanel.tsx
+msgid "Zip code"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
+msgid "Zip code + 4"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
 msgid "to{input}"
 msgstr "bis{input}"
+
+#: apps/web/src/components/FormsPanel.tsx
+msgid "{count, plural, one {# part of the form's scripts is not run} other {# parts of the form's scripts are not run}}"
+msgstr ""
 
 #: apps/web/src/components/FormsPanel.tsx
 msgid "{count, plural, one {# required field} other {# required fields}} still empty: {names}"
