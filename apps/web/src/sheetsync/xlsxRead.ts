@@ -61,15 +61,16 @@ export class XlsxReadError extends Error {}
 const TOO_BIG = 'That workbook is too large to import.';
 const NOT_XLSX = 'That file is not an Excel workbook (.xlsx).';
 
-interface ZipEntry {
+export interface ZipEntry {
   method: number;
+  crc: number;
   packed: number;
   size: number;
   local: number;
 }
 
 /** The zip's entries by name, from its central directory. */
-function zipEntries(zip: Uint8Array): Map<string, ZipEntry> {
+export function zipEntries(zip: Uint8Array): Map<string, ZipEntry> {
   const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
   // An encrypted workbook, or an old .xls, is an OLE file rather than a zip.
   if (zip.length >= 8 && view.getUint32(0, false) === 0xd0cf11e0) throw new XlsxReadError('That workbook is password-protected or in the old .xls format. Save it as an unprotected .xlsx.');
@@ -92,7 +93,7 @@ function zipEntries(zip: Uint8Array): Map<string, ZipEntry> {
     const nameLen = view.getUint16(p + 28, true);
     const name = dec.decode(zip.subarray(p + 46, p + 46 + nameLen));
     if (view.getUint16(p + 8, true) & 1) throw new XlsxReadError('That workbook is password-protected. Save it without a password to open.');
-    out.set(name, { method: view.getUint16(p + 10, true), packed: view.getUint32(p + 20, true), size: view.getUint32(p + 24, true), local: view.getUint32(p + 42, true) });
+    out.set(name, { method: view.getUint16(p + 10, true), crc: view.getUint32(p + 16, true), packed: view.getUint32(p + 20, true), size: view.getUint32(p + 24, true), local: view.getUint32(p + 42, true) });
     p += 46 + nameLen + view.getUint16(p + 30, true) + view.getUint16(p + 32, true);
   }
   return out;
@@ -370,7 +371,7 @@ function readSheet(src: string, strings: readonly string[], dateStyle: readonly 
 }
 
 /** A relationship target as a part name: `worksheets/sheet1.xml` beside xl/workbook.xml → `xl/worksheets/sheet1.xml`. */
-function partName(target: string): string {
+export function partName(target: string): string {
   const out: string[] = [];
   for (const seg of (target.startsWith('/') ? target.slice(1) : `xl/${target}`).split('/')) {
     if (seg === '..') out.pop();
