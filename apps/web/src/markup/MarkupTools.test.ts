@@ -3222,3 +3222,49 @@ test('Shift+Space steps down through the markups stacked under the pointer', asy
   const both = [middle!, top!].sort();
   assert.deepEqual(grouped, [both, [bottom], both]);
 });
+
+test('Connect Shapes: rows do not chain, so a shape a point or more past the first starts a new row', async () => {
+  const shape = (id: string, x: number, y: number): Markup => ({ id, type: 'flowShape', flowShape: 'process', pageIndex: 0, points: [[x - 60, y - 30], [x + 60, y + 30]], style: { ...DEFAULT_STYLES.flowShape }, status: 'none', author: 'Tester', createdAt: 1, modifiedAt: 1 });
+  const h = await setup();
+  // Rows run top to bottom (spread down 301.2 beats across 100). Centres 100, 100.6 and 101.2 down:
+  // b is 0.6 from a (same row, left of a comes first), c is 1.2 from a but only 0.6 from b.
+  // Chaining through b would put all three in one row, ordered by x: c, b, a.
+  h.store.add(shape('a', 300, 100));
+  h.store.add(shape('b', 200, 100.6));
+  h.store.add(shape('c', 100, 101.2));
+  h.store.add(shape('d', 200, 401.2));
+  h.tools.setTool('select');
+  h.tools.select(['a', 'b', 'c', 'd']);
+  h.tools.connectSelected();
+  const joins = h.store.all().filter((m) => m.type === 'connector').map((m) => `${m.connect?.from?.id}>${m.connect?.to?.id}`).sort();
+  // First row {b, a} left to right, then c (a new row), then d.
+  assert.deepEqual(joins, ['a>c', 'b>a', 'c>d']);
+});
+
+test('Connect Shapes: a tolerance of 0 still groups shapes that are exactly in line', async () => {
+  const shape = (id: string, x: number, y: number): Markup => ({ id, type: 'flowShape', flowShape: 'process', pageIndex: 0, points: [[x - 60, y - 30], [x + 60, y + 30]], style: { ...DEFAULT_STYLES.flowShape }, status: 'none', author: 'Tester', createdAt: 1, modifiedAt: 1 });
+  const before = settings.get().connectInLineTolerance;
+  try {
+    const joins = async (tolerance: number, dy: number) => {
+      settings.set({ connectInLineTolerance: tolerance });
+      const h = await setup();
+      h.store.add(shape('a', 100, 100));
+      h.store.add(shape('b', 50, 100 + dy));
+      h.store.add(shape('c', 100, 400));
+      h.tools.setTool('select');
+      h.tools.select(['a', 'b', 'c']);
+      h.tools.connectSelected();
+      return h.store.all().filter((m) => m.type === 'connector').map((m) => `${m.connect?.from?.id}>${m.connect?.to?.id}`).sort();
+    };
+    // Exactly level: one row, the left one (b) first.
+    assert.deepEqual(await joins(0, 0), ['a>c', 'b>a']);
+    // A hair apart is a different row at 0, and the same row at the default.
+    assert.deepEqual(await joins(0, 0.5), ['a>b', 'b>c']);
+    assert.deepEqual(await joins(1, 0.5), ['a>c', 'b>a']);
+    // A larger tolerance joins rows that are further apart: 3 pt apart is one row at 5, two at 1.
+    assert.deepEqual(await joins(5, 3), ['a>c', 'b>a']);
+    assert.deepEqual(await joins(1, 3), ['a>b', 'b>c']);
+  } finally {
+    settings.set({ connectInLineTolerance: before });
+  }
+});
