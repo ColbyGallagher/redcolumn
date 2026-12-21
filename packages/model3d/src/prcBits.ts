@@ -70,7 +70,7 @@ export class PrcBitReader {
   }
 
   bit(): boolean {
-    const byte = this.pos >>> 3;
+    const byte = Math.floor(this.pos / 8);
     if (byte >= this.bytes.length) throw new Error('PRC data ends early');
     const v = (this.bytes[byte]! >> (7 - (this.pos & 7))) & 1;
     this.pos++;

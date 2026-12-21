@@ -107,6 +107,12 @@ test('hostile input: an unsigned integer or integer with too many continuation b
   const endless = new Uint8Array(64).fill(0xff);
   assert.throws(() => new PrcBitReader(endless).uint(), /too long/);
   assert.throws(() => new PrcBitReader(endless).int(), /too long/);
+  // The cap is exact: a flag bit and a byte, five times, then the closing 0 bit is read; a sixth is refused.
+  const run = (n: number) => bytesOf('100000001'.repeat(n) + '0');
+  assert.doesNotThrow(() => new PrcBitReader(run(5)).uint());
+  assert.doesNotThrow(() => new PrcBitReader(run(5)).int());
+  assert.throws(() => new PrcBitReader(run(6)).uint(), /too long/);
+  assert.throws(() => new PrcBitReader(run(6)).int(), /too long/);
 });
 
 test('hostile input: counts, strings and user data larger than the bits left are refused before any allocation', () => {
@@ -128,13 +134,13 @@ test('hostile input: every prefix of a valid stream either reads or throws, neve
   const full = w.finish();
   const read = (r: PrcBitReader) => [r.uint(), r.int(), r.string(), r.double(), r.double(), r.double(), r.userData()];
   assert.doesNotThrow(() => read(new PrcBitReader(full)));
-  for (let n = 0; n < full.length - 1; n++) assert.throws(() => read(new PrcBitReader(full.subarray(0, n))), Error);
+  for (let n = 0; n < full.length; n++) assert.throws(() => read(new PrcBitReader(full.subarray(0, n))), Error);
 });
 
 test('hostile input: a double with no valid code, or a repeat of a byte that does not exist, is an error', () => {
   // No bits at all.
   assert.throws(() => new PrcBitReader(new Uint8Array(0)).double(), /ends early/);
-  // Every pattern of the first three bytes either reads or throws an Error; none loops or overruns.
+  // Every pattern of the first two bytes (the rest fixed) either reads or throws an Error; none loops or overruns.
   for (let a = 0; a < 256; a++) {
     for (let b = 0; b < 256; b += 5) {
       const r = new PrcBitReader(Uint8Array.of(a, b, 0xaa, 0x55, 0xff, 0x00, 0x13, 0x77, 0xc3, 0x3c, 0x81, 0x7e));
