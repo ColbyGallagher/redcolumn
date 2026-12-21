@@ -3200,8 +3200,8 @@ msgid "Connect Shapes"
 msgstr "Connecter les formes"
 
 #: apps/web/src/commands/appCommands.ts
-msgid "Convert Drawing Again… (Experimental)"
-msgstr "Reconvertir le dessin… (expérimental)"
+msgid "Convert Drawing Again…"
+msgstr "Reconvertir le dessin…"
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Convert to Cloud"
@@ -5828,10 +5828,6 @@ msgstr "Détails"
 #: apps/web/src/components/CadReportBar.tsx
 msgid "Drawing conversion"
 msgstr "Conversion du dessin"
-
-#: apps/web/src/components/CadReportBar.tsx apps/web/src/components/PreferencesDialog.tsx
-msgid "Experimental"
-msgstr "Expérimental"
 
 #: apps/web/src/components/CadReportBar.tsx
 msgid "Hide Details"
@@ -12352,6 +12348,10 @@ msgid "Continuous Side by Side"
 msgstr "Côte à côte en continu"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Controls that do not fit on the toolbar fold into a More button instead of wrapping onto a second row, so selecting a markup never moves the page down. The ribbon's tabs also narrow before their names are cut."
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Copy Highlighted Text into Markup Comment"
 msgstr "Copier le texte surligné dans le commentaire du marquage"
 
@@ -12490,6 +12490,10 @@ msgstr "Effacer des marquages entiers"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Exclude Filtered Markups on Export"
 msgstr "Exclure les marquages filtrés à l’exportation"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Experimental"
+msgstr "Expérimental"
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Export PDF as Image Colourspace"
@@ -12646,6 +12650,10 @@ msgstr "Conserver les instantanés en vectoriel"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Keep the Tool Active after Placing"
 msgstr "Garder l’outil actif après le placement"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Keep the Toolbar on One Row"
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "LZW"
