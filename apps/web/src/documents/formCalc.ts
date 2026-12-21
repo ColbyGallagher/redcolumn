@@ -417,7 +417,9 @@ function trimEnds(s: string, start = true, end = true): string {
 export function fcNumber(v: FcValue): number {
   if (v === null) return 0;
   if (typeof v === 'number') return v;
-  return isFcNumeric(v) ? Number(v.trim()) : 0;
+  // Trimmed once: a huge text is not scanned twice.
+  const text = v.trim();
+  return NUMERIC.test(text) ? Number(text) : 0;
 }
 
 /** Whether a value reads as a number (a number, or text that is one). */
@@ -599,13 +601,28 @@ const BUILTINS: Record<string, (a: FcValue[]) => FcValue> = {
   stuff: (a) => {
     if (a[0] === null) return null;
     const s = fcString(a[0] ?? null);
-    const start = Math.max(0, fcNumber(a[1] ?? 1) - 1);
+    // Not above 0 (also when not a number) counts as 0, so a NaN never reaches slice, which would read it as the start.
+    const above0 = (n: number) => (n > 0 ? n : 0);
+    const start = above0(fcNumber(a[1] ?? 1) - 1);
     const put = fcString(a[3] ?? null);
     fcLength(s.length + put.length);
-    return s.slice(0, start) + put + s.slice(start + Math.max(0, fcNumber(a[2] ?? 0)));
+    return s.slice(0, start) + put + s.slice(start + above0(fcNumber(a[2] ?? 0)));
   },
   hasvalue: (a) => (a[0] !== null && a[0] !== undefined && fcString(a[0]).trim() !== '' ? 1 : 0),
-  oneof: (a) => (a.slice(1).some((x) => binaryOp('==', a[0] ?? null, x) === 1) ? 1 : 0),
+  oneof: (a) => {
+    const target = a[0] ?? null;
+    // The target is read as a number at most once, however many candidates are given: a huge text
+    // is not scanned again for each one.
+    let targetNumber: number | undefined;
+    return a.slice(1).some((x) => {
+      if (target === null || x === null) return target === null && x === null;
+      if (typeof target === 'string' && typeof x === 'string') return target === x;
+      targetNumber ??= fcNumber(target);
+      return targetNumber === fcNumber(x);
+    })
+      ? 1
+      : 0;
+  },
   within: (a) => {
     if (a[0] === null) return null;
     return binaryOp('>=', a[0]!, a[1] ?? null) === 1 && binaryOp('<=', a[0]!, a[2] ?? null) === 1 ? 1 : 0;
@@ -799,7 +816,7 @@ export class FormCalc {
         const head = parts.slice(0, -1);
         const last = parts.at(-1)!;
         if (!head.length) {
-          for (const o of this.host.lookup(last.name, this.indexOf(last.index, scopes))) this.host.set(o, null, v);
+          for (const o of this.host.lookup(last.deep ? `..${last.name}` : last.name, this.indexOf(last.index, scopes))) this.host.set(o, null, v);
           return v;
         }
         const owner = this.resolve(head, scopes);

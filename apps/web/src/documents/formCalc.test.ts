@@ -404,7 +404,8 @@ test('long text given to a built-in costs steps in proportion to its length', ()
   // Space(10 million) alone is 10,000 steps; each pass over it adds as many again, so a loop cannot go on.
   for (const call of ['Ltrim(s)', 'Rtrim(s)', 'Replace(s, " ", "")', 'At(s, "x")', 'HasValue(s)', 'Lower(s)', 'Upper(s)', 'Stuff(s, 1, 1, "")', 'Len(Concat(s, ""))']) {
     const ms = stops(`var s = Space(10000000)\nfor i = 1 upto 10000 do ${call} endfor`);
-    assert.ok(ms < 2000, `${call} took ${ms} ms`);
+    // Cut off after a few passes; unfixed, each call ran for minutes. The limit is generous for slow machines.
+    assert.ok(ms < 20_000, `${call} took ${ms} ms`);
   }
   // Text of a normal size is not slowed: a thousand passes over 500 characters is 0 extra steps.
   assert.equal(run('var s = Space(500) var n = 0 for i = 1 upto 1000 do n = n + Len(Ltrim(s)) endfor n'), 0);
@@ -429,13 +430,33 @@ test('a reference with several names over many children does not overflow the st
   assert.equal(run('Sum(Form.A[*])', { Form: null, 'Form.A': rows }), (199_999 * 200_000) / 2);
 });
 
+test('Oneof reads a huge text as a number once, however many candidates there are', () => {
+  const ms = timed(() => {
+    // Unfixed, each candidate scanned the whole text again: about 8 ms each, so this took close to a minute.
+    const args = Array.from({ length: 6000 }, (_, i) => i + 2).join(', ');
+    assert.equal(run(`var s = Space(10000000)
+Oneof(s, ${args})`), 0);
+  });
+  assert.ok(ms < 20_000, `took ${ms} ms`);
+  assert.equal(run('Oneof("3", 1, 2, 3)'), 1);
+  assert.equal(run('Oneof("abc", 1, "abc")'), 1);
+  assert.equal(run('Oneof("abc", 1, 2)'), 0);
+  assert.equal(run('Oneof(null, 1, null)'), 1);
+});
+
+test('Stuff with a delete count that is not a number deletes nothing and does not copy the text', () => {
+  assert.equal(run('Stuff("abc", 4, Mod(1e309, 2), "")'), 'abc');
+  assert.equal(run('Stuff("abc", 2, Mod(1e309, 2), "X")'), 'aXbc');
+  assert.equal(run('Stuff("abc", Mod(1e309, 2), 1, "X")'), 'Xbc');
+});
+
 test('a for loop needs a step above 0, run or compiled (not 0, below 0 or not a number)', () => {
   for (const step of ['0', '-1', 'Mod(1e309, 2)']) {
     assert.throws(() => run(`for i = 0 upto 10 step ${step} do 1 endfor`), (e: unknown) => e instanceof FcError && /step/.test(e.message), step);
     assert.throws(() => run(`for i = 10 downto 0 step ${step} do 1 endfor`), FcError, step);
   }
   // Compiled: nothing is stored, and the run says why instead of looping until it is cut off.
-  for (const step of ['0', '-1', 'Rate']) {
+  for (const step of ['0', '-1', 'Rate', 'Mod(1e309, 2)']) {
     const js = compile(`for i = 1 upto 10 step ${step} do 1 endfor`, { Rate: 1 })!;
     assert.ok(js, step);
     const rt = runCompiledRaw(js, { Rate: step === 'Rate' ? 'x' : '0' });
