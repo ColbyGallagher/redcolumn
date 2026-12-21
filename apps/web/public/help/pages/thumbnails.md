@@ -43,6 +43,10 @@ Drag a page (or a selection of pages) and drop it on the page it should go next 
 
 To reach a page that is out of view, hold the dragged page near the top or bottom of the panel and the thumbnails scroll.
 
+## Insert pages by dropping a file
+
+Drag a PDF from your file manager onto the thumbnails and its pages are inserted where you drop it: before or after the page under the pointer, by the same halves as when you reorder pages, or at the end if you drop it below the last page. Drop several files to insert them all, in the order they were dropped. Drawings (DWG, DXF) and pictures go in the same way as with {{Document > Insert > Pages from PDF…}}.
+
 ## The Document menu
 
 Every page command is also in the {{Document}} menu:
