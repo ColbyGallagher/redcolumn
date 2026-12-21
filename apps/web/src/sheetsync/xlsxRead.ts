@@ -1,3 +1,4 @@
+import { InflateLimitError, inflateBounded } from '@nb/markup/inflate';
 import type { SheetState } from './xlsx';
 
 /**
@@ -99,31 +100,11 @@ function zipEntries(zip: Uint8Array): Map<string, ZipEntry> {
 
 /** Inflates raw deflate data, stopping once it passes `limit` bytes: the size a zip declares is not to be trusted. */
 async function inflateRaw(data: Uint8Array, limit: number): Promise<Uint8Array> {
-  const reader = new Blob([data as BlobPart]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
   try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.length;
-      if (total > limit) {
-        void reader.cancel().catch(() => undefined);
-        throw new XlsxReadError(TOO_BIG);
-      }
-      chunks.push(value);
-    }
+    return await inflateBounded(data, { format: 'deflate-raw', limit });
   } catch (err) {
-    if (err instanceof XlsxReadError) throw err;
-    throw new XlsxReadError(NOT_XLSX);
+    throw new XlsxReadError(err instanceof InflateLimitError ? TOO_BIG : NOT_XLSX);
   }
-  const out = new Uint8Array(total);
-  let p = 0;
-  for (const c of chunks) {
-    out.set(c, p);
-    p += c.length;
-  }
-  return out;
 }
 
 /** Unpacks parts on request, keeping count of the bytes unpacked so far. */

@@ -679,6 +679,9 @@ function clickSpec(tool: Tool): { min: number; fixed?: number; closes?: boolean 
   return (isMarkupTool(tool) && CLICK_SHAPES[tool]) || null;
 }
 
+/** Shapes whose centres are less than this many points apart across the joining direction count as in line. */
+const CONNECT_IN_LINE_TOLERANCE = 1;
+
 /**
  * Viewer overlay implementing CAD-style markup and measurement tools. Committed markups
  * live in the MarkupStore; in-progress gestures are kept local and written once when finished,
@@ -847,6 +850,13 @@ export class MarkupTools implements ViewerOverlay {
 
   /** Box types: the corner (a circle's centre) a click placed, waiting for its size. */
   private sketchAnchor: SketchAnchor | null = null;
+  /** The markup tool (and its Tool Library preset) that was armed when Symbol Search was picked. */
+  private armedBeforeSearch: { tool: Tool; preset: ToolPreset | null } | null = null;
+
+  /** The tool armed before Symbol Search, so the counts it makes are that tool's (a Duplex Outlet count, say). */
+  toolBeforeSearch(): { tool: Tool; preset: ToolPreset | null } | null {
+    return this.armedBeforeSearch;
+  }
 
   private sketchState(): SketchState | null {
     if (!settings.get().sketchToScale) return null;
@@ -1123,6 +1133,7 @@ export class MarkupTools implements ViewerOverlay {
       });
       return;
     }
+    if (tool === 'visualSearch' && this.state.tool !== 'visualSearch') this.armedBeforeSearch = isMarkupTool(this.state.tool) ? { tool: this.state.tool, preset: this.state.preset } : null;
     // Switching tools completes a measurement in progress (e.g. a count) rather than losing it.
     if (this.gesture?.kind === 'multi') this.finish();
     this.sketchAnchor = null;
@@ -1598,7 +1609,16 @@ export class MarkupTools implements ViewerOverlay {
     const cs = shapes.map(centre);
     const spread = (i: 0 | 1) => Math.max(...cs.map((c) => c[i])) - Math.min(...cs.map((c) => c[i]));
     const [major, minor] = spread(1) >= spread(0) ? [1, 0] : [0, 1];
-    const ordered = [...shapes].sort((a, b) => centre(a)[major]! - centre(b)[major]! || centre(a)[minor]! - centre(b)[minor]!);
+    // Shapes in line to within a point (as clicks place them) count as in line, so the other axis decides.
+    // Grouping from each group's first shape keeps that a consistent order; comparing pairs would not be.
+    const byMajor = [...shapes].sort((a, b) => centre(a)[major]! - centre(b)[major]!);
+    const ordered: Markup[] = [];
+    for (let i = 0; i < byMajor.length; ) {
+      let j = i + 1;
+      while (j < byMajor.length && centre(byMajor[j]!)[major]! - centre(byMajor[i]!)[major]! < CONNECT_IN_LINE_TOLERANCE) j++;
+      ordered.push(...byMajor.slice(i, j).sort((a, b) => centre(a)[minor]! - centre(b)[minor]!));
+      i = j;
+    }
     const joined = new Set(
       store
         .forPage(ordered[0]!.pageIndex)

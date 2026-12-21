@@ -1,4 +1,5 @@
-import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, PDFRef, StandardFonts, type PDFFont, type PDFObject } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, PDFRef, StandardFonts, type PDFFont, type PDFObject } from 'pdf-lib';
+import { decodePdfStream } from './inflateBounded';
 import { arr, dict, nameOf, num, PdfName, refNum, str, type PdfDictValue, type PdfExtras, type PdfPageExtras, type PdfValue } from './bluebeam';
 import { toPdfValue } from './pdfValue';
 import { PATTERN_TILE, readPatternTile } from './bluebeamHatch';
@@ -143,7 +144,7 @@ function apImageAxes(ctx: PDFDocument['context'], entry: PDFObject): number[] | 
     const n = ap.lookup(PDFName.of('N'));
     if (!(n instanceof PDFRawStream)) return null;
     const xobjects = n.dict.lookupMaybe(PDFName.of('Resources'), PDFDict)?.lookupMaybe(PDFName.of('XObject'), PDFDict);
-    const bytes = decodePDFRawStream(n).decode();
+    const bytes = decodePdfStream(n);
     // An image markup's appearance is a few operators; anything long is something else.
     if (!xobjects || bytes.length > 100_000) return null;
     const matrix = n.dict.lookupMaybe(PDFName.of('Matrix'), PDFArray)?.asArray().map((x) => (x instanceof PDFNumber ? x.asNumber() : NaN));
@@ -188,7 +189,7 @@ function apDraw(ctx: PDFDocument['context'], entry: PDFObject, font: PDFFont): P
     const sx = Math.abs(rect[2]! - rect[0]!) / (Math.max(...xs) - Math.min(...xs) || 1);
     const sy = Math.abs(rect[3]! - rect[1]!) / (Math.max(...ys) - Math.min(...ys) || 1);
     const place: Matrix = [a * sx, b * sy, c * sx, d * sy, (e - Math.min(...xs)) * sx + Math.min(rect[0]!, rect[2]!), (f - Math.min(...ys)) * sy + Math.min(rect[1]!, rect[3]!)];
-    const drawn = readAppearance(new TextDecoder('latin1').decode(decodePDFRawStream(n).decode()), place, (text, size) => {
+    const drawn = readAppearance(new TextDecoder('latin1').decode(decodePdfStream(n)), place, (text, size) => {
       try {
         return font.widthOfTextAtSize(text, size);
       } catch {
@@ -276,13 +277,13 @@ export async function imageDataUrl(obj: PDFObject | undefined): Promise<string |
     if (!width || !height || bpc !== 8) return null;
     const components = colorComponents(d.lookup(PDFName.of('ColorSpace')));
     if (!components) return null;
-    const data = unpredict(decodePDFRawStream(obj).decode(), d.lookup(PDFName.of('DecodeParms')), width, components);
+    const data = unpredict(decodePdfStream(obj), d.lookup(PDFName.of('DecodeParms')), width, components);
     let alpha: Uint8Array | null = null;
     const smask = d.lookup(PDFName.of('SMask'));
     if (smask instanceof PDFRawStream) {
       const sw = num(simple(smask.dict.lookup(PDFName.of('Width'))));
       const sh = num(simple(smask.dict.lookup(PDFName.of('Height'))));
-      if (sw === width && sh === height) alpha = unpredict(decodePDFRawStream(smask).decode(), smask.dict.lookup(PDFName.of('DecodeParms')), width, 1);
+      if (sw === width && sh === height) alpha = unpredict(decodePdfStream(smask), smask.dict.lookup(PDFName.of('DecodeParms')), width, 1);
     }
     const rgba = samplesToRgba(width, height, components, data, alpha);
     return rgba ? rgbaToPngDataUrl(width, height, rgba) : null;

@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { DEFAULT_MIGRATIONS_DIR } from './migrate.ts';
 import { lintMigrations, lintMigrationSql } from './migrationLint.ts';
+import { makeTempDir } from '../../../scripts/lib/safe-node.mjs';
 
 describe('migration lint', () => {
   let tempRoot: string;
 
   before(async () => {
-    tempRoot = await mkdtemp(join(tmpdir(), 'rc-mig-lint-'));
+    tempRoot = makeTempDir('rc-mig-lint-');
   });
 
   after(async () => {

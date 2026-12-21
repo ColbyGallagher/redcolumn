@@ -790,6 +790,10 @@ msgid "Export Pages"
 msgstr "Seiten exportieren"
 
 #: apps/web/src/App.tsx
+msgid "Export cancelled; nothing was saved."
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Export failed: {error}"
 msgstr "Export fehlgeschlagen: {error}"
 
@@ -1437,6 +1441,10 @@ msgstr "Seitenbeschriftungen aus Bereich…"
 #: apps/web/src/App.tsx
 msgid "Page operation failed: {value}"
 msgstr "Seitenvorgang fehlgeschlagen: {value}"
+
+#: apps/web/src/App.tsx
+msgid "Page {number} of {count}"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Page {number}: reading text ({number2} of {count})"
@@ -2672,6 +2680,10 @@ msgid "{name} saved: the register in a copy of {name2}."
 msgstr "{name} gespeichert: das Register in einer Kopie von {name2}."
 
 #: apps/web/src/App.tsx
+msgid "{name} was closed before its turn came."
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "{name} was not opened: it needs its password."
 msgstr "{name} wurde nicht geöffnet: Das Kennwort wird benötigt."
 
@@ -3860,6 +3872,61 @@ msgstr "redcolumn-Community"
 msgid "redcolumn Home Page"
 msgstr ""
 
+#. words people may type to find New PDF, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "blank create"
+msgstr ""
+
+#. words people may type to find the Length tool, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "distance measure"
+msgstr ""
+
+#. words people may type to find Keyboard Shortcuts, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "keys hotkeys keyboard"
+msgstr ""
+
+#. words people may type to find Combine, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "merge join"
+msgstr ""
+
+#. words people may type to find Print, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "plot"
+msgstr ""
+
+#. words people may type to find Calibrate, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "scale set scale calibration"
+msgstr ""
+
+#. words people may type to find Find Text, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "search"
+msgstr ""
+
+#. words people may type to find Preferences, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "settings options"
+msgstr ""
+
+#. words people may type to find the Area tool, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "square footage measure"
+msgstr ""
+
+#. words people may type to find the Count tool, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "tally quantity"
+msgstr ""
+
+#. words people may type to find Rotate Pages, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "turn"
+msgstr ""
+
 #: apps/web/src/components/AccessPrefs.tsx
 msgid "Access in use:"
 msgstr "Verwendeter Zugriff:"
@@ -4628,7 +4695,7 @@ msgstr "Dieser Browser würde Meine Baugruppen nicht behalten (privates Fenster 
 msgid "This document is read-only; assemblies can be viewed and exported but not changed."
 msgstr "Dieses Dokument ist schreibgeschützt; Baugruppen können angezeigt und exportiert, aber nicht geändert werden."
 
-#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/takeoff/reports.ts
+#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/takeoff/reports.ts
 msgid "Unit"
 msgstr "Einheit"
 
@@ -5787,8 +5854,20 @@ msgid "How long is the {value} extent of the line you drew in reality?"
 msgstr "Wie lang ist die {value} Ausdehnung der gezeichneten Linie in Wirklichkeit?"
 
 #: apps/web/src/components/CalibrateDialog.tsx
+msgid "Real length"
+msgstr ""
+
+#: apps/web/src/components/CalibrateDialog.tsx
+msgid "Scale: {scale}"
+msgstr ""
+
+#: apps/web/src/components/CalibrateDialog.tsx
 msgid "Set scale"
 msgstr "Maßstab festlegen"
+
+#: apps/web/src/components/CalibrateDialog.tsx
+msgid "The line is {length} long on the sheet."
+msgstr ""
 
 #: apps/web/src/components/CalibrateDialog.tsx
 msgid "e.g. 12.5, 300mm or 25'-6\""
@@ -9422,6 +9501,22 @@ msgstr "die Produktliste"
 msgid "{used} assembly {used2, plural, one {item uses} other {items use}} “{name}”. Delete it anyway? They keep their own fields but lose the item’s defaults."
 msgstr "{used} {used2, plural, one {Baugruppenposition verwendet} other {Baugruppenpositionen verwenden}} „{name}“. Trotzdem löschen? Sie behalten ihre eigenen Felder, verlieren aber die Standardwerte der Position."
 
+#: apps/web/src/components/JobsBar.tsx
+msgid "Cancel all ({count})"
+msgstr ""
+
+#: apps/web/src/components/JobsBar.tsx
+msgid "Cancel {label}"
+msgstr ""
+
+#: apps/web/src/components/JobsBar.tsx
+msgid "Jobs"
+msgstr ""
+
+#: apps/web/src/components/JobsBar.tsx apps/web/src/components/SlowDrawingPrompt.tsx
+msgid "{done} of {total}"
+msgstr "{done} von {total}"
+
 #: apps/web/src/components/LabelRegionsPanel.tsx
 msgid "A-101 Floor plan"
 msgstr "A-101 Grundriss"
@@ -10545,6 +10640,10 @@ msgstr "Keine Markierungen entsprechen dem Filter."
 #: apps/web/src/components/MarkupList.tsx
 msgid "On page{select}"
 msgstr "Auf Seite{select}"
+
+#: apps/web/src/components/MarkupList.tsx
+msgid "Pick a markup or measurement tool, then draw on the page."
+msgstr ""
 
 #: apps/web/src/components/MarkupList.tsx
 msgid "Reply by {author}"
@@ -16481,6 +16580,10 @@ msgid "Drawing scale for this page"
 msgstr "Zeichnungsmaßstab für diese Seite"
 
 #: apps/web/src/components/ScaleControl.tsx
+msgid "Drawing scale for this page, calibrated: {scale}"
+msgstr ""
+
+#: apps/web/src/components/ScaleControl.tsx
 msgid "Scale Not Set"
 msgstr "Maßstab nicht festgelegt"
 
@@ -18389,10 +18492,6 @@ msgid "is"
 msgstr "wird"
 
 #: apps/web/src/components/SlowDrawingPrompt.tsx
-msgid "{done} of {total}"
-msgstr "{done} von {total}"
-
-#: apps/web/src/components/SlowDrawingPrompt.tsx
 msgid "{n} {failed, plural, one {sheet} other {sheets}} came out different and {value} drawn as before."
 msgstr "{n} {failed, plural, one {Blatt} other {Blätter}} kamen anders heraus und {value} wie bisher gezeichnet."
 
@@ -19981,6 +20080,14 @@ msgid "Marker shape or custom symbol"
 msgstr "Markerform oder eigenes Symbol"
 
 #: apps/web/src/components/ToolBar.tsx
+msgid "More tools"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "More tools: the ones that do not fit on the bar"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
 msgid "New layer…"
 msgstr "Neue Ebene…"
 
@@ -20954,7 +21061,7 @@ msgstr "Sitzungsname{input}"
 msgid "Start a New Session"
 msgstr "Neue Sitzung starten"
 
-#: apps/web/src/components/sessions/SessionDialogs.tsx
+#: apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/jobs/jobQueue.ts
 msgid "Starting…"
 msgstr "Wird gestartet…"
 
@@ -23957,6 +24064,26 @@ msgstr "Volumen"
 msgctxt "tool"
 msgid "Zoom"
 msgstr "Zoom"
+
+#: apps/web/src/jobs/jobQueue.ts
+msgid "Cancelling…"
+msgstr ""
+
+#: apps/web/src/jobs/jobQueue.ts
+msgid "Waiting…"
+msgstr ""
+
+#: apps/web/src/jobs/jobQueue.ts
+msgid "about {count} h {count2} min left"
+msgstr ""
+
+#: apps/web/src/jobs/jobQueue.ts
+msgid "about {count} min left"
+msgstr ""
+
+#: apps/web/src/jobs/jobQueue.ts
+msgid "about {count} s left"
+msgstr ""
 
 #: apps/web/src/library/catalog.ts
 msgid "\"{name}\" does not match the library's list, so it was not added. Try again later."
