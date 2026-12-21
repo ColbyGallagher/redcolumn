@@ -1,4 +1,5 @@
 import { expect, openRibbonGroup, test, type App } from '../support/app.ts';
+import type { JSHandle, Page } from '@playwright/test';
 
 // The 3D viewer (issue #191): an IFC file opens in a document tab and draws in 3D. The model is the
 // synthetic Kestrel Road IFC (scripts/roadset/ifc.mjs), kept with the demo sets.
@@ -6,6 +7,19 @@ const MODEL = '../../docs/demo-sets/kestrel-road-revA.ifc';
 
 /** plan.pdf's first page registered to MGA zone 56 around the Kestrel Road model (about 1:1300, north up). */
 const PLAN_REGION = {"id":"geo-e2e","pageIndex":0,"name":"Plan","bounds":[[40,60],[572,60],[572,732],[40,732]],"points":[{"at":[40,60],"lat":-33.89454238322232,"lon":151.03445250976299},{"at":[40,396],"lat":-33.90004896332057,"lon":151.03432611648154},{"at":[40,732],"lat":-33.905555538072605,"lon":151.03419968886823},{"at":[306,60],"lat":-33.894625704223095,"lon":151.039680094709},{"at":[306,396],"lat":-33.900132301522234,"lon":151.0395540370585},{"at":[306,732],"lat":-33.90563889347734,"lon":151.0394279451672},{"at":[572,60],"lat":-33.89470880359133,"lon":151.04490770110934},{"at":[572,396],"lat":-33.90021541804564,"lon":151.04478197909535},{"at":[572,732],"lat":-33.90572202715807,"lon":151.04465622293165}],"projection":{"kind":"transverseMercator","lon0":153,"ellipsoid":{"a":6378137,"f":0.003352810681182319}},"crs":"GDA2020 / MGA zone 56","epsg":7856};
+
+/**
+ * Runs `fn` in the page with the object `find` returns (the viewer's session). Playwright sends both
+ * functions as code and `fn` gets the live object through a handle, so no source is rebuilt from text.
+ */
+async function inSession<S, T>(page: Page, find: () => S, fn: (s: S) => T): Promise<T> {
+  const handle = (await page.evaluateHandle(find)) as unknown as JSHandle<unknown>;
+  try {
+    return (await handle.evaluate(fn as (s: unknown) => T)) as T;
+  } finally {
+    await handle.dispose();
+  }
+}
 
 const openModel = (app: App) => app.page.locator('input[type=file][accept*="ifc"]').first().setInputFiles(app.fixture(MODEL));
 const view = (app: App) => app.page.locator('.model-view');
@@ -188,7 +202,7 @@ test.describe('3D models', () => {
       world: { renderer: { three: { info: { render: { frame: number } } } } };
       run(a: unknown): void;
     };
-    const session = <T,>(fn: (s: Session) => T) => page.evaluate((src) => new Function('s', `return (${src})(s)`)((document.querySelector('.model-view') as unknown as { session: Session }).session), fn.toString()) as Promise<T>;
+    const session = <T,>(fn: (s: Session) => T) => inSession<Session, T>(page, () => (document.querySelector('.model-view') as unknown as { session: Session }).session, fn);
     await expect.poll(() => session((s) => s.state().georeferenced)).toBe(true);
     // The road's levels, about 10 to 16 m AHD.
     const [lo, hi] = (await session((s) => s.state().heights))!;
@@ -224,11 +238,14 @@ test.describe('3D models', () => {
     };
     // Kept from the first call: the view leaves the page while a PDF is in front.
     const session = <T,>(fn: (s: Session) => T) =>
-      page.evaluate((src) => {
-        const w = window as unknown as { __m3d?: Session };
-        w.__m3d ??= (document.querySelector('.model-view') as unknown as { session: Session }).session;
-        return new Function('s', `return (${src})(s)`)(w.__m3d);
-      }, fn.toString()) as Promise<T>;
+      inSession<Session, T>(
+        page,
+        () => {
+          const w = window as unknown as { __m3d?: Session };
+          return (w.__m3d ??= (document.querySelector('.model-view') as unknown as { session: Session }).session);
+        },
+        fn,
+      );
     await expect.poll(() => session((s) => s.state().georeferenced)).toBe(true);
 
     // Model to drawing: a pavement segment in the middle of the road lies on the plan.
@@ -277,11 +294,14 @@ test.describe('3D models', () => {
     type Plan = { centre: [number, number]; metresPerPixel: number; up: [number, number] };
     type Session = { state(): { georeferenced: boolean; nav: string }; planView(): Plan | null; run(a: unknown): void };
     const session = <T,>(fn: (s: Session) => T) =>
-      page.evaluate((src) => {
-        const w = window as unknown as { __m3d?: Session };
-        w.__m3d ??= (document.querySelector('.model-view') as unknown as { session: Session }).session;
-        return new Function('s', `return (${src})(s)`)(w.__m3d);
-      }, fn.toString()) as Promise<T>;
+      inSession<Session, T>(
+        page,
+        () => {
+          const w = window as unknown as { __m3d?: Session };
+          return (w.__m3d ??= (document.querySelector('.model-view') as unknown as { session: Session }).session);
+        },
+        fn,
+      );
     await expect.poll(() => session((s) => s.state().georeferenced)).toBe(true);
     // The model in the right pane, the plan in the left.
     await page.locator('.doc-tab', { hasText: 'kestrel-road-revA.ifc' }).click({ button: 'right' });
@@ -332,7 +352,7 @@ test.describe('3D models', () => {
       classes(): Promise<{ category: string; items: Record<string, number[]> }[]>;
       run(a: unknown): void;
     };
-    const session = <T,>(fn: (s: Session) => T) => page.evaluate((src) => new Function('s', `return (${src})(s)`)((document.querySelector('.model-view') as unknown as { session: Session }).session), fn.toString()) as Promise<T>;
+    const session = <T,>(fn: (s: Session) => T) => inSession<Session, T>(page, () => (document.querySelector('.model-view') as unknown as { session: Session }).session, fn);
     await expect.poll(() => session((s) => s.state().georeferenced)).toBe(true);
     await session(async (s) => {
       const pavement = (await s.classes()).find((c) => c.category === 'IFCPAVEMENT')!;
@@ -428,7 +448,7 @@ test.describe('3D models', () => {
         miniMapArea(): { left: number; top: number; size: number } | null;
         orientation(): { yaw: number; pitch: number };
       };
-      const session = <T,>(fn: (s: Session) => T) => page.evaluate((src) => new Function('s', `return (${src})(s)`)((document.querySelector('.model-view') as unknown as { session: Session }).session), fn.toString()) as Promise<T>;
+      const session = <T,>(fn: (s: Session) => T) => inSession<Session, T>(page, () => (document.querySelector('.model-view') as unknown as { session: Session }).session, fn);
       await expect.poll(() => session((s) => s.state().georeferenced)).toBe(true);
       const canvas = view(app).locator('canvas').first();
 
@@ -478,6 +498,195 @@ test.describe('3D models', () => {
       await button('model3d.orbit').click();
       await expect(button('model3d.walk')).toHaveAttribute('aria-pressed', 'false');
     });
+  });
+
+  test('the 3D commands set the view, its tools and what is shown', async ({ app }) => {
+    type Session = {
+      state(): { nav: string; projection: string; tool: string; ghost: boolean; selected: number; hidden: boolean };
+      orientation(): { yaw: number; pitch: number };
+      capture(name: string, profileId: null): Promise<{ camera: { position: number[]; target: number[] }; hidden: Record<string, string[]> }>;
+    };
+    test.slow();
+    const page = app.page;
+    await openModel(app);
+    await expect(view(app)).toHaveAttribute('data-state', 'ready', { timeout: 90_000 });
+    const state = () => page.evaluate(() => (document.querySelector('.model-view') as unknown as { session: Session }).session.state());
+    const orientation = () => page.evaluate(() => (document.querySelector('.model-view') as unknown as { session: Session }).session.orientation());
+    const camera = () => page.evaluate(async () => (await (document.querySelector('.model-view') as unknown as { session: Session }).session.capture('e2e', null)).camera);
+    const hiddenCount = async () => page.evaluate(async () => {
+      const c = await (document.querySelector('.model-view') as unknown as { session: Session }).session.capture('e2e', null);
+      return Object.values(c.hidden).reduce((n, g) => n + g.length, 0);
+    });
+    const distance = async () => {
+      const { position: p, target: t } = await camera();
+      return Math.hypot(p[0]! - t[0]!, p[1]! - t[1]!, p[2]! - t[2]!);
+    };
+
+    // Each view looks back from its side (controls.ts directionOffset; Y up, north is -Z), so the
+    // camera's heading (yaw: 0 north, +π/2 east) and pitch are those of minus the offset. The
+    // corners sit at equal parts of each axis: pitch asin(1/√3) up or down.
+    const C = Math.asin(1 / Math.sqrt(3));
+    const Q = Math.PI / 4;
+    const views: [string, number, number][] = [
+      ['model3d.view.top', 0, -Math.PI / 2],
+      ['model3d.view.bottom', 0, Math.PI / 2],
+      ['model3d.view.front', 0, 0],
+      ['model3d.view.back', Math.PI, 0],
+      ['model3d.view.left', Math.PI / 2, 0],
+      ['model3d.view.right', -Math.PI / 2, 0],
+      ['model3d.view.iso', -Q, -C],
+      ['model3d.view.top-ne', -3 * Q, -C],
+      ['model3d.view.top-nw', 3 * Q, -C],
+      ['model3d.view.top-se', -Q, -C],
+      ['model3d.view.top-sw', Q, -C],
+      ['model3d.view.bottom-ne', -3 * Q, C],
+      ['model3d.view.bottom-nw', 3 * Q, C],
+      ['model3d.view.bottom-se', -Q, C],
+      ['model3d.view.bottom-sw', Q, C],
+    ];
+    // Headings are compared round the circle (π and -π are the same way); straight up or down has none.
+    const turn = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+    for (const [id, yaw, pitch] of views) {
+      await app.cmd(id);
+      await expect
+        .poll(async () => {
+          const o = await orientation();
+          return Math.abs(o.pitch - pitch) < 0.01 && (Math.abs(pitch) > 1.5 || turn(o.yaw, yaw) < 0.01);
+        }, { message: id })
+        .toBe(true);
+    }
+
+    // Navigation and projection.
+    // The model starts in Perspective, so go to Orthographic first and back.
+    await app.cmd('model3d.orthographic');
+    await expect.poll(async () => (await state()).projection).toBe('Orthographic');
+    expect((await app.command('model3d.orthographic')).checked).toBe(true);
+    await app.cmd('model3d.perspective');
+    await expect.poll(async () => (await state()).projection).toBe('Perspective');
+    expect((await app.command('model3d.perspective')).checked).toBe(true);
+    expect((await app.command('model3d.orthographic')).checked).toBe(false);
+    // First person walks in Perspective: from Orthographic it switches the projection back.
+    await app.cmd('model3d.orthographic');
+    await expect.poll(async () => (await state()).projection).toBe('Orthographic');
+    await app.cmd('model3d.firstPerson');
+    await expect.poll(async () => (await state()).nav).toBe('FirstPerson');
+    expect((await app.command('model3d.firstPerson')).checked).toBe(true);
+    await expect.poll(async () => (await state()).projection).toBe('Perspective');
+    await app.cmd('model3d.orbit');
+
+    // Fit All frames everything: the distance it leaves the camera at, for after Fit Selection.
+    await app.cmd('model3d.view.iso');
+    await app.cmd('model3d.fitAll');
+    // Wait for the camera to settle.
+    let fitted = 0;
+    await expect.poll(async () => {
+      const d = await distance();
+      const still = Math.abs(d - fitted) < 1e-6;
+      fitted = d;
+      return still;
+    }).toBe(true);
+    // The tools.
+    for (const [id, tool] of [['model3d.clip', 'clip'], ['model3d.measureLength', 'length'], ['model3d.measureArea', 'area'], ['model3d.measureAngle', 'angle'], ['model3d.measureVolume', 'volume'], ['model3d.select', 'select']] as const) {
+      await app.cmd(id);
+      await expect.poll(async () => (await state()).tool, { message: id }).toBe(tool);
+      expect((await app.command(id)).checked).toBe(true);
+    }
+
+    // Select the road's 30 courses by class, then hide, show, isolate and clear.
+    await app.cmd('window.model3d');
+    const panel = page.locator('.m3d-panel');
+    await panel.getByRole('tab', { name: /^Classes/ }).click();
+    const pick = () => panel.getByRole('list', { name: 'Classes' }).getByRole('button', { name: 'IfcCourse', exact: true }).click();
+    await pick();
+    await expect.poll(async () => (await state()).selected).toBe(30);
+    const before = (await camera()).target;
+    await app.cmd('model3d.fitSelection');
+    await expect.poll(async () => JSON.stringify((await camera()).target)).not.toBe(JSON.stringify(before));
+    // Fit All frames everything again, from the same distance as before.
+    await app.cmd('model3d.fitAll');
+    await expect.poll(async () => Math.abs((await distance()) / fitted - 1)).toBeLessThan(0.02);
+    await app.cmd('model3d.hide');
+    await expect.poll(async () => (await state()).hidden).toBe(true);
+    // Hide takes away just the 30 selected courses.
+    await expect.poll(hiddenCount).toBe(30);
+    await app.cmd('model3d.ghost');
+    await expect.poll(async () => (await state()).ghost).toBe(true);
+    await app.cmd('model3d.showAll');
+    await expect.poll(async () => (await state()).hidden).toBe(false);
+    await pick();
+    await expect.poll(async () => (await state()).selected).toBe(30);
+    await app.cmd('model3d.isolate');
+    await expect.poll(async () => (await state()).hidden).toBe(true);
+    // Isolate hides everything but the selection: far more than the 30 courses.
+    await expect.poll(hiddenCount).toBeGreaterThan(30);
+    await app.cmd('model3d.showAll');
+    await expect.poll(async () => (await state()).hidden).toBe(false);
+    await pick();
+    await expect.poll(async () => (await state()).selected).toBe(30);
+    await app.cmd('model3d.clearSelection');
+    await expect.poll(async () => (await state()).selected).toBe(0);
+    expect((await app.command('model3d.clearSelection')).enabled).toBe(false);
+
+    // The Display & Scene panel.
+    await app.cmd('window.model3dDisplay');
+    await expect(page.locator('aside.panel.side > h2', { hasText: /^Display & Scene/ })).toBeVisible();
+    expect((await app.command('window.model3dDisplay')).checked).toBe(true);
+  });
+
+  test('model3d.clearMeasurements removes the measurements, and model3d.closeView goes back to 3D from an elevation', async ({ app }) => {
+    type Session = {
+      state(): { tool: string; selected: number; measurements: number; openView: string | null; views: { id: string; kind: string }[] };
+      classes(): Promise<{ category: string; items: Record<string, number[]> }[]>;
+      run(a: unknown): void;
+      capture(name: string, profileId: null): Promise<{ camera: { target: number[] } }>;
+    };
+    test.slow();
+    const page = app.page;
+    await openModel(app);
+    await expect(view(app)).toHaveAttribute('data-state', 'ready', { timeout: 90_000 });
+    const session = <T,>(fn: (s: Session) => T) => inSession<Session, T>(page, () => (document.querySelector('.model-view') as unknown as { session: Session }).session, fn);
+    expect((await app.command('model3d.clearMeasurements')).enabled).toBe(false);
+
+    // Looking down on one pavement segment framed in the middle of the view, a Measure Volume click
+    // there measures it.
+    await app.cmd('model3d.view.top');
+    await session(async (s) => {
+      const pavement = (await s.classes()).find((c) => c.category === 'IFCPAVEMENT')!;
+      const [modelId, ids] = Object.entries(pavement.items)[0]!;
+      s.run({ type: 'selectItems', items: { [modelId]: [ids[Math.floor(ids.length / 2)]] } });
+    });
+    await expect.poll(() => session((s) => s.state().selected)).toBe(1);
+    await app.cmd('model3d.fitSelection');
+    // Wait for the camera to settle on it.
+    let last = '';
+    await expect.poll(async () => {
+      const t = JSON.stringify((await session((s) => s.capture('e2e', null))).camera.target);
+      const still = t === last;
+      last = t;
+      return still;
+    }).toBe(true);
+    await app.cmd('model3d.measureVolume');
+    await expect.poll(() => session((s) => s.state().tool)).toBe('volume');
+    const box = (await view(app).locator('canvas').first().boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect.poll(() => session((s) => s.state().measurements)).toBe(1);
+    await expect.poll(async () => (await app.command('model3d.clearMeasurements')).enabled).toBe(true);
+    await app.cmd('model3d.clearMeasurements');
+    await expect.poll(() => session((s) => s.state().measurements)).toBe(0);
+    await expect.poll(async () => (await app.command('model3d.clearMeasurements')).enabled).toBe(false);
+
+    // An elevation (the model has no storeys, so no storey plans) opens from the 3D Views panel;
+    // Back to 3D closes it.
+    expect((await app.command('model3d.closeView')).enabled).toBe(false);
+    await expect.poll(() => session((s) => s.state().views.some((v) => v.kind === 'elevation'))).toBe(true);
+    const elevation = (await session((s) => s.state().views.find((v) => v.kind === 'elevation')!.id))!;
+    await app.cmd('window.model3dViews');
+    await page.getByRole('list', { name: 'Storeys and elevations' }).getByRole('button', { name: elevation }).click();
+    await expect.poll(() => session((s) => s.state().openView)).toBe(elevation);
+    await expect.poll(async () => (await app.command('model3d.closeView')).enabled).toBe(true);
+    await app.cmd('model3d.closeView');
+    await expect.poll(() => session((s) => s.state().openView)).toBe(null);
+    await expect.poll(async () => (await app.command('model3d.closeView')).enabled).toBe(false);
   });
 
   test('working with PDFs never loads the 3D viewer', async ({ app }) => {

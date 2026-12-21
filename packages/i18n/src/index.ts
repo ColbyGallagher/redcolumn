@@ -4,3 +4,4 @@ export * from './po.ts';
 export * from './pseudo.ts';
 export * from './runtime.ts';
 export * from './numbers.ts';
+export * from './escapeRegExp.ts';

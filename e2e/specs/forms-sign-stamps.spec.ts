@@ -1,9 +1,10 @@
 import { PDFCheckBox, PDFDict, PDFDocument, PDFName, PDFSignature, PDFTextField } from 'pdf-lib';
 import { expect, test, type App } from '../support/app.ts';
 import { PLAN } from '../support/driver.ts';
+import { escapeRegExp } from '../../scripts/lib/safe-node.mjs';
 import { checkSignatures } from '../../apps/web/src/documents/pdfSign.ts';
 
-const modal = (app: App, title: string) => app.page.locator('.modal').filter({ has: app.page.locator('h3', { hasText: new RegExp(`^${title}$`) }) });
+const modal = (app: App, title: string) => app.page.locator('.modal').filter({ has: app.page.locator('h3', { hasText: new RegExp(`^${escapeRegExp(title)}$`) }) });
 
 /** The document as Save As writes it. */
 async function saveAs(app: App) {

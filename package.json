@@ -13,6 +13,7 @@
     "check:tests": "node scripts/check-test-files.mjs",
     "check:e2e-coverage": "node scripts/check-e2e-coverage.mjs",
     "check:help-coverage": "node scripts/check-help-coverage.mjs",
+    "check:unsafe": "node scripts/check-unsafe.mjs",
     "i18n:extract": "pnpm --filter @nb/i18n extract",
     "i18n:check": "pnpm --filter @nb/i18n check",
     "dev": "pnpm --filter @nb/web dev",
@@ -37,12 +38,15 @@
     "bench:compare": "node scripts/bench-compare.mjs",
     "release": "node scripts/release.mjs",
     "cad:corpus": "node --experimental-transform-types --no-warnings --import ./apps/web/test/resolve-ts.mjs scripts/cad-corpus.mjs",
+    "bench:ui": "node e2e/bench/ui-bench.mjs",
     "bench:render": "node --experimental-transform-types --no-warnings --import ./apps/web/test/resolve-ts.mjs scripts/render-bench.mjs",
     "bench:placement": "node --experimental-transform-types --no-warnings --import ./apps/web/test/resolve-ts.mjs --import ./scripts/bench/pdf-node.mjs scripts/bench/placement.mjs",
     "standards:bench": "node --experimental-transform-types --no-warnings --import ./apps/web/test/resolve-ts.mjs --import ./scripts/bench/pdf-node.mjs scripts/standards-bench.mjs"
   },
   "devDependencies": {
     "gifenc": "^1.0.3",
-    "pngjs": "^7.0.0"
+    "pngjs": "^7.0.0",
+    "tree-sitter-typescript": "0.23.2",
+    "web-tree-sitter": "0.27.2"
   }
 }
