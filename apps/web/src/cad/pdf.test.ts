@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, decodePDFRawStream } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream } from 'pdf-lib';
+import { decodePdfStream } from '@nb/markup/inflate';
 import { writePdf } from './pdf';
 
 const fonts = Object.fromEntries(['sans', 'serif', 'mono'].map((key, i) => [key,
@@ -50,6 +51,6 @@ test('a cut dashed line is written with its dash phase', async () => {
   const doc = await written('mm', false, [stroke]);
   const contents = doc.getPage(0).node.lookup(PDFName.of('Contents'));
   const streams = contents instanceof PDFArray ? contents.asArray().map((r) => doc.context.lookup(r)) : [contents];
-  const text = streams.map((s) => Buffer.from(decodePDFRawStream(s as PDFRawStream).decode()).toString('latin1')).join(String.fromCharCode(10));
+  const text = streams.map((s) => Buffer.from(decodePdfStream(s as PDFRawStream)).toString('latin1')).join(String.fromCharCode(10));
   assert.ok(text.includes('[4 2] 3 d'), text);
 });
