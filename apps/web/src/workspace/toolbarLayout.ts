@@ -22,7 +22,27 @@ export interface RibbonLayout {
 
 export const emptyRibbon = (): RibbonLayout => ({ hidden: [], order: {}, added: {} });
 
-const strings = (v: unknown): string[] => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string' && x.length > 0))] : []);
+/** Stored lists and tab tables come from storage and imported profiles, so they are bounded. */
+export const MAX_LIST_LENGTH = 500;
+export const MAX_TABS = 100;
+const MAX_ID_LENGTH = 200;
+
+/** Keys that would reach Object.prototype if used to index or fill a plain object. */
+const PROTOTYPE_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
+
+const strings = (v: unknown): string[] =>
+  Array.isArray(v) ? [...new Set(v.slice(0, MAX_LIST_LENGTH * 4).filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length <= MAX_ID_LENGTH))].slice(0, MAX_LIST_LENGTH) : [];
+
+/** A value the map holds itself: never one inherited from Object.prototype ('toString', 'constructor'). */
+export const own = <T>(map: Readonly<Record<string, T>>, key: string): T | undefined => (Object.hasOwn(map, key) ? map[key] : undefined);
+
+/** A tab's added commands that can be shown: the app has them and policy has not removed them. */
+export function usableCommands(ids: readonly string[] | undefined, usable: (id: string) => boolean): string[] {
+  return (ids ?? []).filter(usable);
+}
+
+/** A list selection that is still in the list; an item that is gone (other tab, reset, removed) selects nothing. */
+export const validSelection = (selected: string, list: readonly string[]): string => (list.includes(selected) ? selected : '');
 
 /** A stored command list made safe: strings only, no repeats, and (given `known`) only commands the app has. */
 export function cleanCommands(raw: unknown, known?: (id: string) => boolean): string[] {
@@ -96,6 +116,8 @@ export function parseRibbon(raw: unknown): RibbonLayout {
     if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
     const out: Record<string, string[]> = {};
     for (const [k, list] of Object.entries(v)) {
+      if (!k || PROTOTYPE_KEYS.has(k) || k.length > MAX_ID_LENGTH) continue;
+      if (Object.keys(out).length >= MAX_TABS) break;
       const clean = strings(list);
       if (clean.length) out[k] = clean;
     }

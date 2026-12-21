@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addCommand, arrangeSlots, cleanCommands, DEFAULT_QUICK_ACCESS, emptyRibbon, moveGroup, moveItem, orderGroups, parseRibbon, quickAccessCustomized, quickAccessOf, removeCommand, ribbonCustomized, ribbonOf, setGroupShown, setTabCommands } from './toolbarLayout.ts';
+import { addCommand, arrangeSlots, cleanCommands, DEFAULT_QUICK_ACCESS, emptyRibbon, moveGroup, moveItem, orderGroups, parseRibbon, quickAccessCustomized, quickAccessOf, removeCommand, ribbonCustomized, ribbonOf, setGroupShown, setTabCommands, MAX_LIST_LENGTH, MAX_TABS, own, usableCommands, validSelection } from './toolbarLayout.ts';
 
 test('adding a command puts it at the end, or where asked, and never twice', () => {
   assert.deepEqual(addCommand(['a', 'b'], 'c'), ['a', 'b', 'c']);
@@ -89,4 +89,46 @@ test('arranging a tab: groups fill the group slots in the saved order, other ite
   // Items: group A, a spacer, group B, group C.
   assert.deepEqual(arrangeSlots(['A', null, 'B', 'C'], ['C', 'A']), [3, 1, 0, 2]);
   assert.deepEqual(arrangeSlots(['A', null, 'B'], undefined), [0, 1, 2]);
+});
+
+test('a stored ribbon with prototype keys does not change any prototype and drops those keys', () => {
+  const r = parseRibbon(JSON.parse('{"order":{"__proto__":["Clipboard"],"constructor":["x"],"home":["A"]},"added":{"__proto__":["file.save"],"prototype":["y"]}}'));
+  assert.equal(Object.getPrototypeOf(r.order), Object.prototype);
+  assert.equal(Object.getPrototypeOf(r.added), Object.prototype);
+  assert.deepEqual(Object.keys(r.order), ['home']);
+  assert.deepEqual(Object.keys(r.added), []);
+  assert.equal(({} as Record<string, unknown>).Clipboard, undefined);
+});
+
+test('stored lists and tab tables are capped', () => {
+  const many = Array.from({ length: MAX_LIST_LENGTH * 3 }, (_, i) => 'cmd.' + i);
+  assert.equal(quickAccessOf(many).length, MAX_LIST_LENGTH);
+  assert.equal(parseRibbon({ hidden: many }).hidden.length, MAX_LIST_LENGTH);
+  assert.equal(parseRibbon({ added: { home: many } }).added.home!.length, MAX_LIST_LENGTH);
+  const tabs = Object.fromEntries(Array.from({ length: MAX_TABS * 2 }, (_, i) => ['tab' + i, ['g']]));
+  assert.equal(Object.keys(parseRibbon({ order: tabs }).order).length, MAX_TABS);
+  assert.deepEqual(quickAccessOf(['x'.repeat(1000), 'ok']), ['ok']);
+});
+
+test('a value is looked up only on the map itself, not on Object.prototype', () => {
+  const icons = { 'file.save': 'S' };
+  assert.equal(own(icons, 'file.save'), 'S');
+  assert.equal(own(icons, 'toString'), undefined);
+  assert.equal(own(icons, 'constructor'), undefined);
+  assert.equal(own(icons, '__proto__'), undefined);
+});
+
+test('My Commands lists only commands that exist and are not removed by policy', () => {
+  const state: Record<string, { managed?: boolean }> = { 'file.save': {}, 'file.print': { managed: true } };
+  const usable = (id: string) => Object.hasOwn(state, id) && !state[id]!.managed;
+  assert.deepEqual(usableCommands(['removed.cmd', 'toString', 'file.print', 'file.save'], usable), ['file.save']);
+  assert.deepEqual(usableCommands(['removed.cmd'], usable), []);
+  assert.deepEqual(usableCommands(undefined, usable), []);
+});
+
+test('a list selection is kept only while the item is in the list', () => {
+  assert.equal(validSelection('Clipboard', ['Clipboard', 'History']), 'Clipboard');
+  assert.equal(validSelection('Clipboard', ['Draw']), '');
+  assert.equal(validSelection('Clipboard', []), '');
+  assert.equal(validSelection('', ['a']), '');
 });

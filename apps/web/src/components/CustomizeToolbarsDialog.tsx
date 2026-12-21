@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { msg } from '@nb/i18n';
 import type { Command } from '../commands/appCommands';
-import { addCommand, DEFAULT_QUICK_ACCESS, emptyRibbon, moveGroup, moveItem, MY_COMMANDS_GROUP, orderGroups, quickAccessCustomized, removeCommand, ribbonCustomized, setGroupShown, setTabCommands, groupKey, type RibbonLayout } from '../workspace/toolbarLayout';
+import { addCommand, DEFAULT_QUICK_ACCESS, emptyRibbon, moveGroup, moveItem, MY_COMMANDS_GROUP, orderGroups, quickAccessCustomized, removeCommand, ribbonCustomized, setGroupShown, setTabCommands, groupKey, validSelection, type RibbonLayout } from '../workspace/toolbarLayout';
 
 export interface RibbonTabGroups {
   id: string;
@@ -35,10 +35,10 @@ export function CustomizeToolbarsDialog({ commands, quickAccess, showQuickAccess
   const all = useMemo(() => [...commands.values()].filter((c) => !c.managed).sort((a, b) => a.category.localeCompare(b.category) || a.label.localeCompare(b.label)), [commands]);
   const [filter, setFilter] = useState('');
   const [picked, setPicked] = useState<string>('');
-  const [qatSel, setQatSel] = useState<string>('');
+  const [qatSelRaw, setQatSel] = useState<string>('');
   const [tabId, setTabId] = useState<string>(ribbonTabs?.[0]?.id ?? '');
-  const [groupSel, setGroupSel] = useState<string>('');
-  const [mineSel, setMineSel] = useState<string>('');
+  const [groupSelRaw, setGroupSel] = useState<string>('');
+  const [mineSelRaw, setMineSel] = useState<string>('');
   const shown = all.filter((c) => !filter.trim() || commandName(c).toLowerCase().includes(filter.trim().toLowerCase()));
   const name = (id: string) => {
     const c = commands.get(id);
@@ -52,11 +52,17 @@ export function CustomizeToolbarsDialog({ commands, quickAccess, showQuickAccess
   const hiddenGroup = (id: string) => !!tab && r.hidden.includes(groupKey(tab.id, id));
   const groups = orderGroups(groupIds, tab ? r.order[tab.id] : undefined).map((id) => ({ id, label: id === MY_COMMANDS_GROUP ? msg('My Commands') : (tab?.groups.find((g) => g.id === id)?.label ?? id) }));
 
+  // A selection only counts while its item is in the list shown: changing tab, resetting or removing leaves none.
+  const qatSel = validSelection(qatSelRaw, quickAccess);
+  const groupSel = validSelection(groupSelRaw, groups.map((g) => g.id));
+  const mineSel = validSelection(mineSelRaw, mine);
+
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
       <div
         className="modal customize-toolbars"
         role="dialog"
+        aria-modal="true"
         aria-label={msg('Customize Toolbars')}
         onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => {

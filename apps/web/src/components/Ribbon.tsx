@@ -24,7 +24,7 @@ import { RibbonAssembly } from './RibbonAssembly';
 import { MARKUP_GROUPS, MARKUP_TOOLS, MarkupFields, MEASURE_GROUPS, MEASURE_TOOLS, StyleControls, toolTitle, type ToolBarProps, type UnitsScaleProps } from './ToolBar';
 import { SnapshotScaleInput, snapshotsOf } from './SnapshotScaleField';
 import { flowShapeName, lengthUnitName } from '../i18n/names';
-import { addCommand, arrangeSlots, emptyRibbon, groupKey, MY_COMMANDS_GROUP, removeCommand, setTabCommands, type RibbonLayout } from '../workspace/toolbarLayout';
+import { addCommand, arrangeSlots, emptyRibbon, groupKey, MY_COMMANDS_GROUP, own, removeCommand, setTabCommands, usableCommands, type RibbonLayout } from '../workspace/toolbarLayout';
 import type { RibbonTabGroups } from './CustomizeToolbarsDialog';
 
 /** A 16 × 16 line icon for a ribbon button, drawn in the text colour. */
@@ -632,7 +632,7 @@ function Cmd({ id, size = 'small', label, icon }: { id: string; size?: Size; lab
         done();
       }}
     >
-      <span className="rb-icon">{icon ?? ICONS[id] ?? '•'}</span>
+      <span className="rb-icon">{icon ?? own(ICONS, id) ?? '•'}</span>
       <span className="rb-label">{name.replace(/…$/, '')}</span>
     </button>
   );
@@ -1561,8 +1561,11 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
 
   /** The commands added to a tab, as its My Commands group. */
   const myCommands = (id: TabId): ReactNode => {
-    const ids = layout.added[id];
-    if (!ids?.length) return null;
+    const ids = usableCommands(layout.added[id], (cmd) => {
+      const c = commands.get(cmd);
+      return !!c && !c.managed;
+    });
+    if (!ids.length) return null;
     return (
       <Group key={MY_COMMANDS_GROUP} id={MY_COMMANDS_GROUP} label={msg('My Commands')}>
         {ids.map((cmd) => (
@@ -2311,7 +2314,7 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
       <span className="grow" />
       {slot && <div id={SEARCH_SLOT_ID} className="rb-search-slot" />}
       <div className="rb-display">
-        <button type="button" className="btn rb-display-btn" title={msg('Customize Toolbars: the Quick Access Toolbar and the ribbon’s groups and commands')} aria-label={msg('Customize Ribbon')} onClick={() => onCustomize?.()}>
+        <button type="button" className="btn rb-display-btn" title={msg('Customize Toolbars: the Quick Access Toolbar and the ribbon’s groups and commands')} aria-label={msg('Customize Toolbars')} onClick={() => onCustomize?.()}>
           {ic('M2 4h12M2 8h12M2 12h12', <><circle cx="5" cy="4" r="1.6" fill="var(--panel)" /><circle cx="11" cy="8" r="1.6" fill="var(--panel)" /><circle cx="7" cy="12" r="1.6" fill="var(--panel)" /></>)}
         </button>
       </div>

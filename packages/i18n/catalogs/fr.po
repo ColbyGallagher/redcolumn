@@ -7333,7 +7333,7 @@ msgstr ""
 msgid "Commands"
 msgstr ""
 
-#: apps/web/src/components/CustomizeToolbarsDialog.tsx
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/Ribbon.tsx
 msgid "Customize Toolbars"
 msgstr ""
 
@@ -16310,10 +16310,6 @@ msgstr "Recadrer"
 #: apps/web/src/components/Ribbon.tsx apps/web/src/components/StatusBar.tsx
 msgid "Crosshair"
 msgstr "Réticule"
-
-#: apps/web/src/components/Ribbon.tsx
-msgid "Customize Ribbon"
-msgstr "Personnaliser le ruban"
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "Customize Toolbars: the Quick Access Toolbar and the ribbon’s groups and commands"
