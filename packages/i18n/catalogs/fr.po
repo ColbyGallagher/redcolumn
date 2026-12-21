@@ -790,6 +790,10 @@ msgid "Export Pages"
 msgstr "Exporter les pages"
 
 #: apps/web/src/App.tsx
+msgid "Export cancelled; nothing was saved."
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Export failed: {error}"
 msgstr "L’exportation a échoué : {error}"
 
@@ -1437,6 +1441,10 @@ msgstr "Libellés de page à partir d’une zone…"
 #: apps/web/src/App.tsx
 msgid "Page operation failed: {value}"
 msgstr "L’opération sur les pages a échoué : {value}"
+
+#: apps/web/src/App.tsx
+msgid "Page {number} of {count}"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Page {number}: reading text ({number2} of {count})"
@@ -2670,6 +2678,10 @@ msgstr "{name} n’a plus de norme de dessin."
 #: apps/web/src/App.tsx
 msgid "{name} saved: the register in a copy of {name2}."
 msgstr "{name} enregistré : le registre dans une copie de {name2}."
+
+#: apps/web/src/App.tsx
+msgid "{name} was closed before its turn came."
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "{name} was not opened: it needs its password."
@@ -9488,6 +9500,22 @@ msgstr "la liste de produits"
 #: apps/web/src/components/ItemsDialog.tsx
 msgid "{used} assembly {used2, plural, one {item uses} other {items use}} “{name}”. Delete it anyway? They keep their own fields but lose the item’s defaults."
 msgstr "{used} {used2, plural, one {article d’ouvrage utilise} other {articles d’ouvrage utilisent}} « {name} ». Le supprimer quand même ? Ils conservent leurs propres champs mais perdent les valeurs par défaut de l’article."
+
+#: apps/web/src/components/JobsBar.tsx
+msgid "Cancel all ({count})"
+msgstr ""
+
+#: apps/web/src/components/JobsBar.tsx
+msgid "Cancel {label}"
+msgstr ""
+
+#: apps/web/src/components/JobsBar.tsx
+msgid "Jobs"
+msgstr ""
+
+#: apps/web/src/components/JobsBar.tsx apps/web/src/components/SlowDrawingPrompt.tsx
+msgid "{done} of {total}"
+msgstr "{done} sur {total}"
 
 #: apps/web/src/components/LabelRegionsPanel.tsx
 msgid "A-101 Floor plan"
@@ -18464,10 +18492,6 @@ msgid "is"
 msgstr "est"
 
 #: apps/web/src/components/SlowDrawingPrompt.tsx
-msgid "{done} of {total}"
-msgstr "{done} sur {total}"
-
-#: apps/web/src/components/SlowDrawingPrompt.tsx
 msgid "{n} {failed, plural, one {sheet} other {sheets}} came out different and {value} drawn as before."
 msgstr "{n} {failed, plural, one {feuille a donné} other {feuilles ont donné}} un résultat différent et {value} dessinées comme avant."
 
@@ -21037,7 +21061,7 @@ msgstr "Nom de la session{input}"
 msgid "Start a New Session"
 msgstr "Démarrer une nouvelle session"
 
-#: apps/web/src/components/sessions/SessionDialogs.tsx
+#: apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/jobs/jobQueue.ts
 msgid "Starting…"
 msgstr "Démarrage…"
 
@@ -24040,6 +24064,26 @@ msgstr "Volume"
 msgctxt "tool"
 msgid "Zoom"
 msgstr "Zoom"
+
+#: apps/web/src/jobs/jobQueue.ts
+msgid "Cancelling…"
+msgstr ""
+
+#: apps/web/src/jobs/jobQueue.ts
+msgid "Waiting…"
+msgstr ""
+
+#: apps/web/src/jobs/jobQueue.ts
+msgid "about {count} h {count2} min left"
+msgstr ""
+
+#: apps/web/src/jobs/jobQueue.ts
+msgid "about {count} min left"
+msgstr ""
+
+#: apps/web/src/jobs/jobQueue.ts
+msgid "about {count} s left"
+msgstr ""
 
 #: apps/web/src/library/catalog.ts
 msgid "\"{name}\" does not match the library's list, so it was not added. Try again later."

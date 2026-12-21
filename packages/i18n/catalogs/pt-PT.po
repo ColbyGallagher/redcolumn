@@ -790,6 +790,10 @@ msgid "Export Pages"
 msgstr "Exportar páginas"
 
 #: apps/web/src/App.tsx
+msgid "Export cancelled; nothing was saved."
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Export failed: {error}"
 msgstr "Falha ao exportar: {error}"
 
@@ -1437,6 +1441,10 @@ msgstr "Etiquetas de página a partir da região…"
 #: apps/web/src/App.tsx
 msgid "Page operation failed: {value}"
 msgstr "Falha na operação de página: {value}"
+
+#: apps/web/src/App.tsx
+msgid "Page {number} of {count}"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Page {number}: reading text ({number2} of {count})"
@@ -2670,6 +2678,10 @@ msgstr "{name} já não tem norma de desenho."
 #: apps/web/src/App.tsx
 msgid "{name} saved: the register in a copy of {name2}."
 msgstr "{name} guardado: o registo numa cópia de {name2}."
+
+#: apps/web/src/App.tsx
+msgid "{name} was closed before its turn came."
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "{name} was not opened: it needs its password."
@@ -9488,6 +9500,22 @@ msgstr "a lista de produtos"
 #: apps/web/src/components/ItemsDialog.tsx
 msgid "{used} assembly {used2, plural, one {item uses} other {items use}} “{name}”. Delete it anyway? They keep their own fields but lose the item’s defaults."
 msgstr "{used} {used2, plural, one {artigo de composição usa} other {artigos de composição usam}} “{name}”. Eliminar mesmo assim? Mantêm os seus próprios campos, mas perdem as predefinições do artigo."
+
+#: apps/web/src/components/JobsBar.tsx
+msgid "Cancel all ({count})"
+msgstr ""
+
+#: apps/web/src/components/JobsBar.tsx
+msgid "Cancel {label}"
+msgstr ""
+
+#: apps/web/src/components/JobsBar.tsx
+msgid "Jobs"
+msgstr ""
+
+#: apps/web/src/components/JobsBar.tsx apps/web/src/components/SlowDrawingPrompt.tsx
+msgid "{done} of {total}"
+msgstr "{done} de {total}"
 
 #: apps/web/src/components/LabelRegionsPanel.tsx
 msgid "A-101 Floor plan"
@@ -18464,10 +18492,6 @@ msgid "is"
 msgstr "é"
 
 #: apps/web/src/components/SlowDrawingPrompt.tsx
-msgid "{done} of {total}"
-msgstr "{done} de {total}"
-
-#: apps/web/src/components/SlowDrawingPrompt.tsx
 msgid "{n} {failed, plural, one {sheet} other {sheets}} came out different and {value} drawn as before."
 msgstr "{n} {failed, plural, one {folha ficou diferente e} other {folhas ficaram diferentes e}} {value} desenhadas como antes."
 
@@ -21037,7 +21061,7 @@ msgstr "Nome da sessão{input}"
 msgid "Start a New Session"
 msgstr "Iniciar uma nova sessão"
 
-#: apps/web/src/components/sessions/SessionDialogs.tsx
+#: apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/jobs/jobQueue.ts
 msgid "Starting…"
 msgstr "A iniciar…"
 
@@ -24039,6 +24063,26 @@ msgstr ""
 #: apps/web/src/i18n/names.ts
 msgctxt "tool"
 msgid "Zoom"
+msgstr ""
+
+#: apps/web/src/jobs/jobQueue.ts
+msgid "Cancelling…"
+msgstr ""
+
+#: apps/web/src/jobs/jobQueue.ts
+msgid "Waiting…"
+msgstr ""
+
+#: apps/web/src/jobs/jobQueue.ts
+msgid "about {count} h {count2} min left"
+msgstr ""
+
+#: apps/web/src/jobs/jobQueue.ts
+msgid "about {count} min left"
+msgstr ""
+
+#: apps/web/src/jobs/jobQueue.ts
+msgid "about {count} s left"
 msgstr ""
 
 #: apps/web/src/library/catalog.ts
