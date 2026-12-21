@@ -7,6 +7,8 @@ import type { Tool } from '../markup/MarkupTools';
 import type { TaughtMark } from '../sheets/marks';
 import type { DrawingStandard } from '../sheets/standards';
 import { cleanCustomColors } from './customColors';
+import { legacyFields, migrateDock, parseDock, type DockLayout } from './dockLayout';
+import { LEFT_TABS } from './panels';
 
 /**
  * Profiles: a named arrangement of the workspace (which tools the toolbar shows, which
@@ -150,6 +152,12 @@ export interface WorkspaceState {
   countSymbols?: CountSymbol[];
   /** The Markup Summary's choices (columns, sort, output) at its last export, as a .bcf without title or filters. */
   summaryChoices?: string;
+  /**
+   * Where each panel is docked: sides, stacks, bottom dock, own windows (workspace/dockLayout.ts).
+   * Read it with `dockOf` and change it with `withDock`, which also keeps `panelOrder`, `rightPanels`
+   * and `markupsDocked` (what profiles held before it) in step. Unset in profiles from before it.
+   */
+  dock?: DockLayout;
 }
 
 export type ToolbarStyle = 'simplified' | 'ribbon';
@@ -328,6 +336,27 @@ export function useWorkspace(): WorkspaceState {
 }
 
 export const updateWorkspace = profiles.update;
+
+// --- docking --------------------------------------------------------------------------------
+
+const dockCache = new WeakMap<WorkspaceState, { known: readonly string[]; dock: DockLayout }>();
+
+/**
+ * A profile's dock tree. Profiles from before it get one built from their rail order, right-hand
+ * panels and docked Markups list. `known` is every panel id in the rail's standard order.
+ */
+export function dockOf(ws: WorkspaceState, known: readonly string[] = LEFT_TABS): DockLayout {
+  const hit = dockCache.get(ws);
+  if (hit && hit.known === known) return hit.dock;
+  const dock = (ws.dock && parseDock(ws.dock, known, RIGHT_BY_DEFAULT)) || migrateDock(ws, known, RIGHT_BY_DEFAULT);
+  dockCache.set(ws, { known, dock });
+  return dock;
+}
+
+/** The workspace with a new dock tree, and the older fields worked out from it. */
+export function withDock(ws: WorkspaceState, dock: DockLayout): WorkspaceState {
+  return { ...ws, dock, ...legacyFields(dock) };
+}
 
 // --- tool library helpers ---------------------------------------------------------------------
 

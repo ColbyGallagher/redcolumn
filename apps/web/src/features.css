@@ -4440,8 +4440,17 @@ html.list-dragging * {
   width: 100%;
 }
 
-.jobs-bar .job-status {
+.jobs-bar .job-status,
+.jobs-bar .job-count {
   color: var(--muted);
+}
+
+.jobs-bar .job.queued {
+  opacity: 0.75;
+}
+
+.jobs-bar .jobs-cancel-all {
+  justify-self: end;
 }
 
 /* Compare Documents results: the same floating panel as Symbol Search */

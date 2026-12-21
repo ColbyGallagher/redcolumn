@@ -95,3 +95,50 @@ test('a new profile starts with no drawing standards', () => {
   const p = profiles.create('Older', 'default');
   assert.deepEqual(p.state.drawingStandards, []);
 });
+
+test('an old profile with panels on the right and a docked Markups list reads as the same dock tree', async () => {
+  const { dockOf } = await import('./profiles.ts');
+  const p = profiles.create('Old dock', 'default');
+  profiles.update((s) => ({ ...s, panelOrder: ['pages', 'files'], rightPanels: ['properties', 'markups', 'model3dProps', 'model3dDisplay'], markupsDocked: true }));
+  const d = dockOf(profiles.active().state, ['files', 'pages', 'properties', 'markups', 'model3dProps', 'model3dDisplay']);
+  assert.deepEqual(d.left[0]!.tabs, ['pages', 'files']);
+  assert.deepEqual(d.right[0]!.tabs, ['properties', 'markups', 'model3dProps', 'model3dDisplay']);
+  assert.deepEqual(d.bottom[0]!.tabs, []);
+  assert.equal(profiles.active().id, p.id);
+});
+
+test('a dock tree is saved with the profile and keeps the older fields in step', async () => {
+  const { dockOf, withDock } = await import('./profiles.ts');
+  const { movePanel, setFloating } = await import('./dockLayout.ts');
+  const known = ['files', 'pages', 'measurements', 'markups', 'model3dProps', 'model3dDisplay'];
+  const p = profiles.create('Tree', 'default');
+  profiles.update((s) => {
+    let d = movePanel(dockOf(s, known), 'measurements', { zone: 'bottom' });
+    d = movePanel(d, 'markups', { zone: 'right', stack: 'new' });
+    d = setFloating(d, 'pages', true);
+    return withDock(s, d);
+  });
+  const s = profiles.active().state;
+  // The Markups list sits in a stack below the right panel: docked, on the right; Measurements left the rail.
+  assert.equal(s.markupsDocked, true);
+  assert.deepEqual(s.rightPanels, ['model3dProps', 'model3dDisplay', 'markups']);
+  assert.deepEqual(s.panelOrder, ['files', 'pages', 'model3dProps', 'model3dDisplay']);
+  const copy = profiles.importJson(profiles.exportJson(p.id));
+  const d = dockOf(copy.state, known);
+  assert.deepEqual(d.bottom[0]!.tabs, ['measurements']);
+  assert.deepEqual(d.right[1]!.tabs, ['markups']);
+  assert.deepEqual(d.floating, ['pages']);
+});
+
+test('a malformed saved dock tree falls back to the older fields', async () => {
+  const { dockOf } = await import('./profiles.ts');
+  const known = ['files', 'pages', 'properties', 'markups'];
+  for (const bad of [{ version: 2 }, 'bad']) {
+    profiles.create('Bad dock', 'default');
+    profiles.update((s) => ({ ...s, panelOrder: ['pages', 'files'], rightPanels: ['properties'], markupsDocked: false, dock: bad as never }));
+    const d = dockOf(profiles.active().state, known);
+    assert.deepEqual(d.left[0]!.tabs, ['pages', 'files']);
+    assert.deepEqual(d.right[0]!.tabs, ['properties']);
+    assert.deepEqual(d.bottom[0]!.tabs, ['markups']);
+  }
+});
