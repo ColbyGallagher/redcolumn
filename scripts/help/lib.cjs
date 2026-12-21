@@ -3,6 +3,7 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const { chromium } = require('playwright');
+const { escapeRegExp } = require('../lib/safe-node.mjs');
 
 const ROOT = path.resolve(__dirname, '../..');
 const URL = process.env.URL || 'http://localhost:5173/';
@@ -89,14 +90,14 @@ function helpers(page) {
     /** Opens a top menu and, optionally, hovers through submenus. Returns the drop-down locator. */
     async menu(title, ...subs) {
       await page.keyboard.press('Escape');
-      const top = page.locator('.menubar .menu-title', { hasText: new RegExp(`^${title}$`) });
+      const top = page.locator('.menubar .menu-title', { hasText: new RegExp(`^${escapeRegExp(title)}$`) });
       if (await top.count()) await top.click();
       else {
         // The top bar is one row: File, Edit, View... are submenus of the redcolumn mark's menu.
         await page.locator('.menubar .brand-mark').click();
         await page
           .locator('.brand-drop .menu-sub > .menu-item')
-          .filter({ has: page.locator('.label', { hasText: new RegExp(`^${title}$`) }) })
+          .filter({ has: page.locator('.label', { hasText: new RegExp(`^${escapeRegExp(title)}$`) }) })
           .first()
           .hover();
         await page.waitForTimeout(250);
@@ -104,7 +105,7 @@ function helpers(page) {
       for (const s of subs) {
         await page
           .locator('.menu-sub > .menu-item')
-          .filter({ has: page.locator('.label', { hasText: new RegExp(`^${escape(s)}$`) }) })
+          .filter({ has: page.locator('.label', { hasText: new RegExp(`^${escapeRegExp(s)}$`) }) })
           .last()
           .hover();
         await page.waitForTimeout(250);
@@ -113,7 +114,7 @@ function helpers(page) {
     },
     /** A menu item by its label (in the open menu or flyout). */
     item(label) {
-      return page.locator('.menu-drop .menu-item, .menu-flyout .menu-item').filter({ has: page.locator('.label', { hasText: new RegExp(`^${escape(label)}$`) }) }).last();
+      return page.locator('.menu-drop .menu-item, .menu-flyout .menu-item').filter({ has: page.locator('.label', { hasText: new RegExp(`^${escapeRegExp(label)}$`) }) }).last();
     },
     async run(title, ...pathLabels) {
       const last = pathLabels.pop();
@@ -136,7 +137,7 @@ function helpers(page) {
     },
     /** Opens a left panel by its title on the panel rail. */
     async panel(title) {
-      const btn = page.locator('.rail button').filter({ hasText: new RegExp(`^\\s*${escape(title)}`) }).first();
+      const btn = page.locator('.rail button').filter({ hasText: new RegExp(`^\\s*${escapeRegExp(title)}`) }).first();
       // The rail toggles: clicking the open panel's button would close it.
       const open = (await btn.getAttribute('class'))?.includes('active') && (await page.locator('.panel.left').count()) > 0;
       if (!open) await btn.click();
@@ -344,10 +345,6 @@ async function rectOf(page, t) {
     console.warn('  no box for', String(t));
     return null;
   }
-}
-
-function escape(s) {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 module.exports = { launch, sample, OUT, ROOT };

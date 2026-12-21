@@ -1,4 +1,5 @@
 // Customise and Help: Preferences sections, Profiles, Keyboard Shortcuts, the panel rail menu and
+const { escapeRegExp } = require('../../lib/safe-node.mjs');
 // the Help menu.
 module.exports = async function (h) {
   const { page } = h;
@@ -15,7 +16,7 @@ module.exports = async function (h) {
     ['Sets', 'Categories'],
     ['Advanced', 'Offline'],
   ];
-  const exactly = (s) => new RegExp(`^${s.replace(/[\\^$.*+?()[\]{}|&/]/g, '\\$&')}$`);
+  const exactly = (s) => new RegExp(`^${escapeRegExp(s)}$`);
   const slug = (s) => s.toLowerCase().replace(/[^a-z]+/g, '-');
   for (const [category, tab] of sections) {
     await page.locator('.prefs-nav [role=tab]', { hasText: exactly(category) }).click();

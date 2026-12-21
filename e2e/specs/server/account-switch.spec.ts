@@ -370,7 +370,7 @@ test('a revision still downloading, and a PDF still uploading, do not carry over
   await drawRectangle(page, [0.3, 0.3], [0.45, 0.45]);
   await expect.poll(() => authors(page)).toEqual(['Ben Reviewer']);
   await expect(synced(page)).toBeVisible();
-  await page.keyboard.press('Control+w');
+  await page.keyboard.press('ControlOrMeta+w');
   await expect(openTabs(page)).toHaveCount(0);
 
   // An upload the admin started is held on its way out, and let go with the reviewer's cookie, as
@@ -445,7 +445,7 @@ for (const told of [true, false]) {
     // The reviewer sees nothing of the admin's unsent markup.
     await openDrawing(second, project);
     expect(await markups(second)).toHaveLength(0);
-    await second.keyboard.press('Control+w');
+    await second.keyboard.press('ControlOrMeta+w');
 
     // The admin signs in again: the markup is sent, as theirs.
     await panel(second).getByRole('button', { name: 'Sign out' }).click();

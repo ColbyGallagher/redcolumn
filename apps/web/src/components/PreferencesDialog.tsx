@@ -634,6 +634,7 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
           ['dim', msg('Dimmer')],
         ])}
         <C>{check('showMenuBar', msg('Show Menu Bar'), { title: msg('Keep File, Edit, View and the other menus across the top bar instead of under the redcolumn button') })}</C>
+        <C>{check('toolbarOneRow', msg('Keep the Toolbar on One Row'), { title: msg("Controls that do not fit on the toolbar fold into a More button instead of wrapping onto a second row, so selecting a markup never moves the page down. The ribbon's tabs also narrow before their names are cut.") })}</C>
         <C>{check('thinLines', msg('Disable Line Weights'))}</C>
         <C>{check('keepViewBetweenPages', msg('Keep View Between Pages'))}</C>
         <C>{check('showRulers', msg('Show Rulers'))}</C>

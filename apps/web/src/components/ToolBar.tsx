@@ -16,11 +16,13 @@ import { StampMenu } from './StampsDialog';
 import { STYLE_ICONS, TOOL_ICONS } from './toolIcons';
 import { shortcutLabel } from '../commands/shortcuts';
 import { useWorkspace } from '../workspace/profiles';
+import { useSettings } from '../settings/settings';
 import { useFloatingPopup } from './useFloatingPopup';
 import { ColorMenu } from './ColorMenu';
 import { commonCapabilities, distinctIdentities, hasFormatDepth, identityOf, identityPatch, isCloudPlusSelection, isMixed, sameDepth, sharedDepth, sharedIdentity, styleMixed, toolDepth, toolIdentity, type IdentityField } from '../markup/selectionFormat';
 import { saveToolBack } from '../toolchest/saveBack';
 import { useMenubarSlot } from './menubarSlot';
+import { foldWidths, inlineStartOffset, itemsThatFit } from './toolbarFold';
 import type { TakeoffAssemblyProps } from './RibbonAssembly';
 import { takesAssembly } from '../assemblies/assemblyChoice';
 import { useAssemblyChoice } from './AssemblyInputs';
@@ -374,6 +376,8 @@ export function ToolBar({ tools, state, styleType, textType, textMarkupStyle, ma
   };
   const toolsPick = (tool: Tool) => tools.setTool(tool);
   const slot = useMenubarSlot();
+  const { toolbarOneRow } = useSettings();
+  const { barRef, rowRef, moreRef, kept, moreOpen, toggleMore, barStyle } = useOneRowFold(toolbarOneRow);
   const leftHost = useDockHost('left');
   const rightHost = useDockHost('right');
   const layout = useSyncExternalStore(subscribeDockLayout, getDockLayout);
@@ -483,8 +487,19 @@ export function ToolBar({ tools, state, styleType, textType, textMarkupStyle, ma
       host,
     );
   };
+  // One row: the controls sit in a row that folds what does not fit; otherwise they are the bar's own children and the bar wraps.
+  const rowOf = (items: ReactNode) =>
+    toolbarOneRow ? (
+      <div ref={rowRef} className={`tools-row${moreOpen ? ' expanded' : ''}`} style={moreOpen ?? undefined} data-kept={kept ?? undefined}>
+        {items}
+      </div>
+    ) : (
+      items
+    );
   const row = (
-    <div className={`toolbar tools${dragging && over?.dock === 'top' && !over.id ? ' drop-here' : ''}`} {...dockProps('top')}>
+    <div ref={barRef} style={barStyle} className={`toolbar tools${toolbarOneRow ? ' one-row' : ''}${dragging && over?.dock === 'top' && !over.id ? ' drop-here' : ''}`} {...dockProps('top')}>
+      {rowOf(
+      <>
       {groupsAt('top')}
       <StyleControls tools={tools} state={state} styleType={styleType} textType={textType} textMarkupStyle={textMarkupStyle} markups={markups} selectedStyle={selectedStyle} cloudBubble={cloudBubble} geometry={geometry} selection={selection} enabled={enabled} />
       <span className="sep" />
@@ -497,11 +512,30 @@ export function ToolBar({ tools, state, styleType, textType, textMarkupStyle, ma
       <button className="btn" disabled={!state.selected.size} onClick={() => tools.deleteSelected()} title={msg('Delete (Del)')}>
         🗑
       </button>
-      {toolbarMenu && (
-        <>
-          <span className="grow" />
-          {toolbarMenu}
-        </>
+      </>,
+      )}
+      {toolbarOneRow && kept !== null && (
+        <button
+          ref={moreRef}
+          type="button"
+          className={`btn tools-more${moreOpen ? ' active' : ''}`}
+          aria-expanded={!!moreOpen}
+          aria-label={msg('More tools')}
+          title={msg('More tools: the ones that do not fit on the bar')}
+          onClick={toggleMore}
+        >
+          ⋯
+        </button>
+      )}
+      {toolbarOneRow ? (
+        toolbarMenu
+      ) : (
+        toolbarMenu && (
+          <>
+            <span className="grow" />
+            {toolbarMenu}
+          </>
+        )
       )}
     </div>
   );
@@ -513,6 +547,96 @@ export function ToolBar({ tools, state, styleType, textType, textMarkupStyle, ma
       {sideDock('right', rightHost)}
     </>
   );
+}
+
+/**
+ * The one-row toolbar never wraps (a wrap would push the whole window down whenever a selection adds
+ * style controls). What does not fit is hidden and shown by the More button, which drops the whole
+ * bar open over the page without moving it.
+ */
+function useOneRowFold(enabled: boolean) {
+  const barRef = useRef<HTMLDivElement>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
+  // How many of the row's items stay on it, or null when all fit; and the open More panel's place.
+  const [kept, setKept] = useState<number | null>(null);
+  const [moreOpen, setMoreOpen] = useState<{ top: number; insetInlineStart: number; width: number } | null>(null);
+  // The bar's height while the row is lifted out over the page, so the bar keeps it.
+  const [openHeight, setOpenHeight] = useState<number | null>(null);
+
+  const measure = () => {
+    const row = rowRef.current;
+    if (!enabled || !row || moreOpen) return;
+    // The row's items as laid out: a cluster with no box of its own (display: contents) is its controls,
+    // so a long cluster folds control by control rather than all at once.
+    const items: Element[] = [];
+    const collect = (el: Element) => {
+      if (getComputedStyle(el).display === 'contents') {
+        el.removeAttribute('data-folded');
+        [...el.children].forEach(collect);
+      } else items.push(el);
+    };
+    [...row.children].forEach(collect);
+    const box = row.getBoundingClientRect();
+    const rtl = getComputedStyle(row).direction === 'rtl';
+    const ends = items.map((el) => {
+      const r = el.getBoundingClientRect();
+      return rtl ? box.right - r.left : r.right - box.left;
+    });
+    // The More button's room (its width and the bar's gap): while it shows, the row is that much narrower.
+    // Widths as laid out, fractions included: the items' ends are fractional too.
+    const gap = parseFloat(getComputedStyle(barRef.current!).columnGap) || 0;
+    const button = moreRef.current ? moreRef.current.getBoundingClientRect().width : null;
+    const { rowWidth, moreWidth } = foldWidths(box.width, button, gap, 32);
+    const n = itemsThatFit(ends, rowWidth, moreWidth);
+    items.forEach((el, i) => el.toggleAttribute('data-folded', i >= n));
+    const next = n < items.length ? n : null;
+    if (next !== kept) setKept(next);
+  };
+  // After every render (a selection adds controls; a tool changes them) and on every resize.
+  useLayoutEffect(measure);
+  useEffect(() => {
+    const bar = barRef.current;
+    if (!enabled || !bar || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => measure());
+    ro.observe(bar);
+    return () => ro.disconnect();
+  });
+
+  const toggleMore = () => {
+    const row = rowRef.current;
+    if (moreOpen || !row) return setMoreOpen(null);
+    setOpenHeight(barRef.current?.offsetHeight ?? null);
+    const rtl = getComputedStyle(row).direction === 'rtl';
+    const bar = barRef.current ?? row.parentElement!;
+    setMoreOpen({ top: row.offsetTop, insetInlineStart: inlineStartOffset(rtl, bar.clientWidth, row.offsetLeft, row.offsetWidth), width: row.offsetWidth });
+  };
+  // Closes on a click outside the bar, or Escape.
+  useEffect(() => {
+    if (!moreOpen) return;
+    const POPUPS = '.menu-drop, .color-pop, .combo-list, .ls-list, .font-picker-pop, .hatch-pop, .stamp-menu';
+    const away = (e: PointerEvent) => {
+      const t = e.target as Element;
+      if (!barRef.current?.contains(t) && !t.closest?.(POPUPS)) setMoreOpen(null);
+    };
+    // Escape closes a control's own list first; with none open, the panel.
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !barRef.current?.querySelector('[aria-expanded="true"]:not(.tools-more)')) setMoreOpen(null);
+    };
+    document.addEventListener('pointerdown', away, true);
+    // Captured at the window, before the app's own Escape handling can stop it.
+    window.addEventListener('keydown', key, true);
+    return () => {
+      document.removeEventListener('pointerdown', away, true);
+      window.removeEventListener('keydown', key, true);
+    };
+  }, [moreOpen]);
+  // Nothing left to show: the panel closes.
+  useEffect(() => {
+    if (kept === null && moreOpen) setMoreOpen(null);
+  }, [kept, moreOpen]);
+  const barStyle = moreOpen && openHeight ? { minHeight: openHeight } : undefined;
+  return { barRef, rowRef, moreRef, kept, moreOpen, toggleMore, barStyle };
 }
 
 export type ClusterRenderer = (props: { id: string; label: string; kind?: string; children: ReactNode }) => ReactNode;
