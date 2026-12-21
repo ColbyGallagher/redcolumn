@@ -130,7 +130,8 @@ test('settings.set and settings.parse hold tuning numbers within their limits', 
   assert.equal(settings.get().connectInLineTolerance, TUNING_LIMITS.connectInLineTolerance.min);
   assert.equal(settings.parse(JSON.stringify({ settings: { connectInLineTolerance: 500 } })).connectInLineTolerance, TUNING_LIMITS.connectInLineTolerance.max);
   settings.set({ connectInLineTolerance: DEFAULT_SETTINGS.connectInLineTolerance });
-});\n
+});
+
 test('the toolbar keeps its wrapping layout unless One Row is switched on', () => {
   assert.equal(DEFAULT_SETTINGS.toolbarOneRow, false);
   assert.equal(settings.get().toolbarOneRow, false);
