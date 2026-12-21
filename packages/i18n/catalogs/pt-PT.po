@@ -510,6 +510,10 @@ msgid "Could not copy to the clipboard."
 msgstr "Não foi possível copiar para a área de transferência."
 
 #: apps/web/src/App.tsx
+msgid "Could not insert the dropped files: {value}"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Could not load the new revision of {name}: {value}"
 msgstr "Não foi possível carregar a nova revisão de {name}: {value}"
 
@@ -6833,7 +6837,7 @@ msgstr "sobreposto num só PDF"
 msgid "pixels"
 msgstr "pixéis"
 
-#: apps/web/src/components/CompareDialog.tsx
+#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/PreferencesDialog.tsx
 msgid "pt"
 msgstr ""
 
@@ -12336,6 +12340,10 @@ msgid "Confirm before Deleting Markups"
 msgstr "Confirmar antes de eliminar marcações"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Connect Shapes: In-Line Tolerance"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Continuous Mode"
 msgstr "Modo contínuo"
 
@@ -13070,6 +13078,10 @@ msgstr "Servidores"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Set Options"
 msgstr "Definir opções"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Shapes whose centres are less than this far apart across the row count as in one row or column, so Connect Shapes joins them in order along it (clicked shapes rarely line up exactly)."
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Sheet Name"
