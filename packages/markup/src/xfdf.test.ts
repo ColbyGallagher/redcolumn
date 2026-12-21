@@ -68,6 +68,112 @@ test("other tools' XFDF annotations become markups in page space", () => {
   assert.deepEqual(ln!.points, [[20, 10], [220, 10]]);
 });
 
+test("another tool's XFDF stamp by icon becomes a stamp with that wording, turned as it was", () => {
+  const xml = `<xfdf xmlns="http://ns.adobe.com/xfdf/"><annots>
+    <stamp page="0" rect="10,200,160,240" color="#008000" opacity="0.5" title="Cy" subject="Approved" name="S1" icon="NotApproved"><contents>Resubmit</contents></stamp>
+    <stamp page="0" rect="200,50,240,200" color="#FF0000" title="Cy" name="S2" icon="Draft" rotation="90"/>
+  </annots></xfdf>`;
+  const [a, b] = markupsFromXfdf(xml, () => invertMatrix(matrix));
+  assert.equal(a!.type, 'stamp');
+  assert.equal(a!.id, 'S1');
+  assert.deepEqual(a!.stamp, { lines: ['NOT APPROVED'], frame: 'rounded' });
+  assert.deepEqual(a!.points, [[10, 60], [160, 100]]);
+  assert.equal(a!.style.stroke, '#008000');
+  assert.equal(a!.style.opacity, 0.5);
+  assert.equal(a!.comment, 'Resubmit');
+  assert.equal(a!.rotation, undefined);
+  // 90° counterclockwise in XFDF is 270° clockwise here. The 40 × 150 rect is the turned box: the
+  // stamp itself is 150 × 40 about the same centre, (220, 175) in page space.
+  assert.deepEqual(b!.stamp, { lines: ['DRAFT'], frame: 'rounded' });
+  assert.equal(b!.rotation, 270);
+  assert.deepEqual(b!.points, [[145, 155], [295, 195]]);
+});
+
+test("another tool's XFDF file attachment brings its file from the data element", () => {
+  const xml = `<xfdf xmlns="http://ns.adobe.com/xfdf/"><annots>
+    <fileattachment page="0" rect="10,10,17,27" title="Cy" name="F1" icon="Paperclip" file="notes.txt" mimetype="text/plain"><data MODE="raw" encoding="hex" length="5">68656C6C6F</data></fileattachment>
+    <fileattachment page="0" rect="30,10,37,27" title="Cy" name="F2" file="empty.txt"/>
+  </annots></xfdf>`;
+  const [a, b] = markupsFromXfdf(xml, () => invertMatrix(matrix));
+  assert.equal(a!.type, 'attachment');
+  assert.deepEqual(a!.attachment && { ...a!.attachment, data: Buffer.from(a!.attachment.data, 'base64').toString() }, { name: 'notes.txt', mime: 'text/plain', size: 5, data: 'hello' });
+  assert.equal(b!.type, 'attachment');
+  assert.equal(b!.attachment, undefined, 'no data element, no file');
+});
+
+const xfdfOf = (body: string) => `<xfdf xmlns="http://ns.adobe.com/xfdf/"><annots>${body}</annots></xfdf>`;
+const attachmentOf = (data: string) => markupsFromXfdf(xfdfOf(`<fileattachment page="0" rect="10,10,17,27" name="F" file="a.bin">${data}</fileattachment>`), () => invertMatrix(matrix))[0]!;
+
+test('unnamed XFDF stamps each keep their own id instead of overwriting one another', () => {
+  const [a, b] = markupsFromXfdf(
+    xfdfOf(`<stamp page="0" rect="10,200,160,240" icon="Draft"/><stamp page="0" rect="10,100,160,140" icon="Approved"/>`),
+    () => invertMatrix(matrix),
+  );
+  // The annots are children 0 and 1 of the page's list.
+  assert.equal(a!.id, 'pdf-0-0');
+  assert.equal(b!.id, 'pdf-0-1');
+  assert.notEqual(a!.id, b!.id);
+});
+
+test('a stamp icon loses its SB/SH prefix, and a missing or blank icon falls back to the subject, then STAMP', () => {
+  const [a, b, c, d] = markupsFromXfdf(
+    xfdfOf(`<stamp page="0" rect="0,0,10,10" icon="SBApproved"/><stamp page="0" rect="0,0,10,10" icon="SHForComment"/><stamp page="0" rect="0,0,10,10" icon="" subject="Reviewed"/><stamp page="0" rect="0,0,10,10"/>`),
+    () => invertMatrix(matrix),
+  );
+  assert.deepEqual(a!.stamp?.lines, ['APPROVED']);
+  assert.deepEqual(b!.stamp?.lines, ['FOR COMMENT']);
+  assert.deepEqual(c!.stamp?.lines, ['REVIEWED']);
+  assert.deepEqual(d!.stamp?.lines, ['STAMP']);
+});
+
+test('a stamp opacity that is not a number, or is out of range, becomes 1 or is clamped to 0..1', () => {
+  const [a, b, c, d] = markupsFromXfdf(
+    xfdfOf(
+      ['abc', '-0.5', '5', 'Infinity'].map((o) => `<stamp page="0" rect="0,0,10,10" icon="Draft" opacity="${o}"/>`).join(''),
+    ),
+    () => invertMatrix(matrix),
+  );
+  assert.equal(a!.style.opacity, 1, 'not a number');
+  assert.equal(b!.style.opacity, 0, 'below range');
+  assert.equal(c!.style.opacity, 1, 'above range');
+  assert.equal(d!.style.opacity, 1, 'not finite');
+});
+
+test('a stamp rotation that is not a finite number is no turn', () => {
+  const [a, b] = markupsFromXfdf(
+    xfdfOf(`<stamp page="0" rect="0,0,40,10" icon="Draft" rotation="abc"/><stamp page="0" rect="0,0,40,10" icon="Draft" rotation="Infinity"/>`),
+    () => invertMatrix(matrix),
+  );
+  assert.equal(a!.rotation, undefined);
+  assert.equal(b!.rotation, undefined);
+  assert.deepEqual(a!.points, [[0, 290], [40, 300]]);
+});
+
+test('a compressed attachment data element is skipped', () => {
+  assert.equal(attachmentOf(`<data encoding="hex" filter="FlateDecode">789C</data>`).attachment, undefined);
+});
+
+test('attachment hex that is malformed gives no file', () => {
+  assert.equal(attachmentOf(`<data encoding="hex">6865C</data>`).attachment, undefined, 'odd length');
+  assert.equal(attachmentOf(`<data encoding="hex">68zz</data>`).attachment, undefined, 'not hex');
+  assert.equal(attachmentOf(`<data>6865 6C6C 6F</data>`).attachment?.size, 5, 'whitespace between hex digits is fine');
+});
+
+test('attachment data in an encoding other than hex or raw gives no file', () => {
+  assert.equal(attachmentOf(`<data encoding="base64">aGVsbG8=</data>`).attachment, undefined);
+  assert.equal(attachmentOf(`<data encoding="ascii85">BOu!rDZ</data>`).attachment, undefined);
+  const raw = attachmentOf(`<data encoding="raw">hello</data>`).attachment!;
+  assert.equal(Buffer.from(raw.data, 'base64').toString(), 'hello');
+  assert.equal(attachmentOf(`<data encoding="ascii">hi</data>`).attachment?.size, 2);
+});
+
+test('attachment data over the size cap gives no file; data at the cap is kept', () => {
+  const cap = 24 * 1024 * 1024;
+  assert.equal(attachmentOf(`<data encoding="hex">${'00'.repeat(cap + 1)}</data>`).attachment, undefined);
+  assert.equal(attachmentOf(`<data encoding="raw">${'a'.repeat(cap + 1)}</data>`).attachment, undefined);
+  assert.equal(attachmentOf(`<data encoding="raw">${'a'.repeat(cap)}</data>`).attachment?.size, cap);
+});
+
 test('replies to markups already in the document attach to them, though the XFDF has only the replies', () => {
   // A consultant's XFDF: a reply to our cloud c1, a reply to that reply, and a reply to an imported
   // markup known here by its /NM (REVUNM) rather than its id.

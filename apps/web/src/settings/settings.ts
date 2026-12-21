@@ -235,6 +235,8 @@ export interface Settings {
   reuseTool: boolean;
   /** Hovering over a markup or Modify tool for a moment shows a short animation of how to use it. */
   toolPreviews: boolean;
+  /** Connect Shapes: shapes within this many points of a line count as in line (points). */
+  connectInLineTolerance: number;
   /** Eraser size, and whether it deletes whole markups (annotation eraser) rather than parts of strokes. */
   eraserSize: 'small' | 'medium' | 'large';
   eraserWhole: boolean;
@@ -566,6 +568,7 @@ export const DEFAULT_SETTINGS: Settings = {
   keepViewBetweenPages: true,
   reuseTool: true,
   toolPreviews: true,
+  connectInLineTolerance: 1,
   eraserSize: 'medium',
   eraserWhole: false,
   offsetDistance: '',
@@ -733,6 +736,32 @@ export const DEFAULT_SETTINGS: Settings = {
   model3dViewDistance: DEFAULT_DISPLAY_PREFS.viewDistance,
 };
 
+/**
+ * Smallest and largest values of the tuning numbers: Preferences offers only these, and a saved or
+ * imported value outside them is brought back within them. `whole` ones are rounded.
+ */
+export const TUNING_LIMITS = {
+  connectInLineTolerance: { min: 0, max: 72, whole: false },
+} as const satisfies Partial<Record<NumKeyOf<Settings>, { min: number; max: number; whole: boolean }>>;
+
+type NumKeyOf<T> = { [K in keyof T]: T[K] extends number ? K : never }[keyof T];
+export type TuningKey = keyof typeof TUNING_LIMITS;
+
+/** `value` for the tuning setting `key`, within its limits (the default when it is not a number). */
+export function clampTuning(key: TuningKey, value: unknown): number {
+  const { min, max, whole } = TUNING_LIMITS[key];
+  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_SETTINGS[key];
+  const v = Math.min(max, Math.max(min, value));
+  return whole ? Math.round(v) : v;
+}
+
+/** The settings with every tuning number within its limits. */
+function withinLimits<T extends Partial<Settings>>(s: T): T {
+  const out: Record<string, unknown> = { ...s };
+  for (const k of Object.keys(TUNING_LIMITS) as TuningKey[]) if (k in out) out[k] = clampTuning(k, out[k]);
+  return out as T;
+}
+
 /** Extracts the 3D navigation preferences from the app settings. */
 export function model3dNavPrefs(s: Settings): ModelNavPrefs {
   return {
@@ -774,7 +803,7 @@ function load(): Settings {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, unknown>;
     // Settings since removed are dropped, so they are not written back.
     const known = Object.entries(saved).filter(([k]) => k in DEFAULT_SETTINGS);
-    const loaded: Settings = { ...DEFAULT_SETTINGS, ...(Object.fromEntries(known) as Partial<Settings>) };
+    const loaded: Settings = withinLimits({ ...DEFAULT_SETTINGS, ...(Object.fromEntries(known) as Partial<Settings>) });
     // Grid spacing once had a unit of its own; it now follows the unit system.
     const oldUnit = saved.gridUnit as 'in' | 'cm' | 'mm' | 'pt' | undefined;
     if (oldUnit && typeof saved.gridSize === 'number') loaded.gridSize = roundGrid(saved.gridSize * { in: 25.4, cm: 10, mm: 1, pt: 25.4 / 72 }[oldUnit], loaded.unitSystem);
@@ -800,7 +829,7 @@ export const settings = {
     return () => listeners.delete(l);
   },
   set(patch: Partial<Settings>) {
-    current = { ...current, ...(patch.unitSystem ? switchUnitSystem(current, patch.unitSystem) : {}), ...patch };
+    current = { ...current, ...(patch.unitSystem ? switchUnitSystem(current, patch.unitSystem) : {}), ...withinLimits(patch) };
     applyDefaultScale(current);
     try {
       localStorage.setItem(KEY, JSON.stringify(current));
@@ -821,7 +850,7 @@ export const settings = {
       const d = defaults[k];
       if (d !== undefined && v !== null && typeof v === typeof d && Array.isArray(v) === Array.isArray(d)) out[k] = v;
     }
-    return out as Partial<Settings>;
+    return withinLimits(out as Partial<Settings>);
   },
 };
 

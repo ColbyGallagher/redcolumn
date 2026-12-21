@@ -11,6 +11,21 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
+    version: '0.2.2',
+    date: '2026-12-21',
+    items: [
+      'View: Split Same Document; one-row toolbar folds overflow controls into More',
+      'Job queue shows lanes, time left and Cancel for waiting and running jobs',
+      'Revu replies imported from XFDF, FDF and BAX attach to existing markups; imported Bluebeam measurements honour Show Caption and Show Segment Values',
+      'Form scripts run in a sandboxed interpreter with Acrobat AF functions; PDF/A archive embeds standard fonts',
+      'Calibrate supports typed units and readable scales; CAD viewports and metric lengths fixed',
+      'Sheet links survive page operations; Bookmarks name untitled sheets from labels and regions follow each page box',
+      'Default page size and orientation for new PDFs; Centre on Search Results option; Copy Path from document tabs',
+      'Backspace deletes the selection; Delete Selected from Count in the markup menu; dragged stamps fit the dragged box',
+      'Faster zooming and Markups list updates, plus fixes for Print, form labels on turned pages and markups crossing a page edge',
+    ],
+  },
+  {
     version: '0.2.1',
     date: '2026-12-15',
     items: [
