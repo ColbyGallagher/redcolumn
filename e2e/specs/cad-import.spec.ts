@@ -117,3 +117,58 @@ test('a file that is not a drawing fails with a clear message', async ({ app }) 
   await app.page.locator('input[type=file][accept*=".dwg"][multiple]').first().setInputFiles({ name: 'broken.dwg', mimeType: 'image/vnd.dwg', buffer: Buffer.from('AC1032 this is not really a drawing') });
   await expect(app.page.locator('.error')).toContainText('damaged', { timeout: 30_000 });
 });
+
+// The measuring accuracy corpus: each target's page position and real length come from the numbers
+// the drawing was built from (scripts/make_cad_accuracy_corpus.py), not from the converter.
+interface CorpusTarget {
+  id: string;
+  page: string;
+  /** PDF points, origin bottom-left. */
+  points: [number, number][];
+  shows?: string;
+}
+const corpus = JSON.parse(readFileSync(resolve(CAD, 'accuracy/manifest.json'), 'utf8')) as {
+  drawings: Record<string, { pages: string[]; targets: CorpusTarget[]; hidden?: Record<string, [number, number][]> }>;
+};
+const target = (drawing: string, id: string) => corpus.drawings[drawing]!.targets.find((t) => t.id === id)!;
+
+/** Draws a length from a point a little off each end of a target, so the ends are found by snapping. */
+async function measureTarget(app: App, drawing: string, id: string) {
+  const t = target(drawing, id);
+  const page = corpus.drawings[drawing]!.pages.indexOf(t.page) + 1;
+  const { height } = await app.pageInfo(page);
+  await app.clearMarkups();
+  await app.tool('length');
+  await app.clicks(t.points.map(([x, y], i): [number, number] => [x + (i ? -0.6 : 0.6), height - y + 0.6]));
+  const [m] = await app.markups(page);
+  return { m, t };
+}
+
+test('lengths measured on a converted drawing match the drawing, through each viewport\'s scale', async ({ app }) => {
+  await openDrawing(app, 'accuracy/arch-in.dxf');
+  for (const id of [`wall 37'-7 3/16" at 1/4"`, 'riser at 1" = 1\'-0"', 'block at scale 2']) {
+    const { m, t } = await measureTarget(app, 'arch-in', id);
+    expect(m?.measurement, id).toBe(t.shows);
+  }
+  expect(app.errors).toEqual([]);
+});
+
+test('a viewport puts only what shows through it on the page, so nothing hidden can be snapped to', async ({ app }) => {
+  await openDrawing(app, 'accuracy/metres-site.dxf');
+  // The 23.456 m line inside the twisted 1:200 viewport measures 23.46 m.
+  const { m } = await measureTarget(app, 'metres-site', '23.456 m in a viewport twisted 30 degrees, 1:200');
+  expect(m?.measurement).toBe('23.46 m');
+  // Where that viewport's model would run on, outside its frame and inside the 1:500 one, there is
+  // no line work: a click there stays where it was put.
+  const { height } = await app.pageInfo(1);
+  const [x, y] = corpus.drawings['metres-site']!.hidden!['C-100 SITE']![0]!;
+  await app.clearMarkups();
+  await app.tool('length');
+  await app.clicks([
+    [x + 0.4, height - y + 0.4],
+    [x + 60, height - y + 0.4],
+  ]);
+  const [line] = await app.markups(1);
+  expect(line!.points[0]!.map((v) => Math.round(v * 100) / 100)).toEqual([Math.round((x + 0.4) * 100) / 100, Math.round((height - y + 0.4) * 100) / 100]);
+  expect(app.errors).toEqual([]);
+});
