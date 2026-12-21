@@ -6,6 +6,7 @@ import { boundsOf, isTextType, markupBounds, rotatePoint, rotationCentre, thread
 import { markupLines } from './textSelect';
 import { attachReplies, mergeAttached } from './replyAttach';
 import { lineEnds, type LineEnding } from './style';
+import { parseXml as parseXmlElement, type XmlElement } from './xml';
 
 /**
  * Markups as XFDF, the XML form of PDF annotations that Acrobat, Revu and other PDF tools import
@@ -193,31 +194,26 @@ interface XmlNode {
   children: XmlNode[];
 }
 
-const unesc = (s: string) =>
-  s.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (_, e: string) =>
-    e[0] === '#' ? String.fromCodePoint(e[1]?.toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)) : ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" } as Record<string, string>)[e.toLowerCase()]!,
-  );
+/** The deepest nesting we read. Real XFDF is under ten levels; this keeps the walk below from overflowing the stack. */
+const MAX_DEPTH = 256;
 
-/** A small XML reader: elements, attributes and text (enough for XFDF). */
+/**
+ * Reads XFDF with the shared bounded XML reader (one linear scan, no regular expressions) and maps it to
+ * the shape this file uses: tag names without a namespace prefix, lowercased; attribute names lowercased.
+ * Text and CDATA are already joined and unescaped. The nodes hang under a `#root` node.
+ */
 function parseXml(xml: string): XmlNode {
   const root: XmlNode = { name: '#root', attrs: {}, text: '', children: [] };
-  const stack = [root];
-  const re = /<!\[CDATA\[([\s\S]*?)\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!DOCTYPE[^>]*>|<(\/?)([\w:.-]+)((?:\s+[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|([^<]+)/g;
-  for (const m of xml.matchAll(re)) {
-    const top = stack[stack.length - 1]!;
-    if (m[1] !== undefined) top.text += m[1];
-    else if (m[6] !== undefined) top.text += unesc(m[6]);
-    else if (m[3]) {
-      if (m[2]) {
-        if (stack.length > 1) stack.pop();
-        continue;
-      }
-      const attrs: Record<string, string> = {};
-      for (const a of (m[4] ?? '').matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) attrs[a[1]!.toLowerCase()] = unesc(a[2] ?? a[3] ?? '');
-      const node: XmlNode = { name: m[3].replace(/^.*:/, '').toLowerCase(), attrs, text: '', children: [] };
-      top.children.push(node);
-      if (!m[5]) stack.push(node);
-    }
+  const todo: { from: XmlElement; into: XmlNode; depth: number }[] = [{ from: parseXmlElement(xml), into: root, depth: 1 }];
+  while (todo.length) {
+    const { from, into, depth } = todo.pop()!;
+    if (depth > MAX_DEPTH) throw new Error('This XFDF file is nested too deeply.');
+    const attrs: Record<string, string> = {};
+    for (const [k, v] of Object.entries(from.attrs)) attrs[k.toLowerCase()] = v;
+    const node: XmlNode = { name: from.tagName.replace(/^.*:/, '').toLowerCase(), attrs, text: from.textContent, children: [] };
+    into.children.push(node);
+    // Pushed in reverse so the children come out in file order.
+    for (let i = from.children.length - 1; i >= 0; i--) todo.push({ from: from.children[i]!, into: node, depth: depth + 1 });
   }
   return root;
 }
