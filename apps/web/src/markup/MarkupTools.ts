@@ -3675,21 +3675,41 @@ export class MarkupTools implements ViewerOverlay {
       return o && this.gesture && pageIndex === o.from ? { pt: this.viewer.mapPoint(o.from, o.to, pt), pageIndex: o.to } : { pt, pageIndex };
     }
     this.overhang = null;
-    if (this.state.tool !== 'select' || this.gesture) return { pt, pageIndex };
-    for (const m of this.handleTargets()) {
+    const hit = this.overhangTarget(pt, pageIndex);
+    if (!hit) return { pt, pageIndex };
+    this.overhang = { from: pageIndex, to: hit.pageIndex };
+    return hit;
+  }
+
+  /** Where a press on `pageIndex` lands on a selected markup that hangs over onto it, in that markup's page. */
+  private overhangTarget(pt: PagePoint, pageIndex: number): { pt: PagePoint; pageIndex: number } | null {
+    if (!this.store || this.state.tool !== 'select' || this.gesture) return null;
+    const single = this.handleTargets();
+    // Several selected markups on one page move together by their strokes (the group frame's own handles stay on its page).
+    const targets = single.length ? single : [...this.state.selected].map((id) => this.store!.get(id)).filter((m): m is Markup => !!m);
+    if (!single.length && (targets.length < 2 || targets.some((m) => m.pageIndex !== targets[0]!.pageIndex))) return null;
+    for (const m of targets) {
       // Only between two pages the view lays out together (otherwise a point maps to itself), and never
       // for a locked markup, which has no handles to grab.
       if (m.pageIndex === pageIndex || this.frozen(m) || !this.viewer.isPlaced(pageIndex) || !this.viewer.isPlaced(m.pageIndex)) continue;
       const q = this.viewer.mapPoint(pageIndex, m.pageIndex, pt);
-      const tol = this.hitPx / this.viewer.zoomFor(m.pageIndex);
-      const onHandle = handlePositions(m).some(([x, y]) => Math.abs(x - q[0]) <= tol && Math.abs(y - q[1]) <= tol);
+      const zoom = this.viewer.zoomFor(m.pageIndex);
+      const tol = this.hitPx / zoom;
+      const near = (at: readonly number[], reach = tol) => Math.abs(at[0]! - q[0]) <= reach && Math.abs(at[1]! - q[1]) <= reach;
+      const text = !this.store.readOnly ? labelHandles(m, zoom) : null;
+      const onHandle = single.length > 0 && (
+        handlePositions(m).some(([x, y]) => near([x, y])) ||
+        (!this.store.readOnly && ((): boolean => {
+          const knob = rotateHandle(m, zoom);
+          const total = labelMoveKnob(m);
+          return !!(knob && near(knob.at, tol * 1.5)) || !!(text && (near(text.rotate.at, tol * 1.5) || near(text.move, tol * 1.5))) ||
+            !!(total && near(total, tol * 1.5)) || segmentLabels(m).some(({ at }) => near(at)) || curveHandles(m).some((c) => near(c.at, tol * 1.2));
+        })())
+      );
       // A handle wins; a stroke only when no markup on the pressed page is drawn over that spot.
-      if (onHandle || (hitTest(m, toPoint(q), tol) && !this.hitAt(toPoint(pt), pageIndex))) {
-        this.overhang = { from: pageIndex, to: m.pageIndex };
-        return { pt: q, pageIndex: m.pageIndex };
-      }
+      if (onHandle || (hitTest(m, toPoint(q), tol) && !this.hitAt(toPoint(pt), pageIndex))) return { pt: q, pageIndex: m.pageIndex };
     }
-    return { pt, pageIndex };
+    return null;
   }
 
   pointerDown(e: PointerEvent, pt: PagePoint, pageIndex: number): boolean {
@@ -4835,6 +4855,8 @@ export class MarkupTools implements ViewerOverlay {
       return 'crosshair';
     }
     this.updatePickTargets(pageIndex, toPoint(pt));
+    // A selected markup hanging over onto this page can be grabbed here.
+    if (tool === 'select' && !this.gesture && this.overhangTarget(pt, pageIndex)) return 'move';
     if (tool === 'stitchMove') return this.viewer.isStitched ? 'move' : 'not-allowed';
     if ((tool === 'select' || tool === 'matchLine') && this.gesture?.kind !== 'multi' && this.guideEndAt(toPoint(pt), pageIndex)) return 'grab';
     if (tool === 'painter') return this.hitAt(toPoint(pt)) ? 'copy' : 'not-allowed';

@@ -685,6 +685,87 @@ test('a selected line hanging over a page edge is adjusted from the part on the 
   await h.store.destroy();
 });
 
+/** Runs `body` with page 1 laid out straight under page 0 (792 tall), as in a continuous view. */
+async function withOverhang(body: (h: Harness, a: Markup, onPage: (kind: 'down' | 'move' | 'up', p: Point) => void) => Promise<void> | void) {
+  const h = await setup();
+  await drawWith(h, 'line');
+  const [a] = h.store.all();
+  h.store.update(a!.id, { points: [[100, 700], [100, 850]] });
+  h.tools.setTool('select');
+  h.tools.select([a!.id]);
+  const v = viewer as unknown as { mapPoint: (from: number, to: number, p: Point) => Point };
+  const was = v.mapPoint;
+  v.mapPoint = (from, to, p) => (from === to ? p : from === 1 ? [p[0], p[1] + 816] : [p[0], p[1] - 816]);
+  const onPage = (kind: 'down' | 'move' | 'up', p: Point) =>
+    kind === 'down' ? h.tools.pointerDown(pointer(), p, 1) : kind === 'move' ? h.tools.pointerMove(pointer(), p, 1) : h.tools.pointerUp(pointer({ buttons: 0 }), p, 1);
+  try {
+    await body(h, a!, onPage);
+  } finally {
+    v.mapPoint = was;
+    await h.store.destroy();
+  }
+}
+
+test('a press on the overhang picks a markup drawn on the next page over the selected line', async () => {
+  await withOverhang((h, a, onPage) => {
+    // Page 1 starts 24 below page 0's edge, so the line crosses page 1 at x 100 from y -24 down to y 34.
+    onPage('down', [100, 10]);
+    onPage('move', [130, 10]);
+    onPage('up', [130, 10]);
+    assert.deepEqual(h.store.get(a.id)?.points, [[130, 700], [130, 850]], 'with nothing on page 1 the stroke moves the line');
+  });
+  await withOverhang(async (h, a, onPage) => {
+    // A line of its own on page 1, over the spot where the overhang crosses it.
+    await drawWith(h, 'line');
+    const b = h.store.all().find((m) => m.id !== a.id)!;
+    h.store.update(b.id, { pageIndex: 1, points: [[80, 10], [120, 10]] });
+    h.tools.setTool('select');
+    h.tools.select([a.id]);
+    onPage('down', [100, 10]);
+    onPage('move', [130, 40]);
+    onPage('up', [130, 40]);
+    assert.deepEqual(h.store.get(a.id)?.points, [[100, 700], [100, 850]], 'the selected line stayed put');
+  });
+});
+
+test('a locked line, and a press with the line not laid out with it, are not taken onto its page', async () => {
+  await withOverhang((h, a, onPage) => {
+    h.store.update(a.id, { locked: true });
+    onPage('down', [100, 10]);
+    onPage('move', [130, 10]);
+    onPage('up', [130, 10]);
+    assert.deepEqual(h.store.get(a.id)?.points, [[100, 700], [100, 850]], 'locked');
+  });
+});
+
+test('Escape in an overhang drag lets go of it, and the next gesture starts fresh', async () => {
+  await withOverhang((h, a, onPage) => {
+    onPage('down', [100, 10]);
+    onPage('move', [130, 10]);
+    h.tools.cancel();
+    onPage('move', [160, 10]);
+    onPage('up', [160, 10]);
+    assert.deepEqual(h.store.get(a.id)?.points, [[100, 700], [100, 850]], 'cancelled drag restores the line and later moves do nothing');
+    assert.equal((h.tools as unknown as { overhang: unknown }).overhang, null);
+  });
+});
+
+test('two selected lines hanging over a page edge move together from the next page, and the cursor shows it', async () => {
+  await withOverhang(async (h, a, onPage) => {
+    await drawWith(h, 'line');
+    const b = h.store.all().find((m) => m.id !== a.id)!;
+    h.store.update(b.id, { points: [[200, 700], [200, 850]] });
+    h.tools.setTool('select');
+    h.tools.select([a.id, b.id]);
+    assert.equal(h.tools.hover([200, 10], 1), 'move', 'hovering the overhang shows the move cursor');
+    onPage('down', [200, 10]);
+    onPage('move', [220, 10]);
+    onPage('up', [220, 10]);
+    assert.deepEqual(h.store.get(a.id)?.points, [[120, 700], [120, 850]]);
+    assert.deepEqual(h.store.get(b.id)?.points, [[220, 700], [220, 850]]);
+  });
+});
+
 test('nudgeScreen gives each page its own offset', async () => {
   const h = await setup();
   await drawWith(h, 'rect');
