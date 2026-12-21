@@ -133,6 +133,17 @@ test('a link is not converted', async (t) => {
   assert.equal(fake.calls.length, 0, 'soffice was not started');
 });
 
+test('a working folder that cannot be made is a failure, not an exception', async () => {
+  const dir = tmp();
+  const input = path.join(dir, 'a.docx');
+  fs.writeFileSync(input, 'x');
+  const fake = fakeRun();
+  const result = await convertOfficeFile(input, '/x/soffice', { tempRoot: path.join(dir, 'no', 'such', 'folder'), run: fake.run });
+  assert.equal(result.ok, false);
+  assert.equal(result.ok === false && result.reason, 'failed');
+  assert.equal(fake.calls.length, 0, 'soffice was not started');
+});
+
 test('soffice runs on a private copy under a fixed name, so nothing of the file name reaches its command line', async () => {
   const dir = tmp();
   const name = "a b; echo hi & c$(x)'.docx";

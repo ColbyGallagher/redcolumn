@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { pipeline } from 'node:stream/promises';
 import { isInside, numberedName, safeFileName, unsafeFileName } from './file-names';
 import { isOfficeFile } from './office';
 import { pdfArguments } from './pdf-args';
@@ -93,17 +92,27 @@ function codedError(message: string, code: string): NodeJS.ErrnoException {
  */
 async function copyChecked(from: string, target: string, seen: fs.BigIntStats, noFollow?: boolean): Promise<void> {
   const { handle, stat } = await openPlainFile(from, noFollow);
-  let created = false;
+  let outHandle: fsp.FileHandle | null = null;
   try {
     if (!sameFile(seen, stat) || stat.size !== seen.size || stat.mtimeNs !== seen.mtimeNs) throw codedError('the file changed while it was copied', 'EBUSY');
-    const out = fs.createWriteStream(target, { flags: 'wx', mode: Number(stat.mode & 0o777n) || 0o644 });
-    out.once('open', () => (created = true));
+    // The target is created here ('wx': never over a file that exists), so a failure after this point removes exactly the file made.
+    outHandle = await fsp.open(target, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL, Number(stat.mode & 0o777n) || 0o644);
     // Exactly the size seen: a file that grows meanwhile is not read past it.
-    await pipeline(stat.size > 0n ? handle.createReadStream({ start: 0, end: Number(stat.size) - 1, autoClose: false }) : (async function* () {})(), out);
+    const buffer = Buffer.allocUnsafe(64 * 1024);
+    let done = 0;
+    const size = Number(stat.size);
+    while (done < size) {
+      const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, size - done), done);
+      if (bytesRead === 0) throw codedError('the file got shorter while it was copied', 'EBUSY');
+      let written = 0;
+      while (written < bytesRead) written += (await outHandle.write(buffer, written, bytesRead - written)).bytesWritten;
+      done += bytesRead;
+    }
   } catch (error) {
-    if (created) await fsp.unlink(target).catch(() => undefined);
+    if (outHandle) await fsp.unlink(target).catch(() => undefined);
     throw error;
   } finally {
+    await outHandle?.close().catch(() => undefined);
     await handle.close().catch(() => undefined);
   }
 }

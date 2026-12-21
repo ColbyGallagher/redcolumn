@@ -373,7 +373,12 @@ export async function convertOfficeFile(input: string, soffice: string | null, o
   const maxBytes = opts.maxBytes ?? MAX_OFFICE_BYTES;
   const problem = await inputProblem(input, maxBytes, process.platform);
   if (problem) return { ok: false, reason: 'refused', problem: problem.problem, detail: problem.detail };
-  const outDir = opts.tempRoot ? await fsp.mkdtemp(path.join(opts.tempRoot, 'redcolumn-office-')) : makeTempDir('redcolumn-office-');
+  let outDir: string;
+  try {
+    outDir = opts.tempRoot ? await fsp.mkdtemp(path.join(opts.tempRoot, 'redcolumn-office-')) : makeTempDir('redcolumn-office-');
+  } catch (error) {
+    return { ok: false, reason: 'failed', problem: problemOf(error), detail: `could not make a working folder (${(error as Error).message})` };
+  }
   const fail = async (why: OfficeProblem, detail?: string): Promise<OfficeResult> => {
     await fsp.rm(outDir, { recursive: true, force: true }).catch(() => undefined);
     return { ok: false, reason: 'failed', problem: why, ...(detail ? { detail } : {}) };

@@ -69,3 +69,24 @@ test('a number added to a name keeps the name within the length, and its extensi
   assert.equal(numberedName('😀'.repeat(60) + '.pdf', 2), '😀'.repeat(60) + ' (2).pdf');
   assert.equal(unsafeFileName(numberedName('x'.repeat(251) + '.pdf', 99)), null);
 });
+
+test('a long name with an early dot is shortened, not left over the limit, when numbered', () => {
+  const name = 'a.' + 'x'.repeat(253);
+  assert.equal(name.length, 255);
+  // The part after the dot is far too long to be an extension, so it is shortened like the rest: 251 letters and " (2)" make 255.
+  assert.equal(numberedName(name, 2), 'a.' + 'x'.repeat(249) + ' (2)');
+});
+
+test('a name is cut to the byte limit and never in the middle of a letter', () => {
+  // 128 emoji is 256 UTF-16 units and 512 bytes: 62 of them (248 bytes) fit beside ".pdf" in 255 bytes.
+  const emoji = safeFileName('😀'.repeat(128) + '.pdf');
+  assert.equal(emoji, '😀'.repeat(62) + '.pdf');
+  assert.ok(emoji.isWellFormed());
+  // A reserved name that is exactly 255 bytes gets "_" in front: the last letter makes room for it.
+  const reservedName = 'CON.' + 'é'.repeat(123) + 'x.pdf';
+  assert.equal(Buffer.byteLength(reservedName), 255);
+  const fixed = safeFileName(reservedName);
+  assert.equal(fixed, '_CON.' + 'é'.repeat(123) + '.pdf');
+  assert.ok(Buffer.byteLength(fixed) <= 255);
+  assert.equal(unsafeFileName(fixed), null);
+});

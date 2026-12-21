@@ -12,6 +12,8 @@ const RESERVED_SUPERSCRIPT = /^(com|lpt)[¹²³] *(\..*)?$/i;
 const FORBIDDEN = /[\\/:*?"<>|]/;
 const FORBIDDEN_ALL = /[\\/:*?"<>|]/g;
 const MAX_NAME = 255;
+/** Bytes a name may take in a folder (Linux and macOS count bytes, Windows counts UTF-16 units: both limits are kept). */
+const MAX_NAME_BYTES = 255;
 
 /** Control characters, and the characters that reverse or reorder the text a person reads. */
 function isControl(code: number): boolean {
@@ -40,15 +42,24 @@ export function safeFileName(name: string): string {
   const clean = (s: string) => withoutControl(s).replace(FORBIDDEN_ALL, '_');
   const safeExt = clean(ext).replace(/[ .]+$/, '');
   // Cut to the length, then strip what the cut left at the end: a name may not end in a dot or space.
-  const fit = (text: string) => text.slice(0, MAX_NAME - safeExt.length).replace(/[ .]+$/, '');
+  const fit = (text: string) => {
+    // Whole characters only (never half a surrogate pair), within both the UTF-16 and the UTF-8 limit.
+    let units = 0;
+    let bytes = 0;
+    let kept = '';
+    for (const ch of text) {
+      units += ch.length;
+      bytes += Buffer.byteLength(ch);
+      if (units > MAX_NAME - safeExt.length || bytes > MAX_NAME_BYTES - Buffer.byteLength(safeExt)) break;
+      kept += ch;
+    }
+    return kept.replace(/[ .]+$/, '');
+  };
   let base = fit(clean(name.slice(0, name.length - ext.length)).replace(/^-+/, (dashes) => '_'.repeat(dashes.length)));
   if (!base || base === '.' || base === '..') base = 'file';
   if (reserved(base + safeExt)) base = fit(`_${base}`);
   return base + safeExt;
 }
-
-/** Bytes a name may take in a folder (Linux and macOS count bytes, Windows counts UTF-16 units: both limits are kept). */
-const MAX_NAME_BYTES = 255;
 
 /**
  * `name` for the nth try: "name", then "name (2).ext", "name (3).ext" ... The name is shortened
@@ -57,7 +68,7 @@ const MAX_NAME_BYTES = 255;
 export function numberedName(name: string, n: number): string {
   if (n <= 1) return name;
   const dot = name.lastIndexOf('.');
-  const ext = dot > 0 ? name.slice(dot) : '';
+  const ext = dot > 0 && name.length - dot <= 12 ? name.slice(dot) : '';
   const suffix = ` (${n})${ext}`;
   const stem = [...name.slice(0, name.length - ext.length)];
   const fits = () => {

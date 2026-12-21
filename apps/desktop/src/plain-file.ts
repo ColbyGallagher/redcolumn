@@ -31,7 +31,9 @@ export interface PlainFile {
  * Opens `file` for reading, which must be a plain file reached without a link. The caller closes the handle.
  * `noFollow` says whether the system can refuse links itself (O_NOFOLLOW); tests pass false to try the checks used where it cannot.
  */
-export async function openPlainFile(file: string, noFollow: boolean = fs.constants.O_NOFOLLOW !== undefined): Promise<PlainFile> {
+export async function openPlainFile(file: string, noFollowWanted: boolean = true): Promise<PlainFile> {
+  // Where the system cannot refuse links itself (Windows), the lstat checks below stand in for it.
+  const noFollow = noFollowWanted && fs.constants.O_NOFOLLOW !== undefined;
   const before = noFollow ? null : await fsp.lstat(file, { bigint: true });
   if (before && (before.isSymbolicLink() || !before.isFile())) throw refused('a link, not a file');
   const handle = await fsp.open(file, fs.constants.O_RDONLY | (noFollow ? (fs.constants.O_NOFOLLOW ?? 0) : 0));
