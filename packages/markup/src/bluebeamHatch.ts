@@ -3,7 +3,8 @@
  * stream is what other viewers show, so it decides the geometry; the name decides what we call it.
  * It is authored in PDF user space (y up), so it turns with the sheet.
  */
-import { decodePDFRawStream, PDFArray, PDFDict, PDFName, PDFNumber, PDFRawStream, type PDFContext, type PDFObject } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFName, PDFNumber, PDFRawStream, type PDFContext, type PDFObject } from 'pdf-lib';
+import { decodePdfStream } from './inflateBounded';
 import { colorHex, dict, nameOf, nums, num, str, type PdfDictValue } from './bluebeam';
 import { customHatchId, HATCH_PATTERNS, resolveHatch, type HatchElement, type HatchPattern, type HatchSpec } from './hatches';
 import type { MarkupStyle, Point } from './model';
@@ -27,7 +28,7 @@ export function readPatternTile(ctx: PDFContext, annot: PDFObject | undefined): 
       return list.flatMap((x) => (x instanceof PDFNumber ? [x.asNumber()] : []));
     };
     if (numbers('PatternType')[0] !== 1) return null;
-    const bytes = decodePDFRawStream(stream).decode();
+    const bytes = decodePdfStream(stream);
     if (bytes.length > MAX_CONTENT) return null;
     let content = '';
     for (const b of bytes) content += String.fromCharCode(b);

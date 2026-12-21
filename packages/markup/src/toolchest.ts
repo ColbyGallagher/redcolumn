@@ -12,6 +12,8 @@ import { blendModeOfPdf, effectiveBlendMode, type LineDash, type LineEnding } fr
 import { readLineStyle } from './lineStyle';
 import { userToPage } from './bluebeam';
 import { importToolParts, partMatrices } from './toolParts';
+import { InflateBudget, InflateLimitError, inflateBounded } from './inflateBounded';
+import { escapeRegExp } from '@nb/sheets';
 
 /**
  * .btx tool sets. A .btx is XML: a <Title> and one <ToolChestItem> per tool, whose
@@ -214,23 +216,32 @@ function decodeText(raw: string): string {
 // --- .btx files ------------------------------------------------------------------------------
 
 const XML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+/** Replace each CDATA section with its content. A scan, not a lazy regex that can backtrack. */
+function stripCdata(s: string): string {
+  let out = '';
+  let from = 0;
+  for (;;) {
+    const start = s.indexOf('<![CDATA[', from);
+    if (start < 0) break;
+    const end = s.indexOf(']]>', start + 9);
+    if (end < 0) break;
+    out += s.slice(from, start) + s.slice(start + 9, end);
+    from = end + 3;
+  }
+  return out + s.slice(from);
+}
 const unxml = (s: string) =>
-  s
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+  stripCdata(s)
     .replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e: string) =>
       e[0] === '#' ? String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : (XML_ENTITIES[e] ?? m),
     )
     .trim();
 
 function tag(xml: string, name: string): string | null {
-  const m = new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`, 'i').exec(xml);
+  const m = new RegExp(`<${escapeRegExp(name)}(?:\\s[^>]*)?>([\\s\\S]*?)</${escapeRegExp(name)}>`, 'i').exec(xml);
   return m ? unxml(m[1]!) : null;
 }
 
-async function inflate(bytes: Uint8Array): Promise<Uint8Array> {
-  const stream = new Blob([bytes as BlobPart]).stream().pipeThrough(new DecompressionStream('deflate'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
 
 const latin1 = (b: Uint8Array) => {
   let s = '';
@@ -248,8 +259,11 @@ export function utf8OrLatin1(bytes: string): string {
   }
 }
 
-/** A tool's <Raw>: hex (or base64) of zlib-compressed or plain dictionary text. */
-export async function decodeRaw(raw: string): Promise<string> {
+/**
+ * A tool's <Raw>: hex (or base64) of zlib-compressed or plain dictionary text. Unpacking counts
+ * against `budget` (one per tool set file), so a small file cannot expand without end.
+ */
+export async function decodeRaw(raw: string, budget = new InflateBudget()): Promise<string> {
   if (raw.trim().startsWith('<<')) return raw.trim();
   const text = raw.replace(/\s/g, '');
   let bytes: Uint8Array;
@@ -261,7 +275,7 @@ export async function decodeRaw(raw: string): Promise<string> {
     bytes = Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
   }
   // zlib streams start 0x78 (deflate, 32K window).
-  if (bytes[0] === 0x78) bytes = await inflate(bytes);
+  if (bytes[0] === 0x78) bytes = await inflateBounded(bytes, { budget });
   return latin1(bytes);
 }
 
@@ -274,9 +288,13 @@ type Defaults = Record<MarkupType, MarkupStyle>;
  * Reads a .btx tool set; each tool's style is laid over `defaults` (DEFAULT_STYLES). Tools
  * we cannot draw yet are kept, marked `type: null`.
  */
-export async function parseBtx(xml: string, defaults: Defaults, fallbackTitle = 'Imported tools', dropped: Dropped[] = []): Promise<ToolSet> {
+/** Everything one tool set file unpacks to, tools and resources together. */
+export const MAX_BTX_BYTES = 256 * 1024 * 1024;
+
+export async function parseBtx(xml: string, defaults: Defaults, fallbackTitle = 'Imported tools', dropped: Dropped[] = [], maxBytes = MAX_BTX_BYTES): Promise<ToolSet> {
   if (!/<BluebeamRevuToolSet/i.test(xml) && !/<ToolChestItem/i.test(xml)) throw new Error('This is not a .btx tool set file.');
-  const title = (await decodedText(tag(xml, 'Title'))) || fallbackTitle;
+  const budget = new InflateBudget(maxBytes);
+  const title = (await decodedText(tag(xml, 'Title'), budget)) || fallbackTitle;
   const items: ToolChestItem[] = [];
   const re = /<ToolChestItem\b[^>]*>([\s\S]*?)<\/ToolChestItem>/gi;
   for (let m = re.exec(xml); m; m = re.exec(xml)) {
@@ -285,20 +303,20 @@ export async function parseBtx(xml: string, defaults: Defaults, fallbackTitle = 
     const body = m[1]!.replace(/<Child\b[^>]*>[\s\S]*?<\/Child>/gi, '');
     const revuType = tag(body, 'Type') ?? '';
     const raw = tag(body, 'Raw');
-    const dict = await rawDict(raw);
+    const dict = await rawDict(raw, budget);
     const unread = !!raw && !Object.keys(dict).length;
     const type = toolType(revuType, dict);
     const parts: Part[] = [];
     for (const c of children) {
-      const childDict = await rawDict(tag(c, 'Raw'));
+      const childDict = await rawDict(tag(c, 'Raw'), budget);
       const childType = tag(c, 'Type') ?? '';
       parts.push({ type: toolType(childType, childDict), revuType: childType, dict: childDict, x: Number(tag(c, 'X')) || 0, y: Number(tag(c, 'Y')) || 0 });
     }
     const seq = /<Sequence\b[^>]*>([\s\S]*?)<\/Sequence>/i.exec(body)?.[1];
-    await notePatternTiles([dict, ...parts.map((p) => p.dict)], m[1]!);
+    await notePatternTiles([dict, ...parts.map((p) => p.dict)], m[1]!, budget);
     const sequence = seq && /true/i.test(tag(seq, 'Enabled') ?? '') ? { start: Number(tag(seq, 'Start')) || 1, increment: Number(tag(seq, 'Increment')) || 1 } : undefined;
     const subject = str(dict.Subj) || tag(body, 'Subject') || '';
-    const resources = await loadResources(body);
+    const resources = await loadResources(body, budget);
     // Revu's Label and Comment columns. A measurement's /Contents is its reading, not a comment. A text
     // tool's is its words, shown as the comment; the markups it places keep them as their text.
     const markupLabel = type ? (str(dict.Label) ?? '').trim() : '';
@@ -358,7 +376,7 @@ export async function parseBtx(xml: string, defaults: Defaults, fallbackTitle = 
         ? {
             source: {
               revuType,
-              raw: await decodeRaw(raw),
+              raw: await decodeRaw(raw, budget),
               name: given,
               shown: name,
               x: self.x,
@@ -384,12 +402,13 @@ export async function parseBtx(xml: string, defaults: Defaults, fallbackTitle = 
 const REVU_ID = /^[A-Z]{16}$/;
 
 /** A <Title> or <Name>, which Revu may store compressed like a <Raw>. */
-async function decodedText(v: string | null): Promise<string> {
+async function decodedText(v: string | null, budget: InflateBudget): Promise<string> {
   if (!v) return '';
   if (!/^78[0-9a-f]+$/i.test(v) || v.length % 2) return v;
   try {
-    return utf8OrLatin1(await decodeRaw(v));
-  } catch {
+    return utf8OrLatin1(await decodeRaw(v, budget));
+  } catch (err) {
+    if (err instanceof InflateLimitError) throw err;
     return v;
   }
 }
@@ -399,10 +418,10 @@ async function decodedText(v: string | null): Promise<string> {
  * it as a PDF's reader does (`PATTERN_TILE`), for `toolStyle`. Resources are read only when some
  * part is hatched.
  */
-async function notePatternTiles(dicts: PdfDict[], xml: string) {
+async function notePatternTiles(dicts: PdfDict[], xml: string, budget: InflateBudget) {
   const hatched = dicts.filter((d) => ptrId(d.Pattern));
   if (!hatched.length) return;
-  const resources = await loadResources(xml);
+  const resources = await loadResources(xml, budget);
   for (const d of hatched) {
     const p = resources.get(ptrId(d.Pattern)!);
     if (!p) continue;
@@ -416,12 +435,13 @@ async function notePatternTiles(dicts: PdfDict[], xml: string) {
   }
 }
 
-async function rawDict(raw: string | null): Promise<PdfDict> {
+async function rawDict(raw: string | null, budget: InflateBudget): Promise<PdfDict> {
   if (!raw) return {};
   try {
-    const parsed = parsePdfObject(await decodeRaw(raw));
+    const parsed = parsePdfObject(await decodeRaw(raw, budget));
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed as PdfDict;
-  } catch {
+  } catch (err) {
+    if (err instanceof InflateLimitError) throw err;
     // Kept as an unsupported tool.
   }
   return {};
@@ -762,15 +782,16 @@ interface RawObj {
 }
 
 /** `<Resources>` blocks on a tool: id → the PDF object Revu stored for that BBObjPtr. */
-async function loadResources(xml: string): Promise<Map<string, RawObj>> {
+async function loadResources(xml: string, budget: InflateBudget): Promise<Map<string, RawObj>> {
   const map = new Map<string, RawObj>();
   for (const m of xml.matchAll(/<Resources\b[^>]*>([\s\S]*?)<\/Resources>/gi)) {
-    const id = (await decodedText(tag(m[1]!, 'ID'))).trim();
+    const id = (await decodedText(tag(m[1]!, 'ID'), budget)).trim();
     const data = tag(m[1]!, 'Data');
     if (!id || !data) continue;
     try {
-      map.set(id, await parseStreamObject(await decodeRaw(data)));
-    } catch {
+      map.set(id, await parseStreamObject(await decodeRaw(data, budget), budget));
+    } catch (err) {
+      if (err instanceof InflateLimitError) throw err;
       // One unreadable resource does not drop the tool.
     }
   }
@@ -811,7 +832,7 @@ function isFlate(d: PdfDict): boolean {
   return nm(f) === 'FlateDecode' || (Array.isArray(f) && f.some((x) => nm(x) === 'FlateDecode'));
 }
 
-async function parseStreamObject(src: string): Promise<RawObj> {
+async function parseStreamObject(src: string, budget: InflateBudget): Promise<RawObj> {
   const end = dictEndAt(src);
   const parsed = end ? parsePdfObject(src.slice(0, end)) : {};
   const dict = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as PdfDict) : {};
@@ -819,8 +840,9 @@ async function parseStreamObject(src: string): Promise<RawObj> {
   let bytes = encoded;
   if (isFlate(dict) && bytes.length) {
     try {
-      bytes = await inflate(bytes);
-    } catch {
+      bytes = await inflateBounded(bytes, { budget });
+    } catch (err) {
+      if (err instanceof InflateLimitError) throw err;
       // Kept compressed; image and file reads then fail closed.
     }
   }

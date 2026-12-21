@@ -2,8 +2,7 @@
 // Bluebeam: both draw the appearance stream saved in the file, while redcolumn draws its own version
 // from the annotation's values. Runs before desktop installers are built (release.yml), not on pull
 // requests. See e2e/README.md.
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { limitsFor } from './accepted.ts';
@@ -12,6 +11,7 @@ import { makeFixture } from './fixture.ts';
 import { readItems, type Item } from './items.ts';
 import { report, type Row } from './report.ts';
 import { chromeShots, redcolumnShots } from './render.ts';
+import { makeTempDir } from '../../scripts/lib/safe-node.mjs';
 
 /** Both pictures are resampled to this many pixels per point. */
 const PX = 2;
@@ -23,7 +23,7 @@ const LIMITS: Limits = { radius: 3, share: 0.08, cluster: 30, ink: 0.25 };
 const OUT = resolve(import.meta.dirname, '../visual-report');
 
 test('Bluebeam markups look the same in redcolumn as in Chrome', async ({ baseURL }) => {
-  const work = mkdtempSync(join(tmpdir(), 'rc-visual-'));
+  const work = makeTempDir('rc-visual-');
   try {
     // A maintainer can point the check at a real drawing. It stays on their machine.
     const real = process.env.BLUEBEAM_VISUAL_PDF;

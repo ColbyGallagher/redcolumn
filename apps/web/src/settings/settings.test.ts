@@ -110,3 +110,40 @@ test('pickboxCursor defaults to false and parses from exported preferences', () 
   assert.equal(DEFAULT_SETTINGS.pickboxCursor, false);
   assert.deepEqual(settings.parse(JSON.stringify({ settings: { pickboxCursor: true } })), { pickboxCursor: true });
 });
+
+const { TUNING_LIMITS, clampTuning } = await import('./settings.ts');
+
+test('a tuning number is held within its limits, and the default replaces a non-number', () => {
+  const { min, max } = TUNING_LIMITS.connectInLineTolerance;
+  assert.equal(clampTuning('connectInLineTolerance', -3), min);
+  assert.equal(clampTuning('connectInLineTolerance', 1000), max);
+  assert.equal(clampTuning('connectInLineTolerance', 0), 0, 'zero is allowed');
+  assert.equal(clampTuning('connectInLineTolerance', 2.5), 2.5);
+  assert.equal(clampTuning('connectInLineTolerance', 'x'), DEFAULT_SETTINGS.connectInLineTolerance);
+  assert.equal(clampTuning('connectInLineTolerance', Number.NaN), DEFAULT_SETTINGS.connectInLineTolerance);
+});
+
+test('settings.set and settings.parse hold tuning numbers within their limits', () => {
+  settings.set({ connectInLineTolerance: 9999 });
+  assert.equal(settings.get().connectInLineTolerance, TUNING_LIMITS.connectInLineTolerance.max);
+  settings.set({ connectInLineTolerance: -1 });
+  assert.equal(settings.get().connectInLineTolerance, TUNING_LIMITS.connectInLineTolerance.min);
+  assert.equal(settings.parse(JSON.stringify({ settings: { connectInLineTolerance: 500 } })).connectInLineTolerance, TUNING_LIMITS.connectInLineTolerance.max);
+  settings.set({ connectInLineTolerance: DEFAULT_SETTINGS.connectInLineTolerance });
+});
+
+test('the toolbar keeps its wrapping layout unless One Row is switched on', () => {
+  assert.equal(DEFAULT_SETTINGS.toolbarOneRow, false);
+  assert.equal(settings.get().toolbarOneRow, false);
+  settings.set({ toolbarOneRow: true });
+  assert.equal(settings.get().toolbarOneRow, true);
+  assert.equal(JSON.parse(store.get('nb.settings')!).toolbarOneRow, true);
+  settings.set({ toolbarOneRow: false });
+  assert.equal(settings.get().toolbarOneRow, false);
+});
+
+test('an imported toolbarOneRow is kept only when it is a boolean', () => {
+  assert.deepEqual(settings.parse(JSON.stringify({ settings: { toolbarOneRow: true } })), { toolbarOneRow: true });
+  assert.deepEqual(settings.parse(JSON.stringify({ settings: { toolbarOneRow: 'yes' } })), {});
+  assert.deepEqual(settings.parse(JSON.stringify({ settings: { toolbarOneRow: 1 } })), {});
+});

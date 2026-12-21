@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateSync } from 'node:zlib';
-import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, PDFStream, decodePDFRawStream } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, PDFStream } from 'pdf-lib';
+import { decodePdfStream } from './inflateBounded.ts';
 import { exportWithAnnotations } from './export.ts';
 import type { MarkupStyle, MarkupType } from './model.ts';
 import { parseBtx } from './toolchest.ts';
@@ -54,14 +55,14 @@ test('a snapshot tool of line work places a vector Snapshot of its form', async 
   assert.equal(pdf.getPageCount(), 1);
   const page = pdf.getPage(0);
   assert.deepEqual(page.getSize(), { width: 10, height: 20 });
-  const content = new TextDecoder().decode(decodePDFRawStream(page.node.lookup(PDFName.of('Contents'), PDFArray).lookup(0, PDFRawStream)).decode());
+  const content = new TextDecoder().decode(decodePdfStream(page.node.lookup(PDFName.of('Contents'), PDFArray).lookup(0, PDFRawStream)));
   const name = /^q 1 0 0 1 -20 0 cm \/(\S+) Do Q$/.exec(content)?.[1];
   assert.ok(name, `placed as worked out above: ${content}`);
   const form = page.node.Resources()!.lookup(PDFName.of('XObject'), PDFDict).lookup(PDFName.of(name), PDFStream) as PDFRawStream;
   // The form as stored: still compressed, its own /Matrix, and what it points at copied too.
   assert.equal(form.dict.get(PDFName.of('Filter'))?.toString(), '/FlateDecode');
   assert.equal(form.dict.get(PDFName.of('Matrix'))?.toString(), '[ 0 0.5 -0.5 0 30 0 ]');
-  assert.equal(new TextDecoder().decode(decodePDFRawStream(form).decode()), LINES);
+  assert.equal(new TextDecoder().decode(decodePdfStream(form)), LINES);
   const gs = form.dict.lookup(PDFName.of('Resources'), PDFDict).lookup(PDFName.of('ExtGState'), PDFDict).lookup(PDFName.of('G0'), PDFDict);
   assert.equal(gs.get(PDFName.of('CA'))?.toString(), '1');
 });
@@ -76,7 +77,7 @@ test('a placed tool snapshot is written to PDF as vector, and the file is valid'
   const back = await PDFDocument.load(out);
   const annot = back.context.lookup(back.getPage(0).node.Annots()!.get(0), PDFDict);
   const ap = annot.lookup(PDFName.of('AP'), PDFDict).lookup(PDFName.of('N'), PDFStream) as PDFRawStream;
-  assert.match(new TextDecoder().decode(decodePDFRawStream(ap).decode()), /\/Fm0 Do/);
+  assert.match(new TextDecoder().decode(decodePdfStream(ap)), /\/Fm0 Do/);
 });
 
 test('a snapshot whose form is missing places nothing rather than an empty picture', async () => {

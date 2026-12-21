@@ -10,7 +10,7 @@ import { writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
-import { PDFDocument, StandardFonts, degrees, rgb } from 'pdf-lib';
+import { PDFDocument, PDFHexString, PDFName, StandardFonts, degrees, rgb } from 'pdf-lib';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const W = 1224; // 17 x 11 in
@@ -93,6 +93,30 @@ const expected = {
     box: { label: 'APPROVED', x: 120, y: 170, size: 12 },
   },
   /**
+   * permit-form.pdf: a Letter page of text fields with Acrobat form scripts, as permit forms ship
+   * them. Boxes are page points from the top-left. Total is calculated by a custom script (and also
+   * calls app.launchURL, which is not run but reported).
+   */
+  permitForm: {
+    page: { width: 612, height: 792 },
+    fields: {
+      Fee: { x: 200, y: 100, w: 150, h: 20, keystroke: 'AFNumber_Keystroke(2, 0, 0, 0, "$", true);', format: 'AFNumber_Format(2, 0, 0, 0, "$", true);' },
+      Qty: { x: 200, y: 140, w: 150, h: 20 },
+      Rate: { x: 200, y: 180, w: 150, h: 20, keystroke: 'AFNumber_Keystroke(2, 0, 0, 0, "", true);', format: 'AFNumber_Format(2, 0, 0, 0, "", true);' },
+      Total: {
+        x: 200,
+        y: 220,
+        w: 150,
+        h: 20,
+        calculate: 'var q = this.getField("Qty").value;\nvar r = this.getField("Rate").value;\nevent.value = q * r;\nif (event.value > 1000) app.launchURL("https://example.com/large-permits");',
+        format: 'AFNumber_Format(2, 0, 2, 0, "$", true);',
+      },
+      Phone: { x: 200, y: 260, w: 150, h: 20, keystroke: 'AFSpecial_Keystroke(2);', format: 'AFSpecial_Format(2);' },
+      Start: { x: 200, y: 300, w: 150, h: 20, keystroke: 'AFDate_KeystrokeEx("mm/dd/yyyy");', format: 'AFDate_FormatEx("mm/dd/yyyy");' },
+      Storeys: { x: 200, y: 340, w: 150, h: 20, keystroke: 'AFNumber_Keystroke(0, 0, 0, 0, "", true);', validate: 'AFRange_Validate(true, 1, true, 4);' },
+    },
+  },
+  /**
    * rotated.pdf: sheets turned by /Rotate, as CAD exports often are, with their text drawn so it
    * reads normally on screen. Positions are on the page as shown (top-left, y down).
    */
@@ -144,6 +168,38 @@ const expected = {
     note: { text: 'TIE IN AT STA 14+50', x: 100, y: 200 },
   },
 };
+
+/** A text field's script, as an action of its /AA (C calculate, F format, K keystroke, V validate). */
+const scriptAction = (doc, js) => doc.context.obj({ S: 'JavaScript', JS: PDFHexString.fromText(js) });
+
+/** Fields with Acrobat form scripts: number, special and date formats, a range check and a custom calculation. */
+async function permitForm() {
+  const { page: size, fields } = expected.permitForm;
+  const doc = await PDFDocument.create();
+  doc.setTitle('E2E permit form');
+  doc.setProducer('redcolumn e2e fixtures');
+  doc.setCreator('redcolumn e2e fixtures');
+  doc.setCreationDate(new Date(0));
+  doc.setModificationDate(new Date(0));
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const p = doc.addPage([size.width, size.height]);
+  const form = doc.getForm();
+  const co = [];
+  for (const [name, f] of Object.entries(fields)) {
+    p.drawText(name.toUpperCase(), { x: 72, y: size.height - f.y - 15, size: 11, font, color: black });
+    const field = form.createTextField(name);
+    field.addToPage(p, { x: f.x, y: size.height - f.y - f.h, width: f.w, height: f.h, borderWidth: 1, borderColor: rgb(0.35, 0.45, 0.6), backgroundColor: white, font });
+    const aa = {};
+    if (f.calculate) aa.C = scriptAction(doc, f.calculate);
+    if (f.format) aa.F = scriptAction(doc, f.format);
+    if (f.keystroke) aa.K = scriptAction(doc, f.keystroke);
+    if (f.validate) aa.V = scriptAction(doc, f.validate);
+    if (Object.keys(aa).length) field.acroField.dict.set(PDFName.of('AA'), doc.context.obj(aa));
+    if (f.calculate) co.push(field.ref);
+  }
+  form.acroForm.dict.set(PDFName.of('CO'), doc.context.obj(co));
+  return doc.save({ useObjectStreams: false });
+}
 
 /** `rev` 1 adds a revision note to sheet 1, so it is a different file (for a second document, and compare). */
 async function plan(rev = 0) {
@@ -517,6 +573,7 @@ writeFileSync(join(here, 'plan.pdf'), await plan());
 writeFileSync(join(here, 'plan-rev1.pdf'), await plan(1));
 writeFileSync(join(here, 'sheets.pdf'), await sheets());
 writeFileSync(join(here, 'forms.pdf'), await forms());
+writeFileSync(join(here, 'permit-form.pdf'), await permitForm());
 writeFileSync(join(here, 'marks.pdf'), await marks());
 writeFileSync(join(here, 'chainage.pdf'), await chainage());
 writeFileSync(join(here, 'paper.pdf'), await paper());
@@ -527,4 +584,4 @@ writeFileSync(join(here, 'crowded-rev1.pdf'), await crowded(1));
 writeFileSync(join(here, 'picture.png'), png());
 writeFileSync(join(here, 'notes.txt'), 'Attached notes for the e2e tests.\n');
 writeFileSync(join(here, 'expected.json'), JSON.stringify(expected, null, 2) + '\n');
-console.log('wrote plan.pdf, plan-rev1.pdf, sheets.pdf, forms.pdf, marks.pdf, chainage.pdf, paper.pdf, rotated.pdf, stitch.pdf, crowded.pdf, crowded-rev1.pdf, picture.png, notes.txt, expected.json');
+console.log('wrote plan.pdf, plan-rev1.pdf, sheets.pdf, forms.pdf, permit-form.pdf, marks.pdf, chainage.pdf, paper.pdf, rotated.pdf, stitch.pdf, crowded.pdf, crowded-rev1.pdf, picture.png, notes.txt, expected.json');

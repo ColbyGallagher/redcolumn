@@ -75,6 +75,11 @@ jobs:
       - name: i18n checks
         run: pnpm i18n:check
 
+      # Temp folders, regexes built from values, HTML sinks, shell commands, eval and unbounded
+      # decompression go through their safe helpers; exceptions are marked // unsafe-ok: <reason>.
+      - name: No unsafe patterns
+        run: pnpm check:unsafe
+
       - name: Typecheck
         run: pnpm typecheck
 

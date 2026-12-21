@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 import { DEFAULT_STATUSES } from '@nb/policy';
@@ -22,6 +21,7 @@ import { InMemoryNotificationSink, type NotificationMessage, type NotificationSi
 import type { ProcessDirectory, ProcessSettings, ScopeIdentity } from './processSettings.ts';
 import { ensureReaderRole } from './syncFeed.ts';
 import { createDocumentFixture } from './testSupport.ts';
+import { makeTempDir } from '../../../scripts/lib/safe-node.mjs';
 
 const DATABASE_URL = process.env.DATABASE_URL?.trim();
 if (!DATABASE_URL && process.env.REQUIRE_POSTGRES_TESTS === '1') {
@@ -341,7 +341,7 @@ describe('access preview & lane notices routes (Postgres 17)', { skip: !DATABASE
     dbHandle = createDb(DATABASE_URL!);
     await runMigrations(dbHandle.pool);
     await ensureReaderRole(dbHandle.pool);
-    blobDir = await mkdtemp(join(tmpdir(), 'rc-access-preview-blobs-'));
+    blobDir = makeTempDir('rc-access-preview-blobs-');
   });
 
   after(async () => {

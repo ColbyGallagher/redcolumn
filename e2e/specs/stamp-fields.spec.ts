@@ -1,4 +1,5 @@
-import { decodePDFRawStream, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFString } from 'pdf-lib';
+import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFString } from 'pdf-lib';
+import { decodePdfStream } from '../../packages/markup/src/inflateBounded.ts';
 import { expect, test } from '../support/app.ts';
 
 type Raw = { type: string; points: [number, number][]; stamp?: { lines: string[]; form?: { values: Record<string, string>; fields: { label: string; choices?: string[] }[] } } };
@@ -9,7 +10,7 @@ async function stampText(bytes: Uint8Array) {
   const annots = doc.getPage(0).node.Annots()!.asArray().map((r) => doc.context.lookup(r, PDFDict));
   const stamp = annots.find((a) => a.get(PDFName.of('Subtype')) === PDFName.of('Stamp'))!;
   const ap = doc.context.lookup(stamp.lookup(PDFName.of('AP'), PDFDict).get(PDFName.of('N'))) as PDFRawStream;
-  const ops = new TextDecoder('latin1').decode(decodePDFRawStream(ap).decode());
+  const ops = new TextDecoder('latin1').decode(decodePdfStream(ap));
   return {
     drawn: [...ops.matchAll(/<[0-9A-Fa-f]+>\s*Tj/g)].length,
     contents: stamp.lookup(PDFName.of('Contents'), PDFString, PDFHexString).decodeText(),
