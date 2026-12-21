@@ -29,6 +29,13 @@ export function mainProcessStrings(): Record<string, string> {
     'Choose where the Excel workbook goes': msg('Choose where the Excel workbook goes'),
     'Choose the client’s register file': msg('Choose the client’s register file'),
     'Save the filled-in register': msg('Save the filled-in register'),
+    'Word, Excel and PowerPoint files open in redcolumn once LibreOffice is installed.': msg('Word, Excel and PowerPoint files open in redcolumn once LibreOffice is installed.'),
+    'redcolumn uses LibreOffice (free) on this computer to turn them into PDFs. Nothing is uploaded. Install it, then open the file again.': msg(
+      'redcolumn uses LibreOffice (free) on this computer to turn them into PDFs. Nothing is uploaded. Install it, then open the file again.',
+    ),
+    'Get LibreOffice': msg('Get LibreOffice'),
+    'OK': msg('OK'),
+    'This file could not be converted to PDF': msg('This file could not be converted to PDF'),
     'Sign-in did not finish.': msg('Sign-in did not finish.'),
     'Sign-in complete.': msg('Sign-in complete.'),
     'You can close this window and return to redcolumn.': msg('You can close this window and return to redcolumn.'),

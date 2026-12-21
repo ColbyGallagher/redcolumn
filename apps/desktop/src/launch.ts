@@ -1,7 +1,9 @@
 import { app, BrowserWindow, type WebContents } from 'electron';
+import fs from 'node:fs';
 import path from 'node:path';
 import type { PathAllowlist } from './allowlist';
 import { linkArguments, type MarkupLink } from './links';
+import { isOfficeFile } from './office';
 import { OpenFileRouter } from './open-file';
 import { pdfArguments, staplerArguments } from './pdf-args';
 import { StaplerBatcher, statStaplerFiles, type StaplerLaunchBatch } from './stapler';
@@ -133,7 +135,8 @@ export class LaunchQueue {
 
 /** Registers the open-file handler right away (it must exist before ready) and returns its router. */
 export function captureOpenFiles(): OpenFileRouter {
-  const router = new OpenFileRouter();
+  // Word, Excel and PowerPoint files too: they are converted to PDF (office.ts) before they open.
+  const router = new OpenFileRouter((p) => pdfArguments([p]).length > 0 || (isOfficeFile(p) && fs.existsSync(p)));
   app.on('open-file', (event, filePath) => {
     event.preventDefault();
     router.handle(filePath);
