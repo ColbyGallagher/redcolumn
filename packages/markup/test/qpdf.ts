@@ -1,8 +1,8 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
+import { rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
+import { makeTempDir } from '../../../scripts/lib/safe-node.mjs';
 
 export interface QpdfOptions {
   /** Override the qpdf executable (defaults to `qpdf`). */
@@ -52,7 +52,7 @@ export function assertValidPdf(bytes: Uint8Array, label?: string, options?: Qpdf
     return false;
   }
 
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'rc-qpdf-'));
+  const dir = makeTempDir('rc-qpdf-');
   const file = path.join(dir, 'check.pdf');
   try {
     writeFileSync(file, bytes, { mode: 0o600 });

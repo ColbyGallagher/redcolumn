@@ -1,5 +1,6 @@
 import { expect, test } from '../support/app.ts';
 import { PLAN } from '../support/driver.ts';
+import { escapeRegExp } from '../../scripts/lib/safe-node.mjs';
 
 test.describe('text search', () => {
   test.beforeEach(async ({ app }) => {
@@ -19,7 +20,7 @@ test.describe('text search', () => {
       await expect(app.page.locator('.search-results-head .count')).toHaveText(String(hits));
       await expect(app.page.locator('.search-hit')).toHaveCount(hits);
       const first = app.page.locator('.search-hit').first();
-      await expect(first.locator('mark')).toHaveText(new RegExp(`^${query}$`, 'i'));
+      await expect(first.locator('mark')).toHaveText(new RegExp(`^${escapeRegExp(query)}$`, 'i'));
       await expect(first.locator('.num')).toHaveText(`Page ${firstPage + 1}`);
       await first.click();
       await expect.poll(async () => (await app.documents())[0]!.page).toBe(firstPage + 1);

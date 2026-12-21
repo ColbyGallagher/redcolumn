@@ -18,6 +18,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as ts from 'typescript/unstable/ast';
 import { parseSource } from './parse-source.ts';
+import { escapeRegExp } from '../src/escapeRegExp.ts';
 
 export interface AllowlistFileEntry {
   glob: string;
@@ -108,19 +109,18 @@ const ELECTRON_DIALOG_PROPS = new Set(['title', 'message', 'detail', 'buttonLabe
 // A reason is required: the comment's closing */ does not count as one.
 const IGNORE_COMMENT = /\bi18n-ignore\s*:\s*(?!\*\/)\S/;
 
+/** What each glob wildcard matches. */
+const GLOB_TOKENS: Record<string, string> = { '**/': '(?:.*/)?', '**': '.*', '*': '[^/]*', '?': '[^/]' };
+
 /** Converts a simple glob (`*`, `**`, `?`) into a RegExp over forward-slash relative paths. */
 export function globToRegExp(glob: string): RegExp {
-  const escaped = glob
+  const source = glob
     .replace(/\\/g, '/')
-    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
-    // Placeholders first, so the * in .* is not turned into [^/]* afterwards.
-    .replace(/\*\*\//g, '\u0001')
-    .replace(/\*\*/g, '\u0002')
-    .replace(/\*/g, '[^/]*')
-    .replace(/\?/g, '[^/]')
-    .replace(/\u0001/g, '(?:.*/)?')
-    .replace(/\u0002/g, '.*');
-  return new RegExp(`^${escaped}$`);
+    .split(/(\*\*\/|\*\*|\*|\?)/)
+    .map((part) => GLOB_TOKENS[part] ?? escapeRegExp(part))
+    .join('');
+  // unsafe-ok: source is the glob's wildcards as fixed patterns and every other part through escapeRegExp
+  return new RegExp(`^${source}$`);
 }
 
 export function normalizeText(raw: string): string {

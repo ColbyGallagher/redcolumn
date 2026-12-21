@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FieldWidget, FormField } from '../documents/forms';
 import type { TileViewer } from '../viewer/TileViewer';
+import { useViewChange } from '../viewer/useViewChange';
 
 interface Props {
   field: FormField;
@@ -15,6 +16,8 @@ interface Props {
  * field) keeps the value; Escape cancels. Tab keeps it too and moves on (handled by the caller).
  */
 export function FieldEditor({ field, widget, viewer, onCommit, onCancel }: Props) {
+  // Placed over the drawing in screen pixels: follow the view as it pans and zooms.
+  useViewChange(viewer);
   const [value, setValue] = useState(field.value);
   const done = useRef(false);
   const ref = useRef<HTMLInputElement & HTMLTextAreaElement & HTMLSelectElement>(null);

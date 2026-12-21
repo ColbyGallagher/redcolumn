@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { blockedRequests, loadPolicy, mergePolicy, NO_POLICY, parsePolicyJson, parsePolicyRegistry, parsePowerShellRegistry, parseRegQuery, policyFilePath, readPolicyFile, readRegistryPolicy, REGISTRY_KEY, SWITCHES, type Run } from './policy.ts';
+import { makeTempDir } from './safe.ts';
 
 test('a JSON policy sets switches and features; keys match without regard to case', () => {
   const part = parsePolicyJson('policy.json', JSON.stringify({ version: 1, disableAutoUpdate: true, DisableAssistant: false, disabledFeatures: ['tools.library', 'takeoff.*'] }));
@@ -150,7 +150,7 @@ test('registry: when reg.exe cannot run, PowerShell reads the key; when neither 
 });
 
 test('policy files: missing is no policy, a folder or an oversized file fails closed', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'redcolumn-policy-'));
+  const dir = makeTempDir('redcolumn-policy-');
   assert.equal(await readPolicyFile(path.join(dir, 'policy.json')), null);
   assert.equal((await readPolicyFile(dir))?.switches.disableAutoUpdate, true);
   const big = path.join(dir, 'big.json');
@@ -160,7 +160,7 @@ test('policy files: missing is no policy, a folder or an oversized file fails cl
 });
 
 test('loadPolicy merges the registry and the files', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'redcolumn-policy-'));
+  const dir = makeTempDir('redcolumn-policy-');
   const file = path.join(dir, 'policy.json');
   const extra = path.join(dir, 'extra.json');
   await fs.writeFile(file, JSON.stringify({ disableCommunityLibrary: true, disabledFeatures: ['help.sponsor'] }));

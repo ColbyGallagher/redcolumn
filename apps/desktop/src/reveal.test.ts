@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { PathAllowlist } from './allowlist.ts';
 import { copyPathByToken, revealFileByToken } from './reveal.ts';
+import { makeTempDir } from './safe.ts';
 
 test('revealFileByToken resolves a registered token for an existing file and reveals it', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'redcolumn-reveal-'));
+  const dir = makeTempDir('redcolumn-reveal-');
   const file = path.join(dir, 'A-101.pdf');
   try {
     await fs.writeFile(file, '%PDF-1.4\n');
@@ -23,7 +23,7 @@ test('revealFileByToken resolves a registered token for an existing file and rev
 });
 
 test('revealFileByToken refuses unknown tokens, raw paths, and non-strings', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'redcolumn-reveal-'));
+  const dir = makeTempDir('redcolumn-reveal-');
   const file = path.join(dir, 'secret.pdf');
   try {
     await fs.writeFile(file, '%PDF-1.4\n');
@@ -47,7 +47,7 @@ test('revealFileByToken refuses unknown tokens, raw paths, and non-strings', asy
 });
 
 test('revealFileByToken returns false when the allowlisted file no longer exists', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'redcolumn-reveal-'));
+  const dir = makeTempDir('redcolumn-reveal-');
   const file = path.join(dir, 'gone.pdf');
   try {
     const allowlist = new PathAllowlist();
@@ -62,7 +62,7 @@ test('revealFileByToken returns false when the allowlisted file no longer exists
 });
 
 test('copyPathByToken writes the full path of a registered file, and nothing else', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'redcolumn-copy-path-'));
+  const dir = makeTempDir('redcolumn-copy-path-');
   // A space and an accent stay as they are: the text is the path itself, with no quotes or escapes.
   const file = path.join(dir, 'Plan é 01.pdf');
   try {
@@ -78,7 +78,7 @@ test('copyPathByToken writes the full path of a registered file, and nothing els
 });
 
 test('copyPathByToken leaves the clipboard alone for unknown tokens, raw paths, non-strings and missing files', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'redcolumn-copy-path-'));
+  const dir = makeTempDir('redcolumn-copy-path-');
   const file = path.join(dir, 'secret.pdf');
   try {
     await fs.writeFile(file, '%PDF-1.4\n');
@@ -96,7 +96,7 @@ test('copyPathByToken leaves the clipboard alone for unknown tokens, raw paths, 
 
 test('copyPathByToken rejects when the clipboard cannot be written, so the page can say so', async () => {
   const allowlist = new PathAllowlist();
-  const token = allowlist.add(path.join(os.tmpdir(), 'A-101.pdf'));
+  const token = allowlist.add(path.join(makeTempDir('redcolumn-reveal-'), 'A-101.pdf'));
   const refuse = () => Promise.reject(new Error('clipboard unavailable'));
   await assert.rejects(copyPathByToken(allowlist, token, refuse, async () => true), /clipboard unavailable/);
 });

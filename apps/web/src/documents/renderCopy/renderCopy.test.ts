@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decodePDFRawStream, PDFDocument, PDFName, PDFRawStream, PDFRef } from 'pdf-lib';
+import { PDFDocument, PDFName, PDFRawStream, PDFRef } from 'pdf-lib';
+import { decodePdfStream } from '@nb/markup/inflate';
 import { RenderCopyBuilder } from './renderCopy.ts';
 
 const enc = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0));
@@ -20,7 +21,7 @@ async function hatchedPdf(dashes: number): Promise<Uint8Array> {
 
 const contentOf = (doc: PDFDocument, page: number) => {
   const s = doc.context.lookup(doc.getPage(page).node.get(PDFName.of('Contents')) as PDFRef) as PDFRawStream;
-  return new TextDecoder('latin1').decode(decodePDFRawStream(s).decode());
+  return new TextDecoder('latin1').decode(decodePdfStream(s));
 };
 
 test('the copy is the original with heavy pages rewritten, appended', async () => {

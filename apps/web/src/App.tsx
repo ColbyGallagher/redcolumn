@@ -14,6 +14,7 @@ import { DEFAULT_SCALE, formatLatLon, formatMeasure, geoAt, measureValue, METERS
 import { EngineSupervisor } from './viewer/engineSupervisor';
 import { TileViewer, type PagePoint, type ViewerStats, type ViewState } from './viewer/TileViewer';
 import { TileDiagnostics } from './components/TileDiagnostics';
+import { perfOverlayOn } from './components/perfOverlay';
 import { SlowDrawingPrompt } from './components/SlowDrawingPrompt';
 import { hipValleySlope } from './markup/slopePicker';
 import { editorContext } from './markup/editorContext';
@@ -843,7 +844,9 @@ async function withLtv(signed: Uint8Array): Promise<{ bytes: Uint8Array; note: s
 
 /** Tablets upright and phones, where side panels are drawers over the drawing (see offline.css). */
 const NARROW_QUERY = '(max-width: 1000px)';
-const narrowScreen = () => !!window.matchMedia?.(NARROW_QUERY).matches;
+let narrowMedia: MediaQueryList | null | undefined;
+/** Kept, not asked again: the app checks this on every render, and each new query costs a style lookup. */
+const narrowScreen = () => !!(narrowMedia ??= window.matchMedia?.(NARROW_QUERY) ?? null)?.matches;
 
 type DockSide = 'left' | 'right';
 
@@ -9659,7 +9662,7 @@ export function App() {
         pageIndex={idx}
         pageCount={count}
         disabled={!o || !count}
-        zoom={s?.zoom ?? 1}
+        zoomSource={viewer}
         fitMode={s?.fitMode ?? null}
         maxZoom={prefs.maxZoom}
         continuous={s?.mode === 'continuous'}
@@ -11903,7 +11906,7 @@ export function App() {
                     {error}
                   </div>
                 )}
-                {import.meta.env.DEV && ctl && open && <TileDiagnostics viewer={ctl.viewer} />}
+                {import.meta.env.DEV && ctl && open && perfOverlayOn() && <TileDiagnostics viewer={ctl.viewer} />}
                 {ctl && open && <SlowDrawingPrompt viewer={ctl.viewer} doc={open.doc} fileId={open.file.id} />}
                 {open && <CadReportBar fileId={open.file.id} onConvertAgain={() => setCadAgain(open.file.id)} />}
                 {open && suggestion?.fileId === open.file.id && (

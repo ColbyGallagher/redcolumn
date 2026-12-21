@@ -6,8 +6,7 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { promisify } from 'node:util';
@@ -18,6 +17,7 @@ import { createDb, type DbHandle } from './db.ts';
 import { runMigrations } from './migrate.ts';
 import { ensureReaderRole, READER_ROLE } from './syncFeed.ts';
 import { createDocumentFixture } from './testSupport.ts';
+import { makeTempDir } from '../../../scripts/lib/safe-node.mjs';
 
 const execFileAsync = promisify(execFile);
 const DATABASE_URL = process.env.DATABASE_URL?.trim();
@@ -91,7 +91,7 @@ describe('lane-set signing after a --no-acl dump and restore (Postgres)', { skip
       if (process.env.CI) throw new Error(`the restore test needs pg_dump and pg_restore: ${tools}`);
       return;
     }
-    tempDir = await mkdtemp(join(tmpdir(), 'rc-restore-access-'));
+    tempDir = makeTempDir('rc-restore-access-');
     await admin.pool.query(`CREATE DATABASE ${names.source}`);
     await admin.pool.query(`CREATE DATABASE ${names.restored}`);
     source = createDb(urlFor(names.source));
