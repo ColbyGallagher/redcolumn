@@ -1,95 +1,40 @@
 import { useSyncExternalStore } from 'react';
+import { JobQueue, type Job, type JobContext, type JobOptions } from './jobQueue';
 
 /**
- * Long-running work (OCR, page operations, indexing, …) runs as jobs: each reports progress, can
- * be cancelled if its work checks the signal, and shows in the jobs bar until it finishes. A job's
- * kind lets the app tell what is running (to disable what would clash with it).
+ * The app's jobs (OCR, compare, bulk commands, page operations, indexing, …): see jobQueue.ts. Each
+ * shows in the jobs bar with its progress and Cancel until it finishes. A job's kind lets the app
+ * tell what is running (to disable what would clash with it).
  */
-export interface Job {
-  id: number;
-  label: string;
-  kind: string | null;
-  /** Work done and total, e.g. pages. */
-  done: number;
-  total: number;
-  status: string;
-  /** Null for work that cannot stop part-way. */
-  cancel: (() => void) | null;
-  /** Shown in the jobs bar (short edits are not). */
-  shown: boolean;
-}
+export type { Job, JobContext, JobOptions };
+export { abortError, formatEta, isAbort } from './jobQueue';
 
-export interface JobContext {
-  signal: AbortSignal;
-  progress: (done: number, total: number, status?: string) => void;
-}
+/** The lane of long jobs that change or read whole documents: they run one at a time, the rest wait. */
+export const HEAVY = 'heavy';
 
-export interface JobOptions {
-  kind?: string;
-  /** Default true. */
-  cancellable?: boolean;
-  /** Default true. */
-  shown?: boolean;
-}
-
-let jobs: Job[] = [];
-let nextId = 1;
-const listeners = new Set<() => void>();
-const emit = () => {
-  jobs = [...jobs];
-  listeners.forEach((l) => l());
-};
-const subscribe = (l: () => void) => {
-  listeners.add(l);
-  return () => {
-    listeners.delete(l);
-  };
-};
+const queue = new JobQueue();
 
 /** Starts a job that runs until `end` is called (in a `finally`), for work not in one function. */
-export function startJob(label: string, { kind, cancellable = true, shown = true }: JobOptions = {}): JobContext & { end: () => void } {
-  const abort = new AbortController();
-  const job: Job = { id: nextId++, label, kind: kind ?? null, done: 0, total: 0, status: 'Starting…', cancel: cancellable ? () => abort.abort() : null, shown };
-  jobs.push(job);
-  emit();
-  const update = (patch: Partial<Job>) => {
-    const i = jobs.findIndex((j) => j.id === job.id);
-    if (i >= 0) {
-      jobs[i] = { ...jobs[i]!, ...patch };
-      emit();
-    }
-  };
-  return {
-    signal: abort.signal,
-    progress: (done, total, status) => update({ done, total, ...(status !== undefined ? { status } : {}) }),
-    end: () => {
-      if (!jobs.some((j) => j.id === job.id)) return;
-      jobs = jobs.filter((j) => j.id !== job.id);
-      emit();
-    },
-  };
-}
+export const startJob = (label: string, options: JobOptions = {}) => queue.start(label, options);
 
 /** Runs `work` as a job; resolves with its result, or rejects (with an AbortError if cancelled). */
-export async function runJob<T>(label: string, work: (ctx: JobContext) => Promise<T>, options: JobOptions = {}): Promise<T> {
-  const { end, ...ctx } = startJob(label, options);
-  try {
-    return await work(ctx);
-  } finally {
-    end();
-  }
+export const runJob = <T,>(label: string, work: (ctx: JobContext) => Promise<T>, options: JobOptions = {}): Promise<T> => queue.run(label, work, options);
+
+/** The jobs now, running and waiting. */
+export const runningJobs = (): readonly Job[] => queue.list();
+
+export const cancelAllJobs = () => queue.cancelAll();
+
+export function useJobs(): readonly Job[] {
+  return useSyncExternalStore(queue.subscribe, queue.list);
 }
 
-/** The jobs running now. */
-export const runningJobs = (): readonly Job[] => jobs;
-
-export function useJobs(): Job[] {
-  return useSyncExternalStore(subscribe, () => jobs);
+/** Whether a job of this kind is waiting its turn (not yet running). */
+export function useJobWaiting(kind: string): boolean {
+  return useSyncExternalStore(queue.subscribe, () => queue.list().some((j) => j.kind === kind && j.state === 'queued'));
 }
 
-/** Whether a job of this kind is running. */
+/** Whether a job of this kind is running (not just waiting its turn). */
 export function useJobRunning(kind: string): boolean {
-  return useSyncExternalStore(subscribe, () => jobs.some((j) => j.kind === kind));
+  return useSyncExternalStore(queue.subscribe, () => queue.list().some((j) => j.kind === kind && j.state !== 'queued'));
 }
-
-export const isAbort = (err: unknown) => err instanceof DOMException && err.name === 'AbortError';
