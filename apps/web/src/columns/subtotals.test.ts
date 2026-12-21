@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { columnTotal, combine, defaultTotal, isRateColumn, subtotalsOf, subtotalText, sumByUnit, unitOf } from './subtotals.ts';
+import { columnTotal, combine, decimalsOf, defaultTotal, totalForType, isRateColumn, maxDecimals, splitQuantity, subtotalsOf, subtotalText, sumByUnit, unitOf } from './subtotals.ts';
 
 test('a group heading subtotals quantities and costs, not rates or text', () => {
   const columns = [
@@ -83,4 +83,66 @@ test('quantities in different units are totalled apart, never added together', (
   ]);
   assert.equal(subtotalText(cells, (n) => String(n)), '1700 sf · 25 ft');
   assert.equal(subtotalText([{ text: '3', num: 3 }, { text: '4', num: 4 }], (n) => n.toFixed(2)), '7.00');
+});
+
+test('feet and inches are one quantity in feet, whole or fractional, with or without the dash', () => {
+  for (const t of [`5'-6"`, `2'-0 1/2"`, `5'-6 3/4"`, `5' 6"`, `6 1/2"`, `-5'-6"`, `-2'-0 1/2"`, `10'`]) {
+    assert.equal(unitOf(t), 'ft', t);
+    assert.deepEqual(splitQuantity(t), { value: t, unit: 'ft' }, t);
+  }
+  assert.deepEqual(splitQuantity('200 sf'), { value: '200', unit: 'sf' });
+  assert.deepEqual(splitQuantity('1,500.5 sq ft'), { value: '1,500.5', unit: 'sq ft' });
+  assert.deepEqual(splitQuantity('12'), { value: '12', unit: '' });
+});
+
+test('decimals are counted from the number, not from its digit groups', () => {
+  // English: a comma is a group, a point is the decimal.
+  assert.equal(decimalsOf('1,500 sf', 'en-US'), 0);
+  assert.equal(decimalsOf('1,500.25 sf', 'en-US'), 2);
+  assert.equal(decimalsOf('1,234,567', 'en-US'), 0);
+  assert.equal(decimalsOf('1.500', 'en-US'), 3);
+  assert.equal(decimalsOf('0,500', 'en-US'), 3);
+  assert.equal(decimalsOf('12.50 m', 'en-US'), 2);
+  assert.equal(decimalsOf('1 500 sf', 'en-US'), 0);
+  assert.equal(decimalsOf('1 500,5', 'en-US'), 1);
+  // German: the point is the group, the comma the decimal.
+  assert.equal(decimalsOf('1.500 m²', 'de-DE'), 0);
+  assert.equal(decimalsOf('1.500,25', 'de-DE'), 2);
+  assert.equal(decimalsOf('10,50', 'de-DE'), 2);
+  assert.equal(decimalsOf('1,500', 'de-DE'), 3);
+  assert.equal(decimalsOf('1.234.567', 'de-DE'), 0);
+  // French: spaces (also no-break and narrow) are the group, so a comma or point is decimal.
+  assert.equal(decimalsOf('1 500 m', 'fr-FR'), 0);
+  assert.equal(decimalsOf('1 500,25 m', 'fr-FR'), 2);
+  assert.equal(decimalsOf('1,500', 'fr-FR'), 3);
+  assert.equal(decimalsOf('1.500', 'fr-FR'), 3);
+  // A fraction of an inch is not a digit group, and feet and inches show two places.
+  assert.equal(decimalsOf('5 1/2 sf', 'en-US'), 0);
+  assert.equal(decimalsOf(`2'-0 1/2"`, 'en-US'), 2);
+  assert.equal(maxDecimals(['1,500 sf', '2.5 sf', '3'], 'en-US'), 1);
+});
+
+test('a subtotal of whole quantities with thousands separators has no decimals', () => {
+  const columns = [{ key: 'measurement', label: 'Measurement' }];
+  const cells = (text: string, num: number) => ({ cells: { measurement: { text, num } } });
+  // 1,500 + 2,000 = 3,500 (it showed 3,500.000: the comma was read as a decimal point).
+  assert.deepEqual(subtotalsOf([cells('1,500 sf', 1500), cells('2,000 sf', 2000)], columns, (n, d) => n.toFixed(d ?? 0)), { measurement: '3500 sf' });
+});
+
+test('a subtotal that is not a finite number is left out, and a huge group does not throw', () => {
+  const columns = [{ key: 'measurement', label: 'Measurement' }];
+  assert.deepEqual(subtotalsOf([{ cells: { measurement: { text: '1 sf', num: Infinity } } }, { cells: { measurement: { text: '2 sf', num: NaN } } }], columns, (n) => String(n)), {});
+  const n = 200_000;
+  const t0 = performance.now();
+  const rows = Array.from({ length: n }, () => ({ cells: { measurement: { text: '2.5 sf', num: 2.5 } } }));
+  assert.deepEqual(subtotalsOf(rows, columns, (v, d) => v.toFixed(d ?? 0)), { measurement: '500000.0 sf' });
+  assert.ok(performance.now() - t0 < 1000);
+});
+
+test('changing a column to a type that is not totalled clears its Total setting', () => {
+  assert.equal(totalForType('text', 'sum'), undefined);
+  assert.equal(totalForType('choice', 'average'), undefined);
+  assert.equal(totalForType('number', 'average'), 'average');
+  assert.equal(totalForType('formula', undefined), 'sum');
+  assert.equal(totalForType('number', 'none'), 'none');
 });

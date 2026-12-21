@@ -46,6 +46,13 @@ test("a number column's Total setting is saved under a private key and read back
   assert.deepEqual(read.map((c) => [c.name, c.total]), [['Rate', 'average'], ['Qty', undefined]]);
 });
 
+test('the columns XML writes no Total for a column that is not a number or calculation', () => {
+  const xml = columnsToXml({ columns: [{ id: 'a', name: 'Note', type: 'text', total: 'sum' }, { id: 'b', name: 'Pick', type: 'choice', options: ['x'], total: 'average' }, { id: 'c', name: 'Calc', type: 'formula', formula: '1', total: 'average' }], statuses: [] });
+  assert.match(xml, /<Column Id="a" Name="Note" Type="text" Required="false" />/);
+  assert.doesNotMatch(xml, /Id="b"[^>]*Total=/);
+  assert.match(xml, /Id="c"[^>]*Total="average"/);
+});
+
 test('the columns XML carries the Total setting only when it is set', () => {
   const xml = columnsToXml({ columns: [{ id: 'a', name: 'Waste', type: 'number', total: 'none' }, { id: 'b', name: 'Cost', type: 'number' }], statuses: [] });
   assert.match(xml, /<Column Id="a" Name="Waste" Type="number" Required="false" Total="none" \/>/);

@@ -5,7 +5,8 @@
 
 import type { ColumnTotal, Markup, MarkupStatusDef, StatusChange } from '@nb/markup';
 import { cellsFor, compareCells, statusName, type Cell, type CellContext } from '../columns/listColumns';
-import { averageText, columnTotal, combine, unitOf } from '../columns/subtotals';
+import { formatFixed, numberLocale } from '@nb/i18n';
+import { averageText, columnTotal, combine, maxDecimals, splitQuantity, unitOf } from '../columns/subtotals';
 import { catalogColumns, describeColumn, includeMode, measureColumn, pagesInScope, readFilter, type BcfConfig, type PageScope, type SummaryColumnInfo } from './bcf';
 
 export interface SummarySource {
@@ -172,11 +173,10 @@ function displayText(row: BuiltRow, resolved: Resolved, config: BcfConfig): { te
   }
   let unit = '';
   if (config.IncludeUnits && (resolved.info.measure || measureColumn(resolved.key))) {
-    const split = /^(.*\d)\s+(\S.*)$/.exec(text.trim());
-    if (split) {
-      text = split[1]!.trim();
-      unit = split[2]!.trim();
-    }
+    // The same reading as the Markups list's subtotals: feet and inches stay whole, with the unit ft.
+    const split = splitQuantity(text);
+    text = split.value;
+    unit = split.unit;
   }
   return { text, num, unit };
 }
@@ -237,7 +237,7 @@ function leadingColumns(config: BcfConfig, severalFiles: boolean): OutColumn[] {
   return cols;
 }
 
-interface Table {
+export interface Table {
   columns: OutColumn[];
   rows: { texts: string[]; nums: (number | null)[]; color: string; total?: boolean }[];
 }
@@ -271,13 +271,15 @@ function unitAt(table: Table, row: Table['rows'][number], i: number): string {
  * Total rows for some rows: one, or one per combination of units when they differ (square feet and
  * feet are never added together). Rates are left blank.
  */
-function sumRows(label: string, table: Table, indexes: number[], labelAt: number): Table['rows'] {
+export function sumRows(label: string, table: Table, indexes: number[], labelAt: number, locale: string | null): Table['rows'] {
   const sums = table.columns.map((col, i) => totalled(col) && indexes.some((r) => table.rows[r]!.nums[i] != null));
   const byUnits = new Map<string, number[]>();
   for (const r of indexes) {
     const row = table.rows[r]!;
     const key = table.columns.map((_, i) => (sums[i] && row.nums[i] != null ? unitAt(table, row, i) : '')).join('\u0000');
-    byUnits.set(key, [...(byUnits.get(key) ?? []), r]);
+    const bucket = byUnits.get(key);
+    if (bucket) bucket.push(r);
+    else byUnits.set(key, [r]);
   }
   return [...byUnits].map(([key, rows]) => {
     const units = [...new Set(key.split('\u0000').filter(Boolean))];
@@ -290,14 +292,21 @@ function sumRows(label: string, table: Table, indexes: number[], labelAt: number
         return of >= 0 && sums[of] ? (key.split('\u0000')[of] ?? '') : '';
       }
       if (!sums[i]) return '';
-      const nums = rows.map((r) => table.rows[r]!.nums[i]).filter((n): n is number => n != null);
-      if (!nums.length) return '';
-      // As many decimals as the rows show, so the total reads like the values above it.
-      // Feet and inches (10'-6") total in decimal feet, to two places.
-      const decimals = Math.max(0, ...rows.map((r) => ((table.rows[r]!.texts[i] ?? '').includes("'") ? 2 : (/\d\.(\d+)/.exec(table.rows[r]!.texts[i] ?? '')?.[1]!.length ?? 0))));
-      const value = combine(nums, col.total === 'average' ? 'average' : 'sum')!;
-      const sum = (Math.round(value * 1e6) / 1e6).toFixed(Math.min(decimals, 6));
-      values[i] = parseFloat(sum);
+      const nums: number[] = [];
+      for (const r of rows) {
+        const n = table.rows[r]!.nums[i];
+        if (n != null && Number.isFinite(n)) nums.push(n);
+      }
+      const value = combine(nums, col.total === 'average' ? 'average' : 'sum');
+      // Nothing finite to total (NaN, Infinity), or a total too large to show: blank, not 0.
+      if (value === null || !Number.isFinite(value)) return '';
+      // As many decimals as the rows show (read as the numbers are written), so the total reads like the values above it.
+      const decimals = maxDecimals(rows.map((r) => table.rows[r]!.texts[i] ?? ''), locale ?? 'en-US');
+      const digits = Math.min(decimals, 6);
+      const plain = (Math.round(value * 1e6) / 1e6).toFixed(digits);
+      values[i] = parseFloat(plain);
+      // Written as the rows are: in the number locale unless FormatNumbers is off.
+      const sum = locale ? formatFixed(parseFloat(plain), digits, false, locale) : plain;
       if (col.total === 'average') return averageText(sum);
       // Without a Unit column the value carries its unit, as the rows do.
       const unit = table.columns.some((c) => c.id === `${col.id}\u0000unit`) ? '' : key.split('\u0000')[i];
@@ -312,6 +321,8 @@ function withTotals(config: BcfConfig, rows: readonly BuiltRow[], table: Table):
   if (mode === 'markups') return table;
   const sortKey = config.Sorts.find((s) => s.Item1)?.Item1;
   const labelAt = Math.max(0, table.columns.findIndex((c) => c.id === sortKey));
+  // Numbers as the number locale writes them, unless FormatNumbers is off (then always a point).
+  const locale = config.FormatNumbers ? numberLocale() : null;
   const groups = new Map<string, number[]>();
   rows.forEach((row, i) => {
     const label = sortKey ? (row.plain[sortKey]?.text ?? '') || '(blank)' : 'Total';
@@ -322,9 +333,9 @@ function withTotals(config: BcfConfig, rows: readonly BuiltRow[], table: Table):
   const out: Table['rows'] = [];
   for (const [label, indexes] of groups) {
     if (mode === 'both') for (const i of indexes) out.push(table.rows[i]!);
-    out.push(...sumRows(mode === 'both' ? `${label} total` : label, table, indexes, labelAt));
+    out.push(...sumRows(mode === 'both' ? `${label} total` : label, table, indexes, labelAt, locale));
   }
-  if (groups.size > 1) out.push(...sumRows('Grand Total', table, rows.map((_, i) => i), labelAt));
+  if (groups.size > 1) out.push(...sumRows('Grand Total', table, rows.map((_, i) => i), labelAt, locale));
   return { columns: table.columns, rows: out };
 }
 

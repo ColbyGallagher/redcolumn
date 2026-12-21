@@ -86,7 +86,8 @@ export function columnsToXml(set: ColumnSet): string {
       `Required="${c.required ? 'true' : 'false'}"`,
       c.defaultValue ? `Default="${escapeXml(c.defaultValue)}"` : '',
       c.decimals !== undefined ? `Decimals="${c.decimals}"` : '',
-      c.total ? `Total="${c.total}"` : '',
+      // Only number and calculation columns are totalled (a text column's leftover setting is not written).
+      c.total && (c.type === 'number' || c.type === 'formula') ? `Total="${c.total}"` : '',
     ].filter(Boolean);
     const children = [
       ...(c.options ?? []).map((o) => `    <Option>${escapeXml(o)}</Option>`),

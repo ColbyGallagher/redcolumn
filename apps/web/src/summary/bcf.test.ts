@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { DEFAULT_STYLES, type CustomColumn, type Markup } from '@nb/markup';
-import { DEFAULT_SCALE } from '@nb/measure';
+import { calibratedScale, DEFAULT_SCALE } from '@nb/measure';
 import type { SheetInfo } from '@nb/sheets';
 import type { CellContext } from '../columns/listColumns.ts';
 import {
@@ -21,7 +21,7 @@ import {
   serializeBcf,
   type BcfConfig,
 } from './bcf.ts';
-import { buildSummary, type SummarySource } from './exportSummary.ts';
+import { buildSummary, sumRows, type SummarySource, type Table } from './exportSummary.ts';
 
 const real = readFileSync(new URL('./fixtures/batch-config.bcf', import.meta.url), 'utf8');
 
@@ -290,4 +290,66 @@ test("a column's Total setting decides its total, whatever its name", () => {
   const lines = buildSummary(config, [src])[0]!.text!.split('\r\n');
   // Unit Cost: (4 + 6) / 2 = 5, an average; Cost: set to none; Waste %: 1 + 2 = 3, set to sum.
   assert.deepEqual(lines, ['Subject,Unit Cost,Cost,Waste %', 'Door,Avg 5,,3']);
+});
+
+test('feet and inches stay whole under IncludeUnits: one unit ft, one total', () => {
+  const base = defaultBcf('t', defaultColumns([], 'f.pdf', ['subject', 'measurement']));
+  const config: BcfConfig = { ...base, ExportFormat: 2, IncludeContent: true, IncludeTotals: true, IncludeUnits: true, Sorts: [{ Item1: 'Subject', Item2: true }] };
+  // A 10 pt line is 5.5 ft (5'-6"); a 10 * (24.5 / 12) / 5.5 pt line is 24.5 in = 2.041666… ft (2'-0 1/2").
+  const scale = calibratedScale(10, 5.5, 'ft');
+  const long = markup({ id: 'a', subject: 'Wall', type: 'length' });
+  const short = markup({ id: 'b', subject: 'Wall', type: 'length', points: [[0, 0], [(10 * (24.5 / 12)) / 5.5, 0]] });
+  const src = source([long, short]);
+  src.ctx = { ...src.ctx, scaleOf: () => scale };
+  const pdf = buildSummary(config, [src])[0]!.pdf!;
+  assert.deepEqual(pdf.columns.map((c) => c.label), ['Subject', 'Measurement', 'Unit']);
+  // Before the fix the second row was ["Wall", "2'-0", "1/2\""].
+  assert.deepEqual(pdf.rows.filter((r) => !r.total).map((r) => r.cells), [
+    ['Wall', `5'-6"`, 'ft'],
+    ['Wall', `2'-0 1/2"`, 'ft'],
+  ]);
+  // 5.5 + 2.041666… = 7.541666…, shown to two places: one total, not one per "unit".
+  assert.deepEqual(pdf.rows.filter((r) => r.total).map((r) => r.cells), [['Wall total', '7.54', 'ft']]);
+});
+
+test('totals read the numbers the way the number locale writes them', async () => {
+  const { setNumberLocale } = await import('@nb/i18n');
+  const cols: CustomColumn[] = [{ id: 'cost', name: 'Cost', type: 'number', decimals: 2, total: 'sum' }];
+  const config: BcfConfig = { ...defaultBcf('t', defaultColumns(cols, 'f.pdf', ['subject', 'custom:cost'])), IncludeTotals: true, IncludeContent: true, FormatNumbers: true };
+  const src = source([markup({ id: 'a', subject: 'Door', fields: { cost: '10.5' } }), markup({ id: 'b', subject: 'Door', fields: { cost: '2.25' } })]);
+  src.ctx = { ...src.ctx, columns: cols };
+  try {
+    setNumberLocale('de-DE');
+    const lines = buildSummary(config, [src])[0]!.text!.split('\r\n');
+    // The rows read "10,50" and "2,25": two decimals, so 10.5 + 2.25 = 12.75 (it was rounded to 13).
+    assert.deepEqual(lines, ['Subject,Cost', 'Door,"10,50"', 'Door,"2,25"', 'Door total,"12,75"']);
+  } finally {
+    setNumberLocale('en-US');
+  }
+});
+
+test('a total of numbers that are not finite is blank, not 0', () => {
+  const base = defaultBcf('t', defaultColumns([], 'f.pdf', ['subject', 'measurement']));
+  const config: BcfConfig = { ...base, ExportFormat: 2, IncludeContent: false, IncludeTotals: true, IncludeUnits: false, Sorts: [{ Item1: 'Subject', Item2: true }] };
+  const src = source([markup({ id: 'a', subject: 'Wall', type: 'length' }), markup({ id: 'b', subject: 'Wall', type: 'length' })]);
+  src.ctx = { ...src.ctx, scaleOf: () => ({ ...DEFAULT_SCALE, metersPerPoint: Infinity }) };
+  const rows = buildSummary(config, [src])[0]!.pdf!.rows;
+  // combine() has no finite number to add, so there is nothing to show (it was "0").
+  assert.deepEqual(rows.map((r) => r.cells[1]), ['']);
+});
+
+test('a group of 100,000 rows is totalled in a single pass without throwing', () => {
+  const n = 100_000;
+  const table: Table = {
+    columns: [
+      { id: 'Subject', label: 'Subject', width: 100 },
+      { id: 'Cost', label: 'Cost', width: 50, numeric: true, total: 'sum' },
+    ],
+    rows: Array.from({ length: n }, () => ({ texts: ['Wall', '1.50'], nums: [null, 1.5], color: '' })),
+  };
+  const t0 = performance.now();
+  const rows = sumRows('Wall', table, Array.from({ length: n }, (_, i) => i), 0, 'en-US');
+  // 100,000 * 1.5 = 150000, with the two decimals the rows show.
+  assert.deepEqual(rows.map((r) => r.texts), [['Wall', '150000.00']]);
+  assert.ok(performance.now() - t0 < 1000, `took ${performance.now() - t0} ms`);
 });

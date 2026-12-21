@@ -6,7 +6,7 @@ import { COLUMN_TYPES, importColumnsXml, MARKUP_LABELS, columnsToXml, type Colum
 import { FUNCTION_NAMES, parseFormula } from '../columns/formula';
 import { BUILT_IN_COLUMNS, cellsFor, FORMULA_ALIASES, customKey, listColumns, newColumnName, resolveLayout, type CellContext } from '../columns/listColumns';
 import type { MarkupListSettings } from '../workspace/profiles';
-import { columnTotal, defaultTotal } from '../columns/subtotals';
+import { columnTotal, defaultTotal, totalForType } from '../columns/subtotals';
 
 interface Props {
   initial: ColumnSet;
@@ -310,7 +310,7 @@ export function ColumnsDialog({ initial, readOnly, sample, cellContext, profileT
                               type: t.value,
                               ...(t.value === 'choice' && !selected.options?.length ? { options: ['Option 1', 'Option 2'] } : {}),
                               ...(t.value === 'formula' && selected.formula === undefined ? { formula: '' } : {}),
-                              ...(t.value !== selected.type && !selected.total && defaultTotal(t.value) ? { total: defaultTotal(t.value) } : {}),
+                              total: totalForType(t.value, selected.total),
                             })
                           }
                         >

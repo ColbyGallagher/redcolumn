@@ -4,7 +4,7 @@
  * setting says (sum, average or nothing), and quantities in different units are kept apart.
  */
 
-import { msg } from '@nb/i18n';
+import { msg, numberLocale, numberSeparators } from '@nb/i18n';
 import type { ColumnTotal } from '@nb/markup';
 
 /**
@@ -38,6 +38,9 @@ export function columnTotal(c: TotalledColumn): { total: ColumnTotal; fromName: 
 /** The Total setting a new column of `type` starts with: numbers and calculations sum. */
 export const defaultTotal = (type: string): ColumnTotal | undefined => (type === 'number' || type === 'formula' ? 'sum' : undefined);
 
+/** The Total setting a column has once its type is `type`: kept (or the default) for numbers and calculations, none for other types, which are not totalled. */
+export const totalForType = (type: string, current: ColumnTotal | undefined): ColumnTotal | undefined => (defaultTotal(type) ? (current ?? defaultTotal(type)) : undefined);
+
 /** Some numbers combined as `total` says; null when there is nothing to show. */
 export function combine(nums: readonly (number | null | undefined)[], total: ColumnTotal): number | null {
   const ns = nums.filter((n): n is number => n != null && Number.isFinite(n));
@@ -55,8 +58,61 @@ export const averageText = (value: string) => msg('Avg {value}', { value });
  */
 export function unitOf(text: string): string {
   const t = text.trim();
-  if (/^-?\d[\d,.]*'(?:\s*-?\s*[\d\s/.]*")?$/.test(t)) return 'ft';
+  if (isFeetInches(t)) return 'ft';
   return /^.*\d\s*([^\d\s.,]\S*(?:\s\S+)?)$/.exec(t)?.[1]?.trim() ?? '';
+}
+
+/**
+ * Whether shown text is feet and/or inches as one quantity: `10'-6"`, `5'-6 3/4"`, `5' 6"`,
+ * `2'-0 1/2"`, `-3'`, or inches alone (`6 1/2"`). Their number is in feet.
+ */
+export function isFeetInches(text: string): boolean {
+  const t = text.trim();
+  return /^-?\d[\d,.]*'(?:\s*-?\s*[\d\s/.]*")?$/.test(t) || /^-?\d[\d\s/.]*"$/.test(t);
+}
+
+/**
+ * A shown quantity as its value and unit ("200 sf" → "200", "sf"). Feet and inches stay whole, with
+ * the unit "ft" (`2'-0 1/2"` is not "2'-0" and `1/2"`); a plain number has no unit.
+ */
+export function splitQuantity(text: string): { value: string; unit: string } {
+  if (isFeetInches(text)) return { value: text, unit: 'ft' };
+  const split = /^(.*\d)\s+(\S.*)$/.exec(text.trim());
+  return split ? { value: split[1]!.trim(), unit: split[2]!.trim() } : { value: text, unit: '' };
+}
+
+/**
+ * How many decimals a shown number has (`12.50` → 2), read in `locale` so that digit groups are not
+ * counted: `1,500` is 0 in English and 3 in German, `1.500` the other way round, and `1 500`
+ * (also with no-break or narrow spaces) is 0 everywhere. Where a lone `,` or `.` followed by three
+ * digits could be either, it is a digit group only if it is the locale's group mark.
+ * Feet and inches (10'-6") total in decimal feet, to two places.
+ */
+export function decimalsOf(text: string, locale = numberLocale()): number {
+  if (isFeetInches(text)) return 2;
+  // A number: digits joined by . or , (any amount), or by spaces in groups of three (not "5 1/2").
+  const token = /\d+(?:[.,]\d+|[   ]\d{3}(?![\d/]))*/.exec(text)?.[0];
+  if (!token) return 0;
+  const t = token.replace(/[   ]/g, '');
+  const marks = t.match(/[.,]/g) ?? [];
+  if (!marks.length) return 0;
+  const last = Math.max(t.lastIndexOf('.'), t.lastIndexOf(','));
+  const mark = t[last]!;
+  const after = t.length - last - 1;
+  // 1.234,5 or 1,234.5: the last mark is the decimal one, the other kind is grouping.
+  if (marks.some((m) => m !== mark)) return after;
+  // 1.234.567: a repeated mark is grouping.
+  if (marks.length > 1) return 0;
+  // A lone mark with three digits after a 1–3 digit number not starting with 0 is a digit group if it is the locale's group mark.
+  if (after === 3 && /^[1-9]\d{0,2}$/.test(t.slice(0, last)) && mark === numberSeparators(locale).group) return 0;
+  return after;
+}
+
+/** The most decimals any of the shown numbers has. A loop, not `Math.max(...)`, which throws on very many values. */
+export function maxDecimals(texts: Iterable<string>, locale = numberLocale()): number {
+  let max = 0;
+  for (const t of texts) max = Math.max(max, decimalsOf(t, locale));
+  return max;
 }
 
 /** Sums `cells` by unit: one entry per unit, in the order they first appear. */
@@ -73,6 +129,7 @@ export function sumByUnit(cells: readonly { text: string; num: number | null | u
 /** A subtotal as shown: "1,500 sf", or one per unit ("1,500 sf · 25 ft") when the units differ. */
 export function subtotalText(cells: readonly { text: string; num: number | null | undefined }[], format: (n: number) => string): string {
   return sumByUnit(cells)
+    .filter(({ sum }) => Number.isFinite(sum))
     .map(({ unit, sum }) => (unit ? `${format(sum)} ${unit}` : format(sum)))
     .join(' · ');
 }
@@ -104,8 +161,7 @@ export function subtotalsOf(rows: readonly { cells: Readonly<Record<string, Show
     if (!isAdditive(c)) continue;
     const cells = rows.map((r) => r.cells[c.key]).filter((x): x is ShownCell => !!x);
     // Custom columns use their own decimals (and have no unit); quantities as many decimals as their values show.
-    // Feet and inches (10'-6") total in decimal feet, to two places.
-    const decimals = c.custom ? c.custom.decimals : Math.max(0, ...cells.map((x) => (unitOf(x.text) === 'ft' && x.text.includes("'") ? 2 : (/\d[.,](\d+)\D*$/.exec(x.text)?.[1]!.length ?? 0))));
+    const decimals = c.custom ? c.custom.decimals : maxDecimals(cells.map((x) => x.text));
     const average = listColumnTotal(c) === 'average' ? combine(cells.map((x) => x.num), 'average') : null;
     const text = average !== null ? averageText(format(average, decimals)) : subtotalText(c.custom ? cells.map((x) => ({ text: '', num: x.num })) : cells, (n) => format(n, decimals));
     if (text) out[c.key] = text;
