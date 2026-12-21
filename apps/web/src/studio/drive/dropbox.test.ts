@@ -16,8 +16,12 @@ import {
   isValidRedirectUri,
   isValidVerifier,
   newVerifier,
+  dropboxUser,
   parseDropboxLink,
   redirectAnswer,
+  setStaySignedInToDropbox,
+  signOutOfDropbox,
+  subscribeDropboxUser,
 } from './dropbox';
 
 const REDIRECT = 'https://app.example/dropbox-redirect.html';
@@ -39,6 +43,10 @@ class FakeDropbox {
   tokenStatus = 200;
   accountBody: unknown = { account_id: 'dbid:hana', email: 'Hana@Example.com', name: { display_name: 'Hana' } };
   tokenBody: (() => Response) | null = null;
+  /** Held until released, to test a slow revoke. */
+  revokeGate: Promise<void> | null = null;
+  /** Answer refreshes with a new refresh token. */
+  rotate = false;
 
   issueCode(challenge: string, redirect = REDIRECT): string {
     const code = `code-${++this.n}`;
@@ -77,12 +85,18 @@ class FakeDropbox {
         if (!this.refreshTokens.has(form.get('refresh_token') ?? '')) return json({ error: 'invalid_grant' }, 400);
         const access = `access-${++this.n}`;
         this.accessTokens.add(access);
+        if (this.rotate) {
+          const refresh = `refresh-rotated-${++this.n}`;
+          this.refreshTokens.add(refresh);
+          return json({ access_token: access, token_type: 'bearer', expires_in: this.expiresIn, refresh_token: refresh });
+        }
         return json({ access_token: access, token_type: 'bearer', expires_in: this.expiresIn });
       }
     }
     const bearer = headers.authorization?.replace(/^Bearer /, '') ?? '';
     if (u.pathname === '/2/users/get_current_account') return this.accessTokens.has(bearer) ? json(this.accountBody) : json({}, 401);
     if (u.pathname === '/2/auth/token/revoke') {
+      if (this.revokeGate) await this.revokeGate;
       this.revoked.push(bearer);
       return json(null);
     }
@@ -199,12 +213,18 @@ test('the sign-in address asks for S256, a refresh token, the state and the exac
 });
 
 test('redirect addresses: https or local http, the redirect page, nothing else in them', () => {
-  for (const ok of [REDIRECT, 'https://app.example/base/dropbox-redirect.html', 'http://localhost:5179/dropbox-redirect.html', 'http://127.0.0.1:5179/dropbox-redirect.html']) assert.equal(isValidRedirectUri(ok), true, ok);
+  for (const ok of [REDIRECT, 'https://app.example/base/dropbox-redirect.html', 'http://localhost:5179/dropbox-redirect.html', 'http://127.0.0.1:5179/dropbox-redirect.html', 'http://[::1]:5179/dropbox-redirect.html']) assert.equal(isValidRedirectUri(ok), true, ok);
   for (const bad of [
     'http://app.example/dropbox-redirect.html',
     'https://app.example/other.html',
     'https://app.example/dropbox-redirect.html?next=https://evil.example',
     'https://app.example/dropbox-redirect.html#x',
+    'https://app.example/dropbox-redirect.html?',
+    'https://app.example/dropbox-redirect.html#',
+    'https://app.example/dropbox-redirect.html?#',
+    'https://app.example//dropbox-redirect.html',
+    'https://app.example/a//dropbox-redirect.html',
+    'https://app.example:443/dropbox-redirect.html',
     'https://user:pw@app.example/dropbox-redirect.html',
     'https://app.example/dropbox-redirect.html/../x',
     'javascript:alert(1)',
@@ -477,7 +497,7 @@ test('redirectAnswer rejects a malformed code, a refusal and a cancel, with safe
   post({ state: 's', error: 'access_denied' });
   await assert.rejects(a.done, /closed/);
   a = redirectAnswer('s', 2000);
-  post({ state: 's', error: 'The app\u0000 is\nnot‮ allowed ' + 'x'.repeat(500) });
+  post({ state: 's', error: 'The app\u0000 is\nnot\u202e allowed ' + 'x'.repeat(500) });
   await assert.rejects(a.done, (e: Error) => /^Dropbox sign-in failed: The app isnot allowed x/.test(e.message) && e.message.length < 160 && !/[^\x20-\x7e]/.test(e.message));
 });
 
@@ -559,4 +579,217 @@ test('a folder link that is not a Dropbox folder link is never offered', () => {
 test('Dropbox Project ids are dbx: and digits', () => {
   assert.equal(isDropboxId('dbx:84528192421'), true);
   for (const bad of ['dbx:', 'dbx:1a', 'dbx:1/2', 'id:abc', 'dbx:../1', ' dbx:1']) assert.equal(isDropboxId(bad), false, bad);
+});
+
+// ---- Replacing and ending a sign-in ----
+
+const noPopup = { location: { set href(_url: string) {} } };
+const settledWithin = (p: Promise<unknown>, ms: number) =>
+  Promise.race([p.then(() => 'resolved', () => 'rejected'), new Promise<string>((r) => setTimeout(() => r('pending'), ms))]);
+
+test('redirectAnswer refuses an empty state, which an answer without one would match', () => {
+  assert.throws(() => redirectAnswer('', 100), DriveAuthError);
+});
+
+test('redirectAnswer can be cancelled: it ends as closed, and a later answer is ignored', async () => {
+  const answer = redirectAnswer('s-cancel', 5000);
+  answer.cancel();
+  await assert.rejects(answer.done, (e: Error) => e instanceof DriveAuthError && /closed/.test(e.message));
+  post({ state: 's-cancel', code: 'LATE' });
+  await new Promise((r) => setTimeout(r, 20));
+});
+
+test('a new sign-in attempt ends the one still waiting (a window closed on Dropbox cannot be seen to close)', async () => {
+  let firstState = '';
+  const firstWindow = {
+    location: {
+      set href(url: string) {
+        firstState = new URL(url).searchParams.get('state')!;
+      },
+    },
+  };
+  const first = completeDropboxSignIn({ appKey: KEY, redirectUri: REDIRECT, popup: firstWindow as never, auth, waitMs: 3000 });
+  first.catch(() => {});
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(firstState.length, 43, 'the first window was sent to Dropbox');
+  const second = completeDropboxSignIn({
+    appKey: KEY,
+    redirectUri: REDIRECT,
+    popup: {
+      location: {
+        set href(url: string) {
+          const q = new URL(url).searchParams;
+          dbx.codes.set('CODE2', { challenge: q.get('code_challenge')!, redirect: q.get('redirect_uri')! });
+          // The first attempt's state, answered late, must go nowhere.
+          post({ state: firstState, code: 'OLD' });
+          post({ state: q.get('state'), code: 'CODE2' });
+        },
+      },
+    } as never,
+    auth,
+    waitMs: 2000,
+  });
+  assert.equal(await settledWithin(first, 500), 'rejected', 'the abandoned attempt ends at once, not after its time limit');
+  await assert.rejects(first, /closed/);
+  assert.equal((await second).email, 'hana@example.com');
+  assert.equal(dbx.calls.filter((c) => c.url.endsWith('/oauth2/token')).length, 1);
+});
+
+test('signing out ends a sign-in that is still waiting', async () => {
+  const pending = completeDropboxSignIn({ appKey: KEY, redirectUri: REDIRECT, popup: noPopup as never, auth, waitMs: 3000 });
+  pending.catch(() => {});
+  await new Promise((r) => setTimeout(r, 0));
+  const out = signOutOfDropbox(auth);
+  assert.equal(await settledWithin(pending, 500), 'rejected');
+  await out;
+});
+
+// ---- Where the sign-in is kept ----
+
+/** localStorage and sessionStorage as this browser has them, for the code that reaches for them by name. */
+function webStorage() {
+  const saved = { l: Object.getOwnPropertyDescriptor(globalThis, 'localStorage'), s: Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage'), w: Object.getOwnPropertyDescriptor(globalThis, 'window') };
+  const local = new MemoryStorage();
+  const session = new MemoryStorage();
+  Object.defineProperty(globalThis, 'localStorage', { value: local, configurable: true, writable: true });
+  Object.defineProperty(globalThis, 'sessionStorage', { value: session, configurable: true, writable: true });
+  Object.defineProperty(globalThis, 'window', { value: {}, configurable: true, writable: true });
+  const restore = () => {
+    for (const [name, d] of [['localStorage', saved.l], ['sessionStorage', saved.s], ['window', saved.w]] as const) {
+      if (d) Object.defineProperty(globalThis, name, d);
+      else delete (globalThis as Record<string, unknown>)[name];
+    }
+  };
+  return { local, session, restore };
+}
+
+const TOKENS = 'nb.dropbox.tokens';
+const STAY = 'nb.dropbox.staySignedIn';
+
+/** A DropboxAuth that keeps its tokens where the app does (by the stay-signed-in choice). */
+const appAuth = () => new DropboxAuth({ appKey: () => KEY, api: 'https://api.example', now: () => clock });
+
+test('turning "stay signed in" off removes the long-lived sign-in from this browser and keeps the session in this tab', async () => {
+  const web = webStorage();
+  try {
+    setStaySignedInToDropbox(true);
+    const a = appAuth();
+    await (async () => {
+      const verifier = newVerifier();
+      await a.exchange(dbx.issueCode(createHash('sha256').update(verifier).digest('base64url')), verifier, REDIRECT);
+    })();
+    assert.ok(web.local.getItem(TOKENS), 'kept in this browser while the choice is on');
+    const user = dropboxUser();
+    assert.equal(user?.email, 'hana@example.com');
+    let told = 0;
+    const off = subscribeDropboxUser(() => told++);
+    setStaySignedInToDropbox(false);
+    off();
+    assert.equal(web.local.getItem(TOKENS), null, 'the refresh token is gone from the disk');
+    assert.equal(web.local.getItem(STAY), null);
+    assert.ok(web.session.getItem(TOKENS), 'the session carries on in this tab');
+    assert.ok(told >= 1, 'the signed-in state is announced again');
+    assert.equal(dropboxUser()?.email, 'hana@example.com');
+    assert.match(await a.accessToken(), /^access-/, 'still signed in: the token is found, not "sign in"');
+    // Turning it back on does not bring a sign-in back, and sign-out revokes the token that is in use.
+    setStaySignedInToDropbox(true);
+    assert.equal(web.local.getItem(TOKENS), null);
+    const access = await a.accessToken();
+    await a.revoke();
+    assert.deepEqual(dbx.revoked, [access]);
+    assert.equal(web.local.getItem(TOKENS), null);
+    assert.equal(web.session.getItem(TOKENS), null);
+  } finally {
+    web.restore();
+  }
+});
+
+test('tokens left in this browser while "stay signed in" is off are not a sign-in, and are removed', () => {
+  const web = webStorage();
+  try {
+    const old = JSON.stringify({ access: 'a', refresh: 'r', expiresAt: 9e15, user: { accountId: 'x', email: 'e@example.com', name: 'n' } });
+    web.local.setItem(TOKENS, old);
+    assert.equal(appAuth().user(), null);
+    assert.equal(web.local.getItem(TOKENS), null);
+    setStaySignedInToDropbox(true);
+    assert.equal(appAuth().user(), null, 'turning the choice on does not bring it back');
+  } finally {
+    web.restore();
+  }
+});
+
+test('"stay signed in" being turned on mid-session leaves the session where it is', async () => {
+  const web = webStorage();
+  try {
+    const a = appAuth();
+    const verifier = newVerifier();
+    await a.exchange(dbx.issueCode(createHash('sha256').update(verifier).digest('base64url')), verifier, REDIRECT);
+    assert.ok(web.session.getItem(TOKENS));
+    setStaySignedInToDropbox(true);
+    assert.equal(a.user()?.email, 'hana@example.com');
+    assert.equal(web.local.getItem(TOKENS), null, 'nothing long-lived is written until the next sign-in');
+    clock += 14400_000;
+    await a.accessToken();
+    assert.equal(web.local.getItem(TOKENS), null);
+    assert.ok(web.session.getItem(TOKENS));
+  } finally {
+    web.restore();
+  }
+});
+
+test('signing out clears both places at once, so a sign-in made while Dropbox is slow to answer is kept', async () => {
+  const web = webStorage();
+  try {
+    const a = appAuth();
+    const signInAgain = async () => {
+      const verifier = newVerifier();
+      await a.exchange(dbx.issueCode(createHash('sha256').update(verifier).digest('base64url')), verifier, REDIRECT);
+    };
+    await signInAgain();
+    let release!: () => void;
+    dbx.revokeGate = new Promise<void>((r) => (release = r));
+    const out = signOutOfDropbox(a);
+    assert.equal(web.session.getItem(TOKENS), null, 'forgotten before Dropbox has answered');
+    assert.equal(a.user(), null);
+    await signInAgain();
+    release();
+    await out;
+    assert.equal(a.user()?.email, 'hana@example.com', 'the new sign-in survives the old sign-out');
+  } finally {
+    web.restore();
+  }
+});
+
+test('a refresh left over from an earlier sign-in is not handed to the next one', async () => {
+  await signIn();
+  let release!: () => void;
+  dbx.gate = new Promise<void>((r) => (release = r));
+  clock += 14400_000;
+  const old = auth.refresh();
+  old.catch(() => {});
+  await new Promise((r) => setTimeout(r, 10));
+  await auth.revoke();
+  await signIn();
+  clock += 14400_000;
+  const fresh = auth.accessToken();
+  await new Promise((r) => setTimeout(r, 10));
+  release();
+  await assert.rejects(old, DriveAuthError);
+  assert.match(await fresh, /^access-/);
+  assert.notEqual(auth.user(), null);
+});
+
+test('a refresh token Dropbox rotates is kept', async () => {
+  await signIn();
+  dbx.rotate = true;
+  clock += 14400_000;
+  await auth.accessToken();
+  const stored = JSON.parse(store.getItem('nb.dropbox.tokens')!) as { refresh: string };
+  assert.match(stored.refresh, /^refresh-rotated-/);
+  clock += 14400_000;
+  assert.match(await auth.accessToken(), /^access-/, 'the new refresh token works');
+});
+
+test('Dropbox links with a user name or password are not offered', () => {
+  for (const bad of ['https://user:pass@www.dropbox.com/scl/fo/abc/def', 'https://user@www.dropbox.com/sh/abc/def']) assert.equal(parseDropboxLink(bad), null, bad);
 });

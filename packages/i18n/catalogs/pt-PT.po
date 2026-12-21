@@ -12352,10 +12352,6 @@ msgid "Continuous Side by Side"
 msgstr "Lado a lado contínuo"
 
 #: apps/web/src/components/PreferencesDialog.tsx
-msgid "Controls that do not fit on the toolbar fold into a More button instead of wrapping onto a second row, so selecting a markup never moves the page down. The ribbon's tabs also narrow before their names are cut."
-msgstr ""
-
-#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Copy Highlighted Text into Markup Comment"
 msgstr "Copiar o texto realçado para o comentário da marcação"
 
@@ -12650,10 +12646,6 @@ msgstr "Manter instantâneos vetoriais"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Keep the Tool Active after Placing"
 msgstr "Manter a ferramenta ativa após colocar"
-
-#: apps/web/src/components/PreferencesDialog.tsx
-msgid "Keep the Toolbar on One Row"
-msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "LZW"

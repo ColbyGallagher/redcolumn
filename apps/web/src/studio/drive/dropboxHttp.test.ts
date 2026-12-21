@@ -168,3 +168,67 @@ test('dropbox paths: id, ns and absolute forms with safe segments only', () => {
   for (const ok of ['id:abc123', 'ns:123', 'ns:123/Plans', 'ns:123/Plans/a.pdf', '/Projects/a.pdf', '/a']) assert.equal(isSafeDropboxPath(ok), true, ok);
   for (const bad of ['', '/', 'ns:', 'ns:abc', 'ns:123/', 'ns:123//a', 'ns:123/../a', '/../etc', '/a/../b', '/a/./b', '/a//b', 'a/b', '/a\\b', '/a\u0000b', '/a\nb', 'ns:123/a\\b', 'id:../x', '/' + 'a/'.repeat(3000), 5]) assert.equal(isSafeDropboxPath(bad), false, String(bad).slice(0, 40));
 });
+
+test('dropboxFetch never follows a redirect, and a caller cannot turn that back on', async () => {
+  let seen: RequestInit | undefined;
+  globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+    seen = init;
+    return json({});
+  }) as typeof fetch;
+  await dropboxFetch('https://api.example/x', { method: 'POST', redirect: 'follow' }, 'do it');
+  assert.equal(seen?.redirect, 'error');
+});
+
+test('readDropboxJson turns a timeout in the middle of the body into the safe timeout error, and frees the stream', async () => {
+  let sent = false;
+  const res = new Response(
+    new ReadableStream<Uint8Array>({
+      pull(c) {
+        if (!sent) {
+          sent = true;
+          c.enqueue(new TextEncoder().encode('{"a"'));
+        } else c.error(new DOMException('api.example stalled, Bearer SECRET', 'TimeoutError'));
+      },
+    }),
+  );
+  await assert.rejects(readDropboxJson(res), (err: Error) => err instanceof Error && !(err instanceof DOMException) && /did not answer in time/.test(err.message) && !/SECRET|stalled/.test(err.message));
+  assert.equal(res.body!.locked, false);
+});
+
+test('readDropboxJson turns a dropped connection in the middle of the body into the offline error, and frees the stream', async () => {
+  const res = new Response(
+    new ReadableStream<Uint8Array>({
+      pull(c) {
+        c.error(new TypeError('terminated: SECRET'));
+      },
+    }),
+  );
+  await assert.rejects(readDropboxJson(res), (err: Error) => err instanceof TypeError && /^Offline: could not/.test(err.message) && !/SECRET/.test(err.message));
+  assert.equal(res.body!.locked, false);
+});
+
+test('readDropboxJson frees the stream after an answer that is too big', async () => {
+  const res = streamOf([new Uint8Array(600), new Uint8Array(600)]);
+  await assert.rejects(readDropboxJson(res, 1000), /too large/);
+  assert.equal(res.body!.locked, false);
+});
+
+test('dropbox names: no blank, padded or dotted-off names, no hidden controls or text reordering, no Windows device names', () => {
+  for (const bad of ['   ', ' a.pdf', 'a.pdf ', 'a.pdf.', '...', 'a.', ' ', 'a ', 'a\u0085b', 'a\u009fb', 'plan‮fdp.exe', 'a‎b', 'a‏b', 'a⁦b', 'a⁩b', 'a؜b']) assert.equal(isSafeDropboxName(bad), false, JSON.stringify(bad));
+  for (const bad of ['CON', 'con', 'PRN', 'AUX', 'NUL', 'COM1', 'com9', 'LPT1', 'lpt9', 'COM¹', 'CON.txt', 'nul.tar.gz', 'Aux.pdf', 'CONIN$', 'CONOUT$']) assert.equal(isSafeDropboxName(bad), false, bad);
+  for (const ok of ['CONFIG', 'console.log', 'COM0', 'COM10', 'LPT', 'my CON.pdf', 'auxiliary', 'a b', 'ünï']) assert.equal(isSafeDropboxName(ok), true, ok);
+});
+
+test('dropbox names are limited by their UTF-8 bytes (255), not their UTF-16 length', () => {
+  assert.equal(isSafeDropboxName('a'.repeat(255)), true);
+  assert.equal(isSafeDropboxName('a'.repeat(256)), false);
+  assert.equal(isSafeDropboxName('é'.repeat(127) + 'a'), true, '255 bytes');
+  assert.equal(isSafeDropboxName('é'.repeat(128)), false, '256 bytes in 128 characters');
+  assert.equal(isSafeDropboxName('あ'.repeat(85)), true, '255 bytes');
+  assert.equal(isSafeDropboxName('あ'.repeat(86)), false, '258 bytes in 86 characters');
+  assert.equal(isSafeDropboxName('\u{1f4c4}'.repeat(64)), false, '256 bytes in 128 code units');
+});
+
+test('a path is unsafe when any of its names is', () => {
+  for (const bad of ['/a/CON/b', '/a/ b', '/Plans/x.pdf.', 'ns:123/plan‮fdp.exe']) assert.equal(isSafeDropboxPath(bad), false, bad);
+});
