@@ -8,11 +8,19 @@ Split the drawing area in two to look at two documents (or two parts of the same
 
 1. Choose {{View > Split Vertical}} (or press [[Ctrl+2]]) for left and right panes.
    Choose {{View > Split Horizontal}} (or press [[Ctrl+H]]) for top and bottom panes.
-2. With two or more files open, the active file stays in one pane and the file you used most recently before it goes in the other. With only one file open, it is shown on both sides and **Synchronise Document** is turned on, so the panes scroll and zoom together. Both views are the same document: a markup you add in one pane appears in the other, and Undo and Save work as usual.
+2. With two or more files open, the active file stays in one pane and the file you used most recently before it goes in the other. With only one file open, it is shown on both sides, and each side scrolls and zooms on its own (turn on **Synchronise Panes When Splitting a Single Document** in {{File > Preferences}} › Document to start them synchronised). Both views are the same document: a markup you add in one pane appears in the other, and Undo and Save work as usual.
 
 Each pane has its own tabs, zoom and page. Click in a pane to make it the active one: menus and tools work on the active pane.
 
 To show a different file in the second pane, click in it and open the file (or right-click a file in the Files panel and choose **Open in Split View**). You can also right-click a tab and choose **Move to Right Pane**.
+
+## Two views of the same document
+
+To look at two pages of one drawing at once (a plan and its details, say) while other files are open, choose {{View > Split Same Document}}. The file in front is shown in both panes.
+
+- Each pane has its own page, zoom and selection: selecting a markup in one pane leaves the other alone.
+- Markups are shared: one you draw, move or delete in one pane changes in the other straight away.
+- Turn on **Synchronise Document** or **Synchronise Page** (below) to make them scroll together.
 
 ## Move them together (Sync)
 

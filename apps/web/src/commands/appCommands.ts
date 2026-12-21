@@ -151,6 +151,8 @@ export interface CommandActions {
   /** Converts the drawing the current PDF was made from again (DWG/DXF opened in this visit). */
   convertDrawingAgain: () => void;
   split: () => void;
+  /** Splits the view with the front document on both sides, whatever else is open. */
+  splitSame: () => void;
   unsplit: () => void;
   switchPanes: () => void;
   balance: () => void;
@@ -561,6 +563,7 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('view.rotateCounterclockwise', 'View', msg('Rotate View Counterclockwise'), () => a.rotateView(-1), doc),
     cmd('view.split', 'View', msg('Split Vertical'), s.split && !s.splitHorizontal ? a.unsplit : a.split, doc || unsplitsView, s.split && !s.splitHorizontal),
     cmd('view.splitHorizontal', 'View', msg('Split Horizontal'), s.split && s.splitHorizontal ? a.unsplit : a.splitHorizontal, doc || unsplitsView, s.split && s.splitHorizontal),
+    cmd('view.splitSame', 'View', msg('Split Same Document'), a.splitSame, doc && !s.split),
     cmd('view.syncDocument', 'View', msg('Synchronise Document'), () => a.sync(s.sync === 'document' ? null : 'document'), s.split, s.sync === 'document'),
     cmd('view.syncPage', 'View', msg('Synchronise Page'), () => a.sync(s.sync === 'page' ? null : 'page'), s.split, s.sync === 'page'),
     cmd('view.switchPanes', 'View', msg('Switch Split Panes'), a.switchPanes, s.split && !s.mirrored),
