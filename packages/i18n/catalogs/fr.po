@@ -6717,7 +6717,7 @@ msgstr "Aligner"
 msgid "Lines that moved less than this are not a change"
 msgstr "Les lignes déplacées de moins que cette valeur ne sont pas une modification"
 
-#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/NotificationsPopover.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/SheetMatchPanel.tsx
+#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/lazyComponent.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/NotificationsPopover.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/SheetMatchPanel.tsx
 msgid "Loading…"
 msgstr "Chargement…"
 
@@ -22765,6 +22765,18 @@ msgstr "La connexion n’a pas abouti."
 msgid "You can close this window and return to redcolumn."
 msgstr "Vous pouvez fermer cette fenêtre et revenir à redcolumn."
 
+#: apps/web/src/documents/digitalIdStore.ts
+msgid "The browser did not allow saving on this device"
+msgstr "Le navigateur n’a pas autorisé l’enregistrement sur cet appareil"
+
+#: apps/web/src/documents/digitalIdStore.ts
+msgid "This is not a Digital IDs backup."
+msgstr "Ce n’est pas une sauvegarde d’identifiants numériques."
+
+#: apps/web/src/documents/digitalIdStore.ts
+msgid "This is not a trusted identities backup."
+msgstr "Ce n’est pas une sauvegarde d’identités de confiance."
+
 #: apps/web/src/documents/digitalIds.ts
 msgid "The Digital ID has no certificate for its key"
 msgstr "L’identifiant numérique n’a aucun certificat pour sa clé"
@@ -22774,20 +22786,8 @@ msgid "The Digital ID has no private key (or it is not an RSA key)"
 msgstr "L’identifiant numérique n’a aucune clé privée (ou ce n’est pas une clé RSA)"
 
 #: apps/web/src/documents/digitalIds.ts
-msgid "The browser did not allow saving on this device"
-msgstr "Le navigateur n’a pas autorisé l’enregistrement sur cet appareil"
-
-#: apps/web/src/documents/digitalIds.ts
 msgid "This Digital ID is on a card: sign with its PIN"
 msgstr "Cet identifiant numérique est sur une carte : signez avec son code PIN"
-
-#: apps/web/src/documents/digitalIds.ts
-msgid "This is not a Digital IDs backup."
-msgstr "Ce n’est pas une sauvegarde d’identifiants numériques."
-
-#: apps/web/src/documents/digitalIds.ts
-msgid "This is not a trusted identities backup."
-msgstr "Ce n’est pas une sauvegarde d’identités de confiance."
 
 #: apps/web/src/documents/digitalIds.ts
 msgid "Wrong password, or not a Digital ID file"

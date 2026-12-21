@@ -21,7 +21,7 @@ import { MANAGED_NOTE, managedPolicy, managedSummary } from '../desktop/policy';
 import { profiles, updateWorkspace } from '../workspace/profiles';
 import { listFiles, saveFile as saveToLibrary, type StoredFile } from '../storage/fileStore';
 import { pickFilesToOpen } from '../storage/diskHandles';
-import { digitalIds, restoreIdBackup, type IdBackup } from '../documents/digitalIds';
+import { digitalIds, restoreIdBackup, type IdBackup } from '../documents/digitalIdStore';
 
 /**
  * File › Preferences (Ctrl+K): a search box across the top, categories down the left with each
