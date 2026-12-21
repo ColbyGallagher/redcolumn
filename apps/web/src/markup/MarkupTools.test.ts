@@ -641,6 +641,41 @@ test('nudgeScreen turns screen steps into page space by zoom, rotation, page and
   await h.store.destroy();
 });
 
+test('a selected line hanging over a page edge is adjusted from the part on the next page', async () => {
+  const h = await setup();
+  await drawWith(h, 'line');
+  const [a] = h.store.all();
+  // Page 0 is 792 tall: the line runs from y 700 on it to y 850, 58 below its edge, which is 58 down page 1.
+  h.store.update(a!.id, { points: [[100, 700], [100, 850]] });
+  h.tools.setTool('select');
+  h.tools.select([a!.id]);
+  const v = viewer as unknown as { mapPoint: (from: number, to: number, p: Point) => Point };
+  const was = v.mapPoint;
+  const onPage = (t: Tools, kind: 'down' | 'move' | 'up', p: Point) =>
+    kind === 'down' ? t.pointerDown(pointer(), p, 1) : kind === 'move' ? t.pointerMove(pointer(), p, 1) : t.pointerUp(pointer({ buttons: 0 }), p, 1);
+  try {
+    // Page 1 starts where page 0 ends: a point at y on page 1 is y + 792 on page 0, and the reverse.
+    v.mapPoint = (from, to, p) => (from === to ? p : from === 1 ? [p[0], p[1] + 792] : [p[0], p[1] - 792]);
+    // The end handle, seen on page 1, drags the end.
+    onPage(h.tools, 'down', [100, 58]);
+    onPage(h.tools, 'move', [140, 108]);
+    onPage(h.tools, 'up', [140, 108]);
+    assert.deepEqual(h.store.get(a!.id)?.points, [[100, 700], [140, 900]], 'the end moved to page 0 point (140, 900)');
+    // The stroke on page 1 (page 0 y 800) moves the whole line.
+    onPage(h.tools, 'down', [120, 8]);
+    onPage(h.tools, 'move', [150, 8]);
+    onPage(h.tools, 'up', [150, 8]);
+    assert.deepEqual(h.store.get(a!.id)?.points, [[130, 700], [170, 900]], 'the whole line moved 30 right');
+    // A press nowhere near it on page 1 still starts nothing on the line.
+    onPage(h.tools, 'down', [500, 400]);
+    onPage(h.tools, 'up', [500, 400]);
+    assert.deepEqual(h.store.get(a!.id)?.points, [[130, 700], [170, 900]], 'empty page 1 leaves it alone');
+  } finally {
+    v.mapPoint = was;
+  }
+  await h.store.destroy();
+});
+
 test('nudgeScreen gives each page its own offset', async () => {
   const h = await setup();
   await drawWith(h, 'rect');

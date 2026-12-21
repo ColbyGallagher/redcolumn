@@ -758,6 +758,8 @@ export class MarkupTools implements ViewerOverlay {
   private page = 0;
   /** Most recent pointer position on a page, used so Add Leader sticks to the cursor immediately. */
   private lastPointer: { pageIndex: number; at: Point } | null = null;
+  /** While a press that landed on a selected markup's overhang runs: the page it landed on and the markup's own page. */
+  private overhang: { from: number; to: number } | null = null;
 
   constructor(
     private viewer: TileViewer,
@@ -3660,7 +3662,34 @@ export class MarkupTools implements ViewerOverlay {
     return true;
   }
 
+  /**
+   * A markup belongs to one page but can hang over the edge onto the next. A pointer on that next page is
+   * in the wrong page's space for it, so a press on the selected markup's overhang (its handle or stroke)
+   * is taken into the markup's own page, and the gesture it starts follows in that space until release.
+   */
+  private overhangRoute(pt: PagePoint, pageIndex: number, press: boolean): { pt: PagePoint; pageIndex: number } {
+    if (!this.store) return { pt, pageIndex };
+    if (!press) {
+      const o = this.overhang;
+      return o && this.gesture && pageIndex === o.from ? { pt: this.viewer.mapPoint(o.from, o.to, pt), pageIndex: o.to } : { pt, pageIndex };
+    }
+    this.overhang = null;
+    if (this.state.tool !== 'select' || this.gesture) return { pt, pageIndex };
+    for (const m of this.handleTargets()) {
+      if (m.pageIndex === pageIndex) continue;
+      const q = this.viewer.mapPoint(pageIndex, m.pageIndex, pt);
+      const tol = this.hitPx / this.viewer.zoomFor(m.pageIndex);
+      const onHandle = handlePositions(m).some(([x, y]) => Math.abs(x - q[0]) <= tol && Math.abs(y - q[1]) <= tol);
+      if (onHandle || hitTest(m, toPoint(q), tol)) {
+        this.overhang = { from: pageIndex, to: m.pageIndex };
+        return { pt: q, pageIndex: m.pageIndex };
+      }
+    }
+    return { pt, pageIndex };
+  }
+
   pointerDown(e: PointerEvent, pt: PagePoint, pageIndex: number): boolean {
+    ({ pt, pageIndex } = this.overhangRoute(pt, pageIndex, true));
     this.page = pageIndex;
     this.pointerKind = e.pointerType || 'mouse';
     if (!this.store) return false;
@@ -4189,6 +4218,7 @@ export class MarkupTools implements ViewerOverlay {
   }
 
   pointerMove(e: PointerEvent, pt: PagePoint, pageIndex: number) {
+    ({ pt, pageIndex } = this.overhangRoute(pt, pageIndex, false));
     this.page = pageIndex;
     this.lastPointer = { pageIndex, at: toPoint(pt) };
     const g = this.gesture;
@@ -4411,6 +4441,8 @@ export class MarkupTools implements ViewerOverlay {
   }
 
   pointerUp(e: PointerEvent, pt: PagePoint, pageIndex: number) {
+    ({ pt, pageIndex } = this.overhangRoute(pt, pageIndex, false));
+    this.overhang = null;
     this.page = pageIndex;
     const g = this.gesture;
     if (!g || !this.store) return;
