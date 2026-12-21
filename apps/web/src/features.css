@@ -4440,8 +4440,17 @@ html.list-dragging * {
   width: 100%;
 }
 
-.jobs-bar .job-status {
+.jobs-bar .job-status,
+.jobs-bar .job-count {
   color: var(--muted);
+}
+
+.jobs-bar .job.queued {
+  opacity: 0.75;
+}
+
+.jobs-bar .jobs-cancel-all {
+  justify-self: end;
 }
 
 /* Compare Documents results: the same floating panel as Symbol Search */
@@ -4881,6 +4890,20 @@ html.list-dragging * {
 
 .forms-panel .sheet-actions.wrap {
   flex-wrap: wrap;
+}
+
+.forms-panel .script-notes {
+  margin: 6px 8px;
+  font-size: 12px;
+}
+
+.forms-panel .script-notes ul {
+  margin: 4px 0 0;
+  padding-inline-start: 16px;
+}
+
+.forms-panel .script-notes code {
+  overflow-wrap: anywhere;
 }
 
 .forms-panel .form-fields {
