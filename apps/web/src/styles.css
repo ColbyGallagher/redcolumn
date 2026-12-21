@@ -7488,3 +7488,10 @@ input.m3d-name:focus {
   margin: 0 0 4px;
   white-space: pre-wrap;
 }
+
+/* A pane whose code is still loading (components/lazyComponent.tsx). */
+.lazy-loading {
+  padding: 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
