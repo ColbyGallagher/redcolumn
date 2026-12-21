@@ -41,8 +41,8 @@ test('pseudo-locales', () => {
   activate('ar-XB');
   assert.equal(currentLocale().dir, 'rtl');
   // The text sits inside right-to-left override marks (U+202E ... U+202C); the ellipsis stays outside, last.
-  assert.equal(msg('Open…'), '\u202eOpen\u202c…');
-  assert.equal(msg('Hi {name}', { name: 'Ann' }), '\u202eHi \u202cAnn');
+  assert.equal(msg('Open…'), '‮Open‬…');
+  assert.equal(msg('Hi {name}', { name: 'Ann' }), '‮Hi ‬Ann');
   activate('en');
 });
 

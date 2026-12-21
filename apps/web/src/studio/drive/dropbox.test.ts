@@ -1006,3 +1006,25 @@ test('turning "stay signed in" off removes the token and the choice from the dis
     web.restore();
   }
 });
+
+test('an exchange that a newer sign-in has taken over while Dropbox answers commits no tokens', async () => {
+  const verifier = newVerifier();
+  const code = dbx.issueCode(createHash('sha256').update(verifier).digest('base64url'));
+  await assert.rejects(auth.exchange(code, verifier, REDIRECT, () => false), DriveAuthError);
+  assert.equal(auth.user(), null);
+  assert.equal(store.getItem('nb.dropbox.tokens'), null);
+});
+
+test('turning stay-signed-in on does not adopt tokens left on disk while it was off', () => {
+  const keep = globalThis.localStorage;
+  const disk = new MemoryStorage();
+  Object.defineProperty(globalThis, 'localStorage', { value: disk, configurable: true });
+  try {
+    disk.setItem('nb.dropbox.tokens', '{"stray":1}');
+    setStaySignedInToDropbox(true);
+    assert.equal(disk.getItem('nb.dropbox.tokens'), null);
+    assert.equal(disk.getItem('nb.dropbox.staySignedIn'), '1');
+  } finally {
+    Object.defineProperty(globalThis, 'localStorage', { value: keep, configurable: true });
+  }
+});

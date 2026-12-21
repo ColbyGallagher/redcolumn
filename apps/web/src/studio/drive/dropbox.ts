@@ -263,7 +263,7 @@ export class DropboxAuth {
   }
 
   /** Trades the one-time code from the sign-in window for tokens, and learns who signed in. */
-  async exchange(code: string, verifier: string, redirectUri: string): Promise<DropboxUser> {
+  async exchange(code: string, verifier: string, redirectUri: string, stillWanted: () => boolean = () => true): Promise<DropboxUser> {
     const appKey = this.appKey();
     if (!appKey) throw new Error(msg('Dropbox is not set up for this site.'));
     if (!isValidCode(code) || !isValidVerifier(verifier) || !isValidRedirectUri(redirectUri)) throw new DriveAuthError(msg('Dropbox sign-in failed.'));
@@ -277,7 +277,8 @@ export class DropboxAuth {
     const display = account.name?.display_name;
     const user = { accountId: account.account_id.slice(0, 200), email: account.email.toLowerCase().slice(0, 320), name: (typeof display === 'string' && display ? display : account.email).slice(0, 200) };
     // Signed out while Dropbox was answering: the sign-in is no longer wanted.
-    if (epoch !== this.epoch) throw new DriveAuthError(msg('Dropbox sign-in was closed.'));
+    // A newer sign-in has taken over while Dropbox was answering: this one must not commit tokens either.
+    if (epoch !== this.epoch || !stillWanted()) throw new DriveAuthError(msg('Dropbox sign-in was closed.'));
     this.epoch++;
     // A refresh still running for an earlier sign-in must not be handed to this one.
     this.refreshing = null;
@@ -346,6 +347,9 @@ export function staySignedInToDropbox(): boolean {
 export function setStaySignedInToDropbox(stay: boolean) {
   try {
     if (stay) {
+      // Tokens left on disk while the choice was off are not a sign-in the person kept: they go now,
+      // so turning the choice on cannot bring them back.
+      if (localStorage.getItem(STAY_KEY) !== '1') localStorage.removeItem(TOKENS_KEY);
       localStorage.setItem(STAY_KEY, '1');
       return;
     }
@@ -505,7 +509,7 @@ export async function completeDropboxSignIn(o: { appKey: string; redirectUri: st
     const code = await done;
     if (cancelled) throw closed();
     // The same address as the sign-in page was given: Dropbox compares them exactly.
-    return await o.auth.exchange(code, verifier, o.redirectUri);
+    return await o.auth.exchange(code, verifier, o.redirectUri, () => !cancelled);
   } finally {
     answer?.stop();
     if (waiting === handle) waiting = null;
