@@ -1,6 +1,7 @@
 import { BrowserWindow, type WebContentsPrintOptions } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PRINT_MODE, type PrintMode } from './capabilities';

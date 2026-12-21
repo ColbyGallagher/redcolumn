@@ -82,13 +82,13 @@ test('two-sided printing is passed on only when chosen, and only as a known valu
 });
 
 test('lp gets the IPP sides option for two-sided printing', () => {
-  const sides = (duplex?: 'one-sided' | 'long-edge' | 'short-edge') => lpArgs({ ...good, greyscale: false, duplex }, '/tmp/a.pdf').filter((a) => a.startsWith('sides='));
+  const sides = (duplex?: 'one-sided' | 'long-edge' | 'short-edge') => lpArgs({ ...good, greyscale: false, duplex }, '/work/a.pdf').filter((a) => a.startsWith('sides='));
   assert.deepEqual(sides('long-edge'), ['sides=two-sided-long-edge']);
   assert.deepEqual(sides('short-edge'), ['sides=two-sided-short-edge']);
   assert.deepEqual(sides('one-sided'), ['sides=one-sided']);
   assert.deepEqual(sides(undefined), []);
   // Options stay before the separator, the file after it.
-  assert.deepEqual(lpArgs({ ...good, greyscale: false, duplex: 'short-edge' }, '/tmp/a.pdf').slice(-4), ['-o', 'sides=two-sided-short-edge', '--', '/tmp/a.pdf']);
+  assert.deepEqual(lpArgs({ ...good, greyscale: false, duplex: 'short-edge' }, '/work/a.pdf').slice(-4), ['-o', 'sides=two-sided-short-edge', '--', '/work/a.pdf']);
 });
 
 test('Electron and the Windows print ticket get the same two-sided choice', () => {
