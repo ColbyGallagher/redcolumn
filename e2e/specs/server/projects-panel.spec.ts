@@ -182,7 +182,7 @@ test('sidebar, projects overview, project view and documents', async ({ browser 
   await expect(markedOpen(ada)).toHaveText(['A-101.pdf']);
   for (const id of ['edit.delete', 'edit.undo', 'edit.selectAll']) await expect.poll(() => enabled(ada, id), id).toBe(false);
   await ada.keyboard.press('Delete');
-  await ada.keyboard.press('Control+z');
+  await ada.keyboard.press('ControlOrMeta+z');
   await docTab(ada, 'A-101').click();
   await expect(view(ada)).toHaveCount(0);
   await expect(synced(ada)).toBeVisible();
@@ -214,7 +214,7 @@ test('sidebar, projects overview, project view and documents', async ({ browser 
   await expect(front).toHaveText('All projects');
 
   // Close closes the view in front and goes to the next tab. The side panel opens it again.
-  await ada.keyboard.press('Control+w');
+  await ada.keyboard.press('ControlOrMeta+w');
   await expect(viewTab(ada, 'All projects')).toHaveCount(0);
   await expect(ada.locator('.doc-tabs .doc-tab').first()).toHaveAttribute('aria-selected', 'true');
   await expect(ada.locator('.doc-tab:not(.view-tab)')).toHaveCount(2);
@@ -275,11 +275,11 @@ test('sidebar, projects overview, project view and documents', async ({ browser 
 
   // Closing the document goes back to the view; closing the views goes back to the start screen,
   // which does not offer the used invitation.
-  await vic.keyboard.press('Control+w');
+  await vic.keyboard.press('ControlOrMeta+w');
   await expect(viewHeading(vic)).toHaveText(project);
-  await vic.keyboard.press('Control+w');
+  await vic.keyboard.press('ControlOrMeta+w');
   await expect(viewHeading(vic)).toHaveText('Projects');
-  await vic.keyboard.press('Control+w');
+  await vic.keyboard.press('ControlOrMeta+w');
   await expect(viewTabs(vic)).toHaveCount(0);
   await expect(vic.getByRole('heading', { name: 'Server workspace' })).toBeVisible();
 

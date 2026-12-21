@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { CONSTRUCTION_TEMPLATE, type SetTemplate } from '../settings/settings';
+import { escapeRegExp } from '@nb/i18n';
 
 /**
  * Sets: many drawing files viewed as one sheet list, grouped by category (discipline)
@@ -226,9 +227,8 @@ export function matchCategory(template: SetTemplate, value: string | null): stri
 export function wildcardMatch(pattern: string, fileName: string): { key: string; revision: string | null } | null {
   if (!pattern.trim()) return null;
   const parts = pattern.trim().split(/([*#])/);
-  let source = '^';
-  for (const p of parts) source += p === '*' ? '(.+?)' : p === '#' ? '([0-9A-Za-z]+)' : p.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
-  const m = new RegExp(`${source}$`, 'i').exec(fileName.replace(/\.pdf$/i, ''));
+  const source = parts.map((p) => (p === '*' ? '(.+?)' : p === '#' ? '([0-9A-Za-z]+)' : escapeRegExp(p))).join('');
+  const m = new RegExp(`^${source}$`, 'i').exec(fileName.replace(/\.pdf$/i, ''));
   if (!m) return null;
   const caps = parts.filter((p) => p === '*' || p === '#');
   return {

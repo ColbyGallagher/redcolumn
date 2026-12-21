@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { PROTOCOL_VERSION, type Operation } from '@nb/ops';
@@ -17,6 +16,7 @@ import { checkMigrations, runMigrations } from './migrate.ts';
 import type { BatchAck, OpAck } from './pipeline.ts';
 import { createDocumentFixture, FrameInbox, type DocumentFixture } from './testSupport.ts';
 import { WS_CLOSE_SESSION_ENDED } from './ws.ts';
+import { makeTempDir } from '../../../scripts/lib/safe-node.mjs';
 
 function makeMarkupPatch(opId: string, entityId: string, text: string, basedOn: string, streamId = 'doc-alpha'): Operation {
   return {
@@ -790,7 +790,7 @@ describe('server integration (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_U
   });
 
   it('serves /config.json, static web assets, SPA fallback, and refuses path traversal', async () => {
-    const tempRoot = await mkdtemp(join(tmpdir(), 'rc-web-static-'));
+    const tempRoot = makeTempDir('rc-web-static-');
     const webDir = join(tempRoot, 'dist');
     const assetsDir = join(webDir, 'assets');
     await mkdir(assetsDir, { recursive: true });

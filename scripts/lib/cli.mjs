@@ -1,5 +1,5 @@
 // Small helpers shared by the maintainer scripts (health, verify-fast, release, ...).
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
@@ -14,13 +14,27 @@ export const c = { red: paint(31), green: paint(32), yellow: paint(33), cyan: pa
 const quote = (a) =>
   /^[\w@%+=:,./\\-]+$/.test(a) ? a : `"${String(a).replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`;
 
-/** spawnSync that also works for pnpm/npx on Windows (they are .cmd files and need a shell there). */
+/**
+ * pnpm and npx are .cmd files on Windows, which Node starts only through a shell; there the command
+ * line is built here with every argument quoted. Everywhere else, and for every other program, the
+ * arguments go to the program as they are, with no shell.
+ */
+const viaShell = (cmd, args) => process.platform === 'win32' && /^(pnpm|npx)$/.test(cmd) ? [cmd, ...args].map(quote).join(' ') : null;
+
+/** spawnSync that also works for pnpm/npx on Windows. */
 export function run(cmd, args = [], opts = {}) {
   const opt = { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, ...opts };
-  if (process.platform === 'win32' && /^(pnpm|npx)$/.test(cmd)) {
-    return spawnSync([cmd, ...args].map(quote).join(' '), { ...opt, shell: true });
-  }
-  return spawnSync(cmd, args, opt);
+  const line = viaShell(cmd, args);
+  // unsafe-ok: Windows only, pnpm/npx only, every argument quoted by quote() above
+  return line ? spawnSync(line, { ...opt, shell: true }) : spawnSync(cmd, args, opt);
+}
+
+/** spawn (the program keeps running) that also works for pnpm/npx on Windows. */
+export function start(cmd, args = [], opts = {}) {
+  const opt = { cwd: root, ...opts };
+  const line = viaShell(cmd, args);
+  // unsafe-ok: Windows only, pnpm/npx only, every argument quoted by quote() above
+  return line ? spawn(line, { ...opt, shell: true }) : spawn(cmd, args, opt);
 }
 
 /** Runs a command and returns its trimmed stdout; throws with its stderr if it fails. */

@@ -96,7 +96,7 @@ async function writtenLines(m: Markup): Promise<string[]> {
   const annot = out.getPage(0).node.lookup(PDFName.of('Annots'), PDFArray).lookup(0, PDFDict);
   const stream = annot.lookup(PDFName.of('AP'), PDFDict).lookup(PDFName.of('N')) as PDFRawStream;
   const raw = Buffer.from(stream.contents);
-  const ops = (stream.dict.has(PDFName.of('Filter')) ? inflateSync(raw) : raw).toString('latin1').split(/\s+/);
+  const ops = (stream.dict.has(PDFName.of('Filter')) ? inflateSync(raw, { maxOutputLength: 64 * 1024 * 1024 }) : raw).toString('latin1').split(/\s+/);
   const lines: string[] = [];
   let at = '';
   let start = '';

@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
@@ -16,6 +15,7 @@ import {
   saveWindowState,
   saveWindowStateSync,
 } from './window-state.ts';
+import { makeTempDir } from './safe.ts';
 
 const primary = { x: 0, y: 0, width: 1920, height: 1040 };
 
@@ -75,7 +75,7 @@ test('resolveWindowBounds resets position when title bar is above the top of the
 });
 
 test('loadWindowState, saveWindowState and saveWindowStateSync round-trip cleanly', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'redcolumn-winstate-'));
+  const dir = makeTempDir('redcolumn-winstate-');
   const file = path.join(dir, 'window-state.json');
   assert.equal(await loadWindowState(file), null);
 
@@ -92,7 +92,7 @@ test('loadWindowState, saveWindowState and saveWindowStateSync round-trip cleanl
 });
 
 test('WindowStateStore loads, updates and flushes synchronously on close', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'redcolumn-winstate-store-'));
+  const dir = makeTempDir('redcolumn-winstate-store-');
   const file = path.join(dir, 'window-state.json');
   const store = new WindowStateStore(file, 5000);
   await store.load();

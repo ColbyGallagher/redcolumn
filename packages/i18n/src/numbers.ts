@@ -7,6 +7,8 @@
  * JavaScript's own format.
  */
 
+import { escapeRegExp } from './escapeRegExp.ts';
+
 let current = 'en-US';
 
 /** The locale `setNumberLocale(locale)` would use: the supported form of the tag, else US English. */
@@ -84,8 +86,6 @@ export function numberSeparators(locale = current): { decimal: string; group: st
   return s;
 }
 
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
 const patterns = new Map<string, { grouped: RegExp; mark: RegExp; decimal: RegExp | null }>();
 
 function patternsFor(locale: string) {
@@ -95,7 +95,7 @@ function patternsFor(locale: string) {
     // Space-grouped locales (French, Russian…) are typed with a plain space as well as shown with a
     // no-break one; Swiss groups are written with either apostrophe.
     const marks = /\s/.test(group) ? ['\u00a0', '\u202f', ' '] : /['’]/.test(group) ? ["'", '’'] : [group];
-    const g = `(?:${marks.map(escape).join('|')})`;
+    const g = `(?:${marks.map(escapeRegExp).join('|')})`;
     p = {
       // A properly grouped number: 1–3 leading digits that don't start with 0, then groups of three
       // (or Indian twos before the last three: 12,34,567). Not followed by a digit or `/`, so `5 1/2`
@@ -103,7 +103,7 @@ function patternsFor(locale: string) {
       // Each group's digits are matched whole (2 or 3, no digit after), so matching stays linear.
       grouped: new RegExp(`(?<![\\d.,'’])[1-9]\\d{0,2}(?:${g}\\d{2,3}(?!\\d))+(?![\\d/])`, 'g'),
       mark: new RegExp(g, 'g'),
-      decimal: decimal === '.' ? null : new RegExp(`${escape(decimal)}(?=\\d)`, 'g'),
+      decimal: decimal === '.' ? null : new RegExp(`${escapeRegExp(decimal)}(?=\\d)`, 'g'),
     };
     patterns.set(locale, p);
   }

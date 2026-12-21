@@ -1,5 +1,6 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import net from 'node:net';
+import { start } from './lib/cli.mjs';
 
 const port = 5173;
 const host = '127.0.0.1';
@@ -24,18 +25,16 @@ function waitForPort() {
 
 // pnpm passes arguments after the script name straight to it. A `--` would reach Vite literally,
 // and Vite would ignore every flag after it.
-const web = spawn('pnpm', ['--filter', '@nb/web', 'dev', '--host', host, '--port', String(port), '--strictPort'], {
+const web = start('pnpm', ['--filter', '@nb/web', 'dev', '--host', host, '--port', String(port), '--strictPort'], {
   stdio: 'inherit',
-  shell: true,
   detached: process.platform !== 'win32',
 });
 
 let electron;
 try {
   await waitForPort();
-  electron = spawn('pnpm', ['--filter', '@nb/desktop', 'start'], {
+  electron = start('pnpm', ['--filter', '@nb/desktop', 'start'], {
     stdio: 'inherit',
-    shell: true,
     detached: process.platform !== 'win32',
     env: { ...process.env, ELECTRON_DEV: '1' },
   });
