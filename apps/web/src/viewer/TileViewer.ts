@@ -487,6 +487,11 @@ export class TileViewer {
     return this.zoom * (this.placementOf(pageIndex)?.scale ?? 1);
   }
 
+  /** Whether the page is laid out in the current view (single-page view places only the page shown). */
+  isPlaced(pageIndex: number): boolean {
+    return this.placementOf(pageIndex) !== undefined;
+  }
+
   private placementOf(pageIndex: number): Placed | undefined {
     return this.placements.find((p) => p.pageIndex === pageIndex);
   }

@@ -12,7 +12,7 @@ All its pages are inserted after the current page.
 
 ![A new page inserted after page 1](img/inserted-page.png)
 
-> **Tip:** In the [Thumbnails panel](#thumbnails), select a page and click **Insert PDF…** to insert after that page. Or drag the pages into place afterwards.
+> **Tip:** In the [Thumbnails panel](#thumbnails), select a page and click **Insert PDF…** to insert after that page, or drag a PDF from your file manager and drop it on the thumbnails where its pages should go.
 
 ## Insert several files at once
 
