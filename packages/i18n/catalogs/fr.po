@@ -2022,7 +2022,7 @@ msgstr "Signé par {name}{value}. La version précédant la signature est conser
 msgid "Signing failed: {value}"
 msgstr "La signature a échoué : {value}"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
 msgid "Single Page"
 msgstr "Page unique"
 
@@ -3195,14 +3195,6 @@ msgstr "Comparer les documents…"
 msgid "Connect Shapes"
 msgstr "Connecter les formes"
 
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx
-msgid "Continuous Pages"
-msgstr "Pages en continu"
-
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/Ribbon.tsx
-msgid "Continuous Side-by-Side"
-msgstr "Côte à côte en continu"
-
 #: apps/web/src/commands/appCommands.ts
 msgid "Convert Drawing Again… (Experimental)"
 msgstr "Reconvertir le dessin… (expérimental)"
@@ -3704,10 +3696,6 @@ msgstr "Configurer la norme de dessin…"
 msgid "Share / Email…"
 msgstr "Partager / envoyer par e-mail…"
 
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
-msgid "Show Cover Page in Side-by-Side"
-msgstr "Afficher la page de couverture en côte à côte"
-
 #: apps/web/src/commands/appCommands.ts apps/web/src/components/PreferencesDialog.tsx
 msgid "Show Grid"
 msgstr "Afficher la grille"
@@ -3719,10 +3707,6 @@ msgstr "Afficher les marquages masqués"
 #: apps/web/src/commands/appCommands.ts
 msgid "Show Links"
 msgstr "Afficher les liens"
-
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx
-msgid "Side-by-Side"
-msgstr "Côte à côte"
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Sign with Digital ID…"
@@ -3763,6 +3747,10 @@ msgstr "Diviser le document…"
 #: apps/web/src/commands/appCommands.ts
 msgid "Split Horizontal"
 msgstr "Diviser horizontalement"
+
+#: apps/web/src/commands/appCommands.ts
+msgid "Split Same Document"
+msgstr ""
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Split Vertical"
@@ -3871,6 +3859,22 @@ msgstr "Communauté redcolumn"
 #: apps/web/src/commands/appCommands.ts
 msgid "redcolumn Home Page"
 msgstr ""
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx
+msgid "Continuous Pages"
+msgstr "Pages en continu"
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/Ribbon.tsx
+msgid "Continuous Side-by-Side"
+msgstr "Côte à côte en continu"
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
+msgid "Show Cover Page in Side-by-Side"
+msgstr "Afficher la page de couverture en côte à côte"
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx
+msgid "Side-by-Side"
+msgstr "Côte à côte"
 
 #. words people may type to find New PDF, separated by spaces (not shown).
 #: apps/web/src/commands/searchKeywords.ts
@@ -8402,6 +8406,10 @@ msgid "Hidden"
 msgstr "Masqué"
 
 #: apps/web/src/components/FormsPanel.tsx
+msgid "Keystroke"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
 msgid "Later in the tab order"
 msgstr "Plus tard dans l’ordre de tabulation"
 
@@ -8450,6 +8458,10 @@ msgid "Pattern{select}"
 msgstr "Modèle{select}"
 
 #: apps/web/src/components/FormsPanel.tsx
+msgid "Phone number"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
 msgid "Printed only"
 msgstr "Imprimé uniquement"
 
@@ -8482,6 +8494,14 @@ msgid "Size{input}"
 msgstr "Taille{input}"
 
 #: apps/web/src/components/FormsPanel.tsx
+msgid "Social security number"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
+msgid "Special (zip code, phone, SSN)"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
 msgid "Submit the form data"
 msgstr "Envoyer les données du formulaire"
 
@@ -8510,6 +8530,10 @@ msgid "This document has no form fields. Choose a type and draw a field on the p
 msgstr "Ce document n’a aucun champ de formulaire. Choisissez un type et tracez un champ sur la page."
 
 #: apps/web/src/components/FormsPanel.tsx
+msgid "Time"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
 msgid "Tooltip{input}"
 msgstr "Info-bulle{input}"
 
@@ -8530,8 +8554,20 @@ msgid "When clicked"
 msgstr "Au clic"
 
 #: apps/web/src/components/FormsPanel.tsx
+msgid "Zip code"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
+msgid "Zip code + 4"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
 msgid "to{input}"
 msgstr "à{input}"
+
+#: apps/web/src/components/FormsPanel.tsx
+msgid "{count, plural, one {# part of the form's scripts is not run} other {# parts of the form's scripts are not run}}"
+msgstr ""
 
 #: apps/web/src/components/FormsPanel.tsx
 msgid "{count, plural, one {# required field} other {# required fields}} still empty: {names}"
