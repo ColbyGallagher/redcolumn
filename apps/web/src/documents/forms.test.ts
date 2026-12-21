@@ -46,6 +46,24 @@ test('widgets on rotated pages come back in page space', async () => {
   assert.deepEqual(fields[0]!.widgets[0]!.rect, box(30, 50, 80, 20));
 });
 
+test('widgets on a page turned upside down are turned back so their text reads upright', async () => {
+  const mkR = async (rotate: number, type: 'text' | 'button' | 'signature') => {
+    const bytes = await createFields(await blank(rotate), [{ type, name: 'T', pageIndex: 0, rect: box(30, 50, 80, 20) }]);
+    const doc = await PDFDocument.load(bytes);
+    const annots = doc.getPage(0).node.Annots()!;
+    const widget = doc.context.lookup(annots.get(0), PDFDict);
+    const mk = widget.lookup(PDFName.of('MK'), PDFDict);
+    const r = mk?.get(PDFName.of('R'));
+    return r === undefined ? 0 : Number(r.toString());
+  };
+  // /MK /R is the widget's counter-clockwise turn, equal to the page's clockwise /Rotate, so the turns cancel.
+  for (const type of ['text', 'button', 'signature'] as const) {
+    assert.equal(await mkR(180, type), 180, type);
+    assert.equal(await mkR(90, type), 90, type);
+    assert.equal(await mkR(0, type), 0, type);
+  }
+});
+
 test('filling sets values, calculates totals and formats them', async () => {
   let bytes = await createFields(await blank(), [
     { type: 'text', name: 'Qty', pageIndex: 0, rect: box(50, 40) },
