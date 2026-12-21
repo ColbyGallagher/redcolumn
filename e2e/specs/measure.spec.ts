@@ -1,5 +1,6 @@
-import { expect, test } from '../support/app.ts';
+import { expect, ONE_ROW, test } from '../support/app.ts';
 import { PLAN, type Pt } from '../support/driver.ts';
+import { escapeRegExp } from '../../scripts/lib/safe-node.mjs';
 
 // Each measuring tool on plan.pdf calibrated at 100 pt = 10 ft. Every expected value is worked out
 // from the geometry by hand, not copied from the app's output.
@@ -26,6 +27,8 @@ const CASES: { tool: string; points: readonly Pt[]; finish?: 'enter' | 'dbl'; ex
 ];
 
 test.describe('measure tools', () => {
+  // The specs below reach controls the one-row toolbar folds into More (app.moreTools()), so it is on.
+  test.use({ settings: ONE_ROW });
   test.beforeEach(async ({ app }) => {
     await app.open('plan.pdf');
     await app.calibrate();
@@ -156,12 +159,19 @@ test.describe('measure tools', () => {
     // Switch Pick Line to Length, hover the top wall, press Tab to select the connected room chain,
     // and click: promotes Length -> Polylength measuring the full 60'-0" room perimeter.
     await app.tool('pickLine');
+    // The one-row toolbar folds Pick Line's options behind More when they do not fit (folded, they are
+    // hidden from the accessibility tree too).
+    await app.moreTools();
     await app.page.getByRole('combobox', { name: 'Create as' }).selectOption('length');
+    await app.lessTools();
     // Re-read client coordinates after selecting Length (its Arrows/Text controls can wrap the toolbar).
     const wall2 = await app.at([r.x + r.w / 2, r.y]);
     await app.page.mouse.move(wall2.x, wall2.y);
     await app.page.keyboard.press('Tab');
+    await app.moreTools();
     await expect(app.page.getByRole('combobox', { name: 'Select' })).toHaveValue('chain');
+    await app.lessTools();
+    await app.page.mouse.move(wall2.x, wall2.y);
     await app.page.mouse.click(wall2.x, wall2.y);
     await expect.poll(async () => (await app.markups()).length).toBe(2);
     const second = (await app.markups())[1]!;
@@ -348,7 +358,7 @@ test.describe('assemblies', () => {
 
     await app.cmd('tools.quantities');
     const totals = page.getByRole('dialog', { name: 'Takeoff quantities' });
-    const row = (item: string) => totals.locator('tbody tr', { has: page.locator('td', { hasText: new RegExp(`^${item}`) }) });
+    const row = (item: string) => totals.locator('tbody tr', { has: page.locator('td', { hasText: new RegExp(`^${escapeRegExp(item)}`) }) });
     // 20 ft / 1.333 + 1 = 16 studs, +10% = 17.6: 18.
     await expect(row('Studs').locator('td').nth(5)).toHaveText('18');
     // 20 ft x 9 ft x 2 sides / 32 sf = 11.25 sheets, +10% = 12.375: 13.

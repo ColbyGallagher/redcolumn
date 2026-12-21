@@ -850,6 +850,13 @@ export class MarkupTools implements ViewerOverlay {
 
   /** Box types: the corner (a circle's centre) a click placed, waiting for its size. */
   private sketchAnchor: SketchAnchor | null = null;
+  /** The markup tool (and its Tool Library preset) that was armed when Symbol Search was picked. */
+  private armedBeforeSearch: { tool: Tool; preset: ToolPreset | null } | null = null;
+
+  /** The tool armed before Symbol Search, so the counts it makes are that tool's (a Duplex Outlet count, say). */
+  toolBeforeSearch(): { tool: Tool; preset: ToolPreset | null } | null {
+    return this.armedBeforeSearch;
+  }
 
   private sketchState(): SketchState | null {
     if (!settings.get().sketchToScale) return null;
@@ -1126,6 +1133,7 @@ export class MarkupTools implements ViewerOverlay {
       });
       return;
     }
+    if (tool === 'visualSearch' && this.state.tool !== 'visualSearch') this.armedBeforeSearch = isMarkupTool(this.state.tool) ? { tool: this.state.tool, preset: this.state.preset } : null;
     // Switching tools completes a measurement in progress (e.g. a count) rather than losing it.
     if (this.gesture?.kind === 'multi') this.finish();
     this.sketchAnchor = null;
