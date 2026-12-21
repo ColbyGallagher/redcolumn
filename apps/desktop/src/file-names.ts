@@ -5,9 +5,10 @@
  * or mean a device or a stream on Windows (CON, NUL, "file.docx:stream").
  */
 
-const RESERVED_WINDOWS = /^(con|prn|aux|nul|conin\$|conout\$|clock\$|com[0-9]|lpt[0-9])(\..*)?$/i;
+// Windows ignores spaces between the device name and the dot: "CON .pdf" is the console.
+const RESERVED_WINDOWS = /^(con|prn|aux|nul|conin\$|conout\$|clock\$|com[0-9]|lpt[0-9]) *(\..*)?$/i;
 /** The superscript digits Windows also reserves (COM¹, LPT²). */
-const RESERVED_SUPERSCRIPT = /^(com|lpt)[¹²³](\..*)?$/i;
+const RESERVED_SUPERSCRIPT = /^(com|lpt)[¹²³] *(\..*)?$/i;
 const FORBIDDEN = /[\\/:*?"<>|]/;
 const FORBIDDEN_ALL = /[\\/:*?"<>|]/g;
 const MAX_NAME = 255;
@@ -37,14 +38,34 @@ export function safeFileName(name: string): string {
   const dot = name.lastIndexOf('.');
   const ext = dot > 0 && name.length - dot <= 12 ? name.slice(dot) : '';
   const clean = (s: string) => withoutControl(s).replace(FORBIDDEN_ALL, '_');
-  let base = clean(name.slice(0, name.length - ext.length))
-    .replace(/[ .]+$/, '')
-    .replace(/^-+/, (dashes) => '_'.repeat(dashes.length));
   const safeExt = clean(ext).replace(/[ .]+$/, '');
+  // Cut to the length, then strip what the cut left at the end: a name may not end in a dot or space.
+  const fit = (text: string) => text.slice(0, MAX_NAME - safeExt.length).replace(/[ .]+$/, '');
+  let base = fit(clean(name.slice(0, name.length - ext.length)).replace(/^-+/, (dashes) => '_'.repeat(dashes.length)));
   if (!base || base === '.' || base === '..') base = 'file';
-  if (reserved(base + safeExt)) base = `_${base}`;
-  base = base.slice(0, MAX_NAME - safeExt.length);
+  if (reserved(base + safeExt)) base = fit(`_${base}`);
   return base + safeExt;
+}
+
+/** Bytes a name may take in a folder (Linux and macOS count bytes, Windows counts UTF-16 units: both limits are kept). */
+const MAX_NAME_BYTES = 255;
+
+/**
+ * `name` for the nth try: "name", then "name (2).ext", "name (3).ext" ... The name is shortened
+ * before the number is added, so the result never goes over the length a file name may have.
+ */
+export function numberedName(name: string, n: number): string {
+  if (n <= 1) return name;
+  const dot = name.lastIndexOf('.');
+  const ext = dot > 0 ? name.slice(dot) : '';
+  const suffix = ` (${n})${ext}`;
+  const stem = [...name.slice(0, name.length - ext.length)];
+  const fits = () => {
+    const full = stem.join('') + suffix;
+    return full.length <= MAX_NAME && Buffer.byteLength(full) <= MAX_NAME_BYTES;
+  };
+  while (stem.length > 1 && !fits()) stem.pop();
+  return stem.join('') + suffix;
 }
 
 /** True when `candidate` is `dir` itself or inside it, once both are resolved: no `..` or absolute name gets out. */

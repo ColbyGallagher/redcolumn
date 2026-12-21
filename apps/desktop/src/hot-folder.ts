@@ -1,9 +1,11 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { isInside, safeFileName, unsafeFileName } from './file-names';
+import { pipeline } from 'node:stream/promises';
+import { isInside, numberedName, safeFileName, unsafeFileName } from './file-names';
 import { isOfficeFile } from './office';
 import { pdfArguments } from './pdf-args';
+import { openPlainFile, sameFile } from './plain-file';
 
 /**
  * A hot folder: files saved or dropped into it open in redcolumn. It is how any program that can
@@ -33,7 +35,13 @@ export interface HotFolderEntry {
   name: string;
   size: number;
   mtimeMs: number;
+  /** File number and change time: a file replaced by another of the same size within one clock tick still looks different. */
+  ino?: number;
+  ctimeMs?: number;
 }
+
+/** What a look at a file records; two looks that give the same stamp saw the same, unchanged file. */
+export const stampOf = (e: { size: number; mtimeMs: number; ino?: number; ctimeMs?: number }): string => `${e.size}:${e.mtimeMs}:${e.ino ?? 0}:${e.ctimeMs ?? 0}`;
 
 /** What happens to a file: opened, converted then opened, set aside, or left alone (being written, hidden, ours). */
 export function hotFolderAction(name: string): 'open' | 'convert' | 'set-aside' | 'ignore' {
@@ -57,7 +65,7 @@ export function settledFiles(previous: ReadonlyMap<string, string>, entries: rea
   const ready: string[] = [];
   for (const e of entries) {
     if (hotFolderAction(e.name) === 'ignore') continue;
-    const stamp = `${e.size}:${e.mtimeMs}`;
+    const stamp = stampOf(e);
     seen.set(e.name, stamp);
     if (e.size > 0 && previous.get(e.name) === stamp) ready.push(e.name);
   }
@@ -66,37 +74,83 @@ export function settledFiles(previous: ReadonlyMap<string, string>, entries: rea
 
 /** `name` in `dir`, or "name (2).ext", "name (3).ext" ... when that is taken. */
 export function freeName(dir: string, name: string, exists: (p: string) => boolean = fs.existsSync): string {
-  const ext = path.extname(name);
-  const base = name.slice(0, name.length - ext.length);
   let candidate = path.join(dir, name);
-  for (let n = 2; n <= MAX_NAME_TRIES && exists(candidate); n++) candidate = path.join(dir, `${base} (${n})${ext}`);
+  for (let n = 2; n <= MAX_NAME_TRIES && exists(candidate); n++) candidate = path.join(dir, numberedName(name, n));
   return candidate;
+}
+
+/** An error that carries a code, as the system's do (EBUSY: try again at a later look). */
+function codedError(message: string, code: string): NodeJS.ErrnoException {
+  const error: NodeJS.ErrnoException = new Error(message);
+  error.code = code;
+  return error;
+}
+
+/**
+ * A copy of `from` at `target`, made only if `target` does not exist (opened 'wx'), from `from` opened
+ * as a plain file reached without a link and still the file that was seen (`seen`, from lstat).
+ * What is copied is exactly the size seen. A partly written copy is removed.
+ */
+async function copyChecked(from: string, target: string, seen: fs.BigIntStats, noFollow?: boolean): Promise<void> {
+  const { handle, stat } = await openPlainFile(from, noFollow);
+  let created = false;
+  try {
+    if (!sameFile(seen, stat) || stat.size !== seen.size || stat.mtimeNs !== seen.mtimeNs) throw codedError('the file changed while it was copied', 'EBUSY');
+    const out = fs.createWriteStream(target, { flags: 'wx', mode: Number(stat.mode & 0o777n) || 0o644 });
+    out.once('open', () => (created = true));
+    // Exactly the size seen: a file that grows meanwhile is not read past it.
+    await pipeline(stat.size > 0n ? handle.createReadStream({ start: 0, end: Number(stat.size) - 1, autoClose: false }) : (async function* () {})(), out);
+  } catch (error) {
+    if (created) await fsp.unlink(target).catch(() => undefined);
+    throw error;
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
 }
 
 /**
  * Moves `from` into `dir` as `name` (or "name (2).ext" ...), never replacing a file that is there:
- * the new name is made as a hard link (which fails if the name exists), or a copy that fails if it
- * exists where links are not possible (some drives), and only then is the old name removed. If the
- * old name cannot be removed (the program writing it still holds it open) the new one is undone.
- * Returns the new path.
+ * the new name is made as a hard link (which fails if the name exists), or a copy opened 'wx' (which
+ * fails if it exists) where links are not possible (some drives), and only then is the old name
+ * removed. If the old name cannot be removed (the program writing it still holds it open) the new
+ * one is undone. `from` is in a folder anyone may write to: it must be a plain file and stay the
+ * same file throughout (never a link swapped in meanwhile), or nothing is moved. Returns the new path.
+ * `noFollow` is for tests (see openPlainFile).
  */
-export async function moveWithoutReplacing(from: string, dir: string, name: string): Promise<string> {
-  const ext = path.extname(name);
-  const base = name.slice(0, name.length - ext.length);
+export async function moveWithoutReplacing(from: string, dir: string, name: string, noFollow?: boolean): Promise<string> {
+  const seen = await fsp.lstat(from, { bigint: true });
+  if (seen.isSymbolicLink() || !seen.isFile()) throw codedError('a link, not a file', 'ELOOP');
+  /** `from` is still the file that was seen, so the name removed below is that file's. */
+  const unchanged = async (): Promise<boolean> => {
+    const now = await fsp.lstat(from, { bigint: true }).catch(() => null);
+    return !!now && !now.isSymbolicLink() && now.isFile() && sameFile(seen, now);
+  };
   for (let n = 1; n <= MAX_NAME_TRIES; n++) {
-    const target = path.join(dir, n === 1 ? name : `${base} (${n})${ext}`);
+    const target = path.join(dir, numberedName(name, n));
     try {
+      let linked = false;
       try {
         await fsp.link(from, target);
+        linked = true;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw error;
-        await fsp.copyFile(from, target, fs.constants.COPYFILE_EXCL);
+        await copyChecked(from, target, seen, noFollow);
+      }
+      if (linked) {
+        // A link made to what was swapped in after the look (a link to elsewhere, another file) is undone.
+        const made = await fsp.lstat(target, { bigint: true }).catch(() => null);
+        if (!made || made.isSymbolicLink() || !made.isFile() || !sameFile(seen, made)) {
+          await fsp.unlink(target).catch(() => undefined);
+          throw codedError('the file changed while it was moved', 'EBUSY');
+        }
       }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue;
       throw error;
     }
     try {
+      // Only the file that was seen is removed: a new file saved under that name meanwhile is left alone.
+      if (!(await unchanged())) throw codedError('the file changed while it was moved', 'EBUSY');
       await fsp.unlink(from);
     } catch (error) {
       await fsp.unlink(target).catch(() => undefined);
@@ -136,14 +190,26 @@ export function checkHotFolderTiming(value: unknown): HotFolderTiming | null {
   return { settleMs: settle * 1000, pollMs: poll * 1000 };
 }
 
-/** Watches a folder: calls `onChange` when something in it changes. Throws where the folder cannot be watched. */
-export type FolderWatch = (dir: string, onChange: () => void) => { close(): void };
+/**
+ * Watches a folder: calls `onChange` when something in it changes, and `onError` if watching stops
+ * (the folder was removed, the share went away). Throws where the folder cannot be watched.
+ */
+export type FolderWatch = (dir: string, onChange: () => void, onError?: () => void) => { close(): void };
 
-const nodeWatch: FolderWatch = (dir, onChange) => {
+const nodeWatch: FolderWatch = (dir, onChange, onError) => {
   const watcher = fs.watch(dir, () => onChange());
-  watcher.on('error', () => undefined);
+  watcher.on('error', () => onError?.());
   return watcher;
 };
+
+/**
+ * False for a directory entry whose type is known and is not a plain file. A listing from a network
+ * drive (NFS, SMB) may say nothing (DT_UNKNOWN): every is... answer is then false, and the entry
+ * must still be looked at, not skipped.
+ */
+export function cannotBeAFile(entry: Pick<fs.Dirent, 'isDirectory' | 'isSymbolicLink' | 'isFIFO' | 'isSocket' | 'isBlockDevice' | 'isCharacterDevice'>): boolean {
+  return entry.isDirectory() || entry.isSymbolicLink() || entry.isFIFO() || entry.isSocket() || entry.isBlockDevice() || entry.isCharacterDevice();
+}
 
 export interface HotFolderOptions {
   dir: string;
@@ -189,7 +255,7 @@ export class HotFolder {
     const source = path.join(this.opts.dir, name);
     // Looked at again just before it is moved: a file that changed since the look is still being written.
     const now = await fsp.lstat(source).catch(() => null);
-    if (!now || !now.isFile() || now.isSymbolicLink() || `${now.size}:${now.mtimeMs}` !== stamp) return null;
+    if (!now || !now.isFile() || now.isSymbolicLink() || stampOf(now) !== stamp) return null;
     const action = now.size > (this.opts.maxFileBytes ?? MAX_FILE_BYTES) ? 'set-aside' : hotFolderAction(name);
     const target = await realSubfolder(this.opts.dir, action === 'set-aside' ? NOT_IMPORTED : IMPORTED);
     if (!target) throw new Error('its folder is not a plain folder');
@@ -227,16 +293,21 @@ export class HotFolder {
     try {
       // The hot folder itself must be a real folder, not a link to somewhere else.
       const root = await fsp.lstat(this.opts.dir).catch(() => null);
-      if (!root || !root.isDirectory() || root.isSymbolicLink()) return opened;
+      if (!root || !root.isDirectory() || root.isSymbolicLink()) {
+        // Removed, or a share that went away: nothing is waiting any more, so no further looks are armed for it.
+        this.seen.clear();
+        return opened;
+      }
       const entries: HotFolderEntry[] = [];
       let looked = 0;
       const folder = await fsp.opendir(this.opts.dir).catch(() => null);
       for await (const dirent of folder ?? []) {
         if (++looked > MAX_ENTRIES) break;
-        // Files only: a link (even to a file), a folder or anything else is left alone.
-        if (!dirent.isFile() || !isInside(this.opts.dir, path.join(this.opts.dir, dirent.name), path)) continue;
+        // Files only: a link (even to a file), a folder or anything else is left alone. Network drives
+        // often give no type in the listing (all the is... answers are false): lstat then decides.
+        if (cannotBeAFile(dirent) || !isInside(this.opts.dir, path.join(this.opts.dir, dirent.name), path)) continue;
         const stat = await fsp.lstat(path.join(this.opts.dir, dirent.name)).catch(() => null);
-        if (stat && stat.isFile() && !stat.isSymbolicLink()) entries.push({ name: dirent.name, size: stat.size, mtimeMs: stat.mtimeMs });
+        if (stat && stat.isFile() && !stat.isSymbolicLink()) entries.push({ name: dirent.name, size: stat.size, mtimeMs: stat.mtimeMs, ino: stat.ino, ctimeMs: stat.ctimeMs });
       }
       const { ready, seen } = settledFiles(this.seen, entries);
       this.seen = seen;
@@ -275,7 +346,7 @@ export class HotFolder {
     this.running = true;
     this.started = true;
     try {
-      this.watcher = (this.opts.watch ?? nodeWatch)(this.opts.dir, () => this.changed());
+      this.watcher = (this.opts.watch ?? nodeWatch)(this.opts.dir, () => this.changed(), () => this.watchFailed());
     } catch {
       this.watcher = null;
     }
@@ -299,6 +370,17 @@ export class HotFolder {
     this.poll = null;
     if (this.settleTimer) clearTimeout(this.settleTimer);
     this.settleTimer = null;
+  }
+
+  /** Watching stopped (the folder went away or the share dropped): look at the folder on a timer instead. */
+  private watchFailed() {
+    try {
+      this.watcher?.close();
+    } catch {
+      // already closed
+    }
+    this.watcher = null;
+    if (this.running) this.startPoll();
   }
 
   private startPoll() {

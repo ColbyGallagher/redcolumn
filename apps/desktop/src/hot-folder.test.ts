@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
-import { checkHotFolderTiming, freeName, HotFolder, hotFolderAction, IMPORTED, NOT_IMPORTED, settledFiles } from './hot-folder.ts';
+import { cannotBeAFile, checkHotFolderTiming, freeName, HotFolder, hotFolderAction, IMPORTED, NOT_IMPORTED, settledFiles } from './hot-folder.ts';
 import { makeTempDir } from './safe.ts';
 
 const tmp = () => makeTempDir('rc-hot-');
@@ -86,16 +87,19 @@ test('a conversion that fails opens nothing but still clears the hot folder', as
 /** A hot folder on a fake watch, with every look counted and awaitable. */
 function watched(dir: string, timing?: { settleMs: number; pollMs: number }, watchable = true) {
   let fire: (() => void) | null = null;
+  let failure: (() => void) | undefined;
+  let closed = 0;
   const opened: string[] = [];
   const hot = new HotFolder({
     dir,
     open: (p) => opened.push(p),
     convert: async () => null,
     ...(timing ? { timing } : {}),
-    watch: (_dir, onChange) => {
+    watch: (_dir, onChange, onError) => {
       if (!watchable) throw new Error('cannot watch');
       fire = onChange;
-      return { close: () => (fire = null) };
+      failure = onError;
+      return { close: () => ((fire = null), closed++) };
     },
   });
   const looks: Promise<string[]>[] = [];
@@ -113,7 +117,7 @@ function watched(dir: string, timing?: { settleMs: number; pollMs: number }, wat
       for (let i = 0; i < 5; i++) await Promise.resolve();
     }
   };
-  return { hot, opened, looks, settle, change: () => fire!() };
+  return { hot, opened, looks, settle, change: () => fire!(), fail: () => failure!(), closed: () => closed };
 }
 
 test('hot folder: no looks while the folder is quiet, one the settle time after a change, then until the file settles', async (t) => {
@@ -371,4 +375,193 @@ test('a file that changes after the look is not taken', async () => {
   assert.deepEqual(await hot.scan(), [], 'it changed between the looks');
   assert.deepEqual(fs.readdirSync(dir), ['growing.pdf']);
   assert.deepEqual(await hot.scan(), [path.join(dir, IMPORTED, 'growing.pdf')]);
+});
+
+// ---- Review fixes: links swapped in while a file is moved, listings with no file types, a folder that goes away.
+
+/** Puts another file under `file`'s name; the first is kept (as `file.kept`) so the new one cannot get its file number. */
+function swapFile(file: string, content: string) {
+  fs.renameSync(file, `${file}.kept`);
+  fs.writeFileSync(file, content);
+}
+
+const realLink = fsp.link.bind(fsp);
+
+test('a file swapped for another between the look and the hard link is not moved', async (t) => {
+  const dir = tmp();
+  const target = path.join(dir, 'to');
+  fs.mkdirSync(target);
+  const from = path.join(dir, 'a.pdf');
+  fs.writeFileSync(from, 'seen');
+  t.mock.method(fsp, 'link', async (a: string, b: string) => {
+    swapFile(a, 'swapped in');
+    return realLink(a, b);
+  });
+  await assert.rejects(moveWithoutReplacing(from, target, 'a.pdf'), { code: 'EBUSY' });
+  assert.deepEqual(fs.readdirSync(target), [], 'what was linked is undone');
+  assert.equal(fs.readFileSync(from, 'utf8'), 'swapped in', 'the file saved meanwhile is not removed');
+});
+
+test('a link swapped in between the look and the hard link is not moved into Imported', async (t) => {
+  const dir = tmp();
+  const target = path.join(dir, 'to');
+  fs.mkdirSync(target);
+  const secret = path.join(tmp(), 'secret.pdf');
+  fs.writeFileSync(secret, 'secret');
+  if (!tryLink(secret, path.join(tmp(), 'probe'), 'file')) return t.skip('this system does not allow links here');
+  const from = path.join(dir, 'a.pdf');
+  fs.writeFileSync(from, 'seen');
+  t.mock.method(fsp, 'link', async (a: string, b: string) => {
+    fs.renameSync(a, `${a}.kept`);
+    tryLink(secret, a, 'file');
+    return realLink(a, b);
+  });
+  await assert.rejects(moveWithoutReplacing(from, target, 'a.pdf'), { code: 'EBUSY' });
+  assert.deepEqual(fs.readdirSync(target), []);
+  assert.equal(fs.readFileSync(secret, 'utf8'), 'secret');
+});
+
+test('a link is not moved', async (t) => {
+  const dir = tmp();
+  const target = path.join(dir, 'to');
+  fs.mkdirSync(target);
+  const secret = path.join(tmp(), 'secret.pdf');
+  fs.writeFileSync(secret, 'secret');
+  if (!tryLink(secret, path.join(dir, 'a.pdf'), 'file')) return t.skip('this system does not allow links here');
+  await assert.rejects(moveWithoutReplacing(path.join(dir, 'a.pdf'), target, 'a.pdf'), { code: 'ELOOP' });
+  assert.deepEqual(fs.readdirSync(target), []);
+});
+
+test('where hard links are not possible the file is copied by an open handle, into a name that did not exist', async (t) => {
+  const dir = tmp();
+  const target = path.join(dir, 'to');
+  fs.mkdirSync(target);
+  fs.writeFileSync(path.join(target, 'a.pdf'), 'older');
+  const from = path.join(dir, 'a.pdf');
+  fs.writeFileSync(from, 'the new one');
+  t.mock.method(fsp, 'link', async () => {
+    throw Object.assign(new Error('no hard links on this drive'), { code: 'EPERM' });
+  });
+  for (const noFollow of [true, false]) {
+    fs.writeFileSync(from, 'the new one');
+    const moved = await moveWithoutReplacing(from, target, 'a.pdf', noFollow);
+    assert.equal(fs.readFileSync(moved, 'utf8'), 'the new one');
+    assert.equal(fs.existsSync(from), false);
+    assert.notEqual(moved, path.join(target, 'a.pdf'));
+  }
+  assert.equal(fs.readFileSync(path.join(target, 'a.pdf'), 'utf8'), 'older', 'a file that was there is never replaced');
+  assert.deepEqual(fs.readdirSync(target).sort(), ['a (2).pdf', 'a (3).pdf', 'a.pdf']);
+});
+
+test('where hard links are not possible a file swapped for another before it is copied is not copied', async (t) => {
+  const dir = tmp();
+  const target = path.join(dir, 'to');
+  fs.mkdirSync(target);
+  const from = path.join(dir, 'a.pdf');
+  fs.writeFileSync(from, 'seen');
+  t.mock.method(fsp, 'link', async (a: string) => {
+    swapFile(a, 'swapped in');
+    throw Object.assign(new Error('no hard links on this drive'), { code: 'EPERM' });
+  });
+  for (const noFollow of [true, false]) {
+    await assert.rejects(moveWithoutReplacing(from, target, 'a.pdf', noFollow), { code: 'EBUSY' });
+    assert.deepEqual(fs.readdirSync(target), [], 'no copy of what was swapped in');
+    fs.rmSync(`${from}.kept`);
+    fs.writeFileSync(from, 'seen');
+  }
+});
+
+test('a file saved under the same name after it was linked is not removed with the old one', async (t) => {
+  const dir = tmp();
+  const target = path.join(dir, 'to');
+  fs.mkdirSync(target);
+  const from = path.join(dir, 'a.pdf');
+  fs.writeFileSync(from, 'seen');
+  t.mock.method(fsp, 'link', async (a: string, b: string) => {
+    await realLink(a, b);
+    swapFile(a, 'saved just now');
+  });
+  await assert.rejects(moveWithoutReplacing(from, target, 'a.pdf'), { code: 'EBUSY' });
+  assert.deepEqual(fs.readdirSync(target), []);
+  assert.equal(fs.readFileSync(from, 'utf8'), 'saved just now');
+});
+
+test('a listing that gives no file types (network drives) still gets its files taken', async (t) => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'plan.pdf'), '%PDF-1.7');
+  fs.mkdirSync(path.join(dir, 'sub'));
+  const real = fsp.opendir.bind(fsp);
+  const unknown = { isFile: () => false, isDirectory: () => false, isSymbolicLink: () => false, isFIFO: () => false, isSocket: () => false, isBlockDevice: () => false, isCharacterDevice: () => false };
+  t.mock.method(fsp, 'opendir', async (p: string) => {
+    const names = (await real(p).then(async (d) => { const out: string[] = []; for await (const e of d) out.push(e.name); return out; }));
+    return (async function* () {
+      for (const name of names) yield { name, ...unknown };
+    })();
+  });
+  const opened: string[] = [];
+  const hot = new HotFolder({ dir, open: (p) => opened.push(p), convert: async () => null });
+  await takeAll(hot);
+  assert.deepEqual(opened, [path.join(dir, IMPORTED, 'plan.pdf')]);
+  assert.deepEqual(fs.readdirSync(dir).sort(), [IMPORTED, 'sub'], 'the folder, which lstat shows is not a file, is left alone');
+});
+
+test('only an entry known not to be a plain file is skipped before it is looked at', () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'a.pdf'), 'x');
+  fs.mkdirSync(path.join(dir, 'folder'));
+  const entries = new Map(fs.readdirSync(dir, { withFileTypes: true }).map((e) => [e.name, e]));
+  assert.equal(cannotBeAFile(entries.get('a.pdf')!), false);
+  assert.equal(cannotBeAFile(entries.get('folder')!), true);
+  const unknown = { isDirectory: () => false, isSymbolicLink: () => false, isFIFO: () => false, isSocket: () => false, isBlockDevice: () => false, isCharacterDevice: () => false };
+  assert.equal(cannotBeAFile(unknown), false);
+  for (const kind of ['isSymbolicLink', 'isFIFO', 'isSocket', 'isBlockDevice', 'isCharacterDevice'] as const) assert.equal(cannotBeAFile({ ...unknown, [kind]: () => true }), true, kind);
+});
+
+test('a hot folder that is removed has nothing waiting, so no look is armed again and again', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const dir = tmp();
+  const w = watched(dir, { settleMs: 2000, pollMs: 0 });
+  w.hot.start();
+  await w.settle();
+  fs.writeFileSync(path.join(dir, 'busy.pdf'), '%PDF-1.7');
+  fs.writeFileSync(path.join(dir, 'empty.pdf'), '');
+  w.change();
+  t.mock.timers.tick(2000);
+  await w.settle();
+  assert.equal(w.hot.waiting, 1, 'the file is seen, waiting for a second look');
+  fs.rmSync(dir, { recursive: true });
+  t.mock.timers.tick(2000);
+  await w.settle();
+  assert.equal(w.hot.waiting, 0);
+  const looks = w.looks.length;
+  for (let i = 0; i < 3; i++) {
+    t.mock.timers.tick(2000);
+    await w.settle();
+  }
+  assert.equal(w.looks.length, looks, 'no more looks while the folder is gone');
+  w.hot.stop();
+});
+
+test('when watching the folder fails it is closed, and the folder is looked at on a timer instead', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const dir = tmp();
+  const w = watched(dir, { settleMs: 2000, pollMs: 0 });
+  w.hot.start();
+  await w.settle();
+  w.fail();
+  assert.equal(w.closed(), 1);
+  fs.writeFileSync(path.join(dir, 'plan.pdf'), '%PDF-1.7');
+  for (let i = 0; i < 3; i++) {
+    t.mock.timers.tick(2000);
+    await w.settle();
+  }
+  assert.deepEqual(w.opened, [path.join(dir, IMPORTED, 'plan.pdf')], 'found with no change event');
+  w.hot.stop();
+});
+
+test('a file replaced by another of the same size and time is not taken as the one that settled', () => {
+  const first = settledFiles(new Map(), [{ name: 'a.pdf', size: 10, mtimeMs: 1, ino: 5, ctimeMs: 7 }]);
+  assert.deepEqual(settledFiles(first.seen, [{ name: 'a.pdf', size: 10, mtimeMs: 1, ino: 6, ctimeMs: 7 }]).ready, []);
+  assert.deepEqual(settledFiles(first.seen, [{ name: 'a.pdf', size: 10, mtimeMs: 1, ino: 5, ctimeMs: 8 }]).ready, []);
+  assert.deepEqual(settledFiles(first.seen, [{ name: 'a.pdf', size: 10, mtimeMs: 1, ino: 5, ctimeMs: 7 }]).ready, ['a.pdf']);
 });
