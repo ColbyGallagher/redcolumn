@@ -836,6 +836,7 @@ export class MarkupTools implements ViewerOverlay {
 
   private setGesture(g: Gesture | null) {
     this.gesture = g;
+    if (!g) this.overhang = null;
     // Finishing or dropping a shape lets go of what tracking had picked up, and of an arc not yet placed.
     if (!g) {
       this.clearTracking();
@@ -3676,11 +3677,14 @@ export class MarkupTools implements ViewerOverlay {
     this.overhang = null;
     if (this.state.tool !== 'select' || this.gesture) return { pt, pageIndex };
     for (const m of this.handleTargets()) {
-      if (m.pageIndex === pageIndex) continue;
+      // Only between two pages the view lays out together (otherwise a point maps to itself), and never
+      // for a locked markup, which has no handles to grab.
+      if (m.pageIndex === pageIndex || this.frozen(m) || !this.viewer.isPlaced(pageIndex) || !this.viewer.isPlaced(m.pageIndex)) continue;
       const q = this.viewer.mapPoint(pageIndex, m.pageIndex, pt);
       const tol = this.hitPx / this.viewer.zoomFor(m.pageIndex);
       const onHandle = handlePositions(m).some(([x, y]) => Math.abs(x - q[0]) <= tol && Math.abs(y - q[1]) <= tol);
-      if (onHandle || hitTest(m, toPoint(q), tol)) {
+      // A handle wins; a stroke only when no markup on the pressed page is drawn over that spot.
+      if (onHandle || (hitTest(m, toPoint(q), tol) && !this.hitAt(toPoint(pt), pageIndex))) {
         this.overhang = { from: pageIndex, to: m.pageIndex };
         return { pt: q, pageIndex: m.pageIndex };
       }

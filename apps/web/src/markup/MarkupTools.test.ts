@@ -37,6 +37,7 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
 
 const viewer = {
   zoomFor: () => 1,
+  isPlaced: () => true,
   invalidate() {},
   setNavTool() {},
   mapPoint: (_from: number, _to: number, p: Point) => p,
@@ -666,6 +667,14 @@ test('a selected line hanging over a page edge is adjusted from the part on the 
     onPage(h.tools, 'move', [150, 8]);
     onPage(h.tools, 'up', [150, 8]);
     assert.deepEqual(h.store.get(a!.id)?.points, [[130, 700], [170, 900]], 'the whole line moved 30 right');
+    // A page that is not laid out with page 0 (single-page view) never routes to it.
+    const vp = viewer as unknown as { isPlaced: (i: number) => boolean };
+    vp.isPlaced = (i) => i !== 0;
+    onPage(h.tools, 'down', [150, 8]);
+    onPage(h.tools, 'move', [180, 8]);
+    onPage(h.tools, 'up', [180, 8]);
+    vp.isPlaced = () => true;
+    assert.deepEqual(h.store.get(a!.id)?.points, [[130, 700], [170, 900]], 'an unplaced page leaves it alone');
     // A press nowhere near it on page 1 still starts nothing on the line.
     onPage(h.tools, 'down', [500, 400]);
     onPage(h.tools, 'up', [500, 400]);
