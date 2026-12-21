@@ -184,6 +184,68 @@
       "size": 12
     }
   },
+  "permitForm": {
+    "page": {
+      "width": 612,
+      "height": 792
+    },
+    "fields": {
+      "Fee": {
+        "x": 200,
+        "y": 100,
+        "w": 150,
+        "h": 20,
+        "keystroke": "AFNumber_Keystroke(2, 0, 0, 0, \"$\", true);",
+        "format": "AFNumber_Format(2, 0, 0, 0, \"$\", true);"
+      },
+      "Qty": {
+        "x": 200,
+        "y": 140,
+        "w": 150,
+        "h": 20
+      },
+      "Rate": {
+        "x": 200,
+        "y": 180,
+        "w": 150,
+        "h": 20,
+        "keystroke": "AFNumber_Keystroke(2, 0, 0, 0, \"\", true);",
+        "format": "AFNumber_Format(2, 0, 0, 0, \"\", true);"
+      },
+      "Total": {
+        "x": 200,
+        "y": 220,
+        "w": 150,
+        "h": 20,
+        "calculate": "var q = this.getField(\"Qty\").value;\nvar r = this.getField(\"Rate\").value;\nevent.value = q * r;\nif (event.value > 1000) app.launchURL(\"https://example.com/large-permits\");",
+        "format": "AFNumber_Format(2, 0, 2, 0, \"$\", true);"
+      },
+      "Phone": {
+        "x": 200,
+        "y": 260,
+        "w": 150,
+        "h": 20,
+        "keystroke": "AFSpecial_Keystroke(2);",
+        "format": "AFSpecial_Format(2);"
+      },
+      "Start": {
+        "x": 200,
+        "y": 300,
+        "w": 150,
+        "h": 20,
+        "keystroke": "AFDate_KeystrokeEx(\"mm/dd/yyyy\");",
+        "format": "AFDate_FormatEx(\"mm/dd/yyyy\");"
+      },
+      "Storeys": {
+        "x": 200,
+        "y": 340,
+        "w": 150,
+        "h": 20,
+        "keystroke": "AFNumber_Keystroke(0, 0, 0, 0, \"\", true);",
+        "validate": "AFRange_Validate(true, 1, true, 4);"
+      }
+    }
+  },
   "rotated": {
     "pages": [
       {

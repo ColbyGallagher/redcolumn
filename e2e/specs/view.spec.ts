@@ -534,12 +534,13 @@ test.describe('view', () => {
     await expect.poll(active).toBe('plan-rev1.pdf');
   });
 
-  // Quarantined (e2e/quarantine.md): right-clicking the right pane's tab drops the selection, the
-  // Markup Format row closes and the tabs move up before the context menu opens, so it opens on the page.
-  test.fixme('split with one file open shows independent panes and a tab in the right pane, with no file picker', async ({ app }) => {
+  test('split with one file open shows independent panes and a tab in the right pane, with no file picker', async ({ app }) => {
     expect((await app.command('view.unsplit')).enabled).toBe(false);
     await app.tool('rect');
     await app.drag([300, 450], [350, 500]);
+    await app.tool('select');
+    const rectId = await app.page.evaluate(() => window.__nb.tools.store.all()[0]!.id);
+    await app.page.evaluate((id) => window.__nb.tools.select([id]), rectId);
     let picked = false;
     app.page.on('filechooser', () => (picked = true));
     await app.cmd('view.split');
@@ -553,8 +554,15 @@ test.describe('view', () => {
     // The right pane shows the mirrored document's tab, and Move to Left Pane is disabled so it cannot duplicate.
     const rightTabs = app.page.getByRole('tablist', { name: 'Right pane documents' }).getByRole('tab');
     await expect(rightTabs).toHaveCount(1);
+    const panes = app.page.locator('.panes > .pane');
+    await expect(panes.first()).toHaveClass(/\bactive\b/);
+    // Right-clicking a tab opens its menu without making its pane the active one: the left pane keeps
+    // its selection, so nothing above the tabs (the Markup Format row) closes and moves them.
+    const tabAt = (await rightTabs.first().boundingBox())!.y;
     await rightTabs.first().click({ button: 'right' });
     await expect(app.page.getByRole('menuitem', { name: 'Move to Left Pane' })).toBeDisabled();
+    await expect(panes.first()).toHaveClass(/\bactive\b/);
+    expect((await rightTabs.first().boundingBox())!.y).toBe(tabAt);
     await app.page.keyboard.press('Escape');
     // Switch Panes has nothing to swap.
     expect((await app.command('view.switchPanes')).enabled).toBe(false);

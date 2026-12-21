@@ -2026,7 +2026,7 @@ msgstr "Signiert von {name}{value}. Die Version vor dem Signieren wird unter Dok
 msgid "Signing failed: {value}"
 msgstr "Signieren fehlgeschlagen: {value}"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
 msgid "Single Page"
 msgstr "Einzelseite"
 
@@ -3199,14 +3199,6 @@ msgstr "Dokumente vergleichen…"
 msgid "Connect Shapes"
 msgstr "Formen verbinden"
 
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx
-msgid "Continuous Pages"
-msgstr "Fortlaufende Seiten"
-
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/Ribbon.tsx
-msgid "Continuous Side-by-Side"
-msgstr "Fortlaufend nebeneinander"
-
 #: apps/web/src/commands/appCommands.ts
 msgid "Convert Drawing Again… (Experimental)"
 msgstr "Zeichnung erneut umwandeln… (experimentell)"
@@ -3708,10 +3700,6 @@ msgstr "Zeichnungsstandard einrichten…"
 msgid "Share / Email…"
 msgstr "Teilen / E-Mail…"
 
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
-msgid "Show Cover Page in Side-by-Side"
-msgstr "Deckblatt in Nebeneinander anzeigen"
-
 #: apps/web/src/commands/appCommands.ts apps/web/src/components/PreferencesDialog.tsx
 msgid "Show Grid"
 msgstr "Raster anzeigen"
@@ -3723,10 +3711,6 @@ msgstr "Ausgeblendete Markierungen anzeigen"
 #: apps/web/src/commands/appCommands.ts
 msgid "Show Links"
 msgstr "Links anzeigen"
-
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/PageNav.tsx
-msgid "Side-by-Side"
-msgstr "Nebeneinander"
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Sign with Digital ID…"
@@ -3767,6 +3751,10 @@ msgstr "Dokument aufteilen…"
 #: apps/web/src/commands/appCommands.ts
 msgid "Split Horizontal"
 msgstr "Horizontal teilen"
+
+#: apps/web/src/commands/appCommands.ts
+msgid "Split Same Document"
+msgstr ""
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Split Vertical"
@@ -3875,6 +3863,22 @@ msgstr "redcolumn-Community"
 #: apps/web/src/commands/appCommands.ts
 msgid "redcolumn Home Page"
 msgstr ""
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx
+msgid "Continuous Pages"
+msgstr "Fortlaufende Seiten"
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/Ribbon.tsx
+msgid "Continuous Side-by-Side"
+msgstr "Fortlaufend nebeneinander"
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx apps/web/src/components/PreferencesDialog.tsx
+msgid "Show Cover Page in Side-by-Side"
+msgstr "Deckblatt in Nebeneinander anzeigen"
+
+#: apps/web/src/commands/layoutCommands.ts apps/web/src/components/PageNav.tsx
+msgid "Side-by-Side"
+msgstr "Nebeneinander"
 
 #. words people may type to find New PDF, separated by spaces (not shown).
 #: apps/web/src/commands/searchKeywords.ts
@@ -8406,6 +8410,10 @@ msgid "Hidden"
 msgstr "Ausgeblendet"
 
 #: apps/web/src/components/FormsPanel.tsx
+msgid "Keystroke"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
 msgid "Later in the tab order"
 msgstr "Später in der Tab-Reihenfolge"
 
@@ -8454,6 +8462,10 @@ msgid "Pattern{select}"
 msgstr "Muster{select}"
 
 #: apps/web/src/components/FormsPanel.tsx
+msgid "Phone number"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
 msgid "Printed only"
 msgstr "Nur gedruckt"
 
@@ -8486,6 +8498,14 @@ msgid "Size{input}"
 msgstr "Größe{input}"
 
 #: apps/web/src/components/FormsPanel.tsx
+msgid "Social security number"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
+msgid "Special (zip code, phone, SSN)"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
 msgid "Submit the form data"
 msgstr "Formulardaten senden"
 
@@ -8514,6 +8534,10 @@ msgid "This document has no form fields. Choose a type and draw a field on the p
 msgstr "Dieses Dokument hat keine Formularfelder. Wählen Sie einen Typ und zeichnen Sie ein Feld auf die Seite."
 
 #: apps/web/src/components/FormsPanel.tsx
+msgid "Time"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
 msgid "Tooltip{input}"
 msgstr "QuickInfo{input}"
 
@@ -8534,8 +8558,20 @@ msgid "When clicked"
 msgstr "Beim Klicken"
 
 #: apps/web/src/components/FormsPanel.tsx
+msgid "Zip code"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
+msgid "Zip code + 4"
+msgstr ""
+
+#: apps/web/src/components/FormsPanel.tsx
 msgid "to{input}"
 msgstr "bis{input}"
+
+#: apps/web/src/components/FormsPanel.tsx
+msgid "{count, plural, one {# part of the form's scripts is not run} other {# parts of the form's scripts are not run}}"
+msgstr ""
 
 #: apps/web/src/components/FormsPanel.tsx
 msgid "{count, plural, one {# required field} other {# required fields}} still empty: {names}"
