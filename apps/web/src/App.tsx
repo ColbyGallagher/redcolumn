@@ -150,6 +150,7 @@ import { digitalIds, type DigitalIdRecord } from './documents/digitalIds';
 import type { SignatureCheck } from './documents/pdfSign';
 import { FormsPanel, type NewFieldType } from './components/FormsPanel';
 import { FieldEditor } from './components/FieldEditor';
+import { closeEdit } from './documents/fieldEditCommit';
 import type { FieldChanges, FormField, FormModel } from './documents/forms';
 import { BatchDialog, BATCH_ENGLISH, batchLabel, type BatchKind, type BatchResult, type BatchSpec } from './components/BatchDialog';
 import { drawingSets, type SetSheet, type SheetIndex } from './storage/sets';
@@ -4696,7 +4697,12 @@ export function App() {
 
   const fillFields = useCallback(
     (fileId: string, values: Record<string, string>) =>
-      editForm(fileId, msg('Filling in the form'), async (bytes) => (await import('./documents/forms')).fillForm(bytes, values, { validate: true })),
+      editForm(fileId, msg('Filling in the form'), async (bytes) => {
+        const r = await (await import('./documents/forms')).fillForm(bytes, values, { validate: true });
+        // What a script said with app.alert (shown as plain text).
+        if (r.alerts.length) setNotice(r.alerts.join(' '));
+        return r;
+      }),
     [editForm],
   );
 
@@ -12873,15 +12879,18 @@ export function App() {
           const field = o ? formModels[o.file.hash]?.fields.find((f) => f.name === formFieldEdit.name) : undefined;
           const widget = field?.widgets[formFieldEdit.widget];
           if (!o || !c || !field || !widget) return null;
+          const edit = formFieldEdit;
           return (
             <FieldEditor
               key={`${o.file.id}:${field.name}:${formFieldEdit.widget}`}
               field={field}
+              form={formModels[o.file.hash]!}
               widget={widget}
               viewer={c.viewer}
-              onCancel={() => setFormFieldEdit(null)}
+              // A late reply from this editor must not close the editor of another field opened since.
+              onCancel={() => setFormFieldEdit((cur) => closeEdit(cur, edit))}
               onCommit={(value) => {
-                setFormFieldEdit(null);
+                setFormFieldEdit((cur) => closeEdit(cur, edit));
                 void fillFields(o.file.id, { [field.name]: value });
               }}
             />
