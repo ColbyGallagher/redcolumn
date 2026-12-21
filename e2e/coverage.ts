@@ -378,6 +378,7 @@ export const COVERAGE: Record<string, Coverage> = {
   'view.snapMarkup': { spec: 'view' },
   'view.split': { spec: 'view' },
   'view.splitHorizontal': { spec: 'view' },
+  'view.splitSame': { spec: 'document-window' },
   'view.stitched': { spec: 'compare-stitch' },
   'view.switchPanes': { spec: 'view' },
   'view.syncDocument': { spec: 'view' },
