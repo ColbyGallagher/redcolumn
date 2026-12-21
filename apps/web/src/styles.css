@@ -2137,6 +2137,11 @@ select[size] {
   box-shadow: 0 -3px 0 0 var(--accent), -3px 0 0 0 var(--accent);
 }
 
+.thumb.drop-after {
+  /* A drop after this page: below it in one column, and beside it in several. */
+  box-shadow: 0 3px 0 0 var(--accent), 3px 0 0 0 var(--accent);
+}
+
 .pages-panel {
   display: flex;
   flex-direction: column;

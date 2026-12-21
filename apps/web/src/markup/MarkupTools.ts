@@ -679,9 +679,6 @@ function clickSpec(tool: Tool): { min: number; fixed?: number; closes?: boolean 
   return (isMarkupTool(tool) && CLICK_SHAPES[tool]) || null;
 }
 
-/** Shapes whose centres are less than this many points apart across the joining direction count as in line. */
-const CONNECT_IN_LINE_TOLERANCE = 1;
-
 /**
  * Viewer overlay implementing CAD-style markup and measurement tools. Committed markups
  * live in the MarkupStore; in-progress gestures are kept local and written once when finished,
@@ -758,6 +755,8 @@ export class MarkupTools implements ViewerOverlay {
   private page = 0;
   /** Most recent pointer position on a page, used so Add Leader sticks to the cursor immediately. */
   private lastPointer: { pageIndex: number; at: Point } | null = null;
+  /** While a press that landed on a selected markup's overhang runs: the page it landed on and the markup's own page. */
+  private overhang: { from: number; to: number } | null = null;
 
   constructor(
     private viewer: TileViewer,
@@ -834,6 +833,7 @@ export class MarkupTools implements ViewerOverlay {
 
   private setGesture(g: Gesture | null) {
     this.gesture = g;
+    if (!g) this.overhang = null;
     // Finishing or dropping a shape lets go of what tracking had picked up, and of an arc not yet placed.
     if (!g) {
       this.clearTracking();
@@ -1609,13 +1609,19 @@ export class MarkupTools implements ViewerOverlay {
     const cs = shapes.map(centre);
     const spread = (i: 0 | 1) => Math.max(...cs.map((c) => c[i])) - Math.min(...cs.map((c) => c[i]));
     const [major, minor] = spread(1) >= spread(0) ? [1, 0] : [0, 1];
-    // Shapes in line to within a point (as clicks place them) count as in line, so the other axis decides.
+    // Shapes in line to within the tolerance (a point: clicks rarely line up exactly) count as in line, so the other axis decides.
+    // A tolerance of 0 still groups shapes exactly level.
+    const tolerance = settings.get().connectInLineTolerance;
     // Grouping from each group's first shape keeps that a consistent order; comparing pairs would not be.
     const byMajor = [...shapes].sort((a, b) => centre(a)[major]! - centre(b)[major]!);
     const ordered: Markup[] = [];
     for (let i = 0; i < byMajor.length; ) {
       let j = i + 1;
-      while (j < byMajor.length && centre(byMajor[j]!)[major]! - centre(byMajor[i]!)[major]! < CONNECT_IN_LINE_TOLERANCE) j++;
+      while (j < byMajor.length) {
+        const delta = centre(byMajor[j]!)[major]! - centre(byMajor[i]!)[major]!;
+        if (delta !== 0 && !(delta < tolerance)) break;
+        j++;
+      }
       ordered.push(...byMajor.slice(i, j).sort((a, b) => centre(a)[minor]! - centre(b)[minor]!));
       i = j;
     }
@@ -3668,7 +3674,57 @@ export class MarkupTools implements ViewerOverlay {
     return true;
   }
 
+  /**
+   * A markup belongs to one page but can hang over the edge onto the next. A pointer on that next page is
+   * in the wrong page's space for it, so a press on the selected markup's overhang (its handle or stroke)
+   * is taken into the markup's own page, and the gesture it starts follows in that space until release.
+   */
+  private overhangRoute(pt: PagePoint, pageIndex: number, press: boolean): { pt: PagePoint; pageIndex: number } {
+    if (!this.store) return { pt, pageIndex };
+    if (!press) {
+      const o = this.overhang;
+      return o && this.gesture && pageIndex === o.from ? { pt: this.viewer.mapPoint(o.from, o.to, pt), pageIndex: o.to } : { pt, pageIndex };
+    }
+    this.overhang = null;
+    const hit = this.overhangTarget(pt, pageIndex);
+    if (!hit) return { pt, pageIndex };
+    this.overhang = { from: pageIndex, to: hit.pageIndex };
+    return hit;
+  }
+
+  /** Where a press on `pageIndex` lands on a selected markup that hangs over onto it, in that markup's page. */
+  private overhangTarget(pt: PagePoint, pageIndex: number): { pt: PagePoint; pageIndex: number } | null {
+    if (!this.store || this.state.tool !== 'select' || this.gesture) return null;
+    const single = this.handleTargets();
+    // Several selected markups on one page move together by their strokes (the group frame's own handles stay on its page).
+    const targets = single.length ? single : [...this.state.selected].map((id) => this.store!.get(id)).filter((m): m is Markup => !!m);
+    if (!single.length && (targets.length < 2 || targets.some((m) => m.pageIndex !== targets[0]!.pageIndex))) return null;
+    for (const m of targets) {
+      // Only between two pages the view lays out together (otherwise a point maps to itself), and never
+      // for a locked markup, which has no handles to grab.
+      if (m.pageIndex === pageIndex || this.frozen(m) || !this.viewer.isPlaced(pageIndex) || !this.viewer.isPlaced(m.pageIndex)) continue;
+      const q = this.viewer.mapPoint(pageIndex, m.pageIndex, pt);
+      const zoom = this.viewer.zoomFor(m.pageIndex);
+      const tol = this.hitPx / zoom;
+      const near = (at: readonly number[], reach = tol) => Math.abs(at[0]! - q[0]) <= reach && Math.abs(at[1]! - q[1]) <= reach;
+      const text = !this.store.readOnly ? labelHandles(m, zoom) : null;
+      const onHandle = single.length > 0 && (
+        handlePositions(m).some(([x, y]) => near([x, y])) ||
+        (!this.store.readOnly && ((): boolean => {
+          const knob = rotateHandle(m, zoom);
+          const total = labelMoveKnob(m);
+          return !!(knob && near(knob.at, tol * 1.5)) || !!(text && (near(text.rotate.at, tol * 1.5) || near(text.move, tol * 1.5))) ||
+            !!(total && near(total, tol * 1.5)) || segmentLabels(m).some(({ at }) => near(at)) || curveHandles(m).some((c) => near(c.at, tol * 1.2));
+        })())
+      );
+      // A handle wins; a stroke only when no markup on the pressed page is drawn over that spot.
+      if (onHandle || (hitTest(m, toPoint(q), tol) && !this.hitAt(toPoint(pt), pageIndex))) return { pt: q, pageIndex: m.pageIndex };
+    }
+    return null;
+  }
+
   pointerDown(e: PointerEvent, pt: PagePoint, pageIndex: number): boolean {
+    ({ pt, pageIndex } = this.overhangRoute(pt, pageIndex, true));
     this.page = pageIndex;
     this.pointerKind = e.pointerType || 'mouse';
     if (!this.store) return false;
@@ -4197,6 +4253,7 @@ export class MarkupTools implements ViewerOverlay {
   }
 
   pointerMove(e: PointerEvent, pt: PagePoint, pageIndex: number) {
+    ({ pt, pageIndex } = this.overhangRoute(pt, pageIndex, false));
     this.page = pageIndex;
     this.lastPointer = { pageIndex, at: toPoint(pt) };
     const g = this.gesture;
@@ -4419,6 +4476,8 @@ export class MarkupTools implements ViewerOverlay {
   }
 
   pointerUp(e: PointerEvent, pt: PagePoint, pageIndex: number) {
+    ({ pt, pageIndex } = this.overhangRoute(pt, pageIndex, false));
+    this.overhang = null;
     this.page = pageIndex;
     const g = this.gesture;
     if (!g || !this.store) return;
@@ -4807,6 +4866,8 @@ export class MarkupTools implements ViewerOverlay {
       return 'crosshair';
     }
     this.updatePickTargets(pageIndex, toPoint(pt));
+    // A selected markup hanging over onto this page can be grabbed here.
+    if (tool === 'select' && !this.gesture && this.overhangTarget(pt, pageIndex)) return 'move';
     if (tool === 'stitchMove') return this.viewer.isStitched ? 'move' : 'not-allowed';
     if ((tool === 'select' || tool === 'matchLine') && this.gesture?.kind !== 'multi' && this.guideEndAt(toPoint(pt), pageIndex)) return 'grab';
     if (tool === 'painter') return this.hitAt(toPoint(pt)) ? 'copy' : 'not-allowed';
