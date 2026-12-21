@@ -581,6 +581,8 @@ export interface PdfAnnotLink {
   digest: string;
   /** Id of the markup it was imported as: copies made later (other ids) are new markups. */
   id?: string;
+  /** The annotation's /NM when it differs from the id: replies from other tools name the markup by it. */
+  nm?: string;
   /** Several markups from one annotation (an ink with several strokes): which one this is. */
   part?: number;
   /** Annotations that belong to it (its popup, replies and review states), by /Annots index. */

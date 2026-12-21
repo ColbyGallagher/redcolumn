@@ -3,12 +3,14 @@ import { isCustomCount } from './countSymbol';
 import {
   APP_DATA_KEY,
   arr,
+  cleanText,
   colorHex,
   dict,
   nameOf,
   num,
   nums,
   pagePoints,
+  parsePdfDate,
   PdfRefNum,
   refNum,
   str,
@@ -22,6 +24,7 @@ import type { Matrix } from './export';
 import { importAnnotations, importableFromDict, type ImportableAnnotation } from './import';
 import type { Markup } from './model';
 import { encodePng, imageDataUrl } from './pdfExtras';
+import { attachReplies, mergeAttached, type LooseReply } from './replyAttach';
 import { toPdfValue } from './pdfValue';
 
 /**
@@ -48,6 +51,8 @@ interface FdfAnnot {
   page: number;
   ref: number;
   raw: PdfDictValue;
+  /** The /NM its /IRT names when the file does not have that annotation (a reply to the document's markup). */
+  irtElsewhere?: string;
 }
 
 /** The FDF's parsed annotations: each dictionary as plain values, with replies pointing at their parents by reference. */
@@ -85,6 +90,7 @@ async function parseFdf(bytes: Uint8Array): Promise<{ ctx: PDFContext; fileName:
     const to = str(a.raw.IRT);
     const parent = to ? byName.get(to) : undefined;
     if (to !== null) a.raw = { ...a.raw, IRT: parent ? new PdfRefNum(parent) : null };
+    if (to && !parent) a.irtElsewhere = to;
   }
   return { ctx, fileName, annots, images };
 }
@@ -113,6 +119,8 @@ export interface FdfOptions {
   pageSize?: (pageIndex: number) => { width: number; height: number } | null;
   /** Opens a PDF in a renderer. An FDF holds a stamp's appearance stream but cannot draw it, so it is drawn from a PDF built around it. */
   open?: (pdf: Uint8Array) => Promise<FdfRenderedPdf>;
+  /** The document's markups: replies to them (whose markup the file does not have) are attached to them. */
+  existing?: readonly Markup[];
 }
 
 const DRAWN = new Set(['Stamp', 'FileAttachment']);
@@ -176,7 +184,10 @@ function base64(bytes: Uint8Array): string {
  * states attached.
  */
 export async function markupsFromFdf(bytes: Uint8Array | ArrayBuffer, matrixFor: (pageIndex: number) => Matrix | null, options: FdfOptions = {}): Promise<FdfImport> {
-  const { ctx, fileName, annots, images } = await parseFdf(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
+  const parsed = await parseFdf(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
+  const { ctx, fileName, images } = parsed;
+  // Replies to markups the file does not have go to the document's markups, not in as notes.
+  const { loose, rest: annots } = looseReplies(parsed.annots);
   const pageCount = annots.reduce((n, a) => Math.max(n, a.page + 1), 0);
   const pages: PdfPageExtras[] = [];
   const lists: FdfAnnot[][] = [];
@@ -197,7 +208,8 @@ export async function markupsFromFdf(bytes: Uint8Array | ArrayBuffer, matrixFor:
     }
     const toPage = userToPage(matrix as PageMatrix) as (x: number, y: number) => [number, number];
     const result = importAnnotations(pageIndex, list.map((a, i) => importable(i, a, toPage)), () => null, extras);
-    for (const { pdfAnnot: _link, ...m } of result.markups) markups.push(m as Markup);
+    // Another tool's markup goes by its /NM, as in XFDF: replies name it so, and importing again updates it.
+    for (const { pdfAnnot: link, ...m } of result.markups) markups.push((link?.nm && link.part === undefined ? { ...m, id: link.nm } : m) as Markup);
     const handled = new Set(result.imported);
     const owned = ownedByAnother(list);
     list.forEach((a, i) => {
@@ -206,7 +218,37 @@ export async function markupsFromFdf(bytes: Uint8Array | ArrayBuffer, matrixFor:
       skipped.push(`page ${pageIndex + 1}: ${subtype}${str(a.raw.Subj) ? ` "${str(a.raw.Subj)}"` : ''} has no markup equivalent`);
     });
   });
+  const { updated, unattached } = attachReplies(options.existing ?? [], loose);
+  const merged = mergeAttached(markups, updated);
+  markups.length = 0;
+  markups.push(...merged);
+  for (const r of unattached) skipped.push(`a reply by ${r.reply.author || 'someone'} to "${r.to}", a markup neither the file nor the document has`);
   return { markups, fileName, skipped };
+}
+
+/** Text replies (and replies to them, and their pop-ups) whose markup is not in the file, as loose replies. */
+function looseReplies(annots: readonly FdfAnnot[]): { loose: LooseReply[]; rest: FdfAnnot[] } {
+  const isReply = (a: FdfAnnot) => nameOf(a.raw.Subtype) === 'Text' && !str(a.raw.StateModel) && nameOf(a.raw.RT) !== 'Group';
+  const out = new Set<FdfAnnot>();
+  const byRef = new Map(annots.map((a) => [a.ref, a]));
+  // A reply to a loose reply is loose too; follow the chain up.
+  const looseRoot = (a: FdfAnnot): boolean => {
+    const seen = new Set<FdfAnnot>();
+    for (let at: FdfAnnot | undefined = a; at && isReply(at) && !seen.has(at); at = byRef.get(refNum(at.raw.IRT) ?? -1)) {
+      if (at.irtElsewhere) return true;
+      seen.add(at);
+    }
+    return false;
+  };
+  for (const a of annots) if (isReply(a) && looseRoot(a)) out.add(a);
+  const refs = new Set([...out].map((a) => a.ref));
+  const loose = [...out].map((a) => {
+    const parent = byRef.get(refNum(a.raw.IRT) ?? -1);
+    const at = parsePdfDate(str(a.raw.CreationDate)) ?? parsePdfDate(str(a.raw.M)) ?? Date.now();
+    return { to: a.irtElsewhere ?? str(parent?.raw.NM) ?? '', pageIndex: a.page, reply: { id: str(a.raw.NM) || crypto.randomUUID(), author: str(a.raw.T) ?? '', text: cleanText(str(a.raw.Contents) ?? ''), createdAt: at } };
+  });
+  const rest = annots.filter((a) => !out.has(a) && !(nameOf(a.raw.Subtype) === 'Popup' && refs.has(refNum(a.raw.Parent) ?? -1)));
+  return { loose, rest };
 }
 
 /** The annotations that belong to another (popups, replies, review states), which import folds into it. */
