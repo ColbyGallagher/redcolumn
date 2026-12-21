@@ -65,6 +65,7 @@ const CATEGORIES: { id: Category; label: string; tabs: { id: string; label: stri
       { id: 'signature', get label() { return msg('Signature'); } },
       { id: 'eraser', get label() { return msg('Eraser'); } },
       { id: 'toolLibrary', get label() { return msg('Tool Library'); } },
+      { id: 'smartFill', get label() { return msgc('tool', 'Smart Fill'); } },
     ],
   },
   {
@@ -762,6 +763,16 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
         <C>
           <span className="pref-note">{msg('Dragging a tool onto the page always places a copy. Right-click a tool to choose Place Copy or Draw with Style for that tool; it keeps the choice.')}</span>
         </C>
+      </Grid>
+    ),
+    smartFill: () => (
+      <Grid>
+        {head(msg('Scanned Pages'))}
+        {tune('fillSpeckSize', msg('Speck Size'), msg('Ink marks smaller than this each way (text, specks, stipple) are not walls. Larger values ignore more; smaller ones keep thin short walls.'), { unit: msg('pt') })}
+        {tune('fillScanDpi', msg('Scan Resolution'), msg('Scanned pages are read at this resolution to find rooms. Higher finds narrower gaps but takes longer.'), { unit: 'dpi' })}
+        {tune('fillScanMaxSide', msg('Largest Scan'), msg('The page read is never more than this many pixels along its longer side, so a large sheet stays quick.'), { unit: msg('pixels'), step: 100 })}
+        {tune('fillInkContrast', msg('Ink Contrast'), msg('A pixel is ink when it is this much darker than the paper around it. Lower finds fainter lines, and more noise.'), { unit: '%' })}
+        {tune('fillInkLevels', msg('Ink Darkness'), msg('A pixel is ink only when it is at least this many grey levels (of 255) darker than the paper around it, so paper texture is not ink.'))}
       </Grid>
     ),
     // Sets

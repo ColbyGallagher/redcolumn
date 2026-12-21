@@ -16,7 +16,7 @@ import { StampMenu } from './StampsDialog';
 import { STYLE_ICONS, TOOL_ICONS } from './toolIcons';
 import { shortcutLabel } from '../commands/shortcuts';
 import { useWorkspace } from '../workspace/profiles';
-import { useSettings } from '../settings/settings';
+import { settings, useSettings } from '../settings/settings';
 import { useFloatingPopup } from './useFloatingPopup';
 import { ColorMenu } from './ColorMenu';
 import { commonCapabilities, distinctIdentities, hasFormatDepth, identityOf, identityPatch, isCloudPlusSelection, isMixed, sameDepth, sharedDepth, sharedIdentity, styleMixed, toolDepth, toolIdentity, type IdentityField } from '../markup/selectionFormat';
@@ -365,6 +365,19 @@ function useDockHost(side: 'left' | 'right') {
     if (el !== host) setHost(el);
   });
   return host;
+}
+
+/** Smart Fill's gap size: screen pixels (a bare number) or a real length with a unit. */
+function FillGapField({ enabled }: { enabled: boolean }) {
+  const { fillGap } = useSettings();
+  const t = fillGap.trim();
+  const bad = !!t && !/^d+(?:[.,]d+)?s*(?:px)?$/i.test(t) && parseLength(t, 'ft') === null;
+  return (
+    <label className="field" title={msg('Openings up to this wide are closed, like door openings, and door swings that size are ignored. A number is screen pixels; a length with a unit (3 ft 6 in, 900 mm) is real size on a page with a scale. Empty: only lines that stop just short of each other.')}>
+      {msg('Close gaps up to')}
+      <input value={fillGap} disabled={!enabled} size={7} placeholder={msg('auto')} aria-invalid={bad || undefined} onChange={(e) => settings.set({ fillGap: e.target.value })} />
+    </label>
+  );
 }
 
 export function ToolBar({ tools, state, styleType, textType, textMarkupStyle, markups, selectedStyle, cloudBubble, geometry, selection, enabled, visibleTools, author, onPlaceStamp, onNewStamp, onManageStamps, onUndo, onRedo, toolbarMenu }: ToolBarProps) {
@@ -730,6 +743,9 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
                 ))}
               </select>
             </label>
+          </PropLine>
+          <PropLine>
+            <FillGapField enabled={enabled} />
           </PropLine>
         </Cluster>
       )}
