@@ -25,6 +25,10 @@ const isObject = (v: unknown): v is Raw => typeof v === 'object' && v !== null &
 const num = (v: unknown, min: number, max: number, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback);
 const oneOf = <T extends string | number>(v: unknown, options: readonly T[], fallback: T): T => (options.includes(v as T) ? (v as T) : fallback);
 const str = (v: unknown, fallback = '') => (typeof v === 'string' ? v : fallback);
+const HEX = /^#[0-9a-f]{6}$/i;
+/** The page sizes Page Setup may ask for, in points (14400 pt is 200 in). */
+const PAGE_MIN = 1;
+const PAGE_MAX = 14400;
 const CORNERS: readonly Corner[] = ['topLeft', 'topRight', 'bottomLeft', 'bottomRight'];
 const SLOTS = ['headerLeft', 'headerCenter', 'headerRight', 'footerLeft', 'footerCenter', 'footerRight'] as const;
 
@@ -44,7 +48,7 @@ export function readStep(raw: unknown): BatchCommand | null {
     case 'colour': {
       const m = raw.mode;
       if (m === 'grayscale' || m === 'black') return { kind, mode: m };
-      if (isObject(m) && typeof m.replace === 'string' && typeof m.with === 'string') return { kind, mode: { replace: m.replace, with: m.with, tolerance: num(m.tolerance, 0, 255, 0) } };
+      if (isObject(m) && HEX.test(str(m.replace)) && HEX.test(str(m.with))) return { kind, mode: { replace: str(m.replace), with: str(m.with), tolerance: num(m.tolerance, 0, 1, 0) } };
       return { kind, mode: 'grayscale' };
     }
     case 'ocr':
@@ -70,7 +74,7 @@ export function readStep(raw: unknown): BatchCommand | null {
         spec: {
           text,
           fontSize: num(s.fontSize, 4, 72, 10),
-          color: /^#[0-9a-f]{6}$/i.test(str(s.color)) ? str(s.color) : '#000000',
+          color: HEX.test(str(s.color)) ? str(s.color) : '#000000',
           font: oneOf(s.font, ['Helvetica', 'Times', 'Courier'] as const, 'Helvetica'),
           margin: { top: num(m.top, 0, 500, 36), bottom: num(m.bottom, 0, 500, 36), left: num(m.left, 0, 500, 36), right: num(m.right, 0, 500, 36) },
           bates: { start: Math.round(num(b.start, 0, 1e9, 1)), digits: Math.round(num(b.digits, 1, 12, 6)), prefix: str(b.prefix), suffix: str(b.suffix) },
@@ -84,8 +88,10 @@ export function readStep(raw: unknown): BatchCommand | null {
     }
     case 'pageSetup': {
       const size = isObject(raw.size) ? raw.size : {};
-      if (typeof size.width !== 'number' || typeof size.height !== 'number' || !(size.width > 0) || !(size.height > 0)) return null;
-      return { kind, size: { width: size.width, height: size.height }, fit: raw.fit !== false };
+      const { width, height } = size;
+      if (typeof width !== 'number' || typeof height !== 'number' || !Number.isFinite(width) || !Number.isFinite(height)) return null;
+      if (width < PAGE_MIN || width > PAGE_MAX || height < PAGE_MIN || height > PAGE_MAX) return null;
+      return { kind, size: { width, height }, fit: raw.fit !== false };
     }
     case 'split': {
       const naming = isObject(raw.naming) ? raw.naming : {};
@@ -220,9 +226,11 @@ export type StepRunner = (step: BatchCommand, fileIds: string[], onResult: (r: B
  */
 export async function runSequence(steps: readonly BatchCommand[], files: readonly { id: string; name: string }[], runStep: StepRunner, ctx: SequenceRunContext, onLog?: (log: SequenceLog) => void): Promise<SequenceLog> {
   const logs = new Map(files.map((f) => [f.id, { fileId: f.id, name: f.name, steps: [], outcome: 'done' } as SequenceFileLog]));
-  const log = (): SequenceLog => ({ files: [...logs.values()].map((l) => ({ ...l, steps: [...l.steps] })), cancelled: ctx.signal.aborted });
+  const log = (): SequenceLog => ({ files: [...logs.values()].map((l) => ({ ...l, steps: [...l.steps] })), cancelled: aborted || ctx.signal.aborted });
   const failed = new Set<string>();
   const n = steps.length;
+  // Set when a step ends the run by an abort, whether or not the outer signal says so.
+  let aborted = false;
   for (let k = 0; k < n; k++) {
     const step = steps[k]!;
     const going = files.filter((f) => !failed.has(f.id)).map((f) => f.id);
@@ -252,12 +260,15 @@ export async function runSequence(steps: readonly BatchCommand[], files: readonl
     try {
       await runStep(step, going, record, stepCtx);
     } catch (err) {
-      if (isAbort(err) || ctx.signal.aborted) break;
+      if (isAbort(err) || ctx.signal.aborted) {
+        aborted = true;
+        break;
+      }
       const message = err instanceof Error ? err.message : String(err);
       for (const id of going) if (!reported.has(id)) record({ fileId: id, name: logs.get(id)!.name, ok: false, message });
     }
   }
-  if (ctx.signal.aborted) for (const l of logs.values()) if (l.outcome === 'done' && l.steps.length < n) l.outcome = 'stopped';
+  if (aborted || ctx.signal.aborted) for (const l of logs.values()) if (l.outcome === 'done' && l.steps.length < n) l.outcome = 'stopped';
   const out = log();
   onLog?.(out);
   return out;

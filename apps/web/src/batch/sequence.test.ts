@@ -218,3 +218,66 @@ test('onLog hears the log after each result', async () => {
   assert.deepEqual(seen, [1, 2, 2]);
   assert.equal(results.length, 2);
 });
+
+test('readStep colour replace: colours must be #rrggbb and tolerance is 0 to 1', () => {
+  const mode = (m: unknown) => (readStep({ kind: 'colour', mode: m }) as Extract<BatchCommand, { kind: 'colour' }>).mode;
+  assert.deepEqual(mode({ replace: '#FF0000', with: '#0000ff', tolerance: 0.2 }), { replace: '#FF0000', with: '#0000ff', tolerance: 0.2 });
+  // A tolerance of 10 would replace every colour: clamped to 1; negative to 0; not a number to 0.
+  assert.deepEqual(mode({ replace: '#ff0000', with: '#0000ff', tolerance: 10 }), { replace: '#ff0000', with: '#0000ff', tolerance: 1 });
+  assert.deepEqual(mode({ replace: '#ff0000', with: '#0000ff', tolerance: -3 }), { replace: '#ff0000', with: '#0000ff', tolerance: 0 });
+  assert.deepEqual(mode({ replace: '#ff0000', with: '#0000ff', tolerance: 'x' }), { replace: '#ff0000', with: '#0000ff', tolerance: 0 });
+  // Anything that is not a hex colour would read as black: back to greyscale.
+  for (const bad of ['', 'red', '#fff', '#gggggg', 'ff0000']) {
+    assert.equal(mode({ replace: bad, with: '#0000ff', tolerance: 0 }), 'grayscale');
+    assert.equal(mode({ replace: '#ff0000', with: bad, tolerance: 0 }), 'grayscale');
+  }
+  assert.equal(mode('black'), 'black');
+  assert.equal(mode(undefined), 'grayscale');
+});
+
+test('readStep pageSetup: finite sizes within 1 to 14400 pt only', () => {
+  assert.deepEqual(readStep({ kind: 'pageSetup', size: { width: 595, height: 842 } }), { kind: 'pageSetup', size: { width: 595, height: 842 }, fit: true });
+  assert.deepEqual(readStep({ kind: 'pageSetup', size: { width: 1, height: 14400 }, fit: false }), { kind: 'pageSetup', size: { width: 1, height: 14400 }, fit: false });
+  for (const [width, height] of [[1e308, 10], [10, 1e308], [Infinity, 10], [10, NaN], [0.5, 10], [10, 14401], [0, 10]]) {
+    assert.equal(readStep({ kind: 'pageSetup', size: { width, height } }), null, `${width} x ${height}`);
+  }
+});
+
+test('readStep headerFooter, crop and split keep good options and default the rest', () => {
+  assert.deepEqual(readStep({ kind: 'headerFooter', spec: { text: { footerCenter: 'Page', headerLeft: 5 }, fontSize: 500, color: 'red', font: 'Comic', margin: { top: -4 }, bates: { start: 2.6, digits: 99 }, startPage: 3 } }), {
+    kind: 'headerFooter',
+    spec: {
+      text: { footerCenter: 'Page' },
+      fontSize: 72,
+      color: '#000000',
+      font: 'Helvetica',
+      margin: { top: 0, bottom: 36, left: 36, right: 36 },
+      bates: { start: 3, digits: 12, prefix: '', suffix: '' },
+      startPage: 3,
+    },
+  });
+  assert.deepEqual(readStep({ kind: 'crop', margins: { top: 10, right: -1, bottom: 'x', left: 1e9 } }), { kind: 'crop', margins: { top: 10, right: 0, bottom: 36, left: 1e4 } });
+  assert.deepEqual(readStep({ kind: 'crop' }), { kind: 'crop', margins: { top: 36, right: 36, bottom: 36, left: 36 } });
+  assert.deepEqual(readStep({ kind: 'split', by: 'size', count: 0, maxMb: 0, naming: { mode: 'prefix', pattern: 5 } }), { kind: 'split', by: 'size', count: 1, maxMb: 0.1, naming: { mode: 'prefix', pattern: 'Part-#' } });
+  assert.deepEqual(readStep({ kind: 'split', by: 'nonsense' }), { kind: 'split', by: 'count', count: 1, maxMb: 10, naming: { mode: 'suffix', pattern: 'Part-#' } });
+});
+
+test('readStep sign: a timestamp URL must be http(s), and LTV needs one', () => {
+  const sign = (extra: Record<string, unknown>) => (readStep({ kind: 'sign', sign: { idId: 'me', ...extra } }) as Extract<BatchCommand, { kind: 'sign' }>).sign;
+  assert.deepEqual([sign({ timestampUrl: 'https://tsa.example/ts', ltv: true }).timestampUrl, sign({ timestampUrl: 'https://tsa.example/ts', ltv: true }).ltv], ['https://tsa.example/ts', true]);
+  assert.equal(sign({ timestampUrl: 'https://tsa.example/ts' }).ltv, false);
+  assert.deepEqual([sign({ timestampUrl: 'file:///etc/passwd', ltv: true }).timestampUrl, sign({ timestampUrl: 'file:///etc/passwd', ltv: true }).ltv], [null, false]);
+  assert.equal(sign({ ltv: true }).ltv, false);
+});
+
+test('an AbortError from a step counts as Cancel even when the outer signal was not aborted', async () => {
+  const run: StepRunner = async (step, ids, onResult) => {
+    onResult({ fileId: ids[0]!, name: '', ok: true, message: `${step.kind} done` });
+    if (step.kind === 'ocr') throw new DOMException('Cancelled', 'AbortError');
+  };
+  const calls: string[] = [];
+  const log = await runSequence([{ kind: 'ocr', dpi: 200 }, { kind: 'flatten', recovery: true }], FILES, async (s, ids, r, c) => (calls.push(s.kind), run(s, ids, r, c)), ctx());
+  assert.deepEqual(calls, ['ocr']);
+  assert.equal(log.cancelled, true);
+  assert.deepEqual(log.files.map((f) => f.outcome), ['stopped', 'stopped', 'stopped']);
+});

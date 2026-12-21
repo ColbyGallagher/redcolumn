@@ -12,3 +12,14 @@ test('other fields are kept', () => {
   const data = new Uint8Array([1]);
   assert.deepEqual(uniqueEntryNames([{ name: 'x.pdf', data }]), [{ name: 'x.pdf', data }]);
 });
+
+test('names that are empty, dots, or have control characters get safe entry names', () => {
+  const names = uniqueEntryNames([{ name: '' }, { name: '   ' }, { name: '.' }, { name: '..' }, { name: '...' }, { name: 'a\u0000b\u001f.pdf' }, { name: 'x\u007f.pdf' }]).map((f) => f.name);
+  // The default name is used once per empty name and numbered after that.
+  assert.deepEqual(names, ['file.pdf', 'file (2).pdf', 'file (3).pdf', 'file (4).pdf', 'file (5).pdf', 'a-b-.pdf', 'x-.pdf']);
+});
+
+test('trailing dots and spaces go, and names differing only by them stay unique', () => {
+  const names = uniqueEntryNames([{ name: 'plan.pdf' }, { name: 'plan.pdf.' }, { name: 'plan.pdf. .' }, { name: 'plan.pdf ' }]).map((f) => f.name);
+  assert.deepEqual(names, ['plan.pdf', 'plan (2).pdf', 'plan (3).pdf', 'plan (4).pdf']);
+});
