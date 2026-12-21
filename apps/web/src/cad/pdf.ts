@@ -38,16 +38,21 @@ function pathOps(d: readonly Cmd[], out: string[]) {
 
 const rgbOp = (rgb: readonly number[], op: 'RG' | 'rg') => `${rgb.map(fmt).join(' ')} ${op}`;
 
+/** /D precision (10^decimals) per metric unit. */
+const DECIMALS: Partial<Record<MeasureScale['unit'], number>> = { mm: 1, cm: 10, m: 100, km: 1000 };
+
 /** A /Measure dictionary (rectilinear) in the form the viewer reads back as a scale. */
 function measureDict(doc: PDFDocument, s: MeasureScale) {
   const nf = (u: string, c: number, d: number) => ({ Type: 'NumberFormat', U: PDFString.of(u), C: c, D: d });
-  const x = s.feetInches ? [nf('ft', s.unitsPerPoint, 1), nf('in', 12, 16)] : [nf(s.unit, s.unitsPerPoint, 100)];
+  // Lengths show whole millimetres in mm and cm, centimetres in m, metres in km.
+  const d = DECIMALS[s.unit] ?? 100;
+  const x = s.feetInches ? [nf('ft', s.unitsPerPoint, 1), nf('in', 12, 16)] : [nf(s.unit, s.unitsPerPoint, d)];
   return doc.context.obj({
     Type: 'Measure',
     Subtype: 'RL',
     R: PDFHexString.fromText(s.label),
     X: x,
-    D: [nf(s.unit, 1, 100)],
+    D: [nf(s.unit, 1, d)],
     A: [nf(`sq ${s.unit}`, 1, 100)],
   });
 }
@@ -156,7 +161,7 @@ export async function writePdf(sheets: readonly Sheet[], fonts: CadFonts, meta: 
         setLayer(p.layer);
         if (p.k === 'stroke') {
           if (!p.d.length) continue;
-          ops.push(rgbOp(p.rgb, 'RG'), `${fmt(p.width)} w`, p.dash ? `[${p.dash.map(fmt).join(' ')}] 0 d` : '[] 0 d');
+          ops.push(rgbOp(p.rgb, 'RG'), `${fmt(p.width)} w`, p.dash ? `[${p.dash.map(fmt).join(' ')}] ${fmt(p.phase ?? 0)} d` : '[] 0 d');
           pathOps(p.d, ops);
           ops.push('S');
         } else if (p.k === 'fill') {
