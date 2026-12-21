@@ -14,6 +14,7 @@ import { DEFAULT_SCALE, formatLatLon, formatMeasure, geoAt, measureValue, METERS
 import { EngineSupervisor } from './viewer/engineSupervisor';
 import { TileViewer, type PagePoint, type ViewerStats, type ViewState } from './viewer/TileViewer';
 import { TileDiagnostics } from './components/TileDiagnostics';
+import { perfOverlayOn } from './components/perfOverlay';
 import { SlowDrawingPrompt } from './components/SlowDrawingPrompt';
 import { hipValleySlope } from './markup/slopePicker';
 import { editorContext } from './markup/editorContext';
@@ -156,7 +157,7 @@ import { fileGroups } from './storage/fileGroups';
 import { CompareResultsPanel, type CompareResults, type CompareStop } from './components/CompareResultsPanel';
 import { JobsBar } from './components/JobsBar';
 import { ToolPreviewCard } from './components/ToolPreviewCard';
-import { isAbort, runJob, startJob, useJobRunning, type JobContext } from './jobs/jobs';
+import { HEAVY, isAbort, runJob, startJob, useJobRunning, useJobWaiting, type JobContext } from './jobs/jobs';
 import { VisualSearchPanel, type VisualSearchAction, type VisualSearchHit } from './components/VisualSearchPanel';
 import { isToolGroupLocked, lockToolGroup } from './components/toolbarDockStore';
 import { MARKUP_GROUPS, MARKUP_TOOLS, MEASURE_GROUPS, MEASURE_TOOLS, ToolBar, toolShortcut, type ToolBarProps, type ToolEntry, type ToolGroup } from './components/ToolBar';
@@ -1460,6 +1461,7 @@ export function App() {
   const [activeLayers, setActiveLayers] = useState<Record<string, string | null>>({});
   const [publishFor, setPublishFor] = useState<'pdf' | 'images' | null>(null);
   const publishing = useJobRunning('publish');
+  const publishQueued = useJobWaiting('publish');
   const [locationTick, setLocationTick] = useState(0);
   useEffect(() => subscribeFileLocations(() => setLocationTick((n) => n + 1)), []);
   useEffect(() => {
@@ -3146,6 +3148,16 @@ export function App() {
     [ctl, ctlB, detectSheetsOffline, swapDocument],
   );
 
+  /**
+   * The open tab of a document now: a job that waited its turn works on the contents as the jobs
+   * before it left them, not as they were when it was asked for.
+   */
+  const latestOpen = useCallback((cur: OpenFile): OpenFile => {
+    const tab = pdfTabs([...tabsARef.current, ...tabsBRef.current]).find((t) => t.file.id === cur.file.id);
+    if (!tab) throw new Error(msg('{name} was closed before its turn came.', { name: cur.file.name }));
+    return tab;
+  }, []);
+
   /** OCR as a job: each page is rendered, read by Tesseract, and the words added as invisible text. */
   /** OCR of pages of a document (open or not); resolves with how many words were found. */
   const ocrDocument = useCallback(
@@ -3188,7 +3200,7 @@ export function App() {
         return;
       }
       try {
-        const count = await runJob(`OCR · ${cur.file.name}`, (ctx) => ocrDocument(cur, pages, dpi, ctx));
+        const count = await runJob(`OCR · ${cur.file.name}`, (ctx) => ocrDocument(latestOpen(cur), pages, dpi, ctx), { lane: HEAVY });
         setNotice(msg('OCR found {count, plural, one {# word} other {# words}} on {count2, plural, one {# page} other {# pages}}; they can now be searched and selected.', { count, count2: pages.length }));
         // A scan's sheet number and references are text now: sheets and links are read again.
         const tab = pdfTabs([...tabsARef.current, ...tabsBRef.current]).find((t) => t.file.id === cur.file.id);
@@ -3198,7 +3210,7 @@ export function App() {
         else setError(msg('OCR failed: {value}', { value: err instanceof Error ? err.message : String(err) }));
       }
     },
-    [ocrDocument, detectSheetsOffline],
+    [ocrDocument, latestOpen, detectSheetsOffline],
   );
 
 
@@ -3456,7 +3468,7 @@ export function App() {
               results.push(await compareFiles({ ...spec, oldId, newId, pairing: { kind: 'list', pairs } }, partOf(ctx, g, groups.length, name)));
             }
             return results;
-          });
+          }, { lane: HEAVY });
           const sheets = done.reduce((n, r) => n + r.pages.length, 0);
           const found = done.reduce((n, r) => n + r.pages.reduce((m, p) => m + p.differences.length, 0), 0);
           const crowded = done.reduce((n, r) => n + r.pages.filter((p) => p.found).length, 0);
@@ -3477,7 +3489,7 @@ export function App() {
         return;
       }
       try {
-        const results = await runJob('Compare Documents', (ctx) => compareFiles(spec, ctx));
+        const results = await runJob('Compare Documents', (ctx) => compareFiles(spec, ctx), { lane: HEAVY });
         setCompareResults(results);
         await sideBySideRef.current(results.oldId, results.newId);
       } catch (err) {
@@ -3560,7 +3572,7 @@ export function App() {
           );
           const base = (name: string) => name.replace(/\.pdf$/i, '');
           return { name: `Overlay - ${base(plan.newFile.name)} over ${base(plan.oldFile.name)}.pdf`, bytes, count: plan.pages.length };
-        });
+        }, { lane: HEAVY });
         await openCreated(made.name, made.bytes.slice().buffer);
         setNotice(msg('Overlaid {count, plural, one {# page} other {# pages}}: dark lines are in both revisions, coloured lines only in the revision drawn in that colour.', { count: made.count }));
       } catch (err) {
@@ -3765,20 +3777,22 @@ export function App() {
 
   /** `processDocument` as a job, so the longer ones show progress and can be cancelled before the file is changed. */
   const runProcess = useCallback(
-    async (cur: OpenFile, spec: Parameters<typeof processDocument>[2], revisionNote?: string): Promise<string | null> => {
+    async (cur: OpenFile, spec: Parameters<typeof processDocument>[2], revisionNote?: string, nested = false, outer?: AbortSignal): Promise<string | null> => {
       if (studioDocOf(cur.file.id)) throw new Error(msg('A Live Session document is shared with others, so it cannot be changed here.'));
       const rewrites: Partial<Record<typeof spec.kind, string>> = { repair: 'Repair', reduce: msg('Reduce File Size'), colour: 'Colour Processing' };
       const rewriting = rewrites[spec.kind];
       if (rewriting && !(await rewriteSigned(cur.doc, rewriting))) return null;
       const title = { flatten: 'Flatten', unflatten: 'Unflatten', repair: 'Repair', reduce: msg('Reduce File Size'), colour: 'Colour Processing' }[spec.kind];
       try {
-        return await runJob(`${title} · ${cur.file.name}`, (ctx) => processDocument(ctx, cur, spec, revisionNote), { ...PAGES_JOB, cancellable: spec.kind === 'reduce' || spec.kind === 'colour' });
+        // Inside a bulk job it runs at once, on the document it is given; on its own it waits its turn.
+        return await runJob(`${title} · ${cur.file.name}`, (ctx) => processDocument(ctx, nested ? cur : latestOpen(cur), spec, revisionNote), { ...PAGES_JOB, cancellable: spec.kind === 'reduce' || spec.kind === 'colour', ...(nested ? {} : { lane: HEAVY }), ...(outer ? { signal: outer } : {}) });
       } catch (err) {
-        if (!isAbort(err)) throw err;
+        // A cancel of the bulk job around this step must reach the bulk job, not end here.
+        if (!isAbort(err) || outer?.aborted) throw err;
         return msg('{title} cancelled; the document was not changed.', { title });
       }
     },
-    [processDocument],
+    [processDocument, latestOpen],
   );
 
   /** Extract, Split, Replace, Crop and Page Setup (Document menu). */
@@ -4521,17 +4535,17 @@ export function App() {
                   break;
                 }
                 case 'colour':
-                  message = (await runProcess(cur, { kind: 'colour', mode: command.mode, pages: cur.doc.pages.map((_, i) => i) }, note)) ?? 'Done';
+                  message = (await runProcess(cur, { kind: 'colour', mode: command.mode, pages: cur.doc.pages.map((_, i) => i) }, note, true, signal)) ?? 'Done';
                   break;
                 case 'flatten':
                   if (!cur.store.all().some((m) => m.type !== 'hyperlink')) {
                     message = msg('No markups to flatten');
                     break;
                   }
-                  message = (await runProcess(cur, command, note)) ?? 'Done';
+                  message = (await runProcess(cur, command, note, true, signal)) ?? 'Done';
                   break;
                 default:
-                  message = (await runProcess(cur, command, note)) ?? 'Done';
+                  message = (await runProcess(cur, command, note, true, signal)) ?? 'Done';
               }
               onResult({ fileId: id, name: cur.file.name, ok: true, message });
             } catch (err) {
@@ -4573,7 +4587,7 @@ export function App() {
             }
             printPdfBytes(await all.save());
           }
-        });
+        }, { lane: HEAVY });
       } catch (err) {
         if (!isAbort(err)) setError(msg('Bulk {label} failed: {value}', { label, value: err instanceof Error ? err.message : String(err) }));
         else setNotice(msg('Bulk {label} cancelled; files already done keep their changes.', { label }));
@@ -10536,56 +10550,64 @@ export function App() {
   const runPublish = async (req: PublishRequest) => {
     const cur = activeOpen;
     if (!cur) return;
-    const job = startJob(`${req.kind === 'pdf' ? 'Publish' : 'Page images'} · ${cur.file.name}`, { kind: 'publish', cancellable: false });
     const base = cur.file.name.replace(/\.pdf$/i, '');
+    // Page images can be many large renders: they wait their turn, show each page, and can be cancelled.
     try {
-      if (req.kind === 'pdf') {
-        const p = await import('./documents/process');
-        let bytes: Uint8Array = await annotatedBytes(cur);
-        if (req.flatten) bytes = (await p.flattenAnnotations(bytes, null)).bytes;
-        if (req.reduce) bytes = (await p.reduceFileSize(bytes, (jpeg) => recompressJpeg(jpeg, req.quality))).bytes;
-        else if (req.clean) {
-          const { PDFDocument } = await import('pdf-lib');
-          bytes = await (await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false })).save({ useObjectStreams: true });
+      await runJob(`${req.kind === 'pdf' ? 'Publish' : 'Page images'} · ${cur.file.name}`, async ({ signal, progress }) => {
+        // The document may have been swapped or closed while this waited its turn (this throws if it was closed).
+        const open = latestOpen(cur);
+        if (req.kind === 'pdf') {
+          const p = await import('./documents/process');
+          let bytes: Uint8Array = await annotatedBytes(open);
+          if (req.flatten) bytes = (await p.flattenAnnotations(bytes, null)).bytes;
+          if (req.reduce) bytes = (await p.reduceFileSize(bytes, (jpeg) => recompressJpeg(jpeg, req.quality))).bytes;
+          else if (req.clean) {
+            const { PDFDocument } = await import('pdf-lib');
+            bytes = await (await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false })).save({ useObjectStreams: true });
+          }
+          download(`${base} (published).pdf`, new Blob([bytes as BlobPart], { type: 'application/pdf' }));
+        } else {
+          const { renderPageImages, pageNumberLabel } = await import('./documents/pageImages');
+          const store = open.store;
+          const legends = { all: () => exportableMarkups(store, store.all()), scaleFor: (p: number) => store.scaleFor(p), scaleOf: (m: Markup) => store.scaleOf(m) };
+          const { tiffCompression, multiPageTiff, imagePageNumber } = settings.get();
+          const images = await renderPageImages(open.doc, req.pages, {
+            dpi: req.dpi,
+            format: req.format,
+            colour: req.colour,
+            tiff: { compression: tiffCompression, multiPage: multiPageTiff },
+            signal,
+            onPage: (done, total) => progress(done, total, msg('Page {number} of {count}', { number: done, count: total })),
+            ...(req.markups
+              ? {
+                  drawMarkups: (ctx: OffscreenCanvasRenderingContext2D, pageIndex: number, zoom: number) => {
+                    for (const m of exportableMarkups(store, store.forPage(pageIndex)).sort((a, b) => a.createdAt - b.createdAt)) drawMarkup(ctx as unknown as CanvasRenderingContext2D, m, zoom, store.scaleOf(m), legends);
+                  },
+                }
+              : {}),
+          });
+          const ext = req.format === 'png' ? 'png' : req.format === 'tiff' ? 'tif' : 'jpg';
+          // Preferences › Images › Page Number: e.g. "Page 001", its digits replaced by the page number.
+          const label = (i: number) => {
+            const p = req.pages[i]!;
+            return (open.store.allSheets()[p]?.number || pageNumberLabel(imagePageNumber, p + 1)).replace(/[\\/:*?"<>|]+/g, '_');
+          };
+          if (req.format === 'tiff' && multiPageTiff && req.pages.length > 1) download(`${base}.tif`, new Blob([images[0] as BlobPart], { type: 'image/tiff' }));
+          else if (images.length === 1) download(`${base} ${label(0)}.${ext}`, new Blob([images[0] as BlobPart], { type: `image/${req.format}` }));
+          else {
+            const { zipFiles } = await import('./documents/zip');
+            download(`${base} images.zip`, new Blob([zipFiles(images.map((data, i) => ({ name: `${base} ${label(i)}.${ext}`, data }))) as BlobPart], { type: 'application/zip' }));
+          }
         }
-        download(`${base} (published).pdf`, new Blob([bytes as BlobPart], { type: 'application/pdf' }));
-      } else {
-        const { renderPageImages, pageNumberLabel } = await import('./documents/pageImages');
-        const store = cur.store;
-        const legends = { all: () => exportableMarkups(store, store.all()), scaleFor: (p: number) => store.scaleFor(p), scaleOf: (m: Markup) => store.scaleOf(m) };
-        const { tiffCompression, multiPageTiff, imagePageNumber } = settings.get();
-        const images = await renderPageImages(cur.doc, req.pages, {
-          dpi: req.dpi,
-          format: req.format,
-          colour: req.colour,
-          tiff: { compression: tiffCompression, multiPage: multiPageTiff },
-          ...(req.markups
-            ? {
-                drawMarkups: (ctx: OffscreenCanvasRenderingContext2D, pageIndex: number, zoom: number) => {
-                  for (const m of exportableMarkups(store, store.forPage(pageIndex)).sort((a, b) => a.createdAt - b.createdAt)) drawMarkup(ctx as unknown as CanvasRenderingContext2D, m, zoom, store.scaleOf(m), legends);
-                },
-              }
-            : {}),
-        });
-        const ext = req.format === 'png' ? 'png' : req.format === 'tiff' ? 'tif' : 'jpg';
-        // Preferences › Images › Page Number: e.g. "Page 001", its digits replaced by the page number.
-        const label = (i: number) => {
-          const p = req.pages[i]!;
-          return (cur.store.allSheets()[p]?.number || pageNumberLabel(imagePageNumber, p + 1)).replace(/[\\/:*?"<>|]+/g, '_');
-        };
-        if (req.format === 'tiff' && multiPageTiff && req.pages.length > 1) download(`${base}.tif`, new Blob([images[0] as BlobPart], { type: 'image/tiff' }));
-        else if (images.length === 1) download(`${base} ${label(0)}.${ext}`, new Blob([images[0] as BlobPart], { type: `image/${req.format}` }));
-        else {
-          const { zipFiles } = await import('./documents/zip');
-          download(`${base} images.zip`, new Blob([zipFiles(images.map((data, i) => ({ name: `${base} ${label(i)}.${ext}`, data }))) as BlobPart], { type: 'application/zip' }));
-        }
-      }
+      }, { kind: 'publish', lane: HEAVY, cancellable: req.kind !== 'pdf' });
       setPublishFor(null);
     } catch (err) {
+      if (isAbort(err)) {
+        setPublishFor(null);
+        return setNotice(msg('Export cancelled; nothing was saved.'));
+      }
       const error = err instanceof Error ? err.message : String(err);
       setError(req.kind === 'pdf' ? msg('Publish failed: {error}', { error }) : msg('Export failed: {error}', { error }));
-    } finally {
-      job.end();
     }
   };
 
@@ -11884,7 +11906,7 @@ export function App() {
                     {error}
                   </div>
                 )}
-                {import.meta.env.DEV && ctl && open && <TileDiagnostics viewer={ctl.viewer} />}
+                {import.meta.env.DEV && ctl && open && perfOverlayOn() && <TileDiagnostics viewer={ctl.viewer} />}
                 {ctl && open && <SlowDrawingPrompt viewer={ctl.viewer} doc={open.doc} fileId={open.file.id} />}
                 {open && <CadReportBar fileId={open.file.id} onConvertAgain={() => setCadAgain(open.file.id)} />}
                 {open && suggestion?.fileId === open.file.id && (
@@ -12251,7 +12273,7 @@ export function App() {
         />
       )}
       {publishFor && activeOpen && (
-        <PublishDialog mode={publishFor} pageCount={activeOpen.doc.pages.length} currentPage={pageIndex} busy={publishing} onRun={(req) => void runPublish(req)} onClose={() => setPublishFor(null)} />
+        <PublishDialog mode={publishFor} pageCount={activeOpen.doc.pages.length} currentPage={pageIndex} busy={publishing || publishQueued} onRun={(req) => void runPublish(req)} onClose={() => setPublishFor(null)} />
       )}
       {whatsNewOpen && <WhatsNewDialog onClose={() => setWhatsNewOpen(false)} />}
       <LinkPreviews
@@ -12937,46 +12959,57 @@ export function App() {
               pageCount={o.doc.pages.length}
               editable={!o.store.readOnly}
               onClose={close}
-              onSearch={async ({ allPages, rotations, scales, image }) => {
-                const { templateSegments, visualSearch, rasterSearch, toGray, crop } = await import('@nb/measure');
-                const source = (await o.doc.geometry(box.pageIndex)).segments;
-                const template = templateSegments(source, box.rect);
-                const pages = allPages ? o.doc.pages.map((_, i) => i) : [box.pageIndex];
-                const hits: VisualSearchHit[] = [];
-                if (!image && template.length >= 2) {
-                  for (const p of pages) {
-                    const segs = p === box.pageIndex ? source : (await o.doc.geometry(p)).segments;
-                    for (const match of visualSearch(segs, template, { rotations, scales })) hits.push({ pageIndex: p, match });
-                  }
-                } else {
-                  // A scanned sheet (or asked for): match the pixels, at 100 dpi.
-                  const k = 100 / 72;
-                  const gray = async (p: number) => {
-                    const size = o.doc.pages[p]!;
-                    const w = Math.ceil(size.width * k);
-                    const h = Math.ceil(size.height * k);
-                    const { bitmap } = await o.doc.renderTile(p, k, 0, 0, w, h);
-                    const canvas = new OffscreenCanvas(w, h);
-                    const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
-                    ctx.fillStyle = '#fff';
-                    ctx.fillRect(0, 0, w, h);
-                    ctx.drawImage(bitmap, 0, 0);
-                    bitmap.close();
-                    return toGray(ctx.getImageData(0, 0, w, h).data, w, h);
-                  };
-                  const first = await gray(box.pageIndex);
-                  const r = box.rect;
-                  const tpl = crop(first, Math.max(0, Math.round(r.x * k)), Math.max(0, Math.round(r.y * k)), Math.max(4, Math.round(r.w * k)), Math.max(4, Math.round(r.h * k)));
-                  for (const p of pages) {
-                    for (const m of rasterSearch(p === box.pageIndex ? first : await gray(p), tpl, { rotations })) {
-                      const rect = { x: m.x / k, y: m.y / k, w: m.w / k, h: m.h / k };
-                      hits.push({ pageIndex: p, image: true, match: { center: [rect.x + rect.w / 2, rect.y + rect.h / 2], rect, angle: m.turns * 90, score: m.score, scale: 1 } });
+              onSearch={({ allPages, rotations, scales, image }) =>
+                // On all pages it is a job: progress, and Cancel keeps the matches found so far.
+                runJob(
+                  `Symbol Search · ${o.file.name}`,
+                  async ({ signal, progress }) => {
+                    const { templateSegments, visualSearch, rasterSearch, toGray, crop } = await import('@nb/measure');
+                    const source = (await o.doc.geometry(box.pageIndex)).segments;
+                    const template = templateSegments(source, box.rect);
+                    const pages = allPages ? o.doc.pages.map((_, i) => i) : [box.pageIndex];
+                    const hits: VisualSearchHit[] = [];
+                    if (!image && template.length >= 2) {
+                      for (const [k, p] of pages.entries()) {
+                        if (signal.aborted) break;
+                        progress(k, pages.length, msg('Page {number} of {count}', { number: k + 1, count: pages.length }));
+                        const segs = p === box.pageIndex ? source : (await o.doc.geometry(p)).segments;
+                        for (const match of visualSearch(segs, template, { rotations, scales })) hits.push({ pageIndex: p, match });
+                      }
+                    } else {
+                      // A scanned sheet (or asked for): match the pixels, at 100 dpi.
+                      const k = 100 / 72;
+                      const gray = async (p: number) => {
+                        const size = o.doc.pages[p]!;
+                        const w = Math.ceil(size.width * k);
+                        const h = Math.ceil(size.height * k);
+                        const { bitmap } = await o.doc.renderTile(p, k, 0, 0, w, h);
+                        const canvas = new OffscreenCanvas(w, h);
+                        const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+                        ctx.fillStyle = '#fff';
+                        ctx.fillRect(0, 0, w, h);
+                        ctx.drawImage(bitmap, 0, 0);
+                        bitmap.close();
+                        return toGray(ctx.getImageData(0, 0, w, h).data, w, h);
+                      };
+                      const first = await gray(box.pageIndex);
+                      const r = box.rect;
+                      const tpl = crop(first, Math.max(0, Math.round(r.x * k)), Math.max(0, Math.round(r.y * k)), Math.max(4, Math.round(r.w * k)), Math.max(4, Math.round(r.h * k)));
+                      for (const [n, p] of pages.entries()) {
+                        if (signal.aborted) break;
+                        progress(n, pages.length, msg('Page {number} of {count}', { number: n + 1, count: pages.length }));
+                        for (const m of rasterSearch(p === box.pageIndex ? first : await gray(p), tpl, { rotations })) {
+                          const rect = { x: m.x / k, y: m.y / k, w: m.w / k, h: m.h / k };
+                          hits.push({ pageIndex: p, image: true, match: { center: [rect.x + rect.w / 2, rect.y + rect.h / 2], rect, angle: m.turns * 90, score: m.score, scale: 1 } });
+                        }
+                      }
                     }
-                  }
-                }
-                highlight(hits);
-                return hits;
-              }}
+                    highlight(hits);
+                    return hits;
+                  },
+                  { kind: 'symbolSearch', shown: allPages && o.doc.pages.length > 1 },
+                )
+              }
               onGo={(hit, i, all) => {
                 highlight(all, i);
                 const r = hit.match.rect;
