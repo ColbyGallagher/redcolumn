@@ -38,7 +38,7 @@ Click the field in the Forms panel to show its settings:
 | **Default** | The value **Reset** puts back. |
 | **Validate** | Allow any value, a number in a range, or text matching a pattern. |
 | **Calculate** | Work the value out from other fields (sum, average…). |
-| **Format** | Show as a number, percent or date. |
+| **Format** | Show as a number, percent, date or time, or as a zip code, phone number or social security number. Typing in the field then takes only what the format allows. |
 | **When clicked** (buttons) | Go to a page, open a web page, reset the form, submit the data, or print. |
 
 Use **↑ / ↓** beside each field to change the tab order. **Delete field** removes it.
