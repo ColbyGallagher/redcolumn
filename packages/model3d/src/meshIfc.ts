@@ -30,13 +30,14 @@ export function ifcGuid(seed: number): string {
 
 /**
  * An IFC STEP string: quotes doubled, backslashes doubled, anything outside printable ASCII (including
- * control characters) as \X2\ UTF-16 hex. A lone surrogate, which has no encoding, becomes U+FFFD.
+ * control characters) as \X2\ (BMP) or \X4\ (astral) hex. A lone surrogate, which has no encoding, becomes U+FFFD.
  */
 export function ifcString(text: string): string {
   let out = '';
   let run = ''; // hex of the current run of non-ASCII characters
+  let wide = false; // the run is \X4\ (UCS-4, 8 digits each), else \X2\ (UCS-2, 4 digits each)
   const flush = () => {
-    if (run) out += `\\X2\\${run}\\X0\\`;
+    if (run) out += wide ? `\\X4\\${run}\\X0\\` : `\\X2\\${run}\\X0\\`;
     run = '';
   };
   for (const ch of String(text)) {
@@ -46,8 +47,11 @@ export function ifcString(text: string): string {
       flush();
       out += ch === "'" ? "''" : ch === '\\' ? '\\\\' : ch;
     } else {
-      const units = code > 0xffff ? [Math.floor((code - 0x10000) / 0x400) + 0xd800, ((code - 0x10000) % 0x400) + 0xdc00] : [code];
-      for (const u of units) run += u.toString(16).toUpperCase().padStart(4, '0');
+      // ISO 10303-21: \X2\ holds BMP characters only; an astral one needs \X4\ (and ends an \X2\ run).
+      const isWide = code > 0xffff;
+      if (run && isWide !== wide) flush();
+      wide = isWide;
+      run += code.toString(16).toUpperCase().padStart(isWide ? 8 : 4, '0');
     }
   }
   flush();
@@ -127,7 +131,7 @@ export function meshSceneToIfc(scene: MeshScene, name: string): string {
           const x = p[index * 3]! * scale;
           const y = p[index * 3 + 1]! * scale;
           const z = p[index * 3 + 2]! * scale;
-          if (!Number.isFinite(x + y + z)) throw new IfcWriteError(`Part ${ifcString(part.name)}: vertex ${index} has a coordinate that is not a finite number`);
+          if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) throw new IfcWriteError(`Part ${ifcString(part.name)}: vertex ${index} has a coordinate that is not a finite number`);
           n = remap.size + 1;
           remap.set(index, n);
           coords.push(`(${ifcReal(x)},${ifcReal(y)},${ifcReal(z)})`);
@@ -138,7 +142,7 @@ export function meshSceneToIfc(scene: MeshScene, name: string): string {
       faces.push(`(${corners.join(',')})`);
     }
     if (faces.length === 0) return;
-    const points = add(`IFCCARTESIANPOINTLIST3D((${coords.join(',')}))`);
+    const points = add(`IFCCARTESIANPOINTLIST3D((${coords.join(',')}),$)`);
     const faceSet = add(`IFCTRIANGULATEDFACESET(${points},$,$,(${faces.join(',')}),$)`);
     const [r, g, b, a] = part.color.map((c) => Math.min(1, Math.max(0, c))) as Rgba;
     const colour = add(`IFCCOLOURRGB($,${ifcReal(r)},${ifcReal(g)},${ifcReal(b)})`);

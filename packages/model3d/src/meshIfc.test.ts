@@ -100,7 +100,9 @@ test('strings: backslashes, apostrophes and non-ASCII cannot break out of the ST
   assert.equal(ifcString("x');#9=IFCWALL(("), "'x'');#9=IFCWALL(('");
   // Text that looks like an escape is itself escaped, so it stays text.
   assert.equal(ifcString('\\X2\\0041\\X0\\'), "'\\\\X2\\\\0041\\\\X0\\\\'");
-  assert.equal(ifcString('é😀'), "'\\X2\\00E9D83DDE00\\X0\\'");
+  // An astral character is UCS-4 in \\X4\\, never a surrogate pair in \\X2\\; each kind keeps its own run.
+  assert.equal(ifcString('é😀'), "'\\X2\\00E9\\X0\\\\X4\\0001F600\\X0\\'");
+  assert.equal(ifcString('😀😀é'), "'\\X4\\0001F6000001F600\\X0\\\\X2\\00E9\\X0\\'");
   assert.equal(ifcString('a\nb\t'), "'a\\X2\\000A\\X0\\b\\X2\\0009\\X0\\'");
   assert.equal(ifcString('\u007f'), "'\\X2\\007F\\X0\\'");
   // A lone surrogate has no encoding: it becomes U+FFFD.
