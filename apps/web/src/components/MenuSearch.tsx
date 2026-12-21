@@ -3,8 +3,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { Command } from '../commands/appCommands';
 import { shortcutLabel } from '../commands/shortcuts';
 import { score } from './CommandPalette';
-import { PreferencesDialog, type PrefEntry } from './PreferencesDialog';
+import type { PrefEntry } from './PreferencesDialog';
+import { lazyComponent } from './lazyComponent';
 import { MARKUP_TOOLS, MEASURE_TOOLS } from './ToolBar';
+
+/** Mounted hidden only to read the settings index, so it loads when settings are first searched. */
+const PreferencesDialog = lazyComponent(() => import('./PreferencesDialog').then((m) => m.PreferencesDialog));
 
 /** Most rows shown per section, so a one-letter query does not list the whole app. */
 const MAX_COMMANDS = 12;

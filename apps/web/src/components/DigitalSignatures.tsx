@@ -1,7 +1,7 @@
 import { msg, msgParts } from '@nb/i18n';
 import { keyed } from '../i18n/keyed';
 import { useEffect, useRef, useState } from 'react';
-import type { DigitalIdRecord } from '../documents/digitalIds';
+import type { DigitalIdRecord } from '../documents/digitalIdStore';
 import { recalledPassword } from '../documents/idPasswords';
 import type { SignatureCheck } from '../documents/pdfSign';
 import type { SavedSignature } from '../signatures/signatures';
