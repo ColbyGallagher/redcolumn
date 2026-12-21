@@ -382,10 +382,12 @@ export function importAnnotations(
     // A picture taken of the original's appearance: while the markup still shows it, saving keeps
     // that appearance (vectors and all) rather than the picture.
     const picture = ours ? undefined : a.subtype === 'Stamp' || a.subtype === 'FileAttachment' ? m.image : m.style.countSymbol?.image;
+    const nm = r ? str(r.NM) : null;
     m.pdfAnnot = {
       index: a.index,
       digest: '',
       id: m.id,
+      ...(nm && nm !== m.id ? { nm } : {}),
       ...(part !== null ? { part } : {}),
       ...(t?.owned.length ? { owned: [...t.owned].sort((x, y) => x - y) } : {}),
       status: m.status,
