@@ -61,6 +61,18 @@ test('widgets on a page turned upside down are turned back so their text reads u
     assert.equal(await mkR(180, type), 180, type);
     assert.equal(await mkR(90, type), 90, type);
     assert.equal(await mkR(0, type), 0, type);
+    assert.equal(await mkR(270, type), 270, type);
+    // A quarter turn written as -90 or 360 + 90 is the same page as 270 or 90.
+    assert.equal(await mkR(-90, type), 270, type);
+    assert.equal(await mkR(450, type), 90, type);
+    assert.equal(await mkR(360, type), 0, type);
+  }
+});
+
+test('widgets on pages with a negative or oversized /Rotate land on the drawn box', async () => {
+  for (const rotate of [270, -90, 450, 360, -180]) {
+    const { fields } = await readForm(await createFields(await blank(rotate), [{ type: 'button', name: 'T', pageIndex: 0, rect: box(30, 50, 80, 20) }]));
+    assert.deepEqual(fields[0]!.widgets[0]!.rect, box(30, 50, 80, 20), String(rotate));
   }
 });
 

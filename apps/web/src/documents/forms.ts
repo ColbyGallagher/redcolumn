@@ -16,6 +16,7 @@ import {
   StandardFonts,
   PDFRawStream,
   decodePDFRawStream,
+  degrees,
   rgb,
   type PDFField,
   type PDFForm,
@@ -508,8 +509,10 @@ export async function createFields(bytes: ArrayBuffer | Uint8Array, specs: reado
     // The widget is turned back against the page's /Rotate (MK /R), so its text, a button's name, reads
     // upright. pdf-lib sizes a turned widget by its upright width and height and moves its origin, so the
     // sizes are swapped on a sideways page and the rectangle is put back on the drawn box afterwards.
-    const turn = page.getRotation();
-    const sideways = turn.angle % 180 !== 0;
+    // /Rotate may be negative or past 360 (-90 is a valid quarter turn): fold it to 0, 90, 180 or 270.
+    const angle = ((page.getRotation().angle % 360) + 360) % 360;
+    const turn = degrees(angle);
+    const sideways = angle % 180 !== 0;
     const w = sideways ? u.height : u.width;
     const h = sideways ? u.width : u.height;
     const box = { x: u.x + bw, y: u.y + bw, width: Math.max(1, w - look.borderWidth), height: Math.max(1, h - look.borderWidth), ...look, rotate: turn };
@@ -549,7 +552,7 @@ export async function createFields(bytes: ArrayBuffer | Uint8Array, specs: reado
       }
       case 'signature': {
         // An empty signature field: pdf-lib has no creator for these, so the dictionaries are built here.
-        const widget = doc.context.obj({ Type: 'Annot', Subtype: 'Widget', FT: 'Sig', T: PDFHexString.fromText(s.name), F: 4, Rect: [u.x, u.y, u.x + u.width, u.y + u.height], P: page.ref, MK: { BC: [0.35, 0.45, 0.6], ...(page.getRotation().angle ? { R: page.getRotation().angle } : {}) } });
+        const widget = doc.context.obj({ Type: 'Annot', Subtype: 'Widget', FT: 'Sig', T: PDFHexString.fromText(s.name), F: 4, Rect: [u.x, u.y, u.x + u.width, u.y + u.height], P: page.ref, MK: { BC: [0.35, 0.45, 0.6], ...(angle ? { R: angle } : {}) } });
         const ref = doc.context.register(widget);
         page.node.addAnnot(ref);
         form.acroForm.addField(ref);
