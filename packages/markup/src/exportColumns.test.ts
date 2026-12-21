@@ -48,7 +48,7 @@ test("a number column's Total setting is saved under a private key and read back
 
 test('the columns XML writes no Total for a column that is not a number or calculation', () => {
   const xml = columnsToXml({ columns: [{ id: 'a', name: 'Note', type: 'text', total: 'sum' }, { id: 'b', name: 'Pick', type: 'choice', options: ['x'], total: 'average' }, { id: 'c', name: 'Calc', type: 'formula', formula: '1', total: 'average' }], statuses: [] });
-  assert.match(xml, /<Column Id="a" Name="Note" Type="text" Required="false" />/);
+  assert.match(xml, /<Column Id="a" Name="Note" Type="text" Required="false" \/>/);
   assert.doesNotMatch(xml, /Id="b"[^>]*Total=/);
   assert.match(xml, /Id="c"[^>]*Total="average"/);
 });
