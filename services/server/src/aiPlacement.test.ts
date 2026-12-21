@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { PROTOCOL_VERSION, type Operation } from '@nb/ops';
@@ -26,6 +25,7 @@ import { createDb, createPool, type DbHandle } from './db.ts';
 import { runMigrations } from './migrate.ts';
 import { ensureReaderRole } from './syncFeed.ts';
 import { addMember, createDocumentFixture } from './testSupport.ts';
+import { makeTempDir } from '../../../scripts/lib/safe-node.mjs';
 
 const DATABASE_URL = process.env.DATABASE_URL?.trim();
 if (!DATABASE_URL && process.env.REQUIRE_POSTGRES_TESTS === '1') {
@@ -282,7 +282,7 @@ describe('asking the AI about a comment (Postgres 17)', { skip: !DATABASE_URL ? 
     dbHandle = createDb(dbUrl);
     await runMigrations(dbHandle.pool);
     await ensureReaderRole(dbHandle.pool);
-    blobDir = await mkdtemp(join(tmpdir(), 'rc-aiplace-'));
+    blobDir = makeTempDir('rc-aiplace-');
     const start = async (env: Record<string, string>) => {
       const config = loadConfig({
         DATABASE_URL: url.toString(),

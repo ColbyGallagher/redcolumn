@@ -1,4 +1,4 @@
-import { expect, test, type App } from '../support/app.ts';
+import { expect, ONE_ROW, test, type App } from '../support/app.ts';
 import { PLAN } from '../support/driver.ts';
 
 const editor = (app: App) => app.page.locator('div.text-editor');
@@ -11,13 +11,15 @@ async function textBox(app: App) {
 }
 
 async function commit(app: App) {
-  await app.page.keyboard.press('Control+Enter');
+  await app.page.keyboard.press('ControlOrMeta+Enter');
   await expect(editor(app)).toHaveCount(0);
 }
 
 const textOf = async (app: App) => (await app.markups())[0]!.text;
 
 test.describe('text markups', () => {
+  // The specs below reach controls the one-row toolbar folds into More (app.moreTools()), so it is on.
+  test.use({ settings: ONE_ROW });
   test.beforeEach(async ({ app }) => {
     await app.open('plan.pdf');
   });
@@ -30,7 +32,7 @@ test.describe('text markups', () => {
     const c = await app.at([450, 525]);
     await app.page.mouse.dblclick(c.x, c.y);
     await expect(editor(app)).toHaveText('FIRST DRAFT');
-    await app.page.keyboard.press('Control+A');
+    await app.page.keyboard.press('ControlOrMeta+A');
     await app.page.keyboard.type('SECOND DRAFT');
     await commit(app);
     expect(await textOf(app)).toBe('SECOND DRAFT');
@@ -39,9 +41,9 @@ test.describe('text markups', () => {
   test('Ctrl+B, Ctrl+I and Ctrl+U style the text being typed', async ({ app }) => {
     await textBox(app);
     await app.page.keyboard.type('STYLED');
-    await app.page.keyboard.press('Control+B');
-    await app.page.keyboard.press('Control+I');
-    await app.page.keyboard.press('Control+U');
+    await app.page.keyboard.press('ControlOrMeta+B');
+    await app.page.keyboard.press('ControlOrMeta+I');
+    await app.page.keyboard.press('ControlOrMeta+U');
     await commit(app);
     const style = (await app.raw())[0]!.style as { bold?: boolean; italic?: boolean; underline?: boolean };
     expect(style.bold).toBe(true);
@@ -61,7 +63,7 @@ test.describe('text markups', () => {
 
   test('Ctrl+B on selected words bolds only those words', async ({ app }) => {
     await selectMiddleWord(app);
-    await app.page.keyboard.press('Control+B');
+    await app.page.keyboard.press('ControlOrMeta+B');
     await commit(app);
     const m = (await app.raw())[0]! as { text: string; spans?: unknown; style: { bold?: boolean } };
     expect(m.text).toBe('plain bold plain');
@@ -71,8 +73,8 @@ test.describe('text markups', () => {
 
   test('italic, underline and strikethrough on selected words, from the bar', async ({ app }) => {
     await selectMiddleWord(app);
-    await app.page.keyboard.press('Control+I');
-    await app.page.keyboard.press('Control+U');
+    await app.page.keyboard.press('ControlOrMeta+I');
+    await app.page.keyboard.press('ControlOrMeta+U');
     await app.page.locator('.text-editor-bar button[aria-label^="Strikethrough"]').click();
     await commit(app);
     const m = (await app.raw())[0]! as { spans?: unknown };
@@ -91,8 +93,8 @@ test.describe('text markups', () => {
   test('with all the text selected, Ctrl+B bolds the whole markup as before', async ({ app }) => {
     await textBox(app);
     await app.page.keyboard.type('everything');
-    await app.page.keyboard.press('Control+A');
-    await app.page.keyboard.press('Control+B');
+    await app.page.keyboard.press('ControlOrMeta+A');
+    await app.page.keyboard.press('ControlOrMeta+B');
     await commit(app);
     const m = (await app.raw())[0]! as { spans?: unknown; style: { bold?: boolean } };
     expect(m.style.bold).toBe(true);
@@ -101,11 +103,11 @@ test.describe('text markups', () => {
 
   test('Ctrl+Z undoes the styling, then Ctrl+Y brings it back', async ({ app }) => {
     await selectMiddleWord(app);
-    await app.page.keyboard.press('Control+B');
+    await app.page.keyboard.press('ControlOrMeta+B');
     await expect(editor(app).locator('span[data-b="1"]')).toHaveText('bold');
-    await app.page.keyboard.press('Control+Z');
+    await app.page.keyboard.press('ControlOrMeta+Z');
     await expect(editor(app).locator('span[data-b="1"]')).toHaveCount(0);
-    await app.page.keyboard.press('Control+Y');
+    await app.page.keyboard.press('ControlOrMeta+Y');
     await expect(editor(app).locator('span[data-b="1"]')).toHaveText('bold');
     await commit(app);
     expect(((await app.raw())[0]! as { spans?: unknown[] }).spans).toHaveLength(1);
@@ -113,12 +115,13 @@ test.describe('text markups', () => {
 
   test('styled words survive editing again, and typing before them keeps them on the right words', async ({ app }) => {
     await selectMiddleWord(app);
-    await app.page.keyboard.press('Control+B');
+    await app.page.keyboard.press('ControlOrMeta+B');
     await commit(app);
     const c = await app.at([450, 525]);
     await app.page.mouse.dblclick(c.x, c.y);
     await expect(editor(app).locator('span[data-b="1"]')).toHaveText('bold');
-    await app.page.keyboard.press('Control+Home');
+    // The start of the text: Ctrl+Home, or Cmd+Up on a Mac (where Home only scrolls).
+    await app.page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowUp' : 'Control+Home');
     await app.page.keyboard.type('>> ');
     await commit(app);
     const m = (await app.raw())[0]! as { text: string; spans?: unknown };
@@ -231,6 +234,8 @@ test.describe('text markups', () => {
 
   test('a middle-aligned box edits with its text centred, as it renders', async ({ app }) => {
     await app.tool('text');
+    // On the one-row toolbar the alignment buttons are past the bar's end, in More.
+    await app.moreTools();
     await app.page.getByRole('button', { name: 'Align middle' }).click();
     await app.drag([300, 450], [600, 600]);
     await expect(editor(app)).toBeVisible();

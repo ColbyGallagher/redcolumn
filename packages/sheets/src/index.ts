@@ -7,3 +7,4 @@ export * from './standard.ts';
 export * from './chainage.ts';
 export * from './confidence.ts';
 export * from './graph.ts';
+export * from './escapeRegExp.ts';

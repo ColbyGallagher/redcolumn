@@ -844,7 +844,9 @@ async function withLtv(signed: Uint8Array): Promise<{ bytes: Uint8Array; note: s
 
 /** Tablets upright and phones, where side panels are drawers over the drawing (see offline.css). */
 const NARROW_QUERY = '(max-width: 1000px)';
-const narrowScreen = () => !!window.matchMedia?.(NARROW_QUERY).matches;
+let narrowMedia: MediaQueryList | null | undefined;
+/** Kept, not asked again: the app checks this on every render, and each new query costs a style lookup. */
+const narrowScreen = () => !!(narrowMedia ??= window.matchMedia?.(NARROW_QUERY) ?? null)?.matches;
 
 type DockSide = 'left' | 'right';
 
@@ -9647,7 +9649,7 @@ export function App() {
         pageIndex={idx}
         pageCount={count}
         disabled={!o || !count}
-        zoom={s?.zoom ?? 1}
+        zoomSource={viewer}
         fitMode={s?.fitMode ?? null}
         maxZoom={prefs.maxZoom}
         continuous={s?.mode === 'continuous'}
@@ -9661,7 +9663,7 @@ export function App() {
         onLayout={(columns, cover, continuous) => {
           setSpread({ columns, cover });
           viewer?.setSpread(columns, cover);
-          viewer?.setPageMode(continuous ? 'continuous' : 'single');
+          if (continuous !== undefined) viewer?.setPageMode(continuous ? 'continuous' : 'single');
         }}
         tool={toolsState.tool}
         onTool={(t) => (which === 'b' ? ctlB : ctl)?.tools.setTool(t)}
@@ -10013,7 +10015,7 @@ export function App() {
     spread: (columns, cover, continuous) => {
       setSpread({ columns, cover });
       v?.setSpread(columns, cover);
-      v?.setPageMode(continuous ? 'continuous' : 'single');
+      if (continuous !== undefined) v?.setPageMode(continuous ? 'continuous' : 'single');
     },
     splitHorizontal: () => {
       setSplitHorizontal(true);
