@@ -14,6 +14,7 @@
     "check:e2e-coverage": "node scripts/check-e2e-coverage.mjs",
     "check:help-coverage": "node scripts/check-help-coverage.mjs",
     "check:unsafe": "node scripts/check-unsafe.mjs",
+    "check:bidi": "node scripts/check-bidi.mjs",
     "i18n:extract": "pnpm --filter @nb/i18n extract",
     "i18n:check": "pnpm --filter @nb/i18n check",
     "dev": "pnpm --filter @nb/web dev",

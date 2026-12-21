@@ -115,7 +115,7 @@ const MAX_AUTH_ANSWER = 64 * 1024;
 const MAX_EXPIRES_SECONDS = 4 * 60 * 60;
 const DEFAULT_EXPIRES_SECONDS = 60 * 60;
 
-export interface Tokens {
+interface Tokens {
   access: string;
   refresh: string;
   /** When the access token runs out (ms since 1970). */
@@ -142,7 +142,11 @@ export interface DropboxAuthOptions {
 function tokenStorage(): Storage | null {
   try {
     if (!staySignedInToDropbox()) {
-      localStorage.removeItem(TOKENS_KEY);
+      try {
+        localStorage.removeItem(TOKENS_KEY);
+      } catch {
+        // Blocked: this tab's storage is still usable.
+      }
       return sessionStorage;
     }
     return sessionStorage.getItem(TOKENS_KEY) ? sessionStorage : localStorage;
@@ -286,7 +290,7 @@ export class DropboxAuth {
    * Forgets the sign-in here at once (both places the tokens could be kept), so that a sign-in made
    * while Dropbox is still being told is never wiped by this one. Returns the tokens to revoke.
    */
-  forget(): Tokens | null {
+  private forget(): Tokens | null {
     const t = this.read();
     this.epoch++;
     this.refreshing = null;
@@ -302,7 +306,7 @@ export class DropboxAuth {
   }
 
   /** Tells Dropbox to drop a sign-in that has already been forgotten here (best effort). */
-  async revokeTokens(t: Tokens | null): Promise<void> {
+  private async revokeTokens(t: Tokens | null): Promise<void> {
     if (!t) return;
     await dropboxFetch(`${this.api}/2/auth/token/revoke`, { method: 'POST', headers: { authorization: `Bearer ${t.access}` } }, 'sign out of Dropbox').catch(() => {});
   }
@@ -348,10 +352,21 @@ export function setStaySignedInToDropbox(stay: boolean) {
     // Turning it off while signed in with the long-lived sign-in in this browser: it moves to this
     // tab (the person stays signed in until the tab closes), and the copy on disk goes, so the
     // refresh token does not outlive the choice (and cannot come back when the choice is turned on).
-    const kept = localStorage.getItem(TOKENS_KEY);
-    if (kept && !sessionStorage.getItem(TOKENS_KEY)) sessionStorage.setItem(TOKENS_KEY, kept);
-    localStorage.removeItem(TOKENS_KEY);
-    localStorage.removeItem(STAY_KEY);
+    // Only a sign-in the person chose to keep is moved: tokens left while the choice was off are not one.
+    const wasStaying = localStorage.getItem(STAY_KEY) === '1';
+    const kept = wasStaying ? localStorage.getItem(TOKENS_KEY) : null;
+    try {
+      if (kept && !sessionStorage.getItem(TOKENS_KEY)) sessionStorage.setItem(TOKENS_KEY, kept);
+    } catch {
+      // This tab cannot keep it (full or blocked): the sign-in ends, but never stays on disk.
+    } finally {
+      // Whatever happened above, the long-lived copy and the choice go.
+      try {
+        localStorage.removeItem(TOKENS_KEY);
+      } finally {
+        localStorage.removeItem(STAY_KEY);
+      }
+    }
   } catch {
     // Storage is blocked; the sign-in stays per tab.
   } finally {
@@ -405,41 +420,51 @@ export function redirectAnswer(state: string, waitMs = SIGN_IN_WAIT_MS): { done:
   return { done, stop, cancel };
 }
 
+/** What signInWithDropbox reaches for; only tests replace these. */
+export interface SignInEnv {
+  auth?: DropboxAuth;
+  appKey?: () => string | null;
+  redirectUri?: () => string;
+  /** Opens the sign-in window (the browser's window.open by default); null when blocked. */
+  open?: () => (SignInWindow & { opener: unknown; close: () => void }) | null;
+  waitMs?: number;
+}
+
 /**
  * Signs in to Dropbox in a window of its own (call it from a click, so the window may open), or
  * does nothing when already signed in. `stay` keeps the sign-in in this browser across visits.
+ * A new attempt replaces the one before it (a window closed on Dropbox's site cannot be seen to
+ * close, so that wait would otherwise hold for ten minutes): its wait ends as closed, its state is
+ * dead, and this attempt uses the new `stay`.
  */
-export function signInWithDropbox(stay?: boolean): Promise<DropboxUser> {
-  // A new attempt replaces the one before it (a window closed on Dropbox's site cannot be seen to
-  // close, so that wait would otherwise hold for ten minutes): its wait ends as closed, its state is
-  // dead, and this attempt uses the new `stay`.
-  return signIn(stay, ++attempt);
-}
-
-/** Counts sign-in attempts: only the latest one may close the shared sign-in window. */
-let attempt = 0;
-
-async function signIn(stay: boolean | undefined, mine: number): Promise<DropboxUser> {
-  const current = auth.user();
+export async function signInWithDropbox(stay?: boolean, env: SignInEnv = {}): Promise<DropboxUser> {
+  const a = env.auth ?? auth;
+  const current = a.user();
   if (current) return current;
   requireOnline(msg('Signing in to Dropbox'));
-  const appKey = dropboxAppKey();
+  const appKey = (env.appKey ?? dropboxAppKey)();
   if (!appKey) throw new Error(msg('Dropbox is not set up for this site.'));
   if (desktop()) throw new Error(msg('Dropbox Projects open in the browser version of redcolumn.'));
-  if (stay !== undefined) setStaySignedInToDropbox(stay);
   // Opened first, while the click still counts, then sent to Dropbox once the challenge is ready.
-  const popup = window.open('about:blank', 'nb-dropbox-sign-in', 'popup,width=560,height=720');
+  const popup = env.open ? env.open() : (window.open('about:blank', 'nb-dropbox-sign-in', 'popup,width=560,height=720') as ReturnType<NonNullable<SignInEnv['open']>>);
   if (!popup) throw new DriveAuthError(msg('The Dropbox sign-in window was blocked. Allow pop-ups for this site, then try again.'));
   // The window is ours (about:blank) until it is sent to Dropbox: cut its link back to this page first.
   popup.opener = null;
+  if (stay !== undefined) setStaySignedInToDropbox(stay);
+  // Only an attempt that really starts replaces the one before it: a refused one (offline, no app
+  // key, a blocked window) leaves the live attempt alone.
+  const mine = ++attempt;
   try {
-    return await completeDropboxSignIn({ appKey, redirectUri: dropboxRedirectUri(), popup, auth });
+    return await completeDropboxSignIn({ appKey, redirectUri: (env.redirectUri ?? dropboxRedirectUri)(), popup, auth: a, waitMs: env.waitMs });
   } catch (err) {
     // The window is the same named one for every attempt: a replaced attempt leaves it to its replacement.
     if (mine === attempt) popup.close();
     throw err;
   }
 }
+
+/** Counts sign-in attempts: only the latest one may close the shared sign-in window. */
+let attempt = 0;
 
 /** The window the sign-in sends to Dropbox's sign-in page. */
 export interface SignInWindow {
@@ -456,17 +481,34 @@ export async function completeDropboxSignIn(o: { appKey: string; redirectUri: st
   const state = newVerifier();
   // One sign-in at a time: an attempt still waiting is ended (as closed) before this one starts.
   cancelSignIn();
-  const answer = redirectAnswer(state, o.waitMs);
-  waiting = answer;
+  // Registered before anything is awaited, so a cancel at any point is seen: the attempt then ends
+  // as closed and never touches the window again (it may be a newer attempt's, or signed out of).
+  let cancelled = false;
+  let answer: ReturnType<typeof redirectAnswer> | null = null;
+  const handle = {
+    cancel: () => {
+      cancelled = true;
+      answer?.cancel();
+    },
+  };
+  waiting = handle;
+  const closed = () => new DriveAuthError(msg('Dropbox sign-in was closed.'));
   try {
     const challenge = await codeChallenge(verifier);
-    o.popup.location.href = authorizeUrl({ appKey: o.appKey, redirectUri: o.redirectUri, challenge, state });
-    const code = await answer.done;
+    if (cancelled) throw closed();
+    const url = authorizeUrl({ appKey: o.appKey, redirectUri: o.redirectUri, challenge, state });
+    answer = redirectAnswer(state, o.waitMs);
+    // A handler from the start: a cancel or a time limit can end the wait before anything awaits it.
+    const done = answer.done;
+    done.catch(() => {});
+    o.popup.location.href = url;
+    const code = await done;
+    if (cancelled) throw closed();
     // The same address as the sign-in page was given: Dropbox compares them exactly.
     return await o.auth.exchange(code, verifier, o.redirectUri);
   } finally {
-    answer.stop();
-    if (waiting === answer) waiting = null;
+    answer?.stop();
+    if (waiting === handle) waiting = null;
   }
 }
 

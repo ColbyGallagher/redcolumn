@@ -17,7 +17,7 @@ const EXPANSION = 0.4;
 export function pseudoLocalize(nodes: readonly IcuNode[], kind: 'accents' | 'bidi'): IcuNode[] {
   if (kind === 'bidi') {
     // The closing "…" stays last, outside the marks (see below).
-    return mapIcuText(nodes, (t) => (t.endsWith('…') ? `‮${t.slice(0, -1)}‬…` : `‮${t}‬`));
+    return mapIcuText(nodes, (t) => (t.endsWith('…') ? `\u202e${t.slice(0, -1)}\u202c…` : `\u202e${t}\u202c`));
   }
   let length = 0;
   const mapped = mapIcuText(nodes, (t) => {

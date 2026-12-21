@@ -20,6 +20,7 @@ import {
   parseDropboxLink,
   redirectAnswer,
   setStaySignedInToDropbox,
+  signInWithDropbox,
   signOutOfDropbox,
   subscribeDropboxUser,
 } from './dropbox';
@@ -748,8 +749,12 @@ test('signing out clears both places at once, so a sign-in made while Dropbox is
     await signInAgain();
     let release!: () => void;
     dbx.revokeGate = new Promise<void>((r) => (release = r));
+    // A copy in this browser too (the choice is on), so both places are shown to be cleared at once.
+    web.local.setItem(STAY, '1');
+    web.local.setItem(TOKENS, web.session.getItem(TOKENS)!);
     const out = signOutOfDropbox(a);
     assert.equal(web.session.getItem(TOKENS), null, 'forgotten before Dropbox has answered');
+    assert.equal(web.local.getItem(TOKENS), null, 'in this browser as well');
     assert.equal(a.user(), null);
     await signInAgain();
     release();
@@ -792,4 +797,212 @@ test('a refresh token Dropbox rotates is kept', async () => {
 
 test('Dropbox links with a user name or password are not offered', () => {
   for (const bad of ['https://user:pass@www.dropbox.com/scl/fo/abc/def', 'https://user@www.dropbox.com/sh/abc/def']) assert.equal(parseDropboxLink(bad), null, bad);
+});
+
+// ---- Cancelling while the challenge is being made ----
+
+/** Unhandled rejections seen while `run` and a few ticks after it. */
+async function unhandledDuring(run: () => Promise<void>): Promise<unknown[]> {
+  const seen: unknown[] = [];
+  const on = (reason: unknown) => void seen.push(reason);
+  process.on('unhandledRejection', on);
+  try {
+    await run();
+    await new Promise((r) => setTimeout(r, 50));
+  } finally {
+    process.off('unhandledRejection', on);
+  }
+  return seen;
+}
+
+test('cancelling a sign-in while its challenge is being made ends it as closed, never touches the window, and leaves no unhandled rejection', async () => {
+  const hrefs: string[] = [];
+  const popup = { location: { set href(url: string) { hrefs.push(url); } } };
+  let result: unknown;
+  const seen = await unhandledDuring(async () => {
+    const pending = completeDropboxSignIn({ appKey: KEY, redirectUri: REDIRECT, popup: popup as never, auth, waitMs: 3000 });
+    // Synchronously, before the SHA-256 digest of the challenge has settled.
+    const out = signOutOfDropbox(auth);
+    result = await pending.then(() => 'resolved', (e: Error) => e);
+    await out;
+  });
+  assert.ok(result instanceof DriveAuthError && /closed/.test((result as Error).message), 'ended as closed');
+  assert.deepEqual(hrefs, [], 'the window was never sent to Dropbox');
+  assert.deepEqual(seen, [], 'no unhandled rejection');
+});
+
+test('a sign-in replaced while its challenge is being made leaves the window to the new one', async () => {
+  const firstHrefs: string[] = [];
+  const first = completeDropboxSignIn({ appKey: KEY, redirectUri: REDIRECT, popup: { location: { set href(u: string) { firstHrefs.push(u); } } } as never, auth, waitMs: 3000 });
+  const firstResult = first.then(() => 'resolved', (e: Error) => e.message);
+  const secondHrefs: string[] = [];
+  const second = completeDropboxSignIn({ appKey: KEY, redirectUri: REDIRECT, popup: { location: { set href(u: string) { secondHrefs.push(u); } } } as never, auth, waitMs: 100 });
+  second.catch(() => {});
+  assert.match(await firstResult, /closed/);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(firstHrefs, []);
+  assert.equal(secondHrefs.length, 1);
+  await assert.rejects(second, /closed/);
+});
+
+// ---- signInWithDropbox ----
+
+/** A stand-in for the sign-in window: records where it was sent and whether it was closed. */
+function fakePopup(onNavigate?: (url: string) => void) {
+  const p = {
+    opener: 'page' as unknown,
+    hrefs: [] as string[],
+    closed: 0,
+    close() {
+      p.closed++;
+    },
+    location: {
+      set href(url: string) {
+        p.hrefs.push(url);
+        onNavigate?.(url);
+      },
+    },
+  };
+  return p;
+}
+
+/** Answers the sign-in sent to `url` the way Dropbox's redirect page would, with a code Dropbox accepts. */
+function answerSignIn(url: string) {
+  const q = new URL(url).searchParams;
+  const code = dbx.issueCode(q.get('code_challenge')!, q.get('redirect_uri')!);
+  post({ state: q.get('state'), code });
+}
+
+const signInEnv = (popup: ReturnType<typeof fakePopup> | null, waitMs = 2000) => ({ auth, appKey: () => KEY, redirectUri: () => REDIRECT, open: () => popup, waitMs });
+
+test('signInWithDropbox: signs in through its window, cuts the window\'s link to the page, and keeps the window open', async () => {
+  const web = webStorage();
+  try {
+    const popup = fakePopup(answerSignIn);
+    const user = await signInWithDropbox(undefined, signInEnv(popup));
+    assert.equal(user.email, 'hana@example.com');
+    assert.equal(popup.opener, null);
+    assert.equal(popup.hrefs.length, 1);
+    assert.equal(popup.closed, 0);
+  } finally {
+    web.restore();
+  }
+});
+
+test('signInWithDropbox: a retry uses the new "stay signed in" and replaces the abandoned attempt, whose window is left alone', async () => {
+  const web = webStorage();
+  try {
+    const first = fakePopup();
+    const firstResult = signInWithDropbox(false, signInEnv(first, 5000)).then(() => 'resolved', (e: Error) => e);
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(first.hrefs.length, 1, 'the first window was sent to Dropbox');
+    assert.equal(web.local.getItem(STAY), null, 'the first attempt chose to stay per tab');
+    // The window was closed on Dropbox's site, which the page cannot see: the person clicks again, choosing to stay.
+    const second = fakePopup(answerSignIn);
+    const user = await signInWithDropbox(true, signInEnv(second));
+    assert.equal(user.email, 'hana@example.com');
+    assert.equal(web.local.getItem(STAY), '1', 'the retry\'s choice is the one applied, not the first attempt\'s');
+    const e = await firstResult;
+    assert.ok(e instanceof DriveAuthError && /closed/.test((e as Error).message), 'the abandoned attempt ends at once as closed');
+    assert.equal(first.hrefs.length, 1, 'the abandoned attempt never touches a window again');
+    assert.equal(first.closed, 0, 'the replaced attempt leaves the shared window to its replacement');
+    assert.equal(second.closed, 0);
+    assert.equal(second.hrefs.length, 1);
+  } finally {
+    web.restore();
+  }
+});
+
+test('signInWithDropbox: an attempt that ends in failure closes its window, but only when it is the latest', async () => {
+  const web = webStorage();
+  try {
+    const popup = fakePopup();
+    await assert.rejects(signInWithDropbox(undefined, signInEnv(popup, 60)), /closed/);
+    assert.equal(popup.closed, 1, 'the latest attempt closes its own window when it fails');
+  } finally {
+    web.restore();
+  }
+});
+
+test('signInWithDropbox: a refused attempt (offline, no app key, blocked window) neither replaces the live one nor stops it closing its window', async () => {
+  const web = webStorage();
+  const navigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  try {
+    const live = fakePopup();
+    const liveResult = signInWithDropbox(undefined, signInEnv(live, 250)).then(() => 'resolved', (e: Error) => e);
+    await new Promise((r) => setTimeout(r, 30));
+    // No application key.
+    await assert.rejects(signInWithDropbox(undefined, { ...signInEnv(fakePopup()), appKey: () => null }), /not set up/);
+    // The browser blocks the window.
+    await assert.rejects(signInWithDropbox(undefined, signInEnv(null)), /blocked/);
+    // The device is offline.
+    Object.defineProperty(globalThis, 'navigator', { value: { onLine: false }, configurable: true, writable: true });
+    await assert.rejects(signInWithDropbox(undefined, signInEnv(fakePopup())), /network connection/);
+    Object.defineProperty(globalThis, 'navigator', navigator!);
+    // The live attempt was not cancelled by any of them.
+    assert.equal(await settledWithin(liveResult, 20), 'pending');
+    // And when it times out, it is still the latest attempt, so it closes the window.
+    const e = await liveResult;
+    assert.ok(e instanceof DriveAuthError);
+    assert.equal(live.closed, 1);
+  } finally {
+    if (navigator) Object.defineProperty(globalThis, 'navigator', navigator);
+    web.restore();
+  }
+});
+
+test('signInWithDropbox: an attempt refused before its window opens does not change "stay signed in"', async () => {
+  const web = webStorage();
+  try {
+    await assert.rejects(signInWithDropbox(true, signInEnv(null)), /blocked/);
+    assert.equal(web.local.getItem(STAY), null);
+  } finally {
+    web.restore();
+  }
+});
+
+test('signInWithDropbox: already signed in does nothing', async () => {
+  const web = webStorage();
+  try {
+    await signIn();
+    const popup = fakePopup();
+    const user = await signInWithDropbox(true, signInEnv(popup));
+    assert.equal(user.email, 'hana@example.com');
+    assert.equal(popup.hrefs.length, 0);
+    assert.equal(web.local.getItem(STAY), null);
+  } finally {
+    web.restore();
+  }
+});
+
+// ---- Turning "stay signed in" off ----
+
+test('turning "stay signed in" off does not bring a stray refresh token on disk back as a sign-in', () => {
+  const web = webStorage();
+  try {
+    // Left while the choice was off (so not a sign-in), and nothing in this tab.
+    web.local.setItem(TOKENS, JSON.stringify({ access: 'a', refresh: 'r', expiresAt: 9e15, user: { accountId: 'x', email: 'e@example.com', name: 'n' } }));
+    setStaySignedInToDropbox(false);
+    assert.equal(web.session.getItem(TOKENS), null, 'not copied into this tab');
+    assert.equal(web.local.getItem(TOKENS), null, 'and gone from the disk');
+    assert.equal(appAuth().user(), null);
+  } finally {
+    web.restore();
+  }
+});
+
+test('turning "stay signed in" off removes the token and the choice from the disk even when this tab cannot keep the session', () => {
+  const web = webStorage();
+  try {
+    web.local.setItem(STAY, '1');
+    web.local.setItem(TOKENS, JSON.stringify({ access: 'a', refresh: 'r', expiresAt: 9e15, user: { accountId: 'x', email: 'e@example.com', name: 'n' } }));
+    web.session.setItem = () => {
+      throw new Error('QuotaExceededError');
+    };
+    setStaySignedInToDropbox(false);
+    assert.equal(web.local.getItem(TOKENS), null, 'the refresh token does not stay on disk');
+    assert.equal(web.local.getItem(STAY), null, 'the choice is off');
+  } finally {
+    web.restore();
+  }
 });

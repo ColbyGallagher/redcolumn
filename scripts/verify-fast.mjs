@@ -13,6 +13,7 @@ const steps = [
   ['No new untested commands', 'pnpm', ['check:e2e-coverage']],
   ['Every command is in the help', 'pnpm', ['check:help-coverage']],
   ['No unsafe patterns', 'pnpm', ['check:unsafe']],
+  ['No raw bidirectional characters', 'pnpm', ['check:bidi']],
   ['Typecheck', 'pnpm', ['typecheck']],
   ['Unit tests', 'pnpm', ['test']],
 ];

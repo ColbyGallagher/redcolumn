@@ -214,7 +214,7 @@ test('readDropboxJson frees the stream after an answer that is too big', async (
 });
 
 test('dropbox names: no blank, padded or dotted-off names, no hidden controls or text reordering, no Windows device names', () => {
-  for (const bad of ['   ', ' a.pdf', 'a.pdf ', 'a.pdf.', '...', 'a.', ' ', 'a ', 'a\u0085b', 'a\u009fb', 'plan‮fdp.exe', 'a‎b', 'a‏b', 'a⁦b', 'a⁩b', 'a؜b']) assert.equal(isSafeDropboxName(bad), false, JSON.stringify(bad));
+  for (const bad of ['   ', ' a.pdf', 'a.pdf ', 'a.pdf.', '...', 'a.', '\u00a0', 'a\u00a0', 'a\u0085b', 'a\u009fb', 'plan\u202efdp.exe', 'a\u200eb', 'a\u200fb', 'a\u2066b', 'a\u2069b', 'a\u061cb']) assert.equal(isSafeDropboxName(bad), false, JSON.stringify(bad));
   for (const bad of ['CON', 'con', 'PRN', 'AUX', 'NUL', 'COM1', 'com9', 'LPT1', 'lpt9', 'COM¹', 'CON.txt', 'nul.tar.gz', 'Aux.pdf', 'CONIN$', 'CONOUT$']) assert.equal(isSafeDropboxName(bad), false, bad);
   for (const ok of ['CONFIG', 'console.log', 'COM0', 'COM10', 'LPT', 'my CON.pdf', 'auxiliary', 'a b', 'ünï']) assert.equal(isSafeDropboxName(ok), true, ok);
 });
@@ -230,5 +230,5 @@ test('dropbox names are limited by their UTF-8 bytes (255), not their UTF-16 len
 });
 
 test('a path is unsafe when any of its names is', () => {
-  for (const bad of ['/a/CON/b', '/a/ b', '/Plans/x.pdf.', 'ns:123/plan‮fdp.exe']) assert.equal(isSafeDropboxPath(bad), false, bad);
+  for (const bad of ['/a/CON/b', '/a/ b', '/Plans/x.pdf.', 'ns:123/plan\u202efdp.exe']) assert.equal(isSafeDropboxPath(bad), false, bad);
 });

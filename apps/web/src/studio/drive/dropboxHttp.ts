@@ -127,7 +127,7 @@ export function isSafeDropboxName(name: unknown): name is string {
   // Not empty after trimming, no space at either end, no trailing dot (Dropbox's API and Windows both refuse them).
   if (name !== name.trim() || name.endsWith('.')) return false;
   // No separator, no control character (C0, DEL, C1), and nothing that reorders text (a name must display as it is stored).
-  if (/[\\/\u0000-\u001f\u007f-\u009f؜‎‏‪-‮⁦-⁩]/.test(name)) return false;
+  if (/[\\/\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(name)) return false;
   // Windows device names (CON, NUL, COM1, ...), with or without an extension, cannot be saved or synced on Windows.
   // This also hides a Dropbox folder with such a name (legal on a Mac): the app could not keep it on Windows either.
   return !WINDOWS_DEVICE_NAME.test(name);
