@@ -1,7 +1,9 @@
 /** One entry name: no control or reserved characters, no trailing dots or spaces (Windows drops them), never empty, `.` or `..`. */
 function safeName(name: string): string {
   const safe = name.replace(/[\x00-\x1f\x7f\\/:*?"<>|]+/g, '-').trim().replace(/[. ]+$/, '');
-  return safe && safe !== '.' && safe !== '..' ? safe : 'file.pdf';
+  if (!safe || safe === '.' || safe === '..') return 'file.pdf';
+  // Windows reserves device names, with or without an extension (CON, nul.pdf, COM1.tar.gz).
+  return /^(con|prn|aux|nul|com[1-9]|lpt[1-9]) *(\.|$)/i.test(safe) ? `_${safe}` : safe;
 }
 
 /**

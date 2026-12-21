@@ -23,3 +23,9 @@ test('trailing dots and spaces go, and names differing only by them stay unique'
   const names = uniqueEntryNames([{ name: 'plan.pdf' }, { name: 'plan.pdf.' }, { name: 'plan.pdf. .' }, { name: 'plan.pdf ' }]).map((f) => f.name);
   assert.deepEqual(names, ['plan.pdf', 'plan (2).pdf', 'plan (3).pdf', 'plan (4).pdf']);
 });
+
+test('Windows device names are prefixed, bare or with an extension, whatever their case', () => {
+  const names = uniqueEntryNames([{ name: 'CON.pdf' }, { name: 'nul' }, { name: 'Com1.tar.gz' }, { name: 'lpt9.pdf' }, { name: 'AUX .pdf' }, { name: 'console.pdf' }, { name: 'com0.pdf' }, { name: '_CON.pdf' }]).map((f) => f.name);
+  // 'AUX .pdf' (a space before the dot) is also the device AUX on Windows; console and com0 are ordinary names.
+  assert.deepEqual(names, ['_CON.pdf', '_nul', '_Com1.tar.gz', '_lpt9.pdf', '_AUX .pdf', 'console.pdf', 'com0.pdf', '_CON (2).pdf']);
+});
