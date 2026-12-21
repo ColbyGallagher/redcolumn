@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { copyFile, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { copyFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import pg from 'pg';
@@ -9,6 +8,7 @@ import { runCli } from './cli.ts';
 import { createPool } from './db.ts';
 import { checkMigrations, DEFAULT_MIGRATIONS_DIR, listMigrationFiles, runMigrations } from './migrate.ts';
 import { RLS_TABLES } from './schema.ts';
+import { makeTempDir } from '../../../scripts/lib/safe-node.mjs';
 
 // Schema v1 checks against a real Postgres 17. Each run creates its own empty database and a
 // reader role without BYPASSRLS, so it does not touch the database the other integration tests use.
@@ -173,7 +173,7 @@ describe('schema v1 (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_URL is not
     const url = new URL(DATABASE_URL!);
     url.pathname = `/${name}`;
     const old = createPool(url.toString());
-    const earlier = await mkdtemp(join(tmpdir(), 'rc-migrations-'));
+    const earlier = makeTempDir('rc-migrations-');
     try {
       for (const file of listMigrationFiles().filter((f) => f.version < '0004')) {
         await copyFile(join(DEFAULT_MIGRATIONS_DIR, file.filename), join(earlier, file.filename));

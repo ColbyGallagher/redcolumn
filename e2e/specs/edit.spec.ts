@@ -425,7 +425,7 @@ test.describe('edit', () => {
     await app.tool('text');
     await app.drag([300, 450], [500, 500]);
     await app.page.keyboard.type('Check teh layout');
-    await app.page.keyboard.press('Control+Enter');
+    await app.page.keyboard.press('ControlOrMeta+Enter');
     await app.cmd('edit.checkSpelling');
     const dialog = app.page.locator('.modal').filter({ hasText: 'Check Spelling' });
     await expect(dialog).toContainText('teh');
@@ -436,7 +436,7 @@ test.describe('edit', () => {
     await app.tool('text');
     await app.drag([300, 450], [500, 500]);
     await app.page.keyboard.type('Check the layout');
-    await app.page.keyboard.press('Control+Enter');
+    await app.page.keyboard.press('ControlOrMeta+Enter');
     await app.cmd('edit.checkSpelling');
     await expect(app.page.locator('.modal').filter({ hasText: 'Check Spelling' })).toContainText('No spelling mistakes found.');
   });

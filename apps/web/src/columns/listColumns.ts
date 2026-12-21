@@ -479,15 +479,47 @@ export function commentListMarkups(markups: readonly Markup[]): Markup[] {
   return markups.filter((m) => !skip.has(m.id));
 }
 
-/** Rows filtered and sorted as the list shows them. */
+/**
+ * A markup's cells, kept per markup between rebuilds of the list. Markups are never changed in
+ * place (an edit makes a new object), so a markup seen before has the same cells while the list's
+ * context is the same. Each entry remembers the context it was worked out for, so an entry from
+ * another context (scale, columns, statuses, sheets, Spaces, assemblies) is never used.
+ * Settings that cells read outside the context (number format, language) only change on restart.
+ */
+export type CellCache = WeakMap<Markup, { ctx: CellContext; cells: Record<string, Cell> }>;
+
+/** `cellsFor`, from `cache` when this markup's cells were worked out before for this context. */
+export function cachedCells(m: Markup, ctx: CellContext, cache?: CellCache): Record<string, Cell> {
+  if (!cache) return cellsFor(m, ctx);
+  const hit = cache.get(m);
+  if (!hit || hit.ctx !== ctx) {
+    const cells = cellsFor(m, ctx);
+    cache.set(m, { ctx, cells });
+    return cells;
+  }
+  let cells = hit.cells;
+  if (!m.seq && ctx.idLabel) {
+    // A temporary ID (a live session's, until the server numbers the markup) can change while the markup does not.
+    const label = ctx.idLabel(m) ?? '';
+    if (cells.seq?.text !== label) {
+      // Formula columns can read [ID], so work every cell out again.
+      cells = cellsFor(m, ctx);
+      cache.set(m, { ctx, cells });
+    }
+  }
+  return cells;
+}
+
+/** Rows filtered and sorted as the list shows them. `cache` keeps each markup's cells between calls. */
 export function buildRows(
   markups: readonly Markup[],
   ctx: CellContext,
   filters: Readonly<Record<string, string>>,
   sort: SortState | null,
   advanced: AdvancedFilter | null = null,
+  cache?: CellCache,
 ): ListRowData[] {
-  const rows = commentListMarkups(markups).map((m) => ({ markup: m, cells: cellsFor(m, ctx) }));
+  const rows = commentListMarkups(markups).map((m) => ({ markup: m, cells: cachedCells(m, ctx, cache) }));
   const active = Object.entries(filters).filter(([, f]) => f.trim());
   const shown = active.length || advanced?.rules.length ? rows.filter((r) => active.every(([k, f]) => matchesFilter(r.cells[k], f)) && matchesAdvanced(r.cells, advanced)) : rows;
   const base = (a: ListRowData, b: ListRowData) => a.markup.pageIndex - b.markup.pageIndex || a.markup.createdAt - b.markup.createdAt;
