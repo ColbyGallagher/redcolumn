@@ -7,7 +7,7 @@ import type { DrawingSet } from '../storage/sets';
 import { collectGroupFileIds, flattenGroupsInOrder, groupPath, type FileGroup } from '../storage/fileGroups';
 import type { ColourMode } from '../documents/process';
 import type { HeaderFooterSpec } from '../documents/headerFooter';
-import type { DigitalIdRecord } from '../documents/digitalIds';
+import type { DigitalIdRecord } from '../documents/digitalIdStore';
 import type { SavedSignature } from '../signatures/signatures';
 import type { StampDef } from '@nb/markup';
 import { PAGE_SIZES } from '../documents/pageSizes';
