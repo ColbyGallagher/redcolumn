@@ -32,8 +32,8 @@ import { harden, installMenu, installPermissions } from './security';
 import { DesktopServers } from './servers';
 import { isSmokeRun, lockHeldMessage, smokeUserData } from './smoke';
 import { checkHotFolderTiming, HotFolder } from './hot-folder';
-import { convertOfficeBeside, findSoffice, isOfficeFile, officeArguments, stopOfficeConversions, type OfficeResult } from './office';
-import { staplerArguments } from './pdf-args';
+import { convertOfficeBeside, findSoffice, isOfficeFile, officeArguments, officeFailureText, showOnce, stopOfficeConversions, type OfficeResult } from './office';
+import { pdfArguments, staplerArguments } from './pdf-args';
 import { createUpdater } from './updater';
 import { blockedRequests, describePolicy, failedPolicy, loadPolicy, type ManagedPolicy } from './policy';
 import { MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, WindowStateStore, type SavedWindowState } from './window-state';
@@ -54,34 +54,52 @@ const noteArgv = (argv: readonly string[]) => {
   if (queue) queue.noteArgv(argv);
   else waitingArgv.push([...argv]);
 };
+/** True once the first window has been made: from then on a file goes to a window, or to a new one when all were closed. */
+let appStarted = false;
+/**
+ * Opens a file this app made or took in (a converted PDF, a hot-folder file). With every window
+ * closed (macOS keeps the app running) it opens a new window for it; queued by noteArgv it would
+ * wait for a window that is not coming.
+ */
+function openInApp(file: string) {
+  if (!pdfArguments([file]).length) return;
+  if (appStarted) openIntoWindow(focusedLaunches, () => createWindow(), () => quitting, file);
+  else noteArgv([file]);
+}
 /**
  * Converts office files to PDFs beside them and opens those. Without LibreOffice it says where to
- * get it; a conversion that fails says so, with LibreOffice's message.
+ * get it; a conversion that fails says so (in words with no file path in them).
  */
 async function openOfficeFiles(files: readonly string[]) {
-  const soffice = findSoffice();
   for (const file of files) {
-    const result = await convertOfficeBeside(path.resolve(file), soffice);
-    if (result.ok) noteArgv([result.pdf]);
+    // Looked for each time: LibreOffice may have been installed since the last file.
+    const result = await convertOfficeBeside(path.resolve(file), findSoffice());
+    if (result.ok) openInApp(result.pdf);
     else if (await officeFailed(file, result)) return;
   }
 }
 
+/** The "install LibreOffice" question: one at a time, and not again for the rest of the same batch of files. */
+const askToInstallLibreOffice = showOnce(async () => {
+  const choice = await dialog.showMessageBox({
+    type: 'info',
+    message: t('Word, Excel and PowerPoint files open in redcolumn once LibreOffice is installed.'),
+    detail: t('redcolumn uses LibreOffice (free) on this computer to turn them into PDFs. Nothing is uploaded. Install it, then open the file again.'),
+    buttons: [t('Get LibreOffice'), t('OK')],
+    defaultId: 1,
+  });
+  if (choice.response === 0) void shell.openExternal('https://www.libreoffice.org/download/download-libreoffice/');
+}, 10_000);
+
 /** Tells the person why an office file did not open. True when LibreOffice is missing (no use trying the rest). */
 async function officeFailed(file: string, result: Exclude<OfficeResult, { ok: true }>): Promise<boolean> {
   if (result.reason === 'not-installed') {
-    const choice = await dialog.showMessageBox({
-      type: 'info',
-      message: t('Word, Excel and PowerPoint files open in redcolumn once LibreOffice is installed.'),
-      detail: t('redcolumn uses LibreOffice (free) on this computer to turn them into PDFs. Nothing is uploaded. Install it, then open the file again.'),
-      buttons: [t('Get LibreOffice'), t('OK')],
-      defaultId: 1,
-    });
-    if (choice.response === 0) void shell.openExternal('https://www.libreoffice.org/download/download-libreoffice/');
+    await askToInstallLibreOffice();
     return true;
   }
-  dialog.showErrorBox(t('This file could not be converted to PDF'), `${path.basename(file)}
-${result.detail ?? ''}`.trim());
+  // The technical detail (it can hold local paths, LibreOffice's own output) goes to the log; the person gets words with no path in them.
+  console.warn(`Office file not converted (${result.reason}, ${result.problem ?? 'unknown'}): ${path.basename(file)}: ${result.detail ?? ''}`);
+  dialog.showErrorBox(t('This file could not be converted to PDF'), `${path.basename(file)}\n${officeFailureText(result)}`);
   return false;
 }
 
@@ -528,12 +546,12 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   const hotDir = path.join(app.getPath('documents'), 'redcolumn', 'Hot Folder');
   let hot: HotFolder | null = null;
   if (!smoke && process.env.RECOLUMN_E2E !== '1' && (await fs.lstat(hotDir).then((s) => s.isDirectory() && !s.isSymbolicLink()).catch(() => false))) {
-    const soffice = findSoffice();
     hot = new HotFolder({
       dir: hotDir,
-      open: (file) => noteArgv([file]),
+      open: (file) => openInApp(file),
       convert: async (file) => {
-        const result = await convertOfficeBeside(file, soffice);
+        // LibreOffice is looked for each time, so installing it (as the dialog says) works without a restart.
+        const result = await convertOfficeBeside(file, findSoffice());
         if (result.ok) return result.pdf;
         void officeFailed(file, result);
         return null;
@@ -604,6 +622,7 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
 
   app.on('web-contents-created', (_event, contents) => harden(contents));
   createWindow();
+  appStarted = true;
   // open-file from here on (Finder Open With on a running app): to the front window, or a new one if all were closed.
   openFiles.start((filePath) => {
     if (isOfficeFile(filePath)) void openOfficeFiles([filePath]);

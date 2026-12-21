@@ -22766,6 +22766,10 @@ msgid "DWG and DXF drawings"
 msgstr "Dessins DWG et DXF"
 
 #: apps/web/src/desktop/mainStrings.ts
+msgid "Every file name for the PDF beside the original is already taken."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
 msgid "Excel Workbook"
 msgstr "Classeur Excel"
 
@@ -22775,6 +22779,18 @@ msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts apps/web/src/storage/diskHandles.ts
 msgid "IFC models"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "LibreOffice could not be started."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "LibreOffice could not turn this file into a PDF. It may be damaged, protected with a password, or in a format it does not support."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "LibreOffice took too long and was stopped."
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
@@ -22818,7 +22834,35 @@ msgid "Sign-in did not finish."
 msgstr "La connexion n’a pas abouti."
 
 #: apps/web/src/desktop/mainStrings.ts
+msgid "The file could not be converted to PDF."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "The file is empty."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "The file is in use by another program. Close it and try again."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "The file is larger than 100 MB, the most that is converted."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "The file was not found. It may have been moved or deleted."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "There is not enough free disk space to convert this file."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
 msgid "This file could not be converted to PDF"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "This is not a Word, Excel, PowerPoint or OpenDocument file that can be converted, or its name cannot be used."
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
@@ -22828,6 +22872,10 @@ msgstr ""
 #: apps/web/src/desktop/mainStrings.ts
 msgid "You can close this window and return to redcolumn."
 msgstr "Vous pouvez fermer cette fenêtre et revenir à redcolumn."
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "redcolumn could not read or write the file or its folder. Check that you may change that folder."
+msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
 msgid "redcolumn uses LibreOffice (free) on this computer to turn them into PDFs. Nothing is uploaded. Install it, then open the file again."
