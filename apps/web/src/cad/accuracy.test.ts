@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { PDFDocument, PDFArray, PDFRawStream, decodePDFRawStream } from 'pdf-lib';
+import { PDFDocument, PDFArray, PDFRawStream } from 'pdf-lib';
+import { decodePdfStream } from '@nb/markup/inflate';
 import { convertCad } from './convert';
 import { readDxf } from './dxf';
 import { arcCmds, arcInterval } from './geom';
@@ -78,7 +79,7 @@ test('MTEXT tolerance heights restore after braces and reach the actual PDF text
     assert.ok(stream instanceof PDFRawStream);
     return stream;
   });
-  const ops = streams.map((stream) => new TextDecoder().decode(decodePDFRawStream(stream).decode())).join('\n');
+  const ops = streams.map((stream) => new TextDecoder().decode(decodePdfStream(stream))).join('\n');
   const sizes = [...ops.matchAll(/^([\d.-]+) [^\n]+ Tm$/gm)].map((m) => Number(m[1]));
   assert.equal(sizes.length, 3);
   assert.ok(Math.abs(sizes[1]! / sizes[0]! - 0.7) < 1e-6);

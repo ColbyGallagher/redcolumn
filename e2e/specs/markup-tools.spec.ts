@@ -1,4 +1,4 @@
-import { expect, test, type App } from '../support/app.ts';
+import { expect, ONE_ROW, test, type App } from '../support/app.ts';
 import type { Pt } from '../support/driver.ts';
 
 // Every markup tool on the toolbar (MARKUP_GROUPS in apps/web/src/components/ToolBar.tsx): draw it
@@ -19,7 +19,7 @@ function expectPoints(actual: [number, number][], expected: readonly Pt[]) {
 async function typeAndCommit(app: App, text: string) {
   await expect(app.page.locator('div.text-editor')).toBeVisible();
   await app.page.keyboard.type(text);
-  await app.page.keyboard.press('Control+Enter');
+  await app.page.keyboard.press('ControlOrMeta+Enter');
   await expect(app.page.locator('div.text-editor')).toHaveCount(0);
 }
 
@@ -55,6 +55,8 @@ const CLICK: { tool: string; clicks: readonly Pt[]; finish?: 'enter'; points: re
 ];
 
 test.describe('markup tools', () => {
+  // The specs below reach controls the one-row toolbar folds into More (app.moreTools()), so it is on.
+  test.use({ settings: ONE_ROW });
   test.beforeEach(async ({ app }) => {
     await app.open('plan.pdf');
   });
@@ -98,6 +100,8 @@ test.describe('markup tools', () => {
     const type = app.page.getByRole('combobox', { name: 'Arrowheads' });
     const size = app.page.locator('input[aria-label="Arrow size"]');
     await app.tool('length');
+    // On the one-row toolbar the arrow controls are past the bar's end, in More.
+    await app.moreTools();
     await expect(type).toBeVisible();
     await expect(size).toBeVisible();
 
@@ -401,7 +405,11 @@ test.describe('markup tools', () => {
     await app.page.getByText('Change Colours…', { exact: true }).click();
     const dialog = app.page.locator('.modal').filter({ hasText: 'Each colour the picture mostly uses' });
     await expect(dialog.getByLabel('New colour for #ff0000')).toBeVisible();
-    await dialog.getByLabel('New colour for #ff0000').fill('#0000ff');
+    // The swatch opens the colour menu; a typed hex applies like any other colour.
+    await dialog.getByLabel('New colour for #ff0000').click();
+    const menu = app.page.getByRole('dialog', { name: 'New colour for #ff0000' });
+    await menu.getByLabel('New colour for #ff0000: hex').fill('#0000ff');
+    await menu.getByLabel('New colour for #ff0000: hex').press('Enter');
     // The preview shows the new colour while the current picture keeps the old one.
     const centre = (label: string) =>
       dialog.getByLabel(label).evaluate((el) => {
@@ -484,6 +492,7 @@ test.describe('markup tools', () => {
 
     // The pickers offer it, and open the manager from their last entry.
     await app.tool('line');
+    await app.moreTools();
     const picker = app.page.getByRole('combobox', { name: 'Line style' }).first();
     await picker.click();
     const list = app.page.getByRole('listbox', { name: 'Line styles' });
@@ -502,6 +511,8 @@ test.describe('markup tools', () => {
     const [m] = await app.raw();
     expect(m).toMatchObject({ style: { lineStyle: { name: 'E2E Gas', spec: [true, [0, 6, -3, ['G', 'Helvetica', 6, false, false, true]]] } } });
     // Escape closes without picking; the last entry opens the manager and leaves the pick as it was.
+    // (Drawing closed the More panel the picker is in.)
+    await app.moreTools();
     await picker.press('ArrowDown');
     await expect(list).toBeVisible();
     await app.page.keyboard.press('Escape');
@@ -519,6 +530,7 @@ test.describe('markup tools', () => {
     await app.tool('select');
     const edge = await app.at([400, A[1]]);
     await app.page.mouse.click(edge.x, edge.y);
+    await app.moreTools();
     // The pattern menu is a list box: a combobox with options.
     await app.page.getByRole('combobox', { name: 'Hatch pattern', exact: true }).first().click();
     await app.page.getByRole('option', { name: 'Horizontal' }).first().click();
@@ -535,7 +547,7 @@ test.describe('markup tools', () => {
     [m] = await app.raw();
     expect(m).toMatchObject({ style: { hatchColor: '#123456' } });
     await app.page.getByRole('button', { name: 'Hatch color' }).click();
-    await expect(menu.getByRole('button', { name: 'Custom #123456' })).toBeVisible();
+    await expect(menu.getByRole('button', { name: 'Recent #123456' })).toBeVisible();
 
     // "Same as line" clears it.
     await menu.getByRole('button', { name: 'Same as line' }).click();
@@ -576,6 +588,7 @@ test.describe('markup tools', () => {
     const highlight = app.page.getByRole('checkbox', { name: 'Highlight', exact: true });
 
     await select([line!.id]);
+    await app.moreTools();
     await expect(highlight).not.toBeChecked();
     await highlight.check();
     let ms = await app.raw();
@@ -608,6 +621,7 @@ test.describe('markup tools', () => {
     // Ribbon Blend mode and Highlight with Properties closed.
     await app.tool('select');
     await select([cloud1.id, callout1.id]);
+    await app.moreTools();
     const ribbonBlend = app.page.getByRole('combobox', { name: 'Blend mode', exact: true });
     const ribbonHighlight = app.page.getByRole('checkbox', { name: 'Highlight', exact: true });
     await expect(ribbonBlend).toHaveValue('normal');
@@ -646,8 +660,9 @@ test.describe('markup tools', () => {
     expect(ms.find((m) => m.id === cloud1.id)!.style).not.toHaveProperty('blendMode');
   });
 
-  test('custom colors: dragging the native picker saves one color, and it survives a reload', async ({ app }) => {
+  test('custom colors: dragging the native picker adds one recent color, and it survives a reload', async ({ app }) => {
     await app.tool('rect');
+    await app.moreTools();
     const fill = app.page.getByRole('button', { name: 'Fill color' });
     await fill.click();
     const menu = app.page.getByRole('dialog', { name: 'Fill color' });
@@ -660,14 +675,43 @@ test.describe('markup tools', () => {
       }
       el.dispatchEvent(new Event('change', { bubbles: true }));
     });
-    await expect(menu.getByRole('button', { name: /^Custom #/ })).toHaveCount(1);
-    await expect(menu.getByRole('button', { name: 'Custom #334455' })).toBeVisible();
+    await expect(menu.getByRole('button', { name: /^Recent #/ })).toHaveCount(1);
+    await expect(menu.getByRole('button', { name: 'Recent #334455' })).toBeVisible();
 
     await app.page.reload();
     await app.open('plan.pdf');
     await app.tool('rect');
+    await app.moreTools();
     await app.page.getByRole('button', { name: 'Fill color' }).click();
-    await expect(app.page.getByRole('dialog', { name: 'Fill color' }).getByRole('button', { name: 'Custom #334455' })).toBeVisible();
+    await expect(app.page.getByRole('dialog', { name: 'Fill color' }).getByRole('button', { name: 'Recent #334455' })).toBeVisible();
+  });
+
+  test('Create Similar: the right-click menu arms the tool with the markup\'s style, label, comment and layer', async ({ app }) => {
+    await app.tool('rect');
+    await app.drag(A, B);
+    // Give it a look, label, comment and layer that no new rectangle starts with.
+    await app.page.evaluate(() => {
+      const store = window.__nb.tools.store as unknown as { all(): { id: string; style: object }[]; update(id: string, patch: object): void };
+      const [m] = store.all();
+      store.update(m!.id, { style: { ...m!.style, stroke: '#00aa55', width: 4 }, label: 'Tile 1', comment: 'Check the grout', layer: 'Floor finishes' });
+    });
+    await app.tool('select');
+
+    // Right-click on the rectangle's top edge, midway between the two drag points.
+    const edge = await app.at([(A[0] + B[0]) / 2, A[1]]);
+    await app.page.mouse.click(edge.x, edge.y, { button: 'right' });
+    await app.page.locator('.ctx-menu').getByRole('menuitem', { name: 'Create Similar' }).click();
+
+    // The tool is armed, not placed yet: draw again, away from the first rectangle.
+    await expect.poll(async () => (await app.toolState()).tool).toBe('rect');
+    await app.drag([600, 300], [800, 380]);
+    const rects = (await app.raw()).filter((m) => m.type === 'rect');
+    expect(rects).toHaveLength(2);
+    const [orig, copy] = rects as { id: string; style: { stroke: string; width: number }; label?: string; comment?: string; layer?: string; points: [number, number][] }[];
+    expect(copy!.id).not.toBe(orig!.id);
+    expectPoints(copy!.points, [[600, 300], [800, 380]]);
+    expect(copy!.style).toMatchObject({ stroke: '#00aa55', width: 4 });
+    expect(copy).toMatchObject({ label: 'Tile 1', comment: 'Check the grout', layer: 'Floor finishes' });
   });
 
   test.afterEach(async ({ app }) => {

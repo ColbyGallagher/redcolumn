@@ -302,6 +302,17 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
    */
   numberMarkups() {
     if (this.locked) return;
+    // Almost always every markup has an ID of its own: find that out without sorting them all.
+    const ids = new Set<number>();
+    let unsettled = false;
+    for (const m of this.map.values()) {
+      if (!m.seq || ids.has(m.seq)) {
+        unsettled = true;
+        break;
+      }
+      ids.add(m.seq);
+    }
+    if (!unsettled) return;
     const order = (a: Markup, b: Markup) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
     const taken = new Set<number>();
     const pending: Markup[] = [];
@@ -1089,7 +1100,8 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
 
   /**
    * Forgets which of the PDF's own annotations were imported on these pages (their pages were
-   * replaced, so the old /Annots indices no longer apply), and the maps registered on them.
+   * replaced, so the old /Annots indices no longer apply), the maps registered on them, and the
+   * sheet information read from them.
    */
   forgetImported(pages: Iterable<number>) {
     if (this.locked) return;
@@ -1107,6 +1119,8 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
       if (this.meta.has('geo')) this.meta.set('geo', this.geoSnapshot.filter((g) => !replaced.has(g.pageIndex)));
       if (this.meta.has('geoEdited')) this.meta.set('geoEdited', this.geoEditedPages().filter((p) => !replaced.has(p)));
       this.meta.delete('geoChecked');
+      // Their sheet numbers were read from the old pages: read again (one a person typed stays).
+      for (const p of replaced) if (this.sheets.get(String(p)) && this.sheets.get(String(p))!.source !== 'manual') this.sheets.delete(String(p));
     }, DETECTION);
   }
 

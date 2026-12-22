@@ -277,7 +277,7 @@ describe('static web serving helpers', () => {
   });
 
   it('resolves safe static paths and rejects path traversal attempts', () => {
-    const root = '/tmp/fictional-web-dist';
+    const root = '/fictional-web-dist';
     const ok = resolveStaticPath(root, '/assets/app-1234.js?v=1');
     assert.equal(ok.ok, true);
     if (ok.ok) {
