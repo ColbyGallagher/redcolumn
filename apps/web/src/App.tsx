@@ -8408,6 +8408,21 @@ export function App() {
             return [{ label: msg('Delete Selected from Count'), disabled: ro || theirs || !!first.locked || !items.length || items.length >= first.points.length, onClick: () => c.tools.deleteCountItems(first.id, items) }] as MenuEntry[];
           })()
         : []),
+      {
+        // Arms the tool that drew this markup with its look, subject, label, comment and layer.
+        label: msg('Create Similar'),
+        disabled: ro || !one,
+        onClick: () => {
+          const item: ToolChestItem = {
+            id: crypto.randomUUID(),
+            ...toolChestItemOf(first, store),
+            ...(first.label ? { markupLabel: first.label } : {}),
+            ...(first.comment ? { comment: first.comment } : {}),
+            ...(first.layer ? { layer: first.layer } : {}),
+          };
+          useToolItem(item, 'style');
+        },
+      },
       SEP,
       { label: msg('Round All Corners'), checked: allRound, disabled: ro || !roundable.some((m) => !m.locked && store.mayEdit(m)), onClick: () => roundCorners(store, ms, !allRound) },
       ...(ms.some((m) => m.type === 'image' && m.image)
