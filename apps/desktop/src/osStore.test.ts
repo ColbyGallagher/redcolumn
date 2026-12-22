@@ -4,7 +4,9 @@ import { createHash, X509Certificate } from 'node:crypto';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { cleanLabel, encodePowerShell, issuersOf, OsStore, parseFindIdentity, parseWindowsListing, parseWindowsSignature, pemCertificates, signsDocuments, spawnRunner, storeOfRef, windowsPowerShell, type RunResult, type Runner } from './osStore.ts';
+import * as osStore from './osStore.ts';
+import { cleanLabel, encodePowerShell, issuersOf, LIST_LIMIT_MS, OsStore, parseFindIdentity, parseWindowsListing, parseWindowsSignature, pemCertificates, SIGN_LIMIT_MS, signsDocuments, spawnRunner, storeOfRef, StoreRunError, windowsPowerShell, type RunOptions, type RunResult, type Runner } from './osStore.ts';
+import { CALL_TIMEOUT_MS } from './token-ipc.ts';
 import { ecdsaToDer, MAX_ECDSA_RAW } from './der.ts';
 import { TokenService } from './token.ts';
 import { makeTempDir } from './safe.ts';
@@ -45,7 +47,8 @@ const made = (() => {
   return true;
 })();
 const noCerts = made ? false : 'OpenSSL is not installed';
-const sha1 = (d: Uint8Array) => createHash('sha1').update(d).digest('hex');
+/** A certificate's SHA-1 as OpenSSL prints it: an independent source, the code under test uses Node's X509Certificate.fingerprint. */
+const sha1 = (name: string) => /Fingerprint=([0-9A-Fa-f:]+)/.exec(run(['x509', '-in', `${name}.pem`, '-noout', '-fingerprint', '-sha1']).toString())![1]!.replaceAll(':', '').toLowerCase();
 
 test('parseFindIdentity reads each identity once, with or without a trust problem', () => {
   // The shape of `security find-identity` (no -v): every identity, then the valid ones again.
@@ -113,8 +116,8 @@ function fakeRunner(answers: (command: string, args: string[], options?: { input
 }
 
 test('Keychain IDs are listed with their chain, code signing identities left out', { skip: noCerts }, async () => {
-  const person = sha1(der('person')).toUpperCase();
-  const code = sha1(der('code')).toUpperCase();
+  const person = sha1('person').toUpperCase();
+  const code = sha1('code').toUpperCase();
   const { runner } = fakeRunner((_c, args) => {
     if (args[0] === 'find-identity') return { code: 0, stdout: Buffer.from(`  1) ${person} "Pat Example"\n  2) ${code} "Code Signer"\n`) };
     return { code: 0, stdout: Buffer.from(pem('code') + pem('ca') + pem('person')) };
@@ -235,10 +238,11 @@ test('the parsers survive hostile and truncated output', () => {
   assert.deepEqual(pemCertificates('-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----'), []);
   assert.deepEqual(pemCertificates(`-----BEGIN CERTIFICATE-----${'A'.repeat(200_000)}-----END CERTIFICATE-----`), [], 'bigger than any certificate');
   assert.deepEqual(parseWindowsListing(`K ${'A'.repeat(200_000)}\nC !!!\nK`), { keys: [], pool: [] });
-  // Many begin markers with no end marker do not take quadratic time.
+  // Many begin markers are scanned once (indexOf), not retried from each: a wide limit, only to catch a quadratic scan.
   const started = Date.now();
-  assert.deepEqual(pemCertificates('-----BEGIN CERTIFICATE-----\nAAAA\n'.repeat(20_000)), []);
-  assert.ok(Date.now() - started < 2000, 'linear time');
+  assert.deepEqual(pemCertificates('-----BEGIN CERTIFICATE-----\nAAAA\n'.repeat(200_000)), []);
+  assert.deepEqual(pemCertificates(`${'-----BEGIN CERTIFICATE-----\nAAAA\n'.repeat(200_000)}-----BEGIN CERTIFICATE-----\nAQID\n-----END CERTIFICATE-----`), [new Uint8Array([1, 2, 3])]);
+  assert.ok(Date.now() - started < 20_000, 'linear time');
   // At most MAX_CERTIFICATES identities and certificates are kept.
   const many = Array.from({ length: 5000 }, (_, i) => `  ${i + 1}) ${i.toString(16).padStart(40, '0')} "n"`).join('\n');
   assert.equal(parseFindIdentity(many).length, 2000);
@@ -254,8 +258,18 @@ test('labels from the system lose control and direction characters and are cut s
 test('windowsPowerShell is the System32 one, and a strange SystemRoot is not used', () => {
   assert.equal(windowsPowerShell({ SystemRoot: 'C:\\Windows' }), 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
   assert.equal(windowsPowerShell({ windir: 'D:\\WINNT\\' }), 'D:\\WINNT\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
-  for (const root of ['', 'Windows', '..\\x', 'C:\\Win"dows', 'C:\\a;b', '\\\\host\\share', 'C:\\a\nb']) assert.equal(windowsPowerShell({ SystemRoot: root }), 'powershell.exe', root);
-  assert.equal(windowsPowerShell({}), 'powershell.exe');
+  // Never a bare name that PATH or the working folder could resolve: anything strange gives the fixed path.
+  const fixed = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+  const strange = ['', 'Windows', '..\\x', 'C:\\Win"dows', 'C:\\a;b', '\\\\host\\share', 'C:\\a\nb', 'C:\\Windows\\..\\..\\evil', 'C:\\Windows\\..', 'C:\\Windows\\..\\', 'C:\\Windows\\.', 'C:\\Windows\\...\\evil', 'C:\\Windows\\.. \\evil', 'C:\\Windows\\evil\\..', 'C:/Windows/../evil', 'C:\\Windows/..\\evil'];
+  for (const root of strange) {
+    assert.equal(windowsPowerShell({ SystemRoot: root }), fixed, JSON.stringify(root));
+    assert.equal(windowsPowerShell({ windir: root }), fixed, JSON.stringify(root));
+  }
+  assert.equal(windowsPowerShell({}), fixed);
+  // A dot inside a folder name is fine.
+  assert.equal(windowsPowerShell({ SystemRoot: 'C:\\Win.dows\\x.y' }), 'C:\\Win.dows\\x.y\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
+  // The tree-killing taskkill is by full path from the same root.
+  assert.deepEqual(osStore.windowsKillTree(1234.9, { SystemRoot: 'C:\\Windows\\..\\evil' }), { command: 'C:\\Windows\\System32\\taskkill.exe', args: ['/T', '/F', '/PID', '1234'] });
 });
 
 test('spawnRunner passes arguments as they are (no shell) and refuses output beyond the limit', async () => {
@@ -270,7 +284,116 @@ test('spawnRunner passes arguments as they are (no shell) and refuses output bey
   // The program exiting without reading a large input is not our failure.
   assert.equal((await spawnRunner(process.execPath, ['-e', '0'], { input: new Uint8Array(1_000_000) })).code, 0);
   await assert.rejects(spawnRunner(process.execPath, ['-e', 'const b = Buffer.alloc(1 << 20, 65); for (let i = 0; i < 40; i++) process.stdout.write(b)']), /more than expected/);
-  await assert.rejects(spawnRunner('/nonexistent/program-for-test', []), /ENOENT/);
+  // A program that cannot be started is reported without its path (Node's own message is `spawn <full path> ENOENT`).
+  await assert.rejects(spawnRunner('/nonexistent/program-for-test', []), (e: Error) => e instanceof StoreRunError && /could not be started/.test(e.message) && !/nonexistent|program-for-test|ENOENT|spawn/.test(e.message));
+});
+
+/** Waits until the process is gone (a killed process may take a moment to disappear). */
+async function gone(pid: number): Promise<boolean> {
+  for (let i = 0; i < 100; i++) {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      return true;
+    }
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  return false;
+}
+/** A program that writes its process id to the file in argv[1], ignores SIGTERM, then does `then`. */
+const PID_THEN = (then: string) => `require('fs').writeFileSync(process.argv[1], String(process.pid)); process.on('SIGTERM', () => {}); ${then}`;
+
+test('a program that outlasts its limit is killed (SIGKILL) and the failure is plain', async () => {
+  const pidFile = path.join(dir, 'slow.pid');
+  const started = Date.now();
+  await assert.rejects(spawnRunner(process.execPath, ['-e', PID_THEN('setInterval(() => {}, 1000)'), pidFile], { timeoutMs: 1500 }), (e: Error) => e instanceof StoreRunError && /did not answer in time/.test(e.message) && !e.message.includes(process.execPath));
+  assert.ok(Date.now() - started < 20_000, 'failed at its limit, not at the default one');
+  assert.ok(await gone(Number(readFileSync(pidFile, 'utf8'))), 'the program is gone');
+});
+
+test('output beyond the cap fails once, with the program killed', async () => {
+  const pidFile = path.join(dir, 'loud.pid');
+  await assert.rejects(spawnRunner(process.execPath, ['-e', PID_THEN("const b = Buffer.alloc(1 << 20, 65); for (let i = 0; i < 40; i++) process.stdout.write(b); setInterval(() => {}, 1000)"), pidFile], { timeoutMs: 60_000 }), /more than expected/);
+  assert.ok(await gone(Number(readFileSync(pidFile, 'utf8'))), 'the program is gone');
+});
+
+test('on Windows the program’s own children are stopped with it', { skip: process.platform !== 'win32' && 'taskkill is Windows only' }, async () => {
+  const pidFile = path.join(dir, 'child.pid');
+  const grandFile = path.join(dir, 'grandchild.pid');
+  const grand = `require('fs').writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000)`;
+  const parent = `const { spawn } = require('child_process'); spawn(process.execPath, ['-e', ${JSON.stringify(grand)}, ${JSON.stringify(grandFile)}], { stdio: 'ignore' }); ${PID_THEN('setInterval(() => {}, 1000)')}`;
+  await assert.rejects(spawnRunner(process.execPath, ['-e', parent, pidFile], { timeoutMs: 4000 }), /did not answer in time/);
+  assert.ok(await gone(Number(readFileSync(pidFile, 'utf8'))), 'the program is gone');
+  assert.ok(await gone(Number(readFileSync(grandFile, 'utf8'))), 'the program’s child is gone');
+});
+
+test('store programs get limits shorter than the card service client’s, so they never outlive its call', async () => {
+  assert.ok(LIST_LIMIT_MS < CALL_TIMEOUT_MS.certificates && LIST_LIMIT_MS > 0);
+  assert.ok(SIGN_LIMIT_MS < CALL_TIMEOUT_MS.sign && SIGN_LIMIT_MS > 0);
+  const seen: (RunOptions | undefined)[] = [];
+  const run: Runner = async (_c, args, options) => {
+    seen.push(options);
+    return { code: 0, stdout: Buffer.from(args[0] === 'find-identity' ? `  1) ${'ab'.repeat(20)} "x"\n` : '') };
+  };
+  await new OsStore({ platform: 'win32', run }).certificates();
+  await new OsStore({ platform: 'darwin', run }).certificates();
+  await new OsStore({ platform: 'win32', run: async (_c, _a, o) => (seen.push(o), { code: 0, stdout: Buffer.from('RSA AAAA') }) }).sign('ab'.repeat(20), 'SHA-256', new Uint8Array(32));
+  await new OsStore({ platform: 'darwin', helper: '/x/keychain-sign', run: async (_c, _a, o) => (seen.push(o), { code: 0, stdout: Buffer.from('sig') }) }).sign('ab'.repeat(20), 'SHA-256', new Uint8Array(32));
+  const [winList, keychainIdentities, keychainCerts, winSign, keychainSign] = seen.map((o) => o?.timeoutMs);
+  assert.equal(winList, LIST_LIMIT_MS);
+  assert.equal(keychainIdentities, LIST_LIMIT_MS);
+  // The two Keychain programs share one listing's time.
+  assert.ok(keychainCerts! > 0 && keychainCerts! <= LIST_LIMIT_MS);
+  assert.equal(winSign, SIGN_LIMIT_MS);
+  assert.equal(keychainSign, SIGN_LIMIT_MS);
+});
+
+test('what a runner fails with is replaced: its message (a path, a stderr line) never reaches the caller', async () => {
+  const leaky = 'C:\\Users\\someone\\AppData\\Local\\tools\\store-helper.exe';
+  const run: Runner = async () => {
+    throw Object.assign(new Error(`spawn ${leaky} ENOENT`), { path: leaky, spawnargs: [leaky, 'secret-arg'], stderr: 'private key line' });
+  };
+  for (const platform of ['win32', 'darwin']) {
+    const store = new OsStore({ platform, run, helper: '/Applications/App.app/keychain-sign' });
+    for (const call of [() => store.certificates(), () => store.sign('ab'.repeat(20), 'SHA-256', new Uint8Array(32))]) {
+      await assert.rejects(call(), (e: Error) => {
+        assert.ok(e instanceof StoreRunError);
+        assert.ok(!/someone|store-helper|ENOENT|spawn|secret|private|keychain-sign|Applications|\\\\|\//.test(e.message), e.message);
+        return true;
+      });
+    }
+  }
+  // The runner's own plain failures (output over the cap, a limit passed) are kept as they are.
+  const plain = new StoreRunError('The system’s store answered with more than expected.');
+  await assert.rejects(new OsStore({ platform: 'win32', run: async () => Promise.reject(plain) }).certificates(), /more than expected/);
+});
+
+test('issuersFrom uses the certificates it is given and does not read the pool again', { skip: noCerts }, () => {
+  const person = osStore.parseCertificates([der('person')])[0]!;
+  const ca = osStore.parseCertificates([der('ca')])[0]!;
+  // The pool entry's der is a marker: had the pool been parsed again from it, it would not be a certificate and the chain would be empty.
+  const marker = new Uint8Array([9, 9, 9]);
+  assert.deepEqual(osStore.issuersFrom(person, [{ ...ca, der: marker }]), [marker]);
+  assert.deepEqual(osStore.issuersFrom(person, [person]), [], 'the certificate itself is not its own issuer');
+  assert.deepEqual(osStore.issuersFrom(ca, [ca, person]), [], 'a self-signed root has none');
+});
+
+test('parseCertificates reads each certificate once, drops what Node cannot read, and its SHA-1 is the one OpenSSL prints', { skip: noCerts }, () => {
+  const parsed = osStore.parseCertificates([der('person'), new Uint8Array([1, 2, 3]), der('ca'), new Uint8Array(0)]);
+  assert.deepEqual(parsed.map((p) => p.der), [der('person'), der('ca')]);
+  assert.equal(parsed[0]!.sha1, sha1('person'));
+  assert.equal(parsed[1]!.sha1, sha1('ca'));
+  assert.match(parsed[0]!.sha1, /^[0-9a-f]{40}$/);
+  assert.equal(parsed[0]!.fingerprint256, new X509Certificate(pem('person')).fingerprint256);
+});
+
+test('pemCertificates finds a certificate after an unclosed marker and ignores a body that is not base64', () => {
+  const begin = '-----BEGIN CERTIFICATE-----';
+  const end = '-----END CERTIFICATE-----';
+  assert.deepEqual(pemCertificates(`${begin}\nAAAA\n${begin}\nAQID\n${end}\n`), [new Uint8Array([1, 2, 3])]);
+  assert.deepEqual(pemCertificates(`x ${begin}\nAQID\n${end} y ${begin}\nBAU=\n${end}`), [new Uint8Array([1, 2, 3]), new Uint8Array([4, 5])]);
+  assert.deepEqual(pemCertificates(`${begin}\nAQ!D\n${end}`), []);
+  assert.deepEqual(pemCertificates(`${begin}${end}`), []);
 });
 
 test('a program that fails or is stopped gives a plain error, not its output', async () => {

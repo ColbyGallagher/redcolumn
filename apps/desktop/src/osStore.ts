@@ -1,6 +1,7 @@
-import { spawn } from 'node:child_process';
-import { createHash, X509Certificate } from 'node:crypto';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { X509Certificate } from 'node:crypto';
 import { ecdsaToDer } from './der';
+import { CALL_TIMEOUT_MS } from './token-ipc';
 
 /**
  * Digital IDs the operating system keeps: the macOS Keychain (which also reaches smart cards through
@@ -33,14 +34,23 @@ export interface RunResult {
   code: number;
   stdout: Buffer;
 }
-export type Runner = (command: string, args: string[], options?: { input?: Uint8Array; env?: Record<string, string> }) => Promise<RunResult>;
+export interface RunOptions {
+  input?: Uint8Array;
+  env?: Record<string, string>;
+  /** Stop the program (and what it started) after this long; the default is the signing limit. */
+  timeoutMs?: number;
+}
+export type Runner = (command: string, args: string[], options?: RunOptions) => Promise<RunResult>;
 
 /**
  * Longest a store program may run: listing is quick, signing waits for the person to allow it or
- * type a card's PIN in the system's window. The card service gives up on a call sooner
- * (token-ipc.ts); this only makes sure the program does not outlive it.
+ * type a card's PIN in the system's window. The card service's client gives up on a call at
+ * CALL_TIMEOUT_MS (token-ipc.ts) and then stops the whole card service: these are shorter, so the
+ * program is stopped by us first and is never left running after the service is gone.
  */
-const RUN_LIMIT_MS = 200_000;
+const CLIENT_MARGIN_MS = 10_000;
+export const LIST_LIMIT_MS = CALL_TIMEOUT_MS.certificates - CLIENT_MARGIN_MS;
+export const SIGN_LIMIT_MS = CALL_TIMEOUT_MS.sign - CLIENT_MARGIN_MS;
 const MAX_OUTPUT = 32 * 1024 * 1024;
 /** More certificates than any person has; none longer than a certificate with a large key and many extensions. */
 const MAX_CERTIFICATES = 2000;
@@ -65,41 +75,132 @@ export function cleanLabel(text: string): string {
 }
 
 /**
- * Runs a program with an argument array (never a shell, never a command string). It stops the
- * program after RUN_LIMIT_MS and fails, without a partial answer, if it writes more than MAX_OUTPUT.
+ * A failure of a store program in words that are safe to show: never the program's path, its
+ * arguments or what it wrote. OsStore passes these on and replaces any other error from a runner.
  */
-export const spawnRunner: Runner = (command, args, options = {}) =>
-  new Promise((resolve, reject) => {
-    const child = spawn(command, args, { shell: false, windowsHide: true, timeout: RUN_LIMIT_MS, env: options.env ? { ...process.env, ...options.env } : process.env, stdio: ['pipe', 'pipe', 'pipe'] });
-    const chunks: Buffer[] = [];
-    let size = 0;
-    let tooMuch = false;
-    child.stdout.on('data', (c: Buffer) => {
-      size += c.length;
-      if (size > MAX_OUTPUT) {
-        tooMuch = true;
-        child.kill();
-      } else if (!tooMuch) chunks.push(c);
-    });
-    // stderr is never read or kept (it could name a key or a certificate): what happened is told by the exit code.
-    child.stderr.resume();
-    // A program that exits without reading its input closes the pipe: that is not a failure of ours.
-    child.stdin.on('error', () => {});
-    child.on('error', reject);
-    child.on('close', (code) => (tooMuch ? reject(new Error('The system’s store answered with more than expected.')) : resolve({ code: code ?? -1, stdout: Buffer.concat(chunks) })));
-    child.stdin.end(options.input ? Buffer.from(options.input) : undefined);
-  });
+export class StoreRunError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'StoreRunError';
+  }
+}
+
+/** Windows' own folder when SystemRoot and windir are missing or are not a plain absolute path. */
+const DEFAULT_WINDOWS_ROOT = 'C:\\Windows';
+
+/** Windows' folder, from SystemRoot or windir when that is a plain absolute path without a `..`; otherwise C:\Windows. */
+export function windowsRoot(env: Record<string, string | undefined> = process.env): string {
+  const root = env.SystemRoot ?? env.windir;
+  if (!root || !/^[A-Za-z]:\\[A-Za-z0-9 _.()\\-]*$/.test(root)) return DEFAULT_WINDOWS_ROOT;
+  // A folder name of only dots and spaces is "." or ".." (Windows ignores trailing dots and spaces): it would leave Windows' folder.
+  if (root.split(/[\\/]/).some((part) => /^[. ]+$/.test(part))) return DEFAULT_WINDOWS_ROOT;
+  return root.replace(/\\+$/, '');
+}
 
 /** Windows PowerShell by its full path, so no other program of that name found through PATH or the working folder is run. */
 export function windowsPowerShell(env: Record<string, string | undefined> = process.env): string {
-  const root = env.SystemRoot ?? env.windir;
-  if (!root || !/^[A-Za-z]:\\[A-Za-z0-9 _.()\\-]*$/.test(root)) return 'powershell.exe';
-  return `${root.replace(/\\+$/, '')}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`;
+  return `${windowsRoot(env)}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`;
 }
 
-// Not for trust: `security find-identity` names each identity by its certificate's SHA-1, so this is only how a
-// certificate is matched to that listing. Trust uses the SHA-256 fingerprint (web app, digitalIds.ts).
-const sha1Of = (der: Uint8Array) => createHash('sha1').update(der).digest('hex');
+/** The command that stops a process and everything it started on Windows (taskkill, by its full path). */
+export function windowsKillTree(pid: number, env: Record<string, string | undefined> = process.env): { command: string; args: string[] } {
+  return { command: `${windowsRoot(env)}\\System32\\taskkill.exe`, args: ['/T', '/F', '/PID', String(Math.trunc(pid))] };
+}
+
+/** Stops a program for good: SIGKILL, and on Windows (where that reaches only the one process) its children too. */
+function killProgram(child: ChildProcess): void {
+  child.kill('SIGKILL');
+  if (process.platform === 'win32' && child.pid !== undefined) {
+    const { command, args } = windowsKillTree(child.pid);
+    try {
+      spawn(command, args, { shell: false, windowsHide: true, stdio: 'ignore' }).on('error', () => {});
+    } catch {
+      // The program itself is already killed.
+    }
+  }
+}
+
+/**
+ * Runs a program with an argument array (never a shell, never a command string). It stops the
+ * program (SIGKILL, and its children on Windows) after `timeoutMs`, and fails, without a partial
+ * answer, if it writes more than MAX_OUTPUT. A failure says what happened, never which program.
+ */
+export const spawnRunner: Runner = (command, args, options = {}) =>
+  new Promise((resolve, reject) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const settle = (finish: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      finish();
+    };
+    const notStarted = () => new StoreRunError('The system’s store program could not be started.');
+    let child: ChildProcess;
+    try {
+      child = spawn(command, args, { shell: false, windowsHide: true, killSignal: 'SIGKILL', env: options.env ? { ...process.env, ...options.env } : process.env, stdio: ['pipe', 'pipe', 'pipe'] });
+    } catch {
+      reject(notStarted());
+      return;
+    }
+    timer = setTimeout(() => {
+      killProgram(child);
+      settle(() => reject(new StoreRunError('The system’s store did not answer in time.')));
+    }, options.timeoutMs ?? SIGN_LIMIT_MS);
+    let chunks: Buffer[] = [];
+    let size = 0;
+    let tooMuch = false;
+    child.stdout!.on('data', (c: Buffer) => {
+      if (tooMuch) return;
+      size += c.length;
+      if (size > MAX_OUTPUT) {
+        // Once: what was kept is let go, nothing more is kept, and the program is stopped.
+        tooMuch = true;
+        chunks = [];
+        killProgram(child);
+        settle(() => reject(new StoreRunError('The system’s store answered with more than expected.')));
+      } else chunks.push(c);
+    });
+    // stderr is never read or kept (it could name a key or a certificate): what happened is told by the exit code.
+    child.stderr!.resume();
+    // A program that exits without reading its input closes the pipe: that is not a failure of ours.
+    child.stdin!.on('error', () => {});
+    child.on('error', () => settle(() => reject(notStarted())));
+    child.on('close', (code) => settle(() => resolve({ code: code ?? -1, stdout: Buffer.concat(chunks) })));
+    child.stdin!.end(options.input ? Buffer.from(options.input) : undefined);
+  });
+
+/** A certificate Node has read, with what is needed to match and chain it. */
+export interface ParsedCertificate {
+  der: Uint8Array;
+  cert: X509Certificate;
+  /** The certificate's SHA-1 (lowercase hex): how the system names it. */
+  sha1: string;
+  fingerprint256: string;
+}
+
+// Not for trust: `security find-identity` and Windows name each identity by its certificate's SHA-1, so
+// this is only how a certificate is matched to that name; it is Node's own X509Certificate.fingerprint.
+// Trust uses the SHA-256 fingerprint (web app, digitalIds.ts).
+function parseCertificate(der: Uint8Array): ParsedCertificate | null {
+  try {
+    const cert = new X509Certificate(der);
+    return { der, cert, sha1: cert.fingerprint.replaceAll(':', '').toLowerCase(), fingerprint256: cert.fingerprint256 };
+  } catch {
+    // Not a certificate Node can read: not part of any chain, and not an ID.
+    return null;
+  }
+}
+
+/** Reads each certificate once (at most MAX_CERTIFICATES); those Node cannot read are left out. */
+export function parseCertificates(ders: readonly Uint8Array[]): ParsedCertificate[] {
+  const out: ParsedCertificate[] = [];
+  for (const der of ders.slice(0, MAX_CERTIFICATES)) {
+    const parsed = parseCertificate(der);
+    if (parsed) out.push(parsed);
+  }
+  return out;
+}
 
 /**
  * The identities in `security find-identity` output: `  1) <SHA-1> "<name>"`, with a reason after
@@ -117,15 +218,38 @@ export function parseFindIdentity(text: string): { sha1: string; name: string }[
   return [...out].map(([sha1, name]) => ({ sha1, name }));
 }
 
-/** The certificates in PEM text (`security find-certificate -a -p`), as DER. */
+const PEM_BEGIN = '-----BEGIN CERTIFICATE-----';
+const PEM_END = '-----END CERTIFICATE-----';
+
+/**
+ * The certificates in PEM text (`security find-certificate -a -p`), as DER. Found by scanning for
+ * the markers with indexOf, so the time is linear in the text however many markers there are.
+ */
 export function pemCertificates(text: string): Uint8Array[] {
   const out: Uint8Array[] = [];
-  for (const m of text.matchAll(/-----BEGIN CERTIFICATE-----([A-Za-z0-9+/=\s]+?)-----END CERTIFICATE-----/g)) {
+  let from = 0;
+  let endAt = -1;
+  while (out.length < MAX_CERTIFICATES) {
+    const begin = text.indexOf(PEM_BEGIN, from);
+    if (begin < 0) break;
+    const bodyStart = begin + PEM_BEGIN.length;
+    // The nearest END is looked for again only once it has been passed.
+    if (endAt < bodyStart) endAt = text.indexOf(PEM_END, bodyStart);
+    if (endAt < 0) break;
+    const nextBegin = text.indexOf(PEM_BEGIN, bodyStart);
+    if (nextBegin >= 0 && nextBegin < endAt) {
+      // This BEGIN is never closed before the next one starts: carry on from that one.
+      from = nextBegin;
+      continue;
+    }
+    from = endAt + PEM_END.length;
+    const length = endAt - bodyStart;
     // Too long to be a certificate (with its line breaks allowed for): skipped before it is decoded.
-    if (m[1]!.length > MAX_CERTIFICATE_CHARS + 2048) continue;
-    const der = new Uint8Array(Buffer.from(m[1]!.replace(/\s+/g, ''), 'base64'));
+    if (length === 0 || length > MAX_CERTIFICATE_CHARS + 2048) continue;
+    const body = text.slice(bodyStart, endAt);
+    if (!/^[A-Za-z0-9+/=\s]+$/.test(body)) continue;
+    const der = new Uint8Array(Buffer.from(body.replace(/\s+/g, ''), 'base64'));
     if (der.length > 0 && der.length <= MAX_CERTIFICATE_BYTES) out.push(der);
-    if (out.length >= MAX_CERTIFICATES) break;
   }
   return out;
 }
@@ -144,32 +268,33 @@ export function parseWindowsListing(text: string): { keys: Uint8Array[]; pool: U
   return { keys, pool };
 }
 
-/** The issuers of `leaf` found in `pool`, nearest first, up to a self-signed root or a missing link. */
-export function issuersOf(leaf: Uint8Array, pool: readonly Uint8Array[]): Uint8Array[] {
-  const parsed: { der: Uint8Array; cert: X509Certificate }[] = [];
-  for (const der of pool.slice(0, MAX_CERTIFICATES)) {
-    try {
-      parsed.push({ der, cert: new X509Certificate(der) });
-    } catch {
-      // Not a certificate Node can read: not part of the chain.
-    }
-  }
+/**
+ * The issuers of `leaf` found in `pool`, nearest first, up to a self-signed root or a missing link.
+ * The pool is read already (parseCertificates), once for all the IDs that are looked at.
+ */
+export function issuersFrom(leaf: ParsedCertificate, pool: readonly ParsedCertificate[]): Uint8Array[] {
   const out: Uint8Array[] = [];
-  let at = new X509Certificate(leaf);
-  const seen = new Set([sha1Of(leaf)]);
+  let at = leaf.cert;
+  const seen = new Set([leaf.fingerprint256]);
   for (let depth = 0; depth < 10; depth++) {
     if (at.checkIssued(at)) break;
     const current = at;
-    const next = parsed.find((p) => !seen.has(sha1Of(p.der)) && current.checkIssued(p.cert) && current.verify(p.cert.publicKey));
+    const next = pool.find((p) => !seen.has(p.fingerprint256) && current.checkIssued(p.cert) && current.verify(p.cert.publicKey));
     if (!next) break;
-    seen.add(sha1Of(next.der));
+    seen.add(next.fingerprint256);
     out.push(next.der);
     at = next.cert;
   }
   return out;
 }
 
-/** Extended key usages that never sign documents: a code signing or TLS server certificate is not a Digital ID. */
+/** The issuers of `leaf` found in `pool`, nearest first (reads the pool; see issuersFrom to read it once for many). */
+export function issuersOf(leaf: Uint8Array, pool: readonly Uint8Array[]): Uint8Array[] {
+  const parsed = parseCertificate(leaf);
+  return parsed ? issuersFrom(parsed, parseCertificates(pool)) : [];
+}
+
+/** Extended key usages that may sign documents; a code signing or TLS server certificate is not a Digital ID. */
 const DOCUMENT_USAGES = new Set([
   '2.5.29.37.0', // any
   '1.3.6.1.5.5.7.3.2', // client authentication (smart card logon certificates sign documents too)
@@ -181,24 +306,20 @@ const DOCUMENT_USAGES = new Set([
 
 /** Could sign a document: no extended key usage (any use), or one of the document usages above. */
 export function signsDocuments(der: Uint8Array): boolean {
-  try {
-    const cert = new X509Certificate(der);
-    if (cert.ca) return false;
-    const usages = (cert as X509Certificate & { extKeyUsage?: string[] }).extKeyUsage ?? cert.keyUsage;
-    return !usages || usages.length === 0 || usages.some((u) => DOCUMENT_USAGES.has(u));
-  } catch {
-    return false;
-  }
+  const parsed = parseCertificate(der);
+  return parsed ? signsDocumentsCert(parsed.cert) : false;
+}
+
+function signsDocumentsCert(cert: X509Certificate): boolean {
+  if (cert.ca) return false;
+  const usages = (cert as X509Certificate & { extKeyUsage?: string[] }).extKeyUsage ?? cert.keyUsage;
+  return !usages || usages.length === 0 || usages.some((u) => DOCUMENT_USAGES.has(u));
 }
 
 /** The certificate's subject common name, for a label. */
-function commonName(der: Uint8Array): string {
-  try {
-    const subject = new X509Certificate(der).subject;
-    return /(?:^|\n)CN=([^\n]*)/.exec(subject)?.[1] ?? subject.split('\n')[0] ?? '';
-  } catch {
-    return '';
-  }
+function commonName(cert: X509Certificate): string {
+  const subject = cert.subject;
+  return /(?:^|\n)CN=([^\n]*)/.exec(subject)?.[1] ?? subject.split('\n')[0] ?? '';
 }
 
 /** Lists Cert:\CurrentUser\My's certificates with a private key, then the CAs that may complete their chains. */
@@ -300,6 +421,19 @@ export class OsStore {
     this.keychain = options.keychain;
   }
 
+  /**
+   * Runs a store program. Whatever a runner fails with is replaced by an error that says what
+   * happened and nothing else: Node's own messages name the program's full path.
+   */
+  private async exec(command: string, args: string[], options?: RunOptions): Promise<RunResult> {
+    try {
+      return await this.run(command, args, options);
+    } catch (e) {
+      if (e instanceof StoreRunError) throw e;
+      throw new StoreRunError(`The ${this.name} could not be used.`);
+    }
+  }
+
   /** The store's name, for problems (an English product name, as card drivers' are). */
   get name(): string {
     return this.kind === 'keychain' ? 'macOS Keychain' : 'Windows certificate store';
@@ -314,28 +448,34 @@ export class OsStore {
 
   private async keychainCertificates(): Promise<StoreCertificate[]> {
     const where = this.keychain ? [this.keychain] : [];
-    const identities = await this.run('/usr/bin/security', ['find-identity', ...where]);
+    // Both programs together stay within one listing's time.
+    const until = Date.now() + LIST_LIMIT_MS;
+    const identities = await this.exec('/usr/bin/security', ['find-identity', ...where], { timeoutMs: LIST_LIMIT_MS });
     if (identities.code !== 0) throw new Error('The Keychain could not be read.');
     const listed = parseFindIdentity(identities.stdout.toString('utf8'));
     if (!listed.length) return [];
-    const certs = await this.run('/usr/bin/security', ['find-certificate', '-a', '-p', ...where]);
+    const certs = await this.exec('/usr/bin/security', ['find-certificate', '-a', '-p', ...where], { timeoutMs: Math.max(1, until - Date.now()) });
     if (certs.code !== 0) throw new Error('The Keychain could not be read.');
-    const all = pemCertificates(certs.stdout.toString('utf8'));
-    const bySha1 = new Map(all.map((der) => [sha1Of(der), der]));
+    // Each certificate is read once, for being an ID and for being in a chain.
+    const all = parseCertificates(pemCertificates(certs.stdout.toString('utf8')));
+    const bySha1 = new Map(all.map((c) => [c.sha1, c]));
     const out: StoreCertificate[] = [];
     for (const { sha1, name } of listed) {
-      const der = bySha1.get(sha1);
-      if (!der || !signsDocuments(der)) continue;
-      out.push({ sha1, label: name || cleanLabel(commonName(der)), certificate: der, others: issuersOf(der, all) });
+      const c = bySha1.get(sha1);
+      if (!c || !signsDocumentsCert(c.cert)) continue;
+      out.push({ sha1, label: name || cleanLabel(commonName(c.cert)), certificate: c.der, others: issuersFrom(c, all) });
     }
     return out;
   }
 
   private async windowsCertificates(): Promise<StoreCertificate[]> {
-    const listing = await this.run(windowsPowerShell(), powershell(WINDOWS_LIST));
+    const listing = await this.exec(windowsPowerShell(), powershell(WINDOWS_LIST), { timeoutMs: LIST_LIMIT_MS });
     if (listing.code !== 0) throw new Error('The Windows certificate store could not be read.');
     const { keys, pool } = parseWindowsListing(listing.stdout.toString('utf8'));
-    return keys.filter(signsDocuments).map((der) => ({ sha1: sha1Of(der), label: cleanLabel(commonName(der)), certificate: der, others: issuersOf(der, [...pool, ...keys]) }));
+    // Each certificate is read once, for being an ID and for being in a chain.
+    const ids = parseCertificates(keys);
+    const chain = [...parseCertificates(pool), ...ids];
+    return ids.filter((c) => signsDocumentsCert(c.cert)).map((c) => ({ sha1: c.sha1, label: cleanLabel(commonName(c.cert)), certificate: c.der, others: issuersFrom(c, chain) }));
   }
 
   /** Signs `digest` (already hashed with `hash`) with the key of the certificate `sha1` names. */
@@ -346,14 +486,14 @@ export class OsStore {
     if (!(digest instanceof Uint8Array) || digest.byteLength !== DIGEST_LENGTH[hash]) throw new Error('That is not something to sign.');
     if (this.kind === 'keychain') {
       if (!this.helper) throw new Error('This copy of the app cannot sign with Keychain IDs.');
-      const r = await this.run(this.helper, [sha1, hash, ...(this.keychain ? [this.keychain] : [])], { input: digest });
+      const r = await this.exec(this.helper, [sha1, hash, ...(this.keychain ? [this.keychain] : [])], { input: digest, timeoutMs: SIGN_LIMIT_MS });
       if (r.code !== 0) throw explainExit('keychain', r.code);
       if (!r.stdout.length || r.stdout.length > MAX_SIGNATURE) throw explainExit('keychain', -1);
       return new Uint8Array(r.stdout);
     }
     if (this.kind === 'windows') {
       const env = { RC_SIGN: `${sha1.toUpperCase()} ${hash.replace('-', '')} ${Buffer.from(digest).toString('base64')}` };
-      const r = await this.run(windowsPowerShell(), powershell(WINDOWS_SIGN), { env });
+      const r = await this.exec(windowsPowerShell(), powershell(WINDOWS_SIGN), { env, timeoutMs: SIGN_LIMIT_MS });
       if (r.code !== 0) throw explainExit('windows', r.code);
       return parseWindowsSignature(r.stdout.toString('utf8'));
     }
