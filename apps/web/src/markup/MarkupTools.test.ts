@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { METERS_PER_UNIT, SnapIndex, measureValue, pathLengthArcs, polygonAreaArcs } from '@nb/measure';
-import { DEFAULT_STAMPS, DEFAULT_STYLES, MARKUP_TYPES, MarkupStore, TYPE_INFO, threadReplies, boundsOf, labelMoveKnob, rotatePoint, rotationCentre, type Assembly, type Markup, type MarkupType, type Point, type WordBox } from '@nb/markup';
+import { DEFAULT_STAMPS, DEFAULT_STYLES, MARKUP_TYPES, MarkupStore, TYPE_INFO, threadReplies, boundsOf, labelMoveKnob, rotatePoint, rotationCentre, rotateHandle, turnedPoints, type Assembly, type Markup, type MarkupType, type Point, type WordBox } from '@nb/markup';
 import type { TileViewer } from '../viewer/TileViewer';
 import { gridSpacingPoints, settings } from '../settings/settings';
 import { frameRect, groupFrame, groupHandles } from './groupBox';
@@ -3445,6 +3445,32 @@ test('Connect Shapes: a tolerance of 0 still groups shapes that are exactly in l
   } finally {
     settings.set({ connectInLineTolerance: before });
   }
+});
+
+test('dragging a point of a turned three-point arc starts its frame over, so its middle and grip follow the new points', async () => {
+  const h = await setup();
+  // A top half of a circle, from (100, 110) over (110, 100) to (120, 110), turned a quarter about its middle (110, 105).
+  // A quarter turn clockwise sends an offset (dx, dy) from the middle to (-dy, dx): (-10, 5) to (-5, -10),
+  // (0, -5) to (5, 0) and (10, 5) to (-5, 10).
+  const flat = put(h, 'arc', [[100, 110], [110, 100], [120, 110]]);
+  h.store.update(flat.id, turnedPoints(flat, 90));
+  const arc = h.store.get(flat.id)!;
+  assert.deepEqual(arc.points, [[105, 95], [115, 105], [105, 115]]);
+  assert.equal(arc.pointsTurn, 90);
+  h.tools.setTool('select');
+  h.tools.select([arc.id]);
+  // The first point is pulled up 10 to (105, 85).
+  drag(h.tools, [105, 95], [105, 85]);
+  const after = h.store.get(arc.id)!;
+  assert.deepEqual(after.points, [[105, 85], [115, 105], [105, 115]]);
+  // Its turn is forgotten, as on a freshly drawn arc: the middle of the points' box, x 105 to 115 and y 85 to 115.
+  assert.equal(after.pointsTurn, undefined);
+  assert.deepEqual(rotationCentre(after), [110, 100]);
+  // And its grip sits straight above that middle, level with the top of the points.
+  const knob = rotateHandle(after, 1)!;
+  assert.equal(knob.at[0], 110);
+  assert.ok(knob.at[1] < 85 - 17, `${knob.at}`);
+  await h.store.destroy();
 });
 
 test('curveFlagsWith: one flag per segment, so the markup walls add 1 each, not 4', () => {
