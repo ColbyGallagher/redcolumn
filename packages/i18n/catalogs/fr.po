@@ -7342,11 +7342,19 @@ msgid "{total} checked {total2, plural, one {result} other {results}} become a c
 msgstr "{total} {total2, plural, one {résultat coché devient} other {résultats cochés deviennent}} un comptage avec le symbole au centre de chaque correspondance."
 
 #: apps/web/src/components/CustomizeToolbarsDialog.tsx
+msgid "A column of tools beside the page: press ` or 1 to 0 to use them"
+msgstr ""
+
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx
 msgid "Add to My Commands"
 msgstr ""
 
 #: apps/web/src/components/CustomizeToolbarsDialog.tsx
 msgid "Add to Quick Access"
+msgstr ""
+
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx
+msgid "Beside the page"
 msgstr ""
 
 #: apps/web/src/components/CustomizeToolbarsDialog.tsx
@@ -7408,6 +7416,10 @@ msgstr ""
 #: apps/web/src/components/CustomizeToolbarsDialog.tsx
 msgid "Quick Access Toolbar commands"
 msgstr ""
+
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/QuickToolsColumn.tsx apps/web/src/components/Ribbon.tsx
+msgid "Quick Tools"
+msgstr "Outils rapides"
 
 #: apps/web/src/components/CustomizeToolbarsDialog.tsx
 msgid "Reset Quick Access"
@@ -12252,6 +12264,10 @@ msgid "Pan"
 msgstr "Panoramique"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "A column beside the page: press ` or 1 to 0 to use its tools"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "A file saved into the hot folder is opened once it has not changed for this long, so a file still being written is not opened half done."
 msgstr ""
 
@@ -13342,6 +13358,10 @@ msgstr "Afficher une courte animation au survol d’un outil"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Show preview of PDF"
 msgstr "Afficher un aperçu du PDF"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Show the Quick Tools Column"
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Side by Side"
@@ -15712,6 +15732,22 @@ msgstr ""
 msgid "{command} (Quick Access Toolbar)"
 msgstr ""
 
+#: apps/web/src/components/QuickToolsColumn.tsx
+msgid "Drag a tool here from the Tool Library, then press {key}"
+msgstr ""
+
+#: apps/web/src/components/QuickToolsColumn.tsx
+msgid "Remove from Quick Tools"
+msgstr ""
+
+#: apps/web/src/components/QuickToolsColumn.tsx
+msgid "Remove {name} from Quick Tools"
+msgstr ""
+
+#: apps/web/src/components/QuickToolsColumn.tsx
+msgid "{name}: press {key}. Drag to reorder."
+msgstr ""
+
 #: apps/web/src/components/RecoveredMarkupsBar.tsx
 msgid "Keep"
 msgstr "Conserver"
@@ -16615,10 +16651,6 @@ msgstr "Traitement"
 #: apps/web/src/components/Ribbon.tsx
 msgid "Protect"
 msgstr "Protéger"
-
-#: apps/web/src/components/Ribbon.tsx
-msgid "Quick Tools"
-msgstr "Outils rapides"
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "Redact"
@@ -20691,6 +20723,10 @@ msgid "Detail View"
 msgstr "Vue de détail"
 
 #: apps/web/src/components/ToolChest.tsx
+msgid "Drag tools here. The first eleven run from the keys ` 1 2 3 4 5 6 7 8 9 0."
+msgstr ""
+
+#: apps/web/src/components/ToolChest.tsx
 msgid "Draw with Style"
 msgstr "Dessiner avec le style"
 
@@ -20737,6 +20773,10 @@ msgstr "Importez des jeux d’outils (Bluebeam® Revu® .btx, ou redcolumn .json
 #: apps/web/src/components/ToolChest.tsx
 msgid "Imported libraries"
 msgstr "Bibliothèques importées"
+
+#: apps/web/src/components/ToolChest.tsx
+msgid "Key {key}"
+msgstr ""
 
 #: apps/web/src/components/ToolChest.tsx
 msgid "Move to Tool Set"

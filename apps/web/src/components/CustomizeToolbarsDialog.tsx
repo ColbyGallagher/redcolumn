@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { msg } from '@nb/i18n';
+import { settings, useSettings } from '../settings/settings';
 import type { Command } from '../commands/appCommands';
 import { addCommand, DEFAULT_QUICK_ACCESS, emptyRibbon, moveGroup, moveItem, MY_COMMANDS_GROUP, orderGroups, quickAccessCustomized, removeCommand, ribbonCustomized, setGroupShown, setTabCommands, groupKey, validSelection, type RibbonLayout } from '../workspace/toolbarLayout';
 
@@ -32,6 +33,7 @@ const commandName = (c: Command) => `${c.label.replace(/…$/, '')} (${c.categor
  * Everything is kept in the active profile. Lists and buttons only, so it all works from the keyboard.
  */
 export function CustomizeToolbarsDialog({ commands, quickAccess, showQuickAccess, onQuickAccess, onShowQuickAccess, ribbon, ribbonTabs, onRibbon, onClose }: Props) {
+  const { quickToolsColumn } = useSettings();
   const all = useMemo(() => [...commands.values()].filter((c) => !c.managed).sort((a, b) => a.category.localeCompare(b.category) || a.label.localeCompare(b.label)), [commands]);
   const [filter, setFilter] = useState('');
   const [picked, setPicked] = useState<string>('');
@@ -192,13 +194,21 @@ export function CustomizeToolbarsDialog({ commands, quickAccess, showQuickAccess
                 </button>
               </div>
             </div>
-            <button type="button" className="btn small" disabled={!ribbonCustomized(r)} onClick={() => onRibbon(emptyRibbon())}>
+            <button type="button" className="btn small" disabled={!ribbonCustomized(r) && quickToolsColumn} onClick={() => { onRibbon(emptyRibbon()); settings.set({ quickToolsColumn: true }); }}>
               {msg('Reset Ribbon')}
             </button>
           </fieldset>
         ) : (
           <p className="pref-hint">{msg('The ribbon’s groups are arranged here while the ribbon is shown (Window › Toolbar Display).')}</p>
         )}
+
+        <fieldset>
+          <legend>{msg('Beside the page')}</legend>
+          <label className="field" title={msg('A column of tools beside the page: press ` or 1 to 0 to use them')}>
+            <input type="checkbox" checked={quickToolsColumn} onChange={(e) => settings.set({ quickToolsColumn: e.target.checked })} />
+            {msg('Quick Tools')}
+          </label>
+        </fieldset>
 
         <div className="actions">
           <button type="button" className="btn primary" onClick={onClose} autoFocus>

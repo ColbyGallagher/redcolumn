@@ -42,6 +42,8 @@ export interface ToolChestItem {
    * new markups in its look. Set from the tool's right-click menu; unset follows Preferences.
    */
   mode?: 'copy' | 'style';
+  /** In the Quick Tools set: the slot (index into QUICK_KEYS) it runs from. Unset takes the first free slot. */
+  quickSlot?: number;
   /** The page scale (metres per point) it was saved at, for tool sets that scale to the page. */
   metersPerPoint?: number;
   /** Drawn with the Cloud+ tool (a cloud, then a callout): `type` is its cloud. */
@@ -183,6 +185,10 @@ const RECENT_ID = 'recent';
 export const RECENT_TOOLS_ID = RECENT_ID;
 const RECENT_LIMIT = 12;
 
+/** The pinned Quick Tools set: its first tools run from the keys in QUICK_KEYS. */
+export const QUICK_TOOLS_ID = 'quick';
+export { QUICK_KEYS } from './quickSlots';
+
 /** The toolbar a new profile starts with; the rest are added from the toolbar's right-click menu. */
 export const DEFAULT_TOOLBAR_TOOLS: Tool[] = ['line', 'polyline', 'rect', 'ellipse', 'cloud', 'cloudPlus', 'pen', 'highlighter', 'text', 'callout', 'stamp'];
 
@@ -192,6 +198,7 @@ export const RIGHT_BY_DEFAULT: readonly string[] = ['model3dProps', 'model3dDisp
 export function defaultWorkspace(): WorkspaceState {
   return {
     toolChests: [
+      { id: QUICK_TOOLS_ID, name: 'Quick Tools', collapsed: false, view: 'icon', items: [] },
       { id: RECENT_ID, name: 'Recent Tools', collapsed: false, view: 'icon', items: [] },
       { id: crypto.randomUUID(), name: 'My Tools', collapsed: false, view: 'icon', items: [] },
     ],
@@ -236,6 +243,10 @@ function upgrade(state: Partial<WorkspaceState>): WorkspaceState {
   if (newRight.length) {
     next.rightPanels = [...(state.rightPanels ?? []).filter((id) => !newRight.includes(id)), ...newRight];
     next.placedPanels = [...placed, ...newRight];
+  }
+  // Profiles saved before Quick Tools get the set, first in the Tool Library.
+  if (!next.toolChests.some((t) => t.id === QUICK_TOOLS_ID)) {
+    next.toolChests = [{ id: QUICK_TOOLS_ID, name: 'Quick Tools', collapsed: false, view: 'icon', items: [] }, ...next.toolChests];
   }
   if ('customColors' in state) next.customColors = cleanCustomColors(state.customColors);
   if ('recentColors' in state) next.recentColors = cleanRecentColors(state.recentColors);
