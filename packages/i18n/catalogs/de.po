@@ -510,6 +510,10 @@ msgid "Could not copy to the clipboard."
 msgstr "Kopieren in die Zwischenablage nicht möglich."
 
 #: apps/web/src/App.tsx
+msgid "Could not insert the dropped files: {value}"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Could not load the new revision of {name}: {value}"
 msgstr "Die neue Revision von {name} konnte nicht geladen werden: {value}"
 
@@ -568,6 +572,10 @@ msgstr "90° gegen den Uhrzeigersinn"
 #: apps/web/src/App.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/SetsPanel.tsx
 msgid "Create"
 msgstr "Erstellen"
+
+#: apps/web/src/App.tsx
+msgid "Create Similar"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Create {count} form {count2, plural, one {field} other {fields}} ({count3} check boxes) where the page has fill-in lines and boxes? They can be renamed or deleted in the Forms panel."
@@ -5781,7 +5789,7 @@ msgstr "Fügen Sie die Zeichnungen, Bilder und die Plotstiltabelle (.ctb) hinzu,
 msgid "As plotted"
 msgstr "Wie geplottet"
 
-#: apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/model3d/DisplayPanel.tsx apps/web/src/model3d/Model3dPanel.tsx
+#: apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/ColorMenu.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/model3d/DisplayPanel.tsx apps/web/src/model3d/Model3dPanel.tsx
 msgid "Colour"
 msgstr "Farbe"
 
@@ -6093,13 +6101,9 @@ msgstr "{count, plural, one {# Antwort} other {# Antworten}}"
 msgid "{open} open, {closed} closed on {count, plural, one {# sheet} other {# sheets}}"
 msgstr "{open} offen, {closed} geschlossen auf {count, plural, one {# Blatt} other {# Blättern}}"
 
-#: apps/web/src/components/ColorMenu.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CountSymbolSelect.tsx apps/web/src/components/LineStyleSelect.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/review/processSettings.ts
-msgid "Custom"
-msgstr "Benutzerdefiniert"
-
 #: apps/web/src/components/ColorMenu.tsx
-msgid "Custom {colour}"
-msgstr "Benutzerdefiniert {colour}"
+msgid "Empty: drag a recent color here to save it"
+msgstr ""
 
 #: apps/web/src/components/ColorMenu.tsx apps/web/src/components/CountSymbolSelect.tsx apps/web/src/components/LineStyleSelect.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SnapshotScaleField.tsx apps/web/src/components/ToolBar.tsx
 msgid "Mixed"
@@ -6107,11 +6111,31 @@ msgstr "Gemischt"
 
 #: apps/web/src/components/ColorMenu.tsx
 msgid "More colors…"
-msgstr "Weitere Farben…"
+msgstr ""
 
 #: apps/web/src/components/ColorMenu.tsx
-msgid "{colour} (right-click or press Delete to remove)"
-msgstr "{colour} (Rechtsklick oder Entf zum Entfernen)"
+msgid "Recent colors"
+msgstr ""
+
+#: apps/web/src/components/ColorMenu.tsx
+msgid "Recent {colour}"
+msgstr ""
+
+#: apps/web/src/components/ColorMenu.tsx
+msgid "Saved colors"
+msgstr ""
+
+#: apps/web/src/components/ColorMenu.tsx
+msgid "Saved {colour}"
+msgstr ""
+
+#: apps/web/src/components/ColorMenu.tsx
+msgid "{colour} (drag to move, right-click or press Delete to remove)"
+msgstr ""
+
+#: apps/web/src/components/ColorMenu.tsx
+msgid "{colour}: recent. Drag it into a saved slot to keep it."
+msgstr ""
 
 #: apps/web/src/components/ColorMenu.tsx
 msgid "{label}: hex"
@@ -6119,7 +6143,7 @@ msgstr "{label}: Hex"
 
 #: apps/web/src/components/ColorMenu.tsx
 msgid "{label}: more colors"
-msgstr "{label}: weitere Farben"
+msgstr ""
 
 #: apps/web/src/components/ColorMenu.tsx
 msgid "{name} (mixed)"
@@ -6196,6 +6220,10 @@ msgstr "Auswahlmöglichkeiten"
 #: apps/web/src/components/ColumnsDialog.tsx
 msgid "Columns ({count})"
 msgstr "Spalten ({count})"
+
+#: apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CountSymbolSelect.tsx apps/web/src/components/LineStyleSelect.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/review/processSettings.ts
+msgid "Custom"
+msgstr "Benutzerdefiniert"
 
 #: apps/web/src/components/ColumnsDialog.tsx
 msgid "Custom columns"
@@ -7281,7 +7309,7 @@ msgstr "Quadrat"
 msgid "Symbol name"
 msgstr "Symbolname"
 
-#: apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/PropertiesPanel.tsx
+#: apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "Text color"
 msgstr "Textfarbe"
 
@@ -8533,7 +8561,7 @@ msgstr ""
 msgid "Submit the form data"
 msgstr "Formulardaten senden"
 
-#: apps/web/src/components/FormsPanel.tsx
+#: apps/web/src/components/FormsPanel.tsx apps/web/src/components/TextEditor.tsx
 msgid "Text colour"
 msgstr "Textfarbe"
 
@@ -13612,6 +13640,14 @@ msgid "Fit to paper"
 msgstr ""
 
 #: apps/web/src/components/PrintDialog.tsx
+msgid "Flip on long edge"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "Flip on short edge"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
 msgid "Landscape"
 msgstr ""
 
@@ -13622,6 +13658,10 @@ msgstr ""
 #: apps/web/src/components/PrintDialog.tsx
 msgid "Next sheet"
 msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/connect/AccountSecurityPanel.tsx
+msgid "Off"
+msgstr "Aus"
 
 #: apps/web/src/components/PrintDialog.tsx
 msgid "Page scaling"
@@ -13653,6 +13693,10 @@ msgstr ""
 
 #: apps/web/src/components/PrintDialog.tsx
 msgid "Printer"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "Printer setting"
 msgstr ""
 
 #: apps/web/src/components/PrintDialog.tsx
@@ -13693,6 +13737,10 @@ msgstr ""
 
 #: apps/web/src/components/PrintDialog.tsx
 msgid "Tile large pages"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "Two-sided"
 msgstr ""
 
 #: apps/web/src/components/PrintDialog.tsx
@@ -19920,6 +19968,10 @@ msgid "Lettered list"
 msgstr "Liste mit Buchstaben"
 
 #: apps/web/src/components/TextEditor.tsx
+msgid "More text colours: the palette, recent and saved colours, any colour"
+msgstr ""
+
+#: apps/web/src/components/TextEditor.tsx
 msgid "Numbered list (Ctrl+Shift+7)"
 msgstr "Nummerierte Liste (Ctrl+Shift+7)"
 
@@ -20257,6 +20309,10 @@ msgstr ""
 
 #: apps/web/src/components/ToolBar.tsx
 msgid "Text box fill color: the background of the text box"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Text color: any color, or the same as the line"
 msgstr ""
 
 #: apps/web/src/components/ToolBar.tsx
@@ -20636,10 +20692,6 @@ msgstr "Name {input}"
 #: apps/web/src/components/ToolLibraryReview.tsx
 msgid "No grouping tools yet. Your AI client can propose one (propose_grouping_tool), such as “doors by fire rating”."
 msgstr "Noch keine Gruppierungswerkzeuge. Ihr KI-Client kann eines vorschlagen (propose_grouping_tool), etwa „Türen nach Feuerwiderstandsklasse“."
-
-#: apps/web/src/components/ToolLibraryReview.tsx apps/web/src/connect/AccountSecurityPanel.tsx
-msgid "Off"
-msgstr "Aus"
 
 #: apps/web/src/components/ToolLibraryReview.tsx
 msgid "Propose this tool's grouping for the document on screen"

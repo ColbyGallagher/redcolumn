@@ -192,6 +192,19 @@ test('.btx: an imported hatched tool is written back as Revu stored it, its patt
   assert.deepEqual(reread.items.map(shape), set.items.map(shape));
 });
 
+test('.btx: an imported single-shape Place Copy tool is written back as Revu stored it', async () => {
+  const dict = '<</Subtype/Polygon/Vertices[0 0 20 0 10 20]/Rect[0 0 20 20]/C[0 0 1]/Subj(Triangle)>>';
+  const xml = `<BluebeamRevuToolSet Version="1"><Title>T</Title><ToolChestItem Version="1"><Name>QRGOYETREOFCJYJQ</Name><Type>Bluebeam.PDF.Annotations.AnnotationPolygon</Type><Raw>${hexZ(dict)}</Raw><X>0</X><Y>0</Y><Index>1</Index><Mode>drawing</Mode></ToolChestItem></BluebeamRevuToolSet>`;
+  const set = await parseBtx(xml, defaults);
+  assert.equal(set.items[0]!.template?.length, 1);
+  const again = await writeBtx(set);
+  assert.match(again, /<Mode>drawing<\/Mode>/);
+  assert.ok(!again.includes('<Child>'), 'still one shape, not a group');
+  const reread = await parseBtx(again, defaults);
+  assert.equal(reread.items[0]!.source!.raw, dict, 'the dictionary is byte for byte the same');
+  assert.deepEqual(reread.items[0]!.template!.map((m) => [m.type, m.points]), set.items[0]!.template!.map((m) => [m.type, m.points]));
+});
+
 test('.btx: tools Revu cannot carry are reported, not written', async () => {
   const dropped: Dropped[] = [];
   const style = defaults.stamp;

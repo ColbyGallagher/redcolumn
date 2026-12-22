@@ -5,7 +5,7 @@
    ![The Print window](img/print-dialog.png)
 
    The preview on the left shows each sheet of paper as it will print. Use the arrows under it to look through the sheets.
-2. In the desktop app, choose the printer and the number of **Copies**. **Properties…** (Windows) opens the printer's own settings, such as tray and two-sided printing.
+2. In the desktop app, choose the printer, the number of **Copies** and **Two-sided** printing (**Printer setting** keeps whatever the printer is set to; **Flip on long edge** suits portrait pages, **Flip on short edge** landscape ones). **Properties…** opens the printer's own settings, such as the tray: on Windows the printer's Printing Preferences, on a Mac **Printers & Scanners** in System Settings, where you choose the printer for its options and print queue.
 3. Choose the **Pages**. **Reverse order** prints the last page first.
    - All pages, the current page, or a list like `1-3, 7`.
    - **Current view** — the part of the page on screen.

@@ -1,4 +1,5 @@
 import { msg, msgParts } from '@nb/i18n';
+import { ColorField } from './ColorMenu';
 import { keyed } from '../i18n/keyed';
 import { useEffect, useRef, useState } from 'react';
 import { dominantColours, pictureColoursMode, recolourPixels, type PictureColours } from '../markup/pictureColours';
@@ -137,13 +138,12 @@ export function PictureColoursDialog({ source, onApply, onCancel }: Props) {
                 <span className="change-colour-arrow" aria-hidden="true">
                   →
                 </span>
-                <input
-                  type="color"
+                <ColorField
                   aria-label={msg('New colour for {c}', { c })}
                   value={to ?? c}
                   disabled={to === null}
                   autoFocus={i === 0}
-                  onChange={(e) => setNext((n) => ({ ...n, [c]: e.target.value }))}
+                  onChange={(picked) => setNext((n) => ({ ...n, [c]: picked }))}
                 />
                 <label className="check">
                   {keyed(msgParts('{input}See-through', { input: <input type="checkbox" checked={to === null} onChange={(e) => setNext((n) => ({ ...n, [c]: e.target.checked ? null : c }))} /> }))}

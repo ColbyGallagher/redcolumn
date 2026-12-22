@@ -171,7 +171,7 @@ export function PrintDialog({ pages, currentPage, view, selection, onSelectWindo
             .then(async (bytes) => {
               // Print the vector PDF directly to the chosen printer; fall back to rasterized pages if native vector printing fails.
               if (host && printer) {
-                const job = { deviceName: printer, copies: setup.copies, greyscale: setup.greyscale };
+                const job = { deviceName: printer, copies: setup.copies, greyscale: setup.greyscale, ...(setup.duplex ? { duplex: setup.duplex } : {}) };
                 const first = sheets[0];
                 if (first) {
                   try {
@@ -282,6 +282,15 @@ export function PrintDialog({ pages, currentPage, view, selection, onSelectWindo
                 <label className="row">
                   {msg('Copies')}
                   <input type="number" min={1} max={999} step={1} required value={setup.copies || ''} onChange={(e) => set({ copies: Number(e.target.value) })} />
+                </label>
+                <label className="row">
+                  {msg('Two-sided')}
+                  <select value={setup.duplex} onChange={(e) => set({ duplex: e.target.value as PrintSetup['duplex'] })}>
+                    <option value="">{msg('Printer setting')}</option>
+                    <option value="one-sided">{msg('Off')}</option>
+                    <option value="long-edge">{msg('Flip on long edge')}</option>
+                    <option value="short-edge">{msg('Flip on short edge')}</option>
+                  </select>
                 </label>
               </fieldset>
             )}
