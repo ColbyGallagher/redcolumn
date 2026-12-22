@@ -136,8 +136,18 @@ test('coordinates that are not finite are refused', () => {
   }
   // A unit scale that overflows is caught too.
   assert.throws(() => meshSceneToIfc(tri({ positions: new Float32Array([0, 0, 0, 3e38, 0, 0, 0, 1, 0]) }, { unitsInMetres: 1e300 }), 'x'), IfcWriteError);
+  // Each coordinate is finite on its own, though their sum is not: that is no reason to refuse the file.
+  assert.doesNotThrow(() => meshSceneToIfc(tri({ positions: new Float32Array([0, 0, 0, 1e38, 1e38, 0, 0, 1, 0]) }, { unitsInMetres: 1e270 }), 'x'));
   // A bad vertex that no triangle uses does not matter.
   assert.doesNotThrow(() => meshSceneToIfc(tri({ positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, NaN, 0, 0]) }), 'x'));
+});
+
+test('the point list has its second attribute (the tag list) written as $', () => {
+  const ifc = meshSceneToIfc(tri({}), 'x');
+  const line = ifc.split('\n').find((l) => l.includes('IFCCARTESIANPOINTLIST3D('));
+  assert.ok(line, 'a point list is written');
+  // IFCCARTESIANPOINTLIST3D(CoordList, TagList): the list of points, then $.
+  assert.match(line, /^#\d+=IFCCARTESIANPOINTLIST3D\(\(\([^()]+\)(,\([^()]+\))*\),\$\);$/);
 });
 
 test('indices outside the vertex list, or not whole numbers, are refused', () => {
