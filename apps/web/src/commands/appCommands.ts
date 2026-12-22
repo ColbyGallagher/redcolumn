@@ -447,7 +447,7 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
   const sel = s.selectionCount > 0;
   // Locked markups in the selection are skipped, not a reason to refuse.
   const nudgeable = sel && s.editable;
-  const sidePanelOpen = (id: string) => (s.showLeft && s.leftTab === id) || (s.showRight && s.rightTab === id);
+  const sidePanelOpen = (id: string) => (s.showLeft && s.leftTab === id) || (s.showRight && s.rightTab === id) || (s.showBottom && s.bottomTab === id);
   const cmd = (id: string, category: CommandCategory, label: string, run: () => void, enabled = true, checked?: boolean): Command => ({
     id,
     category,

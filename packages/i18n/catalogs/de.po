@@ -414,6 +414,10 @@ msgid "Close the Markups list"
 msgstr "Markierungsliste schließen"
 
 #: apps/web/src/App.tsx
+msgid "Close the bottom panel"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Close the panel"
 msgstr "Bereich schließen"
 
@@ -574,6 +578,10 @@ msgid "Create"
 msgstr "Erstellen"
 
 #: apps/web/src/App.tsx
+msgid "Create Similar"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Create {count} form {count2, plural, one {field} other {fields}} ({count3} check boxes) where the page has fill-in lines and boxes? They can be renamed or deleted in the Forms panel."
 msgstr "{count} Formular{count2, plural, one {feld} other {felder}} ({count3} Kontrollkästchen) erstellen, wo die Seite Ausfülllinien und Kästchen hat? Sie können im Bereich Formulare umbenannt oder gelöscht werden."
 
@@ -698,6 +706,10 @@ msgid "Dock the Markups list at the bottom"
 msgstr "Markierungsliste unten andocken"
 
 #: apps/web/src/App.tsx
+msgid "Dock {panel} at the Bottom"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Dock {panel} on the Left"
 msgstr "{panel} links andocken"
 
@@ -722,12 +734,16 @@ msgid "Drag to a side of the window to dock the Markups list there"
 msgstr "An eine Fensterseite ziehen, um die Markierungsliste dort anzudocken"
 
 #: apps/web/src/App.tsx
-msgid "Drag to resize, click to collapse"
-msgstr "Ziehen zum Ändern der Größe, Klicken zum Einklappen"
+msgid "Drag to a side of the window to dock this panel there"
+msgstr ""
 
 #: apps/web/src/App.tsx
-msgid "Drag to the left or right side of the window to dock this panel there"
-msgstr "An die linke oder rechte Fensterseite ziehen, um diesen Bereich dort anzudocken"
+msgid "Drag to a side or the bottom of the window to dock this panel there"
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "Drag to resize, click to collapse"
+msgstr "Ziehen zum Ändern der Größe, Klicken zum Einklappen"
 
 #: apps/web/src/App.tsx
 msgid "Drop a PDF here or File → Open Recent"
@@ -7373,7 +7389,7 @@ msgstr ""
 msgid "Customize Toolbars"
 msgstr ""
 
-#: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/FormulaBuilder.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/review/ReleasePreviewDialog.tsx
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/FormulaBuilder.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/review/ReleasePreviewDialog.tsx
 msgid "Done"
 msgstr "Fertig"
 
@@ -13795,11 +13811,6 @@ msgstr "in (über Einheiten festgelegt)"
 msgid "mm (set by Units)"
 msgstr "mm (über Einheiten festgelegt)"
 
-#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/i18n/names.ts
-msgctxt "tool"
-msgid "Smart Fill"
-msgstr "Intelligente Füllung"
-
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "seconds"
 msgstr ""
@@ -13807,6 +13818,11 @@ msgstr ""
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "seconds (0: off)"
 msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/i18n/names.ts
+msgctxt "tool"
+msgid "Smart Fill"
+msgstr "Intelligente Füllung"
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "{count, plural, one {# Digital ID} other {# Digital IDs}} added."
@@ -14211,6 +14227,10 @@ msgstr "Am {date} in {place} gesichert. Änderungen werden automatisch kopiert."
 #: apps/web/src/components/ProfilesDialog.tsx
 msgid "Backup cancelled."
 msgstr "Sicherung abgebrochen."
+
+#: apps/web/src/components/ProfilesDialog.tsx apps/web/src/model3d/ViewCube.tsx
+msgid "Bottom"
+msgstr ""
 
 #: apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/Ribbon.tsx
 msgid "Columns & Statuses"
@@ -25894,10 +25914,6 @@ msgstr ""
 
 #: apps/web/src/model3d/ViewCube.tsx
 msgid "Back view"
-msgstr ""
-
-#: apps/web/src/model3d/ViewCube.tsx
-msgid "Bottom"
 msgstr ""
 
 #: apps/web/src/model3d/ViewCube.tsx
