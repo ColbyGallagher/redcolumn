@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
-import { blockedRequests, loadPolicy, mergePolicy, NO_POLICY, parsePolicyJson, parsePolicyRegistry, parsePowerShellRegistry, parseRegQuery, policyFilePath, readPolicyFile, readRegistryPolicy, REGISTRY_KEY, SWITCHES, type Run } from './policy.ts';
+import { blockedRequests, loadPolicy, mergePolicy, NO_POLICY, parsePolicyJson, parsePolicyRegistry, parsePowerShellRegistry, parseRegQuery, policyFilePath, readPolicyFile, readRegistryPolicy, REGISTRY_KEY, run, SWITCHES, type Run } from './policy.ts';
 import { makeTempDir } from './safe.ts';
 
 test('a JSON policy sets switches and features; keys match without regard to case', () => {
@@ -147,6 +148,32 @@ test('registry: when reg.exe cannot run, PowerShell reads the key; when neither 
   const neither = await readRegistryPolicy(fakeExec({ parent: { code: 1, stdout: '' } }).exec);
   assert.equal(neither.reg, null);
   assert.match(neither.problem!, /could not be read/);
+});
+
+/**
+ * The real `run`, with an argument no program can be given: execFile throws at once instead of
+ * calling back, on every platform, as it does when Windows refuses to start a program (issue #827).
+ */
+const cannotStart: Run = (file, args) => run(file, [...args, '\0']);
+
+test('run: a program that execFile throws on is a failed result, not a rejection', async () => {
+  assert.throws(() => execFile(process.execPath, ['\0'], () => undefined), { code: 'ERR_INVALID_ARG_VALUE' });
+  assert.deepEqual(await cannotStart(process.execPath, []), { code: -1, stdout: '' });
+});
+
+test('registry: when reg.exe cannot be started, PowerShell reads the key', async () => {
+  const stdout = JSON.stringify({ main: { DisableAssistant: { kind: 'DWord', value: 1 } }, list: null });
+  const exec: Run = async (file, args) => (path.win32.basename(file).toLowerCase() === 'reg.exe' ? cannotStart(file, args) : { code: 0, stdout });
+  const { reg } = await readRegistryPolicy(exec);
+  assert.deepEqual(reg?.values.get('disableassistant'), { type: 'dword', value: 1 });
+});
+
+test('loadPolicy: when neither program can be started, nothing is managed and a problem is reported', async () => {
+  const policy = await loadPolicy({ platform: 'win32', files: [], exec: cannotStart });
+  assert.equal(policy.managed, false);
+  for (const s of SWITCHES) assert.equal(policy[s], false, s);
+  assert.equal(policy.problems.length, 1);
+  assert.match(policy.problems[0]!, /could not be read/);
 });
 
 test('policy files: missing is no policy, a folder or an oversized file fails closed', async () => {
