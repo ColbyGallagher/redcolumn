@@ -14,7 +14,7 @@ import { legendLayout, legendRows, legendSymbol } from './legend';
 import { tableCells, tableCellText, tableSummary } from './table';
 import { stampLayout, stampTick } from './stamp';
 import { TYPE_INFO } from './types';
-import { boundsOf, contentBox, expandCurves, isImageType, isMeasureKind, isTextType, markerSize, markupBounds, markupLabel, MITER_LIMIT, rotatePoint, rotationCentre, threadReplies, type CubicCurve, type Markup, type MarkupStyle, type MarkupType, type Point, type Reply, type StatusChange } from './model';
+import { boundsOf, bulgeToCubic, contentBox, expandCurves, isImageType, isMeasureKind, isTextType, markerSize, markupBounds, markupLabel, MITER_LIMIT, rotatePoint, rotationCentre, threadReplies, type CubicCurve, type Markup, type MarkupStyle, type MarkupType, type Point, type Reply, type StatusChange } from './model';
 import { baseTextStyle, spansOf, styleRuns } from './textSpans';
 import { brokenAroundLabels, dimensionText, labelBox, lineGap, measurementLabel, segmentLabels, textBaselineOffset, textBoxLines } from './render';
 import { hatchDraw, resolveHatch, type HatchDraw } from './hatches';
@@ -1202,6 +1202,18 @@ function annotationDict(ctx: Ctx, source: Markup): PDFDict {
       : m.bulges?.some(Boolean)
         ? expandArcs(m.points, m.bulges, closed).map((p) => apply(matrix, p))
         : user;
+  // A curved path as Bluebeam stores it: the corners in /Vertices and each curve's Bézier handles in
+  // /Curves. Bluebeam redraws the shape from these, so without /Curves its curves turn straight.
+  // Arcs (bulges) become their exact cubic first.
+  const revuCurves = (closed: boolean) => {
+    const n = m.points.length;
+    const curves = m.curves?.some(Boolean)
+      ? m.curves
+      : m.bulges?.some(Boolean)
+        ? m.points.map((p, i) => (m.bulges![i] && (closed || i < n - 1) ? bulgeToCubic(p, m.points[(i + 1) % n]!, m.bulges![i]!) : null))
+        : null;
+    return curves ? { Curves: bezierHandles(m.points, null, closed, matrix, curves) } : {};
+  };
   const color = rgb(m.style.stroke);
   const fill = m.style.fill ? rgb(m.style.fill) : null;
   const dash = m.style.dashArray ?? dashPattern(m.style.dash, m.style.width);
@@ -1269,7 +1281,7 @@ function annotationDict(ctx: Ctx, source: Markup): PDFDict {
       break;
     case 'polyline':
     case 'connector':
-      specific = { Subtype: 'PolyLine', Vertices: flat(user), LE: le, ...(filledEnd ? { IC: color } : {}) };
+      specific = { Subtype: 'PolyLine', Vertices: flat(user), ...revuCurves(false), LE: le, ...(filledEnd ? { IC: color } : {}) };
       break;
     case 'flowShape': {
       // Other tools see the shape's outline, with its text in /Contents; ours come back as the shape from NBData.
@@ -1283,7 +1295,7 @@ function annotationDict(ctx: Ctx, source: Markup): PDFDict {
       specific = { Subtype: 'PolyLine', Vertices: flat(arcPoints(m.points, 24).map((p) => apply(matrix, p))), LE: le, ...(filledEnd ? { IC: color } : {}) };
       break;
     case 'polygon':
-      specific = { Subtype: 'Polygon', Vertices: flat(user) };
+      specific = { Subtype: 'Polygon', Vertices: flat(user), ...revuCurves(true) };
       break;
     case 'note':
       // A sticky note: /Contents holds the comment; the icon is our appearance stream.
@@ -2220,12 +2232,74 @@ function repairGroupNesting(doc: PDFDocument, only?: ReadonlySet<PDFDict>) {
   }
 }
 
+/** The annotation leading the group `dict` is in (/IRT with /RT /Group), or itself when it leads one; null for none. */
+function groupLead(dict: PDFDict, entry: PDFObject): string | null {
+  if (dict.lookupMaybe(PDFName.of('RT'), PDFName)?.decodeText() === 'Group') {
+    const irt = dict.get(PDFName.of('IRT'));
+    return irt instanceof PDFRef ? irt.toString() : null;
+  }
+  return dict.has(PDFName.of('GroupNesting')) && entry instanceof PDFRef ? entry.toString() : null;
+}
+
+/**
+ * The markups to group for Bluebeam (`writeGroups`): the new ones, and the imported ones rewritten
+ * here whose group changed. An edited annotation keeps the original's group links, so a markup no
+ * longer in a group, or in another one, has them taken off first (a reply's /IRT, with no /RT
+ * /Group, stays). A group left as it was (its members only moved or restyled) keeps its own links
+ * and Bluebeam's name for it.
+ *
+ * A group changed only in part is written whole: its members left as they were in the file
+ * (`kept`) join it, so no /GroupNesting lists a member that left, none omits one that stayed, and
+ * no /IRT points at a leader that no longer lists it. The group keeps the title the file gave it,
+ * and the annotation that led it keeps leading. `titles` has those titles, for `writeGroups`.
+ */
+function regrouped(list: readonly Markup[], made: ReadonlyMap<Markup, { dict: PDFDict; ref: PDFRef }>, rewritten: ReadonlyMap<Markup, { dict: PDFDict; ref: PDFRef }>, fileGroup: ReadonlyMap<Markup, string>, kept: ReadonlyMap<Markup, { dict: PDFDict; ref: PDFRef }>) {
+  const out = new Map(made);
+  const titles = new Map<PDFDict, PDFObject>();
+  // A member's group links off, with the Cloud+ name and intent only a Cloud+ carries.
+  const unlink = (dict: PDFDict) => {
+    const nesting = dict.lookupMaybe(PDFName.of('GroupNesting'), PDFArray);
+    if (nesting?.size()) titles.set(dict, nesting.get(0));
+    if (dict.lookupMaybe(PDFName.of('RT'), PDFName)?.decodeText() === 'Group') {
+      dict.delete(PDFName.of('IRT'));
+      dict.delete(PDFName.of('RT'));
+    }
+    dict.delete(PDFName.of('GroupNesting'));
+    if (dict.lookupMaybe(PDFName.of('Subj'), PDFString, PDFHexString)?.decodeText() === 'Cloud+') dict.delete(PDFName.of('Subj'));
+    if (dict.lookupMaybe(PDFName.of('ITEx'), PDFName)?.decodeText() === 'PolyText') dict.delete(PDFName.of('ITEx'));
+  };
+  // The groups of the file that a markup left or joined here.
+  const changedGroups = new Set<string>();
+  for (const [m, at] of rewritten) {
+    const was = fileGroup.get(m);
+    const members = m.groupId ? list.filter((o) => o.groupId === m.groupId) : [];
+    const inFile = was ? [...fileGroup.values()].filter((g) => g === was).length : 0;
+    const asItWas = !!was && members.length > 1 && members.every((o) => fileGroup.get(o) === was) && inFile === members.length;
+    if (asItWas || (!was && members.length < 2)) continue;
+    if (was) changedGroups.add(was);
+    unlink(at.dict);
+    if (members.length > 1) out.set(m, at);
+  }
+  // The members left as they were join the groups written again, or are cleaned of a group they are no longer part of.
+  const ids = new Set([...out.keys()].flatMap((m) => m.groupId ?? []));
+  for (const [m, at] of kept) {
+    const was = fileGroup.get(m);
+    if (!m.groupId || out.has(m) || !(ids.has(m.groupId) || (was && changedGroups.has(was)))) continue;
+    unlink(at.dict);
+    ids.add(m.groupId);
+    out.set(m, at);
+  }
+  // The annotation that led a group in the file leads it still, then the others from the file, then new ones.
+  const leads = (m: Markup) => (out.get(m)!.ref.toString() === fileGroup.get(m) ? 0 : fileGroup.has(m) ? 1 : 2);
+  return { grouped: new Map([...out].sort(([a], [b]) => leads(a) - leads(b))), titles };
+}
+
 /**
  * Markups grouped here are grouped for Bluebeam too: one annotation leads (it lists the members in
  * /GroupNesting) and the rest point at it with /IRT and /RT /Group. A Cloud+ (a cloud with its
  * callout) leads with the callout and carries the Cloud+ name and PolyText intent, as Bluebeam's does.
  */
-function writeGroups(doc: PDFDocument, made: ReadonlyMap<Markup, { dict: PDFDict; ref: PDFRef }>) {
+function writeGroups(doc: PDFDocument, made: ReadonlyMap<Markup, { dict: PDFDict; ref: PDFRef }>, titles: ReadonlyMap<PDFDict, PDFObject> = new Map()) {
   const groups = new Map<string, Markup[]>();
   for (const m of made.keys()) {
     if (!m.groupId) continue;
@@ -2240,7 +2314,10 @@ function writeGroups(doc: PDFDocument, made: ReadonlyMap<Markup, { dict: PDFDict
     const leader = (cloudPlus ? callout : members[0])!;
     const name = cloudPlus ? 'Cloud+' : 'Group';
     const lead = made.get(leader)!;
-    lead.dict.set(PDFName.of('GroupNesting'), groupNesting(doc, name, [leader, ...members.filter((m) => m !== leader)].map((m) => m.id)));
+    // Members are listed by their annotation's /NM (an imported one keeps the file's, not the markup's id).
+    // A group rewritten in part keeps the title the file gave it (not a stale Cloud+).
+    const given = cloudPlus ? undefined : members.map((m) => titles.get(made.get(m)!.dict)).find((t) => t !== undefined && !(t instanceof PDFString || t instanceof PDFHexString ? t.decodeText() === 'Cloud+' : false));
+    lead.dict.set(PDFName.of('GroupNesting'), groupNesting(doc, given ?? name, [leader, ...members.filter((m) => m !== leader)].map((m) => made.get(m)!.dict.lookupMaybe(PDFName.of('NM'), PDFString, PDFHexString)?.decodeText() ?? m.id)));
     for (const m of members) {
       const { dict } = made.get(m)!;
       if (m !== leader) {
@@ -2693,6 +2770,12 @@ export async function exportWithAnnotations(original: ArrayBuffer, markups: read
     const owned = new Set([...parts.values()].flat().flatMap((m) => [...(m.pdfAnnot?.owned ?? []), ...(m.pdfAnnot?.members?.slice(1) ?? [])]));
     const remove = new Set<number>();
     const added: PDFRef[] = [];
+    // Each imported markup's group as the file has it (the annotation leading it), and the imported
+    // markups rewritten here, so a group changed here (ungrouped, regrouped) is saved as it now is.
+    const fileGroup = new Map<Markup, string>();
+    const rewrittenHere = new Map<Markup, { dict: PDFDict; ref: PDFRef }>();
+    // The imported markups left as they were, for a group changed in part.
+    const keptHere = new Map<Markup, { dict: PDFDict; ref: PDFRef }>();
     if (annots) {
       for (const index of imported) {
         if (index >= annots.size()) continue;
@@ -2705,10 +2788,13 @@ export async function exportWithAnnotations(original: ArrayBuffer, markups: read
           continue;
         }
         if (!(orig instanceof PDFDict)) continue;
+        const lead = groupLead(orig, entry);
+        if (lead) for (const m of ms) fileGroup.set(m, lead);
         const inkPaths = orig.lookupMaybe(PDFName.of('InkList'), PDFArray)?.size();
         const allParts = ms[0]!.pdfAnnot!.part === undefined || ms.length === inkPaths;
         if (allParts && ms.every((m) => !changed(m))) {
           if (columns?.moved) realignColumnData(doc, orig, columns);
+          if (entry instanceof PDFRef && ms[0]!.type !== 'count') keptHere.set(ms[0]!, { dict: orig, ref: entry });
           continue;
         }
         const main = ms[0]!;
@@ -2730,6 +2816,8 @@ export async function exportWithAnnotations(original: ArrayBuffer, markups: read
           parentRef = doc.context.register(merged);
           annots.set(index, parentRef);
         }
+        // A count's items are grouped by the count itself.
+        if (main.type !== 'count') rewrittenHere.set(main, { dict: merged, ref: parentRef });
 
         // Replies and review states: those still here stay, removed ones go, new ones are added.
         const replies = new Map((main.replies ?? []).map((r) => [r.id, r]));
@@ -2852,7 +2940,10 @@ export async function exportWithAnnotations(original: ArrayBuffer, markups: read
       statesToWrite(m, false, statuses).forEach((s, n) => page.node.addAnnot(doc.context.register(stateDict(doc, ref, m, s.state, s.model, s.change, n))));
       if (m.checked) page.node.addAnnot(doc.context.register(stateDict(doc, ref, m, 'Marked', 'Marked')));
     }
-    writeGroups(doc, made);
+    const { grouped, titles } = regrouped(list, made, rewrittenHere, fileGroup, keptHere);
+    writeGroups(doc, grouped, titles);
+    // A member left as it was that is written again counts as rewritten (a signed file repairs just those).
+    for (const [m, at] of grouped) if (keptHere.has(m)) rewritten.add(at.dict);
   }
   // Appending (a signed file): an annotation this save does not otherwise change is left as it was,
   // so saving without edits adds nothing after the signatures.

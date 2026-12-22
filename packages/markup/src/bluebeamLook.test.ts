@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFString, type PDFContext } from 'pdf-lib';
+import { degrees, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFString, type PDFContext } from 'pdf-lib';
 import { decodePdfStream } from './inflateBounded.ts';
 import { exportWithAnnotations } from './export.ts';
 import { importAnnotations, type ImportableAnnotation } from './import.ts';
@@ -322,6 +322,61 @@ test('a plain PolyLine with Bluebeam /Curves imports exact cubic curves, handles
   assert.deepEqual(shifted.curves![0]![1], [210, 155]);
 });
 
+test("a curved polygon or polyline is saved with Bluebeam's /Curves, so Bluebeam keeps the curves when it redraws it", async () => {
+  const blank = await PDFDocument.create();
+  blank.addPage([400, 400]);
+  const base = { pageIndex: 0, status: 'none' as const, author: 'Pat', createdAt: 0, modifiedAt: 0 };
+  // A triangle whose first side bows down the page, its handles (110 210) and (130 210).
+  const bowed: Markup = { ...base, id: 'bowed', type: 'polygon', points: [[100, 200], [140, 200], [120, 180]], curves: [[[110, 210], [130, 210]], null, null], style: { stroke: '#000000', fill: null, width: 1, opacity: 1 } };
+  // A half circle as a drawn arc: bulge 1 over a 20 pt chord.
+  const half: Markup = { ...base, id: 'half', type: 'polyline', points: [[50, 100], [70, 100]], bulges: [1], style: { stroke: '#000000', fill: null, width: 1, opacity: 1 } };
+  const straight: Markup = { ...base, id: 'straight', type: 'polygon', points: [[200, 200], [240, 200], [220, 180]], style: { stroke: '#000000', fill: null, width: 1, opacity: 1 } };
+  const out = await exportWithAnnotations((await blank.save()).slice().buffer as ArrayBuffer, [bowed, half, straight]);
+  assertValidPdf(out, 'curves');
+  const [a, b, c] = (await annotations(out)).map(({ d }) => d);
+  // PDF y is 400 - y. The corners stay the vertices; vertex 0's handle after it and vertex 1's
+  // before it are the bowed side's (110 210) and (130 210): (110 190) and (130 190). Each entry is
+  // the vertex's index, its handle before and its handle after; the other handle sits on the vertex.
+  assert.deepEqual(numbersOf(a!, 'Vertices'), [100, 200, 140, 200, 120, 220]);
+  assert.deepEqual(numbersOf(a!, 'Curves'), [0, 100, 200, 110, 190, 1, 130, 190, 140, 200]);
+  // A half circle of radius 10 as one cubic: handles 4/3 · tan(45°) · 10 = 40/3 out from each end,
+  // across the chord, both on the same side.
+  assert.deepEqual(numbersOf(b!, 'Vertices'), [50, 300, 70, 300]);
+  const [i0, bx0, by0, ax0, ay0, i1, bx1, by1, ax1, ay1] = numbersOf(b!, 'Curves');
+  assert.deepEqual([i0, bx0, by0, i1, ax1, ay1], [0, 50, 300, 1, 70, 300]);
+  assert.deepEqual([ax0, bx1], [50, 70]);
+  assert.ok(Math.abs(Math.abs(ay0! - 300) - 40 / 3) < 1e-6 && Math.abs(ay0! - by1!) < 1e-6);
+  assert.equal(c!.get(key('Curves')), undefined);
+
+  // Read back by a reader without our NBData, the curves come from /Curves alone.
+  const stripped = await PDFDocument.load(out);
+  for (const ref of stripped.getPage(0).node.Annots()!.asArray()) stripped.context.lookup(ref, PDFDict).delete(key('NBData'));
+  const [back] = (await open(await stripped.save())).markups;
+  assert.deepEqual(back!.points, bowed.points);
+  assert.deepEqual(back!.curves?.[0], bowed.curves![0]);
+  // The straight sides: none, or handles on their own ends (a straight line either way).
+  for (const i of [1, 2]) {
+    const c = back!.curves?.[i];
+    assert.ok(!c || (c[0][0] === back!.points[i]![0] && c[0][1] === back!.points[i]![1] && c[1][0] === back!.points[(i + 1) % 3]![0] && c[1][1] === back!.points[(i + 1) % 3]![1]), `side ${i} is straight`);
+  }
+});
+
+test('a curved shape saved before /Curves were written gets them once edited; unchanged, it is written back exactly', async () => {
+  // As an earlier redcolumn saved it: the corners, no /Curves, the curves in our NBData only.
+  const saved: Markup = { id: 'old', type: 'polygon', pageIndex: 0, points: [[100, 200], [140, 200], [120, 180]], curves: [[[110, 210], [130, 210]], null, null], style: { stroke: '#000000', fill: null, width: 1, opacity: 1 }, status: 'none', author: 'Pat', createdAt: 0, modifiedAt: 0 };
+  const bytes = await pdfWith(() => [{ rect: [99, 179, 141, 221], dict: { Subtype: 'Polygon', C: [0, 0, 0], Vertices: [100, 200, 140, 200, 120, 220], NBData: text(JSON.stringify(saved)), NM: text('OLDCURVE') } }]);
+  const opened = await open(bytes);
+  const [m] = opened.markups;
+  assert.deepEqual(m!.curves, saved.curves);
+  // Unchanged: the same dictionary, still without /Curves.
+  const kept = await annotations(await save(bytes, opened.imported, [m!]));
+  assert.deepEqual(kept.map(({ d }) => d.toString()), (await annotations(bytes)).map(({ d }) => d.toString()));
+  // Moved 10 right: the corners and the handles move, and /Curves is written.
+  const edited = await annotations(await save(bytes, opened.imported, [{ ...m!, ...mapGeometry(m!, ([x, y]) => [x + 10, y]) }]));
+  assert.equal(edited.length, 1);
+  assert.deepEqual(numbersOf(edited[0]!.d, 'Curves'), [0, 110, 200, 120, 190, 1, 140, 190, 150, 200]);
+});
+
 test('triangle count marker is an equilateral triangle centred on its bounding box', () => {
   const pts = countMarkerOutline('triangle', 100, 100, 10);
   const xs = pts.map((p) => p[0]);
@@ -330,6 +385,41 @@ test('triangle count marker is an equilateral triangle centred on its bounding b
   assert.ok(Math.abs((Math.min(...ys) + Math.max(...ys)) / 2 - 100) < 1e-6);
   assert.ok(Math.abs(Math.max(...xs) - Math.min(...xs) - 20) < 1e-6);
   assert.ok(Math.abs(Math.max(...ys) - Math.min(...ys) - 20 * 0.866) < 1e-3);
+});
+
+test('shapes ungrouped here are saved ungrouped for Bluebeam, and regrouped ones in their new group', async () => {
+  const blank = await PDFDocument.create();
+  blank.addPage([400, 400]);
+  const line = (id: string, y: number, groupId?: string): Markup => ({ id, type: 'polyline', pageIndex: 0, points: [[100, y], [200, y]], style: { stroke: '#000000', fill: null, width: 1, opacity: 1 }, status: 'none', author: 'Pat', createdAt: 0, modifiedAt: 0, ...(groupId ? { groupId } : {}) });
+  // Placed from a tool as a group and saved: one leads with /GroupNesting, the other points at it.
+  const grouped = await exportWithAnnotations((await blank.save()).slice().buffer as ArrayBuffer, [line('a', 100, 'g'), line('b', 120, 'g'), line('c', 140)]);
+  const before = (await annotations(grouped)).map(({ d }) => d);
+  assert.ok(before[0]!.has(key('GroupNesting')) && before[1]!.lookup(key('RT'), PDFName).decodeText() === 'Group');
+  const opened = await open(grouped);
+  assert.deepEqual(opened.markups.map((m) => !!m.groupId), [true, true, false]);
+  const link = (d: PDFDict) => [d.has(key('GroupNesting')), d.lookupMaybe(key('RT'), PDFName)?.decodeText() ?? null, d.has(key('IRT'))];
+
+  // Ungrouped and saved: neither leads a group nor points at one.
+  const ungrouped = opened.markups.map((m) => ({ ...m, groupId: undefined }));
+  const after = (await annotations(await save(grouped, opened.imported, ungrouped))).map(({ d }) => d);
+  assert.deepEqual(after.map(link), [[false, null, false], [false, null, false], [false, null, false]]);
+
+  // Regrouped as b and c: b leads the new group and c points at it; a is on its own.
+  const regrouped = opened.markups.map((m) => ({ ...m, groupId: m.id === 'a' ? undefined : 'h' }));
+  const again = await annotations(await save(grouped, opened.imported, regrouped));
+  assert.deepEqual(again.map(({ d }) => link(d)), [[false, null, false], [true, null, false], [false, 'Group', true]]);
+  assert.equal(again[2]!.d.get(key('IRT'))!.toString(), again[1]!.ref.toString());
+});
+
+test("a Revu group whose shapes are only moved keeps its own links and name", async () => {
+  const shape = (x: number, extra: Record<string, unknown>) => ({ rect: [x - 10, 190, x + 10, 210] as Box, dict: { Subtype: 'Square', C: [0, 0, 1], BS: { W: 1, S: 'S' }, ...extra } });
+  const bytes = await pdfWith(() => [shape(100, { NM: text('ONE'), GroupNesting: [PDFString.of('Symbol'), PDFName.of('ONE'), PDFName.of('TWO')] }), shape(200, { NM: text('TWO'), IRT: 'first' })]);
+  const opened = await open(bytes);
+  assert.equal(new Set(opened.markups.map((m) => m.groupId)).size, 1);
+  const out = await annotations(await save(bytes, opened.imported, opened.markups.map((m) => moved(m, 10))));
+  assert.equal(out[0]!.d.get(key('GroupNesting'))!.toString(), '[ (Symbol) /ONE /TWO ]');
+  assert.equal(out[1]!.d.lookup(key('RT'), PDFName).decodeText(), 'Group');
+  assert.equal(out[1]!.d.get(key('IRT'))!.toString(), out[0]!.ref.toString());
 });
 
 test('a StampSnapshot reads /BM /Multiply from its appearance ExtGState', async () => {
@@ -396,6 +486,39 @@ test('a Note with a custom /Name icon imports its appearance picture while defau
   assert.equal(plain!.image, undefined);
 });
 
+test("a polygon or polyline reshaped in another program since we saved it takes its new path, keeping our style", async () => {
+  // Saved by us: a triangle with its first side bowed, and a straight two-segment polyline, each
+  // with our data. Page y is 400 - y.
+  const ours = (id: string, type: 'polygon' | 'polyline', points: Point[], extra: Partial<Markup> = {}): Markup => ({ id, type, pageIndex: 0, points, style: { stroke: '#e11d48', fill: null, width: 3, opacity: 1 }, subject: 'Duct', status: 'none', author: 'Pat', createdAt: 0, modifiedAt: 0, ...extra });
+  const bowed = ours('bowed', 'polygon', [[100, 200], [140, 200], [120, 180]], { curves: [[[110, 210], [130, 210]], null, null] });
+  const bent = ours('bent', 'polyline', [[50, 100], [70, 100], [70, 80]]);
+  const kept = ours('kept', 'polygon', [[200, 200], [240, 200], [220, 180]], { curves: [[[210, 210], [230, 210]], null, null] });
+  const old = ours('old', 'polygon', [[300, 200], [340, 200], [320, 180]], { curves: [[[310, 210], [330, 210]], null, null] });
+  const item = (m: Markup, dict: Record<string, unknown>) => ({ rect: [0, 0, 400, 400] as Box, dict: { NBData: text(JSON.stringify(m)), C: [1, 0, 0], ...dict } });
+  const bytes = await pdfWith(() => [
+    // Reshaped there: its first side's handles dragged lower, from (110 190) (130 190) to (110 170) (130 170).
+    item(bowed, { Subtype: 'Polygon', Vertices: [100, 200, 140, 200, 120, 220], Curves: [0, 100, 200, 110, 170, 1, 130, 170, 140, 200] }),
+    // Its middle corner moved from (70 300) to (80 310), and its first segment curved.
+    item(bent, { Subtype: 'PolyLine', Vertices: [50, 300, 80, 310, 70, 320], Curves: [0, 50, 300, 55, 290, 1, 75, 290, 80, 310] }),
+    // Not reshaped: the same corners and handles as ours.
+    item(kept, { Subtype: 'Polygon', Vertices: [200, 200, 240, 200, 220, 220], Curves: [0, 200, 200, 210, 190, 1, 230, 190, 240, 200] }),
+    // Saved before we wrote /Curves: the corners only, as ours.
+    item(old, { Subtype: 'Polygon', Vertices: [300, 200, 340, 200, 320, 220] }),
+  ]);
+  const [a, b, c, d] = (await open(bytes)).markups;
+  // (110 170) and (130 170) on the page are (110 230) and (130 230).
+  assert.deepEqual(a!.points, bowed.points);
+  assert.deepEqual(a!.curves?.[0], [[110, 230], [130, 230]]);
+  assert.deepEqual([a!.style.stroke, a!.style.width, a!.subject], ['#e11d48', 3, 'Duct']);
+  // (80 310) on the page is (80 90); the first segment's handles (55 290) (75 290) are (55 110) (75 110).
+  assert.deepEqual(b!.points, [[50, 100], [80, 90], [70, 80]]);
+  assert.deepEqual(b!.curves?.[0], [[55, 110], [75, 110]]);
+  assert.equal(b!.style.width, 3);
+  // The other two are ours as we saved them, curves and all.
+  assert.deepEqual([c!.points, c!.curves], [kept.points, kept.curves]);
+  assert.deepEqual([d!.points, d!.curves], [old.points, old.curves]);
+});
+
 test('curved polygonCloud expands its bulged outline before drawing scallops', () => {
   const straight: Markup = { id: 'c1', type: 'polygonCloud', pageIndex: 0, points: [[0, 0], [100, 0], [100, 100], [0, 100]], style: { stroke: '#e11d48', fill: null, width: 1, opacity: 1 }, status: 'none', author: 'Pat', createdAt: 1, modifiedAt: 1 };
   const curved: Markup = { ...straight, id: 'c2', bulges: [0.5, 0, 0, 0] };
@@ -418,4 +541,111 @@ test('lineGap widens vertically when a horizontal caption sits on an angled leng
   assert.ok(gap);
   const ys = gap!.map((p) => p[1]);
   assert.ok(Math.max(...ys) - Math.min(...ys) > 20, `expected taller gap box for angled line, got ${Math.max(...ys) - Math.min(...ys)}`);
+});
+
+// --- Groups changed in part, and curves on a turned sheet -----------------------------------------
+
+/** A Revu group of `n` squares (ONE leads, titled "Symbol"; the rest point at it), each moved right as `x` says. */
+const revuGroup = (n: number, extra: Record<string, unknown> = {}) => {
+  const names = ['ONE', 'TWO', 'THREE', 'FOUR'].slice(0, n);
+  return pdfWith(() =>
+    names.map((nm, i) => ({
+      rect: [90 + i * 50, 190, 110 + i * 50, 210] as Box,
+      dict: { Subtype: 'Square', C: [0, 0, 1], BS: { W: 1, S: 'S' }, NM: text(nm), ...(i === 0 ? { GroupNesting: [PDFString.of('Symbol'), ...names.map((x) => PDFName.of(x))] } : { IRT: 'first' }), ...extra },
+    })),
+  );
+};
+const nestingOf = (d: PDFDict) => d.get(key('GroupNesting'))?.toString();
+const linksOf = (d: PDFDict) => [nestingOf(d) ?? null, d.lookupMaybe(key('RT'), PDFName)?.decodeText() ?? null, d.get(key('IRT'))?.toString() ?? null];
+
+test('ungrouping one member of a Revu group takes it off the leader\'s list, leaving the others grouped', async () => {
+  const bytes = await revuGroup(3);
+  const opened = await open(bytes);
+  const [one, two, three] = opened.markups;
+  assert.equal(new Set(opened.markups.map((m) => m.groupId)).size, 1);
+  const out = await annotations(await save(bytes, opened.imported, [one!, two!, { ...three!, groupId: undefined }]));
+  const lead = out[0]!.ref.toString();
+  assert.deepEqual(linksOf(out[0]!.d), ['[ (Symbol) /ONE /TWO ]', null, null]);
+  assert.deepEqual(linksOf(out[1]!.d), [null, 'Group', lead]);
+  assert.deepEqual(linksOf(out[2]!.d), [null, null, null]);
+});
+
+test('rewriting the leader of a Revu group while a member leaves keeps the members left as they were in it', async () => {
+  const bytes = await revuGroup(4);
+  const opened = await open(bytes);
+  const [one, two, three, four] = opened.markups;
+  // ONE and TWO moved, THREE left alone, FOUR ungrouped.
+  const out = await annotations(await save(bytes, opened.imported, [moved(one!, 10), moved(two!, 10), three!, { ...four!, groupId: undefined }]));
+  const lead = out[0]!.ref.toString();
+  assert.deepEqual(linksOf(out[0]!.d), ['[ (Symbol) /ONE /TWO /THREE ]', null, null]);
+  assert.deepEqual(linksOf(out[1]!.d), [null, 'Group', lead]);
+  assert.deepEqual(linksOf(out[2]!.d), [null, 'Group', lead]);
+  assert.deepEqual(linksOf(out[3]!.d), [null, null, null]);
+});
+
+test('a markup added to a Revu group joins it with the members already there', async () => {
+  const bytes = await revuGroup(2);
+  const opened = await open(bytes);
+  const added: Markup = { id: 'n', type: 'polyline', pageIndex: 0, points: [[100, 50], [200, 50]], style: { stroke: '#000000', fill: null, width: 1, opacity: 1 }, status: 'none', author: 'Pat', createdAt: 0, modifiedAt: 0, groupId: opened.markups[0]!.groupId };
+  const out = await annotations(await save(bytes, opened.imported, [...opened.markups, added]));
+  assert.equal(out.length, 3);
+  const lead = out[0]!.ref.toString();
+  assert.deepEqual(linksOf(out[0]!.d), ['[ (Symbol) /ONE /TWO /n ]', null, null]);
+  assert.deepEqual(linksOf(out[1]!.d), [null, 'Group', lead]);
+  assert.deepEqual(linksOf(out[2]!.d), [null, 'Group', lead]);
+});
+
+test('a Cloud+ member ungrouped here no longer carries the Cloud+ name and PolyText intent', async () => {
+  const bytes = await pdfWith(() =>
+    ['ONE', 'TWO'].map((nm, i) => ({
+      rect: [90 + i * 50, 190, 110 + i * 50, 210] as Box,
+      dict: { Subtype: 'Square', C: [0, 0, 1], BS: { W: 1, S: 'S' }, NM: text(nm), Subj: text('Cloud+'), ITEx: 'PolyText', ...(i === 0 ? { GroupNesting: [PDFString.of('Cloud+'), PDFName.of('ONE'), PDFName.of('TWO')] } : { IRT: 'first' }) },
+    })),
+  );
+  const opened = await open(bytes);
+  const [one, two] = opened.markups;
+  const out = await annotations(await save(bytes, opened.imported, [one!, { ...two!, groupId: undefined }]));
+  for (const { d } of out) {
+    assert.deepEqual(linksOf(d), [null, null, null]);
+    assert.equal(d.has(key('Subj')), false);
+    assert.equal(d.has(key('ITEx')), false);
+  }
+});
+
+test('a curved polygon on a sheet turned 90° has its handles in the sheet\'s user space, and reads back through the turn', async () => {
+  const blank = await PDFDocument.create();
+  blank.addPage([400, 400]).setRotation(degrees(90));
+  const m: Markup = { id: 'turned', type: 'polygon', pageIndex: 0, points: [[100, 200], [140, 200], [120, 180]], curves: [[[110, 210], [130, 210]], null, null], style: { stroke: '#000000', fill: null, width: 1, opacity: 1 }, status: 'none', author: 'Pat', createdAt: 0, modifiedAt: 0 };
+  const out = await exportWithAnnotations((await blank.save()).slice().buffer as ArrayBuffer, [m]);
+  assertValidPdf(out, 'turned curves');
+  const [a] = await annotations(out);
+  // A sheet turned 90° puts page (x, y) at user (y, x): the corners are (200 100), (200 140) and (180 120); the
+  // first side's handles (110 210) and (130 210) are (210 110) and (210 130), the other handle of each on its corner.
+  assert.deepEqual(numbersOf(a!.d, 'Vertices'), [200, 100, 200, 140, 180, 120]);
+  assert.deepEqual(numbersOf(a!.d, 'Curves'), [0, 200, 100, 210, 110, 1, 210, 130, 200, 140]);
+  // Read back: nothing was changed by another program.
+  const [back] = (await open(out)).markups;
+  assert.deepEqual(back!.points, m.points);
+  assert.deepEqual(back!.curves, m.curves);
+  // Another program drags the first handle to user (220 110): that is page (110 220).
+  const doc = await PDFDocument.load(out);
+  const dict = doc.getPage(0).node.Annots()!.asArray().map((r) => doc.context.lookup(r, PDFDict))[0]!;
+  dict.set(key('Curves'), doc.context.obj([0, 200, 100, 220, 110, 1, 210, 130, 200, 140]));
+  const [dragged] = (await open(await doc.save())).markups;
+  assert.deepEqual(dragged!.points, m.points);
+  assert.deepEqual(dragged!.curves?.[0], [[110, 220], [130, 210]]);
+});
+
+test('a curved shape whose /Curves another program drops, corners unchanged, gets its saved curves back', async () => {
+  // A program that straightens every curve may drop /Curves. The file then looks like one saved before /Curves
+  // were written, which must keep its curves, and nothing in the file tells the two apart: the saved curves return.
+  const blank = await PDFDocument.create();
+  blank.addPage([400, 400]);
+  const m: Markup = { id: 'bowed', type: 'polygon', pageIndex: 0, points: [[100, 200], [140, 200], [120, 180]], curves: [[[110, 210], [130, 210]], null, null], style: { stroke: '#000000', fill: null, width: 1, opacity: 1 }, status: 'none', author: 'Pat', createdAt: 0, modifiedAt: 0 };
+  const out = await exportWithAnnotations((await blank.save()).slice().buffer as ArrayBuffer, [m]);
+  const doc = await PDFDocument.load(out);
+  for (const r of doc.getPage(0).node.Annots()!.asArray()) doc.context.lookup(r, PDFDict).delete(key('Curves'));
+  const [back] = (await open(await doc.save())).markups;
+  assert.deepEqual(back!.points, m.points);
+  assert.deepEqual(back!.curves, m.curves);
 });
