@@ -6,7 +6,7 @@ import type { AdvancedFilter, ColumnLayout, SortState } from '../columns/listCol
 import type { Tool } from '../markup/MarkupTools';
 import type { TaughtMark } from '../sheets/marks';
 import type { DrawingStandard } from '../sheets/standards';
-import { cleanCustomColors } from './customColors';
+import { cleanCustomColors, cleanRecentColors, cleanSavedColors, savedSlots } from './customColors';
 import { legacyFields, migrateDock, parseDock, type DockLayout } from './dockLayout';
 import { LEFT_TABS } from './panels';
 
@@ -148,6 +148,10 @@ export interface WorkspaceState {
   registerTemplates?: RegisterTemplate[];
   /** Colors saved from the color pickers' "More colors…" (#rrggbb, newest first). */
   customColors?: string[];
+  /** The colours picked last in the colour menus, most recent first (one row of the saved-colours grid). */
+  recentColors?: string[];
+  /** The saved colours grid: its slots in order, empty ones null. */
+  savedColors?: (string | null)[];
   /** Custom Count tool symbols saved by the user (vector markups or pictures). */
   countSymbols?: CountSymbol[];
   /** The Markup Summary's choices (columns, sort, output) at its last export, as a .bcf without title or filters. */
@@ -227,6 +231,10 @@ function upgrade(state: Partial<WorkspaceState>): WorkspaceState {
     next.placedPanels = [...placed, ...newRight];
   }
   if ('customColors' in state) next.customColors = cleanCustomColors(state.customColors);
+  if ('recentColors' in state) next.recentColors = cleanRecentColors(state.recentColors);
+  if ('savedColors' in state) next.savedColors = cleanSavedColors(state.savedColors);
+  // The old Custom row becomes the first saved colours.
+  else if (next.customColors?.length) next.savedColors = savedSlots(next.customColors);
   return next;
 }
 
