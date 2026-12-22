@@ -84,6 +84,7 @@ test('the desktop app prints straight to the chosen printer', async ({ app }) =>
   await expect(printer).toHaveValue('e2e-b');
   await printer.selectOption('e2e-a');
   await d.getByRole('spinbutton', { name: 'Copies' }).fill('3');
+  await d.getByRole('combobox', { name: 'Two-sided' }).selectOption({ label: 'Flip on long edge' });
   await d.getByRole('button', { name: 'Print', exact: true }).click();
-  await expect.poll(() => app.printSettings(), { timeout: 30_000 }).toEqual({ deviceName: 'e2e-a', copies: 3, width: 595, height: 842, greyscale: false });
+  await expect.poll(() => app.printSettings(), { timeout: 30_000 }).toEqual({ deviceName: 'e2e-a', copies: 3, width: 595, height: 842, greyscale: false, duplex: 'long-edge' });
 });
