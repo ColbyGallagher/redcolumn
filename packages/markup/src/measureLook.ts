@@ -45,6 +45,11 @@ export function bluebeamLabelLook(shape: Shape, r: PdfDictValue, toPage: (x: num
   // A polylength's own Show Segment Values switch.
   const ownSegments = type === 'polylength' && typeof r.Segments === 'boolean' ? r.Segments : undefined;
   if (ownSegments === false) look.showSegmentLabels = false;
+  // No value ticked but Show Segment Values on: a polylength shows its segments' lengths, an area its
+  // sides', without the total.
+  const noTotal = (type === 'polylength' || type === 'area') && r.Cap !== false && r.MeasurementTypes === 128 && r.Segments === true;
+  if (noTotal) look.showTotalLabel = false;
+  if (noTotal && type === 'area') look.showSegmentLabels = true;
   const draw = dict(r.APDraw);
   if (!draw) return look;
   const texts = arr(draw.Texts).map((t) => {
@@ -77,6 +82,14 @@ export function bluebeamLabelLook(shape: Shape, r: PdfDictValue, toPage: (x: num
 
   const captionLines = (str(r.Contents) ?? '').split(/\r\n?|\n/).map((l) => l.trim());
   const value = captionLines.at(-1)!;
+  // With the total off, every text drawn is a segment's (or a label line).
+  if (noTotal) {
+    const labels = captionLines.slice(0, -1).filter(Boolean);
+    const closed = type === 'area';
+    look.segmentLabelShifts = segmentShifts(shape, texts.filter((t) => !labels.includes(t.text.trim())), closed ? points.length : points.length - 1, closed) ?? undefined;
+    if (!look.segmentLabelShifts) delete look.segmentLabelShifts;
+    return look;
+  }
   const main = texts.find((t) => value && t.text.endsWith(value)) ?? texts[0]!;
   const last = points.length - 1;
   const [from, to] = type === 'polylength' ? [points[last - 1]!, points[last]!] : type === 'radius' ? [points[0]!, points[last]!] : [points[0]!, points[1]!];
@@ -108,16 +121,24 @@ export function bluebeamLabelLook(shape: Shape, r: PdfDictValue, toPage: (x: num
     const count = sided ? points.length : last;
     if (sided && segments.length) look.showSegmentLabels = true;
     if (!segments.length || ownSegments === false) look.showSegmentLabels = false;
-    else if (segments.length === count) {
-      look.segmentLabelShifts = segments.map((t, i) => {
-        const [a, b] = [points[i]!, points[(i + 1) % points.length]!];
-        const bulge = shape.extra?.bulges?.[i] ?? 0;
-        const mid = bulge ? bulgeMidpoint(a, b, bulge) : [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-        return [round(t.at[0] - mid[0]!), round(t.at[1] - mid[1]!)];
-      });
+    else {
+      const shifts = segmentShifts(shape, segments, count, sided);
+      if (shifts) look.segmentLabelShifts = shifts;
     }
   }
   return look;
+}
+
+/** Each segment's drawn text as its offset from the segment's middle, where there is one text per segment; else null. */
+function segmentShifts(shape: Shape, segments: { at: Point }[], count: number, closed: boolean): [number, number][] | null {
+  const { points } = shape;
+  if (segments.length !== count) return null;
+  return segments.map((t, i) => {
+    const [a, b] = [points[i]!, points[closed ? (i + 1) % points.length : i + 1]!];
+    const bulge = shape.extra?.bulges?.[i] ?? 0;
+    const mid = bulge ? bulgeMidpoint(a, b, bulge) : [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    return [round(t.at[0] - mid[0]!), round(t.at[1] - mid[1]!)];
+  });
 }
 
 /** A formatted value's number, unit and the size of its last decimal place. */

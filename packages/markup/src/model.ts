@@ -283,6 +283,11 @@ export interface MarkupStyle {
   labelBackground?: string | null;
   /** Polylengths: label each segment's length as well as the total (default shown; false shows only the total). */
   showSegmentLabels?: boolean;
+  /**
+   * Polylengths and areas: draw the total (default shown; false shows only the segment or side lengths). The value is
+   * still the markup's measurement: lists, /Contents and exports keep it.
+   */
+  showTotalLabel?: boolean;
   /** Length dimensions: offset of the dimension line from the measured points, with extension lines. */
   leader?: number;
   /**
