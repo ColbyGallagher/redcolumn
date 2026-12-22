@@ -27,6 +27,23 @@ function fromBluebeam(r: PdfDictValue): boolean {
 }
 
 /**
+ * A polylength's or area's total as its saved Revu flags show it, where they disagree with our own
+ * data (`/NBData`): Revu's Show Caption was changed since we saved, and that is what the user sees
+ * there. No value ticked (128) with Show Segment Values on hides the total; a value ticked shows it.
+ * Null when they agree, or when the flags turn the whole label off (128 without segments, or no /Cap).
+ */
+export function editedTotal(m: Pick<Markup, 'type' | 'style'>, r: PdfDictValue | null | undefined): Partial<MarkupStyle> | null {
+  if (!r || (m.type !== 'polylength' && m.type !== 'area')) return null;
+  const types = r.MeasurementTypes;
+  if (typeof types !== 'number' || r.Cap === false || (types === 128 && r.Segments !== true)) return null;
+  const hidden = types === 128;
+  if (hidden === (m.style.showTotalLabel === false)) return null;
+  // Revu shows an area's side lengths with its total hidden; ours were hidden unless asked for.
+  if (hidden) return { showTotalLabel: false, ...(m.type === 'area' ? { showSegmentLabels: true } : {}) };
+  return { showTotalLabel: undefined };
+}
+
+/**
  * The style that draws an imported measurement as Bluebeam does: plain text with nothing behind it,
  * and (from `/APDraw`, what its appearance draws) the labels it shows, where they sit and which way
  * they read, and the size of its arrowheads and angle arc. Empty for other markups and other tools.

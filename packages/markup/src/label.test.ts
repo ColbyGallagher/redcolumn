@@ -200,6 +200,43 @@ test('a polylength saved with its total off: Revu flags, no total in its appeara
   assert.equal(markups.find((m) => m.id === 'p7')?.style.showTotalLabel, undefined);
 });
 
+test('a total hidden or shown in Revu after we saved is what reopens here', async () => {
+  const shown = base({ id: 'p7', type: 'polylength', points: [[20, 20], [120, 20], [120, 90]] });
+  const hidden = base({ id: 'p8', type: 'polylength', points: [[20, 200], [120, 200], [120, 270]], style: { ...DEFAULT_STYLES.polylength, showTotalLabel: false } });
+  const area = base({ id: 'a3', type: 'area', points: [[200, 20], [300, 20], [300, 70], [200, 70]] });
+  const kept = base({ id: 'p9', type: 'polylength', points: [[200, 200], [300, 200], [300, 270]], style: { ...DEFAULT_STYLES.polylength, showTotalLabel: false } });
+  const saved = await exportWithAnnotations(await blank(), [shown, hidden, area, kept]);
+  // In Revu: Show Caption's length value unticked on p7 and the area value on a3 (128, Show Segment
+  // Values on), and ticked again on p8 (130, Segments left on). p9 is left alone.
+  const doc = await PDFDocument.load(saved);
+  const dicts = doc.getPage(0).node.Annots()!.asArray().map((r) => doc.context.lookup(r, PDFDict));
+  const dictOf = (id: string) => dicts.find((d) => text(d, 'NM') === id)!;
+  for (const id of ['p7', 'a3']) {
+    dictOf(id).set(PDFName.of('MeasurementTypes'), PDFNumber.of(128));
+    dictOf(id).set(PDFName.of('Segments'), PDFBool.True);
+  }
+  dictOf('p8').set(PDFName.of('MeasurementTypes'), PDFNumber.of(130));
+  const bytes = await doc.save();
+  await assertValidPdf(bytes, 'total changed in Revu');
+
+  const found: ImportableAnnotation[] = dicts.map((d, index) => ({
+    index, subtype: text(d, 'NM') === 'a3' ? 'Polygon' : 'PolyLine', intent: '', rect: { x: 0, y: 0, w: 400, h: 400 }, color: null, interior: null, opacity: 1, borderWidth: 1, contents: '', author: '', cloudy: false, da: '', flags: 4, vertices: [], ink: [], line: null, link: null,
+    appData: d.lookupMaybe(PDFName.of('NBData'), PDFString, PDFHexString)?.decodeText() ?? '',
+  }));
+  const { markups } = importAnnotations(0, found, undefined, await readPdfExtras(bytes.buffer as ArrayBuffer));
+  const style = (id: string) => markups.find((m) => m.id === id)!.style;
+  assert.equal(style('p7').showTotalLabel, false, 'hidden in Revu');
+  assert.equal(style('p8').showTotalLabel, undefined, 'shown again in Revu');
+  assert.equal(style('a3').showTotalLabel, false);
+  assert.equal(style('a3').showSegmentLabels, true, 'Revu shows the sides with the total hidden');
+  assert.equal(style('p9').showTotalLabel, false, 'left alone in Revu');
+  // Saved again, each is written as Revu left it.
+  const again = await PDFDocument.load(await exportWithAnnotations(await blank(), markups));
+  const out = again.getPage(0).node.Annots()!.asArray().map((r) => again.context.lookup(r, PDFDict));
+  const types = (id: string) => out.find((d) => text(d, 'NM') === id)!.lookupMaybe(PDFName.of('MeasurementTypes'), PDFNumber)?.asNumber();
+  assert.deepEqual(['p7', 'p8', 'a3', 'p9'].map(types), [128, 130, 128, 128]);
+});
+
 test('an area with its total turned off draws only its side lengths, and is saved for Revu that way', async () => {
   // A 100 × 50 rectangle on 1 m per point: sides 100, 50, 100, 50 m; 5,000 m² inside.
   const metres = { metersPerPoint: 1, unit: 'm', label: '1:1' } as never;
