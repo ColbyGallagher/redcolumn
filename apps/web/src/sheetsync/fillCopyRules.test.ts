@@ -196,3 +196,106 @@ test('the client’s blank file cannot be picked as the place to save the filled
   assert.equal(await allow(picked(null) as unknown as FileSystemFileHandle), true);
   assert.equal(await allow(picked(new Uint8Array([1])) as unknown as FileSystemFileHandle), true);
 });
+
+const LAST = 1048576;
+const LIST = (sqref: string) => `<dataValidations count="1"><dataValidation type="list" sqref="${sqref}"><formula1>"a,b"</formula1></dataValidation></dataValidations>`;
+const totals = (formula: string) => `<row r="1"><c r="A1"><f>${formula}</f></c></row>`;
+
+test('a range that runs to the last row of the sheet still ends there after an insert', async () => {
+  const to = (col: string) => `${col}2:${col}${LAST}`;
+  const made = await filled(
+    {
+      sheetData: SIGNED,
+      tail: `<conditionalFormatting sqref="A2:C${LAST}"><cfRule type="expression" priority="1"><formula>SUM($A$2:$A$${LAST})</formula></cfRule></conditionalFormatting>${LIST(to('C'))}${X14(to('D'))}`,
+      other: totals(`COUNTA(Register!$A$2:$A$${LAST})+SUM(Register!2:${LAST})`),
+      definedNames: `<definedNames><definedName name="Items">Register!$A$4:$A$${LAST}</definedName></definedNames>`,
+    },
+    inserted(),
+  );
+  const xml = await made.part('xl/worksheets/sheet1.xml');
+  assert.ok(xml.includes(`<conditionalFormatting sqref="A2:C${LAST}">`));
+  assert.ok(xml.includes(`<formula>SUM($A$2:$A$${LAST})</formula>`));
+  assert.ok(xml.includes(`sqref="C2:C${LAST}"`));
+  assert.ok(xml.includes(`<xm:sqref>D2:D${LAST}</xm:sqref>`));
+  assert.ok((await made.part('xl/worksheets/sheet2.xml')).includes(`COUNTA(Register!$A$2:$A$${LAST})+SUM(Register!2:${LAST})`));
+  assert.ok((await made.part('xl/workbook.xml')).includes(`>Register!$A$5:$A$${LAST}<`));
+});
+
+test('an insert that would push a cell or a reference past the last row is refused', async () => {
+  const refused = async (c: Client) => assert.rejects(fillCopy(client({ sheetData: SIGNED, ...c }), inserted()), /last row/);
+  await refused({ sheetData: `${SIGNED}<row r="${LAST}">${text(`A${LAST}`, 'end')}</row>` });
+  await refused({ other: totals(`Register!A${LAST}`) });
+  await refused({ definedNames: `<definedNames><definedName name="End">Register!$A$${LAST}</definedName></definedNames>` });
+  await refused({ tail: LIST(`C${LAST}`) });
+  await refused({ tail: X14(`C2:C3 C${LAST}`) });
+  await refused({ sheetRels: [['drawing', '../drawings/drawing1.xml']], parts: { 'xl/drawings/drawing1.xml': DRAWING(ANCHOR(LAST - 1, LAST - 1)) } });
+});
+
+test('a cursor on the last row, and a name that only looks like a cell, do not stop the insert', async () => {
+  const view = `<selection activeCell="A${LAST}" sqref="A${LAST}"/>`;
+  const made = await filled({ sheetData: SIGNED, head: `<sheetViews><sheetView workbookViewId="0">${view}</sheetView></sheetViews>`, other: totals('TAX2000000*2') }, inserted());
+  assert.ok((await made.part('xl/worksheets/sheet1.xml')).includes(view));
+  assert.ok((await made.part('xl/worksheets/sheet2.xml')).includes('<f>TAX2000000*2</f>'));
+});
+
+test('references into another workbook are not moved', async () => {
+  const theirs = `[1]Register!A10+'[1]My Register'!A10+'[1]2026'!A10+[1]Register!A10:B12`;
+  const made = await filled({ sheetData: SIGNED.replace('<c r="A2" s="2"/>', `<c r="A2" s="2"/><c r="E2"><f>${theirs}+A4</f></c>`), other: totals('[1]Register!A10+Register!A4') }, inserted());
+  assert.ok((await made.part('xl/worksheets/sheet1.xml')).includes(`<f>${theirs}+A5</f>`));
+  assert.ok((await made.part('xl/worksheets/sheet2.xml')).includes('<f>[1]Register!A10+Register!A5</f>'));
+});
+
+/** A formula in E2, filled down `cells` more rows. */
+const sharedDown = (first: string, cells: number) =>
+  `${HEADING}<row r="2"><c r="E2"><f t="shared" ref="E2:E${cells + 2}" si="0">${first}</f></c></row>` + Array.from({ length: cells }, (_, i) => `<row r="${i + 3}"><c r="E${i + 3}"><f t="shared" si="0"/></c></row>`).join('');
+const overFirst = fill({ columns: [{ col: 5, cells: ['a'] }], count: 1, key: { col: 4, label: 'key', cells: ['k'] } });
+
+test('a shared formula that runs off the sheet wraps round, as Excel reads it', async () => {
+  const xml = await sheetOf({ sheetData: sharedDown(`SUM(A2:A${LAST})+[1]Register!A1+XFD1`, 1) }, overFirst);
+  assert.equal(cellF(xml, 'E3'), '<f>SUM(A3:A1)+[1]Register!A2+XFD2</f>');
+});
+
+/** Fails when the work takes long enough to freeze the window: each of these took many times this before. */
+async function quickly(run: () => Promise<unknown>) {
+  const started = performance.now();
+  await run();
+  assert.ok(performance.now() - started < 4000, `took ${Math.round(performance.now() - started)} ms`);
+}
+
+test('a long shared formula is rewritten in time that grows with its length, not its square', async () => {
+  await quickly(() => fillCopy(client({ sheetData: sharedDown('a'.repeat(16_000), 200) }), overFirst));
+});
+
+test('a long formula shared by very many cells is refused', async () => {
+  const c = client({ sheetData: sharedDown(`${'B2+'.repeat(2500)}B2`, 4000) });
+  await quickly(() => assert.rejects(fillCopy(c, overFirst), /filled down too many cells/));
+});
+
+test('many empty page breaks and anchors are read once', async () => {
+  await quickly(() => fillCopy(client({ sheetData: SIGNED, tail: '<rowBreaks/>'.repeat(80_000) }), inserted()));
+  const drawing = (xml: string) => client({ sheetData: SIGNED, sheetRels: [['drawing', '../drawings/drawing1.xml']], parts: { 'xl/drawings/drawing1.xml': DRAWING(xml) } });
+  await quickly(() => fillCopy(drawing('<xdr:oneCellAnchor/>'.repeat(80_000)), inserted()));
+  // An anchor holding many starts of a block that do not end inside it.
+  const open = `<xdr:oneCellAnchor>${'<xdr:from>'.repeat(60_000)}<xdr:oneCellAnchor></xdr:oneCellAnchor>${'</xdr:from>'.repeat(60_000)}`;
+  await quickly(() => fillCopy(drawing(`${open}</xdr:oneCellAnchor>`), inserted()));
+});
+
+test('elements whose names only start like a cell or a row are read once', async () => {
+  await quickly(() => fillCopy(client({ sheetData: SIGNED.replace('<c r="A2" s="2"/>', `<c r="A2" s="2"/>${'<c.x></c.x>'.repeat(20_000)}`) }), inserted()));
+});
+
+test('the sort of a filter, the active cell and a newer chart’s ranges move with the rows', async () => {
+  const made = await filled(
+    {
+      sheetData: SIGNED,
+      head: '<sheetViews><sheetView workbookViewId="0"><selection activeCell="A10" sqref="A10"/></sheetView></sheetViews>',
+      tail: '<autoFilter ref="A1:B4"><sortState ref="A2:B4"><sortCondition ref="B2:B4"/></sortState></autoFilter>',
+      parts: { 'xl/charts/chartEx1.xml': '<cx:chartSpace xmlns:cx="http://schemas.microsoft.com/office/drawing/2014/chartex"><cx:f dir="row">Register!$A$4:$C$4</cx:f></cx:chartSpace>' },
+    },
+    inserted(),
+  );
+  const xml = await made.part('xl/worksheets/sheet1.xml');
+  assert.match(xml, /<selection activeCell="A11" sqref="A11"\/>/);
+  assert.match(xml, /<sortState ref="A2:B5"><sortCondition ref="B2:B5"\/>/);
+  assert.match(await made.part('xl/charts/chartEx1.xml'), />Register!\$A\$5:\$C\$5</);
+});

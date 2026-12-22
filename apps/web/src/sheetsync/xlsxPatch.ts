@@ -57,6 +57,28 @@ export function splitRef(ref: string): { col: number; row: number } {
   return { col: colNumber(m[1]!), row };
 }
 
+/** The last row and column a sheet has. */
+export const MAX_ROW = 1_048_576;
+const MAX_COL = 16_384;
+
+/**
+ * A reference (`B4`, `A1:C9`, `2:5`) with its rows moved by `shift`. As Excel does it, the end of a
+ * range stays on the sheet. A cell, or a whole range, moved past the last row is what `tooFar` is
+ * thrown for; without it (where the cursor is, say) it stays on the last row.
+ */
+function moveRows(ref: string, shift: (row: number) => number, tooFar?: () => Error): string {
+  let first = Infinity;
+  const out = ref.replace(/(^|:)(\$?(?:([A-Z]{1,3})\$?)?)(\d+)/g, (whole, sep: string, col: string, letters: string | undefined, row: string) => {
+    // Past the last row or column it is a name (`TAX2000000`), not a cell.
+    if (Number(row) > MAX_ROW || (letters && colNumber(letters) > MAX_COL)) return whole;
+    const next = shift(Number(row));
+    first = Math.min(first, next);
+    return `${sep}${col}${Math.min(next, MAX_ROW)}`;
+  });
+  if (tooFar && first !== Infinity && first > MAX_ROW) throw tooFar();
+  return out;
+}
+
 /** One end of a range: a cell, or for a whole-column (C:C) or whole-row (1:5) range only the part it names. */
 function rangeEnd(ref: string): { col?: number; row?: number } {
   if (/^\$?[A-Za-z]{1,3}$/.test(ref)) return { col: colNumber(ref.replace('$', '')) };
@@ -105,7 +127,8 @@ interface Cell {
  *
  * The patterns in this file (CELL, ROW, formulas, merged cells, validations) look for an element's
  * end from its start tag. On XML like this each look stops at its own element, so together they
- * read the text a bounded number of times. On damaged XML (an end tag missing, a `<` inside a tag)
+ * read the text a bounded number of times, as long as each takes a whole element name and an element
+ * closed in its own tag (`<rowBreaks/>`) for what it is, with no search for an end. On damaged XML (an end tag missing, a `<` inside a tag)
  * each could start over from every tag and take quadratic time, so a part like that is refused
  * before any of them runs. Excel, LibreOffice and this file all write XML that passes.
  */
@@ -148,8 +171,8 @@ export function tagsPaired(xml: string): boolean {
 }
 const SPACE_OR_SLASH = /[\s/]/;
 
-const CELL = /<(?:\w+:)?c\b(?:[^>"']|"[^"]*"|'[^']*')*?(?:\/>|>[\s\S]*?<\/(?:\w+:)?c>)/g;
-const ROW = /<(?:\w+:)?row\b(?:[^>"']|"[^"]*"|'[^']*')*?(?:\/>|>[\s\S]*?<\/(?:\w+:)?row>)/g;
+const CELL = /<(?:\w+:)?c(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*?(?:\/>|>[\s\S]*?<\/(?:\w+:)?c>)/g;
+const ROW = /<(?:\w+:)?row(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*?(?:\/>|>[\s\S]*?<\/(?:\w+:)?row>)/g;
 
 function parseRows(sheetData: string): Row[] {
   const rows: Row[] = [];
@@ -234,8 +257,8 @@ function columnDefaults(xml: string): (col: number) => string | null {
 
 /** Copies of cell styles with `quotePrefix` set, added to styles.xml as they are asked for. */
 function quoteStyles(styles: string) {
-  const block = /(<(?:\w+:)?cellXfs\b[^>]*>)([\s\S]*?)(<\/(?:\w+:)?cellXfs>)/.exec(styles);
-  const xfs = [...(block?.[2] ?? '').matchAll(/<(?:\w+:)?xf\b(?:[^>"']|"[^"]*"|'[^']*')*?(?:\/>|>[\s\S]*?<\/(?:\w+:)?xf>)/g)].map((m) => m[0]);
+  const block = /(<(?:\w+:)?cellXfs(?=[\s>])[^>]*(?<!\/)>)([\s\S]*?)(<\/(?:\w+:)?cellXfs>)/.exec(styles);
+  const xfs = [...(block?.[2] ?? '').matchAll(/<(?:\w+:)?xf(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*?(?:\/>|>[\s\S]*?<\/(?:\w+:)?xf>)/g)].map((m) => m[0]);
   const added: string[] = [];
   const made = new Map<number, string>();
   return {
@@ -265,7 +288,7 @@ interface SharedGroup {
   followers: { row: number; col: number }[];
 }
 
-const F_TAG = /<((?:\w+:)?f)\b((?:[^>"'/]|"[^"]*"|'[^']*'|\/(?!>))*)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?f>)/;
+const F_TAG = /<((?:\w+:)?f)(?=[\s/>])((?:[^>"'/]|"[^"]*"|'[^']*'|\/(?!>))*)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?f>)/;
 
 /** A cell's address and formula element, when it has one. */
 function formulaOf(cell: string) {
@@ -275,6 +298,19 @@ function formulaOf(cell: string) {
   if (!ref) return null;
   return { ...splitRef(ref), tag: f[0], name: f[1]!, raw: f[2]!, attrs: attrsOf(`<f${f[2]}>`), text: f[3] ?? '' };
 }
+
+/** A formula split once around its references, to be read for many cells. */
+function splitFormula(text: string) {
+  const refs: { ref: string; prefix: string | undefined }[] = [];
+  const between = mapRefs(text, (ref, prefix) => {
+    refs.push({ ref, prefix });
+    return '\u0000';
+  }).split('\u0000');
+  return { refs, join: (edit: (ref: string) => string) => refs.reduce((out, r, i) => out + edit(r.ref) + between[i + 1]!, between[0]!) };
+}
+
+/** Characters of shared formulas, times the cells sharing them, that one patch reads: more would freeze the window. */
+const MAX_SHARED_WORK = 8_000_000;
 
 /** Gives every cell of the shared formulas `which` picks a formula of its own; other cells stay as written. */
 function unshare(xml: string, which: (group: SharedGroup) => boolean): string {
@@ -289,11 +325,17 @@ function unshare(xml: string, which: (group: SharedGroup) => boolean): string {
   for (const c of followers) groups.get(c.si)?.followers.push({ row: c.row, col: c.col });
   const picked = new Map([...groups].filter(([, g]) => which(g)));
   if (!picked.size) return xml;
+  const split = new Map<SharedGroup, ReturnType<typeof splitFormula>>();
   return xml.replace(CELL, (cell) => {
     const f = formulaOf(cell);
     const g = f?.attrs.t === 'shared' ? picked.get(f.attrs.si ?? '') : undefined;
     if (!f || !g) return cell;
-    const own = f.attrs.ref !== undefined ? f.text : escText(translateFormula(g.master.text, f.row - g.master.row, f.col - g.master.col));
+    let own = f.text;
+    if (f.attrs.ref === undefined) {
+      let formula = split.get(g);
+      if (!formula) split.set(g, (formula = splitFormula(g.master.text)));
+      own = escText(formula.join((ref) => translateRef(ref, f.row - g.master.row, f.col - g.master.col)));
+    }
     const attrs = f.raw.replace(/\s(?:t|si|ref)\s*=\s*("[^"]*"|'[^']*')/g, '').trimEnd();
     return cell.replace(f.tag, () => `<${f.name}${attrs}>${own}</${f.name}>`);
   });
@@ -320,6 +362,7 @@ export class WorkbookPatch {
   private entries: Map<string, ZipEntry>;
   private changed = new Map<string, string>();
   private removed = new Set<string>();
+  private sharedWork = 0;
   /** Parts already unpacked and checked: unpacking one again would count it again towards the reader's total limit. */
   private loaded = new Map<string, string | null>();
   private read: (name: string) => Promise<string | null>;
@@ -420,6 +463,12 @@ export class WorkbookPatch {
     return { sheet: m[1] !== undefined ? m[1].replace(/''/g, "'") : m[2]!, cell: `${m[3]!.toUpperCase()}${m[4]}` };
   }
 
+  /** Counts a shared formula about to be read for each of its cells, and refuses one too many. */
+  private charge(g: SharedGroup): void {
+    this.sharedWork += g.master.text.length * g.followers.length;
+    if (this.sharedWork > MAX_SHARED_WORK) throw new XlsxPatchError(msg('This workbook has long formulas filled down too many cells to be rewritten without Excel. In Excel, add the blank rows the comments need to the table, or clear those formulas, then save it and export again.'));
+  }
+
   private async sheetXml(name: string): Promise<{ entry: SheetEntry; xml: string }> {
     const entry = this.sheet(name);
     if (!entry) throw new XlsxPatchError(`The workbook has no sheet named “${name}”.`);
@@ -448,7 +497,11 @@ export class WorkbookPatch {
           }
         }
       }
-      xml = unshare(xml, (g) => !!wanted.get(g.master.row)?.has(g.master.col));
+      xml = unshare(xml, (g) => {
+        if (!wanted.get(g.master.row)?.has(g.master.col)) return false;
+        this.charge(g);
+        return true;
+      });
     }
     const styles = opts.quoteText ? await this.text('xl/styles.xml') : null;
     const quoter = styles === null ? null : quoteStyles(styles);
@@ -500,7 +553,7 @@ export class WorkbookPatch {
    */
   async columnStyles(sheet: string, col: number): Promise<(row: number) => string | null> {
     const { xml } = await this.sheetXml(sheet);
-    const data = /<(?:\w+:)?sheetData\b[^>]*?(?:\/>|>([\s\S]*?)<\/(?:\w+:)?sheetData>)/.exec(xml)?.[1] ?? '';
+    const data = /<(?:\w+:)?sheetData(?=[\s/>])[^>]*?(?:\/>|>([\s\S]*?)<\/(?:\w+:)?sheetData>)/.exec(xml)?.[1] ?? '';
     const written = new Map<number, string | null>();
     const rows = new Map<number, string | null>();
     for (const r of parseRows(data)) {
@@ -546,14 +599,19 @@ export class WorkbookPatch {
     const { entry, xml } = await this.sheetXml(sheet);
     if (/<(?:\w+:)?tablePart\b/.test(xml)) throw new XlsxPatchError(`“${sheet}” has an Excel table on it, so rows cannot be added without Excel. Add ${count} blank rows to the table in Excel, save it, and export again.`);
     const shiftRow = (r: number) => (r >= at ? r + count : r);
-    const shiftRef = (ref: string) => ref.replace(/(\$?[A-Z]{1,3}\$?)(\d+)/g, (_m, c: string, r: string) => `${c}${shiftRow(Number(r))}`);
+    const tooFar = () => new XlsxPatchError(msg('“{sheet}” has cells or references at the last row of the sheet, so rows cannot be added without Excel. Clear them in Excel, save the file, and export again.', { sheet }));
+    if (at + count - 1 > MAX_ROW) throw tooFar();
+    const shiftRef = (ref: string) => moveRows(ref, shiftRow, tooFar);
     const shiftList = (refs: string) => refs.split(/\s+/).map(shiftRef).join(' ');
+    // The cursor and hidden warnings are no reason to refuse: they stay on the sheet.
+    const keepList = (refs: string) => refs.split(/\s+/).map((ref) => moveRows(ref, shiftRow)).join(' ');
     const own = (prefix: string | undefined) => {
       if (!prefix) return false;
       const name = prefix.slice(0, -1);
       return (name.startsWith("'") ? name.slice(1, -1).replace(/''/g, "'") : name).toLowerCase() === sheet.toLowerCase();
     };
-    const moved = (plain: string, here: boolean) => shiftFormula(plain, (prefix) => (prefix ? own(prefix) : here), shiftRow);
+    const applies = (prefix: string | undefined, here: boolean) => (prefix ? own(prefix) : here);
+    const moved = (plain: string, here: boolean) => shiftFormula(plain, (prefix) => applies(prefix, here), shiftRow, tooFar);
     // Formulas are read as the text they stand for: a sheet named with & is written &amp; in the file.
     const formula = (raw: string, here: boolean) => {
       const plain = decodeXml(raw);
@@ -563,16 +621,25 @@ export class WorkbookPatch {
     // A shared formula is one text read relative to each cell. Where moving rows would change what one
     // of those cells points at, each gets a formula of its own first.
     const drifts = (here: boolean) => (g: SharedGroup) => {
+      // Another sheet's formula with no sheet named in it points nowhere near the new rows.
+      if (!here && !g.master.text.includes('!')) return false;
+      this.charge(g);
       const pos = here ? shiftRow : (r: number) => r;
-      const master = moved(g.master.text, here);
+      const refs = splitFormula(g.master.text).refs.map(({ ref, prefix }) => {
+        const hit = applies(prefix, here);
+        return { ref, hit, master: hit ? shiftRef(ref) : ref };
+      });
       return g.followers.some((c) => {
         const cols = c.col - g.master.col;
-        return moved(translateFormula(g.master.text, c.row - g.master.row, cols), here) !== translateFormula(master, pos(c.row) - pos(g.master.row), cols);
+        return refs.some((r) => {
+          const own = translateRef(r.ref, c.row - g.master.row, cols);
+          return (r.hit ? shiftRef(own) : own) !== translateRef(r.master, pos(c.row) - pos(g.master.row), cols);
+        });
       });
     };
     const formulasIn = (src: string, here: boolean) =>
       unshare(src, drifts(here))
-        .replace(/(<(?:\w+:)?f\b)([^>]*?)(\/>|>([\s\S]*?)<\/(?:\w+:)?f>)/g, (whole, open: string, attrs: string, _rest: string, text: string | undefined) => {
+        .replace(/(<(?:\w+:)?f(?=[\s/>]))([^>]*?)(\/>|>([\s\S]*?)<\/(?:\w+:)?f>)/g, (whole, open: string, attrs: string, _rest: string, text: string | undefined) => {
           const a = here ? attrs.replace(/\bref="([^"]+)"/, (_m, r: string) => `ref="${shiftRef(r)}"`) : attrs;
           if (text === undefined) return `${open}${a}/>`;
           return `${open}${a}>${formula(text, here)}</${whole.match(/<\/((?:\w+:)?f)>$/)![1]}>`;
@@ -582,7 +649,7 @@ export class WorkbookPatch {
     for (const a of arrayRanges(xml)) {
       if (a.top < at && a.bottom >= at) throw new XlsxPatchError(msg('“{sheet}” has an array formula across the place rows are added, so rows cannot be added without Excel. Add {count} blank rows to the table in Excel, save it, and export again.', { sheet, count }));
     }
-    const anchored = await this.anchoredParts(entry.part, xml, sheet, at, count);
+    const anchored = await this.anchoredParts(entry.part, xml, sheet, at, count, tooFar);
     const template = new Map<number, string>();
     let look: [string, string][] = [];
     let out = rewriteSheetData(formulasIn(xml, true), (rows, p) => {
@@ -598,6 +665,7 @@ export class WorkbookPatch {
       const shifted = rows.map((r) => {
         if (r.r < at) return r;
         const nr = r.r + count;
+        if (nr > MAX_ROW) throw tooFar();
         const body = r.body.replace(/(<(?:\w+:)?c\b[^>]*?\br=")([A-Z]{1,3})(\d+)"/g, (_m, pre: string, c: string) => `${pre}${c}${nr}"`);
         return { ...r, r: nr, open: setAttr(r.open, 'r', String(nr)), body };
       });
@@ -611,12 +679,14 @@ export class WorkbookPatch {
     });
     out = out
       .replace(/(<(?:\w+:)?mergeCell\b[^>]*\bref=")([^"]+)"/g, (_m, pre: string, ref: string) => `${pre}${shiftRef(ref)}"`)
-      .replace(/(<(?:\w+:)?(?:dataValidation|conditionalFormatting|selection|ignoredError)\b[^>]*\bsqref=")([^"]+)"/g, (_m, pre: string, ref: string) => `${pre}${shiftList(ref)}"`)
+      .replace(/(<(?:\w+:)?(?:dataValidation|conditionalFormatting)\b[^>]*\bsqref=")([^"]+)"/g, (_m, pre: string, ref: string) => `${pre}${shiftList(ref)}"`)
+      .replace(/(<(?:\w+:)?(?:selection|ignoredError)\b[^>]*\bsqref=")([^"]+)"/g, (_m, pre: string, ref: string) => `${pre}${keepList(ref)}"`)
+      .replace(/(<(?:\w+:)?selection\b[^>]*\bactiveCell=")([^"]+)"/g, (_m, pre: string, ref: string) => `${pre}${keepList(ref)}"`)
       // The newer forms of those (in extLst) hold their range in an element.
       .replace(/(<(?:\w+:)?sqref>)([^<]*)/g, (_m, open: string, refs: string) => `${open}${shiftList(refs)}`)
-      .replace(/(<(?:\w+:)?(?:hyperlink|autoFilter)\b[^>]*\bref=")([^"]+)"/g, (_m, pre: string, ref: string) => `${pre}${shiftRef(ref)}"`)
+      .replace(/(<(?:\w+:)?(?:hyperlink|autoFilter|sortState|sortCondition)\b[^>]*\bref=")([^"]+)"/g, (_m, pre: string, ref: string) => `${pre}${shiftRef(ref)}"`)
       // A manual page break after a row that moved.
-      .replace(/<(?:\w+:)?rowBreaks\b[\s\S]*?<\/(?:\w+:)?rowBreaks>/g, (block) => block.replace(/(<(?:\w+:)?brk\b[^>]*?\bid=")(\d+)"/g, (_m, pre: string, id: string) => `${pre}${shiftRow(Number(id))}"`));
+      .replace(/<(?:\w+:)?rowBreaks(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*?(?:\/>|>[\s\S]*?<\/(?:\w+:)?rowBreaks>)/g, (block) => block.replace(/(<(?:\w+:)?brk\b[^>]*?\bid=")(\d+)"/g, (_m, pre: string, id: string) => `${pre}${Math.min(shiftRow(Number(id)), MAX_ROW - 1)}"`));
     this.changed.set(entry.part, out);
     for (const [part, next] of anchored) this.changed.set(part, next);
     // Other sheets' formulas that point at this sheet, charts, and the workbook's names.
@@ -630,7 +700,8 @@ export class WorkbookPatch {
     for (const name of this.entries.keys()) {
       if (!/^xl\/charts\/[^/]+\.xml$/.test(name)) continue;
       const src = (await this.text(name))!;
-      const next = src.replace(/(<(?:\w+:)?f>)([^<]*)/g, (_m, open: string, text: string) => `${open}${formula(text, false)}`);
+      // Newer chart types write attributes on theirs: <cx:f dir="row">.
+      const next = src.replace(/(<(?:\w+:)?f(?=[\s>])[^>]*>)([^<]*)/g, (_m, open: string, text: string) => `${open}${formula(text, false)}`);
       if (next !== src) this.changed.set(name, next);
     }
     const workbook = (await this.text('xl/workbook.xml'))!;
@@ -659,7 +730,7 @@ export class WorkbookPatch {
    * and shapes move as Excel moves them (returned changed). Notes and form controls at or below that
    * place are refused, as their positions are not moved here.
    */
-  private async anchoredParts(part: string, xml: string, sheet: string, at: number, count: number): Promise<Map<string, string>> {
+  private async anchoredParts(part: string, xml: string, sheet: string, at: number, count: number, tooFar: () => Error): Promise<Map<string, string>> {
     const refuse = () => new XlsxPatchError(msg('“{sheet}” has notes or form controls below the place rows are added, so rows cannot be added without Excel. Add {count} blank rows to the table in Excel, save it, and export again.', { sheet, count }));
     if (/<(?:\w+:)?(?:controls|oleObjects)\b/.test(xml)) {
       const rows = [...xml.matchAll(/<(?:\w+:)?row>(\d+)</g)].map((m) => Number(m[1]));
@@ -671,7 +742,7 @@ export class WorkbookPatch {
       const src = await this.text(rel.part);
       if (src === null) continue;
       if (rel.type === 'drawing') {
-        const next = shiftAnchors(src, at, count);
+        const next = shiftAnchors(src, at, count, tooFar);
         if (next !== src) out.set(rel.part, next);
         continue;
       }
@@ -712,7 +783,7 @@ export class WorkbookPatch {
   async hasValidation(sheet: string, row: number, col: number): Promise<boolean> {
     const { xml } = await this.sheetXml(sheet);
     // The range is an attribute, or in the newer form (a list from another sheet, in extLst) an element.
-    for (const m of xml.matchAll(/<(?:\w+:)?dataValidation\b((?:[^>"']|"[^"]*"|'[^']*')*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?dataValidation>)/g)) {
+    for (const m of xml.matchAll(/<(?:\w+:)?dataValidation(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?dataValidation>)/g)) {
       const refs = attrsOf(`<v${m[1]}>`).sqref ?? /<(?:\w+:)?sqref>([^<]*)</.exec(m[2] ?? '')?.[1] ?? '';
       for (const range of refs.trim().split(/\s+/).filter(Boolean)) {
         const [a, b = a] = range.split(':');
@@ -738,7 +809,7 @@ export class WorkbookPatch {
     // Looked for in the sheet itself only: extLst has checks of its own kind, and other elements have
     // children with the names searched for below. Blanking keeps every position as it was.
     const top = blankInside(xml, ['extLst', 'conditionalFormatting', 'customSheetViews']);
-    const existing = /<(?:\w+:)?dataValidations\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?dataValidations>)/.exec(top);
+    const existing = /<(?:\w+:)?dataValidations(?=[\s/>])([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?dataValidations>)/.exec(top);
     if (existing) {
       const whole = xml.slice(existing.index, existing.index + existing[0].length);
       const body = existing[2] === undefined ? '' : whole.slice(whole.indexOf('>') + 1, whole.lastIndexOf('</'));
@@ -880,9 +951,14 @@ export class WorkbookPatch {
 export const MAX_FORMULA = 16_384;
 
 /** Text in quotes, and the column names of a table reference: nothing in them moves. */
-const NOT_REFS = /("(?:[^"]|"")*"|\[(?:[^[\]]|\[[^[\]]*\])*\])/;
-/** A reference with its sheet prefix: cells (A1, A1:B2), whole rows (2:5) or whole columns (A:C). */
-const REF = /((?:'(?:[^']|'')+'|[\p{L}_][\p{L}\p{N}_.]*)!)?(?:(\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?)(?![\p{L}\p{N}_(!])|(\$?\d+:\$?\d+)(?![\p{L}\p{N}_.])|(\$?[A-Z]{1,3}:\$?[A-Z]{1,3})(?![\p{L}\p{N}_(!]))/gu;
+const NOT_REFS = /("(?:[^"]|"")*"|(?!(?<=')\[\d+\]|\[\d+\][\p{L}_])\[(?:[^[\]]|\[[^[\]]*\])*\])/u;
+/**
+ * A reference with its sheet prefix: cells (A1, A1:B2), whole rows (2:5) or whole columns (A:C). The
+ * prefix of another workbook's sheet starts with its number (`[1]Sheet1!`, `'[1]My sheet'!`), so it is
+ * never taken for a sheet here. No match starts inside a longer name (`LOG10`, `Total_A1`), which also
+ * keeps a long word from being read again from each of its letters.
+ */
+const REF = /(?<![\p{L}\p{N}_.$'])((?:'(?:[^']|'')+'|(?:\[\d+\](?:[\p{L}_][\p{L}\p{N}_.]*:)?)?[\p{L}_][\p{L}\p{N}_.]*)!)?(?:(\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?)(?![\p{L}\p{N}_(!])|(\$?\d+:\$?\d+)(?![\p{L}\p{N}_.])|(\$?[A-Z]{1,3}:\$?[A-Z]{1,3})(?![\p{L}\p{N}_(!]))/gu;
 
 /** The formula with each reference replaced by what `edit` makes of it. */
 function mapRefs(text: string, edit: (ref: string, prefix: string | undefined) => string): string {
@@ -892,10 +968,7 @@ function mapRefs(text: string, edit: (ref: string, prefix: string | undefined) =
     .split(NOT_REFS)
     .map((part, i) => {
       if (i % 2) return part;
-      return part.replace(REF, (whole, prefix: string | undefined, cells: string | undefined, rows: string | undefined, cols: string | undefined, offset: number, all: string) => {
-        // Part of a longer name (`LOG10`, `Total_A1`) is not a reference.
-        const before = all[offset - 1];
-        if (before && /[\p{L}\p{N}_.$]/u.test(before)) return whole;
+      return part.replace(REF, (_whole, prefix: string | undefined, cells: string | undefined, rows: string | undefined, cols: string | undefined) => {
         return `${prefix ?? ''}${edit((cells ?? rows ?? cols)!, prefix)}`;
       });
     })
@@ -905,27 +978,31 @@ function mapRefs(text: string, edit: (ref: string, prefix: string | undefined) =
 /**
  * A formula with its row numbers moved: each cell or range reference that `applies` (given its sheet
  * prefix, `Sheet1!` or `'My sheet'!`, or undefined for none) gets `shift` on its rows. Text in quotes
- * is left alone. Formulas are stored without the leading `=`.
+ * is left alone. Formulas are stored without the leading `=`. Ranges stay on the sheet (see moveRows).
  */
-export function shiftFormula(text: string, applies: (prefix: string | undefined) => boolean, shift: (row: number) => number): string {
-  return mapRefs(text, (ref, prefix) => (applies(prefix) ? ref.replace(/(^|:)(\$?(?:[A-Z]{1,3}\$?)?)(\d+)/g, (_m, sep: string, c: string, r: string) => `${sep}${c}${shift(Number(r))}`) : ref));
+export function shiftFormula(text: string, applies: (prefix: string | undefined) => boolean, shift: (row: number) => number, tooFar?: () => Error): string {
+  return mapRefs(text, (ref, prefix) => (applies(prefix) ? moveRows(ref, shift, tooFar) : ref));
 }
 
-/** A formula as it reads `rows` down and `cols` across from where it is written: references without `$` move. */
-function translateFormula(text: string, rows: number, cols: number): string {
-  return mapRefs(text, (ref) =>
-    ref
-      .split(':')
-      .map((end) => {
-        const [, colMark, letters, rowMark, digits] = /^(\$?)([A-Z]*)(\$?)(\d*)$/.exec(end)!;
-        // With no letters (a whole-row end, $5) the $ before the number is read as the column's.
-        const rowFixed = !!rowMark || (!letters && !!colMark);
-        const col = !letters ? '' : colMark ? `$${letters}` : colLetters(colNumber(letters) + cols);
-        const row = !digits ? '' : rowFixed ? `$${digits}` : String(Number(digits) + rows);
-        return `${col}${row}`;
-      })
-      .join(':'),
-  );
+/**
+ * A reference as a shared formula reads it `rows` down and `cols` across from where it is written: the
+ * parts without `$` move, and past the last row or column they start again at the first, as in Excel.
+ */
+function translateRef(ref: string, rows: number, cols: number): string {
+  const wrap = (n: number, max: number) => ((((n - 1) % max) + max) % max) + 1;
+  return ref
+    .split(':')
+    .map((end) => {
+      const [, colMark, letters, rowMark, digits] = /^(\$?)([A-Z]*)(\$?)(\d*)$/.exec(end)!;
+      // A name that only looks like a cell stays as it is.
+      if (Number(digits) > MAX_ROW || colNumber(letters!) > MAX_COL) return end;
+      // With no letters (a whole-row end, $5) the $ before the number is read as the column's.
+      const rowFixed = !!rowMark || (!letters && !!colMark);
+      const col = !letters ? '' : colMark ? `$${letters}` : colLetters(wrap(colNumber(letters) + cols, MAX_COL));
+      const row = !digits ? '' : rowFixed ? `$${digits}` : String(wrap(Number(digits) + rows, MAX_ROW));
+      return `${col}${row}`;
+    })
+    .join(':');
 }
 
 /** Blanks what is inside the named elements, keeping their own tags and every character's position. */
@@ -948,12 +1025,16 @@ function blankInside(xml: string, names: readonly string[]): string {
 }
 
 /** A drawing with its anchors moved for `count` rows inserted before row `at` (anchor rows count from 0). */
-function shiftAnchors(xml: string, at: number, count: number): string {
-  return xml.replace(/<((?:\w+:)?(?:twoCellAnchor|oneCellAnchor))\b([^>]*)>[\s\S]*?<\/\1>/g, (anchor, _name: string, attrs: string) => {
+function shiftAnchors(xml: string, at: number, count: number, tooFar: () => Error): string {
+  return xml.replace(/<((?:\w+:)?(?:twoCellAnchor|oneCellAnchor))(?=[\s/>])([^>]*?)(?:\/>|>[\s\S]*?<\/\1>)/g, (anchor, _name: string, attrs: string) => {
     const editAs = attrsOf(`<a${attrs}>`).editAs;
     if (editAs === 'absolute') return anchor;
     const end = (tag: string) => {
-      const block = new RegExp(`<(?:\\w+:)?${escapeRegExp(tag)}>[\\s\\S]*?</(?:\\w+:)?${escapeRegExp(tag)}>`).exec(anchor)?.[0];
+      // The end is looked for once, from the first start: one without it must not be searched from each.
+      const open = new RegExp(`<(?:\\w+:)?${escapeRegExp(tag)}>`).exec(anchor);
+      const close = new RegExp(`</(?:\\w+:)?${escapeRegExp(tag)}>`, 'g');
+      close.lastIndex = open?.index ?? 0;
+      const block = open && close.exec(anchor) ? anchor.slice(open.index, close.lastIndex) : undefined;
       const row = Number(/<(?:\w+:)?row>(\d+)</.exec(block ?? '')?.[1] ?? -1);
       const offset = Number(/<(?:\w+:)?rowOff>(\d+)</.exec(block ?? '')?.[1] ?? 0);
       return { block, row, offset };
@@ -963,10 +1044,16 @@ function shiftAnchors(xml: string, at: number, count: number): string {
     const movesFrom = from.row >= at - 1;
     // What ends on the line where the rows go in stays; what reaches across it is stretched.
     const movesTo = editAs === 'oneCell' ? movesFrom : to.row > at - 1 || (to.row === at - 1 && to.offset > 0);
-    const move = (block: string) => block.replace(/(<(?:\w+:)?row>)(\d+)/, (_m, open: string, row: string) => `${open}${Number(row) + count}`);
+    // Anchor rows count from 0. A top edge pushed off the sheet is refused; a bottom edge stays on it.
+    const move = (block: string, top: boolean) =>
+      block.replace(/(<(?:\w+:)?row>)(\d+)/, (_m, open: string, row: string) => {
+        const next = Number(row) + count;
+        if (top && next >= MAX_ROW) throw tooFar();
+        return `${open}${Math.min(next, MAX_ROW - 1)}`;
+      });
     let out = anchor;
-    if (movesFrom && from.block) out = out.replace(from.block, () => move(from.block!));
-    if (movesTo && to.block) out = out.replace(to.block, () => move(to.block!));
+    if (movesFrom && from.block) out = out.replace(from.block, () => move(from.block!, true));
+    if (movesTo && to.block) out = out.replace(to.block, () => move(to.block!, false));
     return out;
   });
 }
@@ -974,7 +1061,7 @@ function shiftAnchors(xml: string, at: number, count: number): string {
 /** Calls `edit` with the rows of the sheet's sheetData and the namespace prefix, and puts what it returns back. */
 function rewriteSheetData(xml: string, edit: (rows: Row[], prefix: string) => Row[]): string {
   const p = /<(\w+:)?worksheet\b/.exec(xml)?.[1] ?? '';
-  const m = /<(?:\w+:)?sheetData\b[^>]*?(?:\/>|>([\s\S]*?)<\/(?:\w+:)?sheetData>)/.exec(xml);
+  const m = /<(?:\w+:)?sheetData(?=[\s/>])[^>]*?(?:\/>|>([\s\S]*?)<\/(?:\w+:)?sheetData>)/.exec(xml);
   if (!m) throw new XlsxPatchError('That sheet has no cells to write to.');
   const rows = edit(parseRows(m[1] ?? ''), p);
   let last = 0;

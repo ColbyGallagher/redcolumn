@@ -28845,12 +28845,20 @@ msgid "Could not create the workbook."
 msgstr "Não foi possível criar o livro."
 
 #: apps/web/src/sheetsync/xlsxPatch.ts
+msgid "This workbook has long formulas filled down too many cells to be rewritten without Excel. In Excel, add the blank rows the comments need to the table, or clear those formulas, then save it and export again."
+msgstr "Este livro tem fórmulas longas preenchidas em demasiadas células para serem reescritas sem o Excel. No Excel, adicione à tabela as linhas em branco de que os comentários precisam, ou limpe essas fórmulas, depois guarde e exporte novamente."
+
+#: apps/web/src/sheetsync/xlsxPatch.ts
 msgid "{ref} is part of an array formula that covers other cells, so it cannot be written over without Excel. Clear that formula in the client’s file, and export again."
 msgstr "{ref} faz parte de uma fórmula matricial que abrange outras células, pelo que não pode ser substituída sem o Excel. Apague essa fórmula no ficheiro do cliente e exporte novamente."
 
 #: apps/web/src/sheetsync/xlsxPatch.ts
 msgid "“{sheet}” has an array formula across the place rows are added, so rows cannot be added without Excel. Add {count} blank rows to the table in Excel, save it, and export again."
 msgstr "«{sheet}» tem uma fórmula matricial no local onde as linhas são adicionadas, pelo que não é possível adicionar linhas sem o Excel. Adicione {count} linhas em branco à tabela no Excel, guarde e exporte novamente."
+
+#: apps/web/src/sheetsync/xlsxPatch.ts
+msgid "“{sheet}” has cells or references at the last row of the sheet, so rows cannot be added without Excel. Clear them in Excel, save the file, and export again."
+msgstr "A folha “{sheet}” tem células ou referências na última linha, por isso não é possível adicionar linhas sem o Excel. Limpe-as no Excel, guarde o ficheiro e exporte novamente."
 
 #: apps/web/src/sheetsync/xlsxPatch.ts
 msgid "“{sheet}” has notes or form controls below the place rows are added, so rows cannot be added without Excel. Add {count} blank rows to the table in Excel, save it, and export again."

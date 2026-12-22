@@ -28845,12 +28845,20 @@ msgid "Could not create the workbook."
 msgstr "Die Arbeitsmappe konnte nicht erstellt werden."
 
 #: apps/web/src/sheetsync/xlsxPatch.ts
+msgid "This workbook has long formulas filled down too many cells to be rewritten without Excel. In Excel, add the blank rows the comments need to the table, or clear those formulas, then save it and export again."
+msgstr "Diese Arbeitsmappe hat lange Formeln, die über zu viele Zellen nach unten ausgefüllt sind, um sie ohne Excel umzuschreiben. Fügen Sie in Excel die leeren Zeilen, die die Kommentare brauchen, in die Tabelle ein oder löschen Sie diese Formeln, speichern Sie dann und exportieren Sie erneut."
+
+#: apps/web/src/sheetsync/xlsxPatch.ts
 msgid "{ref} is part of an array formula that covers other cells, so it cannot be written over without Excel. Clear that formula in the client’s file, and export again."
 msgstr "{ref} gehört zu einer Matrixformel, die weitere Zellen umfasst, und kann deshalb ohne Excel nicht überschrieben werden. Löschen Sie diese Formel in der Datei des Kunden und exportieren Sie erneut."
 
 #: apps/web/src/sheetsync/xlsxPatch.ts
 msgid "“{sheet}” has an array formula across the place rows are added, so rows cannot be added without Excel. Add {count} blank rows to the table in Excel, save it, and export again."
 msgstr "„{sheet}“ hat eine Matrixformel über der Stelle, an der Zeilen eingefügt werden, deshalb können ohne Excel keine Zeilen hinzugefügt werden. Fügen Sie in Excel {count} leere Zeilen in die Tabelle ein, speichern Sie und exportieren Sie erneut."
+
+#: apps/web/src/sheetsync/xlsxPatch.ts
+msgid "“{sheet}” has cells or references at the last row of the sheet, so rows cannot be added without Excel. Clear them in Excel, save the file, and export again."
+msgstr "„{sheet}“ hat Zellen oder Bezüge in der letzten Zeile des Blatts, deshalb können ohne Excel keine Zeilen hinzugefügt werden. Löschen Sie sie in Excel, speichern Sie die Datei und exportieren Sie erneut."
 
 #: apps/web/src/sheetsync/xlsxPatch.ts
 msgid "“{sheet}” has notes or form controls below the place rows are added, so rows cannot be added without Excel. Add {count} blank rows to the table in Excel, save it, and export again."
