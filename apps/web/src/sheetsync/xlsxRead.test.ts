@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { deflateRawSync } from 'node:zlib';
 import { HIDDEN_SHEET, buildWorkbook, excelSerial, fromExcelSerial, listRange, protectionHash, zipStore } from './xlsx.ts';
-import { READ_LIMITS, XlsxReadError, findSheet, isDateFormat, readWorkbook, scanXml } from './xlsxRead.ts';
+import { MAX_PARTS, READ_LIMITS, XlsxReadError, findSheet, isDateFormat, readWorkbook, scanXml } from './xlsxRead.ts';
 import { escapeRegExp } from '@nb/i18n';
 
 const enc = new TextEncoder();
@@ -273,6 +273,42 @@ test('a deflated part that unpacks past the limit is stopped, whatever size it d
   await assert.rejects(readWorkbook(bomb, { ...READ_LIMITS, maxPartBytes: 1_000_000 }), /too large/);
 });
 
+/** Sets the size the central directory declares for the named part. */
+function declareSize(zip: Uint8Array, part: string, size: (packed: number) => number): void {
+  const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+  let p = view.getUint32(zip.length - 22 + 16, true);
+  for (let i = 0; i < view.getUint16(zip.length - 22 + 10, true); i++) {
+    const nameLen = view.getUint16(p + 28, true);
+    if (dec.decode(zip.subarray(p + 46, p + 46 + nameLen)) === part) view.setUint32(p + 24, size(view.getUint32(p + 20, true)), true);
+    p += 46 + nameLen;
+  }
+}
+
+test('a part whose declared size Deflate cannot reach, or that unpacks short of it, is not a workbook', async () => {
+  const sheet = '<row r="1"><c r="A1"><v>1</v></c></row>';
+  assert.equal((await readWorkbook(excelLike(sheet))).sheets.length, 1);
+  // Deflate gives at most 1032 bytes per byte packed.
+  const impossible = excelLike(sheet);
+  declareSize(impossible, 'xl/worksheets/sheet1.xml', (packed) => packed * 1032 + 1);
+  await assert.rejects(readWorkbook(impossible), /not an Excel workbook/);
+  const short = excelLike(sheet);
+  declareSize(short, 'xl/worksheets/sheet1.xml', (packed) => packed + 100);
+  await assert.rejects(readWorkbook(short), /not an Excel workbook/);
+});
+
+test('a workbook of more parts than any real one is refused before unpacking', async () => {
+  const filler = (n: number) => Array.from({ length: n }, (_, k) => ({ name: `customXml/item${k}.xml`, text: '' }));
+  const base = (n: number) =>
+    zipDeflate([
+      { name: 'xl/workbook.xml', text: `<?xml version="1.0"?><workbook ${NS}><sheets><sheet name="S" sheetId="1" r:id="rId3"/></sheets></workbook>` },
+      { name: 'xl/_rels/workbook.xml.rels', text: '<Relationships><Relationship Id="rId3" Type="x/worksheet" Target="/xl/worksheets/sheet1.xml"/></Relationships>' },
+      { name: 'xl/worksheets/sheet1.xml', text: `<?xml version="1.0"?><worksheet ${NS}><sheetData/></worksheet>` },
+      ...filler(n),
+    ]);
+  assert.equal((await readWorkbook(base(MAX_PARTS - 3))).sheets.length, 1);
+  await assert.rejects(readWorkbook(base(MAX_PARTS - 2)), /too large/);
+});
+
 for (const [file, app] of [
   ['excel.xlsx', 'Excel'],
   ['libreoffice.xlsx', 'LibreOffice'],
@@ -297,3 +333,20 @@ for (const [file, app] of [
     assert.equal(fromExcelSerial(register.rows[3]![5] as number, book.date1904), Date.UTC(2026, 10, 20));
   });
 }
+
+test('attributes are read in one pass, past long runs of junk and quotes that never close', () => {
+  const open: Record<string, string>[] = [];
+  const attrsOf = (xml: string) => {
+    open.length = 0;
+    scanXml(xml, { open: (_n, a) => void open.push(a) });
+    return open[0];
+  };
+  assert.deepEqual(attrsOf(`<c r="A1" s = '2' t="s"/>`), { r: 'A1', s: '2', t: 's' });
+  assert.deepEqual(attrsOf(`<c x="a b='1'" y='&amp;'/>`), { x: "a b='1'", y: '&' });
+  // A pattern for this tried every character of the junk again (quadratic); the pairs after it are still found.
+  const junk = 'a'.repeat(200_000);
+  assert.deepEqual(attrsOf(`<c ${junk} r="A1" ${junk}/>`), { r: 'A1' });
+  assert.deepEqual(attrsOf(`<c ${'a='.repeat(100_000)} r="A1"/>`), { r: 'A1' });
+  // A value without quotes is not an attribute; the pairs around it still are.
+  assert.deepEqual(attrsOf(`<c r=A1 s="2" ${'u=v '.repeat(50_000)}t='n'/>`), { s: '2', t: 'n' });
+});

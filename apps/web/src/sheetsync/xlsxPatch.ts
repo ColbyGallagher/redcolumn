@@ -213,6 +213,8 @@ export class WorkbookPatch {
   private entries: Map<string, ZipEntry>;
   private changed = new Map<string, string>();
   private removed = new Set<string>();
+  /** Parts already unpacked and checked: unpacking one again would count it again towards the reader's total limit. */
+  private loaded = new Map<string, string | null>();
   private read: (name: string) => Promise<string | null>;
   private sheets: SheetEntry[] = [];
 
@@ -237,6 +239,8 @@ export class WorkbookPatch {
     if (this.removed.has(name)) return null;
     const changed = this.changed.get(name);
     if (changed !== undefined) return changed;
+    const before = this.loaded.get(name);
+    if (before !== undefined) return before;
     let xml: string | null;
     try {
       xml = await this.read(name);
@@ -244,6 +248,7 @@ export class WorkbookPatch {
       throw new XlsxPatchError(err instanceof Error ? err.message : 'That file is not an Excel workbook (.xlsx).');
     }
     if (xml !== null && !tagsPaired(xml)) throw new XlsxPatchError('This workbook has a damaged part, so it cannot be changed safely. Open it in Excel and save it again.');
+    this.loaded.set(name, xml);
     return xml;
   }
 
@@ -356,10 +361,14 @@ export class WorkbookPatch {
 
   /** A cell's style index (`s`), or null when it has none or is not written. */
   async cellStyle(sheet: string, row: number, col: number): Promise<string | null> {
+    return (await this.columnStyles(sheet, col)).get(row) ?? null;
+  }
+
+  /** The style index of each written cell of a column, by row. One pass over the sheet, for looks compared over many rows. */
+  async columnStyles(sheet: string, col: number): Promise<Map<number, string | null>> {
     const { xml } = await this.sheetXml(sheet);
     const data = /<(?:\w+:)?sheetData\b[^>]*?(?:\/>|>([\s\S]*?)<\/(?:\w+:)?sheetData>)/.exec(xml)?.[1] ?? '';
-    const r = parseRows(data).find((x) => x.r === row);
-    return styleOf(r ? parseCells(r.body).find((c) => c.col === col)?.xml : undefined);
+    return new Map(parseRows(data).map((r) => [r.r, styleOf(parseCells(r.body).find((c) => c.col === col)?.xml)]));
   }
 
   /** The cell a value is written to: the first cell of the merged area holding (row, col), else that cell. */

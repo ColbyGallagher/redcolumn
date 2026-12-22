@@ -4,6 +4,7 @@ import { deflateRawSync } from 'node:zlib';
 import { buildWorkbook, crc32 } from './xlsx.ts';
 import { findSheet, readWorkbook, scanXml, workbookParts } from './xlsxRead.ts';
 import { colLetters, colNumber, MAX_FORMULA, shiftFormula, splitRef, tagsPaired, WorkbookPatch, XlsxPatchError } from './xlsxPatch.ts';
+import { fillCopy } from './fillCopy.ts';
 
 const enc = new TextEncoder();
 
@@ -204,7 +205,7 @@ test('formula references move with inserted rows; quoted text and longer names d
   assert.equal(shiftFormula('"B5"&Other!B5&Register!B5&LOG10(B9)&Total_B5', here, shift), '"B5"&Other!B5&Register!B7&LOG10(B11)&Total_B5');
 });
 
-test('a client’s register file is filled in without Excel (the patch steps a register fill takes): rows are added above its total, which grows', async () => {
+test('a client’s register file is filled in without Excel: rows are added above its total, which grows', async () => {
   const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet ${NS}><dimension ref="A1:D8"/><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Project:</t></is></c><c r="B1" s="3"/></row><row r="3"><c r="A3" t="inlineStr"><is><t>No</t></is></c><c r="B3" t="inlineStr"><is><t>Comment</t></is></c><c r="C3" t="inlineStr"><is><t>Status</t></is></c></row><row r="4"><c r="A4" s="1"/><c r="B4" s="1"/></row><row r="5"><c r="A5" s="1"/><c r="B5" s="1"/></row><row r="6"><c r="A6" t="inlineStr"><is><t>Total</t></is></c><c r="B6"><f>COUNTA(B4:B5)</f><v>0</v></c></row><row r="8"><c r="A8" t="inlineStr"><is><t>Signed</t></is></c></row></sheetData><mergeCells count="1"><mergeCell ref="B1:D1"/></mergeCells><pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/></worksheet>`;
   const summary = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -223,20 +224,20 @@ test('a client’s register file is filled in without Excel (the patch steps a r
     { name: 'xl/worksheets/sheet2.xml', data: enc.encode(summary) },
   ]);
   // Three comments, two blank table rows (4 and 5) above the total in row 6: one row goes in at row 5.
-  // What a register fill does, step by step: rows go in above the table's last blank row, so the total grows.
-  const patch = await WorkbookPatch.open(client);
-  await patch.insertRows('Register', 5, 1, 4);
-  await patch.setCells('Register', [
-    { cell: 'B3', value: 'Comment' }, { cell: 'C3', value: 'Status' }, { cell: 'E3', value: 'redcolumn key' },
-    { cell: 'B4', value: 'Kerb clash' }, { cell: 'B5', value: 'Pit lid' }, { cell: 'B6', value: 'Batter' },
-    { cell: 'C4', value: 'Open' }, { cell: 'C5', value: 'Open' }, { cell: 'C6', value: 'Closed' },
-    { cell: 'E4', value: 'k1' }, { cell: 'E5', value: 'k2' }, { cell: 'E6', value: 'k3' },
-    { cell: 'B1', value: 'Tower A' },
-  ], { replaceFormulas: true });
-  await patch.hideColumn('Register', 5);
-  await patch.replaceSheet('_redcolumn', [['key', 'status'], ['k1', 'Open']], 'veryHidden');
-  await patch.addValidation('Register', 3, 4, 6, 'list', "='_redcolumn'!$B$2:$B$2");
-  const out = patch.bytes();
+  const out = await fillCopy(client, {
+    sheet: 'Register',
+    headerRow: 3,
+    firstRow: 4,
+    count: 3,
+    columns: [{ col: 2, cells: ['Kerb clash', 'Pit lid', 'Batter'] }, { col: 3, cells: ['Open', 'Open', 'Closed'] }],
+    key: { col: 5, label: 'redcolumn key', cells: ['k1', 'k2', 'k3'] },
+    firstCol: 1,
+    below: 6,
+    cells: [{ row: 1, col: 3, value: 'Tower A' }],
+    hidden: { name: '_redcolumn', table: [['key', 'status'], ['k1', 'Open']] },
+    validations: [{ col: 3, type: 'list', formula: "='_redcolumn'!$B$2:$B$2" }],
+    dates: [],
+  });
   const book = await readWorkbook(out);
   const rows = findSheet(book, 'Register')!.rows;
   assert.deepEqual(rows.slice(2, 6).map((r) => [r[1], r[2], r[4]]), [['Comment', 'Status', 'redcolumn key'], ['Kerb clash', 'Open', 'k1'], ['Pit lid', 'Open', 'k2'], ['Batter', 'Closed', 'k3']]);

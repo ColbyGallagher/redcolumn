@@ -59,6 +59,10 @@ export const READ_LIMITS: ReadLimits = {
 export class XlsxReadError extends Error {}
 
 const TOO_BIG = 'That workbook is too large to import.';
+/** More parts than this and a workbook is refused before anything is unpacked (real ones have tens to hundreds). */
+export const MAX_PARTS = 10_000;
+/** Deflate cannot expand more than 1032 times; a part claiming more is not a real one. */
+const MAX_DEFLATE_RATIO = 1032;
 const NOT_XLSX = 'That file is not an Excel workbook (.xlsx).';
 
 export interface ZipEntry {
@@ -85,7 +89,7 @@ export function zipEntries(zip: Uint8Array): Map<string, ZipEntry> {
   const count = view.getUint16(eocd + 10, true);
   let p = view.getUint32(eocd + 16, true);
   // Zip64 is for archives past 4 GB or 65,535 entries: far beyond the size cap.
-  if (count === 0xffff || p === 0xffffffff) throw new XlsxReadError(TOO_BIG);
+  if (count === 0xffff || p === 0xffffffff || count > MAX_PARTS) throw new XlsxReadError(TOO_BIG);
   const out = new Map<string, ZipEntry>();
   const dec = new TextDecoder();
   for (let n = 0; n < count; n++) {
@@ -97,15 +101,6 @@ export function zipEntries(zip: Uint8Array): Map<string, ZipEntry> {
     p += 46 + nameLen + view.getUint16(p + 30, true) + view.getUint16(p + 32, true);
   }
   return out;
-}
-
-/** Inflates raw deflate data, stopping once it passes `limit` bytes: the size a zip declares is not to be trusted. */
-async function inflateRaw(data: Uint8Array, limit: number): Promise<Uint8Array> {
-  try {
-    return await inflateBounded(data, { format: 'deflate-raw', limit });
-  } catch (err) {
-    throw new XlsxReadError(err instanceof InflateLimitError ? TOO_BIG : NOT_XLSX);
-  }
 }
 
 /** Unpacks parts on request, keeping count of the bytes unpacked so far. */
@@ -136,8 +131,14 @@ class Parts {
     if (e.method === 0) {
       if (raw.length > limit) throw new XlsxReadError(TOO_BIG);
       data = raw;
-    } else if (e.method === 8) data = await inflateRaw(raw, limit);
-    else throw new XlsxReadError(NOT_XLSX);
+    } else if (e.method === 8) {
+      // The declared size must be one Deflate can reach, and unpacking stops past it (it is within the limit).
+      if (e.size > e.packed * MAX_DEFLATE_RATIO) throw new XlsxReadError(NOT_XLSX);
+      data = await inflateBounded(raw, { format: 'deflate-raw', limit: e.size }).catch((err: unknown) => {
+        throw new XlsxReadError(err instanceof InflateLimitError ? TOO_BIG : NOT_XLSX);
+      });
+      if (data.length !== e.size) throw new XlsxReadError(NOT_XLSX);
+    } else throw new XlsxReadError(NOT_XLSX);
     this.total += data.length;
     return new TextDecoder().decode(data);
   }
@@ -304,7 +305,7 @@ export function isDateFormat(code: string): boolean {
 }
 
 /** Per cell style (the `s` of a cell): whether it formats a number as a date. */
-function dateStyles(src: string): boolean[] {
+export function dateStyles(src: string): boolean[] {
   const custom = new Map<number, boolean>();
   const out: boolean[] = [];
   let inXfs = false;
