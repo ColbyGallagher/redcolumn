@@ -340,7 +340,7 @@ type Gesture =
    * `drill`: a press on a member of the selected group, which selects just that member if it turns out to be a click.
    * `grip`: the point of the moving markups nearest the press, which snaps as a drawn point does (null: none to snap).
    */
-  | { kind: 'move'; start: Point; dx: number; dy: number; drill?: string; copy?: boolean; toggle?: string[]; grip?: Point | null }
+  | { kind: 'move'; start: Point; dx: number; dy: number; drill?: string; copy?: boolean; toggle?: string[]; grip?: Point | null; moving?: Set<string> }
   /** Dragging a handle of the selected group's box: `t` is the stretch or turn so far, `f` the box when the drag began and `angle` the box's turn so far. */
   | { kind: 'groupXform'; ids: string[]; groupId: string; handle: GroupHandle; f: GroupFrame; t: MarkupAffine; angle: number }
   /** Dragging a grouped callout's text box (Cloud+): the box and knee move, the arrow tip stays put. */
@@ -761,6 +761,9 @@ export class MarkupTools implements ViewerOverlay {
   private pictureIndexes = new Map<string, { key: string; index: SnapIndex | 'loading' }>();
   /** Snap target under the cursor, drawn as an indicator. */
   private snapHit: Snap | null = null;
+  /** The selection and page `draw` last started loading vector Snapshot snap geometry for, so a selection does it once. */
+  private warmedSelection: ReadonlySet<string> | null = null;
+  private warmedPages = new Set<number>();
   /** The snap target is a grid point (no name shown beside it). */
   private snapIsGrid = false;
   private snapPage = -1;
@@ -2552,8 +2555,10 @@ export class MarkupTools implements ViewerOverlay {
       if (line) line[g.end ? 'p1' : 'p0'] = g.from;
     } else if (g?.kind === 'stitchMove') this.options.onStitchDrag?.([0, 0], false);
     if (g?.kind === 'geoMove') this.viewer.invalidate();
-    if (g) this.setGesture(null);
-    else if (this.state.tool !== 'select') this.setTool('select');
+    if (g) {
+      this.setGesture(null);
+      this.snapHit = null;
+    } else if (this.state.tool !== 'select') this.setTool('select');
     else this.select([]);
   }
 
@@ -2585,6 +2590,7 @@ export class MarkupTools implements ViewerOverlay {
       return;
     }
     this.setGesture(null);
+    this.snapHit = null;
   }
 
   /** Enter / double-click: complete a click-by-click measurement. */
@@ -2961,7 +2967,16 @@ export class MarkupTools implements ViewerOverlay {
     // Load snap geometry as soon as a drawing tool is in use, or a markup is selected to be moved, so the very first click or drag snaps.
     if ((this.state.tool !== 'select' || this.state.selected.size) && this.state.snap) {
       this.snapIndexFor(pageIndex);
-      this.pictureIndexesFor(pageIndex);
+      // With a drawing tool, as before, every frame; with only a selection, once per selection (and page),
+      // as building each Snapshot's cache key is not free.
+      if (this.warmedSelection !== this.state.selected) {
+        this.warmedSelection = this.state.selected;
+        this.warmedPages.clear();
+      }
+      if (this.state.tool !== 'select' || !this.warmedPages.has(pageIndex)) {
+        this.warmedPages.add(pageIndex);
+        this.pictureIndexesFor(pageIndex);
+      }
     }
     const scale = this.store.scaleFor(pageIndex);
     if (settings.get().showGrid) drawGrid(ctx, this.viewer.pageSize(pageIndex), gridSpacingPoints(settings.get()), zoom);
@@ -4419,7 +4434,7 @@ export class MarkupTools implements ViewerOverlay {
         g.copy = e.ctrlKey || e.metaKey;
         const dragged = Math.hypot(p[0] - g.start[0], p[1] - g.start[1]) * this.viewer.zoomFor(this.page) >= this.dragPx;
         if (g.toggle && dragged) g.toggle = undefined;
-        // Shift keeps to the axis rather than snapping; a press that has not yet become a drag stays put.
+        // Shift keeps to the axis rather than snapping; a press that has not yet become a drag is not snapped (dx and dy follow the raw pointer).
         if (dragged && !e.shiftKey) this.snapMove(g, e);
         else {
           this.snapHit = null;
@@ -5320,20 +5335,34 @@ export class MarkupTools implements ViewerOverlay {
    * snap to the markups it was copied from; a move leaves them out, as they are what is moving.
    */
   private snapMove(g: Extract<Gesture, { kind: 'move' }>, mods: Modifiers) {
-    const moving = new Set<string>();
-    const grips: Point[] = [];
-    for (const id of this.state.selected) {
-      const m = this.store?.get(id);
-      if (!m || this.frozen(m)) continue;
-      moving.add(id);
-      if (m.pageIndex === this.page) for (const q of markupSnapPoints(m)) grips.push(q.point);
+    // What is moving and the grip are worked out once, on the first dragged move, and kept on the gesture.
+    if (!g.moving) {
+      const moving = new Set<string>();
+      const grips: Point[] = [];
+      for (const id of this.state.selected) {
+        const m = this.store?.get(id);
+        if (!m || this.frozen(m)) continue;
+        moving.add(id);
+        if (m.pageIndex === this.page) for (const q of markupSnapPoints(m)) grips.push(q.point);
+      }
+      g.moving = moving;
+      g.grip = nearestPoint(grips, g.start);
     }
-    if (g.grip === undefined) g.grip = nearestPoint(grips, g.start);
     const grip = g.grip;
     if (!grip) return;
-    const at = this.resolve([grip[0] + g.dx, grip[1] + g.dy], mods, grip, g.copy ? undefined : moving);
+    const rawDx = g.dx;
+    const rawDy = g.dy;
+    const at = this.resolve([grip[0] + rawDx, grip[1] + rawDy], mods, grip, g.copy ? undefined : g.moving);
     g.dx = at[0] - grip[0];
     g.dy = at[1] - grip[1];
+    // A copy snapping to its own grip on the original would land exactly on it and create nothing:
+    // for that frame the copy keeps the pointer's offset and shows no snap.
+    if (g.copy && g.dx === 0 && g.dy === 0 && (rawDx !== 0 || rawDy !== 0)) {
+      g.dx = rawDx;
+      g.dy = rawDy;
+      this.snapHit = null;
+      this.tracked = null;
+    }
   }
 
   /** The point the shape being drawn starts from (its last point), if any. */

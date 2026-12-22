@@ -18,7 +18,6 @@ async function dragThrough(app: App, points: Pt[], key?: 'Control' | 'Alt') {
   }
   await app.page.mouse.up();
   if (key) await app.page.keyboard.up(key);
-  await app.page.waitForTimeout(150);
 }
 
 const pointsOf = async (app: App, type: string) =>
@@ -36,6 +35,21 @@ function expectPoints(actual: readonly Pt[], expected: readonly Pt[], digits = 6
   });
 }
 
+/** Waits for the markups of `type` to reach `expected` (the drop is applied asynchronously), then checks them for a readable failure. */
+async function expectMarkups(app: App, type: string, check: (all: Pt[][]) => void) {
+  await expect
+    .poll(async () => {
+      try {
+        check(await pointsOf(app, type));
+        return true;
+      } catch {
+        return false;
+      }
+    })
+    .toBe(true);
+  check(await pointsOf(app, type));
+}
+
 test.describe('moving markups snaps them to the drawing', () => {
   test.beforeEach(async ({ app }) => {
     await app.open('plan.pdf');
@@ -49,11 +63,11 @@ test.describe('moving markups snaps them to the drawing', () => {
     await app.page.keyboard.press('Escape');
     // Grabbed by its top edge's middle (400, 200) and dropped 37 right, 63 down: clear of the room's lines.
     await dragThrough(app, [[400, 200], [420, 230], [437, 263]]);
-    expectPoints((await pointsOf(app, 'area'))[0]!, ROOM.map(([px, py]) => [px + 37, py + 63] as Pt), 2);
+    await expectMarkups(app, 'area', (all) => expectPoints(all[0]!, ROOM.map(([px, py]) => [px + 37, py + 63] as Pt), 2));
     await app.page.keyboard.press('Escape');
     // Back by the same point, let go 2 right and 3 down of where it was: it lands on the room again.
     await dragThrough(app, [[437, 263], [420, 240], [402, 203]]);
-    expectPoints((await pointsOf(app, 'area'))[0]!, ROOM);
+    await expectMarkups(app, 'area', (all) => expectPoints(all[0]!, ROOM));
   });
 
   test('a Ctrl-dragged copy of a line snaps its end onto a corner of the room', async ({ app }) => {
@@ -64,12 +78,13 @@ test.describe('moving markups snaps them to the drawing', () => {
     // Grabbed beside its right end (660, 450), let go 3 left and 2 below the room's corner (500, 300):
     // the copy moves 160 left and 150 up, its end on the corner.
     await dragThrough(app, [[658, 450], [560, 360], [497, 302]], 'Control');
-    const lines = await pointsOf(app, 'line');
-    expect(lines.length).toBe(2);
-    expectPoints(lines[0]!, [[560, 450], [660, 450]], 2);
-    // The snapped end is exact; the other end is as far from it as the line was drawn long.
-    expectPoints(lines[1]!.slice(1), [[500, 300]]);
-    expectPoints(lines[1]!.slice(0, 1), [[400, 300]], 2);
+    await expectMarkups(app, 'line', (lines) => {
+      expect(lines.length).toBe(2);
+      expectPoints(lines[0]!, [[560, 450], [660, 450]], 2);
+      // The snapped end is exact; the other end is as far from it as the line was drawn long.
+      expectPoints(lines[1]!.slice(1), [[500, 300]]);
+      expectPoints(lines[1]!.slice(0, 1), [[400, 300]], 2);
+    });
   });
 
   test('with Alt held a moved markup does not snap', async ({ app }) => {
@@ -79,6 +94,6 @@ test.describe('moving markups snaps them to the drawing', () => {
     await app.page.keyboard.press('Escape');
     // As above but moved: the end goes exactly where it is let go, 2 below the corner and 3 left of it.
     await dragThrough(app, [[660, 450], [560, 360], [497, 302]], 'Alt');
-    expectPoints((await pointsOf(app, 'line'))[0]!, [[397, 302], [497, 302]], 2);
+    await expectMarkups(app, 'line', (all) => expectPoints(all[0]!, [[397, 302], [497, 302]], 2));
   });
 });
