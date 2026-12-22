@@ -141,3 +141,70 @@ test('a turned arc saved and opened again keeps its turn, and the turn adds noth
   const again = await saved(opened.markups, 'turned arc saved unchanged', bytes, opened.imported);
   assert.deepEqual((await annotationDicts(again)).map(({ d }) => d.toString()), (await annotationDicts(bytes)).map(({ d }) => d.toString()));
 });
+
+test("a mirror sends a turned arc’s grip to the mirror image of its old side", () => {
+  // The quarter-turned arc: points (5, -5), (15, 5), (5, 15), middle (10, 5), grip east at (34, 5).
+  const m = { ...semicircle(), ...turnedPoints(semicircle(), 90) };
+  // Across the vertical line x = 50: x goes to 100 - x, so the arc bulges west, to x = 85, and its middle
+  // is (90, 5). Its grip, east of the arc before, is west of it now: its offset (24, 0) from the middle
+  // becomes (-24, 0) and its stem's (6, 0) becomes (-6, 0). A turn of 270 (90 anticlockwise) says so.
+  const across = { a: -1, b: 0, c: 0, d: 1, e: 100, f: 0 };
+  const mirrored = { ...m, ...transformMarkup(m, across) };
+  assert.deepEqual(mirrored.points, [[95, -5], [85, 5], [95, 15]]);
+  assert.equal(mirrored.pointsTurn, 270);
+  const knob = rotateHandle(mirrored, 1);
+  assert.ok(knob);
+  assert.ok(near(knob.at, [66, 5]), `${knob.at}`);
+  assert.ok(near(knob.stem, [84, 5]), `${knob.stem}`);
+  assert.ok(near(rotationCentre(mirrored), [90, 5]));
+
+  // An arc that was never turned, mirrored across a vertical line, keeps its grip above it: it is still unturned.
+  assert.equal(transformMarkup(semicircle(), across).pointsTurn, undefined);
+  // Across the horizontal line y = 200 (y goes to 400 - y), its bulge now points down, and its grip
+  // goes below it, on the mirror image of its old side: a turn of 180.
+  const flipped = { ...semicircle(), ...transformMarkup(semicircle(), { a: 1, b: 0, c: 0, d: -1, e: 0, f: 400 }) };
+  assert.deepEqual(flipped.points, [[0, 390], [10, 400], [20, 390]]);
+  assert.equal(flipped.pointsTurn, 180);
+  // Its middle is (10, 395); its grip, 24 above the middle before, is 24 below it now, and its stem 6 below.
+  const below = rotateHandle(flipped, 1);
+  assert.ok(below);
+  assert.ok(near(below.at, [10, 419]), `${below.at}`);
+  assert.ok(near(below.stem, [10, 401]), `${below.stem}`);
+  // A turn of 30 mirrored across a vertical line leans the other way: 360 - 30.
+  const thirty = { ...semicircle(), ...turnedPoints(semicircle(), 30) };
+  assert.ok(near([transformMarkup(thirty, across).pointsTurn!], [330]));
+});
+
+test("a turn that is not a quarter adds to a turned arc’s turn, about the same middle", () => {
+  const thirty = { ...semicircle(), ...turnedPoints(semicircle(), 30) };
+  // A quarter turn about the origin sends the frame's x-axis, at 30 degrees, to 120.
+  const quarter = transformMarkup(thirty, { a: 0, b: 1, c: -1, d: 0, e: 0, f: 0 });
+  assert.ok(near([quarter.pointsTurn!], [120]), `${quarter.pointsTurn}`);
+  // 45 degrees clockwise about the arc's middle (10, 5): (x, y) goes to (10, 5) + R45 (x - 10, y - 5).
+  const q = Math.SQRT1_2;
+  const about = { a: q, b: q, c: -q, d: q, e: 10 - q * 10 + q * 5, f: 5 - q * 10 - q * 5 };
+  const turned = { ...thirty, ...transformMarkup(thirty, about) };
+  assert.ok(near([turned.pointsTurn!], [75]), `${turned.pointsTurn}`);
+  assert.ok(near(rotationCentre(turned), [10, 5]), `${rotationCentre(turned)}`);
+  // It is where the grip would have put it, 75 degrees from the start: the arc's offsets from its middle
+  // (-10, 5), (0, -5), (10, 5) turned 75 degrees, cos 75 = 0.258819, sin 75 = 0.965926.
+  const c = 0.2588190451;
+  const s = 0.9659258263;
+  const want = [[-10, 5], [0, -5], [10, 5]].map(([x, y]) => [10 + x! * c - y! * s, 5 + x! * s + y! * c]);
+  turned.points.forEach((p, i) => assert.ok(near(p, want[i]!), `${p} vs ${want[i]}`));
+  // Turning to 75 with the grip lands the same: the rest of the frame agrees with the points.
+  turnedPoints(semicircle(), 75).points.forEach((p, i) => assert.ok(near(p, want[i]!), `${p}`));
+});
+
+test('a saved turn that is not a number is dropped when the arc is opened, so its middle is not NaN', () => {
+  const [a, b, c]: Point[] = [[0, 10], [10, 0], [20, 10]];
+  const data = { ...semicircle(), pointsTurn: 'x' as unknown as number };
+  const open = (appData: string) =>
+    importAnnotations(0, [{ index: 0, subtype: 'PolyLine', intent: '', appData, rect: { x: 0, y: 0, w: 20, h: 10 }, color: '#ff0000', interior: null, opacity: 1, borderWidth: 1, contents: '', author: '', cloudy: false, da: '', flags: 4, vertices: [], ink: [], line: null, link: null }], () => null).markups[0]!;
+  const bad = open(JSON.stringify(data));
+  assert.equal(bad.pointsTurn, undefined);
+  assert.deepEqual(bad.points, [a, b, c]);
+  assert.ok(near(rotationCentre(bad), [10, 5]), `${rotationCentre(bad)}`);
+  assert.equal(open(JSON.stringify({ ...data, pointsTurn: 90 })).pointsTurn, 90);
+  assert.equal(open(JSON.stringify({ ...data, pointsTurn: null })).pointsTurn, undefined);
+});

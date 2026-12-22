@@ -16,9 +16,11 @@ test('the rotate grip turns a three-point arc by turning its points', async ({ a
   expect(arc!.type).toBe('arc');
   await app.tool('select');
   await app.page.evaluate((i) => (window.__nb.tools as unknown as { select(ids: string[]): void }).select([i]), arc!.id);
-  await app.page.waitForTimeout(150);
+  await expect.poll(async () => (await app.toolState()).selected).toEqual([arc!.id]);
 
-  // The grip: 18 screen pixels above the top of the arc (P), straight above its middle.
+  // The grip: 18 screen pixels above the top of the arc (P), straight above its middle. The arc's drawn box
+  // reaches half its line (1.5 wide by default) past P, so the grip is really 0.75 pt higher still: well
+  // inside the grab tolerance, which is several pixels.
   const { zoom } = await app.view();
   const grip: Pt = [C[0], P[1] - 18 / zoom];
   // Dragged round to due east of the middle: a quarter turn clockwise.
@@ -42,11 +44,11 @@ test('after a turn the rotate grip stays where it was let go, and turns the arc 
   const [arc] = (await app.raw()) as unknown as { id: string }[];
   await app.tool('select');
   await app.page.evaluate((i) => (window.__nb.tools as unknown as { select(ids: string[]): void }).select([i]), arc!.id);
-  await app.page.waitForTimeout(150);
+  await expect.poll(async () => (await app.toolState()).selected).toEqual([arc!.id]);
   const { zoom } = await app.view();
   // A quarter turn clockwise, as above.
   await app.drag([C[0], P[1] - 18 / zoom], [C[0] + 100, C[1]]);
-  await app.page.waitForTimeout(150);
+  await expect.poll(async () => ((await app.raw()) as unknown as { pointsTurn?: number }[])[0]!.pointsTurn).toBe(90);
 
   // The grip turned with the arc: from 18 pixels above its top, (0, -25 - 18/zoom) from the middle, to
   // (25 + 18/zoom, 0), due east of it. Dragged from there round to due south: half a turn in all.

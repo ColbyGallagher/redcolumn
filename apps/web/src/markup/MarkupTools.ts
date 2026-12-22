@@ -6571,6 +6571,9 @@ function handlePatch(m: Markup, index: number, point: Point, defaultLanding = CA
     });
     return { points, curves };
   }
+  // A three-point arc edited by hand starts over: the rotate grip's turn (`pointsTurn`) described the old points'
+  // box, not these, so it is forgotten and the grip returns above the arc as on a freshly drawn one.
+  if (TURNED_BY_POINTS.has(m.type)) return { points, pointsTurn: undefined };
   return { points };
 }
 
