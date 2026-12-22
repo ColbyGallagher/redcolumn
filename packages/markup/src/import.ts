@@ -186,6 +186,11 @@ function editedText(m: Markup, raw: string | null | undefined, plain: string): s
  * now has them (`found`, read as any other annotation is). Null while they agree with ours. A file
  * saved before we wrote /Curves has none (`hasCurves` false): there only the corners are compared,
  * so the curves our data keeps are not lost.
+ *
+ * Limit: a program that straightens every curve may drop /Curves altogether. That looks the same as a
+ * file saved before we wrote /Curves (corners unchanged, no /Curves, curves in our data), and nothing
+ * in the file tells them apart without a new marker, so the curves our data keeps come back then. A
+ * shape with some curves left, or any corner moved, is read from what the file has.
  */
 function editedPath(m: Markup, found: Found | undefined, hasCurves: boolean): Pick<Markup, 'points' | 'curves'> | null {
   if ((m.type !== 'polygon' && m.type !== 'polyline') || !found || found.type !== m.type) return null;
@@ -474,7 +479,7 @@ export function importAnnotations(
             else delete m.ai;
           }
           // Another program may have reshaped a path since we saved: /Vertices and /Curves are what it reads and writes.
-          const path = r && toPage ? editedPath(m, fromRaw(a, r, toPage, extras!, pageIndex)[0], r.Curves !== undefined) : null;
+          const path = r && toPage && (m.type === 'polygon' || m.type === 'polyline') ? editedPath(m, fromRaw(a, r, toPage, extras!, pageIndex)[0], r.Curves !== undefined) : null;
           if (path) {
             m.points = path.points;
             if (path.curves) m.curves = path.curves;
