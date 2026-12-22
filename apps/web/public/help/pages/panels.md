@@ -30,7 +30,7 @@ Drag a panel back to the left rail to move it back. You can also right-click a p
 
 ## Dock panels at the bottom
 
-Any panel can be a tab of the bottom dock, beside the Markups list and Links. Right-click its rail button and choose **Dock … at the Bottom**, or drag its rail button or title onto the bottom dock (drop it on a tab to put it before that one). To move it back, drag its tab to a rail, or right-click the tab and choose **Dock … on the Left** or **on the Right**. From the keyboard, focus the rail button or tab and press the Menu key (or Shift+F10).
+Any panel can be a tab of the bottom dock, beside the Markups list and Links. Right-click its rail button and choose **Dock … at the Bottom**, or drag its rail button or title onto the bottom dock (drop it on a tab to put it before that one). A closed or collapsed bottom dock takes no drops: open it first, or use the menu. To move a panel back, drag its tab to a rail, or right-click the tab and choose **Dock … on the Left** or **on the Right**. From the keyboard, focus the rail button or tab and press the Menu key (or Shift+F10).
 
 Opening a docked panel from the {{Window}} menu brings its tab forward. {{Window > Reset Layout}} sends panels docked at the bottom back to their side; the Markups list stays where it is.
 

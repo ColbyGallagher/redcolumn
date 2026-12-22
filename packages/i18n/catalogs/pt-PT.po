@@ -254,6 +254,10 @@ msgid "Bookmarks"
 msgstr "Marcadores"
 
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts
+msgid "Bottom Panel"
+msgstr "Painel inferior"
+
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts
 msgid "Bring Forward"
 msgstr "Avançar"
 
@@ -1138,10 +1142,6 @@ msgstr "Falha no resumo das marcações: {value}"
 msgid "Markups"
 msgstr "Marcações"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx apps/web/src/components/PreferencesDialog.tsx
-msgid "Markups List"
-msgstr "Lista de marcações"
-
 #: apps/web/src/App.tsx
 msgid "Markups exported as a Bluebeam BAX file. In Revu: Markups › Import Markups."
 msgstr "Marcações exportadas como ficheiro BAX do Bluebeam. No Revu: Markups › Import Markups."
@@ -1413,6 +1413,10 @@ msgstr "Abrir a lista de marcações"
 #: apps/web/src/App.tsx
 msgid "Open the Markups list in its own window"
 msgstr "Abrir a lista de marcações na sua própria janela"
+
+#: apps/web/src/App.tsx
+msgid "Open the bottom panel"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Open the file from the Project first, then make your changes."
@@ -1709,6 +1713,10 @@ msgstr "Repor a barra de ferramentas predefinida"
 #: apps/web/src/App.tsx
 msgid "Resetting the form"
 msgstr "A repor o formulário"
+
+#: apps/web/src/App.tsx
+msgid "Resize bottom panel"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Resize markups panel"
@@ -3184,10 +3192,6 @@ msgid "Balance Split"
 msgstr "Equilibrar divisão"
 
 #: apps/web/src/commands/appCommands.ts
-msgid "Bottom Panel"
-msgstr "Painel inferior"
-
-#: apps/web/src/commands/appCommands.ts
 msgid "Break Portal Link (Experimental)"
 msgstr "Quebrar ligação de portal (Experimental)"
 
@@ -3486,6 +3490,10 @@ msgstr "Colunas e estados das marcações…"
 #: apps/web/src/commands/appCommands.ts apps/web/src/components/MarkupList.tsx
 msgid "Markup Summary…"
 msgstr "Resumo das marcações…"
+
+#: apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx apps/web/src/components/PreferencesDialog.tsx
+msgid "Markups List"
+msgstr "Lista de marcações"
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Markups as Bluebeam BAX…"

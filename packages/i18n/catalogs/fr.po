@@ -254,6 +254,10 @@ msgid "Bookmarks"
 msgstr "Signets"
 
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts
+msgid "Bottom Panel"
+msgstr "Panneau du bas"
+
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts
 msgid "Bring Forward"
 msgstr "Avancer d’un plan"
 
@@ -1138,10 +1142,6 @@ msgstr "Le récapitulatif des marquages a échoué : {value}"
 msgid "Markups"
 msgstr "Marquages"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx apps/web/src/components/PreferencesDialog.tsx
-msgid "Markups List"
-msgstr "Liste des marquages"
-
 #: apps/web/src/App.tsx
 msgid "Markups exported as a Bluebeam BAX file. In Revu: Markups › Import Markups."
 msgstr "Marquages exportés au format BAX de Bluebeam. Dans Revu : Marquages › Importer des marquages."
@@ -1413,6 +1413,10 @@ msgstr "Ouvrir la liste des marquages"
 #: apps/web/src/App.tsx
 msgid "Open the Markups list in its own window"
 msgstr "Ouvrir la liste des marquages dans sa propre fenêtre"
+
+#: apps/web/src/App.tsx
+msgid "Open the bottom panel"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Open the file from the Project first, then make your changes."
@@ -1709,6 +1713,10 @@ msgstr "Rétablir la barre d’outils par défaut"
 #: apps/web/src/App.tsx
 msgid "Resetting the form"
 msgstr "Réinitialisation du formulaire"
+
+#: apps/web/src/App.tsx
+msgid "Resize bottom panel"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Resize markups panel"
@@ -3184,10 +3192,6 @@ msgid "Balance Split"
 msgstr "Équilibrer la séparation"
 
 #: apps/web/src/commands/appCommands.ts
-msgid "Bottom Panel"
-msgstr "Panneau du bas"
-
-#: apps/web/src/commands/appCommands.ts
 msgid "Break Portal Link (Experimental)"
 msgstr "Rompre le lien de portail (expérimental)"
 
@@ -3486,6 +3490,10 @@ msgstr "Colonnes et statuts des marquages…"
 #: apps/web/src/commands/appCommands.ts apps/web/src/components/MarkupList.tsx
 msgid "Markup Summary…"
 msgstr "Récapitulatif des marquages…"
+
+#: apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx apps/web/src/components/PreferencesDialog.tsx
+msgid "Markups List"
+msgstr "Liste des marquages"
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Markups as Bluebeam BAX…"

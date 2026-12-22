@@ -1167,7 +1167,8 @@ select[size] {
   overflow: auto;
 }
 
-.panel h2 {
+.panel h2,
+.dock-panel h2 {
   margin: 0;
   padding: 8px 10px;
   font-size: 11px;
@@ -1178,7 +1179,8 @@ select[size] {
   border-bottom: 1px solid var(--border);
 }
 
-.panel .empty {
+.panel .empty,
+.dock-panel .empty {
   padding: 10px;
   color: var(--muted);
 }
@@ -1490,13 +1492,15 @@ select[size] {
   font-size: 11px;
 }
 
-.panel h2 {
+.panel h2,
+.dock-panel h2 {
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
 
-.panel h2 .btn {
+.panel h2 .btn,
+.dock-panel h2 .btn {
   text-transform: none;
   letter-spacing: 0;
 }
@@ -5722,7 +5726,8 @@ select[size] {
   padding: 0 6px 0 10px;
 }
 
-.panel .rc-title {
+.panel .rc-title,
+.dock-panel .rc-title {
   flex: 1;
   min-width: 0;
   margin: 0;

@@ -90,7 +90,7 @@ import { scaleInDefaultUnits, settings, systemOf, useSettings, withDefaultUnits 
 import { buildRows, cellsFor, listColumns, resolveLayout, rowsToCsv, withThreads, type CellContext, type ListColumn, type ListRowData } from './columns/listColumns';
 import { clearLayout, DEFAULT_LAYOUT, fitWidths, loadLayout, saveLayout, serializeLayout } from './workspace/layoutState';
 import { LAYOUT_RESET_EVENT, SECTION_KEYS } from './workspace/layoutPrefs';
-import { addCountSymbol, addToToolSet, createToolSet, DEFAULT_TOOLBAR_TOOLS, dockOf, profiles, QUICK_KEYS, QUICK_TOOLS_ID, RECENT_TOOLS_ID, RIGHT_BY_DEFAULT, rememberRecentTool, stampLibrary, updateWorkspace, useProfiles, useWorkspace, withDock, type ToolChestItem, type WorkspaceState } from './workspace/profiles';
+import { addCountSymbol, addToToolSet, createToolSet, DEFAULT_TOOLBAR_TOOLS, dockOf, profiles, QUICK_KEYS, QUICK_TOOLS_ID, RECENT_TOOLS_ID, RIGHT_BY_DEFAULT, rememberRecentTool, stampLibrary, updateWorkspace, useProfiles, useWorkspace, withDock, type ToolChestItem } from './workspace/profiles';
 import { dockAllOn, findPanel, movePanel, resetDock, resetOrder, zonePanels, type DockLayout, type DockZone } from './workspace/dockLayout';
 import { quickLayout } from './workspace/quickSlots';
 import { documentDigest, signatures, type SavedSignature } from './signatures/signatures';
@@ -1778,10 +1778,16 @@ export function App() {
   };
   /** Turns the side `tab` is docked on to it, unless that side is on a panel `keep` says to stay on. */
   const revealPanel = (tab: LeftTab, keep: (cur: LeftTab) => boolean, open = true) => {
-    // A panel at the bottom is left as it is: opening a document should not switch the dock's tab.
-    if (panelZone(tab) === 'bottom') return;
+    if (panelZone(tab) === 'bottom') {
+      setBottomTab((cur) => (cur !== 'links' && keep(cur) && panelZone(cur) === 'bottom' ? cur : tab));
+      if (open) {
+        setShowBottom(true);
+        setDockOpen(true);
+      }
+      return;
+    }
     const side = panelSide(tab);
-    (side === 'right' ? setRightTab : setLeftTab)((cur) => (keep(cur) && panelSide(cur) === side ? cur : tab));
+    (side === 'right' ? setRightTab : setLeftTab)((cur) => (keep(cur) && onSide(cur, side) ? cur : tab));
     if (open) (side === 'right' ? setRightOpen : setLeftOpen)(true);
   };
   const busyPages = useJobRunning('pages');
@@ -4850,30 +4856,8 @@ export function App() {
 
   // --- Digital signatures --------------------------------------------------------------------
 
-  // The front document's signatures are checked while the Signatures panel or the Sign dialog is
-  // showing, with whether it holds active content (JavaScript, Launch actions) to warn about.
   const checkingSigs = useRef(new Set<string>());
   const [activeContent, setActiveContent] = useState<Record<string, string | null>>({});
-  useEffect(() => {
-    const o = split && activePane === 'b' ? openB : open;
-    if (!o || (leftTab !== 'signatures' && rightTab !== 'signatures' && bottomTab !== 'signatures' && !signFor) || sigChecks[o.file.hash] || checkingSigs.current.has(o.file.hash)) return;
-    const hash = o.file.hash;
-    checkingSigs.current.add(hash);
-    void (async () => {
-      let checks: SignatureCheck[] = [];
-      let warning: string | null = null;
-      try {
-        const [{ checkSignatures }, { activeContentWarning }] = await Promise.all([import('./documents/pdfSign'), import('./documents/activeContent')]);
-        const bytes = new Uint8Array(await readFile(hash));
-        [checks, warning] = await Promise.all([checkSignatures(bytes, await ltvTrust()), activeContentWarning(bytes)]);
-      } catch {
-        // Unreadable: shown as no signatures.
-      }
-      setActiveContent((cur) => ({ ...cur, [hash]: warning }));
-      setSigChecks((cur) => ({ ...cur, [hash]: checks }));
-      checkingSigs.current.delete(hash);
-    })();
-  }, [open, openB, split, activePane, leftTab, rightTab, bottomTab, sigChecks, signFor]);
   // Whose time stamps LTV relies on changed: check again.
   useEffect(() => setSigChecks({}), [trustedCerts]);
 
@@ -9210,6 +9194,13 @@ export function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isModelActive, leftTab, leftOpen, rightTab, rightOpen]);
+  // A side whose tab is no longer on it (docked elsewhere, or by another profile) turns to the next
+  // panel on its rail, so showing the side draws one.
+  useEffect(() => {
+    const onIts = (side: DockSide) => (cur: LeftTab) => (onSide(cur, side) ? cur : (firstPanelOn(side, isModelActive) ?? cur));
+    setLeftTab(onIts('left'));
+    setRightTab(onIts('right'));
+  }, [dock, narrow, isModelActive, leftTab, rightTab]);
   const dockOrder = [...zonePanels(dock, 'left'), ...zonePanels(dock, 'right'), ...zonePanels(dock, 'bottom')];
   // The Markups list is a rail panel only while it is docked on a side.
   const orderedRail = RAIL().filter(({ id, scope }) => (id !== 'markups' || ws.markupsDocked) && inMode(scope, isModelActive))
@@ -9228,7 +9219,31 @@ export function App() {
   }) as LeftTab[];
   const linksTab = !isModelActive && !panelUnavailable('links', activeOpen?.store);
   const bottomTabs: BottomTab[] = [...bottomPanels, ...(linksTab ? (['links'] as const) : [])];
+  /** The dock holds more than the Markups list and Links, so its controls are not named after the list. */
+  const dockHoldsPanels = bottomPanels.some((id) => id !== 'markups');
   const dockTab: BottomTab = bottomTabs.includes(bottomTab) ? bottomTab : (bottomTabs[0] ?? 'markups');
+  // The front document's signatures are checked while the Signatures panel or the Sign dialog is
+  // showing, with whether it holds active content (JavaScript, Launch actions) to warn about.
+  useEffect(() => {
+    const o = split && activePane === 'b' ? openB : open;
+    if (!o || (leftTab !== 'signatures' && rightTab !== 'signatures' && dockTab !== 'signatures' && !signFor) || sigChecks[o.file.hash] || checkingSigs.current.has(o.file.hash)) return;
+    const hash = o.file.hash;
+    checkingSigs.current.add(hash);
+    void (async () => {
+      let checks: SignatureCheck[] = [];
+      let warning: string | null = null;
+      try {
+        const [{ checkSignatures }, { activeContentWarning }] = await Promise.all([import('./documents/pdfSign'), import('./documents/activeContent')]);
+        const bytes = new Uint8Array(await readFile(hash));
+        [checks, warning] = await Promise.all([checkSignatures(bytes, await ltvTrust()), activeContentWarning(bytes)]);
+      } catch {
+        // Unreadable: shown as no signatures.
+      }
+      setActiveContent((cur) => ({ ...cur, [hash]: warning }));
+      setSigChecks((cur) => ({ ...cur, [hash]: checks }));
+      checkingSigs.current.delete(hash);
+    })();
+  }, [open, openB, split, activePane, leftTab, rightTab, dockTab, sigChecks, signFor]);
   const stitchPanelShown = (leftOpen && leftTab === 'stitching') || (rightShown && rightTab === 'stitching') || (bottomOpen && dockTab === 'stitching');
   // Hand-placed match lines and regions show on the sheets while the Stitching panel is open.
   useEffect(() => {
@@ -9396,7 +9411,7 @@ export function App() {
     { label: msg('Markup Toolbar'), checked: showTools, onClick: toggleToolbar },
     { label: msg('Panels'), checked: leftOpen, onClick: () => setLeftOpen((s) => !s) },
     ...(rightRail.length ? [{ label: msg('Right Panels'), checked: rightShown, onClick: () => commandActions.toggleRight() } as MenuEntry] : []),
-    { label: msg('Markups List'), checked: bottomOpen, onClick: toggleBottom },
+    { label: msg('Bottom Panel'), checked: bottomOpen, onClick: toggleBottom },
     { label: split ? msg('Unsplit') : msg('Split View'), shortcut: 'Ctrl+2', disabled: !split && !activeOpen, onClick: () => (split ? unsplit() : startSplit()) },
     SEP,
     { label: msg('Keyboard Shortcuts'), onClick: () => setShortcutsOpen(true) },
@@ -11631,7 +11646,7 @@ export function App() {
 
   // The Markups list sits beside the side panels, or spans the window below them.
   const bottomDock = !dockOpen ? (
-    <button type="button" className="dock-edge" aria-label={msg('Open the Markups list')} title={msg('Open the Markups list')} onClick={() => setDockOpen(true)} />
+    <button type="button" className="dock-edge" aria-label={dockHoldsPanels ? msg('Open the bottom panel') : msg('Open the Markups list')} title={dockHoldsPanels ? msg('Open the bottom panel') : msg('Open the Markups list')} onClick={() => setDockOpen(true)} />
   ) : (
     <aside
       className={`bottom-dock${railDrag?.side === 'bottom' ? ' drop-target' : ''}`}
@@ -11647,11 +11662,13 @@ export function App() {
         e.preventDefault();
         // Dropped on a tab, the panel goes before it.
         const over = (e.target as HTMLElement).closest<HTMLElement>('[data-bottom-tab]')?.dataset.bottomTab as LeftTab | undefined;
-        dockPanel(railDrag.id, 'bottom', over && bottomPanels.includes(over) ? over : undefined);
+        // Dropped anywhere else on the dock it is already in, it stays where it is.
+        const before = over && bottomPanels.includes(over) ? over : undefined;
+        if (before || panelZone(railDrag.id) !== 'bottom') dockPanel(railDrag.id, 'bottom', before);
         setRailDrag(null);
       }}
     >
-      <div className="dock-split" role="separator" aria-orientation="horizontal" aria-label={msg('Resize markups panel')} title={msg('Drag to resize, click to collapse')} onPointerDown={onDockSplit} />
+      <div className="dock-split" role="separator" aria-orientation="horizontal" aria-label={dockHoldsPanels ? msg('Resize bottom panel') : msg('Resize markups panel')} title={msg('Drag to resize, click to collapse')} onPointerDown={onDockSplit} />
       <div className="tabs">
         <button
           type="button"
@@ -11700,7 +11717,7 @@ export function App() {
             </svg>
           </button>
         )}
-        <button className="drawer-close" aria-label={bottomPanels.some((id) => id !== 'markups') ? msg('Close the bottom panel') : msg('Close the Markups list')} title={msg('Close')} onClick={() => setShowBottom(false)}>
+        <button className="drawer-close" aria-label={dockHoldsPanels ? msg('Close the bottom panel') : msg('Close the Markups list')} title={msg('Close')} onClick={() => setShowBottom(false)}>
           ×
         </button>
       </div>
