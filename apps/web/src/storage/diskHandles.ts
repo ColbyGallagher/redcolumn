@@ -11,6 +11,7 @@ import { isTokenRecord } from '../desktop/record';
 import { isCadFile } from '../cad/files';
 import { isTiffFile } from '../documents/tiffFile';
 import { isModelFile } from '../model3d/files';
+import { inputWindow } from '../inputWindow';
 import { copyFileLocation, hasFileLocation, mimeFor, noteLocation, ownedBytes, revealFileLocation, subscribeFileLocations, toBytes, tokenHandle, tokenOf } from '../desktop/tokens';
 
 export { copyFileLocation, hasFileLocation, revealFileLocation, subscribeFileLocations };
@@ -31,7 +32,18 @@ type W = {
   showOpenFilePicker?: (o?: PickerOptions) => Promise<FileSystemFileHandle[]>;
   showSaveFilePicker?: (o?: PickerOptions) => Promise<FileSystemFileHandle>;
 };
-const win = () => window as unknown as W;
+// The window just used: a browser refuses a dialog asked of any other (a document's second window).
+const win = () => inputWindow() as unknown as W;
+
+/** A handle picked in a second window, copied into this one so that it outlives that window. */
+function own<T>(handle: T): T {
+  if (inputWindow() === window) return handle;
+  try {
+    return window.structuredClone(handle);
+  } catch {
+    return handle;
+  }
+}
 
 export const canPickFiles = () => typeof window !== 'undefined' && !!win().showOpenFilePicker && !!win().showSaveFilePicker;
 
@@ -177,7 +189,7 @@ export async function pickFilesToOpen(multiple = true): Promise<File[] | null> {
   const pick = win().showOpenFilePicker;
   if (!pick) return null;
   try {
-    const handles = await pick({ multiple, id: 'redcolumn-open', types: PDF_TYPES });
+    const handles = (await pick({ multiple, id: 'redcolumn-open', types: PDF_TYPES })).map(own);
     const files: File[] = [];
     for (const h of handles) {
       const f = await h.getFile();
@@ -191,10 +203,24 @@ export async function pickFilesToOpen(multiple = true): Promise<File[] | null> {
   }
 }
 
+/** Asks to write, from the window just used (a second window's copy of the handle is asked there). */
+function askToWrite(handle: PermissionHandle) {
+  let there = handle;
+  const from = inputWindow();
+  if (from !== window) {
+    try {
+      there = from.structuredClone(handle);
+    } catch {
+      // Not a handle the browser can copy.
+    }
+  }
+  return there.requestPermission?.({ mode: 'readwrite' });
+}
+
 /** Writes bytes over the file; false when the user would not allow writing to it. */
 export async function writeToHandle(handle: FileSystemFileHandle, data: Blob | BufferSource): Promise<boolean> {
   const h = handle as PermissionHandle;
-  if ((await h.queryPermission?.({ mode: 'readwrite' })) !== 'granted' && (await h.requestPermission?.({ mode: 'readwrite' })) !== 'granted') return false;
+  if ((await h.queryPermission?.({ mode: 'readwrite' })) !== 'granted' && (await askToWrite(h)) !== 'granted') return false;
   const w = await handle.createWritable();
   await w.write(data);
   await w.close();
@@ -232,11 +258,12 @@ export async function saveAsWithPicker(name: string, mime: string, data: Blob | 
   if (!pick) return 'unsupported';
   const ext = /\.[a-z0-9]+$/i.exec(name)?.[0];
   try {
-    const handle = await pick({
+    let handle = await pick({
       suggestedName: name,
       id: 'redcolumn-save',
       ...(ext && mime ? { types: [{ description: `${ext.slice(1).toUpperCase()} file`, accept: { [mime]: [ext] } }] } : {}),
     });
+    handle = own(handle);
     if (allow && !(await allow(handle))) return null;
     const w = await handle.createWritable();
     await w.write(data);

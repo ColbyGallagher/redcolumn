@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test, type App } from '../support/app.ts';
+import { PLAN } from '../support/driver.ts';
 
 const MODEL = '../../docs/demo-sets/kestrel-road-revA.ifc';
 
@@ -189,6 +190,215 @@ test.describe('two views of one document', () => {
     await win.keyboard.type('xyz');
     await expect(editor).toHaveText('xyz');
     await win.keyboard.press('Escape');
+  });
+
+  /** Opens a document's second window and waits until its view has a page. */
+  async function secondWindow(app: App): Promise<Page> {
+    await app.cmd('view.newWindow');
+    const windows = () => app.page.context().pages().filter((p) => p !== app.page && !p.isClosed());
+    await expect.poll(async () => (await Promise.all(windows().map((p) => p.locator('.document-window main.stage canvas').count()))).some(Boolean), { timeout: 15_000 }).toBe(true);
+    await expect.poll(() => app.page.evaluate(() => window.__nb.viewerB?.pageSize(0)?.width ?? 0)).toBeGreaterThan(0);
+    return windows().at(-1)!;
+  }
+
+  const closed = (app: App) => expect.poll(async () => (await app.command('view.newWindow')).checked).toBe(false);
+  const stored = (app: App) => app.page.evaluate(() => window.__nb.tools.store.all() as unknown as { text?: string; table?: { cells: string[][] } }[]);
+
+  test.describe('the second window', () => {
+    test.skip(() => test.info().project.name === 'desktop', 'Playwright drives Electron child windows through the app driver, not page popups');
+
+    test('text being typed in it is kept when it is closed', async ({ app }) => {
+      await app.open('plan.pdf');
+      const win = await secondWindow(app);
+      await app.page.evaluate(() => window.__nb.toolsB!.setTool('text'));
+      await dragB(app, win, [100, 100], [300, 160]);
+      await expect(win.locator('.document-window [contenteditable="true"]')).toBeFocused();
+      await win.keyboard.type('hello');
+      await win.close();
+      await closed(app);
+      expect((await stored(app)).map((m) => m.text)).toEqual(['hello']);
+      await expect(app.page.locator('[contenteditable="true"]')).toHaveCount(0);
+    });
+
+    test('a table cell being typed in it is kept when it is closed', async ({ app }) => {
+      await app.open('plan.pdf');
+      await app.tool('table');
+      await app.drag([100, 100], [400, 220]);
+      await app.page.locator('.modal').filter({ hasText: 'Rows' }).locator('button[type=submit]').click();
+      await app.tool('select');
+      const win = await secondWindow(app);
+      const inside = await atB(app, [110, 110]);
+      await win.mouse.click(inside.x, inside.y);
+      await win.keyboard.type('door');
+      await expect(win.locator('.document-window textarea.text-editor')).toHaveValue('door');
+      await win.close();
+      await closed(app);
+      expect((await stored(app))[0]!.table!.cells[0]![0]).toBe('door');
+    });
+
+    test('a form field being filled in it is kept when it is closed', async ({ app }) => {
+      const fields = (PLAN as unknown as { permitForm: { fields: Record<string, { x: number; y: number; w: number; h: number }> } }).permitForm.fields;
+      const qty = fields.Qty!;
+      await app.open('permit-form.pdf');
+      await app.cmd('tools.forms');
+      const win = await secondWindow(app);
+      await app.page.evaluate(() => window.__nb.toolsB!.setTool('select'));
+      const p = await atB(app, [qty.x + qty.w / 2, qty.y + qty.h / 2]);
+      await win.mouse.click(p.x, p.y);
+      await expect(win.locator('.field-editor')).toBeFocused();
+      await win.keyboard.press('ControlOrMeta+a');
+      await win.keyboard.type('7');
+      await win.close();
+      await closed(app);
+      const value = app.page.locator('.forms-panel .form-fields li').filter({ has: app.page.locator('.field-name', { hasText: / Qty$/ }) }).locator('input[type=text]');
+      await expect(value).toHaveValue('7');
+    });
+
+    test('a menu opens in the window it was asked for in', async ({ app }) => {
+      await app.open('plan.pdf');
+      const win = await secondWindow(app);
+      const add = (p: Page) => p.getByRole('button', { name: 'New or open PDF' });
+      const menu = (p: Page) => p.locator('.ctx-root');
+      await add(win).click();
+      await expect(menu(win)).toBeVisible();
+      await expect(menu(app.page)).toHaveCount(0);
+      await win.keyboard.press('Escape');
+
+      // After a right-click in the window, + in the app still opens in the app.
+      const p = await atB(app, [100, 100]);
+      await win.mouse.click(p.x, p.y, { button: 'right' });
+      await expect(menu(win)).toBeVisible();
+      await win.keyboard.press('Escape');
+      await add(app.page).click();
+      await expect(menu(app.page)).toBeVisible();
+      await expect(menu(win)).toHaveCount(0);
+      await app.page.keyboard.press('Escape');
+
+      await win.mouse.click(p.x, p.y, { button: 'right' });
+      await expect(menu(win)).toBeVisible();
+      await win.close();
+      await closed(app);
+      await expect(menu(app.page)).toHaveCount(0);
+      await add(app.page).click();
+      await expect(menu(app.page)).toBeVisible();
+    });
+
+    test("the text editor's colour menu opens in it", async ({ app }) => {
+      await app.open('plan.pdf');
+      const win = await secondWindow(app);
+      await app.page.evaluate(() => window.__nb.toolsB!.setTool('text'));
+      await dragB(app, win, [100, 100], [300, 160]);
+      await win.getByRole('button', { name: 'Text colour', exact: true }).click();
+      await expect(win.locator('.color-pop')).toBeVisible();
+      await expect(app.page.locator('.color-pop')).toHaveCount(0);
+      // A press elsewhere in the window closes it, as it does in the app's.
+      await win.locator('.document-window .page-nav, .document-window .pane').first().click({ position: { x: 5, y: 5 } });
+      await expect(win.locator('.color-pop')).toHaveCount(0);
+    });
+
+    test('a stitched view brought back with Split Vertical shows its page', async ({ app }) => {
+      await app.open('stitch.pdf');
+      const groups = () => app.page.evaluate(() => (window.__nb.tools.store as unknown as { stitchGroups(): unknown[] }).stitchGroups().length);
+      await expect.poll(groups, { timeout: 60_000 }).toBe(1);
+      const win = await secondWindow(app);
+      await win.locator('.document-window main.stage canvas').click({ position: { x: 20, y: 20 } });
+      await app.cmd('view.stitched');
+      await expect.poll(() => app.page.evaluate(() => window.__nb.viewerB!.getView().mode)).toBe('stitch');
+      await app.cmd('view.split');
+      await expect(app.page.locator('main.stage canvas')).toHaveCount(2, { timeout: 15_000 });
+      await expect.poll(() => app.page.evaluate(() => window.__nb.viewerB?.getView().mode)).not.toBe('stitch');
+      // The middle of the page it is on is inside the pane.
+      await expect
+        .poll(() =>
+          app.page.evaluate(() => {
+            const v = window.__nb.viewerB!;
+            const size = v.pageSize(v.currentPageIndex)!;
+            const [x, y] = v.pageToClient([size.width / 2, size.height / 2], v.currentPageIndex);
+            const r = [...document.querySelectorAll('main.stage canvas')].at(-1)!.getBoundingClientRect();
+            return x > r.left && x < r.right && y > r.top && y < r.bottom;
+          }),
+        )
+        .toBe(true);
+    });
+
+    test('coming to the front does not make keys in the app act on it', async ({ app }) => {
+      await app.open('plan.pdf');
+      const win = await secondWindow(app);
+      await app.page.locator('main.stage canvas').click({ position: { x: 20, y: 20 } });
+      await win.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await app.page.keyboard.press('PageDown');
+      await expect.poll(async () => (await app.view()).pageIndex).toBe(1);
+      expect(await app.page.evaluate(() => window.__nb.viewerB!.currentPageIndex)).toBe(0);
+    });
+
+    test('copying in it writes to its own clipboard, the one the browser allows', async ({ app }) => {
+      await app.open('plan.pdf');
+      await app.tool('rect');
+      await app.drag([100, 100], [160, 160]);
+      await app.tool('select');
+      const win = await secondWindow(app);
+      const spy = (p: Page) =>
+        p.evaluate(() => {
+          const w = window as unknown as { copied: string[] };
+          w.copied = [];
+          navigator.clipboard.writeText = async (t: string) => void w.copied.push(t);
+        });
+      const copied = (p: Page) => p.evaluate(() => (window as unknown as { copied: string[] }).copied.length);
+      await spy(app.page);
+      await spy(win);
+      const on = await atB(app, [100, 130]);
+      await win.mouse.click(on.x, on.y);
+      await win.keyboard.press('ControlOrMeta+c');
+      await expect.poll(() => copied(win)).toBe(1);
+      expect(await copied(app.page)).toBe(0);
+    });
+
+    test('Open pressed in it asks its own window for the file', async ({ app }) => {
+      await app.open('plan.pdf');
+      const win = await secondWindow(app);
+      const spy = (p: Page) =>
+        p.evaluate(() => {
+          const w = window as unknown as { asked: number; showOpenFilePicker: () => Promise<never> };
+          w.asked = 0;
+          w.showOpenFilePicker = async () => {
+            w.asked++;
+            throw new DOMException('cancelled', 'AbortError');
+          };
+        });
+      const asked = (p: Page) => p.evaluate(() => (window as unknown as { asked: number }).asked);
+      await spy(app.page);
+      await spy(win);
+      await win.locator('.document-window main.stage canvas').click({ position: { x: 20, y: 20 } });
+      await win.keyboard.press('ControlOrMeta+o');
+      await expect.poll(() => asked(win)).toBe(1);
+      expect(await asked(app.page)).toBe(0);
+    });
+
+    test('without the system dialog, Open pressed in it still picks a file', async ({ app }) => {
+      await app.open('plan.pdf');
+      const win = await secondWindow(app);
+      // As in a browser with no File System Access API.
+      await app.page.evaluate(() => Object.assign(window, { showOpenFilePicker: undefined }));
+      await win.evaluate(() => Object.assign(window, { showOpenFilePicker: undefined }));
+      await win.locator('.document-window main.stage canvas').click({ position: { x: 20, y: 20 } });
+      const chooser = win.waitForEvent('filechooser', { timeout: 10_000 });
+      await win.keyboard.press('ControlOrMeta+o');
+      await (await chooser).setFiles(app.fixture('plan-rev1.pdf'));
+      await expect.poll(async () => (await app.documents()).map((d) => d.name).sort()).toEqual(['plan-rev1.pdf', 'plan.pdf']);
+    });
+
+    test('a blocked pop-up shows the second view beside the first', async ({ app }) => {
+      await app.open('plan.pdf');
+      await app.page.evaluate(() => {
+        window.open = () => null;
+      });
+      await app.cmd('view.newWindow');
+      await expect(app.page.locator('main.stage canvas')).toHaveCount(2, { timeout: 15_000 });
+      await expect(app.page.getByText('The browser blocked the new window')).toBeVisible();
+      await expect.poll(() => app.page.evaluate(() => window.__nb.viewerB?.pageSize(0)?.width ?? 0)).toBeGreaterThan(0);
+      expect((await app.command('view.newWindow')).checked).toBe(false);
+      expect((await app.command('view.split')).checked).toBe(true);
+    });
   });
 
   test('a mirrored pane ends when the left pane moves to a 3D model, rather than keeping the old PDF', async ({ app }) => {

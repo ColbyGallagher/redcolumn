@@ -41,11 +41,13 @@ export function useFloatingPopup(anchor: RefObject<HTMLElement | null>, open: bo
       if (r) setStyle({ position: 'fixed', top: r.bottom + 4, left: r.left, minWidth: r.width, zIndex: 1000 });
     };
     place();
-    window.addEventListener('resize', place);
-    window.addEventListener('scroll', place, true);
+    // The anchor can be in a second window, which scrolls and resizes on its own.
+    const win = anchor.current?.ownerDocument.defaultView ?? window;
+    win.addEventListener('resize', place);
+    win.addEventListener('scroll', place, true);
     return () => {
-      window.removeEventListener('resize', place);
-      window.removeEventListener('scroll', place, true);
+      win.removeEventListener('resize', place);
+      win.removeEventListener('scroll', place, true);
     };
   }, [anchor, open]);
   return style;

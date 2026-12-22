@@ -820,13 +820,13 @@ export class MarkupTools implements ViewerOverlay {
     private viewer: TileViewer,
     private options: MarkupToolsOptions,
   ) {
-    onImageLoad(() => this.viewer.invalidate());
+    this.disposers.push(onImageLoad(() => this.viewer.invalidate()));
     setVectorPainter(vectorPictures.paint);
     // Grid and snapping preferences change what is drawn; Show Spaces changes which markups show.
-    settings.subscribe(() => {
+    this.disposers.push(settings.subscribe(() => {
       this.refreshSketch();
       for (const l of this.viewListeners) l();
-    });
+    }));
     // Keys go to the window the page is shown in, which may be a second window for the document.
     // A MarkupTools lives in one window, like its viewer: it is recreated, not rebound, when a pane moves.
     this.keyWindow = this.viewer.hostWindow ?? window;
@@ -837,8 +837,14 @@ export class MarkupTools implements ViewerOverlay {
 
   private keyWindow: Window;
 
-  /** Drops the modifier-key listener. */
+  /** What to undo when the tools go: without it a closed window's canvas and document stay alive. */
+  private disposers: (() => void)[] = [];
+
+  /** Drops the modifier-key listener and the subscriptions. */
   dispose() {
+    for (const drop of this.disposers.splice(0)) drop();
+    this.unsubscribe?.();
+    this.unsubscribe = null;
     this.keyWindow.removeEventListener('keydown', this.onModifierKey);
     this.keyWindow.removeEventListener('keyup', this.onModifierKey);
   }
