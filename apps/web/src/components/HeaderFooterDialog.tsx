@@ -1,4 +1,5 @@
 import { msg, msgParts } from '@nb/i18n';
+import { ColorField } from './ColorMenu';
 import { lazy } from '../i18n/lazy';
 import { keyed } from '../i18n/keyed';
 import { useRef, useState } from 'react';
@@ -132,7 +133,7 @@ export function HeaderFooterDialog({ mode, pageCount, currentPage, hasExisting, 
             {keyed(msgParts('Size{input}', { input: <input type="number" min={4} max={72} value={fontSize} onChange={(e) => setFontSize(Math.max(4, Number(e.target.value) || 10))} style={{ width: 56 }} /> }))}
           </label>
           <label>
-            {keyed(msgParts('Colour{input}', { input: <input type="color" value={color} onChange={(e) => setColor(e.target.value)} /> }))}
+            {keyed(msgParts('Colour{input}', { input: <ColorField value={color} onChange={(picked) => setColor(picked)} /> }))}
           </label>
           <label>
             {keyed(msgParts('Margin (in){input}', { input: <input type="number" min={0} step={0.125} value={marginIn} onChange={(e) => setMarginIn(Math.max(0, Number(e.target.value) || 0))} style={{ width: 64 }} /> }))}

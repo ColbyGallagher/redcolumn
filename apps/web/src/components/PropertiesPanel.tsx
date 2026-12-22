@@ -48,7 +48,7 @@ import { cellsFor, customKey, type CellContext } from '../columns/listColumns';
 import { useWorkspace } from '../workspace/profiles';
 import { LineStyleSelect } from './LineStyleSelect';
 import { CountSymbolSelect } from './CountSymbolSelect';
-import { ColorMenu } from './ColorMenu';
+import { ColorField, ColorMenu } from './ColorMenu';
 import { ComboField, FONT_SIZES } from './ComboField';
 import { STYLE_ICONS } from './toolIcons';
 import { customHatchName, HatchSwatch, LEGACY_HATCH_LABELS } from './HatchSwatch';
@@ -361,7 +361,7 @@ export function PropertiesPanel({ markups, selected, store, scales, tools, tools
                 <input type="checkbox" checked={!!cellFill} onChange={(e) => tools.applyCellStyle({ fill: e.target.checked ? '#fef9c3' : undefined })} />
                 {cellFill ? '' : msg('None')}
               </label>
-              {cellFill && <input type="color" value={cellFill} onChange={(e) => tools.applyCellStyle({ fill: e.target.value })} />}
+              {cellFill && <ColorField value={cellFill} onChange={(picked) => tools.applyCellStyle({ fill: picked })} />}
             </Row>
             <div className="props-actions">
               <button className="btn" title={msg('Take the font, colour and fill of these cells back to the table\'s')} onClick={() => tools.clearCellFormatting()}>
