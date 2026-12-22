@@ -39,6 +39,7 @@ import { copyPathByToken, revealFileByToken } from './reveal';
 import { pkiRequest } from './pki';
 import { TokenClient } from './token-ipc';
 import { addImagePage, beginImagePrint, cancelImagePrint, finishImagePrint, listPrinters, printBytes, printPdfDirect, printerProperties } from './print';
+import { checkDraft, hasEmlHandler, openDraft, sharingOff } from './email-draft';
 import { registerAppProtocol } from './protocol';
 import { harden, installMenu, installPermissions } from './security';
 import { DesktopServers } from './servers';
@@ -308,8 +309,11 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     if (askedToHost) void lifecycle.startIfStopped();
     void lifecycle.resumeAfterUpdate().catch(() => undefined);
   }
+  // Email with the PDF attached (email-draft.ts): Windows only, and not where policy removes File > Share.
+  const emailDraft = process.platform === 'win32' && !sharingOff(policy.disabledFeatures);
+
   ipcMain.on('desktop:info', (event) => {
-    event.returnValue = { nativeFiles: NATIVE_OPEN_SAVE, printMode: PRINT_MODE, policy, systemLocale: app.getSystemLocale(), hosting: !!hosting };
+    event.returnValue = { nativeFiles: NATIVE_OPEN_SAVE, printMode: PRINT_MODE, policy, emailDraft, systemLocale: app.getSystemLocale(), hosting: !!hosting };
   });
   await restoreLastDir(path.join(app.getPath('userData'), 'last-dir.json'));
   windowStateStore = new WindowStateStore(path.join(app.getPath('userData'), 'window-state.json'));
@@ -338,6 +342,9 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     }
     await printBytes(bytes, 'verb');
   });
+  if (emailDraft) {
+    handle('email:draft', (bytes, fileName, subject) => openDraft(checkDraft(bytes, fileName, subject), { hasHandler: () => hasEmlHandler(), open: (file) => shell.openPath(file) }));
+  }
   handle('print:begin', () => beginImagePrint());
   handle('print:page', (job, bytes, type, width, height) => {
     if (typeof job !== 'string' || !(bytes instanceof Uint8Array) || typeof type !== 'string' || typeof width !== 'number' || typeof height !== 'number') throw new Error('That page cannot be printed.');
