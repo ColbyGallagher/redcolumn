@@ -26,3 +26,41 @@ test("a precision the user set on a scale keeps its resolution in the preferred 
     setPreferredLengthUnit(null);
   }
 });
+
+const architectural = (): Scale => ({ metersPerPoint: POINT_M * 48, unit: 'ft', feetInches: true, precision: 16, label: '1/4" = 1\'-0"' });
+
+test('an inch-fraction scale (precision is a denominator) takes the new unit default decimals, not a huge count', () => {
+  try {
+    // 16 is 1/16 in here, not 16 decimals: yd and mi are 2 and 3 places by default.
+    setPreferredLengthUnit('yd');
+    const yd = inPreferredLengthUnit(architectural());
+    assert.equal(yd.feetInches, false);
+    assert.equal(yd.precision, 2);
+    setPreferredLengthUnit('mi');
+    assert.equal(inPreferredLengthUnit(architectural()).precision, 3);
+  } finally {
+    setPreferredLengthUnit(null);
+  }
+});
+
+test('an inch-fraction scale keeps its fractions when the preferred unit is in', () => {
+  try {
+    setPreferredLengthUnit('in');
+    const shown = inPreferredLengthUnit(architectural());
+    assert.equal(shown.unit, 'in');
+    assert.equal(shown.feetInches, true);
+    assert.equal(shown.precision, 16);
+  } finally {
+    setPreferredLengthUnit(null);
+  }
+});
+
+test('a decimal precision converted to a smaller unit never exceeds the largest decimal choice', () => {
+  try {
+    setPreferredLengthUnit('km');
+    // 4 decimals of a millimetre is 10 decimals of a kilometre by resolution; capped at 4.
+    assert.equal(inPreferredLengthUnit(scaleIn('mm', 4)).precision, 4);
+  } finally {
+    setPreferredLengthUnit(null);
+  }
+});
