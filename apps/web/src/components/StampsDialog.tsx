@@ -1,4 +1,5 @@
 import { msg } from '@nb/i18n';
+import { ColorField } from './ColorMenu';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { DEFAULT_STYLES, DYNAMIC_FIELD_NAMES, drawMarkup, fillStampFieldsNow, isDynamicFieldName, onImageLoad, removeFieldToken, renameFieldToken, resolveStamp, setStampField, STAMP_FIELDS, stampAspect, stampFieldValues, stampFormColor, type Markup, type StampArtText, type StampDef, type StampField, type StampOption } from '@nb/markup';
@@ -444,7 +445,7 @@ function StampFieldsBuilder({
                       </td>
                       <td className="stamp-option-colour">
                         <input type="checkbox" aria-label={msg('Recolour the stamp')} checked={!!o.color} onChange={(e) => setOption(i, k, { color: e.target.checked ? OPTION_COLOURS[k % OPTION_COLOURS.length] : undefined })} />
-                        {o.color && <input type="color" aria-label={msg('Colour')} value={o.color} onChange={(e) => setOption(i, k, { color: e.target.value })} />}
+                        {o.color && <ColorField aria-label={msg('Colour')} value={o.color} onChange={(picked) => setOption(i, k, { color: picked })} />}
                       </td>
                       {others.map((other) => {
                         const v = o.sets?.[other.id];
@@ -715,7 +716,7 @@ export function StampsDialog({ author, onPlace, onClose, onDownload, creating = 
                           onChange={(e) => setArtText(i, { text: e.target.value })}
                         />
                         <input type="number" aria-label={msg('Text {number} size', { number: i + 1 })} title={msg('Size, as a percentage of the stamp\'s height')} min={2} max={100} step={1} value={Math.round(t.size * 100)} onChange={(e) => setArtText(i, { size: Math.max(0.02, Math.min(1, Number(e.target.value) / 100 || t.size)) })} />
-                        <input type="color" aria-label={msg('Text {number} colour', { number: i + 1 })} value={t.color} onChange={(e) => setArtText(i, { color: e.target.value })} />
+                        <ColorField aria-label={msg('Text {number} colour', { number: i + 1 })} value={t.color} onChange={(picked) => setArtText(i, { color: picked })} />
                         <select aria-label={msg('Text {number} alignment', { number: i + 1 })} value={t.align} onChange={(e) => setArtText(i, { align: e.target.value as StampArtText['align'] })}>
                           <option value="left">{msg('Left')}</option>
                           <option value="center">{msg('Centre')}</option>
@@ -757,7 +758,7 @@ export function StampsDialog({ author, onPlace, onClose, onDownload, creating = 
                     ))}
                   </div>
                   <label htmlFor="stamp-color">{msg('Colour')}</label>
-                  <input id="stamp-color" type="color" value={draft.color} onChange={(e) => setDraft({ ...draft, color: e.target.value })} />
+                  <ColorField id="stamp-color" value={draft.color} onChange={(picked) => setDraft({ ...draft, color: picked })} />
                   <label htmlFor="stamp-frame">{msg('Frame')}</label>
                   <select id="stamp-frame" value={draft.frame} onChange={(e) => setDraft({ ...draft, frame: e.target.value as StampDef['frame'] })}>
                     <option value="rounded">{msg('Rounded')}</option>

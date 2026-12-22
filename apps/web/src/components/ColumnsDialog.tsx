@@ -1,4 +1,5 @@
 import { msg, msgParts } from '@nb/i18n';
+import { ColorField } from './ColorMenu';
 import { lazy } from '../i18n/lazy';
 import { keyed } from '../i18n/keyed';
 import { useMemo, useRef, useState } from 'react';
@@ -496,7 +497,7 @@ export function ColumnsDialog({ initial, readOnly, sample, cellContext, profileT
             <ul className="status-rows">
               {statuses.map((s, i) => (
                 <li key={s.id}>
-                  <input type="color" value={s.color} disabled={readOnly} onChange={(e) => setStatuses((all) => all.map((x) => (x.id === s.id ? { ...x, color: e.target.value } : x)))} />
+                  <ColorField value={s.color} disabled={readOnly} onChange={(picked) => setStatuses((all) => all.map((x) => (x.id === s.id ? { ...x, color: picked } : x)))} />
                   <input
                     value={s.name}
                     disabled={readOnly || s.id === 'none'}

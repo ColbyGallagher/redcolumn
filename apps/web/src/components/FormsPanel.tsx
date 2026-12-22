@@ -1,4 +1,5 @@
 import { msg, msgParts } from '@nb/i18n';
+import { ColorField } from './ColorMenu';
 import { lazy } from '../i18n/lazy';
 import { keyed } from '../i18n/keyed';
 import { useEffect, useRef, useState } from 'react';
@@ -142,17 +143,17 @@ function Properties({ f, all, onUpdate, onDelete }: { f: FormField; all: readonl
             </label>
           )}
           <label className="row" title={msg('Text colour')}>
-            {keyed(msgParts('Text{input}', { input: <input type="color" value={f.textColor} onChange={(e) => run({ textColor: e.target.value })} /> }))}
+            {keyed(msgParts('Text{input}', { input: <ColorField value={f.textColor} onChange={(picked) => run({ textColor: picked })} /> }))}
           </label>
           <label className="row" title={msg('Border colour (untick for none)')}>
             <input type="checkbox" checked={!!f.borderColor} onChange={(e) => run({ borderColor: e.target.checked ? '#000000' : null })} />
             {msg('Border')}
-            {f.borderColor && <input type="color" value={f.borderColor} onChange={(e) => run({ borderColor: e.target.value })} />}
+            {f.borderColor && <ColorField value={f.borderColor} onChange={(picked) => run({ borderColor: picked })} />}
           </label>
           <label className="row" title={msg('Background colour (untick for none)')}>
             <input type="checkbox" checked={!!f.backgroundColor} onChange={(e) => run({ backgroundColor: e.target.checked ? '#ffffff' : null })} />
             {msg('Fill')}
-            {f.backgroundColor && <input type="color" value={f.backgroundColor} onChange={(e) => run({ backgroundColor: e.target.value })} />}
+            {f.backgroundColor && <ColorField value={f.backgroundColor} onChange={(picked) => run({ backgroundColor: picked })} />}
           </label>
         </div>
         <label className="row">

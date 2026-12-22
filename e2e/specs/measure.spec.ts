@@ -363,8 +363,10 @@ test.describe('assemblies', () => {
     await expect(row('Studs').locator('td').nth(5)).toHaveText('18');
     // 20 ft x 9 ft x 2 sides / 32 sf = 11.25 sheets, +10% = 12.375: 13.
     await expect(row('Gypsum board').locator('td').nth(5)).toHaveText('13');
-    // 2 x 20 ft of track, +5% = 42 lf (not rounded).
-    await expect(row('Track, top and bottom').locator('td').nth(5)).toHaveText('42.00');
+    // 2 x 20 ft of track, +5% = 42 lf (not rounded). The dialog prints an exact whole total without decimals
+    // ('42') and any other as '42.00'; whether the measured length is exactly 200 pt or a hair off depends on
+    // the zoom, which follows the window's layout, so either rendering is the same value.
+    await expect(row('Track, top and bottom').locator('td').nth(5)).toHaveText(/^42(\.00)?$/);
   });
 
   test.afterEach(async ({ app }) => {
