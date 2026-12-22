@@ -178,6 +178,40 @@ test.describe('file round trips', () => {
     expect(await app.markups()).toHaveLength(2);
   });
 
+  /** Page 2's thumbnail › Email Pages…. */
+  async function emailPage2(app: App) {
+    await app.cmd('document.thumbnails');
+    await app.page.locator('.thumbs .thumb').nth(1).click({ button: 'right' });
+    await app.page.locator('.ctx-menu .menu-item', { hasText: 'Email Pages…' }).click();
+  }
+
+  // #756: the Windows desktop app said "Attached: …" in an email with nothing attached.
+  test('Email Pages… on Windows desktop opens a draft with the page attached', async ({ app }) => {
+    test.skip(app.kind !== 'desktop' || process.platform !== 'win32', 'the Windows desktop app only');
+    const mail = await app.stubMail(true);
+    await emailPage2(app);
+    await expect(app.notice()).toContainText('Asked Windows to open a new email with plan (page 2).pdf attached.');
+    const [draft, ...more] = await mail.drafts();
+    expect(more).toEqual([]);
+    expect(draft!.split('\r\n').slice(0, 2)).toEqual(['X-Unsent: 1', 'Subject: plan.pdf']);
+    expect(draft).toContain('filename="plan (page 2).pdf"');
+    const base64 = draft!.split('Content-Transfer-Encoding: base64\r\n\r\n')[1]!.split('\r\n--')[0]!;
+    expect((await PDFDocument.load(Buffer.from(base64, 'base64'))).getPageCount()).toBe(1);
+    expect(await app.saved()).toEqual([]);
+  });
+
+  test('Email Pages… with no program for drafts saves the file and says to attach it', async ({ app }) => {
+    test.skip(app.kind === 'desktop' && process.platform !== 'win32', 'covered by the web project');
+    if (app.kind === 'desktop') await app.stubMail(false);
+    else await app.page.evaluate(() => Object.assign(navigator, { canShare: () => false }));
+    await emailPage2(app);
+    await expect.poll(async () => (await app.saved()).map((f) => f.name), { timeout: 30_000 }).toEqual(['plan (page 2).pdf']);
+    // Read from the DOM: in Electron a locator waits for ever on the mailto: navigation the app cancels.
+    await expect
+      .poll(() => app.page.evaluate(() => [...document.querySelectorAll('.notice')].at(-1)?.textContent ?? ''))
+      .toContain(app.kind === 'desktop' ? 'It could not be attached automatically, so attach it to the new email yourself.' : 'Saved plan (page 2).pdf; attach it to the new email.');
+  });
+
   test('file.revert undoes every change since the document was opened, and Redo brings them back', async ({ app }) => {
     expect((await app.command('file.revert')).enabled).toBe(false);
     await drawRoom(app);
