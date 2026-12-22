@@ -131,7 +131,7 @@ Undo, clipboard, selection, align, arrange, and the Modify tools. (74 commands)
 
 ## View
 
-Zoom, page layout, split, snapping, rulers and display aids. (44 commands)
+Zoom, page layout, split, snapping, rulers and display aids. (47 commands)
 
 | ID | Command | Notes |
 |---|---|---|
