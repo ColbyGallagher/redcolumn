@@ -27,20 +27,23 @@ function fromBluebeam(r: PdfDictValue): boolean {
 }
 
 /**
- * A polylength's or area's total as its saved Revu flags show it, where they disagree with our own
- * data (`/NBData`): Revu's Show Caption was changed since we saved, and that is what the user sees
- * there. No value ticked (128) with Show Segment Values on hides the total; a value ticked shows it.
- * Null when they agree, or when the flags turn the whole label off (128 without segments, or no /Cap).
+ * Our own polylength's or area's style with the labels Revu's Show Caption now gives it, where its flags
+ * no longer say what we saved from `/NBData`'s style; null where they still agree. No value ticked (128)
+ * hides the total and leaves the segment lengths only if Show Segment Values is on; a value ticked shows
+ * the total. /Cap turns the whole label off or on.
  */
-export function editedTotal(m: Pick<Markup, 'type' | 'style'>, r: PdfDictValue | null | undefined): Partial<MarkupStyle> | null {
-  if (!r || (m.type !== 'polylength' && m.type !== 'area')) return null;
-  const types = r.MeasurementTypes;
-  if (typeof types !== 'number' || r.Cap === false || (types === 128 && r.Segments !== true)) return null;
-  const hidden = types === 128;
-  if (hidden === (m.style.showTotalLabel === false)) return null;
-  // Revu shows an area's side lengths with its total hidden; ours were hidden unless asked for.
-  if (hidden) return { showTotalLabel: false, ...(m.type === 'area' ? { showSegmentLabels: true } : {}) };
-  return { showTotalLabel: undefined };
+export function editedCaption(m: Pick<Markup, 'type' | 'style'>, r: PdfDictValue): MarkupStyle | null {
+  if ((m.type !== 'polylength' && m.type !== 'area') || typeof r.MeasurementTypes !== 'number') return null;
+  const { showLabel, showTotalLabel, ...rest } = m.style;
+  if (r.Cap === false) return showLabel === false ? null : { ...m.style, showLabel: false };
+  // We save a hidden label as /Cap false: true means it was turned on since.
+  const turnedOn = showLabel === false && r.Cap === true;
+  const label = showLabel === undefined || turnedOn ? {} : { showLabel };
+  if (r.MeasurementTypes !== 128) return turnedOn || showTotalLabel === false ? { ...rest, ...label } : null;
+  const segments = r.Segments === true;
+  const ourSegments = m.type === 'polylength' ? m.style.showSegmentLabels !== false : m.style.showSegmentLabels === true;
+  if (!turnedOn && showTotalLabel === false && segments === ourSegments) return null;
+  return { ...rest, ...label, showTotalLabel: false, showSegmentLabels: segments };
 }
 
 /**

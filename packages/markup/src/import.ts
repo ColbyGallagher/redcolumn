@@ -34,7 +34,7 @@ import {
 } from './bluebeam';
 import { markupDigest } from './digest';
 import { readBsiLegend } from './bsiLegend';
-import { bluebeamLabelLook, editedTotal, ownMeasureScale, savedValueText } from './measureLook';
+import { bluebeamLabelLook, editedCaption, ownMeasureScale, savedValueText } from './measureLook';
 import { readLineStyle } from './lineStyle';
 import { blendModeOfPdf, effectiveBlendMode, styleCapabilities, type LineDash } from './style';
 import { importHatch } from './bluebeamHatch';
@@ -445,11 +445,10 @@ export function importAnnotations(
             Object.assign(m, richSpans(r, a, edited, m.style));
             redraw.add(m);
           }
-          // Revu's Show Caption may have hidden or shown a polylength's or area's total since we saved.
-          const total = editedTotal(m, r);
-          if (total) {
-            const { showTotalLabel: _ours, ...style } = { ...m.style, ...total };
-            m.style = total.showTotalLabel === false ? { ...style, showTotalLabel: false } : style;
+          // Revu's Show Caption may have hidden or shown the total since we saved.
+          const caption = r ? editedCaption(m, r) : null;
+          if (caption) {
+            m.style = caption;
             redraw.add(m);
           }
           markups.push(m);
