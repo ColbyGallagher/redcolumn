@@ -66,6 +66,8 @@ export interface RecentFile {
 }
 
 export interface MenuBarProps {
+  /** The Quick Access Toolbar, shown beside the menus (null: hidden). */
+  quickAccess?: ReactNode;
   /** Every command by id (see commands/appCommands.ts): labels, shortcuts, state and actions. */
   commands: ReadonlyMap<string, Command>;
   author: string;
@@ -242,7 +244,7 @@ export function updateButton(update: UpdateState | null | undefined): { label: s
  * and the toolbar (ribbon tabs or simplified row) shares the row. With Preferences › Interface ›
  * Display › Show Menu Bar on, the menus sit directly across the top bar and the toolbar sits below.
  */
-export function MenuBar({ commands, author, onAuthorChange, recents, profiles, activeProfileId, hiddenPanels, panels, stamps, update, on }: MenuBarProps) {
+export function MenuBar({ quickAccess, commands, author, onAuthorChange, recents, profiles, activeProfileId, hiddenPanels, panels, stamps, update, on }: MenuBarProps) {
   const [open, setOpen] = useState<'brand' | MenuId | null>(null);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const brand = useRef<HTMLDivElement>(null);
@@ -697,6 +699,8 @@ export function MenuBar({ commands, author, onAuthorChange, recents, profiles, a
             <Cmd id="window.bottomPanel" />
             <Cmd id="window.panels" />
             <Cmd id="window.resetLayout" />
+            <Cmd id="window.customizeToolbars" />
+            <Cmd id="window.quickAccess" />
             <Sep />
             <Submenu label={msg('Panels')}>
               <Cmd id="window.files" />
@@ -841,6 +845,7 @@ export function MenuBar({ commands, author, onAuthorChange, recents, profiles, a
               </div>
             ))}
           </div>
+          {quickAccess}
           <span className="grow" />
           {search}
           {feedbackEl}
@@ -895,6 +900,7 @@ export function MenuBar({ commands, author, onAuthorChange, recents, profiles, a
               </div>
             )}
           </div>
+          {quickAccess}
           <div id={MENUBAR_SLOT_ID} className="menubar-slot" />
           {searchSlot ? createPortal(search, searchSlot) : search}
           {feedbackEl}

@@ -31,6 +31,9 @@ import { registerAppProtocol } from './protocol';
 import { harden, installMenu, installPermissions } from './security';
 import { DesktopServers } from './servers';
 import { isSmokeRun, lockHeldMessage, smokeUserData } from './smoke';
+import { checkHotFolderTiming, HotFolder } from './hot-folder';
+import { convertOfficeBeside, findSoffice, isOfficeFile, officeArguments, officeFailureText, showOnce, stopOfficeConversions, type OfficeResult } from './office';
+import { pdfArguments, staplerArguments } from './pdf-args';
 import { createUpdater } from './updater';
 import { blockedRequests, describePolicy, failedPolicy, loadPolicy, type ManagedPolicy } from './policy';
 import { MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, WindowStateStore, type SavedWindowState } from './window-state';
@@ -42,10 +45,64 @@ const focusedLaunches = () => (mainWindow ? windows.get(mainWindow.webContents)?
 /** Files named before any window exists wait here for the first one. */
 const waitingArgv: string[][] = [];
 const noteArgv = (argv: readonly string[]) => {
+  // Word, Excel and PowerPoint files open once LibreOffice has converted them to PDF.
+  if (!staplerArguments(argv)) {
+    const office = officeArguments(argv);
+    if (office.length) void openOfficeFiles(office);
+  }
   const queue = focusedLaunches();
   if (queue) queue.noteArgv(argv);
   else waitingArgv.push([...argv]);
 };
+/** True once the first window has been made: from then on a file goes to a window, or to a new one when all were closed. */
+let appStarted = false;
+/**
+ * Opens a file this app made or took in (a converted PDF, a hot-folder file). With every window
+ * closed (macOS keeps the app running) it opens a new window for it; queued by noteArgv it would
+ * wait for a window that is not coming.
+ */
+function openInApp(file: string) {
+  if (!pdfArguments([file]).length) return;
+  if (appStarted) openIntoWindow(focusedLaunches, () => createWindow(), () => quitting, file);
+  else noteArgv([file]);
+}
+/**
+ * Converts office files to PDFs beside them and opens those. Without LibreOffice it says where to
+ * get it; a conversion that fails says so (in words with no file path in them).
+ */
+async function openOfficeFiles(files: readonly string[]) {
+  for (const file of files) {
+    // Looked for each time: LibreOffice may have been installed since the last file.
+    const result = await convertOfficeBeside(path.resolve(file), findSoffice());
+    if (result.ok) openInApp(result.pdf);
+    else if (await officeFailed(file, result)) return;
+  }
+}
+
+/** The "install LibreOffice" question: one at a time, and not again for the rest of the same batch of files. */
+const askToInstallLibreOffice = showOnce(async () => {
+  const choice = await dialog.showMessageBox({
+    type: 'info',
+    message: t('Word, Excel and PowerPoint files open in redcolumn once LibreOffice is installed.'),
+    detail: t('redcolumn uses LibreOffice (free) on this computer to turn them into PDFs. Nothing is uploaded. Install it, then open the file again.'),
+    buttons: [t('Get LibreOffice'), t('OK')],
+    defaultId: 1,
+  });
+  if (choice.response === 0) void shell.openExternal('https://www.libreoffice.org/download/download-libreoffice/');
+}, 10_000);
+
+/** Tells the person why an office file did not open. True when LibreOffice is missing (no use trying the rest). */
+async function officeFailed(file: string, result: Exclude<OfficeResult, { ok: true }>): Promise<boolean> {
+  if (result.reason === 'not-installed') {
+    await askToInstallLibreOffice();
+    return true;
+  }
+  // The technical detail (it can hold local paths, LibreOffice's own output) goes to the log; the person gets words with no path in them.
+  console.warn(`Office file not converted (${result.reason}, ${result.problem ?? 'unknown'}): ${path.basename(file)}: ${result.detail ?? ''}`);
+  dialog.showErrorBox(t('This file could not be converted to PDF'), `${path.basename(file)}\n${officeFailureText(result)}`);
+  return false;
+}
+
 /** Contents of documents moved between windows, until the receiving page collects them. */
 const transfers = new Map<string, Uint8Array>();
 /** The app window that last had focus: where dialogs and assistant calls go. */
@@ -484,6 +541,34 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     quitting = true;
   });
 
+  // The hot folder (Documents/redcolumn/Hot Folder): watched when the person has made it, as a real
+  // folder (not a link). Files saved there (by Microsoft Print to PDF, a plotter driver or a scanner) open here.
+  const hotDir = path.join(app.getPath('documents'), 'redcolumn', 'Hot Folder');
+  let hot: HotFolder | null = null;
+  if (!smoke && process.env.RECOLUMN_E2E !== '1' && (await fs.lstat(hotDir).then((s) => s.isDirectory() && !s.isSymbolicLink()).catch(() => false))) {
+    hot = new HotFolder({
+      dir: hotDir,
+      open: (file) => openInApp(file),
+      convert: async (file) => {
+        // LibreOffice is looked for each time, so installing it (as the dialog says) works without a restart.
+        const result = await convertOfficeBeside(file, findSoffice());
+        if (result.ok) return result.pdf;
+        void officeFailed(file, result);
+        return null;
+      },
+    });
+    hot.start();
+  }
+  app.on('will-quit', () => {
+    hot?.stop();
+    stopOfficeConversions();
+  });
+  // The hot folder's settle time and poll interval (Preferences › Import/Export › Hot Folder), kept within bounds.
+  ipcMain.on('hotFolder:timing', (event, value) => {
+    if (!windows.get(event.sender) || !fromApp(event)) return;
+    const timing = checkHotFolderTiming(value);
+    if (timing) hot?.configure(timing);
+  });
   // The page's translations of the text the main process shows (dialog titles and the like).
   ipcMain.on('ui:strings', (event, strings) => {
     if (!windows.get(event.sender) || !fromApp(event)) return;
@@ -537,8 +622,12 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
 
   app.on('web-contents-created', (_event, contents) => harden(contents));
   createWindow();
+  appStarted = true;
   // open-file from here on (Finder Open With on a running app): to the front window, or a new one if all were closed.
-  openFiles.start((filePath) => openIntoWindow(focusedLaunches, () => createWindow(), () => quitting, filePath));
+  openFiles.start((filePath) => {
+    if (isOfficeFile(filePath)) void openOfficeFiles([filePath]);
+    else openIntoWindow(focusedLaunches, () => createWindow(), () => quitting, filePath);
+  });
   noteArgv(process.argv);
   for (const argv of waitingArgv.splice(0)) focusedLaunches()?.noteArgv(argv);
   // A moment after launch, so the check never competes with the page loading.

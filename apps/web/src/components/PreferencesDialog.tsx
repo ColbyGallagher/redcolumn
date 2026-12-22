@@ -66,6 +66,7 @@ const CATEGORIES: { id: Category; label: string; tabs: { id: string; label: stri
       { id: 'signature', get label() { return msg('Signature'); } },
       { id: 'eraser', get label() { return msg('Eraser'); } },
       { id: 'toolLibrary', get label() { return msg('Tool Library'); } },
+      { id: 'smartFill', get label() { return msgc('tool', 'Smart Fill'); } },
     ],
   },
   {
@@ -86,7 +87,10 @@ const CATEGORIES: { id: Category; label: string; tabs: { id: string; label: stri
   {
     id: 'importExport',
     get label() { return msg('Import/Export'); },
-    tabs: [{ id: 'images', get label() { return msg('Images'); } }],
+    tabs: [
+      { id: 'images', get label() { return msg('Images'); } },
+      { id: 'hotFolder', get label() { return msg('Hot Folder'); } },
+    ],
   },
   {
     id: 'advanced',
@@ -765,6 +769,16 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
         </C>
       </Grid>
     ),
+    smartFill: () => (
+      <Grid>
+        {head(msg('Scanned Pages'))}
+        {tune('fillSpeckSize', msg('Speck Size'), msg('Ink marks smaller than this each way (text, specks, stipple) are not walls. Larger values ignore more; smaller ones keep thin short walls.'), { unit: msg('pt') })}
+        {tune('fillScanDpi', msg('Scan Resolution'), msg('Scanned pages are read at this resolution to find rooms. Higher finds narrower gaps but takes longer.'), { unit: 'dpi' })}
+        {tune('fillScanMaxSide', msg('Largest Scan'), msg('The page read is never more than this many pixels along its longer side, so a large sheet stays quick.'), { unit: msg('pixels'), step: 100 })}
+        {tune('fillInkContrast', msg('Ink Contrast'), msg('A pixel is ink when it is this much darker than the paper around it. Lower finds fainter lines, and more noise.'), { unit: '%' })}
+        {tune('fillInkLevels', msg('Ink Darkness'), msg('A pixel is ink only when it is at least this many grey levels (of 255) darker than the paper around it, so paper texture is not ink.'))}
+      </Grid>
+    ),
     // Sets
     setOptions: () => (
       <Grid>
@@ -1009,6 +1023,15 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
         ])}
         <C>{check('multiPageTiff', msg('Create Multi-Page TIFFs'))}</C>
         {text('imagePageNumber', msg('Page Number'))}
+      </Grid>
+    ),
+    hotFolder: () => (
+      <Grid>
+        {tune('hotFolderSettleSeconds', msg('Settle Time'), msg('A file saved into the hot folder is opened once it has not changed for this long, so a file still being written is not opened half done.'), { unit: msg('seconds') })}
+        {tune('hotFolderPollSeconds', msg('Also Look Every'), msg('The hot folder is looked at whenever it changes. Some network drives do not report changes: for a hot folder on one, set how often to look anyway (0: only when it changes).'), { unit: msg('seconds (0: off)') })}
+        <C>
+          <span className="pref-note">{msg('The hot folder is Documents › redcolumn › Hot Folder, in the desktop app.')}</span>
+        </C>
       </Grid>
     ),
     // Advanced

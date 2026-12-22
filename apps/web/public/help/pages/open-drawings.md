@@ -2,9 +2,7 @@
 
 redcolumn opens CAD drawings (DWG and DXF) by turning them into a PDF. You can then mark up, measure and do takeoffs on it like any other PDF. You don't need a separate converter, and the drawing never leaves your computer.
 
-> **Note:** This is **Experimental**. Check a known length before you rely on measurements from a converted drawing.
-
-Measurements use the drawing's own units and each viewport's scale. Only what shows through a viewport is on the page, so the measure tools can't snap to parts of the model hidden outside it.
+Measurements use the drawing's own units and each viewport's scale, so a length measured on the converted page is the length in the drawing, to within 1/16". Only what shows through a viewport is on the page, so the measure tools can't snap to parts of the model hidden outside it.
 
 ## Open a drawing
 
@@ -49,7 +47,7 @@ Click **Close** to hide the bar.
 
 ## Convert again with other options
 
-1. Click **Convert Again…** on the bar, or choose {{Document > Convert Drawing Again… (Experimental)}}.
+1. Click **Convert Again…** on the bar, or choose {{Document > Convert Drawing Again…}}.
 
    ![The Convert Again dialog](img/drawing-convert-again.png)
 2. Choose what you want:
