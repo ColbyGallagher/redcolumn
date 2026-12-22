@@ -157,6 +157,7 @@ import { isToolGroupLocked, lockToolGroup } from './components/toolbarDockStore'
 import { MARKUP_GROUPS, MARKUP_TOOLS, MEASURE_GROUPS, MEASURE_TOOLS, ToolBar, toolShortcut, type ToolBarProps, type ToolEntry, type ToolGroup } from './components/ToolBar';
 import { Ribbon, ToolbarDisplayMenu } from './components/Ribbon';
 import { copyLayers, keepExtractedLayers, keepInsertedLayers } from './documents/importedLayers';
+import { shareFile } from './documents/shareFile';
 import { buildCommands, type Command, type CommandActions } from './commands/appCommands';
 import { commandPolicy } from './commands/commandPolicy';
 import { commandForCombo, comboOf, formatCombo, keyMap } from './commands/keys';
@@ -10433,8 +10434,9 @@ export function App() {
   };
 
   /**
-   * File › Share / Email: the PDF with markups to the system share sheet (mail, messages…), else a
-   * download and a new mail. With `pages` (the thumbnails' Email Pages…), only those pages.
+   * File › Share / Email: the PDF with markups to the system share sheet (mail, messages…), else an
+   * email draft with it attached, else a saved copy and a new mail (documents/shareFile.ts). With
+   * `pages` (the thumbnails' Email Pages…), only those pages.
    */
   const shareDocument = async (pages?: number[]) => {
     const cur = activeOpen;
@@ -10444,13 +10446,29 @@ export function App() {
       if (pages) out = new Uint8Array(await pagesOf(ctl.engine, out.slice().buffer, pages));
       const name = pages ? pagesFileName(cur.file.name, pages) : cur.file.name.replace(/\.pdf$/i, '') + ' (markups).pdf';
       const file = new File([out as BlobPart], name, { type: 'application/pdf' });
-      if (navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ files: [file], title: cur.file.name, text: msg('{name}, with markups', { name: cur.file.name }) });
-        return;
-      }
-      download(name, file);
-      window.location.href = `mailto:?subject=${encodeURIComponent(cur.file.name)}&body=${encodeURIComponent(`Attached: ${name}\n`)}`;
-      setNotice(msg('Saved {name}; attach it to the new email.', { name }));
+      const host = desktop();
+      const shared = await shareFile({
+        ...(navigator.canShare?.({ files: [file] }) ? { sheet: () => navigator.share({ files: [file], title: cur.file.name, text: msg('{name}, with markups', { name: cur.file.name }) }) } : {}),
+        ...(host?.emailDraft ? { draft: () => host.emailDraft!(out, name, cur.file.name) } : {}),
+        save: async () => {
+          // As download() does, but waiting, so nothing is said about a file that was not saved.
+          const suggested = nameApartFrom(name, openDocumentFiles().map((f) => f.name), msg('copy'));
+          const picked = await saveAsWithPicker(suggested, 'application/pdf', file, allowExportTarget);
+          if (picked !== 'unsupported') return picked?.name ?? null;
+          anchorDownload(suggested, file);
+          return suggested;
+        },
+        mail: () => {
+          window.location.href = `mailto:?subject=${encodeURIComponent(cur.file.name)}`;
+        },
+      });
+      if (shared.by === 'draft') setNotice(msg('Asked Windows to open a new email with {name} attached. If it asks which app to use, choose your mail app.', { name }));
+      else if (shared.by === 'saved')
+        setNotice(
+          shared.draftFailed
+            ? msg('Saved {name}. It could not be attached automatically, so attach it to the new email yourself.', { name: shared.name })
+            : msg('Saved {name}; attach it to the new email.', { name: shared.name }),
+        );
     } catch (err) {
       if ((err as Error)?.name !== 'AbortError') setError(msg('Sharing failed: {value}', { value: err instanceof Error ? err.message : String(err) }));
     }

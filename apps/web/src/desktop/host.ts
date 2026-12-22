@@ -132,6 +132,11 @@ export interface RedcolumnDesktop {
   stapler?: DesktopStapler;
   /** With settings, prints the vector PDF directly to the named printer; without, uses the system print verb. */
   printPdf(bytes: Uint8Array, settings?: PrintJobSettings): Promise<void>;
+  /**
+   * Opens a new email draft with the PDF attached, in the program that handles .eml files; rejects
+   * when it cannot. Windows only (absent elsewhere and where policy turns sharing off).
+   */
+  emailDraft?(bytes: Uint8Array, fileName: string, subject: string): Promise<void>;
   /** Pages drawn to images are sent one at a time; the main process builds and prints the document. */
   beginPrint(): Promise<string>;
   addPrintPage(job: string, bytes: Uint8Array, type: string, width: number, height: number): Promise<void>;

@@ -1863,6 +1863,10 @@ msgid "Saved {count, plural, one {# file} other {# files}} to {where}."
 msgstr "{count, plural, one {Guardado # ficheiro} other {Guardados # ficheiros}} em {where}."
 
 #: apps/web/src/App.tsx
+msgid "Saved {name}. It could not be attached automatically, so attach it to the new email yourself."
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Saved {name}; attach it to the new email."
 msgstr "Guardado {name}; anexe-o ao novo e-mail."
 
@@ -7552,6 +7556,10 @@ msgstr "Novamente{input}"
 #: apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/FormsPanel.tsx apps/web/src/components/PropertiesPanel.tsx
 msgid "Appearance"
 msgstr "Aspeto"
+
+#: apps/web/src/App.tsx
+msgid "Asked Windows to open a new email with {name} attached. If it asks which app to use, choose your mail app."
+msgstr ""
 
 #: apps/web/src/components/DigitalSignatures.tsx
 msgid "Ask the certificate authority whether this certificate was revoked (OCSP, else its revocation list)"
