@@ -6861,7 +6861,7 @@ msgstr "comparée et entourée de nuages"
 msgid "overlaid into one PDF"
 msgstr "superposée dans un seul PDF"
 
-#: apps/web/src/components/CompareDialog.tsx
+#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/PreferencesDialog.tsx
 msgid "pixels"
 msgstr "pixels"
 
@@ -12256,6 +12256,14 @@ msgid "A file saved into the hot folder is opened once it has not changed for th
 msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "A pixel is ink only when it is at least this many grey levels (of 255) darker than the paper around it, so paper texture is not ink."
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "A pixel is ink when it is this much darker than the paper around it. Lower finds fainter lines, and more noise."
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "A rectangular Snapshot keeps the drawing as lines, so it stays sharp when zoomed in and can be snapped to"
 msgstr "Un instantané rectangulaire conserve le dessin sous forme de lignes ; il reste net en zoom et peut servir d’accrochage"
 
@@ -12752,6 +12760,18 @@ msgid "Include Upper Case Words"
 msgstr "Inclure les mots en majuscules"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Ink Contrast"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Ink Darkness"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Ink marks smaller than this each way (text, specks, stipple) are not walls. Larger values ignore more; smaller ones keep thin short walls."
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Interface"
 msgstr "Interface"
 
@@ -12794,6 +12814,10 @@ msgstr "LZW"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Language"
 msgstr "Langue"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Largest Scan"
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Left Mouse"
@@ -13200,8 +13224,20 @@ msgid "Saved with your preferences; RedColumn does not use this yet."
 msgstr "Enregistré avec vos préférences ; RedColumn ne l’utilise pas encore."
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Scan Resolution"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Scanned Colour Images as JPEG"
 msgstr "Images couleur numérisées en JPEG"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Scanned Pages"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Scanned pages are read at this resolution to find rooms. Higher finds narrower gaps but takes longer."
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Scroll"
@@ -13388,6 +13424,10 @@ msgid "Sorting"
 msgstr "Tri"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Speck Size"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Speed & Feel"
 msgstr "Vitesse et sensations"
 
@@ -13494,6 +13534,10 @@ msgstr "Le milieu des marquages fermés : rectangles, polygones et surfaces"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "The new language and number format apply when redcolumn restarts."
 msgstr "La nouvelle langue et le nouveau format des nombres s’appliquent au redémarrage de redcolumn."
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "The page read is never more than this many pixels along its longer side, so a large sheet stays quick."
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "The top, bottom, left and right of circles, arcs and ellipses"
@@ -13650,6 +13694,11 @@ msgstr "in (défini par Unités)"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "mm (set by Units)"
 msgstr "mm (défini par Unités)"
+
+#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/i18n/names.ts
+msgctxt "tool"
+msgid "Smart Fill"
+msgstr "Remplissage intelligent"
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "seconds"
@@ -16015,7 +16064,7 @@ msgstr "Classeur"
 msgid "Writes the comments on {b} to an Excel workbook in a client's register layout. The designer fills in responses and statuses, and the workbook comes back with File › Import › Markups from Excel."
 msgstr "Écrit les commentaires de {b} dans un classeur Excel selon la mise en page de registre d’un client. Le concepteur renseigne les réponses et les statuts, et le classeur revient avec Fichier › Importer › Marquages depuis Excel."
 
-#: apps/web/src/components/RegisterDialogs.tsx
+#: apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ToolBar.tsx
 msgid "auto"
 msgstr "auto"
 
@@ -20224,6 +20273,10 @@ msgid "Circles & Angles"
 msgstr "Cercles et angles"
 
 #: apps/web/src/components/ToolBar.tsx
+msgid "Close gaps up to"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
 msgid "Closed arrow"
 msgstr "Flèche fermée"
 
@@ -20350,6 +20403,10 @@ msgstr "Opacité du remplissage de la zone de texte seul"
 #: apps/web/src/components/ToolBar.tsx
 msgid "Open arrow"
 msgstr "Flèche ouverte"
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Openings up to this wide are closed, like door openings, and door swings that size are ignored. A number is screen pixels; a length with a unit (3 ft 6 in, 900 mm) is real size on a page with a scale. Empty: only lines that stop just short of each other."
+msgstr ""
 
 #: apps/web/src/components/ToolBar.tsx
 msgid "Pick Line"
@@ -24272,11 +24329,6 @@ msgstr "Signature"
 
 #: apps/web/src/i18n/names.ts
 msgctxt "tool"
-msgid "Smart Fill"
-msgstr "Remplissage intelligent"
-
-#: apps/web/src/i18n/names.ts
-msgctxt "tool"
 msgid "Snapshot"
 msgstr "Instantané"
 
@@ -24488,6 +24540,10 @@ msgstr ""
 #: apps/web/src/markup/MarkupTools.ts
 msgid "Quadrant"
 msgstr "Quadrant"
+
+#: apps/web/src/markup/MarkupTools.ts
+msgid "Smart Fill cannot read the gap size: type a number of screen pixels, or a length with a unit on a page with a scale."
+msgstr ""
 
 #: apps/web/src/markup/MarkupTools.ts
 msgid "Smart Fill found nothing there."

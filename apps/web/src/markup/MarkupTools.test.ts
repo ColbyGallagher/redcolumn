@@ -25,7 +25,7 @@ const windowListeners = new Map<string, Set<WinListener>>();
     windowListeners.get(type)?.delete(fn);
   },
 };
-const { MarkupTools, PICKBOX_CURSOR, templateAt } = await import('./MarkupTools');
+const { MarkupTools, PICKBOX_CURSOR, curveFlagsWith, templateAt } = await import('./MarkupTools');
 
 /** Presses or releases Ctrl the way the page tracks modifier keys (hover has no event of its own). */
 function holdCtrl(down: boolean) {
@@ -3445,4 +3445,13 @@ test('Connect Shapes: a tolerance of 0 still groups shapes that are exactly in l
   } finally {
     settings.set({ connectInLineTolerance: before });
   }
+});
+
+test('curveFlagsWith: one flag per segment, so the markup walls add 1 each, not 4', () => {
+  // Two line-work segments, the second a curve, then 3 markup walls (12 coordinates).
+  const flags = curveFlagsWith(Uint8Array.from([0, 1]), 12);
+  assert.deepEqual([...flags], [0, 1, 0, 0, 0]);
+  // doorSwings reads one flag per segment: segments.length / 4 of them, nothing past the end.
+  assert.equal(flags.length, (2 * 4 + 12) / 4);
+  assert.deepEqual([...curveFlagsWith(Uint8Array.from([1]), 0)], [1]);
 });

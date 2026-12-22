@@ -42,6 +42,23 @@ test('a tuning number past its limit is held at the limit, and 0 is allowed', as
   expect(await saved(app, 'connectInLineTolerance')).toBe(0);
 });
 
+test('the Smart Fill page: its numbers are saved, and held within their limits', async ({ app }) => {
+  await app.cmd('file.preferences');
+  const dialog = app.page.getByRole('dialog');
+  await dialog.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await dialog.getByRole('tab', { name: 'Smart Fill', exact: true }).click();
+  const speck = dialog.getByLabel('Speck Size', { exact: true });
+  await expect(speck.locator('xpath=..')).toHaveAttribute('title', /\w/);
+  await speck.fill('4');
+  const largest = dialog.getByLabel('Largest Scan', { exact: true });
+  await largest.fill('99999');
+  await expect(largest).toHaveValue('10000');
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(await saved(app, 'fillSpeckSize')).toBe(4);
+  expect(await saved(app, 'fillScanMaxSide')).toBe(10_000);
+});
+
 test('the hot folder timing is in Preferences, kept within its limits', async ({ app }) => {
   await app.cmd('file.preferences');
   const dialog = app.page.getByRole('dialog');
