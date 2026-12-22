@@ -269,6 +269,10 @@ export interface CommandActions {
   setToolbarStyle: (style: ToolbarStyle, collapsed?: boolean) => void;
   /** Puts the side panels, Markups list, ribbon, toolbar and split view back to their standard arrangement. */
   resetLayout: () => void;
+  /** Window › Customize Toolbars: the Quick Access Toolbar's commands and the ribbon's groups and commands. */
+  customizeToolbars: () => void;
+  /** Shows or hides the Quick Access Toolbar. */
+  toggleQuickAccess: () => void;
   toggleLeft: () => void;
   /** Shows or hides the side panel of the panels docked on the right. */
   toggleRight: () => void;
@@ -361,6 +365,8 @@ export interface CommandState {
   toolbarStyle: ToolbarStyle;
   /** The ribbon shows only its tabs; a tab's commands drop down when clicked. */
   ribbonCollapsed: boolean;
+  /** The Quick Access Toolbar is shown. */
+  showQuickAccess: boolean;
   showLeft: boolean;
   /** The right-hand side panel is showing (some panels are docked on the right). */
   showRight: boolean;
@@ -642,7 +648,7 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('document.geospatial', 'Document', msg('Geospatial…'), a.geospatial, doc, sidePanelOpen('geospatial')),
     cmd('document.stitchToPage', 'Document', msg('Stitch to New Page'), a.stitchToPage, s.canStitchToPage),
     cmd('document.applyStitching', 'Document', msg('Apply Stitching to Other Sheets…'), a.applyStitching, s.canApplyStitching),
-    cmd('document.convertDrawingAgain', 'Document', msg('Convert Drawing Again… (Experimental)'), a.convertDrawingAgain, s.canConvertDrawingAgain),
+    cmd('document.convertDrawingAgain', 'Document', msg('Convert Drawing Again…'), a.convertDrawingAgain, s.canConvertDrawingAgain),
     cmd('document.labelRegions', 'Document', msg('Page Labels from Region…'), a.labelRegions, s.pagesEditable),
     cmd('document.scaleRegions', 'Document', msg('Bulk Apply Page Scale…'), a.scaleRegions, s.pagesEditable),
     cmd('document.scaleReview', 'Document', msg('Review Sheet Scales…'), a.scaleReview, doc),
@@ -719,6 +725,8 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('window.bottomPanel', 'Window', msg('Bottom Panel'), a.toggleBottom, true, s.showBottom),
     cmd('window.panels', 'Window', msg('Toggle Panels'), a.togglePanels),
     cmd('window.resetLayout', 'Window', msg('Reset Layout'), a.resetLayout),
+    cmd('window.customizeToolbars', 'Window', msg('Customize Toolbars…'), a.customizeToolbars),
+    cmd('window.quickAccess', 'Window', msg('Quick Access Toolbar'), a.toggleQuickAccess, true, s.showQuickAccess),
     cmd('window.files', 'Window', msg('File Access'), () => a.focusPanel('files'), true, sidePanelOpen('files')),
     cmd('window.pages', 'Window', msg('Thumbnails'), () => a.focusPanel('pages'), true, sidePanelOpen('pages')),
     cmd('window.bookmarks', 'Window', msg('Bookmarks'), () => a.focusPanel('bookmarks'), true, sidePanelOpen('bookmarks')),
