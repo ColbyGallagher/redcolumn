@@ -12,7 +12,7 @@ import { QUICK_KEYS, quickEntries, quickPlace } from '../workspace/quickSlots';
 import { ContextMenu, type ContextMenuState, type MenuEntry } from './ContextMenu';
 import { useSettings } from '../settings/settings';
 import { InlineName } from './InlineName';
-import { MARKUP_TOOLS, MEASURE_TOOLS } from './ToolBar';
+import { ALL_TOOLS } from './ToolBar';
 
 /** Saves `blob` as a download named after `name` (characters a file name cannot hold become _). */
 function download(blob: Blob, name: string, ext: string) {
@@ -544,7 +544,7 @@ export function ToolChestPanel({ tool, presetId, enabled, onUse, onRenameItem, o
         </div>
         {standardOpen && (
           <div className="toolset-items standard">
-            {[...MARKUP_TOOLS, ...MEASURE_TOOLS].map(({ tool: t, icon }) => (
+            {ALL_TOOLS.map(({ tool: t, icon }) => (
               <button key={t} className={`btn tool${tool === t && !presetId ? ' active' : ''}`} disabled={!enabled} title={toolLabel(t)} onClick={() => onSetTool(t)}>
                 {icon}
               </button>

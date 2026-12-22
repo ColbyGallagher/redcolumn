@@ -21,6 +21,7 @@ import { ContextMenu, SEP, type ContextMenuState, type MenuEntry } from './Conte
 import { loadEstimatingLibrary } from '../assemblies/estimatingLibrary';
 import { StampMenu } from './StampsDialog';
 import { RibbonAssembly } from './RibbonAssembly';
+import { pickOriginOfTab } from '../markup/pickLineOrigin';
 import { MARKUP_GROUPS, MARKUP_TOOLS, MarkupFields, MEASURE_GROUPS, MEASURE_TOOLS, StyleControls, toolTitle, type ToolBarProps, type UnitsScaleProps } from './ToolBar';
 import { SnapshotScaleInput, snapshotsOf } from './SnapshotScaleField';
 import { flowShapeName, lengthUnitName } from '../i18n/names';
@@ -714,6 +715,7 @@ function CmdMenu({ label, icon, ids, size = 'small', title }: { label: string; i
 function ToolBtn({ tool, size = 'small' }: { tool: Tool; size?: Size }) {
   const { commands, toolbar, done } = useContext(Ctx);
   const { tools, state, author, enabled } = toolbar;
+  const tab = useContext(TabCtx);
   const c = commands.get(`tool.${tool}`);
   const icon = TOOL_ICON.get(tool) ?? ICONS[`tool.${tool}`] ?? '•';
   if (c?.managed) return null;
@@ -751,6 +753,7 @@ function ToolBtn({ tool, size = 'small' }: { tool: Tool; size?: Size }) {
       title={toolTitle(tool)}
       onClick={() => {
         tools.setTool(tool);
+        if (tool === 'pickLine') tools.setPickOrigin(pickOriginOfTab(tab));
         done();
       }}
     >

@@ -150,8 +150,10 @@ import {
   type FlowShapeKind,
   type Side,
 } from '@nb/markup';
-import { arcPoints, arcSplit, bulgeThrough, bulgeThroughPoint, smoothBulgesAt, dynamicFill, expandArcs, formatLength, measureLabel, METERS_PER_UNIT, parseLength, pageLengthFor, pathLength, pickVectorCandidates, realLengthAlong, SnapIndex, betterSnap, track, type ManualQuantity, type MeasureKind, type Slope, type Snap, type SnapKind, type Tracked, type TrackPathKind, type TrackPoint, type VectorPickCandidate, type VectorPickKind, type VectorPickResult } from '@nb/measure';
+import { arcPoints, arcSplit, bulgeThrough, bulgeThroughPoint, smoothBulgesAt, dynamicFill, scanFill, gapToPoints, type GrayImage, expandArcs, formatLength, measureLabel, METERS_PER_UNIT, parseLength, pageLengthFor, pathLength, pickVectorCandidates, realLengthAlong, SnapIndex, betterSnap, track, type ManualQuantity, type MeasureKind, type Slope, type Snap, type SnapKind, type Tracked, type TrackPathKind, type TrackPoint, type VectorPickCandidate, type VectorPickKind, type VectorPickResult } from '@nb/measure';
 import { vectorPictures } from './vectorPictures';
+import { pageGray, scanFillPrefs, scanScale } from './pageGray';
+import type { PdfDocument } from '@nb/pdf-core';
 import { hasReplyFacet } from '../review/facets';
 import { gridSpacingPoints, settings } from '../settings/settings';
 import type { PagePoint, TileViewer, ViewerOverlay } from '../viewer/TileViewer';
@@ -161,6 +163,7 @@ import { toolFieldsPatch, type ToolFields } from './selectionFormat';
 import { hasFacet } from '../review/facets';
 import { markupName, cadToolName, otherToolName } from '../i18n/names';
 import { cadClick, cadPickTarget, cadPreview, cadPrompt, isCadTool, type CadChanges, type CadContext, type CadPick, type CadTool } from './cadTools';
+import { pickAsForOrigin, type PickOrigin } from './pickLineOrigin';
 
 /** A CAD Modify tool in use: its page, the points picked so far, and where the pointer is. */
 type CadSession = { tool: CadTool; pageIndex: number; picks: CadPick[]; hover: Point | null; shift: boolean };
@@ -541,6 +544,13 @@ interface SketchAnchor {
 }
 
 /** Markups Smart Fill can make from a region. */
+/** Smart Fill's curve flags for the page's line work plus markup walls (`wallNumbers` coordinates, 4 per segment): one flag per segment, the walls' not curves. */
+export function curveFlagsWith(curves: Uint8Array, wallNumbers: number): Uint8Array {
+  const out = new Uint8Array(curves.length + wallNumbers / 4);
+  out.set(curves);
+  return out;
+}
+
 export const FILL_TYPES = ['area', 'perimeter', 'volume', 'polygon', 'space', 'polylength'] as const;
 export type FillType = (typeof FILL_TYPES)[number];
 
@@ -734,6 +744,8 @@ export class MarkupTools implements ViewerOverlay {
   private viewListeners = new Set<() => void>();
   /** Markup layers drawn faintly (the Layers Dial in Fade mode). */
   private fadedLayers: ReadonlySet<string> = new Set();
+  /** The user picked "Create as" themselves, so the tab Pick Line starts from no longer changes it. */
+  private pickAsChosen = false;
   private state: ToolsState = { tool: 'select', selected: new Set(), styles: loadToolStyles(), defaults: loadToolDefaults(), snap: settings.get().snapToGeometry, measuring: false, arc: 'off', showLinks: settings.get().showHyperlinks, preset: null, toolFields: {}, painterSource: null, fillAs: 'area', pickAs: 'line', pickMode: 'single', sketch: null, tableCells: null, countItems: null, cad: null, flowShape: 'process', connectorRoute: 'elbow', textSelection: null, activeLayer: null };
   /** Pick Line hover candidate and active Tab-cycle index. */
   private vectorPick: { pageIndex: number; at: Point; result: VectorPickResult; index: number } | null = null;
@@ -764,6 +776,9 @@ export class MarkupTools implements ViewerOverlay {
   private highlights: { pageIndex: number; rects: PageRect[] }[] = [];
   private activeHighlight = -1;
   private snapSource: ((pageIndex: number) => Promise<SnapIndex>) | null = null;
+  /** The document Smart Fill draws scanned pages from, and the last page it drew. */
+  private scanDoc: Pick<PdfDocument, 'pages' | 'renderTile'> | null = null;
+  private scanCache: { pageIndex: number; k: number; image: Promise<GrayImage> } | null = null;
   private textSource: ((pageIndex: number) => Promise<readonly WordBox[]>) | null = null;
   private pageWords = new Map<number, readonly WordBox[] | 'loading'>();
   private snapIndexes = new Map<number, SnapIndex | 'loading'>();
@@ -1018,6 +1033,13 @@ export class MarkupTools implements ViewerOverlay {
     this.snapIndexes.clear();
     this.pictureIndexes.clear();
     this.snapHit = null;
+    this.scanCache = null;
+  }
+
+  /** The document Smart Fill reads pixels from on scanned pages (no line work to follow). */
+  setScanSource(doc: Pick<PdfDocument, 'pages' | 'renderTile'> | null) {
+    this.scanDoc = doc;
+    this.scanCache = null;
   }
 
   /** Where page text comes from, for the text markup tools; resets cached words (new document). */
@@ -2703,7 +2725,16 @@ export class MarkupTools implements ViewerOverlay {
 
   /** Sets the markup/measurement type Pick Line creates on click. */
   setPickAs(pickAs: PickLineType) {
+    this.pickAsChosen = true;
     this.setState({ pickAs });
+    this.viewer.invalidate();
+  }
+
+  /** Pick Line was started from the Markup tab or a measuring tab: its default "Create as" follows, unless the user chose one. */
+  setPickOrigin(origin: PickOrigin) {
+    if (this.pickAsChosen) return;
+    const pickAs = pickAsForOrigin(origin, this.state.pickAs);
+    if (pickAs !== this.state.pickAs) this.setState({ pickAs });
     this.viewer.invalidate();
   }
 
@@ -2839,7 +2870,28 @@ export class MarkupTools implements ViewerOverlay {
     // Vector Snapshots' line work bounds areas too.
     for (const pic of this.pictureIndexesFor(pageIndex)) walls.push(...pic.segments);
     const segments = walls.length ? Float32Array.from([...index.segments, ...walls]) : index.segments;
-    const polygon = dynamicFill(segments, at, { width: size.width, height: size.height })?.map(([x, y]): Point => [x, y]);
+    // One flag per segment: the markups' walls (4 numbers each) are not curves.
+    const curves = index.curves && walls.length ? curveFlagsWith(index.curves, walls.length) : index.curves;
+    // The gap tolerance: screen pixels, or a real length on a scaled page.
+    const gap = gapToPoints(settings.get().fillGap, this.viewer.zoomFor(pageIndex), store.isScaledAt(pageIndex, at) ? store.scaleAt(pageIndex, at) : null);
+    if (gap === null) return { error: msg('Smart Fill cannot read the gap size: type a number of screen pixels, or a length with a unit on a page with a scale.') };
+    let polygon: Point[] | null = dynamicFill(segments, at, { width: size.width, height: size.height, ...(gap !== undefined ? { gap } : {}), ...(curves ? { curves } : {}) })?.map(([x, y]): Point => [x, y]) ?? null;
+    // No line work around the point: read the page's pixels (a scanned drawing).
+    if (!polygon && this.scanDoc && this.scanDoc.pages[pageIndex]) {
+      const prefs = settings.get();
+      const k = scanScale(size.width, size.height, prefs.fillScanDpi, prefs.fillScanMaxSide);
+      if (this.scanCache?.pageIndex !== pageIndex || this.scanCache.k !== k) this.scanCache = { pageIndex, k, image: pageGray(this.scanDoc, pageIndex, k) };
+      let image: GrayImage;
+      try {
+        image = await this.scanCache.image;
+      } catch {
+        this.scanCache = null;
+        return { error: msg('Could not read the drawing on this page.') };
+      }
+      // Marks smaller than the speck size (text, specks, stipple) are not walls.
+      const found = scanFill(image, [at[0] * k, at[1] * k], { gap: (gap ?? 1) * k, ...scanFillPrefs(prefs, k), segments: walls.map((v) => v * k) });
+      polygon = found?.map(([x, y]): Point => [x / k, y / k]) ?? null;
+    }
     if (!polygon) return { error: msg('No enclosed area there: click inside a closed outline, or draw a line to close the gap.') };
     const type = this.state.fillAs;
     const m = this.newMarkup(type, pageIndex, type === 'polylength' ? [...polygon, polygon[0]!] : polygon);

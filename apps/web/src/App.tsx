@@ -2091,6 +2091,7 @@ export function App() {
       c.tools.setHighlights([]);
       if (!packed) {
         c.tools.setStore(null);
+        c.tools.setScanSource(null);
         c.viewer.clearDocument();
         return;
       }
@@ -2100,6 +2101,7 @@ export function App() {
         return new SnapIndex(g.segments, undefined, g.curves, g.paper);
       });
       c.tools.setTextSource((pageIndex) => packed.doc.text(pageIndex));
+      c.tools.setScanSource(packed.doc);
       const view = savedViews.current.get(packed.file.id);
       // View rotation belongs to each document: one not shown before starts unrotated.
       c.viewer.setDocument(packed.doc, view?.rotation ?? 0);
@@ -3013,6 +3015,7 @@ export function App() {
           return new SnapIndex(g.segments, undefined, g.curves, g.paper);
         });
         tools.setTextSource((pageIndex) => next.doc.text(pageIndex));
+        tools.setScanSource(next.doc);
         const view = viewer.getView();
         viewer.setDocument(next.doc);
         if (keep === 'view') viewer.setView(view);
