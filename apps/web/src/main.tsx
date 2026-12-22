@@ -17,6 +17,7 @@ import { installDialogFocus } from './dialogFocus';
 import { installNoMiddleClickPaste } from './middleClickPaste';
 import { startI18n } from './i18n/start';
 import { settings } from './settings/settings';
+import { installHotFolderTiming } from './desktop/hotFolderTiming';
 import { App } from './App';
 import './theme/themes.css';
 import './styles.css';
@@ -42,6 +43,7 @@ installNoMiddleClickPaste();
 // worker: it is updated by installing a newer release.
 addDomBusyChecks();
 const host = desktop();
+installHotFolderTiming(host);
 let updateSW = (_reload?: boolean) => {};
 const gate = new UpdateGate({
   busy: busyReasons,

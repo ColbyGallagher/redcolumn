@@ -167,6 +167,15 @@ const expected = {
     ],
     note: { text: 'TIE IN AT STA 14+50', x: 100, y: 200 },
   },
+  /**
+   * doors.pdf and scan.pdf: plan.pdf's calibration bar and room (inside faces of the walls on the
+   * room's lines), with a door opening in the top wall from x0 to x1. On doors.pdf the walls are
+   * 2 pt lines and the door has its leaf (from the hinge at x0, `swing` long, into the room) and
+   * swing. scan.pdf is one picture of the page at 1 pixel per point: 4 px walls round the room,
+   * paper darkening from left to right, specks of noise, and a room name of small letters, the
+   * first of which is at `letter`.
+   */
+  rooms: { door: { x0: 380, x1: 410 }, swing: 30, letter: { x: 360, y: 246, w: 5, h: 8 } },
 };
 
 /** A text field's script, as an action of its /AA (C calculate, F format, K keystroke, V validate). */
@@ -532,6 +541,114 @@ function stitchPdf() {
   return Buffer.concat(parts);
 }
 
+/** doors.pdf: the room with a door opening, its leaf and its swing (see expected.rooms). */
+async function doors() {
+  const doc = await PDFDocument.create();
+  doc.setProducer('redcolumn e2e fixtures');
+  doc.setCreator('redcolumn e2e fixtures');
+  doc.setCreationDate(new Date(0));
+  doc.setModificationDate(new Date(0));
+  const line = (page, [x0, y0], [x1, y1], thickness = 1) => page.drawLine({ start: { x: x0, y: H - y0 }, end: { x: x1, y: H - y1 }, thickness, color: black });
+  const p = doc.addPage([W, H]);
+  const { from, to } = expected.calibration;
+  line(p, from, to, 1);
+  line(p, [from[0], from[1] - 6], [from[0], from[1] + 6]);
+  line(p, [to[0], to[1] - 6], [to[0], to[1] + 6]);
+  const r = expected.room;
+  const { door, swing } = expected.rooms;
+  line(p, [r.x, r.y], [door.x0, r.y], 2);
+  line(p, [door.x1, r.y], [r.x + r.w, r.y], 2);
+  line(p, [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], 2);
+  line(p, [r.x + r.w, r.y + r.h], [r.x, r.y + r.h], 2);
+  line(p, [r.x, r.y + r.h], [r.x, r.y], 2);
+  line(p, [door.x0, r.y], [door.x0, r.y + swing]);
+  // The swing: a quarter circle about the hinge, from the leaf's end back to the other jamb.
+  p.drawSvgPath(`M ${door.x0} ${r.y + swing} A ${swing} ${swing} 0 0 0 ${door.x0 + swing} ${r.y}`, { x: 0, y: H, borderColor: black, borderWidth: 1 });
+  return doc.save({ useObjectStreams: false });
+}
+
+/** scan.pdf: the room as a scanned picture (see expected.rooms). */
+async function scan() {
+  const doc = await PDFDocument.create();
+  doc.setProducer('redcolumn e2e fixtures');
+  doc.setCreator('redcolumn e2e fixtures');
+  doc.setCreationDate(new Date(0));
+  doc.setModificationDate(new Date(0));
+  const data = new Uint8Array(W * H);
+  const paper = (x) => Math.round(245 - (150 * x) / (W - 1));
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) data[y * W + x] = paper(x);
+  const ink = (x0, y0, x1, y1) => {
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) data[y * W + x] = Math.round(paper(x) / 4);
+  };
+  const { from, to } = expected.calibration;
+  ink(from[0], from[1], to[0] + 1, from[1] + 1);
+  const r = expected.room;
+  const { door, letter } = expected.rooms;
+  ink(r.x - 4, r.y - 4, door.x0, r.y);
+  ink(door.x1, r.y - 4, r.x + r.w + 4, r.y);
+  ink(r.x - 4, r.y + r.h, r.x + r.w + 4, r.y + r.h + 4);
+  ink(r.x - 4, r.y - 4, r.x, r.y + r.h + 4);
+  ink(r.x + r.w, r.y - 4, r.x + r.w + 4, r.y + r.h + 4);
+  // A room name: seven 5 × 8 letters, 3 px apart.
+  for (let k = 0; k < 7; k++) ink(letter.x + k * (letter.w + 3), letter.y, letter.x + k * (letter.w + 3) + letter.w, letter.y + letter.h);
+  // Specks (one pixel in a hundred, black or white) round the room, from a fixed seed.
+  let seed = 7;
+  const rnd = () => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return seed / 0x80000000;
+  };
+  for (let y = r.y - 60; y < r.y + r.h + 60; y++) {
+    for (let x = r.x - 60; x < r.x + r.w + 60; x++) {
+      const v = rnd();
+      if (v < 0.005) data[y * W + x] = 0;
+      else if (v < 0.01) data[y * W + x] = 255;
+    }
+  }
+  const img = await doc.embedPng(grayPng(W, H, data));
+  const p = doc.addPage([W, H]);
+  p.drawImage(img, { x: 0, y: 0, width: W, height: H });
+  return doc.save({ useObjectStreams: false });
+}
+
+/** An 8-bit greyscale PNG, each row filtered as the difference from the one above. */
+function grayPng(w, h, data) {
+  const rows = [];
+  for (let y = 0; y < h; y++) {
+    const row = Buffer.alloc(w + 1);
+    row[0] = y ? 2 : 0;
+    for (let x = 0; x < w; x++) row[x + 1] = (data[y * w + x] - (y ? data[(y - 1) * w + x] : 0)) & 0xff;
+    rows.push(row);
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 0; // greyscale
+  return pngFile(ihdr, deflateSync(Buffer.concat(rows), { level: 9 }));
+}
+
+function pngFile(ihdr, idat) {
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (buf) => {
+    let c = 0xffffffff;
+    for (const b of buf) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type, body) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(body.length);
+    const typed = Buffer.concat([Buffer.from(type, 'ascii'), body]);
+    const sum = Buffer.alloc(4);
+    sum.writeUInt32BE(crc(typed));
+    return Buffer.concat([len, typed, sum]);
+  };
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', idat), chunk('IEND', Buffer.alloc(0))]);
+}
+
 /** A 40 x 20 px PNG (red left half, blue right half), for the image tool. */
 function png() {
   const w = 40;
@@ -581,7 +698,9 @@ writeFileSync(join(here, 'rotated.pdf'), await rotated());
 writeFileSync(join(here, 'stitch.pdf'), stitchPdf());
 writeFileSync(join(here, 'crowded.pdf'), await crowded());
 writeFileSync(join(here, 'crowded-rev1.pdf'), await crowded(1));
+writeFileSync(join(here, 'doors.pdf'), await doors());
+writeFileSync(join(here, 'scan.pdf'), await scan());
 writeFileSync(join(here, 'picture.png'), png());
 writeFileSync(join(here, 'notes.txt'), 'Attached notes for the e2e tests.\n');
 writeFileSync(join(here, 'expected.json'), JSON.stringify(expected, null, 2) + '\n');
-console.log('wrote plan.pdf, plan-rev1.pdf, sheets.pdf, forms.pdf, permit-form.pdf, marks.pdf, chainage.pdf, paper.pdf, rotated.pdf, stitch.pdf, crowded.pdf, crowded-rev1.pdf, picture.png, notes.txt, expected.json');
+console.log('wrote plan.pdf, plan-rev1.pdf, sheets.pdf, forms.pdf, permit-form.pdf, marks.pdf, chainage.pdf, paper.pdf, rotated.pdf, stitch.pdf, crowded.pdf, crowded-rev1.pdf, doors.pdf, scan.pdf, picture.png, notes.txt, expected.json');

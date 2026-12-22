@@ -723,6 +723,16 @@ export const MarkupList = memo(function MarkupList(props: Props) {
     }
     if (!c) return null;
     const raw = m.fields?.[c.id] ?? '';
+    // A field linked to other markups is worked out from them (Properties › Custom Columns).
+    const link = m.fieldLinks?.[c.id];
+    if (link) {
+      const broken = !!link.broken || link.sources.some((s) => !store?.get(s.id));
+      return (
+        <span className={`linked-cell${broken ? ' broken' : ''}`} title={broken ? msg('Link broken: open Properties to restore it or keep this value') : msg('Linked to other markups: edit the link in Properties')}>
+          {broken ? '⚠' : '🔗'} {raw}
+        </span>
+      );
+    }
     const commit = (v: string) => {
       if (v !== raw) store?.setField(idsFor(m), c.id, v);
     };

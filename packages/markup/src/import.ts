@@ -1,7 +1,8 @@
+import { markEditedLinks, remapLinkColumns, sanitizeFieldLinks } from './fieldLinks';
 import { sanitizeAiOrigin } from './aiReview';
 import { isLinkKind, type DetectedLink, type LinkKind } from '@nb/sheets';
 import { bulgeThrough, DEFAULT_SCALE, METERS_PER_UNIT, type Scale } from '@nb/measure';
-import { DEFAULT_STYLES, flagTip, labelPatch, isTextType, MARKUP_TYPES, rotatePoint, type CubicCurve, type Markup, type MarkupStyle, type MarkupType, type Point, type Reply } from './model';
+import { bulgeToCubic, DEFAULT_STYLES, flagTip, labelPatch, isTextType, MARKUP_TYPES, rotatePoint, type CubicCurve, type Markup, type MarkupStyle, type MarkupType, type Point, type Reply } from './model';
 import { COUNT_STYLE_FROM_PDF, isCustomCount } from './countSymbol';
 import { countMarkerTurn } from './geometry';
 import {
@@ -178,6 +179,48 @@ function editedText(m: Markup, raw: string | null | undefined, plain: string): s
   if (contents === undefined) return null;
   const now = cleanText(contents);
   return now === cleanText(m.text ?? '') ? null : now;
+}
+
+/**
+ * A polygon or polyline saved with our data whose path another program (Bluebeam) has changed
+ * since, its corners moved or its curve handles dragged: its points and curves as the annotation
+ * now has them (`found`, read as any other annotation is). Null while they agree with ours. A file
+ * saved before we wrote /Curves has none (`hasCurves` false): there only the corners are compared,
+ * so the curves our data keeps are not lost.
+ *
+ * Limit: a program that straightens every curve may drop /Curves altogether. That looks the same as a
+ * file saved before we wrote /Curves (corners unchanged, no /Curves, curves in our data), and nothing
+ * in the file tells them apart without a new marker, so the curves our data keeps come back then. A
+ * shape with some curves left, or any corner moved, is read from what the file has.
+ */
+function editedPath(m: Markup, found: Found | undefined, hasCurves: boolean): Pick<Markup, 'points' | 'curves'> | null {
+  if ((m.type !== 'polygon' && m.type !== 'polyline') || !found || found.type !== m.type) return null;
+  const near = (p: Point, q: Point) => Math.abs(p[0] - q[0]) < 0.01 && Math.abs(p[1] - q[1]) < 0.01;
+  const theirs = found.points;
+  const n = theirs.length;
+  const curvesOf = (pts: readonly Point[], curves: readonly (CubicCurve | null)[] | undefined, bulges: readonly number[] | undefined) =>
+    Array.from({ length: m.type === 'polygon' ? pts.length : pts.length - 1 }, (_, i): CubicCurve | null => {
+      const p = pts[i]!;
+      const q = pts[(i + 1) % pts.length]!;
+      const c = curves?.[i] ?? (bulges?.[i] ? bulgeToCubic(p, q, bulges[i]!) : null);
+      // Handles on the segment's own ends draw it straight.
+      return c && !(near(c[0], p) && near(c[1], q)) ? c : null;
+    });
+  const movedCorners = n !== m.points.length || theirs.some((p, i) => !near(p, m.points[i]!));
+  const changedCurves =
+    !movedCorners &&
+    hasCurves &&
+    (() => {
+      const ours = curvesOf(m.points, m.curves, m.bulges);
+      const now = curvesOf(theirs, found.extra?.curves, undefined);
+      return ours.some((c, i) => {
+        const d = now[i];
+        return !c !== !d || (c && d && !(near(c[0], d[0]) && near(c[1], d[1])));
+      });
+    })();
+  if (!movedCorners && !changedCurves) return null;
+  const curves = found.extra?.curves;
+  return { points: theirs.map((p) => [p[0], p[1]] as Point), curves: curves?.some(Boolean) ? curves : undefined };
 }
 
 /** The styled parts of a text markup's /RC (as `{ spans }`), left out where there are none or the text does not agree with them. */
@@ -418,6 +461,8 @@ export function importAnnotations(
           // Attachments keep their bytes in the embedded file only.
           const attachment = data.attachment && !data.attachment.data && a.file ? { ...data.attachment, data: toBase64(a.file.data) } : data.attachment;
           const { pdfAnnot: _stale, ...rest } = data;
+          // A hand-edited file's turn that is not a number would make the arc's middle NaN: it is left out.
+          if (typeof rest.pointsTurn !== 'number' || !Number.isFinite(rest.pointsTurn)) delete rest.pointsTurn;
           const m = finish({ ...rest, pageIndex, ...(attachment ? { attachment } : {}) }, a, r, null, true);
           // Earlier versions gave every item of an edited count the count's data, each with its own
           // point only: they are one count.
@@ -430,11 +475,27 @@ export function importAnnotations(
             continue;
           }
           if (m.type === 'count') ourCounts.set(m.id, { markup: m, perItem });
+          // Linked custom column fields: a value changed in another program breaks its link.
+          const links = sanitizeFieldLinks(m.fieldLinks);
+          if (links) {
+            m.fieldLinks = links;
+            if (extras?.columns.length) remapLinkColumns(m, new Set(extras.columns.flatMap((c) => (str(c.Name)?.trim() ? [str(c.Name)!.trim()] : []))));
+            markEditedLinks(m);
+          } else delete m.fieldLinks;
           // An AI draft's record is checked like anything else read from a file.
           if (m.ai !== undefined) {
             const ai = sanitizeAiOrigin(m.ai);
             if (ai) m.ai = ai;
             else delete m.ai;
+          }
+          // Another program may have reshaped a path since we saved: /Vertices and /Curves are what it reads and writes.
+          const path = r && toPage && (m.type === 'polygon' || m.type === 'polyline') ? editedPath(m, fromRaw(a, r, toPage, extras!, pageIndex)[0], r.Curves !== undefined) : null;
+          if (path) {
+            m.points = path.points;
+            if (path.curves) m.curves = path.curves;
+            else delete m.curves;
+            delete m.bulges;
+            redraw.add(m);
           }
           // Another program may have changed the text since we saved: /Contents is what it reads and writes.
           const edited = editedText(m, r ? str(r.Contents) : undefined, a.contents);
@@ -642,8 +703,10 @@ export function importAnnotations(
       }
       return [...votes].sort((a, b) => b[1] - a[1])[0]?.[0] as Scale['unit'] | undefined;
     };
-    const areaUnit = common('areaUnit');
-    const volumeUnit = common('volumeUnit');
+    // With no measurements at this scale, the page scale's own /Measure says (m² beside mm lengths
+    // stays m², not the lengths' mm²).
+    const areaUnit = common('areaUnit') ?? vp.scale.areaUnit;
+    const volumeUnit = common('volumeUnit') ?? vp.scale.volumeUnit ?? vp.scale.areaUnit;
     const s: Scale = { ...vp.scale };
     delete s.areaUnit;
     delete s.volumeUnit;

@@ -8,7 +8,7 @@ import { availableBackends, backendLabel, backUpProfiles, hasBackup, restoreProf
 import { profiles, updateWorkspace, useProfiles, type WorkspaceState } from '../workspace/profiles';
 import { InlineName } from './InlineName';
 import { LEFT_TABS, leftTitles, type LeftTab } from './MenuBar';
-import { MARKUP_TOOLS, MEASURE_TOOLS } from './ToolBar';
+import { ALL_TOOLS } from './ToolBar';
 import { importBpxProfile } from '../workspace/revuProfile';
 
 type Tab = 'toolbar' | 'panels' | 'toolchest' | 'list' | 'columns';
@@ -20,8 +20,6 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'list', get label() { return msg('Markup List'); } },
   { id: 'columns', get label() { return msg('Columns & Statuses'); } },
 ];
-
-const ALL_TOOLS = [...MARKUP_TOOLS, ...MEASURE_TOOLS];
 
 interface Props {
   /** The open document's columns and statuses (null without a document). */

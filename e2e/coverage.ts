@@ -403,6 +403,8 @@ export const COVERAGE: Record<string, Coverage> = {
   'window.panels': { spec: 'window-panels' },
   'window.properties': { spec: 'window-panels' },
   'window.resetLayout': { spec: 'layout-persist' },
+  'window.customizeToolbars': { spec: 'customize-toolbars' },
+  'window.quickAccess': { spec: 'customize-toolbars' },
   'window.ribbon': { spec: 'ribbon' },
   'window.ribbonTabs': { spec: 'ribbon' },
   'window.rightPanel': { spec: 'window-panels' },

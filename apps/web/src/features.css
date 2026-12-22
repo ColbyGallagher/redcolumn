@@ -514,6 +514,87 @@
   white-space: nowrap;
 }
 
+/* Quick Tools: the key that runs a tool, in the corner of its button. */
+.toolset-items .tool-item,
+.quick-tools .tool-item { position: relative; }
+.tool-quickkey {
+  position: absolute;
+  top: 1px;
+  inset-inline-start: 2px;
+  min-width: 14px;
+  padding: 0 3px;
+  border-radius: 3px;
+  font: 600 10px/14px system-ui, sans-serif;
+  text-align: center;
+  background: var(--accent, #c0392b);
+  color: #fff;
+  pointer-events: none;
+}
+
+/* Quick Tools column: one slot per key, beside the page. */
+.quick-tools {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  width: 48px;
+  padding: 4px 3px;
+  overflow-y: auto;
+  background: var(--panel);
+  border-inline-start: 1px solid var(--border);
+}
+
+.quick-slot {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  min-height: 40px;
+  border-radius: 3px;
+}
+
+.quick-slot.empty {
+  border: 1px dashed var(--border);
+}
+
+.quick-slot.drop {
+  outline: 2px solid var(--accent);
+}
+
+.quick-emptykey {
+  color: var(--muted, var(--text));
+  font: 600 11px/14px system-ui, sans-serif;
+  opacity: 0.6;
+}
+
+.quick-tool {
+  width: 40px;
+  padding: 3px;
+}
+
+.quick-remove {
+  position: absolute;
+  inset-block-start: -3px;
+  inset-inline-end: -3px;
+  display: none;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--border);
+  color: var(--text);
+  font: 600 11px/14px system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.quick-slot:hover .quick-remove {
+  display: block;
+}
+
 .toolset-items.detail .tool-item {
   flex-direction: row;
   gap: 8px;
@@ -1743,6 +1824,98 @@
 
 .formula-value.bad {
   color: var(--danger-text);
+}
+
+/* Custom column fields linked to other markups' values. */
+.linked-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.linked-value,
+.linked-cell {
+  font-variant-numeric: tabular-nums;
+}
+
+.linked-warning,
+.linked-cell.broken {
+  color: var(--danger-text);
+}
+
+.linked-warning {
+  flex-basis: 100%;
+  font-size: 0.9em;
+}
+
+/* The bar shown while markups are picked on the drawing for a field's link. */
+.link-pick-bar {
+  /* At the bottom of the drawing, just above the page bar, where the eye already is while picking. */
+  position: absolute;
+  inset-block-end: 10px;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  z-index: 7;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 8px 12px;
+  border: 1px solid var(--accent, var(--border));
+  border-radius: 6px;
+  background: var(--panel, var(--bg));
+  color: var(--text);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.2);
+}
+
+.link-pick-total {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.link-pick-problem {
+  flex-basis: 100%;
+  color: var(--danger-text);
+}
+
+.link-pick-actions {
+  display: flex;
+  gap: 6px;
+  margin-inline-start: auto;
+}
+
+.link-field-dialog {
+  min-width: min(560px, 90vw);
+}
+
+.link-field-rows {
+  max-height: 50vh;
+  overflow: auto;
+  margin-block: 8px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+}
+
+.link-field-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 6px;
+}
+
+.link-field-row label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.link-field-row select {
+  max-width: 50%;
 }
 
 .toolchest-libs {

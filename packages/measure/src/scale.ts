@@ -220,10 +220,96 @@ export const VOLUME_LABELS: Record<LengthUnit, string> = {
   km: 'km³',
 };
 
-/** The unit a scale shows areas in. */
-export const areaUnitOf = (scale: Scale): LengthUnit => scale.areaUnit ?? scale.unit;
-/** The unit a scale shows volumes in. */
-export const volumeUnitOf = (scale: Scale): LengthUnit => scale.volumeUnit ?? scale.areaUnit ?? scale.unit;
+const METRIC_UNITS: ReadonlySet<LengthUnit> = new Set(['mm', 'cm', 'm', 'km']);
+// The three preferred units below are process-wide state, set only by the web app's settings
+// (apps/web/src/settings). A PDF written while they are set (the web app) has its areas and volumes in
+// them, and its lengths when the caller passes scales through `inPreferredLengthUnit`, as the stores do;
+// a caller that never sets them (sync, desktop, headless, tests) writes each scale's own units. A caller
+// that must save as the app does sets them first and resets them afterwards (a test: in a `finally`).
+let preferredAreaUnit: LengthUnit | null = null;
+let preferredVolumeUnit: LengthUnit | null = null;
+
+/**
+ * The area unit chosen in Preferences › Units: every scale in the same unit system (metric or
+ * imperial) shows areas in it, whatever unit the scale or the file's measurements name. Null lets
+ * each scale use its own.
+ */
+export function setPreferredAreaUnit(unit: LengthUnit | null): void {
+  preferredAreaUnit = unit;
+}
+
+/** The volume unit chosen in Preferences › Units, used as `setPreferredAreaUnit` is for areas. */
+export function setPreferredVolumeUnit(unit: LengthUnit | null): void {
+  preferredVolumeUnit = unit;
+}
+
+let preferredLengthUnit: LengthUnit | null = null;
+
+/**
+ * The length unit chosen in Preferences › Units: every scale in the same unit system is shown with
+ * lengths in it (see `inPreferredLengthUnit`), whatever unit the scale names. Null shows each
+ * scale's own.
+ */
+export function setPreferredLengthUnit(unit: LengthUnit | null): void {
+  preferredLengthUnit = unit;
+}
+
+const shownScales = new WeakMap<Scale, { unit: LengthUnit; scale: Scale }>();
+
+/**
+ * `scale` as it is shown: lengths in the preferred length unit when the scale is in the same unit
+ * system, at the same real size. The precision becomes the new unit's own default (whole mm, 0.01 m)
+ * when the old one was its unit's default; one the user set keeps its resolution (a metre scale at 3
+ * decimals, which is 1 mm, shows whole mm; at 4, tenths of a mm). Inch fractions stay (ft and in); in any other unit the precision they were (a denominator) gives way to the unit's default.
+ * The same object comes back for the same scale and preference.
+ */
+export function inPreferredLengthUnit(scale: Scale): Scale {
+  const unit = preferredLengthUnit;
+  if (!unit || scale.unit === unit || METRIC_UNITS.has(unit) !== METRIC_UNITS.has(scale.unit)) return scale;
+  const hit = shownScales.get(scale);
+  if (hit?.unit === unit) return hit.scale;
+  const feetInches = scale.feetInches && (unit === 'ft' || unit === 'in');
+  const shown: Scale = { ...scale, unit, feetInches, precision: feetInches ? scale.precision : scale.feetInches ? UNIT_PRECISION[unit] : precisionIn(scale, unit) };
+  shownScales.set(scale, { unit, scale: shown });
+  return shown;
+}
+
+const MAX_DECIMALS = Math.max(...DECIMAL_PRECISIONS);
+
+/** Decimal places for `scale`'s lengths in `unit`: its default, or the resolution the scale has now. */
+function precisionIn(scale: Scale, unit: LengthUnit): number {
+  if (scale.precision === UNIT_PRECISION[scale.unit]) return UNIT_PRECISION[unit];
+  const places = scale.precision - Math.log10(METERS_PER_UNIT[scale.unit] / METERS_PER_UNIT[unit]);
+  return Math.min(MAX_DECIMALS, Math.max(0, Math.round(places)));
+}
+
+const shownLists = new WeakMap<object, { unit: LengthUnit | null; out: object }>();
+
+/** Each page's scale as `inPreferredLengthUnit` shows it; the same object while nothing changes. */
+export function scalesInPreferredLengthUnit<K extends number>(scales: Readonly<Record<K, Scale>>): Readonly<Record<K, Scale>> {
+  const hit = shownLists.get(scales);
+  if (hit && hit.unit === preferredLengthUnit) return hit.out as Record<K, Scale>;
+  const entries = Object.entries(scales) as [string, Scale][];
+  const out = entries.some(([, s]) => inPreferredLengthUnit(s) !== s) ? (Object.fromEntries(entries.map(([k, s]) => [k, inPreferredLengthUnit(s)])) as Record<K, Scale>) : scales;
+  shownLists.set(scales, { unit: preferredLengthUnit, out });
+  return out;
+}
+
+/** Viewports (or anything with a scale) with their scales as `inPreferredLengthUnit` shows them. */
+export function withScalesInPreferredLengthUnit<T extends { scale: Scale }>(list: readonly T[]): T[] {
+  const hit = shownLists.get(list);
+  if (hit && hit.unit === preferredLengthUnit) return hit.out as T[];
+  const out = list.some((v) => inPreferredLengthUnit(v.scale) !== v.scale) ? list.map((v) => ({ ...v, scale: inPreferredLengthUnit(v.scale) })) : (list as T[]);
+  shownLists.set(list, { unit: preferredLengthUnit, out });
+  return out;
+}
+
+/** The unit a scale shows areas in: the preferred one within its unit system, else its own. */
+export const areaUnitOf = (scale: Scale): LengthUnit =>
+  preferredAreaUnit && METRIC_UNITS.has(preferredAreaUnit) === METRIC_UNITS.has(scale.unit) ? preferredAreaUnit : (scale.areaUnit ?? scale.unit);
+/** The unit a scale shows volumes in: the preferred one within its unit system, else its own. */
+export const volumeUnitOf = (scale: Scale): LengthUnit =>
+  preferredVolumeUnit && METRIC_UNITS.has(preferredVolumeUnit) === METRIC_UNITS.has(scale.unit) ? preferredVolumeUnit : (scale.volumeUnit ?? scale.areaUnit ?? scale.unit);
 
 /** How a scale names its area unit. */
 export const areaLabelOf = (scale: Scale): string => {
