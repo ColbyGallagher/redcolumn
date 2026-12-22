@@ -10,7 +10,7 @@ import { keyed } from '../i18n/keyed';
 import { THEMES } from '../theme/themes';
 import { browserLanguages, NUMBER_FORMATS, numberSample, offeredLanguages, resolveLanguage, resolveNumberFormat, systemNumberLocale } from '../i18n/language';
 import { lengthUnitName } from '../i18n/names';
-import { CONSTRUCTION_TEMPLATE, DEFAULT_SETTINGS, DEFAULT_UNIT_CHOICES, gridUnitOf, settings, switchUnitSystem, type SetTag, type SetTemplate, type Settings, type UnitSystem } from '../settings/settings';
+import { CONSTRUCTION_TEMPLATE, DEFAULT_SETTINGS, DEFAULT_UNIT_CHOICES, gridUnitOf, settings, switchUnitSystem, TUNING_LIMITS, type SetTag, type SetTemplate, type Settings, type TuningKey, type UnitSystem } from '../settings/settings';
 import { addToDictionary, personalWords, removeFromDictionary } from '../spelling/spell';
 import { askText } from './AskText';
 import { AccessPrefs, ActivityPrefs } from './AccessPrefs';
@@ -22,7 +22,7 @@ import { MANAGED_NOTE, managedPolicy, managedSummary } from '../desktop/policy';
 import { profiles, updateWorkspace } from '../workspace/profiles';
 import { listFiles, saveFile as saveToLibrary, type StoredFile } from '../storage/fileStore';
 import { pickFilesToOpen } from '../storage/diskHandles';
-import { digitalIds, restoreIdBackup, type IdBackup } from '../documents/digitalIds';
+import { digitalIds, restoreIdBackup, type IdBackup } from '../documents/digitalIdStore';
 
 /**
  * File › Preferences (Ctrl+K): a search box across the top, categories down the left with each
@@ -292,8 +292,8 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
   const hit = (text: string) => !!q && text.toLowerCase().includes(q);
 
   /** A label on the left of a row. */
-  const L = (text: string, k?: keyof Settings) => (
-    <span className={`pref-l${hit(text) ? ' pref-match' : ''}`} title={k && STORED.has(k) ? storedTip() : undefined}>
+  const L = (text: string, k?: keyof Settings, title?: string) => (
+    <span className={`pref-l${hit(text) ? ' pref-match' : ''}`} title={k && STORED.has(k) ? storedTip() : title}>
       {label(text)}
       {k && STORED.has(k) && <span className="pref-stored" aria-label={msg('(not used yet)')} />}
     </span>
@@ -322,10 +322,10 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
     </Row>
   );
 
-  const num = (k: NumKey, text: string, o: { min: number; max: number; step?: number; unit?: string; disabled?: boolean }) => (
+  const num = (k: NumKey, text: string, o: { min: number; max: number; step?: number; unit?: string; disabled?: boolean; title?: string }) => (
     <Row>
-      {L(text, k)}
-      <span className={`pref-spin${o.disabled ? ' disabled' : ''}`}>
+      {L(text, k, o.title)}
+      <span className={`pref-spin${o.disabled ? ' disabled' : ''}`} title={o.title}>
         <input
           type="number"
           aria-label={text}
@@ -343,6 +343,12 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
       </span>
     </Row>
   );
+
+  /** A tuning number: its limits come from settings.ts (TUNING_LIMITS), the help text shows on hover. */
+  const tune = (k: TuningKey, text: string, help: string, o: { step?: number; unit?: string; disabled?: boolean } = {}) => {
+    const { min, max, whole } = TUNING_LIMITS[k];
+    return num(k, text, { min, max, step: o.step ?? (whole ? 1 : 0.5), title: help, ...(o.unit ? { unit: o.unit } : {}), ...(o.disabled ? { disabled: true } : {}) });
+  };
 
   const colour = (k: StrKey, text: string, o: { disabled?: boolean } = {}) => (
     <Row>
@@ -635,6 +641,7 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
           ['dim', msg('Dimmer')],
         ])}
         <C>{check('showMenuBar', msg('Show Menu Bar'), { title: msg('Keep File, Edit, View and the other menus across the top bar instead of under the redcolumn button') })}</C>
+        <C>{check('toolbarOneRow', msg('Keep the Toolbar on One Row'), { title: msg("Controls that do not fit on the toolbar fold into a More button instead of wrapping onto a second row, so selecting a markup never moves the page down. The ribbon's tabs also narrow before their names are cut.") })}</C>
         <C>{check('thinLines', msg('Disable Line Weights'))}</C>
         <C>{check('keepViewBetweenPages', msg('Keep View Between Pages'))}</C>
         <C>{check('showRulers', msg('Show Rulers'))}</C>
@@ -683,6 +690,7 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
         <C>{check('snapshotVector', msg('Keep Snapshots Vector'), { title: msg('A rectangular Snapshot keeps the drawing as lines, so it stays sharp when zoomed in and can be snapped to') })}</C>
         <C>{check('confirmDelete', msg('Confirm before Deleting Markups'))}</C>
         <C>{check('undoRemovesLastPoint', msg('Undo Removes Last Point while Drawing'), { title: msg('Pressing Ctrl+Z while clicking out a polyline, polygon or measurement removes the last placed point instead of undoing the previous markup (Backspace always removes it)') })}</C>
+        {tune('connectInLineTolerance', msg('Connect Shapes: In-Line Tolerance'), msg('Shapes whose centres are less than this far apart across the row count as in one row or column, so Connect Shapes joins them in order along it (clicked shapes rarely line up exactly).'), { unit: msg('pt') })}
       </Grid>
     ),
     sketch: () => (

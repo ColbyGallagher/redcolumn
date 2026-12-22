@@ -1,4 +1,5 @@
-import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFStream, PDFString, type PDFObject, type PDFPage } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFStream, PDFString, type PDFObject, type PDFPage } from 'pdf-lib';
+import { decodePdfStream } from '@nb/markup/inflate';
 import { copyLayers } from './importedLayers';
 import { addTagged, keepContentAsIs, removeTagged } from './taggedContent';
 import { openForEdit } from './incremental';
@@ -396,7 +397,7 @@ function streamText(obj: PDFObject): string | null {
   if (filter && filter !== PDFName.of('FlateDecode')) return null;
   try {
     // One character per byte, so writing it back gives the same bytes.
-    const data = decodePDFRawStream(obj).decode();
+    const data = decodePdfStream(obj);
     let text = '';
     for (let i = 0; i < data.length; i += 8192) text += String.fromCharCode(...data.subarray(i, i + 8192));
     return text;
@@ -517,7 +518,7 @@ async function recolourPicture(doc: PDFDocument, img: PDFRawStream, mode: 'grays
   if (!channels) return;
   let data: Uint8Array;
   try {
-    data = decodePDFRawStream(img).decode();
+    data = decodePdfStream(img);
   } catch {
     return;
   }

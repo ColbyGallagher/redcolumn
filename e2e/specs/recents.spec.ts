@@ -1,7 +1,7 @@
-import { copyFileSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { copyFileSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '../support/app.ts';
+import { makeTempDir } from '../../scripts/lib/safe-node.mjs';
 
 // The recent files list (File Access › Recents, File › Open Recent): cut to Preferences › Recent
 // Files, cleared without removing anything from the device, and a file moved on disk since is not
@@ -43,7 +43,7 @@ test.describe('recent files', () => {
 
   test('a file moved on disk since is not opened, and leaves the list', async ({ app }) => {
     test.skip(app.kind !== 'desktop', 'only the desktop app knows the file a document came from');
-    const dir = mkdtempSync(join(tmpdir(), 'rc-recents-'));
+    const dir = makeTempDir('rc-recents-');
     try {
       const file = join(dir, 'moved.pdf');
       copyFileSync(app.fixture('plan.pdf'), file);

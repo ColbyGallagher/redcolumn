@@ -1,10 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildWorkbook, type LooseCell, type SheetSpec } from '../../apps/web/src/sheetsync/xlsx.ts';
 import { readWorkbook, workbookParts, type CellValue } from '../../apps/web/src/sheetsync/xlsxRead.ts';
 import { expect, test, type App } from '../support/app.ts';
+import { makeTempDir } from '../../scripts/lib/safe-node.mjs';
 
 // Comment registers: make a template for a client, export the comments in its layout, fill the
 // workbook in as the designer would, and import it.
@@ -109,7 +109,7 @@ test.describe('comment register', () => {
       { row: 7, col: 0, value: 'Reviewed by' },
       { row: 7, col: 2, value: 'Signature' },
     ];
-    const blank = join(mkdtempSync(join(tmpdir(), 'e2e-register-')), 'KR client register.xlsx');
+    const blank = join(makeTempDir('e2e-register-'), 'KR client register.xlsx');
     writeFileSync(blank, buildWorkbook([{ name: 'Review Comments', filter: false, table: [], cells }]));
 
     await app.open('plan.pdf');

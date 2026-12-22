@@ -6,6 +6,7 @@ import { flatten, markupShape } from './geometry';
 import type { Axis } from './arrange';
 import { boundsOf, labelShiftsMapped, outlinePoints, rotatePoint, rotationCentre, ROTATABLE, isImageType, isTextType, type Markup, type MarkupType, type Point, type Rect } from './model';
 import { TYPE_INFO } from './types';
+import { mapGeometry } from './model';
 
 type Pt = readonly [number, number];
 
@@ -679,6 +680,10 @@ export function transformMarkup(m: Markup, t: Affine): Partial<Markup> {
   } else {
     out.points = m.points.map(f);
     if (m.holes) out.holes = m.holes.map((h) => h.map(f));
+    // Curve handles are page positions too, moved as the points and cut-outs are.
+    const { curves, holeCurves } = mapGeometry(m, f);
+    if (curves) out.curves = curves;
+    if (holeCurves) out.holeCurves = holeCurves;
     if (flip && m.bulges) out.bulges = m.bulges.map((b) => -b);
     if (flip && m.holeBulges) out.holeBulges = m.holeBulges.map((h) => h?.map((b) => -b) ?? null);
   }
