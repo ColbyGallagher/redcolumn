@@ -157,6 +157,8 @@ export interface PrintSetup extends LayoutSetup {
   /** Desktop: the printer, empty for the system's default. */
   printer: string;
   copies: number;
+  /** Desktop: two-sided printing, or '' for the printer's own setting. */
+  duplex: '' | 'one-sided' | 'long-edge' | 'short-edge';
 }
 
 export const DEFAULT_SETUP: PrintSetup = {
@@ -174,4 +176,5 @@ export const DEFAULT_SETUP: PrintSetup = {
   greyscale: false,
   printer: '',
   copies: 1,
+  duplex: '',
 };
