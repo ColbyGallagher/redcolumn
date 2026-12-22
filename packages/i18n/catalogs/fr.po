@@ -758,6 +758,10 @@ msgid "Edit text failed: {value}"
 msgstr "La modification du texte a échoué : {value}"
 
 #: apps/web/src/App.tsx
+msgid "Email Pages…"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Ended “{name}” and removed its files.{value}{value2}"
 msgstr "« {name} » terminé et ses fichiers supprimés.{value}{value2}"
 
