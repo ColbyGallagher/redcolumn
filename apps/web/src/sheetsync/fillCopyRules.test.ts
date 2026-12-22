@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { escapeRegExp } from '@nb/i18n';
 import type { ExcelFill } from '../desktop/host.ts';
 import { fillCopy, refuseBlankFile } from './fillCopy.ts';
 import { zipStore } from './xlsx.ts';
@@ -91,7 +92,7 @@ test('inserted rows move the range and the list of an x14 dropdown', async () =>
   assert.match(xml, /<xm:f>\$E\$5:\$E\$7<\/xm:f>/);
 });
 
-const cellF = (xml: string, ref: string) => new RegExp(`<c r="${ref}"[^>]*?>(<f[^>]*?(?:/>|>[^<]*</f>))`).exec(xml)?.[1];
+const cellF = (xml: string, ref: string) => new RegExp(`<c r="${escapeRegExp(ref)}"[^>]*?>(<f[^>]*?(?:/>|>[^<]*</f>))`).exec(xml)?.[1];
 
 test('a numbering formula filled down past the comments keeps working in the rows left', async () => {
   const rows = `<row r="2"><c r="A2"><f t="shared" ref="A2:A6" si="0">IF(B2="","",ROW()-1)&amp;$B$1</f></c></row>` + [3, 4, 5, 6].map((r) => `<row r="${r}"><c r="A${r}"><f t="shared" si="0"/></c></row>`).join('');
@@ -169,7 +170,7 @@ test('text that looks like a formula is marked as text', async () => {
   const xml = await made.part('xl/worksheets/sheet1.xml');
   const styles = await made.part('xl/styles.xml');
   const xfs = [...styles.matchAll(/<xf [^>]*\/>/g)].map((m) => m[0]);
-  const style = (ref: string) => xfs[Number(new RegExp(`<c r="${ref}"(?: s="(\\d+)")?`).exec(xml)![1] ?? 0)]!;
+  const style = (ref: string) => xfs[Number(new RegExp(`<c r="${escapeRegExp(ref)}"(?: s="(\\d+)")?`).exec(xml)![1] ?? 0)]!;
   assert.match(style('B2'), /borderId="1".*quotePrefix="1"/);
   assert.match(style('B3'), /quotePrefix="1"/);
   assert.equal(style('B4').includes('quotePrefix'), false);
