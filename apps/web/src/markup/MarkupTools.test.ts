@@ -3184,6 +3184,127 @@ test('pickboxCursor replaces the cursor in select mode and snapping tools only w
   }
 });
 
+/** A drawing whose line work is a 100 by 80 box with its top-left corner at (300, 300), loaded for snapping. */
+async function boxDrawing(h: Harness) {
+  const box = [300, 300, 400, 300, 400, 300, 400, 380, 400, 380, 300, 380, 300, 380, 300, 300];
+  h.tools.setSnapSource(async () => new SnapIndex(new Float32Array(box)));
+  h.tools.setSnap(true);
+  // snapIndexFor is private; calling it starts the index loading now rather than on the first draw.
+  (h.tools as unknown as { snapIndexFor(page: number): unknown }).snapIndexFor(0);
+  await settle();
+}
+
+test('a moved markup snaps the point it was grabbed by onto the drawing, for any kind of markup', async () => {
+  const h = await setup();
+  await boxDrawing(h);
+  const area = put(h, 'area', [[100, 100], [200, 100], [200, 180], [100, 180]]);
+  const line = put(h, 'line', [[100, 500], [180, 500]]);
+  h.tools.setTool('select');
+  // Pressed (not yet selected) on the top edge beside its top-left corner, dropped 3 right and 3 up of the drawing's box corner.
+  // Grip (100, 100) + pointer's (203, 197) = (303, 297), 4.2 from the corner (300, 300) and within the
+  // 10 pt snap radius: it snaps there, so the area moves (200, 200).
+  h.tools.select([]);
+  drag(h.tools, [101, 100], [304, 297]);
+  assert.deepEqual(h.store.get(area.id)!.points, [[300, 300], [400, 300], [400, 380], [300, 380]]);
+  // The line's right end (180, 500), grabbed close by, lands on the box's bottom-right corner: the pointer's
+  // (218, -117) takes it to (398, 383), which snaps to (400, 380), so the line moves (220, -120).
+  h.tools.select([]);
+  drag(h.tools, [178, 500], [396, 383]);
+  assert.deepEqual(h.store.get(line.id)!.points, [[320, 380], [400, 380]]);
+  await h.store.destroy();
+});
+
+test('a Ctrl-dragged copy snaps onto the drawing and onto the markup it was copied from', async () => {
+  const h = await setup();
+  await boxDrawing(h);
+  const rect = put(h, 'rect', [[100, 100], [160, 140]]);
+  h.tools.setTool('select');
+  h.tools.select([]);
+  // Top-left corner to 2 off the drawing's corner (300, 300): (100, 100) + (202, 202) = (302, 302) snaps to
+  // (300, 300), so the copy moves (200, 200).
+  drag(h.tools, [101, 100], [303, 302], { ctrlKey: true });
+  // Then the original's top-left corner to 2 off its own top-right corner (160, 100): (100, 100) + (62, -2)
+  // = (162, 98) snaps to (160, 100), so the copy moves (60, 0).
+  h.tools.select([]);
+  drag(h.tools, [101, 100], [163, 98], { ctrlKey: true });
+  const copies = h.store.all().filter((m) => m.id !== rect.id);
+  assert.deepEqual(copies.map((m) => m.points), [[[300, 300], [360, 340]], [[160, 100], [220, 140]]]);
+  assert.deepEqual(h.store.get(rect.id)!.points, [[100, 100], [160, 140]], 'the original stays');
+  await h.store.destroy();
+});
+
+test('a markup moved away can be snapped back onto the drawing where it was', async () => {
+  const h = await setup();
+  await boxDrawing(h);
+  const area = put(h, 'area', [[300, 300], [400, 300], [400, 380], [300, 380]]);
+  h.tools.setTool('select');
+  h.tools.select([]);
+  // Moved by accident, well clear of the drawing; a move does not snap to the markup's own old place. The
+  // grip, the top edge's middle (350, 300), goes to (380, 330): 30 from the box's top and 20 from its right
+  // side, outside the snap radius, so the area moves (30, 30) as dropped.
+  drag(h.tools, [350, 300], [380, 330]);
+  assert.deepEqual(h.store.get(area.id)!.points, [[330, 330], [430, 330], [430, 410], [330, 410]]);
+  h.tools.select([]);
+  // Dragged back by its top edge's middle (380, 330) to (352, 302), 2.8 from the box's top middle (350, 300):
+  // it snaps there, so the area moves (-30, -30) back to where it was.
+  drag(h.tools, [380, 330], [352, 302]);
+  assert.deepEqual(h.store.get(area.id)!.points, [[300, 300], [400, 300], [400, 380], [300, 380]]);
+  await h.store.destroy();
+});
+
+test('moving with Alt or Shift held does not snap', async () => {
+  const h = await setup();
+  await boxDrawing(h);
+  const rect = put(h, 'rect', [[100, 100], [160, 140]]);
+  h.tools.setTool('select');
+  h.tools.select([]);
+  // Alt: moved by the pointer's (203, 197) exactly, though (303, 297) is within reach of the corner (300, 300).
+  drag(h.tools, [101, 100], [304, 297], { altKey: true });
+  assert.deepEqual(h.store.get(rect.id)!.points, [[303, 297], [363, 337]]);
+  h.tools.select([]);
+  // Shift keeps to the axis travelled further: 1 across, 10 down is straight down 10, a real drag (over the
+  // 4 px threshold). The grip (303, 297) goes to (303, 307), 7.6 from the corner (300, 300): within reach, so
+  // only Shift explains it staying where the pointer put it.
+  drag(h.tools, [304, 297], [305, 307], { shiftKey: true });
+  assert.deepEqual(h.store.get(rect.id)!.points, [[303, 307], [363, 347]]);
+  await h.store.destroy();
+});
+
+test('a Ctrl-dragged copy shorter than the snap radius is made, not snapped onto the markup it was copied from', async () => {
+  const h = await setup();
+  await boxDrawing(h);
+  const line = put(h, 'line', [[100, 100], [180, 100]]);
+  h.tools.setTool('select');
+  h.tools.select([]);
+  // Grabbed beside its left end (100, 100) and pulled 6 straight down: the grip goes to (100, 106), 6 from
+  // its own end on the original, inside the 10 pt snap radius. That would be a copy moved (0, 0), so it
+  // is left unsnapped and the copy lands 6 below the original.
+  drag(h.tools, [101, 100], [101, 106], { ctrlKey: true });
+  const copies = h.store.all().filter((m) => m.id !== line.id);
+  assert.deepEqual(copies.map((m) => m.points), [[[100, 106], [180, 106]]]);
+  assert.deepEqual(h.store.get(line.id)!.points, [[100, 100], [180, 100]], 'the original stays');
+  await h.store.destroy();
+});
+
+test('Escape or a cancelled pointer during a snapped drag takes the snap marker away', async () => {
+  const h = await setup();
+  await boxDrawing(h);
+  const rect = put(h, 'rect', [[100, 100], [160, 140]]);
+  const snapHit = () => (h.tools as unknown as { snapHit: unknown }).snapHit;
+  h.tools.setTool('select');
+  h.tools.select([]);
+  for (const cancel of [() => h.tools.cancel(), () => h.tools.pointerCancel()]) {
+    // Grip (100, 100) + (203, 197) = (303, 297): 4.2 from the box corner, so it snaps and shows a marker.
+    press(h.tools, [101, 100]);
+    for (let i = 1; i <= 5; i++) move(h.tools, [101 + (203 * i) / 5, 100 + (197 * i) / 5]);
+    assert.ok(snapHit(), 'the marker shows while snapped');
+    cancel();
+    assert.equal(snapHit(), null, 'and goes when the drag is abandoned');
+    assert.deepEqual(h.store.get(rect.id)!.points, [[100, 100], [160, 140]], 'nothing moved');
+  }
+  await h.store.destroy();
+});
+
 test('Shift+Space steps down through the markups stacked under the pointer', async () => {
   const h = await setup();
   const { store, tools } = h;
@@ -3203,7 +3324,8 @@ test('Shift+Space steps down through the markups stacked under the pointer', asy
   // The one picked is what a drag moves and a right-click takes, though another is above it.
   tools.selectNextUnderPointer();
   assert.equal(tools.markupAt([150, 150], 0)!.id, middle);
-  drag(tools, [150, 150], [160, 150]);
+  // Alt: a 10 pt drag would otherwise snap straight back onto the centre of the two boxes it sits on.
+  drag(tools, [150, 150], [160, 150], { altKey: true });
   assert.deepEqual(selected(), [middle]);
   assert.equal(boundsOf(store.get(middle!)!.points).x, 110);
   assert.equal(boundsOf(store.get(top!)!.points).x, 100);
