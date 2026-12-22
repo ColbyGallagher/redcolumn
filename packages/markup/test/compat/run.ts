@@ -675,6 +675,8 @@ async function main() {
   if (!existsSync(COMPAT_DIR)) skipped.push(`REDCOLUMN_COMPAT_DIR not found: ${COMPAT_DIR}`);
   // A fresh private folder, made here and not on import (matrix.test.ts imports this module).
   const syntheticDir = makeTempDir('redcolumn-compat-synthetic-');
+  // Removed however the run ends, including a fixture build that throws.
+  process.once('exit', () => removeTempDir(syntheticDir));
   await buildSyntheticFixtures(syntheticDir);
   const fixtures = expand(manifest.fixtures, syntheticDir, skipped);
 
@@ -755,8 +757,6 @@ async function main() {
       else failRow(results.exchange, EXCHANGE_ROW_OF[fx.format]!, 'Read', rec.reason);
     }
   }
-
-  removeTempDir(syntheticDir);
 
   const outDir = existsSync(COMPAT_DIR) ? COMPAT_DIR : makeTempDir('redcolumn-compat-');
   mkdirSync(outDir, { recursive: true });

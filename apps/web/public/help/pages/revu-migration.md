@@ -43,7 +43,7 @@ redcolumn's shortcuts already follow Revu 21's, so most keys do the same thing. 
 
 These have no equivalent in redcolumn yet, or cannot be read from the settings folder. Nothing is dropped without being reported.
 
-- **Tool set items** redcolumn has no tool for: symbols, sketches, 3D, sound, hyperlinks, redaction, volume and dynamic fill. The import counts them as "not supported yet".
+- **Tool set items** the import does not read yet: symbols, sketches, 3D, sound, hyperlinks, redaction, volume and dynamic fill. The import counts them as "not supported yet".
 - **Profiles:** only the Markups list columns. Revu's toolbars, panel layout, and the tool sets a profile loads are not read (Revu does not document how a profile stores them). Rebuild a toolbar in redcolumn: each profile has its own **Toolbar** (add or remove tools from its right-click menu), its own Quick Access Toolbar, and its own ribbon arrangement ({{Window > Customize Toolbars…}}: hide, reorder and add to ribbon groups); see [Customize the toolbars](#toolbars). Panels are moved by dragging them ([Arrange the panels](#panels)).
 - **Custom columns** listed in a profile's order but not stored in it (Revu writes some that way): they are left out and named in the report.
 - **Keyboard shortcuts** for Revu features redcolumn does not have (3D, scanner, JavaScript console…): the import lists them.
