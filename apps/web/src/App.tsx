@@ -185,6 +185,7 @@ import { StaplerDialog } from './components/StaplerDialog';
 import { buildStaplerJobs, sourceTokenForOutput, type StaplerJob, type StaplerSource } from './documents/stapler';
 import { tokenHandle } from './desktop/tokens';
 import { BulkInsertDialog, type BulkInsertWhere } from './components/BulkInsertDialog';
+import { insertFileOps } from './documents/insertFiles';
 import { DocumentPropertiesDialog } from './components/DocumentPropertiesDialog';
 import { IMAGE_ACCEPT, imageToPdf, isImageFile, isTiffFile } from './documents/imagePdf';
 import { pdfNameFor, type CadOptions } from './cad/client';
@@ -6914,14 +6915,25 @@ export function App() {
     setBulkInsertFiles(null);
     if (!open || !files.length) return;
     try {
-      const sources: ArrayBuffer[] = [];
-      for (const file of files) sources.push(isCadFile(file) ? (await convertFile(file)).pdf : isImageFile(file) ? await imageToPdf(file) : await unlockBytes(await file.arrayBuffer(), file.name));
       const at = where === 'start' ? 0 : where === 'after' ? (v?.currentPageIndex ?? pageIndex) + 1 : Number.MAX_SAFE_INTEGER;
-      // Appending lands each file past the last; at a fixed position the files go in back to front so they end up in order.
-      const ops = sources.map((_, i) => ({ type: 'insert' as const, source: i, at }));
-      await applyPageOps(where === 'end' ? ops : ops.reverse(), sources);
+      await insertDocumentFiles(files, at);
     } catch (err) {
       setError(msg('Bulk insert failed: {value}', { value: err instanceof Error ? err.message : String(err) }));
+    }
+  };
+  /** Every file's pages go into the current document at page index `at` (past the last: appended), in the listed order. */
+  const insertDocumentFiles = async (files: File[], at: number) => {
+    const sources: ArrayBuffer[] = [];
+    for (const file of files) sources.push(isCadFile(file) ? (await convertFile(file)).pdf : isImageFile(file) ? await imageToPdf(file) : await unlockBytes(await file.arrayBuffer(), file.name));
+    await applyPageOps(insertFileOps(sources.length, at), sources);
+  };
+  /** Files dropped on the page thumbnails: their pages go in at the drop point. */
+  const dropDocumentFiles = async (files: File[], at: number) => {
+    if (!open || !files.length) return;
+    try {
+      await insertDocumentFiles(files, at);
+    } catch (err) {
+      setError(msg('Could not insert the dropped files: {value}', { value: err instanceof Error ? err.message : String(err) }));
     }
   };
   const activeTools = paneB && ctlB ? ctlB.tools : ctl?.tools;
@@ -8407,6 +8419,21 @@ export function App() {
             return [{ label: msg('Delete Selected from Count'), disabled: ro || theirs || !!first.locked || !items.length || items.length >= first.points.length, onClick: () => c.tools.deleteCountItems(first.id, items) }] as MenuEntry[];
           })()
         : []),
+      {
+        // Arms the tool that drew this markup with its look, subject, label, comment and layer.
+        label: msg('Create Similar'),
+        disabled: ro || !one,
+        onClick: () => {
+          const item: ToolChestItem = {
+            id: crypto.randomUUID(),
+            ...toolChestItemOf(first, store),
+            ...(first.label ? { markupLabel: first.label } : {}),
+            ...(first.comment ? { comment: first.comment } : {}),
+            ...(first.layer ? { layer: first.layer } : {}),
+          };
+          useToolItem(item, 'style');
+        },
+      },
       SEP,
       { label: msg('Round All Corners'), checked: allRound, disabled: ro || !roundable.some((m) => !m.locked && store.mayEdit(m)), onClick: () => roundCorners(store, ms, !allRound) },
       ...(ms.some((m) => m.type === 'image' && m.image)
@@ -10949,6 +10976,8 @@ export function App() {
             busy={busyPages || indexing}
             onGoTo={(i) => v?.changePage(i)}
             onPageOps={(ops, inserts) => void applyPageOps(ops, inserts)}
+            onInsertFiles={(files, at) => void dropDocumentFiles(files, at)}
+            canInsertFiles={!!activeOpen && !busyPages}
             onSetScale={(pages, scale) => activeOpen?.store.setScale(pages, withDefaultUnits(scale))}
             onCalibrate={activeOpen && !activeReadOnly ? () => activeTools?.setTool('calibrate') : null}
             onSetLabel={(pages, label) => {

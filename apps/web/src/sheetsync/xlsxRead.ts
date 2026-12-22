@@ -61,15 +61,16 @@ export class XlsxReadError extends Error {}
 const TOO_BIG = 'That workbook is too large to import.';
 const NOT_XLSX = 'That file is not an Excel workbook (.xlsx).';
 
-interface ZipEntry {
+export interface ZipEntry {
   method: number;
+  crc: number;
   packed: number;
   size: number;
   local: number;
 }
 
 /** The zip's entries by name, from its central directory. */
-function zipEntries(zip: Uint8Array): Map<string, ZipEntry> {
+export function zipEntries(zip: Uint8Array): Map<string, ZipEntry> {
   const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
   // An encrypted workbook, or an old .xls, is an OLE file rather than a zip.
   if (zip.length >= 8 && view.getUint32(0, false) === 0xd0cf11e0) throw new XlsxReadError('That workbook is password-protected or in the old .xls format. Save it as an unprotected .xlsx.');
@@ -92,7 +93,7 @@ function zipEntries(zip: Uint8Array): Map<string, ZipEntry> {
     const nameLen = view.getUint16(p + 28, true);
     const name = dec.decode(zip.subarray(p + 46, p + 46 + nameLen));
     if (view.getUint16(p + 8, true) & 1) throw new XlsxReadError('That workbook is password-protected. Save it without a password to open.');
-    out.set(name, { method: view.getUint16(p + 10, true), packed: view.getUint32(p + 20, true), size: view.getUint32(p + 24, true), local: view.getUint32(p + 42, true) });
+    out.set(name, { method: view.getUint16(p + 10, true), crc: view.getUint32(p + 16, true), packed: view.getUint32(p + 20, true), size: view.getUint32(p + 24, true), local: view.getUint32(p + 42, true) });
     p += 46 + nameLen + view.getUint16(p + 30, true) + view.getUint16(p + 32, true);
   }
   return out;
@@ -171,7 +172,40 @@ interface XmlHandler {
 }
 
 const local = (name: string) => name.slice(name.indexOf(':') + 1);
-const ATTR = /([^\s=/]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+const SPACE = /\s/;
+
+/**
+ * The `name="value"` pairs in a start tag's text from `from` on. Reads the text once: a pattern for
+ * this was tried again from every character of a long run of junk without an `=`, quadratic time.
+ */
+function attributes(body: string, from: number): Record<string, string> {
+  const attrs: Record<string, string> = {};
+  const unclosed: Record<string, number> = {};
+  let i = from;
+  for (;;) {
+    const eq = body.indexOf('=', i);
+    if (eq < 0) return attrs;
+    // The name runs back from the = (across spaces) to a space, a / or where the last pair ended.
+    let end = eq;
+    while (end > i && SPACE.test(body[end - 1]!)) end--;
+    let start = end;
+    while (start > i && !SPACE.test(body[start - 1]!) && body[start - 1] !== '/') start--;
+    let v = eq + 1;
+    while (v < body.length && SPACE.test(body[v]!)) v++;
+    const quote = body[v];
+    if (start < end && (quote === '"' || quote === "'") && !(v > (unclosed[quote] ?? Infinity))) {
+      const close = body.indexOf(quote, v + 1);
+      if (close >= 0) {
+        attrs[body.slice(start, end)] = decode(body.slice(v + 1, close));
+        i = close + 1;
+        continue;
+      }
+      // No closing quote after this one, so none after any later one either.
+      unclosed[quote] = v;
+    }
+    i = eq + 1;
+  }
+}
 
 /** Walks the elements of an XML document in order. Enough for the parts of a workbook; not a general parser. */
 export function scanXml(src: string, h: XmlHandler): void {
@@ -215,12 +249,7 @@ export function scanXml(src: string, h: XmlHandler): void {
       const body = src.slice(lt + 1, empty ? j - 1 : j);
       const space = body.search(/\s/);
       const name = local(space < 0 ? body : body.slice(0, space));
-      const attrs: Record<string, string> = {};
-      if (space >= 0) {
-        ATTR.lastIndex = space;
-        for (let m = ATTR.exec(body); m; m = ATTR.exec(body)) attrs[m[1]!] = decode(m[2] ?? m[3] ?? '');
-      }
-      h.open?.(name, attrs);
+      h.open?.(name, space >= 0 ? attributes(body, space) : {});
       if (empty) h.close?.(name);
       i = j + 1;
     }
@@ -370,7 +399,7 @@ function readSheet(src: string, strings: readonly string[], dateStyle: readonly 
 }
 
 /** A relationship target as a part name: `worksheets/sheet1.xml` beside xl/workbook.xml → `xl/worksheets/sheet1.xml`. */
-function partName(target: string): string {
+export function partName(target: string): string {
   const out: string[] = [];
   for (const seg of (target.startsWith('/') ? target.slice(1) : `xl/${target}`).split('/')) {
     if (seg === '..') out.pop();
