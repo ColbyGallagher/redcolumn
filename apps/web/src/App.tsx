@@ -246,6 +246,9 @@ import { PropertiesPanel } from './components/PropertiesPanel';
 import { SessionsPanel } from './components/SessionsPanel';
 import { DesktopOnlyNotice } from './components/studio/DesktopOnlyNotice';
 import { PopOutWindow } from './components/PopOutWindow';
+import type { RibbonTabGroups } from './components/CustomizeToolbarsDialog';
+import { QuickAccessBar } from './components/QuickAccessBar';
+import { quickAccessOf, removeCommand as removeQuickCommand, ribbonOf, type RibbonLayout } from './workspace/toolbarLayout';
 import { ProjectsPanel, type UploadProgress } from './components/ProjectsPanel';
 import { ProjectsTab } from './review/ProjectsTab';
 import { heldDocuments } from './review/heldDocuments';
@@ -315,6 +318,7 @@ import { commonTabPrefix, formatTabLabel, reorderById, splitMiddleLabel, stripPd
 import { fontExport, markupsUseNamedFonts, missingFontsNotice, setFontNoticeSink, afterFontNotice } from './fonts/fontNotices';
 
 /** Dialogs whose code loads the first time they open, keeping them out of the start-up bundle. */
+const CustomizeToolbarsDialog = lazyComponent(() => import('./components/CustomizeToolbarsDialog').then((m) => m.CustomizeToolbarsDialog));
 const PreferencesDialog = lazyComponent(() => import('./components/PreferencesDialog').then((m) => m.PreferencesDialog));
 const ApplyStitchingDialog = lazyComponent(() => import('./components/ApplyStitchingDialog').then((m) => m.ApplyStitchingDialog));
 const SheetSyncDialog = lazyComponent(() => import('./components/SheetSyncDialog').then((m) => m.SheetSyncDialog));
@@ -1321,6 +1325,13 @@ export function App() {
   const manualPendingRef = useRef<ManualRequest | null>(null);
   const exportBusy = useJobRunning('export');
   const [profilesOpen, setProfilesOpen] = useState(false);
+  /** Window › Customize Toolbars. */
+  const [toolbarsOpen, setToolbarsOpen] = useState(false);
+  /** The profile's Quick Access Toolbar and ribbon arrangement (workspace/toolbarLayout.ts). */
+  const quickAccess = quickAccessOf(ws.quickAccess);
+  const setQuickAccess = (list: string[]) => updateWorkspace((w) => ({ ...w, quickAccess: list }));
+  const ribbonLayout = ribbonOf(ws.ribbon, prefs.hiddenRibbonGroups);
+  const setRibbonLayout = (ribbon: RibbonLayout) => updateWorkspace((w) => ({ ...w, ribbon }));
   const [docDigest, setDocDigest] = useState<string | null>(null);
   // On a phone the Markups list is a drawer over the drawing, so it starts closed there.
   const [showBottom, setShowBottom] = useState(() => !window.matchMedia?.('(max-width: 720px)').matches && !profiles.active().state.markupsDocked && (savedLayout?.showBottom ?? true));
@@ -8408,6 +8419,21 @@ export function App() {
             return [{ label: msg('Delete Selected from Count'), disabled: ro || theirs || !!first.locked || !items.length || items.length >= first.points.length, onClick: () => c.tools.deleteCountItems(first.id, items) }] as MenuEntry[];
           })()
         : []),
+      {
+        // Arms the tool that drew this markup with its look, subject, label, comment and layer.
+        label: msg('Create Similar'),
+        disabled: ro || !one,
+        onClick: () => {
+          const item: ToolChestItem = {
+            id: crypto.randomUUID(),
+            ...toolChestItemOf(first, store),
+            ...(first.label ? { markupLabel: first.label } : {}),
+            ...(first.comment ? { comment: first.comment } : {}),
+            ...(first.layer ? { layer: first.layer } : {}),
+          };
+          useToolItem(item, 'style');
+        },
+      },
       SEP,
       { label: msg('Round All Corners'), checked: allRound, disabled: ro || !roundable.some((m) => !m.locked && store.mayEdit(m)), onClick: () => roundCorners(store, ms, !allRound) },
       ...(ms.some((m) => m.type === 'image' && m.image)
@@ -10277,6 +10303,8 @@ export function App() {
     toggleToolbar,
     setToolbarStyle: (toolbarStyle, collapsed) => updateWorkspace((w) => ({ ...w, toolbarStyle, showToolbar: true, ribbonCollapsed: collapsed ?? w.ribbonCollapsed })),
     resetLayout,
+    customizeToolbars: () => setToolbarsOpen(true),
+    toggleQuickAccess: () => updateWorkspace((w) => ({ ...w, hideQuickAccess: !w.hideQuickAccess })),
     toggleLeft: () => setLeftOpen((s) => !s),
     toggleRight: () => (rightShown ? setRightOpen(false) : showPanel(panelSide(rightTab) === 'right' ? rightTab : rightRail[0]!.id)),
     toggleBottom,
@@ -10711,6 +10739,7 @@ export function App() {
     showToolbar: showTools,
     toolbarStyle: ws.toolbarStyle,
     ribbonCollapsed: ws.ribbonCollapsed,
+    showQuickAccess: !ws.hideQuickAccess,
     showLeft: leftOpen,
     showRight: rightShown,
     hasRightPanels: rightRail.length > 0,
@@ -10736,6 +10765,21 @@ export function App() {
   // Leaves out what the document in front cannot do (a server document has fewer facets).
   const commands = applyFacetPolicy(everyCommand, activeOpen?.store);
   const commandMap = new Map(commands.map((c) => [c.id, c]));
+
+  /** Window › Customize Toolbars, with the ribbon's tabs and groups when the ribbon is shown (it draws the dialog then). */
+  const customizeToolbars = (tabs: RibbonTabGroups[] | null) => (
+    <CustomizeToolbarsDialog
+      commands={commandMap}
+      quickAccess={quickAccess}
+      showQuickAccess={!ws.hideQuickAccess}
+      onQuickAccess={setQuickAccess}
+      onShowQuickAccess={(show) => updateWorkspace((w) => ({ ...w, hideQuickAccess: !show }))}
+      ribbon={tabs ? ribbonLayout : null}
+      ribbonTabs={tabs}
+      onRibbon={setRibbonLayout}
+      onClose={() => setToolbarsOpen(false)}
+    />
+  );
   commandsRef.current = commandMap;
 
   /** A side's panel rail: click a panel to show it; drag it along the rail, or onto the other side, to move it. */
@@ -11642,6 +11686,16 @@ export function App() {
         if (target.closest('input, textarea, select, [contenteditable]')) return;
         // The ribbon's tabs sit in the menu bar's row; the ribbon shows its own menu for them.
         if (target.closest('.rb-tabs')) return;
+        const qat = target.closest<HTMLElement>('[data-qat-command]')?.dataset.qatCommand;
+        if (qat) {
+          const label = (commandMap.get(qat)?.label ?? qat).replace(/…$/, '');
+          showMenu(e, [
+            { label: msg('Remove {command} from the Quick Access Toolbar', { command: label }), onClick: () => setQuickAccess(removeQuickCommand(quickAccess, qat)) },
+            SEP,
+            { label: msg('Customize Toolbars…'), onClick: () => setToolbarsOpen(true) },
+          ]);
+          return;
+        }
         if (target.closest('.rail')) showMenu(e, panelsMenu(target.closest<HTMLElement>('[data-panel]')?.dataset.panel as LeftTab | undefined));
         else if (target.closest('.toolbar.tools, .tool-dock-inner')) showMenu(e, toolbarMenu(e));
         else if (target.closest('.menubar, .toolbar,.statusbar, .doc-tabs, .tabs, .panel.side > h2')) showMenu(e, layoutMenu());
@@ -11686,6 +11740,7 @@ export function App() {
         }}
       />
       <MenuBar
+        quickAccess={ws.hideQuickAccess ? null : <QuickAccessBar commands={commandMap} ids={quickAccess} onCustomize={() => setToolbarsOpen(true)} />}
         commands={commandMap}
         author={author}
         onAuthorChange={persistAuthor}
@@ -11784,7 +11839,14 @@ export function App() {
         };
         const displayMenu = <ToolbarDisplayMenu commands={commandMap} />;
         return ws.toolbarStyle === 'ribbon' ? (
-          <Ribbon commands={commandMap} hiddenTabs={hiddenRibbonTabs(activeOpen?.store)} toolbar={toolbarProps} collapsed={ws.ribbonCollapsed} onCollapsedChange={(ribbonCollapsed) => updateWorkspace((w) => ({ ...w, ribbonCollapsed }))} displayMenu={displayMenu} model3d={activeModel ? { views: model3dState?.views ?? [], openView: model3dState?.openView ?? null, run: (a) => activeModel.view.controls()?.run(a) } : null} />
+          <Ribbon
+            layout={ribbonLayout}
+            onLayout={setRibbonLayout}
+            onCustomize={() => setToolbarsOpen(true)}
+            customizeDialog={toolbarsOpen ? customizeToolbars : null}
+            quickAccess={quickAccess}
+            onQuickAccess={setQuickAccess}
+            commands={commandMap} hiddenTabs={hiddenRibbonTabs(activeOpen?.store)} toolbar={toolbarProps} collapsed={ws.ribbonCollapsed} onCollapsedChange={(ribbonCollapsed) => updateWorkspace((w) => ({ ...w, ribbonCollapsed }))} displayMenu={displayMenu} model3d={activeModel ? { views: model3dState?.views ?? [], openView: model3dState?.openView ?? null, run: (a) => activeModel.view.controls()?.run(a) } : null} />
         ) : (
           <ToolBar {...toolbarProps} toolbarMenu={displayMenu} />
         );
@@ -13798,6 +13860,7 @@ export function App() {
           onClose={() => setLibraryOpen(false)}
         />
       )}
+      {toolbarsOpen && ws.toolbarStyle !== 'ribbon' && customizeToolbars(null)}
       {prefsOpen && <PreferencesDialog author={author} onAuthor={persistAuthor} onRestart={restartApp} initialCategory={prefsCategory?.category} initialTab={prefsCategory?.tab} initialQuery={prefsCategory?.query} onClose={() => setPrefsOpen(false)} />}
       {profilesOpen && (
         <ProfilesDialog
