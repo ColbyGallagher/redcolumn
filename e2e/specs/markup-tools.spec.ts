@@ -682,6 +682,34 @@ test.describe('markup tools', () => {
     await expect(app.page.getByRole('dialog', { name: 'Fill color' }).getByRole('button', { name: 'Custom #334455' })).toBeVisible();
   });
 
+  test('Create Similar: the right-click menu arms the tool with the markup\'s style, label, comment and layer', async ({ app }) => {
+    await app.tool('rect');
+    await app.drag(A, B);
+    // Give it a look, label, comment and layer that no new rectangle starts with.
+    await app.page.evaluate(() => {
+      const store = window.__nb.tools.store as unknown as { all(): { id: string; style: object }[]; update(id: string, patch: object): void };
+      const [m] = store.all();
+      store.update(m!.id, { style: { ...m!.style, stroke: '#00aa55', width: 4 }, label: 'Tile 1', comment: 'Check the grout', layer: 'Floor finishes' });
+    });
+    await app.tool('select');
+
+    // Right-click on the rectangle's top edge, midway between the two drag points.
+    const edge = await app.at([(A[0] + B[0]) / 2, A[1]]);
+    await app.page.mouse.click(edge.x, edge.y, { button: 'right' });
+    await app.page.locator('.ctx-menu').getByRole('menuitem', { name: 'Create Similar' }).click();
+
+    // The tool is armed, not placed yet: draw again, away from the first rectangle.
+    await expect.poll(async () => (await app.toolState()).tool).toBe('rect');
+    await app.drag([600, 300], [800, 380]);
+    const rects = (await app.raw()).filter((m) => m.type === 'rect');
+    expect(rects).toHaveLength(2);
+    const [orig, copy] = rects as { id: string; style: { stroke: string; width: number }; label?: string; comment?: string; layer?: string; points: [number, number][] }[];
+    expect(copy!.id).not.toBe(orig!.id);
+    expectPoints(copy!.points, [[600, 300], [800, 380]]);
+    expect(copy!.style).toMatchObject({ stroke: '#00aa55', width: 4 });
+    expect(copy).toMatchObject({ label: 'Tile 1', comment: 'Check the grout', layer: 'Floor finishes' });
+  });
+
   test.afterEach(async ({ app }) => {
     expect(app.errors).toEqual([]);
   });
