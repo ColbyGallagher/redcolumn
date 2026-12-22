@@ -7683,14 +7683,14 @@ export function App() {
           setError(plan.problem);
           return;
         }
-        const { fillRegister } = await import('./sheetsync/fillCopy');
+        const { fillRegister, refuseBlankFile } = await import('./sheetsync/fillCopy');
         const saved = await fillRegister(excel, template.clientFile.id, name, source, plan.fill);
         if (!saved) return;
         let savedAs = saved.name;
         if (saved.bytes) {
           // Filled here: asked where to save only now, so a cancel leaves the dialog open and says nothing was saved.
           const blob = new Blob([saved.bytes as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-          const picked = await saveAsWithPicker(savedAs, blob.type, blob, allowExportTarget);
+          const picked = await saveAsWithPicker(savedAs, blob.type, blob, refuseBlankFile(source, allowExportTarget));
           if (picked === null) return;
           if (picked === 'unsupported') anchorDownload(savedAs, blob);
           else savedAs = picked.name;

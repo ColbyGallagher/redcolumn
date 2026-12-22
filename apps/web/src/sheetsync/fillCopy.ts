@@ -1,6 +1,7 @@
+import { msg } from '@nb/i18n';
 import type { DesktopExcel, ExcelFill } from '../desktop/host';
 import { fromExcelSerial } from './xlsx';
-import { colLetters, WorkbookPatch } from './xlsxPatch';
+import { colLetters, WorkbookPatch, XlsxPatchError } from './xlsxPatch';
 import { dateStyles, workbookParts } from './xlsxRead';
 
 /**
@@ -14,6 +15,7 @@ import { dateStyles, workbookParts } from './xlsxRead';
 export async function fillCopy(source: Uint8Array, fill: ExcelFill): Promise<Uint8Array> {
   const patch = await WorkbookPatch.open(source);
   const sheet = patch.sheetNames().find((n) => n.toLowerCase() === fill.sheet.toLowerCase()) ?? fill.sheet;
+  if (await patch.isProtected(sheet)) throw new XlsxPatchError(msg('The client’s file is protected, so rows cannot be written into it. Unprotect the sheet and the workbook in Excel, save it, and export again.'));
   const first = fill.firstRow;
   const count = fill.count;
   // Room for the comments above whatever the file has under its table (a sign-off block). The table's
@@ -22,8 +24,8 @@ export async function fillCopy(source: Uint8Array, fill: ExcelFill): Promise<Uin
     let room = fill.below - first;
     if (room > 1) {
       const styles = await patch.columnStyles(sheet, fill.firstCol);
-      const look = styles.get(first) ?? null;
-      while (room > 1 && (styles.get(first + room - 1) ?? null) !== look) room--;
+      const look = styles(first);
+      while (room > 1 && styles(first + room - 1) !== look) room--;
     }
     const need = count - room;
     // Inserted before the table's last blank row, so that ranges over the table (a total under it)
@@ -43,7 +45,7 @@ export async function fillCopy(source: Uint8Array, fill: ExcelFill): Promise<Uin
     c.cells.forEach((v, i) => {
       // A date arrives as an Excel serial: it reads as a number unless the cell is formatted for it.
       if (!styles || typeof v !== 'number') return put(first + i, c.col, v);
-      if (isDate[Number(styles.get(first + i) ?? 0)]) return put(first + i, c.col, date1904 ? v - 1462 : v);
+      if (isDate[Number(styles(first + i) ?? 0)]) return put(first + i, c.col, date1904 ? v - 1462 : v);
       put(first + i, c.col, new Date(fromExcelSerial(v)).toISOString().slice(0, 10));
     });
   }
@@ -54,7 +56,7 @@ export async function fillCopy(source: Uint8Array, fill: ExcelFill): Promise<Uin
     put(at.row, at.col, c.value);
   }
   // A formula in the table's blank rows (a row number, say) is the client's: it is written over like any value.
-  await patch.setCells(sheet, cells, { replaceFormulas: true });
+  await patch.setCells(sheet, cells, { replaceFormulas: true, unshare: true, quoteText: true });
   await patch.hideColumn(sheet, fill.key.col);
   await patch.replaceSheet(fill.hidden.name, fill.hidden.table, 'veryHidden');
   if (count > 0) {
@@ -65,6 +67,23 @@ export async function fillCopy(source: Uint8Array, fill: ExcelFill): Promise<Uin
     }
   }
   return patch.bytes();
+}
+
+/**
+ * For the save dialog: refuses the client's blank file (or a copy of it), which the export must not
+ * replace. The page has no path to compare, so the chosen file's bytes are compared; then `allow` is asked.
+ */
+export function refuseBlankFile(source: Uint8Array, allow: (picked: FileSystemFileHandle) => Promise<boolean>) {
+  return async (picked: FileSystemFileHandle): Promise<boolean> => {
+    let there: Uint8Array | null = null;
+    try {
+      there = new Uint8Array(await (await picked.getFile()).arrayBuffer());
+    } catch {
+      // Nothing there yet.
+    }
+    if (there && there.length === source.length && there.every((b, i) => b === source[i])) throw new Error(msg('Save the register under another name: the client’s blank file is kept as it is.'));
+    return allow(picked);
+  };
 }
 
 /** What the desktop app's fill says on a computer without Excel (apps/desktop/src/excel.ts). */

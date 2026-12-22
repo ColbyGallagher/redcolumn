@@ -156,7 +156,7 @@ export function workbookParts(bytes: Uint8Array, limits: ReadLimits = READ_LIMIT
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 
 /** XML text with its character references resolved. Only the five built-in entities exist: a DOCTYPE is refused. */
-function decode(text: string): string {
+export function decodeXml(text: string): string {
   if (!text.includes('&')) return text;
   return text.replace(/&(#x[0-9a-fA-F]+|#\d+|\w+);/g, (whole, ref: string) => {
     if (ref[0] !== '#') return ENTITIES[ref] ?? whole;
@@ -197,7 +197,7 @@ function attributes(body: string, from: number): Record<string, string> {
     if (start < end && (quote === '"' || quote === "'") && !(v > (unclosed[quote] ?? Infinity))) {
       const close = body.indexOf(quote, v + 1);
       if (close >= 0) {
-        attrs[body.slice(start, end)] = decode(body.slice(v + 1, close));
+        attrs[body.slice(start, end)] = decodeXml(body.slice(v + 1, close));
         i = close + 1;
         continue;
       }
@@ -215,7 +215,7 @@ export function scanXml(src: string, h: XmlHandler): void {
   while (i < n) {
     const lt = src.indexOf('<', i);
     if (lt < 0) break;
-    if (lt > i) h.text?.(decode(src.slice(i, lt)));
+    if (lt > i) h.text?.(decodeXml(src.slice(i, lt)));
     if (src.startsWith('<!--', lt)) {
       const end = src.indexOf('-->', lt + 4);
       i = end < 0 ? n : end + 3;

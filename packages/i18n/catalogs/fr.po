@@ -28832,9 +28832,29 @@ msgstr "Les titres {replace} disent {phrase}."
 msgid "{what} sheets are titled {words}."
 msgstr "Les feuilles {what} sont intitulées {words}."
 
+#: apps/web/src/sheetsync/fillCopy.ts
+msgid "Save the register under another name: the client’s blank file is kept as it is."
+msgstr "Enregistrez le registre sous un autre nom : le fichier vierge du client est conservé tel quel."
+
+#: apps/web/src/sheetsync/fillCopy.ts
+msgid "The client’s file is protected, so rows cannot be written into it. Unprotect the sheet and the workbook in Excel, save it, and export again."
+msgstr "Le fichier du client est protégé, les lignes ne peuvent donc pas y être écrites. Ôtez la protection de la feuille et du classeur dans Excel, enregistrez-le et exportez à nouveau."
+
 #: apps/web/src/sheetsync/useSheetSync.ts
 msgid "Could not create the workbook."
 msgstr "Impossible de créer le classeur."
+
+#: apps/web/src/sheetsync/xlsxPatch.ts
+msgid "{ref} is part of an array formula that covers other cells, so it cannot be written over without Excel. Clear that formula in the client’s file, and export again."
+msgstr "{ref} fait partie d’une formule matricielle qui couvre d’autres cellules et ne peut donc pas être remplacée sans Excel. Effacez cette formule dans le fichier du client, puis exportez à nouveau."
+
+#: apps/web/src/sheetsync/xlsxPatch.ts
+msgid "“{sheet}” has an array formula across the place rows are added, so rows cannot be added without Excel. Add {count} blank rows to the table in Excel, save it, and export again."
+msgstr "« {sheet} » a une formule matricielle à cheval sur l’endroit où les lignes sont ajoutées, il est donc impossible d’ajouter des lignes sans Excel. Ajoutez {count} lignes vides au tableau dans Excel, enregistrez et exportez à nouveau."
+
+#: apps/web/src/sheetsync/xlsxPatch.ts
+msgid "“{sheet}” has notes or form controls below the place rows are added, so rows cannot be added without Excel. Add {count} blank rows to the table in Excel, save it, and export again."
+msgstr "« {sheet} » a des notes ou des contrôles de formulaire sous l’endroit où les lignes sont ajoutées, il est donc impossible d’ajouter des lignes sans Excel. Ajoutez {count} lignes vides au tableau dans Excel, enregistrez et exportez à nouveau."
 
 #: apps/web/src/stamps/imageStamps.ts
 msgid "The stamps were not saved: the browser has no room left for stamps. Delete some stamps and try again."
