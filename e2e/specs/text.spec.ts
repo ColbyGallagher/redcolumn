@@ -83,10 +83,12 @@ test.describe('text markups', () => {
 
   test('a colour from the bar applies to the selected words', async ({ app }) => {
     await selectMiddleWord(app);
-    await app.page.locator('.text-editor-bar button[aria-label="Text colour #d92d20"]').click();
+    // The bar keeps black and the colour-wheel button, which opens the full colour menu.
+    await app.page.locator('.text-editor-bar button[aria-label="Text colour"]').click();
+    await app.page.getByRole('dialog', { name: 'Text colour' }).getByRole('button', { name: '#dc2626' }).click();
     await commit(app);
     const m = (await app.raw())[0]! as { spans?: unknown; style: { textColor?: string } };
-    expect(m.spans).toEqual([{ start: 6, end: 10, style: { color: '#d92d20' } }]);
+    expect(m.spans).toEqual([{ start: 6, end: 10, style: { color: '#dc2626' } }]);
     expect(m.style.textColor).toBeUndefined();
   });
 

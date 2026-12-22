@@ -191,6 +191,26 @@ test('mirror, rotate and align move points and turn boxes', () => {
   assert.equal(text.style?.fontSize, 20);
 });
 
+test("a curved shape's curve handles scale and turn with its points, a cut-out's with the cut-out", () => {
+  // A triangle whose first side bows (Bézier handles in `curves`), with a curved triangular cut-out.
+  const bowed = markup('polygon', [[0, 20], [40, 20], [20, 0]], {
+    curves: [[[10, 30], [30, 30]], null, null],
+    holes: [[[5, 5], [15, 5], [10, 10]]],
+    holeCurves: [[[[8, 2], [12, 2]], null, null]],
+  });
+  // Twice as wide, three times as tall, 10 to the right: (x, y) -> (2x + 10, 3y).
+  const stretched = transformMarkup(bowed, { a: 2, b: 0, c: 0, d: 3, e: 10, f: 0 });
+  assert.deepEqual(stretched.points, [[10, 60], [90, 60], [50, 0]]);
+  // (10, 30) -> (30, 90) and (30, 30) -> (70, 90): the handles stay where the bowed side needs them.
+  assert.deepEqual(stretched.curves, [[[30, 90], [70, 90]], null, null]);
+  assert.deepEqual(stretched.holes, [[[20, 15], [40, 15], [30, 30]]]);
+  // (8, 2) -> (26, 6) and (12, 2) -> (34, 6).
+  assert.deepEqual(stretched.holeCurves, [[[[26, 6], [34, 6]], null, null]]);
+  // A quarter turn clockwise on screen about (0, 0) takes (x, y) to (-y, x): (10, 30) -> (-30, 10).
+  const turned = transformMarkup(bowed, rotationAbout([0, 0], 90));
+  assert.ok(nearPts(turned.curves![0]!, [[-30, 10], [-30, 30]]));
+});
+
 test('mirrored pictures stay upright; flipping their pixels as pictureMirror says finishes the mirror', () => {
   const pic = markup('image', [[0, 0], [20, 10]], { image: 'data:image/png;base64,AA==' });
   // Across an upright line: reversed left to right, not turned upside down.

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ColorField } from './ColorMenu';
 import { PAGE_SIZES } from '../documents/pageSizes';
 import { categoriesToXml, parseCategoriesXml } from '@nb/markup';
 import { AREA_LABELS, VOLUME_LABELS, type LengthUnit } from '@nb/measure';
@@ -356,7 +357,7 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
     <Row>
       {L(text, k)}
       <span className={`pref-colour${o.disabled ? ' disabled' : ''}`}>
-        <input type="color" aria-label={text} value={d[k]} disabled={o.disabled} onChange={(e) => set({ [k]: e.target.value } as Partial<Settings>)} />
+        <ColorField aria-label={text} value={d[k]} disabled={o.disabled} onChange={(c) => set({ [k]: c } as Partial<Settings>)} />
       </span>
     </Row>
   );

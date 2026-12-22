@@ -1,4 +1,5 @@
 import { msg, msgParts } from '@nb/i18n';
+import { ColorField } from './ColorMenu';
 import { keyed } from '../i18n/keyed';
 import { useMemo, useRef, useState } from 'react';
 import {
@@ -295,7 +296,7 @@ export function CountSymbolsDialog({ author, selectedMarkups = [], onUse, onClos
                     <div className="cs-row">
                       <span>{msg('Outline')}</span>
                       <div className="cs-color-row">
-                        <input type="color" value={badgeStroke} onChange={(e) => setBadgeStroke(e.target.value)} />
+                        <ColorField value={badgeStroke} onChange={(picked) => setBadgeStroke(picked)} />
                         <span>{badgeStroke}</span>
                       </div>
                     </div>
@@ -303,7 +304,7 @@ export function CountSymbolsDialog({ author, selectedMarkups = [], onUse, onClos
                       <span>{msg('Fill')}</span>
                       <div className="cs-color-row">
                         <input type="checkbox" checked={badgeFillOn} onChange={(e) => setBadgeFillOn(e.target.checked)} aria-label={msg('Enable fill')} />
-                        <input type="color" value={badgeFill} disabled={!badgeFillOn} onChange={(e) => setBadgeFill(e.target.value)} />
+                        <ColorField value={badgeFill} disabled={!badgeFillOn} onChange={(picked) => setBadgeFill(picked)} />
                         <span>{badgeFillOn ? badgeFill : msg('None')}</span>
                       </div>
                     </div>
@@ -312,7 +313,7 @@ export function CountSymbolsDialog({ author, selectedMarkups = [], onUse, onClos
                 <div className="cs-row">
                   <span>{msg('Text color')}</span>
                   <div className="cs-color-row">
-                    <input type="color" value={badgeTextColor} onChange={(e) => setBadgeTextColor(e.target.value)} />
+                    <ColorField value={badgeTextColor} onChange={(picked) => setBadgeTextColor(picked)} />
                     <span>{badgeTextColor}</span>
                   </div>
                 </div>
