@@ -13,13 +13,22 @@ const CUSTOM = 'custom:';
  * to deleted markups, and spotting a value changed in another program when a file is opened.
  */
 
+/**
+ * A number as another program may write it: with $ and spaces, and commas only as thousands
+ * separators ("1,250"). Values are written here with a dot, so "1,5" is not read as 15.
+ */
+function plainNumber(text: string): number {
+  const t = text.replace(/[$\s]/g, '');
+  return Number(/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(t) ? t.replace(/,/g, '') : t);
+}
+
 /** Whether two field values are the same: as numbers when both are, else as text. */
 export function sameFieldValue(a: string | undefined, b: string | undefined): boolean {
   const x = (a ?? '').trim();
   const y = (b ?? '').trim();
   if (x === y) return true;
-  const nx = Number(x.replace(/[,$\s]/g, ''));
-  const ny = Number(y.replace(/[,$\s]/g, ''));
+  const nx = plainNumber(x);
+  const ny = plainNumber(y);
   if (x === '' || y === '' || !Number.isFinite(nx) || !Number.isFinite(ny)) return false;
   // Another program may write the number with other rounding (12.5 as 12.50, or to fewer places).
   return Math.abs(nx - ny) <= 1e-6 * Math.max(1, Math.abs(nx), Math.abs(ny));

@@ -125,3 +125,64 @@ test('a link that would make a field depend on itself is refused', () => {
   assert.ok(linkProblem(all, COLUMNS, 'room', 'wl', []));
   assert.equal(linkProblem(all, COLUMNS, 'room', 'wl', [{ id: 'w1', key: 'measurement' }]), null);
 });
+
+// Cycles that are already in a document (read from a file, or half made by each of two people)
+// never reach a fixed point: each round adds the walls again. They must be stopped and left alone.
+const cyclic = (id: string, source: string): Markup =>
+  markup(id, 'area', [[0, 0], [5, 0], [5, 5]], { fieldLinks: { wl: link([{ id: source, key: 'custom:wl', column: 'Wall Length' }, { id: 'w1', key: 'measurement' }]) } });
+
+/** Applies a plan to the markups, as the store would. */
+const applied = (markups: Markup[], updates: ReturnType<typeof planLinkUpdates>): Markup[] =>
+  markups.map((m) => {
+    const u = updates.find((x) => x.id === m.id);
+    return u ? { ...m, fields: u.fields, fieldLinks: u.fieldLinks } : m;
+  });
+
+test('a field linked to itself is marked broken once, then left alone', () => {
+  // wl = wl + 3 m has no solution: without the check each pass would write a larger number.
+  const self = cyclic('self', 'self');
+  const first = planLinkUpdates([self, wall1], ctx());
+  assert.equal(first.length, 1);
+  assert.equal(first[0]!.fieldLinks.wl!.broken, true);
+  // Its value is not written.
+  assert.deepEqual(first[0]!.fields, {});
+  // A second plan of the result changes nothing: the sync stops rescheduling.
+  assert.deepEqual(planLinkUpdates(applied([self, wall1], first), ctx()), []);
+});
+
+test('two markups linked to each other settle, and the links outside the loop still update', () => {
+  const a = cyclic('a', 'b');
+  const b = cyclic('b', 'a');
+  // `tail` takes a's value (which is in the loop) and a wall; `ok` is a plain link to the wall.
+  const tail = markup('tail', 'area', [[0, 0], [5, 0], [5, 5]], { fieldLinks: { wl: link([{ id: 'w2', key: 'measurement' }]) } });
+  const markups = [a, b, tail, wall1, wall2];
+  const first = planLinkUpdates(markups, ctx());
+  const byId = new Map(first.map((u) => [u.id, u]));
+  assert.equal(byId.get('a')!.fieldLinks.wl!.broken, true);
+  assert.equal(byId.get('b')!.fieldLinks.wl!.broken, true);
+  assert.equal(byId.get('a')!.fields.wl, undefined);
+  assert.equal(byId.get('b')!.fields.wl, undefined);
+  // The link outside the loop is worked out as usual: wall 2 is 4.5 m.
+  assert.equal(byId.get('tail')!.fields.wl, '4.5');
+  assert.deepEqual(planLinkUpdates(applied(markups, first), ctx()), []);
+});
+
+test('a link that reads from a loop is not part of it, and reads what the loop has', () => {
+  const a = cyclic('a', 'b');
+  const b = cyclic('b', 'a');
+  const reader = markup('reader', 'area', [[0, 0], [5, 0], [5, 5]], { fieldLinks: { wl: link([{ id: 'a', key: 'custom:wl', column: 'Wall Length' }]) } });
+  const first = planLinkUpdates([reader, a, b, wall1], ctx());
+  const readerUpdate = first.find((u) => u.id === 'reader')!;
+  // a has no value (its link is broken, nothing written), so the reader's total is 0.
+  assert.equal(readerUpdate.fieldLinks.wl!.broken, undefined);
+  assert.equal(readerUpdate.fields.wl, '0');
+  assert.deepEqual(planLinkUpdates(applied([reader, a, b, wall1], first), ctx()), []);
+});
+
+test('a loop through a calculation column is stopped too', () => {
+  // room.Wall Length ← room.Wall Area Calc = [Wall Length] × [Height], and w1 so it would grow.
+  const r = markup('room', 'area', [[0, 0], [5, 0], [5, 5]], { fields: { h: '2' }, fieldLinks: { wl: link([{ id: 'room', key: 'custom:wa', column: 'Wall Area Calc' }, { id: 'w1', key: 'measurement' }]) } });
+  const first = planLinkUpdates([r, wall1], ctx());
+  assert.equal(first[0]!.fieldLinks.wl!.broken, true);
+  assert.deepEqual(planLinkUpdates(applied([r, wall1], first), ctx()), []);
+});

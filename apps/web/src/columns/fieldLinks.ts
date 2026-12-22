@@ -90,7 +90,9 @@ export function linkState(m: Markup, columnId: string, has: (id: string) => bool
  * The fields to write so every unbroken link shows its markups' total: markups whose `fields` and
  * `fieldLinks` should change, with their new values. A link waits (nothing written) while a markup
  * it names is missing or its field was changed elsewhere. Links to links are followed, to a fixed
- * point; loops are refused when a link is made (`linkLoops`), and stopped here after a few rounds.
+ * point. Loops are refused when a link is made (`linkLoops`), but a file can hold one (or two people
+ * can each make half of one) and a loop never settles: every link on one is marked broken here,
+ * once, with its value left alone. The rounds are a last guard.
  */
 export function planLinkUpdates(markups: readonly Markup[], ctx: CellContext): { id: string; fields: Record<string, string>; fieldLinks: Record<string, FieldLink> }[] {
   if (!markups.some((m) => m.fieldLinks)) return [];
@@ -101,6 +103,15 @@ export function planLinkUpdates(markups: readonly Markup[], ctx: CellContext): {
     let c = cells.get(m.id);
     if (!c) cells.set(m.id, (c = cellsFor(m, ctx)));
     return c;
+  };
+  // Links whose sources lead back to themselves (sources never change in the rounds below).
+  const loops = new Map<string, boolean>();
+  const inLoop = (m: Markup, columnId: string, link: FieldLink) => {
+    if (!link.sources.some((s) => s.key.startsWith('custom:'))) return false;
+    const key = `${m.id}|${columnId}`;
+    let v = loops.get(key);
+    if (v === undefined) loops.set(key, (v = linkLoops(markups, ctx.columns, m.id, columnId, link.sources)));
+    return v;
   };
   const changed = new Set<string>();
   for (let round = 0; round < 10; round++) {
@@ -117,6 +128,10 @@ export function planLinkUpdates(markups: readonly Markup[], ctx: CellContext): {
         const link = namedLink(stored, column, columns);
         if (link !== stored) links = { ...links, [columnId]: link };
         if (!canLinkColumn(column) || link.broken) continue;
+        if (inLoop(m, columnId, link)) {
+          links = { ...links, [columnId]: { ...link, broken: true } };
+          continue;
+        }
         const sources = link.sources.map((s) => ({ s, m: current.get(s.id) }));
         if (sources.some((x) => !x.m)) continue;
         const total = sources.reduce((sum, x) => sum + shownValue(x.m!, x.s.key, cellsOf(x.m!)[x.s.key]?.num ?? 0, ctx), 0);

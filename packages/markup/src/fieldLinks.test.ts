@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFString } from 'pdf-lib';
 import { planRemove } from './editing.ts';
 import { exportWithAnnotations } from './export.ts';
-import { sameFieldValue } from './fieldLinks.ts';
+import { sameFieldValue, sanitizeFieldLinks } from './fieldLinks.ts';
 import { importAnnotations, type ImportableAnnotation } from './import.ts';
 import { DEFAULT_STYLES, type FieldLink, type Markup } from './model.ts';
 import { readPdfExtras } from './pdfExtras.ts';
@@ -187,4 +187,65 @@ test('an unchanged markup with a link is written back exactly as it was read', a
     return d.getPage(0).node.Annots()!.asArray().map((r) => d.context.lookup(r, PDFDict).toString());
   };
   assert.deepEqual(await dictsOf(again), await dictsOf(bytes));
+});
+
+test('a comma is a thousands separator only, so 1,5 is not 15', () => {
+  assert.equal(sameFieldValue('1,5', '15'), false);
+  assert.equal(sameFieldValue('1,5', '1.5'), false);
+  assert.equal(sameFieldValue('1,250.5', '1250.5'), true);
+  assert.equal(sameFieldValue('$ 1,250', '1250'), true);
+  assert.equal(sameFieldValue('12,34', '1234'), false);
+});
+
+test('a cell cleared in another program breaks the link, and the field reads empty', async () => {
+  const doc = await PDFDocument.load(await written());
+  for (const ref of doc.getPage(0).node.Annots()!.asArray()) {
+    const d = doc.context.lookup(ref, PDFDict);
+    if ((JSON.parse(decode(d.get(PDFName.of('NBData')))) as Markup).id !== 'room') continue;
+    // The user empties the Wall Length cell: the file holds an empty value for it.
+    d.set(PDFName.of('BSIColumnData'), doc.context.obj([PDFHexString.fromText(''), PDFHexString.fromText('')]));
+  }
+  const edited = await doc.save();
+  assertValidPdf(edited, 'value cleared elsewhere');
+  const room = (await readBack(edited)).markups.find((m) => m.id === 'room')!;
+  assert.equal(room.fieldLinks?.['bluebeam:Wall Length']?.broken, true);
+  assert.equal(room.fields?.['bluebeam:Wall Length'] ?? '', '');
+});
+
+test('links read from a file keep only well-formed entries', () => {
+  assert.equal(sanitizeFieldLinks(undefined), undefined);
+  assert.equal(sanitizeFieldLinks('x'), undefined);
+  assert.equal(sanitizeFieldLinks([{ sources: [{ id: 'a', key: 'measurement' }] }]), undefined);
+  // Sources that are not a list, an empty list, or entries without an id or key.
+  assert.equal(sanitizeFieldLinks({ a: { sources: 'w1', value: '1' }, b: { sources: [] }, c: { sources: [{ id: '', key: 'measurement' }, { id: 'w1', key: '' }, { key: 'measurement' }, null, 5] }, d: null, e: 3 }), undefined);
+  const kept = sanitizeFieldLinks({
+    // A non-string value becomes empty; broken only counts as exactly true; bad names are dropped.
+    a: { column: 7, sources: [{ id: 'w1', key: 'measurement', column: 9 }, { id: '' , key: 'length' }], value: 12, broken: 'yes' },
+    b: { column: 'Wall Length', sources: [{ id: 'w2', key: 'custom:h', column: 'Height' }], value: '2', broken: true },
+  });
+  assert.deepEqual(kept, {
+    a: { sources: [{ id: 'w1', key: 'measurement' }], value: '' },
+    b: { column: 'Wall Length', sources: [{ id: 'w2', key: 'custom:h', column: 'Height' }], value: '2', broken: true },
+  });
+  // A markup linked to itself is read as it is: the app breaks such a loop (`planLinkUpdates`).
+  assert.deepEqual(sanitizeFieldLinks({ wl: { sources: [{ id: 'room', key: 'custom:wl' }], value: '1' } }), { wl: { sources: [{ id: 'room', key: 'custom:wl' }], value: '1' } });
+});
+
+test('a linked field cannot be typed over through the store, other fields can', async () => {
+  const store = await MarkupStore.open('links-set', { persist: false });
+  const room = roomWith({ sources: [{ id: 'w1', key: 'measurement' }], value: '3' }, { wl: '3', h: '2' });
+  store.batch(() => [room, wall('w1', 10), { ...wall('w2', 20), fields: { wl: '1' } }].forEach((m) => store.add(m)));
+  store.setField(['room', 'w2'], 'wl', '99');
+  // The linked field keeps the total; the same column on an unlinked markup is set.
+  assert.equal(store.get('room')!.fields?.wl, '3');
+  assert.equal(store.get('w2')!.fields?.wl, '99');
+  // Clearing is refused the same way, and another column of the linked markup is still editable.
+  store.setField(['room'], 'wl', '');
+  assert.equal(store.get('room')!.fields?.wl, '3');
+  store.setField(['room'], 'h', '5');
+  assert.equal(store.get('room')!.fields?.h, '5');
+  // Once the link is removed the field can be set.
+  store.update('room', { fieldLinks: undefined });
+  store.setField(['room'], 'wl', '4');
+  assert.equal(store.get('room')!.fields?.wl, '4');
 });

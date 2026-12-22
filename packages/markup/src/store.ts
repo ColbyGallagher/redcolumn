@@ -1381,14 +1381,19 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
     }
   }
 
-  /** Sets one custom column's value on several markups as one undo step (empty clears it). */
+  /**
+   * Sets one custom column's value on several markups as one undo step (empty clears it). A markup
+   * whose field is linked to other markups is skipped, as the list and Properties do not let its
+   * value be typed over: the app would put the total back at the next sync. Unlink it first (the
+   * link is `fieldLinks[columnId]`; the app's own link updates go through `update`).
+   */
   setField(ids: Iterable<string>, columnId: string, value: string) {
     if (this.locked) return;
     this.undoManager.stopCapturing();
     this.doc.transact(() => {
       for (const id of ids) {
         const m = this.map.get(id);
-        if (!m || !this.mayEdit(m)) continue;
+        if (!m || !this.mayEdit(m) || m.fieldLinks?.[columnId]) continue;
         const fields = { ...m.fields };
         if (value === '') delete fields[columnId];
         else fields[columnId] = value;
